@@ -1,0 +1,13 @@
+# Pinned Turso excerpts
+
+[README.md](README.md) identifies the original integer helper and overflow fixtures.
+[tools/turso.py](../../tools/turso.py) owns the exact commit, paths and extraction boundaries.
+
+- Compare with `python3 tools/turso.py` when changing a pin, the copied helper in
+  [record.rt](../../src/record.rt) or fixture SQL. Preserve [the license](LICENSE.md).
+- The SQL files contain setup only. SQLite creates the records. The [local regression](../../tests/test_turso.py)
+  compares fields using supported queries. Do not claim coverage of Turso's full SQL suite.
+- If an excerpt needs adaptation, document what changed and why. Adjust the comparison to preserve the
+  original reference and test the new behavior. Keep provenance details in the README, not a second pin here.
+
+Run `make test` after updating excerpts. Recheck the executable when compiled code changes.

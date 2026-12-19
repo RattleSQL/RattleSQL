@@ -1,0 +1,20 @@
+# Reader and CLI
+
+Follow a query from `main.rt` through `sql.rt` into `tree.rt`. A snapshot in `pager.rt` supplies pages.
+`format.rt` and `record.rt` interpret bytes, then `output.rt` writes JSON Lines.
+
+- Read only trusted, closed UTF-8 rollback-mode snapshots. Sidecar checks cannot replace locking.
+  Preserve read-only opens and test rejection before adding file modes. Never edit the input to make it readable.
+- Page numbers start at one. Page 1 has a 100-byte prefix. Cell offsets are page-relative and reserved
+  bytes reduce usable space. Validate lengths before slicing. Detect repeated pages, including overflow.
+- Compare signed rowids. Interior separators include their left child's upper key. Retain the rightmost child.
+  Test both directions, an empty range, missing keys and both i64 extremes after traversal changes.
+- Raw scans preserve physical NULLs. SQL restores INTEGER PRIMARY KEY aliases and REAL affinity.
+  Handle a declared column shadowing rowid. Reject unsupported syntax instead of silently ignoring it.
+- Results stream on stdout. Diagnostics and per-tree stats belong on stderr. A late error can follow rows.
+  Keep COUNT(*) independent of payload decoding. LIMIT applies to the aggregate output.
+- For a parser or output change, update help, [query tests](../tests/test_sql.py), examples and README as needed.
+  For a storage change, trace assumptions through [wire](../wire/AGENTS.md), then run `make test matrix`.
+  Check [Turso provenance](../third_party/turso/AGENTS.md) before editing the imported integer decoder.
+
+When a boundary changes, replace its rule here and add the smallest input distinguishing old and new behavior.

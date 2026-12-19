@@ -18,6 +18,8 @@ jobs:
           git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
           git fetch --no-tags --depth=1 origin "$GITHUB_SHA"
           git checkout --detach "$GITHUB_SHA"
+      - name: Check the plan and scoped guides
+        run: make context
       - name: Build and compare with SQLite
         run: make test matrix scale demo
       - name: Check the Rattle executable and negative controls

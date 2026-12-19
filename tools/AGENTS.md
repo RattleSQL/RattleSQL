@@ -1,0 +1,16 @@
+# Local tools and experiment runners
+
+- `setup` pins the community compiler and optional Bazel. Keep binaries and caches in `.local/`.
+  Verify hashes before executing downloads. Preserve the local `RATTLE_HOME` override.
+- `build` skips proofs. `bazel` runs checked targets. Keep dependencies and entry points aligned with
+  [the Makefile](../Makefile). Test cold setup for pin changes and warm rebuilds for dependency changes.
+- `matrix.py` owns the small comparison fixture. `trace.py` independently checks file reads.
+  `scale.py` measures a separate million-row workload. All honor `RATTLESQL_BIN`.
+  Change expected counts only after explaining the difference in [measurements](../docs/measurements.md).
+- `mutation.py` requires a successful baseline and a failure on the intended proof clause.
+  Mutate copies. Check that a stale source match, missing compiler or unrelated failure cannot pass.
+- `turso.py` verifies pinned excerpts without running upstream code. Keep that network check optional.
+- `context.py` is a fast, offline check. Keep it usable before toolchain setup. Test both positive and
+  negative paths when changing guide discovery or plan compaction.
+
+When a command changes its inputs, output or cost, update the narrowest affected guide and its documented example.

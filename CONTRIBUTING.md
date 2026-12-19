@@ -3,6 +3,17 @@
 Start with a small SQLite fixture and the result you expect. A regression test
 that shows a difference between the two readers is a useful contribution by itself.
 
+## Picking up work
+
+Start with [the plan](PLAN.md) and [the root guide](AGENTS.md). Run `make context` before installing
+the compiler to see the current next step, the relevant guides for local edits and the plan budget.
+Pass paths directly to preview a change, for example `python3 tools/context.py wire/src/lib.rt src/format.rt`.
+Reader CI checks the guide tree, local links and plan limits. It never rewrites a checkout.
+
+Keep one linked outcome on each completed milestone line. `make compact` removes its attached indented
+bullets under Milestones only. Move outstanding work and durable decisions first, then review the diff.
+The plan allows up to 600 lines of up to 120 characters each. No diary entries are needed.
+
 ## Development loop
 
 Use Linux x86-64 with AVX2, Bash, Make, GNU coreutils, curl, tar and Python

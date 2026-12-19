@@ -1,0 +1,14 @@
+# Contracts in lib.rt
+
+Read the [parent guide](../AGENTS.md) and search for `wire::` in the reader before changing a signature.
+
+- `page_size` expands the raw sentinel. [The header reader](../../src/format.rt) validates legal page sizes.
+  `btree_start` distinguishes the page-one prefix. It does not validate a page number.
+- `digit` and `append` cover one varint step. Exact arithmetic depends on prefix bounds.
+  A complete decoder also needs a cursor invariant, termination and truncation behavior.
+- `midpoint` bounds a half-open interval. `local_payload` returns local bytes, excluding the four-byte
+  overflow pointer. Check [the traversal](../../src/tree.rt) when changing these conventions.
+- Prefer named clauses that a counterexample can identify. Specify arithmetic independently of machine
+  overflow. Pair a boundary case with a neighboring input that would expose an off-by-one error.
+
+Keep this list focused on assumptions a caller could misuse. Replace an entry when a proof closes that gap.

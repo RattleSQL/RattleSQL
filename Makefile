@@ -40,3 +40,10 @@ proof: proof-tools
 verify: proof
 	RATTLESQL_BIN=bazel-bin/rattlesql python3 -m unittest discover -s tests -v
 	RATTLESQL_BIN=bazel-bin/rattlesql python3 tools/matrix.py
+
+.PHONY: context compact
+context:
+	@python3 tools/context.py
+
+compact:
+	@python3 tools/context.py --compact
