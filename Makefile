@@ -16,3 +16,7 @@ proof:
 .PHONY: test
 test: build
 	python3 -m unittest discover -s tests -v
+
+.PHONY: demo
+demo: build
+	python3 examples/demo.py

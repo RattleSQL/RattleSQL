@@ -4,17 +4,21 @@ mod format;
 mod record;
 mod tree;
 mod output;
+mod sql;
 
 use record::{Row, Value};
 
 type Check<T> = Result<T, &'static str>;
 
-fn find_table(schema: &[Row], name: &str) -> Check<u32> {
+fn find_table<'a>(schema: &'a [Row], name: &str) -> Check<(u32, &'a str)> {
+    if name.eq_ignore_ascii_case("sqlite_schema") || name.eq_ignore_ascii_case("sqlite_master") {
+        return Ok((1, "CREATE TABLE sqlite_schema(type text, name text, tbl_name text, rootpage int, sql text)"));
+    }
     for row in schema {
-        if let [Value::Text(kind), Value::Text(table), _, Value::Integer(root), _] = &row.fields[..] {
+        if let [Value::Text(kind), Value::Text(table), _, Value::Integer(root), Value::Text(ddl)] = &row.fields[..] {
             if kind == "table" && table.eq_ignore_ascii_case(name) {
                 if *root < 1 || *root > 4294967295 { return Err("table has no root page"); }
-                return Ok(*root as u32);
+                return Ok((*root as u32, ddl.as_str()));
             }
         }
     }
@@ -24,7 +28,7 @@ fn find_table(schema: &[Row], name: &str) -> Check<u32> {
 fn run() -> Check<()> {
     let args: Vec<String> = std::env::args().collect();
     if args.len() < 2 {
-        return Err("usage: rattlesql FILE [--schema | --scan TABLE]");
+        return Err("usage: rattlesql FILE [--schema | --scan TABLE | SELECT ...]");
     }
     let bytes = std::fs::read(args[1].as_str()).map_err(|_| "cannot read database")?;
     let h = format::header(&bytes)?;
@@ -36,12 +40,15 @@ fn run() -> Check<()> {
     if args.len() == 3 && args[2] == "--schema" {
         for row in &schema { output::line(row.id, &row.fields); }
     } else if args.len() == 4 && args[2] == "--scan" {
-        let root = find_table(&schema, &args[3])?;
+        let (root, _) = find_table(&schema, &args[3])?;
         for row in tree::scan(&bytes, &h, root)? {
             output::line(row.id, &row.fields);
         }
     } else {
-        return Err("expected --schema or --scan TABLE");
+        if args.len() != 3 { return Err("expected a single SELECT statement"); }
+        let plan = sql::parse(&schema, &args[2])?;
+        let rows = tree::scan(&bytes, &h, plan.root)?;
+        sql::execute(&plan, &rows)?;
     }
     Ok(())
 }

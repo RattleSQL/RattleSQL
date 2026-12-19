@@ -1,0 +1,53 @@
+import json
+import sqlite3
+
+from support import DatabaseCase
+
+
+class QueryTests(DatabaseCase):
+    def compare(self, *statements):
+        db = sqlite3.connect(self.file)
+        try:
+            for sql in statements:
+                with self.subTest(sql=sql):
+                    expected = [list(r) for r in db.execute(sql)]
+                    actual = [json.loads(r) for r in self.cli(sql).splitlines()]
+                    self.assertEqual(actual, expected)
+        finally:
+            db.close()
+
+    def test_select(self):
+        rows = [(-(1 << 63), "Ada", 3), (-10, None, -12.25), (0, "雪", 0),
+                (1, "one", None), ((1 << 63) - 1, "end", 0.125)]
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY, name TEXT, price REAL)", rows=rows)
+        self.compare("SELECT * FROM t", "select rowid, ID, name, name from T;",
+                     "select id, name from t order by rowid desc limit 2",
+                     "select price from t order by id asc", "select count(*) from t",
+                     "select * from t where id=-9223372036854775808",
+                     "select * from t where rowid=9223372036854775807",
+                     "select count(*) from t where id = 0 limit 1",
+                     "select count(*) from t where rowid = -1",
+                     "select name from t where rowid=23", "select * from t limit 0",
+                     "select count(*) from t limit 0", "select type,name from sqlite_schema")
+        self.assertIn("3.0", self.cli("select price from t limit 1"))
+
+    def test_empty(self):
+        self.create("CREATE TABLE t(x)")
+        self.compare("SELECT * FROM t", "SELECT count(*) FROM t")
+
+    def test_shadow_and_nonfirst_alias(self):
+        self.create("CREATE TABLE t(rowid TEXT, id INTEGER PRIMARY KEY AUTOINCREMENT)",
+                    rows=[("one", 22)])
+        self.compare("SELECT * FROM t", "SELECT rowid, id FROM t WHERE id=22")
+        self.cli("SELECT id FROM t WHERE rowid=22", error=True)
+
+    def test_reject_unsupported(self):
+        self.create("CREATE TABLE t(x); CREATE TABLE u(x DEFAULT 12);")
+        original = self.file.read_bytes()
+        for sql in ("select 1", "delete from t", "select y from t", "select * from u",
+                    "select * from t; drop table t", "select * from t order by x",
+                    "select x from t where x = 7", "select * from t where rowid=1.5",
+                    "select * from t where rowid=9223372036854775808", "select * from t limit -1"):
+            with self.subTest(sql=sql):
+                self.cli(sql, error=True)
+        self.assertEqual(original, self.file.read_bytes())

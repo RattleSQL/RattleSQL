@@ -1,0 +1,215 @@
+// Intentionally small grammar. Reject unknown syntax before reading any rows.
+use crate::Check;
+use crate::record::{Row, Value};
+use crate::output;
+
+struct Tokens<'a> {
+    rest: &'a str,
+}
+
+impl<'a> Tokens<'a> {
+    fn next(&mut self) -> Check<&'a str> {
+        let s = self.rest.trim_start();
+        if s.is_empty() { return Err("unexpected end of statement"); }
+        let bytes = s.as_bytes();
+        let mut i = 0;
+        if b"(),*;=-".contains(&bytes[0]) {
+            i = 1;
+        } else {
+            while i < bytes.len() && (bytes[i].is_ascii_alphanumeric() || bytes[i] == b'_') {
+                i += 1;
+            }
+        }
+        if i == 0 { return Err("expected an unquoted ASCII identifier or SQL token"); }
+        self.rest = &s[i..];
+        Ok(&s[..i])
+    }
+
+    fn eat(&mut self, word: &str) -> bool {
+        let saved = self.rest;
+        if let Ok(token) = self.next() {
+            if token.eq_ignore_ascii_case(word) { return true; }
+        }
+        self.rest = saved;
+        false
+    }
+
+    fn expect(&mut self, word: &str) -> Check<()> {
+        if self.eat(word) { Ok(()) } else { Err("unsupported SQL or table definition") }
+    }
+
+    fn name(&mut self) -> Check<&'a str> {
+        let s = self.next()?;
+        if s.as_bytes()[0].is_ascii_alphabetic() || s.starts_with('_') {
+            Ok(s)
+        } else {
+            Err("expected an unquoted name")
+        }
+    }
+
+    fn end(&mut self) -> Check<()> {
+        self.eat(";");
+        if self.rest.trim().is_empty() { Ok(()) } else { Err("unsupported trailing syntax") }
+    }
+}
+
+struct Column<'a> {
+    name: &'a str,
+    alias: bool,
+    real: bool,
+}
+
+fn columns(ddl: &str) -> Check<Vec<Column<'_>>> {
+    let mut t = Tokens { rest: ddl };
+    t.expect("create")?;
+    t.expect("table")?;
+    t.name()?;
+    t.expect("(")?;
+    let mut cols = Vec::new();
+    loop {
+        let name = t.name()?;
+        let integer = t.eat("integer");
+        let real = t.eat("real");
+        if !integer && !real && !t.eat("text") && !t.eat("blob") && !t.eat("numeric") {
+            t.eat("int");
+        }
+        let mut alias = false;
+        loop {
+            if t.eat("not") {
+                t.expect("null")?;
+            } else if integer && t.eat("primary") {
+                t.expect("key")?;
+                t.eat("autoincrement");
+                alias = true;
+            } else {
+                break;
+            }
+        }
+        cols.push(Column { name, alias, real });
+        if !t.eat(",") { break; }
+    }
+    t.expect(")")?;
+    t.eat("strict");
+    t.end()?;
+    Ok(cols)
+}
+
+// The rowid gets one extra slot. A declared column named "rowid" shadows it.
+fn resolve(cols: &[Column<'_>], name: &str) -> Check<usize> {
+    for i in 0..cols.len() {
+        if cols[i].name.eq_ignore_ascii_case(name) {
+            return Ok(if cols[i].alias { cols.len() } else { i });
+        }
+    }
+    if name.eq_ignore_ascii_case("rowid") { return Ok(cols.len()); }
+    Err("unknown column")
+}
+
+fn row_key(t: &mut Tokens<'_>, cols: &[Column<'_>]) -> Check<()> {
+    if resolve(cols, t.name()?)? != cols.len() { return Err("expected a rowid or INTEGER PRIMARY KEY"); }
+    Ok(())
+}
+
+pub struct Plan {
+    pub root: u32,
+    pub key: Option<i64>,
+    slots: Vec<usize>,
+    real: Vec<bool>,
+    desc: bool,
+    limit: usize,
+    count: bool,
+}
+
+pub fn parse(schema: &[Row], query: &str) -> Check<Plan> {
+    let mut t = Tokens { rest: query };
+    t.expect("select")?;
+    let all = t.eat("*");
+    let mut count = false;
+    let mut names = Vec::new();
+    if !all {
+        let saved = t.rest;
+        if t.eat("count") && t.eat("(") {
+            t.expect("*")?;
+            t.expect(")")?;
+            count = true;
+        } else {
+            t.rest = saved;
+            loop {
+                names.push(t.name()?);
+                if !t.eat(",") { break; }
+            }
+        }
+    }
+    t.expect("from")?;
+    let name = t.name()?;
+    let (root, ddl) = crate::find_table(schema, name)?;
+    let cols = columns(ddl)?;
+    let mut slots = Vec::new();
+    let mut real = Vec::new();
+    for i in 0..cols.len() {
+        if all { slots.push(if cols[i].alias { cols.len() } else { i }); }
+        real.push(cols[i].real);
+    }
+    for n in names { slots.push(resolve(&cols, n)?); }
+    let mut key = None;
+    if t.eat("where") {
+        row_key(&mut t, &cols)?;
+        t.expect("=")?;
+        let negative = t.eat("-");
+        let number = t.next()?;
+        let text = if negative { format!("-{}", number) } else { number.to_string() };
+        key = Some(text.parse::<i64>().map_err(|_| "expected a signed 64-bit rowid")?);
+    }
+    let mut desc = false;
+    if t.eat("order") {
+        t.expect("by")?;
+        row_key(&mut t, &cols)?;
+        desc = t.eat("desc");
+        if !desc { t.eat("asc"); }
+    }
+    let mut limit = usize::MAX;
+    if t.eat("limit") {
+        limit = t.next()?.parse::<usize>().map_err(|_| "expected a nonnegative limit")?;
+    }
+    t.end()?;
+    Ok(Plan { root, key, slots, real, desc, limit, count })
+}
+
+pub fn execute(plan: &Plan, rows: &[Row]) -> Check<()> {
+    if plan.limit == 0 { return Ok(()); }
+    for row in rows {
+        if row.fields.len() != plan.real.len() { return Err("record does not match declared columns"); }
+    }
+    let mut found = 0;
+    for i in 0..rows.len() {
+        let row = &rows[if plan.desc { rows.len() - i - 1 } else { i }];
+        if let Some(key) = plan.key {
+            if row.id != key { continue; }
+        }
+        found += 1;
+        if plan.count { continue; }
+        let mut line = String::from("[");
+        for j in 0..plan.slots.len() {
+            if j > 0 { line.push(','); }
+            let slot = plan.slots[j];
+            if slot == plan.real.len() {
+                line.push_str(&row.id.to_string());
+            } else {
+                let field = &row.fields[slot];
+                // SQLite may store an integral REAL as a packed integer.
+                if plan.real[slot] {
+                    if let Value::Integer(n) = field {
+                        output::value(&mut line, &Value::Real(*n as f64));
+                        continue;
+                    }
+                }
+                output::value(&mut line, field);
+            }
+        }
+        line.push(']');
+        println!("{}", line);
+        if found >= plan.limit { break; }
+    }
+    if plan.count { println!("[{}]", found); }
+    Ok(())
+}
