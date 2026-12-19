@@ -20,3 +20,7 @@ test: build
 .PHONY: demo
 demo: build
 	python3 examples/demo.py
+
+.PHONY: matrix
+matrix: build
+	python3 tools/matrix.py

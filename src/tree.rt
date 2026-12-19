@@ -45,7 +45,33 @@ fn payload(scan: &mut Scan<'_>, cell: &[u8], len: usize) -> Check<Vec<u8>> {
     Ok(bytes)
 }
 
-fn visit(scan: &mut Scan<'_>, n: u32, depth: usize) -> Check<()> {
+fn cell_at(p: &[u8], slots: usize, cells: usize, i: usize) -> Check<&[u8]> {
+    let offset = be16(p, slots + i * 2) as usize;
+    if offset < slots + 2 * cells || offset >= p.len() { return Err("invalid cell pointer"); }
+    Ok(&p[offset..])
+}
+
+// Interior keys are inclusive upper bounds on their left subtree. The first
+// key >= target selects a child, or selects the record on a leaf.
+fn lower_bound(p: &[u8], slots: usize, cells: usize, inner: bool, target: i64) -> Check<usize> {
+    let mut low = 0;
+    let mut high = cells;
+    while low < high {
+        let mid = low + (high - low) / 2;
+        let cell = cell_at(p, slots, cells, mid)?;
+        let mut at = 0;
+        if inner {
+            at = 4;
+        } else {
+            varint(cell, &mut at)?;
+        }
+        let boundary = varint(cell, &mut at)? as i64;
+        if boundary < target { low = mid + 1; } else { high = mid; }
+    }
+    Ok(low)
+}
+
+fn visit(scan: &mut Scan<'_>, n: u32, depth: usize, key: Option<i64>) -> Check<()> {
     if depth > 32 { return Err("table too deep"); }
     let p = page(scan.db, scan.header, &mut scan.seen, n)?;
     let start = wire::btree_start(n);
@@ -56,19 +82,25 @@ fn visit(scan: &mut Scan<'_>, n: u32, depth: usize) -> Check<()> {
     };
     let cells = be16(p, start + 3) as usize;
     let slots = start + if inner { 12 } else { 8 };
-    let end = slots + 2 * cells;
-    if end > p.len() { return Err("truncated cell pointers"); }
-    for i in 0..cells {
-        let offset = be16(p, slots + i * 2) as usize;
-        if offset < end || offset >= p.len() { return Err("invalid cell pointer"); }
-        let cell = &p[offset..];
+    if slots + 2 * cells > p.len() { return Err("truncated cell pointers"); }
+    let mut first = 0;
+    let mut stop = cells;
+    if let Some(id) = key {
+        first = lower_bound(p, slots, cells, inner, id)?;
+        stop = (first + 1).min(cells);
+    }
+    for i in first..stop {
+        let cell = cell_at(p, slots, cells, i)?;
         if inner {
             if cell.len() < 5 { return Err("short interior cell"); }
-            visit(scan, be32(cell, 0), depth + 1)?;
+            visit(scan, be32(cell, 0), depth + 1, key)?;
         } else {
             let mut at = 0;
             let len = varint(cell, &mut at)? as usize;
             let id = varint(cell, &mut at)? as i64;
+            if let Some(wanted) = key {
+                if id != wanted { return Ok(()); }
+            }
             if let Some(last) = scan.rows.last() {
                 if id <= last.id { return Err("rowids out of order"); }
             }
@@ -76,15 +108,20 @@ fn visit(scan: &mut Scan<'_>, n: u32, depth: usize) -> Check<()> {
             scan.rows.push(record(&bytes, id)?);
         }
     }
-    if inner {
-        visit(scan, be32(p, start + 8), depth + 1)?;
+    if inner && (key.is_none() || first == cells) {
+        visit(scan, be32(p, start + 8), depth + 1, key)?;
     }
     Ok(())
 }
 
-pub fn scan(db: &[u8], h: &Header, root: u32) -> Check<Vec<Row>> {
+pub fn scan(db: &[u8], h: &Header, root: u32, key: Option<i64>, stats: bool) -> Check<Vec<Row>> {
     if h.encoding != 1 { return Err("need UTF-8 text encoding"); }
     let mut s = Scan { db, header: h, seen: vec![false; h.pages], rows: Vec::new() };
-    visit(&mut s, root, 0)?;
+    visit(&mut s, root, 0, key)?;
+    if stats {
+        let mut pages = 0usize;
+        for hit in s.seen { if hit { pages += 1; } }
+        eprintln!("root={} pages_visited={} records_decoded={}", root, pages, s.rows.len());
+    }
     Ok(s.rows)
 }

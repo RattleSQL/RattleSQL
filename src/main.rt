@@ -36,18 +36,19 @@ fn run() -> Check<()> {
         println!("page_size={} pages={} usable={} encoding={}", h.size, h.pages, h.usable, h.encoding);
         return Ok(());
     }
-    let schema = tree::scan(&bytes, &h, 1)?;
+    let stats = args.len() == 4 && args[2] == "--stats";
+    let schema = tree::scan(&bytes, &h, 1, None, stats)?;
     if args.len() == 3 && args[2] == "--schema" {
         for row in &schema { output::line(row.id, &row.fields); }
     } else if args.len() == 4 && args[2] == "--scan" {
         let (root, _) = find_table(&schema, &args[3])?;
-        for row in tree::scan(&bytes, &h, root)? {
+        for row in tree::scan(&bytes, &h, root, None, false)? {
             output::line(row.id, &row.fields);
         }
     } else {
-        if args.len() != 3 { return Err("expected a single SELECT statement"); }
-        let plan = sql::parse(&schema, &args[2])?;
-        let rows = tree::scan(&bytes, &h, plan.root)?;
+        if args.len() != 3 && !stats { return Err("expected a single SELECT statement"); }
+        let plan = sql::parse(&schema, &args[args.len() - 1])?;
+        let rows = tree::scan(&bytes, &h, plan.root, plan.key, stats)?;
         sql::execute(&plan, &rows)?;
     }
     Ok(())
