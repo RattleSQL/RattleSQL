@@ -1,0 +1,90 @@
+// Table B-trees, with cell offsets relative to the start of each page.
+// Each page belongs to at most one position in this traversal.
+use crate::Check;
+use crate::format::{be16, be32, Header, varint};
+use crate::record::{Row, record};
+
+struct Scan<'a> {
+    db: &'a [u8],
+    header: &'a Header,
+    seen: Vec<bool>,
+    rows: Vec<Row>,
+}
+
+fn page<'a>(db: &'a [u8], h: &Header, seen: &mut [bool], n: u32) -> Check<&'a [u8]> {
+    let i = n as usize;
+    if i == 0 || i > h.pages { return Err("page number outside snapshot"); }
+    if seen[i - 1] { return Err("repeated page in table"); }
+    seen[i - 1] = true;
+    let start = (i - 1) * h.size;
+    Ok(&db[start..start + h.usable])
+}
+
+// File format §1.6. A table leaf may store some payload locally and
+// fill every overflow page except the last one to capacity.
+fn payload(scan: &mut Scan<'_>, cell: &[u8], len: usize) -> Check<Vec<u8>> {
+    let usable = scan.header.usable;
+    if len > scan.db.len() { return Err("payload larger than database"); }
+    if len <= usable - 35 {
+        if cell.len() < len { return Err("truncated local payload"); }
+        return Ok(cell[..len].to_vec());
+    }
+    let min = ((usable - 12) * 32 / 255) - 23;
+    let k = min + (len - min) % (usable - 4);
+    let local = if k > usable - 35 { min } else { k };
+    if cell.len() < local + 4 { return Err("missing overflow pointer"); }
+    let mut bytes = cell[..local].to_vec();
+    let mut next = be32(cell, local);
+    while bytes.len() < len {
+        let p = page(scan.db, scan.header, &mut scan.seen, next)?;
+        let count = (len - bytes.len()).min(usable - 4);
+        bytes.extend_from_slice(&p[4..4 + count]);
+        next = be32(p, 0);
+    }
+    if next != 0 { return Err("extra overflow page"); }
+    Ok(bytes)
+}
+
+fn visit(scan: &mut Scan<'_>, n: u32, depth: usize) -> Check<()> {
+    if depth > 32 { return Err("table too deep"); }
+    let p = page(scan.db, scan.header, &mut scan.seen, n)?;
+    let start = wire::btree_start(n);
+    let inner = match p[start] {
+        5 => true,
+        13 => false,
+        _ => return Err("expected a rowid table B-tree"),
+    };
+    let cells = be16(p, start + 3) as usize;
+    let slots = start + if inner { 12 } else { 8 };
+    let end = slots + 2 * cells;
+    if end > p.len() { return Err("truncated cell pointers"); }
+    for i in 0..cells {
+        let offset = be16(p, slots + i * 2) as usize;
+        if offset < end || offset >= p.len() { return Err("invalid cell pointer"); }
+        let cell = &p[offset..];
+        if inner {
+            if cell.len() < 5 { return Err("short interior cell"); }
+            visit(scan, be32(cell, 0), depth + 1)?;
+        } else {
+            let mut at = 0;
+            let len = varint(cell, &mut at)? as usize;
+            let id = varint(cell, &mut at)? as i64;
+            if let Some(last) = scan.rows.last() {
+                if id <= last.id { return Err("rowids out of order"); }
+            }
+            let bytes = payload(scan, &cell[at..], len)?;
+            scan.rows.push(record(&bytes, id)?);
+        }
+    }
+    if inner {
+        visit(scan, be32(p, start + 8), depth + 1)?;
+    }
+    Ok(())
+}
+
+pub fn scan(db: &[u8], h: &Header, root: u32) -> Check<Vec<Row>> {
+    if h.encoding != 1 { return Err("need UTF-8 text encoding"); }
+    let mut s = Scan { db, header: h, seen: vec![false; h.pages], rows: Vec::new() };
+    visit(&mut s, root, 0)?;
+    Ok(s.rows)
+}

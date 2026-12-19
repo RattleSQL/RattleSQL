@@ -1,0 +1,67 @@
+// One JSON array per line. A tagged object keeps blobs distinct from text.
+use crate::record::Value;
+
+fn digit(n: u8) -> char {
+    if n < 10 { (b'0' + n) as char } else { (b'a' + (n - 10)) as char }
+}
+
+fn hex(out: &mut String, b: u8) {
+    out.push(digit(b >> 4));
+    out.push(digit(b & 15));
+}
+
+fn string(out: &mut String, s: &str) {
+    out.push('"');
+    for c in s.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            _ if (c as u32) < 32 => {
+                out.push_str("\\u00");
+                hex(out, c as u8);
+            }
+            _ => out.push(c),
+        }
+    }
+    out.push('"');
+}
+
+pub fn value(out: &mut String, v: &Value) {
+    match v {
+        Value::Null => out.push_str("null"),
+        Value::Integer(n) => out.push_str(&n.to_string()),
+        Value::Real(x) => {
+            if x.is_finite() {
+                let text = x.to_string();
+                out.push_str(&text);
+                // Make integral reals unambiguous to JSON readers.
+                if !text.contains('.') && !text.contains('e') && !text.contains('E') {
+                    out.push_str(".0");
+                }
+            } else if *x < 0.0 {
+                out.push_str("{\"real\":\"-Infinity\"}");
+            } else if *x > 0.0 {
+                out.push_str("{\"real\":\"Infinity\"}");
+            } else {
+                out.push_str("null");
+            }
+        }
+        Value::Text(s) => string(out, s),
+        Value::Blob(bytes) => {
+            out.push_str("{\"hex\":\"");
+            for b in bytes { hex(out, *b); }
+            out.push_str("\"}");
+        }
+    }
+}
+
+pub fn line(id: i64, fields: &[Value]) {
+    let mut s = String::from("[");
+    s.push_str(&id.to_string());
+    for v in fields {
+        s.push(',');
+        value(&mut s, v);
+    }
+    s.push(']');
+    println!("{}", s);
+}
