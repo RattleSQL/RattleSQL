@@ -2,7 +2,8 @@
 
 **Rebuilding SQLite from scratch in [Rattle](https://github.com/anthropics/rattle), Anthropic’s language for formal verification.**
 
-The goal is an embedded SQL database with machine-checked correctness guarantees.
+The goal is an embedded database that reads, writes and recovers SQLite files,
+with machine-checked storage guarantees and [drivers for popular languages](PLAN.md).
 
 Today, RattleSQL is an experimental, read-only engine. Give it a database created
 by SQLite. It finds the table in `sqlite_schema`, walks its B-tree and runs a
@@ -108,14 +109,11 @@ Use `--scan` to inspect stored records when the schema syntax exceeds the
 
 ## Where this goes
 
-1. **Read real files.** Follow table and overflow pages, decode all five storage
-   classes and compare results with SQLite. This is the current milestone.
-2. **Read less.** Range seeks and early limits work today. Next, skip overflow
-   reads for unselected columns and measure the savings on wide records.
-3. **Prove larger pieces.** Connect individual byte contracts to a complete
-   varint decoder, then to record and page bounds.
-4. **Broaden compatibility.** Add index B-trees and `WITHOUT ROWID` with
-   differential tests before expanding the query language.
+The [roadmap](PLAN.md) starts with a dependable read-only CLI. The next steps
+include narrower reads, index traversal, an embeddable API, a writer and
+crash recovery. A future driver should be able to commit a transaction in
+RattleSQL and open the same file in SQLite. Python and JavaScript are the
+first proposed bindings.
 
 [Contributing](CONTRIBUTING.md) | [CI](https://github.com/RattleSQL/RattleSQL/actions/workflows/reader.yml) | [SQLite file format](https://sqlite.org/fileformat2.html) | [MIT license](LICENSE)
 

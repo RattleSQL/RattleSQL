@@ -1,7 +1,12 @@
 # RattleSQL plan
 
-Build a useful SQLite reader in Rattle. Test observable behavior against SQLite. Prove the properties that
-matter most when a wrong byte, offset or key would silently change a result.
+Build an embedded SQL database in Rattle that reads, writes and recovers SQLite-compatible files.
+Applications should be able to switch engines through a stable API and idiomatic language drivers.
+The long-term test is a round trip. Write a transaction in either engine, reopen it in the other, compare
+the results, then repeat with a crash at every persistence boundary. Prove the invariants behind those tests.
+
+Ship this in small steps. The first release is a dependable read-only CLI. Keep write experiments on
+disposable files until locking, atomicity, durability and recovery have independent evidence.
 
 ## Now
 
@@ -27,8 +32,8 @@ The reader now uses nine finite stages checked against the [mathematical model](
 
 ## Milestones
 
-M1 and the read-only first release are the agreed priorities. The acceptance details are working targets.
-Adjust the order within each milestone as evidence arrives. Later milestones are proposals.
+The direction includes a reader, a writer and language bindings. M1 and the read-only first release come
+first. The sequence after v0.1, the binding languages and the acceptance details are working proposals.
 
 - [x] M0. Read real SQLite files and check storage primitives. [Evidence](docs/measurements.md)
 
@@ -74,11 +79,36 @@ Adjust the order within each milestone as evidence arrives. Later milestones are
   - Reuse Turso index regressions. Cover index interior payloads and WITHOUT ROWID separately.
     Require matching results and explain the page counts before enabling each path by default.
 
-- [ ] M5. Decide the next public interface from demonstrated demand.
-  - Evaluate a stable embedded reader and a wider SQL front end against the corpus and consumer needs.
-    Prototype the smallest reusable Turso parser boundary before committing to a parser rewrite.
-  - Revisit writes separately. They require an explicit locking, durability and crash-recovery design.
-    Do not extend read-only guarantees to live databases or mutation paths.
+- [ ] M5. Extract an embeddable core and prototype a stable API.
+  - Separate file access and typed rows from CLI parsing and JSON. Define connection, prepare, bind, step,
+    finalize, cancellation, ownership and error semantics. Run the same corpus through CLI and library.
+  - Prototype a narrow C ABI with a Python consumer. Measure the Rattle trust boundary, memory ownership
+    and packaging cost. Keep interfaces experimental until transactions and error lifetimes are exercised.
+  - Spike Turso's parser and AST boundary before growing a general SQL front end. Reuse its conformance cases.
+
+- [ ] M6. Create and round-trip SQLite files in an isolated writer.
+  - Start with a fresh database, one table, one page and bound INSERT values. Add overflow, splits and
+    allocation in separate increments. Check encoder/decoder round trips and prove page capacity bounds.
+  - Have SQLite reopen every generated file, check rows and schema, and run integrity_check. Repeat after
+    SQLite edits the file. Reject unsupported features before issuing writes. No editing user databases yet.
+
+- [ ] M7. Deliver single-writer transactions and crash recovery.
+  - Define locking and rollback journal semantics before in-place mutation. Add commit, rollback, busy
+    handling and recovery with power-loss, disk-full and short-write injection at persistence boundaries.
+  - Verify recovery yields a complete old or new state under documented filesystem assumptions.
+    Check both engines after failed commits. Extend to UPDATE, DELETE, constraints and secondary indexes.
+  - Enable writes on existing files only for validated configurations. Keep WAL and concurrency claims separate.
+
+- [ ] M8. Stabilize the application API and ship language drivers.
+  - Exercise real transactions, typed parameters, error propagation, resource cleanup and cancellation
+    through a shared binding conformance suite. Prove ownership boundaries where Rattle can express them.
+  - Pilot Python DB-API and JavaScript/TypeScript packages. Test installation and upgrades on supported
+    platforms before declaring a stable ABI. Prioritize Rust, Go and other SDKs by demonstrated demand.
+
+- [ ] M9. Extend interoperability and concurrency.
+  - Add WAL replay and checkpoints, concurrent readers and mixed-engine lock tests in measured steps.
+    Expand SQL, planner and migration coverage using recorded application workloads. Document differences.
+  - Maintain a public map of compatibility, verified contracts and remaining assumptions by release.
 
 ## How to iterate
 
