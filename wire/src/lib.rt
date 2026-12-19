@@ -27,3 +27,52 @@ pub fn digit(byte: u8, ninth: bool) -> u8
 {
     if ninth || byte < 128 { byte } else { byte - 128 }
 }
+
+// Big-endian fields are composed from bytes and then from 16-bit words.
+#[total]
+pub fn join16(hi: u8, lo: u8) -> u16
+    ensures value { result ≡ hi * 256 + lo }
+{
+    (hi as u16) * 256 + lo as u16
+}
+
+#[total]
+pub fn join32(hi: u16, lo: u16) -> u32
+    ensures value { result ≡ hi * 65536 + lo }
+{
+    (hi as u32) * 65536 + lo as u32
+}
+
+// The search interval is half-open. State the rounding rule in mathematical
+// integers without requiring low + high to fit in a machine word.
+#[total]
+pub fn midpoint(low: usize, high: usize) -> usize
+    ensures empty { high ≤ low → result ≡ low }
+    ensures inside { low < high → (low ≤ result) × (result < high) }
+    ensures floor { low < high → (2 * result ≤ low + high) × (low + high < 2 * result + 2) }
+{
+    if low < high { low + (high - low) / 2 } else { low }
+}
+
+// File format §1.6. Return how many payload bytes stay on a table leaf.
+// The header parser rejects unusable sizes before the traversal starts.
+#[total]
+pub fn local_payload(usable: usize, len: usize) -> usize
+    ensures small { usable < 480 → result ≡ 0 }
+    ensures large { 65536 < usable → result ≡ 0 }
+    ensures fits { 480 ≤ usable → usable ≤ 65536 → result + 35 ≤ usable }
+    ensures bounded { result ≤ len }
+    ensures overflow {
+        480 ≤ usable → usable ≤ 65536 → usable < len + 35 →
+        let m = ((usable - 12) * 32 / 255) - 23 in
+        let k = m + ((len - m) % (usable - 4)) in
+        ((k + 35 ≤ usable) → result ≡ k) × ((usable < k + 35) → result ≡ m)
+    }
+    ensures direct { 480 ≤ usable → usable ≤ 65536 → len + 35 ≤ usable → result ≡ len }
+{
+    if usable < 480 || usable > 65536 { return 0; }
+    if len <= usable - 35 { return len; }
+    let min = ((usable - 12) * 32 / 255) - 23;
+    let candidate = min + (len - min) % (usable - 4);
+    if candidate > usable - 35 { min } else { candidate }
+}

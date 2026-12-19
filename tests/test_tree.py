@@ -58,3 +58,33 @@ class TreeTests(DatabaseCase):
         data[524:526] = b"\xff\xff"
         self.file.write_bytes(data)
         self.assertIn("invalid cell", self.cli("--scan", "t", error=True))
+
+    def test_overflow_chain_integrity(self):
+        self.create("CREATE TABLE t(x)", 512, [(bytes(2000),)])
+        source = self.file.read_bytes()
+        # Root 2 has a single cell packed against the end of the page.
+        first = int.from_bytes(source[1020:1024], "big")
+        self.assertEqual(first, 3)
+        last = len(source) // 512
+        for page, link, detail in [(first, first, "repeated page"),
+                                   (first, 0, "outside snapshot"),
+                                   (last, 1, "extra overflow")]:
+            with self.subTest(page=page, link=link):
+                data = bytearray(source)
+                at = (page - 1) * 512
+                data[at:at + 4] = link.to_bytes(4, "big")
+                self.file.write_bytes(data)
+                self.assertIn(detail, self.cli("SELECT x FROM t WHERE rowid=1", error=True))
+
+    def test_overflow_transitions(self):
+        # One BLOB field. Its record header is three bytes for these lengths.
+        size = 512
+        maximum = size - 35
+        minimum = (size - 12) * 32 // 255 - 23
+        payloads = [maximum, minimum + size - 4, maximum + size - 4]
+        values = [bytes([delta + 1]) * (p + delta - 3)
+                  for p in payloads for delta in (-1, 0, 1)]
+        self.create("CREATE TABLE t(x BLOB)", size, [(v,) for v in values])
+        for rowid, value in enumerate(values, 1):
+            self.assertEqual(json.loads(self.cli(f"SELECT x FROM t WHERE rowid={rowid}")),
+                             [{"hex": value.hex()}])

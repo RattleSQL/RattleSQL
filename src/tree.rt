@@ -24,13 +24,11 @@ impl Scan<'_> {
 fn payload(scan: &mut Scan<'_>, cell: &[u8], len: usize) -> Check<Vec<u8>> {
     let usable = scan.db.header.usable;
     if len > scan.db.header.pages * scan.db.header.size { return Err("payload larger than database"); }
-    if len <= usable - 35 {
+    let local = wire::local_payload(usable, len);
+    if local == len {
         if cell.len() < len { return Err("truncated local payload"); }
         return Ok(cell[..len].to_vec());
     }
-    let min = ((usable - 12) * 32 / 255) - 23;
-    let k = min + (len - min) % (usable - 4);
-    let local = if k > usable - 35 { min } else { k };
     if cell.len() < local + 4 { return Err("missing overflow pointer"); }
     let mut bytes = cell[..local].to_vec();
     let mut next = be32(cell, local);
@@ -56,7 +54,7 @@ fn lower_bound(p: &[u8], slots: usize, cells: usize, inner: bool, target: i64) -
     let mut low = 0;
     let mut high = cells;
     while low < high {
-        let mid = low + (high - low) / 2;
+        let mid = wire::midpoint(low, high);
         let cell = cell_at(p, slots, cells, mid)?;
         let mut at = 0;
         if inner {
