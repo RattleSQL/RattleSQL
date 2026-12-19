@@ -50,11 +50,11 @@ pub fn varint(bytes: &[u8], pos: &mut usize) -> Check<u64> {
         if *pos >= bytes.len() { return Err("truncated varint"); }
         let b = bytes[*pos];
         *pos += 1;
-        value = (value << 7) | wire::digit(b, false) as u64;
+        value = wire::append(value, b, false);
         if b < 128 { return Ok(value); }
     }
     if *pos >= bytes.len() { return Err("missing ninth byte"); }
     let low = bytes[*pos];
     *pos += 1;
-    Ok((value << 8) | wire::digit(low, true) as u64)
+    Ok(wire::append(value, low, true))
 }

@@ -76,3 +76,17 @@ pub fn local_payload(usable: usize, len: usize) -> usize
     let candidate = min + (len - min) % (usable - 4);
     if candidate > usable - 35 { min } else { candidate }
 }
+
+// At most 8 ordinary digits precede a step, hence at most 56 prefix bits.
+// State exact arithmetic in that domain, independently of machine shifts.
+#[total]
+pub fn append(prefix: u64, byte: u8, ninth: bool) -> u64
+    ensures last { prefix < 2 ^ 56 → ninth ≡ true → result ≡ prefix * 256 + byte }
+    ensures final7 { prefix < 2 ^ 56 → ninth ≡ false → byte < 128 → result ≡ prefix * 128 + byte }
+    ensures more { prefix < 2 ^ 56 → ninth ≡ false → 128 ≤ byte → result + 128 ≡ prefix * 128 + byte }
+    ensures fits { prefix < 2 ^ 49 → ninth ≡ false → result < 2 ^ 56 }
+{
+    let part = digit(byte, ninth) as u64;
+    let radix = if ninth { 256 } else { 128 };
+    prefix.wrapping_mul(radix).wrapping_add(part)
+}
