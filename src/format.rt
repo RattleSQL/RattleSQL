@@ -42,19 +42,12 @@ pub fn header(data: &[u8], length: usize) -> Check<Header> {
     Ok(Header { size, usable, pages, encoding: be32(data, 56) })
 }
 
-// For ordinary SQLite varints the first eight bytes contribute seven bits
-// each. If all eight continue, the ninth contributes all eight bits.
+// All storage callers share the checked slice decoder. Keep error reporting
+// here so the wire crate needs no database or diagnostic types.
 pub fn varint(bytes: &[u8], pos: &mut usize) -> Check<u64> {
-    let mut value = 0u64;
-    for _ in 0..8 {
-        if *pos >= bytes.len() { return Err("truncated varint"); }
-        let b = bytes[*pos];
-        *pos += 1;
-        value = wire::append(value, b, false);
-        if b < 128 { return Ok(value); }
-    }
-    if *pos >= bytes.len() { return Err("missing ninth byte"); }
-    let low = bytes[*pos];
-    *pos += 1;
-    Ok(wire::append(value, low, true))
+    let start = *pos;
+    let (ok, value) = wire::varint(bytes, pos);
+    if ok { return Ok(value); }
+    if *pos - start == 8 { return Err("missing ninth byte"); }
+    Err("truncated varint")
 }

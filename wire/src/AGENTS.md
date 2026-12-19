@@ -5,7 +5,9 @@ Read the [parent guide](../AGENTS.md) and search for `wire::` in the reader befo
 - `page_size` expands the raw sentinel. [The header reader](../../src/format.rt) validates legal page sizes.
   `btree_start` distinguishes the page-one prefix. It does not validate a page number.
 - `digit` and `append` cover one varint step. Exact arithmetic depends on prefix bounds.
-  A complete decoder also needs a cursor invariant, termination and truncation behavior.
+  `varint` composes nine finite stages against [Decodes](../specs/Lib.antt). Preserve the parameter order
+  (remaining ordinary positions, prefix bits) and keep the full cursor in the postcondition.
+  Run `python3 -m unittest discover -s tests -p test_varint.py` after building.
 - `midpoint` bounds a half-open interval. `local_payload` returns local bytes, excluding the four-byte
   overflow pointer. Check [the traversal](../../src/tree.rt) when changing these conventions.
 - Prefer named clauses that a counterexample can identify. Specify arithmetic independently of machine

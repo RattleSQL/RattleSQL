@@ -7,6 +7,8 @@ Follow a query from `main.rt` through `sql.rt` into `tree.rt`. A snapshot in `pa
   Preserve read-only opens and test rejection before adding file modes. Never edit the input to make it readable.
 - Page numbers start at one. Page 1 has a 100-byte prefix. Cell offsets are page-relative and reserved
   bytes reduce usable space. Validate lengths before slicing. Detect repeated pages, including overflow.
+- Route every varint through format.rt and [wire](../wire/src/lib.rt). Only the caller decides when an
+  unsigned result represents a signed rowid. Test the cursor with `--varint HEX [OFFSET]`.
 - Compare signed rowids. Interior separators include their left child's upper key. Retain the rightmost child.
   Test both directions, an empty range, missing keys and both i64 extremes after traversal changes.
 - Raw scans preserve physical NULLs. SQL restores INTEGER PRIMARY KEY aliases and REAL affinity.

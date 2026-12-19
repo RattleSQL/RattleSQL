@@ -6,10 +6,10 @@ matter most when a wrong byte, offset or key would silently change a result.
 ## Now
 
 **M1 is active.** Prove the complete SQLite varint decoder and demonstrate a failing implementation.
-**Next action.** Move the [reader decoder](src/format.rt) into wire under an exact slice and cursor contract.
+**Next action.** Show suffix independence and build a counterexample demo against the [decoder](wire/src/lib.rt).
 [Byte-level tests](tests/test_varint.py) now pin the behavior through `--varint HEX [OFFSET]`.
 Start with `make test` and [the current contracts](wire/src/lib.rt). Run `make proof-wire` while iterating.
-The proof needs to cover the loop used by the reader. The existing digit and append contracts cover one step.
+The reader now uses nine finite stages checked against the [mathematical model](wire/specs/Lib.antt).
 
 ## Start from zero
 

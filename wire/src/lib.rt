@@ -90,3 +90,51 @@ pub fn append(prefix: u64, byte: u8, ninth: bool) -> u64
     let radix = if ninth { 256 } else { 128 };
     prefix.wrapping_mul(radix).wrapping_add(part)
 }
+
+// Last slot after eight continuation bytes.
+#[total]
+fn ninth(bytes: &[u8], start: usize, prefix: u64) -> (bool, u64, usize)
+    requires { prefix < 2 ^ 56 }
+    ensures decode { specs.Decodes 0 bytes.now start prefix result.0 result.1 result.2 }
+{
+    if start >= bytes.len() { return (false, 0, start); }
+    (true, append(prefix, bytes[start], true), start + 1)
+}
+
+// Unroll the eight ordinary positions at compile time. Each stage discharges
+// the prefix bound needed by its successor. No runtime loop or recursion.
+macro_rules! stage {
+    ($name:ident, $fuel:literal, $bits:literal, $next:ident) => {
+        #[total]
+        fn $name(bytes: &[u8], start: usize, prefix: u64) -> (bool, u64, usize)
+            requires { prefix < 2 ^ $bits }
+            ensures decode { specs.Decodes $fuel bytes.now start prefix result.0 result.1 result.2 }
+        {
+            if start >= bytes.len() { return (false, 0, start); }
+            let b = bytes[start];
+            let value = append(prefix, b, false);
+            if b < 128 { return (true, value, start + 1); }
+            $next(bytes, start + 1, value)
+        }
+    };
+}
+
+stage!(eighth,  1, 49, ninth);
+stage!(seventh, 2, 42, eighth);
+stage!(sixth,   3, 35, seventh);
+stage!(fifth,   4, 28, sixth);
+stage!(fourth,  5, 21, fifth);
+stage!(third,   6, 14, fourth);
+stage!(second,  7,  7, third);
+stage!(first,   8,  0, second);
+
+// The caller supplies an arbitrary starting offset. On failure the value is
+// a placeholder and the cursor stops at EOF, or stays put if already beyond it.
+#[total]
+pub fn varint(bytes: &[u8], pos: &mut usize) -> (bool, u64)
+    ensures decode { specs.Decodes 8 bytes.now pos.old 0 result.0 result.1 pos.new }
+{
+    let (ok, value, next) = first(bytes, *pos, 0);
+    *pos = next;
+    (ok, value)
+}
