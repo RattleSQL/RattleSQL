@@ -59,23 +59,29 @@ on **page 116**. It read the file header, schema page 1, root page 2 and that le
 separate 100-byte header read and the schema. The OS can serve them from cache.
 These figures measure I/O requested by RattleSQL on one fixture.
 
-Across **all eight SQLite page sizes**, `make matrix` checked **65,536 scanned rows**
-and **256 point lookups** against SQLite, including absent keys and both extremes
-of signed 64-bit rowids. [Full results and methodology](docs/measurements.md).
+Across **all eight SQLite page sizes**, `make matrix` checked **65,536 scanned rows**,
+**256 point lookups** and **128 range queries** against SQLite, including absent
+keys and both extremes of signed 64-bit rowids.
+
+On a separate **one-million-row** file, `make scale` checked six queries against
+SQLite. A lookup visited 3 table pages. A descending range returned 1,000 rows
+from 28 table pages. `count(*)` counted all one million leaf entries without
+decoding a single record body. [Full results and methodology](docs/measurements.md).
 
 ## What the checker knows
 
-The [wire library](wire/src/lib.rt) has **seven total functions**. Their contracts
+The [wire library](wire/src/lib.rt) has **eight total functions**. Their contracts
 cover big-endian field assembly, SQLite's 65,536-byte page sentinel, the
-first-page offset, the special ninth varint byte, the binary search midpoint
+first-page offset, varint arithmetic including byte nine, the binary search midpoint
 and how much of a record stays on a table leaf.
 
 ```sh
 make verify      # Build with proof checking, then test that exact executable
-make mutation    # Change 65536 to 65535 in a temporary copy and require a rejection
+make mutation    # Require the checker to reject two deliberately broken copies
 ```
 
-The checker reports a counterexample for the mutated function at `raw = 1`.
+Changing 65,536 to 65,535 fails at `raw = 1`. Masking the high bit of the
+ninth varint byte fails when that byte is `0x80`.
 The proofs apply to the stated contracts under [Rattle's trust assumptions](https://github.com/anthropics/rattle/blob/main/rattle/docs/THREAT_MODEL.md).
 SQL semantics, complete B-tree traversal and equivalence with SQLite remain open problems.
 
@@ -94,7 +100,9 @@ copy. It is experimental and unsuitable for production or hostile files.
 ```
 
 The SQL subset supports simple rowid tables, projections, `count(*)`, rowid
-equality, rowid ordering and nonnegative limits. Names are unquoted ASCII.
+equality and inclusive `BETWEEN` ranges, rowid ordering and nonnegative limits.
+Names are unquoted ASCII. Rows stream to stdout, so check the exit status
+before using the output.
 Use `--scan` to inspect stored records when the schema syntax exceeds the
 [parser's subset](src/sql.rt). For example, the two bytes `CA FE` appear as `{"hex":"cafe"}`.
 
@@ -102,7 +110,8 @@ Use `--scan` to inspect stored records when the schema syntax exceeds the
 
 1. **Read real files.** Follow table and overflow pages, decode all five storage
    classes and compare results with SQLite. This is the current milestone.
-2. **Read less.** Stop at a limit, seek to ranges and bound the memory needed for a scan.
+2. **Read less.** Range seeks and early limits work today. Next, skip overflow
+   reads for unselected columns and measure the savings on wide records.
 3. **Prove larger pieces.** Connect individual byte contracts to a complete
    varint decoder, then to record and page bounds.
 4. **Broaden compatibility.** Add index B-trees and `WITHOUT ROWID` with
@@ -110,5 +119,6 @@ Use `--scan` to inspect stored records when the schema syntax exceeds the
 
 [Contributing](CONTRIBUTING.md) | [CI](https://github.com/RattleSQL/RattleSQL/actions/workflows/reader.yml) | [SQLite file format](https://sqlite.org/fileformat2.html) | [MIT license](LICENSE)
 
-RattleSQL is an independent project. [Turso](https://github.com/tursodatabase/turso)
-is a useful Rust reference for SQLite compatibility. The reader here is implemented in Rattle.
+RattleSQL is an independent project. We reuse [Turso’s MIT-licensed
+integer decoder and three overflow test setups](third_party/turso/README.md).
+Rattle compiles the Rust decoder unchanged.
