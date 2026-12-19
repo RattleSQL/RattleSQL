@@ -27,9 +27,24 @@ fn find_table<'a>(schema: &'a [Row], name: &str) -> Check<(u32, &'a str)> {
 }
 
 fn run() -> Check<()> {
-    let args: Vec<String> = std::env::args().collect();
+    let args: Vec<String> = std::env::try_args().map_err(|_| "expected UTF-8 arguments")?.collect();
+    if args.len() == 2 && (args[1] == "--help" || args[1] == "-h") {
+        println!("RattleSQL • experimental read-only SQLite reader");
+        println!("Use a trusted, closed, UTF-8 snapshot in rollback journal mode.");
+        println!();
+        println!("  rattlesql FILE                    Show the database header");
+        println!("  rattlesql FILE --schema           Show stored schema records");
+        println!("  rattlesql FILE --scan TABLE       Show rowid and raw fields");
+        println!("  rattlesql FILE [--stats] 'SELECT ...'");
+        println!();
+        println!("SELECT * | count(*) | columns FROM table");
+        println!("  [WHERE key = n | key BETWEEN a AND b] [ORDER BY key [ASC | DESC]] [LIMIT n]");
+        println!("A key is rowid or its INTEGER PRIMARY KEY alias. Results are JSON Lines.");
+        println!("--stats writes a separate line per tree to stderr. No locking or recovery.");
+        return Ok(());
+    }
     if args.len() < 2 {
-        return Err("usage: rattlesql FILE [--schema | --scan TABLE | SELECT ...]");
+        return Err("usage: rattlesql FILE [--schema | --scan TABLE | [--stats] SELECT ...]");
     }
     let db = pager::Snapshot::open(args[1].as_str())?;
     let h = &db.header;

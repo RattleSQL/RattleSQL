@@ -11,6 +11,14 @@ pub struct Snapshot {
 
 impl Snapshot {
     pub fn open(path: &str) -> Check<Self> {
+        // This is a guard against accidental use of a live or unrecovered
+        // database. It cannot establish a consistent snapshot or replace locks.
+        for suffix in ["-journal", "-wal"] {
+            let sidecar = format!("{}{}", path, suffix);
+            if std::fs::exists(sidecar.as_str()).map_err(|_| "cannot check for SQLite sidecars")? {
+                return Err("journal or WAL present. Use a closed, standalone snapshot");
+            }
+        }
         let mut file = File::open(path).map_err(|_| "cannot open database")?;
         let meta = file.metadata().map_err(|_| "cannot stat database")?;
         if !meta.is_file() { return Err("expected a regular file"); }
