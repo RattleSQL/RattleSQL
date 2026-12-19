@@ -1,0 +1,41 @@
+"""Check the provenance of the Turso code and SQL used here, without executing downloads."""
+from pathlib import Path
+from urllib.request import urlopen
+
+ROOT = Path(__file__).resolve().parents[1]
+DEST = ROOT / "third_party/turso"
+PIN = "e716c4d73a63fcca51961b8ecdc1e6e8678685fb"
+ONDISK = "core/storage/sqlite3_ondisk.rs"
+OVERFLOW = "sqlite/conformance/sqlite-sqltests/overflow-column-read.sqltest"
+CASES = ["overflow-columns-before-and-after-large-value",
+         "overflow-values-across-end-of-page-bytes",
+         "overflow-record-header-spills-off-page"]
+
+
+def upstream(path):
+    with urlopen(f"https://raw.githubusercontent.com/tursodatabase/turso/{PIN}/{path}", timeout=30) as f:
+        return f.read().decode("utf-8")
+
+
+def setup_sql(text, name):
+    # Copy only the setup. Each SELECT in the original exercises SQL beyond
+    # the reader's grammar. tests/test_turso.py supplies the read workload.
+    body = text.split(f"test {name} {{\n", 1)[1].split("\n}", 1)[0]
+    return body.split("\n    SELECT ", 1)[0] + "\n"
+
+
+def check(ok, description):
+    if not ok:
+        raise SystemExit(f"Upstream mismatch: {description} at {PIN}")
+    print(f"Matched {description}")
+
+
+if __name__ == "__main__":
+    check(upstream("LICENSE.md") == (DEST / "LICENSE.md").read_text(), "Turso license")
+    source = upstream(ONDISK)
+    start = source.index("pub(crate) fn try_read_integer(")
+    end = source.index("\n}", start) + 2
+    check(source[start:end] in (ROOT / "src/record.rt").read_text(), "try_read_integer")
+    overflow = upstream(OVERFLOW)
+    for case in CASES:
+        check(setup_sql(overflow, case) == (DEST / f"{case}.sql").read_text(), case)

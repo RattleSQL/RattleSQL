@@ -26,22 +26,40 @@ fn width(tag: u64) -> Check<usize> {
     }
 }
 
+// From Turso core/storage/sqlite3_ondisk.rs at e716c4d73a63.
+// Copyright 2024 the Turso authors. MIT, see third_party/turso/LICENSE.md.
+pub(crate) fn try_read_integer(buf: &[u8], serial_type: u8) -> Option<(i64, usize)> {
+    // The arithmetic shifts give the sign of the 3-byte and the 6-byte
+    // integers.
+    Some(match serial_type {
+        1 => (i64::from(i8::from_be_bytes(*buf.first_chunk()?)), 1),
+        2 => (i64::from(i16::from_be_bytes(*buf.first_chunk()?)), 2),
+        3 => {
+            let &[b0, b1, b2] = buf.first_chunk()?;
+            (i64::from(i32::from_be_bytes([b0, b1, b2, 0]) >> 8), 3)
+        }
+        4 => (i64::from(i32::from_be_bytes(*buf.first_chunk()?)), 4),
+        5 => {
+            let &[b0, b1, b2, b3, b4, b5] = buf.first_chunk()?;
+            (i64::from_be_bytes([b0, b1, b2, b3, b4, b5, 0, 0]) >> 16, 6)
+        }
+        6 => (i64::from_be_bytes(*buf.first_chunk()?), 8),
+        8 => (0, 0),
+        9 => (1, 0),
+        _ => return None,
+    })
+}
+
 fn decode(tag: u64, bytes: &[u8]) -> Check<Value> {
     match tag {
         0 => Ok(Value::Null),
-        8 | 9 => Ok(Value::Integer((tag - 8) as i64)),
-        1..=7 => {
-            // Seed the accumulator with sign extension for 24- and 48-bit
-            // integers as well as the usual widths. Floats consume 8 bytes.
-            let mut raw = if bytes[0] < 128 { 0u64 } else { u64::MAX };
-            for b in bytes {
-                raw = (raw << 8) | *b as u64;
-            }
-            if tag == 7 {
-                Ok(Value::Real(f64::from_bits(raw)))
-            } else {
-                Ok(Value::Integer(raw as i64))
-            }
+        1..=6 | 8 | 9 => {
+            let (n, _) = try_read_integer(bytes, tag as u8).ok_or("bad integer field")?;
+            Ok(Value::Integer(n))
+        }
+        7 => {
+            let raw = bytes.first_chunk().ok_or("bad real field")?;
+            Ok(Value::Real(f64::from_bits(u64::from_be_bytes(*raw))))
         }
         _ if tag % 2 == 0 => Ok(Value::Blob(bytes.to_vec())),
         _ => Ok(Value::Text(String::from_utf8(bytes.to_vec()).map_err(|_| "invalid UTF-8")?)),
