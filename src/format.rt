@@ -41,3 +41,20 @@ pub fn header(data: &[u8]) -> Check<Header> {
     }
     Ok(Header { size, usable, pages, encoding: be32(data, 56) })
 }
+
+// For ordinary SQLite varints the first eight bytes contribute seven bits
+// each. If all eight continue, the ninth contributes all eight bits.
+pub fn varint(bytes: &[u8], pos: &mut usize) -> Check<u64> {
+    let mut value = 0u64;
+    for _ in 0..8 {
+        if *pos >= bytes.len() { return Err("truncated varint"); }
+        let b = bytes[*pos];
+        *pos += 1;
+        value = (value << 7) | wire::digit(b, false) as u64;
+        if b < 128 { return Ok(value); }
+    }
+    if *pos >= bytes.len() { return Err("missing ninth byte"); }
+    let low = bytes[*pos];
+    *pos += 1;
+    Ok((value << 8) | wire::digit(low, true) as u64)
+}

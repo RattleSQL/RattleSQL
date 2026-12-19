@@ -1,0 +1,66 @@
+// SQLite file format §2.1. Serial types describe a separate packed body.
+use crate::Check;
+use crate::format::varint;
+
+pub enum Value {
+    Null,
+    Integer(i64),
+    Real(f64),
+    Text(String),
+    Blob(Vec<u8>),
+}
+
+pub struct Row {
+    pub id: i64,
+    pub fields: Vec<Value>,
+}
+
+fn width(tag: u64) -> Check<usize> {
+    match tag {
+        0 | 8 | 9 => Ok(0),
+        1..=4 => Ok(tag as usize),
+        5 => Ok(6),
+        6 | 7 => Ok(8),
+        10 | 11 => Err("reserved serial type"),
+        _ => Ok(((tag - 12) / 2) as usize),
+    }
+}
+
+fn decode(tag: u64, bytes: &[u8]) -> Check<Value> {
+    match tag {
+        0 => Ok(Value::Null),
+        8 | 9 => Ok(Value::Integer((tag - 8) as i64)),
+        1..=7 => {
+            // Seed the accumulator with sign extension for 24- and 48-bit
+            // integers as well as the usual widths. Floats consume 8 bytes.
+            let mut raw = if bytes[0] < 128 { 0u64 } else { u64::MAX };
+            for b in bytes {
+                raw = (raw << 8) | *b as u64;
+            }
+            if tag == 7 {
+                Ok(Value::Real(f64::from_bits(raw)))
+            } else {
+                Ok(Value::Integer(raw as i64))
+            }
+        }
+        _ if tag % 2 == 0 => Ok(Value::Blob(bytes.to_vec())),
+        _ => Ok(Value::Text(String::from_utf8(bytes.to_vec()).map_err(|_| "invalid UTF-8")?)),
+    }
+}
+
+pub fn record(payload: &[u8], id: i64) -> Check<Row> {
+    let mut at = 0;
+    let header = varint(payload, &mut at)? as usize;
+    if header < at || header > payload.len() { return Err("invalid record header"); }
+    let mut body = header;
+    let mut fields = Vec::new();
+    while at < header {
+        let tag = varint(&payload[..header], &mut at)?;
+        let n = width(tag)?;
+        if n > payload.len() - body { return Err("short record body"); }
+        fields.push(decode(tag, &payload[body..body + n])?);
+        body += n;
+    }
+    if body != payload.len() { return Err("trailing record bytes"); }
+    Ok(Row { id, fields })
+}

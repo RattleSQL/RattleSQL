@@ -17,3 +17,13 @@ pub fn btree_start(page: u32) -> usize
 {
     if page == 1 { 100 } else { 0 }
 }
+
+// The continuation bit is payload only in the ninth byte.
+#[total]
+pub fn digit(byte: u8, ninth: bool) -> u8
+    ensures last { ninth ≡ true → result ≡ byte }
+    ensures small { byte < 128 → result ≡ byte }
+    ensures continued { ninth ≡ false → 128 ≤ byte → result + 128 ≡ byte }
+{
+    if ninth || byte < 128 { byte } else { byte - 128 }
+}
