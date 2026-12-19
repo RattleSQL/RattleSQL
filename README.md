@@ -1,17 +1,15 @@
-# RattleSQL
+# ![RattleSQL](.github/rattlesql.png)
 
-<!-- Project banner -->
+**Rebuilding SQLite from scratch in [Rattle](https://github.com/anthropics/rattle), Anthropic’s language for formal verification.**
 
-**An experimental, read-only SQLite engine written in [Rattle](https://github.com/anthropics/rattle).**
-Give it a database created by SQLite. RattleSQL opens the file, finds the table in
-`sqlite_schema`, walks its B-tree and returns rows as JSON Lines. The executable
-has no SQLite dependency.
+The goal is an embedded SQL database with machine-checked correctness guarantees.
 
-The goal is to build a SQLite-compatible database one checkable piece at a time.
-We use SQLite itself to test observable behavior and Rattle contracts to prove
-specific properties of the code that reads the bytes.
+Today, RattleSQL is an experimental, read-only engine. Give it a database created
+by SQLite. It finds the table in `sqlite_schema`, walks its B-tree and runs a
+subset of `SELECT` without calling SQLite. It returns rows as JSON Lines.
 
-[Try it](#try-it) · [Read the contracts](wire/src/lib.rt) · [Reproduce the measurements](docs/measurements.md) · [CI](https://github.com/RattleSQL/RattleSQL/actions/workflows/reader.yml)
+We [compare results with SQLite](docs/measurements.md) and use [Rattle contracts](wire/src/lib.rt)
+to prove specific properties of the file reader. [See what the checker knows](#what-the-checker-knows).
 
 ## Try it
 
@@ -50,7 +48,7 @@ see [development](CONTRIBUTING.md).
 For a table of 8,192 rows in a 224-page database, the lookup found its row
 on **page 116**. It read the file header, schema page 1, root page 2 and that leaf.
 
-<!-- Scan and lookup page map -->
+![The scan reads all 224 pages. The lookup reads only pages 1, 2 and 116.](.github/page-map.svg)
 
 | Query on the same 4 KiB fixture | Rows returned | Table pages | File reads | Bytes read |
 | --- | ---: | ---: | ---: | ---: |
@@ -98,7 +96,7 @@ copy. It is experimental and unsuitable for production or hostile files.
 The SQL subset supports simple rowid tables, projections, `count(*)`, rowid
 equality, rowid ordering and nonnegative limits. Names are unquoted ASCII.
 Use `--scan` to inspect stored records when the schema syntax exceeds the
-[parser's subset](src/sql.rt). BLOB values appear as `{"hex":"…"}`.
+[parser's subset](src/sql.rt). For example, the two bytes `CA FE` appear as `{"hex":"cafe"}`.
 
 ## Where this goes
 
@@ -110,7 +108,7 @@ Use `--scan` to inspect stored records when the schema syntax exceeds the
 4. **Broaden compatibility.** Add index B-trees and `WITHOUT ROWID` with
    differential tests before expanding the query language.
 
-[Contributions welcome](CONTRIBUTING.md) · [SQLite file format](https://sqlite.org/fileformat2.html) · [MIT license](LICENSE)
+[Contributing](CONTRIBUTING.md) | [CI](https://github.com/RattleSQL/RattleSQL/actions/workflows/reader.yml) | [SQLite file format](https://sqlite.org/fileformat2.html) | [MIT license](LICENSE)
 
 RattleSQL is an independent project. [Turso](https://github.com/tursodatabase/turso)
 is a useful Rust reference for SQLite compatibility. The reader here is implemented in Rattle.
