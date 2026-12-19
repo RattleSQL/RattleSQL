@@ -1,33 +1,115 @@
-"""The controls must fail on the specific contract, not just fail to build."""
+"""Demand rejection on a specific contract. Optionally replay the bug on real input."""
+import argparse
+import json
+import os
 from pathlib import Path
+import re
 import shutil
+import sqlite3
 import subprocess
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
+CHECKED = ROOT / "bazel-bin/rattlesql"
 
 
-def reject(function, clause, before, after):
+def run(binary, *args):
+    p = subprocess.run([binary, *args], check=True, text=True, capture_output=True, timeout=10)
+    return [json.loads(line) for line in p.stdout.splitlines()]
+
+
+def compile_copy(target):
+    """Build an explicitly unproved executable inside the disposable tree only."""
+    shutil.copytree(ROOT / "src", target / "src")
+    (target / "tools").mkdir()
+    shutil.copy2(ROOT / "tools/build", target / "tools/build")
+    home = Path(os.getenv("RATTLE_HOME") or ROOT / ".local/toolchain").resolve()
+    subprocess.run(["tools/build"], cwd=target, env=dict(os.environ, RATTLE_HOME=str(home)), check=True)
+    return target / ".local/rattlesql"
+
+
+def wrong_row(target, broken):
+    path = target / "moons.db"
+    db = sqlite3.connect(path)
+    sql = "SELECT id, name FROM moons WHERE id = -129"
+    try:
+        db.execute("CREATE TABLE moons(id INTEGER PRIMARY KEY, name TEXT)")
+        db.execute("INSERT INTO moons VALUES(-1, 'Titan')")
+        db.commit()
+        oracle = db.execute(sql).fetchall()
+    finally:
+        db.close()
+    # The sole key is SQLite's signed -1, encoded as nine 0xff bytes.
+    encoded = bytes([255]) * 9
+    if path.read_bytes().count(encoded) != 1:
+        raise SystemExit("Expected one on-disk -1 key")
+    for binary, expected in [(CHECKED, -1), (broken, -129)]:
+        if run(binary, "--varint", encoded.hex()) != [{"value": 2**64 + expected, "next": 9}]:
+            raise SystemExit("Unexpected unsigned key or length")
+    good = run(CHECKED, path, sql)
+    bad = run(broken, path, sql)
+    if oracle != [] or good != [] or bad != [[-129, "Titan"]]:
+        raise SystemExit(f"Unexpected row witness: SQLite {oracle}, checked {good}, mutant {bad}")
+    print("  SQLite stored exactly one row  →  [-1, \"Titan\"]")
+    print("  Rowid bytes                     ff ff ff ff ff ff ff ff ff")
+    print("  With byte nine masked          ff ff ff ff ff ff ff ff 7f")
+    print(f"  {sql}")
+    print("  SQLite and checked RattleSQL   →  no rows")
+    print(f"  Mutated reader                 →  {json.dumps(bad[0])}")
+    print("  One lost bit makes a nonexistent key return a real moon.")
+
+
+def wrong_cursor(target, broken):
+    def pair(binary):
+        first, = run(binary, "--varint", "81002a")
+        second, = run(binary, "--varint", "81002a", str(first["next"]))
+        return first["value"], first["next"], second["value"]
+
+    good, bad = pair(CHECKED), pair(broken)
+    if good != (128, 2, 42) or bad != (128, 1, 0):
+        raise SystemExit(f"Unexpected cursor witness: checked {good}, mutant {bad}")
+    print("  Two adjacent integers           81 00 2a")
+    print("  Checked reader                  128 → offset 2 → 42")
+    print("  Mutated reader                  128 → offset 1 →  0")
+    print("  The first value is right. The next read starts one byte early.")
+
+
+def reject(function, clause, before, after, replay=None):
     with tempfile.TemporaryDirectory(dir=ROOT, prefix="mutation_") as tmp:
         target = Path(tmp)
-        shutil.copytree(ROOT / "wire", target, dirs_exist_ok=True)
-        source = target / "src/lib.rt"
+        wire = target / "wire"
+        shutil.copytree(ROOT / "wire", wire)
+        source = wire / "src/lib.rt"
         code = source.read_text()
         if code.count(before) != 1:
             raise SystemExit(f"Update mutation for the new {function} implementation.")
         source.write_text(code.replace(before, after))
-        result = subprocess.run(["tools/bazel", "build", f"//{target.name}:wire"],
+        result = subprocess.run(["tools/bazel", "build", f"//{target.name}/wire:wire"],
                                 cwd=ROOT, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         log = Path(".local") / f"mutation-{function}.log"
         (ROOT / log).write_text(result.stdout)
         if result.returncode == 0:
             raise SystemExit(f"Checker accepted an incorrect {function}!")
-        if (f"goal returns-clause-{clause}," not in result.stdout
-                or f"`{function}` has goals" not in result.stdout):
+        # Match the clause within this function's diagnostic. Macro expansion
+        # can produce multiple failures, each with its own branch name.
+        section = result.stdout.partition(f"error: `{function}` has goals")[2].split("\nerror:", 1)[0]
+        if not re.search(rf"goal returns[^\s,]*-clause-{re.escape(clause)},", section):
             raise SystemExit(result.stdout)
-        print(f"Checker rejected {function}.{clause}. See {log} for the counterexample.")
+        print(f"  Rejected by {function}.{clause}  ·  {log}", flush=True)
+        if replay:
+            replay(target, compile_copy(target))
 
 
 if __name__ == "__main__":
-    reject("page_size", "sentinel", "if raw == 1 { 65536 }", "if raw == 1 { 65535 }")
-    reject("digit", "last", "if ninth || byte < 128", "if byte < 128")
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--replay", action="store_true", help="also run the two broken readers on fixed witnesses")
+    args = parser.parse_args()
+    if not args.replay:
+        reject("page_size", "sentinel", "if raw == 1 { 65536 }", "if raw == 1 { 65535 }")
+        reject("digit", "last", "if ninth || byte < 128", "if byte < 128")
+    print("\n01   The row that never existed\n     Mask the high bit of byte nine.", flush=True)
+    reject("ninth", "decode", "append(prefix, bytes[start], true)",
+           "append(prefix, bytes[start] & 127, true)", wrong_row if args.replay else None)
+    print("\n02   The bug a value-only test misses\n     Leave the cursor on the terminator.", flush=True)
+    reject("first", "decode", "return (true, value, start + 1);",
+           "return (true, value, start);", wrong_cursor if args.replay else None)

@@ -12,3 +12,6 @@ Keep wire pure and independent of the CLI. [Source contracts](src/lib.rt) descri
 - If a property, input domain or clause name changes, update [source guidance](src/AGENTS.md), affected
   reader checks and negative controls. Revise README proof claims if their meaning or coverage changes.
   Keep the regression next to the test that would detect a caller violating the premise.
+- [The varint relation](specs/Lib.antt) uses natural numbers. `same_prefix` in proofs/Lib.antt proves
+  two inputs that agree on the consumed interval give the same successful result. Re-run
+  `make counterexample` when changing the representation, macro stages or decoder interface.

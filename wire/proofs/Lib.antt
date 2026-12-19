@@ -1,1 +1,19 @@
 pub from Rattle.core.specs.Lemmas.Auto use with_elements as default_tactic
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌≤◌
+from native.List use get_or, length
+from std.Bool use Bool, true
+from std.List use List
+from std.Path use ◌≡◌
+from Rattle.wire.specs use Decodes
+
+-- Changing any bytes outside [start, end) preserves both outputs.
+pub same_prefix : (a b : List ℕ) (start value end : ℕ) (ok : Bool) (other next : ℕ)
+    → Decodes 8 a start 0 true value end
+    → Decodes 8 b start 0 ok other next
+    → end ≤ length b
+    → ((i : ℕ) → start ≤ i → i < end → get_or a i 0 ≡ get_or b i 0)
+    → (ok ≡ true) × (other ≡ value) × (next ≡ end)
+same_prefix a b start value end ok other next left right fits agree =
+    grind (agree start, agree (start + 1), agree (start + 2), agree (start + 3), agree (start + 4),
+           agree (start + 5), agree (start + 6), agree (start + 7), agree (start + 8))

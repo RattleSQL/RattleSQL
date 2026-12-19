@@ -47,3 +47,7 @@ context:
 
 compact:
 	@python3 tools/context.py --compact
+
+.PHONY: counterexample
+counterexample: proof
+	python3 tools/mutation.py --replay

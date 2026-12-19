@@ -8,7 +8,9 @@
   `scale.py` measures a separate million-row workload. All honor `RATTLESQL_BIN`.
   Change expected counts only after explaining the difference in [measurements](../docs/measurements.md).
 - `mutation.py` requires a successful baseline and a failure on the intended proof clause.
-  Mutate copies. Check that a stale source match, missing compiler or unrelated failure cannot pass.
+  Mutate copies. A stale source match, missing compiler or unrelated failure must not pass.
+  `make counterexample` separately runs two rejected copies without proofs on disposable inputs.
+  Keep its witnesses in sync with [the website](../site/index.html) and the proof documentation.
 - `turso.py` verifies pinned excerpts without running upstream code. Keep that network check optional.
 - `context.py` is a fast, offline check. Keep it usable before toolchain setup. Test both positive and
   negative paths when changing guide discovery or plan compaction.
