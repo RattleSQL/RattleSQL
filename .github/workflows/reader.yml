@@ -10,7 +10,7 @@ permissions: {}
 jobs:
   compare:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 60
     steps:
       - name: Check out the exact public SHA-256 commit
         run: |
@@ -19,4 +19,9 @@ jobs:
           git fetch --no-tags --depth=1 origin "$GITHUB_SHA"
           git checkout --detach "$GITHUB_SHA"
       - name: Build and compare with SQLite
-        run: make test matrix demo
+        run: make test matrix scale demo
+      - name: Check the Rattle executable and negative controls
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          make verify mutation
+          RATTLESQL_BIN=bazel-bin/rattlesql python3 tools/scale.py

@@ -13,7 +13,9 @@ a REAL price in quarter units, and an 80-byte BLOB to force page splits.
 
 The Python SQLite connection records the expected rows, then closes. A new
 RattleSQL process runs each query. We compare the ordered values for a scan
-and 32 individual lookups per file, including 8 misses. Each query selects
+and 32 individual lookups per file, including 8 misses. We also run eight
+inclusive rowid ranges in both directions with a 97-row limit, for 128 range
+queries overall. Each query selects
 `id, name, price`. Separate tests cover BLOB data and overflow chains.
 
 | Page bytes | File bytes | Table pages scanned | Max table pages per lookup |
@@ -52,3 +54,37 @@ The header is read once up front. The schema scan then reads all of page 1,
 including those first 100 bytes again. That explains why the scan reads
 100 bytes more than the file's length. No elapsed-time comparison or
 physical disk measurement is implied.
+
+
+## A million rows
+
+`make scale` creates a new [events table](../tools/scale.py) with 1,000,000
+odd-numbered keys, a text label and 80 bytes of BLOB data per row. It needs
+about 103 MB of temporary disk space. The following run used the checked
+executable, SQLite 3.53.1, and 4,096-byte pages. The database occupied
+102,666,240 bytes. All six result sets matched SQLite.
+
+| Query | Results | Table pages | Records decoded |
+| --- | ---: | ---: | ---: |
+| Count all rows | 1 | 25,064 | 0 |
+| Find id 800001 | 1 | 3 | 1 |
+| Find missing id 800002 | 0 | 3 | 0 |
+| Last ten by id | 10 | 3 | 10 |
+| Between 888000 and 889999, descending | 1,000 | 28 | 1,000 |
+| Limit zero | 0 | 0 | 0 |
+
+`COUNT(*)` adds the number of qualifying leaf slots. The result is 1,000,000.
+This path does not decode record bodies or follow overflow pages. The table
+counts above come from `--stats` and exclude the separate schema scan.
+The reader emits rows as it visits them and retains the schema, current
+traversal path, a set of visited page numbers and the current record.
+A query that fails partway through can have emitted rows already. Check its
+exit status before using the result.
+
+## Turso regression fixtures
+
+The [overflow tests](../tests/test_turso.py) run the setup SQL from three
+[pinned Turso cases](../third_party/turso/README.md) with 512-byte pages.
+They compare all fields of 40, 521 and 521 rows respectively. One fixture has
+62 columns and makes the record header itself cross into overflow storage.
+These 1,082 rows are separate from the eight-size matrix.

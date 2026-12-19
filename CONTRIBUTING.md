@@ -14,12 +14,13 @@ support. The CLI has no Python or SQLite runtime dependency.
 | `make build` | Compile to `.local/rattlesql` without checking proofs |
 | `make demo` | Create and inspect a small database |
 | `make test` | Run the file-format, query and rejection tests |
-| `make matrix` | Compare 8 full scans and 256 key lookups with SQLite |
+| `make matrix` | Compare 8 full scans, 256 key lookups and 128 ranges with SQLite |
+| `make scale` | Create a million-row file and check six queries against SQLite |
 | `make trace` | Check the reader's file calls with Linux strace |
 | `make proof-wire` | Check just the storage library and its dependencies |
 | `make proof` | Produce the checked executable at `bazel-bin/rattlesql` |
 | `make verify` | Run tests and the matrix on the checked executable |
-| `make mutation` | Require the checker to catch an incorrect page-size sentinel |
+| `make mutation` | Require counterexamples for two broken storage functions |
 
 The [setup script](tools/setup) pins an unofficial prebuilt compiler from
 [rattle-tools](https://github.com/rattle-tools/rattle-toolchain/releases/tag/v0.1.0).
@@ -47,4 +48,19 @@ language guide is available locally at `.local/toolchain/rattle/docs/GUIDE.md`.
 Keep SQL compatibility claims tied to differential tests. For a new contract,
 review the mathematical statement separately from the implementation. Run
 `make verify mutation` after changes to the wire library. The regular GitHub
-Actions job runs the fast build and the SQLite comparisons.
+Actions job runs the fast build and the SQLite comparisons. Manually launching
+the Reader workflow on GitHub also requests the full proof checks.
+
+## Reusing Turso
+
+Start at the [pinned sources](third_party/turso/README.md). For file-format
+changes, look for a helper in `core/storage/sqlite3_ondisk.rs` and regressions
+in `sqlite/conformance/sqlite-sqltests`. Compile a candidate helper in the Rust
+dialect, run the checked build, and compare it with SQLite. Keep the license
+notice, revision and source check current when copying code. Run
+`python3 tools/turso.py` to verify the pinned excerpts.
+
+For features tied to Turso's async pager, AST, VM or proc macros, start with
+the regression SQL. Import the minimal piece that fits the reader. For
+example, the overflow fixtures use recursive CTEs to write data. SQLite can
+execute those setup statements even though our reader has no CTE support.
