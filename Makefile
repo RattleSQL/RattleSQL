@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := build
-.PHONY: setup build test demo matrix trace proof-tools proof-wire proof mutation verify
+.PHONY: setup build test demo matrix trace scale proof-tools proof-wire proof mutation verify
 
 setup:
 	@tools/setup
@@ -21,6 +21,9 @@ matrix: build
 
 trace: build
 	python3 tools/trace.py
+
+scale: build
+	python3 tools/scale.py
 
 proof-tools:
 	@tools/setup --proofs
