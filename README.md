@@ -1,37 +1,116 @@
 # RattleSQL
 
-An experimental, read-only **SQLite database engine written in [Rattle](https://github.com/anthropics/rattle)**.
-SQLite writes a file. RattleSQL decodes its pages, walks the table B-tree and
-runs a small subset of SQL without calling SQLite.
+<!-- Project banner -->
+
+**An experimental, read-only SQLite engine written in [Rattle](https://github.com/anthropics/rattle).**
+Give it a database created by SQLite. RattleSQL opens the file, finds the table in
+`sqlite_schema`, walks its B-tree and returns rows as JSON Lines. The executable
+has no SQLite dependency.
+
+The goal is to build a SQLite-compatible database one checkable piece at a time.
+We use SQLite itself to test observable behavior and Rattle contracts to prove
+specific properties of the code that reads the bytes.
+
+[Try it](#try-it) · [Read the contracts](wire/src/lib.rt) · [Reproduce the measurements](docs/measurements.md) · [CI](https://github.com/RattleSQL/RattleSQL/actions/workflows/reader.yml)
 
 ## Try it
 
-On Linux x86-64 with AVX2, Python 3.10+, Bash, Make, curl and GNU coreutils:
+On Linux x86-64 with AVX2, Bash, Make, curl, GNU coreutils, tar and Python 3.10+ with SQLite installed, run
 
 ```sh
-git clone https://github.com/RattleSQL/RattleSQL
+git clone https://github.com/RattleSQL/RattleSQL.git
 cd RattleSQL
 make demo
-make test
 ```
+
+The demo uses Python's SQLite module to write a temporary database, closes
+the connection and runs the native reader. Watch what happens to Titan's ID.
 
 ```console
-$ .local/rattlesql observatory.db 'SELECT name, planet FROM moons WHERE id = 128'
-["Titan","Saturn"]
+$ rattlesql observatory.db --scan moons
+[1,null,"Io","Jupiter"]
+[127,null,"Europa","Jupiter"]
+[128,null,"Titan","Saturn"]
+[72057594037927936,null,"Triton","Neptune"]
+
+$ rattlesql observatory.db 'SELECT * FROM moons WHERE id = 128'
+[128,"Titan","Saturn"]
 ```
 
-`make demo` creates a temporary SQLite database and removes it at the end.
-The CLI also accepts `--schema` and `--scan TABLE` to show the stored records
-with the rowid in front. All eight SQLite page sizes are covered by tests.
+Why the `null`? An `INTEGER PRIMARY KEY` aliases the rowid. SQLite stores that
+key separately and leaves a NULL in the record. The raw scan shows both.
+The query reads the table definition and puts the key back in the right column.
 
-## Research status
+The first build downloads a [pinned community Rattle toolchain](tools/setup).
+The fast build skips proofs. To use your own compiler or run the checker,
+see [development](CONTRIBUTING.md).
 
-Use trusted, disposable UTF-8 snapshots closed in rollback journal mode.
-The reader loads the file in memory. It does not handle live files, WAL,
-writes or arbitrary SQL. The [page contracts](wire/src/lib.rt) are a start
-toward checked storage primitives. The query engine is experimental.
+## What does one lookup cost?
 
-`make build` uses a pinned, unofficial [Rattle compiler](https://github.com/rattle-tools/rattle-toolchain)
-and skips proofs. `make proof` runs the separate Bazel build. To use
-a locally bootstrapped compiler set `RATTLE_HOME` to the upstream checkout.
-MIT licensed. Independent of Anthropic, SQLite and Turso.
+For a table of 8,192 rows in a 224-page database, the lookup found its row
+on **page 116**. It read the file header, schema page 1, root page 2 and that leaf.
+
+<!-- Scan and lookup page map -->
+
+| Query on the same 4 KiB fixture | Rows returned | Table pages | File reads | Bytes read |
+| --- | ---: | ---: | ---: | ---: |
+| `SELECT id, name, price FROM sample` | 8,192 | 223 | 225 | 917,604 |
+| Same query with `WHERE id = 0` | 1 | 2 | 4 | 12,388 |
+
+`make trace` checks these reads with Linux `strace`. Byte counts include the
+separate 100-byte header read and the schema. The OS can serve them from cache.
+These figures measure I/O requested by RattleSQL on one fixture.
+
+Across **all eight SQLite page sizes**, `make matrix` checked **65,536 scanned rows**
+and **256 point lookups** against SQLite, including absent keys and both extremes
+of signed 64-bit rowids. [Full results and methodology](docs/measurements.md).
+
+## What the checker knows
+
+The [wire library](wire/src/lib.rt) has **seven total functions**. Their contracts
+cover big-endian field assembly, SQLite's 65,536-byte page sentinel, the
+first-page offset, the special ninth varint byte, the binary search midpoint
+and how much of a record stays on a table leaf.
+
+```sh
+make verify      # Build with proof checking, then test that exact executable
+make mutation    # Change 65536 to 65535 in a temporary copy and require a rejection
+```
+
+The checker reports a counterexample for the mutated function at `raw = 1`.
+The proofs apply to the stated contracts under [Rattle's trust assumptions](https://github.com/anthropics/rattle/blob/main/rattle/docs/THREAT_MODEL.md).
+SQL semantics, complete B-tree traversal and equivalence with SQLite remain open problems.
+
+## Bring a database
+
+Use a **trusted, closed, UTF-8 snapshot in rollback journal mode**. The reader
+doesn't acquire SQLite locks, replay journals or read a WAL. Work on a disposable
+copy. It is experimental and unsuitable for production or hostile files.
+
+```sh
+.local/rattlesql data.db
+.local/rattlesql data.db --schema
+.local/rattlesql data.db --scan events
+.local/rattlesql data.db --stats 'SELECT name FROM events WHERE rowid = 42'
+.local/rattlesql data.db 'SELECT * FROM events ORDER BY rowid DESC LIMIT 10'
+```
+
+The SQL subset supports simple rowid tables, projections, `count(*)`, rowid
+equality, rowid ordering and nonnegative limits. Names are unquoted ASCII.
+Use `--scan` to inspect stored records when the schema syntax exceeds the
+[parser's subset](src/sql.rt). BLOB values appear as `{"hex":"…"}`.
+
+## Where this goes
+
+1. **Read real files.** Follow table and overflow pages, decode all five storage
+   classes and compare results with SQLite. This is the current milestone.
+2. **Read less.** Stop at a limit, seek to ranges and bound the memory needed for a scan.
+3. **Prove larger pieces.** Connect individual byte contracts to a complete
+   varint decoder, then to record and page bounds.
+4. **Broaden compatibility.** Add index B-trees and `WITHOUT ROWID` with
+   differential tests before expanding the query language.
+
+[Contributions welcome](CONTRIBUTING.md) · [SQLite file format](https://sqlite.org/fileformat2.html) · [MIT license](LICENSE)
+
+RattleSQL is an independent project. [Turso](https://github.com/tursodatabase/turso)
+is a useful Rust reference for SQLite compatibility. The reader here is implemented in Rattle.

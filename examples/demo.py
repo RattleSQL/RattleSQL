@@ -1,6 +1,7 @@
 """SQLite writes a disposable DB. RattleSQL opens it after SQLite exits."""
 import os
 from pathlib import Path
+import shlex
 import sqlite3
 import subprocess
 import tempfile
@@ -17,6 +18,6 @@ with tempfile.TemporaryDirectory() as temp:
     db.commit()
     db.close()
     for args in [[], ["--scan", "moons"], ["SELECT * FROM moons ORDER BY id DESC LIMIT 2"],
-                 ["SELECT name, planet FROM moons WHERE id = 128"]]:
-        print("$ rattlesql observatory.db", *args, flush=True)
+                 ["SELECT * FROM moons WHERE id = 128"]]:
+        print("$", shlex.join(["rattlesql", "observatory.db", *args]), flush=True)
         subprocess.run([binary, filename, *args], check=True)

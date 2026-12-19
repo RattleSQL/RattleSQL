@@ -1,0 +1,50 @@
+# Developing RattleSQL
+
+Start with a small SQLite fixture and the result you expect. A regression test
+that shows a difference between the two readers is a useful contribution by itself.
+
+## Development loop
+
+Use Linux x86-64 with AVX2, Bash, Make, GNU coreutils, curl, tar and Python
+3.10+ with the standard SQLite module. Use a recent Git with SHA-256 repository
+support. The CLI has no Python or SQLite runtime dependency.
+
+| Command | Purpose |
+| --- | --- |
+| `make build` | Compile to `.local/rattlesql` without checking proofs |
+| `make demo` | Create and inspect a small database |
+| `make test` | Run the file-format, query and rejection tests |
+| `make matrix` | Compare 8 full scans and 256 key lookups with SQLite |
+| `make trace` | Check the reader's file calls with Linux strace |
+| `make proof-wire` | Check just the storage library and its dependencies |
+| `make proof` | Produce the checked executable at `bazel-bin/rattlesql` |
+| `make verify` | Run tests and the matrix on the checked executable |
+| `make mutation` | Require the checker to catch an incorrect page-size sentinel |
+
+The [setup script](tools/setup) pins an unofficial prebuilt compiler from
+[rattle-tools](https://github.com/rattle-tools/rattle-toolchain/releases/tag/v0.1.0).
+It checks the archive and compiler SHA-256 digests. These checks pin the
+downloaded content. You still have to trust its publisher and Rattle's
+[trusted base](https://github.com/anthropics/rattle/blob/main/rattle/docs/THREAT_MODEL.md).
+To use a compiler you built, set `RATTLE_HOME` to the absolute path of an
+[upstream checkout](https://github.com/anthropics/rattle) containing
+`rattle/build/rattle`. Remove `.local/rattlesql` when changing compilers.
+
+Bazel 9.3.1 downloads only for the checked targets. Budget several minutes
+and substantial memory for the first standard library check. The compiler,
+Bazel state and downloaded modules stay under `.local/`. Keep this directory
+between runs. Set `JOBS=2` to limit concurrent Bazel actions. The upstream
+language guide is available locally at `.local/toolchain/rattle/docs/GUIDE.md`.
+
+## Follow a query
+
+1. [main](src/main.rt) opens a [snapshot](src/pager.rt) and finds a table in the schema.
+2. [sql](src/sql.rt) reads a restricted table definition and builds a query plan.
+3. [tree](src/tree.rt) follows table cells, signed separator keys and overflow links.
+4. [format](src/format.rt) and [record](src/record.rt) decode fields using
+   [wire](wire/src/lib.rt). [output](src/output.rt) emits JSON Lines.
+
+Keep SQL compatibility claims tied to differential tests. For a new contract,
+review the mathematical statement separately from the implementation. Run
+`make verify mutation` after changes to the wire library. The regular GitHub
+Actions job runs the fast build and the SQLite comparisons.
