@@ -1,4 +1,5 @@
 /.local/
+/mutation_*/
 /bazel-*
 __pycache__/
 *.db
