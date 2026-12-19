@@ -16,7 +16,7 @@ pub struct Header {
     pub encoding: u32,
 }
 
-pub fn header(data: &[u8]) -> Check<Header> {
+pub fn header(data: &[u8], length: usize) -> Check<Header> {
     if data.len() < 100 || &data[..16] != b"SQLite format 3\0" {
         return Err("expected a SQLite 3 database header");
     }
@@ -31,8 +31,8 @@ pub fn header(data: &[u8]) -> Check<Header> {
     if usable < 480 || data[21] != 64 || data[22] != 32 || data[23] != 32 {
         return Err("invalid usable page size or payload fractions");
     }
-    let pages = data.len() / size;
-    if data.len() % size != 0 || pages == 0 {
+    let pages = length / size;
+    if length % size != 0 || pages == 0 {
         return Err("incomplete page");
     }
     let declared = be32(data, 28) as usize;

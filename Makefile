@@ -24,3 +24,7 @@ demo: build
 .PHONY: matrix
 matrix: build
 	python3 tools/matrix.py
+
+.PHONY: trace
+trace: build
+	python3 tools/trace.py

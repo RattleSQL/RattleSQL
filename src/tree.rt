@@ -1,30 +1,29 @@
 // Table B-trees, with cell offsets relative to the start of each page.
 // Each page belongs to at most one position in this traversal.
+use std::collections::BTreeSet;
+use crate::pager::Snapshot;
 use crate::Check;
-use crate::format::{be16, be32, Header, varint};
+use crate::format::{be16, be32, varint};
 use crate::record::{Row, record};
 
 struct Scan<'a> {
-    db: &'a [u8],
-    header: &'a Header,
-    seen: Vec<bool>,
+    db: &'a Snapshot,
+    seen: BTreeSet<u32>,
     rows: Vec<Row>,
 }
 
-fn page<'a>(db: &'a [u8], h: &Header, seen: &mut [bool], n: u32) -> Check<&'a [u8]> {
-    let i = n as usize;
-    if i == 0 || i > h.pages { return Err("page number outside snapshot"); }
-    if seen[i - 1] { return Err("repeated page in table"); }
-    seen[i - 1] = true;
-    let start = (i - 1) * h.size;
-    Ok(&db[start..start + h.usable])
+impl Scan<'_> {
+    fn page(&mut self, n: u32) -> Check<Vec<u8>> {
+        if !self.seen.insert(n) { return Err("repeated page in table"); }
+        self.db.page(n)
+    }
 }
 
 // File format §1.6. A table leaf may store some payload locally and
 // fill every overflow page except the last one to capacity.
 fn payload(scan: &mut Scan<'_>, cell: &[u8], len: usize) -> Check<Vec<u8>> {
-    let usable = scan.header.usable;
-    if len > scan.db.len() { return Err("payload larger than database"); }
+    let usable = scan.db.header.usable;
+    if len > scan.db.header.pages * scan.db.header.size { return Err("payload larger than database"); }
     if len <= usable - 35 {
         if cell.len() < len { return Err("truncated local payload"); }
         return Ok(cell[..len].to_vec());
@@ -36,10 +35,10 @@ fn payload(scan: &mut Scan<'_>, cell: &[u8], len: usize) -> Check<Vec<u8>> {
     let mut bytes = cell[..local].to_vec();
     let mut next = be32(cell, local);
     while bytes.len() < len {
-        let p = page(scan.db, scan.header, &mut scan.seen, next)?;
+        let p = scan.page(next)?;
         let count = (len - bytes.len()).min(usable - 4);
         bytes.extend_from_slice(&p[4..4 + count]);
-        next = be32(p, 0);
+        next = be32(&p, 0);
     }
     if next != 0 { return Err("extra overflow page"); }
     Ok(bytes)
@@ -73,7 +72,8 @@ fn lower_bound(p: &[u8], slots: usize, cells: usize, inner: bool, target: i64) -
 
 fn visit(scan: &mut Scan<'_>, n: u32, depth: usize, key: Option<i64>) -> Check<()> {
     if depth > 32 { return Err("table too deep"); }
-    let p = page(scan.db, scan.header, &mut scan.seen, n)?;
+    let buffer = scan.page(n)?;
+    let p = &buffer[..];
     let start = wire::btree_start(n);
     let inner = match p[start] {
         5 => true,
@@ -114,13 +114,12 @@ fn visit(scan: &mut Scan<'_>, n: u32, depth: usize, key: Option<i64>) -> Check<(
     Ok(())
 }
 
-pub fn scan(db: &[u8], h: &Header, root: u32, key: Option<i64>, stats: bool) -> Check<Vec<Row>> {
-    if h.encoding != 1 { return Err("need UTF-8 text encoding"); }
-    let mut s = Scan { db, header: h, seen: vec![false; h.pages], rows: Vec::new() };
+pub fn scan(db: &Snapshot, root: u32, key: Option<i64>, stats: bool) -> Check<Vec<Row>> {
+    if db.header.encoding != 1 { return Err("need UTF-8 text encoding"); }
+    let mut s = Scan { db, seen: BTreeSet::new(), rows: Vec::new() };
     visit(&mut s, root, 0, key)?;
     if stats {
-        let mut pages = 0usize;
-        for hit in s.seen { if hit { pages += 1; } }
+        let pages = s.seen.len();
         eprintln!("root={} pages_visited={} records_decoded={}", root, pages, s.rows.len());
     }
     Ok(s.rows)

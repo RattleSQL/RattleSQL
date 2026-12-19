@@ -1,0 +1,35 @@
+// Single-threaded reader for immutable, closed snapshots only. Read the
+// 100-byte file header once, then fetch exactly one page per visit.
+use std::fs::File;
+use std::io::{Read, Seek, SeekFrom};
+use crate::{Check, format};
+
+pub struct Snapshot {
+    file: File,
+    pub header: format::Header,
+}
+
+impl Snapshot {
+    pub fn open(path: &str) -> Check<Self> {
+        let mut file = File::open(path).map_err(|_| "cannot open database")?;
+        let meta = file.metadata().map_err(|_| "cannot stat database")?;
+        if !meta.is_file() { return Err("expected a regular file"); }
+        let mut buf = [0u8; 100];
+        file.read_exact(&mut buf).map_err(|_| "short database header")?;
+        let header = format::header(&buf, meta.len() as usize)?;
+        Ok(Snapshot { file, header })
+    }
+
+    pub fn page(&self, n: u32) -> Check<Vec<u8>> {
+        let h = &self.header;
+        let i = n as usize;
+        if i == 0 || i > h.pages { return Err("page number outside snapshot"); }
+        let offset = (i - 1) * h.size;
+        let mut file = &self.file;
+        file.seek(SeekFrom::Start(offset as u64)).map_err(|_| "page seek failed")?;
+        let mut buf = vec![0u8; h.size];
+        file.read_exact(&mut buf).map_err(|_| "short database page")?;
+        buf.truncate(h.usable);
+        Ok(buf)
+    }
+}
