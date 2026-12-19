@@ -26,12 +26,31 @@ fn find_table<'a>(schema: &'a [Row], name: &str) -> Check<(u32, &'a str)> {
     Err("unknown table")
 }
 
+// Byte-level inspection uses the storage reader, including its failure cursor.
+fn inspect(hex: &str, mut at: usize) -> Check<()> {
+    if !hex.is_ascii() || hex.len() % 2 != 0 { return Err("expected pairs of hex digits"); }
+    let mut bytes = Vec::new();
+    while bytes.len() < hex.len() / 2 {
+        let i = bytes.len() * 2;
+        let pair = &hex[i..i + 2];
+        if !pair.as_bytes()[0].is_ascii_hexdigit() { return Err("invalid hex digit"); }
+        bytes.push(u8::from_str_radix(pair, 16).map_err(|_| "invalid hex digit")?);
+    }
+    let value = match format::varint(&bytes, &mut at) {
+        Ok(n) => n.to_string(),
+        Err(_) => String::from("null"),
+    };
+    println!("{{\"value\":{},\"next\":{}}}", value, at);
+    Ok(())
+}
+
 fn run() -> Check<()> {
     let args: Vec<String> = std::env::try_args().map_err(|_| "expected UTF-8 arguments")?.collect();
     if args.len() == 2 && (args[1] == "--help" || args[1] == "-h") {
         println!("RattleSQL • experimental read-only SQLite reader");
         println!("Use a trusted, closed, UTF-8 snapshot in rollback journal mode.");
         println!();
+        println!("  rattlesql --varint HEX [OFFSET]   Decode one unsigned varint and report the next offset");
         println!("  rattlesql FILE                    Show the database header");
         println!("  rattlesql FILE --schema           Show stored schema records");
         println!("  rattlesql FILE --scan TABLE       Show rowid and raw fields");
@@ -45,6 +64,13 @@ fn run() -> Check<()> {
     }
     if args.len() < 2 {
         return Err("usage: rattlesql FILE [--schema | --scan TABLE | [--stats] SELECT ...]");
+    }
+    if args[1] == "--varint" {
+        if args.len() != 3 && args.len() != 4 { return Err("expected HEX [OFFSET]"); }
+        let at = if args.len() == 4 {
+            args[3].parse::<usize>().map_err(|_| "expected a byte offset")?
+        } else { 0 };
+        return inspect(&args[2], at);
     }
     let db = pager::Snapshot::open(args[1].as_str())?;
     let h = &db.header;

@@ -1,6 +1,6 @@
 # GitHub Actions
 
-[Reader](reader.yml) owns engine checks. [Pages](pages.yml) belongs to the website team.
+[Reader](reader.yml) owns engine checks. [Pages](pages.yml) publishes site/ to rattlesql.dev.
 Keep the workflows independent. Never grant deployment permissions to reader code.
 
 - This public repository uses SHA-256 Git objects. Fetch the exact event commit, including PR merge commits.

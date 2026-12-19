@@ -40,8 +40,10 @@ Apply this review on every change without waiting for someone to request documen
 - [Engine](src/AGENTS.md) owns the CLI, file reader and SQL. [Wire](wire/AGENTS.md) owns pure contracts.
 - [Tests](tests/AGENTS.md), [examples](examples/AGENTS.md) and [tools](tools/AGENTS.md) own reproducibility.
 - [Third-party material](third_party/AGENTS.md) owns licenses and pins. [Docs](docs/AGENTS.md) owns evidence.
-- [GitHub](.github/AGENTS.md) covers shared assets and workflows. The website team owns `site/`,
-  `.github/workflows/pages.yml`, rattlesql.dev and DNS. Leave that work to them. Pages publishes the entire tree.
+- [GitHub](.github/AGENTS.md) covers shared assets and workflows. The same project owns rattlesql.dev.
+  This guide covers `site/` because Pages publishes that entire directory. Preserve the existing brand, domain,
+  font license and Open Graph preview. Check both narrow and wide layouts, keyboard controls and live links.
+  Confirm Pages deployment for site changes. DNS and social settings need no changes for ordinary releases.
 - This file governs root build files and `proofs/`. Only AnTT files belong in Rattle's `proofs/` and `lemmas/`
   trees. Keep their instructions in the owning crate's guide. Root `proofs/Lib.antt` supplies the executable's
   default tactic. Check it with `make verify` and review the exact goal before changing proof automation.

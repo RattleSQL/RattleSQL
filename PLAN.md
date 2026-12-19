@@ -6,8 +6,8 @@ matter most when a wrong byte, offset or key would silently change a result.
 ## Now
 
 **M1 is active.** Prove the complete SQLite varint decoder and demonstrate a failing implementation.
-**Next action.** Pin the cursor behavior in [format.rt](src/format.rt) with tests for every encoded length,
-truncated prefixes, nonzero starts and untouched suffixes. Then move the shared decoding loop into wire.
+**Next action.** Move the [reader decoder](src/format.rt) into wire under an exact slice and cursor contract.
+[Byte-level tests](tests/test_varint.py) now pin the behavior through `--varint HEX [OFFSET]`.
 Start with `make test` and [the current contracts](wire/src/lib.rt). Run `make proof-wire` while iterating.
 The proof needs to cover the loop used by the reader. The existing digit and append contracts cover one step.
 
@@ -23,7 +23,7 @@ The proof needs to cover the loop used by the reader. The existing digit and app
   Reuse isolated Rust helpers and SQL fixtures. Preserve licenses. Keep the executable free of SQLite.
 - [Recorded measurements](docs/measurements.md) distinguish logical page counters from file reads.
   Use them to detect regressions. They make no latency guarantee.
-- The website is independently maintained. Leave site content, Pages deployment and DNS to its owner.
+- The website at [rattlesql.dev](https://rattlesql.dev) ships from site/ through GitHub Pages.
 
 ## Milestones
 
