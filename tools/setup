@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+# Pin the third-party compiler and verify both archive and binary before use.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+[[ "$(uname -sm)" == "Linux x86_64" ]] && grep -qw avx2 /proc/cpuinfo || {
+    echo 'Rattle needs x86-64 Linux with AVX2.' >&2
+    exit 1
+}
+mkdir -p .local
+check() { echo "$1  $2" | sha256sum -c -; }
+download() {
+    if ! [[ -f $2 ]]; then
+        curl --fail --location --retry 3 --proto '=https' "$1" -o "$2.part"
+        check "$3" "$2.part"
+        mv "$2.part" "$2"
+    else
+        check "$3" "$2"
+    fi
+}
+
+if [[ -z ${RATTLE_HOME:-} ]]; then
+    if ! [[ -d .local/toolchain ]]; then
+        download https://github.com/rattle-tools/rattle-toolchain/releases/download/v0.1.0/rattle-0.1.0-linux-x86_64.tar.gz \
+            .local/rattle.tgz 94dc2f19f27feeee0e90350d67dbfc0f532b18d9d28e5c50a3641145bb983963
+        temp=$(mktemp -d .local/kit.XXXXXX)
+        tar -xzf .local/rattle.tgz --strip-components=1 -C "$temp"
+        mv "$temp" .local/toolchain
+    fi
+    check f33002fbf311d44a0c1d4df229dbcbed5bdb06e401a992fb12f615fdc35747e0 .local/toolchain/rattle/build/rattle
+else
+    test -x "$RATTLE_HOME/rattle/build/rattle"
+fi
+if [[ ${1:-} == --proofs ]]; then
+    download https://releases.bazel.build/9.3.1/release/bazel-9.3.1-linux-x86_64 \
+        .local/bazel 7f775b54bbec487efaf0f49ccda1d2ed02cd34f582edfdd6aeeec76e39ef585c
+    chmod +x .local/bazel
+fi

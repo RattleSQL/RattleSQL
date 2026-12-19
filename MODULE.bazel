@@ -1,0 +1,3 @@
+module(name = "rattlesql")
+
+bazel_dep(name = "rattle")

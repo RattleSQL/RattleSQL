@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# Fast developer loop. This target never produces proof evidence.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+mkdir -p .local
+root="${RATTLE_HOME:-$PWD/.local/toolchain}/rattle"
+lib="$root/library"
+exec "$root/build/rattle" build --unproved --crate-name rattlesql \
+    --output .local/rattlesql --library-crates core,os,access,heap,global,alloc,std \
+    "core=$lib/core/src/lib.rt" "os=$lib/os/src/lib.rt,core" \
+    "access=$lib/access/src/lib.rt,core,os" "heap=$lib/heap/src/lib.rt,core,os,access" \
+    "global=$lib/global/src/lib.rt,core" "alloc=$lib/alloc/src/lib.rt,core,global" \
+    "std=$lib/std/src/lib.rt,core,access,alloc,global,heap,os" \
+    rattlesql=src/main.rt,core,std "$@"

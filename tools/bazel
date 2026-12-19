@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+export XDG_CACHE_HOME="$PWD/.local/cache"
+args=()
+if [[ -r /etc/ssl/certs/java/cacerts ]]; then
+    args+=(--host_jvm_args=-Djavax.net.ssl.trustStore=/etc/ssl/certs/java/cacerts)
+fi
+exec "$PWD/.local/bazel" --output_user_root="$PWD/.local/bazel-data" \
+    "${args[@]}" --ignore_all_rc_files "$@" --jobs="${JOBS:-4}" \
+    --repo_contents_cache= --incompatible_strict_action_env \
+    --override_module="rattle=${RATTLE_HOME:-$PWD/.local/toolchain}/rattle"
