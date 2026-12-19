@@ -1,4 +1,5 @@
-.PHONY: setup build proof
+.DEFAULT_GOAL := build
+.PHONY: setup build test demo matrix trace proof-tools proof-wire proof mutation verify
 
 setup:
 	@tools/setup
@@ -9,22 +10,30 @@ build: .local/rattlesql
 	@tools/setup
 	@tools/build
 
-proof:
-	@tools/setup --proofs
-	@tools/bazel build //:rattlesql
-
-.PHONY: test
 test: build
 	python3 -m unittest discover -s tests -v
 
-.PHONY: demo
 demo: build
 	python3 examples/demo.py
 
-.PHONY: matrix
 matrix: build
 	python3 tools/matrix.py
 
-.PHONY: trace
 trace: build
 	python3 tools/trace.py
+
+proof-tools:
+	@tools/setup --proofs
+
+proof-wire: proof-tools
+	@tools/bazel build //wire
+
+mutation: proof-wire
+	python3 tools/mutation.py
+
+proof: proof-tools
+	@tools/bazel build //:rattlesql
+
+verify: proof
+	RATTLESQL_BIN=bazel-bin/rattlesql python3 -m unittest discover -s tests -v
+	RATTLESQL_BIN=bazel-bin/rattlesql python3 tools/matrix.py
