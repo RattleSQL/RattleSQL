@@ -2,5 +2,5 @@ load("@rattle//bazel:rules.bzl", "rattle_binary")
 
 rattle_binary(
     name = "rattlesql",
-    deps = ["@rattle//library/std"],
+    deps = ["//wire", "@rattle//library/std"],
 )

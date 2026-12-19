@@ -1,5 +1,23 @@
 #![dialect(Rust)]
 
+mod format;
+
+type Check<T> = Result<T, &'static str>;
+
+fn run() -> Check<()> {
+    let args: Vec<String> = std::env::args().collect();
+    if args.len() != 2 {
+        return Err("usage: rattlesql FILE");
+    }
+    let bytes = std::fs::read(args[1].as_str()).map_err(|_| "cannot read database")?;
+    let h = format::header(&bytes)?;
+    println!("page_size={} pages={} usable={} encoding={}", h.size, h.pages, h.usable, h.encoding);
+    Ok(())
+}
+
 fn main() {
-    println!("RattleSQL");
+    if let Err(reason) = run() {
+        eprintln!("rattlesql: {}", reason);
+        std::process::exit(1);
+    }
 }

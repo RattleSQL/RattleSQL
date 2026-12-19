@@ -1,0 +1,19 @@
+// SQLite 3 file format §1.2.2. Validation belongs to the header reader.
+#[total]
+pub fn page_size(raw: u16) -> u32
+    ensures sentinel { raw ≡ 1 → result ≡ 65536 }
+    ensures zero { raw ≡ 0 → result ≡ 0 }
+    ensures regular { 1 < raw → result ≡ raw }
+{
+    if raw == 1 { 65536 } else { raw as u32 }
+}
+
+// SQLite 3 file format §1.3.1. Page numbers are one-based.
+#[total]
+pub fn btree_start(page: u32) -> usize
+    ensures unused { page ≡ 0 → result ≡ 0 }
+    ensures first { page ≡ 1 → result ≡ 100 }
+    ensures other { 1 < page → result ≡ 0 }
+{
+    if page == 1 { 100 } else { 0 }
+}

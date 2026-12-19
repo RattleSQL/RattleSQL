@@ -5,10 +5,14 @@ setup:
 
 build: .local/rattlesql
 
-.local/rattlesql: $(wildcard src/*.rt) tools/build tools/setup
+.local/rattlesql: $(wildcard src/*.rt wire/src/*.rt) tools/build tools/setup
 	@tools/setup
 	@tools/build
 
 proof:
 	@tools/setup --proofs
 	@tools/bazel build //:rattlesql
+
+.PHONY: test
+test: build
+	python3 -m unittest discover -s tests -v

@@ -11,4 +11,4 @@ exec "$root/build/rattle" build --unproved --crate-name rattlesql \
     "access=$lib/access/src/lib.rt,core,os" "heap=$lib/heap/src/lib.rt,core,os,access" \
     "global=$lib/global/src/lib.rt,core" "alloc=$lib/alloc/src/lib.rt,core,global" \
     "std=$lib/std/src/lib.rt,core,access,alloc,global,heap,os" \
-    rattlesql=src/main.rt,core,std "$@"
+    wire=wire/src/lib.rt,core rattlesql=src/main.rt,core,std,wire "$@"
