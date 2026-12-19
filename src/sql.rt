@@ -123,7 +123,6 @@ pub struct Plan {
     pub bounds: Bounds,
     slots: Vec<usize>,
     real: Vec<bool>,
-    pub count: bool,
 }
 
 pub fn parse(schema: &[Row], query: &str) -> Check<Plan> {
@@ -158,6 +157,7 @@ pub fn parse(schema: &[Row], query: &str) -> Check<Plan> {
     }
     for n in names { slots.push(resolve(&cols, n)?); }
     let mut bounds = Bounds::all();
+    bounds.count_only = count;
     if t.eat("where") {
         row_key(&mut t, &cols)?;
         if t.eat("between") {
@@ -182,12 +182,11 @@ pub fn parse(schema: &[Row], query: &str) -> Check<Plan> {
         if !count || n == 0 { bounds.limit = n as usize; }
     }
     t.end()?;
-    Ok(Plan { root, bounds, slots, real, count })
+    Ok(Plan { root, bounds, slots, real })
 }
 
 pub fn emit(plan: &Plan, row: Row) -> Check<()> {
     if row.fields.len() != plan.real.len() { return Err("record does not match declared columns"); }
-    if plan.count { return Ok(()); }
     let mut line = String::from("[");
     for j in 0..plan.slots.len() {
         if j > 0 { line.push(','); }

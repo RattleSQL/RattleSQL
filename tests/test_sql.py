@@ -1,7 +1,8 @@
 import json
 import sqlite3
+import subprocess
 
-from support import DatabaseCase
+from support import BINARY, DatabaseCase
 
 
 class QueryTests(DatabaseCase):
@@ -70,3 +71,13 @@ class QueryTests(DatabaseCase):
         for sql in ("select * from t where id between 0 or 5", "select * from t where id between 9 and",
                     "select * from t where value between 0 and 1", "select * from t limit 9223372036854775808"):
             self.cli(sql, error=True)
+
+    def test_count_skips_overflow(self):
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY, x BLOB)", 512,
+                    [(k, bytes(8192)) for k in (1, 7, 12)])
+        for suffix, expected in [("", 3), (" WHERE id BETWEEN 6 AND 12", 2),
+                                 (" WHERE id = 2", 0)]:
+            args = [BINARY, self.file, "--stats", "SELECT count(*) FROM t" + suffix]
+            run = subprocess.run(args, text=True, timeout=10, capture_output=True, check=True)
+            self.assertEqual(run.stdout, f"[{expected}]\n")
+            self.assertEqual(run.stderr.splitlines()[-1], "root=2 pages_visited=1 records_decoded=0")

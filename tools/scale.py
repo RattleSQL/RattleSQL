@@ -45,7 +45,7 @@ def measure(path, case, expected):
     pages = stats["pages_visited"]
     decoded = stats["records_decoded"]
     if name == "Count":
-        if expected != [[1_000_000]] or pages + 1 != path.stat().st_size // 4096:
+        if decoded != 0 or expected != [[1_000_000]] or pages + 1 != path.stat().st_size // 4096:
             raise ValueError(f"bad full scan: {table}")
     elif decoded != len(expected) or pages > (100 if name == "Range" else 8):
         raise ValueError(f"unexpected work: {name}, {table}")

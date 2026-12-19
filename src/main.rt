@@ -53,7 +53,7 @@ fn run() -> Check<()> {
         if args.len() != 3 && !stats { return Err("expected a single SELECT statement"); }
         let plan = sql::parse(&schema, &args[args.len() - 1])?;
         let found = tree::scan(&db, plan.root, &plan.bounds, stats, |row| sql::emit(&plan, row))?;
-        if plan.count && plan.bounds.limit != 0 { println!("[{}]", found); }
+        if plan.bounds.count_only && plan.bounds.limit != 0 { println!("[{}]", found); }
     }
     Ok(())
 }

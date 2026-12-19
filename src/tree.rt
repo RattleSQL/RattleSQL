@@ -11,11 +11,12 @@ pub struct Bounds {
     pub high: i64,
     pub desc: bool,
     pub limit: usize,
+    pub count_only: bool,
 }
 
 impl Bounds {
     pub fn all() -> Bounds {
-        Bounds { low: i64::MIN, high: i64::MAX, desc: false, limit: usize::MAX }
+        Bounds { low: i64::MIN, high: i64::MAX, desc: false, limit: usize::MAX, count_only: false }
     }
 }
 
@@ -23,7 +24,7 @@ struct Scan<'a> {
     db: &'a Snapshot,
     seen: BTreeSet<u32>,
     bounds: &'a Bounds,
-    decoded: usize,
+    matched: usize,
     previous: Option<i64>,
 }
 
@@ -109,8 +110,15 @@ fn visit<F: FnMut(Row) -> Check<()>>(
     } else {
         lower_bound(p, slots, cells, false, b.high + 1)?
     };
+    if first > stop { return Err("inconsistent key bounds"); }
+    // Only leaf cells represent records in a table B-tree. COUNT(*) can use
+    // the size of the selected slot interval without following overflow links.
+    if !inner && b.count_only {
+        scan.matched += stop - first;
+        return Ok(());
+    }
     for j in first..stop {
-        if scan.decoded == b.limit { break; }
+        if scan.matched == b.limit { break; }
         let i = if b.desc { stop - 1 - (j - first) } else { j };
         if inner && i == cells {
             visit(scan, be32(p, start + 8), depth + 1, emit)?;
@@ -133,7 +141,7 @@ fn visit<F: FnMut(Row) -> Check<()>>(
             let bytes = payload(scan, &cell[at..], len)?;
             emit(record(&bytes, id)?)?;
             scan.previous = Some(id);
-            scan.decoded += 1;
+            scan.matched += 1;
         }
     }
     Ok(())
@@ -143,10 +151,11 @@ pub fn scan<F: FnMut(Row) -> Check<()>>(
     db: &Snapshot, root: u32, bounds: &Bounds, stats: bool, mut emit: F,
 ) -> Check<usize> {
     if db.header.encoding != 1 { return Err("need UTF-8 text encoding"); }
-    let mut s = Scan { db, seen: BTreeSet::new(), bounds, decoded: 0, previous: None };
+    let mut s = Scan { db, seen: BTreeSet::new(), bounds, matched: 0, previous: None };
     if bounds.limit != 0 && bounds.low <= bounds.high { visit(&mut s, root, 0, &mut emit)?; }
     if stats {
-        eprintln!("root={} pages_visited={} records_decoded={}", root, s.seen.len(), s.decoded);
+        let decoded = if bounds.count_only { 0 } else { s.matched };
+        eprintln!("root={} pages_visited={} records_decoded={}", root, s.seen.len(), decoded);
     }
-    Ok(s.decoded)
+    Ok(s.matched)
 }
