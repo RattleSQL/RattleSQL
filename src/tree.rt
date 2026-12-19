@@ -6,10 +6,25 @@ use crate::Check;
 use crate::format::{be16, be32, varint};
 use crate::record::{Row, record};
 
+pub struct Bounds {
+    pub low: i64,
+    pub high: i64,
+    pub desc: bool,
+    pub limit: usize,
+}
+
+impl Bounds {
+    pub fn all() -> Bounds {
+        Bounds { low: i64::MIN, high: i64::MAX, desc: false, limit: usize::MAX }
+    }
+}
+
 struct Scan<'a> {
     db: &'a Snapshot,
     seen: BTreeSet<u32>,
-    rows: Vec<Row>,
+    bounds: &'a Bounds,
+    decoded: usize,
+    previous: Option<i64>,
 }
 
 impl Scan<'_> {
@@ -68,7 +83,9 @@ fn lower_bound(p: &[u8], slots: usize, cells: usize, inner: bool, target: i64) -
     Ok(low)
 }
 
-fn visit(scan: &mut Scan<'_>, n: u32, depth: usize, key: Option<i64>) -> Check<()> {
+fn visit<F: FnMut(Row) -> Check<()>>(
+    scan: &mut Scan<'_>, n: u32, depth: usize, emit: &mut F,
+) -> Check<()> {
     if depth > 32 { return Err("table too deep"); }
     let buffer = scan.page(n)?;
     let p = &buffer[..];
@@ -81,44 +98,55 @@ fn visit(scan: &mut Scan<'_>, n: u32, depth: usize, key: Option<i64>) -> Check<(
     let cells = be16(p, start + 3) as usize;
     let slots = start + if inner { 12 } else { 8 };
     if slots + 2 * cells > p.len() { return Err("truncated cell pointers"); }
-    let mut first = 0;
-    let mut stop = cells;
-    if let Some(id) = key {
-        first = lower_bound(p, slots, cells, inner, id)?;
-        stop = (first + 1).min(cells);
-    }
-    for i in first..stop {
+    // An interior page has one extra child beyond the last separator.
+    // Include the child covering high, but exclude leaf keys above high.
+    let b = scan.bounds;
+    let first = if b.low == i64::MIN { 0 } else { lower_bound(p, slots, cells, inner, b.low)? };
+    let stop = if inner {
+        if b.high == i64::MAX { cells + 1 } else { lower_bound(p, slots, cells, true, b.high)? + 1 }
+    } else if b.high == i64::MAX {
+        cells
+    } else {
+        lower_bound(p, slots, cells, false, b.high + 1)?
+    };
+    for j in first..stop {
+        if scan.decoded == b.limit { break; }
+        let i = if b.desc { stop - 1 - (j - first) } else { j };
+        if inner && i == cells {
+            visit(scan, be32(p, start + 8), depth + 1, emit)?;
+            continue;
+        }
         let cell = cell_at(p, slots, cells, i)?;
         if inner {
             if cell.len() < 5 { return Err("short interior cell"); }
-            visit(scan, be32(cell, 0), depth + 1, key)?;
+            visit(scan, be32(cell, 0), depth + 1, emit)?;
         } else {
             let mut at = 0;
             let len = varint(cell, &mut at)? as usize;
             let id = varint(cell, &mut at)? as i64;
-            if let Some(wanted) = key {
-                if id != wanted { return Ok(()); }
-            }
-            if let Some(last) = scan.rows.last() {
-                if id <= last.id { return Err("rowids out of order"); }
+            if id < b.low || id > b.high { return Err("rowid outside search interval"); }
+            if let Some(last) = scan.previous {
+                if (b.desc && id >= last) || (!b.desc && id <= last) {
+                    return Err("rowids out of order");
+                }
             }
             let bytes = payload(scan, &cell[at..], len)?;
-            scan.rows.push(record(&bytes, id)?);
+            emit(record(&bytes, id)?)?;
+            scan.previous = Some(id);
+            scan.decoded += 1;
         }
-    }
-    if inner && (key.is_none() || first == cells) {
-        visit(scan, be32(p, start + 8), depth + 1, key)?;
     }
     Ok(())
 }
 
-pub fn scan(db: &Snapshot, root: u32, key: Option<i64>, stats: bool) -> Check<Vec<Row>> {
+pub fn scan<F: FnMut(Row) -> Check<()>>(
+    db: &Snapshot, root: u32, bounds: &Bounds, stats: bool, mut emit: F,
+) -> Check<usize> {
     if db.header.encoding != 1 { return Err("need UTF-8 text encoding"); }
-    let mut s = Scan { db, seen: BTreeSet::new(), rows: Vec::new() };
-    visit(&mut s, root, 0, key)?;
+    let mut s = Scan { db, seen: BTreeSet::new(), bounds, decoded: 0, previous: None };
+    if bounds.limit != 0 && bounds.low <= bounds.high { visit(&mut s, root, 0, &mut emit)?; }
     if stats {
-        let pages = s.seen.len();
-        eprintln!("root={} pages_visited={} records_decoded={}", root, pages, s.rows.len());
+        eprintln!("root={} pages_visited={} records_decoded={}", root, s.seen.len(), s.decoded);
     }
-    Ok(s.rows)
+    Ok(s.decoded)
 }

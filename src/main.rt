@@ -38,19 +38,22 @@ fn run() -> Check<()> {
         return Ok(());
     }
     let stats = args.len() == 4 && args[2] == "--stats";
-    let schema = tree::scan(&db, 1, None, stats)?;
+    let all = tree::Bounds::all();
+    let mut schema = Vec::new();
+    tree::scan(&db, 1, &all, stats, |row| { schema.push(row); Ok(()) })?;
     if args.len() == 3 && args[2] == "--schema" {
         for row in &schema { output::line(row.id, &row.fields); }
     } else if args.len() == 4 && args[2] == "--scan" {
         let (root, _) = find_table(&schema, &args[3])?;
-        for row in tree::scan(&db, root, None, false)? {
+        tree::scan(&db, root, &all, false, |row| {
             output::line(row.id, &row.fields);
-        }
+            Ok(())
+        })?;
     } else {
         if args.len() != 3 && !stats { return Err("expected a single SELECT statement"); }
         let plan = sql::parse(&schema, &args[args.len() - 1])?;
-        let rows = tree::scan(&db, plan.root, plan.key, stats)?;
-        sql::execute(&plan, &rows)?;
+        let found = tree::scan(&db, plan.root, &plan.bounds, stats, |row| sql::emit(&plan, row))?;
+        if plan.count && plan.bounds.limit != 0 { println!("[{}]", found); }
     }
     Ok(())
 }

@@ -51,3 +51,22 @@ class QueryTests(DatabaseCase):
             with self.subTest(sql=sql):
                 self.cli(sql, error=True)
         self.assertEqual(original, self.file.read_bytes())
+
+    def test_bidirectional_ranges_and_counts(self):
+        ids = [-(2**63), *range(-900, 900, 2), 2**63 - 1]
+        rows = [(key, f"v{key}" * 12) for key in ids]
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY, value TEXT)", 512, rows)
+        self.compare("select * from t order by id desc",
+                     "select * from t order by id limit 1",
+                     "select * from t order by id desc limit 123",
+                     "select id from t where id between -680 and -20 order by id desc",
+                     "select * from t where id between -5 and 10 order by id limit 7",
+                     "select * from t where id between 5 and 1",
+                     "select count(*) from t where rowid between 1 and 5 limit 1",
+                     "select count(*) from t where id between 5 and 1",
+                     "select count(*) from t where id between -2 and 10 limit 0",
+                     "select * from t where rowid between 899 and 9223372036854775807",
+                     "select * from t where id between -9223372036854775808 and -901")
+        for sql in ("select * from t where id between 0 or 5", "select * from t where id between 9 and",
+                    "select * from t where value between 0 and 1", "select * from t limit 9223372036854775808"):
+            self.cli(sql, error=True)

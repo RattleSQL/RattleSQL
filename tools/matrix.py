@@ -12,6 +12,10 @@ IDS = [-(2**63), *range(-4095 * 3, 4095 * 3, 3), 2**63 - 1]
 # Include both ends, both sides of zero, and 8 gaps between keys.
 PROBES = IDS[:3] + IDS[-3:] + IDS[4094:4098] + IDS[503::570][:14] + list(range(-10, 12, 3))
 SCAN = "SELECT id, name, price FROM sample"
+RANGES = [(IDS[0], -12000), (-2331, 2329), (-6, 6), (0, 0), (1, 2),
+          (4, -4), (12000, IDS[-1]), (IDS[0], IDS[-1])]
+WINDOWS = [f"{SCAN} WHERE id BETWEEN {lo} AND {hi} ORDER BY id {direction} LIMIT 97"
+           for lo, hi in RANGES for direction in ("ASC", "DESC")]
 
 
 def compare(path, sql, expected):
@@ -37,10 +41,14 @@ def measure(path, size):
                        ((key, f"star-{i:04d}", i / 4) for i, key in enumerate(IDS)))
         db.commit()
         queries = [SCAN] + [f"{SCAN} WHERE id = {key}" for key in PROBES]
+        queries.extend(WINDOWS)
         oracle = [[list(row) for row in db.execute(query)] for query in queries]
     finally:
         db.close()
-    scan, *seeks = [compare(path, query, rows) for query, rows in zip(queries, oracle)]
+    visits = [compare(path, query, rows) for query, rows in zip(queries, oracle)]
+    scan, *seeks = visits[:1 + len(PROBES)]
+    if max(visits[1 + len(PROBES):]) >= scan:
+        raise ValueError(f"{size}: bounded query scanned the whole table")
     # No overflow, freelist, indexes or other objects. Only page 1 is the schema.
     if scan != path.stat().st_size // size - 1 or not 1 < min(seeks) <= max(seeks) < scan:
         raise ValueError(f"{size}: unexpected page visits: {scan}, {seeks}")
@@ -48,9 +56,9 @@ def measure(path, size):
 
 
 if __name__ == "__main__":
-    print(f"SQLite {sqlite3.sqlite_version} • {len(IDS):,} rows + {len(PROBES)} probes per file")
+    print(f"SQLite {sqlite3.sqlite_version} • {len(IDS):,} rows + {len(PROBES)} probes + {len(WINDOWS)} ranges per file")
     print("Page bytes    File bytes  Scan pages  Max lookup")
     with tempfile.TemporaryDirectory() as temp:
         for power in range(9, 17):
             measure(Path(temp) / f"{power}.db", 1 << power)
-    print(f"Matched {8 * len(IDS):,} scanned rows and {8 * len(PROBES)} lookups.")
+    print(f"Matched {8 * len(IDS):,} scanned rows, {8 * len(PROBES)} lookups and {8 * len(WINDOWS)} ranges.")

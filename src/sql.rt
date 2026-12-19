@@ -2,6 +2,7 @@
 use crate::Check;
 use crate::record::{Row, Value};
 use crate::output;
+use crate::tree::Bounds;
 
 struct Tokens<'a> {
     rest: &'a str,
@@ -69,7 +70,7 @@ fn columns(ddl: &str) -> Check<Vec<Column<'_>>> {
     loop {
         let name = t.name()?;
         let integer = t.eat("integer");
-        let real = t.eat("real");
+        let real = !integer && t.eat("real");
         if !integer && !real && !t.eat("text") && !t.eat("blob") && !t.eat("numeric") {
             t.eat("int");
         }
@@ -110,14 +111,19 @@ fn row_key(t: &mut Tokens<'_>, cols: &[Column<'_>]) -> Check<()> {
     Ok(())
 }
 
+fn integer(t: &mut Tokens<'_>) -> Check<i64> {
+    let negative = t.eat("-");
+    let number = t.next()?;
+    let text = if negative { format!("-{}", number) } else { number.to_string() };
+    text.parse::<i64>().map_err(|_| "expected a signed 64-bit rowid")
+}
+
 pub struct Plan {
     pub root: u32,
-    pub key: Option<i64>,
+    pub bounds: Bounds,
     slots: Vec<usize>,
     real: Vec<bool>,
-    desc: bool,
-    limit: usize,
-    count: bool,
+    pub count: bool,
 }
 
 pub fn parse(schema: &[Row], query: &str) -> Check<Plan> {
@@ -151,65 +157,56 @@ pub fn parse(schema: &[Row], query: &str) -> Check<Plan> {
         real.push(cols[i].real);
     }
     for n in names { slots.push(resolve(&cols, n)?); }
-    let mut key = None;
+    let mut bounds = Bounds::all();
     if t.eat("where") {
         row_key(&mut t, &cols)?;
-        t.expect("=")?;
-        let negative = t.eat("-");
-        let number = t.next()?;
-        let text = if negative { format!("-{}", number) } else { number.to_string() };
-        key = Some(text.parse::<i64>().map_err(|_| "expected a signed 64-bit rowid")?);
+        if t.eat("between") {
+            bounds.low = integer(&mut t)?;
+            t.expect("and")?;
+            bounds.high = integer(&mut t)?;
+        } else {
+            t.expect("=")?;
+            bounds.low = integer(&mut t)?;
+            bounds.high = bounds.low;
+        }
     }
-    let mut desc = false;
     if t.eat("order") {
         t.expect("by")?;
         row_key(&mut t, &cols)?;
-        desc = t.eat("desc");
-        if !desc { t.eat("asc"); }
+        bounds.desc = t.eat("desc");
+        if !bounds.desc { t.eat("asc"); }
     }
-    let mut limit = usize::MAX;
     if t.eat("limit") {
-        limit = t.next()?.parse::<usize>().map_err(|_| "expected a nonnegative limit")?;
+        let n = t.next()?.parse::<i64>().map_err(|_| "expected a nonnegative limit")?;
+        // LIMIT applies to the single aggregate result, not its input.
+        if !count || n == 0 { bounds.limit = n as usize; }
     }
     t.end()?;
-    Ok(Plan { root, key, slots, real, desc, limit, count })
+    Ok(Plan { root, bounds, slots, real, count })
 }
 
-pub fn execute(plan: &Plan, rows: &[Row]) -> Check<()> {
-    if plan.limit == 0 { return Ok(()); }
-    for row in rows {
-        if row.fields.len() != plan.real.len() { return Err("record does not match declared columns"); }
-    }
-    let mut found = 0;
-    for i in 0..rows.len() {
-        let row = &rows[if plan.desc { rows.len() - i - 1 } else { i }];
-        if let Some(key) = plan.key {
-            if row.id != key { continue; }
-        }
-        found += 1;
-        if plan.count { continue; }
-        let mut line = String::from("[");
-        for j in 0..plan.slots.len() {
-            if j > 0 { line.push(','); }
-            let slot = plan.slots[j];
-            if slot == plan.real.len() {
-                line.push_str(&row.id.to_string());
-            } else {
-                let field = &row.fields[slot];
-                // SQLite may store an integral REAL as a packed integer.
-                if plan.real[slot] {
-                    if let Value::Integer(n) = field {
-                        output::value(&mut line, &Value::Real(*n as f64));
-                        continue;
-                    }
+pub fn emit(plan: &Plan, row: Row) -> Check<()> {
+    if row.fields.len() != plan.real.len() { return Err("record does not match declared columns"); }
+    if plan.count { return Ok(()); }
+    let mut line = String::from("[");
+    for j in 0..plan.slots.len() {
+        if j > 0 { line.push(','); }
+        let slot = plan.slots[j];
+        if slot == plan.real.len() {
+            line.push_str(&row.id.to_string());
+        } else {
+            let field = &row.fields[slot];
+            // SQLite may store an integral REAL as a packed integer.
+            if plan.real[slot] {
+                if let Value::Integer(n) = field {
+                    output::value(&mut line, &Value::Real(*n as f64));
+                    continue;
                 }
-                output::value(&mut line, field);
             }
+            output::value(&mut line, field);
         }
-        line.push(']');
-        println!("{}", line);
-        if found >= plan.limit { break; }
     }
-    if plan.count { println!("[{}]", found); }
+    line.push(']');
+    println!("{}", line);
     Ok(())
 }
