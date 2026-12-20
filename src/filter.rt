@@ -4,6 +4,8 @@ use crate::record::{Cell, Value, position};
 
 pub enum Test {
     Span(i64, i64),
+    Outside(i64, i64),
+    Unknown, // comparison with a NULL argument
     Above(i64, bool), // endpoint, inclusive
     Below(i64, bool),
     Missing,
@@ -32,7 +34,8 @@ impl Test {
     }
 
     pub fn seekable(&self) -> bool {
-        !matches!(self, Test::Different(_) | Test::Pattern { .. } | Test::List(_, _) | Test::Set(_, _, _) | Test::Exists(_, _))
+        !matches!(self, Test::Different(_) | Test::Outside(_, _) | Test::Unknown | Test::Pattern { .. }
+            | Test::List(_, _) | Test::Set(_, _, _) | Test::Exists(_, _))
     }
 
     // Only rowids are discrete. Moving an endpoint by one on an ordinary
@@ -112,16 +115,7 @@ impl Test {
             };
         }
         if let Test::List(items, negated) = self {
-            // In WHERE, both false and unknown discard the row. Negate
-            // only definite answers. An empty list decides even a NULL LHS.
-            if items.is_empty() { return Ok(*negated); }
-            if matches!(value, Value::Null) { return Ok(false); }
-            let mut unknown = false;
-            for item in items {
-                if matches!(item, Value::Null) { unknown = true; }
-                else if crate::sort::compare(value, item, false) == 0 { return Ok(!*negated); }
-            }
-            return Ok(*negated && !unknown);
+            return Ok(list_truth(value, items, *negated) == Some(true));
         }
         if let Test::Pattern { pattern, negated, glob } = self {
             return match value {
@@ -133,7 +127,21 @@ impl Test {
         Ok(self.comparison(value))
     }
 
+    // The ordinary scan only needs a pass/fail decision. An enclosing
+    // NOT must also distinguish a definite miss from unknown.
+    fn truth(&self, value: &Value) -> crate::Check<Option<bool>> {
+        if let Test::List(items, negated) = self { return Ok(list_truth(value, items, *negated)); }
+        if matches!(self, Test::Unknown) { return Ok(None); }
+        if matches!(value, Value::Null) && !matches!(self, Test::Missing | Test::Present) {
+            return Ok(None);
+        }
+        Ok(Some(self.accepts(value)?))
+    }
+
     fn comparison(&self, value: &Value) -> bool {
+        if let Test::Outside(low, high) = self {
+            return !matches!(value, Value::Null) && position(value, *low, *high) != 0;
+        }
         if let Test::Bytes(wanted) = self {
             return Self::bytes_match(&value.cell(), wanted);
         }
@@ -165,11 +173,22 @@ impl Test {
     }
 }
 
-// Postfix instructions keep per-row evaluation iterative. For WHERE with
-// AND and OR only, the question "is this TRUE?" composes even when a leaf
-// is UNKNOWN. A future NOT or projected expression needs all three states.
+fn list_truth(value: &Value, items: &[Value], negate: bool) -> Option<bool> {
+    if items.is_empty() { return Some(negate); }
+    if matches!(value, Value::Null) { return None; }
+    let mut miss = Some(negate);
+    for item in items {
+        if matches!(item, Value::Null) { miss = None; }
+        else if crate::sort::compare(value, item, false) == 0 { return Some(!negate); }
+    }
+    miss
+}
+
+// Postfix instructions keep per-row evaluation iterative. None represents
+// SQL UNKNOWN until the final WHERE test.
 pub enum Step {
-    Truth(bool),
+    Truth(Option<bool>),
+    Not,
     Compare(Option<usize>, Test), // None is the cell's rowid
     InGroup {
         key: Option<usize>,
@@ -205,17 +224,20 @@ fn in_group(row: &crate::record::Row, key: Option<usize>, group: Option<usize>,
 }
 
 pub fn qualifies(program: &[Step], row: &crate::record::Row) -> crate::Check<bool> {
-    let mut stack = [false; MAX_TERMS];
+    // Correlated membership is currently the entire WHERE clause.
+    if let [Step::InGroup { key, group, members, negate }] = program {
+        return in_group(row, *key, *group, members, *negate);
+    }
+    let mut stack = [None; MAX_TERMS];
     let mut depth = 0;
     for step in program {
         if let Step::Truth(value) = step {
             if depth >= MAX_TERMS { return Err("too many conditions"); }
             stack[depth] = *value;
             depth += 1;
-        } else if let Step::InGroup { key, group, members, negate } = step {
-            if depth >= MAX_TERMS { return Err("too many conditions"); }
-            stack[depth] = in_group(row, *key, *group, members, *negate)?;
-            depth += 1;
+        } else if matches!(step, Step::Not) {
+            if depth == 0 { return Err("missing condition"); }
+            stack[depth - 1] = stack[depth - 1].map(|v| !v);
         } else if let Step::Compare(key, test) = step {
             if depth >= MAX_TERMS { return Err("too many conditions"); }
             let id = Value::Integer(row.id);
@@ -223,17 +245,21 @@ pub fn qualifies(program: &[Step], row: &crate::record::Row) -> crate::Check<boo
                 Some(i) => row.fields.get(*i).ok_or("missing filter field")?,
                 None => &id,
             };
-            stack[depth] = test.accepts(value)?;
+            stack[depth] = test.truth(value)?;
             depth += 1;
-        } else {
+        } else if matches!(step, Step::And | Step::Or) {
             if depth < 2 { return Err("missing condition"); }
             depth -= 1;
             let (a, b) = (stack[depth - 1], stack[depth]);
-            stack[depth - 1] = if matches!(step, Step::And) { a && b } else { a || b };
-        }
+            // Turso exec_and / exec_or truth tables (core/vdbe/value.rs,
+            // e716c4d73a63, MIT). FALSE decides AND, TRUE decides OR.
+            let decisive = matches!(step, Step::Or);
+            stack[depth - 1] = if a == Some(decisive) || b == Some(decisive) { Some(decisive) }
+                else if a.is_none() || b.is_none() { None } else { Some(!decisive) };
+        } else { return Err("unexpected membership in Boolean expression"); }
     }
     if depth != 1 { return Err("invalid condition"); }
-    Ok(stack[0])
+    Ok(stack[0] == Some(true))
 }
 
 // Adapted from Turso core/vdbe/value.rs at e716c4d73a63, wildcard_ascii.

@@ -3,6 +3,9 @@
 Copyright 2024 the Turso authors. Distributed under the [MIT license](LICENSE.md).
 The upstream revision is [e716c4d73a63](https://github.com/tursodatabase/turso/tree/e716c4d73a63fcca51961b8ecdc1e6e8678685fb).
 
+* The [AND and OR truth tables](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/vdbe/value.rs#L1404-L1425)
+  guide [filter evaluation](../../src/filter.rt). RattleSQL keeps unknown as `None` on a local
+  stack of `Option<bool>` values so NOT preserves it until the final WHERE decision.
 * [wildcard_ascii](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/vdbe/value.rs#L2154-L2200)
   supplies the last-wildcard restart strategy for [LIKE and GLOB](../../src/filter.rt).
   Our adaptation advances by UTF-8 characters, handles zero bytes and limits retries. It omits ESCAPE.

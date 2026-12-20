@@ -271,7 +271,7 @@ class QueryTests(DatabaseCase):
                        CREATE INDEX by_n ON t(n)""", 512,
                     [(i, None if i % 5 == 0 else i % 7, [None, "it's ?", "雪", "a", ""][i % 5])
                      for i in range(1, 1201)])
-        for expr in ("id=3 OR k=2 AND id>50", "(id=3 OR k=2) AND id>50",
+        for expr in ("id=4 AND NOT k=1", "id=3 OR k=2 AND id>50", "(id=3 OR k=2) AND id>50",
                      "k IS NULL OR k=3 OR k=3", "(k>0 AND (n='雪' OR id=700)) OR k<NULL",
                      "n='it''s ?' OR n='' AND (k BETWEEN 2 AND 6 OR k IS NULL)",
                      "k = NULL OR id=1", "k = NULL AND id=1", "id<10 AND id>20",
@@ -285,7 +285,7 @@ class QueryTests(DatabaseCase):
                                         stderr=subprocess.STDOUT, text=True)
         self.assertIn("records_decoded=6", stats)
         for bad in ("n='x", "n='two' 'literals'", "n='x' OR", "n=? AND id=1", "id=1 AND ()",
-                    "(k=1 OR n='') AND (k>4", "id=4 OR unknown=3", "id=4 AND NOT k=1",
+                    "(k=1 OR n='') AND (k>4", "id=4 OR unknown=3", "id=4 AND NOT k=",
                     "("*40 + "k=3" + ")"*40, " OR ".join(["k=1"]*65)):
             self.cli("SELECT id FROM t WHERE " + bad, error=True)
 
@@ -411,6 +411,43 @@ class QueryTests(DatabaseCase):
         patterns.extend("*[" + "".join(rng.choices(letters, k=rng.randrange(1, 9))) + "]*" for _ in range(300))
         self.create("CREATE TABLE t(id INTEGER PRIMARY KEY, s TEXT)", rows=list(enumerate(words)))
         self.compare(*(f"SELECT id FROM t WHERE s GLOB '{pattern}' ORDER BY id" for pattern in patterns))
+
+    def test_three_valued_not(self):
+        for layout in ("", " WITHOUT ROWID"):
+            self.create("CREATE TABLE t(a INTEGER,b INTEGER,id INTEGER PRIMARY KEY,s TEXT)" + layout,
+                        rows=[(a,b,3*i+j,s) for i, (a,s) in enumerate(((0,"off"),(1,"on"),(None,None)))
+                              for j,b in enumerate((0,1,None))])
+            for test in ("NOT (id=1)", "NOT id<4", "NOT NOT id=4", "NOT id>2 AND NOT id>7",
+                         "NOT (a=1 AND b=1)", "NOT (a=1 OR b=1)", "NOT (a=1 AND NOT b=1)",
+                         "NOT a=1 AND b=1 OR b IS NULL", "NOT (a IS NULL OR b IS NOT NULL)",
+                         "NOT (NULL AND b=0)", "NOT (NULL OR b=1)", "NOT (1/0)", "NOT (NOT (NULL))",
+                         "NOT (a=NULL)", "NOT (id<>NULL)", "NOT (s LIKE NULL)", "NOT (s NOT GLOB NULL)",
+                         "NOT (s='off' OR s LIKE 'o_')", "NOT s GLOB 'o??'", "NOT s NOT LIKE 'of%'",
+                         "NOT (a IN (1,NULL))", "NOT (a NOT IN (0,NULL))", "NOT a IN ()", "NOT a NOT IN ()",
+                         "NOT id BETWEEN 1 AND 5", "id NOT BETWEEN 1 AND 5", "NOT id NOT BETWEEN 1 AND 5",
+                         "a NOT BETWEEN 2 AND 1", "NOT (a BETWEEN 2 AND 1)", "NOT a IS NULL",
+                         "NOT ((a=1 OR b=0) AND NOT (s GLOB 'o*' OR b IS NULL))"):
+                self.compare(f"SELECT id,a,b FROM t WHERE {test} ORDER BY id", f"SELECT count(*) FROM t WHERE {test}")
+            self.compare("SELECT id FROM (SELECT * FROM t ORDER BY id) WHERE id NOT BETWEEN 2 AND 6")
+        for sql in ("NOT", "NOT ()", "NOT a", "NOT (a=1 OR)", "NOT a=1 AND NOT", "a NOT BETWEEN NULL AND 1",
+                    "a NOT BETWEEN 1 AND NULL", "NOT "*18 + "id=1"):
+            self.cli("SELECT id FROM t WHERE " + sql, error=True)
+        self.compare("SELECT count(*) FROM t WHERE " + " AND ".join(["NOT id=1"]*64))
+        self.cli("SELECT count(*) FROM t WHERE " + " OR ".join(["NOT id=1"]*65), error=True)
+
+    def test_boolean_truth_table(self):
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY, a INTEGER, b INTEGER, c INTEGER)",
+                    rows=[(i*9+j*3+k, a, b, c)
+                          for i, a in enumerate((1, 0, None)) for j, b in enumerate((1, 0, None))
+                          for k, c in enumerate((1, 0, None))])
+        for x in ("AND", "OR"):
+            for y in ("AND", "OR"):
+                for a in ("a=1", "NOT a=1"):
+                    for b in ("b=1", "NOT b=1"):
+                        for c in ("c=1", "NOT c=1"):
+                            for expr in (f"NOT ({a} {x} {b}) {y} {c}", f"NOT ({a} {x} ({b} {y} {c}))",
+                                         f"{a} {x} NOT ({b} {y} {c})", f"NOT ({a} {x} {b} {y} {c})"):
+                                self.compare(f"SELECT id FROM t WHERE {expr} ORDER BY id")
 
     def test_boolean_bounds(self):
         self.create("CREATE TABLE t(id INTEGER PRIMARY KEY, n INTEGER)", rows=[(0, 1), (1, 0), (2, None)])

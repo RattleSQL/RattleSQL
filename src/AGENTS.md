@@ -35,9 +35,9 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   Parse skipped CASE and COALESCE branches for syntax and parameter positions. Skip their computations.
   Distinguish a selected NULL from an unmatched CASE. Test the fallback and no-fallback paths through bindings.
   Preserve the signed minimum through parentheses. Reject unsupported comments before tokenizing minus.
-- AND and OR in WHERE need only distinguish TRUE from everything else. Preserve UNKNOWN separately
-  before adding general NOT or projecting conditions. NOT IN must distinguish an unknown result
-  from a definite miss before applying negation. Include every filter slot when skipping fields.
+- Keep UNKNOWN through NOT, AND and OR. Only TRUE passes WHERE. An empty IN list is false even for
+  NULL. Keep correlated membership standalone until it too can return UNKNOWN. Test both layouts.
+  Avoid rowid pruning under NOT or OR. Include every filter slot when skipping fields.
   Resolve IN subqueries in their own scope. Keep the empty set distinct from a set containing only NULL.
   For correlated IN, keep NULL membership local to each group. An absent or NULL correlation key
   yields an empty set, even for a NULL left value. Include both columns on each side of a projection.

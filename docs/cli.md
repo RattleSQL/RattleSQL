@@ -457,9 +457,15 @@ four million steps per value, including wildcard retries.
 Numeric comparisons and BETWEEN accept TRUE and FALSE as 1 and 0.
 If a column or result alias shadows a Boolean name, use an integer literal.
 
-Combine up to 64 conditions with AND and OR. AND binds more tightly.
-Parentheses override precedence up to 16 levels deep. A compound filter scans
-the table, using any rowid bounds in an AND chain to skip unrelated pages.
+Table filters combine up to 64 conditions. NOT applies to a predicate or group,
+then AND binds before OR. Nest parentheses up to 16 levels deep and use up to
+16 consecutive NOTs per term. NOT BETWEEN accepts two integer bounds.
+A compound scan can skip pages using rowid bounds in an AND chain. A remaining
+NOT or OR in the expression disables this shortcut.
+
+Only true rows pass WHERE. For example, `NOT (AlbumId = 1)` skips tracks
+with a NULL AlbumId because the comparison and its negation are both unknown.
+To include those tracks, use `AlbumId <> 1 OR AlbumId IS NULL`.
 
 ```sql
 SELECT TrackId, Name FROM Track

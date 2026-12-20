@@ -405,7 +405,7 @@ pub fn condition(t: &mut Tokens<'_>, domain: &Domain, params: &[Cell<'_>], next:
         }
         let before = *next;
         let test = match comparison_value(t, params, next)? {
-            Value::Null => Test::Span(1, 0),
+            Value::Null => Test::Unknown,
             Value::Text(s) => {
                 if s.len() > crate::filter::MAX_PATTERN_LENGTH {
                     return Err(operand_error(before, *next, "pattern exceeds 50000 bytes"));
@@ -416,14 +416,14 @@ pub fn condition(t: &mut Tokens<'_>, domain: &Domain, params: &[Cell<'_>], next:
         };
         return Ok(test);
     }
-    if negated { return Err(PrepareError::Sql("expected IN, LIKE, GLOB or NULL after NOT")); }
     if t.eat("between") {
         if !numeric { return Err(PrepareError::Sql("expected a rowid, INTEGER, REAL or untyped column")); }
         let lo = match boolean(t, booleans) { Some(n) => n, None => integer(t, params, next)? };
         t.expect("and")?;
         let hi = match boolean(t, booleans) { Some(n) => n, None => integer(t, params, next)? };
-        return Ok(Test::Span(lo, hi));
+        return Ok(if negated { Test::Outside(lo, hi) } else { Test::Span(lo, hi) });
     }
+    if negated { return Err(PrepareError::Sql("expected BETWEEN, IN, LIKE, GLOB or NULL after NOT")); }
     let op = t.next()?;
     let equality = op == "=" || op == "==";
     if !equality && !matches!(op, ">" | ">=" | "<" | "<=" | "!=" | "<>") {
@@ -439,7 +439,7 @@ pub fn condition(t: &mut Tokens<'_>, domain: &Domain, params: &[Cell<'_>], next:
             }
             integer_test(op, n)?
         }
-        Value::Null => Test::Span(1, 0),
+        Value::Null => Test::Unknown,
         Value::Text(_) | Value::Blob(_) => {
             if bytes && matches!(op, "!=" | "<>") {
                 return Ok(Test::List(vec![value], true));
@@ -457,16 +457,29 @@ pub fn condition(t: &mut Tokens<'_>, domain: &Domain, params: &[Cell<'_>], next:
 fn term(t: &mut Tokens<'_>, table: &Table, visible: &Scope, params: &[Cell<'_>],
         next: &mut usize, program: &mut Vec<Step>, depth: usize) -> Prepared<()> {
     let booleans = visible.booleans && unshadowed(table);
+    if program.len() >= MAX_TERMS &&
+       program.iter().filter(|s| matches!(s, Step::Compare(_, _) | Step::Truth(_))).count() >= MAX_TERMS {
+        return Err(PrepareError::Sql("too many conditions"));
+    }
+    let mut inversions = 0;
+    while t.eat("not") {
+        inversions += 1;
+        if inversions > 16 { return Err(PrepareError::Sql("too many NOT operators")); }
+    }
     if t.eat("(") {
         conditions(t, table, visible, params, next, program, depth + 1)?;
         t.expect(")")?;
     } else if scalar::starts(t, booleans) {
         let value = scalar::expression(t, params, next, booleans)?;
-        program.push(Step::Truth(scalar::truth(value)?));
+        program.push(Step::Truth(if matches!(value, Value::Null) { None } else { Some(scalar::truth(value)?) }));
     } else {
         let (key, test) = predicate(t, table, visible, params, next)?;
         let slot = if key == table.cols.len() { None } else { Some(key) };
         program.push(Step::Compare(slot, test));
+    }
+    if inversions % 2 == 1 {
+        if matches!(program.last(), Some(Step::Not)) { program.pop(); }
+        else { program.push(Step::Not); }
     }
     Ok(())
 }
@@ -482,12 +495,12 @@ fn conditions(t: &mut Tokens<'_>, table: &Table, visible: &Scope, params: &[Cell
         loop {
             term(t, table, visible, params, next, program, depth)?;
             if conjoin { program.push(Step::And); }
-            if program.len() >= 2 * MAX_TERMS { return Err(PrepareError::Sql("too many conditions")); }
+            if program.len() >= 4 * MAX_TERMS { return Err(PrepareError::Sql("too many conditions")); }
             if !t.eat("and") { break; }
             conjoin = true;
         }
         if disjoin { program.push(Step::Or); }
-        if program.len() >= 2 * MAX_TERMS { return Err(PrepareError::Sql("too many conditions")); }
+        if program.len() >= 4 * MAX_TERMS { return Err(PrepareError::Sql("too many conditions")); }
         if !t.eat("or") { break; }
         disjoin = true;
     }
@@ -499,11 +512,14 @@ fn plan_filter(bounds: &mut Bounds, table: &Table) -> Check<bool> {
         let (slot, test) = match bounds.program.pop() {
             Some(Step::Compare(slot, test)) => (slot, test),
             Some(Step::Truth(value)) => {
-                if !value { bounds.low = 1; bounds.high = 0; }
+                if value != Some(true) { bounds.low = 1; bounds.high = 0; }
                 return Ok(false);
             }
             _ => return Err("invalid filter"),
         };
+        // A sole unknown comparison can use an empty interval. Keep
+        // UNKNOWN intact when a Boolean program still needs the result.
+        let test = if matches!(test, Test::Unknown) { Test::Span(1, 0) } else { test };
         let fixed = match &test {
             Test::Missing | Test::Bytes(_) => true,
             Test::Span(a, b) => a == b,
@@ -522,7 +538,7 @@ fn plan_filter(bounds: &mut Bounds, table: &Table) -> Check<bool> {
     }
 
     // A rowid conjunct can bound the traversal. An OR arm could match
-    // outside that interval, so scan the full tree for disjunctions.
+    // outside that interval. OR and NOT both require the full rowid range.
     for step in &mut bounds.program {
         match step {
             Step::Compare(Some(key), _) => *key = table.cols[*key].stored,
@@ -535,7 +551,7 @@ fn plan_filter(bounds: &mut Bounds, table: &Table) -> Check<bool> {
         }
     }
     for step in &bounds.program {
-        if matches!(step, Step::Or) {
+        if matches!(step, Step::Or | Step::Not) {
             bounds.low = i64::MIN;
             bounds.high = i64::MAX;
             break;
@@ -870,7 +886,7 @@ fn subquery_filter(t: &mut Tokens<'_>, outer: &Table, visible: &Scope, table: &T
                 let conjoin = !program.is_empty();
                 term(t, table, scope, params, next, program, 0)?;
                 if conjoin { program.push(Step::And); }
-                if program.len() >= 2 * MAX_TERMS { return Err(PrepareError::Sql("too many conditions")); }
+                if program.len() >= 4 * MAX_TERMS { return Err(PrepareError::Sql("too many conditions")); }
             }
             if !t.eat("and") { break; }
         }
@@ -879,7 +895,7 @@ fn subquery_filter(t: &mut Tokens<'_>, outer: &Table, visible: &Scope, table: &T
         if pair.is_none() && t.eat("or") {
             conditions(t, table, scope, params, next, program, 0)?;
             program.push(Step::Or);
-            if program.len() >= 2 * MAX_TERMS { return Err(PrepareError::Sql("too many conditions")); }
+            if program.len() >= 4 * MAX_TERMS { return Err(PrepareError::Sql("too many conditions")); }
         }
     }
     Ok(pair)

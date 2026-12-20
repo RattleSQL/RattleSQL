@@ -140,6 +140,7 @@
         "where-literal-string": 668,
         "where-cast-string-to-int": 680,
         "where-cast-float-to-int": 687,
+        "where-unary-not": 723,
         "where-unary-plus": 730,
         "where-unary-minus": 737,
         "where-unary-bitnot": 744,

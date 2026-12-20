@@ -195,6 +195,13 @@ class JoinTests(DatabaseCase):
                       "SELECT count(*) FROM a INDEXED BY ai WHERE EXISTS(SELECT 1 FROM b WHERE b.k=a.k)"):
             self.cli(query, error=True)
 
+    def test_negative_filters(self):
+        self.compare("SELECT a.id,b.k FROM a LEFT JOIN b ON a.id=b.k WHERE NOT (b.k=1) ORDER BY a.id,b.id",
+                     "SELECT a.id,b.k FROM a LEFT JOIN b ON a.id=b.k WHERE NOT b.k IS NULL ORDER BY a.id,b.id",
+                     "SELECT id FROM a WHERE id IN (SELECT k FROM b WHERE NOT (id>5 OR k IS NULL)) ORDER BY id",
+                     "SELECT id FROM a WHERE NOT EXISTS(SELECT 1 FROM b WHERE b.k=a.id AND NOT id=1) ORDER BY id",
+                     "SELECT id FROM a WHERE EXISTS(SELECT 1 FROM b WHERE NOT (k IN (1,NULL))) ORDER BY id")
+
     def test_integer_membership(self):
         self.compare("SELECT a.id FROM a WHERE a.id IN (SELECT b.k FROM b) ORDER BY a.id",
                      "SELECT title FROM a WHERE id NOT IN (SELECT k FROM b) ORDER BY id",

@@ -99,6 +99,11 @@ def parameter_cases(path):
                        ["雪", b"a\0b", 4]),
                       ("SELECT id FROM (SELECT id,n FROM sample ORDER BY id LIMIT ? OFFSET ?) q LIMIT ? OFFSET ?",
                        [9, 5, 8, 4]),
+                      ("SELECT id FROM names WHERE NOT (label LIKE ? OR id=?) ORDER BY id", ["S%", 2]),
+                      ("SELECT id FROM names WHERE NOT (label=? AND id>?) ORDER BY id", [None, 3]),
+                      ("SELECT count(*) FROM names WHERE NOT (id IN (?,?) OR label GLOB ?)", [3, None, "S*"]),
+                      ("SELECT id FROM names WHERE id NOT BETWEEN ? AND ? ORDER BY id", [2, 7]),
+                      ("SELECT id FROM names WHERE NOT (label NOT IN (?,?) AND id=?) ORDER BY id", ["", None, 0]),
                       ("SELECT id,label FROM names WHERE label GLOB ? ORDER BY id", ["[A-Z]*"]),
                       ("SELECT id FROM names WHERE label NOT GLOB ? ORDER BY id", ["a\0z"]),
                       ("SELECT ? GLOB ?, ? NOT GLOB ?, ? GLOB ?", ["雪🪐", "雪?", "abc", "[^a]*", "a", None]),
@@ -171,6 +176,8 @@ def parameter_cases(path):
 
 
 REJECTED = [
+    ("SELECT id FROM names WHERE NOT (id=?)", ["1"]),
+    ("SELECT id FROM names WHERE NOT (id=? OR)", [1]),
     ("SELECT id FROM names WHERE label GLOB ?", [1]),
     ("SELECT id FROM names WHERE label GLOB ?", ["?"*50001]),
     ("SELECT id FROM names WHERE label GLOB ? ESCAPE '!'", ["*"]),
