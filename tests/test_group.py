@@ -154,6 +154,36 @@ class GroupTests(DatabaseCase):
         self.cli("SELECT total(v) FROM t WHERE rowid=4", error=True)
         self.cli("SELECT round(v) FROM t WHERE rowid=4", error=True)
 
+    def test_calculated_order(self):
+        self.create("""CREATE TABLE t(id INTEGER PRIMARY KEY,g INTEGER,n INTEGER,s TEXT);
+                       CREATE INDEX by_g ON t(g);""", 512, [
+            (1,1,-(2**63),"a"), (2,2,None,None), (3,3,2**63-1,"A"), (4,4,-3,"雪"),
+            (5,4,-2,"É"), (6,5,1,"hi"), (7,5,4,"there"), (8,6,3,"abc")])
+        self.compare("SELECT g,group_concat(s) FROM t GROUP BY g ORDER BY -1 * length(group_concat(s)),g",
+                     "SELECT g,count(*) FROM t GROUP BY g ORDER BY length(group_concat(s,'/')) DESC,g",
+                     "SELECT g,sum(n) FROM t GROUP BY g ORDER BY -1 * sum(n),sum(n) DESC,g",
+                     "SELECT g FROM t GROUP BY g ORDER BY -min(n),g",
+                     "SELECT g FROM t GROUP BY g ORDER BY +max(n) DESC,g",
+                     "SELECT g FROM t GROUP BY g ORDER BY 0 * min(n),g DESC LIMIT 3 OFFSET 1",
+                     "SELECT g FROM t GROUP BY g ORDER BY -2 * sum(n) DESC,g",
+                     "SELECT g,round(avg(id)) AS m FROM t GROUP BY g ORDER BY round(avg(id)),avg(id),g",
+                     "SELECT g FROM t GROUP BY g HAVING count(*)>0 ORDER BY upper(min(s)),g",
+                     "SELECT g FROM t GROUP BY g ORDER BY length(group_concat(s)),length(group_concat(s)),g",
+                     "SELECT g FROM t INDEXED BY by_g WHERE g=4 GROUP BY g ORDER BY -2 * count(*)",
+                     "SELECT g FROM t GROUP BY g ORDER BY -9223372036854775808 * count(*),g")
+        for factor, expr, direction in itertools.product(
+                (-(2**63), -3, -1, 0, 1, 2**63-1),
+                ("count(*)", "sum(n)", "max(n)", "total(id)", "length(group_concat(s))", "round(avg(id))"),
+                ("ASC", "DESC")):
+            self.compare(f"SELECT g,count(n) FROM t GROUP BY g ORDER BY {factor} * {expr} {direction},g")
+        query = "SELECT g FROM t GROUP BY g ORDER BY ? * sum(n),g LIMIT ?"
+        self.assertEqual(self.cli(query, "-1", "4"), self.cli(query.replace("?", "-1", 1), "4"))
+        for expr in ("2 * g", "2 * group_concat(s)", "length(count(*)) AS x", "-max(s)",
+                     "-9223372036854775809 * count(*)", "-1 * count(*) + count(*)", "round(avg(n))",
+                     "length(group_concat(s)),2"):
+            self.cli("SELECT g FROM t GROUP BY g ORDER BY " + expr, error=True)
+        self.cli(query, "text:x", "2", error=True)
+
     def test_math_limits(self):
         self.create("""CREATE TABLE t(id INTEGER PRIMARY KEY, x INTEGER, y TEXT);
                        INSERT INTO t VALUES(1,9223372036854775807,'a'),(2,1,'b');""")
@@ -330,8 +360,10 @@ class GroupTests(DatabaseCase):
         self.create("""CREATE TABLE t(s TEXT);
             WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<4097)
             INSERT INTO t SELECT '' FROM n;""")
-        query = "SELECT group_concat(s,'" + "x"*4097 + "') FROM t"
-        self.assertIn("payload limit", self.cli(query, error=True))
+        call = "group_concat(s,'" + "x"*4097 + "')"
+        self.assertIn("payload limit", self.cli(f"SELECT {call} FROM t", error=True))
+        hidden = f"SELECT count(*) FROM t GROUP BY 'all' ORDER BY length({call})"
+        self.assertIn("payload limit", self.cli(hidden, error=True))
         # The 8 MiB + 4096 byte aggregate fits alone but a second copy does not.
         call = "group_concat(s,'" + "x"*2049 + "')"
         self.compare("SELECT length(" + call + ") FROM t")

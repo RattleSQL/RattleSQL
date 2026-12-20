@@ -260,6 +260,8 @@
         "group_by_order_by_aggregate": 68,
         "group_by_multiple_aggregates": 84,
         "group_by_multiple_aggregates_2": 100,
+        "group_by_complex_order_by": 116,
+        "group_by_complex_order_by_2": 123,
         "group_by_and_binary_expression_that_depends_on_two_aggregates": 139,
         "group_by_function_expression": 150,
         "group_by_count_star": 174,

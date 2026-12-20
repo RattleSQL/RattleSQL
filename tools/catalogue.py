@@ -134,6 +134,10 @@ ALIASES = [
 
 
 AGGREGATES = [
+    ("track lists by size", "SELECT AlbumId,count(*) AS tracks FROM Track GROUP BY AlbumId "
+     "ORDER BY ? * length(group_concat(Name,', ')),AlbumId LIMIT ?", [-1, 3], (3, 58, 3503)),
+    ("genres by duration", "SELECT GenreId FROM Track GROUP BY GenreId "
+     "ORDER BY ? * sum(Milliseconds),GenreId LIMIT ?", [-1, 3], (3, 58, 3503)),
     ("long averages", "SELECT AlbumId,count(*) AS tracks,round(avg(Milliseconds)) AS mean_ms FROM Track "
      "GROUP BY AlbumId HAVING tracks>=? AND avg(Milliseconds)>? ORDER BY avg(Milliseconds) DESC,AlbumId LIMIT ?",
      [10, 300000, 3], (3, 58, 3503)),

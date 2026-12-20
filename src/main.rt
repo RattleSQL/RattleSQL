@@ -64,6 +64,7 @@ IN and EXISTS subqueries accept one equality to a qualified outer integer key, a
 Qualify columns with the table or its alias. Use AS for result names.
 WHERE and GROUP BY accept aliases of columns. HAVING accepts numeric aggregate aliases.
 Round a number to a whole REAL with round(value). Join up to eight HAVING comparisons with AND.
+Grouped ORDER BY accepts functions on aggregates and integer multiples of numeric results.
 Order by up to eight BINARY keys or output positions. Rowid and eligible index plans stream.
 Buffered sorts allow 65536 rows, 1048576 fields and 16 MiB of text and BLOBs.
 WHERE accepts INTEGER, REAL and untyped columns. A covering index can order by

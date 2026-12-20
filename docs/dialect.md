@@ -4,9 +4,9 @@
 The [corpus](corpus.md) exercises seven supported patterns on 13 tables. Here the SQL varies
 and the data stays fixed. Neither test estimates how many applications will run.
 
-On the [development branch](https://rattlesql.dev/coverage.html) 288 of 358 statements
-match SQLite 3.53.1. Of those, 285 match in order and three return the same rows in
-a different order. The other 70 are refused. The sample includes constant expressions.
+On the [development branch](https://rattlesql.dev/coverage.html) 290 of 358 statements
+match SQLite 3.53.1. Of those, 287 match in order and three return the same rows in
+a different order. The other 68 are refused. The sample includes constant expressions.
 The reader matches 49 of 52 SELECT cases, 100 of 103 WHERE cases, 33 of 47 joins and 21 of 46 subqueries.
 A separate [test](../tests/test_constants.py) compares 3,600 nested expressions, including
 both forms of CASE, COALESCE and IFNULL. It checks the type as well as the value of each result.
@@ -138,6 +138,12 @@ at 2,723,015 milliseconds. That query reads all 58 data pages. For album 1
 the shortest track is 143,883 milliseconds shorter than the longest.
 The indexed query reads four data pages and decodes 20 records.
 
+Two [grouped queries](../tools/catalogue.py) order by values absent from
+the result. Sorting by the length of the track list puts albums 141, 253
+and 23 first, with 57, 24 and 34 tracks respectively. Sorting genres by
+total duration puts IDs 1, 19 and 21 first. Both queries bind −1 as the
+multiplier, visit 58 data pages and decode 3,503 records.
+
 Album 1's ten tracks total 2,400,415 milliseconds. Integer division gives
 240,041, while `round(avg(Milliseconds))` returns 240,042.0. Album 999 has
 no tracks. Its total is 0.0 and its average is NULL. The index lookup
@@ -153,6 +159,7 @@ The first four album IDs are 8, 14, 15 and 16.
 The [group tests](../tests/test_group.py) also compare 1,800 combinations of operators,
 aggregates, filters and ordering with SQLite across rowid and WITHOUT ROWID tables.
 Another 120 expressions vary signs on both operands, including integer overflow.
+The suite compares 72 combinations of aggregate, integer factor and sort direction.
 On 65,537 rows, both `count(*) - 1` and `-count(*)` decode no table records.
 
 ### Ordered track lists

@@ -134,6 +134,8 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   for ordering. A sign on the signed minimum must promote to REAL. Compare count shortcuts, mixed
   storage and overflow against SQLite. ORDER BY an alias or position sees the computed value.
   ORDER BY the original aggregate needs a separate raw slot. Check both directions and empty input.
+  Keep calculated sort keys after visible columns. Never reverse a sort to replace a negative factor,
+  which would also reverse NULL placement. Test the signed minimum and repeated keys.
   Keep AVG and TOTAL within the same exact integer range but check their different empty results.
   Round only after computing the average. Cover ties of both signs and ordering by the raw average.
   Check all HAVING conditions before DISTINCT. Compare the eighth and ninth terms in `tests/test_group.py`.

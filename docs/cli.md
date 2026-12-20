@@ -475,6 +475,21 @@ ORDER BY avg(Milliseconds) DESC, AlbumId LIMIT 3;
 ```
 
 This sorts by the original average and displays whole milliseconds.
+A grouped query can also sort by a function of an aggregate without
+displaying the result. For example, rank albums by the length of their
+track list and show only the album ID and track count.
+
+```sql
+SELECT AlbumId, count(*) AS tracks
+FROM Track GROUP BY AlbumId
+ORDER BY length(group_concat(Name, ', ')) DESC, AlbumId LIMIT 3;
+```
+
+A numeric aggregate sort key accepts a sign or a left integer factor such
+as `? * sum(Milliseconds)`. A negative factor preserves NULL, so ascending
+order still puts groups with NULL first. Hidden sort keys share the group
+buffer limit. With DISTINCT, order by a projected alias or position instead.
+
 With a single numeric or BINARY equality on a rowid table,
 `INDEXED BY` can force a [grouped lookup](indexes.md#aggregating-one-key).
 Use `NOT INDEXED` to compare the table scan.

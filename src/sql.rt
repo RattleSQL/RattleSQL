@@ -815,8 +815,8 @@ fn aggregate_rhs(t: &mut Tokens<'_>) -> Check<Option<(String, Option<bool>, Item
     Ok(Some((op.to_string(), unary, rhs)))
 }
 
-// Parse scalar calls only in a SELECT list. Grouping and sorting still
-// require source columns or supported aggregates, never their raw operands.
+// A projection and a calculated aggregate sort key share the same
+// scalar grammar. The ORDER BY caller rejects output aliases here.
 pub fn projection(t: &mut Tokens<'_>) -> Check<(Item, Option<Calculation>)> {
     let saved = t.rest;
     let mut calc = if t.eat("upper") { Calculation::Upper }
@@ -858,6 +858,56 @@ pub fn projection(t: &mut Tokens<'_>) -> Check<(Item, Option<Calculation>)> {
     arg.expression = saved[..saved.len()-t.rest.len()].trim_start().to_string();
     arg.label = alias(t, false)?;
     Ok((arg, Some(calc)))
+}
+
+// Keep a calculated sort key separate from both the visible fields
+// and raw aggregates used by another term. In particular -1 * sum(x)
+// preserves NULL and promotes overflow, unlike reversing the direction.
+fn calculated_order(t: &mut Tokens<'_>, table: &Table, visible: &Scope, slots: &mut Vec<usize>,
+                    kinds: &mut Vec<Kind>, transforms: &mut Vec<(usize, Transform)>,
+                    params: &[Cell<'_>], next: &mut usize) -> Prepared<Option<usize>> {
+    let mut probe = Tokens { rest: t.rest };
+    let unary = sign(&mut probe);
+    let start = probe.rest;
+    let token = probe.next()?;
+    let factor = if (token == "?" || token.as_bytes()[0].is_ascii_digit()) && probe.eat("*") {
+        let mut number = Tokens { rest: t.rest };
+        number.eat("+");
+        let n = integer(&mut number, params, next)?;
+        number.expect("*")?;
+        probe.rest = number.rest;
+        Some(n)
+    } else {
+        // Ordinary names, ordinals and raw aggregates go through group_field.
+        if unary.is_none() && !["length", "round", "upper", "lower", "typeof", "concat"].iter()
+            .any(|name| name.eq_ignore_ascii_case(token)) { return Ok(None); }
+        probe.rest = start;
+        None
+    };
+    let (item, calc) = projection(&mut probe)?;
+    if matches!(item.kind, Kind::Key) {
+        if factor.is_none() && unary.is_none() { return Ok(None); }
+        return Err(PrepareError::Sql("expected an aggregate ordering expression"));
+    }
+    if item.label.is_some() { return Err(PrepareError::Sql("unexpected ordering alias")); }
+    let Item { kind, field, .. } = item.bind(table, visible)?;
+    validate_owner(&field, visible)?;
+    let key = if let Some(column) = field.column {
+        visible.slot(table, &field.owner, &column)?
+    } else { table.cols.len() };
+    let index = slots.len();
+    if let Some(calc) = calc {
+        transforms.push((index, Transform::Function(calc)));
+    }
+    if let Some(n) = factor {
+        transforms.push((index, Transform::Scale(n)));
+    } else if let Some(negative) = unary {
+        transforms.push((index, Transform::Sign(negative)));
+    }
+    slots.push(key);
+    kinds.push(kind);
+    t.rest = probe.rest;
+    Ok(Some(index))
 }
 
 pub fn ordinal(t: &mut Tokens<'_>, width: usize) -> Check<Option<usize>> {
@@ -1518,7 +1568,11 @@ pub fn parse(schema: &[Row], query: &str, params: &[Cell<'_>], derived: Option<&
         loop {
             if keys.len() >= 8 { return Err(PrepareError::Sql("at most eight ordering terms")); }
             let key = if grouped {
-                group_field(&mut t, &table, visible, &column_names, &mut slots, &mut kinds, &transforms, &mut lengths, false)?
+                match calculated_order(&mut t, &table, visible, &mut slots, &mut kinds, &mut transforms, params, &mut next)? {
+                    Some(i) => i,
+                    None => group_field(&mut t, &table, visible, &column_names, &mut slots, &mut kinds,
+                                        &transforms, &mut lengths, false)?,
+                }
             } else if let Some(i) = ordinal(&mut t, column_names.len())? {
                 for (position, _) in &calculations {
                     if *position == i { return Err(PrepareError::Sql("ordering by a computed output is unsupported")); }
