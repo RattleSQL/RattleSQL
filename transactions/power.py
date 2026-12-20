@@ -6,7 +6,9 @@ from pathlib import Path
 import sqlite3
 from tempfile import TemporaryDirectory
 
+import batches
 import crash
+import shrink
 
 SECTOR = 4096
 
@@ -17,11 +19,11 @@ class Image:
     log: bytes | None
 
 
-def capture(folder, mode, steps):
+def capture(folder, mode, steps, args=()):
     snapshots = {}
     path = folder / "transfer.db"
     log = folder / "transfer.db-journal"
-    with crash.child(folder, mode) as p:
+    with crash.child(folder, mode, *args) as p:
         for step in steps:
             crash.step(p, step)
             snapshots[step] = Image(path.read_bytes(), log.read_bytes() if log.exists() else None)
@@ -42,21 +44,35 @@ def persist(old, pending, *, extension=False):
         yield b"".join(sectors)
 
 
+def database_images(stable, pending):
+    # Model one extension or truncation of exactly one 4 KiB page. Length
+    # is separately atomic. An extension can expose zeros before its bytes
+    # persist. A lost truncation leaves the old tail in place.
+    low, high = sorted((len(stable), len(pending)))
+    crash.require(high - low in (0, SECTOR), "only single-page resizes modeled")
+    yield from persist(stable[:low], pending[:low])
+    if high > low:
+        old = stable.ljust(high, b"\0")
+        new = pending + stable[len(pending):]
+        yield from persist(old, new)
+
+
 def outcomes(frames, undo):
     start = frames["ready"].db
     final = frames["durable"].db
     draft = frames["records"].log
     hot = frames["armed"].log
-    crash.require(len(hot) == 16408 and hot[1:] == draft[1:] and draft[0] == 0, "bad activation")
+    crash.require(len(hot) in (16408, 20512) and hot[1:] == draft[1:] and draft[0] == 0, "bad activation")
     crash.require(start != final and frames["synced"] == Image(final, hot), "missing database sync")
-    for step, snapshot in frames.items():
+    for name, snapshot in frames.items():
+        step = name.split()[0]
         db, log = snapshot.db, snapshot.log
         # The caller has durably created the fixture before the first checkpoint.
-        if step in ("ready", "locked", "armed", "synced", "durable"):
+        if step in ("ready", "locked", "receipt", "armed", "synced", "durable"):
             yield step, snapshot, final if step == "durable" else start
         elif step == "draft":
             # Name absent, empty inode, or full extension with any subset of
-            # its five sectors present. Unwritten regions read back as zero.
+            # its sectors present. Unwritten regions read back as zero.
             for candidate in (None, b"", *persist(bytes(len(draft)), draft, extension=True)):
                 yield step, Image(start, candidate), start
         elif step in ("records", "published"):
@@ -64,9 +80,9 @@ def outcomes(frames, undo):
             yield step, Image(start, None), start
             for data in persist(draft, log):
                 yield step, Image(start, data), start
-        elif step in ("header", "debit", "credit"):
+        elif step in ("header", "debit", "credit", "truncate") or step.startswith("write-"):
             crash.require(log == hot, "database write before durable journal")
-            for data in persist(start, db):
+            for data in database_images(start, db):
                 yield step, Image(data, log), start
         elif step == "commit":
             # Unlink took effect in memory. Either directory state can persist.
@@ -77,8 +93,10 @@ def outcomes(frames, undo):
 
     # Recovery starts with a synced, uncommitted database and a durable journal.
     for step, snapshot in undo.items():
-        if step in ("recover-locked", "verified", "undo-header", "undo-debit", "undo-credit"):
-            for data in persist(final, snapshot.db):
+        if step in ("recover-locked", "verified", "undo-header", "undo-debit", "undo-credit", "undo-size") or (
+                step.startswith("undo-") and step[5:].isdigit()):
+            crash.require(snapshot.log == hot, "journal changed before recovery sync")
+            for data in database_images(final, snapshot.db):
                 yield step, Image(data, snapshot.log), start
         elif step == "undo-delete":
             yield step, Image(start, hot), start
@@ -127,9 +145,51 @@ def exercise():
         return counts, len(seen)
 
 
+def resize(shrinking):
+    with TemporaryDirectory(prefix="rattlesql-resize-power-") as tmp:
+        root = Path(tmp)
+        row = (-999, 123, shrink.LOG)
+        rows = batches.START + [row] if shrinking else batches.START
+        edits = [("delete", row[0])] if shrinking else [("insert", *row)]
+        batches.complete(root, "commit", batches.encode([], [("insert", *item) for item in rows]))
+        direct = batches.edit(2, edits)
+        baseline = crash.fork(root, "baseline")
+        steps = batches.complete(baseline, "commit", direct)
+        frames = capture(root, "commit", steps, direct)
+        restart = batches.restart(direct, steps[2])
+        materialize(root / "undo", frames["synced"])
+        control = crash.fork(root / "undo", "control")
+        undo = capture(root / "undo", "recover", batches.complete(control, "recover", restart), restart)
+        start, final = frames["ready"].db, frames["durable"].db
+        delta = SECTOR if shrinking else -SECTOR
+        crash.require(len(start) - len(final) == delta, "unexpected resize")
+        old_rows, new_rows = sorted(rows), batches.reference(rows, edits)
+        counts, seen = Counter(), set()
+        for i, (cut, image, expected) in enumerate(outcomes(frames, undo)):
+            folder = root / str(i)
+            materialize(folder, image)
+            peer = crash.fork(folder, "sqlite")
+            wanted = old_rows if expected == start else new_rows
+            try:
+                batches.complete(folder, "recover", restart)
+                crash.require(not (folder / "transfer.db-journal").exists(), "journal remained")
+                for path in (folder, peer):
+                    crash.require(batches.compare(path, wanted) == expected, "unexpected database bytes")
+            except Exception as exc:
+                raise AssertionError(f"resize case {i}, shrinking={shrinking}, after {cut}") from exc
+            counts[cut] += 1
+            seen.add(image)
+        expected_counts = (177, 24) if shrinking else (121, 23)
+        crash.require((sum(counts.values()), len(counts)) == expected_counts, counts)
+        return counts, len(seen)
+
+
 if __name__ == "__main__":
     counts, distinct = exercise()
     print(f"SQLite {sqlite3.sqlite_version} · model with {SECTOR}-byte atomic sectors")
-    print(f"{sum(counts.values())} cases at {len(counts)} boundaries · {distinct} distinct disk images")
+    print(f"transfer: {sum(counts.values())} cases at {len(counts)} boundaries · {distinct} distinct disk images")
+    for shrinking, name in ((False, "grow"), (True, "shrink")):
+        cases, states = resize(shrinking)
+        print(f"{name}: {sum(cases.values())} cases at {len(cases)} boundaries · {states} distinct disk images")
     print("Both engines recovered identical files. Every transfer kept 100 credits.")
     print("Control: omit the database sync before unlink and just 60 credits survive.")

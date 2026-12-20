@@ -33,7 +33,7 @@ support. The CLI has no Python or SQLite runtime dependency.
 | `make crash-test` | Exercise contention, interrupted transactions and clean commit with fast builds |
 | `make retry-demo` | Retry a [lost reply](docs/transactions.md#the-lost-reply) on each side of the commit point |
 | `make sequence-test` | Compare 1,024 [indexed batches](docs/transactions.md#a-thousand-transactions-on-one-file) with SQLite |
-| `make power-test` | Enumerate 80 modeled disk states across transfer and rollback |
+| `make power-test` | Check 378 modeled power cuts during transfer, file growth, shrink and rollback |
 | `make fault-test` | Inject disk-full, busy and I/O failures in both directions with Linux strace |
 | `make crash-counterexample` | Reject a broken rollback rule, then show SQLite reopening a damaged flight log |
 | `make crash-verify` | Repeat the crash suite with checked Rattle executables |

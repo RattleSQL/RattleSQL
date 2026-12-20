@@ -16,7 +16,7 @@ Run `make crash-demo`, `make crash-test` or `make crash-verify`. The harness cre
 [The replay](https://rattlesql.dev/#crash) uses measured results checked by the crash suite.
 Rattle recovery matches SQLite on the fixture, including 24 kills during rollback. 64 short-write cases pass.
 `make fault-test` checks the actual syscall sequence and 65 Linux error injections with strace.
-`make power-test` checks 80 modeled cases at 20 boundaries. See [assumptions](docs/transactions.md#power-loss-model).
+`make power-test` checks 378 modeled power cuts. See [assumptions](docs/transactions.md#power-loss-model).
 [Indexed batches](docs/transactions.md#indexed-batches) cover updates, deletes, constraints, growth and shrink.
 `make reverse-demo` kills SQLite between cache flushes. Rattle restores the [journal](docs/transactions.md).
 [Existing-file checks](transactions/test_existing.py) require exact locked images. Refuse stale plans and rollover.

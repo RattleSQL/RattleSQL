@@ -178,14 +178,28 @@ journal. Until then a name can be present or absent. We assume neither
 unrelated damage nor concurrent modification.
 
 For the journal’s first extension the model considers no file, an empty
-file, or the final length with any subset of its five sectors present.
+file, or the final length with any subset of its sectors present.
 Unwritten sectors read as zero. A disabled draft with holes is safe to
 discard only if the database is unchanged and the surviving sectors are
 consistent with the known fixture. Arbitrary torn sectors, stale data in
 new allocations and devices that ignore syncs are outside this model.
 
-With SQLite 3.53.1 we checked 80 cases across 12 transfer and eight recovery
-boundaries. Both engines produced the expected database bytes in every case.
+We also insert and delete the 6,000-byte flight log. During growth,
+file length and the last page can persist independently. The new page
+may read as zeros. If truncation is lost, the old tail remains. We model
+one atomic change of length by exactly one page in either direction.
+The rollback of that change can itself lose power before the file sync.
+
+With SQLite 3.53.1 both engines produced the expected database bytes in
+all 378 cases. Counts include the forward operation and rollback. The
+same disk image can occur at several boundaries.
+
+| Workload | Boundaries | Cases | Distinct images |
+| --- | ---: | ---: | ---: |
+| Transfer | 20 | 80 | 43 |
+| Insert flight log | 23 | 121 | 59 |
+| Delete flight log | 24 | 177 | 91 |
+
 In the negative control, deleting the journal without first syncing the
 database allowed only the debit to reach storage. SQLite opened that image
 with 60 credits and a passing integrity check. The model exercises ordering
