@@ -345,6 +345,21 @@ JSON_FIELDS = [
 ]
 
 
+LEADERS = [
+    ("longest per album", "SELECT AlbumId, TrackId, Name, Milliseconds, n FROM "
+     "(SELECT AlbumId, TrackId, Name, Milliseconds, row_number() OVER "
+     "(PARTITION BY AlbumId ORDER BY Milliseconds DESC, TrackId) AS n FROM Track) "
+     "WHERE n <= ? ORDER BY AlbumId, n LIMIT ?", [2, 6], (6, 58, 3503)),
+    ("album page", "SELECT TrackId, Name, row_number() OVER "
+     "(PARTITION BY AlbumId ORDER BY Milliseconds DESC, TrackId) AS n "
+     "FROM Track WHERE AlbumId = ? ORDER BY TrackId LIMIT ? OFFSET ?", [1, 5, 2], (5, 4, 20)),
+    ("catalogue position", "SELECT TrackId, Name, row_number() OVER (ORDER BY Milliseconds DESC, TrackId) AS n "
+     "FROM Track ORDER BY TrackId LIMIT ?", [3], (3, 58, 3503)),
+    ("top track count", "SELECT count(*) AS albums FROM (SELECT row_number() OVER "
+     "(PARTITION BY AlbumId ORDER BY Milliseconds DESC, TrackId) AS n FROM Track) WHERE n = ?",
+     [1], (1, 58, 3503)),
+]
+
 JSON_READS = [
     ("album titles", "SELECT json_valid(j),json_type(j),json_array_length(j),json_type(j,?) "
      "FROM (SELECT json_group_array(Name) AS j FROM Track WHERE AlbumId=?)", ["$[0]", 1], (1, 4, 20)),
@@ -574,7 +589,7 @@ def run(app, env):
                                ("left operand", LEFT_MATH), ("prices", MONEY), ("outer totals", OUTER_TOTALS),
                                ("fallbacks", CREDIT_DEFAULTS), ("patterns", TITLE_PATTERNS),
                                ("prices", PRICE_FILTERS), ("stored patterns", STORED_PATTERNS),
-                               ("JSON reads", JSON_READS)):
+                               ("JSON reads", JSON_READS), ("window", LEADERS)):
             for name, sql, params, expected in queries:
                 answer, cost = measure(app, env, node, db, path, image, sql, params)
                 if not answer or (cost["rows"], cost["pages"], cost["decoded"]) != expected:

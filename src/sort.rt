@@ -12,7 +12,13 @@ pub struct Direction {
 
 pub const ASC: Direction = Direction { desc: false, nulls_last: false };
 
+pub struct Window {
+    pub keys: Vec<(usize, Direction)>,
+    pub partition: usize, // Prefix of keys that resets the counter.
+}
+
 pub struct Order {
+    pub window: Option<Window>,
     pub keys: Vec<(usize, Direction)>,
     pub distinct: bool,
     pub skip: usize,
@@ -79,6 +85,28 @@ impl Buffer {
         }
         self.rows.push(row);
         Ok(())
+    }
+
+    // Turso's window translator flushes on partition changes. Here
+    // the same bounded buffer can serve both sorts. Number before
+    // applying the final order and before taking any result slice.
+    pub fn number(&mut self, window: &Window, keys: &[(usize, Direction)], real: &[bool]) -> Vec<usize> {
+        let mut ids = self.positions(&window.keys, real, &[]);
+        let partition = &window.keys[..window.partition];
+        let mut n = 0;
+        for i in 0..ids.len() {
+            if i > 0 && !partition.is_empty() &&
+                direction(&self.rows[ids[i-1]], &self.rows[ids[i]], partition, real) != 0 {
+                n = 0;
+            }
+            n += 1;
+            self.rows[ids[i]].fields[real.len()-1] = Value::Integer(n);
+        }
+        if !keys.is_empty() && keys != window.keys.as_slice() {
+            // Ties in the final sort retain the window traversal order.
+            ids.sort_by(|a, b| direction(&self.rows[*a], &self.rows[*b], keys, real).cmp(&0));
+        }
+        ids
     }
 
     pub fn positions(&self, keys: &[(usize, Direction)], real: &[bool], unique: &[usize]) -> Vec<usize> {

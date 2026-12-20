@@ -542,6 +542,24 @@ def parameter_cases(path):
             ])
             cases.append(("SELECT upper(v),v FROM (SELECT concat('[',label,']') AS v FROM names "
                           "WHERE id>=? ORDER BY id)", [0]))
+        cases.extend([
+            ("SELECT id, row_number() OVER (ORDER BY label DESC, id) FROM names "
+             "WHERE id>=? ORDER BY id", [1]),
+            ("SELECT row_number() OVER (PARTITION BY raw ORDER BY n DESC) AS pos, id FROM sample "
+             "WHERE id>=? ORDER BY pos, id LIMIT ? OFFSET ?", [0, 16, 1]),
+            ("SELECT k,id,row_number() OVER (PARTITION BY k ORDER BY r DESC NULLS FIRST, id) AS n "
+             "FROM prices WHERE id<=? ORDER BY 3,id", [6]),
+            ("SELECT id, row_number() OVER (ORDER BY label NULLS LAST,id) AS pos FROM names "
+             "WHERE label=? ORDER BY id", ["Snow"]),
+            ("SELECT id, row_number() OVER (ORDER BY n DESC, id) AS pos FROM sample WHERE raw=? "
+             "ORDER BY pos", ["a\0b"]),
+            ("SELECT id, row_number() OVER (ORDER BY n, id) AS pos FROM sample WHERE raw=? "
+             "ORDER BY pos", [b"a\0b"]),
+            ("SELECT id, row_number() OVER (ORDER BY n) AS pos FROM sample WHERE n=? ORDER BY pos", [99]),
+            ("SELECT k, id, pos FROM (SELECT k,id,row_number() OVER "
+             "(PARTITION BY k ORDER BY r DESC, id) AS pos FROM prices WHERE id<=?) "
+             "WHERE pos<=? ORDER BY k,pos", [6, 2]),
+        ])
         results = []
         for sql, params in cases:
             cursor = db.execute(sql, params)
@@ -567,6 +585,11 @@ DATA_ERRORS = [
 
 
 REJECTED = [
+    ("SELECT row_number() OVER (ORDER BY ?) FROM sample", [1]),
+    ("SELECT row_number() OVER (ORDER BY insensitive) FROM sample WHERE n>?", [0]),
+    ("SELECT row_number() OVER (ORDER BY n) AS pos FROM sample WHERE pos=?", [1]),
+    ("SELECT row_number() OVER (PARTITION BY raw ORDER BY n ROWS ? PRECEDING) FROM sample", [1]),
+    ("SELECT row_number() OVER (ORDER BY n),count(*) FROM sample WHERE n>?", [0]),
     ("SELECT json_extract(?,?,?)", ["{}", "$", b"$.x"]),
     ("SELECT json_extract(?,?,?)", ["bad", None, "$"]),
     ("SELECT json_extract(doc,?,?) FROM documents", ["$.a", "$["]),

@@ -181,6 +181,32 @@ offset skips nothing. Use an explicit ORDER BY to keep pages stable. Offset pagi
 still visits skipped matches. `count(1)` counts every matching row just like `count(*)`.
 A positive offset skips the single count result.
 
+### Numbering tracks within an album
+
+On main, `row_number()` starts at one in each partition. This Chinook query finds
+the two longest tracks on each album. TrackId breaks ties in duration.
+
+```sql
+SELECT AlbumId, TrackId, Name, Milliseconds, n
+FROM (
+  SELECT AlbumId, TrackId, Name, Milliseconds,
+         row_number() OVER (PARTITION BY AlbumId ORDER BY Milliseconds DESC, TrackId) AS n
+  FROM Track
+)
+WHERE n <= 2
+ORDER BY AlbumId, n LIMIT 6;
+```
+
+The first album opens with “For Those About To Rock (We Salute You)” at 343,719 ms
+and “Spellbound” at 270,863 ms. Move a filter inside the subquery to decide which
+tracks compete. The outer query can reorder or drop rows without changing their numbers.
+
+The window needs an ORDER BY with up to eight columns and accepts one optional
+PARTITION BY column. Use BINARY collation. One window on one rowid table fits the
+[sort limits](#inspect-and-query). Each row uses two extra field slots for the
+rowid and the number. Joins, grouping, DISTINCT and explicit frames are unsupported
+in that SELECT. A small LIMIT still requires all matching tracks.
+
 ### Constant expressions on main
 
 ```sql

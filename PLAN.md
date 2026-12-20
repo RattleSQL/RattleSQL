@@ -15,9 +15,9 @@ The CLI, C library, Python and Node remain read-only. Keep the M8 ABI under test
 The pathless [writer](writer/README.md) and [SQL recovery demo](docs/transactions.md#one-query-two-answers)
 share a parser. Only disposable tests can persist a transaction.
 
-**Next action.** Start window queries with row_number() over one partition key and a deterministic order.
-Separate window order from output order. Keep LIMIT outside numbering. Check ties, NULLs, the sort budget
-and partition changes. Use a per-album Chinook ranking and compare both drivers with SQLite.
+**Next action.** Add aggregate windows to the bounded sort in src/sort.rt. Start with COUNT and
+numeric MIN and MAX. Include all peers in the default frame and test NULLs and ties on both sort orders.
+Check the named matches in site/extra.json before updating the second sample.
 Run `make verify bindings-test catalogue dialect dialect-extra`.
 
 Run `make test matrix dialect` for reads. [The 358 reads](docs/dialect.md) compare one closed
@@ -190,6 +190,8 @@ languages and the acceptance details are working proposals.
     [Nested extraction](docs/dialect.md#json-track-lists) returns typed scalars and compact arrays and objects.
     Arrows select a fragment or an SQL value. Up to 16 JSON paths share a scan. Run `make json-reads`.
     Recheck numeric arrow operands on SQLite 3.45 and 3.46. Keep the two pinned samples separate.
+  - [Per-album numbering](docs/dialect.md#longest-tracks) matches SQLite in four Chinook queries.
+    See tests/test_window.py for filter, sort and pagination order. No explicit frames or window joins.
 
 - [ ] M16. Transactions beyond the fixed fixture.
   - Design a second indexed schema and multi-page index updates. Require byte-level recovery tests

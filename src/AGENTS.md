@@ -21,6 +21,10 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   it before name resolution. For streamed sorts, show why the key excludes NULL or selects only NULLs.
   Keep the original COUNT expression spelling. Use [column tests](../bindings/test_columns.py)
   and `make bindings-corpus` to compare names even when a statement emits no rows.
+- Bind window keys before output aliases. Include hidden keys in `select_fields` and charge the
+  materialized rowid and number against the sort limit. Filter before numbering and apply the final
+  ORDER BY and LIMIT afterwards. Compare both orderings, NULLs and tied keys in `tests/test_window.py`.
+  Keep the indexed album and the full catalogue in `make catalogue`.
 - A [derived source](derived.rt) exposes the written name of an explicit column, including a rowid synonym.
   Bind outer references only to those outputs. Count emitted rows, never scan hits. Compare an inner
   COUNT on an empty table with an inner SELECT that returns no rows. Preserve logical comparison

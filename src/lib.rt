@@ -307,12 +307,19 @@ impl Execution<'_> {
         }
         if let Some(order) = &plan.sort {
             let mut buffer = sort::Buffer::new();
-            let mut stats = self.rows(progress, |row| {
+            let mut stats = self.rows(progress, |mut row| {
+                if order.window.is_some() {
+                    row.fields.push(Value::Integer(row.id));
+                    row.fields.push(Value::Integer(0));
+                }
                 buffer.push(row, plan.real.len())?;
                 Ok(tree::Flow::More)
             })?;
             let unique = if order.distinct { &plan.slots[..] } else { &[][..] };
-            let sorted = buffer.positions(&order.keys, &plan.real, unique);
+            let sorted = match &order.window {
+                Some(window) => buffer.number(window, &order.keys, &plan.real),
+                None => buffer.positions(&order.keys, &plan.real, unique),
+            };
             stats.matched = 0;
             for i in order.skip..sorted.len() {
                 if stats.matched == order.take { break; }

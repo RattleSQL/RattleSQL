@@ -63,6 +63,17 @@ operators, which require SQLite 3.47. The [runner](../tools/dialect.py) names th
 exclusions. Any other SQLite error fails the run. Both samples use the same backup
 procedure, digest checks and typed comparison.
 
+## Longest tracks
+
+Run `make catalogue` with the checked CLI and library to compare the [album query](cli.md#numbering-tracks-within-an-album)
+and three variations through the CLI, Python and Node. On Chinook, the checked reader
+decoded 3,503 tracks in 58 table page visits. Selecting the first track in every
+partition gave 347 rows. Filtering for album 1 before numbering took two index
+and two table page visits for ten tracks. These counts exclude the schema.
+
+The pinned window sample still scores 0/37. Its two `row_number()` queries read
+a named column list over VALUES, which the current CTE parser rejects.
+
 ## Join checks
 
 `make joins` runs [6,048 comparisons](../tools/joins.py) outside the pinned sample.
