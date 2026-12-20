@@ -52,6 +52,37 @@ class JoinTests(DatabaseCase):
             self.assertTrue(stats.startswith(f"root={root} "))
         self.assertIn("records_decoded=1", right)
 
+    def test_offset_join(self):
+        self.create("""CREATE TABLE a(id INTEGER PRIMARY KEY, k INTEGER);
+                       INSERT INTO a VALUES(-4,1),(-3,1),(1,2),(2,1),(4,0),(5,NULL),
+                         (9007199254740992,2),(9007199254740993,2),
+                         (9223372036854775806,3),(9223372036854775807,3);""")
+        for expr in ("x.id=y.id+1", "y.id=x.id+1", "x.id+1=y.id", "y.rowid+1==x._rowid_",
+                     "x.id-1=y.id", "x.id=y.id-1", "y.id=x.id + -1", "y.id=x.id+9223372036854775807"):
+            for kind in ("JOIN", "LEFT JOIN"):
+                source = f" FROM a x {kind} a y ON {expr}"
+                self.compare("SELECT x.*,y.*" + source + " ORDER BY x.id",
+                             "SELECT x.id,y.k" + source + " WHERE y.id IS NULL ORDER BY x.id",
+                             "SELECT count(*)" + source + " WHERE x.id>0",
+                             "SELECT x.id,y.id" + source + " ORDER BY x.id DESC LIMIT 3 OFFSET 1")
+        self.assertEqual(self.cli("SELECT x.id,y.id FROM a x LEFT JOIN a y ON x.id=y.id+? "
+                                  "WHERE x.id=? LIMIT ?", "3", "4", "1"), "[4,1]\n")
+        for expr in ("x.id+1=x.id", "x.k=y.id+1", "x.id=y.k+1", "x.id=y.id+1+1",
+                     "y.id+1=x.id+1", "x.id=1+y.id", "x.id=y.id+1.5", "x.id=y.id+x.id"):
+            self.cli("SELECT x.id FROM a x JOIN a y ON " + expr, error=True)
+
+    def test_offset_join_boundaries(self):
+        self.create("""CREATE TABLE a(id INTEGER PRIMARY KEY);
+                       INSERT INTO a VALUES(-9223372036854775808),(-9223372036854775807),
+                           (-1),(0),(1),(9223372036854775807);""")
+        for expr in ("x.id=y.id+1", "x.id+1=y.id", "x.id=y.id+9223372036854775807",
+                     "x.id- -9223372036854775808=y.id", "x.id=y.id- -9223372036854775808"):
+            self.compare("SELECT x.id,y.id FROM a x LEFT JOIN a y ON " + expr + " ORDER BY x.id")
+        # SQLite can round an underflowing difference back to INT64_MIN.
+        # Do not silently turn that into an absent neighbor.
+        for expr in ("x.id=y.id-1", "x.id-1=y.id", "x.id=y.id + -1"):
+            self.assertIn("underflow", self.cli("SELECT x.id FROM a x LEFT JOIN a y ON " + expr, error=True))
+
     def test_left_join(self):
         self.compare("SELECT * FROM a LEFT JOIN b ON a.id=b.k ORDER BY 1,6",
                      "SELECT b.*, a.title FROM a JOIN b ON a.id=b.k ORDER BY 3",

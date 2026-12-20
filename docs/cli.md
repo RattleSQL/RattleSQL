@@ -229,6 +229,20 @@ column names. A qualified `a.rowid`, `a.oid` or `a._rowid_` can refer to
 a declared rowid alias unless a column shadows that name. Give each side
 of a self join a separate alias.
 
+To find the previous ID, add an integer offset to one side of an equality
+between two declared rowid aliases.
+
+```sql
+SELECT t.TrackId, p.Name
+FROM Track t LEFT JOIN Track p ON t.TrackId = p.TrackId + 1
+ORDER BY t.TrackId LIMIT 10;
+```
+
+A gap leaves the previous name NULL. Use `+` or `-` with a signed integer
+literal or parameter. If the expression would go below the smallest signed
+64-bit integer, the join refuses the input before emitting rows. SQLite
+can round that difference back to the smallest rowid as a REAL.
+
 `JOIN ... USING(k)` returns one copy of k in `SELECT *`. The right key
 remains available by name, as in `b.k`. `NATURAL JOIN` accepts at most
 one shared column name. With no shared names it behaves like a cross

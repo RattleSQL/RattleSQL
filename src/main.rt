@@ -47,6 +47,7 @@ Use upper, lower, length, typeof or concat on one column. Concat also takes lite
 Without FROM, SELECT evaluates constant expressions.
 Project columns or count(*) from one FROM (SELECT ...) source or nonrecursive WITH clause.
 Join two tables with ON a.key=b.key or USING(key). Match INTEGER, BINARY text or BLOB keys.
+An equality between declared rowid aliases accepts one integer offset, as in x.id=y.id+1.
 INNER, LEFT and CROSS joins allow up to 65536 candidate pairs.
 Aggregate with count(*), count(1), count, min, max, integer sum and bounded integer avg.
 Use group_concat or string_agg with a literal or column separator and optional input ORDER BY.

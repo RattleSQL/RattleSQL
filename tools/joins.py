@@ -13,7 +13,8 @@ from matrix import BINARY
 
 SCHEMAS = [("TEXT", "TEXT"), ("BLOB", "BLOB"), ("INTEGER", "INTEGER"),
            ("TEXT", "VARCHAR(30)"), ("", "BLOB"),
-           ("INTEGER PRIMARY KEY", "INTEGER"), ("INTEGER", "INTEGER PRIMARY KEY")]
+           ("INTEGER PRIMARY KEY", "INTEGER"), ("INTEGER", "INTEGER PRIMARY KEY"),
+           ("INTEGER PRIMARY KEY", "INTEGER PRIMARY KEY")]
 VALUES = [None, 1, -1, 0, -10, 1.1, "", "a", "A", "a\0b", "☽", "7",
           2**63-1, 2**53+1, float(2**53), b"ab", b"\0", b"\xff", None]
 
@@ -31,9 +32,13 @@ def create(path, left, right, rng):
         db.commit()
 
 
-def statements():
+def statements(offsets):
+    conditions = ["ON a.k=b.k", "USING(k)", "NATURAL"]
+    if offsets:
+        conditions.extend(f"ON {a}={b}{op}" for a, b in (("a.k", "b.k"), ("b.k", "a.k"))
+                          for op in ("+1", "-1", "+0", "+9223372036854775807"))
     for join, condition, where, fields in product(
-        ["JOIN", "LEFT JOIN"], ["ON a.k=b.k", "USING(k)", "NATURAL"],
+        ["JOIN", "LEFT JOIN"], conditions,
         ["", "WHERE w IS NULL", "WHERE v>-7", "WHERE w=8", "WHERE w=8 OR v=11"],
         ["*", "b.*,a.*", "v,w,a.k,b.k", "count(*)", "count(b.k)"],
     ):
@@ -53,7 +58,7 @@ def main():
             create(path, left, right, rng)
             before = fingerprint(path)
             with closing(sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
-                for sql in statements():
+                for sql in statements(left == right == "INTEGER PRIMARY KEY"):
                     result = subprocess.run([BINARY, path, sql], text=True, capture_output=True, timeout=10)
                     try:
                         if compare(result, db.execute(sql).fetchall(), sql) != "match":

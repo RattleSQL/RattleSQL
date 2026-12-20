@@ -4,10 +4,10 @@
 The [corpus](corpus.md) exercises seven supported patterns on 13 tables. Here the SQL varies
 and the data stays fixed. Neither test estimates how many applications will run.
 
-On the [development branch](https://rattlesql.dev/coverage.html) 244 of 358 statements
-match SQLite 3.53.1. Of those, 242 match in order and two return the same rows in
-a different order. The other 114 are refused. The sample includes constant expressions.
-The reader matches 93 of 103 WHERE cases, 22 of 47 joins and 17 of 46 subqueries.
+On the [development branch](https://rattlesql.dev/coverage.html) 249 of 358 statements
+match SQLite 3.53.1. Of those, 247 match in order and two return the same rows in
+a different order. The other 109 are refused. The sample includes constant expressions.
+The reader matches 93 of 103 WHERE cases, 27 of 47 joins and 17 of 46 subqueries.
 The [subqueries](cli.md#reading-a-query-result-on-main) include counting distinct ages and
 applying `upper` to a label built by `concat` in a common table expression.
 
@@ -31,14 +31,18 @@ an ORDER BY. The original six matches and the first 38 matches on main all agree
 
 ## Join checks
 
-`make joins` runs [1,050 comparisons](../tools/joins.py) outside the pinned sample.
-Each of seven schema pairs gets two join types, three ways of writing the
+`make joins` runs [1,600 comparisons](../tools/joins.py) outside the pinned sample.
+Each of eight schema pairs gets two join types, three ways of writing the
 condition, five filters and five projections. They cover duplicate keys,
 NULLs, embedded NULs, BLOBs and integers on either side of the exact range
 of a double. A left join can keep a row with no match. Removing a real
 match with WHERE must never create another row.
 
-The checked CLI matched SQLite 3.53.1 on all 1,050 queries. Each query
+The pair with two INTEGER PRIMARY KEY columns also gets eight
+[offset conditions](cli.md#joining-tables-on-main), adding 400 queries.
+Five self joins in the pinned Turso sample use this syntax to find adjacent IDs.
+
+The checked CLI matched SQLite 3.53.1 on all 1,600 queries. Each query
 compares types and values in order. A refusal fails the run. Use
 `make verify` to repeat it with proof checking.
 
@@ -113,10 +117,11 @@ The other stores a track ID beside each album ID, including tracks with no album
 | Track table and InvoiceLine index | 65 | 5,743 |
 | Both indexes, also chosen automatically | 17 | 5,743 |
 
+[Compare](https://rattlesql.dev/coverage.html#tracks-never-sold) the exact queries.
 The indexes contain smaller records. All three plans still read every track and invoice line.
 These are logical visits, excluding schema reads. They do not measure disk I/O or elapsed time.
 
-Run `make catalogue` for the [four extra queries](../tools/catalogue.py) in the CLI, Python and Node.
+The checked build matched SQLite 3.53.1. Run `make catalogue` for the [four extra queries](../tools/catalogue.py) in the CLI, Python and Node.
 They also find artists without albums (3 visits), albums with a track of at least ten minutes
 (60) and tracks in playlist 1 (26). Each list returns the first ten matches in ID order.
 The original 16 requests and the pinned Turso comparison stay separate.

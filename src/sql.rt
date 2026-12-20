@@ -119,10 +119,16 @@ fn validate_owner(field: &Reference, visible: &Scope) -> Check<()> {
     Ok(())
 }
 
+fn join_offset(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) -> Prepared<Option<(bool, i64)>> {
+    let subtract = t.eat("-");
+    if !subtract && !t.eat("+") { return Ok(None); }
+    Ok(Some((subtract, integer(t, params, next)?)))
+}
+
 // USING and NATURAL expose the left key once in an unqualified star.
 // The right key is still addressable through a qualifier, even when NULL.
 fn join_keys(t: &mut Tokens<'_>, table: &Table, scope: &mut Scope, split: usize,
-             natural: bool) -> Check<crate::join::Keys> {
+             natural: bool, params: &[Cell<'_>], next: &mut usize) -> Prepared<crate::join::Keys> {
     use crate::join::Keys;
     let (a, b) = if natural || t.eat("using") {
         let name = if natural { None } else {
@@ -139,14 +145,14 @@ fn join_keys(t: &mut Tokens<'_>, table: &Table, scope: &mut Scope, split: usize,
             }
             for j in split..table.cols.len() {
                 if column.eq_ignore_ascii_case(&table.cols[j].name) {
-                    if keys.is_some() { return Err("expected one shared JOIN column"); }
+                    if keys.is_some() { return Err(PrepareError::Sql("expected one shared JOIN column")); }
                     keys = Some((i, j));
                 }
             }
         }
         let Some((a, b)) = keys else {
             if natural { return Ok(Keys::Product(true)); }
-            return Err("USING requires a declared key on both sides");
+            return Err(PrepareError::Sql("USING requires a declared key on both sides"));
         };
         scope.merged = Some(b);
         (a, b)
@@ -155,25 +161,37 @@ fn join_keys(t: &mut Tokens<'_>, table: &Table, scope: &mut Scope, split: usize,
         if t.eat("1") || (unshadowed(table) && t.eat("true")) { return Ok(Keys::Product(true)); }
         if t.eat("0") || (unshadowed(table) && t.eat("false")) { return Ok(Keys::Product(false)); }
         let first = key_slot(t, table, scope, &[])?;
+        let before = join_offset(t, params, next)?;
         if !t.eat("==") { t.expect("=")?; }
         let second = key_slot(t, table, scope, &[])?;
+        let after = join_offset(t, params, next)?;
+        if before.is_some() && after.is_some() {
+            return Err(PrepareError::Sql("only one JOIN offset is supported"));
+        }
+        let left = if before.is_some() { first < split } else { second < split };
+        if let Some((subtract, amount)) = before.or(after) {
+            if (first < split) == (second < split) || !table.cols[first].alias || !table.cols[second].alias {
+                return Err(PrepareError::Sql("JOIN offset requires a rowid alias on each side"));
+            }
+            return Ok(Keys::Offset { left, subtract, amount });
+        }
         if first < split { (first, second) } else { (second, first) }
     };
-    if a >= split || b < split { return Err("expected a key from each table"); }
+    if a >= split || b < split { return Err(PrepareError::Sql("expected a key from each table")); }
     let x = &table.cols[a];
     let y = &table.cols[b];
     if x.integer && y.integer {
         if y.alias { return Ok(Keys::Rowid(false, a)); }
         if x.alias { return Ok(Keys::Rowid(true, b)); }
     } else if !x.byte_equality || !y.byte_equality || x.text != y.text {
-        return Err("JOIN needs matching INTEGER, BINARY text or BLOB keys");
+        return Err(PrepareError::Sql("JOIN needs matching INTEGER, BINARY text or BLOB keys"));
     }
-    if !x.binary || !y.binary { return Err("JOIN needs BINARY collation"); }
+    if !x.binary || !y.binary { return Err(PrepareError::Sql("JOIN needs BINARY collation")); }
     Ok(Keys::Columns(a, b))
 }
 
 fn joined(t: &mut Tokens<'_>, schema: &[Row], table: &mut Table,
-          names: &mut Scope) -> Check<Option<crate::join::Join>> {
+          names: &mut Scope, params: &[Cell<'_>], next: &mut usize) -> Prepared<Option<crate::join::Join>> {
     let mut outer = false;
     let mut natural = false;
     if !t.eat(",") {
@@ -187,17 +205,17 @@ fn joined(t: &mut Tokens<'_>, schema: &[Row], table: &mut Table,
     let (right, ddl) = crate::find_table(schema, &name)?;
     let other = columns(ddl)?;
     if other.leading.is_some() || table.leading.is_some() {
-        return Err("JOIN needs two rowid tables");
+        return Err(PrepareError::Sql("JOIN needs two rowid tables"));
     }
     let second = match alias(t, true)? { Some(label) => label, None => name };
-    if names.left.eq_ignore_ascii_case(&second) { return Err("expected distinct table names"); }
+    if names.left.eq_ignore_ascii_case(&second) { return Err(PrepareError::Sql("expected distinct table names")); }
     let split = table.cols.len();
     names.right = Some((second, split));
     for mut col in other.cols {
         col.stored += split;
         table.cols.push(col);
     }
-    let keys = join_keys(t, table, names, split, natural)?;
+    let keys = join_keys(t, table, names, split, natural, params, next)?;
     let mut left_id = None;
     let mut right_id = None;
     for i in 0..table.cols.len() {
@@ -1027,7 +1045,7 @@ pub fn parse(schema: &[Row], query: &str, params: &[Cell<'_>], derived: bool) ->
     let (mut root, ddl) = crate::find_table(schema, &name)?;
     let mut table = columns(ddl)?;
     let mut scope = Scope { left, right: None, merged: None };
-    let join = joined(&mut t, schema, &mut table, &mut scope)?;
+    let join = joined(&mut t, schema, &mut table, &mut scope, params, &mut next)?;
     let visible = &scope;
     let cols = &table.cols;
     let hint = index_hint(&mut t)?;

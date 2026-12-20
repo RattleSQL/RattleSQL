@@ -6,6 +6,7 @@ use crate::tree::{self, Bounds};
 
 pub enum Keys {
     Rowid(bool, usize), // primary on the left, foreign column
+    Offset { left: bool, subtract: bool, amount: i64 }, // adjust one declared rowid alias
     Columns(usize, usize), // two non-unique keys in the combined record
     Product(bool), // an omitted or constant condition
 }
@@ -28,6 +29,11 @@ fn find(rows: &[Row], key: i64) -> Option<&Row> {
         if rows[i].id < key { lo = i + 1; } else { hi = i; }
     }
     None
+}
+
+// Apply or invert the written operation without ever negating INT64_MIN.
+fn shift(id: i64, subtract: bool, amount: i64) -> Option<i64> {
+    if subtract { id.checked_sub(amount) } else { id.checked_add(amount) }
 }
 
 fn append(fields: &mut Vec<Value>, row: &Row, room: &mut usize) -> Check<()> {
@@ -65,7 +71,7 @@ impl Join {
             let key = match self.keys {
                 Keys::Rowid(_, foreign) => k == foreign,
                 Keys::Columns(a, b) => k == a || k == b,
-                Keys::Product(_) => false,
+                Keys::Product(_) | Keys::Offset { .. } => false,
             };
             scan.selected.push(key || b.selected[k]);
         }
@@ -129,6 +135,29 @@ impl Join {
             Ok(matches == b.limit)
         };
         match self.keys {
+            Keys::Offset { left: adjust_left, subtract, amount } => {
+                // Positive overflow promotes to a REAL beyond all rowids.
+                // Negative overflow may round back to INT64_MIN. Check the
+                // smallest input before emitting rows, even for a right shift.
+                let input = if adjust_left { &left.rows } else { &right.rows };
+                if (subtract && amount > 0) || (!subtract && amount < 0) {
+                    if let Some(row) = input.first() {
+                        if shift(row.id, subtract, amount).is_none() {
+                            return Err("JOIN rowid offset underflow");
+                        }
+                    }
+                }
+                // Invert a right-side offset to probe in left input order.
+                // A probe outside the signed range cannot name a right row.
+                let minus = if adjust_left { subtract } else { !subtract };
+                for a in &left.rows {
+                    let target = match shift(a.id, minus, amount) {
+                        Some(id) => find(&right.rows, id),
+                        None => None,
+                    };
+                    if (self.outer || target.is_some()) && pair(a, target)? { break; }
+                }
+            }
             Keys::Product(enabled) => {
                 'product: for a in &left.rows {
                     if !enabled || right.rows.is_empty() {
