@@ -39,13 +39,13 @@ def reject_cli(binary, path, args, reason):
 def refusals(app, driver, node):
     import crash
 
-    def check(path, sql, reason, code="RSQL_OPEN", *, sidecar=False, alias=False):
+    def check(path, sql, reason, code="RSQL_OPEN", *, sidecar=False, alias=False, released_reason=None):
         before = {p: corpus.fingerprint(p) for p in path.parent.glob(path.name + "*")}
         if alias:
             # v0.1.0 looks only beside the supplied name. Preserve this negative control.
             corpus.compare(path, [sql], [("Titan", 30), ("Europa", 30)], binary=app / "released")
         else:
-            reject_cli(app / "released", path, [sql], reason)
+            reject_cli(app / "released", path, [sql], released_reason or reason)
         reject_cli(BINARY, path, [sql], reason)
         sources = [(driver.visit, driver.query, path)]
         if not sidecar:
@@ -70,9 +70,10 @@ def refusals(app, driver, node):
     moons = app / "moons.db"
     for statement, reason in (("DELETE FROM moons", "unsupported SQL"),
                               ("SELECT missing FROM moons", "unknown column"),
-                              (sql + " JOIN moons", "unsupported trailing syntax"),
                               (sql + " LIMIT -1", "nonnegative limit")):
         check(moons, statement, reason, "RSQL_SQL")
+    check(moons, sql + " JOIN moons", "distinct table names", "RSQL_SQL",
+          released_reason="unsupported trailing syntax")
     for name, pragma, reason in (("wal", "journal_mode=WAL", "rollback journal mode"),
                                  ("utf16", "encoding='UTF-16le'", "UTF-8 text encoding")):
         path = app / f"{name}.db"
@@ -143,6 +144,10 @@ def new_features(app, driver, node):
         reject_cli(release, path, ["--index", "by_k"], "single SELECT")
         corpus.compare(path, ["--index", "by_k"], db.execute("SELECT k,id FROM t ORDER BY k,id"))
         for sql, params, reason in (("SELECT k FROM t WHERE id = ?", [1], "single SELECT"),
+                                    ("SELECT l.id, r.k FROM t l JOIN t r ON r.id=l.id ORDER BY l.id",
+                                     [], "unsupported SQL or table definition"),
+                                    ("SELECT k,count(*) AS n FROM t GROUP BY k ORDER BY k",
+                                     [], "unsupported SQL or table definition"),
                                     ("SELECT id FROM t INDEXED BY by_k WHERE k=4 ORDER BY k,id",
                                      [], "unsupported trailing syntax")):
             args = [sql, *map(str, params)]
@@ -153,7 +158,7 @@ def new_features(app, driver, node):
             node(path, sql, db, params)
     if corpus.fingerprint(path) != before:
         raise ValueError("index probes changed the database")
-    print("Only main accepted --index, INDEXED BY and integer parameters", flush=True)
+    print("Only main accepted --index, INDEXED BY, integer parameters, a keyed join and grouped counts", flush=True)
 
 
 def installed():
