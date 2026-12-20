@@ -3,7 +3,14 @@
 use crate::Check;
 use crate::token::Tokens;
 
+pub struct Table {
+    pub cols: Vec<Column>,
+    // WITHOUT ROWID only. Logical slot and descending flag of first key.
+    pub leading: Option<(usize, bool)>,
+}
+
 pub struct Column {
+    pub stored: usize,
     pub name: String,
     pub alias: bool,
     pub real: bool,
@@ -65,37 +72,40 @@ fn references(t: &mut Tokens<'_>) -> Check<()> {
     Ok(())
 }
 
-fn table_key(t: &mut Tokens<'_>, cols: &mut [Column]) -> Check<()> {
+fn table_key(t: &mut Tokens<'_>, cols: &mut [Column], keys: &mut Vec<(usize, bool)>) -> Check<bool> {
+    let mut override_collation = false;
     t.expect("key")?;
     t.expect("(")?;
-    let mut selected = None;
-    let mut count = 0;
     loop {
         let name = t.name()?;
-        let mut found = false;
+        let mut selected = None;
         for i in 0..cols.len() {
             if cols[i].name.eq_ignore_ascii_case(&name) {
                 selected = Some(i);
-                found = true;
                 break;
             }
         }
-        if !found { return Err("unknown column in primary key"); }
-        if t.eat("collate") { t.name()?; }
-        if !t.eat("asc") { t.eat("desc"); }
-        count += 1;
+        let i = selected.ok_or("unknown column in primary key")?;
+        if t.eat("collate") {
+            t.name()?;
+            override_collation = true;
+        }
+        let desc = t.eat("desc");
+        if !desc { t.eat("asc"); }
+        keys.push((i, desc));
         if !t.eat(",") { break; }
     }
     t.expect(")")?;
     // PRIMARY KEY(id DESC) aliases rowid, unlike the historical inline
     // INTEGER PRIMARY KEY DESC exception. Composite keys never alias it.
-    if count == 1 {
-        if let Some(i) = selected { cols[i].alias = cols[i].integer; }
+    if keys.len() == 1 {
+        let i = keys[0].0;
+        cols[i].alias = cols[i].integer;
     }
-    Ok(())
+    Ok(override_collation)
 }
 
-fn column(t: &mut Tokens<'_>) -> Check<Column> {
+fn column(t: &mut Tokens<'_>, stored: usize, keys: &mut Vec<(usize, bool)>) -> Check<Column> {
     let name = t.name()?;
     let before_type = t.rest;
     let (integer, real) = declared_type(t)?;
@@ -113,6 +123,7 @@ fn column(t: &mut Tokens<'_>) -> Check<Column> {
             if !desc { t.eat("asc"); }
             t.eat("autoincrement");
             alias = integer && !desc;
+            keys.push((stored, desc));
         } else if t.eat("references") {
             references(t)?;
         } else if t.eat("collate") {
@@ -121,20 +132,22 @@ fn column(t: &mut Tokens<'_>) -> Check<Column> {
             break;
         }
     }
-    Ok(Column { name, integer, alias, real, filterable })
+    Ok(Column { name, stored, integer, alias, real, filterable })
 }
 
-pub fn columns(ddl: &str) -> Check<Vec<Column>> {
+pub fn columns(ddl: &str) -> Check<Table> {
     let mut t = Tokens { rest: ddl };
     t.expect("create")?;
     t.expect("table")?;
     t.name()?;
     t.expect("(")?;
     let mut cols = Vec::new();
+    let mut keys = Vec::new();
+    let mut override_collation = false;
     loop {
         if t.eat("constraint") { t.name()?; }
         if t.eat("primary") {
-            table_key(&mut t, &mut cols)?;
+            override_collation = table_key(&mut t, &mut cols, &mut keys)?;
         } else if t.eat("foreign") {
             t.expect("key")?;
             name_list(&mut t)?;
@@ -143,15 +156,42 @@ pub fn columns(ddl: &str) -> Check<Vec<Column>> {
         } else if t.eat("unique") {
             name_list(&mut t)?;
         } else {
-            cols.push(column(&mut t)?);
+            let index = cols.len();
+            cols.push(column(&mut t, index, &mut keys)?);
         }
         if !t.eat(",") { break; }
     }
     t.expect(")")?;
-    if t.eat("without") { return Err("WITHOUT ROWID tables are unsupported"); }
-    t.eat("strict");
+    let strict = t.eat("strict");
+    if strict && t.eat(",") { t.expect("without")?; }
+    else if !t.eat("without") {
+        t.end()?;
+        return Ok(Table { cols, leading: None });
+    }
+    t.expect("rowid")?;
+    if !strict && t.eat(",") { t.expect("strict")?; }
     t.end()?;
-    Ok(cols)
+    if override_collation { return Err("WITHOUT ROWID key collation overrides are unsupported"); }
+    if keys.is_empty() { return Err("missing WITHOUT ROWID primary key"); }
+
+    // The record starts with the primary key in key order. Assign
+    // remaining fields in declaration order. No field is a rowid alias.
+    let mut placed = vec![false; cols.len()];
+    let mut slot = 0;
+    for &(i, _) in &keys {
+        if placed[i] { return Err("repeated primary key column"); }
+        placed[i] = true;
+        cols[i].stored = slot;
+        slot += 1;
+    }
+    for i in 0..cols.len() {
+        cols[i].alias = false;
+        if !placed[i] {
+            cols[i].stored = slot;
+            slot += 1;
+        }
+    }
+    Ok(Table { cols, leading: Some(keys[0]) })
 }
 
 // Match only complete, explicit one-column ascending indexes. A partial

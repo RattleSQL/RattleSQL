@@ -6,21 +6,30 @@ use crate::Check;
 use crate::format::{be16, be32, varint};
 use crate::record::{Row, record};
 
+pub enum Access {
+    Table,
+    Index,    // physical inspection or a WITHOUT ROWID primary tree
+    Covering, // seek a two-field secondary index
+}
+
 pub struct Bounds {
     pub low: i64,
     pub high: i64,
     pub desc: bool,
     pub limit: usize,
     pub count_only: bool,
-    pub index: bool,
+    pub access: Access,
     pub filter: Option<usize>, // regular INTEGER field instead of the rowid
     pub selected: Vec<bool>, // empty for a full scan
 }
 
 impl Bounds {
+    pub fn table(&self) -> bool { matches!(self.access, Access::Table) }
+    pub fn covering(&self) -> bool { matches!(self.access, Access::Covering) }
+
     pub fn all() -> Bounds {
         Bounds { low: i64::MIN, high: i64::MAX, desc: false, limit: usize::MAX,
-                 count_only: false, index: false, filter: None, selected: Vec::new() }
+                 count_only: false, access: Access::Table, filter: None, selected: Vec::new() }
     }
 }
 
@@ -38,6 +47,21 @@ pub struct Scan<'a> {
 
 impl Scan<'_> {
     pub fn usable(&self) -> usize { self.db.header.usable }
+
+    pub fn accept<F: FnMut(Row) -> Check<()>>(&mut self, row: Row, emit: &mut F) -> Check<()> {
+        self.decoded += 1;
+        let b = self.bounds;
+        if let Some(key) = b.filter {
+            let value = row.fields.get(key).ok_or("missing filter field")?;
+            if crate::record::position(value, b.low, b.high) != 0 {
+                if b.covering() { return Err("index key outside search interval"); }
+                return Ok(());
+            }
+        }
+        if !b.count_only { emit(row)?; }
+        self.matched += 1;
+        Ok(())
+    }
 
     fn mark(&mut self, n: u32) -> Check<()> {
         let group = n / 64;
@@ -64,7 +88,7 @@ impl Scan<'_> {
 pub fn payload(scan: &mut Scan<'_>, cell: &[u8], len: usize, id: i64) -> Check<Row> {
     let usable = scan.db.header.usable;
     if len > scan.db.header.pages * scan.db.header.size { return Err("payload larger than database"); }
-    let local = if scan.bounds.index { wire::index_payload(usable, len) }
+    let local = if !scan.bounds.table() { wire::index_payload(usable, len) }
                 else { wire::local_payload(usable, len) };
     if cell.len() < local { return Err("truncated local payload"); }
     let mut next = 0;
@@ -188,13 +212,7 @@ fn visit<F: FnMut(Row) -> Check<()>>(
             }
             scan.previous = Some(id);
             let row = payload(scan, &cell[at..], len, id)?;
-            scan.decoded += 1;
-            if let Some(key) = b.filter {
-                let value = row.fields.get(key).ok_or("missing filter field")?;
-                if crate::record::position(value, b.low, b.high) != 0 { continue; }
-            }
-            if !b.count_only { emit(row)?; }
-            scan.matched += 1;
+            scan.accept(row, emit)?;
         }
     }
     Ok(())
@@ -206,7 +224,7 @@ pub fn scan<F: FnMut(Row) -> Check<()>>(
     if db.header.encoding != 1 { return Err("need UTF-8 text encoding"); }
     let mut s = Scan { db, seen: BTreeMap::new(), visited: 0, bounds, matched: 0, decoded: 0, previous: None };
     if bounds.limit != 0 && bounds.low <= bounds.high {
-        if bounds.index { crate::index::visit(&mut s, root, 0, &mut emit)?; }
+        if !bounds.table() { crate::index::visit(&mut s, root, 0, &mut emit)?; }
         else { visit(&mut s, root, 0, &mut emit)?; }
     }
     if stats {

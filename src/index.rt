@@ -64,7 +64,7 @@ pub fn visit<F: FnMut(Row) -> Check<()>>(
     let buffer = scan.page(n)?;
     let p = Page::parse(&buffer, n)?;
     let b = scan.bounds;
-    let (first, stop) = if b.filter.is_some() {
+    let (first, stop) = if b.covering() {
         let usable = scan.usable();
         (p.boundary(b, false, usable)?, p.boundary(b, true, usable)?)
     } else { (0, p.cells) };
@@ -76,20 +76,16 @@ pub fn visit<F: FnMut(Row) -> Check<()>>(
         let child = if b.desc { stop - step } else { first + step };
         if p.inner { visit(scan, p.child(child)?, depth + 1, emit)?; }
         if step == stop - first || scan.matched == b.limit { break; }
-        if !b.count_only {
+        if b.count_only && (b.covering() || b.filter.is_none()) {
+            scan.matched += 1;
+        } else {
             let slot = if b.desc { child - 1 } else { child };
             let (cell, len) = p.entry(slot)?;
             // The primary key is in the record itself. Never emit a synthetic rowid.
             let row = payload(scan, cell, len, 0)?;
-            if b.filter.is_some() {
-                if row.fields.len() != 2 || crate::record::position(&row.fields[0], b.low, b.high) != 0 {
-                    return Err("index key outside search interval");
-                }
-            }
-            emit(row)?;
-            scan.decoded += 1;
+            if b.covering() && row.fields.len() != 2 { return Err("invalid covering entry"); }
+            scan.accept(row, emit)?;
         }
-        scan.matched += 1;
     }
     Ok(())
 }

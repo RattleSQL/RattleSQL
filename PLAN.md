@@ -10,12 +10,11 @@ disposable files until locking, atomicity, durability and recovery have independ
 
 ## Now
 
-**M4 is active.** Add measured index access. [v0.1.0](https://github.com/RattleSQL/RattleSQL/releases/tag/v0.1.0)
-ships the checked read-only CLI. Main includes projected overflow reads and compact cycle checks.
-[Physical index inspection](tests/test_index.py) matches [the public indexes](docs/corpus.md).
-[Covering seeks](docs/indexes.md) now match forced table scans for bounded numeric predicates.
-**Next action.** Map WITHOUT ROWID physical key order back to declared SQL columns in src/schema.rt.
-Test composite and descending primary keys, absent rowids, REAL affinity and explicit rejection in tests/test_index.py.
+**M5 is active.** Extract a typed embeddable core. The checked [v0.1.0 release](docs/release.md) stays read-only.
+Main has measured [overflow projection](docs/measurements.md) and [index access](docs/indexes.md).
+**Next action.** Split the engine from src/main.rt and JSON output. Run `make test matrix indexes verify`.
+Keep C exports in a separate experimental target. The pinned Rattle compiler requires unproved foreign entry points.
+Compare a Python consumer with the same SQLite corpus before considering a stable API.
 
 ## Start from zero
 
@@ -44,11 +43,7 @@ languages and the acceptance details are working proposals.
 
 - [x] M3. Project overflow fields and compact cycle checks. [I/O and memory](docs/measurements.md)
 
-- [ ] M4. Extend access paths where real workloads need them.
-  - Compare scans with secondary-index equality and range access on the same snapshots.
-    Define ordering, collation, duplicates, NULL and tie breaking before relying on index order.
-  - Reuse Turso index regressions. Cover index interior payloads and WITHOUT ROWID separately.
-    Require matching results and explain the page counts before enabling each path by default.
+- [x] M4. Seek covering indexes and scan WITHOUT ROWID tables. [Queries and evidence](docs/indexes.md)
 
 - [ ] M5. Extract an embeddable core and prototype a stable API.
   - Separate file access and typed rows from CLI parsing and JSON. Define connection, prepare, bind, step,

@@ -20,7 +20,8 @@ Follow a query from `main.rt` through `sql.rt` into `tree.rt`. Use `token.rt` fo
   Handle a declared column shadowing rowid. Reject unsupported syntax instead of silently ignoring it.
 - [Index pages](index.rt) store entries on both levels. Emit interior records between children.
   Use `wire::index_payload` on both levels. Keep WITHOUT ROWID records in primary-key-first order
-  for `--index`. Check [index cases](../tests/test_index.py) and all physical indexes with `make corpus`.
+  for `--index`. Remap SQL projections, filter positions and REAL affinity together. Never infer a hidden
+  rowid on a WITHOUT ROWID table. Check [index cases](../tests/test_index.py) and `make corpus`.
 - For covering seeks compare numeric storage classes before converting any integer bounds. Use both
   interval endpoints across interior pages. Retain explicit index rejection and compare `NOT INDEXED`,
   `INDEXED BY` and the automatic choice with `make indexes`. See [the planner limits](../docs/indexes.md).

@@ -81,7 +81,8 @@ SELECT * | count(*) | columns FROM table [INDEXED BY name | NOT INDEXED]
   [WHERE key = n | key BETWEEN a AND b] [ORDER BY key [ASC | DESC]] [LIMIT n]
 Order by rowid, oid, _rowid_ or an INTEGER PRIMARY KEY alias.
 WHERE also accepts INTEGER and untyped columns. A covering index can order by
-the filtered key with an optional rowid tie breaker. Results are JSON Lines.
+the filtered key with an optional rowid tie breaker. WITHOUT ROWID tables
+support scans and ordering by the first primary key field. Results are JSON Lines.
 --stats writes a separate line per tree to stderr. No locking or recovery.
 Check the exit code before using results. An error can follow partial output."));
     }
@@ -115,7 +116,7 @@ Check the exit code before using results. An error can follow partial output."))
     } else if args.len() == 4 && args[2] == "--index" {
         let root = index_root(&schema, &args[3])?;
         let mut index = tree::Bounds::all();
-        index.index = true;
+        index.access = tree::Access::Index;
         tree::scan(&db, root, &index, false, |row| output::fields(&row.fields))?;
     } else if args.len() == 4 && args[2] == "--scan" {
         let (root, _) = find_table(&schema, &args[3])?;

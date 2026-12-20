@@ -69,3 +69,24 @@ integers beyond exact binary64 range, fractional values, repeated keys
 across separators, a [Turso setup](../third_party/turso/README.md) and
 rejections for wrong-table or inapplicable indexes. [Physical index scans](corpus.md)
 exercise other index layouts without enabling them in the SQL planner.
+
+## WITHOUT ROWID is a different layout
+
+A WITHOUT ROWID table is itself an index B-tree. On main, `--index table_name`
+shows its physical record. For SQL the reader places primary-key fields first
+internally, then the remaining fields in declaration order. It maps projections,
+filter positions and REAL affinity through that layout. For a table declared
+`t(note TEXT, a INTEGER, price REAL, b TEXT, PRIMARY KEY(b DESC, a)) WITHOUT ROWID`,
+the stored order is `b, a, note, price`. The query `SELECT * FROM t` returns
+`note, a, price, b`. An INTEGER PRIMARY KEY here is a real stored field.
+There is no hidden rowid, even when a declared field happens to be named rowid.
+
+Full scans, projections, counts, limits and the same numeric filters work
+on the primary tree. Filters scan it, without a secondary seek. Ordering
+by the leading primary key chooses forward or reverse traversal according
+to its declared direction. Add a unique leading key when a deterministic
+tie order is important. Ordering by a different field, overriding collation
+in a primary-key term, and forcing a secondary index on these tables are
+unsupported. The [tests](../tests/test_index.py) exercise both STRICT
+option orders, descending keys, split records, hidden-name rejection and
+ordinary columns that shadow built-in names.

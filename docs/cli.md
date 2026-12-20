@@ -104,7 +104,12 @@ these predicates. SQLite can store REAL, NULL, TEXT and BLOB values in an
 ordinary INTEGER column. A bounded integer range includes fractional numbers
 between its endpoints and excludes nonnumeric storage classes.
 
-Unsupported SQL cases include WITHOUT ROWID, views as query sources, generated
+[WITHOUT ROWID tables](indexes.md#without-rowid-is-a-different-layout) support
+scans, projections, counts, numeric filters and ordering by the leading
+primary key on main. There is no hidden rowid. Secondary seeks and explicit
+collation overrides in primary-key terms are unsupported on these tables.
+
+Unsupported SQL cases include views as query sources, generated
 columns, DEFAULT and CHECK clauses, expressions, joins, general filters and
 general sorting. Use `--scan` for physical inspection of a rowid table whose
 DDL is unsupported. Neither scans nor queries constitute an integrity check.

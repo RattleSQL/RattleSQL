@@ -129,3 +129,38 @@ class NumericFilterTests(DatabaseCase):
         self.cli("SELECT a FROM t INDEXED BY by_a WHERE rowid=1", error=True)
         self.cli("SELECT a FROM t NOT INDEXED WHERE a=1 ORDER BY a", error=True)
         self.compare("SELECT rowid, a FROM t WHERE a=1 ORDER BY a")
+
+    def test_without_rowid_logical_columns(self):
+        self.create('''CREATE TABLE t(note TEXT, a INTEGER, price REAL, b TEXT,
+                    PRIMARY KEY(b DESC, a)) WITHOUT ROWID;''', 512,
+                    [("雪" * (i % 23), i, float(i // 2), f"key-{i:04d}") for i in range(360)])
+        for sql in [
+            "SELECT * FROM t ORDER BY b", "SELECT * FROM t ORDER BY b DESC",
+            "SELECT note, a, b, a, price FROM t ORDER BY b LIMIT 15",
+            "SELECT b, price FROM t WHERE a BETWEEN 10 AND 25 ORDER BY b DESC",
+            "SELECT note FROM t WHERE a=342", "SELECT count(*) FROM t",
+            "SELECT count(*) FROM t WHERE a BETWEEN 7 AND 325", "SELECT count(*) FROM t LIMIT 0",
+        ]:
+            self.compare(sql)
+        for sql in [
+            "SELECT rowid FROM t", "SELECT _rowid_ FROM t", "SELECT * FROM t WHERE oid=1",
+            "SELECT b FROM t ORDER BY rowid", "SELECT a FROM t ORDER BY a",
+            "SELECT a FROM t WHERE a=1 ORDER BY a, rowid",
+        ]:
+            self.cli(sql, error=True)
+
+    def test_single_key_without_rowid(self):
+        for ddl in ("WITHOUT ROWID", "STRICT, WITHOUT ROWID", "WITHOUT ROWID, STRICT"):
+            self.create(f"CREATE TABLE t(rowid TEXT, k INTEGER PRIMARY KEY DESC, x REAL) {ddl}", 512,
+                        [("Ada", -(2**63), 1.5), ("B", 127, 0), ("C", 2**63-1, 2)])
+            self.compare("SELECT * FROM t ORDER BY k")
+            self.compare("SELECT k, rowid, x FROM t ORDER BY k DESC LIMIT 2")
+            self.compare("SELECT count(*) FROM t WHERE k=127")
+            self.cli("SELECT oid FROM t", error=True)
+
+    def test_key_collation_overrides(self):
+        self.create("CREATE TABLE t(k TEXT, PRIMARY KEY(k COLLATE NOCASE))", rows=[("a",), ("B",)])
+        self.compare("SELECT k FROM t ORDER BY rowid")
+        self.create("CREATE TABLE t(k TEXT, PRIMARY KEY(k COLLATE NOCASE)) WITHOUT ROWID",
+                    rows=[("a",), ("B",)])
+        self.assertIn("collation", self.cli("SELECT * FROM t ORDER BY k", error=True))

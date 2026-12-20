@@ -2,18 +2,20 @@
 use crate::Check;
 use crate::record::{Row, Value};
 use crate::output;
-use crate::tree::Bounds;
-use crate::schema::{Column, columns};
+use crate::tree::{Access, Bounds};
+use crate::schema::{Table, columns};
 use crate::token::Tokens;
 
 // The rowid gets an extra slot. Declared columns shadow the synonyms separately.
-fn resolve(cols: &[Column], name: &str) -> Check<usize> {
+fn resolve(table: &Table, name: &str) -> Check<usize> {
+    let cols = &table.cols;
     for i in 0..cols.len() {
         if cols[i].name.eq_ignore_ascii_case(name) {
             return Ok(if cols[i].alias { cols.len() } else { i });
         }
     }
     if name.eq_ignore_ascii_case("rowid") || name.eq_ignore_ascii_case("oid") || name.eq_ignore_ascii_case("_rowid_") {
+        if table.leading.is_some() { return Err("WITHOUT ROWID table has no hidden rowid"); }
         return Ok(cols.len());
     }
     Err("unknown column")
@@ -49,6 +51,16 @@ pub struct Plan {
     real: Vec<bool>,
 }
 
+// Read the union of projected and predicate fields in storage order.
+// The rowid alias lives in the cell key outside the record.
+fn select_fields(bounds: &mut Bounds, slots: &[usize], n: usize) {
+    bounds.selected = vec![false; n];
+    for &slot in slots {
+        if slot < n { bounds.selected[slot] = true; }
+    }
+    if let Some(key) = bounds.filter { bounds.selected[key] = true; }
+}
+
 pub fn parse(schema: &[Row], query: &str) -> Check<Plan> {
     let mut t = Tokens { rest: query };
     t.expect("select")?;
@@ -72,7 +84,8 @@ pub fn parse(schema: &[Row], query: &str) -> Check<Plan> {
     t.expect("from")?;
     let name = t.name()?;
     let (mut root, ddl) = crate::find_table(schema, &name)?;
-    let cols = columns(ddl)?;
+    let table = columns(ddl)?;
+    let cols = &table.cols;
     let no_index = t.eat("not");
     let mut forced = None;
     if no_index {
@@ -87,24 +100,15 @@ pub fn parse(schema: &[Row], query: &str) -> Check<Plan> {
         if all { slots.push(if cols[i].alias { cols.len() } else { i }); }
         real.push(cols[i].real);
     }
-    for n in names { slots.push(resolve(&cols, &n)?); }
+    for n in names { slots.push(resolve(&table, &n)?); }
     let mut bounds = Bounds::all();
     bounds.count_only = count;
-    // Compute the union once. Read in storage order and emit in SQL order.
-    // The alias is already in the cell key, outside the record body.
-    if !all {
-        bounds.selected = vec![false; cols.len()];
-        for &slot in &slots {
-            if slot < cols.len() { bounds.selected[slot] = true; }
-        }
-    }
     let mut equality = false;
     if t.eat("where") {
-        let key = resolve(&cols, &t.name()?)?;
+        let key = resolve(&table, &t.name()?)?;
         if key != cols.len() {
             if !cols[key].filterable { return Err("expected a rowid or INTEGER column"); }
             bounds.filter = Some(key);
-            if !all { bounds.selected[key] = true; }
         }
         if t.eat("between") {
             bounds.low = integer(&mut t)?;
@@ -120,18 +124,18 @@ pub fn parse(schema: &[Row], query: &str) -> Check<Plan> {
     let mut order = None;
     if t.eat("order") {
         t.expect("by")?;
-        order = Some(resolve(&cols, &t.name()?)?);
+        order = Some(resolve(&table, &t.name()?)?);
         bounds.desc = t.eat("desc");
         if !bounds.desc { t.eat("asc"); }
         if t.eat(",") {
-            if order != bounds.filter || resolve(&cols, &t.name()?)? != cols.len() {
+            if order != bounds.filter || resolve(&table, &t.name()?)? != cols.len() {
                 return Err("expected the rowid as the index tie breaker");
             }
             let reverse = t.eat("desc");
             if !reverse { t.eat("asc"); }
             if !equality && reverse != bounds.desc { return Err("mixed index directions are unsupported"); }
             bounds.desc = reverse;
-        } else if equality && order == bounds.filter {
+        } else if equality && order == bounds.filter && table.leading.is_none() {
             // SQLite drops ORDER BY k when WHERE k = n fixes the only
             // ordering term. Walk rest-of-key rowids forward in this case.
             bounds.desc = false;
@@ -144,6 +148,20 @@ pub fn parse(schema: &[Row], query: &str) -> Check<Plan> {
     }
     t.end()?;
 
+    if let Some((leading, reverse)) = table.leading {
+        if forced.is_some() { return Err("secondary seeks on WITHOUT ROWID tables are unsupported"); }
+        if let Some(key) = order {
+            if key != leading { return Err("ORDER BY requires the leading primary key"); }
+            bounds.desc = bounds.desc != reverse;
+        }
+        bounds.access = Access::Index;
+        for slot in &mut slots { *slot = cols[*slot].stored; }
+        for i in 0..cols.len() { real[cols[i].stored] = cols[i].real; }
+        if let Some(key) = bounds.filter { bounds.filter = Some(cols[key].stored); }
+        if !all { select_fields(&mut bounds, &slots, cols.len()); }
+        return Ok(Plan { root, bounds, slots, real });
+    }
+
     // A covering index contains the filtered field followed by the true
     // rowid. Re-map projections only when every output slot is available.
     if let Some(key) = bounds.filter {
@@ -155,15 +173,15 @@ pub fn parse(schema: &[Row], query: &str) -> Check<Plan> {
         if covered {
             if let Some(index) = candidate(schema, &name, &cols[key].name, &forced) {
                 root = index;
-                bounds.index = true;
+                bounds.access = Access::Covering;
                 bounds.filter = Some(0);
-                bounds.selected.clear();
                 for slot in &mut slots { *slot = if *slot == key { 0 } else { 1 }; }
                 real = vec![false, false];
             }
         }
     }
-    if !bounds.index {
+    if bounds.table() {
+        if !all { select_fields(&mut bounds, &slots, cols.len()); }
         if forced.is_some() { return Err("requested index cannot cover this query"); }
         if let Some(column) = order {
             if column != cols.len() { return Err("ORDER BY requires rowid or a covering index"); }
