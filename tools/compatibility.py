@@ -93,7 +93,7 @@ def refusals(app, driver, node):
     crash.stop_at(folder, "debit")
     check(path, crash.SQL, "journal or WAL", sidecar=True)
     before = {p: corpus.fingerprint(p) for p in folder.iterdir()}
-    attempt = subprocess.run([sys.executable, snapshot_demo.HELPER, path], cwd=folder,
+    attempt = subprocess.run([sys.executable, app / "examples/snapshot.py", path], cwd=folder,
                              timeout=10, capture_output=True)
     if attempt.returncode != 1 or attempt.stdout or b"recover" not in attempt.stderr:
         raise ValueError(f"expected SQLite backup to refuse a hot journal: {attempt}")
@@ -166,7 +166,7 @@ def installed():
     node = consumer(app, os.environ)
     refusals(app, rattlesql, node)
     new_features(app, rattlesql, node)
-    snapshot_demo.exercise(app / "released", rattlesql, node)
+    snapshot_demo.exercise(app / "released", rattlesql, node, app / "examples/snapshot.py")
     corpus.run(rattlesql, node, app / "released")
 
 
@@ -177,7 +177,7 @@ def main():
         app = Path(tmp)
         download(app)
         verify(staged(), app)
-        env = dict(os.environ, RATTLESQL_BIN=str(ROOT / "bazel-bin/rattlesql"),
+        env = dict(os.environ, RATTLESQL_BIN=str(app / "rattlesql"),
                    RATTLESQL_TX=str(ROOT / "bazel-bin/transactions/transactions"))
         for name in ("RATTLESQL_LIB", "NODE_PATH", "NODE_OPTIONS", "LD_LIBRARY_PATH", "PYTHONPATH"):
             env.pop(name, None)

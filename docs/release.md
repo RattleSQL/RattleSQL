@@ -49,6 +49,10 @@ It downloads the v0.1.0 archive and the pinned [public inputs](corpus.md)
 on first use. Each run checks their SHA-256 digests. The [comparison](../tools/compatibility.py)
 uses the published executable, a checked build of main and fresh installations
 of the experimental Python wheel and npm package. The two adapters are unproved.
+The test uses the executable and [backup helper](../examples/snapshot.py)
+extracted from the [offline preview](../bindings/README.md#offline-preview).
+Run `make preview` to build it locally. This development archive is separate
+from the v0.1.0 download.
 
 | Probe | v0.1.0 CLI | Main CLI | Python and Node |
 | --- | --- | --- | --- |

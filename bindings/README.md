@@ -27,7 +27,8 @@ by default. Set `RATTLESQL_LIB` to an absolute path to use a different build.
 
 ## Offline preview
 
-Build all three packages together with `make bindings-preview`. You need
+Run `make preview` to bundle the checked development CLI, the SQLite
+backup helper and all three driver packages. You need
 the [toolchain](../CONTRIBUTING.md#development-loop), C11 and C++17 compilers,
 pkg-config, binutils, Python 3.10+ with venv and pip 22.3+, and Node 22+
 with npm. The build downloads pinned dependencies on first use.
@@ -39,11 +40,13 @@ sha256sum -c "$name.tar.gz.sha256"
 tar -xzf "$name.tar.gz"
 cd "$name"
 sha256sum --quiet -c SHA256SUMS
+./rattlesql moons.db 'SELECT * FROM moons WHERE id = 128'
 ```
 
-Open the included [guide](../examples/preview.md) and choose one language.
-The kit contains the same four moons as `make demo`. It runs offline on
-Linux x86-64 with AVX2 and glibc 2.34+. The build compares the library
+The result is `[128,"Titan","Saturn"]`. The standalone executable needs
+Linux x86-64 with AVX2. Open the included [guide](../examples/preview.md)
+to try the same lookup in another language. The adapters need glibc 2.34+.
+The build compares the library
 bytes across the C kit, wheel and npm archive, runs each client on
 the extracted snapshot and checks the original files again. The same
 archive passed all five lookups on CPython 3.10–3.14 with Node 22.14 and
@@ -57,7 +60,8 @@ tested builds. AVX2 is a [toolchain requirement](https://github.com/anthropics/r
 
 ### Running on glibc 2.34
 
-The C11, C++17, CPython 3.10.22 and Node 22.14.0 examples each matched
+The extracted CLI returned Titan for a bound ID. The C11, C++17,
+CPython 3.10.22 and Node 22.14.0 examples each matched
 SQLite on all five lookups under AlmaLinux 9.9 with glibc 2.34. This
 includes Triton’s 57-bit ID and a missing name containing SQL syntax.
 Compilation and package installation ran on Debian 13 with glibc 2.41.
@@ -65,7 +69,7 @@ The [runtime test](../tools/preview_runtime.py) runs each lookup in a
 fresh read-only container with networking disabled. It shares the host
 CPU and kernel.
 
-To repeat it after `make bindings-preview`, supply a portable CPython
+To repeat it after `make preview`, supply a portable CPython
 directory containing `bin/python3` and a Node distribution containing
 `bin/node` and `bin/npm`. Both must run on the host and in the image.
 Use a local Docker daemon. Only the initial image pull needs the network.

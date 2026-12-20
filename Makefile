@@ -168,11 +168,12 @@ bindings-indexes: bindings
 bindings-kit: bindings
 	python3 tools/c_kit.py
 
-.PHONY: bindings-preview
-bindings-preview: bindings-kit bindings-wheel bindings-node
+.PHONY: preview bindings-preview
+bindings-preview: preview
+preview: proof bindings-kit bindings-wheel bindings-node
 	PYTHONPATH=examples python3 tools/driver_preview.py
 
 .PHONY: compatibility
-compatibility: proof bindings-preview
+compatibility: preview
 	@tools/bazel build //transactions
 	PYTHONPATH=examples python3 tools/compatibility.py

@@ -7,7 +7,7 @@ Generate a temporary file with SQLite, close it, then invoke the selected Rattle
 - After a CLI change, run the example and reconcile the [README transcript](../README.md).
   Put assertions in [tests](../tests/AGENTS.md). Keep the demo small enough to understand in one read.
 - `moons.py` builds the same closed snapshot for the CLI and the offline preview. Use exclusive
-  creation. Keep `lookup.py`, `lookup.js` and `../bindings/lookup.c` aligned. Run `make demo bindings-preview`
+  creation. Keep `lookup.py`, `lookup.js` and `../bindings/lookup.c` aligned. Run `make demo preview`
   and verify [the guide](preview.md) from a freshly extracted archive.
 - `snapshot.py` is a separate SQLite client. Keep the source in read-only mode and use a new private
   output directory for every call. Set journal mode only on the destination. Never delete source

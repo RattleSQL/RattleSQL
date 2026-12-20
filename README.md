@@ -83,7 +83,7 @@ The development branch also supports [covering indexes](docs/indexes.md),
 
 Query files or in-memory snapshots from [C and C++](bindings/README.md#c-and-c-kit),
 [Python](bindings/README.md#python-cursors) or [Node.js](bindings/node/README.md).
-Build the experimental [preview](bindings/README.md#offline-preview) with
-`make bindings-preview` to try all three on the same SQLite file.
+Run `make preview` to try the development CLI and all three experimental
+drivers on the [same file](bindings/README.md#offline-preview).
 
 [CLI](docs/cli.md) · [Roadmap](PLAN.md) · [Contributing](CONTRIBUTING.md) · [Turso](third_party/turso/README.md) · [MIT](LICENSE)

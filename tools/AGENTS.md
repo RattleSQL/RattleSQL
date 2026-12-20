@@ -12,8 +12,9 @@
   Change expected counts only after explaining the difference in [measurements](../docs/measurements.md).
 - `indexes.py` must verify both roots and results. Specify a tie breaker when testing order.
   Keep [the access path comparison](../docs/indexes.md) current with changes to the fixture or planner.
-- `driver_preview.py` combines the three packages after building them. Compare the actual library
-  bytes, headers, source modules and notices before testing outside the checkout. Require the
+- `make preview` combines the checked CLI, backup helper and three packages. Keep the older
+  `bindings-preview` alias working. Check the executable's bytes, permissions and static linkage.
+  Compare library bytes, headers, source modules and notices outside the checkout. Require the
   manifest to verify after use. Replace staged outputs only after each package passes its own checks.
   Keep the install commands in [the guide](../examples/preview.md) aligned with the smoke test.
 - Use [the optional runtime test](../bindings/README.md#running-on-glibc-234) to check the oldest
@@ -28,7 +29,7 @@
   Update [the corpus](../docs/corpus.md) with any fixture or oracle change.
 - `make compatibility` runs both CLIs and the installed drivers against the same files.
   Verify the released archive against the [pinned digest](../docs/release.md) before extracting
-  the executable. Do not count physical index inspection as a shared command. Check refusals
+  the executable. Test the preview from its extracted directory. Check refusals
   before recovery. Only the test owns the temporary crash directory and its journal.
 - `snapshot_demo.py` must show three distinct views of a WAL transaction. Force uncommitted frames
   to spill before taking the first backup. Only SQLite opens the live source. Use child processes

@@ -1,4 +1,4 @@
-"""Assemble and exercise all local drivers with the same library and SQLite file."""
+"""Exercise the checked CLI and installed drivers on one shared SQLite file."""
 from contextlib import closing
 from hashlib import sha256
 import json
@@ -14,7 +14,7 @@ from zipfile import ZipFile
 
 from c_kit import STEM as KIT
 from moons import create
-from package import ROOT, license_files, shared_library, write_archive
+from package import BINARY, ROOT, cli_files, license_files, shared_library, write_archive
 from python_wheel import DIST as METADATA, STEM as WHEEL, TAG
 
 DIST = ROOT / ".local/dist"
@@ -35,6 +35,8 @@ def contents(archive, prefix):
             path = PurePosixPath(entry.name).relative_to(prefix)
             if not entry.isfile() or ".." in path.parts or path.is_absolute():
                 raise ValueError(f"unexpected archive entry {entry.name}")
+            if bool(entry.mode & 0o111) != (str(path) == "rattlesql"):
+                raise ValueError(f"unexpected execute permissions for {entry.name}")
             yield str(path), tar.extractfile(entry).read()
 
 
@@ -63,14 +65,17 @@ def assemble(archive):
     path = archive.parent / "moons.db"
     create(path)
     guide = (EXAMPLES / "preview.md").read_text().replace("](../bindings/C.md)", "](c/README.md)")
-    files = {"README.md": guide.encode(), "LICENSE": (ROOT / "LICENSE").read_bytes(),
+    guide = guide.replace("](../docs/cli.md)", "](cli.md)").replace("](snapshot.py)", "](examples/snapshot.py)")
+    cli = cli_files("main")
+    cli["cli.md"] = cli.pop("README.md")
+    files = {**cli, "README.md": guide.encode(), "LICENSE": (ROOT / "LICENSE").read_bytes(),
              "moons.db": path.read_bytes(), "package.json": b'{"private":true}\n',
              "lookup.py": (EXAMPLES / "lookup.py").read_bytes(), "lookup.js": (EXAMPLES / "lookup.js").read_bytes(),
              wheel.name: wheel.read_bytes(), node.name: node.read_bytes(),
              **{"c/" + name: data for name, data in kit.items()}}
     files["SHA256SUMS"] = "".join(f"{sha256(data).hexdigest()}  {name}\n"
                                   for name, data in sorted(files.items())).encode()
-    write_archive(archive, STEM, files)
+    write_archive(archive, STEM, files, {"rattlesql"})
     print(f"One shared library across three packages · {len(library):,} bytes · {sha256(library).hexdigest()}")
 
 
@@ -79,6 +84,8 @@ def verify(archive, app):
         dest = app / name
         dest.parent.mkdir(parents=True, exist_ok=True)
         dest.write_bytes(data)
+        if name == "rattlesql":
+            dest.chmod(0o755)
     env = os.environ.copy()
     for key in ("PYTHONPATH", "RATTLESQL_LIB", "LD_LIBRARY_PATH", "NODE_PATH", "NODE_OPTIONS", "PKG_CONFIG_PATH"):
         env.pop(key, None)
@@ -91,6 +98,19 @@ def verify(archive, app):
         return result.stdout
 
     run("sha256sum", "-c", "SHA256SUMS")
+    binary = app / "rattlesql"
+    if binary.read_bytes() != BINARY.read_bytes():
+        raise ValueError("preview CLI differs from the checked executable")
+    if (app / "examples/snapshot.py").read_bytes() != (EXAMPLES / "snapshot.py").read_bytes():
+        raise ValueError("stale SQLite backup helper")
+    info = run("readelf", "-ldW", binary)
+    if b"INTERP" in info or b"NEEDED" in info:
+        raise ValueError("expected a statically linked preview CLI")
+    if run(binary, "--varint", "81002a") != b'{"value":128,"next":2}\n':
+        raise ValueError("packaged decoder failed")
+    if run(binary, "moons.db", "SELECT * FROM moons WHERE id = 128") != b'[128,"Titan","Saturn"]\n':
+        raise ValueError("preview lookup failed")
+    print(f"{run(binary, '--version').decode().strip()} · checked CLI · {binary.stat().st_size:,} bytes", flush=True)
     wheel, = app.glob("*.whl")
     node, = app.glob("*.tgz")
     run(os.getenv("RATTLESQL_PYTHON", sys.executable), "-I", "-m", "venv", "--without-pip", ".venv")

@@ -40,7 +40,7 @@ support. The CLI has no Python or SQLite runtime dependency.
 | `make crash-verify` | Repeat the crash suite with checked Rattle executables |
 | `make writer-test` | Create [fresh images](writer/README.md) and compare both readers before and after SQLite edits |
 | `make bindings-test` | Test the [C and Python adapters](bindings/README.md) on SQLite and recovered snapshots (needs cc) |
-| `make bindings-preview` | Build the [offline preview](bindings/README.md#offline-preview) and run all three clients |
+| `make preview` | Build and run the [offline preview](bindings/README.md#offline-preview) with the checked CLI and three drivers |
 | `make compatibility` | Compare the [release](docs/release.md#compatibility-with-main), checked main and installed preview |
 | `make bindings-kit` | Compile and relocate the [C and C++ example](bindings/C.md) with pkg-config |
 | `make bindings-wheel` | Build, install and remove the [local Python wheel](bindings/README.md#local-wheel) in a fresh venv |
@@ -102,8 +102,9 @@ review the mathematical statement separately from the implementation. Run
 Actions job runs the fast build, SQLite comparisons and Bazel dependency checks. Manually launching
 the Reader workflow on GitHub also requests the full proof checks and
 relocates the C and C++ kit. It compares the published CLI, checked main and installed Python and
-Node packages with SQLite on the same snapshots. It also checks fresh files against SQLite, repeats
-the crash suite with checked executables and replays both crash counterexamples.
+Node packages with SQLite on the same snapshots. It uses the extracted executable and backup helper.
+It also checks fresh files against SQLite, repeats the crash suite with checked executables and
+replays both crash counterexamples.
 
 ## Reusing Turso
 
@@ -125,8 +126,8 @@ Use a clean checkout with the pinned toolchain. Set the version in
 [src/main.rt](src/main.rt). Keep development builds distinguishable from
 the last tag. Run `make context verify mutation` and `make package`.
 Packaging takes its executable from the checked Bazel target. It writes a
-tarball and SHA-256 file under `.local/dist/` with the CLI guide, MIT
-license, Turso license and Rattle runtime notices.
+tarball and SHA-256 file under `.local/dist/` with the CLI guide, optional
+SQLite backup helper, MIT license, Turso license and Rattle runtime notices.
 
 For a final check, extract the version being staged into a new temporary
 directory and exercise the actual binary. Substitute the intended version.

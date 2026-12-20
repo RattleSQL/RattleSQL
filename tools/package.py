@@ -76,6 +76,16 @@ def write_archive(archive, stem, files, executables=()):
                 tar.addfile(entry, BytesIO(data))
 
 
+def cli_files(reference):
+    source = f"https://github.com/RattleSQL/RattleSQL/blob/{reference}"
+    guide = (ROOT / "docs/cli.md").read_text().replace("](../examples/snapshot.py)", "](examples/snapshot.py)")
+    guide = guide.replace("](../", f"]({source}/")
+    for document in ("indexes.md", "varint.md"):
+        guide = guide.replace(f"]({document}", f"]({source}/docs/{document}")
+    return {"rattlesql": BINARY.read_bytes(), "README.md": guide.encode(),
+            "examples/snapshot.py": (ROOT / "examples/snapshot.py").read_bytes()}
+
+
 def package():
     version = subprocess.check_output([BINARY, "--version"], text=True).strip()
     if not re.fullmatch(r"RattleSQL [0-9]+\.[0-9]+\.[0-9]+", version):
@@ -85,10 +95,7 @@ def package():
     dist = ROOT / ".local" / "dist"
     dist.mkdir(parents=True, exist_ok=True)
     archive = dist / (stem + ".tar.gz")
-    source = f"https://github.com/RattleSQL/RattleSQL/blob/{tag}"
-    guide = (ROOT / "docs/cli.md").read_text().replace("](../src/", f"]({source}/src/")
-    guide = guide.replace("](varint.md)", f"]({source}/docs/varint.md)")
-    files = {"rattlesql": BINARY.read_bytes(), "README.md": guide.encode(), **license_files()}
+    files = {**cli_files(tag), **license_files()}
     write_archive(archive, stem, files, {"rattlesql"})
     checksum = f"{sha256(archive.read_bytes()).hexdigest()}  {archive.name}\n"
     (dist / (archive.name + ".sha256")).write_text(checksum)

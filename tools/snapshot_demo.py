@@ -13,7 +13,7 @@ SQL = "SELECT id, name FROM moons ORDER BY id"
 ROWS = [(1, "Io"), (128, "Titan"), (129, "Europa")]
 
 
-def backup(path):
+def backup(path, helper):
     wal = Path(str(path) + "-wal")
 
     def digest():
@@ -22,7 +22,7 @@ def backup(path):
         return subprocess.check_output(["sha256sum", path, wal], timeout=10)
 
     before = digest()
-    output = subprocess.check_output([sys.executable, HELPER, path], cwd=path.parent, text=True, timeout=15)
+    output = subprocess.check_output([sys.executable, helper, path], cwd=path.parent, text=True, timeout=15)
     if digest() != before:
         raise ValueError("backup changed source database or WAL bytes")
     result = Path(output.rstrip("\n"))
@@ -33,7 +33,7 @@ def backup(path):
     return result
 
 
-def exercise(release=None, driver=None, node=None):
+def exercise(release=None, driver=None, node=None, helper=HELPER):
     with TemporaryDirectory() as tmp:
         path = Path(tmp) / "app #1?.db"
         wal = Path(str(path) + "-wal")
@@ -64,10 +64,10 @@ def exercise(release=None, driver=None, node=None):
             with closing(sqlite3.connect(bare.as_uri() + "?mode=ro&immutable=1", uri=True)) as isolated:
                 if isolated.execute(SQL).fetchall() != ROWS[:1]:
                     raise ValueError("expected only Io before WAL replay")
-            first = backup(path)
+            first = backup(path, helper)
             initial = fingerprint(first)
             writer.commit()
-            second = backup(path)
+            second = backup(path, helper)
             if first == second or initial != fingerprint(first):
                 raise ValueError("a later commit changed the first backup")
 

@@ -1,12 +1,27 @@
-# RattleSQL driver preview
+# RattleSQL preview
 
-Look up a moon in the same SQLite file from Python, Node.js or C.
-The example programs use one Rattle engine. They read the file directly,
-without loading SQLite. The adapters are experimental and unproved.
+Look up a moon in the same SQLite file from the command line, Python,
+Node.js or C. Run the examples offline on Linux x86-64 with AVX2.
+The CLI reads the file directly. The experimental, unproved language
+adapters share one Rattle library and require glibc 2.34 or later.
 
-Use Linux x86-64 with AVX2 and glibc 2.34 or later. Extract into a fresh
-directory, open it in a terminal and choose one of the examples. All
-three work offline. No compiler is needed for Python or Node.js.
+## Command line
+
+From the extracted directory, verify the files and look up Titan.
+
+~~~sh
+sha256sum --quiet -c SHA256SUMS
+./rattlesql --version
+./rattlesql moons.db 'SELECT * FROM moons WHERE id = 128'
+~~~
+
+The result is `[128,"Titan","Saturn"]`. Compare Titan’s ID with the second field
+in its row from `./rattlesql moons.db --scan moons`. The stored ID is null because the
+B-tree already stores it as the rowid.
+
+This is a development build. The [CLI guide](../docs/cli.md) explains how to
+prepare a closed snapshot using the optional Python [helper](snapshot.py).
+The standalone executable needs neither SQLite nor Python.
 
 ## Python
 
@@ -41,7 +56,7 @@ cc -std=c11 c/lookup.c $(pkg-config --cflags --libs rattlesql) \
 
 ## What to expect
 
-Each program binds the name to a positional parameter. Titan returns
+Each driver example binds the name to a positional parameter. Titan returns
 `128` and `Saturn` separated by a tab. Try Io, Europa or Triton. Triton's
 ID is `72057594037927936`, beyond JavaScript's safe integer range. The
 Node driver returns it as a bigint. A missing name gives an empty result.

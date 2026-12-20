@@ -39,6 +39,11 @@ def main():
         if not version.endswith(b"version 2.34."):
             raise ValueError(version)
         print(version.decode())
+        output = subprocess.check_output([*docker, "./rattlesql", "moons.db",
+                                          "SELECT * FROM moons WHERE id = ?", "128"], timeout=30)
+        if output != b'[128,"Titan","Saturn"]\n':
+            raise ValueError("unexpected preview CLI result")
+        print("Standalone CLI returned Titan")
         for command in commands:
             for name, expected in cases.items():
                 if subprocess.check_output([*docker, *command, name], timeout=30) != expected:

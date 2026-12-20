@@ -12,8 +12,9 @@ disposable files until locking, atomicity, durability and recovery have independ
 
 **M8 is active.** The [driver pilots](bindings/README.md) are experimental and unproved.
 The C API accepts paths and complete byte images. Column names arrive before scanning, even for empty results.
-- `make bindings-preview` tests a single [offline bundle](bindings/README.md#offline-preview) with
-  the demo snapshot. C, Python and Node ship the same library. Use `.local/dist/` for local artifacts.
+- `make preview` tests the [offline bundle](bindings/README.md#offline-preview) in `.local/dist/`.
+  It includes the checked development CLI, SQLite backup helper and the demo snapshot. C, Python
+  and Node ship the same library. The published v0.1.0 archive is separate.
   The extracted bundle passed five lookups on all ten CPython 3.10–3.14 and Node 22/24 pairs.
   The build checks ELF dependencies, glibc symbol versions, headers, sources and notices.
   [AlmaLinux 9.9](bindings/README.md#running-on-glibc-234) with glibc 2.34 passed all four clients.
@@ -55,9 +56,9 @@ The [SQLite backup helper](examples/snapshot.py) prepares closed inputs. `make s
 shows a committed row missing from a bare file copy and excludes a pending change in the WAL.
 Use `make compatibility` to compare the two backups across both CLIs and installed drivers.
 
-**Next action.** Exercise the checked development CLI from a fresh extracted archive, including
-the [snapshot helper](docs/cli.md#make-a-snapshot). Keep development artifacts distinct from tagged
-releases. Start in `tools/package.py` and preserve the release version check.
+**Next action.** Validate `make compatibility` from a clean clone. Check the exact public archive,
+the local preview and [website](CONTRIBUTING.md#website) against the documented commands.
+Keep measurement and recovery limitations explicit. Check the manual Reader run before handoff.
 
 ## Start from zero
 
