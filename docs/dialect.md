@@ -17,6 +17,18 @@ by an error, or a process crash fails the run. A refusal requires exit 1, a diag
 Tests compare typed values in returned order. Without a complete ORDER BY, two valid SQL results can
 differ in order. Investigate any such difference before changing the comparison.
 
+## Music catalogue
+
+Run `make catalogue` to try [16 requests](../site/catalogue.json) against
+[Chinook](corpus.md). The first 12 use a single table. The final four need joins or grouping.
+All requests use the same SQL and bound values in SQLite, Python and a local npm installation.
+Both RattleSQL drivers read the file and a byte image. The [runner](../tools/catalogue.py) checks
+column names even for the missing track, plus row order, field types and values. Unsupported
+requests must fail before either driver delivers a header or row.
+
+At the start, artist lookup, artist albums, track lookup and a missing track matched SQLite 3.53.1.
+This measures a music catalogue designed for this project. It is separate from the upstream SQL sample.
+
 ## Inputs
 
 At [e716c4d](https://github.com/tursodatabase/turso/tree/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests)

@@ -1,0 +1,58 @@
+"""Try the same catalogue requests through Python and an installed Node package."""
+from contextlib import closing
+import json
+import sqlite3
+import subprocess
+
+import corpus
+from matrix import ROOT
+from node_corpus import consumer
+import rattlesql
+
+def try_query(visit, source, sql, params, db):
+    events = []
+    try:
+        done = visit(source, sql, events.append, params, on_columns=events.append)
+    except rattlesql.OperationalError as exc:
+        if exc.code != "RSQL_SQL" or events:
+            raise
+        return False
+    cursor = db.execute(sql, params)
+    expected = [tuple(column[0] for column in cursor.description), *cursor]
+    if not done or events != expected or any(tuple(map(type, a)) != tuple(map(type, b))
+                                              for a, b in zip(events, expected)):
+        raise ValueError(f"wrong result from {visit.__name__} for {sql}")
+    return True
+
+
+def run(app, env):
+    path = corpus.chinook()
+    before = corpus.fingerprint(path)
+    image = path.read_bytes()
+    node = consumer(app, env)
+    requests = json.loads((ROOT / "site/catalogue.json").read_text())
+    if len(requests) != 16 or len({r["name"] for r in requests}) != 16:
+        raise ValueError("catalogue case list changed")
+    supported = {r["name"] for r in requests if r["matched"]}
+    passed = set()
+    with closing(sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
+        for request in requests:
+            name, sql, params = request["name"], request["sql"], request["params"]
+            # Even the pending requests must remain valid and return useful rows.
+            if (db.execute(sql, params).fetchone() is None) != (name == "missing track"):
+                raise ValueError(f"unexpected example data for {name}")
+            ok = try_query(rattlesql.visit, path, sql, params, db)
+            if try_query(rattlesql.visit_image, image, sql, params, db) != ok:
+                raise ValueError(f"Python path and image disagree on {name}")
+            if ok:
+                node(path, sql, db, params)
+                passed.add(name)
+            else:
+                subprocess.run(["node", "corpus.js", path, sql, json.dumps(params), "RSQL_SQL"],
+                               cwd=app, env=env, check=True, timeout=20)
+            print(f"{'match' if ok else 'refused':8} {name}", flush=True)
+    if corpus.fingerprint(path) != before:
+        raise ValueError("Chinook file changed")
+    print(f"SQLite {sqlite3.sqlite_version} · {len(passed)}/{len(requests)} catalogue queries matched")
+    if passed != supported:
+        raise ValueError(f"regressions {supported - passed}, new matches {passed - supported}")

@@ -140,6 +140,22 @@ def moons(page, url):
     assert page.locator("#raw").is_checked()
 
 
+def coverage(page, url):
+    requests = json.loads((SITE / "catalogue.json").read_text())
+    suites = json.loads((SITE / "queries.json").read_text())["suites"]
+    visit(page, url + "coverage.html", "#suites details:first-child summary")
+    assert page.inner_text("#songs") == f"{sum(r['matched'] for r in requests)} / 16"
+    assert page.inner_text("#reads") == f"{sum(len(row['matches']) for row in suites.values())} / 358"
+    assert page.locator("#catalogue summary").count() == 16
+    assert page.locator("#suites summary").count() == 8
+    press(page, "#catalogue details:last-child summary")
+    assert requests[-1]["sql"] in page.inner_text("#catalogue details[open] pre")
+    press(page, "#suites details:first-child summary")
+    links = page.locator("#suites details[open] li a").evaluate_all("(a) => a.map(n => n.hash)")
+    assert links == [f"#L{line}" for line in suites["select"]["matches"].values()]
+    fits(page)
+
+
 def previous_demos(page, url):
     visit(page, url + "#proof", "#fault:enabled")
     for name, result in (("bit", '[-129, "Titan"]'), ("cursor", "[128, 0]")):
@@ -172,8 +188,9 @@ def main():
             transfer(page, url)
             flight(page, url)
             previous_demos(page, url)
+            coverage(page, url)
             assert not errors, errors
-            print(f"{width}px · moons, transfer, rollback, flight log, decoder and page reads passed", flush=True)
+            print(f"{width}px · moons, transfer, rollback, flight log, decoder, page reads and coverage passed", flush=True)
             page.close()
         browser.close()
 

@@ -205,15 +205,18 @@ def check(label, path, bindings=None, compare_consumer=None, release=None):
           f"+ schema + {len(tables)} raw scans + {index_count} indexes ({index_rows:,} entries) • unchanged", flush=True)
 
 
+def chinook():
+    return source("lerocha/chinook-database/7f67772503d71ba90f19283c38e93923addb43fa/"
+                  "ChinookDatabase/DataSources/Chinook_Sqlite.sqlite",
+                  "7651ba378ac2fcd0dfc3c66fb101f7a7eed3ba39a612ec642b96e20702061f15")
+
+
 def run(bindings=None, compare_consumer=None, release=None):
     print(f"SQLite {sqlite3.sqlite_version} • {BINARY.name} • typed JSON comparison", flush=True)
     options = dict(bindings=bindings, compare_consumer=compare_consumer, release=release)
     with tempfile.TemporaryDirectory() as tmp:
         check("Edges", edges(Path(tmp)), **options)
-        chinook = source("lerocha/chinook-database/7f67772503d71ba90f19283c38e93923addb43fa/"
-                         "ChinookDatabase/DataSources/Chinook_Sqlite.sqlite",
-                         "7651ba378ac2fcd0dfc3c66fb101f7a7eed3ba39a612ec642b96e20702061f15")
-        check("Chinook", chinook, **options)
+        check("Chinook", chinook(), **options)
         check("OurAirports", airports(Path(tmp)), **options)
 
 

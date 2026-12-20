@@ -7,7 +7,8 @@ with machine-checked storage guarantees and drivers for popular languages.
 
 The first release is a read-only CLI. It walks SQLite’s B-trees and runs
 a subset of `SELECT` without calling SQLite. In [tests](docs/corpus.md) on
-13 tables and 102,197 rows, RattleSQL matched SQLite on all 91 queries.
+13 tables and 102,197 rows, RattleSQL matched SQLite on seven query patterns per table.
+[Coverage](https://rattlesql.dev/coverage.html) tracks a wider range of SQL and a music catalogue.
 
 ## Try it
 

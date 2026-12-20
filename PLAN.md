@@ -119,7 +119,7 @@ languages and the acceptance details are working proposals.
     platforms before declaring a stable ABI. Prioritize Rust, Go and other SDKs by demonstrated demand.
 
 - [ ] M9. Single-table reads for a catalogue.
-  - Freeze a small set of named Chinook queries for search, detail, paging and totals before expanding SQL.
+  - Pass the first 12 of [16 frozen Chinook requests](site/catalogue.json) with `make catalogue`.
   - Support aliases, parameters, qualified names, text literals, comparisons, AND/OR with NULL, LIKE and
     ordered pagination. Preserve index seeks where eligible. Test error paths and empty result metadata.
   - Compare every single-table case from files and byte images. Use both the CLI and the relevant drivers.

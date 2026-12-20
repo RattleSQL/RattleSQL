@@ -57,6 +57,7 @@ def transfers(app):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--corpus", action="store_true", help="also test the public snapshots")
+    parser.add_argument("--catalogue", action="store_true", help="also compare the Chinook workload")
     args = parser.parse_args()
     CACHE.mkdir(exist_ok=True)
     with TemporaryDirectory(prefix="rattlesql-node-") as tmp:
@@ -106,6 +107,9 @@ def main():
         for test in ("test.js", "overlap.js"):
             shutil.copyfile(SOURCE / test, app / test)
             subprocess.run(["node", test], cwd=app, env=env, timeout=30, check=True)
+        if args.catalogue:
+            import catalogue
+            catalogue.run(app, env)
         if args.corpus:
             import corpus
             corpus.run(compare_consumer=consumer(app, env))

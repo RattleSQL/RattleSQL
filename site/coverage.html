@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SQL coverage · RattleSQL</title>
+  <meta name="description" content="Which queries can RattleSQL answer? Compare a music catalogue and 358 read queries with SQLite.">
+  <link rel="canonical" href="https://rattlesql.dev/coverage.html">
+  <link rel="icon" href="icon.png">
+  <link rel="stylesheet" href="style.css">
+  <style>
+    h1 { white-space: normal; }
+    .scores { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5%; }
+    .scores section { border-top: 1px solid var(--line); margin-top: 2rem; padding-top: 1.5rem; }
+    .scores h2 { font-size: 1.65rem; }
+    .scores p { max-width: 50ch; }
+    output { display: block; font: 600 2.8rem Space, sans-serif; color: var(--orange); }
+    details { border-top: 1px solid var(--line); padding: .7rem 0; }
+    summary { cursor: pointer; font: 500 1.05rem Space, sans-serif; line-height: 1.6; }
+    summary span { float: right; font: .85rem/2 var(--mono); color: #b3bbd7; }
+    summary .hit { color: var(--cream); }
+    details a { font-size: .9rem; overflow-wrap: anywhere; }
+    pre { white-space: pre-wrap; overflow-wrap: anywhere; padding: .8rem; background: #101837; margin-top: .5rem; }
+    @media (max-width: 760px) { .scores { display: block; } }
+  </style>
+</head>
+<body>
+  <header class="wrap">
+    <a class="brand" href="./"><img src="icon.png" width="44" height="44" alt="">RattleSQL</a>
+    <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/dialect.md">Method ↗</a>
+  </header>
+  <main class="wrap lab">
+    <p class="label">SQL coverage · Development branch</p>
+    <h1>Which queries work<span>?</span></h1>
+    <p class="lead">A match means SQLite and RattleSQL returned the same rows, in the same order, with the same types.
+      A refusal returns an error before the first row. A wrong answer fails the check.</p>
+    <div class="scores">
+      <section>
+        <h2>Music catalogue</h2>
+        <output id="songs">…</output>
+        <p>Browse Chinook in Python and Node.js. Open a request to see its SQL and bound values. Run <code>make catalogue</code>.</p>
+        <div id="catalogue"></div>
+      </section>
+      <section>
+        <h2>Queries from Turso</h2>
+        <output id="reads">…</output>
+        <p>Eight groups of read queries on one snapshot, using SQLite as the reference. Open a group to inspect the tests. Run <code>make dialect</code>.</p>
+        <div id="suites"></div>
+      </section>
+    </div>
+    <p id="error" role="alert"></p>
+    <noscript><a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/dialect.md">Run the comparisons locally.</a></noscript>
+  </main>
+  <script src="coverage.js"></script>
+</body>
+</html>
