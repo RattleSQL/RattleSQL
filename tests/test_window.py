@@ -55,6 +55,44 @@ class WindowTests(DatabaseCase):
                      "(PARTITION BY album ORDER BY score DESC, id) AS n FROM t) "
                      "WHERE n <= 2 ORDER BY id")
 
+    def test_named_window(self):
+        self.compare(
+            "SELECT title, row_number() OVER w AS pos, sum(score) OVER w AS total "
+            "FROM t WHERE id>0 WINDOW w AS (PARTITION BY album ORDER BY id) ORDER BY 2, id LIMIT 7",
+            'SELECT id, rank() OVER "two words", dense_rank() OVER "TWO WORDS", count(*) OVER "two words" '
+            'FROM t AS x WINDOW "two words" AS (ORDER BY x.score DESC NULLS FIRST) ORDER BY id',
+            "SELECT id, count(*) OVER [W],max(score) OVER `X` FROM t "
+            "WINDOW [w] AS (), `x` AS () ORDER BY id",
+            "SELECT id, min(title) OVER w, max(score) OVER (PARTITION BY album) FROM t "
+            "WINDOW w AS (PARTITION BY t.album) ORDER BY id",
+            "SELECT id, max(score) OVER w, min(score) OVER v FROM t "
+            "WINDOW v AS (ORDER BY oid), w AS (ORDER BY t.id) ORDER BY id",
+            "WITH q AS (SELECT t.*,max(score) OVER w AS best FROM t WINDOW w AS (PARTITION BY album)) "
+            "SELECT title,best FROM q WHERE best>2 ORDER BY id",
+            # SQLite resolves duplicate names from the end and ignores unused definitions.
+            "SELECT id,count(*) OVER w FROM t WINDOW w AS (ORDER BY id), W AS (PARTITION BY album) ORDER BY id",
+            "SELECT id,rank() OVER w FROM t WINDOW v AS (ORDER BY missing),w AS (ORDER BY id) ORDER BY 2",
+            "SELECT score AS title, id, max(id) OVER w FROM t WINDOW w AS (ORDER BY title) ORDER BY id",
+        )
+
+    def test_named_errors(self):
+        for sql in ["max(id) OVER [w] FROM t WINDOW w AS ()",
+                    'max(id) OVER w FROM t WINDOW "w" AS ()',
+                    "max(id) OVER missing FROM t WINDOW w AS (ORDER BY id)",
+                    "count(*) OVER w FROM t WINDOW w AS (ORDER BY missing)",
+                    "id AS k, max(id) OVER w FROM t WINDOW w AS (ORDER BY k)",
+                    "max(id) OVER w FROM t AS x WINDOW w AS (ORDER BY t.id)",
+                    "max(id) OVER w FROM t WINDOW w AS (PARTITION BY alt)",
+                    "rank() OVER w FROM t WINDOW w AS ()",
+                    "rank() OVER w FROM t WINDOW w AS (ORDER BY id ROWS CURRENT ROW)",
+                    "rank() OVER w FROM t WINDOW w AS (base ORDER BY id)",
+                    "max(id) OVER w,min(id) OVER v FROM t WINDOW w AS (ORDER BY id),v AS (ORDER BY score)",
+                    "max(id) OVER w,min(id) OVER (ORDER BY id) FROM t WINDOW w AS (PARTITION BY id)",
+                    "max(id) OVER w FROM t WINDOW w AS (ORDER BY id) WHERE id=1",
+                    "max(id) OVER w FROM t WINDOW " + ",".join(["w AS ()"] * 17)]:
+            with self.subTest(sql=sql):
+                self.cli("SELECT " + sql, error=True)
+
     def test_shared_results(self):
         spec = "OVER (PARTITION BY album ORDER BY score DESC, id)"
         self.compare(

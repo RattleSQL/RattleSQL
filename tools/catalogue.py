@@ -393,6 +393,24 @@ LIMIT 5 OFFSET 3""", [24], (5, 5, 46)),
      "WHERE place<=? ORDER BY place,TrackId LIMIT ?", [2, 6], (6, 58, 3503)),
 ]
 
+NAMED = [
+    ("named timeline", "SELECT TrackId, row_number() OVER play AS pos, sum(Milliseconds) OVER play AS elapsed "
+     "FROM Track WHERE AlbumId=? WINDOW play AS (PARTITION BY AlbumId ORDER BY TrackId) "
+     "ORDER BY pos DESC LIMIT ?", [1, 3], (3, 4, 20)),
+    ("named ties", """SELECT Name, Milliseconds,
+  rank() OVER w AS place,
+  dense_rank() OVER w AS dense,
+  count(*) OVER w AS tracks
+FROM Track WHERE AlbumId = ?
+WINDOW w AS (ORDER BY Milliseconds DESC)
+ORDER BY place, TrackId
+LIMIT 5 OFFSET 3""", [24], (5, 5, 46)),
+    ("named credits", 'WITH q AS (SELECT TrackId, Name, max(Milliseconds) OVER "by writer" AS longest, '
+     'min(Milliseconds) OVER "by writer" AS shortest FROM Track '
+     'WINDOW "by writer" AS (PARTITION BY AlbumId,Composer)) '
+     'SELECT Name, shortest, longest FROM q WHERE shortest<? ORDER BY TrackId LIMIT ?', [180000, 4], (4, 58, 3503)),
+]
+
 JSON_READS = [
     ("album titles", "SELECT json_valid(j),json_type(j),json_array_length(j),json_type(j,?) "
      "FROM (SELECT json_group_array(Name) AS j FROM Track WHERE AlbumId=?)", ["$[0]", 1], (1, 4, 20)),
@@ -622,12 +640,12 @@ def run(app, env):
                                ("left operand", LEFT_MATH), ("prices", MONEY), ("outer totals", OUTER_TOTALS),
                                ("fallbacks", CREDIT_DEFAULTS), ("patterns", TITLE_PATTERNS),
                                ("prices", PRICE_FILTERS), ("stored patterns", STORED_PATTERNS),
-                               ("JSON reads", JSON_READS), ("window", LEADERS + RUNNING + SHARED)):
+                               ("JSON reads", JSON_READS), ("window", LEADERS + RUNNING + SHARED + NAMED)):
             for name, sql, params, expected in queries:
                 answer, cost = measure(app, env, node, db, path, image, sql, params)
                 if not answer or (cost["rows"], cost["pages"], cost["decoded"]) != expected:
                     raise ValueError(f"{group} request changed for {name}: {answer}, {cost}")
-                if group == "window" and name == "ties":
+                if group == "window" and name == "named ties":
                     replay = {"sql": sql, "params": params, **answer, "work": cost}
                     if replay != json.loads((ROOT / "site/ties.json").read_text()):
                         raise ValueError("review tied tracks in site/ties.json")

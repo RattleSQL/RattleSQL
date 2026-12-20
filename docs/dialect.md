@@ -38,8 +38,8 @@ None of the three queries specifies ORDER BY.
 ## Second sample
 
 The [second sample](https://rattlesql.dev/coverage.html#extra) asks about expressions,
-window functions and JSON. On SQLite 3.46.1 and 3.53.1, the checked CLI matched 169 of
-568 reads in order and refused 399 before returning a row. Of the 568, 470 test JSON.
+window functions and JSON. On SQLite 3.46.1 and 3.53.1, the checked CLI matched 172 of
+568 reads in order and refused 396 before returning a row. Of the 568, 470 test JSON.
 These cases exercise different features from the first sample. Keep the two scores separate.
 
 | Turso suite | Matched | Reads |
@@ -48,7 +48,7 @@ These cases exercise different features from the first sample. Keep the two scor
 | GLOB | 9 | 9 |
 | Arithmetic and math | 40 | 43 |
 | NULL | 6 | 6 |
-| Window functions | 18 | 37 |
+| Window functions | 21 | 37 |
 | JSON | 93 | 470 |
 
 Run `make dialect-extra` with SQLite 3.46 or later and JSON support. Use
@@ -73,7 +73,7 @@ and two table page visits for ten tracks. These counts exclude the schema.
 
 Four more requests check [running totals](cli.md#running-totals-on-main), extrema
 and counts. The two pinned `row_number()` queries use a named column list over VALUES,
-which the current CTE parser rejects. The 18 pinned matches are aggregate windows.
+which the current CTE parser rejects. The 21 pinned matches are aggregate windows.
 
 [Two songs](https://rattlesql.dev/coverage.html#ties) on album 24 last 240,091 ms.
 One sort supplies RANK, DENSE_RANK and the running COUNT for all 23 tracks.
@@ -82,7 +82,11 @@ The five displayed rows start at offset three. With SQLite 3.53.1 as the referen
 index and three table page visits. Three other requests cover elapsed time, duration
 by album and composer, and a filter applied after ranking by genre.
 
-`make windows` generates [3,520 queries](../tools/windows.py) on a separate snapshot.
+Three more queries use WINDOW to name the sort, including a CTE that compares
+track lengths by album and composer. The named and inline timeline queries both
+read the same ten tracks in four page visits.
+
+`make windows` generates [4,032 queries](../tools/windows.py) on a separate snapshot.
 The fixture mixes INTEGER 1, REAL 1.0, TEXT '1' and a single byte 0x31. The first two
 share a partition, the other two each have their own. A final rowid key makes the output
 order deterministic. The aggregate windows deliberately keep ties in their own ORDER BY.

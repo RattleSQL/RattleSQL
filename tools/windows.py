@@ -57,6 +57,9 @@ def queries():
         spec = f"OVER ({partition} ORDER BY {key})"
         items = ",".join(f"{func} {spec} AS v{i}" for i, func in enumerate(functions))
         yield f"SELECT id,{items} FROM t {where} ORDER BY {output} LIMIT 19 OFFSET 2"
+        named = ",".join(f"{func} OVER w AS v{i}" for i, func in enumerate(functions))
+        yield (f"SELECT id,{named} FROM t {where} WINDOW w AS ({partition} ORDER BY {key}) "
+               f"ORDER BY {output} LIMIT 19 OFFSET 2")
 
 
 def main():

@@ -1063,8 +1063,99 @@ pub fn order_term(t: &mut Tokens<'_>, terms: &mut usize) -> Check<bool> {
 
 struct WindowSpec {
     ranking: Option<WindowFunction>,
+    source: WindowSource,
+}
+
+enum WindowSource {
+    Named(String),
+    Inline(WindowKeys),
+}
+
+struct WindowKeys {
     partition: Vec<Reference>,
     order: Vec<(Reference, Direction)>,
+}
+
+// SQLite compares original window name tokens, including the quote
+// delimiters. Validate as an identifier but preserve the raw spelling.
+fn window_name(t: &mut Tokens<'_>) -> Check<String> {
+    let start = t.rest.trim_start();
+    t.name()?;
+    Ok(start[..start.len()-t.rest.len()].to_string())
+}
+
+fn window_keys(t: &mut Tokens<'_>) -> Check<WindowKeys> {
+    t.expect("(")?;
+    let mut partition = Vec::new();
+    if t.eat("partition") {
+        t.expect("by")?;
+        loop {
+            if partition.len() == 8 { return Err("at most eight partition columns"); }
+            if t.eat("null") { return Err("expected partition column"); }
+            partition.push(reference(t, false)?);
+            if !t.eat(",") { break; }
+        }
+    }
+    let mut order = Vec::new();
+    if t.eat("order") {
+        t.expect("by")?;
+        let mut terms = 0;
+        while order_term(t, &mut terms)? {
+            order.push((reference(t, false)?, direction(t)?));
+            if !t.eat(",") { break; }
+        }
+    }
+    t.expect(")")?;
+    Ok(WindowKeys { partition, order })
+}
+
+// The WINDOW clause comes after WHERE and HAVING. Keep projections in
+// their original order and resolve only the definitions they reference.
+fn bind_windows(t: &mut Tokens<'_>, table: &Table, scope: &Scope,
+                pending: Vec<(WindowFunction, WindowSource)>) -> Check<Option<Window>> {
+    if pending.is_empty() { return Ok(None); }
+    let mut definitions = Vec::new();
+    if t.eat("window") {
+        loop {
+            if definitions.len() == 16 { return Err("at most 16 window definitions"); }
+            let name = window_name(t)?;
+            t.expect("as")?;
+            definitions.push((name, window_keys(t)?));
+            if !t.eat(",") { break; }
+        }
+    }
+    let mut window: Option<Window> = None;
+    for (function, source) in pending {
+        let spec = match &source {
+            WindowSource::Inline(inline) => inline,
+            WindowSource::Named(name) => {
+                // A later declaration shadows an earlier one, even when
+                // their only spelling difference is ASCII case.
+                let (_, spec) = definitions.iter().rev().find(|(key, _)| key.eq_ignore_ascii_case(name))
+                    .ok_or("unknown window")?;
+                spec
+            }
+        };
+        if !matches!(function, WindowFunction::Aggregate(_, _)) && spec.order.is_empty() {
+            return Err("ranking requires an ordering column");
+        }
+        let mut keys = Vec::new();
+        for part in &spec.partition { keys.push((aggregate_slot(part, table, scope, true)?, ASC)); }
+        let partition = keys.len();
+        for (key, dir) in &spec.order { keys.push((aggregate_slot(key, table, scope, true)?, *dir)); }
+        // Compare physical keys, the partition boundary and NULL placement.
+        let shared = match &mut window {
+            Some(existing) => {
+                if partition != existing.partition || keys != existing.keys {
+                    return Err("window functions require the same partition and order");
+                }
+                existing
+            }
+            None => window.insert(Window { keys, partition, functions: Vec::new() }),
+        };
+        shared.functions.push(function);
+    }
+    Ok(window)
 }
 
 fn window_item(t: &mut Tokens<'_>) -> Check<Option<Item>> {
@@ -1088,33 +1179,16 @@ fn window_item(t: &mut Tokens<'_>) -> Check<Option<Item>> {
         (item.kind, item.field)
     };
     if !probe.eat("over") { return Ok(None); }
-    probe.expect("(")?;
-    let mut partition = Vec::new();
-    if probe.eat("partition") {
-        probe.expect("by")?;
-        loop {
-            if partition.len() == 8 { return Err("at most eight partition columns"); }
-            if probe.eat("null") { return Err("expected partition column"); }
-            partition.push(reference(&mut probe, false)?);
-            if !probe.eat(",") { break; }
-        }
-    }
-    let mut order = Vec::new();
-    if probe.eat("order") {
-        probe.expect("by")?;
-        let mut terms = 0;
-        while order_term(&mut probe, &mut terms)? {
-            order.push((reference(&mut probe, false)?, direction(&mut probe)?));
-            if !probe.eat(",") { break; }
-        }
-    }
-    if ranking.is_some() && order.is_empty() { return Err("ranking requires an ordering column"); }
-    probe.expect(")")?;
+    let source = if probe.rest.trim_start().starts_with('(') {
+        WindowSource::Inline(window_keys(&mut probe)?)
+    } else {
+        WindowSource::Named(window_name(&mut probe)?)
+    };
     t.rest = probe.rest;
     let expression = start[..start.len()-t.rest.len()].to_string();
     let label = alias(t, false)?;
     Ok(Some(Item { kind, field, label, expression, secondary: None, order: Vec::new(),
-                   window: Some(WindowSpec { ranking, partition, order }) }))
+                   window: Some(WindowSpec { ranking, source }) }))
 }
 
 pub struct Item {
@@ -1129,9 +1203,9 @@ pub struct Item {
 
 // Resolve secondary aggregate inputs against the source columns, not
 // result aliases. Convert to physical slots only after validating names.
-fn aggregate_slot(name: Reference, table: &Table, scope: &Scope, ordering: bool) -> Check<usize> {
-    validate_owner(&name, scope)?;
-    let slot = scope.slot(table, &name.owner, &name.column.ok_or("expected column")?)?;
+fn aggregate_slot(name: &Reference, table: &Table, scope: &Scope, ordering: bool) -> Check<usize> {
+    validate_owner(name, scope)?;
+    let slot = scope.slot(table, &name.owner, name.column.as_ref().ok_or("expected column")?)?;
     if slot == table.cols.len() { return Ok(slot); }
     let col = &table.cols[slot];
     if ordering && !col.binary { return Err("ordering requires BINARY collation"); }
@@ -1147,10 +1221,10 @@ impl Item {
                     Format::Concat(arg) | Format::Object(arg) => arg,
                     _ => return Err("unexpected secondary argument"),
                 };
-                *arg = TextArg::Column(aggregate_slot(field, table, scope, false)?);
+                *arg = TextArg::Column(aggregate_slot(&field, table, scope, false)?);
             }
             for (name, desc) in std::mem::take(&mut self.order) {
-                keys.push((aggregate_slot(name, table, scope, true)?, desc));
+                keys.push((aggregate_slot(&name, table, scope, true)?, desc));
             }
         }
         Ok(self)
@@ -2153,21 +2227,14 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
     let mut calculations = Vec::new();
     let mut transforms = Vec::new();
     let mut operands = Vec::new();
-    let mut window: Option<Window> = None;
+    let mut pending = Vec::new();
     for (output, unary, calc, pair) in projected {
         let Item { kind, field, label, expression, window: spec, .. } = output.bind(&table, visible)?;
         if let Some(spec) = spec {
             if result || join.is_some() || table.leading.is_some() || forced || distinct {
                 return Err(PrepareError::Sql("expected windows on a single rowid table"));
             }
-            let mut keys = Vec::new();
-            for part in spec.partition {
-                keys.push((aggregate_slot(part, &table, visible, true)?, ASC));
-            }
-            let partition = keys.len();
-            for (key, dir) in spec.order {
-                keys.push((aggregate_slot(key, &table, visible, true)?, dir));
-            }
+            if pending.len() == 16 { return Err(PrepareError::Sql("at most 16 window functions")); }
             let function = if let Some(ranking) = spec.ranking { ranking } else {
                 validate_owner(&field, visible)?;
                 let slot = match field.column {
@@ -2177,26 +2244,12 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
                 if slot < cols.len() { aggregate_column(&kind, &cols[slot])?; }
                 WindowFunction::Aggregate(kind, slot)
             };
-            // Compare resolved keys, including partition boundary, direction
-            // and NULL placement. A column name and a qualified alias can agree.
-            let shared = match &mut window {
-                Some(existing) => {
-                    if partition != existing.partition || keys != existing.keys {
-                        return Err(PrepareError::Sql("window functions require the same partition and order"));
-                    }
-                    existing
-                }
-                None => window.insert(Window { keys, partition, functions: Vec::new() }),
-            };
-            if shared.functions.len() == 16 {
-                return Err(PrepareError::Sql("at most 16 window functions"));
-            }
-            shared.functions.push(function);
+            pending.push((function, spec.source));
             let name = label.unwrap_or(expression);
             aliases.push(Label { name: name.to_string(), output: slots.len(), source: None });
             column_names.push(name);
             kinds.push(Kind::Key);
-            slots.push(cols.len()+shared.functions.len());
+            slots.push(cols.len()+pending.len());
             continue;
         }
         validate_owner(&field, visible)?;
@@ -2305,7 +2358,7 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
     }
     let mut by = Vec::new();
     let explicit = t.eat("group");
-    if window.is_some() && (explicit || aggregates) {
+    if !pending.is_empty() && (explicit || aggregates) {
         return Err(PrepareError::Sql("windows over aggregates are unsupported"));
     }
     let mut computed = Vec::new();
@@ -2360,6 +2413,7 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
             if !t.eat("and") { break; }
         }
     }
+    let window = bind_windows(&mut t, &table, visible, pending)?;
     let count = having.is_empty() && !explicit && kinds.len() == 1 && matches!(kinds[0], Kind::All);
     let grouped = explicit || (aggregates && !count);
     bounds.count_only = count;

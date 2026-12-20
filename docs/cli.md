@@ -209,10 +209,11 @@ The final track on album 1 ends 2,400,415 ms into the album when played in Track
 order. The last track appears first here because the two ORDER BY clauses are independent.
 
 ```sql
-SELECT TrackId, row_number() OVER (PARTITION BY AlbumId ORDER BY TrackId) AS pos,
-       sum(Milliseconds) OVER (PARTITION BY AlbumId ORDER BY TrackId) AS elapsed
+SELECT TrackId, row_number() OVER play AS pos,
+       sum(Milliseconds) OVER play AS elapsed
 FROM Track WHERE AlbumId = 1
-ORDER BY TrackId DESC LIMIT 3;
+WINDOW play AS (PARTITION BY AlbumId ORDER BY TrackId)
+ORDER BY pos DESC LIMIT 3;
 ```
 
 | TrackId | pos | elapsed |
@@ -231,11 +232,15 @@ on the first album, even if the outer query shows only the first three.
 the next song seventh place. `dense_rank()` gives it sixth. `row_number()` assigns
 a unique number to each row. Use a unique final key when that numbering matters.
 
-On one rowid table, up to 16 functions can share the same window. PARTITION BY
-and ORDER BY each accept up to eight BINARY columns. Ranking requires ORDER BY.
+Define a window after WHERE and before ORDER BY. Reuse its name with OVER or write
+the definition inline. Window names ignore ASCII case but keep their quotes.
+Use `OVER "play"` for `WINDOW "play" AS (...)`. The last definition of a name wins.
+
+On one rowid table, up to 16 functions can share the same partition and order.
+Each list accepts up to eight BINARY columns. Ranking requires ORDER BY.
 The [sort limits](#inspect-and-query) cover the input and results together, including
 one extra slot per row for the rowid and one for each window result.
-Joins, grouping, DISTINCT, named windows and explicit frames are unsupported in that SELECT.
+Use at most 16 definitions. Joins, grouping, DISTINCT, inherited windows and explicit frames are unsupported in that SELECT.
 
 ### Constant expressions on main
 

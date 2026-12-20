@@ -592,6 +592,23 @@ def parameter_cases(path):
             ("SELECT id,r,c FROM (SELECT id,rank() OVER (ORDER BY raw) AS r,"
              "count(*) OVER (ORDER BY raw) AS c FROM sample WHERE id>=?) WHERE r<=? ORDER BY c,id", [0, 9]),
         ])
+        cases.extend([
+            ("SELECT id,row_number() OVER w AS pos,count(*) OVER w AS c FROM sample WHERE id>=? "
+             "WINDOW w AS (PARTITION BY raw ORDER BY id DESC) ORDER BY pos,id LIMIT ?", [0, 8]),
+            ('SELECT id,rank() OVER "my window",dense_rank() OVER "my window" FROM sample '
+             'WHERE id>=? WINDOW "MY WINDOW" AS (ORDER BY raw) ORDER BY id', [0]),
+            ("SELECT id, min(b) OVER [x],max(b) OVER [x] FROM sample WHERE raw=? "
+             "WINDOW [x] AS (ORDER BY n) ORDER BY id", [b"a\0b"]),
+            ("SELECT id,max(n) OVER x,min(n) OVER y FROM sample WHERE id<=? "
+             "WINDOW y AS (PARTITION BY s), x AS (PARTITION BY s) ORDER BY id", [10]),
+            ("SELECT id,count(*) OVER w FROM sample WHERE id>=? "
+             "WINDOW w AS (ORDER BY id), W AS (PARTITION BY raw) ORDER BY id", [0]),
+            ("SELECT id,sum(r) OVER w,avg(r) OVER w FROM prices WHERE id<=? "
+             "WINDOW w AS (PARTITION BY k ORDER BY id) ORDER BY id", [6]),
+            ("WITH q AS (SELECT id,rank() OVER w AS pos FROM sample WHERE id>=? WINDOW w AS (ORDER BY s)) "
+             "SELECT id,pos FROM q WHERE pos<=? ORDER BY pos,id", [0, 4]),
+            ("SELECT id,count(*) OVER w AS c FROM names WHERE label=? WINDOW w AS () ORDER BY id", ["missing"]),
+        ])
         results = []
         for sql, params in cases:
             cursor = db.execute(sql, params)
@@ -617,6 +634,13 @@ DATA_ERRORS = [
 
 
 REJECTED = [
+    ("SELECT rank() OVER w FROM sample WHERE id=? WINDOW z AS (ORDER BY n)", [0]),
+    ('SELECT rank() OVER w FROM sample WHERE id=? WINDOW "w" AS (ORDER BY id)', [0]),
+    ("SELECT rank() OVER w FROM sample WHERE id=? WINDOW w AS (ORDER BY insensitive)", [0]),
+    ("SELECT min(n) OVER w,max(n) OVER v FROM sample WHERE id=? "
+     "WINDOW w AS (ORDER BY n),v AS (ORDER BY id)", [0]),
+    ("SELECT max(n) OVER w FROM sample WHERE id=? WINDOW w AS (ORDER BY n ROWS CURRENT ROW)", [0]),
+    ("SELECT id AS k,rank() OVER w FROM sample WHERE id=? WINDOW w AS (ORDER BY k)", [0]),
     ("SELECT sum(n) OVER (ORDER BY n ROWS BETWEEN ? PRECEDING AND CURRENT ROW) FROM sample", [1]),
     ("SELECT count(DISTINCT raw) OVER () FROM sample WHERE id=?", [0]),
     ("SELECT min(DISTINCT raw) OVER () FROM sample WHERE id=?", [0]),

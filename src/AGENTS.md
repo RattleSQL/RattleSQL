@@ -28,7 +28,9 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   the final ORDER BY and LIMIT afterwards. Accumulate all peers before emitting any aggregate value.
   Reuse group::Running and charge repeated TEXT and BLOB copies. Compare both orderings, NULLs and tied
   keys in `tests/test_window.py` and `make windows`.
-  Keep the indexed album and the full catalogue in `make catalogue`.
+  Keep the indexed album and the full catalogue in `make catalogue`. Resolve named windows after
+  WHERE and HAVING. Use the last matching declaration and retain the exact quote delimiters.
+  SQLite 3.45 to 3.53 treat `w` and `"w"` as different window names. Test each spelling.
 - A [derived source](derived.rt) exposes the written name of an explicit column, including a rowid synonym.
   Bind outer references only to those outputs. Count emitted rows, never scan hits. Compare an inner
   COUNT on an empty table with an inner SELECT that returns no rows. Preserve logical comparison

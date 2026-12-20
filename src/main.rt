@@ -70,6 +70,7 @@ WHERE and GROUP BY accept aliases of columns. HAVING accepts numeric aggregate a
 Round a number to a whole REAL with round(value). Join up to eight HAVING comparisons with AND.
 Grouped ORDER BY accepts functions on aggregates and integer multiples of numeric results.
 Share one window across up to 16 functions and partition by up to eight columns.
+Write OVER (ORDER BY id) or name it with OVER w and WINDOW w AS (ORDER BY id).
 row_number(), rank() and dense_rank() require ORDER BY inside OVER.
 COUNT, SUM, AVG, TOTAL, MIN and MAX include all ties in the default window frame.
 Order by up to eight BINARY keys or output positions, with NULLS FIRST or LAST. Rowid and eligible index plans stream.

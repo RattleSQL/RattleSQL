@@ -1,5 +1,5 @@
 {
-  "sql": "SELECT Name, Milliseconds,\n  rank() OVER (ORDER BY Milliseconds DESC) AS place,\n  dense_rank() OVER (ORDER BY Milliseconds DESC) AS dense,\n  count(*) OVER (ORDER BY Milliseconds DESC) AS tracks\nFROM Track WHERE AlbumId = ?\nORDER BY place, TrackId\nLIMIT 5 OFFSET 3",
+  "sql": "SELECT Name, Milliseconds,\n  rank() OVER w AS place,\n  dense_rank() OVER w AS dense,\n  count(*) OVER w AS tracks\nFROM Track WHERE AlbumId = ?\nWINDOW w AS (ORDER BY Milliseconds DESC)\nORDER BY place, TrackId\nLIMIT 5 OFFSET 3",
   "params": [
     24
   ],
