@@ -86,6 +86,19 @@ def parameter_cases(path):
                        [b"\x00\xff"*3000]),
                       ("SELECT x.id FROM sample x WHERE NOT EXISTS (SELECT * FROM names y WHERE y.id=?) "
                        "ORDER BY x.id LIMIT ?", [None, 2]),
+                      ("SELECT q.id FROM (SELECT id,raw FROM sample WHERE id>=? ORDER BY id LIMIT ?) q "
+                       "WHERE q.raw=? LIMIT ?", [1, 18, b"\x00\xff"*3000, 1]),
+                      ("WITH q AS (SELECT id,concat(label,'?') AS s FROM names WHERE id>=? ORDER BY id) "
+                       "SELECT id,s FROM q WHERE s=? LIMIT ? OFFSET ?", [0, "Snow?", 2, 0]),
+                      ("SELECT k,label FROM (SELECT id AS k,label FROM names ORDER BY id LIMIT ? OFFSET ?) "
+                       "WHERE label LIKE ? LIMIT ?,?", [4, 2, "S%", 0, 4]),
+                      ("SELECT count(*) AS n FROM (SELECT n FROM sample WHERE n>=? LIMIT ?) q "
+                       "WHERE q.n BETWEEN ? AND ? LIMIT ?", [2, 9, 3, 7, 1]),
+                      ("SELECT * FROM (SELECT ? AS tag, ? AS data) WHERE tag=? LIMIT ?", ["a", b"\x00", "a", 1]),
+                      ("WITH q AS (SELECT * FROM keyed) SELECT k FROM q WHERE value IN (?,?) LIMIT ?",
+                       ["雪", b"a\0b", 4]),
+                      ("SELECT id FROM (SELECT id,n FROM sample ORDER BY id LIMIT ? OFFSET ?) q LIMIT ? OFFSET ?",
+                       [9, 5, 8, 4]),
                       ("SELECT CASE ? WHEN ? THEN ? WHEN ? THEN ? ELSE ? END AS label, ?",
                        [1, 1, "a\0b", 1, 0, None, 4]),
                       ("SELECT CASE ? WHEN NULL THEN ? ELSE coalesce(?, ?, ?) END", [None, 9, None, b"\x00", 3]),
@@ -152,6 +165,10 @@ def parameter_cases(path):
 
 
 REJECTED = [
+    ("WITH q AS (SELECT insensitive FROM sample) SELECT * FROM q WHERE insensitive=?", ["a"]),
+    ("SELECT * FROM (SELECT id FROM sample WHERE id>?) WHERE id>? LIMIT ?", [1, 2]),
+    ("SELECT id FROM (SELECT id FROM sample) q WHERE q.id=? LIMIT ?", ["1", 1]),
+    ("WITH q AS (SELECT id FROM sample) SELECT * FROM q WHERE missing=?", [2]),
     ("SELECT CASE WHEN ? THEN 1 ELSE ? END", [1]),
     ("SELECT coalesce(1, ?)", []),
     ("SELECT ifnull(?, ?, ?)", [1, 2, 3]),

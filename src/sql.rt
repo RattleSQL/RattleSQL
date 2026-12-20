@@ -340,23 +340,40 @@ fn integer_test(op: &str, n: i64) -> Check<Test> {
 fn predicate(t: &mut Tokens<'_>, table: &Table, visible: &Scope, params: &[Cell<'_>],
              next: &mut usize) -> Prepared<(usize, Test)> {
     let key = key_slot(t, table, visible, &[])?;
+    let domain = domain(table, key);
+    Ok((key, condition(t, &domain, params, next, unshadowed(table))?))
+}
+
+// What comparisons are valid without SQLite affinity conversions? Capture
+// this for derived outputs before a covering plan changes physical slots.
+pub struct Domain {
+    numeric: bool,
+    bytes: bool,
+}
+
+fn domain(table: &Table, key: usize) -> Domain {
     let cols = &table.cols;
-    let numeric = key == cols.len() || cols[key].filterable || cols[key].real;
-    let bytes = key < cols.len() && cols[key].byte_equality;
+    Domain { numeric: key == cols.len() || cols[key].filterable || cols[key].real,
+             bytes: key < cols.len() && cols[key].byte_equality }
+}
+
+pub fn condition(t: &mut Tokens<'_>, domain: &Domain, params: &[Cell<'_>], next: &mut usize,
+                 booleans: bool) -> Prepared<Test> {
+    let numeric = domain.numeric;
+    let bytes = domain.bytes;
     if t.eat("is") {
         let negated = t.eat("not");
         t.expect("null")?;
-        return Ok((key, if negated { Test::Present } else { Test::Missing }));
+        return Ok(if negated { Test::Present } else { Test::Missing });
     }
-    if t.eat("isnull") { return Ok((key, Test::Missing)); }
-    if t.eat("notnull") { return Ok((key, Test::Present)); }
+    if t.eat("isnull") { return Ok(Test::Missing); }
+    if t.eat("notnull") { return Ok(Test::Present); }
     let negated = t.eat("not");
-    if negated && t.eat("null") { return Ok((key, Test::Present)); }
+    if negated && t.eat("null") { return Ok(Test::Present); }
     if t.eat("in") {
         t.expect("(")?;
         let mut items = Vec::new();
         if !t.eat(")") {
-            let booleans = unshadowed(table);
             loop {
                 if items.len() == 64 { return Err(PrepareError::Sql("at most 64 IN values")); }
                 let before = *next;
@@ -372,7 +389,7 @@ fn predicate(t: &mut Tokens<'_>, table: &Table, visible: &Scope, params: &[Cell<
             }
             t.expect(")")?;
         }
-        return Ok((key, Test::List(items, negated)));
+        return Ok(Test::List(items, negated));
     }
     if t.eat("like") {
         if !bytes {
@@ -389,7 +406,7 @@ fn predicate(t: &mut Tokens<'_>, table: &Table, visible: &Scope, params: &[Cell<
             }
             _ => return Err(operand_error(before, *next, "expected a text pattern")),
         };
-        return Ok((key, test));
+        return Ok(test);
     }
     if negated { return Err(PrepareError::Sql("expected IN, LIKE or NULL after NOT")); }
     if t.eat("between") {
@@ -397,7 +414,7 @@ fn predicate(t: &mut Tokens<'_>, table: &Table, visible: &Scope, params: &[Cell<
         let lo = integer(t, params, next)?;
         t.expect("and")?;
         let hi = integer(t, params, next)?;
-        return Ok((key, Test::Span(lo, hi)));
+        return Ok(Test::Span(lo, hi));
     }
     let op = t.next()?;
     let equality = op == "=" || op == "==";
@@ -416,7 +433,7 @@ fn predicate(t: &mut Tokens<'_>, table: &Table, visible: &Scope, params: &[Cell<
         Value::Null => Test::Span(1, 0),
         Value::Text(_) | Value::Blob(_) => {
             if bytes && matches!(op, "!=" | "<>") {
-                return Ok((key, Test::List(vec![value], true)));
+                return Ok(Test::List(vec![value], true));
             }
             if !equality || !bytes {
                 return Err(operand_error(before, *next, "expected TEXT, BLOB or untyped column with BINARY collation"));
@@ -425,7 +442,7 @@ fn predicate(t: &mut Tokens<'_>, table: &Table, visible: &Scope, params: &[Cell<
         }
         Value::Real(_) => return Err(PrepareError::Bind("REAL parameters are unsupported")),
     };
-    Ok((key, test))
+    Ok(test)
 }
 
 fn term(t: &mut Tokens<'_>, table: &Table, visible: &Scope, params: &[Cell<'_>],
@@ -975,7 +992,7 @@ fn page_number(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize, boolea
     }
 }
 
-fn finish(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize,
+pub fn finish(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize,
           bounds: &mut Bounds, booleans: bool) -> Prepared<()> {
     if t.eat("limit") {
         let before = *next;
@@ -1025,7 +1042,7 @@ fn constants(t: &mut Tokens<'_>, params: &[Cell<'_>]) -> Prepared<Plan> {
               real: Vec::new(), groups: None, sort: None, join: None, membership: None })
 }
 
-pub fn parse(schema: &[Row], query: &str, params: &[Cell<'_>], derived: bool) -> Prepared<Plan> {
+pub fn parse(schema: &[Row], query: &str, params: &[Cell<'_>], derived: Option<&mut Vec<Domain>>) -> Prepared<Plan> {
     let mut next = 0;
     let mut t = Tokens { rest: query };
     t.expect("select")?;
@@ -1036,7 +1053,13 @@ pub fn parse(schema: &[Row], query: &str, params: &[Cell<'_>], derived: bool) ->
         while let Ok(token) = probe.next() {
             if token.eq_ignore_ascii_case("from") { from = true; break; }
         }
-        if !from { return constants(&mut t, params); }
+        if !from {
+            let plan = constants(&mut t, params)?;
+            if let Some(types) = derived {
+                for _ in &plan.column_names { types.push(Domain { numeric: true, bytes: true }); }
+            }
+            return Ok(plan);
+        }
     }
     let mut projected = Vec::new();
     let mut column_names = Vec::new();
@@ -1115,7 +1138,7 @@ pub fn parse(schema: &[Row], query: &str, params: &[Cell<'_>], derived: bool) ->
             } else if let Some(label) = label {
                 aliases.push((label.to_string(), Some(slot)));
                 column_names.push(label);
-            } else if derived {
+            } else if derived.is_some() {
                 // Like Turso ResultSetColumn::subquery_column_name, preserve
                 // the written column spelling, even for a rowid synonym.
                 column_names.push(column);
@@ -1142,6 +1165,14 @@ pub fn parse(schema: &[Row], query: &str, params: &[Cell<'_>], derived: bool) ->
                 slots.push(slot);
                 column_names.push(cols[i].name.to_string());
             }
+        }
+    }
+    if let Some(types) = derived {
+        for i in 0..slots.len() {
+            // A computed value has no column affinity. The supported
+            // functions and aggregates have BINARY result collation.
+            let computed = !matches!(kinds[i], Kind::Key) || calculations.iter().any(|(slot, _)| *slot == i);
+            types.push(if computed { Domain { numeric: true, bytes: true } } else { domain(&table, slots[i]) });
         }
     }
     let mut bounds = Bounds::all();

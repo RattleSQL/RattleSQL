@@ -216,9 +216,21 @@ SELECT upper(recent.Name) AS label FROM recent;
 
 Read one subquery in FROM or use one nonrecursive common table expression
 (CTE). The outer SELECT can apply the column functions above, rename columns with AS, expand
-`*` or count the returned rows with `count(*)` or `count(1)`. Put parameters,
-filtering, ordering and pagination in the inner query. The outer query
-consumes rows as they arrive, without collecting another copy.
+`*` or count the returned rows with `count(*)` or `count(1)`. It accepts one
+WHERE test on an inner result column followed by an optional LIMIT and OFFSET.
+Keep ORDER BY in the inner query. Bind parameters in the order written.
+
+```sql
+WITH sizes AS (
+  SELECT AlbumId, count(*) AS tracks FROM Track GROUP BY AlbumId ORDER BY AlbumId
+)
+SELECT AlbumId, tracks FROM sizes WHERE tracks >= 20 LIMIT 5 OFFSET 1;
+```
+
+The inner query finishes grouping, ordering and pagination before the outer
+filter sees a row. The example skips the first qualifying album and returns the
+next five. A plain outer projection combines both page ranges without collecting
+another copy. See [measured requests](dialect.md#filtering-a-query-result).
 
 Use up to 64 fields on each side and distinct names for inner results.
 The inner query preserves the spelling of a column reference. For example,

@@ -157,18 +157,32 @@ impl Statement<'_> {
         &'a self, progress: Option<Progress<'a>>, mut emit: F,
     ) -> Check<Stats> {
         let Some(outer) = &self.outer else { return self.execute_inner(progress, emit); };
-        let mut rows = 0i64;
-        let mut stats = self.execute_inner(progress, |row| {
-            if outer.count {
-                rows = rows.checked_add(1).ok_or("subquery count overflow")?;
-                Ok(())
-            } else {
-                emit(&outer.project(row, &mut Vec::new())?)
+        if outer.take == 0 {
+            if let Some(p) = &progress {
+                if p.every == 0 { return Err("expected a positive progress interval"); }
             }
+            return Ok(Stats { root: self.plan.root, pages_visited: 0, records_decoded: 0, second: None, matched: 0 });
+        }
+        let mut skip = outer.skip;
+        let mut rows = 0usize;
+        let mut stats = self.execute_inner(progress, |row| {
+            if rows == outer.take { return Ok(()); }
+            if let Some((slot, test)) = &outer.filter {
+                if !test.accepts_cell(row.get(*slot).ok_or("missing subquery output")?)? { return Ok(()); }
+            }
+            if skip != 0 { skip -= 1; return Ok(()); }
+            if !outer.count { emit(&outer.project(row, &mut Vec::new())?)?; }
+            rows = rows.checked_add(1).ok_or("subquery count overflow")?;
+            Ok(())
         })?;
         // Count emitted rows, including the single row of an inner COUNT on
         // empty input. Scan statistics can count a different set of records.
-        if outer.count { emit(&[Cell::Integer(rows)])?; stats.matched = 1; }
+        stats.matched = rows;
+        if outer.count {
+            if rows > i64::MAX as usize { return Err("subquery count overflow"); }
+            emit(&[Cell::Integer(rows as i64)])?;
+            stats.matched = 1;
+        }
         Ok(stats)
     }
 

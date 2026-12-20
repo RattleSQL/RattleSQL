@@ -1,6 +1,6 @@
 // A single ordered key interval can drive a B-tree seek. Use the same
 // comparison for table rows, index separators and index leaves.
-use crate::record::{Value, position};
+use crate::record::{Cell, Value, position};
 
 pub enum Test {
     Span(i64, i64),
@@ -53,6 +53,43 @@ impl Test {
         }
     }
 
+    fn bytes_match(value: &Cell<'_>, wanted: &Value) -> bool {
+        match (value, wanted) {
+            (Cell::Text(a), Value::Text(b)) => *a == b.as_str(),
+            (Cell::Blob(a), Value::Blob(b)) => *a == b.as_slice(),
+            _ => false,
+        }
+    }
+
+    // An outer WHERE sees the value returned by the inner SELECT, after
+    // projection and REAL affinity. Test byte equality without copying it.
+    pub fn accepts_cell(&self, value: &Cell<'_>) -> crate::Check<bool> {
+        match self {
+            Test::Missing => return Ok(matches!(value, Cell::Null)),
+            Test::Present => return Ok(!matches!(value, Cell::Null)),
+            Test::Bytes(wanted) => return Ok(Self::bytes_match(value, wanted)),
+            Test::List(items, negate) if matches!(value, Cell::Text(_) | Cell::Blob(_)) => {
+                let mut unknown = false;
+                for item in items {
+                    if matches!(item, Value::Null) { unknown = true; }
+                    else if Self::bytes_match(value, item) { return Ok(!*negate); }
+                }
+                return Ok(*negate && !unknown);
+            }
+            Test::Like(pattern, negated) => {
+                if let Cell::Text(s) = value { return Ok(like(pattern, s)? != *negated); }
+            }
+            _ => {}
+        }
+        self.accepts(&match value {
+            Cell::Null => Value::Null,
+            Cell::Integer(n) => Value::Integer(*n),
+            Cell::Real(n) => Value::Real(*n),
+            Cell::Text(s) => Value::Text(s.to_string()),
+            Cell::Blob(b) => Value::Blob(b.to_vec()),
+        })
+    }
+
     pub fn accepts(&self, value: &Value) -> crate::Check<bool> {
         if let Test::Exists(keys, negated) = self {
             // An equality with NULL cannot witness a match. NOT EXISTS
@@ -98,11 +135,7 @@ impl Test {
 
     fn comparison(&self, value: &Value) -> bool {
         if let Test::Bytes(wanted) = self {
-            return match (value, wanted) {
-                (Value::Text(a), Value::Text(b)) => a.as_str() == b.as_str(),
-                (Value::Blob(a), Value::Blob(b)) => a.as_slice() == b.as_slice(),
-                _ => false,
-            };
+            return Self::bytes_match(&value.cell(), wanted);
         }
         if let Test::Different(n) = self {
             return !matches!(value, Value::Null) && position(value, *n, *n) != 0;

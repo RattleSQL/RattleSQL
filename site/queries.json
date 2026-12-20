@@ -282,6 +282,8 @@
       "matches": {
         "subquery-inner-filter": 4,
         "subquery-inner-filter-cte": 14,
+        "subquery-outer-filter": 25,
+        "subquery-outer-filter-cte": 35,
         "subquery-without-alias": 46,
         "subquery-without-alias-cte": 56,
         "subquery-no-alias-on-col": 67,
@@ -294,6 +296,8 @@
         "subquery-select-table-star-cte": 133,
         "subquery-orderby-limit": 169,
         "subquery-orderby-limit-cte": 184,
+        "subquery-containing-join": 506,
+        "subquery-containing-join-cte": 519,
         "subquery-count-distinct-age": 543,
         "subquery-count-distinct": 551,
         "subquery-count-all": 562

@@ -3,12 +3,17 @@
 use crate::{Cell, Check, Row, Value};
 use crate::function::Calculation;
 use crate::group::Kind;
+use crate::filter::Test;
+use crate::tree::Bounds;
 use crate::sql::{self, Item, Plan, Prepared, PrepareError};
 use crate::token::Tokens;
 
 pub struct Outer {
     pub names: Vec<String>,
     pub count: bool,
+    pub filter: Option<(usize, Test)>,
+    pub skip: usize,
+    pub take: usize,
     slots: Vec<usize>,
     calculations: Vec<(usize, Calculation)>,
 }
@@ -32,17 +37,19 @@ impl Outer {
 
 // Use the tokenizer so that quoted parentheses and question marks remain
 // data. Reject statement terminators inside the subquery.
-fn body<'a>(t: &mut Tokens<'a>) -> Check<&'a str> {
+fn body<'a>(t: &mut Tokens<'a>) -> Check<(&'a str, usize)> {
     t.expect("(")?;
     let start = t.rest;
     let mut depth = 0;
+    let mut count = 0;
     loop {
         let end = start.len() - t.rest.len();
         match t.next()? {
             ";" => return Err("unexpected semicolon in subquery"),
+            "?" => count += 1,
             "(" => depth += 1,
             ")" => {
-                if depth == 0 { return Ok(&start[..end]); }
+                if depth == 0 { return Ok((&start[..end], count)); }
                 depth -= 1;
             }
             _ => {}
@@ -62,7 +69,7 @@ fn outputs(t: &mut Tokens<'_>) -> Check<Vec<(Item, Option<Calculation>)>> {
     Ok(items)
 }
 
-fn bind(items: Vec<(Item, Option<Calculation>)>, source: Option<String>, inner: &[String]) -> Check<Outer> {
+fn bind(items: Vec<(Item, Option<Calculation>)>, source: &Option<String>, inner: &[String]) -> Check<Outer> {
     if inner.len() > 64 { return Err("at most 64 subquery columns"); }
     for i in 0..inner.len() {
         for name in &inner[..i] {
@@ -76,7 +83,7 @@ fn bind(items: Vec<(Item, Option<Calculation>)>, source: Option<String>, inner: 
     let width = items.len();
     for (Item { kind, field, label, expression, .. }, calc) in items {
         if let Some(owner) = field.owner {
-            let Some(alias) = &source else { return Err("unknown subquery qualifier"); };
+            let Some(alias) = source else { return Err("unknown subquery qualifier"); };
             if !owner.eq_ignore_ascii_case(alias) { return Err("unknown subquery qualifier"); }
         }
         if matches!(kind, Kind::All) && width == 1 {
@@ -105,12 +112,22 @@ fn bind(items: Vec<(Item, Option<Calculation>)>, source: Option<String>, inner: 
         }
         if names.len() > 64 { return Err("at most 64 outer columns"); }
     }
-    Ok(Outer { names, slots, count, calculations })
+    Ok(Outer { names, slots, count, calculations, filter: None, skip: 0, take: usize::MAX })
+}
+
+// Combine unfiltered windows in execution order. An outer OFFSET
+// consumes at most the remaining inner LIMIT. No row buffer is needed.
+fn combine(skip: &mut usize, take: &mut usize, outer: &mut Outer) {
+    let extra = outer.skip.min(*take);
+    *skip = skip.saturating_add(extra);
+    *take = (*take - extra).min(outer.take);
+    outer.skip = 0;
+    outer.take = usize::MAX;
 }
 
 pub fn prepare(schema: &[Row], query: &str, params: &[Cell<'_>]) -> Prepared<(Plan, Option<Outer>)> {
     let mut t = Tokens { rest: query };
-    let (sql, items, source) = if t.eat("with") {
+    let ((sql, inner_params), items, source) = if t.eat("with") {
         let name = t.name()?;
         // A CTE shadows physical sources of the same name. Don't let the
         // independent inner parser accidentally read one as a base table.
@@ -134,14 +151,45 @@ pub fn prepare(schema: &[Row], query: &str, params: &[Cell<'_>]) -> Prepared<(Pl
                 }
             }
         }
-        if !derived { return Ok((sql::parse(schema, query, params, false)?, None)); }
+        if !derived { return Ok((sql::parse(schema, query, params, None)?, None)); }
         let items = outputs(&mut t)?;
         let sql = body(&mut t)?;
         (sql, items, sql::alias(&mut t, true)?)
     };
-    t.end()?;
-    // No recursion through prepare. Only the inner SELECT may have parameters.
-    let plan = sql::parse(schema, sql, params, true)?;
-    let outer = bind(items, source, &plan.column_names)?;
+    // The tokenizer counted placeholders in the inner SELECT, ignoring
+    // literal question marks. Outer projections cannot bind parameters.
+    let prefix = params.get(..inner_params).ok_or(PrepareError::Bind("missing parameter"))?;
+    let mut types = Vec::new();
+    let mut plan = sql::parse(schema, sql, prefix, Some(&mut types))?;
+    let names = &plan.column_names;
+    let mut outer = bind(items, &source, names)?;
+    let mut next = inner_params;
+    let booleans = !names.iter().any(|s| s.eq_ignore_ascii_case("true") || s.eq_ignore_ascii_case("false"));
+    if t.eat("where") {
+        if t.eat("null") { return Err(PrepareError::Sql("expected a subquery column")); }
+        let mut column = t.name()?;
+        if t.eat(".") {
+            let Some(alias) = &source else { return Err(PrepareError::Sql("unknown subquery qualifier")); };
+            if !alias.eq_ignore_ascii_case(&column) { return Err(PrepareError::Sql("unknown subquery qualifier")); }
+            column = t.name()?;
+        }
+        let slot = names.iter().position(|s| s.eq_ignore_ascii_case(&column)).ok_or("unknown subquery column")?;
+        let domain = types.get(slot).ok_or("missing subquery comparison type")?;
+        outer.filter = Some((slot, sql::condition(&mut t, domain, params, &mut next, booleans)?));
+    }
+    let mut page = Bounds::all();
+    page.count_only = outer.count;
+    sql::finish(&mut t, params, &mut next, &mut page, booleans)?;
+    outer.skip = page.offset;
+    outer.take = page.limit;
+    if outer.filter.is_none() && !outer.count && outer.take != 0 {
+        if let Some(groups) = &mut plan.groups {
+            combine(&mut groups.order.skip, &mut groups.order.take, &mut outer);
+        } else if let Some(sort) = &mut plan.sort {
+            combine(&mut sort.skip, &mut sort.take, &mut outer);
+        } else if !plan.bounds.count_only && plan.constants.is_none() {
+            combine(&mut plan.bounds.offset, &mut plan.bounds.limit, &mut outer);
+        }
+    }
     Ok((plan, Some(outer)))
 }

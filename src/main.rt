@@ -45,7 +45,7 @@ SELECT [DISTINCT] * | columns FROM table [AS alias] [INDEXED BY name | NOT INDEX
 Project a numeric column with +, -, *, / or % and a constant. LIMIT accepts integer expressions.
 Use upper, lower, length, typeof or concat on one column. Concat also takes literal text.
 Without FROM, SELECT evaluates constant expressions including CASE, COALESCE and IFNULL.
-Project columns or count(*) from one FROM (SELECT ...) source or nonrecursive WITH clause.
+Read columns or count(*) from one FROM (SELECT ...) or WITH source with a filter and LIMIT.
 Join two tables with ON a.key=b.key or USING(key). Match INTEGER, BINARY text or BLOB keys.
 An equality between declared rowid aliases accepts one integer offset, as in x.id=y.id+1.
 INNER, LEFT and CROSS joins allow up to 65536 candidate pairs.

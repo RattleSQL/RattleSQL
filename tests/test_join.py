@@ -297,9 +297,52 @@ class JoinTests(DatabaseCase):
         self.cli(sql, "1", error=True)
         self.cli(sql, "1", "2", "3", error=True)
 
+    def test_outer_filter_and_limits(self):
+        for inner, test in (
+            ("SELECT id,title FROM a ORDER BY id DESC LIMIT 3", "q.title='b'"),
+            ("SELECT id,title FROM a ORDER BY id LIMIT 2", "q.title='b'"),
+            ("SELECT id,title FROM a ORDER BY title LIMIT 4", "title LIKE 'm%'"),
+            ("SELECT id,num FROM a ORDER BY num,id", "num>=2"),
+            ("SELECT id,num FROM a ORDER BY id", "num IS NULL"),
+            ("SELECT k,count(*) AS n FROM b GROUP BY k ORDER BY n,k", "n>1"),
+            ("SELECT count(*) AS n FROM a WHERE id=0", "n=0"),
+            ("SELECT DISTINCT k FROM b ORDER BY k", "q.k IN (1,5,NULL)"),
+            ("SELECT name,id FROM b ORDER BY id DESC", "id BETWEEN 1 AND 9"),
+            ("SELECT concat(title, '!!!') AS loud FROM a ORDER BY id", "q.loud='b!!!'"),
+            ("SELECT a.title,b.name FROM a LEFT JOIN b ON a.id=b.k ORDER BY a.id,b.id", "name IS NOT NULL"),
+            ("SELECT 'x' AS tag, 4 AS n", "q.tag='x'"),
+        ):
+            for projection in ("q.*", "count(*)"):
+                for tail in ("", " LIMIT 0", " LIMIT 1", " LIMIT 2 OFFSET 1", " LIMIT 1,2"):
+                    self.compare(f"SELECT {projection} FROM ({inner}) q WHERE {test}{tail}",
+                                 f"WITH q AS ({inner}) SELECT {projection} FROM q WHERE {test}{tail}")
+        sql = ("WITH q AS (SELECT id,title AS [why?] FROM a WHERE id>=? ORDER BY id LIMIT ?) "
+               "SELECT id FROM q WHERE q.[why?]<>? LIMIT ? OFFSET ?")
+        self.assertEqual(self.cli(sql, "1", "3", "text:b", "2", "1"), "[6]\n")
+        self.cli(sql, "1", "3", "text:b", "2", error=True)
+        self.cli(sql, "1", "3", "text:b", "2", "1", "3", error=True)
+        self.create("""CREATE TABLE t(k INTEGER, s TEXT COLLATE NOCASE);
+                       INSERT INTO t VALUES(1,'x'),(2,'X');""")
+        self.cli("SELECT k FROM (SELECT * FROM t) WHERE s='X'", error=True)
+        self.compare("SELECT k FROM (SELECT k,upper(s) AS label FROM t ORDER BY k) WHERE label='X'")
+
+    def test_outer_pagination(self):
+        for inner in ("SELECT * FROM a ORDER BY id DESC LIMIT 3 OFFSET 1", "SELECT id FROM a ORDER BY title",
+                      "SELECT DISTINCT k FROM b ORDER BY k", "SELECT count(*) AS n FROM b",
+                      "SELECT k,count(*) AS n FROM b GROUP BY k ORDER BY k",
+                      "SELECT a.id,b.name FROM a JOIN b ON a.id=b.k ORDER BY b.id",
+                      "SELECT 1 AS n", "SELECT 1 AS n WHERE 0"):
+            for tail in ("LIMIT 0", "LIMIT 2", "LIMIT 1 OFFSET 1", "LIMIT 2,3", "LIMIT 9 OFFSET 9223372036854775807"):
+                self.compare(f"SELECT * FROM ({inner}) {tail}", f"WITH q AS ({inner}) SELECT count(*) FROM q {tail}")
+
     def test_derived_rejections(self):
         for sql in ("SELECT * FROM (SELECT id FROM a;)",
-                    "SELECT * FROM (SELECT title FROM a) q WHERE q.title='b'",
+                    "SELECT * FROM (SELECT title FROM a) q WHERE a.title='b'",
+                    "SELECT * FROM (SELECT title FROM a) q WHERE q.missing='b'",
+                    "SELECT * FROM (SELECT title FROM a) q WHERE q.title=1",
+                    "SELECT * FROM (SELECT title FROM a) q WHERE title='b' OR title='max'",
+                    "SELECT * FROM (SELECT id FROM a) q LIMIT -1",
+                    "SELECT * FROM (SELECT id FROM a) q WHERE id=1 ORDER BY id",
                     "SELECT * FROM (SELECT id FROM a) ORDER BY id",
                     "SELECT q.id FROM (SELECT id FROM a)",
                     "SELECT q.title FROM (SELECT id FROM a) q",

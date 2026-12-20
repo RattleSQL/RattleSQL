@@ -28,6 +28,7 @@ class Progress(unittest.TestCase):
                                 ("SELECT x.id FROM samples x WHERE EXISTS (SELECT 1 FROM samples y "
                                  "WHERE y.id=x.id)", []),
                                 ("WITH q AS (SELECT id FROM samples) SELECT count(*) FROM q", []),
+                                ("WITH q AS (SELECT id,s FROM samples) SELECT id FROM q WHERE s=? LIMIT 1", ["never"]),
                                 ("SELECT s, count(*) FROM samples GROUP BY s LIMIT 1", []),
                                 ("SELECT id FROM samples ORDER BY s DESC, id LIMIT 1", [])]:
                 events = []
@@ -44,6 +45,21 @@ class Progress(unittest.TestCase):
             self.assertEqual(rows, [(513,)])
             self.assertTrue(visit(source, COUNT + " LIMIT 0", self.fail, on_progress=self.fail))
         self.assertEqual(self.path.read_bytes(), self.image)
+
+    def test_outer_page_window(self):
+        for visit, source in [(rattlesql.visit, self.path), (rattlesql.visit_image, self.image)]:
+            inner = "SELECT id FROM samples ORDER BY id LIMIT 20 OFFSET 3"
+            expected = []
+            rows = []
+            self.assertTrue(visit(source, "SELECT id FROM samples ORDER BY id LIMIT 2 OFFSET 5", rows.append,
+                                  on_progress=expected.append, every=1))
+            actual = []
+            page = []
+            self.assertTrue(visit(source, f"SELECT * FROM ({inner}) LIMIT 2 OFFSET 2", page.append,
+                                  on_progress=actual.append, every=1))
+            self.assertEqual((page, actual), (rows, expected))
+            self.assertTrue(visit(source, f"SELECT * FROM ({inner}) LIMIT 0", self.fail,
+                                  on_progress=self.fail, every=1))
 
     def test_join_progress_spans_both_trees(self):
         # The first side seeks one row. Visit numbering continues across the

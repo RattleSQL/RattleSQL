@@ -106,6 +106,18 @@ WHERE NOT EXISTS (
 ]
 
 
+# Keep outer windows after inner ordering, grouping and filtering.
+DERIVED = [
+    ("large albums", "WITH sizes AS (SELECT AlbumId,count(*) AS tracks FROM Track "
+     "GROUP BY AlbumId ORDER BY AlbumId) SELECT AlbumId,tracks FROM sizes WHERE tracks>=? LIMIT ? OFFSET ?",
+     [20, 5, 1], (5, 58, 3503)),
+    ("early titles", "SELECT TrackId,Name FROM (SELECT TrackId,Name FROM Track ORDER BY TrackId LIMIT ?) q "
+     "WHERE q.Name LIKE ? LIMIT ?", [100, "B%", 4], (4, 3, 100)),
+    ("nested page", "SELECT * FROM (SELECT TrackId,Name FROM Track ORDER BY TrackId LIMIT ? OFFSET ?) q "
+     "LIMIT ? OFFSET ?", [100, 10, 4, 3], (4, 2, 17)),
+]
+
+
 def run(app, env):
     path = corpus.chinook()
     before = corpus.fingerprint(path)
@@ -171,6 +183,11 @@ def run(app, env):
             if not answer or answer["rows"] != [[count]] or cost != {"rows": 1, "pages": 116, "decoded": 7006}:
                 raise ValueError(f"correlated {op} changed: {answer}, {cost}")
             print(f"album and genre · {op} · {count} tracks · {cost}", flush=True)
+        for name, sql, params, expected in DERIVED:
+            answer, cost = measure(app, env, node, db, path, image, sql, params)
+            if not answer or (cost["rows"], cost["pages"], cost["decoded"]) != expected:
+                raise ValueError(f"derived request changed for {name}: {answer}, {cost}")
+            print(f"derived · {name} · {cost} · first {answer['rows'][0]}", flush=True)
         if sqlite3.sqlite_version_info >= (3, 44):
             for name, sql, params in TRACKLISTS:
                 answer, actual = measure(app, env, node, db, path, image, sql, params)

@@ -4,10 +4,10 @@
 The [corpus](corpus.md) exercises seven supported patterns on 13 tables. Here the SQL varies
 and the data stays fixed. Neither test estimates how many applications will run.
 
-On the [development branch](https://rattlesql.dev/coverage.html) 254 of 358 statements
-match SQLite 3.53.1. Of those, 252 match in order and two return the same rows in
-a different order. The other 104 are refused. The sample includes constant expressions.
-The reader matches 49 of 52 SELECT cases, 93 of 103 WHERE cases, 27 of 47 joins and 17 of 46 subqueries.
+On the [development branch](https://rattlesql.dev/coverage.html) 258 of 358 statements
+match SQLite 3.53.1. Of those, 256 match in order and two return the same rows in
+a different order. The other 100 are refused. The sample includes constant expressions.
+The reader matches 49 of 52 SELECT cases, 93 of 103 WHERE cases, 27 of 47 joins and 21 of 46 subqueries.
 A separate [test](../tests/test_constants.py) compares 3,600 nested expressions, including
 both forms of CASE, COALESCE and IFNULL. It checks the type as well as the value of each result.
 The [subqueries](cli.md#reading-a-query-result-on-main) include counting distinct ages and
@@ -138,6 +138,21 @@ both counts. Each query visits 116 data pages and decodes 7,006 records in two p
 `make catalogue` checks both queries against SQLite 3.53.1 through the checked CLI, Python and Node.
 They sit outside the original 16. A separate [Turso example](../third_party/turso/in-correlated-subquery.sql)
 checks that a member in one group cannot produce a match in another.
+
+### Filtering a query result
+
+Three more Chinook [requests](../tools/catalogue.py) run under `make catalogue`.
+The checked CLI, Python and Node matched SQLite 3.53.1, including column names in both drivers.
+These requests are separate from the original 16. Page counts exclude the schema.
+
+| Request | Rows | Data page visits | Records decoded |
+| --- | ---: | ---: | ---: |
+| Five [large albums](cli.md#reading-a-query-result-on-main) after the first | 5 | 58 | 3,503 |
+| First four titles starting with B among the first 100 tracks | 4 | 3 | 100 |
+| Four tracks after skipping ten inside and three outside | 4 | 2 | 17 |
+
+The nested page combines both offsets. The filtered request returns IDs 2, 12, 18 and 31
+but still reads all 100 inner rows.
 
 ## Issue tracking and airport searches
 
