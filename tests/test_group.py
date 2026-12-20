@@ -85,6 +85,17 @@ class GroupTests(DatabaseCase):
             self.create("CREATE TABLE t(g INTEGER,n INTEGER,id INTEGER PRIMARY KEY)" + layout, 512, rows)
             self.compare(*queries)
 
+    def test_aggregate_comparisons(self):
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,x INTEGER)", rows=[(1, 3),(2, None),(3, 1),(4, 3)])
+        for op in ("=", "==", "!=", "<>", ">", ">=", "<", "<="):
+            self.compare(f"SELECT x,count(*){op}1 AS flag FROM t GROUP BY x ORDER BY flag,x",
+                         f"SELECT sum(x){op}3,avg(x){op}2,count(x){op}0 FROM t",
+                         f"SELECT sum(x){op}1,avg(x){op}1 FROM t WHERE id=2",
+                         f"SELECT count(1){op}5 FROM t WHERE id=0")
+        self.compare("SELECT DISTINCT count(x)>0 FROM t GROUP BY x ORDER BY 1",
+                     "SELECT avg(x)>2 AS a FROM t HAVING a=1")
+        self.cli("SELECT count(*)>? FROM t", "text:2", error=True)
+
     def test_math_limits(self):
         self.create("""CREATE TABLE t(id INTEGER PRIMARY KEY, x INTEGER, y TEXT);
                        INSERT INTO t VALUES(1,9223372036854775807,'a'),(2,1,'b');""")

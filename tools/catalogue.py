@@ -106,6 +106,14 @@ WHERE NOT EXISTS (
 ]
 
 
+ALIASES = [
+    ("tracks per genre", "SELECT GenreId AS genre,count(1) AS tracks FROM Track WHERE genre IN (1,2,3,4) "
+     "GROUP BY genre HAVING tracks>=? ORDER BY tracks DESC,genre", [100], (4, 58, 3503)),
+    ("no composer credits", "SELECT AlbumId AS album,count(Composer)>0 AS credited FROM Track WHERE album>=? "
+     "GROUP BY album HAVING credited=0 ORDER BY album LIMIT ?", [1, 4], (4, 58, 3503)),
+]
+
+
 AGGREGATES = [
     ("long albums", "SELECT AlbumId,sum(Milliseconds)/60000 AS minutes FROM Track GROUP BY AlbumId "
      "HAVING sum(Milliseconds)/60000>=? ORDER BY minutes DESC,AlbumId LIMIT ?", [90, 3], (3, 58, 3503)),
@@ -236,7 +244,8 @@ def run(app, env):
             print(f"outer join · {clause} · {artists} artists · 11 albums · {cost}", flush=True)
         if {"plans": plans, "hits": dots} != json.loads((ROOT / "site/artists.json").read_text()):
             raise ValueError("review the self-titled albums in site/artists.json")
-        for group, queries in (("columns", COLUMN_FILTERS), ("derived", DERIVED), ("arithmetic", AGGREGATES)):
+        for group, queries in (("columns", COLUMN_FILTERS), ("derived", DERIVED),
+                               ("arithmetic", AGGREGATES), ("aliases", ALIASES)):
             for name, sql, params, expected in queries:
                 answer, cost = measure(app, env, node, db, path, image, sql, params)
                 if not answer or (cost["rows"], cost["pages"], cost["decoded"]) != expected:

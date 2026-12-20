@@ -332,10 +332,15 @@ pub struct Calculation {
     rhs: Value,
 }
 
-pub fn calculation(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) -> Prepared<Option<Calculation>> {
+pub fn calculation(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize,
+                   comparison: bool) -> Prepared<Option<Calculation>> {
     let saved = t.rest;
     let Ok(op) = t.next() else { return Ok(None); };
-    if !matches!(op, "+" | "-" | "*" | "/" | "%") { t.rest = saved; return Ok(None); }
+    if !matches!(op, "+" | "-" | "*" | "/" | "%")
+        && !(comparison && crate::filter::ComparisonOp::parse(op).is_some()) {
+        t.rest = saved;
+        return Ok(None);
+    }
     let before = *next;
     let rhs = primary(t, params, next, false, 0, true)?;
     if matches!(rhs, Value::Text(_) | Value::Blob(_)) {

@@ -204,16 +204,16 @@ impl Groups {
             for i in 0..slots.len() {
                 fields.push(aggregate(rows, &sorted[start..end], &self.kinds[i], slots[i], real, &mut room)?);
             }
+            // A HAVING alias sees its computed value. Explicit aggregate
+            // references use raw operands in separate slots.
+            calculate(&mut fields, expressions)?;
             // HAVING filters completed groups before DISTINCT and pagination.
             let include = match &self.having {
                 Some((i, Some(op), test)) => test.accepts(&op.value(&fields[*i].cell())?)?,
                 Some((i, None, test)) => test.accepts(&fields[*i])?,
                 None => true,
             };
-            if include {
-                calculate(&mut fields, expressions)?;
-                result.push(Row { id: 0, fields }, slots.len())?;
-            }
+            if include { result.push(Row { id: 0, fields }, slots.len())?; }
             if end == sorted.len() { break; }
             start = end;
         }

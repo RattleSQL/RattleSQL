@@ -14,6 +14,9 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
 - Record projected names from the logical schema before remapping slots for an index or WITHOUT ROWID.
   Validate every qualifier against the visible table alias. An AS label can change ORDER BY resolution,
   but a qualified key must always refer to a source column. Check both cases against SQLite.
+  Bind SELECT outputs before exposing their labels to filters. For WHERE, GROUP BY and HAVING, source
+  names win and an ambiguous source stays ambiguous. ORDER BY prefers the first matching output.
+  Check both rules with duplicate labels and hidden rowids in `tests/test_predicates.py`.
   Keep the original COUNT expression spelling. Use [column tests](../bindings/test_columns.py)
   and `make bindings-corpus` to compare names even when a statement emits no rows.
 - A [derived source](derived.rt) exposes the written name of an explicit column, including a rowid synonym.

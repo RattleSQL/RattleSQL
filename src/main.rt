@@ -59,6 +59,7 @@ Combine table filters with NOT, AND, OR and parentheses. Quote text with single 
 Use IN or NOT IN with up to 64 values or a single integer SELECT (up to 65536 rows).
 IN and EXISTS subqueries accept one equality to a qualified outer integer key, also with NOT.
 Qualify columns with the table or its alias. Use AS for result names.
+WHERE and GROUP BY accept aliases of columns. HAVING accepts numeric aggregate aliases.
 Order by up to eight BINARY keys or output positions. Rowid and eligible index plans stream.
 Buffered sorts allow 65536 rows, 1048576 fields and 16 MiB of text and BLOBs.
 WHERE accepts INTEGER, REAL and untyped columns. A covering index can order by

@@ -70,6 +70,12 @@ fn reference(t: &mut Tokens<'_>, star: bool) -> Check<Reference> {
     Ok(Reference { owner: Some(second), column: Some(t.name()?) })
 }
 
+struct Label {
+    name: String,
+    output: usize,
+    source: Option<usize>, // Only a bare column can be read before grouping.
+}
+
 // A join stores both source records in declaration order. An INTEGER
 // PRIMARY KEY is restored into its declared slot before evaluating WHERE.
 struct Scope {
@@ -77,9 +83,20 @@ struct Scope {
     right: Option<(String, usize)>,
     merged: Option<usize>,
     booleans: bool, // TRUE and FALSE are not output aliases in scope
+    labels: Vec<Label>,
 }
 
 impl Scope {
+    // A WHERE, GROUP BY or HAVING alias is a fallback. Never use one
+    // to resolve an ambiguous source or replace a hidden rowid.
+    fn fallback(&self, table: &Table, name: &str) -> Option<&Label> {
+        if name.eq_ignore_ascii_case("rowid") || name.eq_ignore_ascii_case("_rowid_")
+            || name.eq_ignore_ascii_case("oid") || self.labels.is_empty() { return None; }
+        let label = self.labels.iter().find(|a| a.name.eq_ignore_ascii_case(name))?;
+        if table.cols.iter().any(|col| col.name.eq_ignore_ascii_case(name)) { return None; }
+        Some(label)
+    }
+
     fn slot(&self, table: &Table, owner: &Option<String>, name: &str) -> Check<usize> {
         let Some((right, split)) = &self.right else { return resolve(table, name); };
         let mut found = None;
@@ -131,11 +148,11 @@ fn join_offset(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) -> Pre
 fn offset_keys(t: &mut Tokens<'_>, table: &Table, scope: &Scope, split: usize,
                params: &[Cell<'_>], next: &mut usize) -> Prepared<Option<crate::join::Keys>> {
     let mut probe = Tokens { rest: t.rest };
-    let Ok(first) = key_slot(&mut probe, table, scope, &[]) else { return Ok(None); };
+    let Ok(first) = key_slot(&mut probe, table, scope, KeyUse::Input) else { return Ok(None); };
     let mut at = *next;
     let before = join_offset(&mut probe, params, &mut at)?;
     if !probe.eat("==") && !probe.eat("=") { return Ok(None); }
-    let Ok(second) = key_slot(&mut probe, table, scope, &[]) else { return Ok(None); };
+    let Ok(second) = key_slot(&mut probe, table, scope, KeyUse::Input) else { return Ok(None); };
     let after = join_offset(&mut probe, params, &mut at)?;
     if before.is_some() && after.is_some() {
         return Err(PrepareError::Sql("only one JOIN offset is supported"));
@@ -294,16 +311,21 @@ pub fn alias(t: &mut Tokens<'_>, implicit: bool) -> Check<Option<String>> {
     Ok(None)
 }
 
-fn key_slot(t: &mut Tokens<'_>, table: &Table, visible: &Scope,
-            aliases: &[(String, Option<usize>)]) -> Check<usize> {
+enum KeyUse { Input, Order, CountOrder }
+
+fn key_slot(t: &mut Tokens<'_>, table: &Table, visible: &Scope, usage: KeyUse) -> Check<usize> {
     let field = reference(t, false)?;
     validate_owner(&field, visible)?;
     let name = field.column.ok_or("expected column")?;
     if field.owner.is_none() {
-        for (alias, slot) in aliases {
-            if name.eq_ignore_ascii_case(alias) {
-                return slot.ok_or("ordering by a computed output is unsupported");
-            }
+        let label = match usage {
+            KeyUse::Input => visible.fallback(table, &name),
+            _ => visible.labels.iter().find(|a| a.name.eq_ignore_ascii_case(&name)),
+        };
+        if let Some(alias) = label {
+            // A scalar count returns at most one row and needs no sort key.
+            if matches!(usage, KeyUse::CountOrder) { return Ok(table.cols.len()); }
+            return alias.source.ok_or("expected a source column");
         }
     }
     visible.slot(table, &field.owner, &name)
@@ -397,12 +419,12 @@ fn comparison_field(table: &Table, key: usize) -> Check<(Field, bool, bool)> {
 
 fn predicate(t: &mut Tokens<'_>, table: &Table, visible: &Scope, params: &[Cell<'_>],
              next: &mut usize) -> Prepared<Step> {
-    let key = key_slot(t, table, visible, &[])?;
+    let key = key_slot(t, table, visible, KeyUse::Input)?;
     let booleans = visible.booleans && unshadowed(table);
     let mut probe = Tokens { rest: t.rest };
     if let Some(op) = ComparisonOp::parse(probe.next()?) {
         if !scalar::starts(&probe, booleans) {
-            let other = key_slot(&mut probe, table, visible, &[])?;
+            let other = key_slot(&mut probe, table, visible, KeyUse::Input)?;
             let (a, numeric, text) = comparison_field(table, key)?;
             let (b, rhs_numeric, rhs_text) = comparison_field(table, other)?;
             if numeric != rhs_numeric || text != rhs_text {
@@ -814,6 +836,13 @@ fn group_field(t: &mut Tokens<'_>, table: &Table, visible: &Scope, names: &[Stri
     if label.is_some() { return Err("unexpected group expression alias"); }
     validate_owner(&field, visible)?;
     if having && !kind.numeric() {
+        if matches!(kind, Kind::Key) && field.owner.is_none() {
+            if let Some(name) = &field.column {
+                if let Some(alias) = visible.fallback(table, name) {
+                    if kinds[alias.output].numeric() { return Ok(alias.output); }
+                }
+            }
+        }
         return Err("HAVING requires COUNT, SUM or AVG");
     }
     let key = if let Some(name) = field.column {
@@ -1010,7 +1039,7 @@ fn exists_query(t: &mut Tokens<'_>, schema: &[Row], outer: &Table, visible: &Sco
     if source.eq_ignore_ascii_case(&visible.left) {
         return Err(PrepareError::Sql("EXISTS needs distinct source names"));
     }
-    let scope = Scope { left: source, right: None, merged: None, booleans: visible.booleans };
+    let scope = Scope { left: source, right: None, merged: None, booleans: visible.booleans, labels: Vec::new() };
     // Resolve the output, but never load it just to check for a row.
     if let Some(field) = projection {
         validate_owner(&field, &scope)?;
@@ -1067,7 +1096,7 @@ fn membership_query(t: &mut Tokens<'_>, schema: &[Row], outer: &Table, visible: 
     let table = columns(ddl)?;
     if table.leading.is_some() { return Err(PrepareError::Sql("expected rowid table in IN subquery")); }
     let source = match alias(t, true)? { Some(a) => a, None => name };
-    let scope = Scope { left: source, right: None, merged: None, booleans: visible.booleans };
+    let scope = Scope { left: source, right: None, merged: None, booleans: visible.booleans, labels: Vec::new() };
     let slot = integer_key(output, &table, &scope)?;
     let width = table.cols.len();
     let mut bounds = Bounds::all();
@@ -1196,7 +1225,9 @@ pub fn parse(schema: &[Row], query: &str, params: &[Cell<'_>], derived: Option<&
         let parens = t.eat("(");
         let (mut output, mut calc) = projection(&mut t)?;
         let pair = if output.kind.numeric() { aggregate_rhs(&mut t)? } else { None };
-        let op = if pair.is_none() { scalar::calculation(&mut t, params, &mut next)? } else { None };
+        let op = if pair.is_none() {
+            scalar::calculation(&mut t, params, &mut next, output.kind.numeric())?
+        } else { None };
         if pair.is_some() || op.is_some() {
             if calc.is_some() || output.label.is_some() || (!output.kind.numeric()
                 && (!matches!(output.kind, Kind::Key) || output.field.column.is_none())) {
@@ -1223,7 +1254,7 @@ pub fn parse(schema: &[Row], query: &str, params: &[Cell<'_>], derived: Option<&
         Some(name) => boolean_name(name),
         None => false,
     });
-    let mut scope = Scope { left, right: None, merged: None, booleans };
+    let mut scope = Scope { left, right: None, merged: None, booleans, labels: Vec::new() };
     let join = joined(&mut t, schema, &mut table, &mut scope, params, &mut next)?;
     let visible = &scope;
     let cols = &table.cols;
@@ -1250,6 +1281,9 @@ pub fn parse(schema: &[Row], query: &str, params: &[Cell<'_>], derived: Option<&
         validate_owner(&field, visible)?;
         if !matches!(kind, Kind::Key) {
             aggregates = true;
+            if let Some(name) = &label {
+                aliases.push(Label { name: name.to_string(), output: slots.len(), source: None });
+            }
             let slot = match field.column {
                 Some(column) => visible.slot(&table, &field.owner, &column)?,
                 None => cols.len(), // count(*) reads no record field
@@ -1279,10 +1313,10 @@ pub fn parse(schema: &[Row], query: &str, params: &[Cell<'_>], derived: Option<&
                 }
                 calculations.push((slots.len()-1, calc));
                 let name = match label { Some(name) => name, None => expression };
-                aliases.push((name.to_string(), None));
+                aliases.push(Label { name: name.to_string(), output: slots.len()-1, source: None });
                 column_names.push(name);
             } else if let Some(label) = label {
-                aliases.push((label.to_string(), Some(slot)));
+                aliases.push(Label { name: label.to_string(), output: slots.len()-1, source: Some(slot) });
                 column_names.push(label);
             } else if derived.is_some() {
                 // Like Turso ResultSetColumn::subquery_column_name, preserve
@@ -1307,7 +1341,7 @@ pub fn parse(schema: &[Row], query: &str, params: &[Cell<'_>], derived: Option<&
                 // An earlier star wins over a later AS with the same name.
                 let slot = if join.is_none() && cols[i].alias { cols.len() } else { i };
                 kinds.push(Kind::Key);
-                aliases.push((cols[i].name.to_string(), Some(slot)));
+                aliases.push(Label { name: cols[i].name.to_string(), output: slots.len(), source: Some(slot) });
                 slots.push(slot);
                 column_names.push(cols[i].name.to_string());
             }
@@ -1321,6 +1355,10 @@ pub fn parse(schema: &[Row], query: &str, params: &[Cell<'_>], derived: Option<&
             types.push(if computed { Domain { numeric: true, bytes: true } } else { domain(&table, slots[i]) });
         }
     }
+    // Bind the entire SELECT list first. Sibling expressions and the
+    // ON clause must not see these names as ordinary input columns.
+    scope.labels = aliases;
+    let visible = &scope;
     let mut bounds = Bounds::all();
     let mut equality = false;
     let mut membership = None;
@@ -1350,7 +1388,7 @@ pub fn parse(schema: &[Row], query: &str, params: &[Cell<'_>], derived: Option<&
                 if !matches!(kinds[i], Kind::Key) { return Err(PrepareError::Sql("cannot group by aggregate")); }
                 slots[i]
             } else {
-                key_slot(&mut t, &table, visible, &[])?
+                key_slot(&mut t, &table, visible, KeyUse::Input)?
             };
             by.push((key, false));
             if !t.eat(",") { break; }
@@ -1368,7 +1406,7 @@ pub fn parse(schema: &[Row], query: &str, params: &[Cell<'_>], derived: Option<&
     let having = if t.eat("having") {
         if !explicit && !aggregates { return Err(PrepareError::Sql("HAVING requires grouping or aggregation")); }
         let key = group_field(&mut t, &table, visible, &column_names, &mut slots, &mut kinds, &math, true)?;
-        let calc = scalar::calculation(&mut t, params, &mut next)?;
+        let calc = scalar::calculation(&mut t, params, &mut next, false)?;
         let op = t.next()?;
         let n = integer(&mut t, params, &mut next)?;
         Some((key, calc, integer_test(op, n)?))
@@ -1390,7 +1428,7 @@ pub fn parse(schema: &[Row], query: &str, params: &[Cell<'_>], derived: Option<&
                 }
                 if count { cols.len() } else { slots[i] }
             } else {
-                key_slot(&mut t, &table, visible, &aliases)?
+                key_slot(&mut t, &table, visible, if count { KeyUse::CountOrder } else { KeyUse::Order })?
             };
             let desc = t.eat("desc");
             if !desc { t.eat("asc"); }

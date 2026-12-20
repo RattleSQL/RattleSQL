@@ -142,6 +142,21 @@ The alias hides the table name. Use `t.*` for all its columns. An explicit resul
 can supply an ORDER BY key when the original column supports that order. Quoted names
 keep embedded dots. Only the `main` database is available.
 
+A table filter or GROUP BY can use an unqualified alias for a source column.
+HAVING can refer to a numeric aggregate by its alias, including a calculated total.
+In these clauses a source column with the same name wins. ORDER BY prefers the
+output label. Qualify a source column to make that choice explicit.
+
+```sql
+SELECT GenreId AS genre, count(1) AS tracks
+FROM Track WHERE genre IN (1,2,3,4)
+GROUP BY genre HAVING tracks >= 100
+ORDER BY tracks DESC, genre;
+```
+
+Computed columns and aggregates cannot supply a WHERE value. Use a
+[derived table](#reading-a-query-result-on-main) to filter a calculated result.
+
 On main, `LIMIT 10 OFFSET 20` returns up to ten rows after the first twenty matches.
 `LIMIT 20, 10` means the same thing. Supply parameters in the order written. A negative
 offset skips nothing. Use an explicit ORDER BY to keep pages stable. Offset pagination
@@ -377,7 +392,8 @@ in one group. On empty input that query returns no rows.
 Use one of `+`, `-`, `*`, `/` or `%` between two counts, sums or averages.
 The right operand can also be a number, NULL or a parameter. Division of
 integers truncates toward zero. Division or remainder by zero returns NULL.
-Order by an alias or position to sort by the computed value.
+A comparison such as `count(Composer) > 0` returns 1 or 0. A comparison
+with NULL returns NULL. Order by an alias or position to sort by the computed value.
 
 ```sql
 SELECT GenreId, count(*) - count(Composer) AS missing

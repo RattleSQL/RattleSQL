@@ -47,10 +47,49 @@ class PredicateTests(DatabaseCase):
         self.cli("SELECT id FROM t INDEXED BY ki WHERE k=id", error=True)
         self.assertEqual(self.cli("SELECT id FROM t WHERE k=id AND id>=?", "0"), "[1]\n")
 
+    def test_alias_scopes(self):
+        rows = [(1, 3, 'a'), (2, 1, 'b'), (3, 2, 'c'), (4, 2, 'b'), (5, None, 'c')]
+        for extra in ("", " WITHOUT ROWID"):
+            self.create("CREATE TABLE t(id INTEGER PRIMARY KEY, k INTEGER, label TEXT)" + extra, 512, rows)
+            self.compare("SELECT k AS point,id FROM t WHERE PoInT>1 ORDER BY point,id",
+                         "SELECT k AS point,id FROM t WHERE id<point ORDER BY id",
+                         "SELECT id AS k,label FROM t WHERE k=2 ORDER BY k",
+                         "SELECT label AS [title.x] FROM t WHERE [title.x] IN ('a','b') ORDER BY id",
+                         "SELECT k AS x, id AS x FROM t WHERE x=2 ORDER BY id",
+                         "SELECT id AS x,k AS y FROM t WHERE x<y OR y IS NULL ORDER BY x",
+                         "SELECT k AS point,count(*) AS total FROM t WHERE point<3 GROUP BY point "
+                         "HAVING total>=1 ORDER BY total DESC,point",
+                         "SELECT k AS item,count(*)>1 AS repeated FROM t GROUP BY item ORDER BY repeated,item",
+                         "SELECT id AS k,count(*) FROM t GROUP BY id, k ORDER BY k",
+                         "SELECT k AS x,sum(id)*-1 AS amount FROM t GROUP BY x HAVING amount<-2 ORDER BY amount,x",
+                         "SELECT count(*) AS c FROM t HAVING c>0",
+                         "SELECT count(*) AS c FROM t ORDER BY c",
+                         "SELECT count(*)>0 AS [got rows] FROM t ORDER BY [got rows]",
+                         "SELECT count(*) AS c FROM t HAVING c>6",
+                         "SELECT count(*)-count(k) AS missing FROM t HAVING missing+1=2")
+            for expr in ("SELECT k AS x FROM t WHERE t.x=2", "SELECT k+1 AS x FROM t WHERE x=2",
+                         "SELECT count(*) AS k FROM t GROUP BY label HAVING k=2",
+                         "SELECT count(*) AS c FROM t WHERE c>0", "SELECT k AS a,a FROM t",
+                         "SELECT label AS x FROM t GROUP BY t.x", "SELECT count(*) AS c FROM t GROUP BY c",
+                         "SELECT sum(k) AS c FROM t HAVING t.c=1",
+                         "SELECT k+1 AS x,id AS x FROM t WHERE x=2"):
+                self.cli(expr, error=True)
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY, k INTEGER, label TEXT); CREATE INDEX ik ON t(k)", 512, rows)
+        self.compare("SELECT k AS rowid,id FROM t WHERE rowid=1 ORDER BY rowid",
+                     "SELECT k AS word,id FROM t INDEXED BY ik WHERE word=2 ORDER BY id",
+                     "SELECT k AS id,count(*) FROM t GROUP BY t.id,k ORDER BY t.id",
+                     "SELECT x.id AS i,y.id AS j FROM t x JOIN t y ON x.k=y.k WHERE i<j ORDER BY i,j")
+        self.cli("SELECT x.k AS id FROM t x JOIN t y ON x.k=y.k WHERE id=2", error=True)
+
+    def test_alias_keeps_pattern_type_guard(self):
+        self.create("CREATE TABLE t(s TEXT)", rows=[(b"a",)])
+        sql = "SELECT s AS word,count(*) FROM t WHERE word LIKE 'a%' GROUP BY word"
+        self.assertIn("stored text", self.cli(sql, error=True))
+
     def test_refuse_coercion(self):
         self.create("""CREATE TABLE t(k INTEGER,s TEXT,b BLOB,v,r REAL,c TEXT COLLATE NOCASE,
                                       n INTEGER COLLATE RTRIM,id INTEGER PRIMARY KEY)""")
         for expr in ("k=s", "s=b", "k=b", "v<r", "c=s", "s=c", "k=n", "n=id", "k=missing",
-                     "k=x.id", "k=k+", "k=", "k=(id)", "k=1+id", "k=alias", "k=id COLLATE NOCASE",
+                     "k=x.id", "k=k+", "k=", "k=(id)", "k=1+id", "k=t.alias", "k=id COLLATE NOCASE",
                      " AND ".join(["k=id"] * 65)):
             self.cli("SELECT k AS alias FROM t WHERE " + expr, error=True)

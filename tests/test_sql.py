@@ -454,9 +454,10 @@ class QueryTests(DatabaseCase):
         self.compare("SELECT id FROM t WHERE id BETWEEN true AND 2 ORDER BY id",
                      "SELECT id FROM t WHERE n BETWEEN FALSE AND true ORDER BY id",
                      "SELECT id FROM t WHERE n=TRUE OR id=false ORDER BY id",
-                     "SELECT id FROM t WHERE n!=FALSE ORDER BY id")
+                     "SELECT id FROM t WHERE n!=FALSE ORDER BY id",
+                     "SELECT n AS true FROM t WHERE id=true ORDER BY id")
         for query in ("SELECT n AS true FROM t WHERE id BETWEEN true AND 2",
-                      "SELECT n AS true FROM t WHERE id=true", "SELECT n AS false FROM t WHERE id IN (false)",
+                      "SELECT n AS false FROM t WHERE id IN (false)",
                       "SELECT n AS true FROM t WHERE true", "SELECT 1 AS false WHERE false",
                       "SELECT n AS true FROM (SELECT id,n FROM t) WHERE id=true",
                       "SELECT n AS true FROM t WHERE EXISTS(SELECT 1 FROM t x WHERE x.id=true)"):

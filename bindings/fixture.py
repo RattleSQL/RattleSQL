@@ -108,6 +108,16 @@ def parameter_cases(path):
                       ("SELECT x.id,count(y.id) FROM sample x LEFT JOIN sample y ON x.b=y.raw AND y.b<>? "
                        "GROUP BY x.id ORDER BY x.id", [b"a\0b"]),
                       ("SELECT count(*) FROM names x JOIN names y ON NOT x.label=y.label AND y.id>=?", [2]),
+                      ("SELECT n AS [Track.Id], raw FROM sample WHERE [track.id]>? ORDER BY [Track.Id]", [1]),
+                      ("SELECT id AS ident, s AS item FROM sample WHERE item=? ORDER BY ident", ["a\0b"]),
+                      ("SELECT k AS number FROM keyed WHERE number>=? ORDER BY number", [7]),
+                      ("SELECT id AS n FROM sample WHERE n>=? ORDER BY n DESC LIMIT ?", [2, 3]),
+                      ("SELECT s AS name, count(1) AS total FROM sample WHERE name IN (?,?) "
+                       "GROUP BY name HAVING total>=? ORDER BY total,name", ["a\0b", "é", 1]),
+                      ("SELECT label AS word, count(1)>? AS present FROM names WHERE word LIKE ? "
+                       "GROUP BY word HAVING present=? ORDER BY word", [0, "a%", 1]),
+                      ("SELECT count(*)>? AS present FROM names WHERE label=? ORDER BY present", [0, "Snow"]),
+                      ("SELECT count(*)-count(label) AS missing FROM names HAVING missing>=?", [1]),
                       ("SELECT count(*)-? AS remaining FROM sample WHERE n>=?", [3, 2]),
                       ("SELECT count()%?,sum(n)/count(*),avg(n)+? FROM sample WHERE n>=?", [3, 1, 8]),
                       ("SELECT sum(n)+count(*),count(*)-count(s),count(1)/? FROM sample WHERE id<?", [0, 7]),
@@ -199,6 +209,11 @@ def parameter_cases(path):
 
 
 REJECTED = [
+    ("SELECT id AS size FROM sample WHERE sample.size>?", [2]),
+    ("SELECT n+1 AS adjusted FROM sample WHERE adjusted=?", [2]),
+    ("SELECT count(*) AS total FROM sample WHERE total>?", [1]),
+    ("SELECT count(*) AS n FROM sample GROUP BY id HAVING n>?", [1]),
+    ("SELECT count(*)>? FROM names", ["1"]),
     ("SELECT count(*)+? FROM sample", ["1"]),
     ("SELECT sum(n)/count(*) FROM sample HAVING sum(n)*?>?", [b"2", 1]),
     ("SELECT n,count(*)+sum(n) FROM sample GROUP BY n ORDER BY 3", []),
