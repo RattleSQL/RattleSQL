@@ -18,6 +18,9 @@ database path. Keep it out of the CLI and bindings. It runs in a private tempora
   During rollback, restore pages and undo growth before syncing. Never truncate a live input as cleanup.
   Validate every record before the first write. Hold SQLite-compatible locks. Closing a second handle
   can silently release every POSIX lock on that inode. Test contention from a separate process.
+- The [shared reader](shared.rt) must acquire the pending byte before the shared range and
+  release only the pending byte before reading. Check sidecars under lock, never recover.
+  Both reads use the one read-only descriptor. Keep this mode out of the CLI and drivers.
 - Log every changed page, including page 1. Publish only the first magic byte after syncing
   the draft. A multi-byte activation can leave a torn header. Keep the zero and one-byte cases.
   A disabled draft can have zero holes before its first sync. Check surviving sectors against the

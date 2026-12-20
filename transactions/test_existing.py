@@ -10,7 +10,7 @@ from tempfile import TemporaryDirectory
 import unittest
 
 import crash
-from batches import KEYS, START, TABLE, apply, compare, complete, edit, encode, execute, reference
+from batches import KEYS, START, TABLE, apply, compare, complete, edit, encode, execute, interrupt, reference
 
 
 READER = crash.SQLITE_CHILD + """
@@ -116,9 +116,23 @@ class Existing(unittest.TestCase):
                 else:
                     self.assertFalse(blocked, offset)
 
-    def lock_transition(self, finish):
+    @staticmethod
+    def shared_rows(rows):
+        table = "".join(f" {i},{r},{value.encode().hex()}" for i, r, value in sorted(rows))
+        keys = "".join(f" {r},{i}" for r, i in sorted((r, i) for i, r, _ in rows))
+        return "rows" + table + " keys" + keys
+
+    def shared_refusal(self, reason):
+        result = execute(self.root, "shared", [])
+        self.assertEqual(result.returncode, 1)
+        self.assertIn(result.stdout, (b"", b"ready\n"))
+        self.assertIn(reason, result.stderr)
+
+    def lock_transition(self, finish, shared=False):
         original = sorted(START)
         observed = json.dumps([original, sorted((r, i) for i, r, _ in START)])
+        if shared:
+            observed = self.shared_rows(original)
         native = [("update", 1, 51, "Aa")] if finish == "commit" else []
         expected = crash.fork(self.root, "uncontended")
         with closing(sqlite3.connect(expected / "transfer.db", timeout=0)) as db:
@@ -129,15 +143,21 @@ class Existing(unittest.TestCase):
         old_plan = edit(2, edits)
         # Open the Rattle contender before SQLite creates its journal. A
         # later open would hit the sidecar guard before attempting a lock.
-        with crash.child(self.root, "-c", READER, TABLE, KEYS, writer=sys.executable) as old, \
+        owner = (crash.child(self.root, "shared") if shared else
+                 crash.child(self.root, "-c", READER, TABLE, KEYS, writer=sys.executable))
+        with owner as old, \
                 crash.child(self.root, "commit", *old_plan) as contender, \
                 crash.child(self.root, "-c", WRITER, finish, writer=sys.executable) as writer:
+            if shared:
+                crash.step(old, "ready")
+                crash.resume(old)
             crash.step(old, observed)
             crash.step(contender, "ready")
             crash.step(writer, "opened")
             crash.resume(writer)
             crash.step(writer, "reserved")
             self.check_locks(False, True)
+            self.assertEqual(complete(self.root, "shared", []), ["ready"] + [self.shared_rows(original)] * 2)
             with closing(sqlite3.connect(self.path.as_uri() + "?mode=ro", uri=True, timeout=0)) as reader:
                 self.assertEqual(reader.execute(TABLE).fetchall(), original)
             attempt = execute(self.root, "commit", old_plan)
@@ -148,6 +168,7 @@ class Existing(unittest.TestCase):
             self.check_locks(True, True)
             self.assertEqual(self.path.read_bytes(), self.before)
             journal = self.log.read_bytes()
+            self.shared_refusal(b"database busy")
             with closing(sqlite3.connect(self.path.as_uri() + "?mode=ro", uri=True, timeout=0)) as fresh:
                 with self.assertRaisesRegex(sqlite3.OperationalError, "database is locked"):
                     fresh.execute(TABLE).fetchall()
@@ -175,12 +196,84 @@ class Existing(unittest.TestCase):
         complete(expected, "commit", retry)
         rows = reference(START, native + edits)
         self.assertEqual(compare(self.root, rows), compare(expected, rows))
+        self.assertEqual(complete(self.root, "shared", []), ["ready"] + [self.shared_rows(rows)] * 2)
 
     def test_commit_retry_after_pending_lock(self):
         self.lock_transition("commit")
 
     def test_rollback_after_pending_lock(self):
         self.lock_transition("rollback")
+
+    def test_shared_reader_holds_off_sqlite_commit(self):
+        self.lock_transition("commit", shared=True)
+
+    def test_shared_reader_allows_sqlite_rollback(self):
+        self.lock_transition("rollback", shared=True)
+
+    def test_shared_range_and_exit(self):
+        with crash.child(self.root, "shared") as reader:
+            crash.step(reader, "ready")
+            crash.resume(reader)
+            crash.step(reader, self.shared_rows(START))
+            with self.path.open("r+b") as db:
+                # A fresh reader is allowed during RESERVED. Hold PENDING
+                # without any journal to isolate the entry gate.
+                fcntl.lockf(db, fcntl.LOCK_EX | fcntl.LOCK_NB, 2, 0x40000000)
+                self.shared_refusal(b"database busy")
+                for pos in (0x40000002, 0x400001ff):
+                    with self.assertRaises(BlockingIOError):
+                        fcntl.lockf(db, fcntl.LOCK_EX | fcntl.LOCK_NB, 1, pos)
+            self.assertIn(b"database busy", execute(self.root, "commit", self.args).stderr)
+            crash.kill(reader)
+        complete(self.root, "commit", self.args)
+        compare(self.root, reference(START, self.edits))
+
+    def test_shared_rechecks_after_open_and_never_recovers(self):
+        # A writer can die after open but before the read lock. Its
+        # interrupted table/index pair must not become a visible snapshot.
+        with crash.child(self.root, "shared") as reader:
+            crash.step(reader, "ready")
+            interrupt(self.root, "commit", self.args,
+                      ["ready", "locked", "draft", "records", "published", "armed", "write-1", "write-2"],
+                      "write-2")
+            before = [p.read_bytes() for p in (self.path, self.log)]
+            crash.resume(reader)
+            self.assertEqual(reader.wait(timeout=10), 1)
+            self.assertEqual(reader.stdout.read(), b"")
+            self.assertIn(b"sidecar", reader.stderr.read())
+            self.shared_refusal(b"sidecar")
+            self.assertEqual([p.read_bytes() for p in (self.path, self.log)], before)
+        self.assertEqual(compare(self.root, sorted(START)), self.before)
+        self.assertEqual(complete(self.root, "shared", []), ["ready"] + [self.shared_rows(START)] * 2)
+
+    def test_shared_rejects_sidecars_aliases_and_stale_index(self):
+        for suffix in ("-shm", "-wal", "-journal"):
+            sidecar = self.root / ("transfer.db" + suffix)
+            sidecar.write_bytes(b"")
+            self.shared_refusal(b"sidecar")
+            sidecar.unlink()
+        alias = self.root / "copy"
+        os.link(self.path, alias)
+        self.shared_refusal(b"unexpected recovery file")
+        self.path.unlink()
+        self.path.symlink_to(alias)
+        self.shared_refusal(b"cannot open recovery file")
+        self.path.unlink()
+        alias.rename(self.path)
+        self.path.write_bytes(self.before[:-1] + bytes([self.before[-1] ^ 1]))
+        self.shared_refusal(b"noncanonical")
+
+    def test_shared_sees_growth_before_lock(self):
+        changes = [("insert", -(1 << 63), (1 << 63)-1, "雪\n" * 3000)]
+        with crash.child(self.root, "shared") as reader:
+            crash.step(reader, "ready")
+            complete(self.root, "commit", edit(2, changes))
+            expected = self.shared_rows(reference(START, changes))
+            for _ in range(2):
+                crash.resume(reader)
+                crash.step(reader, expected)
+            crash.resume(reader)
+            self.assertEqual(reader.wait(timeout=10), 0)
 
     def test_sqlite_commits_while_writer_waits(self):
         with crash.child(self.root, "commit", *self.args) as writer:

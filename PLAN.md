@@ -10,14 +10,15 @@ disposable files until locking, atomicity, durability and recovery have independ
 
 ## Now
 
-**M13 is active.** The CLI, C library, Python and Node remain read-only. Keep the M8 ABI under test.
+**M15 is active.** Prioritize SQL while M14 write APIs remain gated on transaction safety.
+The CLI, C library, Python and Node remain read-only. Keep the M8 ABI under test.
 The pathless [writer](writer/README.md) and [SQL recovery demo](docs/transactions.md#one-query-two-answers)
 share a parser. Only disposable tests can persist a transaction.
 
-**Next action.** Add a Rattle shared-lock reader for the private rollback fixture in
-`transactions/src/main.rt`. Use a single read-only descriptor, the pending byte and shared range.
-Extend `transactions/test_existing.py` with SQLite contention and a hot-journal refusal. Keep
-the new mode out of the CLI and drivers. Run `make crash-test crash-verify compatibility`.
+**Next action.** Add correlated EXISTS and NOT EXISTS on integer keys in `src/sql.rt` and `src/join.rt`.
+Use the IN subquery machinery without copying its NULL behavior. Check both join directions, empty sets,
+qualifiers, cancellation and bound filters. Compare Chinook requests in the CLI, Python and installed Node.
+Run `make verify bindings-test catalogue dialect` and keep the frozen score independent.
 
 Run `make test matrix dialect` for reads. [The 358 reads](docs/dialect.md) compare one closed
 snapshot with SQLite. For new matches run `make dialect-record` and review the named changes.
@@ -55,6 +56,11 @@ The indexed [writer](writer/README.md#create-a-unique-index) uses the fixed item
 Check script conflicts before persistence. Run `make writer-test crash-verify` after changing the shared parser.
 Keep `make joins` and the [three ordered lists](docs/dialect.md#ordered-track-lists) separate from the pinned sample.
 The [album lookup](docs/indexes.md#aggregating-one-key) takes four data page visits, down from 58 with a scan.
+
+[Offline WAL replay](docs/wal.md) covers 96 interrupted checkpoints, held snapshots and reuse.
+Run `make wal-counterexample` to check the [exact frame boundary](https://rattlesql.dev/wal.html).
+[Rollback lock tests](docs/transactions.md#holding-a-read-lock) use the private shared reader only.
+Run `make crash-test crash-verify` on contention changes. Maintain the release comparison below.
 
 Keep [M7 writes](docs/transactions.md) isolated to disposable transfer and validated indexed fixtures.
 Recovery needs a known input or a receipt. The byte model assumes correct sync and replay.
@@ -133,15 +139,7 @@ languages and the acceptance details are working proposals.
 
 - [x] M12. [Fresh SQL scripts](writer/README.md) and [disposable recovery](docs/transactions.md#one-query-two-answers).
 
-- [ ] M13. Interoperability and concurrency.
-  - [Offline WAL replay](docs/wal.md) matches SQLite backup and checkpoint at each captured frame
-    boundary across eight page sizes. [Two readers](docs/wal.md#two-readers-one-file) hold different
-    commit boundaries through checkpoint and log reuse. [96 interrupted checkpoints](docs/wal.md#kill-the-checkpointer)
-    recovered identical files. [Rollback lock tests](docs/transactions.md#when-a-commit-returns-busy) cover
-    separate processes and both outcomes of a busy SQLite commit.
-    [One byte](https://rattlesql.dev/wal.html) distinguishes an exact WAL frame from the rejected reader.
-    Run `make wal-counterexample` to compare the lost commit and both neighboring lengths.
-    Maintain the [release comparison](docs/release.md#compatibility-with-main) and document remaining assumptions.
+- [x] M13. [Offline WAL checkpoints](docs/wal.md) and [mixed readers](docs/transactions.md#holding-a-read-lock).
 
 - [ ] M14. Application transactions and driver stability.
   - Require recovery, locking, durability and mixed-engine evidence before any application writes.

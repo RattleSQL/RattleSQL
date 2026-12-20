@@ -7,6 +7,7 @@ mod model;
 mod native;
 mod recovery;
 mod receipt;
+mod shared;
 mod wal;
 
 use images::{Check, PAGE};
@@ -30,13 +31,19 @@ fn checkpoint(name: &str) -> Check<()> {
     Ok(())
 }
 
+// SQLite's rollback lock bytes. Linux x86-64 struct flock with SEEK_SET.
+const PENDING: u64 = 0x40000000;
+
 fn exclusive(db: &File) -> Check<()> {
-    // Linux x86-64 struct flock. F_WRLCK from PENDING_BYTE through the
-    // end of the shared range. A single nonblocking request, no upgrade.
+    // F_WRLCK over the entire range. No upgrade or waiting.
+    lock_range(db, 1, PENDING, 512)
+}
+
+fn lock_range(db: &File, kind: u8, start: u64, length: u64) -> Check<()> {
     let mut lock = [0u8; 32];
-    lock[0] = 1;
-    lock[8..16].copy_from_slice(&0x40000000u64.to_le_bytes());
-    lock[16..24].copy_from_slice(&512u64.to_le_bytes());
+    lock[0] = kind;
+    lock[8..16].copy_from_slice(&start.to_le_bytes());
+    lock[16..24].copy_from_slice(&length.to_le_bytes());
     match linux::fcntl_setlk(db.as_raw_fd() as u32, 6, Some(&lock)) {
         0 => Ok(()),
         -11 | -13 => Err("database busy"),
@@ -64,6 +71,7 @@ fn run() -> Check<()> {
     if args.len() < 2 { return Err("use make crash-demo"); }
     let mode = args[1].as_str();
     let native = mode == "recover-sqlite";
+    if args.len() == 2 && mode == "shared" { return shared::read(); }
     if args.len() == 2 && mode == "wal" { return wal::replay(); }
     if args.len() == 2 && mode == "model" { return model::predict(); }
     if args.len() == 2 && mode == "seed" {

@@ -24,6 +24,8 @@ owns all Rattle journal and database writes. [The harness](crash.py) owns observ
 - For [rollback lock transitions](test_existing.py), probe the reserved and pending bytes
   between process acknowledgements. Start a waiting contender before journal creation
   to reach the lock attempt. Check both commit retry and rollback against an uncontended copy.
+  Test both SQLite and Rattle readers. The shared case needs the same rows and index keys
+  before and after the failed commit. Probe both ends of the shared range and release on death.
 - Capture [offline replays](capture.py) after SIGKILL and before any recovery. Bundle only the disposable
   bytes, observations, license and [standard library reader](replay.py). Keep it independent of the build
   tree. Run `make crash-replay crash-test` and check that omitting the debit journal changes the result.

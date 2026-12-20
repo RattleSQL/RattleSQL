@@ -50,6 +50,7 @@ this release. Use the tagged source to reproduce these release checks.
 | Run a SELECT | [Released subset](https://github.com/RattleSQL/RattleSQL/blob/v0.1.0/docs/cli.md) | [36 application queries](dialect.md) across CLI, Python and Node | [358 pinned statements](dialect.md#reproduce) tested with the CLI |
 | Create a database | No | No | [Fixed schemas](../writer/README.md) on stdout |
 | Edit and roll back | No | No | [Disposable files](transactions.md#reusing-a-database) with exclusive locks |
+| Hold a read lock | No | No | [Private indexed fixture](transactions.md#holding-a-read-lock) only |
 | Recover a WAL | No | No | [Captured bytes](wal.md) only |
 
 Rattle checks the [varint decoder](varint.md) and selected storage

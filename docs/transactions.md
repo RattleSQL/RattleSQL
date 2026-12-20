@@ -67,7 +67,7 @@ The released CLI and the bindings remain read-only.
 | What if a WAL commit loses one byte? | [Offline replay](wal.md) |
 | Can each engine undo the other’s writes? | [Kill SQLite](#kill-sqlite-instead) and [interrupt recovery](#a-second-crash-during-recovery) |
 | Do old and new transactions mix? | [51,200 restarts](#100-seeds) and [alternating commits](#taking-turns-with-sqlite) |
-| Does an error mean rollback? | [65 syscall failures](#failed-system-calls) and [the lost reply](#the-lost-reply) |
+| Does an error mean rollback? | [73 syscall failures](#failed-system-calls) and [the lost reply](#the-lost-reply) |
 | Can a valid file lose data? | [Missing page](#the-missing-page) and [short writes](#short-writes) |
 | What does the proof assume? | [Byte model](#what-the-checker-establishes) and [378 simulated power cuts](#power-loss-model) |
 
@@ -207,10 +207,14 @@ a different call trips or execution proceeds past the fault.
 | Recovery after database sync | 12 | 12 | 5 | 1 |
 | Truncate and extend during edits and undo | 11 | 11 | 8 | 0 |
 | Confirm a commit after losing the reply | 1 | 1 | 1 | 0 |
+| [Shared reader](#holding-a-read-lock) | 6 | 6 | 0 | 2 |
 
 On Linux with strace 6.13 and SQLite 3.53.1, the two engines recovered
-identical files in all 65 cases. This includes EIO during the directory
-sync **after** unlink. The writer returned an error and the new balances
+identical files in all 65 writer and recovery cases. Eight more injections
+cover the read-only open, three lock calls and two reads. The database
+stayed unchanged. Only failure on the second read could follow a result.
+
+The writer tests include EIO during the directory sync **after** unlink. The writer returned an error and the new balances
 were visible. A caller cannot safely infer rollback from a failed commit.
 
 The tracer substitutes a failing result for the selected syscall. It
@@ -390,6 +394,32 @@ Run `make crash-verify` for both outcomes. The test repeats the edits
 on a separate file without contention. After each retry, the table,
 index and complete database must agree. The public reader still
 requires a closed snapshot.
+
+### Holding a read lock
+
+A [Rattle reader](../transactions/src/shared.rt) holds an indexed table
+open while a SQLite writer changes a rank. SQLite can start its write.
+It cannot finish a commit until the reader lets go.
+
+The reader opens one read-only descriptor in the private test directory.
+It takes a read lock on the pending byte, locks all 510 shared bytes,
+then releases the pending byte. A waiting writer can now block new
+readers. The test probes both ends of the shared range and kills a
+reader to check that the kernel releases it.
+
+Under the lock, the reader refuses **any** journal, WAL or shared-memory
+sidecar before the first query. It reads the complete file, verifies the
+canonical table and index, then queries both from memory. After SQLite’s
+commit returns busy, it reads the file again through the same descriptor
+and checks that every byte and both query results stayed the same.
+SQLite can retry or roll back after the final acknowledgement.
+
+Run `make crash-verify` on Linux x86-64. The [tests](../transactions/test_existing.py)
+passed with SQLite 3.46.1 and 3.53.1, including a writer that dies between
+the reader’s open and lock. Only SQLite recovers that hot journal. The
+experiment accepts a single 4 KiB-page schema up to 1 MiB and assumes
+no one replaces paths. The CLI and drivers still require closed snapshots.
+[WAL replay](wal.md) is a separate offline experiment.
 
 ### Taking turns with SQLite
 

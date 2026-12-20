@@ -45,8 +45,12 @@ def describe(line, folder):
     if call == "ftruncate":
         desc += " " + re.search(r">, (\d+)\)", line).group(1)
     if call == "fcntl":
-        crash.require("F_SETLK" in line and "l_type=F_WRLCK" in line and
-                      "l_start=1073741824, l_len=512" in line, line)
+        crash.require("F_SETLK" in line and "l_whence=SEEK_SET" in line, line)
+        kind, start, length = re.search(r"l_type=(F_\w+), .*l_start=(\d+), l_len=(\d+)", line).groups()
+        if kind == "F_WRLCK":
+            crash.require((start, length) == ("1073741824", "512"), line)
+        else:
+            desc += f" {kind} {length}@{start}"
     return desc
 
 
@@ -61,6 +65,8 @@ def attempt(folder, mode, args, sequence, failure):
     result = subprocess.run([*command, crash.WRITER, mode, *args], cwd=folder, capture_output=True,
                             input=b"+" * 64, timeout=15)
     lines = (folder / "trace").read_text().splitlines()
+    if mode == "shared":
+        crash.require("O_RDONLY" in lines[0] and "O_NOFOLLOW" in lines[0], lines[0])
     observed = [describe(line, folder) for line in lines]
     expected = sequence[:failure[0] + 1] if failure else sequence
     crash.require(observed == expected, (mode, failure, observed, expected, result.stderr))
@@ -152,6 +158,26 @@ def lost_reply_faults():
     print("retry      1 call    EIO × 1   ENOSPC × 1")
 
 
+def shared_faults():
+    calls = ["openat db", "fcntl db F_RDLCK 1@1073741824", "fcntl db F_RDLCK 510@1073741826",
+             "fcntl db F_UNLCK 1@1073741824", "pread64 db 12288@0", "pread64 db 12288@0"]
+    with TemporaryDirectory(prefix="rattlesql-shared-") as tmp:
+        root = Path(tmp).resolve()
+        batches.complete(root, "commit", batches.encode([], [("insert", *r) for r in batches.START]))
+        before = batches.compare(root, sorted(batches.START))
+        first = attempt(root, "shared", [], calls, None).stdout.splitlines()
+        crash.require(len(first) == 3 and first[0] == b"ready" and first[1] == first[2], first)
+        for i in range(len(calls)):
+            for error in (["EIO", "EAGAIN"] if i in (1, 2) else ["EIO"]):
+                result = attempt(root, "shared", [], calls, (i, error))
+                emitted = 0 if i == 0 else 2 if i == 5 else 1
+                crash.require(result.stdout.splitlines() == first[:emitted], result.stdout)
+                crash.require((b"database busy" in result.stderr) == (error == "EAGAIN"), result.stderr)
+                crash.require((root / "transfer.db").read_bytes() == before, "shared read changed file")
+                crash.require(not (root / "transfer.db-journal").exists(), "reader created a journal")
+    print("shared     6 calls   EIO × 6   EAGAIN × 2")
+
+
 def main():
     if not shutil.which("strace"):
         raise SystemExit("Install strace with syscall injection support to run make fault-test.")
@@ -174,6 +200,7 @@ def main():
               "   ".join(f"{name} × {n}" for name, n in counts.items()))
     resize_faults()
     lost_reply_faults()
+    shared_faults()
     print("Both engines recovered identical files. A failed directory sync after commit kept the new balances.")
 
 

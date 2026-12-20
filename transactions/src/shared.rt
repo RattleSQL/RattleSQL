@@ -1,0 +1,62 @@
+// One read transaction on the disposable indexed fixture. Only the
+// supervisor can create, replace or remove database paths.
+use engine::{Cell, Database};
+use images::{Check, PAGE, indexed_image};
+use crate::{batch, checkpoint, journal, lock_range, native, recovery, sidecars, DB, PENDING};
+
+const READ: u8 = 0;
+const UNLOCK: u8 = 2;
+const LIMIT: usize = 256 * PAGE;
+
+// Return the logical rows and the covering index as separate results.
+// Hex keeps newlines and embedded zeros out of the control protocol.
+fn result(db: &Database) -> Check<String> {
+    let mut text = String::from("rows");
+    db.prepare("SELECT id,rank,value FROM items NOT INDEXED ORDER BY id")?.execute(|row| {
+        let [Cell::Integer(id), Cell::Integer(rank), Cell::Text(value)] = row else {
+            return Err("unexpected table result");
+        };
+        text.push_str(&format!(" {},{},", id, rank));
+        let digits = b"0123456789abcdef";
+        for &byte in value.as_bytes() {
+            text.push(digits[(byte >> 4) as usize] as char);
+            text.push(digits[(byte & 15) as usize] as char);
+        }
+        Ok(())
+    })?;
+    text.push_str(" keys");
+    let keys = "SELECT rank,id FROM items INDEXED BY by_rank WHERE rank >= 0 ORDER BY rank";
+    db.prepare(keys)?.execute(|row| {
+        let [Cell::Integer(rank), Cell::Integer(id)] = row else { return Err("unexpected index result"); };
+        text.push_str(&format!(" {},{}", rank, id));
+        Ok(())
+    })?;
+    Ok(text)
+}
+
+pub fn read() -> Check<()> {
+    let (file, _) = recovery::open(DB, false, LIMIT)?;
+    checkpoint("ready")?;
+    // Gate new readers on PENDING. Leave RESERVED available to a writer
+    // and hold the shared range until the last acknowledgement or exit.
+    lock_range(&file, READ, PENDING, 1)?;
+    lock_range(&file, READ, PENDING + 2, 510)?;
+    lock_range(&file, UNLOCK, PENDING, 1)?;
+    // Never recover here. A hot journal can coexist with an unlocked DB.
+    sidecars(false)?;
+    let image = recovery::read_database(&file, LIMIT)?;
+    if image.len() < 3 * PAGE { return Err("short shared fixture"); }
+    let version = journal::word(&image, 24);
+    let db = Database::from_image(image.clone())?;
+    let expected = indexed_image(&batch::decode(&db)?, version)?;
+    if version == 0 || (image != expected && !native::committed(&image, &expected)) {
+        return Err("noncanonical shared fixture");
+    }
+    checkpoint(&result(&db)?)?;
+    // A peer may now have an uncommitted journal. It cannot touch the
+    // database while our range is held. Read again on the same handle.
+    if recovery::read_database(&file, LIMIT)? != image { return Err("shared image changed"); }
+    checkpoint(&result(&db)?)?;
+    drop(file);
+    Ok(())
+}
