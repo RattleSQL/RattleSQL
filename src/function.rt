@@ -18,6 +18,7 @@ pub enum Calculation {
 // input. Keep NULL separate from false until a WHERE test consumes it.
 pub enum Key {
     Length,
+    Pattern { pattern: Option<String>, glob: bool, negated: bool },
     Equality(Value, bool), // bound bytes or NULL, negate
 }
 
@@ -25,6 +26,8 @@ impl Key {
     pub fn same(&self, other: &Key) -> bool {
         match (self, other) {
             (Key::Length, Key::Length) => true,
+            (Key::Pattern { pattern: a, glob: g, negated: x }, Key::Pattern { pattern: b, glob: h, negated: y }) =>
+                a == b && g == h && x == y,
             (Key::Equality(a, x), Key::Equality(b, y)) => x == y &&
                 (matches!((a, b), (Value::Null, Value::Null)) || crate::filter::Test::bytes_match(&a.cell(), b)),
             _ => false,
@@ -34,6 +37,14 @@ impl Key {
     pub fn cell(&self, cell: &Cell<'_>) -> Check<Cell<'static>> {
         match self {
             Key::Length => length(cell),
+            Key::Pattern { pattern, glob, negated } => {
+                let Some(pattern) = pattern else { return Ok(Cell::Null); };
+                match cell {
+                    Cell::Null => Ok(Cell::Null),
+                    Cell::Text(s) => Ok(Cell::Integer((crate::filter::wildcard(pattern, s, *glob)? != *negated) as i64)),
+                    _ => Err("pattern matching requires stored text"),
+                }
+            }
             Key::Equality(wanted, negate) => {
                 if matches!(cell, Cell::Null) || matches!(wanted, Value::Null) { return Ok(Cell::Null); }
                 Ok(Cell::Integer((crate::filter::Test::bytes_match(cell, wanted) != *negate) as i64))
@@ -71,10 +82,6 @@ fn length(cell: &Cell<'_>) -> Check<Cell<'static>> {
         Cell::Real(_) => return Err("length of a real is unsupported"),
     };
     Ok(Cell::Integer(n as i64))
-}
-
-pub fn length_value(value: &Value) -> Check<Value> {
-    Key::Length.evaluate(value)
 }
 
 // Adapted from Turso core/vdbe/value.rs exec_round at e716c4d73a63.

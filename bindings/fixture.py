@@ -50,6 +50,16 @@ def parameter_cases(path):
         cases = [("SELECT id FROM names WHERE label LIKE ? ORDER BY id", [pattern])
                  for pattern in ("_", "A\0b", "é", "雪_", "%ow%", "", None)]
         cases.extend([
+            ("SELECT id,glob(?,label),like(?,label) AS folded FROM names WHERE id>=? ORDER BY id", ["S*", "s%", 0]),
+            ("SELECT glob(?,?),like(?,?),glob(?,?)", ["a?", "a\0b", "é%", "Éclair", None, "anything"]),
+            ("SELECT label GLOB ?,label NOT LIKE ? FROM names ORDER BY id", ["[A-Z]*", "_%"]),
+            ("SELECT label FROM names WHERE glob(?,label)=? ORDER BY id LIMIT ?", ["S?*", 1, 5]),
+            ("SELECT id FROM names WHERE NOT glob(?,label) OR like(?,label) IS NULL ORDER BY id", ["[", None]),
+            ("SELECT id FROM names WHERE like(?,label)=? ORDER BY id", ["missing", 1]),
+            ("SELECT glob(?,label) AS hit,count(*) FROM names GROUP BY hit ORDER BY hit", ["?*"]),
+            ("SELECT label LIKE ? AS hit,count(*) FROM names GROUP BY like(?,label) ORDER BY 1", ["a%", "a%"]),
+            ("SELECT x.id,glob(?,y.label) FROM sample x LEFT JOIN names y ON x.id=y.id AND like(?,y.label) "
+             "WHERE x.id<? ORDER BY x.id", ["Snow*", "S%", 12]),
             ("SELECT id,ifnull(label,?) AS credit,coalesce(?,label,?) FROM names WHERE id<? ORDER BY id",
              ["uncredited", None, b"missing", 5]),
             ("SELECT coalesce(?,raw,?,?),ifnull(raw,?) FROM sample WHERE id<=? ORDER BY id",
@@ -463,6 +473,7 @@ def parameter_cases(path):
 # The storage class is only known while scanning. These statements
 # expose column names first and fail before delivering a single result row.
 DATA_ERRORS = [
+    ("SELECT glob(?,raw) FROM sample WHERE id=?", ["*", 2], "glob(?,raw)"),
     ("SELECT sum(amount) FROM prices WHERE k=?", [4], "sum(amount)"),
     ("SELECT avg(r) FROM prices WHERE k=?", [4], "avg(r)"),
     ("SELECT json_group_array(raw) FROM sample WHERE id=?", [5], "json_group_array(raw)"),
@@ -475,6 +486,11 @@ DATA_ERRORS = [
 
 
 REJECTED = [
+    ("SELECT glob(?,label) FROM names", [b"*"]),
+    ("SELECT glob(?,label) FROM names", ["雪"*16667]),
+    ("SELECT id FROM names WHERE glob(?,label)", [1]),
+    ("SELECT id FROM names WHERE like(?,label,?)", ["%", "!"]),
+    ("SELECT label LIKE ? AS hit,count(*) FROM names GROUP BY like(?,label)", ["a%", "b%"]),
     ("SELECT ifnull(?,?) FROM names", [1]),
     ("SELECT ifnull(label,?) FROM names", [1, 2]),
     ("SELECT coalesce(?,unbound) FROM names", ["given"]),

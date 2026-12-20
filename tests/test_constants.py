@@ -187,6 +187,13 @@ class ConstantTests(DatabaseCase):
         # Batch independent expressions to keep the full matrix in the fast test loop.
         self.compare(*("SELECT " + ", ".join(cases[i:i+48]) for i in range(0, len(cases), 48)))
 
+    def test_pattern_calls(self):
+        self.compare("SELECT glob('a*','A'),like('a%','A'),glob('[雪-🐍]','雪')",
+                     "SELECT glob(NULL,'s'),like('%',NULL),glob('x','x')+1",
+                     "SELECT CASE WHEN 1 THEN 'ok' ELSE glob(7,'x') END,coalesce(1,like(1,2))")
+        for expr in ("glob('a')", "glob('a','b','c')", "glob(7,'s')", "like('%',x'11')"):
+            self.cli("SELECT " + expr, error=True)
+
     def test_integer_cast(self):
         values = ("NULL", "0", "true", "0.99", "-1.99", "1e99", "-1e99", "-9223372036854775808",
                   "'9223372036854775808'", "'-9223372036854775809'", "'+0x10'", "'0012.3'", "'1e4'",

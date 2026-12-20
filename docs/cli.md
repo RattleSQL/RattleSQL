@@ -234,12 +234,16 @@ SELECT TrackId, upper(Name), length(Name), concat('Track ', TrackId) AS label
 FROM Track ORDER BY TrackId LIMIT 5;
 ```
 
-Use at most one column per call. Except for grouped lengths, use an ungrouped SELECT without DISTINCT.
+Use at most one column per call. Lengths and pattern matches can be group keys.
+For other functions use an ungrouped SELECT without DISTINCT.
 Order by a source column. A row can produce up to 16 MiB of new text per projection.
 
 * `upper` and `lower` change ASCII letters only. They preserve embedded NULs.
 * `concat` skips NULLs. Add single-quoted strings before or after the column
   with up to 64 arguments in total. These three functions take text or integers.
+* `glob(pattern, column)` and `like(pattern, column)` return 1, 0 or NULL.
+  Put the pattern first in a call, last in `Name GLOB ?`. Use either
+  form as a group key. Both forms use the [same limits](#pattern-matching).
 * `length` counts characters before the first NUL in text, all bytes in a BLOB
   or characters in a decimal integer. A stored REAL is unsupported.
 * `typeof` returns the SQLite storage class, including `null`.
@@ -773,6 +777,21 @@ The reader sorts (album, genre) pairs once. A NULL genre affects NOT IN
 only within its own album. An outer NULL album matches no inner row,
 so NOT IN succeeds even for a NULL genre. The [row limit](measurements.md#correlated-subqueries)
 applies to the inner input after its own filters and before splitting it into groups.
+
+#### Pattern matching
+
+```sql
+SELECT TrackId, Name FROM Track
+WHERE glob('*Rock*', Name) = 1 ORDER BY TrackId LIMIT 5;
+
+SELECT Composer LIKE '%young%' AS credit, count(*) FROM Track
+GROUP BY credit ORDER BY credit;
+```
+
+The first query stops at its fifth match. The second keeps unknown
+credits in a [separate group](dialect.md#title-search). Use a text
+literal, parameter or NULL as the pattern. A function call in a
+filter can take a numeric test such as `= 1` or `IS NULL`.
 
 Use `LIKE` or `GLOB` on stored text. Both support NOT. LIKE ignores ASCII
 case and uses `%` for any run of characters and `_` for one Unicode character.

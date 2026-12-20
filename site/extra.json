@@ -12,8 +12,10 @@
     "glob": {
       "queries": 9,
       "matches": {
+        "glob-fn": 4,
         "where-glob": 21,
         "where-glob-question-mark": 29,
+        "where-glob-fn": 36,
         "where-glob-impossible": 79
       }
     },

@@ -503,6 +503,42 @@ fn column_test(table: &Table, key: usize, op: ComparisonOp, other: usize) -> Che
     Ok(Step::Columns(a, op, b))
 }
 
+fn pattern_argument(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) -> Prepared<Option<String>> {
+    let before = *next;
+    match comparison_value(t, params, next)? {
+        Value::Null => Ok(None),
+        Value::Text(s) => {
+            if s.len() > crate::filter::MAX_PATTERN_LENGTH {
+                return Err(operand_error(before, *next, "pattern exceeds 50000 bytes"));
+            }
+            Ok(Some(s))
+        }
+        _ => Err(operand_error(before, *next, "expected a text pattern")),
+    }
+}
+
+// Function syntax puts the pattern first. Leave an ordinary column
+// named glob or like alone unless it is followed by an opening paren.
+fn pattern_call(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) -> Prepared<Option<Key>> {
+    let mut probe = Tokens { rest: t.rest };
+    let glob = probe.eat("glob");
+    if (!glob && !probe.eat("like")) || !probe.eat("(") { return Ok(None); }
+    let pattern = pattern_argument(&mut probe, params, next)?;
+    probe.expect(",")?;
+    if probe.eat("null") { return Err(PrepareError::Sql("expected a pattern input column")); }
+    t.rest = probe.rest;
+    Ok(Some(Key::Pattern { pattern, glob, negated: false }))
+}
+
+fn pattern_column(t: &mut Tokens<'_>, table: &Table, visible: &Scope, params: &[Cell<'_>],
+                  next: &mut usize) -> Prepared<Option<(usize, Key)>> {
+    let Some(op) = pattern_call(t, params, next)? else { return Ok(None); };
+    let key = key_slot(t, table, visible, KeyUse::Input)?;
+    if !domain(table, key).bytes { return Err(PrepareError::Sql("expected a BINARY byte column")); }
+    t.expect(")")?;
+    Ok(Some((key, op)))
+}
+
 fn length_column(t: &mut Tokens<'_>, table: &Table, visible: &Scope) -> Check<Option<usize>> {
     let mut probe = Tokens { rest: t.rest };
     if !probe.eat("length") || !probe.eat("(") { return Ok(None); }
@@ -534,10 +570,14 @@ fn numeric_test(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize, boole
 fn predicate(t: &mut Tokens<'_>, table: &Table, visible: &Scope, params: &[Cell<'_>],
              next: &mut usize) -> Prepared<Step> {
     let booleans = visible.booleans && unshadowed(table);
+    if let Some((key, op)) = pattern_column(t, table, visible, params, next)? {
+        let slot = table.cols[key].stored;
+        return Ok(Step::Computed(Some(slot), op, numeric_test(t, params, next, booleans)?));
+    }
     if let Some(key) = length_column(t, table, visible)? {
         let slot = if key == table.cols.len() { None } else { Some(table.cols[key].stored) };
         let test = numeric_test(t, params, next, booleans)?;
-        return Ok(Step::Length(slot, test));
+        return Ok(Step::Computed(slot, Key::Length, test));
     }
     let key = key_slot(t, table, visible, KeyUse::Input)?;
     let mut probe = Tokens { rest: t.rest };
@@ -623,16 +663,9 @@ pub fn condition(t: &mut Tokens<'_>, domain: &Domain, params: &[Cell<'_>], next:
         if !bytes {
             return Err(PrepareError::Sql("pattern matching requires a BINARY text, BLOB or untyped column"));
         }
-        let before = *next;
-        let test = match comparison_value(t, params, next)? {
-            Value::Null => Test::Unknown,
-            Value::Text(s) => {
-                if s.len() > crate::filter::MAX_PATTERN_LENGTH {
-                    return Err(operand_error(before, *next, "pattern exceeds 50000 bytes"));
-                }
-                Test::Pattern { pattern: s, negated, glob }
-            }
-            _ => return Err(operand_error(before, *next, "expected a text pattern")),
+        let test = match pattern_argument(t, params, next)? {
+            None => Test::Unknown,
+            Some(pattern) => Test::Pattern { pattern, negated, glob },
         };
         return Ok(test);
     }
@@ -676,7 +709,7 @@ pub fn condition(t: &mut Tokens<'_>, domain: &Domain, params: &[Cell<'_>], next:
 
 fn check_terms(program: &[Step]) -> Prepared<()> {
     if program.len() >= MAX_TERMS {
-        let terms = program.iter().filter(|s| matches!(s, Step::Compare(..) | Step::Length(..) | Step::Columns(..) | Step::Truth(_)));
+        let terms = program.iter().filter(|s| matches!(s, Step::Compare(..) | Step::Computed(..) | Step::Columns(..) | Step::Truth(_)));
         if terms.count() >= MAX_TERMS { return Err(PrepareError::Sql("too many conditions")); }
     }
     Ok(())
@@ -752,7 +785,7 @@ fn term(t: &mut Tokens<'_>, table: &Table, visible: &Scope, params: &[Cell<'_>],
         t.expect(")")?;
     } else if scalar::starts(t, booleans) {
         // Preserve the constant evaluator's wider arithmetic and lazy
-        // conversions. Retry only CASE with a row-dependent operand.
+        // conversions. Retry CASE and pattern calls with a column operand.
         let mut probe = Tokens { rest: t.rest };
         let mut at = *next;
         match scalar::expression(&mut probe, params, &mut at, booleans) {
@@ -763,8 +796,11 @@ fn term(t: &mut Tokens<'_>, table: &Table, visible: &Scope, params: &[Cell<'_>],
             }
             Err(error) => {
                 let mut start = Tokens { rest: t.rest };
-                if !start.eat("case") { return Err(error); }
-                case_filter(t, table, visible, params, next, program, depth)?;
+                if start.eat("case") {
+                    case_filter(t, table, visible, params, next, program, depth)?;
+                } else if start.eat("glob") || start.eat("like") {
+                    program.push(predicate(t, table, visible, params, next)?);
+                } else { return Err(error); }
             }
         }
     } else {
@@ -1171,7 +1207,15 @@ fn computed_slot(table: &Table, key: usize, operation: Key, computed: &mut Vec<(
     Ok(n + computed.len())
 }
 
-fn equality(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) -> Prepared<Option<Key>> {
+fn comparison_key(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) -> Prepared<Option<Key>> {
+    let mut probe = Tokens { rest: t.rest };
+    let negated = probe.eat("not");
+    let glob = probe.eat("glob");
+    if glob || probe.eat("like") {
+        t.rest = probe.rest;
+        let pattern = pattern_argument(t, params, next)?;
+        return Ok(Some(Key::Pattern { pattern, glob, negated }));
+    }
     let negate = t.eat("!=") || t.eat("<>");
     if !negate && !t.eat("=") && !t.eat("==") { return Ok(None); }
     let before = *next;
@@ -1184,12 +1228,15 @@ fn equality(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) -> Prepar
 
 fn computed_column(t: &mut Tokens<'_>, table: &Table, visible: &Scope, params: &[Cell<'_>],
                    next: &mut usize, computed: &mut Vec<(usize, Key)>) -> Prepared<Option<usize>> {
+    if let Some((key, op)) = pattern_column(t, table, visible, params, next)? {
+        return Ok(Some(computed_slot(table, key, op, computed)?));
+    }
     if let Some(key) = length_column(t, table, visible)? {
         return Ok(Some(computed_slot(table, key, Key::Length, computed)?));
     }
     let mut probe = Tokens { rest: t.rest };
     let Ok(field) = reference(&mut probe, false) else { return Ok(None); };
-    let Some(op) = equality(&mut probe, params, next)? else { return Ok(None); };
+    let Some(op) = comparison_key(&mut probe, params, next)? else { return Ok(None); };
     validate_owner(&field, visible)?;
     let key = visible.slot(table, &field.owner, &field.column.ok_or("expected a column")?)?;
     if !domain(table, key).bytes { return Err(PrepareError::Sql("expected a BINARY byte column")); }
@@ -1344,7 +1391,7 @@ fn select_join(selected: &mut [bool], join: &crate::join::Join) {
 
 fn select_predicates(selected: &mut [bool], program: &[Step]) {
     for step in program {
-        if let Step::Compare(Some(slot), _) | Step::Length(Some(slot), _) = step { selected[*slot] = true; }
+        if let Step::Compare(Some(slot), _) | Step::Computed(Some(slot), _, _) = step { selected[*slot] = true; }
         if let Step::Columns(a, _, b) = step {
             if let Some(i) = a.slot { selected[i] = true; }
             if let Some(i) = b.slot { selected[i] = true; }
@@ -1679,6 +1726,16 @@ pub fn parse(schema: &[Row], query: &str, params: &[Cell<'_>], derived: Option<&
     let mut projected = Vec::new();
     loop {
         let start = t.rest.trim_start();
+        if let Some(op) = pattern_call(&mut t, params, &mut next)? {
+            let field = reference(&mut t, false)?;
+            t.expect(")")?;
+            let expression = start[..start.len()-t.rest.len()].to_string();
+            let label = alias(&mut t, false)?;
+            let item = Item { kind: Kind::Key, field, expression, label, secondary: None, order: Vec::new() };
+            projected.push((item, None, Some(Calculation::Key(op)), None));
+            if !t.eat(",") { break; }
+            continue;
+        }
         if let Some(item) = fallback_item(&mut t, params, &mut next)? {
             projected.push(item);
             if !t.eat(",") { break; }
@@ -1713,7 +1770,7 @@ pub fn parse(schema: &[Row], query: &str, params: &[Cell<'_>], derived: Option<&
             scalar::calculation(&mut t, params, &mut next, output.kind.operand())?
         } else { None };
         let compare = if matches!(output.kind, Kind::Key) && output.field.column.is_some()
-            && calc.is_none() && op.is_none() { equality(&mut t, params, &mut next)? } else { None };
+            && calc.is_none() && op.is_none() { comparison_key(&mut t, params, &mut next)? } else { None };
         if compare.is_some() || unary.is_some() || pair.is_some() || op.is_some() {
             if calc.is_some() || output.label.is_some() || (!output.kind.operand()
                 && (!matches!(output.kind, Kind::Key) || output.field.column.is_none())) {
@@ -1898,7 +1955,7 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
                 if matches!(calc, Calculation::Arithmetic(_)) && slot < cols.len() && !cols[slot].filterable && !cols[slot].real {
                     return Err(PrepareError::Sql("expected a numeric column"));
                 }
-                if matches!(calc, Calculation::Key(Key::Equality(..))) && !domain(&table, slot).bytes {
+                if matches!(calc, Calculation::Key(Key::Equality(..) | Key::Pattern { .. })) && !domain(&table, slot).bytes {
                     return Err(PrepareError::Sql("expected a BINARY byte column"));
                 }
                 calculations.push((slots.len()-1, calc));

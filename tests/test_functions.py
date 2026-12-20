@@ -163,6 +163,48 @@ class Functions(DatabaseCase):
                     "SELECT ifnull(n,1) AS k FROM t ORDER BY k", "SELECT coalesce(s,0) FROM t ORDER BY 1"):
             self.cli(sql, error=True)
 
+    def test_pattern_functions(self):
+        for layout in ("", " WITHOUT ROWID"):
+            self.create("CREATE TABLE t(s TEXT, id INTEGER PRIMARY KEY, glob TEXT)" + layout, 512,
+                        [(v, i, "a") for i, v in enumerate([None,"","A","aa","a\0b","é","雪","🐍","a"*7000])])
+            for fn, patterns in (("glob", ("'*'", "'a*'", "'[A-a]*'", "'?'", "'[^a]*'", "'['", "NULL")),
+                                 ("like", ("'%'", "'a%'", "'_'", "'é'", "'雪%'", "NULL"))):
+                for pattern in patterns:
+                    call = f"{fn}({pattern}, t.s)"
+                    infix = f"s {fn} {pattern}"
+                    self.compare(f"SELECT id,{call},{infix},s NOT {fn} {pattern} FROM t ORDER BY id",
+                                 f"SELECT id FROM t WHERE {call} ORDER BY id",
+                                 f"SELECT count(*) FROM t WHERE NOT {call}=0 OR {call} IS NULL",
+                                 f"SELECT count(*) FROM t WHERE {call} IN (1,NULL) AND id>0",
+                                 f"SELECT {call} AS hit,count(*) FROM t GROUP BY hit ORDER BY hit",
+                                 f"SELECT {call},count(*) FROM t GROUP BY {infix} ORDER BY 1",
+                                 f"SELECT {infix},count(*) FROM t GROUP BY {call} ORDER BY 1")
+            self.compare("SELECT glob('a',glob),glob FROM t WHERE glob='a' ORDER BY id",
+                         "SELECT count(*) FROM t WHERE CASE WHEN glob('A*',s) THEN 1 ELSE 0 END",
+                         "SELECT glob('*',s),like('*',s),count(*) FROM t GROUP BY 1,2 ORDER BY 1,2",
+                         "SELECT count(*) FROM t WHERE glob('x','x')",
+                         "SELECT count(*) FROM t WHERE NOT glob(NULL,s)",
+                         "SELECT id FROM t WHERE glob('a*',s) NOT NULL ORDER BY id")
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,s TEXT); CREATE INDEX words ON t(s)",
+                    rows=[(1,"ok"), (2,""), (3,None)])
+        self.compare("SELECT glob('o*',s) FROM t INDEXED BY words WHERE s='ok' ORDER BY id",
+                     "SELECT x.id,y.id,glob('o*',y.s) FROM t x LEFT JOIN t y ON x.id=y.id AND glob('o*',y.s) "
+                     "ORDER BY x.id")
+        self.assertEqual(self.cli("SELECT glob(?,s) FROM t WHERE like(?,s)=? ORDER BY id",
+                                  "text:o*", "text:O%", "1"), "[1]\n")
+
+    def test_pattern_refusals(self):
+        for sql in ("SELECT glob('a',id) FROM t", "SELECT glob('a',missing) FROM t",
+                    "SELECT glob('a',x.s) FROM t", "SELECT glob(?,s) FROM t",
+                    "SELECT glob(1,s) FROM t", "SELECT like('%',s,'!') FROM t",
+                    "SELECT id FROM t WHERE glob('a',s,1)", "SELECT glob('a',s) FROM t ORDER BY 1",
+                    "SELECT glob('a',s),count(*) FROM t GROUP BY like('a',s)",
+                    "SELECT glob('a',s),count(*) FROM t GROUP BY glob('b',s)",
+                    "SELECT glob('a',b) FROM t WHERE id=2"):
+            self.cli(sql, error=True)
+        self.cli("SELECT glob(?,s) FROM t", "text:" + "é"*25001, error=True)
+        self.cli("SELECT id FROM t WHERE like(?,s)", "text:" + "é"*25001, error=True)
+
     def test_reject(self):
         for sql in ("SELECT upper(*) FROM t", "SELECT length(s,s) FROM t", "SELECT concat() FROM t",
                     "SELECT concat(s,n) FROM t", "SELECT lower(missing.s) FROM t",

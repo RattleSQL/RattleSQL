@@ -465,6 +465,7 @@ class QueryTests(DatabaseCase):
         patterns.extend("*[" + "".join(rng.choices(letters, k=rng.randrange(1, 9))) + "]*" for _ in range(300))
         self.create("CREATE TABLE t(id INTEGER PRIMARY KEY, s TEXT)", rows=list(enumerate(words)))
         self.compare(*(f"SELECT id FROM t WHERE s GLOB '{pattern}' ORDER BY id" for pattern in patterns))
+        self.compare(*(f"SELECT id,glob('{p}',s) FROM t WHERE glob('{p}',s)=1 ORDER BY id" for p in patterns))
 
     def test_three_valued_not(self):
         for layout in ("", " WITHOUT ROWID"):
@@ -526,7 +527,9 @@ class QueryTests(DatabaseCase):
         msg = self.cli("SELECT n FROM t WHERE n LIKE ?", "text:%" + "a"*3000 + "z", error=True)
         self.assertIn("work limit", msg)
         for pattern in ("*" + "a"*3000 + "z", "*[" + "b"*3000 + "]"):
-            self.assertIn("work limit", self.cli("SELECT n FROM t WHERE n GLOB ?", "text:" + pattern, error=True))
+            for sql in ("SELECT n FROM t WHERE n GLOB ?", "SELECT glob(?,n) FROM t",
+                        "SELECT n FROM t WHERE glob(?,n)", "SELECT count(*) FROM t GROUP BY glob(?,n)"):
+                self.assertIn("work limit", self.cli(sql, "text:" + pattern, error=True))
 
     def test_sort_comparisons_and_ties(self):
         # Above 2**53, converting every integer to a float loses precision.

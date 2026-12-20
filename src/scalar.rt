@@ -10,7 +10,8 @@ pub fn starts(t: &Tokens<'_>, booleans: bool) -> bool {
     if let Some(c) = s.as_bytes().first() {
         if c.is_ascii_digit() || b"('?.+-~".contains(c) { return true; }
     }
-    if probe.eat("coalesce") || probe.eat("ifnull") || probe.eat("cast") { return probe.eat("("); }
+    if probe.eat("coalesce") || probe.eat("ifnull") || probe.eat("cast")
+        || probe.eat("glob") || probe.eat("like") { return probe.eat("("); }
     s.starts_with("x'") || s.starts_with("X'") || probe.eat("null") || probe.eat("case")
         || (booleans && (probe.eat("true") || probe.eat("false")))
 }
@@ -203,6 +204,17 @@ pub fn fallback_literal(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usiz
     Ok(Some(primary(t, params, next, false, 0, true)?))
 }
 
+fn pattern_result(x: Value, y: Value, negated: bool, glob: bool, active: bool) -> Prepared<Value> {
+    if !active { return Ok(Value::Null); }
+    if matches!(x, Value::Null) || matches!(y, Value::Null) { return Ok(Value::Null); }
+    let Value::Text(pattern) = y else { return Err(PrepareError::Sql("expected text pattern")); };
+    if pattern.len() > crate::filter::MAX_PATTERN_LENGTH {
+        return Err(PrepareError::Sql("pattern exceeds 50000 bytes"));
+    }
+    let test = crate::filter::Test::Pattern { pattern, negated, glob };
+    return Ok(Value::Integer(test.accepts(&x)? as i64));
+}
+
 fn primary(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize,
            booleans: bool, depth: usize, active: bool) -> Prepared<Value> {
     if depth > 32 { return Err(PrepareError::Sql("expression too deep")); }
@@ -210,6 +222,15 @@ fn primary(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize,
         let result = evaluate(t, params, next, booleans, depth + 1, active)?;
         t.expect(")")?;
         return Ok(result);
+    }
+    let glob = t.eat("glob");
+    if glob || t.eat("like") {
+        t.expect("(")?;
+        let pattern = evaluate(t, params, next, booleans, depth+1, active)?;
+        t.expect(",")?;
+        let value = evaluate(t, params, next, booleans, depth+1, active)?;
+        t.expect(")")?;
+        return pattern_result(value, pattern, false, glob, active);
     }
     if t.eat("cast") {
         t.expect("(")?;
@@ -326,14 +347,7 @@ fn evaluate(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize,
     let glob = t.eat("glob");
     if glob || t.eat("like") {
         let y = parse(t, params, next, booleans, depth, 2, active)?;
-        if !active { return Ok(Value::Null); }
-        if matches!(x, Value::Null) || matches!(y, Value::Null) { return Ok(Value::Null); }
-        let Value::Text(pattern) = y else { return Err(PrepareError::Sql("expected text pattern")); };
-        if pattern.len() > crate::filter::MAX_PATTERN_LENGTH {
-            return Err(PrepareError::Sql("pattern exceeds 50000 bytes"));
-        }
-        let test = crate::filter::Test::Pattern { pattern, negated, glob };
-        return Ok(Value::Integer(test.accepts(&x)? as i64));
+        return pattern_result(x, y, negated, glob, active);
     }
     if negated { return Err(PrepareError::Sql("expected LIKE or GLOB")); }
     Ok(x)

@@ -276,6 +276,14 @@ ALIASES = [
 ]
 
 
+TITLE_PATTERNS = [
+    ("which titles", "SELECT TrackId,Name,glob(?,Name) AS hit FROM Track WHERE AlbumId=? ORDER BY TrackId LIMIT ?", ["*Rock*", 1, 4], (4, 4, 8)),
+    ("find titles", "SELECT TrackId,Name FROM Track WHERE glob(?,Name)=1 ORDER BY TrackId LIMIT ?", ["*Rock*", 5], (5, 8, 436)),
+    ("by composer", "SELECT Composer LIKE ? AS credit,count(*) FROM Track GROUP BY credit ORDER BY credit", ["%young%"], (3, 58, 3503)),
+    ("artist initials", "SELECT glob(?,Name) AS hit,count(*) FROM Artist GROUP BY 1 ORDER BY hit", ["[A-C]*"], (2, 3, 275)),
+]
+
+
 CREDIT_DEFAULTS = [
     ("composer", "SELECT TrackId, coalesce(Composer, ?) AS credit FROM Track WHERE TrackId IN (?, ?, ?) "
      "ORDER BY TrackId", ["Uncredited", 1, 63, 64], (3, 3, 3)),
@@ -491,7 +499,7 @@ def run(app, env):
                                ("join results", JOIN_RESULTS), ("nested", NESTED), ("CASE", CASE_FILTERS),
                                ("batch", BATCHES), ("NULL order", NULL_ORDER), ("tables", MULTI_TABLE),
                                ("left operand", LEFT_MATH), ("prices", MONEY), ("outer totals", OUTER_TOTALS),
-                               ("fallbacks", CREDIT_DEFAULTS)):
+                               ("fallbacks", CREDIT_DEFAULTS), ("patterns", TITLE_PATTERNS)):
             for name, sql, params, expected in queries:
                 answer, cost = measure(app, env, node, db, path, image, sql, params)
                 if not answer or (cost["rows"], cost["pages"], cost["decoded"]) != expected:
