@@ -9,7 +9,7 @@ pub enum Test {
     Missing,
     Present,
     Bytes(Value),
-    Like(String, bool), // pattern, negated
+    Pattern { pattern: String, negated: bool, glob: bool },
     List(Vec<Value>, bool), // IN values, negated
     Exists(Vec<i64>, bool), // non-NULL integer keys, negated
     Set(Vec<i64>, bool, bool), // distinct integer keys, includes NULL, negated
@@ -32,7 +32,7 @@ impl Test {
     }
 
     pub fn seekable(&self) -> bool {
-        !matches!(self, Test::Different(_) | Test::Like(_, _) | Test::List(_, _) | Test::Set(_, _, _) | Test::Exists(_, _))
+        !matches!(self, Test::Different(_) | Test::Pattern { .. } | Test::List(_, _) | Test::Set(_, _, _) | Test::Exists(_, _))
     }
 
     // Only rowids are discrete. Moving an endpoint by one on an ordinary
@@ -76,8 +76,8 @@ impl Test {
                 }
                 return Ok(*negate && !unknown);
             }
-            Test::Like(pattern, negated) => {
-                if let Cell::Text(s) = value { return Ok(like(pattern, s)? != *negated); }
+            Test::Pattern { pattern, negated, glob } => {
+                if let Cell::Text(s) = value { return Ok(wildcard(pattern, s, *glob)? != *negated); }
             }
             _ => {}
         }
@@ -123,11 +123,11 @@ impl Test {
             }
             return Ok(*negated && !unknown);
         }
-        if let Test::Like(pattern, negated) = self {
+        if let Test::Pattern { pattern, negated, glob } = self {
             return match value {
                 Value::Null => Ok(false),
-                Value::Text(s) => Ok(like(pattern, s)? != *negated),
-                _ => Err("LIKE requires stored text"),
+                Value::Text(s) => Ok(wildcard(pattern, s, *glob)? != *negated),
+                _ => Err("pattern matching requires stored text"),
             };
         }
         Ok(self.comparison(value))
@@ -238,13 +238,13 @@ pub fn qualifies(program: &[Step], row: &crate::record::Row) -> crate::Check<boo
 
 // Adapted from Turso core/vdbe/value.rs at e716c4d73a63, wildcard_ascii.
 // Copyright 2024 the Turso authors. MIT, see third_party/turso/LICENSE.md.
-// Track only the last % restart, advancing one UTF-8 scalar at a time.
+// Track only the last % or * restart, advancing one UTF-8 scalar at a time.
 // Bound repeated suffix comparisons even on hostile patterns.
-pub const MAX_LIKE_PATTERN_LENGTH: usize = 50000;
+pub const MAX_PATTERN_LENGTH: usize = 50000;
 
-fn folded(c: char) -> char {
+fn scalar(c: char) -> char {
     // SQLite's UTF-8 reader maps these two noncharacters to U+FFFD.
-    if c as u32 == 65534 || c as u32 == 65535 { '�' } else { c.to_ascii_lowercase() }
+    if c as u32 == 65534 || c as u32 == 65535 { '�' } else { c }
 }
 
 fn head(s: &str) -> Option<char> {
@@ -254,17 +254,51 @@ fn head(s: &str) -> Option<char> {
     }
 }
 
-fn like(pattern: &str, text: &str) -> crate::Check<bool> {
+// Adapted from Turso pattern_compare (same pin and license above).
+// A leading ] is literal. Only a range with two endpoints consumes '-'.
+fn bracket(pattern: &str, end: &mut usize, value: char, steps: &mut usize) -> crate::Check<bool> {
+    let inverted = head(&pattern[*end..]) == Some('^');
+    if inverted { *end += 1; }
+    let mut seen = false;
+    if head(&pattern[*end..]) == Some(']') {
+        seen = value == ']';
+        *end += 1;
+    }
+    let mut previous = None;
+    while let Some(c) = head(&pattern[*end..]) {
+        if *steps >= 4_000_000 { return Err("GLOB work limit exceeded"); }
+        *steps += 1;
+        *end += c.len_utf8();
+        if c == ']' { return Ok(seen != inverted); }
+        if c == '-' {
+            if let (Some(start), Some(stop)) = (previous, head(&pattern[*end..])) {
+                if stop != ']' {
+                    seen = seen || (start <= value && value <= scalar(stop));
+                    *end += stop.len_utf8();
+                    previous = None;
+                    continue;
+                }
+            }
+        }
+        seen = seen || scalar(c) == value;
+        previous = Some(scalar(c));
+    }
+    Ok(false) // Unclosed sets never match, even when inverted.
+}
+
+fn wildcard(pattern: &str, text: &str, glob: bool) -> crate::Check<bool> {
+    let many = if glob { '*' } else { '%' };
+    let one = if glob { '?' } else { '_' };
     let mut p = 0;
     let mut t = 0;
     let mut restart = None;
     let mut steps = 0;
     loop {
-        if steps >= 4_000_000 { return Err("LIKE work limit exceeded"); }
+        if steps >= 4_000_000 { return Err(if glob { "GLOB work limit exceeded" } else { "LIKE work limit exceeded" }); }
         steps += 1;
         let a = head(&pattern[p..]);
         let b = head(&text[t..]);
-        if let Some('%') = a {
+        if a == Some(many) {
             p += 1;
             if head(&pattern[p..]).is_none() { return Ok(true); }
             restart = Some((p, t));
@@ -272,8 +306,16 @@ fn like(pattern: &str, text: &str) -> crate::Check<bool> {
         }
         let Some(value) = b else { return Ok(a.is_none()); };
         if let Some(key) = a {
-            if key == '_' || folded(key) == folded(value) {
-                p += key.len_utf8();
+            let mut end = p + key.len_utf8();
+            let hit = if glob && key == '[' {
+                bracket(pattern, &mut end, scalar(value), &mut steps)?
+            } else if glob {
+                key == one || scalar(key) == scalar(value)
+            } else {
+                key == one || scalar(key).eq_ignore_ascii_case(&scalar(value))
+            };
+            if hit {
+                p = end;
                 t += value.len_utf8();
                 continue;
             }

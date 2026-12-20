@@ -164,7 +164,7 @@ pub fn prepare(schema: &[Row], query: &str, params: &[Cell<'_>]) -> Prepared<(Pl
     let names = &plan.column_names;
     let mut outer = bind(items, &source, names)?;
     let mut next = inner_params;
-    let booleans = !names.iter().any(|s| s.eq_ignore_ascii_case("true") || s.eq_ignore_ascii_case("false"));
+    let booleans = !names.iter().any(|s| sql::boolean_name(s));
     if t.eat("where") {
         if t.eat("null") { return Err(PrepareError::Sql("expected a subquery column")); }
         let mut column = t.name()?;
@@ -175,6 +175,7 @@ pub fn prepare(schema: &[Row], query: &str, params: &[Cell<'_>]) -> Prepared<(Pl
         }
         let slot = names.iter().position(|s| s.eq_ignore_ascii_case(&column)).ok_or("unknown subquery column")?;
         let domain = types.get(slot).ok_or("missing subquery comparison type")?;
+        let booleans = booleans && !outer.names.iter().any(|s| sql::boolean_name(s));
         outer.filter = Some((slot, sql::condition(&mut t, domain, params, &mut next, booleans)?));
     }
     let mut page = Bounds::all();

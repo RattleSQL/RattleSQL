@@ -167,6 +167,9 @@ bitwise operators and comparisons. Integer overflow promotes to REAL.
 Division by zero returns NULL. For text operands `'12e2' + 0` gives 1200.0
 while `'12e2' & 255` gives 12. BLOB arithmetic and SQL comments are unsupported.
 A constant can also appear as a WHERE term in a table query.
+`CAST('12e2' AS INTEGER)` returns 12. The cast reads a signed decimal prefix
+from text or BLOB input, truncates REALs toward zero and clips results to signed
+64-bit bounds. NULL stays NULL. Only INT and INTEGER targets are supported.
 
 ```sql
 SELECT CASE WHEN 1 THEN NULL ELSE 'skipped' END, CASE 2 WHEN 2 THEN 'two' END;
@@ -440,12 +443,19 @@ only within its own album. An outer NULL album matches no inner row,
 so NOT IN succeeds even for a NULL genre. The [row limit](measurements.md#correlated-subqueries)
 applies to the inner input after its own filters and before splitting it into groups.
 
-Use `LIKE` or `NOT LIKE` on text in the same columns. A percent sign matches
-any run of characters and an underscore matches one Unicode character.
-ASCII letters ignore case. A zero byte ends the pattern or value. NULL
-matches neither form. Non-text values and ESCAPE clauses are unsupported.
+Use `LIKE` or `GLOB` on stored text. Both support NOT. LIKE ignores ASCII
+case and uses `%` for any run of characters and `_` for one Unicode character.
+GLOB is case sensitive. It uses `*`, `?` and bracket sets such as `[a-z]`
+and `[^0-9]`. For example, `Name GLOB '[A-C]*'` finds names beginning with
+an uppercase A, B or C. An unclosed set matches nothing.
+
+A zero byte ends the pattern or value. NULL matches neither the positive nor
+the negative form. Non-text values and ESCAPE clauses are unsupported.
 Patterns allow 50,000 UTF-8 bytes. A match stops with an error after
 four million steps per value, including wildcard retries.
+
+Numeric comparisons and BETWEEN accept TRUE and FALSE as 1 and 0.
+If a column or result alias shadows a Boolean name, use an integer literal.
 
 Combine up to 64 conditions with AND and OR. AND binds more tightly.
 Parentheses override precedence up to 16 levels deep. A compound filter scans

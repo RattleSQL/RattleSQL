@@ -193,7 +193,7 @@ print(rattlesql.query(".local/corpus/Chinook_Sqlite.sqlite", sql, ["AC/DC"]))
 | Python | C tag | Where it works |
 | --- | --- | --- |
 | `int` | `RSQL_INTEGER` | Signed 64-bit integer comparisons and nonnegative LIMIT |
-| `str` | `RSQL_TEXT` | UTF-8 text equality, inequality, IN lists and LIKE |
+| `str` | `RSQL_TEXT` | UTF-8 text equality, inequality, IN lists, LIKE and GLOB |
 | `bytes` | `RSQL_BLOB` | BLOB equality, inequality and IN lists |
 | `None` | `RSQL_NULL` | `column = ?` matches no rows, including rows with NULL |
 
@@ -202,9 +202,10 @@ collation. A [covering index](../docs/indexes.md#text-and-blob-parameters) can
 answer lookups for the key and rowid. Other columns can be fetched from the table by rowid.
 Storage classes must match. For example, `b"Titan"` and `"Titan"`
 are different, and a zero byte in either value is significant. Non-binary
-collations, conversions between text and numbers, and REAL parameters are
+collations, implicit conversions between text and numbers, and REAL parameters are
 unsupported. The [CLI](../docs/cli.md) also accepts text via `text:VALUE`.
-LIKE scans stored text with ASCII case folding and stops at the first zero byte.
+LIKE ignores ASCII case. GLOB is case sensitive. Both stop at the first zero byte.
+`SELECT CAST(? AS INTEGER)` accepts a text or BLOB parameter with a decimal prefix.
 
 ## Streaming and direct queries
 
@@ -346,8 +347,8 @@ require a different link for this shared object. No verdict covers the
 library loaded by Python. Its callers must uphold the C contract.
 
 `make bindings-test` builds the shared library and C consumer and runs
-the Python tests. Python and Node share [148 parameter cases](fixture.py)
-compared with SQLite and 42 explicit rejections. [One test](test_reopened.py) kills a separate Rattle writer
+the Python tests. Python and Node share [154 parameter cases](fixture.py)
+compared with SQLite and 46 explicit rejections. [One test](test_reopened.py) kills a separate Rattle writer
 at each of the 12 transfer stops. The path API refuses a file with a journal
 before returning any rows. After recovery the test checks both balances
 against SQLite. It also checks indexed edits, rollback, a second crash

@@ -75,6 +75,10 @@ if __name__ == "__main__":
                  "where-like-underscore-case-insensitive"):
         sql = like.split(f"test {name} {{\n", 1)[1].split("\n}", 1)[0].strip()
         check(sql in tests, name)
+    glob = upstream("sqlite/conformance/sqlite-sqltests/glob/default.sqltest")
+    for name in ("where-glob", "where-glob-question-mark"):
+        sql = glob.split(f"test {name} {{\n", 1)[1].split("\n}", 1)[0].strip()
+        check(sql in tests, name)
     name = "in-correlated-subquery"
     membership = upstream("sqlite/conformance/sqlite-sqltests/in-index-seek.sqltest")
     setup = membership.split("setup correlated {\n", 1)[1].split("\n}", 1)[0] + "\n"

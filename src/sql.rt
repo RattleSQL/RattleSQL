@@ -76,6 +76,7 @@ struct Scope {
     left: String,
     right: Option<(String, usize)>,
     merged: Option<usize>,
+    booleans: bool, // TRUE and FALSE are not output aliases in scope
 }
 
 impl Scope {
@@ -158,8 +159,8 @@ fn join_keys(t: &mut Tokens<'_>, table: &Table, scope: &mut Scope, split: usize,
         (a, b)
     } else {
         if !t.eat("on") { return Ok(Keys::Product(true)); }
-        if t.eat("1") || (unshadowed(table) && t.eat("true")) { return Ok(Keys::Product(true)); }
-        if t.eat("0") || (unshadowed(table) && t.eat("false")) { return Ok(Keys::Product(false)); }
+        if t.eat("1") || (scope.booleans && unshadowed(table) && t.eat("true")) { return Ok(Keys::Product(true)); }
+        if t.eat("0") || (scope.booleans && unshadowed(table) && t.eat("false")) { return Ok(Keys::Product(false)); }
         let first = key_slot(t, table, scope, &[])?;
         let before = join_offset(t, params, next)?;
         if !t.eat("==") { t.expect("=")?; }
@@ -327,6 +328,12 @@ fn comparison_value(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) -
     else { operand(t, params, next) }
 }
 
+fn boolean(t: &mut Tokens<'_>, enabled: bool) -> Option<i64> {
+    if enabled && t.eat("true") { return Some(1); }
+    if enabled && t.eat("false") { return Some(0); }
+    None
+}
+
 fn integer_test(op: &str, n: i64) -> Check<Test> {
     Ok(match op {
         ">" | ">=" => Test::Above(n, op == ">="),
@@ -341,7 +348,7 @@ fn predicate(t: &mut Tokens<'_>, table: &Table, visible: &Scope, params: &[Cell<
              next: &mut usize) -> Prepared<(usize, Test)> {
     let key = key_slot(t, table, visible, &[])?;
     let domain = domain(table, key);
-    Ok((key, condition(t, &domain, params, next, unshadowed(table))?))
+    Ok((key, condition(t, &domain, params, next, visible.booleans && unshadowed(table))?))
 }
 
 // What comparisons are valid without SQLite affinity conversions? Capture
@@ -391,29 +398,30 @@ pub fn condition(t: &mut Tokens<'_>, domain: &Domain, params: &[Cell<'_>], next:
         }
         return Ok(Test::List(items, negated));
     }
-    if t.eat("like") {
+    let glob = t.eat("glob");
+    if glob || t.eat("like") {
         if !bytes {
-            return Err(PrepareError::Sql("LIKE requires a BINARY text, BLOB or untyped column"));
+            return Err(PrepareError::Sql("pattern matching requires a BINARY text, BLOB or untyped column"));
         }
         let before = *next;
         let test = match comparison_value(t, params, next)? {
             Value::Null => Test::Span(1, 0),
             Value::Text(s) => {
-                if s.len() > crate::filter::MAX_LIKE_PATTERN_LENGTH {
-                    return Err(operand_error(before, *next, "LIKE pattern exceeds 50000 bytes"));
+                if s.len() > crate::filter::MAX_PATTERN_LENGTH {
+                    return Err(operand_error(before, *next, "pattern exceeds 50000 bytes"));
                 }
-                Test::Like(s, negated)
+                Test::Pattern { pattern: s, negated, glob }
             }
             _ => return Err(operand_error(before, *next, "expected a text pattern")),
         };
         return Ok(test);
     }
-    if negated { return Err(PrepareError::Sql("expected IN, LIKE or NULL after NOT")); }
+    if negated { return Err(PrepareError::Sql("expected IN, LIKE, GLOB or NULL after NOT")); }
     if t.eat("between") {
         if !numeric { return Err(PrepareError::Sql("expected a rowid, INTEGER, REAL or untyped column")); }
-        let lo = integer(t, params, next)?;
+        let lo = match boolean(t, booleans) { Some(n) => n, None => integer(t, params, next)? };
         t.expect("and")?;
-        let hi = integer(t, params, next)?;
+        let hi = match boolean(t, booleans) { Some(n) => n, None => integer(t, params, next)? };
         return Ok(Test::Span(lo, hi));
     }
     let op = t.next()?;
@@ -422,7 +430,8 @@ pub fn condition(t: &mut Tokens<'_>, domain: &Domain, params: &[Cell<'_>], next:
         return Err(PrepareError::Sql("expected a comparison operator"));
     }
     let before = *next;
-    let value = comparison_value(t, params, next)?;
+    let value = if let Some(n) = boolean(t, booleans) { Value::Integer(n) }
+        else { comparison_value(t, params, next)? };
     let test = match value {
         Value::Integer(n) => {
             if !numeric {
@@ -447,7 +456,7 @@ pub fn condition(t: &mut Tokens<'_>, domain: &Domain, params: &[Cell<'_>], next:
 
 fn term(t: &mut Tokens<'_>, table: &Table, visible: &Scope, params: &[Cell<'_>],
         next: &mut usize, program: &mut Vec<Step>, depth: usize) -> Prepared<()> {
-    let booleans = unshadowed(table);
+    let booleans = visible.booleans && unshadowed(table);
     if t.eat("(") {
         conditions(t, table, visible, params, next, program, depth + 1)?;
         t.expect(")")?;
@@ -893,7 +902,7 @@ fn exists_query(t: &mut Tokens<'_>, schema: &[Row], outer: &Table, visible: &Sco
     if source.eq_ignore_ascii_case(&visible.left) {
         return Err(PrepareError::Sql("EXISTS needs distinct source names"));
     }
-    let scope = Scope { left: source, right: None, merged: None };
+    let scope = Scope { left: source, right: None, merged: None, booleans: visible.booleans };
     // Resolve the output, but never load it just to check for a row.
     if let Some(field) = projection {
         validate_owner(&field, &scope)?;
@@ -950,7 +959,7 @@ fn membership_query(t: &mut Tokens<'_>, schema: &[Row], outer: &Table, visible: 
     let table = columns(ddl)?;
     if table.leading.is_some() { return Err(PrepareError::Sql("expected rowid table in IN subquery")); }
     let source = match alias(t, true)? { Some(a) => a, None => name };
-    let scope = Scope { left: source, right: None, merged: None };
+    let scope = Scope { left: source, right: None, merged: None, booleans: visible.booleans };
     let slot = integer_key(output, &table, &scope)?;
     let width = table.cols.len();
     let mut bounds = Bounds::all();
@@ -968,10 +977,14 @@ fn membership_query(t: &mut Tokens<'_>, schema: &[Row], outer: &Table, visible: 
     Ok(Some(crate::join::Membership { right, bounds, slot, width, left, negate, kind }))
 }
 
-// SQLite treats TRUE and FALSE as identifiers when a source declares them.
+// A column or output alias visible in WHERE or ON takes precedence.
+pub fn boolean_name(name: &str) -> bool {
+    name.eq_ignore_ascii_case("true") || name.eq_ignore_ascii_case("false")
+}
+
 fn unshadowed(table: &Table) -> bool {
     for col in &table.cols {
-        if col.name.eq_ignore_ascii_case("true") || col.name.eq_ignore_ascii_case("false") { return false; }
+        if boolean_name(&col.name) { return false; }
     }
     true
 }
@@ -1025,15 +1038,22 @@ fn constants(t: &mut Tokens<'_>, params: &[Cell<'_>]) -> Prepared<Plan> {
     let mut values = Vec::new();
     let mut column_names = Vec::new();
     let mut bounds = Bounds::all();
+    let mut booleans = true;
     loop {
         if values.len() == 64 { return Err(PrepareError::Sql("at most 64 constant outputs")); }
         let start = t.rest.trim_start();
         values.push(scalar::expression(t, params, &mut next, true)?);
         let name = &start[..start.len()-t.rest.len()];
-        column_names.push(match alias(t, false)? { Some(n) => n, None => name.to_string() });
+        column_names.push(match alias(t, false)? {
+            Some(n) => {
+                if boolean_name(&n) { booleans = false; }
+                n
+            }
+            None => name.to_string(),
+        });
         if !t.eat(",") { break; }
     }
-    if t.eat("where") && !scalar::truth(scalar::expression(t, params, &mut next, true)?)? {
+    if t.eat("where") && !scalar::truth(scalar::expression(t, params, &mut next, booleans)?)? {
         bounds.high = -1;
         bounds.low = 0;
     }
@@ -1089,7 +1109,11 @@ pub fn parse(schema: &[Row], query: &str, params: &[Cell<'_>], derived: Option<&
     let left = match alias(&mut t, true)? { Some(a) => a, None => name.to_string() };
     let (mut root, ddl) = crate::find_table(schema, &name)?;
     let mut table = columns(ddl)?;
-    let mut scope = Scope { left, right: None, merged: None };
+    let booleans = !projected.iter().any(|(item, _)| match &item.label {
+        Some(name) => boolean_name(name),
+        None => false,
+    });
+    let mut scope = Scope { left, right: None, merged: None, booleans };
     let join = joined(&mut t, schema, &mut table, &mut scope, params, &mut next)?;
     let visible = &scope;
     let cols = &table.cols;

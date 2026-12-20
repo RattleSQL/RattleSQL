@@ -47,11 +47,13 @@ class TursoTests(DatabaseCase):
                 actual = [json.loads(line) for line in self.cli(sql).splitlines()]
                 self.assertEqual(actual, [list(row) for row in expected])
 
-    def test_like(self):
+    def test_like_and_glob(self):
         self.create("""CREATE TABLE products(id INTEGER PRIMARY KEY, name TEXT);
                        INSERT INTO products VALUES (1, 'hat'), (4, 'sweater'), (5, 'sweatshirt');""")
-        # Turso like.sqltest at e716c4d73a63. MIT, see third_party/turso/LICENSE.md.
-        for sql in ("select * from products where name like 'sweat%';",
+        # Turso like.sqltest and glob/default.sqltest at e716c4d73a63. MIT, see third_party/turso/LICENSE.md.
+        for sql in ("select * from products where name glob 'sweat*';",
+                    "select * from products where name glob 'sweat?r';",
+                    "select * from products where name like 'sweat%';",
                     "select * from products where name like 'SWEAT%';",
                     "select * from products where name like 'sweat_r';",
                     "select * from products where name like 'SwEaT_R';"):

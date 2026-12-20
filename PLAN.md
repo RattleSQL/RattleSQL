@@ -15,9 +15,9 @@ The CLI, C library, Python and Node remain read-only. Keep the M8 ABI under test
 The pathless [writer](writer/README.md) and [SQL recovery demo](docs/transactions.md#one-query-two-answers)
 share a parser. Only disposable tests can persist a transaction.
 
-**Next action.** Extend WHERE with GLOB, constant CAST AS INTEGER and boolean bounds.
-Check the pinned Turso helper and examples. Test UTF-8 ranges, embedded NUL, pattern work limits and large
-integer conversions. Run `make test matrix verify bindings-test dialect` and inspect newly matched cases.
+**Next action.** Add unary NOT to grouped WHERE conditions with SQL three-valued logic.
+Preserve unknown results for NULL comparisons and IN. Avoid unsafe rowid pruning below NOT.
+Check a truth table against SQLite and run `make verify bindings-test dialect` before updating evidence.
 
 Run `make test matrix dialect` for reads. [The 358 reads](docs/dialect.md) compare one closed
 snapshot with SQLite. For new matches run `make dialect-record` and review the named changes.
@@ -45,7 +45,7 @@ The C API accepts paths and complete byte images. Column names arrive before sca
   shared library, then the current packages in fresh processes. Set `RATTLESQL_PREVIOUS` to reuse old builds.
   New drivers reject the old engine on import. Node must resolve native symbols before the first query.
 - `make bindings-corpus bindings-node-corpus` compares [91 queries](docs/corpus.md) with SQLite.
-  [148 binding cases](bindings/fixture.py) also compare integer, text, BLOB and NULL parameters on both sources.
+  [154 binding cases](bindings/fixture.py) also compare integer, text, BLOB and NULL parameters on both sources.
   [BINARY equality](docs/indexes.md#text-and-blob-parameters) can use a covering index.
   `make bindings-indexes` compares the Linux read traces with scans. No non-binary text comparisons.
   [Parameter slices](bindings/README.md#what-was-checked) have checked bounds and contents.
@@ -134,7 +134,7 @@ languages and the acceptance details are working proposals.
 
 - [x] M10. All 16 catalogue requests match SQLite. [Python and TypeScript measurements](docs/music.md)
 
-- [x] M11. [SQL comparison](docs/dialect.md) matched 258/358 pinned statements and all 36 application queries.
+- [x] M11. [SQL comparison](docs/dialect.md) matched 262/358 pinned statements and all 36 application queries.
 
 - [x] M12. [Fresh SQL scripts](writer/README.md) and [disposable recovery](docs/transactions.md#one-query-two-answers).
 
@@ -154,6 +154,7 @@ languages and the acceptance details are working proposals.
   - Constant CASE, COALESCE and IFNULL support lazy evaluation. Check `tests/test_constants.py`.
   - [Derived results](docs/dialect.md#filtering-a-query-result) support an outer filter, LIMIT and OFFSET.
     On Chinook the first four B titles take 31 decoded rows instead of 100 with a full inner scan.
+  - GLOB, integer casts and Boolean bounds match four more WHERE statements. Keep shadowing tests.
   - Extend scalar expressions, derived tables and join conditions. Compare NULL semantics and query plans.
     Keep the 358 cases fixed. Add multi-table Chinook requests separately. Measure reads and memory.
 

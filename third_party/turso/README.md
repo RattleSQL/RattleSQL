@@ -4,9 +4,12 @@ Copyright 2024 the Turso authors. Distributed under the [MIT license](LICENSE.md
 The upstream revision is [e716c4d73a63](https://github.com/tursodatabase/turso/tree/e716c4d73a63fcca51961b8ecdc1e6e8678685fb).
 
 * [wildcard_ascii](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/vdbe/value.rs#L2154-L2200)
-  supplies the last-wildcard restart strategy for [LIKE](../../src/filter.rt). Our adaptation
-  advances by UTF-8 characters, handles zero bytes and limits retries. It omits GLOB and ESCAPE.
-  [Four upstream queries](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/like.sqltest#L21-L51)
+  supplies the last-wildcard restart strategy for [LIKE and GLOB](../../src/filter.rt).
+  Our adaptation advances by UTF-8 characters, handles zero bytes and limits retries. It omits ESCAPE.
+  [GLOB sets](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/vdbe/value.rs#L2298-L2357)
+  use the same range and negation rules with an explicit byte cursor and work counter.
+  [Two GLOB tests](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/glob/default.sqltest#L21-L35) and
+  [four LIKE tests](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/like.sqltest#L21-L51)
   run on a small local products table with SQLite as the oracle.
 * [try_read_integer](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/storage/sqlite3_ondisk.rs#L1298-L1318)
   is included verbatim in [record.rt](../../src/record.rt). Rattle's Rust dialect

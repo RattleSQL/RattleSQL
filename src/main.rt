@@ -62,7 +62,8 @@ WHERE accepts INTEGER, REAL and untyped columns. A covering index can order by
 the filtered key with an optional rowid tie breaker. WITHOUT ROWID tables
 support scans and ordering by the first primary key field. Results are JSON Lines.
 Use ? for parameters, then pass signed integers or text:VALUE after the SQL.
-Use LIKE or NOT LIKE with % for any run of characters and _ for one character.
+Use LIKE with % and _, or case-sensitive GLOB with *, ? and [ranges]. Both accept NOT.
+CAST a constant AS INTEGER to read a decimal prefix or truncate a real.
 --stats writes a separate line per tree to stderr. No locking or recovery.
 Check the exit code before using results. An error can follow partial output."));
     }

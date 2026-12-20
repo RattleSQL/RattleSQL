@@ -99,6 +99,12 @@ def parameter_cases(path):
                        ["雪", b"a\0b", 4]),
                       ("SELECT id FROM (SELECT id,n FROM sample ORDER BY id LIMIT ? OFFSET ?) q LIMIT ? OFFSET ?",
                        [9, 5, 8, 4]),
+                      ("SELECT id,label FROM names WHERE label GLOB ? ORDER BY id", ["[A-Z]*"]),
+                      ("SELECT id FROM names WHERE label NOT GLOB ? ORDER BY id", ["a\0z"]),
+                      ("SELECT ? GLOB ?, ? NOT GLOB ?, ? GLOB ?", ["雪🪐", "雪?", "abc", "[^a]*", "a", None]),
+                      ("SELECT label FROM (SELECT label,id FROM names ORDER BY id) WHERE label GLOB ? LIMIT ?", ["S?*", 1]),
+                      ("SELECT cast(? AS INTEGER), cast(? AS INT), cast(? AS INTEGER)", [" -42x", b"13\xff", None]),
+                      ("SELECT id FROM names WHERE id BETWEEN TRUE AND ? ORDER BY id", [3]),
                       ("SELECT CASE ? WHEN ? THEN ? WHEN ? THEN ? ELSE ? END AS label, ?",
                        [1, 1, "a\0b", 1, 0, None, 4]),
                       ("SELECT CASE ? WHEN NULL THEN ? ELSE coalesce(?, ?, ?) END", [None, 9, None, b"\x00", 3]),
@@ -165,6 +171,10 @@ def parameter_cases(path):
 
 
 REJECTED = [
+    ("SELECT id FROM names WHERE label GLOB ?", [1]),
+    ("SELECT id FROM names WHERE label GLOB ?", ["?"*50001]),
+    ("SELECT id FROM names WHERE label GLOB ? ESCAPE '!'", ["*"]),
+    ("SELECT cast(? AS TEXT)", [1]),
     ("WITH q AS (SELECT insensitive FROM sample) SELECT * FROM q WHERE insensitive=?", ["a"]),
     ("SELECT * FROM (SELECT id FROM sample WHERE id>?) WHERE id>? LIMIT ?", [1, 2]),
     ("SELECT id FROM (SELECT id FROM sample) q WHERE q.id=? LIMIT ?", ["1", 1]),

@@ -10,7 +10,7 @@ pub fn starts(t: &Tokens<'_>, booleans: bool) -> bool {
     if let Some(c) = s.as_bytes().first() {
         if c.is_ascii_digit() || b"('?.+-~".contains(c) { return true; }
     }
-    if probe.eat("coalesce") || probe.eat("ifnull") { return probe.eat("("); }
+    if probe.eat("coalesce") || probe.eat("ifnull") || probe.eat("cast") { return probe.eat("("); }
     s.starts_with("x'") || s.starts_with("X'") || probe.eat("null") || probe.eat("case")
         || (booleans && (probe.eat("true") || probe.eat("false")))
 }
@@ -49,7 +49,7 @@ fn number(s: &str) -> Check<Value> {
 fn numeric(x: Value) -> Check<Value> {
     match x {
         Value::Text(text) => {
-            let s = text.trim_start_matches(|c: char| c.is_ascii_whitespace());
+            let s = text.trim_start_matches(|c: char| c.is_ascii_whitespace() || c as u32 == 11);
             let end = decimal(s);
             if end == 0 { return Ok(Value::Integer(0)); }
             number(&s[..end])
@@ -70,7 +70,7 @@ pub fn truth(x: Value) -> Check<bool> {
 // SQLite's bitwise operators and remainder read the integer prefix of
 // text directly. For example '12e2' contributes 12 here and 1200 to +.
 fn integer_prefix(text: &str) -> i64 {
-    let s = text.trim_start_matches(|c: char| c.is_ascii_whitespace());
+    let s = text.trim_start_matches(|c: char| c.is_ascii_whitespace() || c as u32 == 11);
     let start = if s.starts_with('-') || s.starts_with('+') { 1 } else { 0 };
     let mut i = start;
     while i < s.len() && s.as_bytes()[i].is_ascii_digit() { i += 1; }
@@ -198,6 +198,23 @@ fn primary(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize,
         t.expect(")")?;
         return Ok(result);
     }
+    if t.eat("cast") {
+        t.expect("(")?;
+        let x = evaluate(t, params, next, booleans, depth + 1, active)?;
+        t.expect("as")?;
+        if !t.eat("int") { t.expect("integer")?; }
+        t.expect(")")?;
+        if !active { return Ok(Value::Null); }
+        // SQLite takes a signed decimal prefix for text and BLOB input.
+        // A REAL instead truncates toward zero, saturating at both ends.
+        return Ok(match x {
+            Value::Integer(n) => Value::Integer(n),
+            Value::Real(n) => Value::Integer(n as i64),
+            Value::Text(s) => Value::Integer(integer_prefix(&s)),
+            Value::Blob(bytes) => Value::Integer(integer_prefix(&String::from_utf8_lossy(&bytes))),
+            Value::Null => Value::Null,
+        });
+    }
     if t.eat("case") { return choose(t, params, next, booleans, depth + 1, active); }
     let pair = t.eat("ifnull");
     if pair || t.eat("coalesce") { return fallback(t, params, next, booleans, depth + 1, active, pair); }
@@ -292,17 +309,19 @@ fn evaluate(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize,
     if t.eat("isnull") { return Ok(Value::Integer(matches!(x, Value::Null) as i64)); }
     if t.eat("notnull") { return Ok(Value::Integer((!matches!(x, Value::Null)) as i64)); }
     let negated = t.eat("not");
-    if negated || t.eat("like") {
-        if negated { t.expect("like")?; }
+    let glob = t.eat("glob");
+    if glob || t.eat("like") {
         let y = parse(t, params, next, booleans, depth, 2, active)?;
         if !active { return Ok(Value::Null); }
         if matches!(x, Value::Null) || matches!(y, Value::Null) { return Ok(Value::Null); }
         let Value::Text(pattern) = y else { return Err(PrepareError::Sql("expected text pattern")); };
-        if pattern.len() > crate::filter::MAX_LIKE_PATTERN_LENGTH {
-            return Err(PrepareError::Sql("LIKE pattern exceeds 50000 bytes"));
+        if pattern.len() > crate::filter::MAX_PATTERN_LENGTH {
+            return Err(PrepareError::Sql("pattern exceeds 50000 bytes"));
         }
-        return Ok(Value::Integer(crate::filter::Test::Like(pattern, negated).accepts(&x)? as i64));
+        let test = crate::filter::Test::Pattern { pattern, negated, glob };
+        return Ok(Value::Integer(test.accepts(&x)? as i64));
     }
+    if negated { return Err(PrepareError::Sql("expected LIKE or GLOB")); }
     Ok(x)
 }
 

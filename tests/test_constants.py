@@ -121,6 +121,20 @@ class ConstantTests(DatabaseCase):
         # Batch independent expressions to keep the full matrix in the fast test loop.
         self.compare(*("SELECT " + ", ".join(cases[i:i+48]) for i in range(0, len(cases), 48)))
 
+    def test_integer_cast(self):
+        values = ("NULL", "0", "true", "0.99", "-1.99", "1e99", "-1e99", "-9223372036854775808",
+                  "'9223372036854775808'", "'-9223372036854775809'", "'+0x10'", "'0012.3'", "'1e4'",
+                  "'-3.5e2'", "'\v+56'", "'12345678901234567890'", "'-0'", "'雪'", "''",
+                  "x'2d34320031'", "x'3132ff33'", "x'ff31'", "x'0021'", "x'0b3132'", "x'20'")
+        self.compare(*(f"SELECT CAST({x} AS integer), cast({x} AS INT)+1" for x in values))
+        self.compare("SELECT count(*) FROM t WHERE cast('1' as integer)",
+                     "SELECT count(*) FROM t WHERE cast('0' as integer)",
+                     "SELECT cast(1+2 as int) * 2", "SELECT id FROM t LIMIT CAST('2.8' AS INTEGER)",
+                     "SELECT 'a' GLOB '[a-z]', 'A' NOT GLOB 'a', 'snow' GLOB 's*?', NULL GLOB 'a'",
+                     "SELECT CASE WHEN '雪' GLOB '[雪]' THEN 1 ELSE 2 END")
+        for expr in ("CAST(1 AS REAL)", "CAST('1')", "CAST( AS INTEGER)", "CAST(1 AS INT, 1)", "1 GLOB 1"):
+            self.cli("SELECT " + expr, error=True)
+
     def test_truth(self):
         for expr in ("true", "false", "1", "0", "~1", "-1", "'0.0'", "'-1'", "'1.5'", "6.66", "null",
                      "'hamburger'", "null ISNULL", "1 IS NOT NULL", "1!=1", "1+2", "7 >> 1", "4%2", "1/0"):

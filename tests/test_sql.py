@@ -1,4 +1,5 @@
 import json
+import random
 import sqlite3
 import subprocess
 
@@ -380,10 +381,60 @@ class QueryTests(DatabaseCase):
                           ("n LIKE ?", ["text:"+"a"*50001]), ("n LIKE ?", [])):
             self.cli("SELECT id FROM t WHERE " + sql, *args, error=True)
 
+    def test_glob_sets_and_restarts(self):
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY, n TEXT)",
+                    rows=list(enumerate([None, "", "a", "A", "b", "ab", "aa", "a\x00b", "-", "]", "^", "[",
+                                         "c", "d", "*", "?", "É", "é", "雪", "雪a", "👋", "x雪b", "aba",
+                                         "a\nb", "ba", "a-", "abc", "\ufffe", "\uffff", "\ufffd", "🐍"])))
+        patterns = ("", "*", "?", "*?", "a?", "A*", "*A", "*b*", "?*a", "a**b", "[a-b]", "[b-a]",
+                    "[A-a]", "[^a]", "[a^b]", "[^]", "[]]", "[]-]", "[-a]", "[a-]", "[a-c-e]",
+                    "[a-b-c]", "[a-z]*", "[^A-Z]?", "[*]", "[?]", "[[]", "[]", "[", "[a", "*[",
+                    "*[^a]", "*[a-c]*b", "*?[^b]", "*?[a-z]*", "[É-é]", "[雪-🐍]", "?雪[ab]",
+                    "a?b", "a*b", "*[\ufffd]", "\uffff", "👋", "[^^]", "[]^-]", "[^]]", "a[-]")
+        for pattern in patterns:
+            self.compare(f"SELECT id FROM t WHERE n GLOB '{pattern}' ORDER BY id",
+                         f"SELECT id FROM t WHERE n NOT GLOB '{pattern}' ORDER BY id DESC")
+        self.compare("SELECT id FROM t WHERE n GLOB NULL", "SELECT id FROM t WHERE n NOT GLOB NULL",
+                     "SELECT id FROM (SELECT id,n FROM t ORDER BY id) WHERE n GLOB '[a-z]*' LIMIT 4",
+                     "SELECT count(*) FROM t WHERE n IS NULL OR n GLOB 'a*' AND id>3")
+        self.assertEqual(self.cli("SELECT id FROM t WHERE n GLOB ?", "text:雪?"), "[19]\n")
+        for term in ("n GLOB 'x' ESCAPE '!'", "id GLOB '*'", "n GLOB 1", "n GLOB ?"):
+            self.cli("SELECT id FROM t WHERE " + term, error=True)
+        self.cli("SELECT id FROM t WHERE n GLOB ?", "text:" + "*"*50001, error=True)
+
+    def test_glob_matrix(self):
+        rng = random.Random(882)
+        letters = "abcABC-[]^*?雪Éé\ufffe\ufffd🐍"
+        words = ["", None, *letters]
+        words.extend("".join(rng.choices(letters+"\0", k=rng.randrange(1, 7))) for _ in range(200))
+        patterns = ["".join(rng.choices(letters+"**??[[[]--", k=rng.randrange(1, 8))) for _ in range(600)]
+        patterns.extend("*[" + "".join(rng.choices(letters, k=rng.randrange(1, 9))) + "]*" for _ in range(300))
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY, s TEXT)", rows=list(enumerate(words)))
+        self.compare(*(f"SELECT id FROM t WHERE s GLOB '{pattern}' ORDER BY id" for pattern in patterns))
+
+    def test_boolean_bounds(self):
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY, n INTEGER)", rows=[(0, 1), (1, 0), (2, None)])
+        self.compare("SELECT id FROM t WHERE id BETWEEN true AND 2 ORDER BY id",
+                     "SELECT id FROM t WHERE n BETWEEN FALSE AND true ORDER BY id",
+                     "SELECT id FROM t WHERE n=TRUE OR id=false ORDER BY id",
+                     "SELECT id FROM t WHERE n!=FALSE ORDER BY id")
+        for query in ("SELECT n AS true FROM t WHERE id BETWEEN true AND 2",
+                      "SELECT n AS true FROM t WHERE id=true", "SELECT n AS false FROM t WHERE id IN (false)",
+                      "SELECT n AS true FROM t WHERE true", "SELECT 1 AS false WHERE false",
+                      "SELECT n AS true FROM (SELECT id,n FROM t) WHERE id=true",
+                      "SELECT n AS true FROM t WHERE EXISTS(SELECT 1 FROM t x WHERE x.id=true)"):
+            self.cli(query, error=True)
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY, true INTEGER)", rows=[(1, 10)])
+        self.cli("SELECT id FROM t WHERE id BETWEEN true AND 2", error=True)
+        self.cli("SELECT id FROM t WHERE id=true", error=True)
+        self.compare("SELECT id FROM t WHERE true=10")
+
     def test_like_work_limit(self):
         self.create("CREATE TABLE t(n TEXT)", rows=[("a"*7000,)])
         msg = self.cli("SELECT n FROM t WHERE n LIKE ?", "text:%" + "a"*3000 + "z", error=True)
         self.assertIn("work limit", msg)
+        for pattern in ("*" + "a"*3000 + "z", "*[" + "b"*3000 + "]"):
+            self.assertIn("work limit", self.cli("SELECT n FROM t WHERE n GLOB ?", "text:" + pattern, error=True))
 
     def test_sort_comparisons_and_ties(self):
         # Above 2**53, converting every integer to a float loses precision.
