@@ -797,8 +797,19 @@ GROUP BY credit ORDER BY credit;
 
 The first query stops at its fifth match. The second keeps unknown
 credits in a [separate group](dialect.md#title-search). Use a text
-literal, parameter or NULL as the pattern. A function call in a
+literal, parameter or NULL as the pattern. In a table filter or join,
+the pattern can also come from another column. A function call in a
 filter can take a numeric test such as `= 1` or `IS NULL`.
+
+```sql
+SELECT a.Name, b.Title FROM Artist a JOIN Album b ON a.ArtistId = b.ArtistId
+WHERE b.Title GLOB concat(a.Name, '*') ORDER BY b.AlbumId LIMIT 5;
+```
+
+The query finds album titles that begin with the artist name. The name
+can itself contain wildcards. CONCAT accepts one column with literal
+or bound text around it. It skips NULLs, so `concat(NULL, '*')` matches
+any text. A direct `Title GLOB NULL` selects no rows.
 
 Use `LIKE` or `GLOB` on stored text. Both support NOT. LIKE ignores ASCII
 case and uses `%` for any run of characters and `_` for one Unicode character.

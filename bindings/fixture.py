@@ -58,6 +58,15 @@ def parameter_cases(path):
             ("SELECT id FROM prices WHERE amount IN (2.5,?,NULL) ORDER BY id", [7]),
             ("SELECT count(*) FROM prices WHERE id>? AND id<5.25", [2]),
             ("SELECT id,amount FROM (SELECT id,amount FROM prices WHERE id<?) q WHERE amount>1.50 ORDER BY id", [7]),
+            ("SELECT id FROM names WHERE label LIKE label AND id>=? ORDER BY id", [0]),
+            ("SELECT id FROM names WHERE label NOT GLOB concat(label,?) ORDER BY id", ["?"]),
+            ("SELECT id FROM names WHERE glob(label,label) IS NULL ORDER BY id LIMIT ?", [5]),
+            ("SELECT id FROM names WHERE label LIKE concat(?,label,?) ORDER BY id", ["%", None]),
+            ("SELECT id FROM names WHERE glob(concat(?,label),label)=? ORDER BY id", ["*", 1]),
+            ("SELECT a.id,b.label FROM names a LEFT JOIN names b ON a.id=b.id AND b.label GLOB concat(a.label,?) "
+             "WHERE a.id>=? ORDER BY a.id", ["*", 0]),
+            ("SELECT count(*) FROM names a JOIN names b ON a.id=b.id WHERE like(b.label,a.label)=?", [1]),
+            ("SELECT id FROM names WHERE NOT (label GLOB label OR id=?) ORDER BY id", [0]),
             ("SELECT id,glob(?,label),like(?,label) AS folded FROM names WHERE id>=? ORDER BY id", ["S*", "s%", 0]),
             ("SELECT glob(?,?),like(?,?),glob(?,?)", ["a?", "a\0b", "é%", "Éclair", None, "anything"]),
             ("SELECT label GLOB ?,label NOT LIKE ? FROM names ORDER BY id", ["[A-Z]*", "_%"]),
@@ -494,6 +503,11 @@ DATA_ERRORS = [
 
 
 REJECTED = [
+    ("SELECT id FROM names WHERE label LIKE concat(label,?)", [b"%"]),
+    ("SELECT id FROM names WHERE label GLOB concat(?,label)", [1]),
+    ("SELECT id FROM names WHERE glob(concat(?,label),label)", ["雪"*16667]),
+    ("SELECT id FROM names WHERE label GLOB concat(?,label,label)", ["?"]),
+    ("SELECT id FROM names WHERE like(id,label)=?", [1]),
     ("SELECT id FROM prices WHERE id=-9223372036854775808.0 LIMIT ?", [1]),
     ("SELECT id FROM prices WHERE amount>1.3x LIMIT ?", [1]),
     ("SELECT id FROM prices WHERE amount<1e999 LIMIT ?", [1]),

@@ -574,9 +574,68 @@ fn numeric_test(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize, boole
     Ok(test)
 }
 
+fn pattern_slot(t: &mut Tokens<'_>, table: &Table, visible: &Scope, booleans: bool) -> Check<usize> {
+    if scalar::starts(t, booleans) { return Err("expected a pattern column"); }
+    let key = key_slot(t, table, visible, KeyUse::Input)?;
+    if !domain(table, key).bytes { return Err("expected a BINARY byte column"); }
+    Ok(table.cols[key].stored)
+}
+
+// Both glob(pattern, input) and input GLOB pattern can read two fields.
+// Leave constant patterns to the one-column path used by projections.
+fn stored_pattern(t: &mut Tokens<'_>, table: &Table, visible: &Scope, params: &[Cell<'_>],
+                  next: &mut usize, booleans: bool, lhs: Option<usize>) -> Prepared<Option<Step>> {
+    let mut probe = Tokens { rest: t.rest };
+    let negated = lhs.is_some() && probe.eat("not");
+    let glob = probe.eat("glob");
+    if !glob && !probe.eat("like") { return Ok(None); }
+    if lhs.is_none() && !probe.eat("(") { return Ok(None); }
+    if scalar::starts(&probe, booleans) { return Ok(None); }
+
+    let mut call = Tokens { rest: probe.rest };
+    let (pattern, concat) = if call.eat("concat") && call.eat("(") {
+        let mut slot = None;
+        let mut prefix = String::new();
+        let mut suffix = String::new();
+        let mut args = 0;
+        loop {
+            args += 1;
+            if args > 64 { return Err(PrepareError::Sql("too many pattern arguments")); }
+            if scalar::starts(&call, booleans) {
+                if let Some(part) = pattern_argument(&mut call, params, next)? {
+                    if prefix.len() + suffix.len() + part.len() > crate::filter::MAX_PATTERN_LENGTH {
+                        return Err(PrepareError::Sql("pattern exceeds 50000 bytes"));
+                    }
+                    if slot.is_none() { prefix.push_str(&part); } else { suffix.push_str(&part); }
+                }
+            } else {
+                if slot.is_some() { return Err(PrepareError::Sql("expected one pattern column")); }
+                slot = Some(pattern_slot(&mut call, table, visible, booleans)?);
+            }
+            if !call.eat(",") { break; }
+        }
+        call.expect(")")?;
+        probe.rest = call.rest;
+        (slot.ok_or("expected one pattern column")?, Some(Calculation::Concat(prefix, suffix)))
+    } else { (pattern_slot(&mut probe, table, visible, booleans)?, None) };
+
+    let (input, test) = if let Some(key) = lhs {
+        if !domain(table, key).bytes { return Err(PrepareError::Sql("expected a BINARY byte column")); }
+        (table.cols[key].stored, bound_test("=", Number::Int(if negated { 0 } else { 1 }))?)
+    } else {
+        probe.expect(",")?;
+        let slot = pattern_slot(&mut probe, table, visible, booleans)?;
+        probe.expect(")")?;
+        (slot, numeric_test(&mut probe, params, next, booleans)?)
+    };
+    t.rest = probe.rest;
+    Ok(Some(Step::Pattern { input, pattern, concat, glob, test }))
+}
+
 fn predicate(t: &mut Tokens<'_>, table: &Table, visible: &Scope, params: &[Cell<'_>],
              next: &mut usize) -> Prepared<Step> {
     let booleans = visible.booleans && unshadowed(table);
+    if let Some(step) = stored_pattern(t, table, visible, params, next, booleans, None)? { return Ok(step); }
     if let Some((key, op)) = pattern_column(t, table, visible, params, next)? {
         let slot = table.cols[key].stored;
         return Ok(Step::Computed(Some(slot), op, numeric_test(t, params, next, booleans)?));
@@ -587,6 +646,7 @@ fn predicate(t: &mut Tokens<'_>, table: &Table, visible: &Scope, params: &[Cell<
         return Ok(Step::Computed(slot, Key::Length, test));
     }
     let key = key_slot(t, table, visible, KeyUse::Input)?;
+    if let Some(step) = stored_pattern(t, table, visible, params, next, booleans, Some(key))? { return Ok(step); }
     let mut probe = Tokens { rest: t.rest };
     if let Some(op) = ComparisonOp::parse(probe.next()?) {
         if !scalar::starts(&probe, booleans) {
@@ -732,7 +792,8 @@ pub fn condition(t: &mut Tokens<'_>, domain: &Domain, params: &[Cell<'_>], next:
 
 fn check_terms(program: &[Step]) -> Prepared<()> {
     if program.len() >= MAX_TERMS {
-        let terms = program.iter().filter(|s| matches!(s, Step::Compare(..) | Step::Computed(..) | Step::Columns(..) | Step::Truth(_)));
+        let terms = program.iter().filter(|s| matches!(s, Step::Compare(..) | Step::Computed(..)
+            | Step::Pattern { .. } | Step::Columns(..) | Step::Truth(_)));
         if terms.count() >= MAX_TERMS { return Err(PrepareError::Sql("too many conditions")); }
     }
     Ok(())
@@ -1415,6 +1476,10 @@ fn select_join(selected: &mut [bool], join: &crate::join::Join) {
 fn select_predicates(selected: &mut [bool], program: &[Step]) {
     for step in program {
         if let Step::Compare(Some(slot), _) | Step::Computed(Some(slot), _, _) = step { selected[*slot] = true; }
+        if let Step::Pattern { input, pattern, .. } = step {
+            selected[*input] = true;
+            selected[*pattern] = true;
+        }
         if let Step::Columns(a, _, b) = step {
             if let Some(i) = a.slot { selected[i] = true; }
             if let Some(i) = b.slot { selected[i] = true; }

@@ -296,6 +296,13 @@ pub enum Step {
     Not,
     Compare(Option<usize>, Test), // None is the cell's rowid
     Columns(Field, ComparisonOp, Field),
+    Pattern {
+        input: usize,
+        pattern: usize,
+        concat: Option<crate::function::Calculation>,
+        glob: bool,
+        test: Test,
+    },
     Computed(Option<usize>, crate::function::Key, Test),
     InGroup {
         key: Option<usize>,
@@ -369,6 +376,13 @@ pub fn evaluate(program: &[Step], row: &crate::record::Row, right: &[Value]) -> 
                 test.truth(&operation.evaluate(value)?)?
             } else { test.truth(value)? };
             depth += 1;
+        } else if let Step::Pattern { input, pattern, concat, glob, test } = step {
+            if depth >= MAX_TERMS { return Err("too many conditions"); }
+            let text = field(&row.fields, right, *input)?;
+            let source = field(&row.fields, right, *pattern)?;
+            let value = match_pattern(text, source, concat.as_ref(), *glob)?;
+            stack[depth] = test.truth(&value)?;
+            depth += 1;
         } else if let Step::Columns(a, op, b) = step {
             if depth >= MAX_TERMS { return Err("too many conditions"); }
             let mut lhs = Value::Integer(row.id);
@@ -388,6 +402,26 @@ pub fn evaluate(program: &[Step], row: &crate::record::Row, right: &[Value]) -> 
     }
     if depth != 1 { return Err("invalid condition"); }
     Ok(stack[0] == Some(true))
+}
+
+// Borrow a stored pattern. Only CONCAT builds a string, with the byte
+// budget applied before allocation. CONCAT skips a NULL argument.
+fn match_pattern(input: &Value, source: &Value, concat: Option<&crate::function::Calculation>,
+                 glob: bool) -> crate::Check<Value> {
+    if !matches!(source, Value::Text(_) | Value::Null) { return Err("expected a stored text pattern"); }
+    let built;
+    let pattern = if let Some(op) = concat {
+        let mut room = MAX_PATTERN_LENGTH;
+        built = crate::function::aggregate(op, source, &mut room)?;
+        &built
+    } else { source };
+    let Value::Text(pattern) = pattern else { return Ok(Value::Null); };
+    if pattern.len() > MAX_PATTERN_LENGTH { return Err("pattern exceeds 50000 bytes"); }
+    match input {
+        Value::Null => Ok(Value::Null),
+        Value::Text(text) => Ok(Value::Integer(wildcard(pattern, text, glob)? as i64)),
+        _ => Err("pattern matching requires stored text"),
+    }
 }
 
 // Adapted from Turso core/vdbe/value.rs at e716c4d73a63, wildcard_ascii.

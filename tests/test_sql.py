@@ -522,6 +522,44 @@ class QueryTests(DatabaseCase):
         self.compare("SELECT id FROM t WHERE id=true")
         self.compare("SELECT id FROM t WHERE true=10")
 
+    def test_stored_patterns(self):
+        values = [None, "", "a", "A", "a\0b", "ab", "a?", "a*", "*", "%", "a_", "[a-z]", "[", "^", "雪", "雪🪐"]
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY, text TEXT, pat TEXT)", 512,
+                    [(i*len(values)+j, s, p) for i,s in enumerate(values) for j,p in enumerate(values)])
+        for op, wildcard in (("GLOB", "*"), ("LIKE", "%")):
+            for pattern in ("pat", f"concat(pat,'{wildcard}')", f"concat(NULL,'{wildcard}',pat,'{wildcard}')"):
+                if pattern.startswith("concat") and sqlite3.sqlite_version_info < (3, 44):
+                    continue
+                call = f"{op}({pattern},text)"
+                for test in (f"text {op} {pattern}", f"text NOT {op} {pattern}", f"NOT ({call})",
+                             f"{call} IS NULL", f"{call}=1 OR id=10", f"{call} BETWEEN 0 AND 1"):
+                    self.compare(f"SELECT id FROM t WHERE {test} ORDER BY id",
+                                 f"SELECT count(*) FROM t WHERE {test}")
+        self.compare("SELECT text AS x,pat AS y FROM t WHERE x LIKE y ORDER BY id",
+                     "SELECT id FROM (SELECT id FROM t WHERE text NOT GLOB pat) ORDER BY id",
+                     "SELECT x.id,y.text FROM t x LEFT JOIN t y ON x.id=y.id AND y.text GLOB x.pat ORDER BY x.id",
+                     "SELECT a.id,b.pat FROM t a JOIN t b ON b.id=a.id WHERE like(b.pat,a.text)=0 ORDER BY a.id")
+        self.create("CREATE TABLE t(s TEXT,concat TEXT,id INTEGER PRIMARY KEY) WITHOUT ROWID",
+                    rows=[("one","o*",5), ("Two","T_",3), (None,None,1)])
+        self.compare("SELECT id FROM t WHERE s GLOB concat ORDER BY id",
+                     "SELECT count(*) FROM t WHERE NOT like(concat,s)")
+
+    def test_stored_pattern_limits(self):
+        self.create("CREATE TABLE t(s TEXT,p TEXT)", 512, [("abc", "é"*25000)])
+        self.compare("SELECT count(*) FROM t WHERE s LIKE p")
+        self.cli("SELECT count(*) FROM t WHERE s GLOB concat(p,'*')", error=True)
+        for pattern in ("é"*25001, b"abc"):
+            self.create("CREATE TABLE t(s TEXT,p)", 512, [("abc",pattern)])
+            self.cli("SELECT count(*) FROM t WHERE s GLOB p", error=True)
+            self.cli("SELECT count(*) FROM t WHERE like(p,s)", error=True)
+        self.create("CREATE TABLE t(s TEXT,p TEXT,n INTEGER,x TEXT COLLATE NOCASE)", 512,
+                    [("a"*6000, "*" + "a"*3000 + "z", 2, "%")])
+        self.assertIn("work limit", self.cli("SELECT count(*) FROM t WHERE s GLOB p", error=True))
+        for term in ("n LIKE p", "s GLOB rowid", "x GLOB p", "s GLOB x", "s LIKE concat(p,s)",
+                     "s LIKE concat(p,1)", "s GLOB concat(p,?)", "s GLOB unknown", "s LIKE wrong.p",
+                     "glob(p,NULL)", "like(p,s,1)", "s LIKE p ESCAPE '!'"):
+            self.cli("SELECT count(*) FROM t WHERE " + term, error=True)
+
     def test_like_work_limit(self):
         self.create("CREATE TABLE t(n TEXT)", rows=[("a"*7000,)])
         msg = self.cli("SELECT n FROM t WHERE n LIKE ?", "text:%" + "a"*3000 + "z", error=True)

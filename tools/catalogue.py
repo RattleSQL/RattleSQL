@@ -293,6 +293,17 @@ PRICE_FILTERS = [
 ]
 
 
+STORED_PATTERNS = [
+    ("self-titled", "SELECT a.Name,b.Title FROM Artist a JOIN Album b ON a.ArtistId=b.ArtistId "
+     "WHERE b.Title LIKE a.Name ORDER BY b.AlbumId LIMIT ?", [5], (5, 7, 622)),
+    ("artist prefix", "SELECT a.Name,b.Title FROM Artist a JOIN Album b ON a.ArtistId=b.ArtistId "
+     "AND b.Title GLOB concat(a.Name,'*') ORDER BY b.AlbumId LIMIT ?", [5], (5, 7, 622)),
+    ("artist in title", "SELECT count(*) FROM Artist a JOIN Album b ON a.ArtistId=b.ArtistId "
+     "WHERE like(concat(?,a.Name,?),b.Title)=1", ["%", "%"], (1, 7, 622)),
+    ("missing match", "SELECT count(*) FROM Track WHERE glob(Composer,Name) IS NULL", [], (1, 58, 3503)),
+]
+
+
 CREDIT_DEFAULTS = [
     ("composer", "SELECT TrackId, coalesce(Composer, ?) AS credit FROM Track WHERE TrackId IN (?, ?, ?) "
      "ORDER BY TrackId", ["Uncredited", 1, 63, 64], (3, 3, 3)),
@@ -509,7 +520,7 @@ def run(app, env):
                                ("batch", BATCHES), ("NULL order", NULL_ORDER), ("tables", MULTI_TABLE),
                                ("left operand", LEFT_MATH), ("prices", MONEY), ("outer totals", OUTER_TOTALS),
                                ("fallbacks", CREDIT_DEFAULTS), ("patterns", TITLE_PATTERNS),
-                               ("prices", PRICE_FILTERS)):
+                               ("prices", PRICE_FILTERS), ("stored patterns", STORED_PATTERNS)):
             for name, sql, params, expected in queries:
                 answer, cost = measure(app, env, node, db, path, image, sql, params)
                 if not answer or (cost["rows"], cost["pages"], cost["decoded"]) != expected:

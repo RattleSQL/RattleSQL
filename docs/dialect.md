@@ -38,14 +38,14 @@ None of the three queries specifies ORDER BY.
 ## Second sample
 
 The [second sample](https://rattlesql.dev/coverage.html#extra) asks about expressions,
-window functions and JSON. On SQLite 3.46.1 and 3.53.1, the checked CLI matched 56 of
-568 reads in order and refused 512 before returning a row. Of the 568, 470 test JSON.
+window functions and JSON. On SQLite 3.46.1 and 3.53.1, the checked CLI matched 58 of
+568 reads in order and refused 510 before returning a row. Of the 568, 470 test JSON.
 These cases exercise different features from the first sample. Keep the two scores separate.
 
 | Turso suite | Matched | Reads |
 |---|---:|---:|
 | COALESCE | 3 | 3 |
-| GLOB | 7 | 9 |
+| GLOB | 9 | 9 |
 | Arithmetic and math | 40 | 43 |
 | NULL | 6 | 6 |
 | Window functions | 0 | 37 |
@@ -201,7 +201,12 @@ tracks of album 1 visits two index pages and two table pages.
 With [LIKE](cli.md#pattern-matching), 11 tracks credit someone whose name
 contains “young”, 2,515 list other names and 977 have no credit.
 A case-sensitive GLOB finds 68 artist names beginning with A, B or C.
-`make catalogue` checks all four requests in the CLI, Python and Node.
+
+Chinook has 62 album titles matching `LIKE concat('%', a.Name, '%')`.
+The first five prefix matches include “BackBeat Soundtrack” by BackBeat.
+Requiring the whole title to match the artist name drops that album.
+Each join visits seven data pages and decodes 622 records. `make catalogue`
+checks all eight pattern searches in the CLI, Python and Node.
 
 ### How long is a track title?
 

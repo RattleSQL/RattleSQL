@@ -51,6 +51,8 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   Share the match budget across wildcard retries and GLOB set scans. Verify both signs and malformed sets
   against SQLite. Keep LIKE's ASCII folding separate from GLOB. Share the operation across projection,
   grouping and filters. In a group key compare the pattern, operator and negation before sharing a slot.
+  Select both physical slots for stored patterns, including the right side of an outer join.
+  Preserve NULL in a direct match. CONCAT skips it. Charge the entire pattern before allocation.
   Verify both argument orders, including NULL and an unclosed set, with `tests/test_functions.py`.
   Parse skipped CASE and COALESCE branches for syntax and parameter positions. Skip their computations.
   Distinguish a selected NULL from an unmatched CASE. Test the fallback and no-fallback paths through bindings.

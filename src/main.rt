@@ -72,12 +72,13 @@ Grouped ORDER BY accepts functions on aggregates and integer multiples of numeri
 Order by up to eight BINARY keys or output positions, with NULLS FIRST or LAST. Rowid and eligible index plans stream.
 Buffered sorts allow 65536 rows, 1048576 fields and 16 MiB of text and BLOBs.
 Numeric filters accept finite REAL literals on numeric and untyped columns.
-A covering index can order by
-the filtered key with an optional rowid tie breaker. WITHOUT ROWID tables
+A covering index can order by the filtered key with an optional rowid tie breaker.
+WITHOUT ROWID tables
 support scans and ordering by the first primary key field. Results are JSON Lines.
 Use ? for parameters, then pass signed integers or text:VALUE after the SQL.
 Use LIKE with % and _, or case-sensitive GLOB with *, ? and [ranges]. Both accept NOT.
 Project, filter or group by glob(pattern,column) and like(pattern,column).
+A filter can also read the pattern from a second column.
 CAST a constant AS INTEGER to read a decimal prefix or truncate a real.
 --stats writes a separate line per tree to stderr. No locking or recovery.
 Check the exit code before using results. An error can follow partial output."));

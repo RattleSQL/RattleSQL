@@ -18,6 +18,8 @@
         "where-glob-fn": 36,
         "where-not-glob-and": 44,
         "where-glob-or": 51,
+        "where-glob-another-column": 60,
+        "where-glob-another-column-prefix": 69,
         "where-glob-impossible": 79
       }
     },
