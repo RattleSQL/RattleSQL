@@ -74,6 +74,16 @@ def stop(folder, mode, args, target):
     raise AssertionError(f"too many steps before {target}")
 
 
+def constraint(error):
+    # Python 3.10 lacks sqlite_errorname. Only accept the two expected
+    # SQLite failures. A different integrity error must fail the workload.
+    code = getattr(error, "sqlite_errorname", None)
+    for kind in ("UNIQUE", "CHECK"):
+        if code == f"SQLITE_CONSTRAINT_{kind}" or (code is None and str(error).startswith(f"{kind} constraint failed:")):
+            return kind
+    raise AssertionError(f"unexpected constraint: {error}") from error
+
+
 def step(folder, db, rng, version, action, counts, from_file):
     path, log = folder / "transfer.db", folder / "transfer.db-journal"
     old = path.read_bytes()
@@ -87,10 +97,10 @@ def step(folder, db, rng, version, action, counts, from_file):
         crash.require(action == "constraint", error)
         db.rollback()
         run = batches.execute(folder, "commit", args)
-        kind = b"UNIQUE" if error.sqlite_errorname == "SQLITE_CONSTRAINT_UNIQUE" else b"CHECK"
+        kind = constraint(error)
         prior = b"ready\n" if from_file else b""
-        crash.require(run.returncode == 1 and kind in run.stderr and run.stdout == prior, run.stderr)
-        counts[kind.decode()] += 1
+        crash.require(run.returncode == 1 and kind.encode() in run.stderr and run.stdout == prior, run.stderr)
+        counts[kind] += 1
     else:
         crash.require(action != "constraint", "SQLite accepted invalid batch")
         if action in ("commit", "rollback"):

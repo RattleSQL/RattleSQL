@@ -1,6 +1,7 @@
 """Keep two short histories in the ordinary crash suite."""
 import json
 from pathlib import Path
+import sqlite3
 import subprocess
 import sys
 import unittest
@@ -9,6 +10,13 @@ import sequence
 
 
 class Sequences(unittest.TestCase):
+    def test_constraints_without_error_codes(self):
+        for kind in ("UNIQUE", "CHECK"):
+            error = sqlite3.IntegrityError(f"{kind} constraint failed: items.rank")
+            self.assertEqual(sequence.constraint(error), kind)
+        with self.assertRaisesRegex(AssertionError, "unexpected constraint"):
+            sequence.constraint(sqlite3.IntegrityError("NOT NULL constraint failed: items.value"))
+
     def test_restarts_across_batches(self):
         for seed in (1949, 798):
             with self.subTest(seed=seed):
