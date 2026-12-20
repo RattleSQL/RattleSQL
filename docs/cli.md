@@ -7,31 +7,26 @@ Keep the original separate and work with a disposable copy.
 
 ## Make a snapshot
 
-Use SQLite's backup API to include committed WAL data. This example opens
-`app.db` read-only and creates a fresh output file in the current directory.
-It sets rollback mode only on that output. If opening the source fails, let
-the application or SQLite recover it before trying again. Never delete sidecars
-to bypass the reader's checks.
+Copying a database file can lose committed changes that are still in
+its write-ahead log (WAL). Use SQLite’s backup API. From the source
+checkout, run the [helper](../examples/snapshot.py) with Python 3.10+
+and its standard SQLite module.
 
 ```sh
-python3 - <<'PY'
-from contextlib import closing
-from pathlib import Path
-import sqlite3
-from tempfile import NamedTemporaryFile
-
-with NamedTemporaryFile(dir=".", suffix=".db", delete=False) as f:
-    snapshot = f.name
-source = Path("app.db").resolve().as_uri() + "?mode=ro"
-with closing(sqlite3.connect(source, uri=True)) as src, closing(sqlite3.connect(snapshot)) as dst:
-    src.backup(dst)
-    if dst.execute("PRAGMA journal_mode=DELETE").fetchone() != ("delete",):
-        raise RuntimeError("could not prepare a rollback-mode file")
-    if dst.execute("PRAGMA quick_check").fetchall() != [("ok",)]:
-        raise RuntimeError("SQLite found a problem in the snapshot")
-print(snapshot)
-PY
+python3 examples/snapshot.py app.db
 ```
+
+The helper opens the source with SQLite’s `mode=ro`, takes one read
+transaction and prints the path of a new file in a private directory
+under the current directory. It sets rollback mode on the copy, checks
+it with `PRAGMA quick_check` and closes it. The snapshot contains the
+database contents. Store it somewhere private and remove it when done.
+
+SQLite may need access to the source’s shared memory and WAL sidecars.
+It can create or update coordination files even for read-only access.
+If the source is locked or needs recovery, let the owning application
+finish or recover the transaction first. Never delete sidecars to bypass
+the reader’s checks.
 
 Use the printed path in place of `snapshot.db`. Leave it untouched until
 RattleSQL exits. Supported inputs use UTF-8, rollback journal mode and
@@ -46,6 +41,24 @@ and a symlink’s resolved target. They refuse a file with multiple hard
 links because the journal could be beside a different name. Use a fresh
 backup instead of removing links. Keep the directory and file names
 unchanged during the read. Byte images have no path to check.
+
+### A commit still in the WAL
+
+Run `make snapshot-demo` from source. SQLite writes Io, checkpoints the
+database and commits Titan to the WAL. While a third row is uncommitted,
+SQLite writes more pages to the WAL. The backup includes only committed
+rows. The first backup stays unchanged after the next commit.
+
+| View | Rows |
+| --- | --- |
+| Database file alone, inspected on an isolated copy | Io |
+| Writer inside its transaction | Io, Titan, Europa |
+| First backup | Io, Titan |
+| Second backup after commit | Io, Titan, Europa |
+
+The [experiment](../tools/snapshot_demo.py) checks the source file and
+WAL bytes before and after each backup. SQLite handles the live database.
+RattleSQL reads only the closed backups.
 
 ## Inspect and query
 

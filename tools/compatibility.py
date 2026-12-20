@@ -11,6 +11,7 @@ from tempfile import TemporaryDirectory
 import corpus
 from matrix import ROOT, BINARY
 from node_corpus import consumer
+import snapshot_demo
 
 TAG = "v0.1.0"
 NAME = f"rattlesql-{TAG}-linux-x86_64"
@@ -91,6 +92,13 @@ def refusals(app, driver, node):
     path = folder / "transfer.db"
     crash.stop_at(folder, "debit")
     check(path, crash.SQL, "journal or WAL", sidecar=True)
+    before = {p: corpus.fingerprint(p) for p in folder.iterdir()}
+    attempt = subprocess.run([sys.executable, snapshot_demo.HELPER, path], cwd=folder,
+                             timeout=10, capture_output=True)
+    if attempt.returncode != 1 or attempt.stdout or b"recover" not in attempt.stderr:
+        raise ValueError(f"expected SQLite backup to refuse a hot journal: {attempt}")
+    if before != {p: corpus.fingerprint(p) for p in folder.iterdir()}:
+        raise ValueError("SQLite backup changed the interrupted transaction")
     shortcut = folder / "shortcut.db"
     shortcut.symlink_to(path.name)
     check(shortcut, crash.SQL, "journal or WAL", sidecar=True, alias=True)
@@ -158,6 +166,7 @@ def installed():
     node = consumer(app, os.environ)
     refusals(app, rattlesql, node)
     new_features(app, rattlesql, node)
+    snapshot_demo.exercise(app / "released", rattlesql, node)
     corpus.run(rattlesql, node, app / "released")
 
 

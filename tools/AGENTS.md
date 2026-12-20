@@ -30,6 +30,9 @@
   Verify the released archive against the [pinned digest](../docs/release.md) before extracting
   the executable. Do not count physical index inspection as a shared command. Check refusals
   before recovery. Only the test owns the temporary crash directory and its journal.
+- `snapshot_demo.py` must show three distinct views of a WAL transaction. Force uncommitted frames
+  to spill before taking the first backup. Only SQLite opens the live source. Use child processes
+  for extra file descriptors so the writer retains its locks. Run `make snapshot-demo compatibility`.
 - `mutation.py` requires a successful baseline and a failure on the intended proof clause.
   Mutate copies. A stale source match, missing compiler or unrelated failure must not pass.
   `make counterexample` separately runs two rejected copies without proofs on disposable inputs.

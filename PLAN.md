@@ -51,9 +51,13 @@ It verifies the v0.1.0 archive before running both CLIs and installed drivers on
 Main checks both ends of a symlink and refuses files with multiple hard links. Keep the linked-path
 negative control in `tools/compatibility.py`. A second name hides a hot journal from v0.1.0.
 
-**Next action.** Test [snapshot preparation](docs/cli.md#make-a-snapshot) on a disposable database
-with committed transactions still in its WAL. Show both CLIs and the installed drivers agree on the
-closed backup. Keep WAL access in SQLite. Check the source data and run `make compatibility`.
+The [SQLite backup helper](examples/snapshot.py) prepares closed inputs. `make snapshot-demo`
+shows a committed row missing from a bare file copy and excludes a pending change in the WAL.
+Use `make compatibility` to compare the two backups across both CLIs and installed drivers.
+
+**Next action.** Exercise the checked development CLI from a fresh extracted archive, including
+the [snapshot helper](docs/cli.md#make-a-snapshot). Keep development artifacts distinct from tagged
+releases. Start in `tools/package.py` and preserve the release version check.
 
 ## Start from zero
 

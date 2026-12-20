@@ -24,6 +24,7 @@ support. The CLI has no Python or SQLite runtime dependency.
 | --- | --- |
 | `make build` | Compile to `.local/rattlesql` without checking proofs |
 | `make demo` | Create and inspect a small database |
+| `make snapshot-demo` | Read [two SQLite backups](docs/cli.md#a-commit-still-in-the-wal) across a WAL commit |
 | `make test` | Run the file-format, query and rejection tests |
 | `make matrix` | Compare 8 full scans, 256 key lookups and 128 ranges with SQLite |
 | `make corpus` | Fetch pinned Chinook and OurAirports data and [compare every table](docs/corpus.md) |

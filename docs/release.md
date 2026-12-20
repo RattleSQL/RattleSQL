@@ -58,12 +58,19 @@ of the experimental Python wheel and npm package. The two adapters are unproved.
 | Integer parameter and forced covering index | Rejected | Match | Match |
 | DELETE, join, unknown column, negative LIMIT | Rejected | Rejected | Rejected |
 | WAL header, UTF-16 query, truncated file | Rejected | Rejected | Rejected |
+| Closed SQLite backups before and after a WAL commit | Match | Match | Match |
 | Visible WAL or rollback journal | Rejected | Rejected | Rejected on paths |
 | Linked name hiding a hot journal | Shows 60 | Rejected | Rejected on paths |
 
 The local run used SQLite 3.53.1, CPython 3.12.14 and Node 24.22.3.
 A match covers the tested rows, order and value types. Both drivers
 also returned the expected column names, even when there were no rows.
+
+The [backup demo](cli.md#a-commit-still-in-the-wal) checks a writer
+with uncommitted pages already in the WAL. With SQLite 3.53.1 and 4 KiB
+pages, the WAL grew from 4,152 to 131,872 bytes before the second commit.
+All four readers saw two rows in the first backup and three in the next.
+None needed to interpret a WAL.
 
 For the [interrupted transfer](transactions.md), the test kills a writer
 after the debit. A copy of the file alone shows 30 + 30. All four readers

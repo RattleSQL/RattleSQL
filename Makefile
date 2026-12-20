@@ -16,6 +16,10 @@ test: build
 demo: build
 	python3 examples/demo.py
 
+.PHONY: snapshot-demo
+snapshot-demo: build
+	python3 tools/snapshot_demo.py
+
 matrix: build
 	python3 tools/matrix.py
 
