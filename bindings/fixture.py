@@ -34,6 +34,8 @@ def parameter_cases(path):
             CREATE TABLE sample(id INTEGER PRIMARY KEY, raw, s VARCHAR(40) COLLATE "binary", b BLOB,
                                 insensitive TEXT COLLATE NOCASE, trimmed TEXT COLLATE RTRIM, n INTEGER);
             CREATE INDEX bytes ON sample(raw);
+            CREATE INDEX words ON sample(s COLLATE BINARY);
+            CREATE INDEX blobs ON sample(b);
             CREATE TABLE keyed(value TEXT, k INTEGER PRIMARY KEY DESC) WITHOUT ROWID;""")
         db.executemany("INSERT INTO sample VALUES(?,?,?,?,?,?,?)",
                        [(i, v, v, v, v, v, i) for i, v in enumerate(values)])
@@ -65,7 +67,7 @@ REJECTED = [
     ("SELECT id FROM sample WHERE id=?", ["1"]),
     ("SELECT id FROM sample WHERE n=?", [b"1"]),
     ("SELECT id FROM sample WHERE s=?", [7]),
-    ("SELECT id FROM sample INDEXED BY bytes WHERE raw=?", ["a\0b"]),
+    ("SELECT n FROM sample INDEXED BY bytes WHERE raw=?", ["a\0b"]),
     ("SELECT id FROM sample WHERE raw BETWEEN ? AND ?", ["a", "z"]),
     ("SELECT id FROM sample WHERE raw=?", [None, "extra"]),
     ("SELECT id FROM sample LIMIT ?", ["1"]),

@@ -21,7 +21,8 @@ The C API accepts paths and complete byte images. Column names arrive before sca
   shared library, then the current packages in fresh processes. Set `RATTLESQL_PREVIOUS` to reuse old builds.
 - `make bindings-corpus bindings-node-corpus` compares [91 queries](docs/corpus.md) with SQLite.
   [73 binding cases](bindings/fixture.py) also compare integer, text, BLOB and NULL parameters on both sources.
-  Binary equality scans tables. Keep non-binary comparisons and unsupported coercions explicit.
+  [BINARY equality](docs/indexes.md#text-and-blob-parameters) can use a covering index.
+  `make bindings-indexes` compares the Linux read traces with scans. No non-binary text comparisons.
   [Parameter slices](bindings/README.md#what-was-checked) have checked bounds and contents.
   Foreign pointer validity and the lifetime of the buffer remain caller responsibilities.
 
@@ -33,9 +34,9 @@ Keep `make crash-counterexample fault-test power-test` working when touching sha
 [Driver measurements](docs/measurements.md#streaming-through-the-drivers) compare batched queries with callbacks.
 Streaming remains row-by-row so cancellation can stop before reading the next page.
 
-**Next action.** Seek a covering index for exact bound text and BLOBs under BINARY collation.
-Compare mixed storage classes, prefixes and overflow keys across interior pages in `src/index.rt`.
-Use `make verify indexes bindings-test bindings-node` and measure a forced scan against an automatic seek.
+**Next action.** Expose structured failures across the experimental C, Python and Node adapters.
+Distinguish unsupported binds, invalid SQL, unreadable sources and late row errors without parsing messages.
+Keep existing callbacks and cancellation behavior. Exercise both paths with `make bindings-test bindings-node`.
 
 ## Start from zero
 

@@ -12,7 +12,7 @@ Keep the workflows independent. Never grant deployment permissions to reader cod
   Exercise the unproved library through C, Python and Node. Install the local wheel and npm
   package offline. Keep Node after the crash checks to reuse the checked transaction executable.
   Round-trip fresh files through the writer and both readers, replay the missing page and sync-order
-  counterexamples, then inject failed Linux calls with strace.
+  counterexamples, then use strace to inject failed Linux calls and measure driver index reads.
   Preserve that distinction when interpreting green runs or updating [contributor guidance](../../CONTRIBUTING.md).
 - After a workflow change, exercise its commands locally and inspect the run for the pushed revision.
   If a check moves between automatic and manual runs, update the documented verification path.

@@ -50,7 +50,6 @@ impl Scan<'_> {
     pub fn usable(&self) -> usize { self.db.header.usable }
 
     pub fn accept<F: FnMut(Row) -> Check<()>>(&mut self, row: Row, emit: &mut F) -> Check<()> {
-        self.decoded += 1;
         let b = self.bounds;
         if let Some(key) = b.filter {
             let value = row.fields.get(key).ok_or("missing filter field")?;
@@ -61,7 +60,10 @@ impl Scan<'_> {
                     (Value::Blob(a), Value::Blob(b)) => a.as_slice() == b.as_slice(),
                     _ => false,
                 };
-                if !same { return Ok(()); }
+                if !same {
+                    if b.covering() { return Err("index key outside search interval"); }
+                    return Ok(());
+                }
             } else if crate::record::position(value, b.low, b.high) != 0 {
                 if b.covering() { return Err("index key outside search interval"); }
                 return Ok(());
@@ -95,6 +97,7 @@ impl Scan<'_> {
 // and arrive in increasing order. Keep at most one overflow page. A field
 // after an omitted BLOB needs its chain of next pointers, never its bytes.
 pub fn payload(scan: &mut Scan<'_>, cell: &[u8], len: usize, id: i64) -> Check<Row> {
+    scan.decoded += 1;
     let usable = scan.db.header.usable;
     if len > scan.db.header.pages * scan.db.header.size { return Err("payload larger than database"); }
     let local = if !scan.bounds.table() { wire::index_payload(usable, len) }

@@ -1,7 +1,7 @@
 # Covering index reads
 
-On main, RattleSQL can answer some numeric predicates entirely from a
-secondary index. The indexed value and the rowid are stored together, so
+On main, RattleSQL can answer some SELECTs entirely from a secondary
+index. The indexed value and the rowid are stored together, so
 the reader does not have to fetch each matching table row. The v0.1.0
 binary predates this feature.
 
@@ -41,6 +41,28 @@ can examine a leading key without materializing a complete record. Leaf
 and interior entries count once each. Page visits are logical work.
 They cannot predict cold-disk latency.
 
+## Text and BLOB parameters
+
+```python
+rows = rattlesql.query("catalog.db", "SELECT id FROM t WHERE label=? ORDER BY id", ["moon-0042"])
+```
+
+Run `make bindings-indexes` on Linux with strace. [The experiment](../tools/driver_indexes.py)
+builds 131,072 rows with SQLite 3.53.1. Each has an integer id, a text label, a
+four-byte BLOB code and 80 bytes of padding. Labels and codes repeat every
+1,024 rows. With an index on each column the test file occupies 18,169,856 bytes.
+
+| Bound key | Matches | Scan pages | Index pages | Bytes read by scan | Bytes read by index |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `moon-0042` | 128 | 3,450 | 4 | 14,131,300 | 16,484 |
+| `00 ff 00 2a` (BLOB) | 128 | 3,450 | 5 | 14,131,300 | 20,580 |
+
+These are Linux `read` results from the Python path API using the experimental
+shared library. They include the 4 KiB schema page and a separate 100-byte
+file header. Both automatic plans visited the same pages in the same order
+as `INDEXED BY`. Each query returned the same IDs as SQLite and the
+`NOT INDEXED` scan. The OS may have served the data from cache.
+
 ## When the planner can choose this path
 
 * One column declared INTEGER or without a declared type, one signed
@@ -49,6 +71,11 @@ They cannot predict cold-disk latency.
   The grammar accepts an explicit BINARY collation or the inherited
   collation. Collations apply to text. Only numbers can match these
   integer bounds. NULLs precede numeric values. TEXT and BLOB follow them.
+* The [drivers](../bindings/README.md#parameters) also accept text or BLOB
+  equality on a TEXT, BLOB or untyped column. Both the column and the
+  single-column ascending index must use BINARY collation. Storage classes
+  sort in the order NULL, numbers, TEXT, BLOB. Within a byte key, compare
+  bytes up to the first difference. A shorter common prefix sorts first.
 * Project only the indexed key, rowid or its aliases, or ask for
   `count(*)`. Other projections can use a table scan. An unsupported
   explicit `INDEXED BY` fails. No automatic indexes or secondary table
@@ -61,8 +88,12 @@ They cannot predict cold-disk latency.
 * [The search](../src/index.rt) finds two boundaries per visited page.
   An interior page with k entries in range has k+1 candidate child
   subtrees, even when k is zero. A binary search probe needs only a local
-  prefix for a numeric key. Skipping an oversized nonnumeric key avoids
-  traversing its chain twice.
+  prefix for a numeric key. For byte keys, follow overflow only if both
+  values continue beyond an identical local prefix. Remember the comparison
+  and rowid per spilled slot for the second boundary and output. This keeps
+  the repeated-page check intact without retaining each large value.
+  [Tests](../bindings/test_byte_index.py) cover duplicate separators, a
+  cycle in a spill chain and the difference between text and identical BLOB bytes.
 
 [Regression cases](../tests/test_index.py) include both signed limits,
 integers beyond exact binary64 range, fractional values, repeated keys

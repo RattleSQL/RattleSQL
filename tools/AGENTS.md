@@ -12,6 +12,8 @@
   Change expected counts only after explaining the difference in [measurements](../docs/measurements.md).
 - `indexes.py` must verify both roots and results. Specify a tie breaker when testing order.
   Keep [the access path comparison](../docs/indexes.md) current with changes to the fixture or planner.
+- `driver_indexes.py` measures actual path reads with strace. Keep schema and header in those totals
+  and compare both the returned rows and the page sequence with `make bindings-indexes`.
 - `corpus.py` compares pinned public inputs and generated edge cases. Keep downloads optional,
   verify cached files too, and run `make bindings-corpus` to compare the CLI, path and image APIs.
   `make bindings-node-corpus` sends the same statements to a separate Node process. Keep its

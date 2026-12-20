@@ -111,8 +111,9 @@ print(rattlesql.query(".local/corpus/Chinook_Sqlite.sqlite", sql, ["AC/DC"]))
 | `bytes` | `RSQL_BLOB` | BLOB equality |
 | `None` | `RSQL_NULL` | `column = ?` matches no rows, including rows with NULL |
 
-Text and BLOB comparisons scan TEXT, BLOB or untyped columns with BINARY
-collation. Storage classes must match. For example, `b"Titan"` and `"Titan"`
+Text and BLOB comparisons support TEXT, BLOB or untyped columns with BINARY
+collation. A [covering index](../docs/indexes.md#text-and-blob-parameters) can
+answer lookups for the key and rowid. Storage classes must match. For example, `b"Titan"` and `"Titan"`
 are different, and a zero byte in either value is significant. Non-binary
 collations, conversions between text and numbers, and REAL parameters are
 unsupported. The CLI still accepts only integer parameters.

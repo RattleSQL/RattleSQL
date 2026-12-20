@@ -33,7 +33,8 @@ Buffers and text preserves embedded NULs.
 Bind signed 64-bit bigints or safe integers for integer predicates and LIMIT.
 For equality you can also pass a string, a Uint8Array (including Buffer)
 or `null`. Text and BLOBs compare byte for byte within their storage class
-on TEXT, BLOB or untyped columns with BINARY collation. `= ?` with `null`
+on TEXT, BLOB or untyped columns with BINARY collation. An ascending
+index on that column can supply the key and rowid. `= ?` with `null`
 matches no rows. REAL parameters and implicit type conversions are unsupported.
 
 ```js

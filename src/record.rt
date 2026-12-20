@@ -155,10 +155,30 @@ pub fn position(value: &Value, low: i64, high: i64) -> i8 {
     }
 }
 
-// A supported secondary key has two fields (value, rowid). A numeric
-// first field and both serial tags fit locally even if a text or blob key
-// in a neighboring cell spills. Probing must never claim an overflow page.
-pub fn index_position(local: &[u8], len: usize, low: i64, high: i64) -> Check<i8> {
+// SQLite BINARY equality compares only within the same storage class.
+// As in Turso ValueRef::cmp, numbers sort before TEXT, then BLOB.
+pub fn byte_key(value: &Value) -> Check<(bool, &[u8])> {
+    match value {
+        Value::Text(s) => Ok((false, s.as_bytes())),
+        Value::Blob(b) => Ok((true, b.as_slice())),
+        _ => Err("expected a text or BLOB key"),
+    }
+}
+
+// None means that both keys continue beyond an equal local prefix.
+// A shorter key sorts first even when its last byte is zero.
+fn prefix_position(prefix: &[u8], size: usize, wanted: &[u8]) -> Option<i8> {
+    let n = prefix.len().min(wanted.len());
+    if prefix[..n] < wanted[..n] { return Some(-1); }
+    if prefix[..n] > wanted[..n] { return Some(1); }
+    if n < size && n < wanted.len() { return None; }
+    Some(if size < wanted.len() { -1 } else if size > wanted.len() { 1 } else { 0 })
+}
+
+// Two serial tags and any numeric key fit on the B-tree page. A byte
+// key may require an overflow read after comparing its local prefix.
+pub fn index_position(local: &[u8], len: usize, low: i64, high: i64,
+                      exact: &Option<Value>) -> Check<Option<i8>> {
     let mut at = 0;
     let header = varint(local, &mut at)? as usize;
     if header > local.len() || header <= at { return Err("invalid index header"); }
@@ -171,7 +191,14 @@ pub fn index_position(local: &[u8], len: usize, low: i64, high: i64) -> Check<i8
     if header > len || n > len - header || width(last)? != len - header - n {
         return Err("invalid index entry width");
     }
-    if first >= 12 { return Ok(1); } // TEXT and BLOB sort after all numbers.
+    if let Some(key) = exact {
+        if first < 12 { return Ok(Some(-1)); }
+        let (blob, wanted) = byte_key(key)?;
+        if blob != (first % 2 == 0) { return Ok(Some(if blob { -1 } else { 1 })); }
+        let available = n.min(local.len() - header);
+        return Ok(prefix_position(&local[header..header + available], n, wanted));
+    }
+    if first >= 12 { return Ok(Some(1)); } // TEXT and BLOB sort after all numbers.
     if n > local.len() - header { return Err("short numeric index field"); }
-    Ok(position(&decode(first, &local[header..header + n])?, low, high))
+    Ok(Some(position(&decode(first, &local[header..header + n])?, low, high)))
 }

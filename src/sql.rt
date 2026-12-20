@@ -229,7 +229,7 @@ pub fn parse(schema: &[Row], query: &str, params: &[Cell<'_>]) -> Check<Plan> {
     // A covering index contains the filtered field followed by the true
     // rowid. Re-map projections only when every output slot is available.
     if let Some(key) = bounds.filter {
-        let mut covered = bounds.exact.is_none() && !matches!(hint, Some(Indexed::NotIndexed))
+        let mut covered = !matches!(hint, Some(Indexed::NotIndexed))
                        && (order.is_none() || order == Some(key)
                                         || (equality && order == Some(cols.len())));
         for &slot in &slots {

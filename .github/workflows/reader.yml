@@ -58,3 +58,6 @@ jobs:
             sudo apt-get install -y strace
           fi
           RATTLESQL_BIN=bazel-bin/rattlesql RATTLESQL_TX=bazel-bin/transactions/transactions make fault-test power-test
+      - name: Trace text and BLOB index reads through Python
+        if: github.event_name == 'workflow_dispatch'
+        run: make bindings-indexes

@@ -1,9 +1,14 @@
 // Index B-trees store actual records on both levels. Each interior
 // entry follows its left subtree, with one final child after the last key.
+use std::collections::BTreeMap;
 use crate::Check;
 use crate::format::{be16, be32, varint};
-use crate::record::{Row, index_position};
-use crate::tree::{Bounds, Scan, cell_at, payload};
+use crate::record::{Row, Value, byte_key, index_position};
+use crate::tree::{Scan, cell_at, payload};
+
+// A probe which follows overflow claims those pages for the scan. Keep
+// the comparison and rowid per slot, never a copy of each large key.
+type Spills = BTreeMap<usize, (i8, i64)>;
 
 struct Page<'a> {
     bytes: &'a [u8],
@@ -40,17 +45,49 @@ impl<'a> Page<'a> {
         Ok((&cell[at..], len))
     }
 
+    fn probe(&self, scan: &mut Scan<'_>, spills: &mut Spills, slot: usize) -> Check<i8> {
+        if let Some(&(pos, _)) = spills.get(&slot) { return Ok(pos); }
+        let (cell, len) = self.entry(slot)?;
+        let local = wire::index_payload(scan.usable(), len);
+        if local > cell.len() { return Err("short index cell"); }
+        let b = scan.bounds;
+        if let Some(pos) = index_position(&cell[..local], len, b.low, b.high, &b.exact)? {
+            return Ok(pos);
+        }
+        // Only the same storage class with matching local bytes reaches here.
+        let row = payload(scan, cell, len, 0)?;
+        let [key, Value::Integer(id)] = &row.fields[..] else { return Err("invalid covering entry"); };
+        let (_, wanted) = byte_key(b.exact.as_ref().ok_or("missing byte key")?)?;
+        let (_, stored) = byte_key(key)?;
+        let pos = if stored < wanted { -1 } else if stored > wanted { 1 } else { 0 };
+        spills.insert(slot, (pos, *id));
+        Ok(pos)
+    }
+
+    fn read(&self, scan: &mut Scan<'_>, spills: &Spills, slot: usize) -> Check<Row> {
+        if let Some(&(pos, id)) = spills.get(&slot) {
+            if pos != 0 { return Err("index key outside search interval"); }
+            // BINARY equality established identical bytes. Reuse the search
+            // key for output rather than visiting an overflow chain twice.
+            let key = match &scan.bounds.exact {
+                Some(Value::Text(s)) => Value::Text(s.to_string()),
+                Some(Value::Blob(bytes)) => Value::Blob(bytes.to_vec()),
+                _ => return Err("missing byte key"),
+            };
+            return Ok(Row { id: 0, fields: vec![key, Value::Integer(id)] });
+        }
+        let (cell, len) = self.entry(slot)?;
+        payload(scan, cell, len, 0)
+    }
+
     // Find the first entry in or above the interval, or the first one
     // strictly above. Both boundaries may split a group of duplicate keys.
-    fn boundary(&self, b: &Bounds, upper: bool, usable: usize) -> Check<usize> {
+    fn boundary(&self, scan: &mut Scan<'_>, spills: &mut Spills, upper: bool) -> Check<usize> {
         let mut lo = 0;
         let mut hi = self.cells;
         while lo < hi {
             let mid = wire::midpoint(lo, hi);
-            let (cell, len) = self.entry(mid)?;
-            let local = wire::index_payload(usable, len);
-            if local > cell.len() { return Err("short index cell"); }
-            let pos = index_position(&cell[..local], len, b.low, b.high)?;
+            let pos = self.probe(scan, spills, mid)?;
             if pos < 0 || (upper && pos == 0) { lo = mid + 1; } else { hi = mid; }
         }
         Ok(lo)
@@ -64,9 +101,9 @@ pub fn visit<F: FnMut(Row) -> Check<()>>(
     let buffer = scan.page(n)?;
     let p = Page::parse(&buffer, n)?;
     let b = scan.bounds;
+    let mut spills = BTreeMap::new();
     let (first, stop) = if b.covering() {
-        let usable = scan.usable();
-        (p.boundary(b, false, usable)?, p.boundary(b, true, usable)?)
+        (p.boundary(scan, &mut spills, false)?, p.boundary(scan, &mut spills, true)?)
     } else { (0, p.cells) };
     if first > stop { return Err("inconsistent index interval"); }
     // A page with k qualifying entries still has k+1 candidate children.
@@ -80,9 +117,8 @@ pub fn visit<F: FnMut(Row) -> Check<()>>(
             scan.matched += 1;
         } else {
             let slot = if b.desc { child - 1 } else { child };
-            let (cell, len) = p.entry(slot)?;
             // The primary key is in the record itself. Never emit a synthetic rowid.
-            let row = payload(scan, cell, len, 0)?;
+            let row = p.read(scan, &spills, slot)?;
             if b.covering() && row.fields.len() != 2 { return Err("invalid covering entry"); }
             scan.accept(row, emit)?;
         }

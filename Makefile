@@ -155,3 +155,7 @@ bindings-bench: bindings-node
 .PHONY: bindings-upgrade
 bindings-upgrade: bindings-wheel bindings-node
 	python3 tools/binding_upgrade.py
+
+.PHONY: bindings-indexes
+bindings-indexes: bindings
+	PYTHONPATH=bindings python3 tools/driver_indexes.py
