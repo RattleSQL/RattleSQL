@@ -130,6 +130,31 @@ NAVIGATION = {
 }
 
 
+FRAMES = {
+    "rows_frame": (46, "95e53fae71dcac70af01d42d3134877dc153b45579cfa0c540c198beb3f8ee3b"),
+}
+
+# Distinguish a bad start from a bad end, even for a frame with
+# two expressions. A generic syntax error must never pass either test.
+FRAME_ERRORS = {
+    "rows-end-cannot-be-unbounded-preceding": 'near "PRECEDING": syntax error',
+    "rows-start-cannot-be-unbounded-following": 'near "FOLLOWING": syntax error',
+    **dict.fromkeys((
+        "rows-start-current-end-preceding", "rows-start-following-end-preceding",
+        "rows-start-following-end-current",
+    ), "unsupported frame specification"),
+    **dict.fromkeys((
+        "rows-column-offset-rejected", "rows-negative-literal-offset", "rows-non-integer-offset",
+        "rows-null-start-offset", "rows-non-numeric-text-start-offset", "rows-overflow-literal-offset",
+        "rows-negative-unary-offset", "rows-negative-binary-offset",
+    ), "frame starting offset must be a non-negative integer"),
+    **dict.fromkeys((
+        "rows-end-column-offset-rejected", "rows-negative-end-offset",
+        "rows-null-end-offset", "rows-non-integer-end-offset",
+    ), "frame ending offset must be a non-negative integer"),
+}
+
+
 # Every expected error in these files is a SELECT with a named setup.
 # Require the intended SQLite error. A broken fixture must fail the run.
 INVALID = {
@@ -143,7 +168,8 @@ def check_invalid(db, path, suite, name, sql):
         # Some position errors surface only after earlier rows have been fetched.
         db.execute(sql).fetchall()
     except sqlite3.OperationalError as exc:
-        if not str(exc).startswith(INVALID[suite][1]):
+        expected = FRAME_ERRORS[name] if suite == "rows_frame" else INVALID[suite][1]
+        if not str(exc).startswith(expected):
             raise ValueError(f"unexpected SQLite error for {suite}/{name}: {exc}") from exc
     else:
         raise ValueError(f"SQLite accepted invalid query {suite}/{name}")
@@ -153,9 +179,9 @@ def check_invalid(db, path, suite, name, sql):
     return result.stderr.strip()
 
 
-def navigation(folder, verbose):
+def window_suites(folder, suites, verbose):
     scores = {}
-    for suite, (size, digest) in NAVIGATION.items():
+    for suite, (size, digest) in suites.items():
         url = f"tursodatabase/turso/{PIN}/sqlite/conformance/sqlite-sqltests/window/{suite}.sqltest"
         text = source(url, digest).read_text(encoding="utf-8")
         setups = dict(re.findall(r"^setup (\w+) \{\n([\s\S]*?)^}", text, re.M))
@@ -163,9 +189,12 @@ def navigation(folder, verbose):
         hits = {}
         names = set()
         errors = list(queries(text, errors=True))
-        if len(errors) != INVALID.get(suite, (0, ""))[0]:
-            raise ValueError(f"changed error selection for {suite}")
         invalid = {name for name, _, _ in errors}
+        if suite == "rows_frame":
+            if invalid != FRAME_ERRORS.keys():
+                raise ValueError("changed ROWS error selection")
+        elif len(errors) != INVALID.get(suite, (0, ""))[0]:
+            raise ValueError(f"changed error selection for {suite}")
         for name, line, sql in [*queries(text), *errors]:
             directive = lines[line-2].strip() if line > 1 else ""
             if not directive.startswith("@setup "):
@@ -250,11 +279,14 @@ def main():
     samples = parser.add_mutually_exclusive_group()
     samples.add_argument("--extra", action="store_true", help="run the separate expression, window and JSON sample")
     samples.add_argument("--navigation", action="store_true", help="run the window value and offset suites")
+    samples.add_argument("--frames", action="store_true", help="run the separate ROWS frame suite")
     args = parser.parse_args()
     if args.extra and sqlite3.sqlite_version_info < (3, 46):
         raise SystemExit("The extra sample needs SQLite 3.46+ with JSON support")
     if args.navigation:
         suites, sample, suffix = NAVIGATION, "navigation", "-navigation"
+    elif args.frames:
+        suites, sample, suffix = FRAMES, "frames", "-frames"
     elif args.extra:
         suites, sample, suffix = EXTRA, "extra", "-extra"
     else:
@@ -262,8 +294,8 @@ def main():
     score = ROOT / "site" / f"{sample}.json"
     size = sum(n for n, _ in suites.values())
     with TemporaryDirectory() as folder:
-        if args.navigation:
-            scores = navigation(Path(folder), args.verbose)
+        if args.navigation or args.frames:
+            scores = window_suites(Path(folder), suites, args.verbose)
         else:
             path = Path(folder) / "sample.db"
             snapshot(path)

@@ -107,6 +107,21 @@ Four more calls compare rolling track durations, sums of grouped counts and the
 previous invoice per customer. On album 8, track 76 has no next song. For the
 two following rows, SQLite and all three clients return 0.0 for TOTAL and NULL for SUM.
 
+### ROWS frames
+
+[Results](https://rattlesql.dev/coverage.html#frames) cover all 46 valid queries in Turso’s pinned
+[rows_frame.sqltest](../third_party/turso/README.md). The checked CLI matched **31 of 46**
+and refused 15 before returning any rows on SQLite 3.45.1, 3.46.1 and 3.53.1.
+The suite includes leading and trailing sums, averages with NULLs and partition resets.
+Seven refusals use `printf` around a window result. Other gaps include FILTER,
+moving MIN and offsets that SQLite accepts only because the table is empty.
+
+Run `RATTLESQL_BIN=bazel-bin/rattlesql make dialect-frames` after `make proof`.
+It uses the same per-query snapshots and exact ordering as the navigation sample.
+The 17 invalid statements have a separate check. The SQLite error must match the
+expected syntax, frame specification or offset error for the named case.
+Review [changes](../site/frames.json) after `make dialect-frames-record`.
+
 ### Comparing albums
 
 [Try](https://rattlesql.dev/coverage.html#albums) the album filter. [One query](cli.md#comparing-albums-on-main) compares each album with its predecessor.

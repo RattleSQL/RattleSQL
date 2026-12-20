@@ -15,10 +15,11 @@ The CLI, C library, Python and Node remain read-only. Keep the M8 ABI under test
 The pathless [writer](writer/README.md) and [SQL recovery demo](docs/transactions.md#one-query-two-answers)
 share a parser. Only disposable tests can persist a transaction.
 
-**Next action.** Add Turso's rows_frame.sqltest as a separate pinned sample.
-Reuse the named setups in tools/dialect.py. Require exact typed order and an unchanged file after each read.
-Check the 17 invalid cases separately. Keep current denominators and publish a fourth list of source links.
-Use tests/test_dialect.py for guardrails and tools/webcheck.py for the live results.
+**Next action.** Support bounded ROWS for MIN and MAX without rescanning wide frames.
+Start with rows-min-moving-frame in tools/dialect.py's ROWS sample. In src/sort.rt keep ordered
+candidate positions per partition. Check which equal key survives with mixed INTEGER and REAL storage.
+Test duplicates, NULLs, empty and reversed frames, large values and payload limits in tests/test_window.py.
+Compare three clients on Chinook. Run `make verify bindings-test catalogue dialect-frames window-scale`.
 
 Run `make test matrix dialect` for reads. [The 358 reads](docs/dialect.md) compare one closed
 snapshot with SQLite. For new matches run `make dialect-record` and review the named changes.
@@ -208,6 +209,7 @@ languages and the acceptance details are working proposals.
     [LAG and LEAD](https://rattlesql.dev/coverage.html#neighbors) ignore frame bounds.
     FIRST_VALUE, LAST_VALUE and NTH_VALUE use the frame. Compare 56 matches in
     [82 queries](docs/dialect.md#window-navigation) with `make dialect-navigation`. Check 15 error cases separately.
+    [ROWS frames](docs/dialect.md#rows-frames) match 31/46 pinned reads. `make dialect-frames` also checks 17 errors.
     Run `make window-scale` to [widen the frame](docs/measurements.md#moving-counts) on 65,536 rows.
 
 - [ ] M16. Transactions beyond the fixed fixture.

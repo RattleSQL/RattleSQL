@@ -37,7 +37,7 @@ function showRows(item, name, {columns, rows}) {
 
 function openRequest() {
   const item = document.getElementById(location.hash.slice(1));
-  if (item?.matches('#extra, #navigation, #credits, #neighbors, #albums, #ties, #limit, #tracks-never-sold, #self-titled, #catalogue details, #issues details, #airports details')) {
+  if (item?.matches('#extra, #navigation, #frames, #credits, #neighbors, #albums, #ties, #limit, #tracks-never-sold, #self-titled, #catalogue details, #issues details, #airports details')) {
     item.open = true;
     item.scrollIntoView();
   }
@@ -332,9 +332,9 @@ function showSuites(target, score, {pin, suites}, windowFiles = false) {
 }
 
 async function report() {
-  const [requests, original, rows, apps, example, artists, limits, credits, extra, ties, navigation, neighbors, around, albums] = await Promise.all(
+  const [requests, original, rows, apps, example, artists, limits, credits, extra, ties, navigation, frames, neighbors, around, albums] = await Promise.all(
     [read('catalogue'), read('queries'), read('rows'), read('workloads'), read('unsold'), read('artists'), read('limits'), read('credits'),
-     read('extra'), read('ties'), read('navigation'), read('neighbors'), read('around'), read('albums')]);
+     read('extra'), read('ties'), read('navigation'), read('frames'), read('neighbors'), read('around'), read('albums')]);
   showPlans(example);
   showArtists(artists);
   showLimits(limits);
@@ -349,6 +349,7 @@ async function report() {
   showSuites('suites', 'reads', original);
   showSuites('more-suites', 'extra-count', extra);
   showSuites('nav-suites', 'nav-count', navigation, true);
+  showSuites('frame-suites', 'frame-count', frames, true);
   window.addEventListener('hashchange', openRequest);
   openRequest();
 }

@@ -51,9 +51,8 @@ expect {
             folder = Path(tmp)
             pinned = folder / "example.sqltest"
             pinned.write_text(source)
-            with patch.object(dialect, "source", return_value=pinned), \
-                    patch.object(dialect, "NAVIGATION", {"example": (2, "test")}):
-                scores = dialect.navigation(folder, False)
+            with patch.object(dialect, "source", return_value=pinned):
+                scores = dialect.window_suites(folder, {"example": (2, "test")}, False)
             self.assertEqual(len(list(folder.glob("*.db"))), 2)
             self.assertEqual(scores, {"example": {"queries": 2, "matches": {"previous": 6}}})
 
@@ -77,6 +76,18 @@ expect {
                     result.returncode, result.stdout, result.stderr = status, out, err
                     with self.assertRaisesRegex(ValueError, "diagnostic without rows"):
                         run(sql)
+
+    def test_wrong_frame_edge_is_not_the_expected_error(self):
+        with closing(sqlite3.connect(":memory:")) as db:
+            db.executescript("CREATE TABLE t(n); INSERT INTO t VALUES(1);")
+            sql = "SELECT sum(n) OVER (ORDER BY n ROWS BETWEEN CURRENT ROW AND -1 FOLLOWING) FROM t"
+            result = subprocess.CompletedProcess([], 1, "", "rattlesql: negative ROWS offset")
+            with patch.object(subprocess, "run", return_value=result) as run:
+                with self.assertRaisesRegex(ValueError, "unexpected SQLite error"):
+                    dialect.check_invalid(db, "unused", "rows_frame", "rows-negative-literal-offset", sql)
+                run.assert_not_called()
+                actual = dialect.check_invalid(db, "unused", "rows_frame", "rows-negative-end-offset", sql)
+                self.assertEqual(actual, result.stderr)
 
     def test_comparison(self):
         result = subprocess.CompletedProcess([], 0, '[1,{"hex":"ff"}]\n', "")

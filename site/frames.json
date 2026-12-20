@@ -1,0 +1,41 @@
+{
+  "pin": "e716c4d73a63fcca51961b8ecdc1e6e8678685fb",
+  "suites": {
+    "rows_frame": {
+      "queries": 46,
+      "matches": {
+        "rows-trailing-3": 10,
+        "rows-unbounded-preceding-to-current": 23,
+        "rows-current-row-only": 36,
+        "rows-trailing-3-count": 49,
+        "rows-trailing-3-avg": 62,
+        "rows-min-no-inverse-needed": 102,
+        "rows-3-wide-moving-sum": 114,
+        "rows-leading-3": 126,
+        "rows-unbounded-preceding-to-2-preceding": 140,
+        "rows-2-preceding-to-1-preceding": 159,
+        "rows-unbounded-preceding-to-1-following": 201,
+        "rows-unbounded-preceding-to-unbounded-following": 220,
+        "rows-1-preceding-to-unbounded-following": 234,
+        "rows-current-row-to-unbounded-following": 253,
+        "rows-zero-following-to-1-following": 274,
+        "rows-no-order-by-moving-frame": 370,
+        "rows-count-inverse-skips-null": 494,
+        "rows-frame-on-named-window": 506,
+        "rows-partition-reset": 695,
+        "rows-bounded-following-offsets-reset-per-partition": 711,
+        "rows-offset-exceeds-partition": 727,
+        "rows-desc-order-by": 740,
+        "rows-avg-null-frame": 774,
+        "rows-sum-all-null": 786,
+        "rows-zero-preceding": 799,
+        "rows-mixed-int-float-approx-transition": 820,
+        "rows-first-value-sliding": 841,
+        "rows-nth-value-sliding-past-end-is-null": 853,
+        "rows-nth-value-sliding-fits-in-frame": 865,
+        "rows-first-value-sliding-resets-per-partition": 882,
+        "rows-last-value-null-and-empty-following-frames": 904
+      }
+    }
+  }
+}

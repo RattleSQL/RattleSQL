@@ -221,17 +221,22 @@ def coverage(page, url):
         assert details.locator("summary span").inner_text() == f"{len(suite['matches'])} / {suite['queries']}"
     press(page, "#more-suites details:nth-child(3) summary")
     fits(page)
-    nav = json.loads((SITE / "navigation.json").read_text())
-    visit(page, url + "coverage.html#navigation", "#navigation[open] #nav-suites details:first-child summary")
-    assert page.inner_text("#nav-count") == f"{sum(len(s['matches']) for s in nav['suites'].values())} / 82"
-    for i, (name, suite) in enumerate(nav["suites"].items()):
-        details = page.locator("#nav-suites details").nth(i)
-        details.locator("summary").press("Enter")
-        source = f"https://github.com/tursodatabase/turso/blob/{nav['pin']}/sqlite/conformance/sqlite-sqltests/window/{name}.sqltest"
-        assert details.locator("a").first.get_attribute("href") == source
-        links = details.locator("li a").evaluate_all("(a) => a.map(n => n.href)")
-        assert links == [f"{source}#L{line}" for line in suite["matches"].values()]
-        fits(page)
+    for section, prefix, count in (("navigation", "nav", 82), ("frames", "frame", 46)):
+        data = json.loads((SITE / f"{section}.json").read_text())
+        suites_id = f"#{prefix}-suites"
+        visit(page, url + f"coverage.html#{section}", f"#{section}[open] {suites_id} details:first-child summary")
+        hits = sum(len(s["matches"]) for s in data["suites"].values())
+        assert page.inner_text(f"#{prefix}-count") == f"{hits} / {count}"
+        assert page.locator(f"{suites_id} details").count() == len(data["suites"])
+        for i, (name, suite) in enumerate(data["suites"].items()):
+            details = page.locator(f"{suites_id} details").nth(i)
+            details.locator("summary").press("Enter")
+            source = (f"https://github.com/tursodatabase/turso/blob/{data['pin']}"
+                      f"/sqlite/conformance/sqlite-sqltests/window/{name}.sqltest")
+            assert details.locator("a").first.get_attribute("href") == source
+            links = details.locator("li a").evaluate_all("(a) => a.map(n => n.href)")
+            assert links == [f"{source}#L{line}" for line in suite["matches"].values()]
+            fits(page)
     album = json.loads((SITE / "neighbors.json").read_text())
     visit(page, url + "coverage.html#neighbors", "#neighbors[open] #track-sql mark")
     assert page.locator("#track-sql").text_content() == album["sql"].replace("?", str(album["params"][0]))

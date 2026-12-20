@@ -60,7 +60,7 @@ jobs:
         env:
           RATTLESQL_TX: bazel-bin/transactions/transactions
         run: |
-          RATTLESQL_BIN=bazel-bin/rattlesql python3 tools/dialect.py
+          RATTLESQL_BIN=bazel-bin/rattlesql make dialect dialect-navigation dialect-frames
           make catalogue workloads
       - name: Exercise integer-only drivers, both library load orders and local upgrades
         if: github.event_name == 'workflow_dispatch'

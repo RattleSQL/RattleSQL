@@ -20,6 +20,7 @@ The upstream revision is [e716c4d73a63](https://github.com/tursodatabase/turso/t
   and keeps compensated floating-point state after the first REAL departs. The
   [ROWS cases](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/window/rows_frame.sqltest)
   inspired the trailing, empty and cross-partition checks in [test_window.py](../../tests/test_window.py).
+  [The ROWS sample](../../docs/dialect.md#rows-frames) also runs the pinned statements unchanged.
   [The comparison](../../docs/dialect.md#window-navigation) fetches the pinned
   [window tests](https://github.com/tursodatabase/turso/tree/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/window)
   for lag_lead, first_last_value and nth_value. Only the SQL and setup are inputs. SQLite supplies results.

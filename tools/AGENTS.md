@@ -54,8 +54,9 @@
   unspecified. Report different orders explicitly. A pin or selection change requires a new baseline.
   Keep `make dialect-extra` separate. Use SQLite 3.46+ with JSON and run `make dialect-extra-record`
   for the checked comparison. Review named changes in site/extra.json. Never skip a new SQLite error.
-  For `make dialect-navigation`, rebuild the named setup in a fresh file per query. Require row
-  order even without an outer sort. Review site/navigation.json after `make dialect-navigation-record`.
+  For `make dialect-navigation` and `make dialect-frames`, rebuild the named setup per query.
+  Require exact row order even without an outer sort. Review site/navigation.json or site/frames.json
+  after its `-record` command. Distinguish invalid starting and ending offsets in FRAME_ERRORS.
   Keep expected errors outside the score. Fetch every SQLite row to catch a late failure, require
   the expected SQLite diagnostic and reject partial CLI output even if an error follows.
 - [Catalogue requests](../site/catalogue.json) are a fixed workload. Change a `matched` flag only
