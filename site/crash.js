@@ -7,9 +7,9 @@
   const steps = {
     ready: ['Create the database', 'The transfer hasn’t started. Each account lives on its own page.'],
     locked: ['Lock the database', 'The writer holds an exclusive lock. Another SQLite connection must wait.'],
-    draft: ['Save the old pages', 'The writer has copied three pages to the journal. Its header is still blank.'],
+    draft: ['Save the old pages', 'The writer has copied three pages to the journal. Its first byte is still zero.'],
     records: ['Sync the old pages', 'The original pages are on disk. SQLite still ignores this journal.'],
-    published: ['Write the header', 'The journal header now tells SQLite how many pages to restore.'],
+    published: ['Activate the journal', 'The first byte completes the header. SQLite can now restore all three pages.'],
     armed: ['Sync the journal', 'The old pages are safe to restore. The database still holds the original balances.'],
     header: ['Update page one', 'The database change counter has advanced. Both accounts are untouched.'],
     debit: ['Debit Titan', 'Titan’s page has changed. Europa’s page still holds the old balance.'],

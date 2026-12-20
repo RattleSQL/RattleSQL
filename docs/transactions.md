@@ -40,9 +40,9 @@ commit or rollback. Closing any descriptor for the same inode in that
 process can release all its POSIX locks.
 
 1. Create the journal exclusively next to the database. Write a sector
-   with disabled magic and the before-images of pages 1, 3 and 4. Sync it.
+   with the first magic byte zeroed, then the old copies of pages 1, 3 and 4. Sync it.
 2. Publish the [header](https://sqlite.org/fileformat2.html#the_rollback_journal)
-   with the record count. Sync the journal and directory before touching
+   by writing the missing byte. Sync the journal and directory before touching
    the database. A hot journal must contain every required old page.
 3. Advance the change counter on page 1, then write the debit and credit
    separately. Sync the database. The transfer is still reversible here.
@@ -88,3 +88,18 @@ old or new image at that offset. It restores bytes from the journal itself.
 The process rejects other layouts, unexpected contents and linked files.
 These restrictions make this a controlled interoperability experiment.
 Do not run it on an application database.
+
+## Short writes
+
+The [Linux tests](../transactions/test_short.py) lower the child’s file size
+limit at a checkpoint. The kernel writes a prefix, then fails the next
+write at the boundary with EFBIG. The test reads the actual bytes and
+compares both recovery paths. `make crash-test` runs 14 interrupted journal
+drafts, two activation cases and 24 partial database or restore writes.
+
+Originally the writer published 12 bytes at once. A one-byte limit left
+a partial header that SQLite ignored but Rattle rejected. The writer now
+leaves just the first byte zero until the other 16,407 bytes are synced.
+SQLite checks this byte when deciding whether to attempt recovery.
+With a limit of zero the journal stays inactive. With one byte the complete
+header is visible. The database can change only after the next syncs.

@@ -77,3 +77,17 @@ pub fn validate(bytes: &[u8], original: &[u8]) -> Check<()> {
     }
     Ok(())
 }
+
+// An interrupted draft may end in the middle of any field. The random
+// seed starts at byte 12. Supply zero for its unwritten suffix and compare
+// only the bytes present. Never delete an unrelated disabled journal.
+pub fn validate_draft(bytes: &[u8], original: &[u8]) -> Check<()> {
+    let mut seed = [0u8; 4];
+    for i in 0..4 {
+        if 12 + i < bytes.len() { seed[i] = bytes[12 + i]; }
+    }
+    let mut expected = encode(original, u32::from_be_bytes(seed))?;
+    expected[0] = 0;
+    if !expected.starts_with(bytes) { return Err("foreign journal draft"); }
+    Ok(())
+}

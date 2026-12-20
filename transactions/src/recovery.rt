@@ -34,11 +34,12 @@ pub fn undo(dir: &File, db: &File, before: &[u8], after: &[u8]) -> Check<()> {
     let mut bytes = vec![0u8; len];
     file.read_exact_at(&mut bytes, 0).map_err(|_| "cannot read journal")?;
     drop(file);
-    let draft = bytes.is_empty() || (len >= 12 && bytes[..12] == [0u8; 12][..]);
+    let draft = bytes.is_empty() || bytes[0] == 0;
     if draft {
         // A disabled header precedes all database writes. Never discard it
         // when the database has already changed.
         if &current[..] != before { return Err("changed image with inactive journal"); }
+        journal::validate_draft(&bytes, before)?;
         checkpoint("inactive")?;
     } else {
         journal::validate(&bytes, before)?;

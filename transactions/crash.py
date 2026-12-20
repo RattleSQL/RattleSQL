@@ -38,9 +38,10 @@ def require(ok, detail):
 
 
 @contextmanager
-def child(folder, mode="transfer"):
+def child(folder, mode="transfer", *, restore_signals=True):
     with subprocess.Popen([WRITER, mode], cwd=folder, stdin=subprocess.PIPE,
-                          stdout=subprocess.PIPE, stderr=subprocess.PIPE) as process:
+                          stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                          restore_signals=restore_signals) as process:
         try:
             yield process
         finally:
@@ -132,14 +133,25 @@ def fork(folder, name):
     return other
 
 
+def compare_recovery(folder):
+    other = fork(folder, "rattle")
+    path = folder / "transfer.db"
+    reopened = sqlite(path)
+    recover(other)
+    restored = other / "transfer.db"
+    require(rattle(restored) == reopened, "independent recovery disagrees with SQLite")
+    require(restored.read_bytes() == path.read_bytes(), "recovered files differ byte for byte")
+    return reopened
+
+
 def observe(folder, cut):
     path = folder / "transfer.db"
     journal = folder / "transfer.db-journal"
     state = "none"
     if journal.exists():
         prefix = journal.read_bytes()[:8]
-        require(prefix in (bytes(8), bytes.fromhex("d9d505f920a163d7")), prefix)
-        state = "draft" if prefix == bytes(8) else "hot"
+        require(prefix in (bytes.fromhex("00d505f920a163d7"), bytes.fromhex("d9d505f920a163d7")), prefix)
+        state = "draft" if prefix[0] == 0 else "hot"
         attempt = subprocess.run([READER, path, SQL], capture_output=True, timeout=10)
         require(attempt.returncode == 1 and b"journal or WAL" in attempt.stderr
                 and not attempt.stdout, "reader accepted a live sidecar")
@@ -149,12 +161,7 @@ def observe(folder, cut):
     shutil.copyfile(path, isolated)
     raw = sqlite(isolated)
     require(rattle(isolated) == raw, "raw readers disagree")
-    other = fork(folder, "rattle")
-    reopened = sqlite(path)
-    recover(other)
-    restored = other / "transfer.db"
-    require(rattle(restored) == reopened, "independent recovery disagrees with SQLite")
-    require(restored.read_bytes() == path.read_bytes(), "recovered files differ byte for byte")
+    reopened = compare_recovery(folder)
     require(path.stat().st_size == 4 * 4096, "database changed size")
     if state == "draft":
         # SQLite can leave the disabled header in place. Retain this evidence.

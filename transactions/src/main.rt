@@ -75,12 +75,14 @@ fn run() -> Check<()> {
     if linux::getrandom(&mut random, 0) != 4 { return Err("cannot get journal seed"); }
     let bytes = journal::encode(&actual, u32::from_be_bytes(random))?;
     let log = create(JOURNAL)?;
-    // Leave a hole for the magic and count until the complete body is synced.
-    log.write_all_at(&bytes[12..], 12).map_err(|_| "cannot write journal")?;
+    // SQLite tests the first byte when checking for a hot journal. Leave
+    // it zero until every other byte, including the record count, is synced.
+    // A short activation write can now publish either zero bytes or one.
+    log.write_all_at(&bytes[1..], 1).map_err(|_| "cannot write journal")?;
     checkpoint("draft")?;
     log.sync_all().map_err(|_| "cannot sync journal records")?;
     checkpoint("records")?;
-    log.write_all_at(&bytes[..12], 0).map_err(|_| "cannot publish journal")?;
+    log.write_all_at(&bytes[..1], 0).map_err(|_| "cannot publish journal")?;
     checkpoint("published")?;
     log.sync_all().map_err(|_| "cannot sync journal header")?;
     dir.sync_all().map_err(|_| "cannot sync journal name")?;
