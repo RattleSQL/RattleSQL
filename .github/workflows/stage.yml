@@ -10,6 +10,10 @@ on:
         description: Full SHA-256 commit of the reviewed source on main
         type: string
         required: true
+      sdk:
+        description: Add the experimental SDK to an already staged CLI
+        type: boolean
+        default: false
 
 permissions: {}
 
@@ -34,6 +38,7 @@ jobs:
           git merge-base --is-ancestor "$REVISION" "$GITHUB_SHA"
           git checkout --detach "$REVISION"
       - name: Check proofs and compare the release binary with SQLite
+        if: inputs.sdk != true
         run: |
           make context verify mutation package
           name="rattlesql-$VERSION-linux-x86_64"
@@ -42,12 +47,30 @@ jobs:
           export RATTLESQL_BIN="$RUNNER_TEMP/$name/rattlesql"
           cmp bazel-bin/rattlesql "$RATTLESQL_BIN"
           make test matrix scale corpus demo
+      - name: Build and test the offline SDK against a fresh CLI build
+        if: inputs.sdk
+        run: |
+          make context package preview
+          PYTHONPATH=examples python3 tools/check_release.py
       - name: Attach to the matching draft without publishing or replacing assets
         env:
           GH_TOKEN: ${{ github.token }}
+          SDK: ${{ inputs.sdk }}
         run: |
           draft=$(gh release view "$VERSION" --json isDraft,targetCommitish,tagName,assets)
           jq -e --arg rev "$REVISION" --arg tag "$VERSION" \
-            '.isDraft and .targetCommitish == $rev and .tagName == $tag and (.assets | length == 0)' <<< "$draft"
-          name=".local/dist/rattlesql-$VERSION-linux-x86_64.tar.gz"
+            '.isDraft and .targetCommitish == $rev and .tagName == $tag' <<< "$draft"
+          cli="rattlesql-$VERSION-linux-x86_64.tar.gz"
+          if [[ "$SDK" == true ]]; then
+            jq -e --arg cli "$cli" \
+              '([.assets[].name] | sort) == [$cli, ($cli + ".sha256")]' <<< "$draft"
+            gh release download "$VERSION" -D "$RUNNER_TEMP/cli" -p "$cli" -p "$cli.sha256"
+            cmp "$RUNNER_TEMP/cli/$cli" ".local/dist/$cli"
+            cmp "$RUNNER_TEMP/cli/$cli.sha256" ".local/dist/$cli.sha256"
+            name=".local/dist/rattlesql-sdk-preview-linux-x86_64.tar.gz"
+          else
+            jq -e '.assets | length == 0' <<< "$draft"
+            name=".local/dist/$cli"
+          fi
+          sha256sum "$name" "$name.sha256"
           gh release upload "$VERSION" "$name" "$name.sha256"

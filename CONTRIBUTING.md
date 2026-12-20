@@ -158,7 +158,7 @@ For a final check, extract the version being staged into a new temporary
 directory and exercise the actual binary. Substitute the intended version.
 
 ```sh
-name=rattlesql-v0.1.0-linux-x86_64
+name=rattlesql-v0.2.0-linux-x86_64
 stage=$(mktemp -d)
 (cd .local/dist && sha256sum -c "$name.tar.gz.sha256")
 tar -xzf ".local/dist/$name.tar.gz" -C "$stage"
@@ -174,7 +174,10 @@ change executable bytes.
 The manual [Stage release workflow](.github/workflows/stage.yml) can also
 build and attach the two files to an empty draft. Create the draft with
 `--target` set to the full 64-character commit on main. Dispatch from main
-with that revision and version tag. It leaves the release unpublished.
+with that revision and version tag. To add drivers, dispatch again with
+the same inputs and `sdk=true`. The second run builds and tests the SDK and
+requires the draft to contain only the matching CLI and checksum. Neither
+run publishes the release or replaces an asset.
 
 For an SDK preview run `make preview compatibility` from the same revision.
 Keep `rattlesql-sdk-preview-linux-x86_64.tar.gz` and its checksum together.
