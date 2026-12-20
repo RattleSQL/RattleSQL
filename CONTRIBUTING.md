@@ -52,7 +52,7 @@ language guide is available locally at `.local/toolchain/rattle/docs/GUIDE.md`.
 ## Follow a query
 
 1. [main](src/main.rt) opens a [snapshot](src/pager.rt) and finds a table in the schema.
-2. [sql](src/sql.rt) reads a restricted table definition and builds a query plan.
+2. [sql](src/sql.rt) resolves a query against [stored DDL](src/schema.rt) using the [tokenizer](src/token.rt).
 3. [tree](src/tree.rt) follows table cells, signed separator keys and overflow links.
 4. [format](src/format.rt) and [record](src/record.rt) decode fields using
    [wire](wire/src/lib.rt). [output](src/output.rt) emits JSON Lines.

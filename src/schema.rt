@@ -1,0 +1,150 @@
+// Stored CREATE TABLE statements are input data. Only accept declarations
+// whose effect on field position, rowid aliasing and REAL affinity we know.
+use crate::Check;
+use crate::token::Tokens;
+
+pub struct Column {
+    pub name: String,
+    pub alias: bool,
+    pub real: bool,
+    integer: bool,
+}
+
+// SQLite's rowid alias requires exactly INTEGER, without size arguments.
+// A REAL affinity may require converting a compact, on-disk integer to f64.
+fn declared_type(t: &mut Tokens<'_>) -> Check<(bool, bool)> {
+    let mut integer = t.eat("integer");
+    let mut real = false;
+    if !integer {
+        if t.eat("double") {
+            t.eat("precision");
+            real = true;
+        } else if t.eat("real") || t.eat("float") {
+            real = true;
+        } else {
+            for word in ["int", "tinyint", "smallint", "mediumint", "bigint", "int2", "int8",
+                         "text", "blob", "varchar", "nvarchar", "char", "nchar", "character",
+                         "clob", "numeric", "decimal", "boolean", "datetime", "date", "any"] {
+                if t.eat(word) { break; }
+            }
+        }
+    }
+    if t.eat("(") {
+        integer = false;
+        t.next()?.parse::<u32>().map_err(|_| "expected type size")?;
+        if t.eat(",") { t.next()?.parse::<u32>().map_err(|_| "expected type scale")?; }
+        t.expect(")")?;
+    }
+    Ok((integer, real))
+}
+
+fn name_list(t: &mut Tokens<'_>) -> Check<()> {
+    t.expect("(")?;
+    loop {
+        t.name()?;
+        if !t.eat(",") { break; }
+    }
+    t.expect(")")
+}
+
+// Referential actions affect writes, never the layout of existing records.
+fn references(t: &mut Tokens<'_>) -> Check<()> {
+    t.name()?;
+    if t.rest.trim_start().starts_with('(') { name_list(t)?; }
+    while t.eat("on") {
+        if !t.eat("delete") { t.expect("update")?; }
+        if t.eat("no") {
+            t.expect("action")?;
+        } else if t.eat("set") {
+            if !t.eat("null") { t.expect("default")?; }
+        } else if !t.eat("cascade") {
+            t.expect("restrict")?;
+        }
+    }
+    Ok(())
+}
+
+fn table_key(t: &mut Tokens<'_>, cols: &mut [Column]) -> Check<()> {
+    t.expect("key")?;
+    t.expect("(")?;
+    let mut selected = None;
+    let mut count = 0;
+    loop {
+        let name = t.name()?;
+        let mut found = false;
+        for i in 0..cols.len() {
+            if cols[i].name.eq_ignore_ascii_case(&name) {
+                selected = Some(i);
+                found = true;
+                break;
+            }
+        }
+        if !found { return Err("unknown column in primary key"); }
+        if t.eat("collate") { t.name()?; }
+        if !t.eat("asc") { t.eat("desc"); }
+        count += 1;
+        if !t.eat(",") { break; }
+    }
+    t.expect(")")?;
+    // PRIMARY KEY(id DESC) aliases rowid, unlike the historical inline
+    // INTEGER PRIMARY KEY DESC exception. Composite keys never alias it.
+    if count == 1 {
+        if let Some(i) = selected { cols[i].alias = cols[i].integer; }
+    }
+    Ok(())
+}
+
+fn column(t: &mut Tokens<'_>) -> Check<Column> {
+    let name = t.name()?;
+    let (integer, real) = declared_type(t)?;
+    let mut alias = false;
+    loop {
+        if t.eat("constraint") { t.name()?; }
+        if t.eat("not") {
+            t.expect("null")?;
+        } else if t.eat("primary") {
+            t.expect("key")?;
+            let desc = t.eat("desc");
+            if !desc { t.eat("asc"); }
+            t.eat("autoincrement");
+            alias = integer && !desc;
+        } else if t.eat("references") {
+            references(t)?;
+        } else if t.eat("collate") {
+            t.name()?;
+        } else if !t.eat("unique") && !t.eat("null") {
+            break;
+        }
+    }
+    Ok(Column { name, integer, alias, real })
+}
+
+pub fn columns(ddl: &str) -> Check<Vec<Column>> {
+    let mut t = Tokens { rest: ddl };
+    t.expect("create")?;
+    t.expect("table")?;
+    t.name()?;
+    t.expect("(")?;
+    let mut cols = Vec::new();
+    loop {
+        if t.eat("constraint") { t.name()?; }
+        if t.eat("primary") {
+            table_key(&mut t, &mut cols)?;
+        } else if t.eat("foreign") {
+            t.expect("key")?;
+            name_list(&mut t)?;
+            t.expect("references")?;
+            references(&mut t)?;
+        } else if t.eat("unique") {
+            name_list(&mut t)?;
+        } else {
+            cols.push(column(&mut t)?);
+        }
+        if !t.eat(",") { break; }
+    }
+    t.expect(")")?;
+    if t.eat("without") { return Err("WITHOUT ROWID tables are unsupported"); }
+    t.eat("strict");
+    t.end()?;
+    Ok(cols)
+}

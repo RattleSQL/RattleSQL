@@ -12,9 +12,8 @@ disposable files until locking, atomicity, durability and recovery have independ
 
 **M2 is active.** Deliver a dependable read-only v0.1 CLI. The [M1 proof and replay](docs/varint.md)
 are live in the [counterexample lab](https://rattlesql.dev/#proof).
-**Next action.** Exercise [the schema parser](src/sql.rt) on Chinook and a snapshot of OurAirports.
-Chinook's bracketed names, length-qualified types and table-level primary keys currently stop SQL reads.
-Use SQLite as the oracle, exercise all tables and add small regression cases before widening the grammar.
+**Next action.** Add tools/corpus.py to exercise [the schema parser](src/schema.rt) on Chinook and OurAirports.
+Compare raw and typed output across every table with SQLite. Check that files stay unchanged and document the pins.
 
 ## Start from zero
 

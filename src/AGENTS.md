@@ -1,6 +1,7 @@
 # Reader and CLI
 
-Follow a query from `main.rt` through `sql.rt` into `tree.rt`. A snapshot in `pager.rt` supplies pages.
+Follow a query from `main.rt` through `sql.rt` into `tree.rt`. Use `token.rt` for both SQL and stored DDL.
+`schema.rt` maps declarations to physical columns. A snapshot in `pager.rt` supplies pages.
 `format.rt` and `record.rt` interpret bytes, then `output.rt` writes JSON Lines.
 
 - Read only trusted, closed UTF-8 rollback-mode snapshots. Sidecar checks cannot replace locking.

@@ -3,58 +3,19 @@ use crate::Check;
 use crate::record::{Row, Value};
 use crate::output;
 use crate::tree::Bounds;
-
+use crate::schema::{Column, columns};
 use crate::token::Tokens;
 
-struct Column {
-    name: String,
-    alias: bool,
-    real: bool,
-}
-
-fn columns(ddl: &str) -> Check<Vec<Column>> {
-    let mut t = Tokens { rest: ddl };
-    t.expect("create")?;
-    t.expect("table")?;
-    t.name()?;
-    t.expect("(")?;
-    let mut cols = Vec::new();
-    loop {
-        let name = t.name()?;
-        let integer = t.eat("integer");
-        let real = !integer && t.eat("real");
-        if !integer && !real && !t.eat("text") && !t.eat("blob") && !t.eat("numeric") {
-            t.eat("int");
-        }
-        let mut alias = false;
-        loop {
-            if t.eat("not") {
-                t.expect("null")?;
-            } else if integer && t.eat("primary") {
-                t.expect("key")?;
-                t.eat("autoincrement");
-                alias = true;
-            } else {
-                break;
-            }
-        }
-        cols.push(Column { name, alias, real });
-        if !t.eat(",") { break; }
-    }
-    t.expect(")")?;
-    t.eat("strict");
-    t.end()?;
-    Ok(cols)
-}
-
-// The rowid gets one extra slot. A declared column named "rowid" shadows it.
+// The rowid gets an extra slot. Declared columns shadow the synonyms separately.
 fn resolve(cols: &[Column], name: &str) -> Check<usize> {
     for i in 0..cols.len() {
         if cols[i].name.eq_ignore_ascii_case(name) {
             return Ok(if cols[i].alias { cols.len() } else { i });
         }
     }
-    if name.eq_ignore_ascii_case("rowid") { return Ok(cols.len()); }
+    if name.eq_ignore_ascii_case("rowid") || name.eq_ignore_ascii_case("oid") || name.eq_ignore_ascii_case("_rowid_") {
+        return Ok(cols.len());
+    }
     Err("unknown column")
 }
 

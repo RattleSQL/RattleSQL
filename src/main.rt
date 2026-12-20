@@ -6,6 +6,7 @@ mod record;
 mod tree;
 mod output;
 mod token;
+mod schema;
 mod sql;
 
 use record::{Row, Value};

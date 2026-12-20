@@ -91,3 +91,36 @@ class QueryTests(DatabaseCase):
         for sql in ('SELECT "unfinished FROM t', 'SELECT [track FROM t', "SELECT 'a' FROM t",
                     'SELECT `unterminated FROM t', 'SELECT * FROM "Music Library" "alias"'):
             self.cli(sql, error=True)
+
+    def test_primary_key_spellings(self):
+        for ddl, alias in [
+            ("id INTEGER PRIMARY KEY ASC, label TEXT", True),
+            ("id INTEGER PRIMARY KEY DESC, label TEXT", False),
+            ("id INTEGER, label TEXT, CONSTRAINT pk PRIMARY KEY(id DESC)", True),
+            ("id INT PRIMARY KEY, label TEXT", False),
+            ("id INTEGER(8) PRIMARY KEY, label TEXT", False),
+            ("id INTEGER, label TEXT, PRIMARY KEY(id, label)", False),
+        ]:
+            with self.subTest(ddl=ddl):
+                self.create(f"CREATE TABLE t({ddl})", rows=[(17, "hello"), (4, "world")])
+                self.compare("SELECT * FROM t ORDER BY rowid", "SELECT oid, id, _rowid_ FROM t ORDER BY rowid")
+                if alias:
+                    self.compare("SELECT * FROM t WHERE id = 17")
+                else:
+                    self.cli("SELECT * FROM t WHERE id = 17", error=True)
+
+    def test_table_constraints_and_affinity(self):
+        self.create('''CREATE TABLE [t] (
+            [k] INTEGER NOT NULL, [parent] INTEGER, [title] NVARCHAR(160) UNIQUE,
+            [price] NUMERIC(10,2), [ratio] DOUBLE PRECISION, [date] DATETIME,
+            CONSTRAINT [pk_t] PRIMARY KEY ([k]),
+            FOREIGN KEY ([parent]) REFERENCES [t] ([k]) ON DELETE NO ACTION ON UPDATE CASCADE
+        )''', rows=[(42, None, "Boston", 8.25, 2, "2026-01-01")])
+        self.compare("SELECT * FROM t", "SELECT [date], [title] FROM t WHERE k=42")
+        self.assertIs(type(json.loads(self.cli("SELECT ratio FROM t"))[0]), float)
+
+    def test_rowid_synonyms_can_be_shadowed(self):
+        self.create('CREATE TABLE t(OID TEXT, rowid INT, id INTEGER PRIMARY KEY)',
+                    rows=[("hi", 100, 15)])
+        self.compare("SELECT rowid, oid, _rowid_, id FROM t WHERE _rowid_=15")
+        self.cli("SELECT * FROM t WHERE oid=15", error=True)
