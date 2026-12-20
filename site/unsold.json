@@ -1,0 +1,22 @@
+{
+  "unsold": 1519,
+  "decoded": 5743,
+  "plans": [
+    {
+      "sql": "SELECT count(*) AS unsold\nFROM Track t NOT INDEXED\nWHERE NOT EXISTS (\n  SELECT 1\n  FROM InvoiceLine i NOT INDEXED\n  WHERE i.TrackId=t.TrackId\n)",
+      "pages": 72
+    },
+    {
+      "sql": "SELECT count(*) AS unsold\nFROM Track t NOT INDEXED\nWHERE NOT EXISTS (\n  SELECT 1\n  FROM InvoiceLine i INDEXED BY IFK_InvoiceLineTrackId\n  WHERE i.TrackId=t.TrackId\n)",
+      "pages": 65
+    },
+    {
+      "sql": "SELECT count(*) AS unsold\nFROM Track t INDEXED BY IFK_TrackAlbumId\nWHERE NOT EXISTS (\n  SELECT 1\n  FROM InvoiceLine i INDEXED BY IFK_InvoiceLineTrackId\n  WHERE i.TrackId=t.TrackId\n)",
+      "pages": 17
+    },
+    {
+      "sql": "SELECT count(*) AS unsold\nFROM Track t\nWHERE NOT EXISTS (\n  SELECT 1\n  FROM InvoiceLine i\n  WHERE i.TrackId=t.TrackId\n)",
+      "pages": 17
+    }
+  ]
+}

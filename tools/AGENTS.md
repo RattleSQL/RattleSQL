@@ -39,6 +39,8 @@
   Review `work` counters from the checked CLI on the pinned file. Explain any change before recording it.
   Keep the four EXISTS requests and three ordered lists (SQLite 3.44+) separate from the original 16.
   For the unsold count check both tables, one index, both forced indexes and the automatic plan.
+  Keep the SQL and page counts in [the plan comparison](../site/unsold.json) in that order.
+  Verify the recorded result and decoded count with `make catalogue` before changing the page.
   Compare both driver sources and CLI statistics with `make catalogue` before reporting their costs.
   Exclude schema traversal and distinguish logical page visits from disk I/O. Compare [the rows](../site/rows.json)
   with SQLite, including headers when the result is empty. Keep Chinook attribution with the published data.

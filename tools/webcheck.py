@@ -210,6 +210,16 @@ def coverage(page, url):
     links = page.locator("#suites details[open] li a").evaluate_all("(a) => a.map(n => n.hash)")
     assert links == [f"#L{line}" for line in suites["select"]["matches"].values()]
     fits(page)
+    example = json.loads((SITE / "unsold.json").read_text())
+    visit(page, url + "coverage.html#tracks-never-sold", "#tracks-never-sold[open] #plan-sql")
+    assert page.inner_text("#unsold") == f"{example['unsold']:,}"
+    assert page.inner_text("#decoded") == f"{example['decoded']:,}"
+    assert page.locator("#plan-3").is_checked()
+    for i, plan in enumerate(example["plans"]):
+        press(page, "#plans input:checked", "ArrowRight")
+        assert page.locator(f"#plan-{i}").is_checked()
+        assert page.inner_text(f"#plans label[for=plan-{i}] span") == f"{plan['pages']} pages"
+        assert page.inner_text("#plan-sql") == plan["sql"]
     visit(page, url + "coverage.html#quiet-issues", "#quiet-issues[open] tbody tr:first-child td:first-child")
     assert page.inner_text("#quiet-issues td:first-child >> nth=0") == "8"
     visit(page, url + "coverage.html#artist-totals", "#artist-totals[open] tbody tr:first-child td:first-child")

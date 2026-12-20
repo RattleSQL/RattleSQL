@@ -94,8 +94,13 @@ EXISTENCE = [
      "(SELECT 1 FROM Album b WHERE b.ArtistId=a.ArtistId) ORDER BY a.ArtistId LIMIT ?", [10]),
     ("albums with long tracks", "SELECT a.AlbumId, a.Title FROM Album a WHERE EXISTS "
      "(SELECT 1 FROM Track t WHERE t.AlbumId=a.AlbumId AND t.Milliseconds>=?) ORDER BY a.AlbumId LIMIT ?", [600000, 10]),
-    ("tracks never sold", "SELECT count(*) AS unsold FROM Track t WHERE NOT EXISTS "
-     "(SELECT 1 FROM InvoiceLine i WHERE i.TrackId=t.TrackId)", []),
+    ("tracks never sold", """SELECT count(*) AS unsold
+FROM Track t
+WHERE NOT EXISTS (
+  SELECT 1
+  FROM InvoiceLine i
+  WHERE i.TrackId=t.TrackId
+)""", []),
     ("playlist tracks", "SELECT t.TrackId, t.Name FROM Track t WHERE EXISTS "
      "(SELECT * FROM PlaylistTrack p WHERE p.PlaylistId=? AND p.TrackId=t.TrackId) ORDER BY t.TrackId LIMIT ?", [1, 10]),
 ]
@@ -140,17 +145,23 @@ def run(app, env):
             if name == "tracks never sold":
                 if answer["rows"] != [[1519]] or actual != {"rows": 1, "pages": 17, "decoded": 5743}:
                     raise ValueError(f"automatic anti-join changed: {answer}, {actual}")
+                plans = []
                 for outer, inner, visits in (
                     ("NOT INDEXED", "NOT INDEXED", 72),
                     ("NOT INDEXED", "INDEXED BY IFK_InvoiceLineTrackId", 65),
                     ("INDEXED BY IFK_TrackAlbumId", "INDEXED BY IFK_InvoiceLineTrackId", 17),
                 ):
-                    query = sql.replace("Track t WHERE", f"Track t {outer} WHERE")
-                    query = query.replace("InvoiceLine i WHERE", f"InvoiceLine i {inner} WHERE")
+                    query = sql.replace("FROM Track t", f"FROM Track t {outer}")
+                    query = query.replace("FROM InvoiceLine i", f"FROM InvoiceLine i {inner}")
                     alternate, cost = measure(app, env, node, db, path, image, query, params)
                     if alternate != answer or cost != dict(actual, pages=visits):
                         raise ValueError(f"unsold count changed under {outer}, {inner}: {cost}")
+                    plans.append({"sql": query, "pages": visits})
                     print(f"  {outer} · {inner} · {cost}")
+                plans.append({"sql": sql, "pages": actual["pages"]})
+                example = {"unsold": answer["rows"][0][0], "decoded": actual["decoded"], "plans": plans}
+                if example != json.loads((ROOT / "site/unsold.json").read_text()):
+                    raise ValueError(f"review changed plans in site/unsold.json: {example}")
         if sqlite3.sqlite_version_info >= (3, 44):
             for name, sql, params in TRACKLISTS:
                 answer, actual = measure(app, env, node, db, path, image, sql, params)

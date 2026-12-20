@@ -37,7 +37,7 @@ function showRows(item, name, {columns, rows}) {
 
 function openRequest() {
   const item = document.getElementById(location.hash.slice(1));
-  if (item?.matches('#catalogue details, #issues details, #airports details')) {
+  if (item?.matches('#tracks-never-sold, #catalogue details, #issues details, #airports details')) {
     item.open = true;
     item.scrollIntoView();
   }
@@ -58,9 +58,35 @@ function application(list, score, requests, rows) {
   document.getElementById(score).value = requests.filter(r => r.matched).length + ' / ' + requests.length;
 }
 
+function showPlans({unsold, decoded, plans}) {
+  document.getElementById('unsold').textContent = unsold.toLocaleString('en-US');
+  document.getElementById('decoded').textContent = decoded.toLocaleString('en-US');
+  const choices = document.getElementById('plans');
+  const titles = ['Both tables', 'InvoiceLine index', 'Both indexes', 'Automatic'];
+  const max = Math.max(...plans.map(plan => plan.pages));
+  plans.forEach(({sql, pages}, i) => {
+    const input = append(choices, 'input');
+    input.type = 'radio';
+    input.name = 'access';
+    input.id = 'plan-' + i;
+    const label = append(choices, 'label');
+    label.htmlFor = input.id;
+    label.style.setProperty('--width', (100 * pages / max) + '%');
+    append(label, 'span', pages + ' pages');
+    label.append(titles[i]);
+    const display = () => { document.getElementById('plan-sql').textContent = sql; };
+    input.addEventListener('change', display);
+    if (i === plans.length - 1) {
+      input.checked = true;
+      display();
+    }
+  });
+}
+
 async function report() {
-  const [requests, {pin, suites}, rows, apps] = await Promise.all(
-    [read('catalogue'), read('queries'), read('rows'), read('workloads')]);
+  const [requests, {pin, suites}, rows, apps, example] = await Promise.all(
+    [read('catalogue'), read('queries'), read('rows'), read('workloads'), read('unsold')]);
+  showPlans(example);
   application('catalogue', 'songs', requests, rows);
   application('issues', 'tickets', apps.issues);
   application('airports', 'flights', apps.airports);

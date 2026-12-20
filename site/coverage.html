@@ -25,6 +25,17 @@
     th, td { padding: .48rem .45rem; border-bottom: 1px solid var(--line); text-align: left; overflow-wrap: anywhere; }
     th { color: var(--orange); font: 500 .78rem var(--mono); }
     td:first-child { font-variant-numeric: tabular-nums; }
+    #tracks-never-sold { margin-top: 2rem; border-bottom: 1px solid var(--line); }
+    #tracks-never-sold summary { color: var(--cream); font-size: 1.2rem; }
+    .plans { display: grid; gap: 1.2rem; grid-template-columns: 2fr 3fr; align-items: center; }
+    .plans fieldset { min-width: 0; border: 0; padding: 0; }
+    .plans pre { min-width: 0; margin: 0; padding: 1.1rem; }
+    .plans label { display: block; margin: .15rem 0; }
+    .plans label span { float: right; font-family: var(--mono); }
+    .plans label::after { content: ""; display: block; height: 5px; border-radius: 2px;
+      margin-top: .55rem; background: var(--orange); width: var(--width); }
+    #tracks-never-sold p { max-width: 74ch; }
+    @media (max-width: 760px) { .plans { grid-template-columns: 100%; } }
     .credit { margin-top: 2rem; font-size: .9rem; }
     @media (max-width: 760px) { .scores { display: block; } }
   </style>
@@ -40,6 +51,17 @@
     <p class="lead">A match means SQLite and RattleSQL returned the same rows, types and duplicates.
       A refusal returns an error before the first row. A wrong answer fails the check.
       The three applications run through the CLI, Python and Node.js.</p>
+    <details id="tracks-never-sold">
+      <summary>How many pages does it take to count unsold tracks?</summary>
+      <p>Chinook has <b id="unsold"></b> tracks without an invoice line. Select a plan to see its SQL and
+        the number of data pages RattleSQL visited.</p>
+      <div class="plans">
+        <fieldset id="plans"><legend>Choose a query plan</legend></fieldset>
+        <pre id="plan-sql" aria-live="polite"></pre>
+      </div>
+      <p>Every plan decodes <span id="decoded"></span> records. Two indexes fit the same IDs on fewer pages.
+        The automatic plan uses both. <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/dialect.md#tracks-without-sales">Method</a></p>
+    </details>
     <div class="scores">
       <section>
         <h2>Music catalogue</h2>
