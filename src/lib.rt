@@ -255,7 +255,7 @@ impl Execution<'_> {
         stats.matched = rows;
         if outer.count {
             if rows > i64::MAX as usize { return Err("subquery count overflow"); }
-            emit(&[Cell::Integer(rows as i64)])?;
+            emit(&outer.project(&[Cell::Integer(rows as i64)], &mut Vec::new())?)?;
             stats.matched = 1;
         }
         Ok(stats)

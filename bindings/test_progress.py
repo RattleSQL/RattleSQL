@@ -28,6 +28,8 @@ class Progress(unittest.TestCase):
                                 ("SELECT x.id FROM samples x WHERE EXISTS (SELECT 1 FROM samples y "
                                  "WHERE y.id=x.id)", []),
                                 ("WITH q AS (SELECT id FROM samples) SELECT count(*) FROM q", []),
+                                ("SELECT typeof(count(*)) FROM (SELECT id FROM samples)", []),
+                                ("SELECT avg(id) FROM (SELECT id FROM samples LIMIT ?) LIMIT 1", [513]),
                                 ("WITH q AS (SELECT id,s FROM samples) SELECT id FROM q WHERE s=? LIMIT 1", ["never"]),
                                 ("SELECT s, count(*) FROM samples GROUP BY s LIMIT 1", []),
                                 ("SELECT id FROM samples ORDER BY s DESC, id LIMIT 1", [])]:
@@ -78,6 +80,18 @@ class Progress(unittest.TestCase):
             self.assertEqual((page, actual), (rows, expected))
             self.assertTrue(visit(source, f"SELECT * FROM ({inner}) LIMIT 0", self.fail,
                                   on_progress=self.fail, every=1))
+
+    def test_aggregate_consumes_inner_window(self):
+        for visit, source in [(rattlesql.visit, self.path), (rattlesql.visit_image, self.image)]:
+            inner = "SELECT id FROM samples ORDER BY id LIMIT ? OFFSET ?"
+            rows, expected = [], []
+            self.assertTrue(visit(source, inner, rows.append, [100, 3], on_progress=expected.append, every=1))
+            answer, pages = [], []
+            query = f"SELECT sum(id),count(*) FROM ({inner}) LIMIT ?"
+            self.assertTrue(visit(source, query, answer.append, [100, 3, 1], on_progress=pages.append, every=1))
+            self.assertEqual(answer, [(sum(r[0] for r in rows), len(rows))])
+            self.assertEqual(pages, expected)
+            self.assertTrue(visit(source, query, self.fail, [100, 3, 0], on_progress=self.fail, every=1))
 
     def test_filtered_limit_finishes_without_cancelling(self):
         for visit, source in [(rattlesql.visit, self.path), (rattlesql.visit_image, self.image)]:

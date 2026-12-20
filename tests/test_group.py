@@ -263,7 +263,8 @@ class GroupTests(DatabaseCase):
         for expr in ("length(*)", "length(sum(k)+1)", "length(group_concat(s)) * 2", "length(count(*) AS n)",
                      "upper(upper(count(*)))", "concat(count(*),max(s))", "upper(avg(k))", "length(avg(k))"):
             self.cli("SELECT " + expr + " FROM t", error=True)
-        self.cli("SELECT length(count(*)) FROM (SELECT g FROM t)", error=True)
+        self.compare("SELECT length(count(*)) FROM (SELECT g FROM t)")
+        self.cli("SELECT length(count(*)) FROM (SELECT g FROM t) GROUP BY bad", error=True)
         self.cli("SELECT concat(count(*),' items') AS label FROM t HAVING label=7", error=True)
 
     def test_json_groups(self):
@@ -590,7 +591,8 @@ class GroupTests(DatabaseCase):
             self.create(f"CREATE TABLE t(g INTEGER,v {decl})", rows=rows)
             self.compare("SELECT g,sum(v),typeof(sum(v)) FROM t GROUP BY g ORDER BY g",
                          "SELECT sum(v),total(v),avg(v) FROM t WHERE g=3",
-                         "SELECT sum(x) FROM (SELECT g,v AS x FROM t WHERE g=2) GROUP BY g")
+                         "SELECT sum(x) FROM (SELECT g,v AS x FROM t WHERE g=2) GROUP BY g",
+                     "SELECT sum(x) FROM (SELECT v AS x FROM t WHERE g=2)")
         rng = random.Random(82)
         rows = [(i % 64, rng.randint(-1234,1234) if i%5==0 else rng.uniform(-1e4,1e4))
                 for i in range(4096)]

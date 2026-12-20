@@ -212,6 +212,13 @@ A [separate test](../tests/test_group.py) adds 10¹⁶, 1 and −10¹⁶ in orde
 A running binary64 sum loses the 1. The [correction](../third_party/turso/README.md)
 keeps it, matching SQLite. The same test file checks 4,096 mixed inputs in 64 groups.
 
+The [top five](cli.md#reading-a-query-result-on-main) customers spent
+235.10 in all. Computing their total takes the same ten page visits
+as ranking them. Skipping the ten newest invoice IDs and adding the next
+ten gives 49.50 in three visits with 20 records decoded. The first page
+past the end returns a count of zero, a NULL sum and a total of 0.0.
+A fourth request formats a count of five tracks after decoding just five.
+
 ### Arithmetic on totals
 
 The [genre query](cli.md#grouping-and-totals-on-main) subtracts tracks with a composer

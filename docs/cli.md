@@ -291,8 +291,7 @@ Order by the output name or position to sort on the computed result.
 Ordering by the original aggregate uses its raw value. HAVING accepts a
 numeric output alias such as `characters`. Text results share the 16 MiB
 group payload limit with the aggregates. Use `typeof` or `round` for REAL values.
-Formatting reals, nesting scalar functions and wrapping the outer count
-of a subquery are unsupported.
+Formatting reals and nesting scalar functions are unsupported.
 
 ### Inline rows on main
 
@@ -359,6 +358,22 @@ next five. A plain outer projection combines both page ranges without collecting
 another copy. A streaming scan stops as soon as the outer LIMIT is satisfied.
 Sorting, grouping, join inputs and membership sets can still require a full scan.
 See [measured requests](dialect.md#filtering-a-query-result).
+
+To add the five largest customer totals, group and rank invoices inside
+the CTE. The outer sum sees just the five amounts returned by LIMIT.
+
+```sql
+WITH leaders AS (
+  SELECT CustomerId, sum(Total) AS sales FROM Invoice
+  GROUP BY CustomerId ORDER BY sales DESC, CustomerId LIMIT 5
+)
+SELECT sum(sales), avg(sales) FROM leaders;
+```
+
+Without an outer GROUP BY, an empty inner result still yields one row
+of aggregates before HAVING and pagination. A single `count(*)` or
+`count(1)` without HAVING can stream, even inside `length` or `typeof`.
+Other aggregates use the same buffer limits as GROUP BY.
 
 To count albums of each size, group twice. The CTE emits one row per
 album. The outer query groups those rows by their track count.

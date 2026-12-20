@@ -15,8 +15,8 @@ The CLI, C library, Python and Node remain read-only. Keep the M8 ABI under test
 The pathless [writer](writer/README.md) and [SQL recovery demo](docs/transactions.md#one-query-two-answers)
 share a parser. Only disposable tests can persist a transaction.
 
-**Next action.** Allow scalar aggregates over a paginated subquery in `src/derived.rt`. Keep simple COUNT streaming.
-Test empty inputs, bound offsets and the sum of the largest customer totals against SQLite.
+**Next action.** Add COALESCE and IFNULL to table projections in `src/sql.rt` and `src/function.rt`.
+Cover one column with bound or literal defaults. Compare column names, types and placeholder order.
 Run `make verify bindings-test catalogue dialect dialect-extra`.
 
 Run `make test matrix dialect` for reads. [The 358 reads](docs/dialect.md) compare one closed
@@ -45,7 +45,7 @@ The C API accepts paths and complete byte images. Column names arrive before sca
   shared library, then the current packages in fresh processes. Set `RATTLESQL_PREVIOUS` to reuse old builds.
   New drivers reject the old engine on import. Node must resolve native symbols before the first query.
 - `make bindings-corpus bindings-node-corpus` compares [91 queries](docs/corpus.md) with SQLite.
-  [335 binding cases](bindings/fixture.py) also compare integer, text, BLOB and NULL parameters on both sources.
+  [343 binding cases](bindings/fixture.py) also compare integer, text, BLOB and NULL parameters on both sources.
   [BINARY equality](docs/indexes.md#text-and-blob-parameters) can use a covering index.
   `make bindings-indexes` compares the Linux read traces with scans. No non-binary text comparisons.
   [Parameter slices](bindings/README.md#what-was-checked) have checked bounds and contents.
@@ -154,6 +154,7 @@ languages and the acceptance details are working proposals.
   - Constant CASE, COALESCE and IFNULL support lazy evaluation. Check `tests/test_constants.py`.
   - [Derived results](docs/dialect.md#filtering-a-query-result) support outer filters, grouping and sorting.
     The first four B titles need 31 decoded rows. The four longest in the same window need all 100.
+    Scalar aggregates over limited results pass 200 comparisons. Preserve the streaming COUNT shortcut.
   - GLOB, integer casts and Boolean bounds match four more WHERE statements. Keep shadowing tests.
   - NOT preserves unknown in table filters. Compare 128 expressions on all 27 truth triples in `tests/test_sql.py`.
   - [Column comparisons](docs/dialect.md#comparing-columns) match three more Chinook queries through both drivers.

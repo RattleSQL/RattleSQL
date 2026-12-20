@@ -563,11 +563,39 @@ class JoinTests(DatabaseCase):
                                ("count(*)", "k ORDER BY 2"), ("k,count(*)", "1 ORDER BY b.id")):
             self.cli(f"SELECT {select} FROM (SELECT * FROM b) q GROUP BY {clause}", error=True)
 
+    def test_outer_scalar_aggregates(self):
+        for source in ("SELECT id,name FROM b ORDER BY id LIMIT 4 OFFSET 1",
+                       "SELECT id,name FROM b WHERE id<0",
+                       "SELECT id,name FROM b ORDER BY id LIMIT 0",
+                       "SELECT b.id,b.name FROM b LEFT JOIN a ON a.id=b.k ORDER BY b.id LIMIT 5"):
+            for expr in ("min(id),max(id),avg(id),sum(id),total(id),count(*),count(name)",
+                         "count(DISTINCT name),sum(DISTINCT id)", "length(count(*))",
+                         "group_concat(name,',')", "typeof(sum(id)),round(avg(id))"):
+                for clause in ("", "WHERE id>6", "HAVING count(*)=0", "LIMIT 1 OFFSET 1", "LIMIT 0"):
+                    self.compare(f"SELECT {expr} FROM ({source}) AS q {clause}",
+                                 f"WITH q AS ({source}) SELECT {expr} FROM q {clause}")
+        self.compare("SELECT min(num),max(num),sum(num),total(num),avg(num) FROM (SELECT * FROM a)",
+                     "SELECT count(*) FROM (SELECT id FROM b WHERE id<0) HAVING count(*)=0",
+                     "SELECT count(*) FROM (SELECT id FROM b) HAVING count(*)=0",
+                     "SELECT avg(n) AS mean FROM (SELECT k,count(*) AS n FROM b GROUP BY k) HAVING mean>1",
+                     "SELECT * FROM (SELECT sum(id) AS s FROM (SELECT id FROM b WHERE id<0))",
+                     "SELECT sum(m) FROM (SELECT min(id) AS m FROM (SELECT id FROM b))",
+                     "SELECT c FROM (SELECT typeof(count(*)) AS c FROM (SELECT id FROM b))",
+                     "SELECT DISTINCT count(q.name),max(q.id) FROM (SELECT * FROM b) q ORDER BY 2")
+        for expr in ("sum(rowid)", "avg(b.id)", "min(missing)", "k,sum(id)", "count(*),*", "max(q.nonexistent)"):
+            self.cli(f"SELECT {expr} FROM (SELECT id,k FROM b) q", error=True)
+
     def test_outer_group_bounds(self):
         self.create("""CREATE TABLE t(id INTEGER PRIMARY KEY,s TEXT COLLATE NOCASE);
                        WITH RECURSIVE n(x) AS (VALUES(1) UNION ALL SELECT x+1 FROM n WHERE x<65537)
                        INSERT INTO t SELECT x, 'text' FROM n;""")
         self.cli("SELECT s,count(*) FROM (SELECT * FROM t) GROUP BY s", error=True)
+        self.compare("SELECT length(count(*)) FROM (SELECT * FROM t)",
+                     "SELECT sum(id) FROM (SELECT id FROM t LIMIT 65536)",
+                     "SELECT sum(id) FROM (SELECT * FROM t) WHERE id<2",
+                     "SELECT sum(id) FROM (SELECT id FROM t) LIMIT 0")
+        self.cli("SELECT max(id) FROM (SELECT id FROM t) LIMIT 1", error=True)
+        self.cli("SELECT min(s) FROM (SELECT * FROM t LIMIT 2)", error=True)
         self.cli("SELECT min(s) FROM (SELECT * FROM t LIMIT 2) GROUP BY id", error=True)
         self.compare("SELECT count(*) FROM (SELECT * FROM t) GROUP BY id LIMIT 0",
                      "SELECT count(*) FROM (SELECT * FROM t LIMIT 65536) GROUP BY id ORDER BY id LIMIT 1",

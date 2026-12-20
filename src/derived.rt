@@ -178,9 +178,11 @@ fn bind(items: Vec<(Item, Option<Calculation>)>, source: &Option<String>, inner:
             let Some(alias) = source else { return Err("unknown subquery qualifier"); };
             if !owner.eq_ignore_ascii_case(alias) { return Err("unknown subquery qualifier"); }
         }
-        // A wrapped count must never pass through as a plain count.
-        if matches!(kind, Kind::All) && width == 1 && calc.is_none() {
+        // Project the single count cell after the inner stream ends.
+        if matches!(kind, Kind::All) && width == 1 {
             count = true;
+            slots.push(0);
+            if let Some(op) = calc { calculations.push((0, op)); }
             names.push(match label { Some(name) => name, None => expression });
         } else if !matches!(kind, Kind::Key) {
             return Err("expected outer columns or count(*)");
@@ -353,7 +355,11 @@ fn layer(mut t: Tokens<'_>, (items, distinct): Outputs, source: Option<String>, 
         filter = Some((slot, sql::condition(&mut t, domain, params, &mut next, booleans)?));
     }
     let mut probe = Tokens { rest: t.rest };
-    if probe.eat("group") {
+    // A scalar aggregate consumes the entire inner window, even if
+    // the outer query asks for one row. Preserve streaming COUNT(*).
+    let aggregate = items.iter().any(|(item, _)| !matches!(item.kind, Kind::Key));
+    let count = items.len() == 1 && matches!(items[0].0.kind, Kind::All);
+    if probe.eat("group") || probe.eat("having") || (aggregate && !count) {
         let grouped = sql::group_result(t, items, distinct, source, names, types, params, next, output)?;
         let take = grouped.groups.as_ref().ok_or("missing grouping")?.order.take;
         let outer = Outer { names: Vec::new(), slots: Vec::new(), count: false, grouped: Some(grouped),

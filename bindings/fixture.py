@@ -50,6 +50,18 @@ def parameter_cases(path):
         cases = [("SELECT id FROM names WHERE label LIKE ? ORDER BY id", [pattern])
                  for pattern in ("_", "A\0b", "é", "雪_", "%ow%", "", None)]
         cases.extend([
+            ("SELECT typeof(count(*)) FROM (SELECT id FROM names WHERE id>?)", [0]),
+            ("SELECT concat(count(*),' titles') AS label FROM (SELECT label FROM names WHERE id>?)", [100]),
+            ("SELECT sum(amount),total(amount),avg(amount),count(*) FROM "
+             "(SELECT amount FROM prices ORDER BY id LIMIT ? OFFSET ?) q", [3, 0]),
+            ("WITH q AS (SELECT k,sum(amount) AS s FROM prices WHERE k<? GROUP BY k ORDER BY k LIMIT ?) "
+             "SELECT sum(s) AS grand FROM q HAVING grand>? LIMIT ? OFFSET ?", [4, 3, 2, 1, 0]),
+            ("SELECT total(n),count(*),sum(n) FROM (SELECT n FROM sample ORDER BY id LIMIT ?) "
+             "WHERE n>? HAVING count(*)=?", [5, 10, 0]),
+            ("SELECT min(label),max(label),count(DISTINCT label) FROM "
+             "(SELECT label FROM names ORDER BY id LIMIT ? OFFSET ?) q", [0, 4]),
+            ("SELECT s FROM (SELECT sum(n) AS s FROM (SELECT n FROM sample WHERE id>?) q) LIMIT ?", [10, 1]),
+            ("SELECT round(avg(n)) FROM (SELECT n FROM sample WHERE id>?) LIMIT ? OFFSET ?", [2, 1, 1]),
             ("SELECT sum(r),total(r),avg(r) FROM prices WHERE k=?", [1]),
             ("SELECT k,sum(amount),typeof(sum(amount)),avg(amount),total(amount) FROM prices "
              "WHERE k<? GROUP BY k ORDER BY k", [4]),
@@ -505,7 +517,10 @@ REJECTED = [
     ("SELECT id FROM sample WHERE length(raw)>?", ["1"]),
     ("SELECT id FROM sample WHERE length(raw)=?", [b"1"]),
     ("SELECT length(s) FROM sample GROUP BY length(b)", []),
-    ("SELECT typeof(count(*)) FROM (SELECT id FROM names WHERE id>?)", [0]),
+    ("SELECT sum(rowid) FROM (SELECT id FROM names WHERE id>?)", [0]),
+    ("SELECT min(insensitive) FROM (SELECT * FROM sample WHERE id>?)", [0]),
+    ("SELECT avg(k) FROM (SELECT k FROM prices LIMIT ?) HAVING avg(k)>?", [3]),
+    ("SELECT sum(k),amount FROM (SELECT * FROM prices LIMIT ?)", [4]),
     ("SELECT length(avg(id)) FROM names WHERE id>?", [2]),
     ("SELECT concat(count(*),' items') AS label FROM sample HAVING label>?", [3]),
     ("SELECT id FROM sample INDEXED BY bytes WHERE length(raw)>?", [3]),

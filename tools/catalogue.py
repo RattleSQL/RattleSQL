@@ -276,6 +276,18 @@ ALIASES = [
 ]
 
 
+OUTER_TOTALS = [
+    ("five largest customers", "WITH leaders AS (SELECT CustomerId,sum(Total) AS sales FROM Invoice "
+     "GROUP BY CustomerId ORDER BY sales DESC,CustomerId LIMIT ?) SELECT sum(sales),avg(sales) FROM leaders", [5], (1, 10, 412)),
+    ("next ten invoices", "SELECT sum(Total),count(*) FROM (SELECT Total FROM Invoice ORDER BY InvoiceId "
+     "DESC LIMIT ? OFFSET ?) WHERE Total IS NOT NULL", [10, 10], (1, 3, 20)),
+    ("empty page", "SELECT count(*),sum(Total),total(Total) FROM (SELECT Total FROM Invoice "
+     "ORDER BY InvoiceId LIMIT ? OFFSET ?)", [10, 412], (1, 10, 412)),
+    ("short sample", "SELECT concat(count(*),' tracks') AS caption FROM (SELECT Name FROM Track "
+     "ORDER BY TrackId LIMIT ?)", [5], (1, 2, 5)),
+]
+
+
 MONEY = [
     ("invoices", "SELECT count(*),sum(Total) AS sales,avg(Total) AS mean FROM Invoice WHERE InvoiceId>=?", [1], (1, 10, 412)),
     ("top customers", "SELECT CustomerId,sum(Total) AS sales FROM Invoice GROUP BY CustomerId "
@@ -468,7 +480,7 @@ def run(app, env):
                                ("wrapped", WRAPPED), ("comparisons", COMPARISONS),
                                ("join results", JOIN_RESULTS), ("nested", NESTED), ("CASE", CASE_FILTERS),
                                ("batch", BATCHES), ("NULL order", NULL_ORDER), ("tables", MULTI_TABLE),
-                               ("left operand", LEFT_MATH), ("prices", MONEY)):
+                               ("left operand", LEFT_MATH), ("prices", MONEY), ("outer totals", OUTER_TOTALS)):
             for name, sql, params, expected in queries:
                 answer, cost = measure(app, env, node, db, path, image, sql, params)
                 if not answer or (cost["rows"], cost["pages"], cost["decoded"]) != expected:

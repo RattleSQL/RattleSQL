@@ -171,8 +171,8 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   Round only after computing the average. Cover ties of both signs and ordering by the raw average.
   Check all HAVING conditions before DISTINCT. Compare the eighth and ninth terms in `tests/test_group.py`.
   Charge text computed from aggregates against the group budget. For HAVING aliases check the result
-  type after applying the function. Test the lone count shortcut and reject unsupported outer functions
-  over derived counts before streaming. Compare [boundary cases](../tests/test_group.py) and column names.
+  type after applying the function. A wrapped outer COUNT(*) projects its single cell after streaming.
+  For other aggregates over a subquery, finish the inner window before HAVING or pagination. Compare [boundary cases](../tests/test_group.py) and column names.
 - Results stream on stdout. Use `output::send` to propagate write failures. Diagnostics and per-tree stats
   belong on stderr. A late error can follow rows. Check [the CLI contract](../docs/cli.md) when changing output.
   Use cell counts for COUNT(*) on rowid intervals. A non-key table filter must decode the predicate.
