@@ -13,8 +13,8 @@ disposable files until locking, atomicity, durability and recovery have independ
 **M2 is active.** Deliver a dependable read-only v0.1 CLI. The [M1 proof and replay](docs/varint.md)
 are live in the [counterexample lab](https://rattlesql.dev/#proof).
 The checked CLI matches SQLite across [the public corpus](docs/corpus.md).
-**Next action.** Cover CLI discovery, errors after partial output and read-only behavior in tests/test_cli.py.
-Document file preparation and the output contract, then run the M2 checks from a clean installation.
+**Next action.** Test a clean installation and package the checked Linux CLI with its runtime notices.
+Run the M2 checks below, including the [CLI guide](docs/cli.md), before publishing v0.1.
 
 ## Start from zero
 

@@ -155,7 +155,8 @@ pub fn scan<F: FnMut(Row) -> Check<()>>(
     if bounds.limit != 0 && bounds.low <= bounds.high { visit(&mut s, root, 0, &mut emit)?; }
     if stats {
         let decoded = if bounds.count_only { 0 } else { s.matched };
-        eprintln!("root={} pages_visited={} records_decoded={}", root, s.seen.len(), decoded);
+        crate::output::diagnostic(format!("root={} pages_visited={} records_decoded={}",
+                                          root, s.seen.len(), decoded))?;
     }
     Ok(s.matched)
 }

@@ -14,7 +14,8 @@ Follow a query from `main.rt` through `sql.rt` into `tree.rt`. Use `token.rt` fo
   Test both directions, an empty range, missing keys and both i64 extremes after traversal changes.
 - Raw scans preserve physical NULLs. SQL restores INTEGER PRIMARY KEY aliases and REAL affinity.
   Handle a declared column shadowing rowid. Reject unsupported syntax instead of silently ignoring it.
-- Results stream on stdout. Diagnostics and per-tree stats belong on stderr. A late error can follow rows.
+- Results stream on stdout. Use `output::send` to propagate write failures. Diagnostics and per-tree stats
+  belong on stderr. A late error can follow rows. Check [the CLI contract](../docs/cli.md) when changing output.
   Keep COUNT(*) independent of payload decoding. LIMIT applies to the aggregate output.
 - For a parser or output change, update help, [query tests](../tests/test_sql.py), examples and README as needed.
   For a storage change, trace assumptions through [wire](../wire/AGENTS.md), then run `make test matrix`.

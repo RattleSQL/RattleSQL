@@ -119,6 +119,5 @@ pub fn emit(plan: &Plan, row: Row) -> Check<()> {
         }
     }
     line.push(']');
-    println!("{}", line);
-    Ok(())
+    output::send(line)
 }

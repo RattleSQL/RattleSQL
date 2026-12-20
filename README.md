@@ -119,6 +119,7 @@ copy. It is experimental and unsuitable for production or hostile files.
 
 ```sh
 .local/rattlesql data.db
+.local/rattlesql data.db --tables
 .local/rattlesql data.db --schema
 .local/rattlesql data.db --scan events
 .local/rattlesql data.db --stats 'SELECT name FROM events WHERE rowid = 42'
@@ -127,10 +128,11 @@ copy. It is experimental and unsuitable for production or hostile files.
 
 The SQL subset supports simple rowid tables, projections, `count(*)`, rowid
 equality and inclusive `BETWEEN` ranges, rowid ordering and nonnegative limits.
-Names can use UTF-8, double quotes, backticks or square brackets. Rows stream to stdout, so check the exit status
-before using the output.
+Names can use UTF-8, double quotes, backticks or square brackets. Rows stream
+to stdout, so check the exit status before using the output. See the
+[CLI guide](docs/cli.md) for snapshot preparation, supported schemas and JSON types.
 Use `--scan` to inspect stored records when the schema syntax exceeds the
-[parser's subset](src/sql.rt). For example, the two bytes `CA FE` appear as `{"hex":"cafe"}`.
+[parser's subset](src/schema.rt). For example, the two bytes `CA FE` appear as `{"hex":"cafe"}`.
 
 ## Where this goes
 

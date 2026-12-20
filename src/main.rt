@@ -42,30 +42,34 @@ fn inspect(hex: &str, mut at: usize) -> Check<()> {
         Ok(n) => n.to_string(),
         Err(_) => String::from("null"),
     };
-    println!("{{\"value\":{},\"next\":{}}}", value, at);
-    Ok(())
+    output::send(format!("{{\"value\":{},\"next\":{}}}", value, at))
 }
 
 fn run() -> Check<()> {
     let args: Vec<String> = std::env::try_args().map_err(|_| "expected UTF-8 arguments")?.collect();
+    if args.len() == 2 && args[1] == "--version" {
+        return output::send(String::from("RattleSQL 0.1.0"));
+    }
     if args.len() == 2 && (args[1] == "--help" || args[1] == "-h") {
-        println!("RattleSQL • experimental read-only SQLite reader");
-        println!("Use a trusted, closed, UTF-8 snapshot in rollback journal mode.");
-        println!();
-        println!("  rattlesql --varint HEX [OFFSET]   Decode one unsigned varint and report the next offset");
-        println!("  rattlesql FILE                    Show the database header");
-        println!("  rattlesql FILE --schema           Show stored schema records");
-        println!("  rattlesql FILE --scan TABLE       Show rowid and raw fields");
-        println!("  rattlesql FILE [--stats] 'SELECT ...'");
-        println!();
-        println!("SELECT * | count(*) | columns FROM table");
-        println!("  [WHERE key = n | key BETWEEN a AND b] [ORDER BY key [ASC | DESC]] [LIMIT n]");
-        println!("A key is rowid or its INTEGER PRIMARY KEY alias. Results are JSON Lines.");
-        println!("--stats writes a separate line per tree to stderr. No locking or recovery.");
-        return Ok(());
+        return output::send(String::from("RattleSQL • experimental read-only SQLite reader
+Use a trusted, closed, UTF-8 snapshot in rollback journal mode.
+
+  rattlesql --version               Show the CLI version
+  rattlesql --varint HEX [OFFSET]   Decode one unsigned varint and report the next offset
+  rattlesql FILE                    Show the database header
+  rattlesql FILE --tables           List table names and root pages
+  rattlesql FILE --schema           Show stored schema records
+  rattlesql FILE --scan TABLE       Show rowid and raw fields
+  rattlesql FILE [--stats] 'SELECT ...'
+
+SELECT * | count(*) | columns FROM table
+  [WHERE key = n | key BETWEEN a AND b] [ORDER BY key [ASC | DESC]] [LIMIT n]
+A key is rowid, oid, _rowid_ or an INTEGER PRIMARY KEY alias. Results are JSON Lines.
+--stats writes a separate line per tree to stderr. No locking or recovery.
+Check the exit code before using results. An error can follow partial output."));
     }
     if args.len() < 2 {
-        return Err("usage: rattlesql FILE [--schema | --scan TABLE | [--stats] SELECT ...]");
+        return Err("usage: rattlesql FILE [--tables | --schema | --scan TABLE | [--stats] SELECT ...]");
     }
     if args[1] == "--varint" {
         if args.len() != 3 && args.len() != 4 { return Err("expected HEX [OFFSET]"); }
@@ -77,33 +81,37 @@ fn run() -> Check<()> {
     let db = pager::Snapshot::open(args[1].as_str())?;
     let h = &db.header;
     if args.len() == 2 {
-        println!("page_size={} pages={} usable={} encoding={}", h.size, h.pages, h.usable, h.encoding);
-        return Ok(());
+        return output::send(format!("page_size={} pages={} usable={} encoding={}", h.size, h.pages, h.usable, h.encoding));
     }
     let stats = args.len() == 4 && args[2] == "--stats";
     let all = tree::Bounds::all();
     let mut schema = Vec::new();
     tree::scan(&db, 1, &all, stats, |row| { schema.push(row); Ok(()) })?;
     if args.len() == 3 && args[2] == "--schema" {
-        for row in &schema { output::line(row.id, &row.fields); }
+        for row in &schema { output::line(row.id, &row.fields)?; }
+    } else if args.len() == 3 && args[2] == "--tables" {
+        for row in &schema {
+            if let [Value::Text(kind), name, _, root, _] = &row.fields[..] {
+                if kind == "table" { output::table(name, root)?; }
+            }
+        }
     } else if args.len() == 4 && args[2] == "--scan" {
         let (root, _) = find_table(&schema, &args[3])?;
         tree::scan(&db, root, &all, false, |row| {
-            output::line(row.id, &row.fields);
-            Ok(())
+            output::line(row.id, &row.fields)
         })?;
     } else {
         if args.len() != 3 && !stats { return Err("expected a single SELECT statement"); }
         let plan = sql::parse(&schema, &args[args.len() - 1])?;
         let found = tree::scan(&db, plan.root, &plan.bounds, stats, |row| sql::emit(&plan, row))?;
-        if plan.bounds.count_only && plan.bounds.limit != 0 { println!("[{}]", found); }
+        if plan.bounds.count_only && plan.bounds.limit != 0 { output::send(format!("[{}]", found))?; }
     }
     Ok(())
 }
 
 fn main() {
     if let Err(reason) = run() {
-        eprintln!("rattlesql: {}", reason);
+        let _ = output::diagnostic(format!("rattlesql: {}", reason));
         std::process::exit(1);
     }
 }

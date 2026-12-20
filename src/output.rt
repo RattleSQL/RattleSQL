@@ -1,5 +1,18 @@
 // One JSON array per line. A tagged object keeps blobs distinct from text.
 use crate::record::Value;
+use crate::Check;
+use std::io::Write;
+
+// println! panics on I/O errors, including a full filesystem.
+pub fn send(mut text: String) -> Check<()> {
+    text.push('\n');
+    std::io::stdout().write_all(text.as_bytes()).map_err(|_| "cannot write stdout")
+}
+
+pub fn diagnostic(mut text: String) -> Check<()> {
+    text.push('\n');
+    std::io::stderr().write_all(text.as_bytes()).map_err(|_| "cannot write stderr")
+}
 
 fn digit(n: u8) -> char {
     if n < 10 { (b'0' + n) as char } else { (b'a' + (n - 10)) as char }
@@ -55,7 +68,16 @@ pub fn value(out: &mut String, v: &Value) {
     }
 }
 
-pub fn line(id: i64, fields: &[Value]) {
+pub fn table(name: &Value, root: &Value) -> Check<()> {
+    let mut s = String::from("[");
+    value(&mut s, name);
+    s.push(',');
+    value(&mut s, root);
+    s.push(']');
+    send(s)
+}
+
+pub fn line(id: i64, fields: &[Value]) -> Check<()> {
     let mut s = String::from("[");
     s.push_str(&id.to_string());
     for v in fields {
@@ -63,5 +85,5 @@ pub fn line(id: i64, fields: &[Value]) {
         value(&mut s, v);
     }
     s.push(']');
-    println!("{}", s);
+    send(s)
 }

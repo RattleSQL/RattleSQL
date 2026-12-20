@@ -62,7 +62,8 @@ Keep SQL compatibility claims tied to differential tests. For a new contract,
 review the mathematical statement separately from the implementation. Run
 `make verify mutation` after changes to the wire library. The regular GitHub
 Actions job runs the fast build and the SQLite comparisons. Manually launching
-the Reader workflow on GitHub also requests the full proof checks.
+the Reader workflow on GitHub also requests the full proof checks and
+compares the checked binary with the public corpus.
 
 ## Reusing Turso
 

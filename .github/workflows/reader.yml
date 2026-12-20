@@ -27,3 +27,4 @@ jobs:
         run: |
           make verify mutation
           RATTLESQL_BIN=bazel-bin/rattlesql python3 tools/scale.py
+          RATTLESQL_BIN=bazel-bin/rattlesql python3 tools/corpus.py
