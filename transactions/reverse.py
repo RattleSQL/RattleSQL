@@ -1,5 +1,6 @@
 """Kill SQLite between cache flushes and recover the resulting files in Rattle."""
 from ctypes import CDLL, byref, c_char_p, c_int, c_void_p
+import json
 from pathlib import Path
 import shutil
 import subprocess
@@ -107,7 +108,36 @@ def run(cut):
         return isolated, result, [e for e in events if e.startswith("undo-") and e[5:].isdigit()]
 
 
+def twice():
+    with TemporaryDirectory(prefix="rattlesql-twice-") as tmp:
+        folder = Path(tmp)
+        path = folder / "transfer.db"
+        raw = folder / "raw.db"
+        stop(folder, "flushed-credit")
+        shutil.copyfile(path, raw)
+        flushed = crash.sqlite(raw)
+        with crash.child(folder, "recover-sqlite") as p:
+            for event in ("recover-locked", "verified", "undo-3"):
+                crash.step(p, event)
+                if event == "undo-3":
+                    crash.kill(p)
+                    break
+                crash.resume(p)
+        shutil.copyfile(path, raw)
+        partial = crash.sqlite(raw)
+        other = crash.fork(folder, "other")
+        restore(folder)
+        final = crash.rattle(path)
+        crash.require(crash.sqlite(other / "transfer.db") == final, "recovery disagrees")
+        crash.require(path.read_bytes() == (other / "transfer.db").read_bytes(), "different recoveries")
+        crash.require((flushed, partial, final) == (crash.NEW, (70, 70), crash.OLD), "bad double kill")
+        return {"flushed": flushed, "partial": partial, "recovered": final}
+
+
 def main():
+    if sys.argv[1:] == ["--json"]:
+        print(json.dumps(twice(), indent=2))
+        return
     print(f"SQLite {library().sqlite3_libversion().decode()} writes. RattleSQL recovers.\n")
     print("SIGKILL after        File alone        RattleSQL         Pages restored")
     for cut in STAGES:
@@ -115,6 +145,11 @@ def main():
         pages = ", ".join(event[5:] for event in undo) or "none"
         print(f"{cut:<20} {crash.pair(raw)}    →   {crash.pair(result)}     {pages}")
     print("\nIndependent SQLite recovery produced the same bytes at all five stops.")
+    results = twice()
+    print("\nKill SQLite after both writes. Kill RattleSQL halfway through rollback.")
+    print(f"  First kill       {crash.pair(results['flushed'])}")
+    print(f"  Second kill      {crash.pair(results['partial'])}   both moons have the same 40 credits")
+    print(f"  After restart    {crash.pair(results['recovered'])}   both engines agree")
 
 
 if __name__ == "__main__":

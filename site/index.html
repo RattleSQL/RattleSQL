@@ -81,22 +81,36 @@ make demo</code></pre>
     <section id="crash" class="wrap lab" aria-labelledby="crash-title">
       <p class="label">Crash recovery · Prototype</p>
       <h2 id="crash-title">Kill the writer<span>.</span></h2>
-      <p class="lead">Titan sends 40 credits to Europa. They start with 70 and 30. Stop the transfer halfway and see what SQLite finds when it reopens the file.</p>
+      <p class="lead">Titan sends 40 credits to Europa. They start with 70 and 30. Kill the writer halfway through, or go further and interrupt recovery too.</p>
+      <div class="lab-modes" role="group" aria-label="Crash experiment">
+        <button type="button" data-kills="one" aria-pressed="true">One crash</button>
+        <button type="button" data-kills="two" aria-pressed="false">Crash during recovery</button>
+      </div>
       <div class="bench transfer">
         <div class="story">
-          <div class="lab-top">
-            <label for="cut">Stop after this step</label>
-            <span id="step-number">08 / 12</span>
+          <div id="single-steps">
+            <div class="lab-top">
+              <label for="cut">Stop after this step</label>
+              <span id="step-number">08 / 12</span>
+            </div>
+            <h3 id="cut-name">Debit Titan</h3>
+            <input type="range" id="cut" min="0" max="11" step="1" value="7" disabled aria-describedby="cut-name">
+            <div class="presets" role="group" aria-label="Jump to a step">
+              <button type="button" data-cut="debit">Debit</button>
+              <button type="button" data-cut="credit">Credit</button>
+              <button type="button" data-cut="synced">Sync</button>
+              <button type="button" data-cut="commit">Commit</button>
+            </div>
+            <p id="cut-note">Titan’s page has changed. Europa’s page still holds the old balance.</p>
           </div>
-          <h3 id="cut-name">Debit Titan</h3>
-          <input type="range" id="cut" min="0" max="11" step="1" value="7" disabled aria-describedby="cut-name">
-          <div class="presets" role="group" aria-label="Jump to a step">
-            <button type="button" data-cut="debit">Debit</button>
-            <button type="button" data-cut="credit">Credit</button>
-            <button type="button" data-cut="synced">Sync</button>
-            <button type="button" data-cut="commit">Commit</button>
+          <div id="double-steps" hidden>
+            <div class="lab-top">SQLite writes · RattleSQL recovers</div>
+            <ol>
+              <li>Kill SQLite before commit</li>
+              <li>Kill RattleSQL during rollback</li>
+              <li>Restart recovery</li>
+            </ol>
           </div>
-          <p id="cut-note">Titan’s page has changed. Europa’s page still holds the old balance.</p>
           <button id="kill" type="button" disabled>Kill &amp; reopen →</button>
         </div>
         <div class="instrument" aria-live="polite" aria-atomic="true">
@@ -111,7 +125,7 @@ make demo</code></pre>
         </div>
       </div>
       <div class="lab-bottom">
-        <p>This replays 12 real process kills. Run <code>make crash-demo</code> to repeat them locally.</p>
+        <p id="replay-note">Replay of 12 real process kills. Run <code>make crash-demo</code> locally.</p>
         <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/transactions.md">Experiment <span aria-hidden="true">↗</span></a>
       </div>
     </section>

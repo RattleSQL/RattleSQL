@@ -5,15 +5,15 @@
 Our goal is an embedded database that reads, writes and recovers SQLite files,
 with machine-checked storage guarantees and drivers for popular languages.
 
-Today, RattleSQL is an experimental, read-only engine. It walks SQLite’s
-B-trees and runs a subset of `SELECT` without calling SQLite. Across 13 tables
-and 102,197 rows, it matched SQLite on all 91 [test queries](docs/corpus.md).
+The first release is a read-only CLI. It walks SQLite’s B-trees and runs
+a subset of `SELECT` without calling SQLite. In [tests](docs/corpus.md) on
+13 tables and 102,197 rows, RattleSQL matched SQLite on all 91 queries.
 
 ## Try it
 
 [Download](https://github.com/RattleSQL/RattleSQL/releases/tag/v0.1.0) v0.1.0 for Linux x86-64 with AVX2.
 Use a trusted, closed UTF-8 [snapshot](docs/cli.md#make-a-snapshot) in rollback journal mode.
-RattleSQL doesn’t lock files, read a WAL or recover a database.
+The released CLI doesn’t lock files, read a WAL or recover a database.
 
 To build the demo on Linux, check the [prerequisites](CONTRIBUTING.md#development-loop) and run
 
@@ -36,13 +36,17 @@ $ rattlesql observatory.db 'SELECT * FROM moons WHERE id = 128'
 
 ## Kill the writer
 
-An experimental writer moves 40 credits from Titan to Europa. Kill it
-after the debit and the database alone shows 60 credits. It even passes
-`integrity_check`. Reopen it with the rollback journal and SQLite restores
-all 100.
+Titan sends 40 credits to Europa. Together they have 100.
 
-[Try](https://rattlesql.dev/#crash) the replay or run [`make crash-demo`](docs/transactions.md)
-to kill a real process at 12 points. The experiment uses temporary files.
+* Kill RattleSQL after the debit. The file alone shows **60** credits.
+* Kill SQLite after both writes, then kill RattleSQL halfway through
+  rollback. The file alone shows **140**.
+
+Both copies pass `integrity_check`. Reopen the originals with their
+journals and either engine restores **100**.
+
+[Try](https://rattlesql.dev/#crash) the replay. Run [`make crash-demo`](docs/transactions.md)
+or `make reverse-demo` to kill real processes on disposable files.
 
 ## A one-bit error
 

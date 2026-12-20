@@ -212,3 +212,20 @@ footer span { margin-right: auto; }
   .transfer .meter { height: 22px; }
   #cut-note { min-height: 4.75em; }
 }
+#crash .transfer { margin-top: 0; }
+#single-steps, #double-steps { width: 100%; }
+#double-steps ol { padding: 0; margin: 1.6rem 0 2.2rem; list-style: none; counter-reset: stage; }
+#double-steps li { counter-increment: stage; display: flex; align-items: center; gap: .9rem; padding: .7rem 0;
+  color: #aeb9d9; font: 550 clamp(1rem,1.55vw,1.28rem)/1.3 Space,sans-serif; letter-spacing: -.025em; }
+#double-steps li::before { content: counter(stage); font: 500 .88rem var(--mono); display: grid;
+  place-items: center; min-width: 2.15rem; height: 2.15rem; border-radius: 50%; border: 1px solid #495780; }
+#double-steps [aria-current=step] { color: var(--cream); }
+#double-steps [aria-current=step]::before { color: var(--ink); background: var(--orange); border-color: var(--orange); }
+.double .meter { position: relative; }
+.double .meter::before { content: ''; position: absolute; inset-block: 0; left: 71.42857%;
+  border-left: 2px dashed var(--ink); }
+@media (max-width: 540px) {
+  #crash .lab-modes button { font-size: .86rem; padding: .6rem .55rem; }
+  #double-steps ol { margin-block: .85rem 1.25rem; }
+  #double-steps li { gap: .6rem; padding-block: .45rem; }
+}

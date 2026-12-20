@@ -201,6 +201,8 @@ to one sector past it. This experiment accepts at most 64 KiB of journal,
 512 to 4,096-byte power-of-two sectors and only the original four-page
 account layout. It does not handle a super-journal or WAL.
 
-The [restart test](../transactions/test_reverse.py) also kills RattleSQL
-after it restores Titan but before it restores Europa. A standalone copy
-briefly shows 70 + 70. Reopening with the journal brings the total back to 100.
+The [demo](../transactions/reverse.py) also kills RattleSQL after it
+restores Titan but before it restores Europa. A standalone copy passes
+`integrity_check` with 70 + 70 credits. Reopening with the journal
+brings the total back to 100. [Try](https://rattlesql.dev/#crash) the
+second crash and restart recovery yourself.

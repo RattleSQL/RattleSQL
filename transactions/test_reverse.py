@@ -1,4 +1,5 @@
 """Only SQLite creates the journal. Neither recovery path sees the other's writes."""
+import json
 from pathlib import Path
 import subprocess
 from tempfile import TemporaryDirectory
@@ -23,23 +24,8 @@ class SQLiteJournals(unittest.TestCase):
                 self.assertEqual(events, [f"undo-{n}" for n in pages])
 
     def test_recover_after_second_kill(self):
-        reverse.stop(self.folder, "flushed-credit")
-        with crash.child(self.folder, "recover-sqlite") as p:
-            for name in ("recover-locked", "verified", "undo-3"):
-                crash.step(p, name)
-                if name == "undo-3":
-                    crash.kill(p)
-                    break
-                crash.resume(p)
-        # The restored debit plus the still-present credit adds up to 140.
-        raw = self.folder / "raw.db"
-        raw.write_bytes(self.db.read_bytes())
-        self.assertEqual(crash.sqlite(raw), (70, 70))
-        other = crash.fork(self.folder, "other")
-        reverse.restore(self.folder)
-        self.assertEqual(crash.rattle(self.db), crash.OLD)
-        self.assertEqual(crash.sqlite(other / "transfer.db"), crash.OLD)
-        self.assertEqual(self.db.read_bytes(), (other / "transfer.db").read_bytes())
+        replay = json.loads(Path("site/rollback.json").read_text())
+        self.assertEqual(json.loads(json.dumps(reverse.twice())), replay)
 
     def test_validate_second_segment_before_first_write(self):
         reverse.stop(self.folder, "flushed-credit")

@@ -19,7 +19,8 @@ owns all Rattle journal and database writes. [The harness](crash.py) owns observ
   that change file length. Compare index entries and page counts as well as rows after both recovery paths.
 - A new operation needs a checkpoint, an expected state and a regression on each side of the commit point.
   Keep the command output, public examples and the recovery contract in sync.
-- Regenerate [the website replay](../site/transfer.json) using `python3 transactions/crash.py --json` only
-  after reviewing changes against SQLite. Keep the step labels and explanations in site/crash.js aligned.
+- Regenerate [one crash](../site/transfer.json) with `python3 transactions/crash.py --json` and
+  [two crashes](../site/rollback.json) with `python3 transactions/reverse.py --json` after reviewing
+  changes against SQLite. Keep the step labels and explanations in site/crash.js aligned.
 - Run `make crash-test` for fast iteration and `make crash-verify` for both checked binaries. Only AnTT belongs
   in proofs/. Review negative evidence as carefully as the success path when adding new claims.
