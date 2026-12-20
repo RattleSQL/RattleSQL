@@ -55,6 +55,27 @@ jobs:
       - name: Check the published CLI, checked main and installed preview on the same files
         if: github.event_name == 'workflow_dispatch'
         run: PYTHONPATH=examples python3 tools/compatibility.py
+      - name: Compare the pinned Turso statements and all three applications with SQLite
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          RATTLESQL_TX: bazel-bin/transactions/transactions
+        run: |
+          RATTLESQL_BIN=bazel-bin/rattlesql python3 tools/dialect.py
+          make catalogue workloads
+      - name: Exercise integer-only drivers, both library load orders and local upgrades
+        if: github.event_name == 'workflow_dispatch'
+        shell: bash
+        run: |
+          previous=585941e97ca931dc72942722daccd796ae4f435ae1e779fa3b39321f245aada9
+          git fetch --no-tags --depth=1 origin "$previous"
+          base=$(mktemp -d)
+          git archive "$previous" | tar -x -C "$base"
+          mkdir -p "$base/.local/node"
+          ln -s "$PWD/.local/toolchain" "$base/.local/toolchain"
+          ln -s "$PWD/.local/bazel" "$base/.local/bazel"
+          cp .local/node/node-v22.14.0-headers.tar.gz "$base/.local/node/"
+          make -C "$base" bindings-wheel bindings-node
+          RATTLESQL_PREVIOUS="$base/.local" python3 tools/binding_upgrade.py
       - name: Inject failed Linux file operations
         if: github.event_name == 'workflow_dispatch'
         run: |

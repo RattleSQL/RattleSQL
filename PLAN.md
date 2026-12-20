@@ -13,9 +13,9 @@ disposable files until locking, atomicity, durability and recovery have independ
 **M11 is active.** Expand read compatibility and reduce unnecessary scans. Keep M8's experimental
 [drivers](bindings/README.md) working through each change. Revisit ABI stability after the next two workloads.
 
-**Next action.** Rebuild the integer-only drivers at 585941e and run `make bindings-upgrade` with the
-new query cases. Verify the old packages really use v0. Automate both load orders on manual Reader runs.
-Keep public ABI guarantees experimental pending a separate M8 review.
+**Next action.** Check the first manual Reader run with the expanded SQL and upgrade jobs.
+Verify the pinned v0 packages and both load orders before closing M11. Keep ABI guarantees experimental.
+Scope the next steps for read compatibility, M8 and isolated M12 work from those results.
 
 Run `make test matrix dialect` while iterating. [The 358 reads](docs/dialect.md) compare one closed
 snapshot with SQLite. For new matches run `make dialect-record` and review the named changes.
@@ -71,10 +71,9 @@ The [SQLite backup helper](examples/snapshot.py) prepares closed inputs. `make s
 shows a committed row missing from a bare file copy and excludes a pending change in the WAL.
 Use `make compatibility` to compare the two backups across both CLIs and installed drivers.
 
-Before closing M8, automate the local upgrade checks in the manual Reader workflow. Build the pinned
-[previous packages](bindings/README.md#local-upgrades) separately, keep the current libraries intact
-and run `make bindings-upgrade` with `RATTLESQL_PREVIOUS`. Confirm both load orders, error handling
-and clean uninstall on the Linux runner before proposing a stable ABI.
+Manual [Reader runs](.github/workflows/reader.yml) build the integer-only packages at 585941e separately.
+Verify both driver sources, the old bridge imports and both load orders. The dev0 version alone is ambiguous.
+The [local upgrade](bindings/README.md#local-upgrades) now tests subqueries, cancellation, reuse and errors.
 
 ## Start from zero
 

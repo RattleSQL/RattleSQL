@@ -95,6 +95,12 @@ reader thread. For streaming calls it waits while Node copies each row
 and runs the callback. This avoids entering V8 on Rattle’s callback stack.
 Use synchronous callbacks only.
 
+For a [local upgrade](../README.md#local-upgrades), use the integer-only
+package built at 585941e. The test loads its compiled bridge with the new
+library, checks rows and cancellation on paths and images, then installs
+the new package. Loading the new package with the old engine must fail
+at import with `ERR_DLOPEN_FAILED`.
+
 ## Checks
 
 The local installation test passed on Node 22.14 and 24.22. It checks the

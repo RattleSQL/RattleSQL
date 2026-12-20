@@ -71,6 +71,7 @@
   local package offline and without lifecycle scripts. Stage only after the external consumer passes.
   Run `make bindings-node` with RATTLESQL_TSC set for the additional type checks.
 - `binding_upgrade.py` checks the last integer-only packages against the new library before installation.
+  Check both source digests and the Node bridge imports. Two incompatible builds share the dev0 version.
   Keep old package versions fixed to the tested Git revision. After a version change test both drivers
   in new processes with `make bindings-upgrade`. Require a catchable import error when the old
   library lacks a symbol required by a new driver. Update the examples in both package guides.

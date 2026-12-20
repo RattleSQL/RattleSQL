@@ -108,7 +108,9 @@ review the mathematical statement separately from the implementation. Run
 `make verify mutation` after changes to the wire library. The regular GitHub
 Actions job runs the fast build, SQLite comparisons and Bazel dependency checks. Manually launching
 the Reader workflow on GitHub also requests the full proof checks and
-relocates the C and C++ kit. It compares the published CLI, checked main and installed Python and
+relocates the C and C++ kit. It compares the [pinned SQL](docs/dialect.md) and three application
+workloads with SQLite. It builds the [older packages](bindings/README.md#local-upgrades) separately
+and tests both library load orders. It compares the published CLI, checked main and installed Python and
 Node packages with SQLite on the same snapshots. It uses the extracted executable and backup helper.
 It also checks fresh files against SQLite, repeats the crash suite with checked executables and
 replays both crash counterexamples.

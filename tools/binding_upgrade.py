@@ -1,5 +1,6 @@
 """Exercise local package upgrades from the last integer-only drivers on Linux."""
 from contextlib import closing
+from hashlib import sha256
 import json
 import os
 from pathlib import Path
@@ -7,7 +8,9 @@ import shutil
 import sqlite3
 import subprocess
 import sys
+import tarfile
 from tempfile import TemporaryDirectory
+from zipfile import ZipFile
 
 from package import LIB, ROOT
 from python_wheel import TAG, VERSION
@@ -15,6 +18,20 @@ from python_wheel import TAG, VERSION
 OLD_PYTHON = "0.0.dev0"
 OLD_NODE = "0.0.0-dev.0"
 NODE = json.loads((ROOT / "bindings/node/package.json").read_text())["version"]
+
+
+def check_baseline(wheel, tarball):
+    # The same dev0 version also shipped in local builds with typed parameters.
+    # Check the source files at 585941e before importing either old package.
+    with ZipFile(wheel) as py, tarfile.open(tarball) as js:
+        if sha256(py.read("rattlesql/__init__.py")).hexdigest() != (
+                "f6555d5384d769ee82657eb316c110b221e9004fb0d0f5413c6309b2ce4cfbab"):
+            raise ValueError("expected the integer-only Python module at 585941e")
+        if sha256(js.extractfile("package/index.js").read()).hexdigest() != (
+                "31049fb72f105911b3900bca626649b13a32d4ad8e0c08a04c30b01dce913f71"):
+            raise ValueError("expected the integer-only Node module at 585941e")
+        if py.read("rattlesql/librattlesql.so") != js.extractfile("package/librattlesql.so").read():
+            raise ValueError("old packages contain different engines")
 
 
 def verify(app, previous):
@@ -42,6 +59,8 @@ def verify(app, previous):
         tarball = folder / "node" / f"rattlesql-{js_version}.tgz"
         if not wheel.is_file() or not tarball.is_file():
             raise SystemExit(f"Build both packages first. Expected {wheel} and {tarball}")
+        if py_version == OLD_PYTHON:
+            check_baseline(wheel, tarball)
         run(*pip, "install", "--upgrade", "--no-index", "--no-deps", "--no-cache-dir", wheel)
         run(*npm, "install", tarball)
 
@@ -50,6 +69,11 @@ def verify(app, previous):
         run("node", "upgrade.js", js_version, mode, **overrides)
 
     install(previous, OLD_PYTHON, OLD_NODE)
+    bridge = app / "node_modules/rattlesql/bridge.node"
+    imports = subprocess.check_output(["nm", "-D", "--undefined-only", bridge], text=True, env=env)
+    symbols = [line.split()[-1] for line in imports.splitlines() if "rattlesql_" in line]
+    if symbols != ["rattlesql_select_v0"]:
+        raise ValueError(f"expected integer-only Node bridge, found {symbols}")
     check(OLD_PYTHON, OLD_NODE, "old")
     old = app / "previous"
     old.mkdir()

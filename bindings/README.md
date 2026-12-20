@@ -132,10 +132,16 @@ make -C "$base" bindings-wheel bindings-node
 RATTLESQL_PREVIOUS="$base/.local" make bindings-upgrade
 ```
 
-Only supply packages you trust. The test installs both previous packages
+Only supply packages you trust. Two local builds used the same dev0 version.
+The test checks the old driver source digests, compares the two old libraries
+and inspects the Node bridge with `nm` before it loads the old code.
+It installs both previous packages
 in a temporary directory. It runs the old Python module and compiled Node
 bridge against both versions of the shared library, then upgrades the
 packages in place, queries text, BLOB and NULL values, and removes them.
+With the new engine, both generations read an integer IN subquery through
+a CTE, cancel after the first row, and repeat the query. They also reject
+an unknown output. The new drivers check the `RSQL_SQL` error code.
 The reverse check puts the old engine under the new drivers. It lacks
 `rattlesql_select_v1`. Python raises `ImportError` and Node throws
 `ERR_DLOPEN_FAILED` at import. Check `RATTLESQL_LIB` in Python or

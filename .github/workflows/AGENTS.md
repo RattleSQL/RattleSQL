@@ -17,6 +17,9 @@ Keep the workflows independent. Never grant deployment permissions to reader cod
 - Run `driver_preview.py` after all three package builds. Reuse their staged outputs to compare the
   actual library bytes. Run `compatibility.py` on that preview, the checked binaries and the pinned
   v0.1.0 release. Keep the release download out of push and PR checks. Never publish from this job.
+- Compare the pinned SQL and application workloads in manual runs without recording new baselines.
+  Build the old drivers in a separate directory from the full Git pin. Preserve current packages for
+  the upgrade test. Never select the old ABI by package version alone.
 - After a workflow change, exercise its commands locally and inspect the run for the pushed revision.
   If a check moves between automatic and manual runs, update the documented verification path.
 - [Release staging](stage.yml) runs only on manual dispatch from main. Require an ancestor of the event
