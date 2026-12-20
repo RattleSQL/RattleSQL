@@ -99,6 +99,12 @@ def parameter_cases(path):
                        ["雪", b"a\0b", 4]),
                       ("SELECT id FROM (SELECT id,n FROM sample ORDER BY id LIMIT ? OFFSET ?) q LIMIT ? OFFSET ?",
                        [9, 5, 8, 4]),
+                      ("SELECT id,raw FROM sample WHERE raw=b AND id>=? ORDER BY id", [3]),
+                      ("SELECT id FROM sample WHERE id=n AND n>? ORDER BY id LIMIT ?", [0, 7]),
+                      ("SELECT count(*) FROM names x JOIN names y ON x.label=y.label "
+                       "WHERE x.id<>y.id OR x.id>?", [5]),
+                      ("SELECT x.id,y.label FROM sample x LEFT JOIN names y ON x.id=y.id "
+                       "WHERE NOT (x.s=y.label) AND x.n>=? ORDER BY x.id", [1]),
                       ("SELECT id FROM names WHERE NOT (label LIKE ? OR id=?) ORDER BY id", ["S%", 2]),
                       ("SELECT id FROM names WHERE NOT (label=? AND id>?) ORDER BY id", [None, 3]),
                       ("SELECT count(*) FROM names WHERE NOT (id IN (?,?) OR label GLOB ?)", [3, None, "S*"]),
@@ -176,6 +182,9 @@ def parameter_cases(path):
 
 
 REJECTED = [
+    ("SELECT id FROM sample WHERE id>raw AND id>?", [2]),
+    ("SELECT id FROM sample WHERE s=insensitive", []),
+    ("SELECT x.id FROM sample x JOIN names y WHERE x.id=id AND y.id>?", [2]),
     ("SELECT id FROM names WHERE NOT (id=?)", ["1"]),
     ("SELECT id FROM names WHERE NOT (id=? OR)", [1]),
     ("SELECT id FROM names WHERE label GLOB ?", [1]),

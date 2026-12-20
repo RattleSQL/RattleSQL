@@ -195,6 +195,17 @@ class JoinTests(DatabaseCase):
                       "SELECT count(*) FROM a INDEXED BY ai WHERE EXISTS(SELECT 1 FROM b WHERE b.k=a.k)"):
             self.cli(query, error=True)
 
+    def test_column_filters(self):
+        self.compare("SELECT a.id,b.id FROM a LEFT JOIN b WHERE a.id=b.id OR a.title=b.name ORDER BY a.id,b.id",
+                     "SELECT a.id,b.name FROM a LEFT JOIN b ON a.id=b.k WHERE NOT (b.id=a.rowid) ORDER BY a.id,b.id",
+                     "SELECT x.title FROM a AS x JOIN b y ON x.id=y.k WHERE x.num<y.id ORDER BY y.id",
+                     "SELECT a.title FROM a JOIN b USING(id) WHERE b.k<>id ORDER BY id",
+                     "SELECT a.id FROM a WHERE id IN (SELECT k FROM b WHERE b.id>k) ORDER BY id",
+                     "SELECT id FROM a WHERE EXISTS(SELECT 1 FROM b WHERE b.k=a.id AND b.id<>k) ORDER BY id",
+                     "SELECT count(*) FROM a JOIN b ON a.id=b.k WHERE a.title>=b.name")
+        for expr in ("a.id=id", "a.num=b.name", "a.title=a.num", "b.k=z.id", "a.id=missing", "a.id=b.*"):
+            self.cli("SELECT a.id FROM a JOIN b WHERE " + expr, error=True)
+
     def test_negative_filters(self):
         self.compare("SELECT a.id,b.k FROM a LEFT JOIN b ON a.id=b.k WHERE NOT (b.k=1) ORDER BY a.id,b.id",
                      "SELECT a.id,b.k FROM a LEFT JOIN b ON a.id=b.k WHERE NOT b.k IS NULL ORDER BY a.id,b.id",

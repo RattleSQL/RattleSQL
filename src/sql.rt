@@ -1,7 +1,7 @@
 // Intentionally small grammar. Reject unknown syntax before reading any rows.
 use crate::{Check, scalar};
 use crate::function::Calculation;
-use crate::filter::{MAX_TERMS, Step, Test};
+use crate::filter::{ComparisonOp, Field, MAX_TERMS, Step, Test};
 use crate::record::{Cell, Row, Value};
 use crate::tree::{Access, Bounds};
 use crate::sort::Order;
@@ -344,11 +344,36 @@ fn integer_test(op: &str, n: i64) -> Check<Test> {
     })
 }
 
+// Only compare domains for which neither operand needs coercion.
+// Untyped and BLOB columns both compare by the stored value's type.
+fn comparison_field(table: &Table, key: usize) -> Check<(Field, bool, bool)> {
+    if key == table.cols.len() { return Ok((Field { slot: None, real: false }, true, false)); }
+    let col = &table.cols[key];
+    if !col.binary { return Err("column comparison needs BINARY collation"); }
+    let numeric = col.integer || col.real;
+    if !numeric && !col.byte_equality { return Err("unsupported comparison affinity"); }
+    Ok((Field { slot: Some(col.stored), real: col.real }, numeric, col.text))
+}
+
 fn predicate(t: &mut Tokens<'_>, table: &Table, visible: &Scope, params: &[Cell<'_>],
-             next: &mut usize) -> Prepared<(usize, Test)> {
+             next: &mut usize) -> Prepared<Step> {
     let key = key_slot(t, table, visible, &[])?;
-    let domain = domain(table, key);
-    Ok((key, condition(t, &domain, params, next, visible.booleans && unshadowed(table))?))
+    let booleans = visible.booleans && unshadowed(table);
+    let mut probe = Tokens { rest: t.rest };
+    if let Some(op) = ComparisonOp::parse(probe.next()?) {
+        if !scalar::starts(&probe, booleans) {
+            let other = key_slot(&mut probe, table, visible, &[])?;
+            let (a, numeric, text) = comparison_field(table, key)?;
+            let (b, rhs_numeric, rhs_text) = comparison_field(table, other)?;
+            if numeric != rhs_numeric || text != rhs_text {
+                return Err(PrepareError::Sql("different column affinities"));
+            }
+            t.rest = probe.rest;
+            return Ok(Step::Columns(a, op, b));
+        }
+    }
+    let slot = if key == table.cols.len() { None } else { Some(key) };
+    Ok(Step::Compare(slot, condition(t, &domain(table, key), params, next, booleans)?))
 }
 
 // What comparisons are valid without SQLite affinity conversions? Capture
@@ -457,9 +482,9 @@ pub fn condition(t: &mut Tokens<'_>, domain: &Domain, params: &[Cell<'_>], next:
 fn term(t: &mut Tokens<'_>, table: &Table, visible: &Scope, params: &[Cell<'_>],
         next: &mut usize, program: &mut Vec<Step>, depth: usize) -> Prepared<()> {
     let booleans = visible.booleans && unshadowed(table);
-    if program.len() >= MAX_TERMS &&
-       program.iter().filter(|s| matches!(s, Step::Compare(_, _) | Step::Truth(_))).count() >= MAX_TERMS {
-        return Err(PrepareError::Sql("too many conditions"));
+    if program.len() >= MAX_TERMS {
+        let terms = program.iter().filter(|s| matches!(s, Step::Compare(..) | Step::Columns(..) | Step::Truth(_)));
+        if terms.count() >= MAX_TERMS { return Err(PrepareError::Sql("too many conditions")); }
     }
     let mut inversions = 0;
     while t.eat("not") {
@@ -473,9 +498,7 @@ fn term(t: &mut Tokens<'_>, table: &Table, visible: &Scope, params: &[Cell<'_>],
         let value = scalar::expression(t, params, next, booleans)?;
         program.push(Step::Truth(if matches!(value, Value::Null) { None } else { Some(scalar::truth(value)?) }));
     } else {
-        let (key, test) = predicate(t, table, visible, params, next)?;
-        let slot = if key == table.cols.len() { None } else { Some(key) };
-        program.push(Step::Compare(slot, test));
+        program.push(predicate(t, table, visible, params, next)?);
     }
     if inversions % 2 == 1 {
         if matches!(program.last(), Some(Step::Not)) { program.pop(); }
@@ -508,7 +531,7 @@ fn conditions(t: &mut Tokens<'_>, table: &Table, visible: &Scope, params: &[Cell
 }
 
 fn plan_filter(bounds: &mut Bounds, table: &Table) -> Check<bool> {
-    if bounds.program.len() == 1 {
+    if matches!(bounds.program.as_slice(), [Step::Compare(..)] | [Step::Truth(_)]) {
         let (slot, test) = match bounds.program.pop() {
             Some(Step::Compare(slot, test)) => (slot, test),
             Some(Step::Truth(value)) => {
@@ -835,6 +858,10 @@ fn select_fields(bounds: &mut Bounds, slots: &[usize], n: usize, sort: &Option<O
     if let Some(key) = bounds.filter { bounds.selected[key] = true; }
     for step in &bounds.program {
         if let Step::Compare(Some(slot), _) = step { bounds.selected[*slot] = true; }
+        if let Step::Columns(a, _, b) = step {
+            if let Some(i) = a.slot { bounds.selected[i] = true; }
+            if let Some(i) = b.slot { bounds.selected[i] = true; }
+        }
     }
 }
 

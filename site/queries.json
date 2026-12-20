@@ -155,7 +155,8 @@
         "where-binary-bitwise-or": 808,
         "where-constant-condition-no-tables": 815,
         "where-constant-condition-no-tables-2": 821,
-        "where-null-comparison-index-seek-regression-test": 829
+        "where-null-comparison-index-seek-regression-test": 829,
+        "where-self-referential-regression": 836
       },
       "differentOrder": [
         "select-where-and",
@@ -228,6 +229,7 @@
         "left-join-self": 208,
         "left-join-self-2": 216,
         "left-join-self-with-where": 224,
+        "left-join-no-join-conditions-but-multiple-where": 247,
         "left-join-order-by-qualified-nullable-sorting-col": 263,
         "left-join-constant-condition-true-2": 270,
         "left-join-constant-condition-false-2": 281,

@@ -184,12 +184,73 @@ fn list_truth(value: &Value, items: &[Value], negate: bool) -> Option<bool> {
     miss
 }
 
+// ComparisonOp from Turso core/vdbe/value.rs at e716c4d73a63.
+// Copyright 2024 the Turso authors. MIT, see third_party/turso/LICENSE.md.
+// Use the local BINARY order and preserve UNKNOWN before testing its sign.
+pub enum ComparisonOp {
+    Eq,
+    Ne,
+    Lt,
+    Le,
+    Gt,
+    Ge,
+}
+
+impl ComparisonOp {
+    pub fn parse(token: &str) -> Option<Self> {
+        match token {
+            "=" | "==" => Some(Self::Eq),
+            "!=" | "<>" => Some(Self::Ne),
+            "<" => Some(Self::Lt),
+            "<=" => Some(Self::Le),
+            ">" => Some(Self::Gt),
+            ">=" => Some(Self::Ge),
+            _ => None,
+        }
+    }
+
+    fn compare(&self, a: &Value, b: &Value) -> Option<bool> {
+        if matches!(a, Value::Null) || matches!(b, Value::Null) { return None; }
+        let order = crate::sort::compare(a, b, false);
+        Some(match self {
+            Self::Eq => order == 0,
+            Self::Ne => order != 0,
+            Self::Lt => order < 0,
+            Self::Le => order <= 0,
+            Self::Gt => order > 0,
+            Self::Ge => order >= 0,
+        })
+    }
+}
+
+// Slots here are physical. A compact integer in a REAL column needs
+// promotion without rounding the other operand, which can be a full i64.
+pub struct Field {
+    pub slot: Option<usize>,
+    pub real: bool,
+}
+
+impl Field {
+    fn read<'a>(&self, row: &'a crate::record::Row, scratch: &'a mut Value) -> crate::Check<&'a Value> {
+        let Some(i) = self.slot else { return Ok(scratch); };
+        let v = row.fields.get(i).ok_or("missing comparison field")?;
+        if self.real {
+            if let Value::Integer(n) = v {
+                *scratch = Value::Real(*n as f64);
+                return Ok(scratch);
+            }
+        }
+        Ok(v)
+    }
+}
+
 // Postfix instructions keep per-row evaluation iterative. None represents
 // SQL UNKNOWN until the final WHERE test.
 pub enum Step {
     Truth(Option<bool>),
     Not,
     Compare(Option<usize>, Test), // None is the cell's rowid
+    Columns(Field, ComparisonOp, Field),
     InGroup {
         key: Option<usize>,
         group: Option<usize>,
@@ -246,6 +307,12 @@ pub fn qualifies(program: &[Step], row: &crate::record::Row) -> crate::Check<boo
                 None => &id,
             };
             stack[depth] = test.truth(value)?;
+            depth += 1;
+        } else if let Step::Columns(a, op, b) = step {
+            if depth >= MAX_TERMS { return Err("too many conditions"); }
+            let mut lhs = Value::Integer(row.id);
+            let mut rhs = Value::Integer(row.id);
+            stack[depth] = op.compare(a.read(row, &mut lhs)?, b.read(row, &mut rhs)?);
             depth += 1;
         } else if matches!(step, Step::And | Step::Or) {
             if depth < 2 { return Err("missing condition"); }

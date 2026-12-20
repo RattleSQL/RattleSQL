@@ -106,6 +106,18 @@ WHERE NOT EXISTS (
 ]
 
 
+# Both sides of a filter can be absent from the result. In the customer
+# self join the strict inequality must keep each unordered pair just once.
+COLUMN_FILTERS = [
+    ("self-titled albums", "SELECT a.Name,b.AlbumId FROM Artist a JOIN Album b ON a.ArtistId=b.ArtistId "
+     "WHERE a.Name=b.Title ORDER BY b.AlbumId LIMIT ?", [5], (5, 7, 622)),
+    ("customer pairs", "SELECT count(*) AS pairs FROM Customer a JOIN Customer b ON a.Country=b.Country "
+     "WHERE a.CustomerId<b.CustomerId", [], (1, 6, 118)),
+    ("remote managers", "SELECT e.FirstName,m.FirstName FROM Employee e JOIN Employee m ON e.ReportsTo=m.EmployeeId "
+     "WHERE e.City<>m.City ORDER BY e.EmployeeId", [], (4, 2, 16)),
+]
+
+
 # Keep outer windows after inner ordering, grouping and filtering.
 DERIVED = [
     ("large albums", "WITH sizes AS (SELECT AlbumId,count(*) AS tracks FROM Track "
@@ -183,6 +195,11 @@ def run(app, env):
             if not answer or answer["rows"] != [[count]] or cost != {"rows": 1, "pages": 116, "decoded": 7006}:
                 raise ValueError(f"correlated {op} changed: {answer}, {cost}")
             print(f"album and genre · {op} · {count} tracks · {cost}", flush=True)
+        for name, sql, params, expected in COLUMN_FILTERS:
+            answer, cost = measure(app, env, node, db, path, image, sql, params)
+            if not answer or (cost["rows"], cost["pages"], cost["decoded"]) != expected:
+                raise ValueError(f"column comparison changed for {name}: {answer}, {cost}")
+            print(f"columns · {name} · {cost} · first {answer['rows'][0]}", flush=True)
         for name, sql, params, expected in DERIVED:
             answer, cost = measure(app, env, node, db, path, image, sql, params)
             if not answer or (cost["rows"], cost["pages"], cost["decoded"]) != expected:

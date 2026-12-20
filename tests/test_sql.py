@@ -463,7 +463,7 @@ class QueryTests(DatabaseCase):
             self.cli(query, error=True)
         self.create("CREATE TABLE t(id INTEGER PRIMARY KEY, true INTEGER)", rows=[(1, 10)])
         self.cli("SELECT id FROM t WHERE id BETWEEN true AND 2", error=True)
-        self.cli("SELECT id FROM t WHERE id=true", error=True)
+        self.compare("SELECT id FROM t WHERE id=true")
         self.compare("SELECT id FROM t WHERE true=10")
 
     def test_like_work_limit(self):

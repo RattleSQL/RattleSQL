@@ -4,10 +4,10 @@
 The [corpus](corpus.md) exercises seven supported patterns on 13 tables. Here the SQL varies
 and the data stays fixed. Neither test estimates how many applications will run.
 
-On the [development branch](https://rattlesql.dev/coverage.html) 263 of 358 statements
-match SQLite 3.53.1. Of those, 261 match in order and two return the same rows in
-a different order. The other 95 are refused. The sample includes constant expressions.
-The reader matches 49 of 52 SELECT cases, 98 of 103 WHERE cases, 27 of 47 joins and 21 of 46 subqueries.
+On the [development branch](https://rattlesql.dev/coverage.html) 265 of 358 statements
+match SQLite 3.53.1. Of those, 263 match in order and two return the same rows in
+a different order. The other 93 are refused. The sample includes constant expressions.
+The reader matches 49 of 52 SELECT cases, 99 of 103 WHERE cases, 28 of 47 joins and 21 of 46 subqueries.
 A separate [test](../tests/test_constants.py) compares 3,600 nested expressions, including
 both forms of CASE, COALESCE and IFNULL. It checks the type as well as the value of each result.
 [GLOB tests](../tests/test_sql.py) compare 900 generated patterns on 220 values against SQLite,
@@ -91,6 +91,18 @@ run `make catalogue` first, then run
 bazel-bin/rattlesql .local/corpus/Chinook_Sqlite.sqlite --stats \
   'SELECT ArtistId, Name FROM Artist WHERE Name LIKE ? ORDER BY Name, ArtistId LIMIT ? OFFSET ?' text:A% 8 0
 ```
+
+### Comparing columns
+
+On the pinned Chinook file the [first five self-titled albums](cli.md#tables-and-filters)
+start with Audioslave and Black Sabbath. The checked CLI visits seven data pages and
+decodes 622 records to compare artist names with album titles.
+
+Two more queries compare rows from the same table. Four employees work in a different
+city from their manager. There are 138 pairs of customers in the same country when
+`a.CustomerId < b.CustomerId` excludes each customer and the reverse pair.
+The [runner](../tools/catalogue.py) checks all three queries separately from the original
+16 with `make catalogue`, including column names and types in Python and Node.
 
 ### Ordered track lists
 

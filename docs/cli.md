@@ -397,6 +397,20 @@ ordinary INTEGER column. A bounded integer range includes fractional numbers
 between its endpoints and excludes nonnumeric storage classes. An open lower
 bound such as `k > 10` also matches stored TEXT and BLOB because they sort after numbers.
 
+A table filter can compare two columns using the same eight operators.
+Both must use BINARY collation. Compare INTEGER, rowid and REAL with each other,
+text with text, or BLOB and untyped columns with each other. A comparison
+between columns cannot drive an index seek. Qualify ambiguous names in joins.
+
+This query lists [self-titled albums](dialect.md#comparing-columns).
+
+```sql
+SELECT a.Name, b.AlbumId
+FROM Artist a JOIN Album b ON a.ArtistId = b.ArtistId
+WHERE a.Name = b.Title
+ORDER BY b.AlbumId LIMIT 5;
+```
+
 Use single quotes for text `=`, `!=` or `<>` on TEXT, BLOB or untyped columns with BINARY
 collation. Double an embedded apostrophe, as in `WHERE Name = 'Guns N'' Roses'`.
 A question mark inside a string is ordinary text.

@@ -3,6 +3,9 @@
 Copyright 2024 the Turso authors. Distributed under the [MIT license](LICENSE.md).
 The upstream revision is [e716c4d73a63](https://github.com/tursodatabase/turso/tree/e716c4d73a63fcca51961b8ecdc1e6e8678685fb).
 
+* [ComparisonOp](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/vdbe/value.rs#L124-L151)
+  supplies the six operator variants in [filter.rt](../../src/filter.rt). Only the enum body is
+  copied. The local comparator handles NULL first and uses the same BINARY order as sorting.
 * The [AND and OR truth tables](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/vdbe/value.rs#L1404-L1425)
   guide [filter evaluation](../../src/filter.rt). RattleSQL keeps unknown as `None` on a local
   stack of `Option<bool>` values so NOT preserves it until the final WHERE decision.

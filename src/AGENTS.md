@@ -37,6 +37,9 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   Preserve the signed minimum through parentheses. Reject unsupported comments before tokenizing minus.
 - Keep UNKNOWN through NOT, AND and OR. Only TRUE passes WHERE. An empty IN list is false even for
   NULL. Keep correlated membership standalone until it too can return UNKNOWN. Test both layouts.
+  Resolve both operands of column comparisons in the source scope. Bind physical fields once,
+  preserving a hidden rowid and each side's REAL affinity. Keep both operands even in COUNT(*).
+  Compare mixed storage classes at the signed and floating-point boundaries in `tests/test_predicates.py`.
   Avoid rowid pruning under NOT or OR. Include every filter slot when skipping fields.
   Resolve IN subqueries in their own scope. Keep the empty set distinct from a set containing only NULL.
   For correlated IN, keep NULL membership local to each group. An absent or NULL correlation key

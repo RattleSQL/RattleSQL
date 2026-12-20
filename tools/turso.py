@@ -65,6 +65,10 @@ if __name__ == "__main__":
     start = lexer.index("#[inline(always)]\npub(crate) const fn is_identifier_continue")
     end = lexer.index("\n};", start) + 3
     check(lexer[start:end] in (ROOT / "src/token.rt").read_text(), "identifier continuation table")
+    value = upstream("core/vdbe/value.rs")
+    start = value.index("enum ComparisonOp {")
+    end = value.index("\n}", start) + 2
+    check(value[start:end] in (ROOT / "src/filter.rt").read_text(), "ComparisonOp enum")
     ast = upstream("ast/lib.rs")
     start = ast.index("pub enum Indexed {")
     end = ast.index("\n}", start) + 2

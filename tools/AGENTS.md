@@ -38,7 +38,7 @@
   after `make catalogue` reports a new match. Keep SQL and parameters identical across all consumers.
   Bind CLI text with `text:` and compare the exact typed row sequence even when a result is empty.
   Review `work` counters from the checked CLI on the pinned file. Explain any change before recording it.
-  Keep four EXISTS requests, two correlated IN counts, three derived queries and three ordered lists
+  Keep four EXISTS requests, two correlated IN counts, three column comparisons, three derived queries and three ordered lists
   (SQLite 3.44+) separate from the original 16.
   For the unsold count check both tables, one index, both forced indexes and the automatic plan.
   Keep the SQL and page counts in [the plan comparison](../site/unsold.json) in that order.
