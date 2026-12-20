@@ -1,6 +1,10 @@
 """The coverage report must fail on wrong answers, even after partial output."""
+from contextlib import closing
+from pathlib import Path
+import sqlite3
 import subprocess
 import sys
+from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
@@ -43,8 +47,8 @@ SELECT sqlite_source_id() FROM track;
 expect {
 }
 """
-        with dialect.TemporaryDirectory() as tmp:
-            folder = dialect.Path(tmp)
+        with TemporaryDirectory() as tmp:
+            folder = Path(tmp)
             pinned = folder / "example.sqltest"
             pinned.write_text(source)
             with patch.object(dialect, "source", return_value=pinned), \
@@ -52,6 +56,27 @@ expect {
                 scores = dialect.navigation(folder, False)
             self.assertEqual(len(list(folder.glob("*.db"))), 2)
             self.assertEqual(scores, {"example": {"queries": 2, "matches": {"previous": 6}}})
+
+    def test_invalid_queries_need_sqlite_error_and_no_partial_output(self):
+        with closing(sqlite3.connect(":memory:")) as db:
+            db.executescript("CREATE TABLE t(n); INSERT INTO t VALUES(1),(2),(0);")
+
+            def run(sql):
+                return dialect.check_invalid(db, "unused", "nth_value", "bad-position", sql)
+
+            sql = "SELECT nth_value(n,n) OVER (ORDER BY rowid) FROM t"
+            with self.assertRaisesRegex(ValueError, "SQLite accepted"):
+                run("SELECT nth_value(n,1) OVER () FROM t")
+            with self.assertRaisesRegex(ValueError, "unexpected SQLite error"):
+                run("SELECT n FROM missing")
+            result = subprocess.CompletedProcess([], 1, "", "rattlesql: invalid position")
+            with patch.object(subprocess, "run", return_value=result):
+                self.assertEqual(run(sql), "rattlesql: invalid position")
+                for status, out, err in [(1, "[1]\n", "rattlesql: bad"), (0, "", ""),
+                                         (-9, "", "rattlesql: killed"), (1, "", "rattlesql: ")]:
+                    result.returncode, result.stdout, result.stderr = status, out, err
+                    with self.assertRaisesRegex(ValueError, "diagnostic without rows"):
+                        run(sql)
 
     def test_comparison(self):
         result = subprocess.CompletedProcess([], 0, '[1,{"hex":"ff"}]\n', "")

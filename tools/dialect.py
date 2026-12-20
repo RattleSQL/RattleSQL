@@ -47,11 +47,11 @@ UNAVAILABLE = {
 CASE = re.compile(r"^test ([^\n{]+)\{\s*([\s\S]*?)^\}\s*(?:#[^\n]*\s*)*^expect([^{\n]*)\{", re.M)
 
 
-def queries(text):
+def queries(text, *, errors=False):
     # Only the grammar of the pinned files. Let SQLite recognize quoted semicolons.
     for m in CASE.finditer(text):
         name, sql, expectation = (s.strip() for s in m.groups())
-        if "error" in expectation or not re.match(r"(?i)^(select|with)\b", sql):
+        if ("error" in expectation) != errors or not re.match(r"(?i)^(select|with)\b", sql):
             continue
         if re.search(r"(?i)\b(random|sqlite_version)\s*\(", sql):
             continue
@@ -86,8 +86,13 @@ def field(value):
     return type(value), value
 
 
+def refused(result):
+    return (result.returncode == 1 and not result.stdout and result.stderr.startswith("rattlesql: ")
+            and bool(result.stderr.removeprefix("rattlesql: ").strip()))
+
+
 def compare(result, expected, sql):
-    if result.returncode == 1 and not result.stdout and result.stderr.startswith("rattlesql: "):
+    if refused(result):
         return None
     result.check_returncode()
     if result.stderr:
@@ -125,6 +130,29 @@ NAVIGATION = {
 }
 
 
+# Every expected error in these files is a SELECT with a named setup.
+# Require the intended SQLite error. A broken fixture must fail the run.
+INVALID = {
+    "first_last_value": (3, "misuse of window function "),
+    "nth_value": (12, "second argument to nth_value must be a positive integer"),
+}
+
+
+def check_invalid(db, path, suite, name, sql):
+    try:
+        # Some position errors surface only after earlier rows have been fetched.
+        db.execute(sql).fetchall()
+    except sqlite3.OperationalError as exc:
+        if not str(exc).startswith(INVALID[suite][1]):
+            raise ValueError(f"unexpected SQLite error for {suite}/{name}: {exc}") from exc
+    else:
+        raise ValueError(f"SQLite accepted invalid query {suite}/{name}")
+    result = subprocess.run([BINARY, path, sql], capture_output=True, text=True, timeout=10)
+    if not refused(result):
+        raise ValueError(f"{suite}/{name} expected a diagnostic without rows, got {result!r}")
+    return result.stderr.strip()
+
+
 def navigation(folder, verbose):
     scores = {}
     for suite, (size, digest) in NAVIGATION.items():
@@ -134,7 +162,11 @@ def navigation(folder, verbose):
         lines = text.splitlines()
         hits = {}
         names = set()
-        for name, line, sql in queries(text):
+        errors = list(queries(text, errors=True))
+        if len(errors) != INVALID.get(suite, (0, ""))[0]:
+            raise ValueError(f"changed error selection for {suite}")
+        invalid = {name for name, _, _ in errors}
+        for name, line, sql in [*queries(text), *errors]:
             directive = lines[line-2].strip() if line > 1 else ""
             if not directive.startswith("@setup "):
                 continue
@@ -155,7 +187,11 @@ def navigation(folder, verbose):
                 db.execute("PRAGMA trusted_schema=OFF")
                 if "PRAGMA temp_store=FILE;" in setup:
                     db.execute("PRAGMA temp_store=FILE")
-                matched, diagnostic = run_query(db, path, suite, name, sql)
+                if name in invalid:
+                    matched = None
+                    diagnostic = check_invalid(db, path, suite, name, sql)
+                else:
+                    matched, diagnostic = run_query(db, path, suite, name, sql)
             if fingerprint(path) != before:
                 raise ValueError(f"changed snapshot for {suite}/{name}")
             if matched == "different order":
@@ -164,10 +200,11 @@ def navigation(folder, verbose):
                 hits[name] = line
             if verbose:
                 print(f"{suite}/{name} · {matched or diagnostic}")
-        if len(names) != size:
+        if len(names) != size + len(errors) or not invalid <= names:
             raise ValueError(f"selection changed for {suite}")
         scores[suite] = {"queries": size, "matches": hits}
-        print(f"{suite:16} {len(hits):3}/{size}")
+        note = f" · {len(errors)} invalid queries checked separately" if errors else ""
+        print(f"{suite:16} {len(hits):3}/{size}{note}")
     return scores
 
 

@@ -54,6 +54,8 @@
   for the checked comparison. Review named changes in site/extra.json. Never skip a new SQLite error.
   For `make dialect-navigation`, rebuild the named setup in a fresh file per query. Require row
   order even without an outer sort. Review site/navigation.json after `make dialect-navigation-record`.
+  Keep expected errors outside the score. Fetch every SQLite row to catch a late failure, require
+  the expected SQLite diagnostic and reject partial CLI output even if an error follows.
 - [Catalogue requests](../site/catalogue.json) are a fixed workload. Change a `matched` flag only
   after `make catalogue` reports a new match. Keep SQL and parameters identical across all consumers.
   Bind CLI text with `text:` and compare the exact typed row sequence even when a result is empty.

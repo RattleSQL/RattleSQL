@@ -206,7 +206,7 @@ languages and the acceptance details are working proposals.
     PERCENT_RANK and CUME_DIST use peer boundaries. NTILE takes a positive integer literal.
     [LAG and LEAD](https://rattlesql.dev/coverage.html#neighbors) ignore frame bounds.
     FIRST_VALUE, LAST_VALUE and NTH_VALUE use the frame. Compare 54 matches in
-    [82 queries](docs/dialect.md#window-navigation) with `make dialect-navigation`.
+    [82 queries](docs/dialect.md#window-navigation) with `make dialect-navigation`. Check 15 error cases separately.
     Run `make window-scale` to [widen the frame](docs/measurements.md#moving-counts) on 65,536 rows.
 
 - [ ] M16. Transactions beyond the fixed fixture.

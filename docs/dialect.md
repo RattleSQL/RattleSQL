@@ -83,6 +83,12 @@ database, then reopens the snapshot read-only. SQLite supplies the expected rows
 types and order. A wrong answer fails the run. Review [named changes](../site/navigation.json)
 after `make dialect-navigation-record`. The two earlier samples stay fixed.
 
+The same command checks 15 invalid queries separately. Three misuse a window
+function and twelve supply an invalid NTH_VALUE position. One fails only after
+two valid positions. SQLite must report the expected error. RattleSQL must exit
+with a diagnostic and no rows. Some inputs fail during parsing, so this check
+does not imply identical error messages or support for the surrounding syntax.
+
 [Album openers and closers](cli.md#album-openers-and-closers-on-main) take the same four
 page visits as the neighbor query. Finding the second longest track on each album
 takes all 3,503 tracks on 58 pages. In the checked build, the CLI and both drivers
