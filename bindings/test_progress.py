@@ -25,6 +25,7 @@ class Progress(unittest.TestCase):
             for sql, params in [(COUNT, []), ("SELECT id FROM samples WHERE s=?", ["never"]),
                                 ("SELECT b FROM samples WHERE id=257", []),
                                 ("SELECT id FROM samples WHERE id IN (SELECT id FROM samples)", []),
+                                ("WITH q AS (SELECT id FROM samples) SELECT count(*) FROM q", []),
                                 ("SELECT s, count(*) FROM samples GROUP BY s LIMIT 1", []),
                                 ("SELECT id FROM samples ORDER BY s DESC, id LIMIT 1", [])]:
                 events = []

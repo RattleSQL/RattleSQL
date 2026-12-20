@@ -1,4 +1,4 @@
-"""Two-table joins on closed snapshots."""
+"""Joins and subqueries on closed snapshots."""
 from contextlib import closing
 import json
 import sqlite3
@@ -133,6 +133,47 @@ class JoinTests(DatabaseCase):
                        INSERT INTO b SELECT i FROM n;""")
         self.assertIn("limit", self.cli(sql, error=True))
         self.compare(sql + " LIMIT 0")
+
+    def test_derived_projection_and_count(self):
+        for inner, outer in [
+            ("SELECT * FROM a ORDER BY id DESC LIMIT 2", "q.num, q.title AS n, id, q.num"),
+            ("SELECT a.id AS n, a.title, num*1.5 AS scale FROM a ORDER BY id", "q.*"),
+            ("SELECT title FROM a WHERE id=0", "title"),
+            ("SELECT name AS [from)], k FROM b WHERE k IS NULL", "q.[from)], q.k"),
+            ("SELECT title, id FROM a WHERE title IN ('(?)','b')", "title, q.id"),
+            ("SELECT id FROM a WHERE id IN (SELECT k FROM b)", "count(1)"),
+            ("SELECT DISTINCT k FROM b", "count(*) AS total"),
+            ("SELECT name FROM b WHERE id=0", "count(*)"),
+            ("SELECT count(*) FROM a", "count(1)"),
+            ("SELECT k,count(*) AS n FROM b GROUP BY k ORDER BY n,k", "q.n, k"),
+            ("SELECT a.title,b.name FROM a LEFT JOIN b ON a.id=b.k ORDER BY a.id,b.id", "*"),
+            ("SELECT 1 AS x, 'text' AS y, NULL AS z", "q.z, q.y, q.x"),
+        ]:
+            self.compare(f"SELECT {outer} FROM ({inner}) AS q", f"WITH q AS ({inner}) SELECT {outer} FROM q")
+        self.compare("SELECT id FROM (SELECT * FROM a WHERE num IS NULL)",
+                     "WITH s AS (SELECT rowid FROM a) SELECT q.rowid FROM s q")
+        sql = "WITH owners AS (SELECT k FROM b WHERE id>? ORDER BY id LIMIT ?) SELECT count(*) FROM owners"
+        self.assertEqual(self.cli(sql, "1", "2"), "[2]\n")
+        self.cli(sql, "1", error=True)
+        self.cli(sql, "1", "2", "3", error=True)
+
+    def test_derived_rejections(self):
+        for sql in ("SELECT * FROM (SELECT id FROM a;)",
+                    "SELECT * FROM (SELECT title FROM a) q WHERE q.title='b'",
+                    "SELECT * FROM (SELECT id FROM a) ORDER BY id",
+                    "SELECT q.id FROM (SELECT id FROM a)",
+                    "SELECT q.title FROM (SELECT id FROM a) q",
+                    "SELECT a.id FROM (SELECT id FROM a) q",
+                    "SELECT rowid FROM (SELECT * FROM a)",
+                    "SELECT * FROM (SELECT id, ID FROM a)",
+                    "SELECT count(*), id FROM (SELECT id FROM a)",
+                    "SELECT * FROM (SELECT * FROM (SELECT * FROM a))",
+                    "WITH q AS (SELECT id FROM a) SELECT * FROM b",
+                    "WITH q AS (SELECT id FROM a) SELECT q.id FROM q AS t",
+                    "WITH a AS (SELECT id FROM a) SELECT * FROM a",
+                    "WITH q AS (SELECT id FROM q) SELECT * FROM q",
+                    "WITH q AS (SELECT id FROM a), s AS (SELECT * FROM q) SELECT * FROM s"):
+            self.cli(sql, error=True)
 
     def test_rejections(self):
         for sql in ("SELECT id FROM a JOIN b ON a.id=b.k",

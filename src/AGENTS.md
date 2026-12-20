@@ -15,6 +15,9 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   but a qualified key must always refer to a source column. Check both cases against SQLite.
   Keep the original COUNT expression spelling. Use [column tests](../bindings/test_columns.py)
   and `make bindings-corpus` to compare names even when a statement emits no rows.
+- A [derived source](derived.rt) exposes the written name of an explicit column, including a rowid synonym.
+  Bind outer references only to those outputs. Count emitted rows, never scan hits. Compare an inner
+  COUNT on an empty table with an inner SELECT that returns no rows.
 - Skip stored CHECK expressions only inside balanced parentheses. Respect quoted delimiters and comments.
   Never skip a trailing clause that can change field layout, such as a generated column.
 - Parse placeholders as tokens, never by string replacement. Keep the signed limits and the exact bind

@@ -176,6 +176,25 @@ a numeric constant, NULL or integer parameter. Use a plain SELECT without
 grouping or DISTINCT. Order by a source column. Ordering by a calculation's
 alias or position is unsupported.
 
+### Reading a query result on main
+
+```sql
+SELECT count(*) FROM (SELECT DISTINCT ArtistId FROM Album);
+WITH recent AS (SELECT TrackId, Name FROM Track ORDER BY TrackId DESC LIMIT 5)
+SELECT recent.Name FROM recent;
+```
+
+Read one subquery in FROM or use one nonrecursive common table expression
+(CTE). The outer SELECT can pick columns, rename them with AS, expand
+`*` or count the returned rows with `count(*)` or `count(1)`. Put parameters,
+filtering, ordering and pagination in the inner query. The outer query
+consumes rows as they arrive, without collecting another copy.
+
+Use up to 64 fields on each side and distinct names for inner results.
+The inner query preserves the spelling of a column reference. For example,
+`SELECT rowid FROM Track` exposes `rowid` to the outer query even though
+TrackId aliases that key. CTEs that hide an existing table are unsupported.
+
 ### Joining tables on main
 
 ```sql

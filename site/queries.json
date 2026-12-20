@@ -172,11 +172,14 @@
         "order-by-case-insensitive-aggregate": 151,
         "age_idx_order_desc": 185,
         "rowid_or_integer_pk_desc": 194,
+        "orderby_asc_verify_rows": 204,
+        "orderby_desc_verify_rows": 211,
         "orderby_desc_with_offset": 218,
         "orderby_desc_with_filter": 227,
         "orderby_asc_with_filter_range": 238,
         "orderby_desc_with_filter_id_lt": 249,
         "orderby_desc_with_filter_id_le": 260,
+        "orderby_desc_regression": 272,
         "orderby_desc_regression_verify_order": 279,
         "order_by_column_deduplication": 288
       }
@@ -238,7 +241,17 @@
     },
     "subquery": {
       "queries": 46,
-      "matches": {}
+      "matches": {
+        "subquery-no-alias-on-col": 67,
+        "subquery-no-alias-on-col-cte": 76,
+        "subquery-no-alias-on-col-named": 86,
+        "subquery-no-alias-on-col-named-cte": 95,
+        "subquery-select-star": 105,
+        "subquery-select-star-cte": 114,
+        "subquery-select-table-star": 124,
+        "subquery-select-table-star-cte": 133,
+        "subquery-count-distinct-age": 543
+      }
     }
   }
 }

@@ -99,8 +99,8 @@ Use synchronous callbacks only.
 
 The local installation test passed on Node 22.14 and 24.22. It checks the
 same SQLite fixture as Python and C, both signed integer limits, empty
-values, overflow, cancellation and callback failures. It checks 94 parameter
-cases against SQLite and 14 unsupported inputs before comparing
+values, overflow, cancellation and callback failures. It checks 100 parameter
+cases against SQLite and 16 unsupported inputs before comparing
 all 12 transfer crash outcomes after independent SQLite and RattleSQL
 recovery. Set `RATTLESQL_TSC` to the absolute path of `tsc` for the strict
 TypeScript consumer test. The declarations were checked with TypeScript 5.9.3.

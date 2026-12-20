@@ -58,6 +58,15 @@ def parameter_cases(path):
                 cases.append((sql, [value, 1] if "LIMIT" in sql else [value]))
         cases.extend([("SELECT ? + 3 * ?, ? AS tag, ?, ?, ?", [2, -1, "hi", b"\x00\xff", None, "a\0b"]),
                       ("SELECT ? WHERE ?", [b"empty", 0]),
+                      ("WITH q AS (SELECT rowid, RAW, b FROM sample WHERE raw=? ORDER BY id) SELECT q.* FROM q",
+                       ["a\0b"]),
+                      ("SELECT x.b,x.raw,x.r FROM (SELECT b,raw,id AS r FROM sample WHERE raw=?) x",
+                       [b"\0\xff"*3000]),
+                      ("WITH q AS (SELECT DISTINCT n FROM sample WHERE id<?) SELECT count(*) FROM q", [6]),
+                      ("SELECT s FROM (SELECT s FROM sample WHERE id=?)", [-1]),
+                      ("SELECT * FROM (SELECT ? AS x, ? AS b, ? AS n)", ["a\0b", b"\x00", None]),
+                      ("SELECT n FROM sample WHERE id IN (SELECT id FROM names WHERE label LIKE ?) ORDER BY id",
+                       ["S%"]),
                       ("SELECT ? / 2, ? / 0, -? AS flipped", [7, 1, -2]),
                       ("SELECT id FROM sample ORDER BY id LIMIT ?+1 OFFSET ?*2", [2, 1]),
                       ("SELECT DISTINCT s FROM sample WHERE id<? ORDER BY 1", [8]),
@@ -82,6 +91,8 @@ def parameter_cases(path):
 
 REJECTED = [
     ("SELECT id FROM names WHERE label LIKE ?", [b"A"]),
+    ("SELECT id FROM (SELECT id FROM names WHERE id=?)", ["1"]),
+    ("WITH c AS (SELECT id FROM names) SELECT missing FROM c", []),
     ("SELECT id FROM names WHERE label LIKE ?", [1]),
     ("SELECT id FROM sample WHERE insensitive=?", ["A"]),
     ("SELECT id FROM sample WHERE trimmed=?", ["a "]),

@@ -1,0 +1,138 @@
+// A single-use FROM subquery or CTE can feed an outer projection or count
+// directly. Never interpret an inner output name as a physical table slot.
+use crate::{Cell, Check, Row};
+use crate::group::Kind;
+use crate::sql::{self, Item, Plan, Prepared, PrepareError};
+use crate::token::Tokens;
+
+pub struct Outer {
+    pub names: Vec<String>,
+    pub count: bool,
+    slots: Vec<usize>,
+}
+
+impl Outer {
+    pub fn project<'a>(&self, row: &[Cell<'a>]) -> Check<Vec<Cell<'a>>> {
+        let mut fields = Vec::new();
+        for &i in &self.slots {
+            fields.push(match row.get(i).ok_or("missing subquery output")? {
+                Cell::Integer(n) => Cell::Integer(*n),
+                Cell::Real(x) => Cell::Real(*x),
+                Cell::Text(s) => Cell::Text(*s),
+                Cell::Blob(b) => Cell::Blob(*b),
+                Cell::Null => Cell::Null,
+            });
+        }
+        Ok(fields)
+    }
+}
+
+// Use the tokenizer so that quoted parentheses and question marks remain
+// data. Reject statement terminators inside the subquery.
+fn body<'a>(t: &mut Tokens<'a>) -> Check<&'a str> {
+    t.expect("(")?;
+    let start = t.rest;
+    let mut depth = 0;
+    loop {
+        let end = start.len() - t.rest.len();
+        match t.next()? {
+            ";" => return Err("unexpected semicolon in subquery"),
+            "(" => depth += 1,
+            ")" => {
+                if depth == 0 { return Ok(&start[..end]); }
+                depth -= 1;
+            }
+            _ => {}
+        }
+    }
+}
+
+fn outputs(t: &mut Tokens<'_>) -> Check<Vec<Item>> {
+    t.expect("select")?;
+    let mut items = Vec::new();
+    loop {
+        if items.len() == 64 { return Err("at most 64 outer columns"); }
+        items.push(sql::item(t)?);
+        if !t.eat(",") { break; }
+    }
+    t.expect("from")?;
+    Ok(items)
+}
+
+fn bind(items: Vec<Item>, source: Option<String>, inner: &[String]) -> Check<Outer> {
+    if inner.len() > 64 { return Err("at most 64 subquery columns"); }
+    for i in 0..inner.len() {
+        for name in &inner[..i] {
+            if name.eq_ignore_ascii_case(&inner[i]) { return Err("duplicate subquery column"); }
+        }
+    }
+    let mut slots = Vec::new();
+    let mut names = Vec::new();
+    let mut count = false;
+    let width = items.len();
+    for Item { kind, field, label, expression } in items {
+        if let Some(owner) = field.owner {
+            let Some(alias) = &source else { return Err("unknown subquery qualifier"); };
+            if !owner.eq_ignore_ascii_case(alias) { return Err("unknown subquery qualifier"); }
+        }
+        if matches!(kind, Kind::All) && width == 1 {
+            count = true;
+            names.push(match label { Some(name) => name, None => expression });
+        } else if !matches!(kind, Kind::Key) {
+            return Err("expected outer columns or count(*)");
+        } else if let Some(column) = field.column {
+            let mut slot = None;
+            for i in 0..inner.len() {
+                if inner[i].eq_ignore_ascii_case(&column) { slot = Some(i); break; }
+            }
+            let i = slot.ok_or("unknown subquery column")?;
+            slots.push(i);
+            names.push(match label { Some(name) => name, None => inner[i].to_string() });
+        } else {
+            for i in 0..inner.len() {
+                slots.push(i);
+                names.push(inner[i].to_string());
+            }
+        }
+        if names.len() > 64 { return Err("at most 64 outer columns"); }
+    }
+    Ok(Outer { names, slots, count })
+}
+
+pub fn prepare(schema: &[Row], query: &str, params: &[Cell<'_>]) -> Prepared<(Plan, Option<Outer>)> {
+    let mut t = Tokens { rest: query };
+    let (sql, items, source) = if t.eat("with") {
+        let name = t.name()?;
+        // A CTE shadows physical sources of the same name. Don't let the
+        // independent inner parser accidentally read one as a base table.
+        if name.eq_ignore_ascii_case("recursive") || crate::find_table(schema, &name).is_ok() {
+            return Err(PrepareError::Sql("recursive or shadowing CTE is unsupported"));
+        }
+        t.expect("as")?;
+        let sql = body(&mut t)?;
+        let items = outputs(&mut t)?;
+        if !t.name()?.eq_ignore_ascii_case(&name) { return Err(PrepareError::Sql("expected CTE source")); }
+        let source = match sql::alias(&mut t, true)? { Some(a) => a, None => name };
+        (sql, items, Some(source))
+    } else {
+        let mut probe = Tokens { rest: query };
+        let mut derived = false;
+        if query.contains('(') {
+            while let Ok(word) = probe.next() {
+                if word.eq_ignore_ascii_case("from") {
+                    derived = probe.eat("(");
+                    break;
+                }
+            }
+        }
+        if !derived { return Ok((sql::parse(schema, query, params, false)?, None)); }
+        let items = outputs(&mut t)?;
+        let sql = body(&mut t)?;
+        (sql, items, sql::alias(&mut t, true)?)
+    };
+    t.end()?;
+    // No recursion through prepare. Only the inner SELECT may have parameters.
+    let plan = sql::parse(schema, sql, params, true)?;
+    let outer = bind(items, source, &plan.column_names)?;
+    Ok((plan, Some(outer)))
+}
