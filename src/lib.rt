@@ -63,7 +63,16 @@ impl Database {
     }
 
     pub fn open(path: &str) -> Check<Database> {
-        let db = pager::Snapshot::open(path)?;
+        Self::load(pager::Snapshot::open(path)?)
+    }
+
+    // Take ownership of a complete immutable image. The caller supplies
+    // a consistent snapshot. No path is opened and no file lock changes.
+    pub fn from_image(image: Vec<u8>) -> Check<Database> {
+        Self::load(pager::Snapshot::from_image(image)?)
+    }
+
+    fn load(db: pager::Snapshot) -> Check<Database> {
         let mut schema = Vec::new();
         let schema_stats = tree::scan(&db, 1, &tree::Bounds::all(), |row| {
             schema.push(row);

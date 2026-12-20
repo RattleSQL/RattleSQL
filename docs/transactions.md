@@ -211,9 +211,12 @@ resize, sync and journal transition, including during rollback.
 
 The [existing-file tests](../transactions/test_existing.py) reuse one
 `transfer.db` in a private directory. The parent supplies the expected
-rows and change counter. After taking the exclusive lock the writer
-checks for SQLite sidecars and compares the entire file to the expected
-image. A stale counter, a different layout or even a changed padding byte
+change counter and edits. After taking the exclusive lock the writer
+checks for SQLite sidecars and reads the file from the locked descriptor.
+The [reader](../src/pager.rt) scans an immutable copy in memory. The
+writer rebuilds the table and index from those rows and compares every
+byte with the input. A separate test path supplies the original rows
+directly and checks for identical output. A stale counter, a different layout or even a changed padding byte
 blocks the write. Each commit advances both copies of the counter. The
 prototype rejects zero and stops before the counter would wrap.
 
@@ -280,6 +283,11 @@ SQLite and RattleSQL restarted on independent copies of each interrupted
 state. All 512 pairs matched byte for byte. The controller knew which
 operations had been attempted. It never retried an unacknowledged commit.
 
+A longer run of the supplied-row adapter at [88e9289](https://github.com/RattleSQL/RattleSQL/commit/88e9289)
+used the checked binaries with SQLite 3.53.1. Seeds 0 through 99, with
+1,024 batches per seed, produced 274,614 attempted edits and 57,600 kills.
+All 51,200 restarts matched byte for byte. Each seed used a fresh file.
+
 To reproduce with the checked executables or change the seed, run
 
 ```sh
@@ -287,3 +295,6 @@ make crash-verify
 RATTLESQL_BIN=bazel-bin/rattlesql RATTLESQL_TX=bazel-bin/transactions/transactions \
     python3 transactions/sequence.py --seed 1949 --steps 1024
 ```
+
+For the long run, repeat the Python command with `--seed "$seed"` in a
+shell loop over `seq 0 99`. Stop on the first failure.

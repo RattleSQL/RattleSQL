@@ -20,11 +20,10 @@ def run(binary, *args):
 
 def compile_copy(target, *, transactions=False):
     """Build an explicitly unproved executable inside the disposable tree only."""
+    shutil.copytree(ROOT / "src", target / "src")
     if transactions:
         for name in ("transactions", "writer"):
             shutil.copytree(ROOT / name / "src", target / name / "src")
-    else:
-        shutil.copytree(ROOT / "src", target / "src")
     (target / "tools").mkdir()
     shutil.copy2(ROOT / "tools/build", target / "tools/build")
     home = Path(os.getenv("RATTLE_HOME") or ROOT / ".local/toolchain").resolve()

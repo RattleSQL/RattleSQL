@@ -4,8 +4,13 @@ use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 use crate::{Check, format};
 
+enum Source {
+    File(File),
+    Image(Vec<u8>),
+}
+
 pub struct Snapshot {
-    file: File,
+    source: Source,
     pub header: format::Header,
 }
 
@@ -25,7 +30,12 @@ impl Snapshot {
         let mut buf = [0u8; 100];
         file.read_exact(&mut buf).map_err(|_| "short database header")?;
         let header = format::header(&buf, meta.len() as usize)?;
-        Ok(Snapshot { file, header })
+        Ok(Snapshot { source: Source::File(file), header })
+    }
+
+    pub fn from_image(image: Vec<u8>) -> Check<Self> {
+        let header = format::header(&image, image.len())?;
+        Ok(Snapshot { source: Source::Image(image), header })
     }
 
     fn read(&self, n: u32, buf: &mut [u8]) -> Check<()> {
@@ -33,9 +43,18 @@ impl Snapshot {
         let i = n as usize;
         if i == 0 || i > h.pages { return Err("page number outside snapshot"); }
         let offset = (i - 1) * h.size;
-        let mut file = &self.file;
-        file.seek(SeekFrom::Start(offset as u64)).map_err(|_| "page seek failed")?;
-        file.read_exact(buf).map_err(|_| "short database page")
+        match &self.source {
+            Source::File(f) => {
+                let mut file = f;
+                file.seek(SeekFrom::Start(offset as u64)).map_err(|_| "page seek failed")?;
+                file.read_exact(buf).map_err(|_| "short database page")
+            }
+            Source::Image(bytes) => {
+                if buf.len() > h.size { return Err("read exceeds page size"); }
+                buf.copy_from_slice(&bytes[offset..offset + buf.len()]);
+                Ok(())
+            }
+        }
     }
 
     pub fn page(&self, n: u32) -> Check<Vec<u8>> {

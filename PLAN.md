@@ -22,6 +22,7 @@ Rattle recovery matches SQLite on the fixture, including 24 kills during rollbac
 [Existing-file checks](transactions/test_existing.py) require exact locked images. Refuse stale plans and rollover.
 `make sequence-test` compares 1,024 batches on one file. Both engines agree after 512 interruptions.
 [`make crash-counterexample`](docs/transactions.md#the-missing-page) shows why truncation needs undo records.
+The locked edit path reads its own rows through engine::Database::from_image. See transactions/test_existing.py.
 **Next action.** Remove the caller's need to supply the original rows on restart for indexed fixtures.
 Keep the old path as a cross-check. Require fail-closed recovery and byte equality with SQLite.
 

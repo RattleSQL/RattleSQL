@@ -5,6 +5,8 @@ database path. Keep it out of the CLI and bindings. It runs in a private tempora
 
 - Create fresh files for transfers. Recovery is limited to the exact known fixture and its journal.
   For existing indexed fixtures, require a single-link regular file and exact canonical image.
+  Decode edits with Database::from_image on bytes from the locked descriptor. Rebuild the canonical
+  table and index and compare the whole input before journaling. Keep the supplied-row plan as an oracle.
   Recheck sidecars under the exclusive lock. A SQLite peer may commit or die after open but before
   lock. Validate the starting counter, reject rollover and cover stale writers in test_existing.py.
   Changes::plan visits every page in either image and passes full-page equality to wire::journal_action.

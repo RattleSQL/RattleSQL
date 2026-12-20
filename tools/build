@@ -10,7 +10,7 @@ crates=(engine=src/lib.rt,core,std,wire rattlesql=src/main.rt,core,std,engine)
 if [[ ${1:-} == --transactions ]]; then
     shift
     name=transactions
-    crates=(images=writer/src/lib.rt,core,std,wire transactions=transactions/src/main.rt,core,std,images,wire)
+    crates=(engine=src/lib.rt,core,std,wire images=writer/src/lib.rt,core,std,wire transactions=transactions/src/main.rt,core,std,engine,images,wire)
 fi
 exec "$root/build/rattle" build --unproved --crate-name "$name" \
     --output ".local/$name" --library-crates core,os,access,heap,global,alloc,std \

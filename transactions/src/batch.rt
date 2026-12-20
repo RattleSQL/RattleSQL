@@ -1,6 +1,7 @@
 // Typed edits for the canonical items table. The command line is a test
 // adapter. No SQL string is interpolated and no path is accepted.
 use crate::changes::Changes;
+use engine::{Database, Value};
 use images::{Check, Item, indexed_image};
 
 enum Edit {
@@ -65,8 +66,31 @@ pub fn plan(args: &[String], version: u32) -> Check<Changes> {
         i += 3;
     }
     if i == args.len() { return Err("missing batch boundary"); }
-    i += 1;
+    edits(items, &args[i + 1..], version)
+}
+
+// Decode a locked, complete image through the reader. Re-encoding includes
+// the index and all unused bytes, so a valid but unfamiliar layout fails.
+pub fn from_image(image: &[u8], args: &[String], version: u32) -> Check<Changes> {
+    if version == 0 || version == 4294967295 { return Err("unsupported change counter"); }
+    let db = Database::from_image(image.to_vec())?;
+    let mut items = Vec::new();
+    db.scan("items", |row| {
+        if let [Value::Null, Value::Integer(rank), Value::Text(value)] = &row.fields[..] {
+            items.push(Item { id: row.id, rank: *rank, value: value.clone() });
+            Ok(())
+        } else {
+            Err("unexpected indexed record")
+        }
+    })?;
+    let plan = edits(items, args, version)?;
+    if plan.before.as_slice() != image { return Err("noncanonical or stale image"); }
+    Ok(plan)
+}
+
+fn edits(mut items: Vec<Item>, args: &[String], version: u32) -> Check<Changes> {
     let before = indexed_image(&mut items, version)?;
+    let mut i = 0;
     while i < args.len() {
         let op = args[i].as_str();
         i += 1;

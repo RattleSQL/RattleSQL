@@ -93,7 +93,7 @@ writer-test: writer build
 	python3 tools/mutation.py --writer
 
 .PHONY: crash-demo crash-test crash-verify
-.local/transactions: $(wildcard transactions/src/*.rt writer/src/*.rt wire/src/*.rt) tools/build tools/setup
+.local/transactions: $(wildcard transactions/src/*.rt writer/src/*.rt wire/src/*.rt src/*.rt) tools/build tools/setup
 	@tools/setup
 	@tools/build --transactions
 

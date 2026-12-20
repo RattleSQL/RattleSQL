@@ -16,6 +16,9 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   count consistent across consumers. A quoted question mark is an identifier. Test [both cases](../tests/test_sql.py).
 - Read only trusted, closed UTF-8 rollback-mode snapshots. Sidecar checks cannot replace locking.
   Preserve read-only opens and test rejection before adding file modes. Never edit the input to make it readable.
+- `Database::from_image` owns complete bytes. The caller must obtain a consistent snapshot. In the
+  transaction harness, never open another handle by path while holding a lock. Exercise both sources
+  with `make test matrix crash-test` and keep the same header parser and page bounds.
 - Page numbers start at one. Page 1 has a 100-byte prefix. Cell offsets are page-relative and reserved
   bytes reduce usable space. Validate lengths before slicing. Detect repeated pages, including overflow.
 - Validate all serial types and widths before skipping any field's bytes. Fetch ranges in physical order,

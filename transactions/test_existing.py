@@ -121,3 +121,38 @@ class Existing(unittest.TestCase):
         after = compare(self.root, reference(START, self.edits))
         self.assertEqual(after[24:28], b"\xff" * 4)
         self.assertEqual(after[24:28], after[92:96])
+
+    def test_read_rows_from_locked_image(self):
+        changes = [("insert", -(1 << 63), (1 << 63) - 1, "雪" * 5000),
+                   ("delete", 2), ("update", 1, 3, "--")]
+        rows = reference(START, changes)
+        direct = ["edit", "2", *[str(v) for edit in changes for v in edit]]
+        known = crash.fork(self.root, "known")
+        complete(known, "commit", existing(2, START, changes))
+        complete(self.root, "rollback", direct)
+        self.assertEqual(self.path.read_bytes(), self.before)
+        complete(self.root, "commit", direct)
+        self.assertEqual(compare(self.root, rows), compare(known, rows))
+        self.reject(["edit", "2", "delete", "1"], b"stale")
+        self.reject(["edit", "3", "insert", "7", "3", "duplicate"], b"UNIQUE")
+        complete(self.root, "commit", ["edit", "3", "delete", str(-(1 << 63))])
+        compare(self.root, reference(rows, [("delete", -(1 << 63))]))
+
+    def test_memory_reader_does_not_release_process_lock(self):
+        with crash.child(self.root, "commit", "edit", "2", "delete", "1") as writer:
+            crash.step(writer, "ready")
+            crash.resume(writer)
+            crash.step(writer, "locked")
+            with closing(sqlite3.connect(self.path, timeout=0)) as peer:
+                with self.assertRaisesRegex(sqlite3.OperationalError, "locked"):
+                    peer.execute(TABLE).fetchall()
+            crash.kill(writer)
+        self.assertEqual(self.path.read_bytes(), self.before)
+
+    def test_reject_noncanonical_image_and_wrong_index(self):
+        for offset in (4095, 8192, -1):
+            with self.subTest(offset=offset):
+                changed = bytearray(self.before)
+                changed[offset] ^= 1
+                self.path.write_bytes(changed)
+                self.reject(["edit", "2", "delete", "1"], b"noncanonical")
