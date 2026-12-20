@@ -166,9 +166,51 @@
       "name": "owner workload",
       "sql": "SELECT p.name, count(i.id) AS tickets, sum(i.minutes) AS minutes FROM people p LEFT JOIN issues i ON p.id=i.owner_id GROUP BY p.id, p.name ORDER BY tickets DESC, p.id",
       "params": [],
-      "matched": false,
-      "work": null,
-      "result": null
+      "matched": true,
+      "work": {
+        "rows": 6,
+        "pages": 7,
+        "decoded": 134
+      },
+      "result": {
+        "columns": [
+          "name",
+          "tickets",
+          "minutes"
+        ],
+        "rows": [
+          [
+            "Alice",
+            23,
+            1093
+          ],
+          [
+            "Brooke",
+            23,
+            969
+          ],
+          [
+            "Cleo",
+            23,
+            1160
+          ],
+          [
+            "Dev",
+            23,
+            991
+          ],
+          [
+            "Émile",
+            22,
+            998
+          ],
+          [
+            "Faye",
+            0,
+            null
+          ]
+        ]
+      }
     },
     {
       "name": "next comments",
@@ -248,9 +290,40 @@
       "params": [
         "closed"
       ],
-      "matched": false,
-      "work": null,
-      "result": null
+      "matched": true,
+      "work": {
+        "rows": 5,
+        "pages": 7,
+        "decoded": 134
+      },
+      "result": {
+        "columns": [
+          "name",
+          "closed"
+        ],
+        "rows": [
+          [
+            "Alice",
+            14
+          ],
+          [
+            "Dev",
+            14
+          ],
+          [
+            "Brooke",
+            13
+          ],
+          [
+            "Cleo",
+            13
+          ],
+          [
+            "Émile",
+            11
+          ]
+        ]
+      }
     },
     {
       "name": "frequent reporters",
@@ -258,9 +331,44 @@
       "params": [
         20
       ],
-      "matched": false,
-      "work": null,
-      "result": null
+      "matched": true,
+      "work": {
+        "rows": 6,
+        "pages": 6,
+        "decoded": 128
+      },
+      "result": {
+        "columns": [
+          "author_id",
+          "reports"
+        ],
+        "rows": [
+          [
+            2,
+            22
+          ],
+          [
+            3,
+            22
+          ],
+          [
+            1,
+            21
+          ],
+          [
+            4,
+            21
+          ],
+          [
+            5,
+            21
+          ],
+          [
+            6,
+            21
+          ]
+        ]
+      }
     },
     {
       "name": "active owners",

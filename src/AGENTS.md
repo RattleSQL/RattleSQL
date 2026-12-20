@@ -73,6 +73,8 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   from an empty grouping, skip NULLs and check integer overflow. Group and aggregate before OFFSET.
   DISTINCT keeps the first representation of equal values. Restore scan order before checks on
   running sums or pagination. Deduplicate each aggregate input independently in its group.
+  Hidden aggregate and group fields belong after visible outputs. Include them in memory limits,
+  never in column metadata, ORDER BY positions or DISTINCT. Apply HAVING before pagination.
   Preserve the lone count shortcut. Compare [boundary cases](../tests/test_group.py) and column names.
 - Results stream on stdout. Use `output::send` to propagate write failures. Diagnostics and per-tree stats
   belong on stderr. A late error can follow rows. Check [the CLI contract](../docs/cli.md) when changing output.

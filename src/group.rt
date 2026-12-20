@@ -3,6 +3,7 @@
 use crate::{Check, Row, Value};
 use crate::sort::{Buffer, Order, compare, BYTES};
 
+#[derive(PartialEq)]
 pub enum Kind {
     Key,
     All,
@@ -23,6 +24,7 @@ pub struct Groups {
     pub by: Vec<(usize, bool)>,
     pub kinds: Vec<Kind>,
     pub order: Order,
+    pub having: Option<(usize, crate::filter::Test)>,
 }
 
 fn same(a: &Row, b: &Row, keys: &[(usize, bool)], real: &[bool]) -> bool {
@@ -132,7 +134,12 @@ impl Groups {
             for i in 0..slots.len() {
                 fields.push(aggregate(rows, &sorted[start..end], &self.kinds[i], slots[i], real, &mut room)?);
             }
-            result.push(Row { id: 0, fields }, slots.len())?;
+            // HAVING filters completed groups before DISTINCT and pagination.
+            let include = match &self.having {
+                Some((i, test)) => test.accepts(&fields[*i])?,
+                None => true,
+            };
+            if include { result.push(Row { id: 0, fields }, slots.len())?; }
             if end == sorted.len() { break; }
             start = end;
         }

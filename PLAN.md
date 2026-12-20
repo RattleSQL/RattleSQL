@@ -13,9 +13,9 @@ disposable files until locking, atomicity, durability and recovery have independ
 **M11 is active.** Expand read compatibility and reduce unnecessary scans. Keep M8's experimental
 [drivers](bindings/README.md) working through each change. Revisit ABI stability after the next two workloads.
 
-**Next action.** Resolve grouped orders on hidden keys and aggregates in `src/sql.rt`. Retain them
-for grouping in `src/group.rt` and exclude them from DISTINCT, headers and rows in `src/lib.rt`.
-Check both owner reports in `make workloads`. Add integer HAVING comparisons before pagination.
+**Next action.** Use `src/scalar.rt` to project a numeric column with a constant operand. Start with
+`elevation_ft * 0.3048` in `make workloads`. Check names and types on both drivers, including NULLs,
+REAL affinity and overflow. Then handle the active owners query with an uncorrelated IN subquery.
 
 Run `make test matrix dialect` while iterating. [The 358 reads](docs/dialect.md) compare one closed
 snapshot with SQLite. For new matches run `make dialect-record` and review the named changes.
@@ -131,10 +131,12 @@ languages and the acceptance details are working proposals.
   - [Constant expressions](docs/cli.md#constant-expressions-on-main) work in SELECT, WHERE and pagination.
     `tests/test_constants.py` compares 7,412 arithmetic expressions plus named edge cases.
   - IN lists and REAL columns accept [typed filters](docs/cli.md#tables-and-filters).
-    `make dialect` matches 187 of 358. Two unordered matches have a different sequence.
+    `make dialect` matches 192 of 358. Two unordered matches have a different sequence.
+  - [Group orders](docs/cli.md#grouping-and-totals-on-main) accept hidden keys and aggregates.
+    A single HAVING comparison filters by count, integer sum or bounded average.
   - Cover column expressions, subqueries and CTEs.
   - Passed the 180-match target. [Two additional workloads](docs/dialect.md#issue-tracking-and-airport-searches)
-    measure 6/10 issue requests and 9/10 airport requests through the CLI, Python and Node. Run `make workloads`.
+    measure 9/10 issue requests and 9/10 airport requests through the CLI, Python and Node. Run `make workloads`.
     Report refusals, mismatches and unsupported schemas. Avoid optimizations tied to test names.
   - Revisit M8 stability and upgrades with the resulting query and error surface.
 

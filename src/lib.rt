@@ -172,13 +172,15 @@ impl Statement<'_> {
             let columns = vec![false; plan.slots.len()];
             let mut unique = Vec::new();
             if groups.order.distinct {
-                for i in 0..columns.len() { unique.push(i); }
+                for i in 0..plan.column_names.len() { unique.push(i); }
             }
             let sorted = result.positions(&groups.order.keys, &columns, &unique);
             for i in groups.order.skip..sorted.len() {
                 if stats.matched == groups.order.take { break; }
                 let mut cells = Vec::new();
-                for field in &result.rows[sorted[i]].fields { cells.push(field.cell()); }
+                // Hidden group keys and aggregates follow the visible fields.
+                let fields = &result.rows[sorted[i]].fields;
+                for field in &fields[..plan.column_names.len()] { cells.push(field.cell()); }
                 emit(&cells)?;
                 stats.matched += 1;
             }

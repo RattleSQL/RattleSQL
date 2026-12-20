@@ -38,7 +38,7 @@ class GroupTests(DatabaseCase):
         for bad in ("SELECT n, count(*) FROM t", "SELECT n, sum(v) FROM t GROUP BY v",
                     "SELECT sum(n) FROM t", "SELECT *, count(*) FROM t GROUP BY n",
                     "SELECT count(*) FROM t GROUP BY 1", "SELECT n FROM t GROUP BY 2",
-                    "SELECT v, count(*) FROM t GROUP BY v HAVING count(*)>1",
+                    "SELECT v, count(*) FROM t GROUP BY v HAVING count(*)>1 OR count(*)<0",
                     "SELECT n, sum(v) FROM t GROUP BY n ORDER BY r", "SELECT sum(*) FROM t"):
             self.cli(bad, error=True)
 
@@ -103,6 +103,36 @@ class GroupTests(DatabaseCase):
         self.cli("SELECT avg(v) FROM t", error=True)
         self.create("CREATE TABLE t(v INTEGER)", rows=[(2**53,), (1,)])
         self.cli("SELECT avg(v) FROM t", error=True)
+
+    def test_hidden_group_fields(self):
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY, k INTEGER, n TEXT, v INTEGER)", 512,
+                    [(1, 10, "B", 4), (2, 20, "A", None), (3, 10, "C", 2), (4, 30, "B", 4), (5, 20, "B", 9)])
+        self.compare("SELECT count(*) AS c FROM t GROUP BY k ORDER BY c DESC, k",
+                     "SELECT n, count(*) FROM t GROUP BY n,k ORDER BY k DESC, n",
+                     "SELECT n AS k, sum(v) AS s FROM t GROUP BY n,k ORDER BY t.k, k",
+                     "SELECT k FROM t GROUP BY k ORDER BY sum(v) DESC,k",
+                     "SELECT k,sum(v) AS s FROM t GROUP BY k ORDER BY SUM(t.V) DESC,k",
+                     "SELECT k FROM t GROUP BY k HAVING count(*)>=2 ORDER BY k",
+                     "SELECT k FROM t GROUP BY k HAVING count(DISTINCT n)>1 ORDER BY count(*) DESC, 1",
+                     "SELECT count(*) FROM t HAVING count(*)>5",
+                     "SELECT count(*) FROM t WHERE id=0 HAVING count(*)=0",
+                     "SELECT sum(v) FROM t WHERE id=0 HAVING sum(v)<>1",
+                     "SELECT n, count(v) AS c FROM t GROUP BY n HAVING sum(v)>4 ORDER BY c DESC, n LIMIT 1 OFFSET 1",
+                     "SELECT DISTINCT count(*) FROM t GROUP BY k HAVING count(v)>0 ORDER BY 1")
+        self.assertEqual(self.cli("SELECT k FROM t GROUP BY k HAVING count(*)>=? ORDER BY k LIMIT ?", "2", "1"),
+                         "[10]\n")
+        for sql in ("SELECT k FROM t HAVING count(*)>1", "SELECT k FROM t GROUP BY k HAVING n=1",
+                    "SELECT k FROM t GROUP BY k HAVING count(*)>0 AND count(*)<3",
+                    "SELECT k FROM t GROUP BY k HAVING count(*)>1 ORDER BY 2",
+                    "SELECT k FROM t GROUP BY k ORDER BY v", "SELECT k FROM t GROUP BY k ORDER BY avg(n)",
+                    "SELECT k FROM t GROUP BY k HAVING count(*)>=?", "SELECT k FROM t GROUP BY k ORDER BY k AS n"):
+            self.cli(sql, error=True)
+
+    def test_hidden_primary_key_order(self):
+        self.create("CREATE TABLE t(n TEXT, k INTEGER PRIMARY KEY, v INTEGER) WITHOUT ROWID", 512,
+                    [("a", 5, 7), ("b", 1, 4), ("c", 3, None)])
+        self.compare("SELECT n FROM t GROUP BY n,k ORDER BY k", "SELECT n FROM t GROUP BY n HAVING sum(v)>1 ORDER BY sum(v)",
+                     "SELECT count(*) FROM t GROUP BY n,k ORDER BY k LIMIT 1 OFFSET 1")
 
     def test_checked_sum(self):
         for pair in ((2**63 - 1, 1), (-(2**63), -1)):

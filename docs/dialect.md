@@ -4,9 +4,9 @@
 The [corpus](corpus.md) exercises seven supported patterns on 13 tables. Here the SQL varies
 and the data stays fixed. Neither test estimates how many applications will run.
 
-On the [development branch](https://rattlesql.dev/coverage.html) 187 of 358 statements
-match SQLite 3.53.1. Of those, 185 match in order and two return the same rows in
-a different order. The other 171 are refused. The sample includes constant expressions.
+On the [development branch](https://rattlesql.dev/coverage.html) 192 of 358 statements
+match SQLite 3.53.1. Of those, 190 match in order and two return the same rows in
+a different order. The other 166 are refused. The sample includes constant expressions.
 Results range from 93 of 103 WHERE cases to none of 46 subqueries.
 
 ## Reproduce
@@ -77,11 +77,12 @@ and Node.js readers. The [report](../site/workloads.json) includes SQL, paramete
 column names, returned rows and logical work. The inputs are independent of Chinook
 and the 358 Turso statements.
 
-* **Issue tracker** · 6 of 10 matched SQLite 3.53.1. The runner creates a temporary
+* **Issue tracker** · 9 of 10 matched SQLite 3.53.1. The runner creates a temporary
   1 KiB-page database with six people, 128 issues and 336 comments, then checks
   every foreign key. [Quiet issues](https://rattlesql.dev/coverage.html#quiet-issues)
-  finds four issues with no replies using a left join. Two reports sort by a
-  group key outside the projection. They are refused, as are HAVING and a subquery.
+  finds four issues with no replies. [Owner workload](https://rattlesql.dev/coverage.html#owner-workload)
+  includes Faye with zero tickets and NULL minutes. The query uses the owner ID
+  to break ties without displaying it. The active owners subquery is refused.
 * **Airport directory** · 9 of 10 matched. The [OurAirports](corpus.md) fixture
   contains 86,582 records on 4 KiB pages. [Highest airports](https://rattlesql.dev/coverage.html#highest-airports)
   returns five airports with scheduled service, led by Daocheng Yading at

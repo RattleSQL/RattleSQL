@@ -244,6 +244,16 @@ fn comparison_value(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) -
     else { operand(t, params, next) }
 }
 
+fn integer_test(op: &str, n: i64) -> Check<Test> {
+    Ok(match op {
+        ">" | ">=" => Test::Above(n, op == ">="),
+        "<" | "<=" => Test::Below(n, op == "<="),
+        "!=" | "<>" => Test::Different(n),
+        "=" | "==" => Test::Span(n, n),
+        _ => return Err("expected a comparison operator"),
+    })
+}
+
 fn predicate(t: &mut Tokens<'_>, table: &Table, visible: &Scope, params: &[Cell<'_>],
              next: &mut usize) -> Prepared<(usize, Test)> {
     let key = key_slot(t, table, visible, &[])?;
@@ -318,12 +328,7 @@ fn predicate(t: &mut Tokens<'_>, table: &Table, visible: &Scope, params: &[Cell<
             if !numeric {
                 return Err(operand_error(before, *next, "expected a rowid, INTEGER, REAL or untyped column"));
             }
-            match op {
-                ">" | ">=" => Test::Above(n, op == ">="),
-                "<" | "<=" => Test::Below(n, op == "<="),
-                "!=" | "<>" => Test::Different(n),
-                _ => Test::Span(n, n),
-            }
+            integer_test(op, n)?
         }
         Value::Null => Test::Span(1, 0),
         Value::Text(_) | Value::Blob(_) => {
@@ -478,24 +483,36 @@ fn ordinal(t: &mut Tokens<'_>, width: usize) -> Check<Option<usize>> {
     Ok(None)
 }
 
-// A grouped ordering refers to a result column. An unqualified AS label
-// can name an aggregate. Qualified references always use the input schema.
-fn group_order(t: &mut Tokens<'_>, table: &Table, visible: &Scope, names: &[String],
-               slots: &[usize], kinds: &[Kind]) -> Check<usize> {
-    if let Some(i) = ordinal(t, slots.len())? { return Ok(i); }
-    let field = reference(t, false)?;
+// Only the visible prefix supplies aliases and numbered positions. Append
+// hidden keys and aggregates once so HAVING and ORDER BY share their values.
+fn group_field(t: &mut Tokens<'_>, table: &Table, visible: &Scope, names: &[String],
+               slots: &mut Vec<usize>, kinds: &mut Vec<Kind>, having: bool) -> Check<usize> {
+    if !having {
+        if let Some(i) = ordinal(t, names.len())? { return Ok(i); }
+    }
+    let Item { field, label, kind, .. } = item(t)?;
+    if label.is_some() { return Err("unexpected group expression alias"); }
     validate_owner(&field, visible)?;
-    let name = field.column.ok_or("expected group ordering column")?;
-    if field.owner.is_none() {
-        for i in 0..names.len() {
-            if name.eq_ignore_ascii_case(&names[i]) { return Ok(i); }
+    if having && !matches!(kind, Kind::All | Kind::Count(_) | Kind::Sum(_) | Kind::Avg(_)) {
+        return Err("HAVING requires COUNT, SUM or AVG");
+    }
+    let key = if let Some(name) = field.column {
+        if matches!(kind, Kind::Key) && field.owner.is_none() {
+            for i in 0..names.len() {
+                if name.eq_ignore_ascii_case(&names[i]) { return Ok(i); }
+            }
         }
-    }
-    let key = visible.slot(table, &field.owner, &name)?;
+        visible.slot(table, &field.owner, &name)?
+    } else {
+        if !matches!(kind, Kind::All) { return Err("expected group expression"); }
+        table.cols.len()
+    };
     for i in 0..slots.len() {
-        if matches!(kinds[i], Kind::Key) && slots[i] == key { return Ok(i); }
+        if kinds[i] == kind && slots[i] == key { return Ok(i); }
     }
-    Err("ORDER BY requires a grouped output")
+    slots.push(key);
+    kinds.push(kind);
+    Ok(slots.len() - 1)
 }
 
 pub struct Plan {
@@ -736,7 +753,15 @@ pub fn parse(schema: &[Row], query: &str, params: &[Cell<'_>]) -> Prepared<Plan>
             if !t.eat(",") { break; }
         }
     }
-    let count = by.is_empty() && kinds.len() == 1 && matches!(kinds[0], Kind::All);
+    let outputs = slots.len();
+    let having = if t.eat("having") {
+        if by.is_empty() && !aggregates { return Err(PrepareError::Sql("HAVING requires grouping or aggregation")); }
+        let key = group_field(&mut t, &table, visible, &column_names, &mut slots, &mut kinds, true)?;
+        let op = t.next()?;
+        let n = integer(&mut t, params, &mut next)?;
+        Some((key, integer_test(op, n)?))
+    } else { None };
+    let count = having.is_none() && by.is_empty() && kinds.len() == 1 && matches!(kinds[0], Kind::All);
     let grouped = !by.is_empty() || (aggregates && !count);
     bounds.count_only = count;
     if count { slots.clear(); }
@@ -746,7 +771,7 @@ pub fn parse(schema: &[Row], query: &str, params: &[Cell<'_>]) -> Prepared<Plan>
         loop {
             if keys.len() >= 8 { return Err(PrepareError::Sql("at most eight ordering terms")); }
             let key = if grouped {
-                group_order(&mut t, &table, visible, &column_names, &slots, &kinds)?
+                group_field(&mut t, &table, visible, &column_names, &mut slots, &mut kinds, false)?
             } else if let Some(i) = ordinal(&mut t, column_names.len())? {
                 if count { cols.len() } else { slots[i] }
             } else {
@@ -760,12 +785,12 @@ pub fn parse(schema: &[Row], query: &str, params: &[Cell<'_>]) -> Prepared<Plan>
     }
     if distinct {
         if forced { return Err(PrepareError::Sql("forced indexes on DISTINCT are unsupported")); }
-        if slots.len() > 64 { return Err(PrepareError::Sql("at most 64 DISTINCT columns")); }
+        if outputs > 64 { return Err(PrepareError::Sql("at most 64 DISTINCT columns")); }
         for &slot in &slots {
             if slot < cols.len() && !cols[slot].binary { return Err(PrepareError::Sql("DISTINCT requires BINARY collation")); }
         }
         for &(key, _) in &keys {
-            if !grouped && !count && !slots.contains(&key) {
+            if (grouped && key >= outputs) || (!grouped && !count && !slots.contains(&key)) {
                 return Err(PrepareError::Sql("DISTINCT requires projected ordering keys"));
             }
         }
@@ -780,7 +805,7 @@ pub fn parse(schema: &[Row], query: &str, params: &[Cell<'_>]) -> Prepared<Plan>
 
     if grouped {
         if forced { return Err(PrepareError::Sql("forced indexes on aggregates are unsupported")); }
-        if all || slots.len() > 64 { return Err(PrepareError::Sql("expected up to 64 explicit grouped outputs")); }
+        if all || outputs > 64 { return Err(PrepareError::Sql("expected up to 64 explicit grouped outputs")); }
         for i in 0..slots.len() {
             let slot = slots[i];
             if matches!(kinds[i], Kind::Key) && !by.contains(&(slot, false)) {
@@ -823,7 +848,7 @@ pub fn parse(schema: &[Row], query: &str, params: &[Cell<'_>]) -> Prepared<Plan>
         bounds.offset = 0;
         bounds.desc = false;
         if bounds.limit != 0 { bounds.limit = usize::MAX; }
-        let groups = Some(Groups { by, kinds, order });
+        let groups = Some(Groups { by, kinds, order, having });
         return Ok(Plan { constants: None, root, bounds, slots, real, column_names, join, sort: None, groups });
     }
 

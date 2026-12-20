@@ -40,6 +40,8 @@ class Columns(unittest.TestCase):
             'SELECT a.MoonID, b."Moon Name" AS name FROM t a JOIN t b ON a.MoonID=b.MoonID WHERE a.MoonID=3',
             "SELECT 1 + 2, -1.5, 0xDEAF AS x, 'a''b', x'00ff', (2 * 3), true, FALSE, NULL",
             "SELECT NULL AS n, 1/0 AS ratio WHERE false",
+            "SELECT sum(MoonID) AS s FROM t GROUP BY FooBar HAVING count(*)>=1 ORDER BY FooBar",
+            "SELECT count(*) FROM t HAVING sum(FooBar)>99",
             "SELECT DISTINCT FooBar AS k, MoonID FROM t ORDER BY 2, 1",
             "SELECT Count (DISTINCT FooBar), avg(distinct MoonID), MAX(DISTINCT FooBar) FROM t",
             "SELECT a.*, b.* FROM t a LEFT JOIN t b ON b._rowid_=a.FooBar",

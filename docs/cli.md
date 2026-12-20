@@ -112,7 +112,7 @@ an embedded quote or backtick. UTF-8 identifiers are supported.
 SELECT [DISTINCT] ( * | column | aggregate ) [, ...] FROM table [AS alias]
   [INDEXED BY name | NOT INDEXED | [INNER | LEFT [OUTER]] JOIN table [AS alias] ON key = key]
   [WHERE predicate]
-  [GROUP BY key [, key ...]]
+  [GROUP BY key [, key ...]] [HAVING aggregate comparison integer]
   [ORDER BY key [ASC | DESC] [, key [ASC | DESC] ...]]
   [LIMIT nonnegative_integer [OFFSET integer]] [;]
 ```
@@ -226,7 +226,8 @@ FROM Track GROUP BY AlbumId ORDER BY duration DESC, AlbumId LIMIT 10;
 
 Group by up to eight BINARY columns or their one-based output positions.
 Every selected column outside an aggregate must be a group key. Order groups
-by a projected key, output name or position. Pagination applies to groups.
+by a group key, aggregate, output name or position. The ordering key can
+stay outside the result. Pagination applies to groups.
 NULL keys form one group. An empty input produces no groups.
 
 `count(column)` skips NULLs. `min` and `max` compare non-NULL values in BINARY
@@ -243,8 +244,15 @@ rules apply as for SELECT DISTINCT.
 
 Grouped queries and aggregates other than a lone `count(*)` or `count(1)`
 use the sort limits above for input and output separately, with up to 64
-explicit outputs. HAVING and forced indexes on these buffered
-aggregates are unsupported.
+explicit outputs. Extra ordering and filter fields count toward the buffer
+limits. A single HAVING condition can compare a count, sum or average
+with a signed integer or integer parameter. It runs before ordering and
+pagination. Forced indexes on these buffered aggregates are unsupported.
+
+```sql
+SELECT ArtistId, count(*) AS albums FROM Album
+GROUP BY ArtistId HAVING count(*) >= 10 ORDER BY albums DESC, ArtistId;
+```
 
 ### Tables and filters
 
