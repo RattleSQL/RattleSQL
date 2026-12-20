@@ -10,12 +10,10 @@ disposable files until locking, atomicity, durability and recovery have independ
 
 ## Now
 
-**M2 is active.** Deliver a dependable read-only v0.1 CLI. The [M1 proof and replay](docs/varint.md)
-are live in the [counterexample lab](https://rattlesql.dev/#proof).
-The checked CLI matches SQLite across [the public corpus](docs/corpus.md).
-**Next action.** Compare the staged v0.1.0 draft for 9c7680b with the local package and publish after checks.
-Main has [projection, a memory study and checked overflow arithmetic](docs/measurements.md).
-After publishing, start M4 with on-disk index rows on a 512-byte fixture. Compare with ordered SQLite results.
+**M4 is active.** Add measured index access. [v0.1.0](https://github.com/RattleSQL/RattleSQL/releases/tag/v0.1.0)
+ships the checked read-only CLI. Main includes projected overflow reads and compact cycle checks.
+**Next action.** Compare physical index rows with SQLite in tests/test_index.py and `make corpus`.
+Then compare a covering secondary index with a forced table scan for equality and range predicates.
 
 ## Start from zero
 
@@ -33,31 +31,16 @@ After publishing, start M4 with on-disk index rows on a 512-byte fixture. Compar
 
 ## Milestones
 
-The direction includes a reader, a writer and language bindings. M1 and the read-only first release come
-first. The sequence after v0.1, the binding languages and the acceptance details are working proposals.
+The direction includes a reader, a writer and language bindings. The sequence after v0.1, the binding
+languages and the acceptance details are working proposals.
 
 - [x] M0. Read real SQLite files and check storage primitives. [Evidence](docs/measurements.md)
 
 - [x] M1. Check the complete varint decoder and replay two failures. [Proof and demo](docs/varint.md)
 
-- [ ] M2. Ship v0.1 as a dependable read-only CLI for common SQLite snapshots.
-  - Start with real, redistributable examples. Pick a small application database and a larger public dataset.
-    Pin their sources or generators. Record licensing, snapshot preparation and representative user queries.
-  - Run schema discovery, raw inspection, projection, counts, point queries, ranges and ordered limits on both.
-    Use results to prioritize common schema gaps such as quoted identifiers, constraints or type declarations.
-    Never ignore syntax that changes column meaning. Prefer clear rejection when faithful execution is missing.
-  - Match SQLite on the published query corpus, including NULLs, BLOBs, Unicode and large signed integers.
-    Keep unsupported cases visible. Test truncated pages, missing tables, sidecars and partial-output errors.
-  - Document the supported file modes, SQL subset, JSON encoding, stderr, exit status and snapshot recipe.
-    Demonstrate that reads leave input files untouched. Test a clean install and the documented commands.
-  - Exit when the supported corpus, `make verify mutation`, scale checks and the demo pass on the release
-    candidate. Publish reproducible results and known limitations. Keep the release scope read-only.
+- [x] M2. Ship the v0.1.0 read-only CLI for SQLite snapshots. [Release and evidence](docs/release.md)
 
-- [ ] M3. Reduce unnecessary page reads and make resource use predictable.
-  - Start with [Turso's overflow fixtures](tests/test_turso.py). Avoid fetching unselected overflow values.
-    Measure projected and full reads with identical answers for the selected columns.
-  - Measure peak memory for long scans, deep trees and oversized records. Account for the visited-page set.
-    Retain corruption detection when trading memory for work. Record remaining limits.
+- [x] M3. Project overflow fields and compact cycle checks. [I/O and memory](docs/measurements.md)
 
 - [ ] M4. Extend access paths where real workloads need them.
   - Compare scans with secondary-index equality and range access on the same snapshots.

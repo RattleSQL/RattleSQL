@@ -35,7 +35,7 @@
         <p>RattleSQL is written in <a href="https://github.com/anthropics/rattle">Rattle</a>, Anthropic’s language for formal verification. Today it reads SQLite files. We’re building toward an embedded database with verified storage, recoverable writes and language drivers.</p>
         <div class="actions">
           <a class="button" href="#proof">Break the decoder</a>
-          <a href="https://github.com/RattleSQL/RattleSQL">View source <span aria-hidden="true">↗</span></a>
+          <a href="https://github.com/RattleSQL/RattleSQL/releases/tag/v0.1.0">Get v0.1.0 <span aria-hidden="true">↗</span></a>
         </div>
       </div>
       <img class="planet" src="saturn.webp" width="1080" height="1080" fetchpriority="high" alt="A stack of database disks forms Saturn, with Titan in orbit.">
@@ -69,7 +69,7 @@
         </fieldset>
         <div id="run">
           <h3>Run it locally</h3>
-          <p>Use x86-64 Linux with AVX2 and <a href="https://github.com/RattleSQL/RattleSQL/blob/main/CONTRIBUTING.md">these prerequisites</a>. The engine is experimental and read-only. The demo uses a disposable database.</p>
+          <p><a href="https://github.com/RattleSQL/RattleSQL/releases/tag/v0.1.0">Download the CLI</a> for x86-64 Linux with AVX2, or build the demo from source. Use only <a href="https://github.com/RattleSQL/RattleSQL/blob/v0.1.0/docs/cli.md">closed snapshots</a>. The reader is experimental.</p>
         </div>
         <pre class="install"><code>git clone https://github.com/RattleSQL/RattleSQL
 cd RattleSQL
@@ -111,6 +111,41 @@ WHERE id = -129</pre>
       </div>
     </section>
     <script src="lab.js" defer></script>
+    <section class="paper" id="reads" aria-labelledby="reads-title">
+      <div class="spread wrap">
+        <div>
+          <p class="label">03 / File reads · On main after v0.1</p>
+          <h2 id="reads-title">Skip a 4 MiB BLOB.</h2>
+          <p>One row holds a title, a large BLOB and a final text field. Pick a column to see how much of the file RattleSQL reads.</p>
+          <p>The title fits on the first table page. The last field requires a trip through the overflow chain. Each step costs a four-byte link.</p>
+          <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/measurements.md#skipping-a-4-mib-blob">Reproduce the trace <span aria-hidden="true">↗</span></a>
+        </div>
+        <div class="trace">
+          <div class="choices" role="group" aria-label="Select fields">
+            <button type="button" data-field="all" aria-pressed="true">Full row</button>
+            <button type="button" data-field="title" aria-pressed="false">Title</button>
+            <button type="button" data-field="tail" aria-pressed="false">Tail</button>
+          </div>
+          <code>SELECT <b id="field">*</b> FROM events</code>
+          <div id="readout" data-mode="all" aria-live="polite" aria-atomic="true">
+            <output id="readbytes">4,206,692</output> bytes read
+            <svg viewBox="0 0 512 128" aria-hidden="true" focusable="false">
+              <defs>
+                <pattern id="pages" width="8" height="8" patternUnits="userSpaceOnUse">
+                  <rect x="1" y="1" width="6" height="6" rx="1"/>
+                  <circle cx="4" cy="4" r="1.6"/>
+                </pattern>
+              </defs>
+              <rect width="512" height="128" fill="url(#pages)"/>
+            </svg>
+            <small id="via">1,024 intermediate pages · read in full</small>
+            <p id="cost">100-byte header + 1,027 full pages</p>
+          </div>
+          <small>Recorded with Linux strace · 4 KiB pages · includes schema</small>
+        </div>
+      </div>
+    </section>
+    <script src="reads.js" defer></script>
   </main>
   <footer class="wrap">
     <span>RattleSQL is an independent project.</span>

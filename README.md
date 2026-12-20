@@ -14,6 +14,12 @@ to prove specific properties of the file reader. [Break the decoder in your brow
 
 ## Try it
 
+[**Download v0.1.0 for Linux x86-64 with AVX2**](https://github.com/RattleSQL/RattleSQL/releases/tag/v0.1.0)
+or [verify the archive](docs/release.md). The checked executable runs without
+SQLite or Python. The [CLI guide](docs/cli.md) explains how to prepare a snapshot.
+
+### Build the demo from source
+
 On Linux x86-64 with AVX2, Bash, Make, curl, GNU coreutils, tar and Python 3.10+ with SQLite installed, run
 
 ```sh
@@ -88,7 +94,7 @@ On main, `SELECT title` next to a 4 MiB BLOB needed **8,292 bytes** from
 the file. Reading a field *after* the BLOB needed **16,484 bytes**. Each
 intermediate overflow page contributed just its four-byte link. The full
 row took 4,206,692 bytes. These are file reads on one fixture, including
-the header and schema. [Reproduce the trace and peak memory measurements](docs/measurements.md#skipping-a-4-mib-blob).
+the header and schema. [Explore the trace](https://rattlesql.dev/#reads) or [reproduce the trace and peak memory measurements](docs/measurements.md#skipping-a-4-mib-blob).
 
 ## What the checker knows
 
@@ -144,9 +150,8 @@ Use `--scan` to inspect stored records when the schema syntax exceeds the
 
 ## Where this goes
 
-The [roadmap](PLAN.md) starts with a dependable read-only CLI. The next steps
-include narrower reads, index traversal, an embeddable API, a writer and
-crash recovery. A future driver should be able to commit a transaction in
+The [roadmap](PLAN.md) goes from a read-only CLI through index traversal,
+an embeddable API, a writer and crash recovery. A future driver should be able to commit a transaction in
 RattleSQL and open the same file in SQLite. Python and JavaScript are the
 first proposed bindings.
 
