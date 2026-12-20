@@ -21,6 +21,8 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   COUNT on an empty table with an inner SELECT that returns no rows. Preserve logical comparison
   rules before remapping slots. Count only tokenized placeholders in the inner SELECT. Combine
   nested windows only when no outer filter or count changes which rows reach the limit.
+  Propagate Flow::Done through both B-trees and repeated probes after counting the last delivered row.
+  Reserve errors for failures and cancellation. Test the final callback and statistics in `make bindings-test verify`.
 - Skip stored CHECK expressions only inside balanced parentheses. Respect quoted delimiters and comments.
   Never skip a trailing clause that can change field layout, such as a generated column.
 - Parse placeholders as tokens, never by string replacement. Keep the signed limits and the exact bind

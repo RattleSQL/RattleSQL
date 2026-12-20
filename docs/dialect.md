@@ -148,11 +148,13 @@ These requests are separate from the original 16. Page counts exclude the schema
 | Request | Rows | Data page visits | Records decoded |
 | --- | ---: | ---: | ---: |
 | Five [large albums](cli.md#reading-a-query-result-on-main) after the first | 5 | 58 | 3,503 |
-| First four titles starting with B among the first 100 tracks | 4 | 3 | 100 |
+| First four titles starting with B among the first 100 tracks | 4 | 2 | 31 |
 | Four tracks after skipping ten inside and three outside | 4 | 2 | 17 |
 
-The nested page combines both offsets. The filtered request returns IDs 2, 12, 18 and 31
-but still reads all 100 inner rows.
+The nested page combines both offsets. The filtered request stops at its fourth match
+after reading IDs 1 through 31. It returns IDs 2, 12, 18 and 31. The
+[previous reader](https://github.com/RattleSQL/RattleSQL/commit/484780c) decoded all
+100 inner rows and visited three pages. Grouping still needs the entire input.
 
 ## Issue tracking and airport searches
 

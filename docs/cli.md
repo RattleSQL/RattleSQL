@@ -230,7 +230,9 @@ SELECT AlbumId, tracks FROM sizes WHERE tracks >= 20 LIMIT 5 OFFSET 1;
 The inner query finishes grouping, ordering and pagination before the outer
 filter sees a row. The example skips the first qualifying album and returns the
 next five. A plain outer projection combines both page ranges without collecting
-another copy. See [measured requests](dialect.md#filtering-a-query-result).
+another copy. A streaming scan stops as soon as the outer LIMIT is satisfied.
+Sorting, grouping, join inputs and membership sets can still require a full scan.
+See [measured requests](dialect.md#filtering-a-query-result).
 
 Use up to 64 fields on each side and distinct names for inner results.
 The inner query preserves the spelling of a column reference. For example,

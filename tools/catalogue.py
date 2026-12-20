@@ -112,7 +112,7 @@ DERIVED = [
      "GROUP BY AlbumId ORDER BY AlbumId) SELECT AlbumId,tracks FROM sizes WHERE tracks>=? LIMIT ? OFFSET ?",
      [20, 5, 1], (5, 58, 3503)),
     ("early titles", "SELECT TrackId,Name FROM (SELECT TrackId,Name FROM Track ORDER BY TrackId LIMIT ?) q "
-     "WHERE q.Name LIKE ? LIMIT ?", [100, "B%", 4], (4, 3, 100)),
+     "WHERE q.Name LIKE ? LIMIT ?", [100, "B%", 4], (4, 2, 31)),
     ("nested page", "SELECT * FROM (SELECT TrackId,Name FROM Track ORDER BY TrackId LIMIT ? OFFSET ?) q "
      "LIMIT ? OFFSET ?", [100, 10, 4, 3], (4, 2, 17)),
 ]

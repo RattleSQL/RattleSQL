@@ -15,9 +15,9 @@ The CLI, C library, Python and Node remain read-only. Keep the M8 ABI under test
 The pathless [writer](writer/README.md) and [SQL recovery demo](docs/transactions.md#one-query-two-answers)
 share a parser. Only disposable tests can persist a transaction.
 
-**Next action.** Stop a streaming inner query when the outer filter reaches LIMIT.
-Use an explicit completion signal in `src/lib.rt` and the tree visitors. Preserve callback errors and page counters.
-Check the first four B titles in `make catalogue`, repeated probes, groups and joins. Run `make verify bindings-test`.
+**Next action.** Extend WHERE with GLOB, constant CAST AS INTEGER and boolean bounds.
+Check the pinned Turso helper and examples. Test UTF-8 ranges, embedded NUL, pattern work limits and large
+integer conversions. Run `make test matrix verify bindings-test dialect` and inspect newly matched cases.
 
 Run `make test matrix dialect` for reads. [The 358 reads](docs/dialect.md) compare one closed
 snapshot with SQLite. For new matches run `make dialect-record` and review the named changes.
@@ -153,6 +153,7 @@ languages and the acceptance details are working proposals.
   - Five pinned [offset joins](docs/dialect.md#join-checks) and 1,600 generated joins match SQLite.
   - Constant CASE, COALESCE and IFNULL support lazy evaluation. Check `tests/test_constants.py`.
   - [Derived results](docs/dialect.md#filtering-a-query-result) support an outer filter, LIMIT and OFFSET.
+    On Chinook the first four B titles take 31 decoded rows instead of 100 with a full inner scan.
   - Extend scalar expressions, derived tables and join conditions. Compare NULL semantics and query plans.
     Keep the 358 cases fixed. Add multi-table Chinook requests separately. Measure reads and memory.
 

@@ -335,6 +335,33 @@ class JoinTests(DatabaseCase):
             for tail in ("LIMIT 0", "LIMIT 2", "LIMIT 1 OFFSET 1", "LIMIT 2,3", "LIMIT 9 OFFSET 9223372036854775807"):
                 self.compare(f"SELECT * FROM ({inner}) {tail}", f"WITH q AS ({inner}) SELECT count(*) FROM q {tail}")
 
+    def test_filtered_page_stops_after_last_match(self):
+        self.create("""CREATE TABLE t(id INTEGER PRIMARY KEY,k INTEGER,pad TEXT);
+                       CREATE INDEX by_k ON t(k);
+                       CREATE TABLE w(id INTEGER PRIMARY KEY,k INTEGER) WITHOUT ROWID;
+                       WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<1200)
+                       INSERT INTO t SELECT i,i,printf('%0150d',i) FROM n;
+                       INSERT INTO w SELECT id,k FROM t;""", 512)
+        for source, expected in (
+            ("t ORDER BY id", [5]),
+            ("w ORDER BY id", [5]),
+            ("t WHERE id IN (1,2,3,4,5,6,7,8,9,10) ORDER BY id", [5]),
+            ("t INDEXED BY by_k WHERE k>=1 ORDER BY k", [5]),
+            ("t INDEXED BY by_k WHERE k IN (1,2,3,4,5,6,7,8,9,10) ORDER BY k", [5]),
+            ("t WHERE id IN (SELECT k FROM t) ORDER BY id", [1200, 5]),
+        ):
+            sql = f"SELECT q.id FROM (SELECT id,k FROM {source}) q WHERE q.k>=3 LIMIT 2 OFFSET 1"
+            self.compare(sql)
+            run = subprocess.run([BINARY, self.file, "--stats", sql], capture_output=True,
+                                 text=True, check=True, timeout=10)
+            self.assertEqual(run.stdout, "[4]\n[5]\n")
+            self.assertEqual([int(line.split("records_decoded=")[1])
+                              for line in run.stderr.splitlines()[1:]], expected)
+        # The join would exceed the candidate pair budget if it kept
+        # producing rows after satisfying the outer page.
+        self.compare("SELECT * FROM (SELECT a.id AS i,b.id AS j FROM t a CROSS JOIN t b) q "
+                     "WHERE q.i=1 LIMIT 2 OFFSET 1")
+
     def test_derived_rejections(self):
         for sql in ("SELECT * FROM (SELECT id FROM a;)",
                     "SELECT * FROM (SELECT title FROM a) q WHERE a.title='b'",

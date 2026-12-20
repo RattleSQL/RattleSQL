@@ -131,7 +131,7 @@ impl Database {
 }
 
 impl Statement<'_> {
-    fn rows<F: FnMut(Row) -> Check<()>>(&self, progress: Option<Progress<'_>>, emit: F) -> Check<Stats> {
+    fn rows<F: FnMut(Row) -> Check<tree::Flow>>(&self, progress: Option<Progress<'_>>, emit: F) -> Check<Stats> {
         let plan = &self.plan;
         if let Some(subquery) = &plan.membership {
             return subquery.scan(&self.db.db, plan, progress, emit);
@@ -139,7 +139,7 @@ impl Statement<'_> {
         if let Some(join) = &plan.join {
             return join.scan(&self.db.db, plan, progress, emit);
         }
-        tree::scan(&self.db.db, plan.root, &plan.bounds, progress, emit)
+        tree::scan_until(&self.db.db, plan.root, &plan.bounds, progress, 0, emit)
     }
 
     pub fn column_names(&self) -> &[String] {
@@ -156,7 +156,9 @@ impl Statement<'_> {
     pub fn execute_with_progress<'a, F: FnMut(&[Cell<'_>]) -> Check<()>>(
         &'a self, progress: Option<Progress<'a>>, mut emit: F,
     ) -> Check<Stats> {
-        let Some(outer) = &self.outer else { return self.execute_inner(progress, emit); };
+        let Some(outer) = &self.outer else {
+            return self.execute_inner(progress, |row| { emit(row)?; Ok(tree::Flow::More) });
+        };
         if outer.take == 0 {
             if let Some(p) = &progress {
                 if p.every == 0 { return Err("expected a positive progress interval"); }
@@ -166,14 +168,13 @@ impl Statement<'_> {
         let mut skip = outer.skip;
         let mut rows = 0usize;
         let mut stats = self.execute_inner(progress, |row| {
-            if rows == outer.take { return Ok(()); }
             if let Some((slot, test)) = &outer.filter {
-                if !test.accepts_cell(row.get(*slot).ok_or("missing subquery output")?)? { return Ok(()); }
+                if !test.accepts_cell(row.get(*slot).ok_or("missing subquery output")?)? { return Ok(tree::Flow::More); }
             }
-            if skip != 0 { skip -= 1; return Ok(()); }
+            if skip != 0 { skip -= 1; return Ok(tree::Flow::More); }
             if !outer.count { emit(&outer.project(row, &mut Vec::new())?)?; }
             rows = rows.checked_add(1).ok_or("subquery count overflow")?;
-            Ok(())
+            Ok(if rows == outer.take { tree::Flow::Done } else { tree::Flow::More })
         })?;
         // Count emitted rows, including the single row of an inner COUNT on
         // empty input. Scan statistics can count a different set of records.
@@ -186,7 +187,7 @@ impl Statement<'_> {
         Ok(stats)
     }
 
-    fn execute_inner<'a, F: FnMut(&[Cell<'_>]) -> Check<()>>(
+    fn execute_inner<'a, F: FnMut(&[Cell<'_>]) -> Check<tree::Flow>>(
         &'a self, progress: Option<Progress<'a>>, mut emit: F,
     ) -> Check<Stats> {
         let plan = &self.plan;
@@ -206,7 +207,8 @@ impl Statement<'_> {
         if let Some(groups) = &plan.groups {
             let mut input = sort::Buffer::new();
             let mut stats = self.rows(progress, |row| {
-                input.push(row, plan.real.len())
+                input.push(row, plan.real.len())?;
+                Ok(tree::Flow::More)
             })?;
             stats.matched = 0;
             if groups.order.take == 0 { return Ok(stats); }
@@ -223,23 +225,26 @@ impl Statement<'_> {
                 // Hidden group keys and aggregates follow the visible fields.
                 let fields = &result.rows[sorted[i]].fields;
                 for field in &fields[..plan.column_names.len()] { cells.push(field.cell()); }
-                emit(&cells)?;
+                let flow = emit(&cells)?;
                 stats.matched += 1;
+                if matches!(flow, tree::Flow::Done) { break; }
             }
             return Ok(stats);
         }
         if let Some(order) = &plan.sort {
             let mut buffer = sort::Buffer::new();
             let mut stats = self.rows(progress, |row| {
-                buffer.push(row, plan.real.len())
+                buffer.push(row, plan.real.len())?;
+                Ok(tree::Flow::More)
             })?;
             let unique = if order.distinct { &plan.slots[..] } else { &[][..] };
             let sorted = buffer.positions(&order.keys, &plan.real, unique);
             stats.matched = 0;
             for i in order.skip..sorted.len() {
                 if stats.matched == order.take { break; }
-                emit(&sql::project(plan, &buffer.rows[sorted[i]], &mut Vec::new())?)?;
+                let flow = emit(&sql::project(plan, &buffer.rows[sorted[i]], &mut Vec::new())?)?;
                 stats.matched += 1;
+                if matches!(flow, tree::Flow::Done) { break; }
             }
             return Ok(stats);
         }

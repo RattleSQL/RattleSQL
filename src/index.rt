@@ -94,7 +94,7 @@ impl<'a> Page<'a> {
     }
 }
 
-pub fn visit<F: FnMut(Row) -> Check<()>>(
+pub fn visit<F: FnMut(Row) -> Check<crate::tree::Flow>>(
     scan: &mut Scan<'_, '_>, n: u32, depth: usize, emit: &mut F,
 ) -> Check<()> {
     if depth > 32 { return Err("index too deep"); }
@@ -109,10 +109,10 @@ pub fn visit<F: FnMut(Row) -> Check<()>>(
     // A page with k qualifying entries still has k+1 candidate children.
     // In particular a missing separator can lead to a nonempty leaf.
     for step in 0..=stop - first {
-        if scan.matched == b.limit { break; }
+        if scan.finished() { break; }
         let child = if b.desc { stop - step } else { first + step };
         if p.inner { visit(scan, p.child(child)?, depth + 1, emit)?; }
-        if step == stop - first || scan.matched == b.limit { break; }
+        if step == stop - first || scan.finished() { break; }
         if b.count_only && b.program.is_empty() && (b.secondary() || b.filter.is_none()) {
             scan.matched += 1;
         } else {

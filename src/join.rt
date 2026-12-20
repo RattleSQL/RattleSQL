@@ -103,7 +103,7 @@ impl Join {
         Ok((buffer, stats))
     }
 
-    pub fn scan<F: FnMut(Row) -> Check<()>>(&self, db: &Snapshot, plan: &Plan,
+    pub fn scan<F: FnMut(Row) -> Check<tree::Flow>>(&self, db: &Snapshot, plan: &Plan,
             mut progress: Option<Progress<'_>>, mut emit: F) -> Check<Stats> {
         let first = match &mut progress {
             Some(p) => Some(Progress { every: p.every, callback: &mut *p.callback }),
@@ -130,9 +130,9 @@ impl Join {
             let row = Row { id: 0, fields };
             if !b.accepts(&row)? { return Ok(false); }
             if skip > 0 { skip -= 1; return Ok(false); }
-            if !b.count_only { emit(row)?; }
+            let done = !b.count_only && matches!(emit(row)?, tree::Flow::Done);
             matches += 1;
-            Ok(matches == b.limit)
+            Ok(done || matches == b.limit)
         };
         match self.keys {
             Keys::Offset { left: adjust_left, subtract, amount } => {
@@ -273,7 +273,7 @@ pub struct Membership {
 }
 
 impl Membership {
-    pub fn scan<F: FnMut(Row) -> Check<()>>(&self, db: &Snapshot, plan: &Plan,
+    pub fn scan<F: FnMut(Row) -> Check<tree::Flow>>(&self, db: &Snapshot, plan: &Plan,
             mut progress: Option<Progress<'_>>, emit: F) -> Check<Stats> {
         let first = match &mut progress {
             Some(p) => Some(Progress { every: p.every, callback: &mut *p.callback }),
@@ -334,7 +334,7 @@ impl Membership {
         probe.desc = b.desc;
         probe.offset = b.offset;
         probe.limit = b.limit;
-        let second = tree::scan_after(db, plan.root, &probe, progress, stats.pages_visited, emit)?;
+        let second = tree::scan_until(db, plan.root, &probe, progress, stats.pages_visited, emit)?;
         stats.second = Some((second.root, second.pages_visited, second.records_decoded));
         stats.matched = second.matched;
         Ok(stats)

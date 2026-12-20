@@ -61,6 +61,24 @@ class Progress(unittest.TestCase):
             self.assertTrue(visit(source, f"SELECT * FROM ({inner}) LIMIT 0", self.fail,
                                   on_progress=self.fail, every=1))
 
+    def test_filtered_limit_finishes_without_cancelling(self):
+        for visit, source in [(rattlesql.visit, self.path), (rattlesql.visit_image, self.image)]:
+            sql = "SELECT id FROM (SELECT id FROM samples ORDER BY id) WHERE id>=2 LIMIT 2 OFFSET 1"
+            expected = []
+            rows = []
+            self.assertTrue(visit(source, "SELECT id FROM samples WHERE id<=4", rows.append,
+                                  on_progress=expected.append, every=1))
+            events = []
+            page = []
+            self.assertTrue(visit(source, sql, page.append, on_progress=events.append, every=1))
+            self.assertEqual((page, events), ([(3,), (4,)], expected))
+            self.assertFalse(visit(source, sql, lambda row: False))
+            def fail(row):
+                if row == (4,):
+                    raise ValueError("last match")
+            with self.assertRaisesRegex(ValueError, "last match"):
+                visit(source, sql, fail)
+
     def test_join_progress_spans_both_trees(self):
         # The first side seeks one row. Visit numbering continues across the
         # root pages, although they belong to two scans of the same table.

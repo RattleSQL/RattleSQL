@@ -7,6 +7,10 @@ use crate::filter::{Step, Test, qualifies};
 use crate::format::{be16, be32, varint};
 use crate::record::{Row, Value, record};
 
+// Completing a derived page is successful. Keep it distinct from a
+// public callback error or a progress cancellation and return all work.
+pub enum Flow { More, Done }
+
 pub enum Access {
     Table,
     Index,    // physical inspection or a WITHOUT ROWID primary tree
@@ -71,6 +75,7 @@ pub struct Scan<'a, 'p> {
     prior: usize,
     pub bounds: &'a Bounds,
     pub matched: usize,
+    stopped: bool,
     pub decoded: usize,
     previous: Option<i64>,
     skip: usize,
@@ -81,7 +86,9 @@ pub struct Scan<'a, 'p> {
 impl Scan<'_, '_> {
     pub fn usable(&self) -> usize { self.db.header.usable }
 
-    pub fn accept<F: FnMut(Row) -> Check<()>>(&mut self, row: Row, emit: &mut F) -> Check<()> {
+    pub fn finished(&self) -> bool { self.stopped || self.matched == self.bounds.limit }
+
+    pub fn accept<F: FnMut(Row) -> Check<Flow>>(&mut self, row: Row, emit: &mut F) -> Check<()> {
         let b = self.bounds;
         if matches!(b.access, Access::KeyScan) && !matches!(&row.fields[..], [_, Value::Integer(_)]) {
             return Err("invalid covering entry");
@@ -96,7 +103,7 @@ impl Scan<'_, '_> {
             let row = self.seek(root, *id)?;
             self.table_visits += self.visited - before;
             if !b.accepts(&row)? { return Err("index key mismatch"); }
-            emit(row)?;
+            self.stopped = matches!(emit(row)?, Flow::Done);
             self.matched += 1;
             return Ok(());
         }
@@ -107,7 +114,7 @@ impl Scan<'_, '_> {
             self.skip -= 1;
             return Ok(());
         }
-        if !b.count_only { emit(row)?; }
+        if !b.count_only { self.stopped = matches!(emit(row)?, Flow::Done); }
         self.matched += 1;
         Ok(())
     }
@@ -297,7 +304,7 @@ impl TablePage {
     }
 }
 
-fn visit<F: FnMut(Row) -> Check<()>>(
+fn visit<F: FnMut(Row) -> Check<Flow>>(
     scan: &mut Scan<'_, '_>, n: u32, depth: usize, emit: &mut F,
 ) -> Check<()> {
     if depth > 32 { return Err("table too deep"); }
@@ -323,7 +330,7 @@ fn visit<F: FnMut(Row) -> Check<()>>(
         return Ok(());
     }
     for j in first..stop {
-        if scan.matched == b.limit { break; }
+        if scan.finished() { break; }
         let i = if b.desc { stop - 1 - (j - first) } else { j };
         if inner {
             visit(scan, page.child(i)?, depth + 1, emit)?;
@@ -354,6 +361,12 @@ pub fn scan<'a, F: FnMut(Row) -> Check<()>>(
 pub fn scan_after<'a, F: FnMut(Row) -> Check<()>>(
     db: &'a Snapshot, root: u32, bounds: &'a Bounds, progress: Option<Progress<'_>>, prior: usize, mut emit: F,
 ) -> Check<Stats> {
+    scan_until(db, root, bounds, progress, prior, |row| { emit(row)?; Ok(Flow::More) })
+}
+
+pub fn scan_until<'a, F: FnMut(Row) -> Check<Flow>>(
+    db: &'a Snapshot, root: u32, bounds: &'a Bounds, progress: Option<Progress<'_>>, prior: usize, mut emit: F,
+) -> Check<Stats> {
     if db.header.encoding != 1 { return Err("need UTF-8 text encoding"); }
     if let Some(p) = &progress {
         if p.every == 0 { return Err("expected a positive progress interval"); }
@@ -370,7 +383,7 @@ pub fn scan_after<'a, F: FnMut(Row) -> Check<()>>(
 // restart on a page seen by the previous probe, including the same table
 // leaf. Give each traversal a fresh cursor and visited set. Carry only the
 // remaining pagination, progress interval and accumulated work across keys.
-fn points<F: FnMut(Row) -> Check<()>>(db: &Snapshot, root: u32, b: &Bounds, items: &[Value],
+fn points<F: FnMut(Row) -> Check<Flow>>(db: &Snapshot, root: u32, b: &Bounds, items: &[Value],
         mut progress: Option<Progress<'_>>, prior: usize, emit: &mut F) -> Check<Stats> {
     let mut order = Vec::new();
     for i in 0..items.len() {
@@ -411,7 +424,7 @@ fn points<F: FnMut(Row) -> Check<()>>(db: &Snapshot, root: u32, b: &Bounds, item
             Some(p) => Some(Progress { every: p.every, callback: &mut *p.callback }),
             None => None,
         };
-        let (stats, left) = single(db, root, &probe, callback, visited, emit)?;
+        let (stats, left, stopped) = single(db, root, &probe, callback, visited, emit)?;
         probe.offset = left;
         probe.limit -= stats.matched;
         total.matched += stats.matched;
@@ -422,14 +435,15 @@ fn points<F: FnMut(Row) -> Check<()>>(db: &Snapshot, root: u32, b: &Bounds, item
             if let Some((_, p, r)) = &mut total.second { *p += pages; *r += decoded; }
             visited += pages;
         }
+        if stopped { break; }
     }
     Ok(total)
 }
 
-fn single<'a, F: FnMut(Row) -> Check<()>>(
+fn single<'a, F: FnMut(Row) -> Check<Flow>>(
     db: &'a Snapshot, root: u32, bounds: &'a Bounds, progress: Option<Progress<'_>>, prior: usize, emit: &mut F,
-) -> Check<(Stats, usize)> {
-    let mut s = Scan { db, progress, prior, seen: BTreeMap::new(), visited: 0, bounds, matched: 0,
+) -> Check<(Stats, usize, bool)> {
+    let mut s = Scan { db, progress, prior, seen: BTreeMap::new(), visited: 0, bounds, matched: 0, stopped: false,
                        decoded: 0, previous: None, skip: bounds.offset, path: Vec::new(), table_visits: 0 };
     if bounds.limit != 0 && bounds.low <= bounds.high {
         if !bounds.table() { crate::index::visit(&mut s, root, 0, emit)?; }
@@ -440,5 +454,5 @@ fn single<'a, F: FnMut(Row) -> Check<()>>(
         s.decoded -= s.matched;
         Some((table, s.table_visits, s.matched))
     } else { None };
-    Ok((Stats { root, pages_visited: s.visited - s.table_visits, records_decoded: s.decoded, second, matched: s.matched }, s.skip))
+    Ok((Stats { root, pages_visited: s.visited - s.table_visits, records_decoded: s.decoded, second, matched: s.matched }, s.skip, s.stopped))
 }
