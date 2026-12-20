@@ -11,6 +11,8 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   slices beyond the callback or turn cancellation into success. Return traversal statistics to the caller.
   For new modules keep the crate split in [Bazel](../BUILD.bazel) and [the fast build](../tools/build) aligned.
 - Record projected names from the logical schema before remapping slots for an index or WITHOUT ROWID.
+  Validate every qualifier against the visible table alias. An AS label can change ORDER BY resolution,
+  but a qualified key must always refer to a source column. Check both cases against SQLite.
   Keep the original COUNT expression spelling. Use [column tests](../bindings/test_columns.py)
   and `make bindings-corpus` to compare names even when a statement emits no rows.
 - Skip stored CHECK expressions only inside balanced parentheses. Respect quoted delimiters and comments.

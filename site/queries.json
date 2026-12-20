@@ -5,7 +5,14 @@
       "queries": 52,
       "matches": {
         "select-limit-0": 73,
+        "select-doubly-qualified": 79,
         "realify": 121,
+        "table-star": 149,
+        "select_with_quoting": 163,
+        "select_with_quoting_2": 170,
+        "select-rowid": 177,
+        "select-rowid-2": 184,
+        "seekrowid": 191,
         "limit-complex-exprs-limit-const-1": 461
       }
     },

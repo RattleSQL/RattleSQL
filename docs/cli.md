@@ -107,7 +107,7 @@ ASCII case. Names allow double quotes, backticks and square brackets. Double
 an embedded quote or backtick. UTF-8 identifiers are supported.
 
 ```text
-SELECT ( * | count(*) | count(1) | column [, column ...] ) FROM table [INDEXED BY name | NOT INDEXED]
+SELECT ( * | count(*) | count(1) | column [, column ...] ) FROM table [AS alias] [INDEXED BY name | NOT INDEXED]
   [WHERE key = n | WHERE key BETWEEN a AND b]
   [ORDER BY key [ASC | DESC]]
   [LIMIT nonnegative_integer [OFFSET integer]] [;]
@@ -118,6 +118,12 @@ A declared name shadows the corresponding built-in. Use signed 64-bit
 decimal integers. BETWEEN includes both bounds. ORDER BY controls traversal
 direction. Specify it when order matters. LIMIT applies to output rows,
 so `SELECT count(*) FROM t LIMIT 1` still counts the whole table.
+
+On main, qualify columns with a table or its alias, as in
+`SELECT t.TrackId AS id, t.Name AS title FROM Track t WHERE t.AlbumId = 1 ORDER BY id`.
+The alias hides the table name. Use `t.*` for all its columns. An explicit result name
+can supply an ORDER BY key when the original column supports that order. Quoted names
+keep embedded dots. Only the `main` database is available.
 
 On main, `LIMIT 10 OFFSET 20` returns up to ten rows after the first twenty matches.
 `LIMIT 20, 10` means the same thing. Supply parameters in the order written. A negative

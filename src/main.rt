@@ -40,8 +40,9 @@ Keep the path stable. Files with multiple hard links are refused.
   rattlesql FILE --index NAME       Read a physical index or WITHOUT ROWID table
   rattlesql FILE [--stats] 'SELECT ...' [N ...]
 
-SELECT * | count(*) | count(1) | columns FROM table [INDEXED BY name | NOT INDEXED]
+SELECT * | count(*) | count(1) | columns FROM table [AS alias] [INDEXED BY name | NOT INDEXED]
   [WHERE key = n | key BETWEEN a AND b] [ORDER BY key [ASC | DESC]] [LIMIT n [OFFSET m]]
+Qualify columns with the table or its alias. Use AS for result names.
 Order by rowid, oid, _rowid_ or an INTEGER PRIMARY KEY alias.
 WHERE also accepts INTEGER and untyped columns. A covering index can order by
 the filtered key with an optional rowid tie breaker. WITHOUT ROWID tables

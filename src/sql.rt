@@ -48,6 +48,71 @@ fn resolve(table: &Table, name: &str) -> Check<usize> {
     Err("unknown column")
 }
 
+// Keep a quoted dot inside an identifier. Resolve the qualifier only once
+// FROM has established the source spelling visible to the rest of the query.
+struct Reference {
+    owner: Option<String>,
+    column: Option<String>, // None is a projection wildcard
+}
+
+fn reference(t: &mut Tokens<'_>, star: bool) -> Check<Reference> {
+    if star && t.eat("*") { return Ok(Reference { owner: None, column: None }); }
+    let first = t.name()?;
+    if !t.eat(".") { return Ok(Reference { owner: None, column: Some(first) }); }
+    if star && t.eat("*") { return Ok(Reference { owner: Some(first), column: None }); }
+    let second = t.name()?;
+    if !t.eat(".") { return Ok(Reference { owner: Some(first), column: Some(second) }); }
+    if !first.eq_ignore_ascii_case("main") { return Err("unknown database"); }
+    Ok(Reference { owner: Some(second), column: Some(t.name()?) })
+}
+
+fn validate_owner(field: &Reference, visible: &str) -> Check<()> {
+    if let Some(name) = &field.owner {
+        if !name.eq_ignore_ascii_case(visible) { return Err("unknown column qualifier"); }
+    }
+    Ok(())
+}
+
+fn alias(t: &mut Tokens<'_>, implicit: bool) -> Check<Option<String>> {
+    let explicit = t.eat("as");
+    if !explicit && !implicit { return Ok(None); }
+    let saved = t.rest;
+    // A clause may start after the table. Never turn a dangling clause
+    // into an implicit alias. Quoted identifiers remain unambiguous.
+    let token = t.next();
+    t.rest = saved;
+    if let Ok(s) = token {
+        for keyword in ["where", "indexed", "not", "order", "limit", "offset", "join", "left",
+                        "cross", "full", "inner", "outer", "right", "natural", "group", "having",
+                        "on", "using", "select", "from", "union", "except", "intersect", "window",
+                        "distinct", "all", "and", "or", "is", "null", "between", "as", "case", "when",
+                        "then", "else", "in", "by", "values", "collate", "returning", "delete",
+                        "update", "insert", "create", "drop", "into", "table", "primary", "index"] {
+            if s.eq_ignore_ascii_case(keyword) {
+                if explicit { return Err("expected alias"); }
+                return Ok(None);
+            }
+        }
+        if let Ok(alias) = t.name() { return Ok(Some(alias)); }
+        t.rest = saved;
+    }
+    if explicit { return Err("expected alias"); }
+    Ok(None)
+}
+
+fn key_slot(t: &mut Tokens<'_>, table: &Table, visible: &str,
+            aliases: &[(String, usize)]) -> Check<usize> {
+    let field = reference(t, false)?;
+    validate_owner(&field, visible)?;
+    let name = field.column.ok_or("expected column")?;
+    if field.owner.is_none() {
+        for (alias, slot) in aliases {
+            if name.eq_ignore_ascii_case(alias) { return Ok(*slot); }
+        }
+    }
+    resolve(table, &name)
+}
+
 fn candidate(schema: &[Row], table: &str, key: &str, hint: &Option<Indexed>) -> Option<u32> {
     for row in schema {
         if let [Value::Text(kind), Value::Text(index), Value::Text(owner),
@@ -112,30 +177,36 @@ pub fn parse(schema: &[Row], query: &str, params: &[Cell<'_>]) -> Prepared<Plan>
     let mut next = 0;
     let mut t = Tokens { rest: query };
     t.expect("select")?;
-    let all = t.eat("*");
-    let mut count = false;
-    let mut names = Vec::new();
+    let saved = t.rest;
+    let count = t.eat("count") && t.eat("(");
+    let mut projected = Vec::new();
     let mut column_names = Vec::new();
-    if !all {
-        let saved = t.rest;
-        if t.eat("count") && t.eat("(") {
-            // The literal 1 is non-NULL for every row, including rows with
-            // no materialized columns. Both forms use the slot-count path.
-            if !t.eat("*") { t.expect("1")?; }
-            t.expect(")")?;
-            count = true;
-            // SQLite preserves the spelling and internal whitespace of an expression.
-            column_names.push(saved[..saved.len() - t.rest.len()].trim_start().to_string());
-        } else {
-            t.rest = saved;
-            loop {
-                names.push(t.name()?);
-                if !t.eat(",") { break; }
-            }
+    if count {
+        // A literal 1 is non-NULL for every row. Both forms can count slots.
+        if !t.eat("*") { t.expect("1")?; }
+        t.expect(")")?;
+        let expression = saved[..saved.len() - t.rest.len()].trim_start();
+        column_names.push(match alias(&mut t, false)? {
+            Some(label) => label,
+            None => expression.to_string(),
+        });
+    } else {
+        t.rest = saved;
+        loop {
+            let field = reference(&mut t, true)?;
+            let label = if field.column.is_some() { alias(&mut t, false)? } else { None };
+            projected.push((field, label));
+            if !t.eat(",") { break; }
         }
     }
     t.expect("from")?;
-    let name = t.name()?;
+    let mut name = t.name()?;
+    if t.eat(".") {
+        if !name.eq_ignore_ascii_case("main") { return Err(PrepareError::Sql("unknown database")); }
+        name = t.name()?;
+    }
+    let alias = alias(&mut t, true)?;
+    let visible = match &alias { Some(a) => a.as_str(), None => name.as_str() };
     let (mut root, ddl) = crate::find_table(schema, &name)?;
     let table = columns(ddl)?;
     let cols = &table.cols;
@@ -149,16 +220,40 @@ pub fn parse(schema: &[Row], query: &str, params: &[Cell<'_>]) -> Prepared<Plan>
     let forced = matches!(hint, Some(Indexed::IndexedBy(_)));
     let mut slots = Vec::new();
     let mut real = Vec::new();
-    for i in 0..cols.len() {
-        if all { slots.push(if cols[i].alias { cols.len() } else { i }); }
-        real.push(cols[i].real);
+    let mut aliases = Vec::new();
+    let mut all = false;
+    let mut rowid_name = "rowid";
+    for col in cols {
+        real.push(col.real);
+        if col.alias { rowid_name = col.name.as_str(); }
     }
-    for n in names { slots.push(resolve(&table, &n)?); }
+    // Name outputs before any physical remapping to a primary or covering index.
+    for (field, label) in projected {
+        validate_owner(&field, visible)?;
+        if let Some(column) = field.column {
+            let slot = resolve(&table, &column)?;
+            slots.push(slot);
+            if let Some(label) = label {
+                aliases.push((label.to_string(), slot));
+                column_names.push(label);
+            } else if slot == cols.len() {
+                column_names.push(rowid_name.to_string());
+            } else {
+                column_names.push(cols[slot].name.to_string());
+            }
+        } else {
+            all = true;
+            for i in 0..cols.len() {
+                slots.push(if cols[i].alias { cols.len() } else { i });
+                column_names.push(cols[i].name.to_string());
+            }
+        }
+    }
     let mut bounds = Bounds::all();
     bounds.count_only = count;
     let mut equality = false;
     if t.eat("where") {
-        let key = resolve(&table, &t.name()?)?;
+        let key = key_slot(&mut t, &table, visible, &[])?;
         let numeric = key == cols.len() || cols[key].filterable;
         if key != cols.len() { bounds.filter = Some(key); }
         if t.eat("between") {
@@ -197,11 +292,11 @@ pub fn parse(schema: &[Row], query: &str, params: &[Cell<'_>]) -> Prepared<Plan>
     let mut order = None;
     if t.eat("order") {
         t.expect("by")?;
-        order = Some(resolve(&table, &t.name()?)?);
+        order = Some(key_slot(&mut t, &table, visible, &aliases)?);
         bounds.desc = t.eat("desc");
         if !bounds.desc { t.eat("asc"); }
         if t.eat(",") {
-            if order != bounds.filter || resolve(&table, &t.name()?)? != cols.len() {
+            if order != bounds.filter || key_slot(&mut t, &table, visible, &aliases)? != cols.len() {
                 return Err(PrepareError::Sql("expected the rowid as the index tie breaker"));
             }
             let reverse = t.eat("desc");
@@ -239,17 +334,6 @@ pub fn parse(schema: &[Row], query: &str, params: &[Cell<'_>]) -> Prepared<Plan>
     }
     t.end()?;
     if next != params.len() { return Err(PrepareError::Bind("unused parameter")); }
-
-    // Resolve names before replacing logical columns with physical slots.
-    // A hidden rowid takes the name of its INTEGER PRIMARY KEY, if present.
-    let mut rowid_name = "rowid";
-    for col in cols {
-        if col.alias { rowid_name = col.name.as_str(); }
-    }
-    for &slot in &slots {
-        let name = if slot == cols.len() { rowid_name } else { cols[slot].name.as_str() };
-        column_names.push(name.to_string());
-    }
 
     if let Some((leading, reverse)) = table.leading {
         if forced { return Err(PrepareError::Sql("secondary seeks on WITHOUT ROWID tables are unsupported")); }

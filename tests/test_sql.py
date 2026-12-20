@@ -105,10 +105,11 @@ class QueryTests(DatabaseCase):
         self.create('''CREATE TABLE [Music Library] ("track""name" TEXT, `a``b` INTEGER, 歌手 TEXT, [count]);
                     INSERT INTO [Music Library] VALUES ('Icarus', 7, '雪', NULL);''')
         self.compare('SELECT * FROM "Music Library"',
+                     'SELECT "alias".* FROM "Music Library" "alias"',
                      'SELECT "track""name", [a`b], 歌手, count FROM [Music Library]',
                      'SELECT `a``b`, "歌手" FROM `Music Library` WHERE "rowid"=1')
         for sql in ('SELECT "unfinished FROM t', 'SELECT [track FROM t', "SELECT 'a' FROM t",
-                    'SELECT `unterminated FROM t', 'SELECT * FROM "Music Library" "alias"'):
+                    'SELECT `unterminated FROM t', 'SELECT "Music Library".* FROM "Music Library" "alias"'):
             self.cli(sql, error=True)
 
     def test_primary_key_spellings(self):
@@ -184,3 +185,29 @@ class QueryTests(DatabaseCase):
         self.compare("SELECT k,label FROM t ORDER BY k LIMIT 9 OFFSET 128",
                      "SELECT k FROM t WHERE k BETWEEN 10 AND 999 ORDER BY k DESC LIMIT 117,13",
                      "SELECT count(1) FROM t LIMIT 1 OFFSET 3")
+
+    def test_qualified_columns_and_aliases(self):
+        self.create("""CREATE TABLE t(id INTEGER PRIMARY KEY, "a.b" TEXT, k INTEGER);
+                       CREATE INDEX ix ON t(k);""", rows=[(2, "two", 5), (5, "five", 1), (1, "one", 5)])
+        self.compare('SELECT main.t.id FROM main.t WHERE main.t.id=2',
+                     'SELECT t.*, t."a.b" FROM t ORDER BY t.rowid',
+                     'SELECT a.id AS "Track Id", a."a.b" AS title FROM t AS a ORDER BY "Track Id" DESC',
+                     'SELECT k, x.*, "x".oid FROM t x WHERE X.k=5 ORDER BY x.id',
+                     'SELECT [t].id, [t].k FROM t WHERE [t].id=1',
+                     'SELECT count(1) AS records FROM t w WHERE w.k=5',
+                     'SELECT id AS k FROM t ORDER BY k',
+                     'SELECT t.id AS r, t.k AS sort FROM t INDEXED BY ix '
+                     'WHERE t.k BETWEEN 1 AND 5 ORDER BY sort, r LIMIT 2 OFFSET 1')
+        for sql in ('SELECT x.id FROM t', 'SELECT t.id FROM t x', 'SELECT main.t.* FROM t',
+                    'SELECT temp.t.id FROM t', 'SELECT * FROM t WHERE q.id=1',
+                    'SELECT id FROM t AS x ORDER BY t.id', 'SELECT t.* FROM t AS x',
+                    'SELECT count(1) FROM t JOIN u', 'SELECT id FROM t GROUP BY id',
+                    'SELECT id FROM t WHERE', 'SELECT x.id AS FROM t x', 'SELECT id AS where FROM t',
+                    'SELECT id FROM t AS JOIN', 'SELECT * FROM t AS', 'SELECT id AS FROM t'):
+            self.cli(sql, error=True)
+
+    def test_qualified_primary_index(self):
+        self.create("CREATE TABLE t(x TEXT, id INTEGER PRIMARY KEY) WITHOUT ROWID", rows=[("ok", 3)])
+        self.compare('SELECT z.*, Z.x AS name FROM t z ORDER BY z.id',
+                     'SELECT a.x AS column_name FROM t AS a WHERE a.id=3')
+        self.cli('SELECT a.rowid FROM t AS a', error=True)
