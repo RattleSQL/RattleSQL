@@ -20,6 +20,8 @@ The C API accepts paths and complete byte images. Column names arrive before sca
 - `make bindings-corpus bindings-node-corpus` compares [91 queries](docs/corpus.md) with SQLite.
   [73 binding cases](bindings/fixture.py) also compare integer, text, BLOB and NULL parameters on both sources.
   Binary equality scans tables. Keep non-binary comparisons and unsupported coercions explicit.
+  [Parameter slices](bindings/README.md#what-was-checked) have checked bounds and contents.
+  Foreign pointer validity and the lifetime of the buffer remain caller responsibilities.
 
 Keep [M7 writes](docs/transactions.md) isolated to disposable transfer and validated indexed fixtures.
 Recovery needs a known input or a receipt. The byte model assumes correct sync and replay. No WAL.
@@ -29,9 +31,9 @@ Keep `make crash-counterexample fault-test power-test` working when touching sha
 [Driver measurements](docs/measurements.md#streaming-through-the-drivers) compare batched queries with callbacks.
 Streaming remains row-by-row so cancellation can stop before reading the next page.
 
-**Next action.** Check the shared byte range arithmetic for typed input. State acceptance and
-the exact end offset in `wire/src/lib.rt`. Keep the adapter unproved and reject bad lengths before slicing.
-Run `make proof-wire verify mutation bindings-test`, then test upgrading the two local packages.
+**Next action.** Exercise offline upgrades of the two local packages from the last integer-only
+driver revision. Use isolated installs and fresh processes. Compare C compatibility and typed reads.
+Check `make bindings-wheel bindings-node` before changing any distribution claims.
 
 ## Start from zero
 

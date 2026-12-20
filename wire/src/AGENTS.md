@@ -11,6 +11,9 @@ Read the [parent guide](../AGENTS.md) and search for `wire::` in the reader befo
 - `midpoint` bounds a half-open interval. `local_payload` returns local bytes, excluding the four-byte
   overflow pointer. `overflow_stop` returns the exclusive end, never the size of the next chunk.
   Use it for both links and whole pages. Check [the traversal](../../src/tree.rt) when changing these conventions.
+- `parameter_bytes` distinguishes an empty value at the buffer end from a bad range. Keep the exact
+  contents in its contract. Returning the same number of bytes from the wrong offset must fail
+  `parameter_bytes.selected` in `make mutation`. Foreign memory validity remains a caller duty.
 - [Turso's helper](turso.rt) returns an optional size **including** the link. The checked wrappers
   `local_payload` and `index_payload` exclude it. Pass the usable size after subtracting the reserved area.
   After changes run `python3 tools/turso.py` and follow [the pinned source guide](../../third_party/turso/AGENTS.md).

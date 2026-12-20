@@ -43,6 +43,12 @@ static void report(uintptr_t user, const uint8_t *message, size_t n) {
     s->errors++;
 }
 
+static int32_t empty_blob(uintptr_t user, const rsql_field *fields, size_t count) {
+    assert(count == 1 && fields[0].tag == RSQL_INTEGER && fields[0].integer == 42);
+    ((struct state *)user)->rows++;
+    return 0;
+}
+
 static void typed(uint32_t kind, const uint8_t *input, size_t bytes) {
     const uint8_t text[] = "SELECT * FROM t WHERE s=? LIMIT ?";
     const uint8_t blob[] = "SELECT * FROM t WHERE b=? LIMIT ?";
@@ -63,6 +69,14 @@ static void typed(uint32_t kind, const uint8_t *input, size_t bytes) {
     assert(rattlesql_select_typed_v0(kind, input, bytes, text, sizeof text - 1, args, 2,
                                      NULL, 0, user, names, receive, report) == RSQL_OK);
     assert(s.headers == 1 && !s.rows && !s.errors);
+
+    /* The empty BLOB at the end is valid. One byte past the end is not. */
+    const uint8_t empty[] = "SELECT id FROM t WHERE b=?";
+    args[0] = (rsql_parameter){RSQL_BLOB, 0, sizeof payload, 0};
+    s = (struct state){0};
+    assert(rattlesql_select_typed_v0(kind, input, bytes, empty, sizeof empty - 1, args, 1,
+                                     payload, sizeof payload, user, NULL, empty_blob, report) == RSQL_OK);
+    assert(!s.headers && s.rows == 1 && !s.errors);
 
     const rsql_parameter invalid[] = {
         {RSQL_TEXT, 0, 1, 1}, /* invalid UTF-8 */

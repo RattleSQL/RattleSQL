@@ -29,10 +29,8 @@ fn decode<'a>(params: &[Parameter], bytes: &'a [u8]) -> Check<Vec<Cell<'a>>> {
             0 => Cell::Null,
             1 => Cell::Integer(p.integer),
             3 | 4 => {
-                if p.offset > bytes.len() || p.len > bytes.len() - p.offset {
-                    return Err("parameter outside byte buffer");
-                }
-                let value = &bytes[p.offset..p.offset + p.len];
+                let (ok, value) = wire::parameter_bytes(bytes, p.offset, p.len);
+                if !ok { return Err("parameter outside byte buffer"); }
                 if p.tag == 3 {
                     Cell::Text(std::str::from_utf8(value).map_err(|_| "expected UTF-8 text parameter")?)
                 } else {

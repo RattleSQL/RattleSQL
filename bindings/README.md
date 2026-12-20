@@ -172,6 +172,17 @@ transaction APIs. This interface can change.
 
 ## What was checked
 
+`make proof-wire` checks the [parameter slice](../wire/src/lib.rt) for every valid
+input buffer and every pair of offsets and lengths. A range succeeds exactly
+when it fits and returns exactly the requested bytes. At the end of the
+buffer, an empty range succeeds. Beyond it, even an empty range fails.
+
+`make mutation` changes the helper to return the right number of bytes
+from offset zero. Given `IoTitan`, offset 2 and length 5, this would return
+`IoTit` instead of `Titan`. Rattle rejects the change on the contents clause.
+This proof assumes a valid input slice. It cannot check a C pointer or
+guarantee that the caller keeps its memory alive.
+
 `make verify` checks the native Rattle executable with the engine.
 The [foreign adapter](src/lib.rt) is a separate **unproved** target.
 Rattle's [foreign call rules](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/compiler/backend/abi/ffi/README.md#a-library)

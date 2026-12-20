@@ -56,6 +56,21 @@ pub fn midpoint(low: usize, high: usize) -> usize
     if low < high { low + (high - low) / 2 } else { low }
 }
 
+// Binding input. The contract adds in natural numbers, even when start
+// and count would overflow a machine word. A valid empty value succeeds.
+#[total]
+pub fn parameter_bytes(bytes: &[u8], start: usize, count: usize) -> (bool, &[u8])
+    ensures fits { start + count ≤ length bytes.now → result.0 ≡ true }
+    ensures outside { length bytes.now < start + count → (result.0 ≡ false) × (length result.1.now ≡ 0) }
+    ensures selected { result.0 ≡ true → result.1.now ≡ take count (drop start bytes.now) }
+    ensures size { result.0 ≡ true → length result.1.now ≡ count }
+{
+    if start > bytes.len() { return (false, &bytes[..0]); }
+    let tail = &bytes[start..];
+    if count > tail.len() { return (false, &bytes[..0]); }
+    (true, &tail[..count])
+}
+
 // File format §1.6. Return how many payload bytes stay on a table leaf.
 // The header parser rejects unusable sizes before the traversal starts.
 #[total]

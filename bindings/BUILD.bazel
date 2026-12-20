@@ -4,7 +4,7 @@ load("@rules_cc//cc:cc_binary.bzl", "cc_binary")
 rattle_library(
     name = "bridge",
     proved = False,
-    deps = ["//:engine", "@rattle//library/std"],
+    deps = ["//:engine", "//wire", "@rattle//library/std"],
 )
 
 rattle_exports(name = "exports", crate = ":bridge")

@@ -137,6 +137,7 @@ if __name__ == "__main__":
                "let deleted = would_persist;", wrong_order if args.crash else None)
         if args.crash:
             raise SystemExit(0)
+        reject("parameter_bytes", "selected", "(true, &tail[..count])", "(true, &bytes[..count])")
         reject("page_size", "sentinel", "if raw == 1 { 65536 }", "if raw == 1 { 65535 }")
         reject("digit", "last", "if ninth || byte < 128", "if byte < 128")
         reject("index_payload", "size", "(usable - 12) * 64 / 255) - 23;",
