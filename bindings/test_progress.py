@@ -67,7 +67,8 @@ class Progress(unittest.TestCase):
             self.assertEqual(rows, [(1,)])
             membership = "SELECT id FROM samples WHERE id IN (SELECT id FROM samples WHERE id=1)"
             exists = "SELECT x.id FROM samples x WHERE EXISTS(SELECT 1 FROM samples y WHERE y.id=x.id AND y.id=1)"
-            for query in (membership, exists):
+            correlated = "SELECT x.id FROM samples x WHERE x.id IN (SELECT y.id FROM samples y WHERE y.id=x.id AND y.id=1)"
+            for query in (membership, exists, correlated):
                 events.clear()
                 self.assertFalse(visit(source, query, self.fail, on_progress=stop, every=1))
                 self.assertEqual(events, [*one, boundary])

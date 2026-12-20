@@ -77,6 +77,10 @@ projection: build
 footprint: build
 	python3 tools/footprint.py
 
+.PHONY: membership
+membership: build
+	python3 tools/footprint.py --membership
+
 .PHONY: joins
 joins: build
 	python3 tools/joins.py

@@ -1,4 +1,5 @@
 """Measure the native reader's peak RSS on Linux. No timing or universal memory threshold."""
+import argparse
 from contextlib import closing
 from pathlib import Path
 import sqlite3
@@ -31,28 +32,70 @@ def deep(path):
         return depth, pages
 
 
-def measure(monitor, path, label, sql, records, pages=None, answer=None):
+def measure(monitor, path, label, sql, records, pages=None, answer=None, trees=None):
     samples = []
     for _ in range(3):
         result = subprocess.run([monitor, BINARY, path, "--stats", sql], check=True, text=True,
                                 stdout=subprocess.PIPE if answer else subprocess.DEVNULL,
                                 stderr=subprocess.PIPE, timeout=120)
-        _, table, usage = result.stderr.splitlines()
-        stats = dict(item.split("=") for item in table.split())
-        visited = int(stats["pages_visited"])
-        if int(stats["records_decoded"]) != records or (pages is not None and visited != pages):
-            raise ValueError(f"unexpected traversal: {table}")
+        _, *data, usage = result.stderr.splitlines()
+        stats = [dict(item.split("=") for item in line.split()) for line in data]
+        reads = [(int(s["root"]), int(s["pages_visited"]), int(s["records_decoded"])) for s in stats]
+        visited = sum(p for _, p, _ in reads)
+        if trees is not None and reads != trees:
+            raise ValueError(f"expected one pass per input: {reads} != {trees}")
+        if trees is None and len(reads) != 1:
+            raise ValueError(f"expected one input: {reads}")
+        if sum(n for _, _, n in reads) != records or (pages is not None and visited != pages):
+            raise ValueError(f"unexpected traversal: {reads}")
         if answer and result.stdout != answer:
             raise ValueError(f"answer mismatch: {label}")
         samples.append(int(usage.removeprefix("peak_kib=")))
     print(f"{label:12} {records:>12,} {visited:>12,} {median(samples):>10,}    {samples}", flush=True)
 
 
+def membership(monitor, path):
+    # At the inner row limit. Some groups have a NULL member, others are
+    # absent. The reference index keeps SQLite's correlated probes bounded.
+    with closing(sqlite3.connect(path)) as db:
+        db.executescript("""
+            PRAGMA page_size=4096;
+            CREATE TABLE items(id INTEGER PRIMARY KEY, g INTEGER, k INTEGER);
+            CREATE TABLE picks(id INTEGER PRIMARY KEY, g INTEGER, k INTEGER);
+            WITH RECURSIVE n(x) AS (VALUES(0) UNION ALL SELECT x+1 FROM n WHERE x<65535)
+            INSERT INTO items SELECT x, x%4096, CASE WHEN x%31!=0 THEN x/4096 END FROM n;
+            INSERT INTO picks SELECT id, CASE WHEN g%8!=0 THEN g END,
+                CASE WHEN id%13!=0 THEN (id/4096)%8 END FROM items;
+            CREATE INDEX by_group ON picks(g,k);
+        """)
+    before = path.read_bytes()
+    with closing(sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
+        trees = [db.execute("SELECT rootpage, (SELECT count(*) FROM dbstat WHERE name=?), 65536 "
+                            "FROM sqlite_schema WHERE name=?", (name, name)).fetchone()
+                 for name in ("picks", "items")]
+        print(f"SQLite {sqlite3.sqlite_version} • 65,536 rows per input • 4,096-byte pages")
+        print("Query             Decoded  Table pages     KiB p50    Peaks (KiB)")
+        for op in ("EXISTS", "IN", "NOT IN"):
+            test = "EXISTS" if op == "EXISTS" else "a.k " + op
+            sql = f"SELECT count(*) FROM items a WHERE {test} (SELECT b.k FROM picks b WHERE b.g=a.g)"
+            count, = db.execute(sql).fetchone()
+            measure(monitor, path, op, sql, 131072, answer=f"[{count}]\n", trees=trees)
+            print(f"  {count:,} qualifying items")
+    if before != path.read_bytes():
+        raise ValueError("membership fixture changed")
+
+
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--membership", action="store_true", help="measure correlated subqueries on main")
+    args = parser.parse_args()
     with tempfile.TemporaryDirectory() as temp:
         monitor = Path(temp) / "peak"
         subprocess.run(["cc", "-Wall", "-Wextra", "-Werror", Path(__file__).with_name("peak.c"),
                         "-o", monitor], check=True)
+        if args.membership:
+            membership(monitor, Path(temp) / "membership.db")
+            raise SystemExit(0)
         deep_tree = Path(temp) / "deep.db"
         depth, pages = deep(deep_tree)
         print(f"SQLite {sqlite3.sqlite_version} • {ROWS:,} rows • 512-byte pages • {depth} levels")

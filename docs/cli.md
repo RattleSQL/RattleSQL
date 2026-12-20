@@ -397,6 +397,23 @@ The reader scans that input once, keeping up to 65,536 qualifying rows before
 deduplication. It tracks NULL separately. Both keys must hold integers or NULL.
 `--stats` lists the inner scan before the outer one.
 
+One equality to a qualified outer key can restrict that set for each row.
+On Chinook, this counts tracks whose album has a recording of at least
+ten minutes in the same genre.
+
+```sql
+SELECT count(*) AS tracks FROM Track t
+WHERE t.GenreId IN (
+  SELECT s.GenreId FROM Track s
+  WHERE s.AlbumId=t.AlbumId AND s.Milliseconds>=600000
+);
+```
+
+The reader sorts (album, genre) pairs once. A NULL genre affects NOT IN
+only within its own album. An outer NULL album matches no inner row,
+so NOT IN succeeds even for a NULL genre. The [row limit](measurements.md#correlated-subqueries)
+applies to the inner input after its own filters and before splitting it into groups.
+
 Use `LIKE` or `NOT LIKE` on text in the same columns. A percent sign matches
 any run of characters and an underscore matches one Unicode character.
 ASCII letters ignore case. A zero byte ends the pattern or value. NULL

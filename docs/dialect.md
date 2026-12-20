@@ -126,6 +126,17 @@ They also find artists without albums (3 visits), albums with a track of at leas
 (60) and tracks in playlist 1 (26). Each list returns the first ten matches in ID order.
 The original 16 requests and the pinned Turso comparison stay separate.
 
+### Matching an album and genre
+
+The [correlated IN query](cli.md#tables-and-filters) finds **520 tracks** whose album has a recording
+of at least ten minutes in the same genre. NOT IN finds 2,983 more. All 3,503 tracks in Chinook
+have both an album and a genre. On other files a NULL in a nonempty group can exclude a row from
+both counts. Each query visits 116 data pages and decodes 7,006 records in two passes over Track.
+
+`make catalogue` checks both queries against SQLite 3.53.1 through the checked CLI, Python and Node.
+They sit outside the original 16. A separate [Turso example](../third_party/turso/in-correlated-subquery.sql)
+checks that a member in one group cannot produce a match in another.
+
 ## Issue tracking and airport searches
 
 Run `make workloads` for two more sets of ten requests on the development branch.

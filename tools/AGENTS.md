@@ -8,7 +8,8 @@
 - `matrix.py` owns the small comparison fixture. `trace.py` checks page reads. `projection.py` counts
   whole pages and four-byte overflow links separately.
   `scale.py` measures a separate million-row workload. `footprint.py` uses `peak.c` to measure only
-  the native CLI's peak RSS. All honor `RATTLESQL_BIN`. Keep the 512-byte and 4 KiB fixtures distinct.
+  the native CLI's peak RSS. Keep `make membership` separate from the v0.1.0 workload. Check each
+  input tree against dbstat and compare counts with SQLite before reporting memory. All honor `RATTLESQL_BIN`. Keep the 512-byte and 4 KiB fixtures distinct.
   Change expected counts only after explaining the difference in [measurements](../docs/measurements.md).
 - Keep [joins.py](joins.py) independent of the pinned SQL sample. Require an exact match on all
   generated statements, with unique pair ordering for non-aggregate queries. Run `make joins verify`.
@@ -37,7 +38,8 @@
   after `make catalogue` reports a new match. Keep SQL and parameters identical across all consumers.
   Bind CLI text with `text:` and compare the exact typed row sequence even when a result is empty.
   Review `work` counters from the checked CLI on the pinned file. Explain any change before recording it.
-  Keep the four EXISTS requests and three ordered lists (SQLite 3.44+) separate from the original 16.
+  Keep four EXISTS requests, two correlated IN counts and three ordered lists (SQLite 3.44+)
+  separate from the original 16.
   For the unsold count check both tables, one index, both forced indexes and the automatic plan.
   Keep the SQL and page counts in [the plan comparison](../site/unsold.json) in that order.
   Verify the recorded result and decoded count with `make catalogue` before changing the page.

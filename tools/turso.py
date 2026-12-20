@@ -75,6 +75,13 @@ if __name__ == "__main__":
                  "where-like-underscore-case-insensitive"):
         sql = like.split(f"test {name} {{\n", 1)[1].split("\n}", 1)[0].strip()
         check(sql in tests, name)
+    name = "in-correlated-subquery"
+    membership = upstream("sqlite/conformance/sqlite-sqltests/in-index-seek.sqltest")
+    setup = membership.split("setup correlated {\n", 1)[1].split("\n}", 1)[0] + "\n"
+    check(setup == (DEST / f"{name}.sql").read_text(), name)
+    query = membership.split(f"test {name} {{\n", 1)[1].split("\n}", 1)[0].strip()
+    check(query in (ROOT / "tests/test_join.py").read_text(), f"{name} SELECT")
+
     name = "indexed-by-multiple-rows"
     indexed = upstream("sqlite/conformance/sqlite-sqltests/indexed_by.sqltest")
     check(setup_sql(indexed, name) == (DEST / f"{name}.sql").read_text(), name)

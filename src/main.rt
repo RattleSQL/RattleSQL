@@ -54,7 +54,7 @@ Use group_concat or string_agg with a literal or column separator and optional i
 Compare integers with =, !=, <, <=, >, >= or BETWEEN. Test any column with IS [NOT] NULL.
 Combine conditions with AND, OR and parentheses. Quote text with single quotes.
 Use IN or NOT IN with up to 64 values or a single integer SELECT (up to 65536 rows).
-EXISTS and NOT EXISTS accept one inner table and an optional integer equality to an outer key.
+IN and EXISTS subqueries accept one equality to a qualified outer integer key, also with NOT.
 Qualify columns with the table or its alias. Use AS for result names.
 Order by up to eight BINARY keys or output positions. Rowid and eligible index plans stream.
 Buffered sorts allow 65536 rows, 1048576 fields and 16 MiB of text and BLOBs.

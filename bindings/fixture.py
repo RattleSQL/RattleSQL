@@ -67,6 +67,12 @@ def parameter_cases(path):
                       ("SELECT * FROM (SELECT ? AS x, ? AS b, ? AS n)", ["a\0b", b"\x00", None]),
                       ("SELECT n FROM sample WHERE id IN (SELECT id FROM names WHERE label LIKE ?) ORDER BY id",
                        ["S%"]),
+                      ("SELECT a.id FROM sample a WHERE a.n IN (SELECT b.id FROM names b "
+                       "WHERE b.id=a.id AND b.label LIKE ?) ORDER BY a.id", ["S%"]),
+                      ("SELECT a.id FROM sample a WHERE a.n NOT IN (SELECT b.id FROM names b "
+                       "WHERE b.label=? AND b.id=a.id) ORDER BY a.id LIMIT ?", ["a\0b", 8]),
+                      ("SELECT count(*) FROM names a WHERE a.id IN (SELECT b.n FROM sample b "
+                       "WHERE a.id=b.n AND b.raw=?)", [b"a\0b"]),
                       ("SELECT x.id+? AS step,y.label FROM sample x LEFT JOIN names y ON y.id=x.id+? "
                        "WHERE x.id>=? ORDER BY x.id LIMIT ?", [100, 1, 0, 4]),
                       ("SELECT x.id,y.id FROM sample x LEFT JOIN names y ON y.id-?=x.id "
@@ -139,6 +145,8 @@ def parameter_cases(path):
 
 
 REJECTED = [
+    ("SELECT x.id FROM sample x WHERE x.n IN (SELECT id FROM names y WHERE y.id=x.n OR y.id=?)", [1]),
+    ("SELECT x.id FROM sample x WHERE x.n IN (SELECT id FROM names y WHERE y.label=x.s)", []),
     ("SELECT x.id FROM sample x JOIN names y ON y.id=x.id+?", ["1"]),
     ("SELECT x.id FROM sample x JOIN names y ON y.id=x.n+?", [1]),
     ("SELECT x.id FROM names x WHERE EXISTS (SELECT 1 FROM sample y WHERE y.s=x.label)", []),

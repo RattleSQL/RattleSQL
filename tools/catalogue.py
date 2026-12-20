@@ -162,6 +162,15 @@ def run(app, env):
                 example = {"unsold": answer["rows"][0][0], "decoded": actual["decoded"], "plans": plans}
                 if example != json.loads((ROOT / "site/unsold.json").read_text()):
                     raise ValueError(f"review changed plans in site/unsold.json: {example}")
+        # The group key (album) is different from the member key (genre).
+        # A long recording in another album must never help this track.
+        for op, count in (("IN", 520), ("NOT IN", 2983)):
+            sql = (f"SELECT count(*) AS tracks FROM Track t WHERE t.GenreId {op} "
+                   "(SELECT s.GenreId FROM Track s WHERE s.AlbumId=t.AlbumId AND s.Milliseconds>=?)")
+            answer, cost = measure(app, env, node, db, path, image, sql, [600000])
+            if not answer or answer["rows"] != [[count]] or cost != {"rows": 1, "pages": 116, "decoded": 7006}:
+                raise ValueError(f"correlated {op} changed: {answer}, {cost}")
+            print(f"album and genre · {op} · {count} tracks · {cost}", flush=True)
         if sqlite3.sqlite_version_info >= (3, 44):
             for name, sql, params in TRACKLISTS:
                 answer, actual = measure(app, env, node, db, path, image, sql, params)

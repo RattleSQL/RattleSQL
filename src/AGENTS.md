@@ -30,6 +30,8 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   before adding general NOT or projecting conditions. NOT IN must distinguish an unknown result
   from a definite miss before applying negation. Include every filter slot when skipping fields.
   Resolve IN subqueries in their own scope. Keep the empty set distinct from a set containing only NULL.
+  For correlated IN, keep NULL membership local to each group. An absent or NULL correlation key
+  yields an empty set, even for a NULL left value. Include both columns on each side of a projection.
   For EXISTS, resolve one qualified outer key and treat NULL equality as no witness, even for NOT EXISTS.
   Keep bare NULL distinct from a quoted column. A full key scan needs every entry (including NULL), no
   remaining inner predicates and a complete index. Only rowid counts can use the outer rowid suffix.

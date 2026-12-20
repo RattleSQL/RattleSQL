@@ -64,6 +64,7 @@ The CLI has no Python or SQLite runtime dependency.
 | `make bindings-corpus` | Compare CLI, path and in-memory queries with SQLite on the public data |
 | `make joins` | Compare [1,600 joins](docs/dialect.md#join-checks) on eight schema pairs with SQLite |
 | `make indexes` | Compare covering seeks, automatic planning and forced table scans |
+| `make membership` | Check both scans and peak RSS at the [subquery limit](docs/measurements.md#correlated-subqueries) |
 | `make footprint` | Measure CLI peak RSS on Linux with cc and SQLite dbstat |
 | `make projection` | Compare full and projected overflow reads with Linux strace |
 | `make trace` | Check the reader's file calls with Linux strace |

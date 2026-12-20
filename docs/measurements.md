@@ -170,6 +170,26 @@ Scans still encode each result and write to /dev/null. We validate traversal
 counts here. Separate comparisons check the field values. RSS varies with
 the kernel, allocator and load. Small differences can be noise.
 
+### Correlated subqueries
+
+Run `make membership` on Linux. For the checked CLI, run `make proof` and then
+`RATTLESQL_BIN=bazel-bin/rattlesql python3 tools/footprint.py --membership`.
+The [fixture](../tools/footprint.py) has 65,536 items and 65,536 picks.
+Each item belongs to one of 4,096 groups. Every eighth group has no picks.
+Others have repeated keys or NULLs. SQLite has an index for its reference queries.
+
+| Test on each item | Items returned by count | Median peak KiB |
+| --- | ---: | ---: |
+| Group has a pick (EXISTS) | 57,344 | 1,584 |
+| Key in the group's picks (IN) | 27,747 | 2,608 |
+| Key absent with no ambiguity (NOT IN) | 8,192 | 2,608 |
+
+All three queries matched SQLite 3.53.1 and 3.46.1. Each RattleSQL run decoded 131,072 records
+and visited 400 data pages of 4 KiB, excluding schema reads. The runner checks both roots
+against dbstat. The memory figures use the same three-process method above with SQLite 3.53.1
+as fixture producer. NULL makes some comparisons unknown, so IN and NOT IN counts need not sum
+to the number of items. The [limit test](../tests/test_join.py) rejects a 65,537th inner row.
+
 ### What consumes memory?
 
 The old reader kept a set entry per visited page. On main each touched

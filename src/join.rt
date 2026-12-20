@@ -251,7 +251,16 @@ impl Join {
 
 // Build one set for IN or a correlated equality. Plain EXISTS needs
 // only the first inner match, even if the selected value is NULL.
-pub enum Subquery { In, Exists, Any }
+pub enum Subquery {
+    In,
+    Exists,
+    Any,
+    Correlated { outer: Option<usize>, inner: usize }, // correlation keys for IN
+}
+
+fn member_key(row: &Row, slot: usize) -> Check<Option<i64>> {
+    crate::filter::key_value(row, if slot == row.fields.len() { None } else { Some(slot) })
+}
 
 pub struct Membership {
     pub kind: Subquery,
@@ -272,20 +281,22 @@ impl Membership {
         };
         let b = &plan.bounds;
         let mut keys = Vec::new();
+        let mut groups = Vec::new();
         let mut has_null = false;
         let mut count = 0;
         let mut stats = tree::scan(db, self.right, &self.bounds, first, |row| {
             if row.fields.len() != self.width { return Err("subquery record does not match schema"); }
             if count == 65536 { return Err("subquery row limit exceeded"); }
             count += 1;
-            if self.slot == self.width { keys.push(row.id); }
-            else {
-                match &row.fields[self.slot] {
-                    Value::Integer(n) => keys.push(*n),
-                    Value::Null => has_null = true,
-                    _ => return Err("subquery requires stored integer keys"),
+            if let Subquery::Correlated { inner, .. } = self.kind {
+                // A NULL correlation key never compares equal. A NULL
+                // member, however, changes NOT IN for this group alone.
+                if let Some(group) = member_key(&row, inner)? {
+                    groups.push((group, member_key(&row, self.slot)?));
                 }
-            }
+            } else if let Some(key) = member_key(&row, self.slot)? {
+                keys.push(key);
+            } else { has_null = true; }
             Ok(())
         })?;
         keys.sort_unstable();
@@ -297,14 +308,25 @@ impl Membership {
         } else {
             probe.filter = self.left;
         }
+        probe.selected = b.selected.to_vec();
         match self.kind {
+            Subquery::Correlated { outer, .. } => {
+                groups.sort_unstable();
+                groups.dedup();
+                if let Some(slot) = outer {
+                    if !probe.selected.is_empty() { probe.selected[slot] = true; }
+                }
+                probe.filter = None;
+                probe.program.push(crate::filter::Step::InGroup {
+                    key: self.left, group: outer, members: groups, negate: self.negate,
+                });
+            }
             Subquery::In => probe.test = crate::filter::Test::Set(keys, has_null, self.negate),
             Subquery::Exists => probe.test = crate::filter::Test::Exists(keys, self.negate),
             Subquery::Any => {
                 if (count != 0) == self.negate { probe.high = 0; probe.low = 1; }
             }
         }
-        probe.selected = b.selected.to_vec();
         if let Some(slot) = self.left {
             if !probe.selected.is_empty() { probe.selected[slot] = true; }
         }

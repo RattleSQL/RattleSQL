@@ -796,8 +796,7 @@ fn select_fields(bounds: &mut Bounds, slots: &[usize], n: usize, sort: &Option<O
     }
 }
 
-// Recognize a sole IN subquery before parsing a list of constants. Resolve
-// the inner SELECT in its own scope so correlated references fail closed.
+// Resolve the key within the chosen scope. Rowids use the width as a sentinel.
 fn integer_key(field: Reference, table: &Table, scope: &Scope) -> Check<usize> {
     validate_owner(&field, scope)?;
     let slot = scope.slot(table, &field.owner, &field.column.ok_or("expected column")?)?;
@@ -811,6 +810,8 @@ fn integer_key(field: Reference, table: &Table, scope: &Scope) -> Check<usize> {
 fn correlation(t: &mut Tokens<'_>, outer: &Table, visible: &Scope,
                inner: &Table, scope: &Scope) -> Check<Option<(usize, usize)>> {
     let mut probe = Tokens { rest: t.rest };
+    // A local name can hide the outer source in an independent IN.
+    if visible.left.eq_ignore_ascii_case(&scope.left) { return Ok(None); }
     // Bare NULL is a literal even if the inner table declares "null".
     if probe.eat("null") { return Ok(None); }
     let Ok(a) = reference(&mut probe, false) else { return Ok(None); };
@@ -826,6 +827,36 @@ fn correlation(t: &mut Tokens<'_>, outer: &Table, visible: &Scope,
     let pair = (integer_key(x, outer, visible)?, integer_key(y, inner, scope)?);
     t.rest = probe.rest;
     Ok(Some(pair))
+}
+
+fn subquery_filter(t: &mut Tokens<'_>, outer: &Table, visible: &Scope, table: &Table, scope: &Scope,
+                   params: &[Cell<'_>], next: &mut usize, program: &mut Vec<Step>) -> Prepared<Option<(usize, usize)>> {
+    let mut pair = None;
+    if t.eat("where") {
+        if !unshadowed(outer) { return Err(PrepareError::Sql("ambiguous boolean in subquery")); }
+        // Only pull a correlation out of a conjunction. A parenthesized
+        // disjunction over inner fields is fine, a top-level OR is not.
+        loop {
+            if let Some(keys) = correlation(t, outer, visible, table, scope)? {
+                if pair.is_some() { return Err(PrepareError::Sql("expected one correlated equality")); }
+                pair = Some(keys);
+            } else {
+                let conjoin = !program.is_empty();
+                term(t, table, scope, params, next, program, 0)?;
+                if conjoin { program.push(Step::And); }
+                if program.len() >= 2 * MAX_TERMS { return Err(PrepareError::Sql("too many conditions")); }
+            }
+            if !t.eat("and") { break; }
+        }
+        // With no correlation, preserve the ordinary OR grammar. A
+        // qualified outer key in a later arm fails inner name resolution.
+        if pair.is_none() && t.eat("or") {
+            conditions(t, table, scope, params, next, program, 0)?;
+            program.push(Step::Or);
+            if program.len() >= 2 * MAX_TERMS { return Err(PrepareError::Sql("too many conditions")); }
+        }
+    }
+    Ok(pair)
 }
 
 fn exists_query(t: &mut Tokens<'_>, schema: &[Row], outer: &Table, visible: &Scope,
@@ -852,27 +883,9 @@ fn exists_query(t: &mut Tokens<'_>, schema: &[Row], outer: &Table, visible: &Sco
         resolve(&table, &field.column.ok_or("expected column")?)?;
     }
     let mut bounds = Bounds::all();
-    let mut pair = None;
-    let mut residual = false;
-    if t.eat("where") {
-        if !unshadowed(outer) { return Err(PrepareError::Sql("ambiguous boolean in subquery")); }
-        // Only pull a correlation out of a conjunction. A parenthesized
-        // disjunction over inner fields is fine, a top-level OR is not.
-        loop {
-            if let Some(keys) = correlation(t, outer, visible, &table, &scope)? {
-                if pair.is_some() { return Err(PrepareError::Sql("expected one correlated equality")); }
-                pair = Some(keys);
-            } else {
-                residual = true;
-                let conjoin = !bounds.program.is_empty();
-                term(t, &table, &scope, params, next, &mut bounds.program, 0)?;
-                if conjoin { bounds.program.push(Step::And); }
-                if bounds.program.len() >= 2 * MAX_TERMS { return Err(PrepareError::Sql("too many conditions")); }
-            }
-            if !t.eat("and") { break; }
-        }
-        plan_filter(&mut bounds, &table)?;
-    }
+    let pair = subquery_filter(t, outer, visible, &table, &scope, params, next, &mut bounds.program)?;
+    let residual = !bounds.program.is_empty();
+    plan_filter(&mut bounds, &table)?;
     t.expect(")")?;
     let width = table.cols.len();
     let (kind, left, slot) = if let Some((key, slot)) = pair {
@@ -905,12 +918,14 @@ fn membership_query(t: &mut Tokens<'_>, schema: &[Row], outer: &Table, visible: 
         return Ok(Some(exists_query(t, schema, outer, visible, params, next, negative)?));
     }
     probe.rest = t.rest;
+    if probe.eat("null") { return Ok(None); }
     let Ok(field) = reference(&mut probe, false) else { return Ok(None); };
     let negate = probe.eat("not");
     if !(probe.eat("in") && probe.eat("(") && probe.eat("select")) { return Ok(None); }
     t.rest = probe.rest;
     let key = integer_key(field, outer, visible)?;
     let left = if key == outer.cols.len() { None } else { Some(key) };
+    if t.eat("null") { return Err(PrepareError::Sql("expected integer key in IN subquery")); }
     let output = reference(t, false)?;
     t.expect("from")?;
     let name = t.name()?;
@@ -922,14 +937,18 @@ fn membership_query(t: &mut Tokens<'_>, schema: &[Row], outer: &Table, visible: 
     let slot = integer_key(output, &table, &scope)?;
     let width = table.cols.len();
     let mut bounds = Bounds::all();
-    if t.eat("where") {
-        if !unshadowed(outer) { return Err(PrepareError::Sql("ambiguous boolean in subquery")); }
-        conditions(t, &table, &scope, params, next, &mut bounds.program, 0)?;
-        plan_filter(&mut bounds, &table)?;
-    }
+    let pair = subquery_filter(t, outer, visible, &table, &scope, params, next, &mut bounds.program)?;
+    plan_filter(&mut bounds, &table)?;
     t.expect(")")?;
-    select_fields(&mut bounds, &[slot], width, &None);
-    Ok(Some(crate::join::Membership { right, bounds, slot, width, left, negate, kind: crate::join::Subquery::In }))
+    let kind = if let Some((group, inner)) = pair {
+        select_fields(&mut bounds, &[slot, inner], width, &None);
+        let outer = if group == outer.cols.len() { None } else { Some(group) };
+        crate::join::Subquery::Correlated { outer, inner }
+    } else {
+        select_fields(&mut bounds, &[slot], width, &None);
+        crate::join::Subquery::In
+    };
+    Ok(Some(crate::join::Membership { right, bounds, slot, width, left, negate, kind }))
 }
 
 // SQLite treats TRUE and FALSE as identifiers when a source declares them.

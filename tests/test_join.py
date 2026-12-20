@@ -4,7 +4,7 @@ import json
 import sqlite3
 import subprocess
 
-from support import BINARY, DatabaseCase
+from support import BINARY, DatabaseCase, ROOT
 
 
 class JoinTests(DatabaseCase):
@@ -217,11 +217,49 @@ class JoinTests(DatabaseCase):
         for bad in ("SELECT id FROM a WHERE id IN (SELECT title FROM a)",
                     "SELECT id FROM a WHERE title IN (SELECT k FROM b)",
                     "SELECT id FROM a WHERE id IN (SELECT k,id FROM b)",
-                    "SELECT id FROM a WHERE id IN (SELECT k FROM b WHERE k=a.id)",
+                    "SELECT id FROM a WHERE id IN (SELECT k FROM b WHERE k>a.id)",
                     "SELECT id FROM a WHERE id IN (SELECT a.id FROM b)",
                     "SELECT id FROM a WHERE id IN (SELECT k FROM b LIMIT 1)",
                     "SELECT id FROM a WHERE id IN (SELECT k FROM b) OR id=1"):
             self.cli(bad, error=True)
+
+    def test_correlated_integer_membership(self):
+        self.create((ROOT / "third_party/turso/in-correlated-subquery.sql").read_text())
+        self.compare("SELECT tc.id FROM tc WHERE tc.val IN (SELECT sc.val FROM sc WHERE sc.parent_id = tc.id) ORDER BY tc.id;",
+                     "SELECT tc.id FROM tc WHERE val NOT IN (SELECT val FROM sc WHERE tc.id=parent_id) ORDER BY tc.id",
+                     "SELECT count(*) FROM tc x WHERE x.id IN (SELECT y.rowid FROM sc y WHERE x.val=y.val)",
+                     "SELECT val FROM tc WHERE id IN (SELECT parent_id FROM sc WHERE sc.id=1 OR sc.id=3) ORDER BY id")
+        self.assertEqual(self.cli("SELECT x.id FROM tc x WHERE x.val IN (SELECT y.val FROM sc y "
+                                  "WHERE y.id>=? AND x.id=y.parent_id) ORDER BY x.id LIMIT ?", "1", "2"), "[1]\n")
+        self.create("""CREATE TABLE a(id INTEGER PRIMARY KEY, g INTEGER, v INTEGER);
+                       CREATE TABLE b(id INTEGER PRIMARY KEY, g INTEGER, v INTEGER);
+                       INSERT INTO a VALUES(1,1,3),(2,1,NULL),(3,1,2),(4,2,3),(5,2,NULL),
+                           (6,3,NULL),(7,4,3),(8,NULL,NULL),(9,NULL,3),(10,2,2);
+                       INSERT INTO b VALUES(1,1,2),(2,1,NULL),(3,1,2),(4,2,2),(5,4,NULL),(6,NULL,3);""")
+        for neg in ("", "NOT "):
+            for term in ("y.g=x.g", "x.g=y.g AND y.v NOT NULL", "y.id>1 AND y.g=x.g",
+                         "x.g=y.g AND (y.id=2 OR y.id=6)", "x.id=y.id", "x.rowid=y.g", "x.g=y.rowid"):
+                source = f" FROM a x WHERE x.v {neg}IN (SELECT y.v FROM b y WHERE {term})"
+                self.compare("SELECT x.id" + source + " ORDER BY 1",
+                             "SELECT count(*)" + source, "SELECT DISTINCT g" + source + " ORDER BY g",
+                             "SELECT g,count(*)" + source + " GROUP BY g ORDER BY 1",
+                             "SELECT *" + source + " ORDER BY id DESC LIMIT 3 OFFSET 1")
+            self.compare(f"SELECT id FROM a WHERE id {neg}IN (SELECT g FROM b WHERE g=a.id) ORDER BY id")
+        self.assertEqual(self.cli("SELECT id FROM a WHERE v NOT IN (SELECT v FROM b WHERE g=a.g) ORDER BY id"),
+                         "[4]\n[6]\n[8]\n[9]\n")
+        for term in ("g=a.g OR id=1", "id=1 OR g=a.g", "g=a.g AND v=a.v", "g=a.unknown", "a.g=NULL"):
+            self.cli(f"SELECT id FROM a WHERE v IN (SELECT v FROM b WHERE {term})", error=True)
+
+    def test_correlated_rejections(self):
+        self.create("""CREATE TABLE a(id INTEGER PRIMARY KEY, v INTEGER, "null" INTEGER);
+                       CREATE TABLE b(id INTEGER PRIMARY KEY, v INTEGER, "null" INTEGER);
+                       INSERT INTO a VALUES(1,1,1);
+                       INSERT INTO b VALUES(1,1.5,1);""")
+        for test in ('NULL IN (SELECT "null" FROM b)', 'id IN (SELECT NULL FROM b)',
+                     'id IN (SELECT id FROM b WHERE a.v=NULL)', 'id IN (SELECT v FROM b WHERE a.id=b.id)',
+                     'id IN (SELECT id FROM b WHERE a.v=b.v)'):
+            self.cli(f"SELECT id FROM a WHERE {test}", error=True)
+        self.compare('SELECT id FROM a WHERE "null" IN (SELECT "null" FROM b WHERE a.id=b.id)')
 
     def test_membership_limits(self):
         self.create("CREATE TABLE a(id INTEGER PRIMARY KEY); CREATE TABLE b(k INTEGER);"
@@ -232,8 +270,9 @@ class JoinTests(DatabaseCase):
                        INSERT INTO a VALUES(1);
                        WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<=65536)
                        INSERT INTO b SELECT i FROM n;""")
-        self.assertIn("limit", self.cli(sql, error=True))
-        self.compare(sql + " LIMIT 0")
+        for query in (sql, "SELECT id FROM a WHERE id IN (SELECT k FROM b WHERE b.k=a.id)"):
+            self.assertIn("limit", self.cli(query, error=True))
+            self.compare(query + " LIMIT 0")
 
     def test_derived_projection_and_count(self):
         for inner, outer in [

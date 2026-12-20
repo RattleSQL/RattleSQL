@@ -34,6 +34,10 @@ The upstream revision is [e716c4d73a63](https://github.com/tursodatabase/turso/t
 * [is_identifier_start](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/parser/src/lexer.rs#L181-L183)
   is copied in [token.rt](../../src/token.rt). Our tokenizer implements the quote and escape handling
   locally so it can serve both SQL and stored schemas without Turso's macro and AST dependencies.
+* [in-correlated-subquery.sql](in-correlated-subquery.sql) is the unmodified correlated setup from
+  [in-index-seek.sqltest](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/in-index-seek.sqltest#L754-L780).
+  [The test](../../tests/test_join.py) runs its original SELECT and adds NULLs and empty groups.
+  RattleSQL sorts (parent, member) pairs once instead of translating Turso's VM instructions.
 * [indexed-by-multiple-rows.sql](indexed-by-multiple-rows.sql) takes the duplicate-key setup from
   [indexed_by.sqltest](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/indexed_by.sqltest).
   [Our regression](../../tests/test_index.py) runs the original `SELECT *` and a covering projection.
