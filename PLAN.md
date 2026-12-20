@@ -13,9 +13,9 @@ disposable files until locking, atomicity, durability and recovery have independ
 **M11 is active.** Expand read compatibility and reduce unnecessary scans. Keep M8's experimental
 [drivers](bindings/README.md) working through each change. Revisit ABI stability after the next two workloads.
 
-**Next action.** Add constant SELECTs, WHERE conditions and LIMIT arithmetic with a shared bounded
-expression parser. Compare typed outputs and names with SQLite. Preserve parameter diagnostics in
-`bindings/fixture.py`. Check the literal, boolean and precedence cases in `make dialect`. Add one workload
+**Next action.** Add IN and NOT IN filters in `src/filter.rt` and `src/sql.rt`. Test empty lists,
+NULL in either position and OR in `tests/test_sql.py`. Enable comparisons on REAL columns without
+rounding integer bounds. Keep affinity and bind failures explicit. Add one workload
 at a time, starting with a small application using foreign keys and a mix of lookups and reports.
 
 Run `make test matrix dialect` while iterating. [The 358 reads](docs/dialect.md) compare one closed
@@ -44,7 +44,7 @@ The C API accepts paths and complete byte images. Column names arrive before sca
   shared library, then the current packages in fresh processes. Set `RATTLESQL_PREVIOUS` to reuse old builds.
   New drivers reject the old engine on import. Node must resolve native symbols before the first query.
 - `make bindings-corpus bindings-node-corpus` compares [91 queries](docs/corpus.md) with SQLite.
-  [81 binding cases](bindings/fixture.py) also compare integer, text, BLOB and NULL parameters on both sources.
+  [88 binding cases](bindings/fixture.py) also compare integer, text, BLOB and NULL parameters on both sources.
   [BINARY equality](docs/indexes.md#text-and-blob-parameters) can use a covering index.
   `make bindings-indexes` compares the Linux read traces with scans. No non-binary text comparisons.
   [Parameter slices](bindings/README.md#what-was-checked) have checked bounds and contents.
@@ -128,7 +128,9 @@ languages and the acceptance details are working proposals.
   - [LEFT JOIN](docs/cli.md#joining-tables-on-main) covers both key orientations and NULL extension.
   - [DISTINCT](docs/cli.md#removing-duplicates-on-main) covers tuples and aggregate arguments.
     Test group-local duplicates, ordinal keys and bounded integer averages with `tests/test_group.py`.
-  - Cover expressions, subqueries and CTEs.
+  - [Constant expressions](docs/cli.md#constant-expressions-on-main) work in SELECT, WHERE and pagination.
+    `tests/test_constants.py` compares 7,412 arithmetic expressions plus named edge cases.
+  - Cover filters, column expressions, subqueries and CTEs.
   - Target 180 of the pinned 358 reads with zero wrong results. Track two additional application workloads
     separately. Report refusals, mismatches and unsupported schemas. Avoid optimizations tied to test names.
   - Revisit M8 stability and upgrades with the resulting query and error surface.

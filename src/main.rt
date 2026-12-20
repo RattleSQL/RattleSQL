@@ -42,6 +42,7 @@ Keep the path stable. Files with multiple hard links are refused.
 
 SELECT [DISTINCT] * | columns FROM table [AS alias] [INDEXED BY name | NOT INDEXED]
   [WHERE predicate] [GROUP BY keys] [ORDER BY key [ASC | DESC], ...] [LIMIT n [OFFSET m]]
+Without FROM, SELECT evaluates constants and arithmetic. LIMIT accepts integer expressions.
 Use [INNER | LEFT] JOIN table ON a.key=b.key. One key must alias the rowid.
 Aggregate with count(*), count(1), count, min, max, integer sum and bounded integer avg.
 Compare integers with =, !=, <, <=, >, >= or BETWEEN. Test any column with IS [NOT] NULL.

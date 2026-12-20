@@ -19,6 +19,9 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   Never skip a trailing clause that can change field layout, such as a generated column.
 - Parse placeholders as tokens, never by string replacement. Keep the signed limits and the exact bind
   count consistent across consumers. A quoted question mark is an identifier. Test [both cases](../tests/test_sql.py).
+- [Scalar expressions](scalar.rt) retain INTEGER versus REAL and SQLite's operator-specific text
+  conversions. Test new operators against both operand orders in [the matrix](../tests/test_constants.py).
+  Preserve the signed minimum through parentheses. Reject unsupported comments before tokenizing minus.
 - AND and OR in WHERE need only distinguish TRUE from everything else. Preserve UNKNOWN separately
   before adding general NOT or projecting conditions. Include every filter slot when skipping fields.
   Keep count shortcuts off for compound filters on both tree layouts. Test [nested conditions](../tests/test_sql.py).

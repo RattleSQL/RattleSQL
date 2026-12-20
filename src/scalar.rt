@@ -1,0 +1,241 @@
+// Constant expressions are evaluated once at prepare time. Keep arithmetic
+// independent of the table planner so LIMIT and SELECT use the same rules.
+use crate::{Cell, Check, Value};
+use crate::sql::{Prepared, PrepareError, operand};
+use crate::token::Tokens;
+
+pub fn starts(t: &Tokens<'_>, booleans: bool) -> bool {
+    let s = t.rest.trim_start();
+    let mut probe = Tokens { rest: s };
+    if let Some(c) = s.as_bytes().first() {
+        if c.is_ascii_digit() || b"('?.+-~".contains(c) { return true; }
+    }
+    s.starts_with("x'") || s.starts_with("X'") || probe.eat("null")
+        || (booleans && (probe.eat("true") || probe.eat("false")))
+}
+
+// The length of a decimal prefix. A sign, decimal point or exponent
+// without the required digits cannot turn arbitrary words into numbers.
+fn decimal(s: &str) -> usize {
+    let bytes = s.as_bytes();
+    let mut i = 0;
+    if s.starts_with('+') || s.starts_with('-') { i += 1; }
+    let start = i;
+    while i < bytes.len() && bytes[i].is_ascii_digit() { i += 1; }
+    let whole = i > start;
+    if i < bytes.len() && bytes[i] == b'.' {
+        i += 1;
+        let fraction = i;
+        while i < bytes.len() && bytes[i].is_ascii_digit() { i += 1; }
+        if !whole && i == fraction { return 0; }
+    } else if !whole { return 0; }
+    if i < bytes.len() && matches!(bytes[i], b'e' | b'E') {
+        let previous = i;
+        i += 1;
+        if i < bytes.len() && matches!(bytes[i], b'+' | b'-') { i += 1; }
+        let exponent = i;
+        while i < bytes.len() && bytes[i].is_ascii_digit() { i += 1; }
+        if exponent == i { return previous; }
+    }
+    i
+}
+
+fn number(s: &str) -> Check<Value> {
+    if let Ok(n) = s.parse::<i64>() { return Ok(Value::Integer(n)); }
+    Ok(Value::Real(s.parse::<f64>().map_err(|_| "invalid decimal")?))
+}
+
+fn numeric(x: Value) -> Check<Value> {
+    match x {
+        Value::Text(text) => {
+            let s = text.trim_start_matches(|c: char| c.is_ascii_whitespace());
+            let end = decimal(s);
+            if end == 0 { return Ok(Value::Integer(0)); }
+            number(&s[..end])
+        }
+        Value::Blob(_) => Err("BLOB arithmetic unsupported"),
+        other => Ok(other),
+    }
+}
+
+pub fn truth(x: Value) -> Check<bool> {
+    Ok(match numeric(x)? {
+        Value::Integer(n) => n != 0,
+        Value::Real(x) => x != 0.0,
+        _ => false,
+    })
+}
+
+// SQLite's bitwise operators and remainder read the integer prefix of
+// text directly. For example '12e2' contributes 12 here and 1200 to +.
+fn integer_prefix(text: &str) -> i64 {
+    let s = text.trim_start_matches(|c: char| c.is_ascii_whitespace());
+    let start = if s.starts_with('-') || s.starts_with('+') { 1 } else { 0 };
+    let mut i = start;
+    while i < s.len() && s.as_bytes()[i].is_ascii_digit() { i += 1; }
+    if i == start { return 0; }
+    s[..i].parse::<i64>().unwrap_or(if s.starts_with('-') { i64::MIN } else { i64::MAX })
+}
+
+fn parts(x: Value) -> Check<(i64, f64, bool)> {
+    let prefix = if let Value::Text(text) = &x { Some(integer_prefix(text)) } else { None };
+    match numeric(x)? {
+        Value::Integer(n) => Ok((n, n as f64, false)),
+        Value::Real(v) => Ok((prefix.unwrap_or(v as i64), v, true)),
+        _ => Err("expected number"),
+    }
+}
+
+fn real(v: f64) -> Value {
+    if v.is_nan() { Value::Null } else { Value::Real(v) }
+}
+
+fn shift(x: i64, y: i64, left: bool) -> i64 {
+    let forward = left != (y < 0);
+    if y <= -64 || y >= 64 { return if !forward && x < 0 { -1 } else { 0 }; }
+    let amount = if y < 0 { -y } else { y };
+    if forward { x << amount } else { x >> amount }
+}
+
+fn binary(op: &str, x: Value, y: Value) -> Check<Value> {
+    if matches!(x, Value::Null) || matches!(y, Value::Null) { return Ok(Value::Null); }
+    if matches!(op, "=" | "==" | "!=" | "<>" | "<" | "<=" | ">" | ">=") {
+        let side = crate::sort::compare(&x, &y, false);
+        let result = match op {
+            "=" | "==" => side == 0, "!=" | "<>" => side != 0,
+            "<" => side < 0, "<=" => side <= 0, ">" => side > 0, _ => side >= 0,
+        };
+        return Ok(Value::Integer(result as i64));
+    }
+    let (a, ax, af) = parts(x)?;
+    let (b, bx, bf) = parts(y)?;
+    match op {
+        "&" => return Ok(Value::Integer(a & b)),
+        "|" => return Ok(Value::Integer(a | b)),
+        "<<" | ">>" => return Ok(Value::Integer(shift(a, b, op == "<<"))),
+        "%" => {
+            if b == 0 { return Ok(Value::Null); }
+            let r = if b == -1 { 0 } else { a % b };
+            return Ok(if af || bf { Value::Real(r as f64) } else { Value::Integer(r) });
+        }
+        "/" if bx == 0.0 => return Ok(Value::Null),
+        _ => {}
+    }
+    if !af && !bf {
+        let exact = match op {
+            "+" => a.checked_add(b), "-" => a.checked_sub(b), "*" => a.checked_mul(b),
+            "/" => a.checked_div(b), _ => return Err("unknown arithmetic operator"),
+        };
+        if let Some(n) = exact { return Ok(Value::Integer(n)); }
+    }
+    Ok(real(match op {
+        "+" => ax + bx, "-" => ax - bx, "*" => ax * bx, "/" => ax / bx,
+        _ => return Err("unknown arithmetic operator"),
+    }))
+}
+
+fn primary(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize,
+           booleans: bool, depth: usize) -> Prepared<Value> {
+    if depth > 32 { return Err(PrepareError::Sql("expression too deep")); }
+    if t.eat("(") {
+        let result = parse(t, params, next, booleans, depth + 1, 0)?;
+        t.expect(")")?;
+        return Ok(result);
+    }
+    if t.eat("null") { return Ok(Value::Null); }
+    if booleans && t.eat("true") { return Ok(Value::Integer(1)); }
+    if booleans && t.eat("false") { return Ok(Value::Integer(0)); }
+    let s = t.rest.trim_start();
+    if s.starts_with('?') { return operand(t, params, next); }
+    if s.starts_with('\'') { return Ok(Value::Text(t.literal()?)); }
+    if s.starts_with("x'") || s.starts_with("X'") {
+        t.next()?;
+        let raw = t.next()?;
+        let hex = &raw[1..raw.len()-1];
+        if !hex.is_ascii() || hex.len() % 2 != 0 { return Err(PrepareError::Sql("invalid BLOB literal")); }
+        let mut bytes = Vec::new();
+        for i in 0..hex.len()/2 {
+            let pair = &hex[2*i..2*i+2];
+            if !pair.as_bytes()[0].is_ascii_hexdigit() { return Err(PrepareError::Sql("invalid BLOB literal")); }
+            bytes.push(u8::from_str_radix(pair, 16).map_err(|_| "invalid BLOB literal")?);
+        }
+        return Ok(Value::Blob(bytes));
+    }
+    if s.starts_with("0x") || s.starts_with("0X") {
+        let raw = t.next()?;
+        let bits = u64::from_str_radix(&raw[2..], 16).map_err(|_| "invalid hex integer")?;
+        return Ok(Value::Integer(bits as i64));
+    }
+    if s.starts_with('-') || s.starts_with('+') || s.starts_with('~') {
+        let sign = t.next()?;
+        let before = t.rest;
+        let x = primary(t, params, next, booleans, depth+1)?;
+        if sign == "-" {
+            // Parentheses and unary plus preserve the literal. Only the
+            // exact decimal magnitude 2^63 becomes a signed integer here.
+            let spelling = before[..before.len()-t.rest.len()].trim_matches(|c: char|
+                c.is_ascii_whitespace() || matches!(c, '(' | ')' | '+'));
+            if spelling.trim_start_matches('0') == "9223372036854775808" { return Ok(Value::Integer(i64::MIN)); }
+            if (spelling.starts_with("0x") || spelling.starts_with("0X")) && matches!(x, Value::Integer(i64::MIN)) {
+                return Err(PrepareError::Sql("hex literal too big"));
+            }
+        }
+        if sign == "+" || matches!(x, Value::Null) { return Ok(x); }
+        let (n, f, float) = parts(x)?;
+        if sign == "~" { return Ok(Value::Integer(!n)); }
+        if float || n == i64::MIN { return Ok(Value::Real(-f)); }
+        return Ok(Value::Integer(-n));
+    }
+    let end = decimal(s);
+    if end == 0 || (end < s.len() && crate::token::is_identifier_continue(s.as_bytes()[end])) {
+        return Err(PrepareError::Sql("expected constant expression"));
+    }
+    t.rest = &s[end..];
+    Ok(number(&s[..end])?)
+}
+
+// The right operand binds more tightly. Equal precedence is left-associative.
+fn parse(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize, booleans: bool,
+         depth: usize, minimum: usize) -> Prepared<Value> {
+    let mut x = primary(t, params, next, booleans, depth)?;
+    loop {
+        let saved = t.rest;
+        let Ok(op) = t.next() else { break; };
+        let power = match op {
+            "=" | "==" | "!=" | "<>" => 1,
+            "<" | "<=" | ">" | ">=" => 2,
+            "&" | "|" | "<<" | ">>" => 3,
+            "+" | "-" => 4,
+            "*" | "/" | "%" => 5,
+            _ => 0,
+        };
+        if power == 0 || power < minimum { t.rest = saved; break; }
+        let y = parse(t, params, next, booleans, depth+1, power+1)?;
+        x = binary(op, x, y)?;
+    }
+    Ok(x)
+}
+
+pub fn expression(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize,
+                  booleans: bool) -> Prepared<Value> {
+    let x = parse(t, params, next, booleans, 0, 0)?;
+    if t.eat("is") {
+        let negated = t.eat("not");
+        t.expect("null")?;
+        return Ok(Value::Integer((matches!(x, Value::Null) != negated) as i64));
+    }
+    if t.eat("isnull") { return Ok(Value::Integer(matches!(x, Value::Null) as i64)); }
+    if t.eat("notnull") { return Ok(Value::Integer((!matches!(x, Value::Null)) as i64)); }
+    let negated = t.eat("not");
+    if negated || t.eat("like") {
+        if negated { t.expect("like")?; }
+        let y = parse(t, params, next, booleans, 0, 2)?;
+        if matches!(x, Value::Null) || matches!(y, Value::Null) { return Ok(Value::Null); }
+        let Value::Text(pattern) = y else { return Err(PrepareError::Sql("expected text pattern")); };
+        if pattern.len() > crate::filter::MAX_LIKE_PATTERN_LENGTH {
+            return Err(PrepareError::Sql("LIKE pattern exceeds 50000 bytes"));
+        }
+        return Ok(Value::Integer(crate::filter::Test::Like(pattern, negated).accepts(&x)? as i64));
+    }
+    Ok(x)
+}

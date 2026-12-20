@@ -97,6 +97,7 @@ assert.deepEqual(queryImage(sample, scan).rows, expected);
 function unpack(value) {
   if (!Array.isArray(value)) return value;
   if (value[0] === 'integer') return BigInt(value[1]);
+  if (value[0] === 'real' && typeof value[1] === 'number') return value[1];
   if (value[0] === 'blob') return Buffer.from(value[1], 'hex');
   throw new TypeError('Unexpected parameter fixture tag');
 }

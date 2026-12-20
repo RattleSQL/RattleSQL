@@ -9,6 +9,7 @@ mod index;
 mod token;
 mod schema;
 mod sql;
+mod scalar;
 mod sort;
 mod group;
 mod join;
@@ -147,6 +148,19 @@ impl Statement<'_> {
         &'a self, progress: Option<Progress<'a>>, mut emit: F,
     ) -> Check<Stats> {
         let plan = &self.plan;
+        if let Some(values) = &plan.constants {
+            if let Some(p) = &progress {
+                if p.every == 0 { return Err("expected a positive progress interval"); }
+            }
+            let b = &plan.bounds;
+            let single = b.low <= b.high && b.offset == 0 && b.limit != 0;
+            if single {
+                let mut cells = Vec::new();
+                for value in values { cells.push(value.cell()); }
+                emit(&cells)?;
+            }
+            return Ok(Stats { root: 0, pages_visited: 0, records_decoded: 0, second: None, matched: single as usize });
+        }
         if let Some(groups) = &plan.groups {
             let mut input = sort::Buffer::new();
             let mut stats = self.rows(progress, |row| {

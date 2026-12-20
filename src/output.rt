@@ -108,6 +108,7 @@ pub fn cells(fields: &[Cell<'_>]) -> Check<()> {
 }
 
 pub fn stats(s: &Stats) -> Check<()> {
+    if s.root == 0 { return Ok(()); } // SELECT without a table
     diagnostic(format!("root={} pages_visited={} records_decoded={}",
                        s.root, s.pages_visited, s.records_decoded))?;
     if let Some((root, pages, decoded)) = s.second {

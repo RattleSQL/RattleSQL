@@ -147,6 +147,27 @@ offset skips nothing. Use an explicit ORDER BY to keep pages stable. Offset pagi
 still visits skipped matches. `count(1)` counts every matching row just like `count(*)`.
 A positive offset skips the single count result.
 
+### Constant expressions on main
+
+```sql
+SELECT 7 / 2, 7.0 / 2, 1 / 0, x'00ff';
+SELECT TrackId FROM Track ORDER BY TrackId LIMIT (2 + 1) * 4;
+```
+
+The first query returns `[3,3.5,null,{"hex":"00ff"}]`. It reads the schema
+when the database opens and visits no data tree. Without FROM, project up
+to 64 expressions, optionally with AS labels and a single constant WHERE test.
+Use decimal or hexadecimal numbers, TRUE, FALSE, NULL, text, BLOB literals
+and parameters. The same arithmetic works in LIMIT and OFFSET. Bind integers
+for pagination and keep the limit nonnegative.
+
+The [evaluator](../src/scalar.rt) supports parentheses, arithmetic, shifts,
+bitwise operators and comparisons. Integer overflow promotes to REAL.
+Division by zero returns NULL. For text operands `'12e2' + 0` gives 1200.0
+while `'12e2' & 255` gives 12. BLOB arithmetic and SQL comments are unsupported.
+In a table query a constant can appear as a WHERE term. Arithmetic on
+individual columns is still unsupported.
+
 ### Joining tables on main
 
 ```sql

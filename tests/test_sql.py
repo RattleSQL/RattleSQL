@@ -72,7 +72,7 @@ class QueryTests(DatabaseCase):
     def test_reject_unsupported(self):
         self.create("CREATE TABLE t(x); CREATE TABLE u(x DEFAULT 12);")
         original = self.file.read_bytes()
-        for sql in ("select 1", "delete from t", "select y from t", "select * from u",
+        for sql in ("select 1 from", "delete from t", "select y from t", "select * from u",
                     "select * from t; drop table t", "select * from t order by x nulls first",
                     "select x from t where x = 7.5", "select * from t where rowid=1.5",
                     "select * from t where rowid=9223372036854775808", "select * from t limit -1"):

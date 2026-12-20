@@ -40,10 +40,14 @@ impl<'a> Tokens<'a> {
         let bytes = s.as_bytes();
         let mut i = 0;
         let first = bytes[0];
+        if s.starts_with("--") || s.starts_with("/*") {
+            return Err("SQL comments are unsupported");
+        }
         if bytes.len() >= 2 && (matches!(first, b'<' | b'>' | b'!' | b'=') && bytes[1] == b'='
-                || first == b'<' && bytes[1] == b'>') {
+                || first == b'<' && bytes[1] == b'>'
+                || matches!(first, b'<' | b'>') && bytes[1] == first) {
             i = 2;
-        } else if b"(),.*;=-?<>".contains(&first) {
+        } else if b"(),.*;=+-?<>/%~|&".contains(&first) {
             i = 1;
         } else if first == b'"' || first == b'\'' || first == b'`' || first == b'[' {
             let end = if first == b'[' { b']' } else { first };

@@ -56,7 +56,14 @@ def parameter_cases(path):
                 if type(value) is int and "raw=?" not in sql:
                     continue
                 cases.append((sql, [value, 1] if "LIMIT" in sql else [value]))
-        cases.extend([("SELECT count(*) FROM sample WHERE id=?", [None]),
+        cases.extend([("SELECT ? + 3 * ?, ? AS tag, ?, ?, ?", [2, -1, "hi", b"\x00\xff", None, "a\0b"]),
+                      ("SELECT ? WHERE ?", [b"empty", 0]),
+                      ("SELECT ? / 2, ? / 0, -? AS flipped", [7, 1, -2]),
+                      ("SELECT id FROM sample ORDER BY id LIMIT ?+1 OFFSET ?*2", [2, 1]),
+                      ("SELECT DISTINCT s FROM sample WHERE id<? ORDER BY 1", [8]),
+                      ("SELECT count(DISTINCT n), avg(n) FROM sample WHERE id<?", [6]),
+                      ("SELECT a.id, b.id FROM sample a LEFT JOIN sample b ON a.id=b.n WHERE a.id<? ORDER BY 1", [7]),
+                      ("SELECT count(*) FROM sample WHERE id=?", [None]),
                       ("SELECT count(*) FROM sample WHERE n=? LIMIT ?", [None, 0]),
                       ("SELECT count(*) FROM sample WHERE raw=?", ["a\0b"]),
                       ("SELECT id FROM sample WHERE raw=? ORDER BY id", ["missing"])])
