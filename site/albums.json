@@ -1,0 +1,122 @@
+{
+  "all albums": {
+    "sql": "SELECT AlbumId, count(*) AS songs,\n  lag(AlbumId) OVER w AS previous,\n  lag(count(*)) OVER w AS previous_songs\nFROM Track WHERE AlbumId BETWEEN ? AND ?\nGROUP BY AlbumId HAVING count(*) >= ?\nWINDOW w AS (ORDER BY AlbumId)\nORDER BY AlbumId",
+    "params": [
+      1,
+      8,
+      1
+    ],
+    "columns": [
+      "AlbumId",
+      "songs",
+      "previous",
+      "previous_songs"
+    ],
+    "rows": [
+      [
+        1,
+        10,
+        null,
+        null
+      ],
+      [
+        2,
+        1,
+        1,
+        10
+      ],
+      [
+        3,
+        3,
+        2,
+        1
+      ],
+      [
+        4,
+        8,
+        3,
+        3
+      ],
+      [
+        5,
+        15,
+        4,
+        8
+      ],
+      [
+        6,
+        13,
+        5,
+        15
+      ],
+      [
+        7,
+        12,
+        6,
+        13
+      ],
+      [
+        8,
+        14,
+        7,
+        12
+      ]
+    ],
+    "work": {
+      "rows": 8,
+      "pages": 58,
+      "decoded": 3503
+    }
+  },
+  "long albums": {
+    "sql": "SELECT AlbumId, count(*) AS songs,\n  lag(AlbumId) OVER w AS previous,\n  lag(count(*)) OVER w AS previous_songs\nFROM Track WHERE AlbumId BETWEEN ? AND ?\nGROUP BY AlbumId HAVING count(*) >= ?\nWINDOW w AS (ORDER BY AlbumId)\nORDER BY AlbumId",
+    "params": [
+      1,
+      8,
+      10
+    ],
+    "columns": [
+      "AlbumId",
+      "songs",
+      "previous",
+      "previous_songs"
+    ],
+    "rows": [
+      [
+        1,
+        10,
+        null,
+        null
+      ],
+      [
+        5,
+        15,
+        1,
+        10
+      ],
+      [
+        6,
+        13,
+        5,
+        15
+      ],
+      [
+        7,
+        12,
+        6,
+        13
+      ],
+      [
+        8,
+        14,
+        7,
+        12
+      ]
+    ],
+    "work": {
+      "rows": 5,
+      "pages": 58,
+      "decoded": 3503
+    }
+  }
+}

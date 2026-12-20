@@ -21,12 +21,15 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   it before name resolution. For streamed sorts, show why the key excludes NULL or selects only NULLs.
   Keep the original COUNT expression spelling. Use [column tests](../bindings/test_columns.py)
   and `make bindings-corpus` to compare names even when a statement emits no rows.
-- Bind window keys before output aliases. Include hidden keys in `select_fields` and charge the
+- Resolve window inputs against source names, never output aliases. Include hidden keys in `select_fields` and charge the
   materialized rowid and every result against the sort limit. Compare resolved partition and order
   keys, including the boundary between them, directions and NULL placement. Reset each accumulator
   on a new partition. Row numbers advance within ties. Filter before computing the window and apply
   DISTINCT to the projected tuple in window order before the final ORDER BY and LIMIT. Test which
   of INTEGER 1 and REAL 1.0 survives. Hidden window results never enter aliases or ordinals.
+  With GROUP BY, collect hidden keys and aggregate inputs before mapping output slots. Remap HAVING
+  to group cells and ORDER BY to the combined row. Run windows in the surviving group buffer, then
+  DISTINCT on visible positions. Check the type of equal INTEGER and REAL keys after MIN/MAX.
   Group by resolved keys and effective frame before merging adjacent equal traversals. Preserve
   original output slots. Apply stable sorts from the innermost pass out. A repeated ORDER BY
   expression, ordinal or alias can move a projected result inside another pass. Check both

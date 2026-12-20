@@ -279,7 +279,7 @@ include all ties. Extend the frame to UNBOUNDED FOLLOWING for a partition
 total. COUNT also accepts [moving windows](#moving-windows-on-main).
 Ranking functions ignore the frame.
 
-Define a window after WHERE and before ORDER BY. Reuse its name with OVER or write
+Define a window after HAVING and before ORDER BY. Reuse its name with OVER or write
 the definition inline. Window names ignore ASCII case but keep their quotes.
 Use `OVER "play"` for `WINDOW "play" AS (...)`. The last definition of a name wins.
 
@@ -302,8 +302,27 @@ to eight BINARY columns. Use a unique key to make row order within ties predicta
 Ranking a table requires ORDER BY. On an inner result, omitting it uses delivery order.
 The [sort limits](#inspect-and-query) cover the input and results together, including
 one extra slot per row for the rowid and one for each window result.
-Use at most 16 definitions. That SELECT cannot join, group, inherit a window
-or use EXCLUDE.
+Use at most 16 definitions. Joins, window inheritance and EXCLUDE are unsupported in this SELECT.
+
+### Comparing albums on main
+
+[Try](https://rattlesql.dev/coverage.html#albums) changing the song count. With all eight albums, album 4 precedes album 5.
+Set a minimum of ten tracks and the answer changes to album 1.
+HAVING removes albums 2, 3 and 4 before LAG looks back one row.
+
+```sql
+SELECT AlbumId, count(*) AS songs,
+  lag(AlbumId) OVER w AS previous,
+  lag(count(*)) OVER w AS previous_songs
+FROM Track WHERE AlbumId BETWEEN 1 AND 8
+GROUP BY AlbumId HAVING count(*) >= 10
+WINDOW w AS (ORDER BY AlbumId)
+ORDER BY AlbumId;
+```
+
+Use group columns or simple aggregates as window inputs, partition keys and order keys.
+Write `count(*)` inside the window call, since the alias `songs` is defined in the same SELECT.
+For computed keys or arithmetic on grouped results, put the grouping in a subquery.
 
 ### Previous and next tracks on main
 

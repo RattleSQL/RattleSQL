@@ -24,6 +24,7 @@
         "lag-lead-over-empty": 343,
         "lag-dynamic-offset": 356,
         "lag-with-null-partition": 374,
+        "lag-on-grouped-aggregate": 392,
         "lag-lead-mixed-with-rank-funcs": 405,
         "lag-lead-mixed-with-value-funcs": 425,
         "lag-lead-distinct-windows": 445,
@@ -49,6 +50,7 @@
         "first-last-value-named-window-shared": 171,
         "first-last-value-null-keys-nulls-last": 250,
         "first-last-value-arg-is-key": 302,
+        "first-last-value-over-group-by-aggregates": 321,
         "first-last-value-opposite-direction-windows": 345
       }
     },

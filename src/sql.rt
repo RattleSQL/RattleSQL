@@ -1070,6 +1070,7 @@ enum WindowCall {
 
 struct WindowSpec {
     call: WindowCall,
+    input: Kind, // Key for a plain column, otherwise a grouped aggregate.
     source: WindowSource,
 }
 
@@ -1078,9 +1079,14 @@ enum WindowSource {
     Inline(WindowKeys),
 }
 
+struct WindowTerm {
+    kind: Kind,
+    field: Reference,
+}
+
 struct WindowKeys {
-    partition: Vec<Reference>,
-    order: Vec<(Reference, Direction)>,
+    partition: Vec<WindowTerm>,
+    order: Vec<(WindowTerm, Direction)>,
     frame: Frame,
 }
 
@@ -1153,7 +1159,7 @@ fn window_keys(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) -> Pre
         loop {
             if partition.len() == 8 { return Err(PrepareError::Sql("at most eight partition columns")); }
             if t.eat("null") { return Err(PrepareError::Sql("expected partition column")); }
-            partition.push(reference(t, false)?);
+            partition.push(window_term(t)?);
             if !t.eat(",") { break; }
         }
     }
@@ -1162,7 +1168,7 @@ fn window_keys(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) -> Pre
         t.expect("by")?;
         let mut terms = 0;
         while order_term(t, &mut terms)? {
-            order.push((reference(t, false)?, direction(t)?));
+            order.push((window_term(t)?, direction(t)?));
             if !t.eat(",") { break; }
         }
     }
@@ -1176,48 +1182,121 @@ fn window_arg(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) -> Prep
     Ok(WindowArg::Column(reference(t, false)?))
 }
 
-fn bind_arg(arg: WindowArg<Reference>, table: &Table, scope: &Scope) -> Check<WindowArg<usize>> {
-    match arg {
-        WindowArg::Column(field) => {
-            validate_owner(&field, scope)?;
-            let k = scope.slot(table, &field.owner, &field.column.ok_or("expected window column")?)?;
-            Ok(WindowArg::Column(k))
+// The original SELECT positions still matter for aliases, HAVING and
+// ORDER BY. Only real keys and aggregates go into the group accumulator.
+// Window results occupy the suffix of each surviving group's row.
+enum Output { Group(usize), Window(usize) }
+
+struct GroupInputs {
+    slots: Vec<usize>,
+    kinds: Vec<Kind>,
+    outputs: Vec<Output>,
+}
+
+impl GroupInputs {
+    fn new(slots: Vec<usize>, kinds: Vec<Kind>, width: usize) -> GroupInputs {
+        let mut inputs = GroupInputs { slots: Vec::new(), kinds: Vec::new(), outputs: Vec::new() };
+        for (slot, kind) in slots.into_iter().zip(kinds) {
+            let output = if slot > width { Output::Window(slot - width - 1) } else {
+                let i = inputs.slots.len();
+                inputs.slots.push(slot);
+                inputs.kinds.push(kind);
+                Output::Group(i)
+            };
+            inputs.outputs.push(output);
         }
-        WindowArg::Literal(x) => Ok(WindowArg::Literal(x)),
+        inputs
+    }
+
+    // The number of hidden inputs is known only after resolving every
+    // window, including those used exclusively by ORDER BY.
+    fn output(&self, i: usize) -> usize {
+        match self.outputs[i] {
+            Output::Group(slot) => slot,
+            Output::Window(index) => self.slots.len() + index,
+        }
+    }
+
+    fn require(&mut self, slot: usize, kind: &Kind) -> Check<usize> {
+        for (i, &other) in self.slots.iter().enumerate() {
+            if slot == other && *kind == self.kinds[i] { return Ok(i); }
+        }
+        if self.slots.len() >= 128 { return Err("too many grouped window inputs"); }
+        self.slots.push(slot);
+        self.kinds.push(kind.clone());
+        Ok(self.slots.len() - 1)
     }
 }
 
-// Window slots follow the rowid. Only projected calls become output
-// columns. ORDER BY can reserve more slots under the same limits.
-fn queue_window(pending: &mut Vec<(WindowFunction, WindowSource)>, spec: WindowSpec,
-                kind: Kind, field: Reference, table: &Table, visible: &Scope) -> Prepared<usize> {
-    let cols = &table.cols;
+struct WindowInputs<'a> {
+    table: &'a Table,
+    scope: &'a Scope,
+    groups: Option<GroupInputs>,
+}
+
+impl WindowInputs<'_> {
+    fn slot(&mut self, field: &Reference, kind: &Kind, ordering: bool) -> Check<usize> {
+        validate_owner(field, self.scope)?;
+        let cols = &self.table.cols;
+        let slot = match &field.column {
+            Some(name) => self.scope.slot(self.table, &field.owner, name)?,
+            None if matches!(kind, Kind::All) => cols.len(),
+            None => return Err("expected a window column"),
+        };
+        if let Some(groups) = &mut self.groups {
+            // The grouping planner checks membership and collation for
+            // every raw key, including hidden keys added here.
+            return groups.require(slot, kind);
+        }
+        if !matches!(kind, Kind::Key) { return Err("window aggregate input requires GROUP BY"); }
+        if ordering && slot < cols.len() && !cols[slot].binary { return Err("ordering requires BINARY collation"); }
+        Ok(if slot < cols.len() { cols[slot].stored } else { slot })
+    }
+
+    fn argument(&mut self, arg: WindowArg<Reference>) -> Check<WindowArg<usize>> {
+        match arg {
+            WindowArg::Column(field) => Ok(WindowArg::Column(self.slot(&field, &Kind::Key, false)?)),
+            WindowArg::Literal(x) => Ok(WindowArg::Literal(x)),
+        }
+    }
+
+    fn function(&mut self, call: WindowCall, input: Kind, kind: Kind, field: Reference) -> Prepared<WindowFunction> {
+        let slot = if matches!(call, WindowCall::Ranking(_)) || matches!(kind, Kind::All) {
+            // Ranking and COUNT(*) never read the argument slot.
+            if self.groups.is_some() { 0 } else { self.table.cols.len() }
+        } else { self.slot(&field, &input, false)? };
+        Ok(match call {
+            WindowCall::Ranking(ranking) => ranking,
+            WindowCall::Neighbor(lead, offset, fallback) => WindowFunction::Neighbor {
+                lead, slot, offset: self.argument(offset)?, fallback: self.argument(fallback)?,
+            },
+            WindowCall::FrameValue(pick) => {
+                let pick = match pick {
+                    Pick::First => Pick::First,
+                    Pick::Last => Pick::Last,
+                    Pick::Nth(arg) => Pick::Nth(self.argument(arg)?),
+                };
+                WindowFunction::FrameValue { slot, pick }
+            }
+            WindowCall::Aggregate => {
+                if !matches!(kind, Kind::All) && matches!(input, Kind::Key) {
+                    let raw = match &self.groups { Some(groups) => groups.slots[slot], None => slot };
+                    if raw < self.table.cols.len() { aggregate_column(&kind, &self.table.cols[raw])?; }
+                }
+                WindowFunction::Aggregate(kind, slot)
+            }
+        })
+    }
+}
+
+type Pending = (WindowSpec, Kind, Reference);
+
+// Reserve logical slots after the rowid. Binding waits for GROUP BY.
+fn queue_window(pending: &mut Vec<Pending>, spec: WindowSpec,
+                kind: Kind, field: Reference, table: &Table) -> Prepared<usize> {
     if pending.len() == 16 { return Err(PrepareError::Sql("at most 16 window functions")); }
-    validate_owner(&field, visible)?;
-    let slot = match field.column {
-        Some(column) => visible.slot(table, &field.owner, &column)?,
-        None => cols.len(),
-    };
-    let function = match spec.call {
-        WindowCall::Ranking(ranking) => ranking,
-        WindowCall::Neighbor(lead, offset, fallback) => WindowFunction::Neighbor {
-            lead, slot, offset: bind_arg(offset, table, visible)?, fallback: bind_arg(fallback, table, visible)?,
-        },
-        WindowCall::FrameValue(pick) => {
-            let pick = match pick {
-                Pick::First => Pick::First,
-                Pick::Last => Pick::Last,
-                Pick::Nth(arg) => Pick::Nth(bind_arg(arg, table, visible)?),
-            };
-            WindowFunction::FrameValue { slot, pick }
-        }
-        WindowCall::Aggregate => {
-            if slot < cols.len() { aggregate_column(&kind, &cols[slot])?; }
-            WindowFunction::Aggregate(kind, slot)
-        }
-    };
-    pending.push((function, spec.source));
-    Ok(cols.len()+pending.len())
+    pending.push((spec, kind, field));
+    Ok(table.cols.len()+pending.len())
 }
 
 fn window_definitions(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize)
@@ -1310,14 +1389,15 @@ fn order_windows(passes: &mut Vec<WindowPass>, functions: &[(WindowFunction, Fra
 
 // The WINDOW clause appears between HAVING and ORDER BY. Resolve names
 // once both the projection and the ordering terms have queued their calls.
-fn bind_windows(definitions: &[(String, WindowKeys)], table: &Table, scope: &Scope,
-                pending: Vec<(WindowFunction, WindowSource)>, projected: usize,
-                order: &[(usize, Direction)], distinct: bool) -> Check<Option<Window>> {
-    if pending.is_empty() && !definitions.is_empty() { return Err("expected a window function"); }
+fn bind_windows(definitions: &[(String, WindowKeys)], inputs: &mut WindowInputs<'_>,
+                pending: Vec<Pending>, projected: usize,
+                order: &mut [(usize, Direction)], distinct: bool) -> Prepared<Option<Window>> {
+    if pending.is_empty() && !definitions.is_empty() { return Err(PrepareError::Sql("expected a window function")); }
     if pending.is_empty() { return Ok(None); }
     let mut functions = Vec::new();
     let mut groups: Vec<(Sequence, WindowPass)> = Vec::new();
-    for (function, source) in pending {
+    for (WindowSpec { call, input, source }, kind, field) in pending {
+        let function = inputs.function(call, input, kind, field)?;
         let spec = match &source {
             WindowSource::Inline(inline) => inline,
             WindowSource::Named(name) => {
@@ -1328,18 +1408,18 @@ fn bind_windows(definitions: &[(String, WindowKeys)], table: &Table, scope: &Sco
                 spec
             }
         };
-        if !scope.result && spec.order.is_empty() && !matches!(function,
+        if !inputs.scope.result && spec.order.is_empty() && !matches!(function,
             WindowFunction::Aggregate(_, _) | WindowFunction::Neighbor { .. } | WindowFunction::FrameValue { .. }) {
-            return Err("ranking requires an ordering column");
+            return Err(PrepareError::Sql("ranking requires an ordering column"));
         }
         let mut keys = Vec::new();
-        for part in &spec.partition { keys.push((aggregate_slot(part, table, scope, true)?, ASC)); }
+        for part in &spec.partition { keys.push((inputs.slot(&part.field, &part.kind, true)?, ASC)); }
         let partition = keys.len();
-        for (key, dir) in &spec.order { keys.push((aggregate_slot(key, table, scope, true)?, *dir)); }
+        for (key, dir) in &spec.order { keys.push((inputs.slot(&key.field, &key.kind, true)?, *dir)); }
         if matches!(spec.frame, Frame::Sliding(_, _)) {
             if let WindowFunction::Aggregate(kind, _) = &function {
                 if !matches!(kind, Kind::All | Kind::Count(false)) {
-                    return Err("bounded ROWS aggregates support COUNT only");
+                    return Err(PrepareError::Sql("bounded ROWS aggregates support COUNT only"));
                 }
             }
         }
@@ -1359,7 +1439,11 @@ fn bind_windows(definitions: &[(String, WindowKeys)], table: &Table, scope: &Sco
     let mut passes: Vec<WindowPass> = Vec::new();
     let mut ordered = Vec::new();
     for (_, pass) in groups { ordered.push(pass); }
-    order_windows(&mut ordered, &functions, projected, table.cols.len() + 1, order, distinct);
+    let base = if let Some(group) = &inputs.groups {
+        for (key, _) in order.iter_mut() { *key = group.output(*key); }
+        group.slots.len()
+    } else { inputs.table.cols.len() + 1 };
+    order_windows(&mut ordered, &functions, projected, base, order, distinct);
     for pass in ordered {
         if let Some(last) = passes.last_mut() {
             if pass.partition == last.partition && pass.keys == last.keys {
@@ -1372,9 +1456,15 @@ fn bind_windows(definitions: &[(String, WindowKeys)], table: &Table, scope: &Sco
     Ok(Some(Window { functions, passes }))
 }
 
-fn window_field(t: &mut Tokens<'_>) -> Check<Reference> {
+// Aggregate operands in a window refer to the completed group, never
+// the input row. Leave ordinary column names such as "count" alone.
+fn window_term(t: &mut Tokens<'_>) -> Check<WindowTerm> {
     if t.eat("null") || t.eat("distinct") { return Err("expected window column"); }
-    reference(t, false)
+    let item = operand_item(t, false)?;
+    if matches!(item.kind, Kind::List(..)) || (matches!(item.kind, Kind::Key) && item.field.column.is_none()) {
+        return Err("expected a window column or simple aggregate");
+    }
+    Ok(WindowTerm { kind: item.kind, field: item.field })
 }
 
 pub fn window_item(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) -> Prepared<Option<Item>> {
@@ -1393,6 +1483,7 @@ pub fn window_item(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) ->
             Some(WindowFunction::Ntile(n))
         } else { None };
     let call;
+    let mut input = Kind::Key;
     let mut used = *next;
     let (kind, field) = if let Some(function) = ranking {
         if matches!(function, WindowFunction::RowNumber) { probe.eat("*"); }
@@ -1401,7 +1492,8 @@ pub fn window_item(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) ->
         (Kind::Key, Reference { owner: None, column: None })
     } else if name.eq_ignore_ascii_case("first_value") || name.eq_ignore_ascii_case("last_value")
         || name.eq_ignore_ascii_case("nth_value") {
-        let field = window_field(&mut probe)?;
+        let WindowTerm { kind, field } = window_term(&mut probe)?;
+        input = kind;
         let pick = if name.eq_ignore_ascii_case("first_value") { Pick::First }
             else if name.eq_ignore_ascii_case("last_value") { Pick::Last }
             else {
@@ -1419,7 +1511,8 @@ pub fn window_item(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) ->
         probe.expect(")")?;
         (Kind::Key, field)
     } else if name.eq_ignore_ascii_case("lead") || name.eq_ignore_ascii_case("lag") {
-        let field = window_field(&mut probe)?;
+        let WindowTerm { kind, field } = window_term(&mut probe)?;
+        input = kind;
         let offset = if probe.eat(",") {
             let before = used;
             let arg = window_arg(&mut probe, params, &mut used)?;
@@ -1440,9 +1533,25 @@ pub fn window_item(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) ->
         call = WindowCall::Aggregate;
         // MIN and MAX ordinarily discard DISTINCT. Windows must reject it.
         if probe.eat("distinct") { return Ok(None); }
-        probe.rest = start;
-        let item = operand_item(&mut probe, false)?;
-        (item.kind, item.field)
+        let mut look = Tokens { rest: probe.rest };
+        look.next()?;
+        if look.eat("(") {
+            let term = window_term(&mut probe)?;
+            if matches!(term.kind, Kind::Key) { return Err(PrepareError::Sql("expected grouped aggregate")); }
+            input = term.kind;
+            probe.expect(")")?;
+            let kind = if name.eq_ignore_ascii_case("count") { Kind::Count(false) }
+                else if name.eq_ignore_ascii_case("sum") { Kind::Sum(false) }
+                else if name.eq_ignore_ascii_case("avg") { Kind::Avg(false) }
+                else if name.eq_ignore_ascii_case("total") { Kind::Total(false) }
+                else if name.eq_ignore_ascii_case("min") { Kind::Min }
+                else { Kind::Max };
+            (kind, term.field)
+        } else {
+            probe.rest = start;
+            let item = operand_item(&mut probe, false)?;
+            (item.kind, item.field)
+        }
     };
     if !probe.eat("over") { return Ok(None); }
     *next = used;
@@ -1455,7 +1564,7 @@ pub fn window_item(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) ->
     let expression = start[..start.len()-t.rest.len()].to_string();
     let label = alias(t, false)?;
     Ok(Some(Item { kind, field, label, expression, secondary: None, order: Vec::new(),
-                   window: Some(WindowSpec { call, source }) }))
+                   window: Some(WindowSpec { call, input, source }) }))
 }
 
 pub struct Item {
@@ -2515,7 +2624,7 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
     for (output, unary, calc, pair) in projected {
         let Item { kind, field, label, expression, window: spec, .. } = output.bind(&table, visible)?;
         if let Some(spec) = spec {
-            let slot = queue_window(&mut pending, spec, kind, field, &table, visible)?;
+            let slot = queue_window(&mut pending, spec, kind, field, &table)?;
             let name = label.unwrap_or(expression);
             aliases.push(Label { name: name.to_string(), output: slots.len(), source: None });
             column_names.push(name);
@@ -2629,8 +2738,8 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
     }
     let mut by = Vec::new();
     let explicit = t.eat("group");
-    if !pending.is_empty() && (explicit || aggregates) {
-        return Err(PrepareError::Sql("windows over aggregates are unsupported"));
+    if !pending.is_empty() && !explicit && aggregates {
+        return Err(PrepareError::Sql("windows over aggregates require GROUP BY"));
     }
     let mut computed = Vec::new();
     if explicit {
@@ -2695,7 +2804,18 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
         t.expect("by")?;
         let mut terms = 0;
         while order_term(&mut t, &mut terms)? {
-            let key = if grouped {
+            let key = if let Some(item) = window_item(&mut t, params, &mut next)? {
+                if count || distinct || item.label.is_some() {
+                    return Err(PrepareError::Sql("expected a projected ordering key"));
+                }
+                let spec = item.window.ok_or("missing window")?;
+                let slot = queue_window(&mut pending, spec, item.kind, item.field, &table)?;
+                if grouped {
+                    slots.push(slot);
+                    kinds.push(Kind::Key);
+                    slots.len() - 1
+                } else { slot }
+            } else if grouped {
                 if let Some(i) = calculated_order(&mut t, &table, visible, &mut slots, &mut kinds,
                                                   &mut transforms, params, &mut next)? { i }
                 else if let Some(slot) = computed_column(&mut t, &table, visible, params, &mut next, &mut computed)? {
@@ -2708,12 +2828,6 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
                 } else {
                     group_field(&mut t, &table, visible, &column_names, &mut slots, &mut kinds, &transforms, false)?
                 }
-            } else if let Some(item) = window_item(&mut t, params, &mut next)? {
-                if count || distinct || item.label.is_some() {
-                    return Err(PrepareError::Sql("expected a projected ordering key"));
-                }
-                let spec = item.window.ok_or("missing window")?;
-                queue_window(&mut pending, spec, item.kind, item.field, &table, visible)?
             } else if let Some(i) = ordinal(&mut t, column_names.len())? {
                 for (position, _) in &calculations {
                     if *position == i { return Err(PrepareError::Sql("ordering by a computed output is unsupported")); }
@@ -2729,7 +2843,6 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
     if !pending.is_empty() && (join.is_some() || table.leading.is_some() || forced) {
         return Err(PrepareError::Sql("expected one rowid table or a subquery for window functions"));
     }
-    let window = bind_windows(&definitions, &table, visible, pending, projected_windows, &keys, distinct)?;
     if distinct {
         if forced { return Err(PrepareError::Sql("forced indexes on DISTINCT are unsupported")); }
         if outputs > 64 { return Err(PrepareError::Sql("at most 64 DISTINCT columns")); }
@@ -2741,6 +2854,31 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
                 return Err(PrepareError::Sql("DISTINCT requires projected ordering keys"));
             }
         }
+    }
+    let inputs = if grouped && !pending.is_empty() {
+        if !explicit || all || !computed.is_empty() || !transforms.is_empty() {
+            return Err(PrepareError::Sql("expected simple keys and aggregates before windows"));
+        }
+        if by.iter().any(|(k, _)| *k > cols.len()) {
+            return Err(PrepareError::Sql("cannot group by a window function"));
+        }
+        Some(GroupInputs::new(std::mem::take(&mut slots), std::mem::take(&mut kinds), cols.len()))
+    } else { None };
+    let mut inputs = WindowInputs { table: &table, scope: visible, groups: inputs };
+    let window = bind_windows(&definitions, &mut inputs, pending, projected_windows, &mut keys, distinct)?;
+    let mut projection = Vec::new();
+    if let Some(group) = inputs.groups {
+        for i in 0..outputs { projection.push(group.output(i)); }
+        for (i, _, _) in &mut having {
+            let Output::Group(slot) = group.outputs[*i] else {
+                return Err(PrepareError::Sql("cannot filter a window in HAVING"));
+            };
+            *i = slot;
+        }
+        slots = group.slots;
+        kinds = group.kinds;
+    } else {
+        for i in 0..outputs { projection.push(i); }
     }
     let order = if keys.is_empty() { None } else { Some(keys[0].0) };
     // A secondary scan orders by its key and then rowid. Reversing
@@ -2823,12 +2961,12 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
         }
         // SQLite 3.53.1 copies the direction into the grouping sort
         // when both lists have one term. This affects aggregate ties.
-        if by.len() == 1 && keys.len() == 1 { by[0].1 = keys[0].1; }
-        let order = Order { keys, window: None, distinct, skip: bounds.offset, take: bounds.limit };
+        if window.is_none() && by.len() == 1 && keys.len() == 1 { by[0].1 = keys[0].1; }
+        let order = Order { keys, window, distinct, skip: bounds.offset, take: bounds.limit };
         bounds.offset = 0;
         bounds.desc = false;
         if bounds.limit != 0 { bounds.limit = usize::MAX; }
-        let groups = Some(Groups { explicit, by, kinds, order, having, computed });
+        let groups = Some(Groups { explicit, by, kinds, projection, order, having, computed });
         return Ok(Plan { constants: None, transforms, membership, calculations, root, bounds, slots, real, column_names, join, sort: None, groups });
     }
 

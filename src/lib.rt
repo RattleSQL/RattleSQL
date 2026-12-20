@@ -149,19 +149,18 @@ fn emit_groups<F: FnMut(&[Cell<'_>]) -> Check<tree::Flow>>(
     let mut real = plan.real.to_vec();
     real.resize(group_width(groups, real.len()), false);
     let mut matched = 0;
-    let result = groups.collect(input, &plan.slots, &real, &plan.transforms)?;
-    let columns = vec![false; plan.slots.len()];
-    let mut unique = Vec::new();
-    if groups.order.distinct {
-        for i in 0..plan.column_names.len() { unique.push(i); }
-    }
-    let sorted = result.positions(&groups.order.keys, &columns, &unique);
-    for i in groups.order.skip..sorted.len() {
-        if matched == groups.order.take { break; }
+    let mut result = groups.collect(input, &plan.slots, &real, &plan.transforms)?;
+    // Group cells are already typed, including compact REAL values.
+    // Sort and fill the same bounded buffer before DISTINCT or pagination.
+    let unique = if groups.order.distinct { &groups.projection[..] } else { &[][..] };
+    let mut columns = vec![false; plan.slots.len()];
+    let sorted = if let Some(window) = &groups.order.window {
+        columns.resize(plan.slots.len() + window.functions.len(), false);
+        result.evaluate(window, &groups.order, &columns, unique)?
+    } else { result.positions(&groups.order.keys, &columns, unique) };
+    for &i in sorted.iter().skip(groups.order.skip).take(groups.order.take) {
         let mut cells = Vec::new();
-        // Hidden group keys and aggregates follow the visible fields.
-        let fields = &result.rows[sorted[i]].fields;
-        for field in &fields[..plan.column_names.len()] { cells.push(field.cell()); }
+        for &slot in &groups.projection { cells.push(result.rows[i].fields[slot].cell()); }
         let flow = emit(&cells)?;
         matched += 1;
         if matches!(flow, tree::Flow::Done) { break; }

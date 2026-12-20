@@ -38,8 +38,8 @@ None of the three queries specifies ORDER BY.
 ## Second sample
 
 The [second sample](https://rattlesql.dev/coverage.html#extra) asks about expressions,
-window functions and JSON. On SQLite 3.46.1 and 3.53.1, the checked CLI matched 178 of
-568 reads in order and refused 390 before returning a row. Of the 568, 470 test JSON.
+window functions and JSON. On SQLite 3.46.1 and 3.53.1, the checked CLI matched 180 of
+568 reads in order and refused 388 before returning a row. Of the 568, 470 test JSON.
 These cases exercise different features from the first sample. Keep the two scores separate.
 
 | Turso suite | Matched | Reads |
@@ -48,7 +48,7 @@ These cases exercise different features from the first sample. Keep the two scor
 | GLOB | 9 | 9 |
 | Arithmetic and math | 40 | 43 |
 | NULL | 6 | 6 |
-| Window functions | 27 | 37 |
+| Window functions | 29 | 37 |
 | JSON | 93 | 470 |
 
 Run `make dialect-extra` with SQLite 3.46 or later and JSON support. Use
@@ -71,9 +71,9 @@ Finding each song’s neighbors costs two index and two table page visits for th
 through the CLI, Python and Node.
 
 Run `RATTLESQL_BIN=bazel-bin/rattlesql make dialect-navigation` after `make proof`.
-On SQLite 3.45.1, 3.46.1 and 3.53.1 the checked CLI matched **54 of 82** queries
-and refused 28 before returning any rows. LAG and LEAD account for 29 of 38.
-FIRST_VALUE and LAST_VALUE account for 12 of 21, NTH_VALUE for 13 of 23.
+On SQLite 3.45.1, 3.46.1 and 3.53.1 the checked CLI matched **56 of 82** queries
+and refused 26 before returning any rows. LAG and LEAD account for 30 of 38.
+FIRST_VALUE and LAST_VALUE account for 13 of 21, NTH_VALUE for 13 of 23.
 [Results](https://rattlesql.dev/coverage.html#navigation) link each match to its upstream query.
 
 This sample takes every single deterministic SELECT or WITH query with a named setup
@@ -103,6 +103,14 @@ A [moving count](measurements.md#moving-counts) also checks the number of compos
 credits in the last three tracks. At the end of album 8, COUNT(*) returns three
 and COUNT(Composer) returns zero. The checked CLI visited four data pages.
 `make catalogue` checks the same four moving-window queries through all three clients.
+
+### Comparing albums
+
+[Try](https://rattlesql.dev/coverage.html#albums) the album filter. [One query](cli.md#comparing-albums-on-main) compares each album with its predecessor.
+With a ten-track minimum, the direct query and the CTE both return five of the first
+eight albums. Each visits 58 data pages and decodes 3,503 rows. The current plan scans
+Track for this range. The [same test](../tools/catalogue.py) ranks album 141 first
+with 57 songs and checks that the running count ends at 3,503 on album 347.
 
 ## Longest tracks
 
@@ -148,11 +156,14 @@ Sort tracks by total album duration without returning that total, or use
 to show one total per album. Both read 3,503 tracks on 58 pages. Album 229
 leads with 70,665,582 ms. Its first track is “A Tale of Two Cities”.
 
-`make windows` generates [14,336 queries](../tools/windows.py) on a separate snapshot.
+`make windows` generates [15,488 queries](../tools/windows.py) on a separate snapshot.
 The fixture mixes INTEGER 1, REAL 1.0, TEXT '1' and a single byte 0x31. The first two
 share a partition, the other two each have their own. In 4,608 cases the same sort keys
 reappear with different frames. These check SQLite's exact traversal on two unindexed
 tables. SQL allows ties to come out differently on another plan.
+Another 1,152 queries run windows over groups. With MIN or MAX, even the type of a
+group key can depend on the row that supplies the result. A [regression test](../tests/test_group.py)
+groups INTEGER 1 with REAL 1.0 and checks the type returned for the winning row.
 Run `make verify` to repeat the comparison with the checked build.
 
 ## Join checks

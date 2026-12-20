@@ -58,10 +58,19 @@
     #neighbors dt { font: .85rem var(--mono); color: var(--orange); }
     #neighbors dd { margin: .3rem 0 .6rem; min-height: 3em; }
     #track-title { color: var(--cream); font: 600 1.25rem/1.4 Space, sans-serif; }
-    #neighbors summary, #ties summary { color: var(--cream); font-size: 1.2rem; }
-    #neighbors fieldset, #ties fieldset { display: inline-flex; padding: .22rem; border-radius: .7rem; min-width: 0; flex-wrap: wrap; }
-    #neighbors label, #ties label { padding: .55rem clamp(.45rem, 2vw, .9rem); }
-    #ties .plans { grid-template-columns: 4fr 5fr; }
+    :is(#neighbors, #ties, #albums) summary { color: var(--cream); font-size: 1.2rem; }
+    :is(#neighbors, #ties, #albums) fieldset { display: inline-flex; padding: .22rem; border-radius: .7rem; min-width: 0; flex-wrap: wrap; }
+    :is(#neighbors, #ties, #albums) label { padding: .55rem clamp(.45rem, 2vw, .9rem); }
+    :is(#neighbors, #ties, #albums) input:focus-visible + label { outline: 2px solid var(--orange); outline-offset: 2px; }
+    :is(#ties, #albums) .plans { grid-template-columns: 4fr 5fr; }
+    #albums .plans { align-items: start; margin: 1rem 0; }
+    #albums table { margin: 0; font-variant-numeric: tabular-nums; }
+    #albums :is(th, td) { text-align: right; padding: .45rem .28rem; }
+    #albums th[scope=row] { color: inherit; font: inherit; }
+    #albums .next { background: #363653; color: var(--cream); }
+    #albums .next td:nth-child(3), #albums mark { color: var(--orange); font-weight: bold; }
+    #album-sql mark { white-space: nowrap; }
+    #album-note { color: var(--cream); }
     #ties td, #ties thead th:not(:first-child) { text-align: right; font-variant-numeric: tabular-nums; }
     #ties th[scope=row] { font: inherit; color: inherit; }
     #tie-column, #ties td:nth-child(2) { white-space: nowrap; }
@@ -71,7 +80,7 @@
     @media (max-width: 540px) {
       #ties fieldset { display: grid; grid-template-columns: repeat(2, 1fr); text-align: center; }
     }
-    @media (max-width: 840px) { #ties .plans { grid-template-columns: 100%; gap: .3rem; } }
+    @media (max-width: 840px) { :is(#ties, #albums) .plans { grid-template-columns: 100%; gap: .3rem; } }
     #limit summary { color: var(--cream); font-size: 1.2rem; }
     #limit .plans { align-items: start; margin: 1.2rem 0 .5rem; }
     #limit .controls { display: flex; flex-wrap: wrap; gap: .65rem 1.2rem; align-items: center; }
@@ -174,6 +183,26 @@
       </div>
       <p id="track-note"></p>
       <p>Both queries visit two index pages and two table pages for the ten tracks.</p>
+    </details>
+    <details id="albums">
+      <summary>Which album comes before album 5?</summary>
+      <p>Change the minimum song count for Chinook’s first eight albums. Follow the highlighted row.</p>
+      <fieldset>
+        <legend>Minimum songs per album</legend>
+        <input type="radio" name="albums" id="all-albums" checked><label for="all-albums">All albums</label>
+        <input type="radio" name="albums" id="long-albums"><label for="long-albums">10+ songs</label>
+      </fieldset>
+      <p id="album-note" aria-live="polite"></p>
+      <div class="plans">
+        <table aria-label="Track counts for each album and its predecessor">
+          <thead><tr><th scope="col">Album</th><th scope="col">Songs</th>
+            <th scope="col">Previous</th><th scope="col" aria-label="Songs on previous album">Songs</th></tr></thead>
+          <tbody id="album-rows"></tbody>
+        </table>
+        <pre id="album-sql"></pre>
+      </div>
+      <p>Both runs read 3,503 tracks on 58 data pages.
+        <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/dialect.md#comparing-albums">Measurements</a></p>
     </details>
     <details id="ties">
       <summary>Two tracks tie for fifth. Who comes next?</summary>

@@ -582,6 +582,20 @@ class GroupTests(DatabaseCase):
         self.compare("SELECT sum(v),avg(v),total(v) FROM t INDEXED BY by_g WHERE g=1",
                      "SELECT sum(v),avg(v),total(v) FROM t NOT INDEXED WHERE g=1")
 
+    def test_key_storage_follows_extremum(self):
+        # 1 = 1.0 for grouping. SQLite takes the representation from the
+        # row that supplied MIN/MAX, even when the call is hidden in a window.
+        self.create("CREATE TABLE t(a,b)", rows=[
+            (1, 3), (1.0, 1), (2, None), (2.0, None), (3.0, 4), (3, 4)])
+        self.compare(
+            "SELECT a,min(b) FROM t GROUP BY a",
+            "SELECT a,max(b) FROM t GROUP BY a",
+            "SELECT a,max(b),min(b),max(b) FROM t GROUP BY a",
+            "SELECT a,min(b),max(b),min(b) FROM t GROUP BY a",
+            "SELECT a,lag(min(b)) OVER (ORDER BY a) FROM t GROUP BY a",
+            "SELECT a,max(b),lag(min(b)) OVER (ORDER BY a) FROM t GROUP BY a",
+            "SELECT a FROM t GROUP BY a ORDER BY dense_rank() OVER (ORDER BY min(b) DESC),a")
+
     def test_mixed_aggregate_storage(self):
         # Split large i64s on both sides of the first REAL. In NUMERIC
         # columns the first all-integer group still yields an integer SUM.

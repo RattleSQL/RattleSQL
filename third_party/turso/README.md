@@ -3,6 +3,12 @@
 Copyright 2024 the Turso authors. Distributed under the [MIT license](LICENSE.md).
 The upstream revision is [e716c4d73a63](https://github.com/tursodatabase/turso/tree/e716c4d73a63fcca51961b8ecdc1e6e8678685fb).
 
+* [split_window_layer](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/translate/window.rs#L298)
+  keeps GROUP BY and HAVING inside the window input. Its
+  [expression rewrite](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/translate/window.rs#L415)
+  lifts aggregate arguments into that input. [RattleSQL](../../src/sql.rt) assigns slots to
+  those values and reuses the group buffer. The two grouped navigation cases in the
+  [comparison](../../docs/dialect.md#window-navigation) exercise LAG, FIRST_VALUE and LAST_VALUE.
 * [emit_lag_lead_lookup](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/translate/window.rs#L3763)
   guides [offset lookup](../../src/sort.rt). The Rattle reader uses sorted row positions in place
   of Turso's VM registers and ephemeral cursor. It bounds offsets before signed arithmetic.

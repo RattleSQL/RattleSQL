@@ -495,6 +495,27 @@ MULTIPLE_WINDOWS = [
      [5], (5, 58, 3503)),
 ]
 
+ALBUM_COUNTS = """SELECT AlbumId, count(*) AS songs,
+  lag(AlbumId) OVER w AS previous,
+  lag(count(*)) OVER w AS previous_songs
+FROM Track WHERE AlbumId BETWEEN ? AND ?
+GROUP BY AlbumId HAVING count(*) >= ?
+WINDOW w AS (ORDER BY AlbumId)
+ORDER BY AlbumId"""
+
+GROUP_WINDOWS = [
+    ("all albums", ALBUM_COUNTS, [1, 8, 1], (8, 58, 3503)),
+    ("long albums", ALBUM_COUNTS, [1, 8, 10], (5, 58, 3503)),
+    ("album CTE", "WITH q AS (SELECT AlbumId,count(*) AS songs FROM Track WHERE AlbumId BETWEEN ? AND ? "
+     "GROUP BY AlbumId HAVING count(*)>=?) SELECT AlbumId,songs,lag(AlbumId) OVER w AS previous,"
+     "lag(songs) OVER w AS previous_songs FROM q WINDOW w AS (ORDER BY AlbumId) ORDER BY AlbumId",
+     [1, 8, 10], (5, 58, 3503)),
+    ("rank albums", "SELECT AlbumId,count(*) AS songs,rank() OVER (ORDER BY count(*) DESC) AS place "
+     "FROM Track GROUP BY AlbumId ORDER BY place,AlbumId LIMIT ?", [5], (5, 58, 3503)),
+    ("running tracks", "SELECT AlbumId,count(*) AS songs,sum(count(*)) OVER (ORDER BY AlbumId) AS n "
+     "FROM Track GROUP BY AlbumId ORDER BY AlbumId DESC LIMIT ?", [3], (3, 58, 3503)),
+]
+
 MOVING = [
     ("around", """SELECT TrackId, Name,
   first_value(Name) OVER five AS opening,
@@ -772,6 +793,7 @@ def run(app, env):
         if plans != json.loads((ROOT / "site/limits.json").read_text()):
             raise ValueError("review the track IDs and work per LIMIT in site/limits.json")
         print("14 LIMIT runs · scan and title order · rows and page visits match the demo", flush=True)
+        album_results = {}
         for group, queries in (("columns", COLUMN_FILTERS), ("derived", DERIVED),
                                ("arithmetic", AGGREGATES), ("aliases", ALIASES), ("length", LENGTHS),
                                ("wrapped", WRAPPED), ("comparisons", COMPARISONS),
@@ -784,12 +806,17 @@ def run(app, env):
                                ("result windows", RESULT_WINDOWS), ("ordered windows", ORDER_WINDOWS),
                                ("frames", FRAME_WINDOWS), ("distributions", DISTRIBUTIONS),
                                ("multiple windows", MULTIPLE_WINDOWS), ("neighbors", NEIGHBORS),
-                               ("frame values", FRAME_VALUES), ("moving", MOVING)):
+                               ("frame values", FRAME_VALUES), ("moving", MOVING),
+                               ("grouped windows", GROUP_WINDOWS)):
             for name, sql, params, expected in queries:
                 answer, cost = measure(app, env, node, db, path, image, sql, params)
                 if not answer or (cost["rows"], cost["pages"], cost["decoded"]) != expected:
                     raise ValueError(f"{group} request changed for {name}: {answer}, {cost}")
                 replay_file = {"neighbors": "neighbors", "around": "around", "tie frames": "ties"}.get(name)
+                if sql == ALBUM_COUNTS:
+                    album_results[name] = {"sql": sql, "params": params, **answer, "work": cost}
+                if name == "album CTE" and answer["rows"] != album_results["long albums"]["rows"]:
+                    raise ValueError("album counts changed in the CTE")
                 if replay_file:
                     replay = {"sql": sql, "params": params, **answer, "work": cost}
                     path_on_site = ROOT / f"site/{replay_file}.json"
@@ -797,6 +824,8 @@ def run(app, env):
                         raise ValueError(f"review {path_on_site}")
                 first = f"first {answer['rows'][0]}" if answer["rows"] else "empty result"
                 print(f"{group} · {name} · {cost} · {first}", flush=True)
+        if album_results != json.loads((ROOT / "site/albums.json").read_text()):
+            raise ValueError("review the album counts and previous albums in site/albums.json")
         if sqlite3.sqlite_version_info >= (3, 44):
             for name, sql, params, expected in JSON_TRACKS + JSON_FIELDS + JSON_ARROWS + JSON_BATCHES:
                 answer, cost = measure(app, env, node, db, path, image, sql, params)

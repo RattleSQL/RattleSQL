@@ -19,11 +19,13 @@
   GROUPS and relative ranks. Include singleton partitions and more buckets than rows.
   For frame lookups compare every storage class. Use a total order for ROWS, then test tied
   RANGE and GROUPS boundaries separately on unindexed data in tests/test_window.py.
+  For grouped windows vary HAVING before the frame and keep mixed INTEGER and REAL keys.
+  Include hidden extrema. They can change the type of the key returned to the caller.
   For derived windows vary the inner page, outer WHERE, partition and order independently.
   Order DISTINCT by the full output tuple. Adding a rowid to that tuple prevents duplicate removal.
   Keep the interleaved cases on unindexed tables. They intentionally compare exact SQLite tie
   order when output positions and hidden sort keys interact. Preserve the seeds and row order.
-  Recheck ties.json, neighbors.json and around.json in `make catalogue`. Compare typed results
+  Recheck ties.json, neighbors.json, around.json and albums.json in `make catalogue`. Compare typed results
   from the same query in each client. Keep the highlighted SQL and keyboard choices in webcheck.py.
   For `window_scale.py`, rotate frame widths and verify all counts, storage classes and page visits
   outside the timer. Report timing variation. Keep timing out of pass or fail decisions.

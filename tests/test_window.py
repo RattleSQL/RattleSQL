@@ -98,7 +98,7 @@ class WindowTests(DatabaseCase):
                     "DISTINCT id FROM t ORDER BY sum(score) OVER ()",
                     "DISTINCT alt,max(id) OVER () FROM t",
                     "count(*) FROM t ORDER BY sum(id) OVER ()",
-                    "id FROM t GROUP BY id ORDER BY count(*) OVER ()",
+                    "id FROM t GROUP BY id ORDER BY count(*) OVER (ORDER BY title)",
                     "id FROM w ORDER BY count(*) OVER ()",
                     "id FROM (SELECT id FROM t) ORDER BY max(rowid) OVER ()",
                     ",".join(["count(*) OVER ()"] * 16) + " FROM t ORDER BY max(id) OVER ()"]:
@@ -165,7 +165,7 @@ class WindowTests(DatabaseCase):
             "SELECT count(*) OVER (ORDER BY alt) FROM (SELECT alt FROM t)",
             "SELECT count(*) OVER () AS c FROM (SELECT id FROM t) WHERE c>0",
             "SELECT sum(id) OVER (),count(*) FROM (SELECT id FROM t)",
-            "SELECT count(*) OVER () FROM (SELECT id FROM t) GROUP BY id",
+            "SELECT count(*) OVER () FROM (SELECT id FROM t) GROUP BY missing",
             "WITH q(v) AS (VALUES (1)) SELECT rank() OVER (ORDER BY t.id) FROM q",
             "SELECT count(*) OVER () FROM t JOIN (SELECT id FROM t) AS q ON t.id=q.id",
         ]:
@@ -567,6 +567,75 @@ class WindowTests(DatabaseCase):
                 f"SELECT DISTINCT count(*) OVER (PARTITION BY album ORDER BY score {full}) "
                 "AS n FROM t ORDER BY n",
             )
+
+    def test_grouped_counts(self):
+        # Turso lag-on-grouped-aggregate, then compare both spellings on the same groups.
+        self.create("""CREATE TABLE g(x INTEGER);
+            INSERT INTO g VALUES (1),(1),(2),(2),(3),(4),(4),(4);""")
+        self.compare(
+            "SELECT x,count(*),lag(count(*)) OVER (ORDER BY x) FROM g GROUP BY x",
+            "SELECT x,count(*) AS n,lag(count(*),1,-1) OVER w AS prev,lead(count(*)) OVER w "
+            "FROM g WHERE x>0 GROUP BY x HAVING n>1 WINDOW w AS (ORDER BY x) ORDER BY x DESC LIMIT 2",
+            "SELECT lag(count(*)) OVER (ORDER BY x) FROM g GROUP BY x ORDER BY x LIMIT 1 OFFSET 3",
+            "SELECT x,count(*),rank() OVER (ORDER BY count(*) DESC) AS place FROM g GROUP BY x "
+            "ORDER BY place,x",
+            "SELECT x,count(*) OVER (),count(*) FROM g GROUP BY 1 ORDER BY x",
+            "SELECT x,lag(count(*)) OVER (ORDER BY x) FROM g GROUP BY x HAVING count(*)>9",
+            "SELECT row_number() OVER (ORDER BY x) FROM g GROUP BY x ORDER BY x",
+            "SELECT x,lag(x) OVER (ORDER BY x),count(*) FROM g GROUP BY x ORDER BY 2 DESC,x",
+            "SELECT count(*) OVER () FROM (SELECT x FROM g) GROUP BY x",
+            "SELECT x FROM g GROUP BY x ORDER BY count(*) OVER (),x")
+        for having in ("", " HAVING count(*)>1", " HAVING count(*)>10"):
+            inner = "SELECT x,count(*) AS n FROM g GROUP BY x" + having
+            direct = "SELECT x,count(*),lag(count(*)) OVER (ORDER BY x) FROM g GROUP BY x" + having
+            staged = f"WITH q AS ({inner}) SELECT x,n,lag(n) OVER (ORDER BY x) FROM q"
+            self.compare(direct, staged)
+            self.assertEqual(self.cli(direct), self.cli(staged))
+
+    def test_grouped_aggregates(self):
+        # Turso first-last-value-over-group-by-aggregates uses hidden sums and a second sort.
+        self.create("""CREATE TABLE ga(k,x);
+            INSERT INTO ga VALUES('a',1),('a',2),('b',30),('c',5);""")
+        self.compare(
+            "SELECT k,first_value(sum(x)) OVER (ORDER BY k),last_value(sum(x)) OVER (ORDER BY k),"
+            "last_value(count(*)) OVER (ORDER BY sum(x) DESC) FROM ga GROUP BY k",
+            "SELECT k,sum(x),sum(sum(x)) OVER (ORDER BY k ROWS UNBOUNDED PRECEDING) FROM ga GROUP BY k",
+            "SELECT k,x,max(x) OVER (PARTITION BY k) FROM ga GROUP BY k,x ORDER BY k,x",
+            "SELECT k,count(*),max(x) OVER (PARTITION BY k) FROM ga GROUP BY k,x ORDER BY k,x",
+            "SELECT k,avg(x),lag(avg(x)) OVER (ORDER BY k),nth_value(total(x),2) OVER (ORDER BY k) "
+            "FROM ga GROUP BY k ORDER BY k",
+            "SELECT k,lag(count(DISTINCT x)) OVER (ORDER BY k) FROM ga GROUP BY k ORDER BY count(*) DESC,k",
+            "SELECT DISTINCT count(*) OVER (PARTITION BY k) FROM ga GROUP BY k,x ORDER BY 1",
+            "SELECT k AS label,rank() OVER (ORDER BY sum(x) DESC) AS r FROM ga GROUP BY label ORDER BY r,label")
+
+    def test_grouped_limits(self):
+        self.create("""CREATE TABLE t(k INTEGER PRIMARY KEY,b BLOB);
+            INSERT INTO t VALUES(1,zeroblob(1048576));
+            WITH RECURSIVE c(i) AS (VALUES(2) UNION ALL SELECT i+1 FROM c WHERE i<16)
+            INSERT INTO t SELECT i,NULL FROM c;""")
+        query = "SELECT first_value(max(b)) OVER (ORDER BY k) FROM t GROUP BY k"
+        self.assertIn("payload limit", self.cli(query, error=True))
+        self.compare(query + " HAVING count(b)=0")
+
+    def test_grouped_refusals(self):
+        for sql in (
+            "SELECT title,count(*),lag(count(*)) OVER (ORDER BY album) FROM t GROUP BY album",
+            "SELECT album,lag(title) OVER (ORDER BY album) FROM t GROUP BY album",
+            "SELECT album,lag(count(*)) OVER (ORDER BY title) FROM t GROUP BY album",
+            "SELECT album,count(*) AS n,rank() OVER (ORDER BY n) FROM t GROUP BY album",
+            "SELECT album,lag(count(*),1,title) OVER (ORDER BY album) FROM t GROUP BY album",
+            "SELECT album,lag(count(*)) OVER (ORDER BY album) AS p FROM t GROUP BY album HAVING p>0",
+            "SELECT album,lag(count(*)) OVER (ORDER BY album) AS p FROM t GROUP BY p",
+            "SELECT album,lag(count(*)) OVER (ORDER BY album) FROM t GROUP BY 2",
+            "SELECT album,lag(count(*)) OVER (ORDER BY album) FROM t GROUP BY album ORDER BY 3",
+            "SELECT lag(count(*)) OVER (ORDER BY id) FROM t",
+            "SELECT lag(sum(title)) OVER (ORDER BY album) FROM t GROUP BY album",
+            "SELECT lag(sum(other.id)) OVER (ORDER BY album) FROM t GROUP BY album",
+            "SELECT rank() OVER (ORDER BY count(*)) FROM t",
+            "SELECT rank() OVER (ORDER BY count(*)) FROM t GROUP BY alt",
+        ):
+            with self.subTest(sql=sql):
+                self.cli(sql, error=True)
 
     def test_moving_rows(self):
         # Turso rows_frame.sqltest covers trailing counts, empty ranges,

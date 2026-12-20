@@ -3,13 +3,13 @@
 use crate::{Check, Row, Value};
 use crate::sort::{Buffer, Direction, Order, compare, BYTES};
 
-#[derive(PartialEq)]
+#[derive(Clone, PartialEq)]
 pub enum TextArg {
     Literal(String),
     Column(usize),
 }
 
-#[derive(PartialEq)]
+#[derive(Clone, PartialEq)]
 pub enum Format {
     Concat(TextArg),
     Array,
@@ -17,7 +17,7 @@ pub enum Format {
     Object(TextArg), // literal or key column
 }
 
-#[derive(PartialEq)]
+#[derive(Clone, PartialEq)]
 pub enum Kind {
     Key,
     All,
@@ -71,6 +71,7 @@ pub struct Groups {
     pub by: Vec<(usize, Direction)>,
     pub computed: Vec<(usize, crate::function::Key)>, // physical source and operation
     pub kinds: Vec<Kind>,
+    pub projection: Vec<usize>, // visible positions after an optional window pass
     pub order: Order,
     pub having: Vec<(usize, Option<crate::scalar::Calculation>, crate::filter::Test)>,
 }
@@ -342,10 +343,6 @@ impl Running {
 
 fn aggregate(rows: &[Row], ids: &[usize], kind: &Kind, k: usize,
              real: &[bool], room: &mut usize) -> Check<Value> {
-    if matches!(kind, Kind::Key) {
-        let first = *ids.first().ok_or("missing group row")?;
-        return copy(&rows[first], k, real, room);
-    }
     if matches!(kind, Kind::All) { return Ok(Value::Integer(ids.len() as i64)); }
     let order = match kind {
         Kind::List(_, _, order) => &order[..],
@@ -411,6 +408,15 @@ impl Groups {
                    expressions: &[(usize, Transform)]) -> Check<Buffer> {
         let rows = &input.rows;
         let sorted = input.positions(&self.by, real, &[]);
+        // Equal keys can have different storage classes (1 and 1.0).
+        // SQLite's last distinct MIN/MAX picks the row supplying the keys.
+        let mut extremum = None;
+        for i in 0..slots.len() {
+            if matches!(self.kinds[i], Kind::Min | Kind::Max) &&
+                !(0..i).any(|j| slots[j] == slots[i] && self.kinds[j] == self.kinds[i]) {
+                extremum = Some(i);
+            }
+        }
         let mut result = Buffer::new();
         let mut room = BYTES;
         // A scalar aggregate produces one row for empty input. GROUP BY
@@ -422,9 +428,24 @@ impl Groups {
             while end < sorted.len() && same(&rows[sorted[start]], &rows[sorted[end]], &self.by, real) {
                 end += 1;
             }
+            let ids = &sorted[start..end];
+            let mut chosen = Running::new();
+            let mut key_row = ids.first().copied();
+            if let Some(i) = extremum {
+                for &id in ids { chosen.step(&self.kinds[i], rows, id, slots[i], real)?; }
+                // Equal extrema keep the first winner. With only NULLs
+                // SQLite keeps replacing the source row through the end.
+                key_row = chosen.best.or_else(|| ids.last().copied());
+            }
             let mut fields = Vec::new();
             for i in 0..slots.len() {
-                fields.push(aggregate(rows, &sorted[start..end], &self.kinds[i], slots[i], real, &mut room)?);
+                let kind = &self.kinds[i];
+                let value = if matches!(kind, Kind::Key) {
+                    copy(&rows[key_row.ok_or("missing group row")?], slots[i], real, &mut room)?
+                } else if Some(i) == extremum {
+                    chosen.value(kind, rows, slots[i], real, &mut room)?
+                } else { aggregate(rows, ids, kind, slots[i], real, &mut room)? };
+                fields.push(value);
             }
             // A HAVING alias sees its computed value. Explicit aggregate
             // references use raw operands in separate slots.
@@ -438,7 +459,15 @@ impl Groups {
                 };
                 if !pass { include = false; break; }
             }
-            if include { result.push(Row { id: 0, fields }, slots.len())?; }
+            if include {
+                // Keep the typed aggregate cells in place. Reserve and charge
+                // window outputs only for groups that survive HAVING.
+                if let Some(window) = &self.order.window {
+                    for _ in &window.functions { fields.push(Value::Null); }
+                }
+                let width = fields.len();
+                result.push(Row { id: 0, fields }, width)?;
+            }
             if end == sorted.len() { break; }
             start = end;
         }

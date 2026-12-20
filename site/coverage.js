@@ -37,7 +37,7 @@ function showRows(item, name, {columns, rows}) {
 
 function openRequest() {
   const item = document.getElementById(location.hash.slice(1));
-  if (item?.matches('#extra, #navigation, #credits, #neighbors, #ties, #limit, #tracks-never-sold, #self-titled, #catalogue details, #issues details, #airports details')) {
+  if (item?.matches('#extra, #navigation, #credits, #neighbors, #albums, #ties, #limit, #tracks-never-sold, #self-titled, #catalogue details, #issues details, #airports details')) {
     item.open = true;
     item.scrollIntoView();
   }
@@ -195,6 +195,37 @@ function showLimits(plans) {
   display();
 }
 
+function showAlbums(runs) {
+  const body = document.getElementById('album-rows');
+  const code = document.getElementById('album-sql');
+  const note = document.getElementById('album-note');
+  function display() {
+    const filtered = document.getElementById('long-albums').checked;
+    const {sql, params, rows} = runs[filtered ? 'long albums' : 'all albums'];
+    body.replaceChildren();
+    for (const [album, songs, previous, count] of rows) {
+      const row = append(body, 'tr');
+      append(row, 'th', album).scope = 'row';
+      for (const value of [songs, previous, count]) append(row, 'td', value ?? 'NULL');
+      if (album === 5) {
+        row.className = 'next';
+        note.textContent = `Album ${previous} comes before album 5. ` + (filtered
+          ? 'HAVING drops albums 2, 3 and 4 before lag() runs.'
+          : 'Every album has at least one song, so all eight stay in the result.');
+      }
+    }
+    let i = 0;
+    const query = sql.replaceAll('?', () => params[i++]);
+    const start = query.indexOf('HAVING');
+    const end = query.indexOf('\n', start);
+    code.textContent = query.slice(0, start);
+    append(code, 'mark', query.slice(start, end));
+    code.append(query.slice(end));
+  }
+  document.querySelector('#albums fieldset').addEventListener('change', display);
+  display();
+}
+
 function showTies({sql, params, rows}) {
   const panel = document.getElementById('ties');
   const code = document.getElementById('tie-sql');
@@ -301,13 +332,14 @@ function showSuites(target, score, {pin, suites}, windowFiles = false) {
 }
 
 async function report() {
-  const [requests, original, rows, apps, example, artists, limits, credits, extra, ties, navigation, neighbors, around] = await Promise.all(
+  const [requests, original, rows, apps, example, artists, limits, credits, extra, ties, navigation, neighbors, around, albums] = await Promise.all(
     [read('catalogue'), read('queries'), read('rows'), read('workloads'), read('unsold'), read('artists'), read('limits'), read('credits'),
-     read('extra'), read('ties'), read('navigation'), read('neighbors'), read('around')]);
+     read('extra'), read('ties'), read('navigation'), read('neighbors'), read('around'), read('albums')]);
   showPlans(example);
   showArtists(artists);
   showLimits(limits);
   showCredits(credits);
+  showAlbums(albums);
   showTies(ties);
   showNeighbors(neighbors, around);
   application('catalogue', 'songs', requests, rows);

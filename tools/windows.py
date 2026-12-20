@@ -219,6 +219,26 @@ def queries():
                f"WINDOW w AS ({partition} ORDER BY {key} ROWS {bounds}) ORDER BY n DESC,id")
 
 
+    # Filter groups before windows. Compare hidden and projected
+    # aggregates, with a complete group key to break ties for LAG.
+    for group, measure, where, threshold in product(
+        ["a", "b", "c", "a,b"],
+        ["count(*)", "count(b)", "avg(b)", "sum(id)", "min(c)", "max(a)"],
+        ["", "WHERE id BETWEEN -43 AND 60", "WHERE a=1", "WHERE id>75"],
+        [0, 1, 5],
+    ):
+        source = f"FROM t {where} GROUP BY {group} HAVING count(*)>{threshold}"
+        yield (f"SELECT {group},{measure} AS m,lag({measure},1,-9) OVER (ORDER BY {group}) AS prev,"
+               f"rank() OVER (ORDER BY {measure} DESC) AS r,count(*) OVER () AS n {source} "
+               f"ORDER BY r,{group} LIMIT 11 OFFSET 1")
+        yield (f"SELECT {group},first_value({measure}) OVER w,nth_value(count(*),2) OVER w "
+               f"{source} WINDOW w AS (PARTITION BY count(b) ORDER BY {group} ROWS 2 PRECEDING) "
+               f"ORDER BY sum(id) DESC,{group}")
+        yield (f"SELECT {group} {source} ORDER BY dense_rank() OVER (ORDER BY {measure} DESC),{group}")
+        yield (f"SELECT DISTINCT count(*) AS n,sum(count(*)) OVER (PARTITION BY {measure}) AS s "
+               f"{source} ORDER BY n,s")
+
+
 def main():
     with TemporaryDirectory(prefix="rattlesql-windows-") as temp:
         path = Path(temp) / "windows.db"

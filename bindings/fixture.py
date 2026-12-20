@@ -784,6 +784,31 @@ def parameter_cases(path):
             ("SELECT id,lead(s,1,x'cafe') OVER (ORDER BY id),lag(b,1,'first') OVER (ORDER BY id DESC) "
              "FROM sample WHERE id>=? ORDER BY id LIMIT ?", [0, 4]),
         ])
+        cases.extend([
+            ("SELECT k,count(*) AS n,lag(count(*),?,?) OVER (ORDER BY k) AS prev FROM prices "
+             "WHERE id>=? GROUP BY k HAVING n>=? ORDER BY k DESC LIMIT ? OFFSET ?", [1, b"none", 1, 2, 2, 0]),
+            ("SELECT lag(count(*)) OVER (ORDER BY k),k,count(*) FROM prices WHERE k>=? "
+             "GROUP BY 2 HAVING count(*)>? ORDER BY 2", [1, 7]),
+            ("SELECT k,avg(amount),lead(avg(amount),?,?) OVER w FROM prices WHERE k<? "
+             "GROUP BY k WINDOW w AS (ORDER BY k) ORDER BY k", [1, "end", 4]),
+            ("SELECT k,sum(count(*)) OVER w AS n,total(sum(amount)) OVER w FROM prices WHERE k<? "
+             "GROUP BY k WINDOW w AS (ORDER BY k ROWS UNBOUNDED PRECEDING) ORDER BY n DESC", [4]),
+            ("SELECT p.k,count(*) AS n,rank() OVER (ORDER BY sum(p.amount) DESC) AS place "
+             "FROM prices AS p WHERE k<? GROUP BY p.k ORDER BY place,p.k", [4]),
+            ("SELECT k,lag(count(DISTINCT amount),?) OVER (ORDER BY k) FROM prices "
+             "WHERE k>=? GROUP BY k ORDER BY k", [1, 1]),
+            ("SELECT k FROM prices WHERE id>? GROUP BY k ORDER BY rank() OVER (ORDER BY count(*) DESC),k", [0]),
+            ("SELECT DISTINCT count(*) OVER (PARTITION BY count(*)) AS n FROM prices "
+             "WHERE k>? GROUP BY k ORDER BY n", [0]),
+            ("SELECT raw,count(*),lag(raw,?,?) OVER (ORDER BY raw) FROM sample WHERE n<? "
+             "GROUP BY raw ORDER BY raw", [1, b"x\0y", 18]),
+            ("SELECT b,first_value(min(raw)) OVER (ORDER BY b ROWS ? PRECEDING) FROM sample "
+             "WHERE id>=? GROUP BY b ORDER BY b", [2, 0]),
+            ("SELECT id,nth_value(max(s),?) OVER (ORDER BY id) AS chosen FROM sample WHERE n<? "
+             "GROUP BY id ORDER BY id", [3, 9]),
+            ("WITH p(i,v) AS (SELECT k,amount FROM prices WHERE k<?) SELECT i,max(sum(v)) OVER () AS top "
+             "FROM p GROUP BY i HAVING count(*)>=? ORDER BY i", [4, 1]),
+        ])
         results = []
         for sql, params in cases:
             cursor = db.execute(sql, params)
@@ -794,6 +819,7 @@ def parameter_cases(path):
 # The storage class is only known while scanning. These statements
 # expose column names first and fail before delivering a single result row.
 DATA_ERRORS = [
+    ("SELECT lag(sum(amount)) OVER (ORDER BY k) AS prev FROM prices WHERE k>=? GROUP BY k", [1], "prev"),
     ("SELECT nth_value(raw,?) OVER () AS pick FROM sample", [0], "pick"),
     ("SELECT nth_value(raw,?) OVER () AS pick FROM sample", [None], "pick"),
     ("SELECT nth_value(raw,?) OVER () AS pick FROM sample", [b"2"], "pick"),
@@ -816,6 +842,12 @@ DATA_ERRORS = [
 
 
 REJECTED = [
+    ("SELECT k,lag(amount) OVER (ORDER BY k) FROM prices WHERE id>? GROUP BY k", [1]),
+    ("SELECT k,rank() OVER (ORDER BY id) FROM prices WHERE id>? GROUP BY k", [1]),
+    ("SELECT lag(count(*),1,amount) OVER (ORDER BY k) FROM prices WHERE id>? GROUP BY k", [1]),
+    ("SELECT count(*) OVER () AS n FROM prices GROUP BY k HAVING n>?", [0]),
+    ("SELECT rank() OVER (ORDER BY sum(amount)) FROM prices WHERE id>?", [1]),
+    ("SELECT rank() OVER (ORDER BY count(*)) FROM sample WHERE n>? GROUP BY insensitive", [1]),
     ("SELECT count(*) OVER (ORDER BY id ROWS ? PRECEDING) FROM sample", [-1]),
     ("SELECT count(b) OVER (ORDER BY id ROWS ? PRECEDING) FROM sample", [None]),
     ("SELECT first_value(n) OVER (ORDER BY id ROWS ? PRECEDING) FROM sample", ["2"]),

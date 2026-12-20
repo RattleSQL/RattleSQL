@@ -81,6 +81,7 @@ arguments accept columns, literals and parameters. The offset must be integral o
 FIRST_VALUE, LAST_VALUE and NTH_VALUE read a column in the frame. NTH_VALUE
 counts rows from one and returns NULL for a position beyond the frame.
 These three and COUNT support bounded ROWS with nonnegative integer offsets.
+With GROUP BY, windows can read group keys and aggregates after HAVING.
 Order by a window directly or by its alias. With DISTINCT, order by outputs.
 Order by up to eight BINARY keys or output positions, with NULLS FIRST or LAST. Rowid and eligible index plans stream.
 Buffered sorts allow 65536 rows, 1048576 fields and 16 MiB of text and BLOBs.
