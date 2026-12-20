@@ -67,6 +67,7 @@ The CLI has no Python or SQLite runtime dependency.
 | `make bindings-node-corpus` | Check the installed Node.js package against SQLite on all 91 queries |
 | `make bindings-corpus` | Compare CLI, path and in-memory queries with SQLite on the public data |
 | `make window-scale` | Widen [moving aggregate frames](docs/measurements.md#moving-counts) across 65,536 rows |
+| `make window-filter-scale` | Exclude every third input with [FILTER](docs/measurements.md#filtering-each-frame) |
 | `make windows` | Compare [17,806 window queries](docs/dialect.md#longest-tracks) with SQLite |
 | `make joins` | Compare [6,048 joins](docs/dialect.md#join-checks) on eight schema pairs with SQLite |
 | `make indexes` | Compare covering seeks, automatic planning and forced table scans |

@@ -213,7 +213,7 @@ languages and the acceptance details are working proposals.
     [FILTER](https://rattlesql.dev/coverage.html#filter) works on six window aggregates. Use CASE on old SQLite.
     [Compound lookups](docs/indexes.md#filtering-index-hits) use one indexed equality before testing the rest.
     Long songs visit four pages instead of 58. Compare 360 predicates across three plans with `make indexes`.
-    Run `make window-scale` to [widen the frame](docs/measurements.md#moving-counts) on 65,536 rows.
+    Run `make window-scale window-filter-scale` to [widen frames](docs/measurements.md#moving-counts) on 65,536 rows.
 
 - [ ] M16. Transactions beyond the fixed fixture.
   - Design a second indexed schema and multi-page index updates. Require byte-level recovery tests

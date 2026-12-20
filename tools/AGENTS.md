@@ -31,6 +31,8 @@
   from the same query in each client. Keep the highlighted SQL and keyboard choices in webcheck.py.
   For `window_scale.py`, rotate frame widths and verify counts, sums, extrema, types and page visits
   outside the timer. Report timing variation. Keep timing out of pass or fail decisions.
+  In filtered runs, keep v equal to i except where NULL. SQLite aggregates v to check guarded rowids.
+  Compare COUNT(*) with COUNT(v). Both must produce one result for every row, including skipped inputs.
 - Keep [joins.py](joins.py) independent of the pinned SQL sample. Require an exact match on all
   generated statements, with unique pair ordering for non-aggregate queries. Run `make joins verify`.
 - `indexes.py` must verify both roots and results. Specify a tie breaker when testing order.

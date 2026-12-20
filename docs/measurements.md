@@ -63,6 +63,35 @@ query on x86-64 Linux with SQLite 3.53.1 and a fresh 4 KiB page database.
 The ranges overlap. The slowest MIN run took 418 ms. The input size is fixed.
 The reader still buffers the table.
 
+### Filtering each frame
+
+[Try](https://rattlesql.dev/coverage.html#filter) a three-song example. On the
+65,536-row fixture every third row stays in the frame but contributes nothing.
+
+```sql
+SELECT sum(i) FILTER (WHERE v IS NOT NULL)
+  OVER (ORDER BY i ROWS BETWEEN 32768 PRECEDING AND 32768 FOLLOWING)
+FROM t ORDER BY i;
+```
+
+`RATTLESQL_BIN=bazel-bin/rattlesql make window-filter-scale` uses the same
+table, widths and timing method as above. SQLite 3.53.1 supplies the expected
+results by aggregating `v`, which holds the rowid `i` except at multiples of
+three, where it is NULL. RattleSQL checks the filter once per input row and
+reuses that decision when the row leaves.
+
+| Filtered call | Up to 3 rows | Up to 257 rows | Up to 65,536 rows |
+| --- | ---: | ---: | ---: |
+| COUNT(*) | 42.72 (38.97–58.86) | 50.45 (37.86–58.23) | 52.08 (40.03–57.64) |
+| SUM(i) | 46.34 (41.53–53.14) | 49.37 (41.06–58.42) | 56.53 (43.74–160.37) |
+| MIN(i) | 49.44 (40.97–66.49) | 44.14 (39.72–58.90) | 47.25 (41.77–54.72) |
+| MAX(i) | 47.75 (39.00–54.78) | 45.61 (40.33–67.16) | 50.38 (39.02–58.46) |
+
+Each query returned 65,536 matching integers and visited 169 table pages.
+The entries are medians in milliseconds and ranges for nine runs. The widest
+SUM took 160.37 ms on its slowest run. The two tables come from separate runs,
+so they cannot isolate the cost of evaluating FILTER.
+
 ## Checking the counters against Linux
 
 `make trace` runs the same [4 KiB fixture under strace](../tools/trace.py).

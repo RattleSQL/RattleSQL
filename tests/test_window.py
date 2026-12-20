@@ -744,6 +744,10 @@ class WindowTests(DatabaseCase):
                      "min(v) OVER w,max(v) OVER w FROM t WINDOW w AS "
                      "(ORDER BY i ROWS BETWEEN 32768 PRECEDING AND 32768 FOLLOWING) "
                      "ORDER BY n DESC,i LIMIT 4")
+        self.compare("SELECT i,count(*) FILTER (WHERE v IS NULL) OVER w AS n,"
+                     "sum(i) FILTER (WHERE v IS NOT NULL) OVER w,avg(v) FILTER (WHERE i>=32768) OVER w "
+                     "FROM t WINDOW w AS (ORDER BY i ROWS BETWEEN 32768 PRECEDING AND 32768 FOLLOWING) "
+                     "ORDER BY n DESC,i LIMIT 4")
 
     def test_moving_extrema(self):
         # Turso rows-min-moving-frame, then ties across numeric storage classes.
