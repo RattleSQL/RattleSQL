@@ -55,6 +55,8 @@
           <label for="raw">Raw scan</label>
           <input id="sql" name="mode" type="radio">
           <label for="sql">SQL query</label>
+          <input id="python" name="mode" type="radio">
+          <label for="python">Python</label>
           <div class="example scan">
             <pre><code><b>$</b> rattlesql observatory.db --scan moons</code></pre>
             <small>Titan’s row / rowid, id, name, planet</small>
@@ -66,11 +68,18 @@
             <small>Titan’s row / id, name, planet</small>
             <samp>[<em>128</em>, "Titan", "Saturn"]</samp>
           </div>
+          <div class="example python">
+            <pre><code>rattlesql.query_image(image,
+    "SELECT * FROM moons WHERE id=?", [128])</code></pre>
+            <small>Titan’s row / snapshot in memory</small>
+            <samp>[(<em>128</em>, 'Titan', 'Saturn')]</samp>
+          </div>
         </fieldset>
         <div id="run">
           <h3>Run it locally</h3>
           <p>The demo creates a temporary database. For your own data, use a closed <a href="https://github.com/RattleSQL/RattleSQL/blob/v0.1.0/docs/cli.md#make-a-snapshot">snapshot</a>.</p>
           <a href="https://github.com/RattleSQL/RattleSQL/blob/main/CONTRIBUTING.md#development-loop">Prerequisites <span aria-hidden="true">↗</span></a>
+          · <a href="https://github.com/RattleSQL/RattleSQL/blob/main/bindings/README.md#query-bytes-in-memory">C and Python <span aria-hidden="true">↗</span></a>
         </div>
         <pre class="install"><code>git clone https://github.com/RattleSQL/RattleSQL
 cd RattleSQL
@@ -127,7 +136,7 @@ make demo</code></pre>
       <div class="lab-bottom">
         <p id="replay-note">Replay of 12 real process kills. Run <code>make crash-demo</code> locally.</p>
         <a href="flight.html">The missing page →</a>
-        <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/transactions.md">Experiment <span aria-hidden="true">↗</span></a>
+        <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/transactions.md#100-seeds">51,200 restarts <span aria-hidden="true">↗</span></a>
       </div>
     </section>
     <script src="crash.js" defer></script>

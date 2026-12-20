@@ -53,14 +53,14 @@ import rattlesql
 
 db = sqlite3.connect(":memory:")
 db.executescript("""
-    CREATE TABLE moons(id INTEGER PRIMARY KEY, name TEXT);
-    INSERT INTO moons VALUES (128, 'Titan');
+    CREATE TABLE moons(id INTEGER PRIMARY KEY, name TEXT, planet TEXT);
+    INSERT INTO moons VALUES (128, 'Titan', 'Saturn');
 """)
 image = db.serialize()
 db.close()
 
-print(rattlesql.query_image(image, "SELECT name FROM moons WHERE id=?", [128]))
-# [('Titan',)]
+print(rattlesql.query_image(image, "SELECT * FROM moons WHERE id=?", [128]))
+# [(128, 'Titan', 'Saturn')]
 ```
 
 The C equivalent is `rattlesql_query_image_v0`. Both adapters copy the

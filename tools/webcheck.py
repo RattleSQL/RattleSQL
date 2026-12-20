@@ -107,6 +107,18 @@ def flight(page, url):
         assert page.inner_text("#step").startswith("01")
 
 
+def moons(page, url):
+    visit(page, url + "#demo", ".example.scan")
+    assert page.inner_text(".example:visible samp") == '[128, null, "Titan", "Saturn"]'
+    press(page, "#raw", "ArrowRight")
+    assert page.inner_text(".example:visible samp") == '[128, "Titan", "Saturn"]'
+    press(page, "#sql", "ArrowRight")
+    assert page.inner_text(".example:visible samp") == "[(128, 'Titan', 'Saturn')]"
+    assert page.locator("#demo fieldset").evaluate("(box) => box.scrollWidth <= box.clientWidth")
+    press(page, "#python", "ArrowRight")
+    assert page.locator("#raw").is_checked()
+
+
 def previous_demos(page, url):
     visit(page, url + "#proof", "#fault:enabled")
     for name, result in (("bit", '[-129, "Titan"]'), ("cursor", "[128, 0]")):
@@ -133,11 +145,12 @@ def main():
             page.set_default_timeout(12000)
             errors = []
             page.on("pageerror", lambda error: errors.append(str(error)))
+            moons(page, url)
             transfer(page, url)
             flight(page, url)
             previous_demos(page, url)
             assert not errors, errors
-            print(f"{width}px · transfer, rollback, flight log, decoder and page reads passed", flush=True)
+            print(f"{width}px · moons, transfer, rollback, flight log, decoder and page reads passed", flush=True)
             page.close()
         browser.close()
 
