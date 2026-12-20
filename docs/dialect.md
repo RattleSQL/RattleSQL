@@ -77,12 +77,13 @@ and Node.js readers. The [report](../site/workloads.json) includes SQL, paramete
 column names, returned rows and logical work. The inputs are independent of Chinook
 and the 358 Turso statements.
 
-* **Issue tracker** · 9 of 10 matched SQLite 3.53.1. The runner creates a temporary
+* **Issue tracker** · 10 of 10 matched SQLite 3.53.1. The runner creates a temporary
   1 KiB-page database with six people, 128 issues and 336 comments, then checks
   every foreign key. [Quiet issues](https://rattlesql.dev/coverage.html#quiet-issues)
   finds four issues with no replies. [Owner workload](https://rattlesql.dev/coverage.html#owner-workload)
   includes Faye with zero tickets and NULL minutes. The query uses the owner ID
-  to break ties without displaying it. The active owners subquery is refused.
+  to break ties without displaying it. [Active owners](https://rattlesql.dev/coverage.html#active-owners)
+  finds the five people with open issues in seven page visits.
 * **Airport directory** · 10 of 10 matched. The [OurAirports](corpus.md) fixture
   contains 86,582 records on 4 KiB pages. [Highest airports](https://rattlesql.dev/coverage.html#highest-airports)
   returns five airports with scheduled service, led by Daocheng Yading at

@@ -11,6 +11,7 @@ pub enum Test {
     Bytes(Value),
     Like(String, bool), // pattern, negated
     List(Vec<Value>, bool), // IN values, negated
+    Set(Vec<i64>, bool, bool), // distinct integer keys, includes NULL, negated
     Different(i64), // two intervals, requires a scan
 }
 
@@ -20,7 +21,7 @@ impl Test {
     }
 
     pub fn seekable(&self) -> bool {
-        !matches!(self, Test::Different(_) | Test::Like(_, _) | Test::List(_, _))
+        !matches!(self, Test::Different(_) | Test::Like(_, _) | Test::List(_, _) | Test::Set(_, _, _))
     }
 
     // Only rowids are discrete. Moving an endpoint by one on an ordinary
@@ -42,6 +43,17 @@ impl Test {
     }
 
     pub fn accepts(&self, value: &Value) -> crate::Check<bool> {
+        if let Test::Set(keys, has_null, negated) = self {
+            if keys.is_empty() && !*has_null { return Ok(*negated); }
+            return match value {
+                Value::Null => Ok(false),
+                Value::Integer(n) => {
+                    if keys.binary_search(n).is_ok() { Ok(!*negated) }
+                    else { Ok(*negated && !*has_null) }
+                }
+                _ => Err("IN subquery requires stored integer keys"),
+            };
+        }
         if let Test::List(items, negated) = self {
             // In WHERE, both false and unknown discard the row. Negate
             // only definite answers. An empty list decides even a NULL LHS.

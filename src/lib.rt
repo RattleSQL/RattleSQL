@@ -128,6 +128,9 @@ impl Database {
 impl Statement<'_> {
     fn rows<F: FnMut(Row) -> Check<()>>(&self, progress: Option<Progress<'_>>, emit: F) -> Check<Stats> {
         let plan = &self.plan;
+        if let Some(subquery) = &plan.membership {
+            return subquery.scan(&self.db.db, plan, progress, emit);
+        }
         if let Some(join) = &plan.join {
             return join.scan(&self.db.db, plan, progress, emit);
         }

@@ -94,6 +94,46 @@ class JoinTests(DatabaseCase):
         for sql in ("SELECT a.id FROM a LEFT JOIN b ON b.k=a.id", "SELECT a.id FROM b LEFT JOIN a ON b.k=a.id"):
             self.assertIn("integer", self.cli(sql, error=True))
 
+    def test_integer_membership(self):
+        self.compare("SELECT a.id FROM a WHERE a.id IN (SELECT b.k FROM b) ORDER BY a.id",
+                     "SELECT title FROM a WHERE id NOT IN (SELECT k FROM b) ORDER BY id",
+                     "SELECT title FROM a WHERE id NOT IN (SELECT k FROM b WHERE k IS NOT NULL) ORDER BY id",
+                     "SELECT title FROM a WHERE id IN (SELECT k FROM b WHERE id=10) ORDER BY id",
+                     "SELECT id FROM b WHERE k NOT IN (SELECT id FROM a WHERE id IS NULL) ORDER BY id",
+                     "SELECT b.k,b.name FROM b WHERE b.k IN (SELECT id FROM a WHERE id>=1) ORDER BY b.id DESC",
+                     "SELECT count(*) FROM b WHERE k NOT IN (SELECT id FROM a)",
+                     "SELECT count(*) FROM b WHERE k IN (SELECT id FROM a WHERE title LIKE 'a%')",
+                     "SELECT DISTINCT k FROM b WHERE k IN (SELECT id FROM a) ORDER BY 1 DESC",
+                     "SELECT k,count(*) FROM b WHERE k IN (SELECT id FROM a) GROUP BY k ORDER BY k",
+                     "SELECT name FROM b WHERE k IN (SELECT id FROM b) ORDER BY id DESC LIMIT 2 OFFSET 1",
+                     "SELECT b.id FROM b WHERE rowid IN (SELECT rowid FROM a) ORDER BY b.id",
+                     "SELECT id FROM a WHERE id IN (SELECT k FROM b) LIMIT 0")
+        sql = "SELECT id FROM a WHERE id IN (SELECT k FROM b WHERE id>?) ORDER BY id LIMIT ? OFFSET ?"
+        self.assertEqual(self.cli(sql, "1", "1", "1"), "[5]\n")
+        run = subprocess.run([BINARY, self.file, "--stats", sql, "1", "1", "1"], text=True,
+                             capture_output=True, check=True)
+        self.assertEqual([line.split()[0] for line in run.stderr.splitlines()], ["root=1", "root=3", "root=2"])
+        for bad in ("SELECT id FROM a WHERE id IN (SELECT title FROM a)",
+                    "SELECT id FROM a WHERE title IN (SELECT k FROM b)",
+                    "SELECT id FROM a WHERE id IN (SELECT k,id FROM b)",
+                    "SELECT id FROM a WHERE id IN (SELECT k FROM b WHERE k=a.id)",
+                    "SELECT id FROM a WHERE id IN (SELECT a.id FROM b)",
+                    "SELECT id FROM a WHERE id IN (SELECT k FROM b LIMIT 1)",
+                    "SELECT id FROM a WHERE id IN (SELECT k FROM b) OR id=1"):
+            self.cli(bad, error=True)
+
+    def test_membership_limits(self):
+        self.create("CREATE TABLE a(id INTEGER PRIMARY KEY); CREATE TABLE b(k INTEGER);"
+                    "INSERT INTO a VALUES(1); INSERT INTO b VALUES(1.25)")
+        sql = "SELECT id FROM a WHERE id IN (SELECT k FROM b)"
+        self.assertIn("integer", self.cli(sql, error=True))
+        self.create("""CREATE TABLE a(id INTEGER PRIMARY KEY); CREATE TABLE b(k INTEGER);
+                       INSERT INTO a VALUES(1);
+                       WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<=65536)
+                       INSERT INTO b SELECT i FROM n;""")
+        self.assertIn("limit", self.cli(sql, error=True))
+        self.compare(sql + " LIMIT 0")
+
     def test_rejections(self):
         for sql in ("SELECT id FROM a JOIN b ON a.id=b.k",
                     "SELECT a.id FROM a a1 JOIN b ON a1.id=b.k",

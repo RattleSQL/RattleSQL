@@ -13,9 +13,9 @@ disposable files until locking, atomicity, durability and recovery have independ
 **M11 is active.** Expand read compatibility and reduce unnecessary scans. Keep M8's experimental
 [drivers](bindings/README.md) working through each change. Revisit ABI stability after the next two workloads.
 
-**Next action.** Handle the active owners query in `make workloads`. Use `src/sql.rt` and `src/join.rt`
-to evaluate an uncorrelated integer IN subquery once. Check duplicates, NULL, empty sets and cancellation.
-Keep both trees visible in `--stats` and compare typed rows on both drivers.
+**Next action.** Stream a single derived table or nonrecursive CTE through an outer projection or count.
+Use `src/sql.rt` and `src/lib.rt`. Check output names on both drivers and compare the pinned subquery suite.
+Distinguish explicit refusals from different rows. Then revisit the upgrade matrix and the M8 boundary.
 
 Run `make test matrix dialect` while iterating. [The 358 reads](docs/dialect.md) compare one closed
 snapshot with SQLite. For new matches run `make dialect-record` and review the named changes.
@@ -134,9 +134,10 @@ languages and the acceptance details are working proposals.
     `make dialect` matches 196 of 358. Two unordered matches have a different sequence.
   - [Group orders](docs/cli.md#grouping-and-totals-on-main) accept hidden keys and aggregates.
     A single HAVING comparison filters by count, integer sum or bounded average.
-  - Column arithmetic covers a numeric column and one constant. Cover subqueries and CTEs next.
+  - Column arithmetic covers a numeric column and one constant. Integer IN subqueries run once.
+    Keep NULL, empty set, duplicate and size checks in `tests/test_join.py`.
   - Passed the 180-match target. [Two additional workloads](docs/dialect.md#issue-tracking-and-airport-searches)
-    measure 9/10 issue requests and 10/10 airport requests through the CLI, Python and Node. Run `make workloads`.
+    measure 10/10 issue requests and 10/10 airport requests through the CLI, Python and Node. Run `make workloads`.
     Report refusals, mismatches and unsupported schemas. Avoid optimizations tied to test names.
   - Revisit M8 stability and upgrades with the resulting query and error surface.
 

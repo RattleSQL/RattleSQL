@@ -526,6 +526,7 @@ pub struct Plan {
     pub slots: Vec<usize>,
     pub groups: Option<Groups>,
     pub join: Option<crate::join::Join>,
+    pub membership: Option<crate::join::Membership>,
     pub real: Vec<bool>,
     pub sort: Option<Order>,
 }
@@ -565,6 +566,45 @@ fn select_fields(bounds: &mut Bounds, slots: &[usize], n: usize, sort: &Option<O
     for step in &bounds.program {
         if let Step::Compare(Some(slot), _) = step { bounds.selected[*slot] = true; }
     }
+}
+
+// Recognize a sole IN subquery before parsing a list of constants. Resolve
+// the inner SELECT in its own scope so correlated references fail closed.
+fn integer_key(field: Reference, table: &Table, scope: &Scope) -> Check<usize> {
+    validate_owner(&field, scope)?;
+    let slot = scope.slot(table, &field.owner, &field.column.ok_or("expected column")?)?;
+    if slot < table.cols.len() && !table.cols[slot].integer { return Err("IN subquery needs INTEGER keys"); }
+    Ok(slot)
+}
+
+fn membership_query(t: &mut Tokens<'_>, schema: &[Row], outer: &Table, visible: &Scope,
+              params: &[Cell<'_>], next: &mut usize) -> Prepared<Option<crate::join::Membership>> {
+    let mut probe = Tokens { rest: t.rest };
+    let Ok(field) = reference(&mut probe, false) else { return Ok(None); };
+    let negate = probe.eat("not");
+    if !(probe.eat("in") && probe.eat("(") && probe.eat("select")) { return Ok(None); }
+    t.rest = probe.rest;
+    let key = integer_key(field, outer, visible)?;
+    let left = if key == outer.cols.len() { None } else { Some(key) };
+    let output = reference(t, false)?;
+    t.expect("from")?;
+    let name = t.name()?;
+    let (right, ddl) = crate::find_table(schema, &name)?;
+    let table = columns(ddl)?;
+    if table.leading.is_some() { return Err(PrepareError::Sql("expected rowid table in IN subquery")); }
+    let source = match alias(t, true)? { Some(a) => a, None => name };
+    let scope = Scope { left: source, right: None };
+    let slot = integer_key(output, &table, &scope)?;
+    let width = table.cols.len();
+    let mut bounds = Bounds::all();
+    if t.eat("where") {
+        if !unshadowed(outer) { return Err(PrepareError::Sql("ambiguous boolean in subquery")); }
+        conditions(t, &table, &scope, params, next, &mut bounds.program, 0)?;
+        plan_filter(&mut bounds, &table)?;
+    }
+    t.expect(")")?;
+    select_fields(&mut bounds, &[slot], width, &None);
+    Ok(Some(crate::join::Membership { right, bounds, slot, width, left, negate }))
 }
 
 // SQLite treats TRUE and FALSE as identifiers when a source declares them.
@@ -635,7 +675,7 @@ fn constants(t: &mut Tokens<'_>, params: &[Cell<'_>]) -> Prepared<Plan> {
     }
     finish(t, params, &mut next, &mut bounds, true)?;
     Ok(Plan { constants: Some(values), calculations: Vec::new(), root: 0, bounds, column_names, slots: Vec::new(),
-              real: Vec::new(), groups: None, sort: None, join: None })
+              real: Vec::new(), groups: None, sort: None, join: None, membership: None })
 }
 
 pub fn parse(schema: &[Row], query: &str, params: &[Cell<'_>]) -> Prepared<Plan> {
@@ -758,9 +798,15 @@ pub fn parse(schema: &[Row], query: &str, params: &[Cell<'_>]) -> Prepared<Plan>
     }
     let mut bounds = Bounds::all();
     let mut equality = false;
+    let mut membership = None;
     if t.eat("where") {
-        conditions(&mut t, &table, visible, params, &mut next, &mut bounds.program, 0)?;
-        equality = plan_filter(&mut bounds, &table)?;
+        if join.is_none() && table.leading.is_none() {
+            membership = membership_query(&mut t, schema, &table, visible, params, &mut next)?;
+        }
+        if membership.is_none() {
+            conditions(&mut t, &table, visible, params, &mut next, &mut bounds.program, 0)?;
+            equality = plan_filter(&mut bounds, &table)?;
+        }
     }
     let mut by = Vec::new();
     if t.eat("group") {
@@ -833,6 +879,9 @@ pub fn parse(schema: &[Row], query: &str, params: &[Cell<'_>]) -> Prepared<Plan>
     if !keys.is_empty() { bounds.desc = keys[0].1; }
     finish(&mut t, params, &mut next, &mut bounds, unshadowed(&table))?;
 
+    if bounds.limit == 0 {
+        if let Some(subquery) = &mut membership { subquery.bounds.limit = 0; }
+    }
     if grouped {
         if forced { return Err(PrepareError::Sql("forced indexes on aggregates are unsupported")); }
         if all || outputs > 64 { return Err(PrepareError::Sql("expected up to 64 explicit grouped outputs")); }
@@ -879,13 +928,13 @@ pub fn parse(schema: &[Row], query: &str, params: &[Cell<'_>]) -> Prepared<Plan>
         bounds.desc = false;
         if bounds.limit != 0 { bounds.limit = usize::MAX; }
         let groups = Some(Groups { by, kinds, order, having });
-        return Ok(Plan { constants: None, calculations, root, bounds, slots, real, column_names, join, sort: None, groups });
+        return Ok(Plan { constants: None, membership, calculations, root, bounds, slots, real, column_names, join, sort: None, groups });
     }
 
     if join.is_some() || (distinct && table.leading.is_none()) {
         let sort = buffered_order(&mut bounds, &table, keys, false, distinct)?;
         select_fields(&mut bounds, &slots, cols.len(), &sort);
-        return Ok(Plan { constants: None, calculations, root, bounds, slots, real, column_names, join, sort, groups: None });
+        return Ok(Plan { constants: None, membership, calculations, root, bounds, slots, real, column_names, join, sort, groups: None });
     }
     if let Some((leading, reverse)) = table.leading {
         if forced { return Err(PrepareError::Sql("secondary seeks on WITHOUT ROWID tables are unsupported")); }
@@ -897,7 +946,7 @@ pub fn parse(schema: &[Row], query: &str, params: &[Cell<'_>]) -> Prepared<Plan>
         for i in 0..cols.len() { real[cols[i].stored] = cols[i].real; }
         if let Some(key) = bounds.filter { bounds.filter = Some(cols[key].stored); }
         if !all { select_fields(&mut bounds, &slots, cols.len(), &sort); }
-        return Ok(Plan { constants: None, calculations, root, bounds, slots, real, column_names, join, sort, groups: None });
+        return Ok(Plan { constants: None, membership, calculations, root, bounds, slots, real, column_names, join, sort, groups: None });
     }
 
     // A covering index contains the filtered field followed by the true
@@ -940,7 +989,7 @@ pub fn parse(schema: &[Row], query: &str, params: &[Cell<'_>]) -> Prepared<Plan>
         sort = buffered_order(&mut bounds, &table, keys, streams, distinct)?;
         if !all { select_fields(&mut bounds, &slots, cols.len(), &sort); }
     }
-    Ok(Plan { constants: None, calculations, root, bounds, slots, real, column_names, join, sort, groups: None })
+    Ok(Plan { constants: None, membership, calculations, root, bounds, slots, real, column_names, join, sort, groups: None })
 }
 
 pub fn project<'a>(plan: &Plan, row: &'a Row) -> Check<Vec<Cell<'a>>> {

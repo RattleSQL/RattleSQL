@@ -376,9 +376,34 @@
       "params": [
         "open"
       ],
-      "matched": false,
-      "work": null,
-      "result": null
+      "matched": true,
+      "work": {
+        "rows": 5,
+        "pages": 7,
+        "decoded": 134
+      },
+      "result": {
+        "columns": [
+          "name"
+        ],
+        "rows": [
+          [
+            "Alice"
+          ],
+          [
+            "Brooke"
+          ],
+          [
+            "Cleo"
+          ],
+          [
+            "Dev"
+          ],
+          [
+            "Émile"
+          ]
+        ]
+      }
     }
   ],
   "airports": [

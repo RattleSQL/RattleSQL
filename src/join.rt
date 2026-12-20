@@ -164,3 +164,59 @@ impl Join {
         Ok(stats)
     }
 }
+
+// Materialize just the keys of an uncorrelated SELECT. NULL is separate
+// from the sorted integer set because it changes the result of NOT IN.
+pub struct Membership {
+    pub right: u32,
+    pub bounds: Bounds,
+    pub slot: usize,
+    pub width: usize,
+    pub left: Option<usize>,
+    pub negate: bool,
+}
+
+impl Membership {
+    pub fn scan<F: FnMut(Row) -> Check<()>>(&self, db: &Snapshot, plan: &Plan,
+            mut progress: Option<Progress<'_>>, emit: F) -> Check<Stats> {
+        let first = match &mut progress {
+            Some(p) => Some(Progress { every: p.every, callback: &mut *p.callback }),
+            None => None,
+        };
+        let b = &plan.bounds;
+        let mut keys = Vec::new();
+        let mut has_null = false;
+        let mut count = 0;
+        let mut stats = tree::scan(db, self.right, &self.bounds, first, |row| {
+            if row.fields.len() != self.width { return Err("subquery record does not match schema"); }
+            if count == 65536 { return Err("IN subquery row limit exceeded"); }
+            count += 1;
+            if self.slot == self.width { keys.push(row.id); }
+            else {
+                match &row.fields[self.slot] {
+                    Value::Integer(n) => keys.push(*n),
+                    Value::Null => has_null = true,
+                    _ => return Err("IN subquery requires stored integer keys"),
+                }
+            }
+            Ok(())
+        })?;
+        keys.sort_unstable();
+        keys.dedup();
+        let mut probe = Bounds::all();
+        probe.filter = self.left;
+        probe.test = crate::filter::Test::Set(keys, has_null, self.negate);
+        probe.selected = b.selected.to_vec();
+        if let Some(slot) = self.left {
+            if !probe.selected.is_empty() { probe.selected[slot] = true; }
+        }
+        probe.count_only = b.count_only;
+        probe.desc = b.desc;
+        probe.offset = b.offset;
+        probe.limit = b.limit;
+        let second = tree::scan_after(db, plan.root, &probe, progress, stats.pages_visited, emit)?;
+        stats.second = Some((second.root, second.pages_visited, second.records_decoded));
+        stats.matched = second.matched;
+        Ok(stats)
+    }
+}

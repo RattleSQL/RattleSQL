@@ -47,7 +47,8 @@ Without FROM, SELECT evaluates constant expressions.
 Use [INNER | LEFT] JOIN table ON a.key=b.key. One key must alias the rowid.
 Aggregate with count(*), count(1), count, min, max, integer sum and bounded integer avg.
 Compare integers with =, !=, <, <=, >, >= or BETWEEN. Test any column with IS [NOT] NULL.
-Use IN or NOT IN with up to 64 values. Combine conditions with AND, OR and parentheses. Quote text with single quotes.
+Combine conditions with AND, OR and parentheses. Quote text with single quotes.
+Use IN or NOT IN with up to 64 values or a single integer SELECT (up to 65536 rows).
 Qualify columns with the table or its alias. Use AS for result names.
 Order by up to eight BINARY keys or output positions. Rowid and eligible index plans stream.
 Buffered sorts allow 65536 rows, 1048576 fields and 16 MiB of text and BLOBs.

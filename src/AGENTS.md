@@ -25,6 +25,8 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
 - AND and OR in WHERE need only distinguish TRUE from everything else. Preserve UNKNOWN separately
   before adding general NOT or projecting conditions. NOT IN must distinguish an unknown result
   from a definite miss before applying negation. Include every filter slot when skipping fields.
+  Resolve IN subqueries in their own scope. Keep the empty set distinct from a set containing only NULL.
+  Report the inner scan first, continuing progress into the outer scan. Test both with `make bindings-test`.
   Keep count shortcuts off for compound filters on both tree layouts. Test [nested conditions](../tests/test_sql.py).
 - Keep bound text and BLOB bytes owned by the statement. Compare only within a storage class under
   BINARY collation. Check index collation too. Reuse each spilled probe across both boundaries and

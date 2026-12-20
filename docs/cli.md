@@ -293,8 +293,22 @@ A question mark inside a string is ordinary text.
 with numeric columns or rowids, text or BLOBs with the BINARY columns above,
 and either with untyped columns. A match wins even if the list contains NULL.
 With no match, a NULL in the list makes both tests unknown. An empty list
-makes IN false and NOT IN true, even for a NULL left operand. Subqueries
-and forced index seeks for lists are unsupported.
+makes IN false and NOT IN true, even for a NULL left operand. Forced index
+seeks for lists are unsupported.
+
+On main, an integer subquery can supply the set instead.
+
+```sql
+SELECT name FROM people
+WHERE id IN (SELECT owner_id FROM issues WHERE state = 'open')
+ORDER BY name;
+```
+
+Use IN or NOT IN as the whole outer WHERE. Both tables must have rowids.
+Select one rowid or INTEGER column, with an optional filter on the inner table.
+The reader scans that input once, keeping up to 65,536 qualifying rows before
+deduplication. It tracks NULL separately. Both keys must hold integers or NULL.
+`--stats` lists the inner scan before the outer one.
 
 Use `LIKE` or `NOT LIKE` on text in the same columns. A percent sign matches
 any run of characters and an underscore matches one Unicode character.
@@ -322,7 +336,7 @@ On main, the reader skips stored column and table `CHECK` expressions
 when reading a schema. It never evaluates those constraints.
 
 Unsupported SQL cases include views as query sources, generated
-columns, DEFAULT clauses, subqueries and
+columns, DEFAULT clauses, correlated subqueries and
 custom collations in ORDER BY. Use `--scan` for physical inspection of a rowid table whose
 DDL is unsupported. Neither scans nor queries constitute an integrity check.
 
