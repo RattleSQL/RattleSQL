@@ -25,6 +25,9 @@ separate Bazel package and never change a checked target's proof mode to satisfy
   and Python sqlite3 when adding driver methods.
 - `make bindings-kit` compiles `lookup.c` as C and C++. Keep the header valid in both languages,
   check the example in `C.md` and ship the matching header with each shared library.
+- Use `test_overlap.py` and `node/overlap.js` to test simultaneous independent reads. Synchronize
+  inside callbacks so overlap is demonstrated. Check file handles after workers exit. Initialize the
+  runtime before comparing descriptor counts because the first native call opens the host executable.
 - Test the packaged consumer with `make bindings-wheel`. Keep the installed package self-contained.
   Do not let the checkout path or RATTLESQL_LIB mask a missing shared library in the wheel.
 - Preserve the original integer ABI through package upgrades. Use the [upgrade test](README.md#local-upgrades)

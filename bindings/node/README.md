@@ -103,6 +103,9 @@ cases against SQLite and ten unsupported inputs before comparing
 all 12 transfer crash outcomes after independent SQLite and RattleSQL
 recovery. Set `RATTLESQL_TSC` to the absolute path of `tsc` for the strict
 TypeScript consumer test. The declarations were checked with TypeScript 5.9.3.
+Four worker threads also read one closed snapshot for 16 rounds. The test
+synchronizes their callbacks, cancels one scan, throws in another and
+checks the remaining results and open handles.
 
 Run `make bindings-node-corpus` to compare the installed package against
 SQLite on all 91 queries over Chinook, OurAirports and the edge cases.

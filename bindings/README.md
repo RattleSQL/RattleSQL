@@ -285,6 +285,14 @@ against SQLite. It also checks indexed edits, rollback, a second crash
 during recovery and a lost reply. To use the checked writer, run
 `make crash-verify` then `RATTLESQL_TX=bazel-bin/transactions/transactions make bindings-test`.
 
+[Python threads](test_overlap.py) and [Node workers](node/overlap.js)
+read independent ranges of one closed snapshot. Four calls rendezvous at
+the column callback and the first row. Across 16 rounds each takes a
+turn cancelling, throwing, running a nested query or reading all rows.
+The tests check SQLite results, exception identity and open database
+handles after the workers exit. They do not share a cursor or connection
+across threads and do not run with a writer.
+
 Use `RATTLESQL_BIN=bazel-bin/rattlesql make bindings-corpus`
 after `make verify` to compare both the checked CLI and native Python rows
 with SQLite. With both streaming callbacks and cursors, paths and images

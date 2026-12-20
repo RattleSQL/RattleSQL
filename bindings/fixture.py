@@ -88,3 +88,16 @@ FAILURES = [
     ("SELECT * FROM t WHERE s = 5", [], "RSQL_SQL"),
     ("SELECT * FROM t WHERE s = ?", [5], "RSQL_BIND"),
 ]
+
+
+PARALLEL_SQL = "SELECT id,s,b FROM samples WHERE id BETWEEN ? AND ? ORDER BY id"
+
+
+def overlapping_cases(path):
+    """Disjoint ranges on one snapshot, including an overflow value and embedded zeros."""
+    with closing(sqlite3.connect(path)) as db:
+        cases = []
+        for first in (0, 128, 256, 384):
+            params = [first, first + 4]
+            cases.append((params, db.execute(PARALLEL_SQL, params).fetchall()))
+        return cases

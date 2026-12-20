@@ -36,10 +36,12 @@ Keep `make crash-counterexample fault-test power-test` working when touching sha
 [Driver measurements](docs/measurements.md#streaming-through-the-drivers) compare batched queries with callbacks.
 [Progress callbacks](bindings/README.md#stop-a-long-scan) can cancel an aggregate before it emits a row.
 Both drivers expose [error codes](bindings/README.md#diagnostics) from the v1 callback. Keep v0 working.
+Four [Python threads](bindings/test_overlap.py) and [Node workers](bindings/node/overlap.js) exercise
+independent reads with synchronized callbacks. No shared cursors or live writers.
 
-**Next action.** Exercise overlapping independent readers in Python and Node. Synchronize callbacks,
-cancel or fail one call and verify other results and cleanup. Use `make bindings-test bindings-node`.
-Keep open connections and cursors confined to their owner and exclude live writers.
+**Next action.** Give all three local packages a single offline example. Include a generated
+moons snapshot, verify all clients load identical library bytes and compare their query results.
+Exercise the example from an extracted archive with no checkout or external package downloads.
 
 ## Start from zero
 

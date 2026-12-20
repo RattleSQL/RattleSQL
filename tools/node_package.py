@@ -12,7 +12,8 @@ from tempfile import TemporaryDirectory, TemporaryFile
 from urllib.request import urlopen
 
 import crash
-from fixture import batch_cases, create, parameter_cases, REJECTED, FAILURES
+from fixture import (batch_cases, create, parameter_cases, overlapping_cases,
+                     PARALLEL_SQL, REJECTED, FAILURES)
 from package import ROOT, notices, shared_library
 
 CACHE = ROOT / ".local/node"
@@ -126,6 +127,9 @@ def main():
                             "types.ts"], cwd=app, env=env, timeout=30, check=True)
         create(app / "星.db")
         batch_cases(app / "batch.db")
+        workers = [[params, [[str(i), text, blob.hex()] for i, text, blob in rows]]
+                   for params, rows in overlapping_cases(app / "batch.db")]
+        (app / "overlap.json").write_text(json.dumps(dict(sql=PARALLEL_SQL, workers=workers)))
         cases = parameter_cases(app / "params.db")
         valid = [[sql, list(map(tagged, params)), names, [list(map(tagged, row)) for row in rows]]
                  for sql, params, names, rows in cases]
@@ -133,8 +137,9 @@ def main():
         (app / "failures.json").write_text(json.dumps(FAILURES))
         (app / "parameters.json").write_text(json.dumps(dict(valid=valid, rejected=rejected)))
         transfers(app)
-        shutil.copyfile(SOURCE / "test.js", app / "test.js")
-        subprocess.run(["node", "test.js"], cwd=app, env=env, timeout=30, check=True)
+        for test in ("test.js", "overlap.js"):
+            shutil.copyfile(SOURCE / test, app / test)
+            subprocess.run(["node", test], cwd=app, env=env, timeout=30, check=True)
         if args.corpus:
             public_data(app, env)
         shutil.copyfile(archive, CACHE / archive.name)
