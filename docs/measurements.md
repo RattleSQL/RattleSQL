@@ -62,13 +62,14 @@ physical disk measurement is implied.
 odd-numbered keys, a text label and 80 bytes of BLOB data per row. It needs
 about 103 MB of temporary disk space. The following run used the checked
 executable, SQLite 3.53.1, and 4,096-byte pages. The database occupied
-102,666,240 bytes. All six result sets matched SQLite.
+102,666,240 bytes. All seven result sets matched SQLite.
 
 | Query | Results | Table pages | Records decoded |
 | --- | ---: | ---: | ---: |
 | Count all rows | 1 | 25,064 | 0 |
 | Find id 800001 | 1 | 3 | 1 |
 | Find missing id 800002 | 0 | 3 | 0 |
+| [Batch of 64 requests](cli.md#inline-rows-on-main) | 64 | 96 | 16 |
 | Last ten by id | 10 | 3 | 10 |
 | Between 888000 and 889999, descending | 1,000 | 28 | 1,000 |
 | Limit zero | 0 | 0 | 0 |
@@ -76,8 +77,15 @@ executable, SQLite 3.53.1, and 4,096-byte pages. The database occupied
 `COUNT(*)` adds the number of qualifying leaf slots. The result is 1,000,000.
 This path does not decode record bodies or follow overflow pages. The table
 counts above come from `--stats` and exclude the separate schema scan.
-The reader emits rows as it visits them and retains the schema, current
+The batch asks for IDs 800001 through 800032 twice in shuffled order.
+Only the odd keys exist. Each of the 32 distinct keys takes three page
+visits, including misses and repeated visits to the root. The reader
+decodes 16 rows, then restores all 64 request positions with a LEFT JOIN.
+The 32 missing labels are NULL.
+
+Single-table scans stream. The reader retains the schema, current
 traversal path, a set of visited page numbers and the current record.
+The batch also buffers its two join inputs and the requested order.
 A query that fails partway through can have emitted rows already. Check its
 exit status before using the result.
 

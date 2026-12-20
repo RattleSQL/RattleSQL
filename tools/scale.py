@@ -7,10 +7,15 @@ import tempfile
 
 from matrix import BINARY
 
+# Permute the 32 keys twice. Half are gaps. A LEFT JOIN must deliver
+# all 64 positions even though only 16 distinct table records exist.
+REQUESTS = ", ".join(f"({i}, {800001 + i * 17 % 32})" for i in range(64))
 CASES = [
     ("Count", "SELECT count(*) FROM events"),
     ("Point", "SELECT id, label FROM events WHERE id = 800001"),
     ("Gap", "SELECT id, label FROM events WHERE id = 800002"),
+    ("Batch", f"SELECT w.column1,w.column2,e.label FROM (VALUES {REQUESTS}) w "
+              "LEFT JOIN events e ON e.id=w.column2 ORDER BY w.column1"),
     ("Last ten", "SELECT id, label FROM events ORDER BY id DESC LIMIT 10"),
     ("Range", "SELECT id FROM events WHERE id BETWEEN 888000 AND 889999 ORDER BY id DESC"),
     ("Limit zero", "SELECT * FROM events LIMIT 0"),
@@ -38,7 +43,8 @@ def measure(path, case, expected):
     name, sql = case
     run = subprocess.run([BINARY, path, "--stats", sql], text=True, capture_output=True,
                          timeout=120, check=True)
-    if [json.loads(row) for row in run.stdout.splitlines()] != expected:
+    actual = [json.loads(row) for row in run.stdout.splitlines()]
+    if actual != expected or any(list(map(type, a)) != list(map(type, b)) for a, b in zip(actual, expected)):
         raise ValueError(f"SQLite mismatch: {sql}")
     _, table = run.stderr.splitlines()
     stats = {k: int(v) for k, v in (s.split("=") for s in table.split())}
@@ -47,6 +53,11 @@ def measure(path, case, expected):
     if name == "Count":
         if decoded != 0 or expected != [[1_000_000]] or pages + 1 != path.stat().st_size // 4096:
             raise ValueError(f"bad full scan: {table}")
+    elif name == "Batch":
+        if (len(expected), sum(row[2] is None for row in expected)) != (64, 32):
+            raise ValueError("expected 32 missing requests in the batch")
+        if decoded != 16 or not 0 < pages <= 32 * 4:
+            raise ValueError(f"expected one probe per distinct key: {table}")
     elif decoded != len(expected) or pages > (100 if name == "Range" else 8):
         raise ValueError(f"unexpected work: {name}, {table}")
     print(f"{name:12} {len(expected):>9,} {pages:>12,} {decoded:>14,}", flush=True)
