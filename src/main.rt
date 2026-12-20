@@ -76,6 +76,8 @@ On a table, put ORDER BY inside OVER for row_number(), rank(), dense_rank(),
 percent_rank(), cume_dist() and ntile(N). Use a positive integer literal for N.
 COUNT, SUM, AVG, TOTAL, MIN and MAX include all ties in the default window frame.
 Use ROWS UNBOUNDED PRECEDING for a running result that advances one row at a time.
+LAG and LEAD read a column within the partition. Optional offset and fallback
+arguments accept columns, literals and parameters. The offset must be integral or NULL.
 Order by a window directly or by its alias. With DISTINCT, order by outputs.
 Order by up to eight BINARY keys or output positions, with NULLS FIRST or LAST. Rowid and eligible index plans stream.
 Buffered sorts allow 65536 rows, 1048576 fields and 16 MiB of text and BLOBs.

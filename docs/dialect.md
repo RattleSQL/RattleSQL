@@ -63,6 +63,26 @@ operators, which require SQLite 3.47. The [runner](../tools/dialect.py) names th
 exclusions. Any other SQLite error fails the run. Both samples use the same backup
 procedure, digest checks and typed comparison.
 
+## Window navigation
+
+[Step through](https://rattlesql.dev/coverage.html#neighbors) the ten tracks on Chinook album 1.
+Finding each song’s neighbors costs two index and two table page visits for the whole album.
+`make catalogue` also checks a two-song preview, album openers and missing composer credits
+through the CLI, Python and Node.
+
+Run `RATTLESQL_BIN=bazel-bin/rattlesql make dialect-navigation` after `make proof`.
+On SQLite 3.45.1, 3.46.1 and 3.53.1 the checked CLI matched **28 of 82** queries
+and refused 54 before returning any rows. LAG and LEAD account for 28 of 38.
+FIRST_VALUE and LAST_VALUE account for 0 of 21, NTH_VALUE for 0 of 23.
+[Results](https://rattlesql.dev/coverage.html#navigation) link each match to its upstream query.
+
+This sample takes every single deterministic SELECT or WITH query with a named setup
+and a successful expectation in three [Turso files](../third_party/turso/README.md).
+The [runner](../tools/dialect.py) checks each file’s hash, runs its setup in a fresh
+database, then reopens the snapshot read-only. SQLite supplies the expected rows,
+types and order. A wrong answer fails the run. Review [named changes](../site/navigation.json)
+after `make dialect-navigation-record`. The two earlier samples stay fixed.
+
 ## Longest tracks
 
 Run `make catalogue` with the checked CLI and library to compare the [album query](cli.md#numbering-tracks-within-an-album)
@@ -107,7 +127,7 @@ Sort tracks by total album duration without returning that total, or use
 to show one total per album. Both read 3,503 tracks on 58 pages. Album 229
 leads with 70,665,582 ms. Its first track is “A Tale of Two Cities”.
 
-`make windows` generates [11,264 queries](../tools/windows.py) on a separate snapshot.
+`make windows` generates [12,032 queries](../tools/windows.py) on a separate snapshot.
 The fixture mixes INTEGER 1, REAL 1.0, TEXT '1' and a single byte 0x31. The first two
 share a partition, the other two each have their own. In 4,608 cases the same sort keys
 reappear with different frames. These check SQLite's exact traversal on two unindexed

@@ -48,6 +48,8 @@
   unspecified. Report different orders explicitly. A pin or selection change requires a new baseline.
   Keep `make dialect-extra` separate. Use SQLite 3.46+ with JSON and run `make dialect-extra-record`
   for the checked comparison. Review named changes in site/extra.json. Never skip a new SQLite error.
+  For `make dialect-navigation`, rebuild the named setup in a fresh file per query. Require row
+  order even without an outer sort. Review site/navigation.json after `make dialect-navigation-record`.
 - [Catalogue requests](../site/catalogue.json) are a fixed workload. Change a `matched` flag only
   after `make catalogue` reports a new match. Keep SQL and parameters identical across all consumers.
   Bind CLI text with `text:` and compare the exact typed row sequence even when a result is empty.

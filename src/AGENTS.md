@@ -37,6 +37,9 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   starts until the accumulator can remove values with SQLite's storage classes and overflow behavior.
   Use partition-relative peer offsets for PERCENT_RANK and CUME_DIST. NTILE can split ties.
   Derive buckets from positions. Never allocate based on a query's bucket count.
+  LAG and LEAD read offsets and defaults from the current row. Bind hidden arguments in
+  select_fields. Bound offsets before signed arithmetic and keep SQLite's one-row LAG lookahead.
+  Copy defaults only for a missing row. Check a stored NULL separately in tests/test_window.py.
   Reuse group::Running and charge repeated TEXT and BLOB copies. Compare both orderings, NULLs and tied
   keys in `tests/test_window.py` and `make windows`.
   Keep the indexed album and the full catalogue in `make catalogue`. Resolve named windows after

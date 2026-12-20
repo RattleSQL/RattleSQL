@@ -172,6 +172,19 @@ def queries():
                f"WINDOW w AS ({partition} ORDER BY {first}), z AS (ORDER BY {second}) "
                f"ORDER BY {output} LIMIT 19 OFFSET 2")
 
+    # Offset and default come from the current row. Vary the source
+    # storage class and both directions, even when a peer group is split.
+    for source, offset, partition, key, where in product(
+        ["a", "b", "c", "id"],
+        ["1", "0", "2", "-1", "-3", "id", "NULL", "9223372036854775807"],
+        ["", "PARTITION BY a", "PARTITION BY b,c"],
+        ["id", "a,id DESC", "c DESC,id", "b NULLS LAST,id"],
+        ["", "WHERE id BETWEEN -43 AND 60"],
+    ):
+        yield (f"SELECT id,lag({source},{offset},c) OVER w,lead({source},{offset},a) OVER w "
+               f"FROM t {where} WINDOW w AS ({partition} ORDER BY {key} ROWS UNBOUNDED PRECEDING) "
+               "ORDER BY id")
+
 
 def main():
     with TemporaryDirectory(prefix="rattlesql-windows-") as temp:

@@ -1,0 +1,79 @@
+{
+  "sql": "SELECT TrackId, Name,\n  lag(Name) OVER play AS previous,\n  lead(Name) OVER play AS next\nFROM Track WHERE AlbumId = ?\nWINDOW play AS (ORDER BY TrackId)\nORDER BY TrackId",
+  "params": [
+    1
+  ],
+  "columns": [
+    "TrackId",
+    "Name",
+    "previous",
+    "next"
+  ],
+  "rows": [
+    [
+      1,
+      "For Those About To Rock (We Salute You)",
+      null,
+      "Put The Finger On You"
+    ],
+    [
+      6,
+      "Put The Finger On You",
+      "For Those About To Rock (We Salute You)",
+      "Let's Get It Up"
+    ],
+    [
+      7,
+      "Let's Get It Up",
+      "Put The Finger On You",
+      "Inject The Venom"
+    ],
+    [
+      8,
+      "Inject The Venom",
+      "Let's Get It Up",
+      "Snowballed"
+    ],
+    [
+      9,
+      "Snowballed",
+      "Inject The Venom",
+      "Evil Walks"
+    ],
+    [
+      10,
+      "Evil Walks",
+      "Snowballed",
+      "C.O.D."
+    ],
+    [
+      11,
+      "C.O.D.",
+      "Evil Walks",
+      "Breaking The Rules"
+    ],
+    [
+      12,
+      "Breaking The Rules",
+      "C.O.D.",
+      "Night Of The Long Knives"
+    ],
+    [
+      13,
+      "Night Of The Long Knives",
+      "Breaking The Rules",
+      "Spellbound"
+    ],
+    [
+      14,
+      "Spellbound",
+      "Night Of The Long Knives",
+      null
+    ]
+  ],
+  "work": {
+    "rows": 10,
+    "pages": 4,
+    "decoded": 20
+  }
+}

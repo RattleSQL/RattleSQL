@@ -3,6 +3,7 @@ use crate::Check;
 use crate::filter::Test;
 use crate::format::varint;
 
+#[derive(PartialEq)]
 pub enum Value {
     Null,
     Integer(i64),

@@ -221,6 +221,29 @@ def coverage(page, url):
         assert details.locator("summary span").inner_text() == f"{len(suite['matches'])} / {suite['queries']}"
     press(page, "#more-suites details:nth-child(3) summary")
     fits(page)
+    nav = json.loads((SITE / "navigation.json").read_text())
+    visit(page, url + "coverage.html#navigation", "#navigation[open] #nav-suites details:first-child summary")
+    assert page.inner_text("#nav-count") == f"{sum(len(s['matches']) for s in nav['suites'].values())} / 82"
+    for i, (name, suite) in enumerate(nav["suites"].items()):
+        details = page.locator("#nav-suites details").nth(i)
+        details.locator("summary").press("Enter")
+        source = f"https://github.com/tursodatabase/turso/blob/{nav['pin']}/sqlite/conformance/sqlite-sqltests/window/{name}.sqltest"
+        assert details.locator("a").first.get_attribute("href") == source
+        links = details.locator("li a").evaluate_all("(a) => a.map(n => n.href)")
+        assert links == [f"{source}#L{line}" for line in suite["matches"].values()]
+        fits(page)
+    album = json.loads((SITE / "neighbors.json").read_text())
+    visit(page, url + "coverage.html#neighbors", "#neighbors[open] #track-sql mark")
+    assert page.locator("#track-sql").text_content() == album["sql"].replace("?", str(album["params"][0]))
+    for i, (track, *titles) in enumerate(album["rows"]):
+        if i:
+            press(page, "#next-track")
+        assert page.inner_text("#track-id") == f"{i+1} of 10 · TrackId {track}"
+        assert page.locator("#neighbors dd").all_text_contents() == [x or "NULL" for x in titles]
+        assert page.locator("#previous-track").is_disabled() == (i == 0)
+        assert page.locator("#next-track").is_disabled() == (i == 9)
+    press(page, "#previous-track")
+    assert page.inner_text("#track-title") == album["rows"][-2][1]
     ties = json.loads((SITE / "ties.json").read_text())
     visit(page, url + "coverage.html#ties", "#ties[open] #tie-sql mark")
     statement = ties["sql"].replace("?", str(ties["params"][0]))

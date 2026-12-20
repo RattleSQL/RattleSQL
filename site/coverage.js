@@ -37,7 +37,7 @@ function showRows(item, name, {columns, rows}) {
 
 function openRequest() {
   const item = document.getElementById(location.hash.slice(1));
-  if (item?.matches('#extra, #credits, #ties, #limit, #tracks-never-sold, #self-titled, #catalogue details, #issues details, #airports details')) {
+  if (item?.matches('#extra, #navigation, #credits, #neighbors, #ties, #limit, #tracks-never-sold, #self-titled, #catalogue details, #issues details, #airports details')) {
     item.open = true;
     item.scrollIntoView();
   }
@@ -227,13 +227,38 @@ function showTies({sql, params, rows}) {
   display();
 }
 
-function showSuites(target, score, {pin, suites}) {
+function showNeighbors({sql, params, rows}) {
+  const previous = document.getElementById('previous-track');
+  const next = document.getElementById('next-track');
+  const code = document.getElementById('track-sql');
+  const lines = sql.replace('?', params[0]).split('\n');
+  code.textContent = lines[0] + '\n';
+  append(code, 'mark', lines.slice(1, 3).join('\n'));
+  code.append('\n' + lines.slice(3).join('\n'));
+  let position = 0;
+  function display(index) {
+    position = index;
+    const [id, title, before, after] = rows[index];
+    document.getElementById('track-id').textContent = (index + 1) + ' of ' + rows.length + ' · TrackId ' + id;
+    document.getElementById('track-title').textContent = title;
+    document.getElementById('track-before').textContent = before ?? 'NULL';
+    document.getElementById('track-after').textContent = after ?? 'NULL';
+    previous.disabled = index === 0;
+    next.disabled = index === rows.length - 1;
+  }
+  previous.addEventListener('click', () => display(position - 1));
+  next.addEventListener('click', () => display(position + 1));
+  display(0);
+}
+
+function showSuites(target, score, {pin, suites}, windowFiles = false) {
   let total = 0, count = 0;
   for (const [suite, {queries, matches, differentOrder = []}] of Object.entries(suites)) {
     const hits = Object.keys(matches).length;
     const item = entry(target, suite, hits + ' / ' + queries, hits);
     const url = 'https://github.com/tursodatabase/turso/blob/' + pin +
-      '/sqlite/conformance/sqlite-sqltests/' + suite + '/default.sqltest';
+      '/sqlite/conformance/sqlite-sqltests/' +
+      (windowFiles ? 'window/' + suite + '.sqltest' : suite + '/default.sqltest');
     append(item, 'a', 'Source file ↗').href = url;
     if (hits) {
       const list = append(item, 'ul');
@@ -250,20 +275,22 @@ function showSuites(target, score, {pin, suites}) {
 }
 
 async function report() {
-  const [requests, original, rows, apps, example, artists, limits, credits, extra, ties] = await Promise.all(
+  const [requests, original, rows, apps, example, artists, limits, credits, extra, ties, navigation, neighbors] = await Promise.all(
     [read('catalogue'), read('queries'), read('rows'), read('workloads'), read('unsold'), read('artists'), read('limits'), read('credits'),
-     read('extra'), read('ties')]);
+     read('extra'), read('ties'), read('navigation'), read('neighbors')]);
   showPlans(example);
   showArtists(artists);
   showLimits(limits);
   showCredits(credits);
   showTies(ties);
+  showNeighbors(neighbors);
   application('catalogue', 'songs', requests, rows);
   application('issues', 'tickets', apps.issues);
   application('airports', 'flights', apps.airports);
 
   showSuites('suites', 'reads', original);
   showSuites('more-suites', 'extra-count', extra);
+  showSuites('nav-suites', 'nav-count', navigation, true);
   window.addEventListener('hashchange', openRequest);
   openRequest();
 }

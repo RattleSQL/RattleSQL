@@ -15,11 +15,11 @@ The CLI, C library, Python and Node remain read-only. Keep the M8 ABI under test
 The pathless [writer](writer/README.md) and [SQL recovery demo](docs/transactions.md#one-query-two-answers)
 share a parser. Only disposable tests can persist a transaction.
 
-**Next action.** Implement LAG and LEAD for one source column with a default offset of one.
-Bind calls in src/sql.rt. Use each pass's positions in src/sort.rt, ignoring frame boundaries.
-Charge repeated TEXT and BLOB copies. Test first and last rows, stored NULLs, empty input, aliases and
-large payloads in tests/test_window.py. Compare album transitions through all three clients in tools/catalogue.py.
-Run `make verify bindings-test catalogue dialect dialect-extra`.
+**Next action.** Implement FIRST_VALUE, LAST_VALUE and NTH_VALUE for the supported frames.
+Bind columns and ordinals in src/sql.rt. Use peer ends in src/sort.rt for RANGE and GROUPS.
+Test ties, NULLs, dynamic positions, hidden columns, payload limits and derived sources.
+Compare album boundaries across the CLI and both bindings. Run `make verify bindings-test catalogue`
+and review named gains from `make dialect-navigation-record`.
 
 Run `make test matrix dialect` for reads. [The 358 reads](docs/dialect.md) compare one closed
 snapshot with SQLite. For new matches run `make dialect-record` and review the named changes.
@@ -47,7 +47,7 @@ The C API accepts paths and complete byte images. Column names arrive before sca
   shared library, then the current packages in fresh processes. Set `RATTLESQL_PREVIOUS` to reuse old builds.
   New drivers reject the old engine on import. Node must resolve native symbols before the first query.
 - `make bindings-corpus bindings-node-corpus` compares [91 queries](docs/corpus.md) with SQLite.
-  [509 binding cases](bindings/fixture.py) also compare integer, text, BLOB and NULL parameters on both sources.
+  [521 binding cases](bindings/fixture.py) also compare integer, text, BLOB and NULL parameters on both sources.
   [BINARY equality](docs/indexes.md#text-and-blob-parameters) can use a covering index.
   `make bindings-indexes` compares the Linux read traces with scans. No non-binary text comparisons.
   [Parameter slices](bindings/README.md#what-was-checked) have checked bounds and contents.
@@ -190,18 +190,20 @@ languages and the acceptance details are working proposals.
   - [Strict JSON reads](docs/cli.md#reading-json) match 93/470. Use `tests/test_json.py` for depth and edit cases.
     [Nested extraction](docs/dialect.md#json-track-lists) returns typed scalars and compact arrays and objects.
     Arrows select a fragment or an SQL value. Up to 16 JSON paths share a scan. Run `make json-reads`.
-    Recheck numeric arrow operands on SQLite 3.45 and 3.46. Keep the two pinned samples separate.
+    Recheck numeric arrow operands on SQLite 3.45 and 3.46. Keep pinned samples separate.
   - [Per-album numbering](docs/dialect.md#longest-tracks) matches SQLite in four Chinook queries.
     [Window functions](docs/cli.md#running-totals-on-main) match 27/37 pinned window queries.
     Up to 16 calls use independent orders or share a named or inline window. One row buffer serves every pass.
     Preserve SQLite's tie order when ORDER BY reuses an output. See tests/test_window.py and tools/windows.py.
     [A tie for fifth](https://rattlesql.dev/coverage.html#ties)
-    compares RANK, DENSE_RANK and COUNT with two frames. Run `make windows` for 11,264 more cases.
+    compares RANK, DENSE_RANK and COUNT with two frames. Run `make windows` for 12,032 more cases.
     ROWS, RANGE and GROUPS start at UNBOUNDED PRECEDING. No sliding frames or window joins.
     [Named CTE columns](docs/cli.md#reading-a-query-result-on-main) work over VALUES, scans, joins and grouped results.
     Outer windows see only filtered inner outputs. The first 100 tracks take three data pages.
     ORDER BY can use a hidden window. DISTINCT keeps the first projected tuple in window order.
     PERCENT_RANK and CUME_DIST use peer boundaries. NTILE takes a positive integer literal.
+    [LAG and LEAD](https://rattlesql.dev/coverage.html#neighbors) pass 28 of 38 pinned cases.
+    Run `make dialect-navigation` for the [82-query sample](docs/dialect.md#window-navigation).
     Then scope windows over grouped rows without a CTE. Keep the equivalent two-stage query as an oracle.
 
 - [ ] M16. Transactions beyond the fixed fixture.

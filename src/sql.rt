@@ -4,7 +4,7 @@ use crate::function::{Calculation, Key};
 use crate::filter::{ComparisonOp, Field, MAX_TERMS, Number, Step, Test};
 use crate::record::{Cell, Row, Value};
 use crate::tree::{Access, Bounds};
-use crate::sort::{ASC, Direction, Frame, Order, Window, WindowFunction, WindowPass};
+use crate::sort::{ASC, Direction, Frame, Order, Window, WindowArg, WindowFunction, WindowPass};
 use crate::group::{Format, Groups, Kind, TextArg, Transform};
 use crate::schema::{Table, columns};
 use crate::token::Tokens;
@@ -1063,6 +1063,7 @@ pub fn order_term(t: &mut Tokens<'_>, terms: &mut usize) -> Check<bool> {
 
 struct WindowSpec {
     ranking: Option<WindowFunction>,
+    neighbor: Option<(bool, WindowArg<Reference>, WindowArg<Reference>)>,
     source: WindowSource,
 }
 
@@ -1138,6 +1139,22 @@ fn window_keys(t: &mut Tokens<'_>) -> Check<WindowKeys> {
     Ok(WindowKeys { partition, order, frame })
 }
 
+fn window_arg(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) -> Prepared<WindowArg<Reference>> {
+    if let Some(x) = scalar::fallback_literal(t, params, next)? { return Ok(WindowArg::Literal(x)); }
+    Ok(WindowArg::Column(reference(t, false)?))
+}
+
+fn bind_arg(arg: WindowArg<Reference>, table: &Table, scope: &Scope) -> Check<WindowArg<usize>> {
+    match arg {
+        WindowArg::Column(field) => {
+            validate_owner(&field, scope)?;
+            let k = scope.slot(table, &field.owner, &field.column.ok_or("expected window column")?)?;
+            Ok(WindowArg::Column(k))
+        }
+        WindowArg::Literal(x) => Ok(WindowArg::Literal(x)),
+    }
+}
+
 // Window slots follow the rowid. Only projected calls become output
 // columns. ORDER BY can reserve more slots under the same limits.
 fn queue_window(pending: &mut Vec<(WindowFunction, WindowSource)>, spec: WindowSpec,
@@ -1150,8 +1167,13 @@ fn queue_window(pending: &mut Vec<(WindowFunction, WindowSource)>, spec: WindowS
             Some(column) => visible.slot(table, &field.owner, &column)?,
             None => cols.len(),
         };
-        if slot < cols.len() { aggregate_column(&kind, &cols[slot])?; }
-        WindowFunction::Aggregate(kind, slot)
+        if let Some((lead, offset, fallback)) = spec.neighbor {
+            WindowFunction::Neighbor { lead, slot, offset: bind_arg(offset, table, visible)?,
+                                       fallback: bind_arg(fallback, table, visible)? }
+        } else {
+            if slot < cols.len() { aggregate_column(&kind, &cols[slot])?; }
+            WindowFunction::Aggregate(kind, slot)
+        }
     };
     pending.push((function, spec.source));
     Ok(cols.len()+pending.len())
@@ -1183,6 +1205,7 @@ fn sequence(function: &WindowFunction, frame: Frame) -> Sequence {
         WindowFunction::PercentRank => Sequence::PercentRank,
         WindowFunction::CumeDist => Sequence::CumeDist,
         WindowFunction::Ntile(_) => Sequence::Ntile,
+        WindowFunction::Neighbor { lead, .. } => Sequence::Fixed(if *lead { Frame::AllRows } else { Frame::Rows }),
         WindowFunction::Aggregate(_, _) => Sequence::Fixed(frame),
     }
 }
@@ -1263,7 +1286,8 @@ fn bind_windows(definitions: &[(String, WindowKeys)], table: &Table, scope: &Sco
                 spec
             }
         };
-        if !scope.result && !matches!(function, WindowFunction::Aggregate(_, _)) && spec.order.is_empty() {
+        if !scope.result && !matches!(function, WindowFunction::Aggregate(_, _) | WindowFunction::Neighbor { .. })
+            && spec.order.is_empty() {
             return Err("ranking requires an ordering column");
         }
         let mut keys = Vec::new();
@@ -1299,7 +1323,7 @@ fn bind_windows(definitions: &[(String, WindowKeys)], table: &Table, scope: &Sco
     Ok(Some(Window { functions, passes }))
 }
 
-pub fn window_item(t: &mut Tokens<'_>) -> Check<Option<Item>> {
+pub fn window_item(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) -> Prepared<Option<Item>> {
     let start = t.rest.trim_start();
     let mut probe = Tokens { rest: start };
     let mut ranking = if probe.eat("row_number") { Some(WindowFunction::RowNumber) }
@@ -1309,15 +1333,34 @@ pub fn window_item(t: &mut Tokens<'_>) -> Check<Option<Item>> {
         else if probe.eat("cume_dist") { Some(WindowFunction::CumeDist) }
         else { None };
     let tile = ranking.is_none() && probe.eat("ntile");
+    let lead = !tile && ranking.is_none() && probe.eat("lead");
+    let mut neighbor = None;
     let (kind, field) = if tile || ranking.is_some() {
         if !probe.eat("(") { return Ok(None); }
         if tile {
             let n = probe.next()?.parse::<i64>().map_err(|_| "expected a positive NTILE integer")?;
-            if n <= 0 { return Err("expected a positive NTILE integer"); }
+            if n <= 0 { return Err(PrepareError::Sql("expected a positive NTILE integer")); }
             ranking = Some(WindowFunction::Ntile(n));
         } else if matches!(ranking, Some(WindowFunction::RowNumber)) { probe.eat("*"); }
         probe.expect(")")?;
         (Kind::Key, Reference { owner: None, column: None })
+    } else if lead || probe.eat("lag") {
+        if !probe.eat("(") { return Ok(None); }
+        if probe.eat("null") || probe.eat("distinct") { return Err(PrepareError::Sql("expected window column")); }
+        let field = reference(&mut probe, false)?;
+        let offset = if probe.eat(",") {
+            let before = *next;
+            let arg = window_arg(&mut probe, params, next)?;
+            if let WindowArg::Literal(x) = &arg {
+                crate::sort::distance(x).map_err(|message| operand_error(before, *next, message))?;
+            }
+            arg
+        } else { WindowArg::Literal(Value::Integer(1)) };
+        let fallback = if probe.eat(",") { window_arg(&mut probe, params, next)? }
+                       else { WindowArg::Literal(Value::Null) };
+        probe.expect(")")?;
+        neighbor = Some((lead, offset, fallback));
+        (Kind::Key, field)
     } else {
         if !(probe.eat("count") || probe.eat("min") || probe.eat("max") || probe.eat("sum")
             || probe.eat("avg") || probe.eat("total")) || !probe.eat("(") { return Ok(None); }
@@ -1337,7 +1380,7 @@ pub fn window_item(t: &mut Tokens<'_>) -> Check<Option<Item>> {
     let expression = start[..start.len()-t.rest.len()].to_string();
     let label = alias(t, false)?;
     Ok(Some(Item { kind, field, label, expression, secondary: None, order: Vec::new(),
-                   window: Some(WindowSpec { ranking, source }) }))
+                   window: Some(WindowSpec { ranking, neighbor, source }) }))
 }
 
 pub struct Item {
@@ -1805,8 +1848,15 @@ fn select_fields(bounds: &mut Bounds, slots: &[usize], n: usize, sort: &Option<O
         }
         if let Some(window) = &order.window {
             for (function, _) in &window.functions {
-                if let WindowFunction::Aggregate(_, slot) = function {
+                if let WindowFunction::Aggregate(_, slot) | WindowFunction::Neighbor { slot, .. } = function {
                     if *slot < n { bounds.selected[*slot] = true; }
+                }
+                if let WindowFunction::Neighbor { offset, fallback, .. } = function {
+                    for arg in [offset, fallback] {
+                        if let WindowArg::Column(k) = arg {
+                            if *k < n { bounds.selected[*k] = true; }
+                        }
+                    }
                 }
             }
             for pass in &window.passes {
@@ -2179,7 +2229,7 @@ pub fn parse(schema: &[Row], query: &str, params: &[Cell<'_>], derived: Option<&
     let mut projected = Vec::new();
     loop {
         let start = t.rest.trim_start();
-        if let Some(item) = window_item(&mut t)? {
+        if let Some(item) = window_item(&mut t, params, &mut next)? {
             projected.push((item, None, None, None));
             if !t.eat(",") { break; }
             continue;
@@ -2579,7 +2629,7 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
                 } else {
                     group_field(&mut t, &table, visible, &column_names, &mut slots, &mut kinds, &transforms, false)?
                 }
-            } else if let Some(item) = window_item(&mut t)? {
+            } else if let Some(item) = window_item(&mut t, params, &mut next)? {
                 if count || distinct || item.label.is_some() {
                     return Err(PrepareError::Sql("expected a projected ordering key"));
                 }

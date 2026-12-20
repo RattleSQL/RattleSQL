@@ -25,10 +25,14 @@ class TypedParameters(unittest.TestCase):
                     with self.subTest(sql=sql, param=repr(params[0])[:40], connect=connect.__name__):
                         cursor.execute(sql, params)
                         self.assertEqual([d[0] for d in cursor.description], names)
-                        self.assertEqual(cursor.fetchall(), expected)
+                        buffered = cursor.fetchall()
+                        self.assertEqual(buffered, expected)
+                        types = [tuple(map(type, row)) for row in expected]
+                        self.assertEqual([tuple(map(type, row)) for row in buffered], types)
                         rows = []
                         self.assertTrue(visit(source, sql, rows.append, params))
                         self.assertEqual(rows, expected)
+                        self.assertEqual([tuple(map(type, row)) for row in rows], types)
         self.assertEqual(self.path.read_bytes(), self.image)
 
     def test_data_errors_after_columns(self):

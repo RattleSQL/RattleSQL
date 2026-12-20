@@ -304,6 +304,28 @@ one extra slot per row for the rowid and one for each window result.
 Use at most 16 definitions. That SELECT cannot join, group, inherit a window,
 move the start of a frame or exclude rows from it.
 
+### Previous and next tracks on main
+
+[Step](https://rattlesql.dev/coverage.html#neighbors) through album 1. Track 6 follows
+track 1 because the window sees only the songs that passed the album filter.
+
+```sql
+SELECT TrackId, Name,
+  lag(Name) OVER play AS previous,
+  lead(Name) OVER play AS next
+FROM Track WHERE AlbumId = 1
+WINDOW play AS (ORDER BY TrackId)
+ORDER BY TrackId;
+```
+
+Use `lead(Name, 2, 'End')` to look two songs ahead. The default applies only
+when the destination row is missing. A NULL stored in that row stays NULL.
+Both functions take a column and ignore the frame within each partition.
+The offset defaults to one and the fallback to NULL. Both can be literals,
+parameters or columns on the current row. Use integral numeric offsets.
+Zero selects the current row. NULL gives the fallback. Like SQLite, LAG can
+look forward one row with -1, but smaller offsets give the fallback.
+
 ### Constant expressions on main
 
 ```sql

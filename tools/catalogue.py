@@ -495,6 +495,23 @@ MULTIPLE_WINDOWS = [
      [5], (5, 58, 3503)),
 ]
 
+NEIGHBORS = [
+    ("neighbors", """SELECT TrackId, Name,
+  lag(Name) OVER play AS previous,
+  lead(Name) OVER play AS next
+FROM Track WHERE AlbumId = ?
+WINDOW play AS (ORDER BY TrackId)
+ORDER BY TrackId""", [1], (10, 4, 20)),
+    ("track preview", "SELECT TrackId,Name,lag(Name,?,?) OVER w AS before,lead(Name,?,?) OVER w AS after "
+     "FROM Track WHERE AlbumId=? WINDOW w AS (ORDER BY TrackId) ORDER BY TrackId LIMIT ? OFFSET ?",
+     [2, "Start", 2, "End", 24, 4, 18], (4, 5, 46)),
+    ("opening tracks", "WITH q(a,i,title,prev) AS (SELECT AlbumId,TrackId,Name,lag(TrackId) OVER "
+     "(PARTITION BY AlbumId ORDER BY TrackId) FROM Track) SELECT a,i,title FROM q WHERE prev IS NULL "
+     "ORDER BY a LIMIT ?", [4], (4, 58, 3503)),
+    ("missing composer", "SELECT Name,lead(Composer,1,?) OVER w AS following FROM Track WHERE AlbumId=? "
+     "WINDOW w AS (ORDER BY TrackId) ORDER BY TrackId DESC LIMIT ?", ["End", 8, 3], (3, 4, 28)),
+]
+
 JSON_READS = [
     ("album titles", "SELECT json_valid(j),json_type(j),json_array_length(j),json_type(j,?) "
      "FROM (SELECT json_group_array(Name) AS j FROM Track WHERE AlbumId=?)", ["$[0]", 1], (1, 4, 20)),
@@ -727,11 +744,15 @@ def run(app, env):
                                ("JSON reads", JSON_READS), ("window", LEADERS + RUNNING + SHARED + NAMED),
                                ("result windows", RESULT_WINDOWS), ("ordered windows", ORDER_WINDOWS),
                                ("frames", FRAME_WINDOWS), ("distributions", DISTRIBUTIONS),
-                               ("multiple windows", MULTIPLE_WINDOWS)):
+                               ("multiple windows", MULTIPLE_WINDOWS), ("neighbors", NEIGHBORS)):
             for name, sql, params, expected in queries:
                 answer, cost = measure(app, env, node, db, path, image, sql, params)
                 if not answer or (cost["rows"], cost["pages"], cost["decoded"]) != expected:
                     raise ValueError(f"{group} request changed for {name}: {answer}, {cost}")
+                if group == "neighbors" and name == "neighbors":
+                    replay = {"sql": sql, "params": params, **answer, "work": cost}
+                    if replay != json.loads((ROOT / "site/neighbors.json").read_text()):
+                        raise ValueError("review album order in site/neighbors.json")
                 if group == "frames" and name == "tie frames":
                     replay = {"sql": sql, "params": params, **answer, "work": cost}
                     if replay != json.loads((ROOT / "site/ties.json").read_text()):

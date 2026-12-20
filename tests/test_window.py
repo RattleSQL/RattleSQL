@@ -373,6 +373,55 @@ class WindowTests(DatabaseCase):
         self.assertIn("payload limit", self.cli("SELECT id FROM t ORDER BY max(b) OVER () LIMIT 1", error=True))
         self.compare("SELECT count(b) OVER () FROM t LIMIT 1")
 
+    def test_neighbors(self):
+        self.compare(
+            "SELECT id,lag(title) OVER w,lead(title) OVER w FROM t WINDOW w AS "
+            "(PARTITION BY album ORDER BY id) ORDER BY id",
+            "SELECT id,lag(score,1,-1) OVER w,lead(score,1,'end') OVER w FROM t "
+            "WINDOW w AS (ORDER BY id ROWS UNBOUNDED PRECEDING) ORDER BY id LIMIT 6 OFFSET 2",
+            "SELECT title,lag(x._rowid_) OVER (ORDER BY x.score DESC NULLS FIRST,x.id),"
+            "lead(x.oid) OVER (ORDER BY x.id DESC) FROM t x WHERE x.id>0 ORDER BY title",
+            "SELECT id,lead(score,2,score) OVER w FROM t WHERE id>26 WINDOW w AS (ORDER BY id)",
+            "SELECT id FROM t ORDER BY lead(score) OVER (PARTITION BY album ORDER BY id) DESC,id",
+            "WITH q(i,v) AS (SELECT id,title FROM t ORDER BY id DESC LIMIT 8) "
+            "SELECT i,lag(v) OVER (),lead(v,2,v) OVER () FROM q WHERE i>10 ORDER BY i",
+            "SELECT DISTINCT lead(score,1,score) OVER (PARTITION BY album ORDER BY id) FROM t ORDER BY 1",
+        )
+
+    def test_neighbor_offsets(self):
+        # Turso window/lag_lead.sqltest checks the one-row lookahead in SQLite LAG.
+        self.create("""CREATE TABLE t(i INTEGER PRIMARY KEY,v REAL,n);
+            INSERT INTO t VALUES(1,10,-1),(2,NULL,2),(3,30,-2),(4,40,NULL),(5,50,0);""")
+        for offset in ["1", "-1", "-2", "-3", "0", "2", "100", "1.0", "NULL", "n", "i",
+                       "-9223372036854775808", "9223372036854775807"]:
+            self.compare(f"SELECT i,lag(v,{offset},i) OVER w,lead(v,{offset},-1) OVER w "
+                         "FROM t WINDOW w AS (ORDER BY i) ORDER BY i")
+        self.compare("SELECT lag(v,1,99) OVER (ORDER BY i),lead(v,1,'end') OVER (ORDER BY i) FROM t",
+                     "SELECT lag(i,0,7) OVER (ORDER BY i),lead(i,0,7) OVER (ORDER BY i) FROM t",
+                     "SELECT lag(v) OVER (),lead(v) OVER () FROM t")
+
+    def test_neighbor_limits(self):
+        self.create("""CREATE TABLE t(k INTEGER PRIMARY KEY,b BLOB);
+            INSERT INTO t VALUES(1,zeroblob(1048576));
+            WITH RECURSIVE c(i) AS (VALUES(2) UNION ALL SELECT i+1 FROM c WHERE i<16)
+            INSERT INTO t SELECT i,NULL FROM c;""")
+        self.assertIn("payload limit", self.cli(
+            "SELECT lag(k,99,b) OVER (ORDER BY k)," + ",".join(
+                ["lead(b,0) OVER (ORDER BY k)"] * 15) + " FROM t LIMIT 1", error=True))
+        self.assertIn("payload limit", self.cli("SELECT " + ",".join(
+            ["lag(b,0) OVER (ORDER BY k)"] * 16) + " FROM t LIMIT 1", error=True))
+
+    def test_neighbor_errors(self):
+        for call in ("lag()", "lead(*)", "lag(title,1,0,1)", "lead(id,missing)", "lag(bad.id)",
+                     "lag(title,1,missing)", "lead(id,1,other.title)", "lag(id,'2')", "lead(id,1.25)",
+                     "lead(id,title)", "lag(DISTINCT id)", "lag(lead(title) OVER (ORDER BY id))"):
+            with self.subTest(call=call):
+                self.cli(f"SELECT {call} OVER (ORDER BY id) FROM t", error=True)
+        self.cli("SELECT title AS x,lag(x) OVER (ORDER BY id) FROM t", error=True)
+        self.cli("SELECT lag(rowid) OVER (ORDER BY id) FROM (SELECT id FROM t)", error=True)
+        self.create("CREATE TABLE t(lag,lead); INSERT INTO t VALUES (1,2);")
+        self.compare("SELECT lag,lead FROM t")
+
     def test_distribution(self):
         self.compare(
             "SELECT id,rank() OVER w,percent_rank() OVER w,cume_dist() OVER w FROM t "

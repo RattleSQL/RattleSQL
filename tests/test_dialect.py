@@ -20,6 +20,39 @@ class Dialect(unittest.TestCase):
             text += f"test {name} {{\n  {sql}\n}}\nexpect{expectation} {{\n}}\n"
         self.assertEqual(list(dialect.queries(text)), [("included", 1, "SELECT ';'; -- note")])
 
+    def test_navigation_rebuilds_each_named_setup(self):
+        source = """setup songs {
+CREATE TABLE track(id INTEGER PRIMARY KEY, title TEXT);
+INSERT INTO track VALUES (1,'one'),(6,'six');
+}
+@setup songs
+test previous {
+SELECT id,lag(title) OVER (ORDER BY id) FROM track ORDER BY id;
+}
+expect {
+}
+test no-setup {
+SELECT id FROM track;
+}
+expect {
+}
+@setup songs
+test unsupported {
+SELECT sqlite_source_id() FROM track;
+}
+expect {
+}
+"""
+        with dialect.TemporaryDirectory() as tmp:
+            folder = dialect.Path(tmp)
+            pinned = folder / "example.sqltest"
+            pinned.write_text(source)
+            with patch.object(dialect, "source", return_value=pinned), \
+                    patch.object(dialect, "NAVIGATION", {"example": (2, "test")}):
+                scores = dialect.navigation(folder, False)
+            self.assertEqual(len(list(folder.glob("*.db"))), 2)
+            self.assertEqual(scores, {"example": {"queries": 2, "matches": {"previous": 6}}})
+
     def test_comparison(self):
         result = subprocess.CompletedProcess([], 0, '[1,{"hex":"ff"}]\n', "")
         self.assertTrue(dialect.compare(result, [(1, b"\xff")], "SELECT * FROM t"))

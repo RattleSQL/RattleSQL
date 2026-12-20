@@ -32,6 +32,7 @@ The CLI has no Python or SQLite runtime dependency.
 | `make catalogue` | Compare the [music catalogue](docs/dialect.md#music-catalogue) in the CLI, Python, Node and SQLite |
 | `make workloads` | Check [issues and airport searches](docs/dialect.md#issue-tracking-and-airport-searches) in all three readers |
 | `make dialect` | Compare [358 read queries](docs/dialect.md) with SQLite and check every previous match |
+| `make dialect-navigation` | Compare [82 window queries](docs/dialect.md#window-navigation) on fresh snapshots |
 | `make dialect-extra` | Compare [568 more queries](docs/dialect.md#second-sample) with SQLite 3.46+ and JSON support |
 | `make corpus` | Fetch pinned Chinook and OurAirports data and [compare every table](docs/corpus.md) |
 | `make scale` | Create a million-row file and check ten queries against SQLite |
@@ -64,7 +65,7 @@ The CLI has no Python or SQLite runtime dependency.
 | `make bindings-bench` | Measure [streaming queries](docs/measurements.md#streaming-through-the-drivers) in Python and Node |
 | `make bindings-node-corpus` | Check the installed Node.js package against SQLite on all 91 queries |
 | `make bindings-corpus` | Compare CLI, path and in-memory queries with SQLite on the public data |
-| `make windows` | Compare [11,264 window queries](docs/dialect.md#longest-tracks) with SQLite |
+| `make windows` | Compare [12,032 window queries](docs/dialect.md#longest-tracks) with SQLite |
 | `make joins` | Compare [6,048 joins](docs/dialect.md#join-checks) on eight schema pairs with SQLite |
 | `make indexes` | Compare covering seeks, automatic planning and forced table scans |
 | `make membership` | Check both scans and peak RSS at the [subquery limit](docs/measurements.md#correlated-subqueries) |

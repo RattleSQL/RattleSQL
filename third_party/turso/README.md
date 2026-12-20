@@ -3,6 +3,12 @@
 Copyright 2024 the Turso authors. Distributed under the [MIT license](LICENSE.md).
 The upstream revision is [e716c4d73a63](https://github.com/tursodatabase/turso/tree/e716c4d73a63fcca51961b8ecdc1e6e8678685fb).
 
+* [emit_lag_lead_lookup](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/translate/window.rs#L3744)
+  guides [offset lookup](../../src/sort.rt). The Rattle reader uses sorted row positions in place
+  of Turso's VM registers and ephemeral cursor. It bounds offsets before signed arithmetic.
+  [The comparison](../../docs/dialect.md#window-navigation) fetches the pinned
+  [window tests](https://github.com/tursodatabase/turso/tree/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/window)
+  for lag_lead, first_last_value and nth_value. Only the SQL and setup are inputs. SQLite supplies results.
 * [kbn_correction](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/vdbe/execute.rs#L7683-L7689)
   appears verbatim in [group.rt](../../src/group.rt). It recovers the part lost when adding two
   binary64 numbers. The local accumulator adapts the adjacent integer splitting routines for

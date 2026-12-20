@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>SQL coverage · RattleSQL</title>
-  <meta name="description" content="Which queries can RattleSQL answer? Compare three applications and two samples of Turso queries with SQLite.">
+  <meta name="description" content="Which queries can RattleSQL answer? Compare three applications and pinned Turso queries with SQLite.">
   <link rel="canonical" href="https://rattlesql.dev/coverage.html">
   <link rel="icon" href="icon.png">
   <link rel="stylesheet" href="style.css">
@@ -44,7 +44,14 @@
     #credit-trees i { width: 1rem; height: 1rem; border: 1px solid var(--line); border-radius: 3px; }
     #credit-trees i.read { background: var(--orange); border: 0; }
     #credit-sql mark { color: var(--orange); }
-    #ties summary { color: var(--cream); font-size: 1.2rem; }
+    #neighbors .plans { margin: 1rem 0; }
+    #neighbors button { font: 600 1rem Space, sans-serif; border: 0; cursor: pointer; padding: .7rem; }
+    #neighbors button:disabled { opacity: .45; cursor: default; background: var(--cream); }
+    #neighbors dl { margin: 1rem 0; }
+    #neighbors dt { font: .85rem var(--mono); color: var(--orange); }
+    #neighbors dd { margin: .3rem 0 .6rem; min-height: 3em; }
+    #track-title { color: var(--cream); font: 600 1.25rem/1.4 Space, sans-serif; }
+    #neighbors summary, #ties summary { color: var(--cream); font-size: 1.2rem; }
     #ties fieldset { display: inline-flex; padding: .22rem; border-radius: .7rem; min-width: 0; flex-wrap: wrap; }
     #ties label { padding: .55rem clamp(.45rem, 2vw, .9rem); }
     #ties .plans { grid-template-columns: 4fr 5fr; }
@@ -135,6 +142,25 @@
       <div id="credit-rows"></div>
       <p id="credit-note"></p>
       <p>Page visits exclude the schema. <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/dialect.md#track-credits">Measurements</a></p>
+    </details>
+    <details id="neighbors">
+      <summary>Why does track 6 follow track 1?</summary>
+      <p>Tracks 2 through 5 belong to other albums. The WHERE clause filters them out before
+        LAG and LEAD look up the previous and next songs. Step through the ten tracks on album 1.</p>
+      <div class="plans">
+        <div>
+          <button id="previous-track" class="button" type="button">← Previous</button>
+          <button id="next-track" class="button" type="button">Next →</button>
+          <dl aria-live="polite" aria-atomic="true">
+            <dt id="track-id"></dt><dd id="track-title"></dd>
+            <dt>LAG · previous</dt><dd id="track-before"></dd>
+            <dt>LEAD · next</dt><dd id="track-after"></dd>
+          </dl>
+        </div>
+        <pre id="track-sql"></pre>
+      </div>
+      <p>The first song has no predecessor, so LAG returns NULL. LEAD does the same at the end.
+        RattleSQL visits two index pages and two table pages to find the ten songs.</p>
     </details>
     <details id="ties">
       <summary>Two tracks tie for fifth. Who comes next?</summary>
@@ -232,6 +258,12 @@
             gives each track’s end time.
             <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/dialect.md#second-sample">Method</a></p>
           <div id="more-suites"></div>
+        </details>
+        <details id="navigation">
+          <summary>Window navigation <span id="nav-count"></span></summary>
+          <p>Each query gets its own database, built from the setup in Turso’s test file.
+            <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/dialect.md#window-navigation">Method</a></p>
+          <div id="nav-suites"></div>
         </details>
       </section>
       <section>

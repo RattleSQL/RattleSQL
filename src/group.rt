@@ -90,9 +90,13 @@ fn same(a: &Row, b: &Row, keys: &[(usize, Direction)], real: &[bool]) -> bool {
 // of the same long key can cost more than the whole input table.
 fn copy(row: &Row, k: usize, real: &[bool], room: &mut usize) -> Check<Value> {
     if k == real.len() { return Ok(Value::Integer(row.id)); }
-    Ok(match &row.fields[k] {
+    copy_value(&row.fields[k], real[k], room)
+}
+
+pub(crate) fn copy_value(value: &Value, real: bool, room: &mut usize) -> Check<Value> {
+    Ok(match value {
         Value::Null => Value::Null,
-        Value::Integer(n) => if real[k] { Value::Real(*n as f64) } else { Value::Integer(*n) },
+        Value::Integer(n) => if real { Value::Real(*n as f64) } else { Value::Integer(*n) },
         Value::Real(x) => Value::Real(*x),
         Value::Text(s) => {
             if s.len() > *room { return Err("group payload limit exceeded"); }

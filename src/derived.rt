@@ -160,7 +160,7 @@ fn outputs(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) -> Prepare
     let mut items = Vec::new();
     loop {
         if items.len() == 64 { return Err(PrepareError::Sql("at most 64 outer columns")); }
-        if let Some(item) = sql::window_item(t)? {
+        if let Some(item) = sql::window_item(t, params, next)? {
             items.push((item, None));
         } else if let Some((item, calc)) = sql::key_call(t, params, next)? {
             items.push((item, Some(calc)));

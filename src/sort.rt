@@ -13,6 +13,39 @@ pub struct Direction {
 pub const ASC: Direction = Direction { desc: false, nulls_last: false };
 
 #[derive(PartialEq)]
+pub enum WindowArg<T> { Column(T), Literal(Value) }
+
+impl WindowArg<usize> {
+    fn read<'a>(&'a self, row: &'a Row, real: &[bool]) -> (&'a Value, bool) {
+        match self {
+            Self::Column(k) => (&row.fields[*k], real[*k]),
+            Self::Literal(x) => (x, false),
+        }
+    }
+}
+
+pub(crate) fn distance(offset: &Value) -> Check<Option<i64>> {
+    match offset {
+        Value::Null => Ok(None),
+        Value::Integer(n) => Ok(Some(*n)),
+        Value::Real(x) if x.is_finite() && (*x as i64) as f64 == *x => Ok(Some(*x as i64)),
+        _ => Err("expected an integral window offset or NULL"),
+    }
+}
+
+// Like Turso's emit_lag_lead_lookup, read the offset on the current row.
+// SQLite buffers one row ahead for LAG. A negative offset past that
+// lookahead misses even if the full partition has already been sorted.
+fn neighbor(lead: bool, offset: &Value, j: usize, first: usize, limit: usize) -> Check<Option<usize>> {
+    let Some(n) = distance(offset)? else { return Ok(None); };
+    let size = (limit - first) as i64;
+    // Exclude both signed extremes before doing arithmetic.
+    if n >= size || n <= -size || (!lead && n < -1) { return Ok(None); }
+    let target = if lead { j as i64 + n } else { j as i64 - n };
+    Ok(if target >= first as i64 && target < limit as i64 { Some(target as usize) } else { None })
+}
+
+#[derive(PartialEq)]
 pub enum WindowFunction {
     RowNumber,
     Rank,
@@ -20,6 +53,7 @@ pub enum WindowFunction {
     PercentRank,
     CumeDist,
     Ntile(i64),
+    Neighbor { lead: bool, slot: usize, offset: WindowArg<usize>, fallback: WindowArg<usize> },
     Aggregate(crate::group::Kind, usize),
 }
 
@@ -172,6 +206,15 @@ impl Buffer {
                         WindowFunction::Aggregate(kind, k) => {
                             if matches!(frame, Frame::Rows) { state.step(kind, &self.rows, ids[j], *k, real)?; }
                             state.value(kind, &self.rows, *k, real, &mut room)?
+                        }
+                        WindowFunction::Neighbor { lead, slot: k, offset, fallback } => {
+                            let row = &self.rows[ids[j]];
+                            let (distance, _) = offset.read(row, real);
+                            let (source, affinity) = match neighbor(*lead, distance, j, first, limit)? {
+                                Some(p) => (&self.rows[ids[p]].fields[*k], real[*k]),
+                                None => fallback.read(row, real),
+                            };
+                            crate::group::copy_value(source, affinity, &mut room)?
                         }
                         WindowFunction::RowNumber => Value::Integer((j-first+1) as i64),
                         WindowFunction::Rank => Value::Integer((start-first+1) as i64),

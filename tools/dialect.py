@@ -103,6 +103,74 @@ def compare(result, expected, sql):
     raise ValueError("different rows, types or order")
 
 
+def run_query(oracle, path, suite, name, sql):
+    try:
+        expected = oracle.execute(sql).fetchall()
+    except sqlite3.Error as exc:
+        raise ValueError(f"SQLite {sqlite3.sqlite_version} cannot run {suite}/{name}") from exc
+    result = subprocess.run([BINARY, path, sql], capture_output=True, text=True, timeout=10)
+    try:
+        matched = compare(result, expected, sql)
+    except Exception as exc:
+        raise ValueError(f"{suite}/{name} · {sql}\n{result.stderr}") from exc
+    return matched, result.stderr.strip()
+
+
+# These Turso suites have their own small setups. Keep every positive
+# single read with a named setup, regardless of current engine support.
+NAVIGATION = {
+    "lag_lead": (38, "702f7ec7af95cc6eb126b230d73b94e36ba155fa73d10667fcf41502090c81a4"),
+    "first_last_value": (21, "762fc1d0a12b0e61913cc6a9e4bae50787613c32751822998409631b30625770"),
+    "nth_value": (23, "8e3e41acf6319299445addf59445dec31094226718ff5723c26c2aea445b8921"),
+}
+
+
+def navigation(folder, verbose):
+    scores = {}
+    for suite, (size, digest) in NAVIGATION.items():
+        url = f"tursodatabase/turso/{PIN}/sqlite/conformance/sqlite-sqltests/window/{suite}.sqltest"
+        text = source(url, digest).read_text(encoding="utf-8")
+        setups = dict(re.findall(r"^setup (\w+) \{\n([\s\S]*?)^}", text, re.M))
+        lines = text.splitlines()
+        hits = {}
+        names = set()
+        for name, line, sql in queries(text):
+            directive = lines[line-2].strip() if line > 1 else ""
+            if not directive.startswith("@setup "):
+                continue
+            if name in names:
+                raise ValueError(f"duplicate case {suite}/{name}")
+            names.add(name)
+            setup = setups[directive.split()[1]]
+            path = folder / f"{suite}-{line}.db"
+            # Only these hash-verified setup blocks write, each in a
+            # fresh disposable file. The read itself uses two closed-file readers.
+            with closing(sqlite3.connect(path)) as db:
+                db.execute("PRAGMA trusted_schema=OFF")
+                # Initialize UTF-8 metadata even when the setup only sets a pragma.
+                db.executescript("CREATE TABLE seed(x); DROP TABLE seed;")
+                db.executescript(setup)
+            before = fingerprint(path)
+            with closing(sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
+                db.execute("PRAGMA trusted_schema=OFF")
+                if "PRAGMA temp_store=FILE;" in setup:
+                    db.execute("PRAGMA temp_store=FILE")
+                matched, diagnostic = run_query(db, path, suite, name, sql)
+            if fingerprint(path) != before:
+                raise ValueError(f"changed snapshot for {suite}/{name}")
+            if matched == "different order":
+                raise ValueError(f"{suite}/{name} returned a different row order")
+            if matched:
+                hits[name] = line
+            if verbose:
+                print(f"{suite}/{name} · {matched or diagnostic}")
+        if len(names) != size:
+            raise ValueError(f"selection changed for {suite}")
+        scores[suite] = {"queries": size, "matches": hits}
+        print(f"{suite:16} {len(hits):3}/{size}")
+    return scores
+
+
 def measure(path, verbose, suites=SUITES):
     before = fingerprint(path)
     scores = {}
@@ -121,21 +189,13 @@ def measure(path, verbose, suites=SUITES):
             hits = {}
             reordered = []
             for name, line, sql in batch:
-                try:
-                    expected = oracle.execute(sql).fetchall()
-                except sqlite3.Error as exc:
-                    raise ValueError(f"SQLite {sqlite3.sqlite_version} cannot run {suite}/{name}") from exc
-                result = subprocess.run([BINARY, path, sql], capture_output=True, text=True, timeout=10)
-                try:
-                    matched = compare(result, expected, sql)
-                except Exception as exc:
-                    raise ValueError(f"{suite}/{name} · {sql}\n{result.stderr}") from exc
+                matched, diagnostic = run_query(oracle, path, suite, name, sql)
                 if matched:
                     hits[name] = line
                     if matched == "different order":
                         reordered.append(name)
                 if verbose:
-                    print(f"{suite}/{name} · {matched or result.stderr.strip()}")
+                    print(f"{suite}/{name} · {matched or diagnostic}")
             scores[suite] = {"queries": size, "matches": hits}
             if reordered:
                 scores[suite]["differentOrder"] = reordered
@@ -150,17 +210,27 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--record", action="store_true", help="refresh the site after checking for lost matches")
     parser.add_argument("--verbose", action="store_true")
-    parser.add_argument("--extra", action="store_true", help="run the separate expression, window and JSON sample")
+    samples = parser.add_mutually_exclusive_group()
+    samples.add_argument("--extra", action="store_true", help="run the separate expression, window and JSON sample")
+    samples.add_argument("--navigation", action="store_true", help="run the window value and offset suites")
     args = parser.parse_args()
     if args.extra and sqlite3.sqlite_version_info < (3, 46):
         raise SystemExit("The extra sample needs SQLite 3.46+ with JSON support")
-    suites = EXTRA if args.extra else SUITES
-    score = ROOT / "site" / ("extra.json" if args.extra else "queries.json")
+    if args.navigation:
+        suites, sample, suffix = NAVIGATION, "navigation", "-navigation"
+    elif args.extra:
+        suites, sample, suffix = EXTRA, "extra", "-extra"
+    else:
+        suites, sample, suffix = SUITES, "queries", ""
+    score = ROOT / "site" / f"{sample}.json"
     size = sum(n for n, _ in suites.values())
     with TemporaryDirectory() as folder:
-        path = Path(folder) / "sample.db"
-        snapshot(path)
-        scores = measure(path, args.verbose, suites)
+        if args.navigation:
+            scores = navigation(Path(folder), args.verbose)
+        else:
+            path = Path(folder) / "sample.db"
+            snapshot(path)
+            scores = measure(path, args.verbose, suites)
     count = sum(len(row["matches"]) for row in scores.values())
     print(f"SQLite {sqlite3.sqlite_version} · {count}/{size} matched · {size-count} refused")
     current = {"pin": PIN, "suites": scores}
@@ -177,8 +247,7 @@ def main():
     if args.record:
         score.write_text(json.dumps(current, indent=2) + "\n")
     elif not score.exists() or previous != current:
-        target = "dialect-extra-record" if args.extra else "dialect-record"
-        raise SystemExit(f"Review changed matches and run make {target}")
+        raise SystemExit(f"Review changed matches and run make dialect{suffix}-record")
 
 
 if __name__ == "__main__":

@@ -716,6 +716,31 @@ def parameter_cases(path):
             ("SELECT DISTINCT id,rank() OVER (ORDER BY k),row_number() OVER (ORDER BY amount) "
              "FROM prices WHERE id<? ORDER BY 3 DESC,2", [7]),
         ])
+        cases.extend([
+            ("SELECT id,lag(raw) OVER w,lead(raw) OVER w FROM sample WHERE id>=? "
+             "WINDOW w AS (ORDER BY id) ORDER BY id", [0]),
+            ("SELECT id,lag(r,?,?) OVER w,lead(r,?,?) OVER w FROM prices WHERE id<=? "
+             "WINDOW w AS (PARTITION BY k ORDER BY id) ORDER BY id", [1, "start", 1, b"end", 6]),
+            ("SELECT id,lag(b,?,?) OVER (ORDER BY id) FROM sample WHERE raw=? ORDER BY id",
+             [2, b"\0\xff", "a\0b"]),
+            ("SELECT id,lead(s,n,b) OVER w,lag(raw,n,raw) OVER w FROM sample WHERE id>=? "
+             "WINDOW w AS (ORDER BY id) ORDER BY id", [0]),
+            ("SELECT id,lag(rowid,?,?) OVER w,lead(id,?,?) OVER w FROM names WHERE id>? "
+             "WINDOW w AS (ORDER BY id) ORDER BY id", [-(2**63), 2**63-1, 2**63-1, -(2**63), 1]),
+            ("SELECT id,lead(label,?,?) OVER w FROM names WHERE id>=? WINDOW w AS "
+             "(ORDER BY id ROWS UNBOUNDED PRECEDING) ORDER BY id", [None, "x\0y", 0]),
+            ("SELECT id FROM sample WHERE id>=? ORDER BY lag(raw,?,?) OVER (ORDER BY id),id "
+             "LIMIT ? OFFSET ?", [0, 1, "雪", 9, 1]),
+            ("SELECT id,lag(label,?,?) OVER w,lead(label,?,?) OVER w FROM names WHERE id>? "
+             "WINDOW w AS (ORDER BY id) ORDER BY id", [-2, None, -1, 0, 0]),
+            ("WITH q(i,k) AS (SELECT id,raw FROM sample WHERE id>=? ORDER BY id LIMIT ?) "
+             "SELECT i,lag(k,?,?) OVER (ORDER BY i) AS prev FROM q ORDER BY prev,i", [1, 9, 1, b"\0"]),
+            ("SELECT id,lag(id,?,?) OVER (ORDER BY id) FROM names WHERE label=?", [1, 0, "missing"]),
+            ("SELECT DISTINCT lead(k,?,k) OVER (ORDER BY id) AS after FROM prices WHERE id<? ORDER BY after",
+             [0, 6]),
+            ("SELECT id,lead(s,1,x'cafe') OVER (ORDER BY id),lag(b,1,'first') OVER (ORDER BY id DESC) "
+             "FROM sample WHERE id>=? ORDER BY id LIMIT ?", [0, 4]),
+        ])
         results = []
         for sql, params in cases:
             cursor = db.execute(sql, params)
@@ -726,6 +751,8 @@ def parameter_cases(path):
 # The storage class is only known while scanning. These statements
 # expose column names first and fail before delivering a single result row.
 DATA_ERRORS = [
+    ("SELECT lag(id,raw) OVER (ORDER BY id) AS prev FROM sample WHERE id=?", [2], "prev"),
+    ("SELECT lead(id,amount) OVER (ORDER BY id) AS later FROM prices WHERE id=?", [1], "later"),
     ("SELECT json_extract(raw,?) FROM sample WHERE id=?", ["$", 2], "json_extract(raw,?)"),
     ("SELECT json_extract(label,?) FROM names WHERE id=?", ["$", 8], "json_extract(label,?)"),
     ("SELECT glob(?,raw) FROM sample WHERE id=?", ["*", 2], "glob(?,raw)"),
@@ -741,6 +768,14 @@ DATA_ERRORS = [
 
 
 REJECTED = [
+    ("SELECT lag(raw,?) OVER (ORDER BY id) FROM sample", ["1"]),
+    ("SELECT lead(raw,?) OVER (ORDER BY id) FROM sample", [b"0"]),
+    ("SELECT lag(s,?,missing) OVER (ORDER BY id) FROM sample", [1]),
+    ("SELECT lead(missing) OVER (ORDER BY id) FROM sample WHERE id=?", [0]),
+    ("SELECT lead(id,?,0,1) OVER (ORDER BY id) FROM sample", [2]),
+    ("WITH q(i) AS (VALUES (?)) SELECT lag(i,rowid) OVER (ORDER BY i) FROM q", [1]),
+    ("SELECT lag(id,1) OVER w FROM sample WHERE id=? WINDOW w AS (ORDER BY insensitive)", [0]),
+    ("SELECT lag(id,1) OVER w FROM sample WHERE id=? WINDOW w AS (ORDER BY n ROWS 2 PRECEDING)", [0]),
     ("SELECT id,min(b) OVER (),max(n) OVER (ORDER BY missing) FROM sample WHERE id=?", [0]),
     ("SELECT id,sum(n) OVER (),max(n) OVER (ORDER BY insensitive) FROM sample WHERE id=?", [0]),
     ("SELECT id,rank() OVER (ORDER BY id) FROM sample WHERE id=? ORDER BY count(*) OVER missing", [0]),
