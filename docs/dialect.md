@@ -103,6 +103,9 @@ A [moving count](measurements.md#moving-counts) also checks the number of compos
 credits in the last three tracks. At the end of album 8, COUNT(*) returns three
 and COUNT(Composer) returns zero. The checked CLI visited four data pages.
 `make catalogue` checks the same four moving-window queries through all three clients.
+Four more calls compare rolling track durations, sums of grouped counts and the
+previous invoice per customer. On album 8, track 76 has no next song. For the
+two following rows, SQLite and all three clients return 0.0 for TOTAL and NULL for SUM.
 
 ### Comparing albums
 
@@ -156,7 +159,7 @@ Sort tracks by total album duration without returning that total, or use
 to show one total per album. Both read 3,503 tracks on 58 pages. Album 229
 leads with 70,665,582 ms. Its first track is “A Tale of Two Cities”.
 
-`make windows` generates [15,488 queries](../tools/windows.py) on a separate snapshot.
+`make windows` generates [16,768 queries](../tools/windows.py) on a separate snapshot.
 The fixture mixes INTEGER 1, REAL 1.0, TEXT '1' and a single byte 0x31. The first two
 share a partition, the other two each have their own. In 4,608 cases the same sort keys
 reappear with different frames. These check SQLite's exact traversal on two unindexed
@@ -164,6 +167,8 @@ tables. SQL allows ties to come out differently on another plan.
 Another 1,152 queries run windows over groups. With MIN or MAX, even the type of a
 group key can depend on the row that supplies the result. A [regression test](../tests/test_group.py)
 groups INTEGER 1 with REAL 1.0 and checks the type returned for the winning row.
+For rolling sums, 1,280 cases mix INTEGER, REAL and NULL values, vary both
+frame edges and check the complete result after sorting.
 Run `make verify` to repeat the comparison with the checked build.
 
 ## Join checks

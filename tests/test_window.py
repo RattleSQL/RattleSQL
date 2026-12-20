@@ -673,9 +673,53 @@ class WindowTests(DatabaseCase):
         self.create("""CREATE TABLE t(i INTEGER PRIMARY KEY,v);
             WITH RECURSIVE s(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM s WHERE i<65536)
             INSERT INTO t SELECT i,CASE WHEN i%3 THEN i END FROM s;""")
-        self.compare("SELECT i,count(v) OVER w AS n,count(*) OVER w FROM t WINDOW w AS "
+        self.compare("SELECT i,count(v) OVER w AS n,count(*) OVER w,sum(v) OVER w,avg(v) OVER w FROM t WINDOW w AS "
                      "(ORDER BY i ROWS BETWEEN 32768 PRECEDING AND 32768 FOLLOWING) "
                      "ORDER BY n DESC,i LIMIT 4")
+
+    def test_moving_numbers(self):
+        # REAL promotion persists after the REAL leaves the frame. With two
+        # FOLLOWING bounds SQLite even processes rows before the first frame.
+        self.create("CREATE TABLE t(i INTEGER PRIMARY KEY,k,v)", rows=[
+            (1, 0, 1.5), (2, 0, 2), (3, 0, None), (4, 0, 4), (5, 0, 5),
+            (6, 1, 7), (7, 1, None), (8, 1, -5), (9, 1, 1e16), (10, 1, 1),
+            (11, 1, -1e16), (12, 2, None)])
+        for bounds in ("CURRENT ROW", "1 PRECEDING", "BETWEEN 1 PRECEDING AND 1 PRECEDING",
+                       "BETWEEN 2 PRECEDING AND 1 PRECEDING", "BETWEEN 1 PRECEDING AND 2 PRECEDING",
+                       "BETWEEN 1 PRECEDING AND 1 FOLLOWING", "BETWEEN 1 FOLLOWING AND 1 FOLLOWING",
+                       "BETWEEN 2 FOLLOWING AND 4 FOLLOWING", "BETWEEN 4 FOLLOWING AND 2 FOLLOWING",
+                       "BETWEEN 1 FOLLOWING AND UNBOUNDED FOLLOWING",
+                       "BETWEEN UNBOUNDED PRECEDING AND 1 FOLLOWING",
+                       "BETWEEN 0 FOLLOWING AND 12 FOLLOWING"):
+            for keys in ("ORDER BY i", "PARTITION BY k ORDER BY i", "PARTITION BY k ORDER BY i DESC"):
+                self.compare("SELECT i,sum(v) OVER w AS s,avg(v) OVER w,total(v) OVER w,count(v) OVER w "
+                             f"FROM t WINDOW w AS ({keys} ROWS {bounds}) ORDER BY i")
+        # SQLite 3.45.1 can loop through every offset when both bounds
+        # are FOLLOWING. The partition ends before either upper bound.
+        exact = "SELECT i,sum(v) OVER (ORDER BY i ROWS BETWEEN 0 FOLLOWING AND 12 FOLLOWING) FROM t ORDER BY i"
+        self.compare(exact)
+        self.assertEqual(self.cli(exact), self.cli(exact.replace("12 FOLLOWING", "9223372036854775807 FOLLOWING")))
+        self.compare("SELECT k,sum(count(*)) OVER w,avg(sum(i)) OVER w FROM t GROUP BY k "
+                     "WINDOW w AS (ORDER BY k ROWS 1 PRECEDING) ORDER BY k",
+                     "WITH q AS (SELECT i,v FROM t WHERE i>2 ORDER BY i LIMIT 7) "
+                     "SELECT i,avg(v) OVER (ORDER BY i ROWS 2 PRECEDING) AS a FROM q ORDER BY a,i",
+                     "SELECT i FROM t ORDER BY sum(v) OVER (ORDER BY i ROWS 1 PRECEDING),i LIMIT 4")
+
+    def test_inverse_integer_limits(self):
+        low, high = -(2**63), 2**63 - 1
+        self.create("CREATE TABLE t(i INTEGER PRIMARY KEY,v)", rows=[
+            (1, low), (2, high), (3, 1), (4, 0.5), (5, low), (6, high), (7, 1), (8, None)])
+        self.compare("SELECT i,sum(v) OVER (ORDER BY i ROWS CURRENT ROW) FROM t",
+                     "SELECT i,sum(v) OVER (ORDER BY i ROWS BETWEEN 1 FOLLOWING AND 1 FOLLOWING) FROM t",
+                     "SELECT i,sum(v) OVER w,avg(v) OVER w,total(v) OVER w FROM t WHERE i>=4 "
+                     "WINDOW w AS (ORDER BY i ROWS 2 PRECEDING)")
+        # Removing LOW from a frame with total zero exceeds the signed range.
+        for clause in ("WHERE i BETWEEN 2 AND 3 WINDOW w AS (ORDER BY i ROWS 1 PRECEDING)",
+                       "WHERE i<=4 WINDOW w AS (ORDER BY i ROWS 2 PRECEDING)"):
+            self.assertIn("overflow", self.cli("SELECT sum(v) OVER w FROM t " + clause, error=True))
+        for kind in ("avg", "total"):
+            self.assertIn("bound", self.cli(f"SELECT {kind}(v) OVER (ORDER BY i ROWS CURRENT ROW) FROM t",
+                                             error=True))
 
     def test_moving_bounds_errors(self):
         for spec in ("-1 PRECEDING", "1.5 PRECEDING", "id PRECEDING", "UNBOUNDED FOLLOWING",
@@ -686,7 +730,7 @@ class WindowTests(DatabaseCase):
                      "BETWEEN 1 PRECEDING AND 2 FOLLOWING EXCLUDE CURRENT ROW"):
             with self.subTest(spec=spec):
                 self.cli(f"SELECT count(*) OVER (ORDER BY id ROWS {spec}) FROM t", error=True)
-        for call in ("sum(score)", "total(score)", "avg(score)", "min(title)", "max(title)"):
+        for call in ("sum(title)", "total(title)", "avg(title)", "min(title)", "max(title)"):
             self.cli(f"SELECT {call} OVER (ORDER BY id ROWS 1 PRECEDING) FROM t", error=True)
         self.assertIn("positive integer", self.cli(
             "SELECT nth_value(score,0) OVER (ORDER BY id ROWS BETWEEN 2 PRECEDING AND 3 PRECEDING) FROM t",
@@ -695,7 +739,7 @@ class WindowTests(DatabaseCase):
     def test_frame_refusals(self):
         for expr in ["count(DISTINCT album) OVER ()", "min(DISTINCT album) OVER ()",
                      "sum(score) OVER (ORDER BY id ROWS UNBOUNDED FOLLOWING)",
-                     "sum(score) OVER (ORDER BY id ROWS BETWEEN UNBOUNDED PRECEDING AND 1 FOLLOWING)",
+                     "max(score) OVER (ORDER BY id ROWS BETWEEN UNBOUNDED PRECEDING AND 1 FOLLOWING)",
                      "max(id) OVER (ORDER BY id ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED PRECEDING)",
                      "sum(score) OVER (ORDER BY id RANGE UNBOUNDED PRECEDING EXCLUDE CURRENT ROW)",
                      "min(id) OVER (GROUPS BETWEEN UNBOUNDED PRECEDING AND CURRENT GROUP)",

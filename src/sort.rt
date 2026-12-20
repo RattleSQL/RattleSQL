@@ -137,23 +137,41 @@ impl Frame {
     }
 }
 
-// Both edges move only forward. As in Turso's emit_function_inverse,
-// remove departing non-NULL values once each, even across empty frames.
-struct MovingCount { lo: usize, hi: usize, count: i64 }
+// Move each edge forward once per input. Turso's emit_function_inverse
+// removes outgoing values before admitting new ones. SQLite also slides
+// through a leading gap when both bounds are FOLLOWING. A REAL in that
+// gap can determine the storage class of the first SUM.
+struct Moving {
+    lo: usize,
+    hi: usize,
+    running: crate::group::Running,
+}
 
-impl MovingCount {
-    fn new(first: usize) -> MovingCount { MovingCount { lo: first, hi: first, count: 0 } }
+impl Moving {
+    fn new(first: usize) -> Moving {
+        Moving { lo: first, hi: first, running: crate::group::Running::new() }
+    }
 
-    fn advance(&mut self, rows: &[Row], ids: &[usize], slot: usize, lo: usize, hi: usize) -> i64 {
-        for &i in &ids[self.hi..hi] {
-            if !matches!(rows[i].fields[slot], Value::Null) { self.count += 1; }
+    fn advance(&mut self, rows: &[Row], ids: &[usize], real: &[bool], kind: &crate::group::Kind,
+               slot: usize, frame: Frame, lo: usize, hi: usize) -> Check<()> {
+        use RowBound::{Following, Preceding, Unbounded};
+        let width = match frame {
+            Frame::Sliding(Preceding(a), Preceding(b)) if a < b => return Ok(()),
+            Frame::Sliding(Following(a), Following(b)) if a > b => return Ok(()),
+            Frame::Sliding(Following(a), Following(b)) => (b - a) as usize + 1,
+            Frame::Sliding(Following(_), Unbounded) => usize::MAX,
+            _ => 1,
+        };
+        while self.lo < lo || self.hi < hi {
+            if self.lo < lo && (self.hi == hi || self.hi - self.lo >= width) {
+                self.running.remove(kind, &rows[ids[self.lo]], slot, real)?;
+                self.lo += 1;
+            } else {
+                self.running.step(kind, rows, ids[self.hi], slot, real)?;
+                self.hi += 1;
+            }
         }
-        for &i in &ids[self.lo..lo] {
-            if !matches!(rows[i].fields[slot], Value::Null) { self.count -= 1; }
-        }
-        self.lo = lo;
-        self.hi = hi;
-        self.count
+        Ok(())
     }
 }
 
@@ -248,11 +266,7 @@ impl Buffer {
         // Slots keep their SELECT positions across every sort.
         let output = real.len() - window.functions.len();
         let mut states = Vec::new();
-        let mut counts = Vec::new();
-        for _ in &pass.slots {
-            states.push(crate::group::Running::new());
-            counts.push(MovingCount::new(0));
-        }
+        for _ in &pass.slots { states.push(Moving::new(0)); }
         let mut first = 0;
         let mut limit = 0;
         let mut start = 0;
@@ -266,8 +280,7 @@ impl Buffer {
                     limit += 1;
                 }
                 dense = 0;
-                for state in &mut states { *state = crate::group::Running::new(); }
-                for count in &mut counts { *count = MovingCount::new(first); }
+                for state in &mut states { *state = Moving::new(first); }
             }
             dense += 1;
             let mut end = start + 1;
@@ -287,21 +300,21 @@ impl Buffer {
                         _ if start == first => limit,
                         _ => start,
                     };
-                    for &i in &ids[start..through] { state.step(kind, &self.rows, i, *k, real)?; }
+                    for &i in &ids[start..through] { state.running.step(kind, &self.rows, i, *k, real)?; }
                 }
                 for j in start..end.min(outputs) {
                     let value = match function {
                         WindowFunction::Aggregate(kind, k) if matches!(frame, Frame::Sliding(_, _)) => {
                             let (lo, hi) = frame.span(j, first, limit, end);
-                            Value::Integer(match kind {
-                                crate::group::Kind::All => (hi - lo) as i64,
-                                crate::group::Kind::Count(false) => counts[i].advance(&self.rows, ids, *k, lo, hi),
-                                _ => return Err("unsupported sliding aggregate"),
-                            })
+                            if matches!(kind, crate::group::Kind::All) { Value::Integer((hi - lo) as i64) }
+                            else {
+                                state.advance(&self.rows, ids, real, kind, *k, *frame, lo, hi)?;
+                                state.running.value(kind, &self.rows, *k, real, &mut room)?
+                            }
                         }
                         WindowFunction::Aggregate(kind, k) => {
-                            if matches!(frame, Frame::Rows) { state.step(kind, &self.rows, ids[j], *k, real)?; }
-                            state.value(kind, &self.rows, *k, real, &mut room)?
+                            if matches!(frame, Frame::Rows) { state.running.step(kind, &self.rows, ids[j], *k, real)?; }
+                            state.running.value(kind, &self.rows, *k, real, &mut room)?
                         }
                         WindowFunction::FrameValue { slot: k, pick } => {
                             let (lo, hi) = frame.span(j, first, limit, end);

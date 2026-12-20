@@ -28,6 +28,10 @@ def create(path):
             # order SQLite chooses within ties on this physical scan.
             db.execute(f"CREATE TABLE ties{seed}(id INTEGER PRIMARY KEY,a,b,c)")
             db.executemany(f"INSERT INTO ties{seed} VALUES(?,?,?,?)", tied_rows(random.Random(seed)))
+        db.execute("CREATE TABLE stream(i INTEGER PRIMARY KEY,k,v,r REAL)")
+        samples = [None, 0, 7, -3, 0.125, -0.5, 1e16, -1e16, 2**43 + 1, -2**44]
+        db.executemany("INSERT INTO stream VALUES(?,?,?,?)",
+                       [(i, rng.randrange(4), rng.choice(samples), rng.choice(samples)) for i in range(99)])
         db.commit()
 
 
@@ -218,6 +222,23 @@ def queries():
                f"last_value({source}) OVER w,nth_value({source},2) OVER w FROM t {where} "
                f"WINDOW w AS ({partition} ORDER BY {key} ROWS {bounds}) ORDER BY n DESC,id")
 
+
+    # Promotion, cancellation and a NULL leaving the frame all depend on
+    # visit order. Verify every result, even a following frame at the end.
+    for value, bounds, partition, key, where in product(
+        ["i", "k", "v", "r"],
+        ["CURRENT ROW", "3 PRECEDING", "BETWEEN 4 PRECEDING AND 1 PRECEDING",
+         "BETWEEN 1 PRECEDING AND 2 PRECEDING", "BETWEEN 1 PRECEDING AND 2 FOLLOWING",
+         "BETWEEN CURRENT ROW AND 2 FOLLOWING", "BETWEEN 2 FOLLOWING AND 2 FOLLOWING",
+         "BETWEEN 2 FOLLOWING AND 4 FOLLOWING", "BETWEEN 1 FOLLOWING AND UNBOUNDED FOLLOWING",
+         "BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING"],
+        ["", "PARTITION BY k", "PARTITION BY v", "PARTITION BY r,k"],
+        ["i", "v,i DESC", "r DESC,i", "k NULLS LAST,i DESC"],
+        ["", "WHERE i BETWEEN 19 AND 47"],
+    ):
+        yield (f"SELECT i,count({value}) OVER w,sum({value}) OVER w AS s,avg({value}) OVER w,"
+               f"total({value}) OVER w FROM stream {where} WINDOW w AS ({partition} ORDER BY {key} "
+               f"ROWS {bounds}) ORDER BY s DESC,i")
 
     # Filter groups before windows. Compare hidden and projected
     # aggregates, with a complete group key to break ties for LAG.

@@ -516,6 +516,21 @@ GROUP_WINDOWS = [
      "FROM Track GROUP BY AlbumId ORDER BY AlbumId DESC LIMIT ?", [3], (3, 58, 3503)),
 ]
 
+DURATIONS = [
+    ("last three", "SELECT TrackId,sum(Milliseconds) OVER w AS elapsed,avg(Milliseconds) OVER w AS mean "
+     "FROM Track WHERE AlbumId=? WINDOW w AS (ORDER BY TrackId ROWS ? PRECEDING) ORDER BY TrackId",
+     [1, 2], (10, 4, 20)),
+    ("next two", "SELECT TrackId,total(Milliseconds) OVER w AS duration,sum(Milliseconds) OVER w AS sum_ms "
+     "FROM Track WHERE AlbumId=? WINDOW w AS (ORDER BY TrackId ROWS BETWEEN ? FOLLOWING AND ? FOLLOWING) "
+     "ORDER BY TrackId DESC LIMIT ?", [8, 1, 2, 4], (4, 4, 28)),
+    ("three albums", "SELECT AlbumId,count(*) AS songs,sum(count(*)) OVER w AS recent "
+     "FROM Track WHERE AlbumId BETWEEN ? AND ? GROUP BY AlbumId HAVING count(*)>=? "
+     "WINDOW w AS (ORDER BY AlbumId ROWS ? PRECEDING) ORDER BY AlbumId", [1, 8, 10, 2], (5, 58, 3503)),
+    ("previous invoice", "SELECT CustomerId,InvoiceId,Total,sum(Total) OVER w AS previous "
+     "FROM Invoice WINDOW w AS (PARTITION BY CustomerId ORDER BY InvoiceId ROWS BETWEEN 1 PRECEDING "
+     "AND 1 PRECEDING) ORDER BY CustomerId,InvoiceId LIMIT ?", [10], (10, 10, 412)),
+]
+
 MOVING = [
     ("around", """SELECT TrackId, Name,
   first_value(Name) OVER five AS opening,
@@ -807,7 +822,7 @@ def run(app, env):
                                ("frames", FRAME_WINDOWS), ("distributions", DISTRIBUTIONS),
                                ("multiple windows", MULTIPLE_WINDOWS), ("neighbors", NEIGHBORS),
                                ("frame values", FRAME_VALUES), ("moving", MOVING),
-                               ("grouped windows", GROUP_WINDOWS)):
+                               ("grouped windows", GROUP_WINDOWS), ("rolling", DURATIONS)):
             for name, sql, params, expected in queries:
                 answer, cost = measure(app, env, node, db, path, image, sql, params)
                 if not answer or (cost["rows"], cost["pages"], cost["decoded"]) != expected:

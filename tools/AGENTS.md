@@ -27,7 +27,7 @@
   order when output positions and hidden sort keys interact. Preserve the seeds and row order.
   Recheck ties.json, neighbors.json, around.json and albums.json in `make catalogue`. Compare typed results
   from the same query in each client. Keep the highlighted SQL and keyboard choices in webcheck.py.
-  For `window_scale.py`, rotate frame widths and verify all counts, storage classes and page visits
+  For `window_scale.py`, rotate frame widths and verify counts, sums, storage classes and page visits
   outside the timer. Report timing variation. Keep timing out of pass or fail decisions.
 - Keep [joins.py](joins.py) independent of the pinned SQL sample. Require an exact match on all
   generated statements, with unique pair ordering for non-aggregate queries. Run `make joins verify`.

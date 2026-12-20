@@ -43,6 +43,9 @@ def parameter_cases(path):
             CREATE TABLE prices(id INTEGER PRIMARY KEY, k INTEGER, amount NUMERIC(10,2), r REAL);
             INSERT INTO prices VALUES(1,1,2.50,1e16),(2,1,2,1),(3,1,2.50,-1e16),(4,2,NULL,NULL),
                                      (5,3,7,3),(6,3,1,3),(7,4,'free',1e999);
+            CREATE TABLE totals(i INTEGER PRIMARY KEY, v);
+            INSERT INTO totals VALUES (1,-9223372036854775808),(2,9223372036854775807),(3,1),(4,0.5),
+                (5,-9223372036854775808),(6,9223372036854775807),(7,1),(8,NULL);
             CREATE TABLE keyed(value TEXT, k INTEGER PRIMARY KEY DESC) WITHOUT ROWID;""")
         db.executemany("INSERT INTO sample VALUES(?,?,?,?,?,?,?)",
                        [(i, v, v, v, v, v, i) for i, v in enumerate(values)])
@@ -809,6 +812,29 @@ def parameter_cases(path):
             ("WITH p(i,v) AS (SELECT k,amount FROM prices WHERE k<?) SELECT i,max(sum(v)) OVER () AS top "
              "FROM p GROUP BY i HAVING count(*)>=? ORDER BY i", [4, 1]),
         ])
+        cases.extend([
+            ("SELECT avg(n) OVER (ORDER BY id ROWS ? PRECEDING) FROM sample", [1]),
+            ("SELECT sum(n) OVER (ORDER BY n ROWS BETWEEN ? PRECEDING AND CURRENT ROW) FROM sample", [1]),
+            ("SELECT i,sum(v) OVER (ORDER BY i ROWS ? PRECEDING) AS s FROM totals ORDER BY i", [0]),
+            ("SELECT i,sum(v) OVER w AS s,avg(v) OVER w AS mean,total(v) OVER w AS t FROM totals WHERE i>=? "
+             "WINDOW w AS (ORDER BY i ROWS BETWEEN ? PRECEDING AND ? FOLLOWING) ORDER BY i", [4, 2, 0]),
+            ("SELECT id,sum(amount) OVER w AS s,total(amount) OVER w,avg(amount) OVER w FROM prices "
+             "WHERE k<? WINDOW w AS (PARTITION BY k ORDER BY id ROWS BETWEEN ? PRECEDING AND ? FOLLOWING) "
+             "ORDER BY s DESC,id", [4, 1, 1]),
+            ("SELECT id,sum(r) OVER w,avg(r) OVER w FROM prices WHERE k<? "
+             "WINDOW w AS (ORDER BY id ROWS BETWEEN ? FOLLOWING AND ? FOLLOWING) ORDER BY id", [4, 1, 2]),
+            ("SELECT id,avg(amount) OVER w,total(amount) OVER w FROM prices WHERE k<? "
+             "WINDOW w AS (ORDER BY id ROWS BETWEEN ? PRECEDING AND ? PRECEDING)", [4, 1, 2]),
+            ("SELECT k,sum(count(*)) OVER w,avg(count(*)) OVER w FROM prices GROUP BY k HAVING count(*)>=? "
+             "WINDOW w AS (ORDER BY k ROWS ? PRECEDING) ORDER BY k", [1, 1]),
+            ("SELECT id FROM sample WHERE id>=? ORDER BY sum(n) OVER (ORDER BY id ROWS ? PRECEDING),id "
+             "LIMIT ? OFFSET ?", [1, 3, 5, 1]),
+            ("SELECT sum(n) OVER (ORDER BY id ROWS ? PRECEDING) FROM sample WHERE n>?", [3, 80]),
+            ("SELECT id,total(n) OVER (ORDER BY id ROWS BETWEEN ? FOLLOWING AND UNBOUNDED FOLLOWING) "
+             "FROM sample ORDER BY id", [2**63-1]),
+            ("WITH q(i,v) AS (SELECT id,amount FROM prices WHERE k<? ORDER BY id LIMIT ?) "
+             "SELECT i,avg(v) OVER (ORDER BY i ROWS ? PRECEDING) FROM q ORDER BY i", [4, 5, 2]),
+        ])
         results = []
         for sql, params in cases:
             cursor = db.execute(sql, params)
@@ -819,6 +845,10 @@ def parameter_cases(path):
 # The storage class is only known while scanning. These statements
 # expose column names first and fail before delivering a single result row.
 DATA_ERRORS = [
+    ("SELECT sum(v) OVER (ORDER BY i ROWS ? PRECEDING) AS s FROM totals", [2], "s"),
+    ("SELECT sum(v) OVER (ORDER BY i ROWS ? PRECEDING) AS s FROM totals WHERE i>=2", [1], "s"),
+    ("SELECT avg(amount) OVER (ORDER BY id ROWS ? PRECEDING) AS a FROM prices", [1], "a"),
+    ("SELECT total(r) OVER (ORDER BY id ROWS ? PRECEDING) AS t FROM prices", [1], "t"),
     ("SELECT lag(sum(amount)) OVER (ORDER BY k) AS prev FROM prices WHERE k>=? GROUP BY k", [1], "prev"),
     ("SELECT nth_value(raw,?) OVER () AS pick FROM sample", [0], "pick"),
     ("SELECT nth_value(raw,?) OVER () AS pick FROM sample", [None], "pick"),
@@ -854,7 +884,7 @@ REJECTED = [
     ("SELECT first_value(n) OVER (ORDER BY id ROWS ? PRECEDING) FROM sample", [b"2"]),
     ("SELECT count(*) OVER w FROM sample WINDOW w AS (ORDER BY id ROWS ? FOLLOWING)", [2]),
     ("SELECT count(*) OVER w FROM sample WINDOW w AS (ORDER BY id ROWS BETWEEN CURRENT ROW AND ? PRECEDING)", [0]),
-    ("SELECT avg(n) OVER (ORDER BY id ROWS ? PRECEDING) FROM sample", [1]),
+    ("SELECT avg(n) OVER (ORDER BY id ROWS ? PRECEDING) FROM sample", [None]),
     ("SELECT count(*) OVER (ORDER BY id ROWS BETWEEN 1 PRECEDING AND ? FOLLOWING) FROM sample", [-1]),
     ("SELECT first_value(raw,?) OVER () FROM sample", [1]),
     ("SELECT last_value(other.raw) OVER () FROM sample WHERE id=?", [0]),
@@ -900,7 +930,7 @@ REJECTED = [
     ("SELECT rank() OVER w FROM sample WHERE id=? WINDOW w AS (ORDER BY insensitive)", [0]),
     ("SELECT max(n) OVER w FROM sample WHERE id=? WINDOW w AS (ORDER BY n ROWS CURRENT ROW)", [0]),
     ("SELECT id AS k,rank() OVER w FROM sample WHERE id=? WINDOW w AS (ORDER BY k)", [0]),
-    ("SELECT sum(n) OVER (ORDER BY n ROWS BETWEEN ? PRECEDING AND CURRENT ROW) FROM sample", [1]),
+    ("SELECT sum(n) OVER (ORDER BY n ROWS BETWEEN ? PRECEDING AND CURRENT ROW) FROM sample", [-1]),
     ("SELECT count(DISTINCT raw) OVER () FROM sample WHERE id=?", [0]),
     ("SELECT min(DISTINCT raw) OVER () FROM sample WHERE id=?", [0]),
     ("SELECT min(insensitive) OVER () FROM sample WHERE id=?", [0]),

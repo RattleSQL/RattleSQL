@@ -1418,8 +1418,9 @@ fn bind_windows(definitions: &[(String, WindowKeys)], inputs: &mut WindowInputs<
         for (key, dir) in &spec.order { keys.push((inputs.slot(&key.field, &key.kind, true)?, *dir)); }
         if matches!(spec.frame, Frame::Sliding(_, _)) {
             if let WindowFunction::Aggregate(kind, _) = &function {
-                if !matches!(kind, Kind::All | Kind::Count(false)) {
-                    return Err(PrepareError::Sql("bounded ROWS aggregates support COUNT only"));
+                if !matches!(kind, Kind::All | Kind::Count(false) | Kind::Sum(false) |
+                                   Kind::Avg(false) | Kind::Total(false)) {
+                    return Err(PrepareError::Sql("bounded ROWS support COUNT, SUM, AVG and TOTAL"));
                 }
             }
         }

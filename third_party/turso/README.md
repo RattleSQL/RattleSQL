@@ -15,7 +15,9 @@ The upstream revision is [e716c4d73a63](https://github.com/tursodatabase/turso/t
   [Frame lookup](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/translate/window.rs#L3908)
   uses the current row's NTH_VALUE position. We check it against the frame width before adding the start.
   [emit_function_inverse](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/translate/window.rs#L3638)
-  guides moving counts. Two indexes in the sorted rows track arrivals and departures. The
+  guides moving counts, sums and averages. Two indexes in the sorted rows track arrivals and
+  departures. [The accumulator](../../src/group.rt) subtracts integers with a range check
+  and keeps compensated floating-point state after the first REAL departs. The
   [ROWS cases](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/window/rows_frame.sqltest)
   inspired the trailing, empty and cross-partition checks in [test_window.py](../../tests/test_window.py).
   [The comparison](../../docs/dialect.md#window-navigation) fetches the pinned

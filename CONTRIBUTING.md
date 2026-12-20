@@ -65,8 +65,8 @@ The CLI has no Python or SQLite runtime dependency.
 | `make bindings-bench` | Measure [streaming queries](docs/measurements.md#streaming-through-the-drivers) in Python and Node |
 | `make bindings-node-corpus` | Check the installed Node.js package against SQLite on all 91 queries |
 | `make bindings-corpus` | Compare CLI, path and in-memory queries with SQLite on the public data |
-| `make window-scale` | Widen a [moving count](docs/measurements.md#moving-counts) across 65,536 rows |
-| `make windows` | Compare [15,488 window queries](docs/dialect.md#longest-tracks) with SQLite |
+| `make window-scale` | Widen [moving counts and sums](docs/measurements.md#moving-counts) across 65,536 rows |
+| `make windows` | Compare [16,768 window queries](docs/dialect.md#longest-tracks) with SQLite |
 | `make joins` | Compare [6,048 joins](docs/dialect.md#join-checks) on eight schema pairs with SQLite |
 | `make indexes` | Compare covering seeks, automatic planning and forced table scans |
 | `make membership` | Check both scans and peak RSS at the [subquery limit](docs/measurements.md#correlated-subqueries) |

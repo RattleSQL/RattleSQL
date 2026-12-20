@@ -37,24 +37,24 @@ visits only the chosen subtree. A miss can finish without decoding a record.
 
 ## Moving counts
 
-How much does the size of a [moving window](cli.md#moving-windows-on-main) matter?
-The checked CLI read **169 table pages** and decoded **65,536 records** for each
-of three widths. One third of the rows, rounded down, hold NULL. As the frame
-moves, COUNT(v) adds each non-NULL value once and subtracts it when it leaves.
+The checked CLI took a median **45.77 ms** to return 65,536 moving sums
+with a three-row frame and **47.88 ms** with a frame as wide as the table.
+Each query read 169 data pages. Both COUNT and SUM add a value as it enters
+the [frame](cli.md#moving-windows-on-main) and remove it when it leaves.
 
-| Rows on either side | Largest frame | Median elapsed | Range |
-| ---: | ---: | ---: | ---: |
-| 1 | 3 | 55.92 ms | 37.16–117.20 ms |
-| 128 | 257 | 53.20 ms | 44.66–82.78 ms |
-| 32,768 | 65,536 | 47.60 ms | 38.67–58.92 ms |
+| Largest frame | COUNT median | Range | SUM median | Range |
+| ---: | ---: | ---: | ---: | ---: |
+| 3 rows | 46.10 ms | 39.37–71.90 | 45.77 ms | 39.66–60.86 |
+| 257 rows | 43.23 ms | 38.12–52.72 | 43.84 ms | 40.15–83.11 |
+| 65,536 rows | 42.36 ms | 37.97–59.64 | 47.88 ms | 41.67–55.04 |
 
 Run `make proof` then `RATTLESQL_BIN=bazel-bin/rattlesql make window-scale`.
-The [runner](../tools/window_scale.py) rotates the order of the three queries
-after one warmup each. Each measurement includes a new CLI process, sorting
-and all 65,536 output counts. Each value and its type are checked against
-SQLite outside the timer. The table uses nine runs per width on x86-64 Linux
-with SQLite 3.53.1 and a fresh 4 KiB page database. The timing ranges overlap.
-This experiment holds the input size fixed and the reader still buffers the table.
+The [runner](../tools/window_scale.py) rotates six queries after one warmup each.
+Each timing includes process startup, sorting and all output. Values, types
+and page visits are checked outside the timer. Each third row holds NULL.
+The ranges in milliseconds cover nine runs per query on x86-64 Linux with
+SQLite 3.53.1 and a fresh 4 KiB page database. The ranges overlap.
+This varies frame width at a fixed input size. The reader still buffers the table.
 
 ## Checking the counters against Linux
 

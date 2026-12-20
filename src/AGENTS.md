@@ -38,8 +38,10 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   Resolve the frame per function. Advance ROWS before each row, RANGE and GROUPS before each peer
   group, and whole partitions once at their first row. Ranking ignores the frame. For moving ROWS
   convert the inclusive end before clipping to the partition. Check an empty frame at both ends.
-  Only COUNT has an inverse step. Preserve the NULL check on both edges, reset per partition and
-  rerun `make window-scale`. Reject sliding sums until inverse arithmetic matches SQLite's overflow rules.
+  COUNT, SUM, AVG and TOTAL can remove values. Advance both edges once. Remove before adding
+  to avoid transient overflow. With two FOLLOWING bounds advance through the initial gap in frame
+  order. Keep REAL promotion even across an empty frame. Reset at partition boundaries only.
+  Compare signed extremes in test_inverse_integer_limits and rerun `make window-scale`.
   Use partition-relative peer offsets for PERCENT_RANK and CUME_DIST. NTILE can split ties.
   Derive buckets from positions. Never allocate based on a query's bucket count.
   LAG and LEAD read offsets and defaults from the current row. Bind hidden arguments in

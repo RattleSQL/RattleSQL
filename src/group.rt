@@ -247,24 +247,35 @@ impl Sum {
         Ok(())
     }
 
-    fn add(&mut self, kind: &Kind, input: &Value, real: bool) -> Check<()> {
+    fn add_integer(&mut self, n: i64) -> Check<()> {
+        let (high, low) = split_integer(n);
+        self.add_real(high)?;
+        if low != 0.0 { self.add_real(low)?; }
+        Ok(())
+    }
+
+    // Keep the floating accumulator after a REAL leaves the frame.
+    // SUM stays REAL for the rest of that partition, even after a gap.
+    fn adjust(&mut self, kind: &Kind, input: &Value, real: bool, inverse: bool) -> Check<()> {
         let x = match input {
             Value::Real(x) => *x,
             // SQLite restores REAL affinity even for compact integer encodings.
             Value::Integer(n) if real => *n as f64,
             Value::Integer(n) if self.approximate => {
-                let (high, low) = split_integer(*n);
-                self.add_real(high)?;
-                if low != 0.0 { self.add_real(low)?; }
-                return Ok(());
+                if !inverse { return self.add_integer(*n); }
+                if let Some(negative) = n.checked_neg() { return self.add_integer(negative); }
+                // The positive counterpart of i64::MIN needs two steps.
+                self.add_integer(i64::MAX)?;
+                return self.add_real(1.0);
             }
             Value::Integer(n) => {
+                let next = if inverse { self.integer.checked_sub(*n) } else { self.integer.checked_add(*n) };
                 if matches!(kind, Kind::Sum(_)) {
-                    self.integer = self.integer.checked_add(*n).ok_or("integer overflow in SUM")?;
+                    self.integer = next.ok_or("integer overflow in SUM")?;
                 } else {
                     let bound = if matches!(kind, Kind::Avg(_)) { "AVG integer bound exceeded" }
                                 else { "TOTAL integer bound exceeded" };
-                    self.integer = self.integer.checked_add(*n).ok_or(bound)?;
+                    self.integer = next.ok_or(bound)?;
                     let exact = 1i64 << 53;
                     if self.integer < -exact || self.integer > exact || *n < -exact || *n > exact {
                         return Err(bound);
@@ -280,7 +291,7 @@ impl Sum {
             self.error = low;
             self.approximate = true;
         }
-        self.add_real(x)
+        self.add_real(if inverse { -x } else { x })
     }
 
     fn finish(&self, kind: &Kind, count: i64) -> Check<Value> {
@@ -313,7 +324,7 @@ impl Running {
         self.count += 1;
         match kind {
             Kind::Count(_) => {}
-            Kind::Sum(_) | Kind::Avg(_) | Kind::Total(_) => self.sum.add(kind, x, k < real.len() && real[k])?,
+            Kind::Sum(_) | Kind::Avg(_) | Kind::Total(_) => self.sum.adjust(kind, x, k < real.len() && real[k], false)?,
             Kind::Min | Kind::Max => {
                 if let Some(j) = self.best {
                     let key = Value::Integer(rows[j].id);
@@ -326,6 +337,18 @@ impl Running {
             _ => return Err("unsupported running aggregate"),
         }
         Ok(())
+    }
+
+    pub fn remove(&mut self, kind: &Kind, row: &Row, k: usize, real: &[bool]) -> Check<()> {
+        // Window inputs include a physical slot for the rowid.
+        let x = &row.fields[k];
+        if matches!(x, Value::Null) { return Ok(()); }
+        self.count -= 1;
+        match kind {
+            Kind::Count(false) => Ok(()),
+            Kind::Sum(false) | Kind::Avg(false) | Kind::Total(false) => self.sum.adjust(kind, x, real[k], true),
+            _ => Err("unsupported sliding aggregate"),
+        }
     }
 
     pub fn value(&self, kind: &Kind, rows: &[Row], k: usize, real: &[bool], room: &mut usize) -> Check<Value> {
