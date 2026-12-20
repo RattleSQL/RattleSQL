@@ -10,6 +10,11 @@ The upstream revision is [e716c4d73a63](https://github.com/tursodatabase/turso/t
 * [write_varint and write_varint_to_vec](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/storage/sqlite3_ondisk.rs#L1455-L1508)
   are included verbatim in [the isolated writer](../../writer/src/encode.rt). Its wrapper
   checks the value and encoded length at runtime with the Rattle decoder.
+* The [integer bounds](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/types.rs#L3506-L3515)
+  and [integer match arms](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/types.rs#L3683-L3690)
+  appear in [integer.rt](../../writer/src/integer.rt) with local constructors that return
+  the tags directly. Only indentation changed in the arms. We omit the surrounding
+  ValueRef dispatch and write the low bytes of the big-endian integer locally.
 * [payload_overflows](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/storage/sqlite3_ondisk.rs#L2307-L2324)
   keeps the upstream Rust signature and function body in [wire/src/turso.rt](../../wire/src/turso.rt).
   The Rattle annotations specify totality and the exact size, replacing the inline hint.

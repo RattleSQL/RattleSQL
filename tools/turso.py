@@ -46,6 +46,15 @@ if __name__ == "__main__":
     start = source.index("#[inline]\npub fn write_varint(")
     end = source.index("\n}", source.index("pub fn write_varint_to_vec(")) + 2
     check(source[start:end] in (ROOT / "writer/src/encode.rt").read_text(), "varint encoders")
+    types = upstream("core/types.rs")
+    local = (ROOT / "writer/src/integer.rt").read_text()
+    start = types.index("const I8_LOW:")
+    end = types.index("const I48_HIGH:", start)
+    check(types[start:types.index("\n", end)] in local, "integer bounds")
+    start = types.index("                0 => SerialType::const_int0(),")
+    end = types.index("            },", start)
+    arms = "\n".join(line[8:] for line in types[start:end].splitlines())
+    check(arms in local, "integer tag selection")
     lexer = upstream(LEXER)
     start = lexer.index("const fn is_identifier_start(")
     end = lexer.index("\n}", start) + 2

@@ -5,7 +5,7 @@
 
 - Compare with `python3 tools/turso.py` when changing a pin, the copied helper in
   [record.rt](../../src/record.rt), [token.rt](../../src/token.rt), [sql.rt](../../src/sql.rt), [turso.rt](../../wire/src/turso.rt)
-  [encode.rt](../../writer/src/encode.rt) or fixture SQL. Preserve [the license](LICENSE.md).
+  [encode.rt](../../writer/src/encode.rt), [integer.rt](../../writer/src/integer.rt) or fixture SQL. Preserve [the license](LICENSE.md).
 - The SQL files contain setup only. SQLite creates the records. The [overflow](../../tests/test_turso.py) and [index](../../tests/test_index.py) suites
   compare fields using supported queries. Do not claim coverage of Turso's full SQL suite.
 - If an excerpt needs adaptation, document what changed and why. Adjust the comparison to preserve the

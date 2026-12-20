@@ -2,7 +2,7 @@ load("@rattle//bazel:rules.bzl", "rattle_binary", "rattle_library")
 
 rattle_library(
     name = "images",
-    srcs = ["src/lib.rt", "src/encode.rt"],
+    srcs = glob(["src/*.rt"], exclude = ["src/main.rt"]),
     deps = ["//wire", "@rattle//library/std"],
     visibility = ["//transactions:__pkg__"],
 )

@@ -17,7 +17,8 @@ Run `make crash-demo`, `make crash-test` or `make crash-verify`. The harness cre
 Rattle recovery matches SQLite on the fixture, including 24 kills during rollback. 40 short-write cases pass.
 `make fault-test` checks the actual syscall sequence and 44 Linux error injections with strace.
 `make power-test` checks 80 modeled cases at 20 boundaries. See [assumptions](docs/transactions.md#power-loss-model).
-**Next action.** Move from a fixed transfer to transactions over typed values in the isolated writer.
+[Indexed images](writer/README.md#indexed-images) support a unique integer rank and CHECK in the isolated writer.
+**Next action.** Generalize the journal to track changed, added and removed pages for indexed transactions.
 Exercise UPDATE, DELETE and constraint errors, then include secondary index pages and changes to file length.
 Keep the transfer as a regression. Test every extension against SQLite before widening supported inputs.
 

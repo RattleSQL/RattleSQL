@@ -1,0 +1,43 @@
+// Bounds and integer match arms from Turso core/types.rs at e716c4d73a63.
+// Copyright 2024 the Turso authors. MIT, see third_party/turso/LICENSE.md.
+// Local constructors return the record tag directly, omitting the ValueRef wrapper.
+
+const I8_LOW: i64 = -128;
+const I8_HIGH: i64 = 127;
+const I16_LOW: i64 = -32768;
+const I16_HIGH: i64 = 32767;
+const I24_LOW: i64 = -8388608;
+const I24_HIGH: i64 = 8388607;
+const I32_LOW: i64 = -2147483648;
+const I32_HIGH: i64 = 2147483647;
+const I48_LOW: i64 = -140737488355328;
+const I48_HIGH: i64 = 140737488355327;
+
+struct SerialType;
+
+impl SerialType {
+    fn const_int0() -> u8 { 8 }
+    fn const_int1() -> u8 { 9 }
+    fn i8() -> u8 { 1 }
+    fn i16() -> u8 { 2 }
+    fn i24() -> u8 { 3 }
+    fn i32() -> u8 { 4 }
+    fn i48() -> u8 { 5 }
+    fn i64() -> u8 { 6 }
+}
+
+pub fn append(body: &mut Vec<u8>, i: i64) -> u8 {
+    let tag = match i {
+        0 => SerialType::const_int0(),
+        1 => SerialType::const_int1(),
+        i if (I8_LOW..=I8_HIGH).contains(&i) => SerialType::i8(),
+        i if (I16_LOW..=I16_HIGH).contains(&i) => SerialType::i16(),
+        i if (I24_LOW..=I24_HIGH).contains(&i) => SerialType::i24(),
+        i if (I32_LOW..=I32_HIGH).contains(&i) => SerialType::i32(),
+        i if (I48_LOW..=I48_HIGH).contains(&i) => SerialType::i48(),
+        _ => SerialType::i64(),
+    };
+    let width = match tag { 5 => 6, 6 => 8, 8 | 9 => 0, _ => tag as usize };
+    body.extend_from_slice(&i.to_be_bytes()[8 - width..]);
+    tag
+}

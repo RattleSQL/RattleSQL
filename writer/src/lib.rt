@@ -1,6 +1,9 @@
 #![dialect(Rust)]
 
 mod encode;
+mod integer;
+mod indexed;
+pub use indexed::{Item, indexed_image, indexed_args};
 
 pub type Check<T> = Result<T, &'static str>;
 pub const PAGE: usize = 4096;
@@ -101,7 +104,7 @@ impl Page {
     }
 }
 
-fn schema(image: &mut Vec<u8>, name: &str, ddl: &str) -> Check<()> {
+fn schema(image: &mut Vec<u8>, name: &str, ddl: &str) -> Check<Page> {
     let page = &mut image[..PAGE];
     page[..16].copy_from_slice(b"SQLite format 3\0");
     be16(page, 16, PAGE);
@@ -111,22 +114,27 @@ fn schema(image: &mut Vec<u8>, name: &str, ddl: &str) -> Check<()> {
     page[47] = 4; // schema format
     page[59] = 1; // UTF-8
     page[95] = 1; // version-valid-for
-    // sqlite_schema(type, name, tbl_name, rootpage, sql)
+    let mut schema = Page::start(page, 100, false);
+    definition(image, &mut schema, name, name, 2, ddl)?;
+    Ok(schema)
+}
+
+// sqlite_schema(type, name, tbl_name, rootpage, sql). The writer reserves
+// page two for its table and optionally page three for a single index.
+fn definition(image: &mut Vec<u8>, schema: &mut Page, name: &str, table: &str, root: u8, ddl: &str) -> Check<()> {
     let mut record = vec![0u8, 23];
     put(&mut record, 13 + 2 * name.len() as u64)?;
-    put(&mut record, 13 + 2 * name.len() as u64)?;
+    put(&mut record, 13 + 2 * table.len() as u64)?;
     record.push(1);
     put(&mut record, 13 + 2 * ddl.len() as u64)?;
     record[0] = record.len() as u8;
-    record.extend_from_slice(b"table");
+    record.extend_from_slice(if root == 2 { b"table" } else { b"index" });
     record.extend_from_slice(name.as_bytes());
-    record.extend_from_slice(name.as_bytes());
-    record.push(2);
+    record.extend_from_slice(table.as_bytes());
+    record.push(root);
     record.extend_from_slice(ddl.as_bytes());
-    let cell = cell(image, 1, &record)?;
-    let page = &mut image[..PAGE];
-    let mut leaf = Page::start(page, 100, false);
-    leaf.append(page, &cell)
+    let cell = cell(image, root as i64 - 1, &record)?;
+    schema.append(&mut image[..PAGE], &cell)
 }
 
 // Bulk load in signed key order. Each separator includes its left child's
@@ -178,6 +186,7 @@ fn finish(image: &mut Vec<u8>, mut level: Vec<Child>) -> Check<()> {
 // same for every schema. Keep this internal until the record API is stable.
 struct Table {
     image: Vec<u8>,
+    schema: Page,
     level: Vec<Child>,
     bytes: Vec<u8>,
     leaf: Page,
@@ -187,10 +196,10 @@ struct Table {
 impl Table {
     fn new(name: &str, ddl: &str) -> Check<Table> {
         let mut image = vec![0u8; 2 * PAGE];
-        schema(&mut image, name, ddl)?;
+        let schema = schema(&mut image, name, ddl)?;
         let mut bytes = vec![0u8; PAGE];
         let leaf = Page::start(&mut bytes, 0, false);
-        Ok(Table { image, level: Vec::new(), bytes, leaf, previous: 0 })
+        Ok(Table { image, schema, level: Vec::new(), bytes, leaf, previous: 0 })
     }
 
     fn insert(&mut self, id: i64, record: &[u8]) -> Check<()> {

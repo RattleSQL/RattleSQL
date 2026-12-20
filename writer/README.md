@@ -34,6 +34,24 @@ When the next cell cannot fit, the writer starts another leaf. It groups up
 to 256 children under each interior page, using the greatest signed rowid of
 each left subtree as its separator. The rightmost child has no separator.
 
+## Indexed images
+
+The `--indexed` mode takes triples of ID, rank and text, in any row order.
+It builds `items(id INTEGER PRIMARY KEY, rank INTEGER NOT NULL CHECK(rank >= 0),
+value TEXT NOT NULL)` and a unique index named `by_rank`. The index stores
+a pair of signed integers per row. Each pair uses the shortest SQLite
+serial types, including the zero and one constants. The table may split or
+spill, but the index must fit in one 4 KiB leaf. A duplicate ID, repeated
+rank, negative rank or full index fails before output.
+
+```python
+image = subprocess.check_output(["bazel-bin/writer/writer", "--indexed",
+                                 "128", "2", "Titan", "-1", "1", "Europa"])
+```
+
+The [tests](test_indexed.py) compare the table, the physical index and
+a covering query with SQLite, then let SQLite edit the file and repeat.
+
 ## What we check
 
 Rattle proves the capacity check accepts exactly when a cell and its

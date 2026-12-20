@@ -1,0 +1,71 @@
+use crate::{Check, PAGE, Page, Table, allocate, be32, definition, integer, put};
+
+const DDL: &str = "CREATE TABLE items(id INTEGER PRIMARY KEY, rank INTEGER NOT NULL CHECK(rank >= 0), value TEXT NOT NULL)";
+const INDEX: &str = "CREATE UNIQUE INDEX by_rank ON items(rank)";
+
+pub struct Item {
+    pub id: i64,
+    pub rank: i64,
+    pub value: String,
+}
+
+fn row(item: &Item) -> Check<Vec<u8>> {
+    let mut body = Vec::new();
+    let rank = integer::append(&mut body, item.rank);
+    let mut record = vec![0u8, 0, rank];
+    put(&mut record, 13 + 2 * item.value.len() as u64)?;
+    record[0] = record.len() as u8;
+    record.extend_from_slice(&body);
+    record.extend_from_slice(item.value.as_bytes());
+    Ok(record)
+}
+
+// Each index record contains the integer key and its signed rowid.
+fn entry(item: &Item) -> Check<Vec<u8>> {
+    let mut body = Vec::new();
+    let rank = integer::append(&mut body, item.rank);
+    let id = integer::append(&mut body, item.id);
+    let mut cell = Vec::new();
+    put(&mut cell, (3 + body.len()) as u64)?;
+    cell.extend_from_slice(&[3u8, rank, id]);
+    cell.extend_from_slice(&body);
+    Ok(cell)
+}
+
+pub fn indexed_image(items: &mut [Item], version: u32) -> Check<Vec<u8>> {
+    let mut table = Table::new("items", DDL)?;
+    allocate(&mut table.image)?;
+    definition(&mut table.image, &mut table.schema, "by_rank", "items", 3, INDEX)?;
+    items.sort_unstable_by_key(|r| r.id);
+    for item in items.iter() {
+        if item.rank < 0 { return Err("CHECK failed: rank >= 0"); }
+        table.insert(item.id, &row(item)?)?;
+    }
+    let mut image = table.complete()?;
+    items.sort_unstable_by_key(|r| r.rank);
+    let page = &mut image[2 * PAGE..3 * PAGE];
+    let mut leaf = Page::start(page, 0, false);
+    page[0] = 10;
+    let mut previous = -1i64;
+    for item in items.iter() {
+        if item.rank == previous { return Err("UNIQUE failed: items.rank"); }
+        leaf.append(page, &entry(item)?).map_err(|_| "index leaf full")?;
+        previous = item.rank;
+    }
+    be32(&mut image, 24, version as usize);
+    be32(&mut image, 92, version as usize);
+    Ok(image)
+}
+
+pub fn indexed_args(args: &[String]) -> Check<Vec<u8>> {
+    if args.len() % 3 != 0 { return Err("expected ID RANK TEXT triples"); }
+    let mut items = Vec::new();
+    let mut i = 0;
+    while i < args.len() {
+        let id = args[i].parse::<i64>().map_err(|_| "invalid rowid")?;
+        let rank = args[i + 1].parse::<i64>().map_err(|_| "invalid rank")?;
+        items.push(Item { id, rank, value: args[i + 2].clone() });
+        i += 3;
+    }
+    indexed_image(&mut items, 1)
+}

@@ -5,7 +5,11 @@ use images::{build, Check};
 
 fn run() -> Check<()> {
     let args: Vec<String> = std::env::try_args().map_err(|_| "expected UTF-8 arguments")?.collect();
-    let image = build(&args[1..])?;
+    let image = if args.len() >= 2 && args[1] == "--indexed" {
+        images::indexed_args(&args[2..])?
+    } else {
+        build(&args[1..])?
+    };
     std::io::stdout().write_all(&image).map_err(|_| "cannot write image")
 }
 
