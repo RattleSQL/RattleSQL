@@ -10,6 +10,28 @@ pub enum Value {
     Blob(Vec<u8>),
 }
 
+// Logical values projected from a single record. Variable-length fields
+// borrow the decoded row and can be selected repeatedly without cloning.
+pub enum Cell<'a> {
+    Null,
+    Integer(i64),
+    Real(f64),
+    Text(&'a str),
+    Blob(&'a [u8]),
+}
+
+impl Value {
+    pub fn cell(&self) -> Cell<'_> {
+        match self {
+            Value::Null => Cell::Null,
+            Value::Integer(n) => Cell::Integer(*n),
+            Value::Real(n) => Cell::Real(*n),
+            Value::Text(s) => Cell::Text(s),
+            Value::Blob(bytes) => Cell::Blob(bytes),
+        }
+    }
+}
+
 pub struct Row {
     pub id: i64,
     pub fields: Vec<Value>,

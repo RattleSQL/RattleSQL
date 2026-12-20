@@ -1,7 +1,6 @@
 // Intentionally small grammar. Reject unknown syntax before reading any rows.
 use crate::Check;
-use crate::record::{Row, Value};
-use crate::output;
+use crate::record::{Cell, Row, Value};
 use crate::tree::{Access, Bounds};
 use crate::schema::{Table, columns};
 use crate::token::Tokens;
@@ -190,26 +189,22 @@ pub fn parse(schema: &[Row], query: &str) -> Check<Plan> {
     Ok(Plan { root, bounds, slots, real })
 }
 
-pub fn emit(plan: &Plan, row: Row) -> Check<()> {
+pub fn project<'a>(plan: &Plan, row: &'a Row) -> Check<Vec<Cell<'a>>> {
     if row.fields.len() != plan.real.len() { return Err("record does not match declared columns"); }
-    let mut line = String::from("[");
-    for j in 0..plan.slots.len() {
-        if j > 0 { line.push(','); }
-        let slot = plan.slots[j];
+    let mut values = Vec::new();
+    for &slot in &plan.slots {
         if slot == plan.real.len() {
-            line.push_str(&row.id.to_string());
+            values.push(Cell::Integer(row.id));
         } else {
             let field = &row.fields[slot];
-            // SQLite may store an integral REAL as a packed integer.
             if plan.real[slot] {
                 if let Value::Integer(n) = field {
-                    output::value(&mut line, &Value::Real(*n as f64));
+                    values.push(Cell::Real(*n as f64));
                     continue;
                 }
             }
-            output::value(&mut line, field);
+            values.push(field.cell());
         }
     }
-    line.push(']');
-    output::send(line)
+    Ok(values)
 }

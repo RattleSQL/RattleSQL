@@ -1,0 +1,109 @@
+#![dialect(Rust)]
+
+mod format;
+mod pager;
+mod record;
+mod tree;
+mod index;
+mod token;
+mod schema;
+mod sql;
+
+pub use record::{Cell, Row, Value};
+pub use format::{Header, varint};
+pub use tree::Stats;
+
+pub type Check<T> = Result<T, &'static str>;
+
+fn find_table<'a>(schema: &'a [Row], name: &str) -> Check<(u32, &'a str)> {
+    if name.eq_ignore_ascii_case("sqlite_schema") || name.eq_ignore_ascii_case("sqlite_master") {
+        return Ok((1, "CREATE TABLE sqlite_schema(type text, name text, tbl_name text, rootpage int, sql text)"));
+    }
+    for row in schema {
+        if let [Value::Text(kind), Value::Text(table), _, Value::Integer(root), Value::Text(ddl)] = &row.fields[..] {
+            if kind == "table" && table.eq_ignore_ascii_case(name) {
+                if *root < 1 || *root > 4294967295 { return Err("table has no root page"); }
+                return Ok((*root as u32, ddl.as_str()));
+            }
+        }
+    }
+    Err("unknown table")
+}
+
+// WITHOUT ROWID tables and secondary indexes use the same page format.
+fn index_root(schema: &[Row], name: &str) -> Check<u32> {
+    for row in schema {
+        if let [Value::Text(kind), Value::Text(table), _, Value::Integer(root), _] = &row.fields[..] {
+            if (kind == "index" || kind == "table") && table.eq_ignore_ascii_case(name) {
+                if *root < 1 || *root > 4294967295 { return Err("index has no root page"); }
+                return Ok(*root as u32);
+            }
+        }
+    }
+    Err("unknown index")
+}
+
+
+// An immutable snapshot and its schema outlive all prepared statements.
+// Success and failure return through Rust values, never the console.
+pub struct Database {
+    db: pager::Snapshot,
+    schema: Vec<Row>,
+    schema_stats: Stats,
+}
+
+pub struct Statement<'db> {
+    db: &'db Database,
+    plan: sql::Plan,
+}
+
+impl Database {
+    pub fn header(path: &str) -> Check<Header> {
+        Ok(pager::Snapshot::open(path)?.header)
+    }
+
+    pub fn open(path: &str) -> Check<Database> {
+        let db = pager::Snapshot::open(path)?;
+        let mut schema = Vec::new();
+        let schema_stats = tree::scan(&db, 1, &tree::Bounds::all(), |row| {
+            schema.push(row);
+            Ok(())
+        })?;
+        Ok(Database { db, schema, schema_stats })
+    }
+
+    pub fn schema(&self) -> &[Row] { &self.schema }
+    pub fn schema_stats(&self) -> &Stats { &self.schema_stats }
+
+    pub fn scan<F: FnMut(Row) -> Check<()>>(&self, name: &str, emit: F) -> Check<Stats> {
+        let (root, _) = find_table(&self.schema, name)?;
+        tree::scan(&self.db, root, &tree::Bounds::all(), emit)
+    }
+
+    pub fn index<F: FnMut(&[Value]) -> Check<()>>(&self, name: &str, mut emit: F) -> Check<Stats> {
+        let root = index_root(&self.schema, name)?;
+        let mut bounds = tree::Bounds::all();
+        bounds.access = tree::Access::Index;
+        tree::scan(&self.db, root, &bounds, |row| emit(&row.fields))
+    }
+
+    pub fn prepare(&self, query: &str) -> Check<Statement<'_>> {
+        let plan = sql::parse(&self.schema, query)?;
+        Ok(Statement { db: self, plan })
+    }
+}
+
+impl Statement<'_> {
+    // A consumer can stop traversal by returning an error. No row survives
+    // the callback unless the consumer copies the values it wants to keep.
+    pub fn execute<F: FnMut(&[Cell<'_>]) -> Check<()>>(&self, mut emit: F) -> Check<Stats> {
+        let plan = &self.plan;
+        let stats = tree::scan(&self.db.db, plan.root, &plan.bounds, |row| {
+            emit(&sql::project(plan, &row)?)
+        })?;
+        if plan.bounds.count_only && plan.bounds.limit != 0 {
+            emit(&[Cell::Integer(stats.matched as i64)])?;
+        }
+        Ok(stats)
+    }
+}

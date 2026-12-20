@@ -1,6 +1,5 @@
 // One JSON array per line. A tagged object keeps blobs distinct from text.
-use crate::record::Value;
-use crate::Check;
+use engine::{Cell, Check, Stats, Value};
 use std::io::Write;
 
 // println! panics on I/O errors, including a full filesystem.
@@ -39,11 +38,11 @@ fn string(out: &mut String, s: &str) {
     out.push('"');
 }
 
-pub fn value(out: &mut String, v: &Value) {
+fn value(out: &mut String, v: &Cell<'_>) {
     match v {
-        Value::Null => out.push_str("null"),
-        Value::Integer(n) => out.push_str(&n.to_string()),
-        Value::Real(x) => {
+        Cell::Null => out.push_str("null"),
+        Cell::Integer(n) => out.push_str(&n.to_string()),
+        Cell::Real(x) => {
             if x.is_finite() {
                 let text = x.to_string();
                 out.push_str(&text);
@@ -59,10 +58,10 @@ pub fn value(out: &mut String, v: &Value) {
                 out.push_str("null");
             }
         }
-        Value::Text(s) => string(out, s),
-        Value::Blob(bytes) => {
+        Cell::Text(s) => string(out, s),
+        Cell::Blob(bytes) => {
             out.push_str("{\"hex\":\"");
-            for b in bytes { hex(out, *b); }
+            for b in *bytes { hex(out, *b); }
             out.push_str("\"}");
         }
     }
@@ -70,9 +69,9 @@ pub fn value(out: &mut String, v: &Value) {
 
 pub fn table(name: &Value, root: &Value) -> Check<()> {
     let mut s = String::from("[");
-    value(&mut s, name);
+    value(&mut s, &name.cell());
     s.push(',');
-    value(&mut s, root);
+    value(&mut s, &root.cell());
     s.push(']');
     send(s)
 }
@@ -82,7 +81,7 @@ pub fn line(id: i64, fields: &[Value]) -> Check<()> {
     s.push_str(&id.to_string());
     for v in fields {
         s.push(',');
-        value(&mut s, v);
+        value(&mut s, &v.cell());
     }
     s.push(']');
     send(s)
@@ -92,8 +91,23 @@ pub fn fields(fields: &[Value]) -> Check<()> {
     let mut s = String::from("[");
     for i in 0..fields.len() {
         if i > 0 { s.push(','); }
+        value(&mut s, &fields[i].cell());
+    }
+    s.push(']');
+    send(s)
+}
+
+pub fn cells(fields: &[Cell<'_>]) -> Check<()> {
+    let mut s = String::from("[");
+    for i in 0..fields.len() {
+        if i > 0 { s.push(','); }
         value(&mut s, &fields[i]);
     }
     s.push(']');
     send(s)
+}
+
+pub fn stats(s: &Stats) -> Check<()> {
+    diagnostic(format!("root={} pages_visited={} records_decoded={}",
+                       s.root, s.pages_visited, s.records_decoded))
 }

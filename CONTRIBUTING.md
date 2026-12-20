@@ -55,7 +55,8 @@ language guide is available locally at `.local/toolchain/rattle/docs/GUIDE.md`.
 
 ## Follow a query
 
-1. [main](src/main.rt) opens a [snapshot](src/pager.rt) and finds a table in the schema.
+1. The [CLI](src/main.rt) opens a [Database](src/lib.rt) that owns the [snapshot](src/pager.rt)
+   and schema. Its prepared statements deliver typed cells. Only the consumer formats them.
 2. [sql](src/sql.rt) resolves a query against [stored DDL](src/schema.rt) using the [tokenizer](src/token.rt).
 3. [tree](src/tree.rt) follows table cells, signed separator keys and overflow links.
 4. [format](src/format.rt) and [record](src/record.rt) decode fields using

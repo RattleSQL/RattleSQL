@@ -1,9 +1,14 @@
 # Reader and CLI
 
-Follow a query from `main.rt` through `sql.rt` into `tree.rt`. Use `token.rt` for both SQL and stored DDL.
+Follow a query from `main.rt` through [the library](lib.rt), `sql.rt` and `tree.rt`.
+Only `main.rt` and `output.rt` belong to the CLI. Keep console I/O and JSON out of the engine crate.
+Use `token.rt` for both SQL and stored DDL.
 `schema.rt` maps declarations to physical columns. A snapshot in `pager.rt` supplies pages.
 `format.rt` and `record.rt` interpret bytes, then `output.rt` writes JSON Lines.
 
+- A prepared statement borrows its database. A callback borrows one row of typed cells. Do not retain
+  slices beyond the callback or turn cancellation into success. Return traversal statistics to the caller.
+  For new modules keep the crate split in [Bazel](../BUILD.bazel) and [the fast build](../tools/build) aligned.
 - Read only trusted, closed UTF-8 rollback-mode snapshots. Sidecar checks cannot replace locking.
   Preserve read-only opens and test rejection before adding file modes. Never edit the input to make it readable.
 - Page numbers start at one. Page 1 has a 100-byte prefix. Cell offsets are page-relative and reserved

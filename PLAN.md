@@ -12,7 +12,8 @@ disposable files until locking, atomicity, durability and recovery have independ
 
 **M5 is active.** Extract a typed embeddable core. The checked [v0.1.0 release](docs/release.md) stays read-only.
 Main has measured [overflow projection](docs/measurements.md) and [index access](docs/indexes.md).
-**Next action.** Split the engine from src/main.rt and JSON output. Run `make test matrix indexes verify`.
+[The engine](src/lib.rt) now streams typed cells to the CLI, separately from JSON and diagnostic output.
+**Next action.** Exercise its foreign interface through a C callback and Python. Test integer binds and cancellation.
 Keep C exports in a separate experimental target. The pinned Rattle compiler requires unproved foreign entry points.
 Compare a Python consumer with the same SQLite corpus before considering a stable API.
 
