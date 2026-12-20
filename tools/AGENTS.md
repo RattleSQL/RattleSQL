@@ -35,7 +35,8 @@
   local package offline and without lifecycle scripts. Stage only after the external consumer passes.
   Run `make bindings-node` with RATTLESQL_TSC set for the additional type checks.
 - `driver_bench.py` and [the Node harness](../bindings/node/bench.js) measure complete API calls.
-  Validate rows first and keep both timed callbacks equivalent. Run `make bindings-bench`.
+  Validate rows first. Keep streaming counts separate from collection and compare the two Node
+  collection paths on identical outputs. Run `make bindings-bench`.
 - `webcheck.py` checks keyboard interaction, narrow screens and shareable replay URLs with Playwright.
   Keep it optional. Test local files first and run with `--live` after the Pages deployment.
   Read expected balances from the recorded executions and check the address after each state change.

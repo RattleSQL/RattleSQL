@@ -7,7 +7,17 @@
 
 /* Rattle callbacks run on a different stack. Only the calling Node thread
  * may enter V8. Keep the reader blocked until each borrowed slice is copied. */
-enum event { READING, COLUMNS, ROW, DIAGNOSTIC, DONE };
+enum event { READING, COLUMNS, ROW, BATCH, DIAGNOSTIC, DONE };
+
+/* Only query/queryImage collect results. Bound the temporary native copy
+ * independently of the size of the final JS array. */
+enum { MAX_ROWS = 128, MAX_FIELDS = 1024, PAYLOAD = 32768 };
+struct batch {
+    size_t rows, width, used;
+    rsql_field fields[MAX_FIELDS];
+    uint8_t payload[PAYLOAD];
+};
+
 struct reader {
     pthread_mutex_t lock;
     pthread_cond_t changed;
@@ -15,6 +25,8 @@ struct reader {
     const void *data;
     size_t count;
     int cancel, status;
+    struct batch *batch;
+    uint32_t next;
     uint32_t kind;
     uint8_t *source, *sql;
     int64_t *params;
@@ -37,8 +49,49 @@ static int32_t columns(uintptr_t user, const rsql_field *data, size_t count) {
     return deliver((struct reader *)user, COLUMNS, data, count);
 }
 
+static int32_t flush(struct reader *r) {
+    struct batch *b = r->batch;
+    if (!b || !b->rows) return 0;
+    int cancel = deliver(r, BATCH, b->fields, b->width);
+    b->rows = b->used = 0;
+    return cancel;
+}
+
 static int32_t row(uintptr_t user, const rsql_field *data, size_t count) {
-    return deliver((struct reader *)user, ROW, data, count);
+    struct reader *r = (struct reader *)user;
+    struct batch *b = r->batch;
+    if (!b) return deliver(r, ROW, data, count);
+
+    size_t bytes = 0;
+    if (count <= MAX_FIELDS) {
+        for (size_t i = 0; i < count; i++) {
+            if (data[i].len > PAYLOAD - bytes) {
+                bytes = PAYLOAD + 1;
+                break;
+            }
+            bytes += data[i].len;
+        }
+    }
+    // Oversized rows cross alone while the input slices are still valid.
+    if (!count || count > MAX_FIELDS || bytes > PAYLOAD) {
+        if (flush(r)) return 1;
+        return deliver(r, ROW, data, count);
+    }
+    if (b->rows && (b->width != count || b->rows >= MAX_FIELDS / count || bytes > PAYLOAD - b->used)) {
+        if (flush(r)) return 1;
+    }
+    b->width = count;
+    rsql_field *dest = b->fields + b->rows * count;
+    for (size_t i = 0; i < count; i++) {
+        dest[i] = data[i];
+        dest[i].data = b->payload + b->used;
+        if (data[i].len) {
+            memcpy(b->payload + b->used, data[i].data, data[i].len);
+            b->used += data[i].len;
+        }
+    }
+    b->rows++;
+    return b->rows == MAX_ROWS ? flush(r) : 0;
 }
 
 static void diagnostic(uintptr_t user, const uint8_t *data, size_t count) {
@@ -49,6 +102,7 @@ static void *execute(void *context) {
     struct reader *r = context;
     int status = rattlesql_select_v0(r->kind, r->source, r->source_len, r->sql, r->sql_len,
                                      r->params, r->param_count, (uintptr_t)r, columns, row, diagnostic);
+    if (status == RSQL_OK && flush(r)) status = RSQL_CANCELLED;
     pthread_mutex_lock(&r->lock);
     r->status = status;
     r->event = DONE;
@@ -75,13 +129,21 @@ static napi_status receive(napi_env env, struct reader *r, napi_value handler) {
             napi_create_error(env, NULL, value, &result) != napi_ok) return napi_generic_failure;
         return napi_throw(env, result);
     }
-    if (r->count > UINT32_MAX || napi_create_array_with_length(env, r->count, &array) != napi_ok)
-        return napi_generic_failure;
     const rsql_field *fields = r->data;
-    for (size_t i = 0; i < r->count; i++) {
-        if (copy_field(env, &fields[i], &value) != napi_ok ||
-            napi_set_element(env, array, (uint32_t)i, value) != napi_ok) return napi_generic_failure;
+    size_t rows = r->event == BATCH ? r->batch->rows : 1;
+    for (size_t n = 0; n < rows; n++) {
+        if (r->count > UINT32_MAX || napi_create_array_with_length(env, r->count, &array) != napi_ok)
+            return napi_generic_failure;
+        for (size_t i = 0; i < r->count; i++) {
+            if (copy_field(env, &fields[i], &value) != napi_ok ||
+                napi_set_element(env, array, (uint32_t)i, value) != napi_ok) return napi_generic_failure;
+        }
+        if (!r->batch || r->event == COLUMNS) break;
+        if (r->next == UINT32_MAX || napi_set_element(env, handler, r->next++, array) != napi_ok)
+            return napi_generic_failure;
+        fields += r->count;
     }
+    if (r->batch && r->event != COLUMNS) return napi_ok;
     bool cancel = false;
     if (napi_get_undefined(env, &receiver) != napi_ok ||
         napi_call_function(env, receiver, handler, 1, &array, &result) != napi_ok ||
@@ -108,14 +170,23 @@ static void *copy_input(napi_env env, napi_value input, napi_typedarray_type wan
 static napi_value select_rows(napi_env env, napi_callback_info info) {
     size_t argc = 6;
     napi_value argv[6], result = NULL;
-    bool image, pending = false;
+    bool image, buffered, pending = false;
     if (napi_get_cb_info(env, info, &argc, argv, NULL, NULL) != napi_ok || argc != 6 ||
-        napi_get_value_bool(env, argv[0], &image) != napi_ok) {
+        napi_get_value_bool(env, argv[0], &image) != napi_ok ||
+        napi_is_array(env, argv[5], &buffered) != napi_ok) {
         napi_throw_type_error(env, NULL, "invalid query arguments");
         return NULL;
     }
     struct reader r = {.lock = PTHREAD_MUTEX_INITIALIZER, .changed = PTHREAD_COND_INITIALIZER,
                        .kind = image ? RSQL_IMAGE : RSQL_PATH};
+    if (buffered) {
+        r.batch = malloc(sizeof(*r.batch));
+        if (!r.batch) {
+            napi_throw_error(env, NULL, "cannot allocate row buffer");
+            goto cleanup;
+        }
+        r.batch->rows = r.batch->used = 0;
+    }
     r.source = copy_input(env, argv[1], napi_uint8_array, &r.source_len);
     r.sql = copy_input(env, argv[2], napi_uint8_array, &r.sql_len);
     r.params = copy_input(env, argv[3], napi_bigint64_array, &r.param_count);
@@ -151,6 +222,7 @@ static napi_value select_rows(napi_env env, napi_callback_info info) {
         else napi_get_boolean(env, r.status == RSQL_OK, &result);
     }
 cleanup:
+    free(r.batch);
     free(r.source);
     free(r.sql);
     free(r.params);

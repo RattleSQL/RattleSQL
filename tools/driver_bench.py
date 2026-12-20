@@ -73,10 +73,13 @@ def main():
         node = json.loads(subprocess.check_output(["node", "bench.js"], cwd=app, timeout=120))
         print(f"SQLite {sqlite3.sqlite_version} · CPython {sys.version.split()[0]} · Node {node['version']}")
         print("Median µs per statement · 7 samples · 8,192 rows · warmed file")
-        print("Operation      Rows  Repeats      Python        Node")
+        print("Operation      Rows  Repeats  Python visit    Node visit   Node collect    Node query")
         for i, case in enumerate(cases):
+            times = node["results"][i]
+            individual = f"{statistics.median(times['individual']):,.1f}" if times["individual"] else "—"
+            buffered = f"{statistics.median(times['query']):,.1f}" if times["query"] else "—"
             print(f"{CASES[i][0]:12} {len(case['expected']):>6} {case['iterations']:8}"
-                  f"{statistics.median(python[i]):12,.1f}{statistics.median(node['results'][i]):12,.1f}")
+                  f"{statistics.median(python[i]):14,.1f}{statistics.median(times['visit']):14,.1f}{individual:>15}{buffered:>14}")
 
 
 if __name__ == "__main__":

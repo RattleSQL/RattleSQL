@@ -37,6 +37,12 @@ to the image API. The native bridge copies inputs to keep them valid
 even if a callback detaches the original buffer. The reader takes its own
 copy of an image. Use a path for large files.
 
+`query` and `queryImage` return the complete result after a successful scan.
+The reader groups up to 128 rows per handoff to Node. One batch holds at
+most 1,024 fields and 32 KiB of text and BLOBs. A larger row travels alone.
+The final result still has to fit in memory. Run `make bindings-bench` to
+compare collecting rows individually with batched delivery.
+
 ## Read one row at a time
 
 ```js
@@ -54,7 +60,7 @@ cancels execution. Throwing propagates the same exception. A later error
 can follow earlier rows.
 
 Calls are synchronous and block the event loop. Each query starts a
-reader thread. It waits while the Node thread copies each borrowed row
+reader thread. For streaming calls it waits while Node copies each row
 and runs the callback. This avoids entering V8 on Rattle’s callback stack.
 Use synchronous callbacks only.
 

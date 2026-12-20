@@ -25,11 +25,13 @@ Recovery needs a known input or a receipt. The byte model assumes correct sync a
 [Try](https://rattlesql.dev/?cut=rollback#crash) two crashes or [the missing page](https://rattlesql.dev/flight.html).
 Keep `make crash-counterexample fault-test power-test` working when touching shared storage code.
 
-[Driver measurements](docs/measurements.md#streaming-through-the-drivers) cover point, stop and scan.
+[Driver measurements](docs/measurements.md#streaming-through-the-drivers) compare batched queries with callbacks.
+Streaming remains row-by-row so cancellation can stop before reading the next page.
 
-**Next action.** Reduce the cost of buffered Node queries in `bindings/node/bridge.c` and `index.js`.
-Try copying small batches across the thread boundary for query and queryImage. Preserve immediate
-cancellation for visit. Check `make bindings-node-corpus bindings-bench` and measure buffered calls too.
+**Next action.** Extend binding conformance to typed parameters beyond integers. Start with exact text
+and BLOB equality in `src/sql.rt` and `src/tree.rt` on columns with known affinity and binary collation.
+Preserve the original integer calls. Compare NULLs, empty values and embedded NULs against SQLite.
+Use `make verify bindings-test bindings-node-corpus` and reject unsupported comparisons explicitly.
 
 ## Start from zero
 

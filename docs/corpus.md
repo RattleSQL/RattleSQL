@@ -32,7 +32,9 @@ even for empty results. Physical scans still run only through the CLI.
 `RATTLESQL_BIN=bazel-bin/rattlesql make bindings-node-corpus` repeats the
 comparison with the [local Node.js package](../bindings/node/README.md).
 On Node 22.14 and 24.22 all 91 queries matched SQLite 3.53.1 on names,
-types and values for both files and images. The test tags integers, reals
+types and values for both files and images. Node compares the buffered
+result with the streaming callbacks, including empty results and duplicate
+values. The test tags integers, reals
 and BLOBs before sending them over JSON so a conversion to an imprecise
 number cannot pass unnoticed. It reruns each query with a callback that
 stops at the first row. Empty results must finish without a callback.

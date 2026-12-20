@@ -12,7 +12,7 @@ from tempfile import TemporaryDirectory, TemporaryFile
 from urllib.request import urlopen
 
 import crash
-from fixture import create
+from fixture import batch_cases, create
 from package import ROOT, notices
 
 CACHE = ROOT / ".local/node"
@@ -125,6 +125,7 @@ def main():
             subprocess.run([compiler, "--strict", "--module", "node16", "--target", "es2022", "--noEmit",
                             "types.ts"], cwd=app, env=env, timeout=30, check=True)
         create(app / "星.db")
+        batch_cases(app / "batch.db")
         transfers(app)
         shutil.copyfile(SOURCE / "test.js", app / "test.js")
         subprocess.run(["node", "test.js"], cwd=app, env=env, timeout=30, check=True)

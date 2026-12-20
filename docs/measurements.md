@@ -187,25 +187,37 @@ of page visits has a universal constant bound.
 
 ## Streaming through the drivers
 
-`make bindings-bench` creates 8,192 rows on 4 KiB pages with SQLite 3.53.1.
-The [Python](../tools/driver_bench.py) and [Node](../bindings/node/bench.js)
-consumers check the integer, UTF-8 text and real fields against SQLite before
-timing. Each timed callback counts one row. The early stop cancels a full
-scan on the first row. The point query binds one rowid.
+On one Linux x86-64 host, collecting 8,192 rows in Node 24.22.3 took
+**157.9 ms** with one callback per row and **9.1 ms** with batched
+`query`. For a single row the two calls took about the same time.
 
-On one Linux x86-64 machine with CPython 3.12.14 and Node 24.22.3, the
-unproved shared library gave these median times in microseconds per call.
-Each of seven samples averaged 50 calls for a single row or one complete
-scan. Python ran first. Both readers used a warm file.
+Run `make bindings-bench` to compare both methods in one process.
+SQLite 3.53.1 writes a disposable table with signed integers, UTF-8 text
+and real prices on 4 KiB pages. The [Python](../tools/driver_bench.py)
+and [Node](../bindings/node/bench.js) consumers check results and types
+before timing the unproved library. Each timed call opens the warm file,
+prepares SQL and converts all returned fields.
 
-| Query | Rows | Python (µs) | Node (µs) |
-| --- | ---: | ---: | ---: |
-| Point | 1 | 18.6 | 202.1 |
-| Early stop | 1 | 17.5 | 221.3 |
-| Scan | 8,192 | 21,096.7 | 151,420.3 |
+| Operation | Rows | Python visit | Node visit | Node collect | Node query |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Point | 1 | 20.1 | 197.9 | 197.1 | 197.6 |
+| Early stop | 1 | 17.0 | 190.6 | — | — |
+| Scan | 8,192 | 20,830.7 | 155,610.3 | 157,900.7 | 9,054.9 |
 
-Each call opens the file, prepares the statement and converts every returned
-field. Node starts a thread and hands each row to V8 synchronously. These
-measurements include all of that work. They cannot isolate any one cost.
-Installation, process startup and fixture generation are outside the timer.
-Machine load and scheduler behavior matter. No timing threshold gates a build.
+All times are median microseconds per call with CPython 3.12.14 and
+Node 24.22.3. Each of seven samples averages 50 calls for a single row or
+one full scan. Python runs first. Node alternates the order of its tests.
+On Node 22.14.0 the same full scan took 168.9 ms to collect individually
+and 9.2 ms with `query`.
+
+- **Visit** counts rows and can stop after the first. The point query binds
+  one rowid. The early stop cancels an ordered scan inside the callback.
+- **Collect** uses the [original implementation](https://github.com/RattleSQL/RattleSQL/blob/6994286/bindings/node/index.js).
+  It appends rows in a JavaScript callback and returns them with column names.
+- **Query** returns the same arrays. The [bridge](../bindings/node/bridge.c)
+  copies up to 128 rows, 1,024 fields or 32 KiB of payload at a time.
+  The Node thread fills the result array directly. A larger row travels alone.
+
+These times include thread startup, scheduling and value conversion. They
+cannot isolate any one cost. Installation, process startup and fixture
+generation are outside the timer. No timing threshold gates a build.

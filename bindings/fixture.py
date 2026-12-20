@@ -12,3 +12,14 @@ def create(path):
         db.executemany("INSERT INTO t VALUES(?,?,?,?,?)", rows)
         db.commit()
     return rows
+
+
+def batch_cases(path):
+    """Cross row, field and byte limits, including oversized rows between small ones."""
+    with closing(sqlite3.connect(path)) as db:
+        db.executescript("""PRAGMA page_size=512;
+            CREATE TABLE samples(id INTEGER PRIMARY KEY, s TEXT, b BLOB);""")
+        for i in range(513):
+            size = {127: 32768, 256: 32769, 257: 65536, 402: 32767}.get(i, i % 39)
+            db.execute("INSERT INTO samples VALUES(?,?,?)", (i, f"雪\0{i}", bytes([i % 256]) * size))
+        db.commit()

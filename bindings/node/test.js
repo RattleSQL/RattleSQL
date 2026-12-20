@@ -54,6 +54,39 @@ assert.deepEqual(fs.readFileSync(path), image);
 fs.writeFileSync(path + '-journal', 'pending', { flag: 'wx' });
 assert.throws(() => query(path, sql), /journal or WAL/);
 assert.equal(fs.readFileSync(path + '-journal', 'utf8'), 'pending');
+// Boundary rows must retain their own bytes across the next native callback.
+const sample = fs.readFileSync('batch.db');
+const scan = 'SELECT * FROM samples ORDER BY id';
+const sizes = new Map([[127, 32768], [256, 32769], [257, 65536], [402, 32767]]);
+const expected = Array.from({length: 513}, (_, i) =>
+  [BigInt(i), '雪\0' + i, Buffer.alloc(sizes.get(i) ?? i % 39, i % 256)]);
+for (const [read, source] of [[query, 'batch.db'], [queryImage, sample]]) {
+  assert.deepEqual(read(source, scan).rows, expected);
+  for (const limit of [1, 127, 128, 129, 255, 256, 257, 512]) {
+    assert.deepEqual(read(source, scan + ' LIMIT ?', [limit]).rows, expected.slice(0, limit));
+  }
+  for (const width of [8, 9, 1024, 1025]) {
+    const count = width > 100 ? 3 : 300;
+    const fields = Array(width).fill('id').join(',');
+    const wide = read(source, 'SELECT ' + fields + ' FROM samples ORDER BY id LIMIT ?', [count]);
+    assert.deepEqual(wide.columns, Array(width).fill('id'));
+    assert.deepEqual(wide.rows, Array.from({length: count}, (_, i) => Array(width).fill(BigInt(i))));
+  }
+  assert.deepEqual(read(source, 'SELECT b FROM samples WHERE id=127').rows, [[expected[127][2]]]);
+}
+
+// The rightmost child of the table root now points to the root itself.
+// A cancelled visit must never inspect that child. A full query must fail.
+const bad = Buffer.from(sample);
+assert.equal(bad[512], 5);
+bad.writeUInt32BE(2, 520);
+let delivered = 0;
+assert.throws(() => visitImage(bad, scan, () => { delivered++; }), /repeated page/);
+assert(delivered > 128);
+assert.equal(visitImage(bad, scan, () => false), false);
+assert.throws(() => queryImage(bad, scan), /repeated page/);
+assert.deepEqual(queryImage(sample, scan).rows, expected);
+
 const transfers = require('./transfers.json');
 for (const { cut, journal, expected } of transfers.cases) {
   if (journal) {
