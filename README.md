@@ -45,8 +45,9 @@ Titan sends 40 credits to Europa. Together they have 100.
 Both copies pass `integrity_check`. Reopen the originals with their
 journals and either engine restores **100**.
 
-[Try](https://rattlesql.dev/#crash) the replay. Run [`make crash-demo`](docs/transactions.md)
-or `make reverse-demo` to kill real processes on disposable files.
+[Try](https://rattlesql.dev/#crash) one crash or [two](https://rattlesql.dev/?cut=rollback#crash).
+Run [`make crash-demo`](docs/transactions.md) or `make reverse-demo` locally
+to kill real processes on disposable files.
 
 What if the writer forgets one page? SQLite restores the row and its index
 entry, but **4,092 bytes** of a flight log come back as zeros.

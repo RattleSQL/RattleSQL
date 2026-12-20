@@ -25,6 +25,9 @@
 - `turso.py` verifies pinned excerpts without running upstream code. Keep that network check optional.
 - `package.py` takes the checked executable and the pinned runtime's notices. Follow
   [release staging](../CONTRIBUTING.md) and test the extracted files before publishing.
+- `webcheck.py` checks keyboard interaction, narrow screens and shareable replay URLs with Playwright.
+  Keep it optional. Test local files first and run with `--live` after the Pages deployment.
+  Read expected balances from the recorded executions and check the address after each state change.
 - `context.py` is a fast, offline check. Keep it usable before toolchain setup. Test both positive and
   negative paths when changing guide discovery or plan compaction.
 

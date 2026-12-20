@@ -14,8 +14,17 @@
   }
 
   function start(data) {
-    let writer = 'broken';
-    let step = 0;
+    const stages = ['journal', 'kill', 'reopen'];
+    const initial = new URLSearchParams(location.search);
+    let writer = initial.get('writer') === 'checked' ? 'checked' : 'broken';
+    let step = Math.max(0, stages.indexOf(initial.get('step')));
+    function update() {
+      render();
+      const url = new URL(location.href);
+      url.searchParams.set('writer', writer);
+      url.searchParams.set('step', stages[step]);
+      history.replaceState(history.state, '', url);
+    }
     function render() {
       const row = data[writer];
       const missing = !row.saved.includes(4);
@@ -58,12 +67,12 @@
       button.disabled = false;
       button.addEventListener('click', () => {
         writer = button.dataset.writer;
-        render();
+        update();
       });
     });
     action.addEventListener('click', () => {
-      step = (step + 1) % 3;
-      render();
+      step = (step + 1) % stages.length;
+      update();
       el('message').scrollIntoView({block: 'nearest'});
     });
     action.disabled = false;

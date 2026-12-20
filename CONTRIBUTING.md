@@ -65,6 +65,17 @@ Bazel state and downloaded modules stay under `.local/`. Keep this directory
 between runs. Set `JOBS=2` to limit concurrent Bazel actions. The upstream
 language guide is available locally at `.local/toolchain/rattle/docs/GUIDE.md`.
 
+## Website
+
+With Python Playwright and Chromium installed, run `python3 tools/webcheck.py`.
+It serves only `site/` on a temporary loopback port and checks keyboard
+navigation, layout and shared links at five viewport widths. The script
+uses system Chromium when available, otherwise Playwright's installed
+Chromium. The engine build has no browser dependency.
+
+After the Pages workflow finishes, run `python3 tools/webcheck.py --live`
+to check the published site against the current recordings.
+
 ## Follow a query
 
 1. The [CLI](src/main.rt) opens a [Database](src/lib.rt) that owns the [snapshot](src/pager.rt)

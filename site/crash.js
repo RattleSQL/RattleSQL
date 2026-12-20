@@ -38,9 +38,26 @@
         'The journal survived both crashes. Replaying it again restores the original balances in either engine.',
         '↶  Replay both crashes']
     ];
-    let open = false;
-    let twice = false;
-    let phase = 0;
+    const stages = ['flush', 'rollback', 'restart'];
+    const initial = new URLSearchParams(location.search);
+    const requested = initial.get('cut');
+    const index = rows.findIndex(row => row.cut === requested);
+    slider.value = index >= 0 ? index : rows.findIndex(row => row.cut === 'debit');
+    let open = index >= 0 && initial.get('view') === 'sqlite';
+    let twice = stages.includes(requested);
+    let phase = twice ? stages.indexOf(requested) : 0;
+
+    // Replace this entry so stepping through a replay keeps the Back button useful.
+    function update() {
+      render();
+      const url = new URL(location.href);
+      url.hash = 'crash';
+      url.searchParams.set('cut', twice ? stages[phase] : rows[Number(slider.value)].cut);
+      if (open && !twice) url.searchParams.set('view', 'sqlite');
+      else url.searchParams.delete('view');
+      history.replaceState(history.state, '', url);
+    }
+
     function renderDouble() {
       const [pair, state, log, title, body, action] = phases[phase];
       el('crash').classList.toggle('reopened', phase === 2);
@@ -95,31 +112,36 @@
       el('outcome').textContent = title;
       el('recovery').textContent = body;
     }
-    function move() { open = false; render(); }
-    slider.addEventListener('input', move);
+    function move() { open = false; update(); }
+    slider.addEventListener('input', () => { open = false; render(); });
+    slider.addEventListener('change', update);
     presets.forEach(b => b.addEventListener('click', () => {
       slider.value = rows.findIndex(row => row.cut === b.dataset.cut);
       move();
     }));
-    modes.forEach(mode => mode.addEventListener('click', () => {
-      twice = mode.dataset.kills === 'two';
-      phase = 0;
+    function showMode() {
       el('crash').classList.toggle('double', twice);
       el('single-steps').hidden = twice;
       el('double-steps').hidden = !twice;
-      modes.forEach(m => m.setAttribute('aria-pressed', String(m === mode)));
+      modes.forEach(m => m.setAttribute('aria-pressed', String((m.dataset.kills === 'two') === twice)));
       el('replay-note').innerHTML = twice
         ? 'Replay of two real process kills. Run <code>make reverse-demo</code> locally.'
         : 'Replay of 12 real process kills. Run <code>make crash-demo</code> locally.';
+    }
+    modes.forEach(mode => mode.addEventListener('click', () => {
+      twice = mode.dataset.kills === 'two';
+      phase = 0;
+      showMode();
       move();
     }));
     button.addEventListener('click', () => {
       if (twice) phase = (phase + 1) % phases.length;
       else open = !open;
-      render();
+      update();
       if (open || twice) el('recovery').scrollIntoView({block: 'nearest'});
     });
     slider.disabled = button.disabled = false;
+    showMode();
     render();
   }
   Promise.all(['transfer.json', 'rollback.json'].map(path => fetch(path).then(response => response.json())))

@@ -16,6 +16,10 @@ with SQLite 3.53.1. The first number is Titan’s balance.
 | Database sync | Hot | 30 + 70 = 100 | 70 + 30 = 100 |
 | Journal deletion | Gone | 30 + 70 = 100 | 30 + 70 = 100 |
 
+[Compare](https://rattlesql.dev/?cut=synced#crash) the synced file with
+[SQLite’s result](https://rattlesql.dev/?cut=synced&view=sqlite#crash).
+Changing the step also updates the URL so you can share a specific outcome.
+
 For one stop, run `python3 transactions/crash.py --cut debit --json` after the build.
 The [harness](../transactions/crash.py) checks the complete results, including the
 BLOBs. A disabled journal may remain after SQLite opens the file. The CLI
@@ -379,7 +383,7 @@ account layout. It does not handle a super-journal or WAL.
 The [demo](../transactions/reverse.py) also kills RattleSQL after it
 restores Titan but before it restores Europa. A standalone copy passes
 `integrity_check` with 70 + 70 credits. Reopening with the journal
-brings the total back to 100. [Try](https://rattlesql.dev/#crash) the
+brings the total back to 100. [Try](https://rattlesql.dev/?cut=rollback#crash) the
 second crash and restart recovery yourself.
 
 ## A thousand transactions on one file

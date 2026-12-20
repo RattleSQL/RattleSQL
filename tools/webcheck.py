@@ -1,0 +1,146 @@
+"""Optional browser checks against local Pages files or the public deployment."""
+import argparse
+from contextlib import contextmanager
+from functools import partial
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+import json
+from pathlib import Path
+import shutil
+from threading import Thread
+from urllib.parse import parse_qs, urlsplit
+
+from playwright.sync_api import sync_playwright
+
+SITE = Path(__file__).resolve().parents[1] / "site"
+
+
+class Quiet(SimpleHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+
+@contextmanager
+def serve(live):
+    if live:
+        yield "https://rattlesql.dev/"
+        return
+    handler = partial(Quiet, directory=SITE)
+    with ThreadingHTTPServer(("127.0.0.1", 0), handler) as server:
+        thread = Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            yield f"http://127.0.0.1:{server.server_port}/"
+        finally:
+            server.shutdown()
+            thread.join()
+
+
+def visit(page, url, ready):
+    response = page.goto(url, wait_until="domcontentloaded")
+    if response is not None:
+        assert response.ok, (url, response.status)
+    page.locator(ready).wait_for(state="visible")
+    page.evaluate("document.fonts.ready")
+    fits(page)
+
+
+def fits(page):
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), page.url
+
+
+def press(page, selector, key="Enter"):
+    page.locator(selector).focus()
+    page.keyboard.press(key)
+    fits(page)
+
+
+def transfer(page, url):
+    rows = json.loads((SITE / "transfer.json").read_text())
+    rollback = json.loads((SITE / "rollback.json").read_text())
+
+    def pair():
+        return [int(page.inner_text("#" + name)) for name in ("titan", "europa")]
+
+    visit(page, url + "#crash", "#cut:enabled")
+    for i, row in enumerate(rows):
+        press(page, "#cut", "ArrowRight" if i else "Home")
+        for key in ("raw", "reopened"):
+            if key == "reopened":
+                press(page, "#kill")
+            assert pair() == row[key], (page.url, pair(), row[key])
+            assert int(page.inner_text("#total")) == sum(row[key])
+            params = parse_qs(urlsplit(page.url).query)
+            assert params["cut"] == [row["cut"]]
+            assert (params.get("view") == ["sqlite"]) == (key == "reopened")
+    for cut in ("debit", "credit", "synced", "commit"):
+        press(page, f'[data-cut="{cut}"]')
+        assert rows[int(page.input_value("#cut"))]["cut"] == cut
+        assert page.inner_text("#file-view") == "File alone"
+    visit(page, url + "?cut=debit&view=sqlite#crash", "#cut:enabled")
+    assert pair() == [70, 30] and page.inner_text("#file-view") == "SQLite reopened"
+    press(page, "[data-kills=two]")
+    for cut, key in (("flush", "flushed"), ("rollback", "partial"), ("restart", "recovered")):
+        assert pair() == rollback[key]
+        assert page.url.endswith(f"?cut={cut}#crash"), page.url
+        page.reload(wait_until="domcontentloaded")
+        page.locator("#kill:enabled").wait_for()
+        assert pair() == rollback[key], page.url
+        press(page, "#kill")
+    press(page, "[data-kills=one]")
+    assert page.is_visible("#cut")
+
+
+def flight(page, url):
+    visit(page, url + "flight.html", "#advance:enabled")
+    for writer, count in (("broken", 3), ("checked", 4)):
+        press(page, f"[data-writer={writer}]")
+        assert page.inner_text("#saved") == f"{count} backups"
+        for size in (3, 4):
+            press(page, "#advance")
+            assert page.inner_text("#size") == f"{size} pages"
+        assert page.url.endswith(f"?writer={writer}&step=reopen")
+        page.reload(wait_until="domcontentloaded")
+        page.locator("#advance:enabled").wait_for()
+        assert page.inner_text("#check") == "integrity_check · ok"
+        assert page.inner_text("#message") == ("20 zero bytes" if count == 3 else "Touchdown confirmed.")
+        press(page, "#advance")
+        assert page.inner_text("#step").startswith("01")
+
+
+def previous_demos(page, url):
+    visit(page, url + "#proof", "#fault:enabled")
+    for name, result in (("bit", '[-129, "Titan"]'), ("cursor", "[128, 0]")):
+        press(page, f"[data-case={name}]")
+        press(page, "#fault")
+        assert page.inner_text("#result") == result
+        press(page, "#fault")
+        assert page.inner_text("#status") == "Checked reader"
+    for field, count in (("all", "4,206,692"), ("title", "8,292"), ("tail", "16,484")):
+        press(page, f"[data-field={field}]")
+        assert page.inner_text("#readbytes") == count
+
+
+def main():
+    if not __debug__:
+        raise SystemExit("Run without -O to check assertions")
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--live", action="store_true", help="check rattlesql.dev after Pages deploys")
+    args = parser.parse_args()
+    with serve(args.live) as url, sync_playwright() as api:
+        browser = api.chromium.launch(executable_path=shutil.which("chromium"))
+        for width in (1280, 830, 820, 390, 320):
+            page = browser.new_page(viewport={"width": width, "height": 910})
+            page.set_default_timeout(12000)
+            errors = []
+            page.on("pageerror", lambda error: errors.append(str(error)))
+            transfer(page, url)
+            flight(page, url)
+            previous_demos(page, url)
+            assert not errors, errors
+            print(f"{width}px · transfer, rollback, flight log, decoder and page reads passed", flush=True)
+            page.close()
+        browser.close()
+
+
+if __name__ == "__main__":
+    main()
