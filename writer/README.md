@@ -45,7 +45,8 @@ the value and cursor.
 The [tests](test_writer.py) compare against parameterized inserts in SQLite.
 They cover exact fits, overflow chains, all nine rowid widths and the change
 from 256 to 257 leaves. The latter produces a three-level table with 261
-pages including the schema. Both engines read the rows before and after
+pages including the schema. Another 48 seeded cases mix short strings, UTF-8
+and overflow chains. Both engines read the rows before and after
 SQLite inserts another large value. SQLite runs `PRAGMA integrity_check`
 at both stages. The tests exercise the whole image. Only the individual
 contracts above have proof evidence.

@@ -3,6 +3,7 @@ from contextlib import closing
 import json
 import os
 from pathlib import Path
+import random
 import sqlite3
 import subprocess
 from tempfile import TemporaryDirectory
@@ -38,14 +39,21 @@ class Images(unittest.TestCase):
             reference.executemany("INSERT INTO items VALUES (?, ?)", rows)
             self.assertEqual(reference.execute(SQL).fetchall(), rows)
         image = subprocess.check_output([WRITER, *args])
-        self.assertEqual(len(image), pages * 4096)
+        self.assertEqual(len(image) % 4096, 0)
+        self.assertEqual(int.from_bytes(image[28:32], "big") * 4096, len(image))
+        if pages is not None:
+            self.assertEqual(len(image), pages * 4096)
         with TemporaryDirectory() as folder:
             path = Path(folder) / "new.db"
             with path.open("xb") as dbfile:
                 dbfile.write(image)
             self.compare(path, rows)
             # Exercise SQLite's own page allocation and balancing on our file.
-            addition = (111, "edited" * 900)
+            occupied = {key for key, _ in rows}
+            key = 111
+            while key in occupied:
+                key += 1
+            addition = (key, "edited" * 900)
             with closing(sqlite3.connect(path)) as db, db:
                 db.execute("INSERT INTO items VALUES (?, ?)", addition)
             self.compare(path, sorted(rows + [addition]))
@@ -89,6 +97,16 @@ class Images(unittest.TestCase):
             with self.subTest(size=size):
                 self.round_trip([(1, "z" * size)], pages)
         self.round_trip([(-2, "雪" * 3000), (7, "q" * 5000)], 5)
+
+    def test_mixed_pages(self):
+        # Mix local records, overflow chains and quoted UTF-8 text in one tree.
+        rng = random.Random(427)
+        lengths = [1, 57, 58, 1999, 2100, 4057, 4058, 8150, 3, 5]
+        for case in range(48):
+            with self.subTest(case=case):
+                keys = sorted(rng.sample(range(-10**8, 10**8), rng.randrange(1, 55)))
+                rows = [(key, rng.choice(["⏳", "a", " ", '"']) * rng.choice(lengths)) for key in keys]
+                self.round_trip(rows, pages=None)
 
     def test_no_output_on_invalid_input(self):
         self.reject(["1"], "pairs")
