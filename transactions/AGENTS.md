@@ -22,6 +22,9 @@ owns all Rattle journal and database writes. [The harness](crash.py) owns observ
 - [Sequences](sequence.py) keep a single inode across batches. Preserve independent SQLite transactions
   and compare bytes after every interruption. Choose checkpoints that the generated edits guarantee.
   A table root or index can stay unchanged. Run `make sequence-test` and retain the failing seed and step.
+- Check the `--from-file` path without sending the starting rows. A receipt must be acknowledged
+  before journal creation. Use [test_receipt.py](test_receipt.py) to compare both restart paths with
+  SQLite, including a missing log before and after all pages have changed. Keep that distinction.
 - A new operation needs a checkpoint, an expected state and a regression on each side of the commit point.
   Keep the command output, public examples and the recovery contract in sync.
 - Regenerate [one crash](../site/transfer.json) with `python3 transactions/crash.py --json` and

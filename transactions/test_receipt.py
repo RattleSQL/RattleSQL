@@ -1,0 +1,129 @@
+"""Restart indexed writes with only two checksums, a generation and the edits."""
+from pathlib import Path
+import struct
+from tempfile import TemporaryDirectory
+import unittest
+
+import batches
+import crash
+import sequence
+
+
+def checksum(image):
+    a = b = 0
+    for x, y in struct.iter_unpack("<II", image):
+        a = (a + b + x) % 2**32
+        b = (b + a + y) % 2**32
+    return (a << 32) | b
+
+
+class Restart(unittest.TestCase):
+    def setUp(self):
+        tmp = TemporaryDirectory(prefix="rattlesql-receipt-")
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+
+    def setup_image(self, name, rows):
+        base = self.root / name
+        base.mkdir()
+        seed = batches.encode([], [("insert", *row) for row in rows])
+        batches.complete(base, "commit", seed)
+        return base
+
+    def check(self, folder, args, known, rows, image):
+        sqlite = crash.fork(folder, "sqlite")
+        supplied = crash.fork(folder, "supplied")
+        batches.complete(folder, "recover", args)
+        batches.complete(supplied, "recover", known)
+        for path in (folder, supplied, sqlite):
+            self.assertEqual(batches.compare(path, rows), image)
+        self.assertEqual(batches.complete(folder, "recover", args), ["recover-locked", "clean"])
+
+    def test_all_cuts_and_resizes(self):
+        for grow in (False, True):
+            rows, edits = batches.resize(grow)
+            before, after = sorted(rows), batches.reference(rows, edits)
+            base = self.setup_image(str(grow), rows)
+            old = batches.compare(base, before)
+            direct = batches.edit(2, edits)
+            supplied = batches.encode(rows, edits, version=2)
+            control = crash.fork(base, "control")
+            events = batches.complete(control, "commit", direct)
+            new = batches.compare(control, after)
+            receipt = f"receipt {checksum(old)} {checksum(new)}"
+            self.assertEqual(events[:3], ["ready", "locked", receipt])
+            restart = batches.restart(direct, receipt)
+            for cut in ["receipt", *events[3:]]:
+                with self.subTest(grow=grow, cut=cut):
+                    folder = crash.fork(base, cut)
+                    self.assertEqual(sequence.stop(folder, "commit", direct, cut), receipt)
+                    done = cut in ("commit", "durable")
+                    self.check(folder, restart, supplied, after if done else before, new if done else old)
+            hot = crash.fork(base, "hot")
+            sequence.stop(hot, "commit", direct, "synced")
+            events = batches.complete(crash.fork(hot, "control"), "recover", restart)
+            self.assertIn("undo-size", events)
+            for cut in events:
+                with self.subTest(grow=grow, restart=cut):
+                    folder = crash.fork(hot, cut)
+                    sequence.stop(folder, "recover", restart, cut)
+                    self.check(folder, restart, supplied, before, old)
+
+    def refuse(self, folder, args, reason):
+        def files():
+            return {path.name: path.read_bytes() for path in folder.iterdir() if path.is_file()}
+        before = files()
+        result = batches.execute(folder, "recover", args)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn(reason, result.stderr)
+        self.assertNotIn(b"verified", result.stdout)
+        self.assertEqual(files(), before)
+
+    def test_refuse_before_restore(self):
+        rows, edits = batches.resize(False)
+        folder = self.setup_image("refuse", rows)
+        direct = batches.edit(2, edits)
+        receipt = sequence.stop(folder, "commit", direct, "truncate")
+        args = batches.restart(direct, receipt)
+        log = folder / "transfer.db-journal"
+        journal = log.read_bytes()
+        self.refuse(folder, [*args[:2], "0", *args[3:]], b"starting receipt")
+        self.refuse(folder, [*args[:3], "0", *args[4:]], b"ending receipt")
+        self.refuse(folder, [*args[:-1], "1"], b"ending receipt")
+        for offset, reason in ((8, b"header"), (16, b"header"), (4096, b"journal page"),
+                               (8200, b"journal page"), (-1, b"checksum"), (-5, b"starting receipt")):
+            with self.subTest(offset=offset):
+                damaged = bytearray(journal)
+                damaged[offset] ^= 1
+                log.write_bytes(damaged)
+                self.refuse(folder, args, reason)
+        log.write_bytes(journal)
+        # Once the final page and length are in place, losing the journal
+        # looks exactly like a committed transaction. Check a separate copy.
+        clean = crash.fork(folder, "no-journal")
+        (clean / "transfer.db-journal").unlink()
+        self.assertEqual(batches.complete(clean, "recover", args), ["recover-locked", "clean"])
+        batches.compare(clean, batches.reference(rows, edits))
+        batches.complete(folder, "recover", args)
+        batches.compare(folder, sorted(rows))
+
+    def test_missing_log_with_mixed_pages(self):
+        rows, edits = batches.resize(False)
+        folder = self.setup_image("missing", rows)
+        direct = batches.edit(2, edits)
+        args = batches.restart(direct, sequence.stop(folder, "commit", direct, "write-2"))
+        (folder / "transfer.db-journal").unlink()
+        self.refuse(folder, args, b"unexpected clean image")
+
+    def test_unchanged_pages_must_also_match(self):
+        rows, _ = batches.resize(False)
+        folder = self.setup_image("unchanged", rows)
+        direct = batches.edit(2, [("update", 2, 21, "Titan")])
+        args = batches.restart(direct, sequence.stop(folder, "commit", direct, "synced"))
+        db = folder / "transfer.db"
+        image = db.read_bytes()
+        db.write_bytes(image[:-1] + b"?")
+        self.refuse(folder, args, b"starting receipt")
+
+    def test_generated_history_from_image(self):
+        self.assertEqual(sequence.run(1949, 64, from_file=True), sequence.run(1949, 64))

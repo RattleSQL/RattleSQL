@@ -5,6 +5,7 @@ mod changes;
 mod journal;
 mod native;
 mod recovery;
+mod receipt;
 
 use images::{Check, PAGE};
 use std::fs::{File, OpenOptions};
@@ -64,9 +65,10 @@ fn run() -> Check<()> {
     if args.len() == 2 && mode == "seed" {
         return std::io::stdout().write_all(&images::accounts(70, 30, 1)?).map_err(|_| "seed failed");
     }
-    if args.len() >= 4 && args[2] == "edit" && (mode == "commit" || mode == "rollback") {
+    if args.len() >= 4 && args[2] == "edit" && (mode == "commit" || mode == "rollback" || mode == "recover") {
         let version = args[3].parse::<u32>().map_err(|_| "invalid change counter")?;
         let dir = File::open(".").map_err(|_| "cannot open directory")?;
+        if mode == "recover" { return recovery::edit(&dir, version, &args[4..]); }
         sidecars(false)?;
         let (db, _) = recovery::open(DB, true, 16384 * PAGE)?;
         checkpoint("ready")?;
@@ -75,6 +77,9 @@ fn run() -> Check<()> {
         let actual = recovery::read_database(&db, 16384 * PAGE)?;
         let plan = batch::from_image(&actual, &args[4..], version)?;
         checkpoint("locked")?;
+        // The observer must retain this receipt before acknowledging. No
+        // database page or journal has been written at this checkpoint.
+        checkpoint(&format!("receipt {} {}", receipt::sum(&plan.before)?, receipt::sum(&plan.after)?))?;
         return persist(&dir, &db, &plan, mode == "rollback");
     }
     let existing = args.len() >= 4 && args[2] == "existing";

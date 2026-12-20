@@ -2,7 +2,7 @@ use images::{Check, PAGE};
 use std::fs::{File, OpenOptions};
 use std::os::unix::fs::{FileExt, MetadataExt, OpenOptionsExt};
 use crate::changes::Changes;
-use crate::{checkpoint, exclusive, journal, native, DB, JOURNAL};
+use crate::{batch, checkpoint, exclusive, journal, native, receipt, DB, JOURNAL};
 
 pub fn open(name: &str, writable: bool, maximum: usize) -> Check<(File, usize)> {
     // O_NOFOLLOW | O_NONBLOCK on local Linux files. The parent owns a
@@ -34,33 +34,72 @@ pub fn restart(dir: &File, plan: &Changes, sqlite: bool) -> Check<()> {
 pub fn undo(dir: &File, db: &File, plan: &Changes, sqlite: bool) -> Check<()> {
     checkpoint("recover-locked")?;
     let current = read_database(db, plan.before.len().max(plan.after.len()))?;
-    let size = current.len();
     if !std::fs::exists(JOURNAL).map_err(|_| "cannot inspect journal")? {
         if current != plan.before && current != plan.after && !(sqlite && native::committed(&current, &plan.after)) {
             return Err("incomplete image without journal");
         }
         return checkpoint("clean");
     }
-    let (file, len) = open(JOURNAL, false, if sqlite { 65536 } else { plan.journal_size() })?;
+    let bytes = read_log(if sqlite { 65536 } else { plan.journal_size() })?;
+    restore(dir, db, plan, sqlite, &current, &bytes)
+}
+
+fn read_log(limit: usize) -> Check<Vec<u8>> {
+    let (file, len) = open(JOURNAL, false, limit)?;
     let mut bytes = vec![0u8; len];
     file.read_exact_at(&mut bytes, 0).map_err(|_| "cannot read journal")?;
-    drop(file);
+    Ok(bytes)
+}
+
+// The controller remembers the attempted edits and two checksums, never
+// the original rows. Match the old state before decoding or writing it.
+pub fn edit(dir: &File, version: u32, args: &[String]) -> Check<()> {
+    if version == 0 || version == 4294967295 || args.len() < 2 { return Err("missing recovery receipt"); }
+    let old = args[0].parse::<u64>().map_err(|_| "invalid starting receipt")?;
+    let new = args[1].parse::<u64>().map_err(|_| "invalid ending receipt")?;
+    let (db, _) = open(DB, true, 16384 * PAGE)?;
+    exclusive(&db)?;
+    crate::sidecars(true)?;
+    checkpoint("recover-locked")?;
+    let current = read_database(&db, 16384 * PAGE)?;
+    if !std::fs::exists(JOURNAL).map_err(|_| "cannot inspect journal")? {
+        let actual = receipt::sum(&current)?;
+        let generation = journal::word(&current, 24);
+        if (generation != version || actual != old) && (generation != version + 1 || actual != new) {
+            return Err("unexpected clean image");
+        }
+        return checkpoint("clean");
+    }
+    let bytes = read_log(PAGE + 16384 * (PAGE + 8))?;
+    let candidate = if bytes.is_empty() || bytes[0] == 0 {
+        current.clone()
+    } else {
+        journal::reconstruct(&current, &bytes)?
+    };
+    if receipt::sum(&candidate)? != old { return Err("starting receipt mismatch"); }
+    let plan = batch::from_image(&candidate, &args[2..], version)?;
+    if receipt::sum(&plan.after)? != new { return Err("ending receipt mismatch"); }
+    restore(dir, &db, &plan, false, &current, &bytes)
+}
+
+fn restore(dir: &File, db: &File, plan: &Changes, sqlite: bool, current: &[u8], bytes: &[u8]) -> Check<()> {
+    let size = current.len();
     let draft = bytes.is_empty() || bytes[0] == 0;
     let records = if sqlite {
-        native::records(&bytes, &current, plan)?
+        native::records(bytes, current, plan)?
     } else if draft {
         // A disabled header precedes all database writes. Never discard it
         // when the database has already changed.
-        if current != plan.before { return Err("changed image with inactive journal"); }
-        journal::validate_draft(&bytes, plan)?;
+        if current != plan.before.as_slice() { return Err("changed image with inactive journal"); }
+        journal::validate_draft(bytes, plan)?;
         Vec::new()
     } else {
-        journal::validate(&bytes, plan)?
+        journal::validate(bytes, plan)?
     };
     if records.is_empty() {
         checkpoint("inactive")?;
     } else {
-        plan.check_interrupted(&current)?;
+        plan.check_interrupted(current)?;
         checkpoint("verified")?;
         for (n, at) in records {
             db.write_all_at(&bytes[at..at + PAGE], ((n - 1) * PAGE) as u64)

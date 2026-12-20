@@ -57,23 +57,26 @@ def changes(rng, rows, action):
 def stop(folder, mode, args, target):
     # Check named protocol milestones as the child emits them. A timeout
     # or early process exit is never accepted as the requested crash.
+    receipt = ""
     with crash.child(folder, mode, *args) as p:
         for _ in range(128):
             name = crash.next_event(p, target)
-            if name == target:
+            if name.startswith("receipt "):
+                receipt = name
+            if name == target or (target == "receipt" and receipt):
                 crash.kill(p)
-                return
+                return receipt
             crash.require(name not in ("durable", "recovered", "clean"), (target, name))
             crash.resume(p)
     raise AssertionError(f"too many steps before {target}")
 
 
-def step(folder, db, rng, version, action, counts):
+def step(folder, db, rng, version, action, counts, from_file):
     path, log = folder / "transfer.db", folder / "transfer.db-journal"
     old = path.read_bytes()
     rows = db.execute(batches.TABLE).fetchall()
     edits = changes(rng, rows, action)
-    args = batches.encode(rows, edits, version=version)
+    args = batches.edit(version, edits) if from_file else batches.encode(rows, edits, version=version)
     db.execute("BEGIN")
     try:
         batches.apply(db, edits)
@@ -82,7 +85,8 @@ def step(folder, db, rng, version, action, counts):
         db.rollback()
         run = batches.execute(folder, "commit", args)
         kind = b"UNIQUE" if error.sqlite_errorname == "SQLITE_CONSTRAINT_UNIQUE" else b"CHECK"
-        crash.require(run.returncode == 1 and kind in run.stderr and not run.stdout, run.stderr)
+        prior = b"ready\n" if from_file else b""
+        crash.require(run.returncode == 1 and kind in run.stderr and run.stdout == prior, run.stderr)
         counts[kind.decode()] += 1
     else:
         crash.require(action != "constraint", "SQLite accepted invalid batch")
@@ -90,7 +94,9 @@ def step(folder, db, rng, version, action, counts):
             batches.complete(folder, action, args)
         else:
             target = {"double": "synced", "lost-ack": "commit"}.get(action, action)
-            stop(folder, "commit", args, target)
+            receipt = stop(folder, "commit", args, target)
+            if from_file:
+                args = batches.restart(args, receipt)
             counts["kills"] += 1
             if action == "double":
                 stop(folder, "recover", args, "undo-1")
@@ -120,7 +126,7 @@ def step(folder, db, rng, version, action, counts):
     return version
 
 
-def run(seed, steps):
+def run(seed, steps, from_file=False):
     counts = Counter()
     rng = random.Random(seed)
     with TemporaryDirectory(prefix="rattlesql-history-") as tmp, closing(sqlite3.connect(":memory:")) as db:
@@ -134,10 +140,11 @@ def run(seed, steps):
         for i in range(steps):
             action = ACTIONS[i % len(ACTIONS)]
             try:
-                version = step(folder, db, rng, version, action, counts)
+                version = step(folder, db, rng, version, action, counts, from_file)
                 crash.require(path.stat().st_ino == inode, "database replaced")
             except Exception as error:
-                raise AssertionError(f"{action} failed. Replay with --seed {seed} --steps {i + 1}") from error
+                mode = " --from-file" if from_file else ""
+                raise AssertionError(f"{action} failed. Replay with --seed {seed} --steps {i + 1}{mode}") from error
     return counts
 
 
@@ -145,10 +152,12 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--seed", type=int, default=1949)
     parser.add_argument("--steps", type=int, default=1024)
+    parser.add_argument("--from-file", action="store_true", help="omit prior rows during writes and restarts")
     args = parser.parse_args()
     if args.steps < 1:
         parser.error("--steps must be positive")
-    counts = run(args.seed, args.steps)
+    counts = run(args.seed, args.steps, args.from_file)
+    print("Rows from locked file" if args.from_file else "Rows supplied by controller")
     print(f"SQLite {sqlite3.sqlite_version} · seed {args.seed} · one database")
     print(f"{args.steps} batches · {counts['edits']} attempted edits · "
           f"{counts['commit'] + counts['lost-ack']} commits ({counts['lost-ack']} lost replies)")

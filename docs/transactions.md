@@ -216,17 +216,44 @@ checks for SQLite sidecars and reads the file from the locked descriptor.
 The [reader](../src/pager.rt) scans an immutable copy in memory. The
 writer rebuilds the table and index from those rows and compares every
 byte with the input. A separate test path supplies the original rows
-directly and checks for identical output. A stale counter, a different layout or even a changed padding byte
-blocks the write. Each commit advances both copies of the counter. The
+directly and checks for identical output. A stale counter, a different
+layout or even a changed padding byte blocks the write. Each commit advances both copies of the counter. The
 prototype rejects zero and stops before the counter would wrap.
 
 A separate SQLite process commits a deletion between open and lock in one
 test. RattleSQL rejects the pending update and leaves the deletion intact.
 Other tests hold the lock in either engine and check the other sees busy.
 
-This adapter accepts only the indexed fixture. Restart still requires the
-original arguments, and both states must fit a single index leaf. The
-released CLI and language bindings stay read-only.
+### Restart without the original rows
+
+Before creating the journal the writer gives the controller two 64-bit
+checksums. One covers the entire old file, the other the proposed one.
+The controller keeps these, the change counter and the edits. The
+[checksum loop](../transactions/src/receipt.rt) comes from Turso. These
+values travel over the control pipe and never enter the SQLite file.
+
+After a crash, RattleSQL uses unchanged pages in the database and old
+pages in the journal to [reconstruct](../transactions/src/journal.rt)
+the original image in memory. It checks the first sum, decodes the rows,
+reapplies the edits in memory and checks the second sum. It validates the
+entire journal against that plan before restoring a single byte.
+
+[Tests](../transactions/test_receipt.py) kill both the writer and recovery
+at every checkpoint from receipt onward, including resizing in both directions.
+They compare three independent copies using this path, the supplied-row
+path and SQLite. A changed byte outside SQLite’s sparse checksum fails
+the receipt check. Without a journal a mixed file is rejected. A complete
+new file looks exactly like a commit, so only the checksums and change
+counter can identify which complete state survived.
+
+Run `python3 transactions/sequence.py --from-file` after `make crash-test`.
+With the checked binaries, seed 1949 and SQLite 3.53.1, the [same workload](#a-thousand-transactions-on-one-file)
+matched again across all 512 restarts.
+
+The controller must retain the receipt and edits. These checksums can
+detect accidental errors in trusted fixtures. They provide no authentication.
+Both states must fit a single index leaf. The released CLI and bindings
+stay read-only.
 
 ## Kill SQLite instead
 

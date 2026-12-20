@@ -22,6 +22,16 @@ def encode(rows, edits, *, version=None):
             *[str(v) for edit in edits for v in edit]]
 
 
+def edit(version, edits):
+    return ["edit", str(version), *[str(v) for change in edits for v in change]]
+
+
+def restart(args, receipt):
+    fields = receipt.split()
+    crash.require(len(fields) == 3 and fields[0] == "receipt", "missing edit receipt")
+    return [*args[:2], *fields[1:], *args[2:]]
+
+
 def initialize(db, rows):
     db.executescript("""CREATE TABLE items(id INTEGER PRIMARY KEY,
         rank INTEGER NOT NULL CHECK(rank >= 0), value TEXT NOT NULL);

@@ -1,0 +1,18 @@
+// Non-cryptographic error detection on trusted, page-aligned images.
+// The native-endian loop is from Turso core/storage/sqlite3_ondisk.rs
+// at e716c4d73a63. Copyright 2024 the Turso authors. MIT, see
+// third_party/turso/LICENSE.md. No WAL or SQLite library is needed.
+use images::{Check, PAGE};
+
+pub fn sum(buf: &[u8]) -> Check<u64> {
+    if buf.len() < 3 * PAGE || buf.len() % PAGE != 0 { return Err("expected complete indexed image"); }
+    let mut s0 = 0u32;
+    let mut s1 = 0u32;
+    for words in buf.chunks_exact(8) {
+        let v0 = u32::from_ne_bytes([words[0], words[1], words[2], words[3]]);
+        let v1 = u32::from_ne_bytes([words[4], words[5], words[6], words[7]]);
+        s0 = s0.wrapping_add(v0.wrapping_add(s1));
+        s1 = s1.wrapping_add(v1.wrapping_add(s0));
+    }
+    Ok(((s0 as u64) << 32) | s1 as u64)
+}

@@ -113,3 +113,34 @@ pub fn validate_draft(bytes: &[u8], plan: &Changes) -> Check<()> {
     }
     Ok(())
 }
+
+// Build a candidate in memory only. All record addresses are untrusted.
+// The caller must still compare the image receipt, regenerate the exact
+// plan, and validate this entire journal against it before the first write.
+pub fn reconstruct(current: &[u8], bytes: &[u8]) -> Check<Vec<u8>> {
+    if bytes.len() < PAGE || bytes[..8] != MAGIC[..] { return Err("invalid published journal"); }
+    let count = word(bytes, 8) as usize;
+    let pages = word(bytes, 16) as usize;
+    if pages < 3 || pages > 16384 || count == 0 || count > pages
+        || bytes.len() != PAGE + count * (PAGE + 8)
+        || word(bytes, 20) != PAGE as u32 || word(bytes, 24) != PAGE as u32 {
+        return Err("unsupported journal header");
+    }
+    let seed = word(bytes, 12);
+    let mut image = vec![0u8; pages * PAGE];
+    let overlap = current.len().min(image.len());
+    image[..overlap].copy_from_slice(&current[..overlap]);
+    let mut previous = 0;
+    for i in 0..count {
+        let at = payload(i, count);
+        let n = word(bytes, at - 4) as usize;
+        if n <= previous || n > pages || (i == 0 && n != 1) {
+            return Err("unexpected journal page");
+        }
+        let page = &bytes[at..at + PAGE];
+        if word(bytes, at + PAGE) != checksum(page, seed) { return Err("journal checksum mismatch"); }
+        image[(n - 1) * PAGE..n * PAGE].copy_from_slice(page);
+        previous = n;
+    }
+    Ok(image)
+}

@@ -15,6 +15,11 @@ The upstream revision is [e716c4d73a63](https://github.com/tursodatabase/turso/t
   appear in [integer.rt](../../writer/src/integer.rt) with local constructors that return
   the tags directly. Only indentation changed in the arms. We omit the surrounding
   ValueRef dispatch and write the low bytes of the big-endian integer locally.
+* The native-endian loop in [checksum_wal](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/storage/sqlite3_ondisk.rs#L2344-L2368)
+  appears in [receipt.rt](../../transactions/src/receipt.rt) with one level of indentation removed.
+  Our Linux x86-64 experiment starts at zero and packs the two sums into a single integer.
+  The harness checks a complete image with an independent implementation. This has no effect
+  on SQLite's on-disk journal checksum or file format.
 * [payload_overflows](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/storage/sqlite3_ondisk.rs#L2307-L2324)
   keeps the upstream Rust signature and function body in [wire/src/turso.rt](../../wire/src/turso.rt).
   The Rattle annotations specify totality and the exact size, replacing the inline hint.
