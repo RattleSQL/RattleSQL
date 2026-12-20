@@ -19,14 +19,33 @@ print(db.execute("SELECT * FROM items ORDER BY id").fetchall())  # [(-1, 'Io'), 
 PY
 ```
 
-A 4 KiB schema page precedes one 4 KiB table leaf. Large values spill
-onto linked pages with 4,092 bytes of payload each. Duplicate or unsorted
-keys, a full leaf or an image over 64 MiB fail before output. The operating
-system also limits argument sizes. Discard the stream on any error.
-There is no transaction, file locking or recovery.
+## What it writes
 
-Rattle proves that the space check accepts exactly when a cell and its
-two-byte pointer fit. Every integer encoded by [Turso](src/encode.rt) is
-decoded again at runtime to check the value and cursor. The [tests](test_writer.py)
-compare SQLite and RattleSQL before and after SQLite edits the file.
-These checks cover different parts of the format. The complete writer is experimental.
+Each pair binds the two values in a fixed `INSERT INTO items VALUES (?, ?)`.
+The writer bulk loads the rows in signed key order. It accepts no SQL text.
+Duplicate or unsorted keys and images over 64 MiB fail before output.
+The operating system limits argument sizes and disallows embedded NUL.
+Discard the stream on any error. There is no transaction, locking or recovery.
+
+Page one stores the schema. Page two is the table root. Cells pack backward
+from the end of each 4 KiB page as the pointer array grows forward.
+Large records spill onto linked pages with 4,092 bytes of payload each.
+When the next cell cannot fit, the writer starts another leaf. It groups up
+to 256 children under each interior page, using the greatest signed rowid of
+each left subtree as its separator. The rightmost child has no separator.
+
+## What we check
+
+Rattle proves the capacity check accepts exactly when a cell and its
+two-byte pointer fit. `make writer-test` also builds a broken copy that
+reserves only one byte. The checker rejects it at `room.fits`. Every varint
+written by [Turso’s encoder](src/encode.rt) is decoded at runtime to check
+the value and cursor.
+
+The [tests](test_writer.py) compare against parameterized inserts in SQLite.
+They cover exact fits, overflow chains, all nine rowid widths and the change
+from 256 to 257 leaves. The latter produces a three-level table with 261
+pages including the schema. Both engines read the rows before and after
+SQLite inserts another large value. SQLite runs `PRAGMA integrity_check`
+at both stages. The tests exercise the whole image. Only the individual
+contracts above have proof evidence.

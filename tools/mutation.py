@@ -74,17 +74,17 @@ def wrong_cursor(target, broken):
     print("  The first value is right. The next read starts one byte early.")
 
 
-def reject(function, clause, before, after, replay=None):
+def reject(function, clause, before, after, replay=None, *, crate='wire'):
     with tempfile.TemporaryDirectory(dir=ROOT, prefix="mutation_") as tmp:
         target = Path(tmp)
-        wire = target / "wire"
-        shutil.copytree(ROOT / "wire", wire)
-        source = wire / "src/lib.rt"
+        dest = target / crate
+        shutil.copytree(ROOT / crate, dest, ignore=shutil.ignore_patterns("__pycache__"))
+        source = dest / ("src/main.rt" if crate == "writer" else "src/lib.rt")
         code = source.read_text()
         if code.count(before) != 1:
             raise SystemExit(f"Update mutation for the new {function} implementation.")
         source.write_text(code.replace(before, after))
-        result = subprocess.run(["tools/bazel", "build", f"//{target.name}/wire:wire"],
+        result = subprocess.run(["tools/bazel", "build", f"//{target.name}/{crate}:{crate}"],
                                 cwd=ROOT, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         log = Path(".local") / f"mutation-{function}.log"
         (ROOT / log).write_text(result.stdout)
@@ -103,7 +103,11 @@ def reject(function, clause, before, after, replay=None):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--replay", action="store_true", help="also run the two broken readers on fixed witnesses")
+    parser.add_argument("--writer", action="store_true", help="check only the writer capacity regression")
     args = parser.parse_args()
+    if args.writer:
+        reject("room", "fits", "size <= free - 2", "size <= free - 1", crate="writer")
+        raise SystemExit(0)
     if not args.replay:
         reject("page_size", "sentinel", "if raw == 1 { 65536 }", "if raw == 1 { 65535 }")
         reject("digit", "last", "if ninth || byte < 128", "if byte < 128")

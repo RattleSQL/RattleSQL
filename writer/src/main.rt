@@ -70,22 +70,27 @@ fn cell(image: &mut Vec<u8>, id: i64, record: &[u8]) -> Check<Vec<u8>> {
     Ok(cell)
 }
 
-struct Leaf {
+struct Page {
     base: usize,
+    header: usize,
     top: usize,
     count: usize,
 }
 
-impl Leaf {
-    fn start(page: &mut [u8], base: usize) -> Leaf {
-        page[base] = 13;
+impl Page {
+    fn start(page: &mut [u8], base: usize, interior: bool) -> Page {
+        page[base] = if interior { 5 } else { 13 };
         be16(page, base + 5, PAGE);
-        Leaf { base, top: PAGE, count: 0 }
+        Page { base, header: if interior { 12 } else { 8 }, top: PAGE, count: 0 }
+    }
+
+    fn slot(&self) -> usize {
+        self.base + self.header + self.count * 2
     }
 
     fn append(&mut self, page: &mut [u8], cell: &[u8]) -> Check<()> {
-        let slot = self.base + 8 + self.count * 2;
-        if !room(self.top, slot, cell.len()) { return Err("table leaf full"); }
+        let slot = self.slot();
+        if !room(self.top, slot, cell.len()) { return Err("page full"); }
         let next = self.top - cell.len();
         page[next..self.top].copy_from_slice(cell);
         self.top = next;
@@ -116,15 +121,62 @@ fn schema(image: &mut Vec<u8>) -> Check<()> {
     record.extend_from_slice(DDL.as_bytes());
     let cell = cell(image, 1, &record)?;
     let page = &mut image[..PAGE];
-    let mut leaf = Leaf::start(page, 100);
+    let mut leaf = Page::start(page, 100, false);
     leaf.append(page, &cell)
+}
+
+// Bulk load in signed key order. Each separator includes its left child's
+// maximum rowid. Only the last child has no separator.
+struct Child {
+    page: usize,
+    high: i64,
+}
+
+fn save(image: &mut Vec<u8>, bytes: &[u8], high: i64) -> Check<Child> {
+    let page = allocate(image)?;
+    image[(page - 1) * PAGE..page * PAGE].copy_from_slice(bytes);
+    Ok(Child { page, high })
+}
+
+fn branch(page: &mut [u8], children: &[Child]) -> Check<()> {
+    let mut layout = Page::start(page, 0, true);
+    let last = children.len() - 1;
+    be32(page, 8, children[last].page);
+    for child in &children[..last] {
+        let mut key = vec![0u8; 4];
+        be32(&mut key, 0, child.page);
+        put(&mut key, child.high as u64)?;
+        layout.append(page, &key)?;
+    }
+    Ok(())
+}
+
+// A branch with 256 children needs at most 12 + 255 * (2 + 4 + 9)
+// bytes. Divide a level evenly so the final group never has a lone child.
+fn finish(image: &mut Vec<u8>, mut level: Vec<Child>) -> Check<()> {
+    while level.len() > 256 {
+        let groups = (level.len() + 255) / 256;
+        let mut next = Vec::new();
+        let mut start = 0;
+        for i in 1..=groups {
+            let end = i * level.len() / groups;
+            let mut bytes = vec![0u8; PAGE];
+            branch(&mut bytes, &level[start..end])?;
+            next.push(save(image, &bytes, level[end - 1].high)?);
+            start = end;
+        }
+        level = next;
+    }
+    branch(&mut image[PAGE..2 * PAGE], &level)
 }
 
 fn build(args: &[String]) -> Check<Vec<u8>> {
     if args.len() % 2 != 0 { return Err("expected pairs of ID and TEXT"); }
     let mut image = vec![0u8; 2 * PAGE];
     schema(&mut image)?;
-    let mut leaf = Leaf::start(&mut image[PAGE..2 * PAGE], 0);
+    let mut level = Vec::new();
+    let mut bytes = vec![0u8; PAGE];
+    let mut leaf = Page::start(&mut bytes, 0, false);
     let mut previous = 0i64;
     let mut i = 0;
     while i < args.len() {
@@ -137,9 +189,21 @@ fn build(args: &[String]) -> Check<Vec<u8>> {
         record[0] = record.len() as u8;
         record.extend_from_slice(text);
         let cell = cell(&mut image, id, &record)?;
-        leaf.append(&mut image[PAGE..2 * PAGE], &cell)?;
+        if !room(leaf.top, leaf.slot(), cell.len()) {
+            if leaf.count == 0 { return Err("cell too large"); }
+            level.push(save(&mut image, &bytes, previous)?);
+            bytes = vec![0u8; PAGE];
+            leaf = Page::start(&mut bytes, 0, false);
+        }
+        leaf.append(&mut bytes, &cell)?;
         previous = id;
         i += 2;
+    }
+    if level.is_empty() {
+        image[PAGE..2 * PAGE].copy_from_slice(&bytes);
+    } else {
+        level.push(save(&mut image, &bytes, previous)?);
+        finish(&mut image, level)?;
     }
     let pages = image.len() / PAGE;
     be32(&mut image, 28, pages);

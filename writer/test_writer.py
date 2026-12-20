@@ -20,11 +20,23 @@ class Images(unittest.TestCase):
             self.assertEqual(db.execute("PRAGMA integrity_check").fetchall(), [("ok",)])
             self.assertEqual(db.execute("SELECT sql FROM sqlite_schema").fetchall(), [(DDL,)])
             self.assertEqual(db.execute(SQL).fetchall(), rows)
+        # Force seeks to both sides of the first interior split and an absent key.
+        if len(rows) >= 256:
+            for pos in (0, 127, 128, 255, len(rows) - 1):
+                key, value = rows[pos]
+                query = f"SELECT value FROM items WHERE id = {key}"
+                self.assertEqual(json.loads(subprocess.check_output([READER, path, query])), [value])
+            missing = "SELECT * FROM items WHERE id = 999"
+            self.assertEqual(subprocess.check_output([READER, path, missing]), b"")
         output = subprocess.check_output([READER, path, SQL])
         self.assertEqual([tuple(json.loads(line)) for line in output.splitlines()], rows)
 
     def round_trip(self, rows, pages=2):
         args = [str(value) for row in rows for value in row]
+        with closing(sqlite3.connect(":memory:")) as reference:
+            reference.execute(DDL)
+            reference.executemany("INSERT INTO items VALUES (?, ?)", rows)
+            self.assertEqual(reference.execute(SQL).fetchall(), rows)
         image = subprocess.check_output([WRITER, *args])
         self.assertEqual(len(image), pages * 4096)
         with TemporaryDirectory() as folder:
@@ -60,7 +72,14 @@ class Images(unittest.TestCase):
 
     def test_exact_leaf_capacity(self):
         self.round_trip([(1, "x" * 4057), (2, "y" * 15)])
-        self.reject(["1", "x" * 4057, "2", "y" * 16], "leaf full")
+        self.round_trip([(1, "x" * 4057), (2, "y" * 16)], 4)
+
+    def test_interior_levels(self):
+        for leaves, pages in [(256, 258), (257, 261)]:
+            with self.subTest(leaves=leaves):
+                self.round_trip([(i, "t" * 2100) for i in range(-leaves, 0)], pages)
+        # Three signed keys, each on its own leaf with a distinct overflow chain.
+        self.round_trip([(i, "v" * 7000) for i in [-(1 << 63), 0, (1 << 63) - 1]], 8)
 
     def test_overflow(self):
         # With 4 KiB pages the local minimum is 489 and a link leaves 4092 bytes.

@@ -16,7 +16,8 @@
 - `mutation.py` requires a successful baseline and a failure on the intended proof clause.
   Mutate copies. A stale source match, missing compiler or unrelated failure must not pass.
   `make counterexample` separately runs two rejected copies without proofs on disposable inputs.
-  Keep its witnesses in sync with [the website](../site/index.html) and the proof documentation.
+  `make writer-test` runs the separate `--writer` check on a copy of the writer after its baseline.
+  Keep the decoder witnesses in sync with [the website](../site/index.html) and the proof documentation.
 - `turso.py` verifies pinned excerpts without running upstream code. Keep that network check optional.
 - `package.py` takes the checked executable and the pinned runtime's notices. Follow
   [release staging](../CONTRIBUTING.md) and test the extracted files before publishing.

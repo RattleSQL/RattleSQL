@@ -90,3 +90,4 @@ writer: proof-tools
 
 writer-test: writer build
 	python3 -m unittest discover -s writer -v
+	python3 tools/mutation.py --writer

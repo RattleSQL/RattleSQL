@@ -10,10 +10,11 @@ disposable files until locking, atomicity, durability and recovery have independ
 
 ## Now
 
-**M6 is active.** Create new databases in an isolated writer. The CLI, library and v0.1 release remain read-only.
-The [writer](writer/README.md) creates a schema, a table leaf and linked overflow pages. SQLite can edit the files.
-**Next action.** Split a full leaf in writer/src/main.rt. Use signed separators and a fixed page-two root.
-Run `make writer-test` on exact fits and the first split. Include overflow chains on both sides.
+**M7 is active.** The reader and bindings stay read-only. The [writer](writer/README.md) builds fresh images.
+**Next action.** Specify rollback journal ordering, locking and recovery in docs/transactions.md. Build a
+disposable crash harness starting with a one-page change. Test every sync, short write and disk-full boundary.
+Require reopening in SQLite and RattleSQL to yield either the complete old or complete new state.
+Keep experiments isolated from real databases. Use `make writer-test` for the clean image baseline.
 
 ## Start from zero
 
@@ -46,11 +47,7 @@ languages and the acceptance details are working proposals.
 
 - [x] M5. Extract the typed Rattle core and prototype a C API with Python. [Scope and evidence](bindings/README.md)
 
-- [ ] M6. Create and round-trip SQLite files in an isolated writer.
-  - Start with a fresh database, one table, one page and bound INSERT values. Add overflow, splits and
-    allocation in separate increments. Check encoder/decoder round trips and prove page capacity bounds.
-  - Have SQLite reopen every generated file, check rows and schema, and run integrity_check. Repeat after
-    SQLite edits the file. Reject unsupported features before issuing writes. No editing user databases yet.
+- [x] M6. Bulk load new SQLite files with overflow and B-tree splits. [Round trips and limits](writer/README.md)
 
 - [ ] M7. Deliver single-writer transactions and crash recovery.
   - Define locking and rollback journal semantics before in-place mutation. Add commit, rollback, busy
