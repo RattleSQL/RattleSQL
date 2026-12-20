@@ -28,6 +28,7 @@ The C API accepts paths and complete byte images. Column names arrive before sca
   `make bindings-node` tests a local npm install, the same SQLite fixture and the 12 transfer stops.
 - [Local upgrades](bindings/README.md#local-upgrades) test the last integer-only drivers against the new
   shared library, then the current packages in fresh processes. Set `RATTLESQL_PREVIOUS` to reuse old builds.
+  New drivers reject the old engine on import. Node must resolve native symbols before the first query.
 - `make bindings-corpus bindings-node-corpus` compares [91 queries](docs/corpus.md) with SQLite.
   [73 binding cases](bindings/fixture.py) also compare integer, text, BLOB and NULL parameters on both sources.
   [BINARY equality](docs/indexes.md#text-and-blob-parameters) can use a covering index.
@@ -56,9 +57,10 @@ The [SQLite backup helper](examples/snapshot.py) prepares closed inputs. `make s
 shows a committed row missing from a bare file copy and excludes a pending change in the WAL.
 Use `make compatibility` to compare the two backups across both CLIs and installed drivers.
 
-**Next action.** Validate `make compatibility` from a clean clone. Check the exact public archive,
-the local preview and [website](CONTRIBUTING.md#website) against the documented commands.
-Keep measurement and recovery limitations explicit. Check the manual Reader run before handoff.
+**Next action.** Automate the local upgrade checks in the manual Reader workflow. Build the pinned
+[previous packages](bindings/README.md#local-upgrades) separately, keep the current libraries intact
+and run `make bindings-upgrade` with `RATTLESQL_PREVIOUS`. Confirm both load orders, error handling
+and clean uninstall on the Linux runner before proposing a stable ABI.
 
 ## Start from zero
 

@@ -66,9 +66,17 @@ from the v0.1.0 download.
 | Visible WAL or rollback journal | Rejected | Rejected | Rejected on paths |
 | Linked name hiding a hot journal | Shows 60 | Rejected | Rejected on paths |
 
-The local run used SQLite 3.53.1, CPython 3.12.14 and Node 24.22.3.
 A match covers the tested rows, order and value types. Both drivers
 also returned the expected column names, even when there were no rows.
+The local run used SQLite 3.53.1, CPython 3.12.14 and Node 24.22.3.
+The [GitHub run](https://github.com/RattleSQL/RattleSQL/actions/runs/50596302878)
+at [728e70a](https://github.com/RattleSQL/RattleSQL/commit/728e70a)
+passed on SQLite 3.45.1 and Node 22.23.5.
+
+Two builds of that revision on Debian 13 produced byte-identical previews,
+including a clean checkout with no compiled outputs. The Ubuntu runner
+produced different library and archive digests. Verify a preview with
+the checksum from its own build.
 
 The [backup demo](cli.md#a-commit-still-in-the-wal) checks a writer
 with uncommitted pages already in the WAL. With SQLite 3.53.1 and 4 KiB

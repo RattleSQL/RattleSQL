@@ -14,7 +14,7 @@ from zipfile import ZipFile
 
 from c_kit import STEM as KIT
 from moons import create
-from package import BINARY, ROOT, cli_files, license_files, shared_library, write_archive
+from package import BINARY, ROOT, cli_files, inspect_library, license_files, shared_library, write_archive
 from python_wheel import DIST as METADATA, STEM as WHEEL, TAG
 
 DIST = ROOT / ".local/dist"
@@ -117,6 +117,7 @@ def verify(archive, app):
     run(sys.executable, "-m", "pip", "--isolated", "--disable-pip-version-check", "--python", ".venv",
         "install", "--no-index", "--no-cache-dir", "--no-deps", wheel)
     run("npm", "install", "--offline", "--no-save", "--ignore-scripts", "--no-fund", "--no-audit", "--no-update-notifier", node)
+    inspect_library(app / "node_modules/rattlesql/bridge.node", node=True)
     flags = shlex.split(run("pkg-config", "--cflags", "--libs", "rattlesql").decode())
     run(*shlex.split(os.getenv("CC", "cc")), "-std=c11", "c/lookup.c", *flags,
         "-Wl,-rpath,$ORIGIN/c/lib", "-o", "lookup")

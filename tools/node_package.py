@@ -74,7 +74,9 @@ def main():
             target.write_bytes(data)
         subprocess.run([*shlex.split(os.getenv("CC", "cc")), "-std=c11", "-Wall", "-Wextra", "-Werror",
                         "-O2", "-pthread", "-shared", "-fPIC", "-I", ROOT / "bindings", "-I", base,
-                        SOURCE / "bridge.c", "-L", package, "-lrattlesql", "-Wl,-rpath,$ORIGIN",
+                        # Resolve the C ABI during require(). Lazy resolution can terminate
+                        # Node on the first query if a different engine is already loaded.
+                        SOURCE / "bridge.c", "-L", package, "-lrattlesql", "-Wl,-z,now,-rpath,$ORIGIN",
                         "-o", package / "bridge.node"], check=True)
         inspect_library(package / "bridge.node", node=True)
         env = os.environ.copy()

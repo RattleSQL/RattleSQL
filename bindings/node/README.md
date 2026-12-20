@@ -114,7 +114,10 @@ This command also tests stopping at the first row on both sources.
 
 After upgrading a local archive, restart the process to load the new
 native module. The previous integer-only package also passed read tests
-with this version of the shared library.
+with this version of the shared library. If the loader picks up the
+older integer-only engine, `require('rattlesql')` throws
+`ERR_DLOPEN_FAILED` before a query runs. Check `LD_LIBRARY_PATH` for
+another copy of `librattlesql.so`.
 
 The C adapter and Node module are unproved. This is a development build
 with no stable API or registry release.

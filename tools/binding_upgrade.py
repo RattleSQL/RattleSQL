@@ -51,17 +51,37 @@ def verify(app, previous):
 
     install(previous, OLD_PYTHON, OLD_NODE)
     check(OLD_PYTHON, OLD_NODE, "old")
+    old = app / "previous"
+    old.mkdir()
+    old_lib = old / "librattlesql.so"
+    shutil.copyfile(app / "node_modules/rattlesql/librattlesql.so", old_lib)
     # Exercise the original, already compiled Node bridge against the new C ABI.
     library = LIB.resolve(strict=True)
     check(OLD_PYTHON, OLD_NODE, str(library), RATTLESQL_LIB=str(library), LD_LIBRARY_PATH=str(library.parent))
     install(ROOT / ".local", VERSION, NODE)
+    # A stale library must be a catchable import error, even before a first query.
+    run(*python, "-c", """
+try:
+    import rattlesql
+except ImportError as exc:
+    if "rattlesql_select_v1" not in str(exc):
+        raise
+else:
+    raise RuntimeError("loaded an incompatible engine")
+""", RATTLESQL_LIB=str(old_lib))
+    run("node", "-e", """
+require('node:assert/strict').throws(() => require('rattlesql'), {
+    code: 'ERR_DLOPEN_FAILED', message: /rattlesql_select_v1/
+});
+""", LD_LIBRARY_PATH=str(old))
     check(VERSION, NODE, "new")
     run(*pip, "uninstall", "-y", "rattlesql")
     run(*python, "-c", "import importlib.util; assert importlib.util.find_spec('rattlesql') is None")
     run(*npm, "uninstall", "rattlesql")
     if (app / "node_modules/rattlesql").exists() or (app / "test.db").read_bytes() != original:
         raise SystemExit("Incomplete removal or modified snapshot")
-    print(f"Python {OLD_PYTHON} → {VERSION} and Node {OLD_NODE} → {NODE} · old ABI, upgrade and removal passed")
+    print(f"Python {OLD_PYTHON} → {VERSION} and Node {OLD_NODE} → {NODE} · "
+          "old ABI, stale library rejection, upgrade and removal passed")
 
 
 if __name__ == "__main__":

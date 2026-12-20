@@ -46,7 +46,10 @@ _Diagnostic = c.CFUNCTYPE(None, c.c_size_t, c.c_uint32, c.c_void_p, c.c_size_t)
 _CODES = {1: "RSQL_ARGUMENT", 2: "RSQL_OPEN", 3: "RSQL_SQL", 4: "RSQL_BIND", 5: "RSQL_READ"}
 _lib = c.CDLL(os.environ.get("RATTLESQL_LIB", str(_DEFAULT)))
 _PATH, _IMAGE = 0, 1
-_select = _lib.rattlesql_select_v1
+try:
+    _select = _lib.rattlesql_select_v1
+except AttributeError as exc:
+    raise ImportError("Incompatible RattleSQL library: missing rattlesql_select_v1") from exc
 _select.argtypes = [c.c_uint32, c.c_char_p, c.c_size_t, c.c_char_p, c.c_size_t,
                     c.POINTER(_Parameter), c.c_size_t, c.c_char_p, c.c_size_t,
                     c.c_size_t, _Row, _Row, _Diagnostic, c.c_size_t, _Progress]

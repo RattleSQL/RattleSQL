@@ -136,6 +136,10 @@ Only supply packages you trust. The test installs both previous packages
 in a temporary directory. It runs the old Python module and compiled Node
 bridge against both versions of the shared library, then upgrades the
 packages in place, queries text, BLOB and NULL values, and removes them.
+The reverse check puts the old engine under the new drivers. It lacks
+`rattlesql_select_v1`. Python raises `ImportError` and Node throws
+`ERR_DLOPEN_FAILED` at import. Check `RATTLESQL_LIB` in Python or
+`LD_LIBRARY_PATH` in Node if the loader finds another copy of the library.
 Each step starts a fresh process. Restart your application after upgrading.
 
 This checks one local upgrade from Python package `0.0.dev0` to `0.0.dev1`

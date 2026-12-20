@@ -53,6 +53,8 @@ def inspect_library(path, *, node=False):
     paths = re.findall(r"\((?:RUNPATH|RPATH)\).*?\[([^\]]*)\]", info)
     if needed != expected or paths != (["$ORIGIN"] if node else []):
         raise ValueError(f"{path.name} has unexpected dependencies or search paths: {needed}, {paths}")
+    if node and not re.search(r"\(FLAGS(?:_1)?\).*?\b(?:BIND_)?NOW\b", info):
+        raise ValueError("the Node bridge must resolve engine symbols when loaded")
     if not node and not re.search(r"\(FLAGS_1\).*\bNODELETE\b", info):
         raise ValueError("the Rattle library must remain loaded")
     versions = re.findall(r"Name: GLIBC_(\S+)", info)
