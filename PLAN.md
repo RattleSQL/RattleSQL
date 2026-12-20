@@ -15,7 +15,7 @@ disposable files until locking, atomicity, durability and recovery have independ
 Run `make crash-demo`, `make crash-test` or `make crash-verify`. The harness creates its own disposable files.
 [The replay](https://rattlesql.dev/#crash) uses measured results checked by the crash suite.
 Rattle recovery matches SQLite on the fixture, including 24 kills during rollback. 64 short-write cases pass.
-`make fault-test` checks the actual syscall sequence and 63 Linux error injections with strace.
+`make fault-test` checks the actual syscall sequence and 65 Linux error injections with strace.
 `make power-test` checks 80 modeled cases at 20 boundaries. See [assumptions](docs/transactions.md#power-loss-model).
 [Indexed batches](docs/transactions.md#indexed-batches) cover updates, deletes, constraints, growth and shrink.
 `make reverse-demo` kills SQLite between cache flushes. Rattle restores the [journal](docs/transactions.md).
@@ -24,8 +24,9 @@ Rattle recovery matches SQLite on the fixture, including 24 kills during rollbac
 [`make crash-counterexample`](docs/transactions.md#the-missing-page) shows why truncation needs undo records.
 The locked edit path reads its own rows through engine::Database::from_image. See transactions/test_existing.py.
 [Receipt recovery](docs/transactions.md#restart-without-the-original-rows) matches SQLite across 512 restarts.
-**Next action.** Add independent checks of the final state after a lost acknowledgement. Test safe retries
-and stale receipts in transactions/test_receipt.py with `make crash-verify`.
+[`make retry-demo`](docs/transactions.md#the-lost-reply) distinguishes both outcomes after a lost reply.
+**Next action.** Make the missing-page example replayable in the browser. Compare the checked and broken
+writers on a shared URL and check the recording with `make crash-counterexample`.
 
 ## Start from zero
 

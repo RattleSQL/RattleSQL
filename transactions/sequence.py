@@ -66,7 +66,8 @@ def stop(folder, mode, args, target):
             if name == target or (target == "receipt" and receipt):
                 crash.kill(p)
                 return receipt
-            crash.require(name not in ("durable", "recovered", "clean"), (target, name))
+            terminal = name in ("durable", "clean", "already-committed") or (name == "recovered" and mode != "retry")
+            crash.require(not terminal, (target, name))
             crash.resume(p)
     raise AssertionError(f"too many steps before {target}")
 

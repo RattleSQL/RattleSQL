@@ -9,6 +9,8 @@ from tempfile import TemporaryDirectory
 
 import batches
 import crash
+import retry
+import sequence
 
 # Invocation order, path, and (for positioned calls) byte count and offset.
 # A failure that moves to a different operation must fail the test.
@@ -130,6 +132,26 @@ def resize_faults():
     print(f"resize    {sites:2} calls   " + "   ".join(f"{name} × {n}" for name, n in counts.items()))
 
 
+def lost_reply_faults():
+    # A retry of a committed request must sync the directory again before
+    # reporting success. Verify the syscall order and absence of any writes.
+    calls = ["openat dir", "openat db", "fcntl db", "pread64 db 12288@0", "fsync dir"]
+    with TemporaryDirectory(prefix="rattlesql-lost-reply-") as tmp:
+        root = Path(tmp).resolve()
+        direct = retry.seed(root)
+        args = batches.restart(direct, sequence.stop(root, "commit", direct, "commit"))
+        before = (root / "transfer.db").read_bytes()
+        for error in ("EIO", "ENOSPC"):
+            result = attempt(root, "retry", args, calls, (len(calls) - 1, error))
+            crash.require(b"outcome uncertain" in result.stderr, result.stderr)
+            crash.require(b"already-committed" not in result.stdout, result.stdout)
+        confirmed = attempt(root, "retry", args, calls, None)
+        crash.require(confirmed.stdout.endswith(b"already-committed\n"), confirmed.stdout)
+        crash.require(batches.compare(root, batches.reference(batches.START, retry.EDITS)) == before,
+                      "retry rewrote a committed image")
+    print("retry      1 call    EIO × 1   ENOSPC × 1")
+
+
 def main():
     if not shutil.which("strace"):
         raise SystemExit("Install strace with syscall injection support to run make fault-test.")
@@ -151,6 +173,7 @@ def main():
         print(f"{mode:8}  {len(sequence) - start:2} calls   " +
               "   ".join(f"{name} × {n}" for name, n in counts.items()))
     resize_faults()
+    lost_reply_faults()
     print("Both engines recovered identical files. A failed directory sync after commit kept the new balances.")
 
 

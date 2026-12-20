@@ -65,10 +65,13 @@ fn run() -> Check<()> {
     if args.len() == 2 && mode == "seed" {
         return std::io::stdout().write_all(&images::accounts(70, 30, 1)?).map_err(|_| "seed failed");
     }
-    if args.len() >= 4 && args[2] == "edit" && (mode == "commit" || mode == "rollback" || mode == "recover") {
+    if args.len() >= 4 && args[2] == "edit"
+        && (mode == "commit" || mode == "rollback" || mode == "recover" || mode == "retry") {
         let version = args[3].parse::<u32>().map_err(|_| "invalid change counter")?;
         let dir = File::open(".").map_err(|_| "cannot open directory")?;
-        if mode == "recover" { return recovery::edit(&dir, version, &args[4..]); }
+        if mode == "recover" || mode == "retry" {
+            return recovery::edit(&dir, version, &args[4..], mode == "retry");
+        }
         sidecars(false)?;
         let (db, _) = recovery::open(DB, true, 16384 * PAGE)?;
         checkpoint("ready")?;

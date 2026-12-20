@@ -6,6 +6,7 @@ import unittest
 
 import batches
 import crash
+import retry
 import sequence
 
 
@@ -127,3 +128,72 @@ class Restart(unittest.TestCase):
 
     def test_generated_history_from_image(self):
         self.assertEqual(sequence.run(1949, 64, from_file=True), sequence.run(1949, 64))
+
+    def test_same_database_different_outcomes(self):
+        self.assertEqual(retry.run(), [("Database sync", 0, 3, 3, 1), ("Journal deletion", 1, 0, 0, 1)])
+
+    def test_retry_survives_another_kill(self):
+        # The first attempt dies after writing everything. Kill its retry
+        # at every recovery and write boundary. A third try must settle it.
+        rows, edits = batches.resize(False)
+        base = self.setup_image("retry", rows)
+        direct = batches.edit(2, edits)
+        original = crash.fork(base, "original")
+        batches.complete(original, "commit", direct)
+        expected = batches.reference(rows, edits)
+        once = batches.compare(original, expected)
+        args = batches.restart(direct, sequence.stop(base, "commit", direct, "truncate"))
+        control = crash.fork(base, "control")
+        events = batches.complete(control, "retry", args)
+        self.assertIn("recovered", events)
+        self.assertIn("retry", events)
+        self.assertEqual(events[-1], "durable")
+        for cut in events:
+            with self.subTest(cut=cut):
+                folder = crash.fork(base, cut)
+                sequence.stop(folder, "retry", args, cut)
+                peer = crash.fork(folder, "sqlite")
+                committed = cut in ("commit", "durable")
+                batches.compare(peer, expected if committed else sorted(rows))
+                result = batches.complete(folder, "retry", args)
+                self.assertEqual(result[-1], "already-committed" if committed else "durable")
+                self.assertEqual(batches.compare(folder, expected), once)
+                result = batches.complete(folder, "retry", args)
+                self.assertEqual(result, ["recover-locked", "already-committed"])
+                self.assertEqual(batches.compare(folder, expected), once)
+
+    def test_retry_keeps_lock_across_undo(self):
+        direct = retry.seed(self.root)
+        args = batches.restart(direct, sequence.stop(self.root, "commit", direct, "synced"))
+        with crash.child(self.root, "retry", *args) as p:
+            for name in ("recover-locked", "verified", "undo-1", "undo-2", "undo-3",
+                         "undo-synced", "undo-delete", "recovered", "retry"):
+                crash.step(p, name)
+                if name in ("recovered", "retry"):
+                    other = batches.execute(self.root, "retry", args)
+                    self.assertEqual(other.returncode, 1)
+                    self.assertIn(b"database busy", other.stderr)
+                if name == "retry":
+                    crash.kill(p)
+                    break
+                crash.resume(p)
+        self.assertEqual(retry.read(self.root), [])
+        batches.complete(self.root, "retry", args)
+        self.assertEqual(retry.read(self.root), [("Touchdown confirmed.",)])
+
+    def test_retry_refuses_stale_or_changed_plan(self):
+        rows, edits = batches.resize(True)
+        folder = self.setup_image("stale", rows)
+        direct = batches.edit(2, edits)
+        args = batches.restart(direct, sequence.stop(folder, "commit", direct, "receipt"))
+        db = folder / "transfer.db"
+        for request, message in (([*args[:-1], "different"], b"ending receipt"),
+                                 (args, b"unexpected clean image")):
+            before = db.read_bytes()
+            result = batches.execute(folder, "retry", request)
+            self.assertEqual(result.returncode, 1)
+            self.assertIn(message, result.stderr)
+            self.assertEqual(db.read_bytes(), before)
+            self.assertFalse((folder / "transfer.db-journal").exists())
+            if request != args:
+                batches.complete(folder, "commit", batches.edit(2, [("delete", 1)]))

@@ -149,9 +149,10 @@ a different call trips or execution proceeds past the fault.
 | Transfer after fixture setup | 14 | 14 | 11 | 1 |
 | Recovery after database sync | 12 | 12 | 5 | 1 |
 | Truncate and extend during edits and undo | 11 | 11 | 8 | 0 |
+| Confirm a commit after losing the reply | 1 | 1 | 1 | 0 |
 
 On Linux with strace 6.13 and SQLite 3.53.1, the two engines recovered
-identical files in all 63 cases. This includes EIO during the directory
+identical files in all 65 cases. This includes EIO during the directory
 sync **after** unlink. The writer returned an error and the new balances
 were visible. A caller cannot safely infer rollback from a failed commit.
 
@@ -254,6 +255,30 @@ The controller must retain the receipt and edits. These checksums can
 detect accidental errors in trusted fixtures. They provide no authentication.
 Both states must fit a single index leaf. The released CLI and bindings
 stay read-only.
+
+## The lost reply
+
+`make retry-demo` inserts a single flight log and kills the writer before
+it can reply. The [two runs](../transactions/retry.py) leave byte-identical
+database files. Only one still has a journal. SQLite 3.53.1 opens one copy
+of each interrupted state. RattleSQL retries the request on another copy.
+
+| Kill after | SQLite finds | Pages restored | Pages rewritten | SQLite after retry |
+| --- | --- | ---: | ---: | --- |
+| Database sync | No entry | 3 | 3 | One entry |
+| Journal deletion | One entry | 0 | 0 | One entry |
+
+The retry holds one exclusive lock. If there is a journal it recovers the
+old state first. It checks the old file and intended edits against the
+receipt before reapplying them. If the new file already matches, it syncs
+the directory again and acknowledges the commit without rewriting the file.
+The harness injects EIO and ENOSPC on that sync. Both return an uncertain
+outcome. Another retry can confirm the commit.
+
+This works only with the matching receipt, expected counter and supported
+fixture. A later transaction advancing the counter makes the receipt stale.
+There is no persistent request history. The experiment cannot guarantee
+exactly-once delivery to an application.
 
 ## Kill SQLite instead
 

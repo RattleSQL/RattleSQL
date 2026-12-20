@@ -53,7 +53,7 @@ fn read_log(limit: usize) -> Check<Vec<u8>> {
 
 // The controller remembers the attempted edits and two checksums, never
 // the original rows. Match the old state before decoding or writing it.
-pub fn edit(dir: &File, version: u32, args: &[String]) -> Check<()> {
+pub fn edit(dir: &File, version: u32, args: &[String], retry: bool) -> Check<()> {
     if version == 0 || version == 4294967295 || args.len() < 2 { return Err("missing recovery receipt"); }
     let old = args[0].parse::<u64>().map_err(|_| "invalid starting receipt")?;
     let new = args[1].parse::<u64>().map_err(|_| "invalid ending receipt")?;
@@ -62,24 +62,38 @@ pub fn edit(dir: &File, version: u32, args: &[String]) -> Check<()> {
     crate::sidecars(true)?;
     checkpoint("recover-locked")?;
     let current = read_database(&db, 16384 * PAGE)?;
-    if !std::fs::exists(JOURNAL).map_err(|_| "cannot inspect journal")? {
+    let log = if std::fs::exists(JOURNAL).map_err(|_| "cannot inspect journal")? {
+        Some(read_log(PAGE + 16384 * (PAGE + 8))?)
+    } else {
         let actual = receipt::sum(&current)?;
         let generation = journal::word(&current, 24);
-        if (generation != version || actual != old) && (generation != version + 1 || actual != new) {
-            return Err("unexpected clean image");
+        if generation == version + 1 && actual == new {
+            if !retry { return checkpoint("clean"); }
+            // A prior attempt may have died after unlink but before the
+            // final directory sync. Do not report success until it sticks.
+            dir.sync_all().map_err(|_| "commit outcome uncertain")?;
+            return checkpoint("already-committed");
         }
-        return checkpoint("clean");
-    }
-    let bytes = read_log(PAGE + 16384 * (PAGE + 8))?;
-    let candidate = if bytes.is_empty() || bytes[0] == 0 {
-        current.clone()
-    } else {
-        journal::reconstruct(&current, &bytes)?
+        if generation != version || actual != old { return Err("unexpected clean image"); }
+        if !retry { return checkpoint("clean"); }
+        None
+    };
+    let candidate = match &log {
+        Some(bytes) if !bytes.is_empty() && bytes[0] != 0 => journal::reconstruct(&current, bytes)?,
+        _ => current.clone(),
     };
     if receipt::sum(&candidate)? != old { return Err("starting receipt mismatch"); }
     let plan = batch::from_image(&candidate, &args[2..], version)?;
     if receipt::sum(&plan.after)? != new { return Err("ending receipt mismatch"); }
-    restore(dir, &db, &plan, false, &current, &bytes)
+    if let Some(bytes) = log {
+        restore(dir, &db, &plan, false, &current, &bytes)?;
+    }
+    if !retry { return Ok(()); }
+    // Preserve the same exclusive lock across recovery and retry. Never
+    // submit a stale edit after another transaction has advanced the file.
+    if read_database(&db, plan.before.len())? != plan.before { return Err("retry image changed"); }
+    checkpoint("retry")?;
+    crate::persist(dir, &db, &plan, false)
 }
 
 fn restore(dir: &File, db: &File, plan: &Changes, sqlite: bool, current: &[u8], bytes: &[u8]) -> Check<()> {
