@@ -12,7 +12,7 @@ import sys
 from tempfile import TemporaryDirectory
 from zipfile import ZipFile, ZipInfo, ZIP_DEFLATED
 
-from package import ROOT, notices, shared_library
+from package import ROOT, license_files, shared_library
 
 VERSION = "0.0.dev1"
 TAG = "py3-none-linux_x86_64"
@@ -25,9 +25,7 @@ def entries():
     yield "rattlesql/librattlesql.so", shared_library()
     yield "rattlesql/rattlesql.h", (ROOT / "bindings/rattlesql.h").read_bytes()
     yield f"{DIST}/WHEEL", f"Wheel-Version: 1.0\nRoot-Is-Purelib: false\nTag: {TAG}\n".encode()
-    licenses = {"LICENSE": (ROOT / "LICENSE").read_bytes(),
-                "third_party/turso/LICENSE.md": (ROOT / "third_party/turso/LICENSE.md").read_bytes(),
-                **dict(notices())}
+    licenses = license_files()
     metadata = (f"Metadata-Version: 2.4\nName: rattlesql\nVersion: {VERSION}\n"
                 "Summary: Experimental read-only SQLite snapshot reader for Linux x86-64 with AVX2\n"
                 "Requires-Python: >=3.10\nProject-URL: Source, https://github.com/RattleSQL/RattleSQL\n")

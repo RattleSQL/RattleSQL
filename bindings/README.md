@@ -46,6 +46,14 @@ the extracted snapshot and checks the original files again. The same
 archive passed all five lookups on CPython 3.10–3.14 with Node 22.14 and
 24.22. A package with stale library bytes fails assembly.
 
+The build compares both headers, the Python and Node sources and all
+[license files](../tools/package.py) against the checkout. It checks
+x86-64 ELF headers, shared library dependencies and search paths.
+Neither native library requires a glibc symbol newer than 2.34 in the
+tested builds. The local tests ran on Debian 13 with glibc 2.41. The
+symbol check alone cannot establish compatibility with every older
+host. AVX2 is a [toolchain requirement](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/README.md).
+
 ## C and C++ kit
 
 Run `make bindings-kit` with C11 and C++17 compilers, binutils and

@@ -14,7 +14,7 @@ from urllib.request import urlopen
 import crash
 from fixture import (batch_cases, create, parameter_cases, overlapping_cases,
                      PARALLEL_SQL, REJECTED, FAILURES)
-from package import ROOT, notices, shared_library
+from package import ROOT, inspect_library, license_files, shared_library
 
 CACHE = ROOT / ".local/node"
 SOURCE = ROOT / "bindings/node"
@@ -103,9 +103,7 @@ def main():
         for name in ("index.js", "index.d.ts", "package.json", "README.md"):
             shutil.copyfile(SOURCE / name, package / name)
         (package / "librattlesql.so").write_bytes(shared_library())
-        shutil.copyfile(ROOT / "LICENSE", package / "LICENSE")
-        for name, data in [("third_party/turso/LICENSE.md", (ROOT / "third_party/turso/LICENSE.md").read_bytes()),
-                           *notices()]:
+        for name, data in license_files().items():
             target = package / name
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(data)
@@ -113,6 +111,7 @@ def main():
                         "-O2", "-pthread", "-shared", "-fPIC", "-I", ROOT / "bindings", "-I", base,
                         SOURCE / "bridge.c", "-L", package, "-lrattlesql", "-Wl,-rpath,$ORIGIN",
                         "-o", package / "bridge.node"], check=True)
+        inspect_library(package / "bridge.node", node=True)
         env = os.environ.copy()
         for name in ("NODE_PATH", "NODE_OPTIONS", "LD_LIBRARY_PATH"):
             env.pop(name, None)
@@ -142,7 +141,10 @@ def main():
             subprocess.run(["node", test], cwd=app, env=env, timeout=30, check=True)
         if args.corpus:
             public_data(app, env)
-        shutil.copyfile(archive, CACHE / archive.name)
+        with TemporaryDirectory(dir=CACHE) as staging:
+            copy = Path(staging) / archive.name
+            shutil.copyfile(archive, copy)
+            copy.replace(CACHE / archive.name)
         print((CACHE / archive.name).relative_to(ROOT))
 
 

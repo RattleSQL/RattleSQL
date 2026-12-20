@@ -9,7 +9,7 @@ import subprocess
 import tarfile
 from tempfile import TemporaryDirectory
 
-from package import ROOT, notices, shared_library, write_archive
+from package import ROOT, license_files, shared_library, write_archive
 
 VERSION = "0.0.0-dev.1"
 STEM = f"rattlesql-c-{VERSION}-linux-x86_64"
@@ -33,9 +33,7 @@ def build(archive):
              "lib/pkgconfig/rattlesql.pc": PC.encode(),
              "lookup.c": (src / "lookup.c").read_bytes(),
              "README.md": guide.encode(),
-             "LICENSE": (ROOT / "LICENSE").read_bytes(),
-             "third_party/turso/LICENSE.md": (ROOT / "third_party/turso/LICENSE.md").read_bytes(),
-             **dict(notices())}
+             **license_files()}
     write_archive(archive, STEM, files)
 
 

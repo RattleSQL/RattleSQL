@@ -14,8 +14,8 @@ from zipfile import ZipFile
 
 from c_kit import STEM as KIT
 from moons import create
-from package import ROOT, shared_library, write_archive
-from python_wheel import STEM as WHEEL, TAG
+from package import ROOT, license_files, shared_library, write_archive
+from python_wheel import DIST as METADATA, STEM as WHEEL, TAG
 
 DIST = ROOT / ".local/dist"
 EXAMPLES = ROOT / "examples"
@@ -44,6 +44,15 @@ def assemble(archive):
         header = (ROOT / "bindings/rattlesql.h").read_bytes()
         if not whl.read("rattlesql/rattlesql.h") == kit["include/rattlesql.h"] == header:
             raise ValueError("the packaged C headers differ")
+        if whl.read("rattlesql/__init__.py") != (ROOT / "bindings/rattlesql.py").read_bytes():
+            raise ValueError("stale Python module")
+        for name in ("index.js", "index.d.ts", "package.json"):
+            if tar.extractfile("package/" + name).read() != (ROOT / "bindings/node" / name).read_bytes():
+                raise ValueError(f"stale Node package file: {name}")
+        for name, data in license_files().items():
+            if (kit[name] != data or tar.extractfile("package/" + name).read() != data or
+                    whl.read(f"{METADATA}/licenses/{name}") != data):
+                raise ValueError(f"driver license or notice differs: {name}")
     path = archive.parent / "moons.db"
     create(path)
     guide = (EXAMPLES / "preview.md").read_text().replace("](../bindings/C.md)", "](c/README.md)")

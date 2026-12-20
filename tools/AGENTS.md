@@ -13,7 +13,8 @@
 - `indexes.py` must verify both roots and results. Specify a tie breaker when testing order.
   Keep [the access path comparison](../docs/indexes.md) current with changes to the fixture or planner.
 - `driver_preview.py` combines the three packages after building them. Compare the actual library
-  bytes and headers before testing outside the checkout. Require the manifest to verify after use.
+  bytes, headers, source modules and notices before testing outside the checkout. Require the
+  manifest to verify after use. Replace staged outputs only after each package passes its own checks.
   Keep the install commands in [the guide](../examples/preview.md) aligned with the smoke test.
 - `driver_indexes.py` measures actual path reads with strace. Keep schema and header in those totals
   and compare both the returned rows and the page sequence with `make bindings-indexes`.
@@ -34,7 +35,8 @@
 - `package.py` takes the checked executable and the pinned runtime's notices. Follow
   [release staging](../CONTRIBUTING.md) and test the extracted files before publishing.
 - `c_kit.py` uses the same deterministic archive writer as the CLI. Check the relocated example
-  with `make bindings-kit`. All three drivers use `shared_library()` to check loader flags and dependencies.
+  with `make bindings-kit`. Use `inspect_library` on both native libraries. Keep dependency names,
+  loader paths and the maximum required glibc symbol version aligned with the supported Linux builds.
 - `python_wheel.py` shares the pinned notice inventory. Keep wheels under .local/wheels/ and
   stage only after installation and removal in an isolated venv. Check `make bindings-wheel`.
   Preserve the platform tag and document CPU and glibc restrictions the tag cannot express.

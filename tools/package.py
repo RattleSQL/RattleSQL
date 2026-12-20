@@ -1,4 +1,4 @@
-"""Pack the checked binary with the notices from its pinned runtime."""
+"""Stage the checked CLI and share the runtime inventory with local driver builds."""
 import gzip
 from hashlib import sha256
 from io import BytesIO
@@ -35,11 +35,35 @@ def notices():
         yield "third_party/runtime/" + name, data
 
 
+def license_files():
+    return {"LICENSE": (ROOT / "LICENSE").read_bytes(),
+            "third_party/turso/LICENSE.md": (ROOT / "third_party/turso/LICENSE.md").read_bytes(),
+            **dict(notices())}
+
+
+def inspect_library(path, *, node=False):
+    """Check the dynamic loader contract. ELF headers alone cannot establish AVX2 compatibility."""
+    data = path.read_bytes()
+    # ELF64, little endian, ET_DYN, EM_X86_64.
+    if data[:6] != b"\x7fELF\x02\x01" or data[16:20] != b"\x03\x00\x3e\x00":
+        raise ValueError(f"{path.name} is not an x86-64 shared object")
+    info = subprocess.check_output(["readelf", "-dVW", path], text=True, env=dict(os.environ, LC_ALL="C"))
+    needed = set(re.findall(r"\(NEEDED\).*?\[([^\]]+)\]", info))
+    expected = {"libc.so.6", "librattlesql.so"} if node else {"libc.so.6"}
+    paths = re.findall(r"\((?:RUNPATH|RPATH)\).*?\[([^\]]*)\]", info)
+    if needed != expected or paths != (["$ORIGIN"] if node else []):
+        raise ValueError(f"{path.name} has unexpected dependencies or search paths: {needed}, {paths}")
+    if not node and not re.search(r"\(FLAGS_1\).*\bNODELETE\b", info):
+        raise ValueError("the Rattle library must remain loaded")
+    versions = re.findall(r"Name: GLIBC_(\S+)", info)
+    if not versions or any(not re.fullmatch(r"\d+(?:\.\d+)+", version)
+                           or tuple(map(int, version.split("."))) > (2, 34) for version in versions):
+        raise ValueError(f"{path.name} requires unsupported glibc symbols: {versions}")
+    return data
+
+
 def shared_library():
-    dynamic = subprocess.check_output(["readelf", "-dW", LIB], text=True)
-    if "NODELETE" not in dynamic or "libsqlite" in dynamic or "RUNPATH" in dynamic or "RPATH" in dynamic:
-        raise ValueError("unexpected shared library dependencies or lifetime")
-    return LIB.read_bytes()
+    return inspect_library(LIB)
 
 
 def write_archive(archive, stem, files, executables=()):
@@ -64,10 +88,7 @@ def package():
     source = f"https://github.com/RattleSQL/RattleSQL/blob/{tag}"
     guide = (ROOT / "docs/cli.md").read_text().replace("](../src/", f"]({source}/src/")
     guide = guide.replace("](varint.md)", f"]({source}/docs/varint.md)")
-    files = {"rattlesql": BINARY.read_bytes(), "LICENSE": (ROOT / "LICENSE").read_bytes(),
-             "README.md": guide.encode(),
-             "third_party/turso/LICENSE.md": (ROOT / "third_party/turso/LICENSE.md").read_bytes(),
-             **dict(notices())}
+    files = {"rattlesql": BINARY.read_bytes(), "README.md": guide.encode(), **license_files()}
     write_archive(archive, stem, files, {"rattlesql"})
     checksum = f"{sha256(archive.read_bytes()).hexdigest()}  {archive.name}\n"
     (dist / (archive.name + ".sha256")).write_text(checksum)

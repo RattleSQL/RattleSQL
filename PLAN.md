@@ -15,6 +15,8 @@ The C API accepts paths and complete byte images. Column names arrive before sca
 - `make bindings-preview` tests a single [offline bundle](bindings/README.md#offline-preview) with
   the demo snapshot. C, Python and Node ship the same library. Use `.local/dist/` for local artifacts.
   The extracted bundle passed five lookups on all ten CPython 3.10–3.14 and Node 22/24 pairs.
+  The build checks ELF dependencies, glibc symbol versions, headers, sources and notices.
+  A glibc 2.34 host remains untested. Do not infer hardware compatibility from ELF headers alone.
 - `make bindings-kit` builds a [C and C++ kit](bindings/README.md#c-and-c-kit) with pkg-config metadata.
   The extracted example loads its bundled shared library after relocation.
 - [Python cursors](bindings/README.md#python-cursors) buffer one result. Use `visit` for streaming.
@@ -42,9 +44,9 @@ Both drivers expose [error codes](bindings/README.md#diagnostics) from the v1 ca
 Four [Python threads](bindings/test_overlap.py) and [Node workers](bindings/node/overlap.js) exercise
 independent reads with synchronized callbacks. No shared cursors or live writers.
 
-**Next action.** Audit the preview's loader and platform requirements, notices and package contents.
-Check `tools/package.py` and the three archive builders against the documented glibc and CPU floor.
-Verify failed packaging leaves previously tested archives intact, then run `make bindings-preview`.
+**Next action.** Run an integrated rehearsal of the checked reader, crash experiments, installed
+packages and live examples. Compare public claims with the evidence, including read counts and recovery
+limits. Start with `make context verify mutation` and inspect the manual Reader workflow on main.
 
 ## Start from zero
 
