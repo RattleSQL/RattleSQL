@@ -10,6 +10,8 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
 - A prepared statement borrows its database. A callback borrows one row of typed cells. Do not retain
   slices beyond the callback or turn cancellation into success. Return traversal statistics to the caller.
   For new modules keep the crate split in [Bazel](../BUILD.bazel) and [the fast build](../tools/build) aligned.
+- Skip stored CHECK expressions only inside balanced parentheses. Respect quoted delimiters and comments.
+  Never skip a trailing clause that can change field layout, such as a generated column.
 - Parse placeholders as tokens, never by string replacement. Keep the signed limits and the exact bind
   count consistent across consumers. A quoted question mark is an identifier. Test [both cases](../tests/test_sql.py).
 - Read only trusted, closed UTF-8 rollback-mode snapshots. Sidecar checks cannot replace locking.

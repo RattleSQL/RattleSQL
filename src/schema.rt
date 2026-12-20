@@ -105,6 +105,45 @@ fn table_key(t: &mut Tokens<'_>, cols: &mut [Column], keys: &mut Vec<(usize, boo
     Ok(override_collation)
 }
 
+// A stored CHECK has no effect on record layout. Find its closing delimiter
+// without accepting its expression as part of the SELECT grammar.
+fn skip_check(t: &mut Tokens<'_>) -> Check<()> {
+    t.expect("(")?;
+    let s = t.rest.as_bytes();
+    let mut depth = 1usize;
+    let mut i = 0;
+    while i < s.len() {
+        let b = s[i];
+        i += 1;
+        if b == b'(' {
+            depth += 1;
+        } else if b == b')' {
+            depth -= 1;
+            if depth == 0 {
+                t.rest = &t.rest[i..];
+                return Ok(());
+            }
+        } else if b == b'\'' || b == b'"' || b == b'`' || b == b'[' {
+            let end = if b == b'[' { b']' } else { b };
+            loop {
+                if i == s.len() { return Err("unterminated quote in CHECK"); }
+                i += 1;
+                if s[i - 1] != end { continue; }
+                if end == b']' || i == s.len() || s[i] != end { break; }
+                i += 1;
+            }
+        } else if b == b'-' && i < s.len() && s[i] == b'-' {
+            while i < s.len() && s[i] != b'\n' { i += 1; }
+        } else if b == b'/' && i < s.len() && s[i] == b'*' {
+            i += 1;
+            while i + 1 < s.len() && !(s[i] == b'*' && s[i + 1] == b'/') { i += 1; }
+            if i + 1 >= s.len() { return Err("unterminated comment in CHECK"); }
+            i += 2;
+        }
+    }
+    Err("unclosed CHECK")
+}
+
 fn column(t: &mut Tokens<'_>, stored: usize, keys: &mut Vec<(usize, bool)>) -> Check<Column> {
     let name = t.name()?;
     let before_type = t.rest;
@@ -124,6 +163,8 @@ fn column(t: &mut Tokens<'_>, stored: usize, keys: &mut Vec<(usize, bool)>) -> C
             t.eat("autoincrement");
             alias = integer && !desc;
             keys.push((stored, desc));
+        } else if t.eat("check") {
+            skip_check(t)?;
         } else if t.eat("references") {
             references(t)?;
         } else if t.eat("collate") {
@@ -148,6 +189,8 @@ pub fn columns(ddl: &str) -> Check<Table> {
         if t.eat("constraint") { t.name()?; }
         if t.eat("primary") {
             override_collation = table_key(&mut t, &mut cols, &mut keys)?;
+        } else if t.eat("check") {
+            skip_check(&mut t)?;
         } else if t.eat("foreign") {
             t.expect("key")?;
             name_list(&mut t)?;

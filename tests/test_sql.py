@@ -37,6 +37,20 @@ class QueryTests(DatabaseCase):
         self.compare('SELECT a$5雪, B_2 FROM t WHERE a$5雪 = 47')
         self.cli("SELECT $5 FROM t", error=True)
 
+    def test_stored_checks_preserve_layout(self):
+        self.create("""CREATE TABLE t(id INTEGER PRIMARY KEY,
+            "a)" INTEGER NOT NULL CHECK("a)" >= 0 /* ) */),
+            value TEXT CONSTRAINT named CHECK (length(value) > 0),
+            CHECK ((value != 'x'')') AND ([a)] + 1 > 0 -- )
+            )));
+            CREATE UNIQUE INDEX by_rank ON t("a)");""",
+                    rows=[(8, 9, "snow"), (-1, 1, "雪")])
+        self.compare("SELECT * FROM t ORDER BY id",
+                     'SELECT "a)", id FROM t INDEXED BY by_rank WHERE "a)" BETWEEN 0 AND 9 ORDER BY "a)"')
+        self.cli('SELECT * FROM t WHERE "a)" >= 0', error=True)
+        self.create("CREATE TABLE t(a INTEGER CHECK(a > 0), b INT AS (a + 1))")
+        self.cli("SELECT * FROM t", error=True)
+
     def test_empty(self):
         self.create("CREATE TABLE t(x)")
         self.compare("SELECT * FROM t", "SELECT count(*) FROM t")

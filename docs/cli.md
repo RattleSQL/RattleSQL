@@ -119,8 +119,11 @@ scans, projections, counts, numeric filters and ordering by the leading
 primary key on main. There is no hidden rowid. Secondary seeks and explicit
 collation overrides in primary-key terms are unsupported on these tables.
 
+On main, the reader skips stored column and table `CHECK` expressions
+when reading a schema. It never evaluates those constraints.
+
 Unsupported SQL cases include views as query sources, generated
-columns, DEFAULT and CHECK clauses, expressions, joins, general filters and
+columns, DEFAULT clauses, query expressions, joins, general filters and
 general sorting. Use `--scan` for physical inspection of a rowid table whose
 DDL is unsupported. Neither scans nor queries constitute an integrity check.
 
