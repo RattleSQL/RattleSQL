@@ -86,6 +86,20 @@ impl Link {
                     let (low, high) = b.test.rowids();
                     scan.low = low;
                     scan.high = high;
+                    // The same rowid cursor can seed a join from a short
+                    // WHERE list. A later probe can narrow this input too.
+                    // The original filter still tests every returned row.
+                    if let Some(items) = b.test.points() {
+                        let mut keys = Vec::new();
+                        for value in items {
+                            match value {
+                                Value::Null => {}
+                                Value::Integer(n) => keys.push(Value::Integer(*n)),
+                                _ => return Err("invalid rowid seek key"),
+                            }
+                        }
+                        scan.test = crate::filter::Test::List(keys, false);
+                    }
                 }
             }
         }
@@ -287,17 +301,18 @@ impl Join {
                 Some(p) => Some(Progress { every: p.every, callback: &mut *p.callback }),
                 None => None,
             };
-            // A literal batch can seek distinct rowids on the right. Keep
-            // the original left rows to restore order, duplicates and misses.
+            // A short prefix can probe a physical right primary key.
+            // Deduplicate the reads only. The pairing pass still sees all
+            // left rows in order, including NULLs, duplicates and misses.
             let mut points = None;
-            if stats.root == 0 && rhs.is_none() {
+            if rhs.is_none() && left.rows.len() <= 64 {
                 if let Keys::Rowid(false, foreign) = step.keys {
                     let mut keys = Vec::new();
                     for row in &left.rows {
                         match row.fields.get(foreign) {
                             Some(Value::Integer(n)) => keys.push(Value::Integer(*n)),
                             Some(Value::Null) => {}
-                            _ => return Err("expected integer VALUES key"),
+                            _ => return Err("JOIN requires stored integer keys"),
                         }
                     }
                     points = Some(keys);

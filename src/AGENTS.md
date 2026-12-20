@@ -107,9 +107,11 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   `INDEXED BY` and the automatic choice with `make indexes`. See [the planner limits](../docs/indexes.md).
 - Only follow secondary rowids with the streaming table cursor when one key fixes their order.
   Cache the table path by parent slot. Count index and table visits separately while keeping one
-  repeated-page guard per key. For positive IN lists, deduplicate first. Reset the cursor and visited set
-  between keys, carry OFFSET, LIMIT and progress forward, and check each fetched record against the
-  specific key that led to it. Check misses and both directions in `make indexes bindings-test`.
+  repeated-page guard per key. For secondary IN lists, reset the cursor and visited set between keys.
+  Carry OFFSET, LIMIT and progress forward. Check each fetched record against its index key.
+  For sorted distinct rowids, keep one cursor and one visited set across hits and misses. A missing
+  indexed row is still corruption. Check both directions, adjacent gaps and aliased children in
+  `make verify indexes bindings-test scale`. Never reuse a cursor across distinct table aliases.
 - For grouped equality lookups, select hidden inputs before choosing a covering plan. Remap
   group keys, aggregate operands, separators and input order together. Keep the group pagination
   out of the index scan. Run `make catalogue` for the three access paths on Track.AlbumId.

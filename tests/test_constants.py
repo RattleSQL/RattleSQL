@@ -72,7 +72,7 @@ class ConstantTests(DatabaseCase):
                      "SELECT * FROM (VALUES (1),(NULL)) x LEFT JOIN (VALUES (1),(2)) y ON x.column1=y.column1 ORDER BY 1",
                      "WITH x AS (VALUES (1),(2)) SELECT count(*) FROM x CROSS JOIN t")
         # An equality seek can discard duplicate probes, never duplicate inputs.
-        for ids, expected, visits, decoded in (("(3),(3),(99),(NULL)", "[3]\n[3]\n[null]\n[null]\n", 2, 1),
+        for ids, expected, visits, decoded in (("(3),(3),(99),(NULL)", "[3]\n[3]\n[null]\n[null]\n", 1, 1),
                                                ("(NULL),(NULL)", "[null]\n[null]\n", 0, 0)):
             query = f"SELECT t.id FROM (VALUES {ids}) q LEFT JOIN t ON t.id=q.column1"
             proc = subprocess.run([BINARY, self.file, "--stats", query], text=True, capture_output=True, check=True)

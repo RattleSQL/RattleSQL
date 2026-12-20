@@ -15,9 +15,9 @@ The CLI, C library, Python and Node remain read-only. Keep the M8 ABI under test
 The pathless [writer](writer/README.md) and [SQL recovery demo](docs/transactions.md#one-query-two-answers)
 share a parser. Only disposable tests can persist a transaction.
 
-**Next action.** Follow sparse rowid references in `src/join.rt`. Track 1 currently decodes 623 records.
-Check each root, misses, repeated keys and cancellation. Retain the scan for dense inputs.
-Run `make verify bindings-test catalogue dialect` and measure on a larger table.
+**Next action.** Show how tracks share albums in the coverage demo. Measure each root for three track IDs
+in `tools/catalogue.py`. Try one album, two albums, three albums and a miss. Verify keyboard controls
+with `tools/webcheck.py` and both drivers with `make catalogue`.
 
 Run `make test matrix dialect` for reads. [The 358 reads](docs/dialect.md) compare one closed
 snapshot with SQLite. For new matches run `make dialect-record` and review the named changes.
@@ -174,6 +174,8 @@ languages and the acceptance details are working proposals.
   - [NULL ordering](docs/dialect.md#sorting-missing-credits) works in queries and ordered aggregate inputs.
   - [Four-table joins](docs/dialect.md#track-credits) and multi-key USING match 12 more pinned cases.
     Keep the candidate and copy limits across steps. Check progress stops at each root.
+  - [Sorted rowid probes](docs/measurements.md#a-million-rows) cut a 64-request batch from 96 visits to four.
+    Track 1, its album and artist need three decoded records. Run `make scale catalogue`.
   - Add a second SQL sample after these joins. Pin inputs before implementing more syntax and record refusals.
     Keep the 358 cases fixed. Add multi-table Chinook requests separately. Measure reads and memory.
 

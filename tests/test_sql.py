@@ -379,6 +379,23 @@ class QueryTests(DatabaseCase):
                       "k IN (1,3) ORDER BY k,id DESC"):
             self.cli("SELECT v FROM t INDEXED BY ix WHERE " + where, error=True)
 
+    def test_shared_rowid_path(self):
+        rng = random.Random(2026)
+        ids = [-2**63, *range(-300, 301, 2), 2**63-1]
+        for size in (512, 4096, 65536):
+            self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,s TEXT)", size, [(i, "x"*42) for i in ids])
+            for _ in range(12):
+                keys = [-2**63, -2**63 + 1, 2**63-2, 2**63-1] + [rng.randrange(-304, 305) for _ in range(58)]
+                base = " FROM t WHERE id IN (" + ",".join(map(str, keys)) + ",0,NULL)"
+                self.compare("SELECT count(*)" + base, "SELECT id,s" + base + " ORDER BY id DESC LIMIT 20 OFFSET 2",
+                             "SELECT id" + base + " ORDER BY id ASC")
+            for expr, decoded in (("id", 4), ("count(*)", 0)):
+                sql = f"SELECT {expr} FROM t WHERE id IN (-2,0,1,2,4,0,NULL)"
+                run = subprocess.run([BINARY, self.file, "--stats", sql], text=True, capture_output=True, check=True)
+                self.assertIn(f"records_decoded={decoded}", run.stderr.splitlines()[-1])
+                if size == 65536:
+                    self.assertIn("pages_visited=1 ", run.stderr.splitlines()[-1])
+
     def test_real_column_integer_boundaries(self):
         self.create("CREATE TABLE t(id INTEGER PRIMARY KEY, x REAL, n TEXT); CREATE INDEX ix ON t(x)", 512,
                     [(i, v, str(i)) for i, v in enumerate([None, -1.5, -1, 1.0, 1.25, 2**53, 2**53+1,

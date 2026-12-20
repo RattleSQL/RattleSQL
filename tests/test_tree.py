@@ -59,6 +59,17 @@ class TreeTests(DatabaseCase):
         self.file.write_bytes(data)
         self.assertIn("invalid cell", self.cli("--scan", "t", error=True))
 
+    def test_probes_share_the_repeated_page_guard(self):
+        self.create("CREATE TABLE t(x)", 512, [("abc"*20,) for _ in range(100)])
+        data = bytearray(self.file.read_bytes())
+        self.assertEqual(data[512], 5)
+        # Point the rightmost child at the leftmost child. COUNT avoids
+        # emitting partial output while probing two different slots.
+        off = int.from_bytes(data[524:526], "big")
+        data[520:524] = data[512+off:516+off]
+        self.file.write_bytes(data)
+        self.assertIn("repeated page", self.cli("SELECT count(*) FROM t WHERE rowid IN (1,100)", error=True))
+
     def test_overflow_chain_integrity(self):
         self.create("CREATE TABLE t(x)", 512, [(bytes(2000),)])
         source = self.file.read_bytes()

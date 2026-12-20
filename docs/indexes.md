@@ -110,12 +110,17 @@ visits. A forced scan takes 2,987. Asking for five rows after the first 150
 in descending order takes seven index and seven table visits. Only the
 five rows returned need a payload lookup.
 
-The reader sorts the keys, discards duplicates and skips NULL. Each probe
+The reader sorts the keys, discards duplicates and skips NULL. Each secondary probe
 gets a new traversal because different keys can lead back to the same page.
 The page counts include those repeat visits. LIMIT, OFFSET and progress
 callbacks span the whole list. Results stream in index order.
 
-On main, rowid lists can seek directly. For a secondary index, order by its
+Rowid lists use one cursor for the whole batch. The IDs move in one direction,
+so the path to a leaf stays valid until the next key changes a child slot.
+A miss between two keys leaves the path intact. [64 requests](measurements.md#a-million-rows)
+on a million rows take four visits when all 32 distinct IDs fall on two leaves.
+
+For a secondary index, order by its
 key with an optional rowid tie breaker in the same direction. A count or
 `INDEXED BY` can also use the index without ORDER BY. NOT IN, REAL list
 operands and compound conditions use a scan.

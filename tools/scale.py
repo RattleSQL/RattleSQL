@@ -16,6 +16,9 @@ CASES = [
     ("Gap", "SELECT id, label FROM events WHERE id = 800002"),
     ("Batch", f"SELECT w.column1,w.column2,e.label FROM (VALUES {REQUESTS}) w "
               "LEFT JOIN events e ON e.id=w.column2 ORDER BY w.column1"),
+    ("Three roots", "SELECT a.id,b.label,c.id FROM events a JOIN events b USING(id) "
+                    "LEFT JOIN events c ON c.id=b.id WHERE a.id IN (1,800001,800002,800003,1,1999999,NULL) "
+                    "ORDER BY a.id DESC"),
     ("Last ten", "SELECT id, label FROM events ORDER BY id DESC LIMIT 10"),
     ("Range", "SELECT id FROM events WHERE id BETWEEN 888000 AND 889999 ORDER BY id DESC"),
     ("Limit zero", "SELECT * FROM events LIMIT 0"),
@@ -46,20 +49,25 @@ def measure(path, case, expected):
     actual = [json.loads(row) for row in run.stdout.splitlines()]
     if actual != expected or any(list(map(type, a)) != list(map(type, b)) for a, b in zip(actual, expected)):
         raise ValueError(f"SQLite mismatch: {sql}")
-    _, table = run.stderr.splitlines()
-    stats = {k: int(v) for k, v in (s.split("=") for s in table.split())}
-    pages = stats["pages_visited"]
-    decoded = stats["records_decoded"]
-    if name == "Count":
+    _, *lines = run.stderr.splitlines()
+    roots = [{k: int(v) for k, v in (s.split("=") for s in line.split())} for line in lines]
+    if len(roots) != (3 if name == "Three roots" else 1) or any(r["root"] != 2 for r in roots):
+        raise ValueError(f"unexpected tree visits: {lines}")
+    pages = sum(r["pages_visited"] for r in roots)
+    decoded = sum(r["records_decoded"] for r in roots)
+    if name == "Three roots":
+        if len(expected) != 4 or any(r["records_decoded"] != 4 or r["pages_visited"] > 10 for r in roots):
+            raise ValueError(f"expected four lookups in each tree: {lines}")
+    elif name == "Count":
         if decoded != 0 or expected != [[1_000_000]] or pages + 1 != path.stat().st_size // 4096:
-            raise ValueError(f"bad full scan: {table}")
+            raise ValueError(f"bad full scan: {lines}")
     elif name == "Batch":
         if (len(expected), sum(row[2] is None for row in expected)) != (64, 32):
             raise ValueError("expected 32 missing requests in the batch")
-        if decoded != 16 or not 0 < pages <= 32 * 4:
-            raise ValueError(f"expected one probe per distinct key: {table}")
+        if decoded != 16 or not 0 < pages <= 6:
+            raise ValueError(f"expected one shared path for nearby keys: {lines}")
     elif decoded != len(expected) or pages > (100 if name == "Range" else 8):
-        raise ValueError(f"unexpected work: {name}, {table}")
+        raise ValueError(f"unexpected work: {name}, {lines}")
     print(f"{name:12} {len(expected):>9,} {pages:>12,} {decoded:>14,}", flush=True)
 
 

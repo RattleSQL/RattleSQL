@@ -129,7 +129,7 @@ NULL_ORDER = [
 BATCH = ("SELECT w.column1 AS position,w.column2 AS requested,t.Name "
          "FROM (VALUES (1,?),(2,?),(3,?),(4,?)) w LEFT JOIN Track t ON t.TrackId=w.column2")
 BATCHES = [
-    ("lookup", BATCH + " ORDER BY w.column1", [54, 2, 54, 9999], (4, 6, 2)),
+    ("lookup", BATCH + " ORDER BY w.column1", [54, 2, 54, 9999], (4, 3, 2)),
     ("scan", BATCH + " OR 0 ORDER BY w.column1", [54, 2, 54, 9999], (4, 58, 3503)),
 ]
 
@@ -195,7 +195,7 @@ NESTED = [
 
 MULTI_TABLE = [
     ("now playing", "SELECT t.Name AS track,a.Title AS album,r.Name AS artist FROM Track t "
-     "JOIN Album a USING(AlbumId) JOIN Artist r USING(ArtistId) WHERE t.TrackId=?", [1], (1, 9, 623)),
+     "JOIN Album a USING(AlbumId) JOIN Artist r USING(ArtistId) WHERE t.TrackId=?", [1], (1, 6, 3)),
     ("most tracks", "SELECT r.Name,count(t.TrackId) AS tracks FROM Artist r "
      "LEFT JOIN Album a USING(ArtistId) LEFT JOIN Track t USING(AlbumId) "
      "GROUP BY r.ArtistId,r.Name ORDER BY tracks DESC,r.ArtistId LIMIT ?", [5], (5, 65, 4125)),
@@ -205,7 +205,7 @@ MULTI_TABLE = [
      "JOIN Track t USING(TrackId) JOIN Album a USING(AlbumId) JOIN Artist r USING(ArtistId) "
      "WHERE p.PlaylistId=? ORDER BY t.TrackId LIMIT ?", [5, 5], (5, 89, 12840)),
     ("missing track credit", "SELECT t.Name AS track,a.Title AS album,r.Name AS artist FROM Track t "
-     "JOIN Album a USING(AlbumId) JOIN Artist r USING(ArtistId) WHERE t.TrackId=?", [-1], (0, 9, 622)),
+     "JOIN Album a USING(AlbumId) JOIN Artist r USING(ArtistId) WHERE t.TrackId=?", [-1], (0, 2, 0)),
 ]
 
 
@@ -281,7 +281,7 @@ COLUMN_FILTERS = [
     ("customer pairs", "SELECT count(*) AS pairs FROM Customer a JOIN Customer b ON a.Country=b.Country "
      "WHERE a.CustomerId<b.CustomerId", [], (1, 6, 118)),
     ("remote managers", "SELECT e.FirstName,m.FirstName FROM Employee e JOIN Employee m ON e.ReportsTo=m.EmployeeId "
-     "WHERE e.City<>m.City ORDER BY e.EmployeeId", [], (4, 2, 16)),
+     "WHERE e.City<>m.City ORDER BY e.EmployeeId", [], (4, 2, 11)),
 ]
 
 

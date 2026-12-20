@@ -70,11 +70,15 @@ on Chinook with SQLite 3.53.1 as the reference. Visits exclude schema pages.
 
 | Request | Rows | Page visits | Records decoded |
 |---|---:|---:|---:|
-| Track 1, album and artist | 1 | 9 | 623 |
-| Track −1, missing | 0 | 9 | 622 |
+| Track 1, album and artist | 1 | 6 | 3 |
+| Track −1, missing | 0 | 2 | 0 |
 | Top five artists by track count | 5 | 65 | 4,125 |
 | Count artists without tracks | 1 | 65 | 4,125 |
 | First five credits in playlist 5 | 5 | 89 | 12,840 |
+
+[The first version](https://github.com/RattleSQL/RattleSQL/commit/d257958) of the track lookup
+decoded 623 records. Looking up the matching album and artist by ID reduces that to three.
+A missing track skips both other trees. The two artist reports still use full scans.
 
 ## Music catalogue
 
@@ -102,7 +106,7 @@ The [walkthrough](music.md) compares time and peak memory through Python and Typ
 | Find the first eight artists starting with A | 8 | 3 | 275 |
 | List the tracks on album 1 | 10 | 4 | 20 |
 | Count tracks and sum durations for the first ten albums | 10 | 58 | 3,503 |
-| Find the artist for album 1 | 1 | 5 | 276 |
+| Find the artist for album 1 | 1 | 4 | 2 |
 | List the first eight tracks in playlist 1 | 8 | 82 | 12,218 |
 | Rank artists by album count | 10 | 7 | 622 |
 
@@ -301,13 +305,13 @@ track from a repeated request.
 
 | Join condition | Data page visits | Records decoded |
 | --- | ---: | ---: |
-| `t.TrackId = w.column2` | 6 | 2 |
+| `t.TrackId = w.column2` | 3 | 2 |
 | `t.TrackId = w.column2 OR 0` | 58 | 3,503 |
 
 The first plan looks up each distinct integer once, including the miss.
 The second uses an equivalent condition that prevents the rowid shortcut.
 The [check](../tools/catalogue.py) compares both with SQLite through the
-CLI, Python and installed Node. Page visits include repeated root visits.
+CLI, Python and installed Node. Tracks 54 and 2 share a leaf. A second leaf covers the miss.
 
 ### Sorting missing credits
 

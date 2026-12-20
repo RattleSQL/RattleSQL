@@ -33,7 +33,7 @@ The CLI has no Python or SQLite runtime dependency.
 | `make workloads` | Check [issues and airport searches](docs/dialect.md#issue-tracking-and-airport-searches) in all three readers |
 | `make dialect` | Compare [358 read queries](docs/dialect.md) with SQLite and check every previous match |
 | `make corpus` | Fetch pinned Chinook and OurAirports data and [compare every table](docs/corpus.md) |
-| `make scale` | Create a million-row file and check six queries against SQLite |
+| `make scale` | Create a million-row file and check eight queries against SQLite |
 | `make reverse-demo` | Kill SQLite between cache flushes and recover with RattleSQL using Linux libsqlite3.so.0 |
 | `make crash-demo` | Kill a [transfer](docs/transactions.md) at 12 checkpoints and let SQLite recover |
 | `make crash-replay` | Capture 18 cases and [reopen them offline](docs/transactions.md#replay-offline) with Python |

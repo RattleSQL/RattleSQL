@@ -55,9 +55,32 @@ class JoinTests(DatabaseCase):
         self.assertEqual(run.stdout, '["absent",null,9]\n')
         self.assertEqual(run.stderr.splitlines()[1:], [
             "root=3 pages_visited=1 records_decoded=1",
-            "root=2 pages_visited=1 records_decoded=5",
-            "root=3 pages_visited=1 records_decoded=7",
+            "root=2 pages_visited=1 records_decoded=0",
+            "root=3 pages_visited=1 records_decoded=1",
         ])
+
+    def test_sparse_join(self):
+        # Reuse the same right key, ask for a gap, and then cross a
+        # missing key on the way to another primary key.
+        self.create("""CREATE TABLE t(id INTEGER PRIMARY KEY, ref INTEGER, label TEXT);
+                       WITH RECURSIVE s(x) AS (VALUES(1) UNION ALL SELECT x+1 FROM s WHERE x<5000)
+                       INSERT INTO t SELECT x*2,
+                         CASE x WHEN 1 THEN NULL WHEN 2 THEN 3 ELSE 10000 END,
+                         printf('%08d',x) FROM s;""", 512)
+        base = ("SELECT a.id,b.label,c.id FROM t a LEFT JOIN t b ON b.id=a.ref "
+                "LEFT JOIN t c ON c.id=b.ref")
+        for extra in ("", " AND a.id<c.id", " AND c.label='unknown'"):
+            for clause in ("WHERE a.id<=10", "WHERE a.id IN (2,4,6,6,8,10,NULL)", "WHERE a.id=3"):
+                sql = f"{base}{extra} {clause} ORDER BY a.id"
+                self.compare(sql)
+                run = subprocess.run([BINARY, self.file, "--stats", sql], text=True, capture_output=True, check=True)
+                counters = [tuple(int(item.split("=")[1]) for item in line.split()[1:])
+                            for line in run.stderr.splitlines()[1:]]
+                self.assertEqual([d for _, d in counters], [0, 0, 0] if clause.endswith("=3") else [5, 1, 1])
+                self.assertLessEqual(sum(p for p, _ in counters), 12)
+        # An equality below OR cannot justify dropping the other candidates.
+        self.compare("SELECT a.id,b.id FROM t a LEFT JOIN t b ON b.id=a.ref OR b.id=4 "
+                     "WHERE a.id IN (2,4,6,8) ORDER BY a.id,b.id")
 
     def test_join_chain_boundaries(self):
         for sql in ("SELECT * FROM a JOIN b ON a.id=c.k JOIN b c ON c.id=b.id",

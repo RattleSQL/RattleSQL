@@ -513,8 +513,11 @@ GROUP BY a.ArtistId ORDER BY a.ArtistId;
 ```
 
 The [join](../src/join.rt) buffers each input before pairing rows. It can
-apply one local filter early and seek a rowid bound. Otherwise it scans each
-table. A rowid join searches the primary side for each integer reference.
+apply one local filter early, including a rowid range or IN list.
+When at most 64 rows reach an equality on a right table’s primary rowid,
+the reader looks up the distinct IDs on one [shared path](indexes.md#looking-up-several-keys).
+An empty key list skips the tree. For larger inputs the reader scans
+the primary side once and searches the buffered rows for each reference.
 For a left primary key with multiple right references, the outer join
 sorts those references by key and merges them with the left rows.
 With two non-unique keys, the reader sorts positions on the right and

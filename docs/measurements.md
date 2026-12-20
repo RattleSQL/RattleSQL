@@ -62,14 +62,15 @@ physical disk measurement is implied.
 odd-numbered keys, a text label and 80 bytes of BLOB data per row. It needs
 about 103 MB of temporary disk space. The following run used the checked
 executable, SQLite 3.53.1, and 4,096-byte pages. The database occupied
-102,666,240 bytes. All seven result sets matched SQLite.
+102,666,240 bytes. All eight result sets matched SQLite.
 
 | Query | Results | Table pages | Records decoded |
 | --- | ---: | ---: | ---: |
 | Count all rows | 1 | 25,064 | 0 |
 | Find id 800001 | 1 | 3 | 1 |
 | Find missing id 800002 | 0 | 3 | 0 |
-| [Batch of 64 requests](cli.md#inline-rows-on-main) | 64 | 96 | 16 |
+| [Batch of 64 requests](cli.md#inline-rows-on-main) | 64 | 4 | 16 |
+| Four IDs through three aliases of events | 4 | 21 | 12 |
 | Last ten by id | 10 | 3 | 10 |
 | Between 888000 and 889999, descending | 1,000 | 28 | 1,000 |
 | Limit zero | 0 | 0 | 0 |
@@ -78,10 +79,16 @@ executable, SQLite 3.53.1, and 4,096-byte pages. The database occupied
 This path does not decode record bodies or follow overflow pages. The table
 counts above come from `--stats` and exclude the separate schema scan.
 The batch asks for IDs 800001 through 800032 twice in shuffled order.
-Only the odd keys exist. Each of the 32 distinct keys takes three page
-visits, including misses and repeated visits to the root. The reader
-decodes 16 rows, then restores all 64 request positions with a LEFT JOIN.
+Only the odd keys exist. [Earlier](https://github.com/RattleSQL/RattleSQL/commit/d257958),
+32 distinct probes visited 96 pages including repeats. Sorted probes now
+share a path. One root, one interior page and two leaves cover the entire batch.
+The reader decodes 16 rows, then restores all 64 positions with a LEFT JOIN.
 The 32 missing labels are NULL.
+
+The three-way join asks for IDs 1, 800001, 800002, 800003 and 1999999,
+a repeated 1 and NULL. The first table supplies four hits. Each of the
+next two lookups decodes just those four records. All three aliases have
+independent cursors, even though they read the same tree.
 
 Single-table scans stream. The reader retains the schema, current
 traversal path, a set of visited page numbers and the current record.

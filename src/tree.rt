@@ -100,7 +100,8 @@ impl Scan<'_, '_> {
             // The whole predicate is in the index. OFFSET needs no table read.
             if self.skip != 0 { self.skip -= 1; return Ok(()); }
             let before = self.visited;
-            let row = self.seek(root, *id)?;
+            let i = self.locate(root, *id)?.ok_or("missing indexed row")?;
+            let row = self.read_here(i, *id)?;
             self.table_visits += self.visited - before;
             if !b.accepts(&row)? { return Err("index key mismatch"); }
             self.stopped = matches!(emit(row)?, Flow::Done);
@@ -130,9 +131,17 @@ impl Scan<'_, '_> {
         Ok(())
     }
 
-    // Equal index keys give strictly ordered rowids. Retain the current
-    // root-to-leaf path. Once we leave a child we can never return to it.
-    fn seek(&mut self, root: u32, id: i64) -> Check<Row> {
+    fn read_here(&mut self, i: usize, id: i64) -> Check<Row> {
+        let leaf = self.path.pop().ok_or("missing table leaf")?;
+        let row = leaf.read(self, i, id, id)?;
+        self.path.push(leaf);
+        Ok(row)
+    }
+
+    // Both an equality run in a secondary index and a sorted rowid
+    // batch move monotonically. Keep only the current root-to-leaf path.
+    // A missing ID is legitimate in a batch but invalid in an index.
+    fn locate(&mut self, root: u32, id: i64) -> Check<Option<usize>> {
         let mut depth = 0;
         let mut n = root;
         loop {
@@ -144,11 +153,12 @@ impl Scan<'_, '_> {
             let page = &self.path[depth];
             let i = lower_bound(&page.bytes, page.slots, page.cells, page.inner, id)?;
             if !page.inner {
-                if i == page.cells { return Err("missing indexed row"); }
-                let leaf = self.path.pop().ok_or("missing table leaf")?;
-                let row = leaf.read(self, i, id, id)?;
-                self.path.push(leaf);
-                return Ok(row);
+                if i == page.cells { return Ok(None); }
+                let cell = cell_at(&page.bytes, page.slots, page.cells, i)?;
+                let mut at = 0;
+                varint(cell, &mut at)?;
+                let actual = varint(cell, &mut at)? as i64;
+                return Ok(if actual == id { Some(i) } else { None });
             }
             n = page.child(i)?;
             depth += 1;
@@ -372,7 +382,7 @@ pub fn scan_until<'a, F: FnMut(Row) -> Check<Flow>>(
     if let Some(p) = &progress {
         if p.every == 0 { return Err("expected a positive progress interval"); }
     }
-    if bounds.secondary() || (bounds.table() && bounds.filter.is_none()) {
+    if bounds.secondary() {
         if let Some(items) = bounds.test.points() {
             return points(db, root, bounds, items, progress, prior, &mut emit);
         }
@@ -380,7 +390,37 @@ pub fn scan_until<'a, F: FnMut(Row) -> Check<Flow>>(
     Ok(single(db, root, bounds, progress, prior, &mut emit)?.0)
 }
 
-// IN can seek a series of disjoint equality intervals. A new key can
+// Probe each requested rowid once. Unlike an index-key list, one
+// traversal can share all visited pages and a single repeated-page guard.
+fn rowids<F: FnMut(Row) -> Check<Flow>>(s: &mut Scan<'_, '_>, root: u32, items: &[Value],
+                                         emit: &mut F) -> Check<()> {
+    let mut ids = Vec::new();
+    for item in items {
+        match item {
+            Value::Integer(n) => {
+                if *n >= s.bounds.low && *n <= s.bounds.high { ids.push(*n); }
+            }
+            Value::Null => {}
+            _ => return Err("invalid rowid seek key"),
+        }
+    }
+    ids.sort_unstable();
+    ids.dedup();
+    if s.bounds.desc { ids.reverse(); }
+    for id in ids {
+        if s.finished() { break; }
+        let Some(i) = s.locate(root, id)? else { continue; };
+        if s.bounds.count_only && s.bounds.program.is_empty() {
+            s.matched += 1;
+        } else {
+            let row = s.read_here(i, id)?;
+            s.accept(row, emit)?;
+        }
+    }
+    Ok(())
+}
+
+// Secondary IN seeks disjoint equality intervals. A new key can
 // restart on a page seen by the previous probe, including the same table
 // leaf. Give each traversal a fresh cursor and visited set. Carry only the
 // remaining pagination, progress interval and accumulated work across keys.
@@ -399,7 +439,7 @@ fn points<F: FnMut(Row) -> Check<Flow>>(db: &Snapshot, root: u32, b: &Bounds, it
     probe.access = match b.access {
         Access::Lookup(table) => Access::Lookup(table),
         Access::Covering => Access::Covering,
-        _ => Access::Table,
+        _ => return Err("expected secondary index"),
     };
     probe.selected = b.selected.to_vec();
     probe.desc = b.desc;
@@ -413,10 +453,7 @@ fn points<F: FnMut(Row) -> Check<Flow>>(db: &Snapshot, root: u32, b: &Bounds, it
     for i in order {
         if probe.limit == 0 { break; }
         probe.test = match &items[i] {
-            Value::Integer(n) => {
-                if b.table() { probe.low = *n; probe.high = *n; }
-                Test::Span(*n, *n)
-            }
+            Value::Integer(n) => Test::Span(*n, *n),
             Value::Text(s) => Test::Bytes(Value::Text(s.to_string())),
             Value::Blob(bytes) => Test::Bytes(Value::Blob(bytes.to_vec())),
             _ => return Err("invalid IN seek key"),
@@ -448,7 +485,9 @@ fn single<'a, F: FnMut(Row) -> Check<Flow>>(
                        decoded: 0, previous: None, skip: bounds.offset, path: Vec::new(), table_visits: 0 };
     if bounds.limit != 0 && bounds.low <= bounds.high {
         if !bounds.table() { crate::index::visit(&mut s, root, 0, emit)?; }
-        else { visit(&mut s, root, 0, emit)?; }
+        else if let Some(items) = bounds.test.points().filter(|_| bounds.filter.is_none()) {
+            rowids(&mut s, root, items, emit)?;
+        } else { visit(&mut s, root, 0, emit)?; }
     }
     let second = if let Access::Lookup(table) = bounds.access {
         // Each emitted row required exactly one full table record.
