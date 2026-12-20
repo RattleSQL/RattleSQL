@@ -48,8 +48,9 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   Use `wire::index_payload` on both levels. Keep WITHOUT ROWID records in primary-key-first order
   for `--index`. Remap SQL projections, filter positions and REAL affinity together. Never infer a hidden
   rowid on a WITHOUT ROWID table. Check [index cases](../tests/test_index.py) and `make corpus`.
-- For covering seeks compare numeric storage classes before converting any integer bounds. Use both
-  interval endpoints across interior pages. Retain explicit index rejection and compare `NOT INDEXED`,
+- Only turn strict inequalities into adjacent integers for physical rowids. Ordinary INTEGER columns may
+  contain fractions or text. Retain REAL affinity on covering projections, even for IS NOT NULL.
+  Use both interval endpoints across interior pages. Retain explicit index rejection and compare `NOT INDEXED`,
   `INDEXED BY` and the automatic choice with `make indexes`. See [the planner limits](../docs/indexes.md).
 - Results stream on stdout. Use `output::send` to propagate write failures. Diagnostics and per-tree stats
   belong on stderr. A late error can follow rows. Check [the CLI contract](../docs/cli.md) when changing output.

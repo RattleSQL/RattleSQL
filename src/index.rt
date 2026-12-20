@@ -51,13 +51,13 @@ impl<'a> Page<'a> {
         let local = wire::index_payload(scan.usable(), len);
         if local > cell.len() { return Err("short index cell"); }
         let b = scan.bounds;
-        if let Some(pos) = index_position(&cell[..local], len, b.low, b.high, &b.exact)? {
+        if let Some(pos) = index_position(&cell[..local], len, &b.test)? {
             return Ok(pos);
         }
         // Only the same storage class with matching local bytes reaches here.
         let row = payload(scan, cell, len, 0)?;
         let [key, Value::Integer(id)] = &row.fields[..] else { return Err("invalid covering entry"); };
-        let (_, wanted) = byte_key(b.exact.as_ref().ok_or("missing byte key")?)?;
+        let (_, wanted) = byte_key(b.test.bytes().ok_or("missing byte key")?)?;
         let (_, stored) = byte_key(key)?;
         let pos = if stored < wanted { -1 } else if stored > wanted { 1 } else { 0 };
         spills.insert(slot, (pos, *id));
@@ -69,7 +69,7 @@ impl<'a> Page<'a> {
             if pos != 0 { return Err("index key outside search interval"); }
             // BINARY equality established identical bytes. Reuse the search
             // key for output rather than visiting an overflow chain twice.
-            let key = match &scan.bounds.exact {
+            let key = match scan.bounds.test.bytes() {
                 Some(Value::Text(s)) => Value::Text(s.to_string()),
                 Some(Value::Blob(bytes)) => Value::Blob(bytes.to_vec()),
                 _ => return Err("missing byte key"),

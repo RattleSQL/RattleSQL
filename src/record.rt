@@ -1,5 +1,6 @@
 // SQLite file format §2.1. Serial types describe a separate packed body.
 use crate::Check;
+use crate::filter::Test;
 use crate::format::varint;
 
 pub enum Value {
@@ -177,8 +178,7 @@ fn prefix_position(prefix: &[u8], size: usize, wanted: &[u8]) -> Option<i8> {
 
 // Two serial tags and any numeric key fit on the B-tree page. A byte
 // key may require an overflow read after comparing its local prefix.
-pub fn index_position(local: &[u8], len: usize, low: i64, high: i64,
-                      exact: &Option<Value>) -> Check<Option<i8>> {
+pub fn index_position(local: &[u8], len: usize, test: &Test) -> Check<Option<i8>> {
     let mut at = 0;
     let header = varint(local, &mut at)? as usize;
     if header > local.len() || header <= at { return Err("invalid index header"); }
@@ -191,14 +191,16 @@ pub fn index_position(local: &[u8], len: usize, low: i64, high: i64,
     if header > len || n > len - header || width(last)? != len - header - n {
         return Err("invalid index entry width");
     }
-    if let Some(key) = exact {
+    if let Some(key) = test.bytes() {
         if first < 12 { return Ok(Some(-1)); }
         let (blob, wanted) = byte_key(key)?;
         if blob != (first % 2 == 0) { return Ok(Some(if blob { -1 } else { 1 })); }
         let available = n.min(local.len() - header);
         return Ok(prefix_position(&local[header..header + available], n, wanted));
     }
-    if first >= 12 { return Ok(Some(1)); } // TEXT and BLOB sort after all numbers.
+    // For numeric and NULL predicates every text or BLOB sorts after
+    // numbers. Its body can stay on overflow pages during the probe.
+    if first >= 12 { return Ok(Some(test.classify(&Value::Blob(Vec::new())))); }
     if n > local.len() - header { return Err("short numeric index field"); }
-    Ok(Some(position(&decode(first, &local[header..header + n])?, low, high)))
+    Ok(Some(test.classify(&decode(first, &local[header..header + n])?)))
 }

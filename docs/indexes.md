@@ -30,6 +30,8 @@ SQLite 3.53.1. All three RattleSQL paths produce the same multiset as SQLite.
 | Predicate on category | Matches | Forced scan pages | Index pages | Full records decoded by index |
 | --- | ---: | ---: | ---: | ---: |
 | `= 42` | 124 | 2,987 | 4 | 124 |
+| `> 1021` | 248 | 2,987 | 3 | 248 |
+| `IS NULL` | 4,519 | 2,987 | 12 | 4,519 |
 | `= 2048` | 0 | 2,987 | 3 | 0 |
 | `BETWEEN 17 AND 23` | 866 | 2,987 | 5 | 866 |
 | Count that range | 866 | 2,987 | 5 | 0 |
@@ -40,6 +42,21 @@ records to evaluate the predicate. Counters exclude the schema. A probe
 can examine a leading key without materializing a complete record. Leaf
 and interior entries count once each. Page visits are logical work.
 They cannot predict cold-disk latency.
+
+## Getting the next page
+
+These queries return the same 20 IDs on the same fixture. The first starts
+at the beginning of the table and visits 2,736 table pages. The second
+starts from the last ID on the previous page and visits three.
+
+```sql
+SELECT id FROM events ORDER BY id LIMIT 20 OFFSET 120000;
+SELECT id FROM events WHERE id > 120000 ORDER BY id LIMIT 20;
+```
+
+The first query decodes 120,020 records, the second 20. Here IDs start
+at one and have no gaps. In an application, pass the last ID you actually
+received. It can differ from the number of rows you've seen.
 
 ## Text and BLOB parameters
 
@@ -70,12 +87,13 @@ and header. The reader delivered no aggregate row.
 
 ## When the planner can choose this path
 
-* One column declared INTEGER or without a declared type, one signed
-  integer equality or inclusive range and an explicit single-column
-  ascending index. No partial predicate, expressions or extra columns.
-  The grammar accepts an explicit BINARY collation or the inherited
-  collation. Collations apply to text. Only numbers can match these
-  integer bounds. NULLs precede numeric values. TEXT and BLOB follow them.
+* Use a single-column ascending index without a partial predicate or expression.
+  Equality, one-sided bounds and BETWEEN accept signed integers on an
+  INTEGER or untyped column. `!=` and `<>` require a scan. NULLs sort before
+  numbers and never satisfy a numeric comparison. TEXT and BLOB sort after
+  numbers, so they can match `>` and `>=`. The planner requires BINARY
+  collation for key ordering when text can match. `IS NULL` and `IS NOT NULL`
+  also support seeks on other declared types.
 * The [drivers](../bindings/README.md#parameters) also accept text or BLOB
   equality on a TEXT, BLOB or untyped column. Both the column and the
   single-column ascending index must use BINARY collation. Storage classes

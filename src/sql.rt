@@ -1,5 +1,6 @@
 // Intentionally small grammar. Reject unknown syntax before reading any rows.
 use crate::Check;
+use crate::filter::Test;
 use crate::record::{Cell, Row, Value};
 use crate::tree::{Access, Bounds};
 use crate::schema::{Table, columns};
@@ -155,6 +156,60 @@ fn integer(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) -> Prepare
     }
 }
 
+fn predicate(t: &mut Tokens<'_>, table: &Table, visible: &str, params: &[Cell<'_>],
+             next: &mut usize) -> Prepared<(usize, Test, bool)> {
+    let key = key_slot(t, table, visible, &[])?;
+    let cols = &table.cols;
+    let numeric = key == cols.len() || cols[key].filterable;
+    if t.eat("is") {
+        let negated = t.eat("not");
+        t.expect("null")?;
+        return Ok((key, if negated { Test::Present } else { Test::Missing }, !negated));
+    }
+    if t.eat("isnull") { return Ok((key, Test::Missing, true)); }
+    if t.eat("notnull") { return Ok((key, Test::Present, false)); }
+    if t.eat("not") {
+        t.expect("null")?;
+        return Ok((key, Test::Present, false));
+    }
+    if t.eat("between") {
+        if !numeric { return Err(PrepareError::Sql("expected a rowid or INTEGER column")); }
+        let lo = integer(t, params, next)?;
+        t.expect("and")?;
+        let hi = integer(t, params, next)?;
+        return Ok((key, Test::Span(lo, hi), false));
+    }
+    let op = t.next()?;
+    let equality = op == "=" || op == "==";
+    if !equality && !matches!(op, ">" | ">=" | "<" | "<=" | "!=" | "<>") {
+        return Err(PrepareError::Sql("expected a comparison operator"));
+    }
+    let before = *next;
+    let value = if t.eat("null") { Value::Null } else { operand(t, params, next)? };
+    let test = match value {
+        Value::Integer(n) => {
+            if !numeric {
+                return Err(operand_error(before, *next, "expected a rowid or INTEGER column"));
+            }
+            match op {
+                ">" | ">=" => Test::Above(n, op == ">="),
+                "<" | "<=" => Test::Below(n, op == "<="),
+                "!=" | "<>" => Test::Different(n),
+                _ => Test::Span(n, n),
+            }
+        }
+        Value::Null => Test::Span(1, 0),
+        Value::Text(_) | Value::Blob(_) => {
+            if !equality || key == cols.len() || !cols[key].byte_equality {
+                return Err(operand_error(before, *next, "expected TEXT, BLOB or untyped column with BINARY collation"));
+            }
+            Test::Bytes(value)
+        }
+        Value::Real(_) => return Err(PrepareError::Bind("REAL parameters are unsupported")),
+    };
+    Ok((key, test, equality))
+}
+
 pub struct Plan {
     pub root: u32,
     pub bounds: Bounds,
@@ -253,41 +308,19 @@ pub fn parse(schema: &[Row], query: &str, params: &[Cell<'_>]) -> Prepared<Plan>
     bounds.count_only = count;
     let mut equality = false;
     if t.eat("where") {
-        let key = key_slot(&mut t, &table, visible, &[])?;
-        let numeric = key == cols.len() || cols[key].filterable;
-        if key != cols.len() { bounds.filter = Some(key); }
-        if t.eat("between") {
-            if !numeric { return Err(PrepareError::Sql("expected a rowid or INTEGER column")); }
-            bounds.low = integer(&mut t, params, &mut next)?;
-            t.expect("and")?;
-            bounds.high = integer(&mut t, params, &mut next)?;
+        let (key, test, fixed) = predicate(&mut t, &table, visible, params, &mut next)?;
+        equality = fixed;
+        if key == cols.len() {
+            let (low, high) = test.rowids();
+            bounds.low = low;
+            bounds.high = high;
         } else {
-            t.expect("=")?;
-            equality = true;
-            let before = next;
-            let value = operand(&mut t, params, &mut next)?;
-            match value {
-                Value::Integer(n) => {
-                    if !numeric {
-                        return Err(operand_error(before, next, "expected a rowid or INTEGER column"));
-                    }
-                    bounds.low = n;
-                    bounds.high = n;
-                }
-                Value::Null => {
-                    // SQL equality with NULL is unknown for every row, including NULLs.
-                    bounds.low = 1;
-                    bounds.high = 0;
-                }
-                Value::Text(_) | Value::Blob(_) => {
-                    if key == cols.len() || !cols[key].byte_equality {
-                        return Err(PrepareError::Bind("expected TEXT, BLOB or untyped column with BINARY collation"));
-                    }
-                    bounds.exact = Some(value);
-                }
-                Value::Real(_) => return Err(PrepareError::Bind("REAL parameters are unsupported")),
+            bounds.filter = Some(key);
+            if let Test::Span(lo, hi) = &test {
+                if lo > hi { bounds.low = 1; bounds.high = 0; }
             }
         }
+        bounds.test = test;
     }
     let mut order = None;
     if t.eat("order") {
@@ -352,7 +385,11 @@ pub fn parse(schema: &[Row], query: &str, params: &[Cell<'_>]) -> Prepared<Plan>
     // A covering index contains the filtered field followed by the true
     // rowid. Re-map projections only when every output slot is available.
     if let Some(key) = bounds.filter {
-        let mut covered = !matches!(hint, Some(Indexed::NotIndexed))
+        // Open numeric bounds can include stored TEXT. A BINARY index cannot
+        // promise the order of a column declared with another collation.
+        let text_order = order == Some(key) && matches!(bounds.test, Test::Above(_, _) | Test::Present);
+        let mut covered = (!text_order || cols[key].binary)
+                       && bounds.test.seekable() && !matches!(hint, Some(Indexed::NotIndexed))
                        && (order.is_none() || order == Some(key)
                                         || (equality && order == Some(cols.len())));
         for &slot in &slots {
@@ -364,7 +401,7 @@ pub fn parse(schema: &[Row], query: &str, params: &[Cell<'_>]) -> Prepared<Plan>
                 bounds.access = Access::Covering;
                 bounds.filter = Some(0);
                 for slot in &mut slots { *slot = if *slot == key { 0 } else { 1 }; }
-                real = vec![false, false];
+                real = vec![cols[key].real, false];
             }
         }
     }

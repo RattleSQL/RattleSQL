@@ -1,6 +1,7 @@
 #![dialect(Rust)]
 
 mod format;
+mod filter;
 mod pager;
 mod record;
 mod tree;

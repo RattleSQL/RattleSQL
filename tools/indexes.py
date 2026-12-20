@@ -11,6 +11,8 @@ from matrix import BINARY
 ROWS = 131_072
 CASES = [
     ("Hit", "category, id", "= 42"),
+    ("Open", "category, id", "> 1021"),
+    ("Nulls", "id", "IS NULL"),
     ("Miss", "category, id", "= 2048"),
     ("Range", "category, id", "BETWEEN 17 AND 23"),
     ("Count", "count(*)", "BETWEEN 17 AND 23"),
@@ -34,10 +36,12 @@ def fixture(path):
                 for name, cols, condition in CASES]
 
 
-def measure(path, sql, expected, root):
+def measure(path, sql, expected, root, ordered=False):
     proc = subprocess.run([BINARY, path, "--stats", sql], text=True, capture_output=True,
                           check=True, timeout=30)
-    actual = sorted(tuple(json.loads(line)) for line in proc.stdout.splitlines())
+    actual = [tuple(json.loads(line)) for line in proc.stdout.splitlines()]
+    if not ordered:
+        actual.sort()
     if actual != expected:
         raise ValueError(f"result mismatch for {sql}")
     schema, tree = proc.stderr.splitlines()
@@ -51,7 +55,12 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as temp:
         path = Path(temp) / "events.db"
         cases = fixture(path)
+        offset = "SELECT id FROM events ORDER BY id LIMIT 20 OFFSET 120000"
+        after = "SELECT id FROM events WHERE id > 120000 ORDER BY id LIMIT 20"
         with closing(sqlite3.connect(path)) as db:
+            page = db.execute(offset).fetchall()
+            if page != db.execute(after).fetchall() or len(page) != 20:
+                raise ValueError("pagination fixture changed")
             roots = dict(db.execute("SELECT name, rootpage FROM sqlite_schema"))
         print(f"SQLite {sqlite3.sqlite_version} • {ROWS:,} rows • {path.stat().st_size:,} file bytes")
         print("Operation    Matches   Scan pages  Index pages   Scan decodes  Index decodes")
@@ -64,3 +73,10 @@ if __name__ == "__main__":
                 raise ValueError(f"{name} unexpected work: {scan}, {seek}, {auto}")
             matches = answer[0][0] if count else len(answer)
             print(f"{name:10} {matches:>9,} {scan[0]:>12,} {seek[0]:>12,} {scan[1]:>14,} {seek[1]:>14,}")
+        print("Same 20 rows starting at id 120001")
+        skip = measure(path, offset, page, roots["events"], ordered=True)
+        keyset = measure(path, after, page, roots["events"], ordered=True)
+        if keyset[0] >= skip[0] or keyset[1] != len(page):
+            raise ValueError(f"keyset failed to skip earlier leaves: {keyset} vs {skip}")
+        for name, (pages, decoded) in (("OFFSET", skip), ("Keyset", keyset)):
+            print(f"{name:10} {pages:>6,} table pages {decoded:>9,} records decoded")

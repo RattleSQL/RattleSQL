@@ -19,13 +19,35 @@
     "where": {
       "queries": 103,
       "matches": {
-        "where-clause-eq": 4
+        "where-clause-eq": 4,
+        "where-clause-isnull": 18,
+        "where-clause-notnull": 32,
+        "where-clause-ne": 46,
+        "where-clause-gt": 53,
+        "where-clause-gte": 60,
+        "where-clause-lt": 67,
+        "where-clause-lte": 74,
+        "where-id-index-seek-regression-test": 401,
+        "where-id-index-seek-regression-test-2": 425,
+        "where-age-index-seek-regression-test": 433,
+        "where-age-index-seek-regression-test-2": 459,
+        "where-age-index-seek-regression-test-3": 466,
+        "where-binary-one-operand-null-eq": 548,
+        "where-binary-one-operand-null-gt": 568,
+        "where-binary-one-operand-null-lt": 588,
+        "where-binary-one-operand-null-gte": 608,
+        "where-binary-one-operand-null-lte": 628,
+        "where-binary-one-operand-null-ne": 648,
+        "where-null-comparison-index-seek-regression-test": 829
       }
     },
     "orderby": {
       "queries": 29,
       "matches": {
-        "rowid_or_integer_pk_desc": 194
+        "rowid_or_integer_pk_desc": 194,
+        "orderby_desc_with_filter_id_lt": 249,
+        "orderby_desc_with_filter_id_le": 260,
+        "orderby_desc_regression_verify_order": 279
       }
     },
     "offset": {

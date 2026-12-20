@@ -1,0 +1,76 @@
+// A single ordered key interval can drive a B-tree seek. Use the same
+// comparison for table rows, index separators and index leaves.
+use crate::record::{Value, position};
+
+pub enum Test {
+    Span(i64, i64),
+    Above(i64, bool), // endpoint, inclusive
+    Below(i64, bool),
+    Missing,
+    Present,
+    Bytes(Value),
+    Different(i64), // two intervals, requires a scan
+}
+
+impl Test {
+    pub fn bytes(&self) -> Option<&Value> {
+        if let Test::Bytes(value) = self { Some(value) } else { None }
+    }
+
+    pub fn seekable(&self) -> bool {
+        !matches!(self, Test::Different(_))
+    }
+
+    // Only rowids are discrete. Moving an endpoint by one on an ordinary
+    // INTEGER column would incorrectly discard fractional and mixed values.
+    pub fn rowids(&self) -> (i64, i64) {
+        match self {
+            Test::Span(a, b) => (*a, *b),
+            Test::Above(n, true) => (*n, i64::MAX),
+            Test::Below(n, true) => (i64::MIN, *n),
+            Test::Above(n, false) => {
+                if *n == i64::MAX { (1, 0) } else { (*n + 1, i64::MAX) }
+            }
+            Test::Below(n, false) => {
+                if *n == i64::MIN { (1, 0) } else { (i64::MIN, *n - 1) }
+            }
+            Test::Missing => (1, 0),
+            _ => (i64::MIN, i64::MAX),
+        }
+    }
+
+    pub fn accepts(&self, value: &Value) -> bool {
+        if let Test::Bytes(wanted) = self {
+            return match (value, wanted) {
+                (Value::Text(a), Value::Text(b)) => a.as_str() == b.as_str(),
+                (Value::Blob(a), Value::Blob(b)) => a.as_slice() == b.as_slice(),
+                _ => false,
+            };
+        }
+        if let Test::Different(n) = self {
+            return !matches!(value, Value::Null) && position(value, *n, *n) != 0;
+        }
+        self.classify(value) == 0
+    }
+
+    // Below, inside or above a contiguous non-byte interval. NULL sorts
+    // first but never satisfies an ordinary comparison, including < n.
+    pub fn classify(&self, value: &Value) -> i8 {
+        if matches!(value, Value::Null) {
+            return if matches!(self, Test::Missing) { 0 } else { -1 };
+        }
+        match self {
+            Test::Span(a, b) => position(value, *a, *b),
+            Test::Above(n, inclusive) => {
+                let side = position(value, *n, *n);
+                if side < 0 || (side == 0 && !*inclusive) { -1 } else { 0 }
+            }
+            Test::Below(n, inclusive) => {
+                let side = position(value, *n, *n);
+                if side > 0 || (side == 0 && !*inclusive) { 1 } else { 0 }
+            }
+            Test::Present => 0,
+            _ => 1,
+        }
+    }
+}

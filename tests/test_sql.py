@@ -11,7 +11,8 @@ class QueryTests(DatabaseCase):
         try:
             for sql in statements:
                 with self.subTest(sql=sql):
-                    expected = [list(r) for r in db.execute(sql)]
+                    expected = [[{"hex": x.hex()} if isinstance(x, bytes) else x for x in r]
+                                for r in db.execute(sql)]
                     actual = [json.loads(r) for r in self.cli(sql).splitlines()]
                     self.assertEqual(actual, expected)
         finally:
@@ -47,9 +48,16 @@ class QueryTests(DatabaseCase):
                     rows=[(8, 9, "snow"), (-1, 1, "雪")])
         self.compare("SELECT * FROM t ORDER BY id",
                      'SELECT "a)", id FROM t INDEXED BY by_rank WHERE "a)" BETWEEN 0 AND 9 ORDER BY "a)"')
-        self.cli('SELECT * FROM t WHERE "a)" >= 0', error=True)
+        self.compare('SELECT * FROM t WHERE "a)" >= 0')
         self.create("CREATE TABLE t(a INTEGER CHECK(a > 0), b INT AS (a + 1))")
         self.cli("SELECT * FROM t", error=True)
+
+    def test_covering_null_filter_preserves_real_affinity(self):
+        self.create("CREATE TABLE t(k REAL); CREATE INDEX ix ON t(k);",
+                    rows=[(None,), (1.0,), (1.25,)])
+        sql = "SELECT k FROM t INDEXED BY ix WHERE k IS NOT NULL ORDER BY k"
+        self.compare(sql)
+        self.assertIs(type(json.loads(self.cli(sql).splitlines()[0])[0]), float)
 
     def test_empty(self):
         self.create("CREATE TABLE t(x)")
@@ -211,3 +219,48 @@ class QueryTests(DatabaseCase):
         self.compare('SELECT z.*, Z.x AS name FROM t z ORDER BY z.id',
                      'SELECT a.x AS column_name FROM t AS a WHERE a.id=3')
         self.cli('SELECT a.rowid FROM t AS a', error=True)
+
+    def test_rowid_comparisons(self):
+        lo, hi = -(2**63), 2**63 - 1
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY, value TEXT)", 512,
+                    [(i, str(i)) for i in [lo, *range(-100, 100), 2**53+1, hi]])
+        for op in ("<", "<=", ">", ">=", "==", "!=", "<>"):
+            for bound in (lo, -1, 2**53, hi):
+                self.compare(f"SELECT id FROM t WHERE rowid {op} {bound} ORDER BY id DESC LIMIT 7",
+                             f"SELECT count(1) FROM t WHERE id {op} {bound}")
+        self.compare("SELECT * FROM t WHERE id IS NULL", "SELECT count(*) FROM t WHERE id IS NOT NULL",
+                     "SELECT id FROM t WHERE id < NULL", "SELECT count(*) FROM t WHERE id<>NULL")
+        self.assertEqual(self.cli("SELECT id FROM t WHERE id>? ORDER BY id LIMIT ?", "98", "2"),
+                         "[99]\n[9007199254740993]\n")
+        for predicate in ("id > = 1", "id < > 2", "id IS 1", "id IS NOT", "id ! 3", "id > 9223372036854775808"):
+            self.cli("SELECT id FROM t WHERE " + predicate, error=True)
+
+    def test_open_bounds_and_nulls(self):
+        # One-sided ranges include fractional values and storage classes beyond integers.
+        values = [None, -(2**63), -1.5, 0, 0.25, 1.5, 2**53, 2**53+1, 2**63-1,
+                  float(2**63), -1e24, "hello", b"\x10", b"x"*1800]
+        rows = [(i, v, str(i)) for i, v in enumerate(values * 16)]
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY, k INTEGER, label TEXT); CREATE INDEX ix ON t(k)",
+                    size=512, rows=rows)
+        for predicate in ("IS NULL", "IS NOT NULL", "ISNULL", "NOTNULL", "< 1", "<= -1", "> 0", ">= 2",
+                          "> 9223372036854775807", "< -9223372036854775808", ">= 9007199254740993", "< NULL"):
+            self.compare(f"SELECT id FROM t NOT INDEXED WHERE k {predicate} ORDER BY id",
+                         f"SELECT k, id FROM t INDEXED BY ix WHERE k {predicate} ORDER BY k,id",
+                         f"SELECT id FROM t WHERE k {predicate} ORDER BY k DESC, id DESC LIMIT 9 OFFSET 2",
+                         f"SELECT count(1) FROM t INDEXED BY ix WHERE k {predicate}")
+        self.compare("SELECT id FROM t WHERE k != 0 ORDER BY id",
+                     "SELECT count(1) FROM t WHERE k <> 1", "SELECT label FROM t WHERE k IS NULL ORDER BY id")
+
+    def test_null_filter_without_rowid(self):
+        self.create("CREATE TABLE t(v TEXT, k INTEGER PRIMARY KEY) WITHOUT ROWID", rows=[(None, 1), ("ok", 4)])
+        self.compare("SELECT k FROM t WHERE v IS NULL", "SELECT k FROM t WHERE v NOT NULL",
+                     "SELECT count(*) FROM t WHERE k>2", "SELECT count(*) FROM t WHERE k<>4")
+
+    def test_mixed_range_does_not_change_text_order(self):
+        self.create("""CREATE TABLE t(id INTEGER PRIMARY KEY, k INTEGER COLLATE NOCASE);
+                       CREATE INDEX ix ON t(k COLLATE BINARY);""",
+                    rows=[(1, "Z"), (2, "a"), (3, None)])
+        for pred in ("k > 0", "k IS NOT NULL"):
+            self.compare(f"SELECT k FROM t WHERE {pred} ORDER BY id")
+            for hint in ("", "INDEXED BY ix"):
+                self.cli(f"SELECT k FROM t {hint} WHERE {pred} ORDER BY k", error=True)
