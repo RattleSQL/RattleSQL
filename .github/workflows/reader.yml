@@ -41,6 +41,15 @@ jobs:
       - name: Kill the checked writer and let SQLite recover
         if: github.event_name == 'workflow_dispatch'
         run: make crash-counterexample
+      - name: Install the local Node package and compare path and image queries
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          RATTLESQL_BIN: bazel-bin/rattlesql
+          RATTLESQL_TX: bazel-bin/transactions/transactions
+        run: |
+          node --version
+          npm --version
+          make bindings-node-corpus
       - name: Inject failed Linux file operations
         if: github.event_name == 'workflow_dispatch'
         run: |

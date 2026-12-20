@@ -29,9 +29,9 @@ Keep `make crash-counterexample fault-test power-test` working when touching sha
 [Driver measurements](docs/measurements.md#streaming-through-the-drivers) compare batched queries with callbacks.
 Streaming remains row-by-row so cancellation can stop before reading the next page.
 
-**Next action.** Include the installed Node package and its SQLite comparisons in manual Reader CI.
-Use `make bindings-node-corpus` with the checked reader and transaction executable, then inspect the run.
-Next, check the shared byte range arithmetic for typed input and test upgrading the two local packages.
+**Next action.** Check the shared byte range arithmetic for typed input. State acceptance and
+the exact end offset in `wire/src/lib.rt`. Keep the adapter unproved and reject bad lengths before slicing.
+Run `make proof-wire verify mutation bindings-test`, then test upgrading the two local packages.
 
 ## Start from zero
 

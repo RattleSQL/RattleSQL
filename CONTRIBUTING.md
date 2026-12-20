@@ -95,9 +95,10 @@ review the mathematical statement separately from the implementation. Run
 `make verify mutation` after changes to the wire library. The regular GitHub
 Actions job runs the fast build, SQLite comparisons and Bazel dependency checks. Manually launching
 the Reader workflow on GitHub also requests the full proof checks and
-compares the checked binary and separate unproved C/Python library with the public corpus.
-It also tests the Python wheel offline and checks the isolated writer against SQLite and the checked reader,
-then repeats the crash suite with checked executables and replays both crash counterexamples.
+compares the checked binary and experimental Python and Node readers with the public corpus.
+It tests the C interface, installs the local Python wheel and npm package offline, and checks the
+isolated writer against SQLite and the checked reader. It also repeats the crash suite with checked
+executables and replays both crash counterexamples.
 
 ## Reusing Turso
 
