@@ -169,4 +169,4 @@ footer span { margin-right: auto; }
   .choices button { padding: .5rem .72rem; font-size: .9rem; }
   .actions { flex-wrap: wrap; }
 }
-#reads a { font: 600 1rem Space, sans-serif; }
+#reads a, #run > a { font: 600 1rem Space, sans-serif; }

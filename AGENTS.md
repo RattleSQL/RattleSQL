@@ -35,6 +35,14 @@ Apply this review on every change without waiting for someone to request documen
 - Before handing off, review the diff against the guides, run `make context`, and report what passed and
   what remains unverified. No rule changed is a valid outcome. Avoid edits that merely acknowledge a review.
 
+## Public writing
+
+The README and website are for someone deciding whether to try the engine. Start with what it does,
+a command or a concrete example. State limitations near the claim. Keep build history, internal milestones,
+proof diagnostics and contributor instructions in their own documents. Link to evidence instead of copying
+each new result into the introduction. When adding a feature, cut stale or redundant text in the same pass.
+Prefer ordinary language. Read the page aloud and remove any sentence that could describe any other project.
+
 ## Where to work
 
 - [Engine](src/AGENTS.md) owns the CLI, file reader and SQL. [Wire](wire/AGENTS.md) owns pure contracts.

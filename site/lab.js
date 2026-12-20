@@ -12,10 +12,10 @@
     const index = bit ? 8 : (broken ? 1 : 2);
     el('proof').classList.toggle('faulty', broken);
     controls.forEach(b => b.setAttribute('aria-pressed', String(b.dataset.case === scenario)));
-    el('case-title').textContent = bit ? 'The row that never existed' : 'Right value, wrong next read';
+    el('case-title').textContent = bit ? 'A false match' : 'A misplaced cursor';
     el('explain').textContent = bit
-      ? 'SQLite stored just one row, Titan with id −1. Ask for −129. The correct answer is an empty result.'
-      : 'Three bytes encode two integers, 128 and 42. Imagine a test that checks only the first one. Would it catch this bug?';
+      ? 'This file contains one row. Titan’s ID is −1, so a query for −129 should return nothing.'
+      : 'These bytes encode 128 and 42. The first read should leave the cursor at the start of 42.';
     el('workload').textContent = bit ? 'SELECT id, name FROM moons\nWHERE id = -129' : 'Read 1    81 00  →  128\nRead 2    2a     →   42';
     el('fault').textContent = broken ? '↶  Restore decoder' : bit ? 'Mask byte nine  →' : 'Move back one byte  →';
     el('byte-label').textContent = bit ? 'Signed rowid' : 'Next read';
@@ -41,9 +41,9 @@
       el('result').textContent = '[128, ' + bytes[index] + ']';
     }
     el('reason').textContent = bit
-      ? (broken ? 'One lost bit invents a match. Rattle rejects this change at ninth.decode.'
+      ? (broken ? 'Dropping the high bit changes −1 to −129. The query now returns Titan.'
                 : 'The ninth byte contributes all eight bits. The key stays −1.')
-      : (broken ? '128 still passes. The next read returns 0 instead of 42. Rattle rejects this at first.decode.'
+      : (broken ? 'The first read still returns 128. The next one starts a byte early and returns 0.'
                 : 'The cursor advances past 00. The next read starts at 2A, which is 42.');
   }
 

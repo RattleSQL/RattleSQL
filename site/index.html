@@ -3,14 +3,14 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>RattleSQL — Rebuilding SQLite from scratch in Rattle</title>
-  <meta name="description" content="An independent effort to build an embedded SQL database with machine-checked correctness guarantees. Try the read-only SQLite engine written in Rattle.">
+  <title>RattleSQL — Rebuilding SQLite in Rattle</title>
+  <meta name="description" content="Query SQLite files with a read-only engine written in Rattle. Try two decoder bugs and trace how a query reads a file.">
   <meta name="theme-color" content="#000621">
   <link rel="canonical" href="https://rattlesql.dev/">
   <meta property="og:url" content="https://rattlesql.dev/">
   <meta property="og:type" content="website">
   <meta property="og:title" content="RattleSQL">
-  <meta property="og:description" content="Rebuilding SQLite from scratch in Rattle, Anthropic’s language for formal verification.">
+  <meta property="og:description" content="Rebuilding SQLite in Rattle, Anthropic’s language for formal verification.">
   <meta property="og:image" content="https://rattlesql.dev/social.jpg">
   <meta property="og:image:alt" content="RattleSQL. A stack of database disks with Saturn’s rings and a small orange moon.">
   <meta name="twitter:card" content="summary_large_image">
@@ -31,11 +31,11 @@
   <main>
     <section class="hero wrap">
       <div>
-        <h1>Rebuilding SQLite<br>from scratch<span>.</span></h1>
-        <p>RattleSQL is written in <a href="https://github.com/anthropics/rattle">Rattle</a>, Anthropic’s language for formal verification. Today it reads SQLite files. We’re building toward an embedded database with verified storage, recoverable writes and language drivers.</p>
+        <h1>Rebuilding SQLite<br>in Rattle<span>.</span></h1>
+        <p>RattleSQL is an experimental, read-only engine for SQLite files. It runs simple <code>SELECT</code> queries and uses <a href="https://github.com/anthropics/rattle">Rattle</a> to check how it decodes variable-length integers.</p>
         <div class="actions">
           <a class="button" href="#proof">Break the decoder</a>
-          <a href="https://github.com/RattleSQL/RattleSQL/releases/tag/v0.1.0">Get v0.1.0 <span aria-hidden="true">↗</span></a>
+          <a href="https://github.com/RattleSQL/RattleSQL/releases/tag/v0.1.0">Linux v0.1.0 <span aria-hidden="true">↗</span></a>
         </div>
       </div>
       <img class="planet" src="saturn.webp" width="1080" height="1080" fetchpriority="high" alt="A stack of database disks forms Saturn, with Titan in orbit.">
@@ -44,10 +44,10 @@
     <section class="paper" id="demo">
       <div class="wrap spread">
         <div>
-          <p class="label">01 / Inside a SQLite file</p>
+          <p class="label">Inside a SQLite file</p>
           <h2>Where did Titan’s ID go?</h2>
-          <p>SQLite writes a table of moons and closes the file. RattleSQL reads it without calling SQLite. Switch between the stored record and the SQL result for Titan.</p>
-          <p>The <code>id</code> column is an <code>INTEGER PRIMARY KEY</code>. SQLite stores the key separately as the rowid, leaving a <code>null</code> in the record. RattleSQL reads the schema to put it back.</p>
+          <p>Titan’s ID is 128. In the stored record, its <code>id</code> field is null.</p>
+          <p>SQLite stores an <code>INTEGER PRIMARY KEY</code> separately as the rowid. Switch to the SQL result to see RattleSQL put it back.</p>
         </div>
         <fieldset>
           <legend>Output from the moons demo</legend>
@@ -69,7 +69,8 @@
         </fieldset>
         <div id="run">
           <h3>Run it locally</h3>
-          <p><a href="https://github.com/RattleSQL/RattleSQL/releases/tag/v0.1.0">Download the CLI</a> for x86-64 Linux with AVX2, or build the demo from source. Use only <a href="https://github.com/RattleSQL/RattleSQL/blob/v0.1.0/docs/cli.md">closed snapshots</a>. The reader is experimental.</p>
+          <p>The demo creates a temporary database. For your own data, use a <a href="https://github.com/RattleSQL/RattleSQL/blob/v0.1.0/docs/cli.md#make-a-snapshot">closed snapshot</a>.</p>
+          <a href="https://github.com/RattleSQL/RattleSQL/blob/main/CONTRIBUTING.md#development-loop">Linux build requirements <span aria-hidden="true">↗</span></a>
         </div>
         <pre class="install"><code>git clone https://github.com/RattleSQL/RattleSQL
 cd RattleSQL
@@ -78,17 +79,17 @@ make demo</code></pre>
     </section>
 
     <section id="proof" class="wrap lab" aria-labelledby="lab-title">
-      <p class="label">02 / Counterexample lab</p>
+      <p class="label">SQLite varints</p>
       <h2 id="lab-title">Break the decoder<span>.</span></h2>
-      <p class="lead">SQLite packs integers into one to nine bytes. Try two changes that Rattle rejected. See what happens when we run the broken readers anyway.</p>
+      <p class="lead">SQLite packs a rowid into one to nine bytes. Here are two decoder bugs caught by the Rattle checker.</p>
       <div class="lab-modes" aria-label="Choose a counterexample" role="group">
-        <button type="button" data-case="bit" aria-pressed="true">01 &nbsp; Drop a bit</button>
-        <button type="button" data-case="cursor" aria-pressed="false">02 &nbsp; Miss a byte</button>
+        <button type="button" data-case="bit" aria-pressed="true">Drop a bit</button>
+        <button type="button" data-case="cursor" aria-pressed="false">Misplace the cursor</button>
       </div>
       <div class="bench">
         <div class="story">
-          <h3 id="case-title">The row that never existed</h3>
-          <p id="explain">SQLite stored just one row, Titan with id −1. Ask for −129. The correct answer is an empty result.</p>
+          <h3 id="case-title">A false match</h3>
+          <p id="explain">This file contains one row. Titan’s ID is −1, so a query for −129 should return nothing.</p>
           <pre id="workload">SELECT id, name FROM moons
 WHERE id = -129</pre>
           <button type="button" id="fault">Mask byte nine <span aria-hidden="true">→</span></button>
@@ -106,18 +107,18 @@ WHERE id = -129</pre>
         </div>
       </div>
       <div class="lab-bottom">
-        <p>Interactive replay of <code>make counterexample</code>. The browser illustrates the two runs. The local command checks the contracts and runs the actual executables.</p>
-        <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/varint.md">See the proof and run it <span aria-hidden="true">↗</span></a>
+        <p>This is a browser replay. Run <code>make counterexample</code> to check the proof and try both faulty builds.</p>
+        <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/varint.md">Read the proof <span aria-hidden="true">↗</span></a>
       </div>
     </section>
     <script src="lab.js" defer></script>
     <section class="paper" id="reads" aria-labelledby="reads-title">
       <div class="spread wrap">
         <div>
-          <p class="label">03 / File reads · On main after v0.1</p>
+          <p class="label">File reads · Development build</p>
           <h2 id="reads-title">Skip a 4 MiB BLOB.</h2>
-          <p>One row holds a title, a large BLOB and a final text field. Pick a column to see how much of the file RattleSQL reads.</p>
-          <p>The title fits on the first table page. The last field requires a trip through the overflow chain. Each step costs a four-byte link.</p>
+          <p>A title and a short text field sit on either side of a 4 MiB BLOB. Select a field to see how many bytes the query reads.</p>
+          <p>The title fits on the first page. To reach the last field, RattleSQL reads just the four-byte link on each intermediate page.</p>
           <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/measurements.md#skipping-a-4-mib-blob">Reproduce the trace <span aria-hidden="true">↗</span></a>
         </div>
         <div class="trace">
@@ -141,7 +142,7 @@ WHERE id = -129</pre>
             <small id="via">1,024 intermediate pages · read in full</small>
             <p id="cost">100-byte header + 1,027 full pages</p>
           </div>
-          <small>Recorded with Linux strace · 4 KiB pages · includes schema</small>
+          <small>Linux strace · 4 KiB pages · includes schema</small>
         </div>
       </div>
     </section>
