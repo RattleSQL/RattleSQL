@@ -187,8 +187,8 @@ print(rattlesql.query(".local/corpus/Chinook_Sqlite.sqlite", sql, ["AC/DC"]))
 | Python | C tag | Where it works |
 | --- | --- | --- |
 | `int` | `RSQL_INTEGER` | Signed 64-bit integer comparisons and nonnegative LIMIT |
-| `str` | `RSQL_TEXT` | UTF-8 text equality, LIKE and NOT LIKE |
-| `bytes` | `RSQL_BLOB` | BLOB equality |
+| `str` | `RSQL_TEXT` | UTF-8 text equality, inequality, IN lists and LIKE |
+| `bytes` | `RSQL_BLOB` | BLOB equality, inequality and IN lists |
 | `None` | `RSQL_NULL` | `column = ?` matches no rows, including rows with NULL |
 
 Text and BLOB equality supports TEXT, BLOB or untyped columns with BINARY
@@ -339,8 +339,8 @@ require a different link for this shared object. No verdict covers the
 library loaded by Python. Its callers must uphold the C contract.
 
 `make bindings-test` builds the shared library and C consumer and runs
-the Python tests. Python and Node share [88 parameter cases](fixture.py)
-compared with SQLite and 12 explicit rejections. [One test](test_reopened.py) kills a separate Rattle writer
+the Python tests. Python and Node share [92 parameter cases](fixture.py)
+compared with SQLite and 14 explicit rejections. [One test](test_reopened.py) kills a separate Rattle writer
 at each of the 12 transfer stops. The path API refuses a file with a journal
 before returning any rows. After recovery the test checks both balances
 against SQLite. It also checks indexed edits, rollback, a second crash

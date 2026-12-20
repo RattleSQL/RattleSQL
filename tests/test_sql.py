@@ -288,6 +288,47 @@ class QueryTests(DatabaseCase):
                     "("*40 + "k=3" + ")"*40, " OR ".join(["k=1"]*65)):
             self.cli("SELECT id FROM t WHERE " + bad, error=True)
 
+    def test_in_lists(self):
+        self.create("""CREATE TABLE t(id INTEGER PRIMARY KEY, a INTEGER, n TEXT, v, x TEXT COLLATE NOCASE);
+                       CREATE INDEX by_a ON t(a);""", 512,
+                    [(i, a, n, v, "x") for i, (a, n, v) in enumerate([
+                        (None, None, None), (1, "a", 1), (1, "a", 1.0), (0, "1", b"1"), (2, "雪", "1"),
+                        (3, "", 3.5), (-2, "abc", b"abc"), (7, "ABC", b"\xff")])])
+        for condition in ("a IN (NULL, 99) OR id=1", "id NOT IN (1, NULL) OR a=3",
+                          "n IN ('雪','abc', NULL)", "n NOT IN ('abc','abc')", "n != 'abc'", "n <> '1'",
+                          "v IN (1,'1',x'31')", "v NOT IN (1,'1',x'31')", "v IN (1.0, 3.5, 1)",
+                          "a IN ()", "a NOT IN ()", "v IN (NULL)", "v NOT IN (NULL)",
+                          "a IN (-2,1,1) AND id != 2", "a NOT IN (7,8,9,10) AND n!='a'",
+                          "id IN (1,2.0,3.5,2,NULL,9)", "id NOT IN (6,7) AND n IS NOT NULL",
+                          "id IN (1,3) OR id=4 AND a NOT IN (NULL,5)", "v IN (1+2, x'ff')"):
+            self.compare(f"SELECT id FROM t WHERE {condition} ORDER BY id DESC LIMIT 5 OFFSET 1",
+                         f"SELECT count(*) FROM t WHERE {condition}")
+        self.assertEqual(self.cli("SELECT id FROM t WHERE a IN (?,?) ORDER BY id", "3", "-2"), "[5]\n[6]\n")
+        self.assertEqual(self.cli("SELECT id FROM t WHERE n NOT IN (?,?) ORDER BY id", "text:a", "text:abc"),
+                         "[3]\n[4]\n[5]\n[7]\n")
+        for where in ("n IN (1)", "a IN ('7')", "x IN ('X')", "a IN (1,)", "n IN (SELECT n FROM t)",
+                      "a IN (1", "id NOT IN (a)", "id IN (" + ",".join(["1"]*65) + ")"):
+            self.cli("SELECT id FROM t WHERE " + where, error=True)
+        self.cli("SELECT id FROM t INDEXED BY by_a WHERE a IN (1,2)", error=True)
+        self.create("CREATE TABLE t(n TEXT, k INTEGER PRIMARY KEY) WITHOUT ROWID", 512,
+                    [(None, 1), ("a", 2), ("b", 3)])
+        self.compare("SELECT k FROM t WHERE n IN ('a','b') ORDER BY k", "SELECT count(*) FROM t WHERE n NOT IN ()",
+                     "SELECT k FROM t WHERE k IN (3, 2) AND n NOT IN (NULL,'a') ORDER BY k")
+
+    def test_real_column_integer_boundaries(self):
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY, x REAL, n TEXT); CREATE INDEX ix ON t(x)", 512,
+                    [(i, v, str(i)) for i, v in enumerate([None, -1.5, -1, 1.0, 1.25, 2**53, 2**53+1,
+                                                          2**63-1, -(2**63), "abc", b"1"] * 65)])
+        for expr in ("=1", ">=1", "<-1", ">9007199254740993", "=9007199254740993",
+                     "=9223372036854775807", "BETWEEN 1 AND 9007199254740993"):
+            self.compare(f"SELECT x,id FROM t INDEXED BY ix WHERE x {expr} ORDER BY x,id",
+                         f"SELECT x,id FROM t NOT INDEXED WHERE x {expr} ORDER BY x,id",
+                         f"SELECT count(*) FROM t WHERE x {expr}")
+        self.compare("SELECT id, n FROM t WHERE x=1 ORDER BY id DESC",
+                     "SELECT id FROM t WHERE x IN (1.25,-1.5,9007199254740993) ORDER BY id",
+                     "SELECT count(*) FROM t WHERE x NOT IN (NULL,1,2)",
+                     "SELECT id FROM t WHERE x>0 AND n!='3' ORDER BY x,id LIMIT 7")
+
     def test_combined_primary_tree(self):
         self.create("CREATE TABLE t(n TEXT, k INTEGER, id INTEGER PRIMARY KEY) WITHOUT ROWID",
                     rows=[("a", 0, 4), (None, 7, 6), ("b", 3, 9), ("a", 3, 10)])

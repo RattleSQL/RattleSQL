@@ -116,7 +116,7 @@ and header. The reader delivered no aggregate row.
 
 * Use a single-column ascending index without a partial predicate or expression.
   Equality, one-sided bounds and BETWEEN accept signed integers on an
-  INTEGER or untyped column. `!=` and `<>` require a scan. NULLs sort before
+  INTEGER, REAL or untyped column. `!=`, `<>` and IN lists require a scan. NULLs sort before
   numbers and never satisfy a numeric comparison. TEXT and BLOB sort after
   numbers, so they can match `>` and `>=`. The planner requires BINARY
   collation for key ordering when text can match. `IS NULL` and `IS NOT NULL`

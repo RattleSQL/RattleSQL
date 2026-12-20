@@ -254,7 +254,7 @@ simple UNIQUE, NOT NULL, COLLATE and foreign key declarations. Only exact
 INTEGER primary keys alias the rowid. Inline `INTEGER PRIMARY KEY DESC`
 is an exception. Composite primary keys use separate fields.
 
-On main, compare a rowid, an exact INTEGER or an untyped column with a signed
+On main, compare a rowid, an INTEGER, REAL or untyped column with a signed
 integer using `=`, `==`, `!=`, `<>`, `<`, `<=`, `>`, `>=` or `BETWEEN a AND b`.
 Use `IS NULL` or `IS NOT NULL` on any recognized column. An ordinary comparison
 with NULL never selects a row. The [covering index path](indexes.md) can also
@@ -269,9 +269,16 @@ ordinary INTEGER column. A bounded integer range includes fractional numbers
 between its endpoints and excludes nonnumeric storage classes. An open lower
 bound such as `k > 10` also matches stored TEXT and BLOB because they sort after numbers.
 
-Use single quotes for text equality on TEXT, BLOB or untyped columns with BINARY
+Use single quotes for text `=`, `!=` or `<>` on TEXT, BLOB or untyped columns with BINARY
 collation. Double an embedded apostrophe, as in `WHERE Name = 'Guns N'' Roses'`.
 A question mark inside a string is ordinary text.
+
+`IN` and `NOT IN` scan a list of up to 64 constants or parameters. Use numbers
+with numeric columns or rowids, text or BLOBs with the BINARY columns above,
+and either with untyped columns. A match wins even if the list contains NULL.
+With no match, a NULL in the list makes both tests unknown. An empty list
+makes IN false and NOT IN true, even for a NULL left operand. Subqueries
+and forced index seeks for lists are unsupported.
 
 Use `LIKE` or `NOT LIKE` on text in the same columns. A percent sign matches
 any run of characters and an underscore matches one Unicode character.

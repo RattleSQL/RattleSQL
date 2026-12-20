@@ -10,6 +10,7 @@ pub enum Test {
     Present,
     Bytes(Value),
     Like(String, bool), // pattern, negated
+    List(Vec<Value>, bool), // IN values, negated
     Different(i64), // two intervals, requires a scan
 }
 
@@ -19,7 +20,7 @@ impl Test {
     }
 
     pub fn seekable(&self) -> bool {
-        !matches!(self, Test::Different(_) | Test::Like(_, _))
+        !matches!(self, Test::Different(_) | Test::Like(_, _) | Test::List(_, _))
     }
 
     // Only rowids are discrete. Moving an endpoint by one on an ordinary
@@ -41,6 +42,18 @@ impl Test {
     }
 
     pub fn accepts(&self, value: &Value) -> crate::Check<bool> {
+        if let Test::List(items, negated) = self {
+            // In WHERE, both false and unknown discard the row. Negate
+            // only definite answers. An empty list decides even a NULL LHS.
+            if items.is_empty() { return Ok(*negated); }
+            if matches!(value, Value::Null) { return Ok(false); }
+            let mut unknown = false;
+            for item in items {
+                if matches!(item, Value::Null) { unknown = true; }
+                else if crate::sort::compare(value, item, false) == 0 { return Ok(!*negated); }
+            }
+            return Ok(*negated && !unknown);
+        }
         if let Test::Like(pattern, negated) = self {
             return match value {
                 Value::Null => Ok(false),

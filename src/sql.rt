@@ -248,7 +248,8 @@ fn predicate(t: &mut Tokens<'_>, table: &Table, visible: &Scope, params: &[Cell<
              next: &mut usize) -> Prepared<(usize, Test)> {
     let key = key_slot(t, table, visible, &[])?;
     let cols = &table.cols;
-    let numeric = key == cols.len() || cols[key].filterable;
+    let numeric = key == cols.len() || cols[key].filterable || cols[key].real;
+    let bytes = key < cols.len() && cols[key].byte_equality;
     if t.eat("is") {
         let negated = t.eat("not");
         t.expect("null")?;
@@ -258,8 +259,30 @@ fn predicate(t: &mut Tokens<'_>, table: &Table, visible: &Scope, params: &[Cell<
     if t.eat("notnull") { return Ok((key, Test::Present)); }
     let negated = t.eat("not");
     if negated && t.eat("null") { return Ok((key, Test::Present)); }
+    if t.eat("in") {
+        t.expect("(")?;
+        let mut items = Vec::new();
+        if !t.eat(")") {
+            let booleans = unshadowed(table);
+            loop {
+                if items.len() == 64 { return Err(PrepareError::Sql("at most 64 IN values")); }
+                let before = *next;
+                let item = scalar::expression(t, params, next, booleans)?;
+                let valid = match item {
+                    Value::Null => true,
+                    Value::Integer(_) | Value::Real(_) => numeric,
+                    Value::Text(_) | Value::Blob(_) => bytes,
+                };
+                if !valid { return Err(operand_error(before, *next, "unsupported IN comparison")); }
+                items.push(item);
+                if !t.eat(",") { break; }
+            }
+            t.expect(")")?;
+        }
+        return Ok((key, Test::List(items, negated)));
+    }
     if t.eat("like") {
-        if key == cols.len() || !cols[key].byte_equality {
+        if !bytes {
             return Err(PrepareError::Sql("LIKE requires a BINARY text, BLOB or untyped column"));
         }
         let before = *next;
@@ -275,9 +298,9 @@ fn predicate(t: &mut Tokens<'_>, table: &Table, visible: &Scope, params: &[Cell<
         };
         return Ok((key, test));
     }
-    if negated { return Err(PrepareError::Sql("expected LIKE or NULL after NOT")); }
+    if negated { return Err(PrepareError::Sql("expected IN, LIKE or NULL after NOT")); }
     if t.eat("between") {
-        if !numeric { return Err(PrepareError::Sql("expected a rowid or INTEGER column")); }
+        if !numeric { return Err(PrepareError::Sql("expected a rowid, INTEGER, REAL or untyped column")); }
         let lo = integer(t, params, next)?;
         t.expect("and")?;
         let hi = integer(t, params, next)?;
@@ -293,7 +316,7 @@ fn predicate(t: &mut Tokens<'_>, table: &Table, visible: &Scope, params: &[Cell<
     let test = match value {
         Value::Integer(n) => {
             if !numeric {
-                return Err(operand_error(before, *next, "expected a rowid or INTEGER column"));
+                return Err(operand_error(before, *next, "expected a rowid, INTEGER, REAL or untyped column"));
             }
             match op {
                 ">" | ">=" => Test::Above(n, op == ">="),
@@ -304,7 +327,10 @@ fn predicate(t: &mut Tokens<'_>, table: &Table, visible: &Scope, params: &[Cell<
         }
         Value::Null => Test::Span(1, 0),
         Value::Text(_) | Value::Blob(_) => {
-            if !equality || key == cols.len() || !cols[key].byte_equality {
+            if bytes && matches!(op, "!=" | "<>") {
+                return Ok((key, Test::List(vec![value], true)));
+            }
+            if !equality || !bytes {
                 return Err(operand_error(before, *next, "expected TEXT, BLOB or untyped column with BINARY collation"));
             }
             Test::Bytes(value)
