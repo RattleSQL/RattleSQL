@@ -15,6 +15,8 @@
   outside the timer. Keep elapsed time descriptive. The last predicate must be evaluated for every row.
 - In `windows.py`, break ties in the final order and in row_number, but retain them for aggregate
   frames and ranks. Keep mixed storage classes and compare every typed result without tolerating refusals.
+  For moving MIN/MAX check against CASE as well. SQLite 3.45.1 and 3.46.1 can ignore FILTER there.
+  Keep the runtime probe and run the native comparison where it works. Preserve exact type checks.
   Give ROWS and NTILE a unique ordering key when comparing individual rows. Keep ties in RANGE,
   GROUPS and relative ranks. Include singleton partitions and more buckets than rows.
   For frame lookups compare every storage class. Use a total order for ROWS, then test tied

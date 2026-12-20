@@ -340,6 +340,7 @@ impl Running {
     }
 
     pub fn remove(&mut self, kind: &Kind, row: &Row, k: usize, real: &[bool]) -> Check<()> {
+        if matches!(kind, Kind::All) { self.count -= 1; return Ok(()); }
         // Window inputs include a physical slot for the rowid.
         let x = &row.fields[k];
         if matches!(x, Value::Null) { return Ok(()); }

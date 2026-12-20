@@ -31,6 +31,73 @@ class WindowTests(DatabaseCase):
                     for row, ref in zip(actual, expected):
                         self.assertEqual(list(map(type, row)), list(map(type, ref)))
 
+    def test_filter_departure(self):
+        # Turso's rows-filter regressions. At id 4, the skipped 20 leaves
+        # the frame. Removing it would give 50 instead of 70.
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY, v); "
+                    "INSERT INTO t VALUES (1,10),(2,20),(3,30),(4,40),(5,50);")
+        self.compare(
+            "SELECT id,sum(v) FILTER (WHERE v<>20) OVER w,count(v) FILTER (WHERE v<>20) OVER w, "
+            "count(*) FILTER (WHERE id>=3) OVER w,count(*) OVER w FROM t "
+            "WINDOW w AS (ORDER BY id ROWS 1 PRECEDING)",
+            "SELECT id,sum(v) FILTER (WHERE v<>20) OVER w,count(*) FILTER (WHERE v<20) OVER w "
+            "FROM t WINDOW w AS (ORDER BY id ROWS BETWEEN 1 FOLLOWING AND 2 FOLLOWING)",
+        )
+
+    def test_filter_scope(self):
+        self.compare(
+            "SELECT id,count(*) FILTER (WHERE title LIKE 'a%' OR score IS NULL) OVER w AS n,"
+            "count(score) FILTER (WHERE id IN (9,10,15,NULL)) OVER w,count(*) OVER w "
+            "FROM t WINDOW w AS (PARTITION BY album ORDER BY score) ORDER BY n,id",
+            "SELECT x.id AS score,count(*) FILTER (WHERE score>2 AND x.title GLOB '?') OVER () "
+            "FROM t x WHERE x.id>=10 ORDER BY x.id",
+            "SELECT id FROM t ORDER BY sum(score) FILTER (WHERE id<>3) OVER (PARTITION BY album) DESC,id",
+            "SELECT id,min(title) FILTER (WHERE score>=3) OVER w,max(title) FILTER (WHERE score<3) OVER w "
+            "FROM t WINDOW w AS (ORDER BY id ROWS UNBOUNDED PRECEDING) ORDER BY id",
+            "SELECT id,avg(score) FILTER (WHERE NULL) OVER w,total(score) FILTER (WHERE 0) OVER w,"
+            "count(*) FILTER (WHERE NOT (score>3 OR title='?)')) OVER w FROM t "
+            "WINDOW w AS (ORDER BY id ROWS UNBOUNDED PRECEDING) ORDER BY id",
+            "SELECT id,count(*) FILTER (WHERE id>10) OVER (ORDER BY id ROWS 1 PRECEDING) "
+            "FROM t GROUP BY id ORDER BY id",
+            "SELECT count(*),sum(count(*)) FILTER (WHERE score IS NOT NULL) OVER (ORDER BY score) "
+            "FROM t GROUP BY score HAVING count(*)>0 ORDER BY score",
+            "SELECT count(*) FILTER (WHERE title GLOB title) OVER (ORDER BY title) FROM t GROUP BY title",
+            "SELECT id,count(*) FILTER (WHERE a.id<>a.score) OVER () FROM "
+            "(SELECT id,id AS score FROM t) AS a ORDER BY id",
+            "WITH q AS (SELECT id,score FROM t ORDER BY id LIMIT 6) SELECT id,"
+            "max(score) FILTER (WHERE score<3) OVER (ORDER BY id DESC) FROM q ORDER BY id",
+        )
+
+    def test_filter_sliding_extrema(self):
+        # Older SQLite builds ignore the guard on moving MIN and MAX.
+        # Use CASE to check the same frame on every supported version.
+        tail = " FROM t WINDOW w AS (ORDER BY id ROWS BETWEEN 1 PRECEDING AND 1 FOLLOWING) ORDER BY id"
+        sql = "SELECT min(title) FILTER (WHERE score>=3) OVER w,max(title) FILTER (WHERE score<3) OVER w"
+        oracle = "SELECT min(CASE WHEN score>=3 THEN title END) OVER w,max(CASE WHEN score<3 THEN title END) OVER w"
+        with closing(sqlite3.connect(self.file)) as db:
+            expected = [list(row) for row in db.execute(oracle + tail)]
+        self.assertEqual([json.loads(row) for row in self.cli(sql + tail).splitlines()], expected)
+
+    def test_filter_errors(self):
+        for sql in [
+            "SELECT id AS x,count(*) FILTER (WHERE x=1) OVER () FROM t",
+            "SELECT count(*) FILTER (WHERE t.id>0) OVER () FROM t AS x",
+            "SELECT count(*) FILTER (WHERE title='a') OVER () FROM t GROUP BY score",
+            "SELECT sum(count(*)) FILTER (WHERE count(*)>1) OVER () FROM t GROUP BY score",
+            "SELECT count(*) FILTER (WHERE missing IS NULL) OVER () FROM t WHERE 0",
+            "SELECT count(*) FILTER (WHERE rowid>0) OVER () FROM (SELECT id FROM t)",
+            "SELECT count(*) FILTER (id=1) OVER () FROM t",
+            "SELECT count(*) FILTER (WHERE id=1;) OVER () FROM t",
+            "SELECT count(*) FILTER (WHERE id=1 ORDER BY id) OVER () FROM t",
+            "SELECT count(*) FILTER (WHERE id=1) FILTER (WHERE id=2) OVER () FROM t",
+            "SELECT sum(DISTINCT score) FILTER (WHERE id>0) OVER () FROM t",
+            "SELECT rank() FILTER (WHERE id=1) OVER (ORDER BY id) FROM t",
+            "SELECT lag(id) FILTER (WHERE id=1) OVER (ORDER BY id) FROM t",
+            "SELECT first_value(id) FILTER (WHERE id=1) OVER (ORDER BY id) FROM t",
+        ]:
+            with self.subTest(sql=sql):
+                self.cli(sql, error=True)
+
     def test_window_and_output_order(self):
         # The pinned Turso window-row-number-order-by case uses VALUES (3),(1),(2).
         self.create("CREATE TABLE t(v); INSERT INTO t VALUES (3),(1),(2);")

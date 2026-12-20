@@ -14,6 +14,10 @@ The upstream revision is [e716c4d73a63](https://github.com/tursodatabase/turso/t
   of Turso's VM registers and ephemeral cursor. It bounds offsets before signed arithmetic.
   [Frame lookup](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/translate/window.rs#L3908)
   uses the current row's NTH_VALUE position. We check it against the frame width before adding the start.
+  [emit_filter_skip](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/translate/window.rs#L3347)
+  guards arrivals and departures in Turso's VM. RattleSQL evaluates each predicate once per sorted
+  row and reuses the result for both. The pinned rows-filter cases check a skipped 20 leaving a
+  two-row sum and count.
   [emit_function_inverse](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/translate/window.rs#L3638)
   guides moving counts, sums and averages. Two indexes in the sorted rows track arrivals and
   departures. [The accumulator](../../src/group.rt) subtracts integers with a range check

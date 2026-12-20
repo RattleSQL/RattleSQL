@@ -860,6 +860,29 @@ def parameter_cases(path):
             ("SELECT DISTINCT max(s) OVER w AS last FROM sample WHERE n>=? "
              "WINDOW w AS (ORDER BY id ROWS ? PRECEDING) ORDER BY last", [0, 2]),
         ])
+        cases.extend([
+            ("SELECT id,count(*) FILTER (WHERE n BETWEEN ? AND ?) OVER w,"
+             "count(raw) FILTER (WHERE n<>?) OVER w FROM sample WHERE id>? "
+             "WINDOW w AS (ORDER BY id ROWS ? PRECEDING) ORDER BY id LIMIT ?", [2, 7, 4, 0, 3, 9]),
+            ("SELECT id,min(raw) FILTER (WHERE b=?) OVER (ORDER BY id),"
+             "max(s) FILTER (WHERE n IN (?,NULL)) OVER () FROM sample ORDER BY id", [b"", 8]),
+            ("SELECT id,sum(n) FILTER (WHERE n<>?) OVER (ORDER BY id ROWS ? PRECEDING) "
+             "FROM sample WHERE id>=? ORDER BY id DESC LIMIT ? OFFSET ?", [5, 3, 4, 8, 1]),
+            ("SELECT id,avg(r) FILTER (WHERE k<?) OVER w,total(amount) FILTER (WHERE id<>?) OVER w "
+             "FROM prices WINDOW w AS (PARTITION BY k ORDER BY id ROWS ? PRECEDING) ORDER BY id", [4, 7, 2]),
+            ("SELECT id,count(*) FILTER (WHERE label LIKE '?(' OR label LIKE ?) OVER () "
+             "FROM names WHERE id>=? ORDER BY id", [None, 0]),
+            ("SELECT id FROM names WHERE id>=? ORDER BY count(*) FILTER (WHERE label GLOB ?) "
+             "OVER (ORDER BY id ROWS ? PRECEDING) DESC,id LIMIT ?", [1, "S*", 2, 4]),
+            ("SELECT k,sum(count(*)) FILTER (WHERE k<>?) OVER w FROM prices WHERE id>=? "
+             "GROUP BY k HAVING count(*)>=? WINDOW w AS (ORDER BY k ROWS ? PRECEDING) ORDER BY k", [2, 1, 1, 1]),
+            ("SELECT x,count(*) FILTER (WHERE x>?) OVER (ORDER BY x ROWS ? PRECEDING) FROM "
+             "(SELECT id AS x FROM sample WHERE id>=? ORDER BY id LIMIT ?) WHERE x<? ORDER BY x", [4, 2, 3, 7, 9]),
+            ("WITH q(i,k) AS (SELECT id,n FROM sample WHERE id>=?) "
+             "SELECT i,sum(k) FILTER (WHERE k>=? AND i<>?) OVER (ORDER BY i) FROM q ORDER BY i", [1, 3, 4]),
+            ("SELECT id,count(*) FILTER (WHERE json_extract(doc,?) IS NOT NULL) OVER () "
+             "FROM documents WHERE id>? ORDER BY id", ["$.a", 0]),
+        ])
         results = []
         for sql, params in cases:
             cursor = db.execute(sql, params)
@@ -870,6 +893,8 @@ def parameter_cases(path):
 # The storage class is only known while scanning. These statements
 # expose column names first and fail before delivering a single result row.
 DATA_ERRORS = [
+    ("SELECT count(*) FILTER (WHERE glob(?,raw)) OVER () AS n FROM sample", ["*"], "n"),
+    ("SELECT sum(amount) FILTER (WHERE k>=?) OVER () AS s FROM prices", [4], "s"),
     ("SELECT sum(v) OVER (ORDER BY i ROWS ? PRECEDING) AS s FROM totals", [2], "s"),
     ("SELECT sum(v) OVER (ORDER BY i ROWS ? PRECEDING) AS s FROM totals WHERE i>=2", [1], "s"),
     ("SELECT avg(amount) OVER (ORDER BY id ROWS ? PRECEDING) AS a FROM prices", [1], "a"),
@@ -897,6 +922,14 @@ DATA_ERRORS = [
 
 
 REJECTED = [
+    ("SELECT rank() FILTER (WHERE n>?) OVER (ORDER BY id) FROM sample", [1]),
+    ("SELECT lead(id) FILTER (WHERE n>?) OVER () FROM sample", [1]),
+    ("SELECT count(*) FILTER (WHERE n>?) OVER (ORDER BY id ROWS ? PRECEDING) FROM sample", [1]),
+    ("SELECT count(*) FILTER (WHERE n>?) OVER () FROM sample", []),
+    ("SELECT count(*) FILTER (WHERE n>?) OVER () FROM sample", [1, 2]),
+    ("SELECT count(*) FILTER (WHERE s LIKE ?) OVER () FROM sample", [b"abc"]),
+    ("SELECT count(*) FILTER (WHERE n>?) OVER () FROM sample GROUP BY s", [1]),
+    ("SELECT n AS x,count(*) FILTER (WHERE x>?) OVER () FROM sample", [1]),
     ("SELECT k,lag(amount) OVER (ORDER BY k) FROM prices WHERE id>? GROUP BY k", [1]),
     ("SELECT k,rank() OVER (ORDER BY id) FROM prices WHERE id>? GROUP BY k", [1]),
     ("SELECT lag(count(*),1,amount) OVER (ORDER BY k) FROM prices WHERE id>? GROUP BY k", [1]),

@@ -114,11 +114,14 @@ composer credits, the size of neighboring albums and each customer’s invoice r
 ### ROWS frames
 
 [Results](https://rattlesql.dev/coverage.html#frames) cover all 46 valid queries in Turso’s pinned
-[rows_frame.sqltest](../third_party/turso/README.md). The checked CLI matched **32 of 46**
-and refused 14 before returning any rows on SQLite 3.45.1, 3.46.1 and 3.53.1.
+[rows_frame.sqltest](../third_party/turso/README.md). The checked CLI matched **34 of 46**
+and refused 12 before returning any rows on SQLite 3.45.1, 3.46.1 and 3.53.1.
 The suite includes leading and trailing sums, averages with NULLs and partition resets.
-Seven refusals use `printf` around a window result. Two use FILTER and five
-use unsupported frame offsets, including three queries over an empty table.
+Two cases test what happens when a skipped row leaves the frame. For inputs
+10, 20, 30, 40, 50, a two-row sum excluding 20 gives **10, 10, 30, 70, 90**.
+At 40 the engine removes nothing because 20 never entered the sum.
+Seven refusals use `printf` around a window result. Five use unsupported
+frame offsets, including three queries over an empty table.
 
 Run `RATTLESQL_BIN=bazel-bin/rattlesql make dialect-frames` after `make proof`.
 It uses the same per-query snapshots and exact ordering as the navigation sample.
@@ -178,7 +181,7 @@ Sort tracks by total album duration without returning that total, or use
 to show one total per album. Both read 3,503 tracks on 58 pages. Album 229
 leads with 70,665,582 ms. Its first track is “A Tale of Two Cities”.
 
-`make windows` generates [17,356 queries](../tools/windows.py) on a separate snapshot.
+`make windows` generates [17,806 queries](../tools/windows.py) on a separate snapshot.
 The fixture mixes INTEGER 1, REAL 1.0, TEXT '1' and a single byte 0x31. The first two
 share a partition, the other two each have their own. In 4,608 cases the same sort keys
 reappear with different frames. These check SQLite's exact traversal on two unindexed
@@ -191,6 +194,17 @@ BLOBs and numbers. Another 588 try every legal pair of ROWS bound categories wit
 integers around 2⁵³ and the signed 64-bit limits.
 For rolling sums, 1,280 cases mix INTEGER, REAL and NULL values, vary both
 frame edges and check the complete result after sorting.
+
+Another 450 queries give four aggregates different filters on one frame.
+SQLite 3.45.1 and 3.46.1 ignore FILTER on moving MIN and MAX. For example,
+`max(v) FILTER (WHERE 0) OVER (ORDER BY v ROWS 1 PRECEDING)` on a single
+1 returns 1. SQLite 3.53.1 and RattleSQL return NULL. The runner checks
+the filtered extrema against equivalent CASE expressions on every version
+and checks the original SQL too when the SQLite probe returns NULL.
+
+For a tied minimum, a reverse index scan can encounter REAL 1.0 first
+where a table scan sees INTEGER 1. The descending GROUPS comparison pins
+a table scan with `NOT INDEXED` so both engines visit the same tied value first.
 Run `make verify` to repeat the comparison with the checked build.
 
 ## Join checks

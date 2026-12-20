@@ -132,28 +132,6 @@ pub fn borrowed<'a>(cell: &Cell<'a>) -> Cell<'a> {
     }
 }
 
-// Use the tokenizer so that quoted parentheses and question marks remain
-// data. Reject statement terminators inside the subquery.
-fn body<'a>(t: &mut Tokens<'a>) -> Check<(&'a str, usize)> {
-    t.expect("(")?;
-    let start = t.rest;
-    let mut depth = 0;
-    let mut count = 0;
-    loop {
-        let end = start.len() - t.rest.len();
-        match t.next()? {
-            ";" => return Err("unexpected semicolon in subquery"),
-            "?" => count += 1,
-            "(" => depth += 1,
-            ")" => {
-                if depth == 0 { return Ok((&start[..end], count)); }
-                depth -= 1;
-            }
-            _ => {}
-        }
-    }
-}
-
 fn outputs(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) -> Prepared<Outputs> {
     t.expect("select")?;
     let distinct = t.eat("distinct");
@@ -272,7 +250,7 @@ fn joins_results(query: &str) -> bool {
 
 fn result_set(t: &mut Tokens<'_>, schema: &[Row], params: &[Cell<'_>], next: &mut usize,
               columns: Option<Vec<String>>) -> Prepared<ResultSet> {
-    let (query, count) = body(t)?;
+    let (query, count) = t.body()?;
     let end = *next + count;
     let slice = params.get(*next..end).ok_or(PrepareError::Bind("missing parameter"))?;
     *next = end;
@@ -503,7 +481,7 @@ pub fn prepare(schema: &[Row], query: &str, params: &[Cell<'_>]) -> Prepared<(Pl
     let mut t = Tokens { rest: query };
     let (mut chain, items, source, next) = if t.eat("with") {
         let (first, columns) = cte_name(&mut t, schema)?;
-        let (sql, count) = body(&mut t)?;
+        let (sql, count) = t.body()?;
         let prefix = params.get(..count).ok_or(PrepareError::Bind("missing parameter"))?;
         let mut chain = Chain { result: base(schema, sql, prefix, columns)?, layers: Vec::new() };
         let mut next = count;
@@ -511,7 +489,7 @@ pub fn prepare(schema: &[Row], query: &str, params: &[Cell<'_>]) -> Prepared<(Pl
         if t.eat(",") {
             let (name, columns) = cte_name(&mut t, schema)?;
             if name.eq_ignore_ascii_case(&first) { return Err(PrepareError::Sql("duplicate CTE name")); }
-            let (sql, n) = body(&mut t)?;
+            let (sql, n) = t.body()?;
             next += n;
             let slice = params.get(count..next).ok_or(PrepareError::Bind("missing parameter"))?;
             let mut inner = Tokens { rest: sql };
@@ -546,13 +524,13 @@ pub fn prepare(schema: &[Row], query: &str, params: &[Cell<'_>]) -> Prepared<(Pl
         }
         let mut next = 0;
         let items = outputs(&mut t, params, &mut next)?;
-        let (sql, count) = body(&mut t)?;
+        let (sql, count) = t.body()?;
         let prefix = params.get(next..next+count).ok_or(PrepareError::Bind("missing parameter"))?;
         let chain = if from(sql).eat("(") {
             let mut inner = Tokens { rest: sql };
             let mut at = 0;
             let projection = outputs(&mut inner, prefix, &mut at)?;
-            let (input, n) = body(&mut inner)?;
+            let (input, n) = inner.body()?;
             let source = sql::alias(&mut inner, true)?;
             let slice = prefix.get(at..at+n).ok_or(PrepareError::Bind("missing parameter"))?;
             let mut chain = Chain { result: base(schema, input, slice, None)?, layers: Vec::new() };

@@ -4,7 +4,7 @@ use crate::record::{Cell, Value, position};
 
 // Keep literal integers intact through scans and index comparisons.
 // Only a physical rowid seek may round an endpoint to an integer.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 pub enum Number {
     Int(i64),
     Real(f64),
@@ -35,6 +35,7 @@ impl Number {
     }
 }
 
+#[derive(PartialEq)]
 pub enum Test {
     Span(Number, Number),
     Outside(Number, Number),
@@ -221,6 +222,7 @@ fn list_truth(value: &Value, items: &[Value], negate: bool) -> Option<bool> {
 // ComparisonOp from Turso core/vdbe/value.rs at e716c4d73a63.
 // Copyright 2024 the Turso authors. MIT, see third_party/turso/LICENSE.md.
 // Use the local BINARY order and preserve UNKNOWN before testing its sign.
+#[derive(PartialEq)]
 pub enum ComparisonOp {
     Eq,
     Ne,
@@ -259,6 +261,7 @@ impl ComparisonOp {
 
 // Slots here are physical. A compact integer in a REAL column needs
 // promotion without rounding the other operand, which can be a full i64.
+#[derive(PartialEq)]
 pub struct Field {
     pub slot: Option<usize>,
     pub real: bool,
@@ -288,6 +291,7 @@ impl Field {
 
 // Postfix instructions keep per-row evaluation iterative. None represents
 // SQL UNKNOWN until the final WHERE test.
+#[derive(PartialEq)]
 pub enum Step {
     Truth(Option<bool>),
     // A true guard replaces itself with the selected result and skips

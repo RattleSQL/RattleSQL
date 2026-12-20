@@ -516,6 +516,29 @@ GROUP_WINDOWS = [
      "FROM Track GROUP BY AlbumId ORDER BY AlbumId DESC LIMIT ?", [3], (3, 58, 3503)),
 ]
 
+FILTERS = [
+    ("filter", "SELECT TrackId, Milliseconds,\n  count(*) FILTER (WHERE Milliseconds >= ?)\n  OVER w AS long_tracks\n"
+     "FROM Track WHERE AlbumId = ?\nWINDOW w AS (ORDER BY TrackId\n  ROWS 2 PRECEDING)\nORDER BY TrackId",
+     [240000, 1], (10, 4, 20)),
+    ("where", "SELECT TrackId, Milliseconds,\n  count(*) OVER w AS long_tracks\n"
+     "FROM Track WHERE AlbumId = ?\n  AND Milliseconds >= ?\nWINDOW w AS (ORDER BY TrackId\n"
+     "  ROWS 2 PRECEDING)\nORDER BY TrackId", [1, 240000], (4, 58, 3503)),
+    ("recent duration", "SELECT TrackId,sum(Milliseconds) FILTER (WHERE Milliseconds>=?) OVER w AS long_ms,"
+     "avg(Milliseconds) FILTER (WHERE Milliseconds<?) OVER w AS short_ms FROM Track WHERE AlbumId=? "
+     "WINDOW w AS (ORDER BY TrackId ROWS ? PRECEDING) ORDER BY TrackId", [240000, 240000, 8, 2], (14, 4, 28)),
+    ("credits by album", "SELECT AlbumId,TrackId,count(Composer) FILTER (WHERE Composer LIKE ?) OVER w AS songs "
+     "FROM Track WHERE AlbumId BETWEEN ? AND ? WINDOW w AS (PARTITION BY AlbumId ORDER BY TrackId "
+     "ROWS BETWEEN ? PRECEDING AND ? FOLLOWING) ORDER BY AlbumId,TrackId LIMIT ?", ["%Young%", 1, 8, 1, 2, 12],
+     (12, 58, 3503)),
+    ("group totals", "SELECT AlbumId,sum(count(*)) FILTER (WHERE AlbumId<>?) OVER w AS songs FROM Track "
+     "WHERE AlbumId BETWEEN ? AND ? GROUP BY AlbumId WINDOW w AS (ORDER BY AlbumId ROWS ? PRECEDING) "
+     "ORDER BY AlbumId", [3, 1, 8, 2], (8, 58, 3503)),
+    ("qualifying invoices", "SELECT CustomerId,InvoiceId,total(Total) FILTER (WHERE Total>?) OVER w AS paid,"
+     "min(Total) FILTER (WHERE Total>?) OVER w AS cheapest FROM Invoice "
+     "WINDOW w AS (PARTITION BY CustomerId ORDER BY InvoiceId) ORDER BY CustomerId,InvoiceId LIMIT ?",
+     [4, 4, 12], (12, 10, 412)),
+]
+
 EXTREMA = [
     ("shortest and longest", "SELECT TrackId,min(Milliseconds) OVER w AS shortest,max(Milliseconds) OVER w "
      "AS longest FROM Track WHERE AlbumId=? WINDOW w AS (ORDER BY TrackId ROWS ? PRECEDING) ORDER BY TrackId",
@@ -824,6 +847,7 @@ def run(app, env):
             raise ValueError("review the track IDs and work per LIMIT in site/limits.json")
         print("14 LIMIT runs · scan and title order · rows and page visits match the demo", flush=True)
         album_results = {}
+        filter_results = {}
         for group, queries in (("columns", COLUMN_FILTERS), ("derived", DERIVED),
                                ("arithmetic", AGGREGATES), ("aliases", ALIASES), ("length", LENGTHS),
                                ("wrapped", WRAPPED), ("comparisons", COMPARISONS),
@@ -838,12 +862,14 @@ def run(app, env):
                                ("multiple windows", MULTIPLE_WINDOWS), ("neighbors", NEIGHBORS),
                                ("frame values", FRAME_VALUES), ("moving", MOVING),
                                ("grouped windows", GROUP_WINDOWS), ("rolling", DURATIONS),
-                               ("moving extrema", EXTREMA)):
+                               ("moving extrema", EXTREMA), ("window filters", FILTERS)):
             for name, sql, params, expected in queries:
                 answer, cost = measure(app, env, node, db, path, image, sql, params)
                 if not answer or (cost["rows"], cost["pages"], cost["decoded"]) != expected:
                     raise ValueError(f"{group} request changed for {name}: {answer}, {cost}")
                 replay_file = {"neighbors": "neighbors", "around": "around", "tie frames": "ties"}.get(name)
+                if group == "window filters" and name in ("filter", "where"):
+                    filter_results[name] = {"sql": sql, "params": params, **answer, "work": cost}
                 if sql == ALBUM_COUNTS:
                     album_results[name] = {"sql": sql, "params": params, **answer, "work": cost}
                 if name == "album CTE" and answer["rows"] != album_results["long albums"]["rows"]:
@@ -855,6 +881,8 @@ def run(app, env):
                         raise ValueError(f"review {path_on_site}")
                 first = f"first {answer['rows'][0]}" if answer["rows"] else "empty result"
                 print(f"{group} · {name} · {cost} · {first}", flush=True)
+        if filter_results != json.loads((ROOT / "site/filter.json").read_text()):
+            raise ValueError("review the two frames in site/filter.json")
         if album_results != json.loads((ROOT / "site/albums.json").read_text()):
             raise ValueError("review the album counts and previous albums in site/albums.json")
         if sqlite3.sqlite_version_info >= (3, 44):

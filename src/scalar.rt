@@ -412,6 +412,7 @@ fn evaluate(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize,
 
 // One operation on a projected cell. Logical REAL affinity and rowid
 // restoration have already happened by the time this runs.
+#[derive(PartialEq)]
 pub struct Calculation {
     op: String,
     constant: Value,

@@ -23,6 +23,8 @@
         "rows-min-moving-frame": 383,
         "rows-count-inverse-skips-null": 494,
         "rows-frame-on-named-window": 506,
+        "rows-filter-skipped-row-not-inverted": 635,
+        "rows-filter-count-underflow-guard": 650,
         "rows-partition-reset": 695,
         "rows-bounded-following-offsets-reset-per-partition": 711,
         "rows-offset-exceeds-partition": 727,

@@ -3,6 +3,7 @@
 use crate::{Cell, Check, Value, scalar};
 use crate::sort::BYTES;
 
+#[derive(PartialEq)]
 pub enum Calculation {
     Arithmetic(scalar::Calculation),
     Fallback { constant: Value, prefer_column: bool },
@@ -16,6 +17,7 @@ pub enum Calculation {
 
 // Projection and grouping use the same operation on the same stored
 // input. Keep NULL separate from false until a WHERE test consumes it.
+#[derive(PartialEq)]
 pub enum Key {
     Json(crate::json::Call),
     Length,

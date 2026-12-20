@@ -1,0 +1,110 @@
+{
+  "filter": {
+    "sql": "SELECT TrackId, Milliseconds,\n  count(*) FILTER (WHERE Milliseconds >= ?)\n  OVER w AS long_tracks\nFROM Track WHERE AlbumId = ?\nWINDOW w AS (ORDER BY TrackId\n  ROWS 2 PRECEDING)\nORDER BY TrackId",
+    "params": [
+      240000,
+      1
+    ],
+    "columns": [
+      "TrackId",
+      "Milliseconds",
+      "long_tracks"
+    ],
+    "rows": [
+      [
+        1,
+        343719,
+        1
+      ],
+      [
+        6,
+        205662,
+        1
+      ],
+      [
+        7,
+        233926,
+        1
+      ],
+      [
+        8,
+        210834,
+        0
+      ],
+      [
+        9,
+        203102,
+        0
+      ],
+      [
+        10,
+        263497,
+        1
+      ],
+      [
+        11,
+        199836,
+        1
+      ],
+      [
+        12,
+        263288,
+        2
+      ],
+      [
+        13,
+        205688,
+        1
+      ],
+      [
+        14,
+        270863,
+        2
+      ]
+    ],
+    "work": {
+      "rows": 10,
+      "pages": 4,
+      "decoded": 20
+    }
+  },
+  "where": {
+    "sql": "SELECT TrackId, Milliseconds,\n  count(*) OVER w AS long_tracks\nFROM Track WHERE AlbumId = ?\n  AND Milliseconds >= ?\nWINDOW w AS (ORDER BY TrackId\n  ROWS 2 PRECEDING)\nORDER BY TrackId",
+    "params": [
+      1,
+      240000
+    ],
+    "columns": [
+      "TrackId",
+      "Milliseconds",
+      "long_tracks"
+    ],
+    "rows": [
+      [
+        1,
+        343719,
+        1
+      ],
+      [
+        10,
+        263497,
+        2
+      ],
+      [
+        12,
+        263288,
+        3
+      ],
+      [
+        14,
+        270863,
+        3
+      ]
+    ],
+    "work": {
+      "rows": 4,
+      "pages": 58,
+      "decoded": 3503
+    }
+  }
+}

@@ -1061,9 +1061,17 @@ pub fn order_term(t: &mut Tokens<'_>, terms: &mut usize) -> Check<bool> {
     }
 }
 
+// A SELECT expression precedes FROM. Reserve its parameters now and
+// resolve the predicate once the input and grouping keys are known.
+struct FilterSource {
+    sql: String,
+    first: usize,
+    end: usize,
+}
+
 enum WindowCall {
     Ranking(WindowFunction),
-    Aggregate,
+    Aggregate(Option<FilterSource>),
     Neighbor(bool, WindowArg<Reference>, WindowArg<Reference>),
     FrameValue(Pick<Reference>),
 }
@@ -1260,7 +1268,43 @@ impl WindowInputs<'_> {
         }
     }
 
-    fn function(&mut self, call: WindowCall, input: Kind, kind: Kind, field: Reference) -> Prepared<WindowFunction> {
+    fn predicate(&mut self, source: &FilterSource, params: &[Cell<'_>]) -> Prepared<Vec<Step>> {
+        // Unlike WHERE, FILTER cannot see aliases from the same SELECT.
+        let scope = Scope { result: self.scope.result, left: self.scope.left.clone(),
+                            sources: Vec::new(), merged: Vec::new(), booleans: true, labels: Vec::new() };
+        let mut t = Tokens { rest: &source.sql };
+        t.expect("where")?;
+        let mut next = source.first;
+        let mut program = Vec::new();
+        conditions(&mut t, self.table, &scope, params, &mut next, &mut program, 0)?;
+        if !t.rest.trim().is_empty() || next != source.end {
+            return Err(PrepareError::Sql("unexpected input in FILTER"));
+        }
+        if let Some(group) = &mut self.groups {
+            // Group rows contain compacted keys. Include hidden keys and
+            // translate a source rowid to its actual position in the group.
+            let mut key = |slot: Option<usize>| group.require(slot.unwrap_or(self.table.cols.len()), &Kind::Key);
+            for step in &mut program {
+                match step {
+                    Step::Compare(slot, _) | Step::Computed(slot, _, _) => *slot = Some(key(*slot)?),
+                    Step::Columns(a, _, b) => {
+                        a.slot = Some(key(a.slot)?);
+                        b.slot = Some(key(b.slot)?);
+                    }
+                    Step::Pattern { input, pattern, .. } => {
+                        *input = key(Some(*input))?;
+                        *pattern = key(Some(*pattern))?;
+                    }
+                    Step::InGroup { .. } => return Err(PrepareError::Sql("subquery in FILTER")),
+                    Step::Truth(_) | Step::When { .. } | Step::Not | Step::And | Step::Or => {}
+                }
+            }
+        }
+        Ok(program)
+    }
+
+    fn function(&mut self, call: WindowCall, input: Kind, kind: Kind, field: Reference,
+                params: &[Cell<'_>]) -> Prepared<WindowFunction> {
         let slot = if matches!(call, WindowCall::Ranking(_)) || matches!(kind, Kind::All) {
             // Ranking and COUNT(*) never read the argument slot.
             if self.groups.is_some() { 0 } else { self.table.cols.len() }
@@ -1278,12 +1322,17 @@ impl WindowInputs<'_> {
                 };
                 WindowFunction::FrameValue { slot, pick }
             }
-            WindowCall::Aggregate => {
+            WindowCall::Aggregate(source) => {
                 if !matches!(kind, Kind::All) && matches!(input, Kind::Key) {
                     let raw = match &self.groups { Some(groups) => groups.slots[slot], None => slot };
                     if raw < self.table.cols.len() { aggregate_column(&kind, &self.table.cols[raw])?; }
                 }
-                WindowFunction::Aggregate(kind, slot)
+                let mut parameter = None;
+                let filter = if let Some(source) = source {
+                    if source.first != source.end { parameter = Some(source.first); }
+                    self.predicate(&source, params)?
+                } else { Vec::new() };
+                WindowFunction::Aggregate { kind, slot, filter, parameter }
             }
         })
     }
@@ -1327,7 +1376,7 @@ fn sequence(function: &WindowFunction, frame: Frame) -> Sequence {
         WindowFunction::CumeDist => Sequence::CumeDist,
         WindowFunction::Ntile(_) => Sequence::Ntile,
         WindowFunction::Neighbor { lead, .. } => Sequence::Fixed(if *lead { Frame::AllRows } else { Frame::Rows }),
-        WindowFunction::Aggregate(_, _) | WindowFunction::FrameValue { .. } => Sequence::Fixed(frame),
+        WindowFunction::Aggregate { .. } | WindowFunction::FrameValue { .. } => Sequence::Fixed(frame),
     }
 }
 
@@ -1390,14 +1439,14 @@ fn order_windows(passes: &mut Vec<WindowPass>, functions: &[(WindowFunction, Fra
 // The WINDOW clause appears between HAVING and ORDER BY. Resolve names
 // once both the projection and the ordering terms have queued their calls.
 fn bind_windows(definitions: &[(String, WindowKeys)], inputs: &mut WindowInputs<'_>,
-                pending: Vec<Pending>, projected: usize,
+                pending: Vec<Pending>, projected: usize, params: &[Cell<'_>],
                 order: &mut [(usize, Direction)], distinct: bool) -> Prepared<Option<Window>> {
     if pending.is_empty() && !definitions.is_empty() { return Err(PrepareError::Sql("expected a window function")); }
     if pending.is_empty() { return Ok(None); }
     let mut functions = Vec::new();
     let mut groups: Vec<(Sequence, WindowPass)> = Vec::new();
     for (WindowSpec { call, input, source }, kind, field) in pending {
-        let function = inputs.function(call, input, kind, field)?;
+        let function = inputs.function(call, input, kind, field, params)?;
         let spec = match &source {
             WindowSource::Inline(inline) => inline,
             WindowSource::Named(name) => {
@@ -1409,7 +1458,7 @@ fn bind_windows(definitions: &[(String, WindowKeys)], inputs: &mut WindowInputs<
             }
         };
         if !inputs.scope.result && spec.order.is_empty() && !matches!(function,
-            WindowFunction::Aggregate(_, _) | WindowFunction::Neighbor { .. } | WindowFunction::FrameValue { .. }) {
+            WindowFunction::Aggregate { .. } | WindowFunction::Neighbor { .. } | WindowFunction::FrameValue { .. }) {
             return Err(PrepareError::Sql("ranking requires an ordering column"));
         }
         let mut keys = Vec::new();
@@ -1523,12 +1572,11 @@ pub fn window_item(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) ->
         if !["count", "min", "max", "sum", "avg", "total"].iter().any(|s| name.eq_ignore_ascii_case(s)) {
             return Ok(None);
         }
-        call = WindowCall::Aggregate;
         // MIN and MAX ordinarily discard DISTINCT. Windows must reject it.
         if probe.eat("distinct") { return Ok(None); }
         let mut look = Tokens { rest: probe.rest };
         look.next()?;
-        if look.eat("(") {
+        let operand = if look.eat("(") {
             let term = window_term(&mut probe)?;
             if matches!(term.kind, Kind::Key) { return Err(PrepareError::Sql("expected grouped aggregate")); }
             input = term.kind;
@@ -1544,9 +1592,26 @@ pub fn window_item(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) ->
             probe.rest = start;
             let item = operand_item(&mut probe, false)?;
             (item.kind, item.field)
-        }
+        };
+        let mut check = Tokens { rest: probe.rest };
+        let filter = if check.eat("filter") && check.rest.trim_start().starts_with('(') {
+            let (sql, count) = check.body()?;
+            let first = used;
+            used += count;
+            if used > params.len() { return Err(PrepareError::Bind("missing parameter")); }
+            probe.rest = check.rest;
+            Some(FilterSource { sql: sql.to_string(), first, end: used })
+        } else { None };
+        call = WindowCall::Aggregate(filter);
+        operand
     };
-    if !probe.eat("over") { return Ok(None); }
+    if !probe.eat("over") {
+        if matches!(call, WindowCall::Aggregate(Some(_))) { return Err(PrepareError::Sql("FILTER requires OVER")); }
+        if probe.eat("filter") && probe.rest.trim_start().starts_with('(') {
+            return Err(PrepareError::Sql("FILTER requires an aggregate"));
+        }
+        return Ok(None);
+    }
     *next = used;
     let source = if probe.rest.trim_start().starts_with('(') {
         WindowSource::Inline(window_keys(&mut probe, params, next)?)
@@ -2025,7 +2090,10 @@ fn select_fields(bounds: &mut Bounds, slots: &[usize], n: usize, sort: &Option<O
         }
         if let Some(window) = &order.window {
             for (function, _) in &window.functions {
-                if let WindowFunction::Aggregate(_, slot) | WindowFunction::Neighbor { slot, .. }
+                if let WindowFunction::Aggregate { filter, .. } = function {
+                    select_predicates(&mut bounds.selected, filter);
+                }
+                if let WindowFunction::Aggregate { slot, .. } | WindowFunction::Neighbor { slot, .. }
                     | WindowFunction::FrameValue { slot, .. } = function {
                     if *slot < n { bounds.selected[*slot] = true; }
                 }
@@ -2858,7 +2926,7 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
         Some(GroupInputs::new(std::mem::take(&mut slots), std::mem::take(&mut kinds), cols.len()))
     } else { None };
     let mut inputs = WindowInputs { table: &table, scope: visible, groups: inputs };
-    let window = bind_windows(&definitions, &mut inputs, pending, projected_windows, &mut keys, distinct)?;
+    let window = bind_windows(&definitions, &mut inputs, pending, projected_windows, params, &mut keys, distinct)?;
     let mut projection = Vec::new();
     if let Some(group) = inputs.groups {
         for i in 0..outputs { projection.push(group.output(i)); }

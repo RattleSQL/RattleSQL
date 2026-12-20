@@ -24,9 +24,12 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
 - Resolve window inputs against source names, never output aliases. Include hidden keys in `select_fields` and charge the
   materialized rowid and every result against the sort limit. Compare resolved partition and order
   keys, including the boundary between them, directions and NULL placement. Reset each accumulator
-  on a new partition. Row numbers advance within ties. Filter before computing the window and apply
+  on a new partition. Row numbers advance within ties. Apply WHERE before computing the window and apply
   DISTINCT to the projected tuple in window order before the final ORDER BY and LIMIT. Test which
   of INTEGER 1 and REAL 1.0 survives. Hidden window results never enter aliases or ordinals.
+  Reserve FILTER parameters before parsing OVER. Resolve against source columns or grouped keys only.
+  Keep one inclusion decision per sorted row and aggregate. Guard arrivals, departures and extrema
+  with it, never the frame bounds. Check test_filter_departure and both pinned rows-filter cases.
   With GROUP BY, collect hidden keys and aggregate inputs before mapping output slots. Remap HAVING
   to group cells and ORDER BY to the combined row. Run windows in the surviving group buffer, then
   DISTINCT on visible positions. Check the type of equal INTEGER and REAL keys after MIN/MAX.

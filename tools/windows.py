@@ -283,6 +283,34 @@ def queries():
                f"{source} ORDER BY n,s")
 
 
+def filtered():
+    # Keep the same frame for all four aggregates. Each guard can
+    # independently accept, skip or return NULL at either boundary.
+    for part, order, where, guard in product(
+        ["", "PARTITION BY a", "PARTITION BY c,b"],
+        ["", "ORDER BY b", "ORDER BY a DESC GROUPS UNBOUNDED PRECEDING",
+         "ORDER BY id ROWS UNBOUNDED PRECEDING", "ORDER BY id DESC ROWS 3 PRECEDING",
+         "ORDER BY a,id ROWS BETWEEN 3 PRECEDING AND 1 PRECEDING",
+         "ORDER BY b,id ROWS BETWEEN 1 PRECEDING AND 3 FOLLOWING",
+         "ORDER BY id ROWS BETWEEN 1 FOLLOWING AND 3 FOLLOWING",
+         "ORDER BY id ROWS BETWEEN 2 FOLLOWING AND UNBOUNDED FOLLOWING",
+         "ORDER BY id ROWS BETWEEN UNBOUNDED PRECEDING AND 2 PRECEDING"],
+        ["", "WHERE id BETWEEN -33 AND 45", "WHERE a=1"],
+        ["id<>0", "b>=0", "c LIKE 'a%'", "a IS NULL OR id IN (-5,7,NULL)", "0"],
+    ):
+        # A reverse index scan visits tied 1 and 1.0 in the opposite
+        # order. Pin that scan when testing which value MIN retains.
+        scan = "NOT INDEXED" if order.startswith("ORDER BY a DESC") else ""
+        common = (f"SELECT id,count(*) FILTER (WHERE {guard}) OVER w,"
+                  f"sum(id) FILTER (WHERE b<5 AND id>0) OVER w,")
+        tail = f" FROM t {scan} {where} WINDOW w AS ({part} {order}) ORDER BY id"
+        sql = (f"min(a) FILTER (WHERE c IS NOT NULL) OVER w,"
+               f"max(c) FILTER (WHERE NOT ({guard})) OVER w")
+        case = (f"min(CASE WHEN c IS NOT NULL THEN a END) OVER w,"
+                f"max(CASE WHEN NOT ({guard}) THEN c END) OVER w")
+        yield common + sql + tail, common + case + tail
+
+
 def main():
     with TemporaryDirectory(prefix="rattlesql-windows-") as temp:
         path = Path(temp) / "windows.db"
@@ -294,6 +322,23 @@ def main():
                 result = subprocess.run([BINARY, path, sql], text=True, capture_output=True, timeout=10)
                 if compare(result, db.execute(sql).fetchall(), sql) != "match":
                     raise ValueError(f"{sql} · {result.stderr or 'different order'}")
+                count += 1
+            # SQLite 3.45.1 and 3.46.1 ignore FILTER on moving extrema.
+            # CASE feeds NULL to MIN/MAX for the same excluded inputs.
+            probe = ("WITH q(v) AS (VALUES(1)) SELECT max(v) FILTER (WHERE 0) "
+                     "OVER (ORDER BY v ROWS 1 PRECEDING) FROM q")
+            if db.execute(probe).fetchone() != (None,):
+                print(f"SQLite {sqlite3.sqlite_version} · checking filtered extrema against CASE")
+                native = False
+            else:
+                native = True
+            for sql, case in filtered():
+                result = subprocess.run([BINARY, path, sql], text=True, capture_output=True, timeout=10)
+                reference = db.execute(case).fetchall()
+                if native and compare(result, db.execute(sql).fetchall(), sql) != "match":
+                    raise ValueError(f"{sql} · {result.stderr or 'different order'}")
+                if compare(result, reference, sql) != "match":
+                    raise ValueError(f"{case} · {result.stderr or 'different order'}")
                 count += 1
         if fingerprint(path) != before:
             raise ValueError("snapshot changed")

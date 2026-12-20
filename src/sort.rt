@@ -88,7 +88,12 @@ pub enum WindowFunction {
     Ntile(i64),
     FrameValue { slot: usize, pick: Pick<usize> },
     Neighbor { lead: bool, slot: usize, offset: WindowArg<usize>, fallback: WindowArg<usize> },
-    Aggregate(crate::group::Kind, usize),
+    Aggregate {
+        kind: crate::group::Kind,
+        slot: usize,
+        filter: Vec<crate::filter::Step>,
+        parameter: Option<usize>, // Distinguish separate bindings in repeated ORDER BY expressions.
+    },
 }
 
 // Distribute the remainder one row at a time to the earliest buckets. Both branches
@@ -147,12 +152,31 @@ struct Moving {
     hi: usize,
     running: crate::group::Running,
     candidates: VecDeque<usize>,
+    included: Vec<bool>, // Sorted positions. Empty for unfiltered calls.
 }
 
 impl Moving {
-    fn new(first: usize) -> Moving {
-        Moving { lo: first, hi: first, running: crate::group::Running::new(), candidates: VecDeque::new() }
+    fn new(function: &WindowFunction, rows: &[Row], ids: &[usize]) -> Check<Moving> {
+        // Like Turso's emit_filter_skip, guard both step and inverse.
+        // Evaluate once per position, even for overlapping frames.
+        let mut included = Vec::new();
+        if let WindowFunction::Aggregate { filter, .. } = function {
+            if !filter.is_empty() {
+                included.reserve(ids.len());
+                for &id in ids { included.push(crate::filter::qualifies(filter, &rows[id])?); }
+            }
+        }
+        Ok(Moving { lo: 0, hi: 0, running: crate::group::Running::new(), candidates: VecDeque::new(), included })
     }
+
+    fn reset(&mut self, first: usize) {
+        self.lo = first;
+        self.hi = first;
+        self.running = crate::group::Running::new();
+        self.candidates.clear();
+    }
+
+    fn includes(&self, p: usize) -> bool { self.included.is_empty() || self.included[p] }
 
     // Keep only positions that can still win. Later values survive longer,
     // so they displace worse or equal ones at the back. Expiration happens
@@ -164,6 +188,7 @@ impl Moving {
             self.candidates.pop_front();
         }
         for p in self.hi.max(lo)..hi {
+            if !self.includes(p) { continue; }
             let value = &rows[ids[p]].fields[slot];
             if matches!(value, Value::Null) { continue; }
             while let Some(&last) = self.candidates.back() {
@@ -189,10 +214,10 @@ impl Moving {
         };
         while self.lo < lo || self.hi < hi {
             if self.lo < lo && (self.hi == hi || self.hi - self.lo >= width) {
-                self.running.remove(kind, &rows[ids[self.lo]], slot, real)?;
+                if self.includes(self.lo) { self.running.remove(kind, &rows[ids[self.lo]], slot, real)?; }
                 self.lo += 1;
             } else {
-                self.running.step(kind, rows, ids[self.hi], slot, real)?;
+                if self.includes(self.hi) { self.running.step(kind, rows, ids[self.hi], slot, real)?; }
                 self.hi += 1;
             }
         }
@@ -291,7 +316,9 @@ impl Buffer {
         // Slots keep their SELECT positions across every sort.
         let output = real.len() - window.functions.len();
         let mut states = Vec::new();
-        for _ in &pass.slots { states.push(Moving::new(0)); }
+        for &slot in &pass.slots {
+            states.push(Moving::new(&window.functions[slot].0, &self.rows, ids)?);
+        }
         let mut first = 0;
         let mut limit = 0;
         let mut start = 0;
@@ -305,7 +332,7 @@ impl Buffer {
                     limit += 1;
                 }
                 dense = 0;
-                for state in &mut states { *state = Moving::new(first); }
+                for state in &mut states { state.reset(first); }
             }
             dense += 1;
             let mut end = start + 1;
@@ -316,7 +343,7 @@ impl Buffer {
             for (i, &slot) in pass.slots.iter().enumerate() {
                 let (function, frame) = &window.functions[slot];
                 let state = &mut states[i];
-                if let WindowFunction::Aggregate(kind, k) = function {
+                if let WindowFunction::Aggregate { kind, slot: k, .. } = function {
                     // A whole partition is consumed once at its first peer.
                     // ROWS advances below, immediately before each result.
                     let through = match frame {
@@ -325,14 +352,18 @@ impl Buffer {
                         _ if start == first => limit,
                         _ => start,
                     };
-                    for &i in &ids[start..through] { state.running.step(kind, &self.rows, i, *k, real)?; }
+                    for p in start..through {
+                        if state.includes(p) { state.running.step(kind, &self.rows, ids[p], *k, real)?; }
+                    }
                 }
                 for j in start..end.min(outputs) {
                     let value = match function {
-                        WindowFunction::Aggregate(kind, k) if matches!(frame, Frame::Sliding(_, _)) => {
+                        WindowFunction::Aggregate { kind, slot: k, .. } if matches!(frame, Frame::Sliding(_, _)) => {
                             let (lo, hi) = frame.span(j, first, limit, end);
                             use crate::group::Kind;
-                            if matches!(kind, Kind::All) { Value::Integer((hi - lo) as i64) }
+                            if matches!(kind, Kind::All) && state.included.is_empty() {
+                                Value::Integer((hi - lo) as i64)
+                            }
                             else if matches!(kind, Kind::Min | Kind::Max) &&
                                 !matches!(frame, Frame::Sliding(RowBound::Unbounded, _)) {
                                 // A moving start favors the newest tie. An unbounded
@@ -347,8 +378,10 @@ impl Buffer {
                                 state.running.value(kind, &self.rows, *k, real, &mut room)?
                             }
                         }
-                        WindowFunction::Aggregate(kind, k) => {
-                            if matches!(frame, Frame::Rows) { state.running.step(kind, &self.rows, ids[j], *k, real)?; }
+                        WindowFunction::Aggregate { kind, slot: k, .. } => {
+                            if matches!(frame, Frame::Rows) && state.includes(j) {
+                                state.running.step(kind, &self.rows, ids[j], *k, real)?;
+                            }
                             state.running.value(kind, &self.rows, *k, real, &mut room)?
                         }
                         WindowFunction::FrameValue { slot: k, pick } => {

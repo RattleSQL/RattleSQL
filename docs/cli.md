@@ -401,6 +401,25 @@ Replace SUM and AVG with MIN and MAX to see the shortest and longest songs.
 At track 8, track 1 has left the frame. The longest duration falls from 343,719 ms
 to 233,926 ms. [Measurements](measurements.md#moving-counts) cover wider frames.
 
+To count songs at least four minutes long among the last three, put FILTER before OVER.
+
+```sql
+SELECT TrackId, Milliseconds,
+  count(*) FILTER (WHERE Milliseconds >= 240000) OVER w AS long_tracks
+FROM Track WHERE AlbumId = 1
+WINDOW w AS (ORDER BY TrackId ROWS 2 PRECEDING)
+ORDER BY TrackId;
+```
+
+At track 12 the frame holds tracks 10, 11 and 12. Only 10 and 12 count.
+Moving the duration test into WHERE removes shorter tracks before the window
+runs. Track 1 takes the open spot, bringing the count to three.
+
+COUNT, SUM, AVG, TOTAL, MIN and MAX each accept a separate filter. Only true
+inputs contribute. The predicate can use source columns, parameters and
+grouping keys. A sibling alias, a subquery or an aggregate inside the predicate
+is unsupported. FILTER requires OVER and an aggregate window function.
+
 Bounded ROWS also works with FIRST_VALUE, LAST_VALUE and NTH_VALUE.
 Offsets can be nonnegative integer literals or integer parameters.
 `ROWS 2 PRECEDING` includes the current row and up to two earlier rows.
