@@ -40,6 +40,35 @@ def show(row):
 rattlesql.visit(db, "SELECT Name FROM Track ORDER BY TrackId LIMIT ?", show, [3])
 ```
 
+## Query bytes in memory
+
+Use `query_image(image, sql, params=())` or
+`visit_image(image, sql, on_row, params=())` when you already have a
+complete database as Python `bytes`. For example, on Python 3.11+ with
+SQLite serialization enabled, try this without creating a file.
+
+```python
+import sqlite3
+import rattlesql
+
+db = sqlite3.connect(":memory:")
+db.executescript("""
+    CREATE TABLE moons(id INTEGER PRIMARY KEY, name TEXT);
+    INSERT INTO moons VALUES (128, 'Titan');
+""")
+image = db.serialize()
+db.close()
+
+print(rattlesql.query_image(image, "SELECT name FROM moons WHERE id=?", [128]))
+# [('Titan',)]
+```
+
+The C equivalent is `rattlesql_query_image_v0`. Both adapters copy the
+entire image once per call. Use the path API for large files.
+Supply a trusted, consistent snapshot in rollback journal mode. There is
+no path to check for a journal. [A file copied during a transfer](../docs/transactions.md)
+can pass integrity checks with 60 credits where there should be 100.
+
 ## Lifetime and errors
 
 * In Rattle, `Database::open` reads the schema once. `prepare` and
@@ -47,8 +76,8 @@ rattlesql.visit(db, "SELECT Name FROM Track ORDER BY TrackId LIMIT ?", show, [3]
   `execute` steps through rows and returns counters. Returning an error
   from the consumer stops traversal. Drop the statement and database
   to release resources. A text or BLOB slice lives only for the callback.
-* The [C entry point](rattlesql.h) opens, prepares, executes and closes
-  on each call. Pass valid pointer and element-count pairs. A callback
+* Both [C functions](rattlesql.h) open, prepare, execute and close
+  on each call. Keep inputs valid and unchanged throughout. A callback
   borrows a contiguous row of fields. Text is UTF-8 and can contain NUL.
   Copy any retained data before returning. Never unwind, longjmp, free
   engine memory or unload the library. The linker sets NODELETE.
@@ -63,7 +92,7 @@ transaction APIs. This interface can change. It does not implement DB-API.
 ## What was checked
 
 `make verify` checks the native Rattle executable with the engine.
-The [foreign entry point](src/lib.rt) is a separate **unproved** target.
+The [foreign adapter](src/lib.rt) is a separate **unproved** target.
 Rattle's [foreign call rules](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/compiler/backend/abi/ffi/README.md#a-library)
 require a different link for this shared object. No verdict covers the
 library loaded by Python. Its callers must uphold the C contract.
@@ -78,7 +107,7 @@ during recovery and a lost reply. To use the checked writer, run
 
 Use `RATTLESQL_BIN=bazel-bin/rattlesql make bindings-corpus`
 after `make verify` to compare both the checked CLI and native Python rows
-with SQLite. All 91 SQL statements in the [corpus](../docs/corpus.md)
-matched SQLite 3.53.1 including field types. Physical inspection commands
-are CLI only. Measure the Linux x86-64 library alone with
+with SQLite. For both paths and images all 91 SQL statements in the
+[corpus](../docs/corpus.md) matched SQLite 3.53.1 including field types.
+Physical inspection commands are CLI only. Measure the Linux x86-64 library alone with
 `wc -c bazel-bin/bindings/librattlesql.so`.

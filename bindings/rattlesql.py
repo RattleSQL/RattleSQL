@@ -22,6 +22,9 @@ _query = _lib.rattlesql_query_v0
 _query.argtypes = [c.c_char_p, c.c_size_t, c.c_char_p, c.c_size_t, c.POINTER(c.c_int64),
                    c.c_size_t, c.c_size_t, _Row, _Diagnostic]
 _query.restype = c.c_int32
+_query_image = _lib.rattlesql_query_image_v0
+_query_image.argtypes = _query.argtypes
+_query_image.restype = _query.restype
 
 
 def _copy(field):
@@ -39,7 +42,17 @@ def _copy(field):
 
 def visit(path, sql, on_row, params=()):
     """Deliver owned Python tuples. Return False if on_row explicitly returns False."""
-    path = os.fsencode(path)
+    return _visit(_query, os.fsencode(path), sql, on_row, params)
+
+
+def visit_image(image, sql, on_row, params=()):
+    """Visit a complete SQLite image. The caller is responsible for consistency."""
+    if type(image) is not bytes:
+        raise TypeError("expected a complete SQLite snapshot as bytes")
+    return _visit(_query_image, image, sql, on_row, params)
+
+
+def _visit(native, source, sql, on_row, params):
     sql = sql.encode("utf-8")
     params = tuple(params)
     for param in params:
@@ -68,7 +81,7 @@ def visit(path, sql, on_row, params=()):
         except BaseException as exc:
             failure = exc
 
-    status = _query(path, len(path), sql, len(sql), args, len(params), 0, receive, report)
+    status = native(source, len(source), sql, len(sql), args, len(params), 0, receive, report)
     if failure is not None:
         raise failure
     if status == 2:
@@ -82,4 +95,11 @@ def query(path, sql, params=()):
     """Return a list of tuples, discarding partial results on failure."""
     rows = []
     visit(path, sql, rows.append, params)
+    return rows
+
+
+def query_image(image, sql, params=()):
+    """Return tuples from a complete snapshot supplied as immutable bytes."""
+    rows = []
+    visit_image(image, sql, rows.append, params)
     return rows

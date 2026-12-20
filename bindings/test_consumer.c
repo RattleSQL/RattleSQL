@@ -1,5 +1,7 @@
 #include "rattlesql.h"
 #include <assert.h>
+#include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 _Static_assert(sizeof(rsql_field) == 40, "requires the Linux x86-64 field layout");
@@ -28,19 +30,40 @@ static void report(uintptr_t user, const uint8_t *message, size_t n) {
     s->errors++;
 }
 
-int main(int argc, char **argv) {
-    assert(argc == 2);
-    const uint8_t *path = (const uint8_t *)argv[1];
-    size_t bytes = strlen(argv[1]);
+typedef int32_t (*query_fn)(const uint8_t *, size_t, const uint8_t *, size_t,
+                            const int64_t *, size_t, uintptr_t, rsql_row_fn, rsql_error_fn);
+
+static void exercise(query_fn query, const uint8_t *input, size_t bytes) {
     const uint8_t sql[] = "SELECT * FROM t WHERE id = ?";
     int64_t id = INT64_MIN;
     struct state s = {0};
     uintptr_t user = (uintptr_t)&s;
-    assert(rattlesql_query_v0(path, bytes, sql, sizeof sql - 1, &id, 1, user, receive, report) == RSQL_OK);
+    assert(query(input, bytes, sql, sizeof sql - 1, &id, 1, user, receive, report) == RSQL_OK);
     s.stop = 1;
-    assert(rattlesql_query_v0(path, bytes, sql, sizeof sql - 1, &id, 1, user, receive, NULL) == RSQL_CANCELLED);
-    assert(rattlesql_query_v0(path, bytes, sql, sizeof sql - 1, NULL, 0, user, receive, report) == RSQL_ERROR);
-    assert(rattlesql_query_v0(path, bytes, sql, sizeof sql - 1, &id, 1, user, NULL, report) == RSQL_ERROR);
+    assert(query(input, bytes, sql, sizeof sql - 1, &id, 1, user, receive, NULL) == RSQL_CANCELLED);
+    assert(query(input, bytes, sql, sizeof sql - 1, NULL, 0, user, receive, report) == RSQL_ERROR);
+    assert(query(input, bytes, sql, sizeof sql - 1, &id, 1, user, NULL, report) == RSQL_ERROR);
     assert(s.rows == 2 && s.errors == 2);
+}
+
+int main(int argc, char **argv) {
+    assert(argc == 2);
+    exercise(rattlesql_query_v0, (const uint8_t *)argv[1], strlen(argv[1]));
+
+    FILE *file = fopen(argv[1], "rb");
+    assert(file && fseek(file, 0, SEEK_END) == 0);
+    long size = ftell(file);
+    assert(size > 0);
+    rewind(file);
+    uint8_t *image = malloc((size_t)size);
+    assert(image && fread(image, 1, (size_t)size, file) == (size_t)size);
+    assert(fclose(file) == 0);
+    exercise(rattlesql_query_image_v0, image, (size_t)size);
+    free(image);
+    const uint8_t sql[] = "SELECT * FROM t";
+    struct state s = {0};
+    assert(rattlesql_query_image_v0(NULL, 0, sql, sizeof sql - 1, NULL, 0,
+                                    (uintptr_t)&s, receive, report) == RSQL_ERROR);
+    assert(s.rows == 0 && s.errors == 1);
     return 0;
 }

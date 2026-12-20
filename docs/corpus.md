@@ -22,6 +22,11 @@ The checked build matched SQLite 3.53.1 on all rows and queries, plus three
 schema inspections. File digests and modification times were unchanged.
 Stored rows count each table once, even though both raw and SQL scans visit it.
 
+With `RATTLESQL_BIN=bazel-bin/rattlesql make bindings-corpus`, the same 91
+queries also run through the [Python and C adapters](../bindings/README.md).
+Both the path and in-memory snapshot matched SQLite 3.53.1 field for field,
+including types. Physical scans still run only through the CLI.
+
 ### Index inspection on main
 
 The runner also checks `--tables` and `--index` after v0.1.0. On the same

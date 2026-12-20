@@ -39,7 +39,7 @@ support. The CLI has no Python or SQLite runtime dependency.
 | `make crash-verify` | Repeat the crash suite with checked Rattle executables |
 | `make writer-test` | Create [fresh images](writer/README.md) and compare both readers before and after SQLite edits |
 | `make bindings-test` | Test the [C and Python adapters](bindings/README.md) on SQLite and recovered snapshots (needs cc) |
-| `make bindings-corpus` | Compare CLI and native Python SQL results against SQLite on the public data |
+| `make bindings-corpus` | Compare CLI, path and in-memory queries with SQLite on the public data |
 | `make indexes` | Compare covering seeks, automatic planning and forced table scans |
 | `make footprint` | Measure CLI peak RSS on Linux with cc and SQLite dbstat |
 | `make projection` | Compare full and projected overflow reads with Linux strace |

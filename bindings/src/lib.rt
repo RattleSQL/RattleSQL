@@ -16,11 +16,23 @@ pub struct Field<'a> {
 type Consumer = extern "C" fn(usize, &[Field<'_>]) -> i32;
 type Diagnostic = extern "C" fn(usize, &[u8]);
 
-fn query(path: &[u8], sql: &[u8], params: &[i64], context: usize, consumer: Consumer) -> Check<()> {
-    let filename = std::str::from_utf8(path).map_err(|_| "expected UTF-8 path")?;
+enum Source<'a> {
+    Path(&'a [u8]),
+    Image(&'a [u8]),
+}
+
+fn query(source: Source<'_>, sql: &[u8], params: &[i64], context: usize, on_row: Option<Consumer>) -> Check<()> {
+    let consumer = on_row.ok_or("missing row callback")?;
     let query = std::str::from_utf8(sql).map_err(|_| "expected UTF-8 query")?;
-    if path.contains(&0) || sql.contains(&0) { return Err("embedded NUL in path or statement"); }
-    let db = Database::open(filename)?;
+    if sql.contains(&0) { return Err("embedded NUL in path or statement"); }
+    let db = match source {
+        Source::Path(path) => {
+            let filename = std::str::from_utf8(path).map_err(|_| "expected UTF-8 path")?;
+            if path.contains(&0) { return Err("embedded NUL in path or statement"); }
+            Database::open(filename)?
+        }
+        Source::Image(bytes) => Database::from_image(bytes.to_vec())?,
+    };
     let statement = db.prepare_with(query, params)?;
     statement.execute(|row| {
         let mut fields = Vec::new();
@@ -41,15 +53,7 @@ fn query(path: &[u8], sql: &[u8], params: &[i64], context: usize, consumer: Cons
     Ok(())
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn rattlesql_query_v0(
-    path: &[u8], sql: &[u8], params: &[i64], context: usize,
-    consumer: Option<Consumer>, diagnostic: Option<Diagnostic>,
-) -> i32 {
-    let result = match consumer {
-        Some(f) => query(path, sql, params, context, f),
-        None => Err("missing row callback"),
-    };
+fn status(result: Check<()>, context: usize, diagnostic: Option<Diagnostic>) -> i32 {
     match result {
         Ok(()) => 0,
         Err(reason) => {
@@ -58,4 +62,20 @@ pub extern "C" fn rattlesql_query_v0(
             1
         }
     }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn rattlesql_query_v0(
+    path: &[u8], sql: &[u8], params: &[i64], context: usize,
+    consumer: Option<Consumer>, diagnostic: Option<Diagnostic>,
+) -> i32 {
+    status(query(Source::Path(path), sql, params, context, consumer), context, diagnostic)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn rattlesql_query_image_v0(
+    image: &[u8], sql: &[u8], params: &[i64], context: usize,
+    consumer: Option<Consumer>, diagnostic: Option<Diagnostic>,
+) -> i32 {
+    status(query(Source::Image(image), sql, params, context, consumer), context, diagnostic)
 }

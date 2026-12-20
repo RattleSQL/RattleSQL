@@ -9,7 +9,7 @@ extern "C" {
 #endif
 
 /* Experimental ABI v0. All slices use byte lengths except params and fields,
- * which use element counts. Input buffers must stay valid through the call.
+ * which use element counts. Inputs must stay valid and unchanged through the call.
  * A zero-length input may be NULL. Output slices are borrowed only for the
  * callback. Copy retained values. Never free a pointer owned by the engine. */
 enum { RSQL_NULL = 0, RSQL_INTEGER = 1, RSQL_REAL = 2, RSQL_TEXT = 3, RSQL_BLOB = 4 };
@@ -33,6 +33,14 @@ int32_t rattlesql_query_v0(const uint8_t *path, size_t path_len,
                            const uint8_t *sql, size_t sql_len,
                            const int64_t *params, size_t count,
                            uintptr_t context, rsql_row_fn on_row, rsql_error_fn on_error);
+
+/* The caller must supply a complete, consistent SQLite snapshot. The engine
+ * copies image_len bytes per call. It cannot check for a journal or WAL.
+ * The SQL, parameters and callback rules are the same as for a path. */
+int32_t rattlesql_query_image_v0(const uint8_t *image, size_t image_len,
+                                 const uint8_t *sql, size_t sql_len,
+                                 const int64_t *params, size_t count,
+                                 uintptr_t context, rsql_row_fn on_row, rsql_error_fn on_error);
 
 #ifdef __cplusplus
 }

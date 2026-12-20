@@ -22,7 +22,8 @@ or [the missing page](https://rattlesql.dev/flight.html). Run `make crash-demo r
   The [byte model](docs/transactions.md#what-the-checker-establishes) assumes honest syncs and correct replay.
 
 **Next action.** Check the [full Reader run](https://github.com/RattleSQL/RattleSQL/actions/runs/50586103209).
-Review the milestone against the evidence before exposing read-only images to both adapters in `bindings/`.
+Check the milestone against the evidence. Review the image API in [bindings](bindings/README.md)
+with `make bindings-test bindings-corpus` before starting the driver pilot.
 
 ## Start from zero
 

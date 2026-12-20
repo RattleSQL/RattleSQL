@@ -42,16 +42,18 @@ class Recovery(unittest.TestCase):
                 crash.recover(folder)
                 self.assertEqual(path.read_bytes(), (peer / "transfer.db").read_bytes())
                 self.assertEqual(crash.balances(rattlesql.query(path, crash.SQL)), expected)
+                self.assertEqual(crash.balances(rattlesql.query_image(path.read_bytes(), crash.SQL)), expected)
                 self.assertEqual(expected, crash.NEW if cut in ("commit", "durable") else crash.OLD)
 
     def check_queries(self, path, reference):
         before = path.read_bytes()
         for sql, params in QUERIES:
             expected = reference.execute(sql, params).fetchall()
-            rows = rattlesql.query(path, sql, params)
-            self.assertEqual(rows, expected)
-            self.assertEqual([tuple(map(type, row)) for row in rows],
-                             [tuple(map(type, row)) for row in expected])
+            for query, source in ((rattlesql.query, path), (rattlesql.query_image, before)):
+                rows = query(source, sql, params)
+                self.assertEqual(rows, expected)
+                self.assertEqual([tuple(map(type, row)) for row in rows],
+                                 [tuple(map(type, row)) for row in expected])
         self.assertEqual(before, path.read_bytes())
 
     def test_indexed_transaction(self):

@@ -1,6 +1,7 @@
 """Exercise both public consumers against real snapshots produced by SQLite."""
 from contextlib import closing
 from pathlib import Path
+import os
 import sqlite3
 import subprocess
 import tempfile
@@ -31,6 +32,7 @@ class BindingsTests(unittest.TestCase):
         data = self.path.read_bytes()
         result = rattlesql.query(self.path, "SELECT * FROM t ORDER BY id")
         self.assertEqual(result, self.rows)
+        self.assertEqual(rattlesql.query(os.fsencode(self.path), "SELECT * FROM t ORDER BY id"), self.rows)
         self.assertIsInstance(result[0][2], float)
         for _ in range(40):
             self.assertEqual(rattlesql.query(self.path, "SELECT count(*) FROM t"), [(3,)])
