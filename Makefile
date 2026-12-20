@@ -126,7 +126,7 @@ sequence-test: build .local/transactions
 
 .PHONY: crash-counterexample
 crash-counterexample: crash-verify
-	python3 tools/mutation.py --shrink
+	python3 tools/mutation.py --crash
 
 .PHONY: retry-demo
 retry-demo: build .local/transactions

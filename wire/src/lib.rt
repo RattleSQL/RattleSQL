@@ -206,3 +206,35 @@ pub fn journal_action(n: usize, old: usize, new: usize, same: bool) -> (bool, bo
     if n > new { return (true, false); }
     (!same, !same)
 }
+
+// Pointwise model of a crash after journal publication. Consider a cut
+// after the journal is durable. On a touched page the disk may expose any
+// byte until database sync. A surviving journal restores its saved bytes
+// and the old size. One sync/unlink decision applies to the entire file.
+#[total]
+pub fn crash_byte(n: usize, old: usize, new: usize, same: bool,
+                  original: u8, replacement: u8, pending: u8,
+                  synced: bool, would_persist: bool) -> (bool, u8)
+    requires page { 0 < n }
+    requires equal { same ≡ true → original ≡ replacement }
+    ensures pending_old { synced ≡ false → n ≤ old → (result.0 ≡ true) × (result.1 ≡ original) }
+    ensures pending_size { synced ≡ false → old < n → result.0 ≡ false }
+    ensures undo_old { would_persist ≡ false → n ≤ old → (result.0 ≡ true) × (result.1 ≡ original) }
+    ensures undo_size { would_persist ≡ false → old < n → result.0 ≡ false }
+    ensures commit {
+        synced ≡ true → would_persist ≡ true → n ≤ new → (result.0 ≡ true) × (result.1 ≡ replacement)
+    }
+    ensures commit_size { synced ≡ true → would_persist ≡ true → new < n → result.0 ≡ false }
+{
+    let (save, write) = journal_action(n, old, new, same);
+    let on_disk = if !synced && (write || n > new) {
+        pending
+    } else if write {
+        replacement
+    } else {
+        original
+    };
+    let deleted = synced && would_persist;
+    if deleted { return (n <= new, on_disk); }
+    (n <= old, if save { original } else { on_disk })
+}

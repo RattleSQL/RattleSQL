@@ -1,0 +1,40 @@
+// Execute the pure byte model on the three small power-test fixtures.
+// This adapter uses pipes only. The writer and recovery never consult it.
+use images::{Check, PAGE};
+use std::io::{Read, Write};
+
+fn image(pages: u8) -> Check<Vec<u8>> {
+    if pages != 3 && pages != 4 { return Err("expected 3 or 4 model pages"); }
+    let mut data = vec![0u8; pages as usize * PAGE];
+    std::io::stdin().read_exact(&mut data).map_err(|_| "short model image")?;
+    Ok(data)
+}
+
+fn byte(data: &[u8], i: usize) -> u8 {
+    if i < data.len() { data[i] } else { 0 }
+}
+
+pub fn predict() -> Check<()> {
+    let mut header = [0u8; 5];
+    std::io::stdin().read_exact(&mut header).map_err(|_| "short model header")?;
+    let old = image(header[0])?;
+    let new = image(header[1])?;
+    let pending = image(header[2])?;
+    if header[3] > 1 || header[4] > 1 { return Err("invalid sync flags"); }
+    let mut result = Vec::new();
+    for n in 1..=old.len().max(new.len()) / PAGE {
+        let end = n * PAGE;
+        let same = end <= old.len() && end <= new.len()
+            && old[end - PAGE..end] == new[end - PAGE..end];
+        for i in end - PAGE..end {
+            let from = byte(&old, i);
+            let to = byte(&new, i);
+            // Make the premise local to the exact bytes at this offset.
+            if same && from != to { return Err("inconsistent page comparison"); }
+            let (present, value) = wire::crash_byte(n, old.len() / PAGE, new.len() / PAGE,
+                same, from, to, byte(&pending, i), header[3] == 1, header[4] == 1);
+            if present { result.push(value); }
+        }
+    }
+    std::io::stdout().write_all(&result).map_err(|_| "cannot emit prediction")
+}

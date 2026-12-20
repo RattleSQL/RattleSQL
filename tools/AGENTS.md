@@ -18,8 +18,9 @@
   Mutate copies. A stale source match, missing compiler or unrelated failure must not pass.
   `make counterexample` separately runs two rejected copies without proofs on disposable inputs.
   `make writer-test` runs the separate `--writer` check on a copy of the writer after its baseline.
-  `--shrink` checks the rollback rule, then builds a separate transaction executable linked to the
-  broken wire copy for a SIGKILL witness. Use `make crash-counterexample` to check the baseline first.
+  `--crash` checks the rollback and sync rules, then builds isolated copies. One witness actually kills
+  a writer. The other runs a broken byte model on captured data. Use `make crash-counterexample`
+  to check the baseline first.
   Keep the decoder witnesses in sync with [the website](../site/index.html) and the proof documentation.
 - `turso.py` verifies pinned excerpts without running upstream code. Keep that network check optional.
 - `package.py` takes the checked executable and the pinned runtime's notices. Follow

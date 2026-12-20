@@ -86,6 +86,14 @@ def wrong_shrink(target):
     subprocess.run(["python3", "transactions/shrink.py", baseline, broken], cwd=ROOT, check=True)
 
 
+def wrong_order(target):
+    broken = compile_copy(target, transactions=True)
+    baseline = ROOT / "bazel-bin/transactions/transactions"
+    print("\nOmit the database sync before unlink. Only Titan's debit reaches storage.", flush=True)
+    subprocess.run(["python3", "transactions/power.py", "--contrast", baseline, broken], cwd=ROOT,
+                   env=dict(os.environ, RATTLESQL_TX=str(baseline)), check=True)
+
+
 def reject(function, clause, before, after, replay=None, *, crate='wire'):
     with tempfile.TemporaryDirectory(dir=ROOT, prefix="mutation_") as tmp:
         target = Path(tmp)
@@ -117,15 +125,17 @@ if __name__ == "__main__":
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--replay", action="store_true", help="also run the two broken readers on fixed witnesses")
     mode.add_argument("--writer", action="store_true", help="check only the writer capacity regression")
-    mode.add_argument("--shrink", action="store_true", help="replay the missing rollback page")
+    mode.add_argument("--crash", action="store_true", help="replay both transaction counterexamples")
     args = parser.parse_args()
     if args.writer:
         reject("room", "fits", "size <= free - 2", "size <= free - 1", crate="writer")
         raise SystemExit(0)
     if not args.replay:
         reject("journal_action", "shrink", "if n > new { return (true, false); }",
-               "if n > new { return (false, false); }", wrong_shrink if args.shrink else None)
-        if args.shrink:
+               "if n > new { return (false, false); }", wrong_shrink if args.crash else None)
+        reject("crash_byte", "pending_old", "let deleted = synced && would_persist;",
+               "let deleted = would_persist;", wrong_order if args.crash else None)
+        if args.crash:
             raise SystemExit(0)
         reject("page_size", "sentinel", "if raw == 1 { 65536 }", "if raw == 1 { 65535 }")
         reject("digit", "last", "if ninth || byte < 128", "if byte < 128")

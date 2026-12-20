@@ -4,6 +4,8 @@ from dataclasses import dataclass
 from itertools import product
 from pathlib import Path
 import sqlite3
+import subprocess
+import sys
 from tempfile import TemporaryDirectory
 
 import batches
@@ -107,6 +109,24 @@ def outcomes(frames, undo):
             raise AssertionError(step)
 
 
+def predict(binary, start, final, current, synced, would_persist):
+    # The two flags describe the global decision. Every byte uses the same
+    # flags. No expected output or journal contents travel to the model.
+    images = (start, final, current)
+    counts = [len(image) // SECTOR for image in images]
+    packet = bytes([*counts, synced, would_persist]) + b"".join(images)
+    return subprocess.check_output([binary, "model"], input=packet, timeout=10)
+
+
+def prediction(frames, cut, image):
+    # During undo, restored pages may be in any intermediate state. This is
+    # another dirty state protected by the original journal. On the forward
+    # path only a synced image with its journal gone can count as committed.
+    synced = cut in ("synced", "commit", "durable")
+    return predict(crash.WRITER, frames["ready"].db, frames["durable"].db, image.db,
+                   synced, image.log is None or not synced)
+
+
 def materialize(folder, image):
     folder.mkdir()
     with (folder / "transfer.db").open("xb") as out:
@@ -134,6 +154,7 @@ def exercise():
             dest = root / str(i)
             materialize(dest, image)
             try:
+                crash.require(prediction(frames, cut, image) == expected, "wrong model prediction")
                 balances = crash.compare_recovery(dest)
                 result = (dest / "transfer.db").read_bytes()
                 crash.require(result == expected and sum(balances) == 100, (cut, balances))
@@ -171,6 +192,7 @@ def resize(shrinking):
             peer = crash.fork(folder, "sqlite")
             wanted = old_rows if expected == start else new_rows
             try:
+                crash.require(prediction(frames, cut, image) == expected, "wrong resize prediction")
                 batches.complete(folder, "recover", restart)
                 crash.require(not (folder / "transfer.db-journal").exists(), "journal remained")
                 for path in (folder, peer):
@@ -184,12 +206,30 @@ def resize(shrinking):
         return counts, len(seen)
 
 
+def broken_order(checked, broken):
+    with TemporaryDirectory(prefix="rattlesql-bad-order-") as tmp:
+        root = Path(tmp)
+        frames = capture(root, "transfer", crash.CUTS)
+        before, after, dirty = (frames[step].db for step in ("ready", "durable", "debit"))
+        for binary, name, expected in ((checked, "checked", before), (broken, "broken", dirty)):
+            result = predict(binary, before, after, dirty, False, True)
+            crash.require(result == expected, "unexpected ordering witness")
+            folder = root / name
+            materialize(folder, Image(result, None))
+            values = crash.sqlite(folder / "transfer.db")
+            crash.require(values == (crash.OLD if name == "checked" else crash.HALF), values)
+            print(f"{name:7} model   SQLite reads {crash.pair(values)} credits   integrity_check ok")
+
+
 if __name__ == "__main__":
+    if sys.argv[1:2] == ["--contrast"]:
+        broken_order(*sys.argv[2:])
+        raise SystemExit(0)
     counts, distinct = exercise()
     print(f"SQLite {sqlite3.sqlite_version} · model with {SECTOR}-byte atomic sectors")
     print(f"transfer: {sum(counts.values())} cases at {len(counts)} boundaries · {distinct} distinct disk images")
     for shrinking, name in ((False, "grow"), (True, "shrink")):
         cases, states = resize(shrinking)
         print(f"{name}: {sum(cases.values())} cases at {len(cases)} boundaries · {states} distinct disk images")
-    print("Both engines recovered identical files. Every transfer kept 100 credits.")
+    print("Both engines matched the byte model. Every transfer kept 100 credits.")
     print("Control: omit the database sync before unlink and just 60 credits survive.")

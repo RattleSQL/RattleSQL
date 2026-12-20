@@ -205,6 +205,40 @@ database allowed only the debit to reach storage. SQLite opened that image
 with 60 credits and a passing integrity check. The model exercises ordering
 assumptions. No physical power failure was induced.
 
+### What the checker establishes
+
+[crash_byte](../wire/src/lib.rt) answers two questions about any positive
+page number and byte offset. Does the recovered file include that page?
+If so, which byte is there? It uses the same `journal_action` rule as the
+writer. Bytes on pages marked unchanged must match. Before a sync any
+byte on a touched page may have reached storage.
+
+Rattle checks six clauses covering both presence and contents. Every
+position uses the same two decisions.
+
+| Database synced | Journal deletion persisted | Recovered bytes and length |
+| --- | --- | --- |
+| No | Blocked by the ordering rule | Old |
+| Yes | No | Old |
+| Yes | Yes | New |
+
+The model assumes that an intact journal is durable before any database
+write, a successful sync stores the intended bytes, and replay restores
+the saved bytes and original length. The caller must use the same sync
+and deletion decisions for the whole file. The theorem does not verify
+the system calls, storage device or recovery parser.
+
+Run `make proof-wire` to check the model. The [adapter](../transactions/src/model.rt)
+evaluates it for each byte of the three fixtures. `make power-test`
+compares those predictions with independent SQLite and RattleSQL recovery
+on all 378 modeled cases. The model gets a starting file, target file,
+intermediate database and two flags. It never reads either recovery result.
+
+`make crash-counterexample` also removes the sync condition from a copy of
+the model. Rattle rejects it at `crash_byte.pending_old`. The unproved
+copy can then predict a file with just the debit persisted. SQLite reads
+60 credits from that file and 100 from the checked prediction.
+
 ## Indexed batches
 
 The [batch adapter](../transactions/src/batch.rt) takes typed initial

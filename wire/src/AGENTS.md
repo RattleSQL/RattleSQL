@@ -17,6 +17,10 @@ Read the [parent guide](../AGENTS.md) and search for `wire::` in the reader befo
 - `journal_action` returns (save old page, write new page). The caller compares whole pages in the
   shared range and visits every page up to the larger size. Save removed pages even when no write
   will touch them. Run `make crash-counterexample` to see why a file-size check alone is insufficient.
+- `crash_byte` models one byte on a positive page. All bytes of an image share the sync and unlink
+  decision. An untouched page must have equal old and new bytes. Use `make power-test` to compare
+  predictions with both engines and `make mutation` to reject unlink before sync. This model assumes
+  intact journal records and ideal replay. Keep its scope separate from I/O tests.
 - Prefer named clauses that a counterexample can identify. Specify arithmetic independently of machine
   overflow. Pair a boundary case with a neighboring input that would expose an off-by-one error.
 

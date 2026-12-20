@@ -29,5 +29,7 @@ database path. Keep it out of the CLI and bindings. It runs in a private tempora
   A matching committed image still needs a directory sync before a retry can report success.
 - SQLite can start a new journal segment after each cache flush. Honor the on-disk sector size and
   per-segment seed. Reject any changed page not covered by a published segment. Exercise the reverse demo.
+- [The model adapter](model.rt) runs wire::crash_byte over three images on stdin. Keep it independent
+  of recovery and restricted to test fixtures. Never use the expected model output to repair an image.
 - Update [the protocol](../../docs/transactions.md) and [the harness](../crash.py) when changing ordering,
   journal format or checkpoints. Run `make crash-verify` with both checked executables.

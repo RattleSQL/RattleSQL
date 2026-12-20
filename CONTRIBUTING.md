@@ -35,7 +35,7 @@ support. The CLI has no Python or SQLite runtime dependency.
 | `make sequence-test` | Compare 1,024 [indexed batches](docs/transactions.md#a-thousand-transactions-on-one-file) with SQLite |
 | `make power-test` | Check 378 modeled power cuts during transfer, file growth, shrink and rollback |
 | `make fault-test` | Inject disk-full, busy and I/O failures in both directions with Linux strace |
-| `make crash-counterexample` | Reject a broken rollback rule, then show SQLite reopening a damaged flight log |
+| `make crash-counterexample` | Replay an omitted page and a premature journal deletion in the crash model |
 | `make crash-verify` | Repeat the crash suite with checked Rattle executables |
 | `make writer-test` | Create [fresh images](writer/README.md) and compare both readers before and after SQLite edits |
 | `make bindings-test` | Build the experimental [C and Python adapters](bindings/README.md) and test both with cc |
@@ -47,7 +47,7 @@ support. The CLI has no Python or SQLite runtime dependency.
 | `make proof-wire` | Check just the storage library and its dependencies |
 | `make proof` | Produce the checked executable at `bazel-bin/rattlesql` |
 | `make verify` | Run tests and the matrix on the checked executable |
-| `make mutation` | Require rejection of seven deliberately broken storage rules |
+| `make mutation` | Require rejection of eight deliberately broken storage rules |
 | `make counterexample` | Replay [two rejected decoders](docs/varint.md) on actual inputs |
 
 The [setup script](tools/setup) pins an unofficial prebuilt compiler from
@@ -81,7 +81,7 @@ Actions job runs the fast build and the SQLite comparisons. Manually launching
 the Reader workflow on GitHub also requests the full proof checks and
 compares the checked binary and separate unproved C/Python library with the public corpus.
 It also checks the isolated writer against SQLite and the checked reader,
-then repeats the crash suite with checked executables and replays the missing-page example.
+then repeats the crash suite with checked executables and replays both crash counterexamples.
 
 ## Reusing Turso
 
