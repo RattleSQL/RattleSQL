@@ -67,5 +67,9 @@ all 12 transfer crash outcomes after independent SQLite and RattleSQL
 recovery. Set `RATTLESQL_TSC` to the absolute path of `tsc` for the strict
 TypeScript consumer test. The declarations were checked with TypeScript 5.9.3.
 
+Run `make bindings-node-corpus` to compare the installed package against
+SQLite on all 91 queries over Chinook, OurAirports and the edge cases.
+This command also tests stopping at the first row on both sources.
+
 The C adapter and Node module are unproved. This is a development build
 with no stable API or registry release.

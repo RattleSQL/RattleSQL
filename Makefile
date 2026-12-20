@@ -143,3 +143,7 @@ bindings-wheel: bindings
 .PHONY: bindings-node
 bindings-node: bindings .local/transactions
 	PYTHONPATH=bindings:transactions python3 tools/node_package.py
+
+.PHONY: bindings-node-corpus
+bindings-node-corpus: bindings build .local/transactions
+	PYTHONPATH=bindings:transactions python3 tools/node_package.py --corpus

@@ -10,31 +10,24 @@ disposable files until locking, atomicity, durability and recovery have independ
 
 ## Now
 
-**M8 is active.** Build a read-only Python driver pilot on the [C API](bindings/README.md).
-The adapters query paths and complete byte images. They are experimental and unproved.
-`make bindings-test` includes [reads after real transactions](bindings/test_reopened.py).
-`make bindings-corpus` compares SQLite with the CLI and both input paths on 91 queries.
-
-Both adapters expose names before scanning, even for empty results. See `bindings/test_columns.py`.
+**M8 is active.** The [driver pilots](bindings/README.md) are experimental and unproved.
+The C API accepts paths and complete byte images. Column names arrive before scanning, even for empty results.
+- [Python cursors](bindings/README.md#python-cursors) buffer one result. Use `visit` for streaming.
+  `make bindings-test bindings-wheel` checks callbacks, cleanup, 12 crash outcomes and an isolated install.
+  The local wheel passed on CPython 3.10–3.14. Upgrades and registry distribution remain untested.
+- [Node.js and TypeScript](bindings/node/README.md) use synchronous callbacks. Keep V8 on the Node thread.
+  `make bindings-node` tests a local npm install, the same SQLite fixture and the 12 transfer stops.
+- `make bindings-corpus bindings-node-corpus` compares [91 queries](docs/corpus.md) with SQLite.
+  Both readers take signed integer parameters. Keep the streaming and buffered APIs distinct.
 
 Keep [M7 writes](docs/transactions.md) isolated to disposable transfer and validated indexed fixtures.
 Recovery needs a known input or a receipt. The byte model assumes correct sync and replay. No WAL.
 [Try](https://rattlesql.dev/?cut=rollback#crash) two crashes or [the missing page](https://rattlesql.dev/flight.html).
 Keep `make crash-counterexample fault-test power-test` working when touching shared storage code.
 
-[Python cursors](bindings/README.md#python-cursors) buffer one result and release it on close or re-execution.
-`bindings/test_cursor.py` exercises errors, fetch methods and cleanup. Streaming remains available.
-
-[Local wheel](bindings/README.md#local-wheel) installs and uninstalls offline on CPython 3.10–3.14.
-Keep the development version local. Multi-version upgrades and publication remain untested.
-
-[Node.js and TypeScript](bindings/node/README.md) use a local package with synchronous row callbacks.
-`make bindings-node` tests file and image reads, callback errors and the same 12 interrupted transfers.
-Keep JavaScript on the Node thread. The Rattle callback stack cannot run V8.
-
-**Next action.** Compare Node.js column names, typed rows and cancellation on the public snapshots.
-Reuse `tools/corpus.py` and the installed package from `tools/node_package.py`. Test all 91 queries
-including rowids outside the safe number range. Keep npm and public inputs optional for basic builds.
+**Next action.** Measure the synchronous Node handoff cost before changing it. Use `tools/node_package.py`
+and a disposable SQLite fixture. Compare a point query, an early stop and a full scan with identical types
+in Python and Node. Verify results before timing. Keep measurements separate from pass/fail limits.
 
 ## Start from zero
 

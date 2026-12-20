@@ -1,4 +1,5 @@
 """Build the experimental Node-API module and test a local npm install."""
+import argparse
 from hashlib import sha256
 import json
 import os
@@ -7,7 +8,7 @@ import shlex
 import shutil
 import subprocess
 import tarfile
-from tempfile import TemporaryDirectory
+from tempfile import TemporaryDirectory, TemporaryFile
 from urllib.request import urlopen
 
 import crash
@@ -51,7 +52,46 @@ def transfers(app):
     (app / "transfers.json").write_text(json.dumps(dict(sql=crash.SQL, cases=cases)))
 
 
+def tagged(value):
+    if isinstance(value, int):
+        return ["integer", str(value)]
+    if isinstance(value, float):
+        return ["real", value]
+    if isinstance(value, bytes):
+        return ["blob", value.hex()]
+    return value
+
+
+def public_data(app, env):
+    import corpus
+
+    def compare(path, sql, db):
+        # A regular temporary file avoids buffering a full scan in either process.
+        with TemporaryFile() as data:
+            subprocess.run(["node", "corpus.js", path, sql], cwd=app, env=env,
+                           stdout=data, timeout=120, check=True)
+            data.seek(0)
+            for mode in ("path", "image"):
+                expected = db.execute(sql)
+                if json.loads(data.readline()) != [col[0] for col in expected.description]:
+                    raise ValueError(f"Node {mode} column names differ: {sql}")
+                for number, row in enumerate(expected, 1):
+                    if json.loads(data.readline()) != [tagged(value) for value in row]:
+                        raise ValueError(f"Node {mode} row {number} differs: {sql}")
+                if json.loads(data.readline()) is not None:
+                    raise ValueError(f"Node {mode} unexpected extra rows: {sql}")
+            if data.read(1):
+                raise ValueError(f"Node trailing output: {sql}")
+
+    shutil.copyfile(SOURCE / "corpus.js", app / "corpus.js")
+    print("Also checking Node.js file and image queries, types, headers and cancellation", flush=True)
+    corpus.run(compare_consumer=compare)
+
+
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--corpus", action="store_true", help="also test the public snapshots")
+    args = parser.parse_args()
     CACHE.mkdir(exist_ok=True)
     with TemporaryDirectory(prefix="rattlesql-node-") as tmp:
         base = Path(tmp)
@@ -88,6 +128,8 @@ def main():
         transfers(app)
         shutil.copyfile(SOURCE / "test.js", app / "test.js")
         subprocess.run(["node", "test.js"], cwd=app, env=env, timeout=30, check=True)
+        if args.corpus:
+            public_data(app, env)
         shutil.copyfile(archive, CACHE / archive.name)
         print((CACHE / archive.name).relative_to(ROOT))
 

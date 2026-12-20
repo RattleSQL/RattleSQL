@@ -121,7 +121,7 @@ def compare_native(visit, source, sql, expected):
         raise ValueError(f"{visit.__name__} wrong header for {sql}: {seen} != {[names]}")
 
 
-def check(label, path, bindings=None):
+def check(label, path, bindings=None, compare_consumer=None):
     before = fingerprint(path)
     with ExitStack() as stack:
         consumers, cursors = [], []
@@ -190,6 +190,8 @@ def check(label, path, bindings=None):
                     for actual, wanted in zip_longest(cursor, expected):
                         if actual != wanted or tuple(map(type, actual)) != tuple(map(type, wanted)):
                             raise ValueError(f"cursor row differs: {sql}")
+                if compare_consumer is not None:
+                    compare_consumer(path, sql, db)
                 queries += 1
     if fingerprint(path) != before:
         raise ValueError(f"{label}: file changed")
@@ -197,17 +199,21 @@ def check(label, path, bindings=None):
           f"+ schema + {len(tables)} raw scans + {index_count} indexes ({index_rows:,} entries) • unchanged", flush=True)
 
 
+def run(bindings=None, compare_consumer=None):
+    print(f"SQLite {sqlite3.sqlite_version} • {BINARY.name} • typed JSON comparison", flush=True)
+    with tempfile.TemporaryDirectory() as tmp:
+        check("Edges", edges(Path(tmp)), bindings, compare_consumer)
+        check("Chinook", source("lerocha/chinook-database/7f67772503d71ba90f19283c38e93923addb43fa/"
+                                "ChinookDatabase/DataSources/Chinook_Sqlite.sqlite",
+                                "7651ba378ac2fcd0dfc3c66fb101f7a7eed3ba39a612ec642b96e20702061f15"), bindings, compare_consumer)
+        check("OurAirports", airports(Path(tmp)), bindings, compare_consumer)
+
+
 if __name__ == "__main__":
-    print(f"SQLite {sqlite3.sqlite_version} • {BINARY.name} • typed JSON comparison")
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--bindings", action="store_true", help="also compare the in-process Python consumer")
     bindings = None
     if parser.parse_args().bindings:
         import rattlesql as bindings
         print("Also checking streaming and buffered results on paths and images through Python and the C ABI")
-    with tempfile.TemporaryDirectory() as tmp:
-        check("Edges", edges(Path(tmp)), bindings)
-        check("Chinook", source("lerocha/chinook-database/7f67772503d71ba90f19283c38e93923addb43fa/"
-                                "ChinookDatabase/DataSources/Chinook_Sqlite.sqlite",
-                                "7651ba378ac2fcd0dfc3c66fb101f7a7eed3ba39a612ec642b96e20702061f15"), bindings)
-        check("OurAirports", airports(Path(tmp)), bindings)
+    run(bindings)

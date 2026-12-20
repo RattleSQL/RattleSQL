@@ -7,4 +7,5 @@ propagating an exception. Do not let C pointers, V8 handles or JS exceptions cro
 
 Return all integers as bigint, including rowids. Reject unsafe number inputs before converting them.
 Test both byte images and paths, callback cancellation and errors with `make bindings-node`.
+Use `make bindings-node-corpus` to compare SQLite types and names before any lossy JSON conversion.
 Keep the native module local to the package, and check the staged copy away from the source tree.

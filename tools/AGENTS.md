@@ -14,6 +14,8 @@
   Keep [the access path comparison](../docs/indexes.md) current with changes to the fixture or planner.
 - `corpus.py` compares pinned public inputs and generated edge cases. Keep downloads optional,
   verify cached files too, and run `make bindings-corpus` to compare the CLI, path and image APIs.
+  `make bindings-node-corpus` sends the same statements to a separate Node process. Keep its
+  typed transport in [corpus.js](../bindings/node/corpus.js) aligned with the SQLite oracle.
   Update [the corpus](../docs/corpus.md) with any fixture or oracle change.
 - `mutation.py` requires a successful baseline and a failure on the intended proof clause.
   Mutate copies. A stale source match, missing compiler or unrelated failure must not pass.
