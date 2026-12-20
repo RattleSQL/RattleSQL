@@ -48,7 +48,8 @@ journals and either engine restores **100**.
 
 [Try](https://rattlesql.dev/#crash) one crash or [two](https://rattlesql.dev/?cut=rollback#crash).
 Run [`make crash-demo`](docs/transactions.md) or `make reverse-demo` locally
-to kill real processes on disposable files.
+to kill real processes on disposable files. Save the files with
+[`make crash-replay`](docs/transactions.md#replay-offline) and reopen them with your own SQLite.
 
 In a [longer test](docs/transactions.md#100-seeds) of the experimental
 writer, SQLite and RattleSQL recovered identical files after all

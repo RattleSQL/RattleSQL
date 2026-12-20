@@ -31,6 +31,7 @@ support. The CLI has no Python or SQLite runtime dependency.
 | `make scale` | Create a million-row file and check six queries against SQLite |
 | `make reverse-demo` | Kill SQLite between cache flushes and recover with RattleSQL using Linux libsqlite3.so.0 |
 | `make crash-demo` | Kill a [transfer](docs/transactions.md) at 12 checkpoints and let SQLite recover |
+| `make crash-replay` | Capture 18 cases and [reopen them offline](docs/transactions.md#replay-offline) with Python |
 | `make crash-test` | Exercise contention, interrupted transactions and clean commit with fast builds |
 | `make retry-demo` | Retry a [lost reply](docs/transactions.md#the-lost-reply) on each side of the commit point |
 | `make sequence-test` | Compare 1,024 [indexed batches](docs/transactions.md#a-thousand-transactions-on-one-file) with SQLite |

@@ -177,3 +177,9 @@ preview: proof bindings-kit bindings-wheel bindings-node
 compatibility: preview
 	@tools/bazel build //transactions
 	PYTHONPATH=examples python3 tools/compatibility.py
+
+.PHONY: crash-replay
+crash-replay: proof
+	@tools/bazel build //transactions
+	RATTLESQL_BIN=bazel-bin/rattlesql RATTLESQL_TX=bazel-bin/transactions/transactions \
+	    python3 transactions/capture.py

@@ -108,6 +108,16 @@ def run(cut):
         return isolated, result, [e for e in events if e.startswith("undo-") and e[5:].isdigit()]
 
 
+def interrupt_rollback(folder):
+    with crash.child(folder, "recover-sqlite") as p:
+        for event in ("recover-locked", "verified", "undo-3"):
+            crash.step(p, event)
+            if event == "undo-3":
+                crash.kill(p)
+                break
+            crash.resume(p)
+
+
 def twice():
     with TemporaryDirectory(prefix="rattlesql-twice-") as tmp:
         folder = Path(tmp)
@@ -116,13 +126,7 @@ def twice():
         stop(folder, "flushed-credit")
         shutil.copyfile(path, raw)
         flushed = crash.sqlite(raw)
-        with crash.child(folder, "recover-sqlite") as p:
-            for event in ("recover-locked", "verified", "undo-3"):
-                crash.step(p, event)
-                if event == "undo-3":
-                    crash.kill(p)
-                    break
-                crash.resume(p)
+        interrupt_rollback(folder)
         shutil.copyfile(path, raw)
         partial = crash.sqlite(raw)
         other = crash.fork(folder, "other")

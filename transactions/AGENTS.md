@@ -11,6 +11,9 @@ owns all Rattle journal and database writes. [The harness](crash.py) owns observ
   Give Rattle its own copy before SQLite opens the original. Never open and close a second database
   descriptor while a test holds a POSIX lock. Even a read-only assertion can unlock the first descriptor.
   Check complete row pairs as well as integrity. A half transfer still passes integrity_check.
+- Capture [offline replays](capture.py) after SIGKILL and before any recovery. Bundle only the disposable
+  bytes, observations, license and [standard library reader](replay.py). Keep it independent of the build
+  tree. Run `make crash-replay crash-test` and check that omitting the debit journal changes the result.
 - Keep [the shrink witness](shrink.py) to one overflow page. If its missing link points to zero,
   integrity_check still passes. Verify the actual text, full file bytes and [recording](../site/flight.json)
   with `make crash-counterexample`. The harness accepts `--json` after the two binary paths for recording.

@@ -28,6 +28,31 @@ Use `make crash-test` for the contention and failure tests, or `make crash-verif
 to run them with checked executables. The ordering is tested empirically.
 The experiment does not establish a proof of transaction atomicity.
 
+## Replay offline
+
+Run `make crash-replay` on [Linux](../CONTRIBUTING.md#development-loop). It kills the checked
+Rattle writer at 12 stops, SQLite at five, then interrupts a rollback after both engines have
+written to the same file. It saves the database and any journal before recovery starts.
+
+Copy `.local/dist/rattlesql-crashes.zip` to another machine with Python 3 and its standard
+`sqlite3` module. Run the archive directly from a terminal.
+
+```sh
+python3 rattlesql-crashes.zip
+```
+
+Your SQLite opens two temporary copies of each case. One has just the database.
+The other includes any surviving journal. Compare the rows for **Database synced** and
+**Journal deleted**. The file alone shows 30 and 70 in both cases. Only the second
+transfer survives a restart.
+
+The [replay](../transactions/replay.py) checks both balances, runs `integrity_check` and compares
+the recovered file’s SHA-256 with the result from RattleSQL. It accepts no database paths
+and runs no writer processes. The ZIP contains Python code, so only run a trusted copy.
+Inspect `capture.json` inside for the SQLite versions used during capture and the expected results.
+The [tests](../transactions/test_replay.py) remove the debit journal to expose a wrong total,
+then change just the database's `user_version` to catch a mismatch with correct balances.
+
 ## Scope and evidence
 
 The writer runs only in disposable directories. It accepts the transfer

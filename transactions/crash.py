@@ -138,11 +138,11 @@ def fork(folder, name):
     return other
 
 
-def compare_recovery(folder):
+def compare_recovery(folder, restore=recover):
     other = fork(folder, "rattle")
     path = folder / "transfer.db"
     reopened = sqlite(path)
-    recover(other)
+    restore(other)
     restored = other / "transfer.db"
     require(rattle(restored) == reopened, "independent recovery disagrees with SQLite")
     require(restored.read_bytes() == path.read_bytes(), "recovered files differ byte for byte")

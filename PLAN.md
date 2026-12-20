@@ -39,6 +39,7 @@ The C API accepts paths and complete byte images. Column names arrive before sca
 Keep [M7 writes](docs/transactions.md) isolated to disposable transfer and validated indexed fixtures.
 Recovery needs a known input or a receipt. The byte model assumes correct sync and replay. No WAL.
 [Try](https://rattlesql.dev/?cut=rollback#crash) two crashes or [the missing page](https://rattlesql.dev/flight.html).
+Use `make crash-replay` to [reopen 18 captured files](docs/transactions.md#replay-offline) with another SQLite.
 Keep `make crash-counterexample fault-test power-test` working when touching shared storage code.
 
 [Driver measurements](docs/measurements.md#streaming-through-the-drivers) compare batched queries with callbacks.
