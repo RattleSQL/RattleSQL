@@ -73,3 +73,18 @@ REJECTED = [
     ("SELECT id FROM sample LIMIT ?", ["1"]),
     ("SELECT id FROM sample LIMIT ?", [None]),
 ]
+
+
+# A literal restriction and a bound-value restriction may have identical messages.
+FAILURES = [
+    ("SELECT * FROM t LIMIT -1", [], "RSQL_SQL"),
+    ("SELECT * FROM t LIMIT ?", [-1], "RSQL_BIND"),
+    ("SELECT id FROM t WHERE id = ?", ["42"], "RSQL_BIND"),
+    ("SELECT id FROM t WHERE id = ?", [], "RSQL_BIND"),
+    ("SELECT id FROM t", [42], "RSQL_BIND"),
+    ("SELECT id FROM missing", [], "RSQL_SQL"),
+    ("SELECT missing FROM t", [], "RSQL_SQL"),
+    ("DELETE FROM t", [], "RSQL_SQL"),
+    ("SELECT * FROM t WHERE s = 5", [], "RSQL_SQL"),
+    ("SELECT * FROM t WHERE s = ?", [5], "RSQL_BIND"),
+]

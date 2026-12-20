@@ -34,7 +34,15 @@ impl Bounds {
     }
 }
 
+// A visit can be a complete page or a four-byte overflow link. Count
+// only data visits, independently of how many result rows they produce.
+pub struct Progress<'a> {
+    pub every: usize,
+    pub callback: &'a mut dyn FnMut(usize) -> Check<()>,
+}
+
 pub struct Scan<'a> {
+    progress: Option<Progress<'a>>,
     db: &'a Snapshot,
     // One bitmap word per touched group of 64 pages. A point query
     // allocates no space for distant groups it never reaches.
@@ -75,6 +83,11 @@ impl Scan<'_> {
     }
 
     fn mark(&mut self, n: u32) -> Check<()> {
+        if let Some(p) = &mut self.progress {
+            if self.visited != 0 && self.visited % p.every == 0 {
+                (p.callback)(self.visited)?;
+            }
+        }
         let group = n / 64;
         let bit = 1u64 << (n % 64);
         if let Some(word) = self.seen.get_mut(&group) {
@@ -237,11 +250,14 @@ pub struct Stats {
     pub matched: usize,
 }
 
-pub fn scan<F: FnMut(Row) -> Check<()>>(
-    db: &Snapshot, root: u32, bounds: &Bounds, mut emit: F,
+pub fn scan<'a, F: FnMut(Row) -> Check<()>>(
+    db: &'a Snapshot, root: u32, bounds: &'a Bounds, progress: Option<Progress<'a>>, mut emit: F,
 ) -> Check<Stats> {
     if db.header.encoding != 1 { return Err("need UTF-8 text encoding"); }
-    let mut s = Scan { db, seen: BTreeMap::new(), visited: 0, bounds, matched: 0, decoded: 0, previous: None };
+    if let Some(p) = &progress {
+        if p.every == 0 { return Err("expected a positive progress interval"); }
+    }
+    let mut s = Scan { db, progress, seen: BTreeMap::new(), visited: 0, bounds, matched: 0, decoded: 0, previous: None };
     if bounds.limit != 0 && bounds.low <= bounds.high {
         if !bounds.table() { crate::index::visit(&mut s, root, 0, &mut emit)?; }
         else { visit(&mut s, root, 0, &mut emit)?; }

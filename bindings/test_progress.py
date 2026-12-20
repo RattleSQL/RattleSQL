@@ -1,0 +1,61 @@
+"""Interrupt page traversal even if a statement has produced no rows."""
+from pathlib import Path
+import tempfile
+import unittest
+
+from fixture import batch_cases
+import rattlesql
+
+
+COUNT = "SELECT count(*) FROM samples"
+
+
+class Progress(unittest.TestCase):
+    def setUp(self):
+        root = tempfile.TemporaryDirectory()
+        self.addCleanup(root.cleanup)
+        self.path = Path(root.name) / "batch.db"
+        batch_cases(self.path)
+        self.image = self.path.read_bytes()
+
+    def test_interrupt_without_returning_a_row(self):
+        for visit, source in [(rattlesql.visit, self.path), (rattlesql.visit_image, self.image)]:
+            for sql, params in [(COUNT, []), ("SELECT id FROM samples WHERE s=?", ["never"]),
+                                ("SELECT b FROM samples WHERE id=257", [])]:
+                events = []
+
+                def stop(pages):
+                    events.append(pages)
+                    return pages < 8
+
+                self.assertFalse(visit(source, sql, self.fail, params, on_columns=lambda names: events.append("header"),
+                                       on_progress=stop, every=2))
+                self.assertEqual(events, ["header", 2, 4, 6, 8])
+            rows = []
+            self.assertTrue(visit(source, COUNT, rows.append, on_progress=self.fail, every=10000))
+            self.assertEqual(rows, [(513,)])
+            self.assertTrue(visit(source, COUNT + " LIMIT 0", self.fail, on_progress=self.fail))
+        self.assertEqual(self.path.read_bytes(), self.image)
+
+    def test_error_and_reuse(self):
+        error = ValueError("stop")
+
+        def fail(_):
+            raise error
+
+        with self.assertRaises(ValueError) as caught:
+            rattlesql.visit_image(self.image, COUNT, self.fail, on_progress=fail)
+        self.assertIs(caught.exception, error)
+        self.assertEqual(rattlesql.query(self.path, COUNT), [(513,)])
+        for n in (-1, 0, 2**32, True, 1.25):
+            with self.assertRaises(ValueError):
+                rattlesql.visit(self.path, COUNT, self.fail, on_progress=self.fail, every=n)
+
+    def test_interrupt_before_bad_child(self):
+        bad = bytearray(self.image)
+        self.assertEqual(bad[512], 5)
+        bad[520:524] = (2).to_bytes(4, "big")  # root's rightmost child points back to itself
+        bad = bytes(bad)
+        with self.assertRaisesRegex(rattlesql.OperationalError, "repeated page"):
+            rattlesql.query_image(bad, COUNT)
+        self.assertFalse(rattlesql.visit_image(bad, COUNT, self.fail, on_progress=lambda pages: pages < 2))

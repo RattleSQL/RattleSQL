@@ -15,6 +15,9 @@ separate Bazel package and never change a checked target's proof mode to satisfy
 - `make bindings-test` supplies the isolated writer and test helpers from transactions/.
   Use them only on fresh temporary fixtures. Check refusal with a journal, then compare the
   closed snapshot after independent recovery. Never recover a database inside an adapter.
+- Classify failures where they occur. Preserve the distinction between a bad literal and the same
+  value bound to a placeholder. Check the shared cases in `fixture.py`. A callback returning false
+  cancels without a diagnostic. A thrown exception must survive the trip back to the caller.
 - Keep buffered cursors separate from the streaming API. Publish rows and description only after
   a successful scan. Closing the connection must release buffered rows and invalidate its cursors.
   Test empty results, re-execution and a late read failure with `make bindings-test`. Compare

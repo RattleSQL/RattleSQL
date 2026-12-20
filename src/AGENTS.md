@@ -27,6 +27,9 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   with `make test matrix crash-test` and keep the same header parser and page bounds.
 - Page numbers start at one. Page 1 has a 100-byte prefix. Cell offsets are page-relative and reserved
   bytes reduce usable space. Validate lengths before slicing. Detect repeated pages, including overflow.
+- Run progress callbacks before the next data visit after each interval. Include overflow links.
+  Keep schema traversal outside the count. Verify early cancellation with `make bindings-indexes`
+  and the damaged child in `bindings/test_progress.py`.
 - Validate all serial types and widths before skipping any field's bytes. Fetch ranges in physical order,
   including a spilled header. A four-byte link counts as a visit. Unvisited suffixes are outside the check.
   Count distinct visited pages separately from bitmap groups. Test cycles across 64-page boundaries.

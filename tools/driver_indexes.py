@@ -30,12 +30,26 @@ def fixture(path):
 def probe(path, key, sql):
     import rattlesql
 
-    print(json.dumps(rattlesql.query(path, sql, [KEYS[key]])))
+    if key != "count":
+        print(json.dumps(rattlesql.query(path, sql, [KEYS[key]])))
+        return
+
+    visits, rows = [], []
+
+    def stop(n):
+        visits.append(n)
+        return n < 8
+
+    done = rattlesql.visit(path, sql, rows.append, every=2, on_progress=stop)
+    if done or rows or visits != [2, 4, 6, 8]:
+        raise ValueError("expected cancellation before the aggregate result")
+    print(json.dumps(rows))
 
 
 def trace(path, key, hint, expected, root):
     log = path.parent / "reads.log"
-    sql = f"SELECT id FROM t {hint} WHERE {key}=? ORDER BY id"
+    sql = ("SELECT count(*) FROM t NOT INDEXED" if key == "count"
+           else f"SELECT id FROM t {hint} WHERE {key}=? ORDER BY id")
     run = subprocess.run(["strace", "-s", "0", "-P", path, "-o", log, "-e", "trace=read,lseek",
                           sys.executable, __file__, path, key, sql], capture_output=True, timeout=90, check=True)
     if [tuple(row) for row in json.loads(run.stdout)] != expected:
@@ -64,6 +78,9 @@ def measure():
             auto = trace(path, key, "", rows, roots[index])
             if auto != seek or len(seek) >= len(scan) or len(rows) != ROWS // 1024:
                 raise ValueError("expected a smaller, identical page path for both index plans")
+        stopped = trace(path, "count", "Stop after 8 visits", [], roots["t"])
+        if len(stopped) != 9:
+            raise ValueError("expected only schema and eight data pages")
 
 
 if __name__ == "__main__":

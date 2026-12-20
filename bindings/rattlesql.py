@@ -21,6 +21,10 @@ class DatabaseError(Error):
 class OperationalError(DatabaseError):
     """The native engine rejected the snapshot or could not complete a query."""
 
+    def __init__(self, message, *, code=None):
+        super().__init__(message)
+        self.code = code
+
 
 class ProgrammingError(DatabaseError):
     """Invalid use of a cursor, connection or parameter."""
@@ -37,13 +41,15 @@ class _Field(c.Structure):
 
 
 _Row = c.CFUNCTYPE(c.c_int32, c.c_size_t, c.POINTER(_Field), c.c_size_t)
-_Diagnostic = c.CFUNCTYPE(None, c.c_size_t, c.c_void_p, c.c_size_t)
+_Progress = c.CFUNCTYPE(c.c_int32, c.c_size_t, c.c_size_t)
+_Diagnostic = c.CFUNCTYPE(None, c.c_size_t, c.c_uint32, c.c_void_p, c.c_size_t)
+_CODES = {1: "RSQL_ARGUMENT", 2: "RSQL_OPEN", 3: "RSQL_SQL", 4: "RSQL_BIND", 5: "RSQL_READ"}
 _lib = c.CDLL(os.environ.get("RATTLESQL_LIB", str(_DEFAULT)))
 _PATH, _IMAGE = 0, 1
-_select = _lib.rattlesql_select_typed_v0
+_select = _lib.rattlesql_select_v1
 _select.argtypes = [c.c_uint32, c.c_char_p, c.c_size_t, c.c_char_p, c.c_size_t,
                     c.POINTER(_Parameter), c.c_size_t, c.c_char_p, c.c_size_t,
-                    c.c_size_t, _Row, _Row, _Diagnostic]
+                    c.c_size_t, _Row, _Row, _Diagnostic, c.c_size_t, _Progress]
 _select.restype = c.c_int32
 
 
@@ -60,16 +66,16 @@ def _copy(field):
     raise Error(f"unknown field type {field.tag}")
 
 
-def visit(path, sql, on_row, params=(), *, on_columns=None):
+def visit(path, sql, on_row, params=(), *, on_columns=None, on_progress=None, every=1):
     """Deliver owned Python tuples. Return False if on_row explicitly returns False."""
-    return _visit(_PATH, os.fsencode(path), sql, on_row, params, on_columns)
+    return _visit(_PATH, os.fsencode(path), sql, on_row, params, on_columns, on_progress, every)
 
 
-def visit_image(image, sql, on_row, params=(), *, on_columns=None):
+def visit_image(image, sql, on_row, params=(), *, on_columns=None, on_progress=None, every=1):
     """Visit a complete SQLite image. The caller is responsible for consistency."""
     if type(image) is not bytes:
         raise TypeError("expected a complete SQLite snapshot as bytes")
-    return _visit(_IMAGE, image, sql, on_row, params, on_columns)
+    return _visit(_IMAGE, image, sql, on_row, params, on_columns, on_progress, every)
 
 
 def _bind(params):
@@ -94,9 +100,15 @@ def _bind(params):
     return args, bytes(payload)
 
 
-def _visit(kind, source, sql, on_row, params, on_columns):
+def _visit(kind, source, sql, on_row, params, on_columns, on_progress, every):
     if not callable(on_row) or (on_columns is not None and not callable(on_columns)):
         raise TypeError("expected callable row and column callbacks")
+    if type(every) is not int or not 1 <= every <= 0xffffffff:
+        raise ValueError("expected a positive 32-bit progress interval")
+    if on_progress is not None and not callable(on_progress):
+        raise TypeError("expected a callable progress handler")
+    if on_progress is None and every != 1:
+        raise ValueError("every requires on_progress")
     sql = str.encode(sql, "utf-8")
     args, payload = _bind(params)
     failure = None
@@ -113,17 +125,28 @@ def _visit(kind, source, sql, on_row, params, on_columns):
                 return 1
         return receive
 
-    @_Diagnostic
-    def report(_context, data, length):
+    def progress(_context, pages):
         nonlocal failure
         try:
-            failure = OperationalError(c.string_at(data, length).decode("utf-8"))
+            return int(on_progress(pages) is False)
+        except BaseException as exc:
+            failure = exc
+            return 1
+
+    @_Diagnostic
+    def report(_context, code, data, length):
+        nonlocal failure
+        try:
+            message = c.string_at(data, length).decode("utf-8")
+            failure = OperationalError(message, code=_CODES.get(code, "RSQL_UNKNOWN"))
         except BaseException as exc:
             failure = exc
 
     columns = callback(on_columns) if on_columns is not None else _Row()
+    observer = _Progress(progress) if on_progress is not None else _Progress()
     status = _select(kind, source, bytes.__len__(source), sql, len(sql), args, len(args),
-                     payload, len(payload), 0, columns, callback(on_row), report)
+                     payload, len(payload), 0, columns, callback(on_row), report,
+                     every if on_progress is not None else 0, observer)
     if failure is not None:
         raise failure
     if status == 2:

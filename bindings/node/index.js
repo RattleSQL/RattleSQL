@@ -41,22 +41,30 @@ function bind(params) {
   return [words, Buffer.concat(chunks, offset)];
 }
 
-function read(image, source, sql, onRow, params = [], onColumns = () => {}, buffered = false) {
+function read(image, source, sql, onRow, params = [], onColumns = () => {}, buffered = false, progress) {
   if (!Array.isArray(params)) throw new TypeError('Expected an array of parameters');
   if ((!buffered && typeof onRow !== 'function') || typeof onColumns !== 'function') {
     throw new TypeError('Expected row and column callbacks');
   }
   if (image && !(source instanceof Uint8Array)) throw new TypeError('Expected snapshot bytes');
+  const { every, onProgress } = progress === undefined ? { every: 0 } : progress;
+  if (progress !== undefined) {
+    if (typeof onProgress !== 'function') throw new TypeError('Expected a progress handler');
+    if (!Number.isInteger(every) || every < 1 || every > 0xffffffff) {
+      throw new RangeError('Expected a positive 32-bit progress interval');
+    }
+  }
   const [words, payload] = bind(params);
-  return select(image, image ? source : utf8(source), utf8(sql), words, payload, onColumns, onRow);
+  return select(image, image ? source : utf8(source), utf8(sql), words, payload,
+                onColumns, onRow, every, onProgress);
 }
 
-function visit(path, sql, onRow, params, onColumns) {
-  return read(false, path, sql, onRow, params, onColumns);
+function visit(path, sql, onRow, params, onColumns, progress) {
+  return read(false, path, sql, onRow, params, onColumns, false, progress);
 }
 
-function visitImage(image, sql, onRow, params, onColumns) {
-  return read(true, image, sql, onRow, params, onColumns);
+function visitImage(image, sql, onRow, params, onColumns, progress) {
+  return read(true, image, sql, onRow, params, onColumns, false, progress);
 }
 
 function collect(image, source, sql, params) {

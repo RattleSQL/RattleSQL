@@ -1,6 +1,6 @@
 #![dialect(Rust)]
 
-use engine::{Cell, Check, Database};
+use engine::{Cell, Check, Database, PrepareError};
 
 #[global_allocator]
 static HEAP: std::alloc::Heap = std::alloc::Heap;
@@ -51,39 +51,80 @@ enum Arguments<'a> {
 
 type Consumer = extern "C" fn(usize, &[Field<'_>]) -> i32;
 type Diagnostic = extern "C" fn(usize, &[u8]);
+type Observer = extern "C" fn(usize, usize) -> i32;
+type Detail = extern "C" fn(usize, u32, &[u8]);
+
+// The reporting phase is independent of wording and of the three public
+// return statuses. No diagnostic is sent for cancellation.
+const ARGUMENT: u32 = 1;
+const OPEN: u32 = 2;
+const SQL: u32 = 3;
+const BIND: u32 = 4;
+const READ: u32 = 5;
+
+enum Failure {
+    Cancelled,
+    Error(u32, &'static str),
+}
+
+enum Report {
+    Simple(Option<Diagnostic>),
+    Detailed(Option<Detail>),
+}
 
 fn query(kind: u32, source: &[u8], sql: &[u8], params: Arguments<'_>, context: usize,
-         on_columns: Option<Consumer>, on_row: Option<Consumer>) -> Check<()> {
-    let consumer = on_row.ok_or("missing row callback")?;
-    let query = std::str::from_utf8(sql).map_err(|_| "expected UTF-8 query")?;
-    if sql.contains(&0) { return Err("embedded NUL in path or statement"); }
+         on_columns: Option<Consumer>, on_row: Option<Consumer>,
+         every: usize, observer: Option<Observer>) -> Result<(), Failure> {
+    if observer.is_some() != (every > 0) {
+        return Err(Failure::Error(ARGUMENT, "supply both interval and progress callback"));
+    }
+    let consumer = on_row.ok_or(Failure::Error(ARGUMENT, "missing row callback"))?;
+    let query = std::str::from_utf8(sql).map_err(|_| Failure::Error(SQL, "expected UTF-8 query"))?;
+    if sql.contains(&0) { return Err(Failure::Error(SQL, "embedded NUL in path or statement")); }
     let values = match params {
         Arguments::Integers(ns) => {
             let mut cells = Vec::new();
             for &n in ns { cells.push(Cell::Integer(n)); }
             cells
         }
-        Arguments::Typed(args, payload) => decode(args, payload)?,
+        Arguments::Typed(args, payload) => decode(args, payload).map_err(|e| Failure::Error(BIND, e))?,
     };
     let db = match kind {
         0 => {
             let path = source;
-            let filename = std::str::from_utf8(path).map_err(|_| "expected UTF-8 path")?;
-            if path.contains(&0) { return Err("embedded NUL in path or statement"); }
-            Database::open(filename)?
+            let filename = std::str::from_utf8(path).map_err(|_| Failure::Error(OPEN, "expected UTF-8 path"))?;
+            if path.contains(&0) { return Err(Failure::Error(OPEN, "embedded NUL in path or statement")); }
+            Database::open(filename)
         }
-        1 => Database::from_image(source.to_vec())?,
-        _ => return Err("unknown snapshot source"),
-    };
-    let statement = db.prepare_typed(query, &values)?;
+        1 => Database::from_image(source.to_vec()),
+        _ => return Err(Failure::Error(ARGUMENT, "unknown snapshot source")),
+    }.map_err(|e| Failure::Error(OPEN, e))?;
+    let statement = db.prepare_detailed(query, &values).map_err(|e| match e {
+        PrepareError::Sql(message) => Failure::Error(SQL, message),
+        PrepareError::Bind(message) => Failure::Error(BIND, message),
+    })?;
     if let Some(columns) = on_columns {
         let mut names = Vec::new();
         for name in statement.column_names() {
             names.push(Field { tag: 3, integer: 0, real: 0.0, data: name.as_bytes() });
         }
-        if columns(context, &names) != 0 { return Err("cancelled"); }
+        if columns(context, &names) != 0 { return Err(Failure::Cancelled); }
     }
-    statement.execute(|row| {
+    let mut interrupted = false;
+    let mut observe = |n: usize| -> Check<()> {
+        if let Some(notify) = observer {
+            if notify(context, n) != 0 {
+                interrupted = true;
+                return Err("cancelled");
+            }
+        }
+        Ok(())
+    };
+    let progress = if every == 0 { None } else {
+        Some(engine::Progress { every, callback: &mut observe })
+    };
+    let mut cancelled = false;
+    let result = statement.execute_with_progress(progress, |row| {
         let mut fields = Vec::new();
         for cell in row {
             let mut field = Field { tag: 0, integer: 0, real: 0.0, data: &[] };
@@ -96,18 +137,27 @@ fn query(kind: u32, source: &[u8], sql: &[u8], params: Arguments<'_>, context: u
             }
             fields.push(field);
         }
-        if consumer(context, &fields) != 0 { return Err("cancelled"); }
+        if consumer(context, &fields) != 0 {
+            cancelled = true;
+            return Err("cancelled");
+        }
         Ok(())
-    })?;
+    });
+    if interrupted || cancelled { return Err(Failure::Cancelled); }
+    result.map_err(|e| Failure::Error(READ, e))?;
     Ok(())
 }
 
-fn status(result: Check<()>, context: usize, diagnostic: Option<Diagnostic>) -> i32 {
+fn status(result: Result<(), Failure>, context: usize, diagnostic: Report) -> i32 {
     match result {
         Ok(()) => 0,
-        Err(reason) => {
-            if reason == "cancelled" { return 2; }
-            if let Some(report) = diagnostic { report(context, reason.as_bytes()); }
+        Err(Failure::Cancelled) => 2,
+        Err(Failure::Error(code, message)) => {
+            match diagnostic {
+                Report::Simple(Some(report)) => report(context, message.as_bytes()),
+                Report::Detailed(Some(report)) => report(context, code, message.as_bytes()),
+                _ => {}
+            }
             1
         }
     }
@@ -118,7 +168,8 @@ pub extern "C" fn rattlesql_query_v0(
     path: &[u8], sql: &[u8], params: &[i64], context: usize,
     consumer: Option<Consumer>, diagnostic: Option<Diagnostic>,
 ) -> i32 {
-    status(query(0, path, sql, Arguments::Integers(params), context, None, consumer), context, diagnostic)
+    status(query(0, path, sql, Arguments::Integers(params), context, None, consumer, 0, None),
+           context, Report::Simple(diagnostic))
 }
 
 #[unsafe(no_mangle)]
@@ -126,7 +177,8 @@ pub extern "C" fn rattlesql_query_image_v0(
     image: &[u8], sql: &[u8], params: &[i64], context: usize,
     consumer: Option<Consumer>, diagnostic: Option<Diagnostic>,
 ) -> i32 {
-    status(query(1, image, sql, Arguments::Integers(params), context, None, consumer), context, diagnostic)
+    status(query(1, image, sql, Arguments::Integers(params), context, None, consumer, 0, None),
+           context, Report::Simple(diagnostic))
 }
 
 #[unsafe(no_mangle)]
@@ -134,7 +186,8 @@ pub extern "C" fn rattlesql_select_v0(
     kind: u32, source: &[u8], sql: &[u8], params: &[i64], context: usize,
     columns: Option<Consumer>, consumer: Option<Consumer>, diagnostic: Option<Diagnostic>,
 ) -> i32 {
-    status(query(kind, source, sql, Arguments::Integers(params), context, columns, consumer), context, diagnostic)
+    status(query(kind, source, sql, Arguments::Integers(params), context, columns, consumer, 0, None),
+           context, Report::Simple(diagnostic))
 }
 
 #[unsafe(no_mangle)]
@@ -143,5 +196,17 @@ pub extern "C" fn rattlesql_select_typed_v0(
     columns: Option<Consumer>, consumer: Option<Consumer>, diagnostic: Option<Diagnostic>,
 ) -> i32 {
     let args = Arguments::Typed(params, payload);
-    status(query(kind, source, sql, args, context, columns, consumer), context, diagnostic)
+    status(query(kind, source, sql, args, context, columns, consumer, 0, None),
+           context, Report::Simple(diagnostic))
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn rattlesql_select_v1(
+    kind: u32, source: &[u8], sql: &[u8], params: &[Parameter], payload: &[u8], context: usize,
+    columns: Option<Consumer>, consumer: Option<Consumer>, diagnostic: Option<Detail>,
+    every: usize, observer: Option<Observer>,
+) -> i32 {
+    let args = Arguments::Typed(params, payload);
+    status(query(kind, source, sql, args, context, columns, consumer, every, observer),
+           context, Report::Detailed(diagnostic))
 }

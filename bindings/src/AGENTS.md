@@ -13,5 +13,8 @@ The text and BLOB lengths include embedded zeros. Use the bad ranges in `../test
 Deliver column names from the prepared statement exactly once, before scanning. Test an empty
 result, cancellation in either callback and the original C signatures with `make bindings-test`.
 
+Keep the v0 signatures intact. In v1 report a stage only for failures. Do not infer the stage or
+cancellation from a message. Check both an interrupted overflow read and a failed preparation in C.
+
 The compiler's foreign call rules are in `.local/toolchain/rattle/compiler/backend/abi/ffi/README.md`.
 Revisit field layout and callback lifetimes after any compiler change.

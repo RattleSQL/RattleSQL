@@ -15,3 +15,6 @@ queryImage(bytes, statement, [null]);
 query("snapshot.db", statement, [true]);
 // @ts-expect-error Callback cancellation is synchronous.
 visit("snapshot.db", statement, async () => false);
+visitImage(bytes, statement, () => true, [1n], undefined, { every: 32, onProgress: pages => pages < 1024 });
+// @ts-expect-error A progress callback must be synchronous.
+visit("snapshot.db", statement, () => true, [1n], undefined, { every: 1, onProgress: async () => true });

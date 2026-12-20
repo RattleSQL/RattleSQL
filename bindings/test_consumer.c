@@ -9,7 +9,7 @@ _Static_assert(sizeof(rsql_field) == 40, "requires the Linux x86-64 field layout
 _Static_assert(offsetof(rsql_field, integer) == 8, "unexpected padding");
 _Static_assert(offsetof(rsql_field, data) == 24, "unexpected slice offset");
 
-struct state { int rows, errors, stop, headers; };
+struct state { int rows, errors, stop, headers; uint32_t code; };
 
 static int32_t receive(uintptr_t user, const rsql_field *fields, size_t count) {
     struct state *s = (struct state *)user;
@@ -41,6 +41,59 @@ static void report(uintptr_t user, const uint8_t *message, size_t n) {
     struct state *s = (struct state *)user;
     assert(n && message);
     s->errors++;
+}
+
+static void diagnostic(uintptr_t user, uint32_t code, const uint8_t *message, size_t n) {
+    report(user, message, n);
+    ((struct state *)user)->code = code;
+}
+
+static int32_t stop_after_two(uintptr_t user, size_t pages) {
+    struct state *s = (struct state *)user;
+    assert(s->headers == 1 && !s->rows && !s->errors && pages == 2);
+    s->stop++;
+    return 1;
+}
+
+static void failures(uint32_t kind, const uint8_t *input, size_t bytes) {
+    const uint8_t spill[] = "SELECT * FROM t WHERE id=9223372036854775807";
+    struct state watch = {0};
+    assert(rattlesql_select_v1(kind, input, bytes, spill, sizeof spill - 1, NULL, 0, NULL, 0,
+                               (uintptr_t)&watch, names, receive, diagnostic, 2, stop_after_two) == RSQL_CANCELLED);
+    assert(watch.stop == 1 && !watch.rows && !watch.errors);
+    assert(rattlesql_select_v1(kind, input, bytes, spill, sizeof spill - 1, NULL, 0, NULL, 0,
+                               (uintptr_t)&watch, names, receive, diagnostic, 0, stop_after_two) == RSQL_ERROR);
+    assert(watch.code == RSQL_ARGUMENT && watch.headers == 1 && watch.errors == 1);
+    const uint8_t literal[] = "SELECT * FROM t LIMIT -1";
+    const uint8_t bound[] = "SELECT * FROM t LIMIT ?";
+    const rsql_parameter negative = {RSQL_INTEGER, -1, 0, 0};
+    const rsql_parameter bad = {RSQL_TEXT, 0, 1, SIZE_MAX};
+    struct state s = {0};
+    uintptr_t user = (uintptr_t)&s;
+    assert(rattlesql_select_v1(kind, input, bytes, literal, sizeof literal - 1, NULL, 0, NULL, 0,
+                               user, names, receive, diagnostic, 0, NULL) == RSQL_ERROR);
+    assert(s.code == RSQL_SQL && s.errors == 1);
+    assert(rattlesql_select_v1(kind, input, bytes, bound, sizeof bound - 1, &negative, 1, NULL, 0,
+                               user, names, receive, diagnostic, 0, NULL) == RSQL_ERROR);
+    assert(s.code == RSQL_BIND && s.errors == 2);
+    assert(rattlesql_select_v1(kind, input, bytes, bound, sizeof bound - 1, &bad, 1, NULL, 0,
+                               user, names, receive, diagnostic, 0, NULL) == RSQL_ERROR);
+    assert(s.code == RSQL_BIND && s.errors == 3);
+    assert(rattlesql_select_v1(RSQL_IMAGE, NULL, 0, bound, sizeof bound - 1, NULL, 0, NULL, 0,
+                               user, names, receive, diagnostic, 0, NULL) == RSQL_ERROR);
+    assert(s.code == RSQL_OPEN && s.errors == 4);
+    assert(rattlesql_select_v1(kind, input, bytes, bound, sizeof bound - 1, NULL, 0, NULL, 0,
+                               user, names, NULL, diagnostic, 0, NULL) == RSQL_ERROR);
+    assert(s.code == RSQL_ARGUMENT && s.errors == 5 && !s.rows && !s.headers);
+
+    const rsql_parameter one = {RSQL_INTEGER, 1, 0, 0};
+    s = (struct state){.stop = 1};
+    assert(rattlesql_select_v1(kind, input, bytes, bound, sizeof bound - 1, &one, 1, NULL, 0,
+                               user, names, receive, diagnostic, 0, NULL) == RSQL_CANCELLED);
+    assert(s.headers == 1 && !s.rows && !s.errors);
+    assert(rattlesql_select_v1(kind, input, bytes, bound, sizeof bound - 1, &one, 1, NULL, 0,
+                               user, NULL, receive, diagnostic, 0, NULL) == RSQL_CANCELLED);
+    assert(s.headers == 1 && s.rows == 1 && !s.errors);
 }
 
 static int32_t empty_blob(uintptr_t user, const rsql_field *fields, size_t count) {
@@ -98,6 +151,7 @@ typedef int32_t (*query_fn)(const uint8_t *, size_t, const uint8_t *, size_t,
 
 static void exercise(uint32_t kind, query_fn query, const uint8_t *input, size_t bytes) {
     typed(kind, input, bytes);
+    failures(kind, input, bytes);
     const uint8_t sql[] = "SELECT * FROM t WHERE id = ?";
     int64_t id = INT64_MIN;
     struct state s = {0};

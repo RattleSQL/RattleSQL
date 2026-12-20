@@ -32,11 +32,12 @@ Recovery needs a known input or a receipt. The byte model assumes correct sync a
 Keep `make crash-counterexample fault-test power-test` working when touching shared storage code.
 
 [Driver measurements](docs/measurements.md#streaming-through-the-drivers) compare batched queries with callbacks.
-Streaming remains row-by-row so cancellation can stop before reading the next page.
+[Progress callbacks](bindings/README.md#stop-a-long-scan) can cancel an aggregate before it emits a row.
+Both drivers expose [error codes](bindings/README.md#diagnostics) from the v1 callback. Keep v0 working.
 
-**Next action.** Expose structured failures across the experimental C, Python and Node adapters.
-Distinguish unsupported binds, invalid SQL, unreadable sources and late row errors without parsing messages.
-Keep existing callbacks and cancellation behavior. Exercise both paths with `make bindings-test bindings-node`.
+**Next action.** Stage a local C development kit with the public header, library, notices and
+a small consumer. Test an extracted copy away from the checkout with both C and C++.
+The current scope is experimental local builds on Linux x86-64 with AVX2.
 
 ## Start from zero
 

@@ -11,7 +11,8 @@ mod sql;
 
 pub use record::{Cell, Row, Value};
 pub use format::{Header, varint};
-pub use tree::Stats;
+pub use tree::{Progress, Stats};
+pub use sql::PrepareError;
 
 pub type Check<T> = Result<T, &'static str>;
 
@@ -74,7 +75,7 @@ impl Database {
 
     fn load(db: pager::Snapshot) -> Check<Database> {
         let mut schema = Vec::new();
-        let schema_stats = tree::scan(&db, 1, &tree::Bounds::all(), |row| {
+        let schema_stats = tree::scan(&db, 1, &tree::Bounds::all(), None, |row| {
             schema.push(row);
             Ok(())
         })?;
@@ -86,14 +87,14 @@ impl Database {
 
     pub fn scan<F: FnMut(Row) -> Check<()>>(&self, name: &str, emit: F) -> Check<Stats> {
         let (root, _) = find_table(&self.schema, name)?;
-        tree::scan(&self.db, root, &tree::Bounds::all(), emit)
+        tree::scan(&self.db, root, &tree::Bounds::all(), None, emit)
     }
 
     pub fn index<F: FnMut(&[Value]) -> Check<()>>(&self, name: &str, mut emit: F) -> Check<Stats> {
         let root = index_root(&self.schema, name)?;
         let mut bounds = tree::Bounds::all();
         bounds.access = tree::Access::Index;
-        tree::scan(&self.db, root, &bounds, |row| emit(&row.fields))
+        tree::scan(&self.db, root, &bounds, None, |row| emit(&row.fields))
     }
 
     pub fn prepare(&self, query: &str) -> Check<Statement<'_>> {
@@ -108,6 +109,12 @@ impl Database {
 
     // Preparation owns retained values. Execution never borrows the caller's buffers.
     pub fn prepare_typed(&self, query: &str, params: &[Cell<'_>]) -> Check<Statement<'_>> {
+        self.prepare_detailed(query, params).map_err(|error| match error {
+            PrepareError::Sql(reason) | PrepareError::Bind(reason) => reason,
+        })
+    }
+
+    pub fn prepare_detailed(&self, query: &str, params: &[Cell<'_>]) -> Result<Statement<'_>, PrepareError> {
         let plan = sql::parse(&self.schema, query, params)?;
         Ok(Statement { db: self, plan })
     }
@@ -120,9 +127,15 @@ impl Statement<'_> {
 
     // A consumer can stop traversal by returning an error. No row survives
     // the callback unless the consumer copies the values it wants to keep.
-    pub fn execute<F: FnMut(&[Cell<'_>]) -> Check<()>>(&self, mut emit: F) -> Check<Stats> {
+    pub fn execute<F: FnMut(&[Cell<'_>]) -> Check<()>>(&self, emit: F) -> Check<Stats> {
+        self.execute_with_progress(None, emit)
+    }
+
+    pub fn execute_with_progress<'a, F: FnMut(&[Cell<'_>]) -> Check<()>>(
+        &'a self, progress: Option<Progress<'a>>, mut emit: F,
+    ) -> Check<Stats> {
         let plan = &self.plan;
-        let stats = tree::scan(&self.db.db, plan.root, &plan.bounds, |row| {
+        let stats = tree::scan(&self.db.db, plan.root, &plan.bounds, progress, |row| {
             emit(&sql::project(plan, &row)?)
         })?;
         if plan.bounds.count_only && plan.bounds.limit != 0 {

@@ -7,7 +7,7 @@
 
 /* Rattle callbacks run on a different stack. Only the calling Node thread
  * may enter V8. Keep the reader blocked until each borrowed slice is copied. */
-enum event { READING, COLUMNS, ROW, BATCH, DIAGNOSTIC, DONE };
+enum event { READING, COLUMNS, ROW, BATCH, PROGRESS, DIAGNOSTIC, DONE };
 
 /* Only query/queryImage collect results. Bound the temporary native copy
  * independently of the size of the final JS array. */
@@ -31,7 +31,7 @@ struct reader {
     int cancel, status;
     struct batch *batch;
     uint32_t next;
-    uint32_t kind;
+    uint32_t kind, error_code, every;
     uint8_t *source, *sql, *payload;
     rsql_parameter *params;
     size_t source_len, sql_len, param_count, payload_len;
@@ -98,15 +98,33 @@ static int32_t row(uintptr_t user, const rsql_field *data, size_t count) {
     return b->rows == MAX_ROWS ? flush(r) : 0;
 }
 
-static void diagnostic(uintptr_t user, const uint8_t *data, size_t count) {
-    deliver((struct reader *)user, DIAGNOSTIC, data, count);
+static int32_t progress(uintptr_t user, size_t pages) {
+    return deliver((struct reader *)user, PROGRESS, NULL, pages);
+}
+
+static void diagnostic(uintptr_t user, uint32_t code, const uint8_t *data, size_t count) {
+    struct reader *r = (struct reader *)user;
+    r->error_code = code;
+    deliver(r, DIAGNOSTIC, data, count);
+}
+
+static const char *error_code(uint32_t code) {
+    switch (code) {
+        case RSQL_ARGUMENT: return "RSQL_ARGUMENT";
+        case RSQL_OPEN: return "RSQL_OPEN";
+        case RSQL_SQL: return "RSQL_SQL";
+        case RSQL_BIND: return "RSQL_BIND";
+        case RSQL_READ: return "RSQL_READ";
+        default: return "RSQL_UNKNOWN";
+    }
 }
 
 static void *execute(void *context) {
     struct reader *r = context;
-    int status = rattlesql_select_typed_v0(r->kind, r->source, r->source_len, r->sql, r->sql_len,
-                                           r->params, r->param_count, r->payload, r->payload_len,
-                                           (uintptr_t)r, columns, row, diagnostic);
+    int status = rattlesql_select_v1(r->kind, r->source, r->source_len, r->sql, r->sql_len,
+                                     r->params, r->param_count, r->payload, r->payload_len,
+                                     (uintptr_t)r, columns, row, diagnostic,
+                                     r->every, r->every ? progress : NULL);
     if (status == RSQL_OK && flush(r)) status = RSQL_CANCELLED;
     pthread_mutex_lock(&r->lock);
     r->status = status;
@@ -127,11 +145,28 @@ static napi_status copy_field(napi_env env, const rsql_field *f, napi_value *val
     }
 }
 
+static napi_status call(napi_env env, struct reader *r, napi_value handler, napi_value array) {
+    napi_value receiver, result, stop;
+    bool cancel = false;
+    if (napi_get_undefined(env, &receiver) != napi_ok ||
+        napi_call_function(env, receiver, handler, 1, &array, &result) != napi_ok ||
+        napi_get_boolean(env, false, &stop) != napi_ok ||
+        napi_strict_equals(env, result, stop, &cancel) != napi_ok) return napi_generic_failure;
+    r->cancel = cancel;
+    return napi_ok;
+}
+
 static napi_status receive(napi_env env, struct reader *r, napi_value handler) {
-    napi_value value, array, receiver, result, stop;
+    napi_value value, array, result;
+    if (r->event == PROGRESS) {
+        if (napi_create_double(env, (double)r->count, &value) != napi_ok) return napi_generic_failure;
+        return call(env, r, handler, value);
+    }
     if (r->event == DIAGNOSTIC) {
-        if (napi_create_string_utf8(env, r->data, r->count, &value) != napi_ok ||
-            napi_create_error(env, NULL, value, &result) != napi_ok) return napi_generic_failure;
+        napi_value code;
+        if (napi_create_string_utf8(env, error_code(r->error_code), NAPI_AUTO_LENGTH, &code) != napi_ok ||
+            napi_create_string_utf8(env, r->data, r->count, &value) != napi_ok ||
+            napi_create_error(env, code, value, &result) != napi_ok) return napi_generic_failure;
         return napi_throw(env, result);
     }
     const rsql_field *fields = r->data;
@@ -149,13 +184,7 @@ static napi_status receive(napi_env env, struct reader *r, napi_value handler) {
         fields += r->count;
     }
     if (r->batch && r->event != COLUMNS) return napi_ok;
-    bool cancel = false;
-    if (napi_get_undefined(env, &receiver) != napi_ok ||
-        napi_call_function(env, receiver, handler, 1, &array, &result) != napi_ok ||
-        napi_get_boolean(env, false, &stop) != napi_ok ||
-        napi_strict_equals(env, result, stop, &cancel) != napi_ok) return napi_generic_failure;
-    r->cancel = cancel;
-    return napi_ok;
+    return call(env, r, handler, array);
 }
 
 /* A callback can detach a JS array. Own all native inputs until join. */
@@ -173,17 +202,19 @@ static void *copy_input(napi_env env, napi_value input, napi_typedarray_type wan
 }
 
 static napi_value select_rows(napi_env env, napi_callback_info info) {
-    size_t argc = 7;
-    napi_value argv[7], result = NULL;
+    size_t argc = 9;
+    napi_value argv[9], result = NULL;
+    uint32_t every;
     bool image, buffered, pending = false;
-    if (napi_get_cb_info(env, info, &argc, argv, NULL, NULL) != napi_ok || argc != 7 ||
+    if (napi_get_cb_info(env, info, &argc, argv, NULL, NULL) != napi_ok || argc != 9 ||
+        napi_get_value_uint32(env, argv[7], &every) != napi_ok ||
         napi_get_value_bool(env, argv[0], &image) != napi_ok ||
         napi_is_array(env, argv[6], &buffered) != napi_ok) {
         napi_throw_type_error(env, NULL, "invalid query arguments");
         return NULL;
     }
     struct reader r = {.lock = PTHREAD_MUTEX_INITIALIZER, .changed = PTHREAD_COND_INITIALIZER,
-                       .kind = image ? RSQL_IMAGE : RSQL_PATH};
+                       .kind = image ? RSQL_IMAGE : RSQL_PATH, .every = every};
     if (buffered) {
         r.batch = malloc(sizeof(*r.batch));
         if (!r.batch) {
@@ -213,7 +244,8 @@ static napi_value select_rows(napi_env env, napi_callback_info info) {
         napi_handle_scope scope;
         napi_status status = napi_open_handle_scope(env, &scope);
         if (status == napi_ok) {
-            status = receive(env, &r, r.event == COLUMNS ? argv[5] : argv[6]);
+            napi_value handler = r.event == PROGRESS ? argv[8] : (r.event == COLUMNS ? argv[5] : argv[6]);
+            status = receive(env, &r, handler);
             napi_close_handle_scope(env, scope);
         }
         if (status != napi_ok) {

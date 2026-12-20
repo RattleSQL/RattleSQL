@@ -122,7 +122,7 @@ unsupported. The CLI still accepts only integer parameters.
 
 `query(path, sql, params=())` returns a list of tuples. Values are
 `None`, `int`, `float`, `str` or `bytes`. A native error raises
-`rattlesql.Error`.
+`rattlesql.OperationalError` with a [code](#diagnostics).
 
 `visit(path, sql, on_row, params=())` calls a function for each tuple.
 Return `False` from the callback to stop. The result is `True` on completion
@@ -137,8 +137,30 @@ It can return `False` to stop before the table scan.
 def show(row):
     print(row[0])
 
-rattlesql.visit(db, "SELECT Name FROM Track ORDER BY TrackId LIMIT ?", show, [3], on_columns=print)
+path = ".local/corpus/Chinook_Sqlite.sqlite"
+rattlesql.visit(path, "SELECT Name FROM Track ORDER BY TrackId LIMIT ?", show, [3], on_columns=print)
 ```
+
+## Stop a long scan
+
+A count can read thousands of pages before returning a row. Both visit
+functions accept `on_progress` to interrupt that work. This example lets
+the query visit at most 64 data pages.
+
+```python
+done = rattlesql.visit(
+    path, "SELECT count(*) FROM Track", print,
+    every=8, on_progress=lambda pages: pages < 64,
+)
+```
+
+The first callback comes after eight visits, just before the ninth. It
+runs again before visit 17, and so on. There is no final notification.
+Visits include overflow links and exclude the schema. A handler returning
+`False` stops execution and makes the visit return `False`. An exception
+propagates to the caller. The default interval is one visit when a
+callback is supplied. This is cooperative cancellation, with no timeout
+on a single read or on opening a file.
 
 ## Query bytes in memory
 
@@ -169,6 +191,25 @@ Supply a trusted, consistent snapshot in rollback journal mode. There is
 no path to check for a journal. [A file copied during a transfer](../docs/transactions.md)
 can pass integrity checks with 60 credits where there should be 100.
 
+## Diagnostics
+
+Use `error.code` in Python or Node. The C function `rattlesql_select_v1`
+passes the corresponding constant to its optional error callback. For
+example, `LIMIT -1` and `LIMIT ?` bound to −1 have the same message. The
+first is an SQL error and the second is a binding error.
+
+| Code | Where the query failed |
+| --- | --- |
+| `RSQL_ARGUMENT` | Invalid C arguments, such as a missing row callback |
+| `RSQL_OPEN` | Opening the source, checking its header or reading the schema |
+| `RSQL_SQL` | Reading the statement, resolving names or planning the query |
+| `RSQL_BIND` | Decoding parameters or checking their types, ranges and count |
+| `RSQL_READ` | Executing the statement, possibly after earlier rows |
+
+These codes identify stages in RattleSQL. Language-level validation can
+raise a local type or range error before the engine runs. Exceptions
+raised inside callbacks keep their original type.
+
 ## Lifetime and errors
 
 * In Rattle, `Database::open` reads the schema once. `prepare`, `prepare_with`
@@ -186,10 +227,12 @@ can pass integrity checks with 60 credits where there should be 100.
   column callback gets one row of text fields before the data callback.
   `rattlesql_select_typed_v0` adds `rsql_parameter` descriptors and a shared
   byte buffer. Offsets and lengths are checked before opening the database.
-  The original integer calls remain available.
+  The original integer calls remain available. `rattlesql_select_v1`
+  accepts the same typed inputs, a diagnostic with a code, and an optional
+  progress callback. Pass `0, NULL` to disable progress.
 * Status 0 means completion, 1 indicates an error and 2 means the callback
-  stopped the scan. An optional diagnostic receives errors. Cancellation
-  occurs at row boundaries. A count can do substantial work before then.
+  stopped the scan. Column, row and progress callbacks can cancel.
+  Cancellation never triggers a diagnostic.
   [The C test](test_consumer.c) exercises all three statuses and the layout.
 
 There are no persistent foreign handles, asynchronous interrupts or

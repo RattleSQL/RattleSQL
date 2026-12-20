@@ -29,7 +29,13 @@ for (const [read, stream, input] of [[query, visit, path], [queryImage, visitIma
   const fail = () => { throw error; };
   assert.throws(() => stream(input, sql, fail), e => e === error);
   assert.throws(() => stream(input, sql, assert.fail, [], fail), e => e === error);
-  assert.throws(() => read(input, 'DELETE FROM t'));
+  for (const [statement, params, code] of require('./failures.json')) {
+    assert.throws(() => read(input, statement, params), { code });
+    let delivered = false;
+    const fail = () => { delivered = true; };
+    assert.throws(() => stream(input, statement, fail, params, fail), { code });
+    assert.equal(delivered, false);
+  }
   assert.throws(() => read(input, sql + '\0'), /NUL/);
   assert.throws(() => read(input, sql + ' LIMIT ?'), /missing/);
   for (const value of [maximum + 1n, minimum - 1n, 1.25, 2 ** 53, '0 OR 1=1', undefined, true, '\ud800']) {
@@ -40,7 +46,8 @@ for (const [read, stream, input] of [[query, visit, path], [queryImage, visitIma
 
 assert.throws(() => query(image, sql), TypeError);
 assert.throws(() => queryImage(path, sql), TypeError);
-assert.throws(() => queryImage(image.subarray(1), sql), /header/);
+assert.throws(() => queryImage(image.subarray(1), sql), { code: 'RSQL_OPEN', message: /header/ });
+assert.throws(() => query('missing.db', sql), { code: 'RSQL_OPEN' });
 assert.throws(() => query(path + '\0more', sql), /NUL/);
 assert.throws(() => query(path, '\ud800'), TypeError);
 const copy = new Uint8Array(image);
@@ -84,7 +91,7 @@ let delivered = 0;
 assert.throws(() => visitImage(bad, scan, () => { delivered++; }), /repeated page/);
 assert(delivered > 128);
 assert.equal(visitImage(bad, scan, () => false), false);
-assert.throws(() => queryImage(bad, scan), /repeated page/);
+assert.throws(() => queryImage(bad, scan), { code: 'RSQL_READ', message: /repeated page/ });
 assert.deepEqual(queryImage(sample, scan).rows, expected);
 
 function unpack(value) {
@@ -117,6 +124,31 @@ assert.deepEqual(queryImage(image, 'SELECT id FROM t WHERE b=?', [bytes.subarray
 assert.equal(visitImage(image, 'SELECT id FROM t WHERE b=?', () => false, [bytes.subarray(1, 3)],
   () => { structuredClone(bytes, { transfer: [bytes.buffer] }); }), false);
 console.log(bound.valid.length, 'SQLite parameter cases and', bound.rejected.length, 'rejections passed');
+
+const count = 'SELECT count(*) FROM samples';
+for (const [stream, source] of [[visit, 'batch.db'], [visitImage, sample]]) {
+  for (const [sql, params] of [[count, []], ['SELECT id FROM samples WHERE s=?', ['never']],
+                               ['SELECT b FROM samples WHERE id=257', []]]) {
+    const calls = [];
+    const stop = { every: 2, onProgress(n) { calls.push(n); return n < 8; } };
+    assert.equal(stream(source, sql, assert.fail, params, () => { calls.push('header'); }, stop), false);
+    assert.deepEqual(calls, ['header', 2, 4, 6, 8]);
+  }
+  const reason = new Error('stop');
+  const fail = { every: 1, onProgress() { throw reason; } };
+  assert.throws(() => stream(source, count, assert.fail, [], undefined, fail), e => e === reason);
+  for (const every of [-1, 0, 1.5, 2 ** 32]) {
+    assert.throws(() => stream(source, count, assert.fail, [], undefined,
+                               { every, onProgress: assert.fail }), RangeError);
+  }
+  const rows = [];
+  assert.equal(stream(source, count, r => { rows.push(r); }, [], undefined,
+                      { every: 10000, onProgress: assert.fail }), true);
+  assert.deepEqual(rows, [[513n]]);
+}
+assert.throws(() => queryImage(bad, count), { code: 'RSQL_READ' });
+assert.equal(visitImage(bad, count, assert.fail, [], undefined,
+                        { every: 1, onProgress: n => n < 2 }), false);
 
 const transfers = require('./transfers.json');
 for (const { cut, journal, expected } of transfers.cases) {

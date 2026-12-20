@@ -8,7 +8,7 @@ import tempfile
 import unittest
 
 import rattlesql
-from fixture import create
+from fixture import create, FAILURES
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -45,6 +45,24 @@ class BindingsTests(unittest.TestCase):
             with closing(sqlite3.connect(self.path)) as db:
                 expected = db.execute(sql, params).fetchall()
             self.assertEqual(rattlesql.query(self.path, sql, params), expected)
+
+    def test_failure_codes(self):
+        for connect, source in [(rattlesql.connect, self.path), (rattlesql.connect_image, self.path.read_bytes())]:
+            with closing(connect(source)) as db:
+                cursor = db.cursor()
+                for sql, params, code in FAILURES:
+                    with self.subTest(sql=sql, params=params):
+                        with self.assertRaises(rattlesql.OperationalError) as error:
+                            cursor.execute(sql, params)
+                        self.assertEqual(error.exception.code, code)
+                        self.assertIsNone(cursor.description)
+                        self.assertEqual(cursor.fetchall(), [])
+                        self.assertEqual(cursor.execute("SELECT count(*) FROM t").fetchone(), (3,))
+        for connect, source in [(rattlesql.connect, self.path.with_name("missing.db")),
+                                (rattlesql.connect_image, b"bad")]:
+            with self.assertRaises(rattlesql.OperationalError) as error:
+                connect(source)
+            self.assertEqual(error.exception.code, "RSQL_OPEN")
 
     def test_errors_are_not_an_empty_result(self):
         for sql, params in [("DELETE FROM t", ()), ("SELECT * FROM missing", ()),
@@ -91,9 +109,13 @@ class BindingsTests(unittest.TestCase):
         self.path.write_bytes(data)
         seen = []
         sql = "SELECT id FROM t ORDER BY id"
-        with self.assertRaisesRegex(rattlesql.Error, "repeated page"):
+        with self.assertRaisesRegex(rattlesql.OperationalError, "repeated page") as error:
             rattlesql.visit(self.path, sql, seen.append)
+        self.assertEqual(error.exception.code, "RSQL_READ")
         self.assertTrue(seen)
+        with self.assertRaises(rattlesql.OperationalError) as error:
+            rattlesql.query_image(bytes(data), sql)
+        self.assertEqual(error.exception.code, "RSQL_READ")
         with self.assertRaises(rattlesql.Error):
             rattlesql.query(self.path, sql)
         with closing(rattlesql.connect(self.path)) as db:

@@ -71,6 +71,24 @@ row, even on an empty result. Returning `false` from either callback
 cancels execution. Throwing propagates the same exception. A later error
 can follow earlier rows.
 
+For a long scan, pass a progress handler as the last argument. This
+count stops before the 65th data page, even if it has yet to emit a row.
+
+```js
+const done = visit('Chinook_Sqlite.sqlite',
+  'SELECT count(*) FROM Track', console.log, [], undefined,
+  { every: 8, onProgress: pages => pages < 64 });
+```
+
+The handler runs before the next visit after each multiple of `every`.
+This counts overflow links and excludes the schema. There is no final
+notification. Returning `false` cancels execution.
+
+Engine errors carry a string `code`. Check `RSQL_OPEN` for snapshot errors,
+`RSQL_SQL` for statement errors, `RSQL_BIND` for parameters and `RSQL_READ`
+for failures during execution. Local argument checks can throw a TypeError
+or RangeError before execution.
+
 Calls are synchronous and block the event loop. Each query starts a
 reader thread. For streaming calls it waits while Node copies each row
 and runs the callback. This avoids entering V8 on Rattle’s callback stack.

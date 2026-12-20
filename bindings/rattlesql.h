@@ -69,6 +69,26 @@ int32_t rattlesql_select_typed_v0(uint32_t kind, const uint8_t *source, size_t s
                                   uintptr_t context, rsql_row_fn on_columns,
                                   rsql_row_fn on_row, rsql_error_fn on_error);
 
+/* Same inputs and statuses as select_typed_v0. The optional diagnostic
+ * also receives the phase of the failure. Cancellation has no diagnostic.
+ * The message is borrowed only through the return of the callback. */
+enum { RSQL_ARGUMENT = 1, RSQL_OPEN = 2, RSQL_SQL = 3, RSQL_BIND = 4, RSQL_READ = 5 };
+typedef void (*rsql_diagnostic_fn)(uintptr_t context, uint32_t code,
+                                   const uint8_t *message, size_t len);
+
+/* Pass 0 and NULL to disable progress. Otherwise, after each positive
+ * multiple of every visits, on_progress runs before the next data page
+ * or overflow link. The schema is excluded. Nonzero cancels the scan. */
+typedef int32_t (*rsql_progress_fn)(uintptr_t context, size_t visited);
+
+int32_t rattlesql_select_v1(uint32_t kind, const uint8_t *source, size_t source_len,
+                           const uint8_t *sql, size_t sql_len,
+                           const rsql_parameter *params, size_t count,
+                           const uint8_t *payload, size_t payload_len,
+                           uintptr_t context, rsql_row_fn on_columns,
+                           rsql_row_fn on_row, rsql_diagnostic_fn on_error,
+                           size_t every, rsql_progress_fn on_progress);
+
 #ifdef __cplusplus
 }
 #endif

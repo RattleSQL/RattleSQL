@@ -63,6 +63,11 @@ file header. Both automatic plans visited the same pages in the same order
 as `INDEXED BY`. Each query returned the same IDs as SQLite and the
 `NOT INDEXED` scan. The OS may have served the data from cache.
 
+The same trace checks [cancellation](../bindings/README.md#stop-a-long-scan)
+during `SELECT count(*) FROM t NOT INDEXED`. A callback stopped the count
+after eight data pages. Linux recorded 36,964 bytes including the schema
+and header. The reader delivered no aggregate row.
+
 ## When the planner can choose this path
 
 * One column declared INTEGER or without a declared type, one signed
