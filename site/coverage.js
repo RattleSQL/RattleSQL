@@ -37,7 +37,7 @@ function showRows(item, name, {columns, rows}) {
 
 function openRequest() {
   const item = document.getElementById(location.hash.slice(1));
-  if (item?.matches('#tracks-never-sold, #catalogue details, #issues details, #airports details')) {
+  if (item?.matches('#tracks-never-sold, #self-titled, #catalogue details, #issues details, #airports details')) {
     item.open = true;
     item.scrollIntoView();
   }
@@ -83,10 +83,39 @@ function showPlans({unsold, decoded, plans}) {
   });
 }
 
+function showArtists({plans, hits}) {
+  const names = new Map(hits);
+  const artists = document.getElementById('artists');
+  for (let id = 1; id <= plans[0].artists; id++) {
+    const dot = append(artists, 'i');
+    if (names.has(id)) {
+      dot.className = 'hit';
+      dot.title = names.get(id);
+    }
+  }
+  const sql = document.getElementById('artist-sql');
+  const display = () => {
+    const filtered = document.getElementById('in-where').checked;
+    const query = plans[Number(filtered)];
+    artists.classList.toggle('filtered', filtered);
+    document.getElementById('artist-count').value = query.artists + ' artists · ' + hits.length + ' albums';
+    const [before, keyword, after] = query.sql.split(/^(AND|WHERE) /m);
+    sql.textContent = before;
+    append(sql, 'mark', keyword);
+    sql.append(' ' + after);
+    document.getElementById('artist-note').textContent = filtered
+      ? 'WHERE tests the joined rows. A NULL title fails the comparison, so only the eleven matching artists remain.'
+      : 'ON tests which albums to attach. The left join keeps every artist and supplies NULL for a missing title.';
+  };
+  document.querySelector('#self-titled fieldset').addEventListener('change', display);
+  display();
+}
+
 async function report() {
-  const [requests, {pin, suites}, rows, apps, example] = await Promise.all(
-    [read('catalogue'), read('queries'), read('rows'), read('workloads'), read('unsold')]);
+  const [requests, {pin, suites}, rows, apps, example, artists] = await Promise.all(
+    [read('catalogue'), read('queries'), read('rows'), read('workloads'), read('unsold'), read('artists')]);
   showPlans(example);
+  showArtists(artists);
   application('catalogue', 'songs', requests, rows);
   application('issues', 'tickets', apps.issues);
   application('airports', 'flights', apps.airports);

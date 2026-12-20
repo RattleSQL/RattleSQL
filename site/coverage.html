@@ -25,8 +25,18 @@
     th, td { padding: .48rem .45rem; border-bottom: 1px solid var(--line); text-align: left; overflow-wrap: anywhere; }
     th { color: var(--orange); font: 500 .78rem var(--mono); }
     td:first-child { font-variant-numeric: tabular-nums; }
-    #tracks-never-sold { margin-top: 2rem; border-bottom: 1px solid var(--line); }
-    #tracks-never-sold summary { color: var(--cream); font-size: 1.2rem; }
+    #tracks-never-sold { margin-top: 2rem; }
+    #self-titled { border-bottom: 1px solid var(--line); }
+    #self-titled .plans { margin: 1rem 0; }
+    #self-titled fieldset { display: inline-block; padding: .25rem; border-radius: .7rem; }
+    #self-titled input:focus-visible + label { outline: 2px solid var(--orange); outline-offset: 2px; }
+    #self-titled output { font-size: 1.55rem; }
+    #artists { display: grid; grid-template-columns: repeat(25, 1fr); gap: 4px; max-width: 350px; margin-top: .7rem; }
+    #artists i { border-radius: 50%; aspect-ratio: 1; background: #abb4d5; }
+    #artists i.hit { background: var(--orange); border-radius: 1px; }
+    #artists.filtered i:not(.hit) { background: transparent; border: 1px solid var(--line); }
+    #artist-sql mark { font-weight: bold; color: var(--orange); }
+    #tracks-never-sold summary, #self-titled summary { color: var(--cream); font-size: 1.2rem; }
     .plans { display: grid; gap: 1.2rem; grid-template-columns: 2fr 3fr; align-items: center; }
     .plans fieldset { min-width: 0; border: 0; padding: 0; }
     .plans pre { min-width: 0; margin: 0; padding: 1.1rem; }
@@ -34,7 +44,7 @@
     .plans label span { float: right; font-family: var(--mono); }
     .plans label::after { content: ""; display: block; height: 5px; border-radius: 2px;
       margin-top: .55rem; background: var(--orange); width: var(--width); }
-    #tracks-never-sold p { max-width: 74ch; }
+    #tracks-never-sold p, #self-titled p { max-width: 74ch; }
     @media (max-width: 760px) { .plans { grid-template-columns: 100%; } }
     .credit { margin-top: 2rem; font-size: .9rem; }
     @media (max-width: 760px) { .scores { display: block; } }
@@ -61,6 +71,26 @@
       </div>
       <p>Every plan decodes <span id="decoded"></span> records. Two indexes fit the same IDs on fewer pages.
         The automatic plan uses both. <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/dialect.md#tracks-without-sales">Method</a></p>
+    </details>
+    <details id="self-titled">
+      <summary>Why does WHERE drop 264 artists?</summary>
+      <p>Chinook lists 275 artists. Eleven have a self-titled album in the catalogue, including Black Sabbath and
+        Pearl Jam. Move the title comparison from <code>ON</code> to <code>WHERE</code> in a left join.</p>
+      <fieldset>
+        <legend>Where to compare the artist name and album title</legend>
+        <input id="in-on" type="radio" name="clause" checked><label for="in-on">In ON</label>
+        <input id="in-where" type="radio" name="clause"><label for="in-where">In WHERE</label>
+      </fieldset>
+      <div class="plans">
+        <div>
+          <output id="artist-count" for="in-on in-where" aria-live="polite"></output>
+          <div id="artists" aria-hidden="true"></div>
+        </div>
+        <pre id="artist-sql"></pre>
+      </div>
+      <p id="artist-note"></p>
+      <p>Each position is an artist ID. Orange squares mark title matches. Both queries read seven data pages.
+        <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/dialect.md#comparing-columns">Method</a></p>
     </details>
     <div class="scores">
       <section>

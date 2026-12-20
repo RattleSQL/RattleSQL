@@ -1,0 +1,58 @@
+{
+  "plans": [
+    {
+      "sql": "SELECT a.ArtistId, a.Name, b.Title\nFROM Artist a LEFT JOIN Album b\n  ON a.ArtistId = b.ArtistId\nAND a.Name = b.Title\nORDER BY a.ArtistId",
+      "artists": 275
+    },
+    {
+      "sql": "SELECT a.ArtistId, a.Name, b.Title\nFROM Artist a LEFT JOIN Album b\n  ON a.ArtistId = b.ArtistId\nWHERE a.Name = b.Title\nORDER BY a.ArtistId",
+      "artists": 11
+    }
+  ],
+  "hits": [
+    [
+      8,
+      "Audioslave"
+    ],
+    [
+      12,
+      "Black Sabbath"
+    ],
+    [
+      13,
+      "Body Count"
+    ],
+    [
+      90,
+      "Iron Maiden"
+    ],
+    [
+      112,
+      "Olodum"
+    ],
+    [
+      118,
+      "Pearl Jam"
+    ],
+    [
+      126,
+      "Raul Seixas"
+    ],
+    [
+      140,
+      "The Doors"
+    ],
+    [
+      152,
+      "Van Halen"
+    ],
+    [
+      159,
+      "Aquaman"
+    ],
+    [
+      204,
+      "Temple of the Dog"
+    ]
+  ]
+}

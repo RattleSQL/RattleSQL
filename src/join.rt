@@ -18,6 +18,7 @@ pub struct Join {
     pub right_id: Option<usize>,
     pub keys: Keys,
     pub outer: bool,
+    pub on: Vec<crate::filter::Step>,
 }
 
 fn find(rows: &[Row], key: i64) -> Option<&Row> {
@@ -118,9 +119,18 @@ impl Join {
         let mut room = BYTES;
         let mut matches = 0;
         let mut pairs = 0;
-        let mut pair = |a: &Row, c: Option<&Row>| -> Check<bool> {
+        let mut pair = |a: &Row, c: Option<&Row>, found: &mut bool| -> Check<bool> {
+            // Charge even rejected candidates. Mark a real ON match before
+            // WHERE, OFFSET or LIMIT can discard it. A NULL extension never
+            // has to pass ON, even when the right input was empty.
             if pairs == 65_536 { return Err("JOIN pair limit exceeded"); }
             pairs += 1;
+            if let Some(row) = c {
+                if !self.on.is_empty() && !crate::filter::evaluate(&self.on, a, &row.fields)? {
+                    return Ok(false);
+                }
+                *found = true;
+            }
             let mut fields = Vec::new();
             append(&mut fields, a, &mut room)?;
             if let Some(row) = c { append(&mut fields, row, &mut room)?; }
@@ -155,18 +165,19 @@ impl Join {
                         Some(id) => find(&right.rows, id),
                         None => None,
                     };
-                    if (self.outer || target.is_some()) && pair(a, target)? { break; }
+                    let mut found = false;
+                    if (self.outer || target.is_some()) && pair(a, target, &mut found)? { break; }
                 }
             }
             Keys::Product(enabled) => {
                 'product: for a in &left.rows {
-                    if !enabled || right.rows.is_empty() {
-                        if self.outer && pair(a, None)? { break; }
-                    } else {
+                    let mut found = false;
+                    if enabled {
                         for c in &right.rows {
-                            if pair(a, Some(c))? { break 'product; }
+                            if pair(a, Some(c), &mut found)? { break 'product; }
                         }
                     }
+                    if self.outer && !found && pair(a, None, &mut found)? { break; }
                 }
             }
             Keys::Columns(a, b) => {
@@ -189,12 +200,10 @@ impl Join {
                         for &i in &order[lo..] {
                             let other = &right.rows[i];
                             if compare(&other.fields[slot], key, false) != 0 { break; }
-                            // A failed WHERE cannot turn a match into a NULL extension.
-                            found = true;
-                            if pair(row, Some(other))? { break 'probe; }
+                            if pair(row, Some(other), &mut found)? { break 'probe; }
                         }
                     }
-                    if self.outer && !found && pair(row, None)? { break; }
+                    if self.outer && !found && pair(row, None, &mut found)? { break; }
                 }
             }
             Keys::Rowid(true, foreign) if self.outer => {
@@ -213,15 +222,15 @@ impl Join {
                 let mut i = 0;
                 for a in &left.rows {
                     while i < refs.len() && refs[i].0 < a.id { i += 1; }
-                    let start = i;
+                    let mut found = false;
                     while i < refs.len() && refs[i].0 == a.id {
-                        if pair(a, Some(&right.rows[refs[i].1]))? {
+                        if pair(a, Some(&right.rows[refs[i].1]), &mut found)? {
                             stats.matched = matches;
                             return Ok(stats);
                         }
                         i += 1;
                     }
-                    if i == start && pair(a, None)? { break; }
+                    if !found && pair(a, None, &mut found)? { break; }
                 }
             }
             Keys::Rowid(primary_left, foreign) => {
@@ -236,11 +245,15 @@ impl Join {
                         Value::Integer(n) => find(unique, *n),
                         _ => return Err("JOIN requires stored integer keys"),
                     };
+                    let mut found = false;
                     if primary_left {
                         if let Some(a) = target {
-                            if pair(a, Some(source))? { break; }
+                            if pair(a, Some(source), &mut found)? { break; }
                         }
-                    } else if (self.outer || target.is_some()) && pair(source, target)? { break; }
+                    } else {
+                        if target.is_some() && pair(source, target, &mut found)? { break; }
+                        if self.outer && !found && pair(source, None, &mut found)? { break; }
+                    }
                 }
             }
         }

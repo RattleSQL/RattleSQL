@@ -40,6 +40,8 @@
   Review `work` counters from the checked CLI on the pinned file. Explain any change before recording it.
   Keep four EXISTS requests, two correlated IN counts, three column comparisons, three derived queries and three ordered lists
   (SQLite 3.44+) separate from the original 16.
+  For the [left join](../site/artists.json), verify all artist IDs, titles and NULLs before recording the
+  two lists of matching artists. Check the aggregate counts separately and replay both modes in webcheck.py.
   For the unsold count check both tables, one index, both forced indexes and the automatic plan.
   Keep the SQL and page counts in [the plan comparison](../site/unsold.json) in that order.
   Verify the recorded result and decoded count with `make catalogue` before changing the page.

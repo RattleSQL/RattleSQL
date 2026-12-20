@@ -49,6 +49,7 @@ Read columns or count(*) from one FROM (SELECT ...) or WITH source with a filter
 Join two tables with ON a.key=b.key or USING(key). Match INTEGER, BINARY text or BLOB keys.
 An equality between declared rowid aliases accepts one integer offset, as in x.id=y.id+1.
 INNER, LEFT and CROSS joins allow up to 65536 candidate pairs.
+Use table conditions in ON. A LEFT JOIN fills missing matches with NULL before WHERE.
 Aggregate with count(*), count(1), count, min, max, integer sum and bounded integer avg.
 Use group_concat or string_agg with a literal or column separator and optional input ORDER BY.
 Compare integers with =, !=, <, <=, >, >= or BETWEEN. Test any column with IS [NOT] NULL.

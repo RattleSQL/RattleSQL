@@ -210,6 +210,18 @@ def coverage(page, url):
     links = page.locator("#suites details[open] li a").evaluate_all("(a) => a.map(n => n.hash)")
     assert links == [f"#L{line}" for line in suites["select"]["matches"].values()]
     fits(page)
+    artists = json.loads((SITE / "artists.json").read_text())
+    visit(page, url + "coverage.html#self-titled", "#self-titled[open] #artist-sql mark")
+    assert page.locator("#artists i").count() == artists["plans"][0]["artists"]
+    hits = page.locator("#artists .hit").evaluate_all(
+        "(xs) => xs.map(x => [Array.from(x.parentNode.children).indexOf(x)+1, x.title])")
+    assert hits == artists["hits"]
+    for i in (0, 1, 0):
+        plan = artists["plans"][i]
+        assert page.inner_text("#artist-sql") == plan["sql"]
+        assert page.inner_text("#artist-count") == f"{plan['artists']} artists · {len(hits)} albums"
+        assert page.locator("#artists.filtered").count() == i
+        press(page, "#self-titled input:checked", "ArrowRight")
     example = json.loads((SITE / "unsold.json").read_text())
     visit(page, url + "coverage.html#tracks-never-sold", "#tracks-never-sold[open] #plan-sql")
     assert page.inner_text("#unsold") == f"{example['unsold']:,}"

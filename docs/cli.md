@@ -250,7 +250,7 @@ FROM PlaylistTrack p JOIN Track t ON t.TrackId = p.TrackId
 WHERE p.PlaylistId = 1 ORDER BY t.TrackId LIMIT 8;
 ```
 
-Join two rowid tables on a single key. Match INTEGER with INTEGER,
+Join two rowid tables. For a single equality key match INTEGER with INTEGER,
 BINARY text with BINARY text, or BLOB and untyped columns with each
 other. If two rows on the left match three on the right, all six pairs
 appear. Use `*` for both tables, `a.*` for one side, or qualify ambiguous
@@ -288,6 +288,19 @@ SELECT r.Name FROM Artist r LEFT JOIN Album a ON r.ArtistId = a.ArtistId
 WHERE a.AlbumId IS NULL ORDER BY r.ArtistId;
 ```
 
+On main, use [table filters](#tables-and-filters) in ON, including inequalities,
+parentheses, AND, OR and NOT. An equality required by every matching pair can
+still drive the join. For example, this counts self-titled albums per artist,
+including zeroes. [Try](https://rattlesql.dev/coverage.html#self-titled) moving
+the title comparison to WHERE to see which artists disappear.
+
+```sql
+SELECT a.ArtistId, count(b.AlbumId)
+FROM Artist a LEFT JOIN Album b
+  ON a.ArtistId = b.ArtistId AND a.Name = b.Title
+GROUP BY a.ArtistId ORDER BY a.ArtistId;
+```
+
 The [join](../src/join.rt) reads both inputs before returning rows. It can
 apply one local filter early and seek a rowid bound. Otherwise it scans each
 table. A rowid join searches the primary side for each integer reference.
@@ -297,10 +310,11 @@ With two non-unique keys, the reader sorts positions on the right and
 looks up every run of equal keys.
 
 Each input has the same bounds as a buffered sort. The join considers
-up to 65,536 candidate pairs, including NULL extensions, and copies up
+up to 65,536 candidate pairs, including failed ON tests and NULL extensions, and copies up
 to 16 MiB of text and BLOB payload across them. A late error can follow
 earlier rows. `--stats` reports visits for each source in FROM order.
-RIGHT and FULL joins, multiple conditions and index hints are unsupported.
+Without a usable equality the reader can test every combination of the inputs.
+The rowid offset form must stand alone. RIGHT and FULL joins and index hints are unsupported.
 
 ### Removing duplicates on main
 

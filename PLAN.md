@@ -15,9 +15,9 @@ The CLI, C library, Python and Node remain read-only. Keep the M8 ABI under test
 The pathless [writer](writer/README.md) and [SQL recovery demo](docs/transactions.md#one-query-two-answers)
 share a parser. Only disposable tests can persist a transaction.
 
-**Next action.** Use the table filter evaluator for compound ON conditions in `src/sql.rt` and `src/join.rt`.
-Bound candidate pairs even when none pass ON. Preserve indexed key paths, ON before WHERE and NULL extension.
-Run `make joins verify bindings-test dialect` and compare an outer join with a post-join filter on Chinook.
+**Next action.** Add arithmetic on grouped results in `src/sql.rt` and `src/group.rt`.
+Test count(*), count(), empty groups, SUM overflow and parameter order. Respect HAVING, DISTINCT and ORDER BY
+or reject unsupported combinations. Run `make verify bindings-test catalogue dialect`.
 
 Run `make test matrix dialect` for reads. [The 358 reads](docs/dialect.md) compare one closed
 snapshot with SQLite. For new matches run `make dialect-record` and review the named changes.
@@ -45,7 +45,7 @@ The C API accepts paths and complete byte images. Column names arrive before sca
   shared library, then the current packages in fresh processes. Set `RATTLESQL_PREVIOUS` to reuse old builds.
   New drivers reject the old engine on import. Node must resolve native symbols before the first query.
 - `make bindings-corpus bindings-node-corpus` compares [91 queries](docs/corpus.md) with SQLite.
-  [163 binding cases](bindings/fixture.py) also compare integer, text, BLOB and NULL parameters on both sources.
+  [168 binding cases](bindings/fixture.py) also compare integer, text, BLOB and NULL parameters on both sources.
   [BINARY equality](docs/indexes.md#text-and-blob-parameters) can use a covering index.
   `make bindings-indexes` compares the Linux read traces with scans. No non-binary text comparisons.
   [Parameter slices](bindings/README.md#what-was-checked) have checked bounds and contents.
@@ -134,7 +134,7 @@ languages and the acceptance details are working proposals.
 
 - [x] M10. All 16 catalogue requests match SQLite. [Python and TypeScript measurements](docs/music.md)
 
-- [x] M11. [SQL comparison](docs/dialect.md) matched 265/358 pinned statements and all 36 application queries.
+- [x] M11. [SQL comparison](docs/dialect.md) matched 270/358 pinned statements and all 36 application queries.
 
 - [x] M12. [Fresh SQL scripts](writer/README.md) and [disposable recovery](docs/transactions.md#one-query-two-answers).
 
@@ -150,13 +150,14 @@ languages and the acceptance details are working proposals.
     The unsold count visits 17 pages with two indexes and 72 with scans.
   - [Correlated IN](docs/dialect.md#matching-an-album-and-genre) checks two more Chinook queries.
     `make membership` checks one scan per input and peak RSS at the inner limit of 65,536 rows.
-  - Five pinned [offset joins](docs/dialect.md#join-checks) and 1,600 generated joins match SQLite.
+  - Five pinned [offset joins](docs/dialect.md#join-checks) and 4,000 generated joins match SQLite.
   - Constant CASE, COALESCE and IFNULL support lazy evaluation. Check `tests/test_constants.py`.
   - [Derived results](docs/dialect.md#filtering-a-query-result) support an outer filter, LIMIT and OFFSET.
     On Chinook the first four B titles take 31 decoded rows instead of 100 with a full inner scan.
   - GLOB, integer casts and Boolean bounds match four more WHERE statements. Keep shadowing tests.
   - NOT preserves unknown in table filters. Compare 128 expressions on all 27 truth triples in `tests/test_sql.py`.
   - [Column comparisons](docs/dialect.md#comparing-columns) match three more Chinook queries through both drivers.
+  - [Compound ON](https://rattlesql.dev/coverage.html#self-titled) keeps 275 artists. WHERE keeps 11.
   - Extend scalar expressions, derived tables and join conditions. Compare NULL semantics and query plans.
     Keep the 358 cases fixed. Add multi-table Chinook requests separately. Measure reads and memory.
 

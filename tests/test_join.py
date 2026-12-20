@@ -449,10 +449,42 @@ class JoinTests(DatabaseCase):
                     "SELECT * FROM l JOIN r USING(i,j)", "SELECT * FROM r NATURAL JOIN b ON true"):
             self.cli(sql, error=True)
 
+    def test_compound_on(self):
+        for predicate in ("a.id=b.k AND b.id=1", "a.id=b.k AND b.id>2", "a.id=a.id", "a.id>b.k",
+                          "a.id=b.id AND b.name=a.title", "b.name=a.title OR b.id=a.id", "a.id<2",
+                          "b.k IS NULL", "a.title=b.name AND a.id=b.k", "a.id=b.k AND b.id=NULL",
+                          "a.id=b.k OR b.id=5 AND a.num>2", "NOT (a.id=b.k OR b.name LIKE 't%')",
+                          "a.id=b.k AND (b.id IS NULL OR b.id<4)", "NULL", "a.id=b.k AND 0"):
+            for join in ("JOIN", "LEFT JOIN"):
+                source = f" FROM a {join} b ON {predicate}"
+                self.compare("SELECT a.id,b.id" + source + " ORDER BY a.id,b.id",
+                             "SELECT a.id" + source + " WHERE b.id IS NULL ORDER BY a.id",
+                             "SELECT count(*)" + source + " WHERE b.id=2 OR a.id=1",
+                             "SELECT a.id,count(b.id)" + source + " GROUP BY a.id ORDER BY a.id")
+        # The sole right match can be discarded by WHERE. It must not
+        # reappear as a fabricated NULL row. Also check the reverse probe.
+        self.compare("SELECT b.id FROM b LEFT JOIN a ON a.id=b.k AND a.num>1 WHERE a.id IS NULL ORDER BY b.id",
+                     "SELECT a.id FROM a LEFT JOIN b ON a.id=b.k AND b.id=2 WHERE b.id IS NULL ORDER BY a.id",
+                     "SELECT a.id FROM a LEFT JOIN b ON a.id=b.k AND b.id=2 WHERE b.id IS NULL OR b.id=5 ORDER BY a.id")
+        query = "SELECT a.id,b.id FROM a LEFT JOIN b ON a.id=b.k AND b.id>=? WHERE a.id>=? ORDER BY a.id LIMIT ?"
+        self.assertEqual(self.cli(query, "4", "1", "3"), "[1,5]\n[5,7]\n[6,null]\n")
+        for expr in ("a.id=b.k AND", "a.id=b.k OR id=3", "a.num=b.name", "missing=b.id", "a.id=b.id OR a.id=1+2"):
+            self.cli("SELECT a.id FROM a LEFT JOIN b ON " + expr, error=True)
+
     def test_join_work_limit(self):
         self.create("""CREATE TABLE t(id INTEGER PRIMARY KEY, k INTEGER);
                      WITH RECURSIVE s(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM s WHERE i<257)
                      INSERT INTO t SELECT i,1 FROM s;""")
+        for condition in ("x.k<>y.k", "x.k=y.k AND y.id>500", "x.id=y.id OR x.k=y.id"):
+            for kind in ("JOIN", "LEFT JOIN"):
+                query = f"SELECT count(*) FROM t x {kind} t y ON {condition}"
+                self.assertIn("pair limit", self.cli(query, error=True))
+        # A conjunctive key must avoid evaluating the entire product.
+        self.compare("SELECT count(*) FROM t x LEFT JOIN t y ON x.id=y.id AND y.k=2",
+                     "SELECT count(*) FROM t x JOIN t y ON y.k=1 AND x.id=y.id",
+                     "SELECT count(*) FROM t x LEFT JOIN t y ON (x.k=y.k OR y.k IS NULL) AND y.id=x.id",
+                     "SELECT count(*) FROM t x JOIN t y ON x.id=y.id AND NOT (x.k=y.k AND y.k=1)",
+                     "SELECT count(*) FROM t x JOIN t y ON x.k=y.k AND x.id=y.id")
         for join in ("JOIN t y ON x.k=y.k", "CROSS JOIN t y"):
             self.assertIn("pair limit", self.cli("SELECT count(*) FROM t x " + join, error=True))
             self.compare("SELECT x.id,y.id FROM t x " + join + " LIMIT 2",
@@ -471,11 +503,7 @@ class JoinTests(DatabaseCase):
                     "SELECT a.id FROM a RIGHT JOIN b ON a.id=b.k",
                     "SELECT a.id FROM a FULL OUTER JOIN b ON a.id=b.k",
                     "SELECT rowid FROM a LEFT JOIN b ON a.id=b.k",
-                    "SELECT a.id FROM a LEFT JOIN b ON a.id=b.k AND b.id=1",
                     "SELECT a.id FROM a JOIN b ON a.id=b.name",
-                    "SELECT a.id FROM a JOIN b ON a.id=a.id",
-                    "SELECT a.id FROM a JOIN b ON a.id>b.k",
-                    "SELECT a.id FROM a JOIN b ON a.id=b.k AND b.id=1",
                     "SELECT a.id FROM a JOIN b USING(unknown)",
                     "SELECT a.id FROM a JOIN a ON a.id=a.id",
                     "SELECT k FROM b x JOIN b y ON x.k=y.k",

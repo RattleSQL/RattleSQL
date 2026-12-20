@@ -126,10 +126,58 @@ fn join_offset(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) -> Pre
     Ok(Some((subtract, integer(t, params, next)?)))
 }
 
+// Rowid offsets are the one ON form outside the ordinary predicate
+// grammar. Probe without consuming a field or binding on other paths.
+fn offset_keys(t: &mut Tokens<'_>, table: &Table, scope: &Scope, split: usize,
+               params: &[Cell<'_>], next: &mut usize) -> Prepared<Option<crate::join::Keys>> {
+    let mut probe = Tokens { rest: t.rest };
+    let Ok(first) = key_slot(&mut probe, table, scope, &[]) else { return Ok(None); };
+    let mut at = *next;
+    let before = join_offset(&mut probe, params, &mut at)?;
+    if !probe.eat("==") && !probe.eat("=") { return Ok(None); }
+    let Ok(second) = key_slot(&mut probe, table, scope, &[]) else { return Ok(None); };
+    let after = join_offset(&mut probe, params, &mut at)?;
+    if before.is_some() && after.is_some() {
+        return Err(PrepareError::Sql("only one JOIN offset is supported"));
+    }
+    let left = if before.is_some() { first < split } else { second < split };
+    let Some((subtract, amount)) = before.or(after) else { return Ok(None); };
+    if (first < split) == (second < split) || !table.cols[first].alias || !table.cols[second].alias {
+        return Err(PrepareError::Sql("JOIN offset requires a rowid alias on each side"));
+    }
+    t.rest = probe.rest;
+    *next = at;
+    Ok(Some(crate::join::Keys::Offset { left, subtract, amount }))
+}
+
+// Walk the postfix program backwards. To make AND true both children
+// must be true. Below OR or NOT we cannot require an individual key.
+// Prefer a rowid probe even when it is the last conjunct in the SQL.
+fn required_key(on: &[Step], table: &Table, split: usize) -> Option<(usize, usize)> {
+    let mut required = vec![true];
+    let mut best = None;
+    for step in on.iter().rev() {
+        let needed = required.pop()?;
+        match step {
+            Step::And => { required.push(needed); required.push(needed); }
+            Step::Or => { required.push(false); required.push(false); }
+            Step::Not => required.push(false),
+            Step::Columns(x, ComparisonOp::Eq, y) if needed && !x.real && !y.real => {
+                let (Some(i), Some(j)) = (x.slot, y.slot) else { continue; };
+                if (i < split) == (j < split) { continue; }
+                best = Some(if i < split { (i, j) } else { (j, i) });
+                if table.cols[i].alias || table.cols[j].alias { break; }
+            }
+            _ => {}
+        }
+    }
+    best
+}
+
 // USING and NATURAL expose the left key once in an unqualified star.
 // The right key is still addressable through a qualifier, even when NULL.
-fn join_keys(t: &mut Tokens<'_>, table: &Table, scope: &mut Scope, split: usize,
-             natural: bool, params: &[Cell<'_>], next: &mut usize) -> Prepared<crate::join::Keys> {
+fn join_keys(t: &mut Tokens<'_>, table: &Table, scope: &mut Scope, split: usize, natural: bool,
+             params: &[Cell<'_>], next: &mut usize, on: &mut Vec<Step>) -> Prepared<crate::join::Keys> {
     use crate::join::Keys;
     let (a, b) = if natural || t.eat("using") {
         let name = if natural { None } else {
@@ -159,26 +207,17 @@ fn join_keys(t: &mut Tokens<'_>, table: &Table, scope: &mut Scope, split: usize,
         (a, b)
     } else {
         if !t.eat("on") { return Ok(Keys::Product(true)); }
-        if t.eat("1") || (scope.booleans && unshadowed(table) && t.eat("true")) { return Ok(Keys::Product(true)); }
-        if t.eat("0") || (scope.booleans && unshadowed(table) && t.eat("false")) { return Ok(Keys::Product(false)); }
-        let first = key_slot(t, table, scope, &[])?;
-        let before = join_offset(t, params, next)?;
-        if !t.eat("==") { t.expect("=")?; }
-        let second = key_slot(t, table, scope, &[])?;
-        let after = join_offset(t, params, next)?;
-        if before.is_some() && after.is_some() {
-            return Err(PrepareError::Sql("only one JOIN offset is supported"));
+        if let Some(keys) = offset_keys(t, table, scope, split, params, next)? { return Ok(keys); }
+        conditions(t, table, scope, params, next, on, 0)?;
+        if let [Step::Truth(value)] = on.as_slice() {
+            let enabled = *value == Some(true);
+            on.clear();
+            return Ok(Keys::Product(enabled));
         }
-        let left = if before.is_some() { first < split } else { second < split };
-        if let Some((subtract, amount)) = before.or(after) {
-            if (first < split) == (second < split) || !table.cols[first].alias || !table.cols[second].alias {
-                return Err(PrepareError::Sql("JOIN offset requires a rowid alias on each side"));
-            }
-            return Ok(Keys::Offset { left, subtract, amount });
-        }
-        if first < split { (first, second) } else { (second, first) }
+        let Some(pair) = required_key(on, table, split) else { return Ok(Keys::Product(true)); };
+        if on.len() == 1 { on.clear(); }
+        pair
     };
-    if a >= split || b < split { return Err(PrepareError::Sql("expected a key from each table")); }
     let x = &table.cols[a];
     let y = &table.cols[b];
     if x.integer && y.integer {
@@ -216,7 +255,8 @@ fn joined(t: &mut Tokens<'_>, schema: &[Row], table: &mut Table,
         col.stored += split;
         table.cols.push(col);
     }
-    let keys = join_keys(t, table, names, split, natural, params, next)?;
+    let mut on = Vec::new();
+    let keys = join_keys(t, table, names, split, natural, params, next, &mut on)?;
     let mut left_id = None;
     let mut right_id = None;
     for i in 0..table.cols.len() {
@@ -224,7 +264,7 @@ fn joined(t: &mut Tokens<'_>, schema: &[Row], table: &mut Table,
             if i < split { left_id = Some(i); } else { right_id = Some(i - split); }
         }
     }
-    Ok(Some(crate::join::Join { right, split, left_id, right_id, keys, outer }))
+    Ok(Some(crate::join::Join { right, split, left_id, right_id, keys, outer, on }))
 }
 
 pub fn alias(t: &mut Tokens<'_>, implicit: bool) -> Check<Option<String>> {
@@ -856,11 +896,15 @@ fn select_fields(bounds: &mut Bounds, slots: &[usize], n: usize, sort: &Option<O
         if slot < n { bounds.selected[slot] = true; }
     }
     if let Some(key) = bounds.filter { bounds.selected[key] = true; }
-    for step in &bounds.program {
-        if let Step::Compare(Some(slot), _) = step { bounds.selected[*slot] = true; }
+    select_predicates(&mut bounds.selected, &bounds.program);
+}
+
+fn select_predicates(selected: &mut [bool], program: &[Step]) {
+    for step in program {
+        if let Step::Compare(Some(slot), _) = step { selected[*slot] = true; }
         if let Step::Columns(a, _, b) = step {
-            if let Some(i) = a.slot { bounds.selected[i] = true; }
-            if let Some(i) = b.slot { bounds.selected[i] = true; }
+            if let Some(i) = a.slot { selected[i] = true; }
+            if let Some(i) = b.slot { selected[i] = true; }
         }
     }
 }
@@ -1373,6 +1417,7 @@ pub fn parse(schema: &[Row], query: &str, params: &[Cell<'_>], derived: Option<&
             if let Some(k) = bounds.filter { bounds.filter = Some(cols[k].stored); }
         }
         select_fields(&mut bounds, &slots, cols.len(), &None);
+        if let Some(j) = &join { select_predicates(&mut bounds.selected, &j.on); }
         for &(slot, _) in &by {
             if slot < cols.len() { bounds.selected[slot] = true; }
         }
@@ -1413,6 +1458,7 @@ pub fn parse(schema: &[Row], query: &str, params: &[Cell<'_>], derived: Option<&
     if join.is_some() || (distinct && table.leading.is_none()) {
         let sort = buffered_order(&mut bounds, &table, keys, false, distinct)?;
         select_fields(&mut bounds, &slots, cols.len(), &sort);
+        if let Some(j) = &join { select_predicates(&mut bounds.selected, &j.on); }
         return Ok(Plan { constants: None, membership, calculations, root, bounds, slots, real, column_names, join, sort, groups: None });
     }
     if let Some((leading, reverse)) = table.leading {

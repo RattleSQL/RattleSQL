@@ -34,6 +34,10 @@ def create(path, left, right, rng):
 
 def statements(offsets):
     conditions = ["ON a.k=b.k", "USING(k)", "NATURAL"]
+    conditions.extend([
+        "ON a.k=b.k AND v<w", "ON v>w AND b.k=a.k", "ON a.k=b.k OR v=w",
+        "ON a.k=b.k AND (v<9 OR w=4)", "ON NOT (a.k=b.k OR v>=w)", "ON a.k<>b.k",
+    ])
     if offsets:
         conditions.extend(f"ON {a}={b}{op}" for a, b in (("a.k", "b.k"), ("b.k", "a.k"))
                           for op in ("+1", "-1", "+0", "+9223372036854775807"))

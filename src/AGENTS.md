@@ -105,6 +105,9 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   For USING and NATURAL, merge only the unqualified key. Preserve a nullable right key through
   qualified references and qualified stars. Keep a duplicate run in right input order and mark ON
   matches before applying WHERE. Compare both primary-key directions and repeated keys with `make joins`.
+  Only use a probe key required by a positive conjunction. Never extract one from below OR or NOT.
+  Read residual ON inputs even for count(*). Charge failed candidates. Test ON before copying payloads,
+  and add a NULL extension only after every candidate failed ON. Run `make joins catalogue`.
   For an offset join, check the smallest rowid of the adjusted input for underflow before inverting
   the probe. Keep left input order and use checked subtraction without negating the signed minimum.
 - Keep [grouping](group.rt) and sorting on the same SQLite comparator. Separate scalar empty input

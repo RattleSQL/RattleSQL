@@ -4,10 +4,10 @@
 The [corpus](corpus.md) exercises seven supported patterns on 13 tables. Here the SQL varies
 and the data stays fixed. Neither test estimates how many applications will run.
 
-On the [development branch](https://rattlesql.dev/coverage.html) 265 of 358 statements
-match SQLite 3.53.1. Of those, 263 match in order and two return the same rows in
-a different order. The other 93 are refused. The sample includes constant expressions.
-The reader matches 49 of 52 SELECT cases, 99 of 103 WHERE cases, 28 of 47 joins and 21 of 46 subqueries.
+On the [development branch](https://rattlesql.dev/coverage.html) 270 of 358 statements
+match SQLite 3.53.1. Of those, 267 match in order and three return the same rows in
+a different order. The other 88 are refused. The sample includes constant expressions.
+The reader matches 49 of 52 SELECT cases, 99 of 103 WHERE cases, 33 of 47 joins and 21 of 46 subqueries.
 A separate [test](../tests/test_constants.py) compares 3,600 nested expressions, including
 both forms of CASE, COALESCE and IFNULL. It checks the type as well as the value of each result.
 [GLOB tests](../tests/test_sql.py) compare 900 generated patterns on 220 values against SQLite,
@@ -31,14 +31,14 @@ ORDER, LIMIT or OFFSET must also match in returned order. This conservative rule
 inside subqueries. All other queries can match in a different order. The report names each such case.
 
 For example, the pinned `select-where-and` and `select-where-or` both ask for people named Jamie over 80.
-SQLite 3.53.1 uses the age index. RattleSQL scans in rowid order. Both return the same six rows without
-an ORDER BY. The original six matches and the first 38 matches on main all agreed in returned order.
+SQLite 3.53.1 uses the age index. RattleSQL scans in rowid order. Both return the same six rows.
+The third order difference is a join of users over 70 with products sharing their ID.
+None of the three queries specifies ORDER BY.
 
 ## Join checks
 
-`make joins` runs [1,600 comparisons](../tools/joins.py) outside the pinned sample.
-Each of eight schema pairs gets two join types, three ways of writing the
-condition, five filters and five projections. They cover duplicate keys,
+`make joins` runs [4,000 comparisons](../tools/joins.py) outside the pinned sample.
+Each of eight schema pairs gets two join types, nine join conditions, five filters and five projections. They cover duplicate keys,
 NULLs, embedded NULs, BLOBs and integers on either side of the exact range
 of a double. A left join can keep a row with no match. Removing a real
 match with WHERE must never create another row.
@@ -47,7 +47,8 @@ The pair with two INTEGER PRIMARY KEY columns also gets eight
 [offset conditions](cli.md#joining-tables-on-main), adding 400 queries.
 Five self joins in the pinned Turso sample use this syntax to find adjacent IDs.
 
-The checked CLI matched SQLite 3.53.1 on all 1,600 queries. Each query
+The six extra ON forms per schema include inequalities and mixtures of AND, OR
+and NOT. They contribute 2,400 cases. The checked CLI matched SQLite 3.53.1 on all 4,000 queries. Each query
 compares types and values in order. A refusal fails the run. Use
 `make verify` to repeat it with proof checking.
 
@@ -103,6 +104,12 @@ city from their manager. There are 138 pairs of customers in the same country wh
 `a.CustomerId < b.CustomerId` excludes each customer and the reverse pair.
 The [runner](../tools/catalogue.py) checks all three queries separately from the original
 16 with `make catalogue`, including column names and types in Python and Node.
+
+[Try](https://rattlesql.dev/coverage.html#self-titled) the same title comparison inside
+a LEFT JOIN. With `AND a.Name = b.Title` in ON, all 275 artists appear and 11 have
+a matching album. With `WHERE a.Name = b.Title`, only those 11 remain.
+The runner checks both counts and each artist ID, name and title through the three
+clients. Both forms visit seven data pages and decode 622 records.
 
 ### Ordered track lists
 

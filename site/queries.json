@@ -213,6 +213,7 @@
         "cross-join-where-right-tbl": 18,
         "cross-join-where-left-tbl": 26,
         "inner-join-pk": 34,
+        "inner-join-non-pk-unqualified": 51,
         "inner-join-non-pk-qualified": 58,
         "inner-join-self": 64,
         "inner-join-self-with-where": 71,
@@ -220,6 +221,7 @@
         "inner-join-constant-condition-false": 93,
         "left-join-pk": 99,
         "left-join-with-where": 117,
+        "left-join-with-where-2": 128,
         "left-join-with-where-right-table": 148,
         "left-join-row-id": 168,
         "left-join-constant-condition-true": 179,
@@ -229,14 +231,20 @@
         "left-join-self": 208,
         "left-join-self-2": 216,
         "left-join-self-with-where": 224,
+        "left-join-multiple-cond-and": 231,
+        "left-join-multiple-cond-or": 239,
         "left-join-no-join-conditions-but-multiple-where": 247,
         "left-join-order-by-qualified-nullable-sorting-col": 263,
         "left-join-constant-condition-true-2": 270,
         "left-join-constant-condition-false-2": 281,
+        "join-utilizing-both-seekrowid-and-secondary-index": 350,
         "join-using": 360,
         "join-using-2": 388,
         "left-join-backwards-iteration": 418
-      }
+      },
+      "differentOrder": [
+        "join-utilizing-both-seekrowid-and-secondary-index"
+      ]
     },
     "groupby": {
       "queries": 31,
