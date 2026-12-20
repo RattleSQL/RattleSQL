@@ -96,6 +96,9 @@ limit at a checkpoint. The kernel writes a prefix, then fails the next
 write at the boundary with EFBIG. The test reads the actual bytes and
 compares both recovery paths. `make crash-test` runs 14 interrupted journal
 drafts, two activation cases and 24 partial database or restore writes.
+Another 24 cases stop 1, 2,048 or 4,095 bytes into each of four extension
+pages during growth or after a shrink. Both engines must restore the exact
+original file, including the bytes on the previously removed pages.
 
 Originally the writer published 12 bytes at once. A one-byte limit left
 a partial header that SQLite ignored but Rattle rejected. The writer now
@@ -115,9 +118,10 @@ a different call trips or execution proceeds past the fault.
 | --- | ---: | ---: | ---: | ---: |
 | Transfer after fixture setup | 14 | 14 | 11 | 1 |
 | Recovery after database sync | 12 | 12 | 5 | 1 |
+| Truncate and extend during edits and undo | 11 | 11 | 8 | 0 |
 
 On Linux with strace 6.13 and SQLite 3.53.1, the two engines recovered
-identical files in all 44 cases. This includes EIO during the directory
+identical files in all 63 cases. This includes EIO during the directory
 sync **after** unlink. The writer returned an error and the new balances
 were visible. A caller cannot safely infer rollback from a failed commit.
 

@@ -7,6 +7,7 @@ import sqlite3
 import subprocess
 from tempfile import TemporaryDirectory
 
+import batches
 import crash
 
 # Invocation order, path, and (for positioned calls) byte count and offset.
@@ -39,10 +40,34 @@ def describe(line, folder):
     if call in ("pwrite64", "pread64"):
         length, offset = re.search(r", (\d+), (\d+)\)\s+=", line).groups()
         desc += f" {length}@{offset}"
+    if call == "ftruncate":
+        desc += " " + re.search(r">, (\d+)\)", line).group(1)
     if call == "fcntl":
         crash.require("F_SETLK" in line and "l_type=F_WRLCK" in line and
                       "l_start=1073741824, l_len=512" in line, line)
     return desc
+
+
+def attempt(folder, mode, args, sequence, failure):
+    command = ["strace", "-qq", "-s", "0", "-y", "-o", "trace", "-e", f"trace={TRACE}"]
+    if failure:
+        index, error = failure
+        calls = [entry.split()[0] for entry in sequence[:index + 1]]
+        operation = calls[-1]
+        ordinal = calls.count(operation)
+        command.extend(["-e", f"inject={operation}:error={error}:when={ordinal}"])
+    result = subprocess.run([*command, crash.WRITER, mode, *args], cwd=folder, capture_output=True,
+                            input=b"+" * 64, timeout=15)
+    lines = (folder / "trace").read_text().splitlines()
+    observed = [describe(line, folder) for line in lines]
+    expected = sequence[:failure[0] + 1] if failure else sequence
+    crash.require(observed == expected, (mode, failure, observed, expected, result.stderr))
+    if failure:
+        crash.require(result.returncode == 1 and b"transaction:" in result.stderr, result)
+        crash.require(f"= -1 {error} " in lines[-1] and "(INJECTED)" in lines[-1], lines[-1])
+    else:
+        crash.require(result.returncode == 0 and not result.stderr, result)
+    return result
 
 
 def trace(mode, sequence, failure=None):
@@ -50,29 +75,59 @@ def trace(mode, sequence, failure=None):
         folder = Path(scratch).resolve()
         if mode == "recover":
             crash.stop_at(folder, "synced")
-        command = ["strace", "-qq", "-s", "0", "-y", "-o", "trace", "-e", f"trace={TRACE}"]
-        if failure:
-            index, error = failure
-            calls = [entry.split()[0] for entry in sequence[:index + 1]]
-            operation = calls[-1]
-            ordinal = calls.count(operation)
-            command.extend(["-e", f"inject={operation}:error={error}:when={ordinal}"])
-        result = subprocess.run([*command, crash.WRITER, mode], cwd=folder, capture_output=True,
-                                input=b"+" * 32, timeout=15)
-        lines = (folder / "trace").read_text().splitlines()
-        observed = [describe(line, folder) for line in lines]
-        expected = sequence[:failure[0] + 1] if failure else sequence
-        crash.require(observed == expected, (mode, failure, observed, expected, result.stderr))
+        result = attempt(folder, mode, [], sequence, failure)
         committed = mode == "transfer" and (not failure or failure[0] == len(sequence) - 1)
-        if failure:
-            crash.require(result.returncode == 1 and b"transaction:" in result.stderr, result)
-            crash.require(f"= -1 {error} " in lines[-1] and "(INJECTED)" in lines[-1], lines[-1])
-            if committed:
-                crash.require(b"outcome uncertain" in result.stderr, result.stderr)
-        else:
-            crash.require(result.returncode == 0 and not result.stderr, result)
+        if failure and committed:
+            crash.require(b"outcome uncertain" in result.stderr, result.stderr)
         balances = crash.compare_recovery(folder)
         crash.require(balances == (crash.NEW if committed else crash.OLD), (mode, failure, balances))
+
+
+def resize_calls(grow):
+    # Exercise both a rollback after extending and a rollback after
+    # shrinking. The latter has two distinct ftruncate calls.
+    old, new = (3, 7) if grow else (7, 3)
+    log = 4096 + 4104 * old
+    def pages(n):
+        return [f"pwrite64 db 4096@{i * 4096}" for i in range(n)]
+    return [
+        "openat dir", "openat db", f"pwrite64 db {old * 4096}@0", "fsync db", "fsync dir",
+        "fcntl db", f"pread64 db {old * 4096}@0", "openat journal",
+        f"pwrite64 journal {log - 1}@1", "fsync journal", "pwrite64 journal 1@0",
+        "fsync journal", "fsync dir", *pages(new),
+        *([] if grow else [f"ftruncate db {new * 4096}"]),
+        "fsync db", f"pread64 db {new * 4096}@0", "openat journal", f"pread64 journal {log}@0",
+        *pages(old), f"ftruncate db {old * 4096}", *FINISH,
+    ]
+
+
+def resize_faults():
+    counts = Counter()
+    sites = 0
+    for grow in (True, False):
+        rows, edits = batches.resize(grow)
+        args = batches.encode(rows, edits)
+        calls = resize_calls(grow)
+        with TemporaryDirectory(prefix="rattlesql-resize-") as tmp:
+            root = Path(tmp).resolve()
+            attempt(root, "rollback", args, calls, None)
+            original = batches.compare(root, sorted(rows))
+            for i, call in enumerate(calls):
+                if call.startswith("ftruncate "):
+                    errors = ["EIO"]
+                elif call.startswith("pwrite64 db 4096@") and int(call.split("@")[1]) >= 12288:
+                    errors = ["EIO", "ENOSPC"]
+                else:
+                    continue
+                sites += 1
+                for error in errors:
+                    folder = root / f"{i}-{error}"
+                    folder.mkdir()
+                    attempt(folder, "rollback", args, calls, (i, error))
+                    crash.require((folder / "transfer.db-journal").exists(), "lost journal")
+                    crash.require(batches.restored(folder, args, rows) == original, "resize drift")
+                    counts[error] += 1
+    print(f"resize    {sites:2} calls   " + "   ".join(f"{name} × {n}" for name, n in counts.items()))
 
 
 def main():
@@ -95,6 +150,7 @@ def main():
                 counts[error] += 1
         print(f"{mode:8}  {len(sequence) - start:2} calls   " +
               "   ".join(f"{name} × {n}" for name, n in counts.items()))
+    resize_faults()
     print("Both engines recovered identical files. A failed directory sync after commit kept the new balances.")
 
 

@@ -78,3 +78,21 @@ def interrupt(folder, mode, args, steps, stop):
                 return
             crash.resume(p)
     raise AssertionError(stop)
+
+
+def resize(grow):
+    extra = (-999, 123, "z" * 18000)
+    if grow:
+        return START, [("insert", *extra)]
+    return START + [extra], [("delete", extra[0])]
+
+
+def restored(folder, args, rows):
+    """Check the two independent reopens, including all index and overflow bytes."""
+    expected = sorted(rows)
+    peer = crash.fork(folder, "sqlite")
+    complete(folder, "recover", args)
+    crash.require(not (folder / "transfer.db-journal").exists(), "journal left over")
+    original = compare(folder, expected)
+    crash.require(compare(peer, expected) == original, "recovery paths disagree")
+    return original

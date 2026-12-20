@@ -14,15 +14,15 @@ disposable files until locking, atomicity, durability and recovery have independ
 [The transfer demo](docs/transactions.md) kills a Rattle process at 12 points. SQLite rolls back the journal.
 Run `make crash-demo`, `make crash-test` or `make crash-verify`. The harness creates its own disposable files.
 [The replay](https://rattlesql.dev/#crash) uses measured results checked by the crash suite.
-Rattle recovery matches SQLite on the fixture, including 24 kills during rollback. 40 short-write cases pass.
-`make fault-test` checks the actual syscall sequence and 44 Linux error injections with strace.
+Rattle recovery matches SQLite on the fixture, including 24 kills during rollback. 64 short-write cases pass.
+`make fault-test` checks the actual syscall sequence and 63 Linux error injections with strace.
 `make power-test` checks 80 modeled cases at 20 boundaries. See [assumptions](docs/transactions.md#power-loss-model).
 [Indexed batches](docs/transactions.md#indexed-batches) cover updates, deletes, constraints, growth and shrink.
 `make reverse-demo` kills SQLite between cache flushes. Rattle restores the [journal](docs/transactions.md).
 [Existing-file checks](transactions/test_existing.py) require exact locked images. Refuse stale plans and rollover.
 `make sequence-test` compares 1,024 batches on one file. Both engines agree after 512 interruptions.
-**Next action.** Extend transactions/faults.py to fail file resizes and exercise partial extension
-in transactions/test_short.py. Check both recovery paths with `make fault-test crash-verify`.
+**Next action.** Check the page selection rule in wire/src/lib.rt and call it from transactions/src/changes.rt.
+Mutate the shrink case. Show what SQLite recovers when removed pages were never saved.
 
 ## Start from zero
 
