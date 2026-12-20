@@ -3,6 +3,8 @@
 [Reader](reader.yml) owns engine checks. [Pages](pages.yml) publishes site/ to rattlesql.dev.
 Keep the workflows independent. Never grant deployment permissions to reader code.
 
+- Match the Pages artifact name to the run attempt in both upload and deploy. A retry can see
+  multiple artifacts for the same run ID. Check the deployed bytes with `python3 tools/webcheck.py --live`.
 - This public repository uses SHA-256 Git objects. Fetch the exact event commit, including PR merge commits.
   Keep the reader job unprivileged and make CI commands reproducible through [the Makefile](../../Makefile).
 - Push and PR runs exercise the fast binary, all index plans, fresh writer, crash tests and power model.
