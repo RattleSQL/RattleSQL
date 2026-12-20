@@ -151,3 +151,7 @@ bindings-node-corpus: bindings build .local/transactions
 .PHONY: bindings-bench
 bindings-bench: bindings-node
 	PYTHONPATH=bindings python3 tools/driver_bench.py
+
+.PHONY: bindings-upgrade
+bindings-upgrade: bindings-wheel bindings-node
+	python3 tools/binding_upgrade.py

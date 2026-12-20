@@ -12,7 +12,7 @@ tests a private package in a temporary directory before staging it locally.
 In a separate application directory, install the resulting archive.
 
 ```sh
-npm install --offline --ignore-scripts /path/to/RattleSQL/.local/node/rattlesql-0.0.0-dev.0.tgz
+npm install --offline --ignore-scripts /path/to/RattleSQL/.local/node/rattlesql-0.0.0-dev.1.tgz
 ```
 
 For example, use the Chinook database from `make corpus`.
@@ -88,6 +88,10 @@ TypeScript consumer test. The declarations were checked with TypeScript 5.9.3.
 Run `make bindings-node-corpus` to compare the installed package against
 SQLite on all 91 queries over Chinook, OurAirports and the edge cases.
 This command also tests stopping at the first row on both sources.
+
+After upgrading a local archive, restart the process to load the new
+native module. The previous integer-only package also passed read tests
+with this version of the shared library.
 
 The C adapter and Node module are unproved. This is a development build
 with no stable API or registry release.

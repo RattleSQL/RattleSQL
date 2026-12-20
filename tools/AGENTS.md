@@ -34,6 +34,9 @@
 - `node_package.py` verifies the header archive before reading it, even from cache. Install the
   local package offline and without lifecycle scripts. Stage only after the external consumer passes.
   Run `make bindings-node` with RATTLESQL_TSC set for the additional type checks.
+- `binding_upgrade.py` checks the last integer-only packages against the new library before installation.
+  Keep old package versions fixed to the tested Git revision. After a version change test both drivers
+  in new processes with `make bindings-upgrade`. Update the install examples in both package guides.
 - `driver_bench.py` and [the Node harness](../bindings/node/bench.js) measure complete API calls.
   Validate rows first. Keep streaming counts separate from collection and compare the two Node
   collection paths on identical outputs. Run `make bindings-bench`.

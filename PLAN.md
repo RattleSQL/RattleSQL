@@ -14,9 +14,11 @@ disposable files until locking, atomicity, durability and recovery have independ
 The C API accepts paths and complete byte images. Column names arrive before scanning, even for empty results.
 - [Python cursors](bindings/README.md#python-cursors) buffer one result. Use `visit` for streaming.
   `make bindings-test bindings-wheel` checks callbacks, cleanup, 12 crash outcomes and an isolated install.
-  The local wheel passed on CPython 3.10–3.14. Upgrades and registry distribution remain untested.
+  The local wheel passed on CPython 3.10–3.14. No registry release.
 - [Node.js and TypeScript](bindings/node/README.md) use synchronous callbacks. Keep V8 on the Node thread.
   `make bindings-node` tests a local npm install, the same SQLite fixture and the 12 transfer stops.
+- [Local upgrades](bindings/README.md#local-upgrades) test the last integer-only drivers against the new
+  shared library, then the current packages in fresh processes. Set `RATTLESQL_PREVIOUS` to reuse old builds.
 - `make bindings-corpus bindings-node-corpus` compares [91 queries](docs/corpus.md) with SQLite.
   [73 binding cases](bindings/fixture.py) also compare integer, text, BLOB and NULL parameters on both sources.
   Binary equality scans tables. Keep non-binary comparisons and unsupported coercions explicit.
@@ -31,9 +33,9 @@ Keep `make crash-counterexample fault-test power-test` working when touching sha
 [Driver measurements](docs/measurements.md#streaming-through-the-drivers) compare batched queries with callbacks.
 Streaming remains row-by-row so cancellation can stop before reading the next page.
 
-**Next action.** Exercise offline upgrades of the two local packages from the last integer-only
-driver revision. Use isolated installs and fresh processes. Compare C compatibility and typed reads.
-Check `make bindings-wheel bindings-node` before changing any distribution claims.
+**Next action.** Seek a covering index for exact bound text and BLOBs under BINARY collation.
+Compare mixed storage classes, prefixes and overflow keys across interior pages in `src/index.rt`.
+Use `make verify indexes bindings-test bindings-node` and measure a forced scan against an automatic seek.
 
 ## Start from zero
 

@@ -31,7 +31,7 @@ The Linux wheel tag alone cannot check the CPU or glibc version.
 
 ```sh
 python3 -m venv .local/demo-env
-.local/demo-env/bin/python -m pip install --no-index .local/wheels/rattlesql-0.0.dev0-*.whl
+.local/demo-env/bin/python -m pip install --no-index .local/wheels/rattlesql-0.0.dev1-*.whl
 .local/demo-env/bin/python -c 'import rattlesql; print(rattlesql.__file__)'
 ```
 
@@ -40,8 +40,32 @@ the checkout. It reads a file and an image, cancels a query and checks the
 library path and loaded modules before uninstalling. The same wheel passed
 on CPython 3.10 through 3.14. Set `RATTLESQL_PYTHON` to an absolute path
 to test another interpreter. The wheel includes the C header, shared
-library, Python module and license notices. The development version is
-fixed. Use a new environment for a newer build.
+library, Python module and license notices.
+
+## Local upgrades
+
+To repeat the [upgrade test](../tools/binding_upgrade.py), build the last
+[integer-only packages](https://github.com/RattleSQL/RattleSQL/commit/585941e)
+in a separate directory. Use a checkout with that revision in its history.
+The builds need the toolchain and pinned dependencies. Installation is offline.
+
+```sh
+base=$(mktemp -d)
+git archive 585941e97ca931dc72942722daccd796ae4f435ae1e779fa3b39321f245aada9 | tar -x -C "$base"
+make -C "$base" bindings-wheel bindings-node
+RATTLESQL_PREVIOUS="$base/.local" make bindings-upgrade
+```
+
+Only supply packages you trust. The test installs both previous packages
+in a temporary directory. It runs the old Python module and compiled Node
+bridge against both versions of the shared library, then upgrades the
+packages in place, queries text, BLOB and NULL values, and removes them.
+Each step starts a fresh process. Restart your application after upgrading.
+
+This checks one local upgrade from Python package `0.0.dev0` to `0.0.dev1`
+and Node package `0.0.0-dev.0` to `0.0.0-dev.1`. No registry is involved.
+The checks passed on CPython 3.10–3.14 and Node 22.14 and 24.22 on Linux x86-64.
+Compatibility beyond these reads remains untested.
 
 ## Python cursors
 

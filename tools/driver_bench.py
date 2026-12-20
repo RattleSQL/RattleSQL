@@ -54,7 +54,8 @@ def main():
     with tempfile.TemporaryDirectory() as tmp:
         app = Path(tmp)
         (app / "package.json").write_text('{"private":true}')
-        archive = root / ".local/node/rattlesql-0.0.0-dev.0.tgz"
+        version = json.loads((root / "bindings/node/package.json").read_text())["version"]
+        archive = root / f".local/node/rattlesql-{version}.tgz"
         subprocess.run(["npm", "install", "--offline", "--ignore-scripts", "--no-fund", "--no-audit",
                         "--silent", archive], cwd=app, check=True, timeout=60)
         shutil.copyfile(root / "bindings/node/bench.js", app / "bench.js")
