@@ -66,7 +66,7 @@ fn direction(first: &Row, second: &Row, keys: &[(usize, bool)], real: &[bool]) -
     0
 }
 
-fn arrange(rows: &[Row], order: &mut [usize], keys: &[(usize, bool)], real: &[bool]) {
+pub(crate) fn arrange(rows: &[Row], order: &mut [usize], keys: &[(usize, bool)], real: &[bool]) {
     order.sort_unstable_by(|a, b| {
         let side = direction(&rows[*a], &rows[*b], keys, real);
         if side < 0 { Ordering::Less } else if side > 0 { Ordering::Greater }

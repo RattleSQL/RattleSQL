@@ -5,7 +5,7 @@ use crate::filter::{MAX_TERMS, Step, Test};
 use crate::record::{Cell, Row, Value};
 use crate::tree::{Access, Bounds};
 use crate::sort::Order;
-use crate::group::{Groups, Kind};
+use crate::group::{Groups, Kind, Separator};
 use crate::schema::{Table, columns};
 use crate::token::Tokens;
 
@@ -488,12 +488,54 @@ pub struct Item {
     pub field: Reference,
     pub label: Option<String>,
     pub expression: String,
+    separator: Option<Reference>,
+    order: Vec<(Reference, bool)>,
 }
 
-pub fn item(t: &mut Tokens<'_>) -> Check<Item> {
+// Resolve secondary aggregate inputs against the source columns, not
+// result aliases. Convert to physical slots only after validating names.
+fn aggregate_slot(name: Reference, table: &Table, scope: &Scope, ordering: bool) -> Check<usize> {
+    validate_owner(&name, scope)?;
+    let slot = scope.slot(table, &name.owner, &name.column.ok_or("expected column")?)?;
+    if slot == table.cols.len() { return Ok(slot); }
+    let col = &table.cols[slot];
+    if ordering && !col.binary { return Err("aggregate ordering requires BINARY collation"); }
+    if !ordering && col.real { return Err("REAL separators are unsupported"); }
+    Ok(col.stored)
+}
+
+impl Item {
+    fn bind(mut self, table: &Table, scope: &Scope) -> Check<Self> {
+        if let Kind::Concat(_, sep, keys) = &mut self.kind {
+            if let Some(field) = self.separator.take() {
+                *sep = Separator::Column(aggregate_slot(field, table, scope, false)?);
+            }
+            for (name, desc) in std::mem::take(&mut self.order) {
+                keys.push((aggregate_slot(name, table, scope, true)?, desc));
+            }
+        }
+        Ok(self)
+    }
+}
+
+// Fold only quoted strings and NULL connected by SQLite's || operator.
+fn separator_literal(t: &mut Tokens<'_>) -> Check<String> {
+    let mut out = String::new();
+    let mut null = false;
+    loop {
+        if t.eat("null") { null = true; } else { out.push_str(&t.literal()?); }
+        let Some(rest) = t.rest.trim_start().strip_prefix("||") else { break; };
+        t.rest = rest;
+    }
+    Ok(if null { String::new() } else { out })
+}
+
+fn item(t: &mut Tokens<'_>) -> Check<Item> {
     let saved = t.rest;
+    let mut separator = None;
+    let mut order = Vec::new();
     let string_agg = t.eat("string_agg");
-    let mut kind = if string_agg || t.eat("group_concat") { Kind::Concat(false, ",".to_string()) }
+    let mut kind = if string_agg || t.eat("group_concat") { Kind::Concat(false, Separator::Literal(",".to_string()), Vec::new()) }
         else if t.eat("count") { Kind::Count(false) }
         else if t.eat("sum") { Kind::Sum(false) }
         else if t.eat("avg") { Kind::Avg(false) }
@@ -507,7 +549,7 @@ pub fn item(t: &mut Tokens<'_>) -> Check<Item> {
                 Kind::Count(_) => Kind::Count(true),
                 Kind::Sum(_) => Kind::Sum(true),
                 Kind::Avg(_) => Kind::Avg(true),
-                Kind::Concat(_, separator) => Kind::Concat(true, separator),
+                Kind::Concat(_, sep, keys) => Kind::Concat(true, sep, keys),
                 other => other,
             };
         }
@@ -518,11 +560,28 @@ pub fn item(t: &mut Tokens<'_>) -> Check<Item> {
             if t.eat("null") || t.eat("distinct") { return Err("unsupported aggregate operand"); }
             reference(t, false)?
         };
-        if let Kind::Concat(distinct, separator) = &mut kind {
+        if let Kind::Concat(distinct, sep, _) = &mut kind {
             if t.eat(",") {
                 if *distinct { return Err("DISTINCT requires one aggregate argument"); }
-                *separator = if t.eat("null") { String::new() } else { t.literal()? };
+                let mut probe = Tokens { rest: t.rest };
+                if t.rest.trim_start().starts_with('\'') || probe.eat("null") {
+                    *sep = Separator::Literal(separator_literal(t)?);
+                } else {
+                    separator = Some(reference(t, false)?);
+                }
             } else if string_agg { return Err("STRING_AGG requires a separator"); }
+            if t.eat("order") {
+                t.expect("by")?;
+                loop {
+                    if order.len() == 8 { return Err("at most eight aggregate ordering terms"); }
+                    if t.eat("null") { return Err("expected aggregate ordering column"); }
+                    let name = reference(t, false)?;
+                    let desc = t.eat("desc");
+                    if !desc { t.eat("asc"); }
+                    order.push((name, desc));
+                    if !t.eat(",") { break; }
+                }
+            }
         }
         t.expect(")")?;
         source
@@ -533,7 +592,7 @@ pub fn item(t: &mut Tokens<'_>) -> Check<Item> {
     };
     let expression = saved[..saved.len() - t.rest.len()].trim_start().to_string();
     let label = if field.column.is_none() && matches!(kind, Kind::Key) { None } else { alias(t, false)? };
-    Ok(Item { kind, field, label, expression })
+    Ok(Item { kind, field, label, expression, separator, order })
 }
 
 // Parse scalar calls only in a SELECT list. Grouping and sorting still
@@ -572,7 +631,8 @@ pub fn projection(t: &mut Tokens<'_>) -> Check<(Item, Option<Calculation>)> {
     t.expect(")")?;
     let field = field.ok_or("expected one column in function")?;
     let expression = saved[..saved.len()-t.rest.len()].trim_start().to_string();
-    Ok((Item { kind: Kind::Key, field, label: alias(t, false)?, expression }, Some(calc)))
+    Ok((Item { kind: Kind::Key, field, label: alias(t, false)?, expression,
+               separator: None, order: Vec::new() }, Some(calc)))
 }
 
 fn ordinal(t: &mut Tokens<'_>, width: usize) -> Check<Option<usize>> {
@@ -592,7 +652,7 @@ fn group_field(t: &mut Tokens<'_>, table: &Table, visible: &Scope, names: &[Stri
     if !having {
         if let Some(i) = ordinal(t, names.len())? { return Ok(i); }
     }
-    let Item { field, label, kind, .. } = item(t)?;
+    let Item { field, label, kind, .. } = item(t)?.bind(table, visible)?;
     if label.is_some() { return Err("unexpected group expression alias"); }
     validate_owner(&field, visible)?;
     if having && !matches!(kind, Kind::All | Kind::Count(_) | Kind::Sum(_) | Kind::Avg(_)) {
@@ -845,7 +905,8 @@ pub fn parse(schema: &[Row], query: &str, params: &[Cell<'_>], derived: bool) ->
     let mut kinds = Vec::new();
     let mut aggregates = false;
     let mut calculations = Vec::new();
-    for (Item { kind, field, label, expression }, calc) in projected {
+    for (output, calc) in projected {
+        let Item { kind, field, label, expression, .. } = output.bind(&table, visible)?;
         validate_owner(&field, visible)?;
         if !matches!(kind, Kind::Key) {
             aggregates = true;
@@ -915,10 +976,18 @@ pub fn parse(schema: &[Row], query: &str, params: &[Cell<'_>], derived: bool) ->
         }
     }
     let mut by = Vec::new();
-    if t.eat("group") {
+    let explicit = t.eat("group");
+    if explicit {
         t.expect("by")?;
+        let mut terms = 0;
         loop {
-            if by.len() >= 8 { return Err(PrepareError::Sql("at most eight group keys")); }
+            terms += 1;
+            if terms > 8 { return Err(PrepareError::Sql("at most eight group keys")); }
+            if t.rest.trim_start().starts_with('\'') {
+                t.literal()?;
+                if !t.eat(",") { break; }
+                continue;
+            }
             let key = if let Some(i) = ordinal(&mut t, slots.len())? {
                 if !matches!(kinds[i], Kind::Key) { return Err(PrepareError::Sql("cannot group by aggregate")); }
                 slots[i]
@@ -929,19 +998,19 @@ pub fn parse(schema: &[Row], query: &str, params: &[Cell<'_>], derived: bool) ->
             if !t.eat(",") { break; }
         }
     }
-    if !calculations.is_empty() && (distinct || aggregates || !by.is_empty()) {
+    if !calculations.is_empty() && (distinct || aggregates || explicit) {
         return Err(PrepareError::Sql("computed columns require an ungrouped SELECT without DISTINCT"));
     }
     let outputs = slots.len();
     let having = if t.eat("having") {
-        if by.is_empty() && !aggregates { return Err(PrepareError::Sql("HAVING requires grouping or aggregation")); }
+        if !explicit && !aggregates { return Err(PrepareError::Sql("HAVING requires grouping or aggregation")); }
         let key = group_field(&mut t, &table, visible, &column_names, &mut slots, &mut kinds, true)?;
         let op = t.next()?;
         let n = integer(&mut t, params, &mut next)?;
         Some((key, integer_test(op, n)?))
     } else { None };
-    let count = having.is_none() && by.is_empty() && kinds.len() == 1 && matches!(kinds[0], Kind::All);
-    let grouped = !by.is_empty() || (aggregates && !count);
+    let count = having.is_none() && !explicit && kinds.len() == 1 && matches!(kinds[0], Kind::All);
+    let grouped = explicit || (aggregates && !count);
     bounds.count_only = count;
     if count { slots.clear(); }
     let mut keys = Vec::new();
@@ -1001,7 +1070,7 @@ pub fn parse(schema: &[Row], query: &str, params: &[Cell<'_>], derived: bool) ->
                 if matches!(kinds[i], Kind::Min | Kind::Max) && !col.binary {
                     return Err(PrepareError::Sql("MIN and MAX require BINARY collation"));
                 }
-                if matches!(kinds[i], Kind::Concat(_, _)) && col.real {
+                if matches!(kinds[i], Kind::Concat(_, _, _)) && col.real {
                     return Err(PrepareError::Sql("GROUP_CONCAT does not format REAL columns"));
                 }
                 if kinds[i].distinct() && !col.binary {
@@ -1029,6 +1098,16 @@ pub fn parse(schema: &[Row], query: &str, params: &[Cell<'_>], derived: bool) ->
         for &(slot, _) in &by {
             if slot < cols.len() { bounds.selected[slot] = true; }
         }
+        for kind in &kinds {
+            if let Kind::Concat(_, sep, keys) = kind {
+                if let Separator::Column(slot) = sep {
+                    if *slot < cols.len() { bounds.selected[*slot] = true; }
+                }
+                for &(slot, _) in keys {
+                    if slot < cols.len() { bounds.selected[slot] = true; }
+                }
+            }
+        }
         // SQLite 3.53.1 copies the direction into the grouping sort
         // when both lists have one term. This affects aggregate ties.
         if by.len() == 1 && keys.len() == 1 { by[0].1 = keys[0].1; }
@@ -1036,7 +1115,7 @@ pub fn parse(schema: &[Row], query: &str, params: &[Cell<'_>], derived: bool) ->
         bounds.offset = 0;
         bounds.desc = false;
         if bounds.limit != 0 { bounds.limit = usize::MAX; }
-        let groups = Some(Groups { by, kinds, order, having });
+        let groups = Some(Groups { explicit, by, kinds, order, having });
         return Ok(Plan { constants: None, membership, calculations, root, bounds, slots, real, column_names, join, sort: None, groups });
     }
 

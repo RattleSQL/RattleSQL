@@ -4,9 +4,9 @@
 The [corpus](corpus.md) exercises seven supported patterns on 13 tables. Here the SQL varies
 and the data stays fixed. Neither test estimates how many applications will run.
 
-On the [development branch](https://rattlesql.dev/coverage.html) 238 of 358 statements
-match SQLite 3.53.1. Of those, 236 match in order and two return the same rows in
-a different order. The other 120 are refused. The sample includes constant expressions.
+On the [development branch](https://rattlesql.dev/coverage.html) 244 of 358 statements
+match SQLite 3.53.1. Of those, 242 match in order and two return the same rows in
+a different order. The other 114 are refused. The sample includes constant expressions.
 The reader matches 93 of 103 WHERE cases, 22 of 47 joins and 17 of 46 subqueries.
 The [subqueries](cli.md#reading-a-query-result-on-main) include counting distinct ages and
 applying `upper` to a label built by `concat` in a common table expression.
@@ -82,6 +82,19 @@ run `make catalogue` first, then run
 bazel-bin/rattlesql .local/corpus/Chinook_Sqlite.sqlite --stats \
   'SELECT ArtistId, Name FROM Artist WHERE Name LIKE ? ORDER BY Name, ArtistId LIMIT ? OFFSET ?' text:A% 8 0
 ```
+
+### Ordered track lists
+
+On SQLite 3.44 or newer, `make catalogue` also checks three [ordered lists](../tools/catalogue.py)
+through the same CLI, Python and installed Node package. These are separate from the 16 original
+requests. Each list has a deterministic order inside the aggregate. SQLite 3.53.1 and all three
+readers agreed on these results on Chinook.
+
+| Request | Rows returned | Data pages visited | Records decoded |
+| --- | ---: | ---: | ---: |
+| Track names on album 1 by TrackId | 1 | 58 | 3,503 |
+| All tracks on the same album as track 1 | 1 | 60 | 3,504 |
+| Album titles for the first ten artist IDs | 10 | 6 | 357 |
 
 ## Issue tracking and airport searches
 

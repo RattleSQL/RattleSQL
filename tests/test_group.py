@@ -59,11 +59,58 @@ class GroupTests(DatabaseCase):
                      "SELECT group_concat(s) FROM t GROUP BY k HAVING count(*)>1 ORDER BY k")
         if sqlite3.sqlite_version_info >= (3, 44):
             self.compare("SELECT string_agg(s,'::') FROM t GROUP BY k ORDER BY k")
-        for bad in ("group_concat(DISTINCT s,',')", "group_concat(r)", "group_concat(s,id)",
-                    "group_concat(s ORDER BY id)", "string_agg(s)", "group_concat(*)"):
+        for bad in ("group_concat(DISTINCT s,',')", "group_concat(r)", "group_concat(s,unknown)",
+                    "group_concat(s ORDER BY missing)", "string_agg(s)", "group_concat(*)"):
             self.cli("SELECT " + bad + " FROM t", error=True)
         self.create("CREATE TABLE t(v); INSERT INTO t VALUES(X'00FF');")
         self.cli("SELECT group_concat(v) FROM t", error=True)
+
+    def test_input_order(self):
+        if sqlite3.sqlite_version_info < (3, 44):
+            self.skipTest("aggregate ORDER BY needs SQLite 3.44")
+        self.create("""CREATE TABLE t(id INTEGER PRIMARY KEY, g INTEGER, v TEXT, k INTEGER, sep TEXT);
+                       INSERT INTO t VALUES(1,1,'a',3,';'),(2,1,'b',2,'/'),(3,1,'a',1,':'),
+                       (4,2,'y',NULL,'|'),(5,1,'c',4,'-'),(6,1,'b',5,NULL),(7,2,'',2,','),
+                       (8,2,NULL,1,'#'),(9,2,'雪',2,'!'),(10,3,NULL,0,NULL);""")
+        self.compare("SELECT group_concat(v ORDER BY k,g),group_concat(v ORDER BY k DESC,g DESC),count(*) FROM t",
+                     "SELECT g,group_concat(v,sep ORDER BY k,id),string_agg(v,id ORDER BY k DESC,id) "
+                     "FROM t GROUP BY g ORDER BY g DESC",
+                     "SELECT g,group_concat(DISTINCT v ORDER BY k),group_concat(DISTINCT v ORDER BY k DESC) "
+                     "FROM t GROUP BY g ORDER BY g",
+                     "SELECT group_concat(v,'|' ORDER BY id DESC),group_concat(v, NULL ORDER BY k) FROM t",
+                     "SELECT g, group_concat(v ORDER BY k DESC) AS result FROM t GROUP BY g "
+                     "ORDER BY group_concat(v ORDER BY k),g LIMIT 2 OFFSET 1",
+                     "SELECT group_concat(v ORDER BY k) FROM t WHERE id<0",
+                     "SELECT x.g,group_concat(y.v,x.sep ORDER BY x.id DESC,y.id) "
+                     "FROM t x LEFT JOIN t y USING(g) GROUP BY x.g ORDER BY x.g",
+                     "SELECT group_concat(v ORDER BY t.rowid DESC) FROM t")
+        self.create("""CREATE TABLE t(g TEXT,v TEXT,k REAL,sep TEXT,id INTEGER PRIMARY KEY) WITHOUT ROWID;
+                       INSERT INTO t VALUES('a','x',1,'*',9),('a','y',2,'?',7),('b','z',1,NULL,1);""")
+        self.compare("SELECT g,group_concat(v,sep ORDER BY k,id) FROM t GROUP BY g ORDER BY g")
+        self.create("""CREATE TABLE t(id INTEGER PRIMARY KEY,s TEXT,k TEXT COLLATE NOCASE,r REAL);
+                       INSERT INTO t VALUES(1,'x','X',2.5);""")
+        for expr in ("group_concat(s ORDER BY k)", "group_concat(s ORDER BY 1)", "group_concat(s ORDER BY q.id)",
+                     "group_concat(s ORDER BY id NULLS LAST)", "group_concat(s,r)", "group_concat(s,unknown)",
+                     "group_concat(DISTINCT s,id ORDER BY id)", "group_concat(s ORDER BY " + "id,"*8 + "id)"):
+            self.cli("SELECT " + expr + " FROM t", error=True)
+
+    def test_separator_columns(self):
+        self.create("CREATE TABLE t(v TEXT,k INTEGER,sep TEXT);", rows=[
+            ("a", 2, "b"), (None, 3, "/"), ("雪", -8, None), ("", 0, "o\0k"), ("p", 10, "☽")])
+        self.compare("SELECT group_concat(v,sep),group_concat(v,k),group_concat(v,rowid) FROM t",
+                     "SELECT group_concat(v,';' || '|'),group_concat(v,''||NULL) FROM t",
+                     "SELECT group_concat(v,sep) FROM t GROUP BY k ORDER BY k")
+        for sep in ("'x' | '|'", "'x' | | 'y'", "v || 'a'", "1 || 3"):
+            self.cli(f"SELECT group_concat(v, {sep}) FROM t", error=True)
+
+    def test_constant_groups(self):
+        self.create("CREATE TABLE t(k INTEGER, v TEXT); INSERT INTO t VALUES(2,'a'),(1,'b'),(2,'c');")
+        self.compare("SELECT count(*) FROM t GROUP BY 'one'",
+                     "SELECT group_concat(v,k) FROM t GROUP BY '1'",
+                     "SELECT count(*) FROM t WHERE k<0 GROUP BY 'one'",
+                     "SELECT group_concat(v) FROM t WHERE k>3 GROUP BY 'all'",
+                     "SELECT count(*), k FROM t GROUP BY 'x',k ORDER BY k")
+        self.cli("SELECT v FROM t GROUP BY 'one'", error=True)
 
     def test_group_concat_limit(self):
         self.create("""CREATE TABLE t(s TEXT);

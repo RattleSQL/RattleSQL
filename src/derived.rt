@@ -74,7 +74,7 @@ fn bind(items: Vec<(Item, Option<Calculation>)>, source: Option<String>, inner: 
     let mut calculations = Vec::new();
     let mut count = false;
     let width = items.len();
-    for (Item { kind, field, label, expression }, calc) in items {
+    for (Item { kind, field, label, expression, .. }, calc) in items {
         if let Some(owner) = field.owner {
             let Some(alias) = &source else { return Err("unknown subquery qualifier"); };
             if !owner.eq_ignore_ascii_case(alias) { return Err("unknown subquery qualifier"); }

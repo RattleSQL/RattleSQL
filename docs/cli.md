@@ -298,17 +298,24 @@ can remove duplicates independently within its group. The same comparison
 rules apply as for SELECT DISTINCT.
 
 ```sql
-SELECT AlbumId, group_concat(Name, ' • ') AS tracks
+SELECT AlbumId, group_concat(Name, ' • ' ORDER BY TrackId) AS tracks
 FROM Track GROUP BY AlbumId ORDER BY AlbumId LIMIT 3;
 ```
 
 `group_concat` joins text and integer values, skipping NULLs and keeping
-empty strings. The default separator is a comma. A quoted string sets a
-custom separator and NULL joins without one. `string_agg` requires the
-second argument. Use `group_concat(DISTINCT Name)` for unique names with
-the default separator. Input order is unspecified. Outer ORDER BY sorts
-albums, leaving the list within each album in scan order. REAL values,
-BLOBs and ORDER BY inside the aggregate are unsupported.
+empty strings. The inner ORDER BY sets the track order within each album.
+The outer ORDER BY sorts the albums. Use up to eight BINARY source columns
+inside each aggregate. Include a unique tie breaker when order matters.
+
+The default separator is a comma. Use a quoted string, a column or NULL
+for no separator. With a column, each value after the first supplies the
+separator that comes before it. Literal strings can be joined with `||`.
+`string_agg` requires a separator. REAL and BLOB values are unsupported.
+
+`group_concat(DISTINCT Name ORDER BY TrackId)` keeps the first occurrence
+of each name and orders those rows by TrackId. DISTINCT requires the
+default separator. A constant string in GROUP BY puts all input rows
+in one group. On empty input that query returns no rows.
 
 Grouped queries and aggregates other than a lone `count(*)` or `count(1)`
 use the sort limits above for input and output separately, with up to 64

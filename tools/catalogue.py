@@ -77,6 +77,18 @@ def measure(app, env, node, db, path, image, sql, params):
     return answer, work(path, sql, params, db)
 
 
+# Additional examples on the same snapshot. Keep the original 16 fixed.
+TRACKLISTS = [
+    ("album tracks", "SELECT AlbumId, group_concat(Name, ' • ' ORDER BY TrackId) AS tracks "
+     "FROM Track WHERE AlbumId=? GROUP BY AlbumId", [1]),
+    ("same album", "SELECT a.Name, group_concat(b.Name, ' • ' ORDER BY b.TrackId) AS tracks "
+     "FROM Track a JOIN Track b USING(AlbumId) WHERE a.TrackId=? GROUP BY a.Name", [1]),
+    ("artist albums", "SELECT r.Name, string_agg(a.Title, ' • ' ORDER BY a.Title, a.AlbumId) AS albums "
+     "FROM Artist r LEFT JOIN Album a USING(ArtistId) WHERE r.ArtistId<=? "
+     "GROUP BY r.ArtistId, r.Name ORDER BY r.ArtistId", [10]),
+]
+
+
 def run(app, env):
     path = corpus.chinook()
     before = corpus.fingerprint(path)
@@ -108,6 +120,14 @@ def run(app, env):
                 if request.get("work") != actual:
                     changes[name] = actual
             print(f"{'match' if ok else 'refused':8} {name}{detail}", flush=True)
+        if sqlite3.sqlite_version_info >= (3, 44):
+            for name, sql, params in TRACKLISTS:
+                answer, actual = measure(app, env, node, db, path, image, sql, params)
+                if not answer or not answer["rows"]:
+                    raise ValueError(f"missing track list for {name}")
+                print(f"track lists · {name} · {actual}", flush=True)
+        else:
+            print("Skipping additional track lists. Ordered aggregates require SQLite 3.44 or newer.")
     if corpus.fingerprint(path) != before:
         raise ValueError("Chinook file changed")
     print(f"SQLite {sqlite3.sqlite_version} · {len(passed)}/{len(requests)} catalogue queries matched")

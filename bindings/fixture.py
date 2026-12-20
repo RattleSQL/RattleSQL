@@ -98,7 +98,19 @@ def parameter_cases(path):
             ("WITH c AS (SELECT upper(label) AS n FROM names WHERE id<? ORDER BY id) SELECT lower(c.n), n FROM c", [9]),
             ("SELECT length(x.label),typeof(x.label) FROM (SELECT label FROM names ORDER BY id LIMIT ?) x", [10]),
         ])
+        cases.extend([
+            ("SELECT group_concat(label,id),group_concat(label,'/' || '?') FROM names WHERE id>=?", [0]),
+            ("SELECT group_concat(label,id) FROM names WHERE id<? GROUP BY 'all'", [-1]),
+        ])
         if sqlite3.sqlite_version_info >= (3, 44):
+            cases.extend([
+                ("SELECT group_concat(label,'|' ORDER BY id DESC),group_concat(label ORDER BY id) "
+                 "FROM names WHERE id>?", [-1]),
+                ("SELECT string_agg(label,id ORDER BY label DESC,id) AS summary FROM names WHERE id<?", [10]),
+                ("SELECT group_concat(DISTINCT label ORDER BY id) FROM names WHERE id>?", [1]),
+                ("SELECT x.label,group_concat(y.id ORDER BY y.id) FROM names x LEFT JOIN sample y ON x.label=y.s "
+                 "WHERE x.id>=? GROUP BY x.label ORDER BY x.label", [0]),
+            ])
             cases.append(("SELECT upper(v),v FROM (SELECT concat('[',label,']') AS v FROM names "
                           "WHERE id>=? ORDER BY id)", [0]))
         results = []
@@ -109,6 +121,8 @@ def parameter_cases(path):
 
 
 REJECTED = [
+    ("SELECT group_concat(s ORDER BY insensitive) FROM sample WHERE n=?", [0]),
+    ("SELECT string_agg(s,missing ORDER BY id) FROM sample", []),
     ("SELECT x.id FROM names x JOIN sample y ON x.label=y.insensitive", []),
     ("SELECT x.id FROM names x JOIN sample y ON x.label=y.b", []),
     ("SELECT * FROM names JOIN sample USING(label)", []),

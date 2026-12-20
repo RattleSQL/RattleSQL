@@ -4,24 +4,31 @@ use crate::{Check, Row, Value};
 use crate::sort::{Buffer, Order, compare, BYTES};
 
 #[derive(PartialEq)]
+pub enum Separator {
+    Literal(String),
+    Column(usize),
+}
+
+#[derive(PartialEq)]
 pub enum Kind {
     Key,
     All,
     Count(bool), // DISTINCT argument
     Sum(bool),
     Avg(bool),
-    Concat(bool, String), // DISTINCT, separator
+    Concat(bool, Separator, Vec<(usize, bool)>), // DISTINCT, separator, input order
     Min,
     Max,
 }
 
 impl Kind {
     pub fn distinct(&self) -> bool {
-        matches!(self, Kind::Count(true) | Kind::Sum(true) | Kind::Avg(true) | Kind::Concat(true, _))
+        matches!(self, Kind::Count(true) | Kind::Sum(true) | Kind::Avg(true) | Kind::Concat(true, _, _))
     }
 }
 
 pub struct Groups {
+    pub explicit: bool, // GROUP BY a constant still suppresses the empty group
     pub by: Vec<(usize, bool)>,
     pub kinds: Vec<Kind>,
     pub order: Order,
@@ -67,6 +74,15 @@ fn append(out: &mut String, text: &str, room: &mut usize) -> Check<()> {
     Ok(())
 }
 
+fn append_value(text: &mut String, value: &Value, room: &mut usize) -> Check<()> {
+    match value {
+        Value::Null => Ok(()),
+        Value::Text(s) => append(text, s, room),
+        Value::Integer(n) => append(text, &n.to_string(), room),
+        _ => Err("GROUP_CONCAT requires stored text or integers"),
+    }
+}
+
 fn aggregate(rows: &[Row], ids: &[usize], kind: &Kind, k: usize,
              real: &[bool], room: &mut usize) -> Check<Value> {
     if matches!(kind, Kind::Key) {
@@ -74,11 +90,18 @@ fn aggregate(rows: &[Row], ids: &[usize], kind: &Kind, k: usize,
         return copy(&rows[first], k, real, room);
     }
     if matches!(kind, Kind::All) { return Ok(Value::Integer(ids.len() as i64)); }
-    let mut unique;
-    let ids = if kind.distinct() {
-        unique = ids.to_vec();
-        crate::sort::distinct(rows, &mut unique, &[k], real);
-        &unique[..]
+    let order = match kind {
+        Kind::Concat(_, _, order) => &order[..],
+        _ => &[][..],
+    };
+    let mut positions;
+    let ids = if kind.distinct() || !order.is_empty() {
+        // The first occurrence of a DISTINCT value supplies its order
+        // keys. Each aggregate reorders its own copy of the current group.
+        positions = ids.to_vec();
+        if kind.distinct() { crate::sort::distinct(rows, &mut positions, &[k], real); }
+        if !order.is_empty() { crate::sort::arrange(rows, &mut positions, order, real); }
+        &positions[..]
     } else { ids };
     let mut text = String::new();
     let mut count = 0;
@@ -91,14 +114,19 @@ fn aggregate(rows: &[Row], ids: &[usize], kind: &Kind, k: usize,
         if matches!(x, Value::Null) { continue; }
         count += 1;
         match kind {
-            Kind::Concat(_, separator) => {
-                // The first non-NULL input may itself be the empty string.
-                if count > 1 { append(&mut text, separator, room)?; }
-                match x {
-                    Value::Text(s) => append(&mut text, s, room)?,
-                    Value::Integer(n) => append(&mut text, &n.to_string(), room)?,
-                    _ => return Err("GROUP_CONCAT requires stored text or integers"),
+            Kind::Concat(_, separator, _) => {
+                // Skip NULL inputs entirely. Each subsequent non-NULL
+                // value brings its own separator, even an empty string.
+                if count > 1 {
+                    match separator {
+                        Separator::Literal(s) => append(&mut text, s, room)?,
+                        Separator::Column(slot) => {
+                            let sep = if *slot == real.len() { &id } else { &row.fields[*slot] };
+                            append_value(&mut text, sep, room)?;
+                        }
+                    }
                 }
+                append_value(&mut text, x, room)?;
             }
             Kind::Avg(_) => {
                 let Value::Integer(n) = x else { return Err("AVG requires stored integers"); };
@@ -128,7 +156,7 @@ fn aggregate(rows: &[Row], ids: &[usize], kind: &Kind, k: usize,
     }
     if matches!(kind, Kind::Count(_)) { return Ok(Value::Integer(count)); }
     if count == 0 { return Ok(Value::Null); }
-    if matches!(kind, Kind::Concat(_, _)) { return Ok(Value::Text(text)); }
+    if matches!(kind, Kind::Concat(_, _, _)) { return Ok(Value::Text(text)); }
     if matches!(kind, Kind::Avg(_)) { return Ok(Value::Real(sum as f64 / count as f64)); }
     if matches!(kind, Kind::Sum(_)) { return Ok(Value::Integer(sum)); }
     copy(&rows[best.ok_or("missing aggregate value")?], k, real, room)
@@ -143,7 +171,7 @@ impl Groups {
         // A scalar aggregate produces one row for empty input. GROUP BY
         // produces no groups. Pagination happens only after aggregation.
         let mut start = 0;
-        if sorted.is_empty() && !self.by.is_empty() { return Ok(result); }
+        if sorted.is_empty() && self.explicit { return Ok(result); }
         loop {
             let mut end = start;
             while end < sorted.len() && same(&rows[sorted[start]], &rows[sorted[end]], &self.by, real) {

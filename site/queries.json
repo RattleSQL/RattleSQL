@@ -257,7 +257,13 @@
         "select-min-text": 115,
         "select-group-concat": 122,
         "select-group-concat-with-delimiter": 129,
+        "select-group-concat-with-delimiter-expression": 136,
+        "select-group-concat-with-column-delimiter": 143,
+        "select-group-concat-with-column-delimiter-group-by": 150,
         "select-string-agg-with-delimiter": 157,
+        "select-string-agg-with-delimiter-expression": 164,
+        "select-string-agg-with-column-delimiter": 171,
+        "select-string-agg-with-column-delimiter-group-by": 178,
         "select-distinct-agg-functions": 285
       }
     },
