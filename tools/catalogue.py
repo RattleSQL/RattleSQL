@@ -116,6 +116,15 @@ WRAPPED = [
 ]
 
 
+JSON_TRACKS = [
+    ("IDs", "SELECT json_group_array(TrackId ORDER BY TrackId) FROM Track WHERE AlbumId=?", [1], (1, 2, 10)),
+    ("titles", "SELECT json_group_array(Name ORDER BY TrackId) AS titles FROM Track WHERE AlbumId=?", [1], (1, 4, 20)),
+    ("by ID", "SELECT json_group_object(CAST(TrackId AS TEXT),Name ORDER BY TrackId) AS tracks "
+     "FROM Track WHERE AlbumId=?", [1], (1, 4, 20)),
+    ("empty album", "SELECT json_group_array(Name ORDER BY TrackId) FROM Track WHERE AlbumId=?", [0], (1, 2, 0)),
+]
+
+
 NESTED = [
     ("first B titles", "WITH sample AS (SELECT TrackId,Name FROM Track ORDER BY TrackId LIMIT ?), "
      "titles AS (SELECT TrackId,upper(Name) AS title FROM sample WHERE Name LIKE ?) "
@@ -340,6 +349,11 @@ def run(app, env):
                     raise ValueError(f"{group} request changed for {name}: {answer}, {cost}")
                 print(f"{group} · {name} · {cost} · first {answer['rows'][0]}", flush=True)
         if sqlite3.sqlite_version_info >= (3, 44):
+            for name, sql, params, expected in JSON_TRACKS:
+                answer, cost = measure(app, env, node, db, path, image, sql, params)
+                if not answer or (cost["rows"], cost["pages"], cost["decoded"]) != expected:
+                    raise ValueError(f"JSON track list changed for {name}: {answer}, {cost}")
+                print(f"JSON · {name} · {cost}", flush=True)
             for name, sql, params in TRACKLISTS:
                 answer, actual = measure(app, env, node, db, path, image, sql, params)
                 if not answer or not answer["rows"]:

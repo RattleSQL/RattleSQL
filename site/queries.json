@@ -309,7 +309,13 @@
         "select-agg-unary-positive": 192,
         "select-agg-binary-unary-negative": 199,
         "select-agg-binary-unary-positive": 206,
-        "select-distinct-agg-functions": 285
+        "select-agg-json-array": 243,
+        "select-agg-json-array-object": 250,
+        "json-group-array-empty": 257,
+        "json-group-object-empty": 264,
+        "select-distinct-agg-functions": 285,
+        "select-json-group-object": 292,
+        "select-json-group-object-no-sorting-required": 313
       }
     },
     "subquery": {

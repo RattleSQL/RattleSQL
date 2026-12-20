@@ -5,7 +5,7 @@ use crate::filter::{ComparisonOp, Field, MAX_TERMS, Step, Test};
 use crate::record::{Cell, Row, Value};
 use crate::tree::{Access, Bounds};
 use crate::sort::Order;
-use crate::group::{Groups, Kind, Separator, Transform};
+use crate::group::{Format, Groups, Kind, TextArg, Transform};
 use crate::schema::{Table, columns};
 use crate::token::Tokens;
 
@@ -719,7 +719,7 @@ pub struct Item {
     pub field: Reference,
     pub label: Option<String>,
     pub expression: String,
-    separator: Option<Reference>,
+    secondary: Option<Reference>,
     order: Vec<(Reference, bool)>,
 }
 
@@ -731,15 +731,19 @@ fn aggregate_slot(name: Reference, table: &Table, scope: &Scope, ordering: bool)
     if slot == table.cols.len() { return Ok(slot); }
     let col = &table.cols[slot];
     if ordering && !col.binary { return Err("aggregate ordering requires BINARY collation"); }
-    if !ordering && col.real { return Err("REAL separators are unsupported"); }
+    if !ordering && col.real { return Err("REAL separators and JSON keys are unsupported"); }
     Ok(col.stored)
 }
 
 impl Item {
     fn bind(mut self, table: &Table, scope: &Scope) -> Check<Self> {
-        if let Kind::Concat(_, sep, keys) = &mut self.kind {
-            if let Some(field) = self.separator.take() {
-                *sep = Separator::Column(aggregate_slot(field, table, scope, false)?);
+        if let Kind::List(_, format, keys) = &mut self.kind {
+            if let Some(field) = self.secondary.take() {
+                let arg = match format {
+                    Format::Concat(arg) | Format::Object(arg) => arg,
+                    _ => return Err("unexpected secondary argument"),
+                };
+                *arg = TextArg::Column(aggregate_slot(field, table, scope, false)?);
             }
             for (name, desc) in std::mem::take(&mut self.order) {
                 keys.push((aggregate_slot(name, table, scope, true)?, desc));
@@ -763,12 +767,40 @@ fn separator_literal(t: &mut Tokens<'_>) -> Check<String> {
 
 fn item(t: &mut Tokens<'_>) -> Check<Item> { operand_item(t, true) }
 
+// An object aggregate takes its key before the value. A single-field
+// json_object constructor inside an array preserves the JSON subtype.
+fn json_arguments(t: &mut Tokens<'_>, distinct: bool, format: &mut Format) -> Check<Option<Reference>> {
+    let mut secondary = None;
+    if let Format::Object(key) = format {
+        if t.rest.trim_start().starts_with('\'') {
+            *key = TextArg::Literal(t.literal()?);
+        } else {
+            let cast = t.eat("cast");
+            if cast { t.expect("(")?; }
+            if t.eat("null") { return Err("expected a JSON object key"); }
+            secondary = Some(reference(t, false)?);
+            if cast { t.expect("as")?; t.expect("text")?; t.expect(")")?; }
+        }
+        t.expect(",")?;
+    } else if matches!(format, Format::Array) && t.eat("json_object") {
+        if distinct { return Err("DISTINCT JSON objects are unsupported"); }
+        t.expect("(")?;
+        *format = Format::Records(t.literal()?);
+        t.expect(",")?;
+    }
+    Ok(secondary)
+}
+
 fn operand_item(t: &mut Tokens<'_>, permit_label: bool) -> Check<Item> {
     let saved = t.rest;
-    let mut separator = None;
+    let mut secondary = None;
     let mut order = Vec::new();
     let string_agg = t.eat("string_agg");
-    let mut kind = if string_agg || t.eat("group_concat") { Kind::Concat(false, Separator::Literal(",".to_string()), Vec::new()) }
+    let mut kind = if string_agg || t.eat("group_concat") {
+            Kind::List(false, Format::Concat(TextArg::Literal(",".to_string())), Vec::new())
+        }
+        else if t.eat("json_group_array") { Kind::List(false, Format::Array, Vec::new()) }
+        else if t.eat("json_group_object") { Kind::List(false, Format::Object(TextArg::Literal(String::new())), Vec::new()) }
         else if t.eat("count") { Kind::Count(false) }
         else if t.eat("sum") { Kind::Sum(false) }
         else if t.eat("avg") { Kind::Avg(false) }
@@ -784,9 +816,13 @@ fn operand_item(t: &mut Tokens<'_>, permit_label: bool) -> Check<Item> {
                 Kind::Sum(_) => Kind::Sum(true),
                 Kind::Avg(_) => Kind::Avg(true),
                 Kind::Total(_) => Kind::Total(true),
-                Kind::Concat(_, sep, keys) => Kind::Concat(true, sep, keys),
+                Kind::List(_, Format::Object(_), _) => return Err("DISTINCT requires one aggregate argument"),
+                Kind::List(_, format, keys) => Kind::List(true, format, keys),
                 other => other,
             };
+        }
+        if let Kind::List(distinct, format, _) = &mut kind {
+            secondary = json_arguments(t, *distinct, format)?;
         }
         let source = if matches!(kind, Kind::Count(false))
             && (t.eat("*") || t.eat("1") || t.rest.trim_start().starts_with(')')) {
@@ -796,16 +832,19 @@ fn operand_item(t: &mut Tokens<'_>, permit_label: bool) -> Check<Item> {
             if t.eat("null") || t.eat("distinct") { return Err("unsupported aggregate operand"); }
             reference(t, false)?
         };
-        if let Kind::Concat(distinct, sep, _) = &mut kind {
+        if let Kind::List(distinct, Format::Concat(sep), _) = &mut kind {
             if t.eat(",") {
                 if *distinct { return Err("DISTINCT requires one aggregate argument"); }
                 let mut probe = Tokens { rest: t.rest };
                 if t.rest.trim_start().starts_with('\'') || probe.eat("null") {
-                    *sep = Separator::Literal(separator_literal(t)?);
+                    *sep = TextArg::Literal(separator_literal(t)?);
                 } else {
-                    separator = Some(reference(t, false)?);
+                    secondary = Some(reference(t, false)?);
                 }
             } else if string_agg { return Err("STRING_AGG requires a separator"); }
+        }
+        if let Kind::List(_, format, _) = &kind {
+            if matches!(format, Format::Records(_)) { t.expect(")")?; }
             if t.eat("order") {
                 t.expect("by")?;
                 loop {
@@ -829,7 +868,7 @@ fn operand_item(t: &mut Tokens<'_>, permit_label: bool) -> Check<Item> {
     let expression = saved[..saved.len() - t.rest.len()].trim_start().to_string();
     let label = if !permit_label || (field.column.is_none() && matches!(kind, Kind::Key)) { None }
         else { alias(t, false)? };
-    Ok(Item { kind, field, label, expression, separator, order })
+    Ok(Item { kind, field, label, expression, secondary, order })
 }
 
 fn sign(t: &mut Tokens<'_>) -> Option<bool> {
@@ -1085,8 +1124,10 @@ fn group_index(bounds: &mut Bounds, key: usize, table_root: u32, slots: &mut [us
     for slot in slots { remap(slot)?; }
     for (slot, _) in by { remap(slot)?; }
     for kind in kinds {
-        if let Kind::Concat(_, separator, keys) = kind {
-            if let Separator::Column(slot) = separator { remap(slot)?; }
+        if let Kind::List(_, format, keys) = kind {
+            if let Format::Concat(TextArg::Column(slot)) | Format::Object(TextArg::Column(slot)) = format {
+                remap(slot)?;
+            }
             for (slot, _) in keys { remap(slot)?; }
         }
     }
@@ -1747,8 +1788,8 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
                 if matches!(kinds[i], Kind::Min | Kind::Max) && !col.binary {
                     return Err(PrepareError::Sql("MIN and MAX require BINARY collation"));
                 }
-                if matches!(kinds[i], Kind::Concat(_, _, _)) && col.real {
-                    return Err(PrepareError::Sql("GROUP_CONCAT does not format REAL columns"));
+                if matches!(kinds[i], Kind::List(_, _, _)) && col.real {
+                    return Err(PrepareError::Sql("list aggregates do not format REAL columns"));
                 }
                 if kinds[i].distinct() && !col.binary {
                     return Err(PrepareError::Sql("DISTINCT requires BINARY collation"));
@@ -1780,8 +1821,8 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
             if *slot < cols.len() { bounds.selected[*slot] = true; }
         }
         for kind in &kinds {
-            if let Kind::Concat(_, sep, keys) = kind {
-                if let Separator::Column(slot) = sep {
+            if let Kind::List(_, format, keys) = kind {
+                if let Format::Concat(TextArg::Column(slot)) | Format::Object(TextArg::Column(slot)) = format {
                     if *slot < cols.len() { bounds.selected[*slot] = true; }
                 }
                 for &(slot, _) in keys {

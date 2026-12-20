@@ -357,6 +357,29 @@ The inner query preserves the spelling of a column reference. For example,
 `SELECT rowid FROM Track` exposes `rowid` to the outer query even though
 TrackId aliases that key. CTEs that hide an existing table are unsupported.
 
+### JSON aggregates on main
+
+```sql
+SELECT json_group_array(TrackId ORDER BY TrackId) AS ids,
+       json_group_object(TrackId, Name ORDER BY TrackId) AS titles
+FROM Track WHERE AlbumId = 1;
+```
+
+Each result column is TEXT. Parse it once in the application. The CLI
+escapes that string in its JSON Lines output. The [ID list](dialect.md#json-track-lists)
+can come straight from the index.
+
+Both functions accept text, integers and NULL as values. NULL becomes
+JSON `null`. Stored text stays quoted, even when it contains valid JSON.
+An empty input yields `[]` or `{}`. Without an inner ORDER BY, elements
+follow scan order. Use DISTINCT on a single array column to remove duplicates.
+For an array of objects, use `json_group_array(json_object('title', Name))`.
+
+Object keys can be a string literal, a text or integer column, or a column
+cast to TEXT. Repeated keys appear in the output. A zero byte ends a key
+but survives in a value as `\u0000`. The reader refuses NULL keys, REALs,
+BLOBs and JSONB. Escaped text counts toward the 16 MiB group limit.
+
 ### Joining tables on main
 
 ```sql

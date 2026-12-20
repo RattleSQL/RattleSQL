@@ -4,9 +4,9 @@
 The [corpus](corpus.md) exercises seven supported patterns on 13 tables. Here the SQL varies
 and the data stays fixed. Neither test estimates how many applications will run.
 
-On the [development branch](https://rattlesql.dev/coverage.html) 315 of 358 statements
-match SQLite 3.53.1. Of those, 312 match in order and three return the same rows in
-a different order. The other 43 are refused. The sample includes constant expressions.
+On the [development branch](https://rattlesql.dev/coverage.html) 321 of 358 statements
+match SQLite 3.53.1. Of those, 318 match in order and three return the same rows in
+a different order. The other 37 are refused. The sample includes constant expressions.
 The reader matches 49 of 52 SELECT cases, 100 of 103 WHERE cases, 33 of 47 joins and 46 of 46 subqueries.
 A separate [test](../tests/test_constants.py) compares 3,600 nested expressions, including
 both forms of CASE, COALESCE and IFNULL. It checks the type as well as the value of each result.
@@ -261,6 +261,24 @@ at ID 54 takes the place of “Breaking the Rules”.
 A second pair of CTEs counts tracks per album and then albums per size.
 Five sizes occur at least 25 times. This takes 58 data page visits and
 3,503 records. The CLI and both drivers check all three [queries](../tools/catalogue.py).
+
+### JSON track lists
+
+Chinook album 1 has ten tracks. Its [ordered ID array](cli.md#json-aggregates-on-main)
+is `[1,6,7,8,9,10,11,12,13,14]`. The AlbumId index contains those IDs.
+Returning titles takes two more page visits.
+
+| Result | Data page visits | Records decoded |
+| --- | ---: | ---: |
+| Track IDs | 2 | 10 |
+| Titles | 4 | 20 |
+| Titles keyed by track ID | 4 | 20 |
+| Missing album, empty array | 2 | 0 |
+
+The [four checks](../tools/catalogue.py) compare the exact JSON text with SQLite
+in the CLI and both drivers. They require SQLite 3.44 or newer for ORDER BY
+inside the aggregate. The pinned sample includes six more JSON aggregate
+matches. It still refuses JSONB and JSON extraction.
 
 ### Joining the largest albums
 

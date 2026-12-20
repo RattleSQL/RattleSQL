@@ -1,7 +1,7 @@
 # Reader and CLI
 
 Follow a query from `main.rt` through [the library](lib.rt), `sql.rt` and `tree.rt`.
-Only `main.rt` and `output.rt` belong to the CLI. Keep console I/O and JSON out of the engine crate.
+Only `main.rt` and `output.rt` belong to the CLI. Keep console I/O and JSON Lines framing in the CLI.
 The separate fresh-image writer shares `Tokens` for its scripts. Keep lexical behavior aligned
 with stored DDL and SELECT. Exercise all three with `make test writer-fast-test`. Preserve the engine's Bazel constant evaluation setting
 for the [Turso continuation table](../third_party/turso/README.md#parser-experiment).
@@ -129,12 +129,15 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   For an offset join, check the smallest rowid of the adjusted input for underflow before inverting
   the probe. Keep left input order and use checked subtraction without negating the signed minimum.
 - Keep [grouping](group.rt) and sorting on the same SQLite comparator. Separate scalar empty input
-  from an empty grouping, skip NULLs and check integer overflow. Group and aggregate before OFFSET.
+  from an empty grouping, handle NULL per function and check integer overflow. Group and aggregate before OFFSET.
   DISTINCT keeps the first representation of equal values. Restore scan order before checks on
   running sums or pagination. Deduplicate each aggregate input independently in its group.
   Charge each GROUP_CONCAT separator and value before appending. Use the non-NULL input count
   to decide whether to emit a separator. An empty string still counts as one input.
-  For an ordered aggregate, retain its separator and order columns, deduplicate before sorting and
+  JSON aggregates include NULL values and produce [] or {} on empty input. Reject NULL object keys
+  because SQLite 3.46 and 3.53 disagree. Compare exact strings, including duplicate keys, escape
+  spelling and embedded zeros. Charge each encoded byte before appending in `group.rt`.
+  For an ordered aggregate, retain its separator or object key and order columns, deduplicate before sorting and
   sort a private list of positions per group. Test conflicting directions in the same SELECT.
   An explicit GROUP BY suppresses the empty group even if all keys are constant strings.
   Hidden aggregate and group fields belong after visible outputs. Include them in memory limits,

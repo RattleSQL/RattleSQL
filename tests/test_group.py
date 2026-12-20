@@ -242,6 +242,72 @@ class GroupTests(DatabaseCase):
         self.cli("SELECT length(count(*)) FROM (SELECT g FROM t)", error=True)
         self.cli("SELECT concat(count(*),' items') AS label FROM t HAVING label=7", error=True)
 
+    def test_json_groups(self):
+        controls = "".join(map(chr, range(32)))
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,k TEXT,v,r REAL)", 512,
+                    [(-(2**63), "雪", "", 1.0), (-1, "雪", None, 2), (1, '"key"', "hi\\there", 3),
+                     (2, "a\0b", controls, 4), (3, "x", 2**63-1, 5), (4, "y", -(2**63), 6),
+                     (5, "雪", '雪/🪐"', 7), (6, "x", "null", 8), (7, "x", None, 9),
+                     (8, "x", "null", 10), (2**63-1, "y", '{"n":1}', 11)])
+        self.compare("SELECT json_group_array(v),json_group_array(id),json_group_array(k) FROM t",
+                     "SELECT json_group_array(DISTINCT v) FROM t",
+                     "SELECT json_group_array(json_object('n',v)) FROM t",
+                     "SELECT json_group_object(k,v),json_group_object('x',v) FROM t",
+                     "SELECT json_group_object(CAST(rowid AS TEXT),v) FROM t",
+                     "SELECT json_group_object(rowid,v) FROM t",
+                     "SELECT k,json_group_object(CAST(id AS TEXT),v) FROM t GROUP BY k ORDER BY k",
+                     "SELECT json_group_array(v),json_group_object(k,v) FROM t WHERE id=0",
+                     "SELECT json_group_array(v),json_group_object('tag',v) FROM t WHERE v IS NULL",
+                     "SELECT json_group_array(v) AS a FROM t GROUP BY k ORDER BY a",
+                     "SELECT k,length(json_group_array(v)) FROM t GROUP BY k ORDER BY 2,k",
+                     "SELECT k,json_group_object(k,v) FROM (SELECT k,v FROM t ORDER BY id LIMIT 5) GROUP BY k ORDER BY k",
+                     "SELECT k FROM t GROUP BY k ORDER BY length(json_group_array(v)),k")
+        if sqlite3.sqlite_version_info >= (3,44):
+            self.compare("SELECT json_group_array(v ORDER BY id DESC),json_group_object(k,id ORDER BY k,id) FROM t",
+                         "SELECT json_group_array(DISTINCT v ORDER BY v DESC) FROM t",
+                         "SELECT k,json_group_object(CAST(id AS TEXT),v ORDER BY id DESC) FROM t GROUP BY k ORDER BY k",
+                         "SELECT json_group_array(id ORDER BY v,id),json_group_array(v ORDER BY k,id) FROM t")
+        for expr in ("json_group_array(*)", "json_group_array(v,k)", "json_group_array(r)",
+                     "json_group_object(k)", "json_group_object(k,v,id)", "json_group_object(DISTINCT k,v)",
+                     "json_group_array(json_object(k,v))", "json_group_array(DISTINCT json_object('k',v))",
+                     "json_group_object(CAST(id AS REAL),v)", "json_group_array(v ORDER BY unknown)"):
+            self.cli(f"SELECT {expr} FROM t", error=True)
+
+    def test_json_order(self):
+        if sqlite3.sqlite_version_info < (3, 44):
+            self.skipTest("aggregate ORDER BY needs SQLite 3.44")
+        values = [None, "null", "雪", 0, "0", -2**63, 2**63-1, '"', "[1,2]", "é", "a\0b", "", "a/b"]
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,g INTEGER,k TEXT,v)", 512,
+                    [(i, i % 5, f"key {i%9}", values[i*7 % len(values)]) for i in range(221)])
+        for order in ("id", "id DESC", "k,id", "v DESC,id", "g DESC,k,v,id"):
+            for clause in ("", " GROUP BY g ORDER BY g", " GROUP BY k ORDER BY k"):
+                self.compare(f"SELECT json_group_array(v ORDER BY {order}),json_group_object(k,v ORDER BY {order}) "
+                             f"FROM t{clause}",
+                             f"SELECT json_group_array(DISTINCT v ORDER BY {order}) FROM t{clause}")
+                if sqlite3.sqlite_version_info >= (3, 45):
+                    self.compare(f"SELECT json_group_array(json_object('v',v) ORDER BY {order}) FROM t{clause}")
+
+    def test_json_storage_and_bounds(self):
+        self.create("CREATE TABLE t(k TEXT,v,g INTEGER); CREATE INDEX i ON t(g);"
+                    "INSERT INTO t VALUES('x',1,2),('y',NULL,2),('z',2,4);")
+        self.compare("SELECT json_group_array(rowid) FROM t INDEXED BY i WHERE g=2",
+                     "SELECT json_group_object(CAST(rowid AS TEXT),g) FROM t INDEXED BY i WHERE g=2",
+                     "SELECT json_group_object(k,v) FROM t WHERE g=2")
+        self.create("CREATE TABLE t(k TEXT,v,id INTEGER PRIMARY KEY DESC) WITHOUT ROWID;"
+                    "INSERT INTO t VALUES('a',10,1),('b',20,2),('b',NULL,3);")
+        self.compare("SELECT json_group_object(k,v) FROM t", "SELECT json_group_array(id) FROM t")
+        self.create("CREATE TABLE t(k,v);"
+                    "INSERT INTO t VALUES('x',X'00FF'),(NULL,'a'),('r',1.25),(X'01','bad');")
+        for sql in ("SELECT json_group_array(v) FROM t WHERE rowid=1",
+                    "SELECT json_group_object(k,v) FROM t WHERE rowid=2",
+                    "SELECT json_group_array(v) FROM t WHERE rowid=3",
+                    "SELECT json_group_object(k,v) FROM t WHERE rowid=4"):
+            self.cli(sql, error=True)
+        # JSON expands each zero byte to six characters. The input fits in the
+        # group buffer and the encoded value exceeds the shared output budget.
+        self.create("CREATE TABLE t(v); INSERT INTO t VALUES(CAST(zeroblob(2800000) AS TEXT));")
+        self.assertIn("group payload limit", self.cli("SELECT json_group_array(v) FROM t", error=True))
+
     def test_group_concat(self):
         self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,k INTEGER,s TEXT,r REAL)",
                     rows=[(-(2**63), 1, "", 1.0), (-1, 1, None, 1.0), (1, 1, "雪", None),

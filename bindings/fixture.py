@@ -301,6 +301,18 @@ def parameter_cases(path):
             ("SELECT length(x.label),typeof(x.label) FROM (SELECT label FROM names ORDER BY id LIMIT ?) x", [10]),
         ])
         cases.extend([
+            ("SELECT json_group_array(label) FROM names WHERE id>=?", [0]),
+            ("SELECT json_group_array(DISTINCT label) FROM names WHERE id>?", [0]),
+            ("SELECT json_group_array(json_object('text',label)) FROM names WHERE id<?", [8]),
+            ("SELECT json_group_object(CAST(id AS TEXT),label) FROM names WHERE id>=?", [0]),
+            ("SELECT json_group_object(label,id) FROM names WHERE id>=?", [1]),
+            ("SELECT json_group_object('title',label),json_group_array(id) FROM names WHERE id=?", [-1]),
+            ("SELECT json_group_array(raw) FROM sample WHERE id=?", [0]),
+            ("SELECT json_group_array(id) FROM sample INDEXED BY bytes WHERE raw=?", ["a\0b"]),
+            ("SELECT json_group_object(CAST(id AS TEXT),raw) FROM sample INDEXED BY bytes WHERE raw=?", ["a\0b"]),
+            ("SELECT json_group_array(value) FROM keyed WHERE k=?", [7]),
+            ("SELECT json_group_array(tag) AS a FROM (SELECT ? AS tag) GROUP BY 'group'", ["\0\t\n雪"]),
+            ("SELECT label,json_group_array(id) AS ids FROM names WHERE id>=? GROUP BY label ORDER BY label", [0]),
             ("SELECT count(DISTINCT id),group_concat(id,raw) FROM sample WHERE raw=? GROUP BY raw", ["a\0b"]),
             ("SELECT max(n),sum(id),count(*) FROM sample INDEXED BY words WHERE s=? GROUP BY s", ["7"]),
             ("SELECT min(n),max(id),count(*) FROM sample WHERE raw=?", [b"missing"]),
@@ -315,6 +327,8 @@ def parameter_cases(path):
         ])
         if sqlite3.sqlite_version_info >= (3, 44):
             cases.extend([
+                ("SELECT json_group_array(label ORDER BY id DESC) FROM names WHERE id>=?", [0]),
+                ("SELECT json_group_object(id,label ORDER BY id DESC) FROM names WHERE id>=?", [0]),
                 ("SELECT concat('total ',count(1),' names'),length(string_agg(label,',' ORDER BY id)) "
                  "FROM names WHERE id<?", [10]),
                 ("SELECT group_concat(label,'|' ORDER BY id DESC),group_concat(label ORDER BY id) "
@@ -338,6 +352,8 @@ def parameter_cases(path):
 # The storage class is only known while scanning. These statements
 # expose column names first and fail before delivering a single result row.
 DATA_ERRORS = [
+    ("SELECT json_group_array(raw) FROM sample WHERE id=?", [5], "json_group_array(raw)"),
+    ("SELECT json_group_object(label,id) FROM names WHERE id=?", [0], "json_group_object(label,id)"),
     ("SELECT -min(label) FROM names WHERE id>=?", [2], "-min(label)"),
     ("SELECT total(raw) FROM sample WHERE id<?", [6], "total(raw)"),
     ("SELECT round(label) FROM names WHERE id>=?", [2], "round(label)"),
@@ -346,6 +362,11 @@ DATA_ERRORS = [
 
 
 REJECTED = [
+    ("SELECT json_group_array(raw ORDER BY insensitive) FROM sample WHERE id>?", [1]),
+    ("SELECT json_group_array(DISTINCT insensitive) FROM sample WHERE id>?", [1]),
+    ("SELECT json_group_object(CAST(id AS INTEGER),raw) FROM sample WHERE id>?", [1]),
+    ("SELECT json_group_array(json_object(?,label)) FROM names", ["k"]),
+    ("SELECT json_group_array(label,?) FROM names", [","]),
     ("SELECT id FROM (SELECT id FROM (SELECT id FROM names WHERE id>?) LIMIT ?) LIMIT ?", [3, 2]),
     ("SELECT id FROM (SELECT label FROM (SELECT id,label FROM names LIMIT ?))", [2]),
     ("SELECT * FROM (SELECT insensitive AS label FROM (SELECT * FROM sample LIMIT ?)) ORDER BY label", [2]),

@@ -4,9 +4,17 @@ use crate::{Check, Row, Value};
 use crate::sort::{Buffer, Order, compare, BYTES};
 
 #[derive(PartialEq)]
-pub enum Separator {
+pub enum TextArg {
     Literal(String),
     Column(usize),
+}
+
+#[derive(PartialEq)]
+pub enum Format {
+    Concat(TextArg),
+    Array,
+    Records(String), // one literal field name in each object
+    Object(TextArg), // literal or key column
 }
 
 #[derive(PartialEq)]
@@ -17,7 +25,7 @@ pub enum Kind {
     Sum(bool),
     Avg(bool),
     Total(bool),
-    Concat(bool, Separator, Vec<(usize, bool)>), // DISTINCT, separator, input order
+    List(bool, Format, Vec<(usize, bool)>), // DISTINCT, output format, input order
     Min,
     Max,
 }
@@ -32,7 +40,7 @@ impl Kind {
     pub fn operand(&self) -> bool { self.numeric() || matches!(self, Kind::Min | Kind::Max) }
 
     pub fn distinct(&self) -> bool {
-        matches!(self, Kind::Count(true) | Kind::Sum(true) | Kind::Avg(true) | Kind::Total(true) | Kind::Concat(true, _, _))
+        matches!(self, Kind::Count(true) | Kind::Sum(true) | Kind::Avg(true) | Kind::Total(true) | Kind::List(true, _, _))
     }
 }
 
@@ -115,6 +123,90 @@ fn append_value(text: &mut String, value: &Value, room: &mut usize) -> Check<()>
     }
 }
 
+// Charge the encoded bytes before appending. Unescaped spans are UTF-8
+// slices because every escape begins and ends on an ASCII byte.
+fn quote(out: &mut String, value: &str, room: &mut usize) -> Check<()> {
+    append(out, "\"", room)?;
+    let mut start = 0;
+    for (i, &byte) in value.as_bytes().iter().enumerate() {
+        if byte >= 32 && byte != b'"' && byte != b'\\' { continue; }
+        append(out, &value[start..i], room)?;
+        match byte {
+            b'"' => append(out, "\\\"", room)?,
+            b'\\' => append(out, "\\\\", room)?,
+            8 => append(out, "\\b", room)?,
+            9 => append(out, "\\t", room)?,
+            10 => append(out, "\\n", room)?,
+            12 => append(out, "\\f", room)?,
+            13 => append(out, "\\r", room)?,
+            _ => {
+                if *room < 6 { return Err("group payload limit exceeded"); }
+                *room -= 6;
+                out.push_str("\\u00");
+                let hex = b"0123456789abcdef";
+                out.push(hex[(byte >> 4) as usize] as char);
+                out.push(hex[(byte & 15) as usize] as char);
+            }
+        }
+        start = i + 1;
+    }
+    append(out, &value[start..], room)?;
+    append(out, "\"", room)
+}
+
+// SQLite stops object keys at the first zero byte. Ordinary
+// string values use their full byte length and escape embedded zeros.
+fn object_key(out: &mut String, name: &str, room: &mut usize) -> Check<()> {
+    let end = name.find('\0').unwrap_or(name.len());
+    quote(out, &name[..end], room)
+}
+
+fn json(rows: &[Row], ids: &[usize], format: &Format, k: usize, width: usize,
+        room: &mut usize) -> Check<Value> {
+    let object = matches!(format, Format::Object(_));
+    let mut out = String::new();
+    append(&mut out, if object { "{" } else { "[" }, room)?;
+    for (i, &pos) in ids.iter().enumerate() {
+        if i > 0 { append(&mut out, ",", room)?; }
+        let row = &rows[pos];
+        let id = Value::Integer(row.id);
+        match format {
+            Format::Object(key) => {
+                match key {
+                    TextArg::Literal(s) => object_key(&mut out, s, room)?,
+                    TextArg::Column(slot) => {
+                        let name = if *slot == width { &id } else { &row.fields[*slot] };
+                        match name {
+                            Value::Text(s) => object_key(&mut out, s, room)?,
+                            Value::Integer(n) => quote(&mut out, &n.to_string(), room)?,
+                            _ => return Err("JSON object keys require text or integers"),
+                        }
+                    }
+                }
+                append(&mut out, ":", room)?;
+            }
+            Format::Records(key) => {
+                append(&mut out, "{", room)?;
+                quote(&mut out, key, room)?;
+                append(&mut out, ":", room)?;
+            }
+            Format::Array => {}
+            Format::Concat(_) => return Err("expected a JSON aggregate"),
+        }
+        // Keep SQL NULL as an element. A stored string containing JSON
+        // syntax is still a string, even when it looks like an object.
+        match if k == width { &id } else { &row.fields[k] } {
+            Value::Null => append(&mut out, "null", room)?,
+            Value::Integer(n) => append(&mut out, &n.to_string(), room)?,
+            Value::Text(s) => quote(&mut out, s, room)?,
+            _ => return Err("JSON aggregates require text, integers or NULL"),
+        }
+        if matches!(format, Format::Records(_)) { append(&mut out, "}", room)?; }
+    }
+    append(&mut out, if object { "}" } else { "]" }, room)?;
+    Ok(Value::Text(out))
+}
+
 fn aggregate(rows: &[Row], ids: &[usize], kind: &Kind, k: usize,
              real: &[bool], room: &mut usize) -> Check<Value> {
     if matches!(kind, Kind::Key) {
@@ -123,7 +215,7 @@ fn aggregate(rows: &[Row], ids: &[usize], kind: &Kind, k: usize,
     }
     if matches!(kind, Kind::All) { return Ok(Value::Integer(ids.len() as i64)); }
     let order = match kind {
-        Kind::Concat(_, _, order) => &order[..],
+        Kind::List(_, _, order) => &order[..],
         _ => &[][..],
     };
     let mut positions;
@@ -135,6 +227,9 @@ fn aggregate(rows: &[Row], ids: &[usize], kind: &Kind, k: usize,
         if !order.is_empty() { crate::sort::arrange(rows, &mut positions, order, real); }
         &positions[..]
     } else { ids };
+    if let Kind::List(_, format, _) = kind {
+        if !matches!(format, Format::Concat(_)) { return json(rows, ids, format, k, real.len(), room); }
+    }
     let mut text = String::new();
     let mut count = 0;
     let mut sum: i64 = 0;
@@ -146,13 +241,13 @@ fn aggregate(rows: &[Row], ids: &[usize], kind: &Kind, k: usize,
         if matches!(x, Value::Null) { continue; }
         count += 1;
         match kind {
-            Kind::Concat(_, separator, _) => {
+            Kind::List(_, Format::Concat(separator), _) => {
                 // Skip NULL inputs entirely. Each subsequent non-NULL
                 // value brings its own separator, even an empty string.
                 if count > 1 {
                     match separator {
-                        Separator::Literal(s) => append(&mut text, s, room)?,
-                        Separator::Column(slot) => {
+                        TextArg::Literal(s) => append(&mut text, s, room)?,
+                        TextArg::Column(slot) => {
                             let sep = if *slot == real.len() { &id } else { &row.fields[*slot] };
                             append_value(&mut text, sep, room)?;
                         }
@@ -191,7 +286,7 @@ fn aggregate(rows: &[Row], ids: &[usize], kind: &Kind, k: usize,
     if matches!(kind, Kind::Count(_)) { return Ok(Value::Integer(count)); }
     if matches!(kind, Kind::Total(_)) { return Ok(Value::Real(sum as f64)); }
     if count == 0 { return Ok(Value::Null); }
-    if matches!(kind, Kind::Concat(_, _, _)) { return Ok(Value::Text(text)); }
+    if matches!(kind, Kind::List(_, _, _)) { return Ok(Value::Text(text)); }
     if matches!(kind, Kind::Avg(_)) { return Ok(Value::Real(sum as f64 / count as f64)); }
     if matches!(kind, Kind::Sum(_)) { return Ok(Value::Integer(sum)); }
     copy(&rows[best.ok_or("missing aggregate value")?], k, real, room)

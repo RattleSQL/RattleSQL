@@ -55,6 +55,7 @@ Aggregate with count(*), count(), count(1), count, min, max, integer sum, bounde
 Use +, -, *, / or % with numeric counts, sums, averages, minima and maxima.
 Each aggregate operand may carry a leading + or -.
 Use group_concat or string_agg with a literal or column separator and optional input ORDER BY.
+Collect text, integers and NULLs with json_group_array and json_group_object.
 Compare integers with =, !=, <, <=, >, >= or BETWEEN. Test any column with IS [NOT] NULL.
 Compare two columns with compatible affinities and BINARY collation in WHERE.
 Compare a BINARY text or BLOB column with text, bound bytes or NULL in SELECT and GROUP BY.
