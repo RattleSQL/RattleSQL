@@ -76,6 +76,14 @@ pages, the WAL grew from 4,152 to 131,872 bytes before the second commit.
 All four readers saw two rows in the first backup and three in the next.
 None needed to interpret a WAL.
 
+The [page-size test](../tests/test_snapshot.py) repeats the backup across
+a commit at all eight page sizes, from 512 to 65,536 bytes. A 256 KiB
+BLOB is already committed. A 512 KiB BLOB becomes visible in the second
+backup. Both CLIs matched SQLite on all 16 snapshots, including the
+smallest and largest signed rowids. To repeat with an extracted binary,
+set `RATTLESQL_BIN` to its absolute path and run
+`python3 -m unittest discover -s tests -p test_snapshot.py`.
+
 For the [interrupted transfer](transactions.md), the test kills a writer
 after the debit. A copy of the file alone shows 30 + 30. All four readers
 refuse the original path before emitting a row. The database and journal

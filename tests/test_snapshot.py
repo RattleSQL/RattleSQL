@@ -1,11 +1,12 @@
 """Copy only disposable databases, using SQLite's read-only backup API."""
 from contextlib import closing
+import json
 from pathlib import Path
 import sqlite3
 import subprocess
 import sys
 
-from support import BINARY, ROOT, DatabaseCase
+from support import BINARY, PAGE_SIZES, ROOT, DatabaseCase
 
 COPY = ROOT / "examples/snapshot.py"
 
@@ -43,6 +44,34 @@ class Snapshots(DatabaseCase):
             with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as db:
                 self.assertEqual(db.execute("SELECT x FROM t").fetchone(), (bytes(range(256)) * 1024,))
         self.assertEqual(self.file.read_bytes(), original)
+
+    def test_committed_wal_overflow_at_every_page_size(self):
+        sql = "SELECT id, name, body FROM t ORDER BY id"
+        data = bytes(range(256))
+        rows = [(-2**63, "雪", b""), (128, "Titan", data * 1024), (2**63 - 1, "月\0", data * 2048)]
+        for size in PAGE_SIZES:
+            with self.subTest(size=size):
+                self.create("CREATE TABLE t(id INTEGER PRIMARY KEY, name TEXT, body BLOB)", size, rows[:1])
+                with closing(sqlite3.connect(self.file)) as db:
+                    self.assertEqual(db.execute("PRAGMA journal_mode=WAL").fetchone(), ("wal",))
+                    db.executescript("PRAGMA wal_autocheckpoint=0; PRAGMA cache_size=3;")
+                    db.execute("INSERT INTO t VALUES(?,?,?)", rows[1])
+                    db.commit()
+                    wal = Path(str(self.file) + "-wal")
+                    committed = wal.stat().st_size
+                    db.execute("INSERT INTO t VALUES(?,?,?)", rows[2])
+                    self.assertGreater(wal.stat().st_size, committed)
+                    first = self.take()
+                    db.commit()
+                    second = self.take()
+                for path, count in ((first, 2), (second, 3)):
+                    with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as backup:
+                        self.assertEqual(backup.execute("PRAGMA page_size").fetchone(), (size,))
+                        self.assertEqual(backup.execute("PRAGMA integrity_check").fetchall(), [("ok",)])
+                        self.assertEqual(backup.execute(sql).fetchall(), rows[:count])
+                    lines = subprocess.check_output([BINARY, path, sql], timeout=15).splitlines()
+                    expected = [[key, name, {"hex": body.hex()}] for key, name, body in rows[:count]]
+                    self.assertEqual(list(map(json.loads, lines)), expected)
 
     def test_no_output_on_bad_input(self):
         self.take(error=True)
