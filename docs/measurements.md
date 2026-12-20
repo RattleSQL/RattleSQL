@@ -141,3 +141,46 @@ page by one byte and requires rejection on the full-page equation. On
 the record is at least that long. The mutant ends at 546 for a longer record.
 The contract does not establish page ownership, I/O correctness, or that a
 chain is complete. Those assumptions are tested in the [reader](../tests/test_projection.py).
+
+## Peak resident memory
+
+`make footprint` uses Linux, a C compiler and Python's SQLite with
+[dbstat](https://sqlite.org/dbstat.html). After `make proof`, reproduce
+the checked run with `RATTLESQL_BIN=bazel-bin/rattlesql python3 tools/footprint.py`.
+For the first column use the absolute path to the extracted v0.1.0 executable.
+
+The [runner](../tools/footprint.py) creates a new million-row database with
+**512-byte** pages, 80-byte BLOBs and five B-tree levels. This is a different
+file from the 4 KiB scale test. SQLite 3.53.1's dbstat reports 204,076 table
+pages. The second file is the 4 MiB single-row projection fixture above.
+
+| Statement | v0.1.0 peak KiB | Projected reader with bitmap, peak KiB |
+| --- | ---: | ---: |
+| One id through five levels | 172 | 184 |
+| Count a million rows | 2,308 | 312 |
+| Stream a million ids | 2,092 | 312 |
+| Full row with 4 MiB BLOB | 17,284 | 13,112 |
+| Title before BLOB | 8,836 | 256 |
+| Tail after BLOB | 8,836 | 184 |
+
+Each cell is the median of three fresh CLI processes on Linux x86-64.
+A [small C launcher](../tools/peak.c) uses wait4 to obtain the child's
+peak RSS in KiB without inheriting the Python generator's high-water mark.
+Scans still encode each result and write to /dev/null. We validate traversal
+counts here. Separate comparisons check the field values. RSS varies with
+the kernel, allocator and load. Small differences can be noise.
+
+### What consumes memory?
+
+The old reader kept a set entry per visited page. On main each touched
+group of 64 pages uses a map entry containing one bitmap word. The scan
+above uses 3,189 words for 204,076 consecutive pages, plus map overhead.
+Duplicate page checks still apply across group boundaries, including
+four-byte link reads. Sparse access can cost one entry per page. A point
+lookup allocates nothing for groups it never visits.
+
+The reader also holds the schema, current traversal path, record header,
+selected fields and JSON for one output row. It retains one overflow page
+while assembling a field. A selected BLOB still costs space proportional
+to its size and its hex encoding. Neither resident memory nor the number
+of page visits has a universal constant bound.

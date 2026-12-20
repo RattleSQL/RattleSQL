@@ -63,3 +63,7 @@ package: proof
 .PHONY: projection
 projection: build
 	python3 tools/projection.py
+
+.PHONY: footprint
+footprint: build
+	python3 tools/footprint.py

@@ -28,6 +28,7 @@ support. The CLI has no Python or SQLite runtime dependency.
 | `make matrix` | Compare 8 full scans, 256 key lookups and 128 ranges with SQLite |
 | `make corpus` | Fetch pinned Chinook and OurAirports data and [compare every table](docs/corpus.md) |
 | `make scale` | Create a million-row file and check six queries against SQLite |
+| `make footprint` | Measure CLI peak RSS on Linux with cc and SQLite dbstat |
 | `make projection` | Compare full and projected overflow reads with Linux strace |
 | `make trace` | Check the reader's file calls with Linux strace |
 | `make proof-wire` | Check just the storage library and its dependencies |

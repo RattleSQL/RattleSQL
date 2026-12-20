@@ -6,7 +6,8 @@
   [the Makefile](../Makefile). Test cold setup for pin changes and warm rebuilds for dependency changes.
 - `matrix.py` owns the small comparison fixture. `trace.py` checks page reads. `projection.py` counts
   whole pages and four-byte overflow links separately.
-  `scale.py` measures a separate million-row workload. All honor `RATTLESQL_BIN`.
+  `scale.py` measures a separate million-row workload. `footprint.py` uses `peak.c` to measure only
+  the native CLI's peak RSS. All honor `RATTLESQL_BIN`. Keep the 512-byte and 4 KiB fixtures distinct.
   Change expected counts only after explaining the difference in [measurements](../docs/measurements.md).
 - `corpus.py` compares pinned public inputs and generated edge cases. Keep downloads optional,
   check cached files too, and update [the corpus](../docs/corpus.md) with any fixture or oracle change.

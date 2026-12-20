@@ -1,6 +1,6 @@
 // Table B-trees, with cell offsets relative to the start of each page.
 // Each page belongs to at most one position in this traversal.
-use std::collections::BTreeSet;
+use std::collections::BTreeMap;
 use crate::pager::Snapshot;
 use crate::Check;
 use crate::format::{be16, be32, varint};
@@ -24,7 +24,10 @@ impl Bounds {
 
 struct Scan<'a> {
     db: &'a Snapshot,
-    seen: BTreeSet<u32>,
+    // One bitmap word per touched group of 64 pages. A point query
+    // allocates no space for distant groups it never reaches.
+    seen: BTreeMap<u32, u64>,
+    visited: usize,
     bounds: &'a Bounds,
     matched: usize,
     previous: Option<i64>,
@@ -32,7 +35,15 @@ struct Scan<'a> {
 
 impl Scan<'_> {
     fn mark(&mut self, n: u32) -> Check<()> {
-        if !self.seen.insert(n) { return Err("repeated page in table"); }
+        let group = n / 64;
+        let bit = 1u64 << (n % 64);
+        if let Some(word) = self.seen.get_mut(&group) {
+            if *word & bit != 0 { return Err("repeated page in table"); }
+            *word |= bit;
+        } else {
+            self.seen.insert(group, bit);
+        }
+        self.visited += 1;
         Ok(())
     }
 
@@ -180,12 +191,12 @@ pub fn scan<F: FnMut(Row) -> Check<()>>(
     db: &Snapshot, root: u32, bounds: &Bounds, stats: bool, mut emit: F,
 ) -> Check<usize> {
     if db.header.encoding != 1 { return Err("need UTF-8 text encoding"); }
-    let mut s = Scan { db, seen: BTreeSet::new(), bounds, matched: 0, previous: None };
+    let mut s = Scan { db, seen: BTreeMap::new(), visited: 0, bounds, matched: 0, previous: None };
     if bounds.limit != 0 && bounds.low <= bounds.high { visit(&mut s, root, 0, &mut emit)?; }
     if stats {
         let decoded = if bounds.count_only { 0 } else { s.matched };
         crate::output::diagnostic(format!("root={} pages_visited={} records_decoded={}",
-                                          root, s.seen.len(), decoded))?;
+                                          root, s.visited, decoded))?;
     }
     Ok(s.matched)
 }

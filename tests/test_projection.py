@@ -42,3 +42,16 @@ class ProjectionTests(DatabaseCase):
             self.assertIn("repeated page", self.cli(q, error=True))
         # Scope of the check is the chain we actually touch. This is not integrity_check.
         self.assertEqual(self.project("SELECT name FROM t", ["Titan"]), 1)
+
+    def test_cycle_on_each_side_of_bitmap_boundaries(self):
+        self.create("CREATE TABLE t(data BLOB, tail TEXT)", 512, [(bytes(140000), "last")])
+        source = self.file.read_bytes()
+        self.assertEqual(self.project("SELECT tail FROM t", ["last"]), len(source) // 512 - 1)
+        for page in (63, 64, 65, 127, 128, 129, 255, 256, 257):
+            with self.subTest(page=page):
+                data = bytearray(source)
+                start = (page - 1) * 512
+                self.assertEqual(int.from_bytes(data[start:start+4], "big"), page + 1)
+                data[start:start+4] = (page - 1).to_bytes(4, "big")
+                self.file.write_bytes(data)
+                self.assertIn("repeated page", self.cli("SELECT tail FROM t", error=True))

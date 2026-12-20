@@ -82,6 +82,14 @@ SQLite. A lookup visited 3 table pages. A descending range returned 1,000 rows
 from 28 table pages. `count(*)` counted all one million leaf entries without
 decoding a single record body. [Full results and methodology](docs/measurements.md).
 
+### How much of a BLOB can a query skip?
+
+On main, `SELECT title` next to a 4 MiB BLOB needed **8,292 bytes** from
+the file. Reading a field *after* the BLOB needed **16,484 bytes**. Each
+intermediate overflow page contributed just its four-byte link. The full
+row took 4,206,692 bytes. These are file reads on one fixture, including
+the header and schema. [Reproduce the trace and peak memory measurements](docs/measurements.md#skipping-a-4-mib-blob).
+
 ## What the checker knows
 
 **Can one bit invent a row?** SQLite writes a single moon with id `-1`.

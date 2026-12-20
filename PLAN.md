@@ -14,7 +14,8 @@ disposable files until locking, atomicity, durability and recovery have independ
 are live in the [counterexample lab](https://rattlesql.dev/#proof).
 The checked CLI matches SQLite across [the public corpus](docs/corpus.md).
 **Next action.** Compare the staged v0.1.0 draft for 9c7680b with the local package and publish after checks.
-Main already has [projected overflow reads](docs/measurements.md). Measure memory and verify boundary arithmetic next.
+Main has [projection, a memory study and checked overflow arithmetic](docs/measurements.md).
+After publishing, start M4 with on-disk index rows on a 512-byte fixture. Compare with ordered SQLite results.
 
 ## Start from zero
 
