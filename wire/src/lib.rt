@@ -1,3 +1,5 @@
+mod turso;
+
 // SQLite 3 file format §1.2.2. Validation belongs to the header reader.
 #[total]
 pub fn page_size(raw: u16) -> u32
@@ -71,10 +73,37 @@ pub fn local_payload(usable: usize, len: usize) -> usize
     ensures direct { 480 ≤ usable → usable ≤ 65536 → len + 35 ≤ usable → result ≡ len }
 {
     if usable < 480 || usable > 65536 { return 0; }
-    if len <= usable - 35 { return len; }
     let min = ((usable - 12) * 32 / 255) - 23;
-    let candidate = min + (len - min) % (usable - 4);
-    if candidate > usable - 35 { min } else { candidate }
+    match turso::payload_overflows(len, usable - 35, min, usable) {
+        Some(local) => local - 4,
+        None => len,
+    }
+}
+
+// Both levels of index B-trees store records. The maximum local
+// payload is smaller so at least four cells fit on an interior page.
+#[total]
+pub fn index_payload(usable: usize, len: usize) -> usize
+    ensures small { usable < 480 → result ≡ 0 }
+    ensures large { 65536 < usable → result ≡ 0 }
+    ensures fits { 480 ≤ usable → usable ≤ 65536 → result + 23 ≤ (usable - 12) * 64 / 255 }
+    ensures bounded { result ≤ len }
+    ensures size {
+        480 ≤ usable → usable ≤ 65536 →
+        let x = ((usable - 12) * 64 / 255) - 23 in
+        let m = ((usable - 12) * 32 / 255) - 23 in
+        let k = m + ((len - m) % (usable - 4)) in
+        ((len ≤ x) → result ≡ len) ×
+        ((x < len) → (k ≤ x) → result ≡ k) × ((x < len) → (x < k) → result ≡ m)
+    }
+{
+    if usable < 480 || usable > 65536 { return 0; }
+    let min = ((usable - 12) * 32 / 255) - 23;
+    let max = ((usable - 12) * 64 / 255) - 23;
+    match turso::payload_overflows(len, max, min, usable) {
+        Some(local) => local - 4,
+        None => len,
+    }
 }
 
 // Exclusive payload offset after one overflow page. A four-byte link

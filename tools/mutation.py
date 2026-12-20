@@ -107,6 +107,8 @@ if __name__ == "__main__":
     if not args.replay:
         reject("page_size", "sentinel", "if raw == 1 { 65536 }", "if raw == 1 { 65535 }")
         reject("digit", "last", "if ninth || byte < 128", "if byte < 128")
+        reject("index_payload", "size", "(usable - 12) * 64 / 255) - 23;",
+               "(usable - 12) * 63 / 255) - 23;")
         reject("overflow_stop", "full", "else { start + capacity }", "else { start + capacity - 1 }")
     print("\n01   The row that never existed\n     Mask the high bit of byte nine.", flush=True)
     reject("ninth", "decode", "append(prefix, bytes[start], true)",

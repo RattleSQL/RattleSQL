@@ -37,6 +37,12 @@ if __name__ == "__main__":
     start = source.index("pub(crate) fn try_read_integer(")
     end = source.index("\n}", start) + 2
     check(source[start:end] in (ROOT / "src/record.rt").read_text(), "try_read_integer")
+    start = source.index("pub(super) fn payload_overflows(")
+    end = source.index("\n}", start) + 2
+    signature, body = source[start:end].split(" {\n", 1)
+    wrapped = (ROOT / "wire/src/turso.rt").read_text()
+    check(signature + "\n    requires" in wrapped and "\n{\n" + body + "\n" in wrapped,
+          "payload_overflows signature and body")
     lexer = upstream(LEXER)
     start = lexer.index("const fn is_identifier_start(")
     end = lexer.index("\n}", start) + 2

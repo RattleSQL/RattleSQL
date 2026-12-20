@@ -106,7 +106,7 @@ byte returns Titan. The checked reader and SQLite return nothing.
 ```sh
 make counterexample  # Check the real build, reject two faults, replay them in isolation
 make verify          # Run SQLite comparisons on the checked executable
-make mutation        # Require rejection on five specific contracts
+make mutation        # Require rejection on six specific contracts
 ```
 
 Rattle checks the [production decoder](wire/src/lib.rt) for **every input
@@ -153,5 +153,6 @@ first proposed bindings.
 [Contributing](CONTRIBUTING.md) | [CI](https://github.com/RattleSQL/RattleSQL/actions/workflows/reader.yml) | [SQLite file format](https://sqlite.org/fileformat2.html) | [MIT license](LICENSE)
 
 RattleSQL is an independent project. We reuse [Turso’s MIT-licensed
-integer decoder, identifier rule and three overflow test setups](third_party/turso/README.md).
-Rattle compiles the Rust decoder unchanged.
+integer decoder, overflow helper, identifier rule and three overflow test setups](third_party/turso/README.md).
+Rattle compiles the Rust decoder unchanged and checks [the overflow helper](wire/src/turso.rt)
+with its original function body.

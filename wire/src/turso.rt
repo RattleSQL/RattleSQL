@@ -1,0 +1,33 @@
+// From Turso core/storage/sqlite3_ondisk.rs at e716c4d73a63.
+// Copyright 2024 the Turso authors. MIT, see third_party/turso/LICENSE.md.
+// The Rust body is unchanged. These contracts belong to RattleSQL.
+#[total]
+pub(super) fn payload_overflows(
+    payload_size: usize,
+    max_local_bytes: usize,
+    min_local_bytes: usize,
+    usable_size: usize,
+) -> Option<usize>
+    requires { 4 < usable_size }
+    requires { usable_size ≤ 65536 }
+    requires { min_local_bytes ≤ max_local_bytes }
+    requires { max_local_bytes + 4 ≤ usable_size }
+    ensures local { payload_size ≤ max_local_bytes → result ≡ None }
+    ensures spill {
+        max_local_bytes < payload_size →
+        let k = min_local_bytes + ((payload_size - min_local_bytes) % (usable_size - 4)) in
+        ((k ≤ max_local_bytes) → result ≡ Some (k + 4)) ×
+        ((max_local_bytes < k) → result ≡ Some (min_local_bytes + 4))
+    }
+{
+    // See https://github.com/sqlite/sqlite/blob/9591d3fe93936533c8c3b0dc4d025ac999539e11/src/dbstat.c#L371
+    if payload_size <= max_local_bytes {
+        return None;
+    }
+
+    let mut space_left = min_local_bytes + (payload_size - min_local_bytes) % (usable_size - 4);
+    if space_left > max_local_bytes {
+        space_left = min_local_bytes;
+    }
+    Some(space_left + 4)
+}
