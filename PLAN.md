@@ -10,19 +10,18 @@ disposable files until locking, atomicity, durability and recovery have independ
 
 ## Now
 
-**M5 is active.** Extract a typed embeddable core. The checked [v0.1.0 release](docs/release.md) stays read-only.
-Main has measured [overflow projection](docs/measurements.md) and [index access](docs/indexes.md).
-[The engine](src/lib.rt) now streams typed cells to the CLI, separately from JSON and diagnostic output.
-The [experimental C and Python binding](bindings/README.md) matches the SQL corpus. Its build is unproved.
-**Next action.** Investigate Turso's parser and AST dependency boundary. Document what can run in Rattle.
-Retain the direct typed API, cancellation checks and `make bindings-test bindings-corpus` as a baseline.
+**M6 is active.** Create new databases in an isolated writer. The CLI, library and v0.1 release remain read-only.
+**Next action.** Build a separate Rattle target to emit a new two-page image with a fixed schema and typed values.
+Start with one table leaf and the schema root. Use SQLite integrity_check and reopen after a SQLite edit.
+Use [the Turso pin](third_party/turso/README.md) for the varint encoder. Keep every experiment on disposable files.
+The [binding](bindings/README.md) is unproved. [parser findings](third_party/turso/README.md#parser-experiment).
 
 ## Start from zero
 
 - Read [AGENTS.md](AGENTS.md) and the guides for the paths you will edit. Run `make context` to check the plan.
 - `make demo` shows a real database written by SQLite, closed, then read by the Rattle executable.
   [CONTRIBUTING.md](CONTRIBUTING.md) covers setup, the compiler pin, build modes and experiment commands.
-- [The reader](src/AGENTS.md) handles closed, trusted UTF-8 rowid databases in rollback journal mode.
+- [The reader](src/AGENTS.md) handles trusted, closed UTF-8 snapshots in rollback journal mode.
   It streams JSON Lines, seeks signed rowids in either direction, reads overflow and counts leaf slots.
   No locking, recovery, WAL, writes, general SQL or equivalence proof. Keep those limits visible.
 - SQLite is the behavior reference. Consult [Turso](third_party/turso/README.md) before porting functionality.
@@ -46,12 +45,7 @@ languages and the acceptance details are working proposals.
 
 - [x] M4. Seek covering indexes and scan WITHOUT ROWID tables. [Queries and evidence](docs/indexes.md)
 
-- [ ] M5. Extract an embeddable core and prototype a stable API.
-  - Separate file access and typed rows from CLI parsing and JSON. Define connection, prepare, bind, step,
-    finalize, cancellation, ownership and error semantics. Run the same corpus through CLI and library.
-  - Prototype a narrow C ABI with a Python consumer. Measure the Rattle trust boundary, memory ownership
-    and packaging cost. Keep interfaces experimental until transactions and error lifetimes are exercised.
-  - Spike Turso's parser and AST boundary before growing a general SQL front end. Reuse its conformance cases.
+- [x] M5. Extract the typed Rattle core and prototype a C API with Python. [Scope and evidence](bindings/README.md)
 
 - [ ] M6. Create and round-trip SQLite files in an isolated writer.
   - Start with a fresh database, one table, one page and bound INSERT values. Add overflow, splits and

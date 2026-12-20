@@ -47,6 +47,13 @@ if __name__ == "__main__":
     start = lexer.index("const fn is_identifier_start(")
     end = lexer.index("\n}", start) + 2
     check(lexer[start:end] in (ROOT / "src/token.rt").read_text(), "is_identifier_start")
+    start = lexer.index("#[inline(always)]\npub(crate) const fn is_identifier_continue")
+    end = lexer.index("\n};", start) + 3
+    check(lexer[start:end] in (ROOT / "src/token.rt").read_text(), "identifier continuation table")
+    ast = upstream("ast/lib.rs")
+    start = ast.index("pub enum Indexed {")
+    end = ast.index("\n}", start) + 2
+    check(ast[start:end] in (ROOT / "src/sql.rt").read_text(), "Indexed enum")
     name = "indexed-by-multiple-rows"
     indexed = upstream("sqlite/conformance/sqlite-sqltests/indexed_by.sqltest")
     check(setup_sql(indexed, name) == (DEST / f"{name}.sql").read_text(), name)

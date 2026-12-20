@@ -5,6 +5,17 @@ use crate::tree::{Access, Bounds};
 use crate::schema::{Table, columns};
 use crate::token::Tokens;
 
+// Indexed from Turso ast/lib.rs at e716c4d73a63. Use the decoded name
+// directly. Copyright 2024 the Turso authors. MIT, see third_party/turso/LICENSE.md.
+type Name = String;
+
+pub enum Indexed {
+    /// `INDEXED BY`: idx name
+    IndexedBy(Name),
+    /// `NOT INDEXED`
+    NotIndexed,
+}
+
 // The rowid gets an extra slot. Declared columns shadow the synonyms separately.
 fn resolve(table: &Table, name: &str) -> Check<usize> {
     let cols = &table.cols;
@@ -20,12 +31,12 @@ fn resolve(table: &Table, name: &str) -> Check<usize> {
     Err("unknown column")
 }
 
-fn candidate(schema: &[Row], table: &str, key: &str, forced: &Option<String>) -> Option<u32> {
+fn candidate(schema: &[Row], table: &str, key: &str, hint: &Option<Indexed>) -> Option<u32> {
     for row in schema {
         if let [Value::Text(kind), Value::Text(index), Value::Text(owner),
                 Value::Integer(root), Value::Text(ddl)] = &row.fields[..] {
             if kind != "index" || !owner.eq_ignore_ascii_case(table) { continue; }
-            if let Some(requested) = forced {
+            if let Some(Indexed::IndexedBy(requested)) = hint {
                 if !requested.eq_ignore_ascii_case(index) { continue; }
             }
             if *root > 0 && *root <= 4294967295 {
@@ -91,14 +102,14 @@ pub fn parse(schema: &[Row], query: &str, params: &[i64]) -> Check<Plan> {
     let (mut root, ddl) = crate::find_table(schema, &name)?;
     let table = columns(ddl)?;
     let cols = &table.cols;
-    let no_index = t.eat("not");
-    let mut forced = None;
-    if no_index {
+    let hint = if t.eat("not") {
         t.expect("indexed")?;
+        Some(Indexed::NotIndexed)
     } else if t.eat("indexed") {
         t.expect("by")?;
-        forced = Some(t.name()?);
-    }
+        Some(Indexed::IndexedBy(t.name()?))
+    } else { None };
+    let forced = matches!(hint, Some(Indexed::IndexedBy(_)));
     let mut slots = Vec::new();
     let mut real = Vec::new();
     for i in 0..cols.len() {
@@ -156,7 +167,7 @@ pub fn parse(schema: &[Row], query: &str, params: &[i64]) -> Check<Plan> {
     if next != params.len() { return Err("unused integer parameter"); }
 
     if let Some((leading, reverse)) = table.leading {
-        if forced.is_some() { return Err("secondary seeks on WITHOUT ROWID tables are unsupported"); }
+        if forced { return Err("secondary seeks on WITHOUT ROWID tables are unsupported"); }
         if let Some(key) = order {
             if key != leading { return Err("ORDER BY requires the leading primary key"); }
             bounds.desc = bounds.desc != reverse;
@@ -172,13 +183,14 @@ pub fn parse(schema: &[Row], query: &str, params: &[i64]) -> Check<Plan> {
     // A covering index contains the filtered field followed by the true
     // rowid. Re-map projections only when every output slot is available.
     if let Some(key) = bounds.filter {
-        let mut covered = !no_index && (order.is_none() || order == Some(key)
+        let mut covered = !matches!(hint, Some(Indexed::NotIndexed))
+                       && (order.is_none() || order == Some(key)
                                         || (equality && order == Some(cols.len())));
         for &slot in &slots {
             if slot != key && slot != cols.len() { covered = false; }
         }
         if covered {
-            if let Some(index) = candidate(schema, &name, &cols[key].name, &forced) {
+            if let Some(index) = candidate(schema, &name, &cols[key].name, &hint) {
                 root = index;
                 bounds.access = Access::Covering;
                 bounds.filter = Some(0);
@@ -189,7 +201,7 @@ pub fn parse(schema: &[Row], query: &str, params: &[i64]) -> Check<Plan> {
     }
     if bounds.table() {
         if !all { select_fields(&mut bounds, &slots, cols.len()); }
-        if forced.is_some() { return Err("requested index cannot cover this query"); }
+        if forced { return Err("requested index cannot cover this query"); }
         if let Some(column) = order {
             if column != cols.len() { return Err("ORDER BY requires rowid or a covering index"); }
         }

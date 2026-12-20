@@ -32,6 +32,11 @@ class QueryTests(DatabaseCase):
                      "select count(*) from t limit 0", "select type,name from sqlite_schema")
         self.assertIn("3.0", self.cli("select price from t limit 1"))
 
+    def test_identifier_continuations(self):
+        self.create('CREATE TABLE t(a$5雪 INTEGER, b_2 TEXT)', rows=[(47, "ok")])
+        self.compare('SELECT a$5雪, B_2 FROM t WHERE a$5雪 = 47')
+        self.cli("SELECT $5 FROM t", error=True)
+
     def test_empty(self):
         self.create("CREATE TABLE t(x)")
         self.compare("SELECT * FROM t", "SELECT count(*) FROM t")

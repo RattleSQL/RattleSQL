@@ -7,6 +7,28 @@ const fn is_identifier_start(b: u8) -> bool {
     b.is_ascii_uppercase() || b == b'_' || b.is_ascii_lowercase() || b > b'\x7F'
 }
 
+#[inline(always)]
+pub(crate) const fn is_identifier_continue(b: u8) -> bool {
+    IDENTIFIER_CONTINUE[b as usize]
+}
+
+/// For each byte, whether it can continue an identifier.
+const IDENTIFIER_CONTINUE: [bool; 256] = {
+    let mut table = [false; 256];
+    let mut i = 0;
+    while i < table.len() {
+        let b = i as u8;
+        table[i] = b == b'$'
+            || b.is_ascii_digit()
+            || b.is_ascii_uppercase()
+            || b == b'_'
+            || b.is_ascii_lowercase()
+            || b > b'\x7F';
+        i += 1;
+    }
+    table
+};
+
 pub struct Tokens<'a> {
     pub rest: &'a str,
 }
@@ -31,7 +53,7 @@ impl<'a> Tokens<'a> {
                 i += 1; // Doubled delimiters are literal quote characters.
             }
         } else {
-            while i < bytes.len() && (is_identifier_start(bytes[i]) || bytes[i].is_ascii_digit() || bytes[i] == b'$') {
+            while i < bytes.len() && is_identifier_continue(bytes[i]) {
                 i += 1;
             }
         }

@@ -2,7 +2,8 @@
 
 Follow a query from `main.rt` through [the library](lib.rt), `sql.rt` and `tree.rt`.
 Only `main.rt` and `output.rt` belong to the CLI. Keep console I/O and JSON out of the engine crate.
-Use `token.rt` for both SQL and stored DDL.
+Use `token.rt` for both SQL and stored DDL. Preserve the engine's Bazel constant evaluation setting
+for the [Turso continuation table](../third_party/turso/README.md#parser-experiment).
 `schema.rt` maps declarations to physical columns. A snapshot in `pager.rt` supplies pages.
 `format.rt` and `record.rt` interpret bytes, then `output.rt` writes JSON Lines.
 

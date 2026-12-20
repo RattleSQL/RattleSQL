@@ -28,3 +28,29 @@ The upstream revision is [e716c4d73a63](https://github.com/tursodatabase/turso/t
 Run `python3 tools/turso.py` to compare these excerpts and the license with the
 pinned GitHub sources. This optional check downloads text only. The build and
 regression tests use the local files and require no Turso installation.
+
+## Parser experiment
+
+The pinned [parser crate](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/parser/Cargo.toml)
+depends on memchr, turso_ast and turso_macros. Its lexer uses a procedural
+macro to generate case-insensitive keyword matches. Rattle's Rust dialect
+cannot run Cargo procedural macros. The [AST crate](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/ast/Cargo.toml)
+also brings CompactString, derive macros and diagnostic dependencies.
+
+Two smaller imports worked in the engine.
+
+* [The identifier continuation table](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/parser/src/lexer.rs#L185-L205)
+  and its accessor are unchanged in [token.rt](../../src/token.rt).
+  The fast compiler accepted the constant loop. The checker needed
+  `const_eval = True` on the engine target for the 256-entry initializer.
+* The [Indexed enum](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/ast/lib.rs#L2508-L2516)
+  represents INDEXED BY, NOT INDEXED or, inside Option, no hint.
+  [sql.rt](../../src/sql.rt) reuses the enum body. It omits derives and
+  uses the tokenizer's decoded String for Name. Turso's full Name retains
+  quoting metadata and a compact string.
+
+Use `python3 tools/turso.py` to compare the excerpts, `make verify` to
+check the engine and `make indexes` to compare hint behavior. These imports
+cover only the identified pieces. The grammar remains local. Before
+importing larger statement types, isolate the macro expansion and pin
+tests for token classification, source spans and quoting semantics.
