@@ -197,9 +197,17 @@ def parameter_cases(path):
             ("SELECT min(n),max(id),count(*) FROM sample WHERE raw=?", [b"missing"]),
             ("SELECT group_concat(label,id),group_concat(label,'/' || '?') FROM names WHERE id>=?", [0]),
             ("SELECT group_concat(label,id) FROM names WHERE id<? GROUP BY 'all'", [-1]),
+            ("SELECT length(group_concat(label, '/')) AS characters FROM names WHERE id>?", [4]),
+            ("SELECT typeof(count(*)) FROM names WHERE id>?", [42]),
+            ("SELECT upper(min(label)),lower(max(label)),length(count(1)) FROM names WHERE id>?", [1]),
+            ("SELECT length(count(*)) FROM names WHERE id>=? LIMIT ? OFFSET ?", [3, 1, 1]),
+            ("SELECT id,length(group_concat(label)) AS size FROM names GROUP BY id HAVING size>? ORDER BY size,id", [0]),
+            ("SELECT typeof(avg(n)),length(sum(n)),typeof(max(raw)) FROM sample WHERE id>?", [0]),
         ])
         if sqlite3.sqlite_version_info >= (3, 44):
             cases.extend([
+                ("SELECT concat('total ',count(1),' names'),length(string_agg(label,',' ORDER BY id)) "
+                 "FROM names WHERE id<?", [10]),
                 ("SELECT group_concat(label,'|' ORDER BY id DESC),group_concat(label ORDER BY id) "
                  "FROM names WHERE id>?", [-1]),
                 ("SELECT string_agg(label,id ORDER BY label DESC,id) AS summary FROM names WHERE id<?", [10]),
@@ -222,6 +230,9 @@ REJECTED = [
     ("SELECT id FROM sample WHERE length(raw)>?", ["1"]),
     ("SELECT id FROM sample WHERE length(raw)=?", [b"1"]),
     ("SELECT length(s) FROM sample GROUP BY length(b)", []),
+    ("SELECT typeof(count(*)) FROM (SELECT id FROM names WHERE id>?)", [0]),
+    ("SELECT length(avg(id)) FROM names WHERE id>?", [2]),
+    ("SELECT concat(count(*),' items') AS label FROM sample HAVING label>?", [3]),
     ("SELECT id FROM sample INDEXED BY bytes WHERE length(raw)>?", [3]),
     ("SELECT id AS size FROM sample WHERE sample.size>?", [2]),
     ("SELECT n+1 AS adjusted FROM sample WHERE adjusted=?", [2]),

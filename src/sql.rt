@@ -5,7 +5,7 @@ use crate::filter::{ComparisonOp, Field, MAX_TERMS, Step, Test};
 use crate::record::{Cell, Row, Value};
 use crate::tree::{Access, Bounds};
 use crate::sort::Order;
-use crate::group::{Groups, Kind, Math, Separator};
+use crate::group::{Groups, Kind, Separator, Transform};
 use crate::schema::{Table, columns};
 use crate::token::Tokens;
 
@@ -832,17 +832,21 @@ pub fn projection(t: &mut Tokens<'_>) -> Check<(Item, Option<Calculation>)> {
             if field.is_none() { prefix.push_str(&part); } else { suffix.push_str(&part); }
         } else {
             if field.is_some() || t.eat("null") || t.eat("distinct") || t.eat("all") {
-                return Err("expected one column in function");
+                return Err("expected one column or aggregate in function");
             }
-            field = Some(reference(t, false)?);
+            let arg = operand_item(t, false)?;
+            if matches!(arg.kind, Kind::Key) && arg.field.column.is_none() {
+                return Err("expected a column or aggregate");
+            }
+            field = Some(arg);
         }
         if !matches!(calc, Calculation::Concat(_, _)) || !t.eat(",") { break; }
     }
     t.expect(")")?;
-    let field = field.ok_or("expected one column in function")?;
-    let expression = saved[..saved.len()-t.rest.len()].trim_start().to_string();
-    Ok((Item { kind: Kind::Key, field, label: alias(t, false)?, expression,
-               separator: None, order: Vec::new() }, Some(calc)))
+    let mut arg = field.ok_or("expected one column or aggregate in function")?;
+    arg.expression = saved[..saved.len()-t.rest.len()].trim_start().to_string();
+    arg.label = alias(t, false)?;
+    Ok((arg, Some(calc)))
 }
 
 fn ordinal(t: &mut Tokens<'_>, width: usize) -> Check<Option<usize>> {
@@ -872,7 +876,7 @@ fn length_slot(table: &Table, key: usize, lengths: &mut Vec<usize>) -> Check<usi
 // Only the visible prefix supplies aliases and numbered positions. Append
 // hidden keys and aggregates once so HAVING and ORDER BY share their values.
 fn group_field(t: &mut Tokens<'_>, table: &Table, visible: &Scope, names: &[String],
-               slots: &mut Vec<usize>, kinds: &mut Vec<Kind>, math: &[(usize, Math)],
+               slots: &mut Vec<usize>, kinds: &mut Vec<Kind>, transforms: &[(usize, Transform)],
                lengths: &mut Vec<usize>, having: bool) -> Check<usize> {
     if !having {
         if let Some(i) = ordinal(t, names.len())? { return Ok(i); }
@@ -891,11 +895,15 @@ fn group_field(t: &mut Tokens<'_>, table: &Table, visible: &Scope, names: &[Stri
         if matches!(kind, Kind::Key) && field.owner.is_none() {
             if let Some(name) = &field.column {
                 if let Some(alias) = visible.fallback(table, name) {
-                    if kinds[alias.output].numeric() { return Ok(alias.output); }
+                    let numeric = match transforms.iter().find(|(i, _)| *i == alias.output) {
+                        Some((_, Transform::Function(calc))) => matches!(calc, Calculation::Arithmetic(_) | Calculation::Length),
+                        _ => kinds[alias.output].numeric(),
+                    };
+                    if numeric { return Ok(alias.output); }
                 }
             }
         }
-        return Err("HAVING requires COUNT, SUM or AVG");
+        return Err("HAVING requires a numeric aggregate or alias");
     }
     let key = if let Some(name) = field.column {
         if matches!(kind, Kind::Key) && field.owner.is_none() {
@@ -911,7 +919,7 @@ fn group_field(t: &mut Tokens<'_>, table: &Table, visible: &Scope, names: &[Stri
     for i in 0..slots.len() {
         // ORDER BY sum(n) needs the original sum even when the SELECT
         // projects sum(n)*-1. Aliases and positions still see that output.
-        if kinds[i] == kind && slots[i] == key && !math.iter().any(|(slot, _)| *slot == i) { return Ok(i); }
+        if kinds[i] == kind && slots[i] == key && !transforms.iter().any(|(slot, _)| *slot == i) { return Ok(i); }
     }
     slots.push(key);
     kinds.push(kind);
@@ -920,7 +928,7 @@ fn group_field(t: &mut Tokens<'_>, table: &Table, visible: &Scope, names: &[Stri
 
 pub struct Plan {
     pub constants: Option<Vec<Value>>,
-    pub math: Vec<(usize, Math)>,
+    pub transforms: Vec<(usize, Transform)>,
     calculations: Vec<(usize, Calculation)>,
     pub root: u32,
     pub bounds: Bounds,
@@ -1247,7 +1255,7 @@ fn constants(t: &mut Tokens<'_>, params: &[Cell<'_>]) -> Prepared<Plan> {
         bounds.low = 0;
     }
     finish(t, params, &mut next, &mut bounds, true)?;
-    Ok(Plan { constants: Some(values), math: Vec::new(), calculations: Vec::new(), root: 0, bounds, column_names, slots: Vec::new(),
+    Ok(Plan { constants: Some(values), transforms: Vec::new(), calculations: Vec::new(), root: 0, bounds, column_names, slots: Vec::new(),
               real: Vec::new(), groups: None, sort: None, join: None, membership: None })
 }
 
@@ -1326,7 +1334,7 @@ pub fn parse(schema: &[Row], query: &str, params: &[Cell<'_>], derived: Option<&
     let mut kinds = Vec::new();
     let mut aggregates = false;
     let mut calculations = Vec::new();
-    let mut math = Vec::new();
+    let mut transforms = Vec::new();
     let mut operands = Vec::new();
     for (output, calc, pair) in projected {
         let Item { kind, field, label, expression, .. } = output.bind(&table, visible)?;
@@ -1340,8 +1348,12 @@ pub fn parse(schema: &[Row], query: &str, params: &[Cell<'_>], derived: Option<&
                 Some(column) => visible.slot(&table, &field.owner, &column)?,
                 None => cols.len(), // count(*) reads no record field
             };
-            if let Some(Calculation::Arithmetic(op)) = calc {
-                math.push((slots.len(), Math::Constant(op)));
+            if let Some(calc) = calc {
+                if matches!(kind, Kind::Avg(_))
+                    && !matches!(calc, Calculation::TypeOf | Calculation::Arithmetic(_)) {
+                    return Err(PrepareError::Sql("formatting a REAL average is unsupported"));
+                }
+                transforms.push((slots.len(), Transform::Function(calc)));
             } else if let Some((op, rhs)) = pair {
                 validate_owner(&rhs.field, visible)?;
                 let key = match rhs.field.column {
@@ -1458,13 +1470,13 @@ pub fn parse(schema: &[Row], query: &str, params: &[Cell<'_>], derived: Option<&
     }
     let outputs = slots.len();
     for (slot, op, key, kind) in operands {
-        math.push((slot, Math::Pair(op, slots.len())));
+        transforms.push((slot, Transform::Pair(op, slots.len())));
         slots.push(key);
         kinds.push(kind);
     }
     let having = if t.eat("having") {
         if !explicit && !aggregates { return Err(PrepareError::Sql("HAVING requires grouping or aggregation")); }
-        let key = group_field(&mut t, &table, visible, &column_names, &mut slots, &mut kinds, &math, &mut lengths, true)?;
+        let key = group_field(&mut t, &table, visible, &column_names, &mut slots, &mut kinds, &transforms, &mut lengths, true)?;
         let calc = scalar::calculation(&mut t, params, &mut next, false)?;
         let op = t.next()?;
         let n = integer(&mut t, params, &mut next)?;
@@ -1480,7 +1492,7 @@ pub fn parse(schema: &[Row], query: &str, params: &[Cell<'_>], derived: Option<&
         loop {
             if keys.len() >= 8 { return Err(PrepareError::Sql("at most eight ordering terms")); }
             let key = if grouped {
-                group_field(&mut t, &table, visible, &column_names, &mut slots, &mut kinds, &math, &mut lengths, false)?
+                group_field(&mut t, &table, visible, &column_names, &mut slots, &mut kinds, &transforms, &mut lengths, false)?
             } else if let Some(i) = ordinal(&mut t, column_names.len())? {
                 for (position, _) in &calculations {
                     if *position == i { return Err(PrepareError::Sql("ordering by a computed output is unsupported")); }
@@ -1593,14 +1605,14 @@ pub fn parse(schema: &[Row], query: &str, params: &[Cell<'_>], derived: Option<&
         bounds.desc = false;
         if bounds.limit != 0 { bounds.limit = usize::MAX; }
         let groups = Some(Groups { explicit, by, kinds, order, having, lengths });
-        return Ok(Plan { constants: None, math, membership, calculations, root, bounds, slots, real, column_names, join, sort: None, groups });
+        return Ok(Plan { constants: None, transforms, membership, calculations, root, bounds, slots, real, column_names, join, sort: None, groups });
     }
 
     if join.is_some() || (distinct && table.leading.is_none()) {
         let sort = buffered_order(&mut bounds, &table, keys, false, distinct)?;
         select_fields(&mut bounds, &slots, cols.len(), &sort);
         if let Some(j) = &join { select_predicates(&mut bounds.selected, &j.on); }
-        return Ok(Plan { constants: None, math, membership, calculations, root, bounds, slots, real, column_names, join, sort, groups: None });
+        return Ok(Plan { constants: None, transforms, membership, calculations, root, bounds, slots, real, column_names, join, sort, groups: None });
     }
     if let Some((leading, reverse)) = table.leading {
         if forced { return Err(PrepareError::Sql("secondary seeks on WITHOUT ROWID tables are unsupported")); }
@@ -1612,7 +1624,7 @@ pub fn parse(schema: &[Row], query: &str, params: &[Cell<'_>], derived: Option<&
         for i in 0..cols.len() { real[cols[i].stored] = cols[i].real; }
         if let Some(key) = bounds.filter { bounds.filter = Some(cols[key].stored); }
         if !all { select_fields(&mut bounds, &slots, cols.len(), &sort); }
-        return Ok(Plan { constants: None, math, membership, calculations, root, bounds, slots, real, column_names, join, sort, groups: None });
+        return Ok(Plan { constants: None, transforms, membership, calculations, root, bounds, slots, real, column_names, join, sort, groups: None });
     }
 
     // COUNT(*) with a rowid correlation needs only the rowid suffix.
@@ -1676,7 +1688,7 @@ pub fn parse(schema: &[Row], query: &str, params: &[Cell<'_>], derived: Option<&
         sort = buffered_order(&mut bounds, &table, keys, streams, distinct)?;
         if !all { select_fields(&mut bounds, &slots, cols.len(), &sort); }
     }
-    Ok(Plan { constants: None, math, membership, calculations, root, bounds, slots, real, column_names, join, sort, groups: None })
+    Ok(Plan { constants: None, transforms, membership, calculations, root, bounds, slots, real, column_names, join, sort, groups: None })
 }
 
 pub fn project<'a>(plan: &Plan, row: &'a Row, scratch: &'a mut Vec<(usize, Value)>) -> Check<Vec<Cell<'a>>> {

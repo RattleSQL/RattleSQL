@@ -86,7 +86,8 @@ fn bind(items: Vec<(Item, Option<Calculation>)>, source: &Option<String>, inner:
             let Some(alias) = source else { return Err("unknown subquery qualifier"); };
             if !owner.eq_ignore_ascii_case(alias) { return Err("unknown subquery qualifier"); }
         }
-        if matches!(kind, Kind::All) && width == 1 {
+        // A wrapped count must never pass through as a plain count.
+        if matches!(kind, Kind::All) && width == 1 && calc.is_none() {
             count = true;
             names.push(match label { Some(name) => name, None => expression });
         } else if !matches!(kind, Kind::Key) {

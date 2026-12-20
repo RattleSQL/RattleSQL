@@ -119,6 +119,37 @@ class GroupTests(DatabaseCase):
         self.assertEqual(run.stdout, "[65536]\n")
         self.assertIn("records_decoded=0", run.stderr.splitlines()[-1])
 
+    def test_wrapped_aggregates(self):
+        self.create("""CREATE TABLE t(id INTEGER PRIMARY KEY,g INTEGER,s TEXT,k INTEGER);
+                       CREATE INDEX i ON t(g);""", 512,
+                    [(1,1,"É",1), (2,1,"a",2), (3,2,"",3), (4,2,"a\0b",4), (5,3,None,None),
+                     (6,4,"雪"*1200,-300), (7,5,"Hello",0)])
+        self.compare("SELECT g,length(group_concat(s)) AS size FROM t GROUP BY g ORDER BY size,g",
+                     "SELECT g,length(group_concat(s)) AS size FROM t GROUP BY g HAVING size>=1 ORDER BY g",
+                     "SELECT length(group_concat(s,'/')),typeof(group_concat(s)),length(count()) FROM t WHERE g=2",
+                     "SELECT g,upper(min(s)),lower(max(s)),typeof(sum(k)) FROM t GROUP BY g ORDER BY g",
+                     "SELECT typeof(avg(k)),length(sum(k)),upper(count(DISTINCT k)) FROM t",
+                     "SELECT g,typeof(sum(k)) AS storage FROM t GROUP BY g ORDER BY sum(k),g",
+                     "SELECT g,length(group_concat(s)),sum(k)+count(*) FROM t GROUP BY g ORDER BY g",
+                     "SELECT length(group_concat(s)) FROM t INDEXED BY i WHERE g=1",
+                     "SELECT length(group_concat(s)),typeof(sum(k)),upper(min(s)) FROM t WHERE g=100",
+                     "SELECT DISTINCT length(count(*)) FROM t GROUP BY g ORDER BY 1",
+                     "SELECT length(count(*)) FROM t WHERE id=17",
+                     "SELECT length(count(*)) FROM t WHERE id>2 LIMIT 1",
+                     "SELECT typeof(count(1)) FROM t WHERE g=4",
+                     "SELECT size FROM (SELECT g,length(group_concat(s)) AS size FROM t GROUP BY g ORDER BY g) WHERE size>1")
+        if sqlite3.sqlite_version_info >= (3, 44):
+            self.compare("SELECT g,concat('x',count(1),' items') AS label FROM t GROUP BY g ORDER BY count(1),g",
+                         "SELECT concat(count(*),' tracks') FROM t",
+                         "SELECT concat('(',sum(k),')') FROM t WHERE id=80",
+                         "SELECT g,length(group_concat(s,'|' ORDER BY id DESC)) FROM t GROUP BY g ORDER BY g",
+                         "SELECT length(string_agg(s,'::' ORDER BY id)) FROM t WHERE g=1")
+        for expr in ("length(*)", "length(sum(k)+1)", "length(group_concat(s)) * 2", "length(count(*) AS n)",
+                     "upper(upper(count(*)))", "concat(count(*),max(s))", "upper(avg(k))", "length(avg(k))"):
+            self.cli("SELECT " + expr + " FROM t", error=True)
+        self.cli("SELECT length(count(*)) FROM (SELECT g FROM t)", error=True)
+        self.cli("SELECT concat(count(*),' items') AS label FROM t HAVING label=7", error=True)
+
     def test_group_concat(self):
         self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,k INTEGER,s TEXT,r REAL)",
                     rows=[(-(2**63), 1, "", 1.0), (-1, 1, None, 1.0), (1, 1, "雪", None),
@@ -239,6 +270,10 @@ class GroupTests(DatabaseCase):
             INSERT INTO t SELECT '' FROM n;""")
         query = "SELECT group_concat(s,'" + "x"*4097 + "') FROM t"
         self.assertIn("payload limit", self.cli(query, error=True))
+        # The 8 MiB + 4096 byte aggregate fits alone but a second copy does not.
+        call = "group_concat(s,'" + "x"*2049 + "')"
+        self.compare("SELECT length(" + call + ") FROM t")
+        self.assertIn("computed text payload limit", self.cli("SELECT upper(" + call + ") FROM t", error=True))
 
     def test_group_empty(self):
         self.create("CREATE TABLE t(k, v INTEGER)", rows=[(None, None), (None, None), ("x", None)])

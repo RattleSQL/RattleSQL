@@ -76,6 +76,22 @@ fn text(calc: &Calculation, cell: &Cell<'_>, room: &mut usize) -> Check<Value> {
     }))
 }
 
+// Aggregate outputs are owned until ordering and pagination finish.
+// Count transformed text against the same budget as the raw aggregates.
+pub fn aggregate(calc: &Calculation, source: &Value, room: &mut usize) -> Check<Value> {
+    let cell = source.cell();
+    match calc {
+        Calculation::Length => length_value(source),
+        Calculation::TypeOf => {
+            let kind = storage(&cell);
+            charge(room, kind.len())?;
+            Ok(Value::Text(kind.to_string()))
+        }
+        Calculation::Arithmetic(op) => op.value(&cell),
+        _ => text(calc, &cell, room),
+    }
+}
+
 pub fn apply<'a>(calculations: &[(usize, Calculation)], cells: &mut [Cell<'a>],
                  scratch: &'a mut Vec<(usize, Value)>) -> Check<()> {
     let mut room = BYTES;

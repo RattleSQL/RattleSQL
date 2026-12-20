@@ -129,7 +129,9 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   never in column metadata, ORDER BY positions or DISTINCT. Apply HAVING before pagination.
   Keep both raw operands for aggregate arithmetic. ORDER BY an alias or position sees the computed value.
   ORDER BY the original aggregate needs a separate raw slot. Check both directions and empty input.
-  Preserve the lone count shortcut. Compare [boundary cases](../tests/test_group.py) and column names.
+  Charge text computed from aggregates against the group budget. For HAVING aliases check the result
+  type after applying the function. Test the lone count shortcut and reject unsupported outer functions
+  over derived counts before streaming. Compare [boundary cases](../tests/test_group.py) and column names.
 - Results stream on stdout. Use `output::send` to propagate write failures. Diagnostics and per-tree stats
   belong on stderr. A late error can follow rows. Check [the CLI contract](../docs/cli.md) when changing output.
   Use cell counts for COUNT(*) on rowid intervals. A non-key table filter must decode the predicate.

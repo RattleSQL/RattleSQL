@@ -4,9 +4,9 @@
 The [corpus](corpus.md) exercises seven supported patterns on 13 tables. Here the SQL varies
 and the data stays fixed. Neither test estimates how many applications will run.
 
-On the [development branch](https://rattlesql.dev/coverage.html) 278 of 358 statements
-match SQLite 3.53.1. Of those, 275 match in order and three return the same rows in
-a different order. The other 80 are refused. The sample includes constant expressions.
+On the [development branch](https://rattlesql.dev/coverage.html) 280 of 358 statements
+match SQLite 3.53.1. Of those, 277 match in order and three return the same rows in
+a different order. The other 78 are refused. The sample includes constant expressions.
 The reader matches 49 of 52 SELECT cases, 100 of 103 WHERE cases, 33 of 47 joins and 21 of 46 subqueries.
 A separate [test](../tests/test_constants.py) compares 3,600 nested expressions, including
 both forms of CASE, COALESCE and IFNULL. It checks the type as well as the value of each result.
@@ -118,6 +118,11 @@ Four titles are just two characters long. “FX” and “RV” appear once each
 and two tracks are called “Go”. Another query finds 2,526 tracks with a
 nonempty composer field. Each [length query](cli.md#column-functions-on-main)
 visits 58 data pages and decodes all 3,503 records in `make catalogue`.
+
+The [longest list](cli.md#functions-on-aggregate-results) of titles on one
+album takes 1,005 characters, including the commas and spaces. It belongs
+to album 141. The same query for album 1 returns 187 characters for ten
+tracks and visits just four data pages using the album index.
 
 ### Arithmetic on totals
 

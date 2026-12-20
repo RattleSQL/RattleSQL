@@ -79,6 +79,8 @@ def measure(app, env, node, db, path, image, sql, params):
 
 # Additional examples on the same snapshot. Keep the original 16 fixed.
 TRACKLISTS = [
+    ("album caption", "SELECT length(group_concat(Name,', ')) AS characters,concat(count(*),' tracks') AS tracks "
+     "FROM Track WHERE AlbumId=?", [1]),
     ("album tracks", "SELECT AlbumId, group_concat(Name, ' • ' ORDER BY TrackId) AS tracks "
      "FROM Track WHERE AlbumId=? GROUP BY AlbumId", [1]),
     ("same album", "SELECT a.Name, group_concat(b.Name, ' • ' ORDER BY b.TrackId) AS tracks "
@@ -103,6 +105,14 @@ WHERE NOT EXISTS (
 )""", []),
     ("playlist tracks", "SELECT t.TrackId, t.Name FROM Track t WHERE EXISTS "
      "(SELECT * FROM PlaylistTrack p WHERE p.PlaylistId=? AND p.TrackId=t.TrackId) ORDER BY t.TrackId LIMIT ?", [1, 10]),
+]
+
+
+WRAPPED = [
+    ("longest track lists", "SELECT AlbumId,length(group_concat(Name,', ')) AS characters FROM Track "
+     "GROUP BY AlbumId ORDER BY characters DESC,AlbumId LIMIT ?", [3], (3, 58, 3503)),
+    ("album summary", "SELECT length(group_concat(Name,', ')) AS characters,typeof(count(*)) AS storage "
+     "FROM Track WHERE AlbumId=?", [1], (1, 4, 20)),
 ]
 
 
@@ -254,7 +264,8 @@ def run(app, env):
         if {"plans": plans, "hits": dots} != json.loads((ROOT / "site/artists.json").read_text()):
             raise ValueError("review the self-titled albums in site/artists.json")
         for group, queries in (("columns", COLUMN_FILTERS), ("derived", DERIVED),
-                               ("arithmetic", AGGREGATES), ("aliases", ALIASES), ("length", LENGTHS)):
+                               ("arithmetic", AGGREGATES), ("aliases", ALIASES), ("length", LENGTHS),
+                               ("wrapped", WRAPPED)):
             for name, sql, params, expected in queries:
                 answer, cost = measure(app, env, node, db, path, image, sql, params)
                 if not answer or (cost["rows"], cost["pages"], cost["decoded"]) != expected:

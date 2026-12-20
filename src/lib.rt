@@ -215,7 +215,7 @@ impl Statement<'_> {
             })?;
             stats.matched = 0;
             if groups.order.take == 0 { return Ok(stats); }
-            let result = groups.collect(&input, &plan.slots, &real, &plan.math)?;
+            let result = groups.collect(&input, &plan.slots, &real, &plan.transforms)?;
             let columns = vec![false; plan.slots.len()];
             let mut unique = Vec::new();
             if groups.order.distinct {
@@ -256,7 +256,8 @@ impl Statement<'_> {
         })?;
         if plan.bounds.count_only && plan.bounds.limit != 0 {
             let mut fields = [Value::Integer(stats.matched as i64)];
-            group::calculate(&mut fields, &plan.math)?;
+            let mut room = sort::BYTES;
+            group::calculate(&mut fields, &plan.transforms, &mut room)?;
             emit(&[fields[0].cell()])?;
         }
         Ok(stats)

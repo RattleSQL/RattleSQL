@@ -239,6 +239,24 @@ The reader computes each length once per input row for grouping. These keys
 use the regular sort budget. The length filter and computed group keys use
 table scans. A forced secondary index is unsupported on these paths.
 
+### Functions on aggregate results
+
+Apply one of the same five functions to a single aggregate. For example,
+measure the space a comma-separated list of titles would take in a player.
+
+```sql
+SELECT AlbumId, length(group_concat(Name, ', ')) AS characters
+FROM Track GROUP BY AlbumId
+ORDER BY characters DESC, AlbumId LIMIT 3;
+```
+
+Order by the output name or position to sort on the computed result.
+Ordering by the original aggregate uses its raw value. HAVING accepts a
+numeric output alias such as `characters`. Text results share the 16 MiB
+group payload limit with the aggregates. Use `typeof` for REAL values.
+Formatting reals, nesting scalar functions and wrapping the outer count
+of a subquery are unsupported.
+
 ### Reading a query result on main
 
 ```sql
