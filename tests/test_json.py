@@ -103,6 +103,37 @@ class JsonTests(DatabaseCase):
                     rows=[("[]", 1), ('{"a":1}', 2), (None, 3)])
         self.compare("SELECT id,json_type(doc) FROM t WHERE json_valid(doc) ORDER BY id")
 
+    def test_many_paths(self):
+        docs = [None, "null", "false", "-0", "0.2E+01", '"a b"', '["x"]', "[]",
+                r'{"a":{"x":true},"a":{"x":false,"y":2}}', r'{"a":{},"a":{"x":1}}',
+                r'{"\u0061":{"y":[3]},"a":1}', r'{"a":[{"x":"\u0000"}],"ab":"a\"b","abc":-0.125}']
+        rng = random.Random(1964)
+        for i in range(256):
+            entry = {"x": rng.choice([True, False, i, -i, i/4, None, "a\0b", '🪐"雪', [], {}])}
+            doc = {"a": [entry, {"x": i}], "ab": entry, "abc": i, "abc0": [1], "abc1": "雪"}
+            docs.append(json.dumps(doc, indent=i % 3, ensure_ascii=i % 2 == 0))
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,doc TEXT)", 512, list(enumerate(docs)))
+        paths = ["$.a[0].x", "$.a[0]", "$", "$.a", "$.a[0].x", "$.abc", "$.ab", "$.abc0", "$.abc1",
+                 "$.a[1].x", "$.a.x", "$.a.y", "$.missing", "$[0]", "$.abc1", "$"]
+        for seq in (paths, list(reversed(paths)), paths[:2], paths[2:10]):
+            args = ",".join("?" for _ in seq)
+            self.compare(f"SELECT id,json_extract(doc,{args}) FROM t ORDER BY id", seq)
+        self.compare("SELECT json_extract(),json_extract('bad'),json_extract(?,NULL,'$.x')", ["{}"])
+        self.compare("SELECT count(*) FROM t WHERE json_extract(doc,'$.a','$.b')='[null,null]'")
+        self.compare("SELECT json_extract(doc,?,?) AS k,count(*) FROM t GROUP BY k ORDER BY k", paths[:2])
+        self.compare("SELECT json_extract(j,?,?) FROM (SELECT json_group_array(id) AS j FROM t WHERE id<?)",
+                     ["$[1]", "$[0]", 2])
+        self.cli("SELECT json_extract(doc" + ",'$'"*17 + ") FROM t", error=True)
+        self.cli("SELECT json_extract(?, '$',NULL)", "text:bad", error=True)
+        self.cli("SELECT json_extract(doc,'$.a','$.b'),count(*) FROM t "
+                 "GROUP BY json_extract(doc,'$.b','$.a')", error=True)
+        self.cli("SELECT json_extract(?, '$.x', '$.y')", 'text:{"x":3,"y":1,"z":}', error=True)
+
+    def test_repeated_path_byte_limit(self):
+        self.create("CREATE TABLE t(doc TEXT)", 65536, [('"' + 'x'*(2**20) + '"',)])
+        error = self.cli("SELECT json_extract(doc" + ",'$'"*16 + ") FROM t", error=True)
+        self.assertIn("payload limit", error)
+
     def test_byte_limit(self):
         size = 16 * 1024 * 1024
         for length in (size, size + 1):
@@ -155,7 +186,7 @@ class JsonTests(DatabaseCase):
         self.create("CREATE TABLE t(doc TEXT)", rows=[('{"a":1,"bad":[1,]}',)])
         for doc in (r'"\ud800"', r'"\udc00"', r'"\ud800\u0020"', '"unfinished', '1e999', '["a",]', '{a:2}'):
             self.cli("SELECT json_extract(?,'$')", "text:"+doc, error=True)
-        for sql in ("SELECT json_extract(doc,'$.a') FROM t", "SELECT json_extract(doc) FROM t",
+        for sql in ("SELECT json_extract(doc,'$.a') FROM t", "SELECT json_extract(doc,0) FROM t",
                     "SELECT json_extract(x'3132','$')", "SELECT json(1.25)", "SELECT json_extract(1.25,'$')",
                     "SELECT json_extract('bad',NULL)", "SELECT json_extract('[]','$[no]')",
                     "SELECT json_extract(doc,'$.a'),count(*) FROM t GROUP BY json_extract(doc,'$.b')"):
@@ -168,7 +199,7 @@ class JsonTests(DatabaseCase):
         docs.extend([None, "{}", "null", '[3,"b"]', r'{"a":[{"key":"\u0000x"}]}', '{"a":null,"a":[1]}'])
         self.create("CREATE TABLE t(id INTEGER PRIMARY KEY, doc TEXT)", 512, list(enumerate(docs)))
         for op in ("->", "->>"):
-            for path in ("$.a[0].key", "$", "a", "1", 1, "a.b", "missing"):
+            for path in ("$.a[0].key", "$", "a", "$.1", 1, "a.b", "missing"):
                 self.compare(f"SELECT id,doc {op} ? FROM t ORDER BY id", [path])
             self.compare(f"SELECT id,doc->'a'->0{op}'key' FROM t ORDER BY id")
             self.compare(f"SELECT id,doc -> ? -> ? {op} ? FROM t ORDER BY id", ["a", 0, "key"])
@@ -198,6 +229,9 @@ class JsonTests(DatabaseCase):
             self.cli("SELECT " + term, error=True)
         self.cli("SELECT doc -> 'a',count(*) FROM t GROUP BY doc ->> 'a'", error=True)
         self.cli("SELECT doc -> ? FROM t", "-1", error=True)
+        for label in ("1", "01", "0"):
+            self.cli("SELECT doc -> ? FROM t", "text:"+label, error=True)
+            self.cli("SELECT '{}' ->> ?", "text:"+label, error=True)
 
     def test_extract_shared_budget(self):
         # Unicode escapes consume six input bytes apiece but only one output byte.

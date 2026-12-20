@@ -442,9 +442,12 @@ The [ten IDs](dialect.md#json-track-lists) fit in two index pages.
   A missing field, SQL NULL input or NULL path gives SQL NULL.
 * `json_array_length(x, path)` counts the elements of an array. Other JSON values give 0.
   A missing field gives SQL NULL. Both functions also work without a path.
-* `json_extract(x, path)` returns the selected SQL value. Booleans become
+* With one path, `json_extract(x, path)` returns the selected SQL value. Booleans become
   integers, strings are unescaped, and missing values and JSON null become
   SQL NULL. Arrays and objects come back as compact JSON text.
+* With two to sixteen paths, `json_extract` returns a JSON array in request
+  order. Repeated paths repeat their values. Missing fields give JSON null.
+  A NULL path makes the entire result SQL NULL. With no paths the result is NULL.
 * `json(x)` removes whitespace outside strings. It keeps duplicate names,
   number spelling and escapes. Only `json_valid` accepts malformed input.
 
@@ -467,8 +470,9 @@ SELECT '{"items":[true,null]}' -> 'items' -> 0,
 The result is `["true",1]`. A JSON null gives the text `'null'` with `->`
 and SQL NULL with `->>`. A missing field gives SQL NULL with either.
 Pass an integer for an array index or a string for an object label.
-For example, `doc -> 1` reads the second element and `doc -> '1'` reads
-a field named 1. Short labels accept ASCII letters, digits, spaces,
+For example, `doc -> 1` reads the second element and `doc -> '$.1'` reads
+a field named 1. SQLite 3.45 and 3.46 interpret a bare `'1'` differently,
+so the reader rejects all-digit labels in shorthand. Other short labels accept ASCII letters, digits, spaces,
 dots, hyphens and underscores. Use up to eight arrows with `->>` last.
 Use `typeof` on a constant expression to inspect its result type.
 

@@ -98,6 +98,26 @@ The batch also buffers its two join inputs and the requested order.
 A query that fails partway through can have emitted rows already. Check its
 exit status before using the result.
 
+## Eight JSON paths
+
+Run `make json-reads` to compare two filters on 4,096 events. Each event has 16 sensor readings.
+[The generator](../tools/json_reads.py) changes only the last requested reading on half the rows.
+Both filters must inspect all eight readings. SQLite 3.53.1 and the checked RattleSQL CLI returned
+the same 2,048 ordered integer IDs.
+
+| RattleSQL filter | Table page visits | Rows decoded | Median | Range |
+| --- | ---: | ---: | ---: | ---: |
+| Eight calls to `json_extract`, joined by AND | 589 | 4,096 | 231.99 ms | 196.18–261.79 ms |
+| One `json_extract` with eight paths | 589 | 4,096 | 52.41 ms | 40.57–56.61 ms |
+
+One call scans each document once and compares the resulting array as text. The separate calls
+each parse the whole document and compare integers. Those filters are equivalent on this fixture.
+A JSON number spelled `1.0` can compare equal to integer 1 while producing different array text.
+
+These are seven warm runs per filter on a shared x86-64 Linux host, alternating order after a warmup
+for each. Times include process startup and output. The runner checks the results after timing.
+Page visits count requests to the reader. The OS may serve them from cache.
+
 ## Turso regression fixtures
 
 The [overflow tests](../tests/test_turso.py) run the setup SQL from three

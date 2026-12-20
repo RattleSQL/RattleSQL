@@ -304,13 +304,27 @@ STORED_PATTERNS = [
 ]
 
 
+JSON_BATCHES = [
+    ("first and last", "SELECT json_extract(j,?,?,?,?) FROM "
+     "(SELECT json_group_array(TrackId ORDER BY TrackId) AS j FROM Track WHERE AlbumId=?)",
+     ["$[9]", "$[0]", "$[9]", "$[10]", 1], (1, 2, 10)),
+    ("requested titles", "WITH q AS (SELECT json_group_object(CAST(TrackId AS TEXT),Name) AS j FROM Track "
+     "WHERE AlbumId=?) SELECT json_extract(j,?,?,?) FROM q", [1, "$.14", "$.2", "$.1"], (1, 4, 20)),
+    ("title and record", "SELECT json_extract(j,?,?) FROM (SELECT json_group_array(json_object('title',Name) "
+     "ORDER BY TrackId) AS j FROM Track WHERE AlbumId=?)", ["$[4].title", "$[4]", 1], (1, 4, 20)),
+    ("empty request", "SELECT json_extract(j,?,?) FROM "
+     "(SELECT json_group_array(TrackId ORDER BY TrackId) AS j FROM Track WHERE AlbumId=?)",
+     ["$[0]", "$[1]", 0], (1, 2, 0)),
+]
+
+
 JSON_ARROWS = [
     ("album opener", "SELECT j -> 0 -> 'title',j -> 0 ->> 'title' FROM "
      "(SELECT json_group_array(json_object('title',Name) ORDER BY TrackId) AS j FROM Track WHERE AlbumId=?)",
      [1], (1, 4, 20)),
     ("by ID", "SELECT j ->> ?,j ->> ? FROM "
      "(SELECT json_group_object(CAST(TrackId AS TEXT),Name) AS j FROM Track WHERE AlbumId=?)",
-     ["1", "14", 1], (1, 4, 20)),
+     ["$.1", "$.14", 1], (1, 4, 20)),
     ("last and missing", "WITH q AS (SELECT json_group_array(TrackId ORDER BY TrackId) AS j FROM Track "
      "WHERE AlbumId=?) SELECT j ->> ?,j ->> ? FROM q", [1, 9, 10], (1, 2, 10)),
 ]
@@ -568,7 +582,7 @@ def run(app, env):
                 first = f"first {answer['rows'][0]}" if answer["rows"] else "empty result"
                 print(f"{group} · {name} · {cost} · {first}", flush=True)
         if sqlite3.sqlite_version_info >= (3, 44):
-            for name, sql, params, expected in JSON_TRACKS + JSON_FIELDS + JSON_ARROWS:
+            for name, sql, params, expected in JSON_TRACKS + JSON_FIELDS + JSON_ARROWS + JSON_BATCHES:
                 answer, cost = measure(app, env, node, db, path, image, sql, params)
                 if not answer or (cost["rows"], cost["pages"], cost["decoded"]) != expected:
                     raise ValueError(f"JSON track list changed for {name}: {answer}, {cost}")

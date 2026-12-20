@@ -11,6 +11,8 @@
   the native CLI's peak RSS. Keep `make membership` separate from the v0.1.0 workload. Check each
   input tree against dbstat and compare counts with SQLite before reporting memory. All honor `RATTLESQL_BIN`. Keep the 512-byte and 4 KiB fixtures distinct.
   Change expected counts only after explaining the difference in [measurements](../docs/measurements.md).
+- In `json_reads.py`, alternate the two filters and check the exact typed IDs and equal page visits
+  outside the timer. Keep elapsed time descriptive. The last predicate must be evaluated for every row.
 - Keep [joins.py](joins.py) independent of the pinned SQL sample. Require an exact match on all
   generated statements, with unique pair ordering for non-aggregate queries. Run `make joins verify`.
 - `indexes.py` must verify both roots and results. Specify a tie breaker when testing order.

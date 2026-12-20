@@ -81,6 +81,10 @@ footprint: build
 membership: build
 	python3 tools/footprint.py --membership
 
+.PHONY: json-reads
+json-reads: proof
+	RATTLESQL_BIN=bazel-bin/rattlesql python3 tools/json_reads.py
+
 .PHONY: joins
 joins: build
 	python3 tools/joins.py

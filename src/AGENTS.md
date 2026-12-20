@@ -61,7 +61,11 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   Charge bytes before appending. A group key can own text, including in a subquery. Fill the scratch vector
   before borrowing its results. Exercise malformed tails and the shared output budget in tests/test_json.py.
   Join consecutive -> paths only while the intermediate results retain JSON spelling. Stop at ->>.
-  An integer arrow operand indexes an array. A digit string names a field. Check both through the drivers.
+  Use 1 for an array index and '$.1' for an object member. Reject all-digit shorthand labels. SQLite
+  3.45 treats them as indexes and 3.46 as names. Compare test_arrows with both versions.
+  A path bit identifies an argument position, even for duplicate requests. Retire a matched child only
+  in its parent frame. Keep requested containers and descendants independent. Test 16 and 17 paths,
+  repeated large fragments and malformed suffixes. Check equal page visits in `make json-reads`.
   Compare the function and every compiled path step before sharing a group key. For outer calls, bind paths
   before FROM subqueries and after CTE definitions. Test both orders and [the edit matrix](../tests/test_json.py).
 - Parse skipped CASE and COALESCE branches for syntax and parameter positions. Skip their computations.

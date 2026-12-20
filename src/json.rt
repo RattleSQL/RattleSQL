@@ -4,6 +4,7 @@ use crate::{Cell, Check, Tokens, Value};
 use crate::sql::{Prepared, PrepareError};
 
 const DEPTH: usize = 1000;
+const MAX_PATHS: usize = 16;
 const INVALID: &str = "expected strict JSON text";
 const BAD_PATH: &str = "expected $, .name or [index] in JSON path";
 
@@ -16,7 +17,7 @@ enum Part { Name(String), Index(usize) }
 #[derive(PartialEq)]
 pub struct Call {
     op: Op,
-    path: Option<Vec<Part>>,
+    paths: Option<Vec<Vec<Part>>>,
 }
 
 pub fn start(t: &mut Tokens<'_>) -> Option<Op> {
@@ -94,6 +95,10 @@ pub fn arrows(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize, boolean
             Value::Null => missing = true,
             Value::Integer(n) if n >= 0 && n <= i32::MAX as i64 => parts.push(Part::Index(n as usize)),
             Value::Text(s) if s.starts_with('$') => parts.extend(path(&s).map_err(error)?),
+            // A bare digit string indexes an array in SQLite 3.45 and
+            // names an object member in 3.46. Require explicit intent.
+            Value::Text(s) if !s.is_empty() && s.as_bytes().iter().all(|c| c.is_ascii_digit()) =>
+                return Err(error("ambiguous JSON label: use an integer index or a path such as $.1")),
             Value::Text(s) if !s.is_empty() && s.len() <= 4096 && s.as_bytes().iter().all(
                 |c| c.is_ascii_alphanumeric() || b"_ .-".contains(c)) => parts.push(Part::Name(s)),
             _ => return Err(error("expected a JSON path, label or nonnegative array index")),
@@ -101,27 +106,33 @@ pub fn arrows(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize, boolean
         if parts.len() > DEPTH { return Err(PrepareError::Sql("JSON path too deep")); }
     }
     if hops == 0 { return Err(PrepareError::Sql("expected JSON arrow")); }
-    Ok(Call { op, path: if missing { None } else { Some(parts) } })
+    Ok(Call { op, paths: if missing { None } else { Some(vec![parts]) } })
 }
 
-// Compile the path once per statement. SQL NULL as a path is distinct
-// from an omitted path (the root).
+// Compile paths once per statement. A SQL NULL path nulls the entire
+// result. An omitted path means the root for json_type and json_array_length.
 pub fn finish(t: &mut Tokens<'_>, op: Op, params: &[Cell<'_>], next: &mut usize) -> Prepared<Call> {
-    let parts = if !matches!(op, Op::Valid | Op::Compact) && t.eat(",") {
-        if t.eat("null") { None }
-        else if t.rest.trim_start().starts_with('\'') { Some(path(&t.literal()?)?) }
-        else if t.rest.trim_start().starts_with('?') {
-            match crate::sql::operand(t, params, next)? {
-                Value::Text(s) => Some(path(&s).map_err(PrepareError::Bind)?),
-                Value::Null => None,
-                _ => return Err(PrepareError::Bind("expected a text JSON path")),
-            }
-        } else { return Err(PrepareError::Sql(BAD_PATH)); }
-    } else if op == Op::Extract {
-        return Err(PrepareError::Sql("json_extract requires a path"));
-    } else { Some(Vec::new()) };
+    let mut paths = Vec::new();
+    let mut missing = false;
+    if !matches!(op, Op::Valid | Op::Compact) && t.eat(",") {
+        loop {
+            if paths.len() == MAX_PATHS { return Err(PrepareError::Sql("at most 16 JSON paths")); }
+            let p = if t.eat("null") { None }
+                else if t.rest.trim_start().starts_with('\'') { Some(path(&t.literal()?)?) }
+                else if t.rest.trim_start().starts_with('?') {
+                    match crate::sql::operand(t, params, next)? {
+                        Value::Text(s) => Some(path(&s).map_err(PrepareError::Bind)?),
+                        Value::Null => None,
+                        _ => return Err(PrepareError::Bind("expected a text JSON path")),
+                    }
+                } else { return Err(PrepareError::Sql(BAD_PATH)); };
+            if p.is_none() { missing = true; }
+            paths.push(p.unwrap_or_default());
+            if op != Op::Extract || !t.eat(",") { break; }
+        }
+    } else if op != Op::Extract { paths.push(Vec::new()); }
     t.expect(")")?;
-    Ok(Call { op, path: parts })
+    Ok(Call { op, paths: if missing { None } else { Some(paths) } })
 }
 
 impl Call {
@@ -130,7 +141,9 @@ impl Call {
 
     pub fn run(&self, cell: &Cell<'_>, room: &mut usize) -> Check<Value> {
         // SQLite validates the input even when the path is SQL NULL.
-        let parts = match &self.path { Some(p) => p.as_slice(), None => &[] };
+        let paths = match &self.paths { Some(p) => p.as_slice(), None => &[] };
+        // With no paths at all, SQLite returns NULL without parsing the document.
+        if self.paths.is_some() && paths.is_empty() { return Ok(Value::Null); }
         let number;
         let input = match cell {
             Cell::Null => return Ok(Value::Null),
@@ -140,7 +153,8 @@ impl Call {
                 if !x.is_finite() { return Err("expected a finite JSON number"); }
                 // The spelling of a SQL REAL argument differs across SQLite versions.
                 if self.op == Op::Valid { return Ok(Value::Integer(1)); }
-                if self.path.is_none() || !parts.is_empty() { return Ok(Value::Null); }
+                if self.paths.is_none() { return Ok(Value::Null); }
+                if paths.len() == 1 && !paths[0].is_empty() { return Ok(Value::Null); }
                 return match self.op {
                     Op::Length => Ok(Value::Integer(0)),
                     Op::Type => Ok(Value::Text("real".to_string())),
@@ -153,10 +167,23 @@ impl Call {
                 s.split('\0').next().unwrap_or("")
             }
         };
-        let parsed = Reader { b: input.as_bytes(), i: 0 }.scan(parts);
+        let parsed = Reader { b: input.as_bytes(), i: 0 }.scan(paths);
         if self.op == Op::Valid { return Ok(Value::Integer(parsed.is_ok() as i64)); }
-        let Some(hit) = parsed? else { return Ok(Value::Null); };
-        if self.path.is_none() { return Ok(Value::Null); }
+        let hits = parsed?;
+        if self.paths.is_none() { return Ok(Value::Null); }
+        if paths.len() > 1 {
+            let mut out = String::new();
+            append(&mut out, "[", room)?;
+            for (i, hit) in hits[..paths.len()].iter().enumerate() {
+                if i > 0 { append(&mut out, ",", room)?; }
+                if let Some(item) = hit {
+                    fragment(&input[item.start..item.end], &mut out, room)?;
+                } else { append(&mut out, "null", room)?; }
+            }
+            append(&mut out, "]", room)?;
+            return Ok(Value::Text(out));
+        }
+        let Some(hit) = hits[0] else { return Ok(Value::Null); };
         let raw = &input[hit.start..hit.end];
         match self.op {
             Op::Type => {
@@ -173,6 +200,7 @@ impl Call {
 
 // Offsets refer to the original UTF-8 document. The scanner visits
 // every byte before we copy or unquote the selected value.
+#[derive(Clone, Copy)]
 struct Hit {
     start: usize,
     end: usize,
@@ -189,8 +217,13 @@ fn append(out: &mut String, text: &str, room: &mut usize) -> Check<()> {
 // Keep number spelling, escape spelling, duplicate labels and key order.
 // Only whitespace outside strings disappears in a strict JSON fragment.
 fn compact(raw: &str, room: &mut usize) -> Check<Value> {
-    let bytes = raw.as_bytes();
     let mut out = String::new();
+    fragment(raw, &mut out, room)?;
+    Ok(Value::Text(out))
+}
+
+fn fragment(raw: &str, out: &mut String, room: &mut usize) -> Check<()> {
+    let bytes = raw.as_bytes();
     let mut quoted = false;
     let mut start = 0;
     let mut i = 0;
@@ -199,15 +232,14 @@ fn compact(raw: &str, room: &mut usize) -> Check<Value> {
             b'"' => quoted = !quoted,
             b'\\' if quoted => i += 1,
             b' ' | b'\n' | b'\r' | b'\t' if !quoted => {
-                if start < i { append(&mut out, &raw[start..i], room)?; }
+                if start < i { append(out, &raw[start..i], room)?; }
                 start = i+1;
             }
             _ => {}
         }
         i += 1;
     }
-    append(&mut out, &raw[start..], room)?;
-    Ok(Value::Text(out))
+    append(out, &raw[start..], room)
 }
 
 fn unit(s: &str) -> Check<u32> {
@@ -269,8 +301,15 @@ fn extract(raw: &str, kind: &str, room: &mut usize) -> Check<Value> {
 struct Frame {
     object: bool,
     count: usize,
-    selected: bool,
-    found: bool,
+    target: u32,
+    remaining: u32,
+}
+
+// Called only while the set is nonempty.
+fn pop_bit(bits: &mut u32) -> usize {
+    let i = bits.trailing_zeros() as usize;
+    *bits &= *bits-1;
+    i
 }
 
 struct Reader<'a> {
@@ -311,12 +350,10 @@ impl Reader<'_> {
         Ok(kind)
     }
 
-    // An unquoted path name uses ASCII letters, digits and underscores.
-    // Compare Unicode escapes to that alphabet without allocating a key.
-    fn string(&mut self, name: Option<&[u8]>) -> Check<bool> {
+    // Compare escapes to all candidate ASCII path labels while reading the
+    // key once. No key or document copies are needed to resolve the paths.
+    fn string(&mut self, mut matches: u32, names: &[&[u8]]) -> Check<u32> {
         if !self.eat(b'"') { return Err(INVALID); }
-        let mut matches = name.is_some();
-        let wanted = name.unwrap_or(&[]);
         let mut n = 0;
         while !self.eat(b'"') {
             let mut c = self.peek();
@@ -332,22 +369,31 @@ impl Reader<'_> {
                         code = code * 16 + digit;
                         self.i += 1;
                     }
-                    if code > 127 { matches = false; }
+                    if code > 127 { matches = 0; }
                     c = code as u8;
                 } else if b"\"\\/bfnrt".contains(&c) {
-                    matches = false;
+                    matches = 0;
                 } else { return Err(INVALID); }
             }
-            if wanted.get(n) != Some(&c) { matches = false; }
+            let mut pending = matches;
+            while pending != 0 {
+                let i = pop_bit(&mut pending);
+                if names[i].get(n) != Some(&c) { matches &= !(1 << i); }
+            }
             n += 1;
         }
-        Ok(matches && n == wanted.len())
+        let mut pending = matches;
+        while pending != 0 {
+            let i = pop_bit(&mut pending);
+            if names[i].len() != n { matches &= !(1 << i); }
+        }
+        Ok(matches)
     }
 
     fn value(&mut self) -> Check<&'static str> {
         if self.eat(b'[') { return Ok("array"); }
         if self.eat(b'{') { return Ok("object"); }
-        if self.peek() == b'"' { self.string(None)?; return Ok("text"); }
+        if self.peek() == b'"' { self.string(0, &[])?; return Ok("text"); }
         for literal in ["true", "false", "null"] {
             if self.b[self.i..].starts_with(literal.as_bytes()) {
                 self.i += literal.len();
@@ -357,31 +403,42 @@ impl Reader<'_> {
         self.number()
     }
 
-    fn scan(&mut self, parts: &[Part]) -> Check<Option<Hit>> {
+    // Each bit belongs to one requested path, including duplicates.
+    // A frame remembers which requests have already matched a child.
+    // This keeps the first duplicate label even when a deeper key is missing.
+    fn scan(&mut self, paths: &[Vec<Part>]) -> Check<[Option<Hit>; MAX_PATHS]> {
         let mut stack = Vec::new();
-        let mut selected = true;
-        let mut result = None;
+        let mut selected = (1u32 << paths.len()) - 1;
+        let mut hits = [None; MAX_PATHS];
+        let mut names: [&[u8]; MAX_PATHS] = [&[]; MAX_PATHS];
         loop {
             self.space();
             let start = self.i;
             let kind = self.value()?;
-            if selected && stack.len() == parts.len() {
-                result = Some(Hit { start, end: self.i, kind, count: 0 });
+            let mut pending = selected;
+            let mut target = 0;
+            while pending != 0 {
+                let i = pop_bit(&mut pending);
+                if stack.len() == paths[i].len() {
+                    hits[i] = Some(Hit { start, end: self.i, kind, count: 0 });
+                    target |= 1 << i;
+                }
             }
             if kind == "object" || kind == "array" {
                 if stack.len() == DEPTH { return Err(INVALID); }
-                stack.push(Frame { object: kind == "object", count: 0, selected, found: false });
+                stack.push(Frame { object: kind == "object", count: 0, target, remaining: selected & !target });
             }
             loop {
                 self.space();
                 let depth = stack.len();
                 let Some(frame) = stack.last_mut() else {
                     if self.i != self.b.len() { return Err(INVALID); }
-                    return Ok(result);
+                    return Ok(hits);
                 };
                 if self.eat(if frame.object { b'}' } else { b']' }) {
-                    if frame.selected && depth == parts.len()+1 {
-                        let hit = result.as_mut().ok_or(INVALID)?;
+                    while frame.target != 0 {
+                        let i = pop_bit(&mut frame.target);
+                        let hit = hits[i].as_mut().ok_or(INVALID)?;
                         hit.end = self.i;
                         if !frame.object { hit.count = frame.count as i64; }
                     }
@@ -392,16 +449,25 @@ impl Reader<'_> {
                     if !self.eat(b',') { return Err(INVALID); }
                     self.space();
                 }
-                // Only the first occurrence of a duplicate label is visible.
-                let part = if frame.selected && !frame.found { parts.get(depth-1) } else { None };
-                selected = if frame.object {
-                    let name = match part { Some(Part::Name(s)) => Some(s.as_bytes()), _ => None };
-                    let hit = self.string(name)?;
+                selected = 0;
+                let mut candidates = frame.remaining;
+                while candidates != 0 {
+                    let i = pop_bit(&mut candidates);
+                    match &paths[i][depth-1] {
+                        Part::Name(s) if frame.object => {
+                            names[i] = s.as_bytes();
+                            selected |= 1 << i;
+                        }
+                        Part::Index(j) if !frame.object && *j == frame.count => selected |= 1 << i,
+                        _ => {}
+                    }
+                }
+                if frame.object {
+                    selected = self.string(selected, &names)?;
                     self.space();
                     if !self.eat(b':') { return Err(INVALID); }
-                    hit
-                } else { matches!(part, Some(Part::Index(i)) if *i == frame.count) };
-                if selected { frame.found = true; }
+                }
+                frame.remaining &= !selected;
                 frame.count += 1;
                 break;
             }
