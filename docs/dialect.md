@@ -4,9 +4,9 @@
 The [corpus](corpus.md) exercises seven supported patterns on 13 tables. Here the SQL varies
 and the data stays fixed. Neither test estimates how many applications will run.
 
-On the [development branch](https://rattlesql.dev/coverage.html) 270 of 358 statements
-match SQLite 3.53.1. Of those, 267 match in order and three return the same rows in
-a different order. The other 88 are refused. The sample includes constant expressions.
+On the [development branch](https://rattlesql.dev/coverage.html) 274 of 358 statements
+match SQLite 3.53.1. Of those, 271 match in order and three return the same rows in
+a different order. The other 84 are refused. The sample includes constant expressions.
 The reader matches 49 of 52 SELECT cases, 99 of 103 WHERE cases, 33 of 47 joins and 21 of 46 subqueries.
 A separate [test](../tests/test_constants.py) compares 3,600 nested expressions, including
 both forms of CASE, COALESCE and IFNULL. It checks the type as well as the value of each result.
@@ -110,6 +110,19 @@ a LEFT JOIN. With `AND a.Name = b.Title` in ON, all 275 artists appear and 11 ha
 a matching album. With `WHERE a.Name = b.Title`, only those 11 remain.
 The runner checks both counts and each artist ID, name and title through the three
 clients. Both forms visit seven data pages and decode 622 records.
+
+### Arithmetic on totals
+
+The [genre query](cli.md#grouping-and-totals-on-main) subtracts tracks with a composer
+from all tracks. Genre 7 has 309 missing credits. On the same file, grouping by album
+and dividing total milliseconds by 60,000 gives 1,177 whole minutes for album 229.
+Each query visits 58 data pages and decodes all 3,503 track records. An indexed lookup
+for album 1 returns a mean length of 240,041 whole milliseconds in four data pages.
+`make catalogue` checks all three against SQLite, including the Python and Node readers.
+
+The [group tests](../tests/test_group.py) also compare 1,800 combinations of operators,
+aggregates, filters and ordering with SQLite across rowid and WITHOUT ROWID tables.
+A separate 65,537-row case checks that `count(*) - 1` decodes no table records.
 
 ### Ordered track lists
 

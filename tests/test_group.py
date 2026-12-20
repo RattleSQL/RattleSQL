@@ -1,4 +1,5 @@
 """Compare grouped and scalar aggregates with the SQLite file that produced the rows."""
+import itertools
 import json
 from contextlib import closing
 import sqlite3
@@ -42,6 +43,70 @@ class GroupTests(DatabaseCase):
                     "SELECT v, count(*) FROM t GROUP BY v HAVING count(*)>1 OR count(*)<0",
                     "SELECT n, sum(v) FROM t GROUP BY n ORDER BY r", "SELECT sum(*) FROM t"):
             self.cli(bad, error=True)
+
+    def test_aggregate_arithmetic(self):
+        for layout in ("", " WITHOUT ROWID"):
+            self.create("CREATE TABLE t(g INTEGER, n INTEGER, id INTEGER PRIMARY KEY)" + layout, 512,
+                        [(i % 13, None if i % 7 == 0 or i % 13 == 4 else i % 37 - 25, i) for i in range(300)])
+            for expr in ("count(*)%3", "count() % 3", "count(1)+100", "sum(n)*-1", "count(DISTINCT n)-1",
+                         "avg(n)/2", "avg(n)%3", "sum(n)/0", "sum(n)+count(1)", "sum(n)/count(n)",
+                         "(count(*) - count(n))", "sum(DISTINCT n)*avg(g)", "count(*)-sum(n)", "sum(n)+NULL"):
+                self.compare(f"SELECT g,{expr} AS v FROM t GROUP BY g ORDER BY v,g",
+                             f"SELECT {expr} FROM t WHERE id<0", f"SELECT {expr} FROM t WHERE id<0 GROUP BY g",
+                             f"SELECT {expr} FROM t WHERE id>4 GROUP BY g ORDER BY 1 DESC,g LIMIT 5 OFFSET 2")
+            self.compare("SELECT count() FROM t", "SELECT count(*)+1 FROM t WHERE id>=200 LIMIT 1 OFFSET 1",
+                         "SELECT DISTINCT count(n)%3 AS r FROM t GROUP BY g ORDER BY r",
+                         "SELECT sum(n)*-1 AS r,g FROM t GROUP BY g HAVING sum(n)<-10 ORDER BY sum(n),g",
+                         "SELECT g,sum(n)+count(*),count(*)-sum(n),count(n)-count(n),sum(n) FROM t GROUP BY g ORDER BY g",
+                         "SELECT g, count(*)*0 FROM t GROUP BY g HAVING count(*)+1>24 ORDER BY count(*) DESC,g",
+                         "SELECT sum(n)-1 FROM t HAVING sum(n)/0=1",
+                         "SELECT avg(n)+1 FROM t HAVING avg(n)*2<0",
+                         "SELECT x FROM (SELECT g,sum(n)+count(*) AS x FROM t GROUP BY g ORDER BY g) WHERE x<0")
+            query = ("SELECT g,count(*)+? AS total FROM t WHERE id>=? GROUP BY g "
+                     "HAVING count(*)+?>? ORDER BY total DESC,g LIMIT ?")
+            with closing(sqlite3.connect(self.file)) as db:
+                params = (5, 35, 9, 29, 3)
+                expected = [list(row) for row in db.execute(query, params)]
+            self.assertEqual([json.loads(row) for row in self.cli(query, *map(str, params)).splitlines()], expected)
+            self.assertEqual(self.cli("SELECT count(*)%? FROM t WHERE id>=?", "11", "35"), "[1]\n")
+
+    def test_group_arithmetic_matrix(self):
+        totals = ("count(1)", "count(n)", "sum(n)", "sum(DISTINCT n)", "avg(n)", "count(DISTINCT n)")
+        queries = []
+        for left, op, right in itertools.product(totals, "+-*/%", (*totals, "0", "-1", "0.5", "NULL")):
+            # Spaces separate subtraction from the sign on the next operand.
+            expr = f"{left} {op} {right}"
+            queries.extend((f"SELECT {expr},g FROM t GROUP BY g ORDER BY 1,g",
+                            f"SELECT DISTINCT {expr} AS r FROM t GROUP BY g ORDER BY r",
+                            f"SELECT g,{expr} AS p FROM t GROUP BY g HAVING {left}+1>0 "
+                            f"ORDER BY {left} DESC,g LIMIT 7 OFFSET 1"))
+        rows = [(i%11, None if i%7 == 0 or i%11 == 0 else i%8-2, i) for i in range(213)]
+        for layout in ("", " WITHOUT ROWID"):
+            self.create("CREATE TABLE t(g INTEGER,n INTEGER,id INTEGER PRIMARY KEY)" + layout, 512, rows)
+            self.compare(*queries)
+
+    def test_math_limits(self):
+        self.create("""CREATE TABLE t(id INTEGER PRIMARY KEY, x INTEGER, y TEXT);
+                       INSERT INTO t VALUES(1,9223372036854775807,'a'),(2,1,'b');""")
+        self.compare("SELECT sum(x)+1, sum(x)/count(*) FROM t WHERE id=1",
+                     "SELECT count(*)+9223372036854775807 FROM t")
+        self.assertIn("overflow", self.cli("SELECT count(*)+sum(x) FROM t", error=True))
+        self.assertIn("overflow", self.cli("SELECT sum(x)*0 FROM t", error=True))
+        for expr in ("sum(x)+x", "count(*)+sum(y)", "count(*)+sum(x)+1", "count(DISTINCT)",
+                     "count(*)/max(y)", "min(y)*2", "sum(x)+'oops'", "count(*) AS n+1",
+                     "sum(y)+count(*)", "count(*)+count(*) AS a AS b", "sum(x)+count(not_here)"):
+            self.cli(f"SELECT {expr} FROM t WHERE id=1", error=True)
+        self.cli("SELECT count(*)+? FROM t", "text:x", error=True)
+        self.cli("SELECT count(*)+count(*) FROM t GROUP BY 2", error=True)
+
+    def test_arithmetic_preserves_count_shortcut(self):
+        self.create("""CREATE TABLE t(id INTEGER PRIMARY KEY, n INTEGER);
+                       WITH RECURSIVE s(i) AS (VALUES(0) UNION ALL SELECT i+1 FROM s WHERE i<65536)
+                       INSERT INTO t SELECT i,i%3 FROM s;""")
+        run = subprocess.run([BINARY, self.file, "--stats", "SELECT count(*)-1 FROM t"],
+                             check=True, capture_output=True, text=True, timeout=10)
+        self.assertEqual(run.stdout, "[65536]\n")
+        self.assertIn("records_decoded=0", run.stderr.splitlines()[-1])
 
     def test_group_concat(self):
         self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,k INTEGER,s TEXT,r REAL)",

@@ -106,6 +106,15 @@ WHERE NOT EXISTS (
 ]
 
 
+AGGREGATES = [
+    ("long albums", "SELECT AlbumId,sum(Milliseconds)/60000 AS minutes FROM Track GROUP BY AlbumId "
+     "HAVING sum(Milliseconds)/60000>=? ORDER BY minutes DESC,AlbumId LIMIT ?", [90, 3], (3, 58, 3503)),
+    ("missing composers", "SELECT GenreId,count(*)-count(Composer) AS missing FROM Track "
+     "GROUP BY GenreId ORDER BY missing DESC,GenreId LIMIT ?", [4], (4, 58, 3503)),
+    ("mean length", "SELECT sum(Milliseconds)/count(*) AS mean_ms FROM Track WHERE AlbumId=?", [1], (1, 4, 20)),
+]
+
+
 # Both sides of a filter can be absent from the result. In the customer
 # self join the strict inequality must keep each unordered pair just once.
 COLUMN_FILTERS = [
@@ -227,16 +236,12 @@ def run(app, env):
             print(f"outer join · {clause} · {artists} artists · 11 albums · {cost}", flush=True)
         if {"plans": plans, "hits": dots} != json.loads((ROOT / "site/artists.json").read_text()):
             raise ValueError("review the self-titled albums in site/artists.json")
-        for name, sql, params, expected in COLUMN_FILTERS:
-            answer, cost = measure(app, env, node, db, path, image, sql, params)
-            if not answer or (cost["rows"], cost["pages"], cost["decoded"]) != expected:
-                raise ValueError(f"column comparison changed for {name}: {answer}, {cost}")
-            print(f"columns · {name} · {cost} · first {answer['rows'][0]}", flush=True)
-        for name, sql, params, expected in DERIVED:
-            answer, cost = measure(app, env, node, db, path, image, sql, params)
-            if not answer or (cost["rows"], cost["pages"], cost["decoded"]) != expected:
-                raise ValueError(f"derived request changed for {name}: {answer}, {cost}")
-            print(f"derived · {name} · {cost} · first {answer['rows'][0]}", flush=True)
+        for group, queries in (("columns", COLUMN_FILTERS), ("derived", DERIVED), ("arithmetic", AGGREGATES)):
+            for name, sql, params, expected in queries:
+                answer, cost = measure(app, env, node, db, path, image, sql, params)
+                if not answer or (cost["rows"], cost["pages"], cost["decoded"]) != expected:
+                    raise ValueError(f"{group} request changed for {name}: {answer}, {cost}")
+                print(f"{group} · {name} · {cost} · first {answer['rows'][0]}", flush=True)
         if sqlite3.sqlite_version_info >= (3, 44):
             for name, sql, params in TRACKLISTS:
                 answer, actual = measure(app, env, node, db, path, image, sql, params)

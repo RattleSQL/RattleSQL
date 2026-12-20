@@ -212,7 +212,7 @@ impl Statement<'_> {
             })?;
             stats.matched = 0;
             if groups.order.take == 0 { return Ok(stats); }
-            let result = groups.collect(&input, &plan.slots, &plan.real)?;
+            let result = groups.collect(&input, &plan.slots, &plan.real, &plan.math)?;
             let columns = vec![false; plan.slots.len()];
             let mut unique = Vec::new();
             if groups.order.distinct {
@@ -252,7 +252,9 @@ impl Statement<'_> {
             emit(&sql::project(plan, &row, &mut Vec::new())?)
         })?;
         if plan.bounds.count_only && plan.bounds.limit != 0 {
-            emit(&[Cell::Integer(stats.matched as i64)])?;
+            let mut fields = [Value::Integer(stats.matched as i64)];
+            group::calculate(&mut fields, &plan.math)?;
+            emit(&[fields[0].cell()])?;
         }
         Ok(stats)
     }

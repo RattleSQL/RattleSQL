@@ -345,21 +345,26 @@ pub fn calculation(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) ->
     Ok(Some(Calculation { op: op.to_string(), rhs }))
 }
 
+fn stored_number(field: &Cell<'_>) -> Check<Value> {
+    match field {
+        Cell::Integer(n) => Ok(Value::Integer(*n)),
+        Cell::Real(f) => Ok(Value::Real(*f)),
+        Cell::Null => Ok(Value::Null),
+        _ => Err("arithmetic requires stored numbers"),
+    }
+}
+
+pub fn arithmetic(op: &str, left: &Cell<'_>, right: &Cell<'_>) -> Check<Value> {
+    binary(op, stored_number(left)?, stored_number(right)?)
+}
+
 impl Calculation {
+    pub fn value(&self, field: &Cell<'_>) -> Check<Value> {
+        arithmetic(&self.op, field, &self.rhs.cell())
+    }
+
     pub fn apply(&self, field: &Cell<'_>) -> Check<Cell<'static>> {
-        let x = match field {
-            Cell::Integer(n) => Value::Integer(*n),
-            Cell::Real(f) => Value::Real(*f),
-            Cell::Null => return Ok(Cell::Null),
-            _ => return Err("arithmetic requires stored numbers"),
-        };
-        let y = match &self.rhs {
-            Value::Integer(n) => Value::Integer(*n),
-            Value::Real(f) => Value::Real(*f),
-            Value::Null => return Ok(Cell::Null),
-            _ => return Err("expected numeric operand"),
-        };
-        Ok(match binary(&self.op, x, y)? {
+        Ok(match self.value(field)? {
             Value::Integer(n) => Cell::Integer(n),
             Value::Real(f) => Cell::Real(f),
             Value::Null => Cell::Null,

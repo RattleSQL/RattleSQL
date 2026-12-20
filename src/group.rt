@@ -22,9 +22,31 @@ pub enum Kind {
 }
 
 impl Kind {
+    pub fn numeric(&self) -> bool {
+        matches!(self, Kind::All | Kind::Count(_) | Kind::Sum(_) | Kind::Avg(_))
+    }
+
     pub fn distinct(&self) -> bool {
         matches!(self, Kind::Count(true) | Kind::Sum(true) | Kind::Avg(true) | Kind::Concat(true, _, _))
     }
+}
+
+// Operate only on numeric aggregate results. A second operand lives
+// after the visible outputs, so none of the writes can clobber it.
+pub enum Math {
+    Constant(crate::scalar::Calculation),
+    Pair(String, usize),
+}
+
+pub fn calculate(fields: &mut [Value], expressions: &[(usize, Math)]) -> Check<()> {
+    for (slot, formula) in expressions {
+        let left = fields[*slot].cell();
+        fields[*slot] = match formula {
+            Math::Constant(op) => op.value(&left)?,
+            Math::Pair(op, other) => crate::scalar::arithmetic(op, &left, &fields[*other].cell())?,
+        };
+    }
+    Ok(())
 }
 
 pub struct Groups {
@@ -32,7 +54,7 @@ pub struct Groups {
     pub by: Vec<(usize, bool)>,
     pub kinds: Vec<Kind>,
     pub order: Order,
-    pub having: Option<(usize, crate::filter::Test)>,
+    pub having: Option<(usize, Option<crate::scalar::Calculation>, crate::filter::Test)>,
 }
 
 fn same(a: &Row, b: &Row, keys: &[(usize, bool)], real: &[bool]) -> bool {
@@ -163,7 +185,8 @@ fn aggregate(rows: &[Row], ids: &[usize], kind: &Kind, k: usize,
 }
 
 impl Groups {
-    pub fn collect(&self, input: &Buffer, slots: &[usize], real: &[bool]) -> Check<Buffer> {
+    pub fn collect(&self, input: &Buffer, slots: &[usize], real: &[bool],
+                   expressions: &[(usize, Math)]) -> Check<Buffer> {
         let rows = &input.rows;
         let sorted = input.positions(&self.by, real, &[]);
         let mut result = Buffer::new();
@@ -183,10 +206,14 @@ impl Groups {
             }
             // HAVING filters completed groups before DISTINCT and pagination.
             let include = match &self.having {
-                Some((i, test)) => test.accepts(&fields[*i])?,
+                Some((i, Some(op), test)) => test.accepts(&op.value(&fields[*i].cell())?)?,
+                Some((i, None, test)) => test.accepts(&fields[*i])?,
                 None => true,
             };
-            if include { result.push(Row { id: 0, fields }, slots.len())?; }
+            if include {
+                calculate(&mut fields, expressions)?;
+                result.push(Row { id: 0, fields }, slots.len())?;
+            }
             if end == sorted.len() { break; }
             start = end;
         }

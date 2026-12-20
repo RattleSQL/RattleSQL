@@ -38,8 +38,8 @@
   after `make catalogue` reports a new match. Keep SQL and parameters identical across all consumers.
   Bind CLI text with `text:` and compare the exact typed row sequence even when a result is empty.
   Review `work` counters from the checked CLI on the pinned file. Explain any change before recording it.
-  Keep four EXISTS requests, two correlated IN counts, three column comparisons, three derived queries and three ordered lists
-  (SQLite 3.44+) separate from the original 16.
+  Keep supplemental queries separate from the original 16. Check derived results, column comparisons,
+  aggregate arithmetic, EXISTS and correlated IN on every run. Ordered lists need SQLite 3.44+.
   For the [left join](../site/artists.json), verify all artist IDs, titles and NULLs before recording the
   two lists of matching artists. Check the aggregate counts separately and replay both modes in webcheck.py.
   For the unsold count check both tables, one index, both forced indexes and the automatic plan.

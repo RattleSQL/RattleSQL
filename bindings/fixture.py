@@ -108,6 +108,14 @@ def parameter_cases(path):
                       ("SELECT x.id,count(y.id) FROM sample x LEFT JOIN sample y ON x.b=y.raw AND y.b<>? "
                        "GROUP BY x.id ORDER BY x.id", [b"a\0b"]),
                       ("SELECT count(*) FROM names x JOIN names y ON NOT x.label=y.label AND y.id>=?", [2]),
+                      ("SELECT count(*)-? AS remaining FROM sample WHERE n>=?", [3, 2]),
+                      ("SELECT count()%?,sum(n)/count(*),avg(n)+? FROM sample WHERE n>=?", [3, 1, 8]),
+                      ("SELECT sum(n)+count(*),count(*)-count(s),count(1)/? FROM sample WHERE id<?", [0, 7]),
+                      ("SELECT sum(n)+?,avg(n)*?,count(*)+? FROM sample WHERE id<0", [None, 3, None]),
+                      ("SELECT n,count(*)+? AS c FROM sample WHERE id>=? GROUP BY n "
+                       "HAVING sum(n)+?>? ORDER BY c,n LIMIT ?", [4, 3, 6, 12, 5]),
+                      ("SELECT b, count(*)-count(n) AS missing FROM sample GROUP BY b ORDER BY missing,b LIMIT ?", [6]),
+                      ("SELECT count(*)+count(DISTINCT id) FROM sample INDEXED BY bytes WHERE raw=?", ["a\0b"]),
                       ("SELECT id,raw FROM sample WHERE raw=b AND id>=? ORDER BY id", [3]),
                       ("SELECT id FROM sample WHERE id=n AND n>? ORDER BY id LIMIT ?", [0, 7]),
                       ("SELECT count(*) FROM names x JOIN names y ON x.label=y.label "
@@ -191,6 +199,10 @@ def parameter_cases(path):
 
 
 REJECTED = [
+    ("SELECT count(*)+? FROM sample", ["1"]),
+    ("SELECT sum(n)/count(*) FROM sample HAVING sum(n)*?>?", [b"2", 1]),
+    ("SELECT n,count(*)+sum(n) FROM sample GROUP BY n ORDER BY 3", []),
+    ("SELECT sum(n)+count(?) FROM sample", [1]),
     ("SELECT x.id FROM names x LEFT JOIN names y ON x.id=y.id AND y.id>?", ["3"]),
     ("SELECT x.id FROM names x JOIN names y ON x.id>y.id OR y.id=?", []),
     ("SELECT x.id FROM names x JOIN names y ON x.id=y.id OR id=?", [1]),

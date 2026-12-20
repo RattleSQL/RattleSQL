@@ -374,11 +374,25 @@ of each name and orders those rows by TrackId. DISTINCT requires the
 default separator. A constant string in GROUP BY puts all input rows
 in one group. On empty input that query returns no rows.
 
-Grouped queries and aggregates other than a lone `count(*)` or `count(1)`
+Use one of `+`, `-`, `*`, `/` or `%` between two counts, sums or averages.
+The right operand can also be a number, NULL or a parameter. Division of
+integers truncates toward zero. Division or remainder by zero returns NULL.
+Order by an alias or position to sort by the computed value.
+
+```sql
+SELECT GenreId, count(*) - count(Composer) AS missing
+FROM Track GROUP BY GenreId
+ORDER BY missing DESC, GenreId LIMIT 4;
+```
+
+A lone `count(*)`, `count()` or `count(1)` can use the count shortcut
+even with a numeric operand, as in `count(*) - 1`. Other grouped queries
 use the sort limits above for input and output separately, with up to 64
 explicit outputs. Extra ordering and filter fields count toward the buffer
 limits. A single HAVING condition can compare a count, sum or average
-with a signed integer or integer parameter. It runs before ordering and
+with a signed integer or integer parameter. The aggregate can include
+one arithmetic operation, as in `HAVING sum(Milliseconds)/60000 >= 90`.
+HAVING runs before ordering and
 pagination. With a single numeric or BINARY equality on a rowid table,
 `INDEXED BY` can force a [grouped lookup](indexes.md#aggregating-one-key).
 Use `NOT INDEXED` to compare the table scan.

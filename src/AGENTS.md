@@ -121,6 +121,8 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   An explicit GROUP BY suppresses the empty group even if all keys are constant strings.
   Hidden aggregate and group fields belong after visible outputs. Include them in memory limits,
   never in column metadata, ORDER BY positions or DISTINCT. Apply HAVING before pagination.
+  Keep both raw operands for aggregate arithmetic. ORDER BY an alias or position sees the computed value.
+  ORDER BY the original aggregate needs a separate raw slot. Check both directions and empty input.
   Preserve the lone count shortcut. Compare [boundary cases](../tests/test_group.py) and column names.
 - Results stream on stdout. Use `output::send` to propagate write failures. Diagnostics and per-tree stats
   belong on stderr. A late error can follow rows. Check [the CLI contract](../docs/cli.md) when changing output.
