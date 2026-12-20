@@ -24,7 +24,7 @@
     <a class="brand" href="./"><img src="icon.png" width="44" height="44" alt="">RattleSQL</a>
     <nav aria-label="Main">
       <a href="#demo">Demo</a>
-      <a href="#proof">Proofs</a>
+      <a href="#proof">Proof lab</a>
       <a href="https://github.com/RattleSQL/RattleSQL">GitHub <span aria-hidden="true">↗</span></a>
     </nav>
   </header>
@@ -32,9 +32,9 @@
     <section class="hero wrap">
       <div>
         <h1>Rebuilding SQLite<br>from scratch<span>.</span></h1>
-        <p>RattleSQL is written in <a href="https://github.com/anthropics/rattle">Rattle</a>, Anthropic’s language for formal verification. The goal is an embedded SQL database with machine-checked correctness guarantees.</p>
+        <p>RattleSQL is written in <a href="https://github.com/anthropics/rattle">Rattle</a>, Anthropic’s language for formal verification. Today it reads SQLite files. We’re building toward an embedded database with verified storage, recoverable writes and language drivers.</p>
         <div class="actions">
-          <a class="button" href="#demo">Try the demo</a>
+          <a class="button" href="#proof">Break the decoder</a>
           <a href="https://github.com/RattleSQL/RattleSQL">View source <span aria-hidden="true">↗</span></a>
         </div>
       </div>
@@ -77,27 +77,40 @@ make demo</code></pre>
       </div>
     </section>
 
-    <section id="proof" class="wrap spread">
-      <div>
-        <p class="label">02 / Formal verification</p>
-        <h2>When 1 means 65,536</h2>
-        <p>SQLite stores the page size in two bytes. The largest page is 65,536 bytes, one more than the field can hold. SQLite writes <code>1</code> instead.</p>
-        <p>The highlighted contract tells Rattle what that <code>1</code> means. Run <code>make mutation</code> to change the result to 65,535 in a temporary copy and watch the checker reject it.</p>
-        <p>These proofs cover specific functions in the file reader. Proving SQL query results correct is still ahead.</p>
-        <a href="https://github.com/RattleSQL/RattleSQL/blob/main/wire/src/lib.rt">Read the contracts <span aria-hidden="true">↗</span></a>
+    <section id="proof" class="wrap lab" aria-labelledby="lab-title">
+      <p class="label">02 / Counterexample lab</p>
+      <h2 id="lab-title">Break the decoder<span>.</span></h2>
+      <p class="lead">SQLite packs integers into one to nine bytes. Try two changes that Rattle rejected. See what happens when we run the broken readers anyway.</p>
+      <div class="lab-modes" aria-label="Choose a counterexample" role="group">
+        <button type="button" data-case="bit" aria-pressed="true">01 &nbsp; Drop a bit</button>
+        <button type="button" data-case="cursor" aria-pressed="false">02 &nbsp; Miss a byte</button>
       </div>
-      <figure>
-        <figcaption>wire/src/lib.rt</figcaption>
-        <pre><code>#[total]
-pub fn page_size(raw: u16) -&gt; u32
-    <em>ensures sentinel { raw ≡ 1 &rarr; result ≡ 65536 }</em>
-    ensures zero { raw ≡ 0 &rarr; result ≡ 0 }
-    ensures regular { 1 &lt; raw &rarr; result ≡ raw }
-{
-    if raw == 1 { 65536 } else { raw as u32 }
-}</code></pre>
-      </figure>
+      <div class="bench">
+        <div class="story">
+          <h3 id="case-title">The row that never existed</h3>
+          <p id="explain">SQLite stored just one row, Titan with id −1. Ask for −129. The correct answer is an empty result.</p>
+          <pre id="workload">SELECT id, name FROM moons
+WHERE id = -129</pre>
+          <button type="button" id="fault">Mask byte nine <span aria-hidden="true">→</span></button>
+          <noscript>The replay needs JavaScript. The linked walkthrough includes both results.</noscript>
+        </div>
+        <div class="instrument">
+          <div class="lab-top"><span id="byte-label">Signed rowid</span><span id="status">Checked reader</span></div>
+          <div class="digits" aria-label="Input bytes" id="digits"></div>
+          <div class="detail" id="detail"></div>
+          <div class="answer" aria-live="polite" aria-atomic="true">
+            <div class="lab-top"><span id="result-label">Query result</span><span id="key"></span></div>
+            <output id="result">No rows</output>
+            <p id="reason">The ninth byte contributes all eight bits. The key stays −1.</p>
+          </div>
+        </div>
+      </div>
+      <div class="lab-bottom">
+        <p>Interactive replay of <code>make counterexample</code>. The browser illustrates the two runs. The local command checks the contracts and runs the actual executables.</p>
+        <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/varint.md">See the proof and run it <span aria-hidden="true">↗</span></a>
+      </div>
     </section>
+    <script src="lab.js" defer></script>
   </main>
   <footer class="wrap">
     <span>RattleSQL is an independent project.</span>

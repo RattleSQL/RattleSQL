@@ -10,7 +10,7 @@ by SQLite. It finds the table in `sqlite_schema`, walks its B-tree and runs a
 subset of `SELECT` without calling SQLite. It returns rows as JSON Lines.
 
 We [compare results with SQLite](docs/measurements.md) and use [Rattle contracts](wire/src/lib.rt)
-to prove specific properties of the file reader. [See what the checker knows](#what-the-checker-knows).
+to prove specific properties of the file reader. [Break the decoder in your browser](https://rattlesql.dev/#proof).
 
 ## Try it
 
@@ -71,20 +71,32 @@ decoding a single record body. [Full results and methodology](docs/measurements.
 
 ## What the checker knows
 
-The [wire library](wire/src/lib.rt) has **eight total functions**. Their contracts
-cover big-endian field assembly, SQLite's 65,536-byte page sentinel, the
-first-page offset, varint arithmetic including byte nine, the binary search midpoint
-and how much of a record stays on a table leaf.
+**Can one bit invent a row?** SQLite writes a single moon with id `-1`.
+Ask for id `-129`. A reader that drops the high bit of the ninth varint
+byte returns Titan. The checked reader and SQLite return nothing.
+
+| Bytes | Checked decoder | Rejected change |
+| --- | --- | --- |
+| `ff ff ff ff ff ff ff ff ff` | Rowid −1 | Rowid −129 |
+| `81 00 2a` | Two integers, 128 and 42 | Two integers, 128 and 0 |
+
+[Replay the failures](https://rattlesql.dev/#proof) or run both broken copies locally.
 
 ```sh
-make verify      # Build with proof checking, then test that exact executable
-make mutation    # Require the checker to reject two deliberately broken copies
+make counterexample  # Check the real build, reject two faults, replay them in isolation
+make verify          # Run SQLite comparisons on the checked executable
+make mutation        # Require rejection on four specific contracts
 ```
 
-Changing 65,536 to 65,535 fails at `raw = 1`. Masking the high bit of the
-ninth varint byte fails when that byte is `0x80`.
-The proofs apply to the stated contracts under [Rattle's trust assumptions](https://github.com/anthropics/rattle/blob/main/rattle/docs/THREAT_MODEL.md).
-SQL semantics, complete B-tree traversal and equivalence with SQLite remain open problems.
+Rattle checks the [production decoder](wire/src/lib.rt) for **every input
+slice and starting offset** against a [mathematical model](wire/specs/Lib.antt).
+The contract covers termination, bounds, value, the next offset and truncated
+inputs. A [separate theorem](wire/proofs/Lib.antt) proves bytes outside the
+consumed interval cannot change a successful result.
+
+[Read the proof walkthrough](docs/varint.md) for the exact scope and trust
+assumptions. Other checked helpers cover page sizing, field assembly, search
+midpoints and overflow placement. Full SQL equivalence remains open.
 
 ## Bring a database
 
