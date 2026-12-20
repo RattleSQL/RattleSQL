@@ -21,6 +21,27 @@ Use a [closed, trusted snapshot](../docs/cli.md). No locking, WAL playback
 or writes. The Python module loads `bazel-bin/bindings/librattlesql.so`
 by default. Set `RATTLESQL_LIB` to an absolute path to use a different build.
 
+## Local wheel
+
+Run `make bindings-wheel` with the pinned toolchain, binutils, Python 3.10+
+and pip 22.3+. The target builds and tests an experimental wheel locally.
+Use a fresh environment on Linux x86-64 with AVX2 and glibc 2.34+.
+The Linux wheel tag alone cannot check the CPU or glibc version.
+
+```sh
+python3 -m venv .local/demo-env
+.local/demo-env/bin/python -m pip install --no-index .local/wheels/rattlesql-0.0.dev0-*.whl
+.local/demo-env/bin/python -c 'import rattlesql; print(rattlesql.__file__)'
+```
+
+The [installer test](installed.py) runs in a new virtual environment outside
+the checkout. It reads a file and an image, cancels a query and checks the
+library path and loaded modules before uninstalling. The same wheel passed
+on CPython 3.10 through 3.14. Set `RATTLESQL_PYTHON` to an absolute path
+to test another interpreter. The wheel includes the C header, shared
+library, Python module and license notices. The development version is
+fixed. Use a new environment for a newer build.
+
 ## Python cursors
 
 ```python
