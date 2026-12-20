@@ -4,10 +4,12 @@
 The [corpus](corpus.md) exercises seven supported patterns on 13 tables. Here the SQL varies
 and the data stays fixed. Neither test estimates how many applications will run.
 
-On the [development branch](https://rattlesql.dev/coverage.html) 249 of 358 statements
-match SQLite 3.53.1. Of those, 247 match in order and two return the same rows in
-a different order. The other 109 are refused. The sample includes constant expressions.
-The reader matches 93 of 103 WHERE cases, 27 of 47 joins and 17 of 46 subqueries.
+On the [development branch](https://rattlesql.dev/coverage.html) 254 of 358 statements
+match SQLite 3.53.1. Of those, 252 match in order and two return the same rows in
+a different order. The other 104 are refused. The sample includes constant expressions.
+The reader matches 49 of 52 SELECT cases, 93 of 103 WHERE cases, 27 of 47 joins and 17 of 46 subqueries.
+A separate [test](../tests/test_constants.py) compares 3,600 nested expressions, including
+both forms of CASE, COALESCE and IFNULL. It checks the type as well as the value of each result.
 The [subqueries](cli.md#reading-a-query-result-on-main) include counting distinct ages and
 applying `upper` to a label built by `concat` in a common table expression.
 

@@ -10,7 +10,8 @@ pub fn starts(t: &Tokens<'_>, booleans: bool) -> bool {
     if let Some(c) = s.as_bytes().first() {
         if c.is_ascii_digit() || b"('?.+-~".contains(c) { return true; }
     }
-    s.starts_with("x'") || s.starts_with("X'") || probe.eat("null")
+    if probe.eat("coalesce") || probe.eat("ifnull") { return probe.eat("("); }
+    s.starts_with("x'") || s.starts_with("X'") || probe.eat("null") || probe.eat("case")
         || (booleans && (probe.eat("true") || probe.eat("false")))
 }
 
@@ -134,14 +135,72 @@ fn binary(op: &str, x: Value, y: Value) -> Check<Value> {
     }))
 }
 
+// Still parse the unchosen arms and consume their placeholders. Suppress
+// runtime conversions and operations there, including nested conditions.
+fn choose(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize,
+          booleans: bool, depth: usize, active: bool) -> Prepared<Value> {
+    let base = if t.eat("when") { None } else {
+        let x = evaluate(t, params, next, booleans, depth, active)?;
+        t.expect("when")?;
+        Some(x)
+    };
+    // Some(Null) is a selected result. It must suppress later branches.
+    let mut result = None;
+    let mut arms = 0;
+    loop {
+        if arms == 64 { return Err(PrepareError::Sql("at most 64 WHEN clauses")); }
+        arms += 1;
+        let pending = active && result.is_none();
+        let test = evaluate(t, params, next, booleans, depth, pending)?;
+        let take = if !pending { false }
+            else if let Some(x) = &base {
+                !matches!(x, Value::Null) && !matches!(test, Value::Null)
+                    && crate::sort::compare(x, &test, false) == 0
+            } else { truth(test)? };
+        t.expect("then")?;
+        let value = evaluate(t, params, next, booleans, depth, take)?;
+        if take { result = Some(value); }
+        if !t.eat("when") { break; }
+    }
+    if t.eat("else") {
+        let take = active && result.is_none();
+        let value = evaluate(t, params, next, booleans, depth, take)?;
+        if take { result = Some(value); }
+    }
+    t.expect("end")?;
+    Ok(result.unwrap_or(Value::Null))
+}
+
+fn fallback(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize,
+            booleans: bool, depth: usize, active: bool, pair: bool) -> Prepared<Value> {
+    t.expect("(")?;
+    let mut result = Value::Null;
+    let mut args = 0;
+    loop {
+        if args == 64 { return Err(PrepareError::Sql("at most 64 COALESCE arguments")); }
+        let take = active && matches!(result, Value::Null);
+        let value = evaluate(t, params, next, booleans, depth, take)?;
+        if take { result = value; }
+        args += 1;
+        if !t.eat(",") { break; }
+    }
+    t.expect(")")?;
+    if pair && args != 2 { return Err(PrepareError::Sql("IFNULL needs two arguments")); }
+    if args < 2 { return Err(PrepareError::Sql("COALESCE needs at least two arguments")); }
+    Ok(result)
+}
+
 fn primary(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize,
-           booleans: bool, depth: usize) -> Prepared<Value> {
+           booleans: bool, depth: usize, active: bool) -> Prepared<Value> {
     if depth > 32 { return Err(PrepareError::Sql("expression too deep")); }
     if t.eat("(") {
-        let result = parse(t, params, next, booleans, depth + 1, 0)?;
+        let result = evaluate(t, params, next, booleans, depth + 1, active)?;
         t.expect(")")?;
         return Ok(result);
     }
+    if t.eat("case") { return choose(t, params, next, booleans, depth + 1, active); }
+    let pair = t.eat("ifnull");
+    if pair || t.eat("coalesce") { return fallback(t, params, next, booleans, depth + 1, active, pair); }
     if t.eat("null") { return Ok(Value::Null); }
     if booleans && t.eat("true") { return Ok(Value::Integer(1)); }
     if booleans && t.eat("false") { return Ok(Value::Integer(0)); }
@@ -169,7 +228,8 @@ fn primary(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize,
     if s.starts_with('-') || s.starts_with('+') || s.starts_with('~') {
         let sign = t.next()?;
         let before = t.rest;
-        let x = primary(t, params, next, booleans, depth+1)?;
+        let x = primary(t, params, next, booleans, depth+1, active)?;
+        if !active { return Ok(Value::Null); }
         if sign == "-" {
             // Parentheses and unary plus preserve the literal. Only the
             // exact decimal magnitude 2^63 becomes a signed integer here.
@@ -196,8 +256,8 @@ fn primary(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize,
 
 // The right operand binds more tightly. Equal precedence is left-associative.
 fn parse(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize, booleans: bool,
-         depth: usize, minimum: usize) -> Prepared<Value> {
-    let mut x = primary(t, params, next, booleans, depth)?;
+         depth: usize, minimum: usize, active: bool) -> Prepared<Value> {
+    let mut x = primary(t, params, next, booleans, depth, active)?;
     loop {
         let saved = t.rest;
         let Ok(op) = t.next() else { break; };
@@ -210,15 +270,20 @@ fn parse(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize, booleans: bo
             _ => 0,
         };
         if power == 0 || power < minimum { t.rest = saved; break; }
-        let y = parse(t, params, next, booleans, depth+1, power+1)?;
-        x = binary(op, x, y)?;
+        let y = parse(t, params, next, booleans, depth+1, power+1, active)?;
+        if active { x = binary(op, x, y)?; }
     }
     Ok(x)
 }
 
 pub fn expression(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize,
                   booleans: bool) -> Prepared<Value> {
-    let x = parse(t, params, next, booleans, 0, 0)?;
+    evaluate(t, params, next, booleans, 0, true)
+}
+
+fn evaluate(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize,
+            booleans: bool, depth: usize, active: bool) -> Prepared<Value> {
+    let x = parse(t, params, next, booleans, depth, 0, active)?;
     if t.eat("is") {
         let negated = t.eat("not");
         t.expect("null")?;
@@ -229,7 +294,8 @@ pub fn expression(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize,
     let negated = t.eat("not");
     if negated || t.eat("like") {
         if negated { t.expect("like")?; }
-        let y = parse(t, params, next, booleans, 0, 2)?;
+        let y = parse(t, params, next, booleans, depth, 2, active)?;
+        if !active { return Ok(Value::Null); }
         if matches!(x, Value::Null) || matches!(y, Value::Null) { return Ok(Value::Null); }
         let Value::Text(pattern) = y else { return Err(PrepareError::Sql("expected text pattern")); };
         if pattern.len() > crate::filter::MAX_LIKE_PATTERN_LENGTH {
@@ -252,7 +318,7 @@ pub fn calculation(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) ->
     let Ok(op) = t.next() else { return Ok(None); };
     if !matches!(op, "+" | "-" | "*" | "/" | "%") { t.rest = saved; return Ok(None); }
     let before = *next;
-    let rhs = primary(t, params, next, false, 0)?;
+    let rhs = primary(t, params, next, false, 0, true)?;
     if matches!(rhs, Value::Text(_) | Value::Blob(_)) {
         if *next > before { return Err(PrepareError::Bind("expected numeric parameter")); }
         return Err(PrepareError::Sql("expected numeric operand"));

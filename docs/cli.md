@@ -169,6 +169,18 @@ while `'12e2' & 255` gives 12. BLOB arithmetic and SQL comments are unsupported.
 A constant can also appear as a WHERE term in a table query.
 
 ```sql
+SELECT CASE WHEN 1 THEN NULL ELSE 'skipped' END, CASE 2 WHEN 2 THEN 'two' END;
+SELECT TrackId FROM Track ORDER BY TrackId LIMIT coalesce(?, 10);
+```
+
+Constant expressions support both forms of CASE, COALESCE and IFNULL. CASE chooses
+the first matching arm, including a NULL result. COALESCE chooses the first
+non-NULL argument. IFNULL takes exactly two arguments. Bind every placeholder
+in order, including those in skipped branches. A bound NULL can choose an integer
+fallback for LIMIT. A bare NULL limit is still an error. Use at most 64 WHEN
+clauses or 64 COALESCE arguments. Branches cannot refer to table columns.
+
+```sql
 SELECT ident, elevation_ft * 0.3048 AS metres FROM airports WHERE ident = 'EGLL';
 ```
 

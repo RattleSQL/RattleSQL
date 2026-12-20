@@ -49,6 +49,66 @@ class ConstantTests(DatabaseCase):
         self.assertEqual(len(proc.stderr.splitlines()), 1)
         self.assertEqual(self.cli("SELECT ?+1 AS a, ? AS b WHERE ?", "5", "text:?", "1"), '[6,"?"]\n')
 
+    def test_conditional_expressions(self):
+        self.compare("SELECT CASE WHEN 0 THEN 'zero' WHEN 1 THEN 'one' ELSE 'two' END",
+                     "SELECT CASE 1 WHEN 0 THEN 'zero' WHEN 1 THEN 'one' END",
+                     "SELECT CASE NULL WHEN NULL THEN 1 ELSE 2 END, CASE WHEN NULL THEN 1 END",
+                     "SELECT CASE WHEN 1 THEN NULL WHEN 1 THEN 'wrong' ELSE 4 END",
+                     "SELECT CASE WHEN '1x' THEN 1.0 WHEN 'true' THEN 2 ELSE 3 END",
+                     "SELECT CASE WHEN 3 IS NOT NULL THEN CASE x'00' WHEN x'00' THEN x'ff' END END",
+                     "SELECT CASE WHEN 'a' LIKE 'A' THEN 4 WHEN x'00'+1 THEN 0 END * 2",
+                     "SELECT CASE WHEN 1 THEN 3 ELSE x'80'+1 END, CASE 1 WHEN 1 THEN 7 ELSE ~x'00' END",
+                     "SELECT CASE 0 WHEN 1 THEN 3 ELSE 1+2*3 END + 1, 5 - CASE WHEN 1 THEN 2 END",
+                     "SELECT coalesce(NULL,1/0,NULL,'',7), ifnull(NULL,x'00ff'), COALESCE(NULL,NULL)",
+                     "SELECT coalesce(0,x'80'+1), ifnull(1,CASE WHEN x'01' THEN 0 END)",
+                     "SELECT coalesce(NULL,CASE WHEN 1 THEN 2.0 END), IFNULL(-1,2) + 1",
+                     "SELECT id FROM t WHERE CASE WHEN 1=1 THEN 1 ELSE 0 END ORDER BY id "
+                     "LIMIT COALESCE(NULL,0+1) OFFSET ifnull(NULL,1)",
+                     "SELECT 1 WHERE CASE WHEN 0 THEN 1 END",
+                     "SELECT 4 WHERE IFNULL(NULL,3)>1")
+        values = ("NULL", "0", "1", "1.0", "9007199254740993", "9007199254740992.0", "'1'", "x'31'")
+        self.compare(*(f"SELECT CASE {x} WHEN {y} THEN 'match' ELSE 0 END, coalesce({x},{y})"
+                       for x, y in itertools.product(values, repeat=2)))
+        sql = "SELECT CASE ? WHEN ? THEN ? WHEN ? THEN ? ELSE ? END, coalesce(?, ?, ?), ?"
+        self.assertEqual(self.cli(sql, "4", "4", "text:a", "0", "0", "99", "1", "2", "3", "4"), '["a",1,4]\n')
+
+    def test_nested_conditional_matrix(self):
+        rng = random.Random(25128)
+        values = ["NULL", "0", "true", "false", "1.0", "-2", "-1.5", "1e3", "'3'", "'snow'",
+                  "-9223372036854775808", "9223372036854775807", "'雪'", "'0.01xyz'"]
+
+        def expression(depth):
+            if not depth or not rng.randrange(6):
+                return rng.choice(values)
+
+            def arg():
+                return expression(depth - 1)
+
+            kind = rng.randrange(8)
+            if kind == 0:
+                return f"ifnull({arg()},{arg()})"
+            if kind == 1:
+                return "coalesce(" + ",".join(arg() for _ in range(rng.randrange(2, 5))) + ")"
+            if kind == 2:
+                return f"({arg()} IS NULL)"
+            if kind <= 4:
+                return f"({arg()} {rng.choice(['*', '+', '>', '=', '!='])} {arg()})"
+            start = "CASE " + (arg() + " " if kind == 5 else "")
+            arms = "".join(f"WHEN {arg()} THEN {arg()} " for _ in range(rng.choice([1, 2])))
+            return start + arms + (f"ELSE {arg()} " if kind != 6 else "") + "END"
+
+        self.compare(*("SELECT " + ", ".join(expression(3) for _ in range(36)) for _ in range(100)))
+
+    def test_conditional_rejections(self):
+        for expr in ("CASE END", "CASE 1 END", "CASE WHEN 1 THEN 1", "CASE WHEN 1 THEN 1 ELSE missing END",
+                     "CASE WHEN 1 THEN 1 ELSE 2+ END", "CASE 1 WHEN 1 THEN 2 WHEN 0 END",
+                     "CASE WHEN 0 THEN 1 ELSE x'80'+1 END", "CASE WHEN 1 THEN 1 ELSE ? END",
+                     "coalesce()", "coalesce(1)", "ifnull(1)", "ifnull(1,2,3)", "coalesce(1,?)",
+                     "coalesce(1,missing)", "coalesce(1,"*34 + "2" + ")"*34,
+                     "CASE WHEN 0 THEN 1 ELSE "*34 + "2" + " END"*34,
+                     "CASE " + "WHEN 1 THEN 1 "*65 + "END", "coalesce(" + "1,"*64 + "2)"):
+            self.cli("SELECT " + expr, error=True)
+
     def test_arithmetic_matrix(self):
         values = ["0", "-1", "1", "2", "-7", "1.0", "-1.5", "0.1", "NULL", "9223372036854775807",
                   "-9223372036854775808", "-9223372036854775807", "1e99", "1e309", "'0.0'", "'a'",

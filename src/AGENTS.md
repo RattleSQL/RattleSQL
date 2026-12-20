@@ -25,6 +25,8 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   count consistent across consumers. A quoted question mark is an identifier. Test [both cases](../tests/test_sql.py).
 - [Scalar expressions](scalar.rt) retain INTEGER versus REAL and SQLite's operator-specific text
   conversions. Test new operators against both operand orders in [the matrix](../tests/test_constants.py).
+  Parse skipped CASE and COALESCE branches for syntax and parameter positions. Skip their computations.
+  Distinguish a selected NULL from an unmatched CASE. Test the fallback and no-fallback paths through bindings.
   Preserve the signed minimum through parentheses. Reject unsupported comments before tokenizing minus.
 - AND and OR in WHERE need only distinguish TRUE from everything else. Preserve UNKNOWN separately
   before adding general NOT or projecting conditions. NOT IN must distinguish an unknown result

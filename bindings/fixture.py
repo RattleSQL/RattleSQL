@@ -86,6 +86,13 @@ def parameter_cases(path):
                        [b"\x00\xff"*3000]),
                       ("SELECT x.id FROM sample x WHERE NOT EXISTS (SELECT * FROM names y WHERE y.id=?) "
                        "ORDER BY x.id LIMIT ?", [None, 2]),
+                      ("SELECT CASE ? WHEN ? THEN ? WHEN ? THEN ? ELSE ? END AS label, ?",
+                       [1, 1, "a\0b", 1, 0, None, 4]),
+                      ("SELECT CASE ? WHEN NULL THEN ? ELSE coalesce(?, ?, ?) END", [None, 9, None, b"\x00", 3]),
+                      ("SELECT CASE WHEN ? THEN ? ELSE ? + 1 END, ifnull(?,?)", [1, None, b"bad", None, "雪"]),
+                      ("SELECT coalesce(?, ?, ?), ifnull(?,?)", [None, 2**63-1, "skipped", b"\x00", 0]),
+                      ("SELECT id FROM names WHERE CASE WHEN ? THEN 1 ELSE 0 END ORDER BY id "
+                       "LIMIT coalesce(?,?) OFFSET ifnull(?,?)", [1, None, 4, 0, 1]),
                       ("SELECT ? / 2, ? / 0, -? AS flipped", [7, 1, -2]),
                       ("SELECT id FROM sample ORDER BY id LIMIT ?+1 OFFSET ?*2", [2, 1]),
                       ("SELECT DISTINCT s FROM sample WHERE id<? ORDER BY 1", [8]),
@@ -145,6 +152,9 @@ def parameter_cases(path):
 
 
 REJECTED = [
+    ("SELECT CASE WHEN ? THEN 1 ELSE ? END", [1]),
+    ("SELECT coalesce(1, ?)", []),
+    ("SELECT ifnull(?, ?, ?)", [1, 2, 3]),
     ("SELECT x.id FROM sample x WHERE x.n IN (SELECT id FROM names y WHERE y.id=x.n OR y.id=?)", [1]),
     ("SELECT x.id FROM sample x WHERE x.n IN (SELECT id FROM names y WHERE y.label=x.s)", []),
     ("SELECT x.id FROM sample x JOIN names y ON y.id=x.id+?", ["1"]),
@@ -178,6 +188,8 @@ REJECTED = [
     ("SELECT id FROM sample WHERE s NOT IN (?)", [1]),
     ("SELECT id FROM sample LIMIT ?", ["1"]),
     ("SELECT id FROM sample LIMIT ?", [None]),
+    ("SELECT id FROM sample LIMIT coalesce(?,?)", [None, None]),
+    ("SELECT id FROM sample LIMIT ifnull(?,?)", ["1", 2]),
 ]
 
 

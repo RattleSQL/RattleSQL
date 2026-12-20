@@ -31,6 +31,10 @@
         "select-rowid-2": 184,
         "seekrowid": 191,
         "select_parenthesized": 198,
+        "select_case_base_else": 205,
+        "select_case_noelse_null": 212,
+        "select_base_case_else": 218,
+        "select_base_case_noelse_null": 236,
         "select-like-expression": 287,
         "select-not-like-expression": 294,
         "select-like-expression-2": 302,
@@ -47,7 +51,8 @@
         "limit-complex-exprs-limit-text-math": 520,
         "limit-complex-exprs-limit-bool-false-add": 531,
         "limit-complex-exprs-limit-mixed-math": 541,
-        "limit-complex-exprs-limit-text-bool": 550
+        "limit-complex-exprs-limit-text-bool": 550,
+        "limit-complex-exprs-limit-coalesce": 558
       }
     },
     "where": {

@@ -963,6 +963,9 @@ fn page_number(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize, boolea
     let before = *next;
     let value = scalar::expression(t, params, next, booleans)?;
     for cell in &params[before..*next] {
+        // A NULL input may select a fallback. A bare LIMIT ? bound to NULL
+        // still fails, as do text and BLOB parameters even when numeric.
+        if matches!(cell, Cell::Null) && matches!(value, Value::Integer(_)) { continue; }
         if !matches!(cell, Cell::Integer(_)) { return Err(PrepareError::Bind("expected integer parameter")); }
     }
     match value {
