@@ -8,6 +8,7 @@ pub enum Calculation {
     Upper,
     Lower,
     Length,
+    Round,
     TypeOf,
     Concat(String, String),
 }
@@ -41,6 +42,20 @@ pub fn length_value(value: &Value) -> Check<Value> {
         Cell::Null => Ok(Value::Null),
         _ => Err("expected integer length"),
     }
+}
+
+// Adapted from Turso core/vdbe/value.rs exec_round at e716c4d73a63.
+// Copyright 2024 the Turso authors. MIT, see third_party/turso/LICENSE.md.
+// Use only the zero-precision branch. Larger magnitudes are already whole.
+fn rounded(cell: &Cell<'_>) -> Check<Value> {
+    let f = match cell {
+        Cell::Null => return Ok(Value::Null),
+        Cell::Integer(n) => *n as f64,
+        Cell::Real(x) => *x,
+        _ => return Err("ROUND requires stored numbers"),
+    };
+    if !(-4503599627370496.0..=4503599627370496.0).contains(&f) { return Ok(Value::Real(f)); }
+    Ok(Value::Real(((f + if f < 0.0 { -0.5 } else { 0.5 }) as i64) as f64))
 }
 
 fn charge(room: &mut usize, n: usize) -> Check<()> {
@@ -82,6 +97,7 @@ pub fn aggregate(calc: &Calculation, source: &Value, room: &mut usize) -> Check<
     let cell = source.cell();
     match calc {
         Calculation::Length => length_value(source),
+        Calculation::Round => rounded(&cell),
         Calculation::TypeOf => {
             let kind = storage(&cell);
             charge(room, kind.len())?;
@@ -102,7 +118,11 @@ pub fn apply<'a>(calculations: &[(usize, Calculation)], cells: &mut [Cell<'a>],
             Calculation::TypeOf => Cell::Text(storage(cell)),
             Calculation::Length => length(cell)?,
             _ => {
-                scratch.push((*i, text(calc, cell, &mut room)?));
+                let value = match calc {
+                    Calculation::Round => rounded(cell)?,
+                    _ => text(calc, cell, &mut room)?,
+                };
+                scratch.push((*i, value));
                 continue;
             }
         };

@@ -265,8 +265,10 @@
         "group_by_count_star": 174,
         "group_by_count_star_in_expression": 181,
         "group_by_count_no_args_in_expression": 190,
+        "having": 199,
         "having_with_binary_cond": 217,
         "having_with_scalar_fn_over_aggregate": 225,
+        "having_with_multiple_conditions": 236,
         "column_alias_in_group_by_order_by_having": 260,
         "group_by_column_number": 269,
         "groupby_orderby_removal_regression_test": 277,
@@ -282,6 +284,7 @@
       "matches": {
         "select-avg": 4,
         "select-sum": 22,
+        "select-total": 39,
         "select-limit": 59,
         "select-count": 66,
         "select-count-2": 73,

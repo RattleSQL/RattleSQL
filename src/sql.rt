@@ -735,6 +735,7 @@ fn operand_item(t: &mut Tokens<'_>, permit_label: bool) -> Check<Item> {
         else if t.eat("count") { Kind::Count(false) }
         else if t.eat("sum") { Kind::Sum(false) }
         else if t.eat("avg") { Kind::Avg(false) }
+        else if t.eat("total") { Kind::Total(false) }
         else if t.eat("min") { Kind::Min }
         else if t.eat("max") { Kind::Max }
         else { Kind::Key };
@@ -745,6 +746,7 @@ fn operand_item(t: &mut Tokens<'_>, permit_label: bool) -> Check<Item> {
                 Kind::Count(_) => Kind::Count(true),
                 Kind::Sum(_) => Kind::Sum(true),
                 Kind::Avg(_) => Kind::Avg(true),
+                Kind::Total(_) => Kind::Total(true),
                 Kind::Concat(_, sep, keys) => Kind::Concat(true, sep, keys),
                 other => other,
             };
@@ -806,7 +808,7 @@ fn aggregate_rhs(t: &mut Tokens<'_>) -> Check<Option<(String, Option<bool>, Item
     let unary = sign(&mut probe);
     let mut name = Tokens { rest: probe.rest };
     if !name.eat("count") && !name.eat("sum") && !name.eat("avg")
-        && !name.eat("min") && !name.eat("max") { return Ok(None); }
+        && !name.eat("total") && !name.eat("min") && !name.eat("max") { return Ok(None); }
     let rhs = operand_item(&mut probe, false)?;
     if !rhs.kind.operand() { return Err("expected a numeric aggregate"); }
     t.rest = probe.rest;
@@ -820,6 +822,7 @@ pub fn projection(t: &mut Tokens<'_>) -> Check<(Item, Option<Calculation>)> {
     let mut calc = if t.eat("upper") { Calculation::Upper }
         else if t.eat("lower") { Calculation::Lower }
         else if t.eat("length") { Calculation::Length }
+        else if t.eat("round") { Calculation::Round }
         else if t.eat("typeof") { Calculation::TypeOf }
         else if t.eat("concat") { Calculation::Concat(String::new(), String::new()) }
         else { return Ok((item(t)?, None)); };
@@ -904,7 +907,8 @@ fn group_field(t: &mut Tokens<'_>, table: &Table, visible: &Scope, names: &[Stri
             if let Some(name) = &field.column {
                 if let Some(alias) = visible.fallback(table, name) {
                     let numeric = match transforms.iter().find(|(i, _)| *i == alias.output) {
-                        Some((_, Transform::Function(calc))) => matches!(calc, Calculation::Arithmetic(_) | Calculation::Length),
+                        Some((_, Transform::Function(calc))) =>
+                            matches!(calc, Calculation::Arithmetic(_) | Calculation::Length | Calculation::Round),
                         Some(_) => true,
                         None => kinds[alias.output].numeric(),
                     };
@@ -1364,9 +1368,9 @@ pub fn parse(schema: &[Row], query: &str, params: &[Cell<'_>], derived: Option<&
             };
             if let Some(negative) = unary { transforms.push((slots.len(), Transform::Sign(negative))); }
             if let Some(calc) = calc {
-                if matches!(kind, Kind::Avg(_))
-                    && !matches!(calc, Calculation::TypeOf | Calculation::Arithmetic(_)) {
-                    return Err(PrepareError::Sql("formatting a REAL average is unsupported"));
+                if matches!(kind, Kind::Avg(_) | Kind::Total(_))
+                    && !matches!(calc, Calculation::TypeOf | Calculation::Arithmetic(_) | Calculation::Round) {
+                    return Err(PrepareError::Sql("formatting a REAL aggregate is unsupported"));
                 }
                 transforms.push((slots.len(), Transform::Function(calc)));
             } else if let Some((op, sign, rhs)) = pair {
@@ -1490,15 +1494,21 @@ pub fn parse(schema: &[Row], query: &str, params: &[Cell<'_>], derived: Option<&
         slots.push(key);
         kinds.push(kind);
     }
-    let having = if t.eat("having") {
+    let mut having = Vec::new();
+    if t.eat("having") {
         if !explicit && !aggregates { return Err(PrepareError::Sql("HAVING requires grouping or aggregation")); }
-        let key = group_field(&mut t, &table, visible, &column_names, &mut slots, &mut kinds, &transforms, &mut lengths, true)?;
-        let calc = scalar::calculation(&mut t, params, &mut next, false)?;
-        let op = t.next()?;
-        let n = integer(&mut t, params, &mut next)?;
-        Some((key, calc, integer_test(op, n)?))
-    } else { None };
-    let count = having.is_none() && !explicit && kinds.len() == 1 && matches!(kinds[0], Kind::All);
+        loop {
+            if having.len() == 8 { return Err(PrepareError::Sql("at most eight HAVING conditions")); }
+            let key = group_field(&mut t, &table, visible, &column_names, &mut slots, &mut kinds,
+                                  &transforms, &mut lengths, true)?;
+            let calc = scalar::calculation(&mut t, params, &mut next, false)?;
+            let op = t.next()?;
+            let n = integer(&mut t, params, &mut next)?;
+            having.push((key, calc, integer_test(op, n)?));
+            if !t.eat("and") { break; }
+        }
+    }
+    let count = having.is_empty() && !explicit && kinds.len() == 1 && matches!(kinds[0], Kind::All);
     let grouped = explicit || (aggregates && !count);
     bounds.count_only = count;
     if count { slots.clear(); }
@@ -1564,8 +1574,8 @@ pub fn parse(schema: &[Row], query: &str, params: &[Cell<'_>], derived: Option<&
                 if kinds[i].distinct() && !col.binary {
                     return Err(PrepareError::Sql("DISTINCT requires BINARY collation"));
                 }
-                if matches!(kinds[i], Kind::Sum(_) | Kind::Avg(_)) && !col.filterable {
-                    return Err(PrepareError::Sql("SUM and AVG require an INTEGER or untyped column"));
+                if matches!(kinds[i], Kind::Sum(_) | Kind::Avg(_) | Kind::Total(_)) && !col.filterable {
+                    return Err(PrepareError::Sql("SUM, AVG and TOTAL require an INTEGER or untyped column"));
                 }
                 slots[i] = col.stored;
             }

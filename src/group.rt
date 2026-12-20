@@ -16,6 +16,7 @@ pub enum Kind {
     Count(bool), // DISTINCT argument
     Sum(bool),
     Avg(bool),
+    Total(bool),
     Concat(bool, Separator, Vec<(usize, bool)>), // DISTINCT, separator, input order
     Min,
     Max,
@@ -23,7 +24,7 @@ pub enum Kind {
 
 impl Kind {
     pub fn numeric(&self) -> bool {
-        matches!(self, Kind::All | Kind::Count(_) | Kind::Sum(_) | Kind::Avg(_))
+        matches!(self, Kind::All | Kind::Count(_) | Kind::Sum(_) | Kind::Avg(_) | Kind::Total(_))
     }
 
     // MIN and MAX can return text or blobs. Let arithmetic validate the
@@ -31,7 +32,7 @@ impl Kind {
     pub fn operand(&self) -> bool { self.numeric() || matches!(self, Kind::Min | Kind::Max) }
 
     pub fn distinct(&self) -> bool {
-        matches!(self, Kind::Count(true) | Kind::Sum(true) | Kind::Avg(true) | Kind::Concat(true, _, _))
+        matches!(self, Kind::Count(true) | Kind::Sum(true) | Kind::Avg(true) | Kind::Total(true) | Kind::Concat(true, _, _))
     }
 }
 
@@ -61,7 +62,7 @@ pub struct Groups {
     pub lengths: Vec<usize>, // physical inputs for computed length keys
     pub kinds: Vec<Kind>,
     pub order: Order,
-    pub having: Option<(usize, Option<crate::scalar::Calculation>, crate::filter::Test)>,
+    pub having: Vec<(usize, Option<crate::scalar::Calculation>, crate::filter::Test)>,
 }
 
 fn same(a: &Row, b: &Row, keys: &[(usize, bool)], real: &[bool]) -> bool {
@@ -157,13 +158,15 @@ fn aggregate(rows: &[Row], ids: &[usize], kind: &Kind, k: usize,
                 }
                 append_value(&mut text, x, room)?;
             }
-            Kind::Avg(_) => {
-                let Value::Integer(n) = x else { return Err("AVG requires stored integers"); };
+            Kind::Avg(_) | Kind::Total(_) => {
+                let Value::Integer(n) = x else { return Err("AVG and TOTAL require stored integers"); };
                 // Keep every partial sum exact in binary64.
-                sum = sum.checked_add(*n).ok_or("AVG integer bound exceeded")?;
+                let bound = if matches!(kind, Kind::Avg(_)) { "AVG integer bound exceeded" }
+                            else { "TOTAL integer bound exceeded" };
+                sum = sum.checked_add(*n).ok_or(bound)?;
                 let exact = 1i64 << 53;
                 if sum < -exact || sum > exact || *n < -exact || *n > exact {
-                    return Err("AVG integer bound exceeded");
+                    return Err(bound);
                 }
             }
             Kind::Sum(_) => {
@@ -184,6 +187,7 @@ fn aggregate(rows: &[Row], ids: &[usize], kind: &Kind, k: usize,
         }
     }
     if matches!(kind, Kind::Count(_)) { return Ok(Value::Integer(count)); }
+    if matches!(kind, Kind::Total(_)) { return Ok(Value::Real(sum as f64)); }
     if count == 0 { return Ok(Value::Null); }
     if matches!(kind, Kind::Concat(_, _, _)) { return Ok(Value::Text(text)); }
     if matches!(kind, Kind::Avg(_)) { return Ok(Value::Real(sum as f64 / count as f64)); }
@@ -229,11 +233,14 @@ impl Groups {
             // references use raw operands in separate slots.
             calculate(&mut fields, expressions, &mut room)?;
             // HAVING filters completed groups before DISTINCT and pagination.
-            let include = match &self.having {
-                Some((i, Some(op), test)) => test.accepts(&op.value(&fields[*i].cell())?)?,
-                Some((i, None, test)) => test.accepts(&fields[*i])?,
-                None => true,
-            };
+            let mut include = true;
+            for (i, op, test) in &self.having {
+                let pass = match op {
+                    Some(op) => test.accepts(&op.value(&fields[*i].cell())?)?,
+                    None => test.accepts(&fields[*i])?,
+                };
+                if !pass { include = false; break; }
+            }
             if include { result.push(Row { id: 0, fields }, slots.len())?; }
             if end == sorted.len() { break; }
             start = end;

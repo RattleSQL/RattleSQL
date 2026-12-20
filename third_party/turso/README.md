@@ -3,6 +3,11 @@
 Copyright 2024 the Turso authors. Distributed under the [MIT license](LICENSE.md).
 The upstream revision is [e716c4d73a63](https://github.com/tursodatabase/turso/tree/e716c4d73a63fcca51961b8ecdc1e6e8678685fb).
 
+* [exec_round](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/vdbe/value.rs#L928-L949)
+  supplies the binary64 range check and rounding expression in [function.rt](../../src/function.rt).
+  The reader implements the default precision only. It dispatches on numeric cells and NULL locally,
+  rejects text and BLOB input and returns its own REAL value. [Tests](../../tests/test_group.py)
+  cover both signs, ties and the edge of the range.
 * [ComparisonOp](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/vdbe/value.rs#L124-L151)
   supplies the six operator variants in [filter.rt](../../src/filter.rt). Only the enum body is
   copied. The local comparator handles NULL first and uses the same BINARY order as sorting.

@@ -4,9 +4,9 @@
 The [corpus](corpus.md) exercises seven supported patterns on 13 tables. Here the SQL varies
 and the data stays fixed. Neither test estimates how many applications will run.
 
-On the [development branch](https://rattlesql.dev/coverage.html) 285 of 358 statements
-match SQLite 3.53.1. Of those, 282 match in order and three return the same rows in
-a different order. The other 73 are refused. The sample includes constant expressions.
+On the [development branch](https://rattlesql.dev/coverage.html) 288 of 358 statements
+match SQLite 3.53.1. Of those, 285 match in order and three return the same rows in
+a different order. The other 70 are refused. The sample includes constant expressions.
 The reader matches 49 of 52 SELECT cases, 100 of 103 WHERE cases, 33 of 47 joins and 21 of 46 subqueries.
 A separate [test](../tests/test_constants.py) compares 3,600 nested expressions, including
 both forms of CASE, COALESCE and IFNULL. It checks the type as well as the value of each result.
@@ -137,6 +137,13 @@ The gap between the longest and shortest tracks is widest on album 227
 at 2,723,015 milliseconds. That query reads all 58 data pages. For album 1
 the shortest track is 143,883 milliseconds shorter than the longest.
 The indexed query reads four data pages and decodes 20 records.
+
+Album 1's ten tracks total 2,400,415 milliseconds. Integer division gives
+240,041, while `round(avg(Milliseconds))` returns 240,042.0. Album 999 has
+no tracks. Its total is 0.0 and its average is NULL. The index lookup
+visits two pages and decodes zero records. Across the full table the
+[query with two conditions](cli.md#grouping-and-totals-on-main) finds
+album 253 first, with 24 tracks averaging 2,925,574 milliseconds after rounding.
 
 Two more requests use output names in filters and grouping. The first counts
 tracks in four genres. The second finds albums with no credited composer

@@ -43,7 +43,7 @@ Keep the path stable. Files with multiple hard links are refused.
 SELECT [DISTINCT] * | columns FROM table [AS alias] [INDEXED BY name | NOT INDEXED]
   [WHERE predicate] [GROUP BY keys] [HAVING aggregate op n] [ORDER BY keys] [LIMIT n [OFFSET m]]
 Project a numeric column with +, -, *, / or % and a constant. LIMIT accepts integer expressions.
-Use upper, lower, length, typeof or concat on one column or aggregate. Concat also takes literal text.
+Use upper, lower, length, typeof, round or concat on one column or aggregate. Concat also takes literal text.
 Without FROM, SELECT evaluates constant expressions including CASE, COALESCE and IFNULL.
 Read columns or count(*) from one FROM (SELECT ...) or WITH source with a filter and LIMIT.
 Outer projections support DISTINCT and ORDER BY after the inner page is complete.
@@ -51,7 +51,7 @@ Join two tables with ON a.key=b.key or USING(key). Match INTEGER, BINARY text or
 An equality between declared rowid aliases accepts one integer offset, as in x.id=y.id+1.
 INNER, LEFT and CROSS joins allow up to 65536 candidate pairs.
 Use table conditions in ON. A LEFT JOIN fills missing matches with NULL before WHERE.
-Aggregate with count(*), count(), count(1), count, min, max, integer sum and bounded integer avg.
+Aggregate with count(*), count(), count(1), count, min, max, integer sum, bounded avg and total.
 Use +, -, *, / or % with numeric counts, sums, averages, minima and maxima.
 Each aggregate operand may carry a leading + or -.
 Use group_concat or string_agg with a literal or column separator and optional input ORDER BY.
@@ -63,6 +63,7 @@ Use IN or NOT IN with up to 64 values or a single integer SELECT (up to 65536 ro
 IN and EXISTS subqueries accept one equality to a qualified outer integer key, also with NOT.
 Qualify columns with the table or its alias. Use AS for result names.
 WHERE and GROUP BY accept aliases of columns. HAVING accepts numeric aggregate aliases.
+Round a number to a whole REAL with round(value). Join up to eight HAVING comparisons with AND.
 Order by up to eight BINARY keys or output positions. Rowid and eligible index plans stream.
 Buffered sorts allow 65536 rows, 1048576 fields and 16 MiB of text and BLOBs.
 WHERE accepts INTEGER, REAL and untyped columns. A covering index can order by

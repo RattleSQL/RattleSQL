@@ -134,6 +134,9 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   for ordering. A sign on the signed minimum must promote to REAL. Compare count shortcuts, mixed
   storage and overflow against SQLite. ORDER BY an alias or position sees the computed value.
   ORDER BY the original aggregate needs a separate raw slot. Check both directions and empty input.
+  Keep AVG and TOTAL within the same exact integer range but check their different empty results.
+  Round only after computing the average. Cover ties of both signs and ordering by the raw average.
+  Check all HAVING conditions before DISTINCT. Compare the eighth and ninth terms in `tests/test_group.py`.
   Charge text computed from aggregates against the group budget. For HAVING aliases check the result
   type after applying the function. Test the lone count shortcut and reject unsupported outer functions
   over derived counts before streaming. Compare [boundary cases](../tests/test_group.py) and column names.

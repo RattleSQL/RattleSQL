@@ -121,6 +121,39 @@ class GroupTests(DatabaseCase):
                      "-count(*) AS n+1", "+max(n) AS n+1", "count(*) + -n", "-length(n)"):
             self.cli("SELECT " + expr + " FROM t", error=True)
 
+    def test_round_total_and_having(self):
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,g INTEGER,n INTEGER,r REAL); CREATE INDEX i ON t(g);",
+                    512, [(1,1,1,0.5), (2,1,2,-0.5), (3,2,-1,0.49999999999999994),
+                          (4,2,-2,-1.5), (5,3,None,None), (6,4,1,2**52-0.5),
+                          (7,4,1,2**52), (8,4,2,2**53), (9,5,0,-1.25)])
+        self.compare("SELECT round(n),round(r),r FROM t ORDER BY id",
+                     "SELECT round(id),round(c) FROM (SELECT id,r AS c FROM t) ORDER BY id",
+                     "SELECT round(avg(n)),total(n),total(DISTINCT n) FROM t",
+                     "SELECT total(n),round(total(n)),round(sum(n)),round(avg(n)) FROM t WHERE g=6",
+                     "SELECT total(n),round(count(*)) FROM t WHERE g=3",
+                     "SELECT total(n) FROM t WHERE g=0 GROUP BY g",
+                     "SELECT round(count(*)) FROM t WHERE id>7",
+                     "SELECT g,round(avg(n)) AS m FROM t GROUP BY g ORDER BY avg(n),g",
+                     "SELECT g,round(avg(n)) AS m FROM t GROUP BY g ORDER BY m,g",
+                     "SELECT g,round(avg(n)) AS m FROM t GROUP BY g HAVING m>0 AND avg(n)<2 ORDER BY g",
+                     "SELECT g,total(n)-count(n),min(n)+ -total(n) FROM t GROUP BY g ORDER BY total(n),g",
+                     "SELECT g,total(n) AS a FROM t GROUP BY g HAVING a>=0 AND count(*)>0 ORDER BY g",
+                     "SELECT g,round(min(r)),round(max(r)) FROM t GROUP BY g ORDER BY g",
+                     "SELECT total(n),round(avg(n)) FROM t INDEXED BY i WHERE g=1 HAVING count(*)>1 AND sum(n)=3",
+                     "SELECT count(*) FROM t WHERE id<0 HAVING count(*)=0 AND total(n)=0",
+                     "SELECT DISTINCT count(*) FROM t GROUP BY g HAVING count(*)>0 AND sum(n)>0 ORDER BY 1 LIMIT 1",
+                     "SELECT g FROM t GROUP BY g HAVING " + " AND ".join(["count(*)>0"]*8) + " ORDER BY g")
+        for suffix in ("HAVING count(*)>0 OR sum(n)<0", "HAVING count(*)>0 AND",
+                       "HAVING " + " AND ".join(["count(*)>0"]*9)):
+            self.cli("SELECT g FROM t GROUP BY g " + suffix, error=True)
+        for expr in ("total(r)", "length(total(n))", "round(n,1)", "round(total(n),2)", "round(*)"):
+            self.cli("SELECT " + expr + " FROM t", error=True)
+        self.create("CREATE TABLE t(v); INSERT INTO t VALUES(9007199254740992),(1),(-1),('1');")
+        self.compare("SELECT total(v) FROM t WHERE rowid=1", "SELECT round(v) FROM t WHERE rowid<4 ORDER BY rowid")
+        self.cli("SELECT total(v) FROM t WHERE rowid<4", error=True)
+        self.cli("SELECT total(v) FROM t WHERE rowid=4", error=True)
+        self.cli("SELECT round(v) FROM t WHERE rowid=4", error=True)
+
     def test_math_limits(self):
         self.create("""CREATE TABLE t(id INTEGER PRIMARY KEY, x INTEGER, y TEXT);
                        INSERT INTO t VALUES(1,9223372036854775807,'a'),(2,1,'b');""")
@@ -375,6 +408,7 @@ class GroupTests(DatabaseCase):
                      "SELECT k FROM t GROUP BY k ORDER BY sum(v) DESC,k",
                      "SELECT k,sum(v) AS s FROM t GROUP BY k ORDER BY SUM(t.V) DESC,k",
                      "SELECT k FROM t GROUP BY k HAVING count(*)>=2 ORDER BY k",
+                     "SELECT k FROM t GROUP BY k HAVING count(*)>0 AND count(*)<3 ORDER BY k",
                      "SELECT k FROM t GROUP BY k HAVING count(DISTINCT n)>1 ORDER BY count(*) DESC, 1",
                      "SELECT count(*) FROM t HAVING count(*)>5",
                      "SELECT count(*) FROM t WHERE id=0 HAVING count(*)=0",
@@ -384,7 +418,7 @@ class GroupTests(DatabaseCase):
         self.assertEqual(self.cli("SELECT k FROM t GROUP BY k HAVING count(*)>=? ORDER BY k LIMIT ?", "2", "1"),
                          "[10]\n")
         for sql in ("SELECT k FROM t HAVING count(*)>1", "SELECT k FROM t GROUP BY k HAVING n=1",
-                    "SELECT k FROM t GROUP BY k HAVING count(*)>0 AND count(*)<3",
+                    "SELECT k FROM t GROUP BY k HAVING count(*)>0 AND missing<3",
                     "SELECT k FROM t GROUP BY k HAVING count(*)>1 ORDER BY 2",
                     "SELECT k FROM t GROUP BY k ORDER BY v", "SELECT k FROM t GROUP BY k ORDER BY avg(n)",
                     "SELECT k FROM t GROUP BY k HAVING count(*)>=?", "SELECT k FROM t GROUP BY k ORDER BY k AS n"):

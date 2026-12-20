@@ -66,6 +66,12 @@ if __name__ == "__main__":
     end = lexer.index("\n};", start) + 3
     check(lexer[start:end] in (ROOT / "src/token.rt").read_text(), "identifier continuation table")
     value = upstream("core/vdbe/value.rs")
+    start = value.index("pub fn exec_round(")
+    end = value.index("if precision == 0", start)
+    local_round = (ROOT / "src/function.rt").read_text()
+    guard = value[start:end].split("if ", 1)[1].split(" {", 1)[0]
+    expression = value[end:].split("return Value::from_f64(", 1)[1].split(");", 1)[0]
+    check(guard in local_round and expression in local_round, "whole-number rounding")
     start = value.index("enum ComparisonOp {")
     end = value.index("\n}", start) + 2
     check(value[start:end] in (ROOT / "src/filter.rt").read_text(), "ComparisonOp enum")

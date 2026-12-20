@@ -134,6 +134,13 @@ ALIASES = [
 
 
 AGGREGATES = [
+    ("long averages", "SELECT AlbumId,count(*) AS tracks,round(avg(Milliseconds)) AS mean_ms FROM Track "
+     "GROUP BY AlbumId HAVING tracks>=? AND avg(Milliseconds)>? ORDER BY avg(Milliseconds) DESC,AlbumId LIMIT ?",
+     [10, 300000, 3], (3, 58, 3503)),
+    ("half a millisecond", "SELECT total(Milliseconds) AS ms,round(avg(Milliseconds)) AS mean_ms "
+     "FROM Track WHERE AlbumId=?", [1], (1, 4, 20)),
+    ("empty total", "SELECT total(Milliseconds) AS ms,round(avg(Milliseconds)) AS mean_ms "
+     "FROM Track WHERE AlbumId=?", [999], (1, 2, 0)),
     ("widest span", "SELECT AlbumId,max(Milliseconds)-min(Milliseconds) AS spread FROM Track "
      "GROUP BY AlbumId ORDER BY spread DESC,AlbumId LIMIT ?", [3], (3, 58, 3503)),
     ("signed difference", "SELECT min(Milliseconds) + -max(Milliseconds) AS difference "

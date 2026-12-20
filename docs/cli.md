@@ -223,6 +223,8 @@ Order by a source column. A row can produce up to 16 MiB of new text per project
 * `length` counts characters before the first NUL in text, all bytes in a BLOB
   or characters in a decimal integer. A stored REAL is unsupported.
 * `typeof` returns the SQLite storage class, including `null`.
+* `round` takes one numeric value and returns the nearest whole number
+  as a REAL. Halfway values round away from zero. NULL stays NULL.
 
 Use `length(column)` in WHERE, ON and GROUP BY. A bare length in WHERE
 selects nonempty values. The length of NULL is NULL, so `NOT length(Name)`
@@ -241,7 +243,7 @@ table scans. A forced secondary index is unsupported on these paths.
 
 ### Functions on aggregate results
 
-Apply one of the same five functions to a single aggregate. For example,
+Apply one of the same six functions to a single aggregate. For example,
 measure the space a comma-separated list of titles would take in a player.
 
 ```sql
@@ -253,7 +255,7 @@ ORDER BY characters DESC, AlbumId LIMIT 3;
 Order by the output name or position to sort on the computed result.
 Ordering by the original aggregate uses its raw value. HAVING accepts a
 numeric output alias such as `characters`. Text results share the 16 MiB
-group payload limit with the aggregates. Use `typeof` for REAL values.
+group payload limit with the aggregates. Use `typeof` or `round` for REAL values.
 Formatting reals, nesting scalar functions and wrapping the outer count
 of a subquery are unsupported.
 
@@ -410,8 +412,9 @@ NULL keys form one group. An empty input produces no groups.
 order. `sum` accepts integer values on INTEGER or untyped columns. A non-integer
 value or signed 64-bit overflow fails the query. `avg` returns a REAL for
 integer inputs. Each value and running sum must be between −2⁵³ and 2⁵³,
-inclusive. With no non-NULL input the count is zero and the other aggregates
-return NULL. Without GROUP BY an aggregate returns one row even when the
+inclusive. `total` takes the same bounded integers as `avg` and returns
+their sum as a REAL. With no non-NULL input, `count` returns 0, `total`
+returns 0.0 and the other aggregates return NULL. Without GROUP BY an aggregate returns one row even when the
 filter removes every input row.
 
 `count(DISTINCT GenreId)` counts unique non-NULL genres. Each aggregate
@@ -458,11 +461,21 @@ A lone `count(*)`, `count()` or `count(1)` can use the count shortcut
 even with a numeric operand, as in `count(*) - 1`. Other grouped queries
 use the sort limits above for input and output separately, with up to 64
 explicit outputs. Extra ordering and filter fields count toward the buffer
-limits. A single HAVING condition can compare a count, sum or average
-with a signed integer or integer parameter. The aggregate can include
-one arithmetic operation, as in `HAVING sum(Milliseconds)/60000 >= 90`.
-HAVING runs before ordering and
-pagination. With a single numeric or BINARY equality on a rowid table,
+limits. Join up to eight HAVING comparisons with AND. Compare a count, sum,
+total, average or numeric aggregate alias with a signed integer or integer
+parameter. The aggregate can include one arithmetic operation, as in
+`HAVING sum(Milliseconds)/60000 >= 90`. HAVING runs before ordering and
+pagination.
+
+```sql
+SELECT AlbumId, count(*) AS tracks, round(avg(Milliseconds)) AS mean_ms
+FROM Track GROUP BY AlbumId
+HAVING tracks >= 10 AND avg(Milliseconds) > 300000
+ORDER BY avg(Milliseconds) DESC, AlbumId LIMIT 3;
+```
+
+This sorts by the original average and displays whole milliseconds.
+With a single numeric or BINARY equality on a rowid table,
 `INDEXED BY` can force a [grouped lookup](indexes.md#aggregating-one-key).
 Use `NOT INDEXED` to compare the table scan.
 

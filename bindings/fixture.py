@@ -131,6 +131,17 @@ def parameter_cases(path):
                       ("SELECT count(*)-? AS remaining FROM sample WHERE n>=?", [3, 2]),
                       ("SELECT count()%?,sum(n)/count(*),avg(n)+? FROM sample WHERE n>=?", [3, 1, 8]),
                       ("SELECT min(n) + -max(n),+min(id),-max(id) FROM sample WHERE n>=?", [2]),
+                      ("SELECT total(n),round(avg(n)) AS mean FROM sample WHERE n>=?", [8]),
+                      ("SELECT total(n),round(avg(n)) AS mean FROM sample WHERE n>=?", [999]),
+                      ("SELECT total(DISTINCT n),round(min(n)),round(max(id)) FROM sample WHERE n<?", [10]),
+                      ("SELECT round(n) FROM sample WHERE id>=? ORDER BY id", [5]),
+                      ("SELECT round(raw) FROM sample WHERE raw=?", [7]),
+                      ("SELECT round(v) FROM (SELECT n*0.5 AS v FROM sample WHERE n<? ORDER BY id)", [10]),
+                      ("SELECT n,total(id) AS subtotal FROM sample GROUP BY n HAVING subtotal>? AND count(*)=? ORDER BY subtotal LIMIT ?",
+                       [2, 1, 3]),
+                      ("SELECT n,round(avg(id)) AS m FROM sample GROUP BY n HAVING avg(id)+?>? "
+                       "AND m<=? ORDER BY avg(id) DESC,n LIMIT ? OFFSET ?", [1, 2, 14, 4, 2]),
+                      ("SELECT total(k) FROM keyed WHERE k>=? HAVING total(k)>? AND count(*)>?", [1, 30, 2]),
                       ("SELECT max(n)-min(n) AS span FROM sample WHERE n>=? HAVING span>=?", [4, 8]),
                       ("SELECT -count(*) FROM sample WHERE id BETWEEN ? AND ?", [3, 12]),
                       ("SELECT -avg(n), -sum(n) * ?, min(n) + +max(n) FROM sample WHERE n<?", [3, 0]),
@@ -244,10 +255,12 @@ def parameter_cases(path):
     return results
 
 
-# The aggregate storage class is only known after scanning. Both requests
+# The storage class is only known while scanning. These statements
 # expose column names first and fail before delivering a single result row.
 DATA_ERRORS = [
     ("SELECT -min(label) FROM names WHERE id>=?", [2], "-min(label)"),
+    ("SELECT total(raw) FROM sample WHERE id<?", [6], "total(raw)"),
+    ("SELECT round(label) FROM names WHERE id>=?", [2], "round(label)"),
     ("SELECT count(*) + -max(raw) FROM sample WHERE id>=?", [0], "count(*) + -max(raw)"),
 ]
 
@@ -270,6 +283,12 @@ REJECTED = [
     ("SELECT n,count(*)+sum(n) FROM sample GROUP BY n ORDER BY 3", []),
     ("SELECT sum(n)+count(?) FROM sample", [1]),
     ("SELECT -count(*)+? FROM sample", ["2"]),
+    ("SELECT count(*) FROM sample HAVING count(*)>? AND avg(id)>?", [0, "1"]),
+    ("SELECT total(id) FROM sample HAVING total(id)>? OR count(*)>?", [0, 0]),
+    ("SELECT round(avg(id),?) FROM sample", [1]),
+    ("SELECT total(label) FROM names WHERE id>=?", [2]),
+    # The input column s wins over the output alias in HAVING.
+    ("SELECT n,total(id) AS s FROM sample GROUP BY n HAVING s>? AND count(*)=?", [2, 1]),
     ("SELECT max(n)+ -n FROM sample WHERE id>?", [1]),
     ("SELECT x.id FROM names x LEFT JOIN names y ON x.id=y.id AND y.id>?", ["3"]),
     ("SELECT x.id FROM names x JOIN names y ON x.id>y.id OR y.id=?", []),
