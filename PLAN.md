@@ -25,8 +25,9 @@ Rattle recovery matches SQLite on the fixture, including 24 kills during rollbac
 The locked edit path reads its own rows through engine::Database::from_image. See transactions/test_existing.py.
 [Receipt recovery](docs/transactions.md#restart-without-the-original-rows) matches SQLite across 512 restarts.
 [`make retry-demo`](docs/transactions.md#the-lost-reply) distinguishes both outcomes after a lost reply.
-**Next action.** Make the missing-page example replayable in the browser. Compare the checked and broken
-writers on a shared URL and check the recording with `make crash-counterexample`.
+[Flight log](https://rattlesql.dev/flight.html) replays the missing-page counterexample.
+**Next action.** Review M7 evidence and remaining limits against the milestone. Run the manual Reader workflow
+including `make crash-counterexample` and the syscall fault suite. Reconcile the public claims and plan.
 
 ## Start from zero
 

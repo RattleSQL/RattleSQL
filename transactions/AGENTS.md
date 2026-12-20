@@ -12,7 +12,9 @@ owns all Rattle journal and database writes. [The harness](crash.py) owns observ
   descriptor while a test holds a POSIX lock. Even a read-only assertion can unlock the first descriptor.
   Check complete row pairs as well as integrity. A half transfer still passes integrity_check.
 - Keep [the shrink witness](shrink.py) to one overflow page. If its missing link points to zero,
-  integrity_check still passes. Verify the actual text and full file bytes with `make crash-counterexample`.
+  integrity_check still passes. Verify the actual text, full file bytes and [recording](../site/flight.json)
+  with `make crash-counterexample`. The harness accepts `--json` after the two binary paths for recording.
+  Only replay the deliberate mutation on the disposable fixture after checking the failed shrink clause.
 - Run `make fault-test` for syscall changes. Check the baseline strace against the protocol before
   changing the expected file, offset or ordinal. Never accept a failure without evidence of injection.
 - `make power-test` enumerates a finite model. Keep an incorrect ordering that loses credits as a

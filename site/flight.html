@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>The missing page · RattleSQL</title>
+  <meta name="description" content="Kill a writer during a delete. See how SQLite can recover a row, pass integrity_check and still lose 4,092 bytes.">
+  <meta name="theme-color" content="#000621">
+  <link rel="canonical" href="https://rattlesql.dev/flight.html">
+  <meta property="og:url" content="https://rattlesql.dev/flight.html">
+  <meta property="og:type" content="article">
+  <meta property="og:title" content="The missing page · RattleSQL">
+  <meta property="og:description" content="Watch SQLite recover a flight log after a crash. One missing backup costs 4,092 bytes.">
+  <meta property="og:image" content="https://rattlesql.dev/social.jpg">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="icon.png">
+  <link rel="preload" as="font" type="font/woff2" href="space-grotesk.woff2" crossorigin>
+  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="flight.css">
+  <script src="flight.js" defer></script>
+</head>
+<body>
+  <header class="wrap">
+    <a class="brand" href="./"><img src="icon.png" width="44" height="44" alt="">RattleSQL</a>
+    <nav aria-label="Main">
+      <a href="./#crash">Transfer</a>
+      <a href="https://github.com/RattleSQL/RattleSQL">GitHub <span aria-hidden="true">↗</span></a>
+    </nav>
+  </header>
+  <main class="wrap lab">
+    <p class="label">Crash recovery · Flight log</p>
+    <h1>The missing page<span>.</span></h1>
+    <p class="lead">A 6,000-byte flight log ends with “Touchdown confirmed.” Kill the writer during a delete. Can SQLite recover the last line?</p>
+
+    <div class="lab-modes" role="group" aria-label="Choose a RattleSQL writer">
+      <button data-writer="broken" aria-pressed="true" disabled>Broken writer</button>
+      <button data-writer="checked" aria-pressed="false" disabled>Checked writer</button>
+    </div>
+    <section class="bench" aria-label="Replay the crash">
+      <div class="story">
+        <div aria-live="polite" aria-atomic="true">
+          <div id="step" class="lab-top">01 / 03 · Before delete</div>
+          <h2 id="title">One page skipped</h2>
+          <p id="explain">We changed one rule in RattleSQL. This writer backs up the three pages it will overwrite. It skips page 4 because it plans to remove it.</p>
+        </div>
+        <button id="advance" disabled>Kill after delete →</button>
+      </div>
+      <div class="instrument">
+        <div class="lab-top"><span>Database</span><span id="size">4 pages</span></div>
+        <div id="database" class="tiles">
+          <span>1<small>Schema</small></span><span>2<small>Table</small></span>
+          <span>3<small>Index</small></span><span>4<small>Log tail</small></span>
+        </div>
+        <div class="lab-top"><span>Rollback journal</span><span id="saved">3 backups</span></div>
+        <div id="backups" class="tiles">
+          <span>1<small>Schema</small></span><span>2<small>Table</small></span>
+          <span>3<small>Index</small></span><span class="missing">–<small>Skipped</small></span>
+        </div>
+        <div class="answer" aria-live="polite" aria-atomic="true">
+          <div class="lab-top"><span id="field">Last 20 bytes</span><span id="check"></span></div>
+          <output id="message">Touchdown confirmed.</output>
+          <div id="hex" aria-hidden="true"></div>
+        </div>
+      </div>
+    </section>
+    <div class="lab-bottom">
+      <p id="caption">Replay of two process kills. Run <code>make crash-counterexample</code> locally.</p>
+      <a href="https://github.com/RattleSQL/RattleSQL/blob/main/transactions/shrink.py">Experiment ↗</a>
+    </div>
+    <section class="why">
+      <h2>Why SQLite says “ok”</h2>
+      <div>
+        <p>The journal tells SQLite the file used to have four pages. If the writer forgot the fourth page, extending the file fills it with zeros.</p>
+        <p>The first four bytes point to the next page. Zero means the chain ends here. That’s correct. The other 4,092 bytes held the end of the flight log.</p>
+        <p>Rattle checks a <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/transactions.md#the-missing-page">rule</a> for each page. Every old page that will be overwritten or removed needs a backup. The broken writer fails that check. We ran it with proofs disabled to see the cost of the mistake.</p>
+      </div>
+    </section>
+  </main>
+  <footer class="wrap">
+    <span>RattleSQL is an independent project.</span>
+    <a href="./#crash">Kill the transfer</a>
+    <a href="./#proof">Break a decoder</a>
+  </footer>
+</body>
+</html>

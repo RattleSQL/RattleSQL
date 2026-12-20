@@ -95,6 +95,11 @@ A flight log has 6,000 bytes. Its last line reads **Touchdown confirmed.**
 Deleting the log shrinks the database from four pages to three. Kill the
 writer just after the file shrinks, before the delete commits.
 
+[Try](https://rattlesql.dev/flight.html) the replay. Switch writers at
+any step to compare the journal and the recovered text. The
+[recording](../site/flight.json) stores the saved page numbers, integrity
+results and last 20 bytes returned by SQLite.
+
 `make crash-counterexample` runs the [checked writer](../transactions/src/changes.rt),
 then deliberately breaks one rule in a temporary copy. The broken writer
 saves only pages it will overwrite. It forgets the page it will truncate.

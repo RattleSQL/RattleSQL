@@ -1,0 +1,28 @@
+{
+  "bytes": 6000,
+  "checked": {
+    "saved": [
+      1,
+      2,
+      3,
+      4
+    ],
+    "truncated": 3,
+    "reopened": 4,
+    "integrity": "ok",
+    "lost": 0,
+    "tail": "546f756368646f776e20636f6e6669726d65642e"
+  },
+  "broken": {
+    "saved": [
+      1,
+      2,
+      3
+    ],
+    "truncated": 3,
+    "reopened": 4,
+    "integrity": "ok",
+    "lost": 4092,
+    "tail": "0000000000000000000000000000000000000000"
+  }
+}
