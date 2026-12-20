@@ -20,6 +20,16 @@ impl Test {
         if let Test::Bytes(value) = self { Some(value) } else { None }
     }
 
+    // A set of equality seeks is distinct from a single interval. REAL
+    // operands still use the row comparator, and NOT IN needs the gaps.
+    pub fn points(&self) -> Option<&[Value]> {
+        let Test::List(items, false) = self else { return None; };
+        for value in items {
+            if matches!(value, Value::Real(_)) { return None; }
+        }
+        Some(items)
+    }
+
     pub fn seekable(&self) -> bool {
         !matches!(self, Test::Different(_) | Test::Like(_, _) | Test::List(_, _) | Test::Set(_, _, _))
     }

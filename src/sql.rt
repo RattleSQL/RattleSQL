@@ -959,8 +959,11 @@ pub fn parse(schema: &[Row], query: &str, params: &[Cell<'_>], derived: bool) ->
         // Open numeric bounds can include stored TEXT. A BINARY index cannot
         // promise the order of a column declared with another collation.
         let text_order = order == Some(key) && matches!(bounds.test, Test::Above(_, _) | Test::Present);
+        // Across several equality probes only index order is preserved.
+        // Keep unordered pages in their original table order unless forced.
+        let list = bounds.test.points().is_some() && (order == Some(key) || bounds.count_only || forced);
         let eligible = index_order && (!text_order || cols[key].binary)
-                       && bounds.test.seekable() && !matches!(hint, Some(Indexed::NotIndexed))
+                       && (list || bounds.test.seekable()) && !matches!(hint, Some(Indexed::NotIndexed))
                        && (order.is_none() || order == Some(key)
                                         || (equality && order == Some(cols.len())));
         let mut covered = true;
@@ -968,7 +971,7 @@ pub fn parse(schema: &[Row], query: &str, params: &[Cell<'_>], derived: bool) ->
             if slot != key && slot != cols.len() { covered = false; }
         }
         // A fixed numeric or BINARY key leaves strictly ordered rowids.
-        let lookup = equality && matches!(bounds.test, Test::Span(_, _) | Test::Bytes(_));
+        let lookup = list || (equality && matches!(bounds.test, Test::Span(_, _) | Test::Bytes(_)));
         if eligible && (covered || lookup) {
             if let Some(index) = candidate(schema, &name, &cols[key].name, &hint) {
                 if keys.len() == 2 { bounds.desc = keys[1].1; }

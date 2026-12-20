@@ -308,12 +308,16 @@ Use single quotes for text `=`, `!=` or `<>` on TEXT, BLOB or untyped columns wi
 collation. Double an embedded apostrophe, as in `WHERE Name = 'Guns N'' Roses'`.
 A question mark inside a string is ordinary text.
 
-`IN` and `NOT IN` scan a list of up to 64 constants or parameters. Use numbers
+`IN` and `NOT IN` accept a list of up to 64 constants or parameters. Use numbers
 with numeric columns or rowids, text or BLOBs with the BINARY columns above,
 and either with untyped columns. A match wins even if the list contains NULL.
 With no match, a NULL in the list makes both tests unknown. An empty list
-makes IN false and NOT IN true, even for a NULL left operand. Forced index
-seeks for lists are unsupported.
+makes IN false and NOT IN true, even for a NULL left operand.
+
+On main, a single positive IN list can [seek each key](indexes.md#looking-up-several-keys)
+on the rowid or a compatible index. For a secondary index, order by
+the indexed field with an optional rowid tie breaker in the same direction.
+Use integer, text or BLOB keys. REAL operands and NOT IN require a scan.
 
 On main, an integer subquery can supply the set instead.
 

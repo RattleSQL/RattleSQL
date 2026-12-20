@@ -66,7 +66,9 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   `INDEXED BY` and the automatic choice with `make indexes`. See [the planner limits](../docs/indexes.md).
 - Only follow secondary rowids with the streaming table cursor when one key fixes their order.
   Cache the table path by parent slot. Count index and table visits separately while keeping one
-  repeated-page guard and progress interval. Check misses, OFFSET and both directions in `make indexes`.
+  repeated-page guard per key. For positive IN lists, deduplicate first. Reset the cursor and visited set
+  between keys, carry OFFSET, LIMIT and progress forward, and check each fetched record against the
+  specific key that led to it. Check misses and both directions in `make indexes bindings-test`.
 - Compute column arithmetic after restoring rowids and REAL affinity. Reject orders by a computed alias
   or position until sorting can use that value. Sorting by the source column can reverse the result.
 - Keep naturally ordered plans streaming. For [buffered orders](sort.rt), retain the sort keys even

@@ -36,7 +36,14 @@ class ByteIndex(unittest.TestCase):
                                           ("tag,id", " ORDER BY id")]:
                         sql = f"SELECT {fields} FROM t WHERE k=?{order}"
                         cases.append((sql, v, db.execute(sql, [v]).fetchall()))
+                many = [common, text, text, None, common + b"\x01", 7, "7", b"7"]
+                sql = ("SELECT id,k,tag FROM t WHERE k IN (?,?,?,?,?,?,?,?) "
+                       "ORDER BY k DESC,id DESC LIMIT 82 OFFSET 38")
+                expected = db.execute(sql, many).fetchall()
             image = self.path.read_bytes()
+            forced = sql.replace("FROM t", "FROM t INDEXED BY ix")
+            self.assertEqual(rattlesql.query(self.path, forced, many), expected)
+            self.assertEqual(rattlesql.query_image(image, sql, many), expected)
             self.assertEqual(image[page * 2], 2)  # Interior index root.
             for sql, v, rows in cases:
                 with self.subTest(page=page, sql=sql, key=repr(v)[:15], length=len(v)):
@@ -59,6 +66,10 @@ class ByteIndex(unittest.TestCase):
         damaged = image.replace(b"Solstice", b"Equinox!", 1)
         with self.assertRaisesRegex(rattlesql.OperationalError, "index key mismatch"):
             rattlesql.query_image(damaged, "SELECT tag FROM t INDEXED BY by_k WHERE k=?", ["Solstice"])
+        # A stale record can belong to the overall IN list and still be
+        # wrong for the specific index entry that led to the table.
+        with self.assertRaisesRegex(rattlesql.OperationalError, "index key mismatch"):
+            rattlesql.query_image(damaged, "SELECT tag FROM t WHERE k IN (?,?) ORDER BY k", ["Solstice", "Equinox!"])
         self.assertEqual(rattlesql.query_image(damaged, "SELECT tag FROM t WHERE k=? LIMIT 1 OFFSET 1",
                                                 ["Solstice"]), [])
 

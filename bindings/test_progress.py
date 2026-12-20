@@ -86,6 +86,24 @@ class Progress(unittest.TestCase):
                                    on_progress=lambda n: events.append(n) or n < 2, every=1))
             self.assertEqual(events, [1, 2])
 
+    def test_progress_between_seeks(self):
+        with closing(sqlite3.connect(self.path)) as db:
+            db.executescript("""CREATE TABLE t(k INTEGER, v TEXT);
+                CREATE INDEX ix ON t(k);
+                INSERT INTO t VALUES (1,'a'),(2,'b'),(3,'c');""")
+        query = "SELECT v FROM t WHERE k IN (3,NULL,1,3,2) ORDER BY k"
+        for visit, source in [(rattlesql.visit, self.path), (rattlesql.visit_image, self.path.read_bytes())]:
+            events = []
+            self.assertTrue(visit(source, query, events.append, on_progress=events.append, every=1))
+            self.assertEqual(events, [1, ("a",), 2, 3, ("b",), 4, 5, ("c",)])
+            events.clear()
+            self.assertFalse(visit(source, query, events.append,
+                                   on_progress=lambda n: events.append(n) or n < 2, every=1))
+            self.assertEqual(events, [1, ("a",), 2])
+            for suffix in (" LIMIT 0", ""):
+                empty = query.replace("(3,NULL,1,3,2)", "(NULL)") if not suffix else query + suffix
+                self.assertTrue(visit(source, empty, self.fail, on_progress=self.fail, every=1))
+
     def test_error_and_reuse(self):
         error = ValueError("stop")
 

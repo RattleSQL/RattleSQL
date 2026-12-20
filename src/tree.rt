@@ -354,16 +354,87 @@ pub fn scan_after<'a, F: FnMut(Row) -> Check<()>>(
     if let Some(p) = &progress {
         if p.every == 0 { return Err("expected a positive progress interval"); }
     }
+    if bounds.secondary() || (bounds.table() && bounds.filter.is_none()) {
+        if let Some(items) = bounds.test.points() {
+            return points(db, root, bounds, items, progress, prior, &mut emit);
+        }
+    }
+    Ok(single(db, root, bounds, progress, prior, &mut emit)?.0)
+}
+
+// IN can seek a series of disjoint equality intervals. A new key can
+// restart on a page seen by the previous probe, including the same table
+// leaf. Give each traversal a fresh cursor and visited set. Carry only the
+// remaining pagination, progress interval and accumulated work across keys.
+fn points<F: FnMut(Row) -> Check<()>>(db: &Snapshot, root: u32, b: &Bounds, items: &[Value],
+        mut progress: Option<Progress<'_>>, prior: usize, emit: &mut F) -> Check<Stats> {
+    let mut order = Vec::new();
+    for i in 0..items.len() {
+        if !matches!(items[i], Value::Null) { order.push(i); }
+    }
+    order.sort_unstable_by(|a, c| {
+        let side = crate::sort::compare(&items[*a], &items[*c], false);
+        if b.desc { 0.cmp(&side) } else { side.cmp(&0) }
+    });
+    order.dedup_by(|a, c| crate::sort::compare(&items[*a], &items[*c], false) == 0);
+    let mut probe = Bounds::all();
+    probe.access = match b.access {
+        Access::Lookup(table) => Access::Lookup(table),
+        Access::Covering => Access::Covering,
+        _ => Access::Table,
+    };
+    probe.selected = b.selected.to_vec();
+    probe.desc = b.desc;
+    probe.count_only = b.count_only;
+    probe.limit = b.limit;
+    probe.offset = b.offset;
+    probe.filter = b.filter;
+    let second = if let Access::Lookup(table) = b.access { Some((table, 0, 0)) } else { None };
+    let mut total = Stats { root, pages_visited: 0, records_decoded: 0, second, matched: 0 };
+    let mut visited = prior;
+    for i in order {
+        if probe.limit == 0 { break; }
+        probe.test = match &items[i] {
+            Value::Integer(n) => {
+                if b.table() { probe.low = *n; probe.high = *n; }
+                Test::Span(*n, *n)
+            }
+            Value::Text(s) => Test::Bytes(Value::Text(s.to_string())),
+            Value::Blob(bytes) => Test::Bytes(Value::Blob(bytes.to_vec())),
+            _ => return Err("invalid IN seek key"),
+        };
+        let callback = match &mut progress {
+            Some(p) => Some(Progress { every: p.every, callback: &mut *p.callback }),
+            None => None,
+        };
+        let (stats, left) = single(db, root, &probe, callback, visited, emit)?;
+        probe.offset = left;
+        probe.limit -= stats.matched;
+        total.matched += stats.matched;
+        total.pages_visited += stats.pages_visited;
+        total.records_decoded += stats.records_decoded;
+        visited += stats.pages_visited;
+        if let Some((_, pages, decoded)) = stats.second {
+            if let Some((_, p, r)) = &mut total.second { *p += pages; *r += decoded; }
+            visited += pages;
+        }
+    }
+    Ok(total)
+}
+
+fn single<'a, F: FnMut(Row) -> Check<()>>(
+    db: &'a Snapshot, root: u32, bounds: &'a Bounds, progress: Option<Progress<'_>>, prior: usize, emit: &mut F,
+) -> Check<(Stats, usize)> {
     let mut s = Scan { db, progress, prior, seen: BTreeMap::new(), visited: 0, bounds, matched: 0,
                        decoded: 0, previous: None, skip: bounds.offset, path: Vec::new(), table_visits: 0 };
     if bounds.limit != 0 && bounds.low <= bounds.high {
-        if !bounds.table() { crate::index::visit(&mut s, root, 0, &mut emit)?; }
-        else { visit(&mut s, root, 0, &mut emit)?; }
+        if !bounds.table() { crate::index::visit(&mut s, root, 0, emit)?; }
+        else { visit(&mut s, root, 0, emit)?; }
     }
     let second = if let Access::Lookup(table) = bounds.access {
         // Each emitted row required exactly one full table record.
         s.decoded -= s.matched;
         Some((table, s.table_visits, s.matched))
     } else { None };
-    Ok(Stats { root, pages_visited: s.visited - s.table_visits, records_decoded: s.decoded, second, matched: s.matched })
+    Ok((Stats { root, pages_visited: s.visited - s.table_visits, records_decoded: s.decoded, second, matched: s.matched }, s.skip))
 }

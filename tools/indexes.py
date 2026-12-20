@@ -2,6 +2,7 @@
 from contextlib import closing
 import json
 from pathlib import Path
+import random
 import sqlite3
 import subprocess
 import tempfile
@@ -55,7 +56,10 @@ def measure(path, sql, expected, root, ordered=False, table=None):
 
 def lookups(path, roots):
     select = "SELECT id, payload FROM events"
-    for clause in ("= 42 ORDER BY id", "= 2048 ORDER BY id", "= 42 ORDER BY id DESC LIMIT 5 OFFSET 90"):
+    for clause, skipped in (("= 42 ORDER BY id", 0), ("= 2048 ORDER BY id", 0),
+                            ("= 42 ORDER BY id DESC LIMIT 5 OFFSET 90", 90),
+                            ("IN (99,42,99,NULL,17) ORDER BY category,id", 0),
+                            ("IN (99,42,17) ORDER BY category DESC,id DESC LIMIT 5 OFFSET 150", 150)):
         where = f"WHERE category {clause}"
         with closing(sqlite3.connect(path)) as db:
             rows = [(i, {"hex": b.hex()}) for i, b in db.execute(f"{select} NOT INDEXED {where}")]
@@ -64,11 +68,56 @@ def lookups(path, roots):
         auto = measure(path, f"{select} {where}", rows, index, ordered=True, table=table)
         forced = measure(path, f"{select} INDEXED BY by_category {where}", rows, index, ordered=True, table=table)
         (ip, ir), (tp, tr) = auto
-        if auto != forced or ip + tp >= scan[0] or tr != len(rows) or ir != len(rows) + (90 if "OFFSET" in clause else 0):
+        if auto != forced or ip + tp >= scan[0] or tr != len(rows) or ir != len(rows) + skipped:
             raise ValueError(f"unexpected work for {where}: {scan}, {auto}, {forced}")
         if not rows and tp:
             raise ValueError("miss must not open the table")
         print(f"{clause}: scan {scan}, index {(ip, ir)}, table {(tp, tr)}")
+
+
+def check_lists(folder):
+    """Compare ordered rows and storage classes across key types and B-tree heights."""
+    rng = random.Random(5101)
+    ids = [-(2**63), *range(-193, 204), 2**63 - 1]
+    values = [None, -(2**63), -1, 0, 1, 2, 42, 2**53, 2**53 + 1, 2**63 - 1, "", "2", "雪", b"2", b"\xff", b""]
+
+    def literal(value):
+        if value is None:
+            return "NULL"
+        if isinstance(value, bytes):
+            return "x'" + value.hex() + "'"
+        if isinstance(value, str):
+            return "'" + value.replace("'", "''") + "'"
+        return str(value)
+
+    def typed(row):
+        return [(dict, {"hex": x.hex()}) if isinstance(x, bytes) else (type(x), x) for x in row]
+
+    for size in (512, 4096, 65536):
+        path = folder / f"lists-{size}.db"
+        with closing(sqlite3.connect(path)) as db:
+            db.executescript(f"PRAGMA page_size={size}; CREATE TABLE t(id INTEGER PRIMARY KEY,k,v TEXT);"
+                             "CREATE INDEX ix ON t(k);")
+            db.executemany("INSERT INTO t VALUES(?,?,?)",
+                           [(i, rng.choice(values + [1.25, 3.5, 2.0]), f"r{i}") for i in ids])
+            db.commit()
+        with closing(sqlite3.connect(path.as_uri() + "?immutable=1&mode=ro", uri=True)) as db:
+            for i in range(300):
+                rowid = i % 4 == 0
+                hint = "INDEXED BY ix" if not rowid and i % 2 == 0 else ""
+                key = "id" if rowid else "k"
+                keys = rng.choices(ids + [None] if rowid else values, k=rng.choice([0, 1, 3, 8, 64]))
+                fields = rng.choice(["id,k,v", "count(*)", "k,id", "v"])
+                direction = rng.choice(["ASC", "DESC"])
+                order = f"id {direction}" if rowid else f"k {direction},id {direction}"
+                sql = (f"SELECT {fields} FROM t {hint} WHERE {key} IN ({','.join(map(literal, keys))}) "
+                       f"ORDER BY {order} LIMIT {rng.choice([0,1,5,80,9999])} OFFSET {rng.choice([0,0,1,7,90,1000])}")
+                expected = [typed(r) for r in db.execute(sql)]
+                result = subprocess.check_output([BINARY, path, sql], text=True, timeout=10)
+                actual = [typed(json.loads(r)) for r in result.splitlines()]
+                if actual != expected:
+                    raise ValueError(f"IN mismatch on {size}-byte pages for {sql}")
+    print("Matched 900 ordered IN queries on 512, 4096 and 65536 byte pages.")
 
 
 if __name__ == "__main__":
@@ -102,3 +151,4 @@ if __name__ == "__main__":
             raise ValueError(f"keyset failed to skip earlier leaves: {keyset} vs {skip}")
         for name, (pages, decoded) in (("OFFSET", skip), ("Keyset", keyset)):
             print(f"{name:10} {pages:>6,} table pages {decoded:>9,} records decoded")
+        check_lists(Path(temp))

@@ -70,6 +70,35 @@ all ten tracks on album 1 cost four page visits instead of 58. A four-row
 page near the start of the same album costs four visits instead of two.
 The first few matches happen to sit on the first table leaf.
 
+## Looking up several keys
+
+```sql
+SELECT id, payload FROM events WHERE category IN (99,42,99,NULL,17)
+ORDER BY category,id;
+```
+
+The duplicate 99 and NULL leave three keys. On the 131,072-row fixture
+above, the checked CLI returns 371 payloads in 11 index visits and 395 table
+visits. A forced scan takes 2,987. Asking for five rows after the first 150
+in descending order takes seven index and seven table visits. Only the
+five rows returned need a payload lookup.
+
+The reader sorts the keys, discards duplicates and skips NULL. Each probe
+gets a new traversal because different keys can lead back to the same page.
+The page counts include those repeat visits. LIMIT, OFFSET and progress
+callbacks span the whole list. Results stream in index order.
+
+On main, rowid lists can seek directly. For a secondary index, order by its
+key with an optional rowid tie breaker in the same direction. A count or
+`INDEXED BY` can also use the index without ORDER BY. NOT IN, REAL list
+operands and compound conditions use a scan.
+
+Run `make indexes` to compare the three-key lookups with SQLite and check
+900 ordered queries with integer, text, BLOB and NULL inputs. The [runner](../tools/indexes.py)
+checks every type and value on 512, 4,096 and 65,536 byte pages.
+Use `make proof` and `RATTLESQL_BIN=bazel-bin/rattlesql python3 tools/indexes.py`
+for the checked build. Both runs passed on SQLite 3.53.1.
+
 ## Getting the next page
 
 These queries return the same 20 IDs on the same fixture. The first starts
@@ -122,7 +151,7 @@ and header. The reader delivered no aggregate row.
 
 * Use a single-column ascending index without a partial predicate or expression.
   Equality, one-sided bounds and BETWEEN accept signed integers on an
-  INTEGER, REAL or untyped column. `!=`, `<>` and IN lists require a scan. NULLs sort before
+  INTEGER, REAL or untyped column. `!=` and `<>` require a scan. NULLs sort before
   numbers and never satisfy a numeric comparison. TEXT and BLOB sort after
   numbers, so they can match `>` and `>=`. The planner requires BINARY
   collation for key ordering when text can match. `IS NULL` and `IS NOT NULL`
@@ -134,7 +163,8 @@ and header. The reader delivered no aggregate row.
   bytes up to the first difference. A shorter common prefix sorts first.
 * A covering query projects the indexed key, rowid or its aliases, or asks for
   `count(*)`. With one integer, text or BLOB equality, other projections can use the
-  [table lookup](#looking-up-columns-outside-the-index) above. Other predicates
+  [table lookup](#looking-up-columns-outside-the-index) above. An eligible
+  [IN list](#looking-up-several-keys) repeats that operation. Other predicates
   with extra columns use a table scan. An unsupported `INDEXED BY` fails.
 * For ranges use `ORDER BY key, rowid` or both terms DESC. Reverse
   traversal reverses ties too. With `WHERE key = n`, ordering by the fixed

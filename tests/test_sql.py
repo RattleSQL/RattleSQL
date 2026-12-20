@@ -309,11 +309,37 @@ class QueryTests(DatabaseCase):
         for where in ("n IN (1)", "a IN ('7')", "x IN ('X')", "a IN (1,)", "n IN (SELECT n FROM t)",
                       "a IN (1", "id NOT IN (a)", "id IN (" + ",".join(["1"]*65) + ")"):
             self.cli("SELECT id FROM t WHERE " + where, error=True)
-        self.cli("SELECT id FROM t INDEXED BY by_a WHERE a IN (1,2)", error=True)
+        self.compare("SELECT id FROM t INDEXED BY by_a WHERE a IN (1,2) ORDER BY a,id")
         self.create("CREATE TABLE t(n TEXT, k INTEGER PRIMARY KEY) WITHOUT ROWID", 512,
                     [(None, 1), ("a", 2), ("b", 3)])
         self.compare("SELECT k FROM t WHERE n IN ('a','b') ORDER BY k", "SELECT count(*) FROM t WHERE n NOT IN ()",
                      "SELECT k FROM t WHERE k IN (3, 2) AND n NOT IN (NULL,'a') ORDER BY k")
+
+    def test_in_seeks(self):
+        # Repeated index keys straddle leaf and interior pages. Rowids restart
+        # at each new key, while OFFSET and LIMIT span the entire list.
+        keys = [None, -1, 0, 3, 1.5, "3", "雪", b"3", 2**63-1]
+        rows = [(i, keys[i % len(keys)], f"data{i}") for i in range(-850, 851)]
+        rows += [(-(2**63), -1, "min"), (2**63-1, "雪", "max")]
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,k,v TEXT); CREATE INDEX ix ON t(k);", 512, rows)
+        for values in ("(3,3,-1,0,892,NULL)", "('雪','3',x'33',3,'雪',NULL)", "(NULL)", "()",
+                       "(9223372036854775807,-1,-1)", "(3,0,'雪')"):
+            for direction in ("ASC", "DESC"):
+                order = f" ORDER BY k {direction},id {direction}"
+                base = f" FROM t INDEXED BY ix WHERE k IN {values}"
+                self.compare("SELECT k,id" + base + order,
+                             "SELECT id,k,v" + base + order + " LIMIT 67 OFFSET 180",
+                             "SELECT v" + base + order + " LIMIT 21 OFFSET 480",
+                             "SELECT *" + base + order + " LIMIT 0",
+                             "SELECT count(*)" + base)
+        self.compare("SELECT v FROM t WHERE k IN (1.5,-1,3) ORDER BY k,id",
+                     "SELECT id FROM t WHERE k NOT IN (-1,3) ORDER BY id",
+                     "SELECT v FROM t WHERE id IN (22,1,1,-5,8,990) ORDER BY id DESC LIMIT 2 OFFSET 1",
+                     "SELECT count(*) FROM t WHERE id IN (-9223372036854775808,9223372036854775807,NULL,2,2)",
+                     "SELECT id FROM t WHERE id IN (0,12,17) ORDER BY k,id")
+        for where in ("k IN (1.5,3)", "k NOT IN (1,3)", "k IN (1,3) ORDER BY id",
+                      "k IN (1,3) ORDER BY k,id DESC"):
+            self.cli("SELECT v FROM t INDEXED BY ix WHERE " + where, error=True)
 
     def test_real_column_integer_boundaries(self):
         self.create("CREATE TABLE t(id INTEGER PRIMARY KEY, x REAL, n TEXT); CREATE INDEX ix ON t(x)", 512,

@@ -92,6 +92,8 @@ and the 358 Turso statements.
   14,472 feet. [Heathrow](https://rattlesql.dev/coverage.html#heathrow) takes
   six page visits with an identifier index, down from 2,977 for the scan
   on [d26f7eb](https://github.com/RattleSQL/RattleSQL/commit/d26f7eb).
+  [Three codes](https://rattlesql.dev/coverage.html#airport-codes) take 18 visits and six decoded
+  records, down from 2,977 visits and 86,582 records on [0b74eba](https://github.com/RattleSQL/RattleSQL/commit/0b74eba).
   A missing code takes three visits. The [conversion](https://rattlesql.dev/coverage.html#elevation-in-metres)
   from 83 feet to 25.2984 metres takes the same six visits as reading Heathrow by code.
 

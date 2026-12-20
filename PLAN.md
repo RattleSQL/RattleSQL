@@ -123,7 +123,8 @@ languages and the acceptance details are working proposals.
 - [ ] M11. Broader SQL compatibility.
   - [Secondary lookups](docs/indexes.md#looking-up-columns-outside-the-index) stream on a fixed key.
     `make indexes` checks both trees. Ten album tracks cost four data visits, down from 58.
-    Heathrow takes six, down from 2,977.
+    Heathrow takes six visits, down from 2,977. [Three airport codes](docs/indexes.md#looking-up-several-keys)
+    take 18 visits. The ordered IN matrix checks 900 results across three page sizes.
   - [LEFT JOIN](docs/cli.md#joining-tables-on-main) covers both key orientations and NULL extension.
   - [DISTINCT](docs/cli.md#removing-duplicates-on-main) covers tuples and aggregate arguments.
     Test group-local duplicates, ordinal keys and bounded integer averages with `tests/test_group.py`.
