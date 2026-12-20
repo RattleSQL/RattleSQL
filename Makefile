@@ -71,3 +71,15 @@ footprint: build
 .PHONY: indexes
 indexes: build
 	python3 tools/indexes.py
+
+.PHONY: bindings bindings-test bindings-corpus
+bindings: proof-tools
+	@tools/bazel build //bindings:librattlesql.so
+
+bindings-test: bindings
+	$(CC) -std=c11 -Wall -Wextra -Werror bindings/test_consumer.c -Lbazel-bin/bindings -lrattlesql \
+	    -Wl,-rpath,'$$ORIGIN/../bazel-bin/bindings' -o .local/test-consumer
+	python3 -m unittest discover -s bindings -v
+
+bindings-corpus: bindings build
+	PYTHONPATH=bindings python3 tools/corpus.py --bindings

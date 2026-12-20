@@ -28,6 +28,8 @@ support. The CLI has no Python or SQLite runtime dependency.
 | `make matrix` | Compare 8 full scans, 256 key lookups and 128 ranges with SQLite |
 | `make corpus` | Fetch pinned Chinook and OurAirports data and [compare every table](docs/corpus.md) |
 | `make scale` | Create a million-row file and check six queries against SQLite |
+| `make bindings-test` | Build the experimental [C and Python adapters](bindings/README.md) and test both with cc |
+| `make bindings-corpus` | Compare CLI and native Python SQL results against SQLite on the public data |
 | `make indexes` | Compare covering seeks, automatic planning and forced table scans |
 | `make footprint` | Measure CLI peak RSS on Linux with cc and SQLite dbstat |
 | `make projection` | Compare full and projected overflow reads with Linux strace |
@@ -67,7 +69,7 @@ review the mathematical statement separately from the implementation. Run
 `make verify mutation` after changes to the wire library. The regular GitHub
 Actions job runs the fast build and the SQLite comparisons. Manually launching
 the Reader workflow on GitHub also requests the full proof checks and
-compares the checked binary with the public corpus.
+compares the checked binary and separate unproved C/Python library with the public corpus.
 
 ## Reusing Turso
 

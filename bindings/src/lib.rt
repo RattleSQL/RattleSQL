@@ -1,0 +1,61 @@
+#![dialect(Rust)]
+
+use engine::{Cell, Check, Database};
+
+#[global_allocator]
+static HEAP: std::alloc::Heap = std::alloc::Heap;
+
+#[repr(C)]
+pub struct Field<'a> {
+    tag: u32,
+    integer: i64,
+    real: f64,
+    data: &'a [u8],
+}
+
+type Consumer = extern "C" fn(usize, &[Field<'_>]) -> i32;
+type Diagnostic = extern "C" fn(usize, &[u8]);
+
+fn query(path: &[u8], sql: &[u8], params: &[i64], context: usize, consumer: Consumer) -> Check<()> {
+    let filename = std::str::from_utf8(path).map_err(|_| "expected UTF-8 path")?;
+    let query = std::str::from_utf8(sql).map_err(|_| "expected UTF-8 query")?;
+    if path.contains(&0) || sql.contains(&0) { return Err("embedded NUL in path or statement"); }
+    let db = Database::open(filename)?;
+    let statement = db.prepare_with(query, params)?;
+    statement.execute(|row| {
+        let mut fields = Vec::new();
+        for cell in row {
+            let mut field = Field { tag: 0, integer: 0, real: 0.0, data: &[] };
+            match cell {
+                Cell::Null => {}
+                Cell::Integer(n) => { field.tag = 1; field.integer = *n; }
+                Cell::Real(x) => { field.tag = 2; field.real = *x; }
+                Cell::Text(s) => { field.tag = 3; field.data = s.as_bytes(); }
+                Cell::Blob(bytes) => { field.tag = 4; field.data = *bytes; }
+            }
+            fields.push(field);
+        }
+        if consumer(context, &fields) != 0 { return Err("cancelled"); }
+        Ok(())
+    })?;
+    Ok(())
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn rattlesql_query_v0(
+    path: &[u8], sql: &[u8], params: &[i64], context: usize,
+    consumer: Option<Consumer>, diagnostic: Option<Diagnostic>,
+) -> i32 {
+    let result = match consumer {
+        Some(f) => query(path, sql, params, context, f),
+        None => Err("missing row callback"),
+    };
+    match result {
+        Ok(()) => 0,
+        Err(reason) => {
+            if reason == "cancelled" { return 2; }
+            if let Some(report) = diagnostic { report(context, reason.as_bytes()); }
+            1
+        }
+    }
+}

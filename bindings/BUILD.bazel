@@ -1,0 +1,19 @@
+load("@rattle//bazel:rules.bzl", "rattle_exports", "rattle_join", "rattle_library")
+load("@rules_cc//cc:cc_binary.bzl", "cc_binary")
+
+rattle_library(
+    name = "bridge",
+    proved = False,
+    deps = ["//:engine", "@rattle//library/std"],
+)
+
+rattle_exports(name = "exports", crate = ":bridge")
+
+cc_binary(
+    name = "image.so",
+    linkshared = True,
+    linkstatic = True,
+    deps = [":exports"],
+)
+
+rattle_join(name = "librattlesql.so", crate = ":bridge", image = ":image.so")

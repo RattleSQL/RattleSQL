@@ -1,0 +1,40 @@
+#ifndef RATTLESQL_H
+#define RATTLESQL_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* Experimental ABI v0. All slices use byte lengths except params and fields,
+ * which use element counts. Input buffers must stay valid through the call.
+ * A zero-length input may be NULL. Output slices are borrowed only for the
+ * callback. Copy retained values. Never free a pointer owned by the engine. */
+enum { RSQL_NULL = 0, RSQL_INTEGER = 1, RSQL_REAL = 2, RSQL_TEXT = 3, RSQL_BLOB = 4 };
+enum { RSQL_OK = 0, RSQL_ERROR = 1, RSQL_CANCELLED = 2 };
+
+typedef struct {
+    uint32_t tag;
+    int64_t integer;
+    double real;
+    const uint8_t *data;
+    size_t len;
+} rsql_field;
+
+typedef int32_t (*rsql_row_fn)(uintptr_t context, const rsql_field *fields, size_t count);
+typedef void (*rsql_error_fn)(uintptr_t context, const uint8_t *message, size_t len);
+
+/* A nonzero on_row result requests cancellation. on_error may be NULL.
+ * Never unwind or longjmp through a callback. A late error can follow rows.
+ * The path and SQL are UTF-8. The snapshot must remain closed and unchanged. */
+int32_t rattlesql_query_v0(const uint8_t *path, size_t path_len,
+                           const uint8_t *sql, size_t sql_len,
+                           const int64_t *params, size_t count,
+                           uintptr_t context, rsql_row_fn on_row, rsql_error_fn on_error);
+
+#ifdef __cplusplus
+}
+#endif
+#endif

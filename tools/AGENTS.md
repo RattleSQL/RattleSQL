@@ -12,7 +12,7 @@
 - `indexes.py` must verify both roots and results. Specify a tie breaker when testing order.
   Keep [the access path comparison](../docs/indexes.md) current with changes to the fixture or planner.
 - `corpus.py` compares pinned public inputs and generated edge cases. Keep downloads optional,
-  check cached files too, and update [the corpus](../docs/corpus.md) with any fixture or oracle change.
+  compare both consumer paths with `make bindings-corpus`, check cached files too, and update [the corpus](../docs/corpus.md) with any fixture or oracle change.
 - `mutation.py` requires a successful baseline and a failure on the intended proof clause.
   Mutate copies. A stale source match, missing compiler or unrelated failure must not pass.
   `make counterexample` separately runs two rejected copies without proofs on disposable inputs.

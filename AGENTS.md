@@ -38,6 +38,8 @@ Apply this review on every change without waiting for someone to request documen
 ## Where to work
 
 - [Engine](src/AGENTS.md) owns the CLI, file reader and SQL. [Wire](wire/AGENTS.md) owns pure contracts.
+- [Bindings](bindings/AGENTS.md) owns the unproved C entry point, public header and Python consumer.
+  Keep their proof status separate from the native engine and test both paths after interface changes.
 - [Tests](tests/AGENTS.md), [examples](examples/AGENTS.md) and [tools](tools/AGENTS.md) own reproducibility.
 - [Third-party material](third_party/AGENTS.md) owns licenses and pins. [Docs](docs/AGENTS.md) owns evidence.
 - [GitHub](.github/AGENTS.md) covers shared assets and workflows. The same project owns rattlesql.dev.

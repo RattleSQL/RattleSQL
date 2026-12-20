@@ -1,4 +1,5 @@
 """Check public snapshots against SQLite. Only the pinned inputs need network access."""
+import argparse
 from contextlib import closing
 import csv
 import hashlib
@@ -102,7 +103,18 @@ def fingerprint(path):
     return path.stat().st_mtime_ns, hashlib.sha256(path.read_bytes()).digest()
 
 
-def check(label, path):
+def compare_native(visit, path, sql, expected):
+    """Compare borrowed native results as the Python consumer receives them."""
+    def row(actual):
+        wanted = next(expected, None)
+        if wanted != actual or tuple(map(type, wanted)) != tuple(map(type, actual)):
+            raise ValueError(f"binding mismatch: {sql} expected {str(wanted)[:160]}, got {str(actual)[:160]}")
+
+    if not visit(path, sql, row) or next(expected, None) is not None:
+        raise ValueError(f"incomplete result from binding: {sql}")
+
+
+def check(label, path, visit=None):
     before = fingerprint(path)
     with closing(sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
         schema = list(db.execute("SELECT rowid,* FROM sqlite_schema ORDER BY rowid"))
@@ -153,6 +165,8 @@ def check(label, path):
                 f"SELECT count(*) FROM {table} WHERE {key} BETWEEN {lo} AND {hi}",
             ):
                 compare(path, [sql], db.execute(sql))
+                if visit is not None:
+                    compare_native(visit, path, sql, db.execute(sql))
                 queries += 1
     if fingerprint(path) != before:
         raise ValueError(f"{label}: file changed")
@@ -162,9 +176,15 @@ def check(label, path):
 
 if __name__ == "__main__":
     print(f"SQLite {sqlite3.sqlite_version} • {BINARY.name} • typed JSON comparison")
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--bindings", action="store_true", help="also compare the in-process Python consumer")
+    visit = None
+    if parser.parse_args().bindings:
+        from rattlesql import visit
+        print("Also checking SQL results and types through Python and the C ABI")
     with tempfile.TemporaryDirectory() as tmp:
-        check("Edges", edges(Path(tmp)))
+        check("Edges", edges(Path(tmp)), visit)
         check("Chinook", source("lerocha/chinook-database/7f67772503d71ba90f19283c38e93923addb43fa/"
                                 "ChinookDatabase/DataSources/Chinook_Sqlite.sqlite",
-                                "7651ba378ac2fcd0dfc3c66fb101f7a7eed3ba39a612ec642b96e20702061f15"))
-        check("OurAirports", airports(Path(tmp)))
+                                "7651ba378ac2fcd0dfc3c66fb101f7a7eed3ba39a612ec642b96e20702061f15"), visit)
+        check("OurAirports", airports(Path(tmp)), visit)
