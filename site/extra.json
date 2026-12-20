@@ -83,6 +83,8 @@
       "queries": 37,
       "matches": {
         "window-partition-by": 4,
+        "window-partition-by-duplicate-column": 24,
+        "window-partition-by-multiple-columns": 45,
         "window-order-by": 67,
         "window-order-by-duplicate-column": 88,
         "window-order-by-multiple-columns": 109,

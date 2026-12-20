@@ -22,7 +22,9 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   Keep the original COUNT expression spelling. Use [column tests](../bindings/test_columns.py)
   and `make bindings-corpus` to compare names even when a statement emits no rows.
 - Bind window keys before output aliases. Include hidden keys in `select_fields` and charge the
-  materialized rowid and result against the sort limit. Filter before computing the window and apply
+  materialized rowid and every result against the sort limit. Compare resolved partition and order
+  keys, including the boundary between them, directions and NULL placement. Reset each accumulator
+  on a new partition. Row numbers advance within ties. Filter before computing the window and apply
   the final ORDER BY and LIMIT afterwards. Accumulate all peers before emitting any aggregate value.
   Reuse group::Running and charge repeated TEXT and BLOB copies. Compare both orderings, NULLs and tied
   keys in `tests/test_window.py` and `make windows`.

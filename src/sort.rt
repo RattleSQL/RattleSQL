@@ -12,8 +12,15 @@ pub struct Direction {
 
 pub const ASC: Direction = Direction { desc: false, nulls_last: false };
 
+pub enum WindowFunction {
+    RowNumber,
+    Rank,
+    DenseRank,
+    Aggregate(crate::group::Kind, usize),
+}
+
 pub struct Window {
-    pub aggregate: Option<(crate::group::Kind, usize)>, // None for row_number()
+    pub functions: Vec<WindowFunction>,
     pub keys: Vec<(usize, Direction)>,
     pub partition: usize, // Prefix of keys that resets the counter.
 }
@@ -95,29 +102,41 @@ impl Buffer {
         let mut ids = self.positions(&window.keys, real, &[]);
         let partition = &window.keys[..window.partition];
         let mut room = BYTES - self.bytes;
+        // Each output has its own accumulator, but all share one sorted
+        // position vector and peer scan. The rowid precedes the result slots.
+        let output = real.len() - window.functions.len();
+        let mut states = Vec::new();
+        for _ in &window.functions { states.push(crate::group::Running::new()); }
         let mut first = 0;
         let mut start = 0;
-        let mut state = crate::group::Running::new();
+        let mut dense = 0;
         while start < ids.len() {
             if start > 0 && !partition.is_empty() &&
                 direction(&self.rows[ids[start-1]], &self.rows[ids[start]], partition, real) != 0 {
                 first = start;
-                state = crate::group::Running::new();
+                dense = 0;
+                for state in &mut states { *state = crate::group::Running::new(); }
             }
+            dense += 1;
             let mut end = start + 1;
-            if let Some((kind, k)) = &window.aggregate {
-                while end < ids.len() &&
-                    direction(&self.rows[ids[start]], &self.rows[ids[end]], &window.keys, real) == 0 {
-                    end += 1;
-                }
-                for &i in &ids[start..end] { state.step(kind, &self.rows, i, *k, real)?; }
+            while end < ids.len() &&
+                direction(&self.rows[ids[start]], &self.rows[ids[end]], &window.keys, real) == 0 {
+                end += 1;
             }
-            for j in start..end {
-                let value = match &window.aggregate {
-                    Some((kind, k)) => state.value(kind, &self.rows, *k, real, &mut room)?,
-                    None => Value::Integer((j-first+1) as i64),
-                };
-                self.rows[ids[j]].fields[real.len()-1] = value;
+            for (slot, function) in window.functions.iter().enumerate() {
+                let state = &mut states[slot];
+                if let WindowFunction::Aggregate(kind, k) = function {
+                    for &i in &ids[start..end] { state.step(kind, &self.rows, i, *k, real)?; }
+                }
+                for j in start..end {
+                    let value = match function {
+                        WindowFunction::Aggregate(kind, k) => state.value(kind, &self.rows, *k, real, &mut room)?,
+                        WindowFunction::RowNumber => Value::Integer((j-first+1) as i64),
+                        WindowFunction::Rank => Value::Integer((start-first+1) as i64),
+                        WindowFunction::DenseRank => Value::Integer(dense),
+                    };
+                    self.rows[ids[j]].fields[output+slot] = value;
+                }
             }
             start = end;
         }

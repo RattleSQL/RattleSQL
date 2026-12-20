@@ -308,9 +308,9 @@ impl Execution<'_> {
         if let Some(order) = &plan.sort {
             let mut buffer = sort::Buffer::new();
             let mut stats = self.rows(progress, |mut row| {
-                if order.window.is_some() {
+                if let Some(window) = &order.window {
                     row.fields.push(Value::Integer(row.id));
-                    row.fields.push(Value::Null);
+                    for _ in &window.functions { row.fields.push(Value::Null); }
                 }
                 buffer.push(row, plan.real.len())?;
                 Ok(tree::Flow::More)

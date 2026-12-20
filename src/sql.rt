@@ -4,7 +4,7 @@ use crate::function::{Calculation, Key};
 use crate::filter::{ComparisonOp, Field, MAX_TERMS, Number, Step, Test};
 use crate::record::{Cell, Row, Value};
 use crate::tree::{Access, Bounds};
-use crate::sort::{ASC, Direction, Order, Window};
+use crate::sort::{ASC, Direction, Order, Window, WindowFunction};
 use crate::group::{Format, Groups, Kind, TextArg, Transform};
 use crate::schema::{Table, columns};
 use crate::token::Tokens;
@@ -1062,14 +1062,19 @@ pub fn order_term(t: &mut Tokens<'_>, terms: &mut usize) -> Check<bool> {
 }
 
 struct WindowSpec {
-    partition: Option<Reference>,
+    ranking: Option<WindowFunction>,
+    partition: Vec<Reference>,
     order: Vec<(Reference, Direction)>,
 }
 
 fn window_item(t: &mut Tokens<'_>) -> Check<Option<Item>> {
     let start = t.rest.trim_start();
     let mut probe = Tokens { rest: start };
-    let (kind, field) = if probe.eat("row_number") {
+    let ranking = if probe.eat("row_number") { Some(WindowFunction::RowNumber) }
+        else if probe.eat("rank") { Some(WindowFunction::Rank) }
+        else if probe.eat("dense_rank") { Some(WindowFunction::DenseRank) }
+        else { None };
+    let (kind, field) = if ranking.is_some() {
         if !probe.eat("(") { return Ok(None); }
         probe.expect(")")?;
         (Kind::Key, Reference { owner: None, column: None })
@@ -1084,11 +1089,16 @@ fn window_item(t: &mut Tokens<'_>) -> Check<Option<Item>> {
     };
     if !probe.eat("over") { return Ok(None); }
     probe.expect("(")?;
-    let partition = if probe.eat("partition") {
+    let mut partition = Vec::new();
+    if probe.eat("partition") {
         probe.expect("by")?;
-        if probe.eat("null") { return Err("expected partition column"); }
-        Some(reference(&mut probe, false)?)
-    } else { None };
+        loop {
+            if partition.len() == 8 { return Err("at most eight partition columns"); }
+            if probe.eat("null") { return Err("expected partition column"); }
+            partition.push(reference(&mut probe, false)?);
+            if !probe.eat(",") { break; }
+        }
+    }
     let mut order = Vec::new();
     if probe.eat("order") {
         probe.expect("by")?;
@@ -1098,13 +1108,13 @@ fn window_item(t: &mut Tokens<'_>) -> Check<Option<Item>> {
             if !probe.eat(",") { break; }
         }
     }
-    if matches!(kind, Kind::Key) && order.is_empty() { return Err("row_number requires an ordering column"); }
+    if ranking.is_some() && order.is_empty() { return Err("ranking requires an ordering column"); }
     probe.expect(")")?;
     t.rest = probe.rest;
     let expression = start[..start.len()-t.rest.len()].to_string();
     let label = alias(t, false)?;
     Ok(Some(Item { kind, field, label, expression, secondary: None, order: Vec::new(),
-                   window: Some(WindowSpec { partition, order }) }))
+                   window: Some(WindowSpec { ranking, partition, order }) }))
 }
 
 pub struct Item {
@@ -1569,8 +1579,10 @@ fn select_fields(bounds: &mut Bounds, slots: &[usize], n: usize, sort: &Option<O
             if slot < n { bounds.selected[slot] = true; }
         }
         if let Some(window) = &order.window {
-            if let Some((_, slot)) = &window.aggregate {
-                if *slot < n { bounds.selected[*slot] = true; }
+            for function in &window.functions {
+                if let WindowFunction::Aggregate(_, slot) = function {
+                    if *slot < n { bounds.selected[*slot] = true; }
+                }
             }
             for &(slot, _) in &window.keys {
                 if slot < n { bounds.selected[slot] = true; }
@@ -2141,36 +2153,50 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
     let mut calculations = Vec::new();
     let mut transforms = Vec::new();
     let mut operands = Vec::new();
-    let mut window = None;
+    let mut window: Option<Window> = None;
     for (output, unary, calc, pair) in projected {
         let Item { kind, field, label, expression, window: spec, .. } = output.bind(&table, visible)?;
         if let Some(spec) = spec {
-            if window.is_some() || result || join.is_some() || table.leading.is_some() || forced || distinct {
-                return Err(PrepareError::Sql("expected one window on a single rowid table"));
+            if result || join.is_some() || table.leading.is_some() || forced || distinct {
+                return Err(PrepareError::Sql("expected windows on a single rowid table"));
             }
             let mut keys = Vec::new();
-            if let Some(part) = spec.partition {
+            for part in spec.partition {
                 keys.push((aggregate_slot(part, &table, visible, true)?, ASC));
             }
             let partition = keys.len();
             for (key, dir) in spec.order {
                 keys.push((aggregate_slot(key, &table, visible, true)?, dir));
             }
-            let aggregate = if matches!(kind, Kind::Key) { None } else {
+            let function = if let Some(ranking) = spec.ranking { ranking } else {
                 validate_owner(&field, visible)?;
                 let slot = match field.column {
                     Some(column) => visible.slot(&table, &field.owner, &column)?,
                     None => cols.len(),
                 };
                 if slot < cols.len() { aggregate_column(&kind, &cols[slot])?; }
-                Some((kind, slot))
+                WindowFunction::Aggregate(kind, slot)
             };
-            window = Some(Window { keys, partition, aggregate });
+            // Compare resolved keys, including partition boundary, direction
+            // and NULL placement. A column name and a qualified alias can agree.
+            let shared = match &mut window {
+                Some(existing) => {
+                    if partition != existing.partition || keys != existing.keys {
+                        return Err(PrepareError::Sql("window functions require the same partition and order"));
+                    }
+                    existing
+                }
+                None => window.insert(Window { keys, partition, functions: Vec::new() }),
+            };
+            if shared.functions.len() == 16 {
+                return Err(PrepareError::Sql("at most 16 window functions"));
+            }
+            shared.functions.push(function);
             let name = label.unwrap_or(expression);
             aliases.push(Label { name: name.to_string(), output: slots.len(), source: None });
             column_names.push(name);
             kinds.push(Kind::Key);
-            slots.push(cols.len()+1);
+            slots.push(cols.len()+shared.functions.len());
             continue;
         }
         validate_owner(&field, visible)?;
@@ -2471,15 +2497,14 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
     }
 
     if join.is_some() || window.is_some() || (distinct && table.leading.is_none()) {
-        if window.is_some() {
+        if let Some(shared) = &window {
             if let Some((_, index)) = buffered_index {
                 bounds.access = Access::Lookup(root);
                 root = index;
             }
-            // Materialize the rowid in its usual slot and the result just
-            // after it. Both count against the same sort field budget.
-            real.push(false);
-            real.push(false);
+            // All materialized fields count against the sort budget.
+            real.push(false); // rowid
+            for _ in &shared.functions { real.push(false); }
         }
         let sort = buffered_order(&mut bounds, &table, keys, false, distinct, window)?;
         select_fields(&mut bounds, &slots, cols.len(), &sort);

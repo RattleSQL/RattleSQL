@@ -42,6 +42,22 @@ def queries():
         yield (f"SELECT id,{function} OVER ({partition} {order}) AS v,b FROM t {where} "
                f"ORDER BY {output} LIMIT 19 OFFSET 2")
 
+    # Mixed calls share one ordering. Include NULLs, tied ranks, hidden
+    # aggregate inputs and a final order that can reverse the window.
+    for functions, partition, key, where, output in product(
+        [("rank()", "dense_rank()", "count(*)"), ("min(c)", "max(a)", "count(b)"),
+         ("avg(b)", "total(b)", "sum(id)"), ("row_number()", "sum(b)", "max(id)")],
+        ["", "PARTITION BY a", "PARTITION BY a,c", "PARTITION BY c,b"],
+        ["a", "c DESC", "b DESC NULLS FIRST", "b NULLS LAST,c DESC"],
+        ["", "WHERE id BETWEEN -43 AND 60", "WHERE a=1", "WHERE a='abc'"],
+        ["v2,v0,id", "v1 DESC,id DESC"],
+    ):
+        if "row_number()" in functions:
+            key += ",id"
+        spec = f"OVER ({partition} ORDER BY {key})"
+        items = ",".join(f"{func} {spec} AS v{i}" for i, func in enumerate(functions))
+        yield f"SELECT id,{items} FROM t {where} ORDER BY {output} LIMIT 19 OFFSET 2"
+
 
 def main():
     with TemporaryDirectory(prefix="rattlesql-windows-") as temp:

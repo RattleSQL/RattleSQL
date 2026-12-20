@@ -1,0 +1,55 @@
+{
+  "sql": "SELECT Name, Milliseconds,\n  rank() OVER (ORDER BY Milliseconds DESC) AS place,\n  dense_rank() OVER (ORDER BY Milliseconds DESC) AS dense,\n  count(*) OVER (ORDER BY Milliseconds DESC) AS tracks\nFROM Track WHERE AlbumId = ?\nORDER BY place, TrackId\nLIMIT 5 OFFSET 3",
+  "params": [
+    24
+  ],
+  "columns": [
+    "Name",
+    "Milliseconds",
+    "place",
+    "dense",
+    "tracks"
+  ],
+  "rows": [
+    [
+      "Macô",
+      249600,
+      4,
+      4,
+      4
+    ],
+    [
+      "Um Passeio No Mundo Livre",
+      240091,
+      5,
+      5,
+      6
+    ],
+    [
+      "Sobremesa",
+      240091,
+      5,
+      5,
+      6
+    ],
+    [
+      "Corpo De Lama",
+      232672,
+      7,
+      6,
+      7
+    ],
+    [
+      "Samba Do Lado",
+      227317,
+      8,
+      7,
+      8
+    ]
+  ],
+  "work": {
+    "rows": 5,
+    "pages": 5,
+    "decoded": 46
+  }
+}

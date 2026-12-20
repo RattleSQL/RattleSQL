@@ -373,6 +373,26 @@ RUNNING = [
      "WHERE AlbumId = ? ORDER BY TrackId LIMIT ?", [1, 2], (2, 4, 20)),
 ]
 
+SHARED = [
+    ("track timeline", "SELECT TrackId, row_number() OVER (PARTITION BY AlbumId ORDER BY TrackId) AS pos, "
+     "sum(Milliseconds) OVER (PARTITION BY AlbumId ORDER BY TrackId) AS elapsed "
+     "FROM Track WHERE AlbumId=? ORDER BY pos DESC LIMIT ?", [1, 3], (3, 4, 20)),
+    ("ties", """SELECT Name, Milliseconds,
+  rank() OVER (ORDER BY Milliseconds DESC) AS place,
+  dense_rank() OVER (ORDER BY Milliseconds DESC) AS dense,
+  count(*) OVER (ORDER BY Milliseconds DESC) AS tracks
+FROM Track WHERE AlbumId = ?
+ORDER BY place, TrackId
+LIMIT 5 OFFSET 3""", [24], (5, 5, 46)),
+    ("songwriters", "SELECT AlbumId, TrackId, min(Milliseconds) OVER (PARTITION BY AlbumId,Composer) AS shortest, "
+     "max(Milliseconds) OVER (PARTITION BY AlbumId,Composer) AS longest FROM Track "
+     "WHERE AlbumId<=? ORDER BY longest DESC, TrackId LIMIT ?", [25, 6], (6, 58, 3503)),
+    ("rank filter", "SELECT Name, place, songs FROM (SELECT TrackId, Name, "
+     "rank() OVER (PARTITION BY GenreId ORDER BY Milliseconds DESC) AS place, "
+     "count(*) OVER (PARTITION BY GenreId ORDER BY Milliseconds DESC) AS songs FROM Track) "
+     "WHERE place<=? ORDER BY place,TrackId LIMIT ?", [2, 6], (6, 58, 3503)),
+]
+
 JSON_READS = [
     ("album titles", "SELECT json_valid(j),json_type(j),json_array_length(j),json_type(j,?) "
      "FROM (SELECT json_group_array(Name) AS j FROM Track WHERE AlbumId=?)", ["$[0]", 1], (1, 4, 20)),
@@ -602,11 +622,15 @@ def run(app, env):
                                ("left operand", LEFT_MATH), ("prices", MONEY), ("outer totals", OUTER_TOTALS),
                                ("fallbacks", CREDIT_DEFAULTS), ("patterns", TITLE_PATTERNS),
                                ("prices", PRICE_FILTERS), ("stored patterns", STORED_PATTERNS),
-                               ("JSON reads", JSON_READS), ("window", LEADERS + RUNNING)):
+                               ("JSON reads", JSON_READS), ("window", LEADERS + RUNNING + SHARED)):
             for name, sql, params, expected in queries:
                 answer, cost = measure(app, env, node, db, path, image, sql, params)
                 if not answer or (cost["rows"], cost["pages"], cost["decoded"]) != expected:
                     raise ValueError(f"{group} request changed for {name}: {answer}, {cost}")
+                if group == "window" and name == "ties":
+                    replay = {"sql": sql, "params": params, **answer, "work": cost}
+                    if replay != json.loads((ROOT / "site/ties.json").read_text()):
+                        raise ValueError("review tied tracks in site/ties.json")
                 first = f"first {answer['rows'][0]}" if answer["rows"] else "empty result"
                 print(f"{group} · {name} · {cost} · {first}", flush=True)
         if sqlite3.sqlite_version_info >= (3, 44):

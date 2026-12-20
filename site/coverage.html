@@ -44,6 +44,17 @@
     #credit-trees i { width: 1rem; height: 1rem; border: 1px solid var(--line); border-radius: 3px; }
     #credit-trees i.read { background: var(--orange); border: 0; }
     #credit-sql mark { color: var(--orange); }
+    #ties summary { color: var(--cream); font-size: 1.2rem; }
+    #ties fieldset { display: inline-flex; padding: .22rem; border-radius: .7rem; min-width: 0; flex-wrap: wrap; }
+    #ties label { padding: .55rem clamp(.45rem, 2vw, .9rem); }
+    #ties .plans { grid-template-columns: 4fr 5fr; }
+    #ties td, #ties thead th:not(:first-child) { text-align: right; font-variant-numeric: tabular-nums; }
+    #ties th[scope=row] { font: inherit; color: inherit; }
+    #tie-column, #ties td:nth-child(2) { white-space: nowrap; }
+    #ties .next { background: #363653; }
+    #ties td:last-child, #ties mark { color: var(--orange); font-weight: bold; }
+    #ties p { max-width: 74ch; }
+    @media (max-width: 840px) { #ties .plans { grid-template-columns: 100%; gap: .3rem; } }
     #limit summary { color: var(--cream); font-size: 1.2rem; }
     #limit .plans { align-items: start; margin: 1.2rem 0 .5rem; }
     #limit .controls { display: flex; flex-wrap: wrap; gap: .65rem 1.2rem; align-items: center; }
@@ -121,6 +132,27 @@
       <div id="credit-rows"></div>
       <p id="credit-note"></p>
       <p>Page visits exclude the schema. <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/dialect.md#track-credits">Measurements</a></p>
+    </details>
+    <details id="ties">
+      <summary>Two tracks tie for fifth. Who comes next?</summary>
+      <p>On Chinook album 24, two songs last exactly 240,091 ms. Pick a window function to see
+        how it counts the tie. These five rows come from one query over all 23 tracks.</p>
+      <fieldset>
+        <legend>Show a window result</legend>
+        <input type="radio" name="ties" id="tie-rank" checked><label for="tie-rank">Rank</label>
+        <input type="radio" name="ties" id="tie-dense"><label for="tie-dense">Dense rank</label>
+        <input type="radio" name="ties" id="tie-count"><label for="tie-count">Count</label>
+      </fieldset>
+      <div class="plans">
+        <table aria-label="Chinook album 24 by decreasing track duration">
+          <thead><tr><th scope="col">Track</th><th scope="col">ms</th><th id="tie-column" scope="col"></th></tr></thead>
+          <tbody id="tie-rows"></tbody>
+        </table>
+        <pre id="tie-sql"></pre>
+      </div>
+      <p id="tie-note" aria-live="polite"></p>
+      <p>One index lookup, five page visits.
+        <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/dialect.md#longest-tracks">Measurements</a></p>
     </details>
     <details id="limit">
       <summary>When can LIMIT stop a scan early?</summary>

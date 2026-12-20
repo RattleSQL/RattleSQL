@@ -55,6 +55,60 @@ class WindowTests(DatabaseCase):
                      "(PARTITION BY album ORDER BY score DESC, id) AS n FROM t) "
                      "WHERE n <= 2 ORDER BY id")
 
+    def test_shared_results(self):
+        spec = "OVER (PARTITION BY album ORDER BY score DESC, id)"
+        self.compare(
+            f"SELECT id, row_number() {spec} AS n, title, sum(score) {spec} AS s, "
+            f"count(score) {spec} AS c FROM t ORDER BY c, n, s, id",
+            f"SELECT *, min(score) {spec} AS lo, max(score) {spec} AS hi FROM t "
+            "WHERE id<22 ORDER BY hi,lo,id LIMIT 3 OFFSET 2",
+            f"SELECT row_number() {spec}, id, row_number() {spec} FROM t ORDER BY 3,id",
+            "SELECT max(id) OVER (), min(id) OVER (), count(*) OVER () FROM t ORDER BY id",
+            "SELECT id, sum(score) OVER (PARTITION BY album, title) AS a, "
+            "count(*) OVER (PARTITION BY t.album, t.title) AS b FROM t ORDER BY a,b,id",
+            "SELECT id, count(*) OVER (PARTITION BY album, album) FROM t ORDER BY id",
+            "SELECT n, hi, lo FROM (SELECT id, row_number() OVER (ORDER BY oid) AS n, "
+            "max(score) OVER (ORDER BY id) AS hi, min(score) OVER (ORDER BY t.id ASC) AS lo "
+            "FROM t) WHERE n>1 ORDER BY hi,n LIMIT 4",
+            f"SELECT avg(score) {spec} AS id, total(score) {spec} AS id, t.id FROM t ORDER BY id, t.id",
+        )
+
+    def test_shared_peers(self):
+        # Adapt the pinned Turso window-row-number-with-peers fixture to a rowid table.
+        self.create("""CREATE TABLE t(p TEXT, o INTEGER, val TEXT);
+            INSERT INTO t VALUES ('x',1,'a'),('x',1,'b'),('x',2,'c'),('y',1,'d'),('y',1,'e');""")
+        spec = "OVER (PARTITION BY p ORDER BY o)"
+        self.compare(f"SELECT p,o,row_number() {spec},count(*) {spec} FROM t ORDER BY p,3",
+                     f"SELECT p,min(val) {spec},count(o) {spec},row_number() {spec},max(val) {spec} "
+                     "FROM t ORDER BY p,4 LIMIT 1 OFFSET 3")
+
+    def test_rank_gaps(self):
+        for order in ["score DESC", "score NULLS LAST", "score DESC NULLS FIRST", "album"]:
+            for partition in ["", "PARTITION BY album", "PARTITION BY album, score"]:
+                spec = f"OVER ({partition} ORDER BY {order})"
+                self.compare(f"SELECT id,rank() {spec} AS r,dense_rank() {spec} AS d,"
+                             f"count(*) {spec} AS c FROM t ORDER BY d DESC,r,id")
+        self.compare("SELECT id, rank() OVER (ORDER BY score), dense_rank() OVER (ORDER BY score) "
+                     "FROM t WHERE score IS NULL ORDER BY id")
+
+    def test_shared_limits(self):
+        keys = ",".join(["album"] * 8)
+        self.compare("SELECT " + ",".join([f"count(*) OVER (PARTITION BY {keys})"] * 16)
+                     + " FROM t ORDER BY id")
+        self.cli("SELECT " + ",".join(["count(*) OVER ()"] * 17) + " FROM t", error=True)
+        self.cli(f"SELECT count(*) OVER (PARTITION BY {keys},id) FROM t", error=True)
+        self.create("""CREATE TABLE t(k INTEGER, b BLOB);
+            INSERT INTO t VALUES(1,zeroblob(1048576));
+            WITH RECURSIVE c(v) AS (VALUES(2) UNION ALL SELECT v+1 FROM c WHERE v<8)
+            INSERT INTO t SELECT v,NULL FROM c;""")
+        self.assertIn("payload limit", self.cli("SELECT max(b) OVER (),min(b) OVER () FROM t LIMIT 1", error=True))
+        self.create("""CREATE TABLE t(a,b,c,d,e,f,g,h,i,j,k,l,m,n);
+            WITH RECURSIVE c(v) AS (VALUES(1) UNION ALL SELECT v+1 FROM c WHERE v<65536)
+            INSERT INTO t(a) SELECT v FROM c;""")
+        self.compare("SELECT count(*) OVER () FROM t ORDER BY rowid LIMIT 1")
+        self.assertIn("sort row or field limit",
+                      self.cli("SELECT count(*) OVER (), max(a) OVER () FROM t LIMIT 1", error=True))
+
     def test_default_frame(self):
         self.compare(
             "SELECT id, count(*) OVER () AS n FROM t WHERE id>=9 ORDER BY id",
@@ -109,7 +163,11 @@ class WindowTests(DatabaseCase):
         for expr in ["count(DISTINCT album) OVER ()", "min(DISTINCT album) OVER ()",
                      "sum(score) OVER (ORDER BY id ROWS UNBOUNDED PRECEDING)",
                      "max(alt) OVER ()", "max(bad.id) OVER ()", "sum(title) OVER ()",
-                     "max(id) OVER (),min(id) OVER ()", "count(*) OVER (PARTITION BY id, album)",
+                     "max(id) OVER (),min(id) OVER (ORDER BY id)",
+                     "min(id) OVER (PARTITION BY album),max(id) OVER (ORDER BY album)",
+                     "sum(id) OVER (ORDER BY score),avg(id) OVER (ORDER BY score NULLS LAST)",
+                     "count(*) OVER (PARTITION BY album, alt)",
+                     "min(id) OVER (PARTITION BY album, score),max(id) OVER (PARTITION BY score, album)",
                      "group_concat(title) OVER ()", "count(*) OVER (ORDER BY score RANGE CURRENT ROW)"]:
             with self.subTest(expr=expr):
                 self.cli(f"SELECT {expr} FROM t", error=True)
@@ -132,7 +190,7 @@ class WindowTests(DatabaseCase):
                     "row_number() OVER (ORDER BY bad.id) FROM t",
                     "row_number() OVER (ORDER BY id) FROM t a JOIN t b ON a.id=b.id",
                     f"{expr} AS n FROM t WHERE n>2", f"{expr} FROM w",
-                    f"{expr}, {expr} FROM t", f"{expr}, count(*) FROM t",
+                    f"{expr}, row_number() OVER (ORDER BY id DESC) FROM t", f"{expr}, count(*) FROM t",
                     f"{expr} FROM t GROUP BY album", f"DISTINCT {expr} FROM t",
                     "id AS k, row_number() OVER (ORDER BY k) FROM t"]:
             with self.subTest(sql=sql):

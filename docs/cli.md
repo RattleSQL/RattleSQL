@@ -209,17 +209,17 @@ The final track on album 1 ends 2,400,415 ms into the album when played in Track
 order. The last track appears first here because the two ORDER BY clauses are independent.
 
 ```sql
-SELECT TrackId, Milliseconds,
+SELECT TrackId, row_number() OVER (PARTITION BY AlbumId ORDER BY TrackId) AS pos,
        sum(Milliseconds) OVER (PARTITION BY AlbumId ORDER BY TrackId) AS elapsed
 FROM Track WHERE AlbumId = 1
 ORDER BY TrackId DESC LIMIT 3;
 ```
 
-| TrackId | Milliseconds | elapsed |
+| TrackId | pos | elapsed |
 |---:|---:|---:|
-| 14 | 270863 | 2400415 |
-| 13 | 205688 | 2129552 |
-| 12 | 263288 | 1923864 |
+| 14 | 10 | 2400415 |
+| 13 | 9 | 2129552 |
+| 12 | 8 | 1923864 |
 
 Use COUNT, SUM, TOTAL, AVG, MIN or MAX with SQLite’s default frame.
 Without an ORDER BY in the window, every row gets the result for the whole partition.
@@ -227,10 +227,14 @@ With one, the running result includes every row tied on all ordering keys.
 For example, `count(*) OVER (ORDER BY AlbumId)` returns 10 for **all ten tracks**
 on the first album, even if the outer query shows only the first three.
 
-Use one window per SELECT on a single rowid table. PARTITION BY accepts one column.
-Window ORDER BY accepts up to eight columns and is required for `row_number()`.
-Use BINARY collation. The [sort limits](#inspect-and-query) cover the input and window
-results together, including two extra slots per row for the rowid and result.
+[Try](https://rattlesql.dev/coverage.html#ties) a tie for fifth place. `rank()` gives
+the next song seventh place. `dense_rank()` gives it sixth. `row_number()` assigns
+a unique number to each row. Use a unique final key when that numbering matters.
+
+On one rowid table, up to 16 functions can share the same window. PARTITION BY
+and ORDER BY each accept up to eight BINARY columns. Ranking requires ORDER BY.
+The [sort limits](#inspect-and-query) cover the input and results together, including
+one extra slot per row for the rowid and one for each window result.
 Joins, grouping, DISTINCT, named windows and explicit frames are unsupported in that SELECT.
 
 ### Constant expressions on main

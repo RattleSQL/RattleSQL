@@ -575,6 +575,23 @@ def parameter_cases(path):
             ("SELECT id, n FROM (SELECT id, count(*) OVER (PARTITION BY k) AS n FROM prices) "
              "WHERE n>=? ORDER BY id", [2]),
         ])
+        cases.extend([
+            ("SELECT id,count(*) OVER (),max(n) OVER () FROM sample WHERE id=?", [0]),
+            ("SELECT id,rank() OVER (ORDER BY raw) AS r,dense_rank() OVER (ORDER BY raw) AS d,"
+             "count(*) OVER (ORDER BY raw) AS c FROM sample WHERE id>=? ORDER BY d,id", [0]),
+            ("SELECT id,max(b) OVER (PARTITION BY raw),min(s) OVER (PARTITION BY raw),"
+             "count(n) OVER (PARTITION BY raw) FROM sample WHERE id>=? ORDER BY id", [0]),
+            ("SELECT id,sum(r) OVER (PARTITION BY k ORDER BY id),row_number() OVER "
+             "(PARTITION BY k ORDER BY rowid),avg(r) OVER (PARTITION BY k ORDER BY id) "
+             "FROM prices WHERE id<=? ORDER BY 3,id", [6]),
+            ("SELECT id,min(label) OVER (),max(label) OVER () FROM names WHERE id>?", [99]),
+            ("SELECT id,count(*) OVER (PARTITION BY raw,s),max(b) OVER (PARTITION BY raw,s) "
+             "FROM sample WHERE raw=? ORDER BY id", ["a\0b"]),
+            ("SELECT id,rank() OVER (ORDER BY k DESC),dense_rank() OVER (ORDER BY k DESC) "
+             "FROM prices WHERE k<=? ORDER BY id LIMIT ? OFFSET ?", [4, 4, 1]),
+            ("SELECT id,r,c FROM (SELECT id,rank() OVER (ORDER BY raw) AS r,"
+             "count(*) OVER (ORDER BY raw) AS c FROM sample WHERE id>=?) WHERE r<=? ORDER BY c,id", [0, 9]),
+        ])
         results = []
         for sql, params in cases:
             cursor = db.execute(sql, params)
@@ -605,7 +622,12 @@ REJECTED = [
     ("SELECT min(DISTINCT raw) OVER () FROM sample WHERE id=?", [0]),
     ("SELECT min(insensitive) OVER () FROM sample WHERE id=?", [0]),
     ("SELECT sum(s) OVER () FROM sample WHERE id=?", [0]),
-    ("SELECT count(*) OVER (), max(n) OVER () FROM sample WHERE id=?", [0]),
+    ("SELECT count(*) OVER (),max(n) OVER (ORDER BY id) FROM sample WHERE id=?", [0]),
+    ("SELECT rank() OVER (ORDER BY n),count(*) OVER (ORDER BY n DESC) FROM sample WHERE id=?", [0]),
+    ("SELECT rank(?) OVER (ORDER BY id) FROM sample", [1]),
+    ("SELECT rank() OVER (ORDER BY id) AS r,dense_rank() OVER (ORDER BY id) AS d FROM sample WHERE d=?", [1]),
+    ("SELECT count(*) OVER (PARTITION BY raw,insensitive) FROM sample WHERE id=?", [0]),
+    ("SELECT " + ",".join(["max(n) OVER ()"]*17) + " FROM sample WHERE id=?", [0]),
     ("SELECT row_number() OVER (ORDER BY ?) FROM sample", [1]),
     ("SELECT row_number() OVER (ORDER BY insensitive) FROM sample WHERE n>?", [0]),
     ("SELECT row_number() OVER (ORDER BY n) AS pos FROM sample WHERE pos=?", [1]),
