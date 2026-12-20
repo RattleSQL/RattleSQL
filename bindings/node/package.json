@@ -1,0 +1,12 @@
+{
+  "name": "rattlesql",
+  "version": "0.0.0-dev.0",
+  "private": true,
+  "description": "Read closed SQLite snapshots from Node.js on Linux x86-64 with AVX2",
+  "main": "index.js",
+  "types": "index.d.ts",
+  "engines": { "node": ">=22" },
+  "os": ["linux"],
+  "cpu": ["x64"],
+  "license": "MIT"
+}

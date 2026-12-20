@@ -29,6 +29,9 @@
 - `python_wheel.py` shares the pinned notice inventory. Keep wheels under .local/wheels/ and
   stage only after installation and removal in an isolated venv. Check `make bindings-wheel`.
   Preserve the platform tag and document CPU and glibc restrictions the tag cannot express.
+- `node_package.py` verifies the header archive before reading it, even from cache. Install the
+  local package offline and without lifecycle scripts. Stage only after the external consumer passes.
+  Run `make bindings-node` with RATTLESQL_TSC set for the additional type checks.
 - `webcheck.py` checks keyboard interaction, narrow screens and shareable replay URLs with Playwright.
   Keep it optional. Test local files first and run with `--live` after the Pages deployment.
   Read expected balances from the recorded executions and check the address after each state change.

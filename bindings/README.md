@@ -1,7 +1,8 @@
 # Embed the reader
 
 The [Rattle library](../src/lib.rt) exposes typed rows. These experimental
-C and Python adapters use it in process. They have no SQLite dependency.
+C, Python and [Node.js](node/README.md) adapters use it in process.
+The engine has no SQLite dependency.
 The adapters are available from source on Linux x86-64 with AVX2.
 
 ```sh

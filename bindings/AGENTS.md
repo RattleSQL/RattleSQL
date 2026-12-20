@@ -20,5 +20,7 @@ separate Bazel package and never change a checked target's proof mode to satisfy
   and Python sqlite3 when adding driver methods.
 - Test the packaged consumer with `make bindings-wheel`. Keep the installed package self-contained.
   Do not let the checkout path or RATTLESQL_LIB mask a missing shared library in the wheel.
+- For [Node.js](node/AGENTS.md), share the SQLite producer in `fixture.py` and run `make bindings-node`
+  after C ABI changes. Exercise callback exceptions and the installed package on both paths.
 
 Update this guide and the binding reference when ownership, status, build or packaging behavior changes.

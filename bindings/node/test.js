@@ -1,0 +1,69 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const { query, queryImage, visit, visitImage } = require('rattlesql');
+const path = '星.db';
+const image = fs.readFileSync(path);
+const sql = 'SELECT * FROM t ORDER BY id';
+const minimum = -(1n << 63n);
+const maximum = (1n << 63n) - 1n;
+
+for (const [read, stream, input] of [[query, visit, path], [queryImage, visitImage, image]]) {
+  const { columns, rows } = read(input, sql);
+  assert.deepEqual(columns, ['id', 'n', 'x', 's', 'b']);
+  assert.deepEqual(rows, [
+    [minimum, null, 7, 'a\0b', Buffer.from([0, 255])],
+    [42n, -99n, 1.25, '雪', Buffer.alloc(0)],
+    [maximum, 200n, -2.25, '', Buffer.from(Array.from({ length: 16384 }, (_, i) => i % 256))],
+  ]);
+  assert.deepEqual(read(input, 'SELECT id FROM t WHERE id=?', [maximum]).rows, [[maximum]]);
+  assert.deepEqual(read(input, 'SELECT n,id FROM t INDEXED BY ix WHERE n BETWEEN ? AND ? ORDER BY n',
+                        [-99, maximum]).rows, [[-99n, 42n], [200n, maximum]]);
+  assert.deepEqual(read(input, sql + ' LIMIT 0'), { columns, rows: [] });
+  const seen = [];
+  assert.equal(stream(input, sql, row => { seen.push(row); return false; }), false);
+  assert.deepEqual(seen, rows.slice(0, 1));
+  assert.equal(stream(input, sql, assert.fail, [], () => false), false);
+  const error = new Error('callback failed');
+  const fail = () => { throw error; };
+  assert.throws(() => stream(input, sql, fail), e => e === error);
+  assert.throws(() => stream(input, sql, assert.fail, [], fail), e => e === error);
+  assert.throws(() => read(input, 'DELETE FROM t'));
+  assert.throws(() => read(input, sql + '\0'), /NUL/);
+  assert.throws(() => read(input, sql + ' LIMIT ?'), /missing/);
+  for (const value of [maximum + 1n, minimum - 1n, 1.25, 2 ** 53, '0 OR 1=1', null]) {
+    assert.throws(() => read(input, 'SELECT * FROM t WHERE id=?', [value]));
+  }
+  assert.deepEqual(read(input, sql).rows, rows);
+}
+
+assert.throws(() => query(image, sql), TypeError);
+assert.throws(() => queryImage(path, sql), TypeError);
+assert.throws(() => queryImage(image.subarray(1), sql), /header/);
+assert.throws(() => query(path + '\0more', sql), /NUL/);
+assert.throws(() => query(path, '\ud800'), TypeError);
+const copy = new Uint8Array(image);
+const saved = [];
+assert.equal(visitImage(copy, sql, row => {
+  if (!saved.length) structuredClone(copy, { transfer: [copy.buffer] });
+  saved.push(row);
+}), true);
+assert.deepEqual(saved, query(path, sql).rows);
+assert.deepEqual(fs.readFileSync(path), image);
+fs.writeFileSync(path + '-journal', 'pending', { flag: 'wx' });
+assert.throws(() => query(path, sql), /journal or WAL/);
+assert.equal(fs.readFileSync(path + '-journal', 'utf8'), 'pending');
+const transfers = require('./transfers.json');
+for (const { cut, journal, expected } of transfers.cases) {
+  if (journal) {
+    assert.throws(() => visit(cut + '/transfer.db', transfers.sql, assert.fail), /journal or WAL/);
+  }
+  const file = cut + '/rattle/transfer.db';
+  const rows = [['Titan', BigInt(expected[0])], ['Europa', BigInt(expected[1])]];
+  assert.deepEqual(query(file, transfers.sql).rows, rows);
+  assert.deepEqual(queryImage(fs.readFileSync(file), transfers.sql).rows, rows);
+}
+assert.equal(transfers.cases.length, 12);
+assert(!fs.readFileSync('/proc/self/maps', 'utf8').includes('libsqlite3.so'));
+console.log(process.version, '· file, image, types, cancellation, exceptions and 12 crash outcomes passed');

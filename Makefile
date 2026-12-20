@@ -139,3 +139,7 @@ retry-demo: build .local/transactions
 .PHONY: bindings-wheel
 bindings-wheel: bindings
 	python3 tools/python_wheel.py
+
+.PHONY: bindings-node
+bindings-node: bindings .local/transactions
+	PYTHONPATH=bindings:transactions python3 tools/node_package.py

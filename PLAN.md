@@ -28,9 +28,13 @@ Keep `make crash-counterexample fault-test power-test` working when touching sha
 [Local wheel](bindings/README.md#local-wheel) installs and uninstalls offline on CPython 3.10–3.14.
 Keep the development version local. Multi-version upgrades and publication remain untested.
 
-**Next action.** Add a small Node.js pilot over the same C header in `bindings/`.
-Check lossless signed integers, text with NULs, BLOBs, cancellation and empty results against
-the same SQLite fixtures as Python. Keep native builds local and test outside the checkout.
+[Node.js and TypeScript](bindings/node/README.md) use a local package with synchronous row callbacks.
+`make bindings-node` tests file and image reads, callback errors and the same 12 interrupted transfers.
+Keep JavaScript on the Node thread. The Rattle callback stack cannot run V8.
+
+**Next action.** Compare Node.js column names, typed rows and cancellation on the public snapshots.
+Reuse `tools/corpus.py` and the installed package from `tools/node_package.py`. Test all 91 queries
+including rowids outside the safe number range. Keep npm and public inputs optional for basic builds.
 
 ## Start from zero
 

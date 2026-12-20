@@ -40,6 +40,7 @@ support. The CLI has no Python or SQLite runtime dependency.
 | `make writer-test` | Create [fresh images](writer/README.md) and compare both readers before and after SQLite edits |
 | `make bindings-test` | Test the [C and Python adapters](bindings/README.md) on SQLite and recovered snapshots (needs cc) |
 | `make bindings-wheel` | Build, install and remove the [local Python wheel](bindings/README.md#local-wheel) in a fresh venv |
+| `make bindings-node` | Build and test the local [Node.js package](bindings/node/README.md) with Node 22+ and npm |
 | `make bindings-corpus` | Compare CLI, path and in-memory queries with SQLite on the public data |
 | `make indexes` | Compare covering seeks, automatic planning and forced table scans |
 | `make footprint` | Measure CLI peak RSS on Linux with cc and SQLite dbstat |

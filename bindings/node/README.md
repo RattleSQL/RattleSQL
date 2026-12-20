@@ -1,0 +1,71 @@
+# Query a SQLite snapshot from Node.js
+
+The experimental package reads trusted, closed UTF-8 snapshots in rollback
+journal mode. It uses the Rattle reader in process. It cannot write, recover
+a journal, read a WAL or lock a live database.
+
+On Linux x86-64 with glibc 2.34+ and AVX2, run `make bindings-node`
+in the RattleSQL checkout. Use Node 22+ with npm, Python 3.10+ and a C
+compiler. The build downloads pinned Node headers once. It installs and
+tests a private package in a temporary directory before staging it locally.
+
+In a separate application directory, install the resulting archive.
+
+```sh
+npm install --offline --ignore-scripts /path/to/RattleSQL/.local/node/rattlesql-0.0.0-dev.0.tgz
+```
+
+For example, use the Chinook database from `make corpus`.
+
+```js
+const { query } = require('rattlesql');
+const result = query('Chinook_Sqlite.sqlite',
+  'SELECT TrackId, Name FROM Track WHERE TrackId=?', [1n]);
+
+console.log(result.columns); // [ 'TrackId', 'Name' ]
+console.log(result.rows);    // [ [ 1n, 'For Those About To Rock (We Salute You)' ] ]
+```
+
+Rows are arrays so duplicate column names survive. Every SQLite INTEGER
+becomes a JavaScript `bigint`. REALs are numbers, BLOBs are copied to
+Buffers and text preserves embedded NULs. Parameters accept signed
+64-bit bigints and safe integer numbers in integer predicates and LIMIT.
+
+`queryImage(bytes, sql, params)` takes a complete snapshot as a Uint8Array
+or Buffer. Only use bytes known to be consistent. No sidecar is visible
+to the image API. The native bridge copies inputs to keep them valid
+even if a callback detaches the original buffer. The reader takes its own
+copy of an image. Use a path for large files.
+
+## Read one row at a time
+
+```js
+const { visit } = require('rattlesql');
+const complete = visit('Chinook_Sqlite.sqlite',
+  'SELECT TrackId, Name FROM Track ORDER BY TrackId',
+  row => { console.log(row); return false; });
+console.log(complete); // false
+```
+
+`visit` and `visitImage` take a row callback, then optional parameters and
+an optional column callback. The column callback runs before the first
+row, even on an empty result. Returning `false` from either callback
+cancels execution. Throwing propagates the same exception. A later error
+can follow earlier rows.
+
+Calls are synchronous and block the event loop. Each query starts a
+reader thread. It waits while the Node thread copies each borrowed row
+and runs the callback. This avoids entering V8 on Rattle’s callback stack.
+Use synchronous callbacks only.
+
+## Checks
+
+The local installation test passed on Node 22.14 and 24.22. It checks the
+same SQLite fixture as Python and C, both signed integer limits, empty
+values, overflow, cancellation and callback failures. It also compares
+all 12 transfer crash outcomes after independent SQLite and RattleSQL
+recovery. Set `RATTLESQL_TSC` to the absolute path of `tsc` for the strict
+TypeScript consumer test. The declarations were checked with TypeScript 5.9.3.
+
+The C adapter and Node module are unproved. This is a development build
+with no stable API or registry release.
