@@ -53,7 +53,13 @@ class JoinTests(DatabaseCase):
         self.assertIn("records_decoded=1", right)
 
     def test_left_join(self):
-        self.compare("SELECT a.id,b.id,name FROM a LEFT JOIN b ON a.id=b.k ORDER BY a.id,b.id",
+        self.compare("SELECT * FROM a LEFT JOIN b ON a.id=b.k ORDER BY 1,6",
+                     "SELECT b.*, a.title FROM a JOIN b ON a.id=b.k ORDER BY 3",
+                     "SELECT a.*, b.* FROM a LEFT JOIN b ON a.id=b.k ORDER BY a.id, b.id",
+                     "SELECT DISTINCT a.id, title FROM a LEFT JOIN b ON a.id=b.k ORDER BY 1",
+                     "SELECT DISTINCT b.name FROM a LEFT JOIN b ON a.id=b.k ORDER BY 1 DESC LIMIT 3",
+                     "SELECT a.id, count(DISTINCT b.k) FROM a LEFT JOIN b ON a.id=b.k GROUP BY 1 ORDER BY 1",
+                     "SELECT a.id,b.id,name FROM a LEFT JOIN b ON a.id=b.k ORDER BY a.id,b.id",
                      "SELECT name,num FROM b LEFT OUTER JOIN a ON a.id=b.k ORDER BY b.id DESC",
                      "SELECT a.id, count(*), count(b.id), sum(b.id) FROM a LEFT JOIN b ON b.k=a.id "
                      "GROUP BY a.id ORDER BY a.id",
@@ -104,7 +110,7 @@ class JoinTests(DatabaseCase):
                     "SELECT a.id FROM a JOIN b USING(id)",
                     "SELECT a.id FROM a JOIN a ON a.id=a.id",
                     "SELECT x.k FROM b x JOIN b y ON x.k=y.k",
-                    "SELECT * FROM a JOIN b ON a.id=b.id",
+                    "SELECT z.* FROM a JOIN b ON a.id=b.id",
                     "SELECT a.id FROM a JOIN b ON a.id=b.k JOIN a x ON x.id=b.id"):
             with self.subTest(sql=sql):
                 self.cli(sql, error=True)

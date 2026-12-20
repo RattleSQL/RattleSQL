@@ -156,7 +156,11 @@ impl Statement<'_> {
             if groups.order.take == 0 { return Ok(stats); }
             let result = groups.collect(&input, &plan.slots, &plan.real)?;
             let columns = vec![false; plan.slots.len()];
-            let sorted = result.positions(&groups.order.keys, &columns);
+            let mut unique = Vec::new();
+            if groups.order.distinct {
+                for i in 0..columns.len() { unique.push(i); }
+            }
+            let sorted = result.positions(&groups.order.keys, &columns, &unique);
             for i in groups.order.skip..sorted.len() {
                 if stats.matched == groups.order.take { break; }
                 let mut cells = Vec::new();
@@ -171,7 +175,8 @@ impl Statement<'_> {
             let mut stats = self.rows(progress, |row| {
                 buffer.push(row, plan.real.len())
             })?;
-            let sorted = buffer.positions(&order.keys, &plan.real);
+            let unique = if order.distinct { &plan.slots[..] } else { &[][..] };
+            let sorted = buffer.positions(&order.keys, &plan.real, unique);
             stats.matched = 0;
             for i in order.skip..sorted.len() {
                 if stats.matched == order.take { break; }

@@ -6,6 +6,7 @@ use std::cmp::Ordering;
 
 pub struct Order {
     pub keys: Vec<(usize, bool)>,
+    pub distinct: bool,
     pub skip: usize,
     pub take: usize,
 }
@@ -44,27 +45,43 @@ impl Buffer {
         Ok(())
     }
 
-    pub fn positions(&self, keys: &[(usize, bool)], real: &[bool]) -> Vec<usize> {
+    pub fn positions(&self, keys: &[(usize, bool)], real: &[bool], unique: &[usize]) -> Vec<usize> {
         let mut order = Vec::new();
         for i in 0..self.rows.len() { order.push(i); }
-        if keys.is_empty() { return order; }
-        order.sort_unstable_by(|a, b| {
-            let first = &self.rows[*a];
-            let second = &self.rows[*b];
-            for &(slot, desc) in keys {
-                let direction = if slot == real.len() {
-                    cmp(first.id, second.id)
-                } else {
-                    compare(&first.fields[slot], &second.fields[slot], real[slot])
-                };
-                if direction != 0 {
-                    return if (direction < 0) != desc { Ordering::Less } else { Ordering::Greater };
-                }
-            }
-            if *a < *b { Ordering::Less } else if *a > *b { Ordering::Greater } else { Ordering::Equal }
-        });
+        if !unique.is_empty() { distinct(&self.rows, &mut order, unique, real); }
+        if !keys.is_empty() { arrange(&self.rows, &mut order, keys, real); }
         order
     }
+}
+
+fn direction(first: &Row, second: &Row, keys: &[(usize, bool)], real: &[bool]) -> i8 {
+    for &(slot, desc) in keys {
+        let side = if slot == real.len() {
+            cmp(first.id, second.id)
+        } else {
+            compare(&first.fields[slot], &second.fields[slot], real[slot])
+        };
+        if side != 0 { return if desc { -side } else { side }; }
+    }
+    0
+}
+
+fn arrange(rows: &[Row], order: &mut [usize], keys: &[(usize, bool)], real: &[bool]) {
+    order.sort_unstable_by(|a, b| {
+        let side = direction(&rows[*a], &rows[*b], keys, real);
+        if side < 0 { Ordering::Less } else if side > 0 { Ordering::Greater }
+        else if *a < *b { Ordering::Less } else if *a > *b { Ordering::Greater } else { Ordering::Equal }
+    });
+}
+
+// Keep the first occurrence of each projected tuple, including its exact
+// storage classes. Restore input order before a LIMIT or a checked SUM.
+pub fn distinct(rows: &[Row], ids: &mut Vec<usize>, slots: &[usize], real: &[bool]) {
+    let mut keys = Vec::new();
+    for &slot in slots { keys.push((slot, false)); }
+    arrange(rows, ids, &keys, real);
+    ids.dedup_by(|a, b| direction(&rows[*a], &rows[*b], &keys, real) == 0);
+    ids.sort_unstable();
 }
 
 fn cmp(a: i64, b: i64) -> i8 {

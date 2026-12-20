@@ -109,7 +109,7 @@ ASCII case. Names allow double quotes, backticks and square brackets. Double
 an embedded quote or backtick. UTF-8 identifiers are supported.
 
 ```text
-SELECT ( * | column | aggregate ) [, ...] FROM table [AS alias]
+SELECT [DISTINCT] ( * | column | aggregate ) [, ...] FROM table [AS alias]
   [INDEXED BY name | NOT INDEXED | [INNER | LEFT [OUTER]] JOIN table [AS alias] ON key = key]
   [WHERE predicate]
   [GROUP BY key [, key ...]]
@@ -123,7 +123,9 @@ decimal integers. BETWEEN includes both bounds. ORDER BY controls traversal
 direction. Specify it when order matters. LIMIT applies to output rows,
 so `SELECT count(*) FROM t LIMIT 1` still counts the whole table.
 
-On main, order by up to eight columns, with ASC or DESC on each. A rowid scan,
+On main, order by up to eight columns or one-based result positions, with
+ASC or DESC on each. For example, `ORDER BY 2 DESC, 1` sorts on the second
+output and breaks ties on the first. A rowid scan,
 a leading primary key or a [secondary index](indexes.md) can stream in order.
 For other orders, [the sorter](../src/sort.rt) collects the matching rows before
 applying OFFSET and LIMIT. It accepts BINARY collation. In ascending order,
@@ -155,8 +157,8 @@ WHERE p.PlaylistId = 1 ORDER BY t.TrackId LIMIT 8;
 
 Join two rowid tables on declared INTEGER columns. At least one key must
 alias the rowid. Either side can supply the primary key. Multiple references
-to the same key produce multiple rows. Use explicit columns and qualify
-ambiguous names. A qualified `a.rowid`, `a.oid` or `a._rowid_` can refer to
+to the same key produce multiple rows. Use `*` for both tables, `a.*` for one side, or qualify ambiguous
+column names. A qualified `a.rowid`, `a.oid` or `a._rowid_` can refer to
 a declared rowid alias unless a column shadows that name. Give each side
 of a self join a separate alias.
 
@@ -179,7 +181,20 @@ Each input has the same bounds as a buffered sort. Candidate pairs can copy
 up to 16 MiB of text and BLOB payload in total, including repeated fields.
 `--stats` reports schema visits, then each source in FROM order.
 RIGHT and FULL joins, multiple join conditions, non-integer stored keys,
-index hints and wildcard projections are unsupported on joins.
+and index hints are unsupported on joins.
+
+### Removing duplicates on main
+
+```sql
+SELECT DISTINCT AlbumId, GenreId FROM Track ORDER BY 1, 2 LIMIT 10;
+```
+
+`DISTINCT` compares the complete projected row before ordering and pagination.
+NULLs compare equal here. An integer and an equal real count as one value.
+Text and BLOBs remain separate even when the bytes match. The reader keeps
+the first representation it sees. Use BINARY columns and order by projected
+keys. The sort limits apply even without ORDER BY. Up to 64 outputs are
+supported. Forced indexes are unavailable with DISTINCT.
 
 ### Grouping and totals on main
 
@@ -195,13 +210,19 @@ NULL keys form one group. An empty input produces no groups.
 
 `count(column)` skips NULLs. `min` and `max` compare non-NULL values in BINARY
 order. `sum` accepts integer values on INTEGER or untyped columns. A non-integer
-value or signed 64-bit overflow fails the query. With no non-NULL input, the
-count is zero and the other aggregates return NULL. Without GROUP BY an
-aggregate returns one row even when the filter removes every input row.
+value or signed 64-bit overflow fails the query. `avg` returns a REAL for
+integer inputs. Each value and running sum must be between −2⁵³ and 2⁵³,
+inclusive. With no non-NULL input the count is zero and the other aggregates
+return NULL. Without GROUP BY an aggregate returns one row even when the
+filter removes every input row.
+
+`count(DISTINCT GenreId)` counts unique non-NULL genres. Each aggregate
+can remove duplicates independently within its group. The same comparison
+rules apply as for SELECT DISTINCT.
 
 Grouped queries and aggregates other than a lone `count(*)` or `count(1)`
 use the sort limits above for input and output separately, with up to 64
-explicit outputs. HAVING, DISTINCT, and forced indexes on these buffered
+explicit outputs. HAVING and forced indexes on these buffered
 aggregates are unsupported.
 
 ### Tables and filters

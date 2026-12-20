@@ -66,6 +66,44 @@ class GroupTests(DatabaseCase):
                      "SELECT k, count(*) AS c FROM t GROUP BY k ORDER BY c ASC",
                      "SELECT k, count(*) AS c FROM t GROUP BY k ORDER BY c DESC,k")
 
+    def test_distinct_rows(self):
+        self.create("CREATE TABLE t(x, y TEXT)", 512,
+                    [(x, str(i%2)) for i, x in enumerate(
+                        [3, 2, 3, 1.0, 1, 1, None, None, "1", b"1", b"1", 9007199254740993,
+                         9007199254740992.0, 9007199254740992])])
+        self.compare("SELECT DISTINCT x FROM t", "SELECT DISTINCT x FROM t LIMIT 3 OFFSET 1",
+                     "SELECT DISTINCT x AS k FROM t ORDER BY k DESC",
+                     "SELECT DISTINCT x,y,x FROM t ORDER BY x DESC,y LIMIT 7 OFFSET 2",
+                     "SELECT DISTINCT * FROM t ORDER BY x,y",
+                     "SELECT DISTINCT y,x,y FROM t ORDER BY 2 DESC, 3 LIMIT 4 OFFSET 1",
+                     "SELECT x AS y, y AS x FROM t ORDER BY 1, 2 DESC LIMIT 5",
+                     "SELECT count(*) FROM t ORDER BY 1",
+                     "SELECT DISTINCT t.rowid,x FROM t ORDER BY rowid DESC LIMIT 3",
+                     "SELECT DISTINCT x FROM t WHERE rowid<1", "SELECT DISTINCT x FROM t LIMIT 0",
+                     "SELECT DISTINCT count(*) AS n FROM t GROUP BY x ORDER BY n",
+                     "SELECT count(DISTINCT x),count(x),count(DISTINCT y),count(*) FROM t",
+                     "SELECT y,count(DISTINCT x),min(DISTINCT x) FROM t GROUP BY y ORDER BY y")
+        self.create("CREATE TABLE t(k TEXT, n INTEGER PRIMARY KEY) WITHOUT ROWID", rows=[("A",1),("A",2),("B",3)])
+        self.compare("SELECT DISTINCT k FROM t ORDER BY k", "SELECT DISTINCT k,n FROM t ORDER BY n DESC",
+                     "SELECT count(DISTINCT k), avg(n) FROM t")
+        self.create("CREATE TABLE t(x TEXT COLLATE NOCASE, y INTEGER)", rows=[("a",1),("A",2)])
+        for sql in ("SELECT DISTINCT x FROM t", "SELECT count(DISTINCT x) FROM t",
+                    "SELECT count(DISTINCT *) FROM t", "SELECT sum(DISTINCT x) FROM t",
+                    "SELECT y FROM t ORDER BY 2", "SELECT * FROM t ORDER BY 0", "SELECT count(1) FROM t ORDER BY 2",
+                    "SELECT DISTINCT y FROM t ORDER BY x", "SELECT DISTINCT y FROM t INDEXED BY nonexistent"):
+            self.cli(sql, error=True)
+
+    def test_distinct_per_group_and_average(self):
+        self.create("CREATE TABLE t(k INTEGER, v INTEGER)", rows=[(1,10),(1,10),(1,20),(2,None),(2,None),(3,-4)])
+        self.compare("SELECT k,count(DISTINCT v),sum(DISTINCT v),avg(DISTINCT v),avg(v) FROM t GROUP BY k",
+                     "SELECT sum(DISTINCT v),count(DISTINCT v),avg(DISTINCT v) FROM t",
+                     "SELECT avg(v),avg(DISTINCT v),count(DISTINCT v) FROM t WHERE k=42",
+                     "SELECT DISTINCT v FROM t ORDER BY v LIMIT 1,2", "SELECT avg(rowid) FROM t")
+        self.create("CREATE TABLE t(v INTEGER)", rows=[(1.5,)])
+        self.cli("SELECT avg(v) FROM t", error=True)
+        self.create("CREATE TABLE t(v INTEGER)", rows=[(2**53,), (1,)])
+        self.cli("SELECT avg(v) FROM t", error=True)
+
     def test_checked_sum(self):
         for pair in ((2**63 - 1, 1), (-(2**63), -1)):
             self.create("CREATE TABLE t(k INTEGER, v INTEGER)", rows=[(1, 9), (2, pair[0]), (2, pair[1])])

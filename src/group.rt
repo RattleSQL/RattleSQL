@@ -6,10 +6,17 @@ use crate::sort::{Buffer, Order, compare, BYTES};
 pub enum Kind {
     Key,
     All,
-    Count,
-    Sum,
+    Count(bool), // DISTINCT argument
+    Sum(bool),
+    Avg(bool),
     Min,
     Max,
+}
+
+impl Kind {
+    pub fn distinct(&self) -> bool {
+        matches!(self, Kind::Count(true) | Kind::Sum(true) | Kind::Avg(true))
+    }
 }
 
 pub struct Groups {
@@ -57,6 +64,12 @@ fn aggregate(rows: &[Row], ids: &[usize], kind: &Kind, k: usize,
         return copy(&rows[first], k, real, room);
     }
     if matches!(kind, Kind::All) { return Ok(Value::Integer(ids.len() as i64)); }
+    let mut unique;
+    let ids = if kind.distinct() {
+        unique = ids.to_vec();
+        crate::sort::distinct(rows, &mut unique, &[k], real);
+        &unique[..]
+    } else { ids };
     let mut count = 0;
     let mut sum: i64 = 0;
     let mut best = None;
@@ -67,7 +80,16 @@ fn aggregate(rows: &[Row], ids: &[usize], kind: &Kind, k: usize,
         if matches!(x, Value::Null) { continue; }
         count += 1;
         match kind {
-            Kind::Sum => {
+            Kind::Avg(_) => {
+                let Value::Integer(n) = x else { return Err("AVG requires stored integers"); };
+                // Keep every partial sum exact in binary64.
+                sum = sum.checked_add(*n).ok_or("AVG integer bound exceeded")?;
+                let exact = 1i64 << 53;
+                if sum < -exact || sum > exact || *n < -exact || *n > exact {
+                    return Err("AVG integer bound exceeded");
+                }
+            }
+            Kind::Sum(_) => {
                 let Value::Integer(n) = x else { return Err("SUM requires stored integers"); };
                 sum = sum.checked_add(*n).ok_or("integer overflow in SUM")?;
             }
@@ -84,16 +106,17 @@ fn aggregate(rows: &[Row], ids: &[usize], kind: &Kind, k: usize,
             _ => {}
         }
     }
-    if matches!(kind, Kind::Count) { return Ok(Value::Integer(count)); }
+    if matches!(kind, Kind::Count(_)) { return Ok(Value::Integer(count)); }
     if count == 0 { return Ok(Value::Null); }
-    if matches!(kind, Kind::Sum) { return Ok(Value::Integer(sum)); }
+    if matches!(kind, Kind::Avg(_)) { return Ok(Value::Real(sum as f64 / count as f64)); }
+    if matches!(kind, Kind::Sum(_)) { return Ok(Value::Integer(sum)); }
     copy(&rows[best.ok_or("missing aggregate value")?], k, real, room)
 }
 
 impl Groups {
     pub fn collect(&self, input: &Buffer, slots: &[usize], real: &[bool]) -> Check<Buffer> {
         let rows = &input.rows;
-        let sorted = input.positions(&self.by, real);
+        let sorted = input.positions(&self.by, real, &[]);
         let mut result = Buffer::new();
         let mut room = BYTES;
         // A scalar aggregate produces one row for empty input. GROUP BY

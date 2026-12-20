@@ -40,14 +40,14 @@ Keep the path stable. Files with multiple hard links are refused.
   rattlesql FILE --index NAME       Read a physical index or WITHOUT ROWID table
   rattlesql FILE [--stats] 'SELECT ...' [N | text:VALUE ...]
 
-SELECT * | count(*) | count(1) | columns FROM table [AS alias] [INDEXED BY name | NOT INDEXED]
+SELECT [DISTINCT] * | columns FROM table [AS alias] [INDEXED BY name | NOT INDEXED]
   [WHERE predicate] [GROUP BY keys] [ORDER BY key [ASC | DESC], ...] [LIMIT n [OFFSET m]]
 Use [INNER | LEFT] JOIN table ON a.key=b.key. One key must alias the rowid.
-Aggregate with count(*), count(column), integer sum(column), min(column) and max(column).
+Aggregate with count(*), count(1), count, min, max, integer sum and bounded integer avg.
 Compare integers with =, !=, <, <=, >, >= or BETWEEN. Test any column with IS [NOT] NULL.
 Combine conditions with AND, OR and parentheses. Quote text with single quotes.
 Qualify columns with the table or its alias. Use AS for result names.
-Order by up to eight BINARY keys. Rowid and eligible index plans stream.
+Order by up to eight BINARY keys or output positions. Rowid and eligible index plans stream.
 Buffered sorts allow 65536 rows, 1048576 fields and 16 MiB of text and BLOBs.
 WHERE also accepts INTEGER and untyped columns. A covering index can order by
 the filtered key with an optional rowid tie breaker. WITHOUT ROWID tables

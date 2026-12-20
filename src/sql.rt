@@ -396,13 +396,23 @@ struct Item {
 
 fn item(t: &mut Tokens<'_>) -> Check<Item> {
     let saved = t.rest;
-    let mut kind = if t.eat("count") { Kind::Count }
-        else if t.eat("sum") { Kind::Sum }
+    let mut kind = if t.eat("count") { Kind::Count(false) }
+        else if t.eat("sum") { Kind::Sum(false) }
+        else if t.eat("avg") { Kind::Avg(false) }
         else if t.eat("min") { Kind::Min }
         else if t.eat("max") { Kind::Max }
         else { Kind::Key };
     let field = if !matches!(kind, Kind::Key) && t.eat("(") {
-        let source = if matches!(kind, Kind::Count) && (t.eat("*") || t.eat("1")) {
+        if t.eat("distinct") {
+            // Repeated values never change the first minimum or maximum.
+            kind = match kind {
+                Kind::Count(_) => Kind::Count(true),
+                Kind::Sum(_) => Kind::Sum(true),
+                Kind::Avg(_) => Kind::Avg(true),
+                other => other,
+            };
+        }
+        let source = if matches!(kind, Kind::Count(false)) && (t.eat("*") || t.eat("1")) {
             kind = Kind::All;
             Reference { owner: None, column: None }
         } else {
@@ -465,8 +475,8 @@ pub struct Plan {
 // Defer pagination until after sorting. Validate logical keys before
 // remapping them into a WITHOUT ROWID record.
 fn buffered_order(bounds: &mut Bounds, table: &Table, mut keys: Vec<(usize, bool)>,
-                  streams: bool) -> Check<Option<Order>> {
-    if keys.is_empty() || streams || bounds.count_only { return Ok(None); }
+                  streams: bool, distinct: bool) -> Check<Option<Order>> {
+    if (!distinct && (keys.is_empty() || streams)) || bounds.count_only { return Ok(None); }
     for (key, _) in &mut keys {
         if *key < table.cols.len() {
             let col = &table.cols[*key];
@@ -474,7 +484,7 @@ fn buffered_order(bounds: &mut Bounds, table: &Table, mut keys: Vec<(usize, bool
             *key = col.stored;
         }
     }
-    let order = Order { keys, skip: bounds.offset, take: bounds.limit };
+    let order = Order { keys, distinct, skip: bounds.offset, take: bounds.limit };
     bounds.desc = false;
     bounds.offset = 0;
     if bounds.limit != 0 { bounds.limit = usize::MAX; }
@@ -503,6 +513,7 @@ pub fn parse(schema: &[Row], query: &str, params: &[Cell<'_>]) -> Prepared<Plan>
     let mut next = 0;
     let mut t = Tokens { rest: query };
     t.expect("select")?;
+    let distinct = t.eat("distinct");
     let mut projected = Vec::new();
     let mut column_names = Vec::new();
     loop {
@@ -569,12 +580,17 @@ pub fn parse(schema: &[Row], query: &str, params: &[Cell<'_>]) -> Prepared<Plan>
                 column_names.push(cols[slot].name.to_string());
             }
         } else {
-            if join.is_some() { return Err(PrepareError::Sql("JOIN requires explicit columns")); }
             all = true;
             for i in 0..cols.len() {
+                if let Some((right, split)) = &visible.right {
+                    if let Some(owner) = &field.owner {
+                        let source = if i < *split { &visible.left } else { right };
+                        if !owner.eq_ignore_ascii_case(source) { continue; }
+                    }
+                }
                 // SQLite names expanded stars during alias resolution.
                 // An earlier star wins over a later AS with the same name.
-                let slot = if cols[i].alias { cols.len() } else { i };
+                let slot = if join.is_none() && cols[i].alias { cols.len() } else { i };
                 kinds.push(Kind::Key);
                 aliases.push((cols[i].name.to_string(), slot));
                 slots.push(slot);
@@ -614,6 +630,8 @@ pub fn parse(schema: &[Row], query: &str, params: &[Cell<'_>]) -> Prepared<Plan>
             if keys.len() >= 8 { return Err(PrepareError::Sql("at most eight ordering terms")); }
             let key = if grouped {
                 group_order(&mut t, &table, visible, &column_names, &slots, &kinds)?
+            } else if let Some(i) = ordinal(&mut t, column_names.len())? {
+                if count { cols.len() } else { slots[i] }
             } else {
                 key_slot(&mut t, &table, visible, &aliases)?
             };
@@ -621,6 +639,18 @@ pub fn parse(schema: &[Row], query: &str, params: &[Cell<'_>]) -> Prepared<Plan>
             if !desc { t.eat("asc"); }
             keys.push((key, desc));
             if !t.eat(",") { break; }
+        }
+    }
+    if distinct {
+        if forced { return Err(PrepareError::Sql("forced indexes on DISTINCT are unsupported")); }
+        if slots.len() > 64 { return Err(PrepareError::Sql("at most 64 DISTINCT columns")); }
+        for &slot in &slots {
+            if slot < cols.len() && !cols[slot].binary { return Err(PrepareError::Sql("DISTINCT requires BINARY collation")); }
+        }
+        for &(key, _) in &keys {
+            if !grouped && !count && !slots.contains(&key) {
+                return Err(PrepareError::Sql("DISTINCT requires projected ordering keys"));
+            }
         }
     }
     let order = if keys.is_empty() { None } else { Some(keys[0].0) };
@@ -666,8 +696,11 @@ pub fn parse(schema: &[Row], query: &str, params: &[Cell<'_>]) -> Prepared<Plan>
                 if matches!(kinds[i], Kind::Min | Kind::Max) && !col.binary {
                     return Err(PrepareError::Sql("MIN and MAX require BINARY collation"));
                 }
-                if matches!(kinds[i], Kind::Sum) && !col.filterable {
-                    return Err(PrepareError::Sql("SUM requires an INTEGER or untyped column"));
+                if kinds[i].distinct() && !col.binary {
+                    return Err(PrepareError::Sql("DISTINCT requires BINARY collation"));
+                }
+                if matches!(kinds[i], Kind::Sum(_) | Kind::Avg(_)) && !col.filterable {
+                    return Err(PrepareError::Sql("SUM and AVG require an INTEGER or untyped column"));
                 }
                 slots[i] = col.stored;
             }
@@ -691,7 +724,7 @@ pub fn parse(schema: &[Row], query: &str, params: &[Cell<'_>]) -> Prepared<Plan>
         // SQLite 3.53.1 copies the direction into the grouping sort
         // when both lists have one term. This affects aggregate ties.
         if by.len() == 1 && keys.len() == 1 { by[0].1 = keys[0].1; }
-        let order = Order { keys, skip: bounds.offset, take: bounds.limit };
+        let order = Order { keys, distinct, skip: bounds.offset, take: bounds.limit };
         bounds.offset = 0;
         bounds.desc = false;
         if bounds.limit != 0 { bounds.limit = usize::MAX; }
@@ -699,8 +732,8 @@ pub fn parse(schema: &[Row], query: &str, params: &[Cell<'_>]) -> Prepared<Plan>
         return Ok(Plan { root, bounds, slots, real, column_names, join, sort: None, groups });
     }
 
-    if join.is_some() {
-        let sort = buffered_order(&mut bounds, &table, keys, false)?;
+    if join.is_some() || (distinct && table.leading.is_none()) {
+        let sort = buffered_order(&mut bounds, &table, keys, false, distinct)?;
         select_fields(&mut bounds, &slots, cols.len(), &sort);
         return Ok(Plan { root, bounds, slots, real, column_names, join, sort, groups: None });
     }
@@ -708,7 +741,7 @@ pub fn parse(schema: &[Row], query: &str, params: &[Cell<'_>]) -> Prepared<Plan>
         if forced { return Err(PrepareError::Sql("secondary seeks on WITHOUT ROWID tables are unsupported")); }
         let streams = keys.len() == 1 && order == Some(leading);
         if streams { bounds.desc = bounds.desc != reverse; }
-        let sort = buffered_order(&mut bounds, &table, keys, streams)?;
+        let sort = buffered_order(&mut bounds, &table, keys, streams, distinct)?;
         bounds.access = Access::Index;
         for slot in &mut slots { *slot = cols[*slot].stored; }
         for i in 0..cols.len() { real[cols[i].stored] = cols[i].real; }
@@ -753,7 +786,7 @@ pub fn parse(schema: &[Row], query: &str, params: &[Cell<'_>]) -> Prepared<Plan>
     if bounds.table() {
         if forced { return Err(PrepareError::Sql("requested index cannot cover this query")); }
         let streams = order == Some(cols.len());
-        sort = buffered_order(&mut bounds, &table, keys, streams)?;
+        sort = buffered_order(&mut bounds, &table, keys, streams, distinct)?;
         if !all { select_fields(&mut bounds, &slots, cols.len(), &sort); }
     }
     Ok(Plan { root, bounds, slots, real, column_names, join, sort, groups: None })
