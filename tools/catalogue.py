@@ -516,6 +516,22 @@ GROUP_WINDOWS = [
      "FROM Track GROUP BY AlbumId ORDER BY AlbumId DESC LIMIT ?", [3], (3, 58, 3503)),
 ]
 
+AGGREGATE_FILTERS = [
+    ("index only", "SELECT count(*) FILTER (WHERE TrackId>=?) AS remaining FROM Track WHERE AlbumId=?",
+     [10, 1], (1, 2, 10)),
+    ("two cutoffs", "SELECT AlbumId,count(*) FILTER (WHERE Milliseconds>=?) AS songs,"
+     "sum(Milliseconds) FILTER (WHERE Milliseconds<?) AS short_ms FROM Track "
+     "WHERE AlbumId BETWEEN ? AND ? GROUP BY AlbumId ORDER BY AlbumId", [240000, 180000, 1, 8], (8, 58, 3503)),
+    ("long songs", "SELECT count(*) FILTER (WHERE Milliseconds>=?) AS songs,"
+     "sum(Milliseconds) FILTER (WHERE Milliseconds>=?) AS long_ms FROM Track WHERE AlbumId=?",
+     [240000, 240000, 1], (1, 4, 20)),
+    ("empty selection", "SELECT AlbumId,count(*) FILTER (WHERE Milliseconds>?) AS songs,"
+     "sum(Milliseconds) FILTER (WHERE Milliseconds>?) AS long_ms FROM Track WHERE AlbumId=? GROUP BY AlbumId",
+     [3600000, 3600000, 1], (1, 4, 20)),
+    ("credited artists", "SELECT count(DISTINCT Composer) FILTER (WHERE Milliseconds>=?) AS composers "
+     "FROM Track WHERE AlbumId=?", [240000, 1], (1, 4, 20)),
+]
+
 FILTERS = [
     ("filter", "SELECT TrackId, Milliseconds,\n  count(*) FILTER (WHERE Milliseconds >= ?)\n  OVER w AS long_tracks\n"
      "FROM Track WHERE AlbumId = ?\nWINDOW w AS (ORDER BY TrackId\n  ROWS 2 PRECEDING)\nORDER BY TrackId",
@@ -868,7 +884,8 @@ def run(app, env):
                                ("multiple windows", MULTIPLE_WINDOWS), ("neighbors", NEIGHBORS),
                                ("frame values", FRAME_VALUES), ("moving", MOVING),
                                ("grouped windows", GROUP_WINDOWS), ("rolling", DURATIONS),
-                               ("moving extrema", EXTREMA), ("window filters", FILTERS)):
+                               ("moving extrema", EXTREMA), ("window filters", FILTERS),
+                               ("aggregate filters", AGGREGATE_FILTERS)):
             for name, sql, params, expected in queries:
                 answer, cost = measure(app, env, node, db, path, image, sql, params)
                 if not answer or (cost["rows"], cost["pages"], cost["decoded"]) != expected:

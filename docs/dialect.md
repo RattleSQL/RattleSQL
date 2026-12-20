@@ -147,6 +147,12 @@ data pages. `NOT INDEXED` visits 58 and decodes all 3,503 tracks. All three
 plans return the same four track IDs and titles in the same order. These
 [logical visits](indexes.md#filtering-index-hits) exclude the schema.
 
+On main, five more [catalogue queries](../tools/catalogue.py) check FILTER
+without OVER. On album 1 the four long tracks add up to **1,141,367 ms**.
+A one-hour cutoff leaves the album in the result with a count of 0 and a NULL sum.
+Both queries visit four pages. Counting tracks with `TrackId >= 10` on that
+album needs just the two index pages. The index holds both album and rowid.
+
 ### Comparing albums
 
 [Try](https://rattlesql.dev/coverage.html#albums) the album filter. [One query](cli.md#comparing-albums) compares each album with its predecessor.

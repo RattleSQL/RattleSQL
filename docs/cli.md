@@ -426,7 +426,8 @@ runs. Track 1 takes the open spot, bringing the count to three.
 COUNT, SUM, AVG, TOTAL, MIN and MAX each accept a separate filter. Only true
 inputs contribute. The predicate can use source columns, parameters and
 grouping keys. A sibling alias, a subquery or an aggregate inside the predicate
-is unsupported. FILTER requires OVER and an aggregate window function.
+is unsupported. In v0.2.0, FILTER requires an aggregate window function.
+For grouped and scalar calls on main see [grouping and totals](#grouping-and-totals).
 
 Bounded ROWS also works with FIRST_VALUE, LAST_VALUE and NTH_VALUE.
 Offsets can be nonnegative integer literals or integer parameters.
@@ -941,6 +942,23 @@ NULL keys form one group. An empty input produces no groups.
 order. With no non-NULL input, `count` returns 0, `total` returns 0.0 and
 the other numeric aggregates return NULL. Without GROUP BY an aggregate returns
 one row even when the filter removes every input row.
+
+**On main** each aggregate can have its own FILTER. This keeps every
+album, even when all its songs are short.
+
+```sql
+SELECT AlbumId, count(*) AS tracks,
+       count(*) FILTER (WHERE Milliseconds >= 240000) AS long_tracks,
+       sum(Milliseconds) FILTER (WHERE Milliseconds >= 240000) AS long_ms
+FROM Track GROUP BY AlbumId ORDER BY AlbumId;
+```
+
+COUNT, SUM, AVG, TOTAL, MIN and MAX accept a source predicate before DISTINCT
+removes duplicate inputs. A false or NULL predicate skips that row for just
+that call. Use the result alias in HAVING and the alias or position in ORDER BY.
+This form takes one rowid table or a subquery. Direct joins, a window in
+the same SELECT and repeated filtered MIN or MAX on the same grouped
+column are unsupported.
 
 ```sql
 SELECT CustomerId, sum(Total) AS sales FROM Invoice

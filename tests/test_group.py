@@ -21,6 +21,89 @@ class GroupTests(DatabaseCase):
                     for row, reference in zip(actual, expected):
                         self.assertEqual(list(map(type, row)), list(map(type, reference)))
 
+    def test_aggregate_filters(self):
+        self.create("""
+            CREATE TABLE t(id INTEGER PRIMARY KEY, album TEXT, n INTEGER, flag INTEGER);
+            INSERT INTO t VALUES(1,'a',5,0),(2,'a',5,1),(3,'a',NULL,1),(4,'a',7,NULL),
+                                (5,'b',11,0),(6,'c',2,1),(7,'c',3,1),(8,NULL,4,NULL);
+            CREATE INDEX by_album ON t(album);
+        """)
+        self.compare(
+            "SELECT count(*) FILTER (WHERE flag=1) FROM t",
+            "SELECT count(*) FILTER (WHERE flag IS NULL OR n=5) FROM t WHERE id>=2",
+            "SELECT album,count(*) AS all_rows,count(*) FILTER (WHERE flag=1) AS keep,"
+            "sum(n) FILTER (WHERE flag=1),sum(n) FILTER (WHERE flag=0),count(n) FILTER (WHERE flag=1) "
+            "FROM t GROUP BY album ORDER BY keep DESC,album",
+            "SELECT x.album,count(DISTINCT n) FILTER (WHERE x.flag=1),sum(DISTINCT n) FILTER (WHERE x.flag=1),"
+            "avg(n) FILTER (WHERE x.id<3),total(n) FILTER (WHERE NULL) FROM t AS x GROUP BY 1 ORDER BY 1",
+            "SELECT count(*) FILTER (WHERE flag=1),sum(n) FILTER (WHERE 1) FROM t WHERE id<0",
+            "SELECT album,count(*) FILTER (WHERE 0) FROM t WHERE id<0 GROUP BY album",
+            "SELECT album,count(*) FILTER (WHERE flag=1) AS kept FROM t GROUP BY album "
+            "HAVING count(*)>1 AND kept>0 ORDER BY count(*) DESC,1",
+            "SELECT count(*) FILTER (WHERE n IS NULL) FROM t INDEXED BY by_album WHERE album='a'",
+            "SELECT count(*) FILTER (WHERE album='b') FROM t INDEXED BY by_album WHERE album='a'",
+            "SELECT count(*) FILTER (WHERE n=5) FROM (SELECT n FROM t ORDER BY id LIMIT 3)",
+            "SELECT count(*) FILTER (WHERE flag=1) AS n FROM t AS x WHERE x.id<5",
+        )
+
+    def test_filter_matrix(self):
+        # Grouping treats 1 and 1.0 as equal. Compare the type that survives,
+        # including the key SQLite takes from a qualifying MIN or MAX row.
+        rng = random.Random(2)
+        rows = [(i, rng.choice([1, 1.0, 2, 2.0, 3.0, None]), rng.choice([None, 1, 1.0, -2, 7.5]),
+                 rng.choice([0, 1, None]), rng.choice(["a", "b", None])) for i in range(-27, 65)]
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,g,v,flag INTEGER,s TEXT); CREATE INDEX ix ON t(flag)",
+                    rows=rows)
+        calls = ["count(*)", "count(v)", "sum(v)", "avg(v)", "total(v)", "max(v)", "min(v)", "min(s)",
+                 "count(DISTINCT v)", "sum(DISTINCT v)", "total(DISTINCT v)", "avg(DISTINCT v)"]
+        guards = ["0", "1", "NULL", "id<0", "flag=1", "flag=0 OR flag IS NULL",
+                  "s LIKE 'a%' AND id>=-18", "flag=id", "v IS NULL"]
+        scans = ["", "WHERE id>66", "WHERE flag=1", "NOT INDEXED WHERE flag=1", "WHERE id>=-13",
+                 "WHERE flag=0 AND id>2"]
+        self.compare(*(f"SELECT g,{fn} FILTER (WHERE {guard}) AS m,count(*) FROM t {scan} GROUP BY g ORDER BY g"
+                       for fn, guard, scan in itertools.product(calls, guards, scans)))
+
+    def test_filter_before_sum(self):
+        self.create("CREATE TABLE t(x INTEGER)", rows=[(2**63-1,), (1,), (None,)])
+        self.compare("SELECT sum(x) FILTER (WHERE rowid=2),sum(x) FILTER (WHERE x>1) FROM t")
+        self.cli("SELECT sum(x) FILTER (WHERE rowid<=2) FROM t", error=True)
+        self.create("CREATE TABLE t(x INTEGER PRIMARY KEY) WITHOUT ROWID")
+        self.cli("SELECT count(*) FILTER (WHERE x=1) FROM t", error=True)
+
+    def test_filtered_extremum_key(self):
+        # Equal numeric keys can have different storage classes. Retain the
+        # winner, the last qualifying NULL, or the group's first row if empty.
+        self.create("CREATE TABLE t(k,v,flag)", rows=[
+            (1, 9, 0), (1.0, 3, 1), (1, 2, 0), (2, None, 1), (2.0, None, 1),
+            (2, 4, 0), (3.0, 8, None), (3, 9, 0), (4, 10, 1), (4.0, 10, 1)])
+        self.compare(
+            "SELECT k,min(v) FILTER (WHERE flag=1) FROM t GROUP BY k",
+            "SELECT k,min(v),max(v) FILTER (WHERE flag=1) FROM t GROUP BY k",
+            "SELECT k,min(v) FILTER (WHERE flag=1),min(v) FROM t GROUP BY k",
+            "SELECT k,count(*),min(v) FILTER (WHERE NULL) FROM t GROUP BY k",
+            "SELECT min(v) FILTER (WHERE flag=1),min(v) FILTER (WHERE flag=0) FROM t",
+            "SELECT min(v) FILTER (WHERE 0),max(k) FILTER (WHERE NULL) FROM t WHERE 0",
+        )
+
+    def test_invalid_aggregate_filters(self):
+        self.create("CREATE TABLE t(x,y); INSERT INTO t VALUES(1,2)")
+        for sql in [
+            "SELECT count(*) FILTER (WHERE missing=1) FROM t LIMIT 0",
+            "SELECT x,min(y) FILTER (WHERE x=1),min(y) FILTER (WHERE x=2) FROM t GROUP BY x",
+            "SELECT count(*) AS c,sum(y) FILTER (WHERE c>0) FROM t",
+            "SELECT count(*) FILTER (x>1) FROM t",
+            "SELECT count(*) FILTER (WHERE x>1;) FROM t",
+            "SELECT count(*) FILTER (WHERE ?) FROM t",
+            "SELECT count(*) FILTER (WHERE t.x>1) FROM t AS a",
+            "SELECT count(*) FILTER (WHERE count(*)>0) FROM t",
+            "SELECT count(*) FILTER (WHERE x>0) FROM t JOIN t AS b ON t.x=b.x",
+            "SELECT x,count(*) FILTER (WHERE y>0),rank() OVER (ORDER BY x) FROM t GROUP BY x",
+            "SELECT x,count(*) AS c FROM t GROUP BY x HAVING count(*) FILTER (WHERE c>0)>0",
+            "SELECT x,count(*) FROM t GROUP BY x ORDER BY count(*) FILTER (WHERE y>1)",
+        ]:
+            with self.subTest(sql=sql):
+                self.cli(sql, error=True)
+
     def test_groups(self):
         rows = [(i, ["j", None, "é", "A", "B", "a"][i % 6], None if i%7 == 0 else i%31,
                  float(i % 8)) for i in range(-120, 300)]

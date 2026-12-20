@@ -71,6 +71,7 @@ pub struct Groups {
     pub by: Vec<(usize, Direction)>,
     pub computed: Vec<(usize, crate::function::Key)>, // physical source and operation
     pub kinds: Vec<Kind>,
+    pub filters: Vec<(usize, Vec<crate::filter::Step>)>,
     pub projection: Vec<usize>, // visible positions after an optional window pass
     pub order: Order,
     pub having: Vec<(usize, Option<crate::scalar::Calculation>, crate::filter::Test)>,
@@ -413,6 +414,18 @@ fn aggregate(rows: &[Row], ids: &[usize], kind: &Kind, k: usize,
 }
 
 impl Groups {
+    // Restrict only this aggregate before DISTINCT. One scratch vector
+    // serves every aggregate in every group, including hidden operands.
+    fn inputs<'a>(&self, i: usize, rows: &[Row], ids: &'a [usize],
+                  selected: &'a mut Vec<usize>) -> Check<&'a [usize]> {
+        let Some((_, program)) = self.filters.iter().find(|(slot, _)| *slot == i) else { return Ok(ids); };
+        selected.clear();
+        for &id in ids {
+            if crate::filter::qualifies(program, &rows[id])? { selected.push(id); }
+        }
+        Ok(&selected[..])
+    }
+
     // Give the old rowid sentinel a real slot before extending the row.
     // Appended keys are part of the ordinary field limit. Compute each
     // key once per input, never inside the sorting comparator.
@@ -436,12 +449,14 @@ impl Groups {
         // SQLite's last distinct MIN/MAX picks the row supplying the keys.
         let mut extremum = None;
         for i in 0..slots.len() {
-            if matches!(self.kinds[i], Kind::Min | Kind::Max) &&
-                !(0..i).any(|j| slots[j] == slots[i] && self.kinds[j] == self.kinds[i]) {
+            if !matches!(self.kinds[i], Kind::Min | Kind::Max) { continue; }
+            let filtered = |k: usize| self.filters.iter().any(|(slot, _)| *slot == k);
+            if filtered(i) || !(0..i).any(|j| slots[j] == slots[i] && self.kinds[j] == self.kinds[i] && !filtered(j)) {
                 extremum = Some(i);
             }
         }
         let mut result = Buffer::new();
+        let mut selected = Vec::new();
         let mut room = BYTES;
         // A scalar aggregate produces one row for empty input. GROUP BY
         // produces no groups. Pagination happens only after aggregation.
@@ -456,10 +471,11 @@ impl Groups {
             let mut chosen = Running::new();
             let mut key_row = ids.first().copied();
             if let Some(i) = extremum {
-                for &id in ids { chosen.step(&self.kinds[i], rows, id, slots[i], real)?; }
-                // Equal extrema keep the first winner. With only NULLs
-                // SQLite keeps replacing the source row through the end.
-                key_row = chosen.best.or_else(|| ids.last().copied());
+                let input = self.inputs(i, rows, ids, &mut selected)?;
+                for &id in input { chosen.step(&self.kinds[i], rows, id, slots[i], real)?; }
+                // Ties keep the first winner. All NULLs pick the last qualifying
+                // row. When FILTER skips every row, keep the group's first key.
+                key_row = chosen.best.or_else(|| input.last().copied()).or(key_row);
             }
             let mut fields = Vec::new();
             for i in 0..slots.len() {
@@ -468,7 +484,10 @@ impl Groups {
                     copy(&rows[key_row.ok_or("missing group row")?], slots[i], real, &mut room)?
                 } else if Some(i) == extremum {
                     chosen.value(kind, rows, slots[i], real, &mut room)?
-                } else { aggregate(rows, ids, kind, slots[i], real, &mut room)? };
+                } else {
+                    let input = self.inputs(i, rows, ids, &mut selected)?;
+                    aggregate(rows, input, kind, slots[i], real, &mut room)?
+                };
                 fields.push(value);
             }
             // A HAVING alias sees its computed value. Explicit aggregate

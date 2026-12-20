@@ -861,6 +861,17 @@ def parameter_cases(path):
              "WINDOW w AS (ORDER BY id ROWS ? PRECEDING) ORDER BY last", [0, 2]),
         ])
         cases.extend([
+            ("SELECT min(raw) FILTER (WHERE n>=?),max(s) FILTER (WHERE b=?) FROM sample", [2, b""]),
+            ("SELECT count(*) FILTER (WHERE n BETWEEN ? AND ?) FROM sample WHERE id>?", [2, 7, 3]),
+            ("SELECT count(*) FILTER (WHERE b=?) AS blobs,count(raw) FILTER (WHERE n<>?) AS present "
+             "FROM sample WHERE id>?", [b"", 4, 0]),
+            ("SELECT k,sum(amount) FILTER (WHERE r>=? AND k<?) AS paid,count(*) FILTER (WHERE r<?) AS cheap "
+             "FROM prices WHERE id>? GROUP BY k HAVING cheap>? ORDER BY paid,k LIMIT ?", [2, 4, 4, 1, 0, 7]),
+            ("SELECT avg(DISTINCT n) FILTER (WHERE id>?),total(DISTINCT n) FILTER (WHERE n<>?) "
+             "FROM sample WHERE id>=?", [2, None, 0]),
+            ("SELECT count(*) FILTER (WHERE label LIKE '?(' OR label GLOB ?) AS n FROM names WHERE id>?", ["a*", 0]),
+            ("SELECT count(DISTINCT n) FILTER (WHERE x>=?) FROM "
+             "(SELECT n,id AS x FROM sample WHERE id>? ORDER BY id LIMIT ?) AS t", [4, 1, 8]),
             ("SELECT id,count(*) FILTER (WHERE n BETWEEN ? AND ?) OVER w,"
              "count(raw) FILTER (WHERE n<>?) OVER w FROM sample WHERE id>? "
              "WINDOW w AS (ORDER BY id ROWS ? PRECEDING) ORDER BY id LIMIT ?", [2, 7, 4, 0, 3, 9]),
@@ -902,6 +913,7 @@ def parameter_cases(path):
 # The storage class is only known while scanning. These statements
 # expose column names first and fail before delivering a single result row.
 DATA_ERRORS = [
+    ("SELECT sum(amount) FILTER (WHERE r>=?) AS paid FROM prices", [2], "paid"),
     ("SELECT count(*) FILTER (WHERE glob(?,raw)) OVER () AS n FROM sample", ["*"], "n"),
     ("SELECT sum(amount) FILTER (WHERE k>=?) OVER () AS s FROM prices", [4], "s"),
     ("SELECT sum(v) OVER (ORDER BY i ROWS ? PRECEDING) AS s FROM totals", [2], "s"),
@@ -934,6 +946,10 @@ REJECTED = [
     ("SELECT id FROM sample INDEXED BY blobs WHERE b=? OR n>?", [b"", 0]),
     ("SELECT id FROM sample INDEXED BY bytes WHERE raw=? AND n>?", [None, 0]),
     ("SELECT id FROM sample INDEXED BY words WHERE raw=? AND n>?", ["7", 0]),
+    ("SELECT count(*) FILTER (WHERE n>?) FROM sample", []),
+    ("SELECT count(*) FILTER (WHERE n>?) FROM sample", [1, 2]),
+    ("SELECT count(*) FILTER (WHERE s LIKE ?) FROM sample", [b"abc"]),
+    ("SELECT count(*) FILTER (WHERE n>?) FROM sample WHERE id>?", [1]),
     ("SELECT rank() FILTER (WHERE n>?) OVER (ORDER BY id) FROM sample", [1]),
     ("SELECT lead(id) FILTER (WHERE n>?) OVER () FROM sample", [1]),
     ("SELECT count(*) FILTER (WHERE n>?) OVER (ORDER BY id ROWS ? PRECEDING) FROM sample", [1]),

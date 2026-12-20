@@ -199,6 +199,10 @@ class NumericFilterTests(DatabaseCase):
                 ("*", "v>1 AND k=1 AND s GLOB 'song?' ORDER BY k,id DESC LIMIT 9 OFFSET 6"),
                 ("count(*)", "k=1 AND s IS NOT NULL"),
                 ("k,count(*)", "v>=0 AND k=2 GROUP BY k"),
+                ("k,count(*) FILTER (WHERE k=id),sum(id) FILTER (WHERE id<0)", "k=1 GROUP BY k"),
+                ("count(*) FILTER (WHERE k=1 AND s IS NULL)", "k=1"),
+                ("count(*) FILTER (WHERE id<0)", "k=2 AND v>=0"),
+                ("count(*) FILTER (WHERE s GLOB s),max(id) FILTER (WHERE length(s)>3)", "k=1"),
                 ("count(*)", "v>2 AND k=1 AND k<2"),
                 ("id,k", "k=1 AND k=2 ORDER BY id"),
                 ("s,id", "k=2 AND v<1 ORDER BY s,id LIMIT 8 OFFSET 3"),
@@ -209,6 +213,8 @@ class NumericFilterTests(DatabaseCase):
                     self.compare(f"SELECT {projection} FROM t {hint} WHERE {tail}")
         for query in (
             "SELECT id FROM t INDEXED BY by_s WHERE k=1 AND s='song1' ORDER BY id DESC",
+            "SELECT count(*) FILTER (WHERE s GLOB s),max(id) FILTER (WHERE length(s)>3) "
+            "FROM t INDEXED BY by_s WHERE s='song1'",
             "SELECT id FROM t WHERE k=1 AND id>600 ORDER BY id",
             "SELECT id FROM t WHERE k=1 OR v>1 ORDER BY id",
             "SELECT id FROM t WHERE NOT (k=1 AND v>1) ORDER BY id",

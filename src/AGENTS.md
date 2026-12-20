@@ -178,7 +178,7 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   indexed row is still corruption. Check both directions, adjacent gaps and aliased children in
   `make verify indexes bindings-test scale`. Never reuse a cursor across distinct table aliases.
 - For grouped equality lookups, select hidden inputs before choosing a covering plan. Remap
-  group keys, aggregate operands, separators and input order together. Keep the group pagination
+  group keys, aggregate operands, FILTER inputs, separators and input order together. Keep the group pagination
   out of the index scan. Run `make catalogue` for the three access paths on Track.AlbumId.
 - Compute column arithmetic after restoring rowids and REAL affinity. Reject orders by a computed alias
   or position until sorting can use that value. Sorting by the source column can reverse the result.
@@ -215,6 +215,9 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   from an empty grouping, handle NULL per function and check integer overflow. Group and aggregate before OFFSET.
   DISTINCT keeps the first representation of equal values. Restore scan order before checks on
   running sums or pagination. Deduplicate each aggregate input independently in its group.
+  For FILTER, qualify the original rows before DISTINCT. Never share a filtered result with an unfiltered
+  HAVING or ORDER BY term. When a filtered extremum has no inputs keep the first key. Compare storage
+  types in test_filter_matrix and test_filtered_extremum_key against both SQLite versions.
   Charge each GROUP_CONCAT separator and value before appending. Use the non-NULL input count
   to decide whether to emit a separator. An empty string still counts as one input.
   JSON aggregates include NULL values and produce [] or {} on empty input. Reject NULL object keys

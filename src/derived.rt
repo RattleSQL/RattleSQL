@@ -138,7 +138,7 @@ fn outputs(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) -> Prepare
     let mut items = Vec::new();
     loop {
         if items.len() == 64 { return Err(PrepareError::Sql("at most 64 outer columns")); }
-        if let Some(item) = sql::window_item(t, params, next)? {
+        if let Some(item) = sql::analytic_item(t, params, next)? {
             items.push((item, None));
         } else if let Some((item, calc)) = sql::key_call(t, params, next)? {
             items.push((item, Some(calc)));
@@ -374,8 +374,8 @@ fn layer(mut t: Tokens<'_>, (items, distinct): Outputs, source: Option<String>, 
     // the outer query asks for one row. Preserve streaming COUNT(*).
     let aggregate = items.iter().any(|(item, _)| !matches!(item.kind, Kind::Key));
     let count = items.len() == 1 && matches!(items[0].0.kind, Kind::All);
-    let window = items.iter().any(|(item, _)| item.is_window()) || orders_by_window(Tokens { rest: t.rest });
-    if window || probe.eat("group") || probe.eat("having") || (aggregate && !count) {
+    let buffered = items.iter().any(|(item, _)| item.needs_buffer()) || orders_by_window(Tokens { rest: t.rest });
+    if buffered || probe.eat("group") || probe.eat("having") || (aggregate && !count) {
         let plan = sql::computed_result(t, items, distinct, source, names, types, params, next, output)?;
         let take = match &plan.groups {
             Some(groups) => groups.order.take,
