@@ -49,6 +49,10 @@ journals and either engine restores **100**.
 Run [`make crash-demo`](docs/transactions.md) or `make reverse-demo` locally
 to kill real processes on disposable files.
 
+In a [longer test](docs/transactions.md#100-seeds) of the experimental
+writer, SQLite and RattleSQL recovered identical files after all
+51,200 interrupted batches.
+
 What if the writer forgets one page? SQLite restores the row and its index
 entry, but **4,092 bytes** of a flight log come back as zeros.
 [Try](https://rattlesql.dev/flight.html) both writers or run

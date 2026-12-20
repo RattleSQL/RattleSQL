@@ -10,26 +10,18 @@ disposable files until locking, atomicity, durability and recovery have independ
 
 ## Now
 
-**M7 is active.** The reader and bindings stay read-only. The [writer](writer/README.md) builds fresh images.
-[The transfer demo](docs/transactions.md) kills a Rattle process at 12 points. SQLite rolls back the journal.
-Run `make crash-demo`, `make crash-test` or `make crash-verify`. The harness creates its own disposable files.
-[The replay](https://rattlesql.dev/#crash) uses measured results checked by the crash suite.
-Rattle recovery matches SQLite on the fixture, including 24 kills during rollback. 64 short-write cases pass.
-`make fault-test` checks the actual syscall sequence and 65 Linux error injections with strace.
-`make power-test` checks 378 modeled power cuts. See [assumptions](docs/transactions.md#power-loss-model).
-[Indexed batches](docs/transactions.md#indexed-batches) cover updates, deletes, constraints, growth and shrink.
-`make reverse-demo` kills SQLite between cache flushes. Rattle restores the [journal](docs/transactions.md).
-[Existing-file checks](transactions/test_existing.py) require exact locked images. Refuse stale plans and rollover.
-`make sequence-test` compares 1,024 batches on one file. Both engines agree after 512 interruptions.
-[`make crash-counterexample`](docs/transactions.md#the-missing-page) shows why truncation needs undo records.
-[Byte model](docs/transactions.md#what-the-checker-establishes) checks contents and length under sync assumptions.
-The locked edit path reads its own rows through engine::Database::from_image. See transactions/test_existing.py.
-[Receipt recovery](docs/transactions.md#restart-without-the-original-rows) matches SQLite across 512 restarts.
-[`make retry-demo`](docs/transactions.md#the-lost-reply) distinguishes both outcomes after a lost reply.
-[Flight log](https://rattlesql.dev/flight.html) replays the missing-page counterexample.
-[Mixed writers](docs/transactions.md#taking-turns-with-sqlite) alternate 24 commits on the same file.
-**Next action.** Review M7 evidence and remaining limits against the milestone. Run the manual Reader workflow
-including `make crash-counterexample` and the syscall fault suite. Reconcile the public claims and plan.
+**M7 is active.** [Single-writer experiments](docs/transactions.md) run only in private temporary directories.
+The CLI and bindings stay read-only. Try [two crashes](https://rattlesql.dev/?cut=rollback#crash)
+or [the missing page](https://rattlesql.dev/flight.html). Run `make crash-demo reverse-demo retry-demo`.
+- `make crash-counterexample` checks both binaries, rollback, resize and the two broken rules.
+- `make fault-test power-test` covers 65 syscall errors and 378 [modeled cuts](docs/transactions.md#power-loss-model).
+- [100 seeds](docs/transactions.md#100-seeds) matched SQLite on all 51,200 restarts with and without prior rows.
+- [Mixed writers](docs/transactions.md#taking-turns-with-sqlite) alternate on one file. No concurrent writes.
+- Only the transfer and validated indexed images are supported. Recovery needs known inputs or a receipt.
+  The [byte model](docs/transactions.md#what-the-checker-establishes) assumes honest syncs and correct replay.
+
+**Next action.** Check the [full Reader run](https://github.com/RattleSQL/RattleSQL/actions/runs/50586103209).
+Review the milestone against the evidence before exposing read-only images to both adapters in `bindings/`.
 
 ## Start from zero
 

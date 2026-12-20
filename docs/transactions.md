@@ -87,8 +87,9 @@ to check the contract and execute the tests.
 
 The recovery process accepts only known fixtures. It verifies the full old
 page images against the expected input, including bytes SQLite’s sparse
-checksum skips. It requires each byte of the database to match either the
-old or new image at that offset. It restores bytes from the journal itself.
+checksum skips. Where both images have a page, every byte must match the
+old or new byte at that offset. A resize can also leave zeros in the tail
+or a partial last page. Recovery restores bytes from the journal itself.
 The process rejects other layouts, unexpected contents and linked files.
 These restrictions make this a controlled interoperability experiment.
 Do not run it on an application database.
@@ -412,10 +413,27 @@ SQLite and RattleSQL restarted on independent copies of each interrupted
 state. All 512 pairs matched byte for byte. The controller knew which
 operations had been attempted. It never retried an unacknowledged commit.
 
-A longer run of the supplied-row adapter at [88e9289](https://github.com/RattleSQL/RattleSQL/commit/88e9289)
-used the checked binaries with SQLite 3.53.1. Seeds 0 through 99, with
-1,024 batches per seed, produced 274,614 attempted edits and 57,600 kills.
-All 51,200 restarts matched byte for byte. Each seed used a fresh file.
+### 100 seeds
+
+We ran seeds 0 through 99 twice with the checked binaries and SQLite 3.53.1.
+Each seed starts a fresh file and runs 1,024 batches. In the first run the
+controller [supplied the rows](https://github.com/RattleSQL/RattleSQL/commit/88e9289).
+In the second, the writer [read them under lock](https://github.com/RattleSQL/RattleSQL/commit/eeb98e0)
+and recovery used receipts. Both runs used the same workloads.
+
+| Per run | Count |
+| --- | ---: |
+| Batches | 102,400 |
+| Attempted edits | 274,614 |
+| Commits | 32,000 |
+| Commits with a lost reply | 6,400 |
+| Growth / shrink | 12,426 / 11,647 |
+| Process kills, including during recovery | 57,600 |
+| Byte-identical restarts | 51,200 / 51,200 |
+
+The 6,400 lost replies are included in the 32,000 commits. Each restart
+compares SQLite with RattleSQL on two copies of the same interrupted file.
+These counts cover one indexed schema and the generator’s chosen stops.
 
 To reproduce with the checked executables or change the seed, run
 
