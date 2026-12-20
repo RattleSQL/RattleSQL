@@ -14,6 +14,8 @@ Keep the workflows independent. Never grant deployment permissions to reader cod
   Round-trip fresh files through the writer and both readers, replay the missing page and sync-order
   counterexamples, then use strace to inject failed Linux calls and measure driver index reads.
   Preserve that distinction when interpreting green runs or updating [contributor guidance](../../CONTRIBUTING.md).
+- Run `driver_preview.py` after all three package builds. Reuse their staged outputs to compare the
+  actual library bytes. The manual Reader workflow only tests local packages.
 - After a workflow change, exercise its commands locally and inspect the run for the pushed revision.
   If a check moves between automatic and manual runs, update the documented verification path.
 - [Release staging](stage.yml) runs only on manual dispatch from main. Require an ancestor of the event

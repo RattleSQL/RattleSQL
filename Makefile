@@ -163,3 +163,7 @@ bindings-indexes: bindings
 .PHONY: bindings-kit
 bindings-kit: bindings
 	python3 tools/c_kit.py
+
+.PHONY: bindings-preview
+bindings-preview: bindings-kit bindings-wheel bindings-node
+	PYTHONPATH=examples python3 tools/driver_preview.py

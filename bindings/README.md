@@ -22,6 +22,30 @@ Use a [closed, trusted snapshot](../docs/cli.md). No locking, WAL playback
 or writes. The Python module loads `bazel-bin/bindings/librattlesql.so`
 by default. Set `RATTLESQL_LIB` to an absolute path to use a different build.
 
+## Offline preview
+
+Build all three packages together with `make bindings-preview`. You need
+the [toolchain](../CONTRIBUTING.md#development-loop), C11 and C++17 compilers,
+pkg-config, binutils, Python 3.10+ with venv and pip 22.3+, and Node 22+
+with npm. The build downloads pinned dependencies on first use.
+
+```sh
+cd .local/dist
+name=rattlesql-preview-linux-x86_64
+sha256sum -c "$name.tar.gz.sha256"
+tar -xzf "$name.tar.gz"
+cd "$name"
+sha256sum --quiet -c SHA256SUMS
+```
+
+Open the included [guide](../examples/preview.md) and choose one language.
+The kit contains the same four moons as `make demo`. It runs offline on
+Linux x86-64 with AVX2 and glibc 2.34+. The build compares the library
+bytes across the C kit, wheel and npm archive, runs each client on
+the extracted snapshot and checks the original files again. The same
+archive passed all five lookups on CPython 3.10–3.14 with Node 22.14 and
+24.22. A package with stale library bytes fails assembly.
+
 ## C and C++ kit
 
 Run `make bindings-kit` with C11 and C++17 compilers, binutils and

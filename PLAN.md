@@ -12,6 +12,9 @@ disposable files until locking, atomicity, durability and recovery have independ
 
 **M8 is active.** The [driver pilots](bindings/README.md) are experimental and unproved.
 The C API accepts paths and complete byte images. Column names arrive before scanning, even for empty results.
+- `make bindings-preview` tests a single [offline bundle](bindings/README.md#offline-preview) with
+  the demo snapshot. C, Python and Node ship the same library. Use `.local/dist/` for local artifacts.
+  The extracted bundle passed five lookups on all ten CPython 3.10–3.14 and Node 22/24 pairs.
 - `make bindings-kit` builds a [C and C++ kit](bindings/README.md#c-and-c-kit) with pkg-config metadata.
   The extracted example loads its bundled shared library after relocation.
 - [Python cursors](bindings/README.md#python-cursors) buffer one result. Use `visit` for streaming.
@@ -39,9 +42,9 @@ Both drivers expose [error codes](bindings/README.md#diagnostics) from the v1 ca
 Four [Python threads](bindings/test_overlap.py) and [Node workers](bindings/node/overlap.js) exercise
 independent reads with synchronized callbacks. No shared cursors or live writers.
 
-**Next action.** Give all three local packages a single offline example. Include a generated
-moons snapshot, verify all clients load identical library bytes and compare their query results.
-Exercise the example from an extracted archive with no checkout or external package downloads.
+**Next action.** Audit the preview's loader and platform requirements, notices and package contents.
+Check `tools/package.py` and the three archive builders against the documented glibc and CPU floor.
+Verify failed packaging leaves previously tested archives intact, then run `make bindings-preview`.
 
 ## Start from zero
 
