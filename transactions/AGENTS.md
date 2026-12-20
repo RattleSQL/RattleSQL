@@ -8,6 +8,9 @@ owns all Rattle journal and database writes. [The harness](crash.py) owns observ
   separate rollback-mode copy in the CLI. For [pinned readers](wal_readers.py), check both
   checkpoint counts and busy results. A full backfill can still block restart. Compare the entire
   live result at each read mark. Run `make wal-demo wal-readers crash-verify` and preserve WAL refusals.
+- For [checkpoint stops](wal_checkpoint.py), install VFS hooks only in the SQLite worker.
+  Confirm a clean run first. Verify the database inode, write offset, length, actual byte prefix
+  and intact log at every stop. Run `make wal-checkpoint` and record both SQLite versions.
 - In [the reverse case](reverse.py), the system SQLite library alone writes the journal. Use an exclusive
   new file and its public C API. Check both the flushed and still-cached states. Record both SQLite versions.
 - Run each independent workload in a fresh TemporaryDirectory. Never pass a user database. Signal only the child the test

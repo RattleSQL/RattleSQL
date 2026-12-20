@@ -79,6 +79,46 @@ Rattle’s replay against both backups and the final checkpoint. SQLite 3.46.1
 and 3.53.1 gave these results at all eight page sizes. SQLite alone holds
 the live locks. RattleSQL works from captured bytes.
 
+## Kill the checkpointer
+
+The first page says **six pages**. The file on disk only has **four**.
+The writer has committed, and SQLite has just copied page one out of
+the WAL. Kill the process here. Can another reader recover the BLOB?
+
+`make wal-checkpoint` repeats that experiment after every database
+page write and file resize. It uses Linux x86-64, system SQLite 3.46.1
+for the checkpoint and SQLite 3.53.1 for the original transaction and
+independent recovery. Each run starts with a fresh copy.
+
+| Operation | Stops per page size | Header and length disagree | Identical recoveries across eight sizes |
+| --- | ---: | ---: | ---: |
+| Grow from four to six pages | 7 | 5 | 56/56 |
+| Shrink from six to four pages | 5 | 4 | 40/40 |
+
+The [worker](../transactions/wal_checkpoint.py) uses SQLite’s unix VFS
+[system call hooks](https://sqlite.org/c3ref/vfs.html) to pause after
+each completed write or truncate on the database inode. A clean run sets
+the expected offsets, lengths and result. The parent kills a new worker
+at each stop. It checks every byte of the interrupted file and verifies
+that the WAL is intact before letting either engine recover a copy.
+
+In **72 of 96** captures, trusting the length alone would reject the
+file. RattleSQL accepts the mismatch only if a checksum-valid commit
+has the advertised size and exactly the same first page. An incomplete
+commit or a one-byte change in the stored page fails that check.
+Both engines recovered the same rows and BLOBs. Every recovered image
+matched the uninterrupted checkpoint byte for byte.
+
+Use `make crash-verify` for the checked 4 KiB cases. To repeat the full
+run with those executables, follow it with
+
+```sh
+RATTLESQL_BIN=bazel-bin/rattlesql RATTLESQL_TX=bazel-bin/transactions/transactions make wal-checkpoint
+```
+
+A process kill leaves the kernel’s page cache intact. These runs do
+not simulate lost writes on power failure or a torn database sector.
+
 ## Limits
 
 This is offline replay of a trusted pair captured from a disposable fixture.

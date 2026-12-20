@@ -6,8 +6,9 @@ from tempfile import TemporaryDirectory
 import unittest
 
 import crash
-from wal_readers import observe
 from wal_capture import TABLE, capture, compare, packet, replay
+from wal_checkpoint import exercise
+from wal_readers import observe
 
 
 def rechain(log, endian):
@@ -58,6 +59,27 @@ class Wal(unittest.TestCase):
                 first, total, used = observe(1 << power)
                 self.assertLess(first, total)
                 self.assertEqual(used, 1)
+
+    def test_kill_sqlite_during_checkpoint(self):
+        self.assertEqual(exercise(4096, False), (7, 5))
+        self.assertEqual(exercise(4096, True), (5, 4))
+
+    def test_interrupted_checkpoint_requires_committed_first_page(self):
+        size = 4096
+        base, grown, _, _ = capture(size)
+        target = replay(base, grown)
+        partial = target[:size] + base[size:]
+        self.assertEqual(replay(partial, grown), target)
+        for log in (b"", grown[:32], grown[:-1], grown[:-1] + bytes([grown[-1] ^ 1])):
+            self.reject(packet(partial, log), b"wrong database page count")
+        # The same size in the header is insufficient. Match all of page 1.
+        altered = bytearray(partial)
+        altered[60] ^= 1
+        self.reject(packet(altered, grown), b"wrong database page count")
+        # A checksum-valid commit that lies about its final length must fail.
+        short = bytearray(grown)
+        struct.pack_into(">I", short, len(short) - (size + 24) + 4, len(target)//size - 1)
+        self.reject(packet(base, rechain(short, "<")), b"wrong database page count")
 
     def test_checksums_salts_and_byte_orders(self):
         base, grown, committed, _ = capture(4096)

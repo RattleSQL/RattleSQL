@@ -17,10 +17,11 @@ fn page_size(db: &[u8]) -> Check<usize> {
     if size < 512 || size & (size - 1) != 0 || db.len() % size != 0 {
         return Err("invalid base page size or length");
     }
-    if word(db, 24) == word(db, 92) && word(db, 28) as usize != db.len() / size {
-        return Err("wrong database page count");
-    }
     Ok(size)
+}
+
+fn length_matches(db: &[u8], size: usize) -> bool {
+    word(db, 24) != word(db, 92) || word(db, 28) as usize == db.len() / size
 }
 
 #[total]
@@ -34,7 +35,11 @@ fn complete(remaining: usize, page: usize) -> bool
 
 fn overlay(mut db: Vec<u8>, wal: &[u8]) -> Check<Vec<u8>> {
     let size = page_size(&db)?;
-    if wal.is_empty() { return Ok(db); }
+    let mut length_ok = length_matches(&db, size);
+    if wal.is_empty() {
+        if !length_ok { return Err("wrong database page count"); }
+        return Ok(db);
+    }
     if wal.len() < HEADER { return Err("short WAL header"); }
     let little = match word(wal, 0) {
         0x377f0682 => true,
@@ -73,10 +78,18 @@ fn overlay(mut db: Vec<u8>, wal: &[u8]) -> Check<Vec<u8>> {
             for &(n, offset) in &pending {
                 if n <= count { pages[n - 1] = offset; }
             }
+            // During checkpoint, page 1 can reach disk before the file
+            // grows or shrinks. Require its exact bytes in a committed
+            // view with that length. A pending frame is not sufficient.
+            let first = pages[0];
+            if !length_ok && first != 0 && count == word(&db, 28) as usize {
+                length_ok = wal[first..first + size] == db[..size];
+            }
             pending.clear();
         }
         at = end;
     }
+    if !length_ok { return Err("wrong database page count"); }
     db.resize(pages.len() * size, 0);
     for i in 0..pages.len() {
         let pos = pages[i];
@@ -84,6 +97,7 @@ fn overlay(mut db: Vec<u8>, wal: &[u8]) -> Check<Vec<u8>> {
         if pos != 0 { db[i * size..(i + 1) * size].copy_from_slice(&wal[pos..pos + size]); }
     }
     if page_size(&db)? != size { return Err("WAL changed page size"); }
+    if !length_matches(&db, size) { return Err("wrong database page count"); }
     Ok(db)
 }
 

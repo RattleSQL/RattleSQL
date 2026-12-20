@@ -14,10 +14,10 @@ disposable files until locking, atomicity, durability and recovery have independ
 The pathless [writer](writer/README.md) and [SQL recovery demo](docs/transactions.md#one-query-two-answers)
 share a parser. Only disposable tests can persist a transaction.
 
-**Next action.** Interrupt a SQLite checkpoint after individual page writes on a disposable copy.
-Cover growth and shrink. Compare SQLite recovery with `transactions/src/wal.rt` when page 1 and
-file length disagree. Keep the CLI and drivers' refusal of WAL mode and live sidecars.
-Run `make wal-demo wal-readers crash-verify`. Use the system SQLite library as in `transactions/reverse.py`.
+**Next action.** Exercise SQLite's rollback lock transitions in `transactions/test_existing.py`.
+Hold an older SQLite reader, move a second SQLite process from RESERVED to PENDING with a failed
+commit, then try a fresh reader and a Rattle writer. Check busy, release and retry with no partial output.
+Compare the final table, index and bytes. Run `make crash-test crash-verify`. Keep all live files private.
 
 Run `make test matrix dialect` for reads. [The 358 reads](docs/dialect.md) compare one closed
 snapshot with SQLite. For new matches run `make dialect-record` and review the named changes.
@@ -136,9 +136,9 @@ languages and the acceptance details are working proposals.
 - [ ] M13. Interoperability and concurrency.
   - [Offline WAL replay](docs/wal.md) matches SQLite backup and checkpoint at each captured frame
     boundary across eight page sizes. [Two readers](docs/wal.md#two-readers-one-file) hold different
-    commit boundaries through checkpoint and log reuse. Next cover interrupted checkpoints.
-    Keep mixed-engine lock tests isolated to independent processes.
-    Maintain a public map of compatibility, verified contracts and remaining assumptions by release.
+    commit boundaries through checkpoint and log reuse. [96 interrupted checkpoints](docs/wal.md#kill-the-checkpointer)
+    recovered identical files. Keep mixed-engine lock tests isolated to independent processes.
+    Maintain the [release comparison](docs/release.md#compatibility-with-main) and document remaining assumptions.
 
 - [ ] M14. Application transactions and driver stability.
   - Require recovery, locking, durability and mixed-engine evidence before any application writes.

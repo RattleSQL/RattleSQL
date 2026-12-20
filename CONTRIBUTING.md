@@ -17,8 +17,9 @@ The plan allows up to 600 lines of up to 120 characters each. No diary entries a
 ## Development loop
 
 Use Linux x86-64 with AVX2, Bash, Make, GNU coreutils, curl, tar and Python
-3.10+ with the standard SQLite module. Crash tests also need libsqlite3.so.0. Use a recent Git with SHA-256 repository
-support. The CLI has no Python or SQLite runtime dependency.
+3.10+ with the standard SQLite module. Crash tests also need libsqlite3.so.0
+with the unix VFS and its system call hooks. Use a recent Git with SHA-256 repository support.
+The CLI has no Python or SQLite runtime dependency.
 
 | Command | Purpose |
 | --- | --- |
@@ -44,6 +45,7 @@ support. The CLI has no Python or SQLite runtime dependency.
 | `make crash-counterexample` | Replay an omitted page and a premature journal deletion in the crash model |
 | `make crash-sql` | Stop [between table and index writes](docs/transactions.md#one-query-two-answers) |
 | `make wal-readers` | Hold [two snapshots](docs/wal.md#two-readers-one-file) across a checkpoint and reuse the log |
+| `make wal-checkpoint` | Kill SQLite at [96 page writes and resizes](docs/wal.md#kill-the-checkpointer) and compare both recoveries |
 | `make wal-demo` | Compare an [interrupted SQLite WAL](docs/wal.md) with RattleSQL’s offline replay |
 | `make crash-verify` | Repeat the crash suite with checked Rattle executables |
 | `make writer-fast-test` | Round-trip fresh images from SQL scripts and argument lists without proof checks |

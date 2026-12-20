@@ -26,7 +26,7 @@ def pause(event):
         raise RuntimeError('observer disconnected')
 """
 
-COMMITS = CONTROL + """
+GROW = CONTROL + """
 size = int(sys.argv[1])
 with open('source.db', 'xb'):
     pass
@@ -46,11 +46,16 @@ db.execute("UPDATE items SET rank=20, name='Titan' WHERE id=1")
 db.execute("INSERT INTO items VALUES(2,30,'Europa',?)", (bytes(range(256))*(size//128)+b'trailer',))
 db.commit()
 pause('grown')
+"""
+
+SHRINK = """
 db.execute('DELETE FROM items WHERE id=2')
 db.execute("UPDATE items SET rank=40, name='Rhea' WHERE id=1")
 db.commit()
 pause('shrunk')
 """
+
+COMMITS = GROW + SHRINK
 
 WRITER = COMMITS + """
 db.execute('PRAGMA cache_size=3')
