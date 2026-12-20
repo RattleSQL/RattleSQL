@@ -85,7 +85,9 @@ uses system Chromium when available, otherwise Playwright's installed
 Chromium. The engine build has no browser dependency.
 
 After the Pages workflow finishes, run `python3 tools/webcheck.py --live`
-to check the published site against the current recordings.
+to compare each tracked file in `site/` with the public response, then
+replay the demos. If a file differs, check the deployed commit and allow
+time for cached responses to expire.
 
 ## Follow a query
 

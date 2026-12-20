@@ -61,7 +61,8 @@
   Validate rows first. Keep streaming counts separate from collection and compare the two Node
   collection paths on identical outputs. Run `make bindings-bench`.
 - `webcheck.py` checks keyboard interaction, narrow screens and shareable replay URLs with Playwright.
-  Keep it optional. Test local files first and run with `--live` after the Pages deployment.
+  Keep it optional. Test local files first. After Pages deploys, run with `--live` to compare the
+  public bytes against tracked site files before replaying the demos. Never request untracked paths.
   Read expected balances from the recorded executions and check the address after each state change.
 - `context.py` is a fast, offline check. Keep it usable before toolchain setup. Test both positive and
   negative paths when changing guide discovery or plan compaction.

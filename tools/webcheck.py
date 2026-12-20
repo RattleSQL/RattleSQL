@@ -6,8 +6,10 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 import json
 from pathlib import Path
 import shutil
+import subprocess
 from threading import Thread
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, quote, urlsplit
+from urllib.request import urlopen
 
 from playwright.sync_api import sync_playwright
 
@@ -33,6 +35,20 @@ def serve(live):
         finally:
             server.shutdown()
             thread.join()
+
+
+def check_deployment(url):
+    """A previous Pages revision can pass the interaction checks after a copy change."""
+    files = subprocess.check_output(["git", "ls-files", "-z", "--", "."], cwd=SITE)
+    names = [name.decode() for name in files.split(b"\0") if name]
+    if "index.html" not in names:
+        raise ValueError("no tracked Pages home page")
+    for name in names:
+        endpoint = url if name == "index.html" else url + quote(name)
+        with urlopen(endpoint, timeout=15) as response:
+            if response.read() != (SITE / name).read_bytes():
+                raise ValueError(f"{endpoint} differs from site/{name}. Check the Pages deployment.")
+    print(f"{len(names)} published files match the checkout", flush=True)
 
 
 def visit(page, url, ready):
@@ -144,6 +160,8 @@ def main():
     parser.add_argument("--live", action="store_true", help="check rattlesql.dev after Pages deploys")
     args = parser.parse_args()
     with serve(args.live) as url, sync_playwright() as api:
+        if args.live:
+            check_deployment(url)
         browser = api.chromium.launch(executable_path=shutil.which("chromium"))
         for width in (1280, 830, 820, 390, 320):
             page = browser.new_page(viewport={"width": width, "height": 910})
