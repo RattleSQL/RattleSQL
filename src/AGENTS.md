@@ -21,6 +21,9 @@ Follow a query from `main.rt` through `sql.rt` into `tree.rt`. Use `token.rt` fo
 - [Index pages](index.rt) store entries on both levels. Emit interior records between children.
   Use `wire::index_payload` on both levels. Keep WITHOUT ROWID records in primary-key-first order
   for `--index`. Check [index cases](../tests/test_index.py) and all physical indexes with `make corpus`.
+- For covering seeks compare numeric storage classes before converting any integer bounds. Use both
+  interval endpoints across interior pages. Retain explicit index rejection and compare `NOT INDEXED`,
+  `INDEXED BY` and the automatic choice with `make indexes`. See [the planner limits](../docs/indexes.md).
 - Results stream on stdout. Use `output::send` to propagate write failures. Diagnostics and per-tree stats
   belong on stderr. A late error can follow rows. Check [the CLI contract](../docs/cli.md) when changing output.
   Use cell counts for COUNT(*) on rowid intervals. A non-key table filter must decode the predicate.

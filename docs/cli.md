@@ -76,7 +76,7 @@ ASCII case. Names allow double quotes, backticks and square brackets. Double
 an embedded quote or backtick. UTF-8 identifiers are supported.
 
 ```text
-SELECT ( * | count(*) | column [, column ...] ) FROM table [NOT INDEXED]
+SELECT ( * | count(*) | column [, column ...] ) FROM table [INDEXED BY name | NOT INDEXED]
   [WHERE key = n | WHERE key BETWEEN a AND b]
   [ORDER BY key [ASC | DESC]]
   [LIMIT nonnegative_integer] [;]
@@ -94,7 +94,10 @@ simple UNIQUE, NOT NULL, COLLATE and foreign key declarations. Only exact
 INTEGER primary keys alias the rowid. Inline `INTEGER PRIMARY KEY DESC`
 is an exception. Composite primary keys use separate fields.
 
-On main a WHERE key can also be a column declared exactly INTEGER.
+On main a WHERE key can also be a column declared exactly INTEGER or
+without a declared type. The [covering index path](indexes.md) can also
+order by that column with an optional rowid tie breaker. Use `INDEXED BY`
+to require a particular eligible index.
 A table scan decodes the predicate field even when it is omitted from the
 output. Use `NOT INDEXED` after the table name to request a table scan for
 these predicates. SQLite can store REAL, NULL, TEXT and BLOB values in an

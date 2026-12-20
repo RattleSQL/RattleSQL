@@ -90,6 +90,13 @@ SQLite. A lookup visited 3 table pages. A descending range returned 1,000 rows
 from 28 table pages. `count(*)` counted all one million leaf entries without
 decoding a single record body. [Full results and methodology](docs/measurements.md).
 
+### What if the table is never opened?
+
+On main, a [covering index](docs/indexes.md) returned 124 matches from
+**4 index pages**. A forced scan of the same 131,072 rows visited **2,987
+table pages**. `make indexes` checks both paths against SQLite and verifies
+which root the planner used.
+
 ### How much of a BLOB can a query skip?
 
 On main, `SELECT title` next to a 4 MiB BLOB needed **8,292 bytes** from
@@ -144,6 +151,7 @@ copy. It is experimental and unsuitable for production or hostile files.
 
 The SQL subset supports simple rowid tables, projections, `count(*)`, rowid
 equality and inclusive `BETWEEN` ranges, rowid ordering and nonnegative limits.
+Main also supports [numeric filters and covering indexes](docs/indexes.md).
 Names can use UTF-8, double quotes, backticks or square brackets. Rows stream
 to stdout, so check the exit status before using the output. See the
 [CLI guide](docs/cli.md) for snapshot preparation, supported schemas and JSON types.
@@ -160,6 +168,6 @@ first proposed bindings.
 [Contributing](CONTRIBUTING.md) | [CI](https://github.com/RattleSQL/RattleSQL/actions/workflows/reader.yml) | [SQLite file format](https://sqlite.org/fileformat2.html) | [MIT license](LICENSE)
 
 RattleSQL is an independent project. We reuse [Turso’s MIT-licensed
-integer decoder, overflow helper, identifier rule and three overflow test setups](third_party/turso/README.md).
+integer decoder, overflow helper, identifier rule and four test setups](third_party/turso/README.md).
 Rattle compiles the Rust decoder unchanged and checks [the overflow helper](wire/src/turso.rt)
 with its original function body.

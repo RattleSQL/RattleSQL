@@ -1,40 +1,95 @@
-// Unlike table separators, each interior index key is itself a record.
-// Emit it exactly once after its left subtree, then walk the rightmost child.
+// Index B-trees store actual records on both levels. Each interior
+// entry follows its left subtree, with one final child after the last key.
 use crate::Check;
 use crate::format::{be16, be32, varint};
-use crate::record::Row;
-use crate::tree::{Scan, cell_at, payload};
+use crate::record::{Row, index_position};
+use crate::tree::{Bounds, Scan, cell_at, payload};
+
+struct Page<'a> {
+    bytes: &'a [u8],
+    slots: usize,
+    cells: usize,
+    inner: bool,
+}
+
+impl<'a> Page<'a> {
+    fn parse(p: &'a [u8], n: u32) -> Check<Self> {
+        let start = wire::btree_start(n);
+        let inner = match p[start] {
+            2 => true,
+            10 => false,
+            _ => return Err("expected an index B-tree"),
+        };
+        let cells = be16(p, start + 3) as usize;
+        let slots = start + if inner { 12 } else { 8 };
+        if slots + 2 * cells > p.len() { return Err("truncated index cell pointers"); }
+        Ok(Page { bytes: p, slots, cells, inner })
+    }
+
+    fn child(&self, i: usize) -> Check<u32> {
+        if i == self.cells { return Ok(be32(self.bytes, self.slots - 4)); }
+        let cell = cell_at(self.bytes, self.slots, self.cells, i)?;
+        if cell.len() < 5 { return Err("short interior index cell"); }
+        Ok(be32(cell, 0))
+    }
+
+    fn entry(&self, i: usize) -> Check<(&[u8], usize)> {
+        let cell = cell_at(self.bytes, self.slots, self.cells, i)?;
+        let mut at = if self.inner { 4 } else { 0 };
+        let len = varint(cell, &mut at)? as usize;
+        Ok((&cell[at..], len))
+    }
+
+    // Find the first entry in or above the interval, or the first one
+    // strictly above. Both boundaries may split a group of duplicate keys.
+    fn boundary(&self, b: &Bounds, upper: bool, usable: usize) -> Check<usize> {
+        let mut lo = 0;
+        let mut hi = self.cells;
+        while lo < hi {
+            let mid = wire::midpoint(lo, hi);
+            let (cell, len) = self.entry(mid)?;
+            let local = wire::index_payload(usable, len);
+            if local > cell.len() { return Err("short index cell"); }
+            let pos = index_position(&cell[..local], len, b.low, b.high)?;
+            if pos < 0 || (upper && pos == 0) { lo = mid + 1; } else { hi = mid; }
+        }
+        Ok(lo)
+    }
+}
 
 pub fn visit<F: FnMut(Row) -> Check<()>>(
     scan: &mut Scan<'_>, n: u32, depth: usize, emit: &mut F,
 ) -> Check<()> {
     if depth > 32 { return Err("index too deep"); }
-    let page = scan.page(n)?;
-    let p = &page[..];
-    let start = wire::btree_start(n);
-    let inner = match p[start] {
-        2 => true,
-        10 => false,
-        _ => return Err("expected an index B-tree"),
-    };
-    let cells = be16(p, start + 3) as usize;
-    let slots = start + if inner { 12 } else { 8 };
-    if slots + 2 * cells > p.len() { return Err("truncated index cell pointers"); }
-    for i in 0..cells {
-        let cell = cell_at(p, slots, cells, i)?;
-        let mut at = 0;
-        if inner {
-            if cell.len() < 5 { return Err("short interior index cell"); }
-            visit(scan, be32(cell, 0), depth + 1, emit)?;
-            at = 4;
+    let buffer = scan.page(n)?;
+    let p = Page::parse(&buffer, n)?;
+    let b = scan.bounds;
+    let (first, stop) = if b.filter.is_some() {
+        let usable = scan.usable();
+        (p.boundary(b, false, usable)?, p.boundary(b, true, usable)?)
+    } else { (0, p.cells) };
+    if first > stop { return Err("inconsistent index interval"); }
+    // A page with k qualifying entries still has k+1 candidate children.
+    // In particular a missing separator can lead to a nonempty leaf.
+    for step in 0..=stop - first {
+        if scan.matched == b.limit { break; }
+        let child = if b.desc { stop - step } else { first + step };
+        if p.inner { visit(scan, p.child(child)?, depth + 1, emit)?; }
+        if step == stop - first || scan.matched == b.limit { break; }
+        if !b.count_only {
+            let slot = if b.desc { child - 1 } else { child };
+            let (cell, len) = p.entry(slot)?;
+            // The primary key is in the record itself. Never emit a synthetic rowid.
+            let row = payload(scan, cell, len, 0)?;
+            if b.filter.is_some() {
+                if row.fields.len() != 2 || crate::record::position(&row.fields[0], b.low, b.high) != 0 {
+                    return Err("index key outside search interval");
+                }
+            }
+            emit(row)?;
+            scan.decoded += 1;
         }
-        let len = varint(cell, &mut at)? as usize;
-        // An index has no standalone rowid. Its primary key is part of
-        // the record, and the physical output contains only those fields.
-        emit(payload(scan, &cell[at..], len, 0)?)?;
-        scan.decoded += 1;
         scan.matched += 1;
     }
-    if inner { visit(scan, be32(p, start + 8), depth + 1, emit)?; }
     Ok(())
 }

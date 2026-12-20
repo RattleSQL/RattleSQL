@@ -47,6 +47,9 @@ if __name__ == "__main__":
     start = lexer.index("const fn is_identifier_start(")
     end = lexer.index("\n}", start) + 2
     check(lexer[start:end] in (ROOT / "src/token.rt").read_text(), "is_identifier_start")
+    name = "indexed-by-multiple-rows"
+    indexed = upstream("sqlite/conformance/sqlite-sqltests/indexed_by.sqltest")
+    check(setup_sql(indexed, name) == (DEST / f"{name}.sql").read_text(), name)
     overflow = upstream(OVERFLOW)
     for case in CASES:
         check(setup_sql(overflow, case) == (DEST / f"{case}.sql").read_text(), case)

@@ -132,3 +132,24 @@ pub fn position(value: &Value, low: i64, high: i64) -> i8 {
         _ => 1,
     }
 }
+
+// A supported secondary key has two fields (value, rowid). A numeric
+// first field and both serial tags fit locally even if a text or blob key
+// in a neighboring cell spills. Probing must never claim an overflow page.
+pub fn index_position(local: &[u8], len: usize, low: i64, high: i64) -> Check<i8> {
+    let mut at = 0;
+    let header = varint(local, &mut at)? as usize;
+    if header > local.len() || header <= at { return Err("invalid index header"); }
+    let first = varint(&local[..header], &mut at)?;
+    let last = varint(&local[..header], &mut at)?;
+    if at != header || !(1..=6).contains(&last) && last != 8 && last != 9 {
+        return Err("expected a two-field rowid index");
+    }
+    let n = width(first)?;
+    if header > len || n > len - header || width(last)? != len - header - n {
+        return Err("invalid index entry width");
+    }
+    if first >= 12 { return Ok(1); } // TEXT and BLOB sort after all numbers.
+    if n > local.len() - header { return Err("short numeric index field"); }
+    Ok(position(&decode(first, &local[header..header + n])?, low, high))
+}

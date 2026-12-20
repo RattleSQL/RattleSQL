@@ -1,0 +1,66 @@
+"""Compare covering seeks with a forced RattleSQL table scan of the same file."""
+from contextlib import closing
+import json
+from pathlib import Path
+import sqlite3
+import subprocess
+import tempfile
+
+from matrix import BINARY
+
+ROWS = 131_072
+CASES = [
+    ("Hit", "category, id", "= 42"),
+    ("Miss", "category, id", "= 2048"),
+    ("Range", "category, id", "BETWEEN 17 AND 23"),
+    ("Count", "count(*)", "BETWEEN 17 AND 23"),
+]
+
+
+def fixture(path):
+    with closing(sqlite3.connect(path)) as db:
+        db.executescript(f"""
+            PRAGMA page_size=4096;
+            CREATE TABLE events(id INTEGER PRIMARY KEY, category INTEGER, payload BLOB);
+            WITH RECURSIVE n(i) AS (
+                VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i < {ROWS}
+            )
+            INSERT INTO events
+            SELECT i, CASE WHEN i%29 != 0 THEN (i*37)%1024 END, zeroblob(80) FROM n;
+            CREATE INDEX by_category ON events(category);
+        """)
+        return [(name, f"SELECT {cols} FROM events", f"WHERE category {condition}",
+                 sorted(db.execute(f"SELECT {cols} FROM events NOT INDEXED WHERE category {condition}")))
+                for name, cols, condition in CASES]
+
+
+def measure(path, sql, expected, root):
+    proc = subprocess.run([BINARY, path, "--stats", sql], text=True, capture_output=True,
+                          check=True, timeout=30)
+    actual = sorted(tuple(json.loads(line)) for line in proc.stdout.splitlines())
+    if actual != expected:
+        raise ValueError(f"result mismatch for {sql}")
+    schema, tree = proc.stderr.splitlines()
+    stats = {k: int(v) for k, v in (field.split("=") for field in tree.split())}
+    if not schema.startswith("root=1 ") or stats["root"] != root:
+        raise ValueError(f"unexpected access path for {sql}: {tree}")
+    return stats["pages_visited"], stats["records_decoded"]
+
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory() as temp:
+        path = Path(temp) / "events.db"
+        cases = fixture(path)
+        with closing(sqlite3.connect(path)) as db:
+            roots = dict(db.execute("SELECT name, rootpage FROM sqlite_schema"))
+        print(f"SQLite {sqlite3.sqlite_version} • {ROWS:,} rows • {path.stat().st_size:,} file bytes")
+        print("Operation    Matches   Scan pages  Index pages   Scan decodes  Index decodes")
+        for name, select, where, answer in cases:
+            scan = measure(path, f"{select} NOT INDEXED {where}", answer, roots["events"])
+            seek = measure(path, f"{select} INDEXED BY by_category {where}", answer, roots["by_category"])
+            auto = measure(path, f"{select} {where}", answer, roots["by_category"])
+            count = name == "Count"
+            if scan[1] != ROWS or seek[1] != (0 if count else len(answer)) or seek[0] >= scan[0] or auto != seek:
+                raise ValueError(f"{name} unexpected work: {scan}, {seek}, {auto}")
+            matches = answer[0][0] if count else len(answer)
+            print(f"{name:10} {matches:>9,} {scan[0]:>12,} {seek[0]:>12,} {scan[1]:>14,} {seek[1]:>14,}")

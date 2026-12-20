@@ -67,3 +67,7 @@ projection: build
 .PHONY: footprint
 footprint: build
 	python3 tools/footprint.py
+
+.PHONY: indexes
+indexes: build
+	python3 tools/indexes.py

@@ -1,0 +1,71 @@
+# Covering index reads
+
+On main, RattleSQL can answer some numeric predicates entirely from a
+secondary index. The indexed value and the rowid are stored together, so
+the reader does not have to fetch each matching table row. The v0.1.0
+binary predates this feature.
+
+```sh
+make corpus
+db=.local/corpus/Chinook_Sqlite.sqlite
+.local/rattlesql "$db" --stats \
+  'SELECT TrackId, AlbumId FROM Track WHERE AlbumId BETWEEN 10 AND 12 ORDER BY AlbumId DESC, TrackId DESC LIMIT 4'
+```
+
+The four answers start at `[122,12]` and end at `[119,12]`. With the pinned
+Chinook file, the reader visits three schema pages and two pages rooted at
+the AlbumId index. Inspect its physical entries with
+`--index IFK_TrackAlbumId`.
+
+## How much work does it save?
+
+Run `make indexes` or use `make proof` and
+`RATTLESQL_BIN=bazel-bin/rattlesql python3 tools/indexes.py`.
+[The experiment](../tools/indexes.py) uses SQLite to create 131,072 rows on
+4 KiB pages. Each has an integer id, a category and an 80-byte BLOB.
+Categories repeat across the table. Every 29th category is NULL.
+The complete database including the index occupies 13,635,584 bytes with
+SQLite 3.53.1. All three RattleSQL paths produce the same multiset as SQLite.
+
+| Predicate on category | Matches | Forced scan pages | Index pages | Full records decoded by index |
+| --- | ---: | ---: | ---: | ---: |
+| `= 42` | 124 | 2,987 | 4 | 124 |
+| `= 2048` | 0 | 2,987 | 3 | 0 |
+| `BETWEEN 17 AND 23` | 866 | 2,987 | 5 | 866 |
+| Count that range | 866 | 2,987 | 5 | 0 |
+
+The checked reader's automatic choice and `INDEXED BY by_category` must
+match in both root and counters. The `NOT INDEXED` control decodes 131,072
+records to evaluate the predicate. Counters exclude the schema. A probe
+can examine a leading key without materializing a complete record. Leaf
+and interior entries count once each. Page visits are logical work.
+They cannot predict cold-disk latency.
+
+## When the planner can choose this path
+
+* One column declared INTEGER or without a declared type, one signed
+  integer equality or inclusive range and an explicit single-column
+  ascending index. No partial predicate, expressions or extra columns.
+  The grammar accepts an explicit BINARY collation or the inherited
+  collation. Collations apply to text. Only numbers can match these
+  integer bounds. NULLs precede numeric values. TEXT and BLOB follow them.
+* Project only the indexed key, rowid or its aliases, or ask for
+  `count(*)`. Other projections can use a table scan. An unsupported
+  explicit `INDEXED BY` fails. No automatic indexes or secondary table
+  lookups. The choice is rule-based, with no cost estimate.
+* For ranges use `ORDER BY key, rowid` or both terms DESC. Reverse
+  traversal reverses ties too. With `WHERE key = n`, ordering by the fixed
+  key alone keeps forward rowid order, matching the SQLite plan tested
+  here. Specify the rowid direction to guarantee the tie order. Results
+  without an ORDER BY have no guaranteed order.
+* [The search](../src/index.rt) finds two boundaries per visited page.
+  An interior page with k entries in range has k+1 candidate child
+  subtrees, even when k is zero. A binary search probe needs only a local
+  prefix for a numeric key. Skipping an oversized nonnumeric key avoids
+  traversing its chain twice.
+
+[Regression cases](../tests/test_index.py) include both signed limits,
+integers beyond exact binary64 range, fractional values, repeated keys
+across separators, a [Turso setup](../third_party/turso/README.md) and
+rejections for wrong-table or inapplicable indexes. [Physical index scans](corpus.md)
+exercise other index layouts without enabling them in the SQL planner.

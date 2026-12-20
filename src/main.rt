@@ -77,10 +77,11 @@ Use a trusted, closed, UTF-8 snapshot in rollback journal mode.
   rattlesql FILE --index NAME       Read a physical index or WITHOUT ROWID table
   rattlesql FILE [--stats] 'SELECT ...'
 
-SELECT * | count(*) | columns FROM table [NOT INDEXED]
+SELECT * | count(*) | columns FROM table [INDEXED BY name | NOT INDEXED]
   [WHERE key = n | key BETWEEN a AND b] [ORDER BY key [ASC | DESC]] [LIMIT n]
 Order by rowid, oid, _rowid_ or an INTEGER PRIMARY KEY alias.
-WHERE also supports ordinary INTEGER columns. Results are JSON Lines.
+WHERE also accepts INTEGER and untyped columns. A covering index can order by
+the filtered key with an optional rowid tie breaker. Results are JSON Lines.
 --stats writes a separate line per tree to stderr. No locking or recovery.
 Check the exit code before using results. An error can follow partial output."));
     }

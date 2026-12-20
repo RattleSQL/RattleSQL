@@ -9,6 +9,8 @@
   `scale.py` measures a separate million-row workload. `footprint.py` uses `peak.c` to measure only
   the native CLI's peak RSS. All honor `RATTLESQL_BIN`. Keep the 512-byte and 4 KiB fixtures distinct.
   Change expected counts only after explaining the difference in [measurements](../docs/measurements.md).
+- `indexes.py` must verify both roots and results. Specify a tie breaker when testing order.
+  Keep [the access path comparison](../docs/indexes.md) current with changes to the fixture or planner.
 - `corpus.py` compares pinned public inputs and generated edge cases. Keep downloads optional,
   check cached files too, and update [the corpus](../docs/corpus.md) with any fixture or oracle change.
 - `mutation.py` requires a successful baseline and a failure on the intended proof clause.

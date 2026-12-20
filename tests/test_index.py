@@ -3,7 +3,7 @@ from contextlib import closing
 import json
 import sqlite3
 
-from support import DatabaseCase, PAGE_SIZES
+from support import DatabaseCase, PAGE_SIZES, ROOT
 
 
 class IndexTests(DatabaseCase):
@@ -81,3 +81,51 @@ class NumericFilterTests(DatabaseCase):
                 for projection in ("memo", "k,id", "count(*)"):
                     self.compare(f"SELECT {projection} FROM t NOT INDEXED WHERE k {condition} ORDER BY rowid")
                 self.compare(f"SELECT id FROM t WHERE k {condition} ORDER BY id DESC LIMIT 2")
+                self.compare(f"SELECT id, k FROM t INDEXED BY by_k WHERE k {condition} ORDER BY k")
+                self.compare(f"SELECT count(*) FROM t INDEXED BY by_k WHERE k {condition}")
+
+    def test_turso_multiple_rows(self):
+        setup = ROOT / "third_party/turso/indexed-by-multiple-rows.sql"
+        self.create(setup.read_text(), 512)
+        self.compare("SELECT rowid, a FROM t14 INDEXED BY i14 WHERE a=1 ORDER BY a")
+        self.compare("SELECT a, rowid FROM t14 NOT INDEXED WHERE a=1")
+        self.compare("SELECT count(*) FROM t14 WHERE a=1")
+
+    def test_duplicate_separator_keys_and_direction(self):
+        ids = [-(2**63), *range(-4500, 4500), 2**63-1]
+        self.create('CREATE TABLE t(id INTEGER PRIMARY KEY, category INTEGER, label TEXT);'
+                    'CREATE INDEX "by category" ON t(category ASC)', 512,
+                    [(i, None if i % 13 == 0 else i % 31, "other") for i in ids])
+        self.assertEqual(self.file.read_bytes()[1024], 2)
+        for condition in ("=0", "=14", "=30", "=-1", "=42", "BETWEEN 13 AND 17", "BETWEEN 6 AND 5"):
+            with self.subTest(condition=condition):
+                base = f'SELECT id, category, _rowid_ FROM t INDEXED BY "by category" WHERE category {condition}'
+                for direction in ("ASC", "DESC"):
+                    self.compare(f"{base} ORDER BY category {direction}")
+                    self.compare(f"{base} ORDER BY category {direction} LIMIT 11")
+                    self.compare(f"{base} ORDER BY category {direction}, id {direction} LIMIT 9")
+                self.compare(f"SELECT count(*) FROM t WHERE category {condition}")
+        self.compare("SELECT id FROM t WHERE category BETWEEN 5 AND 11 ORDER BY category DESC LIMIT 0")
+        self.compare("SELECT id FROM t WHERE category=7 ORDER BY category ASC, id DESC LIMIT 12")
+        self.cli("SELECT id FROM t WHERE category BETWEEN 1 AND 7 ORDER BY category, id DESC", error=True)
+        self.compare("SELECT label FROM t WHERE category = 17 ORDER BY rowid LIMIT 10")
+        self.compare("SELECT count(*) FROM t WHERE category=1 LIMIT 0")
+        self.compare("SELECT count(*) FROM t WHERE category=1 LIMIT 1")
+
+    def test_reject_inapplicable_forced_paths(self):
+        self.create('''CREATE TABLE t(a INTEGER, b TEXT);
+                       CREATE TABLE u(a INTEGER);
+                       CREATE INDEX other ON u(a);
+                       CREATE INDEX partial ON t(a) WHERE a > 5;
+                       CREATE INDEX composite ON t(a,b);
+                       CREATE INDEX reversed ON t(a DESC);
+                       CREATE INDEX by_name ON t(b);
+                       CREATE INDEX expression ON t(a + 1);
+                       CREATE INDEX by_a ON t(a);
+                       INSERT INTO t VALUES(1, 'x');''')
+        for idx in ("absent", "other", "partial", "composite", "reversed", "by_name", "expression"):
+            self.cli(f"SELECT a FROM t INDEXED BY {idx} WHERE a=1", error=True)
+        self.cli("SELECT b FROM t INDEXED BY by_a WHERE a=1", error=True)
+        self.cli("SELECT a FROM t INDEXED BY by_a WHERE rowid=1", error=True)
+        self.cli("SELECT a FROM t NOT INDEXED WHERE a=1 ORDER BY a", error=True)
+        self.compare("SELECT rowid, a FROM t WHERE a=1 ORDER BY a")

@@ -19,9 +19,20 @@ fn resolve(cols: &[Column], name: &str) -> Check<usize> {
     Err("unknown column")
 }
 
-fn row_key(t: &mut Tokens<'_>, cols: &[Column]) -> Check<()> {
-    if resolve(cols, &t.name()?)? != cols.len() { return Err("expected a rowid or INTEGER PRIMARY KEY"); }
-    Ok(())
+fn candidate(schema: &[Row], table: &str, key: &str, forced: &Option<String>) -> Option<u32> {
+    for row in schema {
+        if let [Value::Text(kind), Value::Text(index), Value::Text(owner),
+                Value::Integer(root), Value::Text(ddl)] = &row.fields[..] {
+            if kind != "index" || !owner.eq_ignore_ascii_case(table) { continue; }
+            if let Some(requested) = forced {
+                if !requested.eq_ignore_ascii_case(index) { continue; }
+            }
+            if *root > 0 && *root <= 4294967295 {
+                if let Ok(true) = crate::schema::covering(ddl, key) { return Some(*root as u32); }
+            }
+        }
+    }
+    None
 }
 
 fn integer(t: &mut Tokens<'_>) -> Check<i64> {
@@ -60,9 +71,16 @@ pub fn parse(schema: &[Row], query: &str) -> Check<Plan> {
     }
     t.expect("from")?;
     let name = t.name()?;
-    let (root, ddl) = crate::find_table(schema, &name)?;
+    let (mut root, ddl) = crate::find_table(schema, &name)?;
     let cols = columns(ddl)?;
-    if t.eat("not") { t.expect("indexed")?; }
+    let no_index = t.eat("not");
+    let mut forced = None;
+    if no_index {
+        t.expect("indexed")?;
+    } else if t.eat("indexed") {
+        t.expect("by")?;
+        forced = Some(t.name()?);
+    }
     let mut slots = Vec::new();
     let mut real = Vec::new();
     for i in 0..cols.len() {
@@ -80,10 +98,11 @@ pub fn parse(schema: &[Row], query: &str) -> Check<Plan> {
             if slot < cols.len() { bounds.selected[slot] = true; }
         }
     }
+    let mut equality = false;
     if t.eat("where") {
         let key = resolve(&cols, &t.name()?)?;
         if key != cols.len() {
-            if !cols[key].integer { return Err("expected a rowid or INTEGER column"); }
+            if !cols[key].filterable { return Err("expected a rowid or INTEGER column"); }
             bounds.filter = Some(key);
             if !all { bounds.selected[key] = true; }
         }
@@ -93,15 +112,30 @@ pub fn parse(schema: &[Row], query: &str) -> Check<Plan> {
             bounds.high = integer(&mut t)?;
         } else {
             t.expect("=")?;
+            equality = true;
             bounds.low = integer(&mut t)?;
             bounds.high = bounds.low;
         }
     }
+    let mut order = None;
     if t.eat("order") {
         t.expect("by")?;
-        row_key(&mut t, &cols)?;
+        order = Some(resolve(&cols, &t.name()?)?);
         bounds.desc = t.eat("desc");
         if !bounds.desc { t.eat("asc"); }
+        if t.eat(",") {
+            if order != bounds.filter || resolve(&cols, &t.name()?)? != cols.len() {
+                return Err("expected the rowid as the index tie breaker");
+            }
+            let reverse = t.eat("desc");
+            if !reverse { t.eat("asc"); }
+            if !equality && reverse != bounds.desc { return Err("mixed index directions are unsupported"); }
+            bounds.desc = reverse;
+        } else if equality && order == bounds.filter {
+            // SQLite drops ORDER BY k when WHERE k = n fixes the only
+            // ordering term. Walk rest-of-key rowids forward in this case.
+            bounds.desc = false;
+        }
     }
     if t.eat("limit") {
         let n = t.next()?.parse::<i64>().map_err(|_| "expected a nonnegative limit")?;
@@ -109,6 +143,32 @@ pub fn parse(schema: &[Row], query: &str) -> Check<Plan> {
         if !count || n == 0 { bounds.limit = n as usize; }
     }
     t.end()?;
+
+    // A covering index contains the filtered field followed by the true
+    // rowid. Re-map projections only when every output slot is available.
+    if let Some(key) = bounds.filter {
+        let mut covered = !no_index && (order.is_none() || order == Some(key)
+                                        || (equality && order == Some(cols.len())));
+        for &slot in &slots {
+            if slot != key && slot != cols.len() { covered = false; }
+        }
+        if covered {
+            if let Some(index) = candidate(schema, &name, &cols[key].name, &forced) {
+                root = index;
+                bounds.index = true;
+                bounds.filter = Some(0);
+                bounds.selected.clear();
+                for slot in &mut slots { *slot = if *slot == key { 0 } else { 1 }; }
+                real = vec![false, false];
+            }
+        }
+    }
+    if !bounds.index {
+        if forced.is_some() { return Err("requested index cannot cover this query"); }
+        if let Some(column) = order {
+            if column != cols.len() { return Err("ORDER BY requires rowid or a covering index"); }
+        }
+    }
     Ok(Plan { root, bounds, slots, real })
 }
 

@@ -30,13 +30,15 @@ pub struct Scan<'a> {
     // allocates no space for distant groups it never reaches.
     seen: BTreeMap<u32, u64>,
     visited: usize,
-    bounds: &'a Bounds,
+    pub bounds: &'a Bounds,
     pub matched: usize,
     pub decoded: usize,
     previous: Option<i64>,
 }
 
 impl Scan<'_> {
+    pub fn usable(&self) -> usize { self.db.header.usable }
+
     fn mark(&mut self, n: u32) -> Check<()> {
         let group = n / 64;
         let bit = 1u64 << (n % 64);
