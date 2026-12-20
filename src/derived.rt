@@ -10,6 +10,7 @@ use crate::token::Tokens;
 
 pub struct Outer {
     pub names: Vec<String>,
+    pub grouped: Option<Plan>,
     pub count: bool,
     pub filter: Option<(usize, Test)>,
     pub skip: usize,
@@ -80,19 +81,42 @@ impl Outer {
         Ok(())
     }
 
+    // Retain only referenced inner cells. Keep positions aligned with
+    // the named result schema even for fields omitted from the outer row.
+    pub fn group_input<'a>(plan: &Plan, row: &[Cell<'a>]) -> Check<Vec<Cell<'a>>> {
+        let groups = plan.groups.as_ref().ok_or("missing group plan")?;
+        if plan.bounds.selected.len() != row.len() { return Err("unexpected subquery width"); }
+        let mut fields = Vec::new();
+        for (i, value) in row.iter().enumerate() {
+            fields.push(if plan.bounds.selected[i] { borrowed(value) } else { Cell::Null });
+        }
+        if !groups.computed.is_empty() {
+            // Reserve the same unused rowid slot as a physical group.
+            fields.push(Cell::Null);
+            for (i, op) in &groups.computed {
+                fields.push(op.cell(row.get(*i).ok_or("missing subquery key")?)?);
+            }
+        }
+        Ok(fields)
+    }
+
     pub fn project<'a>(&self, row: &[Cell<'a>], scratch: &'a mut Vec<(usize, Value)>) -> Check<Vec<Cell<'a>>> {
         let mut fields = Vec::new();
         for &i in &self.slots {
-            fields.push(match row.get(i).ok_or("missing subquery output")? {
-                Cell::Integer(n) => Cell::Integer(*n),
-                Cell::Real(x) => Cell::Real(*x),
-                Cell::Text(s) => Cell::Text(*s),
-                Cell::Blob(b) => Cell::Blob(*b),
-                Cell::Null => Cell::Null,
-            });
+            fields.push(borrowed(row.get(i).ok_or("missing subquery output")?));
         }
         crate::function::apply(&self.calculations, &mut fields, scratch)?;
         Ok(fields)
+    }
+}
+
+fn borrowed<'a>(cell: &Cell<'a>) -> Cell<'a> {
+    match cell {
+        Cell::Integer(n) => Cell::Integer(*n),
+        Cell::Real(x) => Cell::Real(*x),
+        Cell::Text(s) => Cell::Text(*s),
+        Cell::Blob(b) => Cell::Blob(*b),
+        Cell::Null => Cell::Null,
     }
 }
 
@@ -131,13 +155,17 @@ fn outputs(t: &mut Tokens<'_>) -> Check<(Vec<(Item, Option<Calculation>)>, bool)
     Ok((items, distinct))
 }
 
-fn bind(items: Vec<(Item, Option<Calculation>)>, source: &Option<String>, inner: &[String]) -> Check<Outer> {
+fn validate(inner: &[String]) -> Check<()> {
     if inner.len() > 64 { return Err("at most 64 subquery columns"); }
     for i in 0..inner.len() {
         for name in &inner[..i] {
             if name.eq_ignore_ascii_case(&inner[i]) { return Err("duplicate subquery column"); }
         }
     }
+    Ok(())
+}
+
+fn bind(items: Vec<(Item, Option<Calculation>)>, source: &Option<String>, inner: &[String]) -> Check<Outer> {
     let mut slots = Vec::new();
     let mut names = Vec::new();
     let mut calculations = Vec::new();
@@ -175,7 +203,7 @@ fn bind(items: Vec<(Item, Option<Calculation>)>, source: &Option<String>, inner:
         }
         if names.len() > 64 { return Err("at most 64 outer columns"); }
     }
-    Ok(Outer { names, slots, count, calculations, filter: None, skip: 0, take: usize::MAX,
+    Ok(Outer { names, slots, count, calculations, grouped: None, filter: None, skip: 0, take: usize::MAX,
                keys: Vec::new(), unique: Vec::new() })
 }
 
@@ -226,7 +254,8 @@ pub fn prepare(schema: &[Row], query: &str, params: &[Cell<'_>]) -> Prepared<(Pl
     let mut types = Vec::new();
     let mut plan = sql::parse(schema, sql, prefix, Some(&mut types))?;
     let names = &plan.column_names;
-    let mut outer = bind(items, &source, names)?;
+    validate(names)?;
+    let mut filter = None;
     let mut next = inner_params;
     let booleans = !names.iter().any(|s| sql::boolean_name(s));
     if t.eat("where") {
@@ -239,9 +268,22 @@ pub fn prepare(schema: &[Row], query: &str, params: &[Cell<'_>]) -> Prepared<(Pl
         }
         let slot = names.iter().position(|s| s.eq_ignore_ascii_case(&column)).ok_or("unknown subquery column")?;
         let domain = types.get(slot).ok_or("missing subquery comparison type")?;
-        let booleans = booleans && !outer.names.iter().any(|s| sql::boolean_name(s));
-        outer.filter = Some((slot, sql::condition(&mut t, domain, params, &mut next, booleans)?));
+        let booleans = booleans && !items.iter().any(|(item, _)| match &item.label {
+            Some(s) => sql::boolean_name(s),
+            None => false,
+        });
+        filter = Some((slot, sql::condition(&mut t, domain, params, &mut next, booleans)?));
     }
+    let mut probe = Tokens { rest: t.rest };
+    if probe.eat("group") {
+        let grouped = sql::group_result(t, items, distinct, source, names, &types, params, next)?;
+        let take = grouped.groups.as_ref().ok_or("missing grouping")?.order.take;
+        let outer = Outer { names: Vec::new(), slots: Vec::new(), count: false, grouped: Some(grouped),
+                            calculations: Vec::new(), filter, skip: 0, take, keys: Vec::new(), unique: Vec::new() };
+        return Ok((plan, Some(outer)));
+    }
+    let mut outer = bind(items, &source, names)?;
+    outer.filter = filter;
     outer.ordering(&mut t, &source, names, &types, distinct)?;
     let mut page = Bounds::all();
     page.count_only = outer.count;

@@ -79,6 +79,7 @@ struct Label {
 // A join stores both source records in declaration order. An INTEGER
 // PRIMARY KEY is restored into its declared slot before evaluating WHERE.
 struct Scope {
+    result: bool, // subquery results expose only named columns
     left: String,
     right: Option<(String, usize)>,
     merged: Option<usize>,
@@ -98,7 +99,11 @@ impl Scope {
     }
 
     fn slot(&self, table: &Table, owner: &Option<String>, name: &str) -> Check<usize> {
-        let Some((right, split)) = &self.right else { return resolve(table, name); };
+        let Some((right, split)) = &self.right else {
+            let slot = resolve(table, name)?;
+            if self.result && slot == table.cols.len() { return Err("no hidden rowid on a subquery"); }
+            return Ok(slot);
+        };
         let mut found = None;
         for i in 0..table.cols.len() {
             if let Some(qualifier) = owner {
@@ -128,6 +133,7 @@ impl Scope {
 
 fn validate_owner(field: &Reference, visible: &Scope) -> Check<()> {
     if let Some(name) = &field.owner {
+        if visible.result && visible.left.is_empty() { return Err("unnamed subquery"); }
         if name.eq_ignore_ascii_case(&visible.left) { return Ok(()); }
         if let Some((right, _)) = &visible.right {
             if name.eq_ignore_ascii_case(right) { return Ok(()); }
@@ -1183,7 +1189,7 @@ fn exists_query(t: &mut Tokens<'_>, schema: &[Row], outer: &Table, visible: &Sco
     if source.eq_ignore_ascii_case(&visible.left) {
         return Err(PrepareError::Sql("EXISTS needs distinct source names"));
     }
-    let scope = Scope { left: source, right: None, merged: None, booleans: visible.booleans, labels: Vec::new() };
+    let scope = Scope { result: false, left: source, right: None, merged: None, booleans: visible.booleans, labels: Vec::new() };
     // Resolve the output, but never load it just to check for a row.
     if let Some(field) = projection {
         validate_owner(&field, &scope)?;
@@ -1240,7 +1246,7 @@ fn membership_query(t: &mut Tokens<'_>, schema: &[Row], outer: &Table, visible: 
     let table = columns(ddl)?;
     if table.leading.is_some() { return Err(PrepareError::Sql("expected rowid table in IN subquery")); }
     let source = match alias(t, true)? { Some(a) => a, None => name };
-    let scope = Scope { left: source, right: None, merged: None, booleans: visible.booleans, labels: Vec::new() };
+    let scope = Scope { result: false, left: source, right: None, merged: None, booleans: visible.booleans, labels: Vec::new() };
     let slot = integer_key(output, &table, &scope)?;
     let width = table.cols.len();
     let mut bounds = Bounds::all();
@@ -1363,7 +1369,6 @@ pub fn parse(schema: &[Row], query: &str, params: &[Cell<'_>], derived: Option<&
         }
     }
     let mut projected = Vec::new();
-    let mut column_names = Vec::new();
     loop {
         let start = t.rest.trim_start();
         let parens = t.eat("(");
@@ -1400,14 +1405,54 @@ pub fn parse(schema: &[Row], query: &str, params: &[Cell<'_>], derived: Option<&
         name = t.name()?;
     }
     let left = match alias(&mut t, true)? { Some(a) => a, None => name.to_string() };
-    let (mut root, ddl) = crate::find_table(schema, &name)?;
-    let mut table = columns(ddl)?;
+    let (root, ddl) = crate::find_table(schema, &name)?;
+    let input = Input { root, name, left, table: columns(ddl)?, result: false };
+    bind_select(schema, t, projected, distinct, params, next, derived, input)
+}
+
+type Projection = (Item, Option<bool>, Option<Calculation>, Option<(String, Option<bool>, Item)>);
+
+struct Input {
+    root: u32,
+    name: String,
+    left: String,
+    table: Table,
+    result: bool,
+}
+
+// Outer grouping uses the same resolver, key layout and limits as a table
+// GROUP BY. Each source column is one already projected, typed result cell.
+// There is no physical rowid, DDL, secondary index or pager for this input.
+pub fn group_result(t: Tokens<'_>, items: Vec<(Item, Option<Calculation>)>, distinct: bool,
+                    source: Option<String>, names: &[String], domains: &[Domain],
+                    params: &[Cell<'_>], next: usize) -> Prepared<Plan> {
+    let mut cols = Vec::new();
+    for (i, name) in names.iter().enumerate() {
+        let d = domains.get(i).ok_or("missing subquery domain")?;
+        cols.push(crate::schema::Column {
+            name: name.to_string(), stored: i, binary: d.binary, byte_equality: d.bytes,
+            filterable: d.numeric, real: false, integer: false, text: false, alias: false,
+        });
+    }
+    let left = match source { Some(alias) => alias, None => String::new() };
+    let input = Input { root: 0, name: String::new(), left, table: Table { cols, leading: None }, result: true };
+    let mut projected = Vec::new();
+    for (item, calc) in items { projected.push((item, None, calc, None)); }
+    let plan = bind_select(&[], t, projected, distinct, params, next, None, input)?;
+    if plan.groups.is_none() { return Err(PrepareError::Sql("expected grouped subquery")); }
+    Ok(plan)
+}
+
+fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, distinct: bool,
+               params: &[Cell<'_>], mut next: usize, derived: Option<&mut Vec<Domain>>, input: Input) -> Prepared<Plan> {
+    let Input { mut root, name, left, mut table, result } = input;
+    let mut column_names = Vec::new();
     let booleans = !projected.iter().any(|(item, _, _, _)| match &item.label {
         Some(name) => boolean_name(name),
         None => false,
     });
-    let mut scope = Scope { left, right: None, merged: None, booleans, labels: Vec::new() };
-    let join = joined(&mut t, schema, &mut table, &mut scope, params, &mut next)?;
+    let mut scope = Scope { result, left, right: None, merged: None, booleans, labels: Vec::new() };
+    let join = if result { None } else { joined(&mut t, schema, &mut table, &mut scope, params, &mut next)? };
     let visible = &scope;
     let cols = &table.cols;
     let hint = index_hint(&mut t)?;

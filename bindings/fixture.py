@@ -129,6 +129,25 @@ def parameter_cases(path):
                       ("WITH q AS (SELECT s=? AS flag,count(*) AS n FROM sample GROUP BY flag) "
                        "SELECT flag,n FROM q WHERE n>=? ORDER BY n,flag", ["7",1]),
                       ("SELECT count(*) FROM sample GROUP BY raw=? ORDER BY raw=?", ["a\0b"]*2),
+                      ("SELECT flag,count(1) AS n FROM (SELECT raw=? AS flag FROM sample) "
+                       "GROUP BY flag ORDER BY count(1),flag", [b"7"]),
+                      ("WITH q AS (SELECT raw=? AS flag FROM sample WHERE id>?) "
+                       "SELECT flag,count(*) FROM q GROUP BY 1 ORDER BY flag", ["a\0b", -1]),
+                      ("SELECT raw,count(*) AS n FROM (SELECT raw,id FROM sample ORDER BY id LIMIT ? OFFSET ?) q "
+                       "WHERE id>=? GROUP BY q.raw HAVING count(*)>? ORDER BY n DESC,raw LIMIT ? OFFSET ?",
+                       [16, 1, 2, 0, 7, 2]),
+                      ("SELECT count(*) FROM (SELECT label FROM names WHERE id>?) GROUP BY label", [99]),
+                      ("SELECT n,count(*) FROM (SELECT raw,count(*) AS n FROM sample GROUP BY raw) "
+                       "GROUP BY n HAVING count(*)>=? ORDER BY 1", [1]),
+                      ("SELECT length(value) AS size,count(*) AS n FROM (SELECT value FROM keyed WHERE k>=?) q "
+                       "GROUP BY size ORDER BY 1", [2]),
+                      ("SELECT count(*) AS n FROM (SELECT label FROM names ORDER BY id LIMIT ?) "
+                       "GROUP BY label ORDER BY label", [10]),
+                      ("SELECT count(DISTINCT id),total(id),avg(id),min(label) FROM (SELECT * FROM names "
+                       "WHERE id>?) GROUP BY length(label) ORDER BY length(label)", [0]),
+                      ("WITH q AS (SELECT n,raw FROM sample WHERE id<?) SELECT raw,round(avg(n)) AS m "
+                       "FROM q GROUP BY raw ORDER BY m,raw", [10]),
+                      ("SELECT x,count(*) AS n FROM (SELECT ? AS x) GROUP BY x ORDER BY x", [b"\x00\xff"]),
                       ("SELECT n,raw<>? FROM sample INDEXED BY bytes WHERE raw=?", [b"7","7"]),
                       ("SELECT count(*) FROM sample GROUP BY length(b) ORDER BY length(b) LIMIT ?", [8]),
                       ("SELECT n AS [Track.Id], raw FROM sample WHERE [track.id]>? ORDER BY [Track.Id]", [1]),
@@ -286,6 +305,11 @@ DATA_ERRORS = [
 
 
 REJECTED = [
+    ("SELECT count(*) FROM (SELECT id FROM names WHERE id>?) GROUP BY rowid", [1]),
+    ("SELECT id FROM (SELECT * FROM names) q GROUP BY id ORDER BY names.id LIMIT ?", [1]),
+    ("SELECT count(*) FROM (SELECT insensitive FROM sample WHERE id>?) GROUP BY insensitive", [0]),
+    ("SELECT label,count(*) FROM (SELECT * FROM names) GROUP BY id LIMIT ?", [2]),
+    ("SELECT label FROM (SELECT * FROM names) GROUP BY label HAVING count(*)>?", ["1"]),
     ("SELECT label=? FROM names", [7]),
     ("SELECT insensitive=? FROM sample", ["A"]),
     ("SELECT count(*) FROM sample GROUP BY trimmed=?", ["A"]),

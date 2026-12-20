@@ -380,6 +380,52 @@ class JoinTests(DatabaseCase):
         self.compare("SELECT * FROM (SELECT a.id AS i,b.id AS j FROM t a CROSS JOIN t b) q "
                      "WHERE q.i=1 LIMIT 2 OFFSET 1")
 
+    def test_outer_grouping(self):
+        self.compare("SELECT flag,count(1) AS n FROM (SELECT name='one' AS flag FROM b) "
+                     "GROUP BY flag ORDER BY count(1),flag",
+                     "WITH q AS (SELECT name='one' AS flag FROM b) SELECT flag,count(*) FROM q GROUP BY flag ORDER BY 1",
+                     "SELECT k AS category,count(*) AS n FROM (SELECT k FROM b) "
+                     "GROUP BY category ORDER BY n DESC,1",
+                     "SELECT count(1) FROM (SELECT * FROM b) q GROUP BY q.k ORDER BY q.k",
+                     "SELECT count(*) FROM (SELECT k FROM b WHERE id=0) q GROUP BY k",
+                     "SELECT DISTINCT count(*) FROM (SELECT * FROM b) q GROUP BY q.k ORDER BY 1",
+                     "SELECT k,count(id),sum(id),avg(id),max(name) FROM (SELECT * FROM b) q "
+                     "GROUP BY k HAVING count(*)>0 AND sum(id)>=2 ORDER BY count(*) DESC,k",
+                     "SELECT title,count(*) FROM (SELECT title FROM a ORDER BY id LIMIT 4 OFFSET 1) q "
+                     "WHERE title IS NOT NULL GROUP BY q.title ORDER BY title DESC LIMIT 2 OFFSET 1",
+                     "WITH q AS (SELECT k,count(*) AS n FROM b GROUP BY k ORDER BY k DESC LIMIT 5) "
+                     "SELECT n,count(*),total(n) FROM q GROUP BY n ORDER BY n",
+                     "SELECT length(name),count(*) FROM (SELECT name FROM b) q GROUP BY 1 ORDER BY 1",
+                     "SELECT n,count(*) FROM (SELECT 1 AS n WHERE 0) GROUP BY n",
+                     "SELECT q.num,min(title),max(num) FROM (SELECT * FROM a) q GROUP BY q.num ORDER BY num",
+                     "SELECT k,count(DISTINCT name) FROM (SELECT k,name FROM b ORDER BY id LIMIT 4) GROUP BY 1 ORDER BY 1")
+        if sqlite3.sqlite_version_info >= (3,44):
+            self.compare("SELECT k,group_concat(name,'/' ORDER BY id DESC) FROM (SELECT * FROM b) GROUP BY k ORDER BY k")
+        for body in ("SELECT k,id FROM b ORDER BY id LIMIT 6 OFFSET 1",
+                     "SELECT b.k,a.id FROM b LEFT JOIN a ON a.id=b.k ORDER BY b.id LIMIT 6"):
+            for having in ("", "HAVING count(*)>1", "HAVING count(id)=0"):
+                for order in ("k", "count(*) DESC,k", "n,k DESC", "2,1"):
+                    for page in ("", "LIMIT 0", "LIMIT 2 OFFSET 1"):
+                        tail = f"GROUP BY q.k {having} ORDER BY {order} {page}"
+                        self.compare(f"SELECT k,count(*) AS n FROM ({body}) q {tail}",
+                                     f"WITH q AS ({body}) SELECT k,count(*) AS n FROM q {tail}")
+        for select, clause in (("name", "k"), ("count(*)", "1"), ("rowid", "rowid"),
+                               ("k", "q.name"), ("id", "b.id"), ("missing", "1"),
+                               ("count(*)", "k ORDER BY 2"), ("k,count(*)", "1 ORDER BY b.id")):
+            self.cli(f"SELECT {select} FROM (SELECT * FROM b) q GROUP BY {clause}", error=True)
+
+    def test_outer_group_bounds(self):
+        self.create("""CREATE TABLE t(id INTEGER PRIMARY KEY,s TEXT COLLATE NOCASE);
+                       WITH RECURSIVE n(x) AS (VALUES(1) UNION ALL SELECT x+1 FROM n WHERE x<65537)
+                       INSERT INTO t SELECT x, 'text' FROM n;""")
+        self.cli("SELECT s,count(*) FROM (SELECT * FROM t) GROUP BY s", error=True)
+        self.cli("SELECT min(s) FROM (SELECT * FROM t LIMIT 2) GROUP BY id", error=True)
+        self.compare("SELECT count(*) FROM (SELECT * FROM t) GROUP BY id LIMIT 0",
+                     "SELECT count(*) FROM (SELECT * FROM t LIMIT 65536) GROUP BY id ORDER BY id LIMIT 1",
+                     "SELECT count(*) FROM (SELECT * FROM t) WHERE id<4 GROUP BY id ORDER BY id")
+        self.assertIn("sort row or field limit", self.cli(
+            "SELECT count(*) FROM (SELECT * FROM t) GROUP BY id LIMIT 1", error=True))
+
     def test_outer_order(self):
         self.compare("SELECT * FROM (SELECT id FROM a) q WHERE id=1 ORDER BY id",
                      "SELECT * FROM (SELECT id FROM a) ORDER BY id",

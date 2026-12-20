@@ -4,10 +4,10 @@
 The [corpus](corpus.md) exercises seven supported patterns on 13 tables. Here the SQL varies
 and the data stays fixed. Neither test estimates how many applications will run.
 
-On the [development branch](https://rattlesql.dev/coverage.html) 292 of 358 statements
-match SQLite 3.53.1. Of those, 289 match in order and three return the same rows in
-a different order. The other 66 are refused. The sample includes constant expressions.
-The reader matches 49 of 52 SELECT cases, 100 of 103 WHERE cases, 33 of 47 joins and 23 of 46 subqueries.
+On the [development branch](https://rattlesql.dev/coverage.html) 294 of 358 statements
+match SQLite 3.53.1. Of those, 291 match in order and three return the same rows in
+a different order. The other 64 are refused. The sample includes constant expressions.
+The reader matches 49 of 52 SELECT cases, 100 of 103 WHERE cases, 33 of 47 joins and 25 of 46 subqueries.
 A separate [test](../tests/test_constants.py) compares 3,600 nested expressions, including
 both forms of CASE, COALESCE and IFNULL. It checks the type as well as the value of each result.
 [GLOB tests](../tests/test_sql.py) compare 900 generated patterns on 220 values against SQLite,
@@ -224,7 +224,7 @@ checks that a member in one group cannot produce a match in another.
 
 ### Filtering a query result
 
-Six more Chinook [requests](../tools/catalogue.py) run under `make catalogue`.
+Nine more Chinook [requests](../tools/catalogue.py) run under `make catalogue`.
 The checked CLI, Python and Node matched SQLite 3.53.1, including column names in both drivers.
 These requests are separate from the original 16. Page counts exclude the schema.
 
@@ -236,6 +236,13 @@ These requests are separate from the original 16. Page counts exclude the schema
 | Four longest B tracks among the first 100 | 4 | 3 | 100 |
 | Five albums with the most tracks, sorted by album ID | 5 | 58 | 3,503 |
 | Distinct genres among the first 100 tracks | 4 | 3 | 100 |
+| Group the [composer comparison](#missing-composer-credits) outside the subquery | 3 | 58 | 3,503 |
+| Three most common album sizes | 3 | 58 | 3,503 |
+| Genres with at least two tracks among IDs 11 through 110 | 4 | 3 | 110 |
+
+Grouping twice returns 82 albums with one track, 34 with 14 and 29 with 12.
+The second grouping reads the first result in memory. It makes no extra
+visits to the Track table.
 
 The nested page combines both offsets. The filtered request stops at its fourth match
 after reading IDs 1 through 31. It returns IDs 2, 12, 18 and 31. The

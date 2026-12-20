@@ -181,6 +181,14 @@ COLUMN_FILTERS = [
 
 # Keep outer windows after inner ordering, grouping and filtering.
 DERIVED = [
+    ("outer credits", "SELECT credited,count(*) AS tracks FROM (SELECT Composer=? AS credited FROM Track) q "
+     "GROUP BY credited ORDER BY credited", ["AC/DC"], (3, 58, 3503)),
+    ("album sizes", "WITH albums AS (SELECT AlbumId,count(*) AS tracks FROM Track GROUP BY AlbumId) "
+     "SELECT tracks,count(*) AS albums FROM albums GROUP BY tracks ORDER BY albums DESC,tracks LIMIT ?",
+     [3], (3, 58, 3503)),
+    ("genre window", "SELECT GenreId,count(*) AS tracks FROM (SELECT GenreId FROM Track "
+     "ORDER BY TrackId LIMIT ? OFFSET ?) q GROUP BY GenreId HAVING count(*)>? ORDER BY tracks DESC,GenreId",
+     [100, 10, 1], (4, 3, 110)),
     ("large albums", "WITH sizes AS (SELECT AlbumId,count(*) AS tracks FROM Track "
      "GROUP BY AlbumId ORDER BY AlbumId) SELECT AlbumId,tracks FROM sizes WHERE tracks>=? LIMIT ? OFFSET ?",
      [20, 5, 1], (5, 58, 3503)),

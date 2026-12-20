@@ -333,6 +333,8 @@
         "subquery-orderby-limit-cte": 184,
         "subquery-inner-grouping": 365,
         "subquery-inner-grouping-cte": 377,
+        "subquery-outer-grouping": 390,
+        "subquery-outer-grouping-cte": 401,
         "subquery-containing-join": 506,
         "subquery-containing-join-cte": 519,
         "subquery-count-distinct-age": 543,

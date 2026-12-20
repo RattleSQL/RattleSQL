@@ -27,6 +27,9 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   Copy borrowed cells only after charging the outer buffer. Sort inner outputs as delivered, with REAL
   affinity already applied. Keep hidden ordering fields outside metadata, DISTINCT and ordinal lookup.
   Compare a streaming scan and a sorted window over the same 100 tracks in `make catalogue`.
+  Resolve outer grouping against the inner result only. No implicit rowid or second application
+  of REAL affinity. Keep unreferenced fields out of the retained payload and count every field slot.
+  Test both `GROUP BY` levels with the album size query in `make catalogue`.
   Propagate Flow::Done through both B-trees and repeated probes after counting the last delivered row.
   Reserve errors for failures and cancellation. Test the final callback and statistics in `make bindings-test verify`.
 - Skip stored CHECK expressions only inside balanced parentheses. Respect quoted delimiters and comments.

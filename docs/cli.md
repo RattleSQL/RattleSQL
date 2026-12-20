@@ -318,6 +318,22 @@ another copy. A streaming scan stops as soon as the outer LIMIT is satisfied.
 Sorting, grouping, join inputs and membership sets can still require a full scan.
 See [measured requests](dialect.md#filtering-a-query-result).
 
+To count albums of each size, group twice. The CTE emits one row per
+album. The outer query groups those rows by their track count.
+
+```sql
+WITH albums AS (
+  SELECT AlbumId, count(*) AS tracks FROM Track GROUP BY AlbumId
+)
+SELECT tracks, count(*) AS albums FROM albums
+GROUP BY tracks ORDER BY albums DESC, tracks LIMIT 3;
+```
+
+An outer GROUP BY accepts named input columns, their aliases or positions,
+aggregate functions and HAVING. Each grouping uses a separate bounded
+buffer. The outer group sees only the named fields in the inner result.
+A hidden rowid is unavailable unless the inner query selects it explicitly.
+
 Use up to 64 fields on each side and distinct names for inner results.
 The inner query preserves the spelling of a column reference. For example,
 `SELECT rowid FROM Track` exposes `rowid` to the outer query even though

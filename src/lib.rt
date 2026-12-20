@@ -130,6 +130,40 @@ impl Database {
     }
 }
 
+fn group_width(groups: &group::Groups, width: usize) -> usize {
+    if groups.computed.is_empty() { width } else { width + 1 + groups.computed.len() }
+}
+
+// A table and a derived result differ in how they produce input rows.
+// Use the same grouping, HAVING, DISTINCT and final window for both.
+fn emit_groups<F: FnMut(&[Cell<'_>]) -> Check<tree::Flow>>(
+    plan: &sql::Plan, input: &sort::Buffer, mut emit: F,
+) -> Check<usize> {
+    let groups = plan.groups.as_ref().ok_or("missing grouping")?;
+    if groups.order.take == 0 { return Ok(0); }
+    let mut real = plan.real.to_vec();
+    real.resize(group_width(groups, real.len()), false);
+    let mut matched = 0;
+    let result = groups.collect(input, &plan.slots, &real, &plan.transforms)?;
+    let columns = vec![false; plan.slots.len()];
+    let mut unique = Vec::new();
+    if groups.order.distinct {
+        for i in 0..plan.column_names.len() { unique.push(i); }
+    }
+    let sorted = result.positions(&groups.order.keys, &columns, &unique);
+    for i in groups.order.skip..sorted.len() {
+        if matched == groups.order.take { break; }
+        let mut cells = Vec::new();
+        // Hidden group keys and aggregates follow the visible fields.
+        let fields = &result.rows[sorted[i]].fields;
+        for field in &fields[..plan.column_names.len()] { cells.push(field.cell()); }
+        let flow = emit(&cells)?;
+        matched += 1;
+        if matches!(flow, tree::Flow::Done) { break; }
+    }
+    Ok(matched)
+}
+
 impl Statement<'_> {
     fn rows<F: FnMut(Row) -> Check<tree::Flow>>(&self, progress: Option<Progress<'_>>, emit: F) -> Check<Stats> {
         let plan = &self.plan;
@@ -143,7 +177,10 @@ impl Statement<'_> {
     }
 
     pub fn column_names(&self) -> &[String] {
-        if let Some(outer) = &self.outer { return &outer.names; }
+        if let Some(outer) = &self.outer {
+            if let Some(plan) = &outer.grouped { return &plan.column_names; }
+            return &outer.names;
+        }
         &self.plan.column_names
     }
 
@@ -174,6 +211,10 @@ impl Statement<'_> {
             if let Some((slot, test)) = &outer.filter {
                 if !test.accepts_cell(row.get(*slot).ok_or("missing subquery output")?)? { return Ok(tree::Flow::More); }
             }
+            if let Some(plan) = &outer.grouped {
+                buffer.push_cells(&derived::Outer::group_input(plan, row)?)?;
+                return Ok(tree::Flow::More);
+            }
             if outer.buffered() {
                 buffer.push_cells(&outer.project(row, &mut Vec::new())?)?;
                 return Ok(tree::Flow::More);
@@ -183,6 +224,10 @@ impl Statement<'_> {
             rows = rows.checked_add(1).ok_or("subquery count overflow")?;
             Ok(if rows == outer.take { tree::Flow::Done } else { tree::Flow::More })
         })?;
+        if let Some(plan) = &outer.grouped {
+            stats.matched = emit_groups(plan, &buffer, |row| { emit(row)?; Ok(tree::Flow::More) })?;
+            return Ok(stats);
+        }
         if outer.buffered() {
             let positions = outer.positions(&buffer);
             for i in outer.skip..positions.len() {
@@ -223,32 +268,13 @@ impl Statement<'_> {
         }
         if let Some(groups) = &plan.groups {
             let mut input = sort::Buffer::new();
-            let mut real = plan.real.to_vec();
-            if !groups.computed.is_empty() { real.resize(real.len() + 1 + groups.computed.len(), false); }
+            let width = group_width(groups, plan.real.len());
             let mut stats = self.rows(progress, |mut row| {
                 groups.prepare(&mut row, plan.real.len())?;
-                input.push(row, real.len())?;
+                input.push(row, width)?;
                 Ok(tree::Flow::More)
             })?;
-            stats.matched = 0;
-            if groups.order.take == 0 { return Ok(stats); }
-            let result = groups.collect(&input, &plan.slots, &real, &plan.transforms)?;
-            let columns = vec![false; plan.slots.len()];
-            let mut unique = Vec::new();
-            if groups.order.distinct {
-                for i in 0..plan.column_names.len() { unique.push(i); }
-            }
-            let sorted = result.positions(&groups.order.keys, &columns, &unique);
-            for i in groups.order.skip..sorted.len() {
-                if stats.matched == groups.order.take { break; }
-                let mut cells = Vec::new();
-                // Hidden group keys and aggregates follow the visible fields.
-                let fields = &result.rows[sorted[i]].fields;
-                for field in &fields[..plan.column_names.len()] { cells.push(field.cell()); }
-                let flow = emit(&cells)?;
-                stats.matched += 1;
-                if matches!(flow, tree::Flow::Done) { break; }
-            }
+            stats.matched = emit_groups(plan, &input, emit)?;
             return Ok(stats);
         }
         if let Some(order) = &plan.sort {

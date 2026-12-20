@@ -30,7 +30,7 @@ impl Key {
         }
     }
 
-    fn cell(&self, cell: &Cell<'_>) -> Check<Cell<'static>> {
+    pub fn cell(&self, cell: &Cell<'_>) -> Check<Cell<'static>> {
         match self {
             Key::Length => length(cell),
             Key::Equality(wanted, negate) => {
