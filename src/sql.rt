@@ -253,8 +253,7 @@ fn join_keys(t: &mut Tokens<'_>, table: &Table, scope: &mut Scope, split: usize,
     Ok(Keys::Columns(a, b))
 }
 
-fn joined(t: &mut Tokens<'_>, schema: &[Row], table: &mut Table,
-          names: &mut Scope, params: &[Cell<'_>], next: &mut usize) -> Prepared<Option<crate::join::Join>> {
+pub fn join_keyword(t: &mut Tokens<'_>) -> Check<Option<(bool, bool)>> {
     let mut outer = false;
     let mut natural = false;
     if !t.eat(",") {
@@ -264,13 +263,30 @@ fn joined(t: &mut Tokens<'_>, schema: &[Row], table: &mut Table,
         let named = outer || t.eat("inner") || t.eat("cross");
         if natural || named { t.expect("join")?; } else if !t.eat("join") { return Ok(None); }
     }
+    Ok(Some((outer, natural)))
+}
+
+fn joined(t: &mut Tokens<'_>, schema: &[Row], table: &mut Table,
+          names: &mut Scope, params: &[Cell<'_>], next: &mut usize) -> Prepared<Option<crate::join::Join>> {
+    let Some(mode) = join_keyword(t)? else { return Ok(None); };
+    let input = table_input(t, schema)?;
+    link(t, table, names, params, next, input, mode)
+}
+
+pub fn table_input(t: &mut Tokens<'_>, schema: &[Row]) -> Prepared<Input> {
     let name = t.name()?;
-    let (right, ddl) = crate::find_table(schema, &name)?;
-    let other = columns(ddl)?;
+    let (root, ddl) = crate::find_table(schema, &name)?;
+    let left = match alias(t, true)? { Some(label) => label, None => name.to_string() };
+    Ok(Input { name, left, root, table: columns(ddl)?, result: false })
+}
+
+fn link(t: &mut Tokens<'_>, table: &mut Table, names: &mut Scope, params: &[Cell<'_>],
+        next: &mut usize, input: Input, mode: (bool, bool)) -> Prepared<Option<crate::join::Join>> {
+    let (outer, natural) = mode;
+    let Input { root: right, table: other, left: second, .. } = input;
     if other.leading.is_some() || table.leading.is_some() {
         return Err(PrepareError::Sql("JOIN needs two rowid tables"));
     }
-    let second = match alias(t, true)? { Some(label) => label, None => name };
     if names.left.eq_ignore_ascii_case(&second) { return Err(PrepareError::Sql("expected distinct table names")); }
     let split = table.cols.len();
     names.right = Some((second, split));
@@ -452,7 +468,7 @@ fn predicate(t: &mut Tokens<'_>, table: &Table, visible: &Scope, params: &[Cell<
             Err(_) => true,
         };
         let test = if bare { Test::Different(0) } else {
-            condition(t, &Domain { numeric: true, bytes: false, binary: true }, params, next, booleans)?
+            condition(t, &Domain::expression(false), params, next, booleans)?
         };
         return Ok(Step::Length(slot, test));
     }
@@ -477,14 +493,28 @@ fn predicate(t: &mut Tokens<'_>, table: &Table, visible: &Scope, params: &[Cell<
 // What comparisons are valid without SQLite affinity conversions? Capture
 // this for derived outputs before a covering plan changes physical slots.
 pub struct Domain {
+    // Preserve the original comparison affinity even though the actual
+    // values of a derived source have already been projected.
+    integer: bool,
+    real: bool,
+    text: bool,
     pub binary: bool,
     numeric: bool,
     bytes: bool,
 }
 
+impl Domain {
+    fn expression(bytes: bool) -> Self {
+        Self { integer: false, real: false, text: false, numeric: true, bytes, binary: true }
+    }
+}
+
 fn domain(table: &Table, key: usize) -> Domain {
     let cols = &table.cols;
-    Domain { binary: key == cols.len() || cols[key].binary,
+    Domain { integer: key == cols.len() || cols[key].integer,
+             real: key < cols.len() && cols[key].real,
+             text: key < cols.len() && cols[key].text,
+             binary: key == cols.len() || cols[key].binary,
              numeric: key == cols.len() || cols[key].filterable || cols[key].real,
              bytes: key < cols.len() && cols[key].byte_equality }
 }
@@ -1363,7 +1393,7 @@ pub fn parse(schema: &[Row], query: &str, params: &[Cell<'_>], derived: Option<&
         if !from {
             let plan = constants(&mut t, params)?;
             if let Some(types) = derived {
-                for _ in &plan.column_names { types.push(Domain { numeric: true, bytes: true, binary: true }); }
+                for _ in &plan.column_names { types.push(Domain::expression(true)); }
             }
             return Ok(plan);
         }
@@ -1407,12 +1437,12 @@ pub fn parse(schema: &[Row], query: &str, params: &[Cell<'_>], derived: Option<&
     let left = match alias(&mut t, true)? { Some(a) => a, None => name.to_string() };
     let (root, ddl) = crate::find_table(schema, &name)?;
     let input = Input { root, name, left, table: columns(ddl)?, result: false };
-    bind_select(schema, t, projected, distinct, params, next, derived, input)
+    bind_select(schema, t, projected, distinct, params, next, derived, input, None)
 }
 
 type Projection = (Item, Option<bool>, Option<Calculation>, Option<(String, Option<bool>, Item)>);
 
-struct Input {
+pub struct Input {
     root: u32,
     name: String,
     left: String,
@@ -1426,25 +1456,36 @@ struct Input {
 pub fn group_result(t: Tokens<'_>, items: Vec<(Item, Option<Calculation>)>, distinct: bool,
                     source: Option<String>, names: &[String], domains: &[Domain],
                     params: &[Cell<'_>], next: usize) -> Prepared<Plan> {
+    let left = match source { Some(alias) => alias, None => String::new() };
+    let input = result_input(0, left, names, domains)?;
+    let plan = result_select(t, items, distinct, params, next, input, None)?;
+    if plan.groups.is_none() { return Err(PrepareError::Sql("expected grouped subquery")); }
+    Ok(plan)
+}
+
+pub fn result_input(root: u32, left: String, names: &[String], domains: &[Domain]) -> Prepared<Input> {
     let mut cols = Vec::new();
     for (i, name) in names.iter().enumerate() {
         let d = domains.get(i).ok_or("missing subquery domain")?;
         cols.push(crate::schema::Column {
             name: name.to_string(), stored: i, binary: d.binary, byte_equality: d.bytes,
-            filterable: d.numeric, real: false, integer: false, text: false, alias: false,
+            filterable: d.numeric && !d.real, real: d.real, integer: d.integer, text: d.text, alias: false,
         });
     }
-    let left = match source { Some(alias) => alias, None => String::new() };
-    let input = Input { root: 0, name: String::new(), left, table: Table { cols, leading: None }, result: true };
+    Ok(Input { root, name: String::new(), left, table: Table { cols, leading: None }, result: true })
+}
+
+pub fn result_select(t: Tokens<'_>, items: Vec<(Item, Option<Calculation>)>, distinct: bool,
+                     params: &[Cell<'_>], next: usize, input: Input,
+                     right: Option<(Input, (bool, bool))>) -> Prepared<Plan> {
     let mut projected = Vec::new();
     for (item, calc) in items { projected.push((item, None, calc, None)); }
-    let plan = bind_select(&[], t, projected, distinct, params, next, None, input)?;
-    if plan.groups.is_none() { return Err(PrepareError::Sql("expected grouped subquery")); }
-    Ok(plan)
+    bind_select(&[], t, projected, distinct, params, next, None, input, right)
 }
 
 fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, distinct: bool,
-               params: &[Cell<'_>], mut next: usize, derived: Option<&mut Vec<Domain>>, input: Input) -> Prepared<Plan> {
+               params: &[Cell<'_>], mut next: usize, derived: Option<&mut Vec<Domain>>,
+               input: Input, right: Option<(Input, (bool, bool))>) -> Prepared<Plan> {
     let Input { mut root, name, left, mut table, result } = input;
     let mut column_names = Vec::new();
     let booleans = !projected.iter().any(|(item, _, _, _)| match &item.label {
@@ -1452,7 +1493,11 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
         None => false,
     });
     let mut scope = Scope { result, left, right: None, merged: None, booleans, labels: Vec::new() };
-    let join = if result { None } else { joined(&mut t, schema, &mut table, &mut scope, params, &mut next)? };
+    let join = if let Some((other, mode)) = right {
+        link(&mut t, &mut table, &mut scope, params, &mut next, other, mode)?
+    } else if result { None } else {
+        joined(&mut t, schema, &mut table, &mut scope, params, &mut next)?
+    };
     let visible = &scope;
     let cols = &table.cols;
     let hint = index_hint(&mut t)?;
@@ -1557,7 +1602,7 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
             // A computed value has no column affinity. The supported
             // functions and aggregates have BINARY result collation.
             let computed = !matches!(kinds[i], Kind::Key) || calculations.iter().any(|(slot, _)| *slot == i);
-            types.push(if computed { Domain { numeric: true, bytes: true, binary: true } } else { domain(&table, slots[i]) });
+            types.push(if computed { Domain::expression(true) } else { domain(&table, slots[i]) });
         }
     }
     // Bind the entire SELECT list first. Sibling expressions and the

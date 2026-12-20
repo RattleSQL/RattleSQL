@@ -4,10 +4,10 @@
 The [corpus](corpus.md) exercises seven supported patterns on 13 tables. Here the SQL varies
 and the data stays fixed. Neither test estimates how many applications will run.
 
-On the [development branch](https://rattlesql.dev/coverage.html) 294 of 358 statements
-match SQLite 3.53.1. Of those, 291 match in order and three return the same rows in
-a different order. The other 64 are refused. The sample includes constant expressions.
-The reader matches 49 of 52 SELECT cases, 100 of 103 WHERE cases, 33 of 47 joins and 25 of 46 subqueries.
+On the [development branch](https://rattlesql.dev/coverage.html) 312 of 358 statements
+match SQLite 3.53.1. Of those, 309 match in order and three return the same rows in
+a different order. The other 46 are refused. The sample includes constant expressions.
+The reader matches 49 of 52 SELECT cases, 100 of 103 WHERE cases, 33 of 47 joins and 43 of 46 subqueries.
 A separate [test](../tests/test_constants.py) compares 3,600 nested expressions, including
 both forms of CASE, COALESCE and IFNULL. It checks the type as well as the value of each result.
 [GLOB tests](../tests/test_sql.py) compare 900 generated patterns on 220 values against SQLite,
@@ -250,6 +250,18 @@ after reading IDs 1 through 31. It returns IDs 2, 12, 18 and 31. The
 100 inner rows and visited three pages. Sorting by duration needs all 100
 rows to find the four longest matches. It puts track 95, “Bring'em Back Alive”,
 in second place. Grouping still needs the entire input.
+
+### Joining the largest albums
+
+In Chinook the [three largest albums](cli.md#joining-tables-on-main) are *Greatest Hits*
+with 57 tracks, *Minha Historia* with 34 and *Unplugged* with 30. A LEFT JOIN
+on that same result finds 344 other albums. Each query visits 62 data pages
+and decodes 3,850 records across Album and Track.
+
+Restrict Album to its first ten IDs in a second CTE and *Big Ones* leads with
+15 tracks. That query visits 60 pages and decodes 3,513 records. All three
+[requests](../tools/catalogue.py) run in the CLI, Python and installed Node
+against the same SQLite snapshot, outside the original 16.
 
 ## Issue tracking and airport searches
 

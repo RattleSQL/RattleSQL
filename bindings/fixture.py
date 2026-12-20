@@ -129,6 +129,27 @@ def parameter_cases(path):
                       ("WITH q AS (SELECT s=? AS flag,count(*) AS n FROM sample GROUP BY flag) "
                        "SELECT flag,n FROM q WHERE n>=? ORDER BY n,flag", ["7",1]),
                       ("SELECT count(*) FROM sample GROUP BY raw=? ORDER BY raw=?", ["a\0b"]*2),
+                      ("SELECT n.label,q.raw FROM names n JOIN (SELECT id,raw FROM sample WHERE id>? "
+                       "ORDER BY id LIMIT ?) q USING(id) WHERE n.id<? ORDER BY n.id", [0, 8, 7]),
+                      ("SELECT q.raw,n.label FROM (SELECT id,raw FROM sample WHERE raw=?) q "
+                       "LEFT JOIN names n ON n.id=q.id ORDER BY q.id", [b"\0\xff"]),
+                      ("WITH x AS (SELECT id,label FROM names WHERE label=?), "
+                       "y AS (SELECT id,raw FROM sample WHERE id<?) SELECT y.id,x.label FROM y "
+                       "LEFT JOIN x USING(id) ORDER BY y.id LIMIT ? OFFSET ?", ["a\0b", 9, 4, 1]),
+                      ("SELECT x.raw,y.label FROM (SELECT id,raw FROM sample WHERE raw=?) x "
+                       "JOIN (SELECT id,label FROM names WHERE id>=?) y USING(id) ORDER BY x.id", ["a\0b", 3]),
+                      ("SELECT q.raw,n.label FROM names n LEFT JOIN (SELECT id,raw FROM sample "
+                       "WHERE raw=?) q USING(id) WHERE q.raw IS NULL ORDER BY n.id", [None]),
+                      ("WITH q AS (SELECT id,raw FROM sample WHERE id>=?) SELECT count(*) "
+                       "FROM names n LEFT JOIN q ON n.id=q.id AND q.raw=? WHERE q.id IS NULL", [1, b"a\0b"]),
+                      ("SELECT n.id,q.v FROM names n JOIN (SELECT id,count(*) AS v FROM sample "
+                       "GROUP BY id HAVING count(*)=? ORDER BY id LIMIT ?) q USING(id) ORDER BY n.id", [1, 3]),
+                      ("SELECT q.id FROM names n JOIN (SELECT id FROM sample ORDER BY id LIMIT ?) q "
+                       "USING(id) WHERE q.id>=?", [1, 2]),
+                      ("SELECT q.id,count(n.label) AS c FROM (SELECT id FROM sample ORDER BY id LIMIT ?) q "
+                       "LEFT JOIN names n USING(id) GROUP BY q.id ORDER BY c,q.id", [12]),
+                      ("SELECT q.id,r.id FROM (SELECT id,raw FROM sample WHERE id>?) q JOIN "
+                       "(SELECT id,raw FROM sample WHERE raw=?) r ON q.raw=r.raw ORDER BY q.id,r.id", [0, "a\0b"]),
                       ("SELECT flag,count(1) AS n FROM (SELECT raw=? AS flag FROM sample) "
                        "GROUP BY flag ORDER BY count(1),flag", [b"7"]),
                       ("WITH q AS (SELECT raw=? AS flag FROM sample WHERE id>?) "
@@ -305,6 +326,12 @@ DATA_ERRORS = [
 
 
 REJECTED = [
+    ("SELECT * FROM names JOIN (SELECT id FROM sample WHERE id=?) q ON names.id=q.rowid", [1]),
+    ("SELECT * FROM names JOIN (SELECT id FROM sample WHERE id=?) q USING(id)", []),
+    ("SELECT * FROM (SELECT id FROM sample LIMIT ?) q JOIN names USING(id)", ["3"]),
+    ("SELECT * FROM names JOIN (SELECT id,id FROM sample LIMIT ?) q USING(id)", [2]),
+    ("SELECT * FROM names n JOIN (SELECT insensitive AS label FROM sample WHERE id>?) q USING(label)", [0]),
+    ("WITH x AS (SELECT id FROM sample WHERE id=?) SELECT * FROM x a JOIN x b USING(id)", [2]),
     ("SELECT count(*) FROM (SELECT id FROM names WHERE id>?) GROUP BY rowid", [1]),
     ("SELECT id FROM (SELECT * FROM names) q GROUP BY id ORDER BY names.id LIMIT ?", [1]),
     ("SELECT count(*) FROM (SELECT insensitive FROM sample WHERE id>?) GROUP BY insensitive", [0]),

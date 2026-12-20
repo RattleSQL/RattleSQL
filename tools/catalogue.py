@@ -116,6 +116,19 @@ WRAPPED = [
 ]
 
 
+JOIN_RESULTS = [
+    ("most tracks", "SELECT a.Title,q.tracks FROM Album a JOIN (SELECT AlbumId,count(*) AS tracks FROM Track "
+     "GROUP BY AlbumId ORDER BY tracks DESC,AlbumId LIMIT ?) q USING(AlbumId) "
+     "ORDER BY q.tracks DESC,a.AlbumId", [3], (3, 62, 3850)),
+    ("other albums", "WITH leaders AS (SELECT AlbumId,count(*) AS tracks FROM Track "
+     "GROUP BY AlbumId ORDER BY tracks DESC,AlbumId LIMIT ?) SELECT count(*) FROM Album a "
+     "LEFT JOIN leaders q USING(AlbumId) WHERE q.tracks IS NULL", [3], (1, 62, 3850)),
+    ("first ten IDs", "WITH sizes AS (SELECT AlbumId,count(*) AS tracks FROM Track GROUP BY AlbumId), "
+     "early AS (SELECT AlbumId,Title FROM Album ORDER BY AlbumId LIMIT ?) SELECT early.Title,sizes.tracks "
+     "FROM early JOIN sizes USING(AlbumId) ORDER BY sizes.tracks DESC,early.AlbumId LIMIT ?", [10, 3], (3, 60, 3513)),
+]
+
+
 COMPARISONS = [
     ("composer credit", "SELECT Composer=? AS credited,count(*) AS tracks FROM Track "
      "GROUP BY credited ORDER BY credited", ["AC/DC"], (3, 58, 3503)),
@@ -306,7 +319,7 @@ def run(app, env):
             raise ValueError("review the self-titled albums in site/artists.json")
         for group, queries in (("columns", COLUMN_FILTERS), ("derived", DERIVED),
                                ("arithmetic", AGGREGATES), ("aliases", ALIASES), ("length", LENGTHS),
-                               ("wrapped", WRAPPED), ("comparisons", COMPARISONS)):
+                               ("wrapped", WRAPPED), ("comparisons", COMPARISONS), ("join results", JOIN_RESULTS)):
             for name, sql, params, expected in queries:
                 answer, cost = measure(app, env, node, db, path, image, sql, params)
                 if not answer or (cost["rows"], cost["pages"], cost["decoded"]) != expected:

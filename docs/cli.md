@@ -347,13 +347,32 @@ FROM PlaylistTrack p JOIN Track t ON t.TrackId = p.TrackId
 WHERE p.PlaylistId = 1 ORDER BY t.TrackId LIMIT 8;
 ```
 
-Join two rowid tables. For a single equality key match INTEGER with INTEGER,
+Join two rowid tables or replace either side with a named query result.
+For a single equality key match INTEGER with INTEGER,
 BINARY text with BINARY text, or BLOB and untyped columns with each
 other. If two rows on the left match three on the right, all six pairs
 appear. Use `*` for both tables, `a.*` for one side, or qualify ambiguous
 column names. A qualified `a.rowid`, `a.oid` or `a._rowid_` can refer to
 a declared rowid alias unless a column shadows that name. Give each side
 of a self join a separate alias.
+
+To find the three longest track lists, group the tracks first. Only three
+rows from the subquery enter the join. The final ORDER BY sets the display order.
+
+```sql
+SELECT a.Title, q.tracks
+FROM Album a JOIN (
+  SELECT AlbumId, count(*) AS tracks FROM Track
+  GROUP BY AlbumId ORDER BY tracks DESC, AlbumId LIMIT 3
+) q USING(AlbumId)
+ORDER BY q.tracks DESC, a.AlbumId;
+```
+
+Use an alias for each inline query or name up to two independent CTEs.
+Each result must read one B-tree. Each CTE can appear once. The join sees
+only the projected columns, after each side applies its own LIMIT and OFFSET.
+A projected primary key can repeat and has no implicit rowid.
+See the [three results](dialect.md#joining-the-largest-albums).
 
 To find the previous ID, add an integer offset to one side of an equality
 between two declared rowid aliases.

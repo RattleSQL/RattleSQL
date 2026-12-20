@@ -59,7 +59,7 @@ fn append(fields: &mut Vec<Value>, row: &Row, room: &mut usize) -> Check<()> {
 }
 
 impl Join {
-    fn input(&self, db: &Snapshot, plan: &Plan, left: bool,
+    fn input(&self, db: &Snapshot, plan: &Plan, left: bool, source: Option<&Plan>,
              progress: Option<Progress<'_>>, prior: usize) -> Check<(Buffer, Stats)> {
         let b = &plan.bounds;
         let (root, id, start, end) = if left {
@@ -93,6 +93,27 @@ impl Join {
         }
         if b.limit == 0 || b.low > b.high { scan.limit = 0; }
         let mut buffer = Buffer::new();
+        if let Some(inner) = source {
+            if scan.limit == 0 {
+                return Ok((buffer, Stats { root, pages_visited: 0, records_decoded: 0, matched: 0, second: None }));
+            }
+            // Apply any local WHERE test to the final projected rows.
+            // Pushing it inside ORDER BY/LIMIT could replace a discarded row.
+            let run = crate::Execution { db, plan: inner, inputs: None, prior };
+            let stats = run.execute_inner(progress, |cells| {
+                if cells.len() != end - start { return Err("unexpected joined subquery width"); }
+                if let Some(k) = filter {
+                    if !b.test.accepts_cell(&cells[k])? { return Ok(tree::Flow::More); }
+                }
+                let mut fields = Vec::new();
+                for (i, cell) in cells.iter().enumerate() {
+                    fields.push(if scan.selected[i] { crate::derived::borrowed(cell) } else { crate::Cell::Null });
+                }
+                buffer.push_cells(&fields)?;
+                Ok(tree::Flow::More)
+            })?;
+            return Ok((buffer, stats));
+        }
         let stats = tree::scan_after(db, root, &scan, progress, prior, |mut row| {
             if row.fields.len() != end - start { return Err("join record does not match schema"); }
             if let Some(k) = id { row.fields[k] = Value::Integer(row.id); }
@@ -105,13 +126,14 @@ impl Join {
     }
 
     pub fn scan<F: FnMut(Row) -> Check<tree::Flow>>(&self, db: &Snapshot, plan: &Plan,
-            mut progress: Option<Progress<'_>>, mut emit: F) -> Check<Stats> {
+            inputs: Option<&crate::derived::Inputs>, mut progress: Option<Progress<'_>>, mut emit: F) -> Check<Stats> {
         let first = match &mut progress {
             Some(p) => Some(Progress { every: p.every, callback: &mut *p.callback }),
             None => None,
         };
-        let (left, mut stats) = self.input(db, plan, true, first, 0)?;
-        let (right, second) = self.input(db, plan, false, progress, stats.pages_visited)?;
+        let (left, mut stats) = self.input(db, plan, true, inputs.and_then(|p| p.left.as_ref()), first, 0)?;
+        let (right, second) = self.input(db, plan, false, inputs.and_then(|p| p.right.as_ref()),
+                                         progress, stats.pages_visited)?;
         stats.second = Some((second.root, second.pages_visited, second.records_decoded));
         stats.matched = 0;
         let b = &plan.bounds;

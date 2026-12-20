@@ -380,6 +380,41 @@ class JoinTests(DatabaseCase):
         self.compare("SELECT * FROM (SELECT a.id AS i,b.id AS j FROM t a CROSS JOIN t b) q "
                      "WHERE q.i=1 LIMIT 2 OFFSET 1")
 
+    def test_join_results(self):
+        for src in ("SELECT k AS id,name,id AS seq FROM b ORDER BY id LIMIT 5",
+                    "SELECT k AS id,name,id AS seq FROM b ORDER BY seq DESC LIMIT 5 OFFSET 1",
+                    "SELECT k AS id,name,id AS seq FROM b WHERE id<8",
+                    "SELECT k AS id,name,id AS seq FROM b WHERE id<0"):
+            for join in ("JOIN", "LEFT JOIN"):
+                for cond in ("USING(id)", "ON x.id=q.id", "ON x.id=q.id AND q.seq>2"):
+                    for tail in ("ORDER BY x.id,q.seq", "WHERE q.name IS NULL ORDER BY x.id",
+                                 "ORDER BY x.id DESC,q.seq LIMIT 3 OFFSET 1"):
+                        sql = f"SELECT x.title,q.name,q.id FROM a x {join} {{}} {cond} {tail}"
+                        self.compare(sql.format(f"({src}) q"), f"WITH q AS ({src}) " + sql.format("q"))
+            self.compare(f"SELECT q.name,x.title FROM ({src}) q LEFT JOIN a x ON q.id=x.id ORDER BY q.seq",
+                         f"WITH q AS ({src}) SELECT * FROM q JOIN a USING(id) ORDER BY q.seq",
+                         f"SELECT x.id,count(q.name) AS n FROM a x LEFT JOIN ({src}) q USING(id) "
+                         "GROUP BY x.id ORDER BY n,x.id")
+        self.compare("SELECT * FROM a JOIN (SELECT id,name FROM b WHERE name='one') q USING(id)",
+                     "SELECT * FROM (SELECT id,name FROM b WHERE name='one') q JOIN a USING(id)",
+                     "SELECT a.id,b.name FROM (SELECT id FROM a ORDER BY id LIMIT 2) a "
+                     "CROSS JOIN (SELECT name FROM b ORDER BY id LIMIT 2) b ORDER BY a.id,b.name",
+                     "WITH x AS (SELECT num AS value,title FROM a), y AS (SELECT num AS value,title FROM a) "
+                     "SELECT x.title,y.title FROM x LEFT JOIN y ON x.value=y.value ORDER BY x.title",
+                     "SELECT * FROM (SELECT k,name FROM b) x JOIN (SELECT k,name FROM b) y ON x.k=y.k "
+                     "ORDER BY x.name,y.name",
+                     "SELECT x.title,q.name FROM a x JOIN (SELECT name FROM b) q ON x.title=q.name ORDER BY 1",
+                     "SELECT q.name FROM a JOIN (SELECT id,name FROM b ORDER BY id LIMIT 1) q USING(id) WHERE q.name='one'")
+        for sql in ("SELECT * FROM a JOIN (SELECT id,id FROM b) q USING(id)",
+                    "SELECT * FROM a JOIN (SELECT id FROM b) q ON q.rowid=a.id",
+                    "SELECT * FROM a JOIN (SELECT name FROM b) q USING(id)",
+                    "SELECT a.title FROM (SELECT title FROM a) q JOIN b ON q.title=b.name",
+                    "SELECT * FROM a JOIN (SELECT name FROM b) q ON a.id=q.name",
+                    "SELECT id FROM a JOIN (SELECT id FROM b) q ON a.id=q.id",
+                    "SELECT * FROM a JOIN (SELECT id FROM b) a USING(id)",
+                    "WITH q AS (SELECT id FROM b) SELECT * FROM q x JOIN q y USING(id)"):
+            self.cli(sql, error=True)
+
     def test_outer_grouping(self):
         self.compare("SELECT flag,count(1) AS n FROM (SELECT name='one' AS flag FROM b) "
                      "GROUP BY flag ORDER BY count(1),flag",

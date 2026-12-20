@@ -110,7 +110,7 @@ impl Outer {
     }
 }
 
-fn borrowed<'a>(cell: &Cell<'a>) -> Cell<'a> {
+pub fn borrowed<'a>(cell: &Cell<'a>) -> Cell<'a> {
     match cell {
         Cell::Integer(n) => Cell::Integer(*n),
         Cell::Real(x) => Cell::Real(*x),
@@ -215,6 +215,105 @@ fn combine(skip: &mut usize, take: &mut usize, outer: &mut Outer) {
     *take = (*take - extra).min(outer.take);
     outer.skip = 0;
     outer.take = usize::MAX;
+}
+
+// Plan at most two independent single-tree sources. Keep the plans
+// beside the outer statement, so a source never recursively owns a join.
+pub struct Inputs {
+    pub left: Option<Plan>,
+    pub right: Option<Plan>,
+}
+
+struct ResultSet {
+    plan: Plan,
+    types: Vec<sql::Domain>,
+}
+
+struct Definition {
+    name: String,
+    result: Option<ResultSet>,
+}
+
+// Recognize only the outer FROM and JOIN. A JOIN in an ordinary
+// subquery is still handled by the normal table planner.
+fn joins_results(query: &str) -> bool {
+    if !query.contains('(') { return false; }
+    let mut probe = Tokens { rest: query };
+    let mut result = probe.eat("with");
+    let mut depth = 0usize;
+    while let Ok(token) = probe.next() {
+        if token == "(" { depth += 1; }
+        else if token == ")" { depth = depth.saturating_sub(1); }
+        else if depth == 0 {
+            if token.eq_ignore_ascii_case("from") && probe.rest.trim_start().starts_with('(') { result = true; }
+            if token.eq_ignore_ascii_case("join") { return result || probe.rest.trim_start().starts_with('('); }
+        }
+    }
+    false
+}
+
+fn result_set(t: &mut Tokens<'_>, schema: &[Row], params: &[Cell<'_>], next: &mut usize) -> Prepared<ResultSet> {
+    let (query, count) = body(t)?;
+    let end = *next + count;
+    let slice = params.get(*next..end).ok_or(PrepareError::Bind("missing parameter"))?;
+    *next = end;
+    let mut types = Vec::new();
+    let plan = sql::parse(schema, query, slice, Some(&mut types))?;
+    validate(&plan.column_names)?;
+    if plan.join.is_some() || plan.membership.is_some() || plan.constants.is_some()
+        || matches!(plan.bounds.access, crate::tree::Access::Lookup(_)) {
+        return Err(PrepareError::Sql("joined subquery needs one source tree"));
+    }
+    Ok(ResultSet { plan, types })
+}
+
+fn side(t: &mut Tokens<'_>, schema: &[Row], params: &[Cell<'_>], next: &mut usize,
+        definitions: &mut [Definition]) -> Prepared<(sql::Input, Option<Plan>)> {
+    let (result, name) = if t.rest.trim_start().starts_with('(') {
+        (result_set(t, schema, params, next)?, sql::alias(t, true)?.ok_or("joined subquery needs an alias")?)
+    } else {
+        let saved = t.rest;
+        let name = t.name()?;
+        let Some(definition) = definitions.iter_mut().find(|d| d.name.eq_ignore_ascii_case(&name)) else {
+            t.rest = saved;
+            return Ok((sql::table_input(t, schema)?, None));
+        };
+        let result = definition.result.take().ok_or("repeated CTE source")?;
+        (result, match sql::alias(t, true)? { Some(alias) => alias, None => name })
+    };
+    if name.is_empty() { return Err(PrepareError::Sql("empty subquery alias")); }
+    let input = sql::result_input(result.plan.root, name, &result.plan.column_names, &result.types)?;
+    Ok((input, Some(result.plan)))
+}
+
+pub fn joined(schema: &[Row], query: &str, params: &[Cell<'_>]) -> Prepared<Option<(Plan, Inputs)>> {
+    if !joins_results(query) { return Ok(None); }
+    let mut t = Tokens { rest: query };
+    let mut next = 0;
+    let mut definitions: Vec<Definition> = Vec::new();
+    // Bind CTE parameters in declaration order even when the join
+    // uses the two sources in the opposite order.
+    if t.eat("with") {
+        loop {
+            let name = t.name()?;
+            if definitions.len() == 2 || name.eq_ignore_ascii_case("recursive")
+                || definitions.iter().any(|d| d.name.eq_ignore_ascii_case(&name))
+                || crate::find_table(schema, &name).is_ok() {
+                return Err(PrepareError::Sql("expected one or two independent CTEs"));
+            }
+            t.expect("as")?;
+            let result = result_set(&mut t, schema, params, &mut next)?;
+            definitions.push(Definition { name, result: Some(result) });
+            if !t.eat(",") { break; }
+        }
+    }
+    let (items, distinct) = outputs(&mut t)?;
+    let (input, left) = side(&mut t, schema, params, &mut next, &mut definitions)?;
+    let mode = sql::join_keyword(&mut t)?.ok_or("expected a join")?;
+    let (other, right) = side(&mut t, schema, params, &mut next, &mut definitions)?;
+    if definitions.iter().any(|d| d.result.is_some()) { return Err(PrepareError::Sql("unused CTE source")); }
+    let plan = sql::result_select(t, items, distinct, params, next, input, Some((other, mode)))?;
+    Ok(Some((plan, Inputs { left, right })))
 }
 
 pub fn prepare(schema: &[Row], query: &str, params: &[Cell<'_>]) -> Prepared<(Plan, Option<Outer>)> {

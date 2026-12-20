@@ -30,6 +30,9 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   Resolve outer grouping against the inner result only. No implicit rowid or second application
   of REAL affinity. Keep unreferenced fields out of the retained payload and count every field slot.
   Test both `GROUP BY` levels with the album size query in `make catalogue`.
+  Join projected sources after their own filters and limits. Preserve affinity but drop rowid identity.
+  Bind CTEs in declaration order and report page visits in scan order, even if the join reverses them.
+  Test a stop on the second root in `bindings/test_progress.py`.
   Propagate Flow::Done through both B-trees and repeated probes after counting the last delivered row.
   Reserve errors for failures and cancellation. Test the final callback and statistics in `make bindings-test verify`.
 - Skip stored CHECK expressions only inside balanced parentheses. Respect quoted delimiters and comments.

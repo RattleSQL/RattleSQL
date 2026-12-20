@@ -66,6 +66,7 @@ pub struct Statement<'db> {
     db: &'db Database,
     plan: sql::Plan,
     outer: Option<derived::Outer>,
+    inputs: Option<derived::Inputs>,
 }
 
 impl Database {
@@ -125,8 +126,11 @@ impl Database {
     }
 
     pub fn prepare_detailed(&self, query: &str, params: &[Cell<'_>]) -> Result<Statement<'_>, PrepareError> {
+        if let Some((plan, inputs)) = derived::joined(&self.schema, query, params)? {
+            return Ok(Statement { db: self, plan, outer: None, inputs: Some(inputs) });
+        }
         let (plan, outer) = derived::prepare(&self.schema, query, params)?;
-        Ok(Statement { db: self, plan, outer })
+        Ok(Statement { db: self, plan, outer, inputs: None })
     }
 }
 
@@ -165,17 +169,6 @@ fn emit_groups<F: FnMut(&[Cell<'_>]) -> Check<tree::Flow>>(
 }
 
 impl Statement<'_> {
-    fn rows<F: FnMut(Row) -> Check<tree::Flow>>(&self, progress: Option<Progress<'_>>, emit: F) -> Check<Stats> {
-        let plan = &self.plan;
-        if let Some(subquery) = &plan.membership {
-            return subquery.scan(&self.db.db, plan, progress, emit);
-        }
-        if let Some(join) = &plan.join {
-            return join.scan(&self.db.db, plan, progress, emit);
-        }
-        tree::scan_until(&self.db.db, plan.root, &plan.bounds, progress, 0, emit)
-    }
-
     pub fn column_names(&self) -> &[String] {
         if let Some(outer) = &self.outer {
             if let Some(plan) = &outer.grouped { return &plan.column_names; }
@@ -193,8 +186,9 @@ impl Statement<'_> {
     pub fn execute_with_progress<'a, F: FnMut(&[Cell<'_>]) -> Check<()>>(
         &'a self, progress: Option<Progress<'a>>, mut emit: F,
     ) -> Check<Stats> {
+        let run = Execution { db: &self.db.db, plan: &self.plan, inputs: self.inputs.as_ref(), prior: 0 };
         let Some(outer) = &self.outer else {
-            return self.execute_inner(progress, |row| { emit(row)?; Ok(tree::Flow::More) });
+            return run.execute_inner(progress, |row| { emit(row)?; Ok(tree::Flow::More) });
         };
         if outer.take == 0 {
             if let Some(p) = &progress {
@@ -207,7 +201,7 @@ impl Statement<'_> {
         let mut buffer = sort::Buffer::new();
         let mut skip = outer.skip;
         let mut rows = 0usize;
-        let mut stats = self.execute_inner(progress, |row| {
+        let mut stats = run.execute_inner(progress, |row| {
             if let Some((slot, test)) = &outer.filter {
                 if !test.accepts_cell(row.get(*slot).ok_or("missing subquery output")?)? { return Ok(tree::Flow::More); }
             }
@@ -248,11 +242,33 @@ impl Statement<'_> {
         }
         Ok(stats)
     }
+}
 
-    fn execute_inner<'a, F: FnMut(&[Cell<'_>]) -> Check<tree::Flow>>(
-        &'a self, progress: Option<Progress<'a>>, mut emit: F,
+// Run a plan over a snapshot, including a single-tree SELECT used
+// as one side of a join. Progress counts pages across both inputs.
+struct Execution<'a> {
+    db: &'a pager::Snapshot,
+    plan: &'a sql::Plan,
+    inputs: Option<&'a derived::Inputs>,
+    prior: usize,
+}
+
+impl Execution<'_> {
+    fn rows<F: FnMut(Row) -> Check<tree::Flow>>(&self, progress: Option<Progress<'_>>, emit: F) -> Check<Stats> {
+        let plan = self.plan;
+        if let Some(subquery) = &plan.membership {
+            return subquery.scan(self.db, plan, progress, emit);
+        }
+        if let Some(join) = &plan.join {
+            return join.scan(self.db, plan, self.inputs, progress, emit);
+        }
+        tree::scan_until(self.db, plan.root, &plan.bounds, progress, self.prior, emit)
+    }
+
+    fn execute_inner<F: FnMut(&[Cell<'_>]) -> Check<tree::Flow>>(
+        &self, progress: Option<Progress<'_>>, mut emit: F,
     ) -> Check<Stats> {
-        let plan = &self.plan;
+        let plan = self.plan;
         if let Some(values) = &plan.constants {
             if let Some(p) = &progress {
                 if p.every == 0 { return Err("expected a positive progress interval"); }

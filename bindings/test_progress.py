@@ -102,7 +102,9 @@ class Progress(unittest.TestCase):
             membership = "SELECT id FROM samples WHERE id IN (SELECT id FROM samples WHERE id=1)"
             exists = "SELECT x.id FROM samples x WHERE EXISTS(SELECT 1 FROM samples y WHERE y.id=x.id AND y.id=1)"
             correlated = "SELECT x.id FROM samples x WHERE x.id IN (SELECT y.id FROM samples y WHERE y.id=x.id AND y.id=1)"
-            for query in (membership, exists, correlated):
+            joined = ("WITH a AS (SELECT id FROM samples WHERE id=1), b AS (SELECT id FROM samples) "
+                      "SELECT a.id FROM a JOIN b USING(id)")
+            for query in (membership, exists, correlated, joined):
                 events.clear()
                 self.assertFalse(visit(source, query, self.fail, on_progress=stop, every=1))
                 self.assertEqual(events, [*one, boundary])
