@@ -1,8 +1,10 @@
 # Process crash experiment
 
 Read the [protocol](../docs/transactions.md) before changing a boundary. [The writer](src/AGENTS.md)
-owns every journal and database write. [The harness](crash.py) owns observation and SIGKILL.
+owns all Rattle journal and database writes. [The harness](crash.py) owns observation and SIGKILL.
 
+- In [the reverse case](reverse.py), the system SQLite library alone writes the journal. Use an exclusive
+  new file and its public C API. Check both the flushed and still-cached states. Record both SQLite versions.
 - Run each child in a fresh TemporaryDirectory. Never pass a user database. Signal only the child the test
   launched, while it is blocked at a verified checkpoint. Require exit by SIGKILL, a deadline and cleanup.
 - Preserve the original journal for SQLite. Inspect a copy of the database alone as a negative control.

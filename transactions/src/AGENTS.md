@@ -15,5 +15,7 @@ database path. Keep it out of the CLI and bindings. It runs in a private tempora
   Sync the published journal and directory before writing any database page.
 - Keep the journal until the database sync succeeds. Preserve it on errors. Distinguish a failure after
   unlink from a rollback. Count a process death and a storage failure as different experiments.
+- SQLite can start a new journal segment after each cache flush. Honor the on-disk sector size and
+  per-segment seed. Reject any changed page not covered by a published segment. Exercise the reverse demo.
 - Update [the protocol](../../docs/transactions.md) and [the harness](../crash.py) when changing ordering,
   journal format or checkpoints. Run `make crash-verify` with both checked executables.

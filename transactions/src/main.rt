@@ -3,6 +3,7 @@
 mod batch;
 mod changes;
 mod journal;
+mod native;
 mod recovery;
 
 use images::{Check, PAGE};
@@ -49,7 +50,11 @@ fn run() -> Check<()> {
     let args: Vec<String> = std::env::try_args().map_err(|_| "expected UTF-8 arguments")?.collect();
     if args.len() < 2 { return Err("use make crash-demo"); }
     let mode = args[1].as_str();
-    let plan = if args.len() == 2 && (mode == "transfer" || mode == "rollback" || mode == "recover") {
+    let native = mode == "recover-sqlite";
+    if args.len() == 2 && mode == "seed" {
+        return std::io::stdout().write_all(&images::accounts(70, 30, 1)?).map_err(|_| "seed failed");
+    }
+    let plan = if args.len() == 2 && (mode == "transfer" || mode == "rollback" || mode == "recover" || native) {
         changes::Changes::plan(images::accounts(70, 30, 1)?, images::accounts(30, 70, 2)?, true)?
     } else if args.len() >= 3 && args[2] == "batch"
         && (mode == "commit" || mode == "rollback" || mode == "recover") {
@@ -59,14 +64,14 @@ fn run() -> Check<()> {
     };
     let dir = File::open(".").map_err(|_| "cannot open directory")?;
     for path in [JOURNAL, "transfer.db-wal", "transfer.db-shm"] {
-        if mode == "recover" && path == JOURNAL { continue; }
+        if (mode == "recover" || native) && path == JOURNAL { continue; }
         if std::fs::exists(path).map_err(|_| "cannot inspect directory")? {
             return Err("unexpected SQLite sidecar");
         }
     }
     let before = &plan.before;
     let after = &plan.after;
-    if mode == "recover" { return recovery::restart(&dir, &plan); }
+    if mode == "recover" || native { return recovery::restart(&dir, &plan, native); }
     let db = create(DB)?;
     db.write_all_at(before, 0).map_err(|_| "cannot create fixture")?;
     db.sync_all().map_err(|_| "cannot sync fixture")?;
@@ -113,7 +118,7 @@ fn run() -> Check<()> {
     db.sync_all().map_err(|_| "cannot sync database")?;
     checkpoint("synced")?;
     drop(log);
-    if mode == "rollback" { return recovery::undo(&dir, &db, &plan); }
+    if mode == "rollback" { return recovery::undo(&dir, &db, &plan, false); }
     std::fs::remove_file(JOURNAL).map_err(|_| "cannot delete journal")?;
     checkpoint("commit")?;
     dir.sync_all().map_err(|_| "commit outcome uncertain")?;

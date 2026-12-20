@@ -1,0 +1,124 @@
+"""Kill SQLite between cache flushes and recover the resulting files in Rattle."""
+from ctypes import CDLL, byref, c_char_p, c_int, c_void_p
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+
+import crash
+
+STAGES = ("cached-debit", "flushed-debit", "cached-credit", "flushed-credit", "committed")
+
+
+def library():
+    # A separate SQLite handle owned entirely by the worker. Never use
+    # CPython's connection internals to get at sqlite3_db_cacheflush().
+    lib = CDLL("libsqlite3.so.0")
+    lib.sqlite3_libversion.restype = c_char_p
+    lib.sqlite3_open_v2.argtypes = [c_char_p, c_void_p, c_int, c_char_p]
+    lib.sqlite3_exec.argtypes = [c_void_p, c_char_p, c_void_p, c_void_p, c_void_p]
+    lib.sqlite3_db_cacheflush.argtypes = [c_void_p]
+    lib.sqlite3_close.argtypes = [c_void_p]
+    return lib
+
+
+def checkpoint(name):
+    print(name, flush=True)
+    crash.require(sys.stdin.buffer.read(1) == b"+", "missing acknowledgement")
+
+
+def worker():
+    data = sys.stdin.buffer.read(4 * 4096)
+    crash.require(len(data) == 4 * 4096, "missing fixture")
+    with Path("transfer.db").open("xb") as fresh:
+        fresh.write(data)
+    lib = library()
+    db = c_void_p()
+    # SQLITE_OPEN_READWRITE. No CREATE, fixed relative name, private directory.
+    crash.require(lib.sqlite3_open_v2(b"transfer.db", byref(db), 2, None) == 0, "SQLite open failed")
+
+    def sql(stmt):
+        crash.require(lib.sqlite3_exec(db, stmt, None, None, None) == 0, stmt)
+
+    try:
+        sql(b"PRAGMA journal_mode=DELETE; PRAGMA synchronous=FULL; BEGIN IMMEDIATE")
+        sql(b"UPDATE accounts SET credits=credits-40 WHERE id=1")
+        checkpoint("cached-debit")
+        crash.require(lib.sqlite3_db_cacheflush(db) == 0, "debit flush failed")
+        checkpoint("flushed-debit")
+        sql(b"UPDATE accounts SET credits=credits+40 WHERE id=2")
+        checkpoint("cached-credit")
+        crash.require(lib.sqlite3_db_cacheflush(db) == 0, "credit flush failed")
+        checkpoint("flushed-credit")
+        sql(b"COMMIT")
+        checkpoint("committed")
+    finally:
+        lib.sqlite3_close(db)
+
+
+def stop(folder, cut):
+    seed = subprocess.check_output([crash.WRITER, "seed"], timeout=10)
+    with subprocess.Popen([sys.executable, str(Path(__file__).resolve()), "--worker"],
+                          stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                          cwd=folder) as process:
+        try:
+            process.stdin.write(seed)
+            process.stdin.flush()
+            for name in STAGES:
+                crash.step(process, name)
+                if name == cut:
+                    crash.kill(process)
+                    return
+                crash.resume(process)
+            raise AssertionError(cut)
+        finally:
+            if process.poll() is None:
+                process.kill()
+            process.wait(timeout=10)
+
+
+def restore(folder):
+    result = subprocess.run([crash.WRITER, "recover-sqlite"], input=b"+" * 12,
+                            capture_output=True, cwd=folder, timeout=10)
+    crash.require(result.returncode == 0, (result.stderr, result.stdout))
+    crash.require(not (folder / "transfer.db-journal").exists(), "journal survived recovery")
+    return result.stdout.decode().splitlines()
+
+
+def run(cut):
+    with TemporaryDirectory(prefix="rattlesql-sqlite-") as tmp:
+        folder = Path(tmp)
+        stop(folder, cut)
+        path = folder / "transfer.db"
+        raw = folder / "raw.db"
+        shutil.copyfile(path, raw)
+        isolated = crash.sqlite(raw)
+        expected = {"cached-debit": crash.OLD, "flushed-debit": crash.HALF,
+                    "cached-credit": crash.HALF}.get(cut, crash.NEW)
+        crash.require(isolated == expected, (cut, isolated))
+        other = crash.fork(folder, "sqlite")
+        events = restore(folder)
+        result = crash.rattle(path)
+        oracle = crash.sqlite(other / "transfer.db")
+        crash.require(result == oracle == (crash.NEW if cut == "committed" else crash.OLD), result)
+        crash.require(path.read_bytes() == (other / "transfer.db").read_bytes(), "different files")
+        crash.require(crash.sqlite(path) == result, "restored database failed SQLite check")
+        return isolated, result, [e for e in events if e.startswith("undo-") and e[5:].isdigit()]
+
+
+def main():
+    print(f"SQLite {library().sqlite3_libversion().decode()} writes. RattleSQL recovers.\n")
+    print("SIGKILL after        File alone        RattleSQL         Pages restored")
+    for cut in STAGES:
+        raw, result, undo = run(cut)
+        pages = ", ".join(event[5:] for event in undo) or "none"
+        print(f"{cut:<20} {crash.pair(raw)}    →   {crash.pair(result)}     {pages}")
+    print("\nIndependent SQLite recovery produced the same bytes at all five stops.")
+
+
+if __name__ == "__main__":
+    if sys.argv[1:] == ["--worker"]:
+        worker()
+    else:
+        main()

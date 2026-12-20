@@ -17,7 +17,7 @@ The plan allows up to 600 lines of up to 120 characters each. No diary entries a
 ## Development loop
 
 Use Linux x86-64 with AVX2, Bash, Make, GNU coreutils, curl, tar and Python
-3.10+ with the standard SQLite module. Use a recent Git with SHA-256 repository
+3.10+ with the standard SQLite module. Crash tests also need libsqlite3.so.0. Use a recent Git with SHA-256 repository
 support. The CLI has no Python or SQLite runtime dependency.
 
 | Command | Purpose |
@@ -28,6 +28,7 @@ support. The CLI has no Python or SQLite runtime dependency.
 | `make matrix` | Compare 8 full scans, 256 key lookups and 128 ranges with SQLite |
 | `make corpus` | Fetch pinned Chinook and OurAirports data and [compare every table](docs/corpus.md) |
 | `make scale` | Create a million-row file and check six queries against SQLite |
+| `make reverse-demo` | Kill SQLite between cache flushes and recover with RattleSQL using Linux libsqlite3.so.0 |
 | `make crash-demo` | Kill a [transfer](docs/transactions.md) at 12 checkpoints and let SQLite recover |
 | `make crash-test` | Exercise contention, interrupted transactions and clean commit with fast builds |
 | `make power-test` | Enumerate 80 modeled disk states across transfer and rollback |

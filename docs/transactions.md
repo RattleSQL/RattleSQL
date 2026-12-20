@@ -177,3 +177,30 @@ The protocol still requires a private directory, both input images and a
 known schema. The tests reconstruct the intended change from the original
 arguments on restart. There is no general write API for existing databases.
 The single-leaf index limit applies to the initial and final states.
+
+## Kill SQLite instead
+
+`make reverse-demo` uses Linux’s `libsqlite3.so.0` to open a fresh RattleSQL
+image. SQLite runs the two updates in one transaction. A separate
+[worker](../transactions/reverse.py) calls SQLite’s public
+[cache flush](https://sqlite.org/c3ref/db_cacheflush.html) API to push
+uncommitted pages to the file. It stops at a pipe after each update,
+flush and commit. The parent sends SIGKILL and waits for the process to die.
+
+With SQLite 3.46.1 writing, the first flush wrote Titan’s page and the
+second wrote Europa’s. SQLite left two journal segments with separate
+checksum seeds and 512-byte header sectors. RattleSQL and SQLite 3.53.1
+recovered separate copies. All five database files matched byte for byte.
+
+The [parser](../transactions/src/native.rt) validates each segment before
+writing any page. It checks alignment, page numbers, record counts, the
+original size, checksums and the old bytes. A final disabled segment must
+never justify a changed page. Rattle checks the next header offset is a
+multiple of the sector size in the half-open range from the record end
+to one sector past it. This experiment accepts at most 64 KiB of journal,
+512 to 4,096-byte power-of-two sectors and only the original four-page
+account layout. It does not handle a super-journal or WAL.
+
+The [restart test](../transactions/test_reverse.py) also kills RattleSQL
+after it restores Titan but before it restores Europa. A standalone copy
+briefly shows 70 + 70. Reopening with the journal brings the total back to 100.

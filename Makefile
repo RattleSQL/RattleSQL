@@ -115,3 +115,7 @@ fault-test: build .local/transactions
 .PHONY: power-test
 power-test: build .local/transactions
 	python3 transactions/power.py
+
+.PHONY: reverse-demo
+reverse-demo: build .local/transactions
+	@python3 transactions/reverse.py

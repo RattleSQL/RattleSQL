@@ -2,9 +2,9 @@
 use images::{Check, PAGE};
 use crate::changes::Changes;
 
-const MAGIC: [u8; 8] = [0xd9, 0xd5, 0x05, 0xf9, 0x20, 0xa1, 0x63, 0xd7];
+pub const MAGIC: [u8; 8] = [0xd9, 0xd5, 0x05, 0xf9, 0x20, 0xa1, 0x63, 0xd7];
 
-fn checksum(page: &[u8], seed: u32) -> u32 {
+pub fn checksum(page: &[u8], seed: u32) -> u32 {
     let mut sum = seed;
     let mut i = page.len();
     while i > 200 {
@@ -44,19 +44,15 @@ fn payload(index: usize, count: usize) -> usize
     4100 + index * 4104
 }
 
-fn word(bytes: &[u8], pos: usize) -> u32 {
+pub fn word(bytes: &[u8], pos: usize) -> u32 {
     u32::from_be_bytes([bytes[pos], bytes[pos + 1], bytes[pos + 2], bytes[pos + 3]])
-}
-
-pub fn record(bytes: &[u8], index: usize) -> &[u8] {
-    let start = payload(index, (bytes.len() - PAGE) / (PAGE + 8));
-    &bytes[start..start + PAGE]
 }
 
 // Validate the entire segment before writing even the first restored page.
 // Only the experiment's planned layout is supported. An unrelated database
 // with a structurally valid journal must still fail closed.
-pub fn validate(bytes: &[u8], plan: &Changes) -> Check<()> {
+pub fn validate(bytes: &[u8], plan: &Changes) -> Check<Vec<(usize, usize)>> {
+    let mut saved = Vec::new();
     if bytes.len() != plan.journal_size() {
         return Err("unexpected recovery size");
     }
@@ -70,11 +66,12 @@ pub fn validate(bytes: &[u8], plan: &Changes) -> Check<()> {
         let at = payload(i, plan.saved.len());
         let n = plan.saved[i];
         if word(bytes, at - 4) as usize != n { return Err("unexpected journal page"); }
-        let page = record(bytes, i);
+        let page = &bytes[at..at + PAGE];
+        saved.push((n, at));
         if word(bytes, at + PAGE) != checksum(page, seed) { return Err("journal checksum mismatch"); }
         if page != &plan.before[(n - 1) * PAGE..n * PAGE] { return Err("foreign journal image"); }
     }
-    Ok(())
+    Ok(saved)
 }
 
 // Before the first sync, the file may be a short prefix. Under the

@@ -1,0 +1,82 @@
+// Accept SQLite's multi-segment DELETE journals for the two-account experiment.
+// Each cache flush may finish a segment, align to a sector and start another.
+use images::{Check, PAGE};
+use crate::changes::Changes;
+use crate::journal::{MAGIC, checksum, word};
+
+// Next header starts at the next sector boundary, including the current
+// position if already aligned. The input file is capped at 64 KiB.
+#[total]
+fn aligned(pos: usize, sector: usize) -> usize
+    ensures limited {
+        pos ≤ 65536 → 512 ≤ sector → sector ≤ 4096 →
+        (pos ≤ result) × (result < pos + sector) × (result % sector ≡ 0)
+    }
+    ensures excessive { 65536 < pos → result ≡ 0 }
+    ensures small { sector < 512 → result ≡ 0 }
+    ensures large { 4096 < sector → result ≡ 0 }
+{
+    if pos > 65536 || sector < 512 || sector > 4096 { return 0; }
+    let rem = pos % sector;
+    if rem == 0 { pos } else { pos + sector - rem }
+}
+
+pub fn committed(bytes: &[u8], target: &[u8]) -> bool {
+    if bytes.len() != target.len() || bytes.len() < 100 { return false; }
+    // SQLite writes its version at offset 96 when committing.
+    let version = word(bytes, 96);
+    version >= 3000000 && version < 4000000 && bytes[..96] == target[..96] && bytes[100..] == target[100..]
+}
+
+pub fn records(bytes: &[u8], current: &[u8], plan: &Changes) -> Check<Vec<(usize, usize)>> {
+    if !plan.demo || current.len() != 4 * PAGE || bytes.len() < 512 || bytes.len() > 65536 {
+        return Err("unsupported SQLite recovery image");
+    }
+    let sector = word(bytes, 20) as usize;
+    if ![512usize, 1024, 2048, 4096].contains(&sector) { return Err("unexpected sector size"); }
+    let mut saved = Vec::new();
+    let mut seen = [false; 4];
+    let mut pos = 0;
+    while pos < bytes.len() {
+        if bytes.len() - pos < sector || word(bytes, pos + 16) != 4
+            || word(bytes, pos + 20) as usize != sector || word(bytes, pos + 24) as usize != PAGE {
+            return Err("invalid SQLite journal header");
+        }
+        let count = word(bytes, pos + 8) as usize;
+        let seed = word(bytes, pos + 12);
+        let inactive = bytes[pos..pos + 12] == [0u8; 12][..];
+        if !inactive && (bytes[pos..pos + 8] != MAGIC[..] || count == 0 || count > 4) {
+            return Err("unexpected SQLite record count or magic");
+        }
+        pos += sector;
+        // After the last published segment there can be a disabled draft
+        // containing complete records. Validate them but never replay them.
+        let entries = if inactive { (bytes.len() - pos) / (PAGE + 8) } else { count };
+        for _ in 0..entries {
+            if bytes.len() - pos < PAGE + 8 { return Err("short SQLite journal record"); }
+            let n = word(bytes, pos) as usize;
+            if n == 0 || n > 4 || seen[n - 1] { return Err("invalid SQLite journal page"); }
+            let start = pos + 4;
+            let page = &bytes[start..start + PAGE];
+            if checksum(page, seed) != word(bytes, start + PAGE) { return Err("bad SQLite record checksum"); }
+            if page != &plan.before[(n - 1) * PAGE..n * PAGE] { return Err("foreign SQLite journal page"); }
+            if !inactive {
+                saved.push((n, start));
+                seen[n - 1] = true;
+            }
+            pos = start + PAGE + 4;
+        }
+        if inactive {
+            if pos != bytes.len() { return Err("partial final SQLite segment"); }
+            break;
+        }
+        pos = aligned(pos, sector);
+    }
+    for i in 0..4 {
+        let range = i * PAGE..(i + 1) * PAGE;
+        if !seen[i] && current[range.clone()] != plan.before[range] {
+            return Err("changed page without a published record");
+        }
+    }
+    Ok(saved)
+}

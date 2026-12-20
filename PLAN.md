@@ -18,8 +18,9 @@ Rattle recovery matches SQLite on the fixture, including 24 kills during rollbac
 `make fault-test` checks the actual syscall sequence and 44 Linux error injections with strace.
 `make power-test` checks 80 modeled cases at 20 boundaries. See [assumptions](docs/transactions.md#power-loss-model).
 [Indexed batches](docs/transactions.md#indexed-batches) cover updates, deletes, constraints, growth and shrink.
-**Next action.** Reverse the crash experiment. Flush uncommitted SQLite pages, kill SQLite and use Rattle
-to recover its journal. Validate the known fixture, record checksums and multiple journal headers first.
+`make reverse-demo` kills SQLite between cache flushes. Rattle restores the [journal](docs/transactions.md).
+**Next action.** Add the interrupted rollback witness to the replay. A second kill leaves an isolated
+copy with 140 credits. Compare both restart paths with 100. Then stress generated transaction sequences.
 
 ## Start from zero
 
