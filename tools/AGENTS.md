@@ -34,6 +34,8 @@
   Never convert a crash or wrong result into a refusal. Run `make dialect-record` after adding SQL,
   inspect each gain and compare with `make dialect`. Check duplicates and types even when order is
   unspecified. Report different orders explicitly. A pin or selection change requires a new baseline.
+  Keep `make dialect-extra` separate. Use SQLite 3.46+ with JSON and run `make dialect-extra-record`
+  for the checked comparison. Review named changes in site/extra.json. Never skip a new SQLite error.
 - [Catalogue requests](../site/catalogue.json) are a fixed workload. Change a `matched` flag only
   after `make catalogue` reports a new match. Keep SQL and parameters identical across all consumers.
   Bind CLI text with `text:` and compare the exact typed row sequence even when a result is empty.

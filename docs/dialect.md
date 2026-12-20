@@ -35,6 +35,34 @@ SQLite 3.53.1 uses the age index. RattleSQL scans in rowid order. Both return th
 The third order difference is a join of users over 70 with products sharing their ID.
 None of the three queries specifies ORDER BY.
 
+## Second sample
+
+The [second sample](https://rattlesql.dev/coverage.html#extra) asks about expressions,
+window functions and JSON. On SQLite 3.46.1 and 3.53.1, the checked CLI matched 24 of
+568 reads in order and refused 544 before returning a row. Of the 568, 470 test JSON.
+These cases exercise different features from the first sample. Keep the two scores separate.
+
+| Turso suite | Matched | Reads |
+|---|---:|---:|
+| COALESCE | 0 | 3 |
+| GLOB | 3 | 9 |
+| Arithmetic and math | 16 | 43 |
+| NULL | 5 | 6 |
+| Window functions | 0 | 37 |
+| JSON | 0 | 470 |
+
+Run `make dialect-extra` with SQLite 3.46 or later and JSON support. Use
+`RATTLESQL_BIN=bazel-bin/rattlesql make dialect-extra` after `make proof` for the checked CLI.
+`python3 tools/dialect.py --extra --verbose` prints a diagnostic for each refusal.
+After adding support, run `make dialect-extra-record` and review [the named matches](../site/extra.json).
+
+The six default.sqltest files at the same [pin](#inputs) contain 632 cases.
+Exclude 56 expected errors and five multi-statement tests. One query needs the
+`generate_series` extension. Two use negative JSON array indices with the arrow
+operators, which require SQLite 3.47. The [runner](../tools/dialect.py) names these three
+exclusions. Any other SQLite error fails the run. Both samples use the same backup
+procedure, digest checks and typed comparison.
+
 ## Join checks
 
 `make joins` runs [6,048 comparisons](../tools/joins.py) outside the pinned sample.

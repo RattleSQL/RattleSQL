@@ -223,6 +223,13 @@ dialect: build
 dialect-record: proof
 	RATTLESQL_BIN=bazel-bin/rattlesql python3 tools/dialect.py --record
 
+.PHONY: dialect-extra dialect-extra-record
+dialect-extra: build
+	python3 tools/dialect.py --extra
+
+dialect-extra-record: proof
+	RATTLESQL_BIN=bazel-bin/rattlesql python3 tools/dialect.py --extra --record
+
 .PHONY: catalogue
 catalogue: proof bindings .local/transactions
 	RATTLESQL_BIN=bazel-bin/rattlesql PYTHONPATH=bindings:transactions python3 tools/node_package.py --catalogue

@@ -210,6 +210,17 @@ def coverage(page, url):
     links = page.locator("#suites details[open] li a").evaluate_all("(a) => a.map(n => n.hash)")
     assert links == [f"#L{line}" for line in suites["select"]["matches"].values()]
     fits(page)
+    extra = json.loads((SITE / "extra.json").read_text())["suites"]
+    visit(page, url + "coverage.html#extra", "#extra[open] #more-suites details:first-child summary")
+    assert page.inner_text("#extra-count") == f"{sum(len(row['matches']) for row in extra.values())} / 568"
+    assert page.locator("#more-suites summary").count() == len(extra)
+    for i, (name, suite) in enumerate(extra.items()):
+        details = page.locator("#more-suites details").nth(i)
+        assert name in details.locator("summary").inner_text()
+        assert details.locator("li").count() == len(suite["matches"])
+        assert details.locator("summary span").inner_text() == f"{len(suite['matches'])} / {suite['queries']}"
+    press(page, "#more-suites details:nth-child(3) summary")
+    fits(page)
     credits = json.loads((SITE / "credits.json").read_text())
     visit(page, url + "coverage.html#credits", "#credits[open] #credit-sql mark")
     for case in credits["cases"]:

@@ -1,0 +1,56 @@
+{
+  "pin": "e716c4d73a63fcca51961b8ecdc1e6e8678685fb",
+  "suites": {
+    "coalesce": {
+      "queries": 3,
+      "matches": {}
+    },
+    "glob": {
+      "queries": 9,
+      "matches": {
+        "where-glob": 21,
+        "where-glob-question-mark": 29,
+        "where-glob-impossible": 79
+      }
+    },
+    "math": {
+      "queries": 43,
+      "matches": {
+        "add-agg-int": 4,
+        "add-agg-float": 18,
+        "add-agg-int-agg-int-2": 32,
+        "subtract-agg-int": 53,
+        "subtract-agg-float": 67,
+        "subtract-agg-int-agg-int-2": 81,
+        "multiply-agg-int": 112,
+        "multiply-agg-float": 126,
+        "multiply-agg-int-agg-int-2": 140,
+        "divide-agg-int": 168,
+        "divide-agg-float": 182,
+        "divide-agg-int-agg-int-2": 202,
+        "divide-agg-int-agg-float-2": 219,
+        "divide-agg-float-agg-int-2": 226,
+        "remainder-agg-int": 325,
+        "remainder-agg-float": 332
+      }
+    },
+    "null": {
+      "queries": 6,
+      "matches": {
+        "isnull": 3,
+        "is-null": 10,
+        "notnull": 17,
+        "sel-true": 31,
+        "sel-false": 38
+      }
+    },
+    "window": {
+      "queries": 37,
+      "matches": {}
+    },
+    "json": {
+      "queries": 470,
+      "matches": {}
+    }
+  }
+}

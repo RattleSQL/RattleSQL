@@ -37,7 +37,7 @@ function showRows(item, name, {columns, rows}) {
 
 function openRequest() {
   const item = document.getElementById(location.hash.slice(1));
-  if (item?.matches('#credits, #limit, #tracks-never-sold, #self-titled, #catalogue details, #issues details, #airports details')) {
+  if (item?.matches('#extra, #credits, #limit, #tracks-never-sold, #self-titled, #catalogue details, #issues details, #airports details')) {
     item.open = true;
     item.scrollIntoView();
   }
@@ -195,21 +195,11 @@ function showLimits(plans) {
   display();
 }
 
-async function report() {
-  const [requests, {pin, suites}, rows, apps, example, artists, limits, credits] = await Promise.all(
-    [read('catalogue'), read('queries'), read('rows'), read('workloads'), read('unsold'), read('artists'), read('limits'), read('credits')]);
-  showPlans(example);
-  showArtists(artists);
-  showLimits(limits);
-  showCredits(credits);
-  application('catalogue', 'songs', requests, rows);
-  application('issues', 'tickets', apps.issues);
-  application('airports', 'flights', apps.airports);
-
+function showSuites(target, score, {pin, suites}) {
   let total = 0, count = 0;
   for (const [suite, {queries, matches, differentOrder = []}] of Object.entries(suites)) {
     const hits = Object.keys(matches).length;
-    const item = entry('suites', suite, hits + ' / ' + queries, hits);
+    const item = entry(target, suite, hits + ' / ' + queries, hits);
     const url = 'https://github.com/tursodatabase/turso/blob/' + pin +
       '/sqlite/conformance/sqlite-sqltests/' + suite + '/default.sqltest';
     append(item, 'a', 'Source file ↗').href = url;
@@ -224,7 +214,23 @@ async function report() {
     count += hits;
     total += queries;
   }
-  document.querySelector('#reads').value = count + ' / ' + total;
+  document.getElementById(score).textContent = count + ' / ' + total;
+}
+
+async function report() {
+  const [requests, original, rows, apps, example, artists, limits, credits, extra] = await Promise.all(
+    [read('catalogue'), read('queries'), read('rows'), read('workloads'), read('unsold'), read('artists'), read('limits'), read('credits'),
+     read('extra')]);
+  showPlans(example);
+  showArtists(artists);
+  showLimits(limits);
+  showCredits(credits);
+  application('catalogue', 'songs', requests, rows);
+  application('issues', 'tickets', apps.issues);
+  application('airports', 'flights', apps.airports);
+
+  showSuites('suites', 'reads', original);
+  showSuites('more-suites', 'extra-count', extra);
   window.addEventListener('hashchange', openRequest);
   openRequest();
 }

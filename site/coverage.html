@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>SQL coverage · RattleSQL</title>
-  <meta name="description" content="Which queries can RattleSQL answer? Compare three applications and 358 read queries with SQLite.">
+  <meta name="description" content="Which queries can RattleSQL answer? Compare three applications and two samples of Turso queries with SQLite.">
   <link rel="canonical" href="https://rattlesql.dev/coverage.html">
   <link rel="icon" href="icon.png">
   <link rel="stylesheet" href="style.css">
@@ -188,6 +188,12 @@
         <output id="reads">…</output>
         <p>We check row order for every query with ORDER BY, LIMIT or OFFSET. Open a group to see where an unordered query returned the same rows in a different order. Run <code>make dialect</code>.</p>
         <div id="suites"></div>
+        <details id="extra">
+          <summary>Second sample <span id="extra-count"></span></summary>
+          <p>470 of these 568 queries test JSON. The rest cover expressions and window functions.
+            We keep the two samples separate. <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/dialect.md#second-sample">Method</a></p>
+          <div id="more-suites"></div>
+        </details>
       </section>
       <section>
         <h2>Issue tracker</h2>

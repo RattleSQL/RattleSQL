@@ -15,9 +15,9 @@ The CLI, C library, Python and Node remain read-only. Keep the M8 ABI under test
 The pathless [writer](writer/README.md) and [SQL recovery demo](docs/transactions.md#one-query-two-answers)
 share a parser. Only disposable tests can persist a transaction.
 
-**Next action.** Pin a second Turso SQL sample in `tools/dialect.py` without changing the original 358.
-Check coalesce, glob, math, null, window and JSON on the same snapshot. Separate unavailable SQLite
-features from RattleSQL refusals. Compare two SQLite versions before adding syntax.
+**Next action.** Allow a bound value or numeric literal before an aggregate in `src/sql.rt` and `src/scalar.rt`.
+Check subtraction, division, shifts and signed operands against SQLite. Preserve result names and bind order.
+Run `make verify bindings-test catalogue dialect dialect-extra`.
 
 Run `make test matrix dialect` for reads. [The 358 reads](docs/dialect.md) compare one closed
 snapshot with SQLite. For new matches run `make dialect-record` and review the named changes.
@@ -177,8 +177,10 @@ languages and the acceptance details are working proposals.
   - [Sorted rowid probes](docs/measurements.md#a-million-rows) cut a 64-request batch from 96 visits to four.
     Track 1, its album and artist need three decoded records. Run `make scale catalogue`.
     [Three songs](https://rattlesql.dev/coverage.html#credits) shows four plans with per-table counts.
-  - Add a second SQL sample after these joins. Pin inputs before implementing more syntax and record refusals.
-    Keep the 358 cases fixed. Add multi-table Chinook requests separately. Measure reads and memory.
+  - A [second sample](docs/dialect.md#second-sample) starts at 24/568. 470 statements test JSON.
+    Use `make dialect-extra` with SQLite 3.46+ and JSON. Keep the first 358 queries fixed.
+  - Extend arithmetic, NULL handling and string comparisons. Track new matches on both samples separately.
+    Plan windows and JSON as separate increments with explicit memory limits and malformed-input tests.
 
 - [ ] M16. Transactions beyond the fixed fixture.
   - Design a second indexed schema and multi-page index updates. Require byte-level recovery tests
