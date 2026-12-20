@@ -141,6 +141,7 @@ class NumericFilterTests(DatabaseCase):
             data[cell + slot] = new
             self.file.write_bytes(data)
             self.assertIn(message, self.cli("SELECT v FROM t INDEXED BY ix WHERE k=42", error=True))
+            self.assertIn(message, self.cli("SELECT max(v) FROM t WHERE k=42", error=True))
 
     def test_lookup_rejects_table_cycle(self):
         self.create("CREATE TABLE t(k,v); CREATE INDEX ix ON t(k)", 512, [(7, str(i)) for i in range(500)])

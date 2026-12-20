@@ -70,6 +70,9 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   repeated-page guard per key. For positive IN lists, deduplicate first. Reset the cursor and visited set
   between keys, carry OFFSET, LIMIT and progress forward, and check each fetched record against the
   specific key that led to it. Check misses and both directions in `make indexes bindings-test`.
+- For grouped equality lookups, select hidden inputs before choosing a covering plan. Remap
+  group keys, aggregate operands, separators and input order together. Keep the group pagination
+  out of the index scan. Run `make catalogue` for the three access paths on Track.AlbumId.
 - Compute column arithmetic after restoring rowids and REAL affinity. Reject orders by a computed alias
   or position until sorting can use that value. Sorting by the source column can reverse the result.
 - For [column functions](function.rt), fill owned results before borrowing text for the callback.

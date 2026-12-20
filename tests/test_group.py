@@ -2,8 +2,9 @@
 import json
 from contextlib import closing
 import sqlite3
+import subprocess
 
-from support import DatabaseCase
+from support import BINARY, DatabaseCase
 
 
 class GroupTests(DatabaseCase):
@@ -111,6 +112,50 @@ class GroupTests(DatabaseCase):
                      "SELECT group_concat(v) FROM t WHERE k>3 GROUP BY 'all'",
                      "SELECT count(*), k FROM t GROUP BY 'x',k ORDER BY k")
         self.cli("SELECT v FROM t GROUP BY 'one'", error=True)
+
+    def test_grouped_index_probe(self):
+        self.create("""CREATE TABLE t(id INTEGER PRIMARY KEY, v TEXT, k INTEGER, priority INTEGER, s TEXT);
+                     CREATE INDEX by_k ON t(k);
+                     CREATE INDEX by_s ON t(s);""", 512,
+                    [(i, f"label {i}", i % 100, -i, str(i % 100)) for i in range(1500)])
+        cases = [
+            ("SELECT k, count(*), count(DISTINCT id), sum(id), min(id), max(id) FROM t {} WHERE k=3 GROUP BY k", True),
+            ("SELECT group_concat(id,k) FROM t {} WHERE k=3", True),
+            ("SELECT k, count(id) FROM t {} WHERE k=3 GROUP BY k HAVING count(*)>=1 ORDER BY sum(id)", True),
+            ("SELECT k, count(id) FROM t {} WHERE k=3 GROUP BY k ORDER BY max(priority)", False),
+            ("SELECT min(v),max(v),group_concat(v) FROM t {} WHERE k=3", False),
+            ("SELECT count(*),sum(id),max(v) FROM t {} WHERE k=99 GROUP BY 'x'", False),
+            ("SELECT priority,count(1) FROM t {} WHERE k=3 GROUP BY priority ORDER BY priority LIMIT 3 OFFSET 2", False),
+            ("SELECT group_concat(v),count(1) FROM t {} WHERE k=777", False),
+            ("SELECT min(id),max(k) FROM t {} WHERE k=777 GROUP BY k", True),
+        ]
+        if sqlite3.sqlite_version_info >= (3, 44):
+            cases.extend([
+                ("SELECT group_concat(k,id ORDER BY id DESC) FROM t {} WHERE k=3", True),
+                ("SELECT group_concat(id, k ORDER BY priority) FROM t {} WHERE k=3", False),
+                ("SELECT group_concat(id, v ORDER BY id) FROM t {} WHERE k=3", False),
+                ("SELECT group_concat(v,'|' ORDER BY priority, id) FROM t {} WHERE k=3 GROUP BY k", False),
+            ])
+        for template, covering in cases:
+            with self.subTest(template=template):
+                for hint in ("", "INDEXED BY by_k", "NOT INDEXED"):
+                    sql = template.format(hint)
+                    self.compare(sql)
+                    run = subprocess.run([BINARY, self.file, "--stats", sql], check=True, timeout=10,
+                                         capture_output=True, text=True)
+                    stats = [dict(field.split("=") for field in row.split()) for row in run.stderr.splitlines()[1:]]
+                    if hint == "NOT INDEXED":
+                        self.assertEqual([int(s["records_decoded"]) for s in stats], [1500])
+                    else:
+                        self.assertEqual([s["root"] for s in stats], ["3"] if covering else ["3", "2"])
+                        for source in stats:
+                            self.assertEqual(int(source["records_decoded"]), 0 if "777" in sql else 15)
+        self.compare("SELECT sum(id),group_concat(v) FROM t INDEXED BY by_s WHERE s='3'",
+                     "SELECT group_concat(s,id) FROM t INDEXED BY by_s WHERE s='3' GROUP BY s",
+                     "SELECT count(*),k FROM t WHERE k>=98 GROUP BY k ORDER BY k")
+        for suffix in ("INDEXED BY by_s WHERE k=3", "INDEXED BY by_k WHERE k>2",
+                       "INDEXED BY by_k WHERE k IN (1,2)", "INDEXED BY by_k WHERE k=3 AND id>1"):
+            self.cli("SELECT max(v) FROM t " + suffix, error=True)
 
     def test_group_concat_limit(self):
         self.create("""CREATE TABLE t(s TEXT);

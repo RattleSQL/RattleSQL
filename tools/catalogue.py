@@ -126,6 +126,16 @@ def run(app, env):
                 if not answer or not answer["rows"]:
                     raise ValueError(f"missing track list for {name}")
                 print(f"track lists · {name} · {actual}", flush=True)
+                if name == "album tracks":
+                    # Only the access path changes. Keep the forced scan as a baseline.
+                    for hint, expected in (("NOT INDEXED", (58, 3503)), ("INDEXED BY IFK_TrackAlbumId", (4, 20))):
+                        query = sql.replace("FROM Track WHERE", f"FROM Track {hint} WHERE")
+                        alternate, cost = measure(app, env, node, db, path, image, query, params)
+                        if alternate != answer or (cost["pages"], cost["decoded"]) != expected:
+                            raise ValueError(f"track list changed under {hint}: {cost}")
+                        if hint.startswith("INDEXED") and cost != actual:
+                            raise ValueError(f"automatic album lookup changed: {actual}")
+                        print(f"  {hint} · {cost}")
         else:
             print("Skipping additional track lists. Ordered aggregates require SQLite 3.44 or newer.")
     if corpus.fingerprint(path) != before:

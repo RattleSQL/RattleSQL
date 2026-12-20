@@ -322,7 +322,9 @@ use the sort limits above for input and output separately, with up to 64
 explicit outputs. Extra ordering and filter fields count toward the buffer
 limits. A single HAVING condition can compare a count, sum or average
 with a signed integer or integer parameter. It runs before ordering and
-pagination. Forced indexes on these buffered aggregates are unsupported.
+pagination. With a single numeric or BINARY equality on a rowid table,
+`INDEXED BY` can force a [grouped lookup](indexes.md#aggregating-one-key).
+Use `NOT INDEXED` to compare the table scan.
 
 ```sql
 SELECT ArtistId, count(*) AS albums FROM Album

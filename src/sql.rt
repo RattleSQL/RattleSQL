@@ -693,6 +693,39 @@ pub struct Plan {
 
 // Defer pagination until after sorting. Validate logical keys before
 // remapping them into a WITHOUT ROWID record.
+// A single equality leaves the secondary entries in signed rowid order.
+// Order and delimiter columns were selected before this decision. Only
+// remap to (key, rowid) when the entire group can use those two fields.
+fn group_index(bounds: &mut Bounds, key: usize, table_root: u32, slots: &mut [usize],
+               kinds: &mut [Kind], by: &mut [(usize, bool)], real: &mut Vec<bool>) -> Check<()> {
+    for i in 0..bounds.selected.len() {
+        if i != key && bounds.selected[i] {
+            bounds.access = Access::Lookup(table_root);
+            return Ok(());
+        }
+    }
+    let width = real.len();
+    let remap = |slot: &mut usize| -> Check<()> {
+        if *slot == key { *slot = 0; }
+        else if *slot == width { *slot = 1; }
+        else { return Err("unselected aggregate input"); }
+        Ok(())
+    };
+    for slot in slots { remap(slot)?; }
+    for (slot, _) in by { remap(slot)?; }
+    for kind in kinds {
+        if let Kind::Concat(_, separator, keys) = kind {
+            if let Separator::Column(slot) = separator { remap(slot)?; }
+            for (slot, _) in keys { remap(slot)?; }
+        }
+    }
+    *real = vec![real[key], false];
+    bounds.access = Access::Covering;
+    bounds.filter = Some(0);
+    bounds.selected.clear();
+    Ok(())
+}
+
 fn buffered_order(bounds: &mut Bounds, table: &Table, mut keys: Vec<(usize, bool)>,
                   streams: bool, distinct: bool) -> Check<Option<Order>> {
     if (!distinct && (keys.is_empty() || streams)) || bounds.count_only { return Ok(None); }
@@ -1058,7 +1091,6 @@ pub fn parse(schema: &[Row], query: &str, params: &[Cell<'_>], derived: bool) ->
         if let Some(subquery) = &mut membership { subquery.bounds.limit = 0; }
     }
     if grouped {
-        if forced { return Err(PrepareError::Sql("forced indexes on aggregates are unsupported")); }
         if all || outputs > 64 { return Err(PrepareError::Sql("expected up to 64 explicit grouped outputs")); }
         for i in 0..slots.len() {
             let slot = slots[i];
@@ -1107,6 +1139,19 @@ pub fn parse(schema: &[Row], query: &str, params: &[Cell<'_>], derived: bool) ->
                     if slot < cols.len() { bounds.selected[slot] = true; }
                 }
             }
+        }
+        if join.is_none() && membership.is_none() && table.leading.is_none() && equality
+            && matches!(bounds.test, Test::Span(_, _) | Test::Bytes(_))
+            && !matches!(hint, Some(Indexed::NotIndexed)) {
+            if let Some(key) = bounds.filter {
+                if let Some(index) = candidate(schema, &name, &cols[key].name, &hint) {
+                    group_index(&mut bounds, key, root, &mut slots, &mut kinds, &mut by, &mut real)?;
+                    root = index;
+                }
+            }
+        }
+        if forced && !bounds.secondary() {
+            return Err(PrepareError::Sql("aggregate needs one equality on the requested index"));
         }
         // SQLite 3.53.1 copies the direction into the grouping sort
         // when both lists have one term. This affects aggregate ties.

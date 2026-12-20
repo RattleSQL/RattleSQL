@@ -17,6 +17,33 @@ Chinook file, the reader visits three schema pages and two pages rooted at
 the AlbumId index. Inspect its physical entries with
 `--index IFK_TrackAlbumId`.
 
+## Aggregating one key
+
+List the tracks on the first Chinook album in TrackId order.
+
+```sql
+SELECT AlbumId, group_concat(Name, ' • ' ORDER BY TrackId) AS tracks
+FROM Track WHERE AlbumId = 1 GROUP BY AlbumId;
+```
+
+Run `make catalogue` with SQLite 3.44 or newer. On SQLite 3.53.1 the
+checked reader, Python and installed Node package returned the same ten
+names as SQLite. The runner checks the automatic plan and repeats the
+query with each hint. The counts exclude three schema pages.
+
+| Access path | Index visits | Table visits | Index entries decoded | Table rows decoded |
+| --- | ---: | ---: | ---: | ---: |
+| NOT INDEXED | 0 | 58 | 0 | 3,503 |
+| INDEXED BY IFK_TrackAlbumId | 2 | 2 | 10 | 10 |
+| Automatic | 2 | 2 | 10 | 10 |
+
+A single equality on an ascending one-column index leaves matching rowids
+in order. When the group uses just the key and rowid, the reader can stay
+in the index. Ordering the list by another field or using a separator
+column may require a table lookup even if the field never appears in
+the output. The [tests](../tests/test_group.py) check both paths,
+including an empty lookup and pagination after grouping.
+
 ## How much work does it save?
 
 Run `make indexes` or use `make proof` and

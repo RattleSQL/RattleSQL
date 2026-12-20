@@ -10,14 +10,14 @@ disposable files until locking, atomicity, durability and recovery have independ
 
 ## Now
 
-**M12 is active.** The CLI, C library, Python and Node remain read-only. Keep the M8 ABI under test.
+**M13 is active.** The CLI, C library, Python and Node remain read-only. Keep the M8 ABI under test.
 The pathless [writer](writer/README.md) and [SQL recovery demo](docs/transactions.md#one-query-two-answers)
 share a parser. Only disposable tests can persist a transaction.
 
-**Next action.** Speed up the [first track list](docs/dialect.md#ordered-track-lists). On Chinook,
-ten tracks cost 58 pages and 3,503 decoded records. For grouped reads with one equality, reuse the
-secondary rowid lookup in `src/sql.rt`. Preserve hidden aggregate inputs, input order and NOT INDEXED.
-Compare both paths with SQLite in `tests/test_group.py`. Run `make verify indexes catalogue workloads dialect`.
+**Next action.** Replay captured WAL bytes in the disposable transaction harness. Check SQLite's
+header, salts and rolling checksums in `transactions/src/wal.rt`. Retain only the last valid commit.
+Test complete, partial and uncommitted tails against SQLite backup and checkpoint in `transactions/test_wal.py`.
+Run `make crash-test crash-verify`. Preserve the CLI and drivers' refusal of live sidecars.
 
 Run `make test matrix dialect` for reads. [The 358 reads](docs/dialect.md) compare one closed
 snapshot with SQLite. For new matches run `make dialect-record` and review the named changes.
@@ -45,11 +45,16 @@ The C API accepts paths and complete byte images. Column names arrive before sca
   shared library, then the current packages in fresh processes. Set `RATTLESQL_PREVIOUS` to reuse old builds.
   New drivers reject the old engine on import. Node must resolve native symbols before the first query.
 - `make bindings-corpus bindings-node-corpus` compares [91 queries](docs/corpus.md) with SQLite.
-  [121 binding cases](bindings/fixture.py) also compare integer, text, BLOB and NULL parameters on both sources.
+  [126 binding cases](bindings/fixture.py) also compare integer, text, BLOB and NULL parameters on both sources.
   [BINARY equality](docs/indexes.md#text-and-blob-parameters) can use a covering index.
   `make bindings-indexes` compares the Linux read traces with scans. No non-binary text comparisons.
   [Parameter slices](bindings/README.md#what-was-checked) have checked bounds and contents.
   Foreign pointer validity and the lifetime of the buffer remain caller responsibilities.
+
+The indexed [writer](writer/README.md#create-a-unique-index) uses the fixed items schema and one index leaf.
+Check script conflicts before persistence. Run `make writer-test crash-verify` after changing the shared parser.
+Keep `make joins` and the [three ordered lists](docs/dialect.md#ordered-track-lists) separate from the pinned sample.
+The [album lookup](docs/indexes.md#aggregating-one-key) takes four data page visits, down from 58 with a scan.
 
 Keep [M7 writes](docs/transactions.md) isolated to disposable transfer and validated indexed fixtures.
 Recovery needs a known input or a receipt. The byte model assumes correct sync and replay. No WAL.
@@ -126,20 +131,7 @@ languages and the acceptance details are working proposals.
 
 - [x] M11. [SQL comparison](docs/dialect.md) matched 244/358 pinned statements and all 36 application queries.
 
-- [ ] M12. Generalize isolated writes.
-  - [Fresh SQL scripts](writer/README.md#create-a-table-and-insert-rows) create a named table and insert
-    explicit integer keys with nullable text. SQLite integrity, schema, edits and both readers must agree.
-  - Keyed updates and deletes run in statement order. The two readers agree with SQLite on 50 generated
-    scripts of 100 operations each, before and after a SQLite edit.
-  - The [unique index](writer/README.md#create-a-unique-index) checks conflicts when built and on each
-    subsequent change. The fixed items schema requires one index leaf and aborts on constraint errors.
-  - [SQL recovery](docs/transactions.md#one-query-two-answers) agrees byte for byte after 12 stops.
-    `make crash-verify` also covers named tables, indexed growth and shrinkage, and interrupted rollback.
-  - [Column functions](docs/cli.md#column-functions-on-main) now work on a table or derived source.
-    [Repeated keys, USING and cross joins](docs/dialect.md#join-checks) match SQLite in 1,050 checks.
-    Ordered aggregates return three more [catalogue lists](docs/dialect.md#ordered-track-lists)
-    in the CLI, Python and Node. Measure and reduce avoidable scans.
-    Keep `make catalogue workloads dialect` fixed. Use new fixtures to test beyond the published workloads.
+- [x] M12. [Fresh SQL scripts](writer/README.md) and [disposable recovery](docs/transactions.md#one-query-two-answers).
 
 - [ ] M13. Interoperability and concurrency.
   - Add WAL replay and checkpoints, concurrent readers and mixed-engine lock tests in measured steps.

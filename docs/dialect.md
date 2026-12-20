@@ -92,9 +92,14 @@ readers agreed on these results on Chinook.
 
 | Request | Rows returned | Data pages visited | Records decoded |
 | --- | ---: | ---: | ---: |
-| Track names on album 1 by TrackId | 1 | 58 | 3,503 |
+| Track names on album 1 by TrackId | 1 | 4 | 20 |
 | All tracks on the same album as track 1 | 1 | 60 | 3,504 |
 | Album titles for the first ten artist IDs | 10 | 6 | 357 |
+
+The [album lookup](indexes.md#aggregating-one-key) decodes ten index entries
+and ten table records. The forced scan still visits 58 pages and decodes
+3,503 tracks, the cost of the automatic plan on
+[516df25](https://github.com/RattleSQL/RattleSQL/commit/516df25).
 
 ## Issue tracking and airport searches
 
