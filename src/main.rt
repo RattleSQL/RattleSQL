@@ -47,7 +47,8 @@ Use upper, lower, length, typeof, round or concat on one column or aggregate. Co
 Use COALESCE or IFNULL with one column, literals and parameters.
 Without FROM, SELECT evaluates constant expressions including CASE, COALESCE and IFNULL.
 VALUES accepts up to 64 rows of 64 expressions, including in a subquery or CTE.
-Read up to two nested FROM (SELECT ...) or WITH results with filters and limits.
+Read up to two nested FROM (SELECT ...) or WITH results. A CTE may name its columns.
+Windows on query results see the rows after inner pagination and the outer WHERE.
 Outer queries support GROUP BY, HAVING, DISTINCT and ORDER BY after inner pagination.
 Join two tables or named results with ON a.key=b.key or USING(key). Match INTEGER, BINARY text or BLOB keys.
 An equality between declared rowid aliases accepts one integer offset, as in x.id=y.id+1.
@@ -71,7 +72,7 @@ Round a number to a whole REAL with round(value). Join up to eight HAVING compar
 Grouped ORDER BY accepts functions on aggregates and integer multiples of numeric results.
 Share one window across up to 16 functions and partition by up to eight columns.
 Write OVER (ORDER BY id) or name it with OVER w and WINDOW w AS (ORDER BY id).
-row_number(), rank() and dense_rank() require ORDER BY inside OVER.
+For row_number(), rank() and dense_rank() on a table, supply ORDER BY inside OVER.
 COUNT, SUM, AVG, TOTAL, MIN and MAX include all ties in the default window frame.
 Order by up to eight BINARY keys or output positions, with NULLS FIRST or LAST. Rowid and eligible index plans stream.
 Buffered sorts allow 65536 rows, 1048576 fields and 16 MiB of text and BLOBs.

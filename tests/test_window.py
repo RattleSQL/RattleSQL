@@ -55,6 +55,68 @@ class WindowTests(DatabaseCase):
                      "(PARTITION BY album ORDER BY score DESC, id) AS n FROM t) "
                      "WHERE n <= 2 ORDER BY id")
 
+    def test_cte_window(self):
+        # Pin the three Turso row-number queries, including ties and VALUES order.
+        cte = "WITH q(v) AS (VALUES (3),(1),(2)) "
+        self.compare(cte + "SELECT v, row_number() OVER (ORDER BY v) FROM q ORDER BY v",
+                     cte + "SELECT v, row_number() OVER () FROM q ORDER BY 2",
+                     """WITH q(p, o, val) AS (
+                          VALUES ('x',1,'a'),('x',1,'b'),('x',2,'c'),('y',1,'d'),('y',1,'e'))
+                        SELECT p,o,row_number(*) OVER (PARTITION BY p ORDER BY o),
+                          count(*) OVER (PARTITION BY p ORDER BY o)
+                        FROM q ORDER BY p,3""",
+                     cte + "SELECT v,sum(v) OVER w AS s FROM q WHERE v>1 WINDOW w AS (ORDER BY v) ORDER BY s",
+                     cte + "SELECT * FROM q ORDER BY v",
+                     cte + "SELECT v,count(*) AS n FROM q GROUP BY v ORDER BY v",
+                     "WITH q(\"First Name\",v) AS (VALUES ('a',2),('b',3)) "
+                     "SELECT [First Name], max(v) OVER () FROM q ORDER BY v")
+
+    def test_derived_window_order(self):
+        self.compare(
+            "SELECT title,row_number() OVER (ORDER BY id) AS n FROM "
+            "(SELECT id,title FROM t ORDER BY id DESC LIMIT 5 OFFSET 1) "
+            "WHERE id<23 ORDER BY n DESC LIMIT 2 OFFSET 1",
+            "WITH q(k,v,track) AS (SELECT album,score,id FROM t WHERE id>3 ORDER BY id LIMIT 6) "
+            "SELECT x.track,max(x.v) OVER w,row_number() OVER w FROM q AS x "
+            "WINDOW w AS (PARTITION BY x.k ORDER BY x.track) ORDER BY x.track",
+            "WITH q(k,n) AS (SELECT title,id FROM t ORDER BY id DESC LIMIT 6), "
+            "r(label,pos) AS (SELECT k,row_number() OVER (ORDER BY n) FROM q) "
+            "SELECT label,pos FROM r WHERE pos<=3 ORDER BY pos",
+            "SELECT title,rank() OVER (ORDER BY n DESC) FROM "
+            "(SELECT title,count(*) AS n FROM t GROUP BY title) ORDER BY title",
+            "SELECT id,score,avg(score) OVER (ORDER BY id) FROM (SELECT id,score FROM t) ORDER BY id",
+            "SELECT k,row_number() OVER (ORDER BY k) FROM (SELECT id AS k FROM t WHERE id>100)",
+            "SELECT rowid, count(*) OVER (ORDER BY rowid) FROM (SELECT id AS rowid FROM t) ORDER BY rowid",
+            "SELECT * FROM (SELECT id,row_number() OVER (ORDER BY id DESC) AS pos FROM "
+            "(SELECT id FROM t ORDER BY id LIMIT 4) ORDER BY id LIMIT 2) ORDER BY pos",
+        )
+
+    def test_cte_names(self):
+        self.compare(
+            "WITH q(k,v) AS (VALUES (3,'b'),(9,'a')) "
+            "SELECT q.v,t.title FROM t JOIN q ON t.id=q.k ORDER BY t.id",
+            "WITH q(k) AS (VALUES (3)), r(n) AS (VALUES (9),(10)) SELECT n FROM r ORDER BY n",
+            "WITH q(k,v) AS (SELECT id,title FROM t), r(s,n) AS (SELECT v,count(*) FROM q GROUP BY v) "
+            "SELECT s,n FROM r ORDER BY s")
+
+    def test_derived_window_refusals(self):
+        for sql in [
+            "WITH q(a,b) AS (VALUES (1)) SELECT a FROM q",
+            "WITH q(a) AS (VALUES (1,2)) SELECT a FROM q",
+            "WITH q(a,A) AS (VALUES (1,2)) SELECT a FROM q",
+            "WITH q(v) AS (VALUES (1)) SELECT column1 FROM q",
+            "WITH q(v) AS (VALUES (1)) SELECT rank() OVER (ORDER BY rowid) FROM q",
+            "WITH q(v) AS (VALUES (1)) SELECT max(rowid) OVER () FROM q",
+            "SELECT count(*) OVER (ORDER BY alt) FROM (SELECT alt FROM t)",
+            "SELECT count(*) OVER () AS c FROM (SELECT id FROM t) WHERE c>0",
+            "SELECT sum(id) OVER (),count(*) FROM (SELECT id FROM t)",
+            "SELECT count(*) OVER () FROM (SELECT id FROM t) GROUP BY id",
+            "WITH q(v) AS (VALUES (1)) SELECT rank() OVER (ORDER BY t.id) FROM q",
+            "SELECT count(*) OVER () FROM t JOIN (SELECT id FROM t) AS q ON t.id=q.id",
+        ]:
+            with self.subTest(sql=sql):
+                self.cli(sql, error=True)
+
     def test_named_window(self):
         self.compare(
             "SELECT title, row_number() OVER w AS pos, sum(score) OVER w AS total "

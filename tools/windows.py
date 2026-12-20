@@ -61,6 +61,19 @@ def queries():
         yield (f"SELECT id,{named} FROM t {where} WINDOW w AS ({partition} ORDER BY {key}) "
                f"ORDER BY {output} LIMIT 19 OFFSET 2")
 
+    # The inner page, then the filter, then the window, then the outer
+    # page. The four stages see different row counts on this snapshot.
+    for inner, where, partition, key in product(
+        ["id", "a,id", "c DESC,id", "b DESC NULLS FIRST,id"],
+        ["", "WHERE i>=0", "WHERE i BETWEEN -32 AND 32", "WHERE i<50"],
+        ["", "PARTITION BY x", "PARTITION BY y", "PARTITION BY x,z"],
+        ["i", "x,i DESC", "z DESC,i DESC", "y NULLS LAST,i"],
+    ):
+        yield (f"WITH clip(i,x,y,z) AS (SELECT id,a,b,c FROM t ORDER BY {inner} LIMIT 70 OFFSET 7) "
+               f"SELECT i,row_number() OVER w AS pos,max(y) OVER w AS hi,sum(i) OVER w AS total "
+               f"FROM clip {where} WINDOW w AS ({partition} ORDER BY {key}) "
+               "ORDER BY pos DESC,i LIMIT 11 OFFSET 2")
+
 
 def main():
     with TemporaryDirectory(prefix="rattlesql-windows-") as temp:

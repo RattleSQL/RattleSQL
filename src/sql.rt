@@ -1136,7 +1136,7 @@ fn bind_windows(t: &mut Tokens<'_>, table: &Table, scope: &Scope,
                 spec
             }
         };
-        if !matches!(function, WindowFunction::Aggregate(_, _)) && spec.order.is_empty() {
+        if !scope.result && !matches!(function, WindowFunction::Aggregate(_, _)) && spec.order.is_empty() {
             return Err("ranking requires an ordering column");
         }
         let mut keys = Vec::new();
@@ -1158,7 +1158,7 @@ fn bind_windows(t: &mut Tokens<'_>, table: &Table, scope: &Scope,
     Ok(window)
 }
 
-fn window_item(t: &mut Tokens<'_>) -> Check<Option<Item>> {
+pub fn window_item(t: &mut Tokens<'_>) -> Check<Option<Item>> {
     let start = t.rest.trim_start();
     let mut probe = Tokens { rest: start };
     let ranking = if probe.eat("row_number") { Some(WindowFunction::RowNumber) }
@@ -1167,6 +1167,7 @@ fn window_item(t: &mut Tokens<'_>) -> Check<Option<Item>> {
         else { None };
     let (kind, field) = if ranking.is_some() {
         if !probe.eat("(") { return Ok(None); }
+        if matches!(ranking, Some(WindowFunction::RowNumber)) { probe.eat("*"); }
         probe.expect(")")?;
         (Kind::Key, Reference { owner: None, column: None })
     } else {
@@ -1214,6 +1215,8 @@ fn aggregate_slot(name: &Reference, table: &Table, scope: &Scope, ordering: bool
 }
 
 impl Item {
+    pub fn is_window(&self) -> bool { self.window.is_some() }
+
     fn bind(mut self, table: &Table, scope: &Scope) -> Check<Self> {
         if let Kind::List(_, format, keys) = &mut self.kind {
             if let Some(field) = self.secondary.take() {
@@ -2141,16 +2144,18 @@ pub struct Input {
     result: bool,
 }
 
-// Outer grouping uses the same resolver, key layout and limits as a table
-// GROUP BY. Each source column is one already projected, typed result cell.
+// Outer groups and windows use the same resolver and limits as a table.
+// Each source column is one already projected, typed result cell.
 // There is no physical rowid, DDL, secondary index or pager for this input.
-pub fn group_result(t: Tokens<'_>, items: Vec<(Item, Option<Calculation>)>, distinct: bool,
+pub fn computed_result(t: Tokens<'_>, items: Vec<(Item, Option<Calculation>)>, distinct: bool,
                     source: Option<String>, names: &[String], domains: &[Domain],
                     params: &[Cell<'_>], next: usize, output: Option<&mut Vec<Domain>>) -> Prepared<Plan> {
     let left = match source { Some(alias) => alias, None => String::new() };
     let input = result_input(0, left, names, domains)?;
     let plan = result_select(t, items, distinct, params, next, input, None, output)?;
-    if plan.groups.is_none() { return Err(PrepareError::Sql("expected grouped subquery")); }
+    if plan.groups.is_none() && !matches!(&plan.sort, Some(order) if order.window.is_some()) {
+        return Err(PrepareError::Sql("expected groups or window functions over a subquery"));
+    }
     Ok(plan)
 }
 
@@ -2231,8 +2236,8 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
     for (output, unary, calc, pair) in projected {
         let Item { kind, field, label, expression, window: spec, .. } = output.bind(&table, visible)?;
         if let Some(spec) = spec {
-            if result || join.is_some() || table.leading.is_some() || forced || distinct {
-                return Err(PrepareError::Sql("expected windows on a single rowid table"));
+            if join.is_some() || table.leading.is_some() || forced || distinct {
+                return Err(PrepareError::Sql("expected one rowid table or a subquery for window functions"));
             }
             if pending.len() == 16 { return Err(PrepareError::Sql("at most 16 window functions")); }
             let function = if let Some(ranking) = spec.ranking { ranking } else {

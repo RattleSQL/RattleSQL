@@ -43,6 +43,10 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   Give each limited inner query a deterministic order in differential tests. SQLite can flatten
   a bare LIMIT into an outer sort and choose another valid subset. Test both LIMIT positions.
   Compare a streaming scan and a sorted window over the same 100 tracks in `make catalogue`.
+  Window and grouping plans over a result share the same input width and copy budget. Preserve a
+  dummy rowid slot for windows, never expose it. Use emit_sorted for both table and derived windows.
+  A CTE list renames outputs only after its own clauses bind. Validate width, uniqueness and position
+  before the next layer sees the names. Test nested and joined CTEs in tests/test_window.py.
   Resolve outer grouping against the inner result only. No implicit rowid or second application
   of REAL affinity. Keep unreferenced fields out of the retained payload and count every field slot.
   Test both `GROUP BY` levels with the album size query in `make catalogue`.

@@ -64,7 +64,7 @@ The CLI has no Python or SQLite runtime dependency.
 | `make bindings-bench` | Measure [streaming queries](docs/measurements.md#streaming-through-the-drivers) in Python and Node |
 | `make bindings-node-corpus` | Check the installed Node.js package against SQLite on all 91 queries |
 | `make bindings-corpus` | Compare CLI, path and in-memory queries with SQLite on the public data |
-| `make windows` | Compare [4,032 window queries](docs/dialect.md#longest-tracks) with SQLite |
+| `make windows` | Compare [4,288 window queries](docs/dialect.md#longest-tracks) with SQLite |
 | `make joins` | Compare [6,048 joins](docs/dialect.md#join-checks) on eight schema pairs with SQLite |
 | `make indexes` | Compare covering seeks, automatic planning and forced table scans |
 | `make membership` | Check both scans and peak RSS at the [subquery limit](docs/measurements.md#correlated-subqueries) |
@@ -139,7 +139,7 @@ notice, revision and source check current when copying code. Run
 For features tied to Turso's async pager, AST, VM or proc macros, start with
 the regression SQL. Import the minimal piece that fits the reader. For
 example, the overflow fixtures use recursive CTEs to write data. SQLite can
-execute those setup statements even though our reader has no CTE support.
+execute those setup statements even though the reader supports only nonrecursive CTEs.
 
 ## Stage a Linux release
 

@@ -609,6 +609,31 @@ def parameter_cases(path):
              "SELECT id,pos FROM q WHERE pos<=? ORDER BY pos,id", [0, 4]),
             ("SELECT id,count(*) OVER w AS c FROM names WHERE label=? WINDOW w AS () ORDER BY id", ["missing"]),
         ])
+        cases.extend([
+            ("WITH q(v) AS (VALUES (?),(?),(?)) SELECT v,row_number() OVER () FROM q ORDER BY 2", [3, 1, 2]),
+            ("WITH q(v) AS (VALUES (?),(?),(?)) SELECT v,row_number() OVER (ORDER BY v) FROM q ORDER BY v",
+             [-(2**63), 2**63-1, None]),
+            ("WITH q(k,v) AS (VALUES (?,?),(?,?),(?,?)) SELECT k,v,rank() OVER w,count(*) OVER w FROM q "
+             "WINDOW w AS (PARTITION BY k ORDER BY v) ORDER BY k,v", [1, b"a\0b", 1, "a\0b", 2, None]),
+            ("WITH wanted(id,seq) AS (VALUES (?,1),(?,2),(?,3),(?,4)) SELECT seq,id,"
+             "row_number() OVER (PARTITION BY id ORDER BY seq) AS occurrence FROM wanted ORDER BY seq",
+             [1, 14, 1, 7]),
+            ("WITH clip(i,txt) AS (SELECT id,label FROM names ORDER BY id DESC LIMIT ?) "
+             "SELECT i,txt,row_number() OVER w AS n,count(*) OVER w AS c FROM clip WHERE i>? "
+             "WINDOW w AS (ORDER BY i) ORDER BY n DESC LIMIT ?", [8, 3, 2]),
+            ("SELECT id, max(s) OVER w AS best, count(*) OVER w AS n FROM "
+             "(SELECT id,s,raw FROM sample WHERE id>=? ORDER BY id LIMIT ?) "
+             "WINDOW w AS (PARTITION BY raw ORDER BY id) ORDER BY n,id", [0, 16]),
+            ("WITH p(k,v) AS (SELECT k,r FROM prices WHERE id<=?), "
+             "q(key,high) AS (SELECT k,max(v) OVER (PARTITION BY k) FROM p) "
+             "SELECT key,high FROM q WHERE key>=? ORDER BY key,high", [6, 1]),
+            ("WITH q(key,v) AS (SELECT k,count(*) FROM prices WHERE id>=? GROUP BY k) "
+             "SELECT key,v,rank() OVER (ORDER BY v DESC) AS pos FROM q ORDER BY pos,key", [1]),
+            ("WITH q(k) AS (VALUES (?)) SELECT q.k,names.label FROM q JOIN names ON q.k=names.id", [3]),
+            ("WITH q(a,b) AS (VALUES (?,?)) SELECT *,sum(a) OVER () FROM q WHERE a>?", [2, "x", 4]),
+            ("SELECT id,min(raw) OVER (ORDER BY id) FROM (SELECT id,raw FROM sample "
+             "WHERE id>=? ORDER BY id LIMIT ?) ORDER BY id DESC", [0, 12]),
+        ])
         results = []
         for sql, params in cases:
             cursor = db.execute(sql, params)
@@ -634,6 +659,14 @@ DATA_ERRORS = [
 
 
 REJECTED = [
+    ("WITH q(a,b) AS (VALUES (?)) SELECT a FROM q", [1]),
+    ("WITH q(a) AS (VALUES (?,?)) SELECT a FROM q", [1, 2]),
+    ("WITH q(a,A) AS (VALUES (?,?)) SELECT a FROM q", [1, 2]),
+    ("WITH q(v) AS (VALUES (?)) SELECT v,count(*) OVER (ORDER BY rowid) FROM q", [1]),
+    ("WITH q(v) AS (VALUES (?)) SELECT max(rowid) OVER () FROM q", [1]),
+    ("WITH q(v) AS (VALUES (?)) SELECT column1 FROM q", [1]),
+    ("SELECT rank() OVER (ORDER BY insensitive) FROM (SELECT insensitive FROM sample WHERE id=?)", [0]),
+    ("SELECT sum(id) OVER (),count(*) FROM (SELECT id FROM sample WHERE id=?)", [0]),
     ("SELECT rank() OVER w FROM sample WHERE id=? WINDOW z AS (ORDER BY n)", [0]),
     ('SELECT rank() OVER w FROM sample WHERE id=? WINDOW "w" AS (ORDER BY id)', [0]),
     ("SELECT rank() OVER w FROM sample WHERE id=? WINDOW w AS (ORDER BY insensitive)", [0]),

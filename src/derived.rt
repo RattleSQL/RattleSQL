@@ -10,7 +10,7 @@ use crate::token::Tokens;
 
 pub struct Outer {
     pub names: Vec<String>,
-    pub grouped: Option<Plan>,
+    pub computed: Option<Plan>, // group or window over the inner result
     pub count: bool,
     pub filter: Option<(usize, Test)>,
     pub skip: usize,
@@ -24,7 +24,7 @@ pub struct Outer {
 
 impl Outer {
     pub fn columns(&self) -> &[String] {
-        if let Some(plan) = &self.grouped { return &plan.column_names; }
+        if let Some(plan) = &self.computed { return &plan.column_names; }
         &self.names
     }
 
@@ -85,13 +85,21 @@ impl Outer {
 
     // Retain only referenced inner cells. Keep positions aligned with
     // the named result schema even for fields omitted from the outer row.
-    pub fn group_input<'a>(plan: &Plan, row: &[Cell<'a>], scratch: &'a mut Vec<Value>) -> Check<Vec<Cell<'a>>> {
-        let groups = plan.groups.as_ref().ok_or("missing group plan")?;
+    pub fn input<'a>(plan: &Plan, row: &[Cell<'a>], scratch: &'a mut Vec<Value>) -> Check<Vec<Cell<'a>>> {
         if plan.bounds.selected.len() != row.len() { return Err("unexpected subquery width"); }
         let mut fields = Vec::new();
         for (i, value) in row.iter().enumerate() {
             fields.push(if plan.bounds.selected[i] { borrowed(value) } else { Cell::Null });
         }
+        if let Some(sort) = &plan.sort {
+            let window = sort.window.as_ref().ok_or("missing window")?;
+            // Reserve the inaccessible rowid slot and each window output.
+            fields.push(Cell::Null);
+            for _ in &window.functions { fields.push(Cell::Null); }
+            if fields.len() != plan.real.len() { return Err("unexpected window width"); }
+            return Ok(fields);
+        }
+        let groups = plan.groups.as_ref().ok_or("missing group plan")?;
         if !groups.computed.is_empty() {
             // Reserve the same unused rowid slot as a physical group.
             fields.push(Cell::Null);
@@ -152,7 +160,9 @@ fn outputs(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) -> Prepare
     let mut items = Vec::new();
     loop {
         if items.len() == 64 { return Err(PrepareError::Sql("at most 64 outer columns")); }
-        if let Some((item, calc)) = sql::key_call(t, params, next)? {
+        if let Some(item) = sql::window_item(t)? {
+            items.push((item, None));
+        } else if let Some((item, calc)) = sql::key_call(t, params, next)? {
             items.push((item, Some(calc)));
         } else { items.push(sql::projection(t)?); }
         if !t.eat(",") { break; }
@@ -211,7 +221,7 @@ fn bind(items: Vec<(Item, Option<Calculation>)>, source: &Option<String>, inner:
         }
         if names.len() > 64 { return Err("at most 64 outer columns"); }
     }
-    Ok(Outer { names, slots, count, calculations, grouped: None, filter: None, skip: 0, take: usize::MAX,
+    Ok(Outer { names, slots, count, calculations, computed: None, filter: None, skip: 0, take: usize::MAX,
                keys: Vec::new(), unique: Vec::new() })
 }
 
@@ -260,12 +270,13 @@ fn joins_results(query: &str) -> bool {
     false
 }
 
-fn result_set(t: &mut Tokens<'_>, schema: &[Row], params: &[Cell<'_>], next: &mut usize) -> Prepared<ResultSet> {
+fn result_set(t: &mut Tokens<'_>, schema: &[Row], params: &[Cell<'_>], next: &mut usize,
+              columns: Option<Vec<String>>) -> Prepared<ResultSet> {
     let (query, count) = body(t)?;
     let end = *next + count;
     let slice = params.get(*next..end).ok_or(PrepareError::Bind("missing parameter"))?;
     *next = end;
-    let ResultSet { plan, mut types } = base(schema, query, slice)?;
+    let ResultSet { plan, mut types } = base(schema, query, slice, columns)?;
     if let Some(rows) = &plan.constants {
         // VALUES has no declared affinity. Prove compatibility with
         // integer join keys from all supplied cells, never the first row.
@@ -285,7 +296,7 @@ fn result_set(t: &mut Tokens<'_>, schema: &[Row], params: &[Cell<'_>], next: &mu
 fn side(t: &mut Tokens<'_>, schema: &[Row], params: &[Cell<'_>], next: &mut usize,
         definitions: &mut [Definition]) -> Prepared<(sql::Input, Option<Plan>)> {
     let (result, name) = if t.rest.trim_start().starts_with('(') {
-        (result_set(t, schema, params, next)?, sql::alias(t, true)?.ok_or("joined subquery needs an alias")?)
+        (result_set(t, schema, params, next, None)?, sql::alias(t, true)?.ok_or("joined subquery needs an alias")?)
     } else {
         let saved = t.rest;
         let name = t.name()?;
@@ -310,11 +321,11 @@ pub fn joined(schema: &[Row], query: &str, params: &[Cell<'_>]) -> Prepared<Opti
     // uses the two sources in the opposite order.
     if t.eat("with") {
         loop {
-            let name = cte_name(&mut t, schema)?;
+            let (name, columns) = cte_name(&mut t, schema)?;
             if definitions.len() == 2 || definitions.iter().any(|d| d.name.eq_ignore_ascii_case(&name)) {
                 return Err(PrepareError::Sql("expected one or two independent CTEs"));
             }
-            let result = result_set(&mut t, schema, params, &mut next)?;
+            let result = result_set(&mut t, schema, params, &mut next, columns)?;
             definitions.push(Definition { name, result: Some(result) });
             if !t.eat(",") { break; }
         }
@@ -328,10 +339,20 @@ pub fn joined(schema: &[Row], query: &str, params: &[Cell<'_>]) -> Prepared<Opti
     Ok(Some((plan, Inputs { left, right })))
 }
 
-fn base(schema: &[Row], query: &str, params: &[Cell<'_>]) -> Prepared<ResultSet> {
+// As in Turso query_output_columns, explicit CTE names replace the
+// exposed names, without changing slots, storage classes or affinity.
+fn expose(names: &mut Vec<String>, columns: Option<Vec<String>>) -> Check<()> {
+    if let Some(columns) = columns {
+        if columns.len() != names.len() { return Err("CTE column count mismatch"); }
+        *names = columns;
+    }
+    validate(names)
+}
+
+fn base(schema: &[Row], query: &str, params: &[Cell<'_>], columns: Option<Vec<String>>) -> Prepared<ResultSet> {
     let mut types = Vec::new();
-    let plan = sql::parse(schema, query, params, Some(&mut types))?;
-    validate(&plan.column_names)?;
+    let mut plan = sql::parse(schema, query, params, Some(&mut types))?;
+    expose(&mut plan.column_names, columns)?;
     Ok(ResultSet { plan, types })
 }
 
@@ -363,10 +384,14 @@ fn layer(mut t: Tokens<'_>, (items, distinct): Outputs, source: Option<String>, 
     // the outer query asks for one row. Preserve streaming COUNT(*).
     let aggregate = items.iter().any(|(item, _)| !matches!(item.kind, Kind::Key));
     let count = items.len() == 1 && matches!(items[0].0.kind, Kind::All);
-    if probe.eat("group") || probe.eat("having") || (aggregate && !count) {
-        let grouped = sql::group_result(t, items, distinct, source, names, types, params, next, output)?;
-        let take = grouped.groups.as_ref().ok_or("missing grouping")?.order.take;
-        let outer = Outer { names: Vec::new(), slots: Vec::new(), count: false, grouped: Some(grouped),
+    let window = items.iter().any(|(item, _)| item.is_window());
+    if window || probe.eat("group") || probe.eat("having") || (aggregate && !count) {
+        let plan = sql::computed_result(t, items, distinct, source, names, types, params, next, output)?;
+        let take = match &plan.groups {
+            Some(groups) => groups.order.take,
+            None => plan.sort.as_ref().ok_or("missing window order")?.take,
+        };
+        let outer = Outer { names: Vec::new(), slots: Vec::new(), count: false, computed: Some(plan),
                             calculations: Vec::new(), filter, skip: 0, take, keys: Vec::new(), unique: Vec::new() };
         return Ok(outer);
     }
@@ -389,7 +414,7 @@ fn layer(mut t: Tokens<'_>, (items, distinct): Outputs, source: Option<String>, 
 }
 
 fn push_window(plan: &mut Plan, outer: &mut Outer) {
-    if outer.grouped.is_none() && outer.filter.is_none() && !outer.count && !outer.buffered() && outer.take != 0 {
+    if outer.computed.is_none() && outer.filter.is_none() && !outer.count && !outer.buffered() && outer.take != 0 {
         if let Some(groups) = &mut plan.groups {
             combine(&mut groups.order.skip, &mut groups.order.take, outer);
         } else if let Some(sort) = &mut plan.sort {
@@ -409,7 +434,7 @@ struct Chain {
 
 impl Chain {
     fn add(&mut self, t: Tokens<'_>, items: Outputs, source: Option<String>,
-           params: &[Cell<'_>], next: usize, more: bool) -> Prepared<()> {
+           params: &[Cell<'_>], next: usize, more: bool, columns: Option<Vec<String>>) -> Prepared<()> {
         let names = match self.layers.last() {
             Some(previous) => previous.columns(),
             None => &self.result.plan.column_names,
@@ -417,7 +442,13 @@ impl Chain {
         let mut types = Vec::new();
         let output = if more { Some(&mut types) } else { None };
         let mut outer = layer(t, items, source, names, &self.result.types, params, next, output)?;
-        if more { validate(outer.columns())?; }
+        if more {
+            let names = match &mut outer.computed {
+                Some(plan) => &mut plan.column_names,
+                None => &mut outer.names,
+            };
+            expose(names, columns)?;
+        }
         if self.layers.is_empty() { push_window(&mut self.result.plan, &mut outer); }
         self.result.types = types;
         self.layers.push(outer);
@@ -433,13 +464,23 @@ fn from(query: &str) -> Tokens<'_> {
     Tokens { rest: "" }
 }
 
-fn cte_name(t: &mut Tokens<'_>, schema: &[Row]) -> Check<String> {
+fn cte_name(t: &mut Tokens<'_>, schema: &[Row]) -> Check<(String, Option<Vec<String>>)> {
     let name = t.name()?;
     if name.eq_ignore_ascii_case("recursive") || crate::find_table(schema, &name).is_ok() {
         return Err("recursive or shadowing CTE is unsupported");
     }
+    let columns = if t.eat("(") {
+        let mut columns = Vec::new();
+        loop {
+            if columns.len() == 64 { return Err("at most 64 CTE columns"); }
+            columns.push(t.name()?);
+            if !t.eat(",") { break; }
+        }
+        t.expect(")")?;
+        Some(columns)
+    } else { None };
     t.expect("as")?;
-    Ok(name)
+    Ok((name, columns))
 }
 
 fn named(t: &mut Tokens<'_>, name: String) -> Check<Option<String>> {
@@ -449,14 +490,14 @@ fn named(t: &mut Tokens<'_>, name: String) -> Check<Option<String>> {
 pub fn prepare(schema: &[Row], query: &str, params: &[Cell<'_>]) -> Prepared<(Plan, Vec<Outer>)> {
     let mut t = Tokens { rest: query };
     let (mut chain, items, source, next) = if t.eat("with") {
-        let first = cte_name(&mut t, schema)?;
+        let (first, columns) = cte_name(&mut t, schema)?;
         let (sql, count) = body(&mut t)?;
         let prefix = params.get(..count).ok_or(PrepareError::Bind("missing parameter"))?;
-        let mut chain = Chain { result: base(schema, sql, prefix)?, layers: Vec::new() };
+        let mut chain = Chain { result: base(schema, sql, prefix, columns)?, layers: Vec::new() };
         let mut next = count;
         let mut second = None;
         if t.eat(",") {
-            let name = cte_name(&mut t, schema)?;
+            let (name, columns) = cte_name(&mut t, schema)?;
             if name.eq_ignore_ascii_case(&first) { return Err(PrepareError::Sql("duplicate CTE name")); }
             let (sql, n) = body(&mut t)?;
             next += n;
@@ -469,12 +510,12 @@ pub fn prepare(schema: &[Row], query: &str, params: &[Cell<'_>]) -> Prepared<(Pl
                 let alias = inner.name()?;
                 if !alias.eq_ignore_ascii_case(&first) { return Err(PrepareError::Sql("expected first CTE")); }
                 let source = named(&mut inner, alias)?;
-                chain.add(inner, items, source, slice, at, true)?;
+                chain.add(inner, items, source, slice, at, true, columns)?;
                 second = Some((name, None));
             } else {
                 // Validate and bind an independent CTE even if unused.
                 // Only the referenced plan reaches the executor.
-                second = Some((name, Some(base(schema, sql, slice)?)));
+                second = Some((name, Some(base(schema, sql, slice, columns)?)));
             }
         }
         let items = outputs(&mut t, params, &mut next)?;
@@ -502,14 +543,14 @@ pub fn prepare(schema: &[Row], query: &str, params: &[Cell<'_>]) -> Prepared<(Pl
             let (input, n) = body(&mut inner)?;
             let source = sql::alias(&mut inner, true)?;
             let slice = prefix.get(at..at+n).ok_or(PrepareError::Bind("missing parameter"))?;
-            let mut chain = Chain { result: base(schema, input, slice)?, layers: Vec::new() };
-            chain.add(inner, projection, source, prefix, at+n, true)?;
+            let mut chain = Chain { result: base(schema, input, slice, None)?, layers: Vec::new() };
+            chain.add(inner, projection, source, prefix, at+n, true, None)?;
             chain
         } else {
-            Chain { result: base(schema, sql, prefix)?, layers: Vec::new() }
+            Chain { result: base(schema, sql, prefix, None)?, layers: Vec::new() }
         };
         (chain, items, sql::alias(&mut t, true)?, next+count)
     };
-    chain.add(t, items, source, params, next, false)?;
+    chain.add(t, items, source, params, next, false, None)?;
     Ok((chain.result.plan, chain.layers))
 }

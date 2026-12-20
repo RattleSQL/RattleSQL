@@ -411,6 +411,22 @@ LIMIT 5 OFFSET 3""", [24], (5, 5, 46)),
      'SELECT Name, shortest, longest FROM q WHERE shortest<? ORDER BY TrackId LIMIT ?', [180000, 4], (4, 58, 3503)),
 ]
 
+RESULT_WINDOWS = [
+    ("first hundred", "WITH clip(id,title,ms) AS (SELECT TrackId,Name,Milliseconds FROM Track "
+     "ORDER BY TrackId LIMIT ?) SELECT id,title,ms,row_number() OVER w AS place,"
+     "sum(ms) OVER w AS elapsed FROM clip WHERE ms>=? WINDOW w AS (ORDER BY ms DESC,id) "
+     "ORDER BY place LIMIT ?", [100, 300000, 4], (4, 3, 100)),
+    ("largest albums", "WITH sizes(album,songs) AS (SELECT AlbumId,count(*) FROM Track GROUP BY AlbumId) "
+     "SELECT album,songs,rank() OVER w AS place,dense_rank() OVER w AS tier FROM sizes "
+     "WINDOW w AS (ORDER BY songs DESC) ORDER BY place,album LIMIT ?", [6], (6, 58, 3503)),
+    ("album shortlist", "WITH tracks(id,title,ms) AS (SELECT TrackId,Name,Milliseconds FROM Track WHERE AlbumId=?), "
+     "chosen(title,place) AS (SELECT title,row_number() OVER (ORDER BY ms DESC,id) FROM tracks) "
+     "SELECT title,place FROM chosen WHERE place<=? ORDER BY place", [1,3], (3, 4, 20)),
+    ("requested tracks", "WITH wanted(id,seq) AS (VALUES (?,1),(?,2),(?,3),(?,4)) "
+     "SELECT seq,wanted.id,Track.Name FROM wanted LEFT JOIN Track ON Track.TrackId=wanted.id ORDER BY seq",
+     [1,14,1,99999], (4, 3, 2)),
+]
+
 JSON_READS = [
     ("album titles", "SELECT json_valid(j),json_type(j),json_array_length(j),json_type(j,?) "
      "FROM (SELECT json_group_array(Name) AS j FROM Track WHERE AlbumId=?)", ["$[0]", 1], (1, 4, 20)),
@@ -640,7 +656,8 @@ def run(app, env):
                                ("left operand", LEFT_MATH), ("prices", MONEY), ("outer totals", OUTER_TOTALS),
                                ("fallbacks", CREDIT_DEFAULTS), ("patterns", TITLE_PATTERNS),
                                ("prices", PRICE_FILTERS), ("stored patterns", STORED_PATTERNS),
-                               ("JSON reads", JSON_READS), ("window", LEADERS + RUNNING + SHARED + NAMED)):
+                               ("JSON reads", JSON_READS), ("window", LEADERS + RUNNING + SHARED + NAMED),
+                               ("result windows", RESULT_WINDOWS)):
             for name, sql, params, expected in queries:
                 answer, cost = measure(app, env, node, db, path, image, sql, params)
                 if not answer or (cost["rows"], cost["pages"], cost["decoded"]) != expected:

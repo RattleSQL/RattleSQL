@@ -169,6 +169,27 @@ fn emit_groups<F: FnMut(&[Cell<'_>]) -> Check<tree::Flow>>(
     Ok(matched)
 }
 
+// A projected subquery has no implicit rowid. Once it has supplied
+// its typed inputs, it shares all peer, sort, limit and callback rules.
+fn emit_sorted<F: FnMut(&[Cell<'_>]) -> Check<tree::Flow>>(
+    plan: &sql::Plan, buffer: &mut sort::Buffer, mut emit: F,
+) -> Check<usize> {
+    let order = plan.sort.as_ref().ok_or("missing sort")?;
+    let unique = if order.distinct { &plan.slots[..] } else { &[][..] };
+    let sorted = match &order.window {
+        Some(window) => buffer.evaluate(window, &order.keys, &plan.real)?,
+        None => buffer.positions(&order.keys, &plan.real, unique),
+    };
+    let mut matched = 0;
+    for i in order.skip..sorted.len() {
+        if matched == order.take { break; }
+        let flow = emit(&sql::project(plan, &buffer.rows[sorted[i]], &mut Vec::new())?)?;
+        matched += 1;
+        if matches!(flow, tree::Flow::Done) { break; }
+    }
+    Ok(matched)
+}
+
 impl Statement<'_> {
     pub fn column_names(&self) -> &[String] {
         if let Some(outer) = self.layers.last() { return outer.columns(); }
@@ -223,8 +244,8 @@ impl Execution<'_> {
             if let Some((slot, test)) = &outer.filter {
                 if !test.accepts_cell(row.get(*slot).ok_or("missing subquery output")?)? { return Ok(tree::Flow::More); }
             }
-            if let Some(plan) = &outer.grouped {
-                buffer.push_cells(&derived::Outer::group_input(plan, row, &mut Vec::new())?)?;
+            if let Some(plan) = &outer.computed {
+                buffer.push_cells(&derived::Outer::input(plan, row, &mut Vec::new())?)?;
                 return Ok(tree::Flow::More);
             }
             if outer.buffered() {
@@ -236,8 +257,9 @@ impl Execution<'_> {
             rows = rows.checked_add(1).ok_or("subquery count overflow")?;
             Ok(if rows == outer.take { tree::Flow::Done } else { flow })
         })?;
-        if let Some(plan) = &outer.grouped {
-            stats.matched = emit_groups(plan, &buffer, emit)?;
+        if let Some(plan) = &outer.computed {
+            stats.matched = if plan.groups.is_some() { emit_groups(plan, &buffer, emit)? }
+                            else { emit_sorted(plan, &mut buffer, emit)? };
             return Ok(stats);
         }
         if outer.buffered() {
@@ -315,18 +337,7 @@ impl Execution<'_> {
                 buffer.push(row, plan.real.len())?;
                 Ok(tree::Flow::More)
             })?;
-            let unique = if order.distinct { &plan.slots[..] } else { &[][..] };
-            let sorted = match &order.window {
-                Some(window) => buffer.evaluate(window, &order.keys, &plan.real)?,
-                None => buffer.positions(&order.keys, &plan.real, unique),
-            };
-            stats.matched = 0;
-            for i in order.skip..sorted.len() {
-                if stats.matched == order.take { break; }
-                let flow = emit(&sql::project(plan, &buffer.rows[sorted[i]], &mut Vec::new())?)?;
-                stats.matched += 1;
-                if matches!(flow, tree::Flow::Done) { break; }
-            }
+            stats.matched = emit_sorted(plan, &mut buffer, emit)?;
             return Ok(stats);
         }
         let stats = self.rows(progress, |row| {

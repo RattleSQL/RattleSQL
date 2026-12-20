@@ -201,7 +201,7 @@ The first album opens with “For Those About To Rock (We Salute You)” at 343,
 and “Spellbound” at 270,863 ms. Move a filter inside the subquery to decide which
 tracks compete. The outer query can reorder or drop rows without changing their numbers.
 
-`row_number()` requires an ORDER BY inside OVER. See the limits below.
+Use ORDER BY inside OVER to make the numbering reproducible.
 
 ### Running totals on main
 
@@ -236,8 +236,9 @@ Define a window after WHERE and before ORDER BY. Reuse its name with OVER or wri
 the definition inline. Window names ignore ASCII case but keep their quotes.
 Use `OVER "play"` for `WINDOW "play" AS (...)`. The last definition of a name wins.
 
-On one rowid table, up to 16 functions can share the same partition and order.
-Each list accepts up to eight BINARY columns. Ranking requires ORDER BY.
+On a rowid table or a [query result](#reading-a-query-result-on-main), up to 16 functions
+can share the same partition and order. Each list accepts up to eight BINARY columns.
+Ranking a table requires ORDER BY. On an inner result, omitting it uses delivery order.
 The [sort limits](#inspect-and-query) cover the input and results together, including
 one extra slot per row for the rowid and one for each window result.
 Use at most 16 definitions. Joins, grouping, DISTINCT, inherited windows and explicit frames are unsupported in that SELECT.
@@ -396,6 +397,19 @@ SELECT count(*) FROM (SELECT DISTINCT ArtistId FROM Album);
 WITH recent AS (SELECT TrackId, Name FROM Track ORDER BY TrackId DESC LIMIT 5)
 SELECT upper(recent.Name) AS label FROM recent;
 ```
+
+A CTE can assign up to 64 unique column names. The list must name every output.
+For example, number repeat requests while keeping the original queue order.
+
+```sql
+WITH wanted(id,seq) AS (VALUES (1,1),(14,2),(1,3),(7,4))
+SELECT seq, id, row_number() OVER (PARTITION BY id ORDER BY seq) AS occurrence
+FROM wanted ORDER BY seq;
+```
+
+The third request is the second occurrence of track 1. A window sees the inner
+query’s completed page and the rows that pass the outer WHERE. The outer ORDER BY
+and LIMIT run after the window. A subquery has no implicit rowid.
 
 Nest up to two subqueries in FROM or chain two nonrecursive common table
 expressions (CTEs). Each outer SELECT can apply the column functions above, rename columns with AS, expand
