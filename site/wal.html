@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>The last byte of a commit · RattleSQL</title>
+  <meta name="description" content="SQLite deleted Europa. Change one comparison in a WAL reader and the row comes back. Try the last byte of the commit.">
+  <meta name="theme-color" content="#000621">
+  <link rel="canonical" href="https://rattlesql.dev/wal.html">
+  <meta property="og:url" content="https://rattlesql.dev/wal.html">
+  <meta property="og:type" content="article">
+  <meta property="og:title" content="The last byte of a commit · RattleSQL">
+  <meta property="og:description" content="Can a deleted row come back? Change the length of a SQLite write-ahead log by one byte.">
+  <meta property="og:image" content="https://rattlesql.dev/social.jpg">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="icon.png">
+  <link rel="preload" as="font" type="font/woff2" href="space-grotesk.woff2" crossorigin>
+  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="wal.css">
+  <script src="wal.js" defer></script>
+</head>
+<body>
+  <header class="wrap">
+    <a class="brand" href="./"><img src="icon.png" width="44" height="44" alt="">RattleSQL</a>
+    <nav aria-label="Main">
+      <a href="./#proof">Proof lab</a>
+      <a href="https://github.com/RattleSQL/RattleSQL">GitHub <span aria-hidden="true">↗</span></a>
+    </nav>
+  </header>
+  <main class="wrap lab">
+    <p class="label">Proof lab · Write-ahead log</p>
+    <h1>The last byte of a commit<span>.</span></h1>
+    <p class="lead">SQLite inserts Europa at rank 30, then deletes it in a second transaction. We changed <code>≤</code> to <code>&lt;</code> in the log reader. Does the deletion survive?</p>
+    <div class="lab-modes" aria-label="Length of the log" role="group">
+      <button data-end="short" aria-pressed="false" disabled>−1 byte</button>
+      <button data-end="exact" aria-pressed="true" disabled>Exact fit</button>
+      <button data-end="extra" aria-pressed="false" disabled>+1 byte</button>
+    </div>
+    <section class="bench faulty" id="lab" aria-label="Replay the final frame">
+      <div class="story">
+        <div aria-live="polite" aria-atomic="true">
+          <h2 id="headline">A deleted row returns</h2>
+          <p id="explain">The last frame fits exactly. The broken reader skips it and shows the previous transaction.</p>
+        </div>
+        <pre id="query">SELECT name FROM items
+WHERE rank = 30</pre>
+        <button id="advance" disabled>Add a zero byte →</button>
+      </div>
+      <div class="instrument" aria-live="polite" aria-atomic="true">
+        <div class="lab-top"><span>End of log · hex</span><span id="length">41,232 bytes</span></div>
+        <div class="digits" id="tail" aria-hidden="true"></div>
+        <div class="detail" id="frame">4,120 of 4,120 bytes</div>
+        <table aria-label="Who owns rank 30?">
+          <thead><tr><th>Reader</th><th>Frame fits?</th><th>Result</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">SQLite</th><td id="sqlite-test">Yes</td><td id="sqlite">No rows</td></tr>
+            <tr><th scope="row">Checked</th><td id="checked-test">4,120 ≤ 4,120</td><td id="checked">No rows</td></tr>
+            <tr><th scope="row">Broken</th><td id="broken-test">4,120 &lt; 4,120</td><td id="broken">Europa</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+    <div class="lab-bottom">
+      <p id="caption">Replay of an offline experiment. Run <code>make wal-counterexample</code> locally.</p>
+      <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/wal.md#the-row-that-came-back">Experiment ↗</a>
+    </div>
+    <section class="why">
+      <h2>Why equality matters</h2>
+      <div>
+        <p>SQLite records a changed page in a frame. Here each frame has a 24-byte header and a 4,096-byte page. The last frame carries the commit marker for the deletion.</p>
+        <p>Rattle checks that the reader accepts a complete frame even when it ends at the last byte of the file. We ran the rejected change in a separate build with proof checking off.</p>
+        <p>The experiment reads captured bytes. To query a live SQLite database with RattleSQL, make a <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/cli.md#make-a-snapshot">snapshot</a> first.</p>
+      </div>
+    </section>
+  </main>
+  <footer class="wrap">
+    <span>RattleSQL is an independent project.</span>
+    <a href="flight.html">The missing page</a>
+    <a href="./#proof">Break a decoder</a>
+  </footer>
+</body>
+</html>

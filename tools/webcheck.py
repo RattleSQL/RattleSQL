@@ -123,6 +123,36 @@ def flight(page, url):
         assert page.inner_text("#step").startswith("01")
 
 
+def wal(page, url):
+    record = json.loads((SITE / "wal.json").read_text())
+    visit(page, url + "wal.html", "#advance:enabled")
+
+    def check(i):
+        row = record["cases"][i]
+        assert page.get_by_role("button", pressed=True).get_attribute("data-end") == ["short", "exact", "extra"][i]
+        assert page.inner_text("#length") == f"{row['bytes']:,} bytes"
+        assert " ".join(page.inner_text("#query").split()) == record["sql"]
+        assert "".join(page.locator("#tail span:not(.vacant)").all_text_contents()).lower() == row["tail"]
+        assert page.locator("#tail .active").count() == 1
+        assert page.locator("table").evaluate("(t) => t.offsetWidth <= t.parentNode.clientWidth")
+        frame = record["pageSize"] + 24
+        for key in ("sqlite", "checked", "broken"):
+            assert page.inner_text("#" + key) == ("No rows" if row[key] == "empty" else row[key])
+        assert page.inner_text("#checked-test") == f"{frame:,} ≤ {frame+i-1:,}"
+        assert page.inner_text("#broken-test") == f"{frame:,} < {frame+i-1:,}"
+        fits(page)
+
+    check(1)
+    for i, name in [(2, "extra"), (0, "short"), (1, "exact")]:
+        press(page, "#advance")
+        assert page.url.endswith(f"?end={name}")
+        check(i)
+        visit(page, page.url, "#advance:enabled")
+        check(i)
+    press(page, "[data-end=short]", "Space")
+    check(0)
+
+
 def moons(page, url):
     visit(page, url + "#demo", ".example.scan")
     assert page.inner_text(".example:visible samp") == '[128, null, "Titan", "Saturn"]'
@@ -217,10 +247,11 @@ def main():
             moons(page, url)
             transfer(page, url)
             flight(page, url)
+            wal(page, url)
             previous_demos(page, url)
             coverage(page, url)
             assert not errors, errors
-            print(f"{width}px · moons, transfer, rollback, flight log, decoder, page reads and coverage passed", flush=True)
+            print(f"{width}px · moons, transfer, rollback, flight log, WAL, decoder, page reads and coverage passed", flush=True)
             page.close()
         browser.close()
 

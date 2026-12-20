@@ -68,8 +68,9 @@ In a [longer test](docs/transactions.md#100-seeds) of the experimental
 writer, SQLite and RattleSQL recovered identical files after all
 51,200 interrupted batches.
 
-Cut the last byte of a SQLite WAL commit. A deleted row and its two overflow pages reappear.
-Run [`make wal-demo`](docs/wal.md) to compare offline replay with SQLite’s checkpoint.
+Change `≤` to `<` in the WAL reader and a deleted row comes back.
+[Try](https://rattlesql.dev/wal.html) the last byte of the commit
+or run [`make wal-counterexample`](docs/wal.md#the-row-that-came-back).
 
 What if the writer forgets one page? SQLite restores the row and its index
 entry, but **4,092 bytes** of a flight log come back as zeros.

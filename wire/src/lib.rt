@@ -199,6 +199,17 @@ pub fn varint(bytes: &[u8], pos: &mut usize) -> (bool, u64)
     (ok, value)
 }
 
+// SQLite file format §4.1. A frame needs its entire 24-byte header and
+// page. A complete commit at the end of the log has nothing after it.
+#[total]
+pub fn wal_frame(remaining: usize, page: usize) -> bool
+    ensures enough { result ≡ true → 24 + page ≤ remaining }
+    ensures exact { 24 + page ≤ remaining → result ≡ true }
+{
+    if remaining < 24 { return false; }
+    page <= remaining - 24
+}
+
 // (save in rollback journal, write to database) for a 1-based page.
 // 'same' compares both full pages and only matters in the intersection.
 // A truncated page loses its contents even without an explicit overwrite.

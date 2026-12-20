@@ -24,15 +24,6 @@ fn length_matches(db: &[u8], size: usize) -> bool {
     word(db, 24) != word(db, 92) || word(db, 28) as usize == db.len() / size
 }
 
-#[total]
-fn complete(remaining: usize, page: usize) -> bool
-    ensures enough { result ≡ true → 24 + page ≤ remaining }
-    ensures exact { 24 + page ≤ remaining → result ≡ true }
-{
-    if remaining < 24 { return false; }
-    page <= remaining - 24
-}
-
 fn overlay(mut db: Vec<u8>, wal: &[u8]) -> Check<Vec<u8>> {
     let size = page_size(&db)?;
     let mut length_ok = length_matches(&db, size);
@@ -58,7 +49,7 @@ fn overlay(mut db: Vec<u8>, wal: &[u8]) -> Check<Vec<u8>> {
     let mut pages = vec![0usize; db.len() / size];
     let mut pending = Vec::new();
     let mut at = HEADER;
-    while complete(wal.len() - at, size) {
+    while wire::wal_frame(wal.len() - at, size) {
         let end = at + FRAME + size;
         let number = word(wal, at) as usize;
         if number == 0 || wal[at + 8..at + 16] != wal[16..24] { break; }

@@ -42,10 +42,11 @@ The CLI has no Python or SQLite runtime dependency.
 | `make sequence-test` | Compare 1,024 [indexed batches](docs/transactions.md#a-thousand-transactions-on-one-file) with SQLite |
 | `make power-test` | Check 378 modeled power cuts during transfer, file growth, shrink and rollback |
 | `make fault-test` | Inject disk-full, busy and I/O failures in both directions with Linux strace |
-| `make crash-counterexample` | Replay an omitted page and a premature journal deletion in the crash model |
+| `make crash-counterexample` | Replay the missing page, early journal deletion and lost WAL commit |
 | `make crash-sql` | Stop [between table and index writes](docs/transactions.md#one-query-two-answers) |
 | `make wal-readers` | Hold [two snapshots](docs/wal.md#two-readers-one-file) across a checkpoint and reuse the log |
 | `make wal-checkpoint` | Kill SQLite at [96 page writes and resizes](docs/wal.md#kill-the-checkpointer) and compare both recoveries |
+| `make wal-counterexample` | Replay [a deleted row](docs/wal.md#the-row-that-came-back) using a rejected WAL reader |
 | `make wal-demo` | Compare an [interrupted SQLite WAL](docs/wal.md) with RattleSQL’s offline replay |
 | `make crash-verify` | Repeat the crash suite with checked Rattle executables |
 | `make writer-fast-test` | Round-trip fresh images from SQL scripts and argument lists without proof checks |
@@ -70,7 +71,7 @@ The CLI has no Python or SQLite runtime dependency.
 | `make proof-wire` | Check just the storage library and its dependencies |
 | `make proof` | Produce the checked executable at `bazel-bin/rattlesql` |
 | `make verify` | Run tests and the matrix on the checked executable |
-| `make mutation` | Require rejection of nine broken storage and parameter rules |
+| `make mutation` | Require rejection of ten broken storage and parameter rules |
 | `make counterexample` | Replay [two rejected decoders](docs/varint.md) on actual inputs |
 
 The [setup script](tools/setup) pins an unofficial prebuilt compiler from

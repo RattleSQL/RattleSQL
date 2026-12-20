@@ -89,11 +89,19 @@ def packet(base, wal):
     return struct.pack(">II", len(base), len(wal)) + base + wal
 
 
-def replay(base, wal):
-    return subprocess.check_output([crash.WRITER, "wal"], input=packet(base, wal), timeout=10)
+def replay(base, wal, writer=crash.WRITER):
+    return subprocess.check_output([writer, "wal"], input=packet(base, wal), timeout=10)
 
 
-def compare(base, wal, pinned=None):
+def standalone(folder, image):
+    # Only change a disposable copy. Both checkpoint images keep WAL mode.
+    require(image[18:20] == b"\x02\x02", "lost WAL header")
+    copy = folder / "standalone.db"
+    copy.write_bytes(image[:18] + b"\x01\x01" + image[20:])
+    return copy
+
+
+def compare(base, wal, pinned=None, *, probe="SELECT name FROM items ORDER BY id"):
     image = replay(base, wal)
     with TemporaryDirectory(prefix="rattlesql-wal-reopen-") as tmp:
         folder = Path(tmp)
@@ -107,15 +115,12 @@ def compare(base, wal, pinned=None):
             require(backup.execute("PRAGMA integrity_check").fetchall() == [("ok",)], "invalid backup")
             rows = backup.execute(TABLE).fetchall()
             keys = backup.execute(COVER).fetchall()
+            names = tuple(row[0] for row in backup.execute(probe))
             if pinned is not None:
                 require((rows, keys) == pinned, "backup differs from the live reader")
             require(db.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone() == (0, 0, 0), "checkpoint failed")
         require(path.read_bytes() == image, "Rattle and SQLite checkpoint images differ")
-        # Leave both checkpoint images untouched. The CLI only accepts a
-        # separate copy with rollback-mode read/write versions.
-        require(image[18:20] == b"\x02\x02", "lost WAL header")
-        copy = folder / "standalone.db"
-        copy.write_bytes(image[:18] + b"\x01\x01" + image[20:])
+        copy = standalone(folder, image)
         for command, expected in [([TABLE], rows), ([COVER], keys), (["--index", "by_rank"], keys)]:
             raw = subprocess.check_output([crash.READER, copy, *command], timeout=10)
             wanted = [[{"hex": v.hex()} if isinstance(v, bytes) else v for v in row] for row in expected]
@@ -123,7 +128,46 @@ def compare(base, wal, pinned=None):
             require(actual == wanted, command)
             for row, target in zip(actual, wanted):
                 require(list(map(type, row)) == list(map(type, target)), command)
-        return len(image), tuple(r[2] for r in rows)
+        return len(image), names
+
+
+def contrast(broken):
+    base, grown, committed, _ = capture(4096)
+    first, second = replay(base, grown), replay(base, committed)
+    require(compare(base, grown)[1] == ("Titan", "Europa"), "first commit")
+    require(compare(base, committed)[1] == ("Rhea",), "second commit")
+    sql = "SELECT name FROM items WHERE rank = 30"
+    print(f"  SQLite {sqlite3.sqlite_version} · the second commit deletes Europa")
+    print(f"  {sql}")
+    print("  WAL bytes                 SQLite    Checked   Mutant")
+    record = {"sql": sql, "pageSize": 4096, "cases": []}
+    with TemporaryDirectory(prefix="rattlesql-wal-mutant-") as tmp:
+        folder = Path(tmp)
+        for delta, log in [(-1, committed[:-1]), (0, committed), (1, committed + b'\0')]:
+            _, names = compare(base, log, probe=sql)
+            good = replay(base, log)
+            bad = replay(base, log, broken)
+            require(good == (first if delta < 0 else second), "unexpected checked commit")
+            require(bad == (first if delta <= 0 else second), "unexpected mutant commit")
+
+            def query(image):
+                path = standalone(folder, image)
+                raw = subprocess.check_output([crash.READER, path, sql], timeout=10)
+                rows = [json.loads(line) for line in raw.splitlines()]
+                require(rows in ([], [["Europa"]]), rows)
+                return "Europa" if rows else "empty"
+
+            require(names in ((), ("Europa",)), names)
+            oracle = "Europa" if names else "empty"
+            checked, mutant = query(good), query(bad)
+            require(oracle == checked and (checked != mutant) == (delta == 0), "missing witness")
+            label = {-1: "one short", 0: "exact", 1: "extra zero"}[delta]
+            record["cases"].append({"bytes": len(log), "tail": log[len(committed)-5:].hex(),
+                                    "sqlite": oracle, "checked": checked, "broken": mutant})
+            print(f"  {len(log):,}  {label:17} {oracle:9} {checked:9} {mutant}")
+    path = Path(__file__).resolve().parents[1] / "site/wal.json"
+    require(record == json.loads(path.read_text()), "Unexpected WAL replay:\n" + json.dumps(record, indent=2))
+    print("  The mutant needs a byte after the commit to notice the deletion.")
 
 
 def demo():
@@ -138,4 +182,9 @@ def demo():
 
 
 if __name__ == "__main__":
-    demo()
+    if len(sys.argv) == 3 and sys.argv[1] == "--contrast":
+        contrast(Path(sys.argv[2]).resolve())
+    elif len(sys.argv) == 1:
+        demo()
+    else:
+        raise SystemExit("use make wal-demo or make wal-counterexample")

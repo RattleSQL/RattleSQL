@@ -156,7 +156,11 @@ reverse-demo: build .local/transactions
 sequence-test: build .local/transactions
 	python3 transactions/sequence.py
 
-.PHONY: crash-counterexample
+.PHONY: wal-counterexample crash-counterexample
+wal-counterexample: proof
+	@tools/bazel build //transactions
+	python3 tools/mutation.py --wal
+
 crash-counterexample: crash-verify
 	python3 tools/mutation.py --crash
 

@@ -1,0 +1,9 @@
+{
+  "sql": "SELECT name FROM items WHERE rank = 30",
+  "pageSize": 4096,
+  "cases": [
+    {"bytes": 41231, "tail": "04030109", "sqlite": "Europa", "checked": "Europa", "broken": "Europa"},
+    {"bytes": 41232, "tail": "0403010928", "sqlite": "empty", "checked": "empty", "broken": "Europa"},
+    {"bytes": 41233, "tail": "040301092800", "sqlite": "empty", "checked": "empty", "broken": "empty"}
+  ]
+}

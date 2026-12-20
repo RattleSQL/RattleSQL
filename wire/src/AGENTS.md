@@ -17,6 +17,9 @@ Read the [parent guide](../AGENTS.md) and search for `wire::` in the reader befo
 - [Turso's helper](turso.rt) returns an optional size **including** the link. The checked wrappers
   `local_payload` and `index_payload` exclude it. Pass the usable size after subtracting the reserved area.
   After changes run `python3 tools/turso.py` and follow [the pinned source guide](../../third_party/turso/AGENTS.md).
+- `wal_frame` includes the 24-byte header. It must accept an exact fit even at the end of the file.
+  Keep both directions of the bound. Run `make wal-counterexample` to see the lost commit from
+  a strict comparison. Frame salts, checksums and commit markers remain caller responsibilities.
 - `journal_action` returns (save old page, write new page). The caller compares whole pages in the
   shared range and visits every page up to the larger size. Save removed pages even when no write
   will touch them. Run `make crash-counterexample` to see why a file-size check alone is insufficient.

@@ -22,6 +22,33 @@ it and reclaims the overflow pages. Cutting just the last byte leaves the
 BLOB and its index entry visible. The final 17 frames contain no commit.
 Neither Callisto nor the pending row appears.
 
+## The row that came back
+
+[Try](https://rattlesql.dev/wal.html) the last byte of the log. The first
+transaction inserts Europa at rank 30. The second deletes it. Ask all
+three readers the same question.
+
+```sql
+SELECT name FROM items WHERE rank = 30
+```
+
+| WAL bytes | SQLite 3.53.1 | Checked build | Broken build |
+| ---: | --- | --- | --- |
+| 41,231 | Europa | Europa | Europa |
+| 41,232 | No rows | No rows | **Europa** |
+| 41,233 | No rows | No rows | No rows |
+
+With exactly 4,120 bytes left, a 24-byte header and a 4,096-byte page
+fit. Change `page <= remaining - 24` to `page < remaining - 24` and
+the reader ignores the complete frame. Appending one zero byte makes
+the broken test pass again.
+
+`make wal-counterexample` builds the checked reader, then requires
+Rattle to reject the change at `wal_frame.exact`. Only then does it
+compile the modified copy without proof checking. The [test](../transactions/wal_capture.py)
+compares SQL results and whole checkpoint images. It checks the final
+hex bytes and query results shown in the [replay](../site/wal.json).
+
 ## What was compared
 
 The [Rattle experiment](../transactions/src/wal.rt) takes a database and
@@ -47,7 +74,7 @@ for a live database.
 from 512 to 65,536 bytes. It tests every complete frame boundary, both
 torn commits, both checksum byte orders and damaged salts, checksums
 and payloads. With SQLite 3.53.1 each original capture contained 27 frames.
-The checked [frame bound](../transactions/src/wal.rt) accepts exactly
+The checked [frame bound](../wire/src/lib.rt) accepts exactly
 when a 24-byte frame header and one page fit in the remaining bytes.
 The replay algorithm has differential tests. It has no proof of atomicity.
 

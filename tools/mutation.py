@@ -86,6 +86,14 @@ def wrong_shrink(target):
     subprocess.run(["python3", "transactions/shrink.py", baseline, broken], cwd=ROOT, check=True)
 
 
+def wrong_wal(target):
+    broken = compile_copy(target, transactions=True)
+    baseline = ROOT / "bazel-bin/transactions/transactions"
+    print("\nChange <= to < when checking whether the last WAL frame fits.", flush=True)
+    subprocess.run(["python3", "transactions/wal_capture.py", "--contrast", broken], cwd=ROOT,
+                   env=dict(os.environ, RATTLESQL_TX=str(baseline), RATTLESQL_BIN=str(CHECKED)), check=True)
+
+
 def wrong_order(target):
     broken = compile_copy(target, transactions=True)
     baseline = ROOT / "bazel-bin/transactions/transactions"
@@ -128,12 +136,17 @@ if __name__ == "__main__":
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--replay", action="store_true", help="also run the two broken readers on fixed witnesses")
     mode.add_argument("--writer", action="store_true", help="check only the writer capacity regression")
-    mode.add_argument("--crash", action="store_true", help="replay both transaction counterexamples")
+    mode.add_argument("--crash", action="store_true", help="replay all transaction counterexamples")
+    mode.add_argument("--wal", action="store_true", help="replay just the WAL boundary counterexample")
     args = parser.parse_args()
     if args.writer:
         reject("room", "fits", "size <= free - 2", "size <= free - 1", crate="writer")
         raise SystemExit(0)
     if not args.replay:
+        reject("wal_frame", "exact", "page <= remaining - 24", "page < remaining - 24",
+               wrong_wal if args.wal or args.crash else None)
+        if args.wal:
+            raise SystemExit(0)
         reject("journal_action", "shrink", "if n > new { return (true, false); }",
                "if n > new { return (false, false); }", wrong_shrink if args.crash else None)
         reject("crash_byte", "pending_old", "let deleted = synced && would_persist;",

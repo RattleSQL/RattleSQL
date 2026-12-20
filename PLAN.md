@@ -14,9 +14,10 @@ disposable files until locking, atomicity, durability and recovery have independ
 The pathless [writer](writer/README.md) and [SQL recovery demo](docs/transactions.md#one-query-two-answers)
 share a parser. Only disposable tests can persist a transaction.
 
-**Next action.** Move the WAL frame bound to `wire/src/lib.rt`. In `tools/mutation.py` reject a
-strict less-than test on the final frame, then show which committed data the broken reader loses.
-Use `transactions/wal_capture.py` on a disposable fixture. Run `make verify mutation crash-verify`.
+**Next action.** Add a Rattle shared-lock reader for the private rollback fixture in
+`transactions/src/main.rt`. Use a single read-only descriptor, the pending byte and shared range.
+Extend `transactions/test_existing.py` with SQLite contention and a hot-journal refusal. Keep
+the new mode out of the CLI and drivers. Run `make crash-test crash-verify compatibility`.
 
 Run `make test matrix dialect` for reads. [The 358 reads](docs/dialect.md) compare one closed
 snapshot with SQLite. For new matches run `make dialect-record` and review the named changes.
@@ -138,12 +139,22 @@ languages and the acceptance details are working proposals.
     commit boundaries through checkpoint and log reuse. [96 interrupted checkpoints](docs/wal.md#kill-the-checkpointer)
     recovered identical files. [Rollback lock tests](docs/transactions.md#when-a-commit-returns-busy) cover
     separate processes and both outcomes of a busy SQLite commit.
+    [One byte](https://rattlesql.dev/wal.html) distinguishes an exact WAL frame from the rejected reader.
+    Run `make wal-counterexample` to compare the lost commit and both neighboring lengths.
     Maintain the [release comparison](docs/release.md#compatibility-with-main) and document remaining assumptions.
 
 - [ ] M14. Application transactions and driver stability.
   - Require recovery, locking, durability and mixed-engine evidence before any application writes.
   - Revisit M8 with an explicit ABI policy and migration tests across supported runtimes. Exercise commit,
     rollback, busy errors and cancellation through the same small application in Python and Node.
+
+- [ ] M15. Broader SQL on the same snapshots.
+  - Extend the pinned comparison with correlated EXISTS and IN, NULL semantics and query plans.
+    Keep the 358 cases fixed. Add multi-table Chinook requests separately. Measure reads and memory.
+
+- [ ] M16. Transactions beyond the fixed fixture.
+  - Design a second indexed schema and multi-page index updates. Require byte-level recovery tests
+    across splits, rollback, reuse and injected errors. Keep writes disposable until release review.
 
 ## How to iterate
 
