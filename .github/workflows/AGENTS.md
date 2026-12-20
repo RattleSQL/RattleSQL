@@ -9,8 +9,8 @@ Keep the workflows independent. Never grant deployment permissions to reader cod
   Keep `make check-graph` on these runs. It analyzes every Bazel consumer without building proofs,
   catching visibility errors in packages the fast compiler skips. Add new consumers to that target.
   Manual Reader runs also check proofs, negative controls and public inputs.
-  Exercise the unproved library through C, Python and Node. Install the local wheel and npm
-  package offline. Keep Node after the crash checks to reuse the checked transaction executable.
+  Test the relocated kit in C and C++. Exercise the unproved library through Python and Node.
+  Install the local wheel and npm package offline. Keep Node after the crash checks to reuse the checked transaction executable.
   Round-trip fresh files through the writer and both readers, replay the missing page and sync-order
   counterexamples, then use strace to inject failed Linux calls and measure driver index reads.
   Preserve that distinction when interpreting green runs or updating [contributor guidance](../../CONTRIBUTING.md).

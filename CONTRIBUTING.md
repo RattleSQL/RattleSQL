@@ -39,6 +39,7 @@ support. The CLI has no Python or SQLite runtime dependency.
 | `make crash-verify` | Repeat the crash suite with checked Rattle executables |
 | `make writer-test` | Create [fresh images](writer/README.md) and compare both readers before and after SQLite edits |
 | `make bindings-test` | Test the [C and Python adapters](bindings/README.md) on SQLite and recovered snapshots (needs cc) |
+| `make bindings-kit` | Compile and relocate the [C and C++ example](bindings/C.md) with pkg-config |
 | `make bindings-wheel` | Build, install and remove the [local Python wheel](bindings/README.md#local-wheel) in a fresh venv |
 | `make bindings-node` | Build and test the local [Node.js package](bindings/node/README.md) with Node 22+ and npm |
 | `make bindings-upgrade` | Test [local upgrades](bindings/README.md#local-upgrades) with `RATTLESQL_PREVIOUS` |
@@ -98,7 +99,7 @@ review the mathematical statement separately from the implementation. Run
 Actions job runs the fast build, SQLite comparisons and Bazel dependency checks. Manually launching
 the Reader workflow on GitHub also requests the full proof checks and
 compares the checked binary and experimental Python and Node readers with the public corpus.
-It tests the C interface, installs the local Python wheel and npm package offline, and checks the
+It relocates the C and C++ kit, installs the local Python wheel and npm package offline, and checks the
 isolated writer against SQLite and the checked reader. It also repeats the crash suite with checked
 executables and replays both crash counterexamples.
 

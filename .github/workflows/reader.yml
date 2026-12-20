@@ -33,7 +33,7 @@ jobs:
       - name: Exercise the separate, unproved C and Python adapters
         if: github.event_name == 'workflow_dispatch'
         run: |
-          make bindings-test bindings-wheel
+          make bindings-test bindings-kit bindings-wheel
           RATTLESQL_BIN=bazel-bin/rattlesql make bindings-corpus
       - name: Round-trip new files through SQLite and the checked reader
         if: github.event_name == 'workflow_dispatch'

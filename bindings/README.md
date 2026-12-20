@@ -22,6 +22,25 @@ Use a [closed, trusted snapshot](../docs/cli.md). No locking, WAL playback
 or writes. The Python module loads `bazel-bin/bindings/librattlesql.so`
 by default. Set `RATTLESQL_LIB` to an absolute path to use a different build.
 
+## C and C++ kit
+
+Run `make bindings-kit` with C11 and C++17 compilers, binutils and
+pkg-config. The command builds a local archive and checksum. On Linux
+x86-64 with AVX2 and glibc 2.34+, extract the kit and try a [lookup](C.md).
+
+```sh
+cd .local/dist
+kit=rattlesql-c-0.0.0-dev.1-linux-x86_64
+sha256sum -c "$kit.tar.gz.sha256"
+tar -xzf "$kit.tar.gz"
+cd "$kit"
+```
+
+The kit includes a header, shared library, pkg-config file, notices and
+the [example](lookup.c). The packaging test compiles the example in both
+languages outside the checkout, relocates it and checks the loaded library,
+Unicode names, duplicate matches, signed IDs and missing files.
+
 ## Local wheel
 
 Run `make bindings-wheel` with the pinned toolchain, binutils, Python 3.10+

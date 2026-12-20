@@ -8,7 +8,7 @@
 extern "C" {
 #endif
 
-/* Experimental ABI v0. All slices use byte lengths except params and fields,
+/* Experimental ABI. All slices use byte lengths except params and fields,
  * which use element counts. Inputs must stay valid and unchanged through the call.
  * A zero-length input may be NULL. Output slices are borrowed only for the
  * callback. Copy retained values. Never free a pointer owned by the engine. */

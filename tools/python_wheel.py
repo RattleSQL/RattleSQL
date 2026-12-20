@@ -12,21 +12,17 @@ import sys
 from tempfile import TemporaryDirectory
 from zipfile import ZipFile, ZipInfo, ZIP_DEFLATED
 
-from package import ROOT, notices
+from package import ROOT, notices, shared_library
 
 VERSION = "0.0.dev1"
 TAG = "py3-none-linux_x86_64"
 STEM = f"rattlesql-{VERSION}"
 DIST = f"{STEM}.dist-info"
-LIB = ROOT / "bazel-bin/bindings/librattlesql.so"
 
 
 def entries():
-    dynamic = subprocess.check_output(["readelf", "-dW", LIB], text=True)
-    if "NODELETE" not in dynamic or "libsqlite" in dynamic or "RUNPATH" in dynamic or "RPATH" in dynamic:
-        raise ValueError("unexpected shared library dependencies or lifetime")
     yield "rattlesql/__init__.py", (ROOT / "bindings/rattlesql.py").read_bytes()
-    yield "rattlesql/librattlesql.so", LIB.read_bytes()
+    yield "rattlesql/librattlesql.so", shared_library()
     yield "rattlesql/rattlesql.h", (ROOT / "bindings/rattlesql.h").read_bytes()
     yield f"{DIST}/WHEEL", f"Wheel-Version: 1.0\nRoot-Is-Purelib: false\nTag: {TAG}\n".encode()
     licenses = {"LICENSE": (ROOT / "LICENSE").read_bytes(),

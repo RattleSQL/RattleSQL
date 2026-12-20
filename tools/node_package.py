@@ -13,7 +13,7 @@ from urllib.request import urlopen
 
 import crash
 from fixture import batch_cases, create, parameter_cases, REJECTED, FAILURES
-from package import ROOT, notices
+from package import ROOT, notices, shared_library
 
 CACHE = ROOT / ".local/node"
 SOURCE = ROOT / "bindings/node"
@@ -101,7 +101,7 @@ def main():
         include(base)
         for name in ("index.js", "index.d.ts", "package.json", "README.md"):
             shutil.copyfile(SOURCE / name, package / name)
-        shutil.copyfile(ROOT / "bazel-bin/bindings/librattlesql.so", package / "librattlesql.so")
+        (package / "librattlesql.so").write_bytes(shared_library())
         shutil.copyfile(ROOT / "LICENSE", package / "LICENSE")
         for name, data in [("third_party/turso/LICENSE.md", (ROOT / "third_party/turso/LICENSE.md").read_bytes()),
                            *notices()]:

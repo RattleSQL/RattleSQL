@@ -12,6 +12,8 @@ disposable files until locking, atomicity, durability and recovery have independ
 
 **M8 is active.** The [driver pilots](bindings/README.md) are experimental and unproved.
 The C API accepts paths and complete byte images. Column names arrive before scanning, even for empty results.
+- `make bindings-kit` builds a [C and C++ kit](bindings/README.md#c-and-c-kit) with pkg-config metadata.
+  The extracted example loads its bundled shared library after relocation.
 - [Python cursors](bindings/README.md#python-cursors) buffer one result. Use `visit` for streaming.
   `make bindings-test bindings-wheel` checks callbacks, cleanup, 12 crash outcomes and an isolated install.
   The local wheel passed on CPython 3.10–3.14. No registry release.
@@ -35,9 +37,9 @@ Keep `make crash-counterexample fault-test power-test` working when touching sha
 [Progress callbacks](bindings/README.md#stop-a-long-scan) can cancel an aggregate before it emits a row.
 Both drivers expose [error codes](bindings/README.md#diagnostics) from the v1 callback. Keep v0 working.
 
-**Next action.** Stage a local C development kit with the public header, library, notices and
-a small consumer. Test an extracted copy away from the checkout with both C and C++.
-The current scope is experimental local builds on Linux x86-64 with AVX2.
+**Next action.** Exercise overlapping independent readers in Python and Node. Synchronize callbacks,
+cancel or fail one call and verify other results and cleanup. Use `make bindings-test bindings-node`.
+Keep open connections and cursors confined to their owner and exclude live writers.
 
 ## Start from zero
 

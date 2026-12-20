@@ -30,6 +30,8 @@
 - `turso.py` verifies pinned excerpts without running upstream code. Keep that network check optional.
 - `package.py` takes the checked executable and the pinned runtime's notices. Follow
   [release staging](../CONTRIBUTING.md) and test the extracted files before publishing.
+- `c_kit.py` uses the same deterministic archive writer as the CLI. Check the relocated example
+  with `make bindings-kit`. All three drivers use `shared_library()` to check loader flags and dependencies.
 - `python_wheel.py` shares the pinned notice inventory. Keep wheels under .local/wheels/ and
   stage only after installation and removal in an isolated venv. Check `make bindings-wheel`.
   Preserve the platform tag and document CPU and glibc restrictions the tag cannot express.

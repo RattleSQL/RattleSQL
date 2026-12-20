@@ -9,7 +9,8 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 
-from python_wheel import ROOT, TAG, VERSION, LIB
+from package import LIB, ROOT
+from python_wheel import TAG, VERSION
 
 OLD_PYTHON = "0.0.dev0"
 OLD_NODE = "0.0.0-dev.0"

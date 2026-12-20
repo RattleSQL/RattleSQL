@@ -159,3 +159,7 @@ bindings-upgrade: bindings-wheel bindings-node
 .PHONY: bindings-indexes
 bindings-indexes: bindings
 	PYTHONPATH=bindings python3 tools/driver_indexes.py
+
+.PHONY: bindings-kit
+bindings-kit: bindings
+	python3 tools/c_kit.py

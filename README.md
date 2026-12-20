@@ -77,7 +77,8 @@ read three, including the schema. Run [`make trace`](docs/measurements.md) to se
 
 The development branch also supports [covering indexes](docs/indexes.md),
 `WITHOUT ROWID` scans and skipping large [BLOBs](https://rattlesql.dev/#reads).
-Query files or in-memory snapshots from [C and Python](bindings/README.md)
-or [Node.js](bindings/node/README.md). These APIs are experimental.
+Query files or in-memory snapshots from [C and C++](bindings/README.md#c-and-c-kit),
+[Python](bindings/README.md#python-cursors) or [Node.js](bindings/node/README.md).
+These APIs are experimental.
 
 [CLI](docs/cli.md) · [Roadmap](PLAN.md) · [Contributing](CONTRIBUTING.md) · [Turso](third_party/turso/README.md) · [MIT](LICENSE)
