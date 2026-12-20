@@ -1,0 +1,9 @@
+# File construction
+
+- Recheck [Turso's encoder](encode.rt) with `python3 tools/turso.py` on edits. Route every varint through
+  `put` to check its value and exact length with the wire decoder. This is a runtime check.
+- Compare rowids as signed integers before encoding. The primary key alias takes a NULL serial type.
+  Use UTF-8 byte lengths for serial types. Check varint boundaries against SQLite with `make writer-test`.
+- Page offsets include the 100-byte database header on page one. Cell pointers take two bytes each.
+  Keep the capacity contract in sync with the append path. Test exact fits and the next byte.
+- Update these rules where an invariant changes. Keep unsupported inputs out of stdout.

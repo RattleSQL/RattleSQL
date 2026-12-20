@@ -1,0 +1,125 @@
+#![dialect(Rust)]
+
+mod encode;
+use std::io::Write;
+
+type Check<T> = Result<T, &'static str>;
+const PAGE: usize = 4096;
+const DDL: &str = "CREATE TABLE items(id INTEGER PRIMARY KEY, value TEXT)";
+
+// A cell grows down from the end of the page, its two-byte pointer grows up.
+#[total]
+fn room(top: usize, slot: usize, size: usize) -> bool
+    ensures fits { result ≡ true → slot + 2 + size ≤ top }
+    ensures full { slot + 2 + size ≤ top → result ≡ true }
+{
+    if top < slot { return false; }
+    let free = top - slot;
+    free >= 2 && size <= free - 2
+}
+
+fn put(out: &mut Vec<u8>, n: u64) -> Check<()> {
+    let mut pos = out.len();
+    encode::write_varint_to_vec(n, out);
+    let (ok, decoded) = wire::varint(out, &mut pos);
+    if !ok || decoded != n || pos != out.len() { return Err("varint round trip failed"); }
+    Ok(())
+}
+
+fn be16(page: &mut [u8], at: usize, n: usize) {
+    page[at] = (n >> 8) as u8;
+    page[at + 1] = n as u8;
+}
+
+struct Leaf {
+    base: usize,
+    top: usize,
+    count: usize,
+}
+
+impl Leaf {
+    fn start(page: &mut [u8], base: usize) -> Leaf {
+        page[base] = 13;
+        be16(page, base + 5, PAGE);
+        Leaf { base, top: PAGE, count: 0 }
+    }
+
+    fn append(&mut self, page: &mut [u8], id: i64, record: &[u8]) -> Check<()> {
+        if wire::local_payload(PAGE, record.len()) != record.len() {
+            return Err("overflow payload");
+        }
+        let mut cell = Vec::new();
+        put(&mut cell, record.len() as u64)?;
+        put(&mut cell, id as u64)?;
+        cell.extend_from_slice(record);
+        let slot = self.base + 8 + self.count * 2;
+        if !room(self.top, slot, cell.len()) { return Err("table leaf full"); }
+        let next = self.top - cell.len();
+        page[next..self.top].copy_from_slice(&cell);
+        self.top = next;
+        self.count += 1;
+        be16(page, slot, next);
+        be16(page, self.base + 3, self.count);
+        be16(page, self.base + 5, next);
+        Ok(())
+    }
+}
+
+fn schema(page: &mut [u8]) -> Check<()> {
+    page[..16].copy_from_slice(b"SQLite format 3\0");
+    be16(page, 16, PAGE);
+    page[18..24].copy_from_slice(&[1, 1, 0, 64, 32, 32]);
+    page[27] = 1; // change counter
+    page[31] = 2; // database size in pages
+    page[43] = 1; // schema cookie
+    page[47] = 4; // schema format
+    page[59] = 1; // UTF-8
+    page[95] = 1; // version-valid-for
+    // sqlite_schema(type, name, tbl_name, rootpage, sql)
+    let mut record = vec![0u8, 23, 23, 23, 1];
+    put(&mut record, 13 + 2 * DDL.len() as u64)?;
+    record[0] = record.len() as u8;
+    record.extend_from_slice(b"tableitemsitems");
+    record.push(2);
+    record.extend_from_slice(DDL.as_bytes());
+    let mut leaf = Leaf::start(page, 100);
+    leaf.append(page, 1, &record)
+}
+
+fn build(args: &[String]) -> Check<Vec<u8>> {
+    if args.len() % 2 != 0 { return Err("expected pairs of ID and TEXT"); }
+    let mut image = vec![0u8; 2 * PAGE];
+    schema(&mut image[..PAGE])?;
+    let page = &mut image[PAGE..];
+    let mut leaf = Leaf::start(page, 0);
+    let mut previous = 0i64;
+    let mut i = 0;
+    while i < args.len() {
+        let id = args[i].parse::<i64>().map_err(|_| "invalid rowid")?;
+        if i > 0 && id <= previous { return Err("rowids must be strictly increasing"); }
+        let text = args[i + 1].as_bytes();
+        if text.len() > PAGE { return Err("overflow payload"); }
+        // The rowid alias occupies a NULL field in the stored record.
+        let mut record = vec![0u8, 0];
+        put(&mut record, 13 + 2 * text.len() as u64)?;
+        record[0] = record.len() as u8;
+        record.extend_from_slice(text);
+        leaf.append(page, id, &record)?;
+        previous = id;
+        i += 2;
+    }
+    Ok(image)
+}
+
+fn run() -> Check<()> {
+    let args: Vec<String> = std::env::try_args().map_err(|_| "expected UTF-8 arguments")?.collect();
+    let image = build(&args[1..])?;
+    std::io::stdout().write_all(&image).map_err(|_| "cannot write image")
+}
+
+fn main() {
+    if let Err(message) = run() {
+        let _ = std::io::stderr().write_all(format!("writer: {}\n", message).as_bytes());
+        std::process::exit(1);
+    }
+}

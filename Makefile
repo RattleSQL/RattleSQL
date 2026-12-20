@@ -83,3 +83,10 @@ bindings-test: bindings
 
 bindings-corpus: bindings build
 	PYTHONPATH=bindings python3 tools/corpus.py --bindings
+
+.PHONY: writer writer-test
+writer: proof-tools
+	@tools/bazel build //writer
+
+writer-test: writer build
+	python3 -m unittest discover -s writer -v

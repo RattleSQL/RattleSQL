@@ -1,0 +1,56 @@
+// From Turso core/storage/sqlite3_ondisk.rs at e716c4d73a63.
+// Copyright 2024 the Turso authors. MIT, see third_party/turso/LICENSE.md.
+#[inline]
+pub fn write_varint(buf: &mut [u8], value: u64) -> usize {
+    if value <= 0x7f {
+        buf[0] = (value & 0x7f) as u8;
+        return 1;
+    }
+
+    if value <= 0x3fff {
+        buf[0] = (((value >> 7) & 0x7f) | 0x80) as u8;
+        buf[1] = (value & 0x7f) as u8;
+        return 2;
+    }
+
+    let mut value = value;
+    if (value & ((0xff000000_u64) << 32)) > 0 {
+        buf[8] = value as u8;
+        value >>= 8;
+        for i in (0..8).rev() {
+            buf[i] = ((value & 0x7f) | 0x80) as u8;
+            value >>= 7;
+        }
+        return 9;
+    }
+
+    let mut encoded: [u8; 9] = [0; 9];
+    let mut bytes = value;
+    let mut n = 0;
+    while bytes != 0 {
+        let v = 0x80 | (bytes & 0x7f);
+        encoded[n] = v as u8;
+        bytes >>= 7;
+        n += 1;
+    }
+    encoded[0] &= 0x7f;
+    for i in 0..n {
+        buf[i] = encoded[n - 1 - i];
+    }
+    n
+}
+
+/// Appends the varint of `value` to `payload`.
+#[inline(always)]
+pub fn write_varint_to_vec(value: u64, payload: &mut Vec<u8>) {
+    // The varint of a value of less than 128 is one byte that is the value
+    // itself. A copy of `varint[0..n]` has a length that is not known at
+    // compile time, and costs a call of memcpy.
+    if value < 0x80 {
+        payload.push(value as u8);
+        return;
+    }
+    let mut varint = [0u8; 9];
+    let n = write_varint(&mut varint, value);
+    payload.extend_from_slice(&varint[0..n]);
+}

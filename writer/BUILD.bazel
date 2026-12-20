@@ -1,0 +1,7 @@
+load("@rattle//bazel:rules.bzl", "rattle_binary")
+
+rattle_binary(
+    name = "writer",
+    srcs = glob(["src/*.rt"]),
+    deps = ["//wire", "@rattle//library/std"],
+)

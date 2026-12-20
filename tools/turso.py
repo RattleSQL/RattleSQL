@@ -43,6 +43,9 @@ if __name__ == "__main__":
     wrapped = (ROOT / "wire/src/turso.rt").read_text()
     check(signature + "\n    requires" in wrapped and "\n{\n" + body + "\n" in wrapped,
           "payload_overflows signature and body")
+    start = source.index("#[inline]\npub fn write_varint(")
+    end = source.index("\n}", source.index("pub fn write_varint_to_vec(")) + 2
+    check(source[start:end] in (ROOT / "writer/src/encode.rt").read_text(), "varint encoders")
     lexer = upstream(LEXER)
     start = lexer.index("const fn is_identifier_start(")
     end = lexer.index("\n}", start) + 2

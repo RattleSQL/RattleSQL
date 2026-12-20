@@ -11,10 +11,9 @@ disposable files until locking, atomicity, durability and recovery have independ
 ## Now
 
 **M6 is active.** Create new databases in an isolated writer. The CLI, library and v0.1 release remain read-only.
-**Next action.** Build a separate Rattle target to emit a new two-page image with a fixed schema and typed values.
-Start with one table leaf and the schema root. Use SQLite integrity_check and reopen after a SQLite edit.
-Use [the Turso pin](third_party/turso/README.md) for the varint encoder. Keep every experiment on disposable files.
-The [binding](bindings/README.md) is unproved. [parser findings](third_party/turso/README.md#parser-experiment).
+The [writer](writer/README.md) creates a schema and one table leaf. SQLite can edit the resulting files.
+**Next action.** Add overflow allocation to writer/src/main.rt using wire::local_payload and 4092-byte chunks.
+Run `make writer-test` across the 4061-byte payload boundary and the last partial page. Then split full leaves.
 
 ## Start from zero
 

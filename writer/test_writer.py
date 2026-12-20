@@ -1,0 +1,71 @@
+"""Round-trip a fresh image. Only SQLite opens the temporary database for editing."""
+from contextlib import closing
+import json
+import os
+from pathlib import Path
+import sqlite3
+import subprocess
+from tempfile import TemporaryDirectory
+import unittest
+
+WRITER = "bazel-bin/writer/writer"
+READER = os.environ.get("RATTLESQL_BIN", ".local/rattlesql")
+SQL = "SELECT * FROM items ORDER BY id"
+DDL = "CREATE TABLE items(id INTEGER PRIMARY KEY, value TEXT)"
+
+
+class Images(unittest.TestCase):
+    def compare(self, path, rows):
+        with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as db:
+            self.assertEqual(db.execute("PRAGMA integrity_check").fetchall(), [("ok",)])
+            self.assertEqual(db.execute("SELECT sql FROM sqlite_schema").fetchall(), [(DDL,)])
+            self.assertEqual(db.execute(SQL).fetchall(), rows)
+        output = subprocess.check_output([READER, path, SQL])
+        self.assertEqual([tuple(json.loads(line)) for line in output.splitlines()], rows)
+
+    def round_trip(self, rows, pages=2):
+        args = [str(value) for row in rows for value in row]
+        image = subprocess.check_output([WRITER, *args])
+        self.assertEqual(len(image), pages * 4096)
+        with TemporaryDirectory() as folder:
+            path = Path(folder) / "new.db"
+            with path.open("xb") as dbfile:
+                dbfile.write(image)
+            self.compare(path, rows)
+            # Exercise SQLite's own page allocation and balancing on our file.
+            addition = (111, "edited" * 900)
+            with closing(sqlite3.connect(path)) as db, db:
+                db.execute("INSERT INTO items VALUES (?, ?)", addition)
+            self.compare(path, sorted(rows + [addition]))
+
+    def reject(self, args, message):
+        result = subprocess.run([WRITER, *args], capture_output=True)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn(message, result.stderr.decode())
+        self.assertEqual(result.stdout, b"")
+
+    def test_empty(self):
+        self.round_trip([])
+
+    def test_every_rowid_width(self):
+        ids = [-(1 << 63), -1, 0, 1]
+        for bits in range(7, 57, 7):
+            ids.extend([(1 << bits) - 1, 1 << bits])
+        self.round_trip([(i, "月 🌑\n'") for i in ids + [(1 << 63) - 1]])
+
+    def test_serial_type_boundaries(self):
+        for size in [0, 1, 57, 58, 4057]:
+            with self.subTest(size=size):
+                self.round_trip([(-1, "x" * size)])
+
+    def test_exact_leaf_capacity(self):
+        self.round_trip([(1, "x" * 4057), (2, "y" * 15)])
+        self.reject(["1", "x" * 4057, "2", "y" * 16], "leaf full")
+        self.reject(["1", "x" * 4058], "overflow payload")
+
+    def test_no_output_on_invalid_input(self):
+        self.reject(["1"], "pairs")
+        for n in ["bad", str(1 << 63), str(-(1 << 63) - 1)]:
+            self.reject([n, "one"], "invalid rowid")
+        for n in ["-1", "0"]:
+            self.reject(["0", "one", n, "two"], "strictly increasing")
