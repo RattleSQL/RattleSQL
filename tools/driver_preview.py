@@ -104,6 +104,7 @@ def verify(archive, app):
                 raise ValueError(f"{command} differed from SQLite for {name!r}")
     run("sha256sum", "-c", "SHA256SUMS")
     print("C, Python and Node matched SQLite on all five lookups")
+    return cases
 
 
 def main():

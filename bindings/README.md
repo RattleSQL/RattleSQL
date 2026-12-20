@@ -50,9 +50,27 @@ The build compares both headers, the Python and Node sources and all
 [license files](../tools/package.py) against the checkout. It checks
 x86-64 ELF headers, shared library dependencies and search paths.
 Neither native library requires a glibc symbol newer than 2.34 in the
-tested builds. The local tests ran on Debian 13 with glibc 2.41. The
-symbol check alone cannot establish compatibility with every older
-host. AVX2 is a [toolchain requirement](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/README.md).
+tested builds. AVX2 is a [toolchain requirement](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/README.md).
+
+### Running on glibc 2.34
+
+The C11, C++17, CPython 3.10.22 and Node 22.14.0 examples each matched
+SQLite on all five lookups under AlmaLinux 9.9 with glibc 2.34. This
+includes Triton’s 57-bit ID and a missing name containing SQL syntax.
+Compilation and package installation ran on Debian 13 with glibc 2.41.
+The [runtime test](../tools/preview_runtime.py) runs each lookup in a
+fresh read-only container with networking disabled. It shares the host
+CPU and kernel.
+
+To repeat it after `make bindings-preview`, supply a portable CPython
+directory containing `bin/python3` and a Node distribution containing
+`bin/node` and `bin/npm`. Both must run on the host and in the image.
+Use a local Docker daemon. Only the initial image pull needs the network.
+
+```sh
+docker pull almalinux@sha256:4af44be4e5e2a369bec919a213a7c372207f5532f33fff29634ea272ec85b46e
+PYTHONPATH=examples python3 tools/preview_runtime.py /path/to/python /path/to/node
+```
 
 ## C and C++ kit
 

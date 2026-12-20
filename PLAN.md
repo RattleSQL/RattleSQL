@@ -16,7 +16,8 @@ The C API accepts paths and complete byte images. Column names arrive before sca
   the demo snapshot. C, Python and Node ship the same library. Use `.local/dist/` for local artifacts.
   The extracted bundle passed five lookups on all ten CPython 3.10–3.14 and Node 22/24 pairs.
   The build checks ELF dependencies, glibc symbol versions, headers, sources and notices.
-  A glibc 2.34 host remains untested. Do not infer hardware compatibility from ELF headers alone.
+  [AlmaLinux 9.9](bindings/README.md#running-on-glibc-234) with glibc 2.34 passed all four clients.
+  The read-only containers share the build host's CPU and kernel. Installation ran on Debian 13.
 - `make bindings-kit` builds a [C and C++ kit](bindings/README.md#c-and-c-kit) with pkg-config metadata.
   The extracted example loads its bundled shared library after relocation.
 - [Python cursors](bindings/README.md#python-cursors) buffer one result. Use `visit` for streaming.
@@ -44,9 +45,9 @@ Both drivers expose [error codes](bindings/README.md#diagnostics) from the v1 ca
 Four [Python threads](bindings/test_overlap.py) and [Node workers](bindings/node/overlap.js) exercise
 independent reads with synchronized callbacks. No shared cursors or live writers.
 
-**Next action.** Run an integrated rehearsal of the checked reader, crash experiments, installed
-packages and live examples. Compare public claims with the evidence, including read counts and recovery
-limits. Start with `make context verify mutation` and inspect the manual Reader workflow on main.
+**Next action.** Compare the published v0.1.0 archive with the checked reader and installed drivers
+on the same closed snapshots. Check the common SQL subset and refusals, then document differences
+in [release evidence](docs/release.md). Start with `tools/corpus.py` and verify the release checksum.
 
 ## Start from zero
 

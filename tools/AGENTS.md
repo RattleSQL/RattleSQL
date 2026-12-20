@@ -16,6 +16,9 @@
   bytes, headers, source modules and notices before testing outside the checkout. Require the
   manifest to verify after use. Replace staged outputs only after each package passes its own checks.
   Keep the install commands in [the guide](../examples/preview.md) aligned with the smoke test.
+- Use [the optional runtime test](../bindings/README.md#running-on-glibc-234) to check the oldest
+  advertised glibc on a pinned image. Keep mounts read-only. Track host builds and container runs
+  separately. Verify the loaded libc version and compare every client with the same SQLite rows.
 - `driver_indexes.py` measures actual path reads with strace. Keep schema and header in those totals
   and compare both the returned rows and the page sequence with `make bindings-indexes`.
 - `corpus.py` compares pinned public inputs and generated edge cases. Keep downloads optional,
