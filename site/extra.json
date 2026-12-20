@@ -3,7 +3,11 @@
   "suites": {
     "coalesce": {
       "queries": 3,
-      "matches": {}
+      "matches": {
+        "coalesce-from-table": 4,
+        "coalesce-from-table-column": 11,
+        "coalesce-from-table-multiple-columns": 18
+      }
     },
     "glob": {
       "queries": 9,

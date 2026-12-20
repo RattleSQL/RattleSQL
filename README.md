@@ -94,9 +94,11 @@ read three, including the schema. Run [`make trace`](docs/measurements.md) to se
 
 ![The scan reads all 224 pages. The lookup reads only pages 1, 2 and 116.](.github/page-map.svg)
 
-[Try](https://rattlesql.dev/coverage.html#limit) sorting four tracks by title.
-The same LIMIT reads 31 records in scan order and 100 when sorted.
-See [secondary indexes](docs/indexes.md) and [BLOBs](https://rattlesql.dev/#reads).
+[Try](https://rattlesql.dev/coverage.html#credits) looking up three songs, their albums
+and their artists. Three songs on one AC/DC album take five records.
+Pick three different artists and the reader decodes nine.
+
+[Sorting](https://rattlesql.dev/coverage.html#limit) · [Indexes](docs/indexes.md) · [BLOBs](https://rattlesql.dev/#reads) · [A million rows](docs/measurements.md#a-million-rows)
 
 ## Embed the reader
 

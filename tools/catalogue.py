@@ -276,6 +276,16 @@ ALIASES = [
 ]
 
 
+CREDIT_DEFAULTS = [
+    ("composer", "SELECT TrackId, coalesce(Composer, ?) AS credit FROM Track WHERE TrackId IN (?, ?, ?) "
+     "ORDER BY TrackId", ["Uncredited", 1, 63, 64], (3, 3, 3)),
+    ("customer companies", "SELECT CustomerId, ifnull(Company, ?) AS company FROM Customer ORDER BY CustomerId "
+     "LIMIT ?", ["Individual", 5], (5, 2, 5)),
+    ("no album", "SELECT a.ArtistId, ifnull(b.Title,'No album') AS title FROM Artist a LEFT JOIN Album b "
+     "ON b.ArtistId=a.ArtistId WHERE b.AlbumId IS NULL ORDER BY a.ArtistId LIMIT ?", [3], (3, 7, 622)),
+]
+
+
 OUTER_TOTALS = [
     ("five largest customers", "WITH leaders AS (SELECT CustomerId,sum(Total) AS sales FROM Invoice "
      "GROUP BY CustomerId ORDER BY sales DESC,CustomerId LIMIT ?) SELECT sum(sales),avg(sales) FROM leaders", [5], (1, 10, 412)),
@@ -480,7 +490,8 @@ def run(app, env):
                                ("wrapped", WRAPPED), ("comparisons", COMPARISONS),
                                ("join results", JOIN_RESULTS), ("nested", NESTED), ("CASE", CASE_FILTERS),
                                ("batch", BATCHES), ("NULL order", NULL_ORDER), ("tables", MULTI_TABLE),
-                               ("left operand", LEFT_MATH), ("prices", MONEY), ("outer totals", OUTER_TOTALS)):
+                               ("left operand", LEFT_MATH), ("prices", MONEY), ("outer totals", OUTER_TOTALS),
+                               ("fallbacks", CREDIT_DEFAULTS)):
             for name, sql, params, expected in queries:
                 answer, cost = measure(app, env, node, db, path, image, sql, params)
                 if not answer or (cost["rows"], cost["pages"], cost["decoded"]) != expected:

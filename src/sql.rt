@@ -1679,6 +1679,11 @@ pub fn parse(schema: &[Row], query: &str, params: &[Cell<'_>], derived: Option<&
     let mut projected = Vec::new();
     loop {
         let start = t.rest.trim_start();
+        if let Some(item) = fallback_item(&mut t, params, &mut next)? {
+            projected.push(item);
+            if !t.eat(",") { break; }
+            continue;
+        }
         let parens = t.eat("(");
         // Keep the written operand order. A leading sign may belong
         // either to the constant here or to the aggregate below.
@@ -1733,6 +1738,40 @@ pub fn parse(schema: &[Row], query: &str, params: &[Cell<'_>], derived: Option<&
     let (root, ddl) = crate::find_table(schema, &name)?;
     let input = Input { root, name, left, table: columns(ddl)?, result: false };
     bind_select(schema, t, projected, distinct, params, next, derived, input, None)
+}
+
+// With one row-dependent argument, the first non-NULL constant
+// either wins outright or supplies the default for that column.
+fn fallback_item(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) -> Prepared<Option<Projection>> {
+    let start = t.rest.trim_start();
+    let mut probe = Tokens { rest: start };
+    let pair = probe.eat("ifnull");
+    if (!pair && !probe.eat("coalesce")) || !probe.eat("(") { return Ok(None); }
+    t.rest = probe.rest;
+    let mut constant = Value::Null;
+    let mut column = None;
+    let mut prefer_column = false;
+    let mut args = 0;
+    loop {
+        if args == 64 { return Err(PrepareError::Sql("at most 64 COALESCE arguments")); }
+        if let Some(value) = scalar::fallback_literal(t, params, next)? {
+            if matches!(constant, Value::Null) { constant = value; }
+        } else {
+            if column.is_some() { return Err(PrepareError::Sql("expected at most one fallback column")); }
+            column = Some(reference(t, false)?);
+            prefer_column = matches!(constant, Value::Null);
+        }
+        args += 1;
+        if !t.eat(",") { break; }
+    }
+    t.expect(")")?;
+    if pair && args != 2 { return Err(PrepareError::Sql("IFNULL needs two arguments")); }
+    if args < 2 { return Err(PrepareError::Sql("COALESCE needs at least two arguments")); }
+    let expression = start[..start.len()-t.rest.len()].to_string();
+    let label = alias(t, false)?;
+    let field = column.unwrap_or(Reference { owner: None, column: None });
+    let item = Item { kind: Kind::Key, field, expression, label, secondary: None, order: Vec::new() };
+    Ok(Some((item, None, Some(Calculation::Fallback { constant, prefer_column }), None)))
 }
 
 type Projection = (Item, Option<bool>, Option<Calculation>, Option<(String, Option<bool>, Item)>);
@@ -1846,8 +1885,13 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
             column_names.push(match label { Some(name) => name, None => expression });
             continue;
         }
-        if let Some(column) = field.column {
-            let slot = visible.slot(&table, &field.owner, &column)?;
+        if field.column.is_some() || matches!(calc, Some(Calculation::Fallback { .. })) {
+            let slot = match &field.column {
+                Some(column) => visible.slot(&table, &field.owner, column)?,
+                // A constant needs a projection slot but ignores its value.
+                // Use the key the scan already reads, even on WITHOUT ROWID.
+                None => match table.leading { Some((key, _)) => key, None => cols.len() },
+            };
             kinds.push(Kind::Key);
             slots.push(slot);
             if let Some(calc) = calc {
@@ -1867,7 +1911,7 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
             } else if derived.is_some() {
                 // Like Turso ResultSetColumn::subquery_column_name, preserve
                 // the written column spelling, even for a rowid synonym.
-                column_names.push(column);
+                column_names.push(field.column.ok_or("missing output column")?);
             } else if slot == cols.len() {
                 column_names.push(rowid_name.to_string());
             } else {
@@ -2197,7 +2241,7 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
     Ok(Plan { constants: None, transforms, membership, calculations, root, bounds, slots, real, column_names, join, sort, groups: None })
 }
 
-pub fn project<'a>(plan: &Plan, row: &'a Row, scratch: &'a mut Vec<(usize, Value)>) -> Check<Vec<Cell<'a>>> {
+pub fn project<'a>(plan: &'a Plan, row: &'a Row, scratch: &'a mut Vec<(usize, Value)>) -> Check<Vec<Cell<'a>>> {
     if row.fields.len() != plan.real.len() { return Err("record does not match declared columns"); }
     let mut values = Vec::new();
     for &slot in &plan.slots {

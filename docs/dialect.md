@@ -38,13 +38,13 @@ None of the three queries specifies ORDER BY.
 ## Second sample
 
 The [second sample](https://rattlesql.dev/coverage.html#extra) asks about expressions,
-window functions and JSON. On SQLite 3.46.1 and 3.53.1, the checked CLI matched 49 of
-568 reads in order and refused 519 before returning a row. Of the 568, 470 test JSON.
+window functions and JSON. On SQLite 3.46.1 and 3.53.1, the checked CLI matched 52 of
+568 reads in order and refused 516 before returning a row. Of the 568, 470 test JSON.
 These cases exercise different features from the first sample. Keep the two scores separate.
 
 | Turso suite | Matched | Reads |
 |---|---:|---:|
-| COALESCE | 0 | 3 |
+| COALESCE | 3 | 3 |
 | GLOB | 3 | 9 |
 | Arithmetic and math | 40 | 43 |
 | NULL | 6 | 6 |
@@ -185,6 +185,12 @@ and decodes 3,503 records. A second query groups customers by country
 inside a CTE. Five live in Brazil and 54 elsewhere. It visits three pages
 and decodes 59 records. Both queries run through Python and Node against
 SQLite on the same Chinook bytes in `make catalogue`.
+
+Use [COALESCE](cli.md#column-functions-on-main) to show “Uncredited”
+for the missing names. Looking up tracks 1, 63 and 64 keeps the first
+credit and fills the other two in three page visits. Two IFNULL checks
+supply “Individual” for three of the first five customers and “No album”
+for artists 25, 26 and 28 after a LEFT JOIN.
 
 ### How long is a track title?
 

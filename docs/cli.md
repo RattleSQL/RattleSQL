@@ -234,7 +234,7 @@ SELECT TrackId, upper(Name), length(Name), concat('Track ', TrackId) AS label
 FROM Track ORDER BY TrackId LIMIT 5;
 ```
 
-Use one input column per function. Except for grouped lengths, use an ungrouped SELECT without DISTINCT.
+Use at most one column per call. Except for grouped lengths, use an ungrouped SELECT without DISTINCT.
 Order by a source column. A row can produce up to 16 MiB of new text per projection.
 
 * `upper` and `lower` change ASCII letters only. They preserve embedded NULs.
@@ -245,6 +245,15 @@ Order by a source column. A row can produce up to 16 MiB of new text per project
 * `typeof` returns the SQLite storage class, including `null`.
 * `round` takes one numeric value and returns the nearest whole number
   as a REAL. Halfway values round away from zero. NULL stays NULL.
+* `coalesce` returns the first non-NULL value among two to 64 arguments.
+  `ifnull` takes exactly two. In a table SELECT, use one column with literals
+  or parameters, or just constants. The chosen value keeps its type. Bind
+  every parameter, even after a non-NULL literal.
+
+```sql
+SELECT TrackId, coalesce(Composer, 'Uncredited') AS credit
+FROM Track WHERE TrackId IN (1, 63, 64) ORDER BY TrackId;
+```
 
 Use `length(column)` in WHERE, ON and GROUP BY. A bare length in WHERE
 selects nonempty values. The length of NULL is NULL, so `NOT length(Name)`

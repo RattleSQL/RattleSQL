@@ -19,7 +19,8 @@ class Functions(DatabaseCase):
         with closing(sqlite3.connect(self.file.as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
             for sql in queries:
                 with self.subTest(sql=sql):
-                    expected = db.execute(sql).fetchall()
+                    expected = [tuple({"hex": v.hex()} if isinstance(v, bytes) else v for v in row)
+                                for row in db.execute(sql)]
                     actual = [tuple(json.loads(line)) for line in self.cli(sql).splitlines()]
                     self.assertEqual(actual, expected)
                     for row, ref in zip(actual, expected):
@@ -133,6 +134,34 @@ class Functions(DatabaseCase):
                      "SELECT upper(x.v),concat('☽ ',v,'?') FROM "
                      "(SELECT concat(t.s,'!!!') AS v FROM t ORDER BY id LIMIT 4) x",
                      "WITH x AS (SELECT concat('O''Brien ',s) AS v FROM t WHERE id=1) SELECT x.* FROM x")
+
+    def test_table_fallbacks(self):
+        for col in ("n", "s", "b", "r", "rowid"):
+            for default in ("NULL", "0", "0.5", "-9223372036854775808", "'no credit'", "x'ff00'", "''"):
+                self.compare(f"SELECT id,coalesce(NULL,{col},NULL,{default}),ifnull({default},t.{col}) "
+                             "FROM t ORDER BY id",
+                             f"SELECT coalesce({default},NULL,{col}), ifnull({col},{default}) FROM t ORDER BY id")
+        self.compare("SELECT coalesce(NULL,1),ifnull('x','y') FROM t ORDER BY id LIMIT 1",
+                     "SELECT coalesce(NULL,NULL),coalesce(NULL,n) FROM t WHERE id>100",
+                     "SELECT coalesce(NULL," + "NULL,"*62 + "id) FROM t ORDER BY id",
+                     "SELECT coalesce(s,'lost'),ifnull(NULL,1) FROM t INDEXED BY words WHERE s='' ORDER BY id",
+                     "SELECT x.id,coalesce(y.id,-1),ifnull(y.s,'?') FROM t x LEFT JOIN t y "
+                     "ON x.id=y.id AND y.id>2 ORDER BY x.id",
+                     "SELECT x FROM (SELECT coalesce(NULL,s,'empty') AS x FROM t ORDER BY id LIMIT 2)",
+                     "SELECT ifnull(t.r,0),ifnull(s,'?') AS s FROM t ORDER BY t.s,id")
+        self.create("CREATE TABLE t(v TEXT,k INTEGER PRIMARY KEY) WITHOUT ROWID", rows=[(None,1),("two",2)])
+        self.compare("SELECT coalesce(v,'one'),ifnull(NULL,1),coalesce(k,NULL) FROM t ORDER BY k")
+        self.create("CREATE TABLE t(coalesce,ifnull)", rows=[(1,2)])
+        self.compare("SELECT coalesce,ifnull,coalesce(NULL,ifnull),ifnull(coalesce,1) FROM t")
+
+    def test_fallback_errors(self):
+        for expr in ("coalesce()", "coalesce(s)", "ifnull(s)", "ifnull(n,1,2)", "coalesce(1,missing)",
+                     "coalesce(x.s,1)", "coalesce(id,s)", "ifnull(1,*)", "coalesce(1,?,'two')",
+                     "coalesce(" + "NULL,"*64 + "1)", "coalesce(s,length(n))", "ifnull(1,1+2)"):
+            self.cli("SELECT " + expr + " FROM t", error=True)
+        for sql in ("SELECT DISTINCT ifnull(n,0) FROM t", "SELECT ifnull(n,1) FROM t GROUP BY n",
+                    "SELECT ifnull(n,1) AS k FROM t ORDER BY k", "SELECT coalesce(s,0) FROM t ORDER BY 1"):
+            self.cli(sql, error=True)
 
     def test_reject(self):
         for sql in ("SELECT upper(*) FROM t", "SELECT length(s,s) FROM t", "SELECT concat() FROM t",

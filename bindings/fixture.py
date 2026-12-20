@@ -50,6 +50,19 @@ def parameter_cases(path):
         cases = [("SELECT id FROM names WHERE label LIKE ? ORDER BY id", [pattern])
                  for pattern in ("_", "A\0b", "é", "雪_", "%ow%", "", None)]
         cases.extend([
+            ("SELECT id,ifnull(label,?) AS credit,coalesce(?,label,?) FROM names WHERE id<? ORDER BY id",
+             ["uncredited", None, b"missing", 5]),
+            ("SELECT coalesce(?,raw,?,?),ifnull(raw,?) FROM sample WHERE id<=? ORDER BY id",
+             [None, "empty", 0, b"x\0y", 17]),
+            ("SELECT coalesce(?,raw,?),coalesce(?,?) FROM sample WHERE id<? ORDER BY id LIMIT ?",
+             [b"\xff", "unused", None, -1, 8, 5]),
+            ("SELECT ifnull(value,?) AS v,coalesce(NULL,?) FROM keyed WHERE k>=? ORDER BY k LIMIT ?",
+             ["empty", b"\x00", 0, 3]),
+            ("SELECT ifnull(r,?),coalesce(NULL,amount,?) FROM prices WHERE id<=? ORDER BY id", [0, "free", 5]),
+            ("SELECT coalesce(raw,?) AS value FROM sample WHERE id<?", [b"n/a", 0]),
+            ("SELECT coalesce(b,?) AS value FROM sample WHERE id<=? ORDER BY id", [b"\x00"*8000, 3]),
+            ("SELECT x.id,ifnull(y.label,?) AS who FROM sample x LEFT JOIN names y ON x.id=y.id "
+             "WHERE x.id>? ORDER BY x.id", ["unknown", 6]),
             ("SELECT typeof(count(*)) FROM (SELECT id FROM names WHERE id>?)", [0]),
             ("SELECT concat(count(*),' titles') AS label FROM (SELECT label FROM names WHERE id>?)", [100]),
             ("SELECT sum(amount),total(amount),avg(amount),count(*) FROM "
@@ -462,6 +475,12 @@ DATA_ERRORS = [
 
 
 REJECTED = [
+    ("SELECT ifnull(?,?) FROM names", [1]),
+    ("SELECT ifnull(label,?) FROM names", [1, 2]),
+    ("SELECT coalesce(?,unbound) FROM names", ["given"]),
+    ("SELECT coalesce(label,id,?) FROM names", [None]),
+    ("SELECT ifnull(label,?) AS x FROM names ORDER BY x", [""]),
+    ("SELECT coalesce(1,?,?) FROM names", ["unused"]),
     ("SELECT ? / count(*) FROM sample", [b"3"]),
     ("SELECT ? & count(*) FROM sample", ["1"]),
     ("SELECT ? - count(*) FROM sample WHERE id>?", [1]),

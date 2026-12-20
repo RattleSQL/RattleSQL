@@ -118,6 +118,9 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
 - Compute column arithmetic after restoring rowids and REAL affinity. Reject orders by a computed alias
   or position until sorting can use that value. Sorting by the source column can reverse the result.
 - For [column functions](function.rt), fill owned results before borrowing text for the callback.
+  Table COALESCE and IFNULL bind all parameters and validate the column even after a known constant.
+  A default can borrow the statement's bytes through the callback. Check empty text and BLOBs separately
+  from NULL in `tests/test_functions.py` and `make bindings-test catalogue`.
   Keep scratch space local to each row and projection. Check `length` before NUL versus `upper`
   across NUL, and compare names in the shared driver fixture. Charge computed text before copying.
   Computed group keys keep their physical inputs selected. Reserve the old rowid slot before appending

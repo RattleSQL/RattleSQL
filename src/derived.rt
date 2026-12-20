@@ -102,7 +102,7 @@ impl Outer {
         Ok(fields)
     }
 
-    pub fn project<'a>(&self, row: &[Cell<'a>], scratch: &'a mut Vec<(usize, Value)>) -> Check<Vec<Cell<'a>>> {
+    pub fn project<'a>(&'a self, row: &[Cell<'a>], scratch: &'a mut Vec<(usize, Value)>) -> Check<Vec<Cell<'a>>> {
         let mut fields = Vec::new();
         for &i in &self.slots {
             fields.push(borrowed(row.get(i).ok_or("missing subquery output")?));

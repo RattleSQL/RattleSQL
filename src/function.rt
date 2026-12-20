@@ -5,6 +5,7 @@ use crate::sort::BYTES;
 
 pub enum Calculation {
     Arithmetic(scalar::Calculation),
+    Fallback { constant: Value, prefer_column: bool },
     Upper,
     Lower,
     Key(Key),
@@ -140,13 +141,17 @@ pub fn aggregate(calc: &Calculation, source: &Value, room: &mut usize) -> Check<
     }
 }
 
-pub fn apply<'a>(calculations: &[(usize, Calculation)], cells: &mut [Cell<'a>],
+pub fn apply<'a>(calculations: &'a [(usize, Calculation)], cells: &mut [Cell<'a>],
                  scratch: &'a mut Vec<(usize, Value)>) -> Check<()> {
     let mut room = BYTES;
     for (i, calc) in calculations {
         let cell = &cells[*i];
         cells[*i] = match calc {
             Calculation::Arithmetic(op) => op.apply(cell)?,
+            Calculation::Fallback { constant, prefer_column } => {
+                if *prefer_column && !matches!(cell, Cell::Null) { continue; }
+                constant.cell()
+            }
             Calculation::TypeOf => Cell::Text(storage(cell)),
             Calculation::Key(key) => key.cell(cell)?,
             _ => {

@@ -190,6 +190,19 @@ fn fallback(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize,
     Ok(result)
 }
 
+// Restrict table fallbacks to literal values and placeholders. Parsing
+// these cannot trigger an operation from a skipped branch.
+pub fn fallback_literal(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize)
+    -> Prepared<Option<Value>> {
+    let s = t.rest.trim_start();
+    let mut probe = Tokens { rest: s };
+    if !probe.eat("null") && !s.starts_with('?') && !s.starts_with('\'')
+        && !s.starts_with("x'") && !s.starts_with("X'") && decimal(s) == 0 {
+        return Ok(None);
+    }
+    Ok(Some(primary(t, params, next, false, 0, true)?))
+}
+
 fn primary(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize,
            booleans: bool, depth: usize, active: bool) -> Prepared<Value> {
     if depth > 32 { return Err(PrepareError::Sql("expression too deep")); }
