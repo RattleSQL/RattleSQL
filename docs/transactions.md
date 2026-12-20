@@ -4,6 +4,26 @@ Move 40 credits from Titan to Europa. The old balances are 70 and 30. The
 new ones are 30 and 70. The total must stay 100. A valid B-tree can still
 contain the wrong total, so check both balances as well as `integrity_check`.
 
+Run `make crash-demo` on [Linux](../CONTRIBUTING.md#development-loop).
+Each row starts a new Rattle process. Python sends SIGKILL, waits for its
+exit and opens the original with SQLite. Here are four of the 12 stops
+with SQLite 3.53.1. The first number is Titan’s balance.
+
+| Kill after | Journal | Database alone | SQLite reopens |
+| --- | --- | --- | --- |
+| Debit | Hot | 30 + 30 = 60 | 70 + 30 = 100 |
+| Credit | Hot | 30 + 70 = 100 | 70 + 30 = 100 |
+| Database sync | Hot | 30 + 70 = 100 | 70 + 30 = 100 |
+| Journal deletion | Gone | 30 + 70 = 100 | 30 + 70 = 100 |
+
+For one stop, run `python3 transactions/crash.py --cut debit --json` after the build.
+The [harness](../transactions/crash.py) checks the complete results, including the
+BLOBs. A disabled journal may remain after SQLite opens the file. The CLI
+rejects any sidecar, so in that case we check the identical standalone copy.
+Use `make crash-test` for the contention and failure tests, or `make crash-verify`
+to run them with checked executables. The ordering is tested empirically.
+The experiment does not establish a proof of transaction atomicity.
+
 ## Experiment contract
 
 Use a private temporary directory on a local Linux filesystem. Start from

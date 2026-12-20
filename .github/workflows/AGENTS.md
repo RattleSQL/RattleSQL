@@ -5,7 +5,7 @@ Keep the workflows independent. Never grant deployment permissions to reader cod
 
 - This public repository uses SHA-256 Git objects. Fetch the exact event commit, including PR merge commits.
   Keep the reader job unprivileged and make CI commands reproducible through [the Makefile](../../Makefile).
-- Push and PR runs exercise the fast binary, including both index plans. Manual Reader runs also check proofs, negative controls and public inputs.
+- Push and PR runs exercise the fast binary, including both index plans and crash tests. Manual Reader runs also check proofs, negative controls and public inputs.
   Manual runs also compare the separate unproved library through its C and Python consumers,
   and round-trip fresh files through the writer and both readers.
   Preserve that distinction when interpreting green runs or updating [contributor guidance](../../CONTRIBUTING.md).

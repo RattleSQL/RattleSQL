@@ -11,9 +11,10 @@ disposable files until locking, atomicity, durability and recovery have independ
 ## Now
 
 **M7 is active.** The reader and bindings stay read-only. The [writer](writer/README.md) builds fresh images.
-**Next action.** Implement the [transfer experiment](docs/transactions.md) in transactions/ and kill the
-writer between the debit and credit. Verify SQLite rolls the hot journal back. Compare a database-only copy.
-Keep experiments isolated from real databases. Use `make writer-test` for the clean image baseline.
+[The transfer demo](docs/transactions.md) kills a Rattle process at 12 points. SQLite rolls back the journal.
+Run `make crash-demo`, `make crash-test` or `make crash-verify`. The harness creates its own disposable files.
+**Next action.** Replay the debit, sync and journal deletion cases on the website using measured pairs.
+Follow with independent Rattle rollback, recovery interruption tests and fault injection at storage boundaries.
 
 ## Start from zero
 

@@ -48,6 +48,7 @@ Prefer ordinary language. Read the page aloud and remove any sentence that could
 
 - [Engine](src/AGENTS.md) owns the CLI, file reader and SQL. [Wire](wire/AGENTS.md) owns pure contracts.
 - [Writer](writer/AGENTS.md) owns fresh images only. Keep its tests and binary separate from the CLI.
+- [Transactions](transactions/AGENTS.md) owns disposable crash experiments and SQLite recovery checks.
 - [Bindings](bindings/AGENTS.md) owns the unproved C entry point, public header and Python consumer.
   Keep their proof status separate from the native engine and test both paths after interface changes.
 - [Tests](tests/AGENTS.md), [examples](examples/AGENTS.md) and [tools](tools/AGENTS.md) own reproducibility.

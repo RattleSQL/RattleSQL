@@ -1,0 +1,103 @@
+#![dialect(Rust)]
+
+mod journal;
+
+use images::{Check, PAGE};
+use std::fs::{File, OpenOptions};
+use std::io::{Read, Write};
+use std::os::fd::AsRawFd;
+use std::os::linux;
+use std::os::unix::fs::{FileExt, OpenOptionsExt};
+
+const DB: &str = "transfer.db";
+const JOURNAL: &str = "transfer.db-journal";
+
+// The parent acknowledges each completed step. EOF never means commit.
+fn checkpoint(name: &str) -> Check<()> {
+    let mut pipe = std::io::stdout();
+    pipe.write_all(format!("{}\n", name).as_bytes()).map_err(|_| "lost observer")?;
+    pipe.flush().map_err(|_| "cannot flush checkpoint")?;
+    let mut command = [0u8; 1];
+    std::io::stdin().read_exact(&mut command).map_err(|_| "observer disconnected")?;
+    if command[0] != b'+' { return Err("stopped by observer"); }
+    Ok(())
+}
+
+fn exclusive(db: &File) -> Check<()> {
+    // Linux x86-64 struct flock. F_WRLCK from PENDING_BYTE through the
+    // end of the shared range. A single nonblocking request, no upgrade.
+    let mut lock = [0u8; 32];
+    lock[0] = 1;
+    lock[8..16].copy_from_slice(&0x40000000u64.to_le_bytes());
+    lock[16..24].copy_from_slice(&512u64.to_le_bytes());
+    match linux::fcntl_setlk(db.as_raw_fd() as u32, 6, Some(&lock)) {
+        0 => Ok(()),
+        -11 | -13 => Err("database busy"),
+        _ => Err("cannot lock database"),
+    }
+}
+
+fn create(name: &str) -> Check<File> {
+    OpenOptions::new().read(true).write(true).mode(0o600).create_new(true)
+        .open(name).map_err(|_| "expected a fresh directory")
+}
+
+fn run() -> Check<()> {
+    let args: Vec<String> = std::env::try_args().map_err(|_| "expected UTF-8 arguments")?.collect();
+    if args.len() != 2 || args[1] != "transfer" { return Err("use make crash-demo"); }
+    let dir = File::open(".").map_err(|_| "cannot open directory")?;
+    for path in [JOURNAL, "transfer.db-wal", "transfer.db-shm"] {
+        if std::fs::exists(path).map_err(|_| "cannot inspect directory")? {
+            return Err("unexpected SQLite sidecar");
+        }
+    }
+    let before = images::accounts(70, 30, 1)?;
+    let after = images::accounts(30, 70, 2)?;
+    let db = create(DB)?;
+    db.write_all_at(&before, 0).map_err(|_| "cannot create fixture")?;
+    db.sync_all().map_err(|_| "cannot sync fixture")?;
+    dir.sync_all().map_err(|_| "cannot sync directory")?;
+    checkpoint("ready")?;
+    exclusive(&db)?;
+    let mut actual = vec![0u8; before.len()];
+    db.read_exact_at(&mut actual, 0).map_err(|_| "cannot read starting image")?;
+    if actual != before || db.metadata().map_err(|_| "cannot stat fixture")?.len() != before.len() as u64 {
+        return Err("starting image changed");
+    }
+    checkpoint("locked")?;
+
+    let mut random = [0u8; 4];
+    if linux::getrandom(&mut random, 0) != 4 { return Err("cannot get journal seed"); }
+    let bytes = journal::encode(&actual, u32::from_be_bytes(random))?;
+    let log = create(JOURNAL)?;
+    // Leave a hole for the magic and count until the complete body is synced.
+    log.write_all_at(&bytes[12..], 12).map_err(|_| "cannot write journal")?;
+    checkpoint("draft")?;
+    log.sync_all().map_err(|_| "cannot sync journal records")?;
+    checkpoint("records")?;
+    log.write_all_at(&bytes[..12], 0).map_err(|_| "cannot publish journal")?;
+    checkpoint("published")?;
+    log.sync_all().map_err(|_| "cannot sync journal header")?;
+    dir.sync_all().map_err(|_| "cannot sync journal name")?;
+    checkpoint("armed")?;
+
+    for n in journal::CHANGED {
+        let at = (n - 1) * PAGE;
+        db.write_all_at(&after[at..at + PAGE], at as u64).map_err(|_| "cannot write page")?;
+        checkpoint(match n { 1 => "header", 3 => "debit", _ => "credit" })?;
+    }
+    db.sync_all().map_err(|_| "cannot sync database")?;
+    checkpoint("synced")?;
+    drop(log);
+    std::fs::remove_file(JOURNAL).map_err(|_| "cannot delete journal")?;
+    checkpoint("commit")?;
+    dir.sync_all().map_err(|_| "commit outcome uncertain")?;
+    checkpoint("durable")
+}
+
+fn main() {
+    if let Err(message) = run() {
+        let _ = std::io::stderr().write_all(format!("transaction: {}\n", message).as_bytes());
+        std::process::exit(1);
+    }
+}

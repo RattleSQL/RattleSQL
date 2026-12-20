@@ -91,3 +91,19 @@ writer: proof-tools
 writer-test: writer build
 	python3 -m unittest discover -s writer -v
 	python3 tools/mutation.py --writer
+
+.PHONY: crash-demo crash-test crash-verify
+.local/transactions: $(wildcard transactions/src/*.rt writer/src/*.rt wire/src/*.rt) tools/build tools/setup
+	@tools/setup
+	@tools/build --transactions
+
+crash-demo: build .local/transactions
+	@python3 transactions/crash.py
+
+crash-test: build .local/transactions
+	python3 -m unittest discover -s transactions -v
+
+crash-verify: proof
+	@tools/bazel build //transactions
+	RATTLESQL_BIN=bazel-bin/rattlesql RATTLESQL_TX=bazel-bin/transactions/transactions \
+	    python3 -m unittest discover -s transactions -v

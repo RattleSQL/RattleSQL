@@ -21,7 +21,7 @@ jobs:
       - name: Check the plan and scoped guides
         run: make context
       - name: Build and compare with SQLite
-        run: make test matrix indexes scale demo
+        run: make test matrix indexes scale demo crash-test
       - name: Check the Rattle executable and negative controls
         if: github.event_name == 'workflow_dispatch'
         run: |
@@ -36,3 +36,6 @@ jobs:
       - name: Round-trip new files through SQLite and the checked reader
         if: github.event_name == 'workflow_dispatch'
         run: RATTLESQL_BIN=bazel-bin/rattlesql make writer-test
+      - name: Kill the checked writer and let SQLite recover
+        if: github.event_name == 'workflow_dispatch'
+        run: make crash-verify
