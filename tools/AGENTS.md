@@ -7,6 +7,8 @@
 - `matrix.py` owns the small comparison fixture. `trace.py` independently checks file reads.
   `scale.py` measures a separate million-row workload. All honor `RATTLESQL_BIN`.
   Change expected counts only after explaining the difference in [measurements](../docs/measurements.md).
+- `corpus.py` compares pinned public inputs and generated edge cases. Keep downloads optional,
+  check cached files too, and update [the corpus](../docs/corpus.md) with any fixture or oracle change.
 - `mutation.py` requires a successful baseline and a failure on the intended proof clause.
   Mutate copies. A stale source match, missing compiler or unrelated failure must not pass.
   `make counterexample` separately runs two rejected copies without proofs on disposable inputs.

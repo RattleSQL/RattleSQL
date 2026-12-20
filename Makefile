@@ -51,3 +51,7 @@ compact:
 .PHONY: counterexample
 counterexample: proof
 	python3 tools/mutation.py --replay
+
+.PHONY: corpus
+corpus: build
+	python3 tools/corpus.py

@@ -44,6 +44,19 @@ The first build downloads a [pinned community Rattle toolchain](tools/setup).
 The fast build skips proofs. To use your own compiler or run the checker,
 see [development](CONTRIBUTING.md).
 
+## Try a real database
+
+`make corpus` downloads a music store and an airport dataset. On these
+**102,193 rows**, the checked reader matched SQLite for every table, from
+individual tracks to international airport names and coordinates.
+[See the datasets, checks and caveats](docs/corpus.md).
+
+```sh
+make corpus
+.local/rattlesql .local/corpus/Chinook_Sqlite.sqlite 'SELECT count(*) FROM Track'
+# [3503]
+```
+
 ## What does one lookup cost?
 
 For a table of 8,192 rows in a 224-page database, the lookup found its row

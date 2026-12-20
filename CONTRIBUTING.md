@@ -26,6 +26,7 @@ support. The CLI has no Python or SQLite runtime dependency.
 | `make demo` | Create and inspect a small database |
 | `make test` | Run the file-format, query and rejection tests |
 | `make matrix` | Compare 8 full scans, 256 key lookups and 128 ranges with SQLite |
+| `make corpus` | Fetch pinned Chinook and OurAirports data and [compare every table](docs/corpus.md) |
 | `make scale` | Create a million-row file and check six queries against SQLite |
 | `make trace` | Check the reader's file calls with Linux strace |
 | `make proof-wire` | Check just the storage library and its dependencies |
