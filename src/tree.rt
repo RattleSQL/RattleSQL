@@ -17,6 +17,7 @@ pub struct Bounds {
     pub high: i64,
     pub desc: bool,
     pub limit: usize,
+    pub offset: usize,
     pub count_only: bool,
     pub access: Access,
     pub filter: Option<usize>, // predicate slot instead of the rowid
@@ -29,7 +30,7 @@ impl Bounds {
     pub fn covering(&self) -> bool { matches!(self.access, Access::Covering) }
 
     pub fn all() -> Bounds {
-        Bounds { low: i64::MIN, high: i64::MAX, desc: false, limit: usize::MAX,
+        Bounds { low: i64::MIN, high: i64::MAX, desc: false, limit: usize::MAX, offset: 0,
                  count_only: false, access: Access::Table, filter: None, exact: None, selected: Vec::new() }
     }
 }
@@ -52,6 +53,7 @@ pub struct Scan<'a> {
     pub matched: usize,
     pub decoded: usize,
     previous: Option<i64>,
+    skip: usize,
 }
 
 impl Scan<'_> {
@@ -76,6 +78,12 @@ impl Scan<'_> {
                 if b.covering() { return Err("index key outside search interval"); }
                 return Ok(());
             }
+        }
+        // Skip only qualifying rows. The mutable counter belongs to this
+        // execution, not the prepared plan. Never add two signed SQL limits.
+        if self.skip != 0 {
+            self.skip -= 1;
+            return Ok(());
         }
         if !b.count_only { emit(row)?; }
         self.matched += 1;
@@ -257,7 +265,8 @@ pub fn scan<'a, F: FnMut(Row) -> Check<()>>(
     if let Some(p) = &progress {
         if p.every == 0 { return Err("expected a positive progress interval"); }
     }
-    let mut s = Scan { db, progress, seen: BTreeMap::new(), visited: 0, bounds, matched: 0, decoded: 0, previous: None };
+    let mut s = Scan { db, progress, seen: BTreeMap::new(), visited: 0, bounds, matched: 0,
+                       decoded: 0, previous: None, skip: bounds.offset };
     if bounds.limit != 0 && bounds.low <= bounds.high {
         if !bounds.table() { crate::index::visit(&mut s, root, 0, &mut emit)?; }
         else { visit(&mut s, root, 0, &mut emit)?; }

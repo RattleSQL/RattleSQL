@@ -13,10 +13,9 @@ disposable files until locking, atomicity, durability and recovery have independ
 **M9 is active.** Build the SQL needed to browse a music catalogue. Keep M8's experimental
 [drivers](bindings/README.md) working through each change. Defer ABI stabilization until the workload runs.
 
-**Next action.** Add LIMIT with OFFSET and the reversed comma syntax to [sql.rt](src/sql.rt).
-Skip matching rows after filtering, before delivery, including covering scans and WITHOUT ROWID tables.
-Compare boundaries, descending traversal and aggregate output with SQLite. Then add table aliases and
-qualified names, followed by comparisons, boolean expressions and general sorting.
+**Next action.** Resolve qualified columns, table aliases and result names in [sql.rt](src/sql.rt).
+Test the album tracks request with `make catalogue` and preserve SQLite headers even for empty results.
+Then add comparison operators and SQL expressions. Keep ordered page reads and OFFSET after filtering.
 
 Run `make test matrix dialect` while iterating. [The 358 reads](docs/dialect.md) compare one closed
 snapshot with SQLite. For new matches run `make dialect-record` and review the named changes.

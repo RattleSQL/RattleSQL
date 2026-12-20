@@ -52,7 +52,8 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
 - Results stream on stdout. Use `output::send` to propagate write failures. Diagnostics and per-tree stats
   belong on stderr. A late error can follow rows. Check [the CLI contract](../docs/cli.md) when changing output.
   Use cell counts for COUNT(*) on rowid intervals. A non-key table filter must decode the predicate.
-  Keep decoded and matched counts distinct. LIMIT applies to the aggregate output.
+  Keep decoded and matched counts distinct. Reset OFFSET on each execution and skip only after filters.
+  LIMIT and OFFSET apply to the aggregate output. In comma syntax the offset binds first.
 - For a parser or output change, update help, [query tests](../tests/test_sql.py), examples and README as needed.
   For a storage change, trace assumptions through [wire](../wire/AGENTS.md), then run `make test matrix`.
   Check [Turso provenance](../third_party/turso/AGENTS.md) before editing the imported integer decoder.

@@ -23,7 +23,11 @@
     },
     "offset": {
       "queries": 6,
-      "matches": {}
+      "matches": {
+        "select-offset-0": 4,
+        "select-offset-1": 11,
+        "select-offset-negative": 18
+      }
     },
     "join": {
       "queries": 47,

@@ -156,3 +156,31 @@ class QueryTests(DatabaseCase):
                      ("SELECT * FROM t WHERE id=?", "0 OR 1=1"), ("SELECT * FROM t LIMIT ?", "-1"),
                      ("SELECT * FROM t WHERE id=?", str(2**63)), ("SELECT * FROM t WHERE id=?1", "1")]:
             self.cli(*args, error=True)
+
+    def test_pagination(self):
+        rows = [(i, i % 19, str(i)) for i in range(2800)]
+        self.create("""CREATE TABLE t(id INTEGER PRIMARY KEY, k INTEGER, name TEXT);
+                       CREATE INDEX ix ON t(k);""", size=512, rows=rows)
+        self.compare("SELECT name FROM t ORDER BY id DESC LIMIT 11 OFFSET 512",
+                     "SELECT name FROM t WHERE k=4 ORDER BY id LIMIT 7 OFFSET 23",
+                     "SELECT k,id FROM t INDEXED BY ix WHERE k BETWEEN 3 AND 17 ORDER BY k,id LIMIT 110,9",
+                     "SELECT k,id FROM t WHERE k=17 ORDER BY k DESC,id DESC LIMIT 7 OFFSET 81",
+                     "SELECT id FROM t ORDER BY id LIMIT 4 OFFSET -1", "SELECT id FROM t ORDER BY id LIMIT -3,2",
+                     "SELECT id FROM t ORDER BY id LIMIT 0 OFFSET 6", "SELECT id FROM t ORDER BY id LIMIT 7 OFFSET 5000",
+                     "SELECT id FROM t ORDER BY id LIMIT 9223372036854775807 OFFSET 9223372036854775807",
+                     "SELECT count(1) FROM t LIMIT 1", "SELECT count(1) FROM t WHERE k=4 LIMIT 1 OFFSET 1",
+                     "SELECT count(*) FROM t WHERE id=7 LIMIT 0,1",
+                     "SELECT COUNT(*) FROM t WHERE id=9000 LIMIT 1 OFFSET 1")
+        self.assertEqual(self.cli("SELECT id FROM t ORDER BY id LIMIT ?,?", "2", "1"), "[2]\n")
+        self.assertEqual(self.cli("SELECT id FROM t ORDER BY id LIMIT ? OFFSET ?", "2", "1"), "[1]\n[2]\n")
+        for sql in ("SELECT * FROM t LIMIT 1 OFFSET", "SELECT * FROM t OFFSET 1",
+                    "SELECT * FROM t LIMIT 1,2 OFFSET 3", "SELECT * FROM t LIMIT 1,-2",
+                    "SELECT * FROM t LIMIT 2 OFFSET ?", "SELECT count(NULL) FROM t"):
+            self.cli(sql, error=True)
+
+    def test_pagination_without_rowid(self):
+        self.create("CREATE TABLE t(k INTEGER PRIMARY KEY DESC, label TEXT) WITHOUT ROWID",
+                    size=512, rows=[(i, f"name {i}") for i in range(1800)])
+        self.compare("SELECT k,label FROM t ORDER BY k LIMIT 9 OFFSET 128",
+                     "SELECT k FROM t WHERE k BETWEEN 10 AND 999 ORDER BY k DESC LIMIT 117,13",
+                     "SELECT count(1) FROM t LIMIT 1 OFFSET 3")

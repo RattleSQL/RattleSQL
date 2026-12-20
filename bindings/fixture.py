@@ -79,6 +79,10 @@ REJECTED = [
 FAILURES = [
     ("SELECT * FROM t LIMIT -1", [], "RSQL_SQL"),
     ("SELECT * FROM t LIMIT ?", [-1], "RSQL_BIND"),
+    ("SELECT id FROM t LIMIT ?, -1", [1], "RSQL_SQL"),
+    ("SELECT id FROM t LIMIT 0, ?", [-1], "RSQL_BIND"),
+    ("SELECT id FROM t LIMIT -1 OFFSET ?", [0], "RSQL_SQL"),
+    ("SELECT id FROM t LIMIT 1 OFFSET ?", ["a"], "RSQL_BIND"),
     ("SELECT id FROM t WHERE id = ?", ["42"], "RSQL_BIND"),
     ("SELECT id FROM t WHERE id = ?", [], "RSQL_BIND"),
     ("SELECT id FROM t", [42], "RSQL_BIND"),

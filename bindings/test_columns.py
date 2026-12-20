@@ -30,6 +30,7 @@ class Columns(unittest.TestCase):
             'SELECT "MOON NAME",moonid,oid,rowid,_rowid_ FROM t',
             "SELECT rowid, foobar,oid FROM t INDEXED BY by_key WHERE foobar=2",
             "SELECT   CoUNT ( * )  FROM t LIMIT 0", "SELECT count(*) FROM t WHERE MoonID=3",
+            "SELECT   couNt ( 1 ) FROM t LIMIT 1 OFFSET 1", "SELECT count(1) FROM t LIMIT 0,2",
             "SELECT ROWID, _rowid_, oid, K FROM shadow", "SELECT * FROM wr",
             "SELECT K, NAME FROM wr", "SELECT oid,type,name FROM sqlite_schema ORDER BY rowid",
         ):

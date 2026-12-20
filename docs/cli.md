@@ -93,7 +93,7 @@ This inspection mode follows physical order, including descending keys. It
 does not reconstruct logical column order or apply affinities.
 
 Pass the whole statement as a single argument. On main, use `?` for
-a signed integer bound or LIMIT, then supply the corresponding values
+a signed integer bound, LIMIT or OFFSET, then supply the corresponding values
 as separate arguments in order. Missing or extra parameters are errors.
 Negative LIMIT values are rejected. For example, on Chinook run
 
@@ -107,10 +107,10 @@ ASCII case. Names allow double quotes, backticks and square brackets. Double
 an embedded quote or backtick. UTF-8 identifiers are supported.
 
 ```text
-SELECT ( * | count(*) | column [, column ...] ) FROM table [INDEXED BY name | NOT INDEXED]
+SELECT ( * | count(*) | count(1) | column [, column ...] ) FROM table [INDEXED BY name | NOT INDEXED]
   [WHERE key = n | WHERE key BETWEEN a AND b]
   [ORDER BY key [ASC | DESC]]
-  [LIMIT nonnegative_integer] [;]
+  [LIMIT nonnegative_integer [OFFSET integer]] [;]
 ```
 
 Ordering keys are `rowid`, `oid`, `_rowid_` or a column aliasing the rowid.
@@ -118,6 +118,12 @@ A declared name shadows the corresponding built-in. Use signed 64-bit
 decimal integers. BETWEEN includes both bounds. ORDER BY controls traversal
 direction. Specify it when order matters. LIMIT applies to output rows,
 so `SELECT count(*) FROM t LIMIT 1` still counts the whole table.
+
+On main, `LIMIT 10 OFFSET 20` returns up to ten rows after the first twenty matches.
+`LIMIT 20, 10` means the same thing. Supply parameters in the order written. A negative
+offset skips nothing. Use an explicit ORDER BY to keep pages stable. Offset pagination
+still visits skipped matches. `count(1)` counts every matching row just like `count(*)`.
+A positive offset skips the single count result.
 
 The [schema parser](../src/schema.rt) recognizes a subset of rowid tables.
 It handles common sized types, REAL affinity, inline and table primary keys,
