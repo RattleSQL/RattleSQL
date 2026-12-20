@@ -161,6 +161,14 @@ DERIVED = [
      [20, 5, 1], (5, 58, 3503)),
     ("early titles", "SELECT TrackId,Name FROM (SELECT TrackId,Name FROM Track ORDER BY TrackId LIMIT ?) q "
      "WHERE q.Name LIKE ? LIMIT ?", [100, "B%", 4], (4, 2, 31)),
+    ("longest early tracks", "SELECT TrackId,Name FROM (SELECT TrackId,Name,Milliseconds FROM Track "
+     "ORDER BY TrackId LIMIT ?) q WHERE q.Name LIKE ? ORDER BY q.Milliseconds DESC,TrackId LIMIT ?",
+     [100, "B%", 4], (4, 3, 100)),
+    ("album leaders", "WITH leaders AS (SELECT AlbumId,count(*) AS tracks FROM Track GROUP BY AlbumId "
+     "ORDER BY tracks DESC,AlbumId LIMIT ?) SELECT AlbumId,tracks FROM leaders ORDER BY AlbumId",
+     [5], (5, 58, 3503)),
+    ("early genres", "SELECT DISTINCT GenreId FROM (SELECT GenreId FROM Track ORDER BY TrackId LIMIT ?) "
+     "ORDER BY GenreId", [100], (4, 3, 100)),
     ("nested page", "SELECT * FROM (SELECT TrackId,Name FROM Track ORDER BY TrackId LIMIT ? OFFSET ?) q "
      "LIMIT ? OFFSET ?", [100, 10, 4, 3], (4, 2, 17)),
 ]

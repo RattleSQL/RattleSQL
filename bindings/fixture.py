@@ -151,6 +151,17 @@ def parameter_cases(path):
                       ("SELECT id FROM names WHERE label NOT GLOB ? ORDER BY id", ["a\0z"]),
                       ("SELECT ? GLOB ?, ? NOT GLOB ?, ? GLOB ?", ["雪🪐", "雪?", "abc", "[^a]*", "a", None]),
                       ("SELECT label FROM (SELECT label,id FROM names ORDER BY id) WHERE label GLOB ? LIMIT ?", ["S?*", 1]),
+                      ("SELECT q.id,raw FROM (SELECT id,raw FROM sample ORDER BY id LIMIT ? OFFSET ?) q "
+                       "ORDER BY raw DESC,id LIMIT ? OFFSET ?", [16, 1, 8, 2]),
+                      ("WITH q AS (SELECT label,id FROM names ORDER BY id LIMIT ?) SELECT upper(q.label) AS title "
+                       "FROM q WHERE q.id>=? ORDER BY title DESC,id LIMIT ?", [9, 2, 4]),
+                      ("SELECT id FROM (SELECT id,raw FROM sample WHERE id>=?) q ORDER BY q.raw,id", [0]),
+                      ("SELECT * FROM (SELECT label,id FROM names ORDER BY id LIMIT ?) ORDER BY 2 DESC", [0]),
+                      ("SELECT DISTINCT raw FROM (SELECT raw FROM sample LIMIT ?) ORDER BY raw", [18]),
+                      ("SELECT DISTINCT length(label) AS n FROM (SELECT label FROM names WHERE id>=?) "
+                       "ORDER BY n DESC LIMIT ? OFFSET ?", [0, 3, 1]),
+                      ("SELECT k FROM (SELECT * FROM keyed WHERE k>=?) ORDER BY value DESC,k", [1]),
+                      ("SELECT id AS raw FROM (SELECT id,raw FROM sample WHERE id<?) q ORDER BY q.raw,id", [12]),
                       ("SELECT cast(? AS INTEGER), cast(? AS INT), cast(? AS INTEGER)", [" -42x", b"13\xff", None]),
                       ("SELECT id FROM names WHERE id BETWEEN TRUE AND ? ORDER BY id", [3]),
                       ("SELECT CASE ? WHEN ? THEN ? WHEN ? THEN ? ELSE ? END AS label, ?",
@@ -256,6 +267,10 @@ REJECTED = [
     ("SELECT id FROM names WHERE label GLOB ? ESCAPE '!'", ["*"]),
     ("SELECT cast(? AS TEXT)", [1]),
     ("WITH q AS (SELECT insensitive FROM sample) SELECT * FROM q WHERE insensitive=?", ["a"]),
+    ("SELECT DISTINCT insensitive FROM (SELECT * FROM sample WHERE id>?)", [1]),
+    ("SELECT id FROM (SELECT * FROM sample WHERE id>=?) ORDER BY trimmed", [1]),
+    ("SELECT raw FROM (SELECT raw,id FROM sample WHERE id<?) ORDER BY id,2", [3]),
+    ("SELECT id FROM (SELECT id FROM sample WHERE id<?) q ORDER BY sample.id", [3]),
     ("SELECT * FROM (SELECT id FROM sample WHERE id>?) WHERE id>? LIMIT ?", [1, 2]),
     ("SELECT id FROM (SELECT id FROM sample) q WHERE q.id=? LIMIT ?", ["1", 1]),
     ("WITH q AS (SELECT id FROM sample) SELECT * FROM q WHERE missing=?", [2]),

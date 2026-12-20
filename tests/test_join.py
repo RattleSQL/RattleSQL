@@ -380,6 +380,47 @@ class JoinTests(DatabaseCase):
         self.compare("SELECT * FROM (SELECT a.id AS i,b.id AS j FROM t a CROSS JOIN t b) q "
                      "WHERE q.i=1 LIMIT 2 OFFSET 1")
 
+    def test_outer_order(self):
+        self.compare("SELECT * FROM (SELECT id FROM a) q WHERE id=1 ORDER BY id",
+                     "SELECT * FROM (SELECT id FROM a) ORDER BY id",
+                     "SELECT * FROM (SELECT * FROM a ORDER BY id LIMIT 3 OFFSET 1) ORDER BY id DESC",
+                     "SELECT q.name AS k FROM (SELECT name,k FROM b) q ORDER BY k",
+                     "SELECT q.name AS k FROM (SELECT name,k FROM b) q ORDER BY q.k DESC,1",
+                     "SELECT name AS x,k AS x FROM (SELECT * FROM b) ORDER BY x",
+                     "SELECT upper(name) AS s FROM (SELECT * FROM b) q ORDER BY s DESC",
+                     "SELECT length(name) FROM (SELECT * FROM b) q ORDER BY 1,q.name",
+                     "SELECT * FROM (SELECT title,num FROM a) ORDER BY num",
+                     "SELECT DISTINCT k FROM (SELECT * FROM b) ORDER BY k DESC LIMIT 4 OFFSET 1",
+                     "SELECT DISTINCT k FROM (SELECT k FROM b ORDER BY id LIMIT 5) LIMIT 3 OFFSET 1",
+                     "SELECT DISTINCT length(name) AS n FROM (SELECT name FROM b) q ORDER BY n",
+                     "SELECT name FROM (SELECT * FROM b) q WHERE k IS NOT NULL ORDER BY k DESC,name",
+                     "SELECT * FROM (SELECT 1 AS n WHERE 0) ORDER BY n",
+                     "SELECT * FROM (SELECT count(*) AS size FROM b WHERE id=-1) ORDER BY size")
+        for inner in ("SELECT * FROM b ORDER BY id LIMIT 5 OFFSET 2",
+                      "SELECT name,k FROM b ORDER BY k,name LIMIT 6",
+                      "SELECT k,count(*) AS name FROM b GROUP BY k ORDER BY k LIMIT 5"):
+            for order in ("k,name", "2 DESC,1", "q.name DESC,k DESC"):
+                for tail in ("", "LIMIT 0", "LIMIT 1 OFFSET 1", "LIMIT 2,3"):
+                    outer = f"WHERE k IS NOT NULL ORDER BY {order} {tail}"
+                    self.compare(f"SELECT k,name FROM ({inner}) q {outer}",
+                                 f"WITH q AS ({inner}) SELECT k,name FROM q {outer}")
+
+    def test_outer_order_limits(self):
+        self.create("""CREATE TABLE t(id INTEGER PRIMARY KEY,n TEXT COLLATE NOCASE);
+                       WITH RECURSIVE seq(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM seq WHERE x<65537)
+                       INSERT INTO t SELECT x, 'xyz' FROM seq;""")
+        self.cli("SELECT id FROM (SELECT id,n FROM t) ORDER BY n", error=True)
+        self.cli("SELECT DISTINCT n FROM (SELECT n FROM t)", error=True)
+        self.compare("SELECT DISTINCT upper(n) FROM (SELECT n FROM t LIMIT 2)",
+                     "SELECT id FROM (SELECT id FROM t LIMIT 65536) ORDER BY id DESC LIMIT 1",
+                     "SELECT id FROM (SELECT id FROM t) ORDER BY id LIMIT 0")
+        sql = "SELECT id FROM (SELECT id FROM t) ORDER BY id DESC LIMIT 1"
+        self.assertIn("sort row or field limit", self.cli(sql, error=True))
+        self.create("CREATE TABLE t(v BLOB); INSERT INTO t VALUES(zeroblob(1048576));")
+        # Refuse a wide repeated blob before emitting rows.
+        sql = "SELECT " + "v,"*16 + "v FROM (SELECT v FROM t) ORDER BY 1"
+        self.assertIn("sort payload limit", self.cli(sql, error=True))
+
     def test_derived_rejections(self):
         for sql in ("SELECT * FROM (SELECT id FROM a;)",
                     "SELECT * FROM (SELECT title FROM a) q WHERE a.title='b'",
@@ -387,8 +428,15 @@ class JoinTests(DatabaseCase):
                     "SELECT * FROM (SELECT title FROM a) q WHERE q.title=1",
                     "SELECT * FROM (SELECT title FROM a) q WHERE title='b' OR title='max'",
                     "SELECT * FROM (SELECT id FROM a) q LIMIT -1",
-                    "SELECT * FROM (SELECT id FROM a) q WHERE id=1 ORDER BY id",
-                    "SELECT * FROM (SELECT id FROM a) ORDER BY id",
+                    "SELECT * FROM (SELECT id FROM a) ORDER BY 0",
+                    "SELECT * FROM (SELECT id FROM a) ORDER BY 2",
+                    "SELECT id FROM (SELECT id,title FROM a) ORDER BY title,2",
+                    "SELECT id FROM (SELECT id FROM a) q ORDER BY a.id",
+                    "SELECT id FROM (SELECT id FROM a) q ORDER BY q.missing",
+                    "SELECT id FROM (SELECT id FROM a) q ORDER BY title",
+                    "SELECT id FROM (SELECT id FROM a) q ORDER BY id NULLS LAST",
+                    "SELECT * FROM (SELECT id FROM a) ORDER BY " + "id,"*8 + "1",
+                    "SELECT count(*) FROM (SELECT id FROM a) ORDER BY 1",
                     "SELECT q.id FROM (SELECT id FROM a)",
                     "SELECT q.title FROM (SELECT id FROM a) q",
                     "SELECT a.id FROM (SELECT id FROM a) q",

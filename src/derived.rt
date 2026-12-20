@@ -14,11 +14,72 @@ pub struct Outer {
     pub filter: Option<(usize, Test)>,
     pub skip: usize,
     pub take: usize,
+    // Hidden sort inputs follow visible outputs. DISTINCT sees only the latter.
     slots: Vec<usize>,
+    keys: Vec<(usize, bool)>,
+    unique: Vec<usize>,
     calculations: Vec<(usize, Calculation)>,
 }
 
 impl Outer {
+    pub fn buffered(&self) -> bool { !self.keys.is_empty() || !self.unique.is_empty() }
+
+    pub fn positions(&self, buffer: &crate::sort::Buffer) -> Vec<usize> {
+        // The inner projection has already restored REAL storage.
+        buffer.positions(&self.keys, &vec![false; self.slots.len()], &self.unique)
+    }
+
+    fn computed(&self, i: usize) -> bool {
+        self.calculations.iter().any(|(slot, _)| *slot == i)
+    }
+
+    // Resolve unqualified output names before input names. A qualifier
+    // always means the original field, even when its name was reused.
+    fn order_key(&mut self, t: &mut Tokens<'_>, source: &Option<String>, names: &[String]) -> Check<usize> {
+        if let Some(i) = sql::ordinal(t, self.names.len())? { return Ok(i); }
+        if t.eat("null") { return Err("expected an outer ordering column"); }
+        let mut name = t.name()?;
+        if t.eat(".") {
+            let Some(alias) = source else { return Err("unknown subquery qualifier"); };
+            if !name.eq_ignore_ascii_case(alias) { return Err("unknown subquery qualifier"); }
+            name = t.name()?;
+        } else if let Some(i) = self.names.iter().position(|s| s.eq_ignore_ascii_case(&name)) {
+            return Ok(i);
+        }
+        let key = names.iter().position(|s| s.eq_ignore_ascii_case(&name)).ok_or("unknown subquery column")?;
+        for i in 0..self.slots.len() {
+            if self.slots[i] == key && !self.computed(i) { return Ok(i); }
+        }
+        self.slots.push(key);
+        Ok(self.slots.len() - 1)
+    }
+
+    fn ordering(&mut self, t: &mut Tokens<'_>, source: &Option<String>, names: &[String],
+                domains: &[sql::Domain], distinct: bool) -> Check<()> {
+        if self.count { return Ok(()); }
+        if distinct {
+            for i in 0..self.names.len() { self.unique.push(i); }
+        }
+        if t.eat("order") {
+            t.expect("by")?;
+            loop {
+                if self.keys.len() == 8 { return Err("at most eight ordering terms"); }
+                let i = self.order_key(t, source, names)?;
+                let desc = t.eat("desc");
+                if !desc { t.eat("asc"); }
+                self.keys.push((i, desc));
+                if !t.eat(",") { break; }
+            }
+        }
+        for i in 0..self.slots.len() {
+            if !self.unique.contains(&i) && !self.keys.iter().any(|(key, _)| *key == i) { continue; }
+            if !self.computed(i) && !domains.get(self.slots[i]).ok_or("missing subquery collation")?.binary {
+                return Err("outer ordering and DISTINCT require BINARY collation");
+            }
+        }
+        Ok(())
+    }
+
     pub fn project<'a>(&self, row: &[Cell<'a>], scratch: &'a mut Vec<(usize, Value)>) -> Check<Vec<Cell<'a>>> {
         let mut fields = Vec::new();
         for &i in &self.slots {
@@ -57,8 +118,9 @@ fn body<'a>(t: &mut Tokens<'a>) -> Check<(&'a str, usize)> {
     }
 }
 
-fn outputs(t: &mut Tokens<'_>) -> Check<Vec<(Item, Option<Calculation>)>> {
+fn outputs(t: &mut Tokens<'_>) -> Check<(Vec<(Item, Option<Calculation>)>, bool)> {
     t.expect("select")?;
+    let distinct = t.eat("distinct");
     let mut items = Vec::new();
     loop {
         if items.len() == 64 { return Err("at most 64 outer columns"); }
@@ -66,7 +128,7 @@ fn outputs(t: &mut Tokens<'_>) -> Check<Vec<(Item, Option<Calculation>)>> {
         if !t.eat(",") { break; }
     }
     t.expect("from")?;
-    Ok(items)
+    Ok((items, distinct))
 }
 
 fn bind(items: Vec<(Item, Option<Calculation>)>, source: &Option<String>, inner: &[String]) -> Check<Outer> {
@@ -113,7 +175,8 @@ fn bind(items: Vec<(Item, Option<Calculation>)>, source: &Option<String>, inner:
         }
         if names.len() > 64 { return Err("at most 64 outer columns"); }
     }
-    Ok(Outer { names, slots, count, calculations, filter: None, skip: 0, take: usize::MAX })
+    Ok(Outer { names, slots, count, calculations, filter: None, skip: 0, take: usize::MAX,
+               keys: Vec::new(), unique: Vec::new() })
 }
 
 // Combine unfiltered windows in execution order. An outer OFFSET
@@ -128,7 +191,7 @@ fn combine(skip: &mut usize, take: &mut usize, outer: &mut Outer) {
 
 pub fn prepare(schema: &[Row], query: &str, params: &[Cell<'_>]) -> Prepared<(Plan, Option<Outer>)> {
     let mut t = Tokens { rest: query };
-    let ((sql, inner_params), items, source) = if t.eat("with") {
+    let ((sql, inner_params), (items, distinct), source) = if t.eat("with") {
         let name = t.name()?;
         // A CTE shadows physical sources of the same name. Don't let the
         // independent inner parser accidentally read one as a base table.
@@ -179,12 +242,13 @@ pub fn prepare(schema: &[Row], query: &str, params: &[Cell<'_>]) -> Prepared<(Pl
         let booleans = booleans && !outer.names.iter().any(|s| sql::boolean_name(s));
         outer.filter = Some((slot, sql::condition(&mut t, domain, params, &mut next, booleans)?));
     }
+    outer.ordering(&mut t, &source, names, &types, distinct)?;
     let mut page = Bounds::all();
     page.count_only = outer.count;
     sql::finish(&mut t, params, &mut next, &mut page, booleans)?;
     outer.skip = page.offset;
     outer.take = page.limit;
-    if outer.filter.is_none() && !outer.count && outer.take != 0 {
+    if outer.filter.is_none() && !outer.count && !outer.buffered() && outer.take != 0 {
         if let Some(groups) = &mut plan.groups {
             combine(&mut groups.order.skip, &mut groups.order.take, &mut outer);
         } else if let Some(sort) = &mut plan.sort {

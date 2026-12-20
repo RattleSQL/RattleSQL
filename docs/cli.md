@@ -269,7 +269,23 @@ Read one subquery in FROM or use one nonrecursive common table expression
 (CTE). The outer SELECT can apply the column functions above, rename columns with AS, expand
 `*` or count the returned rows with `count(*)` or `count(1)`. It accepts one
 WHERE test on an inner result column followed by an optional LIMIT and OFFSET.
-Keep ORDER BY in the inner query. Bind parameters in the order written.
+Bind parameters in the order written. An outer projection can use DISTINCT
+and ORDER BY. To list the five largest albums in ID order, choose them
+inside the CTE and sort them outside it.
+
+```sql
+WITH leaders AS (
+  SELECT AlbumId, count(*) AS tracks FROM Track
+  GROUP BY AlbumId ORDER BY tracks DESC, AlbumId LIMIT 5
+)
+SELECT AlbumId, tracks FROM leaders ORDER BY AlbumId;
+```
+
+Outer sorting and DISTINCT use a separate bounded buffer.
+Order by a result name, position or inner column. Qualify the inner column
+when its name is also an output alias. Only BINARY comparisons are supported.
+An ordering column omitted from the result still counts against the buffer,
+and DISTINCT compares only the visible fields. Omit ORDER BY on an outer count.
 
 ```sql
 WITH sizes AS (

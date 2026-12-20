@@ -23,7 +23,10 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   Bind outer references only to those outputs. Count emitted rows, never scan hits. Compare an inner
   COUNT on an empty table with an inner SELECT that returns no rows. Preserve logical comparison
   rules before remapping slots. Count only tokenized placeholders in the inner SELECT. Combine
-  nested windows only when no outer filter or count changes which rows reach the limit.
+  nested windows only when no outer filter, count, sort or DISTINCT changes the result.
+  Copy borrowed cells only after charging the outer buffer. Sort inner outputs as delivered, with REAL
+  affinity already applied. Keep hidden ordering fields outside metadata, DISTINCT and ordinal lookup.
+  Compare a streaming scan and a sorted window over the same 100 tracks in `make catalogue`.
   Propagate Flow::Done through both B-trees and repeated probes after counting the last delivered row.
   Reserve errors for failures and cancellation. Test the final callback and statistics in `make bindings-test verify`.
 - Skip stored CHECK expressions only inside balanced parentheses. Respect quoted delimiters and comments.

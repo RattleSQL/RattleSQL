@@ -4,9 +4,9 @@
 The [corpus](corpus.md) exercises seven supported patterns on 13 tables. Here the SQL varies
 and the data stays fixed. Neither test estimates how many applications will run.
 
-On the [development branch](https://rattlesql.dev/coverage.html) 280 of 358 statements
-match SQLite 3.53.1. Of those, 277 match in order and three return the same rows in
-a different order. The other 78 are refused. The sample includes constant expressions.
+On the [development branch](https://rattlesql.dev/coverage.html) 281 of 358 statements
+match SQLite 3.53.1. Of those, 278 match in order and three return the same rows in
+a different order. The other 77 are refused. The sample includes constant expressions.
 The reader matches 49 of 52 SELECT cases, 100 of 103 WHERE cases, 33 of 47 joins and 21 of 46 subqueries.
 A separate [test](../tests/test_constants.py) compares 3,600 nested expressions, including
 both forms of CASE, COALESCE and IFNULL. It checks the type as well as the value of each result.
@@ -194,7 +194,7 @@ checks that a member in one group cannot produce a match in another.
 
 ### Filtering a query result
 
-Three more Chinook [requests](../tools/catalogue.py) run under `make catalogue`.
+Six more Chinook [requests](../tools/catalogue.py) run under `make catalogue`.
 The checked CLI, Python and Node matched SQLite 3.53.1, including column names in both drivers.
 These requests are separate from the original 16. Page counts exclude the schema.
 
@@ -203,11 +203,16 @@ These requests are separate from the original 16. Page counts exclude the schema
 | Five [large albums](cli.md#reading-a-query-result-on-main) after the first | 5 | 58 | 3,503 |
 | First four titles starting with B among the first 100 tracks | 4 | 2 | 31 |
 | Four tracks after skipping ten inside and three outside | 4 | 2 | 17 |
+| Four longest B tracks among the first 100 | 4 | 3 | 100 |
+| Five albums with the most tracks, sorted by album ID | 5 | 58 | 3,503 |
+| Distinct genres among the first 100 tracks | 4 | 3 | 100 |
 
 The nested page combines both offsets. The filtered request stops at its fourth match
 after reading IDs 1 through 31. It returns IDs 2, 12, 18 and 31. The
 [previous reader](https://github.com/RattleSQL/RattleSQL/commit/484780c) decoded all
-100 inner rows and visited three pages. Grouping still needs the entire input.
+100 inner rows and visited three pages. Sorting by duration needs all 100
+rows to find the four longest matches. It puts track 95, “Bring'em Back Alive”,
+in second place. Grouping still needs the entire input.
 
 ## Issue tracking and airport searches
 

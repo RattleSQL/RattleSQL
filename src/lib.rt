@@ -165,17 +165,34 @@ impl Statement<'_> {
             }
             return Ok(Stats { root: self.plan.root, pages_visited: 0, records_decoded: 0, second: None, matched: 0 });
         }
+        // The outer ordering window can be narrower than the inner
+        // window. Do not stop at its LIMIT until all candidates are in.
+        let mut buffer = sort::Buffer::new();
         let mut skip = outer.skip;
         let mut rows = 0usize;
         let mut stats = self.execute_inner(progress, |row| {
             if let Some((slot, test)) = &outer.filter {
                 if !test.accepts_cell(row.get(*slot).ok_or("missing subquery output")?)? { return Ok(tree::Flow::More); }
             }
+            if outer.buffered() {
+                buffer.push_cells(&outer.project(row, &mut Vec::new())?)?;
+                return Ok(tree::Flow::More);
+            }
             if skip != 0 { skip -= 1; return Ok(tree::Flow::More); }
             if !outer.count { emit(&outer.project(row, &mut Vec::new())?)?; }
             rows = rows.checked_add(1).ok_or("subquery count overflow")?;
             Ok(if rows == outer.take { tree::Flow::Done } else { tree::Flow::More })
         })?;
+        if outer.buffered() {
+            let positions = outer.positions(&buffer);
+            for i in outer.skip..positions.len() {
+                if rows == outer.take { break; }
+                let mut cells = Vec::new();
+                for value in &buffer.rows[positions[i]].fields[..outer.names.len()] { cells.push(value.cell()); }
+                emit(&cells)?;
+                rows += 1;
+            }
+        }
         // Count emitted rows, including the single row of an inner COUNT on
         // empty input. Scan statistics can count a different set of records.
         stats.matched = rows;

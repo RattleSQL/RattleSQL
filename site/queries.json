@@ -205,7 +205,8 @@
         "select-offset-1": 11,
         "select-offset-negative": 18,
         "select-offset-0-groupby": 25,
-        "select-offset-1-groupby": 36
+        "select-offset-1-groupby": 36,
+        "select-offset-subquery": 47
       }
     },
     "join": {

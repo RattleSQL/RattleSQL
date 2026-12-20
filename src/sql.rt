@@ -446,7 +446,7 @@ fn predicate(t: &mut Tokens<'_>, table: &Table, visible: &Scope, params: &[Cell<
             Err(_) => true,
         };
         let test = if bare { Test::Different(0) } else {
-            condition(t, &Domain { numeric: true, bytes: false }, params, next, booleans)?
+            condition(t, &Domain { numeric: true, bytes: false, binary: true }, params, next, booleans)?
         };
         return Ok(Step::Length(slot, test));
     }
@@ -471,13 +471,15 @@ fn predicate(t: &mut Tokens<'_>, table: &Table, visible: &Scope, params: &[Cell<
 // What comparisons are valid without SQLite affinity conversions? Capture
 // this for derived outputs before a covering plan changes physical slots.
 pub struct Domain {
+    pub binary: bool,
     numeric: bool,
     bytes: bool,
 }
 
 fn domain(table: &Table, key: usize) -> Domain {
     let cols = &table.cols;
-    Domain { numeric: key == cols.len() || cols[key].filterable || cols[key].real,
+    Domain { binary: key == cols.len() || cols[key].binary,
+             numeric: key == cols.len() || cols[key].filterable || cols[key].real,
              bytes: key < cols.len() && cols[key].byte_equality }
 }
 
@@ -849,7 +851,7 @@ pub fn projection(t: &mut Tokens<'_>) -> Check<(Item, Option<Calculation>)> {
     Ok((arg, Some(calc)))
 }
 
-fn ordinal(t: &mut Tokens<'_>, width: usize) -> Check<Option<usize>> {
+pub fn ordinal(t: &mut Tokens<'_>, width: usize) -> Check<Option<usize>> {
     let saved = t.rest;
     if let Ok(n) = t.next()?.parse::<usize>() {
         if n == 0 || n > width { return Err("result position out of range"); }
@@ -1273,7 +1275,7 @@ pub fn parse(schema: &[Row], query: &str, params: &[Cell<'_>], derived: Option<&
         if !from {
             let plan = constants(&mut t, params)?;
             if let Some(types) = derived {
-                for _ in &plan.column_names { types.push(Domain { numeric: true, bytes: true }); }
+                for _ in &plan.column_names { types.push(Domain { numeric: true, bytes: true, binary: true }); }
             }
             return Ok(plan);
         }
@@ -1416,7 +1418,7 @@ pub fn parse(schema: &[Row], query: &str, params: &[Cell<'_>], derived: Option<&
             // A computed value has no column affinity. The supported
             // functions and aggregates have BINARY result collation.
             let computed = !matches!(kinds[i], Kind::Key) || calculations.iter().any(|(slot, _)| *slot == i);
-            types.push(if computed { Domain { numeric: true, bytes: true } } else { domain(&table, slots[i]) });
+            types.push(if computed { Domain { numeric: true, bytes: true, binary: true } } else { domain(&table, slots[i]) });
         }
     }
     // Bind the entire SELECT list first. Sibling expressions and the

@@ -1,7 +1,7 @@
 // Use the input position as the final tie breaker. Sort positions, not
 // references into the pager, so callbacks borrow only owned row contents.
 use crate::record::{Value, Row, position};
-use crate::Check;
+use crate::{Cell, Check};
 use std::cmp::Ordering;
 
 pub struct Order {
@@ -26,20 +26,48 @@ pub struct Buffer {
 impl Buffer {
     pub fn new() -> Buffer { Buffer { rows: Vec::new(), fields: 0, bytes: 0 } }
 
-    pub fn push(&mut self, row: Row, width: usize) -> Check<()> {
-        if row.fields.len() != width { return Err("record does not match declared columns"); }
-        if self.rows.len() >= ROWS || row.fields.len() > FIELDS - self.fields {
+    fn charge_row(&mut self, width: usize) -> Check<()> {
+        if self.rows.len() >= ROWS || width > FIELDS - self.fields {
             return Err("sort row or field limit exceeded");
         }
-        self.fields += row.fields.len();
+        self.fields += width;
+        Ok(())
+    }
+
+    fn charge_bytes(&mut self, size: usize) -> Check<()> {
+        if size > BYTES - self.bytes { return Err("sort payload limit exceeded"); }
+        self.bytes += size;
+        Ok(())
+    }
+
+    // A derived SELECT can repeat a borrowed field many times. Check
+    // every copy before allocating, even for the very first input row.
+    pub fn push_cells(&mut self, cells: &[Cell<'_>]) -> Check<()> {
+        self.charge_row(cells.len())?;
+        let mut fields = Vec::new();
+        for cell in cells {
+            fields.push(match cell {
+                Cell::Null => Value::Null,
+                Cell::Integer(n) => Value::Integer(*n),
+                Cell::Real(x) => Value::Real(*x),
+                Cell::Text(s) => { self.charge_bytes(s.len())?; Value::Text(s.to_string()) }
+                Cell::Blob(b) => { self.charge_bytes(b.len())?; Value::Blob(b.to_vec()) }
+            });
+        }
+        self.rows.push(Row { id: 0, fields });
+        Ok(())
+    }
+
+    pub fn push(&mut self, row: Row, width: usize) -> Check<()> {
+        if row.fields.len() != width { return Err("record does not match declared columns"); }
+        self.charge_row(width)?;
         for value in &row.fields {
             let size = match value {
                 Value::Text(s) => s.len(),
                 Value::Blob(b) => b.len(),
                 _ => 0,
             };
-            if size > BYTES - self.bytes { return Err("sort payload limit exceeded"); }
-            self.bytes += size;
+            self.charge_bytes(size)?;
         }
         self.rows.push(row);
         Ok(())
