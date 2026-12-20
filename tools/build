@@ -7,7 +7,11 @@ root="${RATTLE_HOME:-$PWD/.local/toolchain}/rattle"
 lib="$root/library"
 name=rattlesql
 crates=(engine=src/lib.rt,core,std,wire rattlesql=src/main.rt,core,std,engine)
-if [[ ${1:-} == --transactions ]]; then
+if [[ ${1:-} == --writer ]]; then
+    shift
+    name=writer
+    crates=(engine=src/lib.rt,core,std,wire images=writer/src/lib.rt,core,std,wire writer=writer/src/main.rt,core,std,engine,images)
+elif [[ ${1:-} == --transactions ]]; then
     shift
     name=transactions
     crates=(engine=src/lib.rt,core,std,wire images=writer/src/lib.rt,core,std,wire transactions=transactions/src/main.rt,core,std,engine,images,wire)

@@ -104,7 +104,10 @@ def reject(function, clause, before, after, replay=None, *, crate='wire'):
         if code.count(before) != 1:
             raise SystemExit(f"Update mutation for the new {function} implementation.")
         source.write_text(code.replace(before, after))
-        result = subprocess.run(["tools/bazel", "build", f"//{target.name}/{crate}:{crate}"],
+        # The writer capacity contract belongs to the image library. Its
+        # copied CLI cannot depend on the reader's package-private lexer.
+        rule = "images" if crate == "writer" else crate
+        result = subprocess.run(["tools/bazel", "build", f"//{target.name}/{crate}:{rule}"],
                                 cwd=ROOT, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         log = Path(".local") / f"mutation-{function}.log"
         (ROOT / log).write_text(result.stdout)

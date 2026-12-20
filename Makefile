@@ -92,12 +92,19 @@ bindings-test: bindings .local/transactions
 bindings-corpus: bindings build
 	PYTHONPATH=bindings python3 tools/corpus.py --bindings
 
-.PHONY: writer writer-test
+.PHONY: writer writer-test writer-fast-test
+.local/writer: $(wildcard writer/src/*.rt wire/src/*.rt src/*.rt) tools/build tools/setup
+	@tools/setup
+	@tools/build --writer
+
+writer-fast-test: build .local/writer
+	RATTLESQL_WRITER=.local/writer python3 -m unittest discover -s writer -v
+
 writer: proof-tools
 	@tools/bazel build //writer
 
 writer-test: writer build
-	python3 -m unittest discover -s writer -v
+	RATTLESQL_WRITER=bazel-bin/writer/writer python3 -m unittest discover -s writer -v
 	python3 tools/mutation.py --writer
 
 .PHONY: crash-demo crash-test crash-verify

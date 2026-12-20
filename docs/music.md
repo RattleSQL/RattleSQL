@@ -37,16 +37,16 @@ The published v0.1.0 CLI predates these queries.
 
 ## How much work does each screen take?
 
-Measurements on [252246d](https://github.com/RattleSQL/RattleSQL/commit/252246d)
+Measurements on [80be0ba](https://github.com/RattleSQL/RattleSQL/commit/80be0ba)
 with CPython 3.12.14, Node 24.22.3, TypeScript 5.9.3 and SQLite 3.53.1 on
 a Linux x86-64 VM with an AMD EPYC 9V74 processor.
 
 | Screen | Rows | Pages | Python median | Peak RSS | Node median | Peak RSS |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Artists starting with A | 8 | 3 | 0.199 ms | 13.4 MiB | 0.467 ms | 29.3 MiB |
-| Tracks on album 1 | 10 | 4 | 0.070 ms | 13.4 MiB | 0.386 ms | 29.2 MiB |
-| First tracks in playlist 1 | 8 | 82 | 3.922 ms | 18.5 MiB | 4.827 ms | 34.3 MiB |
-| Artists by album count | 10 | 7 | 0.407 ms | 13.6 MiB | 0.738 ms | 29.5 MiB |
+| Artists starting with A | 8 | 3 | 0.091 ms | 13.7 MiB | 0.479 ms | 29.5 MiB |
+| Tracks on album 1 | 10 | 4 | 0.079 ms | 13.7 MiB | 0.383 ms | 29.5 MiB |
+| First tracks in playlist 1 | 8 | 82 | 3.449 ms | 18.8 MiB | 4.013 ms | 34.6 MiB |
+| Artists by album count | 10 | 7 | 0.304 ms | 13.9 MiB | 0.575 ms | 29.9 MiB |
 
 The [runner](../tools/music_bench.py) starts a fresh process for each driver
 and screen. After three warmups it times 31 synchronous calls. Each call opens

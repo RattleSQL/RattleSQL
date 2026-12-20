@@ -8,7 +8,7 @@ import subprocess
 from tempfile import TemporaryDirectory
 import unittest
 
-WRITER = "bazel-bin/writer/writer"
+WRITER = os.environ.get("RATTLESQL_WRITER", "bazel-bin/writer/writer")
 READER = os.environ.get("RATTLESQL_BIN", ".local/rattlesql")
 TABLE = "SELECT * FROM items ORDER BY id"
 COVER = "SELECT rank,id FROM items INDEXED BY by_rank WHERE rank BETWEEN 0 AND 9223372036854775807 ORDER BY rank"

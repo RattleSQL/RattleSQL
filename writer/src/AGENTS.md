@@ -2,6 +2,9 @@
 
 - Keep layout in the images library and argument handling in main.rt. Both the items CLI and accounts
   fixture use Table. A change to one should exercise the other. The fixture needs separate leaf pages.
+- Parse fresh-image scripts with the engine tokenizer in [script.rt](script.rt). Require explicit integer
+  keys and check INSERT targets and column order. Reconstruct DDL from quoted names in the image library.
+  Never store raw script text. Test embedded quotes, a late failure and SQLite edits in [test_script.py](../test_script.py).
 - Keep indexed items and their covering keys in signed integer order. Page three is reserved for
   by_rank before allocating overflow. Check table and index columns with SQLite and `--index`.
   Exercise both edges of each signed integer width and the zero/one constant tags.

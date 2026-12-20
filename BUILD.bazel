@@ -4,7 +4,7 @@ CLI = ["src/main.rt", "src/output.rt"]
 
 rattle_library(
     name = "engine",
-    visibility = ["//bindings:__pkg__", "//transactions:__pkg__"],
+    visibility = ["//bindings:__pkg__", "//transactions:__pkg__", "//writer:__pkg__"],
     const_eval = True,
     srcs = glob(["src/*.rt"], exclude = CLI),
     deps = ["//wire", "@rattle//library/std"],

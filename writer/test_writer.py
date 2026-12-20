@@ -9,7 +9,7 @@ import subprocess
 from tempfile import TemporaryDirectory
 import unittest
 
-WRITER = "bazel-bin/writer/writer"
+WRITER = os.environ.get("RATTLESQL_WRITER", "bazel-bin/writer/writer")
 READER = os.environ.get("RATTLESQL_BIN", ".local/rattlesql")
 SQL = "SELECT * FROM items ORDER BY id"
 DDL = "CREATE TABLE items(id INTEGER PRIMARY KEY, value TEXT)"

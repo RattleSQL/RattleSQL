@@ -2,7 +2,7 @@
 
 - `setup` pins the community compiler and optional Bazel. Keep binaries and caches in `.local/`.
   Verify hashes before executing downloads. Preserve the local `RATTLE_HOME` override.
-- `build` skips proofs. `bazel` runs checked targets. Pass `--transactions` to build the separate
+- `build` skips proofs. `bazel` runs checked targets. Pass `--writer` for the fresh-image CLI and `--transactions` for the
   crash experiment. Keep dependencies and entry points aligned with
   [the Makefile](../Makefile). Test cold setup for pin changes and warm rebuilds for dependency changes.
 - `matrix.py` owns the small comparison fixture. `trace.py` checks page reads. `projection.py` counts

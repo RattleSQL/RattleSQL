@@ -43,6 +43,7 @@ support. The CLI has no Python or SQLite runtime dependency.
 | `make fault-test` | Inject disk-full, busy and I/O failures in both directions with Linux strace |
 | `make crash-counterexample` | Replay an omitted page and a premature journal deletion in the crash model |
 | `make crash-verify` | Repeat the crash suite with checked Rattle executables |
+| `make writer-fast-test` | Round-trip fresh images from SQL scripts and argument lists without proof checks |
 | `make writer-test` | Create [fresh images](writer/README.md) and compare both readers before and after SQLite edits |
 | `make bindings-test` | Test the [C and Python adapters](bindings/README.md) on SQLite and recovered snapshots (needs cc) |
 | `make preview` | Build and run the [offline preview](bindings/README.md#offline-preview) with the checked CLI and three drivers |

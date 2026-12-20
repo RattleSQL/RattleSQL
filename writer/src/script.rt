@@ -1,0 +1,78 @@
+// Parse one schema and its literal rows in memory. There is no filename,
+// catalog of existing tables, or statement that can modify another file.
+use engine::Tokens;
+use images::Check;
+
+// Keep the unquoted grammar small. A keyword can still be an identifier
+// when delimited. Quoted names are decoded and re-quoted by the encoder.
+fn identifier(t: &mut Tokens<'_>) -> Check<String> {
+    let quoted = t.rest.trim_start().starts_with(['"', '[', '`']);
+    let name = t.name()?;
+    if name.is_empty() || name.len() > 128 { return Err("expected a name of 1 to 128 UTF-8 bytes"); }
+    if !quoted {
+        let keywords = "abort action add after all alter analyze and as asc attach autoincrement before begin
+            between by cascade case cast check collate column commit conflict constraint create cross current
+            current_date current_time current_timestamp database default deferrable deferred delete desc detach
+            distinct do drop each else end escape except exclude exclusive exists explain fail filter first
+            following for foreign from full generated glob group groups having if ignore immediate in index
+            indexed initially inner insert instead intersect into is isnull join key last left like limit match
+            materialized natural no not nothing notnull null nulls of offset on or order others outer over
+            partition plan pragma preceding primary query raise range recursive references regexp reindex
+            release rename replace restrict returning right rollback row rows savepoint select set table temp
+            temporary then ties to transaction trigger unbounded union unique update using vacuum values
+            view virtual when where window with without";
+        for word in keywords.split_ascii_whitespace() {
+            if name.eq_ignore_ascii_case(word) { return Err("quote keyword identifiers"); }
+        }
+    }
+    Ok(name)
+}
+
+fn rowid(t: &mut Tokens<'_>) -> Check<i64> {
+    let negative = t.eat("-");
+    if !negative { t.eat("+"); }
+    let digits = t.next()?;
+    let signed = if negative { format!("-{}", digits) } else { digits.to_string() };
+    signed.parse::<i64>().map_err(|_| "expected a signed integer key")
+}
+
+pub fn create(sql: &str) -> Check<Vec<u8>> {
+    let mut t = Tokens { rest: sql };
+    t.expect("create")?;
+    t.expect("table")?;
+    let table = identifier(&mut t)?;
+    t.expect("(")?;
+    let key = identifier(&mut t)?;
+    t.expect("integer")?;
+    t.expect("primary")?;
+    t.expect("key")?;
+    t.expect(",")?;
+    let value = identifier(&mut t)?;
+    t.expect("text")?;
+    t.expect(")")?;
+
+    let mut rows = Vec::new();
+    while t.eat(";") && !t.rest.trim().is_empty() {
+        t.expect("insert")?;
+        t.expect("into")?;
+        if !identifier(&mut t)?.eq_ignore_ascii_case(&table) { return Err("unknown table"); }
+        if t.eat("(") {
+            if !identifier(&mut t)?.eq_ignore_ascii_case(&key) { return Err("expected primary key first"); }
+            t.expect(",")?;
+            if !identifier(&mut t)?.eq_ignore_ascii_case(&value) { return Err("expected text column second"); }
+            t.expect(")")?;
+        }
+        t.expect("values")?;
+        loop {
+            t.expect("(")?;
+            let id = rowid(&mut t)?;
+            t.expect(",")?;
+            let text = if t.eat("null") { None } else { Some(t.literal()?) };
+            t.expect(")")?;
+            rows.push((id, text));
+            if !t.eat(",") { break; }
+        }
+    }
+    t.end()?;
+    images::text_image(&table, &key, &value, &mut rows)
+}

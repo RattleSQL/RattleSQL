@@ -19,6 +19,8 @@ pub use record::{Cell, Row, Value};
 pub use format::{Header, varint};
 pub use tree::{Progress, Stats};
 pub use sql::PrepareError;
+// Also used by the separate fresh-image script reader.
+pub use token::Tokens;
 
 pub type Check<T> = Result<T, &'static str>;
 

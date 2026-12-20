@@ -39,6 +39,10 @@ $ rattlesql observatory.db 'SELECT * FROM moons WHERE id = 128'
 [Try](https://rattlesql.dev/#demo) the raw scan in your browser. Why is Titan’s ID
 `null` in the stored record?
 
+A separate [writer](writer/README.md#create-a-table-and-insert-rows) on `main`
+turns a small CREATE TABLE and INSERT script into a new SQLite file.
+It takes no filename and cannot edit an existing database.
+
 ## Kill the writer
 
 Titan sends 40 credits to Europa. Together they have 100.

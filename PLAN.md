@@ -10,14 +10,15 @@ disposable files until locking, atomicity, durability and recovery have independ
 
 ## Now
 
-**M11 is active.** Expand read compatibility and reduce unnecessary scans. Keep M8's experimental
-[drivers](bindings/README.md) working through each change. Revisit ABI stability after the next two workloads.
+**M12 is active.** Keep SQL writes in the separate, pathless [image writer](writer/README.md).
+The CLI, C library, Python and Node remain read-only. Keep the experimental M8 ABI under test.
 
-**Next action.** Check the first manual Reader run with the expanded SQL and upgrade jobs.
-Verify the pinned v0 packages and both load orders before closing M11. Keep ABI guarantees experimental.
-Scope the next steps for read compatibility, M8 and isolated M12 work from those results.
+**Next action.** Add primary-key UPDATE and DELETE to fresh scripts in `writer/src/script.rt`.
+Execute operations in statement order before building the image. Cover absent keys, NULL, reinsertion,
+duplicate inserts, growth and shrinkage. Compare with the same SQLite script in `writer/test_script.py`.
+Run `make writer-fast-test`, then `make proof` and `RATTLESQL_BIN=bazel-bin/rattlesql make writer-test`.
 
-Run `make test matrix dialect` while iterating. [The 358 reads](docs/dialect.md) compare one closed
+Run `make test matrix dialect` for reads. [The 358 reads](docs/dialect.md) compare one closed
 snapshot with SQLite. For new matches run `make dialect-record` and review the named changes.
 Test new syntax beyond those cases with small fixtures. Retain the [91 corpus checks](docs/corpus.md).
 Keep proofs focused on arithmetic and storage invariants. No SQLite fallback in the engine.
@@ -115,43 +116,34 @@ languages and the acceptance details are working proposals.
     through a shared binding conformance suite. Prove ownership boundaries where Rattle can express them.
   - Pilot Python DB-API and JavaScript/TypeScript packages. Test installation and upgrades on supported
     platforms before declaring a stable ABI. Prioritize Rust, Go and other SDKs by demonstrated demand.
+  - [Upgrade CI](https://github.com/RattleSQL/RattleSQL/actions/runs/50621313393) passed both load orders.
+    The foreign adapter is unproved. Write APIs still need real transactions and a compatibility policy.
 
 - [x] M9. All 12 single-table requests in the CLI and both drivers. [Page counts](docs/dialect.md#music-catalogue)
 
 - [x] M10. All 16 catalogue requests match SQLite. [Python and TypeScript measurements](docs/music.md)
 
-- [ ] M11. Broader SQL compatibility.
-  - [Secondary lookups](docs/indexes.md#looking-up-columns-outside-the-index) stream on a fixed key.
-    `make indexes` checks both trees. Ten album tracks cost four data visits, down from 58.
-    Heathrow takes six visits, down from 2,977. [Three airport codes](docs/indexes.md#looking-up-several-keys)
-    take 18 visits. The ordered IN matrix checks 900 results across three page sizes.
-  - [LEFT JOIN](docs/cli.md#joining-tables-on-main) covers both key orientations and NULL extension.
-  - [DISTINCT](docs/cli.md#removing-duplicates-on-main) covers tuples and aggregate arguments.
-    Test group-local duplicates, ordinal keys and bounded integer averages with `tests/test_group.py`.
-  - [Constant expressions](docs/cli.md#constant-expressions-on-main) work in SELECT, WHERE and pagination.
-    `tests/test_constants.py` compares 7,412 arithmetic expressions plus named edge cases.
-  - IN lists and REAL columns accept [typed filters](docs/cli.md#tables-and-filters).
-    `make dialect` matches 214 of 358. Two unordered matches have a different sequence.
-  - [Group orders](docs/cli.md#grouping-and-totals-on-main) accept hidden keys and aggregates.
-    A single HAVING comparison filters by count, integer sum or bounded average.
-    GROUP_CONCAT and STRING_AGG skip NULLs and charge separators against the output budget.
-  - Column arithmetic covers a numeric column and one constant. Integer IN subqueries run once.
-    Keep NULL, empty set, duplicate and size checks in `tests/test_join.py`.
-  - [Derived tables and CTEs](docs/cli.md#reading-a-query-result-on-main) stream to an outer projection
-    or row count. Test metadata, cancellation and reuse with `make bindings-test bindings-node`.
-  - Passed the 180-match target. [Two additional workloads](docs/dialect.md#issue-tracking-and-airport-searches)
-    measure 10/10 issue requests and 10/10 airport requests through the CLI, Python and Node. Run `make workloads`.
-    Report refusals, mismatches and unsupported schemas. Avoid optimizations tied to test names.
-  - Revisit M8 stability and upgrades with the resulting query and error surface.
+- [x] M11. [SQL comparison](docs/dialect.md) matched 214/358 pinned statements and all 36 application queries.
 
 - [ ] M12. Generalize isolated writes.
-  - Start with schema creation and insert, update and delete on disposable databases. Round-trip each
-    with SQLite and preserve constraints, index maintenance and interrupted transaction evidence.
-  - Gate application writes on separate recovery, locking, durability and mixed-engine tests.
+  - [Fresh SQL scripts](writer/README.md#create-a-table-and-insert-rows) create a named table and insert
+    explicit integer keys with nullable text. SQLite integrity, schema, edits and both readers must agree.
+  - Add keyed updates and deletes, then unique indexes and conflict handling. Reject errors before output.
+  - Replay the same operations through [disposable transactions](docs/transactions.md). Kill at each
+    persistence boundary and compare full logical state and index contents after independent recovery.
+  - Keep the reader moving. Next SQL targets include general joins, string functions and ordered aggregates.
+    Keep `make catalogue workloads dialect` fixed. Use new fixtures to test beyond the published workloads.
 
 - [ ] M13. Interoperability and concurrency.
   - Add WAL replay and checkpoints, concurrent readers and mixed-engine lock tests in measured steps.
+    Start with a committed WAL prefix and a torn tail. Keep uncommitted frames out of reader results.
+    Compare snapshots with SQLite backup and test lock contention across independent processes.
     Maintain a public map of compatibility, verified contracts and remaining assumptions by release.
+
+- [ ] M14. Application transactions and driver stability.
+  - Require recovery, locking, durability and mixed-engine evidence before any application writes.
+  - Revisit M8 with an explicit ABI policy and migration tests across supported runtimes. Exercise commit,
+    rollback, busy errors and cancellation through the same small application in Python and Node.
 
 ## How to iterate
 
