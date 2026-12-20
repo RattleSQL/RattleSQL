@@ -1,0 +1,125 @@
+// One side has a unique rowid. Search its ordered buffer once per row
+// on the other side, keeping duplicate references and skipping NULLs.
+use crate::{Check, Row, Value, Progress, Stats};
+use crate::pager::Snapshot;
+use crate::sort::{Buffer, BYTES};
+use crate::sql::Plan;
+use crate::tree::{self, Bounds};
+
+pub struct Join {
+    pub right: u32,
+    pub split: usize,
+    pub left_id: Option<usize>,
+    pub right_id: Option<usize>,
+    pub primary_left: bool,
+    pub foreign: usize,
+}
+
+fn find(rows: &[Row], key: i64) -> Option<&Row> {
+    let mut lo = 0;
+    let mut hi = rows.len();
+    while lo < hi {
+        let i = wire::midpoint(lo, hi);
+        if rows[i].id == key { return Some(&rows[i]); }
+        if rows[i].id < key { lo = i + 1; } else { hi = i; }
+    }
+    None
+}
+
+fn append(fields: &mut Vec<Value>, row: &Row, room: &mut usize) -> Check<()> {
+    for value in &row.fields {
+        fields.push(match value {
+            Value::Null => Value::Null,
+            Value::Integer(n) => Value::Integer(*n),
+            Value::Real(x) => Value::Real(*x),
+            Value::Text(s) => {
+                if s.len() > *room { return Err("join payload limit exceeded"); }
+                *room -= s.len();
+                Value::Text(s.to_string())
+            }
+            Value::Blob(b) => {
+                if b.len() > *room { return Err("join payload limit exceeded"); }
+                *room -= b.len();
+                Value::Blob(b.to_vec())
+            }
+        });
+    }
+    Ok(())
+}
+
+impl Join {
+    fn input(&self, db: &Snapshot, plan: &Plan, left: bool,
+             progress: Option<Progress<'_>>, prior: usize) -> Check<(Buffer, Stats)> {
+        let b = &plan.bounds;
+        let (root, id, start, end) = if left {
+            (plan.root, self.left_id, 0, self.split)
+        } else {
+            (self.right, self.right_id, self.split, plan.real.len())
+        };
+        let mut scan = Bounds::all();
+        for k in start..end { scan.selected.push(k == self.foreign || b.selected[k]); }
+        // Only push a single local condition into this scan. A disjunction
+        // involving the other source has to run on the complete joined row.
+        let mut filter = None;
+        if let Some(key) = b.filter {
+            if key >= start && key < end {
+                filter = Some(key - start);
+                if filter == id {
+                    let (low, high) = b.test.rowids();
+                    scan.low = low;
+                    scan.high = high;
+                }
+            }
+        }
+        if b.limit == 0 || b.low > b.high { scan.limit = 0; }
+        let mut buffer = Buffer::new();
+        let stats = tree::scan_after(db, root, &scan, progress, prior, |mut row| {
+            if row.fields.len() != end - start { return Err("join record does not match schema"); }
+            if let Some(k) = id { row.fields[k] = Value::Integer(row.id); }
+            if let Some(k) = filter {
+                if !b.test.accepts(&row.fields[k])? { return Ok(()); }
+            }
+            buffer.push(row, end - start)
+        })?;
+        Ok((buffer, stats))
+    }
+
+    pub fn scan<F: FnMut(Row) -> Check<()>>(&self, db: &Snapshot, plan: &Plan,
+            mut progress: Option<Progress<'_>>, mut emit: F) -> Check<Stats> {
+        let first = match &mut progress {
+            Some(p) => Some(Progress { every: p.every, callback: &mut *p.callback }),
+            None => None,
+        };
+        let (left, mut stats) = self.input(db, plan, true, first, 0)?;
+        let (right, second) = self.input(db, plan, false, progress, stats.pages_visited)?;
+        stats.second = Some((second.root, second.pages_visited, second.records_decoded));
+        stats.matched = 0;
+        let (unique, many, slot) = if self.primary_left {
+            (&left.rows, &right.rows, self.foreign - self.split)
+        } else {
+            (&right.rows, &left.rows, self.foreign)
+        };
+        let b = &plan.bounds;
+        let mut skip = b.offset;
+        let mut room = BYTES;
+        for source in many {
+            if stats.matched == b.limit { break; }
+            let key = match &source.fields[slot] {
+                Value::Null => continue,
+                Value::Integer(n) => *n,
+                _ => return Err("JOIN requires stored integer keys"),
+            };
+            let Some(target) = find(unique, key) else { continue; };
+            let (a, c) = if self.primary_left { (target, source) } else { (source, target) };
+            let mut fields = Vec::new();
+            append(&mut fields, a, &mut room)?;
+            append(&mut fields, c, &mut room)?;
+            let pair = Row { id: 0, fields };
+            if !b.accepts(&pair)? { continue; }
+            if skip > 0 { skip -= 1; continue; }
+            if !b.count_only { emit(pair)?; }
+            stats.matched += 1;
+        }
+        Ok(stats)
+    }
+}

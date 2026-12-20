@@ -39,6 +39,27 @@ class Progress(unittest.TestCase):
             self.assertTrue(visit(source, COUNT + " LIMIT 0", self.fail, on_progress=self.fail))
         self.assertEqual(self.path.read_bytes(), self.image)
 
+    def test_join_progress_spans_both_trees(self):
+        # The first side seeks one row. Visit numbering continues across the
+        # root pages, although they belong to two scans of the same table.
+        sql = "SELECT a.id FROM samples a JOIN samples b ON a.id=b.id WHERE a.id=1"
+        for visit, source in [(rattlesql.visit, self.path), (rattlesql.visit_image, self.image)]:
+            one = []
+            self.assertTrue(visit(source, "SELECT id FROM samples WHERE id=1", lambda row: None,
+                                  on_progress=one.append, every=1))
+            boundary = len(one) + 1
+            events = []
+
+            def stop(pages):
+                events.append(pages)
+                return pages < boundary
+
+            self.assertFalse(visit(source, sql, self.fail, on_progress=stop, every=1))
+            self.assertEqual(events, [*one, boundary])
+            rows = []
+            self.assertTrue(visit(source, sql, rows.append))
+            self.assertEqual(rows, [(1,)])
+
     def test_error_and_reuse(self):
         error = ValueError("stop")
 

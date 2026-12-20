@@ -100,17 +100,22 @@
     },
     "join": {
       "queries": 47,
-      "matches": {}
+      "matches": {
+        "inner-join-pk": 34
+      }
     },
     "groupby": {
       "queries": 31,
       "matches": {
         "group_by": 4,
         "group_by_without_aggs": 20,
+        "group_by_two_joined_columns": 36,
+        "group_by_order_by": 52,
         "group_by_count_star": 174,
         "group_by_column_number": 269,
         "groupby_orderby_removal_regression_test": 277,
-        "group_by_no_sorting_required": 286
+        "group_by_no_sorting_required": 286,
+        "proper-sort-order": 405
       }
     },
     "agg-functions": {

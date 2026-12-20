@@ -14,7 +14,7 @@ pub struct Column {
     pub name: String,
     pub alias: bool,
     pub real: bool,
-    integer: bool,
+    pub integer: bool,
     pub filterable: bool,
     pub byte_equality: bool,
     pub binary: bool,

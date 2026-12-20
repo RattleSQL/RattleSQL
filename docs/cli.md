@@ -109,7 +109,8 @@ ASCII case. Names allow double quotes, backticks and square brackets. Double
 an embedded quote or backtick. UTF-8 identifiers are supported.
 
 ```text
-SELECT ( * | column | aggregate ) [, ...] FROM table [AS alias] [INDEXED BY name | NOT INDEXED]
+SELECT ( * | column | aggregate ) [, ...] FROM table [AS alias]
+  [INDEXED BY name | NOT INDEXED | [INNER] JOIN table [AS alias] ON key = key]
   [WHERE predicate]
   [GROUP BY key [, key ...]]
   [ORDER BY key [ASC | DESC] [, key [ASC | DESC] ...]]
@@ -143,6 +144,29 @@ On main, `LIMIT 10 OFFSET 20` returns up to ten rows after the first twenty matc
 offset skips nothing. Use an explicit ORDER BY to keep pages stable. Offset pagination
 still visits skipped matches. `count(1)` counts every matching row just like `count(*)`.
 A positive offset skips the single count result.
+
+### Joining tables on main
+
+```sql
+SELECT t.TrackId, t.Name
+FROM PlaylistTrack p JOIN Track t ON t.TrackId = p.TrackId
+WHERE p.PlaylistId = 1 ORDER BY t.TrackId LIMIT 8;
+```
+
+Join two rowid tables on declared INTEGER columns. At least one key must
+alias the rowid. Either side can supply the primary key. NULL and missing
+keys have no match. Multiple references to the same key produce multiple
+rows. Use explicit columns, with qualifiers for ambiguous names. Joining
+a table to itself requires separate aliases.
+
+The [join](../src/join.rt) reads both inputs before returning rows. It can
+apply one local filter early and seek a rowid bound. Otherwise it scans each
+table. It searches the primary side in rowid order for each reference.
+Each input has the same bounds as a buffered sort. Candidate pairs can copy
+up to 16 MiB of text and BLOB payload in total, including repeated fields.
+`--stats` reports schema visits, then each source in FROM order.
+Outer joins, multiple join conditions, non-integer stored keys, implicit
+rowid names, index hints and wildcard projections are unsupported on joins.
 
 ### Grouping and totals on main
 
@@ -218,7 +242,7 @@ On main, the reader skips stored column and table `CHECK` expressions
 when reading a schema. It never evaluates those constraints.
 
 Unsupported SQL cases include views as query sources, generated
-columns, DEFAULT clauses, arithmetic, joins, subqueries and
+columns, DEFAULT clauses, arithmetic, subqueries and
 custom collations in ORDER BY. Use `--scan` for physical inspection of a rowid table whose
 DDL is unsupported. Neither scans nor queries constitute an integrity check.
 

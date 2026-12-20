@@ -45,7 +45,7 @@ impl<'a> Page<'a> {
         Ok((&cell[at..], len))
     }
 
-    fn probe(&self, scan: &mut Scan<'_>, spills: &mut Spills, slot: usize) -> Check<i8> {
+    fn probe(&self, scan: &mut Scan<'_, '_>, spills: &mut Spills, slot: usize) -> Check<i8> {
         if let Some(&(pos, _)) = spills.get(&slot) { return Ok(pos); }
         let (cell, len) = self.entry(slot)?;
         let local = wire::index_payload(scan.usable(), len);
@@ -64,7 +64,7 @@ impl<'a> Page<'a> {
         Ok(pos)
     }
 
-    fn read(&self, scan: &mut Scan<'_>, spills: &Spills, slot: usize) -> Check<Row> {
+    fn read(&self, scan: &mut Scan<'_, '_>, spills: &Spills, slot: usize) -> Check<Row> {
         if let Some(&(pos, id)) = spills.get(&slot) {
             if pos != 0 { return Err("index key outside search interval"); }
             // BINARY equality established identical bytes. Reuse the search
@@ -82,7 +82,7 @@ impl<'a> Page<'a> {
 
     // Find the first entry in or above the interval, or the first one
     // strictly above. Both boundaries may split a group of duplicate keys.
-    fn boundary(&self, scan: &mut Scan<'_>, spills: &mut Spills, upper: bool) -> Check<usize> {
+    fn boundary(&self, scan: &mut Scan<'_, '_>, spills: &mut Spills, upper: bool) -> Check<usize> {
         let mut lo = 0;
         let mut hi = self.cells;
         while lo < hi {
@@ -95,7 +95,7 @@ impl<'a> Page<'a> {
 }
 
 pub fn visit<F: FnMut(Row) -> Check<()>>(
-    scan: &mut Scan<'_>, n: u32, depth: usize, emit: &mut F,
+    scan: &mut Scan<'_, '_>, n: u32, depth: usize, emit: &mut F,
 ) -> Check<()> {
     if depth > 32 { return Err("index too deep"); }
     let buffer = scan.page(n)?;

@@ -109,5 +109,9 @@ pub fn cells(fields: &[Cell<'_>]) -> Check<()> {
 
 pub fn stats(s: &Stats) -> Check<()> {
     diagnostic(format!("root={} pages_visited={} records_decoded={}",
-                       s.root, s.pages_visited, s.records_decoded))
+                       s.root, s.pages_visited, s.records_decoded))?;
+    if let Some((root, pages, decoded)) = s.second {
+        diagnostic(format!("root={} pages_visited={} records_decoded={}", root, pages, decoded))?;
+    }
+    Ok(())
 }

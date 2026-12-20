@@ -36,6 +36,8 @@ class Columns(unittest.TestCase):
             "SELECT   couNt ( 1 ) FROM t LIMIT 1 OFFSET 1", "SELECT count(1) FROM t LIMIT 0,2",
             'SELECT t.FooBar, SuM ( t.MoonID ), count(*) AS n FROM t WHERE MoonID=0 GROUP BY 1',
             'SELECT Count (FooBar), min("Moon Name"), max(t.MoonID) AS last FROM t',
+            'SELECT a.MoonID, b."Moon Name" AS name FROM t a JOIN t b ON a.MoonID=b.MoonID',
+            'SELECT a.MoonID, b."Moon Name" AS name FROM t a JOIN t b ON a.MoonID=b.MoonID WHERE a.MoonID=3',
             "SELECT ROWID, _rowid_, oid, K FROM shadow", "SELECT * FROM wr",
             "SELECT K, NAME FROM wr", "SELECT oid,type,name FROM sqlite_schema ORDER BY rowid",
         ):

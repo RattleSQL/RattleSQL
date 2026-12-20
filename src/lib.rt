@@ -11,6 +11,7 @@ mod schema;
 mod sql;
 mod sort;
 mod group;
+mod join;
 
 pub use record::{Cell, Row, Value};
 pub use format::{Header, varint};
@@ -124,6 +125,14 @@ impl Database {
 }
 
 impl Statement<'_> {
+    fn rows<F: FnMut(Row) -> Check<()>>(&self, progress: Option<Progress<'_>>, emit: F) -> Check<Stats> {
+        let plan = &self.plan;
+        if let Some(join) = &plan.join {
+            return join.scan(&self.db.db, plan, progress, emit);
+        }
+        tree::scan(&self.db.db, plan.root, &plan.bounds, progress, emit)
+    }
+
     pub fn column_names(&self) -> &[String] {
         &self.plan.column_names
     }
@@ -140,7 +149,7 @@ impl Statement<'_> {
         let plan = &self.plan;
         if let Some(groups) = &plan.groups {
             let mut input = sort::Buffer::new();
-            let mut stats = tree::scan(&self.db.db, plan.root, &plan.bounds, progress, |row| {
+            let mut stats = self.rows(progress, |row| {
                 input.push(row, plan.real.len())
             })?;
             stats.matched = 0;
@@ -159,7 +168,7 @@ impl Statement<'_> {
         }
         if let Some(order) = &plan.sort {
             let mut buffer = sort::Buffer::new();
-            let mut stats = tree::scan(&self.db.db, plan.root, &plan.bounds, progress, |row| {
+            let mut stats = self.rows(progress, |row| {
                 buffer.push(row, plan.real.len())
             })?;
             let sorted = buffer.positions(&order.keys, &plan.real);
@@ -171,7 +180,7 @@ impl Statement<'_> {
             }
             return Ok(stats);
         }
-        let stats = tree::scan(&self.db.db, plan.root, &plan.bounds, progress, |row| {
+        let stats = self.rows(progress, |row| {
             emit(&sql::project(plan, &row)?)
         })?;
         if plan.bounds.count_only && plan.bounds.limit != 0 {

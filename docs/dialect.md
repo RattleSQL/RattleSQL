@@ -33,7 +33,7 @@ Both RattleSQL drivers read the file and a byte image. The [runner](../tools/cat
 column names even for the missing track, plus row order, field types and values. Unsupported
 requests must fail before either driver delivers a header or row.
 
-The first 12 requests and album totals match SQLite 3.53.1. The [report](https://rattlesql.dev/coverage.html)
+All 16 catalogue requests match SQLite 3.53.1. The [report](https://rattlesql.dev/coverage.html)
 shows the checked CLI's `--stats` for every matching request. Page visits exclude the three schema
 pages. These are logical visits on the pinned file, independent of the operating system's cache.
 The runner repeats each query with statistics enabled and verifies the rows again.
@@ -46,9 +46,13 @@ The runner repeats each query with statistics enabled and verifies the rows agai
 | Find the first eight artists starting with A | 8 | 3 | 275 |
 | List the tracks on album 1 | 10 | 58 | 3,503 |
 | Count tracks and sum durations for the first ten albums | 10 | 58 | 3,503 |
+| Find the artist for album 1 | 1 | 5 | 276 |
+| List the first eight tracks in playlist 1 | 8 | 82 | 12,218 |
+| Rank artists by album count | 10 | 7 | 622 |
 
 The playlist count uses index entries directly. The album request also needs track names,
-which are absent from the AlbumId index. It scans every track. To try the artist search,
+which are absent from the AlbumId index. It scans every track. The playlist join reads 8,715
+playlist entries and 3,503 tracks. Each traversal contributes its own page count. To try the artist search,
 run `make catalogue` first, then run
 
 ```sh

@@ -31,6 +31,20 @@ impl Bounds {
     pub fn table(&self) -> bool { matches!(self.access, Access::Table) }
     pub fn covering(&self) -> bool { matches!(self.access, Access::Covering) }
 
+    pub fn accepts(&self, row: &Row) -> Check<bool> {
+        if let Some(key) = self.filter {
+            let value = row.fields.get(key).ok_or("missing filter field")?;
+            if !self.test.accepts(value)? {
+                if self.covering() { return Err("index key outside search interval"); }
+                return Ok(false);
+            }
+        } else if !self.test.seekable() && !self.test.accepts(&Value::Integer(row.id))? {
+            return Ok(false);
+        }
+        if !self.program.is_empty() && !qualifies(&self.program, row)? { return Ok(false); }
+        Ok(true)
+    }
+
     pub fn all() -> Bounds {
         Bounds { low: i64::MIN, high: i64::MAX, desc: false, limit: usize::MAX, offset: 0,
                  count_only: false, access: Access::Table, filter: None, test: Test::Present,
@@ -45,13 +59,14 @@ pub struct Progress<'a> {
     pub callback: &'a mut dyn FnMut(usize) -> Check<()>,
 }
 
-pub struct Scan<'a> {
-    progress: Option<Progress<'a>>,
+pub struct Scan<'a, 'p> {
+    progress: Option<Progress<'p>>,
     db: &'a Snapshot,
     // One bitmap word per touched group of 64 pages. A point query
     // allocates no space for distant groups it never reaches.
     seen: BTreeMap<u32, u64>,
     visited: usize,
+    prior: usize,
     pub bounds: &'a Bounds,
     pub matched: usize,
     pub decoded: usize,
@@ -59,21 +74,12 @@ pub struct Scan<'a> {
     skip: usize,
 }
 
-impl Scan<'_> {
+impl Scan<'_, '_> {
     pub fn usable(&self) -> usize { self.db.header.usable }
 
     pub fn accept<F: FnMut(Row) -> Check<()>>(&mut self, row: Row, emit: &mut F) -> Check<()> {
         let b = self.bounds;
-        if let Some(key) = b.filter {
-            let value = row.fields.get(key).ok_or("missing filter field")?;
-            if !b.test.accepts(value)? {
-                if b.covering() { return Err("index key outside search interval"); }
-                return Ok(());
-            }
-        } else if !b.test.seekable() && !b.test.accepts(&Value::Integer(row.id))? {
-            return Ok(());
-        }
-        if !b.program.is_empty() && !qualifies(&b.program, &row)? { return Ok(()); }
+        if !b.accepts(&row)? { return Ok(()); }
         // Skip only qualifying rows. The mutable counter belongs to this
         // execution, not the prepared plan. Never add two signed SQL limits.
         if self.skip != 0 {
@@ -87,8 +93,8 @@ impl Scan<'_> {
 
     fn mark(&mut self, n: u32) -> Check<()> {
         if let Some(p) = &mut self.progress {
-            if self.visited != 0 && self.visited % p.every == 0 {
-                (p.callback)(self.visited)?;
+            let total = self.prior + self.visited;
+            if total != 0 && total % p.every == 0 { (p.callback)(total)?;
             }
         }
         let group = n / 64;
@@ -112,7 +118,7 @@ impl Scan<'_> {
 // File format §1.6. The header and requested body intervals are disjoint
 // and arrive in increasing order. Keep at most one overflow page. A field
 // after an omitted BLOB needs its chain of next pointers, never its bytes.
-pub fn payload(scan: &mut Scan<'_>, cell: &[u8], len: usize, id: i64) -> Check<Row> {
+pub fn payload(scan: &mut Scan<'_, '_>, cell: &[u8], len: usize, id: i64) -> Check<Row> {
     scan.decoded += 1;
     let usable = scan.db.header.usable;
     if len > scan.db.header.pages * scan.db.header.size { return Err("payload larger than database"); }
@@ -184,7 +190,7 @@ fn lower_bound(p: &[u8], slots: usize, cells: usize, inner: bool, target: i64) -
 }
 
 fn visit<F: FnMut(Row) -> Check<()>>(
-    scan: &mut Scan<'_>, n: u32, depth: usize, emit: &mut F,
+    scan: &mut Scan<'_, '_>, n: u32, depth: usize, emit: &mut F,
 ) -> Check<()> {
     if depth > 32 { return Err("table too deep"); }
     let buffer = scan.page(n)?;
@@ -250,21 +256,30 @@ pub struct Stats {
     pub root: u32,
     pub pages_visited: usize,
     pub records_decoded: usize,
+    pub second: Option<(u32, usize, usize)>,
     pub matched: usize,
 }
 
 pub fn scan<'a, F: FnMut(Row) -> Check<()>>(
-    db: &'a Snapshot, root: u32, bounds: &'a Bounds, progress: Option<Progress<'a>>, mut emit: F,
+    db: &'a Snapshot, root: u32, bounds: &'a Bounds, progress: Option<Progress<'_>>, emit: F,
+) -> Check<Stats> {
+    scan_after(db, root, bounds, progress, 0, emit)
+}
+
+// Start a fresh visited-page set for each traversal but keep progress
+// intervals continuous across both inputs of a join.
+pub fn scan_after<'a, F: FnMut(Row) -> Check<()>>(
+    db: &'a Snapshot, root: u32, bounds: &'a Bounds, progress: Option<Progress<'_>>, prior: usize, mut emit: F,
 ) -> Check<Stats> {
     if db.header.encoding != 1 { return Err("need UTF-8 text encoding"); }
     if let Some(p) = &progress {
         if p.every == 0 { return Err("expected a positive progress interval"); }
     }
-    let mut s = Scan { db, progress, seen: BTreeMap::new(), visited: 0, bounds, matched: 0,
+    let mut s = Scan { db, progress, prior, seen: BTreeMap::new(), visited: 0, bounds, matched: 0,
                        decoded: 0, previous: None, skip: bounds.offset };
     if bounds.limit != 0 && bounds.low <= bounds.high {
         if !bounds.table() { crate::index::visit(&mut s, root, 0, &mut emit)?; }
         else { visit(&mut s, root, 0, &mut emit)?; }
     }
-    Ok(Stats { root, pages_visited: s.visited, records_decoded: s.decoded, matched: s.matched })
+    Ok(Stats { root, pages_visited: s.visited, records_decoded: s.decoded, second: None, matched: s.matched })
 }

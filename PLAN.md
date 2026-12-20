@@ -13,10 +13,10 @@ disposable files until locking, atomicity, durability and recovery have independ
 **M10 is active.** Finish the music catalogue with joins and grouping. Keep M8's experimental
 [drivers](bindings/README.md) working through each change. Defer ABI stabilization until the workload runs.
 
-**Next action.** Join two rowid tables on an INTEGER PRIMARY KEY. Cover both operand orders,
-ambiguous names, duplicate matches, NULLs and no matches. Preserve progress across both trees.
-Check album artist, playlist and artist totals in `make catalogue` and the [group tests](tests/test_group.py).
-Then measure the four catalogue screens through the drivers.
+**Next action.** Publish a Python and TypeScript walkthrough of artist search, album tracks,
+playlist membership and artist totals. Measure time and peak memory for each screen alongside
+[page counts](docs/dialect.md#music-catalogue). All 16 requests now pass `make catalogue`.
+Keep the [join limits](docs/cli.md#joining-tables-on-main) visible.
 
 Run `make test matrix dialect` while iterating. [The 358 reads](docs/dialect.md) compare one closed
 snapshot with SQLite. For new matches run `make dialect-record` and review the named changes.

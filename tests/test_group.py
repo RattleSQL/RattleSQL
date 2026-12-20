@@ -58,6 +58,14 @@ class GroupTests(DatabaseCase):
         for sql in ("SELECT n, count(*) FROM t GROUP BY n", "SELECT max(n) FROM t"):
             self.cli(sql, error=True)
 
+    def test_aggregate_ties(self):
+        # Turso groupby/proper-sort-order. SQLite visits tied groups in reverse key order.
+        self.create("CREATE TABLE t(k TEXT)", rows=[(n,) for n in "B CADDEEC"])
+        self.compare("SELECT k, count(*) AS c FROM t GROUP BY k ORDER BY c DESC",
+                     "SELECT k, count(*) AS c FROM t GROUP BY k ORDER BY c DESC LIMIT 2",
+                     "SELECT k, count(*) AS c FROM t GROUP BY k ORDER BY c ASC",
+                     "SELECT k, count(*) AS c FROM t GROUP BY k ORDER BY c DESC,k")
+
     def test_checked_sum(self):
         for pair in ((2**63 - 1, 1), (-(2**63), -1)):
             self.create("CREATE TABLE t(k INTEGER, v INTEGER)", rows=[(1, 9), (2, pair[0]), (2, pair[1])])

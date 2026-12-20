@@ -11,8 +11,8 @@
   {"name": "artist search", "sql": "SELECT ArtistId, Name FROM Artist WHERE Name LIKE ? ORDER BY Name, ArtistId LIMIT ? OFFSET ?", "params": ["A%", 8, 0], "matched": true, "work": {"rows": 8, "pages": 3, "decoded": 275}},
   {"name": "long songs", "sql": "SELECT TrackId, Name FROM Track WHERE AlbumId = ? AND Milliseconds >= ? ORDER BY Milliseconds DESC, TrackId", "params": [1, 240000], "matched": true, "work": {"rows": 4, "pages": 58, "decoded": 3503}},
   {"name": "uncredited", "sql": "SELECT TrackId, Name FROM Track WHERE Composer IS NULL ORDER BY TrackId LIMIT ?", "params": [10], "matched": true, "work": {"rows": 10, "pages": 3, "decoded": 72}},
-  {"name": "album artist", "sql": "SELECT a.Title, r.Name FROM Album a JOIN Artist r ON r.ArtistId = a.ArtistId WHERE a.AlbumId = ?", "params": [1], "matched": false},
-  {"name": "playlist", "sql": "SELECT t.TrackId, t.Name FROM PlaylistTrack p JOIN Track t ON t.TrackId = p.TrackId WHERE p.PlaylistId = ? ORDER BY t.TrackId LIMIT ?", "params": [1, 8], "matched": false},
+  {"name": "album artist", "sql": "SELECT a.Title, r.Name FROM Album a JOIN Artist r ON r.ArtistId = a.ArtistId WHERE a.AlbumId = ?", "params": [1], "matched": true, "work": {"rows": 1, "pages": 5, "decoded": 276}},
+  {"name": "playlist", "sql": "SELECT t.TrackId, t.Name FROM PlaylistTrack p JOIN Track t ON t.TrackId = p.TrackId WHERE p.PlaylistId = ? ORDER BY t.TrackId LIMIT ?", "params": [1, 8], "matched": true, "work": {"rows": 8, "pages": 82, "decoded": 12218}},
   {"name": "album totals", "sql": "SELECT AlbumId, count(*) AS tracks, sum(Milliseconds) AS duration FROM Track GROUP BY AlbumId ORDER BY AlbumId LIMIT ?", "params": [10], "matched": true, "work": {"rows": 10, "pages": 58, "decoded": 3503}},
-  {"name": "artist totals", "sql": "SELECT r.ArtistId, r.Name, count(*) AS albums FROM Artist r JOIN Album a ON a.ArtistId = r.ArtistId GROUP BY r.ArtistId, r.Name ORDER BY albums DESC, r.ArtistId LIMIT ?", "params": [10], "matched": false}
+  {"name": "artist totals", "sql": "SELECT r.ArtistId, r.Name, count(*) AS albums FROM Artist r JOIN Album a ON a.ArtistId = r.ArtistId GROUP BY r.ArtistId, r.Name ORDER BY albums DESC, r.ArtistId LIMIT ?", "params": [10], "matched": true, "work": {"rows": 10, "pages": 7, "decoded": 622}}
 ]

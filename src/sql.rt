@@ -69,11 +69,78 @@ fn reference(t: &mut Tokens<'_>, star: bool) -> Check<Reference> {
     Ok(Reference { owner: Some(second), column: Some(t.name()?) })
 }
 
-fn validate_owner(field: &Reference, visible: &str) -> Check<()> {
+// A join stores both source records in declaration order. An INTEGER
+// PRIMARY KEY is restored into its declared slot before evaluating WHERE.
+struct Scope {
+    left: String,
+    right: Option<(String, usize)>,
+}
+
+impl Scope {
+    fn slot(&self, table: &Table, owner: &Option<String>, name: &str) -> Check<usize> {
+        let Some((right, split)) = &self.right else { return resolve(table, name); };
+        let mut found = None;
+        for i in 0..table.cols.len() {
+            if let Some(qualifier) = owner {
+                let source = if i < *split { &self.left } else { right };
+                if !qualifier.eq_ignore_ascii_case(source) { continue; }
+            }
+            if table.cols[i].name.eq_ignore_ascii_case(name) {
+                if found.is_some() { return Err("ambiguous column"); }
+                found = Some(i);
+            }
+        }
+        found.ok_or("unknown join column")
+    }
+}
+
+fn validate_owner(field: &Reference, visible: &Scope) -> Check<()> {
     if let Some(name) = &field.owner {
-        if !name.eq_ignore_ascii_case(visible) { return Err("unknown column qualifier"); }
+        if name.eq_ignore_ascii_case(&visible.left) { return Ok(()); }
+        if let Some((right, _)) = &visible.right {
+            if name.eq_ignore_ascii_case(right) { return Ok(()); }
+        }
+        return Err("unknown column qualifier");
     }
     Ok(())
+}
+
+fn joined(t: &mut Tokens<'_>, schema: &[Row], table: &mut Table,
+          names: &mut Scope) -> Check<Option<crate::join::Join>> {
+    let inner = t.eat("inner");
+    if inner { t.expect("join")?; } else if !t.eat("join") { return Ok(None); }
+    let name = t.name()?;
+    let (right, ddl) = crate::find_table(schema, &name)?;
+    let other = columns(ddl)?;
+    if other.leading.is_some() || table.leading.is_some() {
+        return Err("JOIN needs two rowid tables");
+    }
+    let second = match alias(t, true)? { Some(label) => label, None => name };
+    if names.left.eq_ignore_ascii_case(&second) { return Err("expected distinct table names"); }
+    let split = table.cols.len();
+    names.right = Some((second, split));
+    for mut col in other.cols {
+        col.stored += split;
+        table.cols.push(col);
+    }
+    t.expect("on")?;
+    let first = key_slot(t, table, names, &[])?;
+    if !t.eat("==") { t.expect("=")?; }
+    let second = key_slot(t, table, names, &[])?;
+    let (a, b) = if first < split { (first, second) } else { (second, first) };
+    if a >= split || b < split { return Err("expected a key from each table"); }
+    let mut left_id = None;
+    let mut right_id = None;
+    for i in 0..table.cols.len() {
+        if table.cols[i].alias {
+            if i < split { left_id = Some(i); } else { right_id = Some(i - split); }
+        }
+    }
+    let primary_left = table.cols[a].alias;
+    if !primary_left && !table.cols[b].alias { return Err("JOIN needs an INTEGER PRIMARY KEY"); }
+    let foreign = if primary_left { b } else { a };
+    if !table.cols[foreign].integer { return Err("JOIN needs INTEGER keys"); }
+    Ok(Some(crate::join::Join { right, split, left_id, right_id, primary_left, foreign }))
 }
 
 fn alias(t: &mut Tokens<'_>, implicit: bool) -> Check<Option<String>> {
@@ -103,7 +170,7 @@ fn alias(t: &mut Tokens<'_>, implicit: bool) -> Check<Option<String>> {
     Ok(None)
 }
 
-fn key_slot(t: &mut Tokens<'_>, table: &Table, visible: &str,
+fn key_slot(t: &mut Tokens<'_>, table: &Table, visible: &Scope,
             aliases: &[(String, usize)]) -> Check<usize> {
     let field = reference(t, false)?;
     validate_owner(&field, visible)?;
@@ -113,7 +180,7 @@ fn key_slot(t: &mut Tokens<'_>, table: &Table, visible: &str,
             if name.eq_ignore_ascii_case(alias) { return Ok(*slot); }
         }
     }
-    resolve(table, &name)
+    visible.slot(table, &field.owner, &name)
 }
 
 fn candidate(schema: &[Row], table: &str, key: &str, hint: &Option<Indexed>) -> Option<u32> {
@@ -164,7 +231,7 @@ fn comparison_value(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) -
     else { operand(t, params, next) }
 }
 
-fn predicate(t: &mut Tokens<'_>, table: &Table, visible: &str, params: &[Cell<'_>],
+fn predicate(t: &mut Tokens<'_>, table: &Table, visible: &Scope, params: &[Cell<'_>],
              next: &mut usize) -> Prepared<(usize, Test)> {
     let key = key_slot(t, table, visible, &[])?;
     let cols = &table.cols;
@@ -236,7 +303,7 @@ fn predicate(t: &mut Tokens<'_>, table: &Table, visible: &str, params: &[Cell<'_
 
 // Compile one parenthesized group at a time. Finish an AND chain before
 // joining it to the preceding OR. BETWEEN consumes its own AND in predicate.
-fn conditions(t: &mut Tokens<'_>, table: &Table, visible: &str, params: &[Cell<'_>],
+fn conditions(t: &mut Tokens<'_>, table: &Table, visible: &Scope, params: &[Cell<'_>],
               next: &mut usize, program: &mut Vec<Step>, depth: usize) -> Prepared<()> {
     if depth > 16 { return Err(PrepareError::Sql("conditions nested too deeply")); }
     let mut disjoin = false;
@@ -353,7 +420,7 @@ fn ordinal(t: &mut Tokens<'_>, width: usize) -> Check<Option<usize>> {
 
 // A grouped ordering refers to a result column. An unqualified AS label
 // can name an aggregate. Qualified references always use the input schema.
-fn group_order(t: &mut Tokens<'_>, table: &Table, visible: &str, names: &[String],
+fn group_order(t: &mut Tokens<'_>, table: &Table, visible: &Scope, names: &[String],
                slots: &[usize], kinds: &[Kind]) -> Check<usize> {
     if let Some(i) = ordinal(t, slots.len())? { return Ok(i); }
     let field = reference(t, false)?;
@@ -364,7 +431,7 @@ fn group_order(t: &mut Tokens<'_>, table: &Table, visible: &str, names: &[String
             if name.eq_ignore_ascii_case(&names[i]) { return Ok(i); }
         }
     }
-    let key = resolve(table, &name)?;
+    let key = visible.slot(table, &field.owner, &name)?;
     for i in 0..slots.len() {
         if matches!(kinds[i], Kind::Key) && slots[i] == key { return Ok(i); }
     }
@@ -377,6 +444,7 @@ pub struct Plan {
     pub column_names: Vec<String>,
     pub slots: Vec<usize>,
     pub groups: Option<Groups>,
+    pub join: Option<crate::join::Join>,
     pub real: Vec<bool>,
     pub sort: Option<Order>,
 }
@@ -434,10 +502,12 @@ pub fn parse(schema: &[Row], query: &str, params: &[Cell<'_>]) -> Prepared<Plan>
         if !name.eq_ignore_ascii_case("main") { return Err(PrepareError::Sql("unknown database")); }
         name = t.name()?;
     }
-    let alias = alias(&mut t, true)?;
-    let visible = match &alias { Some(a) => a.as_str(), None => name.as_str() };
+    let left = match alias(&mut t, true)? { Some(a) => a, None => name.to_string() };
     let (mut root, ddl) = crate::find_table(schema, &name)?;
-    let table = columns(ddl)?;
+    let mut table = columns(ddl)?;
+    let mut scope = Scope { left, right: None };
+    let join = joined(&mut t, schema, &mut table, &mut scope)?;
+    let visible = &scope;
     let cols = &table.cols;
     let hint = if t.eat("not") {
         t.expect("indexed")?;
@@ -446,6 +516,7 @@ pub fn parse(schema: &[Row], query: &str, params: &[Cell<'_>]) -> Prepared<Plan>
         t.expect("by")?;
         Some(Indexed::IndexedBy(t.name()?))
     } else { None };
+    if join.is_some() && hint.is_some() { return Err(PrepareError::Sql("JOIN index hints unsupported")); }
     let forced = matches!(hint, Some(Indexed::IndexedBy(_)));
     let mut slots = Vec::new();
     let mut real = Vec::new();
@@ -464,7 +535,7 @@ pub fn parse(schema: &[Row], query: &str, params: &[Cell<'_>]) -> Prepared<Plan>
         if !matches!(kind, Kind::Key) {
             aggregates = true;
             let slot = match field.column {
-                Some(column) => resolve(&table, &column)?,
+                Some(column) => visible.slot(&table, &field.owner, &column)?,
                 None => cols.len(), // count(*) reads no record field
             };
             slots.push(slot);
@@ -473,7 +544,7 @@ pub fn parse(schema: &[Row], query: &str, params: &[Cell<'_>]) -> Prepared<Plan>
             continue;
         }
         if let Some(column) = field.column {
-            let slot = resolve(&table, &column)?;
+            let slot = visible.slot(&table, &field.owner, &column)?;
             kinds.push(Kind::Key);
             slots.push(slot);
             if let Some(label) = label {
@@ -485,6 +556,7 @@ pub fn parse(schema: &[Row], query: &str, params: &[Cell<'_>]) -> Prepared<Plan>
                 column_names.push(cols[slot].name.to_string());
             }
         } else {
+            if join.is_some() { return Err(PrepareError::Sql("JOIN requires explicit columns")); }
             all = true;
             for i in 0..cols.len() {
                 // SQLite names expanded stars during alias resolution.
@@ -603,14 +675,22 @@ pub fn parse(schema: &[Row], query: &str, params: &[Cell<'_>]) -> Prepared<Plan>
         for &(slot, _) in &by {
             if slot < cols.len() { bounds.selected[slot] = true; }
         }
+        // SQLite 3.53.1 copies the direction into the grouping sort
+        // when both lists have one term. This affects aggregate ties.
+        if by.len() == 1 && keys.len() == 1 { by[0].1 = keys[0].1; }
         let order = Order { keys, skip: bounds.offset, take: bounds.limit };
         bounds.offset = 0;
         bounds.desc = false;
         if bounds.limit != 0 { bounds.limit = usize::MAX; }
         let groups = Some(Groups { by, kinds, order });
-        return Ok(Plan { root, bounds, slots, real, column_names, sort: None, groups });
+        return Ok(Plan { root, bounds, slots, real, column_names, join, sort: None, groups });
     }
 
+    if join.is_some() {
+        let sort = buffered_order(&mut bounds, &table, keys, false)?;
+        select_fields(&mut bounds, &slots, cols.len(), &sort);
+        return Ok(Plan { root, bounds, slots, real, column_names, join, sort, groups: None });
+    }
     if let Some((leading, reverse)) = table.leading {
         if forced { return Err(PrepareError::Sql("secondary seeks on WITHOUT ROWID tables are unsupported")); }
         let streams = keys.len() == 1 && order == Some(leading);
@@ -621,7 +701,7 @@ pub fn parse(schema: &[Row], query: &str, params: &[Cell<'_>]) -> Prepared<Plan>
         for i in 0..cols.len() { real[cols[i].stored] = cols[i].real; }
         if let Some(key) = bounds.filter { bounds.filter = Some(cols[key].stored); }
         if !all { select_fields(&mut bounds, &slots, cols.len(), &sort); }
-        return Ok(Plan { root, bounds, slots, real, column_names, sort, groups: None });
+        return Ok(Plan { root, bounds, slots, real, column_names, join, sort, groups: None });
     }
 
     // A covering index contains the filtered field followed by the true
@@ -656,7 +736,7 @@ pub fn parse(schema: &[Row], query: &str, params: &[Cell<'_>]) -> Prepared<Plan>
         sort = buffered_order(&mut bounds, &table, keys, streams)?;
         if !all { select_fields(&mut bounds, &slots, cols.len(), &sort); }
     }
-    Ok(Plan { root, bounds, slots, real, column_names, sort, groups: None })
+    Ok(Plan { root, bounds, slots, real, column_names, join, sort, groups: None })
 }
 
 pub fn project<'a>(plan: &Plan, row: &'a Row) -> Check<Vec<Cell<'a>>> {
