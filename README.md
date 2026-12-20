@@ -94,8 +94,9 @@ read three, including the schema. Run [`make trace`](docs/measurements.md) to se
 
 ![The scan reads all 224 pages. The lookup reads only pages 1, 2 and 116.](.github/page-map.svg)
 
-The development branch also supports [secondary indexes](docs/indexes.md),
-`WITHOUT ROWID` scans and skipping large [BLOBs](https://rattlesql.dev/#reads).
+[Try](https://rattlesql.dev/coverage.html#limit) sorting four tracks by title.
+The same LIMIT reads 31 records in scan order and 100 when sorted.
+See [secondary indexes](docs/indexes.md) and [BLOBs](https://rattlesql.dev/#reads).
 
 ## Embed the reader
 

@@ -37,7 +37,7 @@ function showRows(item, name, {columns, rows}) {
 
 function openRequest() {
   const item = document.getElementById(location.hash.slice(1));
-  if (item?.matches('#tracks-never-sold, #self-titled, #catalogue details, #issues details, #airports details')) {
+  if (item?.matches('#limit, #tracks-never-sold, #self-titled, #catalogue details, #issues details, #airports details')) {
     item.open = true;
     item.scrollIntoView();
   }
@@ -111,11 +111,59 @@ function showArtists({plans, hits}) {
   display();
 }
 
+function showLimits(plans) {
+  const controls = document.querySelector('#limit .controls');
+  const amount = controls.querySelector('.amount');
+  for (let n = 1; n <= plans[0].work.length; n++) {
+    const choice = append(amount, 'input');
+    choice.type = 'radio';
+    choice.name = 'limit';
+    choice.id = 'limit-' + n;
+    choice.value = n;
+    choice.checked = n === 4;
+    append(amount, 'label', String(n)).htmlFor = choice.id;
+  }
+  const grid = document.getElementById('limit-grid');
+  const list = document.getElementById('limit-rows');
+  const sql = document.getElementById('limit-sql');
+  for (let id = 1; id <= 100; id++) append(grid, 'i');
+  const display = () => {
+    const sorted = document.getElementById('title-order').checked;
+    const n = Number(amount.querySelector(':checked').value);
+    const plan = plans[Number(sorted)];
+    const [read, pages] = plan.work[n - 1];
+    const rows = plan.rows.slice(0, n);
+    document.getElementById('limit-work').value =
+      read + ' tracks read · ' + pages + (pages === 1 ? ' page' : ' pages');
+    list.replaceChildren();
+    for (const [id, title] of rows) {
+      const li = append(list, 'li');
+      append(li, 'b', String(id));
+      li.append(title);
+    }
+    for (let i = 0; i < grid.children.length; i++) {
+      const tile = grid.children[i];
+      tile.classList.toggle('read', i < read);
+      tile.classList.toggle('returned', rows.some(([id]) => id === i + 1));
+    }
+    const cut = plan.sql.lastIndexOf(sorted ? 'ORDER BY' : 'LIMIT');
+    sql.textContent = plan.sql.slice(0, cut);
+    append(sql, 'mark', plan.sql.slice(cut).replace('?', n));
+    document.getElementById('limit-note').textContent = n > rows.length
+      ? 'There is no seventh match. Both plans read all 100 tracks to find out.'
+      : sorted ? 'A title near the end can still come first alphabetically. The sort needs all 100 tracks.'
+      : 'This scan stops at track ' + read + '. Only an outer ORDER BY guarantees the result order.';
+  };
+  controls.addEventListener('change', display);
+  display();
+}
+
 async function report() {
-  const [requests, {pin, suites}, rows, apps, example, artists] = await Promise.all(
-    [read('catalogue'), read('queries'), read('rows'), read('workloads'), read('unsold'), read('artists')]);
+  const [requests, {pin, suites}, rows, apps, example, artists, limits] = await Promise.all(
+    [read('catalogue'), read('queries'), read('rows'), read('workloads'), read('unsold'), read('artists'), read('limits')]);
   showPlans(example);
   showArtists(artists);
+  showLimits(limits);
   application('catalogue', 'songs', requests, rows);
   application('issues', 'tickets', apps.issues);
   application('airports', 'flights', apps.airports);

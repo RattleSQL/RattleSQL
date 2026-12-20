@@ -15,9 +15,9 @@ The CLI, C library, Python and Node remain read-only. Keep the M8 ABI under test
 The pathless [writer](writer/README.md) and [SQL recovery demo](docs/transactions.md#one-query-two-answers)
 share a parser. Only disposable tests can persist a transaction.
 
-**Next action.** Show how LIMIT stops a CTE scan in `site/coverage.html` and `tools/catalogue.py`.
-Use measured work and rows for each limit with and without sorting. Keep the application score separate.
-Run `make catalogue` and `python3 tools/webcheck.py`, then check the published site with `--live`.
+**Next action.** Support VALUES as a small typed source in `src/sql.rt`, `src/lib.rt` and `src/derived.rt`.
+Use Turso's select-values-column-name, then test both layouts of its final floating-point comments.
+Keep a single statement, zero data page visits and bound inputs. Run `make verify bindings-test dialect`.
 
 Run `make test matrix dialect` for reads. [The 358 reads](docs/dialect.md) compare one closed
 snapshot with SQLite. For new matches run `make dialect-record` and review the named changes.
@@ -167,6 +167,7 @@ languages and the acceptance details are working proposals.
   - [Composer credits](docs/dialect.md#missing-composer-credits) group text equality into NULL, false and true.
   - [Join a subquery](docs/dialect.md#joining-the-largest-albums) on either side. Check 18 Turso cases.
   - [Chained results](docs/dialect.md#two-ctes) pass all 46 subquery cases. Preserve early stops.
+    [LIMIT demo](https://rattlesql.dev/coverage.html#limit) checks 14 runs in `make catalogue`.
   - [JSON track lists](docs/dialect.md#json-track-lists) use two index pages for ten IDs, four with titles.
   - [CASE filters](docs/dialect.md#case-filters) match both Turso variants and 330 generated cases.
   - Extend scalar expressions, derived tables and join conditions. Compare NULL semantics and query plans.

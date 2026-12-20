@@ -25,7 +25,28 @@
     th, td { padding: .48rem .45rem; border-bottom: 1px solid var(--line); text-align: left; overflow-wrap: anywhere; }
     th { color: var(--orange); font: 500 .78rem var(--mono); }
     td:first-child { font-variant-numeric: tabular-nums; }
-    #tracks-never-sold { margin-top: 2rem; }
+    #limit { margin-top: 2rem; }
+    #limit summary { color: var(--cream); font-size: 1.2rem; }
+    #limit .plans { align-items: start; margin: 1.2rem 0 .5rem; }
+    #limit .controls { display: flex; flex-wrap: wrap; gap: .65rem 1.2rem; align-items: center; }
+    #limit fieldset { padding: .22rem; border-radius: .7rem; min-width: 0; }
+    #limit fieldset label { padding: .55rem .9rem; }
+    #limit .amount label { text-align: center; width: clamp(2rem, 5vw, 2.6rem); padding-inline: 0; }
+    #limit .amount::before { content: "LIMIT"; color: var(--orange); font: .86rem var(--mono); margin: 0 .55rem; }
+    #limit fieldset input:focus-visible + label { outline: 2px solid var(--orange); outline-offset: 1px; }
+    #limit-work { font-size: 1.5rem; line-height: 1.25; }
+    #limit-grid { display: grid; grid-template-columns: repeat(20, 1fr); gap: 3px; margin: .9rem 0; }
+    #limit-grid i { aspect-ratio: 1; border-radius: 3px; border: 1px solid var(--line); }
+    #limit-grid i.read { border: 0; background: #a2adc8; }
+    #limit-grid i.returned { border-radius: 50%; background: var(--orange); }
+    #limit-rows { margin: 0; padding: 0; list-style: none; font: .87rem/1.55 var(--mono); }
+    #limit-rows li { display: flex; gap: .85rem; }
+    #limit-rows b { min-width: 2ch; text-align: right; }
+    #limit-note { max-width: 74ch; }
+    @media (min-width: 761px) and (max-width: 915px), (max-width: 380px) {
+      #limit-work { font-size: 1.27rem; }
+      #limit .amount::before { font-size: .72rem; margin: 0 .22rem; }
+    }
     #self-titled { border-bottom: 1px solid var(--line); }
     #self-titled .plans { margin: 1rem 0; }
     #self-titled fieldset { display: inline-block; padding: .25rem; border-radius: .7rem; }
@@ -35,7 +56,7 @@
     #artists i { border-radius: 50%; aspect-ratio: 1; background: #abb4d5; }
     #artists i.hit { background: var(--orange); border-radius: 1px; }
     #artists.filtered i:not(.hit) { background: transparent; border: 1px solid var(--line); }
-    #artist-sql mark { font-weight: bold; color: var(--orange); }
+    #limit-sql mark, #artist-sql mark { font-weight: bold; color: var(--orange); }
     #tracks-never-sold summary, #self-titled summary { color: var(--cream); font-size: 1.2rem; }
     .plans { display: grid; gap: 1.2rem; grid-template-columns: 2fr 3fr; align-items: center; }
     .plans fieldset { min-width: 0; border: 0; padding: 0; }
@@ -61,6 +82,29 @@
     <p class="lead">A match means SQLite and RattleSQL returned the same rows, types and duplicates.
       A refusal returns an error before the first row. A wrong answer fails the check.
       The three applications run through the CLI, Python and Node.js.</p>
+    <details id="limit">
+      <summary>When can LIMIT stop a scan early?</summary>
+      <p>Six of the first 100 tracks in Chinook start with B. Choose how many to return, then sort by title.</p>
+      <div class="controls">
+        <fieldset>
+          <legend>Result order</legend>
+          <input id="scan-order" type="radio" name="sequence" checked><label for="scan-order">Scan order</label>
+          <input id="title-order" type="radio" name="sequence"><label for="title-order">A–Z</label>
+        </fieldset>
+        <fieldset class="amount"><legend>Limit results</legend></fieldset>
+      </div>
+      <div class="plans">
+        <div>
+          <output id="limit-work" aria-live="polite"></output>
+          <div id="limit-grid" aria-hidden="true"></div>
+          <ol id="limit-rows" aria-label="Returned track IDs and titles"></ol>
+        </div>
+        <pre id="limit-sql"></pre>
+      </div>
+      <p id="limit-note"></p>
+      <p>Filled squares show tracks read in ID order. Orange dots mark the results.
+        <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/dialect.md#two-ctes">Measurements</a></p>
+    </details>
     <details id="tracks-never-sold">
       <summary>How many pages does it take to count unsold tracks?</summary>
       <p>Chinook has <b id="unsold"></b> tracks without an invoice line. Select a plan to see its SQL and

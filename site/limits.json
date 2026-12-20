@@ -1,0 +1,120 @@
+[
+  {
+    "sql": "WITH sample AS (\n  SELECT TrackId, Name FROM Track\n  ORDER BY TrackId LIMIT 100\n), titles AS (\n  SELECT TrackId, upper(Name) AS title\n  FROM sample WHERE Name LIKE 'B%'\n)\nSELECT TrackId, title FROM titles\nLIMIT ?",
+    "rows": [
+      [
+        2,
+        "BALLS TO THE WALL"
+      ],
+      [
+        12,
+        "BREAKING THE RULES"
+      ],
+      [
+        18,
+        "BAD BOY BOOGIE"
+      ],
+      [
+        31,
+        "BLIND MAN"
+      ],
+      [
+        54,
+        "BLEED THE FREAK"
+      ],
+      [
+        95,
+        "BRING'EM BACK ALIVE"
+      ]
+    ],
+    "work": [
+      [
+        2,
+        2
+      ],
+      [
+        12,
+        2
+      ],
+      [
+        18,
+        2
+      ],
+      [
+        31,
+        2
+      ],
+      [
+        54,
+        2
+      ],
+      [
+        95,
+        3
+      ],
+      [
+        100,
+        3
+      ]
+    ]
+  },
+  {
+    "sql": "WITH sample AS (\n  SELECT TrackId, Name FROM Track\n  ORDER BY TrackId LIMIT 100\n), titles AS (\n  SELECT TrackId, upper(Name) AS title\n  FROM sample WHERE Name LIKE 'B%'\n)\nSELECT TrackId, title FROM titles\nORDER BY title, TrackId\nLIMIT ?",
+    "rows": [
+      [
+        18,
+        "BAD BOY BOOGIE"
+      ],
+      [
+        2,
+        "BALLS TO THE WALL"
+      ],
+      [
+        54,
+        "BLEED THE FREAK"
+      ],
+      [
+        31,
+        "BLIND MAN"
+      ],
+      [
+        12,
+        "BREAKING THE RULES"
+      ],
+      [
+        95,
+        "BRING'EM BACK ALIVE"
+      ]
+    ],
+    "work": [
+      [
+        100,
+        3
+      ],
+      [
+        100,
+        3
+      ],
+      [
+        100,
+        3
+      ],
+      [
+        100,
+        3
+      ],
+      [
+        100,
+        3
+      ],
+      [
+        100,
+        3
+      ],
+      [
+        100,
+        3
+      ]
+    ]
+  }
+]

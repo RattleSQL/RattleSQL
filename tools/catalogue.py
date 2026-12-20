@@ -135,13 +135,40 @@ JSON_TRACKS = [
 ]
 
 
+# Each run checks the prefix exposed by the interactive LIMIT control.
+# Keep the full answers once per ordering, separately from the work at each stop.
+LIMIT_SQL = """WITH sample AS (
+  SELECT TrackId, Name FROM Track
+  ORDER BY TrackId LIMIT 100
+), titles AS (
+  SELECT TrackId, upper(Name) AS title
+  FROM sample WHERE Name LIKE 'B%'
+)
+SELECT TrackId, title FROM titles
+{}LIMIT ?"""
+
+
+def limits(run, db):
+    ids = [i for i, in db.execute("SELECT TrackId FROM Track ORDER BY TrackId LIMIT 100")]
+    if ids != list(range(1, 101)):
+        raise ValueError("the track grid needs consecutive IDs")
+    plans = []
+    for order in ("", "ORDER BY title, TrackId\n"):
+        sql = LIMIT_SQL.format(order)
+        work = []
+        full = list(map(list, db.execute(sql, [7])))
+        if len(full) != 6:
+            raise ValueError("expected six B titles in the first 100 tracks")
+        for limit in range(1, 8):
+            answer, cost = run(sql, [limit])
+            if not answer or answer["rows"] != full[:limit] or cost["rows"] != min(limit, len(full)):
+                raise ValueError(f"track list changed at LIMIT {limit}")
+            work.append([cost["decoded"], cost["pages"]])
+        plans.append({"sql": sql, "rows": full, "work": work})
+    return plans
+
+
 NESTED = [
-    ("first B titles", "WITH sample AS (SELECT TrackId,Name FROM Track ORDER BY TrackId LIMIT ?), "
-     "titles AS (SELECT TrackId,upper(Name) AS title FROM sample WHERE Name LIKE ?) "
-     "SELECT TrackId,title FROM titles LIMIT ?", [100, "B%", 4], (4, 2, 31)),
-    ("alphabetical B titles", "WITH sample AS (SELECT TrackId,Name FROM Track ORDER BY TrackId LIMIT ?), "
-     "titles AS (SELECT TrackId,upper(Name) AS title FROM sample WHERE Name LIKE ?) "
-     "SELECT TrackId,title FROM titles ORDER BY title,TrackId LIMIT ?", [100, "B%", 4], (4, 3, 100)),
     ("common sizes", "WITH albums AS (SELECT AlbumId,count(*) AS tracks FROM Track GROUP BY AlbumId), "
      "sizes AS (SELECT tracks,count(*) AS albums FROM albums GROUP BY tracks) "
      "SELECT tracks,albums FROM sizes WHERE albums>=? ORDER BY albums DESC,tracks", [25], (5, 58, 3503)),
@@ -349,6 +376,10 @@ def run(app, env):
             print(f"outer join · {clause} · {artists} artists · 11 albums · {cost}", flush=True)
         if {"plans": plans, "hits": dots} != json.loads((ROOT / "site/artists.json").read_text()):
             raise ValueError("review the self-titled albums in site/artists.json")
+        plans = limits(lambda sql, params: measure(app, env, node, db, path, image, sql, params), db)
+        if plans != json.loads((ROOT / "site/limits.json").read_text()):
+            raise ValueError("review the track IDs and work per LIMIT in site/limits.json")
+        print("14 LIMIT runs · scan and title order · rows and page visits match the demo", flush=True)
         for group, queries in (("columns", COLUMN_FILTERS), ("derived", DERIVED),
                                ("arithmetic", AGGREGATES), ("aliases", ALIASES), ("length", LENGTHS),
                                ("wrapped", WRAPPED), ("comparisons", COMPARISONS),

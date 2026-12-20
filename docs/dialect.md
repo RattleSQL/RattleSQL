@@ -253,6 +253,10 @@ in second place. Grouping still needs the entire input.
 
 ### Two CTEs
 
+[Try](https://rattlesql.dev/coverage.html#limit) changing LIMIT or sorting the results.
+The grid shows the first 100 tracks in ID order. Each setting replays a
+[measured query](../site/limits.json) with the schema visits excluded.
+
 The [two-step search](cli.md#reading-a-query-result-on-main) returns IDs 2,
 12, 18 and 31 after decoding 31 tracks on two data pages. Sorting the same
 titles alphabetically reads all 100 tracks on three pages. “Bleed the Freak”
@@ -260,7 +264,9 @@ at ID 54 takes the place of “Breaking the Rules”.
 
 A second pair of CTEs counts tracks per album and then albums per size.
 Five sizes occur at least 25 times. This takes 58 data page visits and
-3,503 records. The CLI and both drivers check all three [queries](../tools/catalogue.py).
+3,503 records. The CLI and both drivers [check](../tools/catalogue.py) the album
+counts and all 14 combinations of order and limit. Without an outer ORDER BY,
+the displayed IDs describe this scan plan. SQLite can choose another order.
 
 ### CASE filters
 

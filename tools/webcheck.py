@@ -210,6 +210,28 @@ def coverage(page, url):
     links = page.locator("#suites details[open] li a").evaluate_all("(a) => a.map(n => n.hash)")
     assert links == [f"#L{line}" for line in suites["select"]["matches"].values()]
     fits(page)
+    limits = json.loads((SITE / "limits.json").read_text())
+    visit(page, url + "coverage.html#limit", "#limit[open] #limit-sql mark")
+    assert page.locator("#limit-4").is_checked()
+    assert page.locator("#limit-grid i").count() == 100
+    for plan in limits:
+        # Native radio groups use the arrow keys to move one option.
+        for limit, (decoded, pages) in enumerate(plan["work"], start=1):
+            if limit == 1:
+                press(page, "#limit-1", "Space")
+            else:
+                press(page, "#limit .amount :checked", "ArrowRight")
+            assert page.locator(f"#limit-{limit}").is_checked()
+            assert page.inner_text("#limit-sql") == plan["sql"].replace("?", str(limit))
+            assert page.inner_text("#limit-work") == f"{decoded} tracks read · {pages} pages"
+            rows = plan["rows"][:limit]
+            assert page.locator("#limit-rows li").all_text_contents() == [str(i)+s for i, s in rows]
+            assert page.locator("#limit-grid .read").count() == decoded
+            hits = page.locator("#limit-grid .returned.read").evaluate_all(
+                "(xs) => xs.map(x => Array.from(x.parentNode.children).indexOf(x)+1)")
+            assert hits == sorted(i for i, _ in rows)
+            fits(page)
+        press(page, "#limit input[name=sequence]:checked", "ArrowRight")
     artists = json.loads((SITE / "artists.json").read_text())
     visit(page, url + "coverage.html#self-titled", "#self-titled[open] #artist-sql mark")
     assert page.locator("#artists i").count() == artists["plans"][0]["artists"]
