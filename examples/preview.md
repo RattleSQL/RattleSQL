@@ -47,6 +47,7 @@ ID is `72057594037927936`, beyond JavaScript's safe integer range. The
 Node driver returns it as a bigint. A missing name gives an empty result.
 
 Only use trusted, closed UTF-8 snapshots in rollback journal mode.
+Keep paths stable. Files with multiple hard links are refused.
 These readers have no locking, WAL playback, recovery or writes. The API
 and binary format of the adapters can change. Restart after upgrading.
 

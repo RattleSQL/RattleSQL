@@ -19,7 +19,10 @@ PY
 
 The result is `[(1, 'For Those About To Rock (We Salute You)', 0.99)]`.
 Use a [closed, trusted snapshot](../docs/cli.md). No locking, WAL playback
-or writes. The Python module loads `bazel-bin/bindings/librattlesql.so`
+or writes. Keep paths stable. Each path reader checks for a journal at
+the supplied name and the resolved symlink target. Files with multiple
+hard links are [refused](../docs/release.md#compatibility-with-main).
+The Python module loads `bazel-bin/bindings/librattlesql.so`
 by default. Set `RATTLESQL_LIB` to an absolute path to use a different build.
 
 ## Offline preview

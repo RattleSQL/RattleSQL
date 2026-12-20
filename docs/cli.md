@@ -41,6 +41,12 @@ sidecars and WAL-mode headers. These guards cannot establish consistency.
 Open the snapshot by its original name. A symlink or a second hard link
 can hide the journal from v0.1.0.
 
+On main, the CLI and drivers check for sidecars at both the supplied name
+and a symlink’s resolved target. They refuse a file with multiple hard
+links because the journal could be beside a different name. Use a fresh
+backup instead of removing links. Keep the directory and file names
+unchanged during the read. Byte images have no path to check.
+
 ## Inspect and query
 
 ```sh

@@ -59,6 +59,7 @@ of the experimental Python wheel and npm package. The two adapters are unproved.
 | DELETE, join, unknown column, negative LIMIT | Rejected | Rejected | Rejected |
 | WAL header, UTF-16 query, truncated file | Rejected | Rejected | Rejected |
 | Visible WAL or rollback journal | Rejected | Rejected | Rejected on paths |
+| Linked name hiding a hot journal | Shows 60 | Rejected | Rejected on paths |
 
 The local run used SQLite 3.53.1, CPython 3.12.14 and Node 24.22.3.
 A match covers the tested rows, order and value types. Both drivers
@@ -71,6 +72,12 @@ keep their original bytes and modification times. SQLite rolls back the
 original and the experimental RattleSQL recovery tool restores a separate
 copy to identical bytes. All four readers then see 70 + 30.
 
-Use the original path with v0.1.0. A symlink or a second hard link can
-hide a journal beside the original name. An in-memory image never carries
-a sidecar check. Only supply a snapshot that is already consistent.
+**Use the original path with v0.1.0.** Opening a symlink or a second
+hard link can hide the journal. The same test reproduces the incorrect
+30 + 30 through both links in the published executable.
+
+On main, [the reader](../src/pager.rt) checks the supplied name and the
+resolved target, matching the [SQLite symlink case](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/upstream/symlink.test#L98-L125).
+After recovery the symlink returns 70 + 30. Files with multiple hard links
+are refused even when clean. An in-memory image never carries a sidecar
+check. Only supply a snapshot that is already consistent.

@@ -29,6 +29,7 @@ fn run() -> Check<()> {
     if args.len() == 2 && (args[1] == "--help" || args[1] == "-h") {
         return output::send(String::from("RattleSQL • experimental read-only SQLite reader
 Use a trusted, closed, UTF-8 snapshot in rollback journal mode.
+Keep the path stable. Files with multiple hard links are refused.
 
   rattlesql --version               Show the CLI version
   rattlesql --varint HEX [OFFSET]   Decode one unsigned varint and report the next offset

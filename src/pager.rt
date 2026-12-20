@@ -1,7 +1,8 @@
 // Single-threaded reader for immutable, closed snapshots only. Read the
 // 100-byte file header once. A visit reads a page or its four-byte overflow link.
-use std::fs::File;
-use std::io::{Read, Seek, SeekFrom};
+use std::fs::{File, OpenOptions};
+use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+use std::io::{ErrorKind, Read, Seek, SeekFrom};
 use crate::{Check, format};
 
 enum Source {
@@ -14,19 +15,41 @@ pub struct Snapshot {
     pub header: format::Header,
 }
 
+// Check the directory entry itself, including a dangling sidecar link.
+fn sidecars(path: &str) -> Check<()> {
+    for suffix in ["-journal", "-wal"] {
+        let sidecar = format!("{}{}", path, suffix);
+        match std::fs::symlink_metadata(sidecar.as_str()) {
+            Ok(_) => return Err("journal or WAL present. Use a closed, standalone snapshot"),
+            Err(error) if error.kind() == ErrorKind::NotFound => {},
+            Err(_) => return Err("cannot check for SQLite sidecars"),
+        }
+    }
+    Ok(())
+}
+
 impl Snapshot {
     pub fn open(path: &str) -> Check<Self> {
-        // This is a guard against accidental use of a live or unrecovered
-        // database. It cannot establish a consistent snapshot or replace locks.
-        for suffix in ["-journal", "-wal"] {
-            let sidecar = format!("{}{}", path, suffix);
-            if std::fs::exists(sidecar.as_str()).map_err(|_| "cannot check for SQLite sidecars")? {
-                return Err("journal or WAL present. Use a closed, standalone snapshot");
-            }
+        // SQLite journals beside the target. Check the supplied name too.
+        // These checks still require a closed snapshot and stable paths.
+        sidecars(path)?;
+        if std::fs::symlink_metadata(path).map_err(|_| "cannot open database")?.is_symlink() {
+            let resolved = std::fs::canonicalize(path).map_err(|_| "cannot resolve database link")?;
+            let target = resolved.as_path().as_os_str().to_str().ok_or("need a UTF-8 target path")?;
+            sidecars(target)?;
+            return Self::open_regular(target);
         }
-        let mut file = File::open(path).map_err(|_| "cannot open database")?;
+        Self::open_regular(path)
+    }
+
+    fn open_regular(path: &str) -> Check<Self> {
+        // O_NOFOLLOW rejects an unresolved final link. O_NONBLOCK avoids
+        // waiting on a FIFO before the regular-file check on Linux.
+        let mut file = OpenOptions::new().read(true).custom_flags(0o400000 | 0o4000)
+            .open(path).map_err(|_| "cannot open database")?;
         let meta = file.metadata().map_err(|_| "cannot stat database")?;
         if !meta.is_file() { return Err("expected a regular file"); }
+        if meta.nlink() != 1 { return Err("expected a database with a single hard link"); }
         let mut buf = [0u8; 100];
         file.read_exact(&mut buf).map_err(|_| "short database header")?;
         let header = format::header(&buf, meta.len() as usize)?;

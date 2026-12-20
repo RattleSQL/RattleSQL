@@ -38,10 +38,14 @@ def reject_cli(binary, path, args, reason):
 def refusals(app, driver, node):
     import crash
 
-    def check(path, sql, reason, code="RSQL_OPEN", *, sidecar=False):
+    def check(path, sql, reason, code="RSQL_OPEN", *, sidecar=False, alias=False):
         before = {p: corpus.fingerprint(p) for p in path.parent.glob(path.name + "*")}
-        for binary in (app / "released", BINARY):
-            reject_cli(binary, path, [sql], reason)
+        if alias:
+            # v0.1.0 looks only beside the supplied name. Preserve this negative control.
+            corpus.compare(path, [sql], [("Titan", 30), ("Europa", 30)], binary=app / "released")
+        else:
+            reject_cli(app / "released", path, [sql], reason)
+        reject_cli(BINARY, path, [sql], reason)
         sources = [(driver.visit, driver.query, path)]
         if not sidecar:
             sources.append((driver.visit_image, driver.query_image, path.read_bytes()))
@@ -87,7 +91,15 @@ def refusals(app, driver, node):
     path = folder / "transfer.db"
     crash.stop_at(folder, "debit")
     check(path, crash.SQL, "journal or WAL", sidecar=True)
+    shortcut = folder / "shortcut.db"
+    shortcut.symlink_to(path.name)
+    check(shortcut, crash.SQL, "journal or WAL", sidecar=True, alias=True)
+    other = folder / "other.db"
+    other.hardlink_to(path)
+    check(other, crash.SQL, "hard link", sidecar=True, alias=True)
+    other.unlink()
     print("Four SQL refusals, three unusable snapshots and two path-only guards passed", flush=True)
+    print("Symlink and hard link: v0.1.0 shows 30 + 30. Main and both drivers refused.", flush=True)
 
     # Preserve the original for SQLite. Only the disposable control loses its sidecar.
     partial = folder / "control.db"
@@ -102,6 +114,10 @@ def refusals(app, driver, node):
         for visit, source in ((driver.visit, path), (driver.visit_image, path.read_bytes())):
             corpus.compare_native(visit, source, crash.SQL, db.execute(crash.SQL))
         node(path, crash.SQL, db)
+        # Clean single-link snapshots remain accessible through the symlink.
+        corpus.compare(shortcut, [crash.SQL], db.execute(crash.SQL))
+        corpus.compare_native(driver.visit, shortcut, crash.SQL, db.execute(crash.SQL))
+        node(shortcut, crash.SQL, db)
     print("File alone: 30 + 30. After independent recoveries all four readers saw 70 + 30.", flush=True)
 
 

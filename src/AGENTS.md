@@ -21,7 +21,9 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   BINARY collation. Check index collation too. Reuse each spilled probe across both boundaries and
   output without weakening the repeated-page guard. Run `make bindings-test bindings-indexes`.
 - Read only trusted, closed UTF-8 rollback-mode snapshots. Sidecar checks cannot replace locking.
-  Preserve read-only opens and test rejection before adding file modes. Never edit the input to make it readable.
+  Keep read-only opens. Check both the supplied path and resolved symlink target before reading.
+  A second hard link can hide a journal, so reject multiple links. Preserve the hot-journal tests in
+  `make compatibility`. Never edit the input to make it readable.
 - `Database::from_image` owns complete bytes. The caller must obtain a consistent snapshot. In the
   transaction harness, never open another handle by path while holding a lock. Exercise both sources
   with `make test matrix crash-test` and keep the same header parser and page bounds.

@@ -48,9 +48,12 @@ independent reads with synchronized callbacks. No shared cursors or live writers
 Use `make compatibility` for the [release comparison](docs/release.md#compatibility-with-main).
 It verifies the v0.1.0 archive before running both CLIs and installed drivers on identical inputs.
 
-**Next action.** Guard linked database paths in `src/pager.rt`. After the debit, a second name can hide
-the original journal and expose just 60 credits. Check the actual crash in `tools/compatibility.py`,
-add a smaller case to `tests/test_header.py`, then run `make verify compatibility`.
+Main checks both ends of a symlink and refuses files with multiple hard links. Keep the linked-path
+negative control in `tools/compatibility.py`. A second name hides a hot journal from v0.1.0.
+
+**Next action.** Test [snapshot preparation](docs/cli.md#make-a-snapshot) on a disposable database
+with committed transactions still in its WAL. Show both CLIs and the installed drivers agree on the
+closed backup. Keep WAL access in SQLite. Check the source data and run `make compatibility`.
 
 ## Start from zero
 

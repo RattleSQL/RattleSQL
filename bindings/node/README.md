@@ -2,7 +2,8 @@
 
 The experimental package reads trusted, closed UTF-8 snapshots in rollback
 journal mode. It uses the Rattle reader in process. It cannot write, recover
-a journal, read a WAL or lock a live database.
+a journal, read a WAL or lock a live database. Keep paths stable.
+Files with multiple hard links are refused.
 
 On Linux x86-64 with glibc 2.34+ and AVX2, run `make bindings-node`
 in the RattleSQL checkout. Use Node 22+ with npm, Python 3.10+ and a C

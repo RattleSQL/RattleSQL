@@ -50,6 +50,7 @@ See [lookup.c](lookup.c) and the [header](rattlesql.h).
 a SELECT statement, typed parameters and callbacks. Only use trusted,
 closed UTF-8 snapshots in rollback journal mode. The reader does not
 lock the file, replay journals or inspect sidecars for byte images.
+Keep paths stable. Files with multiple hard links are refused.
 
 Keep inputs valid and unchanged throughout the call. Copy any result
 bytes you need before the callback returns. A nonzero callback result
