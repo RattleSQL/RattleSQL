@@ -551,7 +551,7 @@ class JoinTests(DatabaseCase):
                     "SELECT id FROM (SELECT id FROM a) q ORDER BY a.id",
                     "SELECT id FROM (SELECT id FROM a) q ORDER BY q.missing",
                     "SELECT id FROM (SELECT id FROM a) q ORDER BY title",
-                    "SELECT id FROM (SELECT id FROM a) q ORDER BY id NULLS LAST",
+                    "SELECT id FROM (SELECT id FROM a) q ORDER BY id NULLS FIRST LAST",
                     "SELECT * FROM (SELECT id FROM a) ORDER BY " + "id,"*8 + "1",
                     "SELECT count(*) FROM (SELECT id FROM a) ORDER BY 1",
                     "SELECT q.id FROM (SELECT id FROM a)",

@@ -17,7 +17,7 @@ pub struct Outer {
     pub take: usize,
     // Hidden sort inputs follow visible outputs. DISTINCT sees only the latter.
     slots: Vec<usize>,
-    keys: Vec<(usize, bool)>,
+    keys: Vec<(usize, crate::sort::Direction)>,
     unique: Vec<usize>,
     calculations: Vec<(usize, Calculation)>,
 }
@@ -43,7 +43,6 @@ impl Outer {
     // always means the original field, even when its name was reused.
     fn order_key(&mut self, t: &mut Tokens<'_>, source: &Option<String>, names: &[String]) -> Check<usize> {
         if let Some(i) = sql::ordinal(t, self.names.len())? { return Ok(i); }
-        if t.eat("null") { return Err("expected an outer ordering column"); }
         let mut name = t.name()?;
         if t.eat(".") {
             let Some(alias) = source else { return Err("unknown subquery qualifier"); };
@@ -68,12 +67,10 @@ impl Outer {
         }
         if t.eat("order") {
             t.expect("by")?;
-            loop {
-                if self.keys.len() == 8 { return Err("at most eight ordering terms"); }
+            let mut terms = 0;
+            while sql::order_term(t, &mut terms)? {
                 let i = self.order_key(t, source, names)?;
-                let desc = t.eat("desc");
-                if !desc { t.eat("asc"); }
-                self.keys.push((i, desc));
+                self.keys.push((i, sql::direction(t)?));
                 if !t.eat(",") { break; }
             }
         }

@@ -4,10 +4,10 @@
 The [corpus](corpus.md) exercises seven supported patterns on 13 tables. Here the SQL varies
 and the data stays fixed. Neither test estimates how many applications will run.
 
-On the [development branch](https://rattlesql.dev/coverage.html) 326 of 358 statements
-match SQLite 3.53.1. Of those, 323 match in order and three return the same rows in
-a different order. The other 32 are refused. The sample includes constant expressions.
-The reader matches 52 of 52 SELECT cases, 102 of 103 WHERE cases, 33 of 47 joins and 46 of 46 subqueries.
+On the [development branch](https://rattlesql.dev/coverage.html) 327 of 358 statements
+match SQLite 3.53.1. Of those, 324 match in order and three return the same rows in
+a different order. The other 31 are refused. The sample includes constant expressions.
+The reader matches 52 of 52 SELECT cases, 102 of 103 WHERE cases, 34 of 47 joins and 46 of 46 subqueries.
 A separate [test](../tests/test_constants.py) compares 3,600 nested expressions, including
 both forms of CASE, COALESCE and IFNULL. It checks the type as well as the value of each result.
 [GLOB tests](../tests/test_sql.py) compare 900 generated patterns on 220 values against SQLite,
@@ -284,6 +284,18 @@ The first plan looks up each distinct integer once, including the miss.
 The second uses an equivalent condition that prevents the rowid shortcut.
 The [check](../tools/catalogue.py) compares both with SQLite through the
 CLI, Python and installed Node. Page visits include repeated root visits.
+
+### Sorting missing credits
+
+Sorting Chinook tracks by `Composer NULLS LAST, TrackId` returns tracks
+2107, 2108 and 2109 first. With `Composer DESC NULLS FIRST, TrackId` the
+first three IDs are 63, 64 and 65. A third [query](../tools/catalogue.py)
+orders albums by their first alphabetic composer credit and puts albums
+with no credits last. Album 174 comes first.
+
+Each query visits 58 data pages and decodes 3,503 tracks. The CLI and both
+drivers check the same three requests against SQLite. The [ordering tests](../tests/test_sql.py)
+also cover a column named `"null"`, aggregate inputs and two physical table layouts.
 
 ### CASE filters
 

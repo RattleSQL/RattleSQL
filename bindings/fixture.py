@@ -335,6 +335,20 @@ def parameter_cases(path):
              "ORDER BY w.column1", [4, 5, 50]),
             ("SELECT count(*) FROM (VALUES (?),(?)) w LEFT JOIN sample s ON s.id=w.column1 "
              "WHERE s.id IS NULL", [1, 50]),
+            ("SELECT id,raw FROM sample ORDER BY raw NULLS LAST,id LIMIT ?", [18]),
+            ("SELECT id,label FROM names ORDER BY label DESC NULLS FIRST,id LIMIT ?", [4]),
+            ("SELECT id FROM names ORDER BY NULL,id DESC LIMIT ?", [4]),
+            ("SELECT DISTINCT raw FROM sample WHERE id>=? ORDER BY raw NULLS LAST", [0]),
+            ("SELECT id FROM (SELECT id,raw FROM sample WHERE id<?) ORDER BY raw NULLS LAST,id", [16]),
+            # SQLite can flatten an unordered inner LIMIT into the outer sort.
+            # Contrast a fixed input window with a limit on the sorted output.
+            ("WITH q AS (SELECT id,label FROM names ORDER BY id LIMIT ?) SELECT * FROM q "
+             "ORDER BY NULL,label NULLS LAST,id", [8]),
+            ("WITH q AS (SELECT id,label FROM names) SELECT * FROM q ORDER BY NULL,label NULLS LAST,id LIMIT ?", [8]),
+            ("SELECT label,count(*) FROM names WHERE id>=? GROUP BY label ORDER BY 1 NULLS LAST", [0]),
+            ("SELECT label,count(*) AS n FROM names WHERE id>=? GROUP BY label ORDER BY n,1 DESC NULLS FIRST", [0]),
+            ("SELECT a.id,b.label FROM sample a LEFT JOIN names b USING(id) WHERE a.id<? "
+             "ORDER BY b.label NULLS LAST,a.id", [13]),
             ("SELECT json_group_array(label) FROM names WHERE id>=?", [0]),
             ("SELECT json_group_array(DISTINCT label) FROM names WHERE id>?", [0]),
             ("SELECT json_group_array(json_object('text',label)) FROM names WHERE id<?", [8]),
@@ -361,6 +375,8 @@ def parameter_cases(path):
         ])
         if sqlite3.sqlite_version_info >= (3, 44):
             cases.extend([
+                ("SELECT json_group_array(id ORDER BY label DESC NULLS FIRST,id) FROM names WHERE id>=?", [0]),
+                ("SELECT group_concat(id ORDER BY NULL,raw NULLS LAST,id) FROM sample WHERE id>=?", [0]),
                 ("SELECT json_group_array(label ORDER BY id DESC) FROM names WHERE id>=?", [0]),
                 ("SELECT json_group_object(id,label ORDER BY id DESC) FROM names WHERE id>=?", [0]),
                 ("SELECT concat('total ',count(1),' names'),length(string_agg(label,',' ORDER BY id)) "
@@ -396,6 +412,10 @@ DATA_ERRORS = [
 
 
 REJECTED = [
+    ("SELECT id FROM names WHERE id=? ORDER BY label NULLS", [0]),
+    ("SELECT raw FROM sample WHERE id>=? ORDER BY NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,id", [0]),
+    ("SELECT id FROM sample WHERE id>=? ORDER BY insensitive NULLS LAST", [0]),
+    ("SELECT id FROM (SELECT id FROM sample LIMIT ?) ORDER BY NULL NULLS FIRST DESC", [3]),
     ("VALUES (?), (?,?)", [1, 2, 3]),
     ("VALUES (?), (?)", [1]),
     ("SELECT column2 FROM (VALUES (?))", [3]),

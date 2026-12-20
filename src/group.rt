@@ -1,7 +1,7 @@
 // Group a bounded set of input rows. Equal keys keep their scan order,
 // including the first stored representation of a numeric tie.
 use crate::{Check, Row, Value};
-use crate::sort::{Buffer, Order, compare, BYTES};
+use crate::sort::{Buffer, Direction, Order, compare, BYTES};
 
 #[derive(PartialEq)]
 pub enum TextArg {
@@ -25,7 +25,7 @@ pub enum Kind {
     Sum(bool),
     Avg(bool),
     Total(bool),
-    List(bool, Format, Vec<(usize, bool)>), // DISTINCT, output format, input order
+    List(bool, Format, Vec<(usize, Direction)>), // DISTINCT, output format, input order
     Min,
     Max,
 }
@@ -68,14 +68,14 @@ pub fn calculate(fields: &mut [Value], expressions: &[(usize, Transform)], room:
 
 pub struct Groups {
     pub explicit: bool, // GROUP BY a constant still suppresses the empty group
-    pub by: Vec<(usize, bool)>,
+    pub by: Vec<(usize, Direction)>,
     pub computed: Vec<(usize, crate::function::Key)>, // physical source and operation
     pub kinds: Vec<Kind>,
     pub order: Order,
     pub having: Vec<(usize, Option<crate::scalar::Calculation>, crate::filter::Test)>,
 }
 
-fn same(a: &Row, b: &Row, keys: &[(usize, bool)], real: &[bool]) -> bool {
+fn same(a: &Row, b: &Row, keys: &[(usize, Direction)], real: &[bool]) -> bool {
     for &(k, _) in keys {
         if k == real.len() {
             if a.id != b.id { return false; }

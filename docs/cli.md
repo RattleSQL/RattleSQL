@@ -130,7 +130,25 @@ output and breaks ties on the first. A rowid scan,
 a leading primary key or a [secondary index](indexes.md) can stream in order.
 For other orders, [the sorter](../src/sort.rt) collects the matching rows before
 applying OFFSET and LIMIT. It accepts BINARY collation. In ascending order,
-NULLs come first, then numbers, TEXT and BLOBs. Use a unique final key to break ties.
+NULLs come first, then numbers, TEXT and BLOBs. DESC reverses that order.
+Use a unique final key to break ties.
+
+Set NULL placement independently for each term, including inside ordered
+aggregates. For example, list [credited tracks](dialect.md#sorting-missing-credits)
+first while keeping rows with no composer at the end.
+
+```sql
+SELECT TrackId, Composer FROM Track
+ORDER BY Composer NULLS LAST, TrackId LIMIT 3;
+```
+
+When a subquery has a LIMIT, give it its own ORDER BY to choose the input
+rows. SQLite can move an unordered inner LIMIT past the outer sort.
+RattleSQL takes the inner window first, so the sets of rows can differ.
+
+A bare `ORDER BY NULL` ties every row and provides no ordering guarantee.
+It still counts as one of the eight terms. To sort on a column named
+`null`, quote the identifier as `"null"`.
 
 A buffered sort allows 65,536 matching rows, 1,048,576 field slots and 16 MiB of
 retained TEXT and BLOB payload. Exceeding any limit fails before the first data

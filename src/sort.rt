@@ -4,8 +4,16 @@ use crate::record::{Value, Row, position};
 use crate::{Cell, Check};
 use std::cmp::Ordering;
 
+#[derive(Clone, Copy, PartialEq)]
+pub struct Direction {
+    pub desc: bool,
+    pub nulls_last: bool,
+}
+
+pub const ASC: Direction = Direction { desc: false, nulls_last: false };
+
 pub struct Order {
-    pub keys: Vec<(usize, bool)>,
+    pub keys: Vec<(usize, Direction)>,
     pub distinct: bool,
     pub skip: usize,
     pub take: usize,
@@ -73,7 +81,7 @@ impl Buffer {
         Ok(())
     }
 
-    pub fn positions(&self, keys: &[(usize, bool)], real: &[bool], unique: &[usize]) -> Vec<usize> {
+    pub fn positions(&self, keys: &[(usize, Direction)], real: &[bool], unique: &[usize]) -> Vec<usize> {
         let mut order = Vec::new();
         for i in 0..self.rows.len() { order.push(i); }
         if !unique.is_empty() { distinct(&self.rows, &mut order, unique, real); }
@@ -82,19 +90,25 @@ impl Buffer {
     }
 }
 
-fn direction(first: &Row, second: &Row, keys: &[(usize, bool)], real: &[bool]) -> i8 {
-    for &(slot, desc) in keys {
+fn direction(first: &Row, second: &Row, keys: &[(usize, Direction)], real: &[bool]) -> i8 {
+    for &(slot, order) in keys {
+        let mut reverse = order.desc;
         let side = if slot == real.len() {
             cmp(first.id, second.id)
         } else {
-            compare(&first.fields[slot], &second.fields[slot], real[slot])
+            let a = &first.fields[slot];
+            let b = &second.fields[slot];
+            // The storage comparator puts NULL first. Only reverse
+            // that part of the comparison when the term asks for it.
+            if matches!(a, Value::Null) || matches!(b, Value::Null) { reverse = order.nulls_last; }
+            compare(a, b, real[slot])
         };
-        if side != 0 { return if desc { -side } else { side }; }
+        if side != 0 { return if reverse { -side } else { side }; }
     }
     0
 }
 
-pub(crate) fn arrange(rows: &[Row], order: &mut [usize], keys: &[(usize, bool)], real: &[bool]) {
+pub(crate) fn arrange(rows: &[Row], order: &mut [usize], keys: &[(usize, Direction)], real: &[bool]) {
     order.sort_unstable_by(|a, b| {
         let side = direction(&rows[*a], &rows[*b], keys, real);
         if side < 0 { Ordering::Less } else if side > 0 { Ordering::Greater }
@@ -106,7 +120,7 @@ pub(crate) fn arrange(rows: &[Row], order: &mut [usize], keys: &[(usize, bool)],
 // storage classes. Restore input order before a LIMIT or a checked SUM.
 pub fn distinct(rows: &[Row], ids: &mut Vec<usize>, slots: &[usize], real: &[bool]) {
     let mut keys = Vec::new();
-    for &slot in slots { keys.push((slot, false)); }
+    for &slot in slots { keys.push((slot, ASC)); }
     arrange(rows, ids, &keys, real);
     ids.dedup_by(|a, b| direction(&rows[*a], &rows[*b], &keys, real) == 0);
     ids.sort_unstable();

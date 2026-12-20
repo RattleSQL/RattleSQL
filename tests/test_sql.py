@@ -70,11 +70,48 @@ class QueryTests(DatabaseCase):
         self.compare("SELECT * FROM t", "SELECT rowid, id FROM t WHERE id=22")
         self.cli("SELECT id FROM t WHERE rowid=22", error=True)
 
+    def test_null_order(self):
+        rows = [(v, i, 8-i, None if i%3 == 0 else i%3)
+                for i, v in enumerate([None, 1, 2.5, "x", b"a", None, 1, "x", None])]
+        for suffix in ("", " WITHOUT ROWID"):
+            self.create('CREATE TABLE t(v, id INTEGER PRIMARY KEY, "null" INTEGER, g INTEGER)' + suffix, 512, rows)
+            self.compare('SELECT id FROM t ORDER BY NULL,id', 'SELECT id FROM t ORDER BY "null",id',
+                         'SELECT id FROM t ORDER BY NULL DESC, "null" DESC',
+                         'SELECT id FROM t ORDER BY NULL NULLS LAST,id DESC',
+                         'SELECT v,count(*) FROM t GROUP BY v ORDER BY NULL,v',
+                         'SELECT id FROM (SELECT * FROM t) ORDER BY NULL,id DESC',
+                         'SELECT v AS "null",id FROM t ORDER BY NULL,id',
+                         'SELECT id FROM t ORDER BY NULL,' + "NULL,"*6 + 'id DESC')
+            for direction in ("", "ASC", "DESC"):
+                for where in ("FIRST", "LAST"):
+                    order = f"{direction} NULLS {where}"
+                    self.compare(f"SELECT id FROM t ORDER BY v {order},id",
+                                 f"SELECT id FROM t ORDER BY g {order},v DESC NULLS FIRST,id LIMIT 5 OFFSET 2",
+                                 f"SELECT DISTINCT v FROM t ORDER BY v {order}",
+                                 f"SELECT g,count(*) FROM t GROUP BY g ORDER BY 1 {order}",
+                                 f"SELECT g,min(id) AS m FROM t GROUP BY g ORDER BY g {order},m",
+                                 f"SELECT id FROM (SELECT * FROM t ORDER BY id LIMIT 7) ORDER BY v {order},id",
+                                 f"SELECT id FROM t ORDER BY id {order} LIMIT 3")
+                    if not suffix:
+                        self.compare(f"SELECT a.id,b.id FROM t a LEFT JOIN t b ON b.id=a.g "
+                                     f"ORDER BY b.id {order},a.id")
+                    if sqlite3.sqlite_version_info >= (3,44):
+                        self.compare(f"SELECT json_group_array(id ORDER BY v {order},id) FROM t",
+                                     f"SELECT group_concat(id ORDER BY NULL,g {order},id) FROM t")
+            for key in ('v NULLS', 'v NULLS OTHER', 'v NULLS FIRST DESC', 'v NULLS LAST NULLS FIRST',
+                        'NULL,', 'NULLS FIRST', 'NULL,'*8 + 'id'):
+                self.cli('SELECT id FROM t ORDER BY ' + key, error=True)
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,k INTEGER); CREATE INDEX i ON t(k);"
+                    "INSERT INTO t VALUES (1,NULL),(2,5),(3,3),(4,3),(5,NULL);")
+        self.compare("SELECT id FROM t INDEXED BY i WHERE k>=1 ORDER BY k NULLS LAST,id",
+                     "SELECT id FROM t INDEXED BY i WHERE k IS NULL ORDER BY id DESC NULLS FIRST",
+                     "SELECT id FROM t ORDER BY k NULLS LAST,id")
+
     def test_reject_unsupported(self):
         self.create("CREATE TABLE t(x); CREATE TABLE u(x DEFAULT 12);")
         original = self.file.read_bytes()
         for sql in ("select 1 from", "delete from t", "select y from t", "select * from u",
-                    "select * from t; drop table t", "select * from t order by x nulls first",
+                    "select * from t; drop table t", "select * from t order by x nulls wrong",
                     "select x from t where x = 7.5", "select * from t where rowid=1.5",
                     "select * from t where rowid=9223372036854775808", "select * from t limit -1"):
             with self.subTest(sql=sql):

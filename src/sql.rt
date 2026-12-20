@@ -4,7 +4,7 @@ use crate::function::{Calculation, Key};
 use crate::filter::{ComparisonOp, Field, MAX_TERMS, Step, Test};
 use crate::record::{Cell, Row, Value};
 use crate::tree::{Access, Bounds};
-use crate::sort::Order;
+use crate::sort::{ASC, Direction, Order};
 use crate::group::{Format, Groups, Kind, TextArg, Transform};
 use crate::schema::{Table, columns};
 use crate::token::Tokens;
@@ -798,13 +798,36 @@ fn plan_filter(bounds: &mut Bounds, table: &Table) -> Check<bool> {
     Ok(false)
 }
 
+// SQLite and Turso default to NULL first for ascending keys and last
+// for descending keys. Explicit placement is independent of direction.
+pub fn direction(t: &mut Tokens<'_>) -> Check<Direction> {
+    let desc = t.eat("desc");
+    if !desc { t.eat("asc"); }
+    let nulls_last = if t.eat("nulls") {
+        if t.eat("first") { false } else { t.expect("last")?; true }
+    } else { desc };
+    Ok(Direction { desc, nulls_last })
+}
+
+// Bare NULL ties every row. Consume its modifiers and count the term
+// before resolving any names, including a quoted column called "null".
+pub fn order_term(t: &mut Tokens<'_>, terms: &mut usize) -> Check<bool> {
+    loop {
+        if *terms == 8 { return Err("at most eight ordering terms"); }
+        *terms += 1;
+        if !t.eat("null") { return Ok(true); }
+        direction(t)?;
+        if !t.eat(",") { return Ok(false); }
+    }
+}
+
 pub struct Item {
     pub kind: Kind,
     pub field: Reference,
     pub label: Option<String>,
     pub expression: String,
     secondary: Option<Reference>,
-    order: Vec<(Reference, bool)>,
+    order: Vec<(Reference, Direction)>,
 }
 
 // Resolve secondary aggregate inputs against the source columns, not
@@ -931,13 +954,10 @@ fn operand_item(t: &mut Tokens<'_>, permit_label: bool) -> Check<Item> {
             if matches!(format, Format::Records(_)) { t.expect(")")?; }
             if t.eat("order") {
                 t.expect("by")?;
-                loop {
-                    if order.len() == 8 { return Err("at most eight aggregate ordering terms"); }
-                    if t.eat("null") { return Err("expected aggregate ordering column"); }
+                let mut terms = 0;
+                while order_term(t, &mut terms)? {
                     let name = reference(t, false)?;
-                    let desc = t.eat("desc");
-                    if !desc { t.eat("asc"); }
-                    order.push((name, desc));
+                    order.push((name, direction(t)?));
                     if !t.eat(",") { break; }
                 }
             }
@@ -1191,7 +1211,7 @@ pub struct Plan {
 // Order and delimiter columns were selected before this decision. Only
 // remap to (key, rowid) when the entire group can use those two fields.
 fn group_index(bounds: &mut Bounds, key: usize, table_root: u32, slots: &mut [usize],
-               kinds: &mut [Kind], by: &mut [(usize, bool)], real: &mut Vec<bool>) -> Check<()> {
+               kinds: &mut [Kind], by: &mut [(usize, Direction)], real: &mut Vec<bool>) -> Check<()> {
     for i in 0..bounds.selected.len() {
         if i != key && bounds.selected[i] {
             bounds.access = Access::Lookup(table_root);
@@ -1222,7 +1242,7 @@ fn group_index(bounds: &mut Bounds, key: usize, table_root: u32, slots: &mut [us
     Ok(())
 }
 
-fn buffered_order(bounds: &mut Bounds, table: &Table, mut keys: Vec<(usize, bool)>,
+fn buffered_order(bounds: &mut Bounds, table: &Table, mut keys: Vec<(usize, Direction)>,
                   streams: bool, distinct: bool) -> Check<Option<Order>> {
     if (!distinct && (keys.is_empty() || streams)) || bounds.count_only { return Ok(None); }
     for (key, _) in &mut keys {
@@ -1838,7 +1858,7 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
             } else {
                 key_slot(&mut t, &table, visible, KeyUse::Group(&slots))?
             };
-            by.push((key, false));
+            by.push((key, ASC));
             if !t.eat(",") { break; }
         }
     }
@@ -1873,8 +1893,8 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
     let mut keys = Vec::new();
     if t.eat("order") {
         t.expect("by")?;
-        loop {
-            if keys.len() >= 8 { return Err(PrepareError::Sql("at most eight ordering terms")); }
+        let mut terms = 0;
+        while order_term(&mut t, &mut terms)? {
             let key = if grouped {
                 if let Some(i) = calculated_order(&mut t, &table, visible, &mut slots, &mut kinds,
                                                   &mut transforms, params, &mut next)? { i }
@@ -1896,9 +1916,7 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
             } else {
                 key_slot(&mut t, &table, visible, if count { KeyUse::CountOrder } else { KeyUse::Order })?
             };
-            let desc = t.eat("desc");
-            if !desc { t.eat("asc"); }
-            keys.push((key, desc));
+            keys.push((key, direction(&mut t)?));
             if !t.eat(",") { break; }
         }
     }
@@ -1917,9 +1935,11 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
     let order = if keys.is_empty() { None } else { Some(keys[0].0) };
     // A secondary scan orders by its key and then rowid. Reversing
     // traversal reverses both. Equality leaves only the tie to order.
+    // Streamed primary keys are non-NULL. A secondary interval either
+    // excludes NULL or selects only NULLs, so explicit placement agrees.
     let index_order = keys.len() < 2 || (keys.len() == 2 && order == bounds.filter
-        && keys[1].0 == cols.len() && (equality || keys[1].1 == keys[0].1));
-    if !keys.is_empty() { bounds.desc = keys[0].1; }
+        && keys[1].0 == cols.len() && (equality || keys[1].1.desc == keys[0].1.desc));
+    if !keys.is_empty() { bounds.desc = keys[0].1.desc; }
     finish(&mut t, params, &mut next, &mut bounds, unshadowed(&table))?;
 
     if bounds.limit == 0 {
@@ -1929,7 +1949,7 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
         if all || outputs > 64 { return Err(PrepareError::Sql("expected up to 64 explicit grouped outputs")); }
         for i in 0..slots.len() {
             let slot = slots[i];
-            if matches!(kinds[i], Kind::Key) && !by.contains(&(slot, false)) {
+            if matches!(kinds[i], Kind::Key) && !by.contains(&(slot, ASC)) {
                 return Err(PrepareError::Sql("non-aggregate column must appear in GROUP BY"));
             }
             if slot < cols.len() {
@@ -2061,7 +2081,7 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
         let lookup = list || (equality && matches!(bounds.test, Test::Span(_, _) | Test::Bytes(_)));
         if eligible && (covered || lookup) {
             if let Some(index) = candidate(schema, &name, &cols[key].name, &hint) {
-                if keys.len() == 2 { bounds.desc = keys[1].1; }
+                if keys.len() == 2 { bounds.desc = keys[1].1.desc; }
                 else if equality && order == Some(key) { bounds.desc = false; }
                 if covered {
                     bounds.access = Access::Covering;

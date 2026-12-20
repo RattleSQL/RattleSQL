@@ -116,6 +116,16 @@ WRAPPED = [
 ]
 
 
+NULL_ORDER = [
+    ("credits first", "SELECT TrackId,Composer FROM Track ORDER BY Composer NULLS LAST,TrackId LIMIT ?",
+     [3], (3, 58, 3503)),
+    ("missing first", "SELECT TrackId,Composer FROM Track ORDER BY Composer DESC NULLS FIRST,TrackId LIMIT ?",
+     [3], (3, 58, 3503)),
+    ("first album credit", "SELECT AlbumId,count(Composer) AS credits,min(Composer) AS first_credit FROM Track "
+     "GROUP BY AlbumId ORDER BY first_credit NULLS LAST,AlbumId LIMIT ?", [3], (3, 58, 3503)),
+]
+
+
 BATCH = ("SELECT w.column1 AS position,w.column2 AS requested,t.Name "
          "FROM (VALUES (1,?),(2,?),(3,?),(4,?)) w LEFT JOIN Track t ON t.TrackId=w.column2")
 BATCHES = [
@@ -392,7 +402,7 @@ def run(app, env):
                                ("arithmetic", AGGREGATES), ("aliases", ALIASES), ("length", LENGTHS),
                                ("wrapped", WRAPPED), ("comparisons", COMPARISONS),
                                ("join results", JOIN_RESULTS), ("nested", NESTED), ("CASE", CASE_FILTERS),
-                               ("batch", BATCHES)):
+                               ("batch", BATCHES), ("NULL order", NULL_ORDER)):
             for name, sql, params, expected in queries:
                 answer, cost = measure(app, env, node, db, path, image, sql, params)
                 if not answer or (cost["rows"], cost["pages"], cost["decoded"]) != expected:

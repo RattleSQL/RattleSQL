@@ -227,7 +227,7 @@ impl Join {
                 // One sorted vector of right positions, with the original
                 // input position breaking ties. Do not copy large keys.
                 let slot = b - self.split;
-                let order = right.positions(&[(slot, false)], &plan.real[self.split..], &[]);
+                let order = right.positions(&[(slot, crate::sort::ASC)], &plan.real[self.split..], &[]);
                 'probe: for row in &left.rows {
                     let key = &row.fields[a];
                     let mut found = false;

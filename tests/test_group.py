@@ -356,7 +356,7 @@ class GroupTests(DatabaseCase):
         self.create("""CREATE TABLE t(id INTEGER PRIMARY KEY,s TEXT,k TEXT COLLATE NOCASE,r REAL);
                        INSERT INTO t VALUES(1,'x','X',2.5);""")
         for expr in ("group_concat(s ORDER BY k)", "group_concat(s ORDER BY 1)", "group_concat(s ORDER BY q.id)",
-                     "group_concat(s ORDER BY id NULLS LAST)", "group_concat(s,r)", "group_concat(s,unknown)",
+                     "group_concat(s ORDER BY id NULLS LAST FIRST)", "group_concat(s,r)", "group_concat(s,unknown)",
                      "group_concat(DISTINCT s,id ORDER BY id)", "group_concat(s ORDER BY " + "id,"*8 + "id)"):
             self.cli("SELECT " + expr + " FROM t", error=True)
 

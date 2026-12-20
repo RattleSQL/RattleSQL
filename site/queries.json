@@ -243,6 +243,7 @@
         "left-join-multiple-cond-and": 231,
         "left-join-multiple-cond-or": 239,
         "left-join-no-join-conditions-but-multiple-where": 247,
+        "left-join-order-by-qualified": 255,
         "left-join-order-by-qualified-nullable-sorting-col": 263,
         "left-join-constant-condition-true-2": 270,
         "left-join-constant-condition-false-2": 281,

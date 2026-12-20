@@ -17,6 +17,8 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   Bind SELECT outputs before exposing their labels to filters. For WHERE, GROUP BY and HAVING, source
   names win and an ambiguous source stays ambiguous. ORDER BY prefers the first matching output.
   Check both rules with duplicate labels and hidden rowids in `tests/test_predicates.py`.
+  Parse NULL placement separately from ASC or DESC. Count bare NULL toward the term limit and skip
+  it before name resolution. For streamed sorts, show why the key excludes NULL or selects only NULLs.
   Keep the original COUNT expression spelling. Use [column tests](../bindings/test_columns.py)
   and `make bindings-corpus` to compare names even when a statement emits no rows.
 - A [derived source](derived.rt) exposes the written name of an explicit column, including a rowid synonym.
@@ -28,6 +30,8 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   rules to the next layer. Keep the streaming stop test and the grouped OFFSET case in `test_join.py`.
   Copy borrowed cells only after charging the outer buffer. Sort inner outputs as delivered, with REAL
   affinity already applied. Keep hidden ordering fields outside metadata, DISTINCT and ordinal lookup.
+  Give each limited inner query a deterministic order in differential tests. SQLite can flatten
+  a bare LIMIT into an outer sort and choose another valid subset. Test both LIMIT positions.
   Compare a streaming scan and a sorted window over the same 100 tracks in `make catalogue`.
   Resolve outer grouping against the inner result only. No implicit rowid or second application
   of REAL affinity. Keep unreferenced fields out of the retained payload and count every field slot.
