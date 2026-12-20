@@ -9,3 +9,6 @@ Keep the workflows independent. Never grant deployment permissions to reader cod
   Preserve that distinction when interpreting green runs or updating [contributor guidance](../../CONTRIBUTING.md).
 - After a workflow change, exercise its commands locally and inspect the run for the pushed revision.
   If a check moves between automatic and manual runs, update the documented verification path.
+- [Release staging](stage.yml) runs only on manual dispatch from main. Require an ancestor of the event
+  commit, rerun checks and attach only to an empty draft for that exact revision. Scope GH_TOKEN to the
+  upload step. Keep publication separate so a maintainer can compare the downloaded archive first.

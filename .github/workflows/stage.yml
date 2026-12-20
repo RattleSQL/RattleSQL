@@ -1,0 +1,53 @@
+name: Stage release
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Draft tag (vMAJOR.MINOR.PATCH)
+        type: string
+        required: true
+      revision:
+        description: Full SHA-256 commit of the reviewed source on main
+        type: string
+        required: true
+
+permissions: {}
+
+jobs:
+  stage:
+    if: github.repository == 'RattleSQL/RattleSQL' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ inputs.version }}
+      REVISION: ${{ inputs.revision }}
+    steps:
+      - name: Check out the reviewed source from main
+        run: |
+          [[ "$REVISION" =~ ^[0-9a-f]{64}$ ]]
+          [[ "$VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          git init --object-format=sha256 .
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          git fetch --no-tags origin "$GITHUB_SHA"
+          git merge-base --is-ancestor "$REVISION" "$GITHUB_SHA"
+          git checkout --detach "$REVISION"
+      - name: Check proofs and compare the release binary with SQLite
+        run: |
+          make context verify mutation package
+          name="rattlesql-$VERSION-linux-x86_64"
+          (cd .local/dist && sha256sum -c "$name.tar.gz.sha256")
+          tar -xzf ".local/dist/$name.tar.gz" -C "$RUNNER_TEMP"
+          export RATTLESQL_BIN="$RUNNER_TEMP/$name/rattlesql"
+          cmp bazel-bin/rattlesql "$RATTLESQL_BIN"
+          make test matrix scale corpus demo
+      - name: Attach to the matching draft without publishing or replacing assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          draft=$(gh release view "$VERSION" --json isDraft,targetCommitish,tagName,assets)
+          jq -e --arg rev "$REVISION" --arg tag "$VERSION" \
+            '.isDraft and .targetCommitish == $rev and .tagName == $tag and (.assets | length == 0)' <<< "$draft"
+          name=".local/dist/rattlesql-$VERSION-linux-x86_64.tar.gz"
+          gh release upload "$VERSION" "$name" "$name.sha256"

@@ -104,3 +104,9 @@ can reproduce the documented examples. After publication, download the
 assets again and compare their digests with the staged files. Keep release
 evidence tied to the tagged source. A rebuild with another toolchain can
 change executable bytes.
+
+The manual [Stage release workflow](.github/workflows/stage.yml) can also
+build and attach the two files to an empty draft. Create the draft with
+`--target` set to the full 64-character commit on main. Dispatch from main
+with that revision and version tag. It leaves the release unpublished.
+Compare the asset digests and inspect the staged archive before publishing.
