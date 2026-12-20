@@ -79,7 +79,7 @@ def reject(function, clause, before, after, replay=None, *, crate='wire'):
         target = Path(tmp)
         dest = target / crate
         shutil.copytree(ROOT / crate, dest, ignore=shutil.ignore_patterns("__pycache__"))
-        source = dest / ("src/main.rt" if crate == "writer" else "src/lib.rt")
+        source = dest / "src/lib.rt"
         code = source.read_text()
         if code.count(before) != 1:
             raise SystemExit(f"Update mutation for the new {function} implementation.")

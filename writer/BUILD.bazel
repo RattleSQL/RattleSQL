@@ -1,7 +1,14 @@
-load("@rattle//bazel:rules.bzl", "rattle_binary")
+load("@rattle//bazel:rules.bzl", "rattle_binary", "rattle_library")
+
+rattle_library(
+    name = "images",
+    srcs = ["src/lib.rt", "src/encode.rt"],
+    deps = ["//wire", "@rattle//library/std"],
+    visibility = ["//transactions:__pkg__"],
+)
 
 rattle_binary(
     name = "writer",
-    srcs = glob(["src/*.rt"]),
-    deps = ["//wire", "@rattle//library/std"],
+    srcs = ["src/main.rt"],
+    deps = [":images", "@rattle//library/std"],
 )

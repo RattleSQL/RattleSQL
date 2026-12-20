@@ -1,5 +1,7 @@
 # File construction
 
+- Keep layout in the images library and argument handling in main.rt. Both the items CLI and accounts
+  fixture use Table. A change to one should exercise the other. The fixture needs separate leaf pages.
 - Recheck [Turso's encoder](encode.rt) with `python3 tools/turso.py` on edits. Route every varint through
   `put` to check its value and exact length with the wire decoder. This is a runtime check.
 - Compare rowids as signed integers before encoding. The primary key alias takes a NULL serial type.

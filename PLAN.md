@@ -11,9 +11,8 @@ disposable files until locking, atomicity, durability and recovery have independ
 ## Now
 
 **M7 is active.** The reader and bindings stay read-only. The [writer](writer/README.md) builds fresh images.
-**Next action.** Specify rollback journal ordering, locking and recovery in docs/transactions.md. Build a
-disposable crash harness starting with a one-page change. Test every sync, short write and disk-full boundary.
-Require reopening in SQLite and RattleSQL to yield either the complete old or complete new state.
+**Next action.** Implement the [transfer experiment](docs/transactions.md) in transactions/ and kill the
+writer between the debit and credit. Verify SQLite rolls the hot journal back. Compare a database-only copy.
 Keep experiments isolated from real databases. Use `make writer-test` for the clean image baseline.
 
 ## Start from zero
