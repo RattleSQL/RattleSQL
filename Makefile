@@ -135,3 +135,7 @@ crash-counterexample: crash-verify
 .PHONY: retry-demo
 retry-demo: build .local/transactions
 	@python3 transactions/retry.py
+
+.PHONY: bindings-wheel
+bindings-wheel: bindings
+	python3 tools/python_wheel.py

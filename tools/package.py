@@ -15,7 +15,7 @@ BINARY = ROOT / "bazel-bin" / "rattlesql"
 
 def notices():
     if os.environ.get("RATTLE_HOME"):
-        raise ValueError("make package expects the pinned community toolchain for its license inventory")
+        raise ValueError("packaging expects the pinned community toolchain for its license inventory")
     sums = dict()
     for line in (KIT / "SHA256SUMS").read_text().splitlines():
         digest, path = line.split("  ./", 1)

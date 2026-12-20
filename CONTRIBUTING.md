@@ -39,6 +39,7 @@ support. The CLI has no Python or SQLite runtime dependency.
 | `make crash-verify` | Repeat the crash suite with checked Rattle executables |
 | `make writer-test` | Create [fresh images](writer/README.md) and compare both readers before and after SQLite edits |
 | `make bindings-test` | Test the [C and Python adapters](bindings/README.md) on SQLite and recovered snapshots (needs cc) |
+| `make bindings-wheel` | Build, install and remove the [local Python wheel](bindings/README.md#local-wheel) in a fresh venv |
 | `make bindings-corpus` | Compare CLI, path and in-memory queries with SQLite on the public data |
 | `make indexes` | Compare covering seeks, automatic planning and forced table scans |
 | `make footprint` | Measure CLI peak RSS on Linux with cc and SQLite dbstat |
@@ -92,7 +93,7 @@ review the mathematical statement separately from the implementation. Run
 Actions job runs the fast build, SQLite comparisons and Bazel dependency checks. Manually launching
 the Reader workflow on GitHub also requests the full proof checks and
 compares the checked binary and separate unproved C/Python library with the public corpus.
-It also checks the isolated writer against SQLite and the checked reader,
+It also tests the Python wheel offline and checks the isolated writer against SQLite and the checked reader,
 then repeats the crash suite with checked executables and replays both crash counterexamples.
 
 ## Reusing Turso

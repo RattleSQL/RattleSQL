@@ -26,6 +26,9 @@
 - `turso.py` verifies pinned excerpts without running upstream code. Keep that network check optional.
 - `package.py` takes the checked executable and the pinned runtime's notices. Follow
   [release staging](../CONTRIBUTING.md) and test the extracted files before publishing.
+- `python_wheel.py` shares the pinned notice inventory. Keep wheels under .local/wheels/ and
+  stage only after installation and removal in an isolated venv. Check `make bindings-wheel`.
+  Preserve the platform tag and document CPU and glibc restrictions the tag cannot express.
 - `webcheck.py` checks keyboard interaction, narrow screens and shareable replay URLs with Playwright.
   Keep it optional. Test local files first and run with `--live` after the Pages deployment.
   Read expected balances from the recorded executions and check the address after each state change.

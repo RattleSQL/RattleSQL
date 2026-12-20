@@ -18,5 +18,7 @@ separate Bazel package and never change a checked target's proof mode to satisfy
   Test empty results, re-execution and a late read failure with `make bindings-test`. Compare
   [Turso’s cursor cases](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/bindings/python/tests/test_database.py#L318-L398)
   and Python sqlite3 when adding driver methods.
+- Test the packaged consumer with `make bindings-wheel`. Keep the installed package self-contained.
+  Do not let the checkout path or RATTLESQL_LIB mask a missing shared library in the wheel.
 
 Update this guide and the binding reference when ownership, status, build or packaging behavior changes.

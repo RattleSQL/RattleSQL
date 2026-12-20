@@ -25,9 +25,12 @@ Keep `make crash-counterexample fault-test power-test` working when touching sha
 [Python cursors](bindings/README.md#python-cursors) buffer one result and release it on close or re-execution.
 `bindings/test_cursor.py` exercises errors, fetch methods and cleanup. Streaming remains available.
 
-**Next action.** Stage an experimental wheel locally for Linux x86-64 with AVX2. Bundle the native
-library, verify notices with `tools/package.py` and check isolated installation outside the checkout.
-Exercise file and image input without PYTHONPATH or a system SQLite dependency. Keep publication separate.
+[Local wheel](bindings/README.md#local-wheel) installs and uninstalls offline on CPython 3.10–3.14.
+Keep the development version local. Multi-version upgrades and publication remain untested.
+
+**Next action.** Add a small Node.js pilot over the same C header in `bindings/`.
+Check lossless signed integers, text with NULs, BLOBs, cancellation and empty results against
+the same SQLite fixtures as Python. Keep native builds local and test outside the checkout.
 
 ## Start from zero
 
