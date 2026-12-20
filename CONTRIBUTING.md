@@ -30,6 +30,7 @@ support. The CLI has no Python or SQLite runtime dependency.
 | `make scale` | Create a million-row file and check six queries against SQLite |
 | `make crash-demo` | Kill a [transfer](docs/transactions.md) at 12 checkpoints and let SQLite recover |
 | `make crash-test` | Exercise contention, interrupted transactions and clean commit with fast builds |
+| `make fault-test` | Inject disk-full, busy and I/O failures in both directions with Linux strace |
 | `make crash-verify` | Repeat the crash suite with checked Rattle executables |
 | `make writer-test` | Create [fresh images](writer/README.md) and compare both readers before and after SQLite edits |
 | `make bindings-test` | Build the experimental [C and Python adapters](bindings/README.md) and test both with cc |

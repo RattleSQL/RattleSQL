@@ -103,3 +103,26 @@ leaves just the first byte zero until the other 16,407 bytes are synced.
 SQLite checks this byte when deciding whether to attempt recovery.
 With a limit of zero the journal stays inactive. With one byte the complete
 header is visible. The database can change only after the next syncs.
+
+## Failed system calls
+
+`make fault-test` uses Linux strace to check the actual file operations
+and then fail one per child. [The runner](../transactions/faults.py) checks
+the target file, call order, byte offsets and injected errno. It fails if
+a different call trips or execution proceeds past the fault.
+
+| Operation | Call sites | I/O error | Disk full | Busy lock |
+| --- | ---: | ---: | ---: | ---: |
+| Transfer after fixture setup | 14 | 14 | 11 | 1 |
+| Recovery after database sync | 12 | 12 | 5 | 1 |
+
+On Linux with strace 6.13 and SQLite 3.53.1, the two engines recovered
+identical files in all 44 cases. This includes EIO during the directory
+sync **after** unlink. The writer returned an error and the new balances
+were visible. A caller cannot safely infer rollback from a failed commit.
+
+The tracer substitutes a failing result for the selected syscall. It
+cannot model an operation that takes effect and then reports an error.
+File-size limits exercise real partial writes separately. Use
+`RATTLESQL_BIN=bazel-bin/rattlesql RATTLESQL_TX=bazel-bin/transactions/transactions make fault-test`
+after `make crash-verify` to repeat the injections with checked executables.

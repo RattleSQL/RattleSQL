@@ -15,8 +15,9 @@ disposable files until locking, atomicity, durability and recovery have independ
 Run `make crash-demo`, `make crash-test` or `make crash-verify`. The harness creates its own disposable files.
 [The replay](https://rattlesql.dev/#crash) uses measured results checked by the crash suite.
 Rattle recovery matches SQLite on the fixture, including 24 kills during rollback. 40 short-write cases pass.
-**Next action.** Inject disk full and failed syncs at transaction and recovery boundaries.
-Check the states with both engines. Separate process death from power loss and model the sync assumptions.
+`make fault-test` checks the actual syscall sequence and 44 Linux error injections with strace.
+**Next action.** Model power loss from recorded write boundaries, including directory persistence around unlink.
+State the assumptions, verify both readers and include an ordering violation as a negative control.
 
 ## Start from zero
 

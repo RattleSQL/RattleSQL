@@ -9,6 +9,8 @@ owns every journal and database write. [The harness](crash.py) owns observation 
   Give Rattle its own copy before SQLite opens the original. Never open and close a second database
   descriptor while a test holds a POSIX lock. Even a read-only assertion can unlock the first descriptor.
   Check complete row pairs as well as integrity. A half transfer still passes integrity_check.
+- Run `make fault-test` for syscall changes. Check the baseline strace against the protocol before
+  changing the expected file, offset or ordinal. Never accept a failure without evidence of injection.
 - A new operation needs a checkpoint, an expected state and a regression on each side of the commit point.
   Keep the command output, public examples and the recovery contract in sync.
 - Regenerate [the website replay](../site/transfer.json) using `python3 transactions/crash.py --json` only

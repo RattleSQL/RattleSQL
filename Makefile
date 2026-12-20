@@ -107,3 +107,7 @@ crash-verify: proof
 	@tools/bazel build //transactions
 	RATTLESQL_BIN=bazel-bin/rattlesql RATTLESQL_TX=bazel-bin/transactions/transactions \
 	    python3 -m unittest discover -s transactions -v
+
+.PHONY: fault-test
+fault-test: build .local/transactions
+	python3 transactions/faults.py

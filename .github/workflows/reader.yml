@@ -39,3 +39,11 @@ jobs:
       - name: Kill the checked writer and let SQLite recover
         if: github.event_name == 'workflow_dispatch'
         run: make crash-verify
+      - name: Inject failed Linux file operations
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          if ! command -v strace >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y strace
+          fi
+          RATTLESQL_BIN=bazel-bin/rattlesql RATTLESQL_TX=bazel-bin/transactions/transactions make fault-test
