@@ -15,14 +15,16 @@ The adapters query paths and complete byte images. They are experimental and unp
 `make bindings-test` includes [reads after real transactions](bindings/test_reopened.py).
 `make bindings-corpus` compares SQLite with the CLI and both input paths on 91 queries.
 
+Both adapters expose names before scanning, even for empty results. See `bindings/test_columns.py`.
+
 Keep [M7 writes](docs/transactions.md) isolated to disposable transfer and validated indexed fixtures.
 Recovery needs a known input or a receipt. The byte model assumes correct sync and replay. No WAL.
 [Try](https://rattlesql.dev/?cut=rollback#crash) two crashes or [the missing page](https://rattlesql.dev/flight.html).
 Keep `make crash-counterexample fault-test power-test` working when touching shared storage code.
 
-**Next action.** Expose result column names from `src/sql.rt` through `src/lib.rt` and `bindings/`.
-Compare with SQLite cursor.description on empty results, rowid aliases, COUNT(*) and covering indexes.
-Use `make verify bindings-test bindings-corpus`. Keep names independent of physical index positions.
+**Next action.** Build a small buffered Python cursor over `visit` and `visit_image` in `bindings/rattlesql.py`.
+Check description, iteration, fetch sizes, resource cleanup and errors against sqlite3 with `make bindings-test`.
+Keep streaming callbacks available. Do not imply write support, statement caching or DB-API compliance.
 
 ## Start from zero
 

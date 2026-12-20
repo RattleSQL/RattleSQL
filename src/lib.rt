@@ -107,6 +107,10 @@ impl Database {
 }
 
 impl Statement<'_> {
+    pub fn column_names(&self) -> &[String] {
+        &self.plan.column_names
+    }
+
     // A consumer can stop traversal by returning an error. No row survives
     // the callback unless the consumer copies the values it wants to keep.
     pub fn execute<F: FnMut(&[Cell<'_>]) -> Check<()>>(&self, mut emit: F) -> Check<Stats> {

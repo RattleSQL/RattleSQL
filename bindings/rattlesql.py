@@ -18,13 +18,11 @@ class _Field(c.Structure):
 _Row = c.CFUNCTYPE(c.c_int32, c.c_size_t, c.POINTER(_Field), c.c_size_t)
 _Diagnostic = c.CFUNCTYPE(None, c.c_size_t, c.c_void_p, c.c_size_t)
 _lib = c.CDLL(os.environ.get("RATTLESQL_LIB", str(_DEFAULT)))
-_query = _lib.rattlesql_query_v0
-_query.argtypes = [c.c_char_p, c.c_size_t, c.c_char_p, c.c_size_t, c.POINTER(c.c_int64),
-                   c.c_size_t, c.c_size_t, _Row, _Diagnostic]
-_query.restype = c.c_int32
-_query_image = _lib.rattlesql_query_image_v0
-_query_image.argtypes = _query.argtypes
-_query_image.restype = _query.restype
+_PATH, _IMAGE = 0, 1
+_select = _lib.rattlesql_select_v0
+_select.argtypes = [c.c_uint32, c.c_char_p, c.c_size_t, c.c_char_p, c.c_size_t,
+                    c.POINTER(c.c_int64), c.c_size_t, c.c_size_t, _Row, _Row, _Diagnostic]
+_select.restype = c.c_int32
 
 
 def _copy(field):
@@ -40,20 +38,22 @@ def _copy(field):
     raise Error(f"unknown field type {field.tag}")
 
 
-def visit(path, sql, on_row, params=()):
+def visit(path, sql, on_row, params=(), *, on_columns=None):
     """Deliver owned Python tuples. Return False if on_row explicitly returns False."""
-    return _visit(_query, os.fsencode(path), sql, on_row, params)
+    return _visit(_PATH, os.fsencode(path), sql, on_row, params, on_columns)
 
 
-def visit_image(image, sql, on_row, params=()):
+def visit_image(image, sql, on_row, params=(), *, on_columns=None):
     """Visit a complete SQLite image. The caller is responsible for consistency."""
     if type(image) is not bytes:
         raise TypeError("expected a complete SQLite snapshot as bytes")
-    return _visit(_query_image, image, sql, on_row, params)
+    return _visit(_IMAGE, image, sql, on_row, params, on_columns)
 
 
-def _visit(native, source, sql, on_row, params):
-    sql = sql.encode("utf-8")
+def _visit(kind, source, sql, on_row, params, on_columns):
+    if not callable(on_row) or (on_columns is not None and not callable(on_columns)):
+        raise TypeError("expected callable row and column callbacks")
+    sql = str.encode(sql, "utf-8")
     params = tuple(params)
     for param in params:
         if type(param) is not int:
@@ -63,15 +63,17 @@ def _visit(native, source, sql, on_row, params):
     args = (c.c_int64 * len(params))(*params)
     failure = None
 
-    @_Row
-    def receive(_context, fields, count):
-        nonlocal failure
-        try:
-            return int(on_row(tuple(_copy(fields[i]) for i in range(count))) is False)
-        except BaseException as exc:
-            # ctypes cannot propagate exceptions out of a C callback.
-            failure = exc
-            return 1
+    def callback(handler):
+        @_Row
+        def receive(_context, fields, count):
+            nonlocal failure
+            try:
+                return int(handler(tuple(_copy(fields[i]) for i in range(count))) is False)
+            except BaseException as exc:
+                # ctypes cannot propagate exceptions out of a C callback.
+                failure = exc
+                return 1
+        return receive
 
     @_Diagnostic
     def report(_context, data, length):
@@ -81,7 +83,9 @@ def _visit(native, source, sql, on_row, params):
         except BaseException as exc:
             failure = exc
 
-    status = native(source, len(source), sql, len(sql), args, len(params), 0, receive, report)
+    columns = callback(on_columns) if on_columns is not None else _Row()
+    status = _select(kind, source, bytes.__len__(source), sql, len(sql), args, len(params), 0,
+                     columns, callback(on_row), report)
     if failure is not None:
         raise failure
     if status == 2:

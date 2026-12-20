@@ -42,6 +42,15 @@ int32_t rattlesql_query_image_v0(const uint8_t *image, size_t image_len,
                                  const int64_t *params, size_t count,
                                  uintptr_t context, rsql_row_fn on_row, rsql_error_fn on_error);
 
+/* After successful preparation, on_columns (if present) receives one row
+ * of RSQL_TEXT names before execution, even for an empty result. The same
+ * borrowing and cancellation rules apply. on_row is still required. */
+enum { RSQL_PATH = 0, RSQL_IMAGE = 1 };
+int32_t rattlesql_select_v0(uint32_t kind, const uint8_t *source, size_t source_len,
+                            const uint8_t *sql, size_t sql_len,
+                            const int64_t *params, size_t count, uintptr_t context,
+                            rsql_row_fn on_columns, rsql_row_fn on_row, rsql_error_fn on_error);
+
 #ifdef __cplusplus
 }
 #endif

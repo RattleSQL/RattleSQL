@@ -16,24 +16,29 @@ pub struct Field<'a> {
 type Consumer = extern "C" fn(usize, &[Field<'_>]) -> i32;
 type Diagnostic = extern "C" fn(usize, &[u8]);
 
-enum Source<'a> {
-    Path(&'a [u8]),
-    Image(&'a [u8]),
-}
-
-fn query(source: Source<'_>, sql: &[u8], params: &[i64], context: usize, on_row: Option<Consumer>) -> Check<()> {
+fn query(kind: u32, source: &[u8], sql: &[u8], params: &[i64], context: usize,
+         on_columns: Option<Consumer>, on_row: Option<Consumer>) -> Check<()> {
     let consumer = on_row.ok_or("missing row callback")?;
     let query = std::str::from_utf8(sql).map_err(|_| "expected UTF-8 query")?;
     if sql.contains(&0) { return Err("embedded NUL in path or statement"); }
-    let db = match source {
-        Source::Path(path) => {
+    let db = match kind {
+        0 => {
+            let path = source;
             let filename = std::str::from_utf8(path).map_err(|_| "expected UTF-8 path")?;
             if path.contains(&0) { return Err("embedded NUL in path or statement"); }
             Database::open(filename)?
         }
-        Source::Image(bytes) => Database::from_image(bytes.to_vec())?,
+        1 => Database::from_image(source.to_vec())?,
+        _ => return Err("unknown snapshot source"),
     };
     let statement = db.prepare_with(query, params)?;
+    if let Some(columns) = on_columns {
+        let mut names = Vec::new();
+        for name in statement.column_names() {
+            names.push(Field { tag: 3, integer: 0, real: 0.0, data: name.as_bytes() });
+        }
+        if columns(context, &names) != 0 { return Err("cancelled"); }
+    }
     statement.execute(|row| {
         let mut fields = Vec::new();
         for cell in row {
@@ -69,7 +74,7 @@ pub extern "C" fn rattlesql_query_v0(
     path: &[u8], sql: &[u8], params: &[i64], context: usize,
     consumer: Option<Consumer>, diagnostic: Option<Diagnostic>,
 ) -> i32 {
-    status(query(Source::Path(path), sql, params, context, consumer), context, diagnostic)
+    status(query(0, path, sql, params, context, None, consumer), context, diagnostic)
 }
 
 #[unsafe(no_mangle)]
@@ -77,5 +82,13 @@ pub extern "C" fn rattlesql_query_image_v0(
     image: &[u8], sql: &[u8], params: &[i64], context: usize,
     consumer: Option<Consumer>, diagnostic: Option<Diagnostic>,
 ) -> i32 {
-    status(query(Source::Image(image), sql, params, context, consumer), context, diagnostic)
+    status(query(1, image, sql, params, context, None, consumer), context, diagnostic)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn rattlesql_select_v0(
+    kind: u32, source: &[u8], sql: &[u8], params: &[i64], context: usize,
+    columns: Option<Consumer>, consumer: Option<Consumer>, diagnostic: Option<Diagnostic>,
+) -> i32 {
+    status(query(kind, source, sql, params, context, columns, consumer), context, diagnostic)
 }

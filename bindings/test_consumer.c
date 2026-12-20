@@ -8,7 +8,7 @@ _Static_assert(sizeof(rsql_field) == 40, "requires the Linux x86-64 field layout
 _Static_assert(offsetof(rsql_field, integer) == 8, "unexpected padding");
 _Static_assert(offsetof(rsql_field, data) == 24, "unexpected slice offset");
 
-struct state { int rows, errors, stop; };
+struct state { int rows, errors, stop, headers; };
 
 static int32_t receive(uintptr_t user, const rsql_field *fields, size_t count) {
     struct state *s = (struct state *)user;
@@ -24,6 +24,18 @@ static int32_t receive(uintptr_t user, const rsql_field *fields, size_t count) {
     return s->stop;
 }
 
+static int32_t names(uintptr_t user, const rsql_field *fields, size_t count) {
+    struct state *s = (struct state *)user;
+    const char *expected[] = {"id", "n", "x", "s", "b"};
+    assert(!s->rows && count == 5);
+    for (size_t i = 0; i < count; i++) {
+        assert(fields[i].tag == RSQL_TEXT && fields[i].len == strlen(expected[i]));
+        assert(memcmp(fields[i].data, expected[i], fields[i].len) == 0);
+    }
+    s->headers++;
+    return s->stop;
+}
+
 static void report(uintptr_t user, const uint8_t *message, size_t n) {
     struct state *s = (struct state *)user;
     assert(n && message);
@@ -33,7 +45,7 @@ static void report(uintptr_t user, const uint8_t *message, size_t n) {
 typedef int32_t (*query_fn)(const uint8_t *, size_t, const uint8_t *, size_t,
                             const int64_t *, size_t, uintptr_t, rsql_row_fn, rsql_error_fn);
 
-static void exercise(query_fn query, const uint8_t *input, size_t bytes) {
+static void exercise(uint32_t kind, query_fn query, const uint8_t *input, size_t bytes) {
     const uint8_t sql[] = "SELECT * FROM t WHERE id = ?";
     int64_t id = INT64_MIN;
     struct state s = {0};
@@ -44,11 +56,23 @@ static void exercise(query_fn query, const uint8_t *input, size_t bytes) {
     assert(query(input, bytes, sql, sizeof sql - 1, NULL, 0, user, receive, report) == RSQL_ERROR);
     assert(query(input, bytes, sql, sizeof sql - 1, &id, 1, user, NULL, report) == RSQL_ERROR);
     assert(s.rows == 2 && s.errors == 2);
+
+    s = (struct state){.stop = 1};
+    assert(rattlesql_select_v0(kind, input, bytes, sql, sizeof sql - 1, &id, 1,
+                               user, names, receive, report) == RSQL_CANCELLED);
+    assert(s.headers == 1 && s.rows == 0 && s.errors == 0);
+    s.stop = 0;
+    assert(rattlesql_select_v0(kind, input, bytes, sql, sizeof sql - 1, &id, 1,
+                               user, names, receive, report) == RSQL_OK);
+    assert(s.headers == 2 && s.rows == 1 && s.errors == 0);
+    assert(rattlesql_select_v0(2, input, bytes, sql, sizeof sql - 1, &id, 1,
+                               user, names, receive, report) == RSQL_ERROR);
+    assert(s.headers == 2 && s.rows == 1 && s.errors == 1);
 }
 
 int main(int argc, char **argv) {
     assert(argc == 2);
-    exercise(rattlesql_query_v0, (const uint8_t *)argv[1], strlen(argv[1]));
+    exercise(RSQL_PATH, rattlesql_query_v0, (const uint8_t *)argv[1], strlen(argv[1]));
 
     FILE *file = fopen(argv[1], "rb");
     assert(file && fseek(file, 0, SEEK_END) == 0);
@@ -58,7 +82,7 @@ int main(int argc, char **argv) {
     uint8_t *image = malloc((size_t)size);
     assert(image && fread(image, 1, (size_t)size, file) == (size_t)size);
     assert(fclose(file) == 0);
-    exercise(rattlesql_query_image_v0, image, (size_t)size);
+    exercise(RSQL_IMAGE, rattlesql_query_image_v0, image, (size_t)size);
     free(image);
     const uint8_t sql[] = "SELECT * FROM t";
     struct state s = {0};

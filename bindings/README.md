@@ -33,11 +33,15 @@ Return `False` from the callback to stop. The result is `True` on completion
 or `False` on cancellation. Exceptions from the callback stop the scan and
 are re-raised in Python. A later error can follow earlier rows.
 
+Pass `on_columns=callback` to either visit function to get the column names
+as a tuple. Successful preparation calls it once, even for an empty result.
+It can return `False` to stop before the table scan.
+
 ```python
 def show(row):
     print(row[0])
 
-rattlesql.visit(db, "SELECT Name FROM Track ORDER BY TrackId LIMIT ?", show, [3])
+rattlesql.visit(db, "SELECT Name FROM Track ORDER BY TrackId LIMIT ?", show, [3], on_columns=print)
 ```
 
 ## Query bytes in memory
@@ -76,11 +80,14 @@ can pass integrity checks with 60 credits where there should be 100.
   `execute` steps through rows and returns counters. Returning an error
   from the consumer stops traversal. Drop the statement and database
   to release resources. A text or BLOB slice lives only for the callback.
-* Both [C functions](rattlesql.h) open, prepare, execute and close
+* The [C functions](rattlesql.h) open, prepare, execute and close
   on each call. Keep inputs valid and unchanged throughout. A callback
   borrows a contiguous row of fields. Text is UTF-8 and can contain NUL.
   Copy any retained data before returning. Never unwind, longjmp, free
   engine memory or unload the library. The linker sets NODELETE.
+* `rattlesql_select_v0` accepts `RSQL_PATH` or `RSQL_IMAGE`. Its optional
+  column callback gets one row of text fields before the data callback.
+  The two query functions keep their original signatures.
 * Status 0 means completion, 1 indicates an error and 2 means the callback
   stopped the scan. An optional diagnostic receives errors. Cancellation
   occurs at row boundaries. A count can do substantial work before then.
@@ -108,6 +115,6 @@ during recovery and a lost reply. To use the checked writer, run
 Use `RATTLESQL_BIN=bazel-bin/rattlesql make bindings-corpus`
 after `make verify` to compare both the checked CLI and native Python rows
 with SQLite. For both paths and images all 91 SQL statements in the
-[corpus](../docs/corpus.md) matched SQLite 3.53.1 including field types.
+[corpus](../docs/corpus.md) matched SQLite 3.53.1 including names and types.
 Physical inspection commands are CLI only. Measure the Linux x86-64 library alone with
 `wc -c bazel-bin/bindings/librattlesql.so`.

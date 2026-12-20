@@ -1,0 +1,57 @@
+"""SQLite names belong to the projection, independent of the access path."""
+from contextlib import closing
+from pathlib import Path
+import sqlite3
+import tempfile
+import unittest
+
+import rattlesql
+
+
+class Columns(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.path = Path(tmp.name) / "names.db"
+        with closing(sqlite3.connect(self.path)) as db:
+            db.executescript("""
+                CREATE TABLE t(MoonID INTEGER PRIMARY KEY, "Moon Name" TEXT, FooBar INTEGER);
+                CREATE INDEX by_key ON t(FooBar);
+                INSERT INTO t VALUES(128,'Titan',2);
+                CREATE TABLE shadow(rowid TEXT, k INTEGER PRIMARY KEY DESC);
+                CREATE TABLE wr(Name TEXT, k INTEGER PRIMARY KEY) WITHOUT ROWID;
+                INSERT INTO wr VALUES('Io',1);
+            """)
+        self.image = self.path.read_bytes()
+
+    def test_sqlite_column_names(self):
+        for sql in (
+            "SELECT * FROM t", "SELECT foobar,FooBar FROM t WHERE MoonID=0",
+            'SELECT "MOON NAME",moonid,oid,rowid,_rowid_ FROM t',
+            "SELECT rowid, foobar,oid FROM t INDEXED BY by_key WHERE foobar=2",
+            "SELECT   CoUNT ( * )  FROM t LIMIT 0", "SELECT count(*) FROM t WHERE MoonID=3",
+            "SELECT ROWID, _rowid_, oid, K FROM shadow", "SELECT * FROM wr",
+            "SELECT K, NAME FROM wr", "SELECT oid,type,name FROM sqlite_schema ORDER BY rowid",
+        ):
+            with closing(sqlite3.connect(self.path)) as db:
+                cursor = db.execute(sql)
+                expected = [tuple(d[0] for d in cursor.description), *cursor.fetchall()]
+            for visit, source in ((rattlesql.visit, self.path), (rattlesql.visit_image, self.image)):
+                with self.subTest(sql=sql, api=visit.__name__):
+                    events = []
+                    self.assertTrue(visit(source, sql, events.append, on_columns=events.append))
+                    self.assertEqual(events, expected)
+
+    def test_cancel_before_rows_and_propagate_exceptions(self):
+        sql = "SELECT * FROM t"
+        events = []
+
+        def fail(names):
+            raise LookupError("metadata rejected")
+
+        self.assertFalse(rattlesql.visit(self.path, sql, events.append, on_columns=lambda names: False))
+        with self.assertRaisesRegex(LookupError, "metadata rejected"):
+            rattlesql.visit_image(self.image, sql, events.append, on_columns=fail)
+        with self.assertRaises(rattlesql.Error):
+            rattlesql.visit(self.path, "SELECT missing FROM t", events.append, on_columns=events.append)
+        self.assertEqual(events, [])

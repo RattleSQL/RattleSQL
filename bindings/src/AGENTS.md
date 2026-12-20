@@ -7,5 +7,8 @@ before opening a database. Keep the ABI's unsafe export annotations isolated fro
 Route paths through `Database::open` and complete images through `Database::from_image`.
 Keep one execution and diagnostic path for both. Copy the image into owned memory before execution.
 
+Deliver column names from the prepared statement exactly once, before scanning. Test an empty
+result, cancellation in either callback and the original C signatures with `make bindings-test`.
+
 The compiler's foreign call rules are in `.local/toolchain/rattle/compiler/backend/abi/ffi/README.md`.
 Revisit field layout and callback lifetimes after any compiler change.

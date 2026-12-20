@@ -62,6 +62,7 @@ fn integer(t: &mut Tokens<'_>, params: &[i64], next: &mut usize) -> Check<i64> {
 pub struct Plan {
     pub root: u32,
     pub bounds: Bounds,
+    pub column_names: Vec<String>,
     slots: Vec<usize>,
     real: Vec<bool>,
 }
@@ -83,12 +84,15 @@ pub fn parse(schema: &[Row], query: &str, params: &[i64]) -> Check<Plan> {
     let all = t.eat("*");
     let mut count = false;
     let mut names = Vec::new();
+    let mut column_names = Vec::new();
     if !all {
         let saved = t.rest;
         if t.eat("count") && t.eat("(") {
             t.expect("*")?;
             t.expect(")")?;
             count = true;
+            // SQLite preserves the spelling and internal whitespace of an expression.
+            column_names.push(saved[..saved.len() - t.rest.len()].trim_start().to_string());
         } else {
             t.rest = saved;
             loop {
@@ -166,6 +170,17 @@ pub fn parse(schema: &[Row], query: &str, params: &[i64]) -> Check<Plan> {
     t.end()?;
     if next != params.len() { return Err("unused integer parameter"); }
 
+    // Resolve names before replacing logical columns with physical slots.
+    // A hidden rowid takes the name of its INTEGER PRIMARY KEY, if present.
+    let mut rowid_name = "rowid";
+    for col in cols {
+        if col.alias { rowid_name = col.name.as_str(); }
+    }
+    for &slot in &slots {
+        let name = if slot == cols.len() { rowid_name } else { cols[slot].name.as_str() };
+        column_names.push(name.to_string());
+    }
+
     if let Some((leading, reverse)) = table.leading {
         if forced { return Err("secondary seeks on WITHOUT ROWID tables are unsupported"); }
         if let Some(key) = order {
@@ -177,7 +192,7 @@ pub fn parse(schema: &[Row], query: &str, params: &[i64]) -> Check<Plan> {
         for i in 0..cols.len() { real[cols[i].stored] = cols[i].real; }
         if let Some(key) = bounds.filter { bounds.filter = Some(cols[key].stored); }
         if !all { select_fields(&mut bounds, &slots, cols.len()); }
-        return Ok(Plan { root, bounds, slots, real });
+        return Ok(Plan { root, bounds, slots, real, column_names });
     }
 
     // A covering index contains the filtered field followed by the true
@@ -206,7 +221,7 @@ pub fn parse(schema: &[Row], query: &str, params: &[i64]) -> Check<Plan> {
             if column != cols.len() { return Err("ORDER BY requires rowid or a covering index"); }
         }
     }
-    Ok(Plan { root, bounds, slots, real })
+    Ok(Plan { root, bounds, slots, real, column_names })
 }
 
 pub fn project<'a>(plan: &Plan, row: &'a Row) -> Check<Vec<Cell<'a>>> {

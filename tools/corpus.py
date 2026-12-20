@@ -105,13 +105,20 @@ def fingerprint(path):
 
 def compare_native(visit, source, sql, expected):
     """Compare borrowed native results as the Python consumer receives them."""
+    names = tuple(column[0] for column in expected.description)
+    seen = []
+
     def row(actual):
+        if seen != [names]:
+            raise ValueError(f"{visit.__name__} row before matching header for {sql}: {seen} != {[names]}")
         wanted = next(expected, None)
         if wanted != actual or tuple(map(type, wanted)) != tuple(map(type, actual)):
             raise ValueError(f"{visit.__name__} mismatch: {sql} expected {str(wanted)[:160]}, got {str(actual)[:160]}")
 
-    if not visit(source, sql, row) or next(expected, None) is not None:
+    if not visit(source, sql, row, on_columns=seen.append) or next(expected, None) is not None:
         raise ValueError(f"incomplete result from {visit.__name__}: {sql}")
+    if seen != [names]:
+        raise ValueError(f"{visit.__name__} wrong header for {sql}: {seen} != {[names]}")
 
 
 def check(label, path, bindings=None):

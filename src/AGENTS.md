@@ -10,6 +10,9 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
 - A prepared statement borrows its database. A callback borrows one row of typed cells. Do not retain
   slices beyond the callback or turn cancellation into success. Return traversal statistics to the caller.
   For new modules keep the crate split in [Bazel](../BUILD.bazel) and [the fast build](../tools/build) aligned.
+- Record projected names from the logical schema before remapping slots for an index or WITHOUT ROWID.
+  Keep the original COUNT expression spelling. Use [column tests](../bindings/test_columns.py)
+  and `make bindings-corpus` to compare names even when a statement emits no rows.
 - Skip stored CHECK expressions only inside balanced parentheses. Respect quoted delimiters and comments.
   Never skip a trailing clause that can change field layout, such as a generated column.
 - Parse placeholders as tokens, never by string replacement. Keep the signed limits and the exact bind
