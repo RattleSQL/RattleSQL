@@ -32,6 +32,19 @@ CUTS = {
 }
 
 
+# The observer reads the files from a different process. No second open
+# and close of the database can release the child's POSIX locks.
+SQLITE_CHILD = """
+import sqlite3
+import sys
+
+def pause(event):
+    print(event, flush=True)
+    if sys.stdin.buffer.read(1) != b'+':
+        raise RuntimeError('observer disconnected')
+"""
+
+
 def require(ok, detail):
     if not ok:
         raise AssertionError(detail)

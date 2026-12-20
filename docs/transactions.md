@@ -365,6 +365,32 @@ A separate SQLite process commits a deletion between open and lock in one
 test. RattleSQL rejects the pending update and leaves the deletion intact.
 Other tests hold the lock in either engine and check the other sees busy.
 
+### When a commit returns busy
+
+One SQLite process holds a read transaction. Another runs `BEGIN IMMEDIATE`,
+changes a rank and tries to commit with a zero timeout. The commit returns
+busy. The transaction stays open. Here is what the
+[lock tests](../transactions/test_existing.py) observed on Linux with SQLite
+3.46.1 and 3.53.1 in DELETE journal mode.
+
+| SQLite writer | Existing reader | New SQLite reader | Competing Rattle writer |
+| --- | --- | --- | --- |
+| RESERVED | Old rows | Old rows | Busy |
+| PENDING after failed commit | Old rows | Busy | Busy |
+| Reader releases, writer still PENDING | Closed | Blocked by pending byte | Busy |
+| Writer retries commit | Closed | Updated rows | Old plan refused as stale |
+| Writer rolls back instead | Closed | Old rows | Original plan can commit |
+
+The controller probes the actual lock bytes while both SQLite processes
+are paused. It starts a Rattle contender before the journal appears,
+so the lock test reaches the kernel. A later open would reject the
+sidecar first. The contender cannot change a byte of either file.
+
+Run `make crash-verify` for both outcomes. The test repeats the edits
+on a separate file without contention. After each retry, the table,
+index and complete database must agree. The public reader still
+requires a closed snapshot.
+
 ### Taking turns with SQLite
 
 [One test](../transactions/test_mixed.py) keeps a SQLite connection open

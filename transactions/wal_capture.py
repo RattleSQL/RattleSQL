@@ -14,19 +14,7 @@ from crash import require
 TABLE = "SELECT id, rank, name, body FROM items ORDER BY id"
 COVER = "SELECT rank,id FROM items INDEXED BY by_rank WHERE rank BETWEEN 0 AND 999 ORDER BY rank"
 
-# The observer reads the files from a different process. No second open
-# and close of the database can release the child's POSIX locks.
-CONTROL = """
-import sqlite3
-import sys
-
-def pause(event):
-    print(event, flush=True)
-    if sys.stdin.buffer.read(1) != b'+':
-        raise RuntimeError('observer disconnected')
-"""
-
-GROW = CONTROL + """
+GROW = crash.SQLITE_CHILD + """
 size = int(sys.argv[1])
 with open('source.db', 'xb'):
     pass

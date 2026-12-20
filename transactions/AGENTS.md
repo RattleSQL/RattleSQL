@@ -19,6 +19,9 @@ owns all Rattle journal and database writes. [The harness](crash.py) owns observ
   Give Rattle its own copy before SQLite opens the original. Never open and close a second database
   descriptor while a test holds a POSIX lock. Even a read-only assertion can unlock the first descriptor.
   Check complete row pairs as well as integrity. A half transfer still passes integrity_check.
+- For [rollback lock transitions](test_existing.py), probe the reserved and pending bytes
+  between process acknowledgements. Start a waiting contender before journal creation
+  to reach the lock attempt. Check both commit retry and rollback against an uncontended copy.
 - Capture [offline replays](capture.py) after SIGKILL and before any recovery. Bundle only the disposable
   bytes, observations, license and [standard library reader](replay.py). Keep it independent of the build
   tree. Run `make crash-replay crash-test` and check that omitting the debit journal changes the result.

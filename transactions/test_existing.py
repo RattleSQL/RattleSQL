@@ -1,13 +1,48 @@
 """Reuse the same locked image. Reject stale plans before writing anything."""
 from contextlib import closing
+import fcntl
+import json
 import os
 from pathlib import Path
 import sqlite3
+import sys
 from tempfile import TemporaryDirectory
 import unittest
 
 import crash
-from batches import START, TABLE, compare, complete, encode, execute, reference
+from batches import KEYS, START, TABLE, apply, compare, complete, edit, encode, execute, reference
+
+
+READER = crash.SQLITE_CHILD + """
+import json
+db = sqlite3.connect('file:transfer.db?mode=ro', uri=True, timeout=0)
+db.execute('BEGIN')
+for _ in range(2):
+    pause(json.dumps([db.execute(query).fetchall() for query in sys.argv[1:]]))
+db.rollback()
+db.close()
+"""
+
+WRITER = crash.SQLITE_CHILD + """
+db = sqlite3.connect('file:transfer.db?mode=rw', uri=True, timeout=0)
+pause('opened')
+db.execute('BEGIN IMMEDIATE')
+pause('reserved')
+db.execute("UPDATE items SET rank=51, value='Aa' WHERE id=1")
+try:
+    db.commit()
+except sqlite3.OperationalError as error:
+    if str(error) != 'database is locked' or not db.in_transaction:
+        raise
+else:
+    raise RuntimeError('commit passed the old reader')
+pause('pending')
+if sys.argv[1] == 'commit':
+    db.commit()
+else:
+    db.rollback()
+db.close()
+"""
 
 
 def existing(version, rows, edits):
@@ -68,6 +103,84 @@ class Existing(unittest.TestCase):
             crash.kill(owner)
         self.assertEqual(self.path.read_bytes(), self.before)
         self.assertFalse(self.log.exists())
+
+    def check_locks(self, pending, reserved):
+        # Both SQLite owners are in child processes. Only probe these bytes
+        # when this process holds no handle to the database.
+        for offset, blocked in enumerate((pending, reserved), 0x40000000):
+            with self.path.open("rb") as db:
+                try:
+                    fcntl.lockf(db, fcntl.LOCK_SH | fcntl.LOCK_NB, 1, offset)
+                except BlockingIOError:
+                    self.assertTrue(blocked, offset)
+                else:
+                    self.assertFalse(blocked, offset)
+
+    def lock_transition(self, finish):
+        original = sorted(START)
+        observed = json.dumps([original, sorted((r, i) for i, r, _ in START)])
+        native = [("update", 1, 51, "Aa")] if finish == "commit" else []
+        expected = crash.fork(self.root, "uncontended")
+        with closing(sqlite3.connect(expected / "transfer.db", timeout=0)) as db:
+            apply(db, native)
+            db.commit()
+        stable = (expected / "transfer.db").read_bytes()
+        edits = [("update", 2, 17, "Dione")]
+        old_plan = edit(2, edits)
+        # Open the Rattle contender before SQLite creates its journal. A
+        # later open would hit the sidecar guard before attempting a lock.
+        with crash.child(self.root, "-c", READER, TABLE, KEYS, writer=sys.executable) as old, \
+                crash.child(self.root, "commit", *old_plan) as contender, \
+                crash.child(self.root, "-c", WRITER, finish, writer=sys.executable) as writer:
+            crash.step(old, observed)
+            crash.step(contender, "ready")
+            crash.step(writer, "opened")
+            crash.resume(writer)
+            crash.step(writer, "reserved")
+            self.check_locks(False, True)
+            with closing(sqlite3.connect(self.path.as_uri() + "?mode=ro", uri=True, timeout=0)) as reader:
+                self.assertEqual(reader.execute(TABLE).fetchall(), original)
+            attempt = execute(self.root, "commit", old_plan)
+            self.assertEqual((attempt.returncode, attempt.stdout), (1, b"ready\n"))
+            self.assertIn(b"database busy", attempt.stderr)
+            crash.resume(writer)
+            crash.step(writer, "pending")
+            self.check_locks(True, True)
+            self.assertEqual(self.path.read_bytes(), self.before)
+            journal = self.log.read_bytes()
+            with closing(sqlite3.connect(self.path.as_uri() + "?mode=ro", uri=True, timeout=0)) as fresh:
+                with self.assertRaisesRegex(sqlite3.OperationalError, "database is locked"):
+                    fresh.execute(TABLE).fetchall()
+            crash.resume(old)
+            crash.step(old, observed)
+            crash.resume(old)
+            self.assertEqual(old.wait(timeout=10), 0)
+            self.check_locks(True, True)
+            crash.resume(contender)
+            self.assertEqual(contender.wait(timeout=10), 1)
+            self.assertEqual(contender.stdout.read(), b"")
+            self.assertIn(b"database busy", contender.stderr.read())
+            self.assertEqual(self.log.read_bytes(), journal)
+            self.assertEqual(self.path.read_bytes(), self.before)
+            crash.resume(writer)
+            self.assertEqual(writer.wait(timeout=10), 0)
+
+        self.check_locks(False, False)
+        self.assertFalse(self.log.exists())
+        self.assertEqual(compare(self.root, reference(START, native)), stable)
+        if native:
+            self.reject(old_plan, b"stale")
+        retry = edit(3 if native else 2, edits)
+        complete(self.root, "commit", retry)
+        complete(expected, "commit", retry)
+        rows = reference(START, native + edits)
+        self.assertEqual(compare(self.root, rows), compare(expected, rows))
+
+    def test_commit_retry_after_pending_lock(self):
+        self.lock_transition("commit")
+
+    def test_rollback_after_pending_lock(self):
+        self.lock_transition("rollback")
 
     def test_sqlite_commits_while_writer_waits(self):
         with crash.child(self.root, "commit", *self.args) as writer:

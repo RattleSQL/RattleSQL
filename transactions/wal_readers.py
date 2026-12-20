@@ -7,7 +7,7 @@ from tempfile import TemporaryDirectory
 
 import crash
 from crash import require
-from wal_capture import COMMITS, CONTROL, COVER, TABLE, compare, replay
+from wal_capture import COMMITS, COVER, TABLE, compare, replay
 
 WRITER = COMMITS + """
 for mode in ('PASSIVE', 'RESTART', 'RESTART', 'RESTART'):
@@ -19,7 +19,7 @@ pause('reused')
 raise RuntimeError('expected SIGKILL')
 """
 
-READER = CONTROL + """
+READER = crash.SQLITE_CHILD + """
 import json
 db = sqlite3.connect('file:source.db?mode=ro', uri=True, timeout=0)
 def read():
