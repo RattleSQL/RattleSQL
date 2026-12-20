@@ -55,3 +55,7 @@ counterexample: proof
 .PHONY: corpus
 corpus: build
 	python3 tools/corpus.py
+
+.PHONY: package
+package: proof
+	python3 tools/package.py

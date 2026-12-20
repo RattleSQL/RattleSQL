@@ -14,6 +14,8 @@
   `make counterexample` separately runs two rejected copies without proofs on disposable inputs.
   Keep its witnesses in sync with [the website](../site/index.html) and the proof documentation.
 - `turso.py` verifies pinned excerpts without running upstream code. Keep that network check optional.
+- `package.py` takes the checked executable and the pinned runtime's notices. Follow
+  [release staging](../CONTRIBUTING.md) and test the extracted files before publishing.
 - `context.py` is a fast, offline check. Keep it usable before toolchain setup. Test both positive and
   negative paths when changing guide discovery or plan compaction.
 

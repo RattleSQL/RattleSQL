@@ -78,3 +78,29 @@ For features tied to Turso's async pager, AST, VM or proc macros, start with
 the regression SQL. Import the minimal piece that fits the reader. For
 example, the overflow fixtures use recursive CTEs to write data. SQLite can
 execute those setup statements even though our reader has no CTE support.
+
+## Stage a Linux release
+
+Use a clean checkout with the pinned toolchain. Set the version in
+[src/main.rt](src/main.rt). Keep development builds distinguishable from
+the last tag. Run `make context verify mutation` and `make package`.
+Packaging takes its executable from the checked Bazel target. It writes a
+tarball and SHA-256 file under `.local/dist/` with the CLI guide, MIT
+license, Turso license and Rattle runtime notices.
+
+For a final check, extract the version being staged into a new temporary
+directory and exercise the actual binary. Substitute the intended version.
+
+```sh
+name=rattlesql-v0.1.0-linux-x86_64
+stage=$(mktemp -d)
+(cd .local/dist && sha256sum -c "$name.tar.gz.sha256")
+tar -xzf ".local/dist/$name.tar.gz" -C "$stage"
+RATTLESQL_BIN="$stage/$name/rattlesql" make test matrix demo corpus scale trace
+```
+
+Check the version, paths and notices in the archive. Verify a fresh clone
+can reproduce the documented examples. After publication, download the
+assets again and compare their digests with the staged files. Keep release
+evidence tied to the tagged source. A rebuild with another toolchain can
+change executable bytes.
