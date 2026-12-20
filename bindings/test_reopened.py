@@ -27,6 +27,8 @@ class Recovery(unittest.TestCase):
         with self.assertRaisesRegex(rattlesql.Error, "journal or WAL"):
             rattlesql.visit(path, sql, seen.append)
         self.assertEqual(seen, [])
+        with self.assertRaisesRegex(rattlesql.OperationalError, "journal or WAL"):
+            rattlesql.connect(path)
         self.assertEqual((path.read_bytes(), log.read_bytes()), before)
 
     def test_transfer(self):
@@ -48,12 +50,16 @@ class Recovery(unittest.TestCase):
     def check_queries(self, path, reference):
         before = path.read_bytes()
         for sql, params in QUERIES:
-            expected = reference.execute(sql, params).fetchall()
-            for query, source in ((rattlesql.query, path), (rattlesql.query_image, before)):
-                rows = query(source, sql, params)
-                self.assertEqual(rows, expected)
-                self.assertEqual([tuple(map(type, row)) for row in rows],
-                                 [tuple(map(type, row)) for row in expected])
+            oracle = reference.execute(sql, params)
+            expected = oracle.fetchall()
+            for connect, source in ((rattlesql.connect, path), (rattlesql.connect_image, before)):
+                with closing(connect(source)) as db:
+                    cursor = db.execute(sql, params)
+                    self.assertEqual(cursor.description, oracle.description)
+                    rows = cursor.fetchall()
+                    self.assertEqual(rows, expected)
+                    self.assertEqual([tuple(map(type, row)) for row in rows],
+                                     [tuple(map(type, row)) for row in expected])
         self.assertEqual(before, path.read_bytes())
 
     def test_indexed_transaction(self):

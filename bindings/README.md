@@ -21,7 +21,34 @@ Use a [closed, trusted snapshot](../docs/cli.md). No locking, WAL playback
 or writes. The Python module loads `bazel-bin/bindings/librattlesql.so`
 by default. Set `RATTLESQL_LIB` to an absolute path to use a different build.
 
-## Python
+## Python cursors
+
+```python
+from contextlib import closing
+import rattlesql
+
+with closing(rattlesql.connect(".local/corpus/Chinook_Sqlite.sqlite")) as db:
+    cur = db.execute("SELECT TrackId, Name FROM Track ORDER BY TrackId LIMIT ?", [3])
+    print([field[0] for field in cur.description])
+    for track_id, name in cur:
+        print(track_id, name)
+```
+
+`connect(path)` checks the snapshot and reopens it for every statement.
+Keep it closed to writers and unchanged. `connect_image(image)` retains
+immutable bytes. Neither connection holds a file descriptor between calls.
+
+Use `db.cursor()` to reuse a cursor. Each `execute` buffers all rows, so a
+late error leaves no partial result. Iterate, or use `fetchone()`, `fetchmany(n)`
+and `fetchall()`. The default batch size is `cursor.arraysize`, initially
+one. Zero requests all remaining rows. A negative size is rejected.
+`description` has the seven fields used by Python’s sqlite3, including
+names for empty results. Closing a connection invalidates its cursors.
+
+This is a single-threaded, read-only subset of Python’s DB-API.
+The SQL subset and integer parameter limits below apply to all cursors.
+
+## Streaming and direct queries
 
 `query(path, sql, params=())` returns a list of tuples. Values are
 `None`, `int`, `float`, `str` or `bytes`. A native error raises
@@ -94,7 +121,7 @@ can pass integrity checks with 60 credits where there should be 100.
   [The C test](test_consumer.c) exercises all three statuses and the layout.
 
 There are no persistent foreign handles, asynchronous interrupts or
-transaction APIs. This interface can change. It does not implement DB-API.
+transaction APIs. This interface can change.
 
 ## What was checked
 
@@ -114,7 +141,8 @@ during recovery and a lost reply. To use the checked writer, run
 
 Use `RATTLESQL_BIN=bazel-bin/rattlesql make bindings-corpus`
 after `make verify` to compare both the checked CLI and native Python rows
-with SQLite. For both paths and images all 91 SQL statements in the
-[corpus](../docs/corpus.md) matched SQLite 3.53.1 including names and types.
+with SQLite. With both streaming callbacks and cursors, paths and images
+matched SQLite 3.53.1 on all 91 SQL statements in the
+[corpus](../docs/corpus.md), including names and types.
 Physical inspection commands are CLI only. Measure the Linux x86-64 library alone with
 `wc -c bazel-bin/bindings/librattlesql.so`.

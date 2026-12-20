@@ -1,6 +1,6 @@
 """Check public snapshots against SQLite. Only the pinned inputs need network access."""
 import argparse
-from contextlib import closing
+from contextlib import closing, ExitStack
 import csv
 import hashlib
 from itertools import zip_longest
@@ -123,8 +123,15 @@ def compare_native(visit, source, sql, expected):
 
 def check(label, path, bindings=None):
     before = fingerprint(path)
-    consumers = ((bindings.visit, path), (bindings.visit_image, path.read_bytes())) if bindings else ()
-    with closing(sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
+    with ExitStack() as stack:
+        consumers, cursors = [], []
+        if bindings:
+            image = path.read_bytes()
+            consumers = [(bindings.visit, path), (bindings.visit_image, image)]
+            for connect, source in ((bindings.connect, path), (bindings.connect_image, image)):
+                connection = stack.enter_context(closing(connect(source)))
+                cursors.append(connection.cursor())
+        db = stack.enter_context(closing(sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1", uri=True)))
         schema = list(db.execute("SELECT rowid,* FROM sqlite_schema ORDER BY rowid"))
         compare(path, ["--schema"], schema)
         tables = [name for _, kind, name, *_ in schema if kind == "table"]
@@ -175,6 +182,14 @@ def check(label, path, bindings=None):
                 compare(path, [sql], db.execute(sql))
                 for visit, snapshot in consumers:
                     compare_native(visit, snapshot, sql, db.execute(sql))
+                for cursor in cursors:
+                    expected = db.execute(sql)
+                    cursor.execute(sql)
+                    if cursor.description != expected.description:
+                        raise ValueError(f"cursor description differs: {sql}")
+                    for actual, wanted in zip_longest(cursor, expected):
+                        if actual != wanted or tuple(map(type, actual)) != tuple(map(type, wanted)):
+                            raise ValueError(f"cursor row differs: {sql}")
                 queries += 1
     if fingerprint(path) != before:
         raise ValueError(f"{label}: file changed")
@@ -189,7 +204,7 @@ if __name__ == "__main__":
     bindings = None
     if parser.parse_args().bindings:
         import rattlesql as bindings
-        print("Also checking paths and in-memory images through Python and the C ABI")
+        print("Also checking streaming and buffered results on paths and images through Python and the C ABI")
     with tempfile.TemporaryDirectory() as tmp:
         check("Edges", edges(Path(tmp)), bindings)
         check("Chinook", source("lerocha/chinook-database/7f67772503d71ba90f19283c38e93923addb43fa/"

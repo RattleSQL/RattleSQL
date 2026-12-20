@@ -24,8 +24,9 @@ Stored rows count each table once, even though both raw and SQL scans visit it.
 
 With `RATTLESQL_BIN=bazel-bin/rattlesql make bindings-corpus`, the same 91
 queries also run through the [Python and C adapters](../bindings/README.md).
-Both the path and the in-memory image matched SQLite 3.53.1 on column names,
-field types and values. The runner checks names against the SQLite cursor
+Streaming callbacks and buffered cursors each read both the path and the
+in-memory image. All four combinations matched SQLite 3.53.1 on column
+names, field types and values. The runner checks names against the SQLite cursor
 even for empty results. Physical scans still run only through the CLI.
 
 ### Index inspection on main

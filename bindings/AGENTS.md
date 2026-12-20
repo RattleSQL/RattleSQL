@@ -13,5 +13,10 @@ separate Bazel package and never change a checked target's proof mode to satisfy
 - `make bindings-test` supplies the isolated writer and test helpers from transactions/.
   Use them only on fresh temporary fixtures. Check refusal with a journal, then compare the
   closed snapshot after independent recovery. Never recover a database inside an adapter.
+- Keep buffered cursors separate from the streaming API. Publish rows and description only after
+  a successful scan. Closing the connection must release buffered rows and invalidate its cursors.
+  Test empty results, re-execution and a late read failure with `make bindings-test`. Compare
+  [Turso’s cursor cases](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/bindings/python/tests/test_database.py#L318-L398)
+  and Python sqlite3 when adding driver methods.
 
 Update this guide and the binding reference when ownership, status, build or packaging behavior changes.

@@ -101,3 +101,9 @@ class BindingsTests(unittest.TestCase):
         self.assertTrue(seen)
         with self.assertRaises(rattlesql.Error):
             rattlesql.query(self.path, sql)
+        with closing(rattlesql.connect(self.path)) as db:
+            cursor = db.cursor()
+            with self.assertRaisesRegex(rattlesql.OperationalError, "repeated page"):
+                cursor.execute(sql)
+            self.assertIsNone(cursor.description)
+            self.assertEqual(cursor.fetchall(), [])

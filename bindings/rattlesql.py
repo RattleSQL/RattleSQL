@@ -1,13 +1,27 @@
 """Experimental in-process RattleSQL queries. No SQLite or subprocess dependency."""
+from collections import deque
 import ctypes as c
 import os
 from pathlib import Path
+from weakref import WeakSet
 
 _DEFAULT = Path(__file__).resolve().parents[1] / "bazel-bin/bindings/librattlesql.so"
 
 
 class Error(Exception):
-    """The native engine rejected or could not finish the query."""
+    """Base class for RattleSQL errors."""
+
+
+class DatabaseError(Error):
+    """A query, source or cursor operation failed."""
+
+
+class OperationalError(DatabaseError):
+    """The native engine rejected the snapshot or could not complete a query."""
+
+
+class ProgrammingError(DatabaseError):
+    """Invalid use of a cursor, connection or parameter."""
 
 
 class _Field(c.Structure):
@@ -79,7 +93,7 @@ def _visit(kind, source, sql, on_row, params, on_columns):
     def report(_context, data, length):
         nonlocal failure
         try:
-            failure = Error(c.string_at(data, length).decode("utf-8"))
+            failure = OperationalError(c.string_at(data, length).decode("utf-8"))
         except BaseException as exc:
             failure = exc
 
@@ -107,3 +121,119 @@ def query_image(image, sql, params=()):
     rows = []
     visit_image(image, sql, rows.append, params)
     return rows
+
+
+def connect(path):
+    """Validate a closed snapshot. Each statement opens the same path afresh."""
+    return Connection(visit, os.path.join(os.getcwdb(), os.fsencode(path)))
+
+
+def connect_image(image):
+    """Validate and retain a complete SQLite snapshot supplied as bytes."""
+    return Connection(visit_image, image)
+
+
+class Connection:
+    """Single-threaded read-only cursor factory. No open file between calls."""
+
+    def __init__(self, reader, source):
+        # Use the normal engine checks without scanning any table rows.
+        reader(source, "SELECT name FROM sqlite_schema LIMIT 0", lambda row: None)
+        self._reader = reader
+        self._source = source
+        self._cursors = WeakSet()
+
+    def _check(self):
+        if self._source is None:
+            raise ProgrammingError("closed database")
+
+    def close(self):
+        for cursor in list(self._cursors):
+            cursor.close()
+        self._source = None
+
+    def cursor(self):
+        self._check()
+        return Cursor(self)
+
+    def execute(self, sql, parameters=()):
+        return self.cursor().execute(sql, parameters)
+
+
+class Cursor:
+    """Buffer one result. Use visit or visit_image for streaming queries."""
+    rowcount = -1
+    arraysize = 1
+
+    def __init__(self, connection):
+        connection._check()
+        self._connection = connection
+        connection._cursors.add(self)
+        self._closed = False
+        self._rows = deque()
+        self._description = None
+
+    @property
+    def connection(self):
+        return self._connection
+
+    @property
+    def description(self):
+        return self._description
+
+    def _check(self):
+        if self._closed:
+            raise ProgrammingError("closed cursor")
+        self._connection._check()
+
+    def close(self):
+        self._closed = True
+        self._connection._cursors.discard(self)
+        self._rows.clear()
+        self._description = None
+
+    def execute(self, sql, parameters=()):
+        self._check()
+        self._rows.clear()
+        self._description = None
+        rows, headers = deque(), []
+        try:
+            self._connection._reader(self._connection._source, sql, rows.append, parameters,
+                                     on_columns=headers.append)
+        except (TypeError, OverflowError) as error:
+            raise ProgrammingError(str(error)) from error
+        # An error after the first row must never publish a partial result.
+        self._check()
+        self._description = tuple((name, None, None, None, None, None, None) for name in headers[0])
+        self._rows = rows
+        return self
+
+    def fetchone(self):
+        self._check()
+        return self._rows.popleft() if self._rows else None
+
+    def fetchmany(self, size=None):
+        self._check()
+        if size is None:
+            size = self.arraysize
+        if type(size) is not int or size < 0:
+            raise ProgrammingError("expected a nonnegative fetch size")
+        if size == 0:
+            return self.fetchall()
+        return [self._rows.popleft() for _ in range(min(size, len(self._rows)))]
+
+    def fetchall(self):
+        self._check()
+        rows = list(self._rows)
+        self._rows.clear()
+        return rows
+
+    def __iter__(self):
+        self._check()
+        return self
+
+    def __next__(self):
+        row = self.fetchone()
+        if row is None:
+            raise StopIteration
+        return row

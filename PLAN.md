@@ -22,9 +22,12 @@ Recovery needs a known input or a receipt. The byte model assumes correct sync a
 [Try](https://rattlesql.dev/?cut=rollback#crash) two crashes or [the missing page](https://rattlesql.dev/flight.html).
 Keep `make crash-counterexample fault-test power-test` working when touching shared storage code.
 
-**Next action.** Build a small buffered Python cursor over `visit` and `visit_image` in `bindings/rattlesql.py`.
-Check description, iteration, fetch sizes, resource cleanup and errors against sqlite3 with `make bindings-test`.
-Keep streaming callbacks available. Do not imply write support, statement caching or DB-API compliance.
+[Python cursors](bindings/README.md#python-cursors) buffer one result and release it on close or re-execution.
+`bindings/test_cursor.py` exercises errors, fetch methods and cleanup. Streaming remains available.
+
+**Next action.** Stage an experimental wheel locally for Linux x86-64 with AVX2. Bundle the native
+library, verify notices with `tools/package.py` and check isolated installation outside the checkout.
+Exercise file and image input without PYTHONPATH or a system SQLite dependency. Keep publication separate.
 
 ## Start from zero
 
