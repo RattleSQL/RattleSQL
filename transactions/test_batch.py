@@ -1,10 +1,14 @@
 """Compare indexed batches and interrupted resizes against SQLite's own SQL."""
+from contextlib import closing
+import json
 from pathlib import Path
 import sqlite3
+import subprocess
 from tempfile import TemporaryDirectory
 import unittest
 
 import crash
+import sql_crash
 from batches import START, compare, complete, encode, execute, interrupt, reference
 
 
@@ -18,16 +22,22 @@ class Batches(unittest.TestCase):
         args = encode(rows, edits)
         old = reference(rows, [])
         new = reference(rows, edits)
+        self.replay(args, old, new, label, resize)
+
+    def replay(self, args, old, new, label, resize, check=compare):
         base = self.root / label
         base.mkdir()
         steps = complete(base, "commit", args)
-        committed = compare(base, new)
-        self.assertIn("write-3", steps)  # index root
+        committed = check(base, new)
+        if check is compare:
+            self.assertIn("write-3", steps)  # index root
         self.assertEqual("truncate" in steps, resize == "shrink")
         abort = base / "abort"
         abort.mkdir()
         complete(abort, "rollback", args)
-        original = compare(abort, old)
+        original = check(abort, old)
+        for version, image in enumerate((original, committed), 1):
+            self.assertEqual([int.from_bytes(image[i:i+4], "big") for i in (24, 92)], [version] * 2)
         self.assertEqual(len(original) < len(committed), resize == "grow")
         self.assertEqual(len(original) > len(committed), resize == "shrink")
 
@@ -41,8 +51,8 @@ class Batches(unittest.TestCase):
                 other = crash.fork(folder, "rattle")
                 complete(other, "recover", args)
                 crash.require(not (other / "transfer.db-journal").exists(), "Rattle left a sidecar")
-                self.assertEqual(compare(other, expected), committed if done else original)
-                self.assertEqual(compare(folder, expected), committed if done else original)
+                self.assertEqual(check(other, expected), committed if done else original)
+                self.assertEqual(check(folder, expected), committed if done else original)
 
         # Repeat every restore step after the file length has changed.
         source = base / "source"
@@ -56,8 +66,8 @@ class Batches(unittest.TestCase):
                 interrupt(folder, "recover", args, restore, stop)
                 other = crash.fork(folder, "rattle")
                 complete(other, "recover", args)
-                self.assertEqual(compare(folder, old), original)
-                self.assertEqual(compare(other, old), original)
+                self.assertEqual(check(folder, old), original)
+                self.assertEqual(check(other, old), original)
 
     def test_edits(self):
         self.trial(START, [("update", 1, 99, "雪"), ("delete", -1),
@@ -81,3 +91,53 @@ class Batches(unittest.TestCase):
                 self.assertTrue(b"CHECK" in result.stderr or b"UNIQUE" in result.stderr)
                 self.assertFalse(result.stdout)
                 self.assertFalse(list(self.root.iterdir()))
+
+    def test_sql_table_and_index_disagree_mid_commit(self):
+        results = list(sql_crash.replay(self.root))
+        self.assertEqual([row for row in results if row[1] != row[2]], [("write-2", 2, 1, 1)])
+        self.assertIn(("synced", 2, 2, 1), results)
+        self.assertIn(("commit", 2, 2, 2), results)
+
+    def test_sql_resizes_and_interrupted_recovery(self):
+        large = "☽" * 6000
+        grow = f"UPDATE items SET value='{large}', rank=90 WHERE id=1;"
+        shrink = "DELETE FROM items WHERE id=1; INSERT INTO items VALUES(0,50,'O''Brien');"
+        for initial, changes, resize in [(sql_crash.INITIAL, grow, "grow"),
+                                         (sql_crash.INITIAL + grow, shrink, "shrink")]:
+            old, new = sql_crash.reference(initial, changes)
+            self.replay(["sql", initial, changes], old, new, resize, resize)
+
+    def test_sql_named_table_with_null(self):
+        query = "SELECT * FROM moons ORDER BY id"
+
+        def check(folder, expected):
+            path = folder / "transfer.db"
+            with closing(sqlite3.connect(path.as_uri() + "?mode=rw", uri=True)) as db:
+                self.assertEqual(db.execute(query).fetchall(), expected)
+                self.assertEqual(db.execute("PRAGMA integrity_check").fetchall(), [("ok",)])
+            if not (folder / "transfer.db-journal").exists():
+                raw = subprocess.check_output([crash.READER, path, query], timeout=10)
+                self.assertEqual([tuple(json.loads(line)) for line in raw.splitlines()], expected)
+            return path.read_bytes()
+
+        initial = "CREATE TABLE moons(id INTEGER PRIMARY KEY, name TEXT); INSERT INTO moons VALUES(1,NULL),(-1,'Io');"
+        edits = "UPDATE moons SET name='Europa' WHERE id=1; DELETE FROM moons WHERE id=-1; INSERT INTO moons VALUES(2,NULL)"
+        old, new = sql_crash.reference(initial, edits, query)
+        self.replay(["sql", initial, edits], old, new, "nullable", "same", check)
+
+    def test_sql_rejection_precedes_fixture_creation(self):
+        for bad in ["UPDATE items SET rank=40 WHERE id=1; DELETE FROM items WHERE id=-1",
+                    "INSERT INTO items VALUES(3,-1,'bad')",
+                    "DELETE FROM items WHERE id=2; INSERT INTO items VALUES(1,30,'duplicate')"]:
+            with self.assertRaises(sqlite3.IntegrityError):
+                sql_crash.reference(sql_crash.INITIAL, bad)
+            self.reject_sql(bad)
+        for unsupported in ["", "COMMIT", "ATTACH 'other.db' AS other", sql_crash.SCHEMA,
+                            "DELETE FROM items WHERE id=1; DROP TABLE items"]:
+            self.reject_sql(unsupported)
+
+    def reject_sql(self, edits):
+        result = execute(self.root, "commit", ["sql", sql_crash.INITIAL, edits])
+        self.assertEqual((result.returncode, result.stdout), (1, b""))
+        self.assertTrue(result.stderr.startswith(b"transaction: "))
+        self.assertEqual(list(self.root.iterdir()), [])

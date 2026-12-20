@@ -1,16 +1,25 @@
 load("@rattle//bazel:rules.bzl", "rattle_binary", "rattle_library")
 
-CLI = ["src/main.rt", "src/script.rt"]
+SCRIPTS = ["src/script.rt"]
+CLI = ["src/main.rt"]
 
 rattle_library(
     name = "images",
-    srcs = glob(["src/*.rt"], exclude = CLI),
+    srcs = glob(["src/*.rt"], exclude = CLI + SCRIPTS),
     deps = ["//wire", "@rattle//library/std"],
+    visibility = ["//transactions:__pkg__"],
+)
+
+rattle_library(
+    name = "scripts",
+    root = "src/script.rt",
+    srcs = SCRIPTS,
+    deps = [":images", "//:engine", "@rattle//library/std"],
     visibility = ["//transactions:__pkg__"],
 )
 
 rattle_binary(
     name = "writer",
     srcs = CLI,
-    deps = [":images", "//:engine", "@rattle//library/std"],
+    deps = [":images", ":scripts", "@rattle//library/std"],
 )

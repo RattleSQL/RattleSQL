@@ -90,6 +90,12 @@ fn run() -> Check<()> {
     let existing = args.len() >= 4 && args[2] == "existing";
     let plan = if args.len() == 2 && (mode == "transfer" || mode == "rollback" || mode == "recover" || native) {
         changes::Changes::plan(images::accounts(70, 30, 1)?, images::accounts(30, 70, 2)?, true)?
+    } else if args.len() == 5 && args[2] == "sql"
+        && (mode == "commit" || mode == "rollback" || mode == "recover") {
+        // Only the fresh fixture path accepts SQL. Reconstruct the plan
+        // from both scripts on restart, before opening any files.
+        let (before, after) = scripts::transaction(&args[3], &args[4])?;
+        changes::Changes::plan(before, after, false)?
     } else if args.len() >= 3 && (args[2] == "batch" || existing)
         && (mode == "commit" || mode == "rollback" || mode == "recover") {
         if existing {

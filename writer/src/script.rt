@@ -1,3 +1,5 @@
+#![dialect(Rust)]
+
 // Parse one schema and its literal rows in memory. There is no filename,
 // catalog of existing tables, or statement that can modify another file.
 use std::collections::{BTreeMap, BTreeSet};
@@ -142,11 +144,6 @@ impl Ranked {
         }
         Ok(())
     }
-
-    fn finish(self) -> Check<Vec<Item>> {
-        if self.ranks.is_none() { return Err("expected CREATE UNIQUE INDEX by_rank"); }
-        Ok(self.rows.into_values().collect())
-    }
 }
 
 fn column(t: &mut Tokens<'_>, expected: &str) -> Check<()> {
@@ -155,7 +152,7 @@ fn column(t: &mut Tokens<'_>, expected: &str) -> Check<()> {
 }
 
 // Only accept the schema that indexed_image actually writes.
-fn ranked(t: &mut Tokens<'_>) -> Check<Vec<u8>> {
+fn ranked(t: &mut Tokens<'_>) -> Check<State> {
     t.expect("not")?;
     t.expect("null")?;
     t.expect("check")?;
@@ -188,10 +185,36 @@ fn ranked(t: &mut Tokens<'_>) -> Check<Vec<u8>> {
         }
     }
     t.end()?;
-    images::indexed_image(&mut items.finish()?, 1)
+    if items.ranks.is_none() { return Err("expected CREATE UNIQUE INDEX by_rank"); }
+    Ok(State::Indexed(items))
 }
 
-pub fn create(sql: &str) -> Check<Vec<u8>> {
+enum State {
+    Indexed(Ranked),
+    Text { table: String, key: String, value: String, rows: BTreeMap<i64, Option<String>> },
+}
+
+impl State {
+    fn image(&self, version: u32) -> Check<Vec<u8>> {
+        match self {
+            State::Indexed(items) => images::indexed_rows(items.rows.values().collect(), version),
+            State::Text { table, key, value, rows } => images::text_image(table, key, value, rows, version),
+        }
+    }
+
+    fn edits(&mut self, t: &mut Tokens<'_>) -> Check<()> {
+        loop {
+            match self {
+                State::Indexed(items) => items.edit(t)?,
+                State::Text { table, key, value, rows } => text_edit(t, table, key, value, rows)?,
+            }
+            if !t.eat(";") || t.rest.trim().is_empty() { break; }
+        }
+        t.end()
+    }
+}
+
+fn seed(sql: &str) -> Check<State> {
     let mut t = Tokens { rest: sql };
     t.expect("create")?;
     t.expect("table")?;
@@ -210,46 +233,62 @@ pub fn create(sql: &str) -> Check<Vec<u8>> {
     t.expect("text")?;
     t.expect(")")?;
 
-    // Execute in statement order, then bulk load the surviving records
-    // in signed key order. A missing row differs from an existing NULL.
-    let mut rows = BTreeMap::new();
-    while t.eat(";") && !t.rest.trim().is_empty() {
-        if t.eat("delete") {
-            t.expect("from")?;
-            target(&mut t, &table)?;
-            rows.remove(&where_key(&mut t, &key)?);
-            continue;
-        }
-        if t.eat("update") {
-            target(&mut t, &table)?;
-            t.expect("set")?;
-            if !identifier(&mut t)?.eq_ignore_ascii_case(&value) { return Err("expected text column"); }
-            t.expect("=")?;
-            let text = literal(&mut t)?;
-            let id = where_key(&mut t, &key)?;
-            if let Some(current) = rows.get_mut(&id) { *current = text; }
-            continue;
-        }
-        t.expect("insert")?;
-        t.expect("into")?;
-        target(&mut t, &table)?;
-        if t.eat("(") {
-            if !identifier(&mut t)?.eq_ignore_ascii_case(&key) { return Err("expected primary key first"); }
-            t.expect(",")?;
-            if !identifier(&mut t)?.eq_ignore_ascii_case(&value) { return Err("expected text column second"); }
-            t.expect(")")?;
-        }
-        t.expect("values")?;
-        loop {
-            t.expect("(")?;
-            let id = rowid(&mut t)?;
-            t.expect(",")?;
-            let text = literal(&mut t)?;
-            t.expect(")")?;
-            if rows.insert(id, text).is_some() { return Err("duplicate primary key"); }
-            if !t.eat(",") { break; }
-        }
-    }
+    let mut state = State::Text { table, key, value, rows: BTreeMap::new() };
+    if t.eat(";") && !t.rest.trim().is_empty() { state.edits(&mut t)?; }
     t.end()?;
-    images::text_image(&table, &key, &value, &rows)
+    Ok(state)
+}
+
+// A missing row differs from an existing NULL.
+fn text_edit(t: &mut Tokens<'_>, table: &str, key: &str, value: &str,
+             rows: &mut BTreeMap<i64, Option<String>>) -> Check<()> {
+    if t.eat("delete") {
+        t.expect("from")?;
+        target(t, table)?;
+        rows.remove(&where_key(t, key)?);
+        return Ok(());
+    }
+    if t.eat("update") {
+        target(t, table)?;
+        t.expect("set")?;
+        if !identifier(t)?.eq_ignore_ascii_case(value) { return Err("expected text column"); }
+        t.expect("=")?;
+        let text = literal(t)?;
+        let id = where_key(t, key)?;
+        if let Some(current) = rows.get_mut(&id) { *current = text; }
+        return Ok(());
+    }
+    t.expect("insert")?;
+    t.expect("into")?;
+    target(t, table)?;
+    if t.eat("(") {
+        if !identifier(t)?.eq_ignore_ascii_case(key) { return Err("expected primary key first"); }
+        t.expect(",")?;
+        if !identifier(t)?.eq_ignore_ascii_case(value) { return Err("expected text column second"); }
+        t.expect(")")?;
+    }
+    t.expect("values")?;
+    loop {
+        t.expect("(")?;
+        let id = rowid(t)?;
+        t.expect(",")?;
+        let text = literal(t)?;
+        t.expect(")")?;
+        if rows.insert(id, text).is_some() { return Err("duplicate primary key"); }
+        if !t.eat(",") { break; }
+    }
+    Ok(())
+}
+
+pub fn create(sql: &str) -> Check<Vec<u8>> {
+    seed(sql)?.image(1)
+}
+
+// Both inputs are scripts. The caller gets two complete images or nothing.
+// No DDL, path or live database handle crosses the edit boundary.
+pub fn transaction(initial: &str, edits: &str) -> Check<(Vec<u8>, Vec<u8>)> {
+    let mut state = seed(initial)?;
+    let before = state.image(1)?;
+    state.edits(&mut Tokens { rest: edits })?;
+    Ok((before, state.image(2)?))
 }

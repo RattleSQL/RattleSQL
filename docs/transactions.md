@@ -56,7 +56,8 @@ then change just the database's `user_version` to catch a mismatch with correct 
 ## Scope and evidence
 
 The writer runs only in disposable directories. It accepts the transfer
-fixture and [one indexed schema](#indexed-batches). Reusing an existing
+fixture, [fresh SQL scripts](#one-query-two-answers) and
+[one indexed schema](#indexed-batches). Reusing an existing
 indexed file requires a byte comparison under lock. Restart needs the
 known input or an [edit receipt](#restart-without-the-original-rows).
 The released CLI and the bindings remain read-only.
@@ -288,6 +289,40 @@ intermediate database and two flags. It never reads either recovery result.
 the model. Rattle rejects it at `crash_byte.pending_old`. The unproved
 copy can then predict a file with just the debit persisted. SQLite reads
 60 credits from that file and 100 from the checked prediction.
+
+## One query, two answers
+
+Run `make crash-sql` on Linux. Io owns rank 50. Move Io to rank 99, then
+give Titan rank 50 in the same transaction. Kill the writer after it
+replaces the table but before it updates the unique index.
+
+On a copy without the journal, SQLite 3.53.1 answers the same question
+two ways. Only the access path changes.
+
+```sql
+SELECT id FROM items NOT INDEXED WHERE rank = 50;         -- 2, Titan
+SELECT id FROM items INDEXED BY by_rank WHERE rank = 50; -- 1, Io
+```
+
+| SIGKILL after | Table alone | Index alone | With journal recovery |
+| --- | --- | --- | --- |
+| Table write | Titan | Io | Io |
+| Index write | Titan | Titan | Io |
+| Database sync | Titan | Titan | Io |
+| Journal deletion | Titan | Titan | Titan |
+
+The [demo](../transactions/sql_crash.py) repeats the transaction at 12
+stops. SQLite and RattleSQL each get their own copy of the interrupted
+files. Both restored identical bytes at every stop. The check compares
+the full rows, index and both lookups with the expected outcome. A synced
+database can still roll back while its journal exists.
+
+The [harness](../transactions/test_batch.py) uses the [image writer’s SQL](../writer/README.md)
+to build a new fixture, then applies a second script containing inserts,
+updates and deletes. Recovery requires both scripts. The tests also grow
+and remove an 18,000-byte value, interrupt the rollback itself and cover a
+nullable text column without an index. A constraint error discards the
+whole batch before any file is created. This mode cannot edit an existing database.
 
 ## Indexed batches
 

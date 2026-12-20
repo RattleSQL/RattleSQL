@@ -60,6 +60,10 @@ Run [`make crash-demo`](docs/transactions.md) or `make reverse-demo` locally
 to kill real processes on disposable files. Save the files with
 [`make crash-replay`](docs/transactions.md#replay-offline) and reopen them with your own SQLite.
 
+Kill a write between the table and its index. A scan says Titan owns rank 50.
+The index says Io. Run [`make crash-sql`](docs/transactions.md#one-query-two-answers)
+to see which answer survives.
+
 In a [longer test](docs/transactions.md#100-seeds) of the experimental
 writer, SQLite and RattleSQL recovered identical files after all
 51,200 interrupted batches.

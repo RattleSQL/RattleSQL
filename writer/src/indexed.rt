@@ -32,7 +32,12 @@ fn entry(item: &Item) -> Check<Vec<u8>> {
     Ok(cell)
 }
 
-pub fn indexed_image(items: &mut [Item], version: u32) -> Check<Vec<u8>> {
+pub fn indexed_image(items: &[Item], version: u32) -> Check<Vec<u8>> {
+    indexed_rows(items.iter().collect(), version)
+}
+
+// Sort borrowed rows so the SQL state can survive encoding a before-image.
+pub fn indexed_rows(mut items: Vec<&Item>, version: u32) -> Check<Vec<u8>> {
     let mut table = Table::new("items", DDL)?;
     allocate(&mut table.image)?;
     definition(&mut table.image, &mut table.schema, "by_rank", "items", 3, INDEX)?;
@@ -67,5 +72,5 @@ pub fn indexed_args(args: &[String]) -> Check<Vec<u8>> {
         items.push(Item { id, rank, value: args[i + 2].clone() });
         i += 3;
     }
-    indexed_image(&mut items, 1)
+    indexed_image(&items, 1)
 }

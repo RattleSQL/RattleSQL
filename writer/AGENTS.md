@@ -4,7 +4,8 @@ This crate emits a complete new database to stdout. It accepts no paths and neve
 Keep it separate from the released CLI and bindings. See [the experiment](README.md) for the input contract.
 
 - Run `make writer-fast-test` while editing. It exercises the same fresh files without proof checking.
-  Keep the script parser in the writer executable. Only the image library is shared with transactions.
+  Share only the scripts and images libraries with the transaction harness. Keep parsing and image
+  construction in memory. Run `make crash-test` too when a script or encoding change affects replay.
 - Run `make writer-test` for the checked writer, then repeat with `RATTLESQL_BIN=bazel-bin/rattlesql` after
   `make proof` to use the checked reader too. The tests must fail on a nonzero writer or reader exit.
 - Create files exclusively in temporary directories. Check the schema, integrity and ordered rows using SQLite,

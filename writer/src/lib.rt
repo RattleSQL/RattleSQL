@@ -3,7 +3,7 @@
 mod encode;
 mod integer;
 mod indexed;
-pub use indexed::{Item, indexed_image, indexed_args};
+pub use indexed::{Item, indexed_image, indexed_rows, indexed_args};
 
 pub type Check<T> = Result<T, &'static str>;
 pub const PAGE: usize = 4096;
@@ -254,7 +254,7 @@ fn quoted(name: &str) -> Check<String> {
 // Rebuild the declaration from validated names. Never store user-supplied
 // SQL text in page one, even if its first statement was valid.
 pub fn text_image(name: &str, key: &str, value: &str,
-                  rows: &std::collections::BTreeMap<i64, Option<String>>) -> Check<Vec<u8>> {
+                  rows: &std::collections::BTreeMap<i64, Option<String>>, version: u32) -> Check<Vec<u8>> {
     if name.to_ascii_lowercase().starts_with("sqlite_") { return Err("reserved table name"); }
     if key.eq_ignore_ascii_case(value) { return Err("duplicate column name"); }
     let ddl = format!("CREATE TABLE {}({} INTEGER PRIMARY KEY, {} TEXT)", quoted(name)?, quoted(key)?, quoted(value)?);
@@ -262,7 +262,10 @@ pub fn text_image(name: &str, key: &str, value: &str,
     for (id, text) in rows {
         text_record(&mut table, *id, text.as_deref())?;
     }
-    table.complete()
+    let mut image = table.complete()?;
+    be32(&mut image, 24, version as usize);
+    be32(&mut image, 92, version as usize);
+    Ok(image)
 }
 
 pub fn build(args: &[String]) -> Check<Vec<u8>> {

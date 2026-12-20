@@ -9,6 +9,8 @@
   For the fixed indexed schema, check all surviving ranks at CREATE UNIQUE INDEX and each new rank
   thereafter. Require the declared names and constraints to match the DDL in indexed.rt exactly.
   Distinguish an absent key from a key storing NULL. Keep sorted encoding separate from these checks.
+- Capture both scripts in the transaction plan. Build the before-image before running any edits.
+  The second script accepts DML only. Check both copies of the change counter in test_batch.py.
 - Keep indexed items and their covering keys in signed integer order. Page three is reserved for
   by_rank before allocating overflow. Check table and index columns with SQLite and `--index`.
   Exercise both edges of each signed integer width and the zero/one constant tags.

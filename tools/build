@@ -7,14 +7,16 @@ root="${RATTLE_HOME:-$PWD/.local/toolchain}/rattle"
 lib="$root/library"
 name=rattlesql
 crates=(engine=src/lib.rt,core,std,wire rattlesql=src/main.rt,core,std,engine)
+writers=(engine=src/lib.rt,core,std,wire images=writer/src/lib.rt,core,std,wire
+         scripts=writer/src/script.rt,core,std,engine,images)
 if [[ ${1:-} == --writer ]]; then
     shift
     name=writer
-    crates=(engine=src/lib.rt,core,std,wire images=writer/src/lib.rt,core,std,wire writer=writer/src/main.rt,core,std,engine,images)
+    crates=("${writers[@]}" writer=writer/src/main.rt,core,std,images,scripts)
 elif [[ ${1:-} == --transactions ]]; then
     shift
     name=transactions
-    crates=(engine=src/lib.rt,core,std,wire images=writer/src/lib.rt,core,std,wire transactions=transactions/src/main.rt,core,std,engine,images,wire)
+    crates=("${writers[@]}" transactions=transactions/src/main.rt,core,std,engine,images,scripts,wire)
 fi
 exec "$root/build/rattle" build --unproved --crate-name "$name" \
     --output ".local/$name" --library-crates core,os,access,heap,global,alloc,std \

@@ -10,13 +10,14 @@ disposable files until locking, atomicity, durability and recovery have independ
 
 ## Now
 
-**M12 is active.** Keep SQL writes in the separate, pathless [image writer](writer/README.md).
-The CLI, C library, Python and Node remain read-only. Keep the experimental M8 ABI under test.
+**M12 is active.** The CLI, C library, Python and Node remain read-only. Keep the M8 ABI under test.
+The pathless [writer](writer/README.md) and [SQL recovery demo](docs/transactions.md#one-query-two-answers)
+share a parser. Only disposable tests can persist a transaction.
 
-**Next action.** Replay the indexed SQL mutations in a fresh disposable batch. Share the parser in
-`writer/src/script.rt` with `transactions/src/batch.rt`. Test growth, shrinkage and a rejected script
-in `transactions/test_batch.py`. Compare the recovered file bytes, index and rows with both readers.
-Run `make writer-fast-test crash-test`, then `make writer-test crash-verify crash-counterexample`.
+**Next action.** Add text projection functions to SELECT, including derived sources. Start with
+`concat(name, '!!!')`, `upper` and `lower` in `src/sql.rt` and `src/derived.rt`. Compare NULL, non-ASCII
+and empty text with SQLite. Add path and image cases to `bindings/fixture.py`. Run `make test matrix`,
+`make bindings-test bindings-node` and review the pinned subqueries using `make dialect-record`.
 
 Run `make test matrix dialect` for reads. [The 358 reads](docs/dialect.md) compare one closed
 snapshot with SQLite. For new matches run `make dialect-record` and review the named changes.
@@ -132,8 +133,8 @@ languages and the acceptance details are working proposals.
     scripts of 100 operations each, before and after a SQLite edit.
   - The [unique index](writer/README.md#create-a-unique-index) checks conflicts when built and on each
     subsequent change. The fixed items schema requires one index leaf and aborts on constraint errors.
-  - Replay the same operations through [disposable transactions](docs/transactions.md). Kill at each
-    persistence boundary and compare full logical state and index contents after independent recovery.
+  - [SQL recovery](docs/transactions.md#one-query-two-answers) agrees byte for byte after 12 stops.
+    `make crash-verify` also covers named tables, indexed growth and shrinkage, and interrupted rollback.
   - Keep the reader moving. Next SQL targets include general joins, string functions and ordered aggregates.
     Keep `make catalogue workloads dialect` fixed. Use new fixtures to test beyond the published workloads.
 

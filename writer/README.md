@@ -72,6 +72,10 @@ one id. The index is required and must fit on one 4 KiB page.
 The [tests](test_script.py) compare the file with the equivalent
 `--indexed` image and check lookups through the index in both readers.
 
+The [crash test](../docs/transactions.md#one-query-two-answers) runs the same SQL
+parser in a separate process. It kills the writer between writing the
+table and its index, then asks SQLite which row owns a rank.
+
 ## Ordered pairs
 
 With no mode flag, the writer takes ordered pairs of signed rowids and
