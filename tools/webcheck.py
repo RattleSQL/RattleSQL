@@ -116,6 +116,11 @@ def moons(page, url):
     assert page.inner_text(".example:visible samp") == "[(128, 'Titan', 'Saturn')]"
     assert page.locator("#demo fieldset").evaluate("(box) => box.scrollWidth <= box.clientWidth")
     press(page, "#python", "ArrowRight")
+    assert page.inner_text(".example:visible samp") == "[ [ 128n, 'Titan', 'Saturn' ] ]"
+    assert page.locator("#demo fieldset").evaluate("(box) => box.scrollWidth <= box.clientWidth")
+    assert page.locator("#run > a").evaluate_all("(links) => new Set(links.map(a => a.offsetTop)).size === 1")
+    assert page.locator("#demo label").evaluate_all("(labels) => new Set(labels.map(l => l.offsetTop)).size === 1")
+    press(page, "#node", "ArrowRight")
     assert page.locator("#raw").is_checked()
 
 

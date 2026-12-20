@@ -57,9 +57,9 @@ legend, input { position: absolute; clip-path: inset(50%); width: 1px; height: 1
 label { display: inline-block; font: 600 .95rem Space, sans-serif; padding: .6rem 1rem; color: #c7cde7; cursor: pointer; border-radius: 7px; }
 label:hover { background: var(--line); }
 input:checked + label { background: var(--cream); color: var(--ink); }
-.example pre { margin: 1.6rem 0; min-height: 3.5em; white-space: pre-wrap; overflow-wrap: anywhere; }
+.example pre { margin: 1.6rem 0; min-height: 5.25em; white-space: pre-wrap; overflow-wrap: anywhere; }
 .example { display: none; }
-#raw:checked ~ .scan, #sql:checked ~ .query, #python:checked ~ .python { display: block; }
+#raw:checked ~ .scan, #sql:checked ~ .query, #python:checked ~ .python, #node:checked ~ .node { display: block; }
 small, figcaption { display: block; color: #abb4d5; }
 small { padding-top: 1.3rem; border-top: 1px solid var(--line); }
 samp { display: block; font-size: clamp(.85rem, 1.42vw, 1.1rem); margin-top: .6rem; }
@@ -82,8 +82,9 @@ footer span { margin-right: auto; }
 }
 @media (max-width: 540px) {
   header, nav, footer { gap: .8rem; font-size: .9rem; }
-  fieldset label { font-size: .86rem; padding: .6rem .62rem; }
-  .install { font-size: clamp(.72rem, 3.05vw, .87rem); }
+  fieldset label { font-size: .86rem; padding: .6rem clamp(.48rem, 2.6vw, .9rem); }
+  .install { padding-inline: 12px; font-size: clamp(.69rem, 3.35vw, .87rem); }
+  fieldset samp { font-size: clamp(.78rem, 3.9vw, .85rem); }
   .brand { font-size: 1.25rem; gap: .25rem; }
   .brand img { width: 32px; height: 32px; }
   header { padding-block: 1rem; }
