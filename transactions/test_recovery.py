@@ -87,6 +87,16 @@ class RecoveryTests(unittest.TestCase):
         self.log.write_bytes(original)
         self.assertEqual(crash.sqlite(self.path), crash.OLD)
 
+    def test_draft_must_match_surviving_sectors(self):
+        crash.stop_at(self.folder, "draft")
+        draft = self.log.read_bytes()
+        for offset in (3, 8180, 12296, 16407):
+            with self.subTest(offset=offset):
+                damaged = bytearray(draft)
+                damaged[offset] ^= 1
+                self.log.write_bytes(damaged)
+                self.refuse(b"foreign draft sector")
+
     def test_foreign_database_or_wal(self):
         crash.stop_at(self.folder, "debit")
         wal = self.folder / "transfer.db-wal"

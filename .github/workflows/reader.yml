@@ -21,7 +21,7 @@ jobs:
       - name: Check the plan and scoped guides
         run: make context
       - name: Build and compare with SQLite
-        run: make test matrix indexes scale demo crash-test
+        run: make test matrix indexes scale demo crash-test power-test
       - name: Check the Rattle executable and negative controls
         if: github.event_name == 'workflow_dispatch'
         run: |
@@ -46,4 +46,4 @@ jobs:
             sudo apt-get update
             sudo apt-get install -y strace
           fi
-          RATTLESQL_BIN=bazel-bin/rattlesql RATTLESQL_TX=bazel-bin/transactions/transactions make fault-test
+          RATTLESQL_BIN=bazel-bin/rattlesql RATTLESQL_TX=bazel-bin/transactions/transactions make fault-test power-test

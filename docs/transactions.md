@@ -126,3 +126,27 @@ cannot model an operation that takes effect and then reports an error.
 File-size limits exercise real partial writes separately. Use
 `RATTLESQL_BIN=bazel-bin/rattlesql RATTLESQL_TX=bazel-bin/transactions/transactions make fault-test`
 after `make crash-verify` to repeat the injections with checked executables.
+
+## Power loss model
+
+`make power-test` stops the real child on each side of the writes and
+constructs candidate disk images from those bytes. In the [model](../transactions/power.py)
+we assume 4 KiB atomic sectors. Between syncs each changed sector may
+reach storage independently, in any order. Successful file syncs persist
+data and length. Directory syncs persist creation or removal of the
+journal. Until then a name can be present or absent. We assume neither
+unrelated damage nor concurrent modification.
+
+For the journal’s first extension the model considers no file, an empty
+file, or the final length with any subset of its five sectors present.
+Unwritten sectors read as zero. A disabled draft with holes is safe to
+discard only if the database is unchanged and the surviving sectors are
+consistent with the known fixture. Arbitrary torn sectors, stale data in
+new allocations and devices that ignore syncs are outside this model.
+
+With SQLite 3.53.1 we checked 80 cases across 12 transfer and eight recovery
+boundaries. Both engines produced the expected database bytes in every case.
+In the negative control, deleting the journal without first syncing the
+database allowed only the debit to reach storage. SQLite opened that image
+with 60 credits and a passing integrity check. The model exercises ordering
+assumptions. No physical power failure was induced.

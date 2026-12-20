@@ -8,6 +8,8 @@ database path. Keep it out of the CLI and bindings. It runs in a private tempora
   can silently release every POSIX lock on that inode. Test contention from a separate process.
 - Log every changed page, including page 1. Publish only the first magic byte after syncing
   the draft. A multi-byte activation can leave a torn header. Keep the zero and one-byte cases.
+  A disabled draft can have zero holes before its first sync. Check surviving sectors against the
+  original database and reject any mismatch. A published journal always needs every record.
   Sync the published journal and directory before writing any database page.
 - Keep the journal until the database sync succeeds. Preserve it on errors. Distinguish a failure after
   unlink from a rollback. Count a process death and a storage failure as different experiments.

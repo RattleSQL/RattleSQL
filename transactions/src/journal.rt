@@ -78,16 +78,42 @@ pub fn validate(bytes: &[u8], original: &[u8]) -> Check<()> {
     Ok(())
 }
 
-// An interrupted draft may end in the middle of any field. The random
-// seed starts at byte 12. Supply zero for its unwritten suffix and compare
-// only the bytes present. Never delete an unrelated disabled journal.
+// Before the first sync, the file may be a short prefix. Under the
+// 4 KiB sector model a full-size extension can also contain zero holes.
+// Only allow these cases when the database is still the original image.
 pub fn validate_draft(bytes: &[u8], original: &[u8]) -> Check<()> {
     let mut seed = [0u8; 4];
     for i in 0..4 {
         if 12 + i < bytes.len() { seed[i] = bytes[12 + i]; }
     }
-    let mut expected = encode(original, u32::from_be_bytes(seed))?;
+    let mut value = u32::from_be_bytes(seed);
+    if bytes.len() == LENGTH && bytes[..PAGE].iter().all(|&b| b == 0) {
+        // Sector zero, including the random seed, did not persist. Each
+        // complete checksum was computed with the same initial value.
+        for i in 0..3 {
+            let n = CHANGED[i];
+            let old = &original[(n - 1) * PAGE..n * PAGE];
+            let pos = payload(i) + PAGE;
+            let start = pos / PAGE * PAGE;
+            if bytes[start..(start + PAGE).min(LENGTH)].iter().any(|&b| b != 0) {
+                value = word(bytes, pos).wrapping_sub(checksum(old, 0));
+                break;
+            }
+        }
+    }
+    let mut expected = encode(original, value)?;
     expected[0] = 0;
-    if !expected.starts_with(bytes) { return Err("foreign journal draft"); }
+    if bytes.len() != LENGTH {
+        if !expected.starts_with(bytes) { return Err("foreign journal draft"); }
+        return Ok(());
+    }
+    let mut pos = 0;
+    while pos < LENGTH {
+        let end = (pos + PAGE).min(LENGTH);
+        if bytes[pos..end] != expected[pos..end] && bytes[pos..end].iter().any(|&b| b != 0) {
+            return Err("foreign draft sector");
+        }
+        pos = end;
+    }
     Ok(())
 }

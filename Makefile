@@ -111,3 +111,7 @@ crash-verify: proof
 .PHONY: fault-test
 fault-test: build .local/transactions
 	python3 transactions/faults.py
+
+.PHONY: power-test
+power-test: build .local/transactions
+	python3 transactions/power.py
