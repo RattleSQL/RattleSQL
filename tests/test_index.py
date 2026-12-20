@@ -107,7 +107,9 @@ class NumericFilterTests(DatabaseCase):
                 self.compare(f"SELECT count(*) FROM t WHERE category {condition}")
         self.compare("SELECT id FROM t WHERE category BETWEEN 5 AND 11 ORDER BY category DESC LIMIT 0")
         self.compare("SELECT id FROM t WHERE category=7 ORDER BY category ASC, id DESC LIMIT 12")
-        self.cli("SELECT id FROM t WHERE category BETWEEN 1 AND 7 ORDER BY category, id DESC", error=True)
+        self.compare("SELECT id FROM t WHERE category BETWEEN 1 AND 7 ORDER BY category, id DESC")
+        self.cli('SELECT id FROM t INDEXED BY "by category" WHERE category BETWEEN 1 AND 7 '
+                 'ORDER BY category, id DESC', error=True)
         self.compare("SELECT label FROM t WHERE category = 17 ORDER BY rowid LIMIT 10")
         self.compare("SELECT count(*) FROM t WHERE category=1 LIMIT 0")
         self.compare("SELECT count(*) FROM t WHERE category=1 LIMIT 1")
@@ -127,7 +129,7 @@ class NumericFilterTests(DatabaseCase):
             self.cli(f"SELECT a FROM t INDEXED BY {idx} WHERE a=1", error=True)
         self.cli("SELECT b FROM t INDEXED BY by_a WHERE a=1", error=True)
         self.cli("SELECT a FROM t INDEXED BY by_a WHERE rowid=1", error=True)
-        self.cli("SELECT a FROM t NOT INDEXED WHERE a=1 ORDER BY a", error=True)
+        self.compare("SELECT a FROM t NOT INDEXED WHERE a=1 ORDER BY a")
         self.compare("SELECT rowid, a FROM t WHERE a=1 ORDER BY a")
 
     def test_without_rowid_logical_columns(self):
@@ -135,7 +137,7 @@ class NumericFilterTests(DatabaseCase):
                     PRIMARY KEY(b DESC, a)) WITHOUT ROWID;''', 512,
                     [("雪" * (i % 23), i, float(i // 2), f"key-{i:04d}") for i in range(360)])
         for sql in [
-            "SELECT * FROM t ORDER BY b", "SELECT * FROM t ORDER BY b DESC",
+            "SELECT * FROM t ORDER BY b", "SELECT * FROM t ORDER BY b DESC", "SELECT a FROM t ORDER BY a",
             "SELECT note, a, b, a, price FROM t ORDER BY b LIMIT 15",
             "SELECT b, price FROM t WHERE a BETWEEN 10 AND 25 ORDER BY b DESC",
             "SELECT note FROM t WHERE a=342", "SELECT count(*) FROM t",
@@ -144,7 +146,7 @@ class NumericFilterTests(DatabaseCase):
             self.compare(sql)
         for sql in [
             "SELECT rowid FROM t", "SELECT _rowid_ FROM t", "SELECT * FROM t WHERE oid=1",
-            "SELECT b FROM t ORDER BY rowid", "SELECT a FROM t ORDER BY a",
+            "SELECT b FROM t ORDER BY rowid",
             "SELECT a FROM t WHERE a=1 ORDER BY a, rowid",
         ]:
             self.cli(sql, error=True)

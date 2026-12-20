@@ -73,7 +73,7 @@ class QueryTests(DatabaseCase):
         self.create("CREATE TABLE t(x); CREATE TABLE u(x DEFAULT 12);")
         original = self.file.read_bytes()
         for sql in ("select 1", "delete from t", "select y from t", "select * from u",
-                    "select * from t; drop table t", "select * from t order by x",
+                    "select * from t; drop table t", "select * from t order by x nulls first",
                     "select x from t where x = 7.5", "select * from t where rowid=1.5",
                     "select * from t where rowid=9223372036854775808", "select * from t limit -1"):
             with self.subTest(sql=sql):
@@ -135,7 +135,7 @@ class QueryTests(DatabaseCase):
                 if alias:
                     self.compare("SELECT * FROM t WHERE id = 17")
                 else:
-                    self.cli("SELECT * FROM t ORDER BY id", error=True)
+                    self.compare("SELECT * FROM t ORDER BY id")
 
     def test_table_constraints_and_affinity(self):
         self.create('''CREATE TABLE [t] (
@@ -317,3 +317,44 @@ class QueryTests(DatabaseCase):
         self.create("CREATE TABLE t(n TEXT)", rows=[("a"*7000,)])
         msg = self.cli("SELECT n FROM t WHERE n LIKE ?", "text:%" + "a"*3000 + "z", error=True)
         self.assertIn("work limit", msg)
+
+    def test_sort_comparisons_and_ties(self):
+        # Above 2**53, converting every integer to a float loses precision.
+        values = [None, -(2**63), -1e30, -2.5, -1, 0, 0.25, 1.0, 2**53+1, float(2**53),
+                  2**63-1, float(2**63), b"", b"a", b"a\0", "Z", "a", "a\0", "雪", ""]
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY, k, label TEXT, price REAL)", 512,
+                    [(i, v, str(100-i), float(i%3)) for i, v in enumerate(values * 6)])
+        self.compare("SELECT id FROM t ORDER BY k, id DESC",
+                     "SELECT label,id FROM t ORDER BY k DESC, id LIMIT 22 OFFSET 9",
+                     "SELECT id FROM t ORDER BY price DESC, id",
+                     "SELECT k, id AS x FROM t ORDER BY k, x DESC LIMIT 0",
+                     "SELECT id, label AS artist FROM t ORDER BY artist DESC LIMIT 7,12",
+                     "SELECT id FROM t WHERE label LIKE '1%' AND price IS NOT NULL ORDER BY k DESC, id",
+                     "SELECT * FROM t WHERE id BETWEEN 10 AND 71 ORDER BY k, price DESC, id",
+                     "SELECT id FROM t ORDER BY k LIMIT 81",
+                     "SELECT *, k AS id FROM t ORDER BY id",
+                     "SELECT id, k AS id FROM t ORDER BY id, t.id",
+                     "SELECT k AS id, * FROM t ORDER BY id, t.id",
+                     "SELECT id FROM t ORDER BY k DESC LIMIT 10 OFFSET 9223372036854775807")
+        self.cli("SELECT id FROM t ORDER BY k COLLATE nocase", error=True)
+        self.cli("SELECT id FROM t ORDER BY " + ",".join(["id"]*9), error=True)
+
+    def test_sort_without_rowid(self):
+        self.create("CREATE TABLE t(label TEXT, k INTEGER, id INTEGER PRIMARY KEY DESC) WITHOUT ROWID",
+                    rows=[(n, i%3, i) for i,n in enumerate(["a", "a", "Z", None, "b", "abc"])])
+        self.compare("SELECT id FROM t ORDER BY label DESC, id LIMIT 3",
+                     "SELECT label, id FROM t WHERE k>0 ORDER BY k, id DESC",
+                     "SELECT k FROM t ORDER BY label, id DESC",
+                     "SELECT * FROM t ORDER BY id, k")
+
+    def test_sort_limits_and_projection(self):
+        self.create("""CREATE TABLE t(id INTEGER PRIMARY KEY, k INTEGER, payload BLOB);
+                       WITH RECURSIVE n(i) AS (VALUES (1) UNION ALL SELECT i+1 FROM n WHERE i<257)
+                       INSERT INTO t SELECT i, 257-i, zeroblob(65536) FROM n;""")
+        self.compare("SELECT id FROM t ORDER BY k LIMIT 10", "SELECT payload FROM t ORDER BY k LIMIT 0")
+        self.assertIn("sort payload limit", self.cli("SELECT payload FROM t ORDER BY k LIMIT 1", error=True))
+        self.create("""CREATE TABLE t(id INTEGER PRIMARY KEY, k INTEGER);
+                       WITH RECURSIVE n(i) AS (VALUES (1) UNION ALL SELECT i+1 FROM n WHERE i<65537)
+                       INSERT INTO t SELECT i, 65538-i FROM n;""")
+        self.compare("SELECT id FROM t ORDER BY id DESC LIMIT 1")
+        self.assertIn("sort row", self.cli("SELECT id FROM t ORDER BY k", error=True))

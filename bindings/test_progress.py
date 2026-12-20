@@ -21,7 +21,8 @@ class Progress(unittest.TestCase):
     def test_interrupt_without_returning_a_row(self):
         for visit, source in [(rattlesql.visit, self.path), (rattlesql.visit_image, self.image)]:
             for sql, params in [(COUNT, []), ("SELECT id FROM samples WHERE s=?", ["never"]),
-                                ("SELECT b FROM samples WHERE id=257", [])]:
+                                ("SELECT b FROM samples WHERE id=257", []),
+                                ("SELECT id FROM samples ORDER BY s DESC, id LIMIT 1", [])]:
                 events = []
 
                 def stop(pages):

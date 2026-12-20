@@ -9,6 +9,7 @@ mod index;
 mod token;
 mod schema;
 mod sql;
+mod sort;
 
 pub use record::{Cell, Row, Value};
 pub use format::{Header, varint};
@@ -136,6 +137,20 @@ impl Statement<'_> {
         &'a self, progress: Option<Progress<'a>>, mut emit: F,
     ) -> Check<Stats> {
         let plan = &self.plan;
+        if let Some(order) = &plan.sort {
+            let mut buffer = sort::Buffer::new();
+            let mut stats = tree::scan(&self.db.db, plan.root, &plan.bounds, progress, |row| {
+                buffer.push(row, &plan.real)
+            })?;
+            let sorted = buffer.positions(&order.keys, &plan.real);
+            stats.matched = 0;
+            for i in order.skip..sorted.len() {
+                if stats.matched == order.take { break; }
+                emit(&sql::project(plan, &buffer.rows[sorted[i]])?)?;
+                stats.matched += 1;
+            }
+            return Ok(stats);
+        }
         let stats = tree::scan(&self.db.db, plan.root, &plan.bounds, progress, |row| {
             emit(&sql::project(plan, &row)?)
         })?;

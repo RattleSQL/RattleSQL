@@ -10,12 +10,13 @@ disposable files until locking, atomicity, durability and recovery have independ
 
 ## Now
 
-**M9 is active.** Build the SQL needed to browse a music catalogue. Keep M8's experimental
+**M10 is active.** Finish the music catalogue with joins and grouping. Keep M8's experimental
 [drivers](bindings/README.md) working through each change. Defer ABI stabilization until the workload runs.
 
-**Next action.** Add bounded ordering for artist search and long songs in `make catalogue`.
-Test mixed directions, pagination, byte limits and NULLs in [query tests](tests/test_sql.py).
-Keep rowid and covering plans streaming. Verify new matches in the CLI and both drivers.
+**Next action.** Group by a single column and compute count(*) with integer sums in
+[sql.rt](src/sql.rt). Start from album totals in `make catalogue`. Test NULLs, empty input, overflow,
+typed output and pagination after grouping. Reuse [ordering](src/sort.rt) and bound retained state.
+Then support joins to a rowid primary key for album artist and playlist membership.
 
 Run `make test matrix dialect` while iterating. [The 358 reads](docs/dialect.md) compare one closed
 snapshot with SQLite. For new matches run `make dialect-record` and review the named changes.
@@ -117,12 +118,7 @@ languages and the acceptance details are working proposals.
   - Pilot Python DB-API and JavaScript/TypeScript packages. Test installation and upgrades on supported
     platforms before declaring a stable ABI. Prioritize Rust, Go and other SDKs by demonstrated demand.
 
-- [ ] M9. Single-table reads for a catalogue.
-  - Pass the first 12 of [16 frozen Chinook requests](site/catalogue.json) with `make catalogue`.
-  - Support aliases, parameters, qualified names, text literals, comparisons, AND/OR with NULL, LIKE and
-    ordered pagination. Preserve index seeks where eligible. Test error paths and empty result metadata.
-  - Compare every single-table case from files and byte images. Use both the CLI and the relevant drivers.
-    Report query coverage and pages read separately. Preserve early cancellation and integer precision.
+- [x] M9. All 12 single-table requests in the CLI and both drivers. [Page counts](docs/dialect.md#music-catalogue)
 
 - [ ] M10. Browse a music catalogue with the same SQL in SQLite and RattleSQL.
   - Add inner joins by key, grouped counts and sums, alias ordering and LIMIT after grouping.

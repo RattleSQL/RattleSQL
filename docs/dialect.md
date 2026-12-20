@@ -33,8 +33,27 @@ Both RattleSQL drivers read the file and a byte image. The [runner](../tools/cat
 column names even for the missing track, plus row order, field types and values. Unsupported
 requests must fail before either driver delivers a header or row.
 
-At the start, artist lookup, artist albums, track lookup and a missing track matched SQLite 3.53.1.
-This measures a music catalogue designed for this project. It is separate from the upstream SQL sample.
+The first 12 requests match SQLite 3.53.1. The [report](https://rattlesql.dev/coverage.html)
+shows the checked CLI's `--stats` for every matching request. Page visits exclude the three schema
+pages. These are logical visits on the pinned file, independent of the operating system's cache.
+The runner repeats each query with statistics enabled and verifies the rows again.
+
+| Request | Rows returned | Data pages visited | Records decoded |
+| --- | ---: | ---: | ---: |
+| Look up track 1 | 1 | 2 | 1 |
+| Next ten tracks after ID 50 | 10 | 3 | 10 |
+| Count tracks in playlist 1 | 1 | 9 | 0 |
+| Find the first eight artists starting with A | 8 | 3 | 275 |
+| List the tracks on album 1 | 10 | 58 | 3,503 |
+
+The playlist count uses index entries directly. The album request also needs track names,
+which are absent from the AlbumId index. It scans every track. To try the artist search,
+run `make catalogue` first, then run
+
+```sh
+bazel-bin/rattlesql .local/corpus/Chinook_Sqlite.sqlite --stats \
+  'SELECT ArtistId, Name FROM Artist WHERE Name LIKE ? ORDER BY Name, ArtistId LIMIT ? OFFSET ?' text:A% 8 0
+```
 
 ## Inputs
 

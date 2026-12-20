@@ -139,8 +139,8 @@ Full scans, projections, counts, limits and the same numeric filters work
 on the primary tree. Filters scan it, without a secondary seek. Ordering
 by the leading primary key chooses forward or reverse traversal according
 to its declared direction. Add a unique leading key when a deterministic
-tie order is important. Ordering by a different field, overriding collation
-in a primary-key term, and forcing a secondary index on these tables are
-unsupported. The [tests](../tests/test_index.py) exercise both STRICT
+tie order is important. Ordering by a different field uses the
+[bounded sorter](cli.md). Overriding collation in a primary-key term and
+forcing a secondary index on these tables are unsupported. The [tests](../tests/test_index.py) exercise both STRICT
 option orders, descending keys, split records, hidden-name rejection and
 ordinary columns that shadow built-in names.

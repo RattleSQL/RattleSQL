@@ -71,10 +71,23 @@
     "orderby": {
       "queries": 29,
       "matches": {
+        "basic-order-by": 4,
+        "basic-order-by-2": 21,
+        "basic-order-by-and-limit": 38,
+        "basic-order-by-and-limit-2": 49,
+        "basic-order-by-and-limit-2-2": 60,
+        "basic-order-by-and-limit-2-3": 71,
+        "order-by-qualified": 96,
+        "order-by-qualified-2": 103,
+        "age_idx_order_desc": 185,
         "rowid_or_integer_pk_desc": 194,
+        "orderby_desc_with_offset": 218,
+        "orderby_desc_with_filter": 227,
+        "orderby_asc_with_filter_range": 238,
         "orderby_desc_with_filter_id_lt": 249,
         "orderby_desc_with_filter_id_le": 260,
-        "orderby_desc_regression_verify_order": 279
+        "orderby_desc_regression_verify_order": 279,
+        "order_by_column_deduplication": 288
       }
     },
     "offset": {

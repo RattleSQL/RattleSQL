@@ -24,8 +24,13 @@ async function read(name) {
 
 async function report() {
   const [requests, {pin, suites}] = await Promise.all([read('catalogue'), read('queries')]);
-  for (const {name, sql, params, matched} of requests) {
+  for (const {name, sql, params, matched, work} of requests) {
     const item = entry('catalogue', name, matched ? 'Match' : 'Refused', matched);
+    if (matched) {
+      const amount = (n, unit) => n.toLocaleString('en-US') + ' ' + unit + (n === 1 ? '' : 's');
+      append(item, 'p', amount(work.rows, 'row') + ' returned · ' + amount(work.pages, 'page') +
+        ' visited · ' + amount(work.decoded, 'record') + ' decoded');
+    }
     append(item, 'pre', sql + '\n\n' + JSON.stringify(params));
   }
   document.querySelector('#songs').value = requests.filter(r => r.matched).length + ' / ' + requests.length;

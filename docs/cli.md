@@ -111,15 +111,25 @@ an embedded quote or backtick. UTF-8 identifiers are supported.
 ```text
 SELECT ( * | count(*) | count(1) | column [, column ...] ) FROM table [AS alias] [INDEXED BY name | NOT INDEXED]
   [WHERE predicate]
-  [ORDER BY key [ASC | DESC]]
+  [ORDER BY key [ASC | DESC] [, key [ASC | DESC] ...]]
   [LIMIT nonnegative_integer [OFFSET integer]] [;]
 ```
 
-Ordering keys are `rowid`, `oid`, `_rowid_` or a column aliasing the rowid.
+The release orders by `rowid`, `oid`, `_rowid_` or a column aliasing the rowid.
 A declared name shadows the corresponding built-in. Use signed 64-bit
 decimal integers. BETWEEN includes both bounds. ORDER BY controls traversal
 direction. Specify it when order matters. LIMIT applies to output rows,
 so `SELECT count(*) FROM t LIMIT 1` still counts the whole table.
+
+On main, order by up to eight columns, with ASC or DESC on each. A rowid scan,
+a leading primary key or a [covering index](indexes.md) can stream in order.
+For other orders, [the sorter](../src/sort.rt) collects the matching rows before
+applying OFFSET and LIMIT. It accepts BINARY collation. In ascending order,
+NULLs come first, then numbers, TEXT and BLOBs. Use a unique final key to break ties.
+
+A buffered sort allows 65,536 matching rows, 1,048,576 field slots and 16 MiB of
+retained TEXT and BLOB payload. Exceeding any limit fails before the first data
+row. A small LIMIT still needs the matching input. LIMIT 0 skips the scan.
 
 On main, qualify columns with a table or its alias, as in
 `SELECT t.TrackId AS id, t.Name AS title FROM Track t WHERE t.AlbumId = 1 ORDER BY id`.
@@ -183,7 +193,7 @@ when reading a schema. It never evaluates those constraints.
 
 Unsupported SQL cases include views as query sources, generated
 columns, DEFAULT clauses, arithmetic, joins, subqueries and
-general sorting. Use `--scan` for physical inspection of a rowid table whose
+custom collations in ORDER BY. Use `--scan` for physical inspection of a rowid table whose
 DDL is unsupported. Neither scans nor queries constitute an integrity check.
 
 ## Consume results safely

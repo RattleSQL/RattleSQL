@@ -149,8 +149,16 @@ def coverage(page, url):
     assert page.locator("#catalogue summary").count() == 16
     assert page.locator("#suites summary").count() == 8
     assert page.locator("#suites li span").count() == sum(len(s.get("differentOrder", [])) for s in suites.values())
+    for i, request in enumerate(requests):
+        details = page.locator("#catalogue details").nth(i)
+        assert details.locator("p").count() == int(request["matched"])
+        if request["matched"]:
+            assert f"{request['work']['pages']} page" in details.locator("p").text_content()
+    press(page, "#catalogue details:first-child summary")
+    assert page.locator("#catalogue details[open] p").is_visible()
+    fits(page)
     press(page, "#catalogue details:last-child summary")
-    assert requests[-1]["sql"] in page.inner_text("#catalogue details[open] pre")
+    assert requests[-1]["sql"] in page.inner_text("#catalogue details:last-child pre")
     press(page, "#suites details:first-child summary")
     links = page.locator("#suites details[open] li a").evaluate_all("(a) => a.map(n => n.hash)")
     assert links == [f"#L{line}" for line in suites["select"]["matches"].values()]

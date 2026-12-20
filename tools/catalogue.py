@@ -1,6 +1,7 @@
 """Try the same catalogue requests through the CLI, Python and an installed Node package."""
 from contextlib import closing
 import json
+import re
 import sqlite3
 import subprocess
 
@@ -11,8 +12,33 @@ from node_corpus import consumer
 import rattlesql
 
 
+def arguments(params):
+    return ["text:" + p if isinstance(p, str) else str(p) for p in params]
+
+
+def work(path, sql, params, db):
+    args = arguments(params)
+    run = subprocess.run([BINARY, path, "--stats", sql, *args], capture_output=True, text=True,
+                         check=True, timeout=10)
+    lines = run.stderr.splitlines()
+    if len(lines) < 2 or not lines[0].startswith("root=1 "):
+        raise ValueError(f"missing page statistics for {sql}")
+    pages = decoded = 0
+    for i, line in enumerate(lines):
+        stats = re.fullmatch(r"root=(\d+) pages_visited=(\d+) records_decoded=(\d+)", line)
+        if stats is None:
+            raise ValueError(f"unexpected diagnostics for {sql}: {line}")
+        if i:  # Schema traversal is common to every invocation.
+            pages += int(stats.group(2))
+            decoded += int(stats.group(3))
+    run.stderr = ""
+    if compare(run, db.execute(sql, params), sql) != "match":
+        raise ValueError(f"stats changed result for {sql}")
+    return {"rows": len(run.stdout.splitlines()), "pages": pages, "decoded": decoded}
+
+
 def check_cli(path, sql, params, db, ok):
-    args = ["text:" + p if isinstance(p, str) else str(p) for p in params]
+    args = arguments(params)
     result = subprocess.run([BINARY, path, sql, *args], capture_output=True, text=True, timeout=10)
     verdict = compare(result, db.execute(sql, params), sql)
     if verdict != ("match" if ok else None):
@@ -45,6 +71,7 @@ def run(app, env):
         raise ValueError("catalogue case list changed")
     supported = {r["name"] for r in requests if r["matched"]}
     passed = set()
+    changes = {}
     with closing(sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
         for request in requests:
             name, sql, params = request["name"], request["sql"], request["params"]
@@ -55,15 +82,24 @@ def run(app, env):
             check_cli(path, sql, params, db, ok)
             if try_query(rattlesql.visit_image, image, sql, params, db) != ok:
                 raise ValueError(f"Python path and image disagree on {name}")
+            detail = ""
             if ok:
                 node(path, sql, db, params)
                 passed.add(name)
+                actual = work(path, sql, params, db)
+                detail = f" · {actual['pages']} pages · {actual['decoded']} decoded"
+                if request.get("work") != actual:
+                    changes[name] = actual
             else:
                 subprocess.run(["node", "corpus.js", path, sql, json.dumps(params), "RSQL_SQL"],
                                cwd=app, env=env, check=True, timeout=20)
-            print(f"{'match' if ok else 'refused':8} {name}", flush=True)
+            print(f"{'match' if ok else 'refused':8} {name}{detail}", flush=True)
     if corpus.fingerprint(path) != before:
         raise ValueError("Chinook file changed")
     print(f"SQLite {sqlite3.sqlite_version} · {len(passed)}/{len(requests)} catalogue queries matched")
+    if changes:
+        print(f"Measured changes: {changes}")
     if passed != supported:
         raise ValueError(f"regressions {supported - passed}, new matches {passed - supported}")
+    if changes:
+        raise ValueError("review changed page counts in site/catalogue.json")
