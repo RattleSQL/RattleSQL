@@ -70,6 +70,9 @@ def run(app, env):
     if len(requests) != 16 or len({r["name"] for r in requests}) != 16:
         raise ValueError("catalogue case list changed")
     supported = {r["name"] for r in requests if r["matched"]}
+    published = json.loads((ROOT / "site/rows.json").read_text())
+    if set(published) != supported:
+        raise ValueError("expected published results for every supported request")
     passed = set()
     changes = {}
     with closing(sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
@@ -86,6 +89,11 @@ def run(app, env):
             if ok:
                 node(path, sql, db, params)
                 passed.add(name)
+                if name in published:
+                    cursor = db.execute(sql, params)
+                    answer = {"columns": [c[0] for c in cursor.description], "rows": [list(row) for row in cursor]}
+                    if json.dumps(answer, sort_keys=True) != json.dumps(published[name], sort_keys=True):
+                        raise ValueError(f"published rows changed for {name}")
                 actual = work(path, sql, params, db)
                 detail = f" · {actual['pages']} pages · {actual['decoded']} decoded"
                 if request.get("work") != actual:

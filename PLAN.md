@@ -10,13 +10,16 @@ disposable files until locking, atomicity, durability and recovery have independ
 
 ## Now
 
-**M10 is active.** Finish the music catalogue with joins and grouping. Keep M8's experimental
-[drivers](bindings/README.md) working through each change. Defer ABI stabilization until the workload runs.
+**M11 is active.** Expand read compatibility and reduce unnecessary scans. Keep M8's experimental
+[drivers](bindings/README.md) working through each change. Revisit ABI stability after the next two workloads.
 
-**Next action.** Publish a Python and TypeScript walkthrough of artist search, album tracks,
-playlist membership and artist totals. Measure time and peak memory for each screen alongside
-[page counts](docs/dialect.md#music-catalogue). All 16 requests now pass `make catalogue`.
-Keep the [join limits](docs/cli.md#joining-tables-on-main) visible.
+**Next action.** Implement non-covering integer index lookups for selective equality filters.
+Start with album tracks in `make catalogue`. Today the ten names cost [58 pages](docs/music.md).
+Compare automatic, forced and NOT INDEXED plans, including absent keys, duplicate matches and overflow.
+Track index and table visits separately, keep progress monotonic and reject repeated pages within a walk.
+
+Then tackle DISTINCT, LEFT JOIN and simple expressions against the frozen reads. Add one workload
+at a time, starting with a small application using foreign keys and a mix of lookups and reports.
 
 Run `make test matrix dialect` while iterating. [The 358 reads](docs/dialect.md) compare one closed
 snapshot with SQLite. For new matches run `make dialect-record` and review the named changes.
@@ -120,12 +123,7 @@ languages and the acceptance details are working proposals.
 
 - [x] M9. All 12 single-table requests in the CLI and both drivers. [Page counts](docs/dialect.md#music-catalogue)
 
-- [ ] M10. Browse a music catalogue with the same SQL in SQLite and RattleSQL.
-  - Add inner joins by key, grouped counts and sums, alias ordering and LIMIT after grouping.
-  - Walk artist search, album tracks, playlist membership and artist totals from Python and TypeScript.
-    Compare typed results with SQLite on the pinned Chinook file. Record the first unsupported operation.
-  - Publish a small reproducible example and measure page reads, latency and peak memory for each screen.
-    Keep sorts and joins bounded, with a clear error on exhaustion.
+- [x] M10. All 16 catalogue requests match SQLite. [Python and TypeScript measurements](docs/music.md)
 
 - [ ] M11. Broader SQL compatibility.
   - Cover NULL extension in outer joins, DISTINCT, expressions, subqueries, CTEs and non-covering lookup.

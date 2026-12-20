@@ -12,4 +12,6 @@ Generate a temporary file with SQLite, close it, then invoke the selected Rattle
 - `snapshot.py` is a separate SQLite client. Keep the source in read-only mode and use a new private
   output directory for every call. Set journal mode only on the destination. Never delete source
   sidecars. Run `make snapshot-demo` and the refusal tests in [test_snapshot.py](../tests/test_snapshot.py).
+- Keep [music.py](music.py) and [music.ts](music.ts) on the frozen catalogue SQL and parameters.
+  Use `make music` to compile the TypeScript consumer and compare both examples with SQLite.
 - If the example's lesson changes, replace the explanation here and in the README together.

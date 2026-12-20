@@ -194,3 +194,7 @@ dialect-record: proof
 .PHONY: catalogue
 catalogue: proof bindings .local/transactions
 	RATTLESQL_BIN=bazel-bin/rattlesql PYTHONPATH=bindings:transactions python3 tools/node_package.py --catalogue
+
+.PHONY: music
+music: proof bindings .local/transactions
+	RATTLESQL_BIN=bazel-bin/rattlesql PYTHONPATH=bindings:transactions python3 tools/node_package.py --music

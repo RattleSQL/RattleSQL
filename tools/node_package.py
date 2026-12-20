@@ -58,6 +58,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--corpus", action="store_true", help="also test the public snapshots")
     parser.add_argument("--catalogue", action="store_true", help="also compare the Chinook workload")
+    parser.add_argument("--music", action="store_true", help="measure the Python and TypeScript examples")
     args = parser.parse_args()
     CACHE.mkdir(exist_ok=True)
     with TemporaryDirectory(prefix="rattlesql-node-") as tmp:
@@ -107,9 +108,12 @@ def main():
         for test in ("test.js", "overlap.js"):
             shutil.copyfile(SOURCE / test, app / test)
             subprocess.run(["node", test], cwd=app, env=env, timeout=30, check=True)
-        if args.catalogue:
+        if args.catalogue or args.music:
             import catalogue
             catalogue.run(app, env)
+        if args.music:
+            import music_bench
+            music_bench.run(app, env, os.getenv("RATTLESQL_TSC") or shutil.which("tsc"))
         if args.corpus:
             import corpus
             corpus.run(compare_consumer=consumer(app, env))

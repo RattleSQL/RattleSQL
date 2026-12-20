@@ -37,6 +37,8 @@ All 16 catalogue requests match SQLite 3.53.1. The [report](https://rattlesql.de
 shows the checked CLI's `--stats` for every matching request. Page visits exclude the three schema
 pages. These are logical visits on the pinned file, independent of the operating system's cache.
 The runner repeats each query with statistics enabled and verifies the rows again.
+It also checks the [published results](../site/rows.json), including headers for empty results, against SQLite.
+The [walkthrough](music.md) compares time and peak memory through Python and TypeScript.
 
 | Request | Rows returned | Data pages visited | Records decoded |
 | --- | ---: | ---: | ---: |

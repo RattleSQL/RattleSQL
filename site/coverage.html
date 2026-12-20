@@ -21,6 +21,11 @@
     summary .hit { color: var(--cream); }
     details a { font-size: .9rem; overflow-wrap: anywhere; }
     pre { white-space: pre-wrap; overflow-wrap: anywhere; padding: .8rem; background: #101837; margin-top: .5rem; }
+    table { width: 100%; border-collapse: collapse; margin: .85rem 0; font-size: .88rem; }
+    th, td { padding: .48rem .45rem; border-bottom: 1px solid var(--line); text-align: left; overflow-wrap: anywhere; }
+    th { color: var(--orange); font: 500 .78rem var(--mono); }
+    td:first-child { font-variant-numeric: tabular-nums; }
+    .credit { margin-top: 2rem; font-size: .9rem; }
     @media (max-width: 760px) { .scores { display: block; } }
   </style>
 </head>
@@ -38,7 +43,7 @@
       <section>
         <h2>Music catalogue</h2>
         <output id="songs">…</output>
-        <p>Browse Chinook with the CLI, Python and Node.js. Open a request to see the SQL and how many data pages the CLI visited. Run <code>make catalogue</code>.</p>
+        <p>The CLI, Python and Node.js ran the same 16 requests. Open one to see the SQL, results and pages visited. <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/music.md">Timings ↗</a></p>
         <div id="catalogue"></div>
       </section>
       <section>
@@ -48,6 +53,7 @@
         <div id="suites"></div>
       </section>
     </div>
+    <p class="credit">Sample data from Chinook by Luis Rocha. <a href="chinook.txt">License</a></p>
     <p id="error" role="alert"></p>
     <noscript><a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/dialect.md">Run the comparisons locally.</a></noscript>
   </main>

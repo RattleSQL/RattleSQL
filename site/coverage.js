@@ -22,16 +22,39 @@ async function read(name) {
   return response.json();
 }
 
+function showRows(item, name, {columns, rows}) {
+  const table = append(item, 'table');
+  table.setAttribute('aria-label', name + ' results');
+  const header = append(append(table, 'thead'), 'tr');
+  for (const column of columns) append(header, 'th', column).scope = 'col';
+  const body = append(table, 'tbody');
+  for (const cells of rows) {
+    const row = append(body, 'tr');
+    for (const value of cells) append(row, 'td', value === null ? 'NULL' : String(value));
+  }
+  if (!rows.length) append(append(body, 'tr'), 'td', 'No rows').colSpan = columns.length;
+}
+
+function openRequest() {
+  const item = document.getElementById(location.hash.slice(1));
+  if (item?.matches('#catalogue details')) {
+    item.open = true;
+    item.scrollIntoView();
+  }
+}
+
 async function report() {
-  const [requests, {pin, suites}] = await Promise.all([read('catalogue'), read('queries')]);
+  const [requests, {pin, suites}, rows] = await Promise.all([read('catalogue'), read('queries'), read('rows')]);
   for (const {name, sql, params, matched, work} of requests) {
     const item = entry('catalogue', name, matched ? 'Match' : 'Refused', matched);
+    item.id = name.replaceAll(' ', '-');
     if (matched) {
       const amount = (n, unit) => n.toLocaleString('en-US') + ' ' + unit + (n === 1 ? '' : 's');
       append(item, 'p', amount(work.rows, 'row') + ' returned · ' + amount(work.pages, 'page') +
         ' visited · ' + amount(work.decoded, 'record') + ' decoded');
     }
     append(item, 'pre', sql + '\n\n' + JSON.stringify(params));
+    if (matched) showRows(item, name, rows[name]);
   }
   document.querySelector('#songs').value = requests.filter(r => r.matched).length + ' / ' + requests.length;
 
@@ -54,6 +77,8 @@ async function report() {
     total += queries;
   }
   document.querySelector('#reads').value = count + ' / ' + total;
+  window.addEventListener('hashchange', openRequest);
+  openRequest();
 }
 report().catch(() => {
   document.querySelector('#error').textContent = 'Could not load the results. Reload or follow the method link.';

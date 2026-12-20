@@ -8,7 +8,8 @@ with machine-checked storage guarantees and drivers for popular languages.
 The first release is a read-only CLI. It walks SQLite’s B-trees and runs
 a subset of `SELECT` without calling SQLite. In [tests](docs/corpus.md) on
 13 tables and 102,197 rows, RattleSQL matched SQLite on seven query patterns per table.
-[Coverage](https://rattlesql.dev/coverage.html) tracks a wider range of SQL and a music catalogue.
+On the development branch, all 16 [catalogue queries](https://rattlesql.dev/coverage.html)
+match SQLite, including joins and grouped totals.
 
 ## Try it
 
@@ -87,5 +88,9 @@ Query files or in-memory snapshots from [C and C++](bindings/README.md#c-and-c-k
 [Python](bindings/README.md#python-cursors) or [Node.js](bindings/node/README.md).
 Run `make preview` to try the development CLI and all three experimental
 drivers on the [same file](bindings/README.md#offline-preview).
+
+[Try](https://rattlesql.dev/coverage.html#artist-totals) the album ranking on Chinook.
+Iron Maiden leads with 21 albums. The [walkthrough](docs/music.md) runs the
+same four screens in Python and TypeScript and measures each query.
 
 [CLI](docs/cli.md) · [Roadmap](PLAN.md) · [Contributing](CONTRIBUTING.md) · [Turso](third_party/turso/README.md) · [MIT](LICENSE)

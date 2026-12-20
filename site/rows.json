@@ -1,0 +1,18 @@
+{
+  "artist": {"columns": ["ArtistId", "Name"], "rows": [[1, "AC/DC"]]},
+  "artist albums": {"columns": ["AlbumId", "Title"], "rows": [[1, "For Those About To Rock We Salute You"], [4, "Let There Be Rock"]]},
+  "track": {"columns": ["TrackId", "Name", "Milliseconds", "UnitPrice"], "rows": [[1, "For Those About To Rock (We Salute You)", 343719, 0.99]]},
+  "missing track": {"columns": ["TrackId", "Name"], "rows": []},
+  "artist page": {"columns": ["ArtistId", "Name"], "rows": [[21, "Various Artists"], [22, "Led Zeppelin"], [23, "Frank Zappa & Captain Beefheart"], [24, "Marcos Valle"], [25, "Milton Nascimento & Bebeto"], [26, "Azymuth"], [27, "Gilberto Gil"], [28, "João Gilberto"], [29, "Bebel Gilberto"], [30, "Jorge Vercilo"]]},
+  "album page": {"columns": ["TrackId", "Name"], "rows": [[7, "Let's Get It Up"], [8, "Inject The Venom"], [9, "Snowballed"], [10, "Evil Walks"]]},
+  "next tracks": {"columns": ["TrackId", "Name"], "rows": [[51, "We Die Young"], [52, "Man In The Box"], [53, "Sea Of Sorrow"], [54, "Bleed The Freak"], [55, "I Can't Remember"], [56, "Love, Hate, Love"], [57, "It Ain't Like That"], [58, "Sunshine"], [59, "Put You Down"], [60, "Confusion"]]},
+  "playlist size": {"columns": ["tracks"], "rows": [[3290]]},
+  "album tracks": {"columns": ["id", "title"], "rows": [[1, "For Those About To Rock (We Salute You)"], [6, "Put The Finger On You"], [7, "Let's Get It Up"], [8, "Inject The Venom"], [9, "Snowballed"], [10, "Evil Walks"], [11, "C.O.D."], [12, "Breaking The Rules"], [13, "Night Of The Long Knives"], [14, "Spellbound"]]},
+  "artist search": {"columns": ["ArtistId", "Name"], "rows": [[43, "A Cor Do Som"], [1, "AC/DC"], [230, "Aaron Copland & London Symphony Orchestra"], [202, "Aaron Goldberg"], [214, "Academy of St. Martin in the Fields & Sir Neville Marriner"], [215, "Academy of St. Martin in the Fields Chamber Ensemble & Sir Neville Marriner"], [222, "Academy of St. Martin in the Fields, John Birch, Sir Neville Marriner & Sylvia McNair"], [257, "Academy of St. Martin in the Fields, Sir Neville Marriner & Thurston Dart"]]},
+  "long songs": {"columns": ["TrackId", "Name"], "rows": [[1, "For Those About To Rock (We Salute You)"], [14, "Spellbound"], [10, "Evil Walks"], [12, "Breaking The Rules"]]},
+  "uncredited": {"columns": ["TrackId", "Name"], "rows": [[63, "Desafinado"], [64, "Garota De Ipanema"], [65, "Samba De Uma Nota Só (One Note Samba)"], [66, "Por Causa De Você"], [67, "Ligia"], [68, "Fotografia"], [69, "Dindi (Dindi)"], [70, "Se Todos Fossem Iguais A Você (Instrumental)"], [71, "Falando De Amor"], [72, "Angela"]]},
+  "album artist": {"columns": ["Title", "Name"], "rows": [["For Those About To Rock We Salute You", "AC/DC"]]},
+  "playlist": {"columns": ["TrackId", "Name"], "rows": [[1, "For Those About To Rock (We Salute You)"], [2, "Balls to the Wall"], [3, "Fast As a Shark"], [4, "Restless and Wild"], [5, "Princess of the Dawn"], [6, "Put The Finger On You"], [7, "Let's Get It Up"], [8, "Inject The Venom"]]},
+  "album totals": {"columns": ["AlbumId", "tracks", "duration"], "rows": [[1, 10, 2400415], [2, 1, 342562], [3, 3, 858088], [4, 8, 2453259], [5, 15, 4411709], [6, 13, 3450925], [7, 12, 3249365], [8, 14, 2906926], [9, 8, 2671407], [10, 14, 3927713]]},
+  "artist totals": {"columns": ["ArtistId", "Name", "albums"], "rows": [[90, "Iron Maiden", 21], [22, "Led Zeppelin", 14], [58, "Deep Purple", 11], [50, "Metallica", 10], [150, "U2", 10], [114, "Ozzy Osbourne", 6], [118, "Pearl Jam", 5], [21, "Various Artists", 4], [82, "Faith No More", 4], [84, "Foo Fighters", 4]]}
+}

@@ -143,6 +143,7 @@ def moons(page, url):
 def coverage(page, url):
     requests = json.loads((SITE / "catalogue.json").read_text())
     suites = json.loads((SITE / "queries.json").read_text())["suites"]
+    rows = json.loads((SITE / "rows.json").read_text())
     visit(page, url + "coverage.html", "#suites details:first-child summary")
     assert page.inner_text("#songs") == f"{sum(r['matched'] for r in requests)} / 16"
     assert page.inner_text("#reads") == f"{sum(len(row['matches']) for row in suites.values())} / 358"
@@ -154,6 +155,10 @@ def coverage(page, url):
         assert details.locator("p").count() == int(request["matched"])
         if request["matched"]:
             assert f"{request['work']['pages']} page" in details.locator("p").text_content()
+            result = rows[request["name"]]
+            assert details.locator("th").all_text_contents() == result["columns"]
+            values = ["NULL" if v is None else str(v) for row in result["rows"] for v in row]
+            assert details.locator("td").all_text_contents() == (values or ["No rows"])
     press(page, "#catalogue details:first-child summary")
     assert page.locator("#catalogue details[open] p").is_visible()
     fits(page)
@@ -163,6 +168,8 @@ def coverage(page, url):
     links = page.locator("#suites details[open] li a").evaluate_all("(a) => a.map(n => n.hash)")
     assert links == [f"#L{line}" for line in suites["select"]["matches"].values()]
     fits(page)
+    visit(page, url + "coverage.html#artist-totals", "#artist-totals[open] tbody tr:first-child td:first-child")
+    assert page.locator("#artist-totals tbody tr").first.locator("td").all_text_contents() == ["90", "Iron Maiden", "21"]
 
 
 def previous_demos(page, url):

@@ -35,7 +35,11 @@
   after `make catalogue` reports a new match. Keep SQL and parameters identical across all consumers.
   Bind CLI text with `text:` and compare the exact typed row sequence even when a result is empty.
   Review `work` counters from the checked CLI on the pinned file. Explain any change before recording it.
-  Exclude schema traversal and distinguish logical page visits from disk I/O.
+  Exclude schema traversal and distinguish logical page visits from disk I/O. Compare [the rows](../site/rows.json)
+  with SQLite, including headers when the result is empty. Keep Chinook attribution with the published data.
+- `make music` measures the path API in fresh Linux processes. Compile the example with strict TypeScript,
+  verify every result outside the timer and report whole-process peak RSS. Keep the
+  [measurement notes](../docs/music.md) tied to the engine revision, host and warmup count.
 - `make compatibility` runs both CLIs and the installed drivers against the same files.
   Verify the released archive against the [pinned digest](../docs/release.md) before extracting
   the executable. Test the preview from its extracted directory. Check refusals
