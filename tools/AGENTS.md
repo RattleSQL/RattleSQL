@@ -45,6 +45,8 @@
   For the unsold count check both tables, one index, both forced indexes and the automatic plan.
   Keep the SQL and page counts in [the plan comparison](../site/unsold.json) in that order.
   Verify the recorded result and decoded count with `make catalogue` before changing the page.
+  For [track credits](../site/credits.json), check each root against sqlite_schema. Preserve the
+  shared-album and absent-key cases. A repeated result need not cost another lookup.
   Check every limit in [the track grid](../site/limits.json) against the complete ordered prefix.
   The grid assumes IDs 1–100 in scan order. Recheck that assumption before changing the sample.
   Compare both driver sources and CLI statistics with `make catalogue` before reporting their costs.

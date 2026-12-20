@@ -1,0 +1,146 @@
+{
+  "sql": "SELECT t.Name AS track, a.Title AS album, r.Name AS artist\nFROM Track t\nJOIN Album a USING(AlbumId)\nJOIN Artist r USING(ArtistId)\nWHERE t.TrackId IN (?, ?, ?)\nORDER BY t.TrackId",
+  "tables": [
+    "Track",
+    "Album",
+    "Artist"
+  ],
+  "cases": [
+    {
+      "ids": [
+        1,
+        6,
+        7
+      ],
+      "work": [
+        [
+          2,
+          3
+        ],
+        [
+          2,
+          1
+        ],
+        [
+          2,
+          1
+        ]
+      ],
+      "rows": [
+        [
+          "For Those About To Rock (We Salute You)",
+          "For Those About To Rock We Salute You",
+          "AC/DC"
+        ],
+        [
+          "Put The Finger On You",
+          "For Those About To Rock We Salute You",
+          "AC/DC"
+        ],
+        [
+          "Let's Get It Up",
+          "For Those About To Rock We Salute You",
+          "AC/DC"
+        ]
+      ]
+    },
+    {
+      "ids": [
+        1,
+        6,
+        15
+      ],
+      "work": [
+        [
+          2,
+          3
+        ],
+        [
+          2,
+          2
+        ],
+        [
+          2,
+          1
+        ]
+      ],
+      "rows": [
+        [
+          "For Those About To Rock (We Salute You)",
+          "For Those About To Rock We Salute You",
+          "AC/DC"
+        ],
+        [
+          "Put The Finger On You",
+          "For Those About To Rock We Salute You",
+          "AC/DC"
+        ],
+        [
+          "Go Down",
+          "Let There Be Rock",
+          "AC/DC"
+        ]
+      ]
+    },
+    {
+      "ids": [
+        1,
+        2,
+        54
+      ],
+      "work": [
+        [
+          2,
+          3
+        ],
+        [
+          2,
+          3
+        ],
+        [
+          2,
+          3
+        ]
+      ],
+      "rows": [
+        [
+          "For Those About To Rock (We Salute You)",
+          "For Those About To Rock We Salute You",
+          "AC/DC"
+        ],
+        [
+          "Balls to the Wall",
+          "Balls to the Wall",
+          "Accept"
+        ],
+        [
+          "Bleed The Freak",
+          "Facelift",
+          "Alice In Chains"
+        ]
+      ]
+    },
+    {
+      "ids": [
+        0,
+        -1,
+        9999
+      ],
+      "work": [
+        [
+          3,
+          0
+        ],
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          0
+        ]
+      ],
+      "rows": []
+    }
+  ]
+}

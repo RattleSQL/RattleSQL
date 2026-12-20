@@ -16,7 +16,7 @@ def arguments(params):
     return ["text:" + p if isinstance(p, str) else str(p) for p in params]
 
 
-def work(path, sql, params, db):
+def work(path, sql, params, db, roots=None):
     args = arguments(params)
     run = subprocess.run([BINARY, path, "--stats", sql, *args], capture_output=True, text=True,
                          check=True, timeout=10)
@@ -29,6 +29,8 @@ def work(path, sql, params, db):
         if stats is None:
             raise ValueError(f"unexpected diagnostics for {sql}: {line}")
         if i:  # Schema traversal is common to every invocation.
+            if roots is not None:
+                roots.append(tuple(map(int, stats.groups())))
             pages += int(stats.group(2))
             decoded += int(stats.group(3))
     run.stderr = ""
@@ -61,7 +63,7 @@ def try_query(visit, source, sql, params, db):
     return True
 
 
-def measure(app, env, node, db, path, image, sql, params):
+def measure(app, env, node, db, path, image, sql, params, roots=None):
     """Every consumer must match the same SQLite input or refuse before output."""
     ok = try_query(rattlesql.visit, path, sql, params, db)
     check_cli(path, sql, params, db, ok)
@@ -74,7 +76,7 @@ def measure(app, env, node, db, path, image, sql, params):
     node(path, sql, db, params)
     cursor = db.execute(sql, params)
     answer = {"columns": [c[0] for c in cursor.description], "rows": [list(row) for row in cursor]}
-    return answer, work(path, sql, params, db)
+    return answer, work(path, sql, params, db, roots)
 
 
 # Additional examples on the same snapshot. Keep the original 16 fixed.
@@ -191,6 +193,31 @@ NESTED = [
      "sizes AS (SELECT tracks,count(*) AS albums FROM albums GROUP BY tracks) "
      "SELECT tracks,albums FROM sizes WHERE albums>=? ORDER BY albums DESC,tracks", [25], (5, 58, 3503)),
 ]
+
+
+CREDIT_SQL = """SELECT t.Name AS track, a.Title AS album, r.Name AS artist
+FROM Track t
+JOIN Album a USING(AlbumId)
+JOIN Artist r USING(ArtistId)
+WHERE t.TrackId IN (?, ?, ?)
+ORDER BY t.TrackId"""
+
+
+def credits(run, db):
+    tables = ["Track", "Album", "Artist"]
+    expected = [db.execute("SELECT rootpage FROM sqlite_schema WHERE name=?", [table]).fetchone()[0]
+                for table in tables]
+    cases = []
+    for ids, counts in [([1, 6, 7], [3, 1, 1]), ([1, 6, 15], [3, 2, 1]),
+                        ([1, 2, 54], [3, 3, 3]), ([0, -1, 9999], [0, 0, 0])]:
+        roots = []
+        answer, cost = run(CREDIT_SQL, ids, roots)
+        if not answer or [r[0] for r in roots] != expected or [r[2] for r in roots] != counts:
+            raise ValueError(f"unexpected per-table work for {ids}: {roots}")
+        if cost["rows"] != counts[0] or answer["columns"] != ["track", "album", "artist"]:
+            raise ValueError(f"unexpected credits for {ids}: {answer}")
+        cases.append({"ids": ids, "work": [[pages, n] for _, pages, n in roots], "rows": answer["rows"]})
+    return {"sql": CREDIT_SQL, "tables": tables, "cases": cases}
 
 
 MULTI_TABLE = [
@@ -410,6 +437,10 @@ def run(app, env):
             print(f"outer join · {clause} · {artists} artists · 11 albums · {cost}", flush=True)
         if {"plans": plans, "hits": dots} != json.loads((ROOT / "site/artists.json").read_text()):
             raise ValueError("review the self-titled albums in site/artists.json")
+        results = credits(lambda sql, ids, roots: measure(app, env, node, db, path, image, sql, ids, roots), db)
+        if results != json.loads((ROOT / "site/credits.json").read_text()):
+            raise ValueError("review track credits and work per table in site/credits.json")
+        print("4 credit queries · each table and every track matched the demo", flush=True)
         plans = limits(lambda sql, params: measure(app, env, node, db, path, image, sql, params), db)
         if plans != json.loads((ROOT / "site/limits.json").read_text()):
             raise ValueError("review the track IDs and work per LIMIT in site/limits.json")

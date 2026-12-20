@@ -37,7 +37,7 @@ function showRows(item, name, {columns, rows}) {
 
 function openRequest() {
   const item = document.getElementById(location.hash.slice(1));
-  if (item?.matches('#limit, #tracks-never-sold, #self-titled, #catalogue details, #issues details, #airports details')) {
+  if (item?.matches('#credits, #limit, #tracks-never-sold, #self-titled, #catalogue details, #issues details, #airports details')) {
     item.open = true;
     item.scrollIntoView();
   }
@@ -111,6 +111,43 @@ function showArtists({plans, hits}) {
   display();
 }
 
+function showCredits({tables, cases, sql}) {
+  const controls = document.querySelector('#credits fieldset');
+  const inputs = Array.from(controls.querySelectorAll('input'));
+  const code = document.getElementById('credit-sql');
+  const trees = document.getElementById('credit-trees');
+  const results = document.getElementById('credit-rows');
+  const display = () => {
+    const i = inputs.findIndex(input => input.checked);
+    const {ids, rows, work} = cases[i];
+    const [before, after] = sql.split('?, ?, ?');
+    code.textContent = before;
+    append(code, 'mark', ids.join(', '));
+    code.append(after);
+    let records = 0;
+    trees.replaceChildren();
+    work.forEach(([pages, count], n) => {
+      records += count;
+      const line = append(trees, 'li', tables[n]);
+      line.setAttribute('aria-label', tables[n] + ' · ' + count + ' records · ' + pages + ' page visits');
+      const marks = append(line, 'span');
+      for (let j = 0; j < ids.length; j++) append(marks, 'i').classList.toggle('read', j < count);
+      line.append(pages + ' pages');
+    });
+    document.getElementById('credit-work').value = records + ' records decoded';
+    results.replaceChildren();
+    showRows(results, 'Track credits', {columns: tables, rows});
+    document.getElementById('credit-note').textContent = [
+      'All three tracks point to one album and one artist.',
+      'Two albums, still one artist. Both albums point to AC/DC.',
+      'Every track has a different album and artist. Each table still takes two page visits.',
+      'None of these track IDs exists. The reader can skip Album and Artist entirely.'
+    ][i];
+  };
+  controls.addEventListener('change', display);
+  display();
+}
+
 function showLimits(plans) {
   const controls = document.querySelector('#limit .controls');
   const amount = controls.querySelector('.amount');
@@ -159,11 +196,12 @@ function showLimits(plans) {
 }
 
 async function report() {
-  const [requests, {pin, suites}, rows, apps, example, artists, limits] = await Promise.all(
-    [read('catalogue'), read('queries'), read('rows'), read('workloads'), read('unsold'), read('artists'), read('limits')]);
+  const [requests, {pin, suites}, rows, apps, example, artists, limits, credits] = await Promise.all(
+    [read('catalogue'), read('queries'), read('rows'), read('workloads'), read('unsold'), read('artists'), read('limits'), read('credits')]);
   showPlans(example);
   showArtists(artists);
   showLimits(limits);
+  showCredits(credits);
   application('catalogue', 'songs', requests, rows);
   application('issues', 'tickets', apps.issues);
   application('airports', 'flights', apps.airports);

@@ -210,6 +210,20 @@ def coverage(page, url):
     links = page.locator("#suites details[open] li a").evaluate_all("(a) => a.map(n => n.hash)")
     assert links == [f"#L{line}" for line in suites["select"]["matches"].values()]
     fits(page)
+    credits = json.loads((SITE / "credits.json").read_text())
+    visit(page, url + "coverage.html#credits", "#credits[open] #credit-sql mark")
+    for case in credits["cases"]:
+        ids = ", ".join(map(str, case["ids"]))
+        assert page.inner_text("#credit-sql") == credits["sql"].replace("?, ?, ?", ids)
+        assert page.inner_text("#credit-work") == f"{sum(n for _, n in case['work'])} records decoded"
+        for i, (pages, count) in enumerate(case["work"]):
+            tree = page.locator("#credit-trees li").nth(i)
+            assert tree.locator(".read").count() == count
+            assert f"{pages} pages" in tree.inner_text()
+        values = [value for row in case["rows"] for value in row]
+        assert page.locator("#credit-rows td").all_text_contents() == (values or ["No rows"])
+        fits(page)
+        press(page, "#credits input:checked", "ArrowRight")
     limits = json.loads((SITE / "limits.json").read_text())
     visit(page, url + "coverage.html#limit", "#limit[open] #limit-sql mark")
     assert page.locator("#limit-4").is_checked()

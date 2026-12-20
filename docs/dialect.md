@@ -59,6 +59,15 @@ The remaining refusal compares two calculated prefixes.
 
 ## Track credits
 
+[Try](https://rattlesql.dev/coverage.html#credits) three tracks from one album, then three
+from different albums. In the first case the reader decodes three tracks, one album and
+one artist. In the second it decodes nine records. Both take six page visits.
+If all three IDs are missing, the reader skips Album and Artist.
+
+`make catalogue` runs all four [examples](../site/credits.json) through the CLI and both
+drivers. The test checks each table’s root page against sqlite_schema, then checks page
+visits and records decoded separately. The demo replays the measurements on Chinook.
+
 [One query](cli.md#joining-tables-on-main) finds the album and artist for track 1.
 It returns *For Those About To Rock (We Salute You)* by AC/DC. A second query starts
 with all 275 artists. Two LEFT joins keep the 71 artists with no tracks. Iron Maiden
