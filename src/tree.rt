@@ -13,13 +13,14 @@ pub struct Bounds {
     pub limit: usize,
     pub count_only: bool,
     pub index: bool,
+    pub filter: Option<usize>, // regular INTEGER field instead of the rowid
     pub selected: Vec<bool>, // empty for a full scan
 }
 
 impl Bounds {
     pub fn all() -> Bounds {
         Bounds { low: i64::MIN, high: i64::MAX, desc: false, limit: usize::MAX,
-                 count_only: false, index: false, selected: Vec::new() }
+                 count_only: false, index: false, filter: None, selected: Vec::new() }
     }
 }
 
@@ -31,6 +32,7 @@ pub struct Scan<'a> {
     visited: usize,
     bounds: &'a Bounds,
     pub matched: usize,
+    pub decoded: usize,
     previous: Option<i64>,
 }
 
@@ -145,18 +147,19 @@ fn visit<F: FnMut(Row) -> Check<()>>(
     // An interior page has one extra child beyond the last separator.
     // Include the child covering high, but exclude leaf keys above high.
     let b = scan.bounds;
-    let first = if b.low == i64::MIN { 0 } else { lower_bound(p, slots, cells, inner, b.low)? };
+    let (low, high) = if b.filter.is_some() { (i64::MIN, i64::MAX) } else { (b.low, b.high) };
+    let first = if low == i64::MIN { 0 } else { lower_bound(p, slots, cells, inner, low)? };
     let stop = if inner {
-        if b.high == i64::MAX { cells + 1 } else { lower_bound(p, slots, cells, true, b.high)? + 1 }
-    } else if b.high == i64::MAX {
+        if high == i64::MAX { cells + 1 } else { lower_bound(p, slots, cells, true, high)? + 1 }
+    } else if high == i64::MAX {
         cells
     } else {
-        lower_bound(p, slots, cells, false, b.high + 1)?
+        lower_bound(p, slots, cells, false, high + 1)?
     };
     if first > stop { return Err("inconsistent key bounds"); }
     // Only leaf cells represent records in a table B-tree. COUNT(*) can use
     // the size of the selected slot interval without following overflow links.
-    if !inner && b.count_only {
+    if !inner && b.count_only && b.filter.is_none() {
         scan.matched += stop - first;
         return Ok(());
     }
@@ -175,14 +178,20 @@ fn visit<F: FnMut(Row) -> Check<()>>(
             let mut at = 0;
             let len = varint(cell, &mut at)? as usize;
             let id = varint(cell, &mut at)? as i64;
-            if id < b.low || id > b.high { return Err("rowid outside search interval"); }
+            if id < low || id > high { return Err("rowid outside search interval"); }
             if let Some(last) = scan.previous {
                 if (b.desc && id >= last) || (!b.desc && id <= last) {
                     return Err("rowids out of order");
                 }
             }
-            emit(payload(scan, &cell[at..], len, id)?)?;
             scan.previous = Some(id);
+            let row = payload(scan, &cell[at..], len, id)?;
+            scan.decoded += 1;
+            if let Some(key) = b.filter {
+                let value = row.fields.get(key).ok_or("missing filter field")?;
+                if crate::record::position(value, b.low, b.high) != 0 { continue; }
+            }
+            if !b.count_only { emit(row)?; }
             scan.matched += 1;
         }
     }
@@ -193,15 +202,14 @@ pub fn scan<F: FnMut(Row) -> Check<()>>(
     db: &Snapshot, root: u32, bounds: &Bounds, stats: bool, mut emit: F,
 ) -> Check<usize> {
     if db.header.encoding != 1 { return Err("need UTF-8 text encoding"); }
-    let mut s = Scan { db, seen: BTreeMap::new(), visited: 0, bounds, matched: 0, previous: None };
+    let mut s = Scan { db, seen: BTreeMap::new(), visited: 0, bounds, matched: 0, decoded: 0, previous: None };
     if bounds.limit != 0 && bounds.low <= bounds.high {
         if bounds.index { crate::index::visit(&mut s, root, 0, &mut emit)?; }
         else { visit(&mut s, root, 0, &mut emit)?; }
     }
     if stats {
-        let decoded = if bounds.count_only { 0 } else { s.matched };
         crate::output::diagnostic(format!("root={} pages_visited={} records_decoded={}",
-                                          root, s.visited, decoded))?;
+                                          root, s.visited, s.decoded))?;
     }
     Ok(s.matched)
 }

@@ -32,6 +32,7 @@ pub fn visit<F: FnMut(Row) -> Check<()>>(
         // An index has no standalone rowid. Its primary key is part of
         // the record, and the physical output contains only those fields.
         emit(payload(scan, &cell[at..], len, 0)?)?;
+        scan.decoded += 1;
         scan.matched += 1;
     }
     if inner { visit(scan, be32(p, start + 8), depth + 1, emit)?; }

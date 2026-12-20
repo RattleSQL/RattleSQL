@@ -76,13 +76,13 @@ ASCII case. Names allow double quotes, backticks and square brackets. Double
 an embedded quote or backtick. UTF-8 identifiers are supported.
 
 ```text
-SELECT ( * | count(*) | column [, column ...] ) FROM table
+SELECT ( * | count(*) | column [, column ...] ) FROM table [NOT INDEXED]
   [WHERE key = n | WHERE key BETWEEN a AND b]
   [ORDER BY key [ASC | DESC]]
   [LIMIT nonnegative_integer] [;]
 ```
 
-Keys are `rowid`, `oid`, `_rowid_` or a column aliasing the rowid.
+Ordering keys are `rowid`, `oid`, `_rowid_` or a column aliasing the rowid.
 A declared name shadows the corresponding built-in. Use signed 64-bit
 decimal integers. BETWEEN includes both bounds. ORDER BY controls traversal
 direction. Specify it when order matters. LIMIT applies to output rows,
@@ -94,8 +94,15 @@ simple UNIQUE, NOT NULL, COLLATE and foreign key declarations. Only exact
 INTEGER primary keys alias the rowid. Inline `INTEGER PRIMARY KEY DESC`
 is an exception. Composite primary keys use separate fields.
 
+On main a WHERE key can also be a column declared exactly INTEGER.
+A table scan decodes the predicate field even when it is omitted from the
+output. Use `NOT INDEXED` after the table name to request a table scan for
+these predicates. SQLite can store REAL, NULL, TEXT and BLOB values in an
+ordinary INTEGER column. A bounded integer range includes fractional numbers
+between its endpoints and excludes nonnumeric storage classes.
+
 Unsupported SQL cases include WITHOUT ROWID, views as query sources, generated
-columns, DEFAULT and CHECK clauses, expressions, joins, non-key filters and
+columns, DEFAULT and CHECK clauses, expressions, joins, general filters and
 general sorting. Use `--scan` for physical inspection of a rowid table whose
 DDL is unsupported. Neither scans nor queries constitute an integrity check.
 

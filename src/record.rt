@@ -110,3 +110,25 @@ pub fn record<F: FnMut(usize, usize) -> Check<Vec<u8>>>(
     if body != len { return Err("trailing record bytes"); }
     Ok(Row { id, fields })
 }
+
+// Compare a stored value under INTEGER affinity with an inclusive pair of
+// signed integer constants. NULL precedes numbers, TEXT and BLOB follow.
+// SQLite compares real and integer values numerically. Rounding the bound
+// to f64 first would conflate distinct integers above 2^53.
+pub fn position(value: &Value, low: i64, high: i64) -> i8 {
+    match value {
+        Value::Null => -1,
+        Value::Integer(n) => {
+            if *n < low { -1 } else if *n > high { 1 } else { 0 }
+        }
+        Value::Real(x) => {
+            if x.is_nan() || *x < -9223372036854775808.0 { return -1; }
+            if *x >= 9223372036854775808.0 { return 1; }
+            let n = *x as i64;
+            if n < low || (n == low && *x < n as f64) { return -1; }
+            if n > high || (n == high && *x > n as f64) { return 1; }
+            0
+        }
+        _ => 1,
+    }
+}

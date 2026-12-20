@@ -58,3 +58,26 @@ class IndexTests(DatabaseCase):
         data[root + 12:root + 14] = b"\x00\x02"
         self.file.write_bytes(data)
         self.assertIn("invalid cell", self.cli("--index", "ix", error=True))
+
+
+class NumericFilterTests(DatabaseCase):
+    def compare(self, sql):
+        with closing(sqlite3.connect(self.file)) as db:
+            expected = [list(row) for row in db.execute(sql)]
+        actual = [json.loads(line) for line in self.cli(sql).splitlines()]
+        self.assertEqual(actual, expected)
+        self.assertEqual([list(map(type, row)) for row in actual], [list(map(type, row)) for row in expected])
+
+    def test_numeric_storage_classes(self):
+        values = [None, -(2**63), -(2**53)-1, -3, -1.5, 0, 0.5, 1, 1.25, 2, 2**53, 2**53+1,
+                  2**63-1, float(2**63), -1.0e200, "no", bytes(1800), "345", "1abc", "雪"]
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY, k INTEGER, memo TEXT);"
+                    "CREATE INDEX by_k ON t(k)", 512,
+                    [(i, k, f"m{i}") for i, k in enumerate(values)])
+        for condition in ("=0","=345", "=-3", "=9223372036854775807", "=-9223372036854775808",
+                          "=9007199254740993", "BETWEEN -9223372036854775808 AND 9223372036854775807",
+                          "BETWEEN -1 AND 1", "BETWEEN -2 AND 0", "BETWEEN 1 AND 2", "BETWEEN 3 AND 2"):
+            with self.subTest(condition=condition):
+                for projection in ("memo", "k,id", "count(*)"):
+                    self.compare(f"SELECT {projection} FROM t NOT INDEXED WHERE k {condition} ORDER BY rowid")
+                self.compare(f"SELECT id FROM t WHERE k {condition} ORDER BY id DESC LIMIT 2")

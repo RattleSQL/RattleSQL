@@ -107,7 +107,7 @@ class QueryTests(DatabaseCase):
                 if alias:
                     self.compare("SELECT * FROM t WHERE id = 17")
                 else:
-                    self.cli("SELECT * FROM t WHERE id = 17", error=True)
+                    self.cli("SELECT * FROM t ORDER BY id", error=True)
 
     def test_table_constraints_and_affinity(self):
         self.create('''CREATE TABLE [t] (

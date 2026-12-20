@@ -23,7 +23,8 @@ Follow a query from `main.rt` through `sql.rt` into `tree.rt`. Use `token.rt` fo
   for `--index`. Check [index cases](../tests/test_index.py) and all physical indexes with `make corpus`.
 - Results stream on stdout. Use `output::send` to propagate write failures. Diagnostics and per-tree stats
   belong on stderr. A late error can follow rows. Check [the CLI contract](../docs/cli.md) when changing output.
-  Keep COUNT(*) independent of payload decoding. LIMIT applies to the aggregate output.
+  Use cell counts for COUNT(*) on rowid intervals. A non-key table filter must decode the predicate.
+  Keep decoded and matched counts distinct. LIMIT applies to the aggregate output.
 - For a parser or output change, update help, [query tests](../tests/test_sql.py), examples and README as needed.
   For a storage change, trace assumptions through [wire](../wire/AGENTS.md), then run `make test matrix`.
   Check [Turso provenance](../third_party/turso/AGENTS.md) before editing the imported integer decoder.

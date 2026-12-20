@@ -62,6 +62,7 @@ pub fn parse(schema: &[Row], query: &str) -> Check<Plan> {
     let name = t.name()?;
     let (root, ddl) = crate::find_table(schema, &name)?;
     let cols = columns(ddl)?;
+    if t.eat("not") { t.expect("indexed")?; }
     let mut slots = Vec::new();
     let mut real = Vec::new();
     for i in 0..cols.len() {
@@ -73,14 +74,19 @@ pub fn parse(schema: &[Row], query: &str) -> Check<Plan> {
     bounds.count_only = count;
     // Compute the union once. Read in storage order and emit in SQL order.
     // The alias is already in the cell key, outside the record body.
-    if !all && !count {
+    if !all {
         bounds.selected = vec![false; cols.len()];
         for &slot in &slots {
             if slot < cols.len() { bounds.selected[slot] = true; }
         }
     }
     if t.eat("where") {
-        row_key(&mut t, &cols)?;
+        let key = resolve(&cols, &t.name()?)?;
+        if key != cols.len() {
+            if !cols[key].integer { return Err("expected a rowid or INTEGER column"); }
+            bounds.filter = Some(key);
+            if !all { bounds.selected[key] = true; }
+        }
         if t.eat("between") {
             bounds.low = integer(&mut t)?;
             t.expect("and")?;
