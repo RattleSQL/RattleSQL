@@ -15,6 +15,7 @@
   outside the timer. Keep elapsed time descriptive. The last predicate must be evaluated for every row.
 - In `windows.py`, break ties in the final order and in row_number, but retain them for aggregate
   frames and ranks. Keep mixed storage classes and compare every typed result without tolerating refusals.
+  Give ROWS a unique ordering key when comparing partial aggregates. Keep ties in RANGE and GROUPS.
   For derived windows vary the inner page, outer WHERE, partition and order independently.
   Order DISTINCT by the full output tuple. Adding a rowid to that tuple prevents duplicate removal.
   Verify the exact album 24 query, rows and page counts in [ties.json](../site/ties.json) with

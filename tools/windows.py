@@ -88,6 +88,23 @@ def queries():
         yield (f"SELECT DISTINCT c,{function} OVER w AS v FROM t {where} {spec} "
                "ORDER BY v DESC,c LIMIT 19 OFFSET 2")
 
+    # Each aggregate has its own frame. Keep the input to ROWS
+    # deterministic, but leave ties in RANGE and GROUPS.
+    for function, unit, partition, key, where in product(
+        ["count(b)", "sum(id)", "max(a)", "min(c)"],
+        ["ROWS", "RANGE", "GROUPS"],
+        ["", "PARTITION BY a", "PARTITION BY c", "PARTITION BY c,b"],
+        ["a", "b DESC NULLS FIRST", "c DESC", "c,b NULLS LAST"],
+        ["", "WHERE id BETWEEN -43 AND 60", "WHERE a=1", "WHERE a='abc'"],
+    ):
+        if unit == "ROWS":
+            key += ",id"
+        spec = f"{partition} ORDER BY {key} {unit}"
+        yield (f"SELECT id,{function} OVER ({spec} UNBOUNDED PRECEDING) AS v,"
+               f"sum(id) OVER ({spec} BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS s,"
+               f"count(*) OVER ({spec} BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING) AS n "
+               f"FROM t {where} ORDER BY n,v DESC,id LIMIT 19 OFFSET 2")
+
 
 def main():
     with TemporaryDirectory(prefix="rattlesql-windows-") as temp:

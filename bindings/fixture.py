@@ -651,6 +651,27 @@ def parameter_cases(path):
             ("WITH q(i,k) AS (VALUES (1,?),(2,1.0),(3,?)) "
              "SELECT DISTINCT k,max(i) OVER (ORDER BY i DESC) AS hi FROM q ORDER BY k", [1, 2]),
         ])
+        cases.extend([
+            ("SELECT id,count(*) OVER r,count(*) OVER w FROM prices WHERE id<? WINDOW "
+             "r AS (ORDER BY k ROWS UNBOUNDED PRECEDING),w AS (ORDER BY k RANGE UNBOUNDED PRECEDING) "
+             "ORDER BY id LIMIT ? OFFSET ?", [7, 5, 1]),
+            ("SELECT id,sum(n) OVER (PARTITION BY raw ORDER BY id ROWS UNBOUNDED PRECEDING),"
+             "sum(n) OVER (PARTITION BY raw ORDER BY id ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING) "
+             "FROM sample WHERE raw=? ORDER BY id", ["a\0b"]),
+            ("SELECT id,min(raw) OVER w,max(raw) OVER w FROM sample WHERE id>=? "
+             "WINDOW w AS (ORDER BY id DESC GROUPS UNBOUNDED PRECEDING) ORDER BY id", [0]),
+            ("SELECT DISTINCT max(b) OVER (PARTITION BY raw ORDER BY id "
+             "RANGE BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING) AS last FROM sample "
+             "WHERE id>=? ORDER BY last", [0]),
+            ("SELECT id,rank() OVER w,dense_rank() OVER w,count(*) OVER w FROM prices WHERE id>=? "
+             "WINDOW w AS (ORDER BY k ROWS UNBOUNDED PRECEDING) ORDER BY id", [0]),
+            ("WITH q(i,k,v) AS (SELECT id,k,amount FROM prices WHERE id<?) "
+             "SELECT i,avg(v) OVER w,total(v) OVER w FROM q WINDOW w AS "
+             "(PARTITION BY k ORDER BY i ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) ORDER BY i", [7]),
+            ("SELECT id FROM prices WHERE id<? ORDER BY sum(amount) OVER (PARTITION BY k ORDER BY id "
+             "ROWS UNBOUNDED PRECEDING) DESC,id", [7]),
+            ("SELECT id,sum(n) OVER (ORDER BY id ROWS UNBOUNDED PRECEDING) FROM sample WHERE id>?", [99]),
+        ])
         results = []
         for sql, params in cases:
             cursor = db.execute(sql, params)
@@ -676,6 +697,11 @@ DATA_ERRORS = [
 
 
 REJECTED = [
+    ("SELECT sum(n) OVER (ORDER BY id ROWS UNBOUNDED FOLLOWING) FROM sample WHERE id=?", [0]),
+    ("SELECT count(*) OVER (ORDER BY n RANGE UNBOUNDED PRECEDING EXCLUDE TIES) FROM sample WHERE id=?", [0]),
+    ("SELECT max(n) OVER (ORDER BY n GROUPS BETWEEN UNBOUNDED PRECEDING AND ? FOLLOWING) FROM sample", [1]),
+    ("SELECT id FROM sample WHERE id=? ORDER BY count(*) OVER (ORDER BY id ROWS CURRENT ROW)", [0]),
+    ("SELECT rank() OVER w FROM sample WHERE id=? WINDOW w AS (ORDER BY n ROWS BETWEEN UNBOUNDED PRECEDING)", [0]),
     ("SELECT id FROM sample WHERE id=? ORDER BY max(n) OVER (),2", [0]),
     ("SELECT id FROM sample WHERE id=? ORDER BY rank() OVER w", [0]),
     ("SELECT DISTINCT id FROM sample WHERE id=? ORDER BY count(*) OVER ()", [0]),

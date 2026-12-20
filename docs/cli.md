@@ -232,6 +232,21 @@ on the first album, even if the outer query shows only the first three.
 the next song seventh place. `dense_rank()` gives it sixth. `row_number()` assigns
 a unique number to each row. Use a unique final key when that numbering matters.
 
+To compare elapsed time with the full album length, give each total its own frame.
+
+```sql
+SELECT TrackId,
+       sum(Milliseconds) OVER (ORDER BY TrackId ROWS UNBOUNDED PRECEDING) AS elapsed,
+       sum(Milliseconds) OVER (ORDER BY TrackId
+         ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING) AS total
+FROM Track WHERE AlbumId = 24 ORDER BY TrackId LIMIT 4;
+```
+
+Start a ROWS, RANGE or GROUPS frame at UNBOUNDED PRECEDING. The end defaults
+to CURRENT ROW. ROWS advances one row at a time. RANGE and GROUPS include all
+ties. Use BETWEEN to set an explicit end of CURRENT ROW or UNBOUNDED FOLLOWING.
+Ranking functions ignore the frame.
+
 Define a window after WHERE and before ORDER BY. Reuse its name with OVER or write
 the definition inline. Window names ignore ASCII case but keep their quotes.
 Use `OVER "play"` for `WINDOW "play" AS (...)`. The last definition of a name wins.
@@ -254,8 +269,8 @@ can share the same partition and order. Each list accepts up to eight BINARY col
 Ranking a table requires ORDER BY. On an inner result, omitting it uses delivery order.
 The [sort limits](#inspect-and-query) cover the input and results together, including
 one extra slot per row for the rowid and one for each window result.
-Use at most 16 definitions. Joins, grouping, inherited windows and explicit frames
-are unsupported in that SELECT.
+Use at most 16 definitions. That SELECT cannot join, group, inherit a window,
+move the start of a frame or exclude rows from it.
 
 ### Constant expressions on main
 

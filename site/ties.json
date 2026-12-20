@@ -1,5 +1,5 @@
 {
-  "sql": "SELECT Name, Milliseconds,\n  rank() OVER w AS place,\n  dense_rank() OVER w AS dense,\n  count(*) OVER w AS tracks\nFROM Track WHERE AlbumId = ?\nWINDOW w AS (ORDER BY Milliseconds DESC)\nORDER BY place, TrackId\nLIMIT 5 OFFSET 3",
+  "sql": "SELECT Name, Milliseconds,\n  rank() OVER w AS place,\n  dense_rank() OVER w AS dense,\n  count(*) OVER w AS tracks,\n  count(*) OVER r AS seen\nFROM Track WHERE AlbumId = ?\nWINDOW\n  w AS (ORDER BY Milliseconds DESC),\n  r AS (ORDER BY Milliseconds DESC\n        ROWS UNBOUNDED PRECEDING)\nORDER BY place, TrackId\nLIMIT 5 OFFSET 3",
   "params": [
     24
   ],
@@ -8,12 +8,14 @@
     "Milliseconds",
     "place",
     "dense",
-    "tracks"
+    "tracks",
+    "seen"
   ],
   "rows": [
     [
       "Macô",
       249600,
+      4,
       4,
       4,
       4
@@ -23,13 +25,15 @@
       240091,
       5,
       5,
-      6
+      6,
+      5
     ],
     [
       "Sobremesa",
       240091,
       5,
       5,
+      6,
       6
     ],
     [
@@ -37,6 +41,7 @@
       232672,
       7,
       6,
+      7,
       7
     ],
     [
@@ -44,6 +49,7 @@
       227317,
       8,
       7,
+      8,
       8
     ]
   ],

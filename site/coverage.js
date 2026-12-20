@@ -200,11 +200,12 @@ function showTies({sql, params, rows}) {
   const code = document.getElementById('tie-sql');
   const body = document.getElementById('tie-rows');
   const lines = sql.replace('?', params[0]).split('\n');
-  const columns = ['rank', 'dense', 'count'];
+  const columns = ['rank', 'dense', 'range', 'rows'];
   const notes = [
     'Both songs take fifth place. Six songs are at least that long, so Corpo De Lama ranks seventh.',
     'Dense rank counts different durations. Corpo De Lama has the sixth longest duration.',
-    'The running count includes every track tied at the current duration. Both rows show six.'
+    'The default RANGE frame includes every track tied at the current duration. Both rows show six.',
+    'ROWS counts one track at a time. Here the tied songs come fifth and sixth. Either could come first.'
   ];
   function display() {
     const i = [...panel.querySelectorAll('input')].findIndex(input => input.checked);
@@ -212,7 +213,7 @@ function showTies({sql, params, rows}) {
     body.replaceChildren();
     for (const cells of rows) {
       const row = append(body, 'tr');
-      if (cells[0] === 'Corpo De Lama') row.className = 'next';
+      if (i < 2 ? cells[0] === 'Corpo De Lama' : cells[1] === 240091) row.className = 'next';
       append(row, 'th', cells[0]).scope = 'row';
       append(row, 'td', cells[1].toLocaleString('en-US'));
       append(row, 'td', cells[i + 2]);

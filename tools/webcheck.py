@@ -224,14 +224,15 @@ def coverage(page, url):
     ties = json.loads((SITE / "ties.json").read_text())
     visit(page, url + "coverage.html#ties", "#ties[open] #tie-sql mark")
     statement = ties["sql"].replace("?", str(ties["params"][0]))
-    for i, name in enumerate(("rank", "dense", "count")):
+    for i, name in enumerate(("rank", "dense", "range", "rows")):
         assert page.inner_text("#tie-column") == name
         assert page.locator("#tie-column").evaluate("(x) => getComputedStyle(x).whiteSpace") == "nowrap"
         assert page.locator("#tie-sql").text_content() == statement
         assert page.locator("#tie-sql mark").text_content() == statement.splitlines()[i+1]
         cells = [value for row in ties["rows"] for value in (row[0], f"{row[1]:,}", str(row[i+2]))]
         assert page.locator("#tie-rows :is(th,td)").all_text_contents() == cells
-        assert page.inner_text("#tie-rows .next td:last-child") == ("7", "6", "7")[i]
+        highlighted = page.locator("#tie-rows .next td:last-child").all_text_contents()
+        assert highlighted == [["7"], ["6"], ["6", "6"], ["5", "6"]][i]
         fits(page)
         press(page, "#ties input:checked", "ArrowRight")
     credits = json.loads((SITE / "credits.json").read_text())

@@ -27,7 +27,9 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   on a new partition. Row numbers advance within ties. Filter before computing the window and apply
   DISTINCT to the projected tuple in window order before the final ORDER BY and LIMIT. Test which
   of INTEGER 1 and REAL 1.0 survives. Hidden window results never enter aliases or ordinals.
-  Accumulate all peers before emitting any aggregate value in the default frame.
+  Resolve the frame per function. Advance ROWS before each row, RANGE and GROUPS before each peer
+  group, and whole partitions once at their first row. Ranking ignores the frame. Reject sliding
+  starts until the accumulator can remove values with SQLite's storage classes and overflow behavior.
   Reuse group::Running and charge repeated TEXT and BLOB copies. Compare both orderings, NULLs and tied
   keys in `tests/test_window.py` and `make windows`.
   Keep the indexed album and the full catalogue in `make catalogue`. Resolve named windows after

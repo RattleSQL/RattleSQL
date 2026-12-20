@@ -19,8 +19,13 @@ pub enum WindowFunction {
     Aggregate(crate::group::Kind, usize),
 }
 
+// All supported frames start at the beginning of the partition.
+// Ranking uses the peer boundaries regardless of the written frame.
+#[derive(Clone, Copy)]
+pub enum Frame { Rows, Peers, Partition }
+
 pub struct Window {
-    pub functions: Vec<WindowFunction>,
+    pub functions: Vec<(WindowFunction, Frame)>,
     pub keys: Vec<(usize, Direction)>,
     pub partition: usize, // Prefix of keys that resets the counter.
 }
@@ -109,29 +114,44 @@ impl Buffer {
         let mut states = Vec::new();
         for _ in &window.functions { states.push(crate::group::Running::new()); }
         let mut first = 0;
+        let mut limit = 0;
         let mut start = 0;
         let mut dense = 0;
         while start < ids.len() {
-            if start > 0 && !partition.is_empty() &&
-                direction(&self.rows[ids[start-1]], &self.rows[ids[start]], partition, real) != 0 {
+            if start == limit {
                 first = start;
+                limit = if partition.is_empty() { ids.len() } else { first + 1 };
+                while limit < ids.len() &&
+                    direction(&self.rows[ids[first]], &self.rows[ids[limit]], partition, real) == 0 {
+                    limit += 1;
+                }
                 dense = 0;
                 for state in &mut states { *state = crate::group::Running::new(); }
             }
             dense += 1;
             let mut end = start + 1;
-            while end < ids.len() &&
+            while end < limit &&
                 direction(&self.rows[ids[start]], &self.rows[ids[end]], &window.keys, real) == 0 {
                 end += 1;
             }
-            for (slot, function) in window.functions.iter().enumerate() {
+            for (slot, (function, frame)) in window.functions.iter().enumerate() {
                 let state = &mut states[slot];
                 if let WindowFunction::Aggregate(kind, k) = function {
-                    for &i in &ids[start..end] { state.step(kind, &self.rows, i, *k, real)?; }
+                    // A whole partition is consumed once at its first peer.
+                    // ROWS advances below, immediately before each result.
+                    let through = match frame {
+                        Frame::Peers => end,
+                        Frame::Partition if start == first => limit,
+                        _ => start,
+                    };
+                    for &i in &ids[start..through] { state.step(kind, &self.rows, i, *k, real)?; }
                 }
                 for j in start..end {
                     let value = match function {
-                        WindowFunction::Aggregate(kind, k) => state.value(kind, &self.rows, *k, real, &mut room)?,
+                        WindowFunction::Aggregate(kind, k) => {
+                            if matches!(frame, Frame::Rows) { state.step(kind, &self.rows, ids[j], *k, real)?; }
+                            state.value(kind, &self.rows, *k, real, &mut room)?
+                        }
                         WindowFunction::RowNumber => Value::Integer((j-first+1) as i64),
                         WindowFunction::Rank => Value::Integer((start-first+1) as i64),
                         WindowFunction::DenseRank => Value::Integer(dense),

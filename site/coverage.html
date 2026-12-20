@@ -54,6 +54,9 @@
     #ties .next { background: #363653; }
     #ties td:last-child, #ties mark { color: var(--orange); font-weight: bold; }
     #ties p { max-width: 74ch; }
+    @media (max-width: 540px) {
+      #ties fieldset { display: grid; grid-template-columns: repeat(2, 1fr); text-align: center; }
+    }
     @media (max-width: 840px) { #ties .plans { grid-template-columns: 100%; gap: .3rem; } }
     #limit summary { color: var(--cream); font-size: 1.2rem; }
     #limit .plans { align-items: start; margin: 1.2rem 0 .5rem; }
@@ -135,13 +138,14 @@
     </details>
     <details id="ties">
       <summary>Two tracks tie for fifth. Who comes next?</summary>
-      <p>On Chinook album 24, two songs last exactly 240,091 ms. Pick a window function to see
-        how it counts the tie. These five rows come from one query over all 23 tracks.</p>
+      <p>On Chinook album 24, two songs last exactly 240,091 ms. Compare two ways to rank them
+        and two ways to count them. These five rows come from one query over all 23 tracks.</p>
       <fieldset>
         <legend>Show a window result</legend>
         <input type="radio" name="ties" id="tie-rank" checked><label for="tie-rank">Rank</label>
         <input type="radio" name="ties" id="tie-dense"><label for="tie-dense">Dense rank</label>
-        <input type="radio" name="ties" id="tie-count"><label for="tie-count">Count</label>
+        <input type="radio" name="ties" id="tie-count"><label for="tie-count">Range count</label>
+        <input type="radio" name="ties" id="tie-rows-count"><label for="tie-rows-count">Row count</label>
       </fieldset>
       <div class="plans">
         <table aria-label="Chinook album 24 by decreasing track duration">

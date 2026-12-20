@@ -74,6 +74,7 @@ Share one window across up to 16 functions and partition by up to eight columns.
 Write OVER (ORDER BY id) or name it with OVER w and WINDOW w AS (ORDER BY id).
 For row_number(), rank() and dense_rank() on a table, supply ORDER BY inside OVER.
 COUNT, SUM, AVG, TOTAL, MIN and MAX include all ties in the default window frame.
+Use ROWS UNBOUNDED PRECEDING for a running result that advances one row at a time.
 Order by a window directly or by its alias. With DISTINCT, order by outputs.
 Order by up to eight BINARY keys or output positions, with NULLS FIRST or LAST. Rowid and eligible index plans stream.
 Buffered sorts allow 65536 rows, 1048576 fields and 16 MiB of text and BLOBs.

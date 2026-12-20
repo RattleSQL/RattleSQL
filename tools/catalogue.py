@@ -439,6 +439,29 @@ ORDER_WINDOWS = [
      [24,3,4], (3, 5, 46)),
 ]
 
+FRAME_WINDOWS = [
+    ("tie frames", """SELECT Name, Milliseconds,
+  rank() OVER w AS place,
+  dense_rank() OVER w AS dense,
+  count(*) OVER w AS tracks,
+  count(*) OVER r AS seen
+FROM Track WHERE AlbumId = ?
+WINDOW
+  w AS (ORDER BY Milliseconds DESC),
+  r AS (ORDER BY Milliseconds DESC
+        ROWS UNBOUNDED PRECEDING)
+ORDER BY place, TrackId
+LIMIT 5 OFFSET 3""", [24], (5, 5, 46)),
+    ("play time", "SELECT TrackId,sum(Milliseconds) OVER w AS elapsed,"
+     "sum(Milliseconds) OVER (ORDER BY TrackId ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING) AS total "
+     "FROM Track WHERE AlbumId=? WINDOW w AS (ORDER BY TrackId ROWS UNBOUNDED PRECEDING) ORDER BY TrackId LIMIT ?",
+     [24, 4], (4, 5, 46)),
+    ("all durations", "SELECT AlbumId,TrackId,count(*) OVER (PARTITION BY AlbumId ORDER BY Milliseconds "
+     "GROUPS UNBOUNDED PRECEDING) AS shorter,avg(Milliseconds) OVER (PARTITION BY AlbumId ORDER BY Milliseconds "
+     "RANGE BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING) AS mean FROM Track "
+     "ORDER BY mean DESC,AlbumId,TrackId LIMIT ?", [4], (4, 58, 3503)),
+]
+
 JSON_READS = [
     ("album titles", "SELECT json_valid(j),json_type(j),json_array_length(j),json_type(j,?) "
      "FROM (SELECT json_group_array(Name) AS j FROM Track WHERE AlbumId=?)", ["$[0]", 1], (1, 4, 20)),
@@ -669,12 +692,13 @@ def run(app, env):
                                ("fallbacks", CREDIT_DEFAULTS), ("patterns", TITLE_PATTERNS),
                                ("prices", PRICE_FILTERS), ("stored patterns", STORED_PATTERNS),
                                ("JSON reads", JSON_READS), ("window", LEADERS + RUNNING + SHARED + NAMED),
-                               ("result windows", RESULT_WINDOWS), ("ordered windows", ORDER_WINDOWS)):
+                               ("result windows", RESULT_WINDOWS), ("ordered windows", ORDER_WINDOWS),
+                               ("frames", FRAME_WINDOWS)):
             for name, sql, params, expected in queries:
                 answer, cost = measure(app, env, node, db, path, image, sql, params)
                 if not answer or (cost["rows"], cost["pages"], cost["decoded"]) != expected:
                     raise ValueError(f"{group} request changed for {name}: {answer}, {cost}")
-                if group == "window" and name == "named ties":
+                if group == "frames" and name == "tie frames":
                     replay = {"sql": sql, "params": params, **answer, "work": cost}
                     if replay != json.loads((ROOT / "site/ties.json").read_text()):
                         raise ValueError("review tied tracks in site/ties.json")

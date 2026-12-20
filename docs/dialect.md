@@ -76,11 +76,13 @@ and counts. All three pinned `row_number()` cases match, including tied rows in
 two partitions and a VALUES list without an explicit ordering key.
 
 [Two songs](https://rattlesql.dev/coverage.html#ties) on album 24 last 240,091 ms.
-One sort supplies RANK, DENSE_RANK and the running COUNT for all 23 tracks.
-The five displayed rows start at offset three. With SQLite 3.53.1 as the reference,
+RANK puts both fifth. The next song ranks seventh, or sixth with DENSE_RANK.
+COUNT with the default RANGE frame gives both songs six. With ROWS it gives
+five and six. Either song can come first when duration is the only key.
+The five displayed rows start at offset three. Against SQLite 3.53.1,
 `make catalogue` checks the [results](../site/ties.json) and the checked CLI’s two
-index and three table page visits. Three other requests cover elapsed time, duration
-by album and composer, and a filter applied after ranking by genre.
+index and three table page visits. Ordering the same 23 tracks by ID gives
+33,149 ms elapsed after one track and 4,238,776 ms for the full album.
 
 Three more queries use WINDOW to name the sort, including a CTE that compares
 track lengths by album and composer. The named and inline timeline queries both
@@ -97,7 +99,7 @@ Sort tracks by total album duration without returning that total, or use
 to show one total per album. Both read 3,503 tracks on 58 pages. Album 229
 leads with 70,665,582 ms. Its first track is “A Tale of Two Cities”.
 
-`make windows` generates [4,800 queries](../tools/windows.py) on a separate snapshot.
+`make windows` generates [5,568 queries](../tools/windows.py) on a separate snapshot.
 The fixture mixes INTEGER 1, REAL 1.0, TEXT '1' and a single byte 0x31. The first two
 share a partition, the other two each have their own. The final order breaks ties
 by rowid or the full DISTINCT tuple. The window order deliberately keeps ties.

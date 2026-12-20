@@ -4,7 +4,7 @@ use crate::function::{Calculation, Key};
 use crate::filter::{ComparisonOp, Field, MAX_TERMS, Number, Step, Test};
 use crate::record::{Cell, Row, Value};
 use crate::tree::{Access, Bounds};
-use crate::sort::{ASC, Direction, Order, Window, WindowFunction};
+use crate::sort::{ASC, Direction, Frame, Order, Window, WindowFunction};
 use crate::group::{Format, Groups, Kind, TextArg, Transform};
 use crate::schema::{Table, columns};
 use crate::token::Tokens;
@@ -1074,6 +1074,7 @@ enum WindowSource {
 struct WindowKeys {
     partition: Vec<Reference>,
     order: Vec<(Reference, Direction)>,
+    frame: Frame,
 }
 
 // SQLite compares original window name tokens, including the quote
@@ -1082,6 +1083,28 @@ fn window_name(t: &mut Tokens<'_>) -> Check<String> {
     let start = t.rest.trim_start();
     t.name()?;
     Ok(start[..start.len()-t.rest.len()].to_string())
+}
+
+// A fixed start lets every aggregate advance once per input row.
+// With no numeric offset, GROUPS and RANGE end on the same peer.
+fn window_frame(t: &mut Tokens<'_>) -> Check<Frame> {
+    let rows = t.eat("rows");
+    if !rows && !t.eat("range") && !t.eat("groups") { return Ok(Frame::Peers); }
+    let between = t.eat("between");
+    if !t.eat("unbounded") { return Err("expected UNBOUNDED PRECEDING"); }
+    t.expect("preceding")?;
+    let mut frame = if rows { Frame::Rows } else { Frame::Peers };
+    if between {
+        t.expect("and")?;
+        if t.eat("unbounded") {
+            t.expect("following")?;
+            frame = Frame::Partition;
+        } else {
+            t.expect("current")?;
+            t.expect("row")?;
+        }
+    }
+    Ok(frame)
 }
 
 fn window_keys(t: &mut Tokens<'_>) -> Check<WindowKeys> {
@@ -1105,8 +1128,9 @@ fn window_keys(t: &mut Tokens<'_>) -> Check<WindowKeys> {
             if !t.eat(",") { break; }
         }
     }
+    let frame = window_frame(t)?;
     t.expect(")")?;
-    Ok(WindowKeys { partition, order })
+    Ok(WindowKeys { partition, order, frame })
 }
 
 // Window slots follow the rowid. Only projected calls become output
@@ -1176,7 +1200,7 @@ fn bind_windows(definitions: &[(String, WindowKeys)], table: &Table, scope: &Sco
             }
             None => window.insert(Window { keys, partition, functions: Vec::new() }),
         };
-        shared.functions.push(function);
+        shared.functions.push((function, spec.frame));
     }
     Ok(window)
 }
@@ -1679,7 +1703,7 @@ fn select_fields(bounds: &mut Bounds, slots: &[usize], n: usize, sort: &Option<O
             if slot < n { bounds.selected[slot] = true; }
         }
         if let Some(window) = &order.window {
-            for function in &window.functions {
+            for (function, _) in &window.functions {
                 if let WindowFunction::Aggregate(_, slot) = function {
                     if *slot < n { bounds.selected[*slot] = true; }
                 }

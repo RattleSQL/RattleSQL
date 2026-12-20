@@ -317,9 +317,52 @@ class WindowTests(DatabaseCase):
         self.assertIn("payload limit", self.cli("SELECT id FROM t ORDER BY max(b) OVER () LIMIT 1", error=True))
         self.compare("SELECT count(b) OVER () FROM t LIMIT 1")
 
+    def test_frame_boundaries(self):
+        self.create("""CREATE TABLE t(i INTEGER PRIMARY KEY,p TEXT,k,v INTEGER);
+            INSERT INTO t VALUES (1,'x',1,1),(2,'x',1.0,2),(3,'x',2,4),
+                                 (4,'y',NULL,8),(5,'y',NULL,16),(6,'z',3,NULL);""")
+        self.compare(
+            "SELECT i,count(*) OVER r,count(*) OVER g,count(*) OVER w,sum(v) OVER r, "
+            "sum(v) OVER g,sum(v) OVER w FROM t WINDOW "
+            "r AS (PARTITION BY p ORDER BY k ROWS UNBOUNDED PRECEDING),"
+            "g AS (PARTITION BY p ORDER BY k GROUPS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW),"
+            "w AS (PARTITION BY p ORDER BY k RANGE BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING) "
+            "ORDER BY i",
+            "SELECT i,sum(v) OVER (ROWS UNBOUNDED PRECEDING),sum(v) OVER (RANGE UNBOUNDED PRECEDING) "
+            "FROM t ORDER BY i",
+            "SELECT i,rank() OVER w,dense_rank() OVER w,count(*) OVER w FROM t WINDOW "
+            "w AS (ORDER BY k ROWS UNBOUNDED PRECEDING) ORDER BY i",
+            "SELECT i FROM t ORDER BY sum(v) OVER (PARTITION BY p ORDER BY k "
+            "ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) DESC,i LIMIT 3 OFFSET 1",
+            "SELECT i,max(v) OVER (ORDER BY i ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING) "
+            "FROM t LIMIT 1",
+        )
+
+    def test_frame_inputs(self):
+        for unit in ("ROWS", "RANGE", "GROUPS"):
+            short = f"{unit} UNBOUNDED PRECEDING"
+            current = f"{unit} BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW"
+            full = f"{unit} BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING"
+            self.compare(
+                f"SELECT id,min(title) OVER (ORDER BY id DESC {short}),"
+                f"avg(score) OVER (ORDER BY id DESC {current}),"
+                f"max(score) OVER (ORDER BY id DESC {full}) FROM t ORDER BY 2,id LIMIT 4 OFFSET 3",
+                f"WITH q(i,k,v) AS (SELECT id,album,score FROM t ORDER BY id LIMIT 8) "
+                f"SELECT i,sum(v) OVER w,total(v) OVER w FROM q WHERE i>0 "
+                f"WINDOW w AS (PARTITION BY k ORDER BY i {current}) ORDER BY i",
+                f"SELECT DISTINCT count(*) OVER (PARTITION BY album ORDER BY score {full}) "
+                "AS n FROM t ORDER BY n",
+            )
+
     def test_frame_refusals(self):
         for expr in ["count(DISTINCT album) OVER ()", "min(DISTINCT album) OVER ()",
-                     "sum(score) OVER (ORDER BY id ROWS UNBOUNDED PRECEDING)",
+                     "sum(score) OVER (ORDER BY id ROWS UNBOUNDED FOLLOWING)",
+                     "sum(score) OVER (ORDER BY id ROWS BETWEEN UNBOUNDED PRECEDING AND 1 FOLLOWING)",
+                     "max(id) OVER (ORDER BY id ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED PRECEDING)",
+                     "sum(score) OVER (ORDER BY id RANGE UNBOUNDED PRECEDING EXCLUDE CURRENT ROW)",
+                     "min(id) OVER (GROUPS BETWEEN UNBOUNDED PRECEDING AND CURRENT GROUP)",
+                     "sum(score) OVER (ORDER BY id ROWS BETWEEN UNBOUNDED PRECEDING)",
+                     "sum(score) OVER (ORDER BY id ROWS UNBOUNDED PRECEDING AND CURRENT ROW)",
                      "max(alt) OVER ()", "max(bad.id) OVER ()", "sum(title) OVER ()",
                      "max(id) OVER (),min(id) OVER (ORDER BY id)",
                      "min(id) OVER (PARTITION BY album),max(id) OVER (ORDER BY album)",
