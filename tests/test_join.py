@@ -28,6 +28,61 @@ class JoinTests(DatabaseCase):
                     for row, reference in zip(rows, expected):
                         self.assertEqual(list(map(type, row)), list(map(type, reference)))
 
+    def test_chained_joins(self):
+        for first in ("JOIN", "LEFT JOIN"):
+            for second in ("JOIN", "LEFT JOIN"):
+                source = f" FROM a {first} b ON a.id=b.k {second} b c ON c.k=a.id"
+                self.compare("SELECT a.id,b.name,c.name" + source + " ORDER BY a.id,b.id,c.id",
+                             "SELECT b.*,c.*,a.*" + source + " AND b.id<c.id ORDER BY a.id,b.id,c.id",
+                             "SELECT count(*)" + source + " AND b.name<>c.name WHERE c.id IS NULL",
+                             "SELECT a.title,count(b.name),count(c.id)" + source +
+                             " GROUP BY a.title ORDER BY 2,1 LIMIT 4 OFFSET 1",
+                             "SELECT DISTINCT a.id,c.k" + source + " WHERE b.id IS NULL ORDER BY 1,2",
+                             "SELECT a.id FROM a " + first + " b ON a.id=b.k " + second +
+                             " a c ON c.id=b.k AND c.num=a.num WHERE c.id IS NULL ORDER BY a.id")
+        self.compare("SELECT a.id FROM a JOIN b ON a.id=b.k JOIN a x ON x.id=b.id ORDER BY a.id",
+                     "SELECT * FROM b x LEFT JOIN a USING(id) LEFT JOIN b y USING(id) ORDER BY id",
+                     "SELECT x.rowid,a._rowid_,y.oid FROM b x LEFT JOIN a USING(id) JOIN b y USING(id) ORDER BY id",
+                     "SELECT a.id,b.id,c.id FROM a JOIN b ON 1 JOIN a c ON 0 LIMIT 1",
+                     "SELECT a.id,b.id,c.id FROM a LEFT JOIN b ON 0 JOIN a c ON 1 ORDER BY a.id,c.id LIMIT 3",
+                     "SELECT count(*) FROM a JOIN b ON a.id=b.k JOIN a c ON c.id=b.id LIMIT 0",
+                     "SELECT a.id,b.id,c.id FROM a LEFT JOIN b ON b.k=a.id LEFT JOIN a c ON c.id=b.id-1 "
+                     "ORDER BY a.id,b.id,c.id",
+                     "SELECT x.id,y.id,z.id,w.id FROM b x JOIN b y USING(id) JOIN b z ON z.id=y.id+1 "
+                     "LEFT JOIN b w ON w.id=z.id-1 ORDER BY x.id")
+        query = "SELECT x.name,a.title,y.id FROM b x LEFT JOIN a ON a.id=x.k JOIN b y ON y.id=x.id WHERE x.id=?"
+        run = subprocess.run([BINARY, self.file, "--stats", query, "9"], text=True, capture_output=True, check=True)
+        self.assertEqual(run.stdout, '["absent",null,9]\n')
+        self.assertEqual(run.stderr.splitlines()[1:], [
+            "root=3 pages_visited=1 records_decoded=1",
+            "root=2 pages_visited=1 records_decoded=5",
+            "root=3 pages_visited=1 records_decoded=7",
+        ])
+
+    def test_join_chain_boundaries(self):
+        for sql in ("SELECT * FROM a JOIN b ON a.id=c.k JOIN b c ON c.id=b.id",
+                    "SELECT * FROM a JOIN b ON a.id=k JOIN b c ON c.id=b.id",
+                    "SELECT * FROM a JOIN b ON a.id=b.k JOIN b A ON A.id=b.id",
+                    "SELECT * FROM a JOIN b USING(id) JOIN b c ON id=c.id",
+                    "SELECT * FROM a JOIN b USING(id) JOIN b c USING(id) JOIN a d USING(id) JOIN a e USING(id)",
+                    "SELECT * FROM a JOIN (SELECT id FROM b) x USING(id) JOIN b USING(id)"):
+            self.cli(sql, error=True)
+        self.create("""CREATE TABLE t(id INTEGER PRIMARY KEY);
+                       CREATE TABLE u("true" INTEGER);
+                       INSERT INTO u VALUES(0);
+                       WITH RECURSIVE s(x) AS (VALUES(1) UNION ALL SELECT x+1 FROM s WHERE x<256)
+                       INSERT INTO t SELECT x FROM s;""")
+        self.cli("SELECT * FROM t a JOIN t b ON TRUE JOIN u", error=True)
+        for select in ("x.id", "count(*)", "sum(y.id), count(z.id)"):
+            sql = f"SELECT {select} FROM t x LEFT JOIN t y ON 1 JOIN t z ON 0"
+            self.compare(sql)
+            run = subprocess.run([BINARY, self.file, "--stats", sql], text=True, capture_output=True, check=True)
+            self.assertEqual(run.stderr.count("pages_visited=0 records_decoded=0"), 3)
+        # The first step alone consumes the candidate budget. An outer
+        # LIMIT must not truncate it or reset the budget for the next step.
+        self.assertIn("pair limit", self.cli("SELECT x.id FROM t x CROSS JOIN t y JOIN t z ON z.id=x.id LIMIT 1",
+                                              error=True))
+
     def test_lookup_and_group(self):
         self.compare("SELECT title,name FROM a JOIN b ON a.id=b.k ORDER BY b.id",
                      "SELECT y.name, x.num FROM b y INNER JOIN a x ON y.k=x.id ORDER BY x.id, y.id",
@@ -610,9 +665,26 @@ class JoinTests(DatabaseCase):
                        CREATE TABLE r(j TEXT,k TEXT); CREATE TABLE b(k BLOB);""")
         for sql in ("SELECT * FROM l JOIN r USING(k)", "SELECT * FROM r JOIN b USING(k)",
                     "SELECT * FROM l NATURAL JOIN r", "SELECT * FROM l JOIN r ON l.i=r.j",
-                    "SELECT * FROM r x NATURAL JOIN r y", "SELECT * FROM l JOIN r USING(rowid)",
+                    "SELECT * FROM r x JOIN r y USING(k,K)", "SELECT * FROM l JOIN r USING(rowid)",
                     "SELECT * FROM l JOIN r USING(i,j)", "SELECT * FROM r NATURAL JOIN b ON true"):
             self.cli(sql, error=True)
+
+    def test_multiple_shared_keys(self):
+        self.create("""CREATE TABLE x(id INTEGER PRIMARY KEY, a INTEGER, b TEXT);
+                       CREATE TABLE y(k INTEGER PRIMARY KEY, A INTEGER, B TEXT);
+                       CREATE TABLE z(c INTEGER PRIMARY KEY, a INTEGER);
+                       INSERT INTO x VALUES(1,1,'x'),(2,2,'X'),(3,2,'y'),(4,NULL,'x'),(5,2,NULL);
+                       INSERT INTO y VALUES(11,1,'x'),(12,1,'x'),(13,2,'x'),(14,NULL,'x'),(15,2,NULL);
+                       INSERT INTO z VALUES(21,2),(22,1);""")
+        for join in ("NATURAL LEFT JOIN y", "LEFT JOIN y USING(a,b)", 'LEFT JOIN y USING("B",A)'):
+            self.compare(f"SELECT * FROM x {join} ORDER BY id,k",
+                         f"SELECT y.*,a,b FROM x {join} JOIN z USING(a) ORDER BY id,k",
+                         f"SELECT count(*) FROM x {join} WHERE y.b IS NULL",
+                         f"SELECT a,b,y.a,y.b,z.a FROM x {join} LEFT JOIN z USING(a) ORDER BY id,k")
+        self.compare("SELECT * FROM x NATURAL JOIN y NATURAL LEFT JOIN z ORDER BY id,k,c",
+                     "SELECT * FROM x NATURAL LEFT JOIN y JOIN z ON z.a=y.a ORDER BY id,k,c")
+        for keys in ("a,b,c", "B,b", "missing", "", "a,"):
+            self.cli(f"SELECT * FROM x JOIN y USING({keys})", error=True)
 
     def test_compound_on(self):
         for predicate in ("a.id=b.k AND b.id=1", "a.id=b.k AND b.id>2", "a.id=a.id", "a.id>b.k",
@@ -673,7 +745,7 @@ class JoinTests(DatabaseCase):
                     "SELECT a.id FROM a JOIN a ON a.id=a.id",
                     "SELECT k FROM b x JOIN b y ON x.k=y.k",
                     "SELECT z.* FROM a JOIN b ON a.id=b.id",
-                    "SELECT a.id FROM a JOIN b ON a.id=b.k JOIN a x ON x.id=b.id"):
+                    "SELECT a.id FROM a JOIN b ON a.id=b.k JOIN a x ON x.id=b.bad"):
             with self.subTest(sql=sql):
                 self.cli(sql, error=True)
 

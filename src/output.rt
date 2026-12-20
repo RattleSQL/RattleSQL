@@ -114,5 +114,8 @@ pub fn stats(s: &Stats) -> Check<()> {
     if let Some((root, pages, decoded)) = s.second {
         diagnostic(format!("root={} pages_visited={} records_decoded={}", root, pages, decoded))?;
     }
+    for &(root, pages, decoded) in &s.extra {
+        diagnostic(format!("root={} pages_visited={} records_decoded={}", root, pages, decoded))?;
+    }
     Ok(())
 }

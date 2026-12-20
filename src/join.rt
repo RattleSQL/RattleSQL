@@ -6,12 +6,17 @@ use crate::tree::{self, Bounds};
 
 pub enum Keys {
     Rowid(bool, usize), // primary on the left, foreign column
-    Offset { left: bool, subtract: bool, amount: i64 }, // adjust one declared rowid alias
+    Offset { slot: usize, left: bool, subtract: bool, amount: i64 }, // adjust one declared rowid alias
     Columns(usize, usize), // two non-unique keys in the combined record
     Product(bool), // an omitted or constant condition
 }
 
 pub struct Join {
+    pub links: Vec<Link>,
+}
+
+pub struct Link {
+    pub end: usize,
     pub right: u32,
     pub split: usize,
     pub left_id: Option<usize>,
@@ -58,24 +63,17 @@ fn append(fields: &mut Vec<Value>, row: &Row, room: &mut usize) -> Check<()> {
     Ok(())
 }
 
-impl Join {
+impl Link {
     fn input(&self, db: &Snapshot, plan: &Plan, left: bool, source: Option<&Plan>, points: Option<Vec<Value>>,
              progress: Option<Progress<'_>>, prior: usize) -> Check<(Buffer, Stats)> {
         let b = &plan.bounds;
         let (root, id, start, end) = if left {
             (plan.root, self.left_id, 0, self.split)
         } else {
-            (self.right, self.right_id, self.split, plan.real.len())
+            (self.right, self.right_id, self.split, self.end)
         };
         let mut scan = Bounds::all();
-        for k in start..end {
-            let key = match self.keys {
-                Keys::Rowid(_, foreign) => k == foreign,
-                Keys::Columns(a, b) => k == a || k == b,
-                Keys::Product(_) | Keys::Offset { .. } => false,
-            };
-            scan.selected.push(key || b.selected[k]);
-        }
+        scan.selected = b.selected[start..end].to_vec();
         // Only push a single local condition into this scan. A disjunction
         // involving the other source has to run on the complete joined row.
         let mut filter = None;
@@ -95,7 +93,7 @@ impl Join {
         let mut buffer = Buffer::new();
         if let Some(inner) = source {
             if scan.limit == 0 {
-                return Ok((buffer, Stats { root, pages_visited: 0, records_decoded: 0, matched: 0, second: None }));
+                return Ok((buffer, Stats { root, pages_visited: 0, records_decoded: 0, matched: 0, second: None, extra: Vec::new() }));
             }
             // Apply any local WHERE test to the final projected rows.
             // Pushing it inside ORDER BY/LIMIT could replace a discarded row.
@@ -126,48 +124,16 @@ impl Join {
         Ok((buffer, stats))
     }
 
-    pub fn scan<F: FnMut(Row) -> Check<tree::Flow>>(&self, db: &Snapshot, plan: &Plan,
-            inputs: Option<&crate::derived::Inputs>, mut progress: Option<Progress<'_>>, mut emit: F) -> Check<Stats> {
-        let first = match &mut progress {
-            Some(p) => Some(Progress { every: p.every, callback: &mut *p.callback }),
-            None => None,
-        };
-        let lhs = inputs.and_then(|p| p.left.as_ref());
-        let rhs = inputs.and_then(|p| p.right.as_ref());
-        let (left, mut stats) = self.input(db, plan, true, lhs, None, first, 0)?;
-        // A literal batch can seek distinct rowids on the right. Keep
-        // the original left rows to restore order, duplicates and misses.
-        let mut points = None;
-        if stats.root == 0 && rhs.is_none() {
-            if let Keys::Rowid(false, foreign) = self.keys {
-                let mut keys = Vec::new();
-                for row in &left.rows {
-                    match row.fields.get(foreign) {
-                        Some(Value::Integer(n)) => keys.push(Value::Integer(*n)),
-                        Some(Value::Null) => {}
-                        _ => return Err("expected integer VALUES key"),
-                    }
-                }
-                points = Some(keys);
-            }
-        }
-        let (right, second) = self.input(db, plan, false, rhs, points, progress, stats.pages_visited)?;
-        if stats.root == 0 { stats = second; }
-        else if second.root != 0 {
-            stats.second = Some((second.root, second.pages_visited, second.records_decoded));
-        }
-        stats.matched = 0;
-        let b = &plan.bounds;
-        let mut skip = b.offset;
-        let mut room = BYTES;
-        let mut matches = 0;
-        let mut pairs = 0;
+    // Prefixes contain restored, possibly NULL or repeated rowids.
+    // Only the new right input still has a physical, unique row.id.
+    fn combine<F: FnMut(Row) -> Check<bool>>(&self, left: &Buffer, right: &Buffer, real: &[bool], pairs: &mut usize,
+               room: &mut usize, mut emit: F) -> Check<()> {
         let mut pair = |a: &Row, c: Option<&Row>, found: &mut bool| -> Check<bool> {
             // Charge even rejected candidates. Mark a real ON match before
             // WHERE, OFFSET or LIMIT can discard it. A NULL extension never
             // has to pass ON, even when the right input was empty.
-            if pairs == 65_536 { return Err("JOIN pair limit exceeded"); }
-            pairs += 1;
+            if *pairs == 65_536 { return Err("JOIN pair limit exceeded"); }
+            *pairs += 1;
             if let Some(row) = c {
                 if !self.on.is_empty() && !crate::filter::evaluate(&self.on, a, &row.fields)? {
                     return Ok(false);
@@ -175,38 +141,35 @@ impl Join {
                 *found = true;
             }
             let mut fields = Vec::new();
-            append(&mut fields, a, &mut room)?;
-            if let Some(row) = c { append(&mut fields, row, &mut room)?; }
+            append(&mut fields, a, room)?;
+            if let Some(row) = c { append(&mut fields, row, room)?; }
             else {
-                for _ in self.split..plan.real.len() { fields.push(Value::Null); }
+                for _ in self.split..self.end { fields.push(Value::Null); }
             }
-            let row = Row { id: 0, fields };
-            if !b.accepts(&row)? { return Ok(false); }
-            if skip > 0 { skip -= 1; return Ok(false); }
-            let done = !b.count_only && matches!(emit(row)?, tree::Flow::Done);
-            matches += 1;
-            Ok(done || matches == b.limit)
+            emit(Row { id: 0, fields })
         };
         match self.keys {
-            Keys::Offset { left: adjust_left, subtract, amount } => {
-                // Positive overflow promotes to a REAL beyond all rowids.
-                // Negative overflow may round back to INT64_MIN. Check the
-                // smallest input before emitting rows, even for a right shift.
-                let input = if adjust_left { &left.rows } else { &right.rows };
-                if (subtract && amount > 0) || (!subtract && amount < 0) {
-                    if let Some(row) = input.first() {
-                        if shift(row.id, subtract, amount).is_none() {
-                            return Err("JOIN rowid offset underflow");
+            Keys::Offset { slot, left: adjust_left, subtract, amount } => {
+                // Negative overflow may round back to INT64_MIN. Check
+                // every adjusted key before output. A prefix need not be
+                // sorted by this slot. A physical right input still is.
+                if subtract == (amount > 0) && amount != 0 {
+                    if adjust_left {
+                        for row in &left.rows {
+                            if let Value::Integer(id) = row.fields[slot] {
+                                if shift(id, subtract, amount).is_none() { return Err("JOIN rowid offset underflow"); }
+                            }
                         }
+                    } else if let Some(row) = right.rows.first() {
+                        if shift(row.id, subtract, amount).is_none() { return Err("JOIN rowid offset underflow"); }
                     }
                 }
-                // Invert a right-side offset to probe in left input order.
-                // A probe outside the signed range cannot name a right row.
                 let minus = if adjust_left { subtract } else { !subtract };
                 for a in &left.rows {
-                    let target = match shift(a.id, minus, amount) {
-                        Some(id) => find(&right.rows, id),
-                        None => None,
+                    let target = match a.fields[slot] {
+                        Value::Null => None,
+                        Value::Integer(id) => shift(id, minus, amount).and_then(|id| find(&right.rows, id)),
+                        _ => return Err("expected integer rowid alias"),
                     };
                     let mut found = false;
                     if (self.outer || target.is_some()) && pair(a, target, &mut found)? { break; }
@@ -227,7 +190,7 @@ impl Join {
                 // One sorted vector of right positions, with the original
                 // input position breaking ties. Do not copy large keys.
                 let slot = b - self.split;
-                let order = right.positions(&[(slot, crate::sort::ASC)], &plan.real[self.split..], &[]);
+                let order = right.positions(&[(slot, crate::sort::ASC)], &real[self.split..self.end], &[]);
                 'probe: for row in &left.rows {
                     let key = &row.fields[a];
                     let mut found = false;
@@ -268,8 +231,7 @@ impl Join {
                     let mut found = false;
                     while i < refs.len() && refs[i].0 == a.id {
                         if pair(a, Some(&right.rows[refs[i].1]), &mut found)? {
-                            stats.matched = matches;
-                            return Ok(stats);
+                            return Ok(());
                         }
                         i += 1;
                     }
@@ -299,6 +261,72 @@ impl Join {
                     }
                 }
             }
+        }
+        Ok(())
+    }
+}
+
+impl Join {
+    pub fn scan<F: FnMut(Row) -> Check<tree::Flow>>(&self, db: &Snapshot, plan: &Plan,
+            inputs: Option<&crate::derived::Inputs>, mut progress: Option<Progress<'_>>, mut emit: F) -> Check<Stats> {
+        let first = match &mut progress {
+            Some(p) => Some(Progress { every: p.every, callback: &mut *p.callback }),
+            None => None,
+        };
+        let lhs = inputs.and_then(|p| p.left.as_ref());
+        let rhs = inputs.and_then(|p| p.right.as_ref());
+        let (mut left, mut stats) = self.links[0].input(db, plan, true, lhs, None, first, 0)?;
+        let mut visited = stats.pages_visited;
+        let mut room = BYTES;
+        let mut pairs = 0;
+        let b = &plan.bounds;
+        let mut skip = b.offset;
+        let mut matches = 0;
+        for step in &self.links {
+            let callback = match &mut progress {
+                Some(p) => Some(Progress { every: p.every, callback: &mut *p.callback }),
+                None => None,
+            };
+            // A literal batch can seek distinct rowids on the right. Keep
+            // the original left rows to restore order, duplicates and misses.
+            let mut points = None;
+            if stats.root == 0 && rhs.is_none() {
+                if let Keys::Rowid(false, foreign) = step.keys {
+                    let mut keys = Vec::new();
+                    for row in &left.rows {
+                        match row.fields.get(foreign) {
+                            Some(Value::Integer(n)) => keys.push(Value::Integer(*n)),
+                            Some(Value::Null) => {}
+                            _ => return Err("expected integer VALUES key"),
+                        }
+                    }
+                    points = Some(keys);
+                }
+            }
+            let (right, next) = step.input(db, plan, false, rhs, points, callback, visited)?;
+            visited += next.pages_visited;
+            if stats.root == 0 { stats = next; }
+            else if next.root != 0 {
+                let item = (next.root, next.pages_visited, next.records_decoded);
+                if stats.second.is_none() { stats.second = Some(item); }
+                else { stats.extra.push(item); }
+            }
+            // Each intermediate result has the same row and field limits
+            // as a sort. Charge failed candidates and payload across all
+            // steps. Apply WHERE and the result window only at the end.
+            let mut prefix = Buffer::new();
+            step.combine(&left, &right, &plan.real, &mut pairs, &mut room, |row| {
+                if step.end != plan.real.len() {
+                    prefix.push(row, step.end)?;
+                    return Ok(false);
+                }
+                if !b.accepts(&row)? { return Ok(false); }
+                if skip > 0 { skip -= 1; return Ok(false); }
+                let done = !b.count_only && matches!(emit(row)?, tree::Flow::Done);
+                matches += 1;
+                Ok(done || matches == b.limit)
+            })?;
+            left = prefix;
         }
         stats.matched = matches;
         Ok(stats)

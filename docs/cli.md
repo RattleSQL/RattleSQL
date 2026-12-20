@@ -111,7 +111,7 @@ an embedded quote or backtick. UTF-8 identifiers are supported.
 ```text
 SELECT [DISTINCT] ( * | column | function | aggregate ) [, ...] FROM table [AS alias]
   [INDEXED BY name | NOT INDEXED | [NATURAL] [INNER | LEFT [OUTER] | CROSS] JOIN table [AS alias]
-      [ON key = key | USING(key)]]
+      [ON predicate | USING(key [, key ...])] ...]
   [WHERE predicate]
   [GROUP BY key [, key ...]] [HAVING aggregate comparison integer]
   [ORDER BY key [ASC | DESC] [, key [ASC | DESC] ...]]
@@ -430,11 +430,23 @@ FROM PlaylistTrack p JOIN Track t ON t.TrackId = p.TrackId
 WHERE p.PlaylistId = 1 ORDER BY t.TrackId LIMIT 8;
 ```
 
-Join two rowid tables or replace either side with a named query result.
+Join up to four rowid tables. For a two-way join, either side can also be a named query result.
+For example, fetch a [track credit](dialect.md#track-credits) by following two keys.
+
+```sql
+SELECT t.Name AS track, a.Title AS album, r.Name AS artist
+FROM Track t JOIN Album a USING(AlbumId) JOIN Artist r USING(ArtistId)
+WHERE t.TrackId = 1;
+```
+
+Each ON condition can refer to the tables up to that point. Qualify names
+shared with a later table. The reader matches from left to right, filling
+in missing values after each LEFT JOIN. WHERE sees the complete row.
+
 For a single equality key match INTEGER with INTEGER,
 BINARY text with BINARY text, or BLOB and untyped columns with each
 other. If two rows on the left match three on the right, all six pairs
-appear. Use `*` for both tables, `a.*` for one side, or qualify ambiguous
+appear. Use `*` for all tables, `a.*` for one side, or qualify ambiguous
 column names. A qualified `a.rowid`, `a.oid` or `a._rowid_` can refer to
 a declared rowid alias unless a column shadows that name. Give each side
 of a self join a separate alias.
@@ -471,10 +483,10 @@ literal or parameter. If the expression would go below the smallest signed
 64-bit integer, the join refuses the input before emitting rows. SQLite
 can round that difference back to the smallest rowid as a REAL.
 
-`JOIN ... USING(k)` returns one copy of k in `SELECT *`. The right key
-remains available by name, as in `b.k`. `NATURAL JOIN` accepts at most
-one shared column name. With no shared names it behaves like a cross
-join. `CROSS JOIN`, a comma or a join without a condition pairs each
+`JOIN ... USING(k, v)` requires both keys to match and returns one copy of
+each in `SELECT *`. The right keys remain available by name, as in `b.k`.
+`NATURAL JOIN` uses all shared names. Each step accepts up to 64 shared keys.
+With no shared names a natural join behaves like a cross join. `CROSS JOIN`, a comma or a join without a condition pairs each
 left row with every right row.
 
 An equality `JOIN` skips missing and NULL references. `LEFT JOIN` keeps the left row
@@ -500,7 +512,7 @@ FROM Artist a LEFT JOIN Album b
 GROUP BY a.ArtistId ORDER BY a.ArtistId;
 ```
 
-The [join](../src/join.rt) reads both inputs before returning rows. It can
+The [join](../src/join.rt) buffers each input before pairing rows. It can
 apply one local filter early and seek a rowid bound. Otherwise it scans each
 table. A rowid join searches the primary side for each integer reference.
 For a left primary key with multiple right references, the outer join
@@ -508,12 +520,12 @@ sorts those references by key and merges them with the left rows.
 With two non-unique keys, the reader sorts positions on the right and
 looks up every run of equal keys.
 
-Each input has the same bounds as a buffered sort. The join considers
+Each input and intermediate result has the bounds of a buffered sort. The entire chain considers
 up to 65,536 candidate pairs, including failed ON tests and NULL extensions, and copies up
 to 16 MiB of text and BLOB payload across them. A late error can follow
 earlier rows. `--stats` reports visits for each source in FROM order.
 Without a usable equality the reader can test every combination of the inputs.
-The rowid offset form must stand alone. RIGHT and FULL joins and index hints are unsupported.
+A rowid offset must be the only condition in its ON clause. RIGHT and FULL joins and index hints are unsupported.
 
 ### Removing duplicates on main
 

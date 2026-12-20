@@ -125,7 +125,7 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
 - Keep naturally ordered plans streaming. For [buffered orders](sort.rt), retain the sort keys even
   when absent from the projection, apply pagination after ordering and account for all retained fields.
   Check hard limits before output. Exercise cancellation while collecting rows in `make bindings-test`.
-- For [joins](join.rt), resolve names against both sources before physical remapping. Restore primary
+- For [joins](join.rt), resolve names against every source before physical remapping. Restore primary
   keys into their declared slots. Keep each scan's visited-page set separate and the progress count
   continuous. Never move a WHERE filter to the nullable input of a LEFT JOIN without also proving
   that missing rows remain correct. Test `WHERE right.key IS NULL`, duplicate references and self joins.
@@ -135,8 +135,12 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   Only use a probe key required by a positive conjunction. Never extract one from below OR or NOT.
   Read residual ON inputs even for count(*). Charge failed candidates. Test ON before copying payloads,
   and add a NULL extension only after every candidate failed ON. Run `make joins catalogue`.
-  For an offset join, check the smallest rowid of the adjusted input for underflow before inverting
-  the probe. Keep left input order and use checked subtraction without negating the signed minimum.
+  For each step bind ON against the prefix, then reject bare names shadowed by a later source.
+  Keep all future keys selected. A joined prefix has no physical rowid and can repeat any original
+  primary key or carry a NULL. Never binary search it by ID. Charge pairs and copied bytes across
+  steps, including failed ON candidates. Test cancellation on the third and fourth scans.
+  For an offset join, check every adjusted prefix key or the smallest physical right rowid for
+  underflow before emitting rows. Invert with checked subtraction without negating the signed minimum.
 - Keep [grouping](group.rt) and sorting on the same SQLite comparator. Separate scalar empty input
   from an empty grouping, handle NULL per function and check integer overflow. Group and aggregate before OFFSET.
   DISTINCT keeps the first representation of equal values. Restore scan order before checks on

@@ -134,6 +134,24 @@ class Progress(unittest.TestCase):
                 self.assertFalse(visit(source, query, self.fail, on_progress=stop, every=1))
                 self.assertEqual(events, [*one, boundary])
 
+    def test_join_progress_reaches_each_source(self):
+        sql = ("SELECT a.id,c.id,d.id FROM samples a LEFT JOIN samples b USING(id) "
+               "JOIN samples c ON c.id=b.id LEFT JOIN samples d ON d.id=c.id")
+        for visit, source in [(rattlesql.visit, self.path), (rattlesql.visit_image, self.image)]:
+            scan = []
+            self.assertTrue(visit(source, "SELECT id FROM samples", lambda r: None,
+                                  on_progress=scan.append, every=1))
+            for step in (2, 3):
+                events = []
+                stop = len(scan) * step + 1
+                self.assertFalse(visit(source, sql, self.fail, every=1,
+                                       on_progress=lambda n: events.append(n) or n < stop))
+                self.assertEqual(events, list(range(1, stop + 1)))
+            rows = []
+            self.assertFalse(visit(source, sql, lambda row: rows.append(row) or False))
+            self.assertEqual(rows, [(0, 0, 0)])
+            self.assertTrue(visit(source, sql + " LIMIT 0", self.fail, every=1, on_progress=self.fail))
+
     def test_progress_across_index_and_table(self):
         with closing(sqlite3.connect(self.path)) as db:
             db.executescript("""CREATE TABLE t(k INTEGER, v BLOB);

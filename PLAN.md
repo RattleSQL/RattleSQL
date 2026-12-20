@@ -15,9 +15,9 @@ The CLI, C library, Python and Node remain read-only. Keep the M8 ABI under test
 The pathless [writer](writer/README.md) and [SQL recovery demo](docs/transactions.md#one-query-two-answers)
 share a parser. Only disposable tests can persist a transaction.
 
-**Next action.** Join three tables in `src/sql.rt`, `src/join.rt` and `src/tree.rt`.
-Start with Track → Album → Artist and Turso's three-way-inner-join-with-two-seeks. Check each root's stats,
-aliases, duplicates and cancellation. Run `make verify bindings-test catalogue dialect`.
+**Next action.** Follow sparse rowid references in `src/join.rt`. Track 1 currently decodes 623 records.
+Check each root, misses, repeated keys and cancellation. Retain the scan for dense inputs.
+Run `make verify bindings-test catalogue dialect` and measure on a larger table.
 
 Run `make test matrix dialect` for reads. [The 358 reads](docs/dialect.md) compare one closed
 snapshot with SQLite. For new matches run `make dialect-record` and review the named changes.
@@ -45,7 +45,7 @@ The C API accepts paths and complete byte images. Column names arrive before sca
   shared library, then the current packages in fresh processes. Set `RATTLESQL_PREVIOUS` to reuse old builds.
   New drivers reject the old engine on import. Node must resolve native symbols before the first query.
 - `make bindings-corpus bindings-node-corpus` compares [91 queries](docs/corpus.md) with SQLite.
-  [317 binding cases](bindings/fixture.py) also compare integer, text, BLOB and NULL parameters on both sources.
+  [323 binding cases](bindings/fixture.py) also compare integer, text, BLOB and NULL parameters on both sources.
   [BINARY equality](docs/indexes.md#text-and-blob-parameters) can use a covering index.
   `make bindings-indexes` compares the Linux read traces with scans. No non-binary text comparisons.
   [Parameter slices](bindings/README.md#what-was-checked) have checked bounds and contents.
@@ -134,7 +134,7 @@ languages and the acceptance details are working proposals.
 
 - [x] M10. All 16 catalogue requests match SQLite. [Python and TypeScript measurements](docs/music.md)
 
-- [x] M11. [SQL comparison](docs/dialect.md) matched 327/358 pinned statements and all 36 application queries.
+- [x] M11. [SQL comparison](docs/dialect.md) matched 339/358 pinned statements and all 36 application queries.
 
 - [x] M12. [Fresh SQL scripts](writer/README.md) and [disposable recovery](docs/transactions.md#one-query-two-answers).
 
@@ -150,7 +150,7 @@ languages and the acceptance details are working proposals.
     The unsold count visits 17 pages with two indexes and 72 with scans.
   - [Correlated IN](docs/dialect.md#matching-an-album-and-genre) checks two more Chinook queries.
     `make membership` checks one scan per input and peak RSS at the inner limit of 65,536 rows.
-  - Five pinned [offset joins](docs/dialect.md#join-checks) and 4,000 generated joins match SQLite.
+  - Five pinned [offset joins](docs/dialect.md#join-checks) and 6,048 generated joins match SQLite.
   - Constant CASE, COALESCE and IFNULL support lazy evaluation. Check `tests/test_constants.py`.
   - [Derived results](docs/dialect.md#filtering-a-query-result) support outer filters, grouping and sorting.
     The first four B titles need 31 decoded rows. The four longest in the same window need all 100.
@@ -172,8 +172,8 @@ languages and the acceptance details are working proposals.
   - [CASE filters](docs/dialect.md#case-filters) match both Turso variants and 330 generated cases.
   - [VALUES batches](docs/dialect.md#a-batch-of-track-ids) keep duplicates and gaps. All 52 SELECT cases pass.
   - [NULL ordering](docs/dialect.md#sorting-missing-credits) works in queries and ordered aggregate inputs.
-  - Extend joins to three sources before broader outer joins. Check mixed INNER and LEFT boundaries separately.
-    Preserve missing rows through ON and apply WHERE last. Use bounded intermediate buffers and a pair limit.
+  - [Four-table joins](docs/dialect.md#track-credits) and multi-key USING match 12 more pinned cases.
+    Keep the candidate and copy limits across steps. Check progress stops at each root.
   - Add a second SQL sample after these joins. Pin inputs before implementing more syntax and record refusals.
     Keep the 358 cases fixed. Add multi-table Chinook requests separately. Measure reads and memory.
 

@@ -293,6 +293,19 @@ def parameter_cases(path):
             ("SELECT names.*,sample.id FROM names NATURAL JOIN sample WHERE names.id=? ORDER BY names.id", [7]),
             ("SELECT x.id,y.id FROM names x CROSS JOIN names y ORDER BY 1,2 LIMIT ? OFFSET ?", [3, 4]),
             ("SELECT count(*) FROM sample a JOIN sample b USING(n) WHERE a.id>?", [4]),
+            ("SELECT a.id,b.label,c.raw FROM sample a LEFT JOIN names b ON a.id=b.id AND b.id>? "
+             "LEFT JOIN sample c ON c.id=b.id AND c.raw=? WHERE a.id<=? ORDER BY a.id", [1, b"a\0b", 11]),
+            ("SELECT a.id,b.label,c.raw FROM sample a LEFT JOIN names b USING(id) "
+             "JOIN sample c USING(id) WHERE id=? ORDER BY a.id", [11]),
+            ("SELECT a.id,b.label,c.raw FROM sample a JOIN names b USING(id) "
+             "JOIN sample c USING(id) WHERE id=?", [90]),
+            ("SELECT a.id,b.id,c.id,d.id FROM names a JOIN names b USING(id) "
+             "LEFT JOIN names c ON b.id=c.id+? LEFT JOIN names d ON d.id=c.id-? "
+             "WHERE a.id<? ORDER BY a.id", [1, 1, 4]),
+            ("SELECT a.id,count(c.id),count(b.id) FROM names a LEFT JOIN sample b ON a.label=b.s "
+             "LEFT JOIN sample c ON c.raw=b.raw WHERE a.id>=? GROUP BY a.id ORDER BY a.id", [0]),
+            ("SELECT * FROM names a LEFT JOIN names b USING(id,label) LEFT JOIN sample c USING(id) "
+             "WHERE id=? ORDER BY id", [3]),
             ("SELECT upper(label),lower(label) AS small,length(label),label FROM names WHERE id>=? ORDER BY id", [0]),
             ("SELECT typeof(raw),length(raw) FROM sample WHERE id<? ORDER BY id", [18]),
             ("SELECT typeof(id),length(id),upper(id) FROM sample WHERE raw=? ORDER BY id", [7]),
@@ -412,6 +425,12 @@ DATA_ERRORS = [
 
 
 REJECTED = [
+    ("SELECT id FROM names a JOIN names b USING(id) JOIN sample c ON c.id=a.id WHERE c.id=?", [2]),
+    ("SELECT * FROM sample a JOIN names b ON c.id=a.id JOIN names c ON c.id=?", [1]),
+    ("SELECT * FROM names a JOIN names b USING(id) JOIN names c USING(id) "
+     "JOIN names d USING(id) JOIN names e USING(id) WHERE id=?", [1]),
+    ("SELECT * FROM names a JOIN names b USING(id) LEFT JOIN names c ON a.id=c.id+?", ["1"]),
+    ("SELECT * FROM sample x JOIN sample y USING(id,insensitive) WHERE id=?", [0]),
     ("SELECT id FROM names WHERE id=? ORDER BY label NULLS", [0]),
     ("SELECT raw FROM sample WHERE id>=? ORDER BY NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,id", [0]),
     ("SELECT id FROM sample WHERE id>=? ORDER BY insensitive NULLS LAST", [0]),

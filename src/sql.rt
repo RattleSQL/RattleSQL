@@ -76,18 +76,30 @@ struct Label {
     source: Option<usize>, // Only a bare column can be read before grouping.
 }
 
-// A join stores both source records in declaration order. An INTEGER
+// A join stores source records in declaration order. An INTEGER
 // PRIMARY KEY is restored into its declared slot before evaluating WHERE.
 struct Scope {
     result: bool, // subquery results expose only named columns
     left: String,
-    right: Option<(String, usize)>,
-    merged: Option<usize>,
+    sources: Vec<(String, usize)>, // qualifier and first slot after each JOIN
+    merged: Vec<usize>,
     booleans: bool, // TRUE and FALSE are not output aliases in scope
     labels: Vec<Label>,
 }
 
 impl Scope {
+    fn owner(&self, slot: usize) -> &str {
+        for (name, start) in self.sources.iter().rev() {
+            if slot >= *start { return name; }
+        }
+        &self.left
+    }
+
+    fn contains(&self, name: &str) -> bool {
+        name.eq_ignore_ascii_case(&self.left) ||
+            self.sources.iter().any(|(other, _)| name.eq_ignore_ascii_case(other))
+    }
+
     // A WHERE, GROUP BY or HAVING alias is a fallback. Never use one
     // to resolve an ambiguous source or replace a hidden rowid.
     fn fallback(&self, table: &Table, name: &str) -> Option<&Label> {
@@ -99,7 +111,7 @@ impl Scope {
     }
 
     fn slot(&self, table: &Table, owner: &Option<String>, name: &str) -> Check<usize> {
-        let Some((right, split)) = &self.right else {
+        if self.sources.is_empty() {
             let slot = resolve(table, name)?;
             if self.result && slot == table.cols.len() { return Err("no hidden rowid on a subquery"); }
             return Ok(slot);
@@ -107,10 +119,10 @@ impl Scope {
         let mut found = None;
         for i in 0..table.cols.len() {
             if let Some(qualifier) = owner {
-                let source = if i < *split { &self.left } else { right };
+                let source = self.owner(i);
                 if !qualifier.eq_ignore_ascii_case(source) { continue; }
             }
-            if owner.is_none() && self.merged == Some(i) { continue; }
+            if owner.is_none() && self.merged.contains(&i) { continue; }
             if table.cols[i].name.eq_ignore_ascii_case(name) {
                 if found.is_some() { return Err("ambiguous column"); }
                 found = Some(i);
@@ -122,7 +134,7 @@ impl Scope {
                 name.eq_ignore_ascii_case("oid") || name.eq_ignore_ascii_case("_rowid_")) {
             if let Some(qualifier) = owner {
                 for i in 0..table.cols.len() {
-                    let source = if i < *split { &self.left } else { right };
+                    let source = self.owner(i);
                     if table.cols[i].alias && qualifier.eq_ignore_ascii_case(source) { return Ok(i); }
                 }
             }
@@ -134,10 +146,7 @@ impl Scope {
 fn validate_owner(field: &Reference, visible: &Scope) -> Check<()> {
     if let Some(name) = &field.owner {
         if visible.result && visible.left.is_empty() { return Err("unnamed subquery"); }
-        if name.eq_ignore_ascii_case(&visible.left) { return Ok(()); }
-        if let Some((right, _)) = &visible.right {
-            if name.eq_ignore_ascii_case(right) { return Ok(()); }
-        }
+        if visible.contains(name) { return Ok(()); }
         return Err("unknown column qualifier");
     }
     Ok(())
@@ -170,7 +179,7 @@ fn offset_keys(t: &mut Tokens<'_>, table: &Table, scope: &Scope, split: usize,
     }
     t.rest = probe.rest;
     *next = at;
-    Ok(Some(crate::join::Keys::Offset { left, subtract, amount }))
+    Ok(Some(crate::join::Keys::Offset { slot: first.min(second), left, subtract, amount }))
 }
 
 // Walk the postfix program backwards. To make AND true both children
@@ -204,32 +213,43 @@ fn required_key(on: &[Step], table: &Table, split: usize) -> Option<(usize, usiz
 fn join_keys(t: &mut Tokens<'_>, table: &Table, scope: &mut Scope, split: usize, natural: bool,
              params: &[Cell<'_>], next: &mut usize, on: &mut Vec<Step>) -> Prepared<crate::join::Keys> {
     use crate::join::Keys;
-    let (a, b) = if natural || t.eat("using") {
-        let name = if natural { None } else {
+    if natural || t.eat("using") {
+        // As in Turso's JoinInfo, NATURAL means USING every shared name.
+        // Build one AND program. A probe can narrow the candidates but
+        // all shared columns must match before suppressing a NULL row.
+        let mut names = Vec::new();
+        if !natural {
             t.expect("(")?;
-            let n = t.name()?;
-            t.expect(")")?;
-            Some(n)
-        };
-        let mut keys = None;
-        for i in 0..split {
-            let column = &table.cols[i].name;
-            if let Some(n) = &name {
-                if !n.eq_ignore_ascii_case(column) { continue; }
+            loop {
+                if names.len() == MAX_TERMS { return Err(PrepareError::Sql("too many USING columns")); }
+                names.push(t.name()?);
+                if !t.eat(",") { break; }
             }
-            for j in split..table.cols.len() {
-                if column.eq_ignore_ascii_case(&table.cols[j].name) {
-                    if keys.is_some() { return Err(PrepareError::Sql("expected one shared JOIN column")); }
-                    keys = Some((i, j));
+            t.expect(")")?;
+        }
+        let mut found = 0;
+        for j in split..table.cols.len() {
+            let column = &table.cols[j].name;
+            if !natural && !names.iter().any(|n| column.eq_ignore_ascii_case(n)) { continue; }
+            let mut key = None;
+            for i in 0..split {
+                if scope.merged.contains(&i) { continue; }
+                if column.eq_ignore_ascii_case(&table.cols[i].name) {
+                    if key.is_some() { return Err(PrepareError::Sql("ambiguous USING key")); }
+                    key = Some(i);
                 }
             }
+            if let Some(i) = key {
+                if found == MAX_TERMS { return Err(PrepareError::Sql("too many shared JOIN columns")); }
+                scope.merged.push(j);
+                on.push(column_test(table, i, ComparisonOp::Eq, j)?);
+                if found != 0 { on.push(Step::And); }
+                found += 1;
+            }
         }
-        let Some((a, b)) = keys else {
-            if natural { return Ok(Keys::Product(true)); }
-            return Err(PrepareError::Sql("USING requires a declared key on both sides"));
-        };
-        scope.merged = Some(b);
-        (a, b)
+        if !natural && found != names.len() {
+            return Err(PrepareError::Sql("USING requires distinct declared keys on both sides"));
+        }
     } else {
         if !t.eat("on") { return Ok(Keys::Product(true)); }
         if let Some(keys) = offset_keys(t, table, scope, split, params, next)? { return Ok(keys); }
@@ -239,15 +259,15 @@ fn join_keys(t: &mut Tokens<'_>, table: &Table, scope: &mut Scope, split: usize,
             on.clear();
             return Ok(Keys::Product(enabled));
         }
-        let Some(pair) = required_key(on, table, split) else { return Ok(Keys::Product(true)); };
-        if on.len() == 1 { on.clear(); }
-        pair
-    };
+    }
+    let Some((a, b)) = required_key(on, table, split) else { return Ok(Keys::Product(true)); };
+    if on.len() == 1 { on.clear(); }
     let x = &table.cols[a];
     let y = &table.cols[b];
     if x.integer && y.integer {
         if y.alias { return Ok(Keys::Rowid(false, a)); }
-        if x.alias { return Ok(Keys::Rowid(true, b)); }
+        // The prefix can contain repeated or NULL primary keys.
+        if x.alias && scope.sources.len() == 1 { return Ok(Keys::Rowid(true, b)); }
     } else if !x.byte_equality || !y.byte_equality || x.text != y.text {
         return Err(PrepareError::Sql("JOIN needs matching INTEGER, BINARY text or BLOB keys"));
     }
@@ -270,9 +290,40 @@ pub fn join_keyword(t: &mut Tokens<'_>) -> Check<Option<(bool, bool)>> {
 
 fn joined(t: &mut Tokens<'_>, schema: &[Row], table: &mut Table,
           names: &mut Scope, params: &[Cell<'_>], next: &mut usize) -> Prepared<Option<crate::join::Join>> {
-    let Some(mode) = join_keyword(t)? else { return Ok(None); };
-    let input = table_input(t, schema)?;
-    link(t, table, names, params, next, input, mode)
+    let mut links = Vec::new();
+    let mut clauses = Vec::new();
+    while let Some(mode) = join_keyword(t)? {
+        if links.len() == 3 { return Err(PrepareError::Sql("at most four joined tables")); }
+        let input = table_input(t, schema)?;
+        let start = t.rest;
+        let step = link(t, table, names, params, next, input, mode)?;
+        clauses.push(&start[..start.len() - t.rest.len()]);
+        links.push(step);
+    }
+    if links.is_empty() { return Ok(None); }
+    // SQLite resolves unqualified ON names across the whole FROM list.
+    // Reject a later source that could change an earlier binding, including
+    // a column named TRUE or FALSE. USING keeps the original key visible.
+    for i in 0..links.len()-1 {
+        let mut clause = Tokens { rest: clauses[i] };
+        if !clause.eat("on") { continue; }
+        let mut qualified = false;
+        while !clause.rest.trim().is_empty() {
+            let token = clause.next()?;
+            let mut word = Tokens { rest: token };
+            if !qualified && !clause.rest.trim_start().starts_with('.') {
+                if let Ok(name) = word.name() {
+                    for j in links[i].end..table.cols.len() {
+                        if !names.merged.contains(&j) && name.eq_ignore_ascii_case(&table.cols[j].name) {
+                            return Err(PrepareError::Sql("qualify earlier ON names shared with later tables"));
+                        }
+                    }
+                }
+            }
+            qualified = token == ".";
+        }
+    }
+    Ok(Some(crate::join::Join { links }))
 }
 
 pub fn table_input(t: &mut Tokens<'_>, schema: &[Row]) -> Prepared<Input> {
@@ -283,15 +334,15 @@ pub fn table_input(t: &mut Tokens<'_>, schema: &[Row]) -> Prepared<Input> {
 }
 
 fn link(t: &mut Tokens<'_>, table: &mut Table, names: &mut Scope, params: &[Cell<'_>],
-        next: &mut usize, input: Input, mode: (bool, bool)) -> Prepared<Option<crate::join::Join>> {
+        next: &mut usize, input: Input, mode: (bool, bool)) -> Prepared<crate::join::Link> {
     let (outer, natural) = mode;
     let Input { root: right, table: other, left: second, .. } = input;
     if other.leading.is_some() || table.leading.is_some() {
-        return Err(PrepareError::Sql("JOIN needs two rowid tables"));
+        return Err(PrepareError::Sql("JOIN needs rowid tables"));
     }
-    if names.left.eq_ignore_ascii_case(&second) { return Err(PrepareError::Sql("expected distinct table names")); }
+    if names.contains(&second) { return Err(PrepareError::Sql("expected distinct table names")); }
     let split = table.cols.len();
-    names.right = Some((second, split));
+    names.sources.push((second, split));
     for mut col in other.cols {
         col.stored += split;
         table.cols.push(col);
@@ -305,7 +356,7 @@ fn link(t: &mut Tokens<'_>, table: &mut Table, names: &mut Scope, params: &[Cell
             if i < split { left_id = Some(i); } else { right_id = Some(i - split); }
         }
     }
-    Ok(Some(crate::join::Join { right, split, left_id, right_id, keys, outer, on }))
+    Ok(crate::join::Link { right, split, end: table.cols.len(), left_id, right_id, keys, outer, on })
 }
 
 pub fn alias(t: &mut Tokens<'_>, implicit: bool) -> Check<Option<String>> {
@@ -445,6 +496,13 @@ fn comparison_field(table: &Table, key: usize) -> Check<(Field, bool, bool)> {
     Ok((Field { slot: Some(col.stored), real: col.real }, numeric, col.text))
 }
 
+fn column_test(table: &Table, key: usize, op: ComparisonOp, other: usize) -> Check<Step> {
+    let (a, numeric, text) = comparison_field(table, key)?;
+    let (b, rhs_numeric, rhs_text) = comparison_field(table, other)?;
+    if numeric != rhs_numeric || text != rhs_text { return Err("different column affinities"); }
+    Ok(Step::Columns(a, op, b))
+}
+
 fn length_column(t: &mut Tokens<'_>, table: &Table, visible: &Scope) -> Check<Option<usize>> {
     let mut probe = Tokens { rest: t.rest };
     if !probe.eat("length") || !probe.eat("(") { return Ok(None); }
@@ -486,13 +544,8 @@ fn predicate(t: &mut Tokens<'_>, table: &Table, visible: &Scope, params: &[Cell<
     if let Some(op) = ComparisonOp::parse(probe.next()?) {
         if !scalar::starts(&probe, booleans) {
             let other = key_slot(&mut probe, table, visible, KeyUse::Input)?;
-            let (a, numeric, text) = comparison_field(table, key)?;
-            let (b, rhs_numeric, rhs_text) = comparison_field(table, other)?;
-            if numeric != rhs_numeric || text != rhs_text {
-                return Err(PrepareError::Sql("different column affinities"));
-            }
             t.rest = probe.rest;
-            return Ok(Step::Columns(a, op, b));
+            return Ok(column_test(table, key, op, other)?);
         }
     }
     let slot = if key == table.cols.len() { None } else { Some(key) };
@@ -1275,6 +1328,18 @@ fn select_fields(bounds: &mut Bounds, slots: &[usize], n: usize, sort: &Option<O
     select_predicates(&mut bounds.selected, &bounds.program);
 }
 
+fn select_join(selected: &mut [bool], join: &crate::join::Join) {
+    use crate::join::Keys;
+    for link in &join.links {
+        select_predicates(selected, &link.on);
+        match link.keys {
+            Keys::Columns(a, b) => { selected[a] = true; selected[b] = true; }
+            Keys::Rowid(_, key) | Keys::Offset { slot: key, .. } => selected[key] = true,
+            Keys::Product(_) => {}
+        }
+    }
+}
+
 fn select_predicates(selected: &mut [bool], program: &[Step]) {
     for step in program {
         if let Step::Compare(Some(slot), _) | Step::Length(Some(slot), _) = step { selected[*slot] = true; }
@@ -1365,7 +1430,7 @@ fn exists_query(t: &mut Tokens<'_>, schema: &[Row], outer: &Table, visible: &Sco
     if source.eq_ignore_ascii_case(&visible.left) {
         return Err(PrepareError::Sql("EXISTS needs distinct source names"));
     }
-    let scope = Scope { result: false, left: source, right: None, merged: None, booleans: visible.booleans, labels: Vec::new() };
+    let scope = Scope { result: false, left: source, sources: Vec::new(), merged: Vec::new(), booleans: visible.booleans, labels: Vec::new() };
     // Resolve the output, but never load it just to check for a row.
     if let Some(field) = projection {
         validate_owner(&field, &scope)?;
@@ -1422,7 +1487,7 @@ fn membership_query(t: &mut Tokens<'_>, schema: &[Row], outer: &Table, visible: 
     let table = columns(ddl)?;
     if table.leading.is_some() { return Err(PrepareError::Sql("expected rowid table in IN subquery")); }
     let source = match alias(t, true)? { Some(a) => a, None => name };
-    let scope = Scope { result: false, left: source, right: None, merged: None, booleans: visible.booleans, labels: Vec::new() };
+    let scope = Scope { result: false, left: source, sources: Vec::new(), merged: Vec::new(), booleans: visible.booleans, labels: Vec::new() };
     let slot = integer_key(output, &table, &scope)?;
     let width = table.cols.len();
     let mut bounds = Bounds::all();
@@ -1703,9 +1768,10 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
         Some(name) => boolean_name(name),
         None => false,
     });
-    let mut scope = Scope { result, left, right: None, merged: None, booleans, labels: Vec::new() };
+    let mut scope = Scope { result, left, sources: Vec::new(), merged: Vec::new(), booleans, labels: Vec::new() };
     let join = if let Some((other, mode)) = right {
-        link(&mut t, &mut table, &mut scope, params, &mut next, other, mode)?
+        let step = link(&mut t, &mut table, &mut scope, params, &mut next, other, mode)?;
+        Some(crate::join::Join { links: vec![step] })
     } else if result { None } else {
         joined(&mut t, schema, &mut table, &mut scope, params, &mut next)?
     };
@@ -1791,13 +1857,10 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
         } else {
             all = true;
             for i in 0..cols.len() {
-                if let Some((right, split)) = &visible.right {
-                    if let Some(owner) = &field.owner {
-                        let source = if i < *split { &visible.left } else { right };
-                        if !owner.eq_ignore_ascii_case(source) { continue; }
-                    }
+                if let Some(owner) = &field.owner {
+                    if !owner.eq_ignore_ascii_case(visible.owner(i)) { continue; }
                 }
-                if field.owner.is_none() && visible.merged == Some(i) { continue; }
+                if field.owner.is_none() && visible.merged.contains(&i) { continue; }
                 // SQLite names expanded stars during alias resolution.
                 // An earlier star wins over a later AS with the same name.
                 let slot = if join.is_none() && cols[i].alias { cols.len() } else { i };
@@ -1942,6 +2005,14 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
     if !keys.is_empty() { bounds.desc = keys[0].1.desc; }
     finish(&mut t, params, &mut next, &mut bounds, unshadowed(&table))?;
 
+    // An empty INNER step empties the whole chain, even after a LEFT
+    // product. Preserve count(*) and other aggregates over empty input.
+    if let Some(chain) = &join {
+        if chain.links.iter().any(|s| !s.outer && matches!(s.keys, crate::join::Keys::Product(false))) {
+            bounds.low = 1;
+            bounds.high = 0;
+        }
+    }
     if bounds.limit == 0 {
         if let Some(subquery) = &mut membership { subquery.bounds.limit = 0; }
     }
@@ -1982,7 +2053,7 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
             if let Some(k) = bounds.filter { bounds.filter = Some(cols[k].stored); }
         }
         select_fields(&mut bounds, &slots, cols.len(), &None);
-        if let Some(j) = &join { select_predicates(&mut bounds.selected, &j.on); }
+        if let Some(j) = &join { select_join(&mut bounds.selected, j); }
         for &(slot, _) in &by {
             if slot < cols.len() { bounds.selected[slot] = true; }
         }
@@ -2026,7 +2097,7 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
     if join.is_some() || (distinct && table.leading.is_none()) {
         let sort = buffered_order(&mut bounds, &table, keys, false, distinct)?;
         select_fields(&mut bounds, &slots, cols.len(), &sort);
-        if let Some(j) = &join { select_predicates(&mut bounds.selected, &j.on); }
+        if let Some(j) = &join { select_join(&mut bounds.selected, j); }
         return Ok(Plan { constants: None, transforms, membership, calculations, root, bounds, slots, real, column_names, join, sort, groups: None });
     }
     if let Some((leading, reverse)) = table.leading {

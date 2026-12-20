@@ -193,6 +193,22 @@ NESTED = [
 ]
 
 
+MULTI_TABLE = [
+    ("now playing", "SELECT t.Name AS track,a.Title AS album,r.Name AS artist FROM Track t "
+     "JOIN Album a USING(AlbumId) JOIN Artist r USING(ArtistId) WHERE t.TrackId=?", [1], (1, 9, 623)),
+    ("most tracks", "SELECT r.Name,count(t.TrackId) AS tracks FROM Artist r "
+     "LEFT JOIN Album a USING(ArtistId) LEFT JOIN Track t USING(AlbumId) "
+     "GROUP BY r.ArtistId,r.Name ORDER BY tracks DESC,r.ArtistId LIMIT ?", [5], (5, 65, 4125)),
+    ("artists without tracks", "SELECT count(*) FROM Artist r LEFT JOIN Album a USING(ArtistId) "
+     "LEFT JOIN Track t USING(AlbumId) WHERE t.TrackId IS NULL", [], (1, 65, 4125)),
+    ("playlist credits", "SELECT t.Name AS track,a.Title AS album,r.Name AS artist FROM PlaylistTrack p "
+     "JOIN Track t USING(TrackId) JOIN Album a USING(AlbumId) JOIN Artist r USING(ArtistId) "
+     "WHERE p.PlaylistId=? ORDER BY t.TrackId LIMIT ?", [5, 5], (5, 89, 12840)),
+    ("missing track credit", "SELECT t.Name AS track,a.Title AS album,r.Name AS artist FROM Track t "
+     "JOIN Album a USING(AlbumId) JOIN Artist r USING(ArtistId) WHERE t.TrackId=?", [-1], (0, 9, 622)),
+]
+
+
 JOIN_RESULTS = [
     ("most tracks", "SELECT a.Title,q.tracks FROM Album a JOIN (SELECT AlbumId,count(*) AS tracks FROM Track "
      "GROUP BY AlbumId ORDER BY tracks DESC,AlbumId LIMIT ?) q USING(AlbumId) "
@@ -402,12 +418,13 @@ def run(app, env):
                                ("arithmetic", AGGREGATES), ("aliases", ALIASES), ("length", LENGTHS),
                                ("wrapped", WRAPPED), ("comparisons", COMPARISONS),
                                ("join results", JOIN_RESULTS), ("nested", NESTED), ("CASE", CASE_FILTERS),
-                               ("batch", BATCHES), ("NULL order", NULL_ORDER)):
+                               ("batch", BATCHES), ("NULL order", NULL_ORDER), ("tables", MULTI_TABLE)):
             for name, sql, params, expected in queries:
                 answer, cost = measure(app, env, node, db, path, image, sql, params)
                 if not answer or (cost["rows"], cost["pages"], cost["decoded"]) != expected:
                     raise ValueError(f"{group} request changed for {name}: {answer}, {cost}")
-                print(f"{group} · {name} · {cost} · first {answer['rows'][0]}", flush=True)
+                first = f"first {answer['rows'][0]}" if answer["rows"] else "empty result"
+                print(f"{group} · {name} · {cost} · {first}", flush=True)
         if sqlite3.sqlite_version_info >= (3, 44):
             for name, sql, params, expected in JSON_TRACKS:
                 answer, cost = measure(app, env, node, db, path, image, sql, params)

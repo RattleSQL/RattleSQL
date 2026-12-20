@@ -1,6 +1,6 @@
 """Check both join directions and merged names on small, closed SQLite snapshots."""
 from contextlib import closing
-from itertools import product
+from itertools import chain, product
 from pathlib import Path
 import random
 import sqlite3
@@ -53,6 +53,19 @@ def statements(offsets):
         yield f"SELECT {fields} FROM a {join} b {condition} {where}{tail}"
 
 
+def chains():
+    # Reuse a table to expose repeated keys in the intermediate result.
+    # Each v or w is unique within its own source. Qualify every reference.
+    for first, second, on, where, fields in product(
+        ["JOIN", "LEFT JOIN"], ["JOIN", "LEFT JOIN"],
+        ["c.k=b.k", "a.k=c.k", "c.k=a.k AND c.v<b.w", "b.w=c.v OR b.w IS NULL"],
+        ["", "WHERE b.k IS NULL", "WHERE c.v IS NULL", "WHERE b.w=4 OR c.v=9"],
+        ["a.v,b.w,c.v,c.k", "c.*,b.*,a.*", "count(c.k)", "count(*)"],
+    ):
+        tail = "" if fields.startswith("count") else " ORDER BY a.v,b.w,c.v LIMIT 11 OFFSET 1"
+        yield (f"SELECT {fields} FROM a {first} b ON a.k=b.k {second} a c ON {on} {where}{tail}")
+
+
 def main():
     rng = random.Random(8832)
     count = 0
@@ -62,7 +75,7 @@ def main():
             create(path, left, right, rng)
             before = fingerprint(path)
             with closing(sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
-                for sql in statements(left == right == "INTEGER PRIMARY KEY"):
+                for sql in chain(statements(left == right == "INTEGER PRIMARY KEY"), chains()):
                     result = subprocess.run([BINARY, path, sql], text=True, capture_output=True, timeout=10)
                     try:
                         if compare(result, db.execute(sql).fetchall(), sql) != "match":

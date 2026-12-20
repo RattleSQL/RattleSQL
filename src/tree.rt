@@ -347,6 +347,7 @@ pub struct Stats {
     pub pages_visited: usize,
     pub records_decoded: usize,
     pub second: Option<(u32, usize, usize)>,
+    pub extra: Vec<(u32, usize, usize)>,
     pub matched: usize,
 }
 
@@ -357,7 +358,7 @@ pub fn scan<'a, F: FnMut(Row) -> Check<()>>(
 }
 
 // Start a fresh visited-page set for each traversal but keep progress
-// intervals continuous across both inputs of a join.
+// intervals continuous across all inputs of a join.
 pub fn scan_after<'a, F: FnMut(Row) -> Check<()>>(
     db: &'a Snapshot, root: u32, bounds: &'a Bounds, progress: Option<Progress<'_>>, prior: usize, mut emit: F,
 ) -> Check<Stats> {
@@ -407,7 +408,7 @@ fn points<F: FnMut(Row) -> Check<Flow>>(db: &Snapshot, root: u32, b: &Bounds, it
     probe.offset = b.offset;
     probe.filter = b.filter;
     let second = if let Access::Lookup(table) = b.access { Some((table, 0, 0)) } else { None };
-    let mut total = Stats { root, pages_visited: 0, records_decoded: 0, second, matched: 0 };
+    let mut total = Stats { root, pages_visited: 0, records_decoded: 0, second, extra: Vec::new(), matched: 0 };
     let mut visited = prior;
     for i in order {
         if probe.limit == 0 { break; }
@@ -454,5 +455,5 @@ fn single<'a, F: FnMut(Row) -> Check<Flow>>(
         s.decoded -= s.matched;
         Some((table, s.table_visits, s.matched))
     } else { None };
-    Ok((Stats { root, pages_visited: s.visited - s.table_visits, records_decoded: s.decoded, second, matched: s.matched }, s.skip, s.stopped))
+    Ok((Stats { root, pages_visited: s.visited - s.table_visits, records_decoded: s.decoded, second, extra: Vec::new(), matched: s.matched }, s.skip, s.stopped))
 }

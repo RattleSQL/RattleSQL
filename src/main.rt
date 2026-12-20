@@ -50,7 +50,7 @@ Read up to two nested FROM (SELECT ...) or WITH results with filters and limits.
 Outer queries support GROUP BY, HAVING, DISTINCT and ORDER BY after inner pagination.
 Join two tables or named results with ON a.key=b.key or USING(key). Match INTEGER, BINARY text or BLOB keys.
 An equality between declared rowid aliases accepts one integer offset, as in x.id=y.id+1.
-INNER, LEFT and CROSS joins allow up to 65536 candidate pairs.
+Join up to four rowid tables with INNER, LEFT or CROSS. The chain allows 65536 candidate pairs.
 Use table conditions in ON. A LEFT JOIN fills missing matches with NULL before WHERE.
 Aggregate with count(*), count(), count(1), count, min, max, integer sum, bounded avg and total.
 Use +, -, *, / or % with numeric counts, sums, averages, minima and maxima.

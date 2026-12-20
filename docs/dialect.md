@@ -4,10 +4,10 @@
 The [corpus](corpus.md) exercises seven supported patterns on 13 tables. Here the SQL varies
 and the data stays fixed. Neither test estimates how many applications will run.
 
-On the [development branch](https://rattlesql.dev/coverage.html) 327 of 358 statements
-match SQLite 3.53.1. Of those, 324 match in order and three return the same rows in
-a different order. The other 31 are refused. The sample includes constant expressions.
-The reader matches 52 of 52 SELECT cases, 102 of 103 WHERE cases, 34 of 47 joins and 46 of 46 subqueries.
+On the [development branch](https://rattlesql.dev/coverage.html) 339 of 358 statements
+match SQLite 3.53.1. Of those, 336 match in order and three return the same rows in
+a different order. The other 19 are refused. The sample includes constant expressions.
+The reader matches 52 of 52 SELECT cases, 102 of 103 WHERE cases, 46 of 47 joins and 46 of 46 subqueries.
 A separate [test](../tests/test_constants.py) compares 3,600 nested expressions, including
 both forms of CASE, COALESCE and IFNULL. It checks the type as well as the value of each result.
 [GLOB tests](../tests/test_sql.py) compare 900 generated patterns on 220 values against SQLite,
@@ -37,7 +37,7 @@ None of the three queries specifies ORDER BY.
 
 ## Join checks
 
-`make joins` runs [4,000 comparisons](../tools/joins.py) outside the pinned sample.
+`make joins` runs [6,048 comparisons](../tools/joins.py) outside the pinned sample.
 Each of eight schema pairs gets two join types, nine join conditions, five filters and five projections. They cover duplicate keys,
 NULLs, embedded NULs, BLOBs and integers on either side of the exact range
 of a double. A left join can keep a row with no match. Removing a real
@@ -48,9 +48,33 @@ The pair with two INTEGER PRIMARY KEY columns also gets eight
 Five self joins in the pinned Turso sample use this syntax to find adjacent IDs.
 
 The six extra ON forms per schema include inequalities and mixtures of AND, OR
-and NOT. They contribute 2,400 cases. The checked CLI matched SQLite 3.53.1 on all 4,000 queries. Each query
-compares types and values in order. A refusal fails the run. Use
-`make verify` to repeat it with proof checking.
+and NOT. They contribute 2,400 cases. Another 2,048 queries add a third table,
+mixing INNER and LEFT joins with four conditions, four filters and four projections.
+The checked CLI matched SQLite 3.53.1 on all 6,048 queries. Each comparison checks
+types and values in order. A refusal fails the run. Repeat with `make verify`.
+
+The pinned joins include a [four-way self join](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/join/default.sqltest#L292)
+and queries mixing INNER and LEFT joins or chaining USING clauses.
+The remaining refusal compares two calculated prefixes.
+
+## Track credits
+
+[One query](cli.md#joining-tables-on-main) finds the album and artist for track 1.
+It returns *For Those About To Rock (We Salute You)* by AC/DC. A second query starts
+with all 275 artists. Two LEFT joins keep the 71 artists with no tracks. Iron Maiden
+leads with 213 tracks, followed by U2 with 135.
+
+These five extra requests run through the same CLI, Python and Node checks as
+the original 16 in `make catalogue`. The checked CLI reports the following work
+on Chinook with SQLite 3.53.1 as the reference. Visits exclude schema pages.
+
+| Request | Rows | Page visits | Records decoded |
+|---|---:|---:|---:|
+| Track 1, album and artist | 1 | 9 | 623 |
+| Track −1, missing | 0 | 9 | 622 |
+| Top five artists by track count | 5 | 65 | 4,125 |
+| Count artists without tracks | 1 | 65 | 4,125 |
+| First five credits in playlist 5 | 5 | 89 | 12,840 |
 
 ## Music catalogue
 

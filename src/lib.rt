@@ -211,7 +211,7 @@ impl Execution<'_> {
             if let Some(p) = &progress {
                 if p.every == 0 { return Err("expected a positive progress interval"); }
             }
-            return Ok(Stats { root: self.plan.root, pages_visited: 0, records_decoded: 0, second: None, matched: 0 });
+            return Ok(Stats { root: self.plan.root, pages_visited: 0, records_decoded: 0, second: None, extra: Vec::new(), matched: 0 });
         }
         // The outer ordering window can be narrower than the inner
         // window. Do not stop at its LIMIT until all candidates are in.
@@ -291,7 +291,7 @@ impl Execution<'_> {
                     if matches!(flow, tree::Flow::Done) { break; }
                 }
             }
-            return Ok(Stats { root: 0, pages_visited: 0, records_decoded: 0, second: None, matched });
+            return Ok(Stats { root: 0, pages_visited: 0, records_decoded: 0, second: None, extra: Vec::new(), matched });
         }
         if let Some(groups) = &plan.groups {
             let mut input = sort::Buffer::new();
