@@ -495,6 +495,24 @@ MULTIPLE_WINDOWS = [
      [5], (5, 58, 3503)),
 ]
 
+FRAME_VALUES = [
+    ("album bookends", """SELECT DISTINCT AlbumId,
+  first_value(Name) OVER play AS opening,
+  nth_value(Name, ?) OVER play AS second,
+  last_value(Name) OVER play AS closing
+FROM Track WHERE AlbumId = ?
+WINDOW play AS (ORDER BY TrackId
+  ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING)""", [2, 1], (1, 4, 20)),
+    ("so far", "SELECT TrackId,Name,last_value(Name) OVER w,nth_value(Name,?) OVER w FROM Track "
+     "WHERE AlbumId=? WINDOW w AS (ORDER BY TrackId) ORDER BY TrackId LIMIT ?", [3, 1, 4], (4, 4, 20)),
+    ("second longest", "WITH q(a,i,title,ms) AS (SELECT AlbumId,TrackId,Name,Milliseconds FROM Track) "
+     "SELECT DISTINCT a,nth_value(title,?) OVER (PARTITION BY a ORDER BY ms DESC,i ROWS BETWEEN "
+     "UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING) AS pick FROM q ORDER BY a LIMIT ?", [2, 4], (4, 58, 3503)),
+    ("short album", "SELECT Name,nth_value(Name,?) OVER w AS encore FROM Track WHERE AlbumId=? "
+     "WINDOW w AS (ORDER BY TrackId RANGE BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING) "
+     "ORDER BY TrackId", [2, 2], (1, 4, 2)),
+]
+
 NEIGHBORS = [
     ("neighbors", """SELECT TrackId, Name,
   lag(Name) OVER play AS previous,
@@ -744,7 +762,8 @@ def run(app, env):
                                ("JSON reads", JSON_READS), ("window", LEADERS + RUNNING + SHARED + NAMED),
                                ("result windows", RESULT_WINDOWS), ("ordered windows", ORDER_WINDOWS),
                                ("frames", FRAME_WINDOWS), ("distributions", DISTRIBUTIONS),
-                               ("multiple windows", MULTIPLE_WINDOWS), ("neighbors", NEIGHBORS)):
+                               ("multiple windows", MULTIPLE_WINDOWS), ("neighbors", NEIGHBORS),
+                               ("frame values", FRAME_VALUES)):
             for name, sql, params, expected in queries:
                 answer, cost = measure(app, env, node, db, path, image, sql, params)
                 if not answer or (cost["rows"], cost["pages"], cost["decoded"]) != expected:

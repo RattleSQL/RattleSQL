@@ -326,6 +326,28 @@ parameters or columns on the current row. Use integral numeric offsets.
 Zero selects the current row. NULL gives the fallback. Like SQLite, LAG can
 look forward one row with -1, but smaller offsets give the fallback.
 
+### Album openers and closers on main
+
+The default frame ends at the last row tied with the current song. With a unique
+TrackId, `last_value(Name)` gives the current title. To see the closing song
+from every track, extend the frame through the end of the album.
+
+```sql
+SELECT DISTINCT AlbumId,
+  first_value(Name) OVER play AS opening,
+  nth_value(Name, 2) OVER play AS second,
+  last_value(Name) OVER play AS closing
+FROM Track WHERE AlbumId = 1
+WINDOW play AS (ORDER BY TrackId
+  ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING);
+```
+
+Album 1 closes with “Spellbound”. Album 2 has a single track, so its second
+song is NULL. `nth_value` counts rows from one, including duplicates and NULLs.
+Use a column for the value and a positive integer for the position. A column
+or parameter can supply the position. A missing row gives NULL. A zero, NULL
+or fractional position on an evaluated row is an error.
+
 ### Constant expressions on main
 
 ```sql

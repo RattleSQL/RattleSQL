@@ -17,6 +17,8 @@
   frames and ranks. Keep mixed storage classes and compare every typed result without tolerating refusals.
   Give ROWS and NTILE a unique ordering key when comparing individual rows. Keep ties in RANGE,
   GROUPS and relative ranks. Include singleton partitions and more buckets than rows.
+  For frame lookups compare every storage class. Use a total order for ROWS, then test tied
+  RANGE and GROUPS boundaries separately on unindexed data in tests/test_window.py.
   For derived windows vary the inner page, outer WHERE, partition and order independently.
   Order DISTINCT by the full output tuple. Adding a rowid to that tuple prevents duplicate removal.
   Keep the interleaved cases on unindexed tables. They intentionally compare exact SQLite tie

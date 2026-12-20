@@ -25,6 +25,7 @@
         "lag-dynamic-offset": 356,
         "lag-with-null-partition": 374,
         "lag-lead-mixed-with-rank-funcs": 405,
+        "lag-lead-mixed-with-value-funcs": 425,
         "lag-lead-distinct-windows": 445,
         "lag-float-offset-lossless": 476,
         "lag-lead-per-row-mixed-sign-offset": 518,
@@ -36,11 +37,38 @@
     },
     "first_last_value": {
       "queries": 21,
-      "matches": {}
+      "matches": {
+        "first-value-last-value-partition-order": 19,
+        "first-last-value-shared-within-peer-group": 43,
+        "first-value-null-is-preserved": 66,
+        "first-value-last-value-empty-input": 80,
+        "first-last-value-text-args": 92,
+        "first-value-different-from-last-value-column": 115,
+        "first-last-value-alongside-rank-and-row-number": 131,
+        "first-last-value-no-order-by": 156,
+        "first-last-value-named-window-shared": 171,
+        "first-last-value-null-keys-nulls-last": 250,
+        "first-last-value-arg-is-key": 302,
+        "first-last-value-opposite-direction-windows": 345
+      }
     },
     "nth_value": {
       "queries": 23,
-      "matches": {}
+      "matches": {
+        "nth-value-first-row": 16,
+        "nth-value-second-row": 30,
+        "nth-value-out-of-bounds": 43,
+        "nth-value-captures-null": 62,
+        "nth-value-counts-rows-not-peers": 79,
+        "nth-value-empty-input": 95,
+        "nth-value-with-first-and-last-value": 114,
+        "nth-value-text-argument": 136,
+        "nth-value-float-n-converts-losslessly": 146,
+        "nth-value-text-n-coerces": 159,
+        "nth-value-limit-stops-before-late-invalid-n": 369,
+        "nth-value-invalid-n-on-empty-input-does-not-error": 396,
+        "nth-value-text-exponent-n-coerces": 438
+      }
     }
   }
 }

@@ -717,6 +717,25 @@ def parameter_cases(path):
              "FROM prices WHERE id<? ORDER BY 3 DESC,2", [7]),
         ])
         cases.extend([
+            ("SELECT id,nth_value(raw,n) OVER (ORDER BY id DESC) FROM sample ORDER BY id DESC LIMIT ?", [17]),
+            ("SELECT id,first_value(raw) OVER w,last_value(raw) OVER w,nth_value(raw,?) OVER w "
+             "FROM sample WHERE id>=? WINDOW w AS (ORDER BY id) ORDER BY id", [3, 0]),
+            ("SELECT id,first_value(b) OVER w,last_value(b) OVER w,nth_value(b,?) OVER w FROM sample "
+             "WHERE id>=? WINDOW w AS (ORDER BY id ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING) "
+             "ORDER BY id DESC", [2, 1]),
+            ("SELECT id,nth_value(raw,n) OVER w FROM sample WHERE id>? WINDOW w AS (ORDER BY id)", [0]),
+            ("SELECT id,nth_value(label,?) OVER w FROM names WHERE id>=? WINDOW w AS (ORDER BY id)",
+             [" 2e0 ", 1]),
+            ("SELECT id,nth_value(r,?) OVER w FROM prices WHERE k<? WINDOW w AS (ORDER BY k,id)", [2, 4]),
+            ("SELECT id,nth_value(label,?) OVER () FROM names WHERE id>=?", [2**63-1, 1]),
+            ("SELECT id,first_value(r) OVER w,last_value(amount) OVER w FROM prices WHERE k<? "
+             "WINDOW w AS (ORDER BY k GROUPS UNBOUNDED PRECEDING) ORDER BY id", [4]),
+            ("SELECT DISTINCT first_value(label) OVER (ORDER BY id) AS opener FROM names WHERE id>=?", [7]),
+            ("SELECT id FROM sample WHERE n>=? ORDER BY nth_value(raw,?) OVER (ORDER BY n),id "
+             "LIMIT ? OFFSET ?", [1, 3, 5, 1]),
+            ("WITH q(i,v) AS (SELECT id,raw FROM sample WHERE id>=? ORDER BY id LIMIT ?) "
+             "SELECT i,nth_value(v,?) OVER (ORDER BY i) AS pick FROM q ORDER BY pick,i", [1, 7, 2]),
+            ("SELECT nth_value(raw,?) OVER () FROM sample WHERE id=?", [0, -1]),
             ("SELECT id,lag(raw) OVER w,lead(raw) OVER w FROM sample WHERE id>=? "
              "WINDOW w AS (ORDER BY id) ORDER BY id", [0]),
             ("SELECT id,lag(r,?,?) OVER w,lead(r,?,?) OVER w FROM prices WHERE id<=? "
@@ -751,6 +770,11 @@ def parameter_cases(path):
 # The storage class is only known while scanning. These statements
 # expose column names first and fail before delivering a single result row.
 DATA_ERRORS = [
+    ("SELECT nth_value(raw,?) OVER () AS pick FROM sample", [0], "pick"),
+    ("SELECT nth_value(raw,?) OVER () AS pick FROM sample", [None], "pick"),
+    ("SELECT nth_value(raw,?) OVER () AS pick FROM sample", [b"2"], "pick"),
+    ("SELECT nth_value(raw,?) OVER () AS pick FROM sample", ["2oops"], "pick"),
+    ("SELECT nth_value(raw,n) OVER (ORDER BY id) AS pick FROM sample WHERE n>=?", [0], "pick"),
     ("SELECT lag(id,raw) OVER (ORDER BY id) AS prev FROM sample WHERE id=?", [2], "prev"),
     ("SELECT lead(id,amount) OVER (ORDER BY id) AS later FROM prices WHERE id=?", [1], "later"),
     ("SELECT json_extract(raw,?) FROM sample WHERE id=?", ["$", 2], "json_extract(raw,?)"),
@@ -768,6 +792,10 @@ DATA_ERRORS = [
 
 
 REJECTED = [
+    ("SELECT first_value(raw,?) OVER () FROM sample", [1]),
+    ("SELECT last_value(other.raw) OVER () FROM sample WHERE id=?", [0]),
+    ("SELECT nth_value(raw,missing) OVER () FROM sample WHERE id=?", [2]),
+    ("WITH q(i) AS (VALUES (?)) SELECT nth_value(i,rowid) OVER () FROM q", [2]),
     ("SELECT lag(raw,?) OVER (ORDER BY id) FROM sample", ["1"]),
     ("SELECT lead(raw,?) OVER (ORDER BY id) FROM sample", [b"0"]),
     ("SELECT lag(s,?,missing) OVER (ORDER BY id) FROM sample", [1]),

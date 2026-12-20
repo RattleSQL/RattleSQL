@@ -71,9 +71,9 @@ Finding each song’s neighbors costs two index and two table page visits for th
 through the CLI, Python and Node.
 
 Run `RATTLESQL_BIN=bazel-bin/rattlesql make dialect-navigation` after `make proof`.
-On SQLite 3.45.1, 3.46.1 and 3.53.1 the checked CLI matched **28 of 82** queries
-and refused 54 before returning any rows. LAG and LEAD account for 28 of 38.
-FIRST_VALUE and LAST_VALUE account for 0 of 21, NTH_VALUE for 0 of 23.
+On SQLite 3.45.1, 3.46.1 and 3.53.1 the checked CLI matched **54 of 82** queries
+and refused 28 before returning any rows. LAG and LEAD account for 29 of 38.
+FIRST_VALUE and LAST_VALUE account for 12 of 21, NTH_VALUE for 13 of 23.
 [Results](https://rattlesql.dev/coverage.html#navigation) link each match to its upstream query.
 
 This sample takes every single deterministic SELECT or WITH query with a named setup
@@ -82,6 +82,16 @@ The [runner](../tools/dialect.py) checks each file’s hash, runs its setup in a
 database, then reopens the snapshot read-only. SQLite supplies the expected rows,
 types and order. A wrong answer fails the run. Review [named changes](../site/navigation.json)
 after `make dialect-navigation-record`. The two earlier samples stay fixed.
+
+[Album openers and closers](cli.md#album-openers-and-closers-on-main) take the same four
+page visits as the neighbor query. Finding the second longest track on each album
+takes all 3,503 tracks on 58 pages. In the checked build, the CLI and both drivers
+also agree with SQLite on a single-track album and the first four running results.
+
+For one frame lookup with no DISTINCT or change in order, LIMIT can skip later
+position checks. OFFSET still evaluates skipped rows. The complete partition
+remains buffered, so a closing song can come from beyond the output page.
+With several calls, RattleSQL can reject an invalid position beyond LIMIT.
 
 ## Longest tracks
 
@@ -127,7 +137,7 @@ Sort tracks by total album duration without returning that total, or use
 to show one total per album. Both read 3,503 tracks on 58 pages. Album 229
 leads with 70,665,582 ms. Its first track is “A Tale of Two Cities”.
 
-`make windows` generates [12,032 queries](../tools/windows.py) on a separate snapshot.
+`make windows` generates [13,184 queries](../tools/windows.py) on a separate snapshot.
 The fixture mixes INTEGER 1, REAL 1.0, TEXT '1' and a single byte 0x31. The first two
 share a partition, the other two each have their own. In 4,608 cases the same sort keys
 reappear with different frames. These check SQLite's exact traversal on two unindexed

@@ -46,6 +46,38 @@ fn neighbor(lead: bool, offset: &Value, j: usize, first: usize, limit: usize) ->
 }
 
 #[derive(PartialEq)]
+pub enum Pick<T> { First, Last, Nth(WindowArg<T>) }
+
+// NTH_VALUE validates the current row's position even when it points
+// outside the frame. An empty input never evaluates the argument.
+pub(crate) fn ordinal(value: &Value) -> Option<i64> {
+    match value {
+        Value::Text(s) => crate::scalar::whole_number(s),
+        Value::Real(x) if *x >= 9223372036854775808.0 => None,
+        _ => distance(value).ok()?,
+    }
+}
+
+impl Pick<usize> {
+    fn target(&self, row: &Row, real: &[bool], first: usize, through: usize) -> Check<Option<usize>> {
+        let n = match self {
+            Self::First => 1,
+            Self::Last => return Ok(Some(through - 1)),
+            Self::Nth(arg) => {
+                let (x, _) = arg.read(row, real);
+                match ordinal(x) {
+                    Some(n) if n > 0 => n,
+                    _ => return Err("NTH_VALUE position must be a positive integer"),
+                }
+            }
+        };
+        // As in Turso's emit_first_value_nth_value_lookup, count rows
+        // from the frame start. Check the width before adding the offset.
+        Ok(if n > (through - first) as i64 { None } else { Some(first + (n - 1) as usize) })
+    }
+}
+
+#[derive(PartialEq)]
 pub enum WindowFunction {
     RowNumber,
     Rank,
@@ -53,6 +85,7 @@ pub enum WindowFunction {
     PercentRank,
     CumeDist,
     Ntile(i64),
+    FrameValue { slot: usize, pick: Pick<usize> },
     Neighbor { lead: bool, slot: usize, offset: WindowArg<usize>, fallback: WindowArg<usize> },
     Aggregate(crate::group::Kind, usize),
 }
@@ -159,7 +192,8 @@ impl Buffer {
     // Turso's window translator flushes on partition changes. Here
     // the same bounded buffer serves both sorts. A default RANGE frame
     // ends after the last peer, even when the output LIMIT splits a tie.
-    fn run_window(&mut self, window: &Window, pass: &WindowPass, ids: &[usize], real: &[bool]) -> Check<()> {
+    fn run_window(&mut self, window: &Window, pass: &WindowPass, ids: &[usize], real: &[bool],
+                  outputs: usize) -> Check<()> {
         let partition = &pass.keys[..pass.partition];
         let mut room = BYTES - self.bytes;
         // Slots keep their SELECT positions across every sort.
@@ -170,7 +204,7 @@ impl Buffer {
         let mut limit = 0;
         let mut start = 0;
         let mut dense = 0;
-        while start < ids.len() {
+        while start < outputs {
             if start == limit {
                 first = start;
                 limit = if partition.is_empty() { ids.len() } else { first + 1 };
@@ -201,11 +235,22 @@ impl Buffer {
                     };
                     for &i in &ids[start..through] { state.step(kind, &self.rows, i, *k, real)?; }
                 }
-                for j in start..end {
+                for j in start..end.min(outputs) {
                     let value = match function {
                         WindowFunction::Aggregate(kind, k) => {
                             if matches!(frame, Frame::Rows) { state.step(kind, &self.rows, ids[j], *k, real)?; }
                             state.value(kind, &self.rows, *k, real, &mut room)?
+                        }
+                        WindowFunction::FrameValue { slot: k, pick } => {
+                            let through = match frame {
+                                Frame::Rows => j + 1,
+                                Frame::Range | Frame::Groups => end,
+                                _ => limit,
+                            };
+                            match pick.target(&self.rows[ids[j]], real, first, through)? {
+                                Some(p) => crate::group::copy_value(&self.rows[ids[p]].fields[*k], real[*k], &mut room)?,
+                                None => Value::Null,
+                            }
                         }
                         WindowFunction::Neighbor { lead, slot: k, offset, fallback } => {
                             let row = &self.rows[ids[j]];
@@ -235,19 +280,29 @@ impl Buffer {
         Ok(())
     }
 
-    pub fn evaluate(&mut self, window: &Window, keys: &[(usize, Direction)], real: &[bool],
+    pub fn evaluate(&mut self, window: &Window, order: &Order, real: &[bool],
                     unique: &[usize]) -> Check<Vec<usize>> {
         // SQLite evaluates the innermost (last) window first. Preserve
         // that traversal within ties when sorting for the next window.
         let mut passes = window.passes.iter().rev();
         let mut current = passes.next().ok_or("missing window order")?;
         let mut ids = self.positions(&current.keys, real, &[]);
-        self.run_window(window, current, &ids, real)?;
+        let keys = order.keys.as_slice();
+        // A single frame lookup in delivery order can stop computing
+        // outputs at LIMIT. OFFSET rows still validate NTH_VALUE. Keep
+        // the entire partition visible for tied and following rows.
+        let mut outputs = ids.len();
+        if unique.is_empty() && (keys.is_empty() || keys == current.keys.as_slice()) &&
+            window.functions.len() == 1 && matches!(window.functions[0].0, WindowFunction::FrameValue { .. }) {
+            outputs = outputs.min(order.skip.saturating_add(order.take));
+        }
+        self.run_window(window, current, &ids, real, outputs)?;
+        ids.truncate(outputs);
         for pass in passes {
             if !pass.keys.is_empty() && pass.keys != current.keys {
                 ids.sort_by(|a, b| direction(&self.rows[*a], &self.rows[*b], &pass.keys, real).cmp(&0));
             }
-            self.run_window(window, pass, &ids, real)?;
+            self.run_window(window, pass, &ids, real, ids.len())?;
             current = pass;
         }
         if !unique.is_empty() {

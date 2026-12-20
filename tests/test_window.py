@@ -373,6 +373,78 @@ class WindowTests(DatabaseCase):
         self.assertIn("payload limit", self.cli("SELECT id FROM t ORDER BY max(b) OVER () LIMIT 1", error=True))
         self.compare("SELECT count(b) OVER () FROM t LIMIT 1")
 
+    def test_frame_values(self):
+        for frame in ("", "ROWS UNBOUNDED PRECEDING", "GROUPS UNBOUNDED PRECEDING",
+                      "RANGE BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW",
+                      "ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING",
+                      "GROUPS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING",
+                      "RANGE BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING"):
+            self.compare("SELECT id,first_value(title) OVER w,last_value(title) OVER w,"
+                         "nth_value(title,2) OVER w,nth_value(score,1) OVER w,rank() OVER w,"
+                         f"count(*) OVER w FROM t WINDOW w AS (PARTITION BY album ORDER BY score {frame}) "
+                         "ORDER BY id",
+                         "SELECT first_value(x.rowid) OVER w,last_value(x.score) OVER w,"
+                         "nth_value(x.title,2.0) OVER w AS n FROM t x "
+                         f"WINDOW w AS (ORDER BY score DESC NULLS LAST {frame}) ORDER BY n,id LIMIT 4 OFFSET 1")
+        self.compare(
+            "SELECT id,first_value(score) OVER (),last_value(title) OVER () FROM t ORDER BY id",
+            "SELECT id FROM t ORDER BY nth_value(score,2) OVER (PARTITION BY album ORDER BY id),id",
+            "SELECT DISTINCT first_value(score) OVER (PARTITION BY album ORDER BY id) AS f FROM t ORDER BY f",
+            "WITH q(i,v) AS (SELECT id,title FROM t WHERE id>0 ORDER BY id DESC LIMIT 8) "
+            "SELECT i,last_value(v) OVER (),first_value(v) OVER (ORDER BY i),"
+            "nth_value(i,2) OVER (ORDER BY v) FROM q ORDER BY i",
+            "SELECT id,first_value(id) OVER (ORDER BY score),last_value(id) OVER (ORDER BY title),"
+            "nth_value(id,3) OVER (ORDER BY score) FROM t ORDER BY 2,3,id")
+
+    def test_frame_positions(self):
+        # Adapted from Turso's nth-value-varying-n-replaces-earlier-match.
+        self.create("""CREATE TABLE t(id INTEGER PRIMARY KEY,k,v,n);
+            INSERT INTO t VALUES(1,1,'one',1),(2,1,'two',2),(3,2,NULL,3),
+                (4,2,4.0,4),(5,3,'five',99),(6,3,9,' 2e0 ');""")
+        for n in ("n", "id", "1", "2.0", "'+02'", "' 2e0 '", "9223372036854775807",
+                  "9223372036854774784.0"):
+            self.compare(f"SELECT id,nth_value(v,{n}) OVER (ORDER BY k) FROM t ORDER BY id",
+                         f"SELECT id,nth_value(v,{n}) OVER (ORDER BY k,id ROWS UNBOUNDED PRECEDING) FROM t")
+        self.compare("SELECT nth_value(v,0) OVER () FROM t WHERE id>9",
+                     "SELECT nth_value(v,NULL) OVER () FROM t LIMIT 0")
+        for n in ("0", "-1", "NULL", "1.5", "x'32'", "'2abc'", "' 2 '", "9223372036854775808.0", "v"):
+            with self.subTest(n=n):
+                self.assertIn("positive integer", self.cli(
+                    f"SELECT nth_value(v,{n}) OVER (ORDER BY id) FROM t", error=True))
+
+    def test_frame_position_limit(self):
+        # Turso nth-value-limit-stops-before-late-invalid-n. OFFSET
+        # still visits skipped rows. An outer sort must evaluate every row.
+        self.create("""CREATE TABLE t(i INTEGER PRIMARY KEY,v,n);
+            INSERT INTO t VALUES(1,'a',1),(2,'b',2),(3,'c',0);""")
+        call = "nth_value(v,n) OVER (ORDER BY i)"
+        self.compare(f"SELECT i,{call} FROM t ORDER BY i LIMIT 2",
+                     f"SELECT i,{call} FROM t LIMIT 1 OFFSET 1",
+                     "SELECT nth_value(v,n) OVER (ORDER BY i ROWS BETWEEN UNBOUNDED PRECEDING "
+                     "AND UNBOUNDED FOLLOWING) FROM t LIMIT 2",
+                     "SELECT last_value(v) OVER (ORDER BY i ROWS BETWEEN UNBOUNDED PRECEDING "
+                     "AND UNBOUNDED FOLLOWING) FROM t ORDER BY i LIMIT 1",
+                     "SELECT last_value(v) OVER (ORDER BY n) FROM t ORDER BY n LIMIT 2")
+        for suffix in ("ORDER BY i DESC LIMIT 1", "ORDER BY v LIMIT 2", "ORDER BY i LIMIT 1 OFFSET 2"):
+            self.assertIn("positive integer", self.cli(f"SELECT i,{call} FROM t {suffix}", error=True))
+        self.assertIn("positive integer", self.cli(
+            "SELECT nth_value(v,n) OVER (ORDER BY i DESC) FROM t ORDER BY i DESC LIMIT 1 OFFSET 1", error=True))
+
+    def test_frame_limits_and_errors(self):
+        for call in ("first_value()", "last_value(*)", "first_value(score,1)", "last_value(bad.id)",
+                     "nth_value(title)", "nth_value(title,missing)", "nth_value(title,other.id)",
+                     "nth_value(title,1,2)", "nth_value(DISTINCT title,1)", "last_value(NULL)"):
+            with self.subTest(call=call):
+                self.cli(f"SELECT {call} OVER (ORDER BY id) FROM t", error=True)
+        self.cli("SELECT nth_value(id,rowid) OVER () FROM (SELECT id FROM t)", error=True)
+        self.create("""CREATE TABLE t(i INTEGER PRIMARY KEY, b BLOB,n);
+            INSERT INTO t VALUES(1,zeroblob(1048576),1);
+            WITH RECURSIVE c(i) AS (VALUES(2) UNION ALL SELECT i+1 FROM c WHERE i<16)
+            INSERT INTO t SELECT i,NULL,1 FROM c;""")
+        for expr in ("first_value(b) OVER (ORDER BY i)", "nth_value(b,n) OVER ()",
+                     "last_value(b) OVER (ORDER BY i DESC ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING)"):
+            self.assertIn("payload limit", self.cli(f"SELECT {expr} FROM t", error=True))
+
     def test_neighbors(self):
         self.compare(
             "SELECT id,lag(title) OVER w,lead(title) OVER w FROM t WINDOW w AS "

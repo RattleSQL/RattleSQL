@@ -3,9 +3,11 @@
 Copyright 2024 the Turso authors. Distributed under the [MIT license](LICENSE.md).
 The upstream revision is [e716c4d73a63](https://github.com/tursodatabase/turso/tree/e716c4d73a63fcca51961b8ecdc1e6e8678685fb).
 
-* [emit_lag_lead_lookup](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/translate/window.rs#L3744)
+* [emit_lag_lead_lookup](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/translate/window.rs#L3763)
   guides [offset lookup](../../src/sort.rt). The Rattle reader uses sorted row positions in place
   of Turso's VM registers and ephemeral cursor. It bounds offsets before signed arithmetic.
+  [Frame lookup](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/translate/window.rs#L3908)
+  uses the current row's NTH_VALUE position. We check it against the frame width before adding the start.
   [The comparison](../../docs/dialect.md#window-navigation) fetches the pinned
   [window tests](https://github.com/tursodatabase/turso/tree/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/window)
   for lag_lead, first_last_value and nth_value. Only the SQL and setup are inputs. SQLite supplies results.

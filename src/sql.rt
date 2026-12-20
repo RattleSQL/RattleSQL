@@ -4,7 +4,7 @@ use crate::function::{Calculation, Key};
 use crate::filter::{ComparisonOp, Field, MAX_TERMS, Number, Step, Test};
 use crate::record::{Cell, Row, Value};
 use crate::tree::{Access, Bounds};
-use crate::sort::{ASC, Direction, Frame, Order, Window, WindowArg, WindowFunction, WindowPass};
+use crate::sort::{ASC, Direction, Frame, Order, Pick, Window, WindowArg, WindowFunction, WindowPass};
 use crate::group::{Format, Groups, Kind, TextArg, Transform};
 use crate::schema::{Table, columns};
 use crate::token::Tokens;
@@ -1061,9 +1061,15 @@ pub fn order_term(t: &mut Tokens<'_>, terms: &mut usize) -> Check<bool> {
     }
 }
 
+enum WindowCall {
+    Ranking(WindowFunction),
+    Aggregate,
+    Neighbor(bool, WindowArg<Reference>, WindowArg<Reference>),
+    FrameValue(Pick<Reference>),
+}
+
 struct WindowSpec {
-    ranking: Option<WindowFunction>,
-    neighbor: Option<(bool, WindowArg<Reference>, WindowArg<Reference>)>,
+    call: WindowCall,
     source: WindowSource,
 }
 
@@ -1161,16 +1167,25 @@ fn queue_window(pending: &mut Vec<(WindowFunction, WindowSource)>, spec: WindowS
                 kind: Kind, field: Reference, table: &Table, visible: &Scope) -> Prepared<usize> {
     let cols = &table.cols;
     if pending.len() == 16 { return Err(PrepareError::Sql("at most 16 window functions")); }
-    let function = if let Some(ranking) = spec.ranking { ranking } else {
-        validate_owner(&field, visible)?;
-        let slot = match field.column {
-            Some(column) => visible.slot(table, &field.owner, &column)?,
-            None => cols.len(),
-        };
-        if let Some((lead, offset, fallback)) = spec.neighbor {
-            WindowFunction::Neighbor { lead, slot, offset: bind_arg(offset, table, visible)?,
-                                       fallback: bind_arg(fallback, table, visible)? }
-        } else {
+    validate_owner(&field, visible)?;
+    let slot = match field.column {
+        Some(column) => visible.slot(table, &field.owner, &column)?,
+        None => cols.len(),
+    };
+    let function = match spec.call {
+        WindowCall::Ranking(ranking) => ranking,
+        WindowCall::Neighbor(lead, offset, fallback) => WindowFunction::Neighbor {
+            lead, slot, offset: bind_arg(offset, table, visible)?, fallback: bind_arg(fallback, table, visible)?,
+        },
+        WindowCall::FrameValue(pick) => {
+            let pick = match pick {
+                Pick::First => Pick::First,
+                Pick::Last => Pick::Last,
+                Pick::Nth(arg) => Pick::Nth(bind_arg(arg, table, visible)?),
+            };
+            WindowFunction::FrameValue { slot, pick }
+        }
+        WindowCall::Aggregate => {
             if slot < cols.len() { aggregate_column(&kind, &cols[slot])?; }
             WindowFunction::Aggregate(kind, slot)
         }
@@ -1206,7 +1221,7 @@ fn sequence(function: &WindowFunction, frame: Frame) -> Sequence {
         WindowFunction::CumeDist => Sequence::CumeDist,
         WindowFunction::Ntile(_) => Sequence::Ntile,
         WindowFunction::Neighbor { lead, .. } => Sequence::Fixed(if *lead { Frame::AllRows } else { Frame::Rows }),
-        WindowFunction::Aggregate(_, _) => Sequence::Fixed(frame),
+        WindowFunction::Aggregate(_, _) | WindowFunction::FrameValue { .. } => Sequence::Fixed(frame),
     }
 }
 
@@ -1286,8 +1301,8 @@ fn bind_windows(definitions: &[(String, WindowKeys)], table: &Table, scope: &Sco
                 spec
             }
         };
-        if !scope.result && !matches!(function, WindowFunction::Aggregate(_, _) | WindowFunction::Neighbor { .. })
-            && spec.order.is_empty() {
+        if !scope.result && spec.order.is_empty() && !matches!(function,
+            WindowFunction::Aggregate(_, _) | WindowFunction::Neighbor { .. } | WindowFunction::FrameValue { .. }) {
             return Err("ranking requires an ordering column");
         }
         let mut keys = Vec::new();
@@ -1323,47 +1338,72 @@ fn bind_windows(definitions: &[(String, WindowKeys)], table: &Table, scope: &Sco
     Ok(Some(Window { functions, passes }))
 }
 
+fn window_field(t: &mut Tokens<'_>) -> Check<Reference> {
+    if t.eat("null") || t.eat("distinct") { return Err("expected window column"); }
+    reference(t, false)
+}
+
 pub fn window_item(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) -> Prepared<Option<Item>> {
     let start = t.rest.trim_start();
     let mut probe = Tokens { rest: start };
-    let mut ranking = if probe.eat("row_number") { Some(WindowFunction::RowNumber) }
-        else if probe.eat("rank") { Some(WindowFunction::Rank) }
-        else if probe.eat("dense_rank") { Some(WindowFunction::DenseRank) }
-        else if probe.eat("percent_rank") { Some(WindowFunction::PercentRank) }
-        else if probe.eat("cume_dist") { Some(WindowFunction::CumeDist) }
-        else { None };
-    let tile = ranking.is_none() && probe.eat("ntile");
-    let lead = !tile && ranking.is_none() && probe.eat("lead");
-    let mut neighbor = None;
-    let (kind, field) = if tile || ranking.is_some() {
-        if !probe.eat("(") { return Ok(None); }
-        if tile {
+    let Ok(name) = probe.next() else { return Ok(None); };
+    if !probe.eat("(") { return Ok(None); }
+    let ranking = if name.eq_ignore_ascii_case("row_number") { Some(WindowFunction::RowNumber) }
+        else if name.eq_ignore_ascii_case("rank") { Some(WindowFunction::Rank) }
+        else if name.eq_ignore_ascii_case("dense_rank") { Some(WindowFunction::DenseRank) }
+        else if name.eq_ignore_ascii_case("percent_rank") { Some(WindowFunction::PercentRank) }
+        else if name.eq_ignore_ascii_case("cume_dist") { Some(WindowFunction::CumeDist) }
+        else if name.eq_ignore_ascii_case("ntile") {
             let n = probe.next()?.parse::<i64>().map_err(|_| "expected a positive NTILE integer")?;
             if n <= 0 { return Err(PrepareError::Sql("expected a positive NTILE integer")); }
-            ranking = Some(WindowFunction::Ntile(n));
-        } else if matches!(ranking, Some(WindowFunction::RowNumber)) { probe.eat("*"); }
+            Some(WindowFunction::Ntile(n))
+        } else { None };
+    let call;
+    let mut used = *next;
+    let (kind, field) = if let Some(function) = ranking {
+        if matches!(function, WindowFunction::RowNumber) { probe.eat("*"); }
         probe.expect(")")?;
+        call = WindowCall::Ranking(function);
         (Kind::Key, Reference { owner: None, column: None })
-    } else if lead || probe.eat("lag") {
-        if !probe.eat("(") { return Ok(None); }
-        if probe.eat("null") || probe.eat("distinct") { return Err(PrepareError::Sql("expected window column")); }
-        let field = reference(&mut probe, false)?;
+    } else if name.eq_ignore_ascii_case("first_value") || name.eq_ignore_ascii_case("last_value")
+        || name.eq_ignore_ascii_case("nth_value") {
+        let field = window_field(&mut probe)?;
+        let pick = if name.eq_ignore_ascii_case("first_value") { Pick::First }
+            else if name.eq_ignore_ascii_case("last_value") { Pick::Last }
+            else {
+                probe.expect(",")?;
+                // Normalize literal text just once, even for a large partition.
+                Pick::Nth(match window_arg(&mut probe, params, &mut used)? {
+                    WindowArg::Literal(x) => WindowArg::Literal(match crate::sort::ordinal(&x) {
+                        Some(n) => Value::Integer(n),
+                        None => Value::Null,
+                    }),
+                    column => column,
+                })
+            };
+        call = WindowCall::FrameValue(pick);
+        probe.expect(")")?;
+        (Kind::Key, field)
+    } else if name.eq_ignore_ascii_case("lead") || name.eq_ignore_ascii_case("lag") {
+        let field = window_field(&mut probe)?;
         let offset = if probe.eat(",") {
-            let before = *next;
-            let arg = window_arg(&mut probe, params, next)?;
+            let before = used;
+            let arg = window_arg(&mut probe, params, &mut used)?;
             if let WindowArg::Literal(x) = &arg {
-                crate::sort::distance(x).map_err(|message| operand_error(before, *next, message))?;
+                crate::sort::distance(x).map_err(|message| operand_error(before, used, message))?;
             }
             arg
         } else { WindowArg::Literal(Value::Integer(1)) };
-        let fallback = if probe.eat(",") { window_arg(&mut probe, params, next)? }
+        let fallback = if probe.eat(",") { window_arg(&mut probe, params, &mut used)? }
                        else { WindowArg::Literal(Value::Null) };
         probe.expect(")")?;
-        neighbor = Some((lead, offset, fallback));
+        call = WindowCall::Neighbor(name.eq_ignore_ascii_case("lead"), offset, fallback);
         (Kind::Key, field)
     } else {
-        if !(probe.eat("count") || probe.eat("min") || probe.eat("max") || probe.eat("sum")
-            || probe.eat("avg") || probe.eat("total")) || !probe.eat("(") { return Ok(None); }
+        if !["count", "min", "max", "sum", "avg", "total"].iter().any(|s| name.eq_ignore_ascii_case(s)) {
+            return Ok(None);
+        }
+        call = WindowCall::Aggregate;
         // MIN and MAX ordinarily discard DISTINCT. Windows must reject it.
         if probe.eat("distinct") { return Ok(None); }
         probe.rest = start;
@@ -1371,6 +1411,7 @@ pub fn window_item(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) ->
         (item.kind, item.field)
     };
     if !probe.eat("over") { return Ok(None); }
+    *next = used;
     let source = if probe.rest.trim_start().starts_with('(') {
         WindowSource::Inline(window_keys(&mut probe)?)
     } else {
@@ -1380,7 +1421,7 @@ pub fn window_item(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) ->
     let expression = start[..start.len()-t.rest.len()].to_string();
     let label = alias(t, false)?;
     Ok(Some(Item { kind, field, label, expression, secondary: None, order: Vec::new(),
-                   window: Some(WindowSpec { ranking, neighbor, source }) }))
+                   window: Some(WindowSpec { call, source }) }))
 }
 
 pub struct Item {
@@ -1848,8 +1889,12 @@ fn select_fields(bounds: &mut Bounds, slots: &[usize], n: usize, sort: &Option<O
         }
         if let Some(window) = &order.window {
             for (function, _) in &window.functions {
-                if let WindowFunction::Aggregate(_, slot) | WindowFunction::Neighbor { slot, .. } = function {
+                if let WindowFunction::Aggregate(_, slot) | WindowFunction::Neighbor { slot, .. }
+                    | WindowFunction::FrameValue { slot, .. } = function {
                     if *slot < n { bounds.selected[*slot] = true; }
+                }
+                if let WindowFunction::FrameValue { pick: Pick::Nth(WindowArg::Column(k)), .. } = function {
+                    if *k < n { bounds.selected[*k] = true; }
                 }
                 if let WindowFunction::Neighbor { offset, fallback, .. } = function {
                     for arg in [offset, fallback] {

@@ -185,6 +185,21 @@ def queries():
                f"FROM t {where} WINDOW w AS ({partition} ORDER BY {key} ROWS UNBOUNDED PRECEDING) "
                "ORDER BY id")
 
+    # The default frame includes peers. A unique key makes first and
+    # last deterministic for each ROWS frame. Compare mixed storage classes.
+    for source, ordinal, partition, key, unit, stop in product(
+        ["a", "b", "c", "id"],
+        ["1", "2", "' 3e0 '", "9223372036854775807"],
+        ["", "PARTITION BY a", "PARTITION BY b,c"],
+        ["id", "a,id DESC", "c DESC,id", "b NULLS LAST,id"],
+        ["ROWS", "GROUPS", "RANGE"],
+        ["CURRENT ROW", "UNBOUNDED FOLLOWING"],
+    ):
+        yield (f"SELECT id,first_value({source}) OVER w,last_value({source}) OVER w,"
+               f"nth_value({source},{ordinal}) OVER w AS chosen FROM t "
+               f"WINDOW w AS ({partition} ORDER BY {key} {unit} BETWEEN UNBOUNDED PRECEDING AND {stop}) "
+               "ORDER BY chosen,id LIMIT 15 OFFSET 2")
+
 
 def main():
     with TemporaryDirectory(prefix="rattlesql-windows-") as temp:
