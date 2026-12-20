@@ -14,7 +14,7 @@ from urllib.request import urlopen
 import crash
 from node_corpus import consumer, tagged
 from fixture import (batch_cases, create, parameter_cases, overlapping_cases,
-                     PARALLEL_SQL, REJECTED, FAILURES)
+                     PARALLEL_SQL, REJECTED, DATA_ERRORS, FAILURES)
 from package import ROOT, inspect_library, license_files, shared_library
 
 CACHE = ROOT / ".local/node"
@@ -105,7 +105,8 @@ def main():
                  for sql, params, names, rows in cases]
         rejected = [[sql, list(map(tagged, params))] for sql, params in REJECTED]
         (app / "failures.json").write_text(json.dumps(FAILURES))
-        (app / "parameters.json").write_text(json.dumps(dict(valid=valid, rejected=rejected)))
+        data_errors = [[sql, list(map(tagged, params)), name] for sql, params, name in DATA_ERRORS]
+        (app / "parameters.json").write_text(json.dumps(dict(valid=valid, rejected=rejected, dataErrors=data_errors)))
         transfers(app)
         for test in ("test.js", "overlap.js"):
             shutil.copyfile(SOURCE / test, app / test)

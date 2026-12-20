@@ -300,6 +300,10 @@
         "select-string-agg-with-delimiter-expression": 164,
         "select-string-agg-with-column-delimiter": 171,
         "select-string-agg-with-column-delimiter-group-by": 178,
+        "select-agg-unary-negative": 185,
+        "select-agg-unary-positive": 192,
+        "select-agg-binary-unary-negative": 199,
+        "select-agg-binary-unary-positive": 206,
         "select-distinct-agg-functions": 285
       }
     },

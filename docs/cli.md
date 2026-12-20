@@ -438,7 +438,11 @@ of each name and orders those rows by TrackId. DISTINCT requires the
 default separator. A constant string in GROUP BY puts all input rows
 in one group. On empty input that query returns no rows.
 
-Use one of `+`, `-`, `*`, `/` or `%` between two counts, sums or averages.
+Use one of `+`, `-`, `*`, `/` or `%` between two numeric aggregates.
+For example, `max(Milliseconds) - min(Milliseconds)` gives the range
+of track lengths. Either aggregate can have a leading plus or minus.
+Negating −2⁶³ produces a REAL. Text and BLOB extrema are unsupported
+in arithmetic, including unary signs.
 The right operand can also be a number, NULL or a parameter. Division of
 integers truncates toward zero. Division or remainder by zero returns NULL.
 A comparison such as `count(Composer) > 0` returns 1 or 0. A comparison

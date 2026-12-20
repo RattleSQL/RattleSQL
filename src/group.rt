@@ -26,6 +26,10 @@ impl Kind {
         matches!(self, Kind::All | Kind::Count(_) | Kind::Sum(_) | Kind::Avg(_))
     }
 
+    // MIN and MAX can return text or blobs. Let arithmetic validate the
+    // actual extremum, leaving the standalone functions type preserving.
+    pub fn operand(&self) -> bool { self.numeric() || matches!(self, Kind::Min | Kind::Max) }
+
     pub fn distinct(&self) -> bool {
         matches!(self, Kind::Count(true) | Kind::Sum(true) | Kind::Avg(true) | Kind::Concat(true, _, _))
     }
@@ -34,6 +38,7 @@ impl Kind {
 // A second aggregate operand lives after the visible outputs, so
 // updating one expression can never overwrite another operand.
 pub enum Transform {
+    Sign(bool),
     Function(crate::function::Calculation),
     Pair(String, usize),
 }
@@ -41,6 +46,7 @@ pub enum Transform {
 pub fn calculate(fields: &mut [Value], expressions: &[(usize, Transform)], room: &mut usize) -> Check<()> {
     for (slot, formula) in expressions {
         let value = match formula {
+            Transform::Sign(negative) => crate::scalar::signed(&fields[*slot].cell(), *negative)?,
             Transform::Function(calc) => crate::function::aggregate(calc, &fields[*slot], room)?,
             Transform::Pair(op, other) => crate::scalar::arithmetic(op, &fields[*slot].cell(), &fields[*other].cell())?,
         };

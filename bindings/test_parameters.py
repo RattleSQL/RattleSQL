@@ -4,7 +4,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from fixture import parameter_cases, REJECTED
+from fixture import parameter_cases, DATA_ERRORS, REJECTED
 import rattlesql
 
 
@@ -30,6 +30,16 @@ class TypedParameters(unittest.TestCase):
                         self.assertTrue(visit(source, sql, rows.append, params))
                         self.assertEqual(rows, expected)
         self.assertEqual(self.path.read_bytes(), self.image)
+
+    def test_data_errors_after_columns(self):
+        for visit, source in [(rattlesql.visit, self.path), (rattlesql.visit_image, self.image)]:
+            for sql, params, name in DATA_ERRORS:
+                with self.subTest(sql=sql, visit=visit):
+                    columns = []
+                    with self.assertRaises(rattlesql.OperationalError) as failed:
+                        visit(source, sql, self.fail, params, on_columns=columns.append)
+                    self.assertEqual(failed.exception.code, "RSQL_READ")
+                    self.assertEqual(columns, [(name,)])
 
     def test_rejections_before_callbacks(self):
         for sql, params in REJECTED:

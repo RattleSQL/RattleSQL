@@ -4,9 +4,9 @@
 The [corpus](corpus.md) exercises seven supported patterns on 13 tables. Here the SQL varies
 and the data stays fixed. Neither test estimates how many applications will run.
 
-On the [development branch](https://rattlesql.dev/coverage.html) 281 of 358 statements
-match SQLite 3.53.1. Of those, 278 match in order and three return the same rows in
-a different order. The other 77 are refused. The sample includes constant expressions.
+On the [development branch](https://rattlesql.dev/coverage.html) 285 of 358 statements
+match SQLite 3.53.1. Of those, 282 match in order and three return the same rows in
+a different order. The other 73 are refused. The sample includes constant expressions.
 The reader matches 49 of 52 SELECT cases, 100 of 103 WHERE cases, 33 of 47 joins and 21 of 46 subqueries.
 A separate [test](../tests/test_constants.py) compares 3,600 nested expressions, including
 both forms of CASE, COALESCE and IFNULL. It checks the type as well as the value of each result.
@@ -133,6 +133,11 @@ Each query visits 58 data pages and decodes all 3,503 track records. An indexed 
 for album 1 returns a mean length of 240,041 whole milliseconds in four data pages.
 `make catalogue` checks all three against SQLite, including the Python and Node readers.
 
+The gap between the longest and shortest tracks is widest on album 227
+at 2,723,015 milliseconds. That query reads all 58 data pages. For album 1
+the shortest track is 143,883 milliseconds shorter than the longest.
+The indexed query reads four data pages and decodes 20 records.
+
 Two more requests use output names in filters and grouping. The first counts
 tracks in four genres. The second finds albums with no credited composer
 using `count(Composer) > 0 AS credited` and `HAVING credited = 0`.
@@ -140,7 +145,8 @@ The first four album IDs are 8, 14, 15 and 16.
 
 The [group tests](../tests/test_group.py) also compare 1,800 combinations of operators,
 aggregates, filters and ordering with SQLite across rowid and WITHOUT ROWID tables.
-A separate 65,537-row case checks that `count(*) - 1` decodes no table records.
+Another 120 expressions vary signs on both operands, including integer overflow.
+On 65,537 rows, both `count(*) - 1` and `-count(*)` decode no table records.
 
 ### Ordered track lists
 

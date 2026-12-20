@@ -359,6 +359,12 @@ fn stored_number(field: &Cell<'_>) -> Check<Value> {
     }
 }
 
+// Like Turso's unary minus on a stored value, subtract from zero.
+// The normal arithmetic path promotes an overflowing integer to REAL.
+pub fn signed(field: &Cell<'_>, negative: bool) -> Check<Value> {
+    if negative { arithmetic("-", &Cell::Integer(0), field) } else { stored_number(field) }
+}
+
 pub fn arithmetic(op: &str, left: &Cell<'_>, right: &Cell<'_>) -> Check<Value> {
     binary(op, stored_number(left)?, stored_number(right)?)
 }

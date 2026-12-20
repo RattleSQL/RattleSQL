@@ -130,6 +130,13 @@ def parameter_cases(path):
                       ("SELECT count(*)-count(label) AS missing FROM names HAVING missing>=?", [1]),
                       ("SELECT count(*)-? AS remaining FROM sample WHERE n>=?", [3, 2]),
                       ("SELECT count()%?,sum(n)/count(*),avg(n)+? FROM sample WHERE n>=?", [3, 1, 8]),
+                      ("SELECT min(n) + -max(n),+min(id),-max(id) FROM sample WHERE n>=?", [2]),
+                      ("SELECT max(n)-min(n) AS span FROM sample WHERE n>=? HAVING span>=?", [4, 8]),
+                      ("SELECT -count(*) FROM sample WHERE id BETWEEN ? AND ?", [3, 12]),
+                      ("SELECT -avg(n), -sum(n) * ?, min(n) + +max(n) FROM sample WHERE n<?", [3, 0]),
+                      ("SELECT +min(k),-max(k),-count(*) AS size FROM keyed WHERE k>=?", [0]),
+                      ("SELECT n,-max(id) AS neg FROM sample GROUP BY n HAVING neg<=? ORDER BY max(id) LIMIT ?", [-2, 4]),
+                      ("SELECT -min(n) AS neg FROM sample INDEXED BY words WHERE s=?", ["7"]),
                       ("SELECT sum(n)+count(*),count(*)-count(s),count(1)/? FROM sample WHERE id<?", [0, 7]),
                       ("SELECT sum(n)+?,avg(n)*?,count(*)+? FROM sample WHERE id<0", [None, 3, None]),
                       ("SELECT n,count(*)+? AS c FROM sample WHERE id>=? GROUP BY n "
@@ -237,6 +244,14 @@ def parameter_cases(path):
     return results
 
 
+# The aggregate storage class is only known after scanning. Both requests
+# expose column names first and fail before delivering a single result row.
+DATA_ERRORS = [
+    ("SELECT -min(label) FROM names WHERE id>=?", [2], "-min(label)"),
+    ("SELECT count(*) + -max(raw) FROM sample WHERE id>=?", [0], "count(*) + -max(raw)"),
+]
+
+
 REJECTED = [
     ("SELECT id FROM sample WHERE length(raw)>?", ["1"]),
     ("SELECT id FROM sample WHERE length(raw)=?", [b"1"]),
@@ -254,6 +269,8 @@ REJECTED = [
     ("SELECT sum(n)/count(*) FROM sample HAVING sum(n)*?>?", [b"2", 1]),
     ("SELECT n,count(*)+sum(n) FROM sample GROUP BY n ORDER BY 3", []),
     ("SELECT sum(n)+count(?) FROM sample", [1]),
+    ("SELECT -count(*)+? FROM sample", ["2"]),
+    ("SELECT max(n)+ -n FROM sample WHERE id>?", [1]),
     ("SELECT x.id FROM names x LEFT JOIN names y ON x.id=y.id AND y.id>?", ["3"]),
     ("SELECT x.id FROM names x JOIN names y ON x.id>y.id OR y.id=?", []),
     ("SELECT x.id FROM names x JOIN names y ON x.id=y.id OR id=?", [1]),

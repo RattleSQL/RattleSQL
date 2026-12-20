@@ -793,18 +793,24 @@ fn operand_item(t: &mut Tokens<'_>, permit_label: bool) -> Check<Item> {
     Ok(Item { kind, field, label, expression, separator, order })
 }
 
+fn sign(t: &mut Tokens<'_>) -> Option<bool> {
+    if t.eat("-") { Some(true) } else if t.eat("+") { Some(false) } else { None }
+}
+
 // Detect an aggregate operand without consuming numeric literals or
 // placeholders. The alias belongs to the entire expression.
-fn aggregate_rhs(t: &mut Tokens<'_>) -> Check<Option<(String, Item)>> {
+fn aggregate_rhs(t: &mut Tokens<'_>) -> Check<Option<(String, Option<bool>, Item)>> {
     let mut probe = Tokens { rest: t.rest };
     let op = probe.next()?;
     if !matches!(op, "+" | "-" | "*" | "/" | "%") { return Ok(None); }
+    let unary = sign(&mut probe);
     let mut name = Tokens { rest: probe.rest };
-    if !name.eat("count") && !name.eat("sum") && !name.eat("avg") { return Ok(None); }
+    if !name.eat("count") && !name.eat("sum") && !name.eat("avg")
+        && !name.eat("min") && !name.eat("max") { return Ok(None); }
     let rhs = operand_item(&mut probe, false)?;
-    if !rhs.kind.numeric() { return Err("expected a numeric aggregate"); }
+    if !rhs.kind.operand() { return Err("expected a numeric aggregate"); }
     t.rest = probe.rest;
-    Ok(Some((op.to_string(), rhs)))
+    Ok(Some((op.to_string(), unary, rhs)))
 }
 
 // Parse scalar calls only in a SELECT list. Grouping and sorting still
@@ -899,7 +905,8 @@ fn group_field(t: &mut Tokens<'_>, table: &Table, visible: &Scope, names: &[Stri
                 if let Some(alias) = visible.fallback(table, name) {
                     let numeric = match transforms.iter().find(|(i, _)| *i == alias.output) {
                         Some((_, Transform::Function(calc))) => matches!(calc, Calculation::Arithmetic(_) | Calculation::Length),
-                        _ => kinds[alias.output].numeric(),
+                        Some(_) => true,
+                        None => kinds[alias.output].numeric(),
                     };
                     if numeric { return Ok(alias.output); }
                 }
@@ -1285,13 +1292,18 @@ pub fn parse(schema: &[Row], query: &str, params: &[Cell<'_>], derived: Option<&
     loop {
         let start = t.rest.trim_start();
         let parens = t.eat("(");
-        let (mut output, mut calc) = projection(&mut t)?;
-        let pair = if output.kind.numeric() { aggregate_rhs(&mut t)? } else { None };
+        let unary = sign(&mut t);
+        let (mut output, mut calc) = if unary.is_some() {
+            let arg = operand_item(&mut t, false)?;
+            if !arg.kind.operand() { return Err(PrepareError::Sql("expected a signed aggregate")); }
+            (arg, None)
+        } else { projection(&mut t)? };
+        let pair = if output.kind.operand() { aggregate_rhs(&mut t)? } else { None };
         let op = if pair.is_none() {
-            scalar::calculation(&mut t, params, &mut next, output.kind.numeric())?
+            scalar::calculation(&mut t, params, &mut next, output.kind.operand())?
         } else { None };
-        if pair.is_some() || op.is_some() {
-            if calc.is_some() || output.label.is_some() || (!output.kind.numeric()
+        if unary.is_some() || pair.is_some() || op.is_some() {
+            if calc.is_some() || output.label.is_some() || (!output.kind.operand()
                 && (!matches!(output.kind, Kind::Key) || output.field.column.is_none())) {
                 return Err(PrepareError::Sql("expected a column or numeric aggregate before arithmetic"));
             }
@@ -1300,7 +1312,7 @@ pub fn parse(schema: &[Row], query: &str, params: &[Cell<'_>], derived: Option<&
             output.expression = start[..start.len()-t.rest.len()].to_string();
             output.label = alias(&mut t, false)?;
         } else if parens { return Err(PrepareError::Sql("expected column arithmetic")); }
-        projected.push((output, calc, pair));
+        projected.push((output, unary, calc, pair));
         if !t.eat(",") { break; }
     }
     t.expect("from")?;
@@ -1312,7 +1324,7 @@ pub fn parse(schema: &[Row], query: &str, params: &[Cell<'_>], derived: Option<&
     let left = match alias(&mut t, true)? { Some(a) => a, None => name.to_string() };
     let (mut root, ddl) = crate::find_table(schema, &name)?;
     let mut table = columns(ddl)?;
-    let booleans = !projected.iter().any(|(item, _, _)| match &item.label {
+    let booleans = !projected.iter().any(|(item, _, _, _)| match &item.label {
         Some(name) => boolean_name(name),
         None => false,
     });
@@ -1338,7 +1350,7 @@ pub fn parse(schema: &[Row], query: &str, params: &[Cell<'_>], derived: Option<&
     let mut calculations = Vec::new();
     let mut transforms = Vec::new();
     let mut operands = Vec::new();
-    for (output, calc, pair) in projected {
+    for (output, unary, calc, pair) in projected {
         let Item { kind, field, label, expression, .. } = output.bind(&table, visible)?;
         validate_owner(&field, visible)?;
         if !matches!(kind, Kind::Key) {
@@ -1350,19 +1362,20 @@ pub fn parse(schema: &[Row], query: &str, params: &[Cell<'_>], derived: Option<&
                 Some(column) => visible.slot(&table, &field.owner, &column)?,
                 None => cols.len(), // count(*) reads no record field
             };
+            if let Some(negative) = unary { transforms.push((slots.len(), Transform::Sign(negative))); }
             if let Some(calc) = calc {
                 if matches!(kind, Kind::Avg(_))
                     && !matches!(calc, Calculation::TypeOf | Calculation::Arithmetic(_)) {
                     return Err(PrepareError::Sql("formatting a REAL average is unsupported"));
                 }
                 transforms.push((slots.len(), Transform::Function(calc)));
-            } else if let Some((op, rhs)) = pair {
+            } else if let Some((op, sign, rhs)) = pair {
                 validate_owner(&rhs.field, visible)?;
                 let key = match rhs.field.column {
                     Some(column) => visible.slot(&table, &rhs.field.owner, &column)?,
                     None => cols.len(),
                 };
-                operands.push((slots.len(), op, key, rhs.kind));
+                operands.push((slots.len(), op, sign, key, rhs.kind));
             }
             slots.push(slot);
             kinds.push(kind);
@@ -1471,7 +1484,8 @@ pub fn parse(schema: &[Row], query: &str, params: &[Cell<'_>], derived: Option<&
         return Err(PrepareError::Sql("computed columns require an ungrouped SELECT without DISTINCT"));
     }
     let outputs = slots.len();
-    for (slot, op, key, kind) in operands {
+    for (slot, op, sign, key, kind) in operands {
+        if let Some(negative) = sign { transforms.push((slots.len(), Transform::Sign(negative))); }
         transforms.push((slot, Transform::Pair(op, slots.len())));
         slots.push(key);
         kinds.push(kind);

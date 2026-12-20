@@ -96,6 +96,31 @@ class GroupTests(DatabaseCase):
                      "SELECT avg(x)>2 AS a FROM t HAVING a=1")
         self.cli("SELECT count(*)>? FROM t", "text:2", error=True)
 
+    def test_signed_aggregates(self):
+        rows = [(1,1,-(2**63), -1.25), (2,2,None,None), (3,3,2**63-1,1e30),
+                (4,4,0,0), (5,4,-100,-0.1), (6,5,12,1), (7,5,8,2)]
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,g INTEGER,n INTEGER,r REAL)", 512, rows)
+        self.compare("SELECT -min(n), +max(n),min(n) + -max(n),min(n) + +max(n) FROM t",
+                     "SELECT -min(n),-avg(n),-sum(n),-count(1) FROM t WHERE id>99",
+                     "SELECT +count(*),-min(rowid),-max(r) FROM t WHERE g=1",
+                     "SELECT -count(*) FROM t WHERE g=2",
+                     "SELECT -max(t.n) AS neg,g FROM t GROUP BY g HAVING neg<=0 ORDER BY max(n),g",
+                     "SELECT g,max(n)-min(n) AS span FROM t GROUP BY g HAVING span>0 ORDER BY span,g",
+                     "SELECT g,-min(n) AS value FROM t GROUP BY g ORDER BY min(n) DESC,g",
+                     "SELECT g,(-min(n) + +max(n)) AS delta FROM t GROUP BY g ORDER BY delta DESC,g",
+                     "SELECT g,-sum(n)*0.5,+avg(id)>0,-count(DISTINCT n) FROM t GROUP BY g ORDER BY g",
+                     "SELECT n FROM (SELECT -max(n) AS n FROM t GROUP BY g) WHERE n<0 ORDER BY n")
+        for left, op, sign, right in itertools.product(
+                ("min(n)", "-max(r)", "+count(1)", "-sum(n)"), "+-*/%", "+-", ("max(n)", "min(r)", "avg(id)")):
+            self.compare(f"SELECT g,{left} {op} {sign}{right} AS value FROM t GROUP BY g ORDER BY value,g")
+        self.assertIn("AVG integer bound", self.cli("SELECT -avg(n) FROM t WHERE g=1", error=True))
+        self.assertIn("AVG integer bound", self.cli("SELECT max(n)+ -avg(n) FROM t WHERE g=1", error=True))
+        self.create("CREATE TABLE t(n); INSERT INTO t VALUES(3),('4'),(NULL);")
+        self.compare("SELECT min(n),max(n),-min(n) FROM t")
+        for expr in ("-max(n)", "sum(n) - +max(n)", "min(n)+max(n)", "-group_concat(n)", "-n",
+                     "-count(*) AS n+1", "+max(n) AS n+1", "count(*) + -n", "-length(n)"):
+            self.cli("SELECT " + expr + " FROM t", error=True)
+
     def test_math_limits(self):
         self.create("""CREATE TABLE t(id INTEGER PRIMARY KEY, x INTEGER, y TEXT);
                        INSERT INTO t VALUES(1,9223372036854775807,'a'),(2,1,'b');""")
@@ -117,6 +142,10 @@ class GroupTests(DatabaseCase):
         run = subprocess.run([BINARY, self.file, "--stats", "SELECT count(*)-1 FROM t"],
                              check=True, capture_output=True, text=True, timeout=10)
         self.assertEqual(run.stdout, "[65536]\n")
+        signed = subprocess.run([BINARY, self.file, "--stats", "SELECT -count(*) FROM t"],
+                                check=True, capture_output=True, text=True, timeout=10)
+        self.assertEqual(signed.stdout, "[-65537]\n")
+        self.assertIn("records_decoded=0", signed.stderr.splitlines()[-1])
         self.assertIn("records_decoded=0", run.stderr.splitlines()[-1])
 
     def test_wrapped_aggregates(self):

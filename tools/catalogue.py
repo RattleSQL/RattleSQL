@@ -134,6 +134,10 @@ ALIASES = [
 
 
 AGGREGATES = [
+    ("widest span", "SELECT AlbumId,max(Milliseconds)-min(Milliseconds) AS spread FROM Track "
+     "GROUP BY AlbumId ORDER BY spread DESC,AlbumId LIMIT ?", [3], (3, 58, 3503)),
+    ("signed difference", "SELECT min(Milliseconds) + -max(Milliseconds) AS difference "
+     "FROM Track WHERE AlbumId=?", [1], (1, 4, 20)),
     ("long albums", "SELECT AlbumId,sum(Milliseconds)/60000 AS minutes FROM Track GROUP BY AlbumId "
      "HAVING sum(Milliseconds)/60000>=? ORDER BY minutes DESC,AlbumId LIMIT ?", [90, 3], (3, 58, 3503)),
     ("missing composers", "SELECT GenreId,count(*)-count(Composer) AS missing FROM Track "

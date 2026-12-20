@@ -113,6 +113,14 @@ for (const [read, stream, input] of [[query, visit, 'params.db'],
     assert.equal(stream(input, sql, row => { seen.push(row); }, values), true);
     assert.deepEqual(seen, rows);
   }
+  for (const [sql, params, name] of bound.dataErrors) {
+    const columns = [];
+    const values = params.map(unpack);
+    assert.throws(() => stream(input, sql, assert.fail, values, names => { columns.push(names); }),
+      { code: 'RSQL_READ' });
+    assert.deepEqual(columns, [[name]]);
+    assert.throws(() => read(input, sql, values), { code: 'RSQL_READ' });
+  }
   for (const [sql, params] of bound.rejected) {
     let delivered = false;
     const fail = () => { delivered = true; };
@@ -124,7 +132,7 @@ const bytes = new Uint8Array([99, 0, 255, 99]);
 assert.deepEqual(queryImage(image, 'SELECT id FROM t WHERE b=?', [bytes.subarray(1, 3)]).rows, [[minimum]]);
 assert.equal(visitImage(image, 'SELECT id FROM t WHERE b=?', () => false, [bytes.subarray(1, 3)],
   () => { structuredClone(bytes, { transfer: [bytes.buffer] }); }), false);
-console.log(bound.valid.length, 'SQLite parameter cases and', bound.rejected.length, 'rejections passed');
+console.log(bound.valid.length, 'SQLite parameter cases and', bound.rejected.length + bound.dataErrors.length, 'rejections passed');
 
 const count = 'SELECT count(*) FROM samples';
 for (const [stream, source] of [[visit, 'batch.db'], [visitImage, sample]]) {
