@@ -148,6 +148,7 @@ def coverage(page, url):
     assert page.inner_text("#reads") == f"{sum(len(row['matches']) for row in suites.values())} / 358"
     assert page.locator("#catalogue summary").count() == 16
     assert page.locator("#suites summary").count() == 8
+    assert page.locator("#suites li span").count() == sum(len(s.get("differentOrder", [])) for s in suites.values())
     press(page, "#catalogue details:last-child summary")
     assert requests[-1]["sql"] in page.inner_text("#catalogue details[open] pre")
     press(page, "#suites details:first-child summary")

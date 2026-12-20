@@ -102,7 +102,7 @@ rattlesql snapshot.db 'SELECT Name FROM Track WHERE TrackId BETWEEN ? AND ? LIMI
 ```
 
 The parser binds these integers directly without splicing text into SQL.
-Named parameters, strings and general expressions are unsupported. Keywords and identifiers fold
+Named parameters are unsupported. Keywords and identifiers fold
 ASCII case. Names allow double quotes, backticks and square brackets. Double
 an embedded quote or backtick. UTF-8 identifiers are supported.
 
@@ -150,6 +150,20 @@ ordinary INTEGER column. A bounded integer range includes fractional numbers
 between its endpoints and excludes nonnumeric storage classes. An open lower
 bound such as `k > 10` also matches stored TEXT and BLOB because they sort after numbers.
 
+Use single quotes for text equality on TEXT, BLOB or untyped columns with BINARY
+collation. Double an embedded apostrophe, as in `WHERE Name = 'Guns N'' Roses'`.
+A question mark inside a string is ordinary text.
+
+Combine up to 64 conditions with AND and OR. AND binds more tightly.
+Parentheses override precedence up to 16 levels deep. A compound filter scans
+the table, using any rowid bounds in an AND chain to skip unrelated pages.
+
+```sql
+SELECT TrackId, Name FROM Track
+WHERE AlbumId = 1 AND (Milliseconds >= 240000 OR Composer IS NULL)
+ORDER BY TrackId LIMIT 10;
+```
+
 [WITHOUT ROWID tables](indexes.md#without-rowid-is-a-different-layout) support
 scans, projections, counts, numeric filters and ordering by the leading
 primary key on main. There is no hidden rowid. Secondary seeks and explicit
@@ -159,7 +173,7 @@ On main, the reader skips stored column and table `CHECK` expressions
 when reading a schema. It never evaluates those constraints.
 
 Unsupported SQL cases include views as query sources, generated
-columns, DEFAULT clauses, query expressions, joins, general filters and
+columns, DEFAULT clauses, arithmetic, joins, subqueries and
 general sorting. Use `--scan` for physical inspection of a rowid table whose
 DDL is unsupported. Neither scans nor queries constitute an integrity check.
 

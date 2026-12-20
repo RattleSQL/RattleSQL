@@ -22,16 +22,28 @@ class Dialect(unittest.TestCase):
 
     def test_comparison(self):
         result = subprocess.CompletedProcess([], 0, '[1,{"hex":"ff"}]\n', "")
-        self.assertTrue(dialect.compare(result, [(1, b"\xff")]))
+        self.assertTrue(dialect.compare(result, [(1, b"\xff")], "SELECT * FROM t"))
         for wrong in ([], [(1.0, b"\xff")], [(1, "ff")]):
             with self.assertRaises(ValueError):
-                dialect.compare(result, wrong)
+                dialect.compare(result, wrong, "SELECT * FROM t")
         result.returncode = 1
         result.stderr = "rattlesql: unsupported SQL token"
         with self.assertRaises(subprocess.CalledProcessError):
-            dialect.compare(result, [])
+            dialect.compare(result, [], "SELECT * FROM t")
         result.stdout = ""
-        self.assertFalse(dialect.compare(result, []))
+        self.assertFalse(dialect.compare(result, [], "SELECT * FROM t"))
         result.returncode = -9
         with self.assertRaises(subprocess.CalledProcessError):
-            dialect.compare(result, [])
+            dialect.compare(result, [], "SELECT * FROM t")
+
+    def test_unordered_preserves_multiplicity_and_types(self):
+        result = subprocess.CompletedProcess([], 0, '[1]\n[1]\n[2]\n', "")
+        expected = [(2,), (1,), (1,)]
+        sql = "SELECT k FROM t"
+        self.assertEqual(dialect.compare(result, expected, sql), "different order")
+        for suffix in (" ORDER BY k", " order\nby k DESC", " LIMIT 3", " LIMIT 3 OFFSET 1"):
+            with self.assertRaises(ValueError):
+                dialect.compare(result, expected, sql + suffix)
+        for wrong in ([(2,), (2,), (1,)], [(2,), (1,), (1.0,)], [(2,), (1,)]):
+            with self.assertRaises(ValueError):
+                dialect.compare(result, wrong, sql)

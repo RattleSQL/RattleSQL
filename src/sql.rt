@@ -1,6 +1,6 @@
 // Intentionally small grammar. Reject unknown syntax before reading any rows.
 use crate::Check;
-use crate::filter::Test;
+use crate::filter::{MAX_TERMS, Step, Test};
 use crate::record::{Cell, Row, Value};
 use crate::tree::{Access, Bounds};
 use crate::schema::{Table, columns};
@@ -157,27 +157,27 @@ fn integer(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) -> Prepare
 }
 
 fn predicate(t: &mut Tokens<'_>, table: &Table, visible: &str, params: &[Cell<'_>],
-             next: &mut usize) -> Prepared<(usize, Test, bool)> {
+             next: &mut usize) -> Prepared<(usize, Test)> {
     let key = key_slot(t, table, visible, &[])?;
     let cols = &table.cols;
     let numeric = key == cols.len() || cols[key].filterable;
     if t.eat("is") {
         let negated = t.eat("not");
         t.expect("null")?;
-        return Ok((key, if negated { Test::Present } else { Test::Missing }, !negated));
+        return Ok((key, if negated { Test::Present } else { Test::Missing }));
     }
-    if t.eat("isnull") { return Ok((key, Test::Missing, true)); }
-    if t.eat("notnull") { return Ok((key, Test::Present, false)); }
+    if t.eat("isnull") { return Ok((key, Test::Missing)); }
+    if t.eat("notnull") { return Ok((key, Test::Present)); }
     if t.eat("not") {
         t.expect("null")?;
-        return Ok((key, Test::Present, false));
+        return Ok((key, Test::Present));
     }
     if t.eat("between") {
         if !numeric { return Err(PrepareError::Sql("expected a rowid or INTEGER column")); }
         let lo = integer(t, params, next)?;
         t.expect("and")?;
         let hi = integer(t, params, next)?;
-        return Ok((key, Test::Span(lo, hi), false));
+        return Ok((key, Test::Span(lo, hi)));
     }
     let op = t.next()?;
     let equality = op == "=" || op == "==";
@@ -185,7 +185,9 @@ fn predicate(t: &mut Tokens<'_>, table: &Table, visible: &str, params: &[Cell<'_
         return Err(PrepareError::Sql("expected a comparison operator"));
     }
     let before = *next;
-    let value = if t.eat("null") { Value::Null } else { operand(t, params, next)? };
+    let value = if t.eat("null") { Value::Null }
+                else if t.rest.trim_start().starts_with('\'') { Value::Text(t.literal()?) }
+                else { operand(t, params, next)? };
     let test = match value {
         Value::Integer(n) => {
             if !numeric {
@@ -207,7 +209,80 @@ fn predicate(t: &mut Tokens<'_>, table: &Table, visible: &str, params: &[Cell<'_
         }
         Value::Real(_) => return Err(PrepareError::Bind("REAL parameters are unsupported")),
     };
-    Ok((key, test, equality))
+    Ok((key, test))
+}
+
+// Compile one parenthesized group at a time. Finish an AND chain before
+// joining it to the preceding OR. BETWEEN consumes its own AND in predicate.
+fn conditions(t: &mut Tokens<'_>, table: &Table, visible: &str, params: &[Cell<'_>],
+              next: &mut usize, program: &mut Vec<Step>, depth: usize) -> Prepared<()> {
+    if depth > 16 { return Err(PrepareError::Sql("conditions nested too deeply")); }
+    let mut disjoin = false;
+    loop {
+        let mut conjoin = false;
+        loop {
+            if t.eat("(") {
+                conditions(t, table, visible, params, next, program, depth + 1)?;
+                t.expect(")")?;
+            } else {
+                let (key, test) = predicate(t, table, visible, params, next)?;
+                let slot = if key == table.cols.len() { None } else { Some(key) };
+                program.push(Step::Compare(slot, test));
+            }
+            if conjoin { program.push(Step::And); }
+            if program.len() >= 2 * MAX_TERMS { return Err(PrepareError::Sql("too many conditions")); }
+            if !t.eat("and") { break; }
+            conjoin = true;
+        }
+        if disjoin { program.push(Step::Or); }
+        if program.len() >= 2 * MAX_TERMS { return Err(PrepareError::Sql("too many conditions")); }
+        if !t.eat("or") { break; }
+        disjoin = true;
+    }
+    Ok(())
+}
+
+fn plan_filter(bounds: &mut Bounds, table: &Table) -> Check<bool> {
+    if bounds.program.len() == 1 {
+        let Some(Step::Compare(slot, test)) = bounds.program.pop() else { return Err("invalid filter"); };
+        let fixed = match &test {
+            Test::Missing | Test::Bytes(_) => true,
+            Test::Span(a, b) => a == b,
+            _ => false,
+        };
+        bounds.filter = slot;
+        if slot.is_none() {
+            let (low, high) = test.rowids();
+            bounds.low = low;
+            bounds.high = high;
+        } else if let Test::Span(lo, hi) = &test {
+            if lo > hi { bounds.low = 1; bounds.high = 0; }
+        }
+        bounds.test = test;
+        return Ok(fixed);
+    }
+
+    // A rowid conjunct can bound the traversal. An OR arm could match
+    // outside that interval, so scan the full tree for disjunctions.
+    for step in &mut bounds.program {
+        match step {
+            Step::Compare(Some(key), _) => *key = table.cols[*key].stored,
+            Step::Compare(None, test) => {
+                let (low, high) = test.rowids();
+                bounds.low = bounds.low.max(low);
+                bounds.high = bounds.high.min(high);
+            }
+            _ => {}
+        }
+    }
+    for step in &bounds.program {
+        if matches!(step, Step::Or) {
+            bounds.low = i64::MIN;
+            bounds.high = i64::MAX;
+            break;
+        }
+    }
+    Ok(false)
 }
 
 pub struct Plan {
@@ -226,6 +301,9 @@ fn select_fields(bounds: &mut Bounds, slots: &[usize], n: usize) {
         if slot < n { bounds.selected[slot] = true; }
     }
     if let Some(key) = bounds.filter { bounds.selected[key] = true; }
+    for step in &bounds.program {
+        if let Step::Compare(Some(slot), _) = step { bounds.selected[*slot] = true; }
+    }
 }
 
 pub fn parse(schema: &[Row], query: &str, params: &[Cell<'_>]) -> Prepared<Plan> {
@@ -308,19 +386,8 @@ pub fn parse(schema: &[Row], query: &str, params: &[Cell<'_>]) -> Prepared<Plan>
     bounds.count_only = count;
     let mut equality = false;
     if t.eat("where") {
-        let (key, test, fixed) = predicate(&mut t, &table, visible, params, &mut next)?;
-        equality = fixed;
-        if key == cols.len() {
-            let (low, high) = test.rowids();
-            bounds.low = low;
-            bounds.high = high;
-        } else {
-            bounds.filter = Some(key);
-            if let Test::Span(lo, hi) = &test {
-                if lo > hi { bounds.low = 1; bounds.high = 0; }
-            }
-        }
-        bounds.test = test;
+        conditions(&mut t, &table, visible, params, &mut next, &mut bounds.program, 0)?;
+        equality = plan_filter(&mut bounds, &table)?;
     }
     let mut order = None;
     if t.eat("order") {

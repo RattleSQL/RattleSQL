@@ -113,7 +113,7 @@ pub fn visit<F: FnMut(Row) -> Check<()>>(
         let child = if b.desc { stop - step } else { first + step };
         if p.inner { visit(scan, p.child(child)?, depth + 1, emit)?; }
         if step == stop - first || scan.matched == b.limit { break; }
-        if b.count_only && (b.covering() || b.filter.is_none()) {
+        if b.count_only && b.program.is_empty() && (b.covering() || b.filter.is_none()) {
             scan.matched += 1;
         } else {
             let slot = if b.desc { child - 1 } else { child };

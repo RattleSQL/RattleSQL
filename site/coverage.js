@@ -31,7 +31,7 @@ async function report() {
   document.querySelector('#songs').value = requests.filter(r => r.matched).length + ' / ' + requests.length;
 
   let total = 0, count = 0;
-  for (const [suite, {queries, matches}] of Object.entries(suites)) {
+  for (const [suite, {queries, matches, differentOrder = []}] of Object.entries(suites)) {
     const hits = Object.keys(matches).length;
     const item = entry('suites', suite, hits + ' / ' + queries, hits);
     const url = 'https://github.com/tursodatabase/turso/blob/' + pin +
@@ -40,7 +40,9 @@ async function report() {
     if (hits) {
       const list = append(item, 'ul');
       for (const [test, line] of Object.entries(matches)) {
-        append(append(list, 'li'), 'a', test).href = url + '#L' + line;
+        const row = append(list, 'li');
+        append(row, 'a', test).href = url + '#L' + line;
+        if (differentOrder.includes(test)) append(row, 'span', ' · different order');
       }
     }
     count += hits;

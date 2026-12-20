@@ -29,7 +29,8 @@
   Update [the corpus](../docs/corpus.md) with any fixture or oracle change.
 - Keep [the SQL sample](../docs/dialect.md) fixed. Refusals require a diagnostic and no rows.
   Never convert a crash or wrong result into a refusal. Run `make dialect-record` after adding SQL,
-  inspect each gain and compare with `make dialect`. A pin or selection change requires a new baseline.
+  inspect each gain and compare with `make dialect`. Check duplicates and types even when order is
+  unspecified. Report different orders explicitly. A pin or selection change requires a new baseline.
 - [Catalogue requests](../site/catalogue.json) are a fixed workload. Change a `matched` flag only
   after `make catalogue` reports a new match. Keep SQL and parameters identical across all consumers.
 - `make compatibility` runs both CLIs and the installed drivers against the same files.

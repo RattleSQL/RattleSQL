@@ -264,3 +264,32 @@ class QueryTests(DatabaseCase):
             self.compare(f"SELECT k FROM t WHERE {pred} ORDER BY id")
             for hint in ("", "INDEXED BY ix"):
                 self.cli(f"SELECT k FROM t {hint} WHERE {pred} ORDER BY k", error=True)
+
+    def test_combined_conditions_and_literals(self):
+        self.create("""CREATE TABLE t(id INTEGER PRIMARY KEY, k INTEGER, n TEXT);
+                       CREATE INDEX by_n ON t(n)""", 512,
+                    [(i, None if i % 5 == 0 else i % 7, [None, "it's ?", "雪", "a", ""][i % 5])
+                     for i in range(1, 1201)])
+        for expr in ("id=3 OR k=2 AND id>50", "(id=3 OR k=2) AND id>50",
+                     "k IS NULL OR k=3 OR k=3", "(k>0 AND (n='雪' OR id=700)) OR k<NULL",
+                     "n='it''s ?' OR n='' AND (k BETWEEN 2 AND 6 OR k IS NULL)",
+                     "k = NULL OR id=1", "k = NULL AND id=1", "id<10 AND id>20",
+                     "id BETWEEN -5 AND 60 AND id!=4 AND k>0", "n='x;--'' OR 1=1'"):
+            self.compare(f"SELECT id FROM t WHERE {expr} ORDER BY id DESC LIMIT 7 OFFSET 2",
+                         f"SELECT count(*) FROM t WHERE {expr}")
+        self.compare("SELECT id FROM t INDEXED BY by_n WHERE (n='it''s ?') ORDER BY id")
+        sql = "SELECT id FROM t WHERE n='it''s ?' AND id > ? AND id < ? ORDER BY id LIMIT ? OFFSET ?"
+        self.assertEqual(self.cli(sql, "995", "1010", "1", "1"), "[1001]\n")
+        stats = subprocess.check_output([BINARY, self.file, "--stats", sql, "995", "1010", "1", "1"],
+                                        stderr=subprocess.STDOUT, text=True)
+        self.assertIn("records_decoded=6", stats)
+        for bad in ("n='x", "n='two' 'literals'", "n='x' OR", "n=? AND id=1", "id=1 AND ()",
+                    "(k=1 OR n='') AND (k>4", "id=4 OR unknown=3", "id=4 AND NOT k=1",
+                    "("*40 + "k=3" + ")"*40, " OR ".join(["k=1"]*65)):
+            self.cli("SELECT id FROM t WHERE " + bad, error=True)
+
+    def test_combined_primary_tree(self):
+        self.create("CREATE TABLE t(n TEXT, k INTEGER, id INTEGER PRIMARY KEY) WITHOUT ROWID",
+                    rows=[("a", 0, 4), (None, 7, 6), ("b", 3, 9), ("a", 3, 10)])
+        self.compare("SELECT id FROM t WHERE (n='a' AND k>2) OR n IS NULL ORDER BY id",
+                     "SELECT count(*) FROM t WHERE n IS NULL OR id=4 AND k=0")

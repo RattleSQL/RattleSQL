@@ -32,7 +32,7 @@
   <main class="wrap lab">
     <p class="label">SQL coverage · Development branch</p>
     <h1>Which queries work<span>?</span></h1>
-    <p class="lead">A match means SQLite and RattleSQL returned the same rows, in the same order, with the same types.
+    <p class="lead">A match means SQLite and RattleSQL returned the same rows, types and duplicates.
       A refusal returns an error before the first row. A wrong answer fails the check.</p>
     <div class="scores">
       <section>
@@ -44,7 +44,7 @@
       <section>
         <h2>Queries from Turso</h2>
         <output id="reads">…</output>
-        <p>Eight groups of read queries on one snapshot, using SQLite as the reference. Open a group to inspect the tests. Run <code>make dialect</code>.</p>
+        <p>We check row order for every query with ORDER BY, LIMIT or OFFSET. Open a group to see where an unordered query returned the same rows in a different order. Run <code>make dialect</code>.</p>
         <div id="suites"></div>
       </section>
     </div>

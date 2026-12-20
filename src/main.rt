@@ -43,6 +43,7 @@ Keep the path stable. Files with multiple hard links are refused.
 SELECT * | count(*) | count(1) | columns FROM table [AS alias] [INDEXED BY name | NOT INDEXED]
   [WHERE predicate] [ORDER BY key [ASC | DESC]] [LIMIT n [OFFSET m]]
 Compare integers with =, !=, <, <=, >, >= or BETWEEN. Test any column with IS [NOT] NULL.
+Combine conditions with AND, OR and parentheses. Quote text with single quotes.
 Qualify columns with the table or its alias. Use AS for result names.
 Order by rowid, oid, _rowid_ or an INTEGER PRIMARY KEY alias.
 WHERE also accepts INTEGER and untyped columns. A covering index can order by

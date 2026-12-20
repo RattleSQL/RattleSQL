@@ -45,7 +45,7 @@ impl<'a> Tokens<'a> {
             i = 2;
         } else if b"(),.*;=-?<>".contains(&first) {
             i = 1;
-        } else if first == b'"' || first == b'`' || first == b'[' {
+        } else if first == b'"' || first == b'\'' || first == b'`' || first == b'[' {
             let end = if first == b'[' { b']' } else { first };
             i = 1;
             loop {
@@ -84,17 +84,28 @@ impl<'a> Tokens<'a> {
         if is_identifier_start(first) { return Ok(s.to_string()); }
         if first == b'[' { return Ok(s[1..s.len() - 1].to_string()); }
         if first != b'"' && first != b'`' { return Err("expected an identifier"); }
-        let mut name = String::new();
-        let mut chars = s[1..s.len() - 1].chars();
-        while let Some(c) = chars.next() {
-            name.push(c);
-            if c == first as char { chars.next(); }
-        }
-        Ok(name)
+        Ok(unquote(s))
+    }
+
+    pub fn literal(&mut self) -> Check<String> {
+        let s = self.next()?;
+        if !s.starts_with('\'') { return Err("expected a string literal"); }
+        Ok(unquote(s))
     }
 
     pub fn end(&mut self) -> Check<()> {
         self.eat(";");
         if self.rest.trim().is_empty() { Ok(()) } else { Err("unsupported trailing syntax") }
     }
+}
+
+fn unquote(s: &str) -> String {
+    let first = s.as_bytes()[0];
+    let mut name = String::new();
+    let mut chars = s[1..s.len() - 1].chars();
+    while let Some(c) = chars.next() {
+        name.push(c);
+        if c == first as char { chars.next(); }
+    }
+    name
 }

@@ -14,8 +14,13 @@ after `make proof` to check the native executable built with proof checking.
 For a new match, run `make dialect-record` and review [the diff](../site/queries.json).
 The runner checks each previous match by name. A different result, a partial row stream followed
 by an error, or a process crash fails the run. A refusal requires exit 1, a diagnostic and no output.
-Tests compare typed values in returned order. Without a complete ORDER BY, two valid SQL results can
-differ in order. Investigate any such difference before changing the comparison.
+Tests compare every typed value, including the number of times a row occurs. A query containing
+ORDER, LIMIT or OFFSET must also match in returned order. This conservative rule includes those words
+inside subqueries. All other queries can match in a different order. The report names each such case.
+
+For example, the pinned `select-where-and` and `select-where-or` both ask for people named Jamie over 80.
+SQLite 3.53.1 uses the age index. RattleSQL scans in rowid order. Both return the same six rows without
+an ORDER BY. The original six matches and the first 38 matches on main all agreed in returned order.
 
 ## Music catalogue
 

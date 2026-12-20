@@ -74,3 +74,38 @@ impl Test {
         }
     }
 }
+
+// Postfix instructions keep per-row evaluation iterative. For WHERE with
+// AND and OR only, the question "is this TRUE?" composes even when a leaf
+// is UNKNOWN. A future NOT or projected expression needs all three states.
+pub enum Step {
+    Compare(Option<usize>, Test), // None is the cell's rowid
+    And,
+    Or,
+}
+
+pub const MAX_TERMS: usize = 64;
+
+pub fn qualifies(program: &[Step], row: &crate::record::Row) -> crate::Check<bool> {
+    let mut stack = [false; MAX_TERMS];
+    let mut depth = 0;
+    for step in program {
+        if let Step::Compare(key, test) = step {
+            if depth >= MAX_TERMS { return Err("too many conditions"); }
+            let id = Value::Integer(row.id);
+            let value = match key {
+                Some(i) => row.fields.get(*i).ok_or("missing filter field")?,
+                None => &id,
+            };
+            stack[depth] = test.accepts(value);
+            depth += 1;
+        } else {
+            if depth < 2 { return Err("missing condition"); }
+            depth -= 1;
+            let (a, b) = (stack[depth - 1], stack[depth]);
+            stack[depth - 1] = if matches!(step, Step::And) { a && b } else { a || b };
+        }
+    }
+    if depth != 1 { return Err("invalid condition"); }
+    Ok(stack[0])
+}

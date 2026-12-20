@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 use crate::pager::Snapshot;
 use crate::Check;
-use crate::filter::Test;
+use crate::filter::{Step, Test, qualifies};
 use crate::format::{be16, be32, varint};
 use crate::record::{Row, Value, record};
 
@@ -23,6 +23,7 @@ pub struct Bounds {
     pub access: Access,
     pub filter: Option<usize>, // predicate slot instead of the rowid
     pub test: Test,
+    pub program: Vec<Step>,
     pub selected: Vec<bool>, // empty for a full scan
 }
 
@@ -32,7 +33,8 @@ impl Bounds {
 
     pub fn all() -> Bounds {
         Bounds { low: i64::MIN, high: i64::MAX, desc: false, limit: usize::MAX, offset: 0,
-                 count_only: false, access: Access::Table, filter: None, test: Test::Present, selected: Vec::new() }
+                 count_only: false, access: Access::Table, filter: None, test: Test::Present,
+                 program: Vec::new(), selected: Vec::new() }
     }
 }
 
@@ -71,6 +73,7 @@ impl Scan<'_> {
         } else if !b.test.seekable() && !b.test.accepts(&Value::Integer(row.id)) {
             return Ok(());
         }
+        if !b.program.is_empty() && !qualifies(&b.program, &row)? { return Ok(()); }
         // Skip only qualifying rows. The mutable counter belongs to this
         // execution, not the prepared plan. Never add two signed SQL limits.
         if self.skip != 0 {
@@ -210,7 +213,7 @@ fn visit<F: FnMut(Row) -> Check<()>>(
     if first > stop { return Err("inconsistent key bounds"); }
     // Only leaf cells represent records in a table B-tree. COUNT(*) can use
     // the size of the selected slot interval without following overflow links.
-    if !inner && b.count_only && b.filter.is_none() && b.test.seekable() {
+    if !inner && b.count_only && b.program.is_empty() && b.filter.is_none() && b.test.seekable() {
         scan.matched += stop - first;
         return Ok(());
     }

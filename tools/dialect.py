@@ -1,5 +1,6 @@
 """Compare a fixed cross-section of Turso SQL with local SQLite on the same data."""
 import argparse
+from collections import Counter
 from contextlib import closing
 import json
 from pathlib import Path
@@ -67,14 +68,21 @@ def field(value):
     return type(value), value
 
 
-def compare(result, expected):
+def compare(result, expected, sql):
     if result.returncode == 1 and not result.stdout and result.stderr.startswith("rattlesql: "):
-        return False
+        return None
     result.check_returncode()
-    actual = [[field(x) for x in json.loads(line)] for line in result.stdout.splitlines()]
-    if result.stderr or actual != [[field(x) for x in row] for row in expected]:
-        raise ValueError("different rows, types, order or unexpected diagnostics")
-    return True
+    if result.stderr:
+        raise ValueError("unexpected diagnostics")
+    actual = [tuple(field(x) for x in json.loads(line)) for line in result.stdout.splitlines()]
+    wanted = [tuple(field(x) for x in row) for row in expected]
+    if actual == wanted:
+        return "match"
+    # Conservative on the frozen sample. Even an inner ORDER BY, a comment,
+    # or a quoted "limit" keeps the strict comparison. Never ignore duplicates.
+    if not re.search(r"(?i)\b(order|limit|offset)\b", sql) and Counter(actual) == Counter(wanted):
+        return "different order"
+    raise ValueError("different rows, types or order")
 
 
 def measure(path, verbose):
@@ -89,18 +97,24 @@ def measure(path, verbose):
             if len(batch) != size or len({name for name, _, _ in batch}) != size:
                 raise ValueError(f"selection changed for {suite}")
             hits = {}
+            reordered = []
             for name, line, sql in batch:
                 expected = oracle.execute(sql).fetchall()
                 result = subprocess.run([BINARY, path, sql], capture_output=True, text=True, timeout=10)
                 try:
-                    matched = compare(result, expected)
+                    matched = compare(result, expected, sql)
                 except Exception as exc:
                     raise ValueError(f"{suite}/{name} · {sql}\n{result.stderr}") from exc
                 if matched:
                     hits[name] = line
+                    if matched == "different order":
+                        reordered.append(name)
                 if verbose:
-                    print(f"{suite}/{name} · {result.stderr.strip() or 'match'}")
+                    print(f"{suite}/{name} · {matched or result.stderr.strip()}")
             scores[suite] = {"queries": size, "matches": hits}
+            if reordered:
+                scores[suite]["differentOrder"] = reordered
+                print(f"{suite} · same rows in different order: {', '.join(reordered)}")
             print(f"{suite:16} {len(hits):3}/{size}")
     if fingerprint(path) != before:
         raise ValueError("snapshot changed")
