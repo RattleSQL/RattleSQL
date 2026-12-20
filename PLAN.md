@@ -25,9 +25,11 @@ Recovery needs a known input or a receipt. The byte model assumes correct sync a
 [Try](https://rattlesql.dev/?cut=rollback#crash) two crashes or [the missing page](https://rattlesql.dev/flight.html).
 Keep `make crash-counterexample fault-test power-test` working when touching shared storage code.
 
-**Next action.** Measure the synchronous Node handoff cost before changing it. Use `tools/node_package.py`
-and a disposable SQLite fixture. Compare a point query, an early stop and a full scan with identical types
-in Python and Node. Verify results before timing. Keep measurements separate from pass/fail limits.
+[Driver measurements](docs/measurements.md#streaming-through-the-drivers) cover point, stop and scan.
+
+**Next action.** Reduce the cost of buffered Node queries in `bindings/node/bridge.c` and `index.js`.
+Try copying small batches across the thread boundary for query and queryImage. Preserve immediate
+cancellation for visit. Check `make bindings-node-corpus bindings-bench` and measure buffered calls too.
 
 ## Start from zero
 

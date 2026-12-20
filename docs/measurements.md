@@ -184,3 +184,28 @@ selected fields and JSON for one output row. It retains one overflow page
 while assembling a field. A selected BLOB still costs space proportional
 to its size and its hex encoding. Neither resident memory nor the number
 of page visits has a universal constant bound.
+
+## Streaming through the drivers
+
+`make bindings-bench` creates 8,192 rows on 4 KiB pages with SQLite 3.53.1.
+The [Python](../tools/driver_bench.py) and [Node](../bindings/node/bench.js)
+consumers check the integer, UTF-8 text and real fields against SQLite before
+timing. Each timed callback counts one row. The early stop cancels a full
+scan on the first row. The point query binds one rowid.
+
+On one Linux x86-64 machine with CPython 3.12.14 and Node 24.22.3, the
+unproved shared library gave these median times in microseconds per call.
+Each of seven samples averaged 50 calls for a single row or one complete
+scan. Python ran first. Both readers used a warm file.
+
+| Query | Rows | Python (µs) | Node (µs) |
+| --- | ---: | ---: | ---: |
+| Point | 1 | 18.6 | 202.1 |
+| Early stop | 1 | 17.5 | 221.3 |
+| Scan | 8,192 | 21,096.7 | 151,420.3 |
+
+Each call opens the file, prepares the statement and converts every returned
+field. Node starts a thread and hands each row to V8 synchronously. These
+measurements include all of that work. They cannot isolate any one cost.
+Installation, process startup and fixture generation are outside the timer.
+Machine load and scheduler behavior matter. No timing threshold gates a build.

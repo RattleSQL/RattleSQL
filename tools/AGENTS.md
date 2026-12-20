@@ -34,6 +34,8 @@
 - `node_package.py` verifies the header archive before reading it, even from cache. Install the
   local package offline and without lifecycle scripts. Stage only after the external consumer passes.
   Run `make bindings-node` with RATTLESQL_TSC set for the additional type checks.
+- `driver_bench.py` and [the Node harness](../bindings/node/bench.js) measure complete API calls.
+  Validate rows first and keep both timed callbacks equivalent. Run `make bindings-bench`.
 - `webcheck.py` checks keyboard interaction, narrow screens and shareable replay URLs with Playwright.
   Keep it optional. Test local files first and run with `--live` after the Pages deployment.
   Read expected balances from the recorded executions and check the address after each state change.

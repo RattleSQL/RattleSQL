@@ -147,3 +147,7 @@ bindings-node: bindings .local/transactions
 .PHONY: bindings-node-corpus
 bindings-node-corpus: bindings build .local/transactions
 	PYTHONPATH=bindings:transactions python3 tools/node_package.py --corpus
+
+.PHONY: bindings-bench
+bindings-bench: bindings-node
+	PYTHONPATH=bindings python3 tools/driver_bench.py
