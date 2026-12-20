@@ -38,6 +38,8 @@ class Columns(unittest.TestCase):
             'SELECT Count (FooBar), min("Moon Name"), max(t.MoonID) AS last FROM t',
             'SELECT a.MoonID, b."Moon Name" AS name FROM t a JOIN t b ON a.MoonID=b.MoonID',
             'SELECT a.MoonID, b."Moon Name" AS name FROM t a JOIN t b ON a.MoonID=b.MoonID WHERE a.MoonID=3',
+            "SELECT a.rowid, b.oid FROM t a LEFT JOIN t b ON b._rowid_=a.FooBar",
+            "SELECT b.MoonID, count(*) AS n FROM t a LEFT JOIN t b ON a.FooBar=b.MoonID GROUP BY b.MoonID",
             "SELECT ROWID, _rowid_, oid, K FROM shadow", "SELECT * FROM wr",
             "SELECT K, NAME FROM wr", "SELECT oid,type,name FROM sqlite_schema ORDER BY rowid",
         ):

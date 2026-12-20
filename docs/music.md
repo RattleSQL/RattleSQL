@@ -14,7 +14,7 @@ ORDER BY albums DESC, r.ArtistId LIMIT 10;
 The reader scans 275 artists and 347 albums. It looks up each album's artist in
 the buffered artist rows, groups the pairs and orders the counts. Artist ID
 breaks ties. The [join](cli.md#joining-tables-on-main) needs an integer primary
-key on one side. Both inputs must fit in memory. This version has no outer joins.
+key on one side. Both inputs must fit in memory.
 
 ## Try the four screens
 
@@ -37,16 +37,16 @@ The published v0.1.0 CLI predates these queries.
 
 ## How much work does each screen take?
 
-Measurements on [5baab9b](https://github.com/RattleSQL/RattleSQL/commit/5baab9b)
+Measurements on [252246d](https://github.com/RattleSQL/RattleSQL/commit/252246d)
 with CPython 3.12.14, Node 24.22.3, TypeScript 5.9.3 and SQLite 3.53.1 on
 a Linux x86-64 VM with an AMD EPYC 9V74 processor.
 
 | Screen | Rows | Pages | Python median | Peak RSS | Node median | Peak RSS |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Artists starting with A | 8 | 3 | 0.086 ms | 13.4 MiB | 0.293 ms | 29.2 MiB |
-| Tracks on album 1 | 10 | 58 | 0.936 ms | 13.4 MiB | 1.164 ms | 29.3 MiB |
-| First tracks in playlist 1 | 8 | 82 | 3.326 ms | 18.5 MiB | 3.617 ms | 34.3 MiB |
-| Artists by album count | 10 | 7 | 0.288 ms | 13.6 MiB | 0.637 ms | 29.5 MiB |
+| Artists starting with A | 8 | 3 | 0.199 ms | 13.4 MiB | 0.467 ms | 29.3 MiB |
+| Tracks on album 1 | 10 | 4 | 0.070 ms | 13.4 MiB | 0.386 ms | 29.2 MiB |
+| First tracks in playlist 1 | 8 | 82 | 3.922 ms | 18.5 MiB | 4.827 ms | 34.3 MiB |
+| Artists by album count | 10 | 7 | 0.407 ms | 13.6 MiB | 0.738 ms | 29.5 MiB |
 
 The [runner](../tools/music_bench.py) starts a fresh process for each driver
 and screen. After three warmups it times 31 synchronous calls. Each call opens
@@ -56,6 +56,7 @@ against SQLite. The [Node runner](../tools/music_bench.js) checks integers as bi
 
 Peak RSS is Linux `VmHWM` for the full process, including its runtime, loaded
 libraries and validation. Page visits come from the checked CLI on the same file
-and exclude three schema pages. The OS can serve them from cache. The playlist
+and exclude three schema pages. The OS can serve them from cache. The album query reads two index pages
+and [two table pages](indexes.md#looking-up-columns-outside-the-index). The playlist
 returns only eight tracks but decodes all 12,218 records in both input tables.
 A small result can require a full scan.

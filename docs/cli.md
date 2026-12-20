@@ -110,7 +110,7 @@ an embedded quote or backtick. UTF-8 identifiers are supported.
 
 ```text
 SELECT ( * | column | aggregate ) [, ...] FROM table [AS alias]
-  [INDEXED BY name | NOT INDEXED | [INNER] JOIN table [AS alias] ON key = key]
+  [INDEXED BY name | NOT INDEXED | [INNER | LEFT [OUTER]] JOIN table [AS alias] ON key = key]
   [WHERE predicate]
   [GROUP BY key [, key ...]]
   [ORDER BY key [ASC | DESC] [, key [ASC | DESC] ...]]
@@ -154,19 +154,32 @@ WHERE p.PlaylistId = 1 ORDER BY t.TrackId LIMIT 8;
 ```
 
 Join two rowid tables on declared INTEGER columns. At least one key must
-alias the rowid. Either side can supply the primary key. NULL and missing
-keys have no match. Multiple references to the same key produce multiple
-rows. Use explicit columns, with qualifiers for ambiguous names. Joining
-a table to itself requires separate aliases.
+alias the rowid. Either side can supply the primary key. Multiple references
+to the same key produce multiple rows. Use explicit columns and qualify
+ambiguous names. A qualified `a.rowid`, `a.oid` or `a._rowid_` can refer to
+a declared rowid alias unless a column shadows that name. Give each side
+of a self join a separate alias.
+
+`JOIN` skips missing and NULL references. `LEFT JOIN` keeps the left row
+and fills the right columns with NULL when the key has no match. For example,
+this query finds artists without an album. Testing the right key happens
+after matching, so an artist with two albums contributes no rows.
+
+```sql
+SELECT r.Name FROM Artist r LEFT JOIN Album a ON r.ArtistId = a.ArtistId
+WHERE a.AlbumId IS NULL ORDER BY r.ArtistId;
+```
 
 The [join](../src/join.rt) reads both inputs before returning rows. It can
 apply one local filter early and seek a rowid bound. Otherwise it scans each
 table. It searches the primary side in rowid order for each reference.
+For a left primary key with multiple right references, the outer join
+sorts those references by key and merges them with the left rows.
 Each input has the same bounds as a buffered sort. Candidate pairs can copy
 up to 16 MiB of text and BLOB payload in total, including repeated fields.
 `--stats` reports schema visits, then each source in FROM order.
-Outer joins, multiple join conditions, non-integer stored keys, implicit
-rowid names, index hints and wildcard projections are unsupported on joins.
+RIGHT and FULL joins, multiple join conditions, non-integer stored keys,
+index hints and wildcard projections are unsupported on joins.
 
 ### Grouping and totals on main
 

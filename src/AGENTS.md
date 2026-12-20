@@ -63,7 +63,8 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   Check hard limits before output. Exercise cancellation while collecting rows in `make bindings-test`.
 - For [joins](join.rt), resolve names against both sources before physical remapping. Restore primary
   keys into their declared slots. Keep each scan's visited-page set separate and the progress count
-  continuous. Test duplicate and missing references, self joins, overflow skips and callback cancellation.
+  continuous. Never move a WHERE filter to the nullable input of a LEFT JOIN without also proving
+  that missing rows remain correct. Test `WHERE right.key IS NULL`, duplicate references and self joins.
 - Keep [grouping](group.rt) and sorting on the same SQLite comparator. Separate scalar empty input
   from an empty grouping, skip NULLs and check integer overflow. Group and aggregate before OFFSET.
   Preserve the lone count shortcut. Compare [boundary cases](../tests/test_group.py) and column names.

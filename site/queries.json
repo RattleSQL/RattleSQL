@@ -101,7 +101,13 @@
     "join": {
       "queries": 47,
       "matches": {
-        "inner-join-pk": 34
+        "inner-join-pk": 34,
+        "left-join-pk": 99,
+        "left-join-with-where": 117,
+        "left-join-with-where-right-table": 148,
+        "left-join-row-id": 168,
+        "left-join-order-by-qualified-nullable-sorting-col": 263,
+        "left-join-backwards-iteration": 418
       }
     },
     "groupby": {

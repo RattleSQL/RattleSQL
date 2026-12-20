@@ -90,6 +90,17 @@ impl Scope {
                 found = Some(i);
             }
         }
+        // A declared name wins. In a join a qualified hidden name can
+        // reuse the source's restored INTEGER PRIMARY KEY, even when NULL.
+        if found.is_none() && (name.eq_ignore_ascii_case("rowid") ||
+                name.eq_ignore_ascii_case("oid") || name.eq_ignore_ascii_case("_rowid_")) {
+            if let Some(qualifier) = owner {
+                for i in 0..table.cols.len() {
+                    let source = if i < *split { &self.left } else { right };
+                    if table.cols[i].alias && qualifier.eq_ignore_ascii_case(source) { return Ok(i); }
+                }
+            }
+        }
         found.ok_or("unknown join column")
     }
 }
@@ -107,8 +118,9 @@ fn validate_owner(field: &Reference, visible: &Scope) -> Check<()> {
 
 fn joined(t: &mut Tokens<'_>, schema: &[Row], table: &mut Table,
           names: &mut Scope) -> Check<Option<crate::join::Join>> {
-    let inner = t.eat("inner");
-    if inner { t.expect("join")?; } else if !t.eat("join") { return Ok(None); }
+    let outer = t.eat("left");
+    if outer { t.eat("outer"); }
+    if outer || t.eat("inner") { t.expect("join")?; } else if !t.eat("join") { return Ok(None); }
     let name = t.name()?;
     let (right, ddl) = crate::find_table(schema, &name)?;
     let other = columns(ddl)?;
@@ -136,11 +148,12 @@ fn joined(t: &mut Tokens<'_>, schema: &[Row], table: &mut Table,
             if i < split { left_id = Some(i); } else { right_id = Some(i - split); }
         }
     }
-    let primary_left = table.cols[a].alias;
+    // Prefer probing the right side for a one-to-one LEFT JOIN.
+    let primary_left = table.cols[a].alias && !(outer && table.cols[b].alias);
     if !primary_left && !table.cols[b].alias { return Err("JOIN needs an INTEGER PRIMARY KEY"); }
     let foreign = if primary_left { b } else { a };
     if !table.cols[foreign].integer { return Err("JOIN needs INTEGER keys"); }
-    Ok(Some(crate::join::Join { right, split, left_id, right_id, primary_left, foreign }))
+    Ok(Some(crate::join::Join { right, split, left_id, right_id, primary_left, foreign, outer }))
 }
 
 fn alias(t: &mut Tokens<'_>, implicit: bool) -> Check<Option<String>> {

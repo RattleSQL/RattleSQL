@@ -52,12 +52,51 @@ class JoinTests(DatabaseCase):
             self.assertTrue(stats.startswith(f"root={root} "))
         self.assertIn("records_decoded=1", right)
 
+    def test_left_join(self):
+        self.compare("SELECT a.id,b.id,name FROM a LEFT JOIN b ON a.id=b.k ORDER BY a.id,b.id",
+                     "SELECT name,num FROM b LEFT OUTER JOIN a ON a.id=b.k ORDER BY b.id DESC",
+                     "SELECT a.id, count(*), count(b.id), sum(b.id) FROM a LEFT JOIN b ON b.k=a.id "
+                     "GROUP BY a.id ORDER BY a.id",
+                     "SELECT b.id,a.title FROM b LEFT JOIN a ON a.id=b.k WHERE a.id IS NULL ORDER BY b.id",
+                     "SELECT a.id FROM a LEFT JOIN b ON a.id=b.k WHERE b.k IS NULL ORDER BY a.id",
+                     "SELECT a.id FROM a LEFT JOIN b ON a.id=b.k WHERE b.name IS NOT NULL ORDER BY a.id",
+                     "SELECT a.id FROM a LEFT JOIN b ON a.id=b.k WHERE b.id=7 OR a.id=6 ORDER BY a.id",
+                     "SELECT a.id,b.name FROM a LEFT JOIN b ON a.id=b.k WHERE a.id>=1 ORDER BY b.id DESC LIMIT 3 OFFSET 1",
+                     "SELECT b.id, a.num FROM b LEFT JOIN a ON b.k=a.id WHERE a.id=1 ORDER BY b.id",
+                     "SELECT a.id, b.name FROM a LEFT JOIN b ON a.id=b.id ORDER BY a.id DESC LIMIT 4",
+                     "SELECT x.id, y.id FROM b x LEFT JOIN b y ON y.id=x.k ORDER BY x.id",
+                     "SELECT count(1) FROM a LEFT JOIN b ON a.id=b.k",
+                     "SELECT count(*) FROM b LEFT JOIN a ON a.id=b.k WHERE a.id IS NULL",
+                     "SELECT a.title FROM a LEFT JOIN b ON a.id=b.k LIMIT 0",
+                     "SELECT a.rowid,b._rowid_ FROM a LEFT JOIN b ON b.oid=a.rowid ORDER BY a.rowid")
+        # A right-hand WHERE test must not create an unmatched row by
+        # removing a real match before evaluating ON.
+        self.create("""CREATE TABLE a(id INTEGER PRIMARY KEY);
+                       CREATE TABLE b(k INTEGER, rowid TEXT);
+                       INSERT INTO a VALUES(1),(2),(3);
+                       INSERT INTO b VALUES (1, 'a'),(2, NULL);""")
+        self.compare("SELECT a.id,b.rowid FROM a LEFT JOIN b ON b.k=a.id WHERE b.rowid IS NULL ORDER BY a.id",
+                     "SELECT a.id,b.rowid FROM a LEFT JOIN b ON b.k=a.id WHERE b.rowid LIKE 'a%' ORDER BY a.id")
+        self.cli("SELECT b.oid FROM a LEFT JOIN b ON b.k=a.id", error=True)
+
+    def test_empty_and_invalid_references(self):
+        self.create("CREATE TABLE a(id INTEGER PRIMARY KEY); CREATE TABLE b(k INTEGER); INSERT INTO a VALUES (1)")
+        self.compare("SELECT a.id,b.k FROM a LEFT JOIN b ON a.id=b.k",
+                     "SELECT a.id,b.k FROM b LEFT JOIN a ON a.id=b.k")
+        self.create("CREATE TABLE a(id INTEGER PRIMARY KEY); CREATE TABLE b(k INTEGER);"
+                    "INSERT INTO a VALUES (1); INSERT INTO b VALUES(1.5)")
+        for sql in ("SELECT a.id FROM a LEFT JOIN b ON b.k=a.id", "SELECT a.id FROM b LEFT JOIN a ON b.k=a.id"):
+            self.assertIn("integer", self.cli(sql, error=True))
+
     def test_rejections(self):
         for sql in ("SELECT id FROM a JOIN b ON a.id=b.k",
                     "SELECT a.id FROM a a1 JOIN b ON a1.id=b.k",
                     "SELECT a.id FROM a JOIN b ON a.id=b.k WHERE id=1",
                     "SELECT a.id FROM a JOIN b ON a.id=b.k ORDER BY id",
-                    "SELECT a.id FROM a LEFT JOIN b ON a.id=b.k",
+                    "SELECT a.id FROM a RIGHT JOIN b ON a.id=b.k",
+                    "SELECT a.id FROM a FULL OUTER JOIN b ON a.id=b.k",
+                    "SELECT rowid FROM a LEFT JOIN b ON a.id=b.k",
+                    "SELECT a.id FROM a LEFT JOIN b ON a.id=b.k AND b.id=1",
                     "SELECT a.id FROM a JOIN b ON a.id=b.name",
                     "SELECT a.id FROM a JOIN b ON a.id=a.id",
                     "SELECT a.id FROM a JOIN b ON a.id>b.k",
