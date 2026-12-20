@@ -5,7 +5,10 @@ Keep the workflows independent. Never grant deployment permissions to reader cod
 
 - This public repository uses SHA-256 Git objects. Fetch the exact event commit, including PR merge commits.
   Keep the reader job unprivileged and make CI commands reproducible through [the Makefile](../../Makefile).
-- Push and PR runs exercise the fast binary, including both index plans, crash tests and power model. Manual Reader runs also check proofs, negative controls and public inputs.
+- Push and PR runs exercise the fast binary, both index plans, crash tests and power model.
+  Keep `make check-graph` on these runs. It analyzes every Bazel consumer without building proofs,
+  catching visibility errors in packages the fast compiler skips. Add new consumers to that target.
+  Manual Reader runs also check proofs, negative controls and public inputs.
   Manual runs also compare the separate unproved library through its C and Python consumers,
   round-trip fresh files through the writer and both readers, replay the missing page and sync-order
   counterexamples, then inject failed Linux calls with strace.

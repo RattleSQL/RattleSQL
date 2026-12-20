@@ -68,4 +68,6 @@ Prefer ordinary language. Read the page aloud and remove any sentence that could
   Only the checked build establishes the stated properties. Preserve the distinction in every public claim.
 - Use `make demo`, `make trace` or `make scale` for their corresponding examples and measurements.
 - The root Makefile, Bazel targets and [CI workflow](.github/workflows/reader.yml) need to agree on commands,
-  dependencies and binary paths. Check both build paths after changing the source layout or toolchain.
+  dependencies and binary paths. Run `make check-graph` before committing Bazel changes. Check both
+  build paths after changing source layout or toolchain. For engine visibility include the bindings
+  and transactions packages and exercise the actual consumers with `make bindings-test crash-verify`.

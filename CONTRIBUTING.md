@@ -44,6 +44,7 @@ support. The CLI has no Python or SQLite runtime dependency.
 | `make footprint` | Measure CLI peak RSS on Linux with cc and SQLite dbstat |
 | `make projection` | Compare full and projected overflow reads with Linux strace |
 | `make trace` | Check the reader's file calls with Linux strace |
+| `make check-graph` | Check Bazel dependencies for all four consumers without compiling them |
 | `make proof-wire` | Check just the storage library and its dependencies |
 | `make proof` | Produce the checked executable at `bazel-bin/rattlesql` |
 | `make verify` | Run tests and the matrix on the checked executable |
@@ -88,7 +89,7 @@ to check the published site against the current recordings.
 Keep SQL compatibility claims tied to differential tests. For a new contract,
 review the mathematical statement separately from the implementation. Run
 `make verify mutation` after changes to the wire library. The regular GitHub
-Actions job runs the fast build and the SQLite comparisons. Manually launching
+Actions job runs the fast build, SQLite comparisons and Bazel dependency checks. Manually launching
 the Reader workflow on GitHub also requests the full proof checks and
 compares the checked binary and separate unproved C/Python library with the public corpus.
 It also checks the isolated writer against SQLite and the checked reader,

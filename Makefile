@@ -28,6 +28,10 @@ scale: build
 proof-tools:
 	@tools/setup --proofs
 
+.PHONY: check-graph
+check-graph: proof-tools
+	@tools/bazel build --nobuild //:rattlesql //bindings:librattlesql.so //transactions //writer:writer
+
 proof-wire: proof-tools
 	@tools/bazel build //wire
 

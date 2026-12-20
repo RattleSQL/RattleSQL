@@ -22,6 +22,8 @@ jobs:
         run: make context
       - name: Build and compare with SQLite
         run: make test matrix indexes scale demo crash-test power-test
+      - name: Check Bazel dependencies for the CLI, bindings and writers
+        run: make check-graph
       - name: Check the Rattle executable and negative controls
         if: github.event_name == 'workflow_dispatch'
         run: |
