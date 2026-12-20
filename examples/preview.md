@@ -1,4 +1,4 @@
-# RattleSQL preview
+# RattleSQL SDK preview
 
 Look up a moon in the same SQLite file from the command line, Python,
 Node.js or C. Run the examples offline on Linux x86-64 with AVX2.
@@ -19,7 +19,7 @@ The result is `[128,"Titan","Saturn"]`. Compare Titan’s ID with the second fie
 in its row from `./rattlesql moons.db --scan moons`. The stored ID is null because the
 B-tree already stores it as the rowid.
 
-This is a development build. The [CLI guide](../docs/cli.md) explains how to
+The [CLI guide](../docs/cli.md) explains how to
 prepare a closed snapshot using the optional Python [helper](snapshot.py).
 The standalone executable needs neither SQLite nor Python.
 

@@ -33,10 +33,8 @@ RattleSQL exits. Supported inputs use UTF-8, rollback journal mode and
 power-of-two page sizes from 512 to 65,536 bytes. The header command can
 inspect other encodings. The reader rejects visible `-wal` and `-journal`
 sidecars and WAL-mode headers. These guards cannot establish consistency.
-Open the snapshot by its original name. A symlink or a second hard link
-can hide the journal from v0.1.0.
 
-On main, the CLI and drivers check for sidecars at both the supplied name
+The CLI and drivers check for sidecars at both the supplied name
 and a symlink’s resolved target. They refuse a file with multiple hard
 links because the journal could be beside a different name. Use a fresh
 backup instead of removing links. Keep the directory and file names
@@ -81,10 +79,10 @@ and the numeric encoding. The other file commands write UTF-8 JSON Lines.
 | `--tables` | Table name and root page, in schema order. Includes internal tables. Listing is independent of query support. |
 | `--schema` | Schema rowid, type, name, table name, root page and stored SQL |
 | `--scan TABLE` | Rowid followed by stored fields, including the physical NULL for an INTEGER PRIMARY KEY alias |
-| `--index NAME` (main) | Physical index fields or a WITHOUT ROWID record, with no synthetic rowid |
+| `--index NAME` | Physical index fields or a WITHOUT ROWID record, with no synthetic rowid |
 | `SELECT ...` | Logical values in projection order. A missing key returns no lines. A count of zero returns `[0]`. |
 
-On main, try `rattlesql snapshot.db --index IFK_TrackAlbumId` on Chinook.
+Try `rattlesql snapshot.db --index IFK_TrackAlbumId` on Chinook.
 It returns [AlbumId, rowid] pairs. Index entries can live on interior pages
 as well as leaves. An index on a rowid table stores its rowid last. A
 WITHOUT ROWID table stores its primary key first and the other columns in
@@ -92,7 +90,7 @@ declaration order. An index on that table appends missing primary key fields.
 This inspection mode follows physical order, including descending keys. It
 does not reconstruct logical column order or apply affinities.
 
-Pass the whole statement as a single argument. On main, use `?` for
+Pass the whole statement as a single argument. Use `?` for
 parameters and supply each value as a separate argument in order. Use a signed
 integer for a numeric bound, LIMIT or OFFSET. Prefix text with `text:`, even
 when it looks like a number. An empty `text:` supplies an empty string. Missing or extra parameters are errors.
@@ -124,7 +122,7 @@ decimal integers. BETWEEN includes both bounds. ORDER BY controls traversal
 direction. Specify it when order matters. LIMIT applies to output rows,
 so `SELECT count(*) FROM t LIMIT 1` still counts the whole table.
 
-On main, order by up to eight columns or one-based result positions, with
+Order by up to eight columns or one-based result positions, with
 ASC or DESC on each. For example, `ORDER BY 2 DESC, 1` sorts on the second
 output and breaks ties on the first. A rowid scan,
 a leading primary key or a [secondary index](indexes.md) can stream in order.
@@ -154,7 +152,7 @@ A buffered sort allows 65,536 matching rows, 1,048,576 field slots and 16 MiB of
 retained TEXT and BLOB payload. Exceeding any limit fails before the first data
 row. A small LIMIT still needs the matching input. LIMIT 0 skips the scan.
 
-On main, qualify columns with a table or its alias, as in
+Qualify columns with a table or its alias, as in
 `SELECT t.TrackId AS id, t.Name AS title FROM Track t WHERE t.AlbumId = 1 ORDER BY id`.
 The alias hides the table name. Use `t.*` for all its columns. An explicit result name
 can supply an ORDER BY key when the original column supports that order. Quoted names
@@ -173,9 +171,9 @@ ORDER BY tracks DESC, genre;
 ```
 
 Computed columns and aggregates cannot supply a WHERE value. Use a
-[derived table](#reading-a-query-result-on-main) to filter a calculated result.
+[derived table](#reading-a-query-result) to filter a calculated result.
 
-On main, `LIMIT 10 OFFSET 20` returns up to ten rows after the first twenty matches.
+`LIMIT 10 OFFSET 20` returns up to ten rows after the first twenty matches.
 `LIMIT 20, 10` means the same thing. Supply parameters in the order written. A negative
 offset skips nothing. Use an explicit ORDER BY to keep pages stable. Offset pagination
 still visits skipped matches. `count(1)` counts every matching row just like `count(*)`.
@@ -183,7 +181,7 @@ A positive offset skips the single count result.
 
 ### Numbering tracks within an album
 
-On main, `row_number()` starts at one in each partition. This Chinook query finds
+`row_number()` starts at one in each partition. This Chinook query finds
 the two longest tracks on each album. TrackId breaks ties in duration.
 
 ```sql
@@ -203,7 +201,9 @@ tracks compete. The outer query can reorder or drop rows without changing their 
 
 Use ORDER BY inside OVER to make the numbering reproducible.
 
-### Running totals on main
+<a id="running-totals-on-main"></a>
+
+### Running totals
 
 The final track on album 1 ends 2,400,415 ms into the album when played in TrackId
 order. The last track appears first here because the two ORDER BY clauses are independent.
@@ -276,7 +276,7 @@ FROM Track WHERE AlbumId = 24 ORDER BY TrackId LIMIT 4;
 For running aggregates, start the frame at UNBOUNDED PRECEDING. The end
 defaults to CURRENT ROW. ROWS advances one row at a time. RANGE and GROUPS
 include all ties. Extend the frame to UNBOUNDED FOLLOWING for a partition
-total. All six aggregates also accept [moving windows](#moving-windows-on-main).
+total. All six aggregates also accept [moving windows](#moving-windows).
 Ranking functions ignore the frame.
 
 Define a window after HAVING and before ORDER BY. Reuse its name with OVER or write
@@ -296,7 +296,7 @@ LIMIT 4;
 pagination. Order those rows by a selected column, alias or position.
 `count(DISTINCT x) OVER (...)` is unsupported.
 
-On a rowid table or a [query result](#reading-a-query-result-on-main), up to 16 functions
+On a rowid table or a [query result](#reading-a-query-result), up to 16 functions
 can share a window or use different ones. Each partition or order list accepts up
 to eight BINARY columns. Use a unique key to make row order within ties predictable.
 Ranking a table requires ORDER BY. On an inner result, omitting it uses delivery order.
@@ -304,7 +304,9 @@ The [sort limits](#inspect-and-query) cover the input and results together, incl
 one extra slot per row for the rowid and one for each window result.
 Use at most 16 definitions. Joins, window inheritance and EXCLUDE are unsupported in this SELECT.
 
-### Comparing albums on main
+<a id="comparing-albums-on-main"></a>
+
+### Comparing albums
 
 [Try](https://rattlesql.dev/coverage.html#albums) changing the song count. With all eight albums, album 4 precedes album 5.
 Set a minimum of ten tracks and the answer changes to album 1.
@@ -324,7 +326,9 @@ Use group columns or simple aggregates as window inputs, partition keys and orde
 Write `count(*)` inside the window call, since the alias `songs` is defined in the same SELECT.
 For computed keys or arithmetic on grouped results, put the grouping in a subquery.
 
-### Previous and next tracks on main
+<a id="previous-and-next-tracks-on-main"></a>
+
+### Previous and next tracks
 
 [Step](https://rattlesql.dev/coverage.html#neighbors) through album 1. Track 6 follows
 track 1 because the window sees only the songs that passed the album filter.
@@ -346,7 +350,9 @@ parameters or columns on the current row. Use integral numeric offsets.
 Zero selects the current row. NULL gives the fallback. Like SQLite, LAG can
 look forward one row with -1, but smaller offsets give the fallback.
 
-### Album openers and closers on main
+<a id="album-openers-and-closers-on-main"></a>
+
+### Album openers and closers
 
 The default frame ends at the last row tied with the current song. With a unique
 TrackId, `last_value(Name)` gives the current title. To see the closing song
@@ -368,7 +374,9 @@ Use a column for the value and a positive integer for the position. A column
 or parameter can supply the position. A missing row gives NULL. A zero, NULL
 or fractional position on an evaluated row is an error.
 
-### Moving windows on main
+<a id="moving-windows-on-main"></a>
+
+### Moving windows
 
 [Try](https://rattlesql.dev/coverage.html#neighbors) the five-song view.
 Track 1 has no earlier songs, so its window contains just three tracks.
@@ -428,13 +436,15 @@ An empty frame gives zero for COUNT, 0.0 for TOTAL and NULL for the other functi
 Numeric aggregates skip NULLs. A frame never crosses into another partition.
 Once a REAL enters the accumulator, SUM stays REAL for later nonempty results
 in that partition. This can include a value before the first FOLLOWING frame.
-The [numeric bounds](#grouping-and-totals-on-main) apply when a value leaves as well as when it enters.
+The [numeric bounds](#grouping-and-totals) apply when a value leaves as well as when it enters.
 
 MIN and MAX skip NULLs and require BINARY collation. When INTEGER 1 and REAL 1.0
 tie, a moving start keeps the newest equal value. With UNBOUNDED PRECEDING,
 the first one wins. Use a unique ordering key to make the choice reproducible.
 
-### Constant expressions on main
+<a id="constant-expressions-on-main"></a>
+
+### Constant expressions
 
 ```sql
 SELECT 7 / 2, 7.0 / 2, 1 / 0, x'00ff';
@@ -480,7 +490,9 @@ Put a number, NULL or integer parameter on the right. Use a plain SELECT without
 grouping or DISTINCT. Order by a source column. Ordering by a calculation's
 alias or position is unsupported.
 
-### Column functions on main
+<a id="column-functions-on-main"></a>
+
+### Column functions
 
 ```sql
 SELECT TrackId, upper(Name), length(Name), concat('Track ', TrackId) AS label
@@ -559,7 +571,9 @@ numeric output alias such as `characters`. Text results share the 16 MiB
 group payload limit with the aggregates. Use `typeof` or `round` for REAL values.
 Formatting reals and nesting scalar functions are unsupported.
 
-### Inline rows on main
+<a id="inline-rows-on-main"></a>
+
+### Inline rows
 
 Use `VALUES (1, 'first'), (2, 'second')` on its own or in a subquery.
 Each row must have the same width. The columns are named `column1`,
@@ -581,7 +595,9 @@ distinct integer once. A LEFT JOIN keeps missing IDs and duplicate
 requests. [Compare](dialect.md#a-batch-of-track-ids) the same four
 answers from a scan and three seeks.
 
-### Reading a query result on main
+<a id="reading-a-query-result-on-main"></a>
+
+### Reading a query result
 
 ```sql
 SELECT count(*) FROM (SELECT DISTINCT ArtistId FROM Album);
@@ -756,7 +772,9 @@ inside JSON text. SQL REAL inputs to `json` and `json_extract`, non-finite
 numeric results, unpaired surrogates in decoded strings, JSON5, BLOBs
 and JSONB are unsupported.
 
-### JSON aggregates on main
+<a id="json-aggregates-on-main"></a>
+
+### JSON aggregates
 
 ```sql
 SELECT json_group_array(TrackId ORDER BY TrackId) AS ids,
@@ -779,7 +797,9 @@ cast to TEXT. Repeated keys appear in the output. A zero byte ends a key
 but survives in a value as `\u0000`. The reader refuses NULL keys, REALs,
 BLOBs and JSONB. Escaped text counts toward the 16 MiB group limit.
 
-### Joining tables on main
+<a id="joining-tables-on-main"></a>
+
+### Joining tables
 
 ```sql
 SELECT t.TrackId, t.Name
@@ -856,7 +876,7 @@ SELECT r.Name FROM Artist r LEFT JOIN Album a ON r.ArtistId = a.ArtistId
 WHERE a.AlbumId IS NULL ORDER BY r.ArtistId;
 ```
 
-On main, use [table filters](#tables-and-filters) in ON, including inequalities,
+Use [table filters](#tables-and-filters) in ON, including inequalities,
 parentheses, AND, OR and NOT. An equality required by every matching pair can
 still drive the join. For example, this counts self-titled albums per artist,
 including zeroes. [Try](https://rattlesql.dev/coverage.html#self-titled) moving
@@ -887,7 +907,9 @@ earlier rows. `--stats` reports visits for each source in FROM order.
 Without a usable equality the reader can test every combination of the inputs.
 A rowid offset must be the only condition in its ON clause. RIGHT and FULL joins and index hints are unsupported.
 
-### Removing duplicates on main
+<a id="removing-duplicates-on-main"></a>
+
+### Removing duplicates
 
 ```sql
 SELECT DISTINCT AlbumId, GenreId FROM Track ORDER BY 1, 2 LIMIT 10;
@@ -900,7 +922,9 @@ the first representation it sees. Use BINARY columns and order by projected
 keys. The sort limits apply even without ORDER BY. Up to 64 outputs are
 supported. Forced indexes are unavailable with DISTINCT.
 
-### Grouping and totals on main
+<a id="grouping-and-totals-on-main"></a>
+
+### Grouping and totals
 
 ```sql
 SELECT AlbumId, count(*) AS tracks, sum(Milliseconds) AS duration
@@ -1079,12 +1103,12 @@ and either with untyped columns. A match wins even if the list contains NULL.
 With no match, a NULL in the list makes both tests unknown. An empty list
 makes IN false and NOT IN true, even for a NULL left operand.
 
-On main, a single positive IN list can [seek each key](indexes.md#looking-up-several-keys)
+A single positive IN list can [seek each key](indexes.md#looking-up-several-keys)
 on the rowid or a compatible index. For a secondary index, order by
 the indexed field with an optional rowid tie breaker in the same direction.
 Use integer, text or BLOB keys. REAL operands and NOT IN require a scan.
 
-On main, an integer subquery can supply the set instead.
+An integer subquery can supply the set instead.
 
 ```sql
 SELECT name FROM people
@@ -1176,10 +1200,10 @@ ORDER BY TrackId LIMIT 10;
 
 [WITHOUT ROWID tables](indexes.md#without-rowid-is-a-different-layout) support
 scans, projections, counts, numeric filters and ordering by the leading
-primary key on main. There is no hidden rowid. Secondary seeks and explicit
+primary key. There is no hidden rowid. Secondary seeks and explicit
 collation overrides in primary-key terms are unsupported on these tables.
 
-On main, the reader skips stored column and table `CHECK` expressions
+The reader skips stored column and table `CHECK` expressions
 when reading a schema. It never evaluates those constraints.
 
 Unsupported SQL cases include views as query sources, generated
@@ -1187,7 +1211,9 @@ columns, DEFAULT clauses, nested correlations and
 custom collations in ORDER BY. Use `--scan` for physical inspection of a rowid table whose
 DDL is unsupported. Neither scans nor queries constitute an integrity check.
 
-### CASE in filters on main
+<a id="case-in-filters-on-main"></a>
+
+### CASE in filters
 
 Count tracks at least five minutes long that have a composer credit.
 
@@ -1210,10 +1236,12 @@ with IS NULL to test for missing values.
 
 Table filters and ON accept numeric or NULL constant results, including
 bound parameters. A WHEN can test a column but THEN and ELSE cannot return
-one. CASE in the SELECT list is limited to [constant expressions](#constant-expressions-on-main).
+one. CASE in the SELECT list is limited to [constant expressions](#constant-expressions).
 [Results](dialect.md#case-filters) include both forms of CASE.
 
-### Testing for a related row on main
+<a id="testing-for-a-related-row-on-main"></a>
+
+### Testing for a related row
 
 To check whether a related row exists, use `EXISTS` or `NOT EXISTS` as
 the whole outer WHERE. This counts tracks with no sales on Chinook.
@@ -1240,7 +1268,7 @@ even when an inner key is NULL. See the [index comparison](dialect.md#tracks-wit
   BLOBs use lowercase hexadecimal, for example `{"hex":"00ff"}`.
 * Diagnostics go to stderr. `--stats` adds one line per tree with its root,
   distinct pages visited and records decoded. Counts can skip record bodies.
-  On main, visiting a four-byte overflow link counts as one page. Projections
+  Visiting a four-byte overflow link counts as one page. Projections
   need not read the rest of that page or any unneeded suffix of a chain.
 * Exit 0 means the command succeeded. A normal CLI error exits 1. Treat
   **any nonzero status as failure and discard all output**. A later page or

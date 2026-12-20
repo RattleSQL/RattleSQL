@@ -2,7 +2,7 @@
 
 Which artist has the most albums in Chinook? The first three are Iron Maiden (21),
 Led Zeppelin (14) and Deep Purple (11). [See the rows](https://rattlesql.dev/coverage.html#artist-totals)
-from the development reader.
+from RattleSQL.
 
 ```sql
 SELECT r.ArtistId, r.Name, count(*) AS albums
@@ -13,7 +13,7 @@ ORDER BY albums DESC, r.ArtistId LIMIT 10;
 
 The reader scans 275 artists and 347 albums. It looks up each album's artist in
 the buffered artist rows, groups the pairs and orders the counts. Artist ID
-breaks ties. This [join](cli.md#joining-tables-on-main) uses the artist’s integer
+breaks ties. This [join](cli.md#joining-tables) uses the artist’s integer
 primary key. Both inputs must fit in memory.
 
 ## Try the four screens
@@ -33,7 +33,7 @@ PYTHONPATH=bindings python3 examples/music.py .local/corpus/Chinook_Sqlite.sqlit
 directory and compiles the TypeScript example in strict mode. It runs the
 [16 catalogue requests](dialect.md#music-catalogue), then measures four of them.
 The first run needs network access for cached dependencies and the sample database.
-The published v0.1.0 CLI predates these queries.
+These queries run on v0.2.0.
 
 ## How much work does each screen take?
 

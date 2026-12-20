@@ -1,4 +1,45 @@
-# RattleSQL v0.1.0
+# RattleSQL v0.2.0
+
+[Download](https://github.com/RattleSQL/RattleSQL/releases/tag/v0.2.0) for Linux x86-64 with AVX2.
+The standalone CLI runs directly on a closed SQLite snapshot. The experimental
+[SDK preview](../bindings/README.md#offline-preview) adds C, Python and Node.js,
+a sample database and [offline examples](../examples/preview.md). The adapters
+need glibc 2.34 or newer. Their APIs and ABI may change.
+
+```sh
+url=https://github.com/RattleSQL/RattleSQL/releases/download/v0.2.0
+name=rattlesql-v0.2.0-linux-x86_64
+curl -fLO "$url/$name.tar.gz"
+curl -fLO "$url/$name.tar.gz.sha256"
+sha256sum -c "$name.tar.gz.sha256"
+tar -xzf "$name.tar.gz"
+"./$name/rattlesql" --version
+```
+
+The CLI prints `RattleSQL 0.2.0`. It supports indexed lookups, joins,
+grouping, common table expressions and window functions. [Try](https://rattlesql.dev/coverage.html#filter)
+counting long songs in a three-track window. See the [SQL guide](https://github.com/RattleSQL/RattleSQL/blob/v0.2.0/docs/cli.md)
+for the supported syntax and limits.
+
+Use trusted, closed UTF-8 snapshots in rollback journal mode. This release is read-only.
+It checks both ends of a symlink for sidecars and refuses files with multiple hard links.
+It cannot lock a live file, apply a WAL or recover an interrupted write.
+
+## Checks for v0.2.0
+
+The extracted CLI passed 283 tests, the eight page sizes and a million-row
+[workload](measurements.md#a-million-rows). The CLI, Python and Node.js
+matched SQLite 3.53.1 on 36 [application queries](dialect.md#music-catalogue).
+The separate [Turso sample](dialect.md#reproduce) matched 339 of 358 reads.
+Three of the matches returned the same rows in a different order. The
+remaining 19 queries were refused.
+
+The SDK preview contains the same CLI. Its C, Python and Node examples
+matched SQLite on five lookups, including a missing moon and a rowid
+larger than JavaScript’s largest safe integer. The [build checks](../CONTRIBUTING.md#stage-a-linux-release)
+compare the packaged executables, guides, licenses and checksums.
+
+## Previous release · v0.1.0
 
 [Download the release](https://github.com/RattleSQL/RattleSQL/releases/tag/v0.1.0)
 for Linux x86-64 with AVX2. Run the following in a new directory.
@@ -24,7 +65,7 @@ This experimental reader does not lock, write, replay a WAL or recover files.
 See the [tagged CLI guide](https://github.com/RattleSQL/RattleSQL/blob/v0.1.0/docs/cli.md)
 for snapshot preparation, the SQL subset, JSON representation and errors.
 
-## Evidence for this tag
+### Evidence for v0.1.0
 
 * [Source at 9c7680b](https://github.com/RattleSQL/RattleSQL/tree/v0.1.0)
   and [GitHub's checked build](https://github.com/RattleSQL/RattleSQL/actions/runs/50558317758).
@@ -38,9 +79,8 @@ for snapshot preparation, the SQL subset, JSON representation and errors.
   covers every byte slice and starting offset under the stated model. SQL
   behavior and file I/O have differential tests, with no general equivalence proof.
 
-The main branch continues development. In particular, projection of overflow
-columns, compact visited-page tracking and direct index inspection postdate
-this release. Use the tagged source to reproduce these release checks.
+Use the v0.1.0 tag to reproduce these checks. Version 0.2.0 adds projection of
+overflow columns, compact visited-page tracking and direct index inspection.
 
 ## Which build does what?
 
@@ -67,8 +107,8 @@ uses the published executable, a checked build of main and fresh installations
 of the experimental Python wheel and npm package. The two adapters are unproved.
 The test uses the executable and [backup helper](../examples/snapshot.py)
 extracted from the [offline preview](../bindings/README.md#offline-preview).
-Run `make preview` to build it locally. This development archive is separate
-from the v0.1.0 download.
+Run `make preview` to build the current branch locally. For the v0.2.0 comparison,
+run `make compatibility` from the v0.2.0 tag.
 
 | Probe | v0.1.0 CLI | Main CLI | Python and Node |
 | --- | --- | --- | --- |

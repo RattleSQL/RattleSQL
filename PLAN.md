@@ -11,7 +11,7 @@ disposable files until locking, atomicity, durability and recovery have independ
 ## Now
 
 **M15 is active.** Prioritize SQL while M14 write APIs remain gated on transaction safety.
-The CLI, C library, Python and Node remain read-only. Keep the M8 ABI under test.
+[v0.2.0](docs/release.md) ships the read-only CLI and a separate experimental SDK. Keep the M8 ABI under test.
 The pathless [writer](writer/README.md) and [SQL recovery demo](docs/transactions.md#one-query-two-answers)
 share a parser. Only disposable tests can persist a transaction.
 
@@ -30,8 +30,7 @@ Keep proofs focused on arithmetic and storage invariants. No SQLite fallback in 
 
 The C API accepts paths and complete byte images. Column names arrive before scanning, even for empty results.
 - `make preview` tests the [offline bundle](bindings/README.md#offline-preview) in `.local/dist/`.
-  It includes the checked development CLI, SQLite backup helper and the demo snapshot. C, Python
-  and Node ship the same library. The published v0.1.0 archive is separate.
+  It includes the checked CLI, SQLite backup helper and the demo snapshot. C, Python and Node share one library.
   The extracted bundle passed five lookups on all ten CPython 3.10–3.14 and Node 22/24 pairs.
   The build checks ELF dependencies, glibc symbol versions, headers, sources and notices.
   [AlmaLinux 9.9](bindings/README.md#running-on-glibc-234) with glibc 2.34 passed all four clients.
@@ -192,17 +191,17 @@ languages and the acceptance details are working proposals.
     Arrows select a fragment or an SQL value. Up to 16 JSON paths share a scan. Run `make json-reads`.
     Recheck numeric arrow operands on SQLite 3.45 and 3.46. Keep pinned samples separate.
   - [Per-album numbering](docs/dialect.md#longest-tracks) matches SQLite in four Chinook queries.
-    [Window functions](docs/cli.md#running-totals-on-main) match 29/37 pinned window queries.
+    [Window functions](docs/cli.md#running-totals) match 29/37 pinned window queries.
     Up to 16 calls use independent orders or share a named or inline window. One row buffer serves every pass.
     Preserve SQLite's tie order when ORDER BY reuses an output. See tests/test_window.py and tools/windows.py.
     [A tie for fifth](https://rattlesql.dev/coverage.html#ties)
     compares RANK, DENSE_RANK and COUNT with two frames. Run `make windows` for 17,806 more cases.
     [Grouped windows](https://rattlesql.dev/coverage.html#albums) see the groups left by HAVING.
     Compare the preceding album with and without a CTE. Hidden aggregate inputs stay out of DISTINCT.
-    [Moving ROWS](docs/cli.md#moving-windows-on-main) support six aggregates and frame lookups.
+    [Moving ROWS](docs/cli.md#moving-windows) support six aggregates and frame lookups.
     Check cancellation in test_moving_numbers and tied keys in test_moving_extrema. Window joins remain unsupported.
     RANGE and GROUPS start at UNBOUNDED PRECEDING.
-    [Named CTE columns](docs/cli.md#reading-a-query-result-on-main) work over VALUES, scans, joins and grouped results.
+    [Named CTE columns](docs/cli.md#reading-a-query-result) work over VALUES, scans, joins and grouped results.
     Outer windows see only filtered inner outputs. The first 100 tracks take three data pages.
     ORDER BY can use a hidden window. DISTINCT keeps the first projected tuple in window order.
     PERCENT_RANK and CUME_DIST use peer boundaries. NTILE takes a positive integer literal.
@@ -219,10 +218,10 @@ languages and the acceptance details are working proposals.
   - Design a second indexed schema and multi-page index updates. Require byte-level recovery tests
     across splits, rollback, reuse and injected errors. Keep writes disposable until release review.
 
-- [ ] M17. A second read-only release candidate.
+- [ ] M17. Track compatibility and performance across read-only releases.
   - Compare the offline archive to v0.1.0 and current SQLite on the same databases. Report typed mismatches,
     refusals, peak memory and page visits for the catalogue and larger files. Repeat installation and upgrades.
-  - Keep the preview local until reviewed. Document the SDK surface that can remain stable across releases.
+  - v0.2.0 includes the SDK as a separate preview. No registry releases. Track API and ABI changes explicitly.
 
 ## How to iterate
 

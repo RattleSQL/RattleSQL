@@ -3,7 +3,8 @@
 The [Rattle library](../src/lib.rt) exposes typed rows. These experimental
 C, Python and [Node.js](node/README.md) adapters use it in process.
 The engine has no SQLite dependency.
-The adapters are available from source on Linux x86-64 with AVX2.
+[Download](https://github.com/RattleSQL/RattleSQL/releases/tag/v0.2.0) the SDK preview
+for Linux x86-64 with AVX2 and glibc 2.34+, or build it from source.
 
 ```sh
 make bindings-test
@@ -27,15 +28,15 @@ by default. Set `RATTLESQL_LIB` to an absolute path to use a different build.
 
 ## Offline preview
 
-Run `make preview` to bundle the checked development CLI, the SQLite
-backup helper and all three driver packages. You need
-the [toolchain](../CONTRIBUTING.md#development-loop), C11 and C++17 compilers,
-pkg-config, binutils, Python 3.10+ with venv and pip 22.3+, and Node 22+
-with npm. The build downloads pinned dependencies on first use.
+The v0.2.0 preview includes the checked CLI, a SQLite backup helper, a
+sample database and all three drivers. The APIs and ABI may change.
+Packages keep their own development versions. No registry is required.
 
 ```sh
-cd .local/dist
-name=rattlesql-preview-linux-x86_64
+url=https://github.com/RattleSQL/RattleSQL/releases/download/v0.2.0
+name=rattlesql-sdk-preview-linux-x86_64
+curl -fLO "$url/$name.tar.gz"
+curl -fLO "$url/$name.tar.gz.sha256"
 sha256sum -c "$name.tar.gz.sha256"
 tar -xzf "$name.tar.gz"
 cd "$name"
@@ -46,10 +47,15 @@ sha256sum --quiet -c SHA256SUMS
 The result is `[128,"Titan","Saturn"]`. The standalone executable needs
 Linux x86-64 with AVX2. Open the included [guide](../examples/preview.md)
 to try the same lookup in another language. The adapters need glibc 2.34+.
+To build from source, run `make preview`. The archive goes into `.local/dist/`.
+You need the [toolchain](../CONTRIBUTING.md#development-loop), C11 and C++17 compilers,
+pkg-config, binutils, Python 3.10+ with venv and pip 22.3+, and Node 22+
+with npm. The build downloads pinned dependencies on first use.
+
 The build compares the library
 bytes across the C kit, wheel and npm archive, runs each client on
-the extracted snapshot and checks the original files again. The same
-archive passed all five lookups on CPython 3.10–3.14 with Node 22.14 and
+the extracted snapshot and checks the original files again. The runtime
+matrix has covered all five lookups on CPython 3.10–3.14 with Node 22.14 and
 24.22. A package with stale library bytes fails assembly.
 
 The build compares both headers, the Python and Node sources and all

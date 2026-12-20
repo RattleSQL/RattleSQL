@@ -38,7 +38,7 @@ visits only the chosen subtree. A miss can finish without decoding a record.
 ## Moving counts
 
 The checked CLI returned **65,536 rows** and read **169 table pages** for each
-query. Widening the [frame](cli.md#moving-windows-on-main) from three rows to
+query. Widening the [frame](cli.md#moving-windows) from three rows to
 the whole table moved the median for SUM from 55.41 to 56.03 ms.
 
 Each cell shows the median in milliseconds with the full range in parentheses.
@@ -128,7 +128,7 @@ executable, SQLite 3.53.1, and 4,096-byte pages. The database occupied
 | Between 800000.5 and 800001.5 | 1 | 3 | 1 |
 | Find id 800001.5 | 0 | 0 | 0 |
 | Find missing id 800002 | 0 | 3 | 0 |
-| [Batch of 64 requests](cli.md#inline-rows-on-main) | 64 | 4 | 16 |
+| [Batch of 64 requests](cli.md#inline-rows) | 64 | 4 | 16 |
 | Four IDs through three aliases of events | 4 | 21 | 12 |
 | Last ten by id | 10 | 3 | 10 |
 | Between 888000 and 889999, descending | 1,000 | 28 | 1,000 |
@@ -185,7 +185,7 @@ These 1,082 rows are separate from the eight-size matrix.
 
 ## Skipping a 4 MiB BLOB
 
-This optimization is on main after v0.1.0. Run `make projection` on Linux
+This optimization shipped in v0.2.0. Run `make projection` on Linux
 with `strace`, or after `make proof` run
 `RATTLESQL_BIN=bazel-bin/rattlesql python3 tools/projection.py`. To collect
 the baseline, set that variable to an absolute v0.1.0 binary path and add
@@ -286,7 +286,7 @@ to the number of items. The [limit test](../tests/test_join.py) rejects a 65,537
 
 ### What consumes memory?
 
-The old reader kept a set entry per visited page. On main each touched
+The old reader kept a set entry per visited page. In v0.2.0 each touched
 group of 64 pages uses a map entry containing one bitmap word. The scan
 above uses 3,189 words for 204,076 consecutive pages, plus map overhead.
 Duplicate page checks still apply across group boundaries, including

@@ -13,7 +13,7 @@ both forms of CASE, COALESCE and IFNULL. It checks the type as well as the value
 [GLOB tests](../tests/test_sql.py) compare 900 generated patterns on 220 values against SQLite,
 including brackets, Unicode and zero bytes. The same suite checks 128 combinations of NOT, AND
 and OR on all 27 triples of true, false and NULL. These tests stay outside the 358 statements.
-The [subqueries](cli.md#reading-a-query-result-on-main) include counting distinct ages and
+The [subqueries](cli.md#reading-a-query-result) include counting distinct ages and
 applying `upper` to a label built by `concat` in a common table expression.
 
 ## Reproduce
@@ -89,7 +89,7 @@ two valid positions. SQLite must report the expected error. RattleSQL must exit
 with a diagnostic and no rows. Some inputs fail during parsing, so this check
 does not imply identical error messages or support for the surrounding syntax.
 
-[Album openers and closers](cli.md#album-openers-and-closers-on-main) take the same four
+[Album openers and closers](cli.md#album-openers-and-closers) take the same four
 page visits as the neighbor query. Finding the second longest track on each album
 takes all 3,503 tracks on 58 pages. In the checked build, the CLI and both drivers
 also agree with SQLite on a single-track album and the first four running results.
@@ -107,7 +107,7 @@ Four more calls compare rolling track durations, sums of grouped counts and the
 previous invoice per customer. On album 8, track 76 has no next song. For the
 two following rows, SQLite and all three clients return 0.0 for TOTAL and NULL for SUM.
 
-The [moving minimum and maximum](cli.md#moving-windows-on-main) take four page
+The [moving minimum and maximum](cli.md#moving-windows) take four page
 visits for ten frames of up to three songs each on album 1. The clients also compare upcoming
 composer credits, the size of neighboring albums and each customer’s invoice range.
 
@@ -149,7 +149,7 @@ plans return the same four track IDs and titles in the same order. These
 
 ### Comparing albums
 
-[Try](https://rattlesql.dev/coverage.html#albums) the album filter. [One query](cli.md#comparing-albums-on-main) compares each album with its predecessor.
+[Try](https://rattlesql.dev/coverage.html#albums) the album filter. [One query](cli.md#comparing-albums) compares each album with its predecessor.
 With a ten-track minimum, the direct query and the CTE both return five of the first
 eight albums. Each visits 58 data pages and decodes 3,503 rows. The current plan scans
 Track for this range. The [same test](../tools/catalogue.py) ranks album 141 first
@@ -163,7 +163,7 @@ decoded 3,503 tracks in 58 table page visits. Selecting the first track in every
 partition gave 347 rows. Filtering for album 1 before numbering took two index
 and two table page visits for ten tracks. These counts exclude the schema.
 
-Four more requests check [running totals](cli.md#running-totals-on-main), extrema
+Four more requests check [running totals](cli.md#running-totals), extrema
 and counts. All three pinned `row_number()` cases match, including tied rows in
 two partitions and a VALUES list without an explicit ordering key.
 
@@ -179,16 +179,16 @@ index and three table page visits. Ordering the same 23 tracks by ID gives
 Four [distribution queries](../tools/catalogue.py) check relative ranks, quartiles,
 the shortest tenth of each album and ordering by a hidden percentile. On album 24
 four tracks are longer than the two tied tracks. Both have a percent rank of
-4/22 and a cumulative distribution of 6/23. The [quartiles](cli.md#running-totals-on-main)
+4/22 and a cumulative distribution of 6/23. The [quartiles](cli.md#running-totals)
 use the same five page visits. Comparing all albums takes 58 table page visits.
 
-[Rank both songs](cli.md#running-totals-on-main) within their album and against
+[Rank both songs](cli.md#running-totals) within their album and against
 the entire catalogue in one SELECT. Both rank fifth on album 24 and 2,037th
 among 3,503 tracks. The checked CLI visits 58 track pages once across both
 rankings. Each sort rearranges positions in one buffer. The pinned Turso
 `window-multiple-functions` case uses six functions across four window definitions.
 
-A [CTE](cli.md#reading-a-query-result-on-main) can limit the input before ranking.
+A [CTE](cli.md#reading-a-query-result) can limit the input before ranking.
 Take the first 100 tracks by ID, keep tracks lasting at least five minutes, then
 rank them by duration. The checked CLI decoded 100 rows on three pages.
 “You Oughta Know (Alternate)” led at 491,885 ms. Ranking albums by track count
@@ -234,7 +234,7 @@ of a double. A left join can keep a row with no match. Removing a real
 match with WHERE must never create another row.
 
 The pair with two INTEGER PRIMARY KEY columns also gets eight
-[offset conditions](cli.md#joining-tables-on-main), adding 400 queries.
+[offset conditions](cli.md#joining-tables), adding 400 queries.
 Five self joins in the pinned Turso sample use this syntax to find adjacent IDs.
 
 The six extra ON forms per schema include inequalities and mixtures of AND, OR
@@ -258,7 +258,7 @@ If all three IDs are missing, the reader skips Album and Artist.
 drivers. The test checks each table’s root page against sqlite_schema, then checks page
 visits and records decoded separately. The demo replays the measurements on Chinook.
 
-[One query](cli.md#joining-tables-on-main) finds the album and artist for track 1.
+[One query](cli.md#joining-tables) finds the album and artist for track 1.
 It returns *For Those About To Rock (We Salute You)* by AC/DC. A second query starts
 with all 275 artists. Two LEFT joins keep the 71 artists with no tracks. Iron Maiden
 leads with 213 tracks, followed by U2 with 135.
@@ -349,7 +349,7 @@ inside a CTE. Five live in Brazil and 54 elsewhere. It visits three pages
 and decodes 59 records. Both queries run through Python and Node against
 SQLite on the same Chinook bytes in `make catalogue`.
 
-Use [COALESCE](cli.md#column-functions-on-main) to show “Uncredited”
+Use [COALESCE](cli.md#column-functions) to show “Uncredited”
 for the missing names. Looking up tracks 1, 63 and 64 keeps the first
 credit and fills the other two in three page visits. Two IFNULL checks
 supply “Individual” for three of the first five customers and “No album”
@@ -376,7 +376,7 @@ checks all eight pattern searches in the CLI, Python and Node.
 The most common length in Chinook is 13 characters, with 227 tracks.
 Four titles are just two characters long. “FX” and “RV” appear once each,
 and two tracks are called “Go”. Another query finds 2,526 tracks with a
-nonempty composer field. Each [length query](cli.md#column-functions-on-main)
+nonempty composer field. Each [length query](cli.md#column-functions)
 visits 58 data pages and decodes all 3,503 records in `make catalogue`.
 
 The [longest list](cli.md#functions-on-aggregate-results) of titles on one
@@ -388,7 +388,7 @@ tracks and visits just four data pages using the album index.
 
 The 412 invoices add up to 2,328.60. Adding the 2,240 line prices gives
 the same result on this snapshot. The invoice query visits ten data pages,
-the line query fourteen. [Ranking customers](cli.md#grouping-and-totals-on-main)
+the line query fourteen. [Ranking customers](cli.md#grouping-and-totals)
 puts customer 6 first with 49.62. An empty range takes two page visits and
 returns NULL for both sum and average, 0.0 for total.
 
@@ -402,7 +402,7 @@ A [separate test](../tests/test_group.py) adds 10¹⁶, 1 and −10¹⁶ in orde
 A running binary64 sum loses the 1. The [correction](../third_party/turso/README.md)
 keeps it, matching SQLite. The same test file checks 4,096 mixed inputs in 64 groups.
 
-The [top five](cli.md#reading-a-query-result-on-main) customers spent
+The [top five](cli.md#reading-a-query-result) customers spent
 235.10 in all. Computing their total takes the same ten page visits
 as ranking them. Skipping the ten newest invoice IDs and adding the next
 ten gives 49.50 in three visits with 20 records decoded. The first page
@@ -411,7 +411,7 @@ A fourth request formats a count of five tracks after decoding just five.
 
 ### Arithmetic on totals
 
-The [genre query](cli.md#grouping-and-totals-on-main) subtracts tracks with a composer
+The [genre query](cli.md#grouping-and-totals) subtracts tracks with a composer
 from all tracks. Genre 7 has 309 missing credits. On the same file, grouping by album
 and dividing total milliseconds by 60,000 gives 1,177 whole minutes for album 229.
 Each query visits 58 data pages and decodes all 3,503 track records. An indexed lookup
@@ -439,7 +439,7 @@ Album 1's ten tracks total 2,400,415 milliseconds. Integer division gives
 240,041, while `round(avg(Milliseconds))` returns 240,042.0. Album 999 has
 no tracks. Its total is 0.0 and its average is NULL. The index lookup
 visits two pages and decodes zero records. Across the full table the
-[query with two conditions](cli.md#grouping-and-totals-on-main) finds
+[query with two conditions](cli.md#grouping-and-totals) finds
 album 253 first, with 24 tracks averaging 2,925,574 milliseconds after rounding.
 
 Two more requests use output names in filters and grouping. The first counts
@@ -473,7 +473,7 @@ and ten table records. The forced scan still visits 58 pages and decodes
 
 ### Tracks without sales
 
-**1,519 of 3,503 tracks** have no invoice line in Chinook. The [NOT EXISTS query](cli.md#testing-for-a-related-row-on-main)
+**1,519 of 3,503 tracks** have no invoice line in Chinook. The [NOT EXISTS query](cli.md#testing-for-a-related-row)
 can answer that question from two indexes. One supplies sold track IDs.
 The other stores a track ID beside each album ID, including tracks with no album.
 
@@ -511,7 +511,7 @@ These requests are separate from the original 16. Page counts exclude the schema
 
 | Request | Rows | Data page visits | Records decoded |
 | --- | ---: | ---: | ---: |
-| Five [large albums](cli.md#reading-a-query-result-on-main) after the first | 5 | 58 | 3,503 |
+| Five [large albums](cli.md#reading-a-query-result) after the first | 5 | 58 | 3,503 |
 | First four titles starting with B among the first 100 tracks | 4 | 2 | 31 |
 | Four tracks after skipping ten inside and three outside | 4 | 2 | 17 |
 | Four longest B tracks among the first 100 | 4 | 3 | 100 |
@@ -538,7 +538,7 @@ in second place. Grouping still needs the entire input.
 The grid shows the first 100 tracks in ID order. Each setting replays a
 [measured query](../site/limits.json) with the schema visits excluded.
 
-The [two-step search](cli.md#reading-a-query-result-on-main) returns IDs 2,
+The [two-step search](cli.md#reading-a-query-result) returns IDs 2,
 12, 18 and 31 after decoding 31 tracks on two data pages. Sorting the same
 titles alphabetically reads all 100 tracks on three pages. “Bleed the Freak”
 at ID 54 takes the place of “Breaking the Rules”.
@@ -551,7 +551,7 @@ the displayed IDs describe this scan plan. SQLite can choose another order.
 
 ### A batch of track IDs
 
-Request tracks 54, 2, 54 and 9999 with a [VALUES list](cli.md#inline-rows-on-main).
+Request tracks 54, 2, 54 and 9999 with a [VALUES list](cli.md#inline-rows).
 The first three answers are “Bleed The Freak”, “Balls to the Wall” and
 “Bleed The Freak”. The last title is NULL. The caller can tell a missing
 track from a repeated request.
@@ -580,7 +580,7 @@ also cover a column named `"null"`, aggregate inputs and two physical table layo
 
 ### CASE filters
 
-Chinook has 701 tracks with [a composer credit](cli.md#case-in-filters-on-main)
+Chinook has 701 tracks with [a composer credit](cli.md#case-in-filters)
 and a duration of at least five minutes. A second query counts 1,427 Rock
 or Jazz tracks. Each reads all 3,503 records on 58 data pages. Selecting
 the first four missing credits stops after 66 records on three pages.
@@ -592,7 +592,7 @@ of two table layouts. It checks all 330 results against SQLite.
 
 ### JSON track lists
 
-Chinook album 1 has ten tracks. Its [ordered ID array](cli.md#json-aggregates-on-main)
+Chinook album 1 has ten tracks. Its [ordered ID array](cli.md#json-aggregates)
 is `[1,6,7,8,9,10,11,12,13,14]`. The AlbumId index contains those IDs.
 Returning titles takes two more page visits.
 
@@ -634,7 +634,7 @@ Binary JSON remains unsupported.
 
 ### Joining the largest albums
 
-In Chinook the [three largest albums](cli.md#joining-tables-on-main) are *Greatest Hits*
+In Chinook the [three largest albums](cli.md#joining-tables) are *Greatest Hits*
 with 57 tracks, *Minha Historia* with 34 and *Unplugged* with 30. A LEFT JOIN
 on that same result finds 344 other albums. Each query visits 62 data pages
 and decodes 3,850 records across Album and Track.

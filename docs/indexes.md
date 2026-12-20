@@ -1,6 +1,6 @@
 # Secondary index reads
 
-On main, RattleSQL can answer some SELECTs entirely from a secondary
+RattleSQL v0.2.0 can answer some SELECTs entirely from a secondary
 index. The indexed value and the rowid are stored together, so
 the reader does not have to fetch each matching table row. The v0.1.0
 binary predates this feature.
@@ -255,7 +255,7 @@ exercise other index layouts without enabling them in the SQL planner.
 
 ## WITHOUT ROWID is a different layout
 
-A WITHOUT ROWID table is itself an index B-tree. On main, `--index table_name`
+A WITHOUT ROWID table is itself an index B-tree. The command `--index table_name`
 shows its physical record. For SQL the reader places primary-key fields first
 internally, then the remaining fields in declaration order. It maps projections,
 filter positions and REAL affinity through that layout. For a table declared

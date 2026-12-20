@@ -5,41 +5,37 @@
 Our goal is an embedded database that reads, writes and recovers SQLite files,
 with machine-checked storage guarantees and drivers for popular languages.
 
-The first release is a read-only CLI. It walks SQLite’s B-trees and runs
-a subset of `SELECT` without calling SQLite. In [tests](docs/corpus.md) on
-13 tables and 102,197 rows, RattleSQL matched SQLite on seven query patterns per table.
+**v0.2.0 reads SQLite snapshots.** It walks the B-trees itself and runs a subset of
+`SELECT` without calling SQLite. Join tables, group rows and calculate running totals
+from the CLI or the experimental SDK.
 
-On `main`, the CLI, Python and Node.js match SQLite on all 36
-[queries](https://rattlesql.dev/coverage.html) across a music catalogue,
-an issue tracker and an airport directory.
+The CLI, Python and Node.js matched SQLite on all 36 [queries](https://rattlesql.dev/coverage.html)
+across a music catalogue, an issue tracker and an airport directory.
 
 ## Try it
 
-[Download](https://github.com/RattleSQL/RattleSQL/releases/tag/v0.1.0) v0.1.0 for Linux x86-64 with AVX2.
-Use a trusted, closed UTF-8 [snapshot](docs/cli.md#make-a-snapshot) in rollback journal mode.
-Open it by its original name. A link can hide the journal from v0.1.0.
-The released CLI doesn’t lock files, read a WAL or recover a database.
+[Download](https://github.com/RattleSQL/RattleSQL/releases/tag/v0.2.0) for Linux x86-64 with AVX2.
+Choose the standalone CLI or the [SDK preview](bindings/README.md#offline-preview).
+The preview includes the CLI, a sample database and examples for C, Python and Node.js.
 
-To build the demo on Linux, check the [prerequisites](CONTRIBUTING.md#development-loop) and run
+Download the preview and its checksum into the same directory, then run
 
 ```sh
-git clone https://github.com/RattleSQL/RattleSQL.git
-cd RattleSQL
-make demo
+name=rattlesql-sdk-preview-linux-x86_64
+sha256sum -c "$name.tar.gz.sha256"
+tar -xzf "$name.tar.gz"
+cd "$name"
+./rattlesql moons.db 'SELECT * FROM moons WHERE id = 128'
+# [128,"Titan","Saturn"]
 ```
 
-SQLite creates a temporary database and closes it. RattleSQL opens the
-file and prints one JSON array per row.
-
-```console
-$ rattlesql observatory.db 'SELECT * FROM moons WHERE id = 128'
-[128,"Titan","Saturn"]
-```
+Use a trusted, closed UTF-8 [snapshot](docs/cli.md#make-a-snapshot) in rollback journal mode.
+The reader doesn’t lock files, replay a WAL or recover a database.
 
 [Try](https://rattlesql.dev/#demo) the raw scan in your browser. Why is Titan’s ID
 `null` in the stored record?
 
-A separate [writer](writer/README.md#create-a-table-and-insert-rows) on `main`
+A separate experimental [writer](writer/README.md#create-a-table-and-insert-rows)
 builds a new SQLite file from a script. Insert, update and delete rows
 by primary key. The [indexed example](writer/README.md#create-a-unique-index)
 shows when a duplicate makes the script fail. The writer takes no filename.
@@ -108,8 +104,8 @@ Both queries read [four data pages](docs/dialect.md#counting-long-songs).
 
 Query files or in-memory snapshots from [C and C++](bindings/README.md#c-and-c-kit),
 [Python](bindings/README.md#python-cursors) or [Node.js](bindings/node/README.md).
-Run `make preview` to try the development CLI and all three experimental
-drivers on the [same file](bindings/README.md#offline-preview).
+The [examples](examples/preview.md) run offline on Linux with AVX2 and glibc 2.34+.
+Driver APIs and binary compatibility may change.
 
 In Chinook, 11 of 275 artists have a self-titled album.
 [Try](https://rattlesql.dev/coverage.html#self-titled) moving one condition from

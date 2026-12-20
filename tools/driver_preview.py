@@ -14,12 +14,12 @@ from zipfile import ZipFile
 
 from c_kit import STEM as KIT
 from moons import create
-from package import BINARY, ROOT, cli_files, inspect_library, license_files, shared_library, write_archive
+from package import BINARY, ROOT, cli_files, cli_reference, inspect_library, license_files, shared_library, write_archive
 from python_wheel import DIST as METADATA, STEM as WHEEL, TAG
 
 DIST = ROOT / ".local/dist"
 EXAMPLES = ROOT / "examples"
-STEM = "rattlesql-preview-linux-x86_64"
+STEM = "rattlesql-sdk-preview-linux-x86_64"
 
 
 def staged():
@@ -66,7 +66,10 @@ def assemble(archive):
     create(path)
     guide = (EXAMPLES / "preview.md").read_text().replace("](../bindings/C.md)", "](c/README.md)")
     guide = guide.replace("](../docs/cli.md)", "](cli.md)").replace("](snapshot.py)", "](examples/snapshot.py)")
-    cli = cli_files("main")
+    reference = cli_reference()
+    guide = guide.replace("/blob/main/", f"/blob/{reference}/")
+    kit["README.md"] = kit["README.md"].replace(b"/blob/main/", f"/blob/{reference}/".encode())
+    cli = cli_files(reference)
     cli["cli.md"] = cli.pop("README.md")
     files = {**cli, "README.md": guide.encode(), "LICENSE": (ROOT / "LICENSE").read_bytes(),
              "moons.db": path.read_bytes(), "package.json": b'{"private":true}\n',

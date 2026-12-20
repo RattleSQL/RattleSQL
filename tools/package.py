@@ -82,17 +82,24 @@ def cli_files(reference):
     source = f"https://github.com/RattleSQL/RattleSQL/blob/{reference}"
     guide = (ROOT / "docs/cli.md").read_text().replace("](../examples/snapshot.py)", "](examples/snapshot.py)")
     guide = guide.replace("](../", f"]({source}/")
-    for document in ("indexes.md", "varint.md"):
+    for document in ("indexes.md", "varint.md", "measurements.md", "dialect.md"):
         guide = guide.replace(f"]({document}", f"]({source}/docs/{document}")
     return {"rattlesql": BINARY.read_bytes(), "README.md": guide.encode(),
             "examples/snapshot.py": (ROOT / "examples/snapshot.py").read_bytes()}
 
 
-def package():
+def cli_reference():
     version = subprocess.check_output([BINARY, "--version"], text=True).strip()
-    if not re.fullmatch(r"RattleSQL [0-9]+\.[0-9]+\.[0-9]+", version):
-        raise ValueError(f"expected a release version, got {version!r}")
-    tag = "v" + version.split()[1]
+    match = re.fullmatch(r"RattleSQL ([0-9]+\.[0-9]+\.[0-9]+)(-dev)?", version)
+    if not match:
+        raise ValueError(f"unexpected CLI version: {version!r}")
+    return "main" if match[2] else "v" + match[1]
+
+
+def package():
+    tag = cli_reference()
+    if tag == "main":
+        raise ValueError("packaging requires a release version")
     stem = f"rattlesql-{tag}-linux-x86_64"
     dist = ROOT / ".local" / "dist"
     dist.mkdir(parents=True, exist_ok=True)

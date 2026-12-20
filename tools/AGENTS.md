@@ -108,6 +108,8 @@
 - `turso.py` verifies pinned excerpts without running upstream code. Keep that network check optional.
 - `package.py` takes the checked executable and the pinned runtime's notices. Follow
   [release staging](../CONTRIBUTING.md) and test the extracted files before publishing.
+  Keep cli_reference shared with the SDK preview. Release guides link to tagged docs. Check local
+  links from the extracted directory and verify that the two archives contain the same executable.
 - `c_kit.py` uses the same deterministic archive writer as the CLI. Check the relocated example
   with `make bindings-kit`. Use `inspect_library` on both native libraries. Keep dependency names,
   loader paths and the maximum required glibc symbol version aligned with the supported Linux builds.

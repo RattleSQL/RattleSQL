@@ -41,7 +41,7 @@ stops at the first row. Empty results must finish without a callback.
 
 ### Index inspection on main
 
-Both v0.1.0 and main support `--tables`. Only main supports `--index`.
+Both v0.1.0 and v0.2.0 support `--tables`. Version 0.2.0 adds `--index`.
 Use [the release comparison](release.md#compatibility-with-main) to run both
 CLIs and the two installed drivers on the same snapshots. On the same
 inputs the checked reader matched all 41,960 entries across Chinook's 12

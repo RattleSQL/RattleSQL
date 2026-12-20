@@ -175,4 +175,13 @@ The manual [Stage release workflow](.github/workflows/stage.yml) can also
 build and attach the two files to an empty draft. Create the draft with
 `--target` set to the full 64-character commit on main. Dispatch from main
 with that revision and version tag. It leaves the release unpublished.
+
+For an SDK preview run `make preview compatibility` from the same revision.
+Keep `rattlesql-sdk-preview-linux-x86_64.tar.gz` and its checksum together.
+Verify the CLI bytes against the standalone archive before attaching both
+preview files to the draft. Check all four downloads again after publication.
+Run `PYTHONPATH=examples python3 tools/check_release.py` on the release
+checkout to check staging, then pass the download directory as its argument
+to compare all four files and retest the extracted clients. Keep the package
+versions independent of the CLI tag.
 Compare the asset digests and inspect the staged archive before publishing.
