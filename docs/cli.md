@@ -276,7 +276,7 @@ FROM Track WHERE AlbumId = 24 ORDER BY TrackId LIMIT 4;
 For running aggregates, start the frame at UNBOUNDED PRECEDING. The end
 defaults to CURRENT ROW. ROWS advances one row at a time. RANGE and GROUPS
 include all ties. Extend the frame to UNBOUNDED FOLLOWING for a partition
-total. COUNT, SUM, AVG and TOTAL also accept [moving windows](#moving-windows-on-main).
+total. All six aggregates also accept [moving windows](#moving-windows-on-main).
 Ranking functions ignore the frame.
 
 Define a window after HAVING and before ORDER BY. Reuse its name with OVER or write
@@ -397,7 +397,11 @@ ORDER BY TrackId;
 The first result is 343,719 ms. Track 6 brings the time to 549,381 ms and the
 mean to 274,690.5 ms. Track 1 drops out when the fourth song starts.
 
-Use bounded ROWS with COUNT, SUM, AVG, TOTAL, FIRST_VALUE, LAST_VALUE or NTH_VALUE.
+Replace SUM and AVG with MIN and MAX to see the shortest and longest songs.
+At track 8, track 1 has left the frame. The longest duration falls from 343,719 ms
+to 233,926 ms. [Measurements](measurements.md#moving-counts) cover wider frames.
+
+Bounded ROWS also works with FIRST_VALUE, LAST_VALUE and NTH_VALUE.
 Offsets can be nonnegative integer literals or integer parameters.
 `ROWS 2 PRECEDING` includes the current row and up to two earlier rows.
 For only the two earlier rows, use `ROWS BETWEEN 2 PRECEDING AND 1 PRECEDING`.
@@ -406,6 +410,10 @@ Numeric aggregates skip NULLs. A frame never crosses into another partition.
 Once a REAL enters the accumulator, SUM stays REAL for later nonempty results
 in that partition. This can include a value before the first FOLLOWING frame.
 The [numeric bounds](#grouping-and-totals-on-main) apply when a value leaves as well as when it enters.
+
+MIN and MAX skip NULLs and require BINARY collation. When INTEGER 1 and REAL 1.0
+tie, a moving start keeps the newest equal value. With UNBOUNDED PRECEDING,
+the first one wins. Use a unique ordering key to make the choice reproducible.
 
 ### Constant expressions on main
 

@@ -3,6 +3,7 @@
 use crate::record::{Value, Row, position};
 use crate::{Cell, Check};
 use std::cmp::Ordering;
+use std::collections::VecDeque;
 
 #[derive(Clone, Copy, PartialEq)]
 pub struct Direction {
@@ -145,11 +146,35 @@ struct Moving {
     lo: usize,
     hi: usize,
     running: crate::group::Running,
+    candidates: VecDeque<usize>,
 }
 
 impl Moving {
     fn new(first: usize) -> Moving {
-        Moving { lo: first, hi: first, running: crate::group::Running::new() }
+        Moving { lo: first, hi: first, running: crate::group::Running::new(), candidates: VecDeque::new() }
+    }
+
+    // Keep only positions that can still win. Later values survive longer,
+    // so they displace worse or equal ones at the back. Expiration happens
+    // at the front. Each position enters at most once and leaves at most once.
+    fn extreme(&mut self, rows: &[Row], ids: &[usize], slot: usize, real: bool,
+               minimum: bool, lo: usize, hi: usize) -> Option<usize> {
+        while let Some(&p) = self.candidates.front() {
+            if p >= lo { break; }
+            self.candidates.pop_front();
+        }
+        for p in self.hi.max(lo)..hi {
+            let value = &rows[ids[p]].fields[slot];
+            if matches!(value, Value::Null) { continue; }
+            while let Some(&last) = self.candidates.back() {
+                let side = compare(value, &rows[ids[last]].fields[slot], real);
+                if (minimum && side > 0) || (!minimum && side < 0) { break; }
+                self.candidates.pop_back();
+            }
+            self.candidates.push_back(p);
+        }
+        self.hi = hi;
+        self.candidates.front().map(|&p| ids[p])
     }
 
     fn advance(&mut self, rows: &[Row], ids: &[usize], real: &[bool], kind: &crate::group::Kind,
@@ -306,8 +331,18 @@ impl Buffer {
                     let value = match function {
                         WindowFunction::Aggregate(kind, k) if matches!(frame, Frame::Sliding(_, _)) => {
                             let (lo, hi) = frame.span(j, first, limit, end);
-                            if matches!(kind, crate::group::Kind::All) { Value::Integer((hi - lo) as i64) }
-                            else {
+                            use crate::group::Kind;
+                            if matches!(kind, Kind::All) { Value::Integer((hi - lo) as i64) }
+                            else if matches!(kind, Kind::Min | Kind::Max) &&
+                                !matches!(frame, Frame::Sliding(RowBound::Unbounded, _)) {
+                                // A moving start favors the newest tie. An unbounded
+                                // start uses Running and keeps the first representation.
+                                let min = matches!(kind, Kind::Min);
+                                match state.extreme(&self.rows, ids, *k, real[*k], min, lo, hi) {
+                                    Some(p) => crate::group::copy_value(&self.rows[p].fields[*k], real[*k], &mut room)?,
+                                    None => Value::Null,
+                                }
+                            } else {
                                 state.advance(&self.rows, ids, real, kind, *k, *frame, lo, hi)?;
                                 state.running.value(kind, &self.rows, *k, real, &mut room)?
                             }

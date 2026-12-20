@@ -107,14 +107,18 @@ Four more calls compare rolling track durations, sums of grouped counts and the
 previous invoice per customer. On album 8, track 76 has no next song. For the
 two following rows, SQLite and all three clients return 0.0 for TOTAL and NULL for SUM.
 
+The [moving minimum and maximum](cli.md#moving-windows-on-main) take four page
+visits for ten frames of up to three songs each on album 1. The clients also compare upcoming
+composer credits, the size of neighboring albums and each customer’s invoice range.
+
 ### ROWS frames
 
 [Results](https://rattlesql.dev/coverage.html#frames) cover all 46 valid queries in Turso’s pinned
-[rows_frame.sqltest](../third_party/turso/README.md). The checked CLI matched **31 of 46**
-and refused 15 before returning any rows on SQLite 3.45.1, 3.46.1 and 3.53.1.
+[rows_frame.sqltest](../third_party/turso/README.md). The checked CLI matched **32 of 46**
+and refused 14 before returning any rows on SQLite 3.45.1, 3.46.1 and 3.53.1.
 The suite includes leading and trailing sums, averages with NULLs and partition resets.
-Seven refusals use `printf` around a window result. Other gaps include FILTER,
-moving MIN and offsets that SQLite accepts only because the table is empty.
+Seven refusals use `printf` around a window result. Two use FILTER and five
+use unsupported frame offsets, including three queries over an empty table.
 
 Run `RATTLESQL_BIN=bazel-bin/rattlesql make dialect-frames` after `make proof`.
 It uses the same per-query snapshots and exact ordering as the navigation sample.
@@ -174,7 +178,7 @@ Sort tracks by total album duration without returning that total, or use
 to show one total per album. Both read 3,503 tracks on 58 pages. Album 229
 leads with 70,665,582 ms. Its first track is “A Tale of Two Cities”.
 
-`make windows` generates [16,768 queries](../tools/windows.py) on a separate snapshot.
+`make windows` generates [17,356 queries](../tools/windows.py) on a separate snapshot.
 The fixture mixes INTEGER 1, REAL 1.0, TEXT '1' and a single byte 0x31. The first two
 share a partition, the other two each have their own. In 4,608 cases the same sort keys
 reappear with different frames. These check SQLite's exact traversal on two unindexed
@@ -182,6 +186,9 @@ tables. SQL allows ties to come out differently on another plan.
 Another 1,152 queries run windows over groups. With MIN or MAX, even the type of a
 group key can depend on the row that supplies the result. A [regression test](../tests/test_group.py)
 groups INTEGER 1 with REAL 1.0 and checks the type returned for the winning row.
+In 1,152 moving-frame queries the tests also compare extrema over NULLs, text,
+BLOBs and numbers. Another 588 try every legal pair of ROWS bound categories with
+integers around 2⁵³ and the signed 64-bit limits.
 For rolling sums, 1,280 cases mix INTEGER, REAL and NULL values, vary both
 frame edges and check the complete result after sorting.
 Run `make verify` to repeat the comparison with the checked build.

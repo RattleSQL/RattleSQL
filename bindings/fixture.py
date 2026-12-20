@@ -835,6 +835,31 @@ def parameter_cases(path):
             ("WITH q(i,v) AS (SELECT id,amount FROM prices WHERE k<? ORDER BY id LIMIT ?) "
              "SELECT i,avg(v) OVER (ORDER BY i ROWS ? PRECEDING) FROM q ORDER BY i", [4, 5, 2]),
         ])
+        cases.extend([
+            ("SELECT max(n) OVER w FROM sample WHERE id=? WINDOW w AS (ORDER BY n ROWS CURRENT ROW)", [0]),
+            ("SELECT min(n) OVER w,max(n) OVER v FROM sample WHERE id=? WINDOW w AS (ORDER BY id),"
+             "v AS (ORDER BY n ROWS CURRENT ROW)", [0]),
+            ("SELECT id,min(raw) OVER w AS lo,max(raw) OVER w AS hi FROM sample "
+             "WINDOW w AS (ORDER BY id ROWS ? PRECEDING) ORDER BY lo,hi,id", [3]),
+            ("SELECT id,min(b) OVER w,max(b) OVER w FROM sample WHERE id<? "
+             "WINDOW w AS (ORDER BY id ROWS BETWEEN ? FOLLOWING AND ? FOLLOWING) ORDER BY id", [10, 1, 3]),
+            ("SELECT id,min(s) OVER w,max(s) OVER w FROM sample WHERE n<? "
+             "WINDOW w AS (ORDER BY id ROWS BETWEEN ? PRECEDING AND ? PRECEDING) ORDER BY id", [16, 1, 2]),
+            ("SELECT id,max(r) OVER w,min(r) OVER w FROM prices WHERE k<? "
+             "WINDOW w AS (PARTITION BY k ORDER BY id ROWS BETWEEN ? PRECEDING AND ? FOLLOWING) ORDER BY id",
+             [4, 1, 1]),
+            ("SELECT id FROM sample WHERE n>=? ORDER BY min(raw) OVER (ORDER BY id ROWS ? PRECEDING),id "
+             "LIMIT ? OFFSET ?", [2, 3, 6, 1]),
+            ("SELECT k,min(count(*)) OVER w,max(count(*)) OVER w FROM prices GROUP BY k HAVING count(*)>=? "
+             "WINDOW w AS (ORDER BY k ROWS ? PRECEDING) ORDER BY k", [1, 1]),
+            ("WITH q(a,b) AS (SELECT id,raw FROM sample WHERE id>=? ORDER BY id LIMIT ?) "
+             "SELECT a,max(b) OVER (ORDER BY a ROWS BETWEEN CURRENT ROW AND ? FOLLOWING) FROM q ORDER BY a",
+             [1, 15, 3]),
+            ("SELECT i,min(v) OVER w,max(v) OVER w FROM totals WHERE i>=? "
+             "WINDOW w AS (ORDER BY i ROWS BETWEEN ? PRECEDING AND ? FOLLOWING) ORDER BY i", [1, 1, 2]),
+            ("SELECT DISTINCT max(s) OVER w AS last FROM sample WHERE n>=? "
+             "WINDOW w AS (ORDER BY id ROWS ? PRECEDING) ORDER BY last", [0, 2]),
+        ])
         results = []
         for sql, params in cases:
             cursor = db.execute(sql, params)
@@ -901,7 +926,7 @@ REJECTED = [
     ("SELECT id,sum(n) OVER (),max(n) OVER (ORDER BY insensitive) FROM sample WHERE id=?", [0]),
     ("SELECT id,rank() OVER (ORDER BY id) FROM sample WHERE id=? ORDER BY count(*) OVER missing", [0]),
     ("SELECT min(n) OVER w,max(n) OVER v FROM sample WHERE id=? WINDOW w AS (ORDER BY id),"
-     "v AS (ORDER BY n ROWS CURRENT ROW)", [0]),
+     "v AS (ORDER BY n ROWS -1 PRECEDING)", [0]),
     ("SELECT ntile(?) OVER (ORDER BY id) FROM sample", [4]),
     ("SELECT ntile(0) OVER (ORDER BY id) FROM sample WHERE id=?", [1]),
     ("SELECT ntile(9223372036854775808) OVER (ORDER BY id) FROM sample WHERE id=?", [1]),
@@ -928,7 +953,8 @@ REJECTED = [
     ("SELECT rank() OVER w FROM sample WHERE id=? WINDOW z AS (ORDER BY n)", [0]),
     ('SELECT rank() OVER w FROM sample WHERE id=? WINDOW "w" AS (ORDER BY id)', [0]),
     ("SELECT rank() OVER w FROM sample WHERE id=? WINDOW w AS (ORDER BY insensitive)", [0]),
-    ("SELECT max(n) OVER w FROM sample WHERE id=? WINDOW w AS (ORDER BY n ROWS CURRENT ROW)", [0]),
+    ("SELECT max(insensitive) OVER w FROM sample WHERE id=? WINDOW w AS (ORDER BY n ROWS CURRENT ROW)", [0]),
+    ("SELECT min(trimmed) OVER (ORDER BY n ROWS ? PRECEDING) FROM sample", [2]),
     ("SELECT id AS k,rank() OVER w FROM sample WHERE id=? WINDOW w AS (ORDER BY k)", [0]),
     ("SELECT sum(n) OVER (ORDER BY n ROWS BETWEEN ? PRECEDING AND CURRENT ROW) FROM sample", [-1]),
     ("SELECT count(DISTINCT raw) OVER () FROM sample WHERE id=?", [0]),

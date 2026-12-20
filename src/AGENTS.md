@@ -42,6 +42,10 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   to avoid transient overflow. With two FOLLOWING bounds advance through the initial gap in frame
   order. Keep REAL promotion even across an empty frame. Reset at partition boundaries only.
   Compare signed extremes in test_inverse_integer_limits and rerun `make window-scale`.
+  For sliding MIN/MAX keep candidate positions in window order. A later equal value replaces
+  the previous one only when the start is bounded. Keep the first tie with UNBOUNDED PRECEDING.
+  Check both storage classes, NULLs and copied payload limits in test_moving_extrema and
+  test_moving_extreme_payload. Never copy a value just to retain a candidate.
   Use partition-relative peer offsets for PERCENT_RANK and CUME_DIST. NTILE can split ties.
   Derive buckets from positions. Never allocate based on a query's bucket count.
   LAG and LEAD read offsets and defaults from the current row. Bind hidden arguments in

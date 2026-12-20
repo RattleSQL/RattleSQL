@@ -21,6 +21,10 @@ The upstream revision is [e716c4d73a63](https://github.com/tursodatabase/turso/t
   [ROWS cases](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/window/rows_frame.sqltest)
   inspired the trailing, empty and cross-partition checks in [test_window.py](../../tests/test_window.py).
   [The ROWS sample](../../docs/dialect.md#rows-frames) also runs the pinned statements unchanged.
+  Turso’s [moving MIN/MAX index](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/translate/window.rs#L736)
+  orders values by insertion sequence on ties. [Its lookup](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/translate/window.rs#L2404)
+  picks the last matching entry. RattleSQL uses a deque of positions in the sorted partition.
+  A newer equal value outlives an older one, so the older position can be discarded immediately.
   [The comparison](../../docs/dialect.md#window-navigation) fetches the pinned
   [window tests](https://github.com/tursodatabase/turso/tree/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/window)
   for lag_lead, first_last_value and nth_value. Only the SQL and setup are inputs. SQLite supplies results.

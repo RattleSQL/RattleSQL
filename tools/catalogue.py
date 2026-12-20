@@ -516,6 +516,21 @@ GROUP_WINDOWS = [
      "FROM Track GROUP BY AlbumId ORDER BY AlbumId DESC LIMIT ?", [3], (3, 58, 3503)),
 ]
 
+EXTREMA = [
+    ("shortest and longest", "SELECT TrackId,min(Milliseconds) OVER w AS shortest,max(Milliseconds) OVER w "
+     "AS longest FROM Track WHERE AlbumId=? WINDOW w AS (ORDER BY TrackId ROWS ? PRECEDING) ORDER BY TrackId",
+     [1, 2], (10, 4, 20)),
+    ("next composers", "SELECT TrackId,min(Composer) OVER w AS first,max(Composer) OVER w AS last "
+     "FROM Track WHERE AlbumId=? WINDOW w AS (ORDER BY TrackId ROWS BETWEEN ? FOLLOWING AND ? FOLLOWING) "
+     "ORDER BY TrackId DESC LIMIT ?", [8, 1, 3, 5], (5, 4, 28)),
+    ("album range", "SELECT AlbumId,count(*) AS songs,min(count(*)) OVER w AS fewest,max(count(*)) OVER w "
+     "AS most FROM Track WHERE AlbumId BETWEEN ? AND ? GROUP BY AlbumId "
+     "WINDOW w AS (ORDER BY AlbumId ROWS ? PRECEDING) ORDER BY AlbumId", [1, 8, 2], (8, 58, 3503)),
+    ("invoice range", "SELECT CustomerId,InvoiceId,min(Total) OVER w AS low,max(Total) OVER w AS high "
+     "FROM Invoice WINDOW w AS (PARTITION BY CustomerId ORDER BY InvoiceId ROWS BETWEEN ? PRECEDING "
+     "AND ? FOLLOWING) ORDER BY CustomerId,InvoiceId LIMIT ?", [2, 1, 10], (10, 10, 412)),
+]
+
 DURATIONS = [
     ("last three", "SELECT TrackId,sum(Milliseconds) OVER w AS elapsed,avg(Milliseconds) OVER w AS mean "
      "FROM Track WHERE AlbumId=? WINDOW w AS (ORDER BY TrackId ROWS ? PRECEDING) ORDER BY TrackId",
@@ -822,7 +837,8 @@ def run(app, env):
                                ("frames", FRAME_WINDOWS), ("distributions", DISTRIBUTIONS),
                                ("multiple windows", MULTIPLE_WINDOWS), ("neighbors", NEIGHBORS),
                                ("frame values", FRAME_VALUES), ("moving", MOVING),
-                               ("grouped windows", GROUP_WINDOWS), ("rolling", DURATIONS)):
+                               ("grouped windows", GROUP_WINDOWS), ("rolling", DURATIONS),
+                               ("moving extrema", EXTREMA)):
             for name, sql, params, expected in queries:
                 answer, cost = measure(app, env, node, db, path, image, sql, params)
                 if not answer or (cost["rows"], cost["pages"], cost["decoded"]) != expected:

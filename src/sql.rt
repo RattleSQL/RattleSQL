@@ -1416,14 +1416,6 @@ fn bind_windows(definitions: &[(String, WindowKeys)], inputs: &mut WindowInputs<
         for part in &spec.partition { keys.push((inputs.slot(&part.field, &part.kind, true)?, ASC)); }
         let partition = keys.len();
         for (key, dir) in &spec.order { keys.push((inputs.slot(&key.field, &key.kind, true)?, *dir)); }
-        if matches!(spec.frame, Frame::Sliding(_, _)) {
-            if let WindowFunction::Aggregate(kind, _) = &function {
-                if !matches!(kind, Kind::All | Kind::Count(false) | Kind::Sum(false) |
-                                   Kind::Avg(false) | Kind::Total(false)) {
-                    return Err(PrepareError::Sql("bounded ROWS support COUNT, SUM, AVG and TOTAL"));
-                }
-            }
-        }
         let shape = sequence(&function, spec.frame);
         let slot = functions.len();
         functions.push((function, spec.frame));

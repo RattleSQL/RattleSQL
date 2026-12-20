@@ -15,11 +15,11 @@ The CLI, C library, Python and Node remain read-only. Keep the M8 ABI under test
 The pathless [writer](writer/README.md) and [SQL recovery demo](docs/transactions.md#one-query-two-answers)
 share a parser. Only disposable tests can persist a transaction.
 
-**Next action.** Support bounded ROWS for MIN and MAX without rescanning wide frames.
-Start with rows-min-moving-frame in tools/dialect.py's ROWS sample. In src/sort.rt keep ordered
-candidate positions per partition. Check which equal key survives with mixed INTEGER and REAL storage.
-Test duplicates, NULLs, empty and reversed frames, large values and payload limits in tests/test_window.py.
-Compare three clients on Chinook. Run `make verify bindings-test catalogue dialect-frames window-scale`.
+**Next action.** Implement FILTER for window aggregates in src/sql.rt and src/sort.rt.
+Start with the two rows-filter cases in `make dialect-frames`. Keep frame edges on the unfiltered rows.
+Apply the same predicate for incoming and departing values. Compare NULL, skipped rows, COUNT(*) and
+bound parameters. Refuse FILTER on ranking and navigation calls. Test through all three Chinook clients.
+Run `make verify bindings-test catalogue dialect-frames dialect-navigation window-scale`.
 
 Run `make test matrix dialect` for reads. [The 358 reads](docs/dialect.md) compare one closed
 snapshot with SQLite. For new matches run `make dialect-record` and review the named changes.
@@ -47,7 +47,7 @@ The C API accepts paths and complete byte images. Column names arrive before sca
   shared library, then the current packages in fresh processes. Set `RATTLESQL_PREVIOUS` to reuse old builds.
   New drivers reject the old engine on import. Node must resolve native symbols before the first query.
 - `make bindings-corpus bindings-node-corpus` compares [91 queries](docs/corpus.md) with SQLite.
-  [570 binding cases](bindings/fixture.py) also compare integer, text, BLOB and NULL parameters on both sources.
+  [581 binding cases](bindings/fixture.py) also compare integer, text, BLOB and NULL parameters on both sources.
   [BINARY equality](docs/indexes.md#text-and-blob-parameters) can use a covering index.
   `make bindings-indexes` compares the Linux read traces with scans. No non-binary text comparisons.
   [Parameter slices](bindings/README.md#what-was-checked) have checked bounds and contents.
@@ -196,11 +196,11 @@ languages and the acceptance details are working proposals.
     Up to 16 calls use independent orders or share a named or inline window. One row buffer serves every pass.
     Preserve SQLite's tie order when ORDER BY reuses an output. See tests/test_window.py and tools/windows.py.
     [A tie for fifth](https://rattlesql.dev/coverage.html#ties)
-    compares RANK, DENSE_RANK and COUNT with two frames. Run `make windows` for 16,768 more cases.
+    compares RANK, DENSE_RANK and COUNT with two frames. Run `make windows` for 17,356 more cases.
     [Grouped windows](https://rattlesql.dev/coverage.html#albums) see the groups left by HAVING.
     Compare the preceding album with and without a CTE. Hidden aggregate inputs stay out of DISTINCT.
-    [Moving ROWS](docs/cli.md#moving-windows-on-main) support COUNT, SUM, AVG, TOTAL and frame lookups.
-    Check cancellation and REAL promotion with test_moving_numbers. No sliding MIN/MAX or window joins.
+    [Moving ROWS](docs/cli.md#moving-windows-on-main) support six aggregates and frame lookups.
+    Check cancellation in test_moving_numbers and tied keys in test_moving_extrema. Window joins remain unsupported.
     RANGE and GROUPS start at UNBOUNDED PRECEDING.
     [Named CTE columns](docs/cli.md#reading-a-query-result-on-main) work over VALUES, scans, joins and grouped results.
     Outer windows see only filtered inner outputs. The first 100 tracks take three data pages.
@@ -209,7 +209,7 @@ languages and the acceptance details are working proposals.
     [LAG and LEAD](https://rattlesql.dev/coverage.html#neighbors) ignore frame bounds.
     FIRST_VALUE, LAST_VALUE and NTH_VALUE use the frame. Compare 56 matches in
     [82 queries](docs/dialect.md#window-navigation) with `make dialect-navigation`. Check 15 error cases separately.
-    [ROWS frames](docs/dialect.md#rows-frames) match 31/46 pinned reads. `make dialect-frames` also checks 17 errors.
+    [ROWS frames](docs/dialect.md#rows-frames) match 32/46 pinned reads. `make dialect-frames` also checks 17 errors.
     Run `make window-scale` to [widen the frame](docs/measurements.md#moving-counts) on 65,536 rows.
 
 - [ ] M16. Transactions beyond the fixed fixture.

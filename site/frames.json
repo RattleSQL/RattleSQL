@@ -20,6 +20,7 @@
         "rows-current-row-to-unbounded-following": 253,
         "rows-zero-following-to-1-following": 274,
         "rows-no-order-by-moving-frame": 370,
+        "rows-min-moving-frame": 383,
         "rows-count-inverse-skips-null": 494,
         "rows-frame-on-named-window": 506,
         "rows-partition-reset": 695,

@@ -32,6 +32,15 @@ def create(path):
         samples = [None, 0, 7, -3, 0.125, -0.5, 1e16, -1e16, 2**43 + 1, -2**44]
         db.executemany("INSERT INTO stream VALUES(?,?,?,?)",
                        [(i, rng.randrange(4), rng.choice(samples), rng.choice(samples)) for i in range(99)])
+        # Equal numeric keys can have different types. Just outside the
+        # exact binary64 integer range two distinct integers can round alike.
+        rng = random.Random(433)
+        numbers = [-(2**63), -2.0**63, -2**53 - 1, -2.0**53, -1, 0, 0.0, 0.5, 1, 1.0,
+                   2**53, 2.0**53, 2**53 + 1, 2**63 - 1, 2.0**63]
+        values = numbers + [None, None, b'', b'\xff', 'a\x00b', 'a', 'π', '1', b'1']
+        db.execute("CREATE TABLE extremes(i INTEGER PRIMARY KEY,k,v,r REAL)")
+        db.executemany("INSERT INTO extremes VALUES(?,?,?,?)",
+                       [(i, i % 3, rng.choice(values), rng.choice(numbers)) for i in range(180)])
         db.commit()
 
 
@@ -206,6 +215,7 @@ def queries():
 
     # Slide both edges in partition order. COUNT(x) drops NULLs, while
     # COUNT(*) includes them and NTH_VALUE counts through them.
+    # Compare the storage class of tied extrema as the older one expires.
     for source, bounds, partition, key, where in product(
         ["a", "b", "c", "id"],
         ["CURRENT ROW", "2 PRECEDING", "BETWEEN 4 PRECEDING AND 1 PRECEDING",
@@ -219,9 +229,22 @@ def queries():
         ["", "WHERE id BETWEEN -43 AND 60"],
     ):
         yield (f"SELECT id,count(*) OVER w,count({source}) OVER w AS n,first_value({source}) OVER w,"
-               f"last_value({source}) OVER w,nth_value({source},2) OVER w FROM t {where} "
+               f"last_value({source}) OVER w,nth_value({source},2) OVER w,"
+               f"min({source}) OVER w,max({source}) OVER w FROM t {where} "
                f"WINDOW w AS ({partition} ORDER BY {key} ROWS {bounds}) ORDER BY n DESC,id")
 
+
+    # Try every legal pair of bound categories. Reversed offsets in
+    # the same category are legal and produce an empty frame.
+    bounds = [["UNBOUNDED PRECEDING"], ["2 PRECEDING", "1 PRECEDING", "0 PRECEDING"],
+              ["CURRENT ROW"], ["0 FOLLOWING", "1 FOLLOWING", "2 FOLLOWING"], ["UNBOUNDED FOLLOWING"]]
+    for start, lower in enumerate(bounds[:-1]):
+        for upper in bounds[max(1, start):]:
+            for lo, hi, key, part in product(
+                lower, upper, ["i", "v,i", "r DESC,i", "k,i DESC"], ["", "PARTITION BY k", "PARTITION BY r"],
+            ):
+                yield (f"SELECT i,min(v) OVER w,max(v) OVER w,min(r) OVER w,max(r) OVER w FROM extremes "
+                       f"WINDOW w AS ({part} ORDER BY {key} ROWS BETWEEN {lo} AND {hi}) ORDER BY i")
 
     # Promotion, cancellation and a NULL leaving the frame all depend on
     # visit order. Verify every result, even a following frame at the end.

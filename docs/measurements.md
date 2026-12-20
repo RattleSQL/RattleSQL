@@ -37,24 +37,31 @@ visits only the chosen subtree. A miss can finish without decoding a record.
 
 ## Moving counts
 
-The checked CLI took a median **45.77 ms** to return 65,536 moving sums
-with a three-row frame and **47.88 ms** with a frame as wide as the table.
-Each query read 169 data pages. Both COUNT and SUM add a value as it enters
-the [frame](cli.md#moving-windows-on-main) and remove it when it leaves.
+The checked CLI returned **65,536 rows** and read **169 table pages** for each
+query. Widening the [frame](cli.md#moving-windows-on-main) from three rows to
+the whole table moved the median for SUM from 55.41 to 56.03 ms.
 
-| Largest frame | COUNT median | Range | SUM median | Range |
-| ---: | ---: | ---: | ---: | ---: |
-| 3 rows | 46.10 ms | 39.37–71.90 | 45.77 ms | 39.66–60.86 |
-| 257 rows | 43.23 ms | 38.12–52.72 | 43.84 ms | 40.15–83.11 |
-| 65,536 rows | 42.36 ms | 37.97–59.64 | 47.88 ms | 41.67–55.04 |
+Each cell shows the median in milliseconds with the full range in parentheses.
+
+| Function | Up to 3 rows | Up to 257 rows | Up to 65,536 rows |
+| --- | ---: | ---: | ---: |
+| COUNT | 51.16 (42.62–63.45) | 53.48 (39.68–89.52) | 55.51 (40.67–79.59) |
+| SUM | 55.41 (39.87–114.94) | 55.01 (48.21–83.25) | 56.03 (46.81–68.16) |
+| MIN | 62.19 (42.06–418.11) | 51.36 (45.82–70.58) | 52.75 (44.20–66.21) |
+| MAX | 61.49 (49.13–88.05) | 48.12 (39.94–58.30) | 51.75 (44.83–85.59) |
+
+COUNT and SUM add a value when it enters and subtract it when it leaves.
+MIN and MAX keep candidate positions in a deque. The values increase with
+the row number, with NULL every third row. For MIN, each new number waits
+behind smaller values. For MAX, the newest number immediately takes the lead.
 
 Run `make proof` then `RATTLESQL_BIN=bazel-bin/rattlesql make window-scale`.
-The [runner](../tools/window_scale.py) rotates six queries after one warmup each.
+The [runner](../tools/window_scale.py) rotates 12 queries after one warmup each.
 Each timing includes process startup, sorting and all output. Values, types
-and page visits are checked outside the timer. Each third row holds NULL.
-The ranges in milliseconds cover nine runs per query on x86-64 Linux with
-SQLite 3.53.1 and a fresh 4 KiB page database. The ranges overlap.
-This varies frame width at a fixed input size. The reader still buffers the table.
+and page visits are checked outside the timer. The ranges cover nine runs per
+query on x86-64 Linux with SQLite 3.53.1 and a fresh 4 KiB page database.
+The ranges overlap. The slowest MIN run took 418 ms. The input size is fixed.
+The reader still buffers the table.
 
 ## Checking the counters against Linux
 

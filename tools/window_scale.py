@@ -1,4 +1,4 @@
-"""Keep the table fixed and widen moving COUNT and SUM from three rows to the whole table."""
+"""Keep the table fixed and widen moving counts, sums and extrema from three rows to the whole table."""
 from contextlib import closing
 import json
 from pathlib import Path
@@ -45,7 +45,7 @@ def main():
                              "INSERT INTO t SELECT i,CASE WHEN i%3 THEN i END FROM s;")
             # The fresh file contains only the schema and one table tree.
             pages = db.execute("PRAGMA page_count").fetchone()[0] - 1
-            cases = [(fn, radius) for radius in RADII for fn in ("count", "sum")]
+            cases = [(fn, radius) for radius in RADII for fn in ("count", "sum", "min", "max")]
             expected = {case: [list(row) for row in db.execute(query(*case))] for case in cases}
         before = fingerprint(path)
         times = {case: [] for case in cases}
@@ -57,7 +57,7 @@ def main():
                     times[case].append(ms)
         if before != fingerprint(path):
             raise ValueError("snapshot changed")
-        print(f"SQLite {sqlite3.sqlite_version} · {ROWS:,} typed counts and sums matched per width · {pages} table pages per query")
+        print(f"SQLite {sqlite3.sqlite_version} · {ROWS:,} typed counts, sums, minima and maxima matched per width · {pages} table pages per query")
         print(f"{BINARY} · median of {RUNS} warm runs including process start and output")
         for (function, radius), samples in times.items():
             width = min(ROWS, 2 * radius + 1)

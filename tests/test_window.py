@@ -673,9 +673,38 @@ class WindowTests(DatabaseCase):
         self.create("""CREATE TABLE t(i INTEGER PRIMARY KEY,v);
             WITH RECURSIVE s(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM s WHERE i<65536)
             INSERT INTO t SELECT i,CASE WHEN i%3 THEN i END FROM s;""")
-        self.compare("SELECT i,count(v) OVER w AS n,count(*) OVER w,sum(v) OVER w,avg(v) OVER w FROM t WINDOW w AS "
+        self.compare("SELECT i,count(v) OVER w AS n,count(*) OVER w,sum(v) OVER w,avg(v) OVER w,"
+                     "min(v) OVER w,max(v) OVER w FROM t WINDOW w AS "
                      "(ORDER BY i ROWS BETWEEN 32768 PRECEDING AND 32768 FOLLOWING) "
                      "ORDER BY n DESC,i LIMIT 4")
+
+    def test_moving_extrema(self):
+        # Turso rows-min-moving-frame, then ties across numeric storage classes.
+        # SQLite chooses the last equal candidate when the start can move,
+        # and the first one when the start is UNBOUNDED PRECEDING.
+        self.create("CREATE TABLE t(i INTEGER PRIMARY KEY,k,v)", rows=[
+            (1, 0, 1), (2, 0, 1.0), (3, 0, 1), (4, 0, None), (5, 0, 1.0), (6, 0, 1.0),
+            (7, 1, None), (8, 1, None), (9, 2, "A"), (10, 2, "A\0z"), (11, 2, "a"),
+            (12, 2, -5), (13, 2, 8), (14, 2, -10), (15, 2, -10.0)])
+        for bounds in ("CURRENT ROW", "1 PRECEDING", "10 PRECEDING", "BETWEEN 2 PRECEDING AND 1 PRECEDING",
+                       "BETWEEN 1 PRECEDING AND 3 PRECEDING", "BETWEEN 1 PRECEDING AND 2 FOLLOWING",
+                       "BETWEEN CURRENT ROW AND UNBOUNDED FOLLOWING", "BETWEEN 2 FOLLOWING AND 4 FOLLOWING",
+                       "BETWEEN 3 FOLLOWING AND 2 FOLLOWING", "BETWEEN UNBOUNDED PRECEDING AND 2 PRECEDING",
+                       "BETWEEN UNBOUNDED PRECEDING AND 1 FOLLOWING"):
+            for keys in ("ORDER BY i", "PARTITION BY k ORDER BY i", "PARTITION BY k ORDER BY i DESC"):
+                self.compare("SELECT i,min(v) OVER w AS lo,max(v) OVER w AS hi FROM t "
+                             f"WINDOW w AS ({keys} ROWS {bounds}) ORDER BY lo,hi,i")
+        self.compare("SELECT i FROM t ORDER BY max(v) OVER (ORDER BY i ROWS 2 PRECEDING),i",
+                     "SELECT k,min(count(*)) OVER (ORDER BY k ROWS 1 PRECEDING) FROM t GROUP BY k ORDER BY k")
+
+    def test_moving_extreme_payload(self):
+        self.create("""CREATE TABLE t(i INTEGER PRIMARY KEY,b BLOB);
+            INSERT INTO t VALUES(1,zeroblob(1048576));
+            WITH RECURSIVE c(i) AS (VALUES(2) UNION ALL SELECT i+1 FROM c WHERE i<16)
+            INSERT INTO t SELECT i,NULL FROM c;""")
+        for function in ("min", "max"):
+            self.assertIn("payload limit", self.cli(
+                f"SELECT {function}(b) OVER (ORDER BY i ROWS 16 PRECEDING) FROM t LIMIT 1", error=True))
 
     def test_moving_numbers(self):
         # REAL promotion persists after the REAL leaves the frame. With two
@@ -730,7 +759,7 @@ class WindowTests(DatabaseCase):
                      "BETWEEN 1 PRECEDING AND 2 FOLLOWING EXCLUDE CURRENT ROW"):
             with self.subTest(spec=spec):
                 self.cli(f"SELECT count(*) OVER (ORDER BY id ROWS {spec}) FROM t", error=True)
-        for call in ("sum(title)", "total(title)", "avg(title)", "min(title)", "max(title)"):
+        for call in ("sum(title)", "total(title)", "avg(title)", "min(alt)", "max(alt)"):
             self.cli(f"SELECT {call} OVER (ORDER BY id ROWS 1 PRECEDING) FROM t", error=True)
         self.assertIn("positive integer", self.cli(
             "SELECT nth_value(score,0) OVER (ORDER BY id ROWS BETWEEN 2 PRECEDING AND 3 PRECEDING) FROM t",
@@ -739,7 +768,7 @@ class WindowTests(DatabaseCase):
     def test_frame_refusals(self):
         for expr in ["count(DISTINCT album) OVER ()", "min(DISTINCT album) OVER ()",
                      "sum(score) OVER (ORDER BY id ROWS UNBOUNDED FOLLOWING)",
-                     "max(score) OVER (ORDER BY id ROWS BETWEEN UNBOUNDED PRECEDING AND 1 FOLLOWING)",
+                     "max(score) OVER (ORDER BY id ROWS BETWEEN UNBOUNDED PRECEDING AND -1 FOLLOWING)",
                      "max(id) OVER (ORDER BY id ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED PRECEDING)",
                      "sum(score) OVER (ORDER BY id RANGE UNBOUNDED PRECEDING EXCLUDE CURRENT ROW)",
                      "min(id) OVER (GROUPS BETWEEN UNBOUNDED PRECEDING AND CURRENT GROUP)",
