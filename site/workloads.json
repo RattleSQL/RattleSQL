@@ -283,8 +283,8 @@
       "matched": true,
       "work": {
         "rows": 1,
-        "pages": 2977,
-        "decoded": 86582
+        "pages": 6,
+        "decoded": 2
       },
       "result": {
         "columns": [
@@ -312,8 +312,8 @@
       "matched": true,
       "work": {
         "rows": 0,
-        "pages": 2977,
-        "decoded": 86582
+        "pages": 3,
+        "decoded": 0
       },
       "result": {
         "columns": [

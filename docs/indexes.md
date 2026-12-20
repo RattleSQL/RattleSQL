@@ -59,7 +59,7 @@ Each result must match the SQLite scan in order and include every payload byte.
 The last query uses `ORDER BY id DESC LIMIT 5 OFFSET 90`. It skips 90 index
 entries before fetching any table rows.
 
-For a fixed integer key, rowids arrive in order. The [cursor](../src/tree.rt)
+For a fixed integer or BINARY key, rowids arrive in order. The [cursor](../src/tree.rt)
 keeps the current path from the table root to a leaf. When the next rowid
 needs another child, it discards the old branch. Both trees share the visited
 page check and progress counter. A missing row or conflicting key fails the read.
@@ -107,6 +107,12 @@ file header. Both automatic plans visited the same pages in the same order
 as `INDEXED BY`. Each query returned the same IDs as SQLite and the
 `NOT INDEXED` scan. The OS may have served the data from cache.
 
+When a request also needs the 80-byte padding, both plans must visit
+the table root and return identical BLOBs. The text lookup reads
+142 pages (581,732 bytes) and the BLOB lookup reads 143 pages
+(585,828 bytes), including the same schema and header. The control
+still reads 3,450 pages. The trace rejects any page read twice.
+
 The same trace checks [cancellation](../bindings/README.md#stop-a-long-scan)
 during `SELECT count(*) FROM t NOT INDEXED`. A callback stopped the count
 after eight data pages. Linux recorded 36,964 bytes including the schema
@@ -127,7 +133,7 @@ and header. The reader delivered no aggregate row.
   sort in the order NULL, numbers, TEXT, BLOB. Within a byte key, compare
   bytes up to the first difference. A shorter common prefix sorts first.
 * A covering query projects the indexed key, rowid or its aliases, or asks for
-  `count(*)`. With one integer equality, other projections can use the
+  `count(*)`. With one integer, text or BLOB equality, other projections can use the
   [table lookup](#looking-up-columns-outside-the-index) above. Other predicates
   with extra columns use a table scan. An unsupported `INDEXED BY` fails.
 * For ranges use `ORDER BY key, rowid` or both terms DESC. Reverse

@@ -193,7 +193,8 @@ print(rattlesql.query(".local/corpus/Chinook_Sqlite.sqlite", sql, ["AC/DC"]))
 
 Text and BLOB equality supports TEXT, BLOB or untyped columns with BINARY
 collation. A [covering index](../docs/indexes.md#text-and-blob-parameters) can
-answer lookups for the key and rowid. Storage classes must match. For example, `b"Titan"` and `"Titan"`
+answer lookups for the key and rowid. Other columns can be fetched from the table by rowid.
+Storage classes must match. For example, `b"Titan"` and `"Titan"`
 are different, and a zero byte in either value is significant. Non-binary
 collations, conversions between text and numbers, and REAL parameters are
 unsupported. The [CLI](../docs/cli.md) also accepts text via `text:VALUE`.
@@ -339,7 +340,7 @@ require a different link for this shared object. No verdict covers the
 library loaded by Python. Its callers must uphold the C contract.
 
 `make bindings-test` builds the shared library and C consumer and runs
-the Python tests. Python and Node share [92 parameter cases](fixture.py)
+the Python tests. Python and Node share [94 parameter cases](fixture.py)
 compared with SQLite and 14 explicit rejections. [One test](test_reopened.py) kills a separate Rattle writer
 at each of the 12 transfer stops. The path API refuses a file with a journal
 before returning any rows. After recovery the test checks both balances

@@ -1,4 +1,4 @@
-"""Binary covering seeks, including separators with spilled keys."""
+"""BINARY index scans and table lookups, including separators with spilled keys."""
 from contextlib import closing
 from pathlib import Path
 import sqlite3
@@ -22,17 +22,18 @@ class ByteIndex(unittest.TestCase):
             keys = [None, -2, 1.25, 7, "7", b"7", "", b"", "x", b"x", "x\0", b"x\0",
                     text, text + "\0", text + "A", text + "a", common, common + b"\0",
                     common + b"\x01", common + b"\xff", "é", "e\u0301", "🪐"]
-            rows = [(i, key) for i, key in enumerate(keys * 22)]
-            rows += [(-(2**63), text), (2**63 - 1, text)]
+            rows = [(i, key, f"record {i}") for i, key in enumerate(keys * 22)]
+            rows += [(-(2**63), text, "min"), (2**63 - 1, text, "max")]
             with closing(sqlite3.connect(self.path)) as db:
-                db.executescript(f"PRAGMA page_size={page}; CREATE TABLE t(id INTEGER PRIMARY KEY,k);"
+                db.executescript(f"PRAGMA page_size={page}; CREATE TABLE t(id INTEGER PRIMARY KEY,k,tag TEXT);"
                                  "CREATE INDEX ix ON t(k COLLATE BINARY);")
-                db.executemany("INSERT INTO t VALUES(?,?)", rows)
+                db.executemany("INSERT INTO t VALUES(?,?,?)", rows)
                 db.commit()
                 cases = []
                 for v in keys[4:] + [text[:-1], text + "B", common[:-1], common + b"\x02", "missing", b"no"]:
                     for fields, order in [("id, k", " ORDER BY id"), ("id", " ORDER BY id DESC LIMIT 7"),
-                                          ("count(*)", "")]:
+                                          ("count(*)", ""), ("k,tag", " ORDER BY id DESC LIMIT 5 OFFSET 3"),
+                                          ("tag,id", " ORDER BY id")]:
                         sql = f"SELECT {fields} FROM t WHERE k=?{order}"
                         cases.append((sql, v, db.execute(sql, [v]).fetchall()))
             image = self.path.read_bytes()
@@ -46,6 +47,20 @@ class ByteIndex(unittest.TestCase):
                 query = "SELECT k,id FROM t NOT INDEXED WHERE k=? ORDER BY id"
                 self.assertEqual(rattlesql.query(self.path, query, [v]),
                                  rattlesql.query(self.path, query.replace(" NOT INDEXED", ""), [v]))
+
+    def test_conflicting_table_key(self):
+        with closing(sqlite3.connect(self.path)) as db:
+            db.executescript("""PRAGMA page_size=512;
+                CREATE TABLE t(k TEXT, tag TEXT);
+                CREATE INDEX by_k ON t(k);
+                INSERT INTO t VALUES ('Solstice','ok');""")
+        image = self.path.read_bytes()
+        self.assertEqual(image.count(b"Solstice"), 2)
+        damaged = image.replace(b"Solstice", b"Equinox!", 1)
+        with self.assertRaisesRegex(rattlesql.OperationalError, "index key mismatch"):
+            rattlesql.query_image(damaged, "SELECT tag FROM t INDEXED BY by_k WHERE k=?", ["Solstice"])
+        self.assertEqual(rattlesql.query_image(damaged, "SELECT tag FROM t WHERE k=? LIMIT 1 OFFSET 1",
+                                                ["Solstice"]), [])
 
     def test_collation_override(self):
         with closing(sqlite3.connect(self.path)) as db:

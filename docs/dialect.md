@@ -85,9 +85,11 @@ and the 358 Turso statements.
 * **Airport directory** · 9 of 10 matched. The [OurAirports](corpus.md) fixture
   contains 86,582 records on 4 KiB pages. [Highest airports](https://rattlesql.dev/coverage.html#highest-airports)
   returns five airports with scheduled service, led by Daocheng Yading at
-  14,472 feet. Even an exact identifier lookup visits all 2,977 table pages
-  to fetch the airport name. Converting elevation to metres requires
-  arithmetic on a column and is refused.
+  14,472 feet. [Heathrow](https://rattlesql.dev/coverage.html#heathrow) takes
+  six page visits with an identifier index, down from 2,977 for the scan
+  on [d26f7eb](https://github.com/RattleSQL/RattleSQL/commit/d26f7eb).
+  A missing code takes three visits. Converting elevation to metres
+  requires arithmetic on a column and is refused.
 
 After adding support, run `make workloads-record`, review every changed result and
 page count, then run `make workloads`. Recording refuses to change a previous answer,

@@ -259,7 +259,7 @@ integer using `=`, `==`, `!=`, `<>`, `<`, `<=`, `>`, `>=` or `BETWEEN a AND b`.
 Use `IS NULL` or `IS NOT NULL` on any recognized column. An ordinary comparison
 with NULL never selects a row. The [covering index path](indexes.md) can also
 order by that column with an optional rowid tie breaker. Use `INDEXED BY`
-to require a particular eligible index. For a single integer equality the
+to require a particular eligible index. For a single integer, text or BLOB equality the
 reader can fetch other columns by rowid. In that case `--stats` reports
 the index first and the table second, even on a miss.
 A table scan decodes the predicate field even when it is omitted from the

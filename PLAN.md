@@ -13,9 +13,9 @@ disposable files until locking, atomicity, durability and recovery have independ
 **M11 is active.** Expand read compatibility and reduce unnecessary scans. Keep M8's experimental
 [drivers](bindings/README.md) working through each change. Revisit ABI stability after the next two workloads.
 
-**Next action.** Use the existing streaming table cursor for BINARY key equality on text and BLOB
-indexes. Check spilled keys, OFFSET, misses and stale entries. The Heathrow request in `make workloads`
-visits 2,977 table pages. Then sort by group keys outside the projection for both owner reports.
+**Next action.** Resolve grouped orders on hidden keys and aggregates in `src/sql.rt`. Retain them
+for grouping in `src/group.rt` and exclude them from DISTINCT, headers and rows in `src/lib.rt`.
+Check both owner reports in `make workloads`. Add integer HAVING comparisons before pagination.
 
 Run `make test matrix dialect` while iterating. [The 358 reads](docs/dialect.md) compare one closed
 snapshot with SQLite. For new matches run `make dialect-record` and review the named changes.
@@ -43,7 +43,7 @@ The C API accepts paths and complete byte images. Column names arrive before sca
   shared library, then the current packages in fresh processes. Set `RATTLESQL_PREVIOUS` to reuse old builds.
   New drivers reject the old engine on import. Node must resolve native symbols before the first query.
 - `make bindings-corpus bindings-node-corpus` compares [91 queries](docs/corpus.md) with SQLite.
-  [92 binding cases](bindings/fixture.py) also compare integer, text, BLOB and NULL parameters on both sources.
+  [94 binding cases](bindings/fixture.py) also compare integer, text, BLOB and NULL parameters on both sources.
   [BINARY equality](docs/indexes.md#text-and-blob-parameters) can use a covering index.
   `make bindings-indexes` compares the Linux read traces with scans. No non-binary text comparisons.
   [Parameter slices](bindings/README.md#what-was-checked) have checked bounds and contents.
@@ -122,8 +122,9 @@ languages and the acceptance details are working proposals.
 - [x] M10. All 16 catalogue requests match SQLite. [Python and TypeScript measurements](docs/music.md)
 
 - [ ] M11. Broader SQL compatibility.
-  - [Integer lookups](docs/indexes.md#looking-up-columns-outside-the-index) stream on a fixed key.
-    `make indexes` checks both trees. Ten album tracks now cost four data visits, down from 58.
+  - [Secondary lookups](docs/indexes.md#looking-up-columns-outside-the-index) stream on a fixed key.
+    `make indexes` checks both trees. Ten album tracks cost four data visits, down from 58.
+    Heathrow takes six, down from 2,977.
   - [LEFT JOIN](docs/cli.md#joining-tables-on-main) covers both key orientations and NULL extension.
   - [DISTINCT](docs/cli.md#removing-duplicates-on-main) covers tuples and aggregate arguments.
     Test group-local duplicates, ordinal keys and bounded integer averages with `tests/test_group.py`.

@@ -859,7 +859,8 @@ pub fn parse(schema: &[Row], query: &str, params: &[Cell<'_>]) -> Prepared<Plan>
         for &slot in &slots {
             if slot != key && slot != cols.len() { covered = false; }
         }
-        let lookup = equality && matches!(bounds.test, Test::Span(_, _));
+        // A fixed numeric or BINARY key leaves strictly ordered rowids.
+        let lookup = equality && matches!(bounds.test, Test::Span(_, _) | Test::Bytes(_));
         if eligible && (covered || lookup) {
             if let Some(index) = candidate(schema, &name, &cols[key].name, &hint) {
                 if keys.len() == 2 { bounds.desc = keys[1].1; }

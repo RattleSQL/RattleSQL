@@ -22,8 +22,8 @@ def fixture(path):
                         for i in range(ROWS)))
         db.executescript("CREATE INDEX by_label ON t(label); CREATE INDEX by_code ON t(code);")
         roots = dict(db.execute("SELECT name,rootpage FROM sqlite_schema"))
-        expected = {key: db.execute(f"SELECT id FROM t WHERE {key}=? ORDER BY id", [value]).fetchall()
-                    for key, value in KEYS.items()}
+        expected = {(key, more): db.execute(f"SELECT id{more} FROM t WHERE {key}=? ORDER BY id", [value]).fetchall()
+                    for key, value in KEYS.items() for more in ("", ", padding")}
     return roots, expected
 
 
@@ -31,7 +31,7 @@ def probe(path, key, sql):
     import rattlesql
 
     if key != "count":
-        print(json.dumps(rattlesql.query(path, sql, [KEYS[key]])))
+        print(json.dumps(rattlesql.query(path, sql, [KEYS[key]]), default=lambda b: {"hex": b.hex()}))
         return
 
     visits, rows = [], []
@@ -46,13 +46,13 @@ def probe(path, key, sql):
     print(json.dumps(rows))
 
 
-def trace(path, key, hint, expected, root):
+def trace(path, key, hint, expected, root, more=""):
     log = path.parent / "reads.log"
     sql = ("SELECT count(*) FROM t NOT INDEXED" if key == "count"
-           else f"SELECT id FROM t {hint} WHERE {key}=? ORDER BY id")
+           else f"SELECT id{more} FROM t {hint} WHERE {key}=? ORDER BY id")
     run = subprocess.run(["strace", "-s", "0", "-P", path, "-o", log, "-e", "trace=read,lseek",
                           sys.executable, __file__, path, key, sql], capture_output=True, timeout=90, check=True)
-    if [tuple(row) for row in json.loads(run.stdout)] != expected:
+    if json.loads(run.stdout) != json.loads(json.dumps(expected, default=lambda b: {"hex": b.hex()})):
         raise ValueError(f"query differs from SQLite: {sql}")
     data = log.read_text()
     reads = [int(n) for n in re.findall(r"^read\(.*= (\d+)$", data, re.M)]
@@ -70,14 +70,18 @@ def measure():
         print(f"SQLite {sqlite3.sqlite_version} · {ROWS:,} rows · {PAGE:,}-byte pages · {path.stat().st_size:,} bytes")
         print("Count includes one schema page and a separate 100-byte header read.")
         print("Column   Plan                     Rows     Pages    Bytes read")
-        for key in KEYS:
-            index = "by_" + key
-            rows = expected[key]
-            scan = trace(path, key, "NOT INDEXED", rows, roots["t"])
-            seek = trace(path, key, "INDEXED BY " + index, rows, roots[index])
-            auto = trace(path, key, "", rows, roots[index])
-            if auto != seek or len(seek) >= len(scan) or len(rows) != ROWS // 1024:
-                raise ValueError("expected a smaller, identical page path for both index plans")
+        for more in ("", ", padding"):
+            print("Fetch id" + more)
+            for key in KEYS:
+                index = "by_" + key
+                rows = expected[key, more]
+                scan = trace(path, key, "NOT INDEXED", rows, roots["t"], more)
+                seek = trace(path, key, "INDEXED BY " + index, rows, roots[index], more)
+                auto = trace(path, key, "", rows, roots[index], more)
+                if auto != seek or len(seek) >= len(scan) or len(rows) != ROWS // 1024:
+                    raise ValueError("expected a smaller, identical page path for both index plans")
+                if (roots["t"] in seek) != bool(more):
+                    raise ValueError("only the padding projection should visit the table")
         stopped = trace(path, "count", "Stop after 8 visits", [], roots["t"])
         if len(stopped) != 9:
             raise ValueError("expected only schema and eight data pages")

@@ -35,7 +35,7 @@ Bind signed 64-bit bigints or safe integers for integer predicates and LIMIT.
 For equality, inequality and IN lists you can also pass a string, a Uint8Array (including Buffer)
 or `null`. Text and BLOBs compare byte for byte within their storage class
 on TEXT, BLOB or untyped columns with BINARY collation. An ascending
-index on that column can supply the key and rowid. `= ?` with `null`
+index can supply the key and rowid or locate other columns in the table. `= ?` with `null`
 matches no rows. REAL parameters and implicit type conversions are unsupported.
 
 ```js
@@ -99,7 +99,7 @@ Use synchronous callbacks only.
 
 The local installation test passed on Node 22.14 and 24.22. It checks the
 same SQLite fixture as Python and C, both signed integer limits, empty
-values, overflow, cancellation and callback failures. It checks 92 parameter
+values, overflow, cancellation and callback failures. It checks 94 parameter
 cases against SQLite and 14 unsupported inputs before comparing
 all 12 transfer crash outcomes after independent SQLite and RattleSQL
 recovery. Set `RATTLESQL_TSC` to the absolute path of `tsc` for the strict
