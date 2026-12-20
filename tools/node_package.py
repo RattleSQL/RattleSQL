@@ -8,10 +8,11 @@ import shlex
 import shutil
 import subprocess
 import tarfile
-from tempfile import TemporaryDirectory, TemporaryFile
+from tempfile import TemporaryDirectory
 from urllib.request import urlopen
 
 import crash
+from node_corpus import consumer, tagged
 from fixture import (batch_cases, create, parameter_cases, overlapping_cases,
                      PARALLEL_SQL, REJECTED, FAILURES)
 from package import ROOT, inspect_library, license_files, shared_library
@@ -51,42 +52,6 @@ def transfers(app):
                       "recovery paths differ")
         cases.append(dict(cut=cut, journal=(folder / "transfer.db-journal").exists(), expected=expected))
     (app / "transfers.json").write_text(json.dumps(dict(sql=crash.SQL, cases=cases)))
-
-
-def tagged(value):
-    if isinstance(value, int):
-        return ["integer", str(value)]
-    if isinstance(value, float):
-        return ["real", value]
-    if isinstance(value, bytes):
-        return ["blob", value.hex()]
-    return value
-
-
-def public_data(app, env):
-    import corpus
-
-    def compare(path, sql, db):
-        # A regular temporary file avoids buffering a full scan in either process.
-        with TemporaryFile() as data:
-            subprocess.run(["node", "corpus.js", path, sql], cwd=app, env=env,
-                           stdout=data, timeout=120, check=True)
-            data.seek(0)
-            for mode in ("path", "image"):
-                expected = db.execute(sql)
-                if json.loads(data.readline()) != [col[0] for col in expected.description]:
-                    raise ValueError(f"Node {mode} column names differ: {sql}")
-                for number, row in enumerate(expected, 1):
-                    if json.loads(data.readline()) != [tagged(value) for value in row]:
-                        raise ValueError(f"Node {mode} row {number} differs: {sql}")
-                if json.loads(data.readline()) is not None:
-                    raise ValueError(f"Node {mode} unexpected extra rows: {sql}")
-            if data.read(1):
-                raise ValueError(f"Node trailing output: {sql}")
-
-    shutil.copyfile(SOURCE / "corpus.js", app / "corpus.js")
-    print("Also checking Node.js file and image queries, types, headers and cancellation", flush=True)
-    corpus.run(compare_consumer=compare)
 
 
 def main():
@@ -140,7 +105,8 @@ def main():
             shutil.copyfile(SOURCE / test, app / test)
             subprocess.run(["node", test], cwd=app, env=env, timeout=30, check=True)
         if args.corpus:
-            public_data(app, env)
+            import corpus
+            corpus.run(compare_consumer=consumer(app, env))
         with TemporaryDirectory(dir=CACHE) as staging:
             copy = Path(staging) / archive.name
             shutil.copyfile(archive, copy)

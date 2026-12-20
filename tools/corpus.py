@@ -14,12 +14,12 @@ from urllib.request import urlopen
 from matrix import BINARY, ROOT
 
 
-def source(path, digest):
+def source(path, digest, *, origin="https://raw.githubusercontent.com/"):
     target = ROOT / ".local" / "corpus" / Path(path).name
     if target.exists():
         data = target.read_bytes()
     else:
-        with urlopen("https://raw.githubusercontent.com/" + path, timeout=90) as response:
+        with urlopen(origin + path, timeout=90) as response:
             data = response.read()
     if hashlib.sha256(data).hexdigest() != digest:
         raise ValueError(f"unexpected SHA-256 for {target.name}")
@@ -66,18 +66,18 @@ def quote(identifier):
     return '"' + identifier.replace('"', '""') + '"'
 
 
-def compare(path, args, expected, physical_reals=()):
+def compare(path, args, expected, physical_reals=(), *, binary=BINARY):
     # Drain stdout as it arrives, so a full-file comparison doesn't require
     # keeping two copies of a table in memory. Preserve Unicode line separators.
     count = 0
     with tempfile.TemporaryFile() as err, subprocess.Popen(
-        [BINARY, path, *args], stdout=subprocess.PIPE, stderr=err
+        [binary, path, *args], stdout=subprocess.PIPE, stderr=err
     ) as proc:
         try:
             for row, line in zip_longest(expected, proc.stdout):
                 count += 1
                 if row is None or line is None:
-                    raise ValueError(f"{args} length differs at row {count}")
+                    raise ValueError(f"{binary} {args} length differs at row {count}")
                 actual = json.loads(line)
                 values = [dict(hex=v.hex()) if isinstance(v, bytes) else v for v in row]
                 # SQLite's SQL layer can hide an integral on-disk REAL.
@@ -85,9 +85,9 @@ def compare(path, args, expected, physical_reals=()):
                     if i < len(actual) and type(actual[i]) is int and type(values[i]) is float:
                         actual[i] = float(actual[i])
                 if actual != values or list(map(type, actual)) != list(map(type, values)):
-                    raise ValueError(f"{args} row {count}: {str(actual)[:240]} != {str(values)[:240]}")
+                    raise ValueError(f"{binary} {args} row {count}: {str(actual)[:240]} != {str(values)[:240]}")
             if proc.wait(timeout=10):
-                raise ValueError(f"{args} returned {proc.returncode}")
+                raise ValueError(f"{binary} {args} returned {proc.returncode}")
         finally:
             if proc.poll() is None:
                 proc.kill()
@@ -95,7 +95,7 @@ def compare(path, args, expected, physical_reals=()):
             err.seek(0)
             diagnostic = err.read(1024)
             if diagnostic:
-                raise ValueError(f"{args}: {diagnostic.decode(errors='replace')}")
+                raise ValueError(f"{binary} {args}: {diagnostic.decode(errors='replace')}")
     return count
 
 
@@ -103,7 +103,7 @@ def fingerprint(path):
     return path.stat().st_mtime_ns, hashlib.sha256(path.read_bytes()).digest()
 
 
-def compare_native(visit, source, sql, expected):
+def compare_native(visit, source, sql, expected, params=()):
     """Compare borrowed native results as the Python consumer receives them."""
     names = tuple(column[0] for column in expected.description)
     seen = []
@@ -115,13 +115,13 @@ def compare_native(visit, source, sql, expected):
         if wanted != actual or tuple(map(type, wanted)) != tuple(map(type, actual)):
             raise ValueError(f"{visit.__name__} mismatch: {sql} expected {str(wanted)[:160]}, got {str(actual)[:160]}")
 
-    if not visit(source, sql, row, on_columns=seen.append) or next(expected, None) is not None:
+    if not visit(source, sql, row, params, on_columns=seen.append) or next(expected, None) is not None:
         raise ValueError(f"incomplete result from {visit.__name__}: {sql}")
     if seen != [names]:
         raise ValueError(f"{visit.__name__} wrong header for {sql}: {seen} != {[names]}")
 
 
-def check(label, path, bindings=None, compare_consumer=None):
+def check(label, path, bindings=None, compare_consumer=None, release=None):
     before = fingerprint(path)
     with ExitStack() as stack:
         consumers, cursors = [], []
@@ -133,9 +133,12 @@ def check(label, path, bindings=None, compare_consumer=None):
                 cursors.append(connection.cursor())
         db = stack.enter_context(closing(sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1", uri=True)))
         schema = list(db.execute("SELECT rowid,* FROM sqlite_schema ORDER BY rowid"))
-        compare(path, ["--schema"], schema)
         tables = [name for _, kind, name, *_ in schema if kind == "table"]
-        compare(path, ["--tables"], ((name, root) for _, kind, name, _, root, _ in schema if kind == "table"))
+        readers = (BINARY, release) if release else (BINARY,)
+        for binary in readers:
+            compare(path, ["--schema"], schema, binary=binary)
+            compare(path, ["--tables"], ((name, root) for _, kind, name, _, root, _ in schema if kind == "table"),
+                    binary=binary)
         index_count = index_rows = 0
         for _, kind, idx, owner, *_ in schema:
             if kind != "index":
@@ -163,9 +166,11 @@ def check(label, path, bindings=None, compare_consumer=None):
             key = columns[alias] if alias is not None else "rowid"
             reals = [1+i for i, col in enumerate(info) if col[2].upper() == "REAL"]
             raw = ", ".join("NULL" if i == alias else col for i, col in enumerate(columns))
-            physical = db.execute(f"SELECT rowid, {raw} FROM {table} ORDER BY rowid")
-            rows += compare(path, ["--scan", name], physical, reals)
+            physical = f"SELECT rowid, {raw} FROM {table} ORDER BY rowid"
+            for binary in readers:
+                compare(path, ["--scan", name], db.execute(physical), reals, binary=binary)
             ids = [r[0] for r in db.execute(f"SELECT rowid FROM {table} ORDER BY rowid")]
+            rows += len(ids)
             lo, mid, hi = [ids[i] for i in (len(ids)//4, len(ids)//2, 3*len(ids)//4)]
             present = set(ids)
             miss = next(k for k in range(1, len(ids) + 2) if k not in present)
@@ -179,7 +184,8 @@ def check(label, path, bindings=None, compare_consumer=None):
                 f"{projected} WHERE rowid BETWEEN {lo} AND {hi} ORDER BY rowid ASC LIMIT 17",
                 f"SELECT count(*) FROM {table} WHERE {key} BETWEEN {lo} AND {hi}",
             ):
-                compare(path, [sql], db.execute(sql))
+                for binary in readers:
+                    compare(path, [sql], db.execute(sql), binary=binary)
                 for visit, snapshot in consumers:
                     compare_native(visit, snapshot, sql, db.execute(sql))
                 for cursor in cursors:
@@ -199,14 +205,16 @@ def check(label, path, bindings=None, compare_consumer=None):
           f"+ schema + {len(tables)} raw scans + {index_count} indexes ({index_rows:,} entries) • unchanged", flush=True)
 
 
-def run(bindings=None, compare_consumer=None):
+def run(bindings=None, compare_consumer=None, release=None):
     print(f"SQLite {sqlite3.sqlite_version} • {BINARY.name} • typed JSON comparison", flush=True)
+    options = dict(bindings=bindings, compare_consumer=compare_consumer, release=release)
     with tempfile.TemporaryDirectory() as tmp:
-        check("Edges", edges(Path(tmp)), bindings, compare_consumer)
-        check("Chinook", source("lerocha/chinook-database/7f67772503d71ba90f19283c38e93923addb43fa/"
-                                "ChinookDatabase/DataSources/Chinook_Sqlite.sqlite",
-                                "7651ba378ac2fcd0dfc3c66fb101f7a7eed3ba39a612ec642b96e20702061f15"), bindings, compare_consumer)
-        check("OurAirports", airports(Path(tmp)), bindings, compare_consumer)
+        check("Edges", edges(Path(tmp)), **options)
+        chinook = source("lerocha/chinook-database/7f67772503d71ba90f19283c38e93923addb43fa/"
+                         "ChinookDatabase/DataSources/Chinook_Sqlite.sqlite",
+                         "7651ba378ac2fcd0dfc3c66fb101f7a7eed3ba39a612ec642b96e20702061f15")
+        check("Chinook", chinook, **options)
+        check("OurAirports", airports(Path(tmp)), **options)
 
 
 if __name__ == "__main__":

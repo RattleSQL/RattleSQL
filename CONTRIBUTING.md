@@ -40,6 +40,7 @@ support. The CLI has no Python or SQLite runtime dependency.
 | `make writer-test` | Create [fresh images](writer/README.md) and compare both readers before and after SQLite edits |
 | `make bindings-test` | Test the [C and Python adapters](bindings/README.md) on SQLite and recovered snapshots (needs cc) |
 | `make bindings-preview` | Build the [offline preview](bindings/README.md#offline-preview) and run all three clients |
+| `make compatibility` | Compare the [release](docs/release.md#compatibility-with-main), checked main and installed preview |
 | `make bindings-kit` | Compile and relocate the [C and C++ example](bindings/C.md) with pkg-config |
 | `make bindings-wheel` | Build, install and remove the [local Python wheel](bindings/README.md#local-wheel) in a fresh venv |
 | `make bindings-node` | Build and test the local [Node.js package](bindings/node/README.md) with Node 22+ and npm |
@@ -99,10 +100,9 @@ review the mathematical statement separately from the implementation. Run
 `make verify mutation` after changes to the wire library. The regular GitHub
 Actions job runs the fast build, SQLite comparisons and Bazel dependency checks. Manually launching
 the Reader workflow on GitHub also requests the full proof checks and
-compares the checked binary and experimental Python and Node readers with the public corpus.
-It relocates the C and C++ kit, installs the local Python wheel and npm package offline, and checks
-the combined preview. It checks the isolated writer against SQLite and the checked reader. It also repeats the crash suite with checked
-executables and replays both crash counterexamples.
+relocates the C and C++ kit. It compares the published CLI, checked main and installed Python and
+Node packages with SQLite on the same snapshots. It also checks fresh files against SQLite, repeats
+the crash suite with checked executables and replays both crash counterexamples.
 
 ## Reusing Turso
 

@@ -41,7 +41,9 @@ stops at the first row. Empty results must finish without a callback.
 
 ### Index inspection on main
 
-The runner also checks `--tables` and `--index` after v0.1.0. On the same
+Both v0.1.0 and main support `--tables`. Only main supports `--index`.
+Use [the release comparison](release.md#compatibility-with-main) to run both
+CLIs and the two installed drivers on the same snapshots. On the same
 inputs the checked reader matched all 41,960 entries across Chinook's 12
 indexes and all 86,582 entries in the OurAirports identifier index. The
 runner obtains stored column order from SQLite's `PRAGMA index_xinfo`,

@@ -22,6 +22,13 @@ EXAMPLES = ROOT / "examples"
 STEM = "rattlesql-preview-linux-x86_64"
 
 
+def staged():
+    archive = DIST / (STEM + ".tar.gz")
+    if Path(str(archive) + ".sha256").read_text() != f"{sha256(archive.read_bytes()).hexdigest()}  {archive.name}\n":
+        raise ValueError("preview checksum mismatch")
+    return archive
+
+
 def contents(archive, prefix):
     with tarfile.open(archive) as tar:
         for entry in tar:
@@ -103,7 +110,7 @@ def verify(archive, app):
             if run(*command, name) != expected:
                 raise ValueError(f"{command} differed from SQLite for {name!r}")
     run("sha256sum", "-c", "SHA256SUMS")
-    print("C, Python and Node matched SQLite on all five lookups")
+    print("C, Python and Node matched SQLite on all five lookups", flush=True)
     return cases
 
 

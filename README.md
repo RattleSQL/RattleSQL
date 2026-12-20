@@ -13,6 +13,7 @@ a subset of `SELECT` without calling SQLite. In [tests](docs/corpus.md) on
 
 [Download](https://github.com/RattleSQL/RattleSQL/releases/tag/v0.1.0) v0.1.0 for Linux x86-64 with AVX2.
 Use a trusted, closed UTF-8 [snapshot](docs/cli.md#make-a-snapshot) in rollback journal mode.
+Open it by its original name. A link can hide the journal from v0.1.0.
 The released CLI doesn’t lock files, read a WAL or recover a database.
 
 To build the demo on Linux, check the [prerequisites](CONTRIBUTING.md#development-loop) and run

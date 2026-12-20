@@ -34,14 +34,13 @@ jobs:
         if: github.event_name == 'workflow_dispatch'
         run: |
           make bindings-test bindings-kit bindings-wheel
-          RATTLESQL_BIN=bazel-bin/rattlesql make bindings-corpus
       - name: Round-trip new files through SQLite and the checked reader
         if: github.event_name == 'workflow_dispatch'
         run: RATTLESQL_BIN=bazel-bin/rattlesql make writer-test
       - name: Kill the checked writer and let SQLite recover
         if: github.event_name == 'workflow_dispatch'
         run: make crash-counterexample
-      - name: Install the local Node package and compare path and image queries
+      - name: Install the local Node package and check the crash fixtures
         if: github.event_name == 'workflow_dispatch'
         env:
           RATTLESQL_BIN: bazel-bin/rattlesql
@@ -49,10 +48,13 @@ jobs:
         run: |
           node --version
           npm --version
-          make bindings-node-corpus
+          make bindings-node
       - name: Compare all three packaged readers on the same snapshot
         if: github.event_name == 'workflow_dispatch'
         run: PYTHONPATH=examples python3 tools/driver_preview.py
+      - name: Check the published CLI, checked main and installed preview on the same files
+        if: github.event_name == 'workflow_dispatch'
+        run: PYTHONPATH=examples python3 tools/compatibility.py
       - name: Inject failed Linux file operations
         if: github.event_name == 'workflow_dispatch'
         run: |

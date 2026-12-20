@@ -41,3 +41,36 @@ for snapshot preparation, the SQL subset, JSON representation and errors.
 The main branch continues development. In particular, projection of overflow
 columns, compact visited-page tracking and direct index inspection postdate
 this release. Use the tagged source to reproduce these release checks.
+
+## Compatibility with main
+
+Run `make compatibility` on Linux x86-64 with the [preview prerequisites](../bindings/README.md#offline-preview).
+It downloads the v0.1.0 archive and the pinned [public inputs](corpus.md)
+on first use. Each run checks their SHA-256 digests. The [comparison](../tools/compatibility.py)
+uses the published executable, a checked build of main and fresh installations
+of the experimental Python wheel and npm package. The two adapters are unproved.
+
+| Probe | v0.1.0 CLI | Main CLI | Python and Node |
+| --- | --- | --- | --- |
+| 91 shared SELECTs | Match | Match | Match on files and images |
+| Schema, table list and 13 raw scans | Match | Match | No physical inspection API |
+| Physical index inspection | Rejected | 128,542 entries match | No physical inspection API |
+| Integer parameter and forced covering index | Rejected | Match | Match |
+| DELETE, join, unknown column, negative LIMIT | Rejected | Rejected | Rejected |
+| WAL header, UTF-16 query, truncated file | Rejected | Rejected | Rejected |
+| Visible WAL or rollback journal | Rejected | Rejected | Rejected on paths |
+
+The local run used SQLite 3.53.1, CPython 3.12.14 and Node 24.22.3.
+A match covers the tested rows, order and value types. Both drivers
+also returned the expected column names, even when there were no rows.
+
+For the [interrupted transfer](transactions.md), the test kills a writer
+after the debit. A copy of the file alone shows 30 + 30. All four readers
+refuse the original path before emitting a row. The database and journal
+keep their original bytes and modification times. SQLite rolls back the
+original and the experimental RattleSQL recovery tool restores a separate
+copy to identical bytes. All four readers then see 70 + 30.
+
+Use the original path with v0.1.0. A symlink or a second hard link can
+hide a journal beside the original name. An in-memory image never carries
+a sidecar check. Only supply a snapshot that is already consistent.

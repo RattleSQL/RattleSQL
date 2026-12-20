@@ -45,9 +45,12 @@ Both drivers expose [error codes](bindings/README.md#diagnostics) from the v1 ca
 Four [Python threads](bindings/test_overlap.py) and [Node workers](bindings/node/overlap.js) exercise
 independent reads with synchronized callbacks. No shared cursors or live writers.
 
-**Next action.** Compare the published v0.1.0 archive with the checked reader and installed drivers
-on the same closed snapshots. Check the common SQL subset and refusals, then document differences
-in [release evidence](docs/release.md). Start with `tools/corpus.py` and verify the release checksum.
+Use `make compatibility` for the [release comparison](docs/release.md#compatibility-with-main).
+It verifies the v0.1.0 archive before running both CLIs and installed drivers on identical inputs.
+
+**Next action.** Guard linked database paths in `src/pager.rt`. After the debit, a second name can hide
+the original journal and expose just 60 credits. Check the actual crash in `tools/compatibility.py`,
+add a smaller case to `tests/test_header.py`, then run `make verify compatibility`.
 
 ## Start from zero
 

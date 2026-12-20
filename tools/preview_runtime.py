@@ -1,13 +1,12 @@
 """Run the local preview on glibc 2.34 with portable Python and Node distributions."""
 from argparse import ArgumentParser
-from hashlib import sha256
 import os
 from pathlib import Path
 import shlex
 import subprocess
 from tempfile import TemporaryDirectory
 
-from driver_preview import DIST, STEM, verify
+from driver_preview import staged, verify
 
 IMAGE = "almalinux@sha256:4af44be4e5e2a369bec919a213a7c372207f5532f33fff29634ea272ec85b46e"
 
@@ -19,9 +18,7 @@ def main():
     args = parser.parse_args()
     python = args.python_root.resolve(strict=True)
     node = args.node_root.resolve(strict=True)
-    archive = DIST / (STEM + ".tar.gz")
-    if Path(str(archive) + ".sha256").read_text() != f"{sha256(archive.read_bytes()).hexdigest()}  {archive.name}\n":
-        raise ValueError("preview checksum mismatch")
+    archive = staged()
     os.environ["RATTLESQL_PYTHON"] = str(python / "bin/python3")
     os.environ["PATH"] = f"{node}/bin:" + os.environ["PATH"]
     with TemporaryDirectory(prefix="rattlesql-runtime-") as tmp:

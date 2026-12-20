@@ -38,6 +38,8 @@ RattleSQL exits. Supported inputs use UTF-8, rollback journal mode and
 power-of-two page sizes from 512 to 65,536 bytes. The header command can
 inspect other encodings. The reader rejects visible `-wal` and `-journal`
 sidecars and WAL-mode headers. These guards cannot establish consistency.
+Open the snapshot by its original name. A symlink or a second hard link
+can hide the journal from v0.1.0.
 
 ## Inspect and query
 

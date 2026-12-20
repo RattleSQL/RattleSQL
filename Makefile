@@ -167,3 +167,8 @@ bindings-kit: bindings
 .PHONY: bindings-preview
 bindings-preview: bindings-kit bindings-wheel bindings-node
 	PYTHONPATH=examples python3 tools/driver_preview.py
+
+.PHONY: compatibility
+compatibility: proof bindings-preview
+	@tools/bazel build //transactions
+	PYTHONPATH=examples python3 tools/compatibility.py
