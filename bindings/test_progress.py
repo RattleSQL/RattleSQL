@@ -22,6 +22,7 @@ class Progress(unittest.TestCase):
         for visit, source in [(rattlesql.visit, self.path), (rattlesql.visit_image, self.image)]:
             for sql, params in [(COUNT, []), ("SELECT id FROM samples WHERE s=?", ["never"]),
                                 ("SELECT b FROM samples WHERE id=257", []),
+                                ("SELECT s, count(*) FROM samples GROUP BY s LIMIT 1", []),
                                 ("SELECT id FROM samples ORDER BY s DESC, id LIMIT 1", [])]:
                 events = []
 

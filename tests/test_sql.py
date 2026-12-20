@@ -203,13 +203,13 @@ class QueryTests(DatabaseCase):
                      'SELECT k, x.*, "x".oid FROM t x WHERE X.k=5 ORDER BY x.id',
                      'SELECT [t].id, [t].k FROM t WHERE [t].id=1',
                      'SELECT count(1) AS records FROM t w WHERE w.k=5',
-                     'SELECT id AS k FROM t ORDER BY k',
+                     'SELECT id AS k FROM t ORDER BY k', 'SELECT id FROM t GROUP BY id',
                      'SELECT t.id AS r, t.k AS sort FROM t INDEXED BY ix '
                      'WHERE t.k BETWEEN 1 AND 5 ORDER BY sort, r LIMIT 2 OFFSET 1')
         for sql in ('SELECT x.id FROM t', 'SELECT t.id FROM t x', 'SELECT main.t.* FROM t',
                     'SELECT temp.t.id FROM t', 'SELECT * FROM t WHERE q.id=1',
                     'SELECT id FROM t AS x ORDER BY t.id', 'SELECT t.* FROM t AS x',
-                    'SELECT count(1) FROM t JOIN u', 'SELECT id FROM t GROUP BY id',
+                    'SELECT count(1) FROM t JOIN u', 'SELECT id FROM t GROUP BY u.id',
                     'SELECT id FROM t WHERE', 'SELECT x.id AS FROM t x', 'SELECT id AS where FROM t',
                     'SELECT id FROM t AS JOIN', 'SELECT * FROM t AS', 'SELECT id AS FROM t'):
             self.cli(sql, error=True)

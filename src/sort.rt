@@ -14,7 +14,7 @@ pub struct Order {
 // Allocator overhead and temporary decode buffers are outside these limits.
 const ROWS: usize = 65_536;
 const FIELDS: usize = 1_048_576;
-const BYTES: usize = 16_777_216;
+pub const BYTES: usize = 16_777_216;
 
 pub struct Buffer {
     pub rows: Vec<Row>,
@@ -25,8 +25,8 @@ pub struct Buffer {
 impl Buffer {
     pub fn new() -> Buffer { Buffer { rows: Vec::new(), fields: 0, bytes: 0 } }
 
-    pub fn push(&mut self, row: Row, real: &[bool]) -> Check<()> {
-        if row.fields.len() != real.len() { return Err("record does not match declared columns"); }
+    pub fn push(&mut self, row: Row, width: usize) -> Check<()> {
+        if row.fields.len() != width { return Err("record does not match declared columns"); }
         if self.rows.len() >= ROWS || row.fields.len() > FIELDS - self.fields {
             return Err("sort row or field limit exceeded");
         }
@@ -47,6 +47,7 @@ impl Buffer {
     pub fn positions(&self, keys: &[(usize, bool)], real: &[bool]) -> Vec<usize> {
         let mut order = Vec::new();
         for i in 0..self.rows.len() { order.push(i); }
+        if keys.is_empty() { return order; }
         order.sort_unstable_by(|a, b| {
             let first = &self.rows[*a];
             let second = &self.rows[*b];
@@ -80,7 +81,7 @@ fn bytes(a: &[u8], b: &[u8]) -> i8 {
 
 // SQLite BINARY order. Mixed integers and reals keep all 64 bits unless
 // REAL affinity explicitly requires conversion of compact integer storage.
-fn compare(a: &Value, b: &Value, real: bool) -> i8 {
+pub fn compare(a: &Value, b: &Value, real: bool) -> i8 {
     match (a, b) {
         (Value::Null, Value::Null) => 0,
         (Value::Null, _) => -1,

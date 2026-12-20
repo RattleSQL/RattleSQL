@@ -10,6 +10,7 @@ mod token;
 mod schema;
 mod sql;
 mod sort;
+mod group;
 
 pub use record::{Cell, Row, Value};
 pub use format::{Header, varint};
@@ -137,10 +138,29 @@ impl Statement<'_> {
         &'a self, progress: Option<Progress<'a>>, mut emit: F,
     ) -> Check<Stats> {
         let plan = &self.plan;
+        if let Some(groups) = &plan.groups {
+            let mut input = sort::Buffer::new();
+            let mut stats = tree::scan(&self.db.db, plan.root, &plan.bounds, progress, |row| {
+                input.push(row, plan.real.len())
+            })?;
+            stats.matched = 0;
+            if groups.order.take == 0 { return Ok(stats); }
+            let result = groups.collect(&input, &plan.slots, &plan.real)?;
+            let columns = vec![false; plan.slots.len()];
+            let sorted = result.positions(&groups.order.keys, &columns);
+            for i in groups.order.skip..sorted.len() {
+                if stats.matched == groups.order.take { break; }
+                let mut cells = Vec::new();
+                for field in &result.rows[sorted[i]].fields { cells.push(field.cell()); }
+                emit(&cells)?;
+                stats.matched += 1;
+            }
+            return Ok(stats);
+        }
         if let Some(order) = &plan.sort {
             let mut buffer = sort::Buffer::new();
             let mut stats = tree::scan(&self.db.db, plan.root, &plan.bounds, progress, |row| {
-                buffer.push(row, &plan.real)
+                buffer.push(row, plan.real.len())
             })?;
             let sorted = buffer.positions(&order.keys, &plan.real);
             stats.matched = 0;

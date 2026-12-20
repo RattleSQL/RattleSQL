@@ -58,6 +58,9 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
 - Keep naturally ordered plans streaming. For [buffered orders](sort.rt), retain the sort keys even
   when absent from the projection, apply pagination after ordering and account for all retained fields.
   Check hard limits before output. Exercise cancellation while collecting rows in `make bindings-test`.
+- Keep [grouping](group.rt) and sorting on the same SQLite comparator. Separate scalar empty input
+  from an empty grouping, skip NULLs and check integer overflow. Group and aggregate before OFFSET.
+  Preserve the lone count shortcut. Compare [boundary cases](../tests/test_group.py) and column names.
 - Results stream on stdout. Use `output::send` to propagate write failures. Diagnostics and per-tree stats
   belong on stderr. A late error can follow rows. Check [the CLI contract](../docs/cli.md) when changing output.
   Use cell counts for COUNT(*) on rowid intervals. A non-key table filter must decode the predicate.

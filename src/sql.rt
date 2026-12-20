@@ -4,6 +4,7 @@ use crate::filter::{MAX_TERMS, Step, Test};
 use crate::record::{Cell, Row, Value};
 use crate::tree::{Access, Bounds};
 use crate::sort::Order;
+use crate::group::{Groups, Kind};
 use crate::schema::{Table, columns};
 use crate::token::Tokens;
 
@@ -306,11 +307,76 @@ fn plan_filter(bounds: &mut Bounds, table: &Table) -> Check<bool> {
     Ok(false)
 }
 
+struct Item {
+    kind: Kind,
+    field: Reference,
+    label: Option<String>,
+    expression: String,
+}
+
+fn item(t: &mut Tokens<'_>) -> Check<Item> {
+    let saved = t.rest;
+    let mut kind = if t.eat("count") { Kind::Count }
+        else if t.eat("sum") { Kind::Sum }
+        else if t.eat("min") { Kind::Min }
+        else if t.eat("max") { Kind::Max }
+        else { Kind::Key };
+    let field = if !matches!(kind, Kind::Key) && t.eat("(") {
+        let source = if matches!(kind, Kind::Count) && (t.eat("*") || t.eat("1")) {
+            kind = Kind::All;
+            Reference { owner: None, column: None }
+        } else {
+            if t.eat("null") || t.eat("distinct") { return Err("unsupported aggregate operand"); }
+            reference(t, false)?
+        };
+        t.expect(")")?;
+        source
+    } else {
+        t.rest = saved;
+        kind = Kind::Key;
+        reference(t, true)?
+    };
+    let expression = saved[..saved.len() - t.rest.len()].trim_start().to_string();
+    let label = if field.column.is_none() && matches!(kind, Kind::Key) { None } else { alias(t, false)? };
+    Ok(Item { kind, field, label, expression })
+}
+
+fn ordinal(t: &mut Tokens<'_>, width: usize) -> Check<Option<usize>> {
+    let saved = t.rest;
+    if let Ok(n) = t.next()?.parse::<usize>() {
+        if n == 0 || n > width { return Err("result position out of range"); }
+        return Ok(Some(n - 1));
+    }
+    t.rest = saved;
+    Ok(None)
+}
+
+// A grouped ordering refers to a result column. An unqualified AS label
+// can name an aggregate. Qualified references always use the input schema.
+fn group_order(t: &mut Tokens<'_>, table: &Table, visible: &str, names: &[String],
+               slots: &[usize], kinds: &[Kind]) -> Check<usize> {
+    if let Some(i) = ordinal(t, slots.len())? { return Ok(i); }
+    let field = reference(t, false)?;
+    validate_owner(&field, visible)?;
+    let name = field.column.ok_or("expected group ordering column")?;
+    if field.owner.is_none() {
+        for i in 0..names.len() {
+            if name.eq_ignore_ascii_case(&names[i]) { return Ok(i); }
+        }
+    }
+    let key = resolve(table, &name)?;
+    for i in 0..slots.len() {
+        if matches!(kinds[i], Kind::Key) && slots[i] == key { return Ok(i); }
+    }
+    Err("ORDER BY requires a grouped output")
+}
+
 pub struct Plan {
     pub root: u32,
     pub bounds: Bounds,
     pub column_names: Vec<String>,
-    slots: Vec<usize>,
+    pub slots: Vec<usize>,
+    pub groups: Option<Groups>,
     pub real: Vec<bool>,
     pub sort: Option<Order>,
 }
@@ -356,27 +422,11 @@ pub fn parse(schema: &[Row], query: &str, params: &[Cell<'_>]) -> Prepared<Plan>
     let mut next = 0;
     let mut t = Tokens { rest: query };
     t.expect("select")?;
-    let saved = t.rest;
-    let count = t.eat("count") && t.eat("(");
     let mut projected = Vec::new();
     let mut column_names = Vec::new();
-    if count {
-        // A literal 1 is non-NULL for every row. Both forms can count slots.
-        if !t.eat("*") { t.expect("1")?; }
-        t.expect(")")?;
-        let expression = saved[..saved.len() - t.rest.len()].trim_start();
-        column_names.push(match alias(&mut t, false)? {
-            Some(label) => label,
-            None => expression.to_string(),
-        });
-    } else {
-        t.rest = saved;
-        loop {
-            let field = reference(&mut t, true)?;
-            let label = if field.column.is_some() { alias(&mut t, false)? } else { None };
-            projected.push((field, label));
-            if !t.eat(",") { break; }
-        }
+    loop {
+        projected.push(item(&mut t)?);
+        if !t.eat(",") { break; }
     }
     t.expect("from")?;
     let mut name = t.name()?;
@@ -407,10 +457,24 @@ pub fn parse(schema: &[Row], query: &str, params: &[Cell<'_>]) -> Prepared<Plan>
         if col.alias { rowid_name = col.name.as_str(); }
     }
     // Name outputs before any physical remapping to a primary or covering index.
-    for (field, label) in projected {
+    let mut kinds = Vec::new();
+    let mut aggregates = false;
+    for Item { kind, field, label, expression } in projected {
         validate_owner(&field, visible)?;
+        if !matches!(kind, Kind::Key) {
+            aggregates = true;
+            let slot = match field.column {
+                Some(column) => resolve(&table, &column)?,
+                None => cols.len(), // count(*) reads no record field
+            };
+            slots.push(slot);
+            kinds.push(kind);
+            column_names.push(match label { Some(name) => name, None => expression });
+            continue;
+        }
         if let Some(column) = field.column {
             let slot = resolve(&table, &column)?;
+            kinds.push(Kind::Key);
             slots.push(slot);
             if let Some(label) = label {
                 aliases.push((label.to_string(), slot));
@@ -426,6 +490,7 @@ pub fn parse(schema: &[Row], query: &str, params: &[Cell<'_>]) -> Prepared<Plan>
                 // SQLite names expanded stars during alias resolution.
                 // An earlier star wins over a later AS with the same name.
                 let slot = if cols[i].alias { cols.len() } else { i };
+                kinds.push(Kind::Key);
                 aliases.push((cols[i].name.to_string(), slot));
                 slots.push(slot);
                 column_names.push(cols[i].name.to_string());
@@ -433,18 +498,40 @@ pub fn parse(schema: &[Row], query: &str, params: &[Cell<'_>]) -> Prepared<Plan>
         }
     }
     let mut bounds = Bounds::all();
-    bounds.count_only = count;
     let mut equality = false;
     if t.eat("where") {
         conditions(&mut t, &table, visible, params, &mut next, &mut bounds.program, 0)?;
         equality = plan_filter(&mut bounds, &table)?;
     }
+    let mut by = Vec::new();
+    if t.eat("group") {
+        t.expect("by")?;
+        loop {
+            if by.len() >= 8 { return Err(PrepareError::Sql("at most eight group keys")); }
+            let key = if let Some(i) = ordinal(&mut t, slots.len())? {
+                if !matches!(kinds[i], Kind::Key) { return Err(PrepareError::Sql("cannot group by aggregate")); }
+                slots[i]
+            } else {
+                key_slot(&mut t, &table, visible, &[])?
+            };
+            by.push((key, false));
+            if !t.eat(",") { break; }
+        }
+    }
+    let count = by.is_empty() && kinds.len() == 1 && matches!(kinds[0], Kind::All);
+    let grouped = !by.is_empty() || (aggregates && !count);
+    bounds.count_only = count;
+    if count { slots.clear(); }
     let mut keys = Vec::new();
     if t.eat("order") {
         t.expect("by")?;
         loop {
             if keys.len() >= 8 { return Err(PrepareError::Sql("at most eight ordering terms")); }
-            let key = key_slot(&mut t, &table, visible, &aliases)?;
+            let key = if grouped {
+                group_order(&mut t, &table, visible, &column_names, &slots, &kinds)?
+            } else {
+                key_slot(&mut t, &table, visible, &aliases)?
+            };
             let desc = t.eat("desc");
             if !desc { t.eat("asc"); }
             keys.push((key, desc));
@@ -481,6 +568,49 @@ pub fn parse(schema: &[Row], query: &str, params: &[Cell<'_>]) -> Prepared<Plan>
     t.end()?;
     if next != params.len() { return Err(PrepareError::Bind("unused parameter")); }
 
+    if grouped {
+        if forced { return Err(PrepareError::Sql("forced indexes on aggregates are unsupported")); }
+        if all || slots.len() > 64 { return Err(PrepareError::Sql("expected up to 64 explicit grouped outputs")); }
+        for i in 0..slots.len() {
+            let slot = slots[i];
+            if matches!(kinds[i], Kind::Key) && !by.contains(&(slot, false)) {
+                return Err(PrepareError::Sql("non-aggregate column must appear in GROUP BY"));
+            }
+            if slot < cols.len() {
+                let col = &cols[slot];
+                if matches!(kinds[i], Kind::Min | Kind::Max) && !col.binary {
+                    return Err(PrepareError::Sql("MIN and MAX require BINARY collation"));
+                }
+                if matches!(kinds[i], Kind::Sum) && !col.filterable {
+                    return Err(PrepareError::Sql("SUM requires an INTEGER or untyped column"));
+                }
+                slots[i] = col.stored;
+            }
+        }
+        for (slot, _) in &mut by {
+            if *slot < cols.len() {
+                let col = &cols[*slot];
+                if !col.binary { return Err(PrepareError::Sql("GROUP BY requires BINARY collation")); }
+                *slot = col.stored;
+            }
+        }
+        if table.leading.is_some() {
+            bounds.access = Access::Index;
+            for col in cols { real[col.stored] = col.real; }
+            if let Some(k) = bounds.filter { bounds.filter = Some(cols[k].stored); }
+        }
+        select_fields(&mut bounds, &slots, cols.len(), &None);
+        for &(slot, _) in &by {
+            if slot < cols.len() { bounds.selected[slot] = true; }
+        }
+        let order = Order { keys, skip: bounds.offset, take: bounds.limit };
+        bounds.offset = 0;
+        bounds.desc = false;
+        if bounds.limit != 0 { bounds.limit = usize::MAX; }
+        let groups = Some(Groups { by, kinds, order });
+        return Ok(Plan { root, bounds, slots, real, column_names, sort: None, groups });
+    }
+
     if let Some((leading, reverse)) = table.leading {
         if forced { return Err(PrepareError::Sql("secondary seeks on WITHOUT ROWID tables are unsupported")); }
         let streams = keys.len() == 1 && order == Some(leading);
@@ -491,7 +621,7 @@ pub fn parse(schema: &[Row], query: &str, params: &[Cell<'_>]) -> Prepared<Plan>
         for i in 0..cols.len() { real[cols[i].stored] = cols[i].real; }
         if let Some(key) = bounds.filter { bounds.filter = Some(cols[key].stored); }
         if !all { select_fields(&mut bounds, &slots, cols.len(), &sort); }
-        return Ok(Plan { root, bounds, slots, real, column_names, sort });
+        return Ok(Plan { root, bounds, slots, real, column_names, sort, groups: None });
     }
 
     // A covering index contains the filtered field followed by the true
@@ -526,7 +656,7 @@ pub fn parse(schema: &[Row], query: &str, params: &[Cell<'_>]) -> Prepared<Plan>
         sort = buffered_order(&mut bounds, &table, keys, streams)?;
         if !all { select_fields(&mut bounds, &slots, cols.len(), &sort); }
     }
-    Ok(Plan { root, bounds, slots, real, column_names, sort })
+    Ok(Plan { root, bounds, slots, real, column_names, sort, groups: None })
 }
 
 pub fn project<'a>(plan: &Plan, row: &'a Row) -> Check<Vec<Cell<'a>>> {

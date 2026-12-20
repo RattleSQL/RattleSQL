@@ -109,8 +109,9 @@ ASCII case. Names allow double quotes, backticks and square brackets. Double
 an embedded quote or backtick. UTF-8 identifiers are supported.
 
 ```text
-SELECT ( * | count(*) | count(1) | column [, column ...] ) FROM table [AS alias] [INDEXED BY name | NOT INDEXED]
+SELECT ( * | column | aggregate ) [, ...] FROM table [AS alias] [INDEXED BY name | NOT INDEXED]
   [WHERE predicate]
+  [GROUP BY key [, key ...]]
   [ORDER BY key [ASC | DESC] [, key [ASC | DESC] ...]]
   [LIMIT nonnegative_integer [OFFSET integer]] [;]
 ```
@@ -142,6 +143,31 @@ On main, `LIMIT 10 OFFSET 20` returns up to ten rows after the first twenty matc
 offset skips nothing. Use an explicit ORDER BY to keep pages stable. Offset pagination
 still visits skipped matches. `count(1)` counts every matching row just like `count(*)`.
 A positive offset skips the single count result.
+
+### Grouping and totals on main
+
+```sql
+SELECT AlbumId, count(*) AS tracks, sum(Milliseconds) AS duration
+FROM Track GROUP BY AlbumId ORDER BY duration DESC, AlbumId LIMIT 10;
+```
+
+Group by up to eight BINARY columns or their one-based output positions.
+Every selected column outside an aggregate must be a group key. Order groups
+by a projected key, output name or position. Pagination applies to groups.
+NULL keys form one group. An empty input produces no groups.
+
+`count(column)` skips NULLs. `min` and `max` compare non-NULL values in BINARY
+order. `sum` accepts integer values on INTEGER or untyped columns. A non-integer
+value or signed 64-bit overflow fails the query. With no non-NULL input, the
+count is zero and the other aggregates return NULL. Without GROUP BY an
+aggregate returns one row even when the filter removes every input row.
+
+Grouped queries and aggregates other than a lone `count(*)` or `count(1)`
+use the sort limits above for input and output separately, with up to 64
+explicit outputs. HAVING, DISTINCT, and forced indexes on these buffered
+aggregates are unsupported.
+
+### Tables and filters
 
 The [schema parser](../src/schema.rt) recognizes a subset of rowid tables.
 It handles common sized types, REAL affinity, inline and table primary keys,

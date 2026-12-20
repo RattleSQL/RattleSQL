@@ -13,10 +13,10 @@ disposable files until locking, atomicity, durability and recovery have independ
 **M10 is active.** Finish the music catalogue with joins and grouping. Keep M8's experimental
 [drivers](bindings/README.md) working through each change. Defer ABI stabilization until the workload runs.
 
-**Next action.** Group by a single column and compute count(*) with integer sums in
-[sql.rt](src/sql.rt). Start from album totals in `make catalogue`. Test NULLs, empty input, overflow,
-typed output and pagination after grouping. Reuse [ordering](src/sort.rt) and bound retained state.
-Then support joins to a rowid primary key for album artist and playlist membership.
+**Next action.** Join two rowid tables on an INTEGER PRIMARY KEY. Cover both operand orders,
+ambiguous names, duplicate matches, NULLs and no matches. Preserve progress across both trees.
+Check album artist, playlist and artist totals in `make catalogue` and the [group tests](tests/test_group.py).
+Then measure the four catalogue screens through the drivers.
 
 Run `make test matrix dialect` while iterating. [The 358 reads](docs/dialect.md) compare one closed
 snapshot with SQLite. For new matches run `make dialect-record` and review the named changes.

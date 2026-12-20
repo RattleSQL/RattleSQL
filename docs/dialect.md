@@ -25,7 +25,7 @@ an ORDER BY. The original six matches and the first 38 matches on main all agree
 ## Music catalogue
 
 Run `make catalogue` to try [16 requests](../site/catalogue.json) against
-[Chinook](corpus.md). The first 12 use a single table. The final four need joins or grouping.
+[Chinook](corpus.md). The first 12 use a single table without grouping. The final four need joins or grouping.
 All requests use the same SQL and bound values in SQLite, the checked CLI, Python
 and a local npm installation. The CLI uses `text:` for text parameters. All three readers must
 agree on every refusal. A successful CLI call must return the exact typed rows in order.
@@ -33,7 +33,7 @@ Both RattleSQL drivers read the file and a byte image. The [runner](../tools/cat
 column names even for the missing track, plus row order, field types and values. Unsupported
 requests must fail before either driver delivers a header or row.
 
-The first 12 requests match SQLite 3.53.1. The [report](https://rattlesql.dev/coverage.html)
+The first 12 requests and album totals match SQLite 3.53.1. The [report](https://rattlesql.dev/coverage.html)
 shows the checked CLI's `--stats` for every matching request. Page visits exclude the three schema
 pages. These are logical visits on the pinned file, independent of the operating system's cache.
 The runner repeats each query with statistics enabled and verifies the rows again.
@@ -45,6 +45,7 @@ The runner repeats each query with statistics enabled and verifies the rows agai
 | Count tracks in playlist 1 | 1 | 9 | 0 |
 | Find the first eight artists starting with A | 8 | 3 | 275 |
 | List the tracks on album 1 | 10 | 58 | 3,503 |
+| Count tracks and sum durations for the first ten albums | 10 | 58 | 3,503 |
 
 The playlist count uses index entries directly. The album request also needs track names,
 which are absent from the AlbumId index. It scans every track. To try the artist search,

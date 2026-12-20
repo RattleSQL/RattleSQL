@@ -1,0 +1,118 @@
+// Group a bounded set of input rows. Equal keys keep their scan order,
+// including the first stored representation of a numeric tie.
+use crate::{Check, Row, Value};
+use crate::sort::{Buffer, Order, compare, BYTES};
+
+pub enum Kind {
+    Key,
+    All,
+    Count,
+    Sum,
+    Min,
+    Max,
+}
+
+pub struct Groups {
+    pub by: Vec<(usize, bool)>,
+    pub kinds: Vec<Kind>,
+    pub order: Order,
+}
+
+fn same(a: &Row, b: &Row, keys: &[(usize, bool)], real: &[bool]) -> bool {
+    for &(k, _) in keys {
+        if k == real.len() {
+            if a.id != b.id { return false; }
+        } else if compare(&a.fields[k], &b.fields[k], real[k]) != 0 {
+            return false;
+        }
+    }
+    true
+}
+
+// Reserve the variable-length bytes before copying. Multiple projections
+// of the same long key can cost more than the whole input table.
+fn copy(row: &Row, k: usize, real: &[bool], room: &mut usize) -> Check<Value> {
+    if k == real.len() { return Ok(Value::Integer(row.id)); }
+    Ok(match &row.fields[k] {
+        Value::Null => Value::Null,
+        Value::Integer(n) => if real[k] { Value::Real(*n as f64) } else { Value::Integer(*n) },
+        Value::Real(x) => Value::Real(*x),
+        Value::Text(s) => {
+            if s.len() > *room { return Err("group payload limit exceeded"); }
+            *room -= s.len();
+            Value::Text(s.to_string())
+        }
+        Value::Blob(b) => {
+            if b.len() > *room { return Err("group payload limit exceeded"); }
+            *room -= b.len();
+            Value::Blob(b.to_vec())
+        }
+    })
+}
+
+fn aggregate(rows: &[Row], ids: &[usize], kind: &Kind, k: usize,
+             real: &[bool], room: &mut usize) -> Check<Value> {
+    if matches!(kind, Kind::Key) {
+        let first = *ids.first().ok_or("missing group row")?;
+        return copy(&rows[first], k, real, room);
+    }
+    if matches!(kind, Kind::All) { return Ok(Value::Integer(ids.len() as i64)); }
+    let mut count = 0;
+    let mut sum: i64 = 0;
+    let mut best = None;
+    for &i in ids {
+        let row = &rows[i];
+        let id = Value::Integer(row.id);
+        let x = if k == real.len() { &id } else { &row.fields[k] };
+        if matches!(x, Value::Null) { continue; }
+        count += 1;
+        match kind {
+            Kind::Sum => {
+                let Value::Integer(n) = x else { return Err("SUM requires stored integers"); };
+                sum = sum.checked_add(*n).ok_or("integer overflow in SUM")?;
+            }
+            Kind::Min | Kind::Max => {
+                if let Some(j) = best {
+                    let other: &Row = &rows[j];
+                    let key = Value::Integer(other.id);
+                    let y = if k == real.len() { &key } else { &other.fields[k] };
+                    let side = compare(x, y, k < real.len() && real[k]);
+                    if (side < 0 && matches!(kind, Kind::Min)) ||
+                       (side > 0 && matches!(kind, Kind::Max)) { best = Some(i); }
+                } else { best = Some(i); }
+            }
+            _ => {}
+        }
+    }
+    if matches!(kind, Kind::Count) { return Ok(Value::Integer(count)); }
+    if count == 0 { return Ok(Value::Null); }
+    if matches!(kind, Kind::Sum) { return Ok(Value::Integer(sum)); }
+    copy(&rows[best.ok_or("missing aggregate value")?], k, real, room)
+}
+
+impl Groups {
+    pub fn collect(&self, input: &Buffer, slots: &[usize], real: &[bool]) -> Check<Buffer> {
+        let rows = &input.rows;
+        let sorted = input.positions(&self.by, real);
+        let mut result = Buffer::new();
+        let mut room = BYTES;
+        // A scalar aggregate produces one row for empty input. GROUP BY
+        // produces no groups. Pagination happens only after aggregation.
+        let mut start = 0;
+        if sorted.is_empty() && !self.by.is_empty() { return Ok(result); }
+        loop {
+            let mut end = start;
+            while end < sorted.len() && same(&rows[sorted[start]], &rows[sorted[end]], &self.by, real) {
+                end += 1;
+            }
+            let mut fields = Vec::new();
+            for i in 0..slots.len() {
+                fields.push(aggregate(rows, &sorted[start..end], &self.kinds[i], slots[i], real, &mut room)?);
+            }
+            result.push(Row { id: 0, fields }, slots.len())?;
+            if end == sorted.len() { break; }
+            start = end;
+        }
+        Ok(result)
+    }
+}
