@@ -17,6 +17,9 @@ owns all Rattle journal and database writes. [The harness](crash.py) owns observ
   negative control. Revisit atomic sector size, checkpoints and sync assumptions when changing write order.
 - Check [indexed batches](test_batch.py) against independent parameterized SQL. Test inserts and deletes
   that change file length. Compare index entries and page counts as well as rows after both recovery paths.
+- [Sequences](sequence.py) keep a single inode across batches. Preserve independent SQLite transactions
+  and compare bytes after every interruption. Choose checkpoints that the generated edits guarantee.
+  A table root or index can stay unchanged. Run `make sequence-test` and retain the failing seed and step.
 - A new operation needs a checkpoint, an expected state and a regression on each side of the commit point.
   Keep the command output, public examples and the recovery contract in sync.
 - Regenerate [one crash](../site/transfer.json) with `python3 transactions/crash.py --json` and

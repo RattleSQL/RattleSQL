@@ -50,12 +50,17 @@ def child(folder, mode="transfer", *args, restore_signals=True):
             process.wait(timeout=10)
 
 
-def step(process, name):
+def next_event(process, name):
     require(select.select([process.stdout], [], [], 10)[0], f"timeout before {name}")
     observed = process.stdout.readline().decode().strip()
     if not observed:
         process.wait(timeout=10)
         raise AssertionError(f"writer stopped before {name}: {process.stderr.read()!r}")
+    return observed
+
+
+def step(process, name):
+    observed = next_event(process, name)
     require(name == observed, f"expected {name}, saw {observed}")
 
 

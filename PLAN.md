@@ -20,8 +20,9 @@ Rattle recovery matches SQLite on the fixture, including 24 kills during rollbac
 [Indexed batches](docs/transactions.md#indexed-batches) cover updates, deletes, constraints, growth and shrink.
 `make reverse-demo` kills SQLite between cache flushes. Rattle restores the [journal](docs/transactions.md).
 [Existing-file checks](transactions/test_existing.py) require exact locked images. Refuse stale plans and rollover.
-**Next action.** Generate reproducible edit sequences on a single database in transactions/sequence.py.
-Compare every commit, rollback and crash with SQLite. Include resizes and constraint failures.
+`make sequence-test` compares 1,024 batches on one file. Both engines agree after 512 interruptions.
+**Next action.** Extend transactions/faults.py to fail file resizes and exercise partial extension
+in transactions/test_short.py. Check both recovery paths with `make fault-test crash-verify`.
 
 ## Start from zero
 

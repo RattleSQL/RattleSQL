@@ -7,11 +7,11 @@ from tempfile import TemporaryDirectory
 import unittest
 
 import crash
-from test_batch import START, TABLE, compare, complete, encode, execute, reference
+from batches import START, TABLE, compare, complete, encode, execute, reference
 
 
 def existing(version, rows, edits):
-    return ["existing", str(version), *encode(rows, edits)[1:]]
+    return encode(rows, edits, version=version)
 
 
 class Existing(unittest.TestCase):

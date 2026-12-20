@@ -119,3 +119,7 @@ power-test: build .local/transactions
 .PHONY: reverse-demo
 reverse-demo: build .local/transactions
 	@python3 transactions/reverse.py
+
+.PHONY: sequence-test
+sequence-test: build .local/transactions
+	python3 transactions/sequence.py

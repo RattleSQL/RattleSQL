@@ -219,3 +219,37 @@ restores Titan but before it restores Europa. A standalone copy passes
 `integrity_check` with 70 + 70 credits. Reopening with the journal
 brings the total back to 100. [Try](https://rattlesql.dev/#crash) the
 second crash and restart recovery yourself.
+
+## A thousand transactions on one file
+
+Run `make sequence-test` to replay 1,024 batches on the same database.
+The [generator](../transactions/sequence.py) varies signed rowids, unique
+ranks, UTF-8 text and overflow sizes. A separate in-memory SQLite database
+executes the same edits as parameterized SQL. It commits or rolls back
+according to the chosen crash point. After each batch both readers scan
+the table and index, SQLite runs `integrity_check` and the harness checks
+the change counter, file size and inode. A rollback must restore every byte.
+
+With seed 1949, SQLite 3.53.1 and the checked executables, the run attempted
+2,769 edits. The file grew 133 times and shrank 113 times.
+
+| Outcome | Batches |
+| --- | ---: |
+| Committed and acknowledged | 256 |
+| Committed, writer killed before acknowledgement | 64 |
+| Explicit rollback | 128 |
+| Rejected by a constraint | 128 |
+| Rolled back after a crash | 448 |
+
+Of the 512 interrupted batches, 64 lost a second process during recovery.
+SQLite and RattleSQL restarted on independent copies of each interrupted
+state. All 512 pairs matched byte for byte. The controller knew which
+operations had been attempted. It never retried an unacknowledged commit.
+
+To reproduce with the checked executables or change the seed, run
+
+```sh
+make crash-verify
+RATTLESQL_BIN=bazel-bin/rattlesql RATTLESQL_TX=bazel-bin/transactions/transactions \
+    python3 transactions/sequence.py --seed 1949 --steps 1024
+```
