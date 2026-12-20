@@ -10,11 +10,11 @@ disposable files until locking, atomicity, durability and recovery have independ
 
 ## Now
 
-**M1 is active.** Prove the complete SQLite varint decoder and demonstrate a failing implementation.
-**Next action.** Show suffix independence and build a counterexample demo against the [decoder](wire/src/lib.rt).
-[Byte-level tests](tests/test_varint.py) now pin the behavior through `--varint HEX [OFFSET]`.
-Start with `make test` and [the current contracts](wire/src/lib.rt). Run `make proof-wire` while iterating.
-The reader now uses nine finite stages checked against the [mathematical model](wire/specs/Lib.antt).
+**M2 is active.** Deliver a dependable read-only v0.1 CLI. The [M1 proof and replay](docs/varint.md)
+are live in the [counterexample lab](https://rattlesql.dev/#proof).
+**Next action.** Exercise [the schema parser](src/sql.rt) on Chinook and a snapshot of OurAirports.
+Chinook's bracketed names, length-qualified types and table-level primary keys currently stop SQL reads.
+Use SQLite as the oracle, exercise all tables and add small regression cases before widening the grammar.
 
 ## Start from zero
 
@@ -37,22 +37,7 @@ first. The sequence after v0.1, the binding languages and the acceptance details
 
 - [x] M0. Read real SQLite files and check storage primitives. [Evidence](docs/measurements.md)
 
-- [ ] M1. Demonstrate a complete checked varint decoder.
-  - Scope the theorem over the input slice and starting cursor. Use a mathematical value and consumed length
-    independent of the implementation. On success advance by exactly one to nine bytes. On truncation return
-    an error at the end of the slice. A start already beyond the end fails without advancing.
-  - Preserve the current first-terminating-byte rule. Bytes one through eight contribute seven bits each.
-    Byte nine contributes all eight bits, even with its high bit set. Leave signed interpretation to the caller.
-    Compare [SQLite section 1.6](https://sqlite.org/fileformat2.html#b_tree_pages) with Turso's read_varint.
-    Record differences in treatment of malformed inputs before changing the current reader's behavior.
-  - Prove termination, safe indexing, exact value and exact next cursor. Show trailing bytes cannot affect a
-    successful decode. Include an invalid starting offset. Distinguish decoding from canonical encoding checks.
-  - Route payload lengths, rowids, serial tags and interior keys through the checked implementation.
-    Trace callers in [tree.rt](src/tree.rt) and [record.rt](src/record.rt). Avoid a parallel demo decoder.
-  - Demonstrate both a ninth-bit fault and a new cursor or early-termination fault. Each deliberate mutation
-    must fail at its intended clause. Show the input, expected result and incorrect outcome in a short example.
-  - Exit when `make verify mutation` reproduces the checked behavior and negative controls, including all
-    nine lengths and signed key extremes. Link the contract and runnable example in the README.
+- [x] M1. Check the complete varint decoder and replay two failures. [Proof and demo](docs/varint.md)
 
 - [ ] M2. Ship v0.1 as a dependable read-only CLI for common SQLite snapshots.
   - Start with real, redistributable examples. Pick a small application database and a larger public dataset.
