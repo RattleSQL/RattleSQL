@@ -31,6 +31,45 @@ fn be16(page: &mut [u8], at: usize, n: usize) {
     page[at + 1] = n as u8;
 }
 
+fn be32(buf: &mut [u8], at: usize, n: usize) {
+    be16(buf, at, n >> 16);
+    be16(buf, at + 2, n);
+}
+
+// SQLite numbers pages from one. Only allocate at EOF, leaving links zero
+// until another page exists. Bound the size of the in-memory experiment.
+fn allocate(image: &mut Vec<u8>) -> Check<usize> {
+    let page = image.len() / PAGE + 1;
+    if page > 16384 { return Err("image exceeds 64 MiB"); }
+    image.resize(page * PAGE, 0);
+    Ok(page)
+}
+
+fn cell(image: &mut Vec<u8>, id: i64, record: &[u8]) -> Check<Vec<u8>> {
+    let mut cell = Vec::new();
+    put(&mut cell, record.len() as u64)?;
+    put(&mut cell, id as u64)?;
+    let mut pos = wire::local_payload(PAGE, record.len());
+    cell.extend_from_slice(&record[..pos]);
+    let mut previous = 0;
+    while pos < record.len() {
+        let page = allocate(image)?;
+        if previous == 0 {
+            let link = cell.len();
+            cell.resize(link + 4, 0);
+            be32(&mut cell, link, page);
+        } else {
+            be32(image, previous, page);
+        }
+        previous = (page - 1) * PAGE;
+        let start = previous + 4;
+        let n = (record.len() - pos).min(PAGE - 4);
+        image[start..start + n].copy_from_slice(&record[pos..pos + n]);
+        pos += n;
+    }
+    Ok(cell)
+}
+
 struct Leaf {
     base: usize,
     top: usize,
@@ -44,18 +83,11 @@ impl Leaf {
         Leaf { base, top: PAGE, count: 0 }
     }
 
-    fn append(&mut self, page: &mut [u8], id: i64, record: &[u8]) -> Check<()> {
-        if wire::local_payload(PAGE, record.len()) != record.len() {
-            return Err("overflow payload");
-        }
-        let mut cell = Vec::new();
-        put(&mut cell, record.len() as u64)?;
-        put(&mut cell, id as u64)?;
-        cell.extend_from_slice(record);
+    fn append(&mut self, page: &mut [u8], cell: &[u8]) -> Check<()> {
         let slot = self.base + 8 + self.count * 2;
         if !room(self.top, slot, cell.len()) { return Err("table leaf full"); }
         let next = self.top - cell.len();
-        page[next..self.top].copy_from_slice(&cell);
+        page[next..self.top].copy_from_slice(cell);
         self.top = next;
         self.count += 1;
         be16(page, slot, next);
@@ -65,12 +97,12 @@ impl Leaf {
     }
 }
 
-fn schema(page: &mut [u8]) -> Check<()> {
+fn schema(image: &mut Vec<u8>) -> Check<()> {
+    let page = &mut image[..PAGE];
     page[..16].copy_from_slice(b"SQLite format 3\0");
     be16(page, 16, PAGE);
     page[18..24].copy_from_slice(&[1, 1, 0, 64, 32, 32]);
     page[27] = 1; // change counter
-    page[31] = 2; // database size in pages
     page[43] = 1; // schema cookie
     page[47] = 4; // schema format
     page[59] = 1; // UTF-8
@@ -82,32 +114,35 @@ fn schema(page: &mut [u8]) -> Check<()> {
     record.extend_from_slice(b"tableitemsitems");
     record.push(2);
     record.extend_from_slice(DDL.as_bytes());
+    let cell = cell(image, 1, &record)?;
+    let page = &mut image[..PAGE];
     let mut leaf = Leaf::start(page, 100);
-    leaf.append(page, 1, &record)
+    leaf.append(page, &cell)
 }
 
 fn build(args: &[String]) -> Check<Vec<u8>> {
     if args.len() % 2 != 0 { return Err("expected pairs of ID and TEXT"); }
     let mut image = vec![0u8; 2 * PAGE];
-    schema(&mut image[..PAGE])?;
-    let page = &mut image[PAGE..];
-    let mut leaf = Leaf::start(page, 0);
+    schema(&mut image)?;
+    let mut leaf = Leaf::start(&mut image[PAGE..2 * PAGE], 0);
     let mut previous = 0i64;
     let mut i = 0;
     while i < args.len() {
         let id = args[i].parse::<i64>().map_err(|_| "invalid rowid")?;
         if i > 0 && id <= previous { return Err("rowids must be strictly increasing"); }
         let text = args[i + 1].as_bytes();
-        if text.len() > PAGE { return Err("overflow payload"); }
         // The rowid alias occupies a NULL field in the stored record.
         let mut record = vec![0u8, 0];
         put(&mut record, 13 + 2 * text.len() as u64)?;
         record[0] = record.len() as u8;
         record.extend_from_slice(text);
-        leaf.append(page, id, &record)?;
+        let cell = cell(&mut image, id, &record)?;
+        leaf.append(&mut image[PAGE..2 * PAGE], &cell)?;
         previous = id;
         i += 2;
     }
+    let pages = image.len() / PAGE;
+    be32(&mut image, 28, pages);
     Ok(image)
 }
 

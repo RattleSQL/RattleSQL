@@ -11,9 +11,9 @@ disposable files until locking, atomicity, durability and recovery have independ
 ## Now
 
 **M6 is active.** Create new databases in an isolated writer. The CLI, library and v0.1 release remain read-only.
-The [writer](writer/README.md) creates a schema and one table leaf. SQLite can edit the resulting files.
-**Next action.** Add overflow allocation to writer/src/main.rt using wire::local_payload and 4092-byte chunks.
-Run `make writer-test` across the 4061-byte payload boundary and the last partial page. Then split full leaves.
+The [writer](writer/README.md) creates a schema, a table leaf and linked overflow pages. SQLite can edit the files.
+**Next action.** Split a full leaf in writer/src/main.rt. Use signed separators and a fixed page-two root.
+Run `make writer-test` on exact fits and the first split. Include overflow chains on both sides.
 
 ## Start from zero
 

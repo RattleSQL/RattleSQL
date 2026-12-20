@@ -19,9 +19,11 @@ print(db.execute("SELECT * FROM items ORDER BY id").fetchall())  # [(-1, 'Io'), 
 PY
 ```
 
-The image has a 4 KiB schema page and a single 4 KiB table leaf. Duplicate or
-unsorted keys, overflow records and full pages fail before output. Discard
-the stream on any error. There is no transaction, file locking or recovery.
+A 4 KiB schema page precedes one 4 KiB table leaf. Large values spill
+onto linked pages with 4,092 bytes of payload each. Duplicate or unsorted
+keys, a full leaf or an image over 64 MiB fail before output. The operating
+system also limits argument sizes. Discard the stream on any error.
+There is no transaction, file locking or recovery.
 
 Rattle proves that the space check accepts exactly when a cell and its
 two-byte pointer fit. Every integer encoded by [Turso](src/encode.rt) is

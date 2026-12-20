@@ -6,4 +6,6 @@
   Use UTF-8 byte lengths for serial types. Check varint boundaries against SQLite with `make writer-test`.
 - Page offsets include the 100-byte database header on page one. Cell pointers take two bytes each.
   Keep the capacity contract in sync with the append path. Test exact fits and the next byte.
+- Allocate at EOF by page number. Reacquire slices after resizing the image. Use wire::local_payload for
+  the prefix, then a four-byte next link per overflow page. Test a partial tail and an exact multiple.
 - Update these rules where an invariant changes. Keep unsupported inputs out of stdout.

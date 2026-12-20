@@ -61,7 +61,15 @@ class Images(unittest.TestCase):
     def test_exact_leaf_capacity(self):
         self.round_trip([(1, "x" * 4057), (2, "y" * 15)])
         self.reject(["1", "x" * 4057, "2", "y" * 16], "leaf full")
-        self.reject(["1", "x" * 4058], "overflow payload")
+
+    def test_overflow(self):
+        # With 4 KiB pages the local minimum is 489 and a link leaves 4092 bytes.
+        # At 4577 text bytes a four-byte record header fills the chain exactly.
+        for size, pages in [(4058, 3), (4576, 3), (4577, 3), (4578, 3),
+                            (8149, 3), (8150, 4), (120000, 31)]:
+            with self.subTest(size=size):
+                self.round_trip([(1, "z" * size)], pages)
+        self.round_trip([(-2, "雪" * 3000), (7, "q" * 5000)], 5)
 
     def test_no_output_on_invalid_input(self):
         self.reject(["1"], "pairs")
