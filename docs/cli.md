@@ -232,6 +232,22 @@ on the first album, even if the outer query shows only the first three.
 the next song seventh place. `dense_rank()` gives it sixth. `row_number()` assigns
 a unique number to each row. Use a unique final key when that numbering matters.
 
+For a partition of N tracks, `percent_rank()` divides the number of tracks before
+the tie by N − 1, returning 0.0 for a single track. `cume_dist()` includes all the
+tied tracks and divides by N. Both return REAL values.
+
+Use `ntile(4)` to split an ordered list into four buckets. Give it a positive
+integer literal. Larger buckets come first and a tie can cross a bucket boundary.
+On album 24 the buckets hold 6, 6, 6 and 5 tracks.
+
+```sql
+WITH q(bucket) AS (
+  SELECT ntile(4) OVER (ORDER BY Milliseconds DESC, TrackId)
+  FROM Track WHERE AlbumId = 24
+)
+SELECT bucket, count(*) AS tracks FROM q GROUP BY bucket ORDER BY bucket;
+```
+
 To compare elapsed time with the full album length, give each total its own frame.
 
 ```sql

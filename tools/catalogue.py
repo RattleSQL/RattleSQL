@@ -462,6 +462,21 @@ LIMIT 5 OFFSET 3""", [24], (5, 5, 46)),
      "ORDER BY mean DESC,AlbumId,TrackId LIMIT ?", [4], (4, 58, 3503)),
 ]
 
+DISTRIBUTIONS = [
+    ("duration peers", "SELECT Name,Milliseconds,rank() OVER w AS place,percent_rank() OVER w AS position,"
+     "cume_dist() OVER w AS fraction FROM Track WHERE AlbumId=? WINDOW w AS (ORDER BY Milliseconds DESC) "
+     "ORDER BY place,TrackId LIMIT ? OFFSET ?", [24, 3, 4], (3, 5, 46)),
+    ("album quartiles", "WITH q(bucket) AS (SELECT ntile(4) OVER (ORDER BY Milliseconds DESC,TrackId) "
+     "FROM Track WHERE AlbumId=?) SELECT bucket,count(*) AS tracks FROM q GROUP BY bucket ORDER BY bucket",
+     [24], (4, 5, 46)),
+    ("shortest tenth", "WITH q(album,id,duration,part) AS (SELECT AlbumId,TrackId,Milliseconds,"
+     "cume_dist() OVER (PARTITION BY AlbumId ORDER BY Milliseconds) FROM Track) "
+     "SELECT album,id,duration FROM q WHERE part<=0.1 ORDER BY album,id LIMIT ?", [5], (5, 58, 3503)),
+    ("top durations", "SELECT AlbumId,Name,Milliseconds FROM Track "
+     "ORDER BY percent_rank() OVER (PARTITION BY AlbumId ORDER BY Milliseconds) DESC,Milliseconds DESC,TrackId "
+     "LIMIT ?", [4], (4, 58, 3503)),
+]
+
 JSON_READS = [
     ("album titles", "SELECT json_valid(j),json_type(j),json_array_length(j),json_type(j,?) "
      "FROM (SELECT json_group_array(Name) AS j FROM Track WHERE AlbumId=?)", ["$[0]", 1], (1, 4, 20)),
@@ -693,7 +708,7 @@ def run(app, env):
                                ("prices", PRICE_FILTERS), ("stored patterns", STORED_PATTERNS),
                                ("JSON reads", JSON_READS), ("window", LEADERS + RUNNING + SHARED + NAMED),
                                ("result windows", RESULT_WINDOWS), ("ordered windows", ORDER_WINDOWS),
-                               ("frames", FRAME_WINDOWS)):
+                               ("frames", FRAME_WINDOWS), ("distributions", DISTRIBUTIONS)):
             for name, sql, params, expected in queries:
                 answer, cost = measure(app, env, node, db, path, image, sql, params)
                 if not answer or (cost["rows"], cost["pages"], cost["decoded"]) != expected:

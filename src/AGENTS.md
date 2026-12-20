@@ -30,6 +30,8 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   Resolve the frame per function. Advance ROWS before each row, RANGE and GROUPS before each peer
   group, and whole partitions once at their first row. Ranking ignores the frame. Reject sliding
   starts until the accumulator can remove values with SQLite's storage classes and overflow behavior.
+  Use partition-relative peer offsets for PERCENT_RANK and CUME_DIST. NTILE can split ties.
+  Derive buckets from positions. Never allocate based on a query's bucket count.
   Reuse group::Running and charge repeated TEXT and BLOB copies. Compare both orderings, NULLs and tied
   keys in `tests/test_window.py` and `make windows`.
   Keep the indexed album and the full catalogue in `make catalogue`. Resolve named windows after

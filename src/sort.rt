@@ -16,7 +16,23 @@ pub enum WindowFunction {
     RowNumber,
     Rank,
     DenseRank,
+    PercentRank,
+    CumeDist,
+    Ntile(i64),
     Aggregate(crate::group::Kind, usize),
+}
+
+// Distribute the remainder one row at a time to the earliest buckets. Both branches
+// use zero-based positions, but SQL numbers the buckets from one.
+// No allocation depends on the positive literal supplied by the query.
+fn ntile(position: usize, size: usize, buckets: i64) -> i64 {
+    let (i, n) = (position as i64, size as i64);
+    if buckets >= n { return i + 1; }
+    let width = n / buckets;
+    let extra = n % buckets;
+    let boundary = extra * (width + 1);
+    if i < boundary { 1 + i / (width + 1) }
+    else { 1 + extra + (i - boundary) / width }
 }
 
 // All supported frames start at the beginning of the partition.
@@ -155,6 +171,12 @@ impl Buffer {
                         WindowFunction::RowNumber => Value::Integer((j-first+1) as i64),
                         WindowFunction::Rank => Value::Integer((start-first+1) as i64),
                         WindowFunction::DenseRank => Value::Integer(dense),
+                        WindowFunction::PercentRank => {
+                            let span = limit - first - 1;
+                            Value::Real(if span == 0 { 0.0 } else { (start-first) as f64 / span as f64 })
+                        }
+                        WindowFunction::CumeDist => Value::Real((end-first) as f64 / (limit-first) as f64),
+                        WindowFunction::Ntile(n) => Value::Integer(ntile(j-first, limit-first, *n)),
                     };
                     self.rows[ids[j]].fields[output+slot] = value;
                 }

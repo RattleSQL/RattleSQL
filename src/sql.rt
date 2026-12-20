@@ -1208,13 +1208,20 @@ fn bind_windows(definitions: &[(String, WindowKeys)], table: &Table, scope: &Sco
 pub fn window_item(t: &mut Tokens<'_>) -> Check<Option<Item>> {
     let start = t.rest.trim_start();
     let mut probe = Tokens { rest: start };
-    let ranking = if probe.eat("row_number") { Some(WindowFunction::RowNumber) }
+    let mut ranking = if probe.eat("row_number") { Some(WindowFunction::RowNumber) }
         else if probe.eat("rank") { Some(WindowFunction::Rank) }
         else if probe.eat("dense_rank") { Some(WindowFunction::DenseRank) }
+        else if probe.eat("percent_rank") { Some(WindowFunction::PercentRank) }
+        else if probe.eat("cume_dist") { Some(WindowFunction::CumeDist) }
         else { None };
-    let (kind, field) = if ranking.is_some() {
+    let tile = ranking.is_none() && probe.eat("ntile");
+    let (kind, field) = if tile || ranking.is_some() {
         if !probe.eat("(") { return Ok(None); }
-        if matches!(ranking, Some(WindowFunction::RowNumber)) { probe.eat("*"); }
+        if tile {
+            let n = probe.next()?.parse::<i64>().map_err(|_| "expected a positive NTILE integer")?;
+            if n <= 0 { return Err("expected a positive NTILE integer"); }
+            ranking = Some(WindowFunction::Ntile(n));
+        } else if matches!(ranking, Some(WindowFunction::RowNumber)) { probe.eat("*"); }
         probe.expect(")")?;
         (Kind::Key, Reference { owner: None, column: None })
     } else {

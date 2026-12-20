@@ -105,6 +105,20 @@ def queries():
                f"count(*) OVER ({spec} BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING) AS n "
                f"FROM t {where} ORDER BY n,v DESC,id LIMIT 19 OFFSET 2")
 
+    # Relative ranks share exact peer boundaries. Add an explicit tie
+    # breaker only for buckets, which may split a peer group.
+    for partition, key, where in product(
+        ["", "PARTITION BY a", "PARTITION BY b", "PARTITION BY a,c"],
+        ["a", "c DESC", "b DESC NULLS FIRST", "b NULLS LAST,c DESC"],
+        ["", "WHERE id BETWEEN -43 AND 60", "WHERE a=1", "WHERE a='abc'"],
+    ):
+        spec = f"{partition} ORDER BY {key}"
+        yield (f"SELECT id,rank() OVER w,percent_rank() OVER w AS p,cume_dist() OVER w AS d "
+               f"FROM t {where} WINDOW w AS ({spec}) ORDER BY p,d DESC,id")
+        for buckets in (1, 2, 3, 4, 7, 31, 151, 2**63 - 1):
+            yield (f"SELECT id,ntile({buckets}) OVER w AS tile,percent_rank() OVER w,cume_dist() OVER w "
+                   f"FROM t {where} WINDOW w AS ({spec},id) ORDER BY tile DESC,id")
+
 
 def main():
     with TemporaryDirectory(prefix="rattlesql-windows-") as temp:

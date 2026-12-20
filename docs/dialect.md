@@ -84,6 +84,12 @@ The five displayed rows start at offset three. Against SQLite 3.53.1,
 index and three table page visits. Ordering the same 23 tracks by ID gives
 33,149 ms elapsed after one track and 4,238,776 ms for the full album.
 
+Four [distribution queries](../tools/catalogue.py) check relative ranks, quartiles,
+the shortest tenth of each album and ordering by a hidden percentile. On album 24
+four tracks are longer than the two tied tracks. Both have a percent rank of
+4/22 and a cumulative distribution of 6/23. The [quartiles](cli.md#running-totals-on-main)
+use the same five page visits. Comparing all albums takes 58 table page visits.
+
 Three more queries use WINDOW to name the sort, including a CTE that compares
 track lengths by album and composer. The named and inline timeline queries both
 read the same ten tracks in four page visits.
@@ -99,7 +105,7 @@ Sort tracks by total album duration without returning that total, or use
 to show one total per album. Both read 3,503 tracks on 58 pages. Album 229
 leads with 70,665,582 ms. Its first track is “A Tale of Two Cities”.
 
-`make windows` generates [5,568 queries](../tools/windows.py) on a separate snapshot.
+`make windows` generates [6,144 queries](../tools/windows.py) on a separate snapshot.
 The fixture mixes INTEGER 1, REAL 1.0, TEXT '1' and a single byte 0x31. The first two
 share a partition, the other two each have their own. The final order breaks ties
 by rowid or the full DISTINCT tuple. The window order deliberately keeps ties.

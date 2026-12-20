@@ -72,7 +72,8 @@ Round a number to a whole REAL with round(value). Join up to eight HAVING compar
 Grouped ORDER BY accepts functions on aggregates and integer multiples of numeric results.
 Share one window across up to 16 functions and partition by up to eight columns.
 Write OVER (ORDER BY id) or name it with OVER w and WINDOW w AS (ORDER BY id).
-For row_number(), rank() and dense_rank() on a table, supply ORDER BY inside OVER.
+On a table, put ORDER BY inside OVER for row_number(), rank(), dense_rank(),
+percent_rank(), cume_dist() and ntile(N). Use a positive integer literal for N.
 COUNT, SUM, AVG, TOTAL, MIN and MAX include all ties in the default window frame.
 Use ROWS UNBOUNDED PRECEDING for a running result that advances one row at a time.
 Order by a window directly or by its alias. With DISTINCT, order by outputs.

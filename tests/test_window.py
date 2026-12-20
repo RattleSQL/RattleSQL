@@ -317,6 +317,43 @@ class WindowTests(DatabaseCase):
         self.assertIn("payload limit", self.cli("SELECT id FROM t ORDER BY max(b) OVER () LIMIT 1", error=True))
         self.compare("SELECT count(b) OVER () FROM t LIMIT 1")
 
+    def test_distribution(self):
+        self.compare(
+            "SELECT id,rank() OVER w,percent_rank() OVER w,cume_dist() OVER w FROM t "
+            "WINDOW w AS (PARTITION BY album ORDER BY score DESC NULLS FIRST) ORDER BY id",
+            "SELECT id,percent_rank() OVER w,cume_dist() OVER w FROM t "
+            "WINDOW w AS (ORDER BY album ROWS UNBOUNDED PRECEDING) ORDER BY 3 DESC,id",
+            "SELECT DISTINCT percent_rank() OVER w,cume_dist() OVER w FROM t "
+            "WINDOW w AS (ORDER BY score NULLS LAST) ORDER BY 1",
+            "SELECT title FROM t ORDER BY percent_rank() OVER (PARTITION BY album ORDER BY score) DESC,id",
+            "WITH q(k) AS (VALUES (1),(2),(3)) SELECT k,percent_rank() OVER (),cume_dist() OVER () FROM q",
+            "SELECT id,percent_rank() OVER w,cume_dist() OVER w FROM t WHERE id>100 WINDOW w AS (ORDER BY id)",
+        )
+
+    def test_bucket_sizes(self):
+        for n in (1, 2, 3, 4, 5, 7, 11, 12, 13, 2**63 - 1):
+            self.compare(
+                f"SELECT id,ntile({n}) OVER (ORDER BY score DESC,id) AS bucket FROM t ORDER BY id",
+                f"SELECT id,ntile({n}) OVER w,row_number() OVER w FROM t "
+                "WINDOW w AS (PARTITION BY album ORDER BY id) ORDER BY 2,id",
+                f"SELECT title FROM t ORDER BY ntile({n}) OVER (ORDER BY id) DESC,id LIMIT 5 OFFSET 1",
+            )
+        self.compare(
+            "WITH q(i,v) AS (SELECT id,score FROM t ORDER BY id LIMIT 7) "
+            "SELECT i,ntile(3) OVER w,cume_dist() OVER w FROM q WHERE i>0 WINDOW w AS (ORDER BY v,i) ORDER BY i",
+            "WITH q(k) AS (VALUES (3),(1),(2)) SELECT k,ntile(2) OVER () FROM q ORDER BY k",
+        )
+
+    def test_distribution_errors(self):
+        for call in ("ntile()", "ntile(-1)", "ntile(0)", "ntile(1.5)", "ntile(9223372036854775808)",
+                     "ntile(id)", "ntile(NULL)", "ntile(1,2)", "percent_rank(id)", "cume_dist(score)"):
+            with self.subTest(call=call):
+                self.cli(f"SELECT {call} OVER (ORDER BY id) FROM t", error=True)
+        for call in ("ntile(3)", "percent_rank()", "cume_dist()"):
+            self.cli(f"SELECT {call} OVER () FROM t", error=True)
+        self.create("CREATE TABLE t(ntile,percent_rank,cume_dist); INSERT INTO t VALUES (1,2,3);")
+        self.compare("SELECT ntile,percent_rank,cume_dist FROM t")
+
     def test_frame_boundaries(self):
         self.create("""CREATE TABLE t(i INTEGER PRIMARY KEY,p TEXT,k,v INTEGER);
             INSERT INTO t VALUES (1,'x',1,1),(2,'x',1.0,2),(3,'x',2,4),

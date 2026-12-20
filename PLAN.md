@@ -15,9 +15,10 @@ The CLI, C library, Python and Node remain read-only. Keep the M8 ABI under test
 The pathless [writer](writer/README.md) and [SQL recovery demo](docs/transactions.md#one-query-two-answers)
 share a parser. Only disposable tests can persist a transaction.
 
-**Next action.** Add percent_rank(), cume_dist() and ntile(N) to the shared partition scan.
-Test singletons, ties, uneven buckets and more buckets than rows. Compare per-album distributions
-on Chinook through the CLI, Python and Node. Keep row positions deterministic for NTILE.
+**Next action.** Support more than one partition or ordering in the same SELECT.
+Start with window-multiple-functions in the pinned Turso sample. Resolve and group calls, then
+evaluate from the last distinct window back to the first. Check SQLite's tie order and result slots
+on two independent album rankings. Keep one row buffer and the shared 16-call limit.
 Run `make verify bindings-test catalogue dialect dialect-extra`.
 
 Run `make test matrix dialect` for reads. [The 358 reads](docs/dialect.md) compare one closed
@@ -46,7 +47,7 @@ The C API accepts paths and complete byte images. Column names arrive before sca
   shared library, then the current packages in fresh processes. Set `RATTLESQL_PREVIOUS` to reuse old builds.
   New drivers reject the old engine on import. Node must resolve native symbols before the first query.
 - `make bindings-corpus bindings-node-corpus` compares [91 queries](docs/corpus.md) with SQLite.
-  [489 binding cases](bindings/fixture.py) also compare integer, text, BLOB and NULL parameters on both sources.
+  [497 binding cases](bindings/fixture.py) also compare integer, text, BLOB and NULL parameters on both sources.
   [BINARY equality](docs/indexes.md#text-and-blob-parameters) can use a covering index.
   `make bindings-indexes` compares the Linux read traces with scans. No non-binary text comparisons.
   [Parameter slices](bindings/README.md#what-was-checked) have checked bounds and contents.
@@ -194,11 +195,13 @@ languages and the acceptance details are working proposals.
     [Window functions](docs/cli.md#running-totals-on-main) match 26/37 pinned window queries.
     Up to 16 functions share a window named with WINDOW or written inline.
     [A tie for fifth](https://rattlesql.dev/coverage.html#ties)
-    compares RANK, DENSE_RANK and COUNT with two frames. Run `make windows` for 5,568 more cases.
+    compares RANK, DENSE_RANK and COUNT with two frames. Run `make windows` for 6,144 more cases.
     ROWS, RANGE and GROUPS start at UNBOUNDED PRECEDING. No sliding frames or window joins.
     [Named CTE columns](docs/cli.md#reading-a-query-result-on-main) work over VALUES, scans, joins and grouped results.
     Outer windows see only filtered inner outputs. The first 100 tracks take three data pages.
     ORDER BY can use a hidden window. DISTINCT keeps the first projected tuple in window order.
+    PERCENT_RANK and CUME_DIST use peer boundaries. NTILE takes a positive integer literal.
+    Follow with LAG and LEAD over the same ordering, then windows over grouped rows without a CTE.
 
 - [ ] M16. Transactions beyond the fixed fixture.
   - Design a second indexed schema and multi-page index updates. Require byte-level recovery tests

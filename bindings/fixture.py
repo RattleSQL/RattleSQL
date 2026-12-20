@@ -672,6 +672,23 @@ def parameter_cases(path):
              "ROWS UNBOUNDED PRECEDING) DESC,id", [7]),
             ("SELECT id,sum(n) OVER (ORDER BY id ROWS UNBOUNDED PRECEDING) FROM sample WHERE id>?", [99]),
         ])
+        cases.extend([
+            ("SELECT id,percent_rank() OVER w AS p,cume_dist() OVER w AS d FROM sample WHERE id>=? "
+             "WINDOW w AS (ORDER BY raw NULLS LAST) ORDER BY p,id", [0]),
+            ("SELECT id,ntile(4) OVER w,ntile(20) OVER w,ntile(9223372036854775807) OVER w "
+             "FROM sample WHERE id>=? WINDOW w AS (ORDER BY raw,id) ORDER BY 2,id", [0]),
+            ("SELECT id,ntile(3) OVER w,cume_dist() OVER w FROM sample WHERE raw=? "
+             "WINDOW w AS (ORDER BY id DESC) ORDER BY id", [b"a\0b"]),
+            ("SELECT DISTINCT percent_rank() OVER w,cume_dist() OVER w FROM prices WHERE id<? "
+             "WINDOW w AS (PARTITION BY k ORDER BY amount) ORDER BY 1,2", [7]),
+            ("SELECT id FROM prices WHERE id>=? "
+             "ORDER BY cume_dist() OVER (PARTITION BY k ORDER BY amount) DESC,id", [0]),
+            ("WITH q(i,k) AS (SELECT id,k FROM prices WHERE id<=?) SELECT i,ntile(2) OVER w AS half,"
+             "percent_rank() OVER w FROM q WINDOW w AS (PARTITION BY k ORDER BY i) ORDER BY half,i", [6]),
+            ("WITH q(v) AS (VALUES (?),(?),(?)) SELECT v,cume_dist() OVER (),percent_rank() OVER (),"
+             "ntile(2) OVER () FROM q ORDER BY v", [None, 2, 1]),
+            ("SELECT id,percent_rank() OVER (ORDER BY id) FROM names WHERE label=?", ["missing"]),
+        ])
         results = []
         for sql, params in cases:
             cursor = db.execute(sql, params)
@@ -697,6 +714,12 @@ DATA_ERRORS = [
 
 
 REJECTED = [
+    ("SELECT ntile(?) OVER (ORDER BY id) FROM sample", [4]),
+    ("SELECT ntile(0) OVER (ORDER BY id) FROM sample WHERE id=?", [1]),
+    ("SELECT ntile(9223372036854775808) OVER (ORDER BY id) FROM sample WHERE id=?", [1]),
+    ("SELECT ntile(id) OVER (ORDER BY id) FROM sample WHERE id=?", [1]),
+    ("SELECT cume_dist(?) OVER (ORDER BY id) FROM sample", [1]),
+    ("SELECT percent_rank() OVER (ORDER BY insensitive) FROM sample WHERE id=?", [1]),
     ("SELECT sum(n) OVER (ORDER BY id ROWS UNBOUNDED FOLLOWING) FROM sample WHERE id=?", [0]),
     ("SELECT count(*) OVER (ORDER BY n RANGE UNBOUNDED PRECEDING EXCLUDE TIES) FROM sample WHERE id=?", [0]),
     ("SELECT max(n) OVER (ORDER BY n GROUPS BETWEEN UNBOUNDED PRECEDING AND ? FOLLOWING) FROM sample", [1]),
