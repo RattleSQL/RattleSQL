@@ -50,6 +50,11 @@ pub(crate) fn try_read_integer(buf: &[u8], serial_type: u8) -> Option<(i64, usiz
     })
 }
 
+fn variable(tag: u64, bytes: Vec<u8>) -> Check<Value> {
+    if tag % 2 == 0 { return Ok(Value::Blob(bytes)); }
+    Ok(Value::Text(String::from_utf8(bytes).map_err(|_| "invalid UTF-8")?))
+}
+
 fn decode(tag: u64, bytes: &[u8]) -> Check<Value> {
     match tag {
         0 => Ok(Value::Null),
@@ -61,24 +66,47 @@ fn decode(tag: u64, bytes: &[u8]) -> Check<Value> {
             let raw = bytes.first_chunk().ok_or("bad real field")?;
             Ok(Value::Real(f64::from_bits(u64::from_be_bytes(*raw))))
         }
-        _ if tag % 2 == 0 => Ok(Value::Blob(bytes.to_vec())),
-        _ => Ok(Value::Text(String::from_utf8(bytes.to_vec()).map_err(|_| "invalid UTF-8")?)),
+        _ => variable(tag, bytes.to_vec()),
     }
 }
 
-pub fn record(payload: &[u8], id: i64) -> Check<Row> {
+// As in Turso's HeaderColumns, walk serial types once, validate each body
+// interval and fetch only selected values in physical order. The pager can
+// discard earlier overflow pages even for SELECT tail, head, tail.
+pub fn record<F: FnMut(usize, usize) -> Check<Vec<u8>>>(
+    local: &[u8], len: usize, id: i64, selected: &[bool], mut fetch: F,
+) -> Check<Row> {
+    // A spilling cell always has room for the first (at most nine-byte) varint.
     let mut at = 0;
-    let header = varint(payload, &mut at)? as usize;
-    if header < at || header > payload.len() { return Err("invalid record header"); }
+    let header = varint(local, &mut at)? as usize;
+    if header < at || header > len { return Err("invalid record header"); }
+    let spilled = if header > local.len() { fetch(0, header)? } else { Vec::new() };
+    let tags = if header > local.len() { &spilled[..] } else { &local[..header] };
     let mut body = header;
     let mut fields = Vec::new();
     while at < header {
-        let tag = varint(&payload[..header], &mut at)?;
+        let tag = varint(tags, &mut at)?;
         let n = width(tag)?;
-        if n > payload.len() - body { return Err("short record body"); }
-        fields.push(decode(tag, &payload[body..body + n])?);
-        body += n;
+        if n > len - body { return Err("short record body"); }
+        let end = body + n;
+        let i = fields.len();
+        if selected.is_empty() || (i < selected.len() && selected[i]) {
+            let value = if n == 0 {
+                decode(tag, &[])?
+            } else if end <= local.len() {
+                decode(tag, &local[body..end])?
+            } else if tag >= 12 {
+                variable(tag, fetch(body, end)?)?
+            } else {
+                decode(tag, &fetch(body, end)?)?
+            };
+            fields.push(value);
+        } else {
+            // Unprojected slot. Keep positions stable for the SQL emitter.
+            fields.push(Value::Null);
+        }
+        body = end;
     }
-    if body != payload.len() { return Err("trailing record bytes"); }
+    if body != len { return Err("trailing record bytes"); }
     Ok(Row { id, fields })
 }

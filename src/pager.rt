@@ -1,5 +1,5 @@
 // Single-threaded reader for immutable, closed snapshots only. Read the
-// 100-byte file header once, then fetch exactly one page per visit.
+// 100-byte file header once. A visit reads a page or its four-byte overflow link.
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 use crate::{Check, format};
@@ -28,16 +28,26 @@ impl Snapshot {
         Ok(Snapshot { file, header })
     }
 
-    pub fn page(&self, n: u32) -> Check<Vec<u8>> {
+    fn read(&self, n: u32, buf: &mut [u8]) -> Check<()> {
         let h = &self.header;
         let i = n as usize;
         if i == 0 || i > h.pages { return Err("page number outside snapshot"); }
         let offset = (i - 1) * h.size;
         let mut file = &self.file;
         file.seek(SeekFrom::Start(offset as u64)).map_err(|_| "page seek failed")?;
-        let mut buf = vec![0u8; h.size];
-        file.read_exact(&mut buf).map_err(|_| "short database page")?;
-        buf.truncate(h.usable);
+        file.read_exact(buf).map_err(|_| "short database page")
+    }
+
+    pub fn page(&self, n: u32) -> Check<Vec<u8>> {
+        let mut buf = vec![0u8; self.header.size];
+        self.read(n, &mut buf)?;
+        buf.truncate(self.header.usable);
         Ok(buf)
+    }
+
+    pub fn link(&self, n: u32) -> Check<u32> {
+        let mut buf = [0u8; 4];
+        self.read(n, &mut buf)?;
+        Ok(format::be32(&buf, 0))
     }
 }

@@ -29,3 +29,20 @@ class TursoTests(DatabaseCase):
                     self.assertEqual(json.loads(line), [
                         {"hex": v.hex()} if isinstance(v, bytes) else v for v in row
                     ])
+
+    def test_projections_on_both_sides_of_overflow(self):
+        for name, table, projection in [
+            ("overflow-columns-before-and-after-large-value", "t", "e, a, c, b, e"),
+            ("overflow-values-across-end-of-page-bytes", "s", "tail, i, r, n, pad"),
+            ("overflow-record-header-spills-off-page", "w", "last, c60, c30, c1, c2"),
+        ]:
+            with self.subTest(name=name):
+                self.create((FIXTURES / f"{name}.sql").read_text(), 512)
+                sql = f"SELECT {projection} FROM {table} ORDER BY rowid DESC"
+                db = sqlite3.connect(self.file)
+                try:
+                    expected = list(db.execute(sql))
+                finally:
+                    db.close()
+                actual = [json.loads(line) for line in self.cli(sql).splitlines()]
+                self.assertEqual(actual, [list(row) for row in expected])

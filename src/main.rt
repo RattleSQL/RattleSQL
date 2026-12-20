@@ -48,7 +48,7 @@ fn inspect(hex: &str, mut at: usize) -> Check<()> {
 fn run() -> Check<()> {
     let args: Vec<String> = std::env::try_args().map_err(|_| "expected UTF-8 arguments")?.collect();
     if args.len() == 2 && args[1] == "--version" {
-        return output::send(String::from("RattleSQL 0.1.0"));
+        return output::send(String::from("RattleSQL 0.2.0-dev"));
     }
     if args.len() == 2 && (args[1] == "--help" || args[1] == "-h") {
         return output::send(String::from("RattleSQL • experimental read-only SQLite reader

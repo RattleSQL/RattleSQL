@@ -12,11 +12,13 @@ pub struct Bounds {
     pub desc: bool,
     pub limit: usize,
     pub count_only: bool,
+    pub selected: Vec<bool>, // empty for a full scan
 }
 
 impl Bounds {
     pub fn all() -> Bounds {
-        Bounds { low: i64::MIN, high: i64::MAX, desc: false, limit: usize::MAX, count_only: false }
+        Bounds { low: i64::MIN, high: i64::MAX, desc: false, limit: usize::MAX,
+                 count_only: false, selected: Vec::new() }
     }
 }
 
@@ -29,33 +31,61 @@ struct Scan<'a> {
 }
 
 impl Scan<'_> {
-    fn page(&mut self, n: u32) -> Check<Vec<u8>> {
+    fn mark(&mut self, n: u32) -> Check<()> {
         if !self.seen.insert(n) { return Err("repeated page in table"); }
+        Ok(())
+    }
+
+    fn page(&mut self, n: u32) -> Check<Vec<u8>> {
+        self.mark(n)?;
         self.db.page(n)
     }
 }
 
-// File format §1.6. A table leaf may store some payload locally and
-// fill every overflow page except the last one to capacity.
-fn payload(scan: &mut Scan<'_>, cell: &[u8], len: usize) -> Check<Vec<u8>> {
+// File format §1.6. The header and requested body intervals are disjoint
+// and arrive in increasing order. Keep at most one overflow page. A field
+// after an omitted BLOB needs its chain of next pointers, never its bytes.
+fn payload(scan: &mut Scan<'_>, cell: &[u8], len: usize, id: i64) -> Check<Row> {
     let usable = scan.db.header.usable;
     if len > scan.db.header.pages * scan.db.header.size { return Err("payload larger than database"); }
     let local = wire::local_payload(usable, len);
-    if local == len {
-        if cell.len() < len { return Err("truncated local payload"); }
-        return Ok(cell[..len].to_vec());
+    if cell.len() < local { return Err("truncated local payload"); }
+    let mut next = 0;
+    if local < len {
+        if cell.len() < local + 4 { return Err("missing overflow pointer"); }
+        next = be32(cell, local);
     }
-    if cell.len() < local + 4 { return Err("missing overflow pointer"); }
-    let mut bytes = cell[..local].to_vec();
-    let mut next = be32(cell, local);
-    while bytes.len() < len {
-        let p = scan.page(next)?;
-        let count = (len - bytes.len()).min(usable - 4);
-        bytes.extend_from_slice(&p[4..4 + count]);
-        next = be32(&p, 0);
-    }
-    if next != 0 { return Err("extra overflow page"); }
-    Ok(bytes)
+    let mut page = Vec::new();
+    let mut start = 0;
+    let mut stop = local;
+    let bounds = scan.bounds;
+    record(&cell[..local], len, id, &bounds.selected, |from, to| {
+        let mut bytes = Vec::new();
+        let mut pos = from;
+        if pos < local {
+            bytes.extend_from_slice(&cell[pos..local]);
+            pos = local;
+        }
+        while pos < to {
+            if pos >= stop {
+                start = stop;
+                stop += (len - stop).min(usable - 4);
+                if stop <= pos {
+                    scan.mark(next)?;
+                    next = scan.db.link(next)?;
+                    continue;
+                }
+                page = scan.page(next)?;
+                next = be32(&page, 0);
+                if stop == len && next != 0 { return Err("extra overflow page"); }
+            }
+            if pos < start { return Err("out of order record access"); }
+            let end = stop.min(to);
+            bytes.extend_from_slice(&page[4 + (pos - start)..4 + (end - start)]);
+            pos = end;
+        }
+        Ok(bytes)
+    })
 }
 
 fn cell_at(p: &[u8], slots: usize, cells: usize, i: usize) -> Check<&[u8]> {
@@ -138,8 +168,7 @@ fn visit<F: FnMut(Row) -> Check<()>>(
                     return Err("rowids out of order");
                 }
             }
-            let bytes = payload(scan, &cell[at..], len)?;
-            emit(record(&bytes, id)?)?;
+            emit(payload(scan, &cell[at..], len, id)?)?;
             scan.previous = Some(id);
             scan.matched += 1;
         }

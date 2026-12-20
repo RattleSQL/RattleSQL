@@ -8,6 +8,9 @@ Follow a query from `main.rt` through `sql.rt` into `tree.rt`. Use `token.rt` fo
   Preserve read-only opens and test rejection before adding file modes. Never edit the input to make it readable.
 - Page numbers start at one. Page 1 has a 100-byte prefix. Cell offsets are page-relative and reserved
   bytes reduce usable space. Validate lengths before slicing. Detect repeated pages, including overflow.
+- Validate all serial types and widths before skipping any field's bytes. Fetch ranges in physical order,
+  including a spilled header. A four-byte link counts as a visit. Unvisited suffixes are outside the check.
+  Exercise both sides of a large value with `make projection` and [Turso tests](../tests/test_turso.py).
 - Route every varint through format.rt and [wire](../wire/src/lib.rt). Only the caller decides when an
   unsigned result represents a signed rowid. Test the cursor with `--varint HEX [OFFSET]`.
 - Compare signed rowids. Interior separators include their left child's upper key. Retain the rightmost child.

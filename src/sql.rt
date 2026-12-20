@@ -71,6 +71,14 @@ pub fn parse(schema: &[Row], query: &str) -> Check<Plan> {
     for n in names { slots.push(resolve(&cols, &n)?); }
     let mut bounds = Bounds::all();
     bounds.count_only = count;
+    // Compute the union once. Read in storage order and emit in SQL order.
+    // The alias is already in the cell key, outside the record body.
+    if !all && !count {
+        bounds.selected = vec![false; cols.len()];
+        for &slot in &slots {
+            if slot < cols.len() { bounds.selected[slot] = true; }
+        }
+    }
     if t.eat("where") {
         row_key(&mut t, &cols)?;
         if t.eat("between") {

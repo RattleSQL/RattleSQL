@@ -4,7 +4,8 @@
   Verify hashes before executing downloads. Preserve the local `RATTLE_HOME` override.
 - `build` skips proofs. `bazel` runs checked targets. Keep dependencies and entry points aligned with
   [the Makefile](../Makefile). Test cold setup for pin changes and warm rebuilds for dependency changes.
-- `matrix.py` owns the small comparison fixture. `trace.py` independently checks file reads.
+- `matrix.py` owns the small comparison fixture. `trace.py` checks page reads. `projection.py` counts
+  whole pages and four-byte overflow links separately.
   `scale.py` measures a separate million-row workload. All honor `RATTLESQL_BIN`.
   Change expected counts only after explaining the difference in [measurements](../docs/measurements.md).
 - `corpus.py` compares pinned public inputs and generated edge cases. Keep downloads optional,

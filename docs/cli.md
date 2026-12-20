@@ -99,6 +99,8 @@ DDL is unsupported. Neither scans nor queries constitute an integrity check.
   BLOBs use lowercase hexadecimal, for example `{"hex":"00ff"}`.
 * Diagnostics go to stderr. `--stats` adds one line per tree with its root,
   distinct pages visited and records decoded. Counts can skip record bodies.
+  On main, visiting a four-byte overflow link counts as one page. Projections
+  need not read the rest of that page or any unneeded suffix of a chain.
 * Exit 0 means the command succeeded. A normal CLI error exits 1. Treat
   **any nonzero status as failure and discard all output**. A later page or
   an output device can fail after complete rows have already been written.

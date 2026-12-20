@@ -88,3 +88,38 @@ The [overflow tests](../tests/test_turso.py) run the setup SQL from three
 They compare all fields of 40, 521 and 521 rows respectively. One fixture has
 62 columns and makes the record header itself cross into overflow storage.
 These 1,082 rows are separate from the eight-size matrix.
+
+## Skipping a 4 MiB BLOB
+
+This optimization is on main after v0.1.0. Run `make projection` on Linux
+with `strace`, or after `make proof` run
+`RATTLESQL_BIN=bazel-bin/rattlesql python3 tools/projection.py`. To collect
+the baseline, set that variable to an absolute v0.1.0 binary path and add
+`--report-only` to the Python command.
+
+[The experiment](../tools/projection.py) uses SQLite 3.53.1 to store one
+row in a 4,206,592-byte file with 4 KiB pages. Its fields are an id, the
+title Titan, a 4 MiB zero BLOB and the tail Saturn. Each query runs in a
+fresh process. We compare the answer with SQLite, then count successful
+read bytes for the database file only. The checked builds produced these results.
+
+| SELECT list | v0.1.0 bytes | Projected bytes | Full pages read | 4-byte links read |
+| --- | ---: | ---: | ---: | ---: |
+| `*` | 4,206,692 | 4,206,692 | 1,027 | 0 |
+| `title` | 4,206,692 | 8,292 | 2 | 0 |
+| `tail` | 4,206,692 | 16,484 | 3 | 1,024 |
+| `tail, title, title` | 4,206,692 | 16,484 | 3 | 1,024 |
+
+Byte counts include the 100-byte file header. Full pages include the schema
+and table root. The last two columns refer to the projected reader.
+A field at the beginning can avoid the chain. A field after the BLOB still
+needs its linked list, so the number of pages touched remains linear.
+Reading only four bytes can still cause the OS to fetch an entire disk block.
+This experiment measures requested bytes, without making a latency claim.
+
+As in Turso's [HeaderColumns](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/storage/btree.rs#L1254-L1275),
+the reader calculates body intervals in physical order. It validates every
+serial type and declared width, follows links only as far as required and
+emits projected fields in SQL order. A visited page, even for one link, counts
+toward cycle detection. Unvisited data can contain undetected errors. Use
+SQLite's integrity checks when the goal is to validate the entire snapshot.

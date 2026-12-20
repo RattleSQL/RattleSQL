@@ -59,3 +59,7 @@ corpus: build
 .PHONY: package
 package: proof
 	python3 tools/package.py
+
+.PHONY: projection
+projection: build
+	python3 tools/projection.py

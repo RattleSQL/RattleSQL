@@ -13,8 +13,8 @@ disposable files until locking, atomicity, durability and recovery have independ
 **M2 is active.** Deliver a dependable read-only v0.1 CLI. The [M1 proof and replay](docs/varint.md)
 are live in the [counterexample lab](https://rattlesql.dev/#proof).
 The checked CLI matches SQLite across [the public corpus](docs/corpus.md).
-**Next action.** Test a clean installation and package the checked Linux CLI with its runtime notices.
-Run the M2 checks below, including the [CLI guide](docs/cli.md), before publishing v0.1.
+**Next action.** Compare the staged v0.1.0 draft for 9c7680b with the local package and publish after checks.
+Main already has [projected overflow reads](docs/measurements.md). Measure memory and verify boundary arithmetic next.
 
 ## Start from zero
 
