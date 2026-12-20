@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use crate::pager::Snapshot;
 use crate::Check;
 use crate::format::{be16, be32, varint};
-use crate::record::{Row, record};
+use crate::record::{Row, Value, record};
 
 pub enum Access {
     Table,
@@ -19,7 +19,8 @@ pub struct Bounds {
     pub limit: usize,
     pub count_only: bool,
     pub access: Access,
-    pub filter: Option<usize>, // regular INTEGER field instead of the rowid
+    pub filter: Option<usize>, // predicate slot instead of the rowid
+    pub exact: Option<Value>, // binary TEXT or BLOB equality instead of integer bounds
     pub selected: Vec<bool>, // empty for a full scan
 }
 
@@ -29,7 +30,7 @@ impl Bounds {
 
     pub fn all() -> Bounds {
         Bounds { low: i64::MIN, high: i64::MAX, desc: false, limit: usize::MAX,
-                 count_only: false, access: Access::Table, filter: None, selected: Vec::new() }
+                 count_only: false, access: Access::Table, filter: None, exact: None, selected: Vec::new() }
     }
 }
 
@@ -53,7 +54,15 @@ impl Scan<'_> {
         let b = self.bounds;
         if let Some(key) = b.filter {
             let value = row.fields.get(key).ok_or("missing filter field")?;
-            if crate::record::position(value, b.low, b.high) != 0 {
+            if let Some(wanted) = &b.exact {
+                // Identical bytes in different storage classes are distinct.
+                let same = match (value, wanted) {
+                    (Value::Text(a), Value::Text(b)) => a.as_str() == b.as_str(),
+                    (Value::Blob(a), Value::Blob(b)) => a.as_slice() == b.as_slice(),
+                    _ => false,
+                };
+                if !same { return Ok(()); }
+            } else if crate::record::position(value, b.low, b.high) != 0 {
                 if b.covering() { return Err("index key outside search interval"); }
                 return Ok(());
             }

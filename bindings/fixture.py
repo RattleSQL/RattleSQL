@@ -23,3 +23,51 @@ def batch_cases(path):
             size = {127: 32768, 256: 32769, 257: 65536, 402: 32767}.get(i, i % 39)
             db.execute("INSERT INTO samples VALUES(?,?,?)", (i, f"雪\0{i}", bytes([i % 256]) * size))
         db.commit()
+
+
+def parameter_cases(path):
+    """Run the same bound statements against SQLite, Python and installed Node."""
+    values = [None, "", b"", "a\0b", "a\0c", b"a\0b", b"\0\xff", "雪🪐", "é", "e\u0301",
+              "0 OR 1=1", "' OR ? --", "7", b"7", 7, "a\0b", "雪"*1500, b"\0\xff"*3000]
+    with closing(sqlite3.connect(path)) as db:
+        db.executescript("""PRAGMA page_size=512;
+            CREATE TABLE sample(id INTEGER PRIMARY KEY, raw, s VARCHAR(40) COLLATE "binary", b BLOB,
+                                insensitive TEXT COLLATE NOCASE, trimmed TEXT COLLATE RTRIM, n INTEGER);
+            CREATE INDEX bytes ON sample(raw);
+            CREATE TABLE keyed(value TEXT, k INTEGER PRIMARY KEY DESC) WITHOUT ROWID;""")
+        db.executemany("INSERT INTO sample VALUES(?,?,?,?,?,?,?)",
+                       [(i, v, v, v, v, v, i) for i, v in enumerate(values)])
+        db.executemany("INSERT INTO keyed VALUES(?,?)", [(v, i) for i, v in enumerate(values)])
+        db.commit()
+        cases = []
+        for value in values:
+            for sql in ("SELECT id,raw FROM sample WHERE raw=? ORDER BY id",
+                        "SELECT id FROM sample WHERE s=? ORDER BY id DESC LIMIT ?",
+                        "SELECT count(*) FROM sample WHERE b=?",
+                        "SELECT k FROM keyed WHERE value=? ORDER BY k"):
+                if type(value) is int and "raw=?" not in sql:
+                    continue
+                cases.append((sql, [value, 1] if "LIMIT" in sql else [value]))
+        cases.extend([("SELECT count(*) FROM sample WHERE id=?", [None]),
+                      ("SELECT count(*) FROM sample WHERE n=? LIMIT ?", [None, 0]),
+                      ("SELECT count(*) FROM sample WHERE raw=?", ["a\0b"]),
+                      ("SELECT id FROM sample WHERE raw=? ORDER BY id", ["missing"])])
+        results = []
+        for sql, params in cases:
+            cursor = db.execute(sql, params)
+            results.append((sql, params, [col[0] for col in cursor.description], cursor.fetchall()))
+    return results
+
+
+REJECTED = [
+    ("SELECT id FROM sample WHERE insensitive=?", ["A"]),
+    ("SELECT id FROM sample WHERE trimmed=?", ["a "]),
+    ("SELECT id FROM sample WHERE id=?", ["1"]),
+    ("SELECT id FROM sample WHERE n=?", [b"1"]),
+    ("SELECT id FROM sample WHERE s=?", [7]),
+    ("SELECT id FROM sample INDEXED BY bytes WHERE raw=?", ["a\0b"]),
+    ("SELECT id FROM sample WHERE raw BETWEEN ? AND ?", ["a", "z"]),
+    ("SELECT id FROM sample WHERE raw=?", [None, "extra"]),
+    ("SELECT id FROM sample LIMIT ?", ["1"]),
+    ("SELECT id FROM sample LIMIT ?", [None]),
+]

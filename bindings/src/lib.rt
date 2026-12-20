@@ -13,14 +13,60 @@ pub struct Field<'a> {
     data: &'a [u8],
 }
 
+// Byte ranges refer to a single borrowed buffer. No per-value pointers cross the ABI.
+#[repr(C)]
+pub struct Parameter {
+    tag: u64,
+    integer: i64,
+    offset: usize,
+    len: usize,
+}
+
+fn decode<'a>(params: &[Parameter], bytes: &'a [u8]) -> Check<Vec<Cell<'a>>> {
+    let mut values = Vec::new();
+    for p in params {
+        let cell = match p.tag {
+            0 => Cell::Null,
+            1 => Cell::Integer(p.integer),
+            3 | 4 => {
+                if p.offset > bytes.len() || p.len > bytes.len() - p.offset {
+                    return Err("parameter outside byte buffer");
+                }
+                let value = &bytes[p.offset..p.offset + p.len];
+                if p.tag == 3 {
+                    Cell::Text(std::str::from_utf8(value).map_err(|_| "expected UTF-8 text parameter")?)
+                } else {
+                    Cell::Blob(value)
+                }
+            }
+            _ => return Err("unsupported parameter type"),
+        };
+        values.push(cell);
+    }
+    Ok(values)
+}
+
+enum Arguments<'a> {
+    Integers(&'a [i64]),
+    Typed(&'a [Parameter], &'a [u8]),
+}
+
 type Consumer = extern "C" fn(usize, &[Field<'_>]) -> i32;
 type Diagnostic = extern "C" fn(usize, &[u8]);
 
-fn query(kind: u32, source: &[u8], sql: &[u8], params: &[i64], context: usize,
+fn query(kind: u32, source: &[u8], sql: &[u8], params: Arguments<'_>, context: usize,
          on_columns: Option<Consumer>, on_row: Option<Consumer>) -> Check<()> {
     let consumer = on_row.ok_or("missing row callback")?;
     let query = std::str::from_utf8(sql).map_err(|_| "expected UTF-8 query")?;
     if sql.contains(&0) { return Err("embedded NUL in path or statement"); }
+    let values = match params {
+        Arguments::Integers(ns) => {
+            let mut cells = Vec::new();
+            for &n in ns { cells.push(Cell::Integer(n)); }
+            cells
+        }
+        Arguments::Typed(args, payload) => decode(args, payload)?,
+    };
     let db = match kind {
         0 => {
             let path = source;
@@ -31,7 +77,7 @@ fn query(kind: u32, source: &[u8], sql: &[u8], params: &[i64], context: usize,
         1 => Database::from_image(source.to_vec())?,
         _ => return Err("unknown snapshot source"),
     };
-    let statement = db.prepare_with(query, params)?;
+    let statement = db.prepare_typed(query, &values)?;
     if let Some(columns) = on_columns {
         let mut names = Vec::new();
         for name in statement.column_names() {
@@ -74,7 +120,7 @@ pub extern "C" fn rattlesql_query_v0(
     path: &[u8], sql: &[u8], params: &[i64], context: usize,
     consumer: Option<Consumer>, diagnostic: Option<Diagnostic>,
 ) -> i32 {
-    status(query(0, path, sql, params, context, None, consumer), context, diagnostic)
+    status(query(0, path, sql, Arguments::Integers(params), context, None, consumer), context, diagnostic)
 }
 
 #[unsafe(no_mangle)]
@@ -82,7 +128,7 @@ pub extern "C" fn rattlesql_query_image_v0(
     image: &[u8], sql: &[u8], params: &[i64], context: usize,
     consumer: Option<Consumer>, diagnostic: Option<Diagnostic>,
 ) -> i32 {
-    status(query(1, image, sql, params, context, None, consumer), context, diagnostic)
+    status(query(1, image, sql, Arguments::Integers(params), context, None, consumer), context, diagnostic)
 }
 
 #[unsafe(no_mangle)]
@@ -90,5 +136,14 @@ pub extern "C" fn rattlesql_select_v0(
     kind: u32, source: &[u8], sql: &[u8], params: &[i64], context: usize,
     columns: Option<Consumer>, consumer: Option<Consumer>, diagnostic: Option<Diagnostic>,
 ) -> i32 {
-    status(query(kind, source, sql, params, context, columns, consumer), context, diagnostic)
+    status(query(kind, source, sql, Arguments::Integers(params), context, columns, consumer), context, diagnostic)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn rattlesql_select_typed_v0(
+    kind: u32, source: &[u8], sql: &[u8], params: &[Parameter], payload: &[u8], context: usize,
+    columns: Option<Consumer>, consumer: Option<Consumer>, diagnostic: Option<Diagnostic>,
+) -> i32 {
+    let args = Arguments::Typed(params, payload);
+    status(query(kind, source, sql, args, context, columns, consumer), context, diagnostic)
 }

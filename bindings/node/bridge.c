@@ -18,6 +18,10 @@ struct batch {
     uint8_t payload[PAYLOAD];
 };
 
+_Static_assert(sizeof(rsql_parameter) == 32 && offsetof(rsql_parameter, integer) == 8 &&
+               offsetof(rsql_parameter, offset) == 16 && offsetof(rsql_parameter, len) == 24,
+               "bind() expects four 64-bit words per parameter");
+
 struct reader {
     pthread_mutex_t lock;
     pthread_cond_t changed;
@@ -28,9 +32,9 @@ struct reader {
     struct batch *batch;
     uint32_t next;
     uint32_t kind;
-    uint8_t *source, *sql;
-    int64_t *params;
-    size_t source_len, sql_len, param_count;
+    uint8_t *source, *sql, *payload;
+    rsql_parameter *params;
+    size_t source_len, sql_len, param_count, payload_len;
 };
 
 static int32_t deliver(struct reader *r, enum event event, const void *data, size_t count) {
@@ -100,8 +104,9 @@ static void diagnostic(uintptr_t user, const uint8_t *data, size_t count) {
 
 static void *execute(void *context) {
     struct reader *r = context;
-    int status = rattlesql_select_v0(r->kind, r->source, r->source_len, r->sql, r->sql_len,
-                                     r->params, r->param_count, (uintptr_t)r, columns, row, diagnostic);
+    int status = rattlesql_select_typed_v0(r->kind, r->source, r->source_len, r->sql, r->sql_len,
+                                           r->params, r->param_count, r->payload, r->payload_len,
+                                           (uintptr_t)r, columns, row, diagnostic);
     if (status == RSQL_OK && flush(r)) status = RSQL_CANCELLED;
     pthread_mutex_lock(&r->lock);
     r->status = status;
@@ -168,12 +173,12 @@ static void *copy_input(napi_env env, napi_value input, napi_typedarray_type wan
 }
 
 static napi_value select_rows(napi_env env, napi_callback_info info) {
-    size_t argc = 6;
-    napi_value argv[6], result = NULL;
+    size_t argc = 7;
+    napi_value argv[7], result = NULL;
     bool image, buffered, pending = false;
-    if (napi_get_cb_info(env, info, &argc, argv, NULL, NULL) != napi_ok || argc != 6 ||
+    if (napi_get_cb_info(env, info, &argc, argv, NULL, NULL) != napi_ok || argc != 7 ||
         napi_get_value_bool(env, argv[0], &image) != napi_ok ||
-        napi_is_array(env, argv[5], &buffered) != napi_ok) {
+        napi_is_array(env, argv[6], &buffered) != napi_ok) {
         napi_throw_type_error(env, NULL, "invalid query arguments");
         return NULL;
     }
@@ -190,8 +195,14 @@ static napi_value select_rows(napi_env env, napi_callback_info info) {
     r.source = copy_input(env, argv[1], napi_uint8_array, &r.source_len);
     r.sql = copy_input(env, argv[2], napi_uint8_array, &r.sql_len);
     r.params = copy_input(env, argv[3], napi_bigint64_array, &r.param_count);
+    r.payload = copy_input(env, argv[4], napi_uint8_array, &r.payload_len);
+    if (!r.source || !r.sql || !r.params || !r.payload || r.param_count % 4) {
+        napi_throw_error(env, NULL, "cannot copy query inputs");
+        goto cleanup;
+    }
+    r.param_count /= 4;
     pthread_t thread;
-    if (!r.source || !r.sql || !r.params || pthread_create(&thread, NULL, execute, &r)) {
+    if (pthread_create(&thread, NULL, execute, &r)) {
         napi_throw_error(env, NULL, "cannot start reader");
         goto cleanup;
     }
@@ -202,7 +213,7 @@ static napi_value select_rows(napi_env env, napi_callback_info info) {
         napi_handle_scope scope;
         napi_status status = napi_open_handle_scope(env, &scope);
         if (status == napi_ok) {
-            status = receive(env, &r, r.event == COLUMNS ? argv[4] : argv[5]);
+            status = receive(env, &r, r.event == COLUMNS ? argv[5] : argv[6]);
             napi_close_handle_scope(env, scope);
         }
         if (status != napi_ok) {
@@ -226,6 +237,7 @@ cleanup:
     free(r.source);
     free(r.sql);
     free(r.params);
+    free(r.payload);
     pthread_mutex_destroy(&r.lock);
     pthread_cond_destroy(&r.changed);
     return result;

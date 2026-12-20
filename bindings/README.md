@@ -68,14 +68,36 @@ one. Zero requests all remaining rows. A negative size is rejected.
 names for empty results. Closing a connection invalidates its cursors.
 
 This is a single-threaded, read-only subset of Python’s DB-API.
-The SQL subset and integer parameter limits below apply to all cursors.
+The same [parameter rules](#parameters) apply to cursors and direct queries.
+
+## Parameters
+
+Bind one value per `?` in SQL order. The engine keeps values separate from SQL.
+
+```python
+sql = "SELECT ArtistId FROM Artist WHERE Name = ?"
+print(rattlesql.query(".local/corpus/Chinook_Sqlite.sqlite", sql, ["AC/DC"]))
+# [(1,)]
+```
+
+| Python | C tag | Where it works |
+| --- | --- | --- |
+| `int` | `RSQL_INTEGER` | Signed 64-bit integer comparisons and nonnegative LIMIT |
+| `str` | `RSQL_TEXT` | UTF-8 text equality |
+| `bytes` | `RSQL_BLOB` | BLOB equality |
+| `None` | `RSQL_NULL` | `column = ?` matches no rows, including rows with NULL |
+
+Text and BLOB comparisons scan TEXT, BLOB or untyped columns with BINARY
+collation. Storage classes must match. For example, `b"Titan"` and `"Titan"`
+are different, and a zero byte in either value is significant. Non-binary
+collations, conversions between text and numbers, and REAL parameters are
+unsupported. The CLI still accepts only integer parameters.
 
 ## Streaming and direct queries
 
 `query(path, sql, params=())` returns a list of tuples. Values are
 `None`, `int`, `float`, `str` or `bytes`. A native error raises
-`rattlesql.Error`. Parameters accept signed 64-bit integers for each
-positional `?` in a predicate or LIMIT. Values never become SQL text.
+`rattlesql.Error`.
 
 `visit(path, sql, on_row, params=())` calls a function for each tuple.
 Return `False` from the callback to stop. The result is `True` on completion
@@ -124,8 +146,9 @@ can pass integrity checks with 60 credits where there should be 100.
 
 ## Lifetime and errors
 
-* In Rattle, `Database::open` reads the schema once. `prepare` and
-  `prepare_with` produce a reusable statement borrowing the database.
+* In Rattle, `Database::open` reads the schema once. `prepare`, `prepare_with`
+  and `prepare_typed` produce a reusable statement borrowing the database.
+  Preparation copies retained parameters.
   `execute` steps through rows and returns counters. Returning an error
   from the consumer stops traversal. Drop the statement and database
   to release resources. A text or BLOB slice lives only for the callback.
@@ -136,7 +159,9 @@ can pass integrity checks with 60 credits where there should be 100.
   engine memory or unload the library. The linker sets NODELETE.
 * `rattlesql_select_v0` accepts `RSQL_PATH` or `RSQL_IMAGE`. Its optional
   column callback gets one row of text fields before the data callback.
-  The two query functions keep their original signatures.
+  `rattlesql_select_typed_v0` adds `rsql_parameter` descriptors and a shared
+  byte buffer. Offsets and lengths are checked before opening the database.
+  The original integer calls remain available.
 * Status 0 means completion, 1 indicates an error and 2 means the callback
   stopped the scan. An optional diagnostic receives errors. Cancellation
   occurs at row boundaries. A count can do substantial work before then.
@@ -154,7 +179,8 @@ require a different link for this shared object. No verdict covers the
 library loaded by Python. Its callers must uphold the C contract.
 
 `make bindings-test` builds the shared library and C consumer and runs
-the Python tests. [One test](test_reopened.py) kills a separate Rattle writer
+the Python tests. Python and Node share [73 parameter cases](fixture.py)
+compared with SQLite and ten explicit rejections. [One test](test_reopened.py) kills a separate Rattle writer
 at each of the 12 transfer stops. The path API refuses a file with a journal
 before returning any rows. After recovery the test checks both balances
 against SQLite. It also checks indexed edits, rollback, a second crash

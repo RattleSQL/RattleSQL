@@ -16,23 +16,27 @@ pub struct Column {
     pub real: bool,
     integer: bool,
     pub filterable: bool,
+    pub byte_equality: bool,
 }
 
 // SQLite's rowid alias requires exactly INTEGER, without size arguments.
 // A REAL affinity may require converting a compact, on-disk integer to f64.
-fn declared_type(t: &mut Tokens<'_>) -> Check<(bool, bool)> {
+fn declared_type(t: &mut Tokens<'_>) -> Check<(bool, bool, bool)> {
     let mut integer = t.eat("integer");
     let mut real = false;
+    let mut bytes = false;
     if !integer {
         if t.eat("double") {
             t.eat("precision");
             real = true;
         } else if t.eat("real") || t.eat("float") {
             real = true;
+        } else if t.eat("text") || t.eat("blob") || t.eat("varchar") || t.eat("nvarchar")
+                || t.eat("char") || t.eat("nchar") || t.eat("character") || t.eat("clob") {
+            bytes = true;
         } else {
             for word in ["int", "tinyint", "smallint", "mediumint", "bigint", "int2", "int8",
-                         "text", "blob", "varchar", "nvarchar", "char", "nchar", "character",
-                         "clob", "numeric", "decimal", "boolean", "datetime", "date", "any"] {
+                         "numeric", "decimal", "boolean", "datetime", "date", "any"] {
                 if t.eat(word) { break; }
             }
         }
@@ -43,7 +47,7 @@ fn declared_type(t: &mut Tokens<'_>) -> Check<(bool, bool)> {
         if t.eat(",") { t.next()?.parse::<u32>().map_err(|_| "expected type scale")?; }
         t.expect(")")?;
     }
-    Ok((integer, real))
+    Ok((integer, real, bytes))
 }
 
 fn name_list(t: &mut Tokens<'_>) -> Check<()> {
@@ -147,10 +151,11 @@ fn skip_check(t: &mut Tokens<'_>) -> Check<()> {
 fn column(t: &mut Tokens<'_>, stored: usize, keys: &mut Vec<(usize, bool)>) -> Check<Column> {
     let name = t.name()?;
     let before_type = t.rest;
-    let (integer, real) = declared_type(t)?;
+    let (integer, real, bytes) = declared_type(t)?;
     // An untyped column has no affinity. Its values and the INTEGER
     // literal are compared as stored, with no conversion of text keys.
     let filterable = integer || before_type == t.rest;
+    let mut byte_equality = bytes || before_type == t.rest;
     let mut alias = false;
     loop {
         if t.eat("constraint") { t.name()?; }
@@ -168,12 +173,12 @@ fn column(t: &mut Tokens<'_>, stored: usize, keys: &mut Vec<(usize, bool)>) -> C
         } else if t.eat("references") {
             references(t)?;
         } else if t.eat("collate") {
-            t.name()?;
+            if !t.name()?.eq_ignore_ascii_case("binary") { byte_equality = false; }
         } else if !t.eat("unique") && !t.eat("null") {
             break;
         }
     }
-    Ok(Column { name, stored, integer, alias, real, filterable })
+    Ok(Column { name, stored, integer, alias, real, filterable, byte_equality })
 }
 
 pub fn columns(ddl: &str) -> Check<Table> {

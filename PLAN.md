@@ -18,7 +18,8 @@ The C API accepts paths and complete byte images. Column names arrive before sca
 - [Node.js and TypeScript](bindings/node/README.md) use synchronous callbacks. Keep V8 on the Node thread.
   `make bindings-node` tests a local npm install, the same SQLite fixture and the 12 transfer stops.
 - `make bindings-corpus bindings-node-corpus` compares [91 queries](docs/corpus.md) with SQLite.
-  Both readers take signed integer parameters. Keep the streaming and buffered APIs distinct.
+  [73 binding cases](bindings/fixture.py) also compare integer, text, BLOB and NULL parameters on both sources.
+  Binary equality scans tables. Keep non-binary comparisons and unsupported coercions explicit.
 
 Keep [M7 writes](docs/transactions.md) isolated to disposable transfer and validated indexed fixtures.
 Recovery needs a known input or a receipt. The byte model assumes correct sync and replay. No WAL.
@@ -28,10 +29,9 @@ Keep `make crash-counterexample fault-test power-test` working when touching sha
 [Driver measurements](docs/measurements.md#streaming-through-the-drivers) compare batched queries with callbacks.
 Streaming remains row-by-row so cancellation can stop before reading the next page.
 
-**Next action.** Extend binding conformance to typed parameters beyond integers. Start with exact text
-and BLOB equality in `src/sql.rt` and `src/tree.rt` on columns with known affinity and binary collation.
-Preserve the original integer calls. Compare NULLs, empty values and embedded NULs against SQLite.
-Use `make verify bindings-test bindings-node-corpus` and reject unsupported comparisons explicitly.
+**Next action.** Include the installed Node package and its SQLite comparisons in manual Reader CI.
+Use `make bindings-node-corpus` with the checked reader and transaction executable, then inspect the run.
+Next, check the shared byte range arithmetic for typed input and test upgrading the two local packages.
 
 ## Start from zero
 

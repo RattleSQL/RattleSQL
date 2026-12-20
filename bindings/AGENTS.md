@@ -8,6 +8,8 @@ separate Bazel package and never change a checked target's proof mode to satisfy
   Keep the library loaded for the life of the process. Link the shared image with nodelete.
 - Keep paths and byte images distinct, even when Python receives a bytes path. Never treat a failed open
   as permission to read the file alone. Run `make bindings-corpus` to check both sources on identical data.
+- Use the shared parameter cases in `fixture.py` for both Python and Node. Preserve integer-only C calls.
+  Test invalid ranges, bad UTF-8 and unsupported comparisons before either result callback.
 - Compare typed output with SQLite, including embedded NULs, empty BLOBs and both integer limits.
   Run the callback failure path as well as successful queries. Do not publish a stable API claim.
 - `make bindings-test` supplies the isolated writer and test helpers from transactions/.

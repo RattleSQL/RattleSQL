@@ -1,5 +1,5 @@
 export type Cell = null | bigint | number | string | Uint8Array;
-export type Params = readonly (number | bigint)[];
+export type Params = readonly (number | bigint | string | Uint8Array | null)[];
 export type Result = { columns: string[], rows: Cell[][] };
 export type RowHandler = (row: Cell[]) => boolean | void;
 export type ColumnHandler = (names: string[]) => boolean | void;

@@ -8,7 +8,10 @@ const valid: boolean = visit("snapshot.db", statement, row => row[0] !== cell, [
 visitImage(bytes, statement, () => valid, [1n], names => names.length === result.columns.length);
 // @ts-expect-error A byte image needs the image API.
 query(bytes, statement);
-// @ts-expect-error Parameters are integers.
-query("snapshot.db", statement, ["128"]);
+queryImage(bytes, "SELECT id FROM t WHERE s=? LIMIT ?", ["雪", 1]);
+queryImage(bytes, "SELECT id FROM t WHERE b=?", [bytes]);
+queryImage(bytes, statement, [null]);
+// @ts-expect-error Booleans have no implicit integer conversion.
+query("snapshot.db", statement, [true]);
 // @ts-expect-error Callback cancellation is synchronous.
 visit("snapshot.db", statement, async () => false);

@@ -12,7 +12,7 @@ from tempfile import TemporaryDirectory, TemporaryFile
 from urllib.request import urlopen
 
 import crash
-from fixture import batch_cases, create
+from fixture import batch_cases, create, parameter_cases, REJECTED
 from package import ROOT, notices
 
 CACHE = ROOT / ".local/node"
@@ -126,6 +126,11 @@ def main():
                             "types.ts"], cwd=app, env=env, timeout=30, check=True)
         create(app / "星.db")
         batch_cases(app / "batch.db")
+        cases = parameter_cases(app / "params.db")
+        valid = [[sql, list(map(tagged, params)), names, [list(map(tagged, row)) for row in rows]]
+                 for sql, params, names, rows in cases]
+        rejected = [[sql, list(map(tagged, params))] for sql, params in REJECTED]
+        (app / "parameters.json").write_text(json.dumps(dict(valid=valid, rejected=rejected)))
         transfers(app)
         shutil.copyfile(SOURCE / "test.js", app / "test.js")
         subprocess.run(["node", "test.js"], cwd=app, env=env, timeout=30, check=True)

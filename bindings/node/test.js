@@ -32,7 +32,7 @@ for (const [read, stream, input] of [[query, visit, path], [queryImage, visitIma
   assert.throws(() => read(input, 'DELETE FROM t'));
   assert.throws(() => read(input, sql + '\0'), /NUL/);
   assert.throws(() => read(input, sql + ' LIMIT ?'), /missing/);
-  for (const value of [maximum + 1n, minimum - 1n, 1.25, 2 ** 53, '0 OR 1=1', null]) {
+  for (const value of [maximum + 1n, minimum - 1n, 1.25, 2 ** 53, '0 OR 1=1', undefined, true, '\ud800']) {
     assert.throws(() => read(input, 'SELECT * FROM t WHERE id=?', [value]));
   }
   assert.deepEqual(read(input, sql).rows, rows);
@@ -86,6 +86,37 @@ assert(delivered > 128);
 assert.equal(visitImage(bad, scan, () => false), false);
 assert.throws(() => queryImage(bad, scan), /repeated page/);
 assert.deepEqual(queryImage(sample, scan).rows, expected);
+
+function unpack(value) {
+  if (!Array.isArray(value)) return value;
+  if (value[0] === 'integer') return BigInt(value[1]);
+  if (value[0] === 'blob') return Buffer.from(value[1], 'hex');
+  throw new TypeError('Unexpected parameter fixture tag');
+}
+
+const bound = require('./parameters.json');
+for (const [read, stream, input] of [[query, visit, 'params.db'],
+                                    [queryImage, visitImage, fs.readFileSync('params.db')]]) {
+  for (const [sql, params, columns, expected] of bound.valid) {
+    const values = params.map(unpack);
+    const rows = expected.map(row => row.map(unpack));
+    assert.deepEqual(read(input, sql, values), { columns, rows });
+    const seen = [];
+    assert.equal(stream(input, sql, row => { seen.push(row); }, values), true);
+    assert.deepEqual(seen, rows);
+  }
+  for (const [sql, params] of bound.rejected) {
+    let delivered = false;
+    const fail = () => { delivered = true; };
+    assert.throws(() => stream(input, sql, fail, params.map(unpack), fail));
+    assert.equal(delivered, false);
+  }
+}
+const bytes = new Uint8Array([99, 0, 255, 99]);
+assert.deepEqual(queryImage(image, 'SELECT id FROM t WHERE b=?', [bytes.subarray(1, 3)]).rows, [[minimum]]);
+assert.equal(visitImage(image, 'SELECT id FROM t WHERE b=?', () => false, [bytes.subarray(1, 3)],
+  () => { structuredClone(bytes, { transfer: [bytes.buffer] }); }), false);
+console.log(bound.valid.length, 'SQLite parameter cases and', bound.rejected.length, 'rejections passed');
 
 const transfers = require('./transfers.json');
 for (const { cut, journal, expected } of transfers.cases) {

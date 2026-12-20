@@ -101,6 +101,13 @@ impl Database {
     }
 
     pub fn prepare_with(&self, query: &str, params: &[i64]) -> Check<Statement<'_>> {
+        let mut cells = Vec::new();
+        for &n in params { cells.push(Cell::Integer(n)); }
+        self.prepare_typed(query, &cells)
+    }
+
+    // Preparation owns retained values. Execution never borrows the caller's buffers.
+    pub fn prepare_typed(&self, query: &str, params: &[Cell<'_>]) -> Check<Statement<'_>> {
         let plan = sql::parse(&self.schema, query, params)?;
         Ok(Statement { db: self, plan })
     }

@@ -7,6 +7,9 @@ before opening a database. Keep the ABI's unsafe export annotations isolated fro
 Route paths through `Database::open` and complete images through `Database::from_image`.
 Keep one execution and diagnostic path for both. Copy the image into owned memory before execution.
 
+Validate offsets against the shared parameter buffer before adding lengths or slicing.
+The text and BLOB lengths include embedded zeros. Use the bad ranges in `../test_consumer.c`.
+
 Deliver column names from the prepared statement exactly once, before scanning. Test an empty
 result, cancellation in either callback and the original C signatures with `make bindings-test`.
 

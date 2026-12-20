@@ -16,14 +16,39 @@ function integer(value) {
   return value;
 }
 
+// Four native 64-bit words per rsql_parameter. Only TEXT and BLOB
+// consume bytes in the separate payload.
+function bind(params) {
+  const words = new BigInt64Array(params.length * 4);
+  const chunks = [];
+  let offset = 0;
+  for (let i = 0; i < params.length; i++) {
+    const value = params[i];
+    if (value === null) continue;
+    if (typeof value === 'string' || value instanceof Uint8Array) {
+      const text = typeof value === 'string';
+      const bytes = text ? utf8(value) : value;
+      words[i * 4] = text ? 3n : 4n;
+      words[i * 4 + 2] = BigInt(offset);
+      words[i * 4 + 3] = BigInt(bytes.byteLength);
+      chunks.push(bytes);
+      offset += bytes.byteLength;
+    } else {
+      words[i * 4] = 1n;
+      words[i * 4 + 1] = integer(value);
+    }
+  }
+  return [words, Buffer.concat(chunks, offset)];
+}
+
 function read(image, source, sql, onRow, params = [], onColumns = () => {}, buffered = false) {
   if (!Array.isArray(params)) throw new TypeError('Expected an array of parameters');
   if ((!buffered && typeof onRow !== 'function') || typeof onColumns !== 'function') {
     throw new TypeError('Expected row and column callbacks');
   }
   if (image && !(source instanceof Uint8Array)) throw new TypeError('Expected snapshot bytes');
-  return select(image, image ? source : utf8(source), utf8(sql),
-                BigInt64Array.from(params, integer), onColumns, onRow);
+  const [words, payload] = bind(params);
+  return select(image, image ? source : utf8(source), utf8(sql), words, payload, onColumns, onRow);
 }
 
 function visit(path, sql, onRow, params, onColumns) {

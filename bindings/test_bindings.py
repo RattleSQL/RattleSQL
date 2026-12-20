@@ -54,7 +54,7 @@ class BindingsTests(unittest.TestCase):
                 rattlesql.query(self.path, sql, params)
         with self.assertRaises(OverflowError):
             rattlesql.query(self.path, "SELECT * FROM t WHERE id=?", [2**63])
-        with self.assertRaises(TypeError):
+        with self.assertRaises(rattlesql.OperationalError):
             rattlesql.query(self.path, "SELECT * FROM t WHERE id=?", ["0 OR 1=1"])
         with self.assertRaises(rattlesql.Error):
             rattlesql.query(str(self.path) + "\x00suffix", "SELECT * FROM t")

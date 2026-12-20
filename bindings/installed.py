@@ -24,6 +24,9 @@ for connect, source in ((rattlesql.connect, path), (rattlesql.connect_image, ori
         assert [col[0] for col in cur.description] == ["id", "name"]
         assert cur.fetchall() == [(128, "Titan")]
         assert db.execute("SELECT count(*) FROM moons").fetchone() == (2,)
+        assert db.execute("SELECT id FROM moons WHERE name=?", ["Titan"]).fetchone() == (128,)
+        for param in (b"Titan", None):
+            assert db.execute("SELECT id FROM moons WHERE name=?", [param]).fetchone() is None
 assert not rattlesql.visit(path, "SELECT * FROM moons", lambda row: False)
 assert path.read_bytes() == original
 assert "sqlite3" not in sys.modules and "libsqlite" not in Path("/proc/self/maps").read_text()

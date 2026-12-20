@@ -26,6 +26,11 @@ class ProgrammingError(DatabaseError):
     """Invalid use of a cursor, connection or parameter."""
 
 
+class _Parameter(c.Structure):
+    _fields_ = [("tag", c.c_uint64), ("integer", c.c_int64),
+                ("offset", c.c_size_t), ("len", c.c_size_t)]
+
+
 class _Field(c.Structure):
     _fields_ = [("tag", c.c_uint32), ("integer", c.c_int64), ("real", c.c_double),
                 ("data", c.c_void_p), ("len", c.c_size_t)]
@@ -35,9 +40,10 @@ _Row = c.CFUNCTYPE(c.c_int32, c.c_size_t, c.POINTER(_Field), c.c_size_t)
 _Diagnostic = c.CFUNCTYPE(None, c.c_size_t, c.c_void_p, c.c_size_t)
 _lib = c.CDLL(os.environ.get("RATTLESQL_LIB", str(_DEFAULT)))
 _PATH, _IMAGE = 0, 1
-_select = _lib.rattlesql_select_v0
+_select = _lib.rattlesql_select_typed_v0
 _select.argtypes = [c.c_uint32, c.c_char_p, c.c_size_t, c.c_char_p, c.c_size_t,
-                    c.POINTER(c.c_int64), c.c_size_t, c.c_size_t, _Row, _Row, _Diagnostic]
+                    c.POINTER(_Parameter), c.c_size_t, c.c_char_p, c.c_size_t,
+                    c.c_size_t, _Row, _Row, _Diagnostic]
 _select.restype = c.c_int32
 
 
@@ -66,17 +72,33 @@ def visit_image(image, sql, on_row, params=(), *, on_columns=None):
     return _visit(_IMAGE, image, sql, on_row, params, on_columns)
 
 
+def _bind(params):
+    if isinstance(params, (str, bytes, bytearray, memoryview)):
+        raise TypeError("pass parameters as a sequence of values")
+    params = tuple(params)
+    args = (_Parameter * len(params))()
+    payload = bytearray()
+    for i, value in enumerate(params):
+        if value is None:
+            continue
+        if type(value) is int:
+            if not -(1 << 63) <= value < (1 << 63):
+                raise OverflowError("parameter outside the signed 64-bit range")
+            args[i] = _Parameter(1, value, 0, 0)
+        elif type(value) in (str, bytes):
+            data = value.encode("utf-8") if type(value) is str else value
+            args[i] = _Parameter(3 if type(value) is str else 4, 0, len(payload), len(data))
+            payload.extend(data)
+        else:
+            raise TypeError("expected int, str, bytes or None as parameter")
+    return args, bytes(payload)
+
+
 def _visit(kind, source, sql, on_row, params, on_columns):
     if not callable(on_row) or (on_columns is not None and not callable(on_columns)):
         raise TypeError("expected callable row and column callbacks")
     sql = str.encode(sql, "utf-8")
-    params = tuple(params)
-    for param in params:
-        if type(param) is not int:
-            raise TypeError("only signed integer parameters are supported")
-        if not -(1 << 63) <= param < (1 << 63):
-            raise OverflowError("parameter outside the signed 64-bit range")
-    args = (c.c_int64 * len(params))(*params)
+    args, payload = _bind(params)
     failure = None
 
     def callback(handler):
@@ -100,8 +122,8 @@ def _visit(kind, source, sql, on_row, params, on_columns):
             failure = exc
 
     columns = callback(on_columns) if on_columns is not None else _Row()
-    status = _select(kind, source, bytes.__len__(source), sql, len(sql), args, len(params), 0,
-                     columns, callback(on_row), report)
+    status = _select(kind, source, bytes.__len__(source), sql, len(sql), args, len(args),
+                     payload, len(payload), 0, columns, callback(on_row), report)
     if failure is not None:
         raise failure
     if status == 2:

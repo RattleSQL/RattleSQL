@@ -17,6 +17,8 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   Never skip a trailing clause that can change field layout, such as a generated column.
 - Parse placeholders as tokens, never by string replacement. Keep the signed limits and the exact bind
   count consistent across consumers. A quoted question mark is an identifier. Test [both cases](../tests/test_sql.py).
+- Keep bound text and BLOB bytes owned by the statement. Compare only within a storage class under
+  BINARY collation. Do not route those keys into a numeric seek. Use the shared binding parameter tests.
 - Read only trusted, closed UTF-8 rollback-mode snapshots. Sidecar checks cannot replace locking.
   Preserve read-only opens and test rejection before adding file modes. Never edit the input to make it readable.
 - `Database::from_image` owns complete bytes. The caller must obtain a consistent snapshot. In the

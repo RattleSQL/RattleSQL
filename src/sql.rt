@@ -47,16 +47,30 @@ fn candidate(schema: &[Row], table: &str, key: &str, hint: &Option<Indexed>) -> 
     None
 }
 
-fn integer(t: &mut Tokens<'_>, params: &[i64], next: &mut usize) -> Check<i64> {
+fn operand(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) -> Check<Value> {
     if t.eat("?") {
-        let value = *params.get(*next).ok_or("missing integer parameter")?;
+        let value = params.get(*next).ok_or("missing parameter")?;
         *next += 1;
-        return Ok(value);
+        return match value {
+            Cell::Integer(n) => Ok(Value::Integer(*n)),
+            Cell::Null => Ok(Value::Null),
+            Cell::Text(s) => Ok(Value::Text(s.to_string())),
+            Cell::Blob(bytes) => Ok(Value::Blob(bytes.to_vec())),
+            Cell::Real(_) => Err("REAL parameters are unsupported"),
+        };
     }
     let negative = t.eat("-");
     let number = t.next()?;
     let text = if negative { format!("-{}", number) } else { number.to_string() };
-    text.parse::<i64>().map_err(|_| "expected a signed 64-bit rowid")
+    let n = text.parse::<i64>().map_err(|_| "expected a signed 64-bit rowid")?;
+    Ok(Value::Integer(n))
+}
+
+fn integer(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) -> Check<i64> {
+    match operand(t, params, next)? {
+        Value::Integer(n) => Ok(n),
+        _ => Err("expected integer parameter"),
+    }
 }
 
 pub struct Plan {
@@ -77,7 +91,7 @@ fn select_fields(bounds: &mut Bounds, slots: &[usize], n: usize) {
     if let Some(key) = bounds.filter { bounds.selected[key] = true; }
 }
 
-pub fn parse(schema: &[Row], query: &str, params: &[i64]) -> Check<Plan> {
+pub fn parse(schema: &[Row], query: &str, params: &[Cell<'_>]) -> Check<Plan> {
     let mut next = 0;
     let mut t = Tokens { rest: query };
     t.expect("select")?;
@@ -126,19 +140,36 @@ pub fn parse(schema: &[Row], query: &str, params: &[i64]) -> Check<Plan> {
     let mut equality = false;
     if t.eat("where") {
         let key = resolve(&table, &t.name()?)?;
-        if key != cols.len() {
-            if !cols[key].filterable { return Err("expected a rowid or INTEGER column"); }
-            bounds.filter = Some(key);
-        }
+        let numeric = key == cols.len() || cols[key].filterable;
+        if key != cols.len() { bounds.filter = Some(key); }
         if t.eat("between") {
+            if !numeric { return Err("expected a rowid or INTEGER column"); }
             bounds.low = integer(&mut t, params, &mut next)?;
             t.expect("and")?;
             bounds.high = integer(&mut t, params, &mut next)?;
         } else {
             t.expect("=")?;
             equality = true;
-            bounds.low = integer(&mut t, params, &mut next)?;
-            bounds.high = bounds.low;
+            let value = operand(&mut t, params, &mut next)?;
+            match value {
+                Value::Integer(n) => {
+                    if !numeric { return Err("expected a rowid or INTEGER column"); }
+                    bounds.low = n;
+                    bounds.high = n;
+                }
+                Value::Null => {
+                    // SQL equality with NULL is unknown for every row, including NULLs.
+                    bounds.low = 1;
+                    bounds.high = 0;
+                }
+                Value::Text(_) | Value::Blob(_) => {
+                    if key == cols.len() || !cols[key].byte_equality {
+                        return Err("expected TEXT, BLOB or untyped column with BINARY collation");
+                    }
+                    bounds.exact = Some(value);
+                }
+                Value::Real(_) => return Err("REAL parameters are unsupported"),
+            }
         }
     }
     let mut order = None;
@@ -168,7 +199,7 @@ pub fn parse(schema: &[Row], query: &str, params: &[i64]) -> Check<Plan> {
         if !count || n == 0 { bounds.limit = n as usize; }
     }
     t.end()?;
-    if next != params.len() { return Err("unused integer parameter"); }
+    if next != params.len() { return Err("unused parameter"); }
 
     // Resolve names before replacing logical columns with physical slots.
     // A hidden rowid takes the name of its INTEGER PRIMARY KEY, if present.
@@ -198,7 +229,7 @@ pub fn parse(schema: &[Row], query: &str, params: &[i64]) -> Check<Plan> {
     // A covering index contains the filtered field followed by the true
     // rowid. Re-map projections only when every output slot is available.
     if let Some(key) = bounds.filter {
-        let mut covered = !matches!(hint, Some(Indexed::NotIndexed))
+        let mut covered = bounds.exact.is_none() && !matches!(hint, Some(Indexed::NotIndexed))
                        && (order.is_none() || order == Some(key)
                                         || (equality && order == Some(cols.len())));
         for &slot in &slots {

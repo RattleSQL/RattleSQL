@@ -28,8 +28,19 @@ console.log(result.rows);    // [ [ 1n, 'For Those About To Rock (We Salute You)
 
 Rows are arrays so duplicate column names survive. Every SQLite INTEGER
 becomes a JavaScript `bigint`. REALs are numbers, BLOBs are copied to
-Buffers and text preserves embedded NULs. Parameters accept signed
-64-bit bigints and safe integer numbers in integer predicates and LIMIT.
+Buffers and text preserves embedded NULs.
+
+Bind signed 64-bit bigints or safe integers for integer predicates and LIMIT.
+For equality you can also pass a string, a Uint8Array (including Buffer)
+or `null`. Text and BLOBs compare byte for byte within their storage class
+on TEXT, BLOB or untyped columns with BINARY collation. `= ?` with `null`
+matches no rows. REAL parameters and implicit type conversions are unsupported.
+
+```js
+const artist = query('Chinook_Sqlite.sqlite',
+  'SELECT ArtistId FROM Artist WHERE Name=?', ['AC/DC']);
+console.log(artist.rows); // [ [ 1n ] ]
+```
 
 `queryImage(bytes, sql, params)` takes a complete snapshot as a Uint8Array
 or Buffer. Only use bytes known to be consistent. No sidecar is visible
@@ -68,7 +79,8 @@ Use synchronous callbacks only.
 
 The local installation test passed on Node 22.14 and 24.22. It checks the
 same SQLite fixture as Python and C, both signed integer limits, empty
-values, overflow, cancellation and callback failures. It also compares
+values, overflow, cancellation and callback failures. It checks 73 parameter
+cases against SQLite and ten unsupported inputs before comparing
 all 12 transfer crash outcomes after independent SQLite and RattleSQL
 recovery. Set `RATTLESQL_TSC` to the absolute path of `tsc` for the strict
 TypeScript consumer test. The declarations were checked with TypeScript 5.9.3.

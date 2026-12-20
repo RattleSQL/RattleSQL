@@ -4,6 +4,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+_Static_assert(sizeof(rsql_parameter) == 32, "unexpected parameter layout");
 _Static_assert(sizeof(rsql_field) == 40, "requires the Linux x86-64 field layout");
 _Static_assert(offsetof(rsql_field, integer) == 8, "unexpected padding");
 _Static_assert(offsetof(rsql_field, data) == 24, "unexpected slice offset");
@@ -42,10 +43,47 @@ static void report(uintptr_t user, const uint8_t *message, size_t n) {
     s->errors++;
 }
 
+static void typed(uint32_t kind, const uint8_t *input, size_t bytes) {
+    const uint8_t text[] = "SELECT * FROM t WHERE s=? LIMIT ?";
+    const uint8_t blob[] = "SELECT * FROM t WHERE b=? LIMIT ?";
+    const uint8_t payload[] = {0, 255, 'a', 0, 'b'};
+    rsql_parameter args[] = {{RSQL_TEXT, 0, 2, 3}, {RSQL_INTEGER, 1, 0, 0}};
+    struct state s = {0};
+    uintptr_t user = (uintptr_t)&s;
+    assert(rattlesql_select_typed_v0(kind, input, bytes, text, sizeof text - 1, args, 2,
+                                     payload, sizeof payload, user, names, receive, report) == RSQL_OK);
+    assert(s.headers == 1 && s.rows == 1 && !s.errors);
+    s = (struct state){.stop = 1};
+    args[0] = (rsql_parameter){RSQL_BLOB, 0, 0, 2};
+    assert(rattlesql_select_typed_v0(kind, input, bytes, blob, sizeof blob - 1, args, 2,
+                                     payload, sizeof payload, user, NULL, receive, report) == RSQL_CANCELLED);
+    assert(!s.headers && s.rows == 1 && !s.errors);
+    s = (struct state){0};
+    args[0] = (rsql_parameter){RSQL_NULL, 0, 0, 0};
+    assert(rattlesql_select_typed_v0(kind, input, bytes, text, sizeof text - 1, args, 2,
+                                     NULL, 0, user, names, receive, report) == RSQL_OK);
+    assert(s.headers == 1 && !s.rows && !s.errors);
+
+    const rsql_parameter invalid[] = {
+        {RSQL_TEXT, 0, 1, 1}, /* invalid UTF-8 */
+        {RSQL_BLOB, 0, SIZE_MAX, 1}, {RSQL_BLOB, 0, 1, SIZE_MAX},
+        {RSQL_TEXT, 0, sizeof payload, 1}, {RSQL_BLOB, 0, sizeof payload + 1, 0},
+        {RSQL_REAL, 0, 0, 0}, {UINT64_MAX, 0, 0, 0}
+    };
+    for (size_t i = 0; i < sizeof invalid / sizeof *invalid; i++) {
+        s = (struct state){0};
+        args[0] = invalid[i];
+        assert(rattlesql_select_typed_v0(kind, input, bytes, text, sizeof text - 1, args, 2,
+                                         payload, sizeof payload, user, names, receive, report) == RSQL_ERROR);
+        assert(!s.headers && !s.rows && s.errors == 1);
+    }
+}
+
 typedef int32_t (*query_fn)(const uint8_t *, size_t, const uint8_t *, size_t,
                             const int64_t *, size_t, uintptr_t, rsql_row_fn, rsql_error_fn);
 
 static void exercise(uint32_t kind, query_fn query, const uint8_t *input, size_t bytes) {
+    typed(kind, input, bytes);
     const uint8_t sql[] = "SELECT * FROM t WHERE id = ?";
     int64_t id = INT64_MIN;
     struct state s = {0};

@@ -51,6 +51,24 @@ int32_t rattlesql_select_v0(uint32_t kind, const uint8_t *source, size_t source_
                             const int64_t *params, size_t count, uintptr_t context,
                             rsql_row_fn on_columns, rsql_row_fn on_row, rsql_error_fn on_error);
 
+/* Bind one parameter per ? in SQL order. RSQL_INTEGER uses integer.
+ * RSQL_TEXT (UTF-8) and RSQL_BLOB use offset and len in the shared payload.
+ * Both may contain zero bytes. RSQL_NULL ignores all three fields.
+ * REAL and unknown tags are rejected. Callback rules match select_v0. */
+typedef struct {
+    uint64_t tag;
+    int64_t integer;
+    size_t offset;
+    size_t len;
+} rsql_parameter;
+
+int32_t rattlesql_select_typed_v0(uint32_t kind, const uint8_t *source, size_t source_len,
+                                  const uint8_t *sql, size_t sql_len,
+                                  const rsql_parameter *params, size_t count,
+                                  const uint8_t *payload, size_t payload_len,
+                                  uintptr_t context, rsql_row_fn on_columns,
+                                  rsql_row_fn on_row, rsql_error_fn on_error);
+
 #ifdef __cplusplus
 }
 #endif
