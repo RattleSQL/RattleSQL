@@ -129,7 +129,7 @@ impl Test {
 
     // The ordinary scan only needs a pass/fail decision. An enclosing
     // NOT must also distinguish a definite miss from unknown.
-    fn truth(&self, value: &Value) -> crate::Check<Option<bool>> {
+    pub fn truth(&self, value: &Value) -> crate::Check<Option<bool>> {
         if let Test::List(items, negated) = self { return Ok(list_truth(value, items, *negated)); }
         if matches!(self, Test::Unknown) { return Ok(None); }
         if matches!(value, Value::Null) && !matches!(self, Test::Missing | Test::Present) {
@@ -256,6 +256,9 @@ impl Field {
 // SQL UNKNOWN until the final WHERE test.
 pub enum Step {
     Truth(Option<bool>),
+    // A true guard replaces itself with the selected result and skips
+    // the remaining arms. False and unknown guards consume one slot.
+    When { result: Option<bool>, end: usize },
     Not,
     Compare(Option<usize>, Test), // None is the cell's rowid
     Columns(Field, ComparisonOp, Field),
@@ -304,8 +307,17 @@ pub fn qualifies(program: &[Step], row: &crate::record::Row) -> crate::Check<boo
 pub fn evaluate(program: &[Step], row: &crate::record::Row, right: &[Value]) -> crate::Check<bool> {
     let mut stack = [None; MAX_TERMS];
     let mut depth = 0;
-    for step in program {
-        if let Step::Truth(value) = step {
+    let mut pc = 0;
+    while pc < program.len() {
+        let step = &program[pc];
+        pc += 1;
+        if let Step::When { result, end } = step {
+            if depth == 0 || *end <= pc || *end > program.len() { return Err("invalid CASE branch"); }
+            if stack[depth - 1] == Some(true) {
+                stack[depth - 1] = *result;
+                pc = *end;
+            } else { depth -= 1; }
+        } else if let Step::Truth(value) = step {
             if depth >= MAX_TERMS { return Err("too many conditions"); }
             stack[depth] = *value;
             depth += 1;

@@ -15,9 +15,9 @@ The CLI, C library, Python and Node remain read-only. Keep the M8 ABI under test
 The pathless [writer](writer/README.md) and [SQL recovery demo](docs/transactions.md#one-query-two-answers)
 share a parser. Only disposable tests can persist a transaction.
 
-**Next action.** Implement numeric CASE filters in `src/sql.rt` and `src/filter.rt`.
-Use both Turso where-case variants. Check NULL, branch order, parameter slots and NOT around the expression.
-Compare real requests with `make verify bindings-test catalogue dialect`.
+**Next action.** Show how LIMIT stops a CTE scan in `site/coverage.html` and `tools/catalogue.py`.
+Use measured work and rows for each limit with and without sorting. Keep the application score separate.
+Run `make catalogue` and `python3 tools/webcheck.py`, then check the published site with `--live`.
 
 Run `make test matrix dialect` for reads. [The 358 reads](docs/dialect.md) compare one closed
 snapshot with SQLite. For new matches run `make dialect-record` and review the named changes.
@@ -45,7 +45,7 @@ The C API accepts paths and complete byte images. Column names arrive before sca
   shared library, then the current packages in fresh processes. Set `RATTLESQL_PREVIOUS` to reuse old builds.
   New drivers reject the old engine on import. Node must resolve native symbols before the first query.
 - `make bindings-corpus bindings-node-corpus` compares [91 queries](docs/corpus.md) with SQLite.
-  [283 binding cases](bindings/fixture.py) also compare integer, text, BLOB and NULL parameters on both sources.
+  [293 binding cases](bindings/fixture.py) also compare integer, text, BLOB and NULL parameters on both sources.
   [BINARY equality](docs/indexes.md#text-and-blob-parameters) can use a covering index.
   `make bindings-indexes` compares the Linux read traces with scans. No non-binary text comparisons.
   [Parameter slices](bindings/README.md#what-was-checked) have checked bounds and contents.
@@ -134,7 +134,7 @@ languages and the acceptance details are working proposals.
 
 - [x] M10. All 16 catalogue requests match SQLite. [Python and TypeScript measurements](docs/music.md)
 
-- [x] M11. [SQL comparison](docs/dialect.md) matched 321/358 pinned statements and all 36 application queries.
+- [x] M11. [SQL comparison](docs/dialect.md) matched 323/358 pinned statements and all 36 application queries.
 
 - [x] M12. [Fresh SQL scripts](writer/README.md) and [disposable recovery](docs/transactions.md#one-query-two-answers).
 
@@ -168,6 +168,7 @@ languages and the acceptance details are working proposals.
   - [Join a subquery](docs/dialect.md#joining-the-largest-albums) on either side. Check 18 Turso cases.
   - [Chained results](docs/dialect.md#two-ctes) pass all 46 subquery cases. Preserve early stops.
   - [JSON track lists](docs/dialect.md#json-track-lists) use two index pages for ten IDs, four with titles.
+  - [CASE filters](docs/dialect.md#case-filters) match both Turso variants and 330 generated cases.
   - Extend scalar expressions, derived tables and join conditions. Compare NULL semantics and query plans.
     Keep the 358 cases fixed. Add multi-table Chinook requests separately. Measure reads and memory.
 

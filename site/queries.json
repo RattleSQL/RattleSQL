@@ -141,6 +141,8 @@
         "where-cast-string-to-int": 680,
         "where-cast-float-to-int": 687,
         "where-function-length": 695,
+        "where-case-simple": 703,
+        "where-case-searched": 711,
         "where-unary-not": 723,
         "where-unary-plus": 730,
         "where-unary-minus": 737,

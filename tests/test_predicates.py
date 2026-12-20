@@ -18,6 +18,55 @@ class PredicateTests(DatabaseCase):
                     self.assertEqual([[type(v) for v in row] for row in actual],
                                      [[type(v) for v in row] for row in expected])
 
+    def test_case_filter(self):
+        rows = [(k, i, label, n) for i, (k, label, n) in enumerate(itertools.product(
+            [None, 0, 1, -1], ["x", "雪", None], [1, None, 3]))]
+        for suffix in ("", " WITHOUT ROWID"):
+            self.create("CREATE TABLE t(k INTEGER,id INTEGER PRIMARY KEY,label TEXT,n INTEGER)" + suffix, 512, rows)
+            for expr in ("CASE WHEN k>0 THEN 1 ELSE 0 END",
+                         "CASE k WHEN 0 THEN 0 ELSE 1 END",
+                         "CASE k WHEN NULL THEN 1 WHEN 0 THEN NULL ELSE -2 END",
+                         "CASE WHEN k=n THEN 2 WHEN n IS NULL THEN 1 END",
+                         "CASE label WHEN 'x' THEN NULL WHEN '雪' THEN 0 ELSE 1 END",
+                         "CASE WHEN label LIKE 'x%' OR n>=3 THEN 2 WHEN k IS NOT NULL THEN 0 ELSE -1 END",
+                         "CASE WHEN k>0 THEN NULL WHEN k>=0 THEN 1 ELSE 2 END",
+                         "CASE WHEN id=0 THEN 2 WHEN id>0 THEN 1 END",
+                         "CASE id WHEN 1 THEN 1 ELSE 2 END",
+                         "CASE WHEN k=1 AND (n<4 OR id>=9) THEN 0 WHEN k IS NULL THEN 1 END",
+                         "CASE WHEN CASE k WHEN 1 THEN 1 ELSE 0 END THEN 1 ELSE NULL END"):
+                for test in ("", " IS NULL", " IN (0,2,NULL)", ">=1", " BETWEEN 1 AND 2"):
+                    cond = expr + test
+                    self.compare(f"SELECT id FROM t WHERE {cond} ORDER BY id",
+                                 f"SELECT id FROM t WHERE NOT ({cond}) ORDER BY id",
+                                 f"SELECT count(*) FROM t WHERE id>1 AND ({cond} OR n=1)")
+            self.compare("SELECT id FROM t WHERE CASE WHEN k IS NULL THEN 1 ELSE 0 END AND "
+                         "CASE WHEN id=0 THEN 0 ELSE 1 END ORDER BY id",
+                         "SELECT k AS mode,count(*) FROM t WHERE CASE mode WHEN 0 THEN 1 END GROUP BY k")
+            join = ("SELECT a.id,b.id FROM t a LEFT JOIN t b ON CASE WHEN a.id=b.id THEN 1 ELSE 0 END "
+                    "WHERE a.id<4 ORDER BY a.id")
+            if suffix:
+                self.cli(join, error=True)
+            else:
+                self.compare(join,
+                             "SELECT a.id,b.id FROM t a JOIN t b ON CASE WHEN a.id=b.id THEN 0 ELSE 1 END "
+                             "WHERE a.id<3 AND b.id<4 ORDER BY a.id,b.id")
+
+    def test_case_guards(self):
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,v,s TEXT COLLATE NOCASE);"
+                    "INSERT INTO t VALUES(1, X'00','a'),(2,'abc','B'),(3,NULL,NULL)")
+        # The second WHEN cannot apply LIKE to BLOB values. Only reach it
+        # for text or NULL, even if the selected THEN is itself NULL.
+        self.compare("SELECT id FROM t WHERE CASE WHEN id=1 THEN NULL WHEN v LIKE 'a%' THEN 1 END ORDER BY id",
+                     "SELECT id FROM t WHERE CASE WHEN id=1 THEN 1 WHEN v LIKE 'z%' THEN 2 END IS NOT NULL",
+                     "SELECT id FROM t WHERE CASE WHEN id=1 THEN NULL WHEN id=1 THEN 1 ELSE 0 END IS NULL",
+                     "SELECT id FROM t WHERE CASE rowid WHEN 1 THEN 0 ELSE 1 END ORDER BY id")
+        for expr in ("CASE v WHEN 'abc' THEN id END", "CASE s WHEN 'a' THEN 1 END",
+                     "CASE id WHEN '1' THEN 1 END", "CASE WHEN id=1 THEN 1 WHEN missing=2 THEN 0 END",
+                     "CASE WHEN id=1 THEN 1 ELSE 0", "CASE WHEN id=1 THEN 1 ELSE v END",
+                     "CASE WHEN id=1 THEN 1 ELSE 0 END+1", "CASE WHEN id=1 THEN 1 ELSE X'01' END",
+                     "CASE " + "WHEN id=1 THEN 1 " * 65 + "END"):
+            self.cli(f"SELECT id FROM t WHERE {expr}", error=True)
+
     def test_pairs(self):
         values = [None, -2**63, -2**63 + 1, -2.5, 0, 0.5, 1, 2**53, 2**53 + 1, 2**63 - 1,
                   float(2**63), "1", "", "A", "a", "a\0雪", "a\0z", b"a", b"a\0b"]

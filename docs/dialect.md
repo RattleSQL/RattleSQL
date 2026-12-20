@@ -4,10 +4,10 @@
 The [corpus](corpus.md) exercises seven supported patterns on 13 tables. Here the SQL varies
 and the data stays fixed. Neither test estimates how many applications will run.
 
-On the [development branch](https://rattlesql.dev/coverage.html) 321 of 358 statements
-match SQLite 3.53.1. Of those, 318 match in order and three return the same rows in
-a different order. The other 37 are refused. The sample includes constant expressions.
-The reader matches 49 of 52 SELECT cases, 100 of 103 WHERE cases, 33 of 47 joins and 46 of 46 subqueries.
+On the [development branch](https://rattlesql.dev/coverage.html) 323 of 358 statements
+match SQLite 3.53.1. Of those, 320 match in order and three return the same rows in
+a different order. The other 35 are refused. The sample includes constant expressions.
+The reader matches 49 of 52 SELECT cases, 102 of 103 WHERE cases, 33 of 47 joins and 46 of 46 subqueries.
 A separate [test](../tests/test_constants.py) compares 3,600 nested expressions, including
 both forms of CASE, COALESCE and IFNULL. It checks the type as well as the value of each result.
 [GLOB tests](../tests/test_sql.py) compare 900 generated patterns on 220 values against SQLite,
@@ -261,6 +261,18 @@ at ID 54 takes the place of “Breaking the Rules”.
 A second pair of CTEs counts tracks per album and then albums per size.
 Five sizes occur at least 25 times. This takes 58 data page visits and
 3,503 records. The CLI and both drivers check all three [queries](../tools/catalogue.py).
+
+### CASE filters
+
+Chinook has 701 tracks with [a composer credit](cli.md#case-in-filters-on-main)
+and a duration of at least five minutes. A second query counts 1,427 Rock
+or Jazz tracks. Each reads all 3,503 records on 58 data pages. Selecting
+the first four missing credits stops after 66 records on three pages.
+
+The [catalogue checks](../tools/catalogue.py) run these statements in the CLI,
+Python and Node. A [separate test](../tests/test_predicates.py) combines
+11 expressions with five comparisons and three Boolean contexts on each
+of two table layouts. It checks all 330 results against SQLite.
 
 ### JSON track lists
 

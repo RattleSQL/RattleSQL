@@ -116,6 +116,16 @@ WRAPPED = [
 ]
 
 
+CASE_FILTERS = [
+    ("five minutes with credit", "SELECT count(*) FROM Track WHERE CASE WHEN Composer IS NULL THEN 0 "
+     "WHEN Milliseconds>=? THEN 1 ELSE 0 END", [300000], (1, 58, 3503)),
+    ("rock or jazz", "SELECT count(*) FROM Track WHERE CASE GenreId WHEN ? THEN 1 WHEN ? THEN 1 ELSE 0 END",
+     [1, 2], (1, 58, 3503)),
+    ("no credit", "SELECT TrackId,Name FROM Track WHERE CASE WHEN Composer IS NULL THEN NULL "
+     "WHEN Milliseconds>=? THEN 1 ELSE 0 END IS NULL ORDER BY TrackId LIMIT ?", [300000, 4], (4, 3, 66)),
+]
+
+
 JSON_TRACKS = [
     ("IDs", "SELECT json_group_array(TrackId ORDER BY TrackId) FROM Track WHERE AlbumId=?", [1], (1, 2, 10)),
     ("titles", "SELECT json_group_array(Name ORDER BY TrackId) AS titles FROM Track WHERE AlbumId=?", [1], (1, 4, 20)),
@@ -342,7 +352,7 @@ def run(app, env):
         for group, queries in (("columns", COLUMN_FILTERS), ("derived", DERIVED),
                                ("arithmetic", AGGREGATES), ("aliases", ALIASES), ("length", LENGTHS),
                                ("wrapped", WRAPPED), ("comparisons", COMPARISONS),
-                               ("join results", JOIN_RESULTS), ("nested", NESTED)):
+                               ("join results", JOIN_RESULTS), ("nested", NESTED), ("CASE", CASE_FILTERS)):
             for name, sql, params, expected in queries:
                 answer, cost = measure(app, env, node, db, path, image, sql, params)
                 if not answer or (cost["rows"], cost["pages"], cost["decoded"]) != expected:

@@ -54,7 +54,9 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   Resolve both operands of column comparisons in the source scope. Bind physical fields once,
   preserving a hidden rowid and each side's REAL affinity. Keep both operands even in COUNT(*).
   Compare mixed storage classes at the signed and floating-point boundaries in `tests/test_predicates.py`.
-  Avoid rowid pruning under NOT or OR. Include every filter slot when skipping fields.
+  Avoid rowid pruning under NOT, OR or CASE. A conditional equality cannot drive a join probe.
+  Keep CASE jumps forward and local to one predicate program. A selected NULL must skip remaining
+  guards. Test this with a later LIKE on BLOB data. Include every guard slot when skipping fields.
   Resolve IN subqueries in their own scope. Keep the empty set distinct from a set containing only NULL.
   For correlated IN, keep NULL membership local to each group. An absent or NULL correlation key
   yields an empty set, even for a NULL left value. Include both columns on each side of a projection.

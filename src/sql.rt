@@ -177,6 +177,8 @@ fn offset_keys(t: &mut Tokens<'_>, table: &Table, scope: &Scope, split: usize,
 // must be true. Below OR or NOT we cannot require an individual key.
 // Prefer a rowid probe even when it is the last conjunct in the SQL.
 fn required_key(on: &[Step], table: &Table, split: usize) -> Option<(usize, usize)> {
+    // A key inside a conditional branch need not hold for every match.
+    if on.iter().any(|step| matches!(step, Step::When { .. })) { return None; }
     let mut required = vec![true];
     let mut best = None;
     for step in on.iter().rev() {
@@ -456,20 +458,27 @@ fn length_column(t: &mut Tokens<'_>, table: &Table, visible: &Scope) -> Check<Op
     Ok(Some(key))
 }
 
+// Bare numeric expressions test as nonzero. A trailing comparison
+// tests the selected value before NOT or a surrounding Boolean operator.
+fn numeric_test(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize, booleans: bool) -> Prepared<Test> {
+    let mut probe = Tokens { rest: t.rest };
+    let bare = match probe.next() {
+        Ok(op) => ComparisonOp::parse(op).is_none() && !["is", "isnull", "notnull", "between", "in", "not"]
+            .iter().any(|s| op.eq_ignore_ascii_case(s)),
+        Err(_) => true,
+    };
+    let test = if bare { Test::Different(0) } else {
+        condition(t, &Domain::expression(false), params, next, booleans)?
+    };
+    Ok(test)
+}
+
 fn predicate(t: &mut Tokens<'_>, table: &Table, visible: &Scope, params: &[Cell<'_>],
              next: &mut usize) -> Prepared<Step> {
     let booleans = visible.booleans && unshadowed(table);
     if let Some(key) = length_column(t, table, visible)? {
         let slot = if key == table.cols.len() { None } else { Some(table.cols[key].stored) };
-        let mut probe = Tokens { rest: t.rest };
-        let bare = match probe.next() {
-            Ok(op) => ComparisonOp::parse(op).is_none() && !["is", "isnull", "notnull", "between", "in", "not"]
-                .iter().any(|s| op.eq_ignore_ascii_case(s)),
-            Err(_) => true,
-        };
-        let test = if bare { Test::Different(0) } else {
-            condition(t, &Domain::expression(false), params, next, booleans)?
-        };
+        let test = numeric_test(t, params, next, booleans)?;
         return Ok(Step::Length(slot, test));
     }
     let key = key_slot(t, table, visible, KeyUse::Input)?;
@@ -610,13 +619,74 @@ pub fn condition(t: &mut Tokens<'_>, domain: &Domain, params: &[Cell<'_>], next:
     Ok(test)
 }
 
-fn term(t: &mut Tokens<'_>, table: &Table, visible: &Scope, params: &[Cell<'_>],
-        next: &mut usize, program: &mut Vec<Step>, depth: usize) -> Prepared<()> {
-    let booleans = visible.booleans && unshadowed(table);
+fn check_terms(program: &[Step]) -> Prepared<()> {
     if program.len() >= MAX_TERMS {
         let terms = program.iter().filter(|s| matches!(s, Step::Compare(..) | Step::Length(..) | Step::Columns(..) | Step::Truth(_)));
         if terms.count() >= MAX_TERMS { return Err(PrepareError::Sql("too many conditions")); }
     }
+    Ok(())
+}
+
+// As in Turso's translate_case_expr at e716c4d73a63, the first
+// true arm jumps past every remaining WHEN and ELSE, even for THEN NULL.
+// Reuse the postfix stack and record only forward destinations.
+fn case_filter(t: &mut Tokens<'_>, table: &Table, visible: &Scope, params: &[Cell<'_>],
+               next: &mut usize, program: &mut Vec<Step>, depth: usize) -> Prepared<()> {
+    let booleans = visible.booleans && unshadowed(table);
+    t.expect("case")?;
+    let base = if t.eat("when") { None } else {
+        let key = key_slot(t, table, visible, KeyUse::Input)?;
+        t.expect("when")?;
+        Some(key)
+    };
+    let mut arms = Vec::new();
+    loop {
+        if let Some(key) = base {
+            check_terms(program)?;
+            let before = *next;
+            let value = scalar::expression(t, params, next, booleans)?;
+            let d = domain(table, key);
+            let valid = match value {
+                Value::Null => true,
+                Value::Integer(_) | Value::Real(_) => d.numeric,
+                Value::Text(_) | Value::Blob(_) => d.bytes,
+            };
+            if !valid { return Err(operand_error(before, *next, "unsupported CASE comparison")); }
+            let slot = if key == table.cols.len() { None } else { Some(key) };
+            program.push(Step::Compare(slot, Test::List(vec![value], false)));
+        } else {
+            conditions(t, table, visible, params, next, program, depth + 1)?;
+        }
+        t.expect("then")?;
+        let value = case_value(t, params, next, booleans)?;
+        arms.push((program.len(), value));
+        program.push(Step::When { result: None, end: 0 });
+        if !t.eat("when") { break; }
+    }
+    let fallback = if t.eat("else") { case_value(t, params, next, booleans)? } else { Value::Null };
+    t.expect("end")?;
+    let test = numeric_test(t, params, next, booleans)?;
+    program.push(Step::Truth(test.truth(&fallback)?));
+    let end = program.len();
+    for (i, value) in arms {
+        program[i] = Step::When { result: test.truth(&value)?, end };
+    }
+    Ok(())
+}
+
+fn case_value(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize, booleans: bool) -> Prepared<Value> {
+    let before = *next;
+    let value = scalar::expression(t, params, next, booleans)?;
+    if matches!(value, Value::Blob(_) | Value::Text(_)) {
+        return Err(operand_error(before, *next, "expected numeric CASE result or NULL"));
+    }
+    Ok(value)
+}
+
+fn term(t: &mut Tokens<'_>, table: &Table, visible: &Scope, params: &[Cell<'_>],
+        next: &mut usize, program: &mut Vec<Step>, depth: usize) -> Prepared<()> {
+    let booleans = visible.booleans && unshadowed(table);
+    check_terms(program)?;
     let mut inversions = 0;
     while t.eat("not") {
         inversions += 1;
@@ -626,8 +696,22 @@ fn term(t: &mut Tokens<'_>, table: &Table, visible: &Scope, params: &[Cell<'_>],
         conditions(t, table, visible, params, next, program, depth + 1)?;
         t.expect(")")?;
     } else if scalar::starts(t, booleans) {
-        let value = scalar::expression(t, params, next, booleans)?;
-        program.push(Step::Truth(if matches!(value, Value::Null) { None } else { Some(scalar::truth(value)?) }));
+        // Preserve the constant evaluator's wider arithmetic and lazy
+        // conversions. Retry only CASE with a row-dependent operand.
+        let mut probe = Tokens { rest: t.rest };
+        let mut at = *next;
+        match scalar::expression(&mut probe, params, &mut at, booleans) {
+            Ok(value) => {
+                program.push(Step::Truth(if matches!(value, Value::Null) { None } else { Some(scalar::truth(value)?) }));
+                t.rest = probe.rest;
+                *next = at;
+            }
+            Err(error) => {
+                let mut start = Tokens { rest: t.rest };
+                if !start.eat("case") { return Err(error); }
+                case_filter(t, table, visible, params, next, program, depth)?;
+            }
+        }
     } else {
         program.push(predicate(t, table, visible, params, next)?);
     }
@@ -705,7 +789,7 @@ fn plan_filter(bounds: &mut Bounds, table: &Table) -> Check<bool> {
         }
     }
     for step in &bounds.program {
-        if matches!(step, Step::Or | Step::Not) {
+        if matches!(step, Step::Or | Step::Not | Step::When { .. }) {
             bounds.low = i64::MIN;
             bounds.high = i64::MAX;
             break;

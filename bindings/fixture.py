@@ -301,6 +301,23 @@ def parameter_cases(path):
             ("SELECT length(x.label),typeof(x.label) FROM (SELECT label FROM names ORDER BY id LIMIT ?) x", [10]),
         ])
         cases.extend([
+            ("SELECT id FROM names WHERE CASE WHEN label=? THEN ? WHEN id>=? THEN ? ELSE ? END "
+             "ORDER BY id LIMIT ?", ["a\0b", None, 2, 1, 0, 5]),
+            ("SELECT count(*) FROM sample WHERE CASE raw WHEN ? THEN 1 WHEN ? THEN 1 ELSE 0 END",
+             [b"a\0b", "a\0b"]),
+            ("SELECT id FROM names WHERE NOT CASE label WHEN ? THEN 0 WHEN ? THEN NULL ELSE 1 END "
+             "ORDER BY id", ["é", "A"]),
+            ("SELECT id FROM names WHERE CASE label WHEN ? THEN 1 ELSE NULL END IS NULL ORDER BY id", [None]),
+            ("SELECT id FROM names WHERE CASE WHEN id=? THEN NULL WHEN id>=? THEN ? ELSE ? END IN (?,?) "
+             "ORDER BY id", [3, 2, 12, -2, 12, None]),
+            ("SELECT k FROM keyed WHERE CASE WHEN k<? OR k>? THEN 1 ELSE 0 END ORDER BY k", [2, 14]),
+            ("SELECT id FROM sample WHERE CASE WHEN id=? THEN ? WHEN id>? THEN ? END BETWEEN ? AND ? "
+             "ORDER BY id LIMIT ?", [3, 2, 2, 3, 2, 3, 4]),
+            ("SELECT count(*) FROM sample WHERE CASE id WHEN ? THEN 1 ELSE 0 END=?", [3, 1]),
+            ("SELECT id FROM names WHERE CASE WHEN label LIKE ? THEN ? ELSE ? END AND id>=? ORDER BY id",
+             ["s%", 1, 0, 2]),
+            ("SELECT a.id,b.id FROM names a LEFT JOIN names b ON CASE WHEN a.id=b.id AND b.id>=? "
+             "THEN 1 ELSE 0 END ORDER BY a.id", [3]),
             ("SELECT json_group_array(label) FROM names WHERE id>=?", [0]),
             ("SELECT json_group_array(DISTINCT label) FROM names WHERE id>?", [0]),
             ("SELECT json_group_array(json_object('text',label)) FROM names WHERE id<?", [8]),
@@ -362,6 +379,11 @@ DATA_ERRORS = [
 
 
 REJECTED = [
+    ("SELECT id FROM names WHERE CASE WHEN id=? THEN ? ELSE 1 END", [2, b"1"]),
+    ("SELECT id FROM names WHERE CASE WHEN id=? THEN 1 WHEN id=? THEN ? ELSE 0 END", [2, 3]),
+    ("SELECT id FROM sample WHERE CASE insensitive WHEN ? THEN 1 END", ["X"]),
+    ("SELECT id FROM names WHERE CASE id WHEN ? THEN 1 END", ["1"]),
+    ("SELECT id FROM names WHERE CASE WHEN id=? THEN id ELSE 0 END", [3]),
     ("SELECT json_group_array(raw ORDER BY insensitive) FROM sample WHERE id>?", [1]),
     ("SELECT json_group_array(DISTINCT insensitive) FROM sample WHERE id>?", [1]),
     ("SELECT json_group_object(CAST(id AS INTEGER),raw) FROM sample WHERE id>?", [1]),

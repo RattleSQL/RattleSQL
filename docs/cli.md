@@ -691,7 +691,7 @@ Table filters combine up to 64 conditions. NOT applies to a predicate or group,
 then AND binds before OR. Nest parentheses up to 16 levels deep and use up to
 16 consecutive NOTs per term. NOT BETWEEN accepts two integer bounds.
 A compound scan can skip pages using rowid bounds in an AND chain. A remaining
-NOT or OR in the expression disables this shortcut.
+NOT, OR or a row-dependent CASE disables this shortcut.
 
 Only true rows pass WHERE. For example, `NOT (AlbumId = 1)` skips tracks
 with a NULL AlbumId because the comparison and its negation are both unknown.
@@ -715,6 +715,32 @@ Unsupported SQL cases include views as query sources, generated
 columns, DEFAULT clauses, nested correlations and
 custom collations in ORDER BY. Use `--scan` for physical inspection of a rowid table whose
 DDL is unsupported. Neither scans nor queries constitute an integrity check.
+
+### CASE in filters on main
+
+Count tracks at least five minutes long that have a composer credit.
+
+```sql
+SELECT count(*) FROM Track
+WHERE CASE
+  WHEN Composer IS NULL THEN 0
+  WHEN Milliseconds >= 300000 THEN 1
+  ELSE 0
+END;
+```
+
+The first true WHEN wins, even if its THEN returns NULL. A missing
+ELSE also returns NULL. Use `END IS NULL` to find those rows, or
+compare the result with an integer. A bare CASE accepts nonzero results.
+
+For a single column, use `CASE GenreId WHEN 1 THEN 1 WHEN 2 THEN 1 ELSE 0 END`.
+Each WHEN uses equality, so NULL never matches NULL. Use a searched CASE
+with IS NULL to test for missing values.
+
+Table filters and ON accept numeric or NULL constant results, including
+bound parameters. A WHEN can test a column but THEN and ELSE cannot return
+one. CASE in the SELECT list is limited to [constant expressions](#constant-expressions-on-main).
+[Results](dialect.md#case-filters) include both forms of CASE.
 
 ### Testing for a related row on main
 
