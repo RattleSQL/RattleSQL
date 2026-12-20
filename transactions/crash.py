@@ -38,8 +38,8 @@ def require(ok, detail):
 
 
 @contextmanager
-def child(folder, mode="transfer", *, restore_signals=True):
-    with subprocess.Popen([WRITER, mode], cwd=folder, stdin=subprocess.PIPE,
+def child(folder, mode="transfer", *args, restore_signals=True):
+    with subprocess.Popen([WRITER, mode, *args], cwd=folder, stdin=subprocess.PIPE,
                           stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                           restore_signals=restore_signals) as process:
         try:

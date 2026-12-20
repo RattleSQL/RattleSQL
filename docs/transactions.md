@@ -75,13 +75,13 @@ credit and database-sync cases, the [suite](../transactions/test_recovery.py)
 also kills the recovery process at eight steps. Both engines can finish all
 24 interrupted rollbacks. Running recovery again leaves a clean file alone.
 
-Rattle checks the [record offset](../transactions/src/journal.rt) for slots
-0 through 2. A 4,096-byte header sector precedes three 4,104-byte records.
+Rattle checks the [record offset](../transactions/src/journal.rt) for up to
+16,384 records. A 4,096-byte header sector precedes 4,104-byte records.
 Each payload starts at `4100 + 4104 * slot` with space for the following
 four-byte checksum. All other slots return zero. Run `make crash-verify`
 to check the contract and execute the tests.
 
-The recovery process accepts only this fixture. It verifies the full old
+The recovery process accepts only known fixtures. It verifies the full old
 page images against the expected input, including bytes SQLite’s sparse
 checksum skips. It requires each byte of the database to match either the
 old or new image at that offset. It restores bytes from the journal itself.
@@ -150,3 +150,30 @@ In the negative control, deleting the journal without first syncing the
 database allowed only the debit to reach storage. SQLite opened that image
 with 60 credits and a passing integrity check. The model exercises ordering
 assumptions. No physical power failure was induced.
+
+## Indexed batches
+
+The [batch adapter](../transactions/src/batch.rt) takes typed initial
+rows and a list of inserts, updates and deletes. It builds two canonical
+[images](../writer/README.md#indexed-images) in memory. The writer validates
+the entire batch before creating the starting file. An invalid intermediate
+rank, a duplicate id or a repeated rank rejects the batch. Deleting or
+updating a missing row leaves the rows unchanged.
+
+For example, the [differential test](../transactions/test_batch.py) moves
+Io to rank 99, deletes Europa and reuses its rank for a new row. It checks
+the result against bound SQL in SQLite, including a covering query and a
+physical index scan. A second case inserts an 18,000-byte value and a
+third removes it. Run `make crash-test` to exercise all three.
+
+Changed and removed pages get before-images. Newly allocated pages have
+none. The journal records the old database length in pages. Shrinking
+happens only after the necessary old pages are synced to the journal.
+Rollback restores removed pages and truncates extensions to the original
+length. The tests kill the process after every emitted page and at each
+resize, sync and journal transition, including during rollback.
+
+The protocol still requires a private directory, both input images and a
+known schema. The tests reconstruct the intended change from the original
+arguments on restart. There is no general write API for existing databases.
+The single-leaf index limit applies to the initial and final states.

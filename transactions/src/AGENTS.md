@@ -4,6 +4,8 @@ Use [images](../../writer/src/lib.rt) for the fixture and replacement pages. Thi
 database path. Keep it out of the CLI and bindings. It runs in a private temporary directory on Linux.
 
 - Create fresh files for transfers. Recovery is limited to the exact known fixture and its journal.
+  Changes::plan identifies overwritten, removed and appended pages. Save removed pages before shrinking.
+  During rollback, restore pages and undo growth before syncing. Never truncate a live input as cleanup.
   Validate every record before the first write. Hold SQLite-compatible locks. Closing a second handle
   can silently release every POSIX lock on that inode. Test contention from a separate process.
 - Log every changed page, including page 1. Publish only the first magic byte after syncing

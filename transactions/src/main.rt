@@ -1,5 +1,7 @@
 #![dialect(Rust)]
 
+mod batch;
+mod changes;
 mod journal;
 mod recovery;
 
@@ -45,9 +47,16 @@ fn create(name: &str) -> Check<File> {
 
 fn run() -> Check<()> {
     let args: Vec<String> = std::env::try_args().map_err(|_| "expected UTF-8 arguments")?.collect();
-    if args.len() != 2 { return Err("use make crash-demo"); }
+    if args.len() < 2 { return Err("use make crash-demo"); }
     let mode = args[1].as_str();
-    if mode != "transfer" && mode != "recover" && mode != "rollback" { return Err("use make crash-demo"); }
+    let plan = if args.len() == 2 && (mode == "transfer" || mode == "rollback" || mode == "recover") {
+        changes::Changes::plan(images::accounts(70, 30, 1)?, images::accounts(30, 70, 2)?, true)?
+    } else if args.len() >= 3 && args[2] == "batch"
+        && (mode == "commit" || mode == "rollback" || mode == "recover") {
+        batch::plan(&args[3..])?
+    } else {
+        return Err("use make crash-demo");
+    };
     let dir = File::open(".").map_err(|_| "cannot open directory")?;
     for path in [JOURNAL, "transfer.db-wal", "transfer.db-shm"] {
         if mode == "recover" && path == JOURNAL { continue; }
@@ -55,25 +64,25 @@ fn run() -> Check<()> {
             return Err("unexpected SQLite sidecar");
         }
     }
-    let before = images::accounts(70, 30, 1)?;
-    let after = images::accounts(30, 70, 2)?;
-    if mode == "recover" { return recovery::restart(&dir, &before, &after); }
+    let before = &plan.before;
+    let after = &plan.after;
+    if mode == "recover" { return recovery::restart(&dir, &plan); }
     let db = create(DB)?;
-    db.write_all_at(&before, 0).map_err(|_| "cannot create fixture")?;
+    db.write_all_at(before, 0).map_err(|_| "cannot create fixture")?;
     db.sync_all().map_err(|_| "cannot sync fixture")?;
     dir.sync_all().map_err(|_| "cannot sync directory")?;
     checkpoint("ready")?;
     exclusive(&db)?;
     let mut actual = vec![0u8; before.len()];
     db.read_exact_at(&mut actual, 0).map_err(|_| "cannot read starting image")?;
-    if actual != before || db.metadata().map_err(|_| "cannot stat fixture")?.len() != before.len() as u64 {
+    if &actual != before || db.metadata().map_err(|_| "cannot stat fixture")?.len() != before.len() as u64 {
         return Err("starting image changed");
     }
     checkpoint("locked")?;
 
     let mut random = [0u8; 4];
     if linux::getrandom(&mut random, 0) != 4 { return Err("cannot get journal seed"); }
-    let bytes = journal::encode(&actual, u32::from_be_bytes(random))?;
+    let bytes = journal::encode(&plan, u32::from_be_bytes(random));
     let log = create(JOURNAL)?;
     // SQLite tests the first byte when checking for a hot journal. Leave
     // it zero until every other byte, including the record count, is synced.
@@ -88,15 +97,23 @@ fn run() -> Check<()> {
     dir.sync_all().map_err(|_| "cannot sync journal name")?;
     checkpoint("armed")?;
 
-    for n in journal::CHANGED {
+    for &n in &plan.writes {
         let at = (n - 1) * PAGE;
         db.write_all_at(&after[at..at + PAGE], at as u64).map_err(|_| "cannot write page")?;
-        checkpoint(match n { 1 => "header", 3 => "debit", _ => "credit" })?;
+        if plan.demo {
+            checkpoint(match n { 1 => "header", 3 => "debit", _ => "credit" })?;
+        } else {
+            checkpoint(&format!("write-{}", n))?;
+        }
+    }
+    if after.len() < before.len() {
+        db.set_len(after.len() as u64).map_err(|_| "cannot shrink database")?;
+        checkpoint("truncate")?;
     }
     db.sync_all().map_err(|_| "cannot sync database")?;
     checkpoint("synced")?;
     drop(log);
-    if mode == "rollback" { return recovery::undo(&dir, &db, &before, &after); }
+    if mode == "rollback" { return recovery::undo(&dir, &db, &plan); }
     std::fs::remove_file(JOURNAL).map_err(|_| "cannot delete journal")?;
     checkpoint("commit")?;
     dir.sync_all().map_err(|_| "commit outcome uncertain")?;

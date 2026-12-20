@@ -13,6 +13,8 @@ owns every journal and database write. [The harness](crash.py) owns observation 
   changing the expected file, offset or ordinal. Never accept a failure without evidence of injection.
 - `make power-test` enumerates a finite model. Keep an incorrect ordering that loses credits as a
   negative control. Revisit atomic sector size, checkpoints and sync assumptions when changing write order.
+- Check [indexed batches](test_batch.py) against independent parameterized SQL. Test inserts and deletes
+  that change file length. Compare index entries and page counts as well as rows after both recovery paths.
 - A new operation needs a checkpoint, an expected state and a regression on each side of the commit point.
   Keep the command output, public examples and the recovery contract in sync.
 - Regenerate [the website replay](../site/transfer.json) using `python3 transactions/crash.py --json` only

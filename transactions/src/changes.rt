@@ -1,0 +1,53 @@
+use images::{Check, PAGE};
+
+// A closed experiment supplies both canonical images. Only pages with
+// changed contents need an undo record or a database write. A page lost
+// to shrink needs a record even if no write overwrites it.
+pub struct Changes {
+    pub before: Vec<u8>,
+    pub after: Vec<u8>,
+    pub saved: Vec<usize>,
+    pub writes: Vec<usize>,
+    pub demo: bool,
+}
+
+impl Changes {
+    pub fn plan(before: Vec<u8>, after: Vec<u8>, demo: bool) -> Check<Changes> {
+        for length in [before.len(), after.len()] {
+            if length == 0 || length % PAGE != 0 || length / PAGE > 16384 {
+                return Err("invalid transaction image length");
+            }
+        }
+        let mut saved = Vec::new();
+        let mut writes = Vec::new();
+        for n in 1..=before.len().max(after.len()) / PAGE {
+            let end = n * PAGE;
+            if end <= before.len() && end <= after.len()
+                && before[end - PAGE..end] == after[end - PAGE..end] { continue; }
+            if end <= before.len() { saved.push(n); }
+            if end <= after.len() { writes.push(n); }
+        }
+        if saved.is_empty() || saved[0] != 1 { return Err("missing change counter"); }
+        Ok(Changes { before, after, saved, writes, demo })
+    }
+
+    pub fn journal_size(&self) -> usize {
+        PAGE + self.saved.len() * (PAGE + 8)
+    }
+
+    // Growth can leave a partially written final page. A shrink can be
+    // interrupted while restoring a removed page. Unrelated bytes fail closed.
+    pub fn check_interrupted(&self, current: &[u8]) -> Check<()> {
+        if current.len() < self.before.len().min(self.after.len())
+            || current.len() > self.before.len().max(self.after.len()) {
+            return Err("invalid recovery size");
+        }
+        for i in 0..current.len() {
+            if i < self.before.len() && current[i] == self.before[i] { continue; }
+            if i < self.after.len() && current[i] == self.after[i] { continue; }
+            if i >= self.before.len().min(self.after.len()) && current[i] == 0 { continue; }
+            return Err("foreign database image");
+        }
+        Ok(())
+    }
+}

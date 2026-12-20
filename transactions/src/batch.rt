@@ -1,0 +1,88 @@
+// Typed edits for a newly created items table. The command line is a test
+// adapter. No SQL string is interpolated and no input file is accepted.
+use crate::changes::Changes;
+use images::{Check, Item, indexed_image};
+
+enum Edit {
+    Insert(Item),
+    Update(Item),
+    Delete(i64),
+}
+
+fn find(items: &[Item], id: i64) -> Option<usize> {
+    items.iter().position(|item| item.id == id)
+}
+
+fn check_rank(items: &[Item], item: &Item) -> Check<()> {
+    if item.rank < 0 { return Err("CHECK failed: rank >= 0"); }
+    if items.iter().any(|other| other.rank == item.rank && other.id != item.id) {
+        return Err("UNIQUE failed: items.rank");
+    }
+    Ok(())
+}
+
+fn apply(items: &mut Vec<Item>, edit: Edit) -> Check<()> {
+    match edit {
+        Edit::Insert(row) => {
+            if find(items, row.id).is_some() { return Err("UNIQUE failed: items.id"); }
+            check_rank(items, &row)?;
+            items.push(row);
+        }
+        Edit::Update(row) => {
+            if let Some(i) = find(items, row.id) {
+                check_rank(items, &row)?;
+                items[i] = row;
+            }
+        }
+        Edit::Delete(id) => {
+            if let Some(i) = find(items, id) {
+                let last = items.len() - 1;
+                items.swap(i, last);
+                items.pop();
+            }
+        }
+    }
+    Ok(())
+}
+
+fn key(s: &str) -> Check<i64> {
+    s.parse::<i64>().map_err(|_| "invalid rowid")
+}
+
+fn triple(args: &[String]) -> Check<Item> {
+    if args.len() < 3 { return Err("expected ID RANK TEXT"); }
+    let id = key(&args[0])?;
+    let rank = args[1].parse::<i64>().map_err(|_| "invalid rank")?;
+    Ok(Item { id, rank, value: args[2].clone() })
+}
+
+pub fn plan(args: &[String]) -> Check<Changes> {
+    let mut items = Vec::new();
+    let mut i = 0;
+    while i < args.len() && args[i] != "--" {
+        apply(&mut items, Edit::Insert(triple(&args[i..])?))?;
+        i += 3;
+    }
+    if i == args.len() { return Err("missing batch boundary"); }
+    i += 1;
+    let before = indexed_image(&mut items, 1)?;
+    while i < args.len() {
+        let op = args[i].as_str();
+        i += 1;
+        if op == "delete" {
+            if i == args.len() { return Err("missing rowid"); }
+            apply(&mut items, Edit::Delete(key(&args[i])?))?;
+            i += 1;
+        } else {
+            let row = triple(&args[i..])?;
+            match op {
+                "insert" => apply(&mut items, Edit::Insert(row))?,
+                "update" => apply(&mut items, Edit::Update(row))?,
+                _ => return Err("expected insert, update or delete"),
+            }
+            i += 3;
+        }
+    }
+    let after = indexed_image(&mut items, 2)?;
+    Changes::plan(before, after, false)
+}
