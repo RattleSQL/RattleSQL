@@ -4,6 +4,9 @@ Use [images](../../writer/src/lib.rt) for the fixture and replacement pages. Thi
 database path. Keep it out of the CLI and bindings. It runs in a private temporary directory on Linux.
 
 - Create fresh files for transfers. Recovery is limited to the exact known fixture and its journal.
+  For existing indexed fixtures, require a single-link regular file and exact canonical image.
+  Recheck sidecars under the exclusive lock. A SQLite peer may commit or die after open but before
+  lock. Validate the starting counter, reject rollover and cover stale writers in test_existing.py.
   Changes::plan identifies overwritten, removed and appended pages. Save removed pages before shrinking.
   During rollback, restore pages and undo growth before syncing. Never truncate a live input as cleanup.
   Validate every record before the first write. Hold SQLite-compatible locks. Closing a second handle

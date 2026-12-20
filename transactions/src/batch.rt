@@ -1,5 +1,5 @@
-// Typed edits for a newly created items table. The command line is a test
-// adapter. No SQL string is interpolated and no input file is accepted.
+// Typed edits for the canonical items table. The command line is a test
+// adapter. No SQL string is interpolated and no path is accepted.
 use crate::changes::Changes;
 use images::{Check, Item, indexed_image};
 
@@ -56,7 +56,8 @@ fn triple(args: &[String]) -> Check<Item> {
     Ok(Item { id, rank, value: args[2].clone() })
 }
 
-pub fn plan(args: &[String]) -> Check<Changes> {
+pub fn plan(args: &[String], version: u32) -> Check<Changes> {
+    if version == 0 || version == 4294967295 { return Err("unsupported change counter"); }
     let mut items = Vec::new();
     let mut i = 0;
     while i < args.len() && args[i] != "--" {
@@ -65,7 +66,7 @@ pub fn plan(args: &[String]) -> Check<Changes> {
     }
     if i == args.len() { return Err("missing batch boundary"); }
     i += 1;
-    let before = indexed_image(&mut items, 1)?;
+    let before = indexed_image(&mut items, version)?;
     while i < args.len() {
         let op = args[i].as_str();
         i += 1;
@@ -83,6 +84,6 @@ pub fn plan(args: &[String]) -> Check<Changes> {
             i += 3;
         }
     }
-    let after = indexed_image(&mut items, 2)?;
+    let after = indexed_image(&mut items, version + 1)?;
     Changes::plan(before, after, false)
 }

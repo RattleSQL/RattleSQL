@@ -19,8 +19,9 @@ Rattle recovery matches SQLite on the fixture, including 24 kills during rollbac
 `make power-test` checks 80 modeled cases at 20 boundaries. See [assumptions](docs/transactions.md#power-loss-model).
 [Indexed batches](docs/transactions.md#indexed-batches) cover updates, deletes, constraints, growth and shrink.
 `make reverse-demo` kills SQLite between cache flushes. Rattle restores the [journal](docs/transactions.md).
-**Next action.** Allow repeated indexed batches only on exact, locked fixture images in transactions/src.
-Compare generated commit, rollback and crash sequences with SQLite. Check stale input and version rollover.
+[Existing-file checks](transactions/test_existing.py) require exact locked images. Refuse stale plans and rollover.
+**Next action.** Generate reproducible edit sequences on a single database in transactions/sequence.py.
+Compare every commit, rollback and crash with SQLite. Include resizes and constraint failures.
 
 ## Start from zero
 

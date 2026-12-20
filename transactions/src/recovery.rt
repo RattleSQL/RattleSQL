@@ -4,7 +4,7 @@ use std::os::unix::fs::{FileExt, MetadataExt, OpenOptionsExt};
 use crate::changes::Changes;
 use crate::{checkpoint, exclusive, journal, native, DB, JOURNAL};
 
-fn open(name: &str, writable: bool, maximum: usize) -> Check<(File, usize)> {
+pub fn open(name: &str, writable: bool, maximum: usize) -> Check<(File, usize)> {
     // O_NOFOLLOW | O_NONBLOCK on local Linux files. The parent owns a
     // private directory. No other process may replace paths during recovery.
     let file = OpenOptions::new().read(true).write(writable).custom_flags(0o400000 | 0o4000)
@@ -19,6 +19,7 @@ fn open(name: &str, writable: bool, maximum: usize) -> Check<(File, usize)> {
 pub fn restart(dir: &File, plan: &Changes, sqlite: bool) -> Check<()> {
     let (db, _) = open(DB, true, plan.before.len().max(plan.after.len()))?;
     exclusive(&db)?;
+    crate::sidecars(true)?;
     undo(dir, &db, plan, sqlite)
 }
 

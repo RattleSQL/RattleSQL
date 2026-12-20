@@ -156,7 +156,7 @@ assumptions. No physical power failure was induced.
 The [batch adapter](../transactions/src/batch.rt) takes typed initial
 rows and a list of inserts, updates and deletes. It builds two canonical
 [images](../writer/README.md#indexed-images) in memory. The writer validates
-the entire batch before creating the starting file. An invalid intermediate
+the entire batch before touching the database. An invalid intermediate
 rank, a duplicate id or a repeated rank rejects the batch. Deleting or
 updating a missing row leaves the rows unchanged.
 
@@ -173,10 +173,23 @@ Rollback restores removed pages and truncates extensions to the original
 length. The tests kill the process after every emitted page and at each
 resize, sync and journal transition, including during rollback.
 
-The protocol still requires a private directory, both input images and a
-known schema. The tests reconstruct the intended change from the original
-arguments on restart. There is no general write API for existing databases.
-The single-leaf index limit applies to the initial and final states.
+### Reusing a database
+
+The [existing-file tests](../transactions/test_existing.py) reuse one
+`transfer.db` in a private directory. The parent supplies the expected
+rows and change counter. After taking the exclusive lock the writer
+checks for SQLite sidecars and compares the entire file to the expected
+image. A stale counter, a different layout or even a changed padding byte
+blocks the write. Each commit advances both copies of the counter. The
+prototype rejects zero and stops before the counter would wrap.
+
+A separate SQLite process commits a deletion between open and lock in one
+test. RattleSQL rejects the pending update and leaves the deletion intact.
+Other tests hold the lock in either engine and check the other sees busy.
+
+This adapter accepts only the indexed fixture. Restart still requires the
+original arguments, and both states must fit a single index leaf. The
+released CLI and language bindings stay read-only.
 
 ## Kill SQLite instead
 

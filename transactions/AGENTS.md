@@ -5,7 +5,7 @@ owns all Rattle journal and database writes. [The harness](crash.py) owns observ
 
 - In [the reverse case](reverse.py), the system SQLite library alone writes the journal. Use an exclusive
   new file and its public C API. Check both the flushed and still-cached states. Record both SQLite versions.
-- Run each child in a fresh TemporaryDirectory. Never pass a user database. Signal only the child the test
+- Run each independent workload in a fresh TemporaryDirectory. Never pass a user database. Signal only the child the test
   launched, while it is blocked at a verified checkpoint. Require exit by SIGKILL, a deadline and cleanup.
 - Preserve the original journal for SQLite. Inspect a copy of the database alone as a negative control.
   Give Rattle its own copy before SQLite opens the original. Never open and close a second database
