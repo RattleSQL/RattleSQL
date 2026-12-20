@@ -25,6 +25,8 @@ class Progress(unittest.TestCase):
             for sql, params in [(COUNT, []), ("SELECT id FROM samples WHERE s=?", ["never"]),
                                 ("SELECT b FROM samples WHERE id=257", []),
                                 ("SELECT id FROM samples WHERE id IN (SELECT id FROM samples)", []),
+                                ("SELECT x.id FROM samples x WHERE EXISTS (SELECT 1 FROM samples y "
+                                 "WHERE y.id=x.id)", []),
                                 ("WITH q AS (SELECT id FROM samples) SELECT count(*) FROM q", []),
                                 ("SELECT s, count(*) FROM samples GROUP BY s LIMIT 1", []),
                                 ("SELECT id FROM samples ORDER BY s DESC, id LIMIT 1", [])]:
@@ -64,9 +66,11 @@ class Progress(unittest.TestCase):
             self.assertTrue(visit(source, sql, rows.append))
             self.assertEqual(rows, [(1,)])
             membership = "SELECT id FROM samples WHERE id IN (SELECT id FROM samples WHERE id=1)"
-            events.clear()
-            self.assertFalse(visit(source, membership, self.fail, on_progress=stop, every=1))
-            self.assertEqual(events, [*one, boundary])
+            exists = "SELECT x.id FROM samples x WHERE EXISTS(SELECT 1 FROM samples y WHERE y.id=x.id AND y.id=1)"
+            for query in (membership, exists):
+                events.clear()
+                self.assertFalse(visit(source, query, self.fail, on_progress=stop, every=1))
+                self.assertEqual(events, [*one, boundary])
 
     def test_progress_across_index_and_table(self):
         with closing(sqlite3.connect(self.path)) as db:

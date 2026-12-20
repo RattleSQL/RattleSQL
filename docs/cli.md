@@ -409,9 +409,27 @@ On main, the reader skips stored column and table `CHECK` expressions
 when reading a schema. It never evaluates those constraints.
 
 Unsupported SQL cases include views as query sources, generated
-columns, DEFAULT clauses, correlated subqueries and
+columns, DEFAULT clauses, nested correlations and
 custom collations in ORDER BY. Use `--scan` for physical inspection of a rowid table whose
 DDL is unsupported. Neither scans nor queries constitute an integrity check.
+
+### Testing for a related row on main
+
+To check whether a related row exists, use `EXISTS` or `NOT EXISTS` as
+the whole outer WHERE. This counts tracks with no sales on Chinook.
+
+```sql
+SELECT count(*) AS unsold FROM Track t
+WHERE NOT EXISTS (SELECT 1 FROM InvoiceLine i WHERE i.TrackId=t.TrackId)
+```
+
+Use distinct table names or aliases and qualify the outer key. Both sources
+must have rowids. The inner SELECT accepts `1`, `NULL`, `*` or one inner column.
+An uncorrelated test stops at the first qualifying row, even for `SELECT NULL`.
+A correlated test accepts one equality between integer keys, optionally
+joined by AND to inner filters. It has the same 65,536-row limit as IN.
+NULL never satisfies that equality. An outer NULL therefore passes NOT EXISTS,
+even when an inner key is NULL. See the [index comparison](dialect.md#tracks-without-sales).
 
 ## Consume results safely
 

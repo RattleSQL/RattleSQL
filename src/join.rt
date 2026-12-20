@@ -220,9 +220,12 @@ impl Join {
     }
 }
 
-// Materialize just the keys of an uncorrelated SELECT. NULL is separate
-// from the sorted integer set because it changes the result of NOT IN.
+// Build one set for IN or a correlated equality. Plain EXISTS needs
+// only the first inner match, even if the selected value is NULL.
+pub enum Subquery { In, Exists, Any }
+
 pub struct Membership {
+    pub kind: Subquery,
     pub right: u32,
     pub bounds: Bounds,
     pub slot: usize,
@@ -244,14 +247,14 @@ impl Membership {
         let mut count = 0;
         let mut stats = tree::scan(db, self.right, &self.bounds, first, |row| {
             if row.fields.len() != self.width { return Err("subquery record does not match schema"); }
-            if count == 65536 { return Err("IN subquery row limit exceeded"); }
+            if count == 65536 { return Err("subquery row limit exceeded"); }
             count += 1;
             if self.slot == self.width { keys.push(row.id); }
             else {
                 match &row.fields[self.slot] {
                     Value::Integer(n) => keys.push(*n),
                     Value::Null => has_null = true,
-                    _ => return Err("IN subquery requires stored integer keys"),
+                    _ => return Err("subquery requires stored integer keys"),
                 }
             }
             Ok(())
@@ -259,8 +262,19 @@ impl Membership {
         keys.sort_unstable();
         keys.dedup();
         let mut probe = Bounds::all();
-        probe.filter = self.left;
-        probe.test = crate::filter::Test::Set(keys, has_null, self.negate);
+        if matches!(b.access, tree::Access::KeyScan) {
+            probe.access = tree::Access::KeyScan;
+            probe.filter = Some(1);
+        } else {
+            probe.filter = self.left;
+        }
+        match self.kind {
+            Subquery::In => probe.test = crate::filter::Test::Set(keys, has_null, self.negate),
+            Subquery::Exists => probe.test = crate::filter::Test::Exists(keys, self.negate),
+            Subquery::Any => {
+                if (count != 0) == self.negate { probe.high = 0; probe.low = 1; }
+            }
+        }
         probe.selected = b.selected.to_vec();
         if let Some(slot) = self.left {
             if !probe.selected.is_empty() { probe.selected[slot] = true; }

@@ -11,6 +11,7 @@ pub enum Test {
     Bytes(Value),
     Like(String, bool), // pattern, negated
     List(Vec<Value>, bool), // IN values, negated
+    Exists(Vec<i64>, bool), // non-NULL integer keys, negated
     Set(Vec<i64>, bool, bool), // distinct integer keys, includes NULL, negated
     Different(i64), // two intervals, requires a scan
 }
@@ -31,7 +32,7 @@ impl Test {
     }
 
     pub fn seekable(&self) -> bool {
-        !matches!(self, Test::Different(_) | Test::Like(_, _) | Test::List(_, _) | Test::Set(_, _, _))
+        !matches!(self, Test::Different(_) | Test::Like(_, _) | Test::List(_, _) | Test::Set(_, _, _) | Test::Exists(_, _))
     }
 
     // Only rowids are discrete. Moving an endpoint by one on an ordinary
@@ -53,6 +54,15 @@ impl Test {
     }
 
     pub fn accepts(&self, value: &Value) -> crate::Check<bool> {
+        if let Test::Exists(keys, negated) = self {
+            // An equality with NULL cannot witness a match. NOT EXISTS
+            // includes such an outer row, even when the inner set has NULL.
+            return match value {
+                Value::Null => Ok(*negated),
+                Value::Integer(n) => Ok(keys.binary_search(n).is_ok() != *negated),
+                _ => Err("EXISTS subquery requires stored integer keys"),
+            };
+        }
         if let Test::Set(keys, has_null, negated) = self {
             if keys.is_empty() && !*has_null { return Ok(*negated); }
             return match value {

@@ -30,6 +30,9 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   before adding general NOT or projecting conditions. NOT IN must distinguish an unknown result
   from a definite miss before applying negation. Include every filter slot when skipping fields.
   Resolve IN subqueries in their own scope. Keep the empty set distinct from a set containing only NULL.
+  For EXISTS, resolve one qualified outer key and treat NULL equality as no witness, even for NOT EXISTS.
+  Keep bare NULL distinct from a quoted column. A full key scan needs every entry (including NULL), no
+  remaining inner predicates and a complete index. Only rowid counts can use the outer rowid suffix.
   Report the inner scan first, continuing progress into the outer scan. Test both with `make bindings-test`.
   Keep count shortcuts off for compound filters on both tree layouts. Test [nested conditions](../tests/test_sql.py).
 - Keep bound text and BLOB bytes owned by the statement. Compare only within a storage class under

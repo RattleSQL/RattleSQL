@@ -10,6 +10,7 @@ use crate::record::{Row, Value, record};
 pub enum Access {
     Table,
     Index,    // physical inspection or a WITHOUT ROWID primary tree
+    KeyScan,  // read every (key, rowid) entry for EXISTS
     Covering, // seek a two-field secondary index
     Lookup(u32), // follow its rowids into this table root
 }
@@ -82,6 +83,9 @@ impl Scan<'_, '_> {
 
     pub fn accept<F: FnMut(Row) -> Check<()>>(&mut self, row: Row, emit: &mut F) -> Check<()> {
         let b = self.bounds;
+        if matches!(b.access, Access::KeyScan) && !matches!(&row.fields[..], [_, Value::Integer(_)]) {
+            return Err("invalid covering entry");
+        }
         if let Access::Lookup(root) = b.access {
             let [key, Value::Integer(id)] = &row.fields[..] else { return Err("invalid index entry"); };
             if !b.test.accepts(key)? { return Err("index key outside search interval"); }

@@ -89,6 +89,18 @@ TRACKLISTS = [
 ]
 
 
+EXISTENCE = [
+    ("artists without albums", "SELECT a.ArtistId, a.Name FROM Artist a WHERE NOT EXISTS "
+     "(SELECT 1 FROM Album b WHERE b.ArtistId=a.ArtistId) ORDER BY a.ArtistId LIMIT ?", [10]),
+    ("albums with long tracks", "SELECT a.AlbumId, a.Title FROM Album a WHERE EXISTS "
+     "(SELECT 1 FROM Track t WHERE t.AlbumId=a.AlbumId AND t.Milliseconds>=?) ORDER BY a.AlbumId LIMIT ?", [600000, 10]),
+    ("tracks never sold", "SELECT count(*) AS unsold FROM Track t WHERE NOT EXISTS "
+     "(SELECT 1 FROM InvoiceLine i WHERE i.TrackId=t.TrackId)", []),
+    ("playlist tracks", "SELECT t.TrackId, t.Name FROM Track t WHERE EXISTS "
+     "(SELECT * FROM PlaylistTrack p WHERE p.PlaylistId=? AND p.TrackId=t.TrackId) ORDER BY t.TrackId LIMIT ?", [1, 10]),
+]
+
+
 def run(app, env):
     path = corpus.chinook()
     before = corpus.fingerprint(path)
@@ -120,6 +132,25 @@ def run(app, env):
                 if request.get("work") != actual:
                     changes[name] = actual
             print(f"{'match' if ok else 'refused':8} {name}{detail}", flush=True)
+        for name, sql, params in EXISTENCE:
+            answer, actual = measure(app, env, node, db, path, image, sql, params)
+            if not answer or not answer["rows"]:
+                raise ValueError(f"missing EXISTS results for {name}")
+            print(f"exists · {name} · {actual} · first {answer['rows'][0]}", flush=True)
+            if name == "tracks never sold":
+                if answer["rows"] != [[1519]] or actual != {"rows": 1, "pages": 17, "decoded": 5743}:
+                    raise ValueError(f"automatic anti-join changed: {answer}, {actual}")
+                for outer, inner, visits in (
+                    ("NOT INDEXED", "NOT INDEXED", 72),
+                    ("NOT INDEXED", "INDEXED BY IFK_InvoiceLineTrackId", 65),
+                    ("INDEXED BY IFK_TrackAlbumId", "INDEXED BY IFK_InvoiceLineTrackId", 17),
+                ):
+                    query = sql.replace("Track t WHERE", f"Track t {outer} WHERE")
+                    query = query.replace("InvoiceLine i WHERE", f"InvoiceLine i {inner} WHERE")
+                    alternate, cost = measure(app, env, node, db, path, image, query, params)
+                    if alternate != answer or cost != dict(actual, pages=visits):
+                        raise ValueError(f"unsold count changed under {outer}, {inner}: {cost}")
+                    print(f"  {outer} · {inner} · {cost}")
         if sqlite3.sqlite_version_info >= (3, 44):
             for name, sql, params in TRACKLISTS:
                 answer, actual = measure(app, env, node, db, path, image, sql, params)

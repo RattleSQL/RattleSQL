@@ -250,6 +250,17 @@ fn key_slot(t: &mut Tokens<'_>, table: &Table, visible: &Scope,
     visible.slot(table, &field.owner, &name)
 }
 
+fn index_hint(t: &mut Tokens<'_>) -> Check<Option<Indexed>> {
+    let hint = if t.eat("not") {
+        t.expect("indexed")?;
+        Some(Indexed::NotIndexed)
+    } else if t.eat("indexed") {
+        t.expect("by")?;
+        Some(Indexed::IndexedBy(t.name()?))
+    } else { None };
+    Ok(hint)
+}
+
 fn candidate(schema: &[Row], table: &str, key: &str, hint: &Option<Indexed>) -> Option<u32> {
     for row in schema {
         if let [Value::Text(kind), Value::Text(index), Value::Text(owner),
@@ -399,27 +410,33 @@ fn predicate(t: &mut Tokens<'_>, table: &Table, visible: &Scope, params: &[Cell<
     Ok((key, test))
 }
 
+fn term(t: &mut Tokens<'_>, table: &Table, visible: &Scope, params: &[Cell<'_>],
+        next: &mut usize, program: &mut Vec<Step>, depth: usize) -> Prepared<()> {
+    let booleans = unshadowed(table);
+    if t.eat("(") {
+        conditions(t, table, visible, params, next, program, depth + 1)?;
+        t.expect(")")?;
+    } else if scalar::starts(t, booleans) {
+        let value = scalar::expression(t, params, next, booleans)?;
+        program.push(Step::Truth(scalar::truth(value)?));
+    } else {
+        let (key, test) = predicate(t, table, visible, params, next)?;
+        let slot = if key == table.cols.len() { None } else { Some(key) };
+        program.push(Step::Compare(slot, test));
+    }
+    Ok(())
+}
+
 // Compile one parenthesized group at a time. Finish an AND chain before
 // joining it to the preceding OR. BETWEEN consumes its own AND in predicate.
 fn conditions(t: &mut Tokens<'_>, table: &Table, visible: &Scope, params: &[Cell<'_>],
               next: &mut usize, program: &mut Vec<Step>, depth: usize) -> Prepared<()> {
     if depth > 16 { return Err(PrepareError::Sql("conditions nested too deeply")); }
-    let booleans = unshadowed(table);
     let mut disjoin = false;
     loop {
         let mut conjoin = false;
         loop {
-            if t.eat("(") {
-                conditions(t, table, visible, params, next, program, depth + 1)?;
-                t.expect(")")?;
-            } else if scalar::starts(t, booleans) {
-                let value = scalar::expression(t, params, next, booleans)?;
-                program.push(Step::Truth(scalar::truth(value)?));
-            } else {
-                let (key, test) = predicate(t, table, visible, params, next)?;
-                let slot = if key == table.cols.len() { None } else { Some(key) };
-                program.push(Step::Compare(slot, test));
-            }
+            term(t, table, visible, params, next, program, depth)?;
             if conjoin { program.push(Step::And); }
             if program.len() >= 2 * MAX_TERMS { return Err(PrepareError::Sql("too many conditions")); }
             if !t.eat("and") { break; }
@@ -766,13 +783,110 @@ fn select_fields(bounds: &mut Bounds, slots: &[usize], n: usize, sort: &Option<O
 fn integer_key(field: Reference, table: &Table, scope: &Scope) -> Check<usize> {
     validate_owner(&field, scope)?;
     let slot = scope.slot(table, &field.owner, &field.column.ok_or("expected column")?)?;
-    if slot < table.cols.len() && !table.cols[slot].integer { return Err("IN subquery needs INTEGER keys"); }
+    if slot < table.cols.len() && !table.cols[slot].integer { return Err("subquery needs INTEGER keys"); }
     Ok(slot)
+}
+
+// Recognize one qualified outer key equated to an inner key. Leave all
+// other terms to the normal inner parser. In particular, unqualified
+// references cannot silently fall through to a similarly named outer key.
+fn correlation(t: &mut Tokens<'_>, outer: &Table, visible: &Scope,
+               inner: &Table, scope: &Scope) -> Check<Option<(usize, usize)>> {
+    let mut probe = Tokens { rest: t.rest };
+    // Bare NULL is a literal even if the inner table declares "null".
+    if probe.eat("null") { return Ok(None); }
+    let Ok(a) = reference(&mut probe, false) else { return Ok(None); };
+    if !(probe.eat("=") || probe.eat("==")) { return Ok(None); }
+    if probe.eat("null") { return Ok(None); }
+    let Ok(b) = reference(&mut probe, false) else { return Ok(None); };
+    let outside = |r: &Reference| match &r.owner {
+        Some(name) => name.eq_ignore_ascii_case(&visible.left),
+        None => false,
+    };
+    let (x, y) = if outside(&a) { (a, b) }
+        else if outside(&b) { (b, a) } else { return Ok(None); };
+    let pair = (integer_key(x, outer, visible)?, integer_key(y, inner, scope)?);
+    t.rest = probe.rest;
+    Ok(Some(pair))
+}
+
+fn exists_query(t: &mut Tokens<'_>, schema: &[Row], outer: &Table, visible: &Scope,
+                params: &[Cell<'_>], next: &mut usize, negate: bool) -> Prepared<crate::join::Membership> {
+    use crate::join::{Membership, Subquery};
+    t.expect("(")?;
+    t.expect("select")?;
+    let projection = if t.eat("1") || t.eat("null") || t.eat("*") { None }
+        else { Some(reference(t, false)?) };
+    t.expect("from")?;
+    let name = t.name()?;
+    let (right, ddl) = crate::find_table(schema, &name)?;
+    let table = columns(ddl)?;
+    if table.leading.is_some() { return Err(PrepareError::Sql("expected rowid table in EXISTS")); }
+    let source = match alias(t, true)? { Some(a) => a, None => name.to_string() };
+    let hint = index_hint(t)?;
+    if source.eq_ignore_ascii_case(&visible.left) {
+        return Err(PrepareError::Sql("EXISTS needs distinct source names"));
+    }
+    let scope = Scope { left: source, right: None, merged: None };
+    // Resolve the output, but never load it just to check for a row.
+    if let Some(field) = projection {
+        validate_owner(&field, &scope)?;
+        resolve(&table, &field.column.ok_or("expected column")?)?;
+    }
+    let mut bounds = Bounds::all();
+    let mut pair = None;
+    let mut residual = false;
+    if t.eat("where") {
+        if !unshadowed(outer) { return Err(PrepareError::Sql("ambiguous boolean in subquery")); }
+        // Only pull a correlation out of a conjunction. A parenthesized
+        // disjunction over inner fields is fine, a top-level OR is not.
+        loop {
+            if let Some(keys) = correlation(t, outer, visible, &table, &scope)? {
+                if pair.is_some() { return Err(PrepareError::Sql("expected one correlated equality")); }
+                pair = Some(keys);
+            } else {
+                residual = true;
+                let conjoin = !bounds.program.is_empty();
+                term(t, &table, &scope, params, next, &mut bounds.program, 0)?;
+                if conjoin { bounds.program.push(Step::And); }
+                if bounds.program.len() >= 2 * MAX_TERMS { return Err(PrepareError::Sql("too many conditions")); }
+            }
+            if !t.eat("and") { break; }
+        }
+        plan_filter(&mut bounds, &table)?;
+    }
+    t.expect(")")?;
+    let width = table.cols.len();
+    let (kind, left, slot) = if let Some((key, slot)) = pair {
+        (Subquery::Exists, if key == outer.cols.len() { None } else { Some(key) }, slot)
+    } else {
+        bounds.limit = 1;
+        (Subquery::Any, None, width)
+    };
+    // An extra predicate can depend on a table field or on its rowid.
+    // Only the bare equality needs nothing beyond the indexed key.
+    if !residual && slot < width && !matches!(hint, Some(Indexed::NotIndexed)) {
+        if let Some(root) = candidate(schema, &name, &table.cols[slot].name, &hint) {
+            bounds.access = Access::KeyScan;
+            return Ok(Membership { right: root, bounds, slot: 0, width: 2, left, negate, kind });
+        }
+    }
+    if matches!(hint, Some(Indexed::IndexedBy(_))) {
+        return Err(PrepareError::Sql("requested index cannot cover EXISTS"));
+    }
+    select_fields(&mut bounds, &[slot], width, &None);
+    Ok(Membership { right, bounds, slot, width, left, negate, kind })
 }
 
 fn membership_query(t: &mut Tokens<'_>, schema: &[Row], outer: &Table, visible: &Scope,
               params: &[Cell<'_>], next: &mut usize) -> Prepared<Option<crate::join::Membership>> {
     let mut probe = Tokens { rest: t.rest };
+    let negative = probe.eat("not");
+    if probe.eat("exists") {
+        t.rest = probe.rest;
+        return Ok(Some(exists_query(t, schema, outer, visible, params, next, negative)?));
+    }
+    probe.rest = t.rest;
     let Ok(field) = reference(&mut probe, false) else { return Ok(None); };
     let negate = probe.eat("not");
     if !(probe.eat("in") && probe.eat("(") && probe.eat("select")) { return Ok(None); }
@@ -797,7 +911,7 @@ fn membership_query(t: &mut Tokens<'_>, schema: &[Row], outer: &Table, visible: 
     }
     t.expect(")")?;
     select_fields(&mut bounds, &[slot], width, &None);
-    Ok(Some(crate::join::Membership { right, bounds, slot, width, left, negate }))
+    Ok(Some(crate::join::Membership { right, bounds, slot, width, left, negate, kind: crate::join::Subquery::In }))
 }
 
 // SQLite treats TRUE and FALSE as identifiers when a source declares them.
@@ -916,13 +1030,7 @@ pub fn parse(schema: &[Row], query: &str, params: &[Cell<'_>], derived: bool) ->
     let join = joined(&mut t, schema, &mut table, &mut scope)?;
     let visible = &scope;
     let cols = &table.cols;
-    let hint = if t.eat("not") {
-        t.expect("indexed")?;
-        Some(Indexed::NotIndexed)
-    } else if t.eat("indexed") {
-        t.expect("by")?;
-        Some(Indexed::IndexedBy(t.name()?))
-    } else { None };
+    let hint = index_hint(&mut t)?;
     if join.is_some() && hint.is_some() { return Err(PrepareError::Sql("JOIN index hints unsupported")); }
     let forced = matches!(hint, Some(Indexed::IndexedBy(_)));
     let mut slots = Vec::new();
@@ -1180,6 +1288,24 @@ pub fn parse(schema: &[Row], query: &str, params: &[Cell<'_>], derived: bool) ->
         if let Some(key) = bounds.filter { bounds.filter = Some(cols[key].stored); }
         if !all { select_fields(&mut bounds, &slots, cols.len(), &sort); }
         return Ok(Plan { constants: None, membership, calculations, root, bounds, slots, real, column_names, join, sort, groups: None });
+    }
+
+    // COUNT(*) with a rowid correlation needs only the rowid suffix.
+    // Use a narrow, complete index without promising its traversal order.
+    if count && !matches!(hint, Some(Indexed::NotIndexed)) {
+        if let Some(sub) = &membership {
+            if sub.left.is_none() && matches!(sub.kind, crate::join::Subquery::Exists) {
+                for col in cols {
+                    if col.integer && !col.alias && col.binary {
+                        if let Some(index) = candidate(schema, &name, &col.name, &hint) {
+                            root = index;
+                            bounds.access = Access::KeyScan;
+                            break;
+                        }
+                    }
+                }
+            }
+        }
     }
 
     // A covering index contains the filtered field followed by the true

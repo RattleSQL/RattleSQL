@@ -37,7 +37,8 @@
   after `make catalogue` reports a new match. Keep SQL and parameters identical across all consumers.
   Bind CLI text with `text:` and compare the exact typed row sequence even when a result is empty.
   Review `work` counters from the checked CLI on the pinned file. Explain any change before recording it.
-  Run the three extra track lists separately from the 16 fixed examples with SQLite 3.44 or newer.
+  Keep the four EXISTS requests and three ordered lists (SQLite 3.44+) separate from the original 16.
+  For the unsold count check both tables, one index, both forced indexes and the automatic plan.
   Compare both driver sources and CLI statistics with `make catalogue` before reporting their costs.
   Exclude schema traversal and distinguish logical page visits from disk I/O. Compare [the rows](../site/rows.json)
   with SQLite, including headers when the result is empty. Keep Chinook attribution with the published data.

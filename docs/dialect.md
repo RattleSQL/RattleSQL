@@ -101,6 +101,26 @@ and ten table records. The forced scan still visits 58 pages and decodes
 3,503 tracks, the cost of the automatic plan on
 [516df25](https://github.com/RattleSQL/RattleSQL/commit/516df25).
 
+### Tracks without sales
+
+**1,519 of 3,503 tracks** have no invoice line in Chinook. The [NOT EXISTS query](cli.md#testing-for-a-related-row-on-main)
+can answer that question from two indexes. One supplies sold track IDs.
+The other stores a track ID beside each album ID, including tracks with no album.
+
+| Inputs | Data page visits | Records decoded |
+| --- | ---: | ---: |
+| Both tables | 72 | 5,743 |
+| Track table and InvoiceLine index | 65 | 5,743 |
+| Both indexes, also chosen automatically | 17 | 5,743 |
+
+The indexes contain smaller records. All three plans still read every track and invoice line.
+These are logical visits, excluding schema reads. They do not measure disk I/O or elapsed time.
+
+Run `make catalogue` for the [four extra queries](../tools/catalogue.py) in the CLI, Python and Node.
+They also find artists without albums (3 visits), albums with a track of at least ten minutes
+(60) and tracks in playlist 1 (26). Each list returns the first ten matches in ID order.
+The original 16 requests and the pinned Turso comparison stay separate.
+
 ## Issue tracking and airport searches
 
 Run `make workloads` for two more sets of ten requests on the development branch.

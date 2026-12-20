@@ -94,6 +94,76 @@ class JoinTests(DatabaseCase):
         for sql in ("SELECT a.id FROM a LEFT JOIN b ON b.k=a.id", "SELECT a.id FROM b LEFT JOIN a ON b.k=a.id"):
             self.assertIn("integer", self.cli(sql, error=True))
 
+    def test_exists_filters(self):
+        for negative in ("", "NOT "):
+            for condition in ("b.k=a.id", "a.id==b.k AND b.name LIKE 't%'",
+                              "b.id BETWEEN 2 AND 10 AND k=a.id", "b.k=a.rowid AND (b.id=5 OR b.id=7)",
+                              "a.id=b.k AND b.k IS NULL", "b.k=a.id AND 0", "b.id=1", "b.id>100"):
+                query = f"SELECT a.id,title,num FROM a WHERE {negative}EXISTS (SELECT 1 FROM b WHERE {condition})"
+                self.compare(query + " ORDER BY a.id", query + " ORDER BY title DESC LIMIT 2 OFFSET 1")
+            self.compare(f"SELECT count(*) FROM a WHERE {negative}EXISTS(SELECT * FROM b)",
+                         f"SELECT count(*) FROM a WHERE {negative}EXISTS(SELECT NULL FROM b WHERE b.k=a.id)",
+                         f"SELECT DISTINCT b.k FROM b WHERE {negative}EXISTS(SELECT a.title FROM a WHERE a.id=b.k) ORDER BY 1",
+                         f"SELECT b.k,count(*) FROM b WHERE {negative}EXISTS(SELECT 1 FROM a WHERE b.k=a.id) GROUP BY b.k ORDER BY 1",
+                         f"SELECT x.id FROM b x WHERE {negative}EXISTS(SELECT 1 FROM b y WHERE x.k=y.k) ORDER BY x.id",
+                         f"SELECT x.id FROM b x WHERE {negative}EXISTS(SELECT 1 FROM b y WHERE y.k=x.id) ORDER BY x.id LIMIT 0")
+        self.assertEqual(self.cli("SELECT x.id FROM a x WHERE EXISTS (SELECT 1 FROM b y "
+                                  "WHERE y.name LIKE ? AND x.id=y.k) ORDER BY x.id LIMIT ? OFFSET ?",
+                                  "text:t%", "1", "1"), "[5]\n")
+
+    def test_exists_nulls_and_rejections(self):
+        self.create("""CREATE TABLE a(id INTEGER PRIMARY KEY, k INTEGER);
+                       CREATE TABLE b(id INTEGER PRIMARY KEY, k INTEGER);
+                       INSERT INTO a VALUES(1,NULL),(2,0),(3,-1),(4,9223372036854775807);
+                       INSERT INTO b VALUES(1,NULL),(2,0),(3,0),(4,9223372036854775807);""")
+        for where in ("NOT EXISTS(SELECT 1 FROM b WHERE b.k=a.k)", "k NOT IN (SELECT k FROM b)",
+                      "EXISTS(SELECT 1 FROM b WHERE b.k=a.k)", "k IN (SELECT k FROM b)",
+                      "NOT EXISTS(SELECT 1 FROM b WHERE b.k IS NULL AND b.k=a.k)",
+                      "EXISTS(SELECT 1 FROM b WHERE b.k IS NULL)"):
+            self.compare(f"SELECT id,k FROM a WHERE {where} ORDER BY id")
+        self.assertEqual(self.cli("SELECT id FROM a WHERE NOT EXISTS(SELECT 1 FROM b WHERE b.k=a.k) ORDER BY id"),
+                         "[1]\n[3]\n")
+        for inner in ("SELECT nope FROM b", "SELECT COUNT(*) FROM b", "SELECT 1 FROM b WHERE b.k=nope.k",
+                      "SELECT 1 FROM b WHERE b.k=a.nope", "SELECT 1 FROM b WHERE b.k=a.id OR b.id=1",
+                      "SELECT 1 FROM b WHERE b.k=a.id AND b.id=a.k", "SELECT 1 FROM b WHERE a.id=b.k LIMIT 0",
+                      "SELECT 1 FROM b a WHERE a.k=a.id", "SELECT 1 FROM b WHERE b.id>a.id"):
+            self.cli(f"SELECT id FROM a WHERE EXISTS({inner})", error=True)
+        self.create("CREATE TABLE a(id INTEGER PRIMARY KEY); CREATE TABLE b(k INTEGER);"
+                    "INSERT INTO a VALUES(1); INSERT INTO b VALUES(1.5)")
+        self.assertIn("integer", self.cli("SELECT id FROM a WHERE EXISTS(SELECT 1 FROM b WHERE b.k=a.id)", error=True))
+
+        self.create('CREATE TABLE a(id INTEGER PRIMARY KEY); CREATE TABLE b("null" INTEGER);'
+                    'INSERT INTO a VALUES(1); INSERT INTO b VALUES(1)')
+        base = "SELECT id FROM a WHERE EXISTS(SELECT 1 FROM b WHERE {})"
+        for condition in ("a.id=NULL", "NULL=a.id"):
+            self.cli(base.format(condition), error=True)
+        self.compare(base.format('a.id=b."null"'), base.format('"null"=a.id'))
+
+    def test_exists_indexes(self):
+        self.create("""CREATE TABLE a(id INTEGER PRIMARY KEY, k INTEGER, payload TEXT);
+                       CREATE TABLE b(id INTEGER PRIMARY KEY, k INTEGER, payload TEXT);
+                       CREATE INDEX ai ON a(k);
+                       CREATE INDEX bi ON b(k);
+                       CREATE INDEX partial ON b(k) WHERE k>0;
+                       WITH RECURSIVE n(i) AS (SELECT -100 UNION ALL SELECT i+1 FROM n WHERE i<500)
+                       INSERT INTO a SELECT i, i%3, printf('%0300d',i) FROM n;
+                       INSERT INTO b SELECT id,CASE WHEN id%7!=0 THEN id/2 END,payload FROM a;""", 512)
+        for left, right in (("", ""), ("NOT INDEXED", "NOT INDEXED"), ("INDEXED BY ai", "INDEXED BY bi"),
+                            ("INDEXED BY ai", "NOT INDEXED"), ("NOT INDEXED", "INDEXED BY bi")):
+            for neg in ("", "NOT "):
+                query = f"SELECT count(*) FROM a {left} WHERE {neg}EXISTS(SELECT NULL FROM b {right} WHERE a.id=b.k)"
+                self.compare(query, query + " LIMIT 0", query + " LIMIT 1 OFFSET 1")
+        self.compare("SELECT id FROM a WHERE NOT EXISTS(SELECT 1 FROM b INDEXED BY bi WHERE k=a.id) ORDER BY id",
+                     "SELECT count(*) FROM a WHERE EXISTS(SELECT 1 FROM b WHERE b.k=a.id AND b.id!=0)",
+                     "SELECT count(*) FROM a WHERE EXISTS(SELECT 1 FROM b WHERE b.k=a.id AND 0)",
+                     "SELECT count(*) FROM a WHERE EXISTS(SELECT 1 FROM b WHERE b.k=a.k)")
+        for query in ("SELECT count(*) FROM a WHERE EXISTS(SELECT 1 FROM b INDEXED BY partial WHERE b.k=a.id)",
+                      "SELECT id FROM a INDEXED BY ai WHERE EXISTS(SELECT 1 FROM b WHERE b.k=a.id)",
+                      "SELECT count(*) FROM a WHERE EXISTS(SELECT 1 FROM b INDEXED BY bi WHERE b.k=a.id AND b.id>3)",
+                      "SELECT count(*) FROM a WHERE EXISTS(SELECT 1 FROM b INDEXED BY bi)",
+                      "SELECT count(*) FROM a INDEXED BY ai WHERE EXISTS(SELECT 1 FROM b WHERE b.k=a.k)"):
+            self.cli(query, error=True)
+
     def test_integer_membership(self):
         self.compare("SELECT a.id FROM a WHERE a.id IN (SELECT b.k FROM b) ORDER BY a.id",
                      "SELECT title FROM a WHERE id NOT IN (SELECT k FROM b) ORDER BY id",

@@ -67,6 +67,14 @@ def parameter_cases(path):
                       ("SELECT * FROM (SELECT ? AS x, ? AS b, ? AS n)", ["a\0b", b"\x00", None]),
                       ("SELECT n FROM sample WHERE id IN (SELECT id FROM names WHERE label LIKE ?) ORDER BY id",
                        ["S%"]),
+                      ("SELECT x.id,x.raw FROM sample x WHERE EXISTS (SELECT 1 FROM names y WHERE "
+                       "x.id=y.id AND y.label LIKE ?) ORDER BY x.id LIMIT ? OFFSET ?", ["S%", 3, 0]),
+                      ("SELECT x.n,x.id FROM sample x WHERE NOT EXISTS (SELECT NULL FROM names y WHERE "
+                       "y.label=? AND x.n=y.id) ORDER BY x.id", ["a\0b"]),
+                      ("SELECT count(*) FROM names x WHERE EXISTS (SELECT y.b FROM sample y WHERE y.raw=?)",
+                       [b"\x00\xff"*3000]),
+                      ("SELECT x.id FROM sample x WHERE NOT EXISTS (SELECT * FROM names y WHERE y.id=?) "
+                       "ORDER BY x.id LIMIT ?", [None, 2]),
                       ("SELECT ? / 2, ? / 0, -? AS flipped", [7, 1, -2]),
                       ("SELECT id FROM sample ORDER BY id LIMIT ?+1 OFFSET ?*2", [2, 1]),
                       ("SELECT DISTINCT s FROM sample WHERE id<? ORDER BY 1", [8]),
@@ -126,6 +134,9 @@ def parameter_cases(path):
 
 
 REJECTED = [
+    ("SELECT x.id FROM names x WHERE EXISTS (SELECT 1 FROM sample y WHERE y.s=x.label)", []),
+    ("SELECT x.id FROM names x WHERE EXISTS (SELECT 1 FROM sample y WHERE y.id=x.id OR y.id=?)", [3]),
+    ("SELECT x.id FROM names x WHERE NOT EXISTS (SELECT 1 FROM sample y WHERE y.n=x.id AND y.n=?)", ["1"]),
     ("SELECT count(n) FROM sample INDEXED BY words WHERE raw=?", ["7"]),
     ("SELECT max(n) FROM sample INDEXED BY words WHERE s IN (?,?)", ["7", "8"]),
     ("SELECT group_concat(s ORDER BY insensitive) FROM sample WHERE n=?", [0]),

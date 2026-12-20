@@ -15,10 +15,9 @@ The CLI, C library, Python and Node remain read-only. Keep the M8 ABI under test
 The pathless [writer](writer/README.md) and [SQL recovery demo](docs/transactions.md#one-query-two-answers)
 share a parser. Only disposable tests can persist a transaction.
 
-**Next action.** Add correlated EXISTS and NOT EXISTS on integer keys in `src/sql.rt` and `src/join.rt`.
-Use the IN subquery machinery without copying its NULL behavior. Check both join directions, empty sets,
-qualifiers, cancellation and bound filters. Compare Chinook requests in the CLI, Python and installed Node.
-Run `make verify bindings-test catalogue dialect` and keep the frozen score independent.
+**Next action.** Handle joins between adjacent rowids in `src/sql.rt` and `src/join.rt`.
+Check both operand orders, gaps, NULL extension and signed boundaries against SQLite. Review the five
+pinned neighbor queries with `make dialect`, then run `make verify bindings-test catalogue`.
 
 Run `make test matrix dialect` for reads. [The 358 reads](docs/dialect.md) compare one closed
 snapshot with SQLite. For new matches run `make dialect-record` and review the named changes.
@@ -46,7 +45,7 @@ The C API accepts paths and complete byte images. Column names arrive before sca
   shared library, then the current packages in fresh processes. Set `RATTLESQL_PREVIOUS` to reuse old builds.
   New drivers reject the old engine on import. Node must resolve native symbols before the first query.
 - `make bindings-corpus bindings-node-corpus` compares [91 queries](docs/corpus.md) with SQLite.
-  [126 binding cases](bindings/fixture.py) also compare integer, text, BLOB and NULL parameters on both sources.
+  [130 binding cases](bindings/fixture.py) also compare integer, text, BLOB and NULL parameters on both sources.
   [BINARY equality](docs/indexes.md#text-and-blob-parameters) can use a covering index.
   `make bindings-indexes` compares the Linux read traces with scans. No non-binary text comparisons.
   [Parameter slices](bindings/README.md#what-was-checked) have checked bounds and contents.
@@ -147,7 +146,9 @@ languages and the acceptance details are working proposals.
     rollback, busy errors and cancellation through the same small application in Python and Node.
 
 - [ ] M15. Broader SQL on the same snapshots.
-  - Extend the pinned comparison with correlated EXISTS and IN, NULL semantics and query plans.
+  - [EXISTS and NOT EXISTS](docs/dialect.md#tracks-without-sales) match four additional Chinook requests.
+    The unsold count visits 17 pages with two indexes and 72 with scans. IN accepts an independent query.
+  - Extend correlated IN and join conditions. Compare NULL semantics and query plans.
     Keep the 358 cases fixed. Add multi-table Chinook requests separately. Measure reads and memory.
 
 - [ ] M16. Transactions beyond the fixed fixture.
