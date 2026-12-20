@@ -124,3 +124,16 @@ class QueryTests(DatabaseCase):
                     rows=[("hi", 100, 15)])
         self.compare("SELECT rowid, oid, _rowid_, id FROM t WHERE _rowid_=15")
         self.cli("SELECT * FROM t WHERE oid=15", error=True)
+
+    def test_integer_parameters_are_values_not_sql_text(self):
+        self.create('CREATE TABLE t(id INTEGER PRIMARY KEY, "?" TEXT, k INTEGER); CREATE INDEX ix ON t(k);',
+                    rows=[(-(2**63), "雪", 1), (7, "two", 1), (2**63-1, "last", 4)])
+        self.assertEqual(self.cli('SELECT "?" FROM t WHERE id=?', str(-(2**63))), '["雪"]\n')
+        self.assertEqual(self.cli("SELECT id FROM t WHERE k BETWEEN ? AND ? ORDER BY k, id LIMIT ?",
+                                  "1", "4", "2"), f"[{-2**63}]\n[7]\n")
+        self.assertEqual(self.cli("SELECT count(*) FROM t WHERE id=? LIMIT 1", str(2**63-1)), "[1]\n")
+        self.assertEqual(self.cli("SELECT count(*) FROM t LIMIT ?", "0"), "")
+        for args in [("SELECT * FROM t WHERE id=?",), ("SELECT * FROM t", "1"),
+                     ("SELECT * FROM t WHERE id=?", "0 OR 1=1"), ("SELECT * FROM t LIMIT ?", "-1"),
+                     ("SELECT * FROM t WHERE id=?", str(2**63)), ("SELECT * FROM t WHERE id=?1", "1")]:
+            self.cli(*args, error=True)

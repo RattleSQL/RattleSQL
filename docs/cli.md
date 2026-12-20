@@ -71,7 +71,17 @@ declaration order. An index on that table appends missing primary key fields.
 This inspection mode follows physical order, including descending keys. It
 does not reconstruct logical column order or apply affinities.
 
-Pass the whole statement as a single argument. Keywords and identifiers fold
+Pass the whole statement as a single argument. On main, use `?` for
+a signed integer bound or LIMIT, then supply the corresponding values
+as separate arguments in order. Missing or extra parameters are errors.
+Negative LIMIT values are rejected. For example, on Chinook run
+
+```sh
+rattlesql snapshot.db 'SELECT Name FROM Track WHERE TrackId BETWEEN ? AND ? LIMIT ?' 1 20 5
+```
+
+The parser binds these integers directly without splicing text into SQL.
+Named parameters, strings and general expressions are unsupported. Keywords and identifiers fold
 ASCII case. Names allow double quotes, backticks and square brackets. Double
 an embedded quote or backtick. UTF-8 identifiers are supported.
 

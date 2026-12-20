@@ -150,7 +150,8 @@ copy. It is experimental and unsuitable for production or hostile files.
 ```
 
 The SQL subset supports simple rowid tables, projections, `count(*)`, rowid
-equality and inclusive `BETWEEN` ranges, rowid ordering and nonnegative limits.
+equality and inclusive `BETWEEN` ranges, rowid ordering and nonnegative limits. On main, pass integer parameters
+after the SQL, as in `rattlesql data.db 'SELECT name FROM events WHERE rowid = ?' 42`.
 Main also supports [numeric filters, covering indexes and WITHOUT ROWID scans](docs/indexes.md).
 Names can use UTF-8, double quotes, backticks or square brackets. Rows stream
 to stdout, so check the exit status before using the output. See the

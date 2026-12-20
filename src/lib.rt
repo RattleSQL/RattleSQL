@@ -88,7 +88,11 @@ impl Database {
     }
 
     pub fn prepare(&self, query: &str) -> Check<Statement<'_>> {
-        let plan = sql::parse(&self.schema, query)?;
+        self.prepare_with(query, &[])
+    }
+
+    pub fn prepare_with(&self, query: &str, params: &[i64]) -> Check<Statement<'_>> {
+        let plan = sql::parse(&self.schema, query, params)?;
         Ok(Statement { db: self, plan })
     }
 }

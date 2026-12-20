@@ -37,7 +37,7 @@ Use a trusted, closed, UTF-8 snapshot in rollback journal mode.
   rattlesql FILE --schema           Show stored schema records
   rattlesql FILE --scan TABLE       Show rowid and raw fields
   rattlesql FILE --index NAME       Read a physical index or WITHOUT ROWID table
-  rattlesql FILE [--stats] 'SELECT ...'
+  rattlesql FILE [--stats] 'SELECT ...' [N ...]
 
 SELECT * | count(*) | columns FROM table [INDEXED BY name | NOT INDEXED]
   [WHERE key = n | key BETWEEN a AND b] [ORDER BY key [ASC | DESC]] [LIMIT n]
@@ -45,6 +45,7 @@ Order by rowid, oid, _rowid_ or an INTEGER PRIMARY KEY alias.
 WHERE also accepts INTEGER and untyped columns. A covering index can order by
 the filtered key with an optional rowid tie breaker. WITHOUT ROWID tables
 support scans and ordering by the first primary key field. Results are JSON Lines.
+Use ? for signed integer bounds and limits, then pass values after the SQL.
 --stats writes a separate line per tree to stderr. No locking or recovery.
 Check the exit code before using results. An error can follow partial output."));
     }
@@ -62,7 +63,7 @@ Check the exit code before using results. An error can follow partial output."))
         let h = Database::header(&args[1])?;
         return output::send(format!("page_size={} pages={} usable={} encoding={}", h.size, h.pages, h.usable, h.encoding));
     }
-    let stats = args.len() == 4 && args[2] == "--stats";
+    let stats = args.len() >= 4 && args[2] == "--stats";
     let db = Database::open(&args[1])?;
     if stats { output::stats(db.schema_stats())?; }
     if args.len() == 3 && args[2] == "--schema" {
@@ -78,8 +79,12 @@ Check the exit code before using results. An error can follow partial output."))
     } else if args.len() == 4 && args[2] == "--scan" {
         db.scan(&args[3], |row| output::line(row.id, &row.fields))?;
     } else {
-        if args.len() != 3 && !stats { return Err("expected a single SELECT statement"); }
-        let statement = db.prepare(&args[args.len() - 1])?;
+        let at = if stats { 3 } else { 2 };
+        let mut params = Vec::new();
+        for arg in &args[at + 1..] {
+            params.push(arg.parse::<i64>().map_err(|_| "expected signed 64-bit parameters")?);
+        }
+        let statement = db.prepare_with(&args[at], &params)?;
         let result = statement.execute(output::cells)?;
         if stats { output::stats(&result)?; }
     }
