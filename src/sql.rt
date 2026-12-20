@@ -4,63 +4,15 @@ use crate::record::{Row, Value};
 use crate::output;
 use crate::tree::Bounds;
 
-struct Tokens<'a> {
-    rest: &'a str,
-}
+use crate::token::Tokens;
 
-impl<'a> Tokens<'a> {
-    fn next(&mut self) -> Check<&'a str> {
-        let s = self.rest.trim_start();
-        if s.is_empty() { return Err("unexpected end of statement"); }
-        let bytes = s.as_bytes();
-        let mut i = 0;
-        if b"(),*;=-".contains(&bytes[0]) {
-            i = 1;
-        } else {
-            while i < bytes.len() && (bytes[i].is_ascii_alphanumeric() || bytes[i] == b'_') {
-                i += 1;
-            }
-        }
-        if i == 0 { return Err("expected an unquoted ASCII identifier or SQL token"); }
-        self.rest = &s[i..];
-        Ok(&s[..i])
-    }
-
-    fn eat(&mut self, word: &str) -> bool {
-        let saved = self.rest;
-        if let Ok(token) = self.next() {
-            if token.eq_ignore_ascii_case(word) { return true; }
-        }
-        self.rest = saved;
-        false
-    }
-
-    fn expect(&mut self, word: &str) -> Check<()> {
-        if self.eat(word) { Ok(()) } else { Err("unsupported SQL or table definition") }
-    }
-
-    fn name(&mut self) -> Check<&'a str> {
-        let s = self.next()?;
-        if s.as_bytes()[0].is_ascii_alphabetic() || s.starts_with('_') {
-            Ok(s)
-        } else {
-            Err("expected an unquoted name")
-        }
-    }
-
-    fn end(&mut self) -> Check<()> {
-        self.eat(";");
-        if self.rest.trim().is_empty() { Ok(()) } else { Err("unsupported trailing syntax") }
-    }
-}
-
-struct Column<'a> {
-    name: &'a str,
+struct Column {
+    name: String,
     alias: bool,
     real: bool,
 }
 
-fn columns(ddl: &str) -> Check<Vec<Column<'_>>> {
+fn columns(ddl: &str) -> Check<Vec<Column>> {
     let mut t = Tokens { rest: ddl };
     t.expect("create")?;
     t.expect("table")?;
@@ -96,7 +48,7 @@ fn columns(ddl: &str) -> Check<Vec<Column<'_>>> {
 }
 
 // The rowid gets one extra slot. A declared column named "rowid" shadows it.
-fn resolve(cols: &[Column<'_>], name: &str) -> Check<usize> {
+fn resolve(cols: &[Column], name: &str) -> Check<usize> {
     for i in 0..cols.len() {
         if cols[i].name.eq_ignore_ascii_case(name) {
             return Ok(if cols[i].alias { cols.len() } else { i });
@@ -106,8 +58,8 @@ fn resolve(cols: &[Column<'_>], name: &str) -> Check<usize> {
     Err("unknown column")
 }
 
-fn row_key(t: &mut Tokens<'_>, cols: &[Column<'_>]) -> Check<()> {
-    if resolve(cols, t.name()?)? != cols.len() { return Err("expected a rowid or INTEGER PRIMARY KEY"); }
+fn row_key(t: &mut Tokens<'_>, cols: &[Column]) -> Check<()> {
+    if resolve(cols, &t.name()?)? != cols.len() { return Err("expected a rowid or INTEGER PRIMARY KEY"); }
     Ok(())
 }
 
@@ -147,7 +99,7 @@ pub fn parse(schema: &[Row], query: &str) -> Check<Plan> {
     }
     t.expect("from")?;
     let name = t.name()?;
-    let (root, ddl) = crate::find_table(schema, name)?;
+    let (root, ddl) = crate::find_table(schema, &name)?;
     let cols = columns(ddl)?;
     let mut slots = Vec::new();
     let mut real = Vec::new();
@@ -155,7 +107,7 @@ pub fn parse(schema: &[Row], query: &str) -> Check<Plan> {
         if all { slots.push(if cols[i].alias { cols.len() } else { i }); }
         real.push(cols[i].real);
     }
-    for n in names { slots.push(resolve(&cols, n)?); }
+    for n in names { slots.push(resolve(&cols, &n)?); }
     let mut bounds = Bounds::all();
     bounds.count_only = count;
     if t.eat("where") {

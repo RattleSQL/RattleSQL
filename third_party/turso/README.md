@@ -7,6 +7,9 @@ The upstream revision is [e716c4d73a63](https://github.com/tursodatabase/turso/t
   is included verbatim in [record.rt](../../src/record.rt). Rattle's Rust dialect
   accepts the function directly. Our wrapper dispatches on the serial type and
   uses the resulting signed integer. The surrounding error handling is local.
+* [is_identifier_start](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/parser/src/lexer.rs#L181-L183)
+  is copied in [token.rt](../../src/token.rt). Our tokenizer implements the quote and escape handling
+  locally so it can serve both SQL and stored schemas without Turso's macro and AST dependencies.
 * The three SQL files contain setup statements from Turso's
   [overflow-column-read.sqltest](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/overflow-column-read.sqltest).
   [Our tests](../../tests/test_turso.py) compare all columns of every row with

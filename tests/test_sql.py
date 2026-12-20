@@ -81,3 +81,13 @@ class QueryTests(DatabaseCase):
             run = subprocess.run(args, text=True, timeout=10, capture_output=True, check=True)
             self.assertEqual(run.stdout, f"[{expected}]\n")
             self.assertEqual(run.stderr.splitlines()[-1], "root=2 pages_visited=1 records_decoded=0")
+
+    def test_quoted_and_unicode_names(self):
+        self.create('''CREATE TABLE [Music Library] ("track""name" TEXT, `a``b` INTEGER, 歌手 TEXT, [count]);
+                    INSERT INTO [Music Library] VALUES ('Icarus', 7, '雪', NULL);''')
+        self.compare('SELECT * FROM "Music Library"',
+                     'SELECT "track""name", [a`b], 歌手, count FROM [Music Library]',
+                     'SELECT `a``b`, "歌手" FROM `Music Library` WHERE "rowid"=1')
+        for sql in ('SELECT "unfinished FROM t', 'SELECT [track FROM t', "SELECT 'a' FROM t",
+                    'SELECT `unterminated FROM t', 'SELECT * FROM "Music Library" "alias"'):
+            self.cli(sql, error=True)

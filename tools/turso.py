@@ -5,6 +5,7 @@ from urllib.request import urlopen
 ROOT = Path(__file__).resolve().parents[1]
 DEST = ROOT / "third_party/turso"
 PIN = "e716c4d73a63fcca51961b8ecdc1e6e8678685fb"
+LEXER = "sqlite/parser/src/lexer.rs"
 ONDISK = "core/storage/sqlite3_ondisk.rs"
 OVERFLOW = "sqlite/conformance/sqlite-sqltests/overflow-column-read.sqltest"
 CASES = ["overflow-columns-before-and-after-large-value",
@@ -36,6 +37,10 @@ if __name__ == "__main__":
     start = source.index("pub(crate) fn try_read_integer(")
     end = source.index("\n}", start) + 2
     check(source[start:end] in (ROOT / "src/record.rt").read_text(), "try_read_integer")
+    lexer = upstream(LEXER)
+    start = lexer.index("const fn is_identifier_start(")
+    end = lexer.index("\n}", start) + 2
+    check(lexer[start:end] in (ROOT / "src/token.rt").read_text(), "is_identifier_start")
     overflow = upstream(OVERFLOW)
     for case in CASES:
         check(setup_sql(overflow, case) == (DEST / f"{case}.sql").read_text(), case)

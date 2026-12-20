@@ -5,6 +5,7 @@ mod pager;
 mod record;
 mod tree;
 mod output;
+mod token;
 mod sql;
 
 use record::{Row, Value};

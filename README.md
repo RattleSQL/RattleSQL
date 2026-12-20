@@ -114,7 +114,7 @@ copy. It is experimental and unsuitable for production or hostile files.
 
 The SQL subset supports simple rowid tables, projections, `count(*)`, rowid
 equality and inclusive `BETWEEN` ranges, rowid ordering and nonnegative limits.
-Names are unquoted ASCII. Rows stream to stdout, so check the exit status
+Names can use UTF-8, double quotes, backticks or square brackets. Rows stream to stdout, so check the exit status
 before using the output.
 Use `--scan` to inspect stored records when the schema syntax exceeds the
 [parser's subset](src/sql.rt). For example, the two bytes `CA FE` appear as `{"hex":"cafe"}`.
@@ -130,5 +130,5 @@ first proposed bindings.
 [Contributing](CONTRIBUTING.md) | [CI](https://github.com/RattleSQL/RattleSQL/actions/workflows/reader.yml) | [SQLite file format](https://sqlite.org/fileformat2.html) | [MIT license](LICENSE)
 
 RattleSQL is an independent project. We reuse [Turso’s MIT-licensed
-integer decoder and three overflow test setups](third_party/turso/README.md).
+integer decoder, identifier rule and three overflow test setups](third_party/turso/README.md).
 Rattle compiles the Rust decoder unchanged.
