@@ -98,11 +98,11 @@ read three, including the schema. Run [`make trace`](docs/measurements.md) to se
 and their artists. Three songs on one AC/DC album take five records.
 Pick three different artists and the reader decodes nine.
 
-Why does track 6 follow track 1? [Try](https://rattlesql.dev/coverage.html#neighbors) a five-song window.
-On another album, two songs tie for fifth at 240,091 ms. Does the next song
-[rank](https://rattlesql.dev/coverage.html#ties) sixth or seventh?
+How many of the last three songs run at least four minutes? [Try](https://rattlesql.dev/coverage.html#filter)
+moving the cutoff from `FILTER` to `WHERE`. At track 12 the answer changes from two to three.
+Both queries read [four data pages](docs/dialect.md#counting-long-songs).
 
-[Sorting](https://rattlesql.dev/coverage.html#limit) · [Indexes](docs/indexes.md) · [BLOBs](https://rattlesql.dev/#reads) · [A million rows](docs/measurements.md#a-million-rows)
+[Neighbors](https://rattlesql.dev/coverage.html#neighbors) · [Ties](https://rattlesql.dev/coverage.html#ties) · [Sorting](https://rattlesql.dev/coverage.html#limit) · [Indexes](docs/indexes.md) · [BLOBs](https://rattlesql.dev/#reads) · [A million rows](docs/measurements.md#a-million-rows)
 
 ## Embed the reader
 

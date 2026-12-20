@@ -75,6 +75,30 @@ def lookups(path, roots):
         print(f"{clause}: scan {scan}, index {(ip, ir)}, table {(tp, tr)}")
 
 
+def residuals(path, roots):
+    """Every index hit needs a table check, even if no row passes."""
+    table, index = roots["events"], roots["by_category"]
+    with closing(sqlite3.connect(path.as_uri() + "?immutable=1&mode=ro", uri=True)) as db:
+        ids = [r[0] for r in db.execute("SELECT id FROM events WHERE category=42 ORDER BY id DESC")]
+        # The first pass of the membership test occurs at candidate 3.
+        # OFFSET 7 and LIMIT 5 must examine 36 candidates, including rejects.
+        keep = ",".join(map(str, ids[2::3]))
+        for fields, extra, visits in (
+            ("count(*)", "length(payload)<>80", len(ids)),
+            ("id", f"id IN ({keep}) ORDER BY id DESC LIMIT 5 OFFSET 7", 36),
+        ):
+            select = f"SELECT {fields} FROM events"
+            where = f"WHERE category=42 AND {extra}"
+            rows = list(db.execute(f"{select} NOT INDEXED {where}"))
+            scan = measure(path, f"{select} NOT INDEXED {where}", rows, table, ordered=True)
+            auto = measure(path, f"{select} {where}", rows, index, ordered=True, table=table)
+            forced = measure(path, f"{select} INDEXED BY by_category {where}", rows, index, ordered=True, table=table)
+            (ip, ir), (tp, tr) = auto
+            if auto != forced or ip + tp >= scan[0] or ir != visits or tr != visits:
+                raise ValueError(f"unexpected residual work for {where}: {scan}, {auto}, {forced}")
+            print(f"Filtered {fields}: scan {scan}, index {(ip, ir)}, table {(tp, tr)}, result {rows}")
+
+
 def check_lists(folder):
     """Compare ordered rows and storage classes across key types and B-tree heights."""
     rng = random.Random(5101)
@@ -117,6 +141,17 @@ def check_lists(folder):
                 actual = [typed(json.loads(r)) for r in result.splitlines()]
                 if actual != expected:
                     raise ValueError(f"IN mismatch on {size}-byte pages for {sql}")
+            for value in (1, 2, 42, 2**53 + 1, "2", b"2", b"\xff", b""):
+                for extra in ("v GLOB 'r-1*'", "id<>0", "v IS NULL", "length(v)>3", "k IN (1,2,NULL)"):
+                    for fields, order in (("id,k,v", "ORDER BY id DESC LIMIT 7 OFFSET 1"),
+                                          ("k,id", "ORDER BY k,id"), ("count(*)", "")):
+                        sql = f"SELECT {fields} FROM t {{}} WHERE {extra} AND k={literal(value)} {order}"
+                        expected = [typed(r) for r in db.execute(sql.format("NOT INDEXED"))]
+                        for hint in ("", "INDEXED BY ix", "NOT INDEXED"):
+                            result = subprocess.check_output([BINARY, path, sql.format(hint)], text=True, timeout=10)
+                            if [typed(json.loads(r)) for r in result.splitlines()] != expected:
+                                raise ValueError(f"residual mismatch on {size}-byte pages for {sql.format(hint)}")
+    print("Matched 360 conjunctions with automatic, forced index and forced scan plans.")
     print("Matched 900 ordered IN queries on 512, 4096 and 65536 byte pages.")
 
 
@@ -144,6 +179,7 @@ if __name__ == "__main__":
             print(f"{name:10} {matches:>9,} {scan[0]:>12,} {seek[0]:>12,} {scan[1]:>14,} {seek[1]:>14,}")
         print("Non-covering lookups (pages, records decoded)")
         lookups(path, roots)
+        residuals(path, roots)
         print("Same 20 rows starting at id 120001")
         skip = measure(path, offset, page, roots["events"], ordered=True)
         keyset = measure(path, after, page, roots["events"], ordered=True)

@@ -97,6 +97,38 @@ all ten tracks on album 1 cost four page visits instead of 58. A four-row
 page near the start of the same album costs four visits instead of two.
 The first few matches happen to sit on the first table leaf.
 
+## Filtering index hits
+
+```sql
+SELECT TrackId, Name FROM Track
+WHERE AlbumId = 1 AND Milliseconds >= 240000
+ORDER BY Milliseconds DESC, TrackId;
+```
+
+On Chinook the album index finds ten tracks. The duration test keeps four.
+The [three-client check](dialect.md#counting-long-songs) compares the same results
+with a forced table scan. Both index pages and both table pages count toward the four visits.
+
+For a top-level query on one rowid table, the planner can use the first eligible
+numeric or BINARY equality in an AND chain. It prefers a bounded rowid range
+when available. An explicit `INDEXED BY` can require a particular eligible index.
+An OR, a remaining NOT or a row-dependent CASE prevents this optimization.
+The engine checks the table key against the index before evaluating the other
+conditions. Even a count or a projection of just the rowid needs those table reads.
+
+On the 131,072-row events fixture, `RATTLESQL_BIN=bazel-bin/rattlesql make indexes`
+compared the checked CLI with SQLite 3.53.1. The counts exclude the schema.
+
+| Additional condition on category 42 | Scan visits | Index visits | Table visits after seek | Table records fetched |
+| --- | ---: | ---: | ---: | ---: |
+| Count payloads whose length differs from 80 | 2,987 | 4 | 132 | 124 |
+| Keep every third ID in descending order, skip seven, return five | 851 | 3 | 39 | 36 |
+
+The count is zero. All 124 payloads still need a length check. The second
+query uses an IN list of rowids. OFFSET skips seven qualifying rows, so the
+fifth result arrives at candidate 36. Another 360 queries compare all three
+plans with SQLite on 512, 4,096 and 65,536 byte pages.
+
 ## Looking up several keys
 
 ```sql
@@ -123,7 +155,8 @@ on a million rows take four visits when all 32 distinct IDs fall on two leaves.
 For a secondary index, order by its
 key with an optional rowid tie breaker in the same direction. A count or
 `INDEXED BY` can also use the index without ORDER BY. NOT IN, REAL list
-operands and compound conditions use a scan.
+operands and compound conditions cannot drive these repeated seeks.
+A separate [equality](#filtering-index-hits) can still narrow the scan.
 
 Run `make indexes` to compare the three-key lookups with SQLite and check
 900 ordered queries with integer, text, BLOB and NULL inputs. The [runner](../tools/indexes.py)
@@ -196,7 +229,8 @@ and header. The reader delivered no aggregate row.
 * A covering query projects the indexed key, rowid or its aliases, or asks for
   `count(*)`. With one integer, text or BLOB equality, other projections can use the
   [table lookup](#looking-up-columns-outside-the-index) above. An eligible
-  [IN list](#looking-up-several-keys) repeats that operation. Other predicates
+  [IN list](#looking-up-several-keys) repeats that operation. A required
+  equality can [narrow an AND chain](#filtering-index-hits). Other predicates
   with extra columns use a table scan. An unsupported `INDEXED BY` fails.
 * For ranges use `ORDER BY key, rowid` or both terms DESC. Reverse
   traversal reverses ties too. With `WHERE key = n`, ordering by the fixed

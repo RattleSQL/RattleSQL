@@ -225,6 +225,24 @@ fn fallback(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize,
     Ok(result)
 }
 
+pub fn blob_literal(t: &mut Tokens<'_>) -> Prepared<Option<Value>> {
+    let s = t.rest.trim_start();
+    if s.starts_with("x'") || s.starts_with("X'") {
+        t.next()?;
+        let raw = t.next()?;
+        let hex = &raw[1..raw.len()-1];
+        if !hex.is_ascii() || hex.len() % 2 != 0 { return Err(PrepareError::Sql("invalid BLOB literal")); }
+        let mut bytes = Vec::new();
+        for i in 0..hex.len()/2 {
+            let pair = &hex[2*i..2*i+2];
+            if !pair.as_bytes()[0].is_ascii_hexdigit() { return Err(PrepareError::Sql("invalid BLOB literal")); }
+            bytes.push(u8::from_str_radix(pair, 16).map_err(|_| "invalid BLOB literal")?);
+        }
+        return Ok(Some(Value::Blob(bytes)));
+    }
+    Ok(None)
+}
+
 // Restrict table fallbacks to literal values and placeholders. Parsing
 // these cannot trigger an operation from a skipped branch.
 pub fn fallback_literal(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize)
@@ -307,19 +325,7 @@ fn primary(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize,
     let s = t.rest.trim_start();
     if s.starts_with('?') { return operand(t, params, next); }
     if s.starts_with('\'') { return Ok(Value::Text(t.literal()?)); }
-    if s.starts_with("x'") || s.starts_with("X'") {
-        t.next()?;
-        let raw = t.next()?;
-        let hex = &raw[1..raw.len()-1];
-        if !hex.is_ascii() || hex.len() % 2 != 0 { return Err(PrepareError::Sql("invalid BLOB literal")); }
-        let mut bytes = Vec::new();
-        for i in 0..hex.len()/2 {
-            let pair = &hex[2*i..2*i+2];
-            if !pair.as_bytes()[0].is_ascii_hexdigit() { return Err(PrepareError::Sql("invalid BLOB literal")); }
-            bytes.push(u8::from_str_radix(pair, 16).map_err(|_| "invalid BLOB literal")?);
-        }
-        return Ok(Value::Blob(bytes));
-    }
+    if let Some(value) = blob_literal(t)? { return Ok(value); }
     if s.starts_with("0x") || s.starts_with("0X") {
         let raw = t.next()?;
         let bits = u64::from_str_radix(&raw[2..], 16).map_err(|_| "invalid hex integer")?;

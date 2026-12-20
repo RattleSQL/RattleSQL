@@ -171,6 +171,9 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   Cache the table path by parent slot. Count index and table visits separately while keeping one
   repeated-page guard per key. For secondary IN lists, reset the cursor and visited set between keys.
   Carry OFFSET, LIMIT and progress forward. Check each fetched record against its index key.
+  For compound WHERE, consume only a required equality in a plain AND chain. Keep the table layout.
+  Reject stale keys before testing residuals. Skip OFFSET after residuals, even for count and rowid
+  projections. Count every fetched record independently of matches. Check both cases in tools/indexes.py.
   For sorted distinct rowids, keep one cursor and one visited set across hits and misses. A missing
   indexed row is still corruption. Check both directions, adjacent gaps and aliased children in
   `make verify indexes bindings-test scale`. Never reuse a cursor across distinct table aliases.

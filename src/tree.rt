@@ -42,6 +42,7 @@ impl Bounds {
             let value = row.fields.get(key).ok_or("missing filter field")?;
             if !self.test.accepts(value)? {
                 if matches!(self.access, Access::Covering) { return Err("index key outside search interval"); }
+                if matches!(self.access, Access::Lookup(_)) { return Err("index key mismatch"); }
                 return Ok(false);
             }
         } else if !self.test.seekable() && !self.test.accepts(&Value::Integer(row.id))? {
@@ -81,6 +82,7 @@ pub struct Scan<'a, 'p> {
     skip: usize,
     path: Vec<TablePage>,
     table_visits: usize,
+    table_records: usize,
 }
 
 impl Scan<'_, '_> {
@@ -93,21 +95,19 @@ impl Scan<'_, '_> {
         if matches!(b.access, Access::KeyScan) && !matches!(&row.fields[..], [_, Value::Integer(_)]) {
             return Err("invalid covering entry");
         }
-        if let Access::Lookup(root) = b.access {
+        let row = if let Access::Lookup(root) = b.access {
             let [key, Value::Integer(id)] = &row.fields[..] else { return Err("invalid index entry"); };
             if !b.test.accepts(key)? { return Err("index key outside search interval"); }
             self.check_order(*id)?;
-            // The whole predicate is in the index. OFFSET needs no table read.
-            if self.skip != 0 { self.skip -= 1; return Ok(()); }
+            // Only skip before fetching if the index decides the whole predicate.
+            if b.program.is_empty() && self.skip != 0 { self.skip -= 1; return Ok(()); }
             let before = self.visited;
             let i = self.locate(root, *id)?.ok_or("missing indexed row")?;
             let row = self.read_here(i, *id)?;
             self.table_visits += self.visited - before;
-            if !b.accepts(&row)? { return Err("index key mismatch"); }
-            self.stopped = matches!(emit(row)?, Flow::Done);
-            self.matched += 1;
-            return Ok(());
-        }
+            self.table_records += 1;
+            row
+        } else { row };
         if !b.accepts(&row)? { return Ok(()); }
         // Skip only qualifying rows. The mutable counter belongs to this
         // execution, not the prepared plan. Never add two signed SQL limits.
@@ -482,7 +482,7 @@ fn single<'a, F: FnMut(Row) -> Check<Flow>>(
     db: &'a Snapshot, root: u32, bounds: &'a Bounds, progress: Option<Progress<'_>>, prior: usize, emit: &mut F,
 ) -> Check<(Stats, usize, bool)> {
     let mut s = Scan { db, progress, prior, seen: BTreeMap::new(), visited: 0, bounds, matched: 0, stopped: false,
-                       decoded: 0, previous: None, skip: bounds.offset, path: Vec::new(), table_visits: 0 };
+                       decoded: 0, previous: None, skip: bounds.offset, path: Vec::new(), table_visits: 0, table_records: 0 };
     if bounds.limit != 0 && bounds.low <= bounds.high {
         if !bounds.table() { crate::index::visit(&mut s, root, 0, emit)?; }
         else if let Some(items) = bounds.test.points().filter(|_| bounds.filter.is_none()) {
@@ -490,9 +490,9 @@ fn single<'a, F: FnMut(Row) -> Check<Flow>>(
         } else { visit(&mut s, root, 0, emit)?; }
     }
     let second = if let Access::Lookup(table) = bounds.access {
-        // Each emitted row required exactly one full table record.
-        s.decoded -= s.matched;
-        Some((table, s.table_visits, s.matched))
+        // A residual predicate or OFFSET can discard fetched records.
+        s.decoded -= s.table_records;
+        Some((table, s.table_visits, s.table_records))
     } else { None };
     Ok((Stats { root, pages_visited: s.visited - s.table_visits, records_decoded: s.decoded, second, extra: Vec::new(), matched: s.matched }, s.skip, s.stopped))
 }

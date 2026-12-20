@@ -261,6 +261,24 @@ def coverage(page, url):
         assert page.locator("#track-strip .included").count() == count
     press(page, "#moving", "ArrowLeft")
     assert page.inner_text("#track-after") == "NULL"
+    filters = json.loads((SITE / "filter.json").read_text())
+    visit(page, url + "coverage.html#filter", "#filter[open] #filter-sql mark")
+    for name, ids, count in (("filter", [10, 11, 12], 2), ("where", [1, 10, 12], 3)):
+        run = filters[name]
+        statement = run["sql"]
+        for value in run["params"]:
+            statement = statement.replace("?", str(value), 1)
+        assert page.locator("#filter-sql").text_content() == statement
+        clause = "FILTER (WHERE Milliseconds >= 240000)" if name == "filter" else "AND Milliseconds >= 240000"
+        assert page.inner_text("#filter-sql mark") == clause
+        cells = [v for i, ms, n in run["rows"] for v in [str(i), f"{ms//60000}:{ms//1000%60:02d}", str(n)]]
+        assert page.locator("#filter-rows :is(th,td)").all_text_contents() == cells
+        assert page.locator("#filter-rows :is(.inside,.next) th").all_text_contents() == list(map(str, ids))
+        assert page.locator("#filter-rows .skipped th").all_text_contents() == (["11"] if name == "filter" else [])
+        assert page.inner_text("#filter-rows .next td:last-child") == str(count)
+        assert f"count of {count}." in page.inner_text("#filter-note")
+        fits(page)
+        press(page, "#filter input:checked", "ArrowRight")
     albums = json.loads((SITE / "albums.json").read_text())
     visit(page, url + "coverage.html#albums", "#albums[open] #album-sql mark")
     for name, previous in (("all albums", 4), ("long albums", 1)):

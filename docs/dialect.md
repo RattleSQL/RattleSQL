@@ -129,6 +129,24 @@ The 17 invalid statements have a separate check. The SQLite error must match the
 expected syntax, frame specification or offset error for the named case.
 Review [changes](../site/frames.json) after `make dialect-frames-record`.
 
+### Counting long songs
+
+[Try](https://rattlesql.dev/coverage.html#filter) the last three songs at track 12.
+FILTER keeps tracks 10, 11 and 12 in the frame. Only 10 and 12 run at least four
+minutes. WHERE removes the shorter songs first, so the frame reaches back
+to track 1. All three songs now count.
+
+`make catalogue` checks [both queries](../site/filter.json) and four more examples
+through the checked CLI, Python and Node against SQLite 3.53.1. The two queries
+each visit two album index pages and two Track pages. Both decode ten index entries
+and ten table records. The first returns ten rows, the second four.
+
+The original **long songs** request uses the same WHERE clause and sorts by
+duration. The automatic plan and `INDEXED BY IFK_TrackAlbumId` each visit four
+data pages. `NOT INDEXED` visits 58 and decodes all 3,503 tracks. All three
+plans return the same four track IDs and titles in the same order. These
+[logical visits](indexes.md#filtering-index-hits) exclude the schema.
+
 ### Comparing albums
 
 [Try](https://rattlesql.dev/coverage.html#albums) the album filter. [One query](cli.md#comparing-albums-on-main) compares each album with its predecessor.
@@ -286,6 +304,7 @@ The [walkthrough](music.md) compares time and peak memory through Python and Typ
 | Count tracks in playlist 1 | 1 | 9 | 0 |
 | Find the first eight artists starting with A | 8 | 3 | 275 |
 | List the tracks on album 1 | 10 | 4 | 20 |
+| [Long songs](#counting-long-songs) on album 1 | 4 | 4 | 20 |
 | Count tracks and sum durations for the first ten albums | 10 | 58 | 3,503 |
 | Find the artist for album 1 | 1 | 4 | 2 |
 | List the first eight tracks in playlist 1 | 8 | 82 | 12,218 |

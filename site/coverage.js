@@ -37,7 +37,7 @@ function showRows(item, name, {columns, rows}) {
 
 function openRequest() {
   const item = document.getElementById(location.hash.slice(1));
-  if (item?.matches('#extra, #navigation, #frames, #credits, #neighbors, #albums, #ties, #limit, #tracks-never-sold, #self-titled, #catalogue details, #issues details, #airports details')) {
+  if (item?.matches('#extra, #navigation, #frames, #credits, #neighbors, #albums, #filter, #ties, #limit, #tracks-never-sold, #self-titled, #catalogue details, #issues details, #airports details')) {
     item.open = true;
     item.scrollIntoView();
   }
@@ -195,6 +195,48 @@ function showLimits(plans) {
   display();
 }
 
+function showClause(code, sql, params, keyword) {
+  let i = 0;
+  const query = sql.replaceAll('?', () => params[i++]);
+  const start = query.indexOf(keyword);
+  const end = query.indexOf('\n', start);
+  code.textContent = query.slice(0, start);
+  append(code, 'mark', query.slice(start, end));
+  code.append(query.slice(end));
+}
+
+function showFilter(runs) {
+  const body = document.getElementById('filter-rows');
+  const code = document.getElementById('filter-sql');
+  const note = document.getElementById('filter-note');
+  function display() {
+    const where = document.getElementById('use-where').checked;
+    const {sql, params, rows} = where ? runs.where : runs.filter;
+    const current = rows.findIndex(([id]) => id === 12);
+    const frame = rows.slice(current - 2, current + 1);
+    const [a, b, c] = frame.map(([id]) => id);
+    body.replaceChildren();
+    for (const track of rows) {
+      const [id, ms, count] = track;
+      const seconds = Math.floor(ms / 1000);
+      const row = append(body, 'tr');
+      append(row, 'th', id).scope = 'row';
+      append(row, 'td', Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0'));
+      append(row, 'td', String(count));
+      if (frame.includes(track)) {
+        row.className = id === 12 ? 'next' : 'inside';
+        if (ms < runs.filter.params[0]) row.classList.add('skipped');
+      }
+    }
+    note.textContent = `Tracks ${a}, ${b} and ${c} give a count of ${rows[current][2]}. ` + (where
+      ? 'WHERE removes the shorter songs first. Track 1 moves into the frame.'
+      : 'Track 11 takes a spot, but at 3:19 it falls short of the cutoff.');
+    showClause(code, sql, params, where ? 'AND' : 'FILTER');
+  }
+  document.querySelector('#filter fieldset').addEventListener('change', display);
+  display();
+}
+
 function showAlbums(runs) {
   const body = document.getElementById('album-rows');
   const code = document.getElementById('album-sql');
@@ -214,13 +256,7 @@ function showAlbums(runs) {
           : 'Every album has at least one song, so all eight stay in the result.');
       }
     }
-    let i = 0;
-    const query = sql.replaceAll('?', () => params[i++]);
-    const start = query.indexOf('HAVING');
-    const end = query.indexOf('\n', start);
-    code.textContent = query.slice(0, start);
-    append(code, 'mark', query.slice(start, end));
-    code.append(query.slice(end));
+    showClause(code, sql, params, 'HAVING');
   }
   document.querySelector('#albums fieldset').addEventListener('change', display);
   display();
@@ -332,13 +368,14 @@ function showSuites(target, score, {pin, suites}, windowFiles = false) {
 }
 
 async function report() {
-  const [requests, original, rows, apps, example, artists, limits, credits, extra, ties, navigation, frames, neighbors, around, albums] = await Promise.all(
+  const [requests, original, rows, apps, example, artists, limits, credits, extra, ties, navigation, frames, neighbors, around, albums, filters] = await Promise.all(
     [read('catalogue'), read('queries'), read('rows'), read('workloads'), read('unsold'), read('artists'), read('limits'), read('credits'),
-     read('extra'), read('ties'), read('navigation'), read('frames'), read('neighbors'), read('around'), read('albums')]);
+     read('extra'), read('ties'), read('navigation'), read('frames'), read('neighbors'), read('around'), read('albums'), read('filter')]);
   showPlans(example);
   showArtists(artists);
   showLimits(limits);
   showCredits(credits);
+  showFilter(filters);
   showAlbums(albums);
   showTies(ties);
   showNeighbors(neighbors, around);

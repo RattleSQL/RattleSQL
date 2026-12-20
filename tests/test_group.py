@@ -442,9 +442,11 @@ class GroupTests(DatabaseCase):
                             self.assertEqual(int(source["records_decoded"]), 0 if "777" in sql else 15)
         self.compare("SELECT sum(id),group_concat(v) FROM t INDEXED BY by_s WHERE s='3'",
                      "SELECT group_concat(s,id) FROM t INDEXED BY by_s WHERE s='3' GROUP BY s",
+                     "SELECT max(v) FROM t INDEXED BY by_k WHERE k=3 AND id>1",
+                     "SELECT max(v) FROM t INDEXED BY by_k WHERE k=3 AND id>800",
                      "SELECT count(*),k FROM t WHERE k>=98 GROUP BY k ORDER BY k")
         for suffix in ("INDEXED BY by_s WHERE k=3", "INDEXED BY by_k WHERE k>2",
-                       "INDEXED BY by_k WHERE k IN (1,2)", "INDEXED BY by_k WHERE k=3 AND id>1"):
+                       "INDEXED BY by_k WHERE k IN (1,2)", "INDEXED BY by_k WHERE k=3 OR id>1"):
             self.cli("SELECT max(v) FROM t " + suffix, error=True)
 
     def test_group_concat_limit(self):

@@ -27,7 +27,7 @@
   Order DISTINCT by the full output tuple. Adding a rowid to that tuple prevents duplicate removal.
   Keep the interleaved cases on unindexed tables. They intentionally compare exact SQLite tie
   order when output positions and hidden sort keys interact. Preserve the seeds and row order.
-  Recheck ties.json, neighbors.json, around.json and albums.json in `make catalogue`. Compare typed results
+  Recheck ties.json, neighbors.json, around.json, albums.json and filter.json in `make catalogue`. Compare typed results
   from the same query in each client. Keep the highlighted SQL and keyboard choices in webcheck.py.
   For `window_scale.py`, rotate frame widths and verify counts, sums, extrema, types and page visits
   outside the timer. Report timing variation. Keep timing out of pass or fail decisions.
@@ -65,6 +65,8 @@
   after `make catalogue` reports a new match. Keep SQL and parameters identical across all consumers.
   Bind CLI text with `text:` and compare the exact typed row sequence even when a result is empty.
   Review `work` counters from the checked CLI on the pinned file. Explain any change before recording it.
+  For long songs check the same four rows and both trees with automatic and forced plans. A skipped
+  track still costs a table read when duration determines whether it qualifies.
   Keep supplemental queries separate from the original 16. Check derived results, column comparisons,
   aggregate arithmetic, EXISTS and correlated IN on every run. Ordered lists need SQLite 3.44+.
   For the [left join](../site/artists.json), verify all artist IDs, titles and NULLs before recording the

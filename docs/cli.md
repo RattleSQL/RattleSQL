@@ -524,8 +524,8 @@ ORDER BY tracks DESC, characters LIMIT 4;
 
 A length group key can be a function call, its alias or its position.
 The reader computes each length once per input row for grouping. These keys
-use the regular sort budget. The length filter and computed group keys use
-table scans. A forced secondary index is unsupported on these paths.
+use the regular sort budget. A length condition alone requires a table scan.
+A separate indexed equality can narrow the input before checking the length.
 
 ### Grouping by a comparison
 
@@ -1045,7 +1045,8 @@ Use `IS NULL` or `IS NOT NULL` on any recognized column. An ordinary comparison
 with NULL never selects a row. The [covering index path](indexes.md) can also
 order by that column with an optional rowid tie breaker. Use `INDEXED BY`
 to require a particular eligible index. For a single integer, text or BLOB equality the
-reader can fetch other columns by rowid. In that case `--stats` reports
+reader can fetch other columns by rowid. Use `X'00FF'` to match a two-byte
+BLOB. Odd digit counts and non-hexadecimal digits are errors. For a lookup, `--stats` reports
 the index first and the table second, even on a miss.
 A table scan decodes the predicate field even when it is omitted from the
 output. Use `NOT INDEXED` after the table name to request a table scan for
@@ -1159,6 +1160,9 @@ then AND binds before OR. Nest parentheses up to 16 levels deep and use up to
 16 consecutive NOTs per term. NOT BETWEEN accepts two integer bounds.
 A compound scan can skip pages using rowid bounds in an AND chain. A remaining
 NOT, OR or a row-dependent CASE disables this shortcut.
+With no rowid bounds, a single-table SELECT can seek one indexed equality
+and check the remaining AND terms on the fetched rows. See
+[filtering index hits](indexes.md#filtering-index-hits) for limits and page counts.
 
 Only true rows pass WHERE. For example, `NOT (AlbumId = 1)` skips tracks
 with a NULL AlbumId because the comparison and its negation are both unknown.

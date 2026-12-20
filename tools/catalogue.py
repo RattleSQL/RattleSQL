@@ -522,7 +522,7 @@ FILTERS = [
      [240000, 1], (10, 4, 20)),
     ("where", "SELECT TrackId, Milliseconds,\n  count(*) OVER w AS long_tracks\n"
      "FROM Track WHERE AlbumId = ?\n  AND Milliseconds >= ?\nWINDOW w AS (ORDER BY TrackId\n"
-     "  ROWS 2 PRECEDING)\nORDER BY TrackId", [1, 240000], (4, 58, 3503)),
+     "  ROWS 2 PRECEDING)\nORDER BY TrackId", [1, 240000], (4, 4, 20)),
     ("recent duration", "SELECT TrackId,sum(Milliseconds) FILTER (WHERE Milliseconds>=?) OVER w AS long_ms,"
      "avg(Milliseconds) FILTER (WHERE Milliseconds<?) OVER w AS short_ms FROM Track WHERE AlbumId=? "
      "WINDOW w AS (ORDER BY TrackId ROWS ? PRECEDING) ORDER BY TrackId", [240000, 240000, 8, 2], (14, 4, 28)),
@@ -771,6 +771,12 @@ def run(app, env):
                 detail = f" · {actual['pages']} pages · {actual['decoded']} decoded"
                 if request.get("work") != actual:
                     changes[name] = actual
+                if name == "long songs":
+                    for hint, pages, decoded in (("NOT INDEXED", 58, 3503), ("INDEXED BY IFK_TrackAlbumId", 4, 20)):
+                        query = sql.replace("FROM Track WHERE", f"FROM Track {hint} WHERE")
+                        check, cost = measure(app, env, node, db, path, image, query, params)
+                        if check != answer or cost != {"rows": 4, "pages": pages, "decoded": decoded}:
+                            raise ValueError(f"long songs changed for {hint}: {check}, {cost}")
             print(f"{'match' if ok else 'refused':8} {name}{detail}", flush=True)
         for name, sql, params in EXISTENCE:
             answer, actual = measure(app, env, node, db, path, image, sql, params)

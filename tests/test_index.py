@@ -167,6 +167,61 @@ class NumericFilterTests(DatabaseCase):
         self.compare("SELECT a, rowid FROM t14 NOT INDEXED WHERE a=1")
         self.compare("SELECT count(*) FROM t14 WHERE a=1")
 
+    def test_blob_literal_key(self):
+        self.create("CREATE TABLE t(k,v); CREATE INDEX by_k ON t(k); "
+                    "INSERT INTO t VALUES (x'00FF',1),(x'',0),('2',1),(x'32',NULL),(NULL,2)")
+        for hint in ("", "INDEXED BY by_k", "NOT INDEXED"):
+            for cond in ("k=X'00ff'", "k=x'' AND v=0", "k=x'32' AND v IS NULL"):
+                self.compare(f"SELECT rowid FROM t {hint} WHERE {cond} ORDER BY rowid")
+        for bad in ("x'00F'", "X'gg'", "x'雪'", "x'00'')'", "x'01", "x '00'"):
+            self.cli(f"SELECT rowid FROM t WHERE k={bad}", error=True)
+
+    def test_indexed_conjunction(self):
+        setup = ROOT / "third_party/turso/indexed-by-multiple-rows.sql"
+        self.create(setup.read_text(), 512)
+        for query in (
+            "SELECT rowid FROM t14 INDEXED BY i14 WHERE a=1 AND b=20",
+            "SELECT count(*) FROM t14 INDEXED BY i14 WHERE b>10 AND a=1",
+            "SELECT a,count(*) FROM t14 INDEXED BY i14 WHERE b=10 AND a=1 GROUP BY a",
+            "SELECT a FROM t14 INDEXED BY i14 WHERE a=1 AND a=2",
+        ):
+            with self.subTest(sql=query):
+                self.compare(query)
+
+    def test_lookup_residual_and_pagination(self):
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY, k INTEGER, s TEXT, v REAL);"
+                    "CREATE INDEX by_k ON t(k); CREATE INDEX by_s ON t(s)", 512,
+                    [(i, i % 3, None if i % 7 == 0 else "song" + str(i % 9), i % 5 - 1.5)
+                     for i in range(-900, 901)])
+        for hint in ("", "INDEXED BY by_k", "NOT INDEXED"):
+            for projection, tail in (
+                ("id", "k=1 AND s IS NULL ORDER BY id DESC LIMIT 8 OFFSET 3"),
+                ("*", "v>1 AND k=1 AND s GLOB 'song?' ORDER BY k,id DESC LIMIT 9 OFFSET 6"),
+                ("count(*)", "k=1 AND s IS NOT NULL"),
+                ("k,count(*)", "v>=0 AND k=2 GROUP BY k"),
+                ("count(*)", "v>2 AND k=1 AND k<2"),
+                ("id,k", "k=1 AND k=2 ORDER BY id"),
+                ("s,id", "k=2 AND v<1 ORDER BY s,id LIMIT 8 OFFSET 3"),
+                ("id", "k=2 AND s IS NOT NULL ORDER BY id LIMIT 2 OFFSET 900"),
+                ("id", "k=2 AND v IN (1.5,2.5,NULL) ORDER BY id ASC"),
+            ):
+                with self.subTest(hint=hint, query=tail):
+                    self.compare(f"SELECT {projection} FROM t {hint} WHERE {tail}")
+        for query in (
+            "SELECT id FROM t INDEXED BY by_s WHERE k=1 AND s='song1' ORDER BY id DESC",
+            "SELECT id FROM t WHERE k=1 AND id>600 ORDER BY id",
+            "SELECT id FROM t WHERE k=1 OR v>1 ORDER BY id",
+            "SELECT id FROM t WHERE NOT (k=1 AND v>1) ORDER BY id",
+            "SELECT id FROM t WHERE CASE WHEN k=1 THEN 0 ELSE 1 END=1 ORDER BY id",
+            "SELECT id,count(*) FILTER (WHERE s IS NULL) OVER (ORDER BY id ROWS 1 PRECEDING) "
+            "FROM t WHERE v<1 AND k=1 ORDER BY id DESC LIMIT 7 OFFSET 3",
+        ):
+            with self.subTest(sql=query):
+                self.compare(query)
+        for expr in ("k=1 OR v>1", "NOT (k=1 AND v>1)", "CASE WHEN k=1 THEN 0 ELSE 1 END=1",
+                     "k IN (1,2) AND v<0", "k>1 AND v<0"):
+            self.cli(f"SELECT id FROM t INDEXED BY by_k WHERE {expr}", error=True)
+
     def test_duplicate_separator_keys_and_direction(self):
         ids = [-(2**63), *range(-4500, 4500), 2**63-1]
         self.create('CREATE TABLE t(id INTEGER PRIMARY KEY, category INTEGER, label TEXT);'
@@ -217,6 +272,7 @@ class NumericFilterTests(DatabaseCase):
             self.file.write_bytes(data)
             self.assertIn(message, self.cli("SELECT v FROM t INDEXED BY ix WHERE k=42", error=True))
             self.assertIn(message, self.cli("SELECT max(v) FROM t WHERE k=42", error=True))
+            self.assertIn(message, self.cli("SELECT count(*) FROM t WHERE k=42 AND v IS NULL", error=True))
 
     def test_lookup_rejects_table_cycle(self):
         self.create("CREATE TABLE t(k,v); CREATE INDEX ix ON t(k)", 512, [(7, str(i)) for i in range(500)])

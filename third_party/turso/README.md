@@ -86,6 +86,11 @@ The upstream revision is [e716c4d73a63](https://github.com/tursodatabase/turso/t
   [in-index-seek.sqltest](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/in-index-seek.sqltest#L754-L780).
   [The test](../../tests/test_join.py) runs its original SELECT and adds NULLs and empty groups.
   RattleSQL sorts (parent, member) pairs once instead of translating Turso's VM instructions.
+* Turso's [constraint selection](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/translate/optimizer/constraints.rs#L1219-L1227)
+  considers equalities first. RattleSQL uses one required equality, checks the rest of the AND
+  chain on table rows and counts fetched records separately from matches. The full cost model
+  depends on Turso's schema, expression and join planner. [Tests](../../tests/test_index.py)
+  reuse the duplicate-key setup below to distinguish a rejected row from a stale index.
 * [indexed-by-multiple-rows.sql](indexed-by-multiple-rows.sql) takes the duplicate-key setup from
   [indexed_by.sqltest](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/indexed_by.sqltest).
   [Our regression](../../tests/test_index.py) runs the original `SELECT *` and a covering projection.

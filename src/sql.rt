@@ -468,6 +468,7 @@ fn integer(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) -> Prepare
 fn comparison_value(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) -> Prepared<Value> {
     if t.eat("null") { Ok(Value::Null) }
     else if t.rest.trim_start().starts_with('\'') { Ok(Value::Text(t.literal()?)) }
+    else if let Some(value) = scalar::blob_literal(t)? { Ok(value) }
     else if let Some(x) = scalar::real_bound(t)? { Ok(Value::Real(x)) }
     else { operand(t, params, next) }
 }
@@ -1036,6 +1037,34 @@ fn plan_filter(bounds: &mut Bounds, table: &Table) -> Check<bool> {
         }
     }
     Ok(false)
+}
+
+// Only a required equality fixes a single contiguous run of rowids.
+// Keep the postfix stack shape intact. The table lookup verifies the
+// consumed term before the remaining predicates see the fetched row.
+fn conjunct_index(bounds: &mut Bounds, schema: &[Row], name: &str, table: &Table,
+                  hint: &Option<Indexed>) -> Option<u32> {
+    if matches!(hint, Some(Indexed::NotIndexed)) || bounds.program.len() < 3 { return None; }
+    // Prefer an existing rowid interval over an uncosted secondary seek.
+    if hint.is_none() && (bounds.low != i64::MIN || bounds.high != i64::MAX) { return None; }
+    for step in &bounds.program {
+        if matches!(step, Step::Or | Step::Not | Step::When { .. } | Step::InGroup { .. }) { return None; }
+    }
+    for step in &mut bounds.program {
+        let Step::Compare(Some(slot), test) = step else { continue; };
+        match test {
+            Test::Span(a, b) if a.order(*b) == 0 => {}
+            Test::Bytes(_) => {}
+            _ => continue,
+        }
+        if let Some(index) = candidate(schema, name, &table.cols[*slot].name, hint) {
+            bounds.filter = Some(*slot);
+            bounds.test = std::mem::replace(test, Test::Unknown);
+            *step = Step::Truth(Some(true));
+            return Some(index);
+        }
+    }
+    None
 }
 
 // SQLite and Turso default to NULL first for ascending keys and last
@@ -2648,6 +2677,7 @@ fn aggregate_column(kind: &Kind, col: &crate::schema::Column) -> Prepared<()> {
 fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, distinct: bool,
                params: &[Cell<'_>], mut next: usize, derived: Option<&mut Vec<Domain>>,
                input: Input, right: Option<(Input, (bool, bool))>) -> Prepared<Plan> {
+    let nested = derived.is_some();
     let Input { mut root, name, left, mut table, result } = input;
     let mut column_names = Vec::new();
     let booleans = !projected.iter().any(|(item, _, _, _)| match &item.label {
@@ -2962,6 +2992,15 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
     if bounds.limit == 0 {
         if let Some(subquery) = &mut membership { subquery.bounds.limit = 0; }
     }
+    // Additional conditions need the table layout, even if the projection
+    // alone would fit the index. Keep single-tree subquery inputs unchanged.
+    let narrowed = if !nested && !result && join.is_none() && membership.is_none() && table.leading.is_none() {
+        conjunct_index(&mut bounds, schema, &name, &table, &hint)
+    } else { None };
+    if let Some(index) = narrowed {
+        bounds.access = Access::Lookup(root);
+        root = index;
+    }
     // One fixed key preserves rowid order within the leaf range.
     // A window and an aggregate can both use it before buffering.
     let buffered_index = if (grouped || window.is_some()) && computed.is_empty() && join.is_none()
@@ -3031,7 +3070,7 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
         return Ok(Plan { constants: None, transforms, membership, calculations, root, bounds, slots, real, column_names, join, sort: None, groups });
     }
 
-    if join.is_some() || window.is_some() || (distinct && table.leading.is_none()) {
+    if narrowed.is_some() || join.is_some() || window.is_some() || (distinct && table.leading.is_none()) {
         if let Some(shared) = &window {
             if let Some((_, index)) = buffered_index {
                 bounds.access = Access::Lookup(root);
@@ -3041,7 +3080,16 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
             real.push(false); // rowid
             for _ in &shared.functions { real.push(false); }
         }
-        let sort = buffered_order(&mut bounds, &table, keys, false, distinct, window)?;
+        let mut streams = false;
+        if narrowed.is_some() && window.is_none() && !distinct {
+            // Ordering by the fixed key alone keeps forward rowid order.
+            streams = order == Some(cols.len());
+            if order == bounds.filter && (keys.len() == 1 || (keys.len() == 2 && keys[1].0 == cols.len())) {
+                bounds.desc = keys.len() == 2 && keys[1].1.desc;
+                streams = true;
+            }
+        }
+        let sort = buffered_order(&mut bounds, &table, keys, streams, distinct, window)?;
         select_fields(&mut bounds, &slots, cols.len(), &sort);
         if let Some(j) = &join { select_join(&mut bounds.selected, j); }
         return Ok(Plan { constants: None, transforms, membership, calculations, root, bounds, slots, real, column_names, join, sort, groups: None });

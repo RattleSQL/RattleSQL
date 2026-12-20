@@ -883,6 +883,15 @@ def parameter_cases(path):
             ("SELECT id,count(*) FILTER (WHERE json_extract(doc,?) IS NOT NULL) OVER () "
              "FROM documents WHERE id>? ORDER BY id", ["$.a", 0]),
         ])
+        cases.extend([
+            ("SELECT id,raw FROM sample INDEXED BY bytes WHERE raw=? AND n<>? ORDER BY id DESC", ["a\0b", 3]),
+            ("SELECT count(*) FROM sample INDEXED BY blobs WHERE n>=? AND b=?", [3, b"a\0b"]),
+            ("SELECT id FROM sample INDEXED BY blobs WHERE b=? AND s IS NOT NULL", [b""]),
+            ("SELECT id,n FROM sample WHERE s=? AND n>? ORDER BY id LIMIT ? OFFSET ?", ["a\0b", 2, 1, 1]),
+            ("SELECT count(*) FROM sample WHERE b=X'00ff' AND n>=?", [0]),
+            ("SELECT id,raw FROM sample INDEXED BY bytes WHERE raw=? AND n IS NOT NULL ORDER BY id",
+             [b"\0\xff"*3000]),
+        ])
         results = []
         for sql, params in cases:
             cursor = db.execute(sql, params)
@@ -922,6 +931,9 @@ DATA_ERRORS = [
 
 
 REJECTED = [
+    ("SELECT id FROM sample INDEXED BY blobs WHERE b=? OR n>?", [b"", 0]),
+    ("SELECT id FROM sample INDEXED BY bytes WHERE raw=? AND n>?", [None, 0]),
+    ("SELECT id FROM sample INDEXED BY words WHERE raw=? AND n>?", ["7", 0]),
     ("SELECT rank() FILTER (WHERE n>?) OVER (ORDER BY id) FROM sample", [1]),
     ("SELECT lead(id) FILTER (WHERE n>?) OVER () FROM sample", [1]),
     ("SELECT count(*) FILTER (WHERE n>?) OVER (ORDER BY id ROWS ? PRECEDING) FROM sample", [1]),
