@@ -116,6 +116,19 @@ WRAPPED = [
 ]
 
 
+NESTED = [
+    ("first B titles", "WITH sample AS (SELECT TrackId,Name FROM Track ORDER BY TrackId LIMIT ?), "
+     "titles AS (SELECT TrackId,upper(Name) AS title FROM sample WHERE Name LIKE ?) "
+     "SELECT TrackId,title FROM titles LIMIT ?", [100, "B%", 4], (4, 2, 31)),
+    ("alphabetical B titles", "WITH sample AS (SELECT TrackId,Name FROM Track ORDER BY TrackId LIMIT ?), "
+     "titles AS (SELECT TrackId,upper(Name) AS title FROM sample WHERE Name LIKE ?) "
+     "SELECT TrackId,title FROM titles ORDER BY title,TrackId LIMIT ?", [100, "B%", 4], (4, 3, 100)),
+    ("common sizes", "WITH albums AS (SELECT AlbumId,count(*) AS tracks FROM Track GROUP BY AlbumId), "
+     "sizes AS (SELECT tracks,count(*) AS albums FROM albums GROUP BY tracks) "
+     "SELECT tracks,albums FROM sizes WHERE albums>=? ORDER BY albums DESC,tracks", [25], (5, 58, 3503)),
+]
+
+
 JOIN_RESULTS = [
     ("most tracks", "SELECT a.Title,q.tracks FROM Album a JOIN (SELECT AlbumId,count(*) AS tracks FROM Track "
      "GROUP BY AlbumId ORDER BY tracks DESC,AlbumId LIMIT ?) q USING(AlbumId) "
@@ -319,7 +332,8 @@ def run(app, env):
             raise ValueError("review the self-titled albums in site/artists.json")
         for group, queries in (("columns", COLUMN_FILTERS), ("derived", DERIVED),
                                ("arithmetic", AGGREGATES), ("aliases", ALIASES), ("length", LENGTHS),
-                               ("wrapped", WRAPPED), ("comparisons", COMPARISONS), ("join results", JOIN_RESULTS)):
+                               ("wrapped", WRAPPED), ("comparisons", COMPARISONS),
+                               ("join results", JOIN_RESULTS), ("nested", NESTED)):
             for name, sql, params, expected in queries:
                 answer, cost = measure(app, env, node, db, path, image, sql, params)
                 if not answer or (cost["rows"], cost["pages"], cost["decoded"]) != expected:

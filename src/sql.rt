@@ -492,6 +492,7 @@ fn predicate(t: &mut Tokens<'_>, table: &Table, visible: &Scope, params: &[Cell<
 
 // What comparisons are valid without SQLite affinity conversions? Capture
 // this for derived outputs before a covering plan changes physical slots.
+#[derive(Clone, Copy)]
 pub struct Domain {
     // Preserve the original comparison affinity even though the actual
     // values of a derived source have already been projected.
@@ -504,7 +505,7 @@ pub struct Domain {
 }
 
 impl Domain {
-    fn expression(bytes: bool) -> Self {
+    pub fn expression(bytes: bool) -> Self {
         Self { integer: false, real: false, text: false, numeric: true, bytes, binary: true }
     }
 }
@@ -1455,10 +1456,10 @@ pub struct Input {
 // There is no physical rowid, DDL, secondary index or pager for this input.
 pub fn group_result(t: Tokens<'_>, items: Vec<(Item, Option<Calculation>)>, distinct: bool,
                     source: Option<String>, names: &[String], domains: &[Domain],
-                    params: &[Cell<'_>], next: usize) -> Prepared<Plan> {
+                    params: &[Cell<'_>], next: usize, output: Option<&mut Vec<Domain>>) -> Prepared<Plan> {
     let left = match source { Some(alias) => alias, None => String::new() };
     let input = result_input(0, left, names, domains)?;
-    let plan = result_select(t, items, distinct, params, next, input, None)?;
+    let plan = result_select(t, items, distinct, params, next, input, None, output)?;
     if plan.groups.is_none() { return Err(PrepareError::Sql("expected grouped subquery")); }
     Ok(plan)
 }
@@ -1477,10 +1478,10 @@ pub fn result_input(root: u32, left: String, names: &[String], domains: &[Domain
 
 pub fn result_select(t: Tokens<'_>, items: Vec<(Item, Option<Calculation>)>, distinct: bool,
                      params: &[Cell<'_>], next: usize, input: Input,
-                     right: Option<(Input, (bool, bool))>) -> Prepared<Plan> {
+                     right: Option<(Input, (bool, bool))>, output: Option<&mut Vec<Domain>>) -> Prepared<Plan> {
     let mut projected = Vec::new();
     for (item, calc) in items { projected.push((item, None, calc, None)); }
-    bind_select(&[], t, projected, distinct, params, next, None, input, right)
+    bind_select(&[], t, projected, distinct, params, next, output, input, right)
 }
 
 fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, distinct: bool,

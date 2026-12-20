@@ -282,8 +282,8 @@ WITH recent AS (SELECT TrackId, Name FROM Track ORDER BY TrackId DESC LIMIT 5)
 SELECT upper(recent.Name) AS label FROM recent;
 ```
 
-Read one subquery in FROM or use one nonrecursive common table expression
-(CTE). The outer SELECT can apply the column functions above, rename columns with AS, expand
+Nest up to two subqueries in FROM or chain two nonrecursive common table
+expressions (CTEs). Each outer SELECT can apply the column functions above, rename columns with AS, expand
 `*` or count the returned rows with `count(*)` or `count(1)`. It accepts one
 WHERE test on an inner result column followed by an optional LIMIT and OFFSET.
 Bind parameters in the order written. An outer projection can use DISTINCT
@@ -334,7 +334,25 @@ aggregate functions and HAVING. Each grouping uses a separate bounded
 buffer. The outer group sees only the named fields in the inner result.
 A hidden rowid is unavailable unless the inner query selects it explicitly.
 
-Use up to 64 fields on each side and distinct names for inner results.
+Chain two CTEs to filter and rename the first 100 tracks, then take four
+of the resulting titles.
+
+```sql
+WITH sample AS (
+  SELECT TrackId, Name FROM Track ORDER BY TrackId LIMIT 100
+), titles AS (
+  SELECT TrackId, upper(Name) AS title FROM sample WHERE Name LIKE 'B%'
+)
+SELECT TrackId, title FROM titles LIMIT 4;
+```
+
+The last SELECT sees only TrackId and title. It can stop the scan on the
+fourth match. Add `ORDER BY title, TrackId` before LIMIT to request the
+first four alphabetically. [Compare](dialect.md#two-ctes) the page counts.
+
+Use up to 64 fields per result and distinct names for inner results.
+Parameters in an unused independent CTE still need values. The reader
+checks the definition during preparation and skips its scan.
 The inner query preserves the spelling of a column reference. For example,
 `SELECT rowid FROM Track` exposes `rowid` to the outer query even though
 TrackId aliases that key. CTEs that hide an existing table are unsupported.

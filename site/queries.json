@@ -329,6 +329,8 @@
         "subquery-select-star-cte": 114,
         "subquery-select-table-star": 124,
         "subquery-select-table-star-cte": 133,
+        "nested-subquery": 143,
+        "nested-subquery-cte": 155,
         "subquery-orderby-limit": 169,
         "subquery-orderby-limit-cte": 184,
         "table-join-subquery": 199,
@@ -355,6 +357,7 @@
         "subquery-join-using-with-both-limits-cte": 490,
         "subquery-containing-join": 506,
         "subquery-containing-join-cte": 519,
+        "subquery-ignore-unused-cte": 533,
         "subquery-count-distinct-age": 543,
         "subquery-count-distinct": 551,
         "subquery-count-all": 562

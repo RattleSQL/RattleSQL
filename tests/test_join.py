@@ -415,6 +415,42 @@ class JoinTests(DatabaseCase):
                     "WITH q AS (SELECT id FROM b) SELECT * FROM q x JOIN q y USING(id)"):
             self.cli(sql, error=True)
 
+    def test_nested_results(self):
+        self.compare("SELECT * FROM (SELECT * FROM (SELECT * FROM a))",
+                     "WITH q AS (SELECT id FROM a), s AS (SELECT * FROM q) SELECT * FROM s",
+                     "WITH unused AS (SELECT sum(id) FROM a WHERE id>0), s AS (SELECT name FROM b WHERE id=1) SELECT * FROM s",
+                     "WITH q AS (SELECT * FROM a), unused AS (SELECT name FROM b) SELECT * FROM q ORDER BY id",
+                     "SELECT count(*) FROM (SELECT count(*) AS n FROM (SELECT name FROM b WHERE id<0))",
+                     "SELECT count(*) FROM (SELECT name FROM (SELECT name FROM b) LIMIT 0)",
+                     "SELECT up FROM (SELECT upper(q.s) AS up FROM (SELECT concat(name,'!') AS s FROM b) q) "
+                     "WHERE up LIKE 'M%' ORDER BY up",
+                     "SELECT k,n FROM (SELECT k,count(*) AS n FROM (SELECT id,k FROM b) GROUP BY k) "
+                     "WHERE n>1 ORDER BY n,k",
+                     "SELECT n,count(*) FROM (SELECT k,count(*) AS n FROM (SELECT k FROM b) GROUP BY k) "
+                     "GROUP BY n ORDER BY n",
+                     "SELECT * FROM (SELECT k,count(*) AS n FROM (SELECT k FROM b) "
+                     "GROUP BY k ORDER BY n DESC,k LIMIT 2 OFFSET 1) ORDER BY n,k",
+                     "SELECT v FROM (SELECT num AS v FROM (SELECT num FROM a)) ORDER BY v")
+        for inner in ("SELECT name,k,id FROM b ORDER BY id LIMIT 6 OFFSET 1",
+                      "SELECT name,k,id FROM b WHERE k<0", "SELECT name,k,id FROM b WHERE k>99"):
+            for middle in ("SELECT name AS v FROM {} WHERE id>1 LIMIT 3 OFFSET 1",
+                           "SELECT DISTINCT k AS v FROM {} ORDER BY v DESC LIMIT 3",
+                           "SELECT upper(name) AS v FROM {} ORDER BY id DESC LIMIT 2",
+                           "SELECT count(*) AS v FROM {}", "SELECT k AS v FROM {} LIMIT 0"):
+                for final in ("SELECT v FROM {} LIMIT 1", "SELECT * FROM {} WHERE v IS NOT NULL ORDER BY v",
+                              "SELECT count(1) FROM {}", "SELECT count(*) FROM {} GROUP BY v ORDER BY v"):
+                    nested = middle.format(f"({inner}) q")
+                    self.compare(final.format(f"({nested}) s"),
+                                 f"WITH q AS ({inner}), s AS ({middle.format('q')}) " + final.format("s"))
+        for sql in ("WITH q AS (SELECT * FROM a), Q AS (SELECT * FROM b) SELECT * FROM Q",
+                    "WITH q AS (SELECT * FROM a), b AS (SELECT * FROM q) SELECT * FROM b",
+                    "WITH q AS (SELECT * FROM a), s AS (SELECT * FROM s) SELECT * FROM s",
+                    "WITH q AS (SELECT * FROM a), s AS (SELECT * FROM q) SELECT q.id FROM s",
+                    "SELECT * FROM (SELECT id,id FROM (SELECT * FROM b))",
+                    "SELECT name FROM (SELECT k FROM (SELECT * FROM b))",
+                    "SELECT rowid FROM (SELECT * FROM (SELECT * FROM a))"):
+            self.cli(sql, error=True)
+
     def test_outer_grouping(self):
         self.compare("SELECT flag,count(1) AS n FROM (SELECT name='one' AS flag FROM b) "
                      "GROUP BY flag ORDER BY count(1),flag",
@@ -524,12 +560,12 @@ class JoinTests(DatabaseCase):
                     "SELECT rowid FROM (SELECT * FROM a)",
                     "SELECT * FROM (SELECT id, ID FROM a)",
                     "SELECT count(*), id FROM (SELECT id FROM a)",
-                    "SELECT * FROM (SELECT * FROM (SELECT * FROM a))",
+                    "SELECT * FROM (SELECT * FROM (SELECT * FROM (SELECT * FROM a)))",
                     "WITH q AS (SELECT id FROM a) SELECT * FROM b",
                     "WITH q AS (SELECT id FROM a) SELECT q.id FROM q AS t",
                     "WITH a AS (SELECT id FROM a) SELECT * FROM a",
                     "WITH q AS (SELECT id FROM q) SELECT * FROM q",
-                    "WITH q AS (SELECT id FROM a), s AS (SELECT * FROM q) SELECT * FROM s"):
+                    "WITH q AS (SELECT id FROM a), s AS (SELECT * FROM q), t AS (SELECT * FROM s) SELECT * FROM t"):
             self.cli(sql, error=True)
 
     def test_repeated_keys(self):

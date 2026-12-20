@@ -72,6 +72,13 @@ class Progress(unittest.TestCase):
             page = []
             self.assertTrue(visit(source, sql, page.append, on_progress=events.append, every=1))
             self.assertEqual((page, events), ([(3,), (4,)], expected))
+            nested = ("WITH x AS (SELECT id FROM samples ORDER BY id LIMIT 100), "
+                      "y AS (SELECT id AS k FROM x WHERE id>=2) SELECT k FROM y LIMIT 2 OFFSET 1")
+            events.clear()
+            page.clear()
+            self.assertTrue(visit(source, nested, page.append, on_progress=events.append, every=1))
+            self.assertEqual((page, events), ([(3,), (4,)], expected))
+            self.assertFalse(visit(source, nested, lambda row: False))
             self.assertFalse(visit(source, sql, lambda row: False))
             def fail(row):
                 if row == (4,):

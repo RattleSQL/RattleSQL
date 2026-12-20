@@ -23,7 +23,9 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   Bind outer references only to those outputs. Count emitted rows, never scan hits. Compare an inner
   COUNT on an empty table with an inner SELECT that returns no rows. Preserve logical comparison
   rules before remapping slots. Count only tokenized placeholders in the inner SELECT. Combine
-  nested windows only when no outer filter, count, sort or DISTINCT changes the result.
+  nested windows only when no outer filter, count, grouping, sort or DISTINCT changes the result.
+  A grouped LIMIT counts groups, never source rows. Pass only visible fields and their comparison
+  rules to the next layer. Keep the streaming stop test and the grouped OFFSET case in `test_join.py`.
   Copy borrowed cells only after charging the outer buffer. Sort inner outputs as delivered, with REAL
   affinity already applied. Keep hidden ordering fields outside metadata, DISTINCT and ordinal lookup.
   Compare a streaming scan and a sorted window over the same 100 tracks in `make catalogue`.

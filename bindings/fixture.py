@@ -129,6 +129,26 @@ def parameter_cases(path):
                       ("WITH q AS (SELECT s=? AS flag,count(*) AS n FROM sample GROUP BY flag) "
                        "SELECT flag,n FROM q WHERE n>=? ORDER BY n,flag", ["7",1]),
                       ("SELECT count(*) FROM sample GROUP BY raw=? ORDER BY raw=?", ["a\0b"]*2),
+                      ("SELECT name FROM (SELECT upper(s) AS name FROM (SELECT concat(label,'?') AS s,id "
+                       "FROM names WHERE id>? ORDER BY id LIMIT ?) q WHERE id>=? LIMIT ?) z LIMIT ? OFFSET ?",
+                       [1, 7, 3, 4, 2, 1]),
+                      ("WITH q AS (SELECT id,raw FROM sample WHERE id>?), s AS (SELECT raw AS v FROM q "
+                       "WHERE id<? ORDER BY id LIMIT ?) SELECT v FROM s WHERE v=? LIMIT ?", [1, 9, 7, b"a\0b", 2]),
+                      ("WITH unused AS (SELECT raw FROM sample WHERE raw=?), q AS (SELECT label FROM names WHERE id=?) "
+                       "SELECT label FROM q LIMIT ?", [b"", 3, 1]),
+                      ("WITH q AS (SELECT label FROM names WHERE id=?), unused AS (SELECT id FROM sample LIMIT ?) "
+                       "SELECT label FROM q WHERE label=?", [3, 3, "a\0b"]),
+                      ("SELECT count(*) FROM (SELECT count(*) AS n FROM (SELECT id FROM names WHERE id>?) q) "
+                       "WHERE n=?", [200, 0]),
+                      ("SELECT * FROM (SELECT DISTINCT raw AS v FROM (SELECT raw FROM sample WHERE id>=?) "
+                       "ORDER BY v LIMIT ?) WHERE v IS NOT NULL ORDER BY v DESC LIMIT ?", [0, 12, 6]),
+                      ("WITH q AS (SELECT raw FROM sample WHERE id>=?), s AS (SELECT raw,count(*) AS n FROM q "
+                       "GROUP BY raw ORDER BY n DESC,raw LIMIT ? OFFSET ?) SELECT * FROM s WHERE n>=?", [0, 4, 1, 1]),
+                      ("SELECT value FROM (SELECT v AS value FROM (SELECT ? AS v))", [None]),
+                      ("WITH q AS (SELECT ? AS value), s AS (SELECT length(value) AS n FROM q) "
+                       "SELECT n FROM s WHERE n>=?", [b"\0\xff\0", 2]),
+                      ("WITH x AS (SELECT raw FROM sample WHERE id=?), y AS (SELECT raw FROM x LIMIT ?) "
+                       "SELECT * FROM y WHERE raw=?", [5, 1, b"a\0b"]),
                       ("SELECT n.label,q.raw FROM names n JOIN (SELECT id,raw FROM sample WHERE id>? "
                        "ORDER BY id LIMIT ?) q USING(id) WHERE n.id<? ORDER BY n.id", [0, 8, 7]),
                       ("SELECT q.raw,n.label FROM (SELECT id,raw FROM sample WHERE raw=?) q "
@@ -326,6 +346,11 @@ DATA_ERRORS = [
 
 
 REJECTED = [
+    ("SELECT id FROM (SELECT id FROM (SELECT id FROM names WHERE id>?) LIMIT ?) LIMIT ?", [3, 2]),
+    ("SELECT id FROM (SELECT label FROM (SELECT id,label FROM names LIMIT ?))", [2]),
+    ("SELECT * FROM (SELECT insensitive AS label FROM (SELECT * FROM sample LIMIT ?)) ORDER BY label", [2]),
+    ("WITH x AS (SELECT id FROM names LIMIT ?), y AS (SELECT id FROM x) SELECT x.id FROM y", [2]),
+    ("WITH x AS (SELECT id FROM names LIMIT ?), y AS (SELECT * FROM y) SELECT * FROM y", [2]),
     ("SELECT * FROM names JOIN (SELECT id FROM sample WHERE id=?) q ON names.id=q.rowid", [1]),
     ("SELECT * FROM names JOIN (SELECT id FROM sample WHERE id=?) q USING(id)", []),
     ("SELECT * FROM (SELECT id FROM sample LIMIT ?) q JOIN names USING(id)", ["3"]),

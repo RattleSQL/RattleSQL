@@ -65,7 +65,7 @@ pub struct Database {
 pub struct Statement<'db> {
     db: &'db Database,
     plan: sql::Plan,
-    outer: Option<derived::Outer>,
+    layers: Vec<derived::Outer>,
     inputs: Option<derived::Inputs>,
 }
 
@@ -127,10 +127,10 @@ impl Database {
 
     pub fn prepare_detailed(&self, query: &str, params: &[Cell<'_>]) -> Result<Statement<'_>, PrepareError> {
         if let Some((plan, inputs)) = derived::joined(&self.schema, query, params)? {
-            return Ok(Statement { db: self, plan, outer: None, inputs: Some(inputs) });
+            return Ok(Statement { db: self, plan, layers: Vec::new(), inputs: Some(inputs) });
         }
-        let (plan, outer) = derived::prepare(&self.schema, query, params)?;
-        Ok(Statement { db: self, plan, outer, inputs: None })
+        let (plan, layers) = derived::prepare(&self.schema, query, params)?;
+        Ok(Statement { db: self, plan, layers, inputs: None })
     }
 }
 
@@ -170,10 +170,7 @@ fn emit_groups<F: FnMut(&[Cell<'_>]) -> Check<tree::Flow>>(
 
 impl Statement<'_> {
     pub fn column_names(&self) -> &[String] {
-        if let Some(outer) = &self.outer {
-            if let Some(plan) = &outer.grouped { return &plan.column_names; }
-            return &outer.names;
-        }
+        if let Some(outer) = self.layers.last() { return outer.columns(); }
         &self.plan.column_names
     }
 
@@ -187,60 +184,9 @@ impl Statement<'_> {
         &'a self, progress: Option<Progress<'a>>, mut emit: F,
     ) -> Check<Stats> {
         let run = Execution { db: &self.db.db, plan: &self.plan, inputs: self.inputs.as_ref(), prior: 0 };
-        let Some(outer) = &self.outer else {
-            return run.execute_inner(progress, |row| { emit(row)?; Ok(tree::Flow::More) });
-        };
-        if outer.take == 0 {
-            if let Some(p) = &progress {
-                if p.every == 0 { return Err("expected a positive progress interval"); }
-            }
-            return Ok(Stats { root: self.plan.root, pages_visited: 0, records_decoded: 0, second: None, matched: 0 });
-        }
-        // The outer ordering window can be narrower than the inner
-        // window. Do not stop at its LIMIT until all candidates are in.
-        let mut buffer = sort::Buffer::new();
-        let mut skip = outer.skip;
-        let mut rows = 0usize;
-        let mut stats = run.execute_inner(progress, |row| {
-            if let Some((slot, test)) = &outer.filter {
-                if !test.accepts_cell(row.get(*slot).ok_or("missing subquery output")?)? { return Ok(tree::Flow::More); }
-            }
-            if let Some(plan) = &outer.grouped {
-                buffer.push_cells(&derived::Outer::group_input(plan, row)?)?;
-                return Ok(tree::Flow::More);
-            }
-            if outer.buffered() {
-                buffer.push_cells(&outer.project(row, &mut Vec::new())?)?;
-                return Ok(tree::Flow::More);
-            }
-            if skip != 0 { skip -= 1; return Ok(tree::Flow::More); }
-            if !outer.count { emit(&outer.project(row, &mut Vec::new())?)?; }
-            rows = rows.checked_add(1).ok_or("subquery count overflow")?;
-            Ok(if rows == outer.take { tree::Flow::Done } else { tree::Flow::More })
-        })?;
-        if let Some(plan) = &outer.grouped {
-            stats.matched = emit_groups(plan, &buffer, |row| { emit(row)?; Ok(tree::Flow::More) })?;
-            return Ok(stats);
-        }
-        if outer.buffered() {
-            let positions = outer.positions(&buffer);
-            for i in outer.skip..positions.len() {
-                if rows == outer.take { break; }
-                let mut cells = Vec::new();
-                for value in &buffer.rows[positions[i]].fields[..outer.names.len()] { cells.push(value.cell()); }
-                emit(&cells)?;
-                rows += 1;
-            }
-        }
-        // Count emitted rows, including the single row of an inner COUNT on
-        // empty input. Scan statistics can count a different set of records.
-        stats.matched = rows;
-        if outer.count {
-            if rows > i64::MAX as usize { return Err("subquery count overflow"); }
-            emit(&[Cell::Integer(rows as i64)])?;
-            stats.matched = 1;
-        }
-        Ok(stats)
+        let mut send = |row: &[Cell<'_>]| { emit(row)?; Ok(tree::Flow::More) };
+        if self.layers.is_empty() { return run.execute_inner(progress, send); }
+        run.execute_layers(&self.layers, progress, &mut send)
     }
 }
 
@@ -254,6 +200,67 @@ struct Execution<'a> {
 }
 
 impl Execution<'_> {
+    // The planner caps the chain at two. A streaming LIMIT can stop
+    // its producer even through a layer that filters or renames fields.
+    fn execute_layers(&self, layers: &[derived::Outer], progress: Option<Progress<'_>>,
+                      emit: &mut dyn FnMut(&[Cell<'_>]) -> Check<tree::Flow>) -> Check<Stats> {
+        let Some((outer, inner)) = layers.split_last() else {
+            return self.execute_inner(progress, emit);
+        };
+        if outer.take == 0 {
+            if let Some(p) = &progress {
+                if p.every == 0 { return Err("expected a positive progress interval"); }
+            }
+            return Ok(Stats { root: self.plan.root, pages_visited: 0, records_decoded: 0, second: None, matched: 0 });
+        }
+        // The outer ordering window can be narrower than the inner
+        // window. Do not stop at its LIMIT until all candidates are in.
+        let mut buffer = sort::Buffer::new();
+        let mut skip = outer.skip;
+        let mut rows = 0usize;
+        let mut stats = self.execute_layers(inner, progress, &mut |row| {
+            if let Some((slot, test)) = &outer.filter {
+                if !test.accepts_cell(row.get(*slot).ok_or("missing subquery output")?)? { return Ok(tree::Flow::More); }
+            }
+            if let Some(plan) = &outer.grouped {
+                buffer.push_cells(&derived::Outer::group_input(plan, row)?)?;
+                return Ok(tree::Flow::More);
+            }
+            if outer.buffered() {
+                buffer.push_cells(&outer.project(row, &mut Vec::new())?)?;
+                return Ok(tree::Flow::More);
+            }
+            if skip != 0 { skip -= 1; return Ok(tree::Flow::More); }
+            let flow = if outer.count { tree::Flow::More } else { emit(&outer.project(row, &mut Vec::new())?)? };
+            rows = rows.checked_add(1).ok_or("subquery count overflow")?;
+            Ok(if rows == outer.take { tree::Flow::Done } else { flow })
+        })?;
+        if let Some(plan) = &outer.grouped {
+            stats.matched = emit_groups(plan, &buffer, emit)?;
+            return Ok(stats);
+        }
+        if outer.buffered() {
+            let positions = outer.positions(&buffer);
+            for i in outer.skip..positions.len() {
+                if rows == outer.take { break; }
+                let mut cells = Vec::new();
+                for value in &buffer.rows[positions[i]].fields[..outer.names.len()] { cells.push(value.cell()); }
+                let flow = emit(&cells)?;
+                rows += 1;
+                if matches!(flow, tree::Flow::Done) { break; }
+            }
+        }
+        // Count emitted rows, including the single row of an inner COUNT on
+        // empty input. Scan statistics can count a different set of records.
+        stats.matched = rows;
+        if outer.count {
+            if rows > i64::MAX as usize { return Err("subquery count overflow"); }
+            emit(&[Cell::Integer(rows as i64)])?;
+            stats.matched = 1;
+        }
+        Ok(stats)
+    }
+
     fn rows<F: FnMut(Row) -> Check<tree::Flow>>(&self, progress: Option<Progress<'_>>, emit: F) -> Check<Stats> {
         let plan = self.plan;
         if let Some(subquery) = &plan.membership {
