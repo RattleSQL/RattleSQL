@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>RattleSQL — Rebuilding SQLite in Rattle</title>
-  <meta name="description" content="Query SQLite files with a read-only engine written in Rattle. Try two decoder bugs and trace how a query reads a file.">
+  <meta name="description" content="Query SQLite files with a read-only engine written in Rattle. Kill a writer mid-transfer and see SQLite recover the missing credits.">
   <meta name="theme-color" content="#000621">
   <link rel="canonical" href="https://rattlesql.dev/">
   <meta property="og:url" content="https://rattlesql.dev/">
@@ -34,7 +34,7 @@
         <h1>Rebuilding SQLite<br>in Rattle<span>.</span></h1>
         <p>We’re building an embedded database that can read, write and recover SQLite files, with storage guarantees proved in <a href="https://github.com/anthropics/rattle">Rattle</a>. Today’s release is read-only. It runs a subset of <code>SELECT</code> directly on SQLite files.</p>
         <div class="actions">
-          <a class="button" href="#proof">Break the decoder</a>
+          <a class="button" href="#crash">Kill the writer</a>
           <a href="https://github.com/RattleSQL/RattleSQL/releases/tag/v0.1.0">Linux v0.1.0 <span aria-hidden="true">↗</span></a>
         </div>
       </div>
@@ -78,40 +78,44 @@ make demo</code></pre>
       </div>
     </section>
 
-    <section id="proof" class="wrap lab" aria-labelledby="lab-title">
-      <p class="label">SQLite varints</p>
-      <h2 id="lab-title">Break the decoder<span>.</span></h2>
-      <p class="lead">SQLite packs a rowid into one to nine bytes. Here are two decoder bugs caught by the Rattle checker.</p>
-      <div class="lab-modes" aria-label="Choose a counterexample" role="group">
-        <button type="button" data-case="bit" aria-pressed="true">Drop a bit</button>
-        <button type="button" data-case="cursor" aria-pressed="false">Misplace the cursor</button>
-      </div>
-      <div class="bench">
+    <section id="crash" class="wrap lab" aria-labelledby="crash-title">
+      <p class="label">Crash recovery · Prototype</p>
+      <h2 id="crash-title">Kill the writer<span>.</span></h2>
+      <p class="lead">Titan sends 40 credits to Europa. They start with 70 and 30. Stop the transfer halfway and see what SQLite finds when it reopens the file.</p>
+      <div class="bench transfer">
         <div class="story">
-          <h3 id="case-title">A false match</h3>
-          <p id="explain">This file contains one row. Titan’s ID is −1, so a query for −129 should return nothing.</p>
-          <pre id="workload">SELECT id, name FROM moons
-WHERE id = -129</pre>
-          <button type="button" id="fault">Mask byte nine <span aria-hidden="true">→</span></button>
-          <noscript>The replay needs JavaScript. The linked walkthrough includes both results.</noscript>
+          <div class="lab-top">
+            <label for="cut">Stop after this step</label>
+            <span id="step-number">08 / 12</span>
+          </div>
+          <h3 id="cut-name">Debit Titan</h3>
+          <input type="range" id="cut" min="0" max="11" step="1" value="7" disabled aria-describedby="cut-name">
+          <div class="presets" role="group" aria-label="Jump to a step">
+            <button type="button" data-cut="debit">Debit</button>
+            <button type="button" data-cut="credit">Credit</button>
+            <button type="button" data-cut="synced">Sync</button>
+            <button type="button" data-cut="commit">Commit</button>
+          </div>
+          <p id="cut-note">Titan’s page has changed. Europa’s page still holds the old balance.</p>
+          <button id="kill" type="button" disabled>Kill &amp; reopen →</button>
         </div>
-        <div class="instrument">
-          <div class="lab-top"><span id="byte-label">Signed rowid</span><span id="status">Checked reader</span></div>
-          <div class="digits" aria-label="Input bytes" id="digits"></div>
-          <div class="detail" id="detail"></div>
-          <div class="answer" aria-live="polite" aria-atomic="true">
-            <div class="lab-top"><span id="result-label">Query result</span><span id="key"></span></div>
-            <output id="result">No rows</output>
-            <p id="reason">The ninth byte contributes all eight bits. The key stays −1.</p>
+        <div class="instrument" aria-live="polite" aria-atomic="true">
+          <div class="lab-top"><span id="file-view">File alone</span><span id="journal">Hot journal</span></div>
+          <div class="credits"><output id="total">60</output> credits</div>
+          <div class="meter" aria-hidden="true"><span></span><span></span></div>
+          <div class="accounts"><span>Titan <strong id="titan">30</strong></span><span>Europa <strong id="europa">30</strong></span></div>
+          <div class="answer">
+            <h3 id="outcome">40 credits missing</h3>
+            <p id="recovery">A copy without the journal passes SQLite’s integrity check. The balances still add up to just 60.</p>
           </div>
         </div>
       </div>
       <div class="lab-bottom">
-        <p>This is a browser replay. Run <code>make counterexample</code> to check the proof and try both faulty builds.</p>
-        <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/varint.md">Proof <span aria-hidden="true">↗</span></a>
+        <p>This replays 12 real process kills. Run <code>make crash-demo</code> to repeat them locally.</p>
+        <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/transactions.md">Experiment <span aria-hidden="true">↗</span></a>
       </div>
     </section>
-    <script src="lab.js" defer></script>
+    <script src="crash.js" defer></script>
     <section class="paper" id="reads" aria-labelledby="reads-title">
       <div class="spread wrap">
         <div>
@@ -147,6 +151,40 @@ WHERE id = -129</pre>
       </div>
     </section>
     <script src="reads.js" defer></script>
+    <section id="proof" class="wrap lab" aria-labelledby="lab-title">
+      <p class="label">SQLite varints</p>
+      <h2 id="lab-title">Break the decoder<span>.</span></h2>
+      <p class="lead">SQLite packs a rowid into one to nine bytes. Here are two decoder bugs caught by the Rattle checker.</p>
+      <div class="lab-modes" aria-label="Choose a counterexample" role="group">
+        <button type="button" data-case="bit" aria-pressed="true">Drop a bit</button>
+        <button type="button" data-case="cursor" aria-pressed="false">Misplace the cursor</button>
+      </div>
+      <div class="bench">
+        <div class="story">
+          <h3 id="case-title">A false match</h3>
+          <p id="explain">This file contains one row. Titan’s ID is −1, so a query for −129 should return nothing.</p>
+          <pre id="workload">SELECT id, name FROM moons
+WHERE id = -129</pre>
+          <button type="button" id="fault">Mask byte nine <span aria-hidden="true">→</span></button>
+          <noscript>The replay needs JavaScript. The linked walkthrough includes both results.</noscript>
+        </div>
+        <div class="instrument">
+          <div class="lab-top"><span id="byte-label">Signed rowid</span><span id="status">Checked reader</span></div>
+          <div class="digits" aria-label="Input bytes" id="digits"></div>
+          <div class="detail" id="detail"></div>
+          <div class="answer" aria-live="polite" aria-atomic="true">
+            <div class="lab-top"><span id="result-label">Query result</span><span id="key"></span></div>
+            <output id="result">No rows</output>
+            <p id="reason">The ninth byte contributes all eight bits. The key stays −1.</p>
+          </div>
+        </div>
+      </div>
+      <div class="lab-bottom">
+        <p>This is a browser replay. Run <code>make counterexample</code> to check the proof and try both faulty builds.</p>
+        <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/varint.md">Proof <span aria-hidden="true">↗</span></a>
+      </div>
+    </section>
+    <script src="lab.js" defer></script>
   </main>
   <footer class="wrap">
     <span>RattleSQL is an independent project.</span>

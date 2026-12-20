@@ -34,6 +34,16 @@ $ rattlesql observatory.db 'SELECT * FROM moons WHERE id = 128'
 [Try](https://rattlesql.dev/#demo) the raw scan in your browser. Why is Titan’s ID
 `null` in the stored record?
 
+## Kill the writer
+
+An experimental writer moves 40 credits from Titan to Europa. Kill it
+after the debit and the database alone shows 60 credits. It even passes
+`integrity_check`. Reopen it with the rollback journal and SQLite restores
+all 100.
+
+[Try](https://rattlesql.dev/#crash) the replay or run [`make crash-demo`](docs/transactions.md)
+to kill a real process at 12 points. The experiment uses temporary files.
+
 ## A one-bit error
 
 SQLite can use nine bytes to store a rowid. If a decoder drops the high

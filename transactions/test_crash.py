@@ -1,5 +1,7 @@
 """The process boundary matters. SQLite and the Rattle writer must have distinct locks."""
 from contextlib import closing
+from dataclasses import asdict
+import json
 from pathlib import Path
 import sqlite3
 import subprocess
@@ -18,9 +20,12 @@ class CrashTests(unittest.TestCase):
         self.journal = self.folder / "transfer.db-journal"
 
     def test_each_kill(self):
+        results = []
         for cut in crash.CUTS:
             with self.subTest(cut=cut):
-                crash.run(cut)
+                results.append(asdict(crash.run(cut)))
+        replay = json.loads(Path("site/transfer.json").read_text())
+        self.assertEqual(json.loads(json.dumps(results)), replay)
 
     def test_successful_return(self):
         with crash.child(self.folder) as p:

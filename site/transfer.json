@@ -1,0 +1,146 @@
+[
+  {
+    "cut": "ready",
+    "journal": "none",
+    "raw": [
+      70,
+      30
+    ],
+    "reopened": [
+      70,
+      30
+    ]
+  },
+  {
+    "cut": "locked",
+    "journal": "none",
+    "raw": [
+      70,
+      30
+    ],
+    "reopened": [
+      70,
+      30
+    ]
+  },
+  {
+    "cut": "draft",
+    "journal": "draft",
+    "raw": [
+      70,
+      30
+    ],
+    "reopened": [
+      70,
+      30
+    ]
+  },
+  {
+    "cut": "records",
+    "journal": "draft",
+    "raw": [
+      70,
+      30
+    ],
+    "reopened": [
+      70,
+      30
+    ]
+  },
+  {
+    "cut": "published",
+    "journal": "hot",
+    "raw": [
+      70,
+      30
+    ],
+    "reopened": [
+      70,
+      30
+    ]
+  },
+  {
+    "cut": "armed",
+    "journal": "hot",
+    "raw": [
+      70,
+      30
+    ],
+    "reopened": [
+      70,
+      30
+    ]
+  },
+  {
+    "cut": "header",
+    "journal": "hot",
+    "raw": [
+      70,
+      30
+    ],
+    "reopened": [
+      70,
+      30
+    ]
+  },
+  {
+    "cut": "debit",
+    "journal": "hot",
+    "raw": [
+      30,
+      30
+    ],
+    "reopened": [
+      70,
+      30
+    ]
+  },
+  {
+    "cut": "credit",
+    "journal": "hot",
+    "raw": [
+      30,
+      70
+    ],
+    "reopened": [
+      70,
+      30
+    ]
+  },
+  {
+    "cut": "synced",
+    "journal": "hot",
+    "raw": [
+      30,
+      70
+    ],
+    "reopened": [
+      70,
+      30
+    ]
+  },
+  {
+    "cut": "commit",
+    "journal": "none",
+    "raw": [
+      30,
+      70
+    ],
+    "reopened": [
+      30,
+      70
+    ]
+  },
+  {
+    "cut": "durable",
+    "journal": "none",
+    "raw": [
+      30,
+      70
+    ],
+    "reopened": [
+      30,
+      70
+    ]
+  }
+]

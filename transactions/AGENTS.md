@@ -9,5 +9,7 @@ owns every journal and database write. [The harness](crash.py) owns observation 
   Check complete row pairs as well as integrity. A half transfer still passes integrity_check.
 - A new operation needs a checkpoint, an expected state and a regression on each side of the commit point.
   Keep the command output, public examples and the recovery contract in sync.
+- Regenerate [the website replay](../site/transfer.json) using `python3 transactions/crash.py --json` only
+  after reviewing changes against SQLite. Keep the step labels and explanations in site/crash.js aligned.
 - Run `make crash-test` for fast iteration and `make crash-verify` for both checked binaries. Only AnTT belongs
   in proofs/. Review negative evidence as carefully as the success path when adding new claims.
