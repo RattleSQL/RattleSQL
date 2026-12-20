@@ -56,7 +56,7 @@ impl Key {
     }
 }
 
-fn storage(cell: &Cell<'_>) -> &'static str {
+pub fn storage(cell: &Cell<'_>) -> &'static str {
     match cell {
         Cell::Null => "null",
         Cell::Integer(_) => "integer",

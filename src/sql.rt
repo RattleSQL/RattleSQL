@@ -543,11 +543,23 @@ pub fn key_call(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) -> Pr
     let start = t.rest.trim_start();
     let json = crate::json::start(t);
     let pattern = if json.is_none() { pattern_call(t, params, next)? } else { None };
-    if json.is_none() && pattern.is_none() { return Ok(None); }
-    if t.eat("null") { return Err(PrepareError::Sql("expected an input column")); }
-    let field = reference(t, false)?;
+    let arrow = json.is_none() && pattern.is_none();
+    let field = if arrow {
+        if !start.contains("->") { return Ok(None); }
+        let mut probe = Tokens { rest: t.rest };
+        let Ok(field) = reference(&mut probe, false) else { return Ok(None); };
+        if !crate::json::has_arrow(&probe) { return Ok(None); }
+        if t.eat("null") { return Err(PrepareError::Sql("expected a JSON column")); }
+        t.rest = probe.rest;
+        field
+    } else {
+        if t.eat("null") { return Err(PrepareError::Sql("expected an input column")); }
+        reference(t, false)?
+    };
     if field.column.is_none() { return Err(PrepareError::Sql("expected an input column")); }
-    let op = if let Some(op) = json {
+    let op = if arrow {
+        Key::Json(crate::json::arrows(t, params, next, false)?)
+    } else if let Some(op) = json {
         Key::Json(crate::json::finish(t, op, params, next)?)
     } else {
         t.expect(")")?;
@@ -561,7 +573,15 @@ pub fn key_call(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) -> Pr
 
 fn json_column(t: &mut Tokens<'_>, table: &Table, visible: &Scope, params: &[Cell<'_>],
                next: &mut usize) -> Prepared<Option<(usize, crate::json::Call)>> {
-    let Some(op) = crate::json::start(t) else { return Ok(None); };
+    let Some(op) = crate::json::start(t) else {
+        if !t.rest.contains("->") { return Ok(None); }
+        let mut probe = Tokens { rest: t.rest };
+        let Ok(key) = key_slot(&mut probe, table, visible, KeyUse::Input) else { return Ok(None); };
+        if !crate::json::has_arrow(&probe) { return Ok(None); }
+        if !domain(table, key).bytes { return Err(PrepareError::Sql("expected a BINARY byte column")); }
+        t.rest = probe.rest;
+        return Ok(Some((key, crate::json::arrows(t, params, next, visible.booleans && unshadowed(table))?)));
+    };
     if scalar::starts(t, visible.booleans && unshadowed(table)) {
         return Err(PrepareError::Sql("expected a JSON input column"));
     }

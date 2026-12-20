@@ -457,6 +457,21 @@ FROM (SELECT json_group_array(Name ORDER BY TrackId) AS titles
 Chinook returns “For Those About To Rock (We Salute You)” and “Spellbound”.
 [Four examples](dialect.md#json-track-lists) include a nested title lookup.
 
+Use `->` for a JSON fragment and `->>` for an SQL value.
+
+```sql
+SELECT '{"items":[true,null]}' -> 'items' -> 0,
+       '{"items":[true,null]}' -> 'items' ->> 0;
+```
+
+The result is `["true",1]`. A JSON null gives the text `'null'` with `->`
+and SQL NULL with `->>`. A missing field gives SQL NULL with either.
+Pass an integer for an array index or a string for an object label.
+For example, `doc -> 1` reads the second element and `doc -> '1'` reads
+a field named 1. Short labels accept ASCII letters, digits, spaces,
+dots, hyphens and underscores. Use up to eight arrows with `->>` last.
+Use `typeof` on a constant expression to inspect its result type.
+
 Use `$`, dot names with ASCII letters,
 digits or underscores, and nonnegative array positions, as in `$.tracks[0]`.
 The first duplicate name wins. Bind a text path with `?` or write a string literal.

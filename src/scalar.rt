@@ -11,7 +11,7 @@ pub fn starts(t: &Tokens<'_>, booleans: bool) -> bool {
         if c.is_ascii_digit() || b"('?.+-~".contains(c) { return true; }
     }
     if crate::json::start(&mut probe).is_some() { return true; }
-    if probe.eat("coalesce") || probe.eat("ifnull") || probe.eat("cast")
+    if probe.eat("typeof") || probe.eat("coalesce") || probe.eat("ifnull") || probe.eat("cast")
         || probe.eat("glob") || probe.eat("like") { return probe.eat("("); }
     s.starts_with("x'") || s.starts_with("X'") || probe.eat("null") || probe.eat("case")
         || (booleans && (probe.eat("true") || probe.eat("false")))
@@ -244,6 +244,13 @@ fn primary(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize,
         t.expect(")")?;
         return Ok(result);
     }
+    if t.eat("typeof") {
+        t.expect("(")?;
+        let x = evaluate(t, params, next, booleans, depth+1, active)?;
+        t.expect(")")?;
+        if !active { return Ok(Value::Null); }
+        return Ok(Value::Text(crate::function::storage(&x.cell()).to_string()));
+    }
     if let Some(op) = crate::json::start(t) {
         let value = evaluate(t, params, next, booleans, depth+1, active)?;
         let call = crate::json::finish(t, op, params, next)?;
@@ -337,6 +344,14 @@ fn primary(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize,
 fn parse(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize, booleans: bool,
          depth: usize, minimum: usize, active: bool) -> Prepared<Value> {
     let mut x = primary(t, params, next, booleans, depth, active)?;
+    // Arrows bind more tightly than multiplication, after unary signs.
+    if crate::json::has_arrow(t) {
+        let call = crate::json::arrows(t, params, next, booleans)?;
+        if active {
+            let mut room = crate::sort::BYTES;
+            x = call.run(&x.cell(), &mut room)?;
+        }
+    }
     loop {
         let saved = t.rest;
         let Ok(op) = t.next() else { break; };

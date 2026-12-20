@@ -60,6 +60,8 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   Unquote only the selected scalar. Preserve escapes, duplicate keys and number spelling in a container.
   Charge bytes before appending. A group key can own text, including in a subquery. Fill the scratch vector
   before borrowing its results. Exercise malformed tails and the shared output budget in tests/test_json.py.
+  Join consecutive -> paths only while the intermediate results retain JSON spelling. Stop at ->>.
+  An integer arrow operand indexes an array. A digit string names a field. Check both through the drivers.
   Compare the function and every compiled path step before sharing a group key. For outer calls, bind paths
   before FROM subqueries and after CTE definitions. Test both orders and [the edit matrix](../tests/test_json.py).
 - Parse skipped CASE and COALESCE branches for syntax and parameter positions. Skip their computations.

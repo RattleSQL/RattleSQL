@@ -161,6 +161,44 @@ class JsonTests(DatabaseCase):
                     "SELECT json_extract(doc,'$.a'),count(*) FROM t GROUP BY json_extract(doc,'$.b')"):
             self.cli(sql, error=True)
 
+    def test_arrows(self):
+        values = [None, True, False, -2**63, 2**63-1, 2**53+1, 4, -0.0, 2.0, -1.375, "", "2", "null", "a\0b",
+                  'a\n"\\🪐', [1, 2], {"ok": False}]
+        docs = [json.dumps({"a": [{"key": v}], "1": "digit", "a.b": v}, indent=2) for v in values]
+        docs.extend([None, "{}", "null", '[3,"b"]', r'{"a":[{"key":"\u0000x"}]}', '{"a":null,"a":[1]}'])
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY, doc TEXT)", 512, list(enumerate(docs)))
+        for op in ("->", "->>"):
+            for path in ("$.a[0].key", "$", "a", "1", 1, "a.b", "missing"):
+                self.compare(f"SELECT id,doc {op} ? FROM t ORDER BY id", [path])
+            self.compare(f"SELECT id,doc->'a'->0{op}'key' FROM t ORDER BY id")
+            self.compare(f"SELECT id,doc -> ? -> ? {op} ? FROM t ORDER BY id", ["a", 0, "key"])
+            self.compare(f"SELECT count(*) FROM t WHERE doc->'a'->0{op}'key' IS NULL")
+            self.compare(f"SELECT doc->'a'->0{op}'key' AS k,count(*) FROM t GROUP BY k ORDER BY k")
+        self.compare("SELECT id FROM t WHERE doc->'a'->0->>'key'>=2.0 ORDER BY id")
+        self.compare("SELECT id FROM t WHERE doc->'a'->0->'key'='null' ORDER BY id")
+        self.compare("SELECT x.id,y.doc->'a'->0->>'key' FROM t x LEFT JOIN t y "
+                     "ON x.id=y.id AND y.doc->'a'->0->>'key'=? ORDER BY x.id", ["null"])
+        self.compare("SELECT d -> ? ->> ? FROM (SELECT doc AS d FROM t WHERE id=?)", ["a", 0, 5])
+        self.compare("WITH q AS (SELECT doc FROM t WHERE id>=?) SELECT doc -> ? ->> ? FROM q ORDER BY doc LIMIT ?",
+                     [3, "a", 0, 4])
+
+    def test_arrow_precedence_and_types(self):
+        self.create("CREATE TABLE t(doc TEXT)", rows=[('{"a":1}',)])
+        self.compare("SELECT 2 + '[3,4]' ->> 1 * 2, 2 * '[3,4]' ->> 0, 8 / ('[1,4]' ->> 1)")
+        self.compare("SELECT '[1,2]' -> true, '[1,2]' ->> false, 'null' -> '$', 'null' ->> '$'")
+        self.compare("SELECT '[1,2]' -> NULL, 'null' -> '$' -> '$', '[1]' -> 1 -> '$'")
+        self.compare("SELECT typeof(1),typeof(''),typeof(x'00'),typeof(1.25),typeof(NULL)")
+        self.compare("SELECT CASE WHEN 0 THEN 'bad' ->> 'x' ELSE ? ->> ? END", ['{"x":42}', "x"])
+        for value in (None, False, True, 9007199254740993, 2.25, "title", "null", ["a"], {"b": 1}):
+            doc = json.dumps([value])
+            self.compare("SELECT ?->0,typeof(?->0),?->>0,typeof(?->>0)", [doc]*4)
+        self.compare("SELECT '[1]'" + " -> '$'"*7 + " ->> 0")
+        for term in ("'[1]' -> 0.5", "'[1]' -> -1", "'[1]' -> '$[-1]'", "'[]' -> ''",
+                     "'{}' ->> 'a' -> 'b'", "'bad' -> NULL", "'[1]' - > 0", "'{}'" + " -> '$'"*9):
+            self.cli("SELECT " + term, error=True)
+        self.cli("SELECT doc -> 'a',count(*) FROM t GROUP BY doc ->> 'a'", error=True)
+        self.cli("SELECT doc -> ? FROM t", "-1", error=True)
+
     def test_extract_shared_budget(self):
         # Unicode escapes consume six input bytes apiece but only one output byte.
         self.create("CREATE TABLE t(doc TEXT)", 65536, [('"' + r'\u0061' * 180000 + '"',)])

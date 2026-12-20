@@ -304,6 +304,18 @@ STORED_PATTERNS = [
 ]
 
 
+JSON_ARROWS = [
+    ("album opener", "SELECT j -> 0 -> 'title',j -> 0 ->> 'title' FROM "
+     "(SELECT json_group_array(json_object('title',Name) ORDER BY TrackId) AS j FROM Track WHERE AlbumId=?)",
+     [1], (1, 4, 20)),
+    ("by ID", "SELECT j ->> ?,j ->> ? FROM "
+     "(SELECT json_group_object(CAST(TrackId AS TEXT),Name) AS j FROM Track WHERE AlbumId=?)",
+     ["1", "14", 1], (1, 4, 20)),
+    ("last and missing", "WITH q AS (SELECT json_group_array(TrackId ORDER BY TrackId) AS j FROM Track "
+     "WHERE AlbumId=?) SELECT j ->> ?,j ->> ? FROM q", [1, 9, 10], (1, 2, 10)),
+]
+
+
 JSON_FIELDS = [
     ("title by key", "SELECT json_extract(j,?),json_extract(j,?) FROM "
      "(SELECT json_group_object(CAST(TrackId AS TEXT),Name) AS j FROM Track WHERE AlbumId=?)",
@@ -556,7 +568,7 @@ def run(app, env):
                 first = f"first {answer['rows'][0]}" if answer["rows"] else "empty result"
                 print(f"{group} · {name} · {cost} · {first}", flush=True)
         if sqlite3.sqlite_version_info >= (3, 44):
-            for name, sql, params, expected in JSON_TRACKS + JSON_FIELDS:
+            for name, sql, params, expected in JSON_TRACKS + JSON_FIELDS + JSON_ARROWS:
                 answer, cost = measure(app, env, node, db, path, image, sql, params)
                 if not answer or (cost["rows"], cost["pages"], cost["decoded"]) != expected:
                     raise ValueError(f"JSON track list changed for {name}: {answer}, {cost}")
