@@ -1,6 +1,7 @@
 #![dialect(Rust)]
 
 mod journal;
+mod recovery;
 
 use images::{Check, PAGE};
 use std::fs::{File, OpenOptions};
@@ -44,15 +45,19 @@ fn create(name: &str) -> Check<File> {
 
 fn run() -> Check<()> {
     let args: Vec<String> = std::env::try_args().map_err(|_| "expected UTF-8 arguments")?.collect();
-    if args.len() != 2 || args[1] != "transfer" { return Err("use make crash-demo"); }
+    if args.len() != 2 { return Err("use make crash-demo"); }
+    let mode = args[1].as_str();
+    if mode != "transfer" && mode != "recover" && mode != "rollback" { return Err("use make crash-demo"); }
     let dir = File::open(".").map_err(|_| "cannot open directory")?;
     for path in [JOURNAL, "transfer.db-wal", "transfer.db-shm"] {
+        if mode == "recover" && path == JOURNAL { continue; }
         if std::fs::exists(path).map_err(|_| "cannot inspect directory")? {
             return Err("unexpected SQLite sidecar");
         }
     }
     let before = images::accounts(70, 30, 1)?;
     let after = images::accounts(30, 70, 2)?;
+    if mode == "recover" { return recovery::restart(&dir, &before, &after); }
     let db = create(DB)?;
     db.write_all_at(&before, 0).map_err(|_| "cannot create fixture")?;
     db.sync_all().map_err(|_| "cannot sync fixture")?;
@@ -89,6 +94,7 @@ fn run() -> Check<()> {
     db.sync_all().map_err(|_| "cannot sync database")?;
     checkpoint("synced")?;
     drop(log);
+    if mode == "rollback" { return recovery::undo(&dir, &db, &before, &after); }
     std::fs::remove_file(JOURNAL).map_err(|_| "cannot delete journal")?;
     checkpoint("commit")?;
     dir.sync_all().map_err(|_| "commit outcome uncertain")?;

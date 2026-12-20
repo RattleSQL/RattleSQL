@@ -3,7 +3,8 @@
 Use [images](../../writer/src/lib.rt) for the fixture and replacement pages. This process accepts no
 database path. Keep it out of the CLI and bindings. It runs in a private temporary directory on Linux.
 
-- Require a fresh file, one open database descriptor and SQLite-compatible locks. Closing a second handle
+- Create fresh files for transfers. Recovery is limited to the exact known fixture and its journal.
+  Validate every record before the first write. Hold SQLite-compatible locks. Closing a second handle
   can silently release every POSIX lock on that inode. Test contention from a separate process.
 - Log every changed page, including page 1. Keep the header disabled until old bytes are synced.
   Sync the published journal and directory before writing any database page.

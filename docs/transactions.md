@@ -65,3 +65,26 @@ A process kill leaves the kernel's cache alive. Power loss also depends on
 ordered, honest syncs, atomic directory operations and storage that does
 not damage unrelated sectors. Test those assumptions separately. Neither
 the CLI nor the bindings should open a live database or attempt recovery.
+
+## A second crash during recovery
+
+The [Rattle recovery routine](../transactions/src/recovery.rt) and SQLite get
+separate copies of the crashed database and its journal. At all 12 stops
+the recovered database files matched byte for byte. For each of the debit,
+credit and database-sync cases, the [suite](../transactions/test_recovery.py)
+also kills the recovery process at eight steps. Both engines can finish all
+24 interrupted rollbacks. Running recovery again leaves a clean file alone.
+
+Rattle checks the [record offset](../transactions/src/journal.rt) for slots
+0 through 2. A 4,096-byte header sector precedes three 4,104-byte records.
+Each payload starts at `4100 + 4104 * slot` with space for the following
+four-byte checksum. All other slots return zero. Run `make crash-verify`
+to check the contract and execute the tests.
+
+The recovery process accepts only this fixture. It verifies the full old
+page images against the expected input, including bytes SQLite’s sparse
+checksum skips. It requires each byte of the database to match either the
+old or new image at that offset. It restores bytes from the journal itself.
+The process rejects other layouts, unexpected contents and linked files.
+These restrictions make this a controlled interoperability experiment.
+Do not run it on an application database.

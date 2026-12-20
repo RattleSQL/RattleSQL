@@ -110,6 +110,28 @@ class Result:
     reopened: tuple
 
 
+UNDO = ("recover-locked", "verified", "undo-header", "undo-debit", "undo-credit",
+        "undo-synced", "undo-delete", "recovered")
+
+
+def recover(folder):
+    result = subprocess.run([WRITER, "recover"], cwd=folder, input=b"+" * len(UNDO),
+                            capture_output=True, timeout=10)
+    require(result.returncode == 0, result.stderr)
+    require(not (folder / "transfer.db-journal").exists(), "recovery left journal")
+    return tuple(result.stdout.decode().splitlines())
+
+
+def fork(folder, name):
+    # Two independent engines each get the exact pre-recovery bytes.
+    other = folder / name
+    other.mkdir()
+    for filename in ("transfer.db", "transfer.db-journal"):
+        if (folder / filename).exists():
+            shutil.copyfile(folder / filename, other / filename)
+    return other
+
+
 def observe(folder, cut):
     path = folder / "transfer.db"
     journal = folder / "transfer.db-journal"
@@ -127,7 +149,12 @@ def observe(folder, cut):
     shutil.copyfile(path, isolated)
     raw = sqlite(isolated)
     require(rattle(isolated) == raw, "raw readers disagree")
+    other = fork(folder, "rattle")
     reopened = sqlite(path)
+    recover(other)
+    restored = other / "transfer.db"
+    require(rattle(restored) == reopened, "independent recovery disagrees with SQLite")
+    require(restored.read_bytes() == path.read_bytes(), "recovered files differ byte for byte")
     require(path.stat().st_size == 4 * 4096, "database changed size")
     if state == "draft":
         # SQLite can leave the disabled header in place. Retain this evidence.
@@ -173,6 +200,7 @@ def main():
     for cut in cuts:
         result = run(cut)
         print(f"{CUTS[cut]:<21} {result.journal:<9} {pair(result.raw)}   →   {pair(result.reopened)}")
+    print("\nRattleSQL recovered a separate copy. The files match byte for byte.")
     if "debit" in cuts:
         print("\nThe file alone passes integrity_check with 40 credits missing.")
         print("SQLite finds the journal and puts those credits back.")

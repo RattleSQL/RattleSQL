@@ -1,0 +1,64 @@
+use images::{Check, PAGE};
+use std::fs::{File, OpenOptions};
+use std::os::unix::fs::{FileExt, MetadataExt, OpenOptionsExt};
+use crate::{checkpoint, exclusive, journal, DB, JOURNAL};
+
+fn open(name: &str, writable: bool, maximum: usize) -> Check<(File, usize)> {
+    // O_NOFOLLOW | O_NONBLOCK on local Linux files. The parent owns a
+    // private directory. No other process may replace paths during recovery.
+    let file = OpenOptions::new().read(true).write(writable).custom_flags(0o400000 | 0o4000)
+        .open(name).map_err(|_| "cannot open recovery file")?;
+    let info = file.metadata().map_err(|_| "cannot stat recovery file")?;
+    if !info.is_file() || info.nlink() != 1 || info.len() > maximum as u64 {
+        return Err("unexpected recovery file");
+    }
+    Ok((file, info.len() as usize))
+}
+
+pub fn restart(dir: &File, before: &[u8], after: &[u8]) -> Check<()> {
+    let (db, len) = open(DB, true, before.len())?;
+    if len != before.len() { return Err("invalid database length"); }
+    exclusive(&db)?;
+    undo(dir, &db, before, after)
+}
+
+pub fn undo(dir: &File, db: &File, before: &[u8], after: &[u8]) -> Check<()> {
+    checkpoint("recover-locked")?;
+    let mut current = vec![0u8; before.len()];
+    db.read_exact_at(&mut current, 0).map_err(|_| "cannot read recovery database")?;
+    if !std::fs::exists(JOURNAL).map_err(|_| "cannot inspect journal")? {
+        if &current[..] != before && &current[..] != after { return Err("incomplete image without journal"); }
+        return checkpoint("clean");
+    }
+    let (file, len) = open(JOURNAL, false, journal::LENGTH)?;
+    let mut bytes = vec![0u8; len];
+    file.read_exact_at(&mut bytes, 0).map_err(|_| "cannot read journal")?;
+    drop(file);
+    let draft = bytes.is_empty() || (len >= 12 && bytes[..12] == [0u8; 12][..]);
+    if draft {
+        // A disabled header precedes all database writes. Never discard it
+        // when the database has already changed.
+        if &current[..] != before { return Err("changed image with inactive journal"); }
+        checkpoint("inactive")?;
+    } else {
+        journal::validate(&bytes, before)?;
+        for i in 0..current.len() {
+            if current[i] != before[i] && current[i] != after[i] {
+                return Err("foreign database image");
+            }
+        }
+        checkpoint("verified")?;
+        for i in 0..3 {
+            let n = journal::CHANGED[i];
+            db.write_all_at(journal::record(&bytes, i), ((n - 1) * PAGE) as u64)
+                .map_err(|_| "cannot restore database page")?;
+            checkpoint(match n { 1 => "undo-header", 3 => "undo-debit", _ => "undo-credit" })?;
+        }
+    }
+    db.sync_all().map_err(|_| "cannot sync restored database")?;
+    checkpoint("undo-synced")?;
+    std::fs::remove_file(JOURNAL).map_err(|_| "cannot remove restored journal")?;
+    checkpoint("undo-delete")?;
+    dir.sync_all().map_err(|_| "cannot sync recovery directory")?;
+    checkpoint("recovered")
+}

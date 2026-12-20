@@ -31,3 +31,49 @@ pub fn encode(before: &[u8], seed: u32) -> Check<Vec<u8>> {
     }
     Ok(bytes)
 }
+
+pub const LENGTH: usize = PAGE + 3 * (PAGE + 8);
+
+// Header sector followed by [page number, 4096 bytes, checksum] records.
+// Bound both the page and checksum before any caller indexes the segment.
+#[total]
+fn payload(index: usize) -> usize
+    ensures origin { index < 3 → result ≡ 4100 + index * 4104 }
+    ensures bounded { index < 3 → result + 4096 + 4 ≤ 16408 }
+    ensures invalid { 3 ≤ index → result ≡ 0 }
+{
+    if index >= 3 { return 0; }
+    4100 + index * 4104
+}
+
+fn word(bytes: &[u8], pos: usize) -> u32 {
+    u32::from_be_bytes([bytes[pos], bytes[pos + 1], bytes[pos + 2], bytes[pos + 3]])
+}
+
+pub fn record(bytes: &[u8], index: usize) -> &[u8] {
+    let start = payload(index);
+    &bytes[start..start + PAGE]
+}
+
+// Validate the entire segment before writing even the first restored page.
+// Only the experiment's fixed layout is supported. An unrelated database
+// with a structurally valid journal must still fail closed.
+pub fn validate(bytes: &[u8], original: &[u8]) -> Check<()> {
+    if bytes.len() != LENGTH || original.len() != 4 * PAGE {
+        return Err("unexpected recovery size");
+    }
+    if bytes[..8] != MAGIC[..] || word(bytes, 8) != 3 || word(bytes, 16) != 4
+        || word(bytes, 20) != PAGE as u32 || word(bytes, 24) != PAGE as u32 {
+        return Err("unsupported journal header");
+    }
+    let seed = word(bytes, 12);
+    for i in 0..3 {
+        let at = payload(i);
+        let n = CHANGED[i];
+        if word(bytes, at - 4) as usize != n { return Err("unexpected journal page"); }
+        let page = record(bytes, i);
+        if word(bytes, at + PAGE) != checksum(page, seed) { return Err("journal checksum mismatch"); }
+        if page != &original[(n - 1) * PAGE..n * PAGE] { return Err("foreign journal image"); }
+    }
+    Ok(())
+}

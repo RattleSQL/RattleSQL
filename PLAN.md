@@ -14,8 +14,9 @@ disposable files until locking, atomicity, durability and recovery have independ
 [The transfer demo](docs/transactions.md) kills a Rattle process at 12 points. SQLite rolls back the journal.
 Run `make crash-demo`, `make crash-test` or `make crash-verify`. The harness creates its own disposable files.
 [The replay](https://rattlesql.dev/#crash) uses measured results checked by the crash suite.
-**Next action.** Add independent Rattle rollback and interrupted recovery to transactions/. Require both
-recovery paths to agree on separate copies before extending to short writes, disk full and simulated power loss.
+Rattle recovery matches SQLite on the fixture, including 24 kills during rollback. Neither path accepts user files.
+**Next action.** Inject short writes, disk full and failed syncs at transaction and recovery boundaries.
+Check the states with both engines. Separate process death from power loss and model the sync assumptions.
 
 ## Start from zero
 
