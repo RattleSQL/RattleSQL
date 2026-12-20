@@ -71,7 +71,8 @@ Round a number to a whole REAL with round(value). Join up to eight HAVING compar
 Grouped ORDER BY accepts functions on aggregates and integer multiples of numeric results.
 Order by up to eight BINARY keys or output positions, with NULLS FIRST or LAST. Rowid and eligible index plans stream.
 Buffered sorts allow 65536 rows, 1048576 fields and 16 MiB of text and BLOBs.
-WHERE accepts INTEGER, REAL and untyped columns. A covering index can order by
+Numeric filters accept finite REAL literals on numeric and untyped columns.
+A covering index can order by
 the filtered key with an optional rowid tie breaker. WITHOUT ROWID tables
 support scans and ordering by the first primary key field. Results are JSON Lines.
 Use ? for parameters, then pass signed integers or text:VALUE after the SQL.

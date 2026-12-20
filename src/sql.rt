@@ -1,7 +1,7 @@
 // Intentionally small grammar. Reject unknown syntax before reading any rows.
 use crate::{Check, scalar};
 use crate::function::{Calculation, Key};
-use crate::filter::{ComparisonOp, Field, MAX_TERMS, Step, Test};
+use crate::filter::{ComparisonOp, Field, MAX_TERMS, Number, Step, Test};
 use crate::record::{Cell, Row, Value};
 use crate::tree::{Access, Bounds};
 use crate::sort::{ASC, Direction, Order};
@@ -466,6 +466,7 @@ fn integer(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) -> Prepare
 fn comparison_value(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) -> Prepared<Value> {
     if t.eat("null") { Ok(Value::Null) }
     else if t.rest.trim_start().starts_with('\'') { Ok(Value::Text(t.literal()?)) }
+    else if let Some(x) = scalar::real_bound(t)? { Ok(Value::Real(x)) }
     else { operand(t, params, next) }
 }
 
@@ -475,7 +476,13 @@ fn boolean(t: &mut Tokens<'_>, enabled: bool) -> Option<i64> {
     None
 }
 
-fn integer_test(op: &str, n: i64) -> Check<Test> {
+fn numeric_bound(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize, booleans: bool) -> Prepared<Number> {
+    if let Some(n) = boolean(t, booleans) { return Ok(Number::Int(n)); }
+    if let Some(x) = scalar::real_bound(t)? { return Ok(Number::Real(x)); }
+    Ok(Number::Int(integer(t, params, next)?))
+}
+
+fn bound_test(op: &str, n: Number) -> Check<Test> {
     Ok(match op {
         ">" | ">=" => Test::Above(n, op == ">="),
         "<" | "<=" => Test::Below(n, op == "<="),
@@ -561,7 +568,7 @@ fn numeric_test(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize, boole
             .iter().any(|s| op.eq_ignore_ascii_case(s)),
         Err(_) => true,
     };
-    let test = if bare { Test::Different(0) } else {
+    let test = if bare { Test::Different(Number::Int(0)) } else {
         condition(t, &Domain::expression(false), params, next, booleans)?
     };
     Ok(test)
@@ -599,6 +606,9 @@ pub struct Domain {
     // Preserve the original comparison affinity even though the actual
     // values of a derived source have already been projected.
     pub integer: bool,
+    // A rowid equality seek can reject a REAL value which a scan
+    // considers equal. Retain this distinction through projections.
+    rowid: bool,
     real: bool,
     decimal: bool,
     text: bool,
@@ -609,13 +619,14 @@ pub struct Domain {
 
 impl Domain {
     pub fn expression(bytes: bool) -> Self {
-        Self { integer: false, real: false, decimal: false, text: false, numeric: true, bytes, binary: true }
+        Self { integer: false, rowid: false, real: false, decimal: false, text: false, numeric: true, bytes, binary: true }
     }
 }
 
 fn domain(table: &Table, key: usize) -> Domain {
     let cols = &table.cols;
     Domain { integer: key == cols.len() || cols[key].integer,
+             rowid: key == cols.len() || cols[key].alias || cols[key].derived_rowid,
              real: key < cols.len() && cols[key].real,
              decimal: key < cols.len() && cols[key].decimal,
              text: key < cols.len() && cols[key].text,
@@ -626,7 +637,7 @@ fn domain(table: &Table, key: usize) -> Domain {
 
 pub fn condition(t: &mut Tokens<'_>, domain: &Domain, params: &[Cell<'_>], next: &mut usize,
                  booleans: bool) -> Prepared<Test> {
-    let numeric = domain.numeric;
+    let numeric = domain.numeric || domain.decimal;
     let bytes = domain.bytes;
     if t.eat("is") {
         let negated = t.eat("not");
@@ -645,6 +656,9 @@ pub fn condition(t: &mut Tokens<'_>, domain: &Domain, params: &[Cell<'_>], next:
                 if items.len() == 64 { return Err(PrepareError::Sql("at most 64 IN values")); }
                 let before = *next;
                 let item = scalar::expression(t, params, next, booleans)?;
+                if domain.rowid && matches!(item, Value::Real(x) if x == i64::MIN as f64) {
+                    return Err(PrepareError::Sql("ambiguous REAL minimum rowid in IN"));
+                }
                 let valid = match item {
                     Value::Null => true,
                     Value::Integer(_) | Value::Real(_) => numeric,
@@ -670,10 +684,10 @@ pub fn condition(t: &mut Tokens<'_>, domain: &Domain, params: &[Cell<'_>], next:
         return Ok(test);
     }
     if t.eat("between") {
-        if !numeric { return Err(PrepareError::Sql("expected a rowid, INTEGER, REAL or untyped column")); }
-        let lo = match boolean(t, booleans) { Some(n) => n, None => integer(t, params, next)? };
+        if !numeric { return Err(PrepareError::Sql("expected a rowid, numeric or untyped column")); }
+        let lo = numeric_bound(t, params, next, booleans)?;
         t.expect("and")?;
-        let hi = match boolean(t, booleans) { Some(n) => n, None => integer(t, params, next)? };
+        let hi = numeric_bound(t, params, next, booleans)?;
         return Ok(if negated { Test::Outside(lo, hi) } else { Test::Span(lo, hi) });
     }
     if negated { return Err(PrepareError::Sql("expected BETWEEN, IN, LIKE, GLOB or NULL after NOT")); }
@@ -688,9 +702,19 @@ pub fn condition(t: &mut Tokens<'_>, domain: &Domain, params: &[Cell<'_>], next:
     let test = match value {
         Value::Integer(n) => {
             if !numeric {
-                return Err(operand_error(before, *next, "expected a rowid, INTEGER, REAL or untyped column"));
+                return Err(operand_error(before, *next, "expected a rowid, numeric or untyped column"));
             }
-            integer_test(op, n)?
+            bound_test(op, Number::Int(n))?
+        }
+        Value::Real(x) => {
+            if !numeric { return Err(PrepareError::Sql("expected a numeric or untyped column")); }
+            // A search for id = -9223372036854775808.0 returns no
+            // row in SQLite. Adding OR 0 can turn it into a matching
+            // scan. Refuse the ambiguous pair rather than guess a plan.
+            if equality && domain.rowid && x == i64::MIN as f64 {
+                return Err(PrepareError::Sql("ambiguous REAL minimum rowid equality"));
+            }
+            bound_test(op, Number::Real(x))?
         }
         Value::Null => Test::Unknown,
         Value::Text(_) | Value::Blob(_) => {
@@ -702,7 +726,6 @@ pub fn condition(t: &mut Tokens<'_>, domain: &Domain, params: &[Cell<'_>], next:
             }
             Test::Bytes(value)
         }
-        Value::Real(_) => return Err(PrepareError::Bind("REAL parameters are unsupported")),
     };
     Ok(test)
 }
@@ -848,10 +871,10 @@ fn plan_filter(bounds: &mut Bounds, table: &Table) -> Check<bool> {
         };
         // A sole unknown comparison can use an empty interval. Keep
         // UNKNOWN intact when a Boolean program still needs the result.
-        let test = if matches!(test, Test::Unknown) { Test::Span(1, 0) } else { test };
+        let test = if matches!(test, Test::Unknown) { Test::Span(Number::Int(1), Number::Int(0)) } else { test };
         let fixed = match &test {
             Test::Missing | Test::Bytes(_) => true,
-            Test::Span(a, b) => a == b,
+            Test::Span(a, b) => a.order(*b) == 0,
             _ => false,
         };
         bounds.filter = slot;
@@ -860,7 +883,7 @@ fn plan_filter(bounds: &mut Bounds, table: &Table) -> Check<bool> {
             bounds.low = low;
             bounds.high = high;
         } else if let Test::Span(lo, hi) = &test {
-            if lo > hi { bounds.low = 1; bounds.high = 0; }
+            if lo.order(*hi) > 0 { bounds.low = 1; bounds.high = 0; }
         }
         bounds.test = test;
         return Ok(fixed);
@@ -1860,7 +1883,7 @@ pub fn result_input(root: u32, left: String, names: &[String], domains: &[Domain
         let d = domains.get(i).ok_or("missing subquery domain")?;
         cols.push(crate::schema::Column {
             name: name.to_string(), stored: i, binary: d.binary, byte_equality: d.bytes,
-            filterable: d.numeric && !d.real, real: d.real, decimal: d.decimal, integer: d.integer, text: d.text, alias: false,
+            filterable: d.numeric && !d.real, real: d.real, decimal: d.decimal, derived_rowid: d.rowid, integer: d.integer, text: d.text, alias: false,
         });
     }
     Ok(Input { root, name: String::new(), left, table: Table { cols, leading: None }, result: true })
@@ -2064,8 +2087,8 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
                                   &transforms, true)?;
             let calc = scalar::calculation(&mut t, params, &mut next, false)?;
             let op = t.next()?;
-            let n = integer(&mut t, params, &mut next)?;
-            having.push((key, calc, integer_test(op, n)?));
+            let n = numeric_bound(&mut t, params, &mut next, false)?;
+            having.push((key, calc, bound_test(op, n)?));
             if !t.eat("and") { break; }
         }
     }

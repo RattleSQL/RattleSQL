@@ -13,6 +13,8 @@ REQUESTS = ", ".join(f"({i}, {800001 + i * 17 % 32})" for i in range(64))
 CASES = [
     ("Count", "SELECT count(*) FROM events"),
     ("Point", "SELECT id, label FROM events WHERE id = 800001"),
+    ("Fraction", "SELECT id FROM events WHERE id BETWEEN 800000.5 AND 800001.5"),
+    ("Noninteger", "SELECT id FROM events WHERE id=800001.5"),
     ("Gap", "SELECT id, label FROM events WHERE id = 800002"),
     ("Batch", f"SELECT w.column1,w.column2,e.label FROM (VALUES {REQUESTS}) w "
               "LEFT JOIN events e ON e.id=w.column2 ORDER BY w.column1"),
@@ -58,6 +60,9 @@ def measure(path, case, expected):
     if name == "Three roots":
         if len(expected) != 4 or any(r["records_decoded"] != 4 or r["pages_visited"] > 10 for r in roots):
             raise ValueError(f"expected four lookups in each tree: {lines}")
+    elif name == "Noninteger":
+        if expected or pages or decoded:
+            raise ValueError(f"fractional equality must skip the tree: {lines}")
     elif name == "Count":
         if decoded != 0 or expected != [[1_000_000]] or pages + 1 != path.stat().st_size // 4096:
             raise ValueError(f"bad full scan: {lines}")

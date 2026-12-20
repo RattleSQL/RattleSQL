@@ -68,6 +68,81 @@ class NumericFilterTests(DatabaseCase):
         self.assertEqual(actual, expected)
         self.assertEqual([list(map(type, row)) for row in actual], [list(map(type, row)) for row in expected])
 
+    def test_real_bounds_on_rowids(self):
+        ids = [-(2**63), -(2**63)+1, -2**53-1, -2**53, -2**53+1, *range(-60, 61),
+               2**53-1, 2**53, 2**53+1, 2**63-2, 2**63-1]
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY, note TEXT)", 512, [(i, "v"*50) for i in ids])
+        bounds = ("-1e99", "-9223372036854775808.0", "-9007199254740993.0", "-1.5", "-.1", "0.0",
+                  "+0.5", "2.", "1.25e+1", "9007199254740992.0", "9007199254740993.0",
+                  "9223372036854775808.0", "1e99")
+        for bound in bounds:
+            for op in ("<", "<=", "=", "!=", ">", ">="):
+                cond = f"id {op} {bound}"
+                if op == "=" and bound == "-9223372036854775808.0":
+                    self.cli(f"SELECT id FROM t WHERE {cond}", error=True)
+                    continue
+                self.compare(f"SELECT id FROM t WHERE {cond} ORDER BY id DESC")
+                self.compare(f"SELECT count(*) FROM t WHERE {cond}")
+                self.compare(f"SELECT count(*) FROM t WHERE {cond} AND id!=-2")
+                self.compare(f"SELECT count(*) FROM t WHERE NOT ({cond})")
+        for lo in bounds[::2]:
+            for hi in bounds[1::2]:
+                self.compare(f"SELECT count(*) FROM t WHERE id BETWEEN {lo} AND {hi}")
+                self.compare(f"SELECT id FROM t WHERE id NOT BETWEEN {lo} AND {hi} ORDER BY id LIMIT 3 OFFSET 1")
+        for bad in ("1e", "7e+", "1e-1oops", "2.0.0", "1e999", "1.5+2", "1.e2a", "--2.0"):
+            self.cli("SELECT id FROM t WHERE id=" + bad, error=True)
+
+    def test_minimum_rowid_real_equality(self):
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,k INTEGER)",
+                    rows=[(-2**63,-2**63),(1,1)])
+        x = "-9223372036854775808.0"
+        # SQLite may run a rowid seek for equality but scan for OR 0.
+        # Keep the disagreement out of accepted answers on both paths.
+        for test in (f"id={x}",f"id=={x} OR 0",f"NOT id={x}",f"rowid IN ({x},1)"):
+            self.cli("SELECT id FROM t WHERE " + test, error=True)
+        self.cli(f"SELECT x FROM (SELECT id AS x FROM t) WHERE x={x}", error=True)
+        self.cli(f"SELECT q.id FROM (SELECT id FROM t) q JOIN t USING(id) WHERE q.id={x}", error=True)
+        self.compare("SELECT id FROM t WHERE id=-9223372036854775808")
+        self.compare(f"SELECT id FROM t WHERE id BETWEEN {x} AND {x}")
+        self.compare(f"SELECT id FROM t WHERE k={x}")
+
+    def test_real_bounds_on_indexes(self):
+        values = [None, -(2**63), -(2**53)-1, -2**53, -3, -1.5, 0, 0.5, 1, 1.25, 42, 42.5,
+                  2**53, 2**53+1, 2**63-1, float(2**63), -1e200, "no", bytes(900), "345", "1abc", "雪"]
+        for decl in ("INTEGER", "REAL", "NUMERIC(10,2)", "DECIMAL", ""):
+            self.create(f"CREATE TABLE t(id INTEGER PRIMARY KEY,k {decl},note TEXT);CREATE INDEX ix ON t(k)",
+                        512, [(i,k,str(i)) for i,k in enumerate(values*10)])
+            self.assertEqual(self.file.read_bytes()[1024], 2)
+            for cond in ("<.5", "<=-1.5", ">=-2.75", ">42.5", "BETWEEN -1.5 AND 1.25", "BETWEEN 1.0 AND 0",
+                         "BETWEEN -9223372036854775808 AND 9223372036854775808.0",
+                         "BETWEEN 9007199254740992.0 AND 9007199254740993", "=42.5", "=42.0",
+                         "=9007199254740992.0", "=-9007199254740992.0", ">=9.223372036854776e18"):
+                for hint in ("INDEXED BY ix", "NOT INDEXED"):
+                    query = f"FROM t {hint} WHERE k {cond}"
+                    self.compare(f"SELECT count(*) {query}")
+                    self.compare(f"SELECT id {query} ORDER BY k DESC,id DESC LIMIT 31 OFFSET 2")
+                    if cond.startswith("="):
+                        self.compare(f"SELECT id,note,k {query} ORDER BY id")
+                        self.compare(f"SELECT count(*),min(id),max(id) {query}")
+            self.compare("SELECT id FROM t WHERE k<>1.25 AND NOT (k BETWEEN -1.0 AND 1) ORDER BY id")
+            self.compare("SELECT id FROM t WHERE k NOT BETWEEN 99.5 AND -2 ORDER BY id")
+            self.cli("SELECT id FROM t INDEXED BY ix WHERE k!=1.25", error=True)
+            self.cli("SELECT id FROM t WHERE note>=1.25", error=True)
+
+    def test_real_predicates_in_other_clauses(self):
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,k NUMERIC);"
+                    "INSERT INTO t VALUES (1,0.25),(2,1.5),(3,NULL),(4,0.5)")
+        self.compare("SELECT k FROM (SELECT k FROM t) WHERE k>=0.5 ORDER BY k")
+        self.compare("SELECT x.id,y.id FROM t x LEFT JOIN t y ON x.id=y.id AND y.k>0.49 "
+                     "WHERE x.k<=1.5 ORDER BY x.id")
+        self.compare("SELECT k,avg(id) AS m FROM t GROUP BY k HAVING m>=1.5 AND sum(id)<4.0 ORDER BY m")
+        self.compare("SELECT avg(k) FROM t HAVING avg(k)>0.6")
+        self.compare("SELECT id FROM t WHERE CASE WHEN k<.75 THEN 1 ELSE 0 END > .5 ORDER BY id")
+        self.create("CREATE TABLE t(v DECIMAL(11,2),id INTEGER PRIMARY KEY) WITHOUT ROWID",
+                    rows=[(None,1),(1.5,2),(2,3)])
+        self.compare("SELECT id FROM t WHERE v BETWEEN 1.25 AND 1.75 ORDER BY id")
+        self.compare("SELECT id FROM t WHERE id>1.25 AND v<2.0 ORDER BY id")
+
     def test_numeric_storage_classes(self):
         values = [None, -(2**63), -(2**53)-1, -3, -1.5, 0, 0.5, 1, 1.25, 2, 2**53, 2**53+1,
                   2**63-1, float(2**63), -1.0e200, "no", bytes(1800), "345", "1abc", "雪"]

@@ -50,6 +50,14 @@ def parameter_cases(path):
         cases = [("SELECT id FROM names WHERE label LIKE ? ORDER BY id", [pattern])
                  for pattern in ("_", "A\0b", "é", "雪_", "%ow%", "", None)]
         cases.extend([
+            ("SELECT id,amount FROM prices WHERE amount BETWEEN .99 AND ? ORDER BY id", [3]),
+            ("SELECT id FROM prices WHERE id BETWEEN -1.25 AND ? ORDER BY id", [2]),
+            ("SELECT k,sum(amount) FROM prices WHERE k<? GROUP BY k HAVING sum(amount)>=4.25 ORDER BY k", [4]),
+            ("SELECT id FROM prices WHERE id=2.25 LIMIT ?", [3]),
+            ("SELECT id FROM prices WHERE amount > 2.5e0 AND id>=? ORDER BY id", [2]),
+            ("SELECT id FROM prices WHERE amount IN (2.5,?,NULL) ORDER BY id", [7]),
+            ("SELECT count(*) FROM prices WHERE id>? AND id<5.25", [2]),
+            ("SELECT id,amount FROM (SELECT id,amount FROM prices WHERE id<?) q WHERE amount>1.50 ORDER BY id", [7]),
             ("SELECT id,glob(?,label),like(?,label) AS folded FROM names WHERE id>=? ORDER BY id", ["S*", "s%", 0]),
             ("SELECT glob(?,?),like(?,?),glob(?,?)", ["a?", "a\0b", "é%", "Éclair", None, "anything"]),
             ("SELECT label GLOB ?,label NOT LIKE ? FROM names ORDER BY id", ["[A-Z]*", "_%"]),
@@ -486,6 +494,11 @@ DATA_ERRORS = [
 
 
 REJECTED = [
+    ("SELECT id FROM prices WHERE id=-9223372036854775808.0 LIMIT ?", [1]),
+    ("SELECT id FROM prices WHERE amount>1.3x LIMIT ?", [1]),
+    ("SELECT id FROM prices WHERE amount<1e999 LIMIT ?", [1]),
+    ("SELECT id FROM names WHERE label>1.5 LIMIT ?", [1]),
+    ("SELECT id FROM prices WHERE id BETWEEN ? AND 1.5e+", [1]),
     ("SELECT glob(?,label) FROM names", [b"*"]),
     ("SELECT glob(?,label) FROM names", ["雪"*16667]),
     ("SELECT id FROM names WHERE glob(?,label)", [1]),

@@ -68,6 +68,8 @@ executable, SQLite 3.53.1, and 4,096-byte pages. The database occupied
 | --- | ---: | ---: | ---: |
 | Count all rows | 1 | 25,064 | 0 |
 | Find id 800001 | 1 | 3 | 1 |
+| Between 800000.5 and 800001.5 | 1 | 3 | 1 |
+| Find id 800001.5 | 0 | 0 | 0 |
 | Find missing id 800002 | 0 | 3 | 0 |
 | [Batch of 64 requests](cli.md#inline-rows-on-main) | 64 | 4 | 16 |
 | Four IDs through three aliases of events | 4 | 21 | 12 |

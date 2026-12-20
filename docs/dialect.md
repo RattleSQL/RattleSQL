@@ -38,14 +38,14 @@ None of the three queries specifies ORDER BY.
 ## Second sample
 
 The [second sample](https://rattlesql.dev/coverage.html#extra) asks about expressions,
-window functions and JSON. On SQLite 3.46.1 and 3.53.1, the checked CLI matched 54 of
-568 reads in order and refused 514 before returning a row. Of the 568, 470 test JSON.
+window functions and JSON. On SQLite 3.46.1 and 3.53.1, the checked CLI matched 56 of
+568 reads in order and refused 512 before returning a row. Of the 568, 470 test JSON.
 These cases exercise different features from the first sample. Keep the two scores separate.
 
 | Turso suite | Matched | Reads |
 |---|---:|---:|
 | COALESCE | 3 | 3 |
-| GLOB | 5 | 9 |
+| GLOB | 7 | 9 |
 | Arithmetic and math | 40 | 43 |
 | NULL | 6 | 6 |
 | Window functions | 0 | 37 |
@@ -224,7 +224,12 @@ the line query fourteen. [Ranking customers](cli.md#grouping-and-totals-on-main)
 puts customer 6 first with 49.62. An empty range takes two page visits and
 returns NULL for both sum and average, 0.0 for total.
 
-`make catalogue` checks all four results in the CLI, Python and Node.
+`make catalogue` checks the totals and four price filters in the CLI, Python and Node.
+Five customers spent at least 45.50. The first five invoices between 0.99 and 1.98
+take two page visits and 13 decoded records. An ID range from 100.5 to 104.9
+reads exactly four records on three pages. Counting lines above 0.99 visits all
+fourteen data pages.
+
 A [separate test](../tests/test_group.py) adds 10¹⁶, 1 and −10¹⁶ in order.
 A running binary64 sum loses the 1. The [correction](../third_party/turso/README.md)
 keeps it, matching SQLite. The same test file checks 4,096 mixed inputs in 64 groups.

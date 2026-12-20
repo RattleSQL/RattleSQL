@@ -13,6 +13,7 @@ pub struct Column {
     pub stored: usize,
     pub name: String,
     pub alias: bool,
+    pub derived_rowid: bool, // provenance only, never a physical rowid
     pub real: bool,
     pub integer: bool,
     pub decimal: bool,
@@ -188,7 +189,7 @@ fn column(t: &mut Tokens<'_>, stored: usize, keys: &mut Vec<(usize, bool)>) -> C
             break;
         }
     }
-    Ok(Column { name, stored, integer, alias, real, decimal, filterable, binary, text, byte_equality: binary && byte_column })
+    Ok(Column { name, stored, integer, alias, derived_rowid: false, real, decimal, filterable, binary, text, byte_equality: binary && byte_column })
 }
 
 pub fn columns(ddl: &str) -> Check<Table> {

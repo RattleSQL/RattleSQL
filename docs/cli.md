@@ -658,8 +658,8 @@ even with a numeric operand, as in `count(*) - 1`. Other grouped queries
 use the sort limits above for input and output separately, with up to 64
 explicit outputs. Extra ordering and filter fields count toward the buffer
 limits. Join up to eight HAVING comparisons with AND. Compare a count, sum,
-total, average or numeric aggregate alias with a signed integer or integer
-parameter. The aggregate can include one arithmetic operation, as in
+total, average or numeric aggregate alias with an integer, a finite REAL literal
+or an integer parameter. The aggregate can include one arithmetic operation, as in
 `HAVING sum(Milliseconds)/60000 >= 90`. HAVING runs before ordering and
 pagination.
 
@@ -703,8 +703,15 @@ simple UNIQUE, NOT NULL, COLLATE and foreign key declarations. Only exact
 INTEGER primary keys alias the rowid. Inline `INTEGER PRIMARY KEY DESC`
 is an exception. Composite primary keys use separate fields.
 
-On main, compare a rowid, an INTEGER, REAL or untyped column with a signed
-integer using `=`, `==`, `!=`, `<>`, `<`, `<=`, `>`, `>=` or `BETWEEN a AND b`.
+Compare rowids and INTEGER, REAL, NUMERIC, DECIMAL or untyped columns with
+integers and finite REAL literals. Use `=`, `==`, `!=`, `<>`, `<`, `<=`, `>`, `>=`
+or `BETWEEN a AND b`. For example, `Total BETWEEN .99 AND 1.98` tests the
+stored number. Exponents work too. Numeric parameters still require integers.
+
+Use the integer `-9223372036854775808` to find the smallest possible rowid.
+With a trailing `.0`, SQLite can give different answers for an equality lookup
+and a scan. RattleSQL rejects that REAL value in rowid equality and IN lists.
+
 Use `IS NULL` or `IS NOT NULL` on any recognized column. An ordinary comparison
 with NULL never selects a row. The [covering index path](indexes.md) can also
 order by that column with an optional rowid tie breaker. Use `INDEXED BY`

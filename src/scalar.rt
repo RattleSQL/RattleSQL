@@ -42,6 +42,26 @@ fn decimal(s: &str) -> usize {
     i
 }
 
+// Integer-only spellings must still pass the signed 64-bit parser.
+// Accept decimal points and scientific notation without consuming a
+// prefix of a malformed token or a second unary sign.
+pub fn real_bound(t: &mut Tokens<'_>) -> Check<Option<f64>> {
+    let mut probe = Tokens { rest: t.rest };
+    let negative = probe.eat("-");
+    if !negative { probe.eat("+"); }
+    let s = probe.rest.trim_start();
+    if s.starts_with('+') || s.starts_with('-') { return Ok(None); }
+    let end = decimal(s);
+    if !s[..end].as_bytes().iter().any(|c| matches!(*c, b'.' | b'e' | b'E')) { return Ok(None); }
+    if end < s.len() && crate::token::is_identifier_continue(s.as_bytes()[end]) {
+        return Err("invalid numeric boundary");
+    }
+    let value = s[..end].parse::<f64>().map_err(|_| "invalid decimal")?;
+    if !value.is_finite() { return Err("expected a finite numeric boundary"); }
+    t.rest = &s[end..];
+    Ok(Some(if negative { -value } else { value }))
+}
+
 fn number(s: &str) -> Check<Value> {
     if let Ok(n) = s.parse::<i64>() { return Ok(Value::Integer(n)); }
     Ok(Value::Real(s.parse::<f64>().map_err(|_| "invalid decimal")?))

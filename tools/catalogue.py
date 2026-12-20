@@ -284,6 +284,15 @@ TITLE_PATTERNS = [
 ]
 
 
+PRICE_FILTERS = [
+    ("small invoices", "SELECT InvoiceId,Total FROM Invoice WHERE Total BETWEEN .99 AND 1.98 ORDER BY InvoiceId LIMIT ?", [5], (5, 2, 13)),
+    ("high spend", "SELECT CustomerId,sum(Total) AS sales FROM Invoice GROUP BY CustomerId "
+     "HAVING sales>=45.50 ORDER BY sales DESC,CustomerId", [], (5, 10, 412)),
+    ("premium lines", "SELECT count(*) FROM InvoiceLine WHERE UnitPrice > 0.99", [], (1, 14, 2240)),
+    ("fractional IDs", "SELECT InvoiceId,Total FROM Invoice WHERE InvoiceId BETWEEN 100.5 AND 104.9 ORDER BY InvoiceId", [], (4, 3, 4)),
+]
+
+
 CREDIT_DEFAULTS = [
     ("composer", "SELECT TrackId, coalesce(Composer, ?) AS credit FROM Track WHERE TrackId IN (?, ?, ?) "
      "ORDER BY TrackId", ["Uncredited", 1, 63, 64], (3, 3, 3)),
@@ -499,7 +508,8 @@ def run(app, env):
                                ("join results", JOIN_RESULTS), ("nested", NESTED), ("CASE", CASE_FILTERS),
                                ("batch", BATCHES), ("NULL order", NULL_ORDER), ("tables", MULTI_TABLE),
                                ("left operand", LEFT_MATH), ("prices", MONEY), ("outer totals", OUTER_TOTALS),
-                               ("fallbacks", CREDIT_DEFAULTS), ("patterns", TITLE_PATTERNS)):
+                               ("fallbacks", CREDIT_DEFAULTS), ("patterns", TITLE_PATTERNS),
+                               ("prices", PRICE_FILTERS)):
             for name, sql, params, expected in queries:
                 answer, cost = measure(app, env, node, db, path, image, sql, params)
                 if not answer or (cost["rows"], cost["pages"], cost["decoded"]) != expected:

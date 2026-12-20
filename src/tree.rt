@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 use crate::pager::Snapshot;
 use crate::Check;
-use crate::filter::{Step, Test, qualifies};
+use crate::filter::{Number, Step, Test, qualifies};
 use crate::format::{be16, be32, varint};
 use crate::record::{Row, Value, record};
 
@@ -453,7 +453,7 @@ fn points<F: FnMut(Row) -> Check<Flow>>(db: &Snapshot, root: u32, b: &Bounds, it
     for i in order {
         if probe.limit == 0 { break; }
         probe.test = match &items[i] {
-            Value::Integer(n) => Test::Span(*n, *n),
+            Value::Integer(n) => Test::Span(Number::Int(*n), Number::Int(*n)),
             Value::Text(s) => Test::Bytes(Value::Text(s.to_string())),
             Value::Blob(bytes) => Test::Bytes(Value::Blob(bytes.to_vec())),
             _ => return Err("invalid IN seek key"),

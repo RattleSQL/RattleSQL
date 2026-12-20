@@ -172,7 +172,10 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   Until the first REAL, keep AVG and TOTAL within the same exact integer range. Check their different
   empty results. Count compact integers in REAL columns as REAL. Split large integer inputs on either
   side of that transition and preserve scan order. Compare cancellation in `tests/test_group.py`.
-  Do not infer filter comparability from support for summing stored NUMERIC and DECIMAL values.
+  NUMERIC and DECIMAL support numeric bounds. Check column comparisons separately for affinity.
+  Round bounds only for physical rowid seeks. Compare back before stepping, especially near ±2⁵³ and ±2⁶³.
+  SQLite can disagree between lookup and scan for equality to the REAL minimum rowid. Refuse that case,
+  including IN and projected rowid aliases, but keep integer equality and range scans.
   Round only after computing the average. Cover ties of both signs and ordering by the raw average.
   Check all HAVING conditions before DISTINCT. Compare the eighth and ninth terms in `tests/test_group.py`.
   Charge text computed from aggregates against the group budget. For HAVING aliases check the result

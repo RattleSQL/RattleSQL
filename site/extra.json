@@ -16,6 +16,8 @@
         "where-glob": 21,
         "where-glob-question-mark": 29,
         "where-glob-fn": 36,
+        "where-not-glob-and": 44,
+        "where-glob-or": 51,
         "where-glob-impossible": 79
       }
     },

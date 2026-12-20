@@ -608,7 +608,8 @@ class GroupTests(DatabaseCase):
                 self.cli(f"SELECT {op}(v) FROM t", error=True)
         self.create("CREATE TABLE t(v NUMERIC)", rows=[(1,), ("free",)])
         self.cli("SELECT sum(v) FROM t", error=True)
-        self.cli("SELECT v FROM t WHERE v=1", error=True)
+        self.compare("SELECT v FROM t WHERE v=1", "SELECT v FROM t WHERE v=1.0")
+        self.cli("SELECT v FROM t WHERE v='1'", error=True)
 
     def test_group_primary_tree(self):
         self.create("CREATE TABLE t(v INTEGER, n TEXT, id INTEGER PRIMARY KEY DESC) WITHOUT ROWID",
