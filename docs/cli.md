@@ -232,6 +232,21 @@ on the first album, even if the outer query shows only the first three.
 the next song seventh place. `dense_rank()` gives it sixth. `row_number()` assigns
 a unique number to each row. Use a unique final key when that numbering matters.
 
+The same two tracks tie for 2,037th in the full catalogue. Compute both ranks
+before filtering to the album. Putting the WHERE inside the CTE would leave
+only 23 tracks for the second ranking.
+
+```sql
+WITH q(id, title, album, ms, place, overall) AS (
+  SELECT TrackId, Name, AlbumId, Milliseconds,
+         rank() OVER (PARTITION BY AlbumId ORDER BY Milliseconds DESC),
+         rank() OVER (ORDER BY Milliseconds DESC)
+  FROM Track
+)
+SELECT title, ms, place, overall FROM q
+WHERE album = 24 ORDER BY place, id LIMIT 3 OFFSET 4;
+```
+
 For a partition of N tracks, `percent_rank()` divides the number of tracks before
 the tie by N − 1, returning 0.0 for a single track. `cume_dist()` includes all the
 tied tracks and divides by N. Both return REAL values.
@@ -281,7 +296,8 @@ pagination. Order those rows by a selected column, alias or position.
 `count(DISTINCT x) OVER (...)` is unsupported.
 
 On a rowid table or a [query result](#reading-a-query-result-on-main), up to 16 functions
-can share the same partition and order. Each list accepts up to eight BINARY columns.
+can share a window or use different ones. Each partition or order list accepts up
+to eight BINARY columns. Use a unique key to make row order within ties predictable.
 Ranking a table requires ORDER BY. On an inner result, omitting it uses delivery order.
 The [sort limits](#inspect-and-query) cover the input and results together, including
 one extra slot per row for the rowid and one for each window result.

@@ -23,10 +23,49 @@ def create(path):
                          "CREATE INDEX idx ON t(a)")
         db.executemany("INSERT INTO t VALUES(?,?,?,?)",
                        [(n, rng.choice(keys), rng.choice(scores), rng.choice(names)) for n in range(-75, 76)])
+        for seed in (776, 5983):
+            # No competing index. These tests deliberately check the
+            # order SQLite chooses within ties on this physical scan.
+            db.execute(f"CREATE TABLE ties{seed}(id INTEGER PRIMARY KEY,a,b,c)")
+            db.executemany(f"INSERT INTO ties{seed} VALUES(?,?,?,?)", tied_rows(random.Random(seed)))
         db.commit()
 
 
+def tied_rows(rng):
+    return [(i, rng.randrange(4), rng.randrange(4), rng.randrange(4)) for i in range(20)]
+
+
+def interleaved(seed, distinct=False):
+    rng = random.Random(seed)
+    tied_rows(rng)  # Continue the stream after the fixture rows.
+
+    def call(key):
+        function = rng.choice(["rank()", "row_number()", "dense_rank()", "ntile(2)",
+                               "cume_dist()", "percent_rank()", "sum(id)", "count(*)"])
+        frame = rng.choice(["", "", "", " ROWS UNBOUNDED PRECEDING",
+                            " GROUPS UNBOUNDED PRECEDING", " RANGE UNBOUNDED PRECEDING"])
+        return f"{function} OVER (ORDER BY {key}{frame})"
+
+    for _ in range(1536):
+        keys = rng.choice(["aba", "abca", "abcb", "abac", "ab", "abbcaa", "abaac", "aabbc"])
+        calls = ",".join(call(k) for k in keys)
+        if distinct:
+            order = rng.choice(["2", "3", "3 DESC,2", "2 DESC,3"])
+        elif seed == 776:
+            order = rng.choice(["", "id", call("a"), call("b") + ",id"])
+        else:
+            order = rng.choice(["2", "3", "2,3", "3,2 DESC", "2,4" if len(keys) > 2 else "3",
+                                call("a"), call("a") + "," + call("b")])
+        suffix = " ORDER BY " + order if order else ""
+        prefix = "SELECT DISTINCT" if distinct else "SELECT"
+        yield f"{prefix} id,{calls} FROM ties{seed}{suffix}"
+
+
 def queries():
+    yield from interleaved(776)
+    yield from interleaved(5983)
+    yield from interleaved(5983, distinct=True)
+
     for function, partition, key, where, output in product(
         ["row_number()", "count(*)", "count(b)", "sum(id)", "avg(b)", "total(b)", "min(a)", "max(c)"],
         ["", "PARTITION BY a", "PARTITION BY b", "PARTITION BY c"],
@@ -118,6 +157,20 @@ def queries():
         for buckets in (1, 2, 3, 4, 7, 31, 151, 2**63 - 1):
             yield (f"SELECT id,ntile({buckets}) OVER w AS tile,percent_rank() OVER w,cume_dist() OVER w "
                    f"FROM t {where} WINDOW w AS ({spec},id) ORDER BY tile DESC,id")
+
+    # Different windows share rows and retain their output positions.
+    # Reuse the first window after the second and order by a third one.
+    for partition, first, second, where, output in product(
+        ["", "PARTITION BY a", "PARTITION BY b", "PARTITION BY a,c"],
+        ["a", "c DESC", "b DESC NULLS FIRST", "b NULLS LAST,c DESC"],
+        ["id", "a,id DESC", "c,id", "b DESC,id"],
+        ["", "WHERE id BETWEEN -43 AND 60", "WHERE a=1", "WHERE a='abc'"],
+        ["r,p DESC,id", "sum(id) OVER (PARTITION BY c) DESC,id"],
+    ):
+        yield (f"SELECT id,rank() OVER w AS r,row_number() OVER z AS p,count(*) OVER w AS n,"
+               f"max(c) OVER (),ntile(4) OVER z FROM t {where} "
+               f"WINDOW w AS ({partition} ORDER BY {first}), z AS (ORDER BY {second}) "
+               f"ORDER BY {output} LIMIT 19 OFFSET 2")
 
 
 def main():

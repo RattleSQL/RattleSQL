@@ -91,6 +91,7 @@
         "window-partition-by-and-order-by": 130,
         "window-without-partition-by-or-order-by": 150,
         "window-in-subquery": 167,
+        "window-multiple-functions": 205,
         "window-duplicate-name": 312,
         "window-name-with-space": 336,
         "window-rowid-in-result": 522,

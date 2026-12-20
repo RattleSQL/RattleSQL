@@ -4,7 +4,7 @@ use crate::function::{Calculation, Key};
 use crate::filter::{ComparisonOp, Field, MAX_TERMS, Number, Step, Test};
 use crate::record::{Cell, Row, Value};
 use crate::tree::{Access, Bounds};
-use crate::sort::{ASC, Direction, Frame, Order, Window, WindowFunction};
+use crate::sort::{ASC, Direction, Frame, Order, Window, WindowFunction, WindowPass};
 use crate::group::{Format, Groups, Kind, TextArg, Transform};
 use crate::schema::{Table, columns};
 use crate::token::Tokens;
@@ -1088,17 +1088,22 @@ fn window_name(t: &mut Tokens<'_>) -> Check<String> {
 // A fixed start lets every aggregate advance once per input row.
 // With no numeric offset, GROUPS and RANGE end on the same peer.
 fn window_frame(t: &mut Tokens<'_>) -> Check<Frame> {
-    let rows = t.eat("rows");
-    if !rows && !t.eat("range") && !t.eat("groups") { return Ok(Frame::Peers); }
+    let mut frame = if t.eat("rows") { Frame::Rows }
+        else if t.eat("groups") { Frame::Groups }
+        else if t.eat("range") { Frame::Range }
+        else { return Ok(Frame::Range); };
     let between = t.eat("between");
     if !t.eat("unbounded") { return Err("expected UNBOUNDED PRECEDING"); }
     t.expect("preceding")?;
-    let mut frame = if rows { Frame::Rows } else { Frame::Peers };
     if between {
         t.expect("and")?;
         if t.eat("unbounded") {
             t.expect("following")?;
-            frame = Frame::Partition;
+            frame = match frame {
+                Frame::Rows => Frame::AllRows,
+                Frame::Groups => Frame::AllGroups,
+                _ => Frame::AllRange,
+            };
         } else {
             t.expect("current")?;
             t.expect("row")?;
@@ -1166,12 +1171,87 @@ fn window_definitions(t: &mut Tokens<'_>) -> Check<Vec<(String, WindowKeys)>> {
     Ok(definitions)
 }
 
+// SQLite rewrites ranking calls to their own frames before grouping
+// matching windows. This matters when an intervening sort reorders ties.
+#[derive(PartialEq)]
+enum Sequence { Fixed(Frame), PercentRank, CumeDist, Ntile }
+
+fn sequence(function: &WindowFunction, frame: Frame) -> Sequence {
+    match function {
+        WindowFunction::RowNumber => Sequence::Fixed(Frame::Rows),
+        WindowFunction::Rank | WindowFunction::DenseRank => Sequence::Fixed(Frame::Range),
+        WindowFunction::PercentRank => Sequence::PercentRank,
+        WindowFunction::CumeDist => Sequence::CumeDist,
+        WindowFunction::Ntile(_) => Sequence::Ntile,
+        WindowFunction::Aggregate(_, _) => Sequence::Fixed(frame),
+    }
+}
+
+// SQLite resolves an ORDER BY alias or ordinal to a copy of the
+// projected expression. During the first window rewrite, this copy
+// moves inside the outer pass. It follows earlier ordering terms,
+// but must still run outside any later ORDER BY-only window.
+fn order_windows(passes: &mut Vec<WindowPass>, functions: &[(WindowFunction, Frame)],
+                 projected: usize, base: usize, order: &[(usize, Direction)], distinct: bool) {
+    if passes.len() < 2 { return; }
+    let outer = &mut passes[0];
+    let mut early = Vec::new();
+    for &(key, _) in order {
+        if key < base { continue; }
+        let index = key - base;
+        if !outer.slots.contains(&index) { continue; }
+        if index < projected {
+            early.push(index);
+        } else {
+            // An explicit repeat binds the last equal projection.
+            for &slot in outer.slots.iter().rev() {
+                if slot < projected && functions[slot].0 == functions[index].0 {
+                    early.push(slot);
+                    early.push(index);
+                    break;
+                }
+            }
+        }
+    }
+    if early.is_empty() { return; }
+    early.sort_unstable();
+    early.dedup();
+    // DISTINCT keeps the projection separate from the ORDER BY copy.
+    // Preserve the inner traversal, but compute all outputs in place.
+    if distinct {
+        let sort = WindowPass { keys: outer.keys.to_vec(), partition: outer.partition, slots: Vec::new() };
+        passes.push(sort);
+        return;
+    }
+    // Keep the outer traversal even when only its sort remains.
+    outer.slots.retain(|slot| !early.contains(slot));
+    let pass = WindowPass { keys: outer.keys.to_vec(), partition: outer.partition, slots: early };
+    let mut seen = false;
+    for &(key, _) in order {
+        if key < base { continue; }
+        let index = key - base;
+        if pass.slots.contains(&index) { seen = true; }
+        if seen && index >= projected {
+            for i in 1..passes.len() {
+                if passes[i].slots.first() == Some(&index) {
+                    passes.insert(i, pass);
+                    return;
+                }
+            }
+        }
+    }
+    passes.push(pass);
+}
+
 // The WINDOW clause appears between HAVING and ORDER BY. Resolve names
 // once both the projection and the ordering terms have queued their calls.
 fn bind_windows(definitions: &[(String, WindowKeys)], table: &Table, scope: &Scope,
-                pending: Vec<(WindowFunction, WindowSource)>) -> Check<Option<Window>> {
+                pending: Vec<(WindowFunction, WindowSource)>, projected: usize,
+                order: &[(usize, Direction)], distinct: bool) -> Check<Option<Window>> {
     if pending.is_empty() && !definitions.is_empty() { return Err("expected a window function"); }
-    let mut window: Option<Window> = None;
+    if pending.is_empty() { return Ok(None); }
+    let mut functions = Vec::new();
+    let mut groups: Vec<(Sequence, WindowPass)> = Vec::new();
     for (function, source) in pending {
         let spec = match &source {
             WindowSource::Inline(inline) => inline,
@@ -1190,19 +1270,33 @@ fn bind_windows(definitions: &[(String, WindowKeys)], table: &Table, scope: &Sco
         for part in &spec.partition { keys.push((aggregate_slot(part, table, scope, true)?, ASC)); }
         let partition = keys.len();
         for (key, dir) in &spec.order { keys.push((aggregate_slot(key, table, scope, true)?, *dir)); }
-        // Compare physical keys, the partition boundary and NULL placement.
-        let shared = match &mut window {
-            Some(existing) => {
-                if partition != existing.partition || keys != existing.keys {
-                    return Err("window functions require the same partition and order");
-                }
-                existing
-            }
-            None => window.insert(Window { keys, partition, functions: Vec::new() }),
-        };
-        shared.functions.push((function, spec.frame));
+        let shape = sequence(&function, spec.frame);
+        let slot = functions.len();
+        functions.push((function, spec.frame));
+        let found = groups.iter().position(|(s, pass)| {
+            *s == shape && partition == pass.partition && keys == pass.keys
+        });
+        if let Some(i) = found {
+            groups[i].1.slots.push(slot);
+        } else {
+            groups.push((shape, WindowPass { keys, partition, slots: vec![slot] }));
+        }
     }
-    Ok(window)
+    // Only adjacent groups with the same traversal can share a scan.
+    let mut passes: Vec<WindowPass> = Vec::new();
+    let mut ordered = Vec::new();
+    for (_, pass) in groups { ordered.push(pass); }
+    order_windows(&mut ordered, &functions, projected, table.cols.len() + 1, order, distinct);
+    for pass in ordered {
+        if let Some(last) = passes.last_mut() {
+            if pass.partition == last.partition && pass.keys == last.keys {
+                last.slots.extend(pass.slots);
+                continue;
+            }
+        }
+        passes.push(pass);
+    }
+    Ok(Some(Window { functions, passes }))
 }
 
 pub fn window_item(t: &mut Tokens<'_>) -> Check<Option<Item>> {
@@ -1715,8 +1809,10 @@ fn select_fields(bounds: &mut Bounds, slots: &[usize], n: usize, sort: &Option<O
                     if *slot < n { bounds.selected[*slot] = true; }
                 }
             }
-            for &(slot, _) in &window.keys {
-                if slot < n { bounds.selected[slot] = true; }
+            for pass in &window.passes {
+                for &(slot, _) in &pass.keys {
+                    if slot < n { bounds.selected[slot] = true; }
+                }
             }
         }
     }
@@ -2460,6 +2556,7 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
         }
     }
     let definitions = window_definitions(&mut t)?;
+    let projected_windows = pending.len();
     let count = having.is_empty() && !explicit && kinds.len() == 1 && matches!(kinds[0], Kind::All);
     let grouped = explicit || (aggregates && !count);
     bounds.count_only = count;
@@ -2503,7 +2600,7 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
     if !pending.is_empty() && (join.is_some() || table.leading.is_some() || forced) {
         return Err(PrepareError::Sql("expected one rowid table or a subquery for window functions"));
     }
-    let window = bind_windows(&definitions, &table, visible, pending)?;
+    let window = bind_windows(&definitions, &table, visible, pending, projected_windows, &keys, distinct)?;
     if distinct {
         if forced { return Err(PrepareError::Sql("forced indexes on DISTINCT are unsupported")); }
         if outputs > 64 { return Err(PrepareError::Sql("at most 64 DISTINCT columns")); }

@@ -477,6 +477,24 @@ DISTRIBUTIONS = [
      "LIMIT ?", [4], (4, 58, 3503)),
 ]
 
+MULTIPLE_WINDOWS = [
+    ("album vs catalogue", "SELECT Name,Milliseconds,rank() OVER album AS local_rank,"
+     "rank() OVER catalogue AS overall_rank FROM Track "
+     "WINDOW album AS (PARTITION BY AlbumId ORDER BY Milliseconds DESC),catalogue AS (ORDER BY Milliseconds DESC) "
+     "ORDER BY overall_rank,TrackId LIMIT ?", [5], (5, 58, 3503)),
+    ("tied ranks", "WITH q(id,title,album,ms,place,overall) AS (SELECT TrackId,Name,AlbumId,Milliseconds,"
+     "rank() OVER (PARTITION BY AlbumId ORDER BY Milliseconds DESC),rank() OVER (ORDER BY Milliseconds DESC) "
+     "FROM Track) SELECT title,ms,place,overall FROM q WHERE album=? ORDER BY place,id LIMIT ? OFFSET ?",
+     [24, 3, 4], (3, 58, 3503)),
+    ("album order", "SELECT TrackId,Name,row_number() OVER play AS pos,rank() OVER duration AS place,"
+     "sum(Milliseconds) OVER play AS elapsed FROM Track WHERE AlbumId=? "
+     "WINDOW play AS (ORDER BY TrackId),duration AS (ORDER BY Milliseconds DESC) "
+     "ORDER BY place,TrackId LIMIT ?", [24, 5], (5, 5, 46)),
+    ("album by genre", "SELECT TrackId,Name,rank() OVER (PARTITION BY AlbumId ORDER BY Milliseconds DESC) AS place "
+     "FROM Track ORDER BY sum(Milliseconds) OVER (PARTITION BY GenreId) DESC,place,TrackId LIMIT ?",
+     [5], (5, 58, 3503)),
+]
+
 JSON_READS = [
     ("album titles", "SELECT json_valid(j),json_type(j),json_array_length(j),json_type(j,?) "
      "FROM (SELECT json_group_array(Name) AS j FROM Track WHERE AlbumId=?)", ["$[0]", 1], (1, 4, 20)),
@@ -708,7 +726,8 @@ def run(app, env):
                                ("prices", PRICE_FILTERS), ("stored patterns", STORED_PATTERNS),
                                ("JSON reads", JSON_READS), ("window", LEADERS + RUNNING + SHARED + NAMED),
                                ("result windows", RESULT_WINDOWS), ("ordered windows", ORDER_WINDOWS),
-                               ("frames", FRAME_WINDOWS), ("distributions", DISTRIBUTIONS)):
+                               ("frames", FRAME_WINDOWS), ("distributions", DISTRIBUTIONS),
+                               ("multiple windows", MULTIPLE_WINDOWS)):
             for name, sql, params, expected in queries:
                 answer, cost = measure(app, env, node, db, path, image, sql, params)
                 if not answer or (cost["rows"], cost["pages"], cost["decoded"]) != expected:

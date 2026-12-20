@@ -95,7 +95,6 @@ class WindowTests(DatabaseCase):
                     "id AS s FROM t ORDER BY max(s) OVER ()",
                     "id FROM t ORDER BY max(alt) OVER ()",
                     "id FROM t ORDER BY count(*) OVER (PARTITION BY missing)",
-                    "id,rank() OVER (ORDER BY id) FROM t ORDER BY sum(id) OVER ()",
                     "DISTINCT id FROM t ORDER BY sum(score) OVER ()",
                     "DISTINCT alt,max(id) OVER () FROM t",
                     "count(*) FROM t ORDER BY sum(id) OVER ()",
@@ -204,8 +203,6 @@ class WindowTests(DatabaseCase):
                     "rank() OVER w FROM t WINDOW w AS ()",
                     "rank() OVER w FROM t WINDOW w AS (ORDER BY id ROWS CURRENT ROW)",
                     "rank() OVER w FROM t WINDOW w AS (base ORDER BY id)",
-                    "max(id) OVER w,min(id) OVER v FROM t WINDOW w AS (ORDER BY id),v AS (ORDER BY score)",
-                    "max(id) OVER w,min(id) OVER (ORDER BY id) FROM t WINDOW w AS (PARTITION BY id)",
                     "max(id) OVER w FROM t WINDOW w AS (ORDER BY id) WHERE id=1",
                     "max(id) OVER w FROM t WINDOW " + ",".join(["w AS ()"] * 17)]:
             with self.subTest(sql=sql):
@@ -247,6 +244,62 @@ class WindowTests(DatabaseCase):
         self.compare("SELECT id, rank() OVER (ORDER BY score), dense_rank() OVER (ORDER BY score) "
                      "FROM t WHERE score IS NULL ORDER BY id")
 
+    def test_independent_windows(self):
+        self.compare(
+            "SELECT id,rank() OVER (ORDER BY id) FROM t ORDER BY sum(id) OVER ()",
+            "SELECT max(id) OVER w,min(id) OVER v FROM t WINDOW w AS (ORDER BY id),v AS (ORDER BY score)",
+            "SELECT max(id) OVER w,min(id) OVER (ORDER BY id) FROM t WINDOW w AS (PARTITION BY id)",
+            "SELECT max(id) OVER (),min(id) OVER (ORDER BY id) FROM t",
+            "SELECT min(id) OVER (PARTITION BY album),max(id) OVER (ORDER BY album) FROM t",
+            "SELECT sum(id) OVER (ORDER BY score),avg(id) OVER (ORDER BY score NULLS LAST) FROM t",
+            "SELECT min(id) OVER (PARTITION BY album, score),max(id) OVER (PARTITION BY score, album) FROM t",
+            "SELECT row_number() OVER (ORDER BY id),row_number() OVER (ORDER BY id DESC) FROM t",
+            "SELECT DISTINCT rank() OVER (ORDER BY score),rank() OVER (ORDER BY album) FROM t ORDER BY 2,1",
+            "WITH q(k,v,i) AS (SELECT album,score,id FROM t WHERE id>0) SELECT i,ntile(3) OVER w,"
+            "sum(v) OVER z,cume_dist() OVER w FROM q WINDOW w AS (ORDER BY i),"
+            "z AS (PARTITION BY k ORDER BY v DESC) ORDER BY 3,i LIMIT 4 OFFSET 1",
+        )
+
+    def test_interleaved_windows(self):
+        # Repeating a window shares its earlier traversal. Changing the
+        # frame can require another pass even with identical key columns.
+        self.create("""CREATE TABLE t(id INTEGER PRIMARY KEY,a,b,c);
+            INSERT INTO t VALUES(1,2,2,1),(2,1,2,1),(3,1,1,2),(4,2,1,2);""")
+        for last in ["rank() OVER (ORDER BY a)", "sum(id) OVER (ORDER BY a)",
+                     "row_number() OVER (ORDER BY a)", "count(*) OVER (ORDER BY a ROWS UNBOUNDED PRECEDING)",
+                     "rank() OVER (ORDER BY a DESC)", "count(*) OVER (ORDER BY a GROUPS UNBOUNDED PRECEDING)"]:
+            self.compare(f"SELECT id,rank() OVER (ORDER BY a),row_number() OVER (ORDER BY b),{last} FROM t")
+        self.compare("SELECT id,row_number() OVER w,row_number() OVER z,row_number() OVER w FROM t "
+                     "WINDOW w AS (ORDER BY a),z AS (ORDER BY b)",
+                     "SELECT id,row_number() OVER (ORDER BY a) FROM t ORDER BY rank() OVER (ORDER BY b)")
+
+    def test_order_by_reused_window(self):
+        # An ordinal, an alias and an explicit repeat can all move
+        # the numbered column inside an intervening sort by b.
+        self.create("""CREATE TABLE t(id INTEGER PRIMARY KEY,a,b,c);
+            INSERT INTO t VALUES(1,2,2,1),(2,1,2,1),(3,1,1,2),(4,2,1,2);""")
+        number = "row_number() OVER (ORDER BY a)"
+        for key in ["2", "n", number, "row_number() OVER (ORDER BY a GROUPS UNBOUNDED PRECEDING)"]:
+            self.compare(f"SELECT id,{number} AS n,row_number() OVER (ORDER BY b) FROM t ORDER BY {key}",
+                         f"SELECT id,{number} AS n,row_number() OVER (ORDER BY b) FROM t "
+                         f"ORDER BY {key},cume_dist() OVER (ORDER BY c)",
+                         f"SELECT id,{number} AS n,row_number() OVER (ORDER BY b) FROM t "
+                         f"ORDER BY cume_dist() OVER (ORDER BY c),{key}")
+        # DISTINCT retains the projected result in the outer pass. SQLite
+        # still uses the inner ordering to break ties in the other window.
+        self.compare(f"SELECT DISTINCT id,{number} AS n,row_number() OVER (ORDER BY b) FROM t ORDER BY n",
+                     f"SELECT DISTINCT id,{number},row_number() OVER (ORDER BY b) FROM t ORDER BY 3 DESC,2")
+        self.compare(f"SELECT id,{number},row_number() OVER (ORDER BY b),{number} FROM t ORDER BY 2",
+                     f"SELECT id,{number},row_number() OVER (ORDER BY b),{number} FROM t ORDER BY 4")
+
+    def test_independent_limits(self):
+        calls = [f"count(*) OVER (ORDER BY {','.join(['score'] * n)} {direction})"
+                 for n in range(1, 9) for direction in ("ASC", "DESC")]
+        self.compare("SELECT " + ",".join(calls) + " FROM t ORDER BY id")
+        self.cli("SELECT " + ",".join(calls) + ",max(id) OVER () FROM t", error=True)
+        self.cli("SELECT max(id) OVER (ORDER BY score),count(*) OVER (PARTITION BY alt) FROM t", error=True)
+        self.cli("SELECT min(id) OVER (ORDER BY title),sum(score) OVER (ORDER BY missing) FROM t", error=True)
+
     def test_shared_limits(self):
         keys = ",".join(["album"] * 8)
         self.compare("SELECT " + ",".join([f"count(*) OVER (PARTITION BY {keys})"] * 16)
@@ -258,6 +311,9 @@ class WindowTests(DatabaseCase):
             WITH RECURSIVE c(v) AS (VALUES(2) UNION ALL SELECT v+1 FROM c WHERE v<8)
             INSERT INTO t SELECT v,NULL FROM c;""")
         self.assertIn("payload limit", self.cli("SELECT max(b) OVER (),min(b) OVER () FROM t LIMIT 1", error=True))
+        # Each sort must charge copies against the same byte limit.
+        self.assertIn("payload limit", self.cli(
+            "SELECT max(b) OVER (),max(b) OVER (ORDER BY k) FROM t LIMIT 1", error=True))
         self.create("""CREATE TABLE t(a,b,c,d,e,f,g,h,i,j,k,l,m,n);
             WITH RECURSIVE c(v) AS (VALUES(1) UNION ALL SELECT v+1 FROM c WHERE v<65536)
             INSERT INTO t(a) SELECT v FROM c;""")
@@ -401,11 +457,7 @@ class WindowTests(DatabaseCase):
                      "sum(score) OVER (ORDER BY id ROWS BETWEEN UNBOUNDED PRECEDING)",
                      "sum(score) OVER (ORDER BY id ROWS UNBOUNDED PRECEDING AND CURRENT ROW)",
                      "max(alt) OVER ()", "max(bad.id) OVER ()", "sum(title) OVER ()",
-                     "max(id) OVER (),min(id) OVER (ORDER BY id)",
-                     "min(id) OVER (PARTITION BY album),max(id) OVER (ORDER BY album)",
-                     "sum(id) OVER (ORDER BY score),avg(id) OVER (ORDER BY score NULLS LAST)",
                      "count(*) OVER (PARTITION BY album, alt)",
-                     "min(id) OVER (PARTITION BY album, score),max(id) OVER (PARTITION BY score, album)",
                      "group_concat(title) OVER ()", "count(*) OVER (ORDER BY score RANGE CURRENT ROW)"]:
             with self.subTest(expr=expr):
                 self.cli(f"SELECT {expr} FROM t", error=True)
@@ -428,7 +480,7 @@ class WindowTests(DatabaseCase):
                     "row_number() OVER (ORDER BY bad.id) FROM t",
                     "row_number() OVER (ORDER BY id) FROM t a JOIN t b ON a.id=b.id",
                     f"{expr} AS n FROM t WHERE n>2", f"{expr} FROM w",
-                    f"{expr}, row_number() OVER (ORDER BY id DESC) FROM t", f"{expr}, count(*) FROM t",
+                    f"{expr}, count(*) FROM t",
                     f"{expr} FROM t GROUP BY album",
                     "id AS k, row_number() OVER (ORDER BY k) FROM t"]:
             with self.subTest(sql=sql):

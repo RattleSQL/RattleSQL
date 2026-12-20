@@ -70,7 +70,7 @@ Qualify columns with the table or its alias. Use AS for result names.
 WHERE and GROUP BY accept aliases of columns. HAVING accepts numeric aggregate aliases.
 Round a number to a whole REAL with round(value). Join up to eight HAVING comparisons with AND.
 Grouped ORDER BY accepts functions on aggregates and integer multiples of numeric results.
-Share one window across up to 16 functions and partition by up to eight columns.
+Use up to 16 window calls, each with up to eight partition and eight order columns.
 Write OVER (ORDER BY id) or name it with OVER w and WINDOW w AS (ORDER BY id).
 On a table, put ORDER BY inside OVER for row_number(), rank(), dense_rank(),
 percent_rank(), cume_dist() and ntile(N). Use a positive integer literal for N.

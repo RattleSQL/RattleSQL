@@ -27,6 +27,11 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   on a new partition. Row numbers advance within ties. Filter before computing the window and apply
   DISTINCT to the projected tuple in window order before the final ORDER BY and LIMIT. Test which
   of INTEGER 1 and REAL 1.0 survives. Hidden window results never enter aliases or ordinals.
+  Group by resolved keys and effective frame before merging adjacent equal traversals. Preserve
+  original output slots. Apply stable sorts from the innermost pass out. A repeated ORDER BY
+  expression, ordinal or alias can move a projected result inside another pass. Check both
+  directions with test_order_by_reused_window and the interleaved cases in tools/windows.py.
+  With DISTINCT keep the projection in the outer pass while preserving the inner tie order.
   Resolve the frame per function. Advance ROWS before each row, RANGE and GROUPS before each peer
   group, and whole partitions once at their first row. Ranking ignores the frame. Reject sliding
   starts until the accumulator can remove values with SQLite's storage classes and overflow behavior.

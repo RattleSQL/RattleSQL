@@ -19,6 +19,8 @@
   GROUPS and relative ranks. Include singleton partitions and more buckets than rows.
   For derived windows vary the inner page, outer WHERE, partition and order independently.
   Order DISTINCT by the full output tuple. Adding a rowid to that tuple prevents duplicate removal.
+  Keep the interleaved cases on unindexed tables. They intentionally compare exact SQLite tie
+  order when output positions and hidden sort keys interact. Preserve the seeds and row order.
   Verify the exact album 24 query, rows and page counts in [ties.json](../site/ties.json) with
   `make catalogue`. Keep the highlighted SQL and keyboard choices in `webcheck.py` aligned with it.
 - Keep [joins.py](joins.py) independent of the pinned SQL sample. Require an exact match on all

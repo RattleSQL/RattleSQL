@@ -38,8 +38,8 @@ None of the three queries specifies ORDER BY.
 ## Second sample
 
 The [second sample](https://rattlesql.dev/coverage.html#extra) asks about expressions,
-window functions and JSON. On SQLite 3.46.1 and 3.53.1, the checked CLI matched 177 of
-568 reads in order and refused 391 before returning a row. Of the 568, 470 test JSON.
+window functions and JSON. On SQLite 3.46.1 and 3.53.1, the checked CLI matched 178 of
+568 reads in order and refused 390 before returning a row. Of the 568, 470 test JSON.
 These cases exercise different features from the first sample. Keep the two scores separate.
 
 | Turso suite | Matched | Reads |
@@ -48,7 +48,7 @@ These cases exercise different features from the first sample. Keep the two scor
 | GLOB | 9 | 9 |
 | Arithmetic and math | 40 | 43 |
 | NULL | 6 | 6 |
-| Window functions | 26 | 37 |
+| Window functions | 27 | 37 |
 | JSON | 93 | 470 |
 
 Run `make dialect-extra` with SQLite 3.46 or later and JSON support. Use
@@ -90,9 +90,11 @@ four tracks are longer than the two tied tracks. Both have a percent rank of
 4/22 and a cumulative distribution of 6/23. The [quartiles](cli.md#running-totals-on-main)
 use the same five page visits. Comparing all albums takes 58 table page visits.
 
-Three more queries use WINDOW to name the sort, including a CTE that compares
-track lengths by album and composer. The named and inline timeline queries both
-read the same ten tracks in four page visits.
+[Rank both songs](cli.md#running-totals-on-main) within their album and against
+the entire catalogue in one SELECT. Both rank fifth on album 24 and 2,037th
+among 3,503 tracks. The checked CLI visits 58 track pages once across both
+rankings. Each sort rearranges positions in one buffer. The pinned Turso
+`window-multiple-functions` case uses six functions across four window definitions.
 
 A [CTE](cli.md#reading-a-query-result-on-main) can limit the input before ranking.
 Take the first 100 tracks by ID, keep tracks lasting at least five minutes, then
@@ -105,10 +107,11 @@ Sort tracks by total album duration without returning that total, or use
 to show one total per album. Both read 3,503 tracks on 58 pages. Album 229
 leads with 70,665,582 ms. Its first track is “A Tale of Two Cities”.
 
-`make windows` generates [6,144 queries](../tools/windows.py) on a separate snapshot.
+`make windows` generates [11,264 queries](../tools/windows.py) on a separate snapshot.
 The fixture mixes INTEGER 1, REAL 1.0, TEXT '1' and a single byte 0x31. The first two
-share a partition, the other two each have their own. The final order breaks ties
-by rowid or the full DISTINCT tuple. The window order deliberately keeps ties.
+share a partition, the other two each have their own. In 4,608 cases the same sort keys
+reappear with different frames. These check SQLite's exact traversal on two unindexed
+tables. SQL allows ties to come out differently on another plan.
 Run `make verify` to repeat the comparison with the checked build.
 
 ## Join checks

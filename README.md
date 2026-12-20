@@ -98,6 +98,9 @@ read three, including the schema. Run [`make trace`](docs/measurements.md) to se
 and their artists. Three songs on one AC/DC album take five records.
 Pick three different artists and the reader decodes nine.
 
+Two songs on the same album last exactly 240,091 ms. They tie for fifth.
+Does the next song rank sixth or seventh? [Try](https://rattlesql.dev/coverage.html#ties) both rankings.
+
 [Sorting](https://rattlesql.dev/coverage.html#limit) · [Indexes](docs/indexes.md) · [BLOBs](https://rattlesql.dev/#reads) · [A million rows](docs/measurements.md#a-million-rows)
 
 ## Embed the reader
