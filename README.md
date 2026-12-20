@@ -98,7 +98,7 @@ byte returns Titan. The checked reader and SQLite return nothing.
 ```sh
 make counterexample  # Check the real build, reject two faults, replay them in isolation
 make verify          # Run SQLite comparisons on the checked executable
-make mutation        # Require rejection on four specific contracts
+make mutation        # Require rejection on five specific contracts
 ```
 
 Rattle checks the [production decoder](wire/src/lib.rt) for **every input
@@ -109,7 +109,7 @@ consumed interval cannot change a successful result.
 
 [Read the proof walkthrough](docs/varint.md) for the exact scope and trust
 assumptions. Other checked helpers cover page sizing, field assembly, search
-midpoints and overflow placement. Full SQL equivalence remains open.
+midpoints, local placement and [overflow intervals](docs/measurements.md#overflow-arithmetic). Full SQL equivalence remains open.
 
 ## Bring a database
 

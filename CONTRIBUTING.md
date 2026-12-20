@@ -33,7 +33,7 @@ support. The CLI has no Python or SQLite runtime dependency.
 | `make proof-wire` | Check just the storage library and its dependencies |
 | `make proof` | Produce the checked executable at `bazel-bin/rattlesql` |
 | `make verify` | Run tests and the matrix on the checked executable |
-| `make mutation` | Require rejection of four deliberately broken storage rules |
+| `make mutation` | Require rejection of five deliberately broken storage rules |
 | `make counterexample` | Replay [two rejected decoders](docs/varint.md) on actual inputs |
 
 The [setup script](tools/setup) pins an unofficial prebuilt compiler from

@@ -123,3 +123,21 @@ serial type and declared width, follows links only as far as required and
 emits projected fields in SQL order. A visited page, even for one link, counts
 toward cycle detection. Unvisited data can contain undetected errors. Use
 SQLite's integrity checks when the goal is to validate the entire snapshot.
+
+### Overflow arithmetic
+
+The [`overflow_stop` contract](../wire/src/lib.rt) checks the exclusive end
+of a single overflow interval for all machine-word inputs. If bytes remain
+and usable space exceeds the four-byte pointer, the end strictly advances,
+never passes the record length and uses all available data space unless
+the record ends earlier. The clauses state additions as mathematical sums,
+including cases where adding a full page to the offset would overflow a
+machine word. The implementation subtracts first. Exhausted offsets and
+unusable sizes leave the cursor unchanged.
+
+`make proof-wire` checks the arithmetic. `make mutation` shortens a nonfinal
+page by one byte and requires rejection on the full-page equation. On
+512-byte pages the correct first interval starting at 39 ends at 547 when
+the record is at least that long. The mutant ends at 546 for a longer record.
+The contract does not establish page ownership, I/O correctness, or that a
+chain is complete. Those assumptions are tested in the [reader](../tests/test_projection.py).

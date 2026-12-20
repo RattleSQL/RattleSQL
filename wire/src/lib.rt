@@ -77,6 +77,22 @@ pub fn local_payload(usable: usize, len: usize) -> usize
     if candidate > usable - 35 { min } else { candidate }
 }
 
+// Exclusive payload offset after one overflow page. A four-byte link
+// leaves exactly usable - 4 bytes for data, except on a partial last page.
+#[total]
+pub fn overflow_stop(start: usize, len: usize, usable: usize) -> usize
+    ensures exhausted { len ≤ start → result ≡ start }
+    ensures invalid { usable ≤ 4 → result ≡ start }
+    ensures progress { start < len → 4 < usable → (start < result) × (result ≤ len) }
+    ensures capacity { 4 < usable → result + 4 ≤ start + usable }
+    ensures full { 4 < usable → start + usable ≤ len + 4 → result + 4 ≡ start + usable }
+    ensures last { start < len → len + 4 ≤ start + usable → result ≡ len }
+{
+    if start >= len || usable <= 4 { return start; }
+    let capacity = usable - 4;
+    if len - start <= capacity { len } else { start + capacity }
+}
+
 // At most 8 ordinary digits precede a step, hence at most 56 prefix bits.
 // State exact arithmetic in that domain, independently of machine shifts.
 #[total]

@@ -69,7 +69,7 @@ fn payload(scan: &mut Scan<'_>, cell: &[u8], len: usize, id: i64) -> Check<Row> 
         while pos < to {
             if pos >= stop {
                 start = stop;
-                stop += (len - stop).min(usable - 4);
+                stop = wire::overflow_stop(start, len, usable);
                 if stop <= pos {
                     scan.mark(next)?;
                     next = scan.db.link(next)?;

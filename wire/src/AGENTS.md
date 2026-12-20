@@ -9,7 +9,8 @@ Read the [parent guide](../AGENTS.md) and search for `wire::` in the reader befo
   (remaining ordinary positions, prefix bits) and keep the full cursor in the postcondition.
   Run `python3 -m unittest discover -s tests -p test_varint.py` after building.
 - `midpoint` bounds a half-open interval. `local_payload` returns local bytes, excluding the four-byte
-  overflow pointer. Check [the traversal](../../src/tree.rt) when changing these conventions.
+  overflow pointer. `overflow_stop` returns the exclusive end, never the size of the next chunk.
+  Use it for both links and whole pages. Check [the traversal](../../src/tree.rt) when changing these conventions.
 - Prefer named clauses that a counterexample can identify. Specify arithmetic independently of machine
   overflow. Pair a boundary case with a neighboring input that would expose an off-by-one error.
 
