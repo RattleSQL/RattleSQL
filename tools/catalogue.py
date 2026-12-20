@@ -276,6 +276,15 @@ ALIASES = [
 ]
 
 
+LEFT_MATH = [
+    ("room on the playlist", "SELECT ? - count(*) AS places FROM PlaylistTrack WHERE PlaylistId=?", [3500, 1], (1, 9, 0)),
+    ("short albums", "SELECT AlbumId, ? - count(*) AS places FROM Track GROUP BY AlbumId "
+     "HAVING places>? ORDER BY places DESC,AlbumId LIMIT ?", [12, 9, 5], (5, 58, 3503)),
+    ("plays per hour", "SELECT AlbumId, ? / sum(Milliseconds) AS plays FROM Track GROUP BY AlbumId "
+     "ORDER BY plays DESC,AlbumId LIMIT ?", [3600000, 5], (5, 58, 3503)),
+]
+
+
 AGGREGATES = [
     ("track lists by size", "SELECT AlbumId,count(*) AS tracks FROM Track GROUP BY AlbumId "
      "ORDER BY ? * length(group_concat(Name,', ')),AlbumId LIMIT ?", [-1, 3], (3, 58, 3503)),
@@ -449,7 +458,8 @@ def run(app, env):
                                ("arithmetic", AGGREGATES), ("aliases", ALIASES), ("length", LENGTHS),
                                ("wrapped", WRAPPED), ("comparisons", COMPARISONS),
                                ("join results", JOIN_RESULTS), ("nested", NESTED), ("CASE", CASE_FILTERS),
-                               ("batch", BATCHES), ("NULL order", NULL_ORDER), ("tables", MULTI_TABLE)):
+                               ("batch", BATCHES), ("NULL order", NULL_ORDER), ("tables", MULTI_TABLE),
+                               ("left operand", LEFT_MATH)):
             for name, sql, params, expected in queries:
                 answer, cost = measure(app, env, node, db, path, image, sql, params)
                 if not answer or (cost["rows"], cost["pages"], cost["decoded"]) != expected:

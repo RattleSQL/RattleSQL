@@ -169,6 +169,12 @@ class ConstantTests(DatabaseCase):
                      "CASE " + "WHEN 1 THEN 1 "*65 + "END", "coalesce(" + "1,"*64 + "2)"):
             self.cli("SELECT " + expr, error=True)
 
+    def test_postfix_not_null(self):
+        self.compare("SELECT NULL NOT NULL, 0 NOT NULL, 'hi' NOT NULL, X'' NOT NULL",
+                     "SELECT (1/0) NOT NULL, (1+2) NOT NULL, NULL NOTNULL",
+                     "SELECT 1 IS NOT NULL, 'x' NOT GLOB '1'")
+        self.cli("SELECT 1 NOT NULL NULL", error=True)
+
     def test_arithmetic_matrix(self):
         values = ["0", "-1", "1", "2", "-7", "1.0", "-1.5", "0.1", "NULL", "9223372036854775807",
                   "-9223372036854775808", "-9223372036854775807", "1e99", "1e309", "'0.0'", "'a'",

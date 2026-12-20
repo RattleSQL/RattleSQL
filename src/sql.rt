@@ -1037,7 +1037,7 @@ fn sign(t: &mut Tokens<'_>) -> Option<bool> {
 fn aggregate_rhs(t: &mut Tokens<'_>) -> Check<Option<(String, Option<bool>, Item)>> {
     let mut probe = Tokens { rest: t.rest };
     let op = probe.next()?;
-    if !matches!(op, "+" | "-" | "*" | "/" | "%") { return Ok(None); }
+    if !scalar::arithmetic_op(op) { return Ok(None); }
     let unary = sign(&mut probe);
     let mut name = Tokens { rest: probe.rest };
     if !name.eat("count") && !name.eat("sum") && !name.eat("avg")
@@ -1678,6 +1678,23 @@ pub fn parse(schema: &[Row], query: &str, params: &[Cell<'_>], derived: Option<&
     loop {
         let start = t.rest.trim_start();
         let parens = t.eat("(");
+        // Keep the written operand order. A leading sign may belong
+        // either to the constant here or to the aggregate below.
+        let mut probe = Tokens { rest: t.rest };
+        sign(&mut probe);
+        let token = probe.next()?;
+        let first = token.as_bytes()[0];
+        if first.is_ascii_digit() || first == b'?' || first == b'.' || token.eq_ignore_ascii_case("null") {
+            let constant = scalar::numeric_argument(&mut t, params, &mut next)?;
+            let (op, unary, mut arg) = aggregate_rhs(&mut t)?.ok_or("expected operation on aggregate")?;
+            if parens { t.expect(")")?; }
+            arg.expression = start[..start.len()-t.rest.len()].to_string();
+            arg.label = alias(&mut t, false)?;
+            let calc = Calculation::Arithmetic(scalar::Calculation::leading(op, constant));
+            projected.push((arg, unary, Some(calc), None));
+            if !t.eat(",") { break; }
+            continue;
+        }
         let unary = sign(&mut t);
         let (mut output, mut calc) = if unary.is_some() {
             let arg = operand_item(&mut t, false)?;

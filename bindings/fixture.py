@@ -293,6 +293,15 @@ def parameter_cases(path):
             ("SELECT names.*,sample.id FROM names NATURAL JOIN sample WHERE names.id=? ORDER BY names.id", [7]),
             ("SELECT x.id,y.id FROM names x CROSS JOIN names y ORDER BY 1,2 LIMIT ? OFFSET ?", [3, 4]),
             ("SELECT count(*) FROM sample a JOIN sample b USING(n) WHERE a.id>?", [4]),
+            ("SELECT ?-count(*),? / sum(n), ? % sum(n), ? * -count(*) FROM sample WHERE id<=?",
+             [23, 1000, 21, -2, 8]),
+            ("SELECT n,? - count(*) AS places FROM sample WHERE n>=? GROUP BY n "
+             "HAVING places>? ORDER BY places,n LIMIT ?", [5, 4, 2, 3]),
+            ("SELECT ? / sum(n),? * avg(n), ? % count(*) FROM sample WHERE id>?", [3, 2, 1, 50]),
+            ("SELECT ? >> sum(n),? << count(*),? & sum(n),? | count(*),sum(n) & max(id) FROM sample "
+             "WHERE id<=?", [-5, 17, 1, 8, 5]),
+            ("SELECT id,n & ?,n << ?,n >> ? FROM sample WHERE id<=? ORDER BY id", [3, -1, -64, 5]),
+            ("SELECT ? NOT NULL, ? NOT NULL, ? NOT NULL", [None, b"", 7]),
             ("SELECT a.id,b.label,c.raw FROM sample a LEFT JOIN names b ON a.id=b.id AND b.id>? "
              "LEFT JOIN sample c ON c.id=b.id AND c.raw=? WHERE a.id<=? ORDER BY a.id", [1, b"a\0b", 11]),
             ("SELECT a.id,b.label,c.raw FROM sample a LEFT JOIN names b USING(id) "
@@ -425,6 +434,10 @@ DATA_ERRORS = [
 
 
 REJECTED = [
+    ("SELECT ? / count(*) FROM sample", [b"3"]),
+    ("SELECT ? & count(*) FROM sample", ["1"]),
+    ("SELECT ? - count(*) FROM sample WHERE id>?", [1]),
+    ("SELECT ? + count(*) * 2 FROM sample", [2]),
     ("SELECT id FROM names a JOIN names b USING(id) JOIN sample c ON c.id=a.id WHERE c.id=?", [2]),
     ("SELECT * FROM sample a JOIN names b ON c.id=a.id JOIN names c ON c.id=?", [1]),
     ("SELECT * FROM names a JOIN names b USING(id) JOIN names c USING(id) "

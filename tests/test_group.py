@@ -85,6 +85,28 @@ class GroupTests(DatabaseCase):
             self.create("CREATE TABLE t(g INTEGER,n INTEGER,id INTEGER PRIMARY KEY)" + layout, 512, rows)
             self.compare(*queries)
 
+    def test_left_operands_and_bits(self):
+        self.create("CREATE TABLE t(g INTEGER, n INTEGER, id INTEGER PRIMARY KEY)", 512,
+                    [(1, -3, 1), (1, 4, 2), (2, None, 3), (3, 0, 4), (4, -64, 5), (5, 65, 6)])
+        for left, op, right in itertools.product(("7", "-9223372036854775808", "1.5", "NULL"),
+                                                ("+", "-", "*", "/", "%", "&", "|", "<<", ">>"),
+                                                ("count(*)", "-sum(n)", "min(n)", "avg(n)")):
+            expr = f"{left} {op} {right}"
+            self.compare(f"SELECT g,({expr}) AS v FROM t GROUP BY g ORDER BY v DESC,g",
+                         f"SELECT {expr} FROM t WHERE id<0")
+        for op in ("&", "|", "<<", ">>"):
+            self.compare(f"SELECT n {op} 2 FROM t ORDER BY id",
+                         f"SELECT g,count(*) {op} sum(n),max(n) {op} -2 FROM t GROUP BY g ORDER BY g",
+                         f"SELECT g FROM t GROUP BY g HAVING sum(n) {op} 1>0 ORDER BY g")
+        self.compare("SELECT g,100-count(*) AS places FROM t GROUP BY g HAVING places>98 ORDER BY places,g",
+                     "SELECT DISTINCT 7200/sum(n) AS n FROM t GROUP BY g ORDER BY n",
+                     "SELECT -9223372036854775808 / -count(*) FROM t WHERE id=1",
+                     "SELECT 2.5 * count(*) FROM t LIMIT 1 OFFSET 1",
+                     "SELECT 100 - count(*) FROM t WHERE id=99")
+        self.assertEqual(self.cli("SELECT ?-count(*),? / sum(n) FROM t WHERE id<=?", "20", "6", "2"), "[18,6]\n")
+        for bad in ("1-count(*)+2", "1 | sum(n) << 2", "1 << n", "5 * unknown(n)", "1 & group_concat(n)"):
+            self.cli("SELECT " + bad + " FROM t", error=True)
+
     def test_aggregate_comparisons(self):
         self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,x INTEGER)", rows=[(1, 3),(2, None),(3, 1),(4, 3)])
         for op in ("=", "==", "!=", "<>", ">", ">=", "<", "<="):

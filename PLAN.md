@@ -15,8 +15,8 @@ The CLI, C library, Python and Node remain read-only. Keep the M8 ABI under test
 The pathless [writer](writer/README.md) and [SQL recovery demo](docs/transactions.md#one-query-two-answers)
 share a parser. Only disposable tests can persist a transaction.
 
-**Next action.** Allow a bound value or numeric literal before an aggregate in `src/sql.rt` and `src/scalar.rt`.
-Check subtraction, division, shifts and signed operands against SQLite. Preserve result names and bind order.
+**Next action.** Support finite REAL sums and averages in `src/group.rt`. Check Turso's compensated addition.
+Compare cancellation, mixed numeric storage, integer overflow and Chinook invoice totals with SQLite.
 Run `make verify bindings-test catalogue dialect dialect-extra`.
 
 Run `make test matrix dialect` for reads. [The 358 reads](docs/dialect.md) compare one closed
@@ -45,7 +45,7 @@ The C API accepts paths and complete byte images. Column names arrive before sca
   shared library, then the current packages in fresh processes. Set `RATTLESQL_PREVIOUS` to reuse old builds.
   New drivers reject the old engine on import. Node must resolve native symbols before the first query.
 - `make bindings-corpus bindings-node-corpus` compares [91 queries](docs/corpus.md) with SQLite.
-  [323 binding cases](bindings/fixture.py) also compare integer, text, BLOB and NULL parameters on both sources.
+  [329 binding cases](bindings/fixture.py) also compare integer, text, BLOB and NULL parameters on both sources.
   [BINARY equality](docs/indexes.md#text-and-blob-parameters) can use a covering index.
   `make bindings-indexes` compares the Linux read traces with scans. No non-binary text comparisons.
   [Parameter slices](bindings/README.md#what-was-checked) have checked bounds and contents.
@@ -159,6 +159,7 @@ languages and the acceptance details are working proposals.
   - [Column comparisons](docs/dialect.md#comparing-columns) match three more Chinook queries through both drivers.
   - [Compound ON](https://rattlesql.dev/coverage.html#self-titled) keeps 275 artists. WHERE keeps 11.
   - [Arithmetic on totals](docs/dialect.md#arithmetic-on-totals) passes 1,800 checks plus 120 signed expressions.
+    A further 288 compare leading constants, bitwise operations and shifts on grouped and empty inputs.
   - ORDER BY can calculate aggregate keys without adding columns. Test negative multipliers with NULL.
   - TOTAL and AVG share a bounded integer input. Compare ROUND and up to eight HAVING conditions.
   - Column aliases work in table filters and GROUP BY. Test collisions and aggregate aliases in HAVING.
@@ -177,7 +178,7 @@ languages and the acceptance details are working proposals.
   - [Sorted rowid probes](docs/measurements.md#a-million-rows) cut a 64-request batch from 96 visits to four.
     Track 1, its album and artist need three decoded records. Run `make scale catalogue`.
     [Three songs](https://rattlesql.dev/coverage.html#credits) shows four plans with per-table counts.
-  - A [second sample](docs/dialect.md#second-sample) starts at 24/568. 470 statements test JSON.
+  - A [second sample](docs/dialect.md#second-sample) matches 40/568. 470 statements test JSON.
     Use `make dialect-extra` with SQLite 3.46+ and JSON. Keep the first 358 queries fixed.
   - Extend arithmetic, NULL handling and string comparisons. Track new matches on both samples separately.
     Plan windows and JSON as separate increments with explicit memory limits and malformed-input tests.

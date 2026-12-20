@@ -38,16 +38,16 @@ None of the three queries specifies ORDER BY.
 ## Second sample
 
 The [second sample](https://rattlesql.dev/coverage.html#extra) asks about expressions,
-window functions and JSON. On SQLite 3.46.1 and 3.53.1, the checked CLI matched 24 of
-568 reads in order and refused 544 before returning a row. Of the 568, 470 test JSON.
+window functions and JSON. On SQLite 3.46.1 and 3.53.1, the checked CLI matched 40 of
+568 reads in order and refused 528 before returning a row. Of the 568, 470 test JSON.
 These cases exercise different features from the first sample. Keep the two scores separate.
 
 | Turso suite | Matched | Reads |
 |---|---:|---:|
 | COALESCE | 0 | 3 |
 | GLOB | 3 | 9 |
-| Arithmetic and math | 16 | 43 |
-| NULL | 5 | 6 |
+| Arithmetic and math | 31 | 43 |
+| NULL | 6 | 6 |
 | Window functions | 0 | 37 |
 | JSON | 0 | 470 |
 
@@ -207,6 +207,12 @@ and dividing total milliseconds by 60,000 gives 1,177 whole minutes for album 22
 Each query visits 58 data pages and decodes all 3,503 track records. An indexed lookup
 for album 1 returns a mean length of 240,041 whole milliseconds in four data pages.
 `make catalogue` checks all three against SQLite, including the Python and Node readers.
+
+Playlist 1 has room for 210 more tracks under a limit of 3,500.
+Subtracting the count from the bound limit takes nine page visits and
+decodes no records. Two more checks group tracks by album. Album 2 has
+11 open slots under a limit of 12. Album 340 fits into an hour 69 times.
+Both visit 58 pages and decode 3,503 tracks.
 
 The gap between the longest and shortest tracks is widest on album 227
 at 2,723,015 milliseconds. That query reads all 58 data pages. For album 1

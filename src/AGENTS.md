@@ -157,6 +157,7 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   An explicit GROUP BY suppresses the empty group even if all keys are constant strings.
   Hidden aggregate and group fields belong after visible outputs. Include them in memory limits,
   never in column metadata, ORDER BY positions or DISTINCT. Apply HAVING before pagination.
+  Keep constants in written order. Bind them before WHERE and test leading subtraction on count(*).
   Apply each sign to its own numeric aggregate before arithmetic. Preserve the raw fields separately
   for ordering. A sign on the signed minimum must promote to REAL. Compare count shortcuts, mixed
   storage and overflow against SQLite. ORDER BY an alias or position sees the computed value.

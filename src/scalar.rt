@@ -309,6 +309,7 @@ fn evaluate(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize,
     if t.eat("isnull") { return Ok(Value::Integer(matches!(x, Value::Null) as i64)); }
     if t.eat("notnull") { return Ok(Value::Integer((!matches!(x, Value::Null)) as i64)); }
     let negated = t.eat("not");
+    if negated && t.eat("null") { return Ok(Value::Integer((!matches!(x, Value::Null)) as i64)); }
     let glob = t.eat("glob");
     if glob || t.eat("like") {
         let y = parse(t, params, next, booleans, depth, 2, active)?;
@@ -329,25 +330,35 @@ fn evaluate(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize,
 // restoration have already happened by the time this runs.
 pub struct Calculation {
     op: String,
-    rhs: Value,
+    constant: Value,
+    first: bool,
+}
+
+pub fn arithmetic_op(op: &str) -> bool {
+    matches!(op, "+" | "-" | "*" | "/" | "%" | "&" | "|" | "<<" | ">>")
+}
+
+pub fn numeric_argument(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) -> Prepared<Value> {
+    let before = *next;
+    let value = primary(t, params, next, false, 0, true)?;
+    if matches!(value, Value::Text(_) | Value::Blob(_)) {
+        if *next > before { return Err(PrepareError::Bind("expected numeric parameter")); }
+        return Err(PrepareError::Sql("expected numeric operand"));
+    }
+    Ok(value)
 }
 
 pub fn calculation(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize,
                    comparison: bool) -> Prepared<Option<Calculation>> {
     let saved = t.rest;
     let Ok(op) = t.next() else { return Ok(None); };
-    if !matches!(op, "+" | "-" | "*" | "/" | "%")
+    if !arithmetic_op(op)
         && !(comparison && crate::filter::ComparisonOp::parse(op).is_some()) {
         t.rest = saved;
         return Ok(None);
     }
-    let before = *next;
-    let rhs = primary(t, params, next, false, 0, true)?;
-    if matches!(rhs, Value::Text(_) | Value::Blob(_)) {
-        if *next > before { return Err(PrepareError::Bind("expected numeric parameter")); }
-        return Err(PrepareError::Sql("expected numeric operand"));
-    }
-    Ok(Some(Calculation { op: op.to_string(), rhs }))
+    let constant = numeric_argument(t, params, next)?;
+    Ok(Some(Calculation { op: op.to_string(), constant, first: false }))
 }
 
 fn stored_number(field: &Cell<'_>) -> Check<Value> {
@@ -370,8 +381,11 @@ pub fn arithmetic(op: &str, left: &Cell<'_>, right: &Cell<'_>) -> Check<Value> {
 }
 
 impl Calculation {
+    pub fn leading(op: String, constant: Value) -> Self { Self { op, constant, first: true } }
+
     pub fn value(&self, field: &Cell<'_>) -> Check<Value> {
-        arithmetic(&self.op, field, &self.rhs.cell())
+        if self.first { arithmetic(&self.op, &self.constant.cell(), field) }
+        else { arithmetic(&self.op, field, &self.constant.cell()) }
     }
 
     pub fn apply(&self, field: &Cell<'_>) -> Check<Cell<'static>> {

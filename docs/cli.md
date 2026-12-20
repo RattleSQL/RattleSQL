@@ -222,8 +222,8 @@ clauses or 64 COALESCE arguments. Branches cannot refer to table columns.
 SELECT ident, elevation_ft * 0.3048 AS metres FROM airports WHERE ident = 'EGLL';
 ```
 
-Project one operation per numeric column with `+`, `-`, `*`, `/` or `%` and
-a numeric constant, NULL or integer parameter. Use a plain SELECT without
+Apply one of `+`, `-`, `*`, `/`, `%`, `&`, `|`, `<<` or `>>` to a numeric column.
+Put a number, NULL or integer parameter on the right. Use a plain SELECT without
 grouping or DISTINCT. Order by a source column. Ordering by a calculation's
 alias or position is unsupported.
 
@@ -589,12 +589,20 @@ of each name and orders those rows by TrackId. DISTINCT requires the
 default separator. A constant string in GROUP BY puts all input rows
 in one group. On empty input that query returns no rows.
 
-Use one of `+`, `-`, `*`, `/` or `%` between two numeric aggregates.
+Use one of `+`, `-`, `*`, `/`, `%`, `&`, `|`, `<<` or `>>` between two numeric aggregates.
 For example, `max(Milliseconds) - min(Milliseconds)` gives the range
 of track lengths. Either aggregate can have a leading plus or minus.
 Negating −2⁶³ produces a REAL. Text and BLOB extrema are unsupported
 in arithmetic, including unary signs.
-The right operand can also be a number, NULL or a parameter. Division of
+In the SELECT list, either operand can instead be a number, NULL or
+an integer parameter. For example, bind a capacity and playlist ID to
+find how many more songs will fit.
+
+```sql
+SELECT ? - count(*) AS places FROM PlaylistTrack WHERE PlaylistId = ?;
+```
+
+Division of
 integers truncates toward zero. Division or remainder by zero returns NULL.
 A comparison such as `count(Composer) > 0` returns 1 or 0. A comparison
 with NULL returns NULL. Order by an alias or position to sort by the computed value.
