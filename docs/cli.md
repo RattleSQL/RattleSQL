@@ -124,7 +124,7 @@ direction. Specify it when order matters. LIMIT applies to output rows,
 so `SELECT count(*) FROM t LIMIT 1` still counts the whole table.
 
 On main, order by up to eight columns, with ASC or DESC on each. A rowid scan,
-a leading primary key or a [covering index](indexes.md) can stream in order.
+a leading primary key or a [secondary index](indexes.md) can stream in order.
 For other orders, [the sorter](../src/sort.rt) collects the matching rows before
 applying OFFSET and LIMIT. It accepts BINARY collation. In ascending order,
 NULLs come first, then numbers, TEXT and BLOBs. Use a unique final key to break ties.
@@ -204,7 +204,9 @@ integer using `=`, `==`, `!=`, `<>`, `<`, `<=`, `>`, `>=` or `BETWEEN a AND b`.
 Use `IS NULL` or `IS NOT NULL` on any recognized column. An ordinary comparison
 with NULL never selects a row. The [covering index path](indexes.md) can also
 order by that column with an optional rowid tie breaker. Use `INDEXED BY`
-to require a particular eligible index.
+to require a particular eligible index. For a single integer equality the
+reader can fetch other columns by rowid. In that case `--stats` reports
+the index first and the table second, even on a miss.
 A table scan decodes the predicate field even when it is omitted from the
 output. Use `NOT INDEXED` after the table name to request a table scan for
 these predicates. SQLite can store REAL, NULL, TEXT and BLOB values in an

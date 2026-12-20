@@ -55,6 +55,9 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   contain fractions or text. Retain REAL affinity on covering projections, even for IS NOT NULL.
   Use both interval endpoints across interior pages. Retain explicit index rejection and compare `NOT INDEXED`,
   `INDEXED BY` and the automatic choice with `make indexes`. See [the planner limits](../docs/indexes.md).
+- Only follow secondary rowids with the streaming table cursor when one key fixes their order.
+  Cache the table path by parent slot. Count index and table visits separately while keeping one
+  repeated-page guard and progress interval. Check misses, OFFSET and both directions in `make indexes`.
 - Keep naturally ordered plans streaming. For [buffered orders](sort.rt), retain the sort keys even
   when absent from the projection, apply pagination after ordering and account for all retained fields.
   Check hard limits before output. Exercise cancellation while collecting rows in `make bindings-test`.

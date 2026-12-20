@@ -13,12 +13,9 @@ disposable files until locking, atomicity, durability and recovery have independ
 **M11 is active.** Expand read compatibility and reduce unnecessary scans. Keep M8's experimental
 [drivers](bindings/README.md) working through each change. Revisit ABI stability after the next two workloads.
 
-**Next action.** Implement non-covering integer index lookups for selective equality filters.
-Start with album tracks in `make catalogue`. Today the ten names cost [58 pages](docs/music.md).
-Compare automatic, forced and NOT INDEXED plans, including absent keys, duplicate matches and overflow.
-Track index and table visits separately, keep progress monotonic and reject repeated pages within a walk.
-
-Then tackle DISTINCT, LEFT JOIN and simple expressions against the frozen reads. Add one workload
+**Next action.** Add LEFT JOIN to `src/join.rt`. Keep left input order, extend missing right rows
+with NULL and apply right-side filters after matching. Check both key orientations and counts with
+`tests/test_join.py`. Then tackle DISTINCT and simple expressions against the frozen reads. Add one workload
 at a time, starting with a small application using foreign keys and a mix of lookups and reports.
 
 Run `make test matrix dialect` while iterating. [The 358 reads](docs/dialect.md) compare one closed
@@ -126,7 +123,9 @@ languages and the acceptance details are working proposals.
 - [x] M10. All 16 catalogue requests match SQLite. [Python and TypeScript measurements](docs/music.md)
 
 - [ ] M11. Broader SQL compatibility.
-  - Cover NULL extension in outer joins, DISTINCT, expressions, subqueries, CTEs and non-covering lookup.
+  - [Integer lookups](docs/indexes.md#looking-up-columns-outside-the-index) stream on a fixed key.
+    `make indexes` checks both trees. Ten album tracks now cost four data visits, down from 58.
+  - Cover NULL extension in outer joins, DISTINCT, expressions, subqueries and CTEs.
   - Target 180 of the pinned 358 reads with zero wrong results. Track two additional application workloads
     separately. Report refusals, mismatches and unsupported schemas. Avoid optimizations tied to test names.
   - Revisit M8 stability and upgrades with the resulting query and error surface.

@@ -55,7 +55,7 @@ impl<'a> Page<'a> {
             return Ok(pos);
         }
         // Only the same storage class with matching local bytes reaches here.
-        let row = payload(scan, cell, len, 0)?;
+        let row = payload(scan, cell, len, None)?;
         let [key, Value::Integer(id)] = &row.fields[..] else { return Err("invalid covering entry"); };
         let (_, wanted) = byte_key(b.test.bytes().ok_or("missing byte key")?)?;
         let (_, stored) = byte_key(key)?;
@@ -77,7 +77,7 @@ impl<'a> Page<'a> {
             return Ok(Row { id: 0, fields: vec![key, Value::Integer(id)] });
         }
         let (cell, len) = self.entry(slot)?;
-        payload(scan, cell, len, 0)
+        payload(scan, cell, len, None)
     }
 
     // Find the first entry in or above the interval, or the first one
@@ -102,7 +102,7 @@ pub fn visit<F: FnMut(Row) -> Check<()>>(
     let p = Page::parse(&buffer, n)?;
     let b = scan.bounds;
     let mut spills = BTreeMap::new();
-    let (first, stop) = if b.covering() {
+    let (first, stop) = if b.secondary() {
         (p.boundary(scan, &mut spills, false)?, p.boundary(scan, &mut spills, true)?)
     } else { (0, p.cells) };
     if first > stop { return Err("inconsistent index interval"); }
@@ -113,13 +113,13 @@ pub fn visit<F: FnMut(Row) -> Check<()>>(
         let child = if b.desc { stop - step } else { first + step };
         if p.inner { visit(scan, p.child(child)?, depth + 1, emit)?; }
         if step == stop - first || scan.matched == b.limit { break; }
-        if b.count_only && b.program.is_empty() && (b.covering() || b.filter.is_none()) {
+        if b.count_only && b.program.is_empty() && (b.secondary() || b.filter.is_none()) {
             scan.matched += 1;
         } else {
             let slot = if b.desc { child - 1 } else { child };
             // The primary key is in the record itself. Never emit a synthetic rowid.
             let row = p.read(scan, &spills, slot)?;
-            if b.covering() && row.fields.len() != 2 { return Err("invalid covering entry"); }
+            if b.secondary() && row.fields.len() != 2 { return Err("invalid covering entry"); }
             scan.accept(row, emit)?;
         }
     }

@@ -710,22 +710,29 @@ pub fn parse(schema: &[Row], query: &str, params: &[Cell<'_>]) -> Prepared<Plan>
         // Open numeric bounds can include stored TEXT. A BINARY index cannot
         // promise the order of a column declared with another collation.
         let text_order = order == Some(key) && matches!(bounds.test, Test::Above(_, _) | Test::Present);
-        let mut covered = index_order && (!text_order || cols[key].binary)
+        let eligible = index_order && (!text_order || cols[key].binary)
                        && bounds.test.seekable() && !matches!(hint, Some(Indexed::NotIndexed))
                        && (order.is_none() || order == Some(key)
                                         || (equality && order == Some(cols.len())));
+        let mut covered = true;
         for &slot in &slots {
             if slot != key && slot != cols.len() { covered = false; }
         }
-        if covered {
+        let lookup = equality && matches!(bounds.test, Test::Span(_, _));
+        if eligible && (covered || lookup) {
             if let Some(index) = candidate(schema, &name, &cols[key].name, &hint) {
                 if keys.len() == 2 { bounds.desc = keys[1].1; }
                 else if equality && order == Some(key) { bounds.desc = false; }
+                if covered {
+                    bounds.access = Access::Covering;
+                    bounds.filter = Some(0);
+                    for slot in &mut slots { *slot = if *slot == key { 0 } else { 1 }; }
+                    real = vec![cols[key].real, false];
+                } else {
+                    bounds.access = Access::Lookup(root);
+                    if !all { select_fields(&mut bounds, &slots, cols.len(), &None); }
+                }
                 root = index;
-                bounds.access = Access::Covering;
-                bounds.filter = Some(0);
-                for slot in &mut slots { *slot = if *slot == key { 0 } else { 1 }; }
-                real = vec![cols[key].real, false];
             }
         }
     }

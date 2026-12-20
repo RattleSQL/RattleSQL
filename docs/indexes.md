@@ -1,4 +1,4 @@
-# Covering index reads
+# Secondary index reads
 
 On main, RattleSQL can answer some SELECTs entirely from a secondary
 index. The indexed value and the rowid are stored together, so
@@ -42,6 +42,33 @@ records to evaluate the predicate. Counters exclude the schema. A probe
 can examine a leading key without materializing a complete record. Leaf
 and interior entries count once each. Page visits are logical work.
 They cannot predict cold-disk latency.
+
+## Looking up columns outside the index
+
+Try the same file with `SELECT id, payload FROM events WHERE category = 42 ORDER BY id`.
+The index supplies the rowids. Only the table holds the 80-byte payload.
+
+| Request | Full scan pages | Index pages | Table pages | Index entries decoded | Table records decoded |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| All 124 matches | 2,987 | 4 | 132 | 124 | 124 |
+| Missing category 2048 | 2,987 | 3 | 0 | 0 | 0 |
+| Descending, LIMIT 5 OFFSET 90 | 2,275 | 3 | 7 | 95 | 5 |
+
+These are checked `make indexes` cases on the same SQLite 3.53.1 fixture.
+Each result must match the SQLite scan in order and include every payload byte.
+The last query uses `ORDER BY id DESC LIMIT 5 OFFSET 90`. It skips 90 index
+entries before fetching any table rows.
+
+For a fixed integer key, rowids arrive in order. The [cursor](../src/tree.rt)
+keeps the current path from the table root to a leaf. When the next rowid
+needs another child, it discards the old branch. Both trees share the visited
+page check and progress counter. A missing row or conflicting key fails the read.
+The reader cannot detect a missing index entry without scanning the table.
+
+The planner has no cost estimates. On [Chinook](dialect.md#music-catalogue),
+all ten tracks on album 1 cost four page visits instead of 58. A four-row
+page near the start of the same album costs four visits instead of two.
+The first few matches happen to sit on the first table leaf.
 
 ## Getting the next page
 
@@ -99,10 +126,10 @@ and header. The reader delivered no aggregate row.
   single-column ascending index must use BINARY collation. Storage classes
   sort in the order NULL, numbers, TEXT, BLOB. Within a byte key, compare
   bytes up to the first difference. A shorter common prefix sorts first.
-* Project only the indexed key, rowid or its aliases, or ask for
-  `count(*)`. Other projections can use a table scan. An unsupported
-  explicit `INDEXED BY` fails. No automatic indexes or secondary table
-  lookups. The choice is rule-based, with no cost estimate.
+* A covering query projects the indexed key, rowid or its aliases, or asks for
+  `count(*)`. With one integer equality, other projections can use the
+  [table lookup](#looking-up-columns-outside-the-index) above. Other predicates
+  with extra columns use a table scan. An unsupported `INDEXED BY` fails.
 * For ranges use `ORDER BY key, rowid` or both terms DESC. Reverse
   traversal reverses ties too. With `WHERE key = n`, ordering by the fixed
   key alone keeps forward rowid order, matching the SQLite plan tested

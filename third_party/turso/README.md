@@ -35,8 +35,9 @@ The upstream revision is [e716c4d73a63](https://github.com/tursodatabase/turso/t
   locally so it can serve both SQL and stored schemas without Turso's macro and AST dependencies.
 * [indexed-by-multiple-rows.sql](indexed-by-multiple-rows.sql) takes the duplicate-key setup from
   [indexed_by.sqltest](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/indexed_by.sqltest).
-  [Our regression](../../tests/test_index.py) projects the indexed key and rowid since a secondary lookup
-  for the remaining table column is outside the current planner.
+  [Our regression](../../tests/test_index.py) runs the original `SELECT *` and a covering projection.
+  Turso [defers the table seek](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/vdbe/execute.rs#L6859-L6893)
+  through its VM. Our reader follows ordered rowids directly from the index traversal.
 * The three overflow SQL files contain setup statements from Turso's
   [overflow-column-read.sqltest](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/overflow-column-read.sqltest).
   [Our tests](../../tests/test_turso.py) compare all columns of every row with

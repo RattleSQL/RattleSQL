@@ -11,6 +11,7 @@ pub enum Access {
     Table,
     Index,    // physical inspection or a WITHOUT ROWID primary tree
     Covering, // seek a two-field secondary index
+    Lookup(u32), // follow its rowids into this table root
 }
 
 pub struct Bounds {
@@ -29,13 +30,13 @@ pub struct Bounds {
 
 impl Bounds {
     pub fn table(&self) -> bool { matches!(self.access, Access::Table) }
-    pub fn covering(&self) -> bool { matches!(self.access, Access::Covering) }
+    pub fn secondary(&self) -> bool { matches!(self.access, Access::Covering | Access::Lookup(_)) }
 
     pub fn accepts(&self, row: &Row) -> Check<bool> {
         if let Some(key) = self.filter {
             let value = row.fields.get(key).ok_or("missing filter field")?;
             if !self.test.accepts(value)? {
-                if self.covering() { return Err("index key outside search interval"); }
+                if matches!(self.access, Access::Covering) { return Err("index key outside search interval"); }
                 return Ok(false);
             }
         } else if !self.test.seekable() && !self.test.accepts(&Value::Integer(row.id))? {
@@ -72,6 +73,8 @@ pub struct Scan<'a, 'p> {
     pub decoded: usize,
     previous: Option<i64>,
     skip: usize,
+    path: Vec<TablePage>,
+    table_visits: usize,
 }
 
 impl Scan<'_, '_> {
@@ -79,6 +82,20 @@ impl Scan<'_, '_> {
 
     pub fn accept<F: FnMut(Row) -> Check<()>>(&mut self, row: Row, emit: &mut F) -> Check<()> {
         let b = self.bounds;
+        if let Access::Lookup(root) = b.access {
+            let [key, Value::Integer(id)] = &row.fields[..] else { return Err("invalid index entry"); };
+            if !b.test.accepts(key)? { return Err("index key outside search interval"); }
+            self.check_order(*id)?;
+            // The whole predicate is in the index. OFFSET needs no table read.
+            if self.skip != 0 { self.skip -= 1; return Ok(()); }
+            let before = self.visited;
+            let row = self.seek(root, *id)?;
+            self.table_visits += self.visited - before;
+            if !b.accepts(&row)? { return Err("index key mismatch"); }
+            emit(row)?;
+            self.matched += 1;
+            return Ok(());
+        }
         if !b.accepts(&row)? { return Ok(()); }
         // Skip only qualifying rows. The mutable counter belongs to this
         // execution, not the prepared plan. Never add two signed SQL limits.
@@ -89,6 +106,48 @@ impl Scan<'_, '_> {
         if !b.count_only { emit(row)?; }
         self.matched += 1;
         Ok(())
+    }
+
+    fn check_order(&mut self, id: i64) -> Check<()> {
+        if let Some(last) = self.previous {
+            let desc = self.bounds.desc;
+            if (desc && id >= last) || (!desc && id <= last) {
+                return Err("rowids out of order");
+            }
+        }
+        self.previous = Some(id);
+        Ok(())
+    }
+
+    // Equal index keys give strictly ordered rowids. Retain the current
+    // root-to-leaf path. Once we leave a child we can never return to it.
+    fn seek(&mut self, root: u32, id: i64) -> Check<Row> {
+        let mut depth = 0;
+        let mut n = root;
+        loop {
+            if depth > 32 { return Err("table too deep"); }
+            if depth == self.path.len() {
+                let page = TablePage::parse(self.page(n)?, n)?;
+                self.path.push(page);
+            }
+            let page = &self.path[depth];
+            let i = lower_bound(&page.bytes, page.slots, page.cells, page.inner, id)?;
+            if !page.inner {
+                if i == page.cells { return Err("missing indexed row"); }
+                let leaf = self.path.pop().ok_or("missing table leaf")?;
+                let row = leaf.read(self, i, id, id)?;
+                self.path.push(leaf);
+                return Ok(row);
+            }
+            n = page.child(i)?;
+            depth += 1;
+            // Cache by parent slot. Two different slots pointing to one
+            // child must still trip the repeated-page check.
+            if page.active != Some(i) {
+                self.path.truncate(depth);
+                self.path[depth - 1].active = Some(i);
+            }
+        }
     }
 
     fn mark(&mut self, n: u32) -> Check<()> {
@@ -118,11 +177,11 @@ impl Scan<'_, '_> {
 // File format §1.6. The header and requested body intervals are disjoint
 // and arrive in increasing order. Keep at most one overflow page. A field
 // after an omitted BLOB needs its chain of next pointers, never its bytes.
-pub fn payload(scan: &mut Scan<'_, '_>, cell: &[u8], len: usize, id: i64) -> Check<Row> {
+pub fn payload(scan: &mut Scan<'_, '_>, cell: &[u8], len: usize, rowid: Option<i64>) -> Check<Row> {
     scan.decoded += 1;
     let usable = scan.db.header.usable;
     if len > scan.db.header.pages * scan.db.header.size { return Err("payload larger than database"); }
-    let local = if !scan.bounds.table() { wire::index_payload(usable, len) }
+    let local = if rowid.is_none() { wire::index_payload(usable, len) }
                 else { wire::local_payload(usable, len) };
     if cell.len() < local { return Err("truncated local payload"); }
     let mut next = 0;
@@ -134,7 +193,8 @@ pub fn payload(scan: &mut Scan<'_, '_>, cell: &[u8], len: usize, id: i64) -> Che
     let mut start = 0;
     let mut stop = local;
     let bounds = scan.bounds;
-    record(&cell[..local], len, id, &bounds.selected, |from, to| {
+    let selected = if rowid.is_none() && bounds.secondary() { &[][..] } else { &bounds.selected[..] };
+    record(&cell[..local], len, rowid.unwrap_or(0), selected, |from, to| {
         let mut bytes = Vec::new();
         let mut pos = from;
         if pos < local {
@@ -189,21 +249,56 @@ fn lower_bound(p: &[u8], slots: usize, cells: usize, inner: bool, target: i64) -
     Ok(low)
 }
 
+struct TablePage {
+    bytes: Vec<u8>,
+    cells: usize,
+    slots: usize,
+    inner: bool,
+    active: Option<usize>,
+}
+
+impl TablePage {
+    fn parse(bytes: Vec<u8>, n: u32) -> Check<Self> {
+        let start = wire::btree_start(n);
+        let inner = match bytes[start] {
+            5 => true,
+            13 => false,
+            _ => return Err("expected a rowid table B-tree"),
+        };
+        let cells = be16(&bytes, start + 3) as usize;
+        let slots = start + if inner { 12 } else { 8 };
+        if slots + 2 * cells > bytes.len() { return Err("truncated cell pointers"); }
+        Ok(TablePage { bytes, cells, slots, inner, active: None })
+    }
+
+    fn child(&self, i: usize) -> Check<u32> {
+        if i == self.cells { return Ok(be32(&self.bytes, self.slots - 4)); }
+        let cell = cell_at(&self.bytes, self.slots, self.cells, i)?;
+        if cell.len() < 5 { return Err("short interior cell"); }
+        Ok(be32(cell, 0))
+    }
+
+    fn read(&self, scan: &mut Scan<'_, '_>, i: usize, low: i64, high: i64) -> Check<Row> {
+        let cell = cell_at(&self.bytes, self.slots, self.cells, i)?;
+        let mut at = 0;
+        let len = varint(cell, &mut at)? as usize;
+        let id = varint(cell, &mut at)? as i64;
+        if scan.bounds.secondary() {
+            if id != low { return Err("missing indexed row"); }
+        } else {
+            if id < low || id > high { return Err("rowid outside search interval"); }
+            scan.check_order(id)?;
+        }
+        payload(scan, &cell[at..], len, Some(id))
+    }
+}
+
 fn visit<F: FnMut(Row) -> Check<()>>(
     scan: &mut Scan<'_, '_>, n: u32, depth: usize, emit: &mut F,
 ) -> Check<()> {
     if depth > 32 { return Err("table too deep"); }
-    let buffer = scan.page(n)?;
-    let p = &buffer[..];
-    let start = wire::btree_start(n);
-    let inner = match p[start] {
-        5 => true,
-        13 => false,
-        _ => return Err("expected a rowid table B-tree"),
-    };
-    let cells = be16(p, start + 3) as usize;
-    let slots = start + if inner { 12 } else { 8 };
-    if slots + 2 * cells > p.len() { return Err("truncated cell pointers"); }
+    let page = TablePage::parse(scan.page(n)?, n)?;
+    let (p, cells, slots, inner) = (&page.bytes[..], page.cells, page.slots, page.inner);
     // An interior page has one extra child beyond the last separator.
     // Include the child covering high, but exclude leaf keys above high.
     let b = scan.bounds;
@@ -226,26 +321,10 @@ fn visit<F: FnMut(Row) -> Check<()>>(
     for j in first..stop {
         if scan.matched == b.limit { break; }
         let i = if b.desc { stop - 1 - (j - first) } else { j };
-        if inner && i == cells {
-            visit(scan, be32(p, start + 8), depth + 1, emit)?;
-            continue;
-        }
-        let cell = cell_at(p, slots, cells, i)?;
         if inner {
-            if cell.len() < 5 { return Err("short interior cell"); }
-            visit(scan, be32(cell, 0), depth + 1, emit)?;
+            visit(scan, page.child(i)?, depth + 1, emit)?;
         } else {
-            let mut at = 0;
-            let len = varint(cell, &mut at)? as usize;
-            let id = varint(cell, &mut at)? as i64;
-            if id < low || id > high { return Err("rowid outside search interval"); }
-            if let Some(last) = scan.previous {
-                if (b.desc && id >= last) || (!b.desc && id <= last) {
-                    return Err("rowids out of order");
-                }
-            }
-            scan.previous = Some(id);
-            let row = payload(scan, &cell[at..], len, id)?;
+            let row = page.read(scan, i, low, high)?;
             scan.accept(row, emit)?;
         }
     }
@@ -276,10 +355,15 @@ pub fn scan_after<'a, F: FnMut(Row) -> Check<()>>(
         if p.every == 0 { return Err("expected a positive progress interval"); }
     }
     let mut s = Scan { db, progress, prior, seen: BTreeMap::new(), visited: 0, bounds, matched: 0,
-                       decoded: 0, previous: None, skip: bounds.offset };
+                       decoded: 0, previous: None, skip: bounds.offset, path: Vec::new(), table_visits: 0 };
     if bounds.limit != 0 && bounds.low <= bounds.high {
         if !bounds.table() { crate::index::visit(&mut s, root, 0, &mut emit)?; }
         else { visit(&mut s, root, 0, &mut emit)?; }
     }
-    Ok(Stats { root, pages_visited: s.visited, records_decoded: s.decoded, second: None, matched: s.matched })
+    let second = if let Access::Lookup(table) = bounds.access {
+        // Each emitted row required exactly one full table record.
+        s.decoded -= s.matched;
+        Some((table, s.table_visits, s.matched))
+    } else { None };
+    Ok(Stats { root, pages_visited: s.visited - s.table_visits, records_decoded: s.decoded, second, matched: s.matched })
 }

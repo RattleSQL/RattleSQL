@@ -1,5 +1,7 @@
 """Interrupt page traversal even if a statement has produced no rows."""
+from contextlib import closing
 from pathlib import Path
+import sqlite3
 import tempfile
 import unittest
 
@@ -59,6 +61,24 @@ class Progress(unittest.TestCase):
             rows = []
             self.assertTrue(visit(source, sql, rows.append))
             self.assertEqual(rows, [(1,)])
+
+    def test_progress_across_index_and_table(self):
+        with closing(sqlite3.connect(self.path)) as db:
+            db.executescript("""CREATE TABLE t(k INTEGER, v BLOB);
+                CREATE INDEX ix ON t(k);
+                INSERT INTO t SELECT id%2, b FROM samples;""")
+            expected = db.execute("SELECT v FROM t WHERE k=1 ORDER BY rowid").fetchall()
+        query = "SELECT v FROM t INDEXED BY ix WHERE k=1 ORDER BY rowid"
+        for visit, source in [(rattlesql.visit, self.path), (rattlesql.visit_image, self.path.read_bytes())]:
+            events, rows = [], []
+            self.assertTrue(visit(source, query, rows.append, on_progress=events.append, every=1))
+            self.assertEqual(rows, expected)
+            self.assertGreater(len(events), 128)
+            self.assertEqual(events, list(range(1, len(events)+1)))
+            events.clear()
+            self.assertFalse(visit(source, query, self.fail,
+                                   on_progress=lambda n: events.append(n) or n < 2, every=1))
+            self.assertEqual(events, [1, 2])
 
     def test_error_and_reuse(self):
         error = ValueError("stop")

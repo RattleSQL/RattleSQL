@@ -79,7 +79,7 @@ read three, including the schema. Run [`make trace`](docs/measurements.md) to se
 
 ![The scan reads all 224 pages. The lookup reads only pages 1, 2 and 116.](.github/page-map.svg)
 
-The development branch also supports [covering indexes](docs/indexes.md),
+The development branch also supports [secondary indexes](docs/indexes.md),
 `WITHOUT ROWID` scans and skipping large [BLOBs](https://rattlesql.dev/#reads).
 
 ## Embed the reader

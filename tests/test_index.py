@@ -87,6 +87,7 @@ class NumericFilterTests(DatabaseCase):
     def test_turso_multiple_rows(self):
         setup = ROOT / "third_party/turso/indexed-by-multiple-rows.sql"
         self.create(setup.read_text(), 512)
+        self.compare("SELECT * FROM t14 INDEXED BY i14 WHERE a = 1")
         self.compare("SELECT rowid, a FROM t14 INDEXED BY i14 WHERE a=1 ORDER BY a")
         self.compare("SELECT a, rowid FROM t14 NOT INDEXED WHERE a=1")
         self.compare("SELECT count(*) FROM t14 WHERE a=1")
@@ -114,6 +115,41 @@ class NumericFilterTests(DatabaseCase):
         self.compare("SELECT count(*) FROM t WHERE category=1 LIMIT 0")
         self.compare("SELECT count(*) FROM t WHERE category=1 LIMIT 1")
 
+    def test_sparse_table_lookups(self):
+        ids = [-(2**63), *range(-3000, 3000), 2**63-1]
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY, k INTEGER, body TEXT, price REAL);"
+                    "CREATE INDEX by_k ON t(k)", 512,
+                    [(i, 7 if i % 13 == 0 or abs(i) > 3000 else None,
+                      "雪" * (1100 if i % 17 == 0 else 3) + str(i), float(i % 29)) for i in ids])
+        self.assertEqual(self.file.read_bytes()[1024], 2)
+        for hint in ("", "INDEXED BY by_k", "NOT INDEXED"):
+            for clause in ("k = 7 ORDER BY id", "k = 7 ORDER BY id DESC",
+                           "k BETWEEN 7 AND 7 ORDER BY k, id DESC LIMIT 45 OFFSET 39",
+                           "k = 7 ORDER BY id LIMIT 0", "k = 8 ORDER BY id",
+                           "k = 7 LIMIT 20 OFFSET 9223372036854775807"):
+                with self.subTest(hint=hint, clause=clause):
+                    self.compare(f"SELECT price, body, id, body FROM t {hint} WHERE {clause}")
+
+    def test_dangling_and_stale_index_entries(self):
+        self.create("CREATE TABLE t(k, v); CREATE INDEX ix ON t(k); INSERT INTO t VALUES(42, 'x')", 512)
+        original = self.file.read_bytes()
+        cell = 512 + int.from_bytes(original[520:522], "big")
+        self.assertEqual(original[cell+1], 1)
+        self.assertEqual(original[cell+5], 42)
+        for slot, new, message in [(1, 2, "missing indexed row"), (5, 23, "index key mismatch")]:
+            data = bytearray(original)
+            data[cell + slot] = new
+            self.file.write_bytes(data)
+            self.assertIn(message, self.cli("SELECT v FROM t INDEXED BY ix WHERE k=42", error=True))
+
+    def test_lookup_rejects_table_cycle(self):
+        self.create("CREATE TABLE t(k,v); CREATE INDEX ix ON t(k)", 512, [(7, str(i)) for i in range(500)])
+        data = bytearray(self.file.read_bytes())
+        self.assertEqual(data[512], 5)
+        data[520:524] = (2).to_bytes(4, "big")
+        self.file.write_bytes(data)
+        self.assertIn("repeated page", self.cli("SELECT v FROM t WHERE k=7 ORDER BY rowid DESC", error=True))
+
     def test_reject_inapplicable_forced_paths(self):
         self.create('''CREATE TABLE t(a INTEGER, b TEXT);
                        CREATE TABLE u(a INTEGER);
@@ -127,7 +163,8 @@ class NumericFilterTests(DatabaseCase):
                        INSERT INTO t VALUES(1, 'x');''')
         for idx in ("absent", "other", "partial", "composite", "reversed", "by_name", "expression"):
             self.cli(f"SELECT a FROM t INDEXED BY {idx} WHERE a=1", error=True)
-        self.cli("SELECT b FROM t INDEXED BY by_a WHERE a=1", error=True)
+        self.compare("SELECT b FROM t INDEXED BY by_a WHERE a=1")
+        self.cli("SELECT b FROM t INDEXED BY by_a WHERE a>0", error=True)
         self.cli("SELECT a FROM t INDEXED BY by_a WHERE rowid=1", error=True)
         self.compare("SELECT a FROM t NOT INDEXED WHERE a=1 ORDER BY a")
         self.compare("SELECT rowid, a FROM t WHERE a=1 ORDER BY a")

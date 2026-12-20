@@ -46,14 +46,15 @@ The [walkthrough](music.md) compares time and peak memory through Python and Typ
 | Next ten tracks after ID 50 | 10 | 3 | 10 |
 | Count tracks in playlist 1 | 1 | 9 | 0 |
 | Find the first eight artists starting with A | 8 | 3 | 275 |
-| List the tracks on album 1 | 10 | 58 | 3,503 |
+| List the tracks on album 1 | 10 | 4 | 20 |
 | Count tracks and sum durations for the first ten albums | 10 | 58 | 3,503 |
 | Find the artist for album 1 | 1 | 5 | 276 |
 | List the first eight tracks in playlist 1 | 8 | 82 | 12,218 |
 | Rank artists by album count | 10 | 7 | 622 |
 
-The playlist count uses index entries directly. The album request also needs track names,
-which are absent from the AlbumId index. It scans every track. The playlist join reads 8,715
+The playlist count uses index entries directly. The album request reads ten AlbumId index entries
+and [looks up](indexes.md#looking-up-columns-outside-the-index) ten names in Track.
+It visits two pages in each tree. The playlist join reads 8,715
 playlist entries and 3,503 tracks. Each traversal contributes its own page count. To try the artist search,
 run `make catalogue` first, then run
 
