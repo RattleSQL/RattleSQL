@@ -109,8 +109,9 @@ ASCII case. Names allow double quotes, backticks and square brackets. Double
 an embedded quote or backtick. UTF-8 identifiers are supported.
 
 ```text
-SELECT [DISTINCT] ( * | column | aggregate ) [, ...] FROM table [AS alias]
-  [INDEXED BY name | NOT INDEXED | [INNER | LEFT [OUTER]] JOIN table [AS alias] ON key = key]
+SELECT [DISTINCT] ( * | column | function | aggregate ) [, ...] FROM table [AS alias]
+  [INDEXED BY name | NOT INDEXED | [NATURAL] [INNER | LEFT [OUTER] | CROSS] JOIN table [AS alias]
+      [ON key = key | USING(key)]]
   [WHERE predicate]
   [GROUP BY key [, key ...]] [HAVING aggregate comparison integer]
   [ORDER BY key [ASC | DESC] [, key [ASC | DESC] ...]]
@@ -220,14 +221,21 @@ FROM PlaylistTrack p JOIN Track t ON t.TrackId = p.TrackId
 WHERE p.PlaylistId = 1 ORDER BY t.TrackId LIMIT 8;
 ```
 
-Join two rowid tables on declared INTEGER columns. At least one key must
-alias the rowid. Either side can supply the primary key. Multiple references
-to the same key produce multiple rows. Use `*` for both tables, `a.*` for one side, or qualify ambiguous
+Join two rowid tables on a single key. Match INTEGER with INTEGER,
+BINARY text with BINARY text, or BLOB and untyped columns with each
+other. If two rows on the left match three on the right, all six pairs
+appear. Use `*` for both tables, `a.*` for one side, or qualify ambiguous
 column names. A qualified `a.rowid`, `a.oid` or `a._rowid_` can refer to
 a declared rowid alias unless a column shadows that name. Give each side
 of a self join a separate alias.
 
-`JOIN` skips missing and NULL references. `LEFT JOIN` keeps the left row
+`JOIN ... USING(k)` returns one copy of k in `SELECT *`. The right key
+remains available by name, as in `b.k`. `NATURAL JOIN` accepts at most
+one shared column name. With no shared names it behaves like a cross
+join. `CROSS JOIN`, a comma or a join without a condition pairs each
+left row with every right row.
+
+An equality `JOIN` skips missing and NULL references. `LEFT JOIN` keeps the left row
 and fills the right columns with NULL when the key has no match. For example,
 this query finds artists without an album. Testing the right key happens
 after matching, so an artist with two albums contributes no rows.
@@ -239,14 +247,17 @@ WHERE a.AlbumId IS NULL ORDER BY r.ArtistId;
 
 The [join](../src/join.rt) reads both inputs before returning rows. It can
 apply one local filter early and seek a rowid bound. Otherwise it scans each
-table. It searches the primary side in rowid order for each reference.
+table. A rowid join searches the primary side for each integer reference.
 For a left primary key with multiple right references, the outer join
 sorts those references by key and merges them with the left rows.
-Each input has the same bounds as a buffered sort. Candidate pairs can copy
-up to 16 MiB of text and BLOB payload in total, including repeated fields.
-`--stats` reports schema visits, then each source in FROM order.
-RIGHT and FULL joins, multiple join conditions, non-integer stored keys,
-and index hints are unsupported on joins.
+With two non-unique keys, the reader sorts positions on the right and
+looks up every run of equal keys.
+
+Each input has the same bounds as a buffered sort. The join considers
+up to 65,536 candidate pairs, including NULL extensions, and copies up
+to 16 MiB of text and BLOB payload across them. A late error can follow
+earlier rows. `--stats` reports visits for each source in FROM order.
+RIGHT and FULL joins, multiple conditions and index hints are unsupported.
 
 ### Removing duplicates on main
 

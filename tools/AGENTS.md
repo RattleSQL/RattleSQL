@@ -10,6 +10,8 @@
   `scale.py` measures a separate million-row workload. `footprint.py` uses `peak.c` to measure only
   the native CLI's peak RSS. All honor `RATTLESQL_BIN`. Keep the 512-byte and 4 KiB fixtures distinct.
   Change expected counts only after explaining the difference in [measurements](../docs/measurements.md).
+- Keep [joins.py](joins.py) independent of the pinned SQL sample. Require an exact match on all
+  generated statements, with unique pair ordering for non-aggregate queries. Run `make joins verify`.
 - `indexes.py` must verify both roots and results. Specify a tie breaker when testing order.
   Keep [the access path comparison](../docs/indexes.md) current with changes to the fixture or planner.
 - `make preview` combines the checked CLI, backup helper and three packages. Keep the older

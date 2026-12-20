@@ -85,6 +85,12 @@ def parameter_cases(path):
                       ("SELECT count(*) FROM sample WHERE raw=?", ["a\0b"]),
                       ("SELECT id FROM sample WHERE raw=? ORDER BY id", ["missing"])])
         cases.extend([
+            ("SELECT a.id,b.id FROM sample a JOIN sample b ON a.raw=b.raw WHERE a.id>=? ORDER BY a.id,b.id", [0]),
+            ("SELECT x.id,y.id FROM names x LEFT JOIN sample y ON x.label=y.s WHERE y.id IS NULL AND x.id>=? ORDER BY x.id", [0]),
+            ("SELECT * FROM names LEFT JOIN sample USING(id) WHERE id=? ORDER BY id", [3]),
+            ("SELECT names.*,sample.id FROM names NATURAL JOIN sample WHERE names.id=? ORDER BY names.id", [7]),
+            ("SELECT x.id,y.id FROM names x CROSS JOIN names y ORDER BY 1,2 LIMIT ? OFFSET ?", [3, 4]),
+            ("SELECT count(*) FROM sample a JOIN sample b USING(n) WHERE a.id>?", [4]),
             ("SELECT upper(label),lower(label) AS small,length(label),label FROM names WHERE id>=? ORDER BY id", [0]),
             ("SELECT typeof(raw),length(raw) FROM sample WHERE id<? ORDER BY id", [18]),
             ("SELECT typeof(id),length(id),upper(id) FROM sample WHERE raw=? ORDER BY id", [7]),
@@ -103,6 +109,9 @@ def parameter_cases(path):
 
 
 REJECTED = [
+    ("SELECT x.id FROM names x JOIN sample y ON x.label=y.insensitive", []),
+    ("SELECT x.id FROM names x JOIN sample y ON x.label=y.b", []),
+    ("SELECT * FROM names JOIN sample USING(label)", []),
     ("SELECT upper(label) AS name FROM names ORDER BY name", []),
     ("SELECT lower(x.label) FROM (SELECT label FROM names) y", []),
     ("SELECT concat(label,id) FROM names WHERE id=?", [1]),

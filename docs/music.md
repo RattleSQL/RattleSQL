@@ -13,8 +13,8 @@ ORDER BY albums DESC, r.ArtistId LIMIT 10;
 
 The reader scans 275 artists and 347 albums. It looks up each album's artist in
 the buffered artist rows, groups the pairs and orders the counts. Artist ID
-breaks ties. The [join](cli.md#joining-tables-on-main) needs an integer primary
-key on one side. Both inputs must fit in memory.
+breaks ties. This [join](cli.md#joining-tables-on-main) uses the artist’s integer
+primary key. Both inputs must fit in memory.
 
 ## Try the four screens
 

@@ -1,18 +1,21 @@
-// One side has a unique rowid. Search its ordered buffer once per row
-// on the other side, keeping duplicate references and skipping NULLs.
 use crate::{Check, Row, Value, Progress, Stats};
 use crate::pager::Snapshot;
-use crate::sort::{Buffer, BYTES};
+use crate::sort::{Buffer, BYTES, compare};
 use crate::sql::Plan;
 use crate::tree::{self, Bounds};
+
+pub enum Keys {
+    Rowid(bool, usize), // primary on the left, foreign column
+    Columns(usize, usize), // two non-unique keys in the combined record
+    Product(bool), // an omitted or constant condition
+}
 
 pub struct Join {
     pub right: u32,
     pub split: usize,
     pub left_id: Option<usize>,
     pub right_id: Option<usize>,
-    pub primary_left: bool,
-    pub foreign: usize,
+    pub keys: Keys,
     pub outer: bool,
 }
 
@@ -58,7 +61,14 @@ impl Join {
             (self.right, self.right_id, self.split, plan.real.len())
         };
         let mut scan = Bounds::all();
-        for k in start..end { scan.selected.push(k == self.foreign || b.selected[k]); }
+        for k in start..end {
+            let key = match self.keys {
+                Keys::Rowid(_, foreign) => k == foreign,
+                Keys::Columns(a, b) => k == a || k == b,
+                Keys::Product(_) => false,
+            };
+            scan.selected.push(key || b.selected[k]);
+        }
         // Only push a single local condition into this scan. A disjunction
         // involving the other source has to run on the complete joined row.
         let mut filter = None;
@@ -101,7 +111,10 @@ impl Join {
         let mut skip = b.offset;
         let mut room = BYTES;
         let mut matches = 0;
+        let mut pairs = 0;
         let mut pair = |a: &Row, c: Option<&Row>| -> Check<bool> {
+            if pairs == 65_536 { return Err("JOIN pair limit exceeded"); }
+            pairs += 1;
             let mut fields = Vec::new();
             append(&mut fields, a, &mut room)?;
             if let Some(row) = c { append(&mut fields, row, &mut room)?; }
@@ -115,49 +128,91 @@ impl Join {
             matches += 1;
             Ok(matches == b.limit)
         };
-        if self.outer && self.primary_left {
-            // A left primary key can have many references. Merge the left
-            // rowids with sorted (foreign key, input position) pairs.
-            let slot = self.foreign - self.split;
-            let mut refs = Vec::new();
-            for i in 0..right.rows.len() {
-                match &right.rows[i].fields[slot] {
-                    Value::Null => {}
-                    Value::Integer(key) => refs.push((*key, i)),
-                    _ => return Err("JOIN requires stored integer keys"),
-                }
-            }
-            refs.sort_unstable();
-            let mut i = 0;
-            for a in &left.rows {
-                while i < refs.len() && refs[i].0 < a.id { i += 1; }
-                let start = i;
-                while i < refs.len() && refs[i].0 == a.id {
-                    if pair(a, Some(&right.rows[refs[i].1]))? {
-                        stats.matched = matches;
-                        return Ok(stats);
+        match self.keys {
+            Keys::Product(enabled) => {
+                'product: for a in &left.rows {
+                    if !enabled || right.rows.is_empty() {
+                        if self.outer && pair(a, None)? { break; }
+                    } else {
+                        for c in &right.rows {
+                            if pair(a, Some(c))? { break 'product; }
+                        }
                     }
-                    i += 1;
                 }
-                if i == start && pair(a, None)? { break; }
             }
-        } else {
-            let (unique, many, slot) = if self.primary_left {
-                (&left.rows, &right.rows, self.foreign - self.split)
-            } else {
-                (&right.rows, &left.rows, self.foreign)
-            };
-            for source in many {
-                let target = match &source.fields[slot] {
-                    Value::Null => None,
-                    Value::Integer(n) => find(unique, *n),
-                    _ => return Err("JOIN requires stored integer keys"),
+            Keys::Columns(a, b) => {
+                // One sorted vector of right positions, with the original
+                // input position breaking ties. Do not copy large keys.
+                let slot = b - self.split;
+                let order = right.positions(&[(slot, false)], &plan.real[self.split..], &[]);
+                'probe: for row in &left.rows {
+                    let key = &row.fields[a];
+                    let mut found = false;
+                    if !matches!(key, Value::Null) {
+                        let mut lo = 0;
+                        let mut hi = order.len();
+                        while lo < hi {
+                            let i = wire::midpoint(lo, hi);
+                            if compare(&right.rows[order[i]].fields[slot], key, false) < 0 {
+                                lo = i + 1;
+                            } else { hi = i; }
+                        }
+                        for &i in &order[lo..] {
+                            let other = &right.rows[i];
+                            if compare(&other.fields[slot], key, false) != 0 { break; }
+                            // A failed WHERE cannot turn a match into a NULL extension.
+                            found = true;
+                            if pair(row, Some(other))? { break 'probe; }
+                        }
+                    }
+                    if self.outer && !found && pair(row, None)? { break; }
+                }
+            }
+            Keys::Rowid(true, foreign) if self.outer => {
+                // A left primary key can have many references. Merge the left
+                // rowids with sorted (foreign key, input position) pairs.
+                let slot = foreign - self.split;
+                let mut refs = Vec::new();
+                for i in 0..right.rows.len() {
+                    match &right.rows[i].fields[slot] {
+                        Value::Null => {}
+                        Value::Integer(key) => refs.push((*key, i)),
+                        _ => return Err("JOIN requires stored integer keys"),
+                    }
+                }
+                refs.sort_unstable();
+                let mut i = 0;
+                for a in &left.rows {
+                    while i < refs.len() && refs[i].0 < a.id { i += 1; }
+                    let start = i;
+                    while i < refs.len() && refs[i].0 == a.id {
+                        if pair(a, Some(&right.rows[refs[i].1]))? {
+                            stats.matched = matches;
+                            return Ok(stats);
+                        }
+                        i += 1;
+                    }
+                    if i == start && pair(a, None)? { break; }
+                }
+            }
+            Keys::Rowid(primary_left, foreign) => {
+                let (unique, many, slot) = if primary_left {
+                    (&left.rows, &right.rows, foreign - self.split)
+                } else {
+                    (&right.rows, &left.rows, foreign)
                 };
-                if self.primary_left {
-                    if let Some(a) = target {
-                        if pair(a, Some(source))? { break; }
-                    }
-                } else if (self.outer || target.is_some()) && pair(source, target)? { break; }
+                for source in many {
+                    let target = match &source.fields[slot] {
+                        Value::Null => None,
+                        Value::Integer(n) => find(unique, *n),
+                        _ => return Err("JOIN requires stored integer keys"),
+                    };
+                    if primary_left {
+                        if let Some(a) = target {
+                            if pair(a, Some(source))? { break; }
+                        }
+                    } else if (self.outer || target.is_some()) && pair(source, target)? { break; }
+                }
             }
         }
         stats.matched = matches;

@@ -75,6 +75,7 @@ fn reference(t: &mut Tokens<'_>, star: bool) -> Check<Reference> {
 struct Scope {
     left: String,
     right: Option<(String, usize)>,
+    merged: Option<usize>,
 }
 
 impl Scope {
@@ -86,6 +87,7 @@ impl Scope {
                 let source = if i < *split { &self.left } else { right };
                 if !qualifier.eq_ignore_ascii_case(source) { continue; }
             }
+            if owner.is_none() && self.merged == Some(i) { continue; }
             if table.cols[i].name.eq_ignore_ascii_case(name) {
                 if found.is_some() { return Err("ambiguous column"); }
                 found = Some(i);
@@ -117,11 +119,70 @@ fn validate_owner(field: &Reference, visible: &Scope) -> Check<()> {
     Ok(())
 }
 
+// USING and NATURAL expose the left key once in an unqualified star.
+// The right key is still addressable through a qualifier, even when NULL.
+fn join_keys(t: &mut Tokens<'_>, table: &Table, scope: &mut Scope, split: usize,
+             natural: bool) -> Check<crate::join::Keys> {
+    use crate::join::Keys;
+    let (a, b) = if natural || t.eat("using") {
+        let name = if natural { None } else {
+            t.expect("(")?;
+            let n = t.name()?;
+            t.expect(")")?;
+            Some(n)
+        };
+        let mut keys = None;
+        for i in 0..split {
+            let column = &table.cols[i].name;
+            if let Some(n) = &name {
+                if !n.eq_ignore_ascii_case(column) { continue; }
+            }
+            for j in split..table.cols.len() {
+                if column.eq_ignore_ascii_case(&table.cols[j].name) {
+                    if keys.is_some() { return Err("expected one shared JOIN column"); }
+                    keys = Some((i, j));
+                }
+            }
+        }
+        let Some((a, b)) = keys else {
+            if natural { return Ok(Keys::Product(true)); }
+            return Err("USING requires a declared key on both sides");
+        };
+        scope.merged = Some(b);
+        (a, b)
+    } else {
+        if !t.eat("on") { return Ok(Keys::Product(true)); }
+        if t.eat("1") || (unshadowed(table) && t.eat("true")) { return Ok(Keys::Product(true)); }
+        if t.eat("0") || (unshadowed(table) && t.eat("false")) { return Ok(Keys::Product(false)); }
+        let first = key_slot(t, table, scope, &[])?;
+        if !t.eat("==") { t.expect("=")?; }
+        let second = key_slot(t, table, scope, &[])?;
+        if first < split { (first, second) } else { (second, first) }
+    };
+    if a >= split || b < split { return Err("expected a key from each table"); }
+    let x = &table.cols[a];
+    let y = &table.cols[b];
+    if x.integer && y.integer {
+        if y.alias { return Ok(Keys::Rowid(false, a)); }
+        if x.alias { return Ok(Keys::Rowid(true, b)); }
+    } else if !x.byte_equality || !y.byte_equality || x.text != y.text {
+        return Err("JOIN needs matching INTEGER, BINARY text or BLOB keys");
+    }
+    if !x.binary || !y.binary { return Err("JOIN needs BINARY collation"); }
+    Ok(Keys::Columns(a, b))
+}
+
 fn joined(t: &mut Tokens<'_>, schema: &[Row], table: &mut Table,
           names: &mut Scope) -> Check<Option<crate::join::Join>> {
-    let outer = t.eat("left");
-    if outer { t.eat("outer"); }
-    if outer || t.eat("inner") { t.expect("join")?; } else if !t.eat("join") { return Ok(None); }
+    let mut outer = false;
+    let mut natural = false;
+    if !t.eat(",") {
+        natural = t.eat("natural");
+        outer = t.eat("left");
+        if outer { t.eat("outer"); }
+        let named = outer || t.eat("inner") || t.eat("cross");
+        if natural || named { t.expect("join")?; } else if !t.eat("join") { return Ok(None); }
+    }
     let name = t.name()?;
     let (right, ddl) = crate::find_table(schema, &name)?;
     let other = columns(ddl)?;
@@ -136,12 +197,7 @@ fn joined(t: &mut Tokens<'_>, schema: &[Row], table: &mut Table,
         col.stored += split;
         table.cols.push(col);
     }
-    t.expect("on")?;
-    let first = key_slot(t, table, names, &[])?;
-    if !t.eat("==") { t.expect("=")?; }
-    let second = key_slot(t, table, names, &[])?;
-    let (a, b) = if first < split { (first, second) } else { (second, first) };
-    if a >= split || b < split { return Err("expected a key from each table"); }
+    let keys = join_keys(t, table, names, split, natural)?;
     let mut left_id = None;
     let mut right_id = None;
     for i in 0..table.cols.len() {
@@ -149,12 +205,7 @@ fn joined(t: &mut Tokens<'_>, schema: &[Row], table: &mut Table,
             if i < split { left_id = Some(i); } else { right_id = Some(i - split); }
         }
     }
-    // Prefer probing the right side for a one-to-one LEFT JOIN.
-    let primary_left = table.cols[a].alias && !(outer && table.cols[b].alias);
-    if !primary_left && !table.cols[b].alias { return Err("JOIN needs an INTEGER PRIMARY KEY"); }
-    let foreign = if primary_left { b } else { a };
-    if !table.cols[foreign].integer { return Err("JOIN needs INTEGER keys"); }
-    Ok(Some(crate::join::Join { right, split, left_id, right_id, primary_left, foreign, outer }))
+    Ok(Some(crate::join::Join { right, split, left_id, right_id, keys, outer }))
 }
 
 pub fn alias(t: &mut Tokens<'_>, implicit: bool) -> Check<Option<String>> {
@@ -642,7 +693,7 @@ fn membership_query(t: &mut Tokens<'_>, schema: &[Row], outer: &Table, visible: 
     let table = columns(ddl)?;
     if table.leading.is_some() { return Err(PrepareError::Sql("expected rowid table in IN subquery")); }
     let source = match alias(t, true)? { Some(a) => a, None => name };
-    let scope = Scope { left: source, right: None };
+    let scope = Scope { left: source, right: None, merged: None };
     let slot = integer_key(output, &table, &scope)?;
     let width = table.cols.len();
     let mut bounds = Bounds::all();
@@ -768,7 +819,7 @@ pub fn parse(schema: &[Row], query: &str, params: &[Cell<'_>], derived: bool) ->
     let left = match alias(&mut t, true)? { Some(a) => a, None => name.to_string() };
     let (mut root, ddl) = crate::find_table(schema, &name)?;
     let mut table = columns(ddl)?;
-    let mut scope = Scope { left, right: None };
+    let mut scope = Scope { left, right: None, merged: None };
     let join = joined(&mut t, schema, &mut table, &mut scope)?;
     let visible = &scope;
     let cols = &table.cols;
@@ -840,6 +891,7 @@ pub fn parse(schema: &[Row], query: &str, params: &[Cell<'_>], derived: bool) ->
                         if !owner.eq_ignore_ascii_case(source) { continue; }
                     }
                 }
+                if field.owner.is_none() && visible.merged == Some(i) { continue; }
                 // SQLite names expanded stars during alias resolution.
                 // An earlier star wins over a later AS with the same name.
                 let slot = if join.is_none() && cols[i].alias { cols.len() } else { i };

@@ -175,6 +175,66 @@ class JoinTests(DatabaseCase):
                     "WITH q AS (SELECT id FROM a), s AS (SELECT * FROM q) SELECT * FROM s"):
             self.cli(sql, error=True)
 
+    def test_repeated_keys(self):
+        self.compare("SELECT x.k,y.k,x.id,y.id FROM b x JOIN b y ON x.k=y.k ORDER BY x.id,y.id",
+                     "SELECT x.id,y.id FROM b x LEFT JOIN b y ON y.k=x.k WHERE y.id IS NULL ORDER BY x.id",
+                     "SELECT x.id,count(y.id) FROM b x LEFT JOIN b y ON x.k=y.k GROUP BY x.id ORDER BY x.id",
+                     "SELECT count(*) FROM b x JOIN b y ON x.k=y.k",
+                     "SELECT x.id,y.id FROM b x JOIN b y ON y.k=x.k ORDER BY y.id,x.id LIMIT 3 OFFSET 2")
+        self.create("""CREATE TABLE l(i INTEGER PRIMARY KEY, "Label-id" TEXT);
+                     CREATE TABLE r(j INTEGER PRIMARY KEY, "LABEL-id" VARCHAR(100));
+                     INSERT INTO l VALUES(1,'a'), (2,'a'), (3,NULL), (4,''), (5,'é'), (6,'A'), (7,'z');
+                     INSERT INTO r VALUES(1,'a'), (2,NULL), (3,'a'), (4,'é'), (5,'a'), (6,'');""")
+        self.compare('SELECT i,j FROM l JOIN r ON l."Label-id"=r."LABEL-id" ORDER BY i,j',
+                     'SELECT * FROM l LEFT JOIN r USING("label-ID") ORDER BY i,j',
+                     'SELECT l.*, r.* FROM l NATURAL LEFT JOIN r ORDER BY i,j',
+                     'SELECT i,j,upper("Label-id") FROM l NATURAL JOIN r ORDER BY i,j',
+                     'SELECT i, "Label-id", r."Label-id" FROM l LEFT JOIN r USING("Label-id") '
+                     'WHERE r."Label-id" IS NULL ORDER BY i',
+                     'SELECT i,j FROM l LEFT JOIN r USING("label-id") WHERE j=3 ORDER BY i,j',
+                     'SELECT count(*) FROM l JOIN r USING("label-id")')
+        self.create("""CREATE TABLE t(i INTEGER PRIMARY KEY, k BLOB);
+                     INSERT INTO t VALUES (1,NULL),(2,1),(3,1.0),(4,'1'),(5,X'31'),(6,X'31'),
+                                          (7,9007199254740993),(8,9007199254740992.0);""")
+        self.compare("SELECT x.i,y.i FROM t x JOIN t y USING(k) ORDER BY x.i,y.i",
+                     "SELECT x.i,y.i FROM t x LEFT JOIN t y ON x.k=y.k ORDER BY x.i,y.i")
+
+    def test_merged_columns_and_products(self):
+        self.compare("SELECT * FROM a JOIN b USING(ID) ORDER BY id",
+                     "SELECT id,b.id FROM a LEFT JOIN b USING(id) ORDER BY a.id",
+                     "SELECT * FROM a NATURAL LEFT OUTER JOIN b WHERE id>1 ORDER BY id",
+                     "SELECT a.*,b.* FROM a NATURAL JOIN b ORDER BY a.id",
+                     "SELECT count(*) FROM a,b",
+                     "SELECT a.id,b.id FROM a CROSS JOIN b ORDER BY a.id,b.id LIMIT 5 OFFSET 2",
+                     "SELECT a.id,b.id FROM a JOIN b WHERE b.id=2 ORDER BY a.id",
+                     "SELECT a.id,b.id FROM a LEFT JOIN b ON FALSE ORDER BY a.id",
+                     "SELECT count(*) FROM a LEFT JOIN b ON 1 WHERE b.k IS NULL",
+                     "SELECT count(*) FROM a LEFT JOIN b WHERE 0")
+        self.create("CREATE TABLE l(i INTEGER); CREATE TABLE r(j TEXT); INSERT INTO l VALUES (1),(2);")
+        self.compare("SELECT * FROM l NATURAL JOIN r", "SELECT * FROM l NATURAL LEFT JOIN r ORDER BY i",
+                     "SELECT count(*) FROM l LEFT JOIN r ON true")
+        self.create("""CREATE TABLE l(i INTEGER, k TEXT COLLATE NOCASE);
+                       CREATE TABLE r(j TEXT,k TEXT); CREATE TABLE b(k BLOB);""")
+        for sql in ("SELECT * FROM l JOIN r USING(k)", "SELECT * FROM r JOIN b USING(k)",
+                    "SELECT * FROM l NATURAL JOIN r", "SELECT * FROM l JOIN r ON l.i=r.j",
+                    "SELECT * FROM r x NATURAL JOIN r y", "SELECT * FROM l JOIN r USING(rowid)",
+                    "SELECT * FROM l JOIN r USING(i,j)", "SELECT * FROM r NATURAL JOIN b ON true"):
+            self.cli(sql, error=True)
+
+    def test_join_work_limit(self):
+        self.create("""CREATE TABLE t(id INTEGER PRIMARY KEY, k INTEGER);
+                     WITH RECURSIVE s(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM s WHERE i<257)
+                     INSERT INTO t SELECT i,1 FROM s;""")
+        for join in ("JOIN t y ON x.k=y.k", "CROSS JOIN t y"):
+            self.assertIn("pair limit", self.cli("SELECT count(*) FROM t x " + join, error=True))
+            self.compare("SELECT x.id,y.id FROM t x " + join + " LIMIT 2",
+                         "SELECT count(*) FROM t x " + join + " WHERE x.id=1")
+
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY, k INTEGER)",
+                    rows=[(i, 1) for i in range(256)])
+        self.compare("SELECT count(*) FROM t x CROSS JOIN t y",
+                     "SELECT count(*) FROM t x JOIN t y USING(k)")
+
     def test_rejections(self):
         for sql in ("SELECT id FROM a JOIN b ON a.id=b.k",
                     "SELECT a.id FROM a a1 JOIN b ON a1.id=b.k",
@@ -188,9 +248,9 @@ class JoinTests(DatabaseCase):
                     "SELECT a.id FROM a JOIN b ON a.id=a.id",
                     "SELECT a.id FROM a JOIN b ON a.id>b.k",
                     "SELECT a.id FROM a JOIN b ON a.id=b.k AND b.id=1",
-                    "SELECT a.id FROM a JOIN b USING(id)",
+                    "SELECT a.id FROM a JOIN b USING(unknown)",
                     "SELECT a.id FROM a JOIN a ON a.id=a.id",
-                    "SELECT x.k FROM b x JOIN b y ON x.k=y.k",
+                    "SELECT k FROM b x JOIN b y ON x.k=y.k",
                     "SELECT z.* FROM a JOIN b ON a.id=b.id",
                     "SELECT a.id FROM a JOIN b ON a.id=b.k JOIN a x ON x.id=b.id"):
             with self.subTest(sql=sql):

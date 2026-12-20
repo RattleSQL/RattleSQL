@@ -197,12 +197,27 @@
     "join": {
       "queries": 47,
       "matches": {
+        "cross-join": 4,
+        "cross-join-specific-columns": 11,
+        "cross-join-where-right-tbl": 18,
+        "cross-join-where-left-tbl": 26,
         "inner-join-pk": 34,
+        "inner-join-non-pk-qualified": 58,
+        "inner-join-constant-condition-true": 82,
+        "inner-join-constant-condition-false": 93,
         "left-join-pk": 99,
         "left-join-with-where": 117,
         "left-join-with-where-right-table": 148,
         "left-join-row-id": 168,
+        "left-join-constant-condition-true": 179,
+        "left-join-constant-condition-false": 186,
+        "left-join-constant-condition-where-false": 193,
+        "left-join-non-pk": 199,
         "left-join-order-by-qualified-nullable-sorting-col": 263,
+        "left-join-constant-condition-true-2": 270,
+        "left-join-constant-condition-false-2": 281,
+        "join-using": 360,
+        "join-using-2": 388,
         "left-join-backwards-iteration": 418
       }
     },
@@ -263,7 +278,9 @@
         "subquery-select-table-star-cte": 133,
         "subquery-orderby-limit": 169,
         "subquery-orderby-limit-cte": 184,
-        "subquery-count-distinct-age": 543
+        "subquery-count-distinct-age": 543,
+        "subquery-count-distinct": 551,
+        "subquery-count-all": 562
       }
     }
   }

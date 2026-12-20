@@ -4,10 +4,10 @@
 The [corpus](corpus.md) exercises seven supported patterns on 13 tables. Here the SQL varies
 and the data stays fixed. Neither test estimates how many applications will run.
 
-On the [development branch](https://rattlesql.dev/coverage.html) 221 of 358 statements
-match SQLite 3.53.1. Of those, 219 match in order and two return the same rows in
-a different order. The other 137 are refused. The sample includes constant expressions.
-The reader matches 93 of 103 WHERE cases and 15 of 46 subqueries.
+On the [development branch](https://rattlesql.dev/coverage.html) 238 of 358 statements
+match SQLite 3.53.1. Of those, 236 match in order and two return the same rows in
+a different order. The other 120 are refused. The sample includes constant expressions.
+The reader matches 93 of 103 WHERE cases, 22 of 47 joins and 17 of 46 subqueries.
 The [subqueries](cli.md#reading-a-query-result-on-main) include counting distinct ages and
 applying `upper` to a label built by `concat` in a common table expression.
 
@@ -28,6 +28,19 @@ inside subqueries. All other queries can match in a different order. The report 
 For example, the pinned `select-where-and` and `select-where-or` both ask for people named Jamie over 80.
 SQLite 3.53.1 uses the age index. RattleSQL scans in rowid order. Both return the same six rows without
 an ORDER BY. The original six matches and the first 38 matches on main all agreed in returned order.
+
+## Join checks
+
+`make joins` runs [1,050 comparisons](../tools/joins.py) outside the pinned sample.
+Each of seven schema pairs gets two join types, three ways of writing the
+condition, five filters and five projections. They cover duplicate keys,
+NULLs, embedded NULs, BLOBs and integers on either side of the exact range
+of a double. A left join can keep a row with no match. Removing a real
+match with WHERE must never create another row.
+
+The checked CLI matched SQLite 3.53.1 on all 1,050 queries. Each query
+compares types and values in order. A refusal fails the run. Use
+`make verify` to repeat it with proof checking.
 
 ## Music catalogue
 

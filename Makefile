@@ -48,6 +48,7 @@ proof: proof-tools
 verify: proof
 	RATTLESQL_BIN=bazel-bin/rattlesql python3 -m unittest discover -s tests -v
 	RATTLESQL_BIN=bazel-bin/rattlesql python3 tools/matrix.py
+	RATTLESQL_BIN=bazel-bin/rattlesql python3 tools/joins.py
 
 .PHONY: context compact
 context:
@@ -75,6 +76,10 @@ projection: build
 .PHONY: footprint
 footprint: build
 	python3 tools/footprint.py
+
+.PHONY: joins
+joins: build
+	python3 tools/joins.py
 
 .PHONY: indexes
 indexes: build
