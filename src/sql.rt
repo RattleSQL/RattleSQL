@@ -440,7 +440,9 @@ pub struct Item {
 
 pub fn item(t: &mut Tokens<'_>) -> Check<Item> {
     let saved = t.rest;
-    let mut kind = if t.eat("count") { Kind::Count(false) }
+    let string_agg = t.eat("string_agg");
+    let mut kind = if string_agg || t.eat("group_concat") { Kind::Concat(false, ",".to_string()) }
+        else if t.eat("count") { Kind::Count(false) }
         else if t.eat("sum") { Kind::Sum(false) }
         else if t.eat("avg") { Kind::Avg(false) }
         else if t.eat("min") { Kind::Min }
@@ -453,6 +455,7 @@ pub fn item(t: &mut Tokens<'_>) -> Check<Item> {
                 Kind::Count(_) => Kind::Count(true),
                 Kind::Sum(_) => Kind::Sum(true),
                 Kind::Avg(_) => Kind::Avg(true),
+                Kind::Concat(_, separator) => Kind::Concat(true, separator),
                 other => other,
             };
         }
@@ -463,6 +466,12 @@ pub fn item(t: &mut Tokens<'_>) -> Check<Item> {
             if t.eat("null") || t.eat("distinct") { return Err("unsupported aggregate operand"); }
             reference(t, false)?
         };
+        if let Kind::Concat(distinct, separator) = &mut kind {
+            if t.eat(",") {
+                if *distinct { return Err("DISTINCT requires one aggregate argument"); }
+                *separator = if t.eat("null") { String::new() } else { t.literal()? };
+            } else if string_agg { return Err("STRING_AGG requires a separator"); }
+        }
         t.expect(")")?;
         source
     } else {
@@ -898,6 +907,9 @@ pub fn parse(schema: &[Row], query: &str, params: &[Cell<'_>], derived: bool) ->
                 let col = &cols[slot];
                 if matches!(kinds[i], Kind::Min | Kind::Max) && !col.binary {
                     return Err(PrepareError::Sql("MIN and MAX require BINARY collation"));
+                }
+                if matches!(kinds[i], Kind::Concat(_, _)) && col.real {
+                    return Err(PrepareError::Sql("GROUP_CONCAT does not format REAL columns"));
                 }
                 if kinds[i].distinct() && !col.binary {
                     return Err(PrepareError::Sql("DISTINCT requires BINARY collation"));

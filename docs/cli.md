@@ -269,6 +269,19 @@ filter removes every input row.
 can remove duplicates independently within its group. The same comparison
 rules apply as for SELECT DISTINCT.
 
+```sql
+SELECT AlbumId, group_concat(Name, ' • ') AS tracks
+FROM Track GROUP BY AlbumId ORDER BY AlbumId LIMIT 3;
+```
+
+`group_concat` joins text and integer values, skipping NULLs and keeping
+empty strings. The default separator is a comma. A quoted string sets a
+custom separator and NULL joins without one. `string_agg` requires the
+second argument. Use `group_concat(DISTINCT Name)` for unique names with
+the default separator. Input order is unspecified. Outer ORDER BY sorts
+albums, leaving the list within each album in scan order. REAL values,
+BLOBs and ORDER BY inside the aggregate are unsupported.
+
 Grouped queries and aggregates other than a lone `count(*)` or `count(1)`
 use the sort limits above for input and output separately, with up to 64
 explicit outputs. Extra ordering and filter fields count toward the buffer

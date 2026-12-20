@@ -43,7 +43,7 @@ The C API accepts paths and complete byte images. Column names arrive before sca
   shared library, then the current packages in fresh processes. Set `RATTLESQL_PREVIOUS` to reuse old builds.
   New drivers reject the old engine on import. Node must resolve native symbols before the first query.
 - `make bindings-corpus bindings-node-corpus` compares [91 queries](docs/corpus.md) with SQLite.
-  [100 binding cases](bindings/fixture.py) also compare integer, text, BLOB and NULL parameters on both sources.
+  [102 binding cases](bindings/fixture.py) also compare integer, text, BLOB and NULL parameters on both sources.
   [BINARY equality](docs/indexes.md#text-and-blob-parameters) can use a covering index.
   `make bindings-indexes` compares the Linux read traces with scans. No non-binary text comparisons.
   [Parameter slices](bindings/README.md#what-was-checked) have checked bounds and contents.
@@ -131,9 +131,10 @@ languages and the acceptance details are working proposals.
   - [Constant expressions](docs/cli.md#constant-expressions-on-main) work in SELECT, WHERE and pagination.
     `tests/test_constants.py` compares 7,412 arithmetic expressions plus named edge cases.
   - IN lists and REAL columns accept [typed filters](docs/cli.md#tables-and-filters).
-    `make dialect` matches 208 of 358. Two unordered matches have a different sequence.
+    `make dialect` matches 214 of 358. Two unordered matches have a different sequence.
   - [Group orders](docs/cli.md#grouping-and-totals-on-main) accept hidden keys and aggregates.
     A single HAVING comparison filters by count, integer sum or bounded average.
+    GROUP_CONCAT and STRING_AGG skip NULLs and charge separators against the output budget.
   - Column arithmetic covers a numeric column and one constant. Integer IN subqueries run once.
     Keep NULL, empty set, duplicate and size checks in `tests/test_join.py`.
   - [Derived tables and CTEs](docs/cli.md#reading-a-query-result-on-main) stream to an outer projection

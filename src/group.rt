@@ -10,13 +10,14 @@ pub enum Kind {
     Count(bool), // DISTINCT argument
     Sum(bool),
     Avg(bool),
+    Concat(bool, String), // DISTINCT, separator
     Min,
     Max,
 }
 
 impl Kind {
     pub fn distinct(&self) -> bool {
-        matches!(self, Kind::Count(true) | Kind::Sum(true) | Kind::Avg(true))
+        matches!(self, Kind::Count(true) | Kind::Sum(true) | Kind::Avg(true) | Kind::Concat(true, _))
     }
 }
 
@@ -59,6 +60,13 @@ fn copy(row: &Row, k: usize, real: &[bool], room: &mut usize) -> Check<Value> {
     })
 }
 
+fn append(out: &mut String, text: &str, room: &mut usize) -> Check<()> {
+    if text.len() > *room { return Err("group payload limit exceeded"); }
+    *room -= text.len();
+    out.push_str(text);
+    Ok(())
+}
+
 fn aggregate(rows: &[Row], ids: &[usize], kind: &Kind, k: usize,
              real: &[bool], room: &mut usize) -> Check<Value> {
     if matches!(kind, Kind::Key) {
@@ -72,6 +80,7 @@ fn aggregate(rows: &[Row], ids: &[usize], kind: &Kind, k: usize,
         crate::sort::distinct(rows, &mut unique, &[k], real);
         &unique[..]
     } else { ids };
+    let mut text = String::new();
     let mut count = 0;
     let mut sum: i64 = 0;
     let mut best = None;
@@ -82,6 +91,15 @@ fn aggregate(rows: &[Row], ids: &[usize], kind: &Kind, k: usize,
         if matches!(x, Value::Null) { continue; }
         count += 1;
         match kind {
+            Kind::Concat(_, separator) => {
+                // The first non-NULL input may itself be the empty string.
+                if count > 1 { append(&mut text, separator, room)?; }
+                match x {
+                    Value::Text(s) => append(&mut text, s, room)?,
+                    Value::Integer(n) => append(&mut text, &n.to_string(), room)?,
+                    _ => return Err("GROUP_CONCAT requires stored text or integers"),
+                }
+            }
             Kind::Avg(_) => {
                 let Value::Integer(n) = x else { return Err("AVG requires stored integers"); };
                 // Keep every partial sum exact in binary64.
@@ -110,6 +128,7 @@ fn aggregate(rows: &[Row], ids: &[usize], kind: &Kind, k: usize,
     }
     if matches!(kind, Kind::Count(_)) { return Ok(Value::Integer(count)); }
     if count == 0 { return Ok(Value::Null); }
+    if matches!(kind, Kind::Concat(_, _)) { return Ok(Value::Text(text)); }
     if matches!(kind, Kind::Avg(_)) { return Ok(Value::Real(sum as f64 / count as f64)); }
     if matches!(kind, Kind::Sum(_)) { return Ok(Value::Integer(sum)); }
     copy(&rows[best.ok_or("missing aggregate value")?], k, real, room)

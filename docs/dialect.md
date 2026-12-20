@@ -4,9 +4,9 @@
 The [corpus](corpus.md) exercises seven supported patterns on 13 tables. Here the SQL varies
 and the data stays fixed. Neither test estimates how many applications will run.
 
-On the [development branch](https://rattlesql.dev/coverage.html) 208 of 358 statements
-match SQLite 3.53.1. Of those, 206 match in order and two return the same rows in
-a different order. The other 150 are refused. The sample includes constant expressions.
+On the [development branch](https://rattlesql.dev/coverage.html) 214 of 358 statements
+match SQLite 3.53.1. Of those, 212 match in order and two return the same rows in
+a different order. The other 144 are refused. The sample includes constant expressions.
 The reader matches 93 of 103 WHERE cases and 9 of 46 subqueries.
 The [subqueries](cli.md#reading-a-query-result-on-main) include counting distinct ages and
 selecting columns from a common table expression.

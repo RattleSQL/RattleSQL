@@ -70,6 +70,8 @@ def parameter_cases(path):
                       ("SELECT ? / 2, ? / 0, -? AS flipped", [7, 1, -2]),
                       ("SELECT id FROM sample ORDER BY id LIMIT ?+1 OFFSET ?*2", [2, 1]),
                       ("SELECT DISTINCT s FROM sample WHERE id<? ORDER BY 1", [8]),
+                      ("SELECT group_concat(label,'|') AS labels FROM names WHERE id<?", [8]),
+                      ("SELECT group_concat(DISTINCT n) FROM sample WHERE id<=?", [7]),
                       ("SELECT count(DISTINCT n), avg(n) FROM sample WHERE id<?", [6]),
                       ("SELECT a.id, b.id FROM sample a LEFT JOIN sample b ON a.id=b.n WHERE a.id<? ORDER BY 1", [7]),
                       ("SELECT id FROM sample WHERE raw IN (?,?,?) ORDER BY id", [b"a\0b", "a\0b", 7]),

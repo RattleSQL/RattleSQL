@@ -47,6 +47,7 @@ Without FROM, SELECT evaluates constant expressions.
 Project columns or count(*) from one FROM (SELECT ...) source or nonrecursive WITH clause.
 Use [INNER | LEFT] JOIN table ON a.key=b.key. One key must alias the rowid.
 Aggregate with count(*), count(1), count, min, max, integer sum and bounded integer avg.
+Use group_concat or string_agg on text or integers with a literal separator.
 Compare integers with =, !=, <, <=, >, >= or BETWEEN. Test any column with IS [NOT] NULL.
 Combine conditions with AND, OR and parentheses. Quote text with single quotes.
 Use IN or NOT IN with up to 64 values or a single integer SELECT (up to 65536 rows).

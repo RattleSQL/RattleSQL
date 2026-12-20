@@ -42,6 +42,36 @@ class GroupTests(DatabaseCase):
                     "SELECT n, sum(v) FROM t GROUP BY n ORDER BY r", "SELECT sum(*) FROM t"):
             self.cli(bad, error=True)
 
+    def test_group_concat(self):
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,k INTEGER,s TEXT,r REAL)",
+                    rows=[(-(2**63), 1, "", 1.0), (-1, 1, None, 1.0), (1, 1, "雪", None),
+                          (2, 2, None, None), (3, 1, "雪", 1.25), (4, 3, "a\0b", 1.0),
+                          (5, 3, "", 0.5), (2**63-1, 1, "", None)])
+        self.compare("SELECT group_concat(s),group_concat(id),group_concat(s,NULL) FROM t",
+                     "SELECT k, group_concat(s,'|'), group_concat(s,''), group_concat(s,'雪') "
+                     "FROM t GROUP BY k ORDER BY k",
+                     "SELECT k,group_concat(DISTINCT s),group_concat(DISTINCT k) FROM t GROUP BY k ORDER BY k",
+                     "SELECT k FROM t GROUP BY k ORDER BY group_concat(s,':'),k",
+                     "SELECT group_concat(s,'''') AS names, count(*) FROM t GROUP BY k ORDER BY names DESC",
+                     "SELECT group_concat(id) FROM t WHERE id=0",
+                     "SELECT group_concat(s) FROM t WHERE id=2",
+                     "SELECT group_concat(s) FROM t WHERE id=5",
+                     "SELECT group_concat(s) FROM t GROUP BY k HAVING count(*)>1 ORDER BY k")
+        if sqlite3.sqlite_version_info >= (3, 44):
+            self.compare("SELECT string_agg(s,'::') FROM t GROUP BY k ORDER BY k")
+        for bad in ("group_concat(DISTINCT s,',')", "group_concat(r)", "group_concat(s,id)",
+                    "group_concat(s ORDER BY id)", "string_agg(s)", "group_concat(*)"):
+            self.cli("SELECT " + bad + " FROM t", error=True)
+        self.create("CREATE TABLE t(v); INSERT INTO t VALUES(X'00FF');")
+        self.cli("SELECT group_concat(v) FROM t", error=True)
+
+    def test_group_concat_limit(self):
+        self.create("""CREATE TABLE t(s TEXT);
+            WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<4097)
+            INSERT INTO t SELECT '' FROM n;""")
+        query = "SELECT group_concat(s,'" + "x"*4097 + "') FROM t"
+        self.assertIn("payload limit", self.cli(query, error=True))
+
     def test_group_empty(self):
         self.create("CREATE TABLE t(k, v INTEGER)", rows=[(None, None), (None, None), ("x", None)])
         self.compare("SELECT k,sum(v),count(v),count(*),min(v),max(v) FROM t GROUP BY k",

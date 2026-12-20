@@ -215,11 +215,14 @@
         "group_by_order_by": 52,
         "group_by_order_by_aggregate": 68,
         "group_by_multiple_aggregates": 84,
+        "group_by_multiple_aggregates_2": 100,
         "group_by_count_star": 174,
         "group_by_column_number": 269,
         "groupby_orderby_removal_regression_test": 277,
         "group_by_no_sorting_required": 286,
+        "group_by_no_sorting_required_and_const_agg_arg": 297,
         "distinct_agg_functions": 305,
+        "more_args_than_aggregates": 387,
         "proper-sort-order": 405
       }
     },
@@ -236,6 +239,9 @@
         "select-min": 101,
         "select-max-text": 108,
         "select-min-text": 115,
+        "select-group-concat": 122,
+        "select-group-concat-with-delimiter": 129,
+        "select-string-agg-with-delimiter": 157,
         "select-distinct-agg-functions": 285
       }
     },

@@ -82,6 +82,8 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   from an empty grouping, skip NULLs and check integer overflow. Group and aggregate before OFFSET.
   DISTINCT keeps the first representation of equal values. Restore scan order before checks on
   running sums or pagination. Deduplicate each aggregate input independently in its group.
+  Charge each GROUP_CONCAT separator and value before appending. Use the non-NULL input count
+  to decide whether to emit a separator. An empty string still counts as one input.
   Hidden aggregate and group fields belong after visible outputs. Include them in memory limits,
   never in column metadata, ORDER BY positions or DISTINCT. Apply HAVING before pagination.
   Preserve the lone count shortcut. Compare [boundary cases](../tests/test_group.py) and column names.
