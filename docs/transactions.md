@@ -271,12 +271,32 @@ The [reader](../src/pager.rt) scans an immutable copy in memory. The
 writer rebuilds the table and index from those rows and compares every
 byte with the input. A separate test path supplies the original rows
 directly and checks for identical output. A stale counter, a different
-layout or even a changed padding byte blocks the write. Each commit advances both copies of the counter. The
-prototype rejects zero and stops before the counter would wrap.
+layout or even a changed padding byte blocks the write. Each commit
+advances both copies of the counter. The prototype rejects zero and
+stops before the counter would wrap.
 
 A separate SQLite process commits a deletion between open and lock in one
 test. RattleSQL rejects the pending update and leaves the deletion intact.
 Other tests hold the lock in either engine and check the other sees busy.
+
+### Taking turns with SQLite
+
+[One test](../transactions/test_mixed.py) keeps a SQLite connection open
+for 12 pairs of commits. Each engine changes a rank and a two-byte text
+field in turn. After each commit the same SQLite connection reads the
+table and covering index with cached statements and runs `integrity_check`.
+Its `data_version` must change after every external commit.
+
+SQLite writes its library version at header offset 96. The locked edit
+path accepts a 3.x version in those four bytes if the rest of the file
+matches the rebuilt image exactly. The journal must preserve the original
+version. A second test kills the writer after updating the header, after
+the index, after database sync and after journal deletion. SQLite and
+RattleSQL must agree on every byte, including that version field.
+
+Both tests passed with SQLite 3.46.1 and 3.53.1. Run `make crash-verify`
+with the desired Python SQLite library. The two processes write in turn.
+A SQLite delete that leaves a different free-space layout is rejected.
 
 ### Restart without the original rows
 

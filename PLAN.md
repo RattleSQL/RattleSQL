@@ -27,6 +27,7 @@ The locked edit path reads its own rows through engine::Database::from_image. Se
 [Receipt recovery](docs/transactions.md#restart-without-the-original-rows) matches SQLite across 512 restarts.
 [`make retry-demo`](docs/transactions.md#the-lost-reply) distinguishes both outcomes after a lost reply.
 [Flight log](https://rattlesql.dev/flight.html) replays the missing-page counterexample.
+[Mixed writers](docs/transactions.md#taking-turns-with-sqlite) alternate 24 commits on the same file.
 **Next action.** Review M7 evidence and remaining limits against the milestone. Run the manual Reader workflow
 including `make crash-counterexample` and the syscall fault suite. Reconcile the public claims and plan.
 

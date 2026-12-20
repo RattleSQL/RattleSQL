@@ -7,6 +7,8 @@ database path. Keep it out of the CLI and bindings. It runs in a private tempora
   For existing indexed fixtures, require a single-link regular file and exact canonical image.
   Decode edits with Database::from_image on bytes from the locked descriptor. Rebuild the canonical
   table and index and compare the whole input before journaling. Keep the supplied-row plan as an oracle.
+  After SQLite commits, allow only a 3.x writer version at offset 96 to differ from the rebuilt file.
+  Journal the actual four bytes, never the canonical zeros. Verify both readers via test_mixed.py.
   Recheck sidecars under the exclusive lock. A SQLite peer may commit or die after open but before
   lock. Validate the starting counter, reject rollover and cover stale writers in test_existing.py.
   Changes::plan visits every page in either image and passes full-page equality to wire::journal_action.
