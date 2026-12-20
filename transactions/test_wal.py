@@ -6,6 +6,7 @@ from tempfile import TemporaryDirectory
 import unittest
 
 import crash
+from wal_readers import observe
 from wal_capture import TABLE, capture, compare, packet, replay
 
 
@@ -50,6 +51,13 @@ class Wal(unittest.TestCase):
                 with self.subTest(size=size, end=cut):
                     expected = old if cut < len(grown) else large if cut < len(shrunk) else small
                     self.assertEqual(compare(base, tail[:cut]), expected)
+
+    def test_readers_hold_checkpoint_and_restart(self):
+        for power in range(9, 17):
+            with self.subTest(size=1 << power):
+                first, total, used = observe(1 << power)
+                self.assertLess(first, total)
+                self.assertEqual(used, 1)
 
     def test_checksums_salts_and_byte_orders(self):
         base, grown, committed, _ = capture(4096)

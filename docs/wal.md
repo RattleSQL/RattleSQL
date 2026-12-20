@@ -51,6 +51,34 @@ The checked [frame bound](../transactions/src/wal.rt) accepts exactly
 when a 24-byte frame header and one page fit in the remaining bytes.
 The replay algorithm has differential tests. It has no proof of atomicity.
 
+## Two readers, one file
+
+Run `make wal-readers`. One SQLite process begins reading after the first
+commit. Another starts after the second. A third asks SQLite to checkpoint
+the log with a zero busy timeout.
+
+| Checkpoint | Frames backfilled | Older reader | Newer reader | Result |
+| --- | ---: | --- | --- | --- |
+| PASSIVE | 6/10 | Titan, Europa | Rhea | OK |
+| RESTART | 6/10 | Titan, Europa | Rhea | Busy |
+| RESTART | 10/10 | Released | Rhea | Busy |
+| RESTART | 10/10 | Released | Released | OK |
+
+At 6/10 the database file still holds **Io**. Its bytes have not changed.
+SQLite can advance the checkpoint past pages that a later transaction
+replaced or removed. At 10/10, the newer reader still prevents log reuse.
+
+After both readers let go, the next transaction writes **Dione** into
+the first frame. Nine frames from the old log remain on disk. The writer
+dies here. SQLite and RattleSQL both recover Dione. Removing the nine
+frames with the old salt gives exactly the same checkpoint image.
+
+The [test](../transactions/wal_readers.py) compares each live reader’s rows,
+BLOBs and index keys with a backup rebuilt from that WAL prefix. It checks
+Rattle’s replay against both backups and the final checkpoint. SQLite 3.46.1
+and 3.53.1 gave these results at all eight page sizes. SQLite alone holds
+the live locks. RattleSQL works from captured bytes.
+
 ## Limits
 
 This is offline replay of a trusted pair captured from a disposable fixture.

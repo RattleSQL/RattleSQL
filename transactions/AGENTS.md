@@ -5,7 +5,9 @@ owns all Rattle journal and database writes. [The harness](crash.py) owns observ
 
 - In [the WAL experiment](wal_capture.py), SQLite alone creates the live pair. Capture from
   another process at an acknowledged stop. Compare raw checkpoint bytes before checking a
-  separate rollback-mode copy in the CLI. Run `make wal-demo crash-verify` and preserve WAL refusals.
+  separate rollback-mode copy in the CLI. For [pinned readers](wal_readers.py), check both
+  checkpoint counts and busy results. A full backfill can still block restart. Compare the entire
+  live result at each read mark. Run `make wal-demo wal-readers crash-verify` and preserve WAL refusals.
 - In [the reverse case](reverse.py), the system SQLite library alone writes the journal. Use an exclusive
   new file and its public C API. Check both the flushed and still-cached states. Record both SQLite versions.
 - Run each independent workload in a fresh TemporaryDirectory. Never pass a user database. Signal only the child the test

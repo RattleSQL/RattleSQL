@@ -16,7 +16,7 @@ COVER = "SELECT rank,id FROM items INDEXED BY by_rank WHERE rank BETWEEN 0 AND 9
 
 # The observer reads the files from a different process. No second open
 # and close of the database can release the child's POSIX locks.
-WRITER = """
+CONTROL = """
 import sqlite3
 import sys
 
@@ -24,11 +24,13 @@ def pause(event):
     print(event, flush=True)
     if sys.stdin.buffer.read(1) != b'+':
         raise RuntimeError('observer disconnected')
+"""
 
+COMMITS = CONTROL + """
 size = int(sys.argv[1])
 with open('source.db', 'xb'):
     pass
-db = sqlite3.connect('source.db')
+db = sqlite3.connect('source.db', timeout=0)
 db.execute(f'PRAGMA page_size={size}')
 db.execute('PRAGMA auto_vacuum=FULL')
 if db.execute('PRAGMA journal_mode=WAL').fetchone() != ('wal',):
@@ -48,6 +50,9 @@ db.execute('DELETE FROM items WHERE id=2')
 db.execute("UPDATE items SET rank=40, name='Rhea' WHERE id=1")
 db.commit()
 pause('shrunk')
+"""
+
+WRITER = COMMITS + """
 db.execute('PRAGMA cache_size=3')
 db.execute("UPDATE items SET rank=50, name='Callisto' WHERE id=1")
 db.execute("INSERT INTO items VALUES(9,100,'Pending',zeroblob(?))", (size*18,))
@@ -95,7 +100,7 @@ def replay(base, wal):
     return subprocess.check_output([crash.WRITER, "wal"], input=packet(base, wal), timeout=10)
 
 
-def compare(base, wal):
+def compare(base, wal, pinned=None):
     image = replay(base, wal)
     with TemporaryDirectory(prefix="rattlesql-wal-reopen-") as tmp:
         folder = Path(tmp)
@@ -109,6 +114,8 @@ def compare(base, wal):
             require(backup.execute("PRAGMA integrity_check").fetchall() == [("ok",)], "invalid backup")
             rows = backup.execute(TABLE).fetchall()
             keys = backup.execute(COVER).fetchall()
+            if pinned is not None:
+                require((rows, keys) == pinned, "backup differs from the live reader")
             require(db.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone() == (0, 0, 0), "checkpoint failed")
         require(path.read_bytes() == image, "Rattle and SQLite checkpoint images differ")
         # Leave both checkpoint images untouched. The CLI only accepts a

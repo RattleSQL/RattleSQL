@@ -43,6 +43,7 @@ support. The CLI has no Python or SQLite runtime dependency.
 | `make fault-test` | Inject disk-full, busy and I/O failures in both directions with Linux strace |
 | `make crash-counterexample` | Replay an omitted page and a premature journal deletion in the crash model |
 | `make crash-sql` | Stop [between table and index writes](docs/transactions.md#one-query-two-answers) |
+| `make wal-readers` | Hold [two snapshots](docs/wal.md#two-readers-one-file) across a checkpoint and reuse the log |
 | `make wal-demo` | Compare an [interrupted SQLite WAL](docs/wal.md) with RattleSQL’s offline replay |
 | `make crash-verify` | Repeat the crash suite with checked Rattle executables |
 | `make writer-fast-test` | Round-trip fresh images from SQL scripts and argument lists without proof checks |

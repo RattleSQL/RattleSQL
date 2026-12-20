@@ -14,10 +14,10 @@ disposable files until locking, atomicity, durability and recovery have independ
 The pathless [writer](writer/README.md) and [SQL recovery demo](docs/transactions.md#one-query-two-answers)
 share a parser. Only disposable tests can persist a transaction.
 
-**Next action.** Hold a SQLite read transaction across a second commit and a PASSIVE checkpoint.
-Capture both views, then release the reader, restart the WAL and check the old tail is ignored.
-Reuse `transactions/wal_capture.py` and compare checkpoint bytes with `transactions/src/wal.rt`.
-Run `make wal-demo crash-verify`. Keep the CLI and drivers' refusal of WAL mode and live sidecars.
+**Next action.** Interrupt a SQLite checkpoint after individual page writes on a disposable copy.
+Cover growth and shrink. Compare SQLite recovery with `transactions/src/wal.rt` when page 1 and
+file length disagree. Keep the CLI and drivers' refusal of WAL mode and live sidecars.
+Run `make wal-demo wal-readers crash-verify`. Use the system SQLite library as in `transactions/reverse.py`.
 
 Run `make test matrix dialect` for reads. [The 358 reads](docs/dialect.md) compare one closed
 snapshot with SQLite. For new matches run `make dialect-record` and review the named changes.
@@ -135,8 +135,9 @@ languages and the acceptance details are working proposals.
 
 - [ ] M13. Interoperability and concurrency.
   - [Offline WAL replay](docs/wal.md) matches SQLite backup and checkpoint at each captured frame
-    boundary across eight page sizes. Test readers holding different commit boundaries, checkpoint
-    progress and WAL reuse. Keep mixed-engine lock tests isolated to independent processes.
+    boundary across eight page sizes. [Two readers](docs/wal.md#two-readers-one-file) hold different
+    commit boundaries through checkpoint and log reuse. Next cover interrupted checkpoints.
+    Keep mixed-engine lock tests isolated to independent processes.
     Maintain a public map of compatibility, verified contracts and remaining assumptions by release.
 
 - [ ] M14. Application transactions and driver stability.
