@@ -8,5 +8,8 @@ separate Bazel package and never change a checked target's proof mode to satisfy
   Keep the library loaded for the life of the process. Link the shared image with nodelete.
 - Compare typed output with SQLite, including embedded NULs, empty BLOBs and both integer limits.
   Run the callback failure path as well as successful queries. Do not publish a stable API claim.
+- `make bindings-test` supplies the isolated writer and test helpers from transactions/.
+  Use them only on fresh temporary fixtures. Check refusal with a journal, then compare the
+  closed snapshot after independent recovery. Never recover a database inside an adapter.
 
 Update this guide and the binding reference when ownership, status, build or packaging behavior changes.

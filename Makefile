@@ -80,10 +80,10 @@ indexes: build
 bindings: proof-tools
 	@tools/bazel build //bindings:librattlesql.so
 
-bindings-test: bindings
+bindings-test: bindings .local/transactions
 	$(CC) -std=c11 -Wall -Wextra -Werror bindings/test_consumer.c -Lbazel-bin/bindings -lrattlesql \
 	    -Wl,-rpath,'$$ORIGIN/../bazel-bin/bindings' -o .local/test-consumer
-	python3 -m unittest discover -s bindings -v
+	PYTHONPATH=transactions python3 -m unittest discover -s bindings -v
 
 bindings-corpus: bindings build
 	PYTHONPATH=bindings python3 tools/corpus.py --bindings

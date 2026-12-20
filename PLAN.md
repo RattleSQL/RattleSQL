@@ -17,6 +17,7 @@ or [the missing page](https://rattlesql.dev/flight.html). Run `make crash-demo r
 - `make fault-test power-test` covers 65 syscall errors and 378 [modeled cuts](docs/transactions.md#power-loss-model).
 - [100 seeds](docs/transactions.md#100-seeds) matched SQLite on all 51,200 restarts with and without prior rows.
 - [Mixed writers](docs/transactions.md#taking-turns-with-sqlite) alternate on one file. No concurrent writes.
+- `make bindings-test` checks [application reads](bindings/test_reopened.py) after crashes and recovery.
 - Only the transfer and validated indexed images are supported. Recovery needs known inputs or a receipt.
   The [byte model](docs/transactions.md#what-the-checker-establishes) assumes honest syncs and correct replay.
 

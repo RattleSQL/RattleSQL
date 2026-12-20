@@ -69,10 +69,16 @@ require a different link for this shared object. No verdict covers the
 library loaded by Python. Its callers must uphold the C contract.
 
 `make bindings-test` builds the shared library and C consumer and runs
-the Python tests. Use `RATTLESQL_BIN=bazel-bin/rattlesql make bindings-corpus`
+the Python tests. [One test](test_reopened.py) kills a separate Rattle writer
+at each of the 12 transfer stops. The path API refuses a file with a journal
+before returning any rows. After recovery the test checks both balances
+against SQLite. It also checks indexed edits, rollback, a second crash
+during recovery and a lost reply. To use the checked writer, run
+`make crash-verify` then `RATTLESQL_TX=bazel-bin/transactions/transactions make bindings-test`.
+
+Use `RATTLESQL_BIN=bazel-bin/rattlesql make bindings-corpus`
 after `make verify` to compare both the checked CLI and native Python rows
 with SQLite. All 91 SQL statements in the [corpus](../docs/corpus.md)
 matched SQLite 3.53.1 including field types. Physical inspection commands
-are CLI only. The shared object was 322,848 bytes on Linux x86-64 in this
-build, excluding libc, the interpreter and toolchain. Recheck with
+are CLI only. Measure the Linux x86-64 library alone with
 `wc -c bazel-bin/bindings/librattlesql.so`.

@@ -1,0 +1,85 @@
+"""Observe real commits and restarts through the read-only C ABI."""
+from contextlib import closing
+from pathlib import Path
+import sqlite3
+from tempfile import TemporaryDirectory
+import unittest
+
+import batches
+import crash
+import rattlesql
+import sequence
+
+# Read the table, one overflowing value and the covering index.
+QUERIES = [
+    (batches.TABLE, ()),
+    ("SELECT value FROM items WHERE id=?", (-(2**63),)),
+    ("SELECT rank,id FROM items INDEXED BY by_rank WHERE rank BETWEEN ? AND ? ORDER BY rank", (0, 2**63-1)),
+]
+EDITS = [("insert", -(2**63), 2**63-1, "雪" * 5000), ("delete", 2), ("update", 1, 9, "Io")]
+
+
+class Recovery(unittest.TestCase):
+    def refuse_sidecar(self, path, sql):
+        log = path.with_name(path.name + "-journal")
+        before = path.read_bytes(), log.read_bytes()
+        seen = []
+        with self.assertRaisesRegex(rattlesql.Error, "journal or WAL"):
+            rattlesql.visit(path, sql, seen.append)
+        self.assertEqual(seen, [])
+        self.assertEqual((path.read_bytes(), log.read_bytes()), before)
+
+    def test_transfer(self):
+        for cut in crash.CUTS:
+            with self.subTest(cut=cut), TemporaryDirectory() as temp:
+                folder = Path(temp)
+                path = folder / "transfer.db"
+                crash.stop_at(folder, cut)
+                if (folder / "transfer.db-journal").exists():
+                    self.refuse_sidecar(path, crash.SQL)
+                peer = crash.fork(folder, "sqlite")
+                expected = crash.sqlite(peer / "transfer.db")
+                crash.recover(folder)
+                self.assertEqual(path.read_bytes(), (peer / "transfer.db").read_bytes())
+                self.assertEqual(crash.balances(rattlesql.query(path, crash.SQL)), expected)
+                self.assertEqual(expected, crash.NEW if cut in ("commit", "durable") else crash.OLD)
+
+    def check_queries(self, path, reference):
+        before = path.read_bytes()
+        for sql, params in QUERIES:
+            expected = reference.execute(sql, params).fetchall()
+            rows = rattlesql.query(path, sql, params)
+            self.assertEqual(rows, expected)
+            self.assertEqual([tuple(map(type, row)) for row in rows],
+                             [tuple(map(type, row)) for row in expected])
+        self.assertEqual(before, path.read_bytes())
+
+    def test_indexed_transaction(self):
+        for action in ("commit", "rollback", "write-3", "synced", "double", "lost-reply"):
+            with self.subTest(action=action), TemporaryDirectory() as temp, closing(sqlite3.connect(":memory:")) as db:
+                folder = Path(temp)
+                path = folder / "transfer.db"
+                batches.initialize(db, batches.START)
+                batches.complete(folder, "commit", batches.encode([], [("insert", *r) for r in batches.START]))
+                self.check_queries(path, db)
+                args = batches.edit(2, EDITS)
+                batches.apply(db, EDITS)
+                if action in ("commit", "rollback"):
+                    batches.complete(folder, action, args)
+                else:
+                    cut = {"double": "synced", "lost-reply": "commit"}.get(action, action)
+                    request = batches.restart(args, sequence.stop(folder, "commit", args, cut))
+                    if action == "double":
+                        sequence.stop(folder, "recover", request, "undo-1")
+                    if action != "lost-reply":
+                        self.refuse_sidecar(path, batches.TABLE)
+                    batches.complete(folder, "recover", request)
+                if action in ("commit", "lost-reply"):
+                    db.commit()
+                else:
+                    db.rollback()
+                self.check_queries(path, db)
+
+
+if __name__ == "__main__":
+    unittest.main()
