@@ -5,6 +5,8 @@
 - Parse fresh-image scripts with the engine tokenizer in [script.rt](script.rt). Require explicit integer
   keys and check INSERT targets and column order. Reconstruct DDL from quoted names in the image library.
   Never store raw script text. Test embedded quotes, a late failure and SQLite edits in [test_script.py](../test_script.py).
+- Apply mutations in script order. Enforce each constraint before the next statement can hide a violation.
+  Distinguish an absent key from a key storing NULL. Keep sorted encoding separate from these checks.
 - Keep indexed items and their covering keys in signed integer order. Page three is reserved for
   by_rank before allocating overflow. Check table and index columns with SQLite and `--index`.
   Exercise both edges of each signed integer width and the zero/one constant tags.

@@ -1,7 +1,8 @@
-"""Compare a complete CREATE/INSERT script with SQLite on disposable images."""
+"""Compare complete fresh-image scripts with SQLite on disposable images."""
 from contextlib import closing
 import json
 from pathlib import Path
+import random
 import sqlite3
 import subprocess
 from tempfile import TemporaryDirectory
@@ -53,6 +54,50 @@ class Scripts(unittest.TestCase):
         self.compare("CREATE TABLE moons(id INTEGER PRIMARY KEY, name TEXT); INSERT INTO moons VALUES " +
                      ",".join(f"({n},'{'z' * (9500 if n == 0 else 50)}')" for n in range(599, -1, -1)))
 
+    def test_mutations_in_statement_order(self):
+        self.compare("""CREATE TABLE moons(id INTEGER PRIMARY KEY, name TEXT);
+            UPDATE moons SET name='absent' WHERE id=7;
+            DELETE FROM moons WHERE id=7;
+            INSERT INTO moons VALUES(7,NULL),(-1,'Io'),(9,'Rhea');
+            UPDATE Moons SET NAME='O''Brien' WHERE ID=7;
+            UPDATE moons SET name=NULL WHERE id=-1;
+            DELETE FROM moons WHERE id=9;
+            INSERT INTO moons VALUES(9,'Europa');
+            DELETE FROM moons WHERE id=777;""")
+        self.compare("""CREATE TABLE "stars"("key" INTEGER PRIMARY KEY, "value" TEXT);
+            INSERT INTO stars VALUES(-9223372036854775808,'min'),(9223372036854775807,'max');
+            UPDATE stars SET "value"='last' WHERE "key"=9223372036854775807;
+            DELETE FROM stars WHERE "key"=-9223372036854775808;""", "stars", "key", "value")
+        self.compare("CREATE TABLE moons(id INTEGER PRIMARY KEY, name TEXT);"
+                     "INSERT INTO moons VALUES(1,'x'); DELETE FROM moons WHERE id=1")
+        initial = ",".join(f"({n},'old')" for n in range(400))
+        large = "雪" * 3500
+        self.compare(f"CREATE TABLE moons(id INTEGER PRIMARY KEY,name TEXT); INSERT INTO moons VALUES {initial};"
+                     f"UPDATE moons SET name='{large}' WHERE id=0; UPDATE moons SET name='{large}' WHERE id=399;"
+                     "UPDATE moons SET name='small' WHERE id=399; DELETE FROM moons WHERE id=201;")
+
+    def test_seeded_scripts(self):
+        # Every script starts empty. Keep the generated inserts valid while
+        # deliberately updating and deleting IDs that may no longer exist.
+        for seed in range(50):
+            rng = random.Random(seed)
+            present = set()
+            sql = ["CREATE TABLE moons(id INTEGER PRIMARY KEY,name TEXT);"]
+            for i in range(100):
+                key = rng.randrange(-12, 13)
+                value = rng.choice(["NULL", "''", "'O''Brien'", "'雪'", f"'row {i}'"])
+                op = rng.randrange(3)
+                if op == 0 and key not in present:
+                    sql.append(f"INSERT INTO moons VALUES({key},{value});")
+                    present.add(key)
+                elif op == 1:
+                    sql.append(f"DELETE FROM moons WHERE id={key};")
+                    present.discard(key)
+                else:
+                    sql.append(f"UPDATE moons SET name={value} WHERE id={key};")
+            with self.subTest(seed=seed):
+                self.compare("".join(sql))
+
     def test_reject_before_output(self):
         create = "CREATE TABLE moons(id INTEGER PRIMARY KEY, name TEXT);"
         for script in [
@@ -65,6 +110,13 @@ class Scripts(unittest.TestCase):
             "CREATE TABLE moons(id INTEGER PRIMARY KEY, ID TEXT)",
             "CREATE TABLE moons(id INTEGER PRIMARY KEY, name BLOB)",
             "CREATE TABLE moons(id INTEGER PRIMARY KEY, name TEXT) WITHOUT ROWID",
+            create + "DELETE FROM moons WHERE name=3",
+            create + "DELETE FROM moons WHERE id=3 OR id=5",
+            create + "UPDATE moons SET name=NULL",
+            create + "UPDATE other SET name='missing' WHERE id=4",
+            create + "UPDATE moons SET id=1 WHERE id=4",
+            create + "UPDATE moons SET name=1 WHERE id=4",
+            create + "INSERT INTO moons VALUES(1,NULL),(1,'x'); DELETE FROM moons WHERE id=1",
             create + "INSERT INTO other VALUES(0,'x')",
             create + "INSERT INTO moons VALUES(0,'x'),(0,NULL)",
             create + "INSERT INTO moons(name,id) VALUES(0,'x')",

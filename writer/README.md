@@ -15,33 +15,39 @@ python3 - <<'PY'
 import sqlite3, subprocess
 sql = """
 CREATE TABLE moons(id INTEGER PRIMARY KEY, name TEXT);
-INSERT INTO moons VALUES (128, 'Titan'), (42, 'Europa'), (-1, NULL);
+INSERT INTO moons VALUES (128, 'Titan'), (42, NULL), (-1, 'temporary');
+UPDATE moons SET name = 'Europa' WHERE id = 42;
+DELETE FROM moons WHERE id = -1;
 """
 image = subprocess.check_output(["bazel-bin/writer/writer", "--sql", sql])
 db = sqlite3.connect(":memory:")
 db.deserialize(image)
 print(db.execute("PRAGMA integrity_check").fetchone())  # ('ok',)
 print(db.execute("SELECT * FROM moons ORDER BY id").fetchall())
-# [(-1, None), (42, 'Europa'), (128, 'Titan')]
+# [(42, 'Europa'), (128, 'Titan')]
 PY
 ```
 
 Create one table with an INTEGER PRIMARY KEY followed by one TEXT column.
 Choose names of 1 to 128 UTF-8 bytes. Quote keywords with double quotes.
 The writer rebuilds the stored declaration with quoted identifiers.
-Follow CREATE TABLE with zero or more INSERT INTO statements. Give both
-values in declaration order. Supply a signed 64-bit key and a single-quoted
-string or NULL. Double an apostrophe inside a string.
 
-The writer sorts the keys before building the B-tree. A duplicate key,
-unsupported statement or invalid final row rejects the entire script before
-output. There is no implicit key allocation, conflict handling, transaction
-or update of an existing file. Discard all bytes on any failure.
+* INSERT takes both values in declaration order. Supply a signed 64-bit key
+  and a single-quoted string or NULL. Double an apostrophe inside a string.
+* UPDATE can replace the text or set it to NULL. UPDATE and DELETE require
+  equality on the declared primary key. A missing key leaves the table unchanged.
+
+The script runs in order in memory. A deleted key can be reused. A duplicate
+insert fails immediately, even if a later statement would delete the key.
+Only after the full script succeeds does the writer build the B-tree from
+the remaining rows in signed key order. There is no implicit key allocation,
+transaction or update of an existing file. Discard all bytes on any failure.
 
 The [round-trip tests](test_script.py) compare schema and values with a
 separate SQLite execution. They include a 600-row input in reverse order
-with a 9,500-byte value. SQLite checks integrity and inserts an extra row.
-Both readers then read the edited file.
+with a 9,500-byte value and 50 generated scripts of 100 operations each.
+SQLite checks integrity and inserts an extra row. Both readers then read
+the edited file.
 
 ## Ordered pairs
 

@@ -13,9 +13,10 @@ disposable files until locking, atomicity, durability and recovery have independ
 **M12 is active.** Keep SQL writes in the separate, pathless [image writer](writer/README.md).
 The CLI, C library, Python and Node remain read-only. Keep the experimental M8 ABI under test.
 
-**Next action.** Add primary-key UPDATE and DELETE to fresh scripts in `writer/src/script.rt`.
-Execute operations in statement order before building the image. Cover absent keys, NULL, reinsertion,
-duplicate inserts, growth and shrinkage. Compare with the same SQLite script in `writer/test_script.py`.
+**Next action.** Add a unique integer index to fresh scripts. Reuse `writer/src/indexed.rt` for the
+existing three-column items schema. Parse CREATE UNIQUE INDEX in `writer/src/script.rt`. Check conflicts at
+index creation and at each mutation, including a duplicate that a later DELETE would remove. Validate
+both index contents and forced lookups with SQLite in `writer/test_script.py`.
 Run `make writer-fast-test`, then `make proof` and `RATTLESQL_BIN=bazel-bin/rattlesql make writer-test`.
 
 Run `make test matrix dialect` for reads. [The 358 reads](docs/dialect.md) compare one closed
@@ -128,7 +129,8 @@ languages and the acceptance details are working proposals.
 - [ ] M12. Generalize isolated writes.
   - [Fresh SQL scripts](writer/README.md#create-a-table-and-insert-rows) create a named table and insert
     explicit integer keys with nullable text. SQLite integrity, schema, edits and both readers must agree.
-  - Add keyed updates and deletes, then unique indexes and conflict handling. Reject errors before output.
+  - Keyed updates and deletes run in statement order. The two readers agree with SQLite on 50 generated
+    scripts of 100 operations each, before and after a SQLite edit. Add unique indexes and conflict handling.
   - Replay the same operations through [disposable transactions](docs/transactions.md). Kill at each
     persistence boundary and compare full logical state and index contents after independent recovery.
   - Keep the reader moving. Next SQL targets include general joins, string functions and ordered aggregates.

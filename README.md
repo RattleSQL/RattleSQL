@@ -40,8 +40,9 @@ $ rattlesql observatory.db 'SELECT * FROM moons WHERE id = 128'
 `null` in the stored record?
 
 A separate [writer](writer/README.md#create-a-table-and-insert-rows) on `main`
-turns a small CREATE TABLE and INSERT script into a new SQLite file.
-It takes no filename and cannot edit an existing database.
+builds a new SQLite file from a script. Create one table, insert rows,
+then update or delete them by primary key. The writer takes no filename
+and cannot edit an existing database.
 
 ## Kill the writer
 

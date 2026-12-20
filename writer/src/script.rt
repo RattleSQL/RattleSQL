@@ -1,5 +1,6 @@
 // Parse one schema and its literal rows in memory. There is no filename,
 // catalog of existing tables, or statement that can modify another file.
+use std::collections::BTreeMap;
 use engine::Tokens;
 use images::Check;
 
@@ -36,6 +37,22 @@ fn rowid(t: &mut Tokens<'_>) -> Check<i64> {
     signed.parse::<i64>().map_err(|_| "expected a signed integer key")
 }
 
+fn literal(t: &mut Tokens<'_>) -> Check<Option<String>> {
+    if t.eat("null") { Ok(None) } else { Ok(Some(t.literal()?)) }
+}
+
+fn target(t: &mut Tokens<'_>, table: &str) -> Check<()> {
+    if !identifier(t)?.eq_ignore_ascii_case(table) { return Err("unknown table"); }
+    Ok(())
+}
+
+fn where_key(t: &mut Tokens<'_>, key: &str) -> Check<i64> {
+    t.expect("where")?;
+    if !identifier(t)?.eq_ignore_ascii_case(key) { return Err("expected primary key predicate"); }
+    t.expect("=")?;
+    rowid(t)
+}
+
 pub fn create(sql: &str) -> Check<Vec<u8>> {
     let mut t = Tokens { rest: sql };
     t.expect("create")?;
@@ -51,11 +68,29 @@ pub fn create(sql: &str) -> Check<Vec<u8>> {
     t.expect("text")?;
     t.expect(")")?;
 
-    let mut rows = Vec::new();
+    // Execute in statement order, then bulk load the surviving records
+    // in signed key order. A missing row differs from an existing NULL.
+    let mut rows = BTreeMap::new();
     while t.eat(";") && !t.rest.trim().is_empty() {
+        if t.eat("delete") {
+            t.expect("from")?;
+            target(&mut t, &table)?;
+            rows.remove(&where_key(&mut t, &key)?);
+            continue;
+        }
+        if t.eat("update") {
+            target(&mut t, &table)?;
+            t.expect("set")?;
+            if !identifier(&mut t)?.eq_ignore_ascii_case(&value) { return Err("expected text column"); }
+            t.expect("=")?;
+            let text = literal(&mut t)?;
+            let id = where_key(&mut t, &key)?;
+            if let Some(current) = rows.get_mut(&id) { *current = text; }
+            continue;
+        }
         t.expect("insert")?;
         t.expect("into")?;
-        if !identifier(&mut t)?.eq_ignore_ascii_case(&table) { return Err("unknown table"); }
+        target(&mut t, &table)?;
         if t.eat("(") {
             if !identifier(&mut t)?.eq_ignore_ascii_case(&key) { return Err("expected primary key first"); }
             t.expect(",")?;
@@ -67,12 +102,12 @@ pub fn create(sql: &str) -> Check<Vec<u8>> {
             t.expect("(")?;
             let id = rowid(&mut t)?;
             t.expect(",")?;
-            let text = if t.eat("null") { None } else { Some(t.literal()?) };
+            let text = literal(&mut t)?;
             t.expect(")")?;
-            rows.push((id, text));
+            if rows.insert(id, text).is_some() { return Err("duplicate primary key"); }
             if !t.eat(",") { break; }
         }
     }
     t.end()?;
-    images::text_image(&table, &key, &value, &mut rows)
+    images::text_image(&table, &key, &value, &rows)
 }
