@@ -21,8 +21,9 @@ Rattle recovery matches SQLite on the fixture, including 24 kills during rollbac
 `make reverse-demo` kills SQLite between cache flushes. Rattle restores the [journal](docs/transactions.md).
 [Existing-file checks](transactions/test_existing.py) require exact locked images. Refuse stale plans and rollover.
 `make sequence-test` compares 1,024 batches on one file. Both engines agree after 512 interruptions.
-**Next action.** Check the page selection rule in wire/src/lib.rt and call it from transactions/src/changes.rt.
-Mutate the shrink case. Show what SQLite recovers when removed pages were never saved.
+[`make crash-counterexample`](docs/transactions.md#the-missing-page) shows why truncation needs undo records.
+**Next action.** Remove the caller's need to supply the original rows on restart for indexed fixtures.
+Keep the old path as a cross-check. Require fail-closed recovery and byte equality with SQLite.
 
 ## Start from zero
 

@@ -14,6 +14,9 @@ Read the [parent guide](../AGENTS.md) and search for `wire::` in the reader befo
 - [Turso's helper](turso.rt) returns an optional size **including** the link. The checked wrappers
   `local_payload` and `index_payload` exclude it. Pass the usable size after subtracting the reserved area.
   After changes run `python3 tools/turso.py` and follow [the pinned source guide](../../third_party/turso/AGENTS.md).
+- `journal_action` returns (save old page, write new page). The caller compares whole pages in the
+  shared range and visits every page up to the larger size. Save removed pages even when no write
+  will touch them. Run `make crash-counterexample` to see why a file-size check alone is insufficient.
 - Prefer named clauses that a counterexample can identify. Specify arithmetic independently of machine
   overflow. Pair a boundary case with a neighboring input that would expose an off-by-one error.
 

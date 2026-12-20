@@ -123,3 +123,7 @@ reverse-demo: build .local/transactions
 .PHONY: sequence-test
 sequence-test: build .local/transactions
 	python3 transactions/sequence.py
+
+.PHONY: crash-counterexample
+crash-counterexample: crash-verify
+	python3 tools/mutation.py --shrink

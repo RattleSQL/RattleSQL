@@ -48,6 +48,11 @@ journals and either engine restores **100**.
 [Try](https://rattlesql.dev/#crash) the replay. Run [`make crash-demo`](docs/transactions.md)
 or `make reverse-demo` to kill real processes on disposable files.
 
+What if the writer forgets one page? In a [broken build](docs/transactions.md#the-missing-page),
+SQLite restores the row and its index entry, but **4,092 bytes** of a flight
+log come back as zeros. Run `make crash-counterexample` to see the proof
+catch the bug and the crash reproduce it.
+
 ## A one-bit error
 
 SQLite can use nine bytes to store a rowid. If a decoder drops the high

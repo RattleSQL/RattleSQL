@@ -7,7 +7,8 @@ database path. Keep it out of the CLI and bindings. It runs in a private tempora
   For existing indexed fixtures, require a single-link regular file and exact canonical image.
   Recheck sidecars under the exclusive lock. A SQLite peer may commit or die after open but before
   lock. Validate the starting counter, reject rollover and cover stale writers in test_existing.py.
-  Changes::plan identifies overwritten, removed and appended pages. Save removed pages before shrinking.
+  Changes::plan visits every page in either image and passes full-page equality to wire::journal_action.
+  Keep the order (save, write). A truncated page needs a backup even when no write targets it.
   During rollback, restore pages and undo growth before syncing. Never truncate a live input as cleanup.
   Validate every record before the first write. Hold SQLite-compatible locks. Closing a second handle
   can silently release every POSIX lock on that inode. Test contention from a separate process.

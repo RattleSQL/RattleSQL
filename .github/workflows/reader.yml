@@ -38,7 +38,7 @@ jobs:
         run: RATTLESQL_BIN=bazel-bin/rattlesql make writer-test
       - name: Kill the checked writer and let SQLite recover
         if: github.event_name == 'workflow_dispatch'
-        run: make crash-verify
+        run: make crash-counterexample
       - name: Inject failed Linux file operations
         if: github.event_name == 'workflow_dispatch'
         run: |

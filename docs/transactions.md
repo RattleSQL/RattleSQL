@@ -89,6 +89,36 @@ The process rejects other layouts, unexpected contents and linked files.
 These restrictions make this a controlled interoperability experiment.
 Do not run it on an application database.
 
+## The missing page
+
+A flight log has 6,000 bytes. Its last line reads **Touchdown confirmed.**
+Deleting the log shrinks the database from four pages to three. Kill the
+writer just after the file shrinks, before the delete commits.
+
+`make crash-counterexample` runs the [checked writer](../transactions/src/changes.rt),
+then deliberately breaks one rule in a temporary copy. The broken writer
+saves only pages it will overwrite. It forgets the page it will truncate.
+Rattle rejects the change at `journal_action.shrink`. The
+[experiment](../transactions/shrink.py) runs that copy with checks disabled
+to show what the bug costs. SQLite 3.53.1 reopens both files.
+
+| Writer | Saved | Reopened | Index entry | `integrity_check` | Last 20 bytes |
+| --- | ---: | ---: | --- | --- | --- |
+| Checked | 4 pages | 4 pages | Present | ok | Touchdown confirmed. |
+| Broken | 3 pages | 4 pages | Present | ok | 20 zero bytes |
+
+SQLite restores the original length from the journal header. The missing
+page comes back full of zeros. Its first four bytes point to the next
+overflow page. Zero is correct because this page was the last one. That
+leaves a valid chain with **4,092 lost bytes**. SQLite has no copy of that
+payload to restore and no application-level guarantee about its contents.
+
+The [contract](../wire/src/lib.rt) classifies one page at a time. Every
+overwritten or removed old page must be saved. Only new and changed pages
+need a write. The caller must visit every page in either image and supply
+the correct equality result. The proof covers this selection rule. The
+journal I/O, crash and SQLite recovery are tested separately.
+
 ## Short writes
 
 The [Linux tests](../transactions/test_short.py) lower the child’s file size

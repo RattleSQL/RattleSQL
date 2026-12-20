@@ -18,17 +18,23 @@ def run(binary, *args):
     return [json.loads(line) for line in p.stdout.splitlines()]
 
 
-def compile_copy(target):
+def compile_copy(target, *, transactions=False):
     """Build an explicitly unproved executable inside the disposable tree only."""
-    shutil.copytree(ROOT / "src", target / "src")
+    if transactions:
+        for name in ("transactions", "writer"):
+            shutil.copytree(ROOT / name / "src", target / name / "src")
+    else:
+        shutil.copytree(ROOT / "src", target / "src")
     (target / "tools").mkdir()
     shutil.copy2(ROOT / "tools/build", target / "tools/build")
     home = Path(os.getenv("RATTLE_HOME") or ROOT / ".local/toolchain").resolve()
-    subprocess.run(["tools/build"], cwd=target, env=dict(os.environ, RATTLE_HOME=str(home)), check=True)
-    return target / ".local/rattlesql"
+    command = ["tools/build", "--transactions"] if transactions else ["tools/build"]
+    subprocess.run(command, cwd=target, env=dict(os.environ, RATTLE_HOME=str(home)), check=True)
+    return target / ".local" / ("transactions" if transactions else "rattlesql")
 
 
-def wrong_row(target, broken):
+def wrong_row(target):
+    broken = compile_copy(target)
     path = target / "moons.db"
     db = sqlite3.connect(path)
     sql = "SELECT id, name FROM moons WHERE id = -129"
@@ -59,7 +65,8 @@ def wrong_row(target, broken):
     print("  One lost bit makes a nonexistent key return a real moon.")
 
 
-def wrong_cursor(target, broken):
+def wrong_cursor(target):
+    broken = compile_copy(target)
     def pair(binary):
         first, = run(binary, "--varint", "81002a")
         second, = run(binary, "--varint", "81002a", str(first["next"]))
@@ -72,6 +79,12 @@ def wrong_cursor(target, broken):
     print("  Checked reader                  128 → offset 2 → 42")
     print("  Mutated reader                  128 → offset 1 →  0")
     print("  The first value is right. The next read starts one byte early.")
+
+
+def wrong_shrink(target):
+    broken = compile_copy(target, transactions=True)
+    baseline = ROOT / "bazel-bin/transactions/transactions"
+    subprocess.run(["python3", "transactions/shrink.py", baseline, broken], cwd=ROOT, check=True)
 
 
 def reject(function, clause, before, after, replay=None, *, crate='wire'):
@@ -97,18 +110,24 @@ def reject(function, clause, before, after, replay=None, *, crate='wire'):
             raise SystemExit(result.stdout)
         print(f"  Rejected by {function}.{clause}  ·  {log}", flush=True)
         if replay:
-            replay(target, compile_copy(target))
+            replay(target)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--replay", action="store_true", help="also run the two broken readers on fixed witnesses")
-    parser.add_argument("--writer", action="store_true", help="check only the writer capacity regression")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--replay", action="store_true", help="also run the two broken readers on fixed witnesses")
+    mode.add_argument("--writer", action="store_true", help="check only the writer capacity regression")
+    mode.add_argument("--shrink", action="store_true", help="replay the missing rollback page")
     args = parser.parse_args()
     if args.writer:
         reject("room", "fits", "size <= free - 2", "size <= free - 1", crate="writer")
         raise SystemExit(0)
     if not args.replay:
+        reject("journal_action", "shrink", "if n > new { return (true, false); }",
+               "if n > new { return (false, false); }", wrong_shrink if args.shrink else None)
+        if args.shrink:
+            raise SystemExit(0)
         reject("page_size", "sentinel", "if raw == 1 { 65536 }", "if raw == 1 { 65535 }")
         reject("digit", "last", "if ninth || byte < 128", "if byte < 128")
         reject("index_payload", "size", "(usable - 12) * 64 / 255) - 23;",

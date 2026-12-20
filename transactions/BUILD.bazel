@@ -3,5 +3,5 @@ load("@rattle//bazel:rules.bzl", "rattle_binary")
 rattle_binary(
     name = "transactions",
     srcs = glob(["src/*.rt"]),
-    deps = ["//writer:images", "@rattle//library/std"],
+    deps = ["//wire", "//writer:images", "@rattle//library/std"],
 )

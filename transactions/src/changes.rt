@@ -20,12 +20,14 @@ impl Changes {
         }
         let mut saved = Vec::new();
         let mut writes = Vec::new();
-        for n in 1..=before.len().max(after.len()) / PAGE {
+        let old = before.len() / PAGE;
+        let new = after.len() / PAGE;
+        for n in 1..=old.max(new) {
             let end = n * PAGE;
-            if end <= before.len() && end <= after.len()
-                && before[end - PAGE..end] == after[end - PAGE..end] { continue; }
-            if end <= before.len() { saved.push(n); }
-            if end <= after.len() { writes.push(n); }
+            let same = n <= old && n <= new && before[end - PAGE..end] == after[end - PAGE..end];
+            let (save, write) = wire::journal_action(n, old, new, same);
+            if save { saved.push(n); }
+            if write { writes.push(n); }
         }
         if saved.is_empty() || saved[0] != 1 { return Err("missing change counter"); }
         Ok(Changes { before, after, saved, writes, demo })

@@ -183,3 +183,26 @@ pub fn varint(bytes: &[u8], pos: &mut usize) -> (bool, u64)
     *pos = next;
     (ok, value)
 }
+
+// (save in rollback journal, write to database) for a 1-based page.
+// 'same' compares both full pages and only matters in the intersection.
+// A truncated page loses its contents even without an explicit overwrite.
+#[total]
+pub fn journal_action(n: usize, old: usize, new: usize, same: bool) -> (bool, bool)
+    ensures zero { n ≡ 0 → (result.0 ≡ false) × (result.1 ≡ false) }
+    ensures past { old < n → new < n → (result.0 ≡ false) × (result.1 ≡ false) }
+    ensures shrink { new < n → n ≤ old → (result.0 ≡ true) × (result.1 ≡ false) }
+    ensures grow { old < n → n ≤ new → (result.0 ≡ false) × (result.1 ≡ true) }
+    ensures keep {
+        0 < n → n ≤ old → n ≤ new → same ≡ true → (result.0 ≡ false) × (result.1 ≡ false)
+    }
+    ensures replace {
+        0 < n → n ≤ old → n ≤ new → same ≡ false → (result.0 ≡ true) × (result.1 ≡ true)
+    }
+    ensures protected { n ≤ old → result.1 ≡ true → result.0 ≡ true }
+{
+    if n == 0 { return (false, false); }
+    if n > old { return (false, n <= new); }
+    if n > new { return (true, false); }
+    (!same, !same)
+}
