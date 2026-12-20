@@ -13,6 +13,7 @@ pub struct Direction {
 pub const ASC: Direction = Direction { desc: false, nulls_last: false };
 
 pub struct Window {
+    pub aggregate: Option<(crate::group::Kind, usize)>, // None for row_number()
     pub keys: Vec<(usize, Direction)>,
     pub partition: usize, // Prefix of keys that resets the counter.
 }
@@ -88,25 +89,44 @@ impl Buffer {
     }
 
     // Turso's window translator flushes on partition changes. Here
-    // the same bounded buffer can serve both sorts. Number before
-    // applying the final order and before taking any result slice.
-    pub fn number(&mut self, window: &Window, keys: &[(usize, Direction)], real: &[bool]) -> Vec<usize> {
+    // the same bounded buffer serves both sorts. A default RANGE frame
+    // ends after the last peer, even when the output LIMIT splits a tie.
+    pub fn evaluate(&mut self, window: &Window, keys: &[(usize, Direction)], real: &[bool]) -> Check<Vec<usize>> {
         let mut ids = self.positions(&window.keys, real, &[]);
         let partition = &window.keys[..window.partition];
-        let mut n = 0;
-        for i in 0..ids.len() {
-            if i > 0 && !partition.is_empty() &&
-                direction(&self.rows[ids[i-1]], &self.rows[ids[i]], partition, real) != 0 {
-                n = 0;
+        let mut room = BYTES - self.bytes;
+        let mut first = 0;
+        let mut start = 0;
+        let mut state = crate::group::Running::new();
+        while start < ids.len() {
+            if start > 0 && !partition.is_empty() &&
+                direction(&self.rows[ids[start-1]], &self.rows[ids[start]], partition, real) != 0 {
+                first = start;
+                state = crate::group::Running::new();
             }
-            n += 1;
-            self.rows[ids[i]].fields[real.len()-1] = Value::Integer(n);
+            let mut end = start + 1;
+            if let Some((kind, k)) = &window.aggregate {
+                while end < ids.len() &&
+                    direction(&self.rows[ids[start]], &self.rows[ids[end]], &window.keys, real) == 0 {
+                    end += 1;
+                }
+                for &i in &ids[start..end] { state.step(kind, &self.rows, i, *k, real)?; }
+            }
+            for j in start..end {
+                let value = match &window.aggregate {
+                    Some((kind, k)) => state.value(kind, &self.rows, *k, real, &mut room)?,
+                    None => Value::Integer((j-first+1) as i64),
+                };
+                self.rows[ids[j]].fields[real.len()-1] = value;
+            }
+            start = end;
         }
+        self.bytes = BYTES - room;
         if !keys.is_empty() && keys != window.keys.as_slice() {
             // Ties in the final sort retain the window traversal order.
             ids.sort_by(|a, b| direction(&self.rows[*a], &self.rows[*b], keys, real).cmp(&0));
         }
-        ids
+        Ok(ids)
     }
 
     pub fn positions(&self, keys: &[(usize, Direction)], real: &[bool], unique: &[usize]) -> Vec<usize> {

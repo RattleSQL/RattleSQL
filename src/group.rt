@@ -278,12 +278,61 @@ impl Sum {
         self.add_real(x)
     }
 
-    fn finish(self, kind: &Kind, count: i64) -> Check<Value> {
+    fn finish(&self, kind: &Kind, count: i64) -> Check<Value> {
         if count == 0 && !matches!(kind, Kind::Total(_)) { return Ok(Value::Null); }
         if !self.approximate && matches!(kind, Kind::Sum(_)) { return Ok(Value::Integer(self.integer)); }
         let total = if self.approximate { self.high + self.error } else { self.integer as f64 };
         if !total.is_finite() { return Err("non-finite aggregate result"); }
         Ok(Value::Real(if matches!(kind, Kind::Avg(_)) { total / count as f64 } else { total }))
+    }
+}
+
+// A group asks for one result. A default window asks for a result
+// at each peer boundary but keeps accumulating until the partition ends.
+pub struct Running {
+    count: i64,
+    sum: Sum,
+    best: Option<usize>,
+}
+
+impl Running {
+    pub fn new() -> Running {
+        Running { count: 0, best: None, sum: Sum { integer: 0, approximate: false, high: 0.0, error: 0.0 } }
+    }
+
+    pub fn step(&mut self, kind: &Kind, rows: &[Row], i: usize, k: usize, real: &[bool]) -> Check<()> {
+        if matches!(kind, Kind::All) { self.count += 1; return Ok(()); }
+        let id = Value::Integer(rows[i].id);
+        let x = if k == real.len() { &id } else { &rows[i].fields[k] };
+        if matches!(x, Value::Null) { return Ok(()); }
+        self.count += 1;
+        match kind {
+            Kind::Count(_) => {}
+            Kind::Sum(_) | Kind::Avg(_) | Kind::Total(_) => self.sum.add(kind, x, k < real.len() && real[k])?,
+            Kind::Min | Kind::Max => {
+                if let Some(j) = self.best {
+                    let key = Value::Integer(rows[j].id);
+                    let y = if k == real.len() { &key } else { &rows[j].fields[k] };
+                    let side = compare(x, y, k < real.len() && real[k]);
+                    if (side < 0 && matches!(kind, Kind::Min)) ||
+                       (side > 0 && matches!(kind, Kind::Max)) { self.best = Some(i); }
+                } else { self.best = Some(i); }
+            }
+            _ => return Err("unsupported running aggregate"),
+        }
+        Ok(())
+    }
+
+    pub fn value(&self, kind: &Kind, rows: &[Row], k: usize, real: &[bool], room: &mut usize) -> Check<Value> {
+        match kind {
+            Kind::All | Kind::Count(_) => Ok(Value::Integer(self.count)),
+            Kind::Sum(_) | Kind::Avg(_) | Kind::Total(_) => self.sum.finish(kind, self.count),
+            Kind::Min | Kind::Max => match self.best {
+                Some(i) => copy(&rows[i], k, real, room),
+                None => Ok(Value::Null),
+            },
+            _ => Err("unsupported running aggregate"),
+        }
     }
 }
 
@@ -310,50 +359,32 @@ fn aggregate(rows: &[Row], ids: &[usize], kind: &Kind, k: usize,
     if let Kind::List(_, format, _) = kind {
         if !matches!(format, Format::Concat(_)) { return json(rows, ids, format, k, real.len(), room); }
     }
+    let Kind::List(_, Format::Concat(separator), _) = kind else {
+        let mut state = Running::new();
+        for &i in ids { state.step(kind, rows, i, k, real)?; }
+        return state.value(kind, rows, k, real, room);
+    };
     let mut text = String::new();
-    let mut count = 0;
-    let mut sum = Sum { integer: 0, approximate: false, high: 0.0, error: 0.0 };
-    let mut best = None;
+    let mut started = false;
     for &i in ids {
         let row = &rows[i];
         let id = Value::Integer(row.id);
         let x = if k == real.len() { &id } else { &row.fields[k] };
         if matches!(x, Value::Null) { continue; }
-        count += 1;
-        match kind {
-            Kind::List(_, Format::Concat(separator), _) => {
-                // Skip NULL inputs entirely. Each subsequent non-NULL
-                // value brings its own separator, even an empty string.
-                if count > 1 {
-                    match separator {
-                        TextArg::Literal(s) => append(&mut text, s, room)?,
-                        TextArg::Column(slot) => {
-                            let sep = if *slot == real.len() { &id } else { &row.fields[*slot] };
-                            append_value(&mut text, sep, room)?;
-                        }
-                    }
+        // Each non-NULL value after the first supplies its own separator.
+        if started {
+            match separator {
+                TextArg::Literal(s) => append(&mut text, s, room)?,
+                TextArg::Column(slot) => {
+                    let sep = if *slot == real.len() { &id } else { &row.fields[*slot] };
+                    append_value(&mut text, sep, room)?;
                 }
-                append_value(&mut text, x, room)?;
             }
-            Kind::Sum(_) | Kind::Avg(_) | Kind::Total(_) => sum.add(kind, x, k < real.len() && real[k])?,
-            Kind::Min | Kind::Max => {
-                if let Some(j) = best {
-                    let other: &Row = &rows[j];
-                    let key = Value::Integer(other.id);
-                    let y = if k == real.len() { &key } else { &other.fields[k] };
-                    let side = compare(x, y, k < real.len() && real[k]);
-                    if (side < 0 && matches!(kind, Kind::Min)) ||
-                       (side > 0 && matches!(kind, Kind::Max)) { best = Some(i); }
-                } else { best = Some(i); }
-            }
-            _ => {}
         }
+        started = true;
+        append_value(&mut text, x, room)?;
     }
-    if matches!(kind, Kind::Count(_)) { return Ok(Value::Integer(count)); }
-    if matches!(kind, Kind::Sum(_) | Kind::Avg(_) | Kind::Total(_)) { return sum.finish(kind, count); }
-    if count == 0 { return Ok(Value::Null); }
-    if matches!(kind, Kind::List(_, _, _)) { return Ok(Value::Text(text)); }
-    copy(&rows[best.ok_or("missing aggregate value")?], k, real, room)
+    Ok(if started { Value::Text(text) } else { Value::Null })
 }
 
 impl Groups {

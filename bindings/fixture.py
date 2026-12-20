@@ -560,6 +560,21 @@ def parameter_cases(path):
              "(PARTITION BY k ORDER BY r DESC, id) AS pos FROM prices WHERE id<=?) "
              "WHERE pos<=? ORDER BY k,pos", [6, 2]),
         ])
+        cases.extend([
+            ("SELECT id, sum(n) OVER (ORDER BY raw) AS total FROM sample WHERE id>=? ORDER BY id", [1]),
+            ("SELECT id, max(s) OVER (PARTITION BY raw) AS best FROM sample "
+             "WHERE id>=? ORDER BY best,id", [0]),
+            ("SELECT id, min(b) OVER (ORDER BY n) FROM sample WHERE id>=? ORDER BY id DESC LIMIT ?", [2, 5]),
+            ("SELECT id, count(*) OVER (ORDER BY k) AS amount FROM prices WHERE k<=? ORDER BY id", [4]),
+            ("SELECT id, count(label) OVER () FROM names WHERE id<=? ORDER BY id", [3]),
+            ("SELECT id, sum(r) OVER (PARTITION BY k ORDER BY id) AS total FROM prices "
+             "WHERE id<=? ORDER BY 2,id", [6]),
+            ("SELECT id, avg(r) OVER (PARTITION BY k) FROM prices WHERE id<=? ORDER BY id", [6]),
+            ("SELECT id, total(r) OVER (PARTITION BY k) FROM prices WHERE id<=? ORDER BY id", [6]),
+            ("SELECT id, max(b) OVER () AS best FROM sample WHERE raw=? ORDER BY id", ["a\0b"]),
+            ("SELECT id, n FROM (SELECT id, count(*) OVER (PARTITION BY k) AS n FROM prices) "
+             "WHERE n>=? ORDER BY id", [2]),
+        ])
         results = []
         for sql, params in cases:
             cursor = db.execute(sql, params)
@@ -585,6 +600,12 @@ DATA_ERRORS = [
 
 
 REJECTED = [
+    ("SELECT sum(n) OVER (ORDER BY n ROWS BETWEEN ? PRECEDING AND CURRENT ROW) FROM sample", [1]),
+    ("SELECT count(DISTINCT raw) OVER () FROM sample WHERE id=?", [0]),
+    ("SELECT min(DISTINCT raw) OVER () FROM sample WHERE id=?", [0]),
+    ("SELECT min(insensitive) OVER () FROM sample WHERE id=?", [0]),
+    ("SELECT sum(s) OVER () FROM sample WHERE id=?", [0]),
+    ("SELECT count(*) OVER (), max(n) OVER () FROM sample WHERE id=?", [0]),
     ("SELECT row_number() OVER (ORDER BY ?) FROM sample", [1]),
     ("SELECT row_number() OVER (ORDER BY insensitive) FROM sample WHERE n>?", [0]),
     ("SELECT row_number() OVER (ORDER BY n) AS pos FROM sample WHERE pos=?", [1]),

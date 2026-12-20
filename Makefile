@@ -49,6 +49,7 @@ verify: proof
 	RATTLESQL_BIN=bazel-bin/rattlesql python3 -m unittest discover -s tests -v
 	RATTLESQL_BIN=bazel-bin/rattlesql python3 tools/matrix.py
 	RATTLESQL_BIN=bazel-bin/rattlesql python3 tools/joins.py
+	RATTLESQL_BIN=bazel-bin/rattlesql python3 tools/windows.py
 
 .PHONY: context compact
 context:
@@ -84,6 +85,10 @@ membership: build
 .PHONY: json-reads
 json-reads: proof
 	RATTLESQL_BIN=bazel-bin/rattlesql python3 tools/json_reads.py
+
+.PHONY: windows
+windows: build
+	python3 tools/windows.py
 
 .PHONY: joins
 joins: build

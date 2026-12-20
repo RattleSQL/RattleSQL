@@ -310,14 +310,14 @@ impl Execution<'_> {
             let mut stats = self.rows(progress, |mut row| {
                 if order.window.is_some() {
                     row.fields.push(Value::Integer(row.id));
-                    row.fields.push(Value::Integer(0));
+                    row.fields.push(Value::Null);
                 }
                 buffer.push(row, plan.real.len())?;
                 Ok(tree::Flow::More)
             })?;
             let unique = if order.distinct { &plan.slots[..] } else { &[][..] };
             let sorted = match &order.window {
-                Some(window) => buffer.number(window, &order.keys, &plan.real),
+                Some(window) => buffer.evaluate(window, &order.keys, &plan.real)?,
                 None => buffer.positions(&order.keys, &plan.real, unique),
             };
             stats.matched = 0;

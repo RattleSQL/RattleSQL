@@ -13,6 +13,8 @@
   Change expected counts only after explaining the difference in [measurements](../docs/measurements.md).
 - In `json_reads.py`, alternate the two filters and check the exact typed IDs and equal page visits
   outside the timer. Keep elapsed time descriptive. The last predicate must be evaluated for every row.
+- In `windows.py`, break ties in the final order and in row_number, but retain them for aggregate
+  frames. Keep the mixed storage classes and compare each typed result without tolerating refusals.
 - Keep [joins.py](joins.py) independent of the pinned SQL sample. Require an exact match on all
   generated statements, with unique pair ordering for non-aggregate queries. Run `make joins verify`.
 - `indexes.py` must verify both roots and results. Specify a tie breaker when testing order.

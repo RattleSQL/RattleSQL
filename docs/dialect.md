@@ -38,8 +38,8 @@ None of the three queries specifies ORDER BY.
 ## Second sample
 
 The [second sample](https://rattlesql.dev/coverage.html#extra) asks about expressions,
-window functions and JSON. On SQLite 3.46.1 and 3.53.1, the checked CLI matched 151 of
-568 reads in order and refused 417 before returning a row. Of the 568, 470 test JSON.
+window functions and JSON. On SQLite 3.46.1 and 3.53.1, the checked CLI matched 167 of
+568 reads in order and refused 401 before returning a row. Of the 568, 470 test JSON.
 These cases exercise different features from the first sample. Keep the two scores separate.
 
 | Turso suite | Matched | Reads |
@@ -48,7 +48,7 @@ These cases exercise different features from the first sample. Keep the two scor
 | GLOB | 9 | 9 |
 | Arithmetic and math | 40 | 43 |
 | NULL | 6 | 6 |
-| Window functions | 0 | 37 |
+| Window functions | 16 | 37 |
 | JSON | 93 | 470 |
 
 Run `make dialect-extra` with SQLite 3.46 or later and JSON support. Use
@@ -71,8 +71,15 @@ decoded 3,503 tracks in 58 table page visits. Selecting the first track in every
 partition gave 347 rows. Filtering for album 1 before numbering took two index
 and two table page visits for ten tracks. These counts exclude the schema.
 
-The pinned window sample still scores 0/37. Its two `row_number()` queries read
-a named column list over VALUES, which the current CTE parser rejects.
+Four more requests check [running totals](cli.md#running-totals-on-main), extrema
+and counts. The two pinned `row_number()` queries use a named column list over VALUES,
+which the current CTE parser rejects. The 16 pinned matches are aggregate windows.
+
+`make windows` generates [3,008 queries](../tools/windows.py) on a separate snapshot.
+The fixture mixes INTEGER 1, REAL 1.0, TEXT '1' and a single byte 0x31. The first two
+share a partition, the other two each have their own. A final rowid key makes the output
+order deterministic. The aggregate windows deliberately keep ties in their own ORDER BY.
+Run `make verify` to repeat the comparison with the checked build.
 
 ## Join checks
 

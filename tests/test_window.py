@@ -55,6 +55,65 @@ class WindowTests(DatabaseCase):
                      "(PARTITION BY album ORDER BY score DESC, id) AS n FROM t) "
                      "WHERE n <= 2 ORDER BY id")
 
+    def test_default_frame(self):
+        self.compare(
+            "SELECT id, count(*) OVER () AS n FROM t WHERE id>=9 ORDER BY id",
+            "SELECT id, count(score) OVER (PARTITION BY album) AS n FROM t ORDER BY n,id",
+            "SELECT id, count() OVER (ORDER BY score DESC NULLS FIRST) AS n FROM t ORDER BY id",
+            "SELECT id, count(1) OVER (PARTITION BY album ORDER BY score) AS n FROM t ORDER BY n,id",
+            "SELECT id, max(title) OVER (ORDER BY score NULLS LAST) AS m FROM t ORDER BY m,id",
+            "SELECT id, min(oid) OVER (PARTITION BY album ORDER BY score DESC) FROM t ORDER BY id",
+            "SELECT id, max(score) OVER (PARTITION BY album) AS best FROM t ORDER BY best,id",
+            "SELECT id, sum(id) OVER (ORDER BY score DESC) FROM t ORDER BY score DESC,id LIMIT 1 OFFSET 1",
+            "SELECT id, total(score) OVER (ORDER BY album,score) FROM t ORDER BY id",
+            "SELECT id, avg(score) OVER (PARTITION BY album ORDER BY title) FROM t ORDER BY id",
+            "SELECT id, min(score) OVER () FROM t WHERE score IS NULL ORDER BY id",
+            "SELECT id, sum(score) OVER () AS s FROM t WHERE id>100 ORDER BY id",
+            "SELECT title, high FROM (SELECT title, max(score) OVER (PARTITION BY album) AS high "
+            "FROM t) WHERE high>3 ORDER BY title",
+        )
+
+    def test_peer_values_and_hidden_keys(self):
+        self.create("""CREATE TABLE t(id INTEGER PRIMARY KEY, k, x, amount INTEGER);
+            INSERT INTO t VALUES(1,1,1.0,2),(2,1.0,1,3),(3,1.0,'t',5),
+            (4,2,2,NULL),(5,NULL,NULL,NULL),(6,NULL,NULL,NULL);""")
+        self.compare("SELECT id, sum(amount) OVER (ORDER BY k) AS n FROM t ORDER BY id",
+                     "SELECT id, max(x) OVER (PARTITION BY k) AS m FROM t ORDER BY m,id",
+                     "SELECT id, min(x) OVER (ORDER BY k) FROM t ORDER BY id",
+                     "SELECT id, sum(amount) OVER (ORDER BY k,id) AS n FROM t ORDER BY n,id",
+                     "SELECT id, total(amount) OVER (PARTITION BY k) AS s FROM t ORDER BY id")
+
+    def test_window_field_limit(self):
+        # Fifteen stored slots, the materialized rowid and one result use
+        # exactly 17 fields per row, even when most columns are skipped.
+        columns = ",".join(f"v{i}" for i in range(15))
+        fit = 1048576 // 17
+        self.create(f"""CREATE TABLE t({columns});
+            WITH RECURSIVE c(v) AS (VALUES(1) UNION ALL SELECT v+1 FROM c WHERE v<{fit+1})
+            INSERT INTO t(v0) SELECT v FROM c;""")
+        query = "SELECT max(v0) OVER () FROM t"
+        self.compare(query + f" WHERE rowid <= {fit} ORDER BY rowid LIMIT 1")
+        self.assertIn("sort row or field limit", self.cli(query + " LIMIT 1", error=True))
+
+    def test_aggregate_bounds(self):
+        self.create("""CREATE TABLE t(id INTEGER PRIMARY KEY, a INTEGER, b BLOB);
+            INSERT INTO t VALUES(1,9223372036854775807,zeroblob(1048576));
+            INSERT INTO t VALUES(2,1,NULL);
+            WITH RECURSIVE c(v) AS (VALUES(3) UNION ALL SELECT v+1 FROM c WHERE v<16)
+            INSERT INTO t SELECT v,NULL,NULL FROM c;""")
+        self.assertIn("overflow", self.cli("SELECT sum(a) OVER (ORDER BY id) FROM t", error=True))
+        self.assertIn("payload limit", self.cli("SELECT max(b) OVER () FROM t LIMIT 1", error=True))
+        self.compare("SELECT count(b) OVER () FROM t LIMIT 1")
+
+    def test_frame_refusals(self):
+        for expr in ["count(DISTINCT album) OVER ()", "min(DISTINCT album) OVER ()",
+                     "sum(score) OVER (ORDER BY id ROWS UNBOUNDED PRECEDING)",
+                     "max(alt) OVER ()", "max(bad.id) OVER ()", "sum(title) OVER ()",
+                     "max(id) OVER (),min(id) OVER ()", "count(*) OVER (PARTITION BY id, album)",
+                     "group_concat(title) OVER ()", "count(*) OVER (ORDER BY score RANGE CURRENT ROW)"]:
+            with self.subTest(expr=expr):
+                self.cli(f"SELECT {expr} FROM t", error=True)
+
     def test_limits(self):
         self.create("""CREATE TABLE t(x);
             WITH RECURSIVE c(v) AS (VALUES(1) UNION ALL SELECT v+1 FROM c WHERE v<65537)

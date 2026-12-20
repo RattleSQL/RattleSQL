@@ -201,11 +201,37 @@ The first album opens with “For Those About To Rock (We Salute You)” at 343,
 and “Spellbound” at 270,863 ms. Move a filter inside the subquery to decide which
 tracks compete. The outer query can reorder or drop rows without changing their numbers.
 
-The window needs an ORDER BY with up to eight columns and accepts one optional
-PARTITION BY column. Use BINARY collation. One window on one rowid table fits the
-[sort limits](#inspect-and-query). Each row uses two extra field slots for the
-rowid and the number. Joins, grouping, DISTINCT and explicit frames are unsupported
-in that SELECT. A small LIMIT still requires all matching tracks.
+`row_number()` requires an ORDER BY inside OVER. See the limits below.
+
+### Running totals on main
+
+The final track on album 1 ends 2,400,415 ms into the album when played in TrackId
+order. The last track appears first here because the two ORDER BY clauses are independent.
+
+```sql
+SELECT TrackId, Milliseconds,
+       sum(Milliseconds) OVER (PARTITION BY AlbumId ORDER BY TrackId) AS elapsed
+FROM Track WHERE AlbumId = 1
+ORDER BY TrackId DESC LIMIT 3;
+```
+
+| TrackId | Milliseconds | elapsed |
+|---:|---:|---:|
+| 14 | 270863 | 2400415 |
+| 13 | 205688 | 2129552 |
+| 12 | 263288 | 1923864 |
+
+Use COUNT, SUM, TOTAL, AVG, MIN or MAX with SQLite’s default frame.
+Without an ORDER BY in the window, every row gets the result for the whole partition.
+With one, the running result includes every row tied on all ordering keys.
+For example, `count(*) OVER (ORDER BY AlbumId)` returns 10 for **all ten tracks**
+on the first album, even if the outer query shows only the first three.
+
+Use one window per SELECT on a single rowid table. PARTITION BY accepts one column.
+Window ORDER BY accepts up to eight columns and is required for `row_number()`.
+Use BINARY collation. The [sort limits](#inspect-and-query) cover the input and window
+results together, including two extra slots per row for the rowid and result.
+Joins, grouping, DISTINCT, named windows and explicit frames are unsupported in that SELECT.
 
 ### Constant expressions on main
 

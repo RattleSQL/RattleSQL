@@ -1,0 +1,64 @@
+"""Compare window partitions, peers, final ordering and slices on a closed SQLite snapshot."""
+from contextlib import closing
+from itertools import product
+from pathlib import Path
+import random
+import sqlite3
+import subprocess
+from tempfile import TemporaryDirectory
+
+from corpus import fingerprint
+from dialect import compare
+from matrix import BINARY
+
+
+def create(path):
+    rng = random.Random(719)
+    # INTEGER 1 and REAL 1.0 tie. TEXT '1' and BLOB x'31' are two other partitions.
+    keys = [None, 1.0, 1, 0, 'xy', 'abc', '1', b'abc', b'1']
+    scores = [None, 0, -2, 5.5, 5, -3]
+    names = ['e', 'A', '🌿', None, 'A\x00x']
+    with closing(sqlite3.connect(path)) as db:
+        db.executescript("PRAGMA page_size=512; CREATE TABLE t(id INTEGER PRIMARY KEY,a,b REAL,c TEXT);"
+                         "CREATE INDEX idx ON t(a)")
+        db.executemany("INSERT INTO t VALUES(?,?,?,?)",
+                       [(n, rng.choice(keys), rng.choice(scores), rng.choice(names)) for n in range(-75, 76)])
+        db.commit()
+
+
+def queries():
+    for function, partition, key, where, output in product(
+        ["row_number()", "count(*)", "count(b)", "sum(id)", "avg(b)", "total(b)", "min(a)", "max(c)"],
+        ["", "PARTITION BY a", "PARTITION BY b", "PARTITION BY c"],
+        ["", "a", "c DESC", "b DESC NULLS FIRST", "b NULLS LAST,c DESC", "a,b"],
+        ["", "WHERE id BETWEEN -43 AND 60", "WHERE a=1", "WHERE a='abc'"],
+        ["v,id", "c DESC,v DESC,id", "2,id", "id DESC"],
+    ):
+        if function == "row_number()":
+            if not key:
+                continue
+            key += ",id"  # Make numbering deterministic. Keep peer ties for aggregates.
+        order = f"ORDER BY {key}" if key else ""
+        yield (f"SELECT id,{function} OVER ({partition} {order}) AS v,b FROM t {where} "
+               f"ORDER BY {output} LIMIT 19 OFFSET 2")
+
+
+def main():
+    with TemporaryDirectory(prefix="rattlesql-windows-") as temp:
+        path = Path(temp) / "windows.db"
+        create(path)
+        before = fingerprint(path)
+        count = 0
+        with closing(sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
+            for sql in queries():
+                result = subprocess.run([BINARY, path, sql], text=True, capture_output=True, timeout=10)
+                if compare(result, db.execute(sql).fetchall(), sql) != "match":
+                    raise ValueError(f"{sql} · {result.stderr or 'different order'}")
+                count += 1
+        if fingerprint(path) != before:
+            raise ValueError("snapshot changed")
+    print(f"SQLite {sqlite3.sqlite_version} · {count:,} window queries matched")
+
+
+if __name__ == "__main__":
+    main()

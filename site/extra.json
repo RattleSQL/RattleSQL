@@ -81,7 +81,24 @@
     },
     "window": {
       "queries": 37,
-      "matches": {}
+      "matches": {
+        "window-partition-by": 4,
+        "window-order-by": 67,
+        "window-order-by-duplicate-column": 88,
+        "window-order-by-multiple-columns": 109,
+        "window-partition-by-and-order-by": 130,
+        "window-without-partition-by-or-order-by": 150,
+        "window-in-subquery": 167,
+        "window-rowid-in-result": 522,
+        "window-rowid-in-order-by": 543,
+        "window-rowid-as-argument": 564,
+        "window-limit-offset": 624,
+        "window-order-by-limit-offset": 639,
+        "window-in-cte": 655,
+        "window-empty-partition": 702,
+        "window-single-row-partition": 711,
+        "window-column-in-order-by": 721
+      }
     },
     "json": {
       "queries": 470,

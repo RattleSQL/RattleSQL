@@ -69,6 +69,8 @@ Qualify columns with the table or its alias. Use AS for result names.
 WHERE and GROUP BY accept aliases of columns. HAVING accepts numeric aggregate aliases.
 Round a number to a whole REAL with round(value). Join up to eight HAVING comparisons with AND.
 Grouped ORDER BY accepts functions on aggregates and integer multiples of numeric results.
+Use one window over a rowid table. row_number() requires ORDER BY inside OVER.
+COUNT, SUM, AVG, TOTAL, MIN and MAX include all ties in the default window frame.
 Order by up to eight BINARY keys or output positions, with NULLS FIRST or LAST. Rowid and eligible index plans stream.
 Buffered sorts allow 65536 rows, 1048576 fields and 16 MiB of text and BLOBs.
 Numeric filters accept finite REAL literals on numeric and untyped columns.
