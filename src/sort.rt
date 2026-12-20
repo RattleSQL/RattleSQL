@@ -98,7 +98,8 @@ impl Buffer {
     // Turso's window translator flushes on partition changes. Here
     // the same bounded buffer serves both sorts. A default RANGE frame
     // ends after the last peer, even when the output LIMIT splits a tie.
-    pub fn evaluate(&mut self, window: &Window, keys: &[(usize, Direction)], real: &[bool]) -> Check<Vec<usize>> {
+    pub fn evaluate(&mut self, window: &Window, keys: &[(usize, Direction)], real: &[bool],
+                    unique: &[usize]) -> Check<Vec<usize>> {
         let mut ids = self.positions(&window.keys, real, &[]);
         let partition = &window.keys[..window.partition];
         let mut room = BYTES - self.bytes;
@@ -141,6 +142,18 @@ impl Buffer {
             start = end;
         }
         self.bytes = BYTES - room;
+        if !unique.is_empty() {
+            // Keep the first representation in window order. Row numbers
+            // in ids are scan positions, so sorting them would lose it.
+            let mut fields = Vec::new();
+            for &slot in unique { fields.push((slot, ASC)); }
+            let mut sorted = ids.to_vec();
+            sorted.sort_by(|a, b| direction(&self.rows[*a], &self.rows[*b], &fields, real).cmp(&0));
+            let mut keep = vec![false; ids.len()];
+            sorted.dedup_by(|a, b| direction(&self.rows[*a], &self.rows[*b], &fields, real) == 0);
+            for i in sorted { keep[i] = true; }
+            ids.retain(|i| keep[*i]);
+        }
         if !keys.is_empty() && keys != window.keys.as_slice() {
             // Ties in the final sort retain the window traversal order.
             ids.sort_by(|a, b| direction(&self.rows[*a], &self.rows[*b], keys, real).cmp(&0));

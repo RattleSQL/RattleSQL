@@ -74,6 +74,20 @@ def queries():
                f"FROM clip {where} WINDOW w AS ({partition} ORDER BY {key}) "
                "ORDER BY pos DESC,i LIMIT 11 OFFSET 2")
 
+    # A hidden window orders individual rows. DISTINCT sees only the
+    # projected cells, after accumulation but before pagination.
+    for function, partition, key, where in product(
+        ["rank()", "count(*)", "sum(id)", "max(a)"],
+        ["", "PARTITION BY a", "PARTITION BY b", "PARTITION BY a,c"],
+        ["a", "c DESC", "b DESC NULLS FIRST", "b NULLS LAST,c DESC"],
+        ["", "WHERE id BETWEEN -43 AND 60", "WHERE a=1", "WHERE a='abc'"],
+    ):
+        spec = f"WINDOW w AS ({partition} ORDER BY {key})"
+        yield (f"SELECT c,id FROM t {where} {spec} ORDER BY {function} OVER w DESC NULLS FIRST,id "
+               "LIMIT 19 OFFSET 2")
+        yield (f"SELECT DISTINCT c,{function} OVER w AS v FROM t {where} {spec} "
+               "ORDER BY v DESC,c LIMIT 19 OFFSET 2")
+
 
 def main():
     with TemporaryDirectory(prefix="rattlesql-windows-") as temp:

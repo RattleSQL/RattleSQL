@@ -15,9 +15,9 @@ The CLI, C library, Python and Node remain read-only. Keep the M8 ABI under test
 The pathless [writer](writer/README.md) and [SQL recovery demo](docs/transactions.md#one-query-two-answers)
 share a parser. Only disposable tests can persist a transaction.
 
-**Next action.** Evaluate windows used only in ORDER BY and apply DISTINCT after window results.
-Keep hidden slots outside output names, ordinals and duplicate checks. Compare ties, pagination and
-a ranking by total album duration. Update tests/test_window.py and tools/catalogue.py.
+**Next action.** Support explicit cumulative ROWS and RANGE frames, including ties and partition resets.
+Compare running counts and total play time for album 24. Reject unsupported bounds and exclusions.
+Test named and inline frames in tests/test_window.py and tools/windows.py.
 Run `make verify bindings-test catalogue dialect dialect-extra`.
 
 Run `make test matrix dialect` for reads. [The 358 reads](docs/dialect.md) compare one closed
@@ -46,7 +46,7 @@ The C API accepts paths and complete byte images. Column names arrive before sca
   shared library, then the current packages in fresh processes. Set `RATTLESQL_PREVIOUS` to reuse old builds.
   New drivers reject the old engine on import. Node must resolve native symbols before the first query.
 - `make bindings-corpus bindings-node-corpus` compares [91 queries](docs/corpus.md) with SQLite.
-  [473 binding cases](bindings/fixture.py) also compare integer, text, BLOB and NULL parameters on both sources.
+  [481 binding cases](bindings/fixture.py) also compare integer, text, BLOB and NULL parameters on both sources.
   [BINARY equality](docs/indexes.md#text-and-blob-parameters) can use a covering index.
   `make bindings-indexes` compares the Linux read traces with scans. No non-binary text comparisons.
   [Parameter slices](bindings/README.md#what-was-checked) have checked bounds and contents.
@@ -181,7 +181,7 @@ languages and the acceptance details are working proposals.
   - [Sorted rowid probes](docs/measurements.md#a-million-rows) cut a 64-request batch from 96 visits to four.
     Track 1, its album and artist need three decoded records. Run `make scale catalogue`.
     [Three songs](https://rattlesql.dev/coverage.html#credits) shows four plans with per-table counts.
-  - A [second sample](docs/dialect.md#second-sample) matches 175/568. 470 statements test JSON.
+  - A [second sample](docs/dialect.md#second-sample) matches 177/568. 470 statements test JSON.
     Use `make dialect-extra` with SQLite 3.46+ and JSON. Keep the first 358 queries fixed.
     [COALESCE and IFNULL](docs/dialect.md#missing-composer-credits) support one column per table call.
     [All nine GLOB reads](docs/dialect.md#title-search) match. Filters accept a pattern from another column.
@@ -191,12 +191,13 @@ languages and the acceptance details are working proposals.
     Arrows select a fragment or an SQL value. Up to 16 JSON paths share a scan. Run `make json-reads`.
     Recheck numeric arrow operands on SQLite 3.45 and 3.46. Keep the two pinned samples separate.
   - [Per-album numbering](docs/dialect.md#longest-tracks) matches SQLite in four Chinook queries.
-    [Running aggregates](docs/cli.md#running-totals-on-main) match 24/37 pinned window queries.
+    [Window functions](docs/cli.md#running-totals-on-main) match 26/37 pinned window queries.
     Up to 16 functions share a window named with WINDOW or written inline.
     [A tie for fifth](https://rattlesql.dev/coverage.html#ties)
-    compares RANK, DENSE_RANK and COUNT. Run `make windows` for 4,288 more cases. No explicit frames or window joins.
+    compares RANK, DENSE_RANK and COUNT. Run `make windows` for 4,800 more cases. No explicit frames or window joins.
     [Named CTE columns](docs/cli.md#reading-a-query-result-on-main) work over VALUES, scans, joins and grouped results.
     Outer windows see only filtered inner outputs. The first 100 tracks take three data pages.
+    ORDER BY can use a hidden window. DISTINCT keeps the first projected tuple in window order.
 
 - [ ] M16. Transactions beyond the fixed fixture.
   - Design a second indexed schema and multi-page index updates. Require byte-level recovery tests

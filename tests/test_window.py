@@ -50,6 +50,62 @@ class WindowTests(DatabaseCase):
                      "x.score NULLS LAST, x._rowid_ DESC) AS num FROM t x ORDER BY num, x.id",
                      "SELECT row_number FROM names")
 
+    def test_order_by_window(self):
+        self.compare(
+            "SELECT title,id FROM t ORDER BY sum(score) OVER (PARTITION BY album) DESC,id LIMIT 7",
+            "SELECT title FROM t AS x WHERE x.id>0 WINDOW w AS (PARTITION BY album) "
+            "ORDER BY max(score) OVER w NULLS LAST, count(*) OVER w DESC, id LIMIT 6 OFFSET 1",
+            "SELECT score AS title, id FROM t ORDER BY rank() OVER (ORDER BY title) DESC, 2",
+            "SELECT title,rank() OVER w FROM t WINDOW w AS (ORDER BY score DESC) "
+            "ORDER BY count(*) OVER w DESC, id",
+            "SELECT id FROM t WHERE id>26 ORDER BY count(*) OVER ()",
+            "SELECT id,title FROM t ORDER BY row_number() OVER (ORDER BY score,id) DESC",
+        )
+
+    def test_order_by_window_on_result(self):
+        self.compare(
+            "SELECT title FROM (SELECT id,title,score FROM t ORDER BY id LIMIT 9) "
+            "WHERE id>0 ORDER BY rank() OVER (ORDER BY score) DESC,id",
+            "WITH clip(i,k,v) AS (SELECT id,album,score FROM t ORDER BY id DESC LIMIT 8) "
+            "SELECT i FROM clip WINDOW w AS (PARTITION BY k) ORDER BY sum(v) OVER w DESC,i LIMIT 4",
+            "WITH x(k) AS (VALUES (3),(1),(2)) SELECT k FROM x ORDER BY row_number() OVER () DESC",
+        )
+
+    def test_distinct_after_window(self):
+        self.compare(
+            "SELECT DISTINCT row_number() OVER (ORDER BY id) FROM t",
+            "SELECT DISTINCT max(score) OVER (PARTITION BY album) FROM t",
+            "SELECT DISTINCT score,rank() OVER w AS n,count(*) OVER w AS c FROM t "
+            "WINDOW w AS (ORDER BY score) ORDER BY n DESC LIMIT 3 OFFSET 1",
+            "SELECT DISTINCT album,max(id) OVER (ORDER BY id DESC) FROM t WHERE id<26",
+            "SELECT DISTINCT k,max(v) OVER (PARTITION BY k) AS hi FROM "
+            "(SELECT album AS k,score AS v FROM t WHERE id<26) ORDER BY hi DESC,k",
+        )
+
+    def test_distinct_window_representation(self):
+        # In descending traversal, REAL 1.0 precedes the equal INTEGER 1.
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,k); INSERT INTO t VALUES(1,1),(2,1.0),(3,2);")
+        self.compare("SELECT DISTINCT k,max(id) OVER (ORDER BY id DESC) FROM t",
+                     "SELECT DISTINCT k,max(id) OVER (ORDER BY id DESC) FROM t ORDER BY 1 LIMIT 1")
+
+    def test_hidden_window_errors(self):
+        for sql in ["id FROM t ORDER BY max(score) OVER (),2",
+                    "id FROM t ORDER BY max(score) OVER () AS x",
+                    "id FROM t ORDER BY max(score) OVER missing",
+                    "id AS s FROM t ORDER BY max(s) OVER ()",
+                    "id FROM t ORDER BY max(alt) OVER ()",
+                    "id FROM t ORDER BY count(*) OVER (PARTITION BY missing)",
+                    "id,rank() OVER (ORDER BY id) FROM t ORDER BY sum(id) OVER ()",
+                    "DISTINCT id FROM t ORDER BY sum(score) OVER ()",
+                    "DISTINCT alt,max(id) OVER () FROM t",
+                    "count(*) FROM t ORDER BY sum(id) OVER ()",
+                    "id FROM t GROUP BY id ORDER BY count(*) OVER ()",
+                    "id FROM w ORDER BY count(*) OVER ()",
+                    "id FROM (SELECT id FROM t) ORDER BY max(rowid) OVER ()",
+                    ",".join(["count(*) OVER ()"] * 16) + " FROM t ORDER BY max(id) OVER ()"]:
+            with self.subTest(sql=sql):
+                self.cli("SELECT " + sql, error=True)
+
     def test_top_two(self):
         self.compare("SELECT title, n FROM (SELECT id, title, row_number() OVER "
                      "(PARTITION BY album ORDER BY score DESC, id) AS n FROM t) "
@@ -257,6 +313,8 @@ class WindowTests(DatabaseCase):
             INSERT INTO t SELECT v,NULL,NULL FROM c;""")
         self.assertIn("overflow", self.cli("SELECT sum(a) OVER (ORDER BY id) FROM t", error=True))
         self.assertIn("payload limit", self.cli("SELECT max(b) OVER () FROM t LIMIT 1", error=True))
+        self.assertIn("overflow", self.cli("SELECT id FROM t ORDER BY sum(a) OVER () LIMIT 1", error=True))
+        self.assertIn("payload limit", self.cli("SELECT id FROM t ORDER BY max(b) OVER () LIMIT 1", error=True))
         self.compare("SELECT count(b) OVER () FROM t LIMIT 1")
 
     def test_frame_refusals(self):
@@ -291,7 +349,7 @@ class WindowTests(DatabaseCase):
                     "row_number() OVER (ORDER BY id) FROM t a JOIN t b ON a.id=b.id",
                     f"{expr} AS n FROM t WHERE n>2", f"{expr} FROM w",
                     f"{expr}, row_number() OVER (ORDER BY id DESC) FROM t", f"{expr}, count(*) FROM t",
-                    f"{expr} FROM t GROUP BY album", f"DISTINCT {expr} FROM t",
+                    f"{expr} FROM t GROUP BY album",
                     "id AS k, row_number() OVER (ORDER BY k) FROM t"]:
             with self.subTest(sql=sql):
                 self.cli("SELECT " + sql, error=True)

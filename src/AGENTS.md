@@ -25,7 +25,9 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   materialized rowid and every result against the sort limit. Compare resolved partition and order
   keys, including the boundary between them, directions and NULL placement. Reset each accumulator
   on a new partition. Row numbers advance within ties. Filter before computing the window and apply
-  the final ORDER BY and LIMIT afterwards. Accumulate all peers before emitting any aggregate value.
+  DISTINCT to the projected tuple in window order before the final ORDER BY and LIMIT. Test which
+  of INTEGER 1 and REAL 1.0 survives. Hidden window results never enter aliases or ordinals.
+  Accumulate all peers before emitting any aggregate value in the default frame.
   Reuse group::Running and charge repeated TEXT and BLOB copies. Compare both orderings, NULLs and tied
   keys in `tests/test_window.py` and `make windows`.
   Keep the indexed album and the full catalogue in `make catalogue`. Resolve named windows after

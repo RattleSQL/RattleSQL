@@ -38,8 +38,8 @@ None of the three queries specifies ORDER BY.
 ## Second sample
 
 The [second sample](https://rattlesql.dev/coverage.html#extra) asks about expressions,
-window functions and JSON. On SQLite 3.46.1 and 3.53.1, the checked CLI matched 175 of
-568 reads in order and refused 393 before returning a row. Of the 568, 470 test JSON.
+window functions and JSON. On SQLite 3.46.1 and 3.53.1, the checked CLI matched 177 of
+568 reads in order and refused 391 before returning a row. Of the 568, 470 test JSON.
 These cases exercise different features from the first sample. Keep the two scores separate.
 
 | Turso suite | Matched | Reads |
@@ -48,7 +48,7 @@ These cases exercise different features from the first sample. Keep the two scor
 | GLOB | 9 | 9 |
 | Arithmetic and math | 40 | 43 |
 | NULL | 6 | 6 |
-| Window functions | 24 | 37 |
+| Window functions | 26 | 37 |
 | JSON | 93 | 470 |
 
 Run `make dialect-extra` with SQLite 3.46 or later and JSON support. Use
@@ -92,10 +92,15 @@ rank them by duration. The checked CLI decoded 100 rows on three pages.
 “You Oughta Know (Alternate)” led at 491,885 ms. Ranking albums by track count
 requires the whole table. Album 141 leads with 57 tracks.
 
-`make windows` generates [4,288 queries](../tools/windows.py) on a separate snapshot.
+Sort tracks by total album duration without returning that total, or use
+`SELECT DISTINCT AlbumId, sum(Milliseconds) OVER (PARTITION BY AlbumId) AS ms`
+to show one total per album. Both read 3,503 tracks on 58 pages. Album 229
+leads with 70,665,582 ms. Its first track is “A Tale of Two Cities”.
+
+`make windows` generates [4,800 queries](../tools/windows.py) on a separate snapshot.
 The fixture mixes INTEGER 1, REAL 1.0, TEXT '1' and a single byte 0x31. The first two
-share a partition, the other two each have their own. A final rowid key makes the output
-order deterministic. The aggregate windows deliberately keep ties in their own ORDER BY.
+share a partition, the other two each have their own. The final order breaks ties
+by rowid or the full DISTINCT tuple. The window order deliberately keeps ties.
 Run `make verify` to repeat the comparison with the checked build.
 
 ## Join checks

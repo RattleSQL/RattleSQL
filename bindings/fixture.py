@@ -634,6 +634,23 @@ def parameter_cases(path):
             ("SELECT id,min(raw) OVER (ORDER BY id) FROM (SELECT id,raw FROM sample "
              "WHERE id>=? ORDER BY id LIMIT ?) ORDER BY id DESC", [0, 12]),
         ])
+        cases.extend([
+            ("SELECT id,s FROM sample WHERE id>=? ORDER BY count(*) OVER (PARTITION BY raw) DESC,id "
+             "LIMIT ? OFFSET ?", [0, 8, 1]),
+            ("SELECT id FROM sample WHERE raw=? WINDOW w AS (ORDER BY id DESC) "
+             "ORDER BY max(n) OVER w,count(*) OVER w DESC", ["a\0b"]),
+            ("SELECT id,rank() OVER w FROM prices WHERE id<? WINDOW w AS (PARTITION BY k ORDER BY amount) "
+             "ORDER BY count(*) OVER w DESC,id", [7]),
+            ("SELECT id FROM names WHERE id>? ORDER BY max(label) OVER () DESC,id", [99]),
+            ("SELECT DISTINCT k,max(r) OVER (PARTITION BY k) AS hi FROM prices WHERE id<=? "
+             "ORDER BY hi DESC,k LIMIT ? OFFSET ?", [6, 2, 1]),
+            ("SELECT DISTINCT raw,count(*) OVER w FROM sample WHERE id>=? "
+             "WINDOW w AS (PARTITION BY raw) ORDER BY 2 DESC,1", [0]),
+            ("WITH q(i,k,v) AS (SELECT id,k,amount FROM prices WHERE id<?) "
+             "SELECT i FROM q ORDER BY sum(v) OVER (PARTITION BY k) DESC,i", [7]),
+            ("WITH q(i,k) AS (VALUES (1,?),(2,1.0),(3,?)) "
+             "SELECT DISTINCT k,max(i) OVER (ORDER BY i DESC) AS hi FROM q ORDER BY k", [1, 2]),
+        ])
         results = []
         for sql, params in cases:
             cursor = db.execute(sql, params)
@@ -659,6 +676,12 @@ DATA_ERRORS = [
 
 
 REJECTED = [
+    ("SELECT id FROM sample WHERE id=? ORDER BY max(n) OVER (),2", [0]),
+    ("SELECT id FROM sample WHERE id=? ORDER BY rank() OVER w", [0]),
+    ("SELECT DISTINCT id FROM sample WHERE id=? ORDER BY count(*) OVER ()", [0]),
+    ("SELECT DISTINCT insensitive,max(n) OVER () FROM sample WHERE id=?", [0]),
+    ("SELECT id FROM sample WHERE id=? ORDER BY sum(n) OVER (),max(n) OVER (ORDER BY id)", [0]),
+    ("WITH q(i) AS (VALUES (?)) SELECT i FROM q ORDER BY max(rowid) OVER ()", [1]),
     ("WITH q(a,b) AS (VALUES (?)) SELECT a FROM q", [1]),
     ("WITH q(a) AS (VALUES (?,?)) SELECT a FROM q", [1, 2]),
     ("WITH q(a,A) AS (VALUES (?,?)) SELECT a FROM q", [1, 2]),

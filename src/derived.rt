@@ -358,6 +358,18 @@ fn base(schema: &[Row], query: &str, params: &[Cell<'_>], columns: Option<Vec<St
 
 type Outputs = (Vec<(Item, Option<Calculation>)>, bool);
 
+// A result can need a window even when every output is a plain column.
+// Keep the streaming path for ordinary orders. The full parser checks
+// the call, its keys and the surrounding syntax.
+fn orders_by_window(mut probe: Tokens<'_>) -> bool {
+    if probe.eat("window") { return true; }
+    if !probe.eat("order") { return false; }
+    while let Ok(token) = probe.next() {
+        if token == ")" && probe.eat("over") { return true; }
+    }
+    false
+}
+
 fn layer(mut t: Tokens<'_>, (items, distinct): Outputs, source: Option<String>, names: &[String],
          types: &[sql::Domain], params: &[Cell<'_>], mut next: usize,
          output: Option<&mut Vec<sql::Domain>>) -> Prepared<Outer> {
@@ -384,7 +396,7 @@ fn layer(mut t: Tokens<'_>, (items, distinct): Outputs, source: Option<String>, 
     // the outer query asks for one row. Preserve streaming COUNT(*).
     let aggregate = items.iter().any(|(item, _)| !matches!(item.kind, Kind::Key));
     let count = items.len() == 1 && matches!(items[0].0.kind, Kind::All);
-    let window = items.iter().any(|(item, _)| item.is_window());
+    let window = items.iter().any(|(item, _)| item.is_window()) || orders_by_window(Tokens { rest: t.rest });
     if window || probe.eat("group") || probe.eat("having") || (aggregate && !count) {
         let plan = sql::computed_result(t, items, distinct, source, names, types, params, next, output)?;
         let take = match &plan.groups {

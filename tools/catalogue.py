@@ -427,6 +427,18 @@ RESULT_WINDOWS = [
      [1,14,1,99999], (4, 3, 2)),
 ]
 
+ORDER_WINDOWS = [
+    ("by album duration", "SELECT TrackId,Name FROM Track "
+     "ORDER BY sum(Milliseconds) OVER (PARTITION BY AlbumId) DESC,TrackId LIMIT ?", [4], (4, 58, 3503)),
+    ("longest albums", "SELECT DISTINCT AlbumId,sum(Milliseconds) OVER (PARTITION BY AlbumId) AS ms "
+     "FROM Track ORDER BY ms DESC,AlbumId LIMIT ?", [4], (4, 58, 3503)),
+    ("shortest first", "WITH clips(id,title,ms) AS (SELECT TrackId,Name,Milliseconds FROM Track WHERE AlbumId=?) "
+     "SELECT title FROM clips ORDER BY rank() OVER (ORDER BY ms),id LIMIT ? OFFSET ?", [24,3,1], (3, 5, 46)),
+    ("album lengths", "SELECT DISTINCT Milliseconds,rank() OVER w AS place,dense_rank() OVER w AS tier "
+     "FROM Track WHERE AlbumId=? WINDOW w AS (ORDER BY Milliseconds DESC) ORDER BY place LIMIT ? OFFSET ?",
+     [24,3,4], (3, 5, 46)),
+]
+
 JSON_READS = [
     ("album titles", "SELECT json_valid(j),json_type(j),json_array_length(j),json_type(j,?) "
      "FROM (SELECT json_group_array(Name) AS j FROM Track WHERE AlbumId=?)", ["$[0]", 1], (1, 4, 20)),
@@ -657,7 +669,7 @@ def run(app, env):
                                ("fallbacks", CREDIT_DEFAULTS), ("patterns", TITLE_PATTERNS),
                                ("prices", PRICE_FILTERS), ("stored patterns", STORED_PATTERNS),
                                ("JSON reads", JSON_READS), ("window", LEADERS + RUNNING + SHARED + NAMED),
-                               ("result windows", RESULT_WINDOWS)):
+                               ("result windows", RESULT_WINDOWS), ("ordered windows", ORDER_WINDOWS)):
             for name, sql, params, expected in queries:
                 answer, cost = measure(app, env, node, db, path, image, sql, params)
                 if not answer or (cost["rows"], cost["pages"], cost["decoded"]) != expected:

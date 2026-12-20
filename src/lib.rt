@@ -177,7 +177,7 @@ fn emit_sorted<F: FnMut(&[Cell<'_>]) -> Check<tree::Flow>>(
     let order = plan.sort.as_ref().ok_or("missing sort")?;
     let unique = if order.distinct { &plan.slots[..] } else { &[][..] };
     let sorted = match &order.window {
-        Some(window) => buffer.evaluate(window, &order.keys, &plan.real)?,
+        Some(window) => buffer.evaluate(window, &order.keys, &plan.real, unique)?,
         None => buffer.positions(&order.keys, &plan.real, unique),
     };
     let mut matched = 0;

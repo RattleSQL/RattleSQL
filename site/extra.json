@@ -96,6 +96,7 @@
         "window-rowid-in-result": 522,
         "window-rowid-in-order-by": 543,
         "window-rowid-as-argument": 564,
+        "window-distinct": 585,
         "window-limit-offset": 624,
         "window-order-by-limit-offset": 639,
         "window-in-cte": 655,
@@ -103,6 +104,7 @@
         "window-empty-partition": 702,
         "window-single-row-partition": 711,
         "window-column-in-order-by": 721,
+        "window-function-in-order-by": 743,
         "window-row-number-order-by": 783,
         "window-row-number-no-order-by": 797,
         "window-row-number-with-peers": 811

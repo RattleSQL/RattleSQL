@@ -1109,11 +1109,26 @@ fn window_keys(t: &mut Tokens<'_>) -> Check<WindowKeys> {
     Ok(WindowKeys { partition, order })
 }
 
-// The WINDOW clause comes after WHERE and HAVING. Keep projections in
-// their original order and resolve only the definitions they reference.
-fn bind_windows(t: &mut Tokens<'_>, table: &Table, scope: &Scope,
-                pending: Vec<(WindowFunction, WindowSource)>) -> Check<Option<Window>> {
-    if pending.is_empty() { return Ok(None); }
+// Window slots follow the rowid. Only projected calls become output
+// columns. ORDER BY can reserve more slots under the same limits.
+fn queue_window(pending: &mut Vec<(WindowFunction, WindowSource)>, spec: WindowSpec,
+                kind: Kind, field: Reference, table: &Table, visible: &Scope) -> Prepared<usize> {
+    let cols = &table.cols;
+    if pending.len() == 16 { return Err(PrepareError::Sql("at most 16 window functions")); }
+    let function = if let Some(ranking) = spec.ranking { ranking } else {
+        validate_owner(&field, visible)?;
+        let slot = match field.column {
+            Some(column) => visible.slot(table, &field.owner, &column)?,
+            None => cols.len(),
+        };
+        if slot < cols.len() { aggregate_column(&kind, &cols[slot])?; }
+        WindowFunction::Aggregate(kind, slot)
+    };
+    pending.push((function, spec.source));
+    Ok(cols.len()+pending.len())
+}
+
+fn window_definitions(t: &mut Tokens<'_>) -> Check<Vec<(String, WindowKeys)>> {
     let mut definitions = Vec::new();
     if t.eat("window") {
         loop {
@@ -1124,6 +1139,14 @@ fn bind_windows(t: &mut Tokens<'_>, table: &Table, scope: &Scope,
             if !t.eat(",") { break; }
         }
     }
+    Ok(definitions)
+}
+
+// The WINDOW clause appears between HAVING and ORDER BY. Resolve names
+// once both the projection and the ordering terms have queued their calls.
+fn bind_windows(definitions: &[(String, WindowKeys)], table: &Table, scope: &Scope,
+                pending: Vec<(WindowFunction, WindowSource)>) -> Check<Option<Window>> {
+    if pending.is_empty() && !definitions.is_empty() { return Err("expected a window function"); }
     let mut window: Option<Window> = None;
     for (function, source) in pending {
         let spec = match &source {
@@ -2236,25 +2259,12 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
     for (output, unary, calc, pair) in projected {
         let Item { kind, field, label, expression, window: spec, .. } = output.bind(&table, visible)?;
         if let Some(spec) = spec {
-            if join.is_some() || table.leading.is_some() || forced || distinct {
-                return Err(PrepareError::Sql("expected one rowid table or a subquery for window functions"));
-            }
-            if pending.len() == 16 { return Err(PrepareError::Sql("at most 16 window functions")); }
-            let function = if let Some(ranking) = spec.ranking { ranking } else {
-                validate_owner(&field, visible)?;
-                let slot = match field.column {
-                    Some(column) => visible.slot(&table, &field.owner, &column)?,
-                    None => cols.len(),
-                };
-                if slot < cols.len() { aggregate_column(&kind, &cols[slot])?; }
-                WindowFunction::Aggregate(kind, slot)
-            };
-            pending.push((function, spec.source));
+            let slot = queue_window(&mut pending, spec, kind, field, &table, visible)?;
             let name = label.unwrap_or(expression);
             aliases.push(Label { name: name.to_string(), output: slots.len(), source: None });
             column_names.push(name);
             kinds.push(Kind::Key);
-            slots.push(cols.len()+pending.len());
+            slots.push(slot);
             continue;
         }
         validate_owner(&field, visible)?;
@@ -2418,7 +2428,7 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
             if !t.eat("and") { break; }
         }
     }
-    let window = bind_windows(&mut t, &table, visible, pending)?;
+    let definitions = window_definitions(&mut t)?;
     let count = having.is_empty() && !explicit && kinds.len() == 1 && matches!(kinds[0], Kind::All);
     let grouped = explicit || (aggregates && !count);
     bounds.count_only = count;
@@ -2441,6 +2451,12 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
                 } else {
                     group_field(&mut t, &table, visible, &column_names, &mut slots, &mut kinds, &transforms, false)?
                 }
+            } else if let Some(item) = window_item(&mut t)? {
+                if count || distinct || item.label.is_some() {
+                    return Err(PrepareError::Sql("expected a projected ordering key"));
+                }
+                let spec = item.window.ok_or("missing window")?;
+                queue_window(&mut pending, spec, item.kind, item.field, &table, visible)?
             } else if let Some(i) = ordinal(&mut t, column_names.len())? {
                 for (position, _) in &calculations {
                     if *position == i { return Err(PrepareError::Sql("ordering by a computed output is unsupported")); }
@@ -2453,6 +2469,10 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
             if !t.eat(",") { break; }
         }
     }
+    if !pending.is_empty() && (join.is_some() || table.leading.is_some() || forced) {
+        return Err(PrepareError::Sql("expected one rowid table or a subquery for window functions"));
+    }
+    let window = bind_windows(&definitions, &table, visible, pending)?;
     if distinct {
         if forced { return Err(PrepareError::Sql("forced indexes on DISTINCT are unsupported")); }
         if outputs > 64 { return Err(PrepareError::Sql("at most 64 DISTINCT columns")); }

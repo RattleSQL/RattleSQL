@@ -236,12 +236,26 @@ Define a window after WHERE and before ORDER BY. Reuse its name with OVER or wri
 the definition inline. Window names ignore ASCII case but keep their quotes.
 Use `OVER "play"` for `WINDOW "play" AS (...)`. The last definition of a name wins.
 
+To get the first four tracks from the longest albums, order by the album total
+and use the track ID to break ties. Only the two selected columns come back.
+
+```sql
+SELECT TrackId, Name FROM Track
+ORDER BY sum(Milliseconds) OVER (PARTITION BY AlbumId) DESC, TrackId
+LIMIT 4;
+```
+
+`SELECT DISTINCT` removes duplicate outputs after evaluating the window and before
+pagination. Order those rows by a selected column, alias or position.
+`count(DISTINCT x) OVER (...)` is unsupported.
+
 On a rowid table or a [query result](#reading-a-query-result-on-main), up to 16 functions
 can share the same partition and order. Each list accepts up to eight BINARY columns.
 Ranking a table requires ORDER BY. On an inner result, omitting it uses delivery order.
 The [sort limits](#inspect-and-query) cover the input and results together, including
 one extra slot per row for the rowid and one for each window result.
-Use at most 16 definitions. Joins, grouping, DISTINCT, inherited windows and explicit frames are unsupported in that SELECT.
+Use at most 16 definitions. Joins, grouping, inherited windows and explicit frames
+are unsupported in that SELECT.
 
 ### Constant expressions on main
 
