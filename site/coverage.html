@@ -4,13 +4,13 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>SQL coverage · RattleSQL</title>
-  <meta name="description" content="Which queries can RattleSQL answer? Compare a music catalogue and 358 read queries with SQLite.">
+  <meta name="description" content="Which queries can RattleSQL answer? Compare three applications and 358 read queries with SQLite.">
   <link rel="canonical" href="https://rattlesql.dev/coverage.html">
   <link rel="icon" href="icon.png">
   <link rel="stylesheet" href="style.css">
   <style>
     h1 { white-space: normal; }
-    .scores { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5%; }
+    .scores { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 5%; }
     .scores section { border-top: 1px solid var(--line); margin-top: 2rem; padding-top: 1.5rem; }
     .scores h2 { font-size: 1.65rem; }
     .scores p { max-width: 50ch; }
@@ -38,12 +38,13 @@
     <p class="label">SQL coverage · Development branch</p>
     <h1>Which queries work<span>?</span></h1>
     <p class="lead">A match means SQLite and RattleSQL returned the same rows, types and duplicates.
-      A refusal returns an error before the first row. A wrong answer fails the check.</p>
+      A refusal returns an error before the first row. A wrong answer fails the check.
+      The three applications run through the CLI, Python and Node.js.</p>
     <div class="scores">
       <section>
         <h2>Music catalogue</h2>
         <output id="songs">…</output>
-        <p>The CLI, Python and Node.js ran the same 16 requests. Open one to see the SQL, results and pages visited. <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/music.md">Timings ↗</a></p>
+        <p>Open a Chinook request to see the SQL, results and pages visited. <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/music.md">Timings ↗</a></p>
         <div id="catalogue"></div>
       </section>
       <section>
@@ -51,6 +52,18 @@
         <output id="reads">…</output>
         <p>We check row order for every query with ORDER BY, LIMIT or OFFSET. Open a group to see where an unordered query returned the same rows in a different order. Run <code>make dialect</code>.</p>
         <div id="suites"></div>
+      </section>
+      <section>
+        <h2>Issue tracker</h2>
+        <output id="tickets">…</output>
+        <p>Six people, 128 issues and 336 comments. Find issues with no replies or count tickets for each owner, including people with none.</p>
+        <div id="issues"></div>
+      </section>
+      <section>
+        <h2>Airport directory</h2>
+        <output id="flights">…</output>
+        <p>Find Heathrow by code or rank airports by elevation. Compare the work behind each search across 86,582 records from <a href="https://ourairports.com/data/">OurAirports ↗</a>.</p>
+        <div id="airports"></div>
       </section>
     </div>
     <p class="credit">Sample data from Chinook by Luis Rocha. <a href="chinook.txt">License</a></p>

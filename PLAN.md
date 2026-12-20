@@ -13,9 +13,9 @@ disposable files until locking, atomicity, durability and recovery have independ
 **M11 is active.** Expand read compatibility and reduce unnecessary scans. Keep M8's experimental
 [drivers](bindings/README.md) working through each change. Revisit ABI stability after the next two workloads.
 
-**Next action.** Extend `tools/catalogue.py` to check two more workloads through the same three
-consumers. Start with a small issue tracker using foreign keys, LEFT JOIN, IN lists and grouped totals.
-Then use `tools/corpus.py` to test real airport searches. Track unsupported requests separately from matches.
+**Next action.** Use the existing streaming table cursor for BINARY key equality on text and BLOB
+indexes. Check spilled keys, OFFSET, misses and stale entries. The Heathrow request in `make workloads`
+visits 2,977 table pages. Then sort by group keys outside the projection for both owner reports.
 
 Run `make test matrix dialect` while iterating. [The 358 reads](docs/dialect.md) compare one closed
 snapshot with SQLite. For new matches run `make dialect-record` and review the named changes.
@@ -132,8 +132,9 @@ languages and the acceptance details are working proposals.
   - IN lists and REAL columns accept [typed filters](docs/cli.md#tables-and-filters).
     `make dialect` matches 187 of 358. Two unordered matches have a different sequence.
   - Cover column expressions, subqueries and CTEs.
-  - Target 180 of the pinned 358 reads with zero wrong results. Track two additional application workloads
-    separately. Report refusals, mismatches and unsupported schemas. Avoid optimizations tied to test names.
+  - Passed the 180-match target. [Two additional workloads](docs/dialect.md#issue-tracking-and-airport-searches)
+    measure 6/10 issue requests and 9/10 airport requests through the CLI, Python and Node. Run `make workloads`.
+    Report refusals, mismatches and unsupported schemas. Avoid optimizations tied to test names.
   - Revisit M8 stability and upgrades with the resulting query and error surface.
 
 - [ ] M12. Generalize isolated writes.

@@ -198,3 +198,8 @@ catalogue: proof bindings .local/transactions
 .PHONY: music
 music: proof bindings .local/transactions
 	RATTLESQL_BIN=bazel-bin/rattlesql PYTHONPATH=bindings:transactions python3 tools/node_package.py --music
+
+.PHONY: workloads workloads-record
+workloads workloads-record: proof bindings .local/transactions
+	RATTLESQL_BIN=bazel-bin/rattlesql PYTHONPATH=bindings:transactions python3 tools/node_package.py \
+	    $(if $(filter workloads-record,$@),--record-workloads,--workloads)

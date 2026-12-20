@@ -61,6 +61,22 @@ def try_query(visit, source, sql, params, db):
     return True
 
 
+def measure(app, env, node, db, path, image, sql, params):
+    """Every consumer must match the same SQLite input or refuse before output."""
+    ok = try_query(rattlesql.visit, path, sql, params, db)
+    check_cli(path, sql, params, db, ok)
+    if try_query(rattlesql.visit_image, image, sql, params, db) != ok:
+        raise ValueError(f"Python path and image disagree on {sql}")
+    if not ok:
+        subprocess.run(["node", "corpus.js", path, sql, json.dumps(params), "RSQL_SQL"],
+                       cwd=app, env=env, check=True, timeout=20)
+        return None, None
+    node(path, sql, db, params)
+    cursor = db.execute(sql, params)
+    answer = {"columns": [c[0] for c in cursor.description], "rows": [list(row) for row in cursor]}
+    return answer, work(path, sql, params, db)
+
+
 def run(app, env):
     path = corpus.chinook()
     before = corpus.fingerprint(path)
@@ -81,26 +97,16 @@ def run(app, env):
             # Even the pending requests must remain valid and return useful rows.
             if (db.execute(sql, params).fetchone() is None) != (name == "missing track"):
                 raise ValueError(f"unexpected example data for {name}")
-            ok = try_query(rattlesql.visit, path, sql, params, db)
-            check_cli(path, sql, params, db, ok)
-            if try_query(rattlesql.visit_image, image, sql, params, db) != ok:
-                raise ValueError(f"Python path and image disagree on {name}")
+            answer, actual = measure(app, env, node, db, path, image, sql, params)
+            ok = answer is not None
             detail = ""
             if ok:
-                node(path, sql, db, params)
                 passed.add(name)
-                if name in published:
-                    cursor = db.execute(sql, params)
-                    answer = {"columns": [c[0] for c in cursor.description], "rows": [list(row) for row in cursor]}
-                    if json.dumps(answer, sort_keys=True) != json.dumps(published[name], sort_keys=True):
-                        raise ValueError(f"published rows changed for {name}")
-                actual = work(path, sql, params, db)
+                if name in published and json.dumps(answer, sort_keys=True) != json.dumps(published[name], sort_keys=True):
+                    raise ValueError(f"published rows changed for {name}")
                 detail = f" · {actual['pages']} pages · {actual['decoded']} decoded"
                 if request.get("work") != actual:
                     changes[name] = actual
-            else:
-                subprocess.run(["node", "corpus.js", path, sql, json.dumps(params), "RSQL_SQL"],
-                               cwd=app, env=env, check=True, timeout=20)
             print(f"{'match' if ok else 'refused':8} {name}{detail}", flush=True)
     if corpus.fingerprint(path) != before:
         raise ValueError("Chinook file changed")

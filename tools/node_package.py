@@ -59,6 +59,8 @@ def main():
     parser.add_argument("--corpus", action="store_true", help="also test the public snapshots")
     parser.add_argument("--catalogue", action="store_true", help="also compare the Chinook workload")
     parser.add_argument("--music", action="store_true", help="measure the Python and TypeScript examples")
+    parser.add_argument("--workloads", action="store_true", help="compare issue tracking and airport queries")
+    parser.add_argument("--record-workloads", action="store_true", help="refresh the two workload reports")
     args = parser.parse_args()
     CACHE.mkdir(exist_ok=True)
     with TemporaryDirectory(prefix="rattlesql-node-") as tmp:
@@ -114,6 +116,9 @@ def main():
         if args.music:
             import music_bench
             music_bench.run(app, env, os.getenv("RATTLESQL_TSC") or shutil.which("tsc"))
+        if args.workloads or args.record_workloads:
+            import workloads
+            workloads.run(app, env, record=args.record_workloads)
         if args.corpus:
             import corpus
             corpus.run(compare_consumer=consumer(app, env))

@@ -4,6 +4,11 @@
 The [corpus](corpus.md) exercises seven supported patterns on 13 tables. Here the SQL varies
 and the data stays fixed. Neither test estimates how many applications will run.
 
+On the [development branch](https://rattlesql.dev/coverage.html) 187 of 358 statements
+match SQLite 3.53.1. Of those, 185 match in order and two return the same rows in
+a different order. The other 171 are refused. The sample includes constant expressions.
+Results range from 93 of 103 WHERE cases to none of 46 subqueries.
+
 ## Reproduce
 
 Run `make dialect` from the checkout. The first run downloads about 1.3 MB of [Turso inputs](../third_party/turso/README.md)
@@ -62,6 +67,31 @@ run `make catalogue` first, then run
 bazel-bin/rattlesql .local/corpus/Chinook_Sqlite.sqlite --stats \
   'SELECT ArtistId, Name FROM Artist WHERE Name LIKE ? ORDER BY Name, ArtistId LIMIT ? OFFSET ?' text:A% 8 0
 ```
+
+## Issue tracking and airport searches
+
+Run `make workloads` for two more sets of ten requests on the development branch.
+The [runner](../tools/workloads.py) uses the same checks as the music catalogue.
+Every query runs against identical bytes in SQLite, the checked CLI and the Python
+and Node.js readers. The [report](../site/workloads.json) includes SQL, parameters,
+column names, returned rows and logical work. The inputs are independent of Chinook
+and the 358 Turso statements.
+
+* **Issue tracker** · 6 of 10 matched SQLite 3.53.1. The runner creates a temporary
+  1 KiB-page database with six people, 128 issues and 336 comments, then checks
+  every foreign key. [Quiet issues](https://rattlesql.dev/coverage.html#quiet-issues)
+  finds four issues with no replies using a left join. Two reports sort by a
+  group key outside the projection. They are refused, as are HAVING and a subquery.
+* **Airport directory** · 9 of 10 matched. The [OurAirports](corpus.md) fixture
+  contains 86,582 records on 4 KiB pages. [Highest airports](https://rattlesql.dev/coverage.html#highest-airports)
+  returns five airports with scheduled service, led by Daocheng Yading at
+  14,472 feet. Even an exact identifier lookup visits all 2,977 table pages
+  to fetch the airport name. Converting elevation to metres requires
+  arithmetic on a column and is refused.
+
+After adding support, run `make workloads-record`, review every changed result and
+page count, then run `make workloads`. Recording refuses to change a previous answer,
+drop a match or silently replace SQL and parameters.
 
 ## Inputs
 

@@ -37,16 +37,15 @@ function showRows(item, name, {columns, rows}) {
 
 function openRequest() {
   const item = document.getElementById(location.hash.slice(1));
-  if (item?.matches('#catalogue details')) {
+  if (item?.matches('#catalogue details, #issues details, #airports details')) {
     item.open = true;
     item.scrollIntoView();
   }
 }
 
-async function report() {
-  const [requests, {pin, suites}, rows] = await Promise.all([read('catalogue'), read('queries'), read('rows')]);
-  for (const {name, sql, params, matched, work} of requests) {
-    const item = entry('catalogue', name, matched ? 'Match' : 'Refused', matched);
+function application(list, score, requests, rows) {
+  for (const {name, sql, params, matched, work, result} of requests) {
+    const item = entry(list, name, matched ? 'Match' : 'Refused', matched);
     item.id = name.replaceAll(' ', '-');
     if (matched) {
       const amount = (n, unit) => n.toLocaleString('en-US') + ' ' + unit + (n === 1 ? '' : 's');
@@ -54,9 +53,17 @@ async function report() {
         ' visited · ' + amount(work.decoded, 'record') + ' decoded');
     }
     append(item, 'pre', sql + '\n\n' + JSON.stringify(params));
-    if (matched) showRows(item, name, rows[name]);
+    if (matched) showRows(item, name, result ?? rows[name]);
   }
-  document.querySelector('#songs').value = requests.filter(r => r.matched).length + ' / ' + requests.length;
+  document.getElementById(score).value = requests.filter(r => r.matched).length + ' / ' + requests.length;
+}
+
+async function report() {
+  const [requests, {pin, suites}, rows, apps] = await Promise.all(
+    [read('catalogue'), read('queries'), read('rows'), read('workloads')]);
+  application('catalogue', 'songs', requests, rows);
+  application('issues', 'tickets', apps.issues);
+  application('airports', 'flights', apps.airports);
 
   let total = 0, count = 0;
   for (const [suite, {queries, matches, differentOrder = []}] of Object.entries(suites)) {

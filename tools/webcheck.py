@@ -145,20 +145,32 @@ def coverage(page, url):
     suites = json.loads((SITE / "queries.json").read_text())["suites"]
     rows = json.loads((SITE / "rows.json").read_text())
     visit(page, url + "coverage.html", "#suites details:first-child summary")
-    assert page.inner_text("#songs") == f"{sum(r['matched'] for r in requests)} / 16"
     assert page.inner_text("#reads") == f"{sum(len(row['matches']) for row in suites.values())} / 358"
-    assert page.locator("#catalogue summary").count() == 16
     assert page.locator("#suites summary").count() == 8
     assert page.locator("#suites li span").count() == sum(len(s.get("differentOrder", [])) for s in suites.values())
-    for i, request in enumerate(requests):
-        details = page.locator("#catalogue details").nth(i)
-        assert details.locator("p").count() == int(request["matched"])
-        if request["matched"]:
-            assert f"{request['work']['pages']} page" in details.locator("p").text_content()
-            result = rows[request["name"]]
-            assert details.locator("th").all_text_contents() == result["columns"]
-            values = ["NULL" if v is None else str(v) for row in result["rows"] for v in row]
-            assert details.locator("td").all_text_contents() == (values or ["No rows"])
+    apps = json.loads((SITE / "workloads.json").read_text())
+    for group, score, size, cases in [("catalogue", "songs", 16, requests),
+                                      ("issues", "tickets", 10, apps["issues"]),
+                                      ("airports", "flights", 10, apps["airports"])]:
+        assert page.locator(f"#{group} summary").count() == size
+        assert page.inner_text(f"#{score}") == f"{sum(r['matched'] for r in cases)} / {size}"
+        for i, request in enumerate(cases):
+            details = page.locator(f"#{group} details").nth(i)
+            assert details.locator("p").count() == int(request["matched"])
+            assert request["sql"] in details.locator("pre").text_content()
+            if request["matched"]:
+                assert f"{request['work']['pages']:,} page" in details.locator("p").text_content()
+                result = rows[request["name"]] if group == "catalogue" else request["result"]
+                assert details.locator("th").all_text_contents() == result["columns"]
+                values = ["NULL" if v is None else str(v) for row in result["rows"] for v in row]
+                assert details.locator("td").all_text_contents() == (values or ["No rows"])
+            else:
+                assert "Refused" in details.locator("summary").text_content()
+                assert not details.locator("table").count()
+    press(page, "#owner-workload summary")
+    press(page, "#heathrow summary")
+    assert "London Heathrow Airport" in page.inner_text("#heathrow table")
+    fits(page)
     press(page, "#catalogue details:first-child summary")
     assert page.locator("#catalogue details[open] p").is_visible()
     fits(page)
@@ -168,6 +180,8 @@ def coverage(page, url):
     links = page.locator("#suites details[open] li a").evaluate_all("(a) => a.map(n => n.hash)")
     assert links == [f"#L{line}" for line in suites["select"]["matches"].values()]
     fits(page)
+    visit(page, url + "coverage.html#quiet-issues", "#quiet-issues[open] tbody tr:first-child td:first-child")
+    assert page.inner_text("#quiet-issues td:first-child >> nth=0") == "8"
     visit(page, url + "coverage.html#artist-totals", "#artist-totals[open] tbody tr:first-child td:first-child")
     assert page.locator("#artist-totals tbody tr").first.locator("td").all_text_contents() == ["90", "Iron Maiden", "21"]
 

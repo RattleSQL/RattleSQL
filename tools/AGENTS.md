@@ -37,6 +37,9 @@
   Review `work` counters from the checked CLI on the pinned file. Explain any change before recording it.
   Exclude schema traversal and distinguish logical page visits from disk I/O. Compare [the rows](../site/rows.json)
   with SQLite, including headers when the result is empty. Keep Chinook attribution with the published data.
+- Use the same `catalogue.measure` checks for [issues and airports](workloads.py). Keep previous requests
+  fixed. Run `make workloads-record`, inspect results and counters in `site/workloads.json`, then run
+  `make workloads` on the recorded report. The first failed request must never hide a later wrong answer.
 - `make music` measures the path API in fresh Linux processes. Compile the example with strict TypeScript,
   verify every result outside the timer and report whole-process peak RSS. Keep the
   [measurement notes](../docs/music.md) tied to the engine revision, host and warmup count.

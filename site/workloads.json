@@ -1,0 +1,621 @@
+{
+  "issues": [
+    {
+      "name": "issue detail",
+      "sql": "SELECT id, title, state, priority FROM issues WHERE id=?",
+      "params": [
+        7
+      ],
+      "matched": true,
+      "work": {
+        "rows": 1,
+        "pages": 2,
+        "decoded": 1
+      },
+      "result": {
+        "columns": [
+          "id",
+          "title",
+          "state",
+          "priority"
+        ],
+        "rows": [
+          [
+            7,
+            "Failed upload #7",
+            "open",
+            4
+          ]
+        ]
+      }
+    },
+    {
+      "name": "open queue",
+      "sql": "SELECT id, title, priority FROM issues WHERE state IN (?, ?) ORDER BY priority DESC, id LIMIT ?",
+      "params": [
+        "open",
+        "reopened",
+        5
+      ],
+      "matched": true,
+      "work": {
+        "rows": 5,
+        "pages": 6,
+        "decoded": 128
+      },
+      "result": {
+        "columns": [
+          "id",
+          "title",
+          "priority"
+        ],
+        "rows": [
+          [
+            7,
+            "Failed upload #7",
+            4
+          ],
+          [
+            11,
+            "Failed upload #11",
+            4
+          ],
+          [
+            23,
+            "Slow search #23",
+            4
+          ],
+          [
+            35,
+            "Missing preview #35",
+            4
+          ],
+          [
+            39,
+            "Missing preview #39",
+            4
+          ]
+        ]
+      }
+    },
+    {
+      "name": "my issues",
+      "sql": "SELECT id, title FROM issues WHERE owner_id=? ORDER BY id DESC LIMIT ?",
+      "params": [
+        2,
+        5
+      ],
+      "matched": true,
+      "work": {
+        "rows": 5,
+        "pages": 4,
+        "decoded": 10
+      },
+      "result": {
+        "columns": [
+          "id",
+          "title"
+        ],
+        "rows": [
+          [
+            121,
+            "Broken link #121"
+          ],
+          [
+            116,
+            "Failed upload #116"
+          ],
+          [
+            111,
+            "Missing preview #111"
+          ],
+          [
+            106,
+            "Missing preview #106"
+          ],
+          [
+            101,
+            "Login timeout #101"
+          ]
+        ]
+      }
+    },
+    {
+      "name": "unassigned",
+      "sql": "SELECT i.id, i.title FROM issues i LEFT JOIN people p ON i.owner_id=p.id WHERE p.id IS NULL AND i.state<>? ORDER BY i.id LIMIT ?",
+      "params": [
+        "closed",
+        5
+      ],
+      "matched": true,
+      "work": {
+        "rows": 5,
+        "pages": 7,
+        "decoded": 134
+      },
+      "result": {
+        "columns": [
+          "id",
+          "title"
+        ],
+        "rows": [
+          [
+            9,
+            "Failed upload #9"
+          ],
+          [
+            18,
+            "Broken link #18"
+          ],
+          [
+            63,
+            "Login timeout #63"
+          ],
+          [
+            72,
+            "Missing preview #72"
+          ],
+          [
+            81,
+            "Failed upload #81"
+          ]
+        ]
+      }
+    },
+    {
+      "name": "owner workload",
+      "sql": "SELECT p.name, count(i.id) AS tickets, sum(i.minutes) AS minutes FROM people p LEFT JOIN issues i ON p.id=i.owner_id GROUP BY p.id, p.name ORDER BY tickets DESC, p.id",
+      "params": [],
+      "matched": false,
+      "work": null,
+      "result": null
+    },
+    {
+      "name": "next comments",
+      "sql": "SELECT id, body FROM comments WHERE issue_id=? AND id>? ORDER BY id LIMIT ?",
+      "params": [
+        7,
+        10,
+        3
+      ],
+      "matched": true,
+      "work": {
+        "rows": 3,
+        "pages": 2,
+        "decoded": 11
+      },
+      "result": {
+        "columns": [
+          "id",
+          "body"
+        ],
+        "rows": [
+          [
+            19,
+            "Reproduced"
+          ],
+          [
+            20,
+            "Patch ready"
+          ],
+          [
+            21,
+            "Verified"
+          ]
+        ]
+      }
+    },
+    {
+      "name": "quiet issues",
+      "sql": "SELECT i.id, i.title FROM issues i LEFT JOIN comments c ON c.issue_id=i.id WHERE c.id IS NULL ORDER BY i.id LIMIT ?",
+      "params": [
+        4
+      ],
+      "matched": true,
+      "work": {
+        "rows": 4,
+        "pages": 14,
+        "decoded": 464
+      },
+      "result": {
+        "columns": [
+          "id",
+          "title"
+        ],
+        "rows": [
+          [
+            8,
+            "Failed upload #8"
+          ],
+          [
+            16,
+            "Broken link #16"
+          ],
+          [
+            24,
+            "Slow search #24"
+          ],
+          [
+            32,
+            "Login timeout #32"
+          ]
+        ]
+      }
+    },
+    {
+      "name": "closed by owner",
+      "sql": "SELECT p.name, count(*) AS closed FROM people p JOIN issues i ON p.id=i.owner_id WHERE i.state=? GROUP BY p.id, p.name ORDER BY closed DESC, p.id",
+      "params": [
+        "closed"
+      ],
+      "matched": false,
+      "work": null,
+      "result": null
+    },
+    {
+      "name": "frequent reporters",
+      "sql": "SELECT author_id, count(*) AS reports FROM issues GROUP BY author_id HAVING count(*)>=? ORDER BY reports DESC, author_id",
+      "params": [
+        20
+      ],
+      "matched": false,
+      "work": null,
+      "result": null
+    },
+    {
+      "name": "active owners",
+      "sql": "SELECT name FROM people WHERE id IN (SELECT owner_id FROM issues WHERE state=?) ORDER BY name",
+      "params": [
+        "open"
+      ],
+      "matched": false,
+      "work": null,
+      "result": null
+    }
+  ],
+  "airports": [
+    {
+      "name": "heathrow",
+      "sql": "SELECT ident, name, latitude_deg, longitude_deg FROM airports WHERE ident=?",
+      "params": [
+        "EGLL"
+      ],
+      "matched": true,
+      "work": {
+        "rows": 1,
+        "pages": 2977,
+        "decoded": 86582
+      },
+      "result": {
+        "columns": [
+          "ident",
+          "name",
+          "latitude_deg",
+          "longitude_deg"
+        ],
+        "rows": [
+          [
+            "EGLL",
+            "London Heathrow Airport",
+            51.470748,
+            -0.459909
+          ]
+        ]
+      }
+    },
+    {
+      "name": "missing airport",
+      "sql": "SELECT id, name FROM airports WHERE ident=?",
+      "params": [
+        "NO_SUCH_AIRPORT"
+      ],
+      "matched": true,
+      "work": {
+        "rows": 0,
+        "pages": 2977,
+        "decoded": 86582
+      },
+      "result": {
+        "columns": [
+          "id",
+          "name"
+        ],
+        "rows": []
+      }
+    },
+    {
+      "name": "airport codes",
+      "sql": "SELECT ident, iata_code, name FROM airports WHERE ident IN (?, ?, ?) ORDER BY ident",
+      "params": [
+        "EGLL",
+        "LFPG",
+        "KJFK"
+      ],
+      "matched": true,
+      "work": {
+        "rows": 3,
+        "pages": 2977,
+        "decoded": 86582
+      },
+      "result": {
+        "columns": [
+          "ident",
+          "iata_code",
+          "name"
+        ],
+        "rows": [
+          [
+            "EGLL",
+            "LHR",
+            "London Heathrow Airport"
+          ],
+          [
+            "KJFK",
+            "JFK",
+            "John F. Kennedy International Airport"
+          ],
+          [
+            "LFPG",
+            "CDG",
+            "Charles de Gaulle International Airport"
+          ]
+        ]
+      }
+    },
+    {
+      "name": "city search",
+      "sql": "SELECT ident, name FROM airports WHERE municipality=? AND scheduled_service=? ORDER BY name, id LIMIT ?",
+      "params": [
+        "London",
+        "yes",
+        6
+      ],
+      "matched": true,
+      "work": {
+        "rows": 4,
+        "pages": 2977,
+        "decoded": 86582
+      },
+      "result": {
+        "columns": [
+          "ident",
+          "name"
+        ],
+        "rows": [
+          [
+            "EGLC",
+            "London City Airport"
+          ],
+          [
+            "EGKK",
+            "London Gatwick Airport"
+          ],
+          [
+            "EGLL",
+            "London Heathrow Airport"
+          ],
+          [
+            "CYXU",
+            "London International Airport"
+          ]
+        ]
+      }
+    },
+    {
+      "name": "highest airports",
+      "sql": "SELECT ident, name, elevation_ft FROM airports WHERE scheduled_service=? AND elevation_ft IS NOT NULL ORDER BY elevation_ft DESC, id LIMIT ?",
+      "params": [
+        "yes",
+        5
+      ],
+      "matched": true,
+      "work": {
+        "rows": 5,
+        "pages": 2977,
+        "decoded": 86582
+      },
+      "result": {
+        "columns": [
+          "ident",
+          "name",
+          "elevation_ft"
+        ],
+        "rows": [
+          [
+            "ZUDC",
+            "Daocheng Yading Airport",
+            14472
+          ],
+          [
+            "ZUBD",
+            "Qamdo Bangda Airport",
+            14219
+          ],
+          [
+            "CN-0236",
+            "Shigatse Tingri Airport",
+            14108
+          ],
+          [
+            "ZUKD",
+            "Kangding Airport",
+            14042
+          ],
+          [
+            "ZUAL",
+            "Ngari Gunsa Airport",
+            14022
+          ]
+        ]
+      }
+    },
+    {
+      "name": "arctic airports",
+      "sql": "SELECT ident, name FROM airports WHERE latitude_deg>=? AND scheduled_service=? ORDER BY latitude_deg DESC, id LIMIT ?",
+      "params": [
+        66,
+        "yes",
+        5
+      ],
+      "matched": true,
+      "work": {
+        "rows": 5,
+        "pages": 2977,
+        "decoded": 86582
+      },
+      "result": {
+        "columns": [
+          "ident",
+          "name"
+        ],
+        "rows": [
+          [
+            "ENSB",
+            "Svalbard Airport, Longyear"
+          ],
+          [
+            "BGSI",
+            "Siorapaluk Heliport"
+          ],
+          [
+            "BGQQ",
+            "Qaanaaq Airport"
+          ],
+          [
+            "CYGZ",
+            "Grise Fiord Airport"
+          ],
+          [
+            "BGSV",
+            "Savissivik Heliport"
+          ]
+        ]
+      }
+    },
+    {
+      "name": "flight regions",
+      "sql": "SELECT DISTINCT iso_region FROM airports WHERE iso_country=? AND scheduled_service=? ORDER BY iso_region LIMIT ?",
+      "params": [
+        "CA",
+        "yes",
+        6
+      ],
+      "matched": true,
+      "work": {
+        "rows": 6,
+        "pages": 2977,
+        "decoded": 86582
+      },
+      "result": {
+        "columns": [
+          "iso_region"
+        ],
+        "rows": [
+          [
+            "CA-AB"
+          ],
+          [
+            "CA-BC"
+          ],
+          [
+            "CA-MB"
+          ],
+          [
+            "CA-NB"
+          ],
+          [
+            "CA-NL"
+          ],
+          [
+            "CA-NS"
+          ]
+        ]
+      }
+    },
+    {
+      "name": "airport types",
+      "sql": "SELECT type, count(*) AS sites FROM airports WHERE iso_country=? GROUP BY type ORDER BY sites DESC, type",
+      "params": [
+        "GB"
+      ],
+      "matched": true,
+      "work": {
+        "rows": 7,
+        "pages": 2977,
+        "decoded": 86582
+      },
+      "result": {
+        "columns": [
+          "type",
+          "sites"
+        ],
+        "rows": [
+          [
+            "small_airport",
+            962
+          ],
+          [
+            "closed",
+            389
+          ],
+          [
+            "heliport",
+            170
+          ],
+          [
+            "medium_airport",
+            71
+          ],
+          [
+            "large_airport",
+            17
+          ],
+          [
+            "seaplane_base",
+            5
+          ],
+          [
+            "balloonport",
+            2
+          ]
+        ]
+      }
+    },
+    {
+      "name": "mountain fields",
+      "sql": "SELECT count(*) AS fields FROM airports WHERE elevation_ft BETWEEN ? AND ? AND type NOT IN (?, ?)",
+      "params": [
+        8000,
+        10000,
+        "closed",
+        "heliport"
+      ],
+      "matched": true,
+      "work": {
+        "rows": 1,
+        "pages": 2977,
+        "decoded": 86582
+      },
+      "result": {
+        "columns": [
+          "fields"
+        ],
+        "rows": [
+          [
+            151
+          ]
+        ]
+      }
+    },
+    {
+      "name": "elevation in metres",
+      "sql": "SELECT ident, elevation_ft * 0.3048 AS metres FROM airports WHERE ident=?",
+      "params": [
+        "EGLL"
+      ],
+      "matched": false,
+      "work": null,
+      "result": null
+    }
+  ]
+}
