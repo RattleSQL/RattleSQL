@@ -304,6 +304,18 @@ STORED_PATTERNS = [
 ]
 
 
+JSON_READS = [
+    ("album titles", "SELECT json_valid(j),json_type(j),json_array_length(j),json_type(j,?) "
+     "FROM (SELECT json_group_array(Name) AS j FROM Track WHERE AlbumId=?)", ["$[0]", 1], (1, 4, 20)),
+    ("no titles", "SELECT json_array_length(j),json_type(j,?) FROM "
+     "(SELECT json_group_array(Name) AS j FROM Track WHERE AlbumId=?)", ["$[0]", 0], (1, 2, 0)),
+    ("track IDs", "WITH q AS (SELECT json_group_array(TrackId) AS ids FROM Track WHERE AlbumId=?) "
+     "SELECT json_array_length(ids),json_type(ids,?),json_type(ids,?) FROM q", [1, "$[9]", "$[10]"], (1, 2, 10)),
+    ("track object", "SELECT json_type(j,?),json_type(j,?) FROM "
+     "(SELECT json_group_object(CAST(TrackId AS TEXT),Name) AS j FROM Track WHERE AlbumId=?)", ["$.1", "$.2", 1], (1, 4, 20)),
+]
+
+
 CREDIT_DEFAULTS = [
     ("composer", "SELECT TrackId, coalesce(Composer, ?) AS credit FROM Track WHERE TrackId IN (?, ?, ?) "
      "ORDER BY TrackId", ["Uncredited", 1, 63, 64], (3, 3, 3)),
@@ -520,7 +532,8 @@ def run(app, env):
                                ("batch", BATCHES), ("NULL order", NULL_ORDER), ("tables", MULTI_TABLE),
                                ("left operand", LEFT_MATH), ("prices", MONEY), ("outer totals", OUTER_TOTALS),
                                ("fallbacks", CREDIT_DEFAULTS), ("patterns", TITLE_PATTERNS),
-                               ("prices", PRICE_FILTERS), ("stored patterns", STORED_PATTERNS)):
+                               ("prices", PRICE_FILTERS), ("stored patterns", STORED_PATTERNS),
+                               ("JSON reads", JSON_READS)):
             for name, sql, params, expected in queries:
                 answer, cost = measure(app, env, node, db, path, image, sql, params)
                 if not answer or (cost["rows"], cost["pages"], cost["decoded"]) != expected:

@@ -85,7 +85,38 @@
     },
     "json": {
       "queries": 470,
-      "matches": {}
+      "matches": {
+        "json_array_length": 1228,
+        "json_array_length_empty": 1235,
+        "json_array_length_root": 1242,
+        "json_array_length_not_array": 1249,
+        "json_array_length_via_prop": 1256,
+        "json_array_length_via_index": 1263,
+        "json_array_length_via_index_not_array": 1270,
+        "json_array_length_via_bad_prop": 1277,
+        "json_array_length_nested": 1283,
+        "json_array_length_NULL": 1290,
+        "json_type_no_path": 1296,
+        "json_type_root_path": 1303,
+        "json_type_array": 1310,
+        "json_type_integer": 1317,
+        "json_type_real": 1324,
+        "json_type_true": 1331,
+        "json_type_false": 1338,
+        "json_type_null": 1345,
+        "json_type_text": 1352,
+        "json_type_NULL": 1359,
+        "json_type_cast": 1365,
+        "json_type_null_arg": 1372,
+        "json_valid_1": 1597,
+        "json_valid_2": 1604,
+        "json_valid_4": 1618,
+        "json_valid_5": 1625,
+        "json_valid_6": 1632,
+        "json_valid_7": 1639,
+        "json_valid_8": 1646,
+        "json_valid_9": 1653
+      }
     }
   }
 }

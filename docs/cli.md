@@ -427,6 +427,32 @@ The inner query preserves the spelling of a column reference. For example,
 `SELECT rowid FROM Track` exposes `rowid` to the outer query even though
 TrackId aliases that key. CTEs that hide an existing table are unsupported.
 
+### Reading JSON
+
+```sql
+SELECT json_array_length(ids), json_type(ids, '$[9]'), json_type(ids, '$[10]')
+FROM (SELECT json_group_array(TrackId) AS ids FROM Track WHERE AlbumId = 1);
+```
+
+Chinook returns `[10,"integer",null]`. Array positions start at zero.
+The [ten IDs](dialect.md#json-track-lists) fit in two index pages.
+
+* `json_valid(x)` returns 1 for strict JSON, 0 for malformed text and SQL NULL for SQL NULL.
+* `json_type(x, path)` returns the type name. JSON null gives the text `'null'`.
+  A missing field, SQL NULL input or NULL path gives SQL NULL.
+* `json_array_length(x, path)` counts the elements of an array. Other JSON values give 0.
+  A missing field gives SQL NULL. Both path functions reject malformed text.
+
+Omit the path to inspect the root. Use `$`, dot names with ASCII letters,
+digits or underscores, and nonnegative array positions, as in `$.tracks[0]`.
+The first duplicate name wins. Bind a text path with `?` or write a string literal.
+Paths allow 4,096 bytes and up to 1,000 steps.
+
+Use a constant, parameter or a BINARY text or untyped column. Use the result in a
+filter or group key, as in `GROUP BY json_type(doc, '$.artist')`.
+The reader accepts at most 16 MiB per document and 1,000 nested arrays or objects.
+A zero byte ends the input text. JSON5 syntax, BLOB inputs and JSONB are unsupported.
+
 ### JSON aggregates on main
 
 ```sql

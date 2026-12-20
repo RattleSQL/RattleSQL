@@ -144,13 +144,15 @@ fn body<'a>(t: &mut Tokens<'a>) -> Check<(&'a str, usize)> {
     }
 }
 
-fn outputs(t: &mut Tokens<'_>) -> Check<Outputs> {
+fn outputs(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) -> Prepared<Outputs> {
     t.expect("select")?;
     let distinct = t.eat("distinct");
     let mut items = Vec::new();
     loop {
-        if items.len() == 64 { return Err("at most 64 outer columns"); }
-        items.push(sql::projection(t)?);
+        if items.len() == 64 { return Err(PrepareError::Sql("at most 64 outer columns")); }
+        if let Some((item, calc)) = sql::key_call(t, params, next)? {
+            items.push((item, Some(calc)));
+        } else { items.push(sql::projection(t)?); }
         if !t.eat(",") { break; }
     }
     t.expect("from")?;
@@ -315,7 +317,7 @@ pub fn joined(schema: &[Row], query: &str, params: &[Cell<'_>]) -> Prepared<Opti
             if !t.eat(",") { break; }
         }
     }
-    let (items, distinct) = outputs(&mut t)?;
+    let (items, distinct) = outputs(&mut t, params, &mut next)?;
     let (input, left) = side(&mut t, schema, params, &mut next, &mut definitions)?;
     let mode = sql::join_keyword(&mut t)?.ok_or("expected a join")?;
     let (other, right) = side(&mut t, schema, params, &mut next, &mut definitions)?;
@@ -460,11 +462,12 @@ pub fn prepare(schema: &[Row], query: &str, params: &[Cell<'_>]) -> Prepared<(Pl
             let mut inner = Tokens { rest: sql };
             let depends = match from(sql).name() { Ok(s) => s.eq_ignore_ascii_case(&first), Err(_) => false };
             if depends {
-                let items = outputs(&mut inner)?;
+                let mut at = 0;
+                let items = outputs(&mut inner, slice, &mut at)?;
                 let alias = inner.name()?;
                 if !alias.eq_ignore_ascii_case(&first) { return Err(PrepareError::Sql("expected first CTE")); }
                 let source = named(&mut inner, alias)?;
-                chain.add(inner, items, source, slice, 0, true)?;
+                chain.add(inner, items, source, slice, at, true)?;
                 second = Some((name, None));
             } else {
                 // Validate and bind an independent CTE even if unused.
@@ -472,7 +475,7 @@ pub fn prepare(schema: &[Row], query: &str, params: &[Cell<'_>]) -> Prepared<(Pl
                 second = Some((name, Some(base(schema, sql, slice)?)));
             }
         }
-        let items = outputs(&mut t)?;
+        let items = outputs(&mut t, params, &mut next)?;
         let name = t.name()?;
         if !name.eq_ignore_ascii_case(&first) {
             let (other, result) = second.ok_or("expected CTE source")?;
@@ -486,22 +489,24 @@ pub fn prepare(schema: &[Row], query: &str, params: &[Cell<'_>]) -> Prepared<(Pl
         if !query.contains('(') || !from(query).eat("(") {
             return Ok((sql::parse(schema, query, params, None)?, Vec::new()));
         }
-        let items = outputs(&mut t)?;
+        let mut next = 0;
+        let items = outputs(&mut t, params, &mut next)?;
         let (sql, count) = body(&mut t)?;
-        let prefix = params.get(..count).ok_or(PrepareError::Bind("missing parameter"))?;
+        let prefix = params.get(next..next+count).ok_or(PrepareError::Bind("missing parameter"))?;
         let chain = if from(sql).eat("(") {
             let mut inner = Tokens { rest: sql };
-            let projection = outputs(&mut inner)?;
+            let mut at = 0;
+            let projection = outputs(&mut inner, prefix, &mut at)?;
             let (input, n) = body(&mut inner)?;
             let source = sql::alias(&mut inner, true)?;
-            let slice = prefix.get(..n).ok_or(PrepareError::Bind("missing parameter"))?;
+            let slice = prefix.get(at..at+n).ok_or(PrepareError::Bind("missing parameter"))?;
             let mut chain = Chain { result: base(schema, input, slice)?, layers: Vec::new() };
-            chain.add(inner, projection, source, prefix, n, true)?;
+            chain.add(inner, projection, source, prefix, at+n, true)?;
             chain
         } else {
             Chain { result: base(schema, sql, prefix)?, layers: Vec::new() }
         };
-        (chain, items, sql::alias(&mut t, true)?, count)
+        (chain, items, sql::alias(&mut t, true)?, next+count)
     };
     chain.add(t, items, source, params, next, false)?;
     Ok((chain.result.plan, chain.layers))

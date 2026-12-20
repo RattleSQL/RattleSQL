@@ -1,0 +1,245 @@
+// Strict JSON text. Keep only the frames on the current path and
+// validate the entire document, even after finding the requested node.
+use crate::{Cell, Check, Tokens, Value};
+use crate::sql::{Prepared, PrepareError};
+
+const DEPTH: usize = 1000;
+const INVALID: &str = "expected strict JSON text";
+const BAD_PATH: &str = "expected $, .name or [index] in JSON path";
+
+#[derive(PartialEq)]
+pub enum Op { Valid, Type, Length }
+
+#[derive(PartialEq)]
+enum Part { Name(String), Index(usize) }
+
+#[derive(PartialEq)]
+pub struct Call {
+    op: Op,
+    path: Option<Vec<Part>>,
+}
+
+pub fn start(t: &mut Tokens<'_>) -> Option<Op> {
+    let mut probe = Tokens { rest: t.rest };
+    let op = if probe.eat("json_valid") { Op::Valid }
+        else if probe.eat("json_type") { Op::Type }
+        else if probe.eat("json_array_length") { Op::Length }
+        else { return None; };
+    if !probe.eat("(") { return None; }
+    t.rest = probe.rest;
+    Some(op)
+}
+
+fn path(s: &str) -> Check<Vec<Part>> {
+    if !s.starts_with('$') || s.len() > 4096 { return Err(BAD_PATH); }
+    let b = s.as_bytes();
+    let mut i = 1;
+    let mut out = Vec::new();
+    while i < b.len() {
+        if out.len() >= DEPTH { return Err("JSON path too deep"); }
+        let start = i + 1;
+        match b[i] {
+            b'.' => {
+                i = start;
+                while i < b.len() && (b[i].is_ascii_alphanumeric() || b[i] == b'_') { i += 1; }
+                if i == start { return Err(BAD_PATH); }
+                out.push(Part::Name(s[start..i].to_string()));
+            }
+            b'[' => {
+                i = start;
+                while i < b.len() && b[i].is_ascii_digit() { i += 1; }
+                if i == b.len() || b[i] != b']' { return Err(BAD_PATH); }
+                let n = s[start..i].parse::<u32>().map_err(|_| BAD_PATH)?;
+                if n > i32::MAX as u32 { return Err(BAD_PATH); }
+                out.push(Part::Index(n as usize));
+                i += 1;
+            }
+            _ => return Err(BAD_PATH),
+        }
+    }
+    Ok(out)
+}
+
+// Compile the path once per statement. SQL NULL as a path is distinct
+// from an omitted path (the root).
+pub fn finish(t: &mut Tokens<'_>, op: Op, params: &[Cell<'_>], next: &mut usize) -> Prepared<Call> {
+    let parts = if op != Op::Valid && t.eat(",") {
+        if t.eat("null") { None }
+        else if t.rest.trim_start().starts_with('\'') { Some(path(&t.literal()?)?) }
+        else if t.rest.trim_start().starts_with('?') {
+            match crate::sql::operand(t, params, next)? {
+                Value::Text(s) => Some(path(&s).map_err(PrepareError::Bind)?),
+                Value::Null => None,
+                _ => return Err(PrepareError::Bind("expected a text JSON path")),
+            }
+        } else { return Err(PrepareError::Sql(BAD_PATH)); }
+    } else { Some(Vec::new()) };
+    t.expect(")")?;
+    Ok(Call { op, path: parts })
+}
+
+impl Call {
+    pub fn text(&self) -> bool { self.op == Op::Type }
+
+    pub fn run(&self, cell: &Cell<'_>) -> Check<Cell<'static>> {
+        // SQLite validates the input even when the path is SQL NULL.
+        let parts = match &self.path { Some(p) => p.as_slice(), None => &[] };
+        let parsed = match cell {
+            Cell::Null => return Ok(Cell::Null),
+            Cell::Blob(_) => return Err("JSON BLOB inputs are unsupported"),
+            Cell::Integer(_) => Ok(if parts.is_empty() { Some(("integer", 0)) } else { None }),
+            Cell::Real(x) => {
+                if !x.is_finite() { return Err("expected a finite JSON number"); }
+                Ok(if parts.is_empty() { Some(("real", 0)) } else { None })
+            }
+            Cell::Text(s) => {
+                if s.len() > crate::sort::BYTES { return Err("JSON input exceeds 16 MiB"); }
+                // SQLite stops reading a text document at the first zero byte.
+                let input = s.split('\0').next().unwrap_or("");
+                Reader { b: input.as_bytes(), i: 0 }.scan(parts)
+            }
+        };
+        if self.op == Op::Valid { return Ok(Cell::Integer(parsed.is_ok() as i64)); }
+        let Some((kind, count)) = parsed? else { return Ok(Cell::Null); };
+        if self.path.is_none() { return Ok(Cell::Null); }
+        Ok(if self.text() { Cell::Text(kind) } else { Cell::Integer(count) })
+    }
+}
+
+struct Frame {
+    object: bool,
+    count: usize,
+    selected: bool,
+    found: bool,
+}
+
+struct Reader<'a> {
+    b: &'a [u8],
+    i: usize,
+}
+
+impl Reader<'_> {
+    fn peek(&self) -> u8 { self.b.get(self.i).copied().unwrap_or(0) }
+
+    fn space(&mut self) {
+        while matches!(self.peek(), b' ' | b'\t' | b'\n' | b'\r') { self.i += 1; }
+    }
+
+    fn eat(&mut self, c: u8) -> bool {
+        if self.peek() != c { return false; }
+        self.i += 1;
+        true
+    }
+
+    fn digits(&mut self) -> Check<()> {
+        let start = self.i;
+        while self.peek().is_ascii_digit() { self.i += 1; }
+        if self.i == start { return Err(INVALID); }
+        Ok(())
+    }
+
+    fn number(&mut self) -> Check<&'static str> {
+        self.eat(b'-');
+        if !self.eat(b'0') { self.digits()?; }
+        let mut kind = "integer";
+        if self.eat(b'.') { self.digits()?; kind = "real"; }
+        if self.eat(b'e') || self.eat(b'E') {
+            if !self.eat(b'-') { self.eat(b'+'); }
+            self.digits()?;
+            kind = "real";
+        }
+        Ok(kind)
+    }
+
+    // An unquoted path name uses ASCII letters, digits and underscores.
+    // Compare Unicode escapes to that alphabet without allocating a key.
+    fn string(&mut self, name: Option<&[u8]>) -> Check<bool> {
+        if !self.eat(b'"') { return Err(INVALID); }
+        let mut matches = name.is_some();
+        let wanted = name.unwrap_or(&[]);
+        let mut n = 0;
+        while !self.eat(b'"') {
+            let mut c = self.peek();
+            if c < 32 { return Err(INVALID); }
+            self.i += 1;
+            if c == b'\\' {
+                c = self.peek();
+                self.i += 1;
+                if c == b'u' {
+                    let mut code = 0;
+                    for _ in 0..4 {
+                        let digit = (self.peek() as char).to_digit(16).ok_or(INVALID)?;
+                        code = code * 16 + digit;
+                        self.i += 1;
+                    }
+                    if code > 127 { matches = false; }
+                    c = code as u8;
+                } else if b"\"\\/bfnrt".contains(&c) {
+                    matches = false;
+                } else { return Err(INVALID); }
+            }
+            if wanted.get(n) != Some(&c) { matches = false; }
+            n += 1;
+        }
+        Ok(matches && n == wanted.len())
+    }
+
+    fn value(&mut self) -> Check<&'static str> {
+        self.space();
+        if self.eat(b'[') { return Ok("array"); }
+        if self.eat(b'{') { return Ok("object"); }
+        if self.peek() == b'"' { self.string(None)?; return Ok("text"); }
+        for literal in ["true", "false", "null"] {
+            if self.b[self.i..].starts_with(literal.as_bytes()) {
+                self.i += literal.len();
+                return Ok(literal);
+            }
+        }
+        self.number()
+    }
+
+    fn scan(&mut self, parts: &[Part]) -> Check<Option<(&'static str, i64)>> {
+        let mut stack = Vec::new();
+        let mut selected = true;
+        let mut result = None;
+        loop {
+            let kind = self.value()?;
+            if selected && stack.len() == parts.len() { result = Some((kind, 0)); }
+            if kind == "object" || kind == "array" {
+                if stack.len() == DEPTH { return Err(INVALID); }
+                stack.push(Frame { object: kind == "object", count: 0, selected, found: false });
+            }
+            loop {
+                self.space();
+                let depth = stack.len();
+                let Some(frame) = stack.last_mut() else {
+                    if self.i != self.b.len() { return Err(INVALID); }
+                    return Ok(result);
+                };
+                if self.eat(if frame.object { b'}' } else { b']' }) {
+                    if !frame.object && frame.selected && depth == parts.len()+1 {
+                        result = Some(("array", frame.count as i64));
+                    }
+                    stack.pop();
+                    continue;
+                }
+                if frame.count > 0 {
+                    if !self.eat(b',') { return Err(INVALID); }
+                    self.space();
+                }
+                // Only the first occurrence of a duplicate label is visible.
+                let part = if frame.selected && !frame.found { parts.get(depth-1) } else { None };
+                selected = if frame.object {
+                    let name = match part { Some(Part::Name(s)) => Some(s.as_bytes()), _ => None };
+                    let hit = self.string(name)?;
+                    self.space();
+                    if !self.eat(b':') { return Err(INVALID); }
+                    hit
+                } else { matches!(part, Some(Part::Index(i)) if *i == frame.count) };
+                if selected { frame.found = true; }
+                frame.count += 1;
+                break;
+            }
+        }
+    }
+}

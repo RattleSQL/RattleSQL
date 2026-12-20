@@ -15,8 +15,9 @@ The CLI, C library, Python and Node remain read-only. Keep the M8 ABI under test
 The pathless [writer](writer/README.md) and [SQL recovery demo](docs/transactions.md#one-query-two-answers)
 share a parser. Only disposable tests can persist a transaction.
 
-**Next action.** Start the JSON suite with strict text, root types and array lengths.
-Limit nesting and bytes. Check malformed input, missing paths, SQL NULL and JSON null independently.
+**Next action.** Extend `src/json.rt` to read one scalar with json_extract(document, path).
+Check the exact SQL type, missing keys, escaped text, signed limits and duplicate names. Bound decoded bytes.
+Reject arrays and objects until their compact rendering matches SQLite. Test nested lookups in the drivers.
 Run `make verify bindings-test catalogue dialect dialect-extra`.
 
 Run `make test matrix dialect` for reads. [The 358 reads](docs/dialect.md) compare one closed
@@ -45,7 +46,7 @@ The C API accepts paths and complete byte images. Column names arrive before sca
   shared library, then the current packages in fresh processes. Set `RATTLESQL_PREVIOUS` to reuse old builds.
   New drivers reject the old engine on import. Node must resolve native symbols before the first query.
 - `make bindings-corpus bindings-node-corpus` compares [91 queries](docs/corpus.md) with SQLite.
-  [376 binding cases](bindings/fixture.py) also compare integer, text, BLOB and NULL parameters on both sources.
+  [388 binding cases](bindings/fixture.py) also compare integer, text, BLOB and NULL parameters on both sources.
   [BINARY equality](docs/indexes.md#text-and-blob-parameters) can use a covering index.
   `make bindings-indexes` compares the Linux read traces with scans. No non-binary text comparisons.
   [Parameter slices](bindings/README.md#what-was-checked) have checked bounds and contents.
@@ -180,13 +181,14 @@ languages and the acceptance details are working proposals.
   - [Sorted rowid probes](docs/measurements.md#a-million-rows) cut a 64-request batch from 96 visits to four.
     Track 1, its album and artist need three decoded records. Run `make scale catalogue`.
     [Three songs](https://rattlesql.dev/coverage.html#credits) shows four plans with per-table counts.
-  - A [second sample](docs/dialect.md#second-sample) matches 58/568. 470 statements test JSON.
+  - A [second sample](docs/dialect.md#second-sample) matches 88/568. 470 statements test JSON.
     Use `make dialect-extra` with SQLite 3.46+ and JSON. Keep the first 358 queries fixed.
     [COALESCE and IFNULL](docs/dialect.md#missing-composer-credits) support one column per table call.
     [All nine GLOB reads](docs/dialect.md#title-search) match. Filters accept a pattern from another column.
   - [REAL bounds](docs/cli.md#tables-and-filters) cover price filters, HAVING and fractional rowid ranges.
-    Track new matches on both samples separately.
-    Plan windows and JSON as separate increments with explicit memory limits and malformed-input tests.
+  - [Strict JSON reads](docs/cli.md#reading-json) match 30/470. Use `tests/test_json.py` for depth and edit cases.
+    Track both samples separately. Follow scalar extraction with compact objects, then window queries.
+    For windows, start with row_number() over one partition key and an explicit, deterministic order.
 
 - [ ] M16. Transactions beyond the fixed fixture.
   - Design a second indexed schema and multi-page index updates. Require byte-level recovery tests

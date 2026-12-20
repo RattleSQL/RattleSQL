@@ -37,6 +37,9 @@ def parameter_cases(path):
             CREATE INDEX words ON sample(s COLLATE BINARY);
             CREATE INDEX blobs ON sample(b);
             CREATE TABLE names(id INTEGER PRIMARY KEY, label TEXT);
+            CREATE TABLE documents(id INTEGER PRIMARY KEY, doc TEXT);
+            INSERT INTO documents VALUES(1, NULL), (2, 'null'), (3, '{"a":[0,"雪",null]}'),
+                (4, '{"a":[]}'), (5, '{"a":false}'), (6, '[0,1,2]'), (7, '{}');
             CREATE TABLE prices(id INTEGER PRIMARY KEY, k INTEGER, amount NUMERIC(10,2), r REAL);
             INSERT INTO prices VALUES(1,1,2.50,1e16),(2,1,2,1),(3,1,2.50,-1e16),(4,2,NULL,NULL),
                                      (5,3,7,3),(6,3,1,3),(7,4,'free',1e999);
@@ -67,6 +70,21 @@ def parameter_cases(path):
              "WHERE a.id>=? ORDER BY a.id", ["*", 0]),
             ("SELECT count(*) FROM names a JOIN names b ON a.id=b.id WHERE like(b.label,a.label)=?", [1]),
             ("SELECT id FROM names WHERE NOT (label GLOB label OR id=?) ORDER BY id", [0]),
+            ("SELECT json_type(?,?),json_array_length(?,?)", ['{"a":[true]}', "$.a[0]", "[]", "$"]),
+            ("SELECT json_valid(?),json_valid(?),json_valid(?),json_valid(?)", ["{x:1}", '["雪"]', None, 42]),
+            ("SELECT json_type(?),json_type(?),json_type(?,?)", [None, "null", "{}", "$.x"]),
+            ("SELECT id,json_type(doc,?),json_array_length(doc,?) FROM documents ORDER BY id", ["$.a", "$.a"]),
+            ("SELECT count(*) FROM documents WHERE json_type(doc,?)=?", ["$.a", "array"]),
+            ("SELECT id FROM documents WHERE json_array_length(doc,?)>? ORDER BY id", ["$.a", 0]),
+            ("SELECT json_type(doc,?) AS kind,count(*) FROM documents GROUP BY kind ORDER BY kind", ["$.a"]),
+            ("SELECT json_type(d,?) AS kind FROM (SELECT doc AS d FROM documents WHERE id=?)", ["$.a[1]", 3]),
+            ("SELECT json_type(doc,?) FROM (SELECT doc FROM (SELECT doc FROM documents WHERE id>=?) "
+             "ORDER BY doc LIMIT ?) LIMIT ?", ["$.a", 3, 3, 2]),
+            ("WITH q AS (SELECT doc FROM documents WHERE id=?), r AS (SELECT json_type(doc,?) AS k FROM q) "
+             "SELECT k FROM r WHERE k=?", [3, "$.a", "array"]),
+            ("SELECT json_array_length(j),json_type(j,?) FROM "
+             "(SELECT json_group_array(label) AS j FROM names WHERE id<?)", ["$[0]", 1]),
+            ("SELECT glob(?,s) FROM (SELECT label AS s FROM names WHERE id=?)", ["S*", 8]),
             ("SELECT id,glob(?,label),like(?,label) AS folded FROM names WHERE id>=? ORDER BY id", ["S*", "s%", 0]),
             ("SELECT glob(?,?),like(?,?),glob(?,?)", ["a?", "a\0b", "é%", "Éclair", None, "anything"]),
             ("SELECT label GLOB ?,label NOT LIKE ? FROM names ORDER BY id", ["[A-Z]*", "_%"]),
@@ -503,6 +521,13 @@ DATA_ERRORS = [
 
 
 REJECTED = [
+    ("SELECT json_valid(?)", [b"[]"]),
+    ("SELECT json_type(?,?)", ["[]", "$[-1]"]),
+    ("SELECT json_array_length(?,?)", ["[]", 0]),
+    ("SELECT json_type(?,?)", ['{"a":1,"b":}', "$.a"]),
+    ("SELECT json_type(doc,?) FROM documents WHERE id>?", ["$.a"]),
+    ("SELECT json_type(doc,?) FROM (SELECT doc FROM documents WHERE id=?)", [3, "$.a"]),
+    ("SELECT json_type(doc,?),count(*) FROM documents GROUP BY json_type(doc,?)", ["$.a", "$.b"]),
     ("SELECT id FROM names WHERE label LIKE concat(label,?)", [b"%"]),
     ("SELECT id FROM names WHERE label GLOB concat(?,label)", [1]),
     ("SELECT id FROM names WHERE glob(concat(?,label),label)", ["雪"*16667]),

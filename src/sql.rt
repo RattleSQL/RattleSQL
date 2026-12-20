@@ -537,6 +537,39 @@ fn pattern_call(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) -> Pr
     Ok(Some(Key::Pattern { pattern, glob, negated: false }))
 }
 
+// Parse bound projection arguments in their written order, before FROM.
+// A derived input may itself consume parameters after this call.
+pub fn key_call(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) -> Prepared<Option<(Item, Calculation)>> {
+    let start = t.rest.trim_start();
+    let json = crate::json::start(t);
+    let pattern = if json.is_none() { pattern_call(t, params, next)? } else { None };
+    if json.is_none() && pattern.is_none() { return Ok(None); }
+    if t.eat("null") { return Err(PrepareError::Sql("expected an input column")); }
+    let field = reference(t, false)?;
+    if field.column.is_none() { return Err(PrepareError::Sql("expected an input column")); }
+    let op = if let Some(op) = json {
+        Key::Json(crate::json::finish(t, op, params, next)?)
+    } else {
+        t.expect(")")?;
+        pattern.ok_or("missing pattern")?
+    };
+    let expression = start[..start.len()-t.rest.len()].to_string();
+    let label = alias(t, false)?;
+    let item = Item { kind: Kind::Key, field, expression, label, secondary: None, order: Vec::new() };
+    Ok(Some((item, Calculation::Key(op))))
+}
+
+fn json_column(t: &mut Tokens<'_>, table: &Table, visible: &Scope, params: &[Cell<'_>],
+               next: &mut usize) -> Prepared<Option<(usize, crate::json::Call)>> {
+    let Some(op) = crate::json::start(t) else { return Ok(None); };
+    if scalar::starts(t, visible.booleans && unshadowed(table)) {
+        return Err(PrepareError::Sql("expected a JSON input column"));
+    }
+    let key = key_slot(t, table, visible, KeyUse::Input)?;
+    if !domain(table, key).bytes { return Err(PrepareError::Sql("expected a BINARY byte column")); }
+    Ok(Some((key, crate::json::finish(t, op, params, next)?)))
+}
+
 fn pattern_column(t: &mut Tokens<'_>, table: &Table, visible: &Scope, params: &[Cell<'_>],
                   next: &mut usize) -> Prepared<Option<(usize, Key)>> {
     let Some(op) = pattern_call(t, params, next)? else { return Ok(None); };
@@ -635,6 +668,14 @@ fn stored_pattern(t: &mut Tokens<'_>, table: &Table, visible: &Scope, params: &[
 fn predicate(t: &mut Tokens<'_>, table: &Table, visible: &Scope, params: &[Cell<'_>],
              next: &mut usize) -> Prepared<Step> {
     let booleans = visible.booleans && unshadowed(table);
+    if let Some((key, call)) = json_column(t, table, visible, params, next)? {
+        let test = if call.text() {
+            let mut result = Domain::expression(true);
+            result.numeric = false;
+            condition(t, &result, params, next, booleans)?
+        } else { numeric_test(t, params, next, booleans)? };
+        return Ok(Step::Computed(Some(table.cols[key].stored), Key::Json(call), test));
+    }
     if let Some(step) = stored_pattern(t, table, visible, params, next, booleans, None)? { return Ok(step); }
     if let Some((key, op)) = pattern_column(t, table, visible, params, next)? {
         let slot = table.cols[key].stored;
@@ -869,7 +910,7 @@ fn term(t: &mut Tokens<'_>, table: &Table, visible: &Scope, params: &[Cell<'_>],
         t.expect(")")?;
     } else if scalar::starts(t, booleans) {
         // Preserve the constant evaluator's wider arithmetic and lazy
-        // conversions. Retry CASE and pattern calls with a column operand.
+        // conversions. Retry CASE and function calls with a column operand.
         let mut probe = Tokens { rest: t.rest };
         let mut at = *next;
         match scalar::expression(&mut probe, params, &mut at, booleans) {
@@ -882,7 +923,7 @@ fn term(t: &mut Tokens<'_>, table: &Table, visible: &Scope, params: &[Cell<'_>],
                 let mut start = Tokens { rest: t.rest };
                 if start.eat("case") {
                     case_filter(t, table, visible, params, next, program, depth)?;
-                } else if start.eat("glob") || start.eat("like") {
+                } else if start.eat("glob") || start.eat("like") || crate::json::start(&mut start).is_some() {
                     program.push(predicate(t, table, visible, params, next)?);
                 } else { return Err(error); }
             }
@@ -1312,6 +1353,9 @@ fn comparison_key(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) -> 
 
 fn computed_column(t: &mut Tokens<'_>, table: &Table, visible: &Scope, params: &[Cell<'_>],
                    next: &mut usize, computed: &mut Vec<(usize, Key)>) -> Prepared<Option<usize>> {
+    if let Some((key, call)) = json_column(t, table, visible, params, next)? {
+        return Ok(Some(computed_slot(table, key, Key::Json(call), computed)?));
+    }
     if let Some((key, op)) = pattern_column(t, table, visible, params, next)? {
         return Ok(Some(computed_slot(table, key, op, computed)?));
     }
@@ -1814,13 +1858,8 @@ pub fn parse(schema: &[Row], query: &str, params: &[Cell<'_>], derived: Option<&
     let mut projected = Vec::new();
     loop {
         let start = t.rest.trim_start();
-        if let Some(op) = pattern_call(&mut t, params, &mut next)? {
-            let field = reference(&mut t, false)?;
-            t.expect(")")?;
-            let expression = start[..start.len()-t.rest.len()].to_string();
-            let label = alias(&mut t, false)?;
-            let item = Item { kind: Kind::Key, field, expression, label, secondary: None, order: Vec::new() };
-            projected.push((item, None, Some(Calculation::Key(op)), None));
+        if let Some((item, op)) = key_call(&mut t, params, &mut next)? {
+            projected.push((item, None, Some(op), None));
             if !t.eat(",") { break; }
             continue;
         }
@@ -2043,7 +2082,7 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
                 if matches!(calc, Calculation::Arithmetic(_)) && slot < cols.len() && !cols[slot].filterable && !cols[slot].real {
                     return Err(PrepareError::Sql("expected a numeric column"));
                 }
-                if matches!(calc, Calculation::Key(Key::Equality(..) | Key::Pattern { .. })) && !domain(&table, slot).bytes {
+                if matches!(calc, Calculation::Key(Key::Equality(..) | Key::Pattern { .. } | Key::Json(_))) && !domain(&table, slot).bytes {
                     return Err(PrepareError::Sql("expected a BINARY byte column"));
                 }
                 calculations.push((slots.len()-1, calc));

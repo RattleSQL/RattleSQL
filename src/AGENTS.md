@@ -54,7 +54,12 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   Select both physical slots for stored patterns, including the right side of an outer join.
   Preserve NULL in a direct match. CONCAT skips it. Charge the entire pattern before allocation.
   Verify both argument orders, including NULL and an unclosed set, with `tests/test_functions.py`.
-  Parse skipped CASE and COALESCE branches for syntax and parameter positions. Skip their computations.
+- [JSON reads](json.rt) walk strict text with an explicit stack. Keep syntax failures separate from
+  unsupported inputs and resource limits. Only json_valid turns malformed text into 0. Validate the entire
+  document even after a match or a NULL path. Keep the first duplicate key even when its child is absent.
+  Compare the function and every compiled path step before sharing a group key. For outer calls, bind paths
+  before FROM subqueries and after CTE definitions. Test both orders and [the edit matrix](../tests/test_json.py).
+- Parse skipped CASE and COALESCE branches for syntax and parameter positions. Skip their computations.
   Distinguish a selected NULL from an unmatched CASE. Test the fallback and no-fallback paths through bindings.
   Preserve the signed minimum through parentheses. Reject unsupported comments before tokenizing minus.
   Only the end of a read statement accepts trailing line comments. Never skip to SQL on a later line.
