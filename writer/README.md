@@ -49,6 +49,29 @@ with a 9,500-byte value and 50 generated scripts of 100 operations each.
 SQLite checks integrity and inserts an extra row. Both readers then read
 the edited file.
 
+## Create a unique index
+
+The same `--sql` command also accepts this fixed schema. Try the script
+in the example above with `SELECT * FROM items ORDER BY rank`.
+
+```sql
+CREATE TABLE items(id INTEGER PRIMARY KEY,
+    rank INTEGER NOT NULL CHECK(rank >= 0), value TEXT NOT NULL);
+INSERT INTO items VALUES (1, 20, 'Titan'), (2, 20, 'Europa');
+UPDATE items SET rank = 10 WHERE id = 2;
+CREATE UNIQUE INDEX by_rank ON items(rank);
+```
+
+Move the UPDATE below CREATE INDEX and the script fails. SQLite checks
+for duplicates when the index is built. From then on, each new rank
+must be free. Updating or deleting a row frees its old rank.
+
+Use the names and types shown here. INSERT takes all three fields.
+UPDATE can change the rank, the value or both. UPDATE and DELETE select
+one id. The index is required and must fit on one 4 KiB page.
+The [tests](test_script.py) compare the file with the equivalent
+`--indexed` image and check lookups through the index in both readers.
+
 ## Ordered pairs
 
 With no mode flag, the writer takes ordered pairs of signed rowids and

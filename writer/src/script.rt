@@ -1,8 +1,8 @@
 // Parse one schema and its literal rows in memory. There is no filename,
 // catalog of existing tables, or statement that can modify another file.
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use engine::Tokens;
-use images::Check;
+use images::{Check, Item};
 
 // Keep the unquoted grammar small. A keyword can still be an identifier
 // when delimited. Quoted names are decoded and re-quoted by the encoder.
@@ -53,6 +53,144 @@ fn where_key(t: &mut Tokens<'_>, key: &str) -> Check<i64> {
     rowid(t)
 }
 
+// The index is optional while executing CREATE TABLE ... CREATE INDEX.
+// A duplicate can be repaired before index creation, never after it.
+struct Ranked {
+    rows: BTreeMap<i64, Item>,
+    ranks: Option<BTreeSet<i64>>,
+}
+
+impl Ranked {
+    fn enable(&mut self) -> Check<()> {
+        if self.ranks.is_some() { return Err("index already exists"); }
+        let mut ranks = BTreeSet::new();
+        for (_, row) in &self.rows {
+            if !ranks.insert(row.rank) { return Err("UNIQUE failed: items.rank"); }
+        }
+        self.ranks = Some(ranks);
+        Ok(())
+    }
+
+    fn insert(&mut self, row: Item) -> Check<()> {
+        if row.rank < 0 { return Err("CHECK failed: rank >= 0"); }
+        if self.rows.contains_key(&row.id) { return Err("UNIQUE failed: items.id"); }
+        if let Some(ranks) = &mut self.ranks {
+            if !ranks.insert(row.rank) { return Err("UNIQUE failed: items.rank"); }
+        }
+        self.rows.insert(row.id, row);
+        Ok(())
+    }
+
+    fn remove(&mut self, id: i64) -> Option<Item> {
+        let row = self.rows.remove(&id)?;
+        if let Some(ranks) = &mut self.ranks { ranks.remove(&row.rank); }
+        Some(row)
+    }
+
+    fn edit(&mut self, t: &mut Tokens<'_>) -> Check<()> {
+        if t.eat("delete") {
+            t.expect("from")?;
+            target(t, "items")?;
+            self.remove(where_key(t, "id")?);
+            return Ok(());
+        }
+        if t.eat("update") {
+            target(t, "items")?;
+            t.expect("set")?;
+            let mut rank = None;
+            let mut value = None;
+            loop {
+                let name = identifier(t)?;
+                t.expect("=")?;
+                if name.eq_ignore_ascii_case("rank") && rank.is_none() {
+                    rank = Some(rowid(t)?);
+                } else if name.eq_ignore_ascii_case("value") && value.is_none() {
+                    value = Some(t.literal()?);
+                } else { return Err("expected rank or value once each"); }
+                if !t.eat(",") { break; }
+            }
+            if let Some(mut row) = self.remove(where_key(t, "id")?) {
+                if let Some(n) = rank { row.rank = n; }
+                if let Some(v) = value { row.value = v; }
+                // A conflict discards the entire in-memory script.
+                self.insert(row)?;
+            }
+            return Ok(());
+        }
+        t.expect("insert")?;
+        t.expect("into")?;
+        target(t, "items")?;
+        if t.eat("(") {
+            column(t, "id")?;
+            t.expect(",")?;
+            column(t, "rank")?;
+            t.expect(",")?;
+            column(t, "value")?;
+            t.expect(")")?;
+        }
+        t.expect("values")?;
+        loop {
+            t.expect("(")?;
+            let id = rowid(t)?;
+            t.expect(",")?;
+            let rank = rowid(t)?;
+            t.expect(",")?;
+            let value = t.literal()?;
+            t.expect(")")?;
+            self.insert(Item { id, rank, value })?;
+            if !t.eat(",") { break; }
+        }
+        Ok(())
+    }
+
+    fn finish(self) -> Check<Vec<Item>> {
+        if self.ranks.is_none() { return Err("expected CREATE UNIQUE INDEX by_rank"); }
+        Ok(self.rows.into_values().collect())
+    }
+}
+
+fn column(t: &mut Tokens<'_>, expected: &str) -> Check<()> {
+    if !identifier(t)?.eq_ignore_ascii_case(expected) { return Err("unexpected column"); }
+    Ok(())
+}
+
+// Only accept the schema that indexed_image actually writes.
+fn ranked(t: &mut Tokens<'_>) -> Check<Vec<u8>> {
+    t.expect("not")?;
+    t.expect("null")?;
+    t.expect("check")?;
+    t.expect("(")?;
+    column(t, "rank")?;
+    t.expect(">=")?;
+    t.expect("0")?;
+    t.expect(")")?;
+    t.expect(",")?;
+    if identifier(t)? != "value" { return Err("expected value column"); }
+    t.expect("text")?;
+    t.expect("not")?;
+    t.expect("null")?;
+    t.expect(")")?;
+
+    let mut items = Ranked { rows: BTreeMap::new(), ranks: None };
+    while t.eat(";") && !t.rest.trim().is_empty() {
+        if t.eat("create") {
+            t.expect("unique")?;
+            t.expect("index")?;
+            if identifier(t)? != "by_rank" { return Err("expected by_rank index"); }
+            t.expect("on")?;
+            target(t, "items")?;
+            t.expect("(")?;
+            column(t, "rank")?;
+            t.expect(")")?;
+            items.enable()?;
+        } else {
+            items.edit(t)?;
+        }
+    }
+    t.end()?;
+    images::indexed_image(&mut items.finish()?, 1)
+}
+
 pub fn create(sql: &str) -> Check<Vec<u8>> {
     let mut t = Tokens { rest: sql };
     t.expect("create")?;
@@ -65,6 +203,10 @@ pub fn create(sql: &str) -> Check<Vec<u8>> {
     t.expect("key")?;
     t.expect(",")?;
     let value = identifier(&mut t)?;
+    if t.eat("integer") {
+        if table != "items" || key != "id" || value != "rank" { return Err("expected items(id, rank, value)"); }
+        return ranked(&mut t);
+    }
     t.expect("text")?;
     t.expect(")")?;
 

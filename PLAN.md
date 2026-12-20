@@ -13,11 +13,10 @@ disposable files until locking, atomicity, durability and recovery have independ
 **M12 is active.** Keep SQL writes in the separate, pathless [image writer](writer/README.md).
 The CLI, C library, Python and Node remain read-only. Keep the experimental M8 ABI under test.
 
-**Next action.** Add a unique integer index to fresh scripts. Reuse `writer/src/indexed.rt` for the
-existing three-column items schema. Parse CREATE UNIQUE INDEX in `writer/src/script.rt`. Check conflicts at
-index creation and at each mutation, including a duplicate that a later DELETE would remove. Validate
-both index contents and forced lookups with SQLite in `writer/test_script.py`.
-Run `make writer-fast-test`, then `make proof` and `RATTLESQL_BIN=bazel-bin/rattlesql make writer-test`.
+**Next action.** Replay the indexed SQL mutations in a fresh disposable batch. Share the parser in
+`writer/src/script.rt` with `transactions/src/batch.rt`. Test growth, shrinkage and a rejected script
+in `transactions/test_batch.py`. Compare the recovered file bytes, index and rows with both readers.
+Run `make writer-fast-test crash-test`, then `make writer-test crash-verify crash-counterexample`.
 
 Run `make test matrix dialect` for reads. [The 358 reads](docs/dialect.md) compare one closed
 snapshot with SQLite. For new matches run `make dialect-record` and review the named changes.
@@ -130,7 +129,9 @@ languages and the acceptance details are working proposals.
   - [Fresh SQL scripts](writer/README.md#create-a-table-and-insert-rows) create a named table and insert
     explicit integer keys with nullable text. SQLite integrity, schema, edits and both readers must agree.
   - Keyed updates and deletes run in statement order. The two readers agree with SQLite on 50 generated
-    scripts of 100 operations each, before and after a SQLite edit. Add unique indexes and conflict handling.
+    scripts of 100 operations each, before and after a SQLite edit.
+  - The [unique index](writer/README.md#create-a-unique-index) checks conflicts when built and on each
+    subsequent change. The fixed items schema requires one index leaf and aborts on constraint errors.
   - Replay the same operations through [disposable transactions](docs/transactions.md). Kill at each
     persistence boundary and compare full logical state and index contents after independent recovery.
   - Keep the reader moving. Next SQL targets include general joins, string functions and ordered aggregates.

@@ -132,3 +132,97 @@ class Scripts(unittest.TestCase):
                 p = subprocess.run([WRITER, "--sql", script], capture_output=True, timeout=10)
                 self.assertEqual((p.returncode, p.stdout[:32]), (1, b""))
                 self.assertTrue(p.stderr.startswith(b"writer: "))
+
+
+ITEMS = """CREATE TABLE items(id INTEGER PRIMARY KEY,
+    rank INTEGER NOT NULL CHECK(rank >= 0), value TEXT NOT NULL);"""
+INDEX = "CREATE UNIQUE INDEX by_rank ON items(rank);"
+
+
+class RankedScripts(unittest.TestCase):
+    def compare(self, script):
+        from test_indexed import COVER, TABLE
+
+        with TemporaryDirectory() as temp, closing(sqlite3.connect(":memory:")) as oracle:
+            path = Path(temp) / "ranked.db"
+            oracle.executescript(script)
+            data = subprocess.check_output([WRITER, "--sql", script], timeout=10)
+            rows = oracle.execute(TABLE).fetchall()
+            args = [str(x) for row in rows for x in row]
+            self.assertEqual(data, subprocess.check_output([WRITER, "--indexed", *args], timeout=10))
+            path.write_bytes(data)
+            for edited in (False, True):
+                with closing(sqlite3.connect(path)) as db:
+                    if edited:
+                        for conn in (db, oracle):
+                            conn.executescript("INSERT INTO items VALUES (8001,8001,'Rhea');"
+                                               "UPDATE items SET rank=8002 WHERE id=8001")
+                    self.assertEqual(db.execute("PRAGMA integrity_check").fetchall(), [("ok",)])
+                    for query in ("PRAGMA table_info(items)", "PRAGMA index_list(items)", "PRAGMA index_xinfo(by_rank)"):
+                        self.assertEqual(db.execute(query).fetchall(), oracle.execute(query).fetchall())
+                    keys = oracle.execute(COVER).fetchall()
+                    probes = {8001, 8002, *(r for r, _ in keys[:2]), *(r for r, _ in keys[-2:])}
+                    cases = [TABLE, COVER] + [
+                        f"SELECT id,rank,value FROM items INDEXED BY by_rank WHERE rank={r}" for r in probes]
+                    for query in cases:
+                        self.assertEqual(db.execute(query).fetchall(), oracle.execute(query).fetchall())
+                for cmd in [[query] for query in cases] + [["--index", "by_rank"]]:
+                    expected = keys if len(cmd) == 2 else oracle.execute(cmd[0]).fetchall()
+                    raw = subprocess.check_output([READER, path, *cmd], timeout=10)
+                    self.assertEqual([tuple(json.loads(line)) for line in raw.splitlines()], expected)
+
+    def test_create_before_and_after_rows(self):
+        self.compare(ITEMS + INDEX)
+        self.compare(ITEMS + """
+            INSERT INTO items VALUES(-9223372036854775808,0,'min'),(7,0,'same'),(3,3,'free');
+            UPDATE items SET rank=9223372036854775807 WHERE id=7;
+            CREATE UNIQUE INDEX "by_rank" ON Items([RANK]);
+            UPDATE items SET rank=0, value='O''Brien' WHERE id=-9223372036854775808;
+            DELETE FROM items WHERE id=3;
+            INSERT INTO Items(ID,rank,"value") VALUES (9223372036854775807,3,'雪');
+            UPDATE items SET value='shift',rank=42 WHERE id=7;
+            UPDATE items SET rank=-1 WHERE id=4;
+            INSERT INTO items VALUES(3,9223372036854775807,'new');
+            UPDATE items SET value='' WHERE id=3;""")
+        rows = ",".join(f"({i},{350-i},'{'a'*42}')" for i in range(350))
+        self.compare(ITEMS + INDEX + f"INSERT INTO items VALUES {rows};"
+                     f"UPDATE items SET value='{'雪' * 3500}' WHERE id=349;")
+
+    def reject(self, script, reason=b"writer: "):
+        run = subprocess.run([WRITER, "--sql", script], capture_output=True, timeout=10)
+        self.assertEqual((run.returncode, run.stdout[:16]), (1, b""))
+        self.assertIn(reason, run.stderr)
+
+    def test_conflicts_are_not_hidden_by_later_deletes(self):
+        seed = "INSERT INTO items VALUES(1,20,'first'),(2,30,'second');"
+        duplicate = "INSERT INTO items VALUES(3,40,'third'),(4,20,'duplicate');"
+        for statements, reason in [
+            (duplicate + INDEX, b"UNIQUE failed: items.rank"),
+            (INDEX + duplicate, b"UNIQUE failed: items.rank"),
+            (INDEX + "UPDATE items SET rank=30 WHERE id=1;", b"UNIQUE failed: items.rank"),
+            ("INSERT INTO items VALUES(1,40,'same id');" + INDEX, b"UNIQUE failed: items.id"),
+            ("UPDATE items SET rank=-1 WHERE id=1;" + INDEX, b"CHECK failed"),
+        ]:
+            script = ITEMS + seed + statements + "DELETE FROM items WHERE id=1;"
+            with self.subTest(statements=statements), closing(sqlite3.connect(":memory:")) as db:
+                with self.assertRaises(sqlite3.IntegrityError):
+                    db.executescript(script)
+                self.reject(script, reason)
+
+    def test_unsupported_schema_and_edits(self):
+        for script in [
+            ITEMS, ITEMS + INDEX * 2, ITEMS.replace(">= 0", "> 0") + INDEX,
+            ITEMS.replace("rank INTEGER", "position INTEGER") + INDEX,
+            ITEMS.replace("value TEXT NOT NULL", "value TEXT") + INDEX,
+            ITEMS + INDEX.replace("UNIQUE ", ""), ITEMS + INDEX.replace("(rank)", "(id)"),
+            ITEMS + INDEX.replace("by_rank", "other"), ITEMS + INDEX.replace("items", "other"),
+            ITEMS + INDEX + "INSERT INTO items(rank,id,value) VALUES(1,2,'x')",
+            ITEMS + INDEX + "INSERT INTO items VALUES(NULL,1,'x')",
+            ITEMS + INDEX + "INSERT INTO items VALUES(0,1,NULL)",
+            ITEMS + INDEX + "UPDATE items SET rank=1,rank=2 WHERE id=1",
+            ITEMS + INDEX + "DELETE FROM items WHERE rank=1",
+        ]:
+            with self.subTest(script=script):
+                self.reject(script)
+        self.reject(ITEMS + INDEX + "INSERT INTO items VALUES " +
+                    ",".join(f"({i},{i},'x')" for i in range(600)), b"index leaf full")
