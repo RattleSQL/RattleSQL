@@ -1,18 +1,21 @@
 # ![RattleSQL](.github/rattlesql.png)
 
-RattleSQL reads SQLite files and runs a subset of `SELECT` without linking
-to SQLite. It's written in [Rattle](https://github.com/anthropics/rattle),
-a language for proving properties of programs.
+**Rebuilding SQLite in [Rattle](https://github.com/anthropics/rattle), Anthropic’s language for formal verification.**
 
-[Download v0.1.0 for Linux x86-64 with AVX2](https://github.com/RattleSQL/RattleSQL/releases/tag/v0.1.0)
-· [CLI reference](docs/cli.md) · [C and Python preview](bindings/README.md)
+Our goal is an embedded database that reads, writes and recovers SQLite files,
+with machine-checked storage guarantees and drivers for popular languages.
 
-**Experimental and read-only.** Use a trusted, closed [UTF-8 snapshot](docs/cli.md#make-a-snapshot)
-in rollback journal mode. RattleSQL doesn't lock files, read a WAL or recover a database.
+Today, RattleSQL is an experimental, read-only engine. It walks SQLite’s
+B-trees and runs a subset of `SELECT` without calling SQLite. Across 13 tables
+and 102,197 rows, it matched SQLite on all 91 [test queries](docs/corpus.md).
 
 ## Try it
 
-On [Linux with the build prerequisites](CONTRIBUTING.md#development-loop), run
+[Download](https://github.com/RattleSQL/RattleSQL/releases/tag/v0.1.0) v0.1.0 for Linux x86-64 with AVX2.
+Use a trusted, closed UTF-8 [snapshot](docs/cli.md#make-a-snapshot) in rollback journal mode.
+RattleSQL doesn’t lock files, read a WAL or recover a database.
+
+To build the demo on Linux, check the [prerequisites](CONTRIBUTING.md#development-loop) and run
 
 ```sh
 git clone https://github.com/RattleSQL/RattleSQL.git
@@ -28,8 +31,8 @@ $ rattlesql observatory.db 'SELECT * FROM moons WHERE id = 128'
 [128,"Titan","Saturn"]
 ```
 
-Use `--tables` to list tables and `--scan moons` to inspect the stored
-records. [See why Titan's id appears as null on disk](https://rattlesql.dev/#demo).
+[Try](https://rattlesql.dev/#demo) the raw scan in your browser. Why is Titan’s ID
+`null` in the stored record?
 
 ## A one-bit error
 
@@ -37,20 +40,19 @@ SQLite can use nine bytes to store a rowid. If a decoder drops the high
 bit of the ninth byte, it reads −1 as −129. A query for a missing key
 can then return a real row.
 
-[Try the broken decoder](https://rattlesql.dev/#proof) or run `make counterexample`.
-Rattle checks the [decoder's value, cursor and truncation behavior](docs/varint.md)
-for every input and starting offset. We check SQL behavior separately
-by [comparing results with SQLite](docs/corpus.md).
+[Try](https://rattlesql.dev/#proof) the broken decoder or run `make counterexample`.
+Rattle checks the decoder’s [proof](docs/varint.md) for every input and
+starting offset. It covers the decoded value, cursor and truncated inputs.
 
 ## Page reads
 
 On an 8,192-row table, a full scan read all 224 pages. A lookup by rowid
-read three, including the schema. [Reproduce the trace](docs/measurements.md).
+read three, including the schema. Run [`make trace`](docs/measurements.md) to see which pages.
 
 ![The scan reads all 224 pages. The lookup reads only pages 1, 2 and 116.](.github/page-map.svg)
 
 The development branch also supports [covering indexes](docs/indexes.md),
-`WITHOUT ROWID` scans and [skipping large BLOBs](https://rattlesql.dev/#reads).
-The [roadmap](PLAN.md) includes writes, crash recovery and language drivers.
+`WITHOUT ROWID` scans and skipping large [BLOBs](https://rattlesql.dev/#reads).
+You can try the experimental [bindings](bindings/README.md) in C and Python.
 
-[Contributing](CONTRIBUTING.md) · [Turso credits](third_party/turso/README.md) · [MIT license](LICENSE)
+[CLI](docs/cli.md) · [Roadmap](PLAN.md) · [Contributing](CONTRIBUTING.md) · [Turso](third_party/turso/README.md) · [MIT](LICENSE)

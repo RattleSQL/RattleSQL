@@ -32,7 +32,7 @@
     <section class="hero wrap">
       <div>
         <h1>Rebuilding SQLite<br>in Rattle<span>.</span></h1>
-        <p>RattleSQL is an experimental, read-only engine for SQLite files. It runs simple <code>SELECT</code> queries and uses <a href="https://github.com/anthropics/rattle">Rattle</a> to check how it decodes variable-length integers.</p>
+        <p>We’re building an embedded database that can read, write and recover SQLite files, with storage guarantees proved in <a href="https://github.com/anthropics/rattle">Rattle</a>. Today’s release is read-only. It runs a subset of <code>SELECT</code> directly on SQLite files.</p>
         <div class="actions">
           <a class="button" href="#proof">Break the decoder</a>
           <a href="https://github.com/RattleSQL/RattleSQL/releases/tag/v0.1.0">Linux v0.1.0 <span aria-hidden="true">↗</span></a>
@@ -69,8 +69,8 @@
         </fieldset>
         <div id="run">
           <h3>Run it locally</h3>
-          <p>The demo creates a temporary database. For your own data, use a <a href="https://github.com/RattleSQL/RattleSQL/blob/v0.1.0/docs/cli.md#make-a-snapshot">closed snapshot</a>.</p>
-          <a href="https://github.com/RattleSQL/RattleSQL/blob/main/CONTRIBUTING.md#development-loop">Linux build requirements <span aria-hidden="true">↗</span></a>
+          <p>The demo creates a temporary database. For your own data, use a closed <a href="https://github.com/RattleSQL/RattleSQL/blob/v0.1.0/docs/cli.md#make-a-snapshot">snapshot</a>.</p>
+          <a href="https://github.com/RattleSQL/RattleSQL/blob/main/CONTRIBUTING.md#development-loop">Prerequisites <span aria-hidden="true">↗</span></a>
         </div>
         <pre class="install"><code>git clone https://github.com/RattleSQL/RattleSQL
 cd RattleSQL
@@ -108,7 +108,7 @@ WHERE id = -129</pre>
       </div>
       <div class="lab-bottom">
         <p>This is a browser replay. Run <code>make counterexample</code> to check the proof and try both faulty builds.</p>
-        <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/varint.md">Read the proof <span aria-hidden="true">↗</span></a>
+        <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/varint.md">Proof <span aria-hidden="true">↗</span></a>
       </div>
     </section>
     <script src="lab.js" defer></script>
@@ -119,7 +119,7 @@ WHERE id = -129</pre>
           <h2 id="reads-title">Skip a 4 MiB BLOB.</h2>
           <p>A title and a short text field sit on either side of a 4 MiB BLOB. Select a field to see how many bytes the query reads.</p>
           <p>The title fits on the first page. To reach the last field, RattleSQL reads just the four-byte link on each intermediate page.</p>
-          <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/measurements.md#skipping-a-4-mib-blob">Reproduce the trace <span aria-hidden="true">↗</span></a>
+          <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/measurements.md#skipping-a-4-mib-blob">Measurements <span aria-hidden="true">↗</span></a>
         </div>
         <div class="trace">
           <div class="choices" role="group" aria-label="Select fields">
