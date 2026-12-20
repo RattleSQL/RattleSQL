@@ -1,4 +1,8 @@
 """Keep two short histories in the ordinary crash suite."""
+import json
+from pathlib import Path
+import subprocess
+import sys
 import unittest
 
 import sequence
@@ -16,3 +20,15 @@ class Sequences(unittest.TestCase):
                 self.assertEqual(counts["UNIQUE"] + counts["CHECK"], 8)
                 self.assertGreater(counts["grow"], 0)
                 self.assertGreater(counts["shrink"], 0)
+
+    def test_report_combines_independent_databases(self):
+        script = Path(__file__).with_name("sequence.py")
+        raw = subprocess.check_output([sys.executable, script, "--seeds", "2", "--seed", "0",
+                                       "--steps", "16", "--from-file", "--json"], timeout=30)
+        report = json.loads(raw)
+        self.assertEqual(report["seeds"], 2)
+        self.assertEqual(report["first_seed"], 0)
+        self.assertEqual(report["steps_per_seed"], 16)
+        self.assertTrue(report["from_file"])
+        self.assertEqual(report["counts"]["restarts"], 16)
+        self.assertEqual(report["counts"]["kills"], 18)

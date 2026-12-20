@@ -425,5 +425,7 @@ RATTLESQL_BIN=bazel-bin/rattlesql RATTLESQL_TX=bazel-bin/transactions/transactio
     python3 transactions/sequence.py --seed 1949 --steps 1024
 ```
 
-For the long run, repeat the Python command with `--seed "$seed"` in a
-shell loop over `seq 0 99`. Stop on the first failure.
+To run all 100 seeds, use `--seed 0 --seeds 100 --steps 1024`. Add
+`--from-file` to exercise receipt recovery or `--json` to export the
+combined counters. The first failure prints the seed and batch number
+needed to reproduce it.

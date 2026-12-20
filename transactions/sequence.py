@@ -2,9 +2,11 @@
 import argparse
 from collections import Counter
 from contextlib import closing
+import json
 from pathlib import Path
 import random
 import sqlite3
+import sys
 from tempfile import TemporaryDirectory
 
 import batches
@@ -152,15 +154,27 @@ def run(seed, steps, from_file=False):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--seed", type=int, default=1949)
-    parser.add_argument("--steps", type=int, default=1024)
+    parser.add_argument("--steps", type=int, default=1024, help="batches per database")
+    parser.add_argument("--seeds", type=int, default=1, help="consecutive seeds starting at --seed")
+    parser.add_argument("--json", action="store_true", help="print the combined counters as JSON")
     parser.add_argument("--from-file", action="store_true", help="omit prior rows during writes and restarts")
     args = parser.parse_args()
-    if args.steps < 1:
-        parser.error("--steps must be positive")
-    counts = run(args.seed, args.steps, args.from_file)
+    if args.steps < 1 or args.seeds < 1:
+        parser.error("--steps and --seeds must be positive")
+    counts = Counter()
+    for i in range(args.seeds):
+        counts.update(run(args.seed + i, args.steps, args.from_file))
+        if (i + 1) % 10 == 0:
+            print(f"{i + 1}/{args.seeds} seeds passed", file=sys.stderr, flush=True)
+    if args.json:
+        print(json.dumps(dict(sqlite=sqlite3.sqlite_version, first_seed=args.seed, seeds=args.seeds,
+                              steps_per_seed=args.steps, from_file=args.from_file, counts=counts), sort_keys=True))
+        return
     print("Rows from locked file" if args.from_file else "Rows supplied by controller")
-    print(f"SQLite {sqlite3.sqlite_version} · seed {args.seed} · one database")
-    print(f"{args.steps} batches · {counts['edits']} attempted edits · "
+    label = f"seed {args.seed} · one database" if args.seeds == 1 else (
+        f"seeds {args.seed}–{args.seed + args.seeds - 1} · {args.seeds} databases")
+    print(f"SQLite {sqlite3.sqlite_version} · {label}")
+    print(f"{args.steps * args.seeds} batches · {counts['edits']} attempted edits · "
           f"{counts['commit'] + counts['lost-ack']} commits ({counts['lost-ack']} lost replies)")
     print(f"{counts['grow']} extensions · {counts['shrink']} shrinks · "
           f"{counts['UNIQUE']} UNIQUE and {counts['CHECK']} CHECK failures")
