@@ -164,7 +164,10 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   ORDER BY the original aggregate needs a separate raw slot. Check both directions and empty input.
   Keep calculated sort keys after visible columns. Never reverse a sort to replace a negative factor,
   which would also reverse NULL placement. Test the signed minimum and repeated keys.
-  Keep AVG and TOTAL within the same exact integer range but check their different empty results.
+  Until the first REAL, keep AVG and TOTAL within the same exact integer range. Check their different
+  empty results. Count compact integers in REAL columns as REAL. Split large integer inputs on either
+  side of that transition and preserve scan order. Compare cancellation in `tests/test_group.py`.
+  Do not infer filter comparability from support for summing stored NUMERIC and DECIMAL values.
   Round only after computing the average. Cover ties of both signs and ordering by the raw average.
   Check all HAVING conditions before DISTINCT. Compare the eighth and ninth terms in `tests/test_group.py`.
   Charge text computed from aggregates against the group budget. For HAVING aliases check the result

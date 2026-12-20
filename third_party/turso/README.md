@@ -3,6 +3,11 @@
 Copyright 2024 the Turso authors. Distributed under the [MIT license](LICENSE.md).
 The upstream revision is [e716c4d73a63](https://github.com/tursodatabase/turso/tree/e716c4d73a63fcca51961b8ecdc1e6e8678685fb).
 
+* [kbn_correction](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/vdbe/execute.rs#L7683-L7689)
+  appears verbatim in [group.rt](../../src/group.rt). It recovers the part lost when adding two
+  binary64 numbers. The local accumulator adapts the adjacent integer splitting routines for
+  SQLite cells, keeps integer overflow checks and rejects non-finite results. [Tests](../../tests/test_group.py)
+  cover cancellation, both signed integer extremes and compact REAL storage.
 * [exec_round](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/vdbe/value.rs#L928-L949)
   supplies the binary64 range check and rounding expression in [function.rt](../../src/function.rt).
   The reader implements the default precision only. It dispatches on numeric cells and NULL locally,

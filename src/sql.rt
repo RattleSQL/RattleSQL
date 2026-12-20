@@ -560,6 +560,7 @@ pub struct Domain {
     // values of a derived source have already been projected.
     pub integer: bool,
     real: bool,
+    decimal: bool,
     text: bool,
     pub binary: bool,
     numeric: bool,
@@ -568,7 +569,7 @@ pub struct Domain {
 
 impl Domain {
     pub fn expression(bytes: bool) -> Self {
-        Self { integer: false, real: false, text: false, numeric: true, bytes, binary: true }
+        Self { integer: false, real: false, decimal: false, text: false, numeric: true, bytes, binary: true }
     }
 }
 
@@ -576,6 +577,7 @@ fn domain(table: &Table, key: usize) -> Domain {
     let cols = &table.cols;
     Domain { integer: key == cols.len() || cols[key].integer,
              real: key < cols.len() && cols[key].real,
+             decimal: key < cols.len() && cols[key].decimal,
              text: key < cols.len() && cols[key].text,
              binary: key == cols.len() || cols[key].binary,
              numeric: key == cols.len() || cols[key].filterable || cols[key].real,
@@ -1762,7 +1764,7 @@ pub fn result_input(root: u32, left: String, names: &[String], domains: &[Domain
         let d = domains.get(i).ok_or("missing subquery domain")?;
         cols.push(crate::schema::Column {
             name: name.to_string(), stored: i, binary: d.binary, byte_equality: d.bytes,
-            filterable: d.numeric && !d.real, real: d.real, integer: d.integer, text: d.text, alias: false,
+            filterable: d.numeric && !d.real, real: d.real, decimal: d.decimal, integer: d.integer, text: d.text, alias: false,
         });
     }
     Ok(Input { root, name: String::new(), left, table: Table { cols, leading: None }, result: true })
@@ -2051,8 +2053,9 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
                 if kinds[i].distinct() && !col.binary {
                     return Err(PrepareError::Sql("DISTINCT requires BINARY collation"));
                 }
-                if matches!(kinds[i], Kind::Sum(_) | Kind::Avg(_) | Kind::Total(_)) && !col.filterable {
-                    return Err(PrepareError::Sql("SUM, AVG and TOTAL require an INTEGER or untyped column"));
+                if matches!(kinds[i], Kind::Sum(_) | Kind::Avg(_) | Kind::Total(_))
+                    && !col.filterable && !col.real && !col.decimal {
+                    return Err(PrepareError::Sql("SUM, AVG and TOTAL require a numeric or untyped column"));
                 }
                 slots[i] = col.stored;
             }

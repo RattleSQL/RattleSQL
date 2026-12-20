@@ -276,6 +276,15 @@ ALIASES = [
 ]
 
 
+MONEY = [
+    ("invoices", "SELECT count(*),sum(Total) AS sales,avg(Total) AS mean FROM Invoice WHERE InvoiceId>=?", [1], (1, 10, 412)),
+    ("top customers", "SELECT CustomerId,sum(Total) AS sales FROM Invoice GROUP BY CustomerId "
+     "HAVING sales>? ORDER BY sales DESC,CustomerId LIMIT ?", [40, 5], (5, 10, 412)),
+    ("line prices", "SELECT sum(UnitPrice),avg(UnitPrice),total(DISTINCT UnitPrice) FROM InvoiceLine WHERE InvoiceId<=?", [412], (1, 14, 2240)),
+    ("no sales", "SELECT sum(Total),avg(Total),total(Total) FROM Invoice WHERE InvoiceId>?", [412], (1, 2, 0)),
+]
+
+
 LEFT_MATH = [
     ("room on the playlist", "SELECT ? - count(*) AS places FROM PlaylistTrack WHERE PlaylistId=?", [3500, 1], (1, 9, 0)),
     ("short albums", "SELECT AlbumId, ? - count(*) AS places FROM Track GROUP BY AlbumId "
@@ -459,7 +468,7 @@ def run(app, env):
                                ("wrapped", WRAPPED), ("comparisons", COMPARISONS),
                                ("join results", JOIN_RESULTS), ("nested", NESTED), ("CASE", CASE_FILTERS),
                                ("batch", BATCHES), ("NULL order", NULL_ORDER), ("tables", MULTI_TABLE),
-                               ("left operand", LEFT_MATH)):
+                               ("left operand", LEFT_MATH), ("prices", MONEY)):
             for name, sql, params, expected in queries:
                 answer, cost = measure(app, env, node, db, path, image, sql, params)
                 if not answer or (cost["rows"], cost["pages"], cost["decoded"]) != expected:

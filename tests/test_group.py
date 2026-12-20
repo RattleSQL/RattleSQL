@@ -1,6 +1,7 @@
 """Compare grouped and scalar aggregates with the SQLite file that produced the rows."""
 import itertools
 import json
+import random
 from contextlib import closing
 import sqlite3
 import subprocess
@@ -168,7 +169,8 @@ class GroupTests(DatabaseCase):
         for suffix in ("HAVING count(*)>0 OR sum(n)<0", "HAVING count(*)>0 AND",
                        "HAVING " + " AND ".join(["count(*)>0"]*9)):
             self.cli("SELECT g FROM t GROUP BY g " + suffix, error=True)
-        for expr in ("total(r)", "length(total(n))", "round(n,1)", "round(total(n),2)", "round(*)"):
+        self.compare("SELECT total(r) FROM t")
+        for expr in ("length(total(n))", "round(n,1)", "round(total(n),2)", "round(*)"):
             self.cli("SELECT " + expr + " FROM t", error=True)
         self.create("CREATE TABLE t(v); INSERT INTO t VALUES(9007199254740992),(1),(-1),('1');")
         self.compare("SELECT total(v) FROM t WHERE rowid=1", "SELECT round(v) FROM t WHERE rowid<4 ORDER BY rowid")
@@ -515,7 +517,7 @@ class GroupTests(DatabaseCase):
                      "SELECT avg(v),avg(DISTINCT v),count(DISTINCT v) FROM t WHERE k=42",
                      "SELECT DISTINCT v FROM t ORDER BY v LIMIT 1,2", "SELECT avg(rowid) FROM t")
         self.create("CREATE TABLE t(v INTEGER)", rows=[(1.5,)])
-        self.cli("SELECT avg(v) FROM t", error=True)
+        self.compare("SELECT avg(v) FROM t")
         self.create("CREATE TABLE t(v INTEGER)", rows=[(2**53,), (1,)])
         self.cli("SELECT avg(v) FROM t", error=True)
 
@@ -559,7 +561,52 @@ class GroupTests(DatabaseCase):
             self.assertIn("overflow", self.cli(query, error=True))
             self.compare("SELECT sum(v) FROM t WHERE rowid=2")
         self.create("CREATE TABLE t(v INTEGER)", rows=[(2,), (0.5,)])
-        self.assertIn("integer", self.cli("SELECT sum(v) FROM t", error=True))
+        self.compare("SELECT sum(v),avg(v),total(v) FROM t")
+
+    def test_compensated_totals(self):
+        # A naive running sum loses the middle 1. Compact REAL values
+        # still return floating point even when every value is integral.
+        rows = [(1, 1e16, 1), (1, 1, 2), (1, -1e16, 3), (1, None, 4),
+                (2, 2, 5), (2, 2, 6), (2, -1, 7), (3, None, 8),
+                (4, -0.2, 9), (4, 0.1, 10), (4, 0.1, 11), (4, 0.2, 12)]
+        for layout in ("", " WITHOUT ROWID"):
+            self.create("CREATE TABLE t(g INTEGER,v REAL,id INTEGER PRIMARY KEY)" + layout, 512, rows)
+            self.compare("SELECT sum(v),total(v),avg(v) FROM t WHERE g=1",
+                         "SELECT g,typeof(sum(v)),sum(v),total(v),avg(v) FROM t GROUP BY g ORDER BY g",
+                         "SELECT g,sum(DISTINCT v),avg(DISTINCT v),total(DISTINCT v) FROM t GROUP BY g ORDER BY g",
+                         "SELECT g,sum(v) AS s FROM t GROUP BY g HAVING s>0 ORDER BY s,g",
+                         "SELECT sum(v),avg(v),total(v) FROM t WHERE g=8")
+        self.create("CREATE TABLE t(g INTEGER,v DOUBLE PRECISION,id INTEGER PRIMARY KEY);"
+                    "CREATE INDEX by_g ON t(g)", 512, rows)
+        self.compare("SELECT sum(v),avg(v),total(v) FROM t INDEXED BY by_g WHERE g=1",
+                     "SELECT sum(v),avg(v),total(v) FROM t NOT INDEXED WHERE g=1")
+
+    def test_mixed_aggregate_storage(self):
+        # Split large i64s on both sides of the first REAL. In NUMERIC
+        # columns the first all-integer group still yields an integer SUM.
+        for decl in ("NUMERIC(10,2)", "DECIMAL", "INTEGER", ""):
+            rows = [(1, 1), (1, 3), (2, 2**63-1), (2, 0.25), (2, -(2**63)),
+                    (3, 0.125), (3, -(2**63)), (3, 2**63-1), (3, 1), (4, None)]
+            self.create(f"CREATE TABLE t(g INTEGER,v {decl})", rows=rows)
+            self.compare("SELECT g,sum(v),typeof(sum(v)) FROM t GROUP BY g ORDER BY g",
+                         "SELECT sum(v),total(v),avg(v) FROM t WHERE g=3",
+                         "SELECT sum(x) FROM (SELECT g,v AS x FROM t WHERE g=2) GROUP BY g")
+        rng = random.Random(82)
+        rows = [(i % 64, rng.randint(-1234,1234) if i%5==0 else rng.uniform(-1e4,1e4))
+                for i in range(4096)]
+        self.create("CREATE TABLE t(g INTEGER,v NUMERIC)", 512, rows)
+        self.compare("SELECT g,sum(v),total(v),avg(v) FROM t GROUP BY g ORDER BY g",
+                     "SELECT sum(v),total(v),avg(v) FROM t",
+                     "SELECT g,sum(DISTINCT v),avg(DISTINCT v) FROM t GROUP BY g ORDER BY g")
+
+    def test_invalid_aggregate_inputs(self):
+        for value in ("unpriced", b"4.25", float("inf"), -float("inf"), 1e308):
+            self.create("CREATE TABLE t(v REAL)", rows=[(1e308,), (value,)])
+            for op in ("sum", "avg", "total"):
+                self.cli(f"SELECT {op}(v) FROM t", error=True)
+        self.create("CREATE TABLE t(v NUMERIC)", rows=[(1,), ("free",)])
+        self.cli("SELECT sum(v) FROM t", error=True)
+        self.cli("SELECT v FROM t WHERE v=1", error=True)
 
     def test_group_primary_tree(self):
         self.create("CREATE TABLE t(v INTEGER, n TEXT, id INTEGER PRIMARY KEY DESC) WITHOUT ROWID",

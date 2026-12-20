@@ -207,6 +207,86 @@ fn json(rows: &[Row], ids: &[usize], format: &Format, k: usize, width: usize,
     Ok(Value::Text(out))
 }
 
+// kbn_correction from Turso core/vdbe/execute.rs at e716c4d73a63.
+// Copyright 2024 the Turso authors. MIT, see third_party/turso/LICENSE.md.
+fn kbn_correction(s: f64, r: f64, t: f64) -> f64 {
+    if s.abs() > r.abs() {
+        (s - t) + r
+    } else {
+        (r - t) + s
+    }
+}
+
+struct Sum {
+    integer: i64,
+    approximate: bool,
+    high: f64,
+    error: f64,
+}
+
+// Adapted from Turso's kbn_init_from_int and apply_kbn_step_int.
+// Both halves must convert exactly, including at the i64 extremes.
+fn split_integer(n: i64) -> (f64, f64) {
+    let limit = 1i64 << 52;
+    let low = if n <= -limit || n >= limit { n % 16384 } else { 0 };
+    ((n - low) as f64, low as f64)
+}
+
+impl Sum {
+    fn add_real(&mut self, value: f64) -> Check<()> {
+        let next = self.high + value;
+        if !next.is_finite() { return Err("non-finite aggregate sum"); }
+        self.error += kbn_correction(self.high, value, next);
+        if !self.error.is_finite() { return Err("non-finite aggregate correction"); }
+        self.high = next;
+        Ok(())
+    }
+
+    fn add(&mut self, kind: &Kind, input: &Value, real: bool) -> Check<()> {
+        let x = match input {
+            Value::Real(x) => *x,
+            // SQLite restores REAL affinity even for compact integer encodings.
+            Value::Integer(n) if real => *n as f64,
+            Value::Integer(n) if self.approximate => {
+                let (high, low) = split_integer(*n);
+                self.add_real(high)?;
+                if low != 0.0 { self.add_real(low)?; }
+                return Ok(());
+            }
+            Value::Integer(n) => {
+                if matches!(kind, Kind::Sum(_)) {
+                    self.integer = self.integer.checked_add(*n).ok_or("integer overflow in SUM")?;
+                } else {
+                    let bound = if matches!(kind, Kind::Avg(_)) { "AVG integer bound exceeded" }
+                                else { "TOTAL integer bound exceeded" };
+                    self.integer = self.integer.checked_add(*n).ok_or(bound)?;
+                    let exact = 1i64 << 53;
+                    if self.integer < -exact || self.integer > exact || *n < -exact || *n > exact {
+                        return Err(bound);
+                    }
+                }
+                return Ok(());
+            }
+            _ => return Err("expected a stored integer or real in numeric aggregate"),
+        };
+        if !self.approximate {
+            let (high, low) = split_integer(self.integer);
+            self.high = high;
+            self.error = low;
+            self.approximate = true;
+        }
+        self.add_real(x)
+    }
+
+    fn finish(self, kind: &Kind, count: i64) -> Check<Value> {
+        if count == 0 && !matches!(kind, Kind::Total(_)) { return Ok(Value::Null); }
+        if !self.approximate && matches!(kind, Kind::Sum(_)) { return Ok(Value::Integer(self.integer)); }
+        let total = if self.approximate { self.high + self.error } else { self.integer as f64 };
+        if !total.is_finite() { return Err("non-finite aggregate result"); }
+        Ok(Value::Real(if matches!(kind, Kind::Avg(_)) { total / count as f64 } else { total }))
+    }
+}
+
 fn aggregate(rows: &[Row], ids: &[usize], kind: &Kind, k: usize,
              real: &[bool], room: &mut usize) -> Check<Value> {
     if matches!(kind, Kind::Key) {
@@ -232,7 +312,7 @@ fn aggregate(rows: &[Row], ids: &[usize], kind: &Kind, k: usize,
     }
     let mut text = String::new();
     let mut count = 0;
-    let mut sum: i64 = 0;
+    let mut sum = Sum { integer: 0, approximate: false, high: 0.0, error: 0.0 };
     let mut best = None;
     for &i in ids {
         let row = &rows[i];
@@ -255,21 +335,7 @@ fn aggregate(rows: &[Row], ids: &[usize], kind: &Kind, k: usize,
                 }
                 append_value(&mut text, x, room)?;
             }
-            Kind::Avg(_) | Kind::Total(_) => {
-                let Value::Integer(n) = x else { return Err("AVG and TOTAL require stored integers"); };
-                // Keep every partial sum exact in binary64.
-                let bound = if matches!(kind, Kind::Avg(_)) { "AVG integer bound exceeded" }
-                            else { "TOTAL integer bound exceeded" };
-                sum = sum.checked_add(*n).ok_or(bound)?;
-                let exact = 1i64 << 53;
-                if sum < -exact || sum > exact || *n < -exact || *n > exact {
-                    return Err(bound);
-                }
-            }
-            Kind::Sum(_) => {
-                let Value::Integer(n) = x else { return Err("SUM requires stored integers"); };
-                sum = sum.checked_add(*n).ok_or("integer overflow in SUM")?;
-            }
+            Kind::Sum(_) | Kind::Avg(_) | Kind::Total(_) => sum.add(kind, x, k < real.len() && real[k])?,
             Kind::Min | Kind::Max => {
                 if let Some(j) = best {
                     let other: &Row = &rows[j];
@@ -284,11 +350,9 @@ fn aggregate(rows: &[Row], ids: &[usize], kind: &Kind, k: usize,
         }
     }
     if matches!(kind, Kind::Count(_)) { return Ok(Value::Integer(count)); }
-    if matches!(kind, Kind::Total(_)) { return Ok(Value::Real(sum as f64)); }
+    if matches!(kind, Kind::Sum(_) | Kind::Avg(_) | Kind::Total(_)) { return sum.finish(kind, count); }
     if count == 0 { return Ok(Value::Null); }
     if matches!(kind, Kind::List(_, _, _)) { return Ok(Value::Text(text)); }
-    if matches!(kind, Kind::Avg(_)) { return Ok(Value::Real(sum as f64 / count as f64)); }
-    if matches!(kind, Kind::Sum(_)) { return Ok(Value::Integer(sum)); }
     copy(&rows[best.ok_or("missing aggregate value")?], k, real, room)
 }
 

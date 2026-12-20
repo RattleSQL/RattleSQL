@@ -557,13 +557,25 @@ stay outside the result. Pagination applies to groups.
 NULL keys form one group. An empty input produces no groups.
 
 `count(column)` skips NULLs. `min` and `max` compare non-NULL values in BINARY
-order. `sum` accepts integer values on INTEGER or untyped columns. A non-integer
-value or signed 64-bit overflow fails the query. `avg` returns a REAL for
-integer inputs. Each value and running sum must be between −2⁵³ and 2⁵³,
-inclusive. `total` takes the same bounded integers as `avg` and returns
-their sum as a REAL. With no non-NULL input, `count` returns 0, `total`
-returns 0.0 and the other aggregates return NULL. Without GROUP BY an aggregate returns one row even when the
-filter removes every input row.
+order. With no non-NULL input, `count` returns 0, `total` returns 0.0 and
+the other numeric aggregates return NULL. Without GROUP BY an aggregate returns
+one row even when the filter removes every input row.
+
+```sql
+SELECT CustomerId, sum(Total) AS sales FROM Invoice
+GROUP BY CustomerId HAVING sales > 40 ORDER BY sales DESC, CustomerId LIMIT 5;
+```
+
+Use `sum`, `avg` or `total` on integers and finite REAL values in INTEGER,
+REAL, NUMERIC, DECIMAL or untyped columns. Skip NULLs. Text, BLOBs and
+non-finite partial sums fail the query. The first REAL switches the running
+total to compensated floating-point addition. Results can depend on input
+order. DECIMAL does not give exact decimal arithmetic.
+
+Until the first REAL, `sum` requires a signed 64-bit running sum and returns
+an integer if every input was an integer. For `avg` and `total`, each integer
+and partial sum before that switch must be between −2⁵³ and 2⁵³ inclusive.
+Their non-NULL results are always REAL.
 
 `count(DISTINCT GenreId)` counts unique non-NULL genres. Each aggregate
 can remove duplicates independently within its group. The same comparison

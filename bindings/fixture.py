@@ -37,6 +37,9 @@ def parameter_cases(path):
             CREATE INDEX words ON sample(s COLLATE BINARY);
             CREATE INDEX blobs ON sample(b);
             CREATE TABLE names(id INTEGER PRIMARY KEY, label TEXT);
+            CREATE TABLE prices(id INTEGER PRIMARY KEY, k INTEGER, amount NUMERIC(10,2), r REAL);
+            INSERT INTO prices VALUES(1,1,2.50,1e16),(2,1,2,1),(3,1,2.50,-1e16),(4,2,NULL,NULL),
+                                     (5,3,7,3),(6,3,1,3),(7,4,'free',1e999);
             CREATE TABLE keyed(value TEXT, k INTEGER PRIMARY KEY DESC) WITHOUT ROWID;""")
         db.executemany("INSERT INTO sample VALUES(?,?,?,?,?,?,?)",
                        [(i, v, v, v, v, v, i) for i, v in enumerate(values)])
@@ -46,6 +49,17 @@ def parameter_cases(path):
         db.commit()
         cases = [("SELECT id FROM names WHERE label LIKE ? ORDER BY id", [pattern])
                  for pattern in ("_", "A\0b", "é", "雪_", "%ow%", "", None)]
+        cases.extend([
+            ("SELECT sum(r),total(r),avg(r) FROM prices WHERE k=?", [1]),
+            ("SELECT k,sum(amount),typeof(sum(amount)),avg(amount),total(amount) FROM prices "
+             "WHERE k<? GROUP BY k ORDER BY k", [4]),
+            ("SELECT sum(amount),avg(amount),total(amount) FROM prices WHERE k>?", [9]),
+            ("SELECT k,sum(DISTINCT amount) AS s,avg(DISTINCT r) FROM prices WHERE k<? "
+             "GROUP BY k HAVING s>? ORDER BY s,k LIMIT ?", [4, 0, 2]),
+            ("SELECT ?-sum(amount),round(avg(amount)),sum(r) FROM prices WHERE k=?", [15, 1]),
+            ("SELECT k,avg(x),total(x),sum(x) FROM (SELECT k,amount AS x FROM prices WHERE k<?) "
+             "GROUP BY k ORDER BY k", [4]),
+        ])
         cases.append(("SELECT id FROM names WHERE label NOT LIKE ? AND id>? ORDER BY id LIMIT ? OFFSET ?",
                       ["s%", 1, 3, 1]))
         for value in values:
@@ -424,6 +438,8 @@ def parameter_cases(path):
 # The storage class is only known while scanning. These statements
 # expose column names first and fail before delivering a single result row.
 DATA_ERRORS = [
+    ("SELECT sum(amount) FROM prices WHERE k=?", [4], "sum(amount)"),
+    ("SELECT avg(r) FROM prices WHERE k=?", [4], "avg(r)"),
     ("SELECT json_group_array(raw) FROM sample WHERE id=?", [5], "json_group_array(raw)"),
     ("SELECT json_group_object(label,id) FROM names WHERE id=?", [0], "json_group_object(label,id)"),
     ("SELECT -min(label) FROM names WHERE id>=?", [2], "-min(label)"),

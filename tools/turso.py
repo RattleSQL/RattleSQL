@@ -65,6 +65,10 @@ if __name__ == "__main__":
     start = lexer.index("#[inline(always)]\npub(crate) const fn is_identifier_continue")
     end = lexer.index("\n};", start) + 3
     check(lexer[start:end] in (ROOT / "src/token.rt").read_text(), "identifier continuation table")
+    execute = upstream("core/vdbe/execute.rs")
+    start = execute.index("fn kbn_correction(")
+    end = execute.index("\n}", start) + 2
+    check(execute[start:end] in (ROOT / "src/group.rt").read_text(), "kbn_correction")
     value = upstream("core/vdbe/value.rs")
     start = value.index("pub fn exec_round(")
     end = value.index("if precision == 0", start)

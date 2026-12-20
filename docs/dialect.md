@@ -38,15 +38,15 @@ None of the three queries specifies ORDER BY.
 ## Second sample
 
 The [second sample](https://rattlesql.dev/coverage.html#extra) asks about expressions,
-window functions and JSON. On SQLite 3.46.1 and 3.53.1, the checked CLI matched 40 of
-568 reads in order and refused 528 before returning a row. Of the 568, 470 test JSON.
+window functions and JSON. On SQLite 3.46.1 and 3.53.1, the checked CLI matched 49 of
+568 reads in order and refused 519 before returning a row. Of the 568, 470 test JSON.
 These cases exercise different features from the first sample. Keep the two scores separate.
 
 | Turso suite | Matched | Reads |
 |---|---:|---:|
 | COALESCE | 0 | 3 |
 | GLOB | 3 | 9 |
-| Arithmetic and math | 31 | 43 |
+| Arithmetic and math | 40 | 43 |
 | NULL | 6 | 6 |
 | Window functions | 0 | 37 |
 | JSON | 0 | 470 |
@@ -198,6 +198,19 @@ The [longest list](cli.md#functions-on-aggregate-results) of titles on one
 album takes 1,005 characters, including the commas and spaces. It belongs
 to album 141. The same query for album 1 returns 187 characters for ten
 tracks and visits just four data pages using the album index.
+
+### Invoice totals
+
+The 412 invoices add up to 2,328.60. Adding the 2,240 line prices gives
+the same result on this snapshot. The invoice query visits ten data pages,
+the line query fourteen. [Ranking customers](cli.md#grouping-and-totals-on-main)
+puts customer 6 first with 49.62. An empty range takes two page visits and
+returns NULL for both sum and average, 0.0 for total.
+
+`make catalogue` checks all four results in the CLI, Python and Node.
+A [separate test](../tests/test_group.py) adds 10¹⁶, 1 and −10¹⁶ in order.
+A running binary64 sum loses the 1. The [correction](../third_party/turso/README.md)
+keeps it, matching SQLite. The same test file checks 4,096 mixed inputs in 64 groups.
 
 ### Arithmetic on totals
 
