@@ -14,10 +14,10 @@ disposable files until locking, atomicity, durability and recovery have independ
 The pathless [writer](writer/README.md) and [SQL recovery demo](docs/transactions.md#one-query-two-answers)
 share a parser. Only disposable tests can persist a transaction.
 
-**Next action.** Replay captured WAL bytes in the disposable transaction harness. Check SQLite's
-header, salts and rolling checksums in `transactions/src/wal.rt`. Retain only the last valid commit.
-Test complete, partial and uncommitted tails against SQLite backup and checkpoint in `transactions/test_wal.py`.
-Run `make crash-test crash-verify`. Preserve the CLI and drivers' refusal of live sidecars.
+**Next action.** Hold a SQLite read transaction across a second commit and a PASSIVE checkpoint.
+Capture both views, then release the reader, restart the WAL and check the old tail is ignored.
+Reuse `transactions/wal_capture.py` and compare checkpoint bytes with `transactions/src/wal.rt`.
+Run `make wal-demo crash-verify`. Keep the CLI and drivers' refusal of WAL mode and live sidecars.
 
 Run `make test matrix dialect` for reads. [The 358 reads](docs/dialect.md) compare one closed
 snapshot with SQLite. For new matches run `make dialect-record` and review the named changes.
@@ -57,7 +57,7 @@ Keep `make joins` and the [three ordered lists](docs/dialect.md#ordered-track-li
 The [album lookup](docs/indexes.md#aggregating-one-key) takes four data page visits, down from 58 with a scan.
 
 Keep [M7 writes](docs/transactions.md) isolated to disposable transfer and validated indexed fixtures.
-Recovery needs a known input or a receipt. The byte model assumes correct sync and replay. No WAL.
+Recovery needs a known input or a receipt. The byte model assumes correct sync and replay.
 [Try](https://rattlesql.dev/?cut=rollback#crash) two crashes or [the missing page](https://rattlesql.dev/flight.html).
 Use `make crash-replay` to [reopen 18 captured files](docs/transactions.md#replay-offline) with another SQLite.
 Keep `make crash-counterexample fault-test power-test` working when touching shared storage code.
@@ -134,9 +134,9 @@ languages and the acceptance details are working proposals.
 - [x] M12. [Fresh SQL scripts](writer/README.md) and [disposable recovery](docs/transactions.md#one-query-two-answers).
 
 - [ ] M13. Interoperability and concurrency.
-  - Add WAL replay and checkpoints, concurrent readers and mixed-engine lock tests in measured steps.
-    Start with a committed WAL prefix and a torn tail. Keep uncommitted frames out of reader results.
-    Compare snapshots with SQLite backup and test lock contention across independent processes.
+  - [Offline WAL replay](docs/wal.md) matches SQLite backup and checkpoint at each captured frame
+    boundary across eight page sizes. Test readers holding different commit boundaries, checkpoint
+    progress and WAL reuse. Keep mixed-engine lock tests isolated to independent processes.
     Maintain a public map of compatibility, verified contracts and remaining assumptions by release.
 
 - [ ] M14. Application transactions and driver stability.

@@ -64,6 +64,7 @@ The released CLI and the bindings remain read-only.
 
 | Question | Check |
 | --- | --- |
+| What if a WAL commit loses one byte? | [Offline replay](wal.md) |
 | Can each engine undo the other’s writes? | [Kill SQLite](#kill-sqlite-instead) and [interrupt recovery](#a-second-crash-during-recovery) |
 | Do old and new transactions mix? | [51,200 restarts](#100-seeds) and [alternating commits](#taking-turns-with-sqlite) |
 | Does an error mean rollback? | [65 syscall failures](#failed-system-calls) and [the lost reply](#the-lost-reply) |

@@ -7,6 +7,7 @@ mod model;
 mod native;
 mod recovery;
 mod receipt;
+mod wal;
 
 use images::{Check, PAGE};
 use std::fs::{File, OpenOptions};
@@ -63,6 +64,7 @@ fn run() -> Check<()> {
     if args.len() < 2 { return Err("use make crash-demo"); }
     let mode = args[1].as_str();
     let native = mode == "recover-sqlite";
+    if args.len() == 2 && mode == "wal" { return wal::replay(); }
     if args.len() == 2 && mode == "model" { return model::predict(); }
     if args.len() == 2 && mode == "seed" {
         return std::io::stdout().write_all(&images::accounts(70, 30, 1)?).map_err(|_| "seed failed");

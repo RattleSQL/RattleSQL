@@ -46,10 +46,9 @@ if __name__ == "__main__":
     start = source.index("#[inline]\npub fn write_varint(")
     end = source.index("\n}", source.index("pub fn write_varint_to_vec(")) + 2
     check(source[start:end] in (ROOT / "writer/src/encode.rt").read_text(), "varint encoders")
-    start = source.index("        for words in buf.chunks_exact(8) {", source.index("pub fn checksum_wal("))
-    end = source.index("\n    } else {", start)
-    loop = "\n".join(line[4:] for line in source[start:end].splitlines())
-    check(loop in (ROOT / "transactions/src/receipt.rt").read_text(), "native checksum loop")
+    start = source.index("    let mut s0: u32 = input.0;", source.index("pub fn checksum_wal("))
+    end = source.index("\n}", start)
+    check(source[start:end] in (ROOT / "transactions/src/receipt.rt").read_text(), "WAL checksum loop")
     types = upstream("core/types.rs")
     local = (ROOT / "writer/src/integer.rt").read_text()
     start = types.index("const I8_LOW:")

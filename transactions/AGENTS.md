@@ -3,6 +3,9 @@
 Read the [protocol](../docs/transactions.md) before changing a boundary. [The writer](src/AGENTS.md)
 owns all Rattle journal and database writes. [The harness](crash.py) owns observation and SIGKILL.
 
+- In [the WAL experiment](wal_capture.py), SQLite alone creates the live pair. Capture from
+  another process at an acknowledged stop. Compare raw checkpoint bytes before checking a
+  separate rollback-mode copy in the CLI. Run `make wal-demo crash-verify` and preserve WAL refusals.
 - In [the reverse case](reverse.py), the system SQLite library alone writes the journal. Use an exclusive
   new file and its public C API. Check both the flushed and still-cached states. Record both SQLite versions.
 - Run each independent workload in a fresh TemporaryDirectory. Never pass a user database. Signal only the child the test

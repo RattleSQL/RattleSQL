@@ -1,0 +1,109 @@
+// Offline experiment only. The controller captures a matching database
+// and WAL from a disposable SQLite fixture. Never open a live pathname.
+use images::Check;
+use std::io::{Read, Write};
+use crate::journal::word;
+use crate::receipt::checksum;
+
+const LIMIT: usize = 64 * 1024 * 1024;
+const HEADER: usize = 32;
+const FRAME: usize = 24;
+
+fn page_size(db: &[u8]) -> Check<usize> {
+    if db.len() < 100 || &db[..16] != b"SQLite format 3\0" || db[18] != 2 || db[19] != 2 {
+        return Err("expected WAL-mode database");
+    }
+    let size = wire::page_size(u16::from_be_bytes([db[16], db[17]])) as usize;
+    if size < 512 || size & (size - 1) != 0 || db.len() % size != 0 {
+        return Err("invalid base page size or length");
+    }
+    if word(db, 24) == word(db, 92) && word(db, 28) as usize != db.len() / size {
+        return Err("wrong database page count");
+    }
+    Ok(size)
+}
+
+#[total]
+fn complete(remaining: usize, page: usize) -> bool
+    ensures enough { result ≡ true → 24 + page ≤ remaining }
+    ensures exact { 24 + page ≤ remaining → result ≡ true }
+{
+    if remaining < 24 { return false; }
+    page <= remaining - 24
+}
+
+fn overlay(mut db: Vec<u8>, wal: &[u8]) -> Check<Vec<u8>> {
+    let size = page_size(&db)?;
+    if wal.is_empty() { return Ok(db); }
+    if wal.len() < HEADER { return Err("short WAL header"); }
+    let little = match word(wal, 0) {
+        0x377f0682 => true,
+        0x377f0683 => false,
+        _ => return Err("invalid WAL magic"),
+    };
+    if word(wal, 4) != 3007000 || word(wal, 8) as usize != size {
+        return Err("unsupported WAL version or page size");
+    }
+    let native = little == (u32::from_ne_bytes([1, 0, 0, 0]) == 1);
+    let mut sum = checksum(&wal[..24], (0, 0), native);
+    if sum != (word(wal, 24), word(wal, 28)) { return Err("bad WAL header checksum"); }
+
+    // Keep offsets into immutable input. Zero denotes an existing base
+    // page. A new page must have a frame, even after a shrink and regrowth.
+    let mut pages = vec![0usize; db.len() / size];
+    let mut pending = Vec::new();
+    let mut at = HEADER;
+    while complete(wal.len() - at, size) {
+        let end = at + FRAME + size;
+        let number = word(wal, at) as usize;
+        if number == 0 || wal[at + 8..at + 16] != wal[16..24] { break; }
+        let seed = checksum(&wal[at..at + 8], sum, native);
+        sum = checksum(&wal[at + FRAME..end], seed, native);
+        if sum != (word(wal, at + 16), word(wal, at + 20)) { break; }
+        if number > LIMIT / size { return Err("WAL page limit exceeded"); }
+        pending.push((number, at + FRAME));
+        let count = word(wal, at + 4) as usize;
+        if count != 0 {
+            if count > LIMIT / size || count > pages.len() + pending.len() {
+                return Err("invalid WAL commit size");
+            }
+            // The final frame for each page wins. Discard every page
+            // above the committed length, including those from the base.
+            pages.resize(count, usize::MAX);
+            for &(n, offset) in &pending {
+                if n <= count { pages[n - 1] = offset; }
+            }
+            pending.clear();
+        }
+        at = end;
+    }
+    db.resize(pages.len() * size, 0);
+    for i in 0..pages.len() {
+        let pos = pages[i];
+        if pos == usize::MAX { return Err("missing WAL growth page"); }
+        if pos != 0 { db[i * size..(i + 1) * size].copy_from_slice(&wal[pos..pos + size]); }
+    }
+    if page_size(&db)? != size { return Err("WAL changed page size"); }
+    Ok(db)
+}
+
+// Pipe protocol: two big-endian u32 lengths, then the base and WAL bytes.
+// Output is a complete WAL-mode checkpoint image. No in-place writes.
+pub fn replay() -> Check<()> {
+    let mut input = std::io::stdin();
+    let mut lengths = [0u8; 8];
+    input.read_exact(&mut lengths).map_err(|_| "missing WAL input sizes")?;
+    let n = word(&lengths, 0) as usize;
+    let m = word(&lengths, 4) as usize;
+    if n > LIMIT || m > LIMIT { return Err("WAL input limit exceeded"); }
+    let mut db = vec![0u8; n];
+    let mut wal = vec![0u8; m];
+    input.read_exact(&mut db).map_err(|_| "short database input")?;
+    input.read_exact(&mut wal).map_err(|_| "short WAL input")?;
+    let mut extra = [0u8; 1];
+    if input.read(&mut extra).map_err(|_| "cannot finish WAL input")? != 0 {
+        return Err("trailing WAL input");
+    }
+    let image = overlay(db, &wal)?;
+    std::io::stdout().write_all(&image).map_err(|_| "cannot send WAL snapshot")
+}

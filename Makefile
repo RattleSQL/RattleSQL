@@ -112,7 +112,7 @@ writer-test: writer build
 	RATTLESQL_WRITER=bazel-bin/writer/writer python3 -m unittest discover -s writer -v
 	python3 tools/mutation.py --writer
 
-.PHONY: crash-demo crash-sql crash-test crash-verify
+.PHONY: crash-demo crash-sql wal-demo crash-test crash-verify
 .local/transactions: $(wildcard transactions/src/*.rt writer/src/*.rt wire/src/*.rt src/*.rt) tools/build tools/setup
 	@tools/setup
 	@tools/build --transactions
@@ -122,6 +122,9 @@ crash-demo: build .local/transactions
 
 crash-sql: build .local/transactions
 	@python3 transactions/sql_crash.py
+
+wal-demo: build .local/transactions
+	@python3 transactions/wal_capture.py
 
 crash-test: build .local/transactions
 	python3 -m unittest discover -s transactions -v
