@@ -4,6 +4,7 @@ mod format;
 mod pager;
 mod record;
 mod tree;
+mod index;
 mod output;
 mod token;
 mod schema;
@@ -26,6 +27,19 @@ fn find_table<'a>(schema: &'a [Row], name: &str) -> Check<(u32, &'a str)> {
         }
     }
     Err("unknown table")
+}
+
+// WITHOUT ROWID tables and secondary indexes use the same page format.
+fn index_root(schema: &[Row], name: &str) -> Check<u32> {
+    for row in schema {
+        if let [Value::Text(kind), Value::Text(table), _, Value::Integer(root), _] = &row.fields[..] {
+            if (kind == "index" || kind == "table") && table.eq_ignore_ascii_case(name) {
+                if *root < 1 || *root > 4294967295 { return Err("index has no root page"); }
+                return Ok(*root as u32);
+            }
+        }
+    }
+    Err("unknown index")
 }
 
 // Byte-level inspection uses the storage reader, including its failure cursor.
@@ -60,6 +74,7 @@ Use a trusted, closed, UTF-8 snapshot in rollback journal mode.
   rattlesql FILE --tables           List table names and root pages
   rattlesql FILE --schema           Show stored schema records
   rattlesql FILE --scan TABLE       Show rowid and raw fields
+  rattlesql FILE --index NAME       Read a physical index or WITHOUT ROWID table
   rattlesql FILE [--stats] 'SELECT ...'
 
 SELECT * | count(*) | columns FROM table
@@ -69,7 +84,7 @@ A key is rowid, oid, _rowid_ or an INTEGER PRIMARY KEY alias. Results are JSON L
 Check the exit code before using results. An error can follow partial output."));
     }
     if args.len() < 2 {
-        return Err("usage: rattlesql FILE [--tables | --schema | --scan TABLE | [--stats] SELECT ...]");
+        return Err("usage: rattlesql FILE [--tables | --schema | --scan TABLE | --index NAME | [--stats] SELECT ...]");
     }
     if args[1] == "--varint" {
         if args.len() != 3 && args.len() != 4 { return Err("expected HEX [OFFSET]"); }
@@ -95,6 +110,11 @@ Check the exit code before using results. An error can follow partial output."))
                 if kind == "table" { output::table(name, root)?; }
             }
         }
+    } else if args.len() == 4 && args[2] == "--index" {
+        let root = index_root(&schema, &args[3])?;
+        let mut index = tree::Bounds::all();
+        index.index = true;
+        tree::scan(&db, root, &index, false, |row| output::fields(&row.fields))?;
     } else if args.len() == 4 && args[2] == "--scan" {
         let (root, _) = find_table(&schema, &args[3])?;
         tree::scan(&db, root, &all, false, |row| {

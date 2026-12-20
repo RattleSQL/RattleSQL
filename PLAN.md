@@ -12,8 +12,9 @@ disposable files until locking, atomicity, durability and recovery have independ
 
 **M4 is active.** Add measured index access. [v0.1.0](https://github.com/RattleSQL/RattleSQL/releases/tag/v0.1.0)
 ships the checked read-only CLI. Main includes projected overflow reads and compact cycle checks.
-**Next action.** Compare physical index rows with SQLite in tests/test_index.py and `make corpus`.
-Then compare a covering secondary index with a forced table scan for equality and range predicates.
+[Physical index inspection](tests/test_index.py) matches [the public indexes](docs/corpus.md).
+**Next action.** Add a single INTEGER key path to src/index.rt and compare with forced table scans.
+Test duplicate keys across interior pages, NULL, real values and bounds at both signed limits in tests/test_index.py.
 
 ## Start from zero
 

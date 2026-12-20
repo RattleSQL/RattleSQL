@@ -60,7 +60,16 @@ and the numeric encoding. The other file commands write UTF-8 JSON Lines.
 | `--tables` | Table name and root page, in schema order. Includes internal tables. Listing is independent of query support. |
 | `--schema` | Schema rowid, type, name, table name, root page and stored SQL |
 | `--scan TABLE` | Rowid followed by stored fields, including the physical NULL for an INTEGER PRIMARY KEY alias |
+| `--index NAME` (main) | Physical index fields or a WITHOUT ROWID record, with no synthetic rowid |
 | `SELECT ...` | Logical values in projection order. A missing key returns no lines. A count of zero returns `[0]`. |
+
+On main, try `rattlesql snapshot.db --index IFK_TrackAlbumId` on Chinook.
+It returns [AlbumId, rowid] pairs. Index entries can live on interior pages
+as well as leaves. An index on a rowid table stores its rowid last. A
+WITHOUT ROWID table stores its primary key first and the other columns in
+declaration order. An index on that table appends missing primary key fields.
+This inspection mode follows physical order, including descending keys. It
+does not reconstruct logical column order or apply affinities.
 
 Pass the whole statement as a single argument. Keywords and identifiers fold
 ASCII case. Names allow double quotes, backticks and square brackets. Double
@@ -85,7 +94,7 @@ simple UNIQUE, NOT NULL, COLLATE and foreign key declarations. Only exact
 INTEGER primary keys alias the rowid. Inline `INTEGER PRIMARY KEY DESC`
 is an exception. Composite primary keys use separate fields.
 
-Unsupported cases include WITHOUT ROWID, views as query sources, generated
+Unsupported SQL cases include WITHOUT ROWID, views as query sources, generated
 columns, DEFAULT and CHECK clauses, expressions, joins, non-key filters and
 general sorting. Use `--scan` for physical inspection of a rowid table whose
 DDL is unsupported. Neither scans nor queries constitute an integrity check.

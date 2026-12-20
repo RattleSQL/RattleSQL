@@ -61,6 +61,8 @@ individual tracks to international airport names and coordinates.
 make corpus
 .local/rattlesql .local/corpus/Chinook_Sqlite.sqlite 'SELECT count(*) FROM Track'
 # [3503]
+# On main, inspect the physical index entries too
+.local/rattlesql .local/corpus/Chinook_Sqlite.sqlite --index IFK_TrackAlbumId > track-index.jsonl
 ```
 
 ## What does one lookup cost?

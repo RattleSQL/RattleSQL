@@ -87,3 +87,13 @@ pub fn line(id: i64, fields: &[Value]) -> Check<()> {
     s.push(']');
     send(s)
 }
+
+pub fn fields(fields: &[Value]) -> Check<()> {
+    let mut s = String::from("[");
+    for i in 0..fields.len() {
+        if i > 0 { s.push(','); }
+        value(&mut s, &fields[i]);
+    }
+    s.push(']');
+    send(s)
+}

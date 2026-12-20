@@ -18,6 +18,9 @@ Follow a query from `main.rt` through `sql.rt` into `tree.rt`. Use `token.rt` fo
   Test both directions, an empty range, missing keys and both i64 extremes after traversal changes.
 - Raw scans preserve physical NULLs. SQL restores INTEGER PRIMARY KEY aliases and REAL affinity.
   Handle a declared column shadowing rowid. Reject unsupported syntax instead of silently ignoring it.
+- [Index pages](index.rt) store entries on both levels. Emit interior records between children.
+  Use `wire::index_payload` on both levels. Keep WITHOUT ROWID records in primary-key-first order
+  for `--index`. Check [index cases](../tests/test_index.py) and all physical indexes with `make corpus`.
 - Results stream on stdout. Use `output::send` to propagate write failures. Diagnostics and per-tree stats
   belong on stderr. A late error can follow rows. Check [the CLI contract](../docs/cli.md) when changing output.
   Keep COUNT(*) independent of payload decoding. LIMIT applies to the aggregate output.

@@ -108,6 +108,23 @@ def check(label, path):
         schema = list(db.execute("SELECT rowid,* FROM sqlite_schema ORDER BY rowid"))
         compare(path, ["--schema"], schema)
         tables = [name for _, kind, name, *_ in schema if kind == "table"]
+        compare(path, ["--tables"], ((name, root) for _, kind, name, _, root, _ in schema if kind == "table"))
+        index_count = index_rows = 0
+        for _, kind, idx, owner, *_ in schema:
+            if kind != "index":
+                continue
+            index = quote(idx)
+            columns, order = [], []
+            for _, cid, name, desc, coll, _ in db.execute(f"PRAGMA index_xinfo({index})"):
+                if cid < -1 or coll.upper() != "BINARY":
+                    raise ValueError(f"extend the physical oracle for {idx}")
+                col = "rowid" if cid == -1 else quote(name)
+                columns.append(col)
+                order.append(col + (" DESC" if desc else " ASC"))
+            sql = (f"SELECT {', '.join(columns)} FROM {quote(owner)} INDEXED BY {index} "
+                   f"ORDER BY {', '.join(order)}")
+            index_rows += compare(path, ["--index", idx], db.execute(sql))
+            index_count += 1
         queries = rows = 0
         for name in tables:
             table = quote(name)
@@ -140,7 +157,7 @@ def check(label, path):
     if fingerprint(path) != before:
         raise ValueError(f"{label}: file changed")
     print(f"{label:12} {len(tables):>4} tables {rows:>8,} rows {queries:>4} queries "
-          f"+ schema + {len(tables)} raw scans • unchanged", flush=True)
+          f"+ schema + {len(tables)} raw scans + {index_count} indexes ({index_rows:,} entries) • unchanged", flush=True)
 
 
 if __name__ == "__main__":

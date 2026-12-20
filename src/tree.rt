@@ -12,24 +12,25 @@ pub struct Bounds {
     pub desc: bool,
     pub limit: usize,
     pub count_only: bool,
+    pub index: bool,
     pub selected: Vec<bool>, // empty for a full scan
 }
 
 impl Bounds {
     pub fn all() -> Bounds {
         Bounds { low: i64::MIN, high: i64::MAX, desc: false, limit: usize::MAX,
-                 count_only: false, selected: Vec::new() }
+                 count_only: false, index: false, selected: Vec::new() }
     }
 }
 
-struct Scan<'a> {
+pub struct Scan<'a> {
     db: &'a Snapshot,
     // One bitmap word per touched group of 64 pages. A point query
     // allocates no space for distant groups it never reaches.
     seen: BTreeMap<u32, u64>,
     visited: usize,
     bounds: &'a Bounds,
-    matched: usize,
+    pub matched: usize,
     previous: Option<i64>,
 }
 
@@ -47,7 +48,7 @@ impl Scan<'_> {
         Ok(())
     }
 
-    fn page(&mut self, n: u32) -> Check<Vec<u8>> {
+    pub fn page(&mut self, n: u32) -> Check<Vec<u8>> {
         self.mark(n)?;
         self.db.page(n)
     }
@@ -56,10 +57,11 @@ impl Scan<'_> {
 // File format §1.6. The header and requested body intervals are disjoint
 // and arrive in increasing order. Keep at most one overflow page. A field
 // after an omitted BLOB needs its chain of next pointers, never its bytes.
-fn payload(scan: &mut Scan<'_>, cell: &[u8], len: usize, id: i64) -> Check<Row> {
+pub fn payload(scan: &mut Scan<'_>, cell: &[u8], len: usize, id: i64) -> Check<Row> {
     let usable = scan.db.header.usable;
     if len > scan.db.header.pages * scan.db.header.size { return Err("payload larger than database"); }
-    let local = wire::local_payload(usable, len);
+    let local = if scan.bounds.index { wire::index_payload(usable, len) }
+                else { wire::local_payload(usable, len) };
     if cell.len() < local { return Err("truncated local payload"); }
     let mut next = 0;
     if local < len {
@@ -99,7 +101,7 @@ fn payload(scan: &mut Scan<'_>, cell: &[u8], len: usize, id: i64) -> Check<Row> 
     })
 }
 
-fn cell_at(p: &[u8], slots: usize, cells: usize, i: usize) -> Check<&[u8]> {
+pub fn cell_at(p: &[u8], slots: usize, cells: usize, i: usize) -> Check<&[u8]> {
     let offset = be16(p, slots + i * 2) as usize;
     if offset < slots + 2 * cells || offset >= p.len() { return Err("invalid cell pointer"); }
     Ok(&p[offset..])
@@ -192,7 +194,10 @@ pub fn scan<F: FnMut(Row) -> Check<()>>(
 ) -> Check<usize> {
     if db.header.encoding != 1 { return Err("need UTF-8 text encoding"); }
     let mut s = Scan { db, seen: BTreeMap::new(), visited: 0, bounds, matched: 0, previous: None };
-    if bounds.limit != 0 && bounds.low <= bounds.high { visit(&mut s, root, 0, &mut emit)?; }
+    if bounds.limit != 0 && bounds.low <= bounds.high {
+        if bounds.index { crate::index::visit(&mut s, root, 0, &mut emit)?; }
+        else { visit(&mut s, root, 0, &mut emit)?; }
+    }
     if stats {
         let decoded = if bounds.count_only { 0 } else { s.matched };
         crate::output::diagnostic(format!("root={} pages_visited={} records_decoded={}",

@@ -22,6 +22,16 @@ The checked build matched SQLite 3.53.1 on all rows and queries, plus three
 schema inspections. File digests and modification times were unchanged.
 Stored rows count each table once, even though both raw and SQL scans visit it.
 
+### Index inspection on main
+
+The runner also checks `--tables` and `--index` after v0.1.0. On the same
+inputs the checked reader matched all 41,960 entries across Chinook's 12
+indexes and all 86,582 entries in the OurAirports identifier index. The
+runner obtains stored column order from SQLite's `PRAGMA index_xinfo`,
+including the rowid suffix. It forces a scan of each named index and
+compares every field in index order. The 128,542 index entries are counted
+separately from the table rows and SQL comparisons above.
+
 ## What's in each database?
 
 * [Chinook](https://github.com/lerocha/chinook-database/tree/7f67772503d71ba90f19283c38e93923addb43fa)

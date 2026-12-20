@@ -1,0 +1,39 @@
+// Unlike table separators, each interior index key is itself a record.
+// Emit it exactly once after its left subtree, then walk the rightmost child.
+use crate::Check;
+use crate::format::{be16, be32, varint};
+use crate::record::Row;
+use crate::tree::{Scan, cell_at, payload};
+
+pub fn visit<F: FnMut(Row) -> Check<()>>(
+    scan: &mut Scan<'_>, n: u32, depth: usize, emit: &mut F,
+) -> Check<()> {
+    if depth > 32 { return Err("index too deep"); }
+    let page = scan.page(n)?;
+    let p = &page[..];
+    let start = wire::btree_start(n);
+    let inner = match p[start] {
+        2 => true,
+        10 => false,
+        _ => return Err("expected an index B-tree"),
+    };
+    let cells = be16(p, start + 3) as usize;
+    let slots = start + if inner { 12 } else { 8 };
+    if slots + 2 * cells > p.len() { return Err("truncated index cell pointers"); }
+    for i in 0..cells {
+        let cell = cell_at(p, slots, cells, i)?;
+        let mut at = 0;
+        if inner {
+            if cell.len() < 5 { return Err("short interior index cell"); }
+            visit(scan, be32(cell, 0), depth + 1, emit)?;
+            at = 4;
+        }
+        let len = varint(cell, &mut at)? as usize;
+        // An index has no standalone rowid. Its primary key is part of
+        // the record, and the physical output contains only those fields.
+        emit(payload(scan, &cell[at..], len, 0)?)?;
+        scan.matched += 1;
+    }
+    if inner { visit(scan, be32(p, start + 8), depth + 1, emit)?; }
+    Ok(())
+}
