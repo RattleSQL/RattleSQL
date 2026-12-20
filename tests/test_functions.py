@@ -25,6 +25,54 @@ class Functions(DatabaseCase):
                     for row, ref in zip(actual, expected):
                         self.assertEqual(list(map(type, row)), list(map(type, ref)))
 
+    def test_length_filter(self):
+        for col in ("id", "s", "t.n", "b", "rowid"):
+            for test in ("", " IS NULL", " NOT IN (1,NULL)", " BETWEEN 1 AND 10", ">=2", "=0", "<>1"):
+                condition = f"length({col}){test}"
+                self.compare(f"SELECT id FROM t WHERE {condition} ORDER BY id",
+                             f"SELECT count(*) FROM t WHERE NOT ({condition}) OR id=4")
+        self.compare("SELECT count(*) FROM t WHERE length(s) AND id>2",
+                     "SELECT count(*) FROM t WHERE NOT length(s)",
+                     "SELECT count(*) FROM t WHERE id IN (SELECT id FROM t z WHERE length(z.s)>1)",
+                     "SELECT x.id,y.id FROM t x LEFT JOIN t y ON x.id=y.id AND length(y.s)>1 ORDER BY x.id",
+                     "SELECT count(*) FROM t WHERE length(s) IN (0,1,2,3)")
+        self.assertEqual(self.cli("SELECT id FROM t WHERE length(b)=?", "700"), "[4]\n")
+        for sql in ("SELECT count(*) FROM t WHERE length(r)=3", "SELECT id FROM t WHERE length(*)",
+                    "SELECT count(*) FROM t WHERE length(b) LIKE '7%'", "SELECT id FROM t WHERE length()",
+                    "SELECT count(*) FROM t INDEXED BY words WHERE length(s)>2"):
+            self.cli(sql, error=True)
+
+    def test_length_group(self):
+        for layout in ("", " WITHOUT ROWID"):
+            self.create("CREATE TABLE t(s TEXT, payload BLOB, n INTEGER, id INTEGER PRIMARY KEY)" + layout, 512,
+                        [(s, b, n, i) for i,(s,b,n) in enumerate([
+                            (None,None,None), ("",b"",1), ("雪",b"123",22), ("a\0b",b"\0",22),
+                            ("a",bytes(750),10), ("雪🪐",bytes(750),-10), ("b",b"xyz",441),
+                            ("雪"*950,b"a",5), ("ab",b"xy",6)])])
+            self.compare("SELECT length(s),count(*) FROM t GROUP BY length(s) ORDER BY 1",
+                         "SELECT count(*),length(s) AS k FROM t GROUP BY k ORDER BY k DESC",
+                         "SELECT length(s) AS k,sum(id),count(s) FROM t GROUP BY 1 ORDER BY k",
+                         "SELECT length(payload),count(DISTINCT id) FROM t GROUP BY length(payload) ORDER BY 1",
+                         "SELECT length(s),length(n),count(*) FROM t GROUP BY length(s),length(n) ORDER BY 1,2",
+                         "SELECT length(id),sum(id) FROM t WHERE length(payload) GROUP BY length(id)",
+                         "SELECT length(s),count(*) FROM t GROUP BY length(s) HAVING count(*)>1 ORDER BY 1",
+                         "SELECT count(*) FROM t GROUP BY length(s) ORDER BY count(*)",
+                         "SELECT length(s),count(s) FROM t WHERE length(n)>99 GROUP BY length(s)",
+                         "SELECT id FROM t WHERE length(payload)>3 ORDER BY id",
+                         "SELECT DISTINCT length(s) FROM t GROUP BY length(s) ORDER BY 1")
+            for query in ("SELECT s FROM t GROUP BY length(s)", "SELECT length(s) FROM t GROUP BY s",
+                          "SELECT length(s) FROM t GROUP BY length(payload)", "SELECT count(*) FROM t GROUP BY length(*)"):
+                self.cli(query, error=True)
+        self.create("CREATE TABLE t(length INTEGER, id INTEGER PRIMARY KEY)", rows=[(1, 11), (0, 3)])
+        self.compare("SELECT id FROM t WHERE length=1", "SELECT length(length),count(*) FROM t GROUP BY length(length)")
+        self.create("CREATE TABLE t(s TEXT,id INTEGER PRIMARY KEY); INSERT INTO t VALUES('a',1),('b',2),('abc',3)")
+        self.compare("SELECT length(s),count(*) FROM t GROUP BY length(s) ORDER BY length(s)",
+                     "SELECT count(*) FROM t GROUP BY length(s) ORDER BY length(s)",
+                     "SELECT length(rowid),count(*) FROM t GROUP BY length(rowid)",
+                     "SELECT length(x.s),count(y.s) FROM t x JOIN t y ON x.id=y.id "
+                     "GROUP BY length(x.s) ORDER BY 1",
+                     "SELECT count(*) FROM (SELECT length(s) AS size FROM t GROUP BY length(s)) WHERE size>1")
+
     def test_columns(self):
         self.compare("SELECT upper(s), lower(s),length(s),typeof(s),s FROM t ORDER BY id",
                      "SELECT length(b),typeof(b),length(n),typeof(n),upper(n),lower(id),typeof(r) FROM t ORDER BY n,id",

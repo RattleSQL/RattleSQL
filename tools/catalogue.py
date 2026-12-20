@@ -106,6 +106,15 @@ WHERE NOT EXISTS (
 ]
 
 
+LENGTHS = [
+    ("title lengths", "SELECT length(Name) AS characters,count(*) AS tracks FROM Track "
+     "GROUP BY characters ORDER BY tracks DESC,characters LIMIT ?", [4], (4, 58, 3503)),
+    ("two characters", "SELECT TrackId,Name FROM Track WHERE length(Name)=? ORDER BY TrackId LIMIT ?",
+     [2, 5], (4, 58, 3503)),
+    ("composer present", "SELECT count(*) FROM Track WHERE length(Composer)", [], (1, 58, 3503)),
+]
+
+
 ALIASES = [
     ("tracks per genre", "SELECT GenreId AS genre,count(1) AS tracks FROM Track WHERE genre IN (1,2,3,4) "
      "GROUP BY genre HAVING tracks>=? ORDER BY tracks DESC,genre", [100], (4, 58, 3503)),
@@ -245,7 +254,7 @@ def run(app, env):
         if {"plans": plans, "hits": dots} != json.loads((ROOT / "site/artists.json").read_text()):
             raise ValueError("review the self-titled albums in site/artists.json")
         for group, queries in (("columns", COLUMN_FILTERS), ("derived", DERIVED),
-                               ("arithmetic", AGGREGATES), ("aliases", ALIASES)):
+                               ("arithmetic", AGGREGATES), ("aliases", ALIASES), ("length", LENGTHS)):
             for name, sql, params, expected in queries:
                 answer, cost = measure(app, env, node, db, path, image, sql, params)
                 if not answer or (cost["rows"], cost["pages"], cost["decoded"]) != expected:

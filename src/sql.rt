@@ -311,20 +311,24 @@ pub fn alias(t: &mut Tokens<'_>, implicit: bool) -> Check<Option<String>> {
     Ok(None)
 }
 
-enum KeyUse { Input, Order, CountOrder }
+enum KeyUse<'a> { Input, Group(&'a [usize]), Order, CountOrder }
 
-fn key_slot(t: &mut Tokens<'_>, table: &Table, visible: &Scope, usage: KeyUse) -> Check<usize> {
+fn key_slot(t: &mut Tokens<'_>, table: &Table, visible: &Scope, usage: KeyUse<'_>) -> Check<usize> {
     let field = reference(t, false)?;
     validate_owner(&field, visible)?;
     let name = field.column.ok_or("expected column")?;
     if field.owner.is_none() {
         let label = match usage {
-            KeyUse::Input => visible.fallback(table, &name),
+            KeyUse::Input | KeyUse::Group(_) => visible.fallback(table, &name),
             _ => visible.labels.iter().find(|a| a.name.eq_ignore_ascii_case(&name)),
         };
         if let Some(alias) = label {
             // A scalar count returns at most one row and needs no sort key.
             if matches!(usage, KeyUse::CountOrder) { return Ok(table.cols.len()); }
+            if let KeyUse::Group(slots) = usage {
+                let slot = slots[alias.output];
+                if slot > table.cols.len() { return Ok(slot); }
+            }
             return alias.source.ok_or("expected a source column");
         }
     }
@@ -417,10 +421,36 @@ fn comparison_field(table: &Table, key: usize) -> Check<(Field, bool, bool)> {
     Ok((Field { slot: Some(col.stored), real: col.real }, numeric, col.text))
 }
 
+fn length_column(t: &mut Tokens<'_>, table: &Table, visible: &Scope) -> Check<Option<usize>> {
+    let mut probe = Tokens { rest: t.rest };
+    if !probe.eat("length") || !probe.eat("(") { return Ok(None); }
+    if scalar::starts(&probe, visible.booleans && unshadowed(table)) {
+        return Err("length needs a column");
+    }
+    let key = key_slot(&mut probe, table, visible, KeyUse::Input)?;
+    if key < table.cols.len() && table.cols[key].real { return Err("length of a real is unsupported"); }
+    probe.expect(")")?;
+    t.rest = probe.rest;
+    Ok(Some(key))
+}
+
 fn predicate(t: &mut Tokens<'_>, table: &Table, visible: &Scope, params: &[Cell<'_>],
              next: &mut usize) -> Prepared<Step> {
-    let key = key_slot(t, table, visible, KeyUse::Input)?;
     let booleans = visible.booleans && unshadowed(table);
+    if let Some(key) = length_column(t, table, visible)? {
+        let slot = if key == table.cols.len() { None } else { Some(table.cols[key].stored) };
+        let mut probe = Tokens { rest: t.rest };
+        let bare = match probe.next() {
+            Ok(op) => ComparisonOp::parse(op).is_none() && !["is", "isnull", "notnull", "between", "in", "not"]
+                .iter().any(|s| op.eq_ignore_ascii_case(s)),
+            Err(_) => true,
+        };
+        let test = if bare { Test::Different(0) } else {
+            condition(t, &Domain { numeric: true, bytes: false }, params, next, booleans)?
+        };
+        return Ok(Step::Length(slot, test));
+    }
+    let key = key_slot(t, table, visible, KeyUse::Input)?;
     let mut probe = Tokens { rest: t.rest };
     if let Some(op) = ComparisonOp::parse(probe.next()?) {
         if !scalar::starts(&probe, booleans) {
@@ -545,7 +575,7 @@ fn term(t: &mut Tokens<'_>, table: &Table, visible: &Scope, params: &[Cell<'_>],
         next: &mut usize, program: &mut Vec<Step>, depth: usize) -> Prepared<()> {
     let booleans = visible.booleans && unshadowed(table);
     if program.len() >= MAX_TERMS {
-        let terms = program.iter().filter(|s| matches!(s, Step::Compare(..) | Step::Columns(..) | Step::Truth(_)));
+        let terms = program.iter().filter(|s| matches!(s, Step::Compare(..) | Step::Length(..) | Step::Columns(..) | Step::Truth(_)));
         if terms.count() >= MAX_TERMS { return Err(PrepareError::Sql("too many conditions")); }
     }
     let mut inversions = 0;
@@ -825,12 +855,34 @@ fn ordinal(t: &mut Tokens<'_>, width: usize) -> Check<Option<usize>> {
     Ok(None)
 }
 
+// The first extra field is reserved for the physical rowid. Keep one
+// integer length per distinct source even if several clauses mention it.
+fn length_slot(table: &Table, key: usize, lengths: &mut Vec<usize>) -> Check<usize> {
+    let n = table.cols.len();
+    let stored = if key == n { n } else {
+        if table.cols[key].real { return Err("length of a real is unsupported"); }
+        table.cols[key].stored
+    };
+    if let Some(i) = lengths.iter().position(|s| *s == stored) { return Ok(n + 1 + i); }
+    if lengths.len() == 8 { return Err("at most eight computed group keys"); }
+    lengths.push(stored);
+    Ok(n + lengths.len())
+}
+
 // Only the visible prefix supplies aliases and numbered positions. Append
 // hidden keys and aggregates once so HAVING and ORDER BY share their values.
 fn group_field(t: &mut Tokens<'_>, table: &Table, visible: &Scope, names: &[String],
-               slots: &mut Vec<usize>, kinds: &mut Vec<Kind>, math: &[(usize, Math)], having: bool) -> Check<usize> {
+               slots: &mut Vec<usize>, kinds: &mut Vec<Kind>, math: &[(usize, Math)],
+               lengths: &mut Vec<usize>, having: bool) -> Check<usize> {
     if !having {
         if let Some(i) = ordinal(t, names.len())? { return Ok(i); }
+        if let Some(key) = length_column(t, table, visible)? {
+            let slot = length_slot(table, key, lengths)?;
+            if let Some(i) = slots.iter().position(|k| *k == slot) { return Ok(i); }
+            slots.push(slot);
+            kinds.push(Kind::Key);
+            return Ok(slots.len() - 1);
+        }
     }
     let Item { field, label, kind, .. } = item(t)?.bind(table, visible)?;
     if label.is_some() { return Err("unexpected group expression alias"); }
@@ -951,7 +1003,7 @@ fn select_fields(bounds: &mut Bounds, slots: &[usize], n: usize, sort: &Option<O
 
 fn select_predicates(selected: &mut [bool], program: &[Step]) {
     for step in program {
-        if let Step::Compare(Some(slot), _) = step { selected[*slot] = true; }
+        if let Step::Compare(Some(slot), _) | Step::Length(Some(slot), _) = step { selected[*slot] = true; }
         if let Step::Columns(a, _, b) = step {
             if let Some(i) = a.slot { selected[i] = true; }
             if let Some(i) = b.slot { selected[i] = true; }
@@ -1373,8 +1425,13 @@ pub fn parse(schema: &[Row], query: &str, params: &[Cell<'_>], derived: Option<&
     }
     let mut by = Vec::new();
     let explicit = t.eat("group");
+    let mut lengths = Vec::new();
     if explicit {
         t.expect("by")?;
+        for (i, calc) in std::mem::take(&mut calculations) {
+            if !matches!(calc, Calculation::Length) { return Err(PrepareError::Sql("unsupported group function")); }
+            slots[i] = length_slot(&table, slots[i], &mut lengths)?;
+        }
         let mut terms = 0;
         loop {
             terms += 1;
@@ -1387,8 +1444,10 @@ pub fn parse(schema: &[Row], query: &str, params: &[Cell<'_>], derived: Option<&
             let key = if let Some(i) = ordinal(&mut t, slots.len())? {
                 if !matches!(kinds[i], Kind::Key) { return Err(PrepareError::Sql("cannot group by aggregate")); }
                 slots[i]
+            } else if let Some(key) = length_column(&mut t, &table, visible)? {
+                length_slot(&table, key, &mut lengths)?
             } else {
-                key_slot(&mut t, &table, visible, KeyUse::Input)?
+                key_slot(&mut t, &table, visible, KeyUse::Group(&slots))?
             };
             by.push((key, false));
             if !t.eat(",") { break; }
@@ -1405,7 +1464,7 @@ pub fn parse(schema: &[Row], query: &str, params: &[Cell<'_>], derived: Option<&
     }
     let having = if t.eat("having") {
         if !explicit && !aggregates { return Err(PrepareError::Sql("HAVING requires grouping or aggregation")); }
-        let key = group_field(&mut t, &table, visible, &column_names, &mut slots, &mut kinds, &math, true)?;
+        let key = group_field(&mut t, &table, visible, &column_names, &mut slots, &mut kinds, &math, &mut lengths, true)?;
         let calc = scalar::calculation(&mut t, params, &mut next, false)?;
         let op = t.next()?;
         let n = integer(&mut t, params, &mut next)?;
@@ -1421,7 +1480,7 @@ pub fn parse(schema: &[Row], query: &str, params: &[Cell<'_>], derived: Option<&
         loop {
             if keys.len() >= 8 { return Err(PrepareError::Sql("at most eight ordering terms")); }
             let key = if grouped {
-                group_field(&mut t, &table, visible, &column_names, &mut slots, &mut kinds, &math, false)?
+                group_field(&mut t, &table, visible, &column_names, &mut slots, &mut kinds, &math, &mut lengths, false)?
             } else if let Some(i) = ordinal(&mut t, column_names.len())? {
                 for (position, _) in &calculations {
                     if *position == i { return Err(PrepareError::Sql("ordering by a computed output is unsupported")); }
@@ -1500,6 +1559,9 @@ pub fn parse(schema: &[Row], query: &str, params: &[Cell<'_>], derived: Option<&
         for &(slot, _) in &by {
             if slot < cols.len() { bounds.selected[slot] = true; }
         }
+        for &slot in &lengths {
+            if slot < cols.len() { bounds.selected[slot] = true; }
+        }
         for kind in &kinds {
             if let Kind::Concat(_, sep, keys) = kind {
                 if let Separator::Column(slot) = sep {
@@ -1510,7 +1572,7 @@ pub fn parse(schema: &[Row], query: &str, params: &[Cell<'_>], derived: Option<&
                 }
             }
         }
-        if join.is_none() && membership.is_none() && table.leading.is_none() && equality
+        if lengths.is_empty() && join.is_none() && membership.is_none() && table.leading.is_none() && equality
             && matches!(bounds.test, Test::Span(_, _) | Test::Bytes(_))
             && !matches!(hint, Some(Indexed::NotIndexed)) {
             if let Some(key) = bounds.filter {
@@ -1530,7 +1592,7 @@ pub fn parse(schema: &[Row], query: &str, params: &[Cell<'_>], derived: Option<&
         bounds.offset = 0;
         bounds.desc = false;
         if bounds.limit != 0 { bounds.limit = usize::MAX; }
-        let groups = Some(Groups { explicit, by, kinds, order, having });
+        let groups = Some(Groups { explicit, by, kinds, order, having, lengths });
         return Ok(Plan { constants: None, math, membership, calculations, root, bounds, slots, real, column_names, join, sort: None, groups });
     }
 

@@ -55,6 +55,7 @@ Combine two counts, sums or averages, or use one numeric operand with +, -, *, /
 Use group_concat or string_agg with a literal or column separator and optional input ORDER BY.
 Compare integers with =, !=, <, <=, >, >= or BETWEEN. Test any column with IS [NOT] NULL.
 Compare two columns with compatible affinities and BINARY collation in WHERE.
+Use length(column) in table filters and GROUP BY for text, BLOBs and integers.
 Combine table filters with NOT, AND, OR and parentheses. Quote text with single quotes.
 Use IN or NOT IN with up to 64 values or a single integer SELECT (up to 65536 rows).
 IN and EXISTS subqueries accept one equality to a qualified outer integer key, also with NOT.

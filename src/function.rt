@@ -35,6 +35,14 @@ fn length(cell: &Cell<'_>) -> Check<Cell<'static>> {
     Ok(Cell::Integer(n as i64))
 }
 
+pub fn length_value(value: &Value) -> Check<Value> {
+    match length(&value.cell())? {
+        Cell::Integer(n) => Ok(Value::Integer(n)),
+        Cell::Null => Ok(Value::Null),
+        _ => Err("expected integer length"),
+    }
+}
+
 fn charge(room: &mut usize, n: usize) -> Check<()> {
     if n > *room { return Err("computed text payload limit exceeded"); }
     *room -= n;

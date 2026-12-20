@@ -259,6 +259,7 @@ pub enum Step {
     Not,
     Compare(Option<usize>, Test), // None is the cell's rowid
     Columns(Field, ComparisonOp, Field),
+    Length(Option<usize>, Test),
     InGroup {
         key: Option<usize>,
         group: Option<usize>,
@@ -311,14 +312,16 @@ pub fn evaluate(program: &[Step], row: &crate::record::Row, right: &[Value]) -> 
         } else if matches!(step, Step::Not) {
             if depth == 0 { return Err("missing condition"); }
             stack[depth - 1] = stack[depth - 1].map(|v| !v);
-        } else if let Step::Compare(key, test) = step {
+        } else if let Step::Compare(key, test) | Step::Length(key, test) = step {
             if depth >= MAX_TERMS { return Err("too many conditions"); }
             let id = Value::Integer(row.id);
             let value = match key {
                 Some(i) => field(&row.fields, right, *i)?,
                 None => &id,
             };
-            stack[depth] = test.truth(value)?;
+            stack[depth] = if matches!(step, Step::Length(..)) {
+                test.truth(&crate::function::length_value(value)?)?
+            } else { test.truth(value)? };
             depth += 1;
         } else if let Step::Columns(a, op, b) = step {
             if depth >= MAX_TERMS { return Err("too many conditions"); }

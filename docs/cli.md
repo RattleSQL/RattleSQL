@@ -214,7 +214,7 @@ SELECT TrackId, upper(Name), length(Name), concat('Track ', TrackId) AS label
 FROM Track ORDER BY TrackId LIMIT 5;
 ```
 
-Use one input column per function in an ungrouped SELECT without DISTINCT.
+Use one input column per function. Except for grouped lengths, use an ungrouped SELECT without DISTINCT.
 Order by a source column. A row can produce up to 16 MiB of new text per projection.
 
 * `upper` and `lower` change ASCII letters only. They preserve embedded NULs.
@@ -223,6 +223,21 @@ Order by a source column. A row can produce up to 16 MiB of new text per project
 * `length` counts characters before the first NUL in text, all bytes in a BLOB
   or characters in a decimal integer. A stored REAL is unsupported.
 * `typeof` returns the SQLite storage class, including `null`.
+
+Use `length(column)` in WHERE, ON and GROUP BY. A bare length in WHERE
+selects nonempty values. The length of NULL is NULL, so `NOT length(Name)`
+selects empty names and skips NULLs.
+
+```sql
+SELECT length(Name) AS characters, count(*) AS tracks
+FROM Track GROUP BY characters
+ORDER BY tracks DESC, characters LIMIT 4;
+```
+
+A length group key can be a function call, its alias or its position.
+The reader computes each length once per input row for grouping. These keys
+use the regular sort budget. The length filter and computed group keys use
+table scans. A forced secondary index is unsupported on these paths.
 
 ### Reading a query result on main
 

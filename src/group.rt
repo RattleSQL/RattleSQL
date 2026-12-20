@@ -52,6 +52,7 @@ pub fn calculate(fields: &mut [Value], expressions: &[(usize, Math)]) -> Check<(
 pub struct Groups {
     pub explicit: bool, // GROUP BY a constant still suppresses the empty group
     pub by: Vec<(usize, bool)>,
+    pub lengths: Vec<usize>, // physical inputs for computed length keys
     pub kinds: Vec<Kind>,
     pub order: Order,
     pub having: Option<(usize, Option<crate::scalar::Calculation>, crate::filter::Test)>,
@@ -185,6 +186,20 @@ fn aggregate(rows: &[Row], ids: &[usize], kind: &Kind, k: usize,
 }
 
 impl Groups {
+    // Give the old rowid sentinel a real slot before extending the row.
+    // Appended keys are part of the ordinary field limit. Compute each
+    // length once per input, never inside the sorting comparator.
+    pub fn prepare(&self, row: &mut Row, width: usize) -> Check<()> {
+        if self.lengths.is_empty() { return Ok(()); }
+        if row.fields.len() != width { return Err("record does not match declared columns"); }
+        row.fields.push(Value::Integer(row.id));
+        for &key in &self.lengths {
+            let value = crate::function::length_value(&row.fields[key])?;
+            row.fields.push(value);
+        }
+        Ok(())
+    }
+
     pub fn collect(&self, input: &Buffer, slots: &[usize], real: &[bool],
                    expressions: &[(usize, Math)]) -> Check<Buffer> {
         let rows = &input.rows;

@@ -4,10 +4,10 @@
 The [corpus](corpus.md) exercises seven supported patterns on 13 tables. Here the SQL varies
 and the data stays fixed. Neither test estimates how many applications will run.
 
-On the [development branch](https://rattlesql.dev/coverage.html) 276 of 358 statements
-match SQLite 3.53.1. Of those, 273 match in order and three return the same rows in
-a different order. The other 82 are refused. The sample includes constant expressions.
-The reader matches 49 of 52 SELECT cases, 99 of 103 WHERE cases, 33 of 47 joins and 21 of 46 subqueries.
+On the [development branch](https://rattlesql.dev/coverage.html) 278 of 358 statements
+match SQLite 3.53.1. Of those, 275 match in order and three return the same rows in
+a different order. The other 80 are refused. The sample includes constant expressions.
+The reader matches 49 of 52 SELECT cases, 100 of 103 WHERE cases, 33 of 47 joins and 21 of 46 subqueries.
 A separate [test](../tests/test_constants.py) compares 3,600 nested expressions, including
 both forms of CASE, COALESCE and IFNULL. It checks the type as well as the value of each result.
 [GLOB tests](../tests/test_sql.py) compare 900 generated patterns on 220 values against SQLite,
@@ -110,6 +110,14 @@ a LEFT JOIN. With `AND a.Name = b.Title` in ON, all 275 artists appear and 11 ha
 a matching album. With `WHERE a.Name = b.Title`, only those 11 remain.
 The runner checks both counts and each artist ID, name and title through the three
 clients. Both forms visit seven data pages and decode 622 records.
+
+### How long is a track title?
+
+The most common length in Chinook is 13 characters, with 227 tracks.
+Four titles are just two characters long. “FX” and “RV” appear once each,
+and two tracks are called “Go”. Another query finds 2,526 tracks with a
+nonempty composer field. Each [length query](cli.md#column-functions-on-main)
+visits 58 data pages and decodes all 3,503 records in `make catalogue`.
 
 ### Arithmetic on totals
 

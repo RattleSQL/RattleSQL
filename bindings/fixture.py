@@ -108,6 +108,16 @@ def parameter_cases(path):
                       ("SELECT x.id,count(y.id) FROM sample x LEFT JOIN sample y ON x.b=y.raw AND y.b<>? "
                        "GROUP BY x.id ORDER BY x.id", [b"a\0b"]),
                       ("SELECT count(*) FROM names x JOIN names y ON NOT x.label=y.label AND y.id>=?", [2]),
+                      ("SELECT id FROM sample WHERE length(raw) BETWEEN ? AND ? ORDER BY id", [1,3]),
+                      ("SELECT count(*) FROM sample WHERE NOT (length(b)=? OR id>?)", [None,5]),
+                      ("SELECT length(s) AS size,count(*) FROM sample GROUP BY size HAVING count(*)>? "
+                       "ORDER BY size LIMIT ?", [0,10]),
+                      ("SELECT length(value),count(*) FROM keyed WHERE length(value)>=? "
+                       "GROUP BY length(value) ORDER BY 1", [1]),
+                      ("SELECT a.id,b.id FROM names a LEFT JOIN sample b ON a.id=b.id AND length(b.raw)>? "
+                       "ORDER BY a.id", [2]),
+                      ("SELECT id FROM names WHERE length(label) IN (?,?) ORDER BY id", [0, 2]),
+                      ("SELECT count(*) FROM sample GROUP BY length(b) ORDER BY length(b) LIMIT ?", [8]),
                       ("SELECT n AS [Track.Id], raw FROM sample WHERE [track.id]>? ORDER BY [Track.Id]", [1]),
                       ("SELECT id AS ident, s AS item FROM sample WHERE item=? ORDER BY ident", ["a\0b"]),
                       ("SELECT k AS number FROM keyed WHERE number>=? ORDER BY number", [7]),
@@ -209,6 +219,10 @@ def parameter_cases(path):
 
 
 REJECTED = [
+    ("SELECT id FROM sample WHERE length(raw)>?", ["1"]),
+    ("SELECT id FROM sample WHERE length(raw)=?", [b"1"]),
+    ("SELECT length(s) FROM sample GROUP BY length(b)", []),
+    ("SELECT id FROM sample INDEXED BY bytes WHERE length(raw)>?", [3]),
     ("SELECT id AS size FROM sample WHERE sample.size>?", [2]),
     ("SELECT n+1 AS adjusted FROM sample WHERE adjusted=?", [2]),
     ("SELECT count(*) AS total FROM sample WHERE total>?", [1]),

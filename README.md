@@ -104,8 +104,9 @@ Query files or in-memory snapshots from [C and C++](bindings/README.md#c-and-c-k
 Run `make preview` to try the development CLI and all three experimental
 drivers on the [same file](bindings/README.md#offline-preview).
 
-[Try](https://rattlesql.dev/coverage.html#artist-totals) the album ranking on Chinook.
-Iron Maiden leads with 21 albums. The [walkthrough](docs/music.md) runs the
-same four screens in Python and TypeScript and measures each query.
+In Chinook, 11 of 275 artists have a self-titled album.
+[Try](https://rattlesql.dev/coverage.html#self-titled) moving one condition from
+`ON` to `WHERE` to see which artists disappear. The [walkthrough](docs/music.md)
+runs four catalogue screens in Python and TypeScript and measures each query.
 
 [CLI](docs/cli.md) · [Roadmap](PLAN.md) · [Contributing](CONTRIBUTING.md) · [Turso](third_party/turso/README.md) · [MIT](LICENSE)
