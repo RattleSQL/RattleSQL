@@ -176,16 +176,33 @@ a numeric constant, NULL or integer parameter. Use a plain SELECT without
 grouping or DISTINCT. Order by a source column. Ordering by a calculation's
 alias or position is unsupported.
 
+### Column functions on main
+
+```sql
+SELECT TrackId, upper(Name), length(Name), concat('Track ', TrackId) AS label
+FROM Track ORDER BY TrackId LIMIT 5;
+```
+
+Use one input column per function in an ungrouped SELECT without DISTINCT.
+Order by a source column. A row can produce up to 16 MiB of new text per projection.
+
+* `upper` and `lower` change ASCII letters only. They preserve embedded NULs.
+* `concat` skips NULLs. Add single-quoted strings before or after the column
+  with up to 64 arguments in total. These three functions take text or integers.
+* `length` counts characters before the first NUL in text, all bytes in a BLOB
+  or characters in a decimal integer. A stored REAL is unsupported.
+* `typeof` returns the SQLite storage class, including `null`.
+
 ### Reading a query result on main
 
 ```sql
 SELECT count(*) FROM (SELECT DISTINCT ArtistId FROM Album);
 WITH recent AS (SELECT TrackId, Name FROM Track ORDER BY TrackId DESC LIMIT 5)
-SELECT recent.Name FROM recent;
+SELECT upper(recent.Name) AS label FROM recent;
 ```
 
 Read one subquery in FROM or use one nonrecursive common table expression
-(CTE). The outer SELECT can pick columns, rename them with AS, expand
+(CTE). The outer SELECT can apply the column functions above, rename columns with AS, expand
 `*` or count the returned rows with `count(*)` or `count(1)`. Put parameters,
 filtering, ordering and pagination in the inner query. The outer query
 consumes rows as they arrive, without collecting another copy.

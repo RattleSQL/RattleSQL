@@ -43,6 +43,7 @@ Keep the path stable. Files with multiple hard links are refused.
 SELECT [DISTINCT] * | columns FROM table [AS alias] [INDEXED BY name | NOT INDEXED]
   [WHERE predicate] [GROUP BY keys] [HAVING aggregate op n] [ORDER BY keys] [LIMIT n [OFFSET m]]
 Project a numeric column with +, -, *, / or % and a constant. LIMIT accepts integer expressions.
+Use upper, lower, length, typeof or concat on one column. Concat also takes literal text.
 Without FROM, SELECT evaluates constant expressions.
 Project columns or count(*) from one FROM (SELECT ...) source or nonrecursive WITH clause.
 Use [INNER | LEFT] JOIN table ON a.key=b.key. One key must alias the rowid.

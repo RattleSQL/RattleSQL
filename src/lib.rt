@@ -11,6 +11,7 @@ mod schema;
 mod sql;
 mod derived;
 mod scalar;
+mod function;
 mod sort;
 mod group;
 mod join;
@@ -162,7 +163,7 @@ impl Statement<'_> {
                 rows = rows.checked_add(1).ok_or("subquery count overflow")?;
                 Ok(())
             } else {
-                emit(&outer.project(row)?)
+                emit(&outer.project(row, &mut Vec::new())?)
             }
         })?;
         // Count emitted rows, including the single row of an inner COUNT on
@@ -223,13 +224,13 @@ impl Statement<'_> {
             stats.matched = 0;
             for i in order.skip..sorted.len() {
                 if stats.matched == order.take { break; }
-                emit(&sql::project(plan, &buffer.rows[sorted[i]])?)?;
+                emit(&sql::project(plan, &buffer.rows[sorted[i]], &mut Vec::new())?)?;
                 stats.matched += 1;
             }
             return Ok(stats);
         }
         let stats = self.rows(progress, |row| {
-            emit(&sql::project(plan, &row)?)
+            emit(&sql::project(plan, &row, &mut Vec::new())?)
         })?;
         if plan.bounds.count_only && plan.bounds.limit != 0 {
             emit(&[Cell::Integer(stats.matched as i64)])?;

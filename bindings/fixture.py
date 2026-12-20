@@ -84,6 +84,17 @@ def parameter_cases(path):
                       ("SELECT count(*) FROM sample WHERE n=? LIMIT ?", [None, 0]),
                       ("SELECT count(*) FROM sample WHERE raw=?", ["a\0b"]),
                       ("SELECT id FROM sample WHERE raw=? ORDER BY id", ["missing"])])
+        cases.extend([
+            ("SELECT upper(label),lower(label) AS small,length(label),label FROM names WHERE id>=? ORDER BY id", [0]),
+            ("SELECT typeof(raw),length(raw) FROM sample WHERE id<? ORDER BY id", [18]),
+            ("SELECT typeof(id),length(id),upper(id) FROM sample WHERE raw=? ORDER BY id", [7]),
+            ("SELECT length(label) AS size,upper(label) FROM names WHERE label=?", ["missing"]),
+            ("WITH c AS (SELECT upper(label) AS n FROM names WHERE id<? ORDER BY id) SELECT lower(c.n), n FROM c", [9]),
+            ("SELECT length(x.label),typeof(x.label) FROM (SELECT label FROM names ORDER BY id LIMIT ?) x", [10]),
+        ])
+        if sqlite3.sqlite_version_info >= (3, 44):
+            cases.append(("SELECT upper(v),v FROM (SELECT concat('[',label,']') AS v FROM names "
+                          "WHERE id>=? ORDER BY id)", [0]))
         results = []
         for sql, params in cases:
             cursor = db.execute(sql, params)
@@ -92,6 +103,9 @@ def parameter_cases(path):
 
 
 REJECTED = [
+    ("SELECT upper(label) AS name FROM names ORDER BY name", []),
+    ("SELECT lower(x.label) FROM (SELECT label FROM names) y", []),
+    ("SELECT concat(label,id) FROM names WHERE id=?", [1]),
     ("SELECT id FROM names WHERE label LIKE ?", [b"A"]),
     ("SELECT id FROM (SELECT id FROM names WHERE id=?)", ["1"]),
     ("WITH c AS (SELECT id FROM names) SELECT missing FROM c", []),

@@ -1,0 +1,89 @@
+// One input slot per computed column. Keep the source borrowed, and retain
+// any generated strings until the consumer returns from its row callback.
+use crate::{Cell, Check, Value, scalar};
+use crate::sort::BYTES;
+
+pub enum Calculation {
+    Arithmetic(scalar::Calculation),
+    Upper,
+    Lower,
+    Length,
+    TypeOf,
+    Concat(String, String),
+}
+
+fn storage(cell: &Cell<'_>) -> &'static str {
+    match cell {
+        Cell::Null => "null",
+        Cell::Integer(_) => "integer",
+        Cell::Real(_) => "real",
+        Cell::Text(_) => "text",
+        Cell::Blob(_) => "blob",
+    }
+}
+
+// Like Turso Value::exec_length, stop at U+0000 for text only. The
+// record decoder already requires valid UTF-8, so count Unicode scalars.
+fn length(cell: &Cell<'_>) -> Check<Cell<'static>> {
+    let n = match cell {
+        Cell::Null => return Ok(Cell::Null),
+        Cell::Blob(b) => b.len(),
+        Cell::Text(s) => s.chars().take_while(|c| *c != '\0').count(),
+        Cell::Integer(i) => i.to_string().len(),
+        Cell::Real(_) => return Err("length of a real is unsupported"),
+    };
+    Ok(Cell::Integer(n as i64))
+}
+
+fn charge(room: &mut usize, n: usize) -> Check<()> {
+    if n > *room { return Err("computed text payload limit exceeded"); }
+    *room -= n;
+    Ok(())
+}
+
+fn text(calc: &Calculation, cell: &Cell<'_>, room: &mut usize) -> Check<Value> {
+    let number;
+    let source = match cell {
+        Cell::Null => {
+            if !matches!(calc, Calculation::Concat(_, _)) { return Ok(Value::Null); }
+            ""
+        }
+        Cell::Integer(i) => { number = i.to_string(); number.as_str() }
+        Cell::Text(s) => *s,
+        _ => return Err("expected text or integer for string function"),
+    };
+    charge(room, source.len())?;
+    Ok(Value::Text(match calc {
+        Calculation::Upper => source.to_ascii_uppercase(),
+        Calculation::Lower => source.to_ascii_lowercase(),
+        Calculation::Concat(prefix, suffix) => {
+            charge(room, prefix.len())?;
+            charge(room, suffix.len())?;
+            let mut result = prefix.to_string();
+            result.push_str(source);
+            result.push_str(suffix);
+            result
+        }
+        _ => return Err("expected string function"),
+    }))
+}
+
+pub fn apply<'a>(calculations: &[(usize, Calculation)], cells: &mut [Cell<'a>],
+                 scratch: &'a mut Vec<(usize, Value)>) -> Check<()> {
+    let mut room = BYTES;
+    for (i, calc) in calculations {
+        let cell = &cells[*i];
+        cells[*i] = match calc {
+            Calculation::Arithmetic(op) => op.apply(cell)?,
+            Calculation::TypeOf => Cell::Text(storage(cell)),
+            Calculation::Length => length(cell)?,
+            _ => {
+                scratch.push((*i, text(calc, cell, &mut room)?));
+                continue;
+            }
+        };
+    }
+    // Finish growing the vector before borrowing any of its contents.
+    for (i, value) in scratch.iter() { cells[*i] = value.cell(); }
+    Ok(())
+}

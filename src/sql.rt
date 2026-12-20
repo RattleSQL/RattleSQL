@@ -1,5 +1,6 @@
 // Intentionally small grammar. Reject unknown syntax before reading any rows.
 use crate::{Check, scalar};
+use crate::function::Calculation;
 use crate::filter::{MAX_TERMS, Step, Test};
 use crate::record::{Cell, Row, Value};
 use crate::tree::{Access, Bounds};
@@ -484,6 +485,45 @@ pub fn item(t: &mut Tokens<'_>) -> Check<Item> {
     Ok(Item { kind, field, label, expression })
 }
 
+// Parse scalar calls only in a SELECT list. Grouping and sorting still
+// require source columns or supported aggregates, never their raw operands.
+pub fn projection(t: &mut Tokens<'_>) -> Check<(Item, Option<Calculation>)> {
+    let saved = t.rest;
+    let mut calc = if t.eat("upper") { Calculation::Upper }
+        else if t.eat("lower") { Calculation::Lower }
+        else if t.eat("length") { Calculation::Length }
+        else if t.eat("typeof") { Calculation::TypeOf }
+        else if t.eat("concat") { Calculation::Concat(String::new(), String::new()) }
+        else { return Ok((item(t)?, None)); };
+    if !t.eat("(") {
+        t.rest = saved;
+        return Ok((item(t)?, None));
+    }
+    let mut field = None;
+    let mut args = 0;
+    loop {
+        args += 1;
+        if args > 64 { return Err("too many function arguments"); }
+        if matches!(calc, Calculation::Concat(_, _)) && t.eat("null") {
+            // SQLite's concat skips NULL arguments.
+        } else if t.rest.trim_start().starts_with('\'') {
+            let Calculation::Concat(prefix, suffix) = &mut calc else { return Err("expected one column"); };
+            let part = t.literal()?;
+            if field.is_none() { prefix.push_str(&part); } else { suffix.push_str(&part); }
+        } else {
+            if field.is_some() || t.eat("null") || t.eat("distinct") || t.eat("all") {
+                return Err("expected one column in function");
+            }
+            field = Some(reference(t, false)?);
+        }
+        if !matches!(calc, Calculation::Concat(_, _)) || !t.eat(",") { break; }
+    }
+    t.expect(")")?;
+    let field = field.ok_or("expected one column in function")?;
+    let expression = saved[..saved.len()-t.rest.len()].trim_start().to_string();
+    Ok((Item { kind: Kind::Key, field, label: alias(t, false)?, expression }, Some(calc)))
+}
+
 fn ordinal(t: &mut Tokens<'_>, width: usize) -> Check<Option<usize>> {
     let saved = t.rest;
     if let Ok(n) = t.next()?.parse::<usize>() {
@@ -528,7 +568,7 @@ fn group_field(t: &mut Tokens<'_>, table: &Table, visible: &Scope, names: &[Stri
 
 pub struct Plan {
     pub constants: Option<Vec<Value>>,
-    calculations: Vec<(usize, scalar::Calculation)>,
+    calculations: Vec<(usize, Calculation)>,
     pub root: u32,
     pub bounds: Bounds,
     pub column_names: Vec<String>,
@@ -705,9 +745,10 @@ pub fn parse(schema: &[Row], query: &str, params: &[Cell<'_>], derived: bool) ->
     loop {
         let start = t.rest.trim_start();
         let parens = t.eat("(");
-        let mut output = item(&mut t)?;
-        let calc = scalar::calculation(&mut t, params, &mut next)?;
-        if calc.is_some() {
+        let (mut output, mut calc) = projection(&mut t)?;
+        if let Some(op) = scalar::calculation(&mut t, params, &mut next)? {
+            if calc.is_some() { return Err(PrepareError::Sql("arithmetic on functions is unsupported")); }
+            calc = Some(Calculation::Arithmetic(op));
             if output.field.column.is_none() || output.label.is_some() || !matches!(output.kind, Kind::Key) {
                 return Err(PrepareError::Sql("expected a column before arithmetic"));
             }
@@ -771,7 +812,7 @@ pub fn parse(schema: &[Row], query: &str, params: &[Cell<'_>], derived: bool) ->
             kinds.push(Kind::Key);
             slots.push(slot);
             if let Some(calc) = calc {
-                if slot < cols.len() && !cols[slot].filterable && !cols[slot].real {
+                if matches!(calc, Calculation::Arithmetic(_)) && slot < cols.len() && !cols[slot].filterable && !cols[slot].real {
                     return Err(PrepareError::Sql("expected a numeric column"));
                 }
                 calculations.push((slots.len()-1, calc));
@@ -1011,7 +1052,7 @@ pub fn parse(schema: &[Row], query: &str, params: &[Cell<'_>], derived: bool) ->
     Ok(Plan { constants: None, membership, calculations, root, bounds, slots, real, column_names, join, sort, groups: None })
 }
 
-pub fn project<'a>(plan: &Plan, row: &'a Row) -> Check<Vec<Cell<'a>>> {
+pub fn project<'a>(plan: &Plan, row: &'a Row, scratch: &'a mut Vec<(usize, Value)>) -> Check<Vec<Cell<'a>>> {
     if row.fields.len() != plan.real.len() { return Err("record does not match declared columns"); }
     let mut values = Vec::new();
     for &slot in &plan.slots {
@@ -1028,6 +1069,6 @@ pub fn project<'a>(plan: &Plan, row: &'a Row) -> Check<Vec<Cell<'a>>> {
             values.push(field.cell());
         }
     }
-    for (i, calc) in &plan.calculations { values[*i] = calc.apply(&values[*i])?; }
+    crate::function::apply(&plan.calculations, &mut values, scratch)?;
     Ok(values)
 }

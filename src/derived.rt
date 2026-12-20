@@ -1,6 +1,7 @@
 // A single-use FROM subquery or CTE can feed an outer projection or count
 // directly. Never interpret an inner output name as a physical table slot.
-use crate::{Cell, Check, Row};
+use crate::{Cell, Check, Row, Value};
+use crate::function::Calculation;
 use crate::group::Kind;
 use crate::sql::{self, Item, Plan, Prepared, PrepareError};
 use crate::token::Tokens;
@@ -9,10 +10,11 @@ pub struct Outer {
     pub names: Vec<String>,
     pub count: bool,
     slots: Vec<usize>,
+    calculations: Vec<(usize, Calculation)>,
 }
 
 impl Outer {
-    pub fn project<'a>(&self, row: &[Cell<'a>]) -> Check<Vec<Cell<'a>>> {
+    pub fn project<'a>(&self, row: &[Cell<'a>], scratch: &'a mut Vec<(usize, Value)>) -> Check<Vec<Cell<'a>>> {
         let mut fields = Vec::new();
         for &i in &self.slots {
             fields.push(match row.get(i).ok_or("missing subquery output")? {
@@ -23,6 +25,7 @@ impl Outer {
                 Cell::Null => Cell::Null,
             });
         }
+        crate::function::apply(&self.calculations, &mut fields, scratch)?;
         Ok(fields)
     }
 }
@@ -47,19 +50,19 @@ fn body<'a>(t: &mut Tokens<'a>) -> Check<&'a str> {
     }
 }
 
-fn outputs(t: &mut Tokens<'_>) -> Check<Vec<Item>> {
+fn outputs(t: &mut Tokens<'_>) -> Check<Vec<(Item, Option<Calculation>)>> {
     t.expect("select")?;
     let mut items = Vec::new();
     loop {
         if items.len() == 64 { return Err("at most 64 outer columns"); }
-        items.push(sql::item(t)?);
+        items.push(sql::projection(t)?);
         if !t.eat(",") { break; }
     }
     t.expect("from")?;
     Ok(items)
 }
 
-fn bind(items: Vec<Item>, source: Option<String>, inner: &[String]) -> Check<Outer> {
+fn bind(items: Vec<(Item, Option<Calculation>)>, source: Option<String>, inner: &[String]) -> Check<Outer> {
     if inner.len() > 64 { return Err("at most 64 subquery columns"); }
     for i in 0..inner.len() {
         for name in &inner[..i] {
@@ -68,9 +71,10 @@ fn bind(items: Vec<Item>, source: Option<String>, inner: &[String]) -> Check<Out
     }
     let mut slots = Vec::new();
     let mut names = Vec::new();
+    let mut calculations = Vec::new();
     let mut count = false;
     let width = items.len();
-    for Item { kind, field, label, expression } in items {
+    for (Item { kind, field, label, expression }, calc) in items {
         if let Some(owner) = field.owner {
             let Some(alias) = &source else { return Err("unknown subquery qualifier"); };
             if !owner.eq_ignore_ascii_case(alias) { return Err("unknown subquery qualifier"); }
@@ -87,7 +91,12 @@ fn bind(items: Vec<Item>, source: Option<String>, inner: &[String]) -> Check<Out
             }
             let i = slot.ok_or("unknown subquery column")?;
             slots.push(i);
-            names.push(match label { Some(name) => name, None => inner[i].to_string() });
+            if let Some(calc) = calc {
+                calculations.push((slots.len()-1, calc));
+                names.push(match label { Some(name) => name, None => expression });
+            } else {
+                names.push(match label { Some(name) => name, None => inner[i].to_string() });
+            }
         } else {
             for i in 0..inner.len() {
                 slots.push(i);
@@ -96,7 +105,7 @@ fn bind(items: Vec<Item>, source: Option<String>, inner: &[String]) -> Check<Out
         }
         if names.len() > 64 { return Err("at most 64 outer columns"); }
     }
-    Ok(Outer { names, slots, count })
+    Ok(Outer { names, slots, count, calculations })
 }
 
 pub fn prepare(schema: &[Row], query: &str, params: &[Cell<'_>]) -> Prepared<(Plan, Option<Outer>)> {

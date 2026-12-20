@@ -231,6 +231,7 @@
       "matches": {
         "select-avg": 4,
         "select-sum": 22,
+        "select-limit": 59,
         "select-count": 66,
         "select-count-2": 73,
         "select-count-constant-true": 80,
@@ -248,6 +249,10 @@
     "subquery": {
       "queries": 46,
       "matches": {
+        "subquery-inner-filter": 4,
+        "subquery-inner-filter-cte": 14,
+        "subquery-without-alias": 46,
+        "subquery-without-alias-cte": 56,
         "subquery-no-alias-on-col": 67,
         "subquery-no-alias-on-col-cte": 76,
         "subquery-no-alias-on-col-named": 86,
@@ -256,6 +261,8 @@
         "subquery-select-star-cte": 114,
         "subquery-select-table-star": 124,
         "subquery-select-table-star-cte": 133,
+        "subquery-orderby-limit": 169,
+        "subquery-orderby-limit-cte": 184,
         "subquery-count-distinct-age": 543
       }
     }

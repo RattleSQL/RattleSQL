@@ -1,0 +1,62 @@
+"""Scalar functions on stored columns and on subquery outputs."""
+from contextlib import closing
+import json
+import sqlite3
+
+from support import DatabaseCase
+
+
+class Functions(DatabaseCase):
+    def setUp(self):
+        super().setUp()
+        self.create("""CREATE TABLE t(id INTEGER PRIMARY KEY,s TEXT,n INTEGER,r REAL,b BLOB);
+                       CREATE INDEX words ON t(s);""", size=512, rows=[
+            (1, None, None, None, None), (2, "", 0, 1.25, b""),
+            (3, "a\0Bc", -7, 2.0, b"\0\xff"), (4, "Straße 雪 Éé🪐", -(1 << 63), -1.5, bytes(700)),
+            (5, "A" * 6000, 7, 0.25, b"x")])
+
+    def compare(self, *queries):
+        with closing(sqlite3.connect(self.file.as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
+            for sql in queries:
+                with self.subTest(sql=sql):
+                    expected = db.execute(sql).fetchall()
+                    actual = [tuple(json.loads(line)) for line in self.cli(sql).splitlines()]
+                    self.assertEqual(actual, expected)
+                    for row, ref in zip(actual, expected):
+                        self.assertEqual(list(map(type, row)), list(map(type, ref)))
+
+    def test_columns(self):
+        self.compare("SELECT upper(s), lower(s),length(s),typeof(s),s FROM t ORDER BY id",
+                     "SELECT length(b),typeof(b),length(n),typeof(n),upper(n),lower(id),typeof(r) FROM t ORDER BY n,id",
+                     "SELECT typeof(rowid),length(rowid),upper(t.s) AS label FROM t WHERE id=3",
+                     "SELECT upper(s),lower(s) FROM t INDEXED BY words WHERE s='a' ORDER BY id",
+                     "SELECT upper(s),length(s) FROM t INDEXED BY words WHERE s='' ORDER BY id",
+                     "SELECT upper(a.s),lower(b.s) FROM t a LEFT JOIN t b ON a.id=b.n ORDER BY a.id",
+                     "WITH w AS (SELECT s AS x FROM t ORDER BY id LIMIT 4) SELECT lower(x), upper(w.x), x FROM w",
+                     "SELECT length(x.s), upper(x.s) FROM (SELECT s FROM t ORDER BY id DESC LIMIT 3) x",
+                     "SELECT typeof(n),length(n) FROM (SELECT count(*) AS n FROM t WHERE id>900)")
+        self.create("CREATE TABLE t(upper TEXT,length INTEGER); INSERT INTO t VALUES('a',2);")
+        self.compare("SELECT upper, length, upper(upper), length(length) FROM t")
+
+    def test_concat(self):
+        if sqlite3.sqlite_version_info < (3, 44):
+            self.skipTest("SQLite concat needs 3.44")
+        self.compare("SELECT concat(s),concat('a',s,'b'),concat(n,'!'),concat(NULL,s,NULL) FROM t ORDER BY id",
+                     "SELECT upper(x.v),concat('☽ ',v,'?') FROM "
+                     "(SELECT concat(t.s,'!!!') AS v FROM t ORDER BY id LIMIT 4) x",
+                     "WITH x AS (SELECT concat('O''Brien ',s) AS v FROM t WHERE id=1) SELECT x.* FROM x")
+
+    def test_reject(self):
+        for sql in ("SELECT upper(*) FROM t", "SELECT length(s,s) FROM t", "SELECT concat() FROM t",
+                    "SELECT concat(s,n) FROM t", "SELECT lower(missing.s) FROM t",
+                    "SELECT upper(s) AS s FROM t ORDER BY s", "SELECT lower(s) FROM t ORDER BY 1",
+                    "SELECT DISTINCT upper(s) FROM t", "SELECT lower(s) FROM t GROUP BY s",
+                    "SELECT typeof(b)+1 FROM t", "SELECT lower(b) FROM t WHERE id=3",
+                    "SELECT length(r) FROM t WHERE id=2", "SELECT upper(x.s) FROM (SELECT s FROM t) y"):
+            with self.subTest(sql=sql):
+                self.cli(sql, error=True)
+
+    def test_output_budget_is_shared(self):
+        self.create("CREATE TABLE t(s TEXT)", rows=[("x" * 1048577,)])
+        sql = "SELECT " + ",".join(["lower(s)"] * 16) + " FROM t"
+        self.assertIn("payload limit", self.cli(sql, error=True))

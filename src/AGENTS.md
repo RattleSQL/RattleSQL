@@ -72,6 +72,9 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   specific key that led to it. Check misses and both directions in `make indexes bindings-test`.
 - Compute column arithmetic after restoring rowids and REAL affinity. Reject orders by a computed alias
   or position until sorting can use that value. Sorting by the source column can reverse the result.
+- For [column functions](function.rt), fill owned results before borrowing text for the callback.
+  Keep scratch space local to each row and projection. Check `length` before NUL versus `upper`
+  across NUL, and compare names in the shared driver fixture. Charge computed text before copying.
 - Keep naturally ordered plans streaming. For [buffered orders](sort.rt), retain the sort keys even
   when absent from the projection, apply pagination after ordering and account for all retained fields.
   Check hard limits before output. Exercise cancellation while collecting rows in `make bindings-test`.
