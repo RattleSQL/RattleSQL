@@ -14,8 +14,8 @@ from urllib.request import urlopen
 from matrix import BINARY, ROOT
 
 
-def source(path, digest, *, origin="https://raw.githubusercontent.com/"):
-    target = ROOT / ".local" / "corpus" / Path(path).name
+def source(path, digest, *, cache_name=None, origin="https://raw.githubusercontent.com/"):
+    target = ROOT / ".local" / "corpus" / (cache_name or Path(path).name)
     if target.exists():
         data = target.read_bytes()
     else:

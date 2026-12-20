@@ -1,0 +1,47 @@
+{
+  "pin": "e716c4d73a63fcca51961b8ecdc1e6e8678685fb",
+  "suites": {
+    "select": {
+      "queries": 52,
+      "matches": {
+        "select-limit-0": 73,
+        "realify": 121,
+        "limit-complex-exprs-limit-const-1": 461
+      }
+    },
+    "where": {
+      "queries": 103,
+      "matches": {
+        "where-clause-eq": 4
+      }
+    },
+    "orderby": {
+      "queries": 29,
+      "matches": {
+        "rowid_or_integer_pk_desc": 194
+      }
+    },
+    "offset": {
+      "queries": 6,
+      "matches": {}
+    },
+    "join": {
+      "queries": 47,
+      "matches": {}
+    },
+    "groupby": {
+      "queries": 31,
+      "matches": {}
+    },
+    "agg-functions": {
+      "queries": 44,
+      "matches": {
+        "select-count-2": 73
+      }
+    },
+    "subquery": {
+      "queries": 46,
+      "matches": {}
+    }
+  }
+}

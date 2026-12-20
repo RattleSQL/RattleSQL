@@ -1,0 +1,36 @@
+# Which SQL queries work?
+
+[`make dialect`](../tools/dialect.py) compares RattleSQL and SQLite on 358 read statements.
+The [corpus](corpus.md) exercises seven supported patterns on 13 tables. Here the SQL varies
+and the data stays fixed. Neither test estimates how many applications will run.
+
+## Reproduce
+
+Run `make dialect` from the checkout. The first run downloads about 1.3 MB of [Turso inputs](../third_party/turso/README.md)
+and checks their SHA-256 digests. Later runs check the cached copies. To see individual refusals, run
+`python3 tools/dialect.py --verbose` after building. Use `RATTLESQL_BIN=bazel-bin/rattlesql make dialect`
+after `make proof` to check the native executable built with proof checking.
+
+For a new match, run `make dialect-record` and review [the diff](../site/queries.json).
+The runner checks each previous match by name. A different result, a partial row stream followed
+by an error, or a process crash fails the run. A refusal requires exit 1, a diagnostic and no output.
+Tests compare typed values in returned order. Without a complete ORDER BY, two valid SQL results can
+differ in order. Investigate any such difference before changing the comparison.
+
+## Inputs
+
+At [e716c4d](https://github.com/tursodatabase/turso/tree/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests)
+use the `default.sqltest` files in select, where, orderby, offset, join, groupby, agg-functions and subquery.
+Of 391 tests, exclude 13 expected errors, one EXPLAIN, 15 multi-statement cases and four queries using
+`random()` or `sqlite_version()`. Keep each other SELECT or WITH statement intact.
+
+SQLite backs up Turso's [testing.db](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/testing/system/testing.db)
+into a closed rollback-mode snapshot. It contains 10,000 users and 11 products. The rows differ from the
+upstream generated fixture. SQLite supplies fresh expected results on the same bytes. The upstream expected
+text is unused. This sample does not test errors, column names, performance, writes or live databases.
+
+## Starting point
+
+On [0b7fe56](https://github.com/RattleSQL/RattleSQL/commit/0b7fe56) and v0.1.0, six statements matched
+SQLite 3.53.1 and 352 were refused. The development branch already supported covering seeks and parameter
+binding. This sample contains no bound parameters. See [index reads](indexes.md) for separate measurements.

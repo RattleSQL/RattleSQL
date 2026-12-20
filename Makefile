@@ -183,3 +183,10 @@ crash-replay: proof
 	@tools/bazel build //transactions
 	RATTLESQL_BIN=bazel-bin/rattlesql RATTLESQL_TX=bazel-bin/transactions/transactions \
 	    python3 transactions/capture.py
+
+.PHONY: dialect dialect-record
+dialect: build
+	python3 tools/dialect.py
+
+dialect-record: proof
+	RATTLESQL_BIN=bazel-bin/rattlesql python3 tools/dialect.py --record

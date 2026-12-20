@@ -27,6 +27,9 @@
   `make bindings-node-corpus` sends the same statements to a separate Node process. Keep its
   typed transport in [corpus.js](../bindings/node/corpus.js) aligned with the SQLite oracle.
   Update [the corpus](../docs/corpus.md) with any fixture or oracle change.
+- Keep [the SQL sample](../docs/dialect.md) fixed. Refusals require a diagnostic and no rows.
+  Never convert a crash or wrong result into a refusal. Run `make dialect-record` after adding SQL,
+  inspect each gain and compare with `make dialect`. A pin or selection change requires a new baseline.
 - `make compatibility` runs both CLIs and the installed drivers against the same files.
   Verify the released archive against the [pinned digest](../docs/release.md) before extracting
   the executable. Test the preview from its extracted directory. Check refusals
