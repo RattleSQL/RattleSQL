@@ -56,7 +56,7 @@ impl Test {
         }
     }
 
-    fn bytes_match(value: &Cell<'_>, wanted: &Value) -> bool {
+    pub fn bytes_match(value: &Cell<'_>, wanted: &Value) -> bool {
         match (value, wanted) {
             (Cell::Text(a), Value::Text(b)) => *a == b.as_str(),
             (Cell::Blob(a), Value::Blob(b)) => *a == b.as_slice(),

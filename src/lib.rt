@@ -224,7 +224,7 @@ impl Statement<'_> {
         if let Some(groups) = &plan.groups {
             let mut input = sort::Buffer::new();
             let mut real = plan.real.to_vec();
-            if !groups.lengths.is_empty() { real.resize(real.len() + 1 + groups.lengths.len(), false); }
+            if !groups.computed.is_empty() { real.resize(real.len() + 1 + groups.computed.len(), false); }
             let mut stats = self.rows(progress, |mut row| {
                 groups.prepare(&mut row, plan.real.len())?;
                 input.push(row, real.len())?;

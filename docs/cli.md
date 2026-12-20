@@ -241,6 +241,21 @@ The reader computes each length once per input row for grouping. These keys
 use the regular sort budget. The length filter and computed group keys use
 table scans. A forced secondary index is unsupported on these paths.
 
+### Grouping by a comparison
+
+```sql
+SELECT Composer = 'AC/DC' AS credited, count(*) AS tracks
+FROM Track GROUP BY credited ORDER BY credited;
+```
+
+The three possible results are NULL for a missing composer, 0 for another
+credit and 1 for an exact match. Use `=`, `==`, `!=` or `<>` on a BINARY
+text, BLOB or untyped column with a string literal, NULL or a bound text,
+BLOB or NULL value. A BLOB and a string with identical bytes are different.
+Group by the expression, its alias or its position. For a bound comparison,
+using the alias needs only one parameter. The same scan and buffer limits
+as for a length key apply.
+
 ### Functions on aggregate results
 
 Apply one of the same six functions to a single aggregate. For example,

@@ -117,6 +117,19 @@ def parameter_cases(path):
                       ("SELECT a.id,b.id FROM names a LEFT JOIN sample b ON a.id=b.id AND length(b.raw)>? "
                        "ORDER BY a.id", [2]),
                       ("SELECT id FROM names WHERE length(label) IN (?,?) ORDER BY id", [0, 2]),
+                      ("SELECT id,raw=?,s=?,b<>? FROM sample WHERE id>=? ORDER BY id", [b"7", "7", "7", 0]),
+                      ("SELECT label=? AS flag,count(*) FROM names GROUP BY flag ORDER BY flag", ["a\0b"]),
+                      ("SELECT label=? AS flag,count(*) FROM names GROUP BY label=? ORDER BY label=?", ["A"]*3),
+                      ("SELECT raw!=? AS flag,sum(n) FROM sample GROUP BY 1 ORDER BY 1", [b"a\0b"]),
+                      ("SELECT raw==?,count(*) FROM sample GROUP BY 1 ORDER BY 1", [None]),
+                      ("SELECT raw=?,count(*) FROM sample GROUP BY 1 ORDER BY 1", ["雪"*1500]),
+                      ("SELECT raw=?,count(*) FROM sample GROUP BY 1 ORDER BY 1", [b"\0\xff"*3000]),
+                      ("SELECT value=? AS flag,count(*) FROM keyed GROUP BY flag ORDER BY flag", ["é"]),
+                      ("SELECT label = ?,id FROM names WHERE id>? ORDER BY id", ["", 100]),
+                      ("WITH q AS (SELECT s=? AS flag,count(*) AS n FROM sample GROUP BY flag) "
+                       "SELECT flag,n FROM q WHERE n>=? ORDER BY n,flag", ["7",1]),
+                      ("SELECT count(*) FROM sample GROUP BY raw=? ORDER BY raw=?", ["a\0b"]*2),
+                      ("SELECT n,raw<>? FROM sample INDEXED BY bytes WHERE raw=?", [b"7","7"]),
                       ("SELECT count(*) FROM sample GROUP BY length(b) ORDER BY length(b) LIMIT ?", [8]),
                       ("SELECT n AS [Track.Id], raw FROM sample WHERE [track.id]>? ORDER BY [Track.Id]", [1]),
                       ("SELECT id AS ident, s AS item FROM sample WHERE item=? ORDER BY ident", ["a\0b"]),
@@ -273,6 +286,12 @@ DATA_ERRORS = [
 
 
 REJECTED = [
+    ("SELECT label=? FROM names", [7]),
+    ("SELECT insensitive=? FROM sample", ["A"]),
+    ("SELECT count(*) FROM sample GROUP BY trimmed=?", ["A"]),
+    ("SELECT raw=? FROM sample GROUP BY raw=?", ["a", b"a"]),
+    ("SELECT raw=? FROM sample GROUP BY raw<>?", ["a","a"]),
+    ("SELECT raw=? FROM sample GROUP BY 1 ORDER BY raw=?", ["a","b"]),
     ("SELECT id FROM sample WHERE length(raw)>?", ["1"]),
     ("SELECT id FROM sample WHERE length(raw)=?", [b"1"]),
     ("SELECT length(s) FROM sample GROUP BY length(b)", []),

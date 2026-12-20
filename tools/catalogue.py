@@ -116,6 +116,16 @@ WRAPPED = [
 ]
 
 
+COMPARISONS = [
+    ("composer credit", "SELECT Composer=? AS credited,count(*) AS tracks FROM Track "
+     "GROUP BY credited ORDER BY credited", ["AC/DC"], (3, 58, 3503)),
+    ("customers in Brazil", "WITH q AS (SELECT Country=? AS local,count(*) AS customers FROM Customer "
+     "GROUP BY local) SELECT * FROM q ORDER BY customers", ["Brazil"], (2, 3, 59)),
+    ("track flags", "SELECT TrackId,Name=? AS is_go FROM Track WHERE AlbumId=? ORDER BY TrackId LIMIT ?",
+     ["Go", 1, 4], (4, 4, 8)),
+]
+
+
 LENGTHS = [
     ("title lengths", "SELECT length(Name) AS characters,count(*) AS tracks FROM Track "
      "GROUP BY characters ORDER BY tracks DESC,characters LIMIT ?", [4], (4, 58, 3503)),
@@ -288,7 +298,7 @@ def run(app, env):
             raise ValueError("review the self-titled albums in site/artists.json")
         for group, queries in (("columns", COLUMN_FILTERS), ("derived", DERIVED),
                                ("arithmetic", AGGREGATES), ("aliases", ALIASES), ("length", LENGTHS),
-                               ("wrapped", WRAPPED)):
+                               ("wrapped", WRAPPED), ("comparisons", COMPARISONS)):
             for name, sql, params, expected in queries:
                 answer, cost = measure(app, env, node, db, path, image, sql, params)
                 if not answer or (cost["rows"], cost["pages"], cost["decoded"]) != expected:

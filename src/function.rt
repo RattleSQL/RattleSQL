@@ -7,10 +7,46 @@ pub enum Calculation {
     Arithmetic(scalar::Calculation),
     Upper,
     Lower,
-    Length,
+    Key(Key),
     Round,
     TypeOf,
     Concat(String, String),
+}
+
+// Projection and grouping use the same operation on the same stored
+// input. Keep NULL separate from false until a WHERE test consumes it.
+pub enum Key {
+    Length,
+    Equality(Value, bool), // bound bytes or NULL, negate
+}
+
+impl Key {
+    pub fn same(&self, other: &Key) -> bool {
+        match (self, other) {
+            (Key::Length, Key::Length) => true,
+            (Key::Equality(a, x), Key::Equality(b, y)) => x == y &&
+                (matches!((a, b), (Value::Null, Value::Null)) || crate::filter::Test::bytes_match(&a.cell(), b)),
+            _ => false,
+        }
+    }
+
+    fn cell(&self, cell: &Cell<'_>) -> Check<Cell<'static>> {
+        match self {
+            Key::Length => length(cell),
+            Key::Equality(wanted, negate) => {
+                if matches!(cell, Cell::Null) || matches!(wanted, Value::Null) { return Ok(Cell::Null); }
+                Ok(Cell::Integer((crate::filter::Test::bytes_match(cell, wanted) != *negate) as i64))
+            }
+        }
+    }
+
+    pub fn evaluate(&self, value: &Value) -> Check<Value> {
+        match self.cell(&value.cell())? {
+            Cell::Integer(n) => Ok(Value::Integer(n)),
+            Cell::Null => Ok(Value::Null),
+            _ => Err("expected integer key"),
+        }
+    }
 }
 
 fn storage(cell: &Cell<'_>) -> &'static str {
@@ -37,11 +73,7 @@ fn length(cell: &Cell<'_>) -> Check<Cell<'static>> {
 }
 
 pub fn length_value(value: &Value) -> Check<Value> {
-    match length(&value.cell())? {
-        Cell::Integer(n) => Ok(Value::Integer(n)),
-        Cell::Null => Ok(Value::Null),
-        _ => Err("expected integer length"),
-    }
+    Key::Length.evaluate(value)
 }
 
 // Adapted from Turso core/vdbe/value.rs exec_round at e716c4d73a63.
@@ -96,7 +128,7 @@ fn text(calc: &Calculation, cell: &Cell<'_>, room: &mut usize) -> Check<Value> {
 pub fn aggregate(calc: &Calculation, source: &Value, room: &mut usize) -> Check<Value> {
     let cell = source.cell();
     match calc {
-        Calculation::Length => length_value(source),
+        Calculation::Key(key) => key.evaluate(source),
         Calculation::Round => rounded(&cell),
         Calculation::TypeOf => {
             let kind = storage(&cell);
@@ -116,7 +148,7 @@ pub fn apply<'a>(calculations: &[(usize, Calculation)], cells: &mut [Cell<'a>],
         cells[*i] = match calc {
             Calculation::Arithmetic(op) => op.apply(cell)?,
             Calculation::TypeOf => Cell::Text(storage(cell)),
-            Calculation::Length => length(cell)?,
+            Calculation::Key(key) => key.cell(cell)?,
             _ => {
                 let value = match calc {
                     Calculation::Round => rounded(cell)?,

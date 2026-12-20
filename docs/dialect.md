@@ -4,10 +4,10 @@
 The [corpus](corpus.md) exercises seven supported patterns on 13 tables. Here the SQL varies
 and the data stays fixed. Neither test estimates how many applications will run.
 
-On the [development branch](https://rattlesql.dev/coverage.html) 290 of 358 statements
-match SQLite 3.53.1. Of those, 287 match in order and three return the same rows in
-a different order. The other 68 are refused. The sample includes constant expressions.
-The reader matches 49 of 52 SELECT cases, 100 of 103 WHERE cases, 33 of 47 joins and 21 of 46 subqueries.
+On the [development branch](https://rattlesql.dev/coverage.html) 292 of 358 statements
+match SQLite 3.53.1. Of those, 289 match in order and three return the same rows in
+a different order. The other 66 are refused. The sample includes constant expressions.
+The reader matches 49 of 52 SELECT cases, 100 of 103 WHERE cases, 33 of 47 joins and 23 of 46 subqueries.
 A separate [test](../tests/test_constants.py) compares 3,600 nested expressions, including
 both forms of CASE, COALESCE and IFNULL. It checks the type as well as the value of each result.
 [GLOB tests](../tests/test_sql.py) compare 900 generated patterns on 220 values against SQLite,
@@ -110,6 +110,16 @@ a LEFT JOIN. With `AND a.Name = b.Title` in ON, all 275 artists appear and 11 ha
 a matching album. With `WHERE a.Name = b.Title`, only those 11 remain.
 The runner checks both counts and each artist ID, name and title through the three
 clients. Both forms visit seven data pages and decode 622 records.
+
+### Missing composer credits
+
+The [comparison](cli.md#grouping-by-a-comparison) with `'AC/DC'` returns
+three groups. Eight tracks credit AC/DC, 2,518 have a different credit
+and 977 have no composer listed. The checked CLI visits 58 data pages
+and decodes 3,503 records. A second query groups customers by country
+inside a CTE. Five live in Brazil and 54 elsewhere. It visits three pages
+and decodes 59 records. Both queries run through Python and Node against
+SQLite on the same Chinook bytes in `make catalogue`.
 
 ### How long is a track title?
 

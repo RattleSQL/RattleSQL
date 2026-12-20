@@ -101,9 +101,10 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
 - For [column functions](function.rt), fill owned results before borrowing text for the callback.
   Keep scratch space local to each row and projection. Check `length` before NUL versus `upper`
   across NUL, and compare names in the shared driver fixture. Charge computed text before copying.
-  A computed length key keeps its physical input selected. Reserve the old rowid slot before appending
-  lengths. Count those fields in the sort budget and skip secondary remapping on this path.
-  Compare hidden length keys, zero bytes and reordered WITHOUT ROWID fields in `tests/test_functions.py`.
+  Computed group keys keep their physical inputs selected. Reserve the old rowid slot before appending
+  results. Count those fields in the sort budget and skip secondary remapping on this path. Share a key
+  only when the source, operation and typed operand match. Keep NULL as its own group. Compare hidden keys,
+  zero bytes, bound text versus BLOB and reordered WITHOUT ROWID fields in `tests/test_functions.py`.
 - Keep naturally ordered plans streaming. For [buffered orders](sort.rt), retain the sort keys even
   when absent from the projection, apply pagination after ordering and account for all retained fields.
   Check hard limits before output. Exercise cancellation while collecting rows in `make bindings-test`.

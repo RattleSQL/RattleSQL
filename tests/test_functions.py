@@ -25,6 +25,46 @@ class Functions(DatabaseCase):
                     for row, ref in zip(actual, expected):
                         self.assertEqual(list(map(type, row)), list(map(type, ref)))
 
+    def test_byte_comparison(self):
+        for layout in ("", " WITHOUT ROWID"):
+            self.create("CREATE TABLE t(s TEXT,raw,id INTEGER PRIMARY KEY,folded TEXT COLLATE NOCASE)" + layout,
+                        512, [(v, v, i, v) for i, v in enumerate([
+                            None, "", "a", "A", "a\0b", "雪", "雪", "it's", "雪"*900, b"a", 7])])
+            for op in ("=", "==", "<>", "!="):
+                for literal in ("'a'", "'雪'", "'7'", "'it''s'", "NULL"):
+                    expr = f"s {op} {literal}"
+                    self.compare(f"SELECT id,{expr} AS flag,raw {op} {literal} FROM t ORDER BY id",
+                                 f"SELECT {expr},count(*) FROM t GROUP BY {expr} ORDER BY 1",
+                                 f"SELECT {expr} AS flag,count(*) FROM t GROUP BY flag ORDER BY flag",
+                                 f"SELECT count(*) FROM t GROUP BY {expr} ORDER BY {expr}",
+                                 f"SELECT {expr} AS flag,length(s),count(*) FROM t GROUP BY 1,2 ORDER BY 1,2")
+            self.compare("SELECT s='a' AS a,s='A' AS b,count(*) FROM t GROUP BY a,b ORDER BY a,b",
+                         "SELECT (s='a'),count(*) FROM t GROUP BY 1 ORDER BY 1",
+                         "SELECT s='a',s='a',count(*) FROM t GROUP BY t.s='a' ORDER BY 1",
+                         "SELECT flag,n FROM (SELECT s='雪' AS flag,count(*) AS n FROM t GROUP BY s='雪') ORDER BY n,flag",
+                         "WITH q AS (SELECT s='雪' AS flag,count(*) AS n FROM t GROUP BY 1) SELECT * FROM q ORDER BY flag",
+                         "SELECT id FROM (SELECT id,raw='a' AS flag FROM t) WHERE flag=1 ORDER BY id",
+                         "SELECT id FROM (SELECT id,s='a' AS flag FROM t) WHERE flag IS NULL ORDER BY id")
+            join = "FROM t x LEFT JOIN t y ON x.id=y.id AND y.id>3"
+            for sql in (f"SELECT x.s='a',y.s='雪' {join} ORDER BY x.id",
+                        f"SELECT y.s='雪',count(*) {join} GROUP BY y.s='雪' ORDER BY 1"):
+                if layout:
+                    self.cli(sql, error=True)
+                else:
+                    self.compare(sql)
+            self.assertEqual(self.cli("SELECT id FROM (SELECT id,s=? AS flag FROM t) WHERE flag=1", "text:雪"),
+                             "[5]\n[6]\n")
+            for expr in ("folded='A'", "id='7'", "s=7", "s > 'a'", "s=s", "s='a'=1", "upper(s)='A'"):
+                self.cli("SELECT " + expr + " FROM t", error=True)
+            for clause in ("s", "s='b'", "s!='a'", "raw='a'"):
+                self.cli("SELECT s='a',count(*) FROM t GROUP BY " + clause, error=True)
+            self.cli("SELECT count(*) FROM t GROUP BY folded='a'", error=True)
+        self.create("CREATE TABLE t(s TEXT,id INTEGER PRIMARY KEY); CREATE INDEX i ON t(s);",
+                    rows=[("a",1), ("b",2), (None,3)])
+        self.compare("SELECT s='a' AS flag FROM t INDEXED BY i WHERE s='a'",
+                     "SELECT x.s='a' FROM t x WHERE x.s IN ('a','b') ORDER BY id")
+        self.cli("SELECT s='a' FROM t INDEXED BY i WHERE s='a' GROUP BY 1", error=True)
+
     def test_length_filter(self):
         for col in ("id", "s", "t.n", "b", "rowid"):
             for test in ("", " IS NULL", " NOT IN (1,NULL)", " BETWEEN 1 AND 10", ">=2", "=0", "<>1"):
