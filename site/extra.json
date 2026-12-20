@@ -86,6 +86,14 @@
     "json": {
       "queries": 470,
       "matches": {
+        "json_extract_null": 429,
+        "json_extract_number": 486,
+        "json_extract_object_1": 528,
+        "json_extract_null_path": 635,
+        "json_extract_true": 674,
+        "json_extract_false": 716,
+        "json_extract_string": 758,
+        "json_extract_array": 909,
         "json_array_length": 1228,
         "json_array_length_empty": 1235,
         "json_array_length_root": 1242,
@@ -115,7 +123,15 @@
         "json_valid_6": 1632,
         "json_valid_7": 1639,
         "json_valid_8": 1646,
-        "json_valid_9": 1653
+        "json_valid_9": 1653,
+        "json_extract-unescape-double-quote": 3850,
+        "json_extract-unescape-backslash": 3857,
+        "json_extract-unescape-forward-slash": 3864,
+        "json_extract-unescape-newline": 3871,
+        "json_extract-unescape-tab": 3879,
+        "json_extract-unescape-unicode": 3907,
+        "json_extract-unescape-unicode-emoji": 3914,
+        "json_extract-combined-escapes": 3943
       }
     }
   }

@@ -669,7 +669,9 @@ fn predicate(t: &mut Tokens<'_>, table: &Table, visible: &Scope, params: &[Cell<
              next: &mut usize) -> Prepared<Step> {
     let booleans = visible.booleans && unshadowed(table);
     if let Some((key, call)) = json_column(t, table, visible, params, next)? {
-        let test = if call.text() {
+        let test = if call.extract() {
+            condition(t, &Domain::expression(true), params, next, booleans)?
+        } else if call.text() {
             let mut result = Domain::expression(true);
             result.numeric = false;
             condition(t, &result, params, next, booleans)?
@@ -1766,10 +1768,13 @@ fn constants(t: &mut Tokens<'_>, params: &[Cell<'_>]) -> Prepared<Plan> {
     let mut column_names = Vec::new();
     let mut bounds = Bounds::all();
     let mut booleans = true;
+    let mut room = crate::sort::BYTES;
     loop {
         if values.len() == 64 { return Err(PrepareError::Sql("at most 64 constant outputs")); }
         let start = t.rest.trim_start();
-        values.push(scalar::expression(t, params, &mut next, true)?);
+        let value = scalar::expression(t, params, &mut next, true)?;
+        if let Value::Text(s) = &value { crate::function::charge(&mut room, s.len())?; }
+        values.push(value);
         let name = &start[..start.len()-t.rest.len()];
         column_names.push(match alias(t, false)? {
             Some(n) => {

@@ -224,7 +224,7 @@ impl Execution<'_> {
                 if !test.accepts_cell(row.get(*slot).ok_or("missing subquery output")?)? { return Ok(tree::Flow::More); }
             }
             if let Some(plan) = &outer.grouped {
-                buffer.push_cells(&derived::Outer::group_input(plan, row)?)?;
+                buffer.push_cells(&derived::Outer::group_input(plan, row, &mut Vec::new())?)?;
                 return Ok(tree::Flow::More);
             }
             if outer.buffered() {

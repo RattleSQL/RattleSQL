@@ -114,6 +114,61 @@ class JsonTests(DatabaseCase):
                 error = self.cli("SELECT json_valid(doc) FROM t", error=True)
                 self.assertIn("JSON input exceeds", error)
 
+    def test_extract_scalar_and_fragment(self):
+        values = [None, True, False, -2**63, 2**63-1, -2**63-1, 2**63, 2**53+1, 0, -0.0, 2.0, -1.75,
+                  "null", "42", "", "é雪🪐", '\0\0after\n', '\\"/\b\f\r\n\t', [0, {"label": "a b"}], {"x": 4}]
+        docs = [json.dumps({"item": [v, {"v": v}]}, ensure_ascii=ascii_only, indent=2)
+                for v in values for ascii_only in (True, False)]
+        docs += [None, '{}', r'{"item": [10], "item": [20]}', r'{"\u0069tem":[null],"item":[2]}',
+                 r'{"item":[{"a": 1e+09, "a": -0, "a": 1.2020, "b": " [ ] \\ \"  \/ \u00Aa"}]}',
+                 r'{"item":["\uD83E\uDE90\u0000\u2603"]}', r'{"item":["\\u0000"]}',
+                 '{"item": ["hello"]}\0ignored', '{"item":[true]}' + ' ' * 12000]
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY, doc TEXT)", 512, list(enumerate(docs)))
+        for p in ("$", "$.item", "$.item[0]", "$.item[1].v", "$.item[0].x", "$.absent"):
+            self.compare("SELECT id,json_extract(doc,?),json_type(doc,?),json(doc) FROM t ORDER BY id", [p, p])
+        self.compare("SELECT json_extract(?,?),json_extract(?,?),json_extract(?,?)",
+                     ['"abc"', '$', 'true', '$', '[]', '$[0]'])
+        self.compare("SELECT json_extract(1,'$'),json_extract(NULL,'$'),json_extract('null','$'),json_extract('{}',NULL)")
+        self.compare("SELECT json_extract(json(?),?),json_extract(json_extract(?,?),?)",
+                     ['[ 3 ]', '$[0]', '{"a":[false]}', '$.a', '$[0]'])
+        self.compare("SELECT json_extract(items,?) FROM (SELECT json_group_array(id) AS items FROM t WHERE id<=?)",
+                     ["$[0]", 0])
+        self.compare("SELECT json_extract(d,?) FROM (SELECT doc AS d FROM t WHERE id>=? ORDER BY id LIMIT ?) "
+                     "ORDER BY d", ['$.item[0]', 7, 5])
+
+    def test_extract_filters_and_groups(self):
+        docs = [None, "{}", '{"a":null}', '{"a":"abc"}', '{"a":"2"}', '{"a":0}', '{"a":false}',
+                '{"a":true}', '{"a":-1.25}', '{"a":2}', '{"a":1.5}', '{"a":[3]}', '{"a":{"b":1}}']
+        self.create("CREATE TABLE t(doc TEXT,id INTEGER PRIMARY KEY) WITHOUT ROWID", 512,
+                    [(doc, i) for i,doc in enumerate(docs)])
+        for cond in ("=1", "='2'", "!='abc'", "IS NULL", "IS NOT NULL", ">0.5", "BETWEEN -1.5 AND 1",
+                     "IN ('abc',2,NULL)", "NOT IN (0,'2')"):
+            self.compare(f"SELECT id FROM t WHERE json_extract(doc,'$.a') {cond} ORDER BY id")
+        self.compare("SELECT json_extract(doc,?) AS k,count(*) FROM t GROUP BY k ORDER BY k", ["$.a"])
+        self.compare("SELECT json_extract(d,?) AS k,count(*) FROM (SELECT doc AS d FROM t WHERE id>=?) "
+                     "GROUP BY json_extract(d,?) ORDER BY k", ["$.a", 0, "$.a"])
+        self.create("CREATE TABLE t(doc TEXT,id INTEGER PRIMARY KEY)", rows=[(v,i) for i,v in enumerate(docs)])
+        self.compare("SELECT a.id,json_extract(b.doc,?) FROM t a LEFT JOIN t b ON a.id=b.id "
+                     "AND json_extract(b.doc,?)=? ORDER BY a.id", ["$.a", "$.a", "abc"])
+
+    def test_extract_rejections(self):
+        self.create("CREATE TABLE t(doc TEXT)", rows=[('{"a":1,"bad":[1,]}',)])
+        for doc in (r'"\ud800"', r'"\udc00"', r'"\ud800\u0020"', '"unfinished', '1e999', '["a",]', '{a:2}'):
+            self.cli("SELECT json_extract(?,'$')", "text:"+doc, error=True)
+        for sql in ("SELECT json_extract(doc,'$.a') FROM t", "SELECT json_extract(doc) FROM t",
+                    "SELECT json_extract(x'3132','$')", "SELECT json(1.25)", "SELECT json_extract(1.25,'$')",
+                    "SELECT json_extract('bad',NULL)", "SELECT json_extract('[]','$[no]')",
+                    "SELECT json_extract(doc,'$.a'),count(*) FROM t GROUP BY json_extract(doc,'$.b')"):
+            self.cli(sql, error=True)
+
+    def test_extract_shared_budget(self):
+        # Unicode escapes consume six input bytes apiece but only one output byte.
+        self.create("CREATE TABLE t(doc TEXT)", 65536, [('"' + r'\u0061' * 180000 + '"',)])
+        self.compare("SELECT json_extract(doc,'$'),json_extract(doc,'$') FROM t")
+        self.create("CREATE TABLE t(doc TEXT)", 65536, [('"' + "x"*(2**23+1) + '"',)])
+        error = self.cli("SELECT json_extract(doc,'$'),json_extract(doc,'$') FROM t", error=True)
+        self.assertIn("payload limit", error)
+
     def test_rejections(self):
         self.create("CREATE TABLE t(doc TEXT,k INTEGER)", rows=[('{"a": [], "bad": [1,]}', 1)])
         for expr in ("json_type(doc,'$.a')", "json_array_length(doc,'$.a')", "json_valid(doc,2)",

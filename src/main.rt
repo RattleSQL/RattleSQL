@@ -79,6 +79,7 @@ Use ? for parameters, then pass signed integers or text:VALUE after the SQL.
 Use LIKE with % and _, or case-sensitive GLOB with *, ? and [ranges]. Both accept NOT.
 Project, filter or group by glob(pattern,column) and like(pattern,column).
 A filter can also read the pattern from a second column.
+Use json_extract(doc, '$.name') for a field or json(doc) to compact strict JSON.
 CAST a constant AS INTEGER to read a decimal prefix or truncate a real.
 --stats writes a separate line per tree to stderr. No locking or recovery.
 Check the exit code before using results. An error can follow partial output."));

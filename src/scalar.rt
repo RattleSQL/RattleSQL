@@ -248,7 +248,8 @@ fn primary(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize,
         let value = evaluate(t, params, next, booleans, depth+1, active)?;
         let call = crate::json::finish(t, op, params, next)?;
         if !active { return Ok(Value::Null); }
-        return Ok(crate::function::Key::Json(call).evaluate(&value)?);
+        let mut room = crate::sort::BYTES;
+        return Ok(call.run(&value.cell(), &mut room)?);
     }
     let glob = t.eat("glob");
     if glob || t.eat("like") {

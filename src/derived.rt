@@ -85,7 +85,7 @@ impl Outer {
 
     // Retain only referenced inner cells. Keep positions aligned with
     // the named result schema even for fields omitted from the outer row.
-    pub fn group_input<'a>(plan: &Plan, row: &[Cell<'a>]) -> Check<Vec<Cell<'a>>> {
+    pub fn group_input<'a>(plan: &Plan, row: &[Cell<'a>], scratch: &'a mut Vec<Value>) -> Check<Vec<Cell<'a>>> {
         let groups = plan.groups.as_ref().ok_or("missing group plan")?;
         if plan.bounds.selected.len() != row.len() { return Err("unexpected subquery width"); }
         let mut fields = Vec::new();
@@ -95,9 +95,11 @@ impl Outer {
         if !groups.computed.is_empty() {
             // Reserve the same unused rowid slot as a physical group.
             fields.push(Cell::Null);
+            let mut room = crate::sort::BYTES;
             for (i, op) in &groups.computed {
-                fields.push(op.cell(row.get(*i).ok_or("missing subquery key")?)?);
+                scratch.push(op.evaluate(row.get(*i).ok_or("missing subquery key")?, &mut room)?);
             }
+            for key in scratch.iter() { fields.push(key.cell()); }
         }
         Ok(fields)
     }

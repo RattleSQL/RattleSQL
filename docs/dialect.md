@@ -38,8 +38,8 @@ None of the three queries specifies ORDER BY.
 ## Second sample
 
 The [second sample](https://rattlesql.dev/coverage.html#extra) asks about expressions,
-window functions and JSON. On SQLite 3.46.1 and 3.53.1, the checked CLI matched 88 of
-568 reads in order and refused 480 before returning a row. Of the 568, 470 test JSON.
+window functions and JSON. On SQLite 3.46.1 and 3.53.1, the checked CLI matched 104 of
+568 reads in order and refused 464 before returning a row. Of the 568, 470 test JSON.
 These cases exercise different features from the first sample. Keep the two scores separate.
 
 | Turso suite | Matched | Reads |
@@ -49,7 +49,7 @@ These cases exercise different features from the first sample. Keep the two scor
 | Arithmetic and math | 40 | 43 |
 | NULL | 6 | 6 |
 | Window functions | 0 | 37 |
-| JSON | 30 | 470 |
+| JSON | 46 | 470 |
 
 Run `make dialect-extra` with SQLite 3.46 or later and JSON support. Use
 `RATTLESQL_BIN=bazel-bin/rattlesql make dialect-extra` after `make proof` for the checked CLI.
@@ -447,11 +447,16 @@ The tenth ID is an integer. Looking one place farther gives SQL NULL.
 The empty album has length zero. Checking the types and lengths costs
 the same page visits as building the lists.
 
-The second sample matches eight checks for validity, twelve for type
-and ten for array length. [Separate tests](../tests/test_json.py) compare
+Four extraction queries in `make catalogue` read that same album.
+The endpoints of the ID list are 1 and 14. Reading both takes two index
+page visits. Extracting the first and last titles, selecting a title by
+track ID or reading “Snowballed” from `$[4].title` takes four visits each.
+
+The second sample matches eight checks for validity, twelve for type,
+ten for array length and sixteen for extraction. [Separate tests](../tests/test_json.py) compare
 50,000 edited strings with SQLite. They also check all 400 generated
 documents and 800 variants with a deleted or doubled delimiter.
-JSON extraction and binary JSON remain unsupported.
+Binary JSON remains unsupported.
 
 ### Joining the largest albums
 

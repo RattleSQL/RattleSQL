@@ -8,7 +8,7 @@ const INVALID: &str = "expected strict JSON text";
 const BAD_PATH: &str = "expected $, .name or [index] in JSON path";
 
 #[derive(PartialEq)]
-pub enum Op { Valid, Type, Length }
+pub enum Op { Valid, Type, Length, Extract, Compact }
 
 #[derive(PartialEq)]
 enum Part { Name(String), Index(usize) }
@@ -22,6 +22,8 @@ pub struct Call {
 pub fn start(t: &mut Tokens<'_>) -> Option<Op> {
     let mut probe = Tokens { rest: t.rest };
     let op = if probe.eat("json_valid") { Op::Valid }
+        else if probe.eat("json_extract") { Op::Extract }
+        else if probe.eat("json") { Op::Compact }
         else if probe.eat("json_type") { Op::Type }
         else if probe.eat("json_array_length") { Op::Length }
         else { return None; };
@@ -63,7 +65,7 @@ fn path(s: &str) -> Check<Vec<Part>> {
 // Compile the path once per statement. SQL NULL as a path is distinct
 // from an omitted path (the root).
 pub fn finish(t: &mut Tokens<'_>, op: Op, params: &[Cell<'_>], next: &mut usize) -> Prepared<Call> {
-    let parts = if op != Op::Valid && t.eat(",") {
+    let parts = if !matches!(op, Op::Valid | Op::Compact) && t.eat(",") {
         if t.eat("null") { None }
         else if t.rest.trim_start().starts_with('\'') { Some(path(&t.literal()?)?) }
         else if t.rest.trim_start().starts_with('?') {
@@ -73,36 +75,152 @@ pub fn finish(t: &mut Tokens<'_>, op: Op, params: &[Cell<'_>], next: &mut usize)
                 _ => return Err(PrepareError::Bind("expected a text JSON path")),
             }
         } else { return Err(PrepareError::Sql(BAD_PATH)); }
+    } else if op == Op::Extract {
+        return Err(PrepareError::Sql("json_extract requires a path"));
     } else { Some(Vec::new()) };
     t.expect(")")?;
     Ok(Call { op, path: parts })
 }
 
 impl Call {
-    pub fn text(&self) -> bool { self.op == Op::Type }
+    pub fn text(&self) -> bool { matches!(self.op, Op::Type | Op::Compact) }
+    pub fn extract(&self) -> bool { self.op == Op::Extract }
 
-    pub fn run(&self, cell: &Cell<'_>) -> Check<Cell<'static>> {
+    pub fn run(&self, cell: &Cell<'_>, room: &mut usize) -> Check<Value> {
         // SQLite validates the input even when the path is SQL NULL.
         let parts = match &self.path { Some(p) => p.as_slice(), None => &[] };
-        let parsed = match cell {
-            Cell::Null => return Ok(Cell::Null),
+        let number;
+        let input = match cell {
+            Cell::Null => return Ok(Value::Null),
             Cell::Blob(_) => return Err("JSON BLOB inputs are unsupported"),
-            Cell::Integer(_) => Ok(if parts.is_empty() { Some(("integer", 0)) } else { None }),
+            Cell::Integer(i) => { number = i.to_string(); number.as_str() }
             Cell::Real(x) => {
                 if !x.is_finite() { return Err("expected a finite JSON number"); }
-                Ok(if parts.is_empty() { Some(("real", 0)) } else { None })
+                // The spelling of a SQL REAL argument differs across SQLite versions.
+                if self.op == Op::Valid { return Ok(Value::Integer(1)); }
+                if self.path.is_none() || !parts.is_empty() { return Ok(Value::Null); }
+                return match self.op {
+                    Op::Length => Ok(Value::Integer(0)),
+                    Op::Type => Ok(Value::Text("real".to_string())),
+                    _ => Err("supply JSON numbers as text or integers"),
+                };
             }
             Cell::Text(s) => {
                 if s.len() > crate::sort::BYTES { return Err("JSON input exceeds 16 MiB"); }
                 // SQLite stops reading a text document at the first zero byte.
-                let input = s.split('\0').next().unwrap_or("");
-                Reader { b: input.as_bytes(), i: 0 }.scan(parts)
+                s.split('\0').next().unwrap_or("")
             }
         };
-        if self.op == Op::Valid { return Ok(Cell::Integer(parsed.is_ok() as i64)); }
-        let Some((kind, count)) = parsed? else { return Ok(Cell::Null); };
-        if self.path.is_none() { return Ok(Cell::Null); }
-        Ok(if self.text() { Cell::Text(kind) } else { Cell::Integer(count) })
+        let parsed = Reader { b: input.as_bytes(), i: 0 }.scan(parts);
+        if self.op == Op::Valid { return Ok(Value::Integer(parsed.is_ok() as i64)); }
+        let Some(hit) = parsed? else { return Ok(Value::Null); };
+        if self.path.is_none() { return Ok(Value::Null); }
+        let raw = &input[hit.start..hit.end];
+        match self.op {
+            Op::Type => {
+                crate::function::charge(room, hit.kind.len())?;
+                Ok(Value::Text(hit.kind.to_string()))
+            }
+            Op::Length => Ok(Value::Integer(hit.count)),
+            Op::Compact => compact(raw, room),
+            Op::Extract => extract(raw, hit.kind, room),
+            Op::Valid => Err("unexpected JSON operation"),
+        }
+    }
+}
+
+// Offsets refer to the original UTF-8 document. The scanner visits
+// every byte before we copy or unquote the selected value.
+struct Hit {
+    start: usize,
+    end: usize,
+    kind: &'static str,
+    count: i64,
+}
+
+fn append(out: &mut String, text: &str, room: &mut usize) -> Check<()> {
+    crate::function::charge(room, text.len())?;
+    out.push_str(text);
+    Ok(())
+}
+
+// Keep number spelling, escape spelling, duplicate labels and key order.
+// Only whitespace outside strings disappears in a strict JSON fragment.
+fn compact(raw: &str, room: &mut usize) -> Check<Value> {
+    let bytes = raw.as_bytes();
+    let mut out = String::new();
+    let mut quoted = false;
+    let mut start = 0;
+    let mut i = 0;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'"' => quoted = !quoted,
+            b'\\' if quoted => i += 1,
+            b' ' | b'\n' | b'\r' | b'\t' if !quoted => {
+                if start < i { append(&mut out, &raw[start..i], room)?; }
+                start = i+1;
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    append(&mut out, &raw[start..], room)?;
+    Ok(Value::Text(out))
+}
+
+fn unit(s: &str) -> Check<u32> {
+    let hex = s.get(..4).ok_or(INVALID)?;
+    u32::from_str_radix(hex, 16).map_err(|_| INVALID)
+}
+
+// A pair of UTF-16 escapes represents one Unicode scalar. A lone
+// surrogate cannot cross the UTF-8 boundary of the public API.
+fn unquote(raw: &str, room: &mut usize) -> Check<Value> {
+    let mut s = &raw[1..raw.len()-1];
+    let mut out = String::new();
+    while let Some(i) = s.find('\\') {
+        append(&mut out, &s[..i], room)?;
+        let byte = s.as_bytes()[i+1];
+        s = &s[i+2..];
+        let c = match byte {
+            b'u' => {
+                let mut cp = unit(s)?;
+                s = &s[4..];
+                if (0xd800..=0xdbff).contains(&cp) && s.starts_with("\\u") {
+                    let low = unit(&s[2..])?;
+                    if (0xdc00..=0xdfff).contains(&low) {
+                        cp = 0x10000 + (cp-0xd800)*1024 + low-0xdc00;
+                        s = &s[6..];
+                    }
+                }
+                char::from_u32(cp).ok_or("unpaired surrogate in JSON string")?
+            }
+            b'b' => '\u{08}', b'f' => '\u{0c}', b'n' => '\n', b'r' => '\r', b't' => '\t',
+            b'"' | b'\\' | b'/' => byte as char,
+            _ => return Err(INVALID),
+        };
+        crate::function::charge(room, c.len_utf8())?;
+        out.push(c);
+    }
+    append(&mut out, s, room)?;
+    Ok(Value::Text(out))
+}
+
+fn extract(raw: &str, kind: &str, room: &mut usize) -> Check<Value> {
+    match kind {
+        "null" => Ok(Value::Null),
+        "true" => Ok(Value::Integer(1)),
+        "false" => Ok(Value::Integer(0)),
+        "integer" | "real" => {
+            if kind == "integer" {
+                if let Ok(n) = raw.parse::<i64>() { return Ok(Value::Integer(n)); }
+            }
+            let x = raw.parse::<f64>().map_err(|_| INVALID)?;
+            if !x.is_finite() { return Err("non-finite JSON result"); }
+            Ok(Value::Real(x))
+        }
+        "text" => unquote(raw, room),
+        _ => compact(raw, room),
     }
 }
 
@@ -185,7 +303,6 @@ impl Reader<'_> {
     }
 
     fn value(&mut self) -> Check<&'static str> {
-        self.space();
         if self.eat(b'[') { return Ok("array"); }
         if self.eat(b'{') { return Ok("object"); }
         if self.peek() == b'"' { self.string(None)?; return Ok("text"); }
@@ -198,13 +315,17 @@ impl Reader<'_> {
         self.number()
     }
 
-    fn scan(&mut self, parts: &[Part]) -> Check<Option<(&'static str, i64)>> {
+    fn scan(&mut self, parts: &[Part]) -> Check<Option<Hit>> {
         let mut stack = Vec::new();
         let mut selected = true;
         let mut result = None;
         loop {
+            self.space();
+            let start = self.i;
             let kind = self.value()?;
-            if selected && stack.len() == parts.len() { result = Some((kind, 0)); }
+            if selected && stack.len() == parts.len() {
+                result = Some(Hit { start, end: self.i, kind, count: 0 });
+            }
             if kind == "object" || kind == "array" {
                 if stack.len() == DEPTH { return Err(INVALID); }
                 stack.push(Frame { object: kind == "object", count: 0, selected, found: false });
@@ -217,8 +338,10 @@ impl Reader<'_> {
                     return Ok(result);
                 };
                 if self.eat(if frame.object { b'}' } else { b']' }) {
-                    if !frame.object && frame.selected && depth == parts.len()+1 {
-                        result = Some(("array", frame.count as i64));
+                    if frame.selected && depth == parts.len()+1 {
+                        let hit = result.as_mut().ok_or(INVALID)?;
+                        hit.end = self.i;
+                        if !frame.object { hit.count = frame.count as i64; }
                     }
                     stack.pop();
                     continue;

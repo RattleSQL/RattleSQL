@@ -36,31 +36,22 @@ impl Key {
         }
     }
 
-    pub fn cell(&self, cell: &Cell<'_>) -> Check<Cell<'static>> {
+    pub fn evaluate(&self, cell: &Cell<'_>, room: &mut usize) -> Check<Value> {
         match self {
             Key::Length => length(cell),
-            Key::Json(call) => call.run(cell),
+            Key::Json(call) => call.run(cell, room),
             Key::Pattern { pattern, glob, negated } => {
-                let Some(pattern) = pattern else { return Ok(Cell::Null); };
+                let Some(pattern) = pattern else { return Ok(Value::Null); };
                 match cell {
-                    Cell::Null => Ok(Cell::Null),
-                    Cell::Text(s) => Ok(Cell::Integer((crate::filter::wildcard(pattern, s, *glob)? != *negated) as i64)),
+                    Cell::Null => Ok(Value::Null),
+                    Cell::Text(s) => Ok(Value::Integer((crate::filter::wildcard(pattern, s, *glob)? != *negated) as i64)),
                     _ => Err("pattern matching requires stored text"),
                 }
             }
             Key::Equality(wanted, negate) => {
-                if matches!(cell, Cell::Null) || matches!(wanted, Value::Null) { return Ok(Cell::Null); }
-                Ok(Cell::Integer((crate::filter::Test::bytes_match(cell, wanted) != *negate) as i64))
+                if matches!(cell, Cell::Null) || matches!(wanted, Value::Null) { return Ok(Value::Null); }
+                Ok(Value::Integer((crate::filter::Test::bytes_match(cell, wanted) != *negate) as i64))
             }
-        }
-    }
-
-    pub fn evaluate(&self, value: &Value) -> Check<Value> {
-        match self.cell(&value.cell())? {
-            Cell::Integer(n) => Ok(Value::Integer(n)),
-            Cell::Null => Ok(Value::Null),
-            Cell::Text(s) => Ok(Value::Text(s.to_string())),
-            _ => Err("unexpected computed key"),
         }
     }
 }
@@ -77,15 +68,15 @@ fn storage(cell: &Cell<'_>) -> &'static str {
 
 // Like Turso Value::exec_length, stop at U+0000 for text only. The
 // record decoder already requires valid UTF-8, so count Unicode scalars.
-fn length(cell: &Cell<'_>) -> Check<Cell<'static>> {
+fn length(cell: &Cell<'_>) -> Check<Value> {
     let n = match cell {
-        Cell::Null => return Ok(Cell::Null),
+        Cell::Null => return Ok(Value::Null),
         Cell::Blob(b) => b.len(),
         Cell::Text(s) => s.chars().take_while(|c| *c != '\0').count(),
         Cell::Integer(i) => i.to_string().len(),
         Cell::Real(_) => return Err("length of a real is unsupported"),
     };
-    Ok(Cell::Integer(n as i64))
+    Ok(Value::Integer(n as i64))
 }
 
 // Adapted from Turso core/vdbe/value.rs exec_round at e716c4d73a63.
@@ -102,7 +93,7 @@ fn rounded(cell: &Cell<'_>) -> Check<Value> {
     Ok(Value::Real(((f + if f < 0.0 { -0.5 } else { 0.5 }) as i64) as f64))
 }
 
-fn charge(room: &mut usize, n: usize) -> Check<()> {
+pub fn charge(room: &mut usize, n: usize) -> Check<()> {
     if n > *room { return Err("computed text payload limit exceeded"); }
     *room -= n;
     Ok(())
@@ -140,7 +131,7 @@ fn text(calc: &Calculation, cell: &Cell<'_>, room: &mut usize) -> Check<Value> {
 pub fn aggregate(calc: &Calculation, source: &Value, room: &mut usize) -> Check<Value> {
     let cell = source.cell();
     match calc {
-        Calculation::Key(key) => key.evaluate(source),
+        Calculation::Key(key) => key.evaluate(&cell, room),
         Calculation::Round => rounded(&cell),
         Calculation::TypeOf => {
             let kind = storage(&cell);
@@ -164,7 +155,15 @@ pub fn apply<'a>(calculations: &'a [(usize, Calculation)], cells: &mut [Cell<'a>
                 constant.cell()
             }
             Calculation::TypeOf => Cell::Text(storage(cell)),
-            Calculation::Key(key) => key.cell(cell)?,
+            Calculation::Key(key) => match key.evaluate(cell, &mut room)? {
+                Value::Integer(n) => Cell::Integer(n),
+                Value::Real(x) => Cell::Real(x),
+                Value::Null => Cell::Null,
+                owned => {
+                    scratch.push((*i, owned));
+                    continue;
+                }
+            },
             _ => {
                 let value = match calc {
                     Calculation::Round => rounded(cell)?,

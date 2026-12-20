@@ -441,17 +441,35 @@ The [ten IDs](dialect.md#json-track-lists) fit in two index pages.
 * `json_type(x, path)` returns the type name. JSON null gives the text `'null'`.
   A missing field, SQL NULL input or NULL path gives SQL NULL.
 * `json_array_length(x, path)` counts the elements of an array. Other JSON values give 0.
-  A missing field gives SQL NULL. Both path functions reject malformed text.
+  A missing field gives SQL NULL. Both functions also work without a path.
+* `json_extract(x, path)` returns the selected SQL value. Booleans become
+  integers, strings are unescaped, and missing values and JSON null become
+  SQL NULL. Arrays and objects come back as compact JSON text.
+* `json(x)` removes whitespace outside strings. It keeps duplicate names,
+  number spelling and escapes. Only `json_valid` accepts malformed input.
 
-Omit the path to inspect the root. Use `$`, dot names with ASCII letters,
+```sql
+SELECT json_extract(titles, '$[0]'), json_extract(titles, '$[9]')
+FROM (SELECT json_group_array(Name ORDER BY TrackId) AS titles
+      FROM Track WHERE AlbumId = 1);
+```
+
+Chinook returns “For Those About To Rock (We Salute You)” and “Spellbound”.
+[Four examples](dialect.md#json-track-lists) include a nested title lookup.
+
+Use `$`, dot names with ASCII letters,
 digits or underscores, and nonnegative array positions, as in `$.tracks[0]`.
 The first duplicate name wins. Bind a text path with `?` or write a string literal.
 Paths allow 4,096 bytes and up to 1,000 steps.
 
-Use a constant, parameter or a BINARY text or untyped column. Use the result in a
-filter or group key, as in `GROUP BY json_type(doc, '$.artist')`.
+A document may be a constant, parameter or BINARY text or untyped column.
+Filter or group by the result, as in `GROUP BY json_type(doc, '$.artist')`.
 The reader accepts at most 16 MiB per document and 1,000 nested arrays or objects.
-A zero byte ends the input text. JSON5 syntax, BLOB inputs and JSONB are unsupported.
+A zero byte ends the document. An escaped `\u0000` survives extraction.
+The computed text budget is 16 MiB per row. Supply fractional numbers
+inside JSON text. SQL REAL inputs to `json` and `json_extract`, non-finite
+numeric results, unpaired surrogates in decoded strings, JSON5, BLOBs
+and JSONB are unsupported.
 
 ### JSON aggregates on main
 

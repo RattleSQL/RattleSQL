@@ -70,6 +70,24 @@ def parameter_cases(path):
              "WHERE a.id>=? ORDER BY a.id", ["*", 0]),
             ("SELECT count(*) FROM names a JOIN names b ON a.id=b.id WHERE like(b.label,a.label)=?", [1]),
             ("SELECT id FROM names WHERE NOT (label GLOB label OR id=?) ORDER BY id", [0]),
+            ("SELECT json_extract(?,?),json_extract(?,?)", [r'"a\u0000b"', "$", '["雪"]', "$[0]"]),
+            ("SELECT json_extract(?,?),json_extract(?,?)", [r'"\uD83E\uDE90"', "$", '{"a":null}', "$.a"]),
+            ("SELECT json_extract(?,?),json_extract(?,?)", ["9223372036854775807", "$", "-9223372036854775808", "$"]),
+            ("SELECT json_extract(?,?),json_extract(?,?)", ["9223372036854775808", "$", "-1.25", "$"]),
+            ("SELECT json_extract(?,?),json_extract(?,?)", ['{"a":3,"a":4}', "$.a", "true", None]),
+            ("SELECT json_extract(?,?),json_extract(?,?)", [None, "$", '{"a":false}', "$.a"]),
+            ("SELECT json(?),json_extract(?,?)", [' [ true, " a b " ] ', '{"d":{"a": 2, "a": null}}', "$.d"]),
+            ("SELECT id,json_extract(doc,?),json_extract(doc,?) FROM documents ORDER BY id", ["$.a", "$.a[1]"]),
+            ("SELECT id FROM documents WHERE json_extract(doc,?)=? ORDER BY id", ["$.a[1]", "雪"]),
+            ("SELECT count(*) FROM documents WHERE json_extract(doc,?) BETWEEN ? AND ?", ["$[0]", -1, 1]),
+            ("SELECT json_extract(doc,?) AS v,count(*) FROM documents GROUP BY v ORDER BY v", ["$.a"]),
+            ("SELECT json_extract(j,?) FROM (SELECT json_group_array(label) AS j FROM names WHERE id=?)",
+             ["$[0]", 3]),
+            ("SELECT json_extract(j,?) FROM (SELECT json_group_object(CAST(id AS TEXT),label) AS j FROM names "
+             "WHERE id<=?)", ["$.7", 8]),
+            ("WITH q AS (SELECT doc FROM documents WHERE id=?) SELECT json_extract(doc,?) FROM q", [3, "$.a[0]"]),
+            ("SELECT id,json(doc) FROM documents WHERE id>=? ORDER BY id", [0]),
+            ("SELECT json_extract(json_extract(?,?),?)", ['{"a":["3"]}', "$.a", "$[0]"]),
             ("SELECT json_type(?,?),json_array_length(?,?)", ['{"a":[true]}', "$.a[0]", "[]", "$"]),
             ("SELECT json_valid(?),json_valid(?),json_valid(?),json_valid(?)", ["{x:1}", '["雪"]', None, 42]),
             ("SELECT json_type(?),json_type(?),json_type(?,?)", [None, "null", "{}", "$.x"]),
@@ -508,6 +526,8 @@ def parameter_cases(path):
 # The storage class is only known while scanning. These statements
 # expose column names first and fail before delivering a single result row.
 DATA_ERRORS = [
+    ("SELECT json_extract(raw,?) FROM sample WHERE id=?", ["$", 2], "json_extract(raw,?)"),
+    ("SELECT json_extract(label,?) FROM names WHERE id=?", ["$", 8], "json_extract(label,?)"),
     ("SELECT glob(?,raw) FROM sample WHERE id=?", ["*", 2], "glob(?,raw)"),
     ("SELECT sum(amount) FROM prices WHERE k=?", [4], "sum(amount)"),
     ("SELECT avg(r) FROM prices WHERE k=?", [4], "avg(r)"),
@@ -521,6 +541,12 @@ DATA_ERRORS = [
 
 
 REJECTED = [
+    ("SELECT json_extract(?,?)", [r'"\ud800"', "$"]),
+    ("SELECT json_extract(?,?)", ['{"a":1,"b":}', "$.a"]),
+    ("SELECT json_extract(?,?)", ["[]", "a"]),
+    ("SELECT json_extract(?,?)", ["1e999", "$"]),
+    ("SELECT json_extract(?)", ["[]"]),
+    ("SELECT json(?)", [b"[]"]),
     ("SELECT json_valid(?)", [b"[]"]),
     ("SELECT json_type(?,?)", ["[]", "$[-1]"]),
     ("SELECT json_array_length(?,?)", ["[]", 0]),

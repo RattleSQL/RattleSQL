@@ -364,8 +364,9 @@ impl Groups {
         if self.computed.is_empty() { return Ok(()); }
         if row.fields.len() != width { return Err("record does not match declared columns"); }
         row.fields.push(Value::Integer(row.id));
+        let mut room = crate::sort::BYTES;
         for (slot, operation) in &self.computed {
-            let value = operation.evaluate(&row.fields[*slot])?;
+            let value = operation.evaluate(&row.fields[*slot].cell(), &mut room)?;
             row.fields.push(value);
         }
         Ok(())

@@ -57,6 +57,9 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
 - [JSON reads](json.rt) walk strict text with an explicit stack. Keep syntax failures separate from
   unsupported inputs and resource limits. Only json_valid turns malformed text into 0. Validate the entire
   document even after a match or a NULL path. Keep the first duplicate key even when its child is absent.
+  Unquote only the selected scalar. Preserve escapes, duplicate keys and number spelling in a container.
+  Charge bytes before appending. A group key can own text, including in a subquery. Fill the scratch vector
+  before borrowing its results. Exercise malformed tails and the shared output budget in tests/test_json.py.
   Compare the function and every compiled path step before sharing a group key. For outer calls, bind paths
   before FROM subqueries and after CTE definitions. Test both orders and [the edit matrix](../tests/test_json.py).
 - Parse skipped CASE and COALESCE branches for syntax and parameter positions. Skip their computations.

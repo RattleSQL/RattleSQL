@@ -304,6 +304,21 @@ STORED_PATTERNS = [
 ]
 
 
+JSON_FIELDS = [
+    ("title by key", "SELECT json_extract(j,?),json_extract(j,?) FROM "
+     "(SELECT json_group_object(CAST(TrackId AS TEXT),Name) AS j FROM Track WHERE AlbumId=?)",
+     ["$.1", "$.2", 1], (1, 4, 20)),
+    ("track list", "SELECT json_extract(j,?),json_extract(j,?) FROM "
+     "(SELECT json_group_array(TrackId ORDER BY TrackId) AS j FROM Track WHERE AlbumId=?)",
+     ["$[0]", "$[9]", 1], (1, 2, 10)),
+    ("title list", "WITH q AS (SELECT json_group_array(Name ORDER BY TrackId) AS j FROM Track WHERE AlbumId=?) "
+     "SELECT json_extract(j,?),json_extract(j,?) FROM q", [1, "$[0]", "$[9]"], (1, 4, 20)),
+    ("nested title", "SELECT json_extract(j,?) FROM "
+     "(SELECT json_group_array(json_object('title',Name) ORDER BY TrackId) AS j FROM Track WHERE AlbumId=?)",
+     ["$[4].title", 1], (1, 4, 20)),
+]
+
+
 JSON_READS = [
     ("album titles", "SELECT json_valid(j),json_type(j),json_array_length(j),json_type(j,?) "
      "FROM (SELECT json_group_array(Name) AS j FROM Track WHERE AlbumId=?)", ["$[0]", 1], (1, 4, 20)),
@@ -541,7 +556,7 @@ def run(app, env):
                 first = f"first {answer['rows'][0]}" if answer["rows"] else "empty result"
                 print(f"{group} · {name} · {cost} · {first}", flush=True)
         if sqlite3.sqlite_version_info >= (3, 44):
-            for name, sql, params, expected in JSON_TRACKS:
+            for name, sql, params, expected in JSON_TRACKS + JSON_FIELDS:
                 answer, cost = measure(app, env, node, db, path, image, sql, params)
                 if not answer or (cost["rows"], cost["pages"], cost["decoded"]) != expected:
                     raise ValueError(f"JSON track list changed for {name}: {answer}, {cost}")
