@@ -79,6 +79,30 @@ class ConstantTests(DatabaseCase):
             self.compare("SELECT id FROM t ORDER BY id LIMIT " + expr)
         self.assertEqual(self.cli("SELECT id FROM t ORDER BY id LIMIT ?+1 OFFSET ?*2", "1", "1"), "[3]\n[4]\n")
 
+    def test_column_arithmetic(self):
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY, x INTEGER, y REAL, name TEXT);"
+                    "CREATE INDEX ix ON t(x)", 512,
+                    [(-(2**63), 2, 3.25, "a"), (1, 0, 0.0, "b"), (2, None, None, "c"),
+                     (3, 2, -2.0, "d"), (4, 2**63-1, 0.5, "e")])
+        self.compare("SELECT id, x*0.3048 AS metres, y*2, x+1, x%2 FROM t ORDER BY id",
+                     "SELECT (t.y + 100), t.id / -1 FROM t ORDER BY t.id DESC",
+                     "SELECT y - 0.5, y / 0 FROM t ORDER BY name",
+                     "SELECT id, x+1, x*2, x-1 FROM t INDEXED BY ix WHERE x=2 ORDER BY id",
+                     "SELECT t.*, t.id + 1 FROM t WHERE x=2 ORDER BY id",
+                     "SELECT a.id, b.y*3 AS triple FROM t a LEFT JOIN t b ON b.id=a.x ORDER BY a.id",
+                     "SELECT id * -1 AS id, id FROM t ORDER BY t.id")
+        self.assertEqual(self.cli("SELECT id-? AS previous FROM t WHERE x=? ORDER BY id DESC LIMIT ?", "1", "2", "1"),
+                         "[2]\n")
+        for sql in ("SELECT x+y FROM t", "SELECT *+1 FROM t", "SELECT x+1 FROM t ORDER BY 1",
+                    "SELECT id*-1 AS id FROM t ORDER BY id", "SELECT y+1 AS k FROM t ORDER BY k",
+                    "SELECT x+1 FROM t GROUP BY x", "SELECT DISTINCT x+1 FROM t",
+                    "SELECT sum(y)*2 FROM t", "SELECT x+1*3 FROM t", "SELECT name+1 FROM t"):
+            self.cli(sql, error=True)
+        self.create("CREATE TABLE t(x INTEGER)", rows=[("no",)])
+        self.assertIn("stored numbers", self.cli("SELECT x+1 FROM t", error=True))
+        self.create("CREATE TABLE t(x REAL, id INTEGER PRIMARY KEY) WITHOUT ROWID", rows=[(3, 1), (None, 2)])
+        self.compare("SELECT id+1,x/2 FROM t ORDER BY id", "SELECT id%2, x*10 FROM t ORDER BY x")
+
     def test_refusal(self):
         for sql in ("SELECT 1; SELECT 2", "SELECT 1AS x", "SELECT 1--2", "SELECT 1/*2", "SELECT 1 OR 0", "SELECT x'0'",
                     "SELECT x'gg'", "SELECT 0x", "SELECT -0x8000000000000000", "SELECT *", "SELECT ?+1", "SELECT 1/0 FROM missing",

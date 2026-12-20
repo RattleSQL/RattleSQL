@@ -239,3 +239,46 @@ pub fn expression(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize,
     }
     Ok(x)
 }
+
+// One operation on a projected cell. Logical REAL affinity and rowid
+// restoration have already happened by the time this runs.
+pub struct Calculation {
+    op: String,
+    rhs: Value,
+}
+
+pub fn calculation(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) -> Prepared<Option<Calculation>> {
+    let saved = t.rest;
+    let Ok(op) = t.next() else { return Ok(None); };
+    if !matches!(op, "+" | "-" | "*" | "/" | "%") { t.rest = saved; return Ok(None); }
+    let before = *next;
+    let rhs = primary(t, params, next, false, 0)?;
+    if matches!(rhs, Value::Text(_) | Value::Blob(_)) {
+        if *next > before { return Err(PrepareError::Bind("expected numeric parameter")); }
+        return Err(PrepareError::Sql("expected numeric operand"));
+    }
+    Ok(Some(Calculation { op: op.to_string(), rhs }))
+}
+
+impl Calculation {
+    pub fn apply(&self, field: &Cell<'_>) -> Check<Cell<'static>> {
+        let x = match field {
+            Cell::Integer(n) => Value::Integer(*n),
+            Cell::Real(f) => Value::Real(*f),
+            Cell::Null => return Ok(Cell::Null),
+            _ => return Err("arithmetic requires stored numbers"),
+        };
+        let y = match &self.rhs {
+            Value::Integer(n) => Value::Integer(*n),
+            Value::Real(f) => Value::Real(*f),
+            Value::Null => return Ok(Cell::Null),
+            _ => return Err("expected numeric operand"),
+        };
+        Ok(match binary(&self.op, x, y)? {
+            Value::Integer(n) => Cell::Integer(n),
+            Value::Real(f) => Cell::Real(f),
+            Value::Null => Cell::Null,
+            _ => return Err("expected numeric result"),
+        })
+    }
+}

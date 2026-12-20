@@ -4,9 +4,9 @@
 The [corpus](corpus.md) exercises seven supported patterns on 13 tables. Here the SQL varies
 and the data stays fixed. Neither test estimates how many applications will run.
 
-On the [development branch](https://rattlesql.dev/coverage.html) 192 of 358 statements
-match SQLite 3.53.1. Of those, 190 match in order and two return the same rows in
-a different order. The other 166 are refused. The sample includes constant expressions.
+On the [development branch](https://rattlesql.dev/coverage.html) 196 of 358 statements
+match SQLite 3.53.1. Of those, 194 match in order and two return the same rows in
+a different order. The other 162 are refused. The sample includes constant expressions.
 Results range from 93 of 103 WHERE cases to none of 46 subqueries.
 
 ## Reproduce
@@ -83,14 +83,14 @@ and the 358 Turso statements.
   finds four issues with no replies. [Owner workload](https://rattlesql.dev/coverage.html#owner-workload)
   includes Faye with zero tickets and NULL minutes. The query uses the owner ID
   to break ties without displaying it. The active owners subquery is refused.
-* **Airport directory** · 9 of 10 matched. The [OurAirports](corpus.md) fixture
+* **Airport directory** · 10 of 10 matched. The [OurAirports](corpus.md) fixture
   contains 86,582 records on 4 KiB pages. [Highest airports](https://rattlesql.dev/coverage.html#highest-airports)
   returns five airports with scheduled service, led by Daocheng Yading at
   14,472 feet. [Heathrow](https://rattlesql.dev/coverage.html#heathrow) takes
   six page visits with an identifier index, down from 2,977 for the scan
   on [d26f7eb](https://github.com/RattleSQL/RattleSQL/commit/d26f7eb).
-  A missing code takes three visits. Converting elevation to metres
-  requires arithmetic on a column and is refused.
+  A missing code takes three visits. The [conversion](https://rattlesql.dev/coverage.html#elevation-in-metres)
+  from 83 feet to 25.2984 metres takes the same six visits as reading Heathrow by code.
 
 After adding support, run `make workloads-record`, review every changed result and
 page count, then run `make workloads`. Recording refuses to change a previous answer,

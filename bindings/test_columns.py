@@ -38,6 +38,8 @@ class Columns(unittest.TestCase):
             'SELECT Count (FooBar), min("Moon Name"), max(t.MoonID) AS last FROM t',
             'SELECT a.MoonID, b."Moon Name" AS name FROM t a JOIN t b ON a.MoonID=b.MoonID',
             'SELECT a.MoonID, b."Moon Name" AS name FROM t a JOIN t b ON a.MoonID=b.MoonID WHERE a.MoonID=3',
+            "SELECT (MoonID + 1), t.FooBar*0.25 AS quarter FROM t",
+            "SELECT MoonID*2 FROM t WHERE MoonID=0",
             "SELECT 1 + 2, -1.5, 0xDEAF AS x, 'a''b', x'00ff', (2 * 3), true, FALSE, NULL",
             "SELECT NULL AS n, 1/0 AS ratio WHERE false",
             "SELECT sum(MoonID) AS s FROM t GROUP BY FooBar HAVING count(*)>=1 ORDER BY FooBar",

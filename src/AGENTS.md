@@ -62,6 +62,8 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
 - Only follow secondary rowids with the streaming table cursor when one key fixes their order.
   Cache the table path by parent slot. Count index and table visits separately while keeping one
   repeated-page guard and progress interval. Check misses, OFFSET and both directions in `make indexes`.
+- Compute column arithmetic after restoring rowids and REAL affinity. Reject orders by a computed alias
+  or position until sorting can use that value. Sorting by the source column can reverse the result.
 - Keep naturally ordered plans streaming. For [buffered orders](sort.rt), retain the sort keys even
   when absent from the projection, apply pagination after ordering and account for all retained fields.
   Check hard limits before output. Exercise cancellation while collecting rows in `make bindings-test`.

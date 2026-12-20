@@ -184,13 +184,15 @@ fn alias(t: &mut Tokens<'_>, implicit: bool) -> Check<Option<String>> {
 }
 
 fn key_slot(t: &mut Tokens<'_>, table: &Table, visible: &Scope,
-            aliases: &[(String, usize)]) -> Check<usize> {
+            aliases: &[(String, Option<usize>)]) -> Check<usize> {
     let field = reference(t, false)?;
     validate_owner(&field, visible)?;
     let name = field.column.ok_or("expected column")?;
     if field.owner.is_none() {
         for (alias, slot) in aliases {
-            if name.eq_ignore_ascii_case(alias) { return Ok(*slot); }
+            if name.eq_ignore_ascii_case(alias) {
+                return slot.ok_or("ordering by a computed output is unsupported");
+            }
         }
     }
     visible.slot(table, &field.owner, &name)
@@ -517,6 +519,7 @@ fn group_field(t: &mut Tokens<'_>, table: &Table, visible: &Scope, names: &[Stri
 
 pub struct Plan {
     pub constants: Option<Vec<Value>>,
+    calculations: Vec<(usize, scalar::Calculation)>,
     pub root: u32,
     pub bounds: Bounds,
     pub column_names: Vec<String>,
@@ -631,7 +634,7 @@ fn constants(t: &mut Tokens<'_>, params: &[Cell<'_>]) -> Prepared<Plan> {
         bounds.low = 0;
     }
     finish(t, params, &mut next, &mut bounds, true)?;
-    Ok(Plan { constants: Some(values), root: 0, bounds, column_names, slots: Vec::new(),
+    Ok(Plan { constants: Some(values), calculations: Vec::new(), root: 0, bounds, column_names, slots: Vec::new(),
               real: Vec::new(), groups: None, sort: None, join: None })
 }
 
@@ -651,7 +654,19 @@ pub fn parse(schema: &[Row], query: &str, params: &[Cell<'_>]) -> Prepared<Plan>
     let mut projected = Vec::new();
     let mut column_names = Vec::new();
     loop {
-        projected.push(item(&mut t)?);
+        let start = t.rest.trim_start();
+        let parens = t.eat("(");
+        let mut output = item(&mut t)?;
+        let calc = scalar::calculation(&mut t, params, &mut next)?;
+        if calc.is_some() {
+            if output.field.column.is_none() || output.label.is_some() || !matches!(output.kind, Kind::Key) {
+                return Err(PrepareError::Sql("expected a column before arithmetic"));
+            }
+            if parens { t.expect(")")?; }
+            output.expression = start[..start.len()-t.rest.len()].to_string();
+            output.label = alias(&mut t, false)?;
+        } else if parens { return Err(PrepareError::Sql("expected column arithmetic")); }
+        projected.push((output, calc));
         if !t.eat(",") { break; }
     }
     t.expect("from")?;
@@ -688,7 +703,8 @@ pub fn parse(schema: &[Row], query: &str, params: &[Cell<'_>]) -> Prepared<Plan>
     // Name outputs before any physical remapping to a primary or covering index.
     let mut kinds = Vec::new();
     let mut aggregates = false;
-    for Item { kind, field, label, expression } in projected {
+    let mut calculations = Vec::new();
+    for (Item { kind, field, label, expression }, calc) in projected {
         validate_owner(&field, visible)?;
         if !matches!(kind, Kind::Key) {
             aggregates = true;
@@ -705,8 +721,16 @@ pub fn parse(schema: &[Row], query: &str, params: &[Cell<'_>]) -> Prepared<Plan>
             let slot = visible.slot(&table, &field.owner, &column)?;
             kinds.push(Kind::Key);
             slots.push(slot);
-            if let Some(label) = label {
-                aliases.push((label.to_string(), slot));
+            if let Some(calc) = calc {
+                if slot < cols.len() && !cols[slot].filterable && !cols[slot].real {
+                    return Err(PrepareError::Sql("expected a numeric column"));
+                }
+                calculations.push((slots.len()-1, calc));
+                let name = match label { Some(name) => name, None => expression };
+                aliases.push((name.to_string(), None));
+                column_names.push(name);
+            } else if let Some(label) = label {
+                aliases.push((label.to_string(), Some(slot)));
                 column_names.push(label);
             } else if slot == cols.len() {
                 column_names.push(rowid_name.to_string());
@@ -726,7 +750,7 @@ pub fn parse(schema: &[Row], query: &str, params: &[Cell<'_>]) -> Prepared<Plan>
                 // An earlier star wins over a later AS with the same name.
                 let slot = if join.is_none() && cols[i].alias { cols.len() } else { i };
                 kinds.push(Kind::Key);
-                aliases.push((cols[i].name.to_string(), slot));
+                aliases.push((cols[i].name.to_string(), Some(slot)));
                 slots.push(slot);
                 column_names.push(cols[i].name.to_string());
             }
@@ -753,6 +777,9 @@ pub fn parse(schema: &[Row], query: &str, params: &[Cell<'_>]) -> Prepared<Plan>
             if !t.eat(",") { break; }
         }
     }
+    if !calculations.is_empty() && (distinct || aggregates || !by.is_empty()) {
+        return Err(PrepareError::Sql("computed columns require an ungrouped SELECT without DISTINCT"));
+    }
     let outputs = slots.len();
     let having = if t.eat("having") {
         if by.is_empty() && !aggregates { return Err(PrepareError::Sql("HAVING requires grouping or aggregation")); }
@@ -773,6 +800,9 @@ pub fn parse(schema: &[Row], query: &str, params: &[Cell<'_>]) -> Prepared<Plan>
             let key = if grouped {
                 group_field(&mut t, &table, visible, &column_names, &mut slots, &mut kinds, false)?
             } else if let Some(i) = ordinal(&mut t, column_names.len())? {
+                for (position, _) in &calculations {
+                    if *position == i { return Err(PrepareError::Sql("ordering by a computed output is unsupported")); }
+                }
                 if count { cols.len() } else { slots[i] }
             } else {
                 key_slot(&mut t, &table, visible, &aliases)?
@@ -849,13 +879,13 @@ pub fn parse(schema: &[Row], query: &str, params: &[Cell<'_>]) -> Prepared<Plan>
         bounds.desc = false;
         if bounds.limit != 0 { bounds.limit = usize::MAX; }
         let groups = Some(Groups { by, kinds, order, having });
-        return Ok(Plan { constants: None, root, bounds, slots, real, column_names, join, sort: None, groups });
+        return Ok(Plan { constants: None, calculations, root, bounds, slots, real, column_names, join, sort: None, groups });
     }
 
     if join.is_some() || (distinct && table.leading.is_none()) {
         let sort = buffered_order(&mut bounds, &table, keys, false, distinct)?;
         select_fields(&mut bounds, &slots, cols.len(), &sort);
-        return Ok(Plan { constants: None, root, bounds, slots, real, column_names, join, sort, groups: None });
+        return Ok(Plan { constants: None, calculations, root, bounds, slots, real, column_names, join, sort, groups: None });
     }
     if let Some((leading, reverse)) = table.leading {
         if forced { return Err(PrepareError::Sql("secondary seeks on WITHOUT ROWID tables are unsupported")); }
@@ -867,7 +897,7 @@ pub fn parse(schema: &[Row], query: &str, params: &[Cell<'_>]) -> Prepared<Plan>
         for i in 0..cols.len() { real[cols[i].stored] = cols[i].real; }
         if let Some(key) = bounds.filter { bounds.filter = Some(cols[key].stored); }
         if !all { select_fields(&mut bounds, &slots, cols.len(), &sort); }
-        return Ok(Plan { constants: None, root, bounds, slots, real, column_names, join, sort, groups: None });
+        return Ok(Plan { constants: None, calculations, root, bounds, slots, real, column_names, join, sort, groups: None });
     }
 
     // A covering index contains the filtered field followed by the true
@@ -910,7 +940,7 @@ pub fn parse(schema: &[Row], query: &str, params: &[Cell<'_>]) -> Prepared<Plan>
         sort = buffered_order(&mut bounds, &table, keys, streams, distinct)?;
         if !all { select_fields(&mut bounds, &slots, cols.len(), &sort); }
     }
-    Ok(Plan { constants: None, root, bounds, slots, real, column_names, join, sort, groups: None })
+    Ok(Plan { constants: None, calculations, root, bounds, slots, real, column_names, join, sort, groups: None })
 }
 
 pub fn project<'a>(plan: &Plan, row: &'a Row) -> Check<Vec<Cell<'a>>> {
@@ -930,5 +960,6 @@ pub fn project<'a>(plan: &Plan, row: &'a Row) -> Check<Vec<Cell<'a>>> {
             values.push(field.cell());
         }
     }
+    for (i, calc) in &plan.calculations { values[*i] = calc.apply(&values[*i])?; }
     Ok(values)
 }

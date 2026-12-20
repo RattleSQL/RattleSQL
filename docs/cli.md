@@ -165,8 +165,16 @@ The [evaluator](../src/scalar.rt) supports parentheses, arithmetic, shifts,
 bitwise operators and comparisons. Integer overflow promotes to REAL.
 Division by zero returns NULL. For text operands `'12e2' + 0` gives 1200.0
 while `'12e2' & 255` gives 12. BLOB arithmetic and SQL comments are unsupported.
-In a table query a constant can appear as a WHERE term. Arithmetic on
-individual columns is still unsupported.
+A constant can also appear as a WHERE term in a table query.
+
+```sql
+SELECT ident, elevation_ft * 0.3048 AS metres FROM airports WHERE ident = 'EGLL';
+```
+
+Project one operation per numeric column with `+`, `-`, `*`, `/` or `%` and
+a numeric constant, NULL or integer parameter. Use a plain SELECT without
+grouping or DISTINCT. Order by a source column. Ordering by a calculation's
+alias or position is unsupported.
 
 ### Joining tables on main
 
@@ -314,7 +322,7 @@ On main, the reader skips stored column and table `CHECK` expressions
 when reading a schema. It never evaluates those constraints.
 
 Unsupported SQL cases include views as query sources, generated
-columns, DEFAULT clauses, arithmetic, subqueries and
+columns, DEFAULT clauses, subqueries and
 custom collations in ORDER BY. Use `--scan` for physical inspection of a rowid table whose
 DDL is unsupported. Neither scans nor queries constitute an integrity check.
 
