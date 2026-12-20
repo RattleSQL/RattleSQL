@@ -62,7 +62,7 @@ impl Pick<usize> {
     fn target(&self, row: &Row, real: &[bool], first: usize, through: usize) -> Check<Option<usize>> {
         let n = match self {
             Self::First => 1,
-            Self::Last => return Ok(Some(through - 1)),
+            Self::Last => return Ok(if through > first { Some(through - 1) } else { None }),
             Self::Nth(arg) => {
                 let (x, _) = arg.read(row, real);
                 match ordinal(x) {
@@ -103,10 +103,59 @@ fn ntile(position: usize, size: usize, buckets: i64) -> i64 {
     else { 1 + extra + (i - boundary) / width }
 }
 
-// All supported frames start at the beginning of the partition.
-// Ranking uses the peer boundaries regardless of the written frame.
 #[derive(Clone, Copy, PartialEq)]
-pub enum Frame { Rows, Range, Groups, AllRows, AllRange, AllGroups }
+pub enum RowBound { Unbounded, Preceding(i64), Current, Following(i64) }
+
+impl RowBound {
+    // Convert SQLite's inclusive end to an exclusive index *before*
+    // clipping. A preceding end can lie before the entire partition.
+    fn edge(self, j: usize, first: usize, limit: usize, upper: bool) -> usize {
+        let here = if upper { j + 1 } else { j };
+        match self {
+            Self::Unbounded => if upper { limit } else { first },
+            Self::Current => here,
+            Self::Preceding(n) => here - n.min((here - first) as i64) as usize,
+            Self::Following(n) => here + n.min((limit - here) as i64) as usize,
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub enum Frame { Rows, Range, Groups, AllRows, AllRange, AllGroups, Sliding(RowBound, RowBound) }
+
+impl Frame {
+    fn span(self, j: usize, first: usize, limit: usize, end: usize) -> (usize, usize) {
+        match self {
+            Self::Rows => (first, j + 1),
+            Self::Range | Self::Groups => (first, end),
+            Self::Sliding(lower, upper) => {
+                let lo = lower.edge(j, first, limit, false);
+                (lo, upper.edge(j, first, limit, true).max(lo))
+            }
+            _ => (first, limit),
+        }
+    }
+}
+
+// Both edges move only forward. As in Turso's emit_function_inverse,
+// remove departing non-NULL values once each, even across empty frames.
+struct MovingCount { lo: usize, hi: usize, count: i64 }
+
+impl MovingCount {
+    fn new(first: usize) -> MovingCount { MovingCount { lo: first, hi: first, count: 0 } }
+
+    fn advance(&mut self, rows: &[Row], ids: &[usize], slot: usize, lo: usize, hi: usize) -> i64 {
+        for &i in &ids[self.hi..hi] {
+            if !matches!(rows[i].fields[slot], Value::Null) { self.count += 1; }
+        }
+        for &i in &ids[self.lo..lo] {
+            if !matches!(rows[i].fields[slot], Value::Null) { self.count -= 1; }
+        }
+        self.lo = lo;
+        self.hi = hi;
+        self.count
+    }
+}
 
 pub struct Window {
     pub functions: Vec<(WindowFunction, Frame)>,
@@ -199,7 +248,11 @@ impl Buffer {
         // Slots keep their SELECT positions across every sort.
         let output = real.len() - window.functions.len();
         let mut states = Vec::new();
-        for _ in &pass.slots { states.push(crate::group::Running::new()); }
+        let mut counts = Vec::new();
+        for _ in &pass.slots {
+            states.push(crate::group::Running::new());
+            counts.push(MovingCount::new(0));
+        }
         let mut first = 0;
         let mut limit = 0;
         let mut start = 0;
@@ -214,6 +267,7 @@ impl Buffer {
                 }
                 dense = 0;
                 for state in &mut states { *state = crate::group::Running::new(); }
+                for count in &mut counts { *count = MovingCount::new(first); }
             }
             dense += 1;
             let mut end = start + 1;
@@ -229,7 +283,7 @@ impl Buffer {
                     // ROWS advances below, immediately before each result.
                     let through = match frame {
                         Frame::Range | Frame::Groups => end,
-                        Frame::Rows => start,
+                        Frame::Rows | Frame::Sliding(_, _) => start,
                         _ if start == first => limit,
                         _ => start,
                     };
@@ -237,17 +291,21 @@ impl Buffer {
                 }
                 for j in start..end.min(outputs) {
                     let value = match function {
+                        WindowFunction::Aggregate(kind, k) if matches!(frame, Frame::Sliding(_, _)) => {
+                            let (lo, hi) = frame.span(j, first, limit, end);
+                            Value::Integer(match kind {
+                                crate::group::Kind::All => (hi - lo) as i64,
+                                crate::group::Kind::Count(false) => counts[i].advance(&self.rows, ids, *k, lo, hi),
+                                _ => return Err("unsupported sliding aggregate"),
+                            })
+                        }
                         WindowFunction::Aggregate(kind, k) => {
                             if matches!(frame, Frame::Rows) { state.step(kind, &self.rows, ids[j], *k, real)?; }
                             state.value(kind, &self.rows, *k, real, &mut room)?
                         }
                         WindowFunction::FrameValue { slot: k, pick } => {
-                            let through = match frame {
-                                Frame::Rows => j + 1,
-                                Frame::Range | Frame::Groups => end,
-                                _ => limit,
-                            };
-                            match pick.target(&self.rows[ids[j]], real, first, through)? {
+                            let (lo, hi) = frame.span(j, first, limit, end);
+                            match pick.target(&self.rows[ids[j]], real, lo, hi)? {
                                 Some(p) => crate::group::copy_value(&self.rows[ids[p]].fields[*k], real[*k], &mut room)?,
                                 None => Value::Null,
                             }

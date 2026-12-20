@@ -23,8 +23,10 @@
   Order DISTINCT by the full output tuple. Adding a rowid to that tuple prevents duplicate removal.
   Keep the interleaved cases on unindexed tables. They intentionally compare exact SQLite tie
   order when output positions and hidden sort keys interact. Preserve the seeds and row order.
-  Verify the exact album 24 query, rows and page counts in [ties.json](../site/ties.json) with
-  `make catalogue`. Keep the highlighted SQL and keyboard choices in `webcheck.py` aligned with it.
+  Recheck ties.json, neighbors.json and around.json in `make catalogue`. Compare typed results
+  from the same query in each client. Keep the highlighted SQL and keyboard choices in webcheck.py.
+  For `window_scale.py`, rotate frame widths and verify all counts, storage classes and page visits
+  outside the timer. Report timing variation. Keep timing out of pass or fail decisions.
 - Keep [joins.py](joins.py) independent of the pinned SQL sample. Require an exact match on all
   generated statements, with unique pair ordering for non-aggregate queries. Run `make joins verify`.
 - `indexes.py` must verify both roots and results. Specify a tie breaker when testing order.

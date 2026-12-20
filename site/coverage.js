@@ -227,28 +227,54 @@ function showTies({sql, params, rows}) {
   display();
 }
 
-function showNeighbors({sql, params, rows}) {
+function showNeighbors(album, around) {
   const previous = document.getElementById('previous-track');
   const next = document.getElementById('next-track');
-  const code = document.getElementById('track-sql');
-  const lines = sql.replace('?', params[0]).split('\n');
-  code.textContent = lines[0] + '\n';
-  append(code, 'mark', lines.slice(1, 3).join('\n'));
-  code.append('\n' + lines.slice(3).join('\n'));
+  const moving = document.getElementById('moving');
+  const strip = document.getElementById('track-strip');
+  const buttons = album.rows.map(([id, title], i) => {
+    const button = append(strip, 'button', String(id));
+    button.setAttribute('aria-label', 'Track ' + id + ' · ' + title);
+    button.addEventListener('click', () => display(i));
+    return button;
+  });
   let position = 0;
   function display(index) {
     position = index;
-    const [id, title, before, after] = rows[index];
-    document.getElementById('track-id').textContent = (index + 1) + ' of ' + rows.length + ' · TrackId ' + id;
+    const {rows} = moving.checked ? around : album;
+    const [id, title, before, after, count] = rows[index];
+    buttons.forEach((button, i) => {
+      button.setAttribute('aria-pressed', String(i === index));
+      button.classList.toggle('included', Math.abs(i - index) <= (moving.checked ? 2 : 1));
+    });
+    document.getElementById('track-id').textContent = (index + 1) + ' of ' + rows.length + ' · TrackId ' + id +
+      (moving.checked ? ' · ' + count + ' songs' : '');
     document.getElementById('track-title').textContent = title;
     document.getElementById('track-before').textContent = before ?? 'NULL';
     document.getElementById('track-after').textContent = after ?? 'NULL';
     previous.disabled = index === 0;
     next.disabled = index === rows.length - 1;
   }
+  function changeQuery() {
+    const {sql, params} = moving.checked ? around : album;
+    const code = document.getElementById('track-sql');
+    const lines = sql.replace('?', params[0]).split('\n');
+    const from = moving.checked ? lines.length - 2 : 1;
+    const until = moving.checked ? lines.length - 1 : 3;
+    code.textContent = lines.slice(0, from).join('\n') + '\n';
+    append(code, 'mark', lines.slice(from, until).join('\n'));
+    code.append('\n' + lines.slice(until).join('\n'));
+    document.getElementById('before-label').textContent = moving.checked ? 'FIRST_VALUE · opening' : 'LAG · previous';
+    document.getElementById('after-label').textContent = moving.checked ? 'LAST_VALUE · closing' : 'LEAD · next';
+    document.getElementById('track-note').textContent = moving.checked
+      ? 'Take two songs on either side of the current one. The frame shrinks near the ends of the album.'
+      : 'The first song has no predecessor, so LAG returns NULL. LEAD does the same at the end.';
+    display(position);
+  }
   previous.addEventListener('click', () => display(position - 1));
   next.addEventListener('click', () => display(position + 1));
-  display(0);
+  document.querySelector('#neighbors fieldset').addEventListener('change', changeQuery);
+  changeQuery();
 }
 
 function showSuites(target, score, {pin, suites}, windowFiles = false) {
@@ -275,15 +301,15 @@ function showSuites(target, score, {pin, suites}, windowFiles = false) {
 }
 
 async function report() {
-  const [requests, original, rows, apps, example, artists, limits, credits, extra, ties, navigation, neighbors] = await Promise.all(
+  const [requests, original, rows, apps, example, artists, limits, credits, extra, ties, navigation, neighbors, around] = await Promise.all(
     [read('catalogue'), read('queries'), read('rows'), read('workloads'), read('unsold'), read('artists'), read('limits'), read('credits'),
-     read('extra'), read('ties'), read('navigation'), read('neighbors')]);
+     read('extra'), read('ties'), read('navigation'), read('neighbors'), read('around')]);
   showPlans(example);
   showArtists(artists);
   showLimits(limits);
   showCredits(credits);
   showTies(ties);
-  showNeighbors(neighbors);
+  showNeighbors(neighbors, around);
   application('catalogue', 'songs', requests, rows);
   application('issues', 'tickets', apps.issues);
   application('airports', 'flights', apps.airports);

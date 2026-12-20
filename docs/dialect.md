@@ -93,6 +93,11 @@ position checks. OFFSET still evaluates skipped rows. The complete partition
 remains buffered, so a closing song can come from beyond the output page.
 With several calls, RattleSQL can reject an invalid position beyond LIMIT.
 
+A [moving count](measurements.md#moving-counts) also checks the number of composer
+credits in the last three tracks. At the end of album 8, COUNT(*) returns three
+and COUNT(Composer) returns zero. The checked CLI visited four data pages.
+`make catalogue` checks the same four moving-window queries through all three clients.
+
 ## Longest tracks
 
 Run `make catalogue` with the checked CLI and library to compare the [album query](cli.md#numbering-tracks-within-an-album)
@@ -137,7 +142,7 @@ Sort tracks by total album duration without returning that total, or use
 to show one total per album. Both read 3,503 tracks on 58 pages. Album 229
 leads with 70,665,582 ms. Its first track is “A Tale of Two Cities”.
 
-`make windows` generates [13,184 queries](../tools/windows.py) on a separate snapshot.
+`make windows` generates [14,336 queries](../tools/windows.py) on a separate snapshot.
 The fixture mixes INTEGER 1, REAL 1.0, TEXT '1' and a single byte 0x31. The first two
 share a partition, the other two each have their own. In 4,608 cases the same sort keys
 reappear with different frames. These check SQLite's exact traversal on two unindexed

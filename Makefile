@@ -86,9 +86,12 @@ membership: build
 json-reads: proof
 	RATTLESQL_BIN=bazel-bin/rattlesql python3 tools/json_reads.py
 
-.PHONY: windows
+.PHONY: windows window-scale
 windows: build
 	python3 tools/windows.py
+
+window-scale: build
+	python3 tools/window_scale.py
 
 .PHONY: joins
 joins: build

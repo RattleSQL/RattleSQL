@@ -47,13 +47,20 @@
     #neighbors .plans { margin: 1rem 0; }
     #neighbors button { font: 600 1rem Space, sans-serif; border: 0; cursor: pointer; padding: .7rem; }
     #neighbors button:disabled { opacity: .45; cursor: default; background: var(--cream); }
+    #track-strip { display: grid; grid-template-columns: repeat(10, 1fr); gap: .18rem; margin: 1rem 0; }
+    #track-strip button { min-width: 0; padding: .75rem 0; background: #121d40; color: #c7cde7;
+      font: 500 .9rem var(--mono); border-radius: .3rem; }
+    #track-strip .included { background: var(--cream); color: var(--ink); }
+    #track-strip button[aria-pressed=true] { background: var(--orange); color: var(--ink); font-weight: bold; }
+    #track-strip button:hover { box-shadow: inset 0 0 0 2px var(--orange); }
+    #track-sql mark { color: var(--orange); }
     #neighbors dl { margin: 1rem 0; }
     #neighbors dt { font: .85rem var(--mono); color: var(--orange); }
     #neighbors dd { margin: .3rem 0 .6rem; min-height: 3em; }
     #track-title { color: var(--cream); font: 600 1.25rem/1.4 Space, sans-serif; }
     #neighbors summary, #ties summary { color: var(--cream); font-size: 1.2rem; }
-    #ties fieldset { display: inline-flex; padding: .22rem; border-radius: .7rem; min-width: 0; flex-wrap: wrap; }
-    #ties label { padding: .55rem clamp(.45rem, 2vw, .9rem); }
+    #neighbors fieldset, #ties fieldset { display: inline-flex; padding: .22rem; border-radius: .7rem; min-width: 0; flex-wrap: wrap; }
+    #neighbors label, #ties label { padding: .55rem clamp(.45rem, 2vw, .9rem); }
     #ties .plans { grid-template-columns: 4fr 5fr; }
     #ties td, #ties thead th:not(:first-child) { text-align: right; font-variant-numeric: tabular-nums; }
     #ties th[scope=row] { font: inherit; color: inherit; }
@@ -146,21 +153,27 @@
     <details id="neighbors">
       <summary>Why does track 6 follow track 1?</summary>
       <p>Tracks 2 through 5 belong to other albums. The WHERE clause filters them out before
-        LAG and LEAD look up the previous and next songs. Step through the ten tracks on album 1.</p>
+        the window runs. Pick a track ID on album 1 to see which songs surround it.</p>
+      <fieldset>
+        <legend>Choose a query</legend>
+        <input type="radio" name="tracks" id="adjacent" checked><label for="adjacent">Neighbors</label>
+        <input type="radio" name="tracks" id="moving"><label for="moving">Five songs</label>
+      </fieldset>
+      <div id="track-strip" role="group" aria-label="Track IDs on album 1"></div>
       <div class="plans">
         <div>
           <button id="previous-track" class="button" type="button">← Previous</button>
           <button id="next-track" class="button" type="button">Next →</button>
           <dl aria-live="polite" aria-atomic="true">
             <dt id="track-id"></dt><dd id="track-title"></dd>
-            <dt>LAG · previous</dt><dd id="track-before"></dd>
-            <dt>LEAD · next</dt><dd id="track-after"></dd>
+            <dt id="before-label"></dt><dd id="track-before"></dd>
+            <dt id="after-label"></dt><dd id="track-after"></dd>
           </dl>
         </div>
         <pre id="track-sql"></pre>
       </div>
-      <p>The first song has no predecessor, so LAG returns NULL. LEAD does the same at the end.
-        RattleSQL visits two index pages and two table pages to find the ten songs.</p>
+      <p id="track-note"></p>
+      <p>Both queries visit two index pages and two table pages for the ten tracks.</p>
     </details>
     <details id="ties">
       <summary>Two tracks tie for fifth. Who comes next?</summary>

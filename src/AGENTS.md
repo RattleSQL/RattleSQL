@@ -33,8 +33,10 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   directions with test_order_by_reused_window and the interleaved cases in tools/windows.py.
   With DISTINCT keep the projection in the outer pass while preserving the inner tie order.
   Resolve the frame per function. Advance ROWS before each row, RANGE and GROUPS before each peer
-  group, and whole partitions once at their first row. Ranking ignores the frame. Reject sliding
-  starts until the accumulator can remove values with SQLite's storage classes and overflow behavior.
+  group, and whole partitions once at their first row. Ranking ignores the frame. For moving ROWS
+  convert the inclusive end before clipping to the partition. Check an empty frame at both ends.
+  Only COUNT has an inverse step. Preserve the NULL check on both edges, reset per partition and
+  rerun `make window-scale`. Reject sliding sums until inverse arithmetic matches SQLite's overflow rules.
   Use partition-relative peer offsets for PERCENT_RANK and CUME_DIST. NTILE can split ties.
   Derive buckets from positions. Never allocate based on a query's bucket count.
   LAG and LEAD read offsets and defaults from the current row. Bind hidden arguments in

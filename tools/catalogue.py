@@ -495,6 +495,27 @@ MULTIPLE_WINDOWS = [
      [5], (5, 58, 3503)),
 ]
 
+MOVING = [
+    ("around", """SELECT TrackId, Name,
+  first_value(Name) OVER five AS opening,
+  last_value(Name) OVER five AS closing,
+  count(*) OVER five AS songs
+FROM Track WHERE AlbumId = ?
+WINDOW five AS (ORDER BY TrackId
+  ROWS BETWEEN 2 PRECEDING AND 2 FOLLOWING)
+ORDER BY TrackId""", [1], (10, 4, 20)),
+    ("trailing credits", "SELECT TrackId,Name,count(Composer) OVER w AS credits,count(*) OVER w AS songs "
+     "FROM Track WHERE AlbumId=? WINDOW w AS (ORDER BY TrackId ROWS ? PRECEDING) ORDER BY TrackId DESC LIMIT ?",
+     [8, 2, 5], (5, 4, 28)),
+    ("album previews", "SELECT AlbumId,TrackId,nth_value(Name,?) OVER w AS second,count(*) OVER w AS songs "
+     "FROM Track WHERE AlbumId BETWEEN ? AND ? WINDOW w AS (PARTITION BY AlbumId ORDER BY TrackId "
+     "ROWS BETWEEN ? FOLLOWING AND ? FOLLOWING) ORDER BY TrackId", [2, 1, 2, 1, 3], (11, 58, 3503)),
+    ("recent tracks", "WITH q(i,a,title) AS (SELECT TrackId,AlbumId,Name FROM Track ORDER BY TrackId LIMIT ?) "
+     "SELECT i,first_value(title) OVER w AS start,count(*) OVER w AS songs FROM q "
+     "WINDOW w AS (PARTITION BY a ORDER BY i ROWS BETWEEN ? PRECEDING AND 1 PRECEDING) ORDER BY i LIMIT ?",
+     [100, 3, 6], (6, 3, 100)),
+]
+
 FRAME_VALUES = [
     ("album bookends", """SELECT DISTINCT AlbumId,
   first_value(Name) OVER play AS opening,
@@ -763,19 +784,17 @@ def run(app, env):
                                ("result windows", RESULT_WINDOWS), ("ordered windows", ORDER_WINDOWS),
                                ("frames", FRAME_WINDOWS), ("distributions", DISTRIBUTIONS),
                                ("multiple windows", MULTIPLE_WINDOWS), ("neighbors", NEIGHBORS),
-                               ("frame values", FRAME_VALUES)):
+                               ("frame values", FRAME_VALUES), ("moving", MOVING)):
             for name, sql, params, expected in queries:
                 answer, cost = measure(app, env, node, db, path, image, sql, params)
                 if not answer or (cost["rows"], cost["pages"], cost["decoded"]) != expected:
                     raise ValueError(f"{group} request changed for {name}: {answer}, {cost}")
-                if group == "neighbors" and name == "neighbors":
+                replay_file = {"neighbors": "neighbors", "around": "around", "tie frames": "ties"}.get(name)
+                if replay_file:
                     replay = {"sql": sql, "params": params, **answer, "work": cost}
-                    if replay != json.loads((ROOT / "site/neighbors.json").read_text()):
-                        raise ValueError("review album order in site/neighbors.json")
-                if group == "frames" and name == "tie frames":
-                    replay = {"sql": sql, "params": params, **answer, "work": cost}
-                    if replay != json.loads((ROOT / "site/ties.json").read_text()):
-                        raise ValueError("review tied tracks in site/ties.json")
+                    path_on_site = ROOT / f"site/{replay_file}.json"
+                    if replay != json.loads(path_on_site.read_text()):
+                        raise ValueError(f"review {path_on_site}")
                 first = f"first {answer['rows'][0]}" if answer["rows"] else "empty result"
                 print(f"{group} · {name} · {cost} · {first}", flush=True)
         if sqlite3.sqlite_version_info >= (3, 44):

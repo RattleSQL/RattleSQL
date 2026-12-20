@@ -273,9 +273,10 @@ SELECT TrackId,
 FROM Track WHERE AlbumId = 24 ORDER BY TrackId LIMIT 4;
 ```
 
-Start a ROWS, RANGE or GROUPS frame at UNBOUNDED PRECEDING. The end defaults
-to CURRENT ROW. ROWS advances one row at a time. RANGE and GROUPS include all
-ties. Use BETWEEN to set an explicit end of CURRENT ROW or UNBOUNDED FOLLOWING.
+For running aggregates, start the frame at UNBOUNDED PRECEDING. The end
+defaults to CURRENT ROW. ROWS advances one row at a time. RANGE and GROUPS
+include all ties. Extend the frame to UNBOUNDED FOLLOWING for a partition
+total. COUNT also accepts [moving windows](#moving-windows-on-main).
 Ranking functions ignore the frame.
 
 Define a window after WHERE and before ORDER BY. Reuse its name with OVER or write
@@ -301,8 +302,8 @@ to eight BINARY columns. Use a unique key to make row order within ties predicta
 Ranking a table requires ORDER BY. On an inner result, omitting it uses delivery order.
 The [sort limits](#inspect-and-query) cover the input and results together, including
 one extra slot per row for the rowid and one for each window result.
-Use at most 16 definitions. That SELECT cannot join, group, inherit a window,
-move the start of a frame or exclude rows from it.
+Use at most 16 definitions. That SELECT cannot join, group, inherit a window
+or use EXCLUDE.
 
 ### Previous and next tracks on main
 
@@ -347,6 +348,29 @@ song is NULL. `nth_value` counts rows from one, including duplicates and NULLs.
 Use a column for the value and a positive integer for the position. A column
 or parameter can supply the position. A missing row gives NULL. A zero, NULL
 or fractional position on an evaluated row is an error.
+
+### Moving windows on main
+
+[Try](https://rattlesql.dev/coverage.html#neighbors) the five-song view.
+Track 1 has no earlier songs, so its window contains just three tracks.
+
+```sql
+SELECT TrackId, Name,
+  first_value(Name) OVER five AS opening,
+  last_value(Name) OVER five AS closing,
+  count(*) OVER five AS songs
+FROM Track WHERE AlbumId = 1
+WINDOW five AS (ORDER BY TrackId
+  ROWS BETWEEN 2 PRECEDING AND 2 FOLLOWING)
+ORDER BY TrackId;
+```
+
+Use bounded ROWS with COUNT, FIRST_VALUE, LAST_VALUE or NTH_VALUE.
+Offsets can be nonnegative integer literals or integer parameters.
+`ROWS 2 PRECEDING` includes the current row and up to two earlier rows.
+For only the two earlier rows, use `ROWS BETWEEN 2 PRECEDING AND 1 PRECEDING`.
+An empty frame gives zero for COUNT and NULL for the three lookups.
+COUNT(column) skips NULLs. A frame never crosses into another partition.
 
 ### Constant expressions on main
 

@@ -717,6 +717,30 @@ def parameter_cases(path):
              "FROM prices WHERE id<? ORDER BY 3 DESC,2", [7]),
         ])
         cases.extend([
+            ("SELECT row_number() OVER (PARTITION BY raw ORDER BY n ROWS ? PRECEDING) FROM sample", [1]),
+            ("SELECT lag(id,1) OVER w FROM sample WHERE id=? WINDOW w AS (ORDER BY n ROWS 2 PRECEDING)", [0]),
+            ("SELECT id FROM sample WHERE id=? ORDER BY count(*) OVER (ORDER BY id ROWS CURRENT ROW)", [0]),
+            ("SELECT id,count(raw) OVER w,count(*) OVER w,first_value(raw) OVER w,last_value(raw) OVER w "
+             "FROM sample WHERE n>=? WINDOW w AS (ORDER BY id ROWS BETWEEN ? PRECEDING AND ? FOLLOWING) "
+             "ORDER BY id", [0, 2, 1]),
+            ("SELECT id,nth_value(b,?) OVER (ORDER BY id ROWS BETWEEN ? PRECEDING AND ? FOLLOWING) "
+             "FROM sample WHERE id>=? ORDER BY id DESC LIMIT ?", [2, 1, 2, 1, 6]),
+            ("SELECT id,nth_value(r,?) OVER w FROM prices WHERE k<? WINDOW w AS "
+             "(PARTITION BY k ORDER BY id ROWS ? PRECEDING) ORDER BY id", [1, 4, 1]),
+            ("SELECT id,first_value(label) OVER w,last_value(label) OVER w FROM names WINDOW w AS "
+             "(ORDER BY id ROWS BETWEEN ? FOLLOWING AND ? FOLLOWING) ORDER BY id", [2, 1]),
+            ("SELECT id,count(label) OVER w FROM names WINDOW w AS "
+             "(ORDER BY id ROWS BETWEEN ? PRECEDING AND UNBOUNDED FOLLOWING) ORDER BY id", [2**63-1]),
+            ("SELECT id,first_value(label) OVER w FROM names WINDOW w AS "
+             "(ORDER BY id ROWS BETWEEN ? FOLLOWING AND UNBOUNDED FOLLOWING) ORDER BY id", [2**63-1]),
+            ("SELECT id FROM names WHERE id>=? ORDER BY count(label) OVER (ORDER BY id ROWS ? PRECEDING),id",
+             [0, 2]),
+            ("WITH q(i,v) AS (SELECT id,raw FROM sample WHERE id>? LIMIT ?) "
+             "SELECT i,nth_value(v,?) OVER w FROM q WINDOW w AS "
+             "(ORDER BY i ROWS BETWEEN ? PRECEDING AND ? FOLLOWING) ORDER BY i", [0, 7, 2, 1, 1]),
+            ("SELECT id,rank() OVER w,lead(label,?,?) OVER w FROM names WHERE id>=? "
+             "WINDOW w AS (ORDER BY id ROWS ? PRECEDING) ORDER BY id", [1, "end", 4, 0]),
+            ("SELECT id,count(*) OVER (ORDER BY id ROWS ? PRECEDING) FROM sample WHERE id=?", [2, -1]),
             ("SELECT id,nth_value(raw,n) OVER (ORDER BY id DESC) FROM sample ORDER BY id DESC LIMIT ?", [17]),
             ("SELECT id,first_value(raw) OVER w,last_value(raw) OVER w,nth_value(raw,?) OVER w "
              "FROM sample WHERE id>=? WINDOW w AS (ORDER BY id) ORDER BY id", [3, 0]),
@@ -792,6 +816,14 @@ DATA_ERRORS = [
 
 
 REJECTED = [
+    ("SELECT count(*) OVER (ORDER BY id ROWS ? PRECEDING) FROM sample", [-1]),
+    ("SELECT count(b) OVER (ORDER BY id ROWS ? PRECEDING) FROM sample", [None]),
+    ("SELECT first_value(n) OVER (ORDER BY id ROWS ? PRECEDING) FROM sample", ["2"]),
+    ("SELECT first_value(n) OVER (ORDER BY id ROWS ? PRECEDING) FROM sample", [b"2"]),
+    ("SELECT count(*) OVER w FROM sample WINDOW w AS (ORDER BY id ROWS ? FOLLOWING)", [2]),
+    ("SELECT count(*) OVER w FROM sample WINDOW w AS (ORDER BY id ROWS BETWEEN CURRENT ROW AND ? PRECEDING)", [0]),
+    ("SELECT avg(n) OVER (ORDER BY id ROWS ? PRECEDING) FROM sample", [1]),
+    ("SELECT count(*) OVER (ORDER BY id ROWS BETWEEN 1 PRECEDING AND ? FOLLOWING) FROM sample", [-1]),
     ("SELECT first_value(raw,?) OVER () FROM sample", [1]),
     ("SELECT last_value(other.raw) OVER () FROM sample WHERE id=?", [0]),
     ("SELECT nth_value(raw,missing) OVER () FROM sample WHERE id=?", [2]),
@@ -803,7 +835,6 @@ REJECTED = [
     ("SELECT lead(id,?,0,1) OVER (ORDER BY id) FROM sample", [2]),
     ("WITH q(i) AS (VALUES (?)) SELECT lag(i,rowid) OVER (ORDER BY i) FROM q", [1]),
     ("SELECT lag(id,1) OVER w FROM sample WHERE id=? WINDOW w AS (ORDER BY insensitive)", [0]),
-    ("SELECT lag(id,1) OVER w FROM sample WHERE id=? WINDOW w AS (ORDER BY n ROWS 2 PRECEDING)", [0]),
     ("SELECT id,min(b) OVER (),max(n) OVER (ORDER BY missing) FROM sample WHERE id=?", [0]),
     ("SELECT id,sum(n) OVER (),max(n) OVER (ORDER BY insensitive) FROM sample WHERE id=?", [0]),
     ("SELECT id,rank() OVER (ORDER BY id) FROM sample WHERE id=? ORDER BY count(*) OVER missing", [0]),
@@ -818,7 +849,6 @@ REJECTED = [
     ("SELECT sum(n) OVER (ORDER BY id ROWS UNBOUNDED FOLLOWING) FROM sample WHERE id=?", [0]),
     ("SELECT count(*) OVER (ORDER BY n RANGE UNBOUNDED PRECEDING EXCLUDE TIES) FROM sample WHERE id=?", [0]),
     ("SELECT max(n) OVER (ORDER BY n GROUPS BETWEEN UNBOUNDED PRECEDING AND ? FOLLOWING) FROM sample", [1]),
-    ("SELECT id FROM sample WHERE id=? ORDER BY count(*) OVER (ORDER BY id ROWS CURRENT ROW)", [0]),
     ("SELECT rank() OVER w FROM sample WHERE id=? WINDOW w AS (ORDER BY n ROWS BETWEEN UNBOUNDED PRECEDING)", [0]),
     ("SELECT id FROM sample WHERE id=? ORDER BY max(n) OVER (),2", [0]),
     ("SELECT id FROM sample WHERE id=? ORDER BY rank() OVER w", [0]),
@@ -850,7 +880,7 @@ REJECTED = [
     ("SELECT row_number() OVER (ORDER BY ?) FROM sample", [1]),
     ("SELECT row_number() OVER (ORDER BY insensitive) FROM sample WHERE n>?", [0]),
     ("SELECT row_number() OVER (ORDER BY n) AS pos FROM sample WHERE pos=?", [1]),
-    ("SELECT row_number() OVER (PARTITION BY raw ORDER BY n ROWS ? PRECEDING) FROM sample", [1]),
+    ("SELECT row_number() OVER (PARTITION BY raw ORDER BY n ROWS ? PRECEDING EXCLUDE TIES) FROM sample", [1]),
     ("SELECT row_number() OVER (ORDER BY n),count(*) FROM sample WHERE n>?", [0]),
     ("SELECT json_extract(?,?,?)", ["{}", "$", b"$.x"]),
     ("SELECT json_extract(?,?,?)", ["bad", None, "$"]),

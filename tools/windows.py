@@ -200,6 +200,24 @@ def queries():
                f"WINDOW w AS ({partition} ORDER BY {key} {unit} BETWEEN UNBOUNDED PRECEDING AND {stop}) "
                "ORDER BY chosen,id LIMIT 15 OFFSET 2")
 
+    # Slide both edges in partition order. COUNT(x) drops NULLs, while
+    # COUNT(*) includes them and NTH_VALUE counts through them.
+    for source, bounds, partition, key, where in product(
+        ["a", "b", "c", "id"],
+        ["CURRENT ROW", "2 PRECEDING", "BETWEEN 4 PRECEDING AND 1 PRECEDING",
+         "BETWEEN 1 PRECEDING AND 3 PRECEDING", "BETWEEN 1 PRECEDING AND 2 FOLLOWING",
+         "BETWEEN CURRENT ROW AND 3 FOLLOWING", "BETWEEN 1 FOLLOWING AND 2 FOLLOWING",
+         "BETWEEN 3 FOLLOWING AND 2 FOLLOWING", "BETWEEN 3 FOLLOWING AND UNBOUNDED FOLLOWING",
+         "BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING", "BETWEEN UNBOUNDED PRECEDING AND 1 FOLLOWING",
+         "BETWEEN 9223372036854775807 PRECEDING AND 9223372036854775807 FOLLOWING"],
+        ["", "PARTITION BY a", "PARTITION BY b,c"],
+        ["id", "a,id DESC", "c DESC,id", "b NULLS LAST,id"],
+        ["", "WHERE id BETWEEN -43 AND 60"],
+    ):
+        yield (f"SELECT id,count(*) OVER w,count({source}) OVER w AS n,first_value({source}) OVER w,"
+               f"last_value({source}) OVER w,nth_value({source},2) OVER w FROM t {where} "
+               f"WINDOW w AS ({partition} ORDER BY {key} ROWS {bounds}) ORDER BY n DESC,id")
+
 
 def main():
     with TemporaryDirectory(prefix="rattlesql-windows-") as temp:

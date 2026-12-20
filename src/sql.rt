@@ -4,7 +4,7 @@ use crate::function::{Calculation, Key};
 use crate::filter::{ComparisonOp, Field, MAX_TERMS, Number, Step, Test};
 use crate::record::{Cell, Row, Value};
 use crate::tree::{Access, Bounds};
-use crate::sort::{ASC, Direction, Frame, Order, Pick, Window, WindowArg, WindowFunction, WindowPass};
+use crate::sort::{ASC, Direction, Frame, Order, Pick, RowBound, Window, WindowArg, WindowFunction, WindowPass};
 use crate::group::{Format, Groups, Kind, TextArg, Transform};
 use crate::schema::{Table, columns};
 use crate::token::Tokens;
@@ -1092,41 +1092,67 @@ fn window_name(t: &mut Tokens<'_>) -> Check<String> {
     Ok(start[..start.len()-t.rest.len()].to_string())
 }
 
-// A fixed start lets every aggregate advance once per input row.
-// With no numeric offset, GROUPS and RANGE end on the same peer.
-fn window_frame(t: &mut Tokens<'_>) -> Check<Frame> {
-    let mut frame = if t.eat("rows") { Frame::Rows }
-        else if t.eat("groups") { Frame::Groups }
-        else if t.eat("range") { Frame::Range }
-        else { return Ok(Frame::Range); };
+// The SQL grammar orders bound categories, even for zero offsets.
+// A later start in the same category instead produces an empty frame.
+fn row_bound(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize, upper: bool) -> Prepared<RowBound> {
+    if t.eat("unbounded") {
+        t.expect(if upper { "following" } else { "preceding" })?;
+        return Ok(RowBound::Unbounded);
+    }
+    if t.eat("current") {
+        t.expect("row")?;
+        return Ok(RowBound::Current);
+    }
+    let before = *next;
+    let n = integer(t, params, next)?;
+    if n < 0 { return Err(operand_error(before, *next, "negative ROWS offset")); }
+    if t.eat("preceding") { return Ok(RowBound::Preceding(n)); }
+    t.expect("following")?;
+    Ok(RowBound::Following(n))
+}
+
+fn window_frame(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) -> Prepared<Frame> {
+    if t.eat("rows") {
+        let between = t.eat("between");
+        let lower = row_bound(t, params, next, false)?;
+        let upper = if between {
+            t.expect("and")?;
+            row_bound(t, params, next, true)?
+        } else { RowBound::Current };
+        return match (lower, upper) {
+            (RowBound::Unbounded, RowBound::Current) => Ok(Frame::Rows),
+            (RowBound::Unbounded, RowBound::Unbounded) => Ok(Frame::AllRows),
+            (RowBound::Current, RowBound::Preceding(_)) |
+            (RowBound::Following(_), RowBound::Preceding(_) | RowBound::Current) =>
+                Err(PrepareError::Sql("invalid ROWS frame bounds")),
+            _ => Ok(Frame::Sliding(lower, upper)),
+        };
+    }
+    let groups = t.eat("groups");
+    if !groups && !t.eat("range") { return Ok(Frame::Range); }
     let between = t.eat("between");
-    if !t.eat("unbounded") { return Err("expected UNBOUNDED PRECEDING"); }
+    t.expect("unbounded")?;
     t.expect("preceding")?;
     if between {
         t.expect("and")?;
         if t.eat("unbounded") {
             t.expect("following")?;
-            frame = match frame {
-                Frame::Rows => Frame::AllRows,
-                Frame::Groups => Frame::AllGroups,
-                _ => Frame::AllRange,
-            };
-        } else {
-            t.expect("current")?;
-            t.expect("row")?;
+            return Ok(if groups { Frame::AllGroups } else { Frame::AllRange });
         }
+        t.expect("current")?;
+        t.expect("row")?;
     }
-    Ok(frame)
+    Ok(if groups { Frame::Groups } else { Frame::Range })
 }
 
-fn window_keys(t: &mut Tokens<'_>) -> Check<WindowKeys> {
+fn window_keys(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) -> Prepared<WindowKeys> {
     t.expect("(")?;
     let mut partition = Vec::new();
     if t.eat("partition") {
         t.expect("by")?;
         loop {
-            if partition.len() == 8 { return Err("at most eight partition columns"); }
-            if t.eat("null") { return Err("expected partition column"); }
+            if partition.len() == 8 { return Err(PrepareError::Sql("at most eight partition columns")); }
+            if t.eat("null") { return Err(PrepareError::Sql("expected partition column")); }
             partition.push(reference(t, false)?);
             if !t.eat(",") { break; }
         }
@@ -1140,7 +1166,7 @@ fn window_keys(t: &mut Tokens<'_>) -> Check<WindowKeys> {
             if !t.eat(",") { break; }
         }
     }
-    let frame = window_frame(t)?;
+    let frame = window_frame(t, params, next)?;
     t.expect(")")?;
     Ok(WindowKeys { partition, order, frame })
 }
@@ -1194,14 +1220,15 @@ fn queue_window(pending: &mut Vec<(WindowFunction, WindowSource)>, spec: WindowS
     Ok(cols.len()+pending.len())
 }
 
-fn window_definitions(t: &mut Tokens<'_>) -> Check<Vec<(String, WindowKeys)>> {
+fn window_definitions(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize)
+    -> Prepared<Vec<(String, WindowKeys)>> {
     let mut definitions = Vec::new();
     if t.eat("window") {
         loop {
-            if definitions.len() == 16 { return Err("at most 16 window definitions"); }
+            if definitions.len() == 16 { return Err(PrepareError::Sql("at most 16 window definitions")); }
             let name = window_name(t)?;
             t.expect("as")?;
-            definitions.push((name, window_keys(t)?));
+            definitions.push((name, window_keys(t, params, next)?));
             if !t.eat(",") { break; }
         }
     }
@@ -1309,6 +1336,13 @@ fn bind_windows(definitions: &[(String, WindowKeys)], table: &Table, scope: &Sco
         for part in &spec.partition { keys.push((aggregate_slot(part, table, scope, true)?, ASC)); }
         let partition = keys.len();
         for (key, dir) in &spec.order { keys.push((aggregate_slot(key, table, scope, true)?, *dir)); }
+        if matches!(spec.frame, Frame::Sliding(_, _)) {
+            if let WindowFunction::Aggregate(kind, _) = &function {
+                if !matches!(kind, Kind::All | Kind::Count(false)) {
+                    return Err("bounded ROWS aggregates support COUNT only");
+                }
+            }
+        }
         let shape = sequence(&function, spec.frame);
         let slot = functions.len();
         functions.push((function, spec.frame));
@@ -1413,7 +1447,7 @@ pub fn window_item(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) ->
     if !probe.eat("over") { return Ok(None); }
     *next = used;
     let source = if probe.rest.trim_start().starts_with('(') {
-        WindowSource::Inline(window_keys(&mut probe)?)
+        WindowSource::Inline(window_keys(&mut probe, params, next)?)
     } else {
         WindowSource::Named(window_name(&mut probe)?)
     };
@@ -2650,7 +2684,7 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
             if !t.eat("and") { break; }
         }
     }
-    let definitions = window_definitions(&mut t)?;
+    let definitions = window_definitions(&mut t, params, &mut next)?;
     let projected_windows = pending.len();
     let count = having.is_empty() && !explicit && kinds.len() == 1 && matches!(kinds[0], Kind::All);
     let grouped = explicit || (aggregates && !count);

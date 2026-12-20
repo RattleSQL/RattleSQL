@@ -244,6 +244,18 @@ def coverage(page, url):
         assert page.locator("#next-track").is_disabled() == (i == 9)
     press(page, "#previous-track")
     assert page.inner_text("#track-title") == album["rows"][-2][1]
+    around = json.loads((SITE / "around.json").read_text())
+    press(page, "#adjacent", "ArrowRight")
+    assert page.locator("#track-sql").text_content() == around["sql"].replace("?", str(around["params"][0]))
+    assert page.inner_text("#track-title") == around["rows"][-2][1]
+    for i, (track, name, opening, closing, count) in enumerate(around["rows"]):
+        press(page, f"#track-strip button:nth-child({i+1})")
+        assert page.inner_text("#track-id") == f"{i+1} of 10 · TrackId {track} · {count} songs"
+        assert page.locator("#neighbors dd").all_text_contents() == [name, opening, closing]
+        assert page.inner_text("#track-strip [aria-pressed=true]") == str(track)
+        assert page.locator("#track-strip .included").count() == count
+    press(page, "#moving", "ArrowLeft")
+    assert page.inner_text("#track-after") == "NULL"
     ties = json.loads((SITE / "ties.json").read_text())
     visit(page, url + "coverage.html#ties", "#ties[open] #tie-sql mark")
     statement = ties["sql"].replace("?", str(ties["params"][0]))

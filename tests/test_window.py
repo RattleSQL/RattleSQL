@@ -201,7 +201,7 @@ class WindowTests(DatabaseCase):
                     "max(id) OVER w FROM t AS x WINDOW w AS (ORDER BY t.id)",
                     "max(id) OVER w FROM t WINDOW w AS (PARTITION BY alt)",
                     "rank() OVER w FROM t WINDOW w AS ()",
-                    "rank() OVER w FROM t WINDOW w AS (ORDER BY id ROWS CURRENT ROW)",
+                    "rank() OVER w FROM t WINDOW w AS (ORDER BY id ROWS CURRENT GROUP)",
                     "rank() OVER w FROM t WINDOW w AS (base ORDER BY id)",
                     "max(id) OVER w FROM t WINDOW w AS (ORDER BY id) WHERE id=1",
                     "max(id) OVER w FROM t WINDOW " + ",".join(["w AS ()"] * 17)]:
@@ -568,6 +568,61 @@ class WindowTests(DatabaseCase):
                 "AS n FROM t ORDER BY n",
             )
 
+    def test_moving_rows(self):
+        # Turso rows_frame.sqltest covers trailing counts, empty ranges,
+        # inverse steps across NULLs and restarting per partition.
+        for bounds in ("2 PRECEDING", "CURRENT ROW", "0 PRECEDING",
+                       "BETWEEN 2 PRECEDING AND 1 PRECEDING",
+                       "BETWEEN 1 PRECEDING AND 2 PRECEDING",
+                       "BETWEEN 1 PRECEDING AND 1 FOLLOWING",
+                       "BETWEEN 1 PRECEDING AND UNBOUNDED FOLLOWING",
+                       "BETWEEN 0 FOLLOWING AND 1 FOLLOWING",
+                       "BETWEEN CURRENT ROW AND UNBOUNDED FOLLOWING",
+                       "BETWEEN 1 FOLLOWING AND 2 FOLLOWING",
+                       "BETWEEN 2 FOLLOWING AND 1 FOLLOWING",
+                       "BETWEEN 2 FOLLOWING AND UNBOUNDED FOLLOWING",
+                       "BETWEEN UNBOUNDED PRECEDING AND 2 PRECEDING",
+                       "BETWEEN UNBOUNDED PRECEDING AND 2 FOLLOWING",
+                       "BETWEEN 9223372036854775807 PRECEDING AND 9223372036854775807 FOLLOWING",
+                       "BETWEEN 9223372036854775807 FOLLOWING AND UNBOUNDED FOLLOWING"):
+            for keys in ("ORDER BY id", "PARTITION BY album ORDER BY score DESC NULLS FIRST,id", ""):
+                self.compare("SELECT id,count(*) OVER w,count(score) OVER w,first_value(title) OVER w,"
+                             "last_value(score) OVER w,nth_value(id,2) OVER w,lag(id) OVER w,lead(id) OVER w "
+                             f"FROM t WINDOW w AS ({keys} ROWS {bounds}) ORDER BY id")
+        self.compare("WITH q(i,v) AS (SELECT id,score FROM t ORDER BY id LIMIT 7) "
+                     "SELECT i,count(v) OVER (ORDER BY i ROWS 1 PRECEDING),"
+                     "nth_value(i,2) OVER (ORDER BY i ROWS BETWEEN CURRENT ROW AND 1 FOLLOWING) FROM q",
+                     "SELECT id FROM t ORDER BY count(score) OVER (ORDER BY id ROWS 3 PRECEDING),id",
+                     "SELECT row_number() OVER (ORDER BY id ROWS CURRENT ROW) FROM t",
+                     "SELECT id,rank() OVER w FROM t WINDOW w AS (ORDER BY id ROWS CURRENT ROW)",
+                     "SELECT id,first_value(title) OVER (ORDER BY id ROWS 2 PRECEDING) AS f,"
+                     "last_value(title) OVER (ORDER BY id ROWS BETWEEN 2 FOLLOWING AND 4 FOLLOWING) AS l "
+                     "FROM t ORDER BY f,l,id LIMIT 5 OFFSET 2")
+
+    def test_wide_moving_count(self):
+        # A rescan per output would make over three billion visits.
+        self.create("""CREATE TABLE t(i INTEGER PRIMARY KEY,v);
+            WITH RECURSIVE s(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM s WHERE i<65536)
+            INSERT INTO t SELECT i,CASE WHEN i%3 THEN i END FROM s;""")
+        self.compare("SELECT i,count(v) OVER w AS n,count(*) OVER w FROM t WINDOW w AS "
+                     "(ORDER BY i ROWS BETWEEN 32768 PRECEDING AND 32768 FOLLOWING) "
+                     "ORDER BY n DESC,i LIMIT 4")
+
+    def test_moving_bounds_errors(self):
+        for spec in ("-1 PRECEDING", "1.5 PRECEDING", "id PRECEDING", "UNBOUNDED FOLLOWING",
+                     "1 FOLLOWING", "BETWEEN CURRENT ROW AND 0 PRECEDING",
+                     "BETWEEN 0 FOLLOWING AND CURRENT ROW", "BETWEEN 1 FOLLOWING AND 2 PRECEDING",
+                     "BETWEEN 1 PRECEDING AND UNBOUNDED PRECEDING",
+                     "BETWEEN UNBOUNDED FOLLOWING AND UNBOUNDED FOLLOWING",
+                     "BETWEEN 1 PRECEDING AND 2 FOLLOWING EXCLUDE CURRENT ROW"):
+            with self.subTest(spec=spec):
+                self.cli(f"SELECT count(*) OVER (ORDER BY id ROWS {spec}) FROM t", error=True)
+        for call in ("sum(score)", "total(score)", "avg(score)", "min(title)", "max(title)"):
+            self.cli(f"SELECT {call} OVER (ORDER BY id ROWS 1 PRECEDING) FROM t", error=True)
+        self.assertIn("positive integer", self.cli(
+            "SELECT nth_value(score,0) OVER (ORDER BY id ROWS BETWEEN 2 PRECEDING AND 3 PRECEDING) FROM t",
+            error=True))
+
     def test_frame_refusals(self):
         for expr in ["count(DISTINCT album) OVER ()", "min(DISTINCT album) OVER ()",
                      "sum(score) OVER (ORDER BY id ROWS UNBOUNDED FOLLOWING)",
@@ -597,7 +652,7 @@ class WindowTests(DatabaseCase):
                     "row_number() OVER () FROM t", "row_number() OVER (ORDER BY 1) FROM t",
                     "row_number() OVER (ORDER BY alt) FROM t",
                     "row_number() OVER (PARTITION BY alt ORDER BY id) FROM t",
-                    "row_number() OVER (ORDER BY id ROWS CURRENT ROW) FROM t",
+                    "row_number() OVER (ORDER BY id ROWS CURRENT ROW EXCLUDE TIES) FROM t",
                     "row_number() OVER (ORDER BY bad.id) FROM t",
                     "row_number() OVER (ORDER BY id) FROM t a JOIN t b ON a.id=b.id",
                     f"{expr} AS n FROM t WHERE n>2", f"{expr} FROM w",

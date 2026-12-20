@@ -15,11 +15,12 @@ The CLI, C library, Python and Node remain read-only. Keep the M8 ABI under test
 The pathless [writer](writer/README.md) and [SQL recovery demo](docs/transactions.md#one-query-two-answers)
 share a parser. Only disposable tests can persist a transaction.
 
-**Next action.** Support bounded ROWS frames for FIRST_VALUE, LAST_VALUE, NTH_VALUE and COUNT.
-Clip both boundaries to each partition in src/sort.rt without scanning the frame on every row.
-Test empty frames, ties, huge offsets and partition edges in tests/test_window.py and tools/windows.py.
-Compare a short playlist around each track via tools/catalogue.py. Run `make verify bindings-test catalogue`.
-Then lower a grouped SELECT with windows into a grouping stage followed by a window over its results.
+**Next action.** Support a window over grouped counts without an explicit subquery.
+Start with the pinned lag-on-grouped-aggregate in tools/dialect.py's navigation sample.
+Bind the grouped inputs in src/sql.rt and feed typed output rows through the computed layer in src/derived.rt.
+Check HAVING before the window and final ORDER BY and pagination after it. Reject bare nongrouped inputs.
+Compare the same album counts through a CTE in tests/test_window.py and through all three Chinook clients.
+Run `make verify bindings-test catalogue dialect dialect-extra dialect-navigation`.
 
 Run `make test matrix dialect` for reads. [The 358 reads](docs/dialect.md) compare one closed
 snapshot with SQLite. For new matches run `make dialect-record` and review the named changes.
@@ -47,7 +48,7 @@ The C API accepts paths and complete byte images. Column names arrive before sca
   shared library, then the current packages in fresh processes. Set `RATTLESQL_PREVIOUS` to reuse old builds.
   New drivers reject the old engine on import. Node must resolve native symbols before the first query.
 - `make bindings-corpus bindings-node-corpus` compares [91 queries](docs/corpus.md) with SQLite.
-  [533 binding cases](bindings/fixture.py) also compare integer, text, BLOB and NULL parameters on both sources.
+  [546 binding cases](bindings/fixture.py) also compare integer, text, BLOB and NULL parameters on both sources.
   [BINARY equality](docs/indexes.md#text-and-blob-parameters) can use a covering index.
   `make bindings-indexes` compares the Linux read traces with scans. No non-binary text comparisons.
   [Parameter slices](bindings/README.md#what-was-checked) have checked bounds and contents.
@@ -196,8 +197,9 @@ languages and the acceptance details are working proposals.
     Up to 16 calls use independent orders or share a named or inline window. One row buffer serves every pass.
     Preserve SQLite's tie order when ORDER BY reuses an output. See tests/test_window.py and tools/windows.py.
     [A tie for fifth](https://rattlesql.dev/coverage.html#ties)
-    compares RANK, DENSE_RANK and COUNT with two frames. Run `make windows` for 13,184 more cases.
-    ROWS, RANGE and GROUPS start at UNBOUNDED PRECEDING. No sliding frames or window joins.
+    compares RANK, DENSE_RANK and COUNT with two frames. Run `make windows` for 14,336 more cases.
+    [Moving ROWS](docs/cli.md#moving-windows-on-main) support COUNT and frame lookups.
+    RANGE and GROUPS start at UNBOUNDED PRECEDING. No sliding sums or window joins.
     [Named CTE columns](docs/cli.md#reading-a-query-result-on-main) work over VALUES, scans, joins and grouped results.
     Outer windows see only filtered inner outputs. The first 100 tracks take three data pages.
     ORDER BY can use a hidden window. DISTINCT keeps the first projected tuple in window order.
@@ -205,7 +207,7 @@ languages and the acceptance details are working proposals.
     [LAG and LEAD](https://rattlesql.dev/coverage.html#neighbors) ignore frame bounds.
     FIRST_VALUE, LAST_VALUE and NTH_VALUE use the frame. Compare 54 matches in
     [82 queries](docs/dialect.md#window-navigation) with `make dialect-navigation`.
-    Then scope windows over grouped rows without a CTE. Keep the equivalent two-stage query as an oracle.
+    Run `make window-scale` to [widen the frame](docs/measurements.md#moving-counts) on 65,536 rows.
 
 - [ ] M16. Transactions beyond the fixed fixture.
   - Design a second indexed schema and multi-page index updates. Require byte-level recovery tests

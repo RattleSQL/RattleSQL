@@ -35,6 +35,27 @@ overflow pages or free pages in these fixtures. The one schema page is excluded
 from the table counters. A lookup uses binary search inside each page and
 visits only the chosen subtree. A miss can finish without decoding a record.
 
+## Moving counts
+
+How much does the size of a [moving window](cli.md#moving-windows-on-main) matter?
+The checked CLI read **169 table pages** and decoded **65,536 records** for each
+of three widths. One third of the rows, rounded down, hold NULL. As the frame
+moves, COUNT(v) adds each non-NULL value once and subtracts it when it leaves.
+
+| Rows on either side | Largest frame | Median elapsed | Range |
+| ---: | ---: | ---: | ---: |
+| 1 | 3 | 55.92 ms | 37.16–117.20 ms |
+| 128 | 257 | 53.20 ms | 44.66–82.78 ms |
+| 32,768 | 65,536 | 47.60 ms | 38.67–58.92 ms |
+
+Run `make proof` then `RATTLESQL_BIN=bazel-bin/rattlesql make window-scale`.
+The [runner](../tools/window_scale.py) rotates the order of the three queries
+after one warmup each. Each measurement includes a new CLI process, sorting
+and all 65,536 output counts. Each value and its type are checked against
+SQLite outside the timer. The table uses nine runs per width on x86-64 Linux
+with SQLite 3.53.1 and a fresh 4 KiB page database. The timing ranges overlap.
+This experiment holds the input size fixed and the reader still buffers the table.
+
 ## Checking the counters against Linux
 
 `make trace` runs the same [4 KiB fixture under strace](../tools/trace.py).
