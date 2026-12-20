@@ -28,6 +28,26 @@ Use `make crash-test` for the contention and failure tests, or `make crash-verif
 to run them with checked executables. The ordering is tested empirically.
 The experiment does not establish a proof of transaction atomicity.
 
+## Scope and evidence
+
+The writer runs only in disposable directories. It accepts the transfer
+fixture and [one indexed schema](#indexed-batches). Reusing an existing
+indexed file requires a byte comparison under lock. Restart needs the
+known input or an [edit receipt](#restart-without-the-original-rows).
+The released CLI and the bindings remain read-only.
+
+| Question | Check |
+| --- | --- |
+| Can each engine undo the other’s writes? | [Kill SQLite](#kill-sqlite-instead) and [interrupt recovery](#a-second-crash-during-recovery) |
+| Do old and new transactions mix? | [51,200 restarts](#100-seeds) and [alternating commits](#taking-turns-with-sqlite) |
+| Does an error mean rollback? | [65 syscall failures](#failed-system-calls) and [the lost reply](#the-lost-reply) |
+| Can a valid file lose data? | [Missing page](#the-missing-page) and [short writes](#short-writes) |
+| What does the proof assume? | [Byte model](#what-the-checker-establishes) and [378 simulated power cuts](#power-loss-model) |
+
+The [full check](https://github.com/RattleSQL/RattleSQL/actions/runs/50586103209)
+ran the proof checks, both counterexamples, crash suite, fault injections
+and power model on Linux. The 100-seed workloads were separate local runs.
+
 ## Experiment contract
 
 Use a private temporary directory on a local Linux filesystem. Start from

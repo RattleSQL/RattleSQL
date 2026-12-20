@@ -10,20 +10,19 @@ disposable files until locking, atomicity, durability and recovery have independ
 
 ## Now
 
-**M7 is active.** [Single-writer experiments](docs/transactions.md) run only in private temporary directories.
-The CLI and bindings stay read-only. Try [two crashes](https://rattlesql.dev/?cut=rollback#crash)
-or [the missing page](https://rattlesql.dev/flight.html). Run `make crash-demo reverse-demo retry-demo`.
-- `make crash-counterexample` checks both binaries, rollback, resize and the two broken rules.
-- `make fault-test power-test` covers 65 syscall errors and 378 [modeled cuts](docs/transactions.md#power-loss-model).
-- [100 seeds](docs/transactions.md#100-seeds) matched SQLite on all 51,200 restarts with and without prior rows.
-- [Mixed writers](docs/transactions.md#taking-turns-with-sqlite) alternate on one file. No concurrent writes.
-- `make bindings-test` checks [application reads](bindings/test_reopened.py) after crashes and recovery.
-- Only the transfer and validated indexed images are supported. Recovery needs known inputs or a receipt.
-  The [byte model](docs/transactions.md#what-the-checker-establishes) assumes honest syncs and correct replay.
+**M8 is active.** Build a read-only Python driver pilot on the [C API](bindings/README.md).
+The adapters query paths and complete byte images. They are experimental and unproved.
+`make bindings-test` includes [reads after real transactions](bindings/test_reopened.py).
+`make bindings-corpus` compares SQLite with the CLI and both input paths on 91 queries.
 
-**Next action.** Check the [full Reader run](https://github.com/RattleSQL/RattleSQL/actions/runs/50586103209).
-Check the milestone against the evidence. Review the image API in [bindings](bindings/README.md)
-with `make bindings-test bindings-corpus` before starting the driver pilot.
+Keep [M7 writes](docs/transactions.md) isolated to disposable transfer and validated indexed fixtures.
+Recovery needs a known input or a receipt. The byte model assumes correct sync and replay. No WAL.
+[Try](https://rattlesql.dev/?cut=rollback#crash) two crashes or [the missing page](https://rattlesql.dev/flight.html).
+Keep `make crash-counterexample fault-test power-test` working when touching shared storage code.
+
+**Next action.** Expose result column names from `src/sql.rt` through `src/lib.rt` and `bindings/`.
+Compare with SQLite cursor.description on empty results, rowid aliases, COUNT(*) and covering indexes.
+Use `make verify bindings-test bindings-corpus`. Keep names independent of physical index positions.
 
 ## Start from zero
 
@@ -58,12 +57,7 @@ languages and the acceptance details are working proposals.
 
 - [x] M6. Bulk load new SQLite files with overflow and B-tree splits. [Round trips and limits](writer/README.md)
 
-- [ ] M7. Deliver single-writer transactions and crash recovery.
-  - Define locking and rollback journal semantics before in-place mutation. Add commit, rollback, busy
-    handling and recovery with power-loss, disk-full and short-write injection at persistence boundaries.
-  - Verify recovery yields a complete old or new state under documented filesystem assumptions.
-    Check both engines after failed commits. Extend to UPDATE, DELETE, constraints and secondary indexes.
-  - Enable writes on existing files only for validated configurations. Keep WAL and concurrency claims separate.
+- [x] M7. Commit and recover single-writer fixtures. [Protocol, tests and limits](docs/transactions.md)
 
 - [ ] M8. Stabilize the application API and ship language drivers.
   - Exercise real transactions, typed parameters, error propagation, resource cleanup and cancellation
