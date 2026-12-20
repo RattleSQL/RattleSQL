@@ -262,10 +262,19 @@ fn result_set(t: &mut Tokens<'_>, schema: &[Row], params: &[Cell<'_>], next: &mu
     let end = *next + count;
     let slice = params.get(*next..end).ok_or(PrepareError::Bind("missing parameter"))?;
     *next = end;
-    let ResultSet { plan, types } = base(schema, query, slice)?;
-    if plan.join.is_some() || plan.membership.is_some() || plan.constants.is_some()
+    let ResultSet { plan, mut types } = base(schema, query, slice)?;
+    if let Some(rows) = &plan.constants {
+        // VALUES has no declared affinity. Prove compatibility with
+        // integer join keys from all supplied cells, never the first row.
+        for (i, domain) in types.iter_mut().enumerate() {
+            if rows.iter().all(|row| matches!(row.get(i), Some(Value::Integer(_)) | Some(Value::Null))) {
+                domain.integer = true;
+            }
+        }
+    }
+    if plan.join.is_some() || plan.membership.is_some()
         || matches!(plan.bounds.access, crate::tree::Access::Lookup(_)) {
-        return Err(PrepareError::Sql("joined subquery needs one source tree"));
+        return Err(PrepareError::Sql("joined subquery needs at most one source tree"));
     }
     Ok(ResultSet { plan, types })
 }

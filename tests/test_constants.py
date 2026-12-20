@@ -33,6 +33,66 @@ class ConstantTests(DatabaseCase):
                     self.assertEqual(actual, expected)
                     self.assertEqual([list(map(type, r)) for r in actual], [list(map(type, r)) for r in expected])
 
+    def test_values(self):
+        rows = "(2,'b',NULL),(1,'a',x'00ff'),(1,'a',x''),(3,'雪',0)"
+        self.compare(f"VALUES {rows}", "VALUES (1,NULL,'x'),(-1,2.5,x'00ff')",
+                     "VALUES (CASE WHEN 0 THEN 1 ELSE -3 END,7%3),(NULL,COALESCE(NULL,1))",
+                     "SELECT column1 FROM (VALUES(123))", "SELECT * FROM (VALUES(1),(2)) LIMIT 1 OFFSET 1",
+                     "SELECT v.column2,v.column1 FROM (VALUES (2,0.5),(1,7),(0,NULL)) v ORDER BY 2",
+                     f"SELECT count(*) FROM (VALUES {rows})",
+                     f"SELECT DISTINCT column2,column1 FROM (VALUES {rows}) ORDER BY 2",
+                     f"WITH q AS (VALUES {rows}) SELECT column2,count(*) FROM q GROUP BY column2 ORDER BY 1",
+                     f"WITH q AS (VALUES {rows}), r AS (SELECT column1 AS k FROM q WHERE column2='a') "
+                     "SELECT count(*) FROM r WHERE k>0",
+                     f"SELECT column3 FROM (VALUES {rows}) WHERE column1=1 ORDER BY column3",
+                     "SELECT count(*) FROM (VALUES (NULL),(1),(1.0),('1'),(x'31')) WHERE column1=1",
+                     "SELECT column1 FROM (VALUES (1),(2),(3),(4)) ORDER BY 1 DESC LIMIT 2 OFFSET 1",
+                     "SELECT count(*) FROM (VALUES " + ",".join(f"({i})" for i in range(64)) + ")")
+        proc = subprocess.run([BINARY, self.file, "--stats", "SELECT * FROM (VALUES (1),(2))"],
+                              text=True, capture_output=True, check=True)
+        self.assertEqual(proc.stdout, "[1]\n[2]\n")
+        self.assertEqual(len(proc.stderr.splitlines()), 1)
+        for sql in ("VALUES", "VALUES ()", "VALUES (1),(1,2)", "VALUES (1,2),(2)", "VALUES (1) LIMIT 1",
+                    "VALUES (1) ORDER BY 1", "VALUES (1 AS k)", "VALUES (1); SELECT 2", "VALUES (1),",
+                    "SELECT column2 FROM (VALUES (1))", "SELECT rowid FROM (VALUES (1))",
+                    "WITH x AS (VALUES (1,2),(3)) SELECT * FROM x",
+                    "VALUES ("+"1,"*64+"1)", "VALUES " + "(1),"*64+"(1)"):
+            self.cli(sql, error=True)
+
+    def test_values_join(self):
+        rows = "(1,3),(2,1),(3,3),(4,99),(5,NULL)"
+        for join in ("JOIN", "LEFT JOIN"):
+            for on in ("t.id=q.column2", "t.id=q.column2 AND q.column1>1", "q.column2=t.id"):
+                for where in ("", "WHERE t.id IS NULL", "WHERE t.id<>1", "WHERE q.column1>2"):
+                    sql = f"SELECT q.column1,t.id FROM {{}} {join} t ON {on} {where} ORDER BY q.column1"
+                    self.compare(sql.format(f"(VALUES {rows}) q"), f"WITH q AS (VALUES {rows}) " + sql.format("q"))
+        self.compare("SELECT q.column1,t.id FROM (VALUES (1),(1),(2)) q JOIN t ON t.id=q.column1 ORDER BY 1",
+                     "SELECT q.column1,t.id FROM t LEFT JOIN (VALUES (1),(1),(2)) q ON t.id=q.column1 ORDER BY 2",
+                     "SELECT * FROM (VALUES (1),(2)) x JOIN (VALUES (2),(3)) y USING(column1)",
+                     "SELECT * FROM (VALUES (1),(NULL)) x LEFT JOIN (VALUES (1),(2)) y ON x.column1=y.column1 ORDER BY 1",
+                     "WITH x AS (VALUES (1),(2)) SELECT count(*) FROM x CROSS JOIN t")
+        # An equality seek can discard duplicate probes, never duplicate inputs.
+        for ids, expected, visits, decoded in (("(3),(3),(99),(NULL)", "[3]\n[3]\n[null]\n[null]\n", 2, 1),
+                                               ("(NULL),(NULL)", "[null]\n[null]\n", 0, 0)):
+            query = f"SELECT t.id FROM (VALUES {ids}) q LEFT JOIN t ON t.id=q.column1"
+            proc = subprocess.run([BINARY, self.file, "--stats", query], text=True, capture_output=True, check=True)
+            self.assertEqual(proc.stdout, expected)
+            self.assertEqual(proc.stderr.splitlines()[1:],
+                             [f"root=2 pages_visited={visits} records_decoded={decoded}"])
+        self.cli("SELECT * FROM (VALUES (1),('1')) q JOIN t ON t.id=q.column1", error=True)
+
+    def test_trailing_comments(self):
+        self.compare("SELECT 1; -- ignored ? FROM t", "SELECT '-- quoted' -- trailing",
+                     "SELECT -1.7976931348623157e308 - 1e308 -- overflow",
+                     "SELECT 1.7976931348623157e308 + 1e308; -- overflow",
+                     "SELECT id FROM t WHERE id>1 ORDER BY id LIMIT 2 -- page\n",
+                     "SELECT count(*) FROM (SELECT * FROM t) -- ;\n  -- ?",
+                     "VALUES ('--'),('/*'); -- ignored")
+        for sql in ("SELECT 1 -- comment\nSELECT 2", "SELECT 1; -- comment\n; SELECT 2", "SELECT 1; ;",
+                    "SELECT 1 -- line\n+ 2", "SELECT 1--2", "SELECT -- here\n1", "SELECT 1 /* block */",
+                    "SELECT * FROM (SELECT id FROM t -- )\n)", "SELECT 'a -- b' junk -- c"):
+            self.cli(sql, error=True)
+
     def test_one_row(self):
         self.compare("SELECT 1, -2, +3, -9223372036854775808, 9223372036854775807",
                      "SELECT -(9223372036854775808), -009223372036854775808, -9223372036854775808.0",

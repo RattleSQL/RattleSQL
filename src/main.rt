@@ -45,6 +45,7 @@ SELECT [DISTINCT] * | columns FROM table [AS alias] [INDEXED BY name | NOT INDEX
 Project a numeric column with +, -, *, / or % and a constant. LIMIT accepts integer expressions.
 Use upper, lower, length, typeof, round or concat on one column or aggregate. Concat also takes literal text.
 Without FROM, SELECT evaluates constant expressions including CASE, COALESCE and IFNULL.
+VALUES accepts up to 64 rows of 64 expressions, including in a subquery or CTE.
 Read up to two nested FROM (SELECT ...) or WITH results with filters and limits.
 Outer queries support GROUP BY, HAVING, DISTINCT and ORDER BY after inner pagination.
 Join two tables or named results with ON a.key=b.key or USING(key). Match INTEGER, BINARY text or BLOB keys.

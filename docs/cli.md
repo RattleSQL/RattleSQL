@@ -180,7 +180,9 @@ for pagination and keep the limit nonnegative.
 The [evaluator](../src/scalar.rt) supports parentheses, arithmetic, shifts,
 bitwise operators and comparisons. Integer overflow promotes to REAL.
 Division by zero returns NULL. For text operands `'12e2' + 0` gives 1200.0
-while `'12e2' & 255` gives 12. BLOB arithmetic and SQL comments are unsupported.
+while `'12e2' & 255` gives 12. BLOB arithmetic is unsupported.
+A read can end with a `--` line comment after whitespace or a semicolon.
+Inline comments, block comments and additional statements are unsupported.
 A constant can also appear as a WHERE term in a table query.
 `CAST('12e2' AS INTEGER)` returns 12. The cast reads a signed decimal prefix
 from text or BLOB input, truncates REALs toward zero and clips results to signed
@@ -273,6 +275,28 @@ numeric output alias such as `characters`. Text results share the 16 MiB
 group payload limit with the aggregates. Use `typeof` or `round` for REAL values.
 Formatting reals, nesting scalar functions and wrapping the outer count
 of a subquery are unsupported.
+
+### Inline rows on main
+
+Use `VALUES (1, 'first'), (2, 'second')` on its own or in a subquery.
+Each row must have the same width. The columns are named `column1`,
+`column2` and so on. A list holds up to 64 rows of 64 expressions and
+16 MiB of text and BLOBs. Reading the list visits no data pages.
+
+To request several tracks in one call, bind the IDs alongside their
+positions. Order by the position to keep the caller's order.
+
+```sql
+SELECT w.column1 AS position, w.column2 AS requested, t.Name
+FROM (VALUES (1, ?), (2, ?), (3, ?), (4, ?)) w
+LEFT JOIN Track t ON t.TrackId = w.column2
+ORDER BY w.column1;
+```
+
+Use integers or NULL for every requested ID. The reader seeks each
+distinct integer once. A LEFT JOIN keeps missing IDs and duplicate
+requests. [Compare](dialect.md#a-batch-of-track-ids) the same four
+answers from a scan and three seeks.
 
 ### Reading a query result on main
 
@@ -410,7 +434,7 @@ ORDER BY q.tracks DESC, a.AlbumId;
 ```
 
 Use an alias for each inline query or name up to two independent CTEs.
-Each result must read one B-tree. Each CTE can appear once. The join sees
+Each result can read at most one B-tree. Each CTE can appear once. The join sees
 only the projected columns, after each side applies its own LIMIT and OFFSET.
 A projected primary key can repeat and has no implicit rowid.
 See the [three results](dialect.md#joining-the-largest-albums).

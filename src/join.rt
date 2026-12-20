@@ -59,7 +59,7 @@ fn append(fields: &mut Vec<Value>, row: &Row, room: &mut usize) -> Check<()> {
 }
 
 impl Join {
-    fn input(&self, db: &Snapshot, plan: &Plan, left: bool, source: Option<&Plan>,
+    fn input(&self, db: &Snapshot, plan: &Plan, left: bool, source: Option<&Plan>, points: Option<Vec<Value>>,
              progress: Option<Progress<'_>>, prior: usize) -> Check<(Buffer, Stats)> {
         let b = &plan.bounds;
         let (root, id, start, end) = if left {
@@ -114,6 +114,7 @@ impl Join {
             })?;
             return Ok((buffer, stats));
         }
+        if let Some(keys) = points { scan.test = crate::filter::Test::List(keys, false); }
         let stats = tree::scan_after(db, root, &scan, progress, prior, |mut row| {
             if row.fields.len() != end - start { return Err("join record does not match schema"); }
             if let Some(k) = id { row.fields[k] = Value::Integer(row.id); }
@@ -131,10 +132,30 @@ impl Join {
             Some(p) => Some(Progress { every: p.every, callback: &mut *p.callback }),
             None => None,
         };
-        let (left, mut stats) = self.input(db, plan, true, inputs.and_then(|p| p.left.as_ref()), first, 0)?;
-        let (right, second) = self.input(db, plan, false, inputs.and_then(|p| p.right.as_ref()),
-                                         progress, stats.pages_visited)?;
-        stats.second = Some((second.root, second.pages_visited, second.records_decoded));
+        let lhs = inputs.and_then(|p| p.left.as_ref());
+        let rhs = inputs.and_then(|p| p.right.as_ref());
+        let (left, mut stats) = self.input(db, plan, true, lhs, None, first, 0)?;
+        // A literal batch can seek distinct rowids on the right. Keep
+        // the original left rows to restore order, duplicates and misses.
+        let mut points = None;
+        if stats.root == 0 && rhs.is_none() {
+            if let Keys::Rowid(false, foreign) = self.keys {
+                let mut keys = Vec::new();
+                for row in &left.rows {
+                    match row.fields.get(foreign) {
+                        Some(Value::Integer(n)) => keys.push(Value::Integer(*n)),
+                        Some(Value::Null) => {}
+                        _ => return Err("expected integer VALUES key"),
+                    }
+                }
+                points = Some(keys);
+            }
+        }
+        let (right, second) = self.input(db, plan, false, rhs, points, progress, stats.pages_visited)?;
+        if stats.root == 0 { stats = second; }
+        else if second.root != 0 {
+            stats.second = Some((second.root, second.pages_visited, second.records_decoded));
+        }
         stats.matched = 0;
         let b = &plan.bounds;
         let mut skip = b.offset;

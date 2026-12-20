@@ -116,6 +116,14 @@ WRAPPED = [
 ]
 
 
+BATCH = ("SELECT w.column1 AS position,w.column2 AS requested,t.Name "
+         "FROM (VALUES (1,?),(2,?),(3,?),(4,?)) w LEFT JOIN Track t ON t.TrackId=w.column2")
+BATCHES = [
+    ("lookup", BATCH + " ORDER BY w.column1", [54, 2, 54, 9999], (4, 6, 2)),
+    ("scan", BATCH + " OR 0 ORDER BY w.column1", [54, 2, 54, 9999], (4, 58, 3503)),
+]
+
+
 CASE_FILTERS = [
     ("five minutes with credit", "SELECT count(*) FROM Track WHERE CASE WHEN Composer IS NULL THEN 0 "
      "WHEN Milliseconds>=? THEN 1 ELSE 0 END", [300000], (1, 58, 3503)),
@@ -383,7 +391,8 @@ def run(app, env):
         for group, queries in (("columns", COLUMN_FILTERS), ("derived", DERIVED),
                                ("arithmetic", AGGREGATES), ("aliases", ALIASES), ("length", LENGTHS),
                                ("wrapped", WRAPPED), ("comparisons", COMPARISONS),
-                               ("join results", JOIN_RESULTS), ("nested", NESTED), ("CASE", CASE_FILTERS)):
+                               ("join results", JOIN_RESULTS), ("nested", NESTED), ("CASE", CASE_FILTERS),
+                               ("batch", BATCHES)):
             for name, sql, params, expected in queries:
                 answer, cost = measure(app, env, node, db, path, image, sql, params)
                 if not answer or (cost["rows"], cost["pages"], cost["decoded"]) != expected:

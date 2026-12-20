@@ -281,13 +281,17 @@ impl Execution<'_> {
                 if p.every == 0 { return Err("expected a positive progress interval"); }
             }
             let b = &plan.bounds;
-            let single = b.low <= b.high && b.offset == 0 && b.limit != 0;
-            if single {
-                let mut cells = Vec::new();
-                for value in values { cells.push(value.cell()); }
-                emit(&cells)?;
+            let mut matched = 0;
+            if b.low <= b.high {
+                for row in values.iter().skip(b.offset).take(b.limit) {
+                    let mut cells = Vec::new();
+                    for value in row { cells.push(value.cell()); }
+                    let flow = emit(&cells)?;
+                    matched += 1;
+                    if matches!(flow, tree::Flow::Done) { break; }
+                }
             }
-            return Ok(Stats { root: 0, pages_visited: 0, records_decoded: 0, second: None, matched: single as usize });
+            return Ok(Stats { root: 0, pages_visited: 0, records_decoded: 0, second: None, matched });
         }
         if let Some(groups) = &plan.groups {
             let mut input = sort::Buffer::new();

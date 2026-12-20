@@ -4,10 +4,10 @@
 The [corpus](corpus.md) exercises seven supported patterns on 13 tables. Here the SQL varies
 and the data stays fixed. Neither test estimates how many applications will run.
 
-On the [development branch](https://rattlesql.dev/coverage.html) 323 of 358 statements
-match SQLite 3.53.1. Of those, 320 match in order and three return the same rows in
-a different order. The other 35 are refused. The sample includes constant expressions.
-The reader matches 49 of 52 SELECT cases, 102 of 103 WHERE cases, 33 of 47 joins and 46 of 46 subqueries.
+On the [development branch](https://rattlesql.dev/coverage.html) 326 of 358 statements
+match SQLite 3.53.1. Of those, 323 match in order and three return the same rows in
+a different order. The other 32 are refused. The sample includes constant expressions.
+The reader matches 52 of 52 SELECT cases, 102 of 103 WHERE cases, 33 of 47 joins and 46 of 46 subqueries.
 A separate [test](../tests/test_constants.py) compares 3,600 nested expressions, including
 both forms of CASE, COALESCE and IFNULL. It checks the type as well as the value of each result.
 [GLOB tests](../tests/test_sql.py) compare 900 generated patterns on 220 values against SQLite,
@@ -267,6 +267,23 @@ Five sizes occur at least 25 times. This takes 58 data page visits and
 3,503 records. The CLI and both drivers [check](../tools/catalogue.py) the album
 counts and all 14 combinations of order and limit. Without an outer ORDER BY,
 the displayed IDs describe this scan plan. SQLite can choose another order.
+
+### A batch of track IDs
+
+Request tracks 54, 2, 54 and 9999 with a [VALUES list](cli.md#inline-rows-on-main).
+The first three answers are “Bleed The Freak”, “Balls to the Wall” and
+“Bleed The Freak”. The last title is NULL. The caller can tell a missing
+track from a repeated request.
+
+| Join condition | Data page visits | Records decoded |
+| --- | ---: | ---: |
+| `t.TrackId = w.column2` | 6 | 2 |
+| `t.TrackId = w.column2 OR 0` | 58 | 3,503 |
+
+The first plan looks up each distinct integer once, including the miss.
+The second uses an equivalent condition that prevents the rowid shortcut.
+The [check](../tools/catalogue.py) compares both with SQLite through the
+CLI, Python and installed Node. Page visits include repeated root visits.
 
 ### CASE filters
 

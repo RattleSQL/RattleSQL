@@ -318,6 +318,23 @@ def parameter_cases(path):
              ["s%", 1, 0, 2]),
             ("SELECT a.id,b.id FROM names a LEFT JOIN names b ON CASE WHEN a.id=b.id AND b.id>=? "
              "THEN 1 ELSE 0 END ORDER BY a.id", [3]),
+            ("VALUES (?,?,?),(?,?,?),(?,?,?)", [1, "a\0b", b"\0", -2**63, None, "雪", 2**63-1, b"", ""]),
+            ("SELECT column1 FROM (VALUES (?),(?),(?)) ORDER BY column1 LIMIT ?", ["é", "A", None, 2]),
+            ("WITH q AS (VALUES (?,?),(?,?)) SELECT * FROM q WHERE column1=?",
+             [b"a\0b", 1, "a\0b", 2, b"a\0b"]),
+            ("WITH q AS (VALUES (?),(?),(?)) SELECT column1,count(*) FROM q "
+             "GROUP BY column1 ORDER BY column1", [None, 7, 7]),
+            ("SELECT DISTINCT column1 FROM (VALUES (?),(?),(?)) ORDER BY 1", [7, "7", b"7"]),
+            ("SELECT id FROM names WHERE id=?; -- trailing ? and ;", [3]),
+            ("SELECT ? AS k -- comment\n -- and another ?", [b"\0\xff"]),
+            ("SELECT ? AS k WHERE 0 -- no row", [1]),
+            ("VALUES (?), (?) -- extra ?", [7, None]),
+            ("WITH wanted AS (VALUES (1,?),(2,?),(3,?),(4,?)) SELECT w.column1,n.label FROM wanted w "
+             "LEFT JOIN names n ON n.id=w.column2 ORDER BY w.column1", [3, 2, 3, None]),
+            ("SELECT w.column1,s.raw FROM (VALUES (?),(?),(?)) w LEFT JOIN sample s ON w.column1=s.id "
+             "ORDER BY w.column1", [4, 5, 50]),
+            ("SELECT count(*) FROM (VALUES (?),(?)) w LEFT JOIN sample s ON s.id=w.column1 "
+             "WHERE s.id IS NULL", [1, 50]),
             ("SELECT json_group_array(label) FROM names WHERE id>=?", [0]),
             ("SELECT json_group_array(DISTINCT label) FROM names WHERE id>?", [0]),
             ("SELECT json_group_array(json_object('text',label)) FROM names WHERE id<?", [8]),
@@ -379,6 +396,12 @@ DATA_ERRORS = [
 
 
 REJECTED = [
+    ("VALUES (?), (?,?)", [1, 2, 3]),
+    ("VALUES (?), (?)", [1]),
+    ("SELECT column2 FROM (VALUES (?))", [3]),
+    ("SELECT ? -- comment\nSELECT 2", [1]),
+    ("SELECT ? AS v -- extra ?", [1, 2]),
+    ("SELECT * FROM (VALUES (?),(?)) q JOIN names n ON n.id=q.column1", [1, "3"]),
     ("SELECT id FROM names WHERE CASE WHEN id=? THEN ? ELSE 1 END", [2, b"1"]),
     ("SELECT id FROM names WHERE CASE WHEN id=? THEN 1 WHEN id=? THEN ? ELSE 0 END", [2, 3]),
     ("SELECT id FROM sample WHERE CASE insensitive WHEN ? THEN 1 END", ["X"]),

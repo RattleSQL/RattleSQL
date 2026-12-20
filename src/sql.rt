@@ -505,7 +505,7 @@ fn predicate(t: &mut Tokens<'_>, table: &Table, visible: &Scope, params: &[Cell<
 pub struct Domain {
     // Preserve the original comparison affinity even though the actual
     // values of a derived source have already been projected.
-    integer: bool,
+    pub integer: bool,
     real: bool,
     text: bool,
     pub binary: bool,
@@ -1171,7 +1171,7 @@ fn group_field(t: &mut Tokens<'_>, table: &Table, visible: &Scope, names: &[Stri
 }
 
 pub struct Plan {
-    pub constants: Option<Vec<Value>>,
+    pub constants: Option<Vec<Vec<Value>>>,
     pub transforms: Vec<(usize, Transform)>,
     calculations: Vec<(usize, Calculation)>,
     pub root: u32,
@@ -1471,8 +1471,26 @@ pub fn finish(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize,
             if offset > 0 { bounds.offset = offset as usize; }
         }
     }
-    t.end()?;
-    if *next != params.len() { return Err(PrepareError::Bind("unused parameter")); }
+    end_read(t, *next, params.len())
+}
+
+// A final comment is permitted only at a statement boundary. Never
+// skip an operator or resume parsing SQL on the next line. The writer
+// and stored DDL still use the shared, stricter Tokens::end.
+fn end_read(t: &mut Tokens<'_>, next: usize, expected: usize) -> Prepared<()> {
+    let terminated = t.eat(";");
+    let mut rest = t.rest;
+    loop {
+        let line = rest.trim_start();
+        if line.is_empty() { break; }
+        if (!terminated && rest.len() == line.len()) || !line.starts_with("--") {
+            return Err(PrepareError::Sql("unsupported trailing syntax"));
+        }
+        let Some(pos) = line.find('\n') else { break; };
+        rest = &line[pos..];
+    }
+    t.rest = "";
+    if next != expected { return Err(PrepareError::Bind("unused parameter")); }
     Ok(())
 }
 
@@ -1501,13 +1519,60 @@ fn constants(t: &mut Tokens<'_>, params: &[Cell<'_>]) -> Prepared<Plan> {
         bounds.low = 0;
     }
     finish(t, params, &mut next, &mut bounds, true)?;
-    Ok(Plan { constants: Some(values), transforms: Vec::new(), calculations: Vec::new(), root: 0, bounds, column_names, slots: Vec::new(),
-              real: Vec::new(), groups: None, sort: None, join: None, membership: None })
+    Ok(rows_plan(vec![values], column_names, bounds))
+}
+
+fn rows_plan(rows: Vec<Vec<Value>>, column_names: Vec<String>, bounds: Bounds) -> Plan {
+    Plan { constants: Some(rows), transforms: Vec::new(), calculations: Vec::new(), root: 0, bounds,
+           column_names, slots: Vec::new(), real: Vec::new(), groups: None, sort: None, join: None, membership: None }
+}
+
+// Match Turso's OneSelect::Values width check at e716c4d73a63. Every
+// expression has its own storage class and no column supplies affinity.
+fn values(t: &mut Tokens<'_>, params: &[Cell<'_>]) -> Prepared<Plan> {
+    let mut rows = Vec::new();
+    let mut names = Vec::new();
+    let mut next = 0;
+    let mut room = crate::sort::BYTES;
+    loop {
+        if rows.len() == 64 { return Err(PrepareError::Sql("at most 64 VALUES rows")); }
+        t.expect("(")?;
+        let mut fields = Vec::new();
+        loop {
+            if fields.len() == 64 { return Err(PrepareError::Sql("at most 64 VALUES columns")); }
+            let field = scalar::expression(t, params, &mut next, true)?;
+            let bytes = match &field {
+                Value::Text(s) => s.len(),
+                Value::Blob(b) => b.len(),
+                _ => 0,
+            };
+            room = room.checked_sub(bytes).ok_or("VALUES payload limit exceeded")?;
+            fields.push(field);
+            if !t.eat(",") { break; }
+        }
+        t.expect(")")?;
+        if rows.is_empty() {
+            for i in 1..=fields.len() { names.push(format!("column{}", i)); }
+        } else if fields.len() != names.len() {
+            return Err(PrepareError::Sql("VALUES rows must have equal width"));
+        }
+        rows.push(fields);
+        if !t.eat(",") { break; }
+    }
+    end_read(t, next, params.len())?;
+    Ok(rows_plan(rows, names, Bounds::all()))
 }
 
 pub fn parse(schema: &[Row], query: &str, params: &[Cell<'_>], derived: Option<&mut Vec<Domain>>) -> Prepared<Plan> {
     let mut next = 0;
     let mut t = Tokens { rest: query };
+    if t.eat("values") {
+        let plan = values(&mut t, params)?;
+        if let Some(types) = derived {
+            for _ in &plan.column_names { types.push(Domain::expression(true)); }
+        }
+        return Ok(plan);
+    }
     t.expect("select")?;
     let distinct = t.eat("distinct");
     if scalar::starts(&t, true) {

@@ -46,6 +46,24 @@ class Progress(unittest.TestCase):
             self.assertTrue(visit(source, COUNT + " LIMIT 0", self.fail, on_progress=self.fail))
         self.assertEqual(self.path.read_bytes(), self.image)
 
+    def test_values_and_join_probes(self):
+        for visit, source in [(rattlesql.visit, self.path), (rattlesql.visit_image, self.image)]:
+            rows = []
+            self.assertFalse(visit(source, "VALUES (?),(?),(?)", lambda r: rows.append(r) or False,
+                                   [3, 7, 10], on_progress=self.fail, every=1))
+            self.assertEqual(rows, [(3,)])
+            batch = ("SELECT w.column1,s.id FROM (VALUES (?),(?),(?),(?)) w LEFT JOIN samples s "
+                     "ON w.column1=s.id ORDER BY w.column1")
+            expected = []
+            self.assertTrue(visit(source, "SELECT id FROM samples WHERE id IN (3,512)", lambda r: None,
+                                  on_progress=expected.append, every=1))
+            actual = []
+            page = []
+            self.assertTrue(visit(source, batch, page.append, [512, None, 3, 3], on_progress=actual.append, every=1))
+            self.assertEqual(page, [(None, None), (3, 3), (3, 3), (512, 512)])
+            self.assertEqual(actual, expected)
+            self.assertFalse(visit(source, batch, self.fail, [512, None, 3, 3], on_progress=lambda n: n < 2, every=1))
+
     def test_outer_page_window(self):
         for visit, source in [(rattlesql.visit, self.path), (rattlesql.visit_image, self.image)]:
             inner = "SELECT id FROM samples ORDER BY id LIMIT 20 OFFSET 3"

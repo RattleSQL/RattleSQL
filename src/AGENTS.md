@@ -49,6 +49,9 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   Parse skipped CASE and COALESCE branches for syntax and parameter positions. Skip their computations.
   Distinguish a selected NULL from an unmatched CASE. Test the fallback and no-fallback paths through bindings.
   Preserve the signed minimum through parentheses. Reject unsupported comments before tokenizing minus.
+  Only the end of a read statement accepts trailing line comments. Never skip to SQL on a later line.
+  Check VALUES width and types on every row. A literal-to-rowid join can deduplicate probes, never
+  input rows. Test NULLs, missing keys, progress and track order with `make bindings-test catalogue`.
 - Keep UNKNOWN through NOT, AND and OR. Only TRUE passes WHERE. An empty IN list is false even for
   NULL. Keep correlated membership standalone until it too can return UNKNOWN. Test both layouts.
   Resolve both operands of column comparisons in the source scope. Bind physical fields once,
