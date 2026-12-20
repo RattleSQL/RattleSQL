@@ -33,6 +33,7 @@
   unspecified. Report different orders explicitly. A pin or selection change requires a new baseline.
 - [Catalogue requests](../site/catalogue.json) are a fixed workload. Change a `matched` flag only
   after `make catalogue` reports a new match. Keep SQL and parameters identical across all consumers.
+  Bind CLI text with `text:` and compare the exact typed row sequence even when a result is empty.
 - `make compatibility` runs both CLIs and the installed drivers against the same files.
   Verify the released archive against the [pinned digest](../docs/release.md) before extracting
   the executable. Test the preview from its extracted directory. Check refusals

@@ -1,13 +1,23 @@
-"""Try the same catalogue requests through Python and an installed Node package."""
+"""Try the same catalogue requests through the CLI, Python and an installed Node package."""
 from contextlib import closing
 import json
 import sqlite3
 import subprocess
 
 import corpus
-from matrix import ROOT
+from dialect import compare
+from matrix import ROOT, BINARY
 from node_corpus import consumer
 import rattlesql
+
+
+def check_cli(path, sql, params, db, ok):
+    args = ["text:" + p if isinstance(p, str) else str(p) for p in params]
+    result = subprocess.run([BINARY, path, sql, *args], capture_output=True, text=True, timeout=10)
+    verdict = compare(result, db.execute(sql, params), sql)
+    if verdict != ("match" if ok else None):
+        raise ValueError(f"CLI and drivers disagree for {sql}")
+
 
 def try_query(visit, source, sql, params, db):
     events = []
@@ -42,6 +52,7 @@ def run(app, env):
             if (db.execute(sql, params).fetchone() is None) != (name == "missing track"):
                 raise ValueError(f"unexpected example data for {name}")
             ok = try_query(rattlesql.visit, path, sql, params, db)
+            check_cli(path, sql, params, db, ok)
             if try_query(rattlesql.visit_image, image, sql, params, db) != ok:
                 raise ValueError(f"Python path and image disagree on {name}")
             if ok:

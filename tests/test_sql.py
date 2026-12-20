@@ -293,3 +293,27 @@ class QueryTests(DatabaseCase):
                     rows=[("a", 0, 4), (None, 7, 6), ("b", 3, 9), ("a", 3, 10)])
         self.compare("SELECT id FROM t WHERE (n='a' AND k>2) OR n IS NULL ORDER BY id",
                      "SELECT count(*) FROM t WHERE n IS NULL OR id=4 AND k=0")
+
+    def test_like_unicode_and_wildcards(self):
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY, n TEXT)",
+                    rows=list(enumerate([None, "", "AAaa", "snow", "sNOW", "é", "É", "😃", "雪a",
+                                         "a雪b", "a\x00z", "a%", "it's?", "a_b", "a\nb", "ababa",
+                                         "\ufffd", "\ufffe", "\uffff", "𐅀", "Straße", "a" * 1030])))
+        for pattern in ("", "%", "%a", "a%", "%A%a", "a__", "a_b", "a%b", "_", "__", "___",
+                        "SnoW", "É", "%雪_", "%😃", "s%_%", "it''s?", "%b%b%", "a%%a", "\ufffd", "straSSe"):
+            self.compare(f"SELECT id FROM t WHERE n LIKE '{pattern}' ORDER BY id",
+                         f"SELECT id FROM t WHERE n NOT LIKE '{pattern}' ORDER BY id DESC")
+        self.compare("SELECT id FROM t WHERE n LIKE NULL", "SELECT id FROM t WHERE n NOT LIKE NULL",
+                     "SELECT count(*) FROM t WHERE n IS NULL OR n LIKE 'a%' AND id>4")
+        self.assertEqual(self.cli("SELECT id FROM t WHERE n LIKE ? AND id > ?", "text:雪_", "1"), "[8]\n")
+        self.assertEqual(self.cli("SELECT id FROM t WHERE n = ?", "text:it's?"), "[12]\n")
+        self.assertEqual(self.cli("SELECT id FROM t WHERE n = ?", "text:"), "[1]\n")
+        self.assertEqual(self.cli("SELECT id FROM t WHERE n = ?", "text:' OR 1=1 --"), "")
+        for sql, args in (("n LIKE 's%' ESCAPE 'x'", []), ("n LIKE ?", ["42"]), ("id LIKE '1'", []),
+                          ("n LIKE ?", ["text:"+"a"*50001]), ("n LIKE ?", [])):
+            self.cli("SELECT id FROM t WHERE " + sql, *args, error=True)
+
+    def test_like_work_limit(self):
+        self.create("CREATE TABLE t(n TEXT)", rows=[("a"*7000,)])
+        msg = self.cli("SELECT n FROM t WHERE n LIKE ?", "text:%" + "a"*3000 + "z", error=True)
+        self.assertIn("work limit", msg)

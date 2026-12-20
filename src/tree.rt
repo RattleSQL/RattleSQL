@@ -66,11 +66,11 @@ impl Scan<'_> {
         let b = self.bounds;
         if let Some(key) = b.filter {
             let value = row.fields.get(key).ok_or("missing filter field")?;
-            if !b.test.accepts(value) {
+            if !b.test.accepts(value)? {
                 if b.covering() { return Err("index key outside search interval"); }
                 return Ok(());
             }
-        } else if !b.test.seekable() && !b.test.accepts(&Value::Integer(row.id)) {
+        } else if !b.test.seekable() && !b.test.accepts(&Value::Integer(row.id))? {
             return Ok(());
         }
         if !b.program.is_empty() && !qualifies(&b.program, &row)? { return Ok(()); }

@@ -187,16 +187,17 @@ print(rattlesql.query(".local/corpus/Chinook_Sqlite.sqlite", sql, ["AC/DC"]))
 | Python | C tag | Where it works |
 | --- | --- | --- |
 | `int` | `RSQL_INTEGER` | Signed 64-bit integer comparisons and nonnegative LIMIT |
-| `str` | `RSQL_TEXT` | UTF-8 text equality |
+| `str` | `RSQL_TEXT` | UTF-8 text equality, LIKE and NOT LIKE |
 | `bytes` | `RSQL_BLOB` | BLOB equality |
 | `None` | `RSQL_NULL` | `column = ?` matches no rows, including rows with NULL |
 
-Text and BLOB comparisons support TEXT, BLOB or untyped columns with BINARY
+Text and BLOB equality supports TEXT, BLOB or untyped columns with BINARY
 collation. A [covering index](../docs/indexes.md#text-and-blob-parameters) can
 answer lookups for the key and rowid. Storage classes must match. For example, `b"Titan"` and `"Titan"`
 are different, and a zero byte in either value is significant. Non-binary
 collations, conversions between text and numbers, and REAL parameters are
-unsupported. The CLI still accepts only integer parameters.
+unsupported. The [CLI](../docs/cli.md) also accepts text via `text:VALUE`.
+LIKE scans stored text with ASCII case folding and stops at the first zero byte.
 
 ## Streaming and direct queries
 
@@ -338,8 +339,8 @@ require a different link for this shared object. No verdict covers the
 library loaded by Python. Its callers must uphold the C contract.
 
 `make bindings-test` builds the shared library and C consumer and runs
-the Python tests. Python and Node share [73 parameter cases](fixture.py)
-compared with SQLite and ten explicit rejections. [One test](test_reopened.py) kills a separate Rattle writer
+the Python tests. Python and Node share [81 parameter cases](fixture.py)
+compared with SQLite and 12 explicit rejections. [One test](test_reopened.py) kills a separate Rattle writer
 at each of the 12 transfer stops. The path API refuses a file with a journal
 before returning any rows. After recovery the test checks both balances
 against SQLite. It also checks indexed edits, rollback, a second crash

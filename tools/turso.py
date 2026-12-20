@@ -70,6 +70,12 @@ if __name__ == "__main__":
     start = ast.index("pub enum Indexed {")
     end = ast.index("\n}", start) + 2
     check(ast[start:end] in (ROOT / "src/sql.rt").read_text(), "Indexed enum")
+    like = upstream("sqlite/conformance/sqlite-sqltests/like.sqltest")
+    tests = (ROOT / "tests/test_turso.py").read_text()
+    for name in ("where-like", "where-like-case-insensitive", "where-like-underscore",
+                 "where-like-underscore-case-insensitive"):
+        sql = like.split(f"test {name} {{\n", 1)[1].split("\n}", 1)[0].strip()
+        check(sql in tests, name)
     name = "indexed-by-multiple-rows"
     indexed = upstream("sqlite/conformance/sqlite-sqltests/indexed_by.sqltest")
     check(setup_sql(indexed, name) == (DEST / f"{name}.sql").read_text(), name)

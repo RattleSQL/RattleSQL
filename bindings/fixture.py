@@ -36,12 +36,18 @@ def parameter_cases(path):
             CREATE INDEX bytes ON sample(raw);
             CREATE INDEX words ON sample(s COLLATE BINARY);
             CREATE INDEX blobs ON sample(b);
+            CREATE TABLE names(id INTEGER PRIMARY KEY, label TEXT);
             CREATE TABLE keyed(value TEXT, k INTEGER PRIMARY KEY DESC) WITHOUT ROWID;""")
         db.executemany("INSERT INTO sample VALUES(?,?,?,?,?,?,?)",
                        [(i, v, v, v, v, v, i) for i, v in enumerate(values)])
         db.executemany("INSERT INTO keyed VALUES(?,?)", [(v, i) for i, v in enumerate(values)])
+        db.executemany("INSERT INTO names VALUES(?,?)",
+                       list(enumerate([None, "", "A", "a\0b", "a\0c", "É", "é", "雪🪐", "Snow", "Snowball"])))
         db.commit()
-        cases = []
+        cases = [("SELECT id FROM names WHERE label LIKE ? ORDER BY id", [pattern])
+                 for pattern in ("_", "A\0b", "é", "雪_", "%ow%", "", None)]
+        cases.append(("SELECT id FROM names WHERE label NOT LIKE ? AND id>? ORDER BY id LIMIT ? OFFSET ?",
+                      ["s%", 1, 3, 1]))
         for value in values:
             for sql in ("SELECT id,raw FROM sample WHERE raw=? ORDER BY id",
                         "SELECT id FROM sample WHERE s=? ORDER BY id DESC LIMIT ?",
@@ -62,6 +68,8 @@ def parameter_cases(path):
 
 
 REJECTED = [
+    ("SELECT id FROM names WHERE label LIKE ?", [b"A"]),
+    ("SELECT id FROM names WHERE label LIKE ?", [1]),
     ("SELECT id FROM sample WHERE insensitive=?", ["A"]),
     ("SELECT id FROM sample WHERE trimmed=?", ["a "]),
     ("SELECT id FROM sample WHERE id=?", ["1"]),

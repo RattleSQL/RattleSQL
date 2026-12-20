@@ -156,6 +156,12 @@ fn integer(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) -> Prepare
     }
 }
 
+fn comparison_value(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) -> Prepared<Value> {
+    if t.eat("null") { Ok(Value::Null) }
+    else if t.rest.trim_start().starts_with('\'') { Ok(Value::Text(t.literal()?)) }
+    else { operand(t, params, next) }
+}
+
 fn predicate(t: &mut Tokens<'_>, table: &Table, visible: &str, params: &[Cell<'_>],
              next: &mut usize) -> Prepared<(usize, Test)> {
     let key = key_slot(t, table, visible, &[])?;
@@ -168,10 +174,26 @@ fn predicate(t: &mut Tokens<'_>, table: &Table, visible: &str, params: &[Cell<'_
     }
     if t.eat("isnull") { return Ok((key, Test::Missing)); }
     if t.eat("notnull") { return Ok((key, Test::Present)); }
-    if t.eat("not") {
-        t.expect("null")?;
-        return Ok((key, Test::Present));
+    let negated = t.eat("not");
+    if negated && t.eat("null") { return Ok((key, Test::Present)); }
+    if t.eat("like") {
+        if key == cols.len() || !cols[key].byte_equality {
+            return Err(PrepareError::Sql("LIKE requires a BINARY text, BLOB or untyped column"));
+        }
+        let before = *next;
+        let test = match comparison_value(t, params, next)? {
+            Value::Null => Test::Span(1, 0),
+            Value::Text(s) => {
+                if s.len() > crate::filter::MAX_LIKE_PATTERN_LENGTH {
+                    return Err(operand_error(before, *next, "LIKE pattern exceeds 50000 bytes"));
+                }
+                Test::Like(s, negated)
+            }
+            _ => return Err(operand_error(before, *next, "expected a text pattern")),
+        };
+        return Ok((key, test));
     }
+    if negated { return Err(PrepareError::Sql("expected LIKE or NULL after NOT")); }
     if t.eat("between") {
         if !numeric { return Err(PrepareError::Sql("expected a rowid or INTEGER column")); }
         let lo = integer(t, params, next)?;
@@ -185,9 +207,7 @@ fn predicate(t: &mut Tokens<'_>, table: &Table, visible: &str, params: &[Cell<'_
         return Err(PrepareError::Sql("expected a comparison operator"));
     }
     let before = *next;
-    let value = if t.eat("null") { Value::Null }
-                else if t.rest.trim_start().starts_with('\'') { Value::Text(t.literal()?) }
-                else { operand(t, params, next)? };
+    let value = comparison_value(t, params, next)?;
     let test = match value {
         Value::Integer(n) => {
             if !numeric {

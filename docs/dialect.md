@@ -26,7 +26,9 @@ an ORDER BY. The original six matches and the first 38 matches on main all agree
 
 Run `make catalogue` to try [16 requests](../site/catalogue.json) against
 [Chinook](corpus.md). The first 12 use a single table. The final four need joins or grouping.
-All requests use the same SQL and bound values in SQLite, Python and a local npm installation.
+All requests use the same SQL and bound values in SQLite, the checked CLI, Python
+and a local npm installation. The CLI uses `text:` for text parameters. All three readers must
+agree on every refusal. A successful CLI call must return the exact typed rows in order.
 Both RattleSQL drivers read the file and a byte image. The [runner](../tools/catalogue.py) checks
 column names even for the missing track, plus row order, field types and values. Unsupported
 requests must fail before either driver delivers a header or row.

@@ -93,15 +93,17 @@ This inspection mode follows physical order, including descending keys. It
 does not reconstruct logical column order or apply affinities.
 
 Pass the whole statement as a single argument. On main, use `?` for
-a signed integer bound, LIMIT or OFFSET, then supply the corresponding values
-as separate arguments in order. Missing or extra parameters are errors.
+parameters and supply each value as a separate argument in order. Use a signed
+integer for a numeric bound, LIMIT or OFFSET. Prefix text with `text:`, even
+when it looks like a number. An empty `text:` supplies an empty string. Missing or extra parameters are errors.
 Negative LIMIT values are rejected. For example, on Chinook run
 
 ```sh
 rattlesql snapshot.db 'SELECT Name FROM Track WHERE TrackId BETWEEN ? AND ? LIMIT ?' 1 20 5
+rattlesql snapshot.db 'SELECT Name FROM Artist WHERE Name LIKE ? ORDER BY ArtistId LIMIT ?' 'text:A%' 8
 ```
 
-The parser binds these integers directly without splicing text into SQL.
+The parser binds these values directly without splicing text into SQL.
 Named parameters are unsupported. Keywords and identifiers fold
 ASCII case. Names allow double quotes, backticks and square brackets. Double
 an embedded quote or backtick. UTF-8 identifiers are supported.
@@ -153,6 +155,13 @@ bound such as `k > 10` also matches stored TEXT and BLOB because they sort after
 Use single quotes for text equality on TEXT, BLOB or untyped columns with BINARY
 collation. Double an embedded apostrophe, as in `WHERE Name = 'Guns N'' Roses'`.
 A question mark inside a string is ordinary text.
+
+Use `LIKE` or `NOT LIKE` on text in the same columns. A percent sign matches
+any run of characters and an underscore matches one Unicode character.
+ASCII letters ignore case. A zero byte ends the pattern or value. NULL
+matches neither form. Non-text values and ESCAPE clauses are unsupported.
+Patterns allow 50,000 UTF-8 bytes. A match stops with an error after
+four million steps per value, including wildcard retries.
 
 Combine up to 64 conditions with AND and OR. AND binds more tightly.
 Parentheses override precedence up to 16 levels deep. A compound filter scans

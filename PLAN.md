@@ -13,9 +13,9 @@ disposable files until locking, atomicity, durability and recovery have independ
 **M9 is active.** Build the SQL needed to browse a music catalogue. Keep M8's experimental
 [drivers](bindings/README.md) working through each change. Defer ABI stabilization until the workload runs.
 
-**Next action.** Add LIKE on UTF-8 text in [filter.rt](src/filter.rt) and bounded sorting for
-artist search and long songs in `make catalogue`. Test mixed directions, pagination, byte limits and
-NULLs. Keep rowid and covering plans streaming. Cross-check CLI results alongside both drivers.
+**Next action.** Add bounded ordering for artist search and long songs in `make catalogue`.
+Test mixed directions, pagination, byte limits and NULLs in [query tests](tests/test_sql.py).
+Keep rowid and covering plans streaming. Verify new matches in the CLI and both drivers.
 
 Run `make test matrix dialect` while iterating. [The 358 reads](docs/dialect.md) compare one closed
 snapshot with SQLite. For new matches run `make dialect-record` and review the named changes.
@@ -43,7 +43,7 @@ The C API accepts paths and complete byte images. Column names arrive before sca
   shared library, then the current packages in fresh processes. Set `RATTLESQL_PREVIOUS` to reuse old builds.
   New drivers reject the old engine on import. Node must resolve native symbols before the first query.
 - `make bindings-corpus bindings-node-corpus` compares [91 queries](docs/corpus.md) with SQLite.
-  [73 binding cases](bindings/fixture.py) also compare integer, text, BLOB and NULL parameters on both sources.
+  [81 binding cases](bindings/fixture.py) also compare integer, text, BLOB and NULL parameters on both sources.
   [BINARY equality](docs/indexes.md#text-and-blob-parameters) can use a covering index.
   `make bindings-indexes` compares the Linux read traces with scans. No non-binary text comparisons.
   [Parameter slices](bindings/README.md#what-was-checked) have checked bounds and contents.

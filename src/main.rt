@@ -2,7 +2,7 @@
 
 mod output;
 
-use engine::{Database, Value, Check};
+use engine::{Database, Value, Check, Cell};
 
 // Byte-level inspection uses the storage reader, including its failure cursor.
 fn inspect(hex: &str, mut at: usize) -> Check<()> {
@@ -38,7 +38,7 @@ Keep the path stable. Files with multiple hard links are refused.
   rattlesql FILE --schema           Show stored schema records
   rattlesql FILE --scan TABLE       Show rowid and raw fields
   rattlesql FILE --index NAME       Read a physical index or WITHOUT ROWID table
-  rattlesql FILE [--stats] 'SELECT ...' [N ...]
+  rattlesql FILE [--stats] 'SELECT ...' [N | text:VALUE ...]
 
 SELECT * | count(*) | count(1) | columns FROM table [AS alias] [INDEXED BY name | NOT INDEXED]
   [WHERE predicate] [ORDER BY key [ASC | DESC]] [LIMIT n [OFFSET m]]
@@ -49,7 +49,8 @@ Order by rowid, oid, _rowid_ or an INTEGER PRIMARY KEY alias.
 WHERE also accepts INTEGER and untyped columns. A covering index can order by
 the filtered key with an optional rowid tie breaker. WITHOUT ROWID tables
 support scans and ordering by the first primary key field. Results are JSON Lines.
-Use ? for signed integer bounds, limits and offsets, then pass values after the SQL.
+Use ? for parameters, then pass signed integers or text:VALUE after the SQL.
+Use LIKE or NOT LIKE with % for any run of characters and _ for one character.
 --stats writes a separate line per tree to stderr. No locking or recovery.
 Check the exit code before using results. An error can follow partial output."));
     }
@@ -86,9 +87,13 @@ Check the exit code before using results. An error can follow partial output."))
         let at = if stats { 3 } else { 2 };
         let mut params = Vec::new();
         for arg in &args[at + 1..] {
-            params.push(arg.parse::<i64>().map_err(|_| "expected signed 64-bit parameters")?);
+            if arg.starts_with("text:") {
+                params.push(Cell::Text(&arg[5..]));
+            } else {
+                params.push(Cell::Integer(arg.parse::<i64>().map_err(|_| "expected integer or text:VALUE")?));
+            }
         }
-        let statement = db.prepare_with(&args[at], &params)?;
+        let statement = db.prepare_typed(&args[at], &params)?;
         let result = statement.execute(output::cells)?;
         if stats { output::stats(&result)?; }
     }
