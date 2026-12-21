@@ -1255,7 +1255,7 @@ Track 60 now comes first by ID and still has a 1 in the last column.
 Use `=`, `==`, `<>`, `!=`, `<`, `<=`, `>` or `>=` with a numeric column, rowid or untyped
 column and an integer or REAL literal. Parameters accept integers and NULL here.
 The result is 1, 0 or NULL. Use `GROUP BY fits` with `count(*)` to count each group.
-Above 65,536 input rows use [filtered counts](measurements.md#two-groups).
+On `main`, the reader can count [a million rows](measurements.md#two-groups) this way.
 Text and BLOB values support equality and inequality (`!=` or `<>`) on BINARY byte columns.
 
 ### Integer labels
@@ -2168,6 +2168,8 @@ A lone `count(*)`, `count()` or `count(1)` can use the count shortcut
 even with a numeric operand, as in `count(*) - 1`. On `main`, a single summary
 using COUNT, SUM, AVG or TOTAL without DISTINCT can exceed 65,536 input
 rows. [Measurements](measurements.md#a-million-rows-one-summary) cover a table and a subquery.
+Grouping by a single comparison with unfiltered `count(*)` also streams.
+Only the observed groups appear, including a NULL group if present.
 Other grouped queries use the sort limits above for input and output separately,
 with up to 64 explicit outputs. Extra ordering and filter fields count toward the buffer limits. Join up to eight HAVING comparisons with AND. Compare a count, sum,
 total, average or numeric aggregate alias with an integer, a finite REAL literal

@@ -710,11 +710,36 @@ class GroupTests(DatabaseCase):
         for sql in (
             "SELECT sum(DISTINCT v) FROM t",
             "SELECT count(*) FROM t GROUP BY v",
-            "SELECT v<=25000 AS early,count(*) FROM t GROUP BY 1 ORDER BY 1",
+            "SELECT v<=25000 AS early,count(DISTINCT v) FROM t GROUP BY 1 ORDER BY 1",
+            "SELECT v<=25000 AS early,count(*) FILTER (WHERE v>0) FROM t GROUP BY 1 ORDER BY 1",
+            "SELECT v<=25000 AS early,id,count(*) FROM t GROUP BY 1 ORDER BY 1",
+            "SELECT v<=25000 AS early,id>40000 AS late,count(*) FROM t GROUP BY 1,2 ORDER BY 1,2",
             "SELECT id,sum(v) FROM t",
             "SELECT min(v),sum(v) FROM t",
         ):
             self.cli(sql, error=True)
+
+    def test_streaming_flags(self):
+        for layout in ("", " WITHOUT ROWID"):
+            self.create(f"""CREATE TABLE t(v INTEGER, label TEXT, id INTEGER PRIMARY KEY DESC){layout};
+                        WITH RECURSIVE s(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM s WHERE i<65538)
+                        INSERT INTO t SELECT CASE WHEN i%3>0 THEN i%3 END,
+                                             CASE WHEN i%3>0 THEN printf('%d',i%3) END,i FROM s;""")
+            for flag in ("v=1", "v<id", "v IS NULL", "v IS 2", "label LIKE '2%'"):
+                self.compare(f"SELECT {flag} AS f,count(*) AS n FROM t GROUP BY f ORDER BY f",
+                             f"SELECT count(*) FROM t GROUP BY {flag} ORDER BY count(*) LIMIT 2")
+            self.compare(
+                "SELECT v=1 AS f,count(*) AS n FROM t GROUP BY 1 ORDER BY f DESC NULLS FIRST LIMIT 2 OFFSET 1",
+                "SELECT v=1 AS f,count(*),count(*)+1 FROM t GROUP BY 1 HAVING count(*)>0 ORDER BY 1 NULLS LAST",
+                "SELECT v=1 AS f,count(*) FROM t WHERE v IS NULL GROUP BY 1 ORDER BY 1",
+                "SELECT v=1 AS f,count(*) FROM t WHERE id<0 GROUP BY 1",
+                "SELECT v=1 AS f,count(*) FROM t GROUP BY 1 HAVING count(*)>30000",
+                "SELECT v IS NULL AS f,count(*) FROM (SELECT v FROM t LIMIT 65537) a GROUP BY 1 ORDER BY 1",
+                "SELECT count(*) FROM (SELECT v FROM t LIMIT 65537) a GROUP BY v=1 ORDER BY 1",
+                "SELECT DISTINCT count(*) FROM t GROUP BY v=1 ORDER BY 1",
+            )
+            # A grouping key with many possible values still needs the sort buffer.
+            self.assertIn("sort row or field limit", self.cli("SELECT count(*) FROM t GROUP BY id", error=True))
 
     def test_summary_copy_budget(self):
         # Repeated projections can copy one BLOB many times in a subquery.

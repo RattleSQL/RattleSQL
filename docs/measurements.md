@@ -559,29 +559,36 @@ contain up to 16 MiB of text and BLOBs, including repeated columns.
 
 ### Two groups
 
-On the [million-row table](#a-million-rows), bind `[49999, 131071]` to split the first
-65,536 events into two groups. The CLI and both SDKs return `[0,40536]` and `[1,25000]`.
+Split [a million events](#a-million-rows) at ID 49,999. The IDs are odd, so 25,000
+events fall on or before the cutoff. The checked CLI, Python and Node return
+`[0,975000]` and `[1,25000]` with parameters `[49999, 1999999]`, matching SQLite 3.53.1.
 
 ```sql
 SELECT id <= ? AS early, count(*) FROM events
 WHERE id <= ? GROUP BY 1 ORDER BY 1;
 ```
 
-The checked CLI visits 1,645 table pages. Include one more event by changing the
-second parameter to 131073 and the CLI refuses before emitting a row. It buffers
-the input to GROUP BY, so even two groups can hit the 65,536-row limit.
+The old reader sorted every input row and refused the 65,537th. On `main`, the
+reader increments one of three counters for false, true or NULL, then discards the
+row. Only groups that occurred appear in the result. The scan still reads every
+qualifying event.
 
-For counts over all million events, bind `[49999, 49999]` to this query.
+| Checked CLI | Input rows | Table pages | Peak RSS (KiB) |
+| --- | ---: | ---: | ---: |
+| [2b5b3d4](https://github.com/RattleSQL/RattleSQL/commit/2b5b3d4) | 65,536 | 1,645 | 22,052 |
+| Streaming | 65,536 | 1,645 | 1,900 |
+| Streaming | 65,537 | 1,645 | 1,972 |
+| Streaming | 1,000,000 | 25,064 | 2,048 |
 
-```sql
-SELECT count(*) FILTER (WHERE id > ?), count(*) FILTER (WHERE id <= ?)
-FROM events;
+Memory is the median of three Linux process peaks with literal bounds. It excludes
+fixture creation and SDK copies. Run `make summaries` for the bound query through
+all three clients, including a check against two filtered counts. For memory,
+save the earlier checked CLI and run the following on the same machine.
+
+```sh
+make proof
+RATTLESQL_BIN=bazel-bin/rattlesql python3 tools/footprint.py --groups --baseline /path/to/earlier-cli
 ```
-
-The result is one row, `[975000,25000]`. Both counts share one pass over 25,064 table
-pages. The ID is never NULL. For a nullable column, count missing values separately.
-Run `make summaries` for both queries against SQLite and the two CLI refusals at 65,537
-and 1,000,000 rows.
 
 ### Correlated subqueries
 

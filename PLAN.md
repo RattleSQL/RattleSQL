@@ -15,11 +15,10 @@ disposable files until locking, atomicity, durability and recovery have independ
 The pathless [writer](writer/README.md) and [SQL recovery demo](docs/transactions.md#one-query-two-answers)
 share a parser. Only disposable tests can persist a transaction.
 
-**Next action.** Stream count(*) grouped by one comparison flag. Start with Groups::stream in
-src/group.rt and the buffer in src/lib.rt. Keep at most three counters for 0, 1 and NULL. Emit only
-observed groups, then apply order and pagination. Check an empty scan, cancellation and both layouts.
-Turn both [refusals](docs/measurements.md#two-groups) in make summaries into CLI and SDK matches
-without raising the input limit. Keep an unrelated buffered negative control in tests/test_group.py.
+**Next action.** Return BETWEEN and NOT BETWEEN flags, including grouped flags over a subquery.
+Share the NULL endpoint rules with filters in src/sql.rt and src/filter.rt. Compare reversed and missing
+bounds, both layouts and grouped pages in tests/test_group.py. Check the four-to-five-minute tracks
+with bound requests in make catalogue turso-compare.
 
 Run `make test matrix dialect` for reads. [The 358 reads](docs/dialect.md) compare one closed
 snapshot with SQLite. For new matches run `make dialect-record` and review the named changes.
@@ -273,7 +272,9 @@ languages and the acceptance details are working proposals.
     Check test_filtered_pairs and test_arithmetic_preserves_count_shortcut.
   - [Scalar summaries](docs/measurements.md#a-million-rows-one-summary) use one state per COUNT, SUM, AVG or TOTAL.
     Check make summaries on one million rows through the CLI, Python and Node. Keep the buffer for DISTINCT
-    inputs, MIN, MAX, lists, bare columns and explicit groups. Retain cancellation and no partial totals.
+    inputs, MIN, MAX, lists and bare columns. Retain cancellation and no partial totals.
+  - [Grouped counts](docs/measurements.md#two-groups) split one million rows by one comparison in 25,064 visits.
+    Check 0, 1 and NULL in test_streaming_flags. Keep other groups buffered. Run footprint.py --groups for RSS.
   - [REAL bounds](docs/cli.md#tables-and-filters) cover price filters, HAVING and fractional rowid ranges.
   - [JSON reads](docs/cli.md#reading-json) match 330/470. Use `tests/test_json.py` for depth and edit cases.
     [Bound requests](docs/dialect.md#a-batch-of-track-ids) with bare keys and trailing commas pass through json().
@@ -373,8 +374,6 @@ languages and the acceptance details are working proposals.
     [Duration flags](docs/cli.md#sorting-tracks-by-duration) use the same operator on a typed value.
     Check both layouts with test_numeric_flags, 2,592 pages with test_numeric_flag_pages and four
     requests in make catalogue turso-compare. Keep two different limits on the same column.
-    After streaming grouped counts, add BETWEEN and NOT BETWEEN flags. Share NULL endpoint rules
-    with the filter. Compare tracks between four and five minutes with reversed and missing bounds.
     [Download limits](docs/indexes.md#download-limits) keep the same four visits with an OR on size
     and duration. Compare 1,080 predicates across three plans with make indexes and 6,144 bound pages
     in test_index_filter_pages. Keep test_dangling_and_stale_index_entries and test_progress_across_index_and_table.

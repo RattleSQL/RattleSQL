@@ -112,8 +112,8 @@ Sort album 85 by composer. The same three tracks take **4 page visits** with the
 
 [Track records](https://rattlesql.dev/coverage.html#records) · [Playlists](https://rattlesql.dev/coverage.html#playlist-cuts) · [Spellings](https://rattlesql.dev/coverage.html#spelling) · [Song jumps](https://rattlesql.dev/coverage.html#neighbors) · [Ties](https://rattlesql.dev/coverage.html#ties) · [Sorting](https://rattlesql.dev/coverage.html#limit) · [Indexes](docs/indexes.md) · [BLOBs](https://rattlesql.dev/#reads)
 
-On `main`, the CLI summed [a million IDs](docs/measurements.md#a-million-rows-one-summary) in one scan.
-Median peak memory was 1,836 KiB across three Linux runs.
+On `main`, the CLI split a million events into [two groups](docs/measurements.md#two-groups)
+in one scan. Median peak memory was **2 MiB** across three Linux runs.
 
 ## Embed the reader
 

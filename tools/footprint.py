@@ -140,6 +140,24 @@ def summaries(monitor, path, baseline):
             measure(monitor, path, name, sql, records, pages if records != 65_536 else None, answer)
 
 
+def grouped_counts(monitor, path, baseline):
+    scale.fixture(path)
+    with closing(sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
+        pages, = db.execute("SELECT count(*) FROM dbstat WHERE name='events'").fetchone()
+        print(f"SQLite {sqlite3.sqlite_version} • {ROWS:,} rows • 4,096-byte pages")
+        print("Grouped flags     Decoded  Table pages     KiB p50    Peaks (KiB)")
+        for size in (65_536, 65_537, ROWS):
+            sql = f"SELECT id<=49999 AS early,count(*) FROM events WHERE id<={2*size-1} GROUP BY 1 ORDER BY 1"
+            rows = db.execute(sql).fetchall()
+            if rows != [(0, size - 25000), (1, 25000)]:
+                raise ValueError(f"unexpected groups: {rows}")
+            answer = "".join(json.dumps(row, separators=(",", ":")) + "\n" for row in rows)
+            visits = pages if size == ROWS else 1645
+            if baseline and size == 65_536:
+                measure(monitor, path, "Baseline", sql, size, visits, answer, binary=baseline)
+            measure(monitor, path, "Grouped", sql, size, visits, answer)
+
+
 def compound_counts(monitor, path, width):
     # The same SELECTs in every run. An inner LIMIT can stop
     # before opening the next tree. An outer LIMIT pages the count.
@@ -222,14 +240,18 @@ if __name__ == "__main__":
                       help="compare inner and outer LIMIT on 8 or 16 SELECTs")
     mode.add_argument("--sort", action="store_true", help="measure sorted pages and distinct set operations")
     mode.add_argument("--summary", action="store_true", help="compare scalar summaries on a table and subquery")
-    parser.add_argument("--baseline", type=Path, help="also run the 65,536-row summary on an earlier executable")
+    mode.add_argument("--groups", action="store_true", help="measure count(*) grouped by a comparison")
+    parser.add_argument("--baseline", type=Path, help="also run the 65,536-row prefix on an earlier executable")
     args = parser.parse_args()
-    if args.baseline and not args.summary:
-        parser.error("--baseline requires --summary")
+    if args.baseline and not (args.summary or args.groups):
+        parser.error("--baseline requires --summary or --groups")
     with tempfile.TemporaryDirectory() as temp:
         monitor = Path(temp) / "peak"
         subprocess.run(["cc", "-Wall", "-Wextra", "-Werror", Path(__file__).with_name("peak.c"),
                         "-o", monitor], check=True)
+        if args.groups:
+            grouped_counts(monitor, Path(temp) / "events.db", args.baseline)
+            raise SystemExit(0)
         if args.summary:
             summaries(monitor, Path(temp) / "events.db", args.baseline)
             raise SystemExit(0)
