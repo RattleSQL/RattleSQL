@@ -26,7 +26,7 @@ impl From<&'static str> for PrepareError {
 
 pub type Prepared<T> = Result<T, PrepareError>;
 
-fn operand_error(before: usize, after: usize, message: &'static str) -> PrepareError {
+pub(crate) fn operand_error(before: usize, after: usize, message: &'static str) -> PrepareError {
     if after > before { PrepareError::Bind(message) } else { PrepareError::Sql(message) }
 }
 
@@ -2569,11 +2569,9 @@ fn constants(t: &mut Tokens<'_>, params: &[Cell<'_>]) -> Prepared<Plan> {
         let start = t.rest.trim_start();
         let value = if t.eat("json_group_array") {
             t.expect("(")?;
-            let op = crate::json::start(t);
-            let source = scalar::fallback_literal(t, params, &mut next)?.ok_or("expected a literal JSON input")?;
-            let call = element_call(t, op, params, &mut next)?;
+            arrays.push((values.len(), t.rest, next));
+            scalar::array_argument(t, params, &mut next, false)?;
             t.expect(")")?;
-            arrays.push((values.len(), source, call));
             Value::Null
         } else { scalar::expression(t, params, &mut next, true)? };
         if let Value::Text(s) = &value { crate::function::charge(&mut room, s.len())?; }
@@ -2596,8 +2594,11 @@ fn constants(t: &mut Tokens<'_>, params: &[Cell<'_>]) -> Prepared<Plan> {
         bounds.low = 0;
     }
     finish(t, params, &mut next, &mut bounds, true)?;
-    for (slot, source, call) in arrays {
-        values[slot] = crate::group::constant_array(&source, call.as_ref(), include, &mut room)?;
+    for (slot, rest, mut first) in arrays {
+        let item = if include {
+            Some(scalar::array_argument(&mut Tokens { rest }, params, &mut first, true)?)
+        } else { None };
+        values[slot] = crate::group::constant_array(item, &mut room)?;
     }
     Ok(rows_plan(vec![values], column_names, bounds))
 }

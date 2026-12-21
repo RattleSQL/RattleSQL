@@ -10,7 +10,7 @@ pub fn starts(t: &Tokens<'_>, booleans: bool) -> bool {
     if let Some(c) = s.as_bytes().first() {
         if c.is_ascii_digit() || b"('?.+-~".contains(c) { return true; }
     }
-    if crate::json::start(&mut probe).is_some() { return true; }
+    if crate::json::start(&mut probe).is_some() || constructor(&mut probe).is_some() { return true; }
     if probe.eat("typeof") || probe.eat("coalesce") || probe.eat("ifnull") || probe.eat("cast")
         || probe.eat("glob") || probe.eat("like") { return probe.eat("("); }
     s.starts_with("x'") || s.starts_with("X'") || probe.eat("null") || probe.eat("case")
@@ -170,58 +170,141 @@ fn binary(op: &str, x: Value, y: Value) -> Check<Value> {
     }))
 }
 
+// The JSON subtype travels only through the current expression. A column
+// or subquery boundary exposes ordinary text. Charge all intermediate
+// encodings against one shared allowance, including nested constructors.
+struct Eval {
+    booleans: bool,
+    json: bool,
+    room: usize,
+}
+
+impl Eval {
+    fn new(booleans: bool) -> Self {
+        Self { booleans, json: false, room: crate::sort::BYTES }
+    }
+}
+
+#[derive(PartialEq)]
+enum Constructor { Array, Object, Quote }
+
+fn constructor(t: &mut Tokens<'_>) -> Option<Constructor> {
+    let mut probe = Tokens { rest: t.rest };
+    let kind = if probe.eat("json_array") { Constructor::Array }
+        else if probe.eat("json_object") { Constructor::Object }
+        else if probe.eat("json_quote") { Constructor::Quote }
+        else { return None; };
+    if !probe.eat("(") { return None; }
+    t.rest = probe.rest;
+    Some(kind)
+}
+
+fn construct(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize,
+             state: &mut Eval, depth: usize, active: bool, kind: Constructor) -> Prepared<Value> {
+    use crate::group::{append, encode, quote};
+    let (open, close) = match kind {
+        Constructor::Array => ("[", "]"),
+        Constructor::Object => ("{", "}"),
+        Constructor::Quote => ("", ""),
+    };
+    let mut out = String::new();
+    if active { append(&mut out, open, &mut state.room)?; }
+    let mut count = 0;
+    if !t.eat(")") {
+        loop {
+            if count == 64 { return Err(PrepareError::Sql("at most 64 JSON arguments")); }
+            let before = *next;
+            let value = evaluate(t, params, next, state, depth, active)?;
+            if active {
+                let label = kind == Constructor::Object && count % 2 == 0;
+                if count != 0 {
+                    let sep = if kind == Constructor::Object && !label { ":" } else { "," };
+                    append(&mut out, sep, &mut state.room)?;
+                }
+                if label {
+                    let Value::Text(key) = value else {
+                        return Err(crate::sql::operand_error(before, *next, "JSON_OBJECT labels must be text"));
+                    };
+                    // Unlike JSON_GROUP_OBJECT, scalar labels include embedded zeros.
+                    quote(&mut out, &key, &mut state.room)?;
+                } else {
+                    encode(&mut out, &value, state.json, &mut state.room)
+                        .map_err(|msg| crate::sql::operand_error(before, *next, msg))?;
+                }
+            }
+            count += 1;
+            if !t.eat(",") { break; }
+        }
+        t.expect(")")?;
+    }
+    if kind == Constructor::Object && count % 2 != 0 {
+        return Err(PrepareError::Sql("JSON_OBJECT needs label and value pairs"));
+    }
+    if kind == Constructor::Quote && count != 1 {
+        return Err(PrepareError::Sql("JSON_QUOTE needs one argument"));
+    }
+    if !active { return Ok(Value::Null); }
+    append(&mut out, close, &mut state.room)?;
+    state.json = true;
+    Ok(Value::Text(out))
+}
+
 // Still parse the unchosen arms and consume their placeholders. Suppress
 // runtime conversions and operations there, including nested conditions.
 fn choose(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize,
-          booleans: bool, depth: usize, active: bool) -> Prepared<Value> {
+          state: &mut Eval, depth: usize, active: bool) -> Prepared<Value> {
     let base = if t.eat("when") { None } else {
-        let x = evaluate(t, params, next, booleans, depth, active)?;
+        let x = evaluate(t, params, next, state, depth, active)?;
         t.expect("when")?;
         Some(x)
     };
     // Some(Null) is a selected result. It must suppress later branches.
+    let mut selected_json = false;
     let mut result = None;
     let mut arms = 0;
     loop {
         if arms == 64 { return Err(PrepareError::Sql("at most 64 WHEN clauses")); }
         arms += 1;
         let pending = active && result.is_none();
-        let test = evaluate(t, params, next, booleans, depth, pending)?;
+        let test = evaluate(t, params, next, state, depth, pending)?;
         let take = if !pending { false }
             else if let Some(x) = &base {
                 !matches!(x, Value::Null) && !matches!(test, Value::Null)
                     && crate::sort::compare(x, &test, false) == 0
             } else { truth(test)? };
         t.expect("then")?;
-        let value = evaluate(t, params, next, booleans, depth, take)?;
-        if take { result = Some(value); }
+        let value = evaluate(t, params, next, state, depth, take)?;
+        if take { result = Some(value); selected_json = state.json; }
         if !t.eat("when") { break; }
     }
     if t.eat("else") {
         let take = active && result.is_none();
-        let value = evaluate(t, params, next, booleans, depth, take)?;
-        if take { result = Some(value); }
+        let value = evaluate(t, params, next, state, depth, take)?;
+        if take { result = Some(value); selected_json = state.json; }
     }
     t.expect("end")?;
+    state.json = selected_json;
     Ok(result.unwrap_or(Value::Null))
 }
 
 fn fallback(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize,
-            booleans: bool, depth: usize, active: bool, pair: bool) -> Prepared<Value> {
+            state: &mut Eval, depth: usize, active: bool, pair: bool) -> Prepared<Value> {
     t.expect("(")?;
+    let mut selected_json = false;
     let mut result = Value::Null;
     let mut args = 0;
     loop {
         if args == 64 { return Err(PrepareError::Sql("at most 64 COALESCE arguments")); }
         let take = active && matches!(result, Value::Null);
-        let value = evaluate(t, params, next, booleans, depth, take)?;
-        if take { result = value; }
+        let value = evaluate(t, params, next, state, depth, take)?;
+        if take { result = value; selected_json = state.json; }
         args += 1;
         if !t.eat(",") { break; }
     }
     t.expect(")")?;
     if pair && args != 2 { return Err(PrepareError::Sql("IFNULL needs two arguments")); }
     if args < 2 { return Err(PrepareError::Sql("COALESCE needs at least two arguments")); }
+    state.json = selected_json;
     Ok(result)
 }
 
@@ -253,7 +336,7 @@ pub fn fallback_literal(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usiz
         && !s.starts_with("x'") && !s.starts_with("X'") && decimal(s) == 0 {
         return Ok(None);
     }
-    Ok(Some(primary(t, params, next, false, 0, true)?))
+    Ok(Some(primary(t, params, next, &mut Eval::new(false), 0, true)?))
 }
 
 fn pattern_result(x: Value, y: Value, negated: bool, glob: bool, active: bool) -> Prepared<Value> {
@@ -268,40 +351,46 @@ fn pattern_result(x: Value, y: Value, negated: bool, glob: bool, active: bool) -
 }
 
 fn primary(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize,
-           booleans: bool, depth: usize, active: bool) -> Prepared<Value> {
+           state: &mut Eval, depth: usize, active: bool) -> Prepared<Value> {
+    state.json = false;
     if depth > 32 { return Err(PrepareError::Sql("expression too deep")); }
     if t.eat("(") {
-        let result = evaluate(t, params, next, booleans, depth + 1, active)?;
+        let result = evaluate(t, params, next, state, depth + 1, active)?;
         t.expect(")")?;
         return Ok(result);
     }
     if t.eat("typeof") {
         t.expect("(")?;
-        let x = evaluate(t, params, next, booleans, depth+1, active)?;
+        let x = evaluate(t, params, next, state, depth+1, active)?;
         t.expect(")")?;
         if !active { return Ok(Value::Null); }
+        state.json = false;
         return Ok(Value::Text(crate::function::storage(&x.cell()).to_string()));
+    }
+    if let Some(kind) = constructor(t) {
+        return construct(t, params, next, state, depth+1, active, kind);
     }
     if let Some(op) = crate::json::start(t) {
         if op == crate::json::Op::Extract && t.eat(")") { return Ok(Value::Null); }
-        let value = evaluate(t, params, next, booleans, depth+1, active)?;
+        let value = evaluate(t, params, next, state, depth+1, active)?;
         let call = crate::json::finish(t, op, params, next)?;
         if !active { return Ok(Value::Null); }
-        let mut room = crate::sort::BYTES;
-        return Ok(call.run(&value.cell(), &mut room)?);
+        return Ok(call.run_tagged(&value.cell(), &mut state.room, &mut state.json)?);
     }
     let glob = t.eat("glob");
     if glob || t.eat("like") {
         t.expect("(")?;
-        let pattern = evaluate(t, params, next, booleans, depth+1, active)?;
+        let pattern = evaluate(t, params, next, state, depth+1, active)?;
         t.expect(",")?;
-        let value = evaluate(t, params, next, booleans, depth+1, active)?;
+        let value = evaluate(t, params, next, state, depth+1, active)?;
         t.expect(")")?;
+        state.json = false;
         return pattern_result(value, pattern, false, glob, active);
     }
     if t.eat("cast") {
         t.expect("(")?;
-        let x = evaluate(t, params, next, booleans, depth + 1, active)?;
+        let x = evaluate(t, params, next, state, depth + 1, active)?;
+        state.json = false;
         t.expect("as")?;
         if !t.eat("int") { t.expect("integer")?; }
         t.expect(")")?;
@@ -316,12 +405,12 @@ fn primary(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize,
             Value::Null => Value::Null,
         });
     }
-    if t.eat("case") { return choose(t, params, next, booleans, depth + 1, active); }
+    if t.eat("case") { return choose(t, params, next, state, depth + 1, active); }
     let pair = t.eat("ifnull");
-    if pair || t.eat("coalesce") { return fallback(t, params, next, booleans, depth + 1, active, pair); }
+    if pair || t.eat("coalesce") { return fallback(t, params, next, state, depth + 1, active, pair); }
     if t.eat("null") { return Ok(Value::Null); }
-    if booleans && t.eat("true") { return Ok(Value::Integer(1)); }
-    if booleans && t.eat("false") { return Ok(Value::Integer(0)); }
+    if state.booleans && t.eat("true") { return Ok(Value::Integer(1)); }
+    if state.booleans && t.eat("false") { return Ok(Value::Integer(0)); }
     let s = t.rest.trim_start();
     if s.starts_with('?') { return operand(t, params, next); }
     if s.starts_with('\'') { return Ok(Value::Text(t.literal()?)); }
@@ -334,7 +423,7 @@ fn primary(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize,
     if s.starts_with('-') || s.starts_with('+') || s.starts_with('~') {
         let sign = t.next()?;
         let before = t.rest;
-        let x = primary(t, params, next, booleans, depth+1, active)?;
+        let x = primary(t, params, next, state, depth+1, active)?;
         if !active { return Ok(Value::Null); }
         if sign == "-" {
             // Parentheses and unary plus preserve the literal. Only the
@@ -347,6 +436,7 @@ fn primary(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize,
             }
         }
         if sign == "+" || matches!(x, Value::Null) { return Ok(x); }
+        state.json = false;
         let (n, f, float) = parts(x)?;
         if sign == "~" { return Ok(Value::Integer(!n)); }
         if float || n == i64::MIN { return Ok(Value::Real(-f)); }
@@ -361,15 +451,14 @@ fn primary(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize,
 }
 
 // The right operand binds more tightly. Equal precedence is left-associative.
-fn parse(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize, booleans: bool,
+fn parse(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize, state: &mut Eval,
          depth: usize, minimum: usize, active: bool) -> Prepared<Value> {
-    let mut x = primary(t, params, next, booleans, depth, active)?;
+    let mut x = primary(t, params, next, state, depth, active)?;
     // Arrows bind more tightly than multiplication, after unary signs.
     if crate::json::has_arrow(t) {
-        let call = crate::json::arrows(t, params, next, booleans)?;
+        let call = crate::json::arrows(t, params, next, state.booleans)?;
         if active {
-            let mut room = crate::sort::BYTES;
-            x = call.run(&x.cell(), &mut room)?;
+            x = call.run_tagged(&x.cell(), &mut state.room, &mut state.json)?;
         }
     }
     loop {
@@ -384,20 +473,32 @@ fn parse(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize, booleans: bo
             _ => 0,
         };
         if power == 0 || power < minimum { t.rest = saved; break; }
-        let y = parse(t, params, next, booleans, depth+1, power+1, active)?;
+        let y = parse(t, params, next, state, depth+1, power+1, active)?;
+        state.json = false;
         if active { x = binary(op, x, y)?; }
     }
     Ok(x)
 }
 
+// Reserve placeholders before WHERE, then evaluate just the included
+// input. Preserve the subtype for the surrounding JSON_GROUP_ARRAY.
+pub fn array_argument(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize,
+                      active: bool) -> Prepared<(Value, bool)> {
+    let mut state = Eval::new(true);
+    let value = evaluate(t, params, next, &mut state, 0, active)?;
+    Ok((value, state.json))
+}
+
 pub fn expression(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize,
                   booleans: bool) -> Prepared<Value> {
-    evaluate(t, params, next, booleans, 0, true)
+    evaluate(t, params, next, &mut Eval::new(booleans), 0, true)
 }
 
 fn evaluate(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize,
-            booleans: bool, depth: usize, active: bool) -> Prepared<Value> {
-    let x = parse(t, params, next, booleans, depth, 0, active)?;
+            state: &mut Eval, depth: usize, active: bool) -> Prepared<Value> {
+    let x = parse(t, params, next, state, depth, 0, active)?;
+    let json = state.json;
+    state.json = false;
     if t.eat("is") {
         let negated = t.eat("not");
         t.expect("null")?;
@@ -409,10 +510,12 @@ fn evaluate(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize,
     if negated && t.eat("null") { return Ok(Value::Integer((!matches!(x, Value::Null)) as i64)); }
     let glob = t.eat("glob");
     if glob || t.eat("like") {
-        let y = parse(t, params, next, booleans, depth, 2, active)?;
+        let y = parse(t, params, next, state, depth, 2, active)?;
+        state.json = false;
         return pattern_result(x, y, negated, glob, active);
     }
     if negated { return Err(PrepareError::Sql("expected LIKE or GLOB")); }
+    state.json = json;
     Ok(x)
 }
 
@@ -431,7 +534,7 @@ pub fn arithmetic_op(op: &str) -> bool {
 
 pub fn numeric_argument(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) -> Prepared<Value> {
     let before = *next;
-    let value = primary(t, params, next, false, 0, true)?;
+    let value = primary(t, params, next, &mut Eval::new(false), 0, true)?;
     if matches!(value, Value::Text(_) | Value::Blob(_)) {
         if *next > before { return Err(PrepareError::Bind("expected numeric parameter")); }
         return Err(PrepareError::Sql("expected numeric operand"));

@@ -773,6 +773,24 @@ inside JSON text. SQL REAL inputs to `json` and `json_extract`, non-finite
 numeric results, unpaired surrogates in decoded strings, JSON5, BLOBs
 and JSONB are unsupported.
 
+### Building JSON
+
+On main, use `json_array`, `json_object` and `json_quote` with constants and bound parameters.
+
+```sql
+SELECT json_object('tracks', json_array(1, 2), 'title', '[1,2]');
+-- {"tracks":[1,2],"title":"[1,2]"}
+```
+
+The track IDs form an array. The title stays a string. Use `json(?)` to embed
+a JSON document supplied as text. Use `json_quote(?)` to encode a single
+SQL value, including NULL. Duplicate keys retain their order.
+
+Each call accepts up to 64 arguments. Object keys must be text. Values
+can be integers, text, NULL or the direct output of another JSON call.
+Nested calls share a 16 MiB budget for computed text in one expression.
+The reader rejects BLOBs and SQL REALs as constructor values.
+
 <a id="json-aggregates-on-main"></a>
 
 ### JSON aggregates
@@ -809,7 +827,7 @@ again. A missing path contributes JSON null. DISTINCT compares extracted
 SQL values and keeps the first qualifying row’s representation.
 Use SQLite 3.45 or newer for comparisons involving ordered JSON fragments.
 
-Object keys can be a string literal, a text or integer column, or a column
+In `json_group_object`, keys can be a string literal, a text or integer column, or a column
 cast to TEXT. Repeated keys appear in the output. A zero byte ends a key
 but survives in a value as `\u0000`. The reader refuses NULL keys, REALs,
 BLOBs and JSONB. Escaped text counts toward the 16 MiB group limit.

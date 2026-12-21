@@ -18,6 +18,69 @@ class JsonTests(DatabaseCase):
             self.assertEqual(row, expected, (i, sql))
             self.assertEqual(list(map(type, row)), list(map(type, expected)), (i, sql))
 
+    def test_json_constructors(self):
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY)")
+        for sql in (
+            "SELECT json_array(),json_object(),json_quote(NULL),json_quote('abc\"xyz')",
+            "SELECT json_array(1,2+3,NULL,true,false,'雪','a''b','[1]',json('[1]'))",
+            "SELECT json_array(-9223372036854775808,9223372036854775807)",
+            "SELECT json_object('id',1,'tracks',json_array('a','b'),'id',2,'none',NULL)",
+            "SELECT json_object('a',json_object('b',json_object('c','d')))",
+            "SELECT json_object(json('[1]'),json_quote('hi'),'',json_quote(json('[2]')))",
+            "SELECT json_array(json_quote('a'),json_quote(NULL),json_quote(2),json_array('[1]'))",
+            "SELECT json_array(CASE WHEN 1 THEN json('[1]') ELSE json('broken') END, "
+            "coalesce(NULL,json_array(2)),ifnull(json_object(),json('broken')), +json_array())",
+            """SELECT json_array(json_extract('{"k":[1]}','$.k'), '[true]'->0, '[true]'->>0, """
+            """'{"a":"x"}' -> 'a', '[1]' ->> '$', json_array(1)=1, json_object() IS NOT NULL)""",
+            "SELECT json_array(typeof(json_array(1)),json_type(json_object()),json_array_length(json_array(1,2)))",
+            "SELECT json_extract(json_object('a',json_array(1,2)),'$.a[1]'), json_array(3,4)->>1",
+            "SELECT json_quote((CASE WHEN 0 THEN json_array(1) ELSE '[2]' END))",
+            "SELECT CASE WHEN 1 THEN json_array(1) ELSE json_quote(x'ff') END, coalesce(1,json_object(NULL,1))",
+            "VALUES(json_array(1,2)),(json_object('a',3))",
+            "SELECT json_group_array(v) FROM (SELECT json_array(1,2) AS v)",
+            "SELECT json_group_array(json(v)) FROM (SELECT json_array(1,2) AS v)",
+        ):
+            with self.subTest(sql=sql):
+                self.compare(sql)
+        for value in ("", "a\"b\\c", "O'Reilly", "[]", "🍒", 0, 2**63-1, -(2**63)):
+            self.compare("SELECT json_quote(?),json_object(?,json_array(?,?)),json_array(?,?)",
+                         [value, "key", value, value, 1, value])
+        self.compare("SELECT json_array(CASE WHEN ? THEN json_array(?) ELSE json_object(?,?) END,?)",
+                     [0, 1, "k", 2, 3])
+
+    def test_constructor_subtypes(self):
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY)")
+        # Exercise the same selected value through every lazy branch.
+        # A skipped arm can have a different subtype from the chosen one.
+        for source in ("'[1]'", "json('[1]')", "json_quote('[1]')", "json_array(1)",
+                       "'[[1]]'->0", "'[[1]]'->>0", "json_extract('[[1]]','$[0]')", "NULL"):
+            choices = [f"({source})", f"CASE WHEN 1 THEN {source} ELSE 's' END",
+                       f"CASE 2 WHEN 2 THEN {source} ELSE json('[]') END",
+                       f"CASE WHEN 0 THEN json('[]') ELSE {source} END",
+                       f"ifnull({source},json('[]'))", f"coalesce(NULL,{source},'s')"]
+            self.compare("SELECT json_array(" + ",".join(choices) + ")")
+
+    def test_json_constructor_limits(self):
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY)")
+        for call in ("json_quote()", "json_quote('a',2)", "json_object('a')", "json_object(NULL,1)",
+                     "json_object(1,1)", "json_array(1,)", "json_array(,1)", "json_quote(x'ff')",
+                     "json_object('a',x'ff')", "json_array(1.5)", "json_array(json('broken'))",
+                     "json_array(" * 36 + "1" + ")" * 36,
+                     "json_array(" + ",".join(["1"] * 65) + ")"):
+            with self.subTest(call=call):
+                self.cli("SELECT " + call, error=True)
+        self.compare("SELECT json_array(" + ",".join(["1"] * 64) + ")")
+        self.cli("SELECT CASE WHEN 1 THEN 1 ELSE json_object('odd') END", error=True)
+        self.cli("SELECT json_object(?,1)", "1", error=True)
+        self.cli("SELECT json_quote(?)", error=True)
+        # The inner result and the completed array each fit alone. Together
+        # they exceed the shared 16 MiB allowance for this expression.
+        paths = ",'$'" * 16
+        nested = f"json_extract(json_extract(?{paths}){paths})"
+        doc = "text:" + json.dumps(["a" * 40000])
+        self.assertIn("payload limit", self.cli(f"SELECT json_array({nested})", doc, error=True))
+        self.assertEqual(self.cli(f"SELECT coalesce(1,json_array({nested}))", doc), "[1]\n")
+
     def test_json_list_elements(self):
         rows = [(i, i%3, doc) for i, doc in enumerate((
             None, '{}', '{"a":null}', '{"a":true}', '{"a":false}', '{"a":-0}',
@@ -78,6 +141,13 @@ class JsonTests(DatabaseCase):
         self.compare("SELECT 2,json_group_array(json_extract(?,?,?)) AS a, json_group_array(NULL) WHERE ?",
                      ['{"a":1}', '$.a', '$.b', 0])
         self.compare("SELECT json_group_array(json_extract('bad','$')) WHERE 0")
+        self.compare("SELECT json_group_array(json_object('id',?,'tags',json_array(?,?)))", [42, "abc", 2])
+        self.compare("SELECT json_group_array(CASE WHEN ? THEN json(?) ELSE ? END),? AS x,"
+                     "json_group_array(json_quote(?)) WHERE ? LIMIT ?", [1, "[1]", "[]", 3, "snow", 1, 1])
+        self.compare("SELECT json_group_array(json_object(NULL,json('bad'))),json_group_array(json(1)) WHERE 0")
+        self.compare("SELECT json_group_array(json_array(json_extract(?,?)) -> 0)", ['{"a":[1]}', "$.a"])
+        self.cli("SELECT json_group_array(json_object('id')) WHERE 0", error=True)
+        self.cli("SELECT json_group_array(json_array(?)) WHERE 0", error=True)
         self.compare("SELECT json_group_array(json(?)) LIMIT ? OFFSET ?", ["[]", 1, 1])
         self.compare("SELECT j FROM (SELECT json_group_array(json_extract(?,?)) AS j)", ['{"a":[1]}', '$.a'])
 

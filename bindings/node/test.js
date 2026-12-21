@@ -29,7 +29,8 @@ for (const [read, stream, input] of [[query, visit, path], [queryImage, visitIma
   const fail = () => { throw error; };
   assert.throws(() => stream(input, sql, fail), e => e === error);
   assert.throws(() => stream(input, sql, assert.fail, [], fail), e => e === error);
-  for (const [statement, params, code] of require('./failures.json')) {
+  for (const [statement, tagged, code] of require('./failures.json')) {
+    const params = tagged.map(unpack);
     assert.throws(() => read(input, statement, params), { code });
     let delivered = false;
     const fail = () => { delivered = true; };

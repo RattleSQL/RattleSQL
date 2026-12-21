@@ -125,7 +125,7 @@ pub(crate) fn copy_value(value: &Value, real: bool, room: &mut usize) -> Check<V
     })
 }
 
-fn append(out: &mut String, text: &str, room: &mut usize) -> Check<()> {
+pub(crate) fn append(out: &mut String, text: &str, room: &mut usize) -> Check<()> {
     if text.len() > *room { return Err("group payload limit exceeded"); }
     *room -= text.len();
     out.push_str(text);
@@ -143,7 +143,7 @@ fn append_value(text: &mut String, value: &Value, room: &mut usize) -> Check<()>
 
 // Charge the encoded bytes before appending. Unescaped spans are UTF-8
 // slices because every escape begins and ends on an ASCII byte.
-fn quote(out: &mut String, value: &str, room: &mut usize) -> Check<()> {
+pub(crate) fn quote(out: &mut String, value: &str, room: &mut usize) -> Check<()> {
     append(out, "\"", room)?;
     let mut start = 0;
     for (i, &byte) in value.as_bytes().iter().enumerate() {
@@ -172,7 +172,7 @@ fn quote(out: &mut String, value: &str, room: &mut usize) -> Check<()> {
     append(out, "\"", room)
 }
 
-// SQLite stops object keys at the first zero byte. Ordinary
+// SQLite stops aggregate object keys at the first zero byte. Ordinary
 // string values use their full byte length and escape embedded zeros.
 fn object_key(out: &mut String, name: &str, room: &mut usize) -> Check<()> {
     let end = name.find('\0').unwrap_or(name.len());
@@ -194,13 +194,13 @@ fn element(out: &mut String, source: &Value, call: Option<&crate::json::Call>, r
     encode(out, value, json, room)
 }
 
-fn encode(out: &mut String, value: &Value, json: bool, room: &mut usize) -> Check<()> {
+pub(crate) fn encode(out: &mut String, value: &Value, json: bool, room: &mut usize) -> Check<()> {
     match value {
         Value::Null => append(out, "null", room),
         Value::Integer(n) => append(out, &n.to_string(), room),
         Value::Text(s) if json => append(out, s, room),
         Value::Text(s) => quote(out, s, room),
-        _ => Err("JSON aggregates require text, integers or NULL"),
+        _ => Err("JSON values require text, integers or NULL"),
     }
 }
 
@@ -233,11 +233,10 @@ fn distinct_array(rows: &[Row], ids: &[usize], call: &crate::json::Call, k: usiz
     Ok(Value::Text(out))
 }
 
-pub fn constant_array(value: &Value, call: Option<&crate::json::Call>, include: bool,
-                      room: &mut usize) -> Check<Value> {
+pub fn constant_array(item: Option<(Value, bool)>, room: &mut usize) -> Check<Value> {
     let mut out = String::new();
     append(&mut out, "[", room)?;
-    if include { element(&mut out, value, call, room)?; }
+    if let Some((value, json)) = item { encode(&mut out, &value, json, room)?; }
     append(&mut out, "]", room)?;
     Ok(Value::Text(out))
 }

@@ -104,7 +104,8 @@ def main():
         valid = [[sql, list(map(tagged, params)), names, [list(map(tagged, row)) for row in rows]]
                  for sql, params, names, rows in cases]
         rejected = [[sql, list(map(tagged, params))] for sql, params in REJECTED]
-        (app / "failures.json").write_text(json.dumps(FAILURES))
+        failures = [[sql, list(map(tagged, params)), code] for sql, params, code in FAILURES]
+        (app / "failures.json").write_text(json.dumps(failures))
         data_errors = [[sql, list(map(tagged, params)), name] for sql, params, name in DATA_ERRORS]
         (app / "parameters.json").write_text(json.dumps(dict(valid=valid, rejected=rejected, dataErrors=data_errors)))
         transfers(app)

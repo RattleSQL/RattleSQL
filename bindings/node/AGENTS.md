@@ -9,6 +9,8 @@ Join the reader before returning or propagating an exception. Do not let C point
 
 Return all integers as bigint, including rowids. Reject unsafe number inputs before converting them.
 Test both byte images and paths, callback cancellation and errors with `make bindings-node`.
+Pass even rejected parameters through tagged() in tools/node_package.py and unpack() in test.js.
+Otherwise BLOBs cannot cross JSON and large integers can silently change before validation.
 Use `make bindings-node-corpus` to compare SQLite types and names before any lossy JSON conversion.
 Keep the native module local to the package, and check the staged copy away from the source tree.
 Resolve engine symbols at load time. Lazy binding can terminate Node on the first query when an

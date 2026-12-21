@@ -15,10 +15,10 @@ disposable files until locking, atomicity, durability and recovery have independ
 The pathless [writer](writer/README.md) and [SQL recovery demo](docs/transactions.md#one-query-two-answers)
 share a parser. Only disposable tests can persist a transaction.
 
-**Next action.** Support JSON_ARRAY, JSON_OBJECT and JSON_QUOTE in constant SELECT expressions.
-Share JSON encoding with src/group.rt. In src/scalar.rt keep nested JSON values separate from quoted text
-and preserve skipped CASE branches. Test escapes, invalid labels and byte limits against SQLite.
-Run `make verify bindings-test dialect-extra` and review new matches. Then extend track records beyond one field.
+**Next action.** Extend JSON_GROUP_ARRAY(JSON_OBJECT(...)) from one field to complete track records.
+Bind each label and column in src/sql.rt, including index remapping. In src/group.rt share the escaping
+and byte budget across fields. Test column order, rowids, FILTER, empty input and secondary lookups.
+Compare the same Chinook IDs, names and durations in the CLI, Python and Node with `make catalogue`.
 
 Run `make test matrix dialect` for reads. [The 358 reads](docs/dialect.md) compare one closed
 snapshot with SQLite. For new matches run `make dialect-record` and review the named changes.
@@ -45,7 +45,7 @@ The C API accepts paths and complete byte images. Column names arrive before sca
   shared library, then the current packages in fresh processes. Set `RATTLESQL_PREVIOUS` to reuse old builds.
   New drivers reject the old engine on import. Node must resolve native symbols before the first query.
 - `make bindings-corpus bindings-node-corpus` compares [91 queries](docs/corpus.md) with SQLite.
-  [648 binding cases](bindings/fixture.py) also compare integer, text, BLOB and NULL parameters on both sources.
+  [663 binding cases](bindings/fixture.py) also compare integer, text, BLOB and NULL parameters on both sources.
   [BINARY equality](docs/indexes.md#text-and-blob-parameters) can use a covering index.
   `make bindings-indexes` compares the Linux read traces with scans. No non-binary text comparisons.
   [Parameter slices](bindings/README.md#what-was-checked) have checked bounds and contents.
@@ -185,15 +185,17 @@ languages and the acceptance details are working proposals.
   - [Sorted rowid probes](docs/measurements.md#a-million-rows) cut a 64-request batch from 96 visits to four.
     Track 1, its album and artist need three decoded records. Run `make scale catalogue`.
     [Three songs](https://rattlesql.dev/coverage.html#credits) shows four plans with per-table counts.
-  - A [second sample](docs/dialect.md#second-sample) matches 180/568. 470 statements test JSON.
+  - A [second sample](docs/dialect.md#second-sample) matches 198/568. 470 statements test JSON.
     Use `make dialect-extra` with SQLite 3.46+ and JSON. Keep the first 358 queries fixed.
     [COALESCE and IFNULL](docs/dialect.md#missing-composer-credits) support one column per table call.
     [All nine GLOB reads](docs/dialect.md#title-search) match. Filters accept a pattern from another column.
   - [REAL bounds](docs/cli.md#tables-and-filters) cover price filters, HAVING and fractional rowid ranges.
-  - [Strict JSON reads](docs/cli.md#reading-json) match 93/470. Use `tests/test_json.py` for depth and edit cases.
+  - [Strict JSON reads](docs/cli.md#reading-json) match 111/470. Use `tests/test_json.py` for depth and edit cases.
     [Nested extraction](docs/dialect.md#json-track-lists) returns typed scalars and compact arrays and objects.
     Arrows select a fragment or an SQL value. Up to 16 JSON paths share a scan. Run `make json-reads`.
     Recheck numeric arrow operands on SQLite 3.45 and 3.46. Keep pinned samples separate.
+    [JSON constructors](docs/cli.md#building-json) retain the subtype in CASE, IFNULL and COALESCE.
+    Use test_constructor_subtypes for skipped expressions and test_json_constructor_limits for nested output.
     [Nested lists](https://rattlesql.dev/coverage.html#elements) preserve direct JSON fragments. Test DISTINCT
     on extracted values, seven Chinook queries on SQLite 3.45+ and agg-functions.sqltest lines 388 and 395.
   - [Per-album numbering](docs/dialect.md#longest-tracks) matches SQLite in four Chinook queries.

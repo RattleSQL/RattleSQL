@@ -112,6 +112,10 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   repeated large fragments and malformed suffixes. Check equal page visits in `make json-reads`.
   Compare the function and every compiled path step before sharing a group key. For outer calls, bind paths
   before FROM subqueries and after CTE definitions. Test both orders and [the edit matrix](../tests/test_json.py).
+  Share the JSON encoder between scalar and grouped values. Scalar JSON_OBJECT labels include zero
+  bytes. JSON_GROUP_OBJECT keys stop at the first zero. Exercise both in bindings/fixture.py.
+  Preserve only the selected arm's JSON subtype through CASE and COALESCE. A subquery clears it.
+  For a constant JSON_GROUP_ARRAY, reserve its parameters before WHERE and evaluate only an included row.
 - Parse skipped CASE and COALESCE branches for syntax and parameter positions. Skip their computations.
   Distinguish a selected NULL from an unmatched CASE. Test the fallback and no-fallback paths through bindings.
   Preserve the signed minimum through parentheses. Reject unsupported comments before tokenizing minus.
