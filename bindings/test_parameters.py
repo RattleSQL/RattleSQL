@@ -110,6 +110,20 @@ class TypedParameters(unittest.TestCase):
                     self.compare_page(ref, db, sql, (left, right))
         self.assertEqual(self.path.read_bytes(), self.image)
 
+    def test_range_flag_pages(self):
+        values = (None, -2**63, -1, 0, 1, 2, 2**53, 2**53+1, 2**63-1)
+        with closing(sqlite3.connect(self.path.as_uri() + "?mode=ro&immutable=1", uri=True)) as ref, \
+                closing(rattlesql.connect_image(self.image)) as db:
+            for op, lo, hi in product(("BETWEEN", "NOT BETWEEN"), values, values):
+                test = f"{op} ? AND ?"
+                for sql in (f"SELECT id,x {test} AS f FROM cutoffs ORDER BY f DESC,id LIMIT 5 OFFSET 1",
+                            f"SELECT DISTINCT r {test} FROM cutoffs ORDER BY 1",
+                            f"SELECT x {test} AS f,count(*) FROM cutoffs GROUP BY f ORDER BY 1",
+                            f"SELECT id FROM cutoffs ORDER BY r {test},id LIMIT 4",
+                            f"SELECT r {test} AS f,count(*) FROM (SELECT r FROM cutoffs) q GROUP BY 1 ORDER BY 1"):
+                    self.compare_page(ref, db, sql, (lo, hi))
+        self.assertEqual(self.path.read_bytes(), self.image)
+
     def test_column_flag_pages(self):
         # Exercise hidden sort keys and both operands of each projected
         # comparison after an index lookup, including repeated NULLs.

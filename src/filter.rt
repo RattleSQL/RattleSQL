@@ -131,6 +131,8 @@ impl Test {
                 return Ok((crate::scalar::boolean_value(value)? == Some(*expected)) != *negate);
             }
             Test::Bytes(wanted) => return Ok(Self::bytes_match(value, wanted)),
+            Test::Span(..) | Test::Outside(..) | Test::NullBound { .. } | Test::Unknown =>
+                return Ok(self.range_truth(value)? == Some(true)),
             Test::List(items, negate) if matches!(value, Cell::Text(_) | Cell::Blob(_)) => {
                 let mut unknown = false;
                 for item in items {
@@ -153,10 +155,28 @@ impl Test {
         })
     }
 
+    // BETWEEN is a conjunction. With one unknown endpoint a miss
+    // on the other side still decides it, even under NOT. Borrow the
+    // input so non-numeric storage never copies text or overflow BLOBs.
+    pub fn range_truth(&self, value: &Cell<'_>) -> crate::Check<Option<bool>> {
+        if matches!(value, Cell::Null) { return Ok(None); }
+        let side = |n: Number| -crate::sort::compare_cell(&n.value(), value, false, crate::sort::Collation::Binary);
+        Ok(match self {
+            Test::Span(a, b) => Some(side(*a) >= 0 && side(*b) <= 0),
+            Test::Outside(a, b) => Some(side(*a) < 0 || side(*b) > 0),
+            Test::NullBound { known, lower, negated } => {
+                let cmp = side(*known);
+                if (*lower && cmp < 0) || (!*lower && cmp > 0) { Some(*negated) } else { None }
+            }
+            Test::Unknown => None,
+            _ => return Err("expected a numeric range"),
+        })
+    }
+
     pub fn accepts(&self, value: &Value) -> crate::Check<bool> {
         if matches!(self, Test::Identity(..) | Test::Boolean(..)) { return self.accepts_cell(&value.cell()); }
-        if let Test::NullBound { known, lower, negated } = self {
-            return Ok(null_bound(value, *known, *lower, *negated) == Some(true));
+        if matches!(self, Test::NullBound { .. } | Test::Outside(..)) {
+            return Ok(self.range_truth(&value.cell())? == Some(true));
         }
         if matches!(self, Test::TruthyText) {
             return match value {
@@ -209,9 +229,7 @@ impl Test {
         }
         if let Test::List(items, negated) = self { return Ok(list_truth(value, items, *negated)); }
         if matches!(self, Test::Unknown) { return Ok(None); }
-        if let Test::NullBound { known, lower, negated } = self {
-            return Ok(null_bound(value, *known, *lower, *negated));
-        }
+        if matches!(self, Test::NullBound { .. }) { return self.range_truth(&value.cell()); }
         if matches!(value, Value::Null)
             && !matches!(self, Test::Missing | Test::Present | Test::Identity(..) | Test::Boolean(..)) {
             return Ok(None);
@@ -220,9 +238,6 @@ impl Test {
     }
 
     fn comparison(&self, value: &Value) -> bool {
-        if let Test::Outside(low, high) = self {
-            return !matches!(value, Value::Null) && (low.side(value) < 0 || high.side(value) > 0);
-        }
         if let Test::Bytes(wanted) = self {
             return Self::bytes_match(&value.cell(), wanted);
         }
@@ -255,14 +270,6 @@ impl Test {
             _ => 1,
         }
     }
-}
-
-// BETWEEN is a conjunction. With one NULL endpoint, only a definite
-// miss on the other comparison can decide it (before optional NOT).
-fn null_bound(value: &Value, known: Number, lower: bool, negated: bool) -> Option<bool> {
-    if matches!(value, Value::Null) { return None; }
-    let side = known.side(value);
-    if (lower && side < 0) || (!lower && side > 0) { Some(negated) } else { None }
 }
 
 fn member_truth(value: &Value, keys: &[Value], collation: crate::sort::Collation,

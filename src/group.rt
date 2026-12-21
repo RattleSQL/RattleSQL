@@ -602,14 +602,12 @@ impl Groups {
     // A single comparison has at most three groups. Only count(*)
     // and that key can be recovered from the counters alone.
     fn flag_counts(&self, slots: &[usize], width: usize) -> Option<Summary<'_>> {
-        use crate::function::{Key, PairOp};
         let &[(slot, _)] = self.by.as_slice() else { return None; };
         let [(_, key)] = self.computed.as_slice() else { return None; };
         if slot != width + 1 || !self.filters.is_empty() || !self.kinds.contains(&Kind::All) {
             return None;
         }
-        if !matches!(key, Key::CompareValue { .. } | Key::Pair { op: PairOp::Compare(_), .. }
-            | Key::Is(..) | Key::NullTest(_) | Key::Pattern { .. }) { return None; }
+        if !key.flag() { return None; }
         for (i, kind) in self.kinds.iter().enumerate() {
             if !matches!(kind, Kind::All) && !(matches!(kind, Kind::Key) && slots[i] == slot) { return None; }
         }

@@ -472,11 +472,12 @@ fn layer(mut t: Tokens<'_>, (items, distinct): Outputs, source: Option<String>, 
          mut target: Target<'_>) -> Prepared<Outer> {
     let mut filter = None;
     let booleans = !names.iter().any(|s| sql::boolean_name(s));
+    let unshadowed = booleans && !items.iter().any(|(item, ..)| match &item.label {
+        Some(s) => sql::boolean_name(s),
+        None => false,
+    });
     if t.eat("where") {
-        let booleans = booleans && !items.iter().any(|(item, ..)| match &item.label {
-            Some(s) => sql::boolean_name(s),
-            None => false,
-        });
+        let booleans = unshadowed;
         if let Some((slot, op, test)) = sql::result_modulo(&mut t, &source, names, types, params, &mut next, booleans)? {
             filter = Some((slot, Some(op), test));
         } else {
@@ -509,6 +510,7 @@ fn layer(mut t: Tokens<'_>, (items, distinct): Outputs, source: Option<String>, 
         return Ok(outer);
     }
     let mut outer = bind(items, &source, names, &mut target)?;
+    sql::result_flags(&source, names, types, unshadowed, &outer.slots, &mut outer.calculations)?;
     outer.filter = filter;
     outer.ordering(&mut t, &source, names, types, distinct)?;
     let mut page = Bounds::all();

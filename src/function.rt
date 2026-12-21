@@ -75,6 +75,7 @@ pub enum Key {
     Time,
     Pattern { pattern: Option<String>, glob: bool, negated: bool },
     CompareValue { op: crate::filter::ComparisonOp, value: Value, bound: bool, real: bool },
+    Range(crate::filter::Test, bool), // BETWEEN or NOT BETWEEN, compact REAL input
     NullTest(bool), // true for IS NOT NULL
     Is(crate::filter::Test, bool), // identity or Boolean test, uses a parameter
 }
@@ -95,6 +96,11 @@ fn comparison_flag(op: crate::filter::ColumnOp, a: &Cell<'_>, left_real: bool, b
 }
 
 impl Key {
+    pub fn flag(&self) -> bool {
+        matches!(self, Key::CompareValue { .. } | Key::Range(..) | Key::CompareName(..)
+            | Key::Pair { op: PairOp::Compare(_), .. } | Key::Is(..) | Key::NullTest(_) | Key::Pattern { .. })
+    }
+
     pub fn second(&self) -> Option<usize> {
         if let Key::Pair { right, .. } = self { Some(*right) } else { None }
     }
@@ -117,7 +123,7 @@ impl Key {
         match (self, other) {
             (Key::Literal(Value::Real(a)), Key::Literal(Value::Real(b))) => a.to_bits() == b.to_bits(),
             (Key::Literal(a), Key::Literal(b)) => a == b,
-            (Key::Pair { .. }, Key::Pair { .. }) => self == other,
+            (Key::Pair { .. }, Key::Pair { .. }) | (Key::Range(..), Key::Range(..)) => self == other,
             (Key::Arithmetic(a, x), Key::Arithmetic(b, y)) => x == y && a.same(b),
             (Key::ModConstant(a, x), Key::ModConstant(b, y)) => x == y && match (a, b) {
                 (Value::Real(l), Value::Real(r)) => l.to_bits() == r.to_bits(),
@@ -147,6 +153,13 @@ impl Key {
             // Like Turso's IsNull instruction, inspect only the storage class.
             Key::NullTest(negate) => Ok(Value::Integer((matches!(cell, Cell::Null) != *negate) as i64)),
             Key::Is(test, _) => Ok(Value::Integer(test.accepts_cell(cell)? as i64)),
+            Key::Range(test, real) => {
+                let flag = match cell {
+                    Cell::Integer(n) if *real => test.range_truth(&Cell::Real(*n as f64))?,
+                    _ => test.range_truth(cell)?,
+                };
+                Ok(match flag { Some(b) => Value::Integer(b as i64), None => Value::Null })
+            }
             Key::ModConstant(v, true) => scalar::modulo(&v.cell(), cell),
             Key::ModConstant(v, false) => scalar::modulo(cell, &v.cell()),
             Key::PairName(..) | Key::CompareName(..) | Key::Pair { .. } => Err("missing right column"),

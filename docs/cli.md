@@ -1258,6 +1258,31 @@ The result is 1, 0 or NULL. Use `GROUP BY fits` with `count(*)` to count each gr
 On `main`, the reader can count [a million rows](measurements.md#two-groups) this way.
 Text and BLOB values support equality and inequality (`!=` or `<>`) on BINARY byte columns.
 
+### Counting tracks in a range
+
+Which tracks run between four and five minutes? On `main`, bind
+`[240000, 300000, 60, 70]` to count both the matches and the misses.
+
+```sql
+SELECT ms BETWEEN ? AND ? AS fits, count(*) AS tracks
+FROM (SELECT Milliseconds AS ms FROM Track WHERE TrackId BETWEEN ? AND ?) q
+GROUP BY 1 ORDER BY 1;
+```
+
+| Lower bound | Upper bound | Fits | Outside | Unknown |
+| ---: | ---: | ---: | ---: | ---: |
+| 240000 | 300000 | 5 | 6 | 0 |
+| 300000 | 240000 | 0 | 11 | 0 |
+| 240000 | NULL | 0 | 5 | 6 |
+| NULL | NULL | 0 | 0 | 11 |
+
+Both endpoints count. With an unknown upper bound, the five tracks shorter
+than four minutes still miss. The query returns `[null,6]` and `[0,5]`.
+`NOT BETWEEN` flips 0 and 1 and leaves NULL alone. Empty groups have no row.
+
+Use a numeric or untyped column or rowid with integer, REAL or NULL literals.
+Bind integers or NULL. Column expressions as endpoints are unsupported.
+
 ### Integer labels
 
 **On main** `printf` and `format` accept a text literal or bound template

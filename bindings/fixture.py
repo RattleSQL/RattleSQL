@@ -135,6 +135,14 @@ def parameter_cases(path):
             (" UNION ALL ".join(f"SELECT ? AS k{i}, {i} AS pos" for i in range(16)) +
              " ORDER BY k15,pos LIMIT ? OFFSET ?", [None, "雪", b"a\0b", 2**63-1] * 4 + [6, 8]),
             ("SELECT id,x>=?,r<? FROM cutoffs WHERE id>=? ORDER BY id", [2**53+1, 2**53, 1]),
+            ("SELECT id,x BETWEEN ? AND ?,r NOT BETWEEN ? AND ? FROM cutoffs ORDER BY id",
+             [2**53, 2**53+1, None, 2**53]),
+            ("SELECT x BETWEEN ? AND ? AS f,count(*) FROM (SELECT x FROM cutoffs WHERE id>?) q "
+             "GROUP BY f HAVING count(*)>=? ORDER BY 1 LIMIT ?", [-1, None, 0, 1, 2]),
+            ("SELECT id,q.x>=?,q.r NOT BETWEEN ? AND ? AS f FROM (SELECT id,x,r FROM cutoffs) q "
+             "ORDER BY f,id LIMIT ? OFFSET ?", [0, 1, -1, 5, 1]),
+            ("SELECT x BETWEEN ? AND ? AS a,x BETWEEN ? AND ? AS b,count(*) FROM cutoffs GROUP BY 1,2 "
+             "ORDER BY 1,2", [0, 2**53, 0, 2**53+1]),
             ("SELECT id,y=?,rowid<>? FROM pairs INDEXED BY pair_key WHERE y=? ORDER BY id", [None, 2, 2]),
             ("SELECT x<=? AS fits,x>? AS big,count(*) FROM pairs GROUP BY fits,big ORDER BY 1,2", [0, 2]),
             ("SELECT id FROM pairs ORDER BY x>?,x>? DESC,id LIMIT ? OFFSET ?", [2, -1, 4, 1]),
@@ -2048,6 +2056,11 @@ DATA_ERRORS = [
 
 
 REJECTED = [
+    ("SELECT x BETWEEN ? AND ? FROM cutoffs LIMIT 0", [1]),
+    ("SELECT x NOT BETWEEN ? AND ? FROM cutoffs LIMIT 0", [1, b"2"]),
+    ("SELECT x BETWEEN ? AND ? FROM cutoffs LIMIT 0", ["1", 2]),
+    ("SELECT s BETWEEN ? AND ? FROM (SELECT s FROM sample) q LIMIT 0", [1, 2]),
+    ("SELECT x BETWEEN x AND ? FROM cutoffs LIMIT 0", [2]),
     ("SELECT raw IS s FROM sample LIMIT ?", [0]),
     ("SELECT s=trimmed FROM sample LIMIT ?", [0]),
     ("SELECT raw IS DISTINCT FROM z.raw FROM sample LIMIT ?", [0]),
@@ -2678,6 +2691,10 @@ REJECTED = [
 
 # A literal restriction and a bound-value restriction may have identical messages.
 FAILURES = [
+    ("SELECT n BETWEEN ? AND 2 FROM t LIMIT 0", ["1"], "RSQL_BIND"),
+    ("SELECT n BETWEEN '1' AND 2 FROM t LIMIT 0", [], "RSQL_SQL"),
+    ("SELECT n NOT BETWEEN NULL AND ? FROM (SELECT n FROM t) q LIMIT 0", [b"2"], "RSQL_BIND"),
+    ("SELECT n NOT BETWEEN NULL AND x'32' FROM (SELECT n FROM t) q LIMIT 0", [], "RSQL_SQL"),
     ("SELECT lag(id*?,1,id+1) OVER (ORDER BY id) FROM t", ["2"], "RSQL_BIND"),
     ("SELECT lag(id*'2',1,id+?) OVER (ORDER BY id) FROM t", [1], "RSQL_SQL"),
     ("SELECT lead(id,?/2.0) OVER (ORDER BY id) FROM t", [3], "RSQL_BIND"),

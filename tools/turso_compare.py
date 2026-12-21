@@ -249,6 +249,7 @@ def run(app, env):
         ("Credit pairs", catalogue.CREDIT_PAIRS, 4, 14),
         ("Comparison flags", catalogue.COMPARISON_FLAGS, 4, 23),
         ("Length flags", catalogue.LENGTH_FLAGS, 4, 28),
+        ("Range flags", catalogue.RANGE_FLAGS, 6, 28),
     )
     names = [case[0] for _, cases, _, _ in suites for case in cases]
     if len(names) != len(set(names)):

@@ -552,6 +552,19 @@ fn range_bound(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize, boolea
     Ok(Some(numeric_bound(t, params, next, booleans)?))
 }
 
+fn range_test(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize, booleans: bool,
+              negated: bool) -> Prepared<Test> {
+    let lo = range_bound(t, params, next, booleans)?;
+    t.expect("and")?;
+    let hi = range_bound(t, params, next, booleans)?;
+    Ok(match (lo, hi) {
+        (Some(lo), Some(hi)) => if negated { Test::Outside(lo, hi) } else { Test::Span(lo, hi) },
+        (Some(n), None) => Test::NullBound { known: n, lower: true, negated },
+        (None, Some(n)) => Test::NullBound { known: n, lower: false, negated },
+        (None, None) => Test::Unknown,
+    })
+}
+
 fn bound_test(op: &str, n: Number) -> Check<Test> {
     Ok(match op {
         ">" | ">=" => Test::Above(n, op == ">="),
@@ -602,6 +615,8 @@ fn bind_comparison(op: &mut Key, key: usize, table: &Table, visible: &Scope) -> 
         let (a, b) = comparison_fields(table, key, other)?;
         *op = Key::Pair { op: PairOp::Compare(*operator), right: b.slot.unwrap_or(table.cols.len()),
                           left_real: a.real, right_real: b.real };
+    } else if let Key::Range(_, real) = op {
+        *real = numeric_field(table, key)?.real;
     } else if let Key::CompareValue { op, value, real, bound } = op {
         let d = domain(table, key);
         match value {
@@ -1143,15 +1158,7 @@ pub fn condition(t: &mut Tokens<'_>, domain: &Domain, params: &[Cell<'_>], next:
     }
     if t.eat("between") {
         if !numeric { return Err(PrepareError::Sql("expected a rowid, numeric or untyped column")); }
-        let lo = range_bound(t, params, next, booleans)?;
-        t.expect("and")?;
-        let hi = range_bound(t, params, next, booleans)?;
-        return Ok(match (lo, hi) {
-            (Some(lo), Some(hi)) => if negated { Test::Outside(lo, hi) } else { Test::Span(lo, hi) },
-            (Some(n), None) => Test::NullBound { known: n, lower: true, negated },
-            (None, Some(n)) => Test::NullBound { known: n, lower: false, negated },
-            (None, None) => Test::Unknown,
-        });
+        return range_test(t, params, next, booleans, negated);
     }
     if negated { return Err(PrepareError::Sql("expected BETWEEN, IN, LIKE, GLOB or NULL after NOT")); }
     let op = t.next()?;
@@ -2934,6 +2941,11 @@ fn comparison_key(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) -> 
     if let Some(negate) = null_test(t)? { return Ok(Some(Key::NullTest(negate))); }
     let mut probe = Tokens { rest: t.rest };
     let negated = probe.eat("not");
+    if probe.eat("between") {
+        t.rest = probe.rest;
+        // Names such as TRUE can be shadowed by a column not yet bound.
+        return Ok(Some(Key::Range(range_test(t, params, next, false, negated)?, false)));
+    }
     let glob = probe.eat("glob");
     if glob || probe.eat("like") {
         t.rest = probe.rest;
@@ -3892,8 +3904,7 @@ pub(crate) fn projections(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut us
         } else { None };
         let compare = if matches!(output.kind, Kind::Key) && output.field.column.is_some()
             && calc.is_none() && op.is_none() {
-            if outer { null_test(t)?.map(Key::NullTest) }
-            else { comparison_key(t, params, next)? }
+            comparison_key(t, params, next)?
         } else { None };
         if compare.is_some() || unary.is_some() || pair.is_some() || op.is_some() {
             if calc.is_some() || output.label.is_some() || output.choice.is_some() || (!output.kind.operand()
@@ -4009,6 +4020,22 @@ pub fn computed_result(t: Tokens<'_>, items: Vec<Projection>, distinct: bool,
         return Err(PrepareError::Sql("expected groups or window functions over a subquery"));
     }
     Ok(plan)
+}
+
+// Plain outer SELECTs stream without bind_select. Resolve both sides
+// against the inner output, including compact REAL and byte affinities.
+pub fn result_flags(source: &Option<String>, names: &[String], domains: &[Domain], booleans: bool,
+                    slots: &[usize], calculations: &mut [(usize, Calculation)]) -> Prepared<()> {
+    if !calculations.iter().any(|(_, op)| matches!(op, Calculation::Key(k) if k.flag())) { return Ok(()); }
+    let input = result_input(0, source.clone().unwrap_or_default(), names, domains)?;
+    let visible = Scope { result: true, left: input.left, sources: Vec::new(), merged: Vec::new(),
+                          booleans, labels: Vec::new() };
+    for (i, calc) in calculations {
+        if let Calculation::Key(key) = calc {
+            if key.flag() { bind_comparison(key, slots[*i], &input.table, &visible)?; }
+        }
+    }
+    Ok(())
 }
 
 // Only expose projected columns to an outer predicate. The streaming layer

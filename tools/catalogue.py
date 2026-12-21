@@ -1526,6 +1526,21 @@ LENGTH_FLAGS = [
                                  "ORDER BY Milliseconds>? DESC, TrackId LIMIT ?", [60, 70, 300000, 4], (4, 2, 11)),
 ]
 
+TRACK_RANGE = """SELECT TrackId, Milliseconds BETWEEN ? AND ? AS fits,
+       Milliseconds NOT BETWEEN ? AND ? AS outside
+FROM Track WHERE TrackId BETWEEN ? AND ? ORDER BY TrackId"""
+RANGE_COUNTS = """SELECT ms BETWEEN ? AND ? AS fits, count(*) AS tracks
+FROM (SELECT Milliseconds AS ms FROM Track WHERE TrackId BETWEEN ? AND ?) q
+GROUP BY 1 ORDER BY 1"""
+RANGE_FLAGS = [
+    ("duration interval", TRACK_RANGE, [240000, 300000, 240000, 300000, 60, 70], (11, 2, 11)),
+    ("unknown minimum", TRACK_RANGE, [None, 300000, None, 300000, 60, 70], (11, 2, 11)),
+    ("reversed durations", RANGE_COUNTS, [300000, 240000, 60, 70], (1, 2, 11)),
+    ("unknown maximum", RANGE_COUNTS, [240000, None, 60, 70], (2, 2, 11)),
+    ("duration groups", RANGE_COUNTS, [240000, 300000, 60, 70], (2, 2, 11)),
+    ("unknown endpoints", RANGE_COUNTS, [None, None, 60, 70], (1, 2, 11)),
+]
+
 
 def credit_checks(rows, matches):
     # Every projected 1 must pass the corresponding WHERE, in the same
@@ -2222,6 +2237,7 @@ def run(app, env):
                                ("downloads", DOWNLOADS), ("composers", COMPOSERS), ("credit flags", FLAGS),
                                ("billing states", STATES), ("credit pairs", CREDIT_PAIRS),
                                ("comparison flags", COMPARISON_FLAGS), ("length flags", LENGTH_FLAGS),
+                               ("range flags", RANGE_FLAGS),
                                ("membership", MEMBERSHIP),
                                ("window collations", WINDOW_COLLATIONS), ("result collations", ORDER_COLLATIONS),
                                ("frame values", FRAME_VALUES + FRAME_EXPRESSIONS), ("moving", MOVING),

@@ -76,6 +76,36 @@ class GroupTests(DatabaseCase):
             self.cli(f"SELECT {expr} FROM t WHERE id<0", error=True)
             self.cli(f"SELECT id FROM t ORDER BY {expr}", error=True)
 
+    def test_range_flags(self):
+        rows = [(v, i, v, v) for i, v in enumerate((
+            None, 1, -1.5, 0, 2**53, 2**53+1, -2**63, 2**63-1, float(2**63), "7z", b"7"), 1)]
+        for layout in ("", " WITHOUT ROWID"):
+            self.create("CREATE TABLE t(x INTEGER,id INTEGER PRIMARY KEY,r REAL,v)" + layout, 512, rows)
+            for bounds in ("-1.5 AND 1", "1 AND -1.5", "NULL AND NULL", "0 AND NULL", "NULL AND 0",
+                           "9007199254740992.0 AND 9007199254740993", "9223372036854775807 AND 9223372036854775807"):
+                for op in ("BETWEEN", "NOT BETWEEN"):
+                    test = f"{op} {bounds}"
+                    self.compare(
+                        f"SELECT id,(x {test}) AS f,r {test},v {test} FROM t ORDER BY f DESC,id",
+                        f"SELECT id FROM t ORDER BY v {test} DESC,id LIMIT 5 OFFSET 1",
+                        f"SELECT DISTINCT r {test} FROM t ORDER BY 1",
+                        f"SELECT x {test},count(*) FROM t GROUP BY x {test} ORDER BY x {test} DESC",
+                        f"SELECT q.v {test} AS f,count(*) FROM (SELECT v FROM t) q GROUP BY f ORDER BY 1",
+                    )
+            self.compare("SELECT v BETWEEN 1 AND 2 AS a,v BETWEEN 1 AND 3 AS b,count(*) FROM t GROUP BY a,b ORDER BY a,b",
+                         "SELECT q.x=1,q.r<=0,q.x IS 1,q.r IS q.x,q.x<q.r FROM (SELECT x,r,id FROM t) q ORDER BY id",
+                         "SELECT q.x NOT BETWEEN 0 AND 1 AS flag FROM (SELECT x,id FROM t) q ORDER BY flag,id")
+        self.create("""CREATE TABLE t(id INTEGER PRIMARY KEY,x INTEGER,s TEXT);
+                       INSERT INTO t VALUES(1,1,'a'),(2,2,'b'),(3,NULL,'c');""")
+        self.compare("SELECT a.id,b.id BETWEEN 1 AND 3 FROM t a LEFT JOIN t b ON a.x=b.id ORDER BY a.id")
+        for expr in ("s BETWEEN 0 AND 1", "x BETWEEN x AND 1", "x NOT BETWEEN 1 AND x", "x BETWEEN 1",
+                     "x BETWEEN NULL AND '1'", "x BETWEEN 0 AND 1+2"):
+            self.cli(f"SELECT {expr} FROM t LIMIT 0", error=True)
+            self.cli(f"SELECT {expr} FROM (SELECT x,s FROM t) q LIMIT 0", error=True)
+            self.cli(f"SELECT x FROM t ORDER BY {expr}", error=True)
+        for expr in ("s=1", "s=x", "x=q.bad", "x=bad.x", "x LIKE '1'"):
+            self.cli(f"SELECT {expr} FROM (SELECT x,s FROM t) q LIMIT 0", error=True)
+
     def test_comparison_flags(self):
         rows = [(None, 1, None, None), (1, 2, None, 1), (0, 3, 0, 1), (2, 4, 3, 2), (2**53+1, 5, 2**53, 2**53),
                 (2**63-1, 6, float(2**63), 1), (b"a", 7, b"a", -1), ("x", 8, "x", 7)]
@@ -736,6 +766,9 @@ class GroupTests(DatabaseCase):
                 "SELECT v=1 AS f,count(*) FROM t GROUP BY 1 HAVING count(*)>30000",
                 "SELECT v IS NULL AS f,count(*) FROM (SELECT v FROM t LIMIT 65537) a GROUP BY 1 ORDER BY 1",
                 "SELECT count(*) FROM (SELECT v FROM t LIMIT 65537) a GROUP BY v=1 ORDER BY 1",
+                "SELECT v=1 AS f,count(*) FROM (SELECT v FROM t LIMIT 65537) a GROUP BY 1 ORDER BY 1",
+                "SELECT v BETWEEN 1 AND 1 AS f,count(*) FROM (SELECT v FROM t LIMIT 65537) a GROUP BY 1 ORDER BY 1",
+                "SELECT v NOT BETWEEN NULL AND 1 AS f,count(*) FROM t GROUP BY 1 ORDER BY 1",
                 "SELECT DISTINCT count(*) FROM t GROUP BY v=1 ORDER BY 1",
             )
             # A grouping key with many possible values still needs the sort buffer.
