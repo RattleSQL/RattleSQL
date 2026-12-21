@@ -155,6 +155,11 @@ outside RattleSQL packages.
   and numeric types. [RattleSQL](../../src/function.rt) compiles a single conversion, reuses CAST
   and checks the width and output budget before padding. [Tests](../../tests/test_functions.py)
   include both spellings in [agg-functions](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/agg-functions/default.sqltest#L373-L386).
+* When the source is already in group order, Turso [skips the sorter](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/translate/group_by.rs#L145-L163)
+  and [compares adjacent keys](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/translate/group_by.rs#L738-L770).
+  [OrderedCounts](../../src/group.rt) applies that algorithm directly to index entries. It checks
+  rowid order within a run. See the [grouped count](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/groupby/default.sqltest#L170-L180)
+  and `test_ordered_counts` for LIMIT and typed keys.
 * [emit_ungrouped_aggregation](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/translate/aggregation.rs#L37-L70)
   finalizes accumulators before evaluating result expressions. [RattleSQL](../../src/group.rt)
   uses the same order for streaming scalar summaries. It keeps one running state per numeric

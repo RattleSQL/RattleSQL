@@ -283,6 +283,9 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   For sorted distinct rowids, keep one cursor and one visited set across hits and misses. A missing
   indexed row is still corruption. Check both directions, adjacent gaps and aliased children in
   `make verify indexes bindings-test scale`. Never reuse a cursor across distinct table aliases.
+- Only stream ordinary keys from a complete, ordered (key, rowid) index. Keep the first representation
+  of equal numbers. Reverse both key and rowid only for native descending key order. Check test_ordered_counts,
+  test_unordered_group_index and test_ordered_group_progress. Count interior entries in make indexes.
 - For grouped equality lookups, select hidden inputs before choosing a covering plan. Remap
   group keys, aggregate operands, FILTER inputs, separators and input order together. Keep the group pagination
   out of the index scan. Run `make catalogue` for the three access paths on Track.AlbumId.

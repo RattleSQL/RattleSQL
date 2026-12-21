@@ -22,6 +22,60 @@ class GroupTests(DatabaseCase):
                     for row, reference in zip(actual, expected):
                         self.assertEqual(list(map(type, row)), list(map(type, reference)))
 
+    def test_ordered_counts(self):
+        # A descending index walk takes the last rowid in a numeric tie.
+        # A separate result sort (including DESC NULLS FIRST) does not.
+        schema = "CREATE TABLE t(id INTEGER PRIMARY KEY,k); CREATE INDEX ix ON t(k COLLATE BINARY ASC);"
+        self.create(schema, 512)
+        self.compare("SELECT k,count(*) FROM t INDEXED BY ix GROUP BY k")
+        values = [None, -2**63, 1, 1.0, 2**53, float(2**53), 2**53+1, 2**63-1, "a", "a\0", "A", b"a"]
+        rows = [(-2**63, 0), *enumerate(values * 300, -1800), (2**63-1, 0.0),
+                (2000, "雪" * 2000), (2001, b"b" * 6000)]
+        self.create(schema, 512, rows)
+        self.assertEqual(self.file.read_bytes()[1024], 2)
+        for hint in ("", "INDEXED BY ix", "NOT INDEXED"):
+            base = f"SELECT k,count(*) AS n,count(k),k FROM t {hint} GROUP BY k "
+            for order in ("k", "k DESC", "k DESC NULLS FIRST", "1 NULLS LAST", "n DESC,k DESC"):
+                self.compare(base + "ORDER BY " + order)
+            self.compare(base + "HAVING n>=300 ORDER BY k LIMIT 5 OFFSET 2",
+                         base + "ORDER BY k DESC LIMIT 0", base + "ORDER BY k LIMIT 5 OFFSET 300",
+                         f"SELECT count(*) FROM t {hint} GROUP BY k ORDER BY k",
+                         f"SELECT k FROM t {hint} GROUP BY k HAVING count(*)>300 ORDER BY k")
+        self.cli("SELECT DISTINCT count(k) FROM t INDEXED BY ix GROUP BY k ORDER BY 1", error=True)
+        self.compare("SELECT DISTINCT count(k) FROM t GROUP BY k ORDER BY 1",
+                     "SELECT DISTINCT count(k) FROM t NOT INDEXED GROUP BY k ORDER BY 1")
+        self.compare("SELECT k,count(*) AS n FROM t INDEXED BY ix GROUP BY k ORDER BY n DESC",
+                     "SELECT k,count(k) FROM t WHERE rowid<0 GROUP BY k ORDER BY k",
+                     "SELECT k,count(*) FROM t WHERE rowid>5000 GROUP BY k ORDER BY k",
+                     "SELECT k,count(*) FROM t WHERE k IS NULL GROUP BY k")
+        self.create("CREATE TABLE t(x,k REAL); CREATE INDEX ix ON t(k)", 512,
+                    [(i, v) for i, v in enumerate(values * 50)])
+        self.compare("SELECT k,count(*) FROM t INDEXED BY ix GROUP BY k ORDER BY k DESC",
+                     "SELECT k,count(k) FROM t GROUP BY k ORDER BY k NULLS LAST")
+
+    def test_ordered_count_limits(self):
+        self.create("""CREATE TABLE t(k INTEGER);
+                       WITH RECURSIVE seq(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM seq WHERE i<65537)
+                       INSERT INTO t SELECT i FROM seq;
+                       CREATE INDEX ix ON t(k);""")
+        base = "SELECT k,count(*) FROM t INDEXED BY ix GROUP BY k "
+        self.assertIn("sort row or field limit", self.cli(base + "ORDER BY k", error=True))
+        self.compare(base + "HAVING count(*)>1 ORDER BY k")
+
+    def test_ordered_count_hints(self):
+        for ddl in ("(k DESC)", "(k,s)", "(k COLLATE NOCASE)", "(k) WHERE k IS NOT NULL", "(s)", "(k+1)"):
+            self.create(f"CREATE TABLE t(k INTEGER,s); CREATE INDEX ix ON t{ddl};", 512,
+                        [(None, 1), (2, 2), (2, 3)])
+            self.compare("SELECT k,count(*) FROM t GROUP BY k ORDER BY k")
+            self.cli("SELECT k,count(*) FROM t INDEXED BY ix GROUP BY k", error=True)
+        self.create("CREATE TABLE t(k INTEGER,s); CREATE INDEX ix ON t(k)")
+        for sql in ("SELECT k,count(s) FROM t INDEXED BY ix GROUP BY k",
+                    "SELECT k,count(*) FROM t INDEXED BY ix WHERE rowid>3 GROUP BY k",
+                    "SELECT k,count(*) FROM t INDEXED BY ix GROUP BY k,s",
+                    "SELECT k,count(*) FILTER (WHERE s IS NULL) FROM t INDEXED BY ix GROUP BY k",
+                    "SELECT k,count(*) FROM t INDEXED BY ix GROUP BY k HAVING sum(s)>0"):
+            self.cli(sql, error=True)
+
     def test_filter_primary_layout(self):
         # Move the last column to the front. Ordinary predicates use schema
         # order until planning, while computed and paired tests already bind

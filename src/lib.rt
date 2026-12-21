@@ -194,14 +194,20 @@ fn group_width(groups: &group::Groups, width: usize) -> usize {
 // A table and a derived result differ in how they produce input rows.
 // Use the same grouping, HAVING, DISTINCT and final window for both.
 fn emit_groups<F: FnMut(&[Cell<'_>]) -> Check<tree::Flow>>(
-    plan: &sql::Plan, input: &sort::Buffer, stream: Option<group::Summary<'_>>, mut emit: F,
+    plan: &sql::Plan, input: &sort::Buffer, stream: Option<group::Summary<'_>>, emit: F,
 ) -> Check<usize> {
     let groups = plan.groups.as_ref().ok_or("missing grouping")?;
     if groups.order.take == 0 { return Ok(0); }
     let mut real = plan.real.to_vec();
     real.resize(group_width(groups, real.len()), false);
+    let result = groups.collect(input, &plan.slots, &real, &plan.transforms, stream)?;
+    emit_group_page(plan, groups, result, emit)
+}
+
+fn emit_group_page<F: FnMut(&[Cell<'_>]) -> Check<tree::Flow>>(
+    plan: &sql::Plan, groups: &group::Groups, mut result: sort::Buffer, mut emit: F,
+) -> Check<usize> {
     let mut matched = 0;
-    let mut result = groups.collect(input, &plan.slots, &real, &plan.transforms, stream)?;
     // Group cells are already typed, including compact REAL values.
     // Sort and fill the same bounded buffer before DISTINCT or pagination.
     let unique = if groups.order.distinct { &groups.projection[..] } else { &[][..] };
@@ -500,6 +506,16 @@ impl Execution<'_> {
             return Ok(Stats { root: 0, pages_visited: 0, records_decoded: 0, second: None, extra: Vec::new(), matched });
         }
         if let Some(groups) = &plan.groups {
+            if matches!(plan.bounds.access, tree::Access::KeyScan) {
+                let real = plan.real[groups.by[0].0];
+                let mut counts = group::OrderedCounts::new(groups, &plan.transforms, real, plan.bounds.desc);
+                let mut stats = self.rows(progress, |row| {
+                    counts.step(row)?;
+                    Ok(tree::Flow::More)
+                })?;
+                stats.matched = emit_group_page(plan, groups, counts.finish()?, emit)?;
+                return Ok(stats);
+            }
             let mut input = sort::Buffer::new();
             let mut stream = groups.stream(&plan.slots, plan.real.len());
             let width = group_width(groups, plan.real.len());

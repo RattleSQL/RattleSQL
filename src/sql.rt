@@ -4313,7 +4313,8 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
     let mut bounds = Bounds::all();
     let mut equality = false;
     let mut membership = None;
-    if t.eat("where") {
+    let filtered = t.eat("where");
+    if filtered {
         if join.is_none() && table.leading.is_none() {
             membership = membership_query(&mut t, schema, &table, visible, params, &mut next)?;
         }
@@ -4668,12 +4669,30 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
                 }
             }
         }
-        if let Some((key, index)) = buffered_index {
+        // Only a full, ordered index can supply adjacent groups without a sort.
+        // Check hidden HAVING and ORDER BY inputs as well as the projection.
+        let ordered = if !filtered && !result && join.is_none() && table.leading.is_none()
+            && !matches!(hint, Some(Indexed::NotIndexed)) && window.is_none()
+            && computed.is_empty() && filters.is_empty() && by.len() == 1
+            && by[0].0 < cols.len() && !cols[by[0].0].alias
+            && kinds.iter().enumerate().all(|(i, kind)| match kind {
+                Kind::Key | Kind::Count(false) => slots[i] == by[0].0,
+                Kind::All | Kind::Constant => true,
+                _ => false,
+            }) {
+            candidate(schema, &name, &cols[by[0].0].name, &hint)
+        } else { None };
+        if let Some(index) = ordered {
+            root = index;
+            bounds.access = Access::KeyScan;
+            // Read both fields, including the signed rowid tie breaker.
+            bounds.selected.clear();
+        } else if let Some((key, index)) = buffered_index {
             group_index(&mut bounds, key, root, &mut slots, &mut kinds, &mut by, &mut real, &mut filters)?;
             root = index;
         }
-        if forced && !bounds.secondary() {
-            return Err(PrepareError::Sql("aggregate needs one equality on the requested index"));
+        if forced && ordered.is_none() && !bounds.secondary() {
+            return Err(PrepareError::Sql("requested index cannot supply this aggregate"));
         }
         // A scalar count and its labels need one input cardinality. Bind
         // ORDER BY first so invalid names and hidden aggregates stay visible.
@@ -4698,9 +4717,13 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
             by[0].1.desc = keys[0].1.desc;
             by[0].1.nulls_last = keys[0].1.nulls_last;
         }
+        // Only a native descending key order reverses the index. The first
+        // rowid seen decides the storage class of a tied INTEGER/REAL key.
+        bounds.desc = ordered.is_some() && keys.len() == 1 && keys[0].1.desc && keys[0].1.nulls_last
+            && keys[0].1.collation == Collation::Binary && matches!(kinds[keys[0].0], Kind::Key)
+            && !transforms.iter().any(|(i, _)| *i == keys[0].0);
         let order = Order { retain: crate::sort::Retain::All, computed: Vec::new(), keys, window, distinct, skip: bounds.offset, take: bounds.limit };
         bounds.offset = 0;
-        bounds.desc = false;
         if bounds.limit != 0 { bounds.limit = usize::MAX; }
         let groups = Some(Groups { selector, explicit, by, kinds, filters, projection, order, having, computed });
         return Ok(Plan { constants: None, transforms, membership, calculations, root, bounds, slots, real, column_names, join, sort: None, groups });

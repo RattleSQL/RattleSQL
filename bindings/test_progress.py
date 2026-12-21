@@ -20,6 +20,20 @@ class Progress(unittest.TestCase):
         batch_cases(self.path)
         self.image = self.path.read_bytes()
 
+    def test_ordered_group_progress(self):
+        with closing(sqlite3.connect(self.path)) as db:
+            db.execute("CREATE INDEX words ON samples(s)")
+            sql = "SELECT s,count(*) AS n FROM samples INDEXED BY words GROUP BY s HAVING n>=? ORDER BY s DESC LIMIT ?"
+            expected = list(db.execute(sql, [1, 5]))
+        for visit, source in [(rattlesql.visit, self.path), (rattlesql.visit_image, self.path.read_bytes())]:
+            events = []
+            self.assertFalse(visit(source, sql, self.fail, [1, 5], on_columns=events.append,
+                                   on_progress=lambda n: events.append(n) or n < 6, every=2))
+            self.assertEqual(events, [("s", "n"), 2, 4, 6])
+            rows = []
+            self.assertTrue(visit(source, sql, rows.append, [1, 5]))
+            self.assertEqual(rows, expected)
+
     def test_interrupt_without_returning_a_row(self):
         for visit, source in [(rattlesql.visit, self.path), (rattlesql.visit_image, self.image)]:
             for sql, params in [(COUNT, []), ("SELECT id FROM samples WHERE s=?", ["never"]),

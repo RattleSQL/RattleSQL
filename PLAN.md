@@ -15,11 +15,10 @@ disposable files until locking, atomicity, durability and recovery have independ
 The pathless [writer](writer/README.md) and [SQL recovery demo](docs/transactions.md#one-query-two-answers)
 share a parser. Only disposable tests can persist a transaction.
 
-**Next action.** Count tracks per album from the ordered AlbumId index in src/sql.rt, src/tree.rt and src/group.rt.
-Start with [ALBUM_PAGES](docs/indexes.md#counting-tracks-per-album) in tools/catalogue.py. Each request visits
-58 table pages. The index has 10. Require a compatible single-column BINARY index. Keep NOT INDEXED as a control.
-Test NULLs, duplicates across interior pages, HAVING, pagination and cancellation. Check one index pass on a
-million rows in make indexes. Compare make catalogue and add the parameterized pages to make turso-compare.
+**Next action.** Page through more than 65,536 index groups in src/group.rt, src/lib.rt and src/sql.rt.
+Keep just the page when ORDER BY matches the index. Count OFFSET after HAVING and keep scanning for errors
+and cancellation. Preserve the result limit for unpaged groups. Test a deep page in both directions on a
+million distinct keys with make indexes and compare bound pages through the CLI, Python and Node.
 
 Run `make test matrix dialect` for reads. [The 358 reads](docs/dialect.md) compare one closed
 snapshot with SQLite. For new matches run `make dialect-record` and review the named changes.
@@ -281,10 +280,13 @@ languages and the acceptance details are working proposals.
   - [Grouped counts](docs/measurements.md#two-groups) split one million rows by one comparison in 25,064 visits.
     Check 0, 1 and NULL in test_streaming_flags. Run footprint.py --groups for RSS.
     [Two comparisons](docs/measurements.md#two-comparisons) can produce nine groups. Test reversed and hidden keys
-    in test_streaming_flag_pairs and 288 pages in test_flag_pair_pages. Keep other groups buffered.
+    in test_streaming_flag_pairs and 288 pages in test_flag_pair_pages.
     Compare three [playlists](https://rattlesql.dev/coverage.html#playlist-lengths) with make catalogue turso-compare.
     [Filtered counts and totals](docs/measurements.md#five-aggregates-per-group) share that scan.
     Check test_streaming_flag_measures and 768 pages in test_grouped_flag_pages. Preserve zero-count groups.
+  - [Counts by indexed key](docs/indexes.md#counting-tracks-per-album) read 10 index pages for 347 albums
+    or 58 table pages with NOT INDEXED. Run make catalogue and make indexes. Check all 1,025 groups across
+    a million entries, including 2,632 interior records. Keep test_ordered_counts and test_ordered_group_progress.
   - [REAL bounds](docs/cli.md#tables-and-filters) cover price filters, HAVING and fractional rowid ranges.
   - [JSON reads](docs/cli.md#reading-json) match 330/470. Use `tests/test_json.py` for depth and edit cases.
     [Bound requests](docs/dialect.md#a-batch-of-track-ids) with bare keys and trailing commas pass through json().

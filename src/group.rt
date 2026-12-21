@@ -557,6 +557,67 @@ struct Measure<'a> {
     state: Running,
 }
 
+// A complete (key, rowid) index puts each group in one contiguous run.
+// Keep its first representation, even if later equal values have a different type.
+pub struct OrderedCounts<'a> {
+    groups: &'a Groups,
+    expressions: &'a [(usize, Transform)],
+    real: bool,
+    desc: bool,
+    key: Option<Value>,
+    last: i64,
+    count: i64,
+    result: Buffer,
+    room: usize,
+}
+
+impl<'a> OrderedCounts<'a> {
+    pub fn new(groups: &'a Groups, expressions: &'a [(usize, Transform)], real: bool, desc: bool) -> Self {
+        Self { groups, expressions, real, desc, key: None, last: 0, count: 0, result: Buffer::new(), room: BYTES }
+    }
+
+    pub fn step(&mut self, mut row: Row) -> Check<()> {
+        let [key, Value::Integer(id)] = &row.fields[..] else { return Err("invalid covering entry"); };
+        if let Some(previous) = &self.key {
+            let side = compare(previous, key, self.real);
+            if side == 0 {
+                if *id == self.last || (*id < self.last) != self.desc {
+                    return Err("unordered group rowids");
+                }
+                self.last = *id;
+                self.count = self.count.checked_add(1).ok_or("count overflow")?;
+                return Ok(());
+            }
+            if (side > 0) != self.desc { return Err("unordered group keys"); }
+            self.flush()?;
+        }
+        self.last = *id;
+        self.count = 1;
+        self.key = Some(row.fields.swap_remove(0));
+        Ok(())
+    }
+
+    fn flush(&mut self) -> Check<()> {
+        let Some(key) = self.key.take() else { return Ok(()); };
+        let mut fields = Vec::with_capacity(self.groups.kinds.len());
+        for kind in &self.groups.kinds {
+            fields.push(match kind {
+                Kind::Key => copy_value(&key, self.real, &mut self.room)?,
+                Kind::Constant => Value::Null,
+                Kind::Count(false) if matches!(key, Value::Null) => Value::Integer(0),
+                Kind::All | Kind::Count(false) => Value::Integer(self.count),
+                _ => return Err("unexpected ordered aggregate"),
+            });
+        }
+        self.groups.complete(fields, self.expressions, &mut self.result, &mut self.room)
+    }
+
+    pub fn finish(mut self) -> Check<Buffer> {
+        self.flush()?;
+        Ok(self.result)
+    }
+}
+
 pub struct Scalar<'a> {
     rows: i64,
     measures: Vec<Measure<'a>>,

@@ -14,7 +14,7 @@ pub enum Flow { More, Done }
 pub enum Access {
     Table,
     Index,    // physical inspection or a WITHOUT ROWID primary tree
-    KeyScan,  // read every (key, rowid) entry for EXISTS
+    KeyScan,  // read every (key, rowid) entry for EXISTS or ordered groups
     Covering, // seek a two-field secondary index
     Lookup(u32), // follow its rowids into this table root
 }

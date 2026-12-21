@@ -43,7 +43,7 @@ def measure(path, sql, expected, root, ordered=False, table=None):
     actual = [tuple(json.loads(line)) for line in proc.stdout.splitlines()]
     if not ordered:
         actual.sort()
-    if actual != expected:
+    if actual != expected or any(list(map(type, a)) != list(map(type, e)) for a, e in zip(actual, expected)):
         raise ValueError(f"result mismatch for {sql}")
     schema, *trees = proc.stderr.splitlines()
     stats = [{k: int(v) for k, v in (field.split("=") for field in tree.split())} for tree in trees]
@@ -52,6 +52,44 @@ def measure(path, sql, expected, root, ordered=False, table=None):
         raise ValueError(f"unexpected access path for {sql}: {trees}")
     work = [(s["pages_visited"], s["records_decoded"]) for s in stats]
     return work[0] if table is None else work
+
+
+def grouped_counts(path):
+    """Count interior entries too, including duplicates in a single large NULL group."""
+    total = 1_000_000
+    select = "SELECT category,count(*) AS n,count(category) FROM events {} GROUP BY category "
+    with closing(sqlite3.connect(path)) as db:
+        db.executescript(f"""
+            PRAGMA page_size=4096;
+            CREATE TABLE events(id INTEGER PRIMARY KEY, category INTEGER);
+            WITH RECURSIVE sequence(i) AS (
+                VALUES(1) UNION ALL SELECT i+1 FROM sequence WHERE i < {total}
+            )
+            INSERT INTO events SELECT i, CASE WHEN i%29<>0 THEN i%1024 END FROM sequence;
+            CREATE INDEX by_category ON events(category);
+        """)
+        root, = db.execute("SELECT rootpage FROM sqlite_schema WHERE name='by_category'").fetchone()
+        pages, entries, interior = db.execute("""
+            SELECT count(*), sum(ncell), sum(iif(pagetype='internal',ncell,0))
+            FROM dbstat WHERE name='by_category'
+        """).fetchone()
+        rows = list(db.execute(select.format("NOT INDEXED") + "ORDER BY category"))
+        page = "HAVING count(*)>=944 ORDER BY category DESC LIMIT 5 OFFSET 30"
+        expected = list(db.execute(select.format("NOT INDEXED") + page))
+    if entries != total or not interior or len(rows) != 1025 or rows[0] != (None, total//29, 0):
+        raise ValueError("changed grouped count fixture")
+    if sum(n for _, n, _ in rows) != total or len(expected) != 5:
+        raise ValueError("incomplete grouped count")
+    for hint, suffix, answer in (("", "ORDER BY category", rows), ("INDEXED BY by_category", page, expected)):
+        work = measure(path, select.format(hint) + suffix, answer, root, ordered=True)
+        if work != (pages, total):
+            raise ValueError(f"expected one complete index pass, got {work}")
+    scan = subprocess.run([BINARY, path, select.format("NOT INDEXED") + page],
+                          capture_output=True, text=True, timeout=30)
+    if scan.returncode != 1 or scan.stdout or "sort row or field limit" not in scan.stderr:
+        raise ValueError("table scan must still enforce the input buffer limit")
+    print(f"Grouped {total:,} entries ({interior:,} interior) into {len(rows):,} counts "
+          f"on {pages:,} index pages. Each query made one pass.")
 
 
 def lookups(path, roots):
@@ -272,3 +310,4 @@ if __name__ == "__main__":
             print(f"{name:10} {pages:>6,} table pages {decoded:>9,} records decoded")
         check_lists(Path(temp))
         check_orders(Path(temp))
+        grouped_counts(Path(temp) / "groups.db")

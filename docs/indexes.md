@@ -28,16 +28,26 @@ GROUP BY AlbumId HAVING count(*) >= 12
 ORDER BY AlbumId LIMIT 5 OFFSET 30;
 ```
 
-On the pinned Chinook snapshot, RattleSQL reads 58 table pages and decodes all
-3,503 tracks for five rows. Fetching all 347 groups costs the same.
-`make catalogue` compares both results, a descending page and the last seven
-groups with SQLite through the checked CLI, Python and Node. A separate
-`NOT INDEXED` query supplies the full counts for checking each page.
+On the pinned Chinook snapshot, RattleSQL on main visits **10 index pages**.
+Adding `NOT INDEXED` after `Track` takes 58 table pages. Both paths decode
+3,503 entries and exclude schema reads. SQLite 3.53.1 also chooses
+`IFK_TrackAlbumId`. Run `make catalogue` to compare all 347 counts, the five
+rows above, a descending page and the last seven groups through the checked
+CLI, Python and Node.
 
-SQLite 3.53.1 chooses the covering index `IFK_TrackAlbumId` for the query above.
-That index occupies ten pages. RattleSQL still scans the table for this query.
-Use SQLite’s `EXPLAIN QUERY PLAN` to see the access path and `dbstat` to check
-the sizes. The RattleSQL page counts exclude the schema.
+The fast path needs a rowid table and a complete ascending BINARY index
+on one column. Group by that column without WHERE, FILTER or a join.
+The reader counts adjacent keys, including entries on interior pages.
+For the NULL group, `count(*)` includes every row and `count(AlbumId)`
+returns zero. HAVING runs after each complete group. The reader buffers
+the groups that pass it for ordering and pagination.
+
+Run `RATTLESQL_BIN=bazel-bin/rattlesql make indexes` after `make proof`.
+On a separate SQLite 3.53.1 fixture with 4 KiB pages, one pass over **2,644
+index pages** counted one million entries, including 2,632 on interior pages.
+All 1,025 groups matched SQLite, including 34,482 rows under NULL.
+The forced table scan still hits the 65,536-row input limit.
+Inspect the Chinook page counts with SQLite's `dbstat`.
 
 ```sql
 SELECT name, count(*) FROM dbstat

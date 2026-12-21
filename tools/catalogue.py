@@ -275,7 +275,7 @@ def limits(run, db):
 NESTED = [
     ("common sizes", "WITH albums AS (SELECT AlbumId,count(*) AS tracks FROM Track GROUP BY AlbumId), "
      "sizes AS (SELECT tracks,count(*) AS albums FROM albums GROUP BY tracks) "
-     "SELECT tracks,albums FROM sizes WHERE albums>=? ORDER BY albums DESC,tracks", [25], (5, 58, 3503)),
+     "SELECT tracks,albums FROM sizes WHERE albums>=? ORDER BY albums DESC,tracks", [25], (5, 10, 3503)),
 ]
 
 
@@ -365,13 +365,13 @@ MULTI_TABLE = [
 JOIN_RESULTS = [
     ("most tracks", "SELECT a.Title,q.tracks FROM Album a JOIN (SELECT AlbumId,count(*) AS tracks FROM Track "
      "GROUP BY AlbumId ORDER BY tracks DESC,AlbumId LIMIT ?) q USING(AlbumId) "
-     "ORDER BY q.tracks DESC,a.AlbumId", [3], (3, 62, 3850)),
+     "ORDER BY q.tracks DESC,a.AlbumId", [3], (3, 14, 3850)),
     ("other albums", "WITH leaders AS (SELECT AlbumId,count(*) AS tracks FROM Track "
      "GROUP BY AlbumId ORDER BY tracks DESC,AlbumId LIMIT ?) SELECT count(*) FROM Album a "
-     "LEFT JOIN leaders q USING(AlbumId) WHERE q.tracks IS NULL", [3], (1, 62, 3850)),
+     "LEFT JOIN leaders q USING(AlbumId) WHERE q.tracks IS NULL", [3], (1, 14, 3850)),
     ("first ten IDs", "WITH sizes AS (SELECT AlbumId,count(*) AS tracks FROM Track GROUP BY AlbumId), "
      "early AS (SELECT AlbumId,Title FROM Album ORDER BY AlbumId LIMIT ?) SELECT early.Title,sizes.tracks "
-     "FROM early JOIN sizes USING(AlbumId) ORDER BY sizes.tracks DESC,early.AlbumId LIMIT ?", [10, 3], (3, 60, 3513)),
+     "FROM early JOIN sizes USING(AlbumId) ORDER BY sizes.tracks DESC,early.AlbumId LIMIT ?", [10, 3], (3, 12, 3513)),
 ]
 
 
@@ -837,7 +837,7 @@ LABELS = [
     ("track labels", "SELECT printf(?,TrackId) AS label,Name FROM Track WHERE AlbumId=? ORDER BY TrackId LIMIT ?",
      ["Track %04d", 1, 3], (3, 4, 6)),
     ("track counts", "SELECT AlbumId,format('%02d tracks',count(*)) AS label FROM Track "
-     "GROUP BY AlbumId ORDER BY count(*) DESC,AlbumId LIMIT ?", [3], (3, 58, 3503)),
+     "GROUP BY AlbumId ORDER BY count(*) DESC,AlbumId LIMIT ?", [3], (3, 10, 3503)),
     ("mean duration", "SELECT format('%d ms',avg(Milliseconds)) AS label FROM Track WHERE AlbumId=?",
      [100], (1, 4, 18)),
     ("artist codes", "SELECT format('A-%04X',ArtistId) AS code,Name FROM Artist "
@@ -934,7 +934,7 @@ RESULT_WINDOWS = [
      "ORDER BY place LIMIT ?", [100, 300000, 4], (4, 3, 100)),
     ("largest albums", "WITH sizes(album,songs) AS (SELECT AlbumId,count(*) FROM Track GROUP BY AlbumId) "
      "SELECT album,songs,rank() OVER w AS place,dense_rank() OVER w AS tier FROM sizes "
-     "WINDOW w AS (ORDER BY songs DESC) ORDER BY place,album LIMIT ?", [6], (6, 58, 3503)),
+     "WINDOW w AS (ORDER BY songs DESC) ORDER BY place,album LIMIT ?", [6], (6, 10, 3503)),
     ("album shortlist", "WITH tracks(id,title,ms) AS (SELECT TrackId,Name,Milliseconds FROM Track WHERE AlbumId=?), "
      "chosen(title,place) AS (SELECT title,row_number() OVER (ORDER BY ms DESC,id) FROM tracks) "
      "SELECT title,place FROM chosen WHERE place<=? ORDER BY place", [1,3], (3, 4, 20)),
@@ -1545,13 +1545,13 @@ RANGE_FLAGS = [
 # reading the ordered AlbumId index. Compare each page with the full groups.
 ALBUM_SIZES = "SELECT AlbumId,count(*) AS n FROM Track GROUP BY AlbumId "
 ALBUM_PAGES = [
-    ("all album sizes", ALBUM_SIZES + "ORDER BY AlbumId", [], (347, 58, 3503)),
+    ("all album sizes", ALBUM_SIZES + "ORDER BY AlbumId", [], (347, 10, 3503)),
     ("album size scan", "SELECT AlbumId,count(*) AS n FROM Track NOT INDEXED "
                         "GROUP BY AlbumId ORDER BY AlbumId", [], (347, 58, 3503)),
     ("album size cutoff", ALBUM_SIZES + "HAVING count(*)>=? ORDER BY AlbumId LIMIT ? OFFSET ?",
-     [12, 5, 30], (5, 58, 3503)),
-    ("last albums", ALBUM_SIZES + "ORDER BY AlbumId DESC LIMIT ?", [5], (5, 58, 3503)),
-    ("album tail", ALBUM_SIZES + "ORDER BY AlbumId LIMIT ? OFFSET ?", [20, 340], (7, 58, 3503)),
+     [12, 5, 30], (5, 10, 3503)),
+    ("last albums", ALBUM_SIZES + "ORDER BY AlbumId DESC LIMIT ?", [5], (5, 10, 3503)),
+    ("album tail", ALBUM_SIZES + "ORDER BY AlbumId LIMIT ? OFFSET ?", [20, 340], (7, 10, 3503)),
 ]
 
 TRACK_PICKS = """SELECT TrackId, TrackId IN (?,?,?) AS picked,
@@ -1978,7 +1978,7 @@ MONEY = [
 LEFT_MATH = [
     ("room on the playlist", "SELECT ? - count(*) AS places FROM PlaylistTrack WHERE PlaylistId=?", [3500, 1], (1, 9, 0)),
     ("short albums", "SELECT AlbumId, ? - count(*) AS places FROM Track GROUP BY AlbumId "
-     "HAVING places>? ORDER BY places DESC,AlbumId LIMIT ?", [12, 9, 5], (5, 58, 3503)),
+     "HAVING places>? ORDER BY places DESC,AlbumId LIMIT ?", [12, 9, 5], (5, 10, 3503)),
     ("plays per hour", "SELECT AlbumId, ? / sum(Milliseconds) AS plays FROM Track GROUP BY AlbumId "
      "ORDER BY plays DESC,AlbumId LIMIT ?", [3600000, 5], (5, 58, 3503)),
 ]
@@ -2033,13 +2033,13 @@ DERIVED = [
      "GROUP BY credited ORDER BY credited", ["AC/DC"], (3, 58, 3503)),
     ("album sizes", "WITH albums AS (SELECT AlbumId,count(*) AS tracks FROM Track GROUP BY AlbumId) "
      "SELECT tracks,count(*) AS albums FROM albums GROUP BY tracks ORDER BY albums DESC,tracks LIMIT ?",
-     [3], (3, 58, 3503)),
+     [3], (3, 10, 3503)),
     ("genre window", "SELECT GenreId,count(*) AS tracks FROM (SELECT GenreId FROM Track "
      "ORDER BY TrackId LIMIT ? OFFSET ?) q GROUP BY GenreId HAVING count(*)>? ORDER BY tracks DESC,GenreId",
      [100, 10, 1], (4, 3, 110)),
     ("large albums", "WITH sizes AS (SELECT AlbumId,count(*) AS tracks FROM Track "
      "GROUP BY AlbumId ORDER BY AlbumId) SELECT AlbumId,tracks FROM sizes WHERE tracks>=? LIMIT ? OFFSET ?",
-     [20, 5, 1], (5, 58, 3503)),
+     [20, 5, 1], (5, 10, 3503)),
     ("early titles", "SELECT TrackId,Name FROM (SELECT TrackId,Name FROM Track ORDER BY TrackId LIMIT ?) q "
      "WHERE q.Name LIKE ? LIMIT ?", [100, "B%", 4], (4, 2, 31)),
     ("longest early tracks", "SELECT TrackId,Name FROM (SELECT TrackId,Name,Milliseconds FROM Track "
@@ -2047,7 +2047,7 @@ DERIVED = [
      [100, "B%", 4], (4, 3, 100)),
     ("album leaders", "WITH leaders AS (SELECT AlbumId,count(*) AS tracks FROM Track GROUP BY AlbumId "
      "ORDER BY tracks DESC,AlbumId LIMIT ?) SELECT AlbumId,tracks FROM leaders ORDER BY AlbumId",
-     [5], (5, 58, 3503)),
+     [5], (5, 10, 3503)),
     ("early genres", "SELECT DISTINCT GenreId FROM (SELECT GenreId FROM Track ORDER BY TrackId LIMIT ?) "
      "ORDER BY GenreId", [100], (4, 3, 100)),
     ("nested page", "SELECT * FROM (SELECT TrackId,Name FROM Track ORDER BY TrackId LIMIT ? OFFSET ?) q "
@@ -2257,7 +2257,9 @@ def run(app, env):
             "compare credits": [(root["Track"], 2, 11)] * 2,
             **{"compact " + title: [(root["Track"], 58, 3503), (root["Album"], 2, rows)]
                for title, _, _, (rows, _, _) in RECORDINGS[:3]},
-            **{name: [(root["Track"], 58, 3503)] for name, *_ in ALBUM_PAGES},
+            **{name: [(root["IFK_TrackAlbumId"], 10, 3503)]
+               for name, *_ in ALBUM_PAGES if name != "album size scan"},
+            "album size scan": [(root["Track"], 58, 3503)],
             "album length auto": album_lookup, "album length index": album_lookup,
             "album length scan": [(root["Track"], 58, 3503)],
             "column counts": counts, "all table counts": only_pages, "label counts": only_pages,

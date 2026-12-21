@@ -14,6 +14,20 @@ class IndexTests(DatabaseCase):
         actual = [json.loads(line) for line in self.cli("--index", name).splitlines()]
         self.assertEqual(actual, expected)
 
+    def test_unordered_group_index(self):
+        # Swap adjacent leaf pointers within a key and across group boundaries.
+        for i, reason in ((1, "rowids"), (2, "keys")):
+            self.create("CREATE TABLE t(k); CREATE INDEX ix ON t(k);", 512,
+                        [(1,), (2,), (2,), (3,)])
+            image = bytearray(self.file.read_bytes())
+            self.assertEqual(image[1024], 10)
+            p = 1024 + 8 + 2*i
+            image[p:p+4] = image[p+2:p+4] + image[p:p+2]
+            self.file.write_bytes(image)
+            for order in ("ASC", "DESC"):
+                sql = f"SELECT k,count(*) FROM t GROUP BY k ORDER BY k {order}"
+                self.assertIn("unordered group " + reason, self.cli(sql, error=True))
+
     def test_nonunique_descending_index(self):
         ids = [-(2**63), *range(-500, 500), 2**63-1]
         self.create('CREATE TABLE t(id INTEGER PRIMARY KEY, category, sub);'
