@@ -27,6 +27,11 @@
     td:first-child { font-variant-numeric: tabular-nums; }
     #engines { margin-top: 2rem; }
     #engines table { max-width: 44rem; }
+    #count-pages .plans { margin: 1rem 0; align-items: start; grid-template-columns: 4fr 5fr; }
+    #count-pages table { font-variant-numeric: tabular-nums; margin: 0; }
+    #count-pages td { color: var(--cream); }
+    #count-pages .different, #count-pages mark { color: var(--orange); font-weight: bold; }
+    @media (max-width: 840px) { #count-pages .plans { grid-template-columns: 100%; gap: .3rem; } }
     #engines td { font-variant-numeric: tabular-nums; }
     #engines th { overflow-wrap: normal; }
     #engines code { white-space: nowrap; }
@@ -89,10 +94,10 @@
     #neighbors dt { font: .85rem var(--mono); color: var(--orange); }
     #neighbors dd { margin: .3rem 0 .6rem; min-height: 3em; }
     #track-title { color: var(--cream); font: 600 1.25rem/1.4 Space, sans-serif; }
-    :is(#spelling, #neighbors, #ties, #albums, #duration, #filter, #picks, #elements, #records, #playlist-cuts, #discs, #missing-credits, #totals) summary { color: var(--cream); font-size: 1.2rem; }
-    :is(#spelling, #neighbors, #ties, #albums, #duration, #filter, #picks, #elements, #records, #playlist-cuts, #discs, #missing-credits, #totals) fieldset { display: inline-flex; padding: .22rem; border-radius: .7rem; min-width: 0; flex-wrap: wrap; }
-    :is(#spelling, #neighbors, #ties, #albums, #duration, #filter, #picks, #elements, #records, #playlist-cuts, #discs, #missing-credits, #totals) label { padding: .55rem clamp(.45rem, 2vw, .9rem); }
-    :is(#spelling, #neighbors, #ties, #albums, #duration, #filter, #picks, #elements, #records, #playlist-cuts, #discs, #missing-credits, #totals) input:focus-visible + label { outline: 2px solid var(--orange); outline-offset: 2px; }
+    :is(#count-pages, #spelling, #neighbors, #ties, #albums, #duration, #filter, #picks, #elements, #records, #playlist-cuts, #discs, #missing-credits, #totals) summary { color: var(--cream); font-size: 1.2rem; }
+    :is(#count-pages, #spelling, #neighbors, #ties, #albums, #duration, #filter, #picks, #elements, #records, #playlist-cuts, #discs, #missing-credits, #totals) fieldset { display: inline-flex; padding: .22rem; border-radius: .7rem; min-width: 0; flex-wrap: wrap; }
+    :is(#count-pages, #spelling, #neighbors, #ties, #albums, #duration, #filter, #picks, #elements, #records, #playlist-cuts, #discs, #missing-credits, #totals) label { padding: .55rem clamp(.45rem, 2vw, .9rem); }
+    :is(#count-pages, #spelling, #neighbors, #ties, #albums, #duration, #filter, #picks, #elements, #records, #playlist-cuts, #discs, #missing-credits, #totals) input:focus-visible + label { outline: 2px solid var(--orange); outline-offset: 2px; }
     :is(#ties, #albums, #duration, #filter, #picks, #elements, #records, #playlist-cuts, #discs, #missing-credits, #totals) .plans { grid-template-columns: 4fr 5fr; }
     :is(#albums, #duration, #filter, #picks) .plans { align-items: start; margin: 1rem 0; }
     :is(#albums, #duration, #filter, #picks) table { margin: 0; font-variant-numeric: tabular-nums; }
@@ -206,9 +211,11 @@
       The three applications run through the CLI, Python and Node.js.</p>
     <details id="engines">
       <summary>SQLite, RattleSQL and Turso</summary>
-      <p>All three agree on <strong>89 parameterized queries</strong>, including row order and types.
-        The 36 application queries and 52 more on Chinook returned 416 rows.
-        One <a href="#spelling">spelling check</a> compared all 3,503 titles.</p>
+      <p>RattleSQL matched SQLite on <strong>97 parameterized queries</strong>.
+        Turso 0.8.4 matched 95. The two differences involve
+        <a href="#count-pages">paging through counts</a>.</p>
+      <p>The 95 matches include 438 rows from three applications and a
+        <a href="#spelling">spelling check</a> on all 3,503 titles.</p>
       <p>We also compared 358 queries from Turso’s test suite with SQLite 3.53.1.</p>
       <table aria-label="First sample compared with SQLite">
         <thead><tr><th scope="col">Engine</th><th scope="col">In order</th><th scope="col">Other order</th><th scope="col">Refused</th></tr></thead>
@@ -224,6 +231,34 @@ FULL JOIN products p ON u.id = p.id
 RIGHT JOIN products q
 WHERE time('not a time');</pre>
       <p><a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/dialect.md#three-engines">Run locally</a> with <code>make turso-compare</code>.</p>
+    </details>
+    <details id="count-pages">
+      <summary>Three counts. What does LIMIT 2 return?</summary>
+      <p>Chinook has 10 tracks on album 1, 2 albums by artist 1 and 1,297 tracks in genre 1.
+        UNION ALL gives each count its own row. Try taking two rows at a time.</p>
+      <fieldset>
+        <legend>Which rows to request</legend>
+        <input type="radio" name="count-page" id="count-all" checked><label for="count-all">All three</label>
+        <input type="radio" name="count-page" id="count-first"><label for="count-first">First two</label>
+        <input type="radio" name="count-page" id="count-last"><label for="count-last">Last two</label>
+      </fieldset>
+      <div class="plans">
+        <div aria-live="polite">
+          <table aria-label="Returned counts">
+            <thead><tr><th scope="col">Engine</th><th scope="col">Rows in order</th></tr></thead>
+            <tbody>
+              <tr><th scope="row">SQLite 3.53.1</th><td></td></tr>
+              <tr><th scope="row">RattleSQL</th><td></td></tr>
+              <tr><th scope="row">Turso 0.8.4</th><td></td></tr>
+            </tbody>
+          </table>
+          <p id="count-work"></p>
+        </div>
+        <pre id="count-sql"></pre>
+      </div>
+      <p>Recorded on a fresh copy for each Turso run.
+        <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/dialect.md#paging-through-counts">Reproduce</a>
+        with <code>make turso-compare</code>.</p>
     </details>
     <details id="credits">
       <summary>Three songs. How many records?</summary>

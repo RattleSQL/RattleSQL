@@ -15,10 +15,10 @@ disposable files until locking, atomicity, durability and recovery have independ
 The pathless [writer](writer/README.md) and [SQL recovery demo](docs/transactions.md#one-query-two-answers)
 share a parser. Only disposable tests can persist a transaction.
 
-**Next action.** Run two independent SELECTs joined by UNION ALL. Start with first_last_value.sqltest:375.
-Bind both arms before output, keep left column names and duplicates, and reject mismatched widths.
-In src/lib.rt carry page counts and cancellation across the arms. In src/sql.rt split only top-level tokens.
-Test parameter order, NULLs and mixed types in bindings/fixture.py. Run make dialect-navigation bindings-test.
+**Next action.** Support literal and parameter columns beside table columns. Start with 'A' AS dim
+in Turso's union_all.sqltest. Bind empty inputs and keep stored parameters alive through every callback.
+Check DISTINCT, sorting, rowid and index plans in src/sql.rt and test_sql.py. Compare tagged results from
+Artist, Album and Track through tools/catalogue.py, bindings/fixture.py and make turso-compare.
 
 Run `make test matrix dialect` for reads. [The 358 reads](docs/dialect.md) compare one closed
 snapshot with SQLite. For new matches run `make dialect-record` and review the named changes.
@@ -45,7 +45,7 @@ The C API accepts paths and complete byte images. Column names arrive before sca
   shared library, then the current packages in fresh processes. Set `RATTLESQL_PREVIOUS` to reuse old builds.
   New drivers reject the old engine on import. Node must resolve native symbols before the first query.
 - `make bindings-corpus bindings-node-corpus` compares [91 queries](docs/corpus.md) with SQLite.
-  [1,225 binding cases](bindings/fixture.py) also compare integer, text, BLOB and NULL parameters on both sources.
+  [1,234 binding cases](bindings/fixture.py) also compare integer, text, BLOB and NULL parameters on both sources.
   [BINARY equality](docs/indexes.md#text-and-blob-parameters) can use a covering index.
   `make bindings-indexes` compares the Linux read traces with scans. No non-binary text comparisons.
   [Parameter slices](bindings/README.md#what-was-checked) have checked bounds and contents.
@@ -146,6 +146,9 @@ languages and the acceptance details are working proposals.
     rollback, busy errors and cancellation through the same small application in Python and Node.
 
 - [ ] M15. Broader SQL on the same snapshots.
+  - [UNION ALL](docs/cli.md#combining-queries) streams up to eight SELECTs with shared LIMIT and OFFSET.
+    Check branch-local parameters, aliases, duplicate rows and stopping before a damaged scan with
+    test_union_all, test_union_roots, test_union_progress and make bindings-node. No global ORDER BY yet.
   - [EXISTS and NOT EXISTS](docs/dialect.md#tracks-without-sales) match four additional Chinook requests.
     The unsold count visits 17 pages with two indexes and 72 with scans.
   - [Correlated IN](docs/dialect.md#matching-an-album-and-genre) checks two more Chinook queries.
@@ -296,7 +299,7 @@ languages and the acceptance details are working proposals.
     [Functions on window results](docs/cli.md#functions-on-window-results) run before DISTINCT and final order.
     Check test_window_inspection_budget, 1,080 generated cases, 160 NULL flags and eight Chinook queries.
     [SQL literals](docs/cli.md#sql-literals-and-hexadecimal) preserve group winners. Test embedded zeros
-    and reject ambiguous REAL spelling with test_literal_numbers on old and new SQLite. Compare 79 matches in
+    and reject ambiguous REAL spelling with test_literal_numbers on old and new SQLite. Compare 80 matches in
     [82 queries](docs/dialect.md#window-navigation) with `make dialect-navigation`. Check 15 error cases separately.
     [Conditional values](docs/cli.md#conditional-track-names) use one WHEN on the selected row.
     Check the 16 MiB boundary, 960 generated queries and four Chinook examples with make windows catalogue.
@@ -321,8 +324,9 @@ languages and the acceptance details are working proposals.
     across splits, rollback, reuse and injected errors. Keep writes disposable until release review.
 
 - [ ] M17. Track compatibility and performance across read-only releases.
-  - [x] [Three engines](docs/dialect.md#three-engines) agree on 89 bound queries and 3,919 rows.
-    Preserve the first 52 queries and 269 rows. Check 36 more queries and all 3,503 titles separately.
+  - [x] RattleSQL matches SQLite on 97 [bound queries](docs/dialect.md#three-engines) and 3,945 rows.
+    Turso 0.8.4 agrees on 95. Track the two [count pages](docs/dialect.md#paging-through-counts) separately.
+    Preserve the first 52 queries and 269 rows. One query checks all 3,503 titles.
     Run make turso-compare with the checked CLI, Python, installed Node and pyturso 0.8.4 on disposable copies.
     On the first 358 reads, RattleSQL matches 355 in order and 3 reordered. Turso matches 357 and refuses 1.
   - [x] [Release comparison](docs/release.md#comparing-releases) runs both CLIs on three applications.

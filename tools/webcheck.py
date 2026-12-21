@@ -5,6 +5,7 @@ from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 import json
 from pathlib import Path
+import re
 import shutil
 import subprocess
 from threading import Thread
@@ -257,11 +258,26 @@ def coverage(page, url):
         range.selectNodeContents(th);
         return range.getClientRects().length === 1;
     }""")
-    for text in ("89 parameterized queries", "416 rows", "3,503 titles"):
+    for text in ("97 parameterized queries", "matched 95", "438 rows", "3,503 titles"):
         assert text in page.inner_text("#engines")
     assert "Turso 0.8.4" in page.inner_text("#engines")
     assert "RIGHT JOIN products q" in page.inner_text("#engines pre")
     assert page.locator("#engines pre").evaluate("(node) => node.scrollWidth <= node.clientWidth")
+    press(page, '#engines a[href="#count-pages"]')
+    page.wait_for_url(url + "coverage.html#count-pages")
+    page.locator("#count-pages[open] #count-sql").wait_for()
+    counts = json.loads((SITE / "counts.json").read_text())
+    for i, case in enumerate(counts):
+        if i:
+            press(page, "#count-pages input:checked", "ArrowRight")
+        values = [" · ".join(str(n) for [n] in case[key]) or "No rows" for key in ("sqlite", "turso")]
+        assert page.locator("#count-pages td").all_text_contents() == [values[0], *values]
+        assert page.locator("#count-pages td.different").count() == int(i != 0)
+        args = iter(case["params"])
+        assert page.locator("#count-sql").text_content() == re.sub(r"\?", lambda _: str(next(args)), case["sql"])
+        assert f'{case["visits"]} ' in page.inner_text("#count-work")
+        fits(page)
+    press(page, "#count-pages summary")
     press(page, '#engines a[href="#spelling"]')
     page.wait_for_url(url + "coverage.html#spelling")
     page.locator("#spelling[open] #spelling-sql mark:first-of-type").wait_for()

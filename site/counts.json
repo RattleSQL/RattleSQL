@@ -1,0 +1,5 @@
+[
+  {"sql": "SELECT count(*) AS items FROM Track WHERE AlbumId=?\nUNION ALL SELECT count(*) FROM Album WHERE ArtistId=?\nUNION ALL SELECT count(*) FROM Track WHERE GenreId=?", "params": [1, 1, 1], "sqlite": [[10], [2], [1297]], "turso": [[10], [2], [1297]], "visits": 7},
+  {"sql": "SELECT count(*) AS items FROM Track WHERE AlbumId=?\nUNION ALL SELECT count(*) FROM Album WHERE ArtistId=?\nUNION ALL SELECT count(*) FROM Track WHERE GenreId=?\nLIMIT ?", "params": [1, 1, 1, 2], "sqlite": [[10], [2]], "turso": [[10], [2], [1297]], "visits": 3},
+  {"sql": "SELECT count(*) AS items FROM Track WHERE AlbumId=?\nUNION ALL SELECT count(*) FROM Album WHERE ArtistId=?\nUNION ALL SELECT count(*) FROM Track WHERE GenreId=?\nLIMIT ? OFFSET ?", "params": [1, 1, 1, 2, 1], "sqlite": [[2], [1297]], "turso": [], "visits": 7}
+]

@@ -63,6 +63,23 @@ def parameter_cases(path):
         cases = [("SELECT id FROM names WHERE label LIKE ? ORDER BY id", [pattern])
                  for pattern in ("_", "A\0b", "é", "雪_", "%ow%", "", None)]
         cases.extend([
+            ("SELECT ? AS first,? AS first UNION ALL SELECT ?,? UNION ALL SELECT ?,?",
+             [None, b"\0\xff", -2**63, 2**63-1, "a\0b", "雪"]),
+            ("SELECT id AS k,s FROM sample WHERE id<? UNION ALL SELECT id,label FROM names WHERE id>=? "
+             "LIMIT ? OFFSET ?", [0, 3, 4, 1]),
+            ("SELECT id,raw FROM sample WHERE id<=? UNION ALL SELECT id,raw FROM sample WHERE id>=? "
+             "LIMIT ?,?", [3, 3, 1, 5]),
+            ("SELECT count(*) AS n FROM sample WHERE id=? UNION ALL SELECT count(*) FROM names WHERE id>=? "
+             "UNION ALL SELECT ? LIMIT ? OFFSET ?", [-1, 5, "tail", 2, 1]),
+            ("SELECT id AS item,raw FROM sample WHERE id=? UNION ALL SELECT id,label FROM names WHERE id=?",
+             [30, 31]),
+            ("SELECT id,raw FROM (SELECT id,raw FROM sample WHERE raw=? ORDER BY id DESC LIMIT ?) q "
+             "UNION ALL SELECT id,b FROM sample WHERE b=?", ["a\0b", 2, b"\0\xff"]),
+            ("SELECT '?' AS label,? UNION ALL SELECT 'UNION ALL',? UNION ALL SELECT 'then ?',? LIMIT ?",
+             [b"", "", None, 3]),
+            ("SELECT id,lag(label,?,?) OVER (ORDER BY id) AS prev FROM names WHERE id<=? UNION ALL "
+             "SELECT id,s FROM sample WHERE id=? LIMIT ?", [1, b"first", 4, 7, 6]),
+            ("SELECT id AS hidden FROM names UNION ALL SELECT n FROM sample WHERE id=? LIMIT ?", [5, 0]),
             ("SELECT id,raw IS NULL,raw IS NOT NULL,b ISNULL,n NOT NULL,s NOTNULL FROM sample WHERE id<=? "
              "ORDER BY id", [17]),
             ("SELECT id,(insensitive IS NULL) AS missing,trimmed IS NOT NULL AS present FROM sample "
@@ -1833,6 +1850,14 @@ DATA_ERRORS = [
 
 
 REJECTED = [
+    ("SELECT ? AS name UNION ALL SELECT id,s FROM sample LIMIT 1", [1]),
+    ("SELECT ? UNION ALL SELECT missing FROM sample LIMIT 0", [None]),
+    ("SELECT ? UNION ALL SELECT ?", [1]),
+    ("SELECT ? UNION ALL SELECT ?", [1, 2, 3]),
+    ("SELECT ? UNION ALL SELECT ? LIMIT ?", [1, 2, None]),
+    ("SELECT ? UNION ALL SELECT ? LIMIT ? OFFSET ?", [1, 2, 1, b"0"]),
+    ("SELECT ? UNION ALL SELECT id FROM sample INDEXED BY absent LIMIT ?", [1, 1]),
+    ("SELECT ? UNION ALL SELECT ?; SELECT ?", [1, 2, 3]),
     ("SELECT lag(CASE WHEN n>? THEN ? ELSE b END) OVER () FROM sample", [1]),
     ("SELECT lead(CASE WHEN n>? THEN ? ELSE b END) OVER () FROM sample", [1, 2, 3]),
     ("SELECT first_value(CASE WHEN n=? THEN ? ELSE missing END) OVER () FROM sample LIMIT 0", [1, 2]),

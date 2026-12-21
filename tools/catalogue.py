@@ -1238,6 +1238,34 @@ ORDER BY TrackId""", [1], (10, 4, 20)),
      [100, 3, 6], (6, 3, 100)),
 ]
 
+ALBUM_PAGE = """SELECT TrackId,Name FROM (SELECT TrackId,Name FROM Track WHERE AlbumId=? ORDER BY TrackId) a
+UNION ALL
+SELECT TrackId,Name FROM (SELECT TrackId,Name FROM Track WHERE AlbumId=? ORDER BY TrackId) b
+LIMIT ? OFFSET ?"""
+
+UNION_ALL = [
+    ("two releases", ALBUM_PAGE, [1, 3, 4, 8], (4, 8, 24)),
+    ("first album only", ALBUM_PAGE, [1, 3, 4, 0], (4, 4, 8)),
+    ("overlap", "SELECT TrackId,Name FROM Track WHERE TrackId IN (?,?) UNION ALL "
+     "SELECT TrackId,Name FROM Track WHERE TrackId IN (?,?)", [1, 2, 2, 3], (4, 4, 4)),
+    ("restart numbering", "SELECT TrackId,row_number() OVER (ORDER BY TrackId) AS n FROM Track WHERE AlbumId=? "
+     "UNION ALL SELECT TrackId,row_number() OVER (ORDER BY TrackId) FROM Track WHERE AlbumId=? "
+     "LIMIT ? OFFSET ?", [1, 3, 4, 8], (4, 8, 26)),
+    ("music search", "SELECT ArtistId AS id,Name FROM Artist WHERE ArtistId=? UNION ALL "
+     "SELECT AlbumId,Title FROM Album WHERE AlbumId=? UNION ALL SELECT TrackId,Name FROM Track WHERE TrackId=?",
+     [1, 1, 1], (3, 6, 3)),
+]
+
+COUNTS = """SELECT count(*) AS items FROM Track WHERE AlbumId=?
+UNION ALL SELECT count(*) FROM Album WHERE ArtistId=?
+UNION ALL SELECT count(*) FROM Track WHERE GenreId=?"""
+
+COUNT_PAGES = [
+    ("all counts", COUNTS, [1, 1, 1], (3, 7, 0)),
+    ("first two counts", COUNTS + "\nLIMIT ?", [1, 1, 1, 2], (2, 3, 0)),
+    ("last two counts", COUNTS + "\nLIMIT ? OFFSET ?", [1, 1, 1, 2, 1], (2, 7, 0)),
+]
+
 CASE_WINDOWS = [
     ("previous long song", "SELECT TrackId,lag(CASE WHEN Milliseconds>=? THEN Name END,1,'opening') OVER play "
      "AS previous FROM Track WHERE AlbumId=? WINDOW play AS (ORDER BY TrackId) ORDER BY TrackId LIMIT ?",
@@ -1748,6 +1776,9 @@ def run(app, env):
         root = dict(db.execute("SELECT name,rootpage FROM sqlite_schema"))
         sequences = {}
         sequence_reads = {
+            "first album only": [(root["IFK_TrackAlbumId"], 2, 4), (root["Track"], 2, 4)],
+            "two releases": [(root["IFK_TrackAlbumId"], 2, 10), (root["Track"], 2, 10),
+                             (root["IFK_TrackAlbumId"], 2, 2), (root["Track"], 2, 2)],
             "album sequence": [(root["Track"], 58, 3503), (root["Album"], 2, 1)],
             "indexed sequence": [(root["IFK_TrackAlbumId"], 2, 10), (root["Track"], 2, 10), (root["Album"], 2, 1)],
         }
@@ -1769,6 +1800,7 @@ def run(app, env):
                                ("neighbor inputs", NEIGHBOR_INPUTS), ("window functions", WINDOW_FUNCTIONS),
                                ("paired windows", PAIRED_WINDOWS), ("window literals", WINDOW_LITERALS),
                                ("joined windows", JOIN_WINDOWS), ("conditional windows", CASE_WINDOWS),
+                               ("union all", UNION_ALL + COUNT_PAGES),
                                ("window collations", WINDOW_COLLATIONS), ("result collations", ORDER_COLLATIONS),
                                ("frame values", FRAME_VALUES + FRAME_EXPRESSIONS), ("moving", MOVING),
                                ("grouped windows", GROUP_WINDOWS), ("rolling", DURATIONS),

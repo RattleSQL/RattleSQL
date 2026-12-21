@@ -37,7 +37,7 @@ function showRows(item, name, {columns, rows}) {
 
 function openRequest() {
   const item = document.getElementById(location.hash.slice(1));
-  if (item?.matches('#engines, #extra, #navigation, #frames, #credits, #missing-credits, #spelling, #neighbors, #albums, #duration, #filter, #picks, #elements, #records, #playlist-cuts, #discs, #totals, #ties, #limit, #tracks-never-sold, #self-titled, #catalogue details, #issues details, #airports details')) {
+  if (item?.matches('#engines, #count-pages, #extra, #navigation, #frames, #credits, #missing-credits, #spelling, #neighbors, #albums, #duration, #filter, #picks, #elements, #records, #playlist-cuts, #discs, #totals, #ties, #limit, #tracks-never-sold, #self-titled, #catalogue details, #issues details, #airports details')) {
     item.open = true;
     item.scrollIntoView();
   }
@@ -56,6 +56,28 @@ function application(list, score, requests, rows) {
     if (matched) showRows(item, name, result ?? rows[name]);
   }
   document.getElementById(score).value = requests.filter(r => r.matched).length + ' / ' + requests.length;
+}
+
+function showCounts(pages) {
+  const choices = [...document.querySelectorAll('#count-pages input')];
+  const cells = document.querySelectorAll('#count-pages td');
+  const code = document.getElementById('count-sql');
+  function display() {
+    const {sql, params, sqlite, turso, visits} = pages[choices.findIndex(input => input.checked)];
+    const rows = result => result.length ? result.flat().join(' · ') : 'No rows';
+    cells[0].textContent = cells[1].textContent = rows(sqlite);
+    cells[2].textContent = rows(turso);
+    cells[2].classList.toggle('different', cells[2].textContent !== cells[0].textContent);
+    let i = 0;
+    const [body, limit] = sql.replaceAll('?', () => params[i++]).split('\nLIMIT ');
+    code.textContent = body;
+    if (limit) append(code, 'mark', '\nLIMIT ' + limit);
+    document.getElementById('count-work').textContent = visits === 3
+      ? 'RattleSQL stops after 3 page visits. It skips the genre count.'
+      : 'RattleSQL visits 7 index pages for all three counts.';
+  }
+  for (const input of choices) input.addEventListener('change', display);
+  display();
 }
 
 function showPlans({unsold, decoded, plans}) {
@@ -696,9 +718,10 @@ function showSuites(target, score, {pin, suites}, windowFiles = false) {
 }
 
 async function report() {
-  const [requests, original, rows, apps, example, artists, limits, credits, extra, ties, navigation, frames, neighbors, around, changes, jumps, albums, filters, elements, totals, spelling] = await Promise.all(
+  const [requests, original, rows, apps, example, artists, limits, credits, extra, ties, navigation, frames, neighbors, around, changes, jumps, albums, filters, elements, totals, spelling, counts] = await Promise.all(
     [read('catalogue'), read('queries'), read('rows'), read('workloads'), read('unsold'), read('artists'), read('limits'), read('credits'),
-     read('extra'), read('ties'), read('navigation'), read('frames'), read('neighbors'), read('around'), read('changes'), read('jumps'), read('albums'), read('filter'), read('elements'), read('totals'), read('spelling')]);
+     read('extra'), read('ties'), read('navigation'), read('frames'), read('neighbors'), read('around'), read('changes'), read('jumps'), read('albums'), read('filter'), read('elements'), read('totals'), read('spelling'), read('counts')]);
+  showCounts(counts);
   showPlans(example);
   showArtists(artists);
   showLimits(limits);

@@ -20,9 +20,9 @@ applying `upper` to a label built by `concat` in a common table expression.
 ## Three engines
 
 [Compare](https://rattlesql.dev/coverage.html#engines) RattleSQL on main, SQLite 3.53.1 and
-[pyturso 0.8.4](https://pypi.org/project/pyturso/0.8.4/). All three returned the same values,
-types, duplicates and order on **89 parameterized queries**. One query accounts for
-3,503 of the 3,919 rows. It counts recordings of each title with and without case folding.
+[pyturso 0.8.4](https://pypi.org/project/pyturso/0.8.4/). RattleSQL matched SQLite on
+**97 parameterized queries** and 3,945 rows. Turso matched 95 queries and 3,941 rows,
+including all 3,503 titles. Two [pages of counts](#paging-through-counts) differed.
 
 | Requests | Queries | Rows |
 |---|---:|---:|
@@ -37,10 +37,12 @@ types, duplicates and order on **89 parameterized queries**. One query accounts 
 | [Window literals and positions](#window-navigation) | 4 | 14 |
 | [Windows over joins](cli.md#windows-over-joins) | 7 | 25 |
 | [Conditional track names](cli.md#conditional-track-names) | 4 | 16 |
+| [Combined queries](cli.md#combining-queries) | 5 | 19 |
+| [Counts with and without LIMIT](#paging-through-counts) | 3 | 7 |
 | [Title spellings](#title-spellings) | 1 | 3,503 |
 
 The first four groups preserve the original 52 queries and 269 rows.
-All 89 also matched with SQLite 3.45.1 and 3.46.1 as the reference.
+The same results held with SQLite 3.45.1 and 3.46.1 as the reference.
 
 The [runner](../tools/turso_compare.py) uses the checked CLI and both file and in-memory
 APIs in Python and an installed Node package. The drivers also check column names.
@@ -66,6 +68,29 @@ The [digest](../tools/turso_compare.py) pins the executable independently of the
 The wheel runs in an isolated Python process without a system install. Opening a database
 with Turso can switch it to WAL mode, so each run gives Turso a fresh copy and discards
 it with its sidecars. A partial result or unexpected error fails the run.
+
+## Paging through counts
+
+[Try](https://rattlesql.dev/coverage.html#count-pages) the same counts with three different limits.
+Here the three bound values are written out.
+
+```sql
+SELECT count(*) AS items FROM Track WHERE AlbumId = 1
+UNION ALL SELECT count(*) FROM Album WHERE ArtistId = 1
+UNION ALL SELECT count(*) FROM Track WHERE GenreId = 1
+LIMIT 2 OFFSET 1;
+```
+
+| Final clause | SQLite and RattleSQL | Turso 0.8.4 | RattleSQL page visits |
+|---|---|---|---:|
+| None | 10, 2, 1297 | 10, 2, 1297 | 7 |
+| LIMIT 2 | 10, 2 | 10, 2, 1297 | 3 |
+| LIMIT 2 OFFSET 1 | 2, 1297 | No rows | 7 |
+
+The last query succeeded on all three engines. Only two returned rows.
+`make turso-compare` checks each result on a fresh copy of Chinook.
+Turso’s [source tests](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/compound-select-aggregate-arm-limit.sqltest#L1-L41)
+cover this case separately. The measurements here apply to the pinned Python wheel.
 
 ## Reproduce
 
@@ -296,10 +321,10 @@ byte order and 123rd under NOCASE. Counting recordings by title under NOCASE
 visits 58 pages for 3,503 tracks. Five share the title “The Trooper”.
 
 Run `RATTLESQL_BIN=bazel-bin/rattlesql make dialect-navigation` after `make proof`.
-On SQLite 3.45.1, 3.46.1 and 3.53.1 the checked CLI matched **79 of 82** queries
-and refused three before returning any rows. All 38 LAG and LEAD queries matched.
-FIRST_VALUE and LAST_VALUE account for 20 of 21, NTH_VALUE for 21 of 23.
-The three refusals use UNION ALL or large generated BLOBs.
+On SQLite 3.45.1, 3.46.1 and 3.53.1 the checked CLI matched **80 of 82** queries
+and refused two before returning any rows. All 38 LAG and LEAD queries matched.
+FIRST_VALUE and LAST_VALUE account for 21 of 21, NTH_VALUE for 21 of 23.
+Both refusals generate large BLOBs from three copies of a CTE joined with CROSS JOIN.
 The [CASE example](cli.md#conditional-track-names) checks the difference between
 a missing row and a selected NULL. Four queries on two albums each take four page visits.
 [Results](https://rattlesql.dev/coverage.html#navigation) link each match to its upstream query.

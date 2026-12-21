@@ -66,7 +66,8 @@
         "first-last-value-arg-is-key": 302,
         "first-last-value-over-group-by-aggregates": 321,
         "first-last-value-opposite-direction-windows": 345,
-        "first-last-value-over-row-number": 362
+        "first-last-value-over-row-number": 362,
+        "first-last-value-union-all-branches": 375
       }
     },
     "nth_value": {

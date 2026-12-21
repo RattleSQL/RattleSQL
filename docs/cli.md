@@ -192,6 +192,33 @@ offset skips nothing. Use an explicit ORDER BY to keep pages stable. Offset pagi
 still visits skipped matches. `count(1)` counts every matching row just like `count(*)`.
 A positive offset skips the single count result.
 
+### Combining queries
+
+On main, `UNION ALL` streams two to eight SELECTs in sequence. Keep every row,
+including duplicates. A single LIMIT and OFFSET apply to the combined output.
+
+```sql
+SELECT TrackId, Name FROM
+  (SELECT TrackId, Name FROM Track WHERE AlbumId = 1 ORDER BY TrackId) a
+UNION ALL
+SELECT TrackId, Name FROM
+  (SELECT TrackId, Name FROM Track WHERE AlbumId = 3 ORDER BY TrackId) b
+LIMIT 4 OFFSET 8;
+```
+
+On Chinook the page crosses from *Spellbound* to *Fast As a Shark*.
+The checked reader returns tracks 13, 14, 3 and 4 in eight data page visits.
+Change the offset to zero and it stops after four visits, all on the first album.
+
+Both SELECTs must have the same number of columns. The first supplies the column
+names, even if it returns no rows. Parameters bind from left to right, including
+those in skipped queries. A bad column in the last SELECT fails before the first
+callback. A read error can still follow earlier rows.
+
+The order here describes this snapshot and plan. A final ORDER BY is unsupported,
+as are UNION without ALL, INTERSECT and EXCEPT. [Try](https://rattlesql.dev/coverage.html#count-pages)
+a page of counts.
+
 ### Numbering tracks within an album
 
 `row_number()` starts at one in each partition. This Chinook query finds

@@ -361,6 +361,26 @@ pub struct Stats {
     pub matched: usize,
 }
 
+impl Stats {
+    pub fn visits(&self) -> usize {
+        let mut total = self.pages_visited + self.second.map_or(0, |(_, pages, _)| pages);
+        for &(_, pages, _) in &self.extra { total += pages; }
+        total
+    }
+
+    // Append physical scans in visit order, including repeated roots.
+    // The enclosing operator counts its own output rows.
+    pub fn append_scans(&mut self, next: Stats) {
+        if next.root == 0 { return; }
+        if self.root == 0 { *self = next; return; }
+        let item = (next.root, next.pages_visited, next.records_decoded);
+        if self.second.is_none() { self.second = Some(item); }
+        else { self.extra.push(item); }
+        if let Some(item) = next.second { self.extra.push(item); }
+        self.extra.extend(next.extra);
+    }
+}
+
 pub fn scan<'a, F: FnMut(Row) -> Check<()>>(
     db: &'a Snapshot, root: u32, bounds: &'a Bounds, progress: Option<Progress<'_>>, emit: F,
 ) -> Check<Stats> {

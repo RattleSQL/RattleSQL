@@ -81,6 +81,34 @@ def verify(name, expected, actual):
             raise ValueError(f"Turso differs on {name} row {i}: {right!r} versus SQLite {left!r}")
 
 
+def count_pages(app, env, node, wheel, path):
+    """Probe the same counts on three fresh copies. Only the unpaged control matches."""
+    import catalogue
+    before = corpus.fingerprint(path)
+    image = path.read_bytes()
+    pages = []
+    with closing(sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
+        for i, (name, sql, params, _) in enumerate(catalogue.COUNT_PAGES):
+            actual, = replay(wheel, image, [(name, sql, params)])
+            expected, work = catalogue.measure(app, env, node, db, path, image, sql, params)
+            if not expected or expected["columns"] != ["items"]:
+                raise ValueError(f"expected a single count column for {name}")
+            if i == 0:
+                verify(name, expected, actual)
+            elif actual != [name, ["items"], [[10], [2], [1297]] if i == 1 else []]:
+                raise ValueError(f"review the pinned Turso result for {name}: {actual}")
+            if (expected["rows"] == actual[2]) != (i == 0):
+                raise ValueError(f"unexpected agreement for {name}")
+            print(f"{name} · SQLite and RattleSQL {expected['rows']} · pyturso {VERSION} {actual[2]}")
+            pages.append({"sql": sql, "params": params, "sqlite": expected["rows"],
+                          "turso": actual[2], "visits": work["pages"]})
+    if corpus.fingerprint(path) != before or any(path.parent.glob(path.name + "-*")):
+        raise ValueError("count page snapshot changed")
+    if pages != json.loads((dialect.ROOT / "site/counts.json").read_text()) or len(pages) != 3:
+        raise ValueError(f"review published count pages: {pages}")
+    return len(pages[0]["sqlite"])
+
+
 def check(app, env, node, wheel, suite, path, cases):
     import catalogue
     before = corpus.fingerprint(path)
@@ -163,6 +191,7 @@ def run(app, env):
         ("Window literals", catalogue.WINDOW_LITERALS, 4, 14),
         ("Joined windows", catalogue.JOIN_WINDOWS, 7, 25),
         ("Window choices", catalogue.CASE_WINDOWS, 4, 16),
+        ("UNION ALL", catalogue.UNION_ALL, 5, 19),
     )
     names = [case[0] for _, cases, _, _ in suites for case in cases]
     if len(names) != len(set(names)):
@@ -197,5 +226,8 @@ def run(app, env):
             raise ValueError("review changed title count")
         total += count
         queries_run += 1
-        print(f"{queries_run} queries · {total:,} rows · matching column names, values, types and order", flush=True)
+        total += count_pages(app, env, node, wheel, music)
+        queries_run += 1
+        print(f"{queries_run}/{queries_run+2} queries · {total:,} rows · matching column names, values, types and order"
+              f" · 2 different results from pyturso {VERSION}", flush=True)
         sample(wheel, folder / "sample.db")

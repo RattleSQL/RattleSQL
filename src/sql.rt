@@ -3258,6 +3258,60 @@ fn page_number(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize, boolea
     }
 }
 
+// Only a top-level UNION ALL starts a new SELECT. Preserve each arm's
+// original text for column names and reserve '?' in lexical order.
+pub struct Compound<'a> {
+    pub arms: Vec<(&'a str, usize)>, // SQL and end of parameter range
+    pub skip: usize,
+    pub take: usize,
+}
+
+pub fn compound<'a>(query: &'a str, params: &[Cell<'_>]) -> Prepared<Option<Compound<'a>>> {
+    if !query.as_bytes().windows(5).any(|s| s.eq_ignore_ascii_case(b"union")) { return Ok(None); }
+    let mut t = Tokens { rest: query };
+    if !t.eat("select") { return Ok(None); }
+    let mut begin = 0;
+    let mut count = 0;
+    let mut depth = 0usize;
+    let mut arms = Vec::new();
+    let mut suffix = false;
+    let mut bounds = Bounds::all();
+    let mut end = query.len();
+    while !t.rest.trim_start().is_empty() {
+        let at = query.len() - t.rest.len();
+        let Ok(word) = t.next() else { break; }; // the arm validates trailing comments
+        if word == "?" { count += 1; }
+        if word == "(" { depth += 1; }
+        else if word == ")" { depth = depth.saturating_sub(1); }
+        else if depth == 0 {
+            if word == ";" { break; }
+            if word.eq_ignore_ascii_case("union") {
+                if suffix { return Err(PrepareError::Sql("ORDER BY or LIMIT before UNION ALL")); }
+                if !t.eat("all") { return Err(PrepareError::Sql("expected UNION ALL")); }
+                if arms.len() == 7 { return Err(PrepareError::Sql("at most eight UNION ALL terms")); }
+                arms.push((query[begin..at].trim_end(), count));
+                begin = query.len() - t.rest.len();
+                t.expect("select")?;
+            } else if word.eq_ignore_ascii_case("order") || word.eq_ignore_ascii_case("limit") {
+                if arms.is_empty() { suffix = true; continue; }
+                if word.eq_ignore_ascii_case("order") {
+                    return Err(PrepareError::Sql("ORDER BY on UNION ALL is unsupported"));
+                }
+                if count > params.len() { return Err(PrepareError::Bind("missing parameter")); }
+                let mut next = count;
+                let mut tail = Tokens { rest: &query[at..] };
+                finish(&mut tail, params, &mut next, &mut bounds, true)?;
+                end = at;
+                break;
+            }
+        }
+    }
+    if arms.is_empty() { return Ok(None); }
+    arms.push((query[begin..end].trim_end(), count));
+    if count < params.len() && end == query.len() { return Err(PrepareError::Bind("unused parameter")); }
+    Ok(Some(Compound { arms, skip: bounds.offset, take: bounds.limit }))
+}
+
 pub fn finish(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize,
           bounds: &mut Bounds, booleans: bool) -> Prepared<()> {
     if t.eat("limit") {

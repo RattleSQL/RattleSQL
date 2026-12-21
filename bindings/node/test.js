@@ -94,6 +94,12 @@ assert(delivered > 128);
 assert.equal(visitImage(bad, scan, () => false), false);
 assert.throws(() => queryImage(bad, scan), { code: 'RSQL_READ', message: /repeated page/ });
 assert.deepEqual(queryImage(sample, scan).rows, expected);
+const compound = 'SELECT 7 AS answer UNION ALL SELECT count(*) FROM samples';
+assert.deepEqual(queryImage(bad, compound + ' LIMIT 1'), { columns: ['answer'], rows: [[7n]] });
+assert.equal(visitImage(bad, compound, () => false), false);
+assert.throws(() => queryImage(bad, compound), { code: 'RSQL_READ', message: /repeated page/ });
+const both = 'SELECT * FROM samples WHERE id<=127 UNION ALL SELECT * FROM samples WHERE id>=127';
+assert.deepEqual(queryImage(sample, both).rows, expected.slice(0, 128).concat(expected.slice(127)));
 
 function unpack(value) {
   if (!Array.isArray(value)) return value;

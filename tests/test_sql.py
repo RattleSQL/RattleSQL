@@ -22,6 +22,68 @@ class QueryTests(DatabaseCase):
         finally:
             db.close()
 
+    def test_union_all(self):
+        self.create("""CREATE TABLE co(x);
+                       INSERT INTO co VALUES(3),(1),(1),(2);
+                       CREATE TABLE t(id INTEGER, "UNION" TEXT);
+                       INSERT INTO t VALUES(1,'one'),(2,'two');""")
+        # Turso first-last-value-union-all-branches and compound-select-aggregate-arm-limit.
+        self.compare(
+            "SELECT first_value(x) OVER (ORDER BY x) FROM co UNION ALL "
+            "SELECT last_value(x) OVER (ORDER BY x) FROM co;",
+            "SELECT count(*) FROM t UNION ALL SELECT 9 LIMIT 1",
+            "SELECT max(id) FROM t UNION ALL SELECT 9 LIMIT 1",
+            "SELECT sum(id) FROM t UNION ALL SELECT 9 UNION ALL SELECT 10 LIMIT 2",
+            "SELECT 1 UNION ALL SELECT count(*) FROM t UNION ALL SELECT 10 LIMIT 2",
+            "SELECT count(*) FROM t UNION ALL SELECT 9 LIMIT 1 OFFSET 1",
+            "SELECT max(id) FROM t UNION ALL SELECT 9 UNION ALL SELECT 10 LIMIT 2 OFFSET 1",
+            "SELECT 1 UNION ALL SELECT count(*) FROM t UNION ALL SELECT 3 LIMIT 1 OFFSET 1",
+            "SELECT 1 UNION ALL SELECT max(id) FROM t UNION ALL SELECT 3 LIMIT 1 OFFSET 1",
+            "SELECT 1 UNION ALL SELECT 1.0 UNION ALL SELECT NULL UNION ALL SELECT x'00ff'",
+            "SELECT 1 WHERE 0 UNION ALL SELECT 2 WHERE 0",
+            "SELECT 3 AS x,4 AS x UNION ALL SELECT id,id FROM t LIMIT 2,3",
+            "SELECT x FROM co WHERE x=1 uNiOn aLl SELECT id FROM t LIMIT 2+1 OFFSET -1",
+            'SELECT "UNION" FROM t UNION ALL SELECT \'UNION ALL ?\' AS "?" LIMIT 1 OFFSET 2',
+            "SELECT id FROM (SELECT id FROM t ORDER BY id DESC LIMIT 1) q UNION ALL SELECT 42",
+            "SELECT x,count(*) FROM co GROUP BY x UNION ALL SELECT 0,NULL LIMIT 3 OFFSET 1",
+            "SELECT 1 UNION ALL SELECT 2 LIMIT 0",
+            "SELECT 1 UNION ALL SELECT 2; -- UNION ALL SELECT 3",
+            " UNION ALL ".join(f"SELECT {i}" for i in range(8)),
+        )
+        self.assertEqual(self.cli("SELECT '?' AS x,? UNION ALL SELECT 'a?b',? LIMIT ? OFFSET ?",
+                                  "4", "7", "1", "1"), '["a?b",7]\n')
+        for sql in ["SELECT 1 UNION SELECT 2", "SELECT 1 INTERSECT SELECT 1", "SELECT 1 EXCEPT SELECT 2",
+                    "SELECT 1 UNION ALL", "SELECT 1 UNION ALL SELECT 1,2 LIMIT 0",
+                    "SELECT 1 UNION ALL SELECT missing FROM t LIMIT 1",
+                    "SELECT x FROM co ORDER BY x UNION ALL SELECT 2",
+                    "SELECT 1 LIMIT 1 UNION ALL SELECT 2", "SELECT 1 UNION ALL SELECT 2 ORDER BY 1",
+                    "SELECT 1; UNION ALL SELECT 2", "SELECT 1 UNION ALL SELECT 2; SELECT 3",
+                    "SELECT 1 UNION ALL SELECT 2 LIMIT 1 UNION ALL SELECT 3", "SELECT 1 UNION ALL VALUES(2)",
+                    "SELECT 1 UNION ALL DELETE FROM t", "SELECT 1 UNION ALL SELECT 2 UNION ALL SELECT ?",
+                    "SELECT 1 UNION ALL SELECT 2 LIMIT -1", "SELECT 1 UNION ALL SELECT 2 LIMIT 1; LIMIT 2",
+                    " UNION ALL ".join(["SELECT 1"]*9)]:
+            with self.subTest(sql=sql):
+                self.cli(sql, error=True)
+
+    def test_union_roots(self):
+        self.create("""CREATE TABLE t(id INTEGER PRIMARY KEY,k INTEGER,s TEXT);
+                       CREATE INDEX ix ON t(k);
+                       INSERT INTO t VALUES(1,4,'a'),(2,4,'b'),(3,5,'c');""")
+        def trace(query, expected):
+            run = subprocess.run([BINARY, self.file, "--stats", query], capture_output=True,
+                                 check=True, text=True, timeout=10)
+            roots = [dict(pair.split("=") for pair in row.split()) for row in run.stderr.splitlines()[1:]]
+            self.assertEqual([(int(r["root"]), int(r["records_decoded"])) for r in roots], expected)
+            self.compare(query)
+
+        sql = "SELECT 'a' UNION ALL SELECT s FROM t INDEXED BY ix WHERE k=4 UNION ALL SELECT s FROM t"
+        trace(sql, [(3, 2), (2, 2), (2, 3)])
+        trace(sql + " LIMIT 0", [])
+        trace(sql + " LIMIT 1", [])
+        trace(sql + " LIMIT 1 OFFSET 1", [(3, 1), (2, 1)])
+        trace(sql + " LIMIT 2 OFFSET 2", [(3, 2), (2, 2), (2, 1)])
+        trace("SELECT s FROM t UNION ALL SELECT s FROM t INDEXED BY ix WHERE k=4", [(2, 3), (3, 2), (2, 2)])
+
     def test_select(self):
         rows = [(-(1 << 63), "Ada", 3), (-10, None, -12.25), (0, "雪", 0),
                 (1, "one", None), ((1 << 63) - 1, "end", 0.125)]

@@ -66,6 +66,13 @@ pub struct Database {
 
 pub struct Statement<'db> {
     db: &'db Database,
+    first: Arm,
+    rest: Vec<Arm>,
+    skip: usize,
+    take: usize,
+}
+
+struct Arm {
     plan: sql::Plan,
     layers: Vec<derived::Outer>,
     inputs: Option<derived::Inputs>,
@@ -128,11 +135,33 @@ impl Database {
     }
 
     pub fn prepare_detailed(&self, query: &str, params: &[Cell<'_>]) -> Result<Statement<'_>, PrepareError> {
+        let Some(compound) = sql::compound(query, params)? else {
+            let first = self.prepare_arm(query, params)?;
+            return Ok(Statement { db: self, first, rest: Vec::new(), skip: 0, take: usize::MAX });
+        };
+        // Bind even the arms a LIMIT will skip. No callback may see a
+        // partial statement or a header from the wrong SELECT.
+        let mut arms = compound.arms.into_iter();
+        let (text, mut at) = arms.next().ok_or(PrepareError::Sql("empty compound query"))?;
+        let first = self.prepare_arm(text, params.get(..at).ok_or(PrepareError::Bind("missing parameter"))?)?;
+        let mut rest = Vec::new();
+        for (sql, end) in arms {
+            let arm = self.prepare_arm(sql, params.get(at..end).ok_or(PrepareError::Bind("missing parameter"))?)?;
+            if arm.columns().len() != first.columns().len() {
+                return Err(PrepareError::Sql("UNION ALL column count mismatch"));
+            }
+            rest.push(arm);
+            at = end;
+        }
+        Ok(Statement { db: self, first, rest, skip: compound.skip, take: compound.take })
+    }
+
+    fn prepare_arm(&self, query: &str, params: &[Cell<'_>]) -> sql::Prepared<Arm> {
         if let Some((plan, inputs)) = derived::joined(&self.schema, query, params)? {
-            return Ok(Statement { db: self, plan, layers: Vec::new(), inputs: Some(inputs) });
+            return Ok(Arm { plan, layers: Vec::new(), inputs: Some(inputs) });
         }
         let (plan, layers) = derived::prepare(&self.schema, query, params)?;
-        Ok(Statement { db: self, plan, layers, inputs: None })
+        Ok(Arm { plan, layers, inputs: None })
     }
 }
 
@@ -190,11 +219,22 @@ fn emit_sorted<F: FnMut(&[Cell<'_>]) -> Check<tree::Flow>>(
     Ok(matched)
 }
 
-impl Statement<'_> {
-    pub fn column_names(&self) -> &[String] {
+impl Arm {
+    fn columns(&self) -> &[String] {
         if let Some(outer) = self.layers.last() { return outer.columns(); }
         &self.plan.column_names
     }
+
+    fn run(&self, db: &pager::Snapshot, progress: Option<Progress<'_>>, prior: usize,
+           emit: &mut dyn FnMut(&[Cell<'_>]) -> Check<tree::Flow>) -> Check<Stats> {
+        let run = Execution { db, plan: &self.plan, inputs: self.inputs.as_ref(), prior };
+        if self.layers.is_empty() { return run.execute_inner(progress, emit); }
+        run.execute_layers(&self.layers, progress, emit)
+    }
+}
+
+impl Statement<'_> {
+    pub fn column_names(&self) -> &[String] { self.first.columns() }
 
     // A consumer can stop traversal by returning an error. No row survives
     // the callback unless the consumer copies the values it wants to keep.
@@ -203,12 +243,36 @@ impl Statement<'_> {
     }
 
     pub fn execute_with_progress<'a, F: FnMut(&[Cell<'_>]) -> Check<()>>(
-        &'a self, progress: Option<Progress<'a>>, mut emit: F,
+        &'a self, mut progress: Option<Progress<'a>>, mut emit: F,
     ) -> Check<Stats> {
-        let run = Execution { db: &self.db.db, plan: &self.plan, inputs: self.inputs.as_ref(), prior: 0 };
-        let mut send = |row: &[Cell<'_>]| { emit(row)?; Ok(tree::Flow::More) };
-        if self.layers.is_empty() { return run.execute_inner(progress, send); }
-        run.execute_layers(&self.layers, progress, &mut send)
+        let db = &self.db.db;
+        if self.rest.is_empty() {
+            return self.first.run(db, progress, 0, &mut |row| { emit(row)?; Ok(tree::Flow::More) });
+        }
+        if progress.as_ref().is_some_and(|p| p.every == 0) { return Err("expected a positive progress interval"); }
+        // As in Turso's compound_select, one pair of counters spans the
+        // result stream. An aggregate consumes a row even on empty input.
+        let mut skip = self.skip;
+        let mut sent = 0;
+        let mut prior = 0;
+        let mut stats = Stats { root: 0, pages_visited: 0, records_decoded: 0, second: None, extra: Vec::new(), matched: 0 };
+        for arm in std::iter::once(&self.first).chain(&self.rest) {
+            if sent == self.take { break; }
+            let callback = match &mut progress {
+                Some(p) => Some(Progress { every: p.every, callback: &mut *p.callback }),
+                None => None,
+            };
+            let next = arm.run(db, callback, prior, &mut |row| {
+                if skip > 0 { skip -= 1; return Ok(tree::Flow::More); }
+                emit(row)?;
+                sent += 1;
+                Ok(if sent == self.take { tree::Flow::Done } else { tree::Flow::More })
+            })?;
+            prior += next.visits();
+            stats.append_scans(next);
+        }
+        stats.matched = sent;
+        Ok(stats)
     }
 }
 
@@ -292,10 +356,10 @@ impl Execution<'_> {
     fn rows<F: FnMut(Row) -> Check<tree::Flow>>(&self, progress: Option<Progress<'_>>, emit: F) -> Check<Stats> {
         let plan = self.plan;
         if let Some(subquery) = &plan.membership {
-            return subquery.scan(self.db, plan, progress, emit);
+            return subquery.scan(self.db, plan, progress, self.prior, emit);
         }
         if let Some(join) = &plan.join {
-            return join.scan(self.db, plan, self.inputs, progress, emit);
+            return join.scan(self.db, plan, self.inputs, progress, self.prior, emit);
         }
         tree::scan_until(self.db, plan.root, &plan.bounds, progress, self.prior, emit)
     }

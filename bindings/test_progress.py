@@ -224,6 +224,43 @@ class Progress(unittest.TestCase):
             self.assertTrue(visit(source, joined, lambda row: None, on_progress=uneven.append, every=17))
             self.assertEqual(uneven, list(range(17, visits*2, 17)))
 
+    def test_union_progress(self):
+        with closing(sqlite3.connect(self.path)) as db:
+            db.executescript("CREATE INDEX words ON samples(s)")
+        arms = [
+            "SELECT id FROM samples WHERE id=1",
+            "SELECT b FROM samples INDEXED BY words WHERE s=?",
+            "SELECT a.id FROM samples a JOIN samples b ON a.id=b.id WHERE a.id=2",
+            "SELECT id FROM samples WHERE id IN (SELECT id FROM samples WHERE id=3)",
+            "SELECT count(*) FROM (SELECT id FROM samples WHERE id=4)",
+        ]
+        sql = " UNION ALL ".join(arms)
+        params = ["雪\0" + "1"]
+        for visit, source in [(rattlesql.visit, self.path), (rattlesql.visit_image, self.path.read_bytes())]:
+            stops, rows, events = [], [], []
+            visits = 0
+            for arm in arms:
+                trace = []
+                self.assertTrue(visit(source, arm, rows.append, params if "?" in arm else [],
+                                      on_progress=trace.append))
+                visits += len(trace)+1
+                stops.append(visits)
+            self.assertEqual(rows, [(1,), (b"\x01",), (2,), (3,), (1,)])
+            for i, stop in enumerate(stops[:-1]):
+                seen = []
+                events.clear()
+                self.assertFalse(visit(source, sql, seen.append, params,
+                                       on_progress=lambda n: events.append(n) or n < stop))
+                self.assertEqual(events, list(range(1, stop+1)))
+                self.assertEqual(seen, rows[:i+1])
+            for interval in [1, 7, 31]:
+                events.clear()
+                result = []
+                self.assertTrue(visit(source, sql, result.append, params, every=interval, on_progress=events.append))
+                self.assertEqual(events, list(range(interval, visits, interval)))
+                self.assertEqual(result, rows)
+            self.assertTrue(visit(source, sql + " LIMIT 0", self.fail, params, on_progress=self.fail))
+
     def test_progress_across_index_and_table(self):
         with closing(sqlite3.connect(self.path)) as db:
             db.executescript("""CREATE TABLE t(k INTEGER, v BLOB);
@@ -292,3 +329,10 @@ class Progress(unittest.TestCase):
         with self.assertRaisesRegex(rattlesql.OperationalError, "repeated page"):
             rattlesql.query_image(bad, COUNT)
         self.assertFalse(rattlesql.visit_image(bad, COUNT, self.fail, on_progress=lambda pages: pages < 2))
+        compound = "SELECT 7 AS answer UNION ALL " + COUNT
+        self.assertEqual(rattlesql.query_image(bad, compound + " LIMIT 1"), [(7,)])
+        self.assertFalse(rattlesql.visit_image(bad, compound, lambda row: False, on_progress=self.fail))
+        prefix = []
+        with self.assertRaisesRegex(rattlesql.OperationalError, "repeated page"):
+            rattlesql.visit_image(bad, compound, prefix.append)
+        self.assertEqual(prefix, [(7,)])
