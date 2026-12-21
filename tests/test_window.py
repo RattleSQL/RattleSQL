@@ -31,6 +31,87 @@ class WindowTests(DatabaseCase):
                     for row, ref in zip(actual, expected):
                         self.assertEqual(list(map(type, row)), list(map(type, ref)))
 
+    def test_window_predicates(self):
+        # Turso window-complex-argument. SUM adds zero for a miss and skips
+        # NULL. A FILTER would discard both and change the first frame.
+        self.create("""CREATE TABLE products(id INTEGER PRIMARY KEY,price REAL,g INTEGER);
+                       INSERT INTO products VALUES
+                       (-1,0,1),(2,NULL,1),(3,NULL,1),(4,1,2),(5,50,2),(6,50.25,2),(7,1,2);""")
+        self.compare(
+            "SELECT sum(price BETWEEN 1 AND 50) OVER () FROM products",
+            "SELECT id,sum(price BETWEEN 1 AND 50) OVER w,sum(g) FILTER (WHERE price BETWEEN 1 AND 50) OVER w "
+            "FROM products WINDOW w AS (ORDER BY id ROWS 1 PRECEDING) ORDER BY id",
+            "SELECT id,sum(p.price NOT BETWEEN -1.5 AND 4) OVER w,count(price BETWEEN 3 AND 6) OVER w,"
+            "avg(price BETWEEN 50 AND 1) OVER w,total(rowid BETWEEN -1 AND 4) OVER w "
+            "FROM products AS p WINDOW w AS (PARTITION BY g ORDER BY id ROWS BETWEEN 2 PRECEDING AND 1 FOLLOWING) "
+            "ORDER BY id",
+            "SELECT id,min(price BETWEEN 1 AND 50) OVER w,max(price NOT BETWEEN 0 AND 1) OVER w "
+            "FROM products WINDOW w AS (ORDER BY id DESC ROWS BETWEEN 1 FOLLOWING AND 2 FOLLOWING) ORDER BY id",
+            "SELECT id,sum(price BETWEEN 1 AND 50) FILTER (WHERE g=1) OVER w,"
+            "avg(price BETWEEN 1 AND 50) FILTER (WHERE id<6) OVER w "
+            "FROM products WINDOW w AS (ORDER BY id ROWS BETWEEN 2 PRECEDING AND 1 PRECEDING) ORDER BY id",
+            "SELECT id,sum(price BETWEEN 1 AND 50) OVER (ORDER BY g),"
+            "sum(price NOT BETWEEN 1 AND 50) OVER (ORDER BY g GROUPS UNBOUNDED PRECEDING) FROM products ORDER BY id",
+            "SELECT id FROM products ORDER BY sum(price BETWEEN 1 AND 50) OVER (ORDER BY id),id",
+            "SELECT DISTINCT sum(price BETWEEN 1 AND 50) OVER (PARTITION BY g) FROM products ORDER BY 1",
+            "SELECT g,sum(g BETWEEN 1 AND 1) OVER (ORDER BY g),count(*) FROM products GROUP BY g ORDER BY g",
+            "WITH q AS (SELECT id,price FROM products ORDER BY id LIMIT 5) "
+            "SELECT id,sum(price BETWEEN 0 AND 1) OVER (ORDER BY id) FROM q WHERE id>=2 ORDER BY id",
+            "SELECT sum(price BETWEEN 1 AND 50) OVER () FROM products WHERE id<-1",
+        )
+        for sql in (
+            "SELECT sum(price BETWEEN 1 AND 50) OVER () FROM products GROUP BY g",
+            "SELECT price AS cost,sum(cost BETWEEN 1 AND 50) OVER () FROM products",
+            "SELECT sum(price BETWEEN 1 AND 50) OVER () FROM products LIMIT 0 OFFSET 1 junk",
+            "SELECT sum(DISTINCT price BETWEEN 1 AND 50) OVER () FROM products",
+            "SELECT sum(price BETWEEN 1 AND 50) FROM products",
+            "SELECT sum(price BETWEEN 1 OR 50) OVER () FROM products",
+            "SELECT sum(price BETWEEN 1 AND 50, id) OVER () FROM products",
+            "SELECT sum(price BETWEEN 1 AND 50) OVER () FROM products AS p WHERE sum(id)>0",
+            "SELECT sum(bad.price BETWEEN 1 AND 50) OVER () FROM products LIMIT 0",
+        ):
+            self.cli(sql, error=True)
+
+    def test_window_predicate_truth(self):
+        self.compare(
+            "SELECT id,sum(score BETWEEN NULL AND 3) OVER w,sum(score NOT BETWEEN 3 AND NULL) OVER w,"
+            "count(score BETWEEN NULL AND NULL) OVER w FROM t WINDOW w AS (ORDER BY id ROWS CURRENT ROW) ORDER BY id",
+            "SELECT id,count(score NOT IN (1,3,NULL)) OVER w,sum(title IS NULL) OVER w,"
+            "total(title LIKE 'a%') OVER w,avg(score >= 3 AND (id<10 OR score IS NULL)) OVER w "
+            "FROM t WINDOW w AS (ORDER BY id ROWS BETWEEN 1 PRECEDING AND 1 FOLLOWING) ORDER BY id",
+            "SELECT id,count(score=3) OVER (ORDER BY id),sum(score<id) OVER (ORDER BY id DESC),"
+            "sum(rowid!=id) OVER (PARTITION BY album) FROM t ORDER BY id",
+            "SELECT id,sum(title GLOB '?') OVER w,sum(album=x'31') OVER w,count(score IS NOT NULL) OVER w "
+            "FROM t WINDOW w AS (ORDER BY id ROWS BETWEEN 1 PRECEDING AND CURRENT ROW) ORDER BY id",
+            "SELECT id,sum(score BETWEEN 0 AND 2) OVER (ORDER BY album) AS c,rank() OVER (ORDER BY id DESC) "
+            "FROM t ORDER BY c,id",
+            "SELECT id,sum(score BETWEEN 0 AND 2) OVER (ORDER BY album),rank() OVER (ORDER BY id DESC) "
+            "FROM t ORDER BY sum(score BETWEEN 0 AND 2) OVER (ORDER BY album),id",
+            "SELECT id,sum(score BETWEEN 0 AND 2) OVER (ORDER BY album),rank() OVER (ORDER BY id DESC) "
+            "FROM t ORDER BY sum(score BETWEEN 3 AND 5) OVER (ORDER BY album),id",
+        )
+        for sql in (
+            "SELECT sum(title BETWEEN 1 AND 3) OVER () FROM t",
+            "SELECT sum(alt LIKE 'x') OVER () FROM t",
+            "SELECT sum(score BETWEEN 0 AND 5) FILTER (WHERE wrong=1) OVER () FROM t LIMIT 0",
+            "SELECT sum(score BETWEEN NULL AND '5') OVER () FROM t",
+            "SELECT sum(score+1) OVER () FROM t",
+        ):
+            self.cli(sql, error=True)
+
+    def test_window_predicate_limits(self):
+        # Two source columns, rowid, seven window results and six
+        # predicate inputs occupy exactly 16 fields per sorted row.
+        self.create("""CREATE TABLE t(id INTEGER PRIMARY KEY,v INTEGER);
+                       WITH RECURSIVE s(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM s WHERE i<65536)
+                       INSERT INTO t SELECT i,i%3 FROM s;""")
+        expressions = [f"sum(v BETWEEN {i} AND 2) OVER ()" for i in range(7)]
+        def query(calls):
+            return "SELECT " + ",".join(calls) + " FROM t ORDER BY id LIMIT 1"
+
+        self.compare(query(expressions[:6] + ["count(*) OVER ()"]))
+        self.assertIn("field limit", self.cli(query(expressions), error=True))
+
     def test_filter_departure(self):
         # Turso's rows-filter regressions. At id 4, the skipped 20 leaves
         # the frame. Removing it would give 50 instead of 70.

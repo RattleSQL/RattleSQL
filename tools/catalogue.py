@@ -1088,6 +1088,25 @@ AGGREGATE_FILTERS = [
 ]
 
 FILTERS = [
+    ("sum", "SELECT TrackId, Milliseconds,\n  sum(Milliseconds >= ?) OVER w AS long_tracks\n"
+     "FROM Track WHERE AlbumId = ?\nWINDOW w AS (ORDER BY TrackId\n  ROWS 2 PRECEDING)\nORDER BY TrackId",
+     [240000, 1], (10, 4, 20)),
+    ("count", "SELECT TrackId, Milliseconds,\n  count(Milliseconds >= ?) OVER w AS known_lengths\n"
+     "FROM Track WHERE AlbumId = ?\nWINDOW w AS (ORDER BY TrackId\n  ROWS 2 PRECEDING)\nORDER BY TrackId",
+     [240000, 1], (10, 4, 20)),
+    ("four to five minutes", "SELECT TrackId,sum(Milliseconds BETWEEN ? AND ?) OVER w AS songs,"
+     "avg(Milliseconds BETWEEN ? AND ?) OVER w AS fraction FROM Track WHERE AlbumId=? "
+     "WINDOW w AS (ORDER BY TrackId ROWS ? PRECEDING) ORDER BY TrackId",
+     [240000, 300000, 240000, 300000, 1, 2], (10, 4, 20)),
+    ("credits", "SELECT TrackId,sum(Composer LIKE ?) OVER w,count(Composer LIKE ?) OVER w,"
+     "sum(Composer IS NULL) OVER w FROM Track WHERE AlbumId=? WINDOW w AS (ORDER BY TrackId "
+     "ROWS BETWEEN ? PRECEDING AND ? FOLLOWING) ORDER BY TrackId", ["%Young%", "%Young%", 1, 1, 1], (10, 4, 20)),
+    ("album subset", "SELECT AlbumId,sum(AlbumId BETWEEN ? AND ?) OVER (ORDER BY AlbumId) AS running,"
+     "count(*) AS songs FROM Track WHERE AlbumId BETWEEN ? AND ? GROUP BY AlbumId HAVING songs>=? "
+     "ORDER BY AlbumId", [3, 6, 1, 8, 10], (5, 58, 3503)),
+    ("preview", "WITH q AS (SELECT TrackId,Milliseconds FROM Track ORDER BY TrackId LIMIT ?) "
+     "SELECT TrackId,sum(Milliseconds BETWEEN ? AND ?) FILTER (WHERE TrackId>=?) OVER (ORDER BY TrackId "
+     "ROWS ? PRECEDING) FROM q ORDER BY TrackId DESC LIMIT ?", [100, 180000, 240000, 3, 3, 5], (5, 3, 100)),
     ("filter", "SELECT TrackId, Milliseconds,\n  count(*) FILTER (WHERE Milliseconds >= ?)\n  OVER w AS long_tracks\n"
      "FROM Track WHERE AlbumId = ?\nWINDOW w AS (ORDER BY TrackId\n  ROWS 2 PRECEDING)\nORDER BY TrackId",
      [240000, 1], (10, 4, 20)),
@@ -1478,7 +1497,7 @@ def run(app, env):
                 replay_file = {"neighbors": "neighbors", "around": "around", "tie frames": "ties"}.get(name)
                 if name in ("album maxima", "ranked maxima"):
                     winners[name] = answer
-                if group == "window filters" and name in ("filter", "where"):
+                if group == "window filters" and name in ("filter", "where", "sum", "count"):
                     filter_results[name] = {"sql": sql, "params": params, **answer, "work": cost}
                 if sql in (ALBUM_COUNTS, ALBUM_FILTER, ALBUM_WHERE) or (
                         group == "remainders" and name in ("whole minutes", "exact time")):
@@ -1498,7 +1517,7 @@ def run(app, env):
         filters = json.loads((ROOT / "site/filter.json").read_text())
         picks = filters.pop("picks")
         if filter_results != filters:
-            raise ValueError("review the two frames in site/filter.json")
+            raise ValueError("review the four frames in site/filter.json")
         if album_results != json.loads((ROOT / "site/albums.json").read_text()):
             raise ValueError("review the album counts and previous albums in site/albums.json")
         if sqlite3.sqlite_version_info >= (3, 44):

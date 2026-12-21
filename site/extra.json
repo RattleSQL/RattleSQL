@@ -111,6 +111,7 @@
         "window-single-row-partition": 711,
         "window-column-in-order-by": 721,
         "window-function-in-order-by": 743,
+        "window-complex-argument": 764,
         "window-row-number-order-by": 783,
         "window-row-number-no-order-by": 797,
         "window-row-number-with-peers": 811

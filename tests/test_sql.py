@@ -480,12 +480,15 @@ class QueryTests(DatabaseCase):
                          "NOT (s='off' OR s LIKE 'o_')", "NOT s GLOB 'o??'", "NOT s NOT LIKE 'of%'",
                          "NOT (a IN (1,NULL))", "NOT (a NOT IN (0,NULL))", "NOT a IN ()", "NOT a NOT IN ()",
                          "NOT id BETWEEN 1 AND 5", "id NOT BETWEEN 1 AND 5", "NOT id NOT BETWEEN 1 AND 5",
+                         "a NOT BETWEEN NULL AND 0", "a NOT BETWEEN 1 AND NULL", "NOT (id BETWEEN NULL AND 3)",
+                         "a NOT BETWEEN NULL AND 1", "a BETWEEN NULL AND 0 OR b=1", "NOT (a BETWEEN NULL AND NULL)",
+                         "id NOT BETWEEN 4 AND NULL", "NOT (a NOT BETWEEN NULL AND 0)",
                          "a NOT BETWEEN 2 AND 1", "NOT (a BETWEEN 2 AND 1)", "NOT a IS NULL",
                          "NOT ((a=1 OR b=0) AND NOT (s GLOB 'o*' OR b IS NULL))"):
                 self.compare(f"SELECT id,a,b FROM t WHERE {test} ORDER BY id", f"SELECT count(*) FROM t WHERE {test}")
             self.compare("SELECT id FROM (SELECT * FROM t ORDER BY id) WHERE id NOT BETWEEN 2 AND 6")
-        for sql in ("NOT", "NOT ()", "NOT a", "NOT (a=1 OR)", "NOT a=1 AND NOT", "a NOT BETWEEN NULL AND 1",
-                    "a NOT BETWEEN 1 AND NULL", "NOT "*18 + "id=1"):
+        for sql in ("NOT", "NOT ()", "NOT a", "NOT (a=1 OR)", "NOT a=1 AND NOT", "a NOT BETWEEN NULL AND '1'",
+                    "a NOT BETWEEN 1 AND", "NOT "*18 + "id=1"):
             self.cli("SELECT id FROM t WHERE " + sql, error=True)
         self.compare("SELECT count(*) FROM t WHERE " + " AND ".join(["NOT id=1"]*64))
         self.cli("SELECT count(*) FROM t WHERE " + " OR ".join(["NOT id=1"]*65), error=True)

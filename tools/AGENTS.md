@@ -37,6 +37,8 @@
   Keep the interleaved cases on unindexed tables. They intentionally compare exact SQLite tie
   order when output positions and hidden sort keys interact. Preserve the seeds and row order.
   Recheck ties.json, neighbors.json, around.json, albums.json, elements.json and filter.json in `make catalogue`.
+  In filter.json check SUM and COUNT against the same frame. Track 11 contributes zero to SUM and one
+  to COUNT. Only FILTER crosses it out, and only WHERE brings in track 1 at track 12.
   For totals.json, compare all three queries on each album. Use SQL for contributions and running sums.
   Match track IDs and titles across both lists. The final window sum must equal the ordinary nonempty sum.
   The empty album has NULL for SUM and AVG but 0.0 for TOTAL. Test all four selections in webcheck.py.

@@ -62,6 +62,11 @@ The upstream revision is [e716c4d73a63](https://github.com/tursodatabase/turso/t
   lifts aggregate arguments into that input. [RattleSQL](../../src/sql.rt) assigns slots to
   those values and reuses the group buffer. The two grouped navigation cases in the
   [comparison](../../docs/dialect.md#window-navigation) exercise LAG, FIRST_VALUE and LAST_VALUE.
+* [Window arguments](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/translate/window.rs#L555-L589)
+  move into the source query separately from FILTER. In RattleSQL each predicate
+  gets a private cell per input row. A moving frame reads that same 1, 0 or NULL
+  on entry and departure. The [BETWEEN example](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/window/default.sqltest#L764)
+  runs in `make dialect-extra`.
 * [emit_lag_lead_lookup](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/translate/window.rs#L3763)
   guides [offset lookup](../../src/sort.rt). The Rattle reader uses sorted row positions in place
   of Turso's VM registers and ephemeral cursor. It bounds offsets before signed arithmetic.

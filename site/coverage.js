@@ -259,8 +259,9 @@ function showFilter(runs) {
   const code = document.getElementById('filter-sql');
   const note = document.getElementById('filter-note');
   function display() {
-    const where = document.getElementById('use-where').checked;
-    const {sql, params, rows} = where ? runs.where : runs.filter;
+    const mode = document.querySelector('#filter input:checked').value;
+    const {sql, params, rows} = runs[mode];
+    document.getElementById('filter-result').textContent = mode === 'count' ? 'Known' : 'Long';
     const current = rows.findIndex(([id]) => id === 12);
     const frame = rows.slice(current - 2, current + 1);
     const [a, b, c] = frame.map(([id]) => id);
@@ -274,13 +275,16 @@ function showFilter(runs) {
       append(row, 'td', String(count));
       if (frame.includes(track)) {
         row.className = id === 12 ? 'next' : 'inside';
-        if (ms < runs.filter.params[0]) row.classList.add('skipped');
+        if (mode === 'filter' && ms < params[0]) row.classList.add('skipped');
       }
     }
-    note.textContent = `Tracks ${a}, ${b} and ${c} give a count of ${rows[current][2]}. ` + (where
-      ? 'WHERE removes the shorter songs first. Track 1 moves into the frame.'
-      : 'Track 11 takes a spot, but at 3:19 it falls short of the cutoff.');
-    showClause(code, sql, params, where ? 'AND' : 'FILTER');
+    note.textContent = `Tracks ${a}, ${b} and ${c} give a count of ${rows[current][2]}. ` + {
+      filter: 'Track 11 takes a spot, but at 3:19 it falls short of the cutoff.',
+      where: 'WHERE removes the shorter songs first. Track 1 moves into the frame.',
+      sum: 'SUM adds 1 + 0 + 1. Track 11 contributes zero.',
+      count: 'COUNT includes the zero for track 11. All three lengths are known.',
+    }[mode];
+    showClause(code, sql, params, {filter: 'FILTER', where: 'AND', sum: 'sum(', count: 'count('}[mode]);
   }
   document.querySelector('#filter fieldset').addEventListener('change', display);
   display();

@@ -1336,6 +1336,35 @@ def parameter_cases(path):
              "FROM sample WHERE id>=? ORDER BY id LIMIT ?", [0, 4]),
         ])
         cases.extend([
+            ("SELECT id,sum(amount BETWEEN ? AND ?) OVER w,count(amount BETWEEN ? AND ?) OVER w "
+             "FROM prices WHERE id<? WINDOW w AS (ORDER BY id ROWS ? PRECEDING) ORDER BY id", [2, 3, 2, 3, 7, 2]),
+            ("SELECT id,min(amount NOT BETWEEN ? AND ?) OVER w,max(amount>=?) OVER w FROM prices WHERE id<? "
+             "WINDOW w AS (PARTITION BY k ORDER BY id ROWS BETWEEN ? PRECEDING AND ? FOLLOWING) ORDER BY id",
+             [2, 3, 2, 7, 2, 1]),
+            ("SELECT id,total(amount BETWEEN ? AND ?) OVER w,avg(amount BETWEEN ? AND ?) OVER w FROM prices "
+             "WHERE id<? WINDOW w AS (ORDER BY id ROWS CURRENT ROW) ORDER BY id", [None, 2, 3, None, 7]),
+            ("SELECT id,sum(k>?) FILTER (WHERE id>=?) OVER (ORDER BY id ROWS ? PRECEDING) AS hits "
+             "FROM prices WHERE id<? ORDER BY hits,id LIMIT ? OFFSET ?", [1, 2, 3, 7, 4, 1]),
+            ("SELECT id,count(k NOT IN (?,?,?)) OVER (),sum(k=? OR (id>? AND k<?)) OVER (ORDER BY k) "
+             "FROM prices ORDER BY id", [3, None, 4, 1, 3, 4]),
+            ("SELECT id,sum(k<id) OVER w,lag(id,?) OVER w FROM prices WINDOW w AS (ORDER BY id) ORDER BY id", [2]),
+            ("SELECT id,sum(label LIKE ?) OVER w,sum(label GLOB ?) OVER w,count(label=?) OVER w "
+             "FROM names WINDOW w AS (ORDER BY id ROWS ? PRECEDING) ORDER BY id", ["%雪%", "?", None, 1]),
+            ("SELECT sum(label IS NULL) OVER (),count(label IS NOT NULL) OVER () FROM names LIMIT ?", [1]),
+            ("SELECT id,sum(b=?) OVER (ORDER BY id) FROM sample ORDER BY id", [b"7"]),
+            ("SELECT k,sum(k BETWEEN ? AND ?) OVER w,count(*) AS n FROM prices WHERE id>? GROUP BY k "
+             "HAVING n>=? WINDOW w AS (ORDER BY k ROWS ? PRECEDING) ORDER BY k", [1, 2, 0, 2, 1]),
+            ("WITH q AS (SELECT id,label FROM names ORDER BY id LIMIT ?) "
+             "SELECT id,sum(label LIKE ?) OVER w FROM q WHERE id>? WINDOW w AS (ORDER BY id) ORDER BY id",
+             [8, "%", 1]),
+            ("SELECT id FROM names ORDER BY sum(id BETWEEN ? AND ?) OVER (ORDER BY id) DESC,id LIMIT ?", [2, 4, 5]),
+            ("SELECT id FROM names WHERE id NOT BETWEEN ? AND ? ORDER BY id", [None, 3]),
+            ("SELECT id FROM names WHERE rowid NOT BETWEEN ? AND ? ORDER BY id", [5, None]),
+            ("SELECT id FROM sample WHERE n NOT BETWEEN ? AND ? ORDER BY id", [None, 4]),
+            ("SELECT id FROM names WHERE id BETWEEN ? AND ? OR id=? ORDER BY id", [None, None, 3]),
+            ("SELECT count(*) FILTER (WHERE id NOT BETWEEN ? AND ?) FROM names", [4, None]),
+            ("SELECT id,count(*) FILTER (WHERE id NOT BETWEEN ? AND ?) OVER (ORDER BY id) FROM names ORDER BY id",
+             [None, 3]),
             ("SELECT k,count(*) OVER (),sum(id)-count(*) FILTER (WHERE id>=?) AS diff,lag(count(*)) OVER w "
              "FROM prices GROUP BY k WINDOW w AS (ORDER BY k) ORDER BY diff,k", [3]),
             ("SELECT count(*) FILTER (WHERE id>=?) - count(*) FILTER (WHERE id>?) AS hits "
@@ -1538,6 +1567,7 @@ def parameter_cases(path):
 # The storage class is only known while scanning. These statements
 # expose column names first and fail before delivering a single result row.
 DATA_ERRORS = [
+    ("SELECT sum(s LIKE ?) OVER () AS bad FROM sample", ["%"], "bad"),
     ("SELECT count(*)-count(*) FILTER (WHERE s LIKE ?) AS bad FROM sample", ["%雪%"], "bad"),
     ("SELECT count(*)-sum(v) FILTER (WHERE i BETWEEN ? AND ?) AS bad FROM totals", [2, 3], "bad"),
     ("SELECT count(*)+sum(v) FILTER (WHERE i BETWEEN ? AND ?) AS bad FROM (SELECT i,v FROM totals)",
@@ -1596,6 +1626,14 @@ DATA_ERRORS = [
 
 
 REJECTED = [
+    ("SELECT sum(missing BETWEEN ? AND ?) OVER () FROM names LIMIT 0", [1, 4]),
+    ("SELECT sum(id BETWEEN ? AND ?) OVER () FROM names", ["1", 2]),
+    ("SELECT sum(id BETWEEN ? AND ?) OVER () FROM names", [None, b"2"]),
+    ("SELECT sum(id BETWEEN ? AND ?) OVER () FROM names", [1]),
+    ("SELECT sum(label LIKE ?) OVER () FROM names", [b"a%"]),
+    ("SELECT sum(insensitive=?) OVER () FROM sample", ["a"]),
+    ("SELECT sum(amount>=?) OVER () FROM prices GROUP BY k", [2]),
+    ("SELECT sum(id>?) FILTER (WHERE missing=?) OVER () FROM prices LIMIT 0", [0, 1]),
     ("SELECT count(*)-count(*) FILTER (WHERE k>?),count(*) OVER () FROM keyed", [2]),
     ("SELECT count(*)-count(*) FILTER (WHERE missing>=?) FROM names LIMIT 0", [0]),
     ("SELECT count(*)+sum(id) FILTER (WHERE count(*)>=?) FROM names", [0]),

@@ -58,8 +58,8 @@ Python and Node. Page counts exclude the schema.
 ## Second sample
 
 The [second sample](https://rattlesql.dev/coverage.html#extra) asks about expressions,
-window functions and JSON. On SQLite 3.46.1 and 3.53.1, the checked CLI matched 420 of
-568 reads in order and refused 148 before returning a row. Of the 568, 470 test JSON.
+window functions and JSON. On SQLite 3.46.1 and 3.53.1, the checked CLI matched 421 of
+568 reads in order and refused 147 before returning a row. Of the 568, 470 test JSON.
 These cases exercise different features from the first sample. Keep the two scores separate.
 
 | Turso suite | Matched | Reads |
@@ -68,8 +68,13 @@ These cases exercise different features from the first sample. Keep the two scor
 | GLOB | 9 | 9 |
 | Arithmetic and math | 42 | 43 |
 | NULL | 6 | 6 |
-| Window functions | 30 | 37 |
+| Window functions | 31 | 37 |
 | JSON | 330 | 470 |
+
+The [window argument](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/window/default.sqltest#L764)
+test sums `price BETWEEN 1 AND 50`. On our snapshot four of eleven products
+qualify, so SQLite and RattleSQL return 4 on every row. The upstream example
+uses different data and lists 7. We compare both readers on the same file.
 
 All 31 reads in the [json_tree block](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/json/default.sqltest#L3359-L3688)
 match. They check subtree paths, ordering, parent links and node IDs.
@@ -283,10 +288,14 @@ FILTER keeps tracks 10, 11 and 12 in the frame. Only 10 and 12 run at least four
 minutes. WHERE removes the shorter songs first, so the frame reaches back
 to track 1. All three songs now count.
 
-`make catalogue` checks [both queries](../site/filter.json) and four more examples
-through the checked CLI, Python and Node against SQLite 3.53.1. The two queries
-each visit two album index pages and two Track pages. Both decode ten index entries
-and ten table records. The first returns ten rows, the second four.
+Pass the comparison to SUM or COUNT and track 11 stays in the frame.
+SUM adds 1 + 0 + 1. COUNT includes the zero and returns 3. A missing
+duration would give NULL, which both aggregates skip.
+
+`make catalogue` checks [all four queries](../site/filter.json) and eight more
+through the checked CLI, Python and Node against SQLite 3.53.1. Each of the
+four visits two album index pages and two Track pages, decoding ten index
+entries and ten table records. WHERE returns four rows. The others return ten.
 
 The original **long songs** request uses the same WHERE clause and sorts by
 duration. The automatic plan and `INDEXED BY IFK_TrackAlbumId` each visit four
@@ -396,12 +405,14 @@ Sort tracks by total album duration without returning that total, or use
 to show one total per album. Both read 3,503 tracks on 58 pages. Album 229
 leads with 70,665,582 ms. Its first track is “A Tale of Two Cities”.
 
-`make windows` generates [18,478 queries](../tools/windows.py) on a separate snapshot.
+`make windows` generates [19,198 queries](../tools/windows.py) on a separate snapshot.
 The fixture mixes INTEGER 1, REAL 1.0, TEXT '1' and a single byte 0x31. The first two
 share a partition, the other two each have their own. In 4,608 cases the same sort keys
 reappear with different frames. These check SQLite's exact traversal on two unindexed
 tables. SQL allows ties to come out differently on another plan.
-Another 288 test a single summary row across two frames, including empty inputs and HAVING.
+Another 720 pass predicates to six window aggregates, including NULL endpoints,
+moving frames and filters. A false argument stays in the frame as zero.
+A separate 288 test a single summary row across two frames, including empty inputs and HAVING.
 A further 1,152 queries run windows over groups. With MIN or MAX, even the type of a
 group key can depend on the row that supplies the result. A [regression test](../tests/test_group.py)
 groups INTEGER 1 with REAL 1.0 and checks the type returned for the winning row.

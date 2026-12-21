@@ -39,6 +39,7 @@ impl Number {
 pub enum Test {
     Span(Number, Number),
     Outside(Number, Number),
+    NullBound { known: Number, lower: bool, negated: bool },
     Unknown, // comparison with a NULL argument
     TruthyText, // a text function used as a predicate
     Above(Number, bool), // endpoint, inclusive
@@ -69,7 +70,8 @@ impl Test {
     }
 
     pub fn seekable(&self) -> bool {
-        !matches!(self, Test::Different(_) | Test::Outside(_, _) | Test::Unknown | Test::TruthyText | Test::Pattern { .. }
+        !matches!(self, Test::Different(_) | Test::Outside(_, _) | Test::NullBound { .. }
+            | Test::Unknown | Test::TruthyText | Test::Pattern { .. }
             | Test::List(_, _) | Test::Set(_, _, _) | Test::Exists(_, _))
     }
 
@@ -127,6 +129,9 @@ impl Test {
     }
 
     pub fn accepts(&self, value: &Value) -> crate::Check<bool> {
+        if let Test::NullBound { known, lower, negated } = self {
+            return Ok(null_bound(value, *known, *lower, *negated) == Some(true));
+        }
         if matches!(self, Test::TruthyText) {
             return match value {
                 Value::Null => Ok(false),
@@ -172,6 +177,9 @@ impl Test {
     pub fn truth(&self, value: &Value) -> crate::Check<Option<bool>> {
         if let Test::List(items, negated) = self { return Ok(list_truth(value, items, *negated)); }
         if matches!(self, Test::Unknown) { return Ok(None); }
+        if let Test::NullBound { known, lower, negated } = self {
+            return Ok(null_bound(value, *known, *lower, *negated));
+        }
         if matches!(value, Value::Null) && !matches!(self, Test::Missing | Test::Present) {
             return Ok(None);
         }
@@ -214,6 +222,14 @@ impl Test {
             _ => 1,
         }
     }
+}
+
+// BETWEEN is a conjunction. With one NULL endpoint, only a definite
+// miss on the other comparison can decide it (before optional NOT).
+fn null_bound(value: &Value, known: Number, lower: bool, negated: bool) -> Option<bool> {
+    if matches!(value, Value::Null) { return None; }
+    let side = known.side(value);
+    if (lower && side < 0) || (!lower && side > 0) { Some(negated) } else { None }
 }
 
 fn list_truth(value: &Value, items: &[Value], negate: bool) -> Option<bool> {
@@ -359,6 +375,12 @@ pub fn qualifies(program: &[Step], row: &crate::record::Row) -> crate::Check<boo
 }
 
 pub fn evaluate(program: &[Step], row: &crate::record::Row, right: &[Value]) -> crate::Check<bool> {
+    Ok(truth(program, row, right)? == Some(true))
+}
+
+// A predicate used as a value contributes 0 for false and NULL for
+// unknown. Only WHERE, ON and FILTER may discard that distinction.
+pub fn truth(program: &[Step], row: &crate::record::Row, right: &[Value]) -> crate::Check<Option<bool>> {
     let mut stack = [None; MAX_TERMS];
     let mut depth = 0;
     let mut pc = 0;
@@ -422,7 +444,7 @@ pub fn evaluate(program: &[Step], row: &crate::record::Row, right: &[Value]) -> 
         } else { return Err("unexpected membership in Boolean expression"); }
     }
     if depth != 1 { return Err("invalid condition"); }
-    Ok(stack[0] == Some(true))
+    Ok(stack[0])
 }
 
 // Borrow a stored pattern. Only CONCAT builds a string, with the byte

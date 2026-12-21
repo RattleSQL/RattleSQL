@@ -224,5 +224,143 @@
         "decoded": 3503
       }
     }
+  },
+  "sum": {
+    "sql": "SELECT TrackId, Milliseconds,\n  sum(Milliseconds >= ?) OVER w AS long_tracks\nFROM Track WHERE AlbumId = ?\nWINDOW w AS (ORDER BY TrackId\n  ROWS 2 PRECEDING)\nORDER BY TrackId",
+    "params": [
+      240000,
+      1
+    ],
+    "columns": [
+      "TrackId",
+      "Milliseconds",
+      "long_tracks"
+    ],
+    "rows": [
+      [
+        1,
+        343719,
+        1
+      ],
+      [
+        6,
+        205662,
+        1
+      ],
+      [
+        7,
+        233926,
+        1
+      ],
+      [
+        8,
+        210834,
+        0
+      ],
+      [
+        9,
+        203102,
+        0
+      ],
+      [
+        10,
+        263497,
+        1
+      ],
+      [
+        11,
+        199836,
+        1
+      ],
+      [
+        12,
+        263288,
+        2
+      ],
+      [
+        13,
+        205688,
+        1
+      ],
+      [
+        14,
+        270863,
+        2
+      ]
+    ],
+    "work": {
+      "rows": 10,
+      "pages": 4,
+      "decoded": 20
+    }
+  },
+  "count": {
+    "sql": "SELECT TrackId, Milliseconds,\n  count(Milliseconds >= ?) OVER w AS known_lengths\nFROM Track WHERE AlbumId = ?\nWINDOW w AS (ORDER BY TrackId\n  ROWS 2 PRECEDING)\nORDER BY TrackId",
+    "params": [
+      240000,
+      1
+    ],
+    "columns": [
+      "TrackId",
+      "Milliseconds",
+      "known_lengths"
+    ],
+    "rows": [
+      [
+        1,
+        343719,
+        1
+      ],
+      [
+        6,
+        205662,
+        2
+      ],
+      [
+        7,
+        233926,
+        3
+      ],
+      [
+        8,
+        210834,
+        3
+      ],
+      [
+        9,
+        203102,
+        3
+      ],
+      [
+        10,
+        263497,
+        3
+      ],
+      [
+        11,
+        199836,
+        3
+      ],
+      [
+        12,
+        263288,
+        3
+      ],
+      [
+        13,
+        205688,
+        3
+      ],
+      [
+        14,
+        270863,
+        3
+      ]
+    ],
+    "work": {
+      "rows": 10,
+      "pages": 4,
+      "decoded": 20
+    }
   }
 }

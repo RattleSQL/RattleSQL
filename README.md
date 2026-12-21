@@ -12,7 +12,7 @@ from the CLI or the experimental SDK.
 The CLI, Python and Node.js matched SQLite on all 36 [queries](https://rattlesql.dev/coverage.html)
 across a music catalogue, an issue tracker and an airport directory.
 On `main`, the CLI also matches all 358 reads in our first [Turso sample](https://rattlesql.dev/coverage.html#turso).
-The [second sample](docs/dialect.md#second-sample) includes more JSON and window functions. So far, 420 of 568 match.
+The [second sample](docs/dialect.md#second-sample) includes more JSON and window functions. So far, 421 of 568 match.
 
 ## Try it
 
@@ -98,8 +98,8 @@ and their artists. Three songs on one AC/DC album take five records.
 Pick three different artists and the reader decodes nine.
 
 How many of the last three songs run at least four minutes? [Try](https://rattlesql.dev/coverage.html#filter)
-moving the cutoff from `FILTER` to `WHERE`. At track 12 the answer changes from two to three.
-Both queries read [four data pages](docs/dialect.md#counting-long-songs).
+four queries at track 12. `SUM` adds 1 + 0 + 1. `COUNT` includes the zero and gives three.
+All four read [the same four pages](docs/dialect.md#counting-long-songs).
 [Try](https://rattlesql.dev/coverage.html#albums) the same cutoff by album. Why does the previous album lose a song?
 
 On `main`, Chinook’s first album misses a 40-minute cutoff by **415 milliseconds**.

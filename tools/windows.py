@@ -284,6 +284,7 @@ def queries():
 
     yield from scalar_windows()
     yield from modified_aggregates()
+    yield from predicate_arguments()
 
 
 def scalar_windows():
@@ -315,6 +316,27 @@ def modified_aggregates():
         yield (f"SELECT c,rank() OVER (ORDER BY {raw} DESC,c),{raw} FILTER (WHERE {guard}){edit} AS m,"
                f"lag({raw}) OVER w,sum({raw}) OVER w FROM {table} GROUP BY c {having} "
                f"WINDOW w AS (ORDER BY c {direction}) ORDER BY m,c")
+
+
+def predicate_arguments():
+    # A false predicate contributes zero to SUM and one to COUNT. A NULL
+    # contributes to neither. Exercise both edges of the frame independently.
+    for source, test, partition, frame, guard in product(
+        ["t", "(SELECT id,a,b,c FROM t ORDER BY id LIMIT 80) q"],
+        ["b BETWEEN -2 AND 5", "b NOT BETWEEN 0 AND 5.5", "b BETWEEN 5 AND -1",
+         "b NOT BETWEEN NULL AND 0", "b BETWEEN -2 AND NULL", "b IS NULL",
+         "a IN (0,1,NULL)", "c LIKE 'a%'", "b>=id", "b>0 OR (id<0 AND c IS NOT NULL)"],
+        ["", "PARTITION BY c", "PARTITION BY a"],
+        ["", "ORDER BY b", "ORDER BY b DESC GROUPS UNBOUNDED PRECEDING",
+         "ORDER BY id ROWS BETWEEN 3 PRECEDING AND 1 PRECEDING",
+         "ORDER BY id DESC ROWS BETWEEN 2 PRECEDING AND 2 FOLLOWING",
+         "ORDER BY id ROWS BETWEEN 1 FOLLOWING AND 3 FOLLOWING"],
+        ["", " FILTER (WHERE id<>0 AND b<5)"],
+    ):
+        yield (f"SELECT id,sum({test}){guard} OVER w,count({test}){guard} OVER w,"
+               f"avg({test}){guard} OVER w,total({test}){guard} OVER w,"
+               f"min({test}) OVER w,max({test}) OVER w FROM {source} "
+               f"WINDOW w AS ({partition} {frame}) ORDER BY id")
 
 
 def filtered():

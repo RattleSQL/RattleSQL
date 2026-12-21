@@ -546,6 +546,16 @@ fn numeric_bound(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize, bool
     Ok(Number::Int(integer(t, params, next)?))
 }
 
+fn range_bound(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize, booleans: bool)
+    -> Prepared<Option<Number>> {
+    if t.eat("null") { return Ok(None); }
+    if matches!(params.get(*next), Some(Cell::Null)) && t.eat("?") {
+        *next += 1;
+        return Ok(None);
+    }
+    Ok(Some(numeric_bound(t, params, next, booleans)?))
+}
+
 fn bound_test(op: &str, n: Number) -> Check<Test> {
     Ok(match op {
         ">" | ">=" => Test::Above(n, op == ">="),
@@ -1006,10 +1016,15 @@ pub fn condition(t: &mut Tokens<'_>, domain: &Domain, params: &[Cell<'_>], next:
     }
     if t.eat("between") {
         if !numeric { return Err(PrepareError::Sql("expected a rowid, numeric or untyped column")); }
-        let lo = numeric_bound(t, params, next, booleans)?;
+        let lo = range_bound(t, params, next, booleans)?;
         t.expect("and")?;
-        let hi = numeric_bound(t, params, next, booleans)?;
-        return Ok(if negated { Test::Outside(lo, hi) } else { Test::Span(lo, hi) });
+        let hi = range_bound(t, params, next, booleans)?;
+        return Ok(match (lo, hi) {
+            (Some(lo), Some(hi)) => if negated { Test::Outside(lo, hi) } else { Test::Span(lo, hi) },
+            (Some(n), None) => Test::NullBound { known: n, lower: true, negated },
+            (None, Some(n)) => Test::NullBound { known: n, lower: false, negated },
+            (None, None) => Test::Unknown,
+        });
     }
     if negated { return Err(PrepareError::Sql("expected BETWEEN, IN, LIKE, GLOB or NULL after NOT")); }
     let op = t.next()?;
@@ -1303,12 +1318,18 @@ impl FilterSource {
     fn parse(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) -> Prepared<Option<Self>> {
         let mut probe = Tokens { rest: t.rest };
         if !probe.eat("filter") || !probe.rest.trim_start().starts_with('(') { return Ok(None); }
-        let (sql, count) = probe.body()?;
+        let (body, count) = probe.body()?;
+        let mut clause = Tokens { rest: body };
+        clause.expect("where")?;
+        t.rest = probe.rest;
+        Ok(Some(Self::reserve(clause.rest, count, params, next)?))
+    }
+
+    fn reserve(sql: &str, count: usize, params: &[Cell<'_>], next: &mut usize) -> Prepared<Self> {
         let first = *next;
         *next += count;
         if *next > params.len() { return Err(PrepareError::Bind("missing parameter")); }
-        t.rest = probe.rest;
-        Ok(Some(Self { sql: sql.to_string(), first, end: *next }))
+        Ok(Self { sql: sql.to_string(), first, end: *next })
     }
 
     fn bind(&self, table: &Table, visible: &Scope, params: &[Cell<'_>]) -> Prepared<Vec<Step>> {
@@ -1317,12 +1338,11 @@ impl FilterSource {
                             sources: visible.sources.clone(), merged: visible.merged.clone(),
                             booleans: true, labels: Vec::new() };
         let mut t = Tokens { rest: &self.sql };
-        t.expect("where")?;
         let mut next = self.first;
         let mut program = Vec::new();
         conditions(&mut t, table, &scope, params, &mut next, &mut program, 0)?;
         if !t.rest.trim().is_empty() || next != self.end {
-            return Err(PrepareError::Sql("unexpected input in FILTER"));
+            return Err(PrepareError::Sql("unexpected input in aggregate predicate"));
         }
         // FILTER skips plan_filter's search for index constraints. Plain
         // comparisons still need the physical order of a WITHOUT ROWID row.
@@ -1362,7 +1382,7 @@ fn remap_filter<F: FnMut(Option<usize>) -> Check<usize>>(program: &mut [Step], m
 
 enum WindowCall {
     Ranking(WindowFunction),
-    Aggregate(Option<FilterSource>),
+    Aggregate { argument: Option<FilterSource>, filter: Option<FilterSource> },
     Neighbor(bool, WindowArg<Reference>, WindowArg<Reference>),
     FrameValue(Pick<Reference>),
 }
@@ -1613,8 +1633,10 @@ impl WindowInputs<'_> {
 
     fn function(&mut self, call: WindowCall, input: Kind, kind: Kind, field: Reference,
                 params: &[Cell<'_>]) -> Prepared<WindowFunction> {
-        let slot = if matches!(call, WindowCall::Ranking(_)) || matches!(kind, Kind::All) {
-            // Ranking and COUNT(*) never read the argument slot.
+        let slot = if matches!(call, WindowCall::Ranking(_) | WindowCall::Aggregate { argument: Some(_), .. })
+            || matches!(kind, Kind::All) {
+            // Predicate slots are assigned after hidden group inputs. Ranking
+            // and COUNT(*) never read the argument slot.
             if self.groups.is_some() { 0 } else { self.table.cols.len() }
         } else { self.slot(&field, &input, false)? };
         Ok(match call {
@@ -1630,17 +1652,21 @@ impl WindowInputs<'_> {
                 };
                 WindowFunction::FrameValue { slot, pick }
             }
-            WindowCall::Aggregate(source) => {
-                if !matches!(kind, Kind::All) && matches!(input, Kind::Key) {
+            WindowCall::Aggregate { argument, filter } => {
+                if argument.is_none() && !matches!(kind, Kind::All) && matches!(input, Kind::Key) {
                     let raw = match &self.groups { Some(groups) => groups.slots[slot], None => slot };
                     if raw < self.table.cols.len() { aggregate_column(&kind, &self.table.cols[raw])?; }
                 }
                 let mut parameter = None;
-                let filter = if let Some(source) = source {
+                let argument = if let Some(source) = argument {
                     if source.first != source.end { parameter = Some(source.first); }
                     self.predicate(&source, params)?
                 } else { Vec::new() };
-                WindowFunction::Aggregate { kind, slot, filter, parameter }
+                let filter = if let Some(source) = filter {
+                    if source.first != source.end { parameter = Some(source.first); }
+                    self.predicate(&source, params)?
+                } else { Vec::new() };
+                WindowFunction::Aggregate { kind, slot, argument, filter, parameter }
             }
         })
     }
@@ -1794,7 +1820,19 @@ fn bind_windows(definitions: &[(String, WindowKeys)], inputs: &mut WindowInputs<
         }
         passes.push(pass);
     }
-    Ok(Some(Window { functions, passes }))
+    // Compare repeated ORDER BY expressions before assigning private slots.
+    // All visible results and hidden group keys keep their existing positions.
+    let start = base + functions.len();
+    let mut arguments = 0;
+    for (function, _) in &mut functions {
+        if let WindowFunction::Aggregate { slot, argument, .. } = function {
+            if !argument.is_empty() {
+                *slot = start + arguments;
+                arguments += 1;
+            }
+        }
+    }
+    Ok(Some(Window { functions, passes, arguments }))
 }
 
 // Aggregate operands in a window refer to the completed group, never
@@ -1808,10 +1846,23 @@ fn window_term(t: &mut Tokens<'_>) -> Check<WindowTerm> {
     Ok(WindowTerm { kind: item.kind, field: item.field })
 }
 
+// Probe a source column followed by a comparison. A bare column, COUNT(*)
+// and nested aggregates keep the existing operand parser. Do not treat an
+// arbitrary scalar expression as a truth value.
+fn predicate_argument(t: &Tokens<'_>) -> bool {
+    let mut probe = Tokens { rest: t.rest };
+    if reference(&mut probe, false).is_err() { return false; }
+    probe.eat("not");
+    let Ok(op) = probe.next() else { return false; };
+    ComparisonOp::parse(op).is_some() || ["between", "in", "like", "glob", "is", "isnull", "notnull"]
+        .iter().any(|name| name.eq_ignore_ascii_case(op))
+}
+
 pub fn window_item(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) -> Prepared<Option<Item>> {
     let start = t.rest.trim_start();
     let mut probe = Tokens { rest: start };
     let Ok(name) = probe.next() else { return Ok(None); };
+    let body = probe.rest;
     if !probe.eat("(") { return Ok(None); }
     let ranking = if name.eq_ignore_ascii_case("row_number") { Some(WindowFunction::RowNumber) }
         else if name.eq_ignore_ascii_case("rank") { Some(WindowFunction::Rank) }
@@ -1869,31 +1920,35 @@ pub fn window_item(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) ->
         call = WindowCall::Neighbor(name.eq_ignore_ascii_case("lead"), offset, fallback);
         (Kind::Key, field)
     } else {
-        if !["count", "min", "max", "sum", "avg", "total"].iter().any(|s| name.eq_ignore_ascii_case(s)) {
-            return Ok(None);
-        }
+        let outer = if name.eq_ignore_ascii_case("count") { Kind::Count(false) }
+            else if name.eq_ignore_ascii_case("sum") { Kind::Sum(false) }
+            else if name.eq_ignore_ascii_case("avg") { Kind::Avg(false) }
+            else if name.eq_ignore_ascii_case("total") { Kind::Total(false) }
+            else if name.eq_ignore_ascii_case("min") { Kind::Min }
+            else if name.eq_ignore_ascii_case("max") { Kind::Max }
+            else { return Ok(None); };
         // MIN and MAX ordinarily discard DISTINCT. Windows must reject it.
         distinct = probe.eat("distinct");
         let mut look = Tokens { rest: probe.rest };
         look.next()?;
-        let operand = if look.eat("(") {
+        let mut argument = None;
+        let operand = if !distinct && predicate_argument(&probe) {
+            probe.rest = body;
+            let (sql, count) = probe.body()?;
+            argument = Some(FilterSource::reserve(sql, count, params, &mut used)?);
+            (outer, Reference { owner: None, column: None })
+        } else if look.eat("(") {
             let term = window_term(&mut probe)?;
             if matches!(term.kind, Kind::Key) { return Err(PrepareError::Sql("expected grouped aggregate")); }
             input = term.kind;
             probe.expect(")")?;
-            let kind = if name.eq_ignore_ascii_case("count") { Kind::Count(false) }
-                else if name.eq_ignore_ascii_case("sum") { Kind::Sum(false) }
-                else if name.eq_ignore_ascii_case("avg") { Kind::Avg(false) }
-                else if name.eq_ignore_ascii_case("total") { Kind::Total(false) }
-                else if name.eq_ignore_ascii_case("min") { Kind::Min }
-                else { Kind::Max };
-            (kind, term.field)
+            (outer, term.field)
         } else {
             probe.rest = start;
             let item = operand_item(&mut probe)?;
             (item.kind, item.field)
         };
-        call = WindowCall::Aggregate(FilterSource::parse(&mut probe, params, &mut used)?);
+        call = WindowCall::Aggregate { argument, filter: FilterSource::parse(&mut probe, params, &mut used)? };
         operand
     };
     if !probe.eat("over") {
@@ -2670,7 +2725,8 @@ fn select_fields(bounds: &mut Bounds, slots: &[usize], n: usize, sort: &Option<O
         }
         if let Some(window) = &order.window {
             for (function, _) in &window.functions {
-                if let WindowFunction::Aggregate { filter, .. } = function {
+                if let WindowFunction::Aggregate { argument, filter, .. } = function {
+                    select_predicates(&mut bounds.selected, argument);
                     select_predicates(&mut bounds.selected, filter);
                 }
                 if let WindowFunction::Aggregate { slot, .. } | WindowFunction::Neighbor { slot, .. }

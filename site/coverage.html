@@ -271,22 +271,24 @@
     </details>
     <details id="filter">
       <summary>Two long songs or three?</summary>
-      <p>Count songs at least four minutes long. At track 12 on album 1, switch between FILTER and WHERE
-        to see which three tracks make up the frame.</p>
+      <p>How many of the last three songs run at least four minutes? Start at track 12.
+        Switch queries to see which tracks enter the frame and which ones count.</p>
       <fieldset>
-        <legend>Where to apply the cutoff</legend>
-        <input type="radio" name="cutoff" id="use-filter" checked><label for="use-filter">FILTER</label>
-        <input type="radio" name="cutoff" id="use-where"><label for="use-where">WHERE</label>
+        <legend>How to count the songs</legend>
+        <input type="radio" name="cutoff" id="use-filter" value="filter" checked><label for="use-filter">FILTER</label>
+        <input type="radio" name="cutoff" id="use-where" value="where"><label for="use-where">WHERE</label>
+        <input type="radio" name="cutoff" id="use-sum" value="sum"><label for="use-sum">SUM</label>
+        <input type="radio" name="cutoff" id="use-count" value="count"><label for="use-count">COUNT</label>
       </fieldset>
       <p id="filter-note" aria-live="polite"></p>
       <div class="plans">
-        <table aria-label="Tracks on album 1 and the number of long songs in each three-track frame">
-          <thead><tr><th scope="col">Track</th><th scope="col">Time</th><th scope="col">Count</th></tr></thead>
+        <table aria-label="Tracks on album 1 and the result for each three-track frame">
+          <thead><tr><th scope="col">Track</th><th scope="col">Time</th><th scope="col" id="filter-result">Long</th></tr></thead>
           <tbody id="filter-rows"></tbody>
         </table>
         <pre id="filter-sql"></pre>
       </div>
-      <p>Both queries visit four data pages.
+      <p>Each query visits four data pages.
         <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/dialect.md#counting-long-songs">Measurements</a></p>
     </details>
     <details id="picks">

@@ -274,13 +274,18 @@ def coverage(page, url):
     assert page.inner_text("#track-after") == "NULL"
     filters = json.loads((SITE / "filter.json").read_text())
     visit(page, url + "coverage.html#filter", "#filter[open] #filter-sql mark")
-    for name, ids, count in (("filter", [10, 11, 12], 2), ("where", [1, 10, 12], 3)):
+    for name, ids, count, clause in (
+        ("filter", [10, 11, 12], 2, "FILTER (WHERE Milliseconds >= 240000)"),
+        ("where", [1, 10, 12], 3, "AND Milliseconds >= 240000"),
+        ("sum", [10, 11, 12], 2, "sum(Milliseconds >= 240000) OVER w AS long_tracks"),
+        ("count", [10, 11, 12], 3, "count(Milliseconds >= 240000) OVER w AS known_lengths"),
+    ):
         run = filters[name]
         statement = run["sql"]
         for value in run["params"]:
             statement = statement.replace("?", str(value), 1)
         assert page.locator("#filter-sql").text_content() == statement
-        clause = "FILTER (WHERE Milliseconds >= 240000)" if name == "filter" else "AND Milliseconds >= 240000"
+        assert page.inner_text("#filter-result") == ("Known" if name == "count" else "Long")
         assert page.inner_text("#filter-sql mark") == clause
         cells = [v for i, ms, n in run["rows"] for v in [str(i), f"{ms//60000}:{ms//1000%60:02d}", str(n)]]
         assert page.locator("#filter-rows :is(th,td)").all_text_contents() == cells

@@ -459,6 +459,17 @@ grouping keys. A sibling alias, a subquery or an aggregate inside the predicate
 is unsupported. In v0.2.0, FILTER requires an aggregate window function.
 For grouped and scalar calls on main see [grouping and totals](#grouping-and-totals).
 
+On main, pass a comparison directly to any of the six window aggregates.
+[Try](https://rattlesql.dev/coverage.html#filter) replacing the count above with
+`sum(Milliseconds >= 240000) OVER w`. Each true comparison adds 1, a false
+one adds 0 and a NULL adds nothing. COUNT counts both 1 and 0.
+Use `avg(Milliseconds BETWEEN 240000 AND 300000) OVER w` for the fraction
+of known lengths between four and five minutes.
+
+Start with a column comparison, BETWEEN, IN list, LIKE, GLOB or NULL test.
+The same limits as [table filters](#tables-and-filters) apply. A separate FILTER can still
+exclude inputs. Ordinary aggregates without OVER cannot take these predicates.
+
 Bounded ROWS also works with FIRST_VALUE, LAST_VALUE and NTH_VALUE.
 Offsets can be nonnegative integer literals or integer parameters.
 `ROWS 2 PRECEDING` includes the current row and up to two earlier rows.
@@ -1750,7 +1761,9 @@ If a column or result alias shadows a Boolean name, use an integer literal.
 
 Table filters combine up to 64 conditions. NOT applies to a predicate or group,
 then AND binds before OR. Nest parentheses up to 16 levels deep and use up to
-16 consecutive NOTs per term. NOT BETWEEN accepts two integer bounds.
+16 consecutive NOTs per term. On main, BETWEEN and NOT BETWEEN also accept
+NULL bounds. For `id NOT BETWEEN NULL AND 3`, an id above 3 passes.
+An id of 3 or less gives NULL and drops out of the result.
 A compound scan can skip pages using rowid bounds in an AND chain. A remaining
 NOT, OR or a row-dependent CASE disables this shortcut.
 With no rowid bounds, a single-table SELECT can seek one indexed equality
