@@ -8,6 +8,10 @@ The [runtime comparison](../../docs/dialect.md#three-engines) runs a separately 
 inputs. The [runner](../../tools/turso_compare.py) verifies both downloads and keeps the wheel
 outside RattleSQL packages.
 
+* [IS and DISTINCT FROM](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/parser/src/parser.rs#L2468-L2496)
+  invert the operator for DISTINCT FROM. [condition](../../src/sql.rt) uses that rule directly on tokens
+  without constructing Turso's expression tree. Compare all four forms and both Boolean keywords
+  in [test_identity](../../tests/test_predicates.py).
 * [nocase_cmp and rtrim_cmp](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/translate/collate.rs#L293-L310)
   run unchanged in [sort.rt](../../src/sort.rt) on TEXT sort and window keys. NOCASE stops at a shared
   zero byte and breaks the tie by byte length. RTRIM strips only ASCII spaces.

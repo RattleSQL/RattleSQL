@@ -1900,6 +1900,20 @@ def parameter_cases(path):
             ("SELECT id,raw FROM sample INDEXED BY bytes WHERE raw=? AND n IS NOT NULL ORDER BY id",
              [b"\0\xff"*3000]),
         ])
+        for op in ("IS", "IS NOT", "IS DISTINCT FROM", "IS NOT DISTINCT FROM"):
+            for val in (None, "", b"", "a\0b", b"\0\xff", "7", 7, 0):
+                cases.append((f"SELECT id,raw FROM sample WHERE raw {op} ? ORDER BY id", [val]))
+        cases.extend([
+            ("SELECT id FROM sample INDEXED BY bytes WHERE raw IS ? ORDER BY id", ["a\0b"]),
+            ("SELECT id FROM sample WHERE insensitive IS ? ORDER BY id", ["A\0c"]),
+            ("SELECT id FROM sample WHERE trimmed IS NOT DISTINCT FROM ? ORDER BY id", ["7 "]),
+            ("SELECT id FROM sample WHERE NOT (raw IS ?) OR n IS DISTINCT FROM ? ORDER BY id", [7, None]),
+            ("SELECT count(*) FILTER (WHERE raw IS ?),count(*) FILTER (WHERE raw IS NOT ?) FROM sample",
+             [None, None]),
+            ("SELECT p.id,s.n FROM pairs p LEFT JOIN sample s ON s.id=p.x WHERE s.n IS ? ORDER BY p.id", [None]),
+            ("SELECT p.id,s.n FROM pairs p LEFT JOIN sample s ON s.id=p.x AND s.n IS NOT ? ORDER BY p.id", [1]),
+            ("SELECT id FROM pairs WHERE x IS TRUE AND y IS NOT FALSE AND id>? ORDER BY id", [0]),
+        ])
         results = []
         for sql, params in cases:
             cursor = db.execute(sql, params)
@@ -2126,6 +2140,10 @@ REJECTED = [
     ("SELECT id FROM names ORDER BY label=?", [42]),
     ("SELECT id FROM names ORDER BY label LIKE ?", [b"%"]),
     ("SELECT row_number() OVER (),label IS NULL AS gap FROM names ORDER BY gap", []),
+    ("SELECT id FROM sample WHERE n IS ?", ["1"]),
+    ("SELECT id FROM sample WHERE s IS DISTINCT FROM ?", [42]),
+    ("SELECT id FROM sample WHERE raw IS NOT DISTINCT ?", [None]),
+    ("SELECT id FROM sample WHERE n IS NOT ?", []),
     ("SELECT n IS ? FROM sample", [None]),
     ("SELECT id IS NOT ? FROM sample", [0]),
     ("SELECT raw IS NULL AND n IS NULL FROM sample WHERE id>?", [100]),

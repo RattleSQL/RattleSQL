@@ -78,6 +78,25 @@ class TypedParameters(unittest.TestCase):
         self.assertEqual([tuple(map(type, r)) for r in rows],
                          [tuple(map(type, r)) for r in reference], (sql, args))
 
+    def test_identity_pages(self):
+        # Check NULLs on both sides, integer/REAL boundaries, mixed binary
+        # keys and declared text collations under nested AND, OR and NOT.
+        ops = ("IS", "IS NOT", "IS DISTINCT FROM", "IS NOT DISTINCT FROM")
+        numeric = (None, -2**63, 2**63-1, 2**53+1, -1, -2, 0, 1, 4, 2, 3, 7)
+        mixed = (None, "A\0c", "a\0b ", "7 ", "7", "", b"", b"\0\xff", b"a\0b")
+        with closing(sqlite3.connect(self.path.as_uri() + "?mode=ro&immutable=1", uri=True)) as ref, \
+                closing(rattlesql.connect_image(self.image)) as db:
+            for col, op, val in product(("x", "y", "r", "id"), ops, numeric):
+                for expr in (f"{col} {op} ?", f"NOT ({col} {op} ?)", f"({col} {op} ? OR y IS NULL) AND x IS NOT 1"):
+                    for hint in ("", "NOT INDEXED"):
+                        sql = f"SELECT id,x,y,r FROM pairs {hint} WHERE {expr} ORDER BY id LIMIT ? OFFSET ?"
+                        self.compare_page(ref, db, sql, (val, 5, 0))
+            for col, op, val in product(("raw", "s", "trimmed", "insensitive"), ops, mixed):
+                for expr in (f"{col} {op} ?", f"NOT ({col} {op} ?)"):
+                    sql = f"SELECT id,raw FROM sample WHERE {expr} ORDER BY id DESC LIMIT ? OFFSET ?"
+                    self.compare_page(ref, db, sql, (val, 18, 0))
+        self.assertEqual(self.path.read_bytes(), self.image)
+
     def test_index_filter_pages(self):
         # NULL in an OR arm can leave the result unknown. Only the outer
         # equality can be consumed by the secondary index.

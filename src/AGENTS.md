@@ -151,6 +151,8 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
 - [Scalar expressions](scalar.rt) retain INTEGER versus REAL and SQLite's operator-specific text
   conversions. Test new operators against both operand orders in [the matrix](../tests/test_constants.py).
   In WHERE and ON, check source columns and output aliases before reading TRUE or FALSE as literals.
+  In IS predicates only an unshadowed Boolean keyword tests truth. A bound 1 tests equality. Preserve
+  false versus unknown inside NOT. Compare test_identity and test_identity_pages across SQLite versions.
   Share the match budget across wildcard retries and GLOB set scans. Verify both signs and malformed sets
   against SQLite. Keep LIKE's ASCII folding separate from GLOB. Share the operation across projection,
   grouping and filters. In a group key compare the pattern, operator and negation before sharing a slot.

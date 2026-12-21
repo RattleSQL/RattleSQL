@@ -934,7 +934,7 @@ pub fn compare(a: &Value, b: &Value, real: bool) -> i8 {
 
 // Mixed integers and reals keep all 64 bits unless REAL affinity
 // explicitly requires conversion of compact integer storage.
-fn compare_cell(a: &Value, b: &Cell<'_>, real: bool, collation: Collation) -> i8 {
+pub(crate) fn compare_cell(a: &Value, b: &Cell<'_>, real: bool, collation: Collation) -> i8 {
     match (a, b) {
         (Value::Null, Cell::Null) => 0,
         (Value::Null, _) => -1,

@@ -15,7 +15,7 @@ import rattlesql
 
 
 def arguments(params):
-    return ["text:" + p if isinstance(p, str) else str(p) for p in params]
+    return ["null" if p is None else "text:" + p if isinstance(p, str) else str(p) for p in params]
 
 
 def work(path, sql, params, db, roots=None):
@@ -1433,6 +1433,23 @@ RECORDINGS = [
     ("size difference", PAIR, [1234, 1267], (1, 4, 2)),
 ]
 
+# A missing credit, a named composer and an empty string use the same SQL.
+BY_COMPOSER = """SELECT TrackId, Name, Composer
+FROM Track
+WHERE Composer IS NOT DISTINCT FROM ?
+ORDER BY TrackId LIMIT ?"""
+CREDITS = """SELECT count(*) FILTER (WHERE Composer IS ?) AS same,
+       count(*) FILTER (WHERE Composer IS NOT ?) AS different,
+       count(*) FILTER (WHERE Composer = ?) AS ordinary
+FROM Track"""
+COMPOSERS = [
+    ("missing credit", BY_COMPOSER, [None, 4], (4, 3, 66)),
+    ("named composers", BY_COMPOSER, ["Angus Young, Malcolm Young, Brian Johnson", 4], (4, 2, 8)),
+    ("empty credit", BY_COMPOSER, ["", 4], (0, 58, 3503)),
+    ("count missing", CREDITS, [None] * 3, (1, 58, 3503)),
+    ("count empty", CREDITS, [""] * 3, (1, 58, 3503)),
+]
+
 # AND binds more tightly than OR. Compare the complete ordered lists
 # before recording just a few rows for the page.
 TRACK_SEARCH = """SELECT t.TrackId, t.Name, a.Title
@@ -2110,7 +2127,7 @@ def run(app, env):
                                ("mixed sets", MIXED_TITLES), ("compound pages", SET_PAGES),
                                ("table counts", INVENTORIES), ("recordings", RECORDINGS), ("radio", RADIO),
                                ("numeric filters", NUMERIC_FILTERS), ("parentheses", PARENTHESES),
-                               ("downloads", DOWNLOADS), ("membership", MEMBERSHIP),
+                               ("downloads", DOWNLOADS), ("composers", COMPOSERS), ("membership", MEMBERSHIP),
                                ("window collations", WINDOW_COLLATIONS), ("result collations", ORDER_COLLATIONS),
                                ("frame values", FRAME_VALUES + FRAME_EXPRESSIONS), ("moving", MOVING),
                                ("grouped windows", GROUP_WINDOWS), ("rolling", DURATIONS),
@@ -2137,6 +2154,10 @@ def run(app, env):
                     if any(row[3] + row[4] != params[0] or row[4] < 0 for row in answer["rows"]):
                         raise ValueError(f"invalid remaining airtime for {name}")
                     slots.append({"ms": params[0], "rows": answer["rows"]})
+                if sql == CREDITS:
+                    counts = [977, 2526, 0] if params[0] is None else [0, 3503, 0]
+                    if answer["rows"] != [counts]:
+                        raise ValueError(f"unexpected composer counts for {name}: {answer}")
                 if group == "downloads":
                     for hint, required in ((" NOT INDEXED", [(root["Track"], 58, 3503)]),
                                            (" INDEXED BY IFK_TrackAlbumId", roots)):

@@ -15,10 +15,10 @@ disposable files until locking, atomicity, durability and recovery have independ
 The pathless [writer](writer/README.md) and [SQL recovery demo](docs/transactions.md#one-query-two-answers)
 share a parser. Only disposable tests can persist a transaction.
 
-**Next action.** Add null-safe equality against a bound parameter in WHERE. Start at
-src/sql.rt condition and src/filter.rt Test. Check IS, IS NOT and both DISTINCT FROM forms.
-Compare unassigned issues, missing composers and nullable integers. Keep NULL distinct from empty
-text and zero. Test NOT, Boolean keywords, FILTER and outer joins with both SDKs and make turso-compare.
+**Next action.** Use a secondary index for a missing key even when the SELECT needs other columns.
+Start with conjunct_index and buffered_index in src/sql.rt. Compare owner_id IS ? for unassigned issues
+with a full scan on tests/test_index.py and tools/workloads.py fixtures. Test stale keys, residual filters,
+page boundaries and cancellation. Measure both roots and keep NOT and OR above the lookup intact.
 
 Run `make test matrix dialect` for reads. [The 358 reads](docs/dialect.md) compare one closed
 snapshot with SQLite. For new matches run `make dialect-record` and review the named changes.
@@ -45,7 +45,7 @@ The C API accepts paths and complete byte images. Column names arrive before sca
   shared library, then the current packages in fresh processes. Set `RATTLESQL_PREVIOUS` to reuse old builds.
   New drivers reject the old engine on import. Node must resolve native symbols before the first query.
 - `make bindings-corpus bindings-node-corpus` compares [91 queries](docs/corpus.md) with SQLite.
-  [1,323 binding cases](bindings/fixture.py) also compare integer, text, BLOB and NULL parameters on both sources.
+  [1,363 binding cases](bindings/fixture.py) also compare integer, text, BLOB and NULL parameters on both sources.
   [BINARY equality](docs/indexes.md#text-and-blob-parameters) can use a covering index.
   `make bindings-indexes` compares the Linux read traces with scans. No non-binary text comparisons.
   [Parameter slices](bindings/README.md#what-was-checked) have checked bounds and contents.
@@ -353,6 +353,9 @@ languages and the acceptance details are working proposals.
     [Compound lookups](docs/indexes.md#filtering-index-hits) use one indexed equality before testing the rest.
     [Sorting one album](docs/indexes.md#sorting-matching-rows) uses the same lookup before ORDER BY.
     Compare automatic, forced and full scans, plus an interruption before the first sorted row.
+    [Nullable parameters](docs/cli.md#binding-null) work in filters. Test all four IS forms and Boolean
+    keywords with test_identity and 1,440 pages in test_identity_pages. Compare 14 unassigned issues and
+    977 missing composer credits with make workloads catalogue turso-compare.
     [Download limits](docs/indexes.md#download-limits) keep the same four visits with an OR on size
     and duration. Compare 720 predicates across three plans with make indexes and 6,144 bound pages
     in test_index_filter_pages. Keep test_dangling_and_stale_index_entries and test_progress_across_index_and_table.
@@ -363,8 +366,8 @@ languages and the acceptance details are working proposals.
     across splits, rollback, reuse and injected errors. Keep writes disposable until release review.
 
 - [ ] M17. Track compatibility and performance across read-only releases.
-  - [x] RattleSQL matches SQLite on 193 [bound queries](docs/dialect.md#three-engines) and 12,513 rows.
-    Turso 0.8.4 agrees on 191. Track the two [count pages](docs/dialect.md#paging-through-counts) separately.
+  - [x] RattleSQL matches SQLite on 203 [bound queries](docs/dialect.md#three-engines) and 12,542 rows.
+    Turso 0.8.4 agrees on 201. Track the two [count pages](docs/dialect.md#paging-through-counts) separately.
     Preserve the first 52 queries and 269 rows. One query checks all 3,503 titles.
     Run make turso-compare with the checked CLI, Python, installed Node and pyturso 0.8.4 on disposable copies.
     On the first 358 reads, RattleSQL matches 355 in order and 3 reordered. Turso matches 357 and refuses 1.

@@ -51,6 +51,20 @@ AIRPORTS = [
 ]
 
 
+BY_OWNER = """SELECT i.id, i.title, p.name
+FROM issues i LEFT JOIN people p
+  ON p.id = i.owner_id
+WHERE i.owner_id IS ?
+ORDER BY i.id LIMIT ? OFFSET ?"""
+OWNERS = [
+    ("unassigned first", BY_OWNER, [None, 5, 0]),
+    ("unassigned next", BY_OWNER, [None, 5, 5]),
+    ("unassigned last", BY_OWNER, [None, 5, 10]),
+    ("assigned to Dev", BY_OWNER, [4, 5, 0]),
+    ("idle owner", BY_OWNER, [6, 5, 0]),
+]
+
+
 def tracker(folder):
     path = folder / "issues.db"
     with closing(sqlite3.connect(path)) as db:
@@ -102,6 +116,21 @@ def run(app, env, *, record=False):
                     print(f"{title:22}", work or "refused", flush=True)
                 # Separate from the fixed release comparison. Sorting the whole
                 # directory exceeds the row and field limits of a full buffer.
+                if name == "issues":
+                    unassigned = []
+                    for title, sql, params in OWNERS:
+                        result, work = catalogue.measure(app, env, node, db, path, image, sql, params)
+                        if not result:
+                            raise ValueError(f"refused {title}")
+                        owner = params[0]
+                        rows = [(i, person) for i, _, person in result["rows"]]
+                        if owner is None:
+                            unassigned.extend(rows)
+                        elif rows != ([(i, "Dev") for i in (3, 8, 13, 23, 28)] if owner == 4 else []):
+                            raise ValueError(f"unexpected owner for {title}: {rows}")
+                        print(f"{title:22}", work, flush=True)
+                    if unassigned != [(i, None) for i in range(9, 129, 9)]:
+                        raise ValueError(f"missing or repeated issue: {unassigned}")
                 if name == "airports":
                     sql = ("SELECT ident,name,latitude_deg FROM airports "
                            "ORDER BY latitude_deg DESC,id LIMIT ? OFFSET ?")

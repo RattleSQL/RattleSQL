@@ -243,6 +243,7 @@ def run(app, env):
         ("Numeric filters", catalogue.NUMERIC_FILTERS, 10, 19),
         ("Parentheses", catalogue.PARENTHESES, 8, 828),
         ("Download limits", catalogue.DOWNLOADS, 4, 11),
+        ("Composer credits", catalogue.COMPOSERS, 5, 10),
     )
     names = [case[0] for _, cases, _, _ in suites for case in cases]
     if len(names) != len(set(names)):
@@ -259,6 +260,11 @@ def run(app, env):
             queries_run += len(cases)
         if (queries_run, total) != (36, 168):
             raise ValueError("review changed application row count")
+        count = check(app, env, node, wheel, "Issue owners", folder / "issues.db", workloads.OWNERS)
+        if (len(workloads.OWNERS), count) != (5, 19):
+            raise ValueError("review changed issue owner pages")
+        total += count
+        queries_run += len(workloads.OWNERS)
         for suite, queries, size, rows in suites:
             cases = [(name, sql, params) for name, sql, params, _ in queries]
             if len(cases) != size or not all(params for _, _, params in cases):

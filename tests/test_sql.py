@@ -728,7 +728,7 @@ class QueryTests(DatabaseCase):
                      "SELECT id FROM t WHERE id < NULL", "SELECT count(*) FROM t WHERE id<>NULL")
         self.assertEqual(self.cli("SELECT id FROM t WHERE id>? ORDER BY id LIMIT ?", "98", "2"),
                          "[99]\n[9007199254740993]\n")
-        for predicate in ("id > = 1", "id < > 2", "id IS 1", "id IS NOT", "id ! 3", "id > 9223372036854775808"):
+        for predicate in ("id > = 1", "id < > 2", "id IS DISTINCT 1", "id IS NOT", "id ! 3", "id > 9223372036854775808"):
             self.cli("SELECT id FROM t WHERE " + predicate, error=True)
 
     def test_open_bounds_and_nulls(self):

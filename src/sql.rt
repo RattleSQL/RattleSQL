@@ -1016,6 +1016,30 @@ pub fn condition(t: &mut Tokens<'_>, domain: &Domain, params: &[Cell<'_>], next:
                  booleans: bool) -> Prepared<Test> {
     let numeric = domain.numeric || domain.decimal;
     let bytes = domain.bytes;
+    if t.eat("is") {
+        // Turso's parser inverts the operator for DISTINCT FROM. Only
+        // an unshadowed Boolean keyword requests a truth test.
+        let mut negated = t.eat("not");
+        if t.eat("distinct") {
+            t.expect("from")?;
+            negated = !negated;
+        }
+        if let Some(n) = boolean(t, booleans) { return Ok(Test::Boolean(n != 0, negated)); }
+        let before = *next;
+        let value = comparison_value(t, params, next)?;
+        let collation = match value {
+            Value::Null => return Ok(if negated { Test::Present } else { Test::Missing }),
+            Value::Real(x) if domain.rowid && x == i64::MIN as f64 => {
+                return Err(PrepareError::Sql("ambiguous REAL minimum rowid equality"));
+            }
+            Value::Integer(_) | Value::Real(_) if numeric => Collation::Binary,
+            Value::Text(_) | Value::Blob(_) if bytes || domain.text => {
+                domain.collation.ok_or("unsupported IS collation")?
+            }
+            _ => return Err(operand_error(before, *next, "unsupported IS comparison")),
+        };
+        return Ok(Test::Identity(value, collation, negated));
+    }
     if let Some(negated) = null_test(t)? { return Ok(if negated { Test::Present } else { Test::Missing }); }
     let negated = t.eat("not");
     if t.eat("in") {
@@ -1262,9 +1286,15 @@ fn plan_filter(bounds: &mut Bounds, table: &Table) -> Check<bool> {
             }
             _ => return Err("invalid filter"),
         };
-        // A sole unknown comparison can use an empty interval. Keep
-        // UNKNOWN intact when a Boolean program still needs the result.
-        let test = if matches!(test, Test::Unknown) { Test::Span(Number::Int(1), Number::Int(0)) } else { test };
+        // Only a final WHERE decision can collapse UNKNOWN into false.
+        // Here IS a non-NULL value admits the same rows as equality.
+        let test = match test {
+            Test::Unknown => Test::Span(Number::Int(1), Number::Int(0)),
+            Test::Identity(Value::Integer(n), _, false) => Test::Span(Number::Int(n), Number::Int(n)),
+            Test::Identity(Value::Real(x), _, false) => Test::Span(Number::Real(x), Number::Real(x)),
+            Test::Identity(v, Collation::Binary, false) => Test::Bytes(v),
+            other => other,
+        };
         let fixed = matches!(test, Test::Missing) || test.equality();
         bounds.filter = slot;
         if slot.is_none() {

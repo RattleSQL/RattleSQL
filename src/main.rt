@@ -92,7 +92,7 @@ Numeric filters accept finite REAL literals on numeric and untyped columns.
 A covering index can order by the filtered key with an optional rowid tie breaker.
 WITHOUT ROWID tables
 support scans and ordering by the first primary key field. Results are JSON Lines.
-Use ? for parameters, then pass signed integers or text:VALUE after the SQL.
+Use ? for parameters, then pass null, signed integers or text:VALUE after the SQL.
 Use LIKE with % and _, or case-sensitive GLOB with *, ? and [ranges]. Both accept NOT.
 Project, filter or group by glob(pattern,column) and like(pattern,column).
 A filter can also read the pattern from a second column.
@@ -136,10 +136,12 @@ Check the exit code before using results. An error can follow partial output."))
         let at = if stats { 3 } else { 2 };
         let mut params = Vec::new();
         for arg in &args[at + 1..] {
-            if arg.starts_with("text:") {
+            if arg == "null" {
+                params.push(Cell::Null);
+            } else if arg.starts_with("text:") {
                 params.push(Cell::Text(&arg[5..]));
             } else {
-                params.push(Cell::Integer(arg.parse::<i64>().map_err(|_| "expected integer or text:VALUE")?));
+                params.push(Cell::Integer(arg.parse::<i64>().map_err(|_| "expected null, integer or text:VALUE")?));
             }
         }
         let statement = db.prepare_typed(&args[at], &params)?;

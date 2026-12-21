@@ -114,7 +114,8 @@
   the expected SQLite diagnostic and reject partial CLI output even if an error follows.
 - [Catalogue requests](../site/catalogue.json) are a fixed workload. Change a `matched` flag only
   after `make catalogue` reports a new match. Keep SQL and parameters identical across all consumers.
-  Bind CLI text with `text:` and compare the exact typed row sequence even when a result is empty.
+  Bind CLI NULL with `null`, empty text with `text:` and the word null with `text:null`. Keep the three distinct
+  in catalogue.arguments and compare the exact typed row sequence even when a result is empty.
   Review `work` counters from the checked CLI on the pinned file. Explain any change before recording it.
   For [ordered searches](../site/search.json) compare both pages with the complete result in order.
   Check the two tracks with identical titles by ID. Keep the scan work separate from retained rows.

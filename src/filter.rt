@@ -46,6 +46,8 @@ pub enum Test {
     Below(Number, bool),
     Missing,
     Present,
+    Identity(Value, crate::sort::Collation, bool), // non-NULL operand, collation, negated
+    Boolean(bool, bool), // IS TRUE/FALSE, negated
     Bytes(Value),
     Pattern { pattern: String, negated: bool, glob: bool },
     List(Vec<Value>, bool), // IN values, negated
@@ -87,7 +89,7 @@ impl Test {
 
     pub fn seekable(&self) -> bool {
         !matches!(self, Test::Different(_) | Test::Outside(_, _) | Test::NullBound { .. }
-            | Test::Unknown | Test::TruthyText | Test::Pattern { .. }
+            | Test::Unknown | Test::TruthyText | Test::Identity(..) | Test::Boolean(..) | Test::Pattern { .. }
             | Test::List(_, _) | Test::Members(..) | Test::Set(_, _, _) | Test::Exists(_, _))
     }
 
@@ -121,6 +123,12 @@ impl Test {
         match self {
             Test::Missing => return Ok(matches!(value, Cell::Null)),
             Test::Present => return Ok(!matches!(value, Cell::Null)),
+            Test::Identity(wanted, collation, negate) => {
+                return Ok((crate::sort::compare_cell(wanted, value, false, *collation) == 0) != *negate);
+            }
+            Test::Boolean(expected, negate) => {
+                return Ok((crate::scalar::boolean_value(value)? == Some(*expected)) != *negate);
+            }
             Test::Bytes(wanted) => return Ok(Self::bytes_match(value, wanted)),
             Test::List(items, negate) if matches!(value, Cell::Text(_) | Cell::Blob(_)) => {
                 let mut unknown = false;
@@ -145,6 +153,7 @@ impl Test {
     }
 
     pub fn accepts(&self, value: &Value) -> crate::Check<bool> {
+        if matches!(self, Test::Identity(..) | Test::Boolean(..)) { return self.accepts_cell(&value.cell()); }
         if let Test::NullBound { known, lower, negated } = self {
             return Ok(null_bound(value, *known, *lower, *negated) == Some(true));
         }
@@ -202,7 +211,8 @@ impl Test {
         if let Test::NullBound { known, lower, negated } = self {
             return Ok(null_bound(value, *known, *lower, *negated));
         }
-        if matches!(value, Value::Null) && !matches!(self, Test::Missing | Test::Present) {
+        if matches!(value, Value::Null)
+            && !matches!(self, Test::Missing | Test::Present | Test::Identity(..) | Test::Boolean(..)) {
             return Ok(None);
         }
         Ok(Some(self.accepts(value)?))

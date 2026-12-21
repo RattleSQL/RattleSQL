@@ -93,7 +93,8 @@ does not reconstruct logical column order or apply affinities.
 Pass the whole statement as a single argument. Use `?` for
 parameters and supply each value as a separate argument in order. Use a signed
 integer for a numeric bound, LIMIT or OFFSET. Prefix text with `text:`, even
-when it looks like a number. An empty `text:` supplies an empty string. Missing or extra parameters are errors.
+when it looks like a number. An empty `text:` supplies an empty string. On main,
+`null` binds [SQL NULL](#binding-null) and `text:null` binds the four letters. Missing or extra parameters are errors.
 Negative LIMIT values are rejected. For example, on Chinook run
 
 ```sh
@@ -2234,6 +2235,40 @@ The reader sorts (album, genre) pairs once. A NULL genre affects NOT IN
 only within its own album. An outer NULL album matches no inner row,
 so NOT IN succeeds even for a NULL genre. The [row limit](measurements.md#correlated-subqueries)
 applies to the inner input after its own filters and before splitting it into groups.
+
+#### Binding NULL
+
+On main, use the same query for a known composer and a missing credit.
+The first command finds “Desafinado” and three more tracks. The second returns no rows.
+
+```sh
+sql='SELECT TrackId, Name, Composer FROM Track WHERE Composer IS ? ORDER BY TrackId LIMIT 4'
+rattlesql snapshot.db "$sql" null
+rattlesql snapshot.db "$sql" text:
+```
+
+In Chinook, 977 tracks have a NULL composer, 2,526 have a name and none has an empty string.
+`Composer = ?` with a NULL parameter would miss all 977. Bind `None` in Python and `null` in Node.js.
+
+For an issue tracker, pass NULL to list unassigned issues and a number to list one person's work.
+[All three clients](../tools/workloads.py) fetch the 14 unassigned issues in pages of five, five and four.
+
+```sql
+SELECT i.id, i.title, p.name
+FROM issues i LEFT JOIN people p
+  ON p.id = i.owner_id
+WHERE i.owner_id IS ?
+ORDER BY i.id LIMIT ? OFFSET ?;
+```
+
+`IS` and `IS NOT DISTINCT FROM` give the same answer. `IS NOT` and `IS DISTINCT FROM`
+give the opposite answer, even inside `NOT`. In a filter the right side can be a literal or a parameter.
+Compare numbers with numbers. Text respects BINARY, NOCASE or RTRIM. BLOBs compare byte for byte.
+Column-to-column `IS` comparisons and `SELECT column IS ?` are unsupported.
+
+`n IS TRUE` tests whether the numeric value is nonzero. `n IS 1` tests for exactly one.
+NULL satisfies neither `IS TRUE` nor `IS FALSE`. If a column or alias shadows a Boolean keyword,
+use an explicit comparison.
 
 #### Matching text with a subquery
 

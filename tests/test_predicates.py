@@ -18,6 +18,35 @@ class PredicateTests(DatabaseCase):
                     self.assertEqual([[type(v) for v in row] for row in actual],
                                      [[type(v) for v in row] for row in expected])
 
+    def test_identity(self):
+        values = [None, 0, 1, 2, -2, 0.001, "0", "1x", " -.02e+1", "0x4", "true", "x", "",
+                  b"", b"2\xff", b"\0", b"7", b"\xff", 2**53+1, 2**63-1]
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY, v)", 512, list(enumerate(values)))
+        for op, rhs in itertools.product(("IS", "IS NOT", "IS DISTINCT FROM", "IS NOT DISTINCT FROM"),
+                                         ("NULL", "0", "1", "TRUE", "FALSE", "'0'", "X'37'", "9007199254740992.0")):
+            test = f"v {op} {rhs}"
+            self.compare(f"SELECT id FROM t WHERE {test} ORDER BY id",
+                         f"SELECT id FROM t WHERE NOT ({test}) ORDER BY id",
+                         f"SELECT count(*) FILTER(WHERE {test}),count(*) FILTER(WHERE NOT ({test})) FROM t")
+        self.compare("SELECT id FROM t WHERE id IS 1", "SELECT count(*) FROM t WHERE id IS NOT 1",
+                     "SELECT count(*) FROM t WHERE id IS TRUE", "SELECT id FROM t WHERE id IS FALSE",
+                     "SELECT id FROM t WHERE CASE WHEN v IS NOT TRUE THEN 0 ELSE 1 END IS 1 ORDER BY id")
+        for term in ("v IS NOT DISTINCT 1", "v IS DISTINCT FROM", "v IS NOT NOT TRUE", "v IS id",
+                     "id IS -9223372036854775808.0", "v IS DISTINCT FROM ?"):
+            self.cli(f"SELECT id FROM t WHERE {term}", error=True)
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY, v, true, false)")
+        for term in ("v IS TRUE", "v IS NOT FALSE", "v IS DISTINCT FROM TRUE"):
+            self.cli(f"SELECT id FROM t WHERE {term}", error=True)
+
+    def test_null_argument(self):
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY, v TEXT)", 512,
+                    [(1, None), (2, ""), (3, "null"), (4, "NULL")])
+        sql = "SELECT id FROM t WHERE v IS ? ORDER BY id"
+        for i, arg in enumerate(("null", "text:", "text:null", "text:NULL"), 1):
+            self.assertEqual(self.cli(sql, arg), f"[{i}]\n")
+        self.assertEqual(self.cli("SELECT id FROM t WHERE v=? ORDER BY id", "null"), "")
+        self.cli(sql, "nul", error=True)
+
     def test_case_filter(self):
         rows = [(k, i, label, n) for i, (k, label, n) in enumerate(itertools.product(
             [None, 0, 1, -1], ["x", "雪", None], [1, None, 3]))]

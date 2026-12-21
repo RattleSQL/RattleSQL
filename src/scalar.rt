@@ -140,6 +140,24 @@ fn numeric(x: Value) -> Check<Value> {
     }
 }
 
+// IS TRUE and IS FALSE take a numeric prefix even for binary data.
+// NULL satisfies neither. A non-UTF-8 suffix never needs decoding.
+pub(crate) fn boolean_value(value: &Cell<'_>) -> Check<Option<bool>> {
+    let bytes = match value {
+        Cell::Null => return Ok(None),
+        Cell::Integer(n) => return Ok(Some(*n != 0)),
+        Cell::Real(x) => return Ok(Some(*x != 0.0)),
+        Cell::Text(s) => s.as_bytes(),
+        Cell::Blob(b) => *b,
+    };
+    let start = bytes.iter().take_while(|b| matches!(**b, 9..=13 | 32)).count();
+    let input = &bytes[start..];
+    let end = decimal_bytes(input);
+    if end == 0 { return Ok(Some(false)); }
+    let prefix = std::str::from_utf8(&input[..end]).map_err(|_| "invalid numeric prefix")?;
+    Ok(Some(truth(number(prefix)?)?))
+}
+
 pub fn truth(x: Value) -> Check<bool> {
     Ok(match numeric(x)? {
         Value::Integer(n) => n != 0,
