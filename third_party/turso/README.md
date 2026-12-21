@@ -3,6 +3,12 @@
 Copyright 2024 the Turso authors. Distributed under the [MIT license](LICENSE.md).
 The upstream revision is [e716c4d73a63](https://github.com/tursodatabase/turso/tree/e716c4d73a63fcca51961b8ecdc1e6e8678685fb).
 
+* [json_remove](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/json/ops.rs#L51-L84)
+  applies [paths](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/json/path.rs#L170-L196)
+  in sequence. Turso edits a [JSONB buffer](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/json/jsonb.rs#L3361-L3385)
+  with its own cache and value types. [RattleSQL](../../src/json.rt) keeps the same order on
+  strict text and tracks the span of each selected member. The second sample includes
+  the removal cases in json.sqltest lines 1960–2002.
 * [split_window_layer](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/translate/window.rs#L298)
   keeps GROUP BY and HAVING inside the window input. Its
   [expression rewrite](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/translate/window.rs#L415)

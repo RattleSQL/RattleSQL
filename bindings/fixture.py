@@ -63,6 +63,28 @@ def parameter_cases(path):
         cases = [("SELECT id FROM names WHERE label LIKE ? ORDER BY id", [pattern])
                  for pattern in ("_", "A\0b", "é", "雪_", "%ow%", "", None)]
         cases.extend([
+            ("SELECT json_remove(?) AS compact,json_remove(?,?) AS root", [' [ 1 ] ', '{}', '$']),
+            ("SELECT json_remove(?,?,?,?)", ["[1,2,3,4,5]", "$[#-1]", "$[#-3]", "$[#-1]"]),
+            ("SELECT json_remove(?,?,?) AS after", ['{"a":[1],"a":[2,3]}', '$.a', '$.a[0]']),
+            ("SELECT json_remove(?,?)", [r'{"a\u0000x":0,"a":1}', '$.a']),
+            ("SELECT json_remove(?,?)", ['{"a.b":[1,2],"a":[8]}', '$."a.b"[#-1]']),
+            ("SELECT json_remove(?,?,?)", [r'{"a":[],"a":1}', '$.a', None]),
+            ("SELECT json_remove(?,?)", [None, '$.a']),
+            ("SELECT json_remove(?,?)", [9223372036854775807, '$[#-1]']),
+            ("SELECT json_remove(?,?,?)", ['[1,2,3]\0bad', '$[0]', '$[0]']),
+            ("SELECT json_array(json_remove(?,?),json_remove(?,?))", ['[true,null]', '$[0]', '1', '$']),
+            ("SELECT json_type(?,?),json_extract(?,?,?)", ['[1,2]', '$[#-1]', '[1,2,3]', '$[#-2]', '$[1]']),
+            ("SELECT doc->?,doc->>? FROM documents WHERE id=?", ["$.a[#-1]", "$.a[#-1]", 3]),
+            ("SELECT id,json_remove(doc,?) AS trimmed FROM documents ORDER BY id", ["$.a[#-1]"]),
+            ("SELECT id FROM documents WHERE json_remove(doc,?)=? ORDER BY id", ["$.a", "{}"]),
+            ("SELECT json_remove(doc,?) AS k,count(*) FROM documents GROUP BY k ORDER BY k", ["$.a"]),
+            ("SELECT json_remove(doc,?,?) FROM (SELECT doc FROM documents WHERE id=?)", ["$.a[0]", "$.a[0]", 3]),
+            ("WITH q AS (SELECT doc FROM documents WHERE id>?) SELECT json_remove(doc,?) FROM q ORDER BY doc",
+             [1, "$[0]"]),
+            ("SELECT json_remove(json_group_array(json_extract(doc,?)) FILTER (WHERE id<=?),?,?) AS result "
+             "FROM documents", ["$.a", 4, "$[0]", "$[#-1]"]),
+            ("SELECT json_group_array(json_remove(doc,?)) FROM documents WHERE id<=?", ["$.a[#-1]", 4]),
+            ("SELECT json_group_array(DISTINCT json_remove(doc,?)) FROM documents", ["$.a"]),
             ("SELECT time(?) AS stamp,typeof(time(?)),time(?) IS NULL", ["2023-05-19T01:30:45+03:00", None, "bad"]),
             ("SELECT time(?),time(?),time(?),time(?)", [2460082, "2460082.2", "12:00\0bad", "24:01+12:30"]),
             ("SELECT time(?),time(?),time(?)", ["01:30:00.998-12:34", "not a time", "23:59:59.999"]),
@@ -1172,6 +1194,8 @@ def parameter_cases(path):
 # The storage class is only known while scanning. These statements
 # expose column names first and fail before delivering a single result row.
 DATA_ERRORS = [
+    ("SELECT json_remove(raw,?) AS removed FROM sample WHERE id=?", ["$", 2], "removed"),
+    ("SELECT json_remove(label,?) AS removed FROM names WHERE id=?", [None, 2], "removed"),
     ("SELECT time(raw) AS clock FROM sample WHERE id=?", [2], "clock"),
     ("SELECT k || ? || min(r) AS amount FROM prices WHERE k=1 GROUP BY k", [" "], "amount"),
     ("SELECT id || ? || min(v) AS raw FROM readings WHERE id=8 GROUP BY id", [" "], "raw"),
@@ -1219,6 +1243,18 @@ DATA_ERRORS = [
 
 
 REJECTED = [
+    ("SELECT json_remove(?,?)", [b"{}", "$"]),
+    ("SELECT json_remove(?,?)", ["{}", 0]),
+    ("SELECT json_remove(?,?)", ["bad", None]),
+    ("SELECT json_remove(?,?)", ["[1,2,]", "$[0]"]),
+    ("SELECT json_remove(?,?)", ["[1,2]", "$[#-]"]),
+    ("SELECT json_remove(?,?)", ["{}", r'$."a\"b"']),
+    ("SELECT json_remove(?,?)", ["[]", "$[#-2147483648]"]),
+    ("SELECT json_remove(doc,?) FROM documents LIMIT 0", [b"$"]),
+    ("SELECT json_remove(doc,?) FROM documents", []),
+    ("SELECT json_remove(doc,?) FROM documents", ["$[-1]"]),
+    ("SELECT json_remove(doc" + ",?" * 17 + ") FROM documents", ["$[0]"] * 17),
+    ("SELECT json_remove(jsonb_group_array(id),?) FROM documents", ["$[0]"]),
     ("SELECT time(?)", ["now"]),
     ("SELECT time(?)", [b"12:00"]),
     ("SELECT time(?)", ["12:00:59.9995+02:00"]),

@@ -459,7 +459,7 @@ fn primary(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize,
         return construct(t, params, next, state, depth+1, active, kind);
     }
     if let Some(op) = crate::json::start(t) {
-        if op == crate::json::Op::Extract && t.eat(")") { return Ok(Value::Null); }
+        if matches!(op, crate::json::Op::Extract | crate::json::Op::Remove) && t.eat(")") { return Ok(Value::Null); }
         let value = evaluate(t, params, next, state, depth+1, active)?;
         let call = crate::json::finish(t, op, params, next)?;
         if !active { return Ok(Value::Null); }

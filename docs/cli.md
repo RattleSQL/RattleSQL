@@ -808,8 +808,11 @@ so the reader rejects all-digit labels in shorthand. Other short labels accept A
 dots, hyphens and underscores. Use up to eight arrows with `->>` last.
 Use `typeof` on a constant expression to inspect its result type.
 
-Use `$`, dot names with ASCII letters,
-digits or underscores, and nonnegative array positions, as in `$.tracks[0]`.
+Start at `$`. Use dot names with ASCII letters, digits or underscores and zero-based
+array positions, as in `$.tracks[0]`. Quote a name containing dots or spaces,
+as in `$."disc.one"`. Quoted names allow printable ASCII except quotes and backslashes.
+`$[#-1]` selects the last element. `$[#]` and `$[#-0]` point just past the end.
+Counting from the end can scan up to 64 MiB of extra input per call.
 The first duplicate name wins. Bind a text path with `?` or write a string literal.
 Paths allow 4,096 bytes and up to 1,000 steps.
 
@@ -821,6 +824,20 @@ The computed text budget is 16 MiB per row. Supply fractional numbers
 inside JSON text. SQL REAL inputs to `json` and `json_extract`, non-finite
 numeric results, unpaired surrogates in decoded strings, JSON5, BLOBs
 and JSONB are unsupported.
+
+### Removing JSON fields
+
+On main, `json_remove` returns a new JSON string. The source file stays unchanged.
+Use up to sixteen paths. They run from left to right, skipping missing fields.
+
+```sql
+SELECT json_remove('["A","B","C","D"]', '$[1]', '$[1]');
+```
+
+This returns `["A","D"]`. After the first removal, C moves into B’s place.
+With just a document, the function compacts it. Removing the root `$` or
+passing a NULL path returns SQL NULL. The reader still validates the document.
+See [Removing tracks](dialect.md#removing-tracks) for an ordered aggregate.
 
 ### Building JSON
 
@@ -881,7 +898,7 @@ SELECT json_group_array('{"a":[1,2]}' -> 'a') AS nested,
 ```
 
 The two strings are `[[1,2]]` and `["[1,2]"]`.
-`json`, `->` and arrays or objects returned by `json_extract` keep their JSON
+`json`, `json_remove`, `->` and arrays or objects returned by `json_extract` keep their JSON
 structure when used directly. `->>` returns an SQL value. Crossing a subquery
 also turns a JSON fragment into ordinary text. Use `json(column)` to parse it
 again. A missing path contributes JSON null. DISTINCT compares extracted
@@ -896,7 +913,7 @@ BLOBs and raw JSONB. Escaped text counts toward the 16 MiB group limit.
 #### Reading a JSON aggregate
 
 **On main** use `json_extract`, `json_array_length`, `json_type`,
-`json_valid` or `json` directly on a JSON array or object aggregate.
+`json_valid`, `json_remove` or `json` directly on a JSON array or object aggregate.
 
 ```sql
 SELECT json_extract(

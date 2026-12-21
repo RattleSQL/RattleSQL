@@ -6,13 +6,13 @@ use crate::sql::{Prepared, PrepareError};
 const DEPTH: usize = 1000;
 const MAX_PATHS: usize = 16;
 const INVALID: &str = "expected strict JSON text";
-const BAD_PATH: &str = "expected $, .name or [index] in JSON path";
+const BAD_PATH: &str = "invalid or unsupported JSON path";
 
 #[derive(Clone, PartialEq)]
-pub enum Op { Valid, Type, Length, Extract, Compact, Plain } // ->> strips the JSON subtype
+pub enum Op { Valid, Type, Length, Extract, Remove, Compact, Plain } // ->> strips the JSON subtype
 
 #[derive(Clone, PartialEq)]
-enum Part { Name(String), Index(usize) }
+enum Part { Name(String), Index(usize), FromEnd(usize) }
 
 #[derive(Clone, PartialEq)]
 pub struct Call {
@@ -24,6 +24,7 @@ pub fn start(t: &mut Tokens<'_>) -> Option<Op> {
     let mut probe = Tokens { rest: t.rest };
     let op = if probe.eat("json_valid") { Op::Valid }
         else if probe.eat("json_extract") { Op::Extract }
+        else if probe.eat("json_remove") { Op::Remove }
         else if probe.eat("json") { Op::Compact }
         else if probe.eat("json_type") { Op::Type }
         else if probe.eat("json_array_length") { Op::Length }
@@ -44,17 +45,41 @@ fn path(s: &str) -> Check<Vec<Part>> {
         match b[i] {
             b'.' => {
                 i = start;
+                if b.get(i) == Some(&b'"') {
+                    i += 1;
+                    // Escaped quotes in paths differ across SQLite versions.
+                    while i < b.len() && b[i] != b'"' {
+                        if !(32..=126).contains(&b[i]) || b[i] == b'\\' { return Err(BAD_PATH); }
+                        i += 1;
+                    }
+                    if i == b.len() { return Err(BAD_PATH); }
+                    out.push(Part::Name(s[start+1..i].to_string()));
+                    i += 1;
+                    continue;
+                }
                 while i < b.len() && (b[i].is_ascii_alphanumeric() || b[i] == b'_') { i += 1; }
                 if i == start { return Err(BAD_PATH); }
                 out.push(Part::Name(s[start..i].to_string()));
             }
             b'[' => {
                 i = start;
+                let tail = b.get(i) == Some(&b'#');
+                if tail {
+                    i += 1;
+                    if b.get(i) == Some(&b']') {
+                        out.push(Part::FromEnd(0)); // one past the end
+                        i += 1;
+                        continue;
+                    }
+                    if b.get(i) != Some(&b'-') { return Err(BAD_PATH); }
+                    i += 1;
+                }
+                let digits = i;
                 while i < b.len() && b[i].is_ascii_digit() { i += 1; }
                 if i == b.len() || b[i] != b']' { return Err(BAD_PATH); }
-                let n = s[start..i].parse::<u32>().map_err(|_| BAD_PATH)?;
+                let n = s[digits..i].parse::<u32>().map_err(|_| BAD_PATH)?;
                 if n > i32::MAX as u32 { return Err(BAD_PATH); }
-                out.push(Part::Index(n as usize));
+                out.push(if tail { Part::FromEnd(n as usize) } else { Part::Index(n as usize) });
                 i += 1;
             }
             _ => return Err(BAD_PATH),
@@ -128,15 +153,15 @@ pub fn finish(t: &mut Tokens<'_>, op: Op, params: &[Cell<'_>], next: &mut usize)
                 } else { return Err(PrepareError::Sql(BAD_PATH)); };
             if p.is_none() { missing = true; }
             paths.push(p.unwrap_or_default());
-            if op != Op::Extract || !t.eat(",") { break; }
+            if !matches!(op, Op::Extract | Op::Remove) || !t.eat(",") { break; }
         }
-    } else if op != Op::Extract { paths.push(Vec::new()); }
+    } else if !matches!(op, Op::Extract | Op::Remove) { paths.push(Vec::new()); }
     t.expect(")")?;
     Ok(Call { op, paths: if missing { None } else { Some(paths) } })
 }
 
 impl Call {
-    pub fn text(&self) -> bool { matches!(self.op, Op::Type | Op::Compact) }
+    pub fn text(&self) -> bool { matches!(self.op, Op::Type | Op::Compact | Op::Remove) }
     pub fn extract(&self) -> bool { matches!(self.op, Op::Extract | Op::Plain) }
 
     // Only JSON_GROUP_ARRAY and JSON_GROUP_OBJECT reach this path. Their
@@ -159,8 +184,8 @@ impl Call {
         *json = false;
         // SQLite validates the input even when the path is SQL NULL.
         let paths = match &self.paths { Some(p) => p.as_slice(), None => &[] };
-        // With no paths at all, SQLite returns NULL without parsing the document.
-        if self.paths.is_some() && paths.is_empty() { return Ok(Value::Null); }
+        // Only json_extract ignores its document when no paths are supplied.
+        if self.op == Op::Extract && self.paths.is_some() && paths.is_empty() { return Ok(Value::Null); }
         let number;
         let input = match cell {
             Cell::Null => return Ok(Value::Null),
@@ -171,6 +196,7 @@ impl Call {
                 // The spelling of a SQL REAL argument differs across SQLite versions.
                 if self.op == Op::Valid { return Ok(Value::Integer(1)); }
                 if self.paths.is_none() { return Ok(Value::Null); }
+                if self.op == Op::Remove { return Err("supply JSON numbers as text or integers"); }
                 if paths.len() == 1 && !paths[0].is_empty() { return Ok(Value::Null); }
                 return match self.op {
                     Op::Length => Ok(Value::Integer(0)),
@@ -184,6 +210,11 @@ impl Call {
                 s.split('\0').next().unwrap_or("")
             }
         };
+        if self.op == Op::Remove {
+            let result = remove(input, self.paths.as_deref(), room)?;
+            *json = matches!(result, Value::Text(_));
+            return Ok(result);
+        }
         let parsed = Reader { b: input.as_bytes(), i: 0 }.scan(paths);
         if self.op == Op::Valid { return Ok(Value::Integer(parsed.is_ok() as i64)); }
         let hits = parsed?;
@@ -212,7 +243,7 @@ impl Call {
             Op::Length => Ok(Value::Integer(hit.count)),
             Op::Compact => compact(raw, room),
             Op::Extract | Op::Plain => extract(raw, hit.kind, room),
-            Op::Valid => Err("unexpected JSON operation"),
+            Op::Valid | Op::Remove => Err("unexpected JSON operation"),
         }
     }
 }
@@ -221,10 +252,45 @@ impl Call {
 // every byte before we copy or unquote the selected value.
 #[derive(Clone, Copy)]
 struct Hit {
+    member: usize, // object key or array element, including any preceding comma
     start: usize,
     end: usize,
     kind: &'static str,
     count: i64,
+}
+
+// Like Turso's json_remove, resolve each path on the result of the
+// previous edit. Keep a single bounded scratch copy only after a hit.
+// A root or NULL path still requires validating the complete document.
+fn remove(input: &str, paths: Option<&[Vec<Part>]>, room: &mut usize) -> Check<Value> {
+    let paths = match paths {
+        Some(p) if !p.iter().any(|path| path.is_empty()) => p,
+        _ => {
+            Reader { b: input.as_bytes(), i: 0 }.scan(&[])?;
+            return Ok(Value::Null);
+        }
+    };
+    if paths.is_empty() {
+        Reader { b: input.as_bytes(), i: 0 }.scan(&[])?;
+    }
+    let mut edited: Option<String> = None;
+    let mut lookahead = LOOKAHEAD;
+    for path in paths {
+        let current = edited.as_deref().unwrap_or(input);
+        let mut reader = Reader { b: current.as_bytes(), i: 0 };
+        let hits = reader.walk(std::slice::from_ref(path), &mut lookahead)?;
+        let Some(hit) = hits[0] else { continue; };
+        // For the first child remove a following comma if present.
+        // Otherwise the preceding comma already belongs to this cut.
+        reader.i = hit.end;
+        if reader.b[hit.member] != b',' {
+            reader.space();
+            reader.eat(b',');
+        }
+        let end = reader.i;
+        edited.get_or_insert_with(|| input.to_string()).replace_range(hit.member..end, "");
+    }
+    compact(edited.as_deref().unwrap_or(input), room)
 }
 
 fn append(out: &mut String, text: &str, room: &mut usize) -> Check<()> {
@@ -317,8 +383,13 @@ fn extract(raw: &str, kind: &str, room: &mut usize) -> Check<Value> {
     }
 }
 
+// Bound extra scanning for nested [#-N] steps independently of the
+// number of elements. Ordinary forward paths do no lookahead.
+const LOOKAHEAD: usize = 4 * crate::sort::BYTES;
+
 struct Frame {
     object: bool,
+    size: usize,
     count: usize,
     target: u32,
     remaining: u32,
@@ -374,6 +445,7 @@ impl Reader<'_> {
     fn string(&mut self, mut matches: u32, names: &[&[u8]]) -> Check<u32> {
         if !self.eat(b'"') { return Err(INVALID); }
         let mut n = 0;
+        let mut ended = false;
         while !self.eat(b'"') {
             let mut c = self.peek();
             if c < 32 { return Err(INVALID); }
@@ -388,12 +460,16 @@ impl Reader<'_> {
                         code = code * 16 + digit;
                         self.i += 1;
                     }
-                    if code > 127 { matches = 0; }
+                    if code > 127 && !ended { matches = 0; }
+                    // SQLite stops comparing at an escaped zero in a
+                    // label. Keep validating everything up to the quote.
+                    if code == 0 { ended = true; }
                     c = code as u8;
                 } else if b"\"\\/bfnrt".contains(&c) {
-                    matches = 0;
+                    if !ended { matches = 0; }
                 } else { return Err(INVALID); }
             }
+            if ended { continue; }
             let mut pending = matches;
             while pending != 0 {
                 let i = pop_bit(&mut pending);
@@ -422,11 +498,41 @@ impl Reader<'_> {
         self.number()
     }
 
+    // Count direct children from the first element of a nonempty array.
+    // Skip strings with the same escape rules as the validating pass.
+    // Nested commas never count. The caller still validates every token.
+    fn array_size(&self, budget: &mut usize) -> Check<usize> {
+        let mut probe = Reader { b: self.b, i: self.i };
+        let mut depth = 0usize;
+        let mut count = 1;
+        loop {
+            if probe.i - self.i >= *budget { return Err("JSON path lookahead limit exceeded"); }
+            match probe.peek() {
+                0 => return Err(INVALID),
+                b'"' => { probe.string(0, &[])?; continue; }
+                b'[' | b'{' => depth += 1,
+                b']' if depth == 0 => break,
+                b']' | b'}' => depth = depth.checked_sub(1).ok_or(INVALID)?,
+                b',' if depth == 0 => count += 1,
+                _ => {}
+            }
+            probe.i += 1;
+        }
+        *budget -= probe.i - self.i + 1;
+        Ok(count)
+    }
+
     // Each bit belongs to one requested path, including duplicates.
     // A frame remembers which requests have already matched a child.
     // This keeps the first duplicate label even when a deeper key is missing.
     fn scan(&mut self, paths: &[Vec<Part>]) -> Check<[Option<Hit>; MAX_PATHS]> {
+        let mut budget = LOOKAHEAD;
+        self.walk(paths, &mut budget)
+    }
+
+    fn walk(&mut self, paths: &[Vec<Part>], budget: &mut usize) -> Check<[Option<Hit>; MAX_PATHS]> {
         let mut stack = Vec::new();
+        let mut member = 0;
         let mut selected = (1u32 << paths.len()) - 1;
         let mut hits = [None; MAX_PATHS];
         let mut names: [&[u8]; MAX_PATHS] = [&[]; MAX_PATHS];
@@ -439,13 +545,13 @@ impl Reader<'_> {
             while pending != 0 {
                 let i = pop_bit(&mut pending);
                 if stack.len() == paths[i].len() {
-                    hits[i] = Some(Hit { start, end: self.i, kind, count: 0 });
+                    hits[i] = Some(Hit { member, start, end: self.i, kind, count: 0 });
                     target |= 1 << i;
                 }
             }
             if kind == "object" || kind == "array" {
                 if stack.len() == DEPTH { return Err(INVALID); }
-                stack.push(Frame { object: kind == "object", count: 0, target, remaining: selected & !target });
+                stack.push(Frame { object: kind == "object", size: 0, count: 0, target, remaining: selected & !target });
             }
             loop {
                 self.space();
@@ -464,6 +570,7 @@ impl Reader<'_> {
                     stack.pop();
                     continue;
                 }
+                member = self.i;
                 if frame.count > 0 {
                     if !self.eat(b',') { return Err(INVALID); }
                     self.space();
@@ -478,6 +585,10 @@ impl Reader<'_> {
                             selected |= 1 << i;
                         }
                         Part::Index(j) if !frame.object && *j == frame.count => selected |= 1 << i,
+                        Part::FromEnd(n) if !frame.object && *n != 0 => {
+                            if frame.size == 0 { frame.size = self.array_size(budget)?; }
+                            if frame.size.checked_sub(*n) == Some(frame.count) { selected |= 1 << i; }
+                        }
                         _ => {}
                     }
                 }

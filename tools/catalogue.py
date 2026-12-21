@@ -475,6 +475,16 @@ def check_records(run):
 
 
 JSON_ELEMENTS = [
+    ("middle IDs", "SELECT json_remove(json_group_array(TrackId ORDER BY TrackId),?,?) AS ids "
+     "FROM Track WHERE AlbumId=?", ["$[0]", "$[#-1]", 1], (1, 2, 10)),
+    ("last title", "SELECT json_extract(json_group_array(Name ORDER BY TrackId),?) AS last "
+     "FROM Track WHERE AlbumId=?", ["$[#-1]", 1], (1, 4, 20)),
+    ("trim titles", "SELECT json_remove(json_group_array(Name ORDER BY TrackId),?,?) AS playlist "
+     "FROM Track WHERE AlbumId=?", ["$[1]", "$[3]", 1], (1, 4, 20)),
+    ("hide duration", "SELECT json_remove(json_group_object(TrackId,Milliseconds ORDER BY TrackId),?) AS times "
+     "FROM Track WHERE AlbumId=?", ['$."14"', 1], (1, 4, 20)),
+    ("trim albums", ALBUM_IDS + "SELECT AlbumId,json_remove(ids,?,?) AS ids FROM q ORDER BY AlbumId",
+     [1, 3, "$[0]", "$[#-1]"], (3, 58, 3503)),
     ("ten IDs", "SELECT json_array_length(json_group_array(TrackId ORDER BY TrackId)) AS n "
      "FROM Track WHERE AlbumId=?", [1], (1, 2, 10)),
     ("tenth ID", "SELECT json_extract(json_group_array(TrackId ORDER BY TrackId),?) AS id "

@@ -18,6 +18,105 @@ class JsonTests(DatabaseCase):
             self.assertEqual(row, expected, (i, sql))
             self.assertEqual(list(map(type, row)), list(map(type, expected)), (i, sql))
 
+    def test_remove(self):
+        # Turso json.sqltest lines 1960–2002. Each path sees the previous
+        # result. A repeated key can expose the next member of the same name.
+        self.create("CREATE TABLE t(doc TEXT)")
+        for doc, paths in [
+            ('{"a": 5, "a": [5,4,3,2,1]}', ["$.a", "$.a[4]", "$.a[5]", "$.a"]),
+            ('{"a": {"b": {"c": 1, "c": 2}, "b": [1,2,3]}}', ["$.a.b.c", "$.a.b[1]"]),
+            ('[1,2,3,4,5]', ["$[0]", "$[4]", "$[5]"]),
+            ('{"arr": [1,2,3,4,5]}', ["$.arr[#-1]", "$.arr[#-3]", "$.arr[#-1]"]),
+            ('{}', ["$.a"]),
+            ('{"a": [[1,2], [3,4]]}', ["$.a[0][1]", "$.a[1]"]),
+            ('{"a": 1, "b": [1,2], "c": {"d": 3}}', ["$.a", "$.b[0]", "$.c.d"]),
+            ('{"key.with.dots": 1, "normal": 2}', ['$."key.with.dots"']),
+            ('{"a":{},"a":{"b":9}}', ["$.a.b"]),
+            ('[1,2,3]', ["$[0]"] * 3),
+            ('[1,2,3]', ["$[#]", "$[#-0]", "$[#-4]"]),
+            (' [ 42 , { "a" : [ 1 ] } , null ] ', ["$[1].a", "$[0]", "$[#-1]"]),
+            (' [ 1 ] ', []),
+            ('["🪐"]', ["$[0]", "$"]),
+            ('{"a":3}', ["$.a"]*16),
+        ]:
+            args = ",?" * len(paths)
+            self.compare(f"SELECT json_remove(?{args})", [doc, *paths])
+        for sql in (
+            "SELECT json_remove(),json_remove(NULL),json_remove(NULL,'$'),json_remove(42,'$.k')",
+            "SELECT json_remove(' [1] ',NULL),json_remove('[]','$[0]',NULL),json_remove('null')",
+            "SELECT json_array(json_remove('[1,2]','$[0]'),json_remove('[1]','$'),json_remove('true'))",
+            "SELECT json_quote(json_remove('1')),json_type(json_remove('[1,2]','$[#-1]'))",
+            "SELECT json_remove(json_remove('[0,1,2]','$[1]'),'$[0]') ->> 0",
+            "SELECT json_remove('[1,2,3]','$[0]')=json('[2,3]')",
+            "SELECT CASE WHEN 0 THEN json_remove('bad','$') ELSE 1 END",
+        ):
+            self.compare(sql)
+
+    def test_remove_matrix(self):
+        rng = random.Random(9002)
+        docs = [None, 'null', '[]', '{}', '-0', '2.700e+00', r'{"a\u0000x":[1],"a":[2,3]}',
+                r'{"a.b":1,"a":{"b":2}}', '[[[42]]]', r'{"\u0061":[-0,1e20],"a":[3]}',
+                r'{"a":[1,2],"a":[3,4],"b":true}', r'{"a":[{"b":1,"b":2},{}],"a":[{"b":0}]}']
+        for i in range(244):
+            cells = [rng.choice([None, True, False, i, -i, i/8, {"b": "🪐"}, [i, "x,y"], ["}", "]"],
+                                 '雪["\0', r'\"],x']) for _ in range(i % 9)]
+            item = {"a": cells, "b": cells[::-1], "a.b": {"": i}, "id": i}
+            docs.append(json.dumps(item if i % 3 else cells, indent=i % 3, ensure_ascii=i % 2 == 0))
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,doc TEXT)", 512, list(enumerate(docs)))
+        args = ["$.a", "$.b", "$.id", '$."a.b"', '$."a.b".""', "$.a[0]", "$.b[1]", "$.a[#-1]",
+                "$.a[#-2].b", "$.a[0].b", "$.a[0][#-1]", "$[0]", "$[1]", "$[#-1]", "$[#-1][#-1]"]
+        for n in range(32):
+            paths = rng.choices(args, k=1 + n % 16)
+            self.compare("SELECT id,json_remove(doc" + ",?" * len(paths) + ") FROM t ORDER BY id", paths)
+        self.compare("SELECT id,json_extract(doc,?,?,?,?),doc->? FROM t ORDER BY id",
+                     ["$.a[#-1]", "$.a[#-2]", "$.a[0]", "$.a[#-1]", "$.b[#-1]"])
+        self.compare("SELECT id,json_type(doc,?),json_array_length(doc,?) FROM t ORDER BY id",
+                     ['$."a.b".""', "$[#-1]"])
+        self.compare("SELECT json_remove(doc,?) AS k,count(*) FROM t GROUP BY k ORDER BY k", ["$.a"])
+        self.compare("SELECT id FROM t WHERE json_remove(doc,?)=? ORDER BY id", ["$[#-1]", "[]"])
+        self.compare("SELECT json_remove(d,?,?) FROM (SELECT doc AS d FROM t WHERE id=? LIMIT 1)", ["$.a", "$.b", 10])
+        self.compare("WITH q AS (SELECT doc FROM t WHERE id>=? ORDER BY id LIMIT ?) "
+                     "SELECT json_remove(doc,?) FROM q", [4, 3, "$.a"])
+        self.compare("SELECT a.id,json_remove(b.doc,'$.a') FROM t a LEFT JOIN t b ON a.id=b.id AND b.id<>2 "
+                     "WHERE a.id<=10 ORDER BY a.id")
+
+    def test_remove_aggregate(self):
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,doc TEXT)",
+                    rows=[(1,'{"a":[1,2]}'), (2,'{"a":[3]}'), (3,'{}'), (4,None)])
+        self.compare("SELECT json_group_array(json_remove(doc,?)) FROM t", ["$.a[0]"])
+        self.compare("SELECT json_group_array(DISTINCT json_remove(doc,'$.a')) FROM t")
+        self.compare("SELECT json_group_array(j) FROM (SELECT json_remove(doc,'$.a') AS j FROM t ORDER BY id)")
+        self.compare("SELECT json_remove(json_group_array(json_extract(doc,?)) FILTER (WHERE id<=?),?,?) "
+                     "AS list FROM t", ["$.a", 3, "$[#-1]", "$[0][0]"])
+        self.compare("SELECT json_remove(json_group_array(id),?) FROM t WHERE id<?", ["$[#-1]", 0])
+        self.compare("SELECT id,count(*) FROM t GROUP BY id ORDER BY json_remove(json_group_array(id),'$[0]'),id")
+
+    def test_remove_errors(self):
+        self.create("CREATE TABLE t(doc TEXT)", rows=[('{"a":1,"b":[1,]}',)])
+        for sql in ("SELECT json_remove(doc,'$.a') FROM t", "SELECT json_remove(doc,'$') FROM t",
+                    "SELECT json_remove(doc,NULL) FROM t", "SELECT json_remove(doc) FROM t",
+                    "SELECT json_remove('[]',1)", "SELECT json_remove(1.25,'$.k')",
+                    "SELECT json_remove(x'3132','$')", "SELECT json_remove('[1,2,]','$[#-1]')",
+                    "SELECT json_remove('[]'" + ",'$[0]'"*17 + ")",
+                    "SELECT json_remove(jsonb_group_array(doc),'$[0]') FROM t"):
+            self.cli(sql, error=True)
+        for path in ("$[#-]", "$[#2]", "$[#--1]", "$[#-2147483648]", "$[-1]", '$."x', '$."x"x', r'$."a\"b"'):
+            self.cli("SELECT json_remove('[1]',?)", "text:"+path, error=True)
+        self.cli("SELECT json_remove(?,?)", "text:" + "["*1001 + "]"*1001, "text:$", error=True)
+        self.compare("SELECT json_remove(?,?)", ["["*1000 + "]"*1000, "$[0]"])
+
+    def test_remove_limits(self):
+        # Repeated reads of one array share its count. Sequential edits
+        # must recount and their total extra scan volume is bounded.
+        doc = '["' + "x"*(5*1024*1024) + '",1]'
+        self.create("CREATE TABLE t(doc TEXT)", 65536, [(doc,)])
+        self.compare("SELECT json_extract(doc" + ",'$[#-1]'"*16 + ") FROM t")
+        error = self.cli("SELECT json_remove(doc" + ",'$[#-9]'"*16 + ") FROM t", error=True)
+        self.assertIn("lookahead limit", error)
+        self.compare("SELECT " + ",".join(["json_remove(doc,'$[0]')"]*4) + " FROM t")
+        error = self.cli("SELECT " + ",".join(["json_remove(doc,'$[1]')"]*4) + " FROM t", error=True)
+        self.assertIn("payload limit", error)
+
     def test_json_constructors(self):
         self.create("CREATE TABLE t(id INTEGER PRIMARY KEY)")
         for sql in (
@@ -415,7 +514,7 @@ class JsonTests(DatabaseCase):
                      "json_type('{x:1}')", "json_type('1 2')", "json_valid()", "json_array_length(doc,2)",
                      "json_valid(doc,?)", "json_type('null','.')"):
             self.cli(f"SELECT {expr} FROM t", error=True)
-        for path in ("", "$[", "$[]", "$[4294967296]", "$[0]x", "$[-1]", "$.", '$."key"', "$..x",
+        for path in ("", "$[", "$[]", "$[4294967296]", "$[0]x", "$[-1]", "$.", '$."key', "$..x",
                      "$[0" + "1"*5000 + "]", "$" + ".a"*1001):
             self.cli("SELECT json_type('[]',?)", "text:" + path, error=True)
         self.cli("SELECT json_type(doc,'$.a'),count(*) FROM t GROUP BY json_type(doc,'$.b')", error=True)

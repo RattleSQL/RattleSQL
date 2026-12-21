@@ -58,8 +58,8 @@ Python and Node. Page counts exclude the schema.
 ## Second sample
 
 The [second sample](https://rattlesql.dev/coverage.html#extra) asks about expressions,
-window functions and JSON. On SQLite 3.46.1 and 3.53.1, the checked CLI matched 198 of
-568 reads in order and refused 370 before returning a row. Of the 568, 470 test JSON.
+window functions and JSON. On SQLite 3.46.1 and 3.53.1, the checked CLI matched 226 of
+568 reads in order and refused 342 before returning a row. Of the 568, 470 test JSON.
 These cases exercise different features from the first sample. Keep the two scores separate.
 
 | Turso suite | Matched | Reads |
@@ -69,7 +69,7 @@ These cases exercise different features from the first sample. Keep the two scor
 | Arithmetic and math | 40 | 43 |
 | NULL | 6 | 6 |
 | Window functions | 29 | 37 |
-| JSON | 111 | 470 |
+| JSON | 139 | 470 |
 
 Run `make dialect-extra` with SQLite 3.46 or later and JSON support. Use
 `RATTLESQL_BIN=bazel-bin/rattlesql make dialect-extra` after `make proof` for the checked CLI.
@@ -807,6 +807,24 @@ look up a title and a missing key, and convert three JSONB aggregates to
 text. These include tracks of at least four minutes, durations by track
 ID and both empty containers. The CLI and both drivers check each result
 against SQLite, including the distinction between SQL NULL and JSON text.
+
+### Removing tracks
+
+Chinook album 1 has ten tracks. Drop the first and last IDs in one query.
+
+```sql
+SELECT json_remove(json_group_array(TrackId ORDER BY TrackId),
+                   '$[0]', '$[#-1]') AS ids
+FROM Track WHERE AlbumId = 1;
+```
+
+The result is `[6,7,8,9,10,11,12,13]`. The second path sees nine tracks.
+The [CLI and drivers](../tools/catalogue.py) visit two index pages and decode ten entries.
+Trimming a list of titles takes four pages and twenty records. Removing an entry
+from a duration map costs the same. Each operation changes only the result.
+
+The [edit tests](../tests/test_json.py) compare 8,192 combinations of documents and
+removal paths with SQLite, including duplicate keys and shifting array positions.
 
 ### JSON track lists
 
