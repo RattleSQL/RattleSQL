@@ -353,8 +353,8 @@ require a different link for this shared object. No verdict covers the
 library loaded by Python. Its callers must uphold the C contract.
 
 `make bindings-test` builds the shared library and C consumer and runs
-the Python tests. Python and Node share [762 parameter cases](fixture.py)
-compared with SQLite and 378 explicit rejections. [One test](test_reopened.py) kills a separate Rattle writer
+the Python tests. Python and Node share [775 parameter cases](fixture.py)
+compared with SQLite and 385 explicit rejections. [One test](test_reopened.py) kills a separate Rattle writer
 at each of the 12 transfer stops. The path API refuses a file with a journal
 before returning any rows. After recovery the test checks both balances
 against SQLite. It also checks indexed edits, rollback, a second crash

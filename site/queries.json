@@ -162,7 +162,8 @@
         "where-constant-condition-no-tables": 815,
         "where-constant-condition-no-tables-2": 821,
         "where-null-comparison-index-seek-regression-test": 829,
-        "where-self-referential-regression": 836
+        "where-self-referential-regression": 836,
+        "where-date-function-with-right-join": 880
       },
       "differentOrder": [
         "select-where-and",

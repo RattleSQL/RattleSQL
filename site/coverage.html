@@ -419,9 +419,11 @@
         <div id="catalogue"></div>
       </section>
       <section>
-        <h2>Queries from Turso</h2>
+        <h2 id="turso">Queries from Turso</h2>
         <output id="reads">…</output>
-        <p>We check row order for every query with ORDER BY, LIMIT or OFFSET. Open a group to see where an unordered query returned the same rows in a different order. Run <code>make dialect</code>.</p>
+        <p>All 358 reads in the first sample match SQLite. Of those, 355 return rows in the same order.
+          The other three leave order unspecified. Open WHERE or JOIN to find them.
+          <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/dialect.md#reproduce">Reproduce</a></p>
         <div id="suites"></div>
         <details id="extra">
           <summary>Second sample <span id="extra-count"></span></summary>

@@ -100,6 +100,9 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   Select both physical slots for stored patterns, including the right side of an outer join.
   Preserve NULL in a direct match. CONCAT skips it. Charge the entire pattern before allocation.
   Verify both argument orders, including NULL and an unclosed set, with `tests/test_functions.py`.
+- [Time](time.rt) returns NULL for malformed timestamps. Reject unsupported precision, clock reads and
+  modifiers explicitly. Compare test_time_matrix with old and new SQLite before widening the range.
+  Keep constant calls in the scalar evaluator. Bare time predicates test the numeric hour and preserve NULL.
 - [JSON reads](json.rt) walk strict text with an explicit stack. Keep syntax failures separate from
   unsupported inputs and resource limits. Only json_valid turns malformed text into 0. Validate the entire
   document even after a match or a NULL path. Keep the first duplicate key even when its child is absent.

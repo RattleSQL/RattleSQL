@@ -37,6 +37,11 @@ The upstream revision is [e716c4d73a63](https://github.com/tursodatabase/turso/t
   [RattleSQL](../../src/sql.rt) reuses its text encoder for the immediate JSON consumer.
   [Tests](../../tests/test_group.py) cover both [empty aggregates](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/agg-functions/default.sqltest#L271-L282)
   and nonempty ordered lists. Raw JSONB output is unsupported.
+* The [date and time parser](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/functions/datetime.rs#L225-L454)
+  supplies the field order and bounds for [time.rt](../../src/time.rt). The upstream clock
+  and modifier machinery depends on the VM. The reader handles one deterministic argument,
+  including [time cases](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/scalar-functions-datetime.sqltest#L441-L540)
+  compared against SQLite in `tests/test_functions.py`.
 * [Concatenation](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/vdbe/value.rs#L1338-L1402)
   and [grouped expressions](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/groupby/default.sqltest#L358-L368)
   inform NULL propagation and hidden labels in HAVING and ORDER BY. Compare SQLite text spelling

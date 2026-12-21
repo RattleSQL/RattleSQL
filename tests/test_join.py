@@ -62,6 +62,15 @@ class JoinTests(DatabaseCase):
             for mode in ("RIGHT", "FULL"):
                 self.compare(f"SELECT a.k,b.k FROM {left} a {mode} JOIN {right} b ON a.k=b.k ORDER BY 1,2")
 
+    def test_right_join_time(self):
+        # The pinned WHERE read, with controls that require real joined
+        # rows and a missing prefix. Time text uses its numeric hour in WHERE.
+        for clause in ("", " ON 0", " ON x.id=y.k", " ON x.k=y.k AND x.id<>2"):
+            source = " FROM a FULL JOIN b x ON a.id=x.k RIGHT JOIN b y" + clause
+            for expr in ("time('not a time')", "time('00:35')", "time('01:30')", "NOT time('invalid')",
+                         "time('no') OR a.id IS NULL", "time('01:00') AND x.id IS NULL", "time(y.id)"):
+                self.compare("SELECT count(*),count(x.id),count(y.id)" + source + " WHERE " + expr)
+
     def test_right_join_results(self):
         self.compare("SELECT a.id,x.id FROM a RIGHT JOIN (SELECT k,id FROM b ORDER BY id LIMIT 6) x "
                      "ON a.id=x.k AND x.id<>2 ORDER BY x.id",

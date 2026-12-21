@@ -37,6 +37,9 @@ def parameter_cases(path):
             CREATE INDEX words ON sample(s COLLATE BINARY);
             CREATE INDEX blobs ON sample(b);
             CREATE TABLE names(id INTEGER PRIMARY KEY, label TEXT);
+            CREATE TABLE clocks(id INTEGER PRIMARY KEY, stamp);
+            INSERT INTO clocks VALUES(1,'23:30:45-03:00'),(2,'01:30:45+03:00'),(3,'2026-11-19'),
+                (4,NULL),(5,'invalid'),(6,2460082),(7,2460082.2),(8,'12:00:00.123Z'),(9,'24:00');
             CREATE TABLE documents(id INTEGER PRIMARY KEY, doc TEXT);
             INSERT INTO documents VALUES(1, NULL), (2, 'null'), (3, '{"a":[0,"雪",null]}'),
                 (4, '{"a":[]}'), (5, '{"a":false}'), (6, '[0,1,2]'), (7, '{}');
@@ -60,6 +63,22 @@ def parameter_cases(path):
         cases = [("SELECT id FROM names WHERE label LIKE ? ORDER BY id", [pattern])
                  for pattern in ("_", "A\0b", "é", "雪_", "%ow%", "", None)]
         cases.extend([
+            ("SELECT time(?) AS stamp,typeof(time(?)),time(?) IS NULL", ["2023-05-19T01:30:45+03:00", None, "bad"]),
+            ("SELECT time(?),time(?),time(?),time(?)", [2460082, "2460082.2", "12:00\0bad", "24:01+12:30"]),
+            ("SELECT time(?),time(?),time(?)", ["01:30:00.998-12:34", "not a time", "23:59:59.999"]),
+            ("SELECT time(?) AS clock WHERE time(?)", ["04:00", "02:00"]),
+            ("SELECT time(?) AS clock WHERE time(?)", ["04:00", "00:15"]),
+            ("SELECT id,time(stamp) AS utc FROM clocks WHERE id>=? ORDER BY id", [1]),
+            ("SELECT time(stamp) AS utc,count(*) FROM clocks WHERE id>? GROUP BY time(stamp) ORDER BY utc", [0]),
+            ("SELECT id FROM clocks WHERE time(stamp)=time(?) ORDER BY id", ["15:00+03:00"]),
+            ("SELECT id FROM clocks WHERE time(stamp) LIKE ? ORDER BY id", ["%:30:45"]),
+            ("SELECT id FROM clocks WHERE time(stamp) IS NULL OR time(stamp) IN (?,?) ORDER BY id", ["12:00:00", None]),
+            ("SELECT count(*) FROM names a FULL JOIN clocks b ON a.id=b.id RIGHT JOIN clocks c "
+             "WHERE time(?)", ["not a time"]),
+            ("SELECT count(*) FROM names a FULL JOIN clocks b ON a.id=b.id RIGHT JOIN clocks c "
+             "WHERE time(?)", ["23:00-03:00"]),
+            ("SELECT a.id,b.id FROM names a RIGHT JOIN clocks b ON a.id=b.id AND time(b.stamp) "
+             "WHERE a.id IS NULL AND b.id>=? ORDER BY b.id", [0]),
             ("SELECT a.id,b.id FROM sample a RIGHT JOIN names b ON a.id=b.id AND b.label LIKE ? "
              "WHERE a.id IS NULL ORDER BY b.id", ["a%"]),
             ("SELECT a.id,b.id FROM sample a FULL JOIN names b ON a.id=b.id AND a.id>=? ORDER BY 1,2", [7]),
@@ -1153,6 +1172,7 @@ def parameter_cases(path):
 # The storage class is only known while scanning. These statements
 # expose column names first and fail before delivering a single result row.
 DATA_ERRORS = [
+    ("SELECT time(raw) AS clock FROM sample WHERE id=?", [2], "clock"),
     ("SELECT k || ? || min(r) AS amount FROM prices WHERE k=1 GROUP BY k", [" "], "amount"),
     ("SELECT id || ? || min(v) AS raw FROM readings WHERE id=8 GROUP BY id", [" "], "raw"),
     ("SELECT json_array_length(json_group_array(raw)) AS bad FROM sample WHERE id=?", [2], "bad"),
@@ -1199,6 +1219,12 @@ DATA_ERRORS = [
 
 
 REJECTED = [
+    ("SELECT time(?)", ["now"]),
+    ("SELECT time(?)", [b"12:00"]),
+    ("SELECT time(?)", ["12:00:59.9995+02:00"]),
+    ("SELECT time(?,?)", ["10:00", "+1 hour"]),
+    ("SELECT time(?) AS stamp WHERE time(?)", ["15:10", "now"]),
+    ("SELECT count(*) FROM clocks WHERE time(?)", ["subsecond"]),
     ("SELECT id FROM names RIGHT JOIN sample USING(id) WHERE id>?", [0]),
     ("SELECT id FROM names NATURAL FULL OUTER JOIN sample LIMIT ?", [5]),
     ("SELECT a.id FROM names a RIGHT JOIN names b ON a.id=b.id AND b.id>?", []),

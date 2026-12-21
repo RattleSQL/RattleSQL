@@ -1,0 +1,137 @@
+// Deterministic single-argument SQLite time(). The input can be a
+// Julian day, a clock reading or a calendar date with an optional time.
+use crate::{Cell, Check, Value};
+
+const DAY: i64 = 86_400;
+const END_MS: i64 = 464_269_060_800_000; // midnight after 9999-12-31
+
+pub fn read(cell: &Cell<'_>, room: &mut usize) -> Check<Value> {
+    let seconds = match cell {
+        Cell::Null => None,
+        Cell::Integer(n) => julian(*n as f64)?,
+        Cell::Real(n) => julian(*n)?,
+        Cell::Blob(_) => return Err("time needs a date, a clock reading or a Julian day"),
+        Cell::Text(text) => {
+            let s = text.split('\0').next().unwrap_or("");
+            if ["now", "subsec", "subsecond"].iter().any(|name| s.eq_ignore_ascii_case(name)) {
+                return Err("clock reads are unsupported");
+            }
+            let number = s.trim_matches(|c: char| c.is_ascii_whitespace() || c as u32 == 11);
+            if !number.is_empty() && crate::scalar::decimal(number) == number.len() {
+                julian(number.parse::<f64>().map_err(|_| "invalid Julian day")?)?
+            } else {
+                let mut input = Input { bytes: s.as_bytes(), fine: false };
+                let result = input.clock();
+                // SQLite versions disagree on rounding .9995 with offsets.
+                if input.fine { return Err("time supports up to millisecond precision"); }
+                result
+            }
+        }
+    };
+    let Some(n) = seconds else { return Ok(Value::Null); };
+    crate::function::charge(room, 8)?;
+    Ok(Value::Text(format!("{:02}:{:02}:{:02}", n / 3600, n / 60 % 60, n % 60)))
+}
+
+fn julian(n: f64) -> Check<Option<i64>> {
+    if !(0.0..5373484.5).contains(&n) { return Ok(None); }
+    // SQLite rounds the day to the nearest millisecond before dropping
+    // fractional seconds. Allow for a last-bit difference in decimal input.
+    let scaled = n * (DAY * 1000) as f64;
+    if (scaled % 1000.0 - 999.5).abs() < 0.25 {
+        return Err("Julian day too close to a rounding boundary");
+    }
+    let ms = (scaled + 0.5) as i64;
+    if ms >= END_MS { return Ok(None); }
+    Ok(Some((ms / 1000 + DAY / 2) % DAY))
+}
+
+struct Input<'a> {
+    bytes: &'a [u8],
+    fine: bool,
+}
+
+impl Input<'_> {
+    fn eat(&mut self, ch: u8) -> bool {
+        if self.bytes.first() != Some(&ch) { return false; }
+        self.bytes = &self.bytes[1..];
+        true
+    }
+
+    fn space(&mut self) {
+        while matches!(self.bytes.first(), Some(9..=13 | 32)) { self.bytes = &self.bytes[1..]; }
+    }
+
+    fn digits(&mut self, width: usize, min: i64, max: i64) -> Option<i64> {
+        let mut n = 0;
+        for &b in self.bytes.get(..width)? {
+            if !b.is_ascii_digit() { return None; }
+            n = n * 10 + (b - b'0') as i64;
+        }
+        self.bytes = &self.bytes[width..];
+        if n < min || n > max { return None; }
+        Some(n)
+    }
+
+    // Integer Gregorian date to Julian day number at noon. SQLite accepts
+    // days 1..31 even in short months. Only the range boundaries need the date.
+    fn date(&mut self) -> Option<i64> {
+        let negative = self.eat(b'-');
+        let year = self.digits(4, 0, 9999)? * if negative { -1 } else { 1 };
+        if year < -4713 || !self.eat(b'-') { return None; }
+        let month = self.digits(2, 1, 12)?;
+        if !self.eat(b'-') { return None; }
+        let day = self.digits(2, 1, 31)?;
+        let jan_feb = (14 - month) / 12;
+        let y = year + 4800 - jan_feb;
+        let m = month + 12 * jan_feb - 3;
+        Some(day + (153*m + 2)/5 + 365*y + y/4 - y/100 + y/400 - 32045)
+    }
+
+    fn offset(&mut self) -> Option<i64> {
+        self.space();
+        if self.bytes.is_empty() || self.eat(b'Z') || self.eat(b'z') { return Some(0); }
+        let sign = if self.eat(b'-') { -1 } else if self.eat(b'+') { 1 } else { return None; };
+        let h = self.digits(2, 0, 14)?;
+        if !self.eat(b':') { return None; }
+        Some(sign * (3600*h + 60*self.digits(2, 0, 59)?))
+    }
+
+    fn clock(&mut self) -> Option<i64> {
+        let day = if self.bytes.get(2) == Some(&b':') { 2451545 } else {
+            let day = self.date()?;
+            loop {
+                self.space();
+                if !self.eat(b'T') { break; }
+            }
+            day
+        };
+        let mut local = 0;
+        let mut offset = 0;
+        if !self.bytes.is_empty() {
+            let h = self.digits(2, 0, 24)?;
+            if !self.eat(b':') { return None; }
+            local = h*3600 + self.digits(2, 0, 59)?*60;
+            if self.eat(b':') {
+                local += self.digits(2, 0, 59)?;
+                if self.eat(b'.') {
+                    let mut digits = 0usize;
+                    while matches!(self.bytes.first(), Some(b'0'..=b'9')) {
+                        self.bytes = &self.bytes[1..];
+                        digits += 1;
+                    }
+                    if digits == 0 { return None; }
+                    self.fine = digits > 3;
+                }
+            }
+            offset = self.offset()?;
+            self.space();
+            if !self.bytes.is_empty() { return None; }
+        }
+        let utc = local - offset;
+        let instant = day * DAY - DAY / 2 + utc;
+        if instant < 0 || instant >= END_MS / 1000 { return None; }
+        // Without a nonzero offset SQLite retains the written hour 24.
+        Some(if offset == 0 { local } else { (utc + DAY) % DAY })
+    }
+}

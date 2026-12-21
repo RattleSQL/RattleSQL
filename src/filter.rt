@@ -40,6 +40,7 @@ pub enum Test {
     Span(Number, Number),
     Outside(Number, Number),
     Unknown, // comparison with a NULL argument
+    TruthyText, // a text function used as a predicate
     Above(Number, bool), // endpoint, inclusive
     Below(Number, bool),
     Missing,
@@ -68,7 +69,7 @@ impl Test {
     }
 
     pub fn seekable(&self) -> bool {
-        !matches!(self, Test::Different(_) | Test::Outside(_, _) | Test::Unknown | Test::Pattern { .. }
+        !matches!(self, Test::Different(_) | Test::Outside(_, _) | Test::Unknown | Test::TruthyText | Test::Pattern { .. }
             | Test::List(_, _) | Test::Set(_, _, _) | Test::Exists(_, _))
     }
 
@@ -126,6 +127,13 @@ impl Test {
     }
 
     pub fn accepts(&self, value: &Value) -> crate::Check<bool> {
+        if matches!(self, Test::TruthyText) {
+            return match value {
+                Value::Null => Ok(false),
+                Value::Text(s) => crate::scalar::truth(Value::Text(s.to_string())),
+                _ => Err("expected text predicate"),
+            };
+        }
         if let Test::Exists(keys, negated) = self {
             // An equality with NULL cannot witness a match. NOT EXISTS
             // includes such an outer row, even when the inner set has NULL.

@@ -547,6 +547,16 @@ JSON_FIELDS = [
 ]
 
 
+CLOCKS = [
+    ("midnight", "SELECT time(InvoiceDate) AS stamp,count(*) AS invoices FROM Invoice "
+     "GROUP BY time(InvoiceDate) ORDER BY stamp", [], (1, 10, 412)),
+    ("time zone", "SELECT InvoiceId,time(InvoiceDate) AS stamp FROM Invoice "
+     "WHERE time(InvoiceDate)=time(?) ORDER BY InvoiceId LIMIT ?", ["02:00+02:00", 3], (3, 2, 3)),
+    ("invoice joins", "SELECT count(*) FROM Employee a FULL JOIN Invoice b ON a.EmployeeId=b.InvoiceId "
+     "RIGHT JOIN Customer c ON b.CustomerId=c.CustomerId WHERE time(?)", ["07:00"], (1, 14, 479)),
+]
+
+
 OUTER_JOINS = [
     ("artists without albums", "SELECT a.ArtistId,a.Name FROM Album b RIGHT JOIN Artist a "
      "ON a.ArtistId=b.ArtistId WHERE b.AlbumId IS NULL ORDER BY a.ArtistId LIMIT ?", [100], (71, 7, 622)),
@@ -1164,7 +1174,7 @@ def run(app, env):
                                ("grouped windows", GROUP_WINDOWS), ("rolling", DURATIONS),
                                ("moving extrema", EXTREMA), ("window filters", FILTERS),
                                ("labels", LABELS), ("group labels", GROUP_LABELS), ("winners", WINNERS), ("prefixes", PREFIXES),
-                               ("group cases", GROUP_CASES), ("outer joins", OUTER_JOINS),
+                               ("group cases", GROUP_CASES), ("outer joins", OUTER_JOINS), ("clocks", CLOCKS),
                                ("aggregate filters", AGGREGATE_FILTERS), ("join filters", JOIN_FILTERS)):
             for name, sql, params, expected in queries:
                 answer, cost = measure(app, env, node, db, path, image, sql, params)

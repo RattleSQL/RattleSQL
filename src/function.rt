@@ -59,6 +59,7 @@ pub enum Key {
     Slice(Slice),
     Json(crate::json::Call),
     Length,
+    Time,
     Pattern { pattern: Option<String>, glob: bool, negated: bool },
     Equality(Value, bool), // bound bytes or NULL, negate
 }
@@ -66,7 +67,7 @@ pub enum Key {
 impl Key {
     pub fn same(&self, other: &Key) -> bool {
         match (self, other) {
-            (Key::Length, Key::Length) => true,
+            (Key::Length, Key::Length) | (Key::Time, Key::Time) => true,
             (Key::Slice(a), Key::Slice(b)) => a == b,
             (Key::Json(a), Key::Json(b)) => a == b,
             (Key::Pattern { pattern: a, glob: g, negated: x }, Key::Pattern { pattern: b, glob: h, negated: y }) =>
@@ -80,6 +81,7 @@ impl Key {
     pub fn evaluate(&self, cell: &Cell<'_>, room: &mut usize) -> Check<Value> {
         match self {
             Key::Length => length(cell),
+            Key::Time => crate::time::read(cell, room),
             Key::Slice(slice) => slice.evaluate(cell, room),
             Key::Json(call) => call.run(cell, room),
             Key::Pattern { pattern, glob, negated } => {

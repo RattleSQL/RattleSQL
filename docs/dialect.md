@@ -4,11 +4,11 @@
 The [corpus](corpus.md) exercises seven supported patterns on 13 tables. Here the SQL varies
 and the data stays fixed. Neither test estimates how many applications will run.
 
-On the [development branch](https://rattlesql.dev/coverage.html) 357 of 358 statements
-match SQLite 3.45.1, 3.46.1 and 3.53.1. Of those, 354 match in order and three return the same
-rows in a different order. One statement is refused. The sample includes constant expressions.
-The reader matches 52 of 52 SELECT cases, 102 of 103 WHERE cases, all 47 joins,
-31 of 31 GROUP BY cases, 44 of 44 aggregate cases and 46 of 46 subqueries.
+On the [development branch](https://rattlesql.dev/coverage.html) all 358 statements
+match SQLite 3.45.1, 3.46.1 and 3.53.1. Of those, 355 match in order and three return the same
+rows in a different order. The sample includes constant expressions.
+The sample covers 52 SELECT cases, 103 WHERE cases, 29 sorts, six offsets,
+47 joins, 31 GROUP BY cases, 44 aggregate cases and 46 subqueries.
 A separate [test](../tests/test_constants.py) compares 3,600 nested expressions, including
 both forms of CASE, COALESCE and IFNULL. It checks the type as well as the value of each result.
 [GLOB tests](../tests/test_sql.py) compare 900 generated patterns on 220 values against SQLite,
@@ -36,8 +36,24 @@ SQLite 3.53.1 uses the age index. RattleSQL scans in rowid order. Both return th
 The third order difference is a join of users over 70 with products sharing their ID.
 None of the three queries specifies ORDER BY.
 
-The [remaining query](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/where/default.sqltest#L880-L886)
-combines FULL JOIN, RIGHT JOIN and `time()`.
+### Time of day
+
+The [last query in the WHERE sample](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/where/default.sqltest#L880-L886)
+combines FULL JOIN, RIGHT JOIN and `WHERE time('not a time')`. SQLite returns
+NULL for the invalid time. No rows pass the filter, so the count is zero.
+[Controls](../tests/test_join.py) replace the input with a valid time, check
+missing rows and test the difference between midnight and a nonzero hour.
+
+[5,769 inputs](../tests/test_functions.py) cover calendar dates, UTC offsets, invalid
+text and Julian days. The CLI matched SQLite 3.45.1, 3.46.1 and 3.53.1. All three
+agree on millisecond input. With `23:59:59.9995+02:00`, SQLite 3.46.1 returns
+`21:59:59` and 3.53.1 returns `22:00:00`. RattleSQL rejects this precision.
+
+In Chinook all 412 invoice timestamps are midnight. Grouping them by
+[time](cli.md#time-of-day) visits ten data pages. Filtering for `02:00+02:00` and
+taking the first three invoices visits two pages and decodes three rows.
+`make catalogue` checks both results and a three-table join through the CLI,
+Python and Node. Page counts exclude the schema.
 
 ## Second sample
 

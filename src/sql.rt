@@ -521,6 +521,7 @@ fn integer(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) -> Prepare
 fn comparison_value(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) -> Prepared<Value> {
     if t.eat("null") { Ok(Value::Null) }
     else if t.rest.trim_start().starts_with('\'') { Ok(Value::Text(t.literal()?)) }
+    else if let Some(value) = scalar::time_argument(t, params, next)? { Ok(value) }
     else if let Some(value) = scalar::blob_literal(t)? { Ok(value) }
     else if let Some(x) = scalar::real_bound(t)? { Ok(Value::Real(x)) }
     else { operand(t, params, next) }
@@ -685,6 +686,16 @@ fn pattern_column(t: &mut Tokens<'_>, table: &Table, visible: &Scope, params: &[
     Ok(Some((key, op)))
 }
 
+fn time_column(t: &mut Tokens<'_>, table: &Table, visible: &Scope) -> Check<Option<usize>> {
+    let mut probe = Tokens { rest: t.rest };
+    if !probe.eat("time") || !probe.eat("(") { return Ok(None); }
+    if scalar::starts(&probe, visible.booleans && unshadowed(table)) { return Err("expected time column"); }
+    let slot = key_slot(&mut probe, table, visible, KeyUse::Input)?;
+    probe.expect(")")?;
+    t.rest = probe.rest;
+    Ok(Some(slot))
+}
+
 fn length_column(t: &mut Tokens<'_>, table: &Table, visible: &Scope) -> Check<Option<usize>> {
     let mut probe = Tokens { rest: t.rest };
     if !probe.eat("length") || !probe.eat("(") { return Ok(None); }
@@ -700,14 +711,17 @@ fn length_column(t: &mut Tokens<'_>, table: &Table, visible: &Scope) -> Check<Op
 
 // Bare numeric expressions test as nonzero. A trailing comparison
 // tests the selected value before NOT or a surrounding Boolean operator.
-fn numeric_test(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize, booleans: bool) -> Prepared<Test> {
+fn bare_test(t: &Tokens<'_>) -> bool {
     let mut probe = Tokens { rest: t.rest };
-    let bare = match probe.next() {
-        Ok(op) => ComparisonOp::parse(op).is_none() && !["is", "isnull", "notnull", "between", "in", "not"]
+    match probe.next() {
+        Ok(op) => ComparisonOp::parse(op).is_none() && !["is", "isnull", "notnull", "between", "in", "not", "like", "glob"]
             .iter().any(|s| op.eq_ignore_ascii_case(s)),
         Err(_) => true,
-    };
-    let test = if bare { Test::Different(Number::Int(0)) } else {
+    }
+}
+
+fn numeric_test(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize, booleans: bool) -> Prepared<Test> {
+    let test = if bare_test(t) { Test::Different(Number::Int(0)) } else {
         condition(t, &Domain::expression(false), params, next, booleans)?
     };
     Ok(test)
@@ -774,6 +788,13 @@ fn stored_pattern(t: &mut Tokens<'_>, table: &Table, visible: &Scope, params: &[
 fn predicate(t: &mut Tokens<'_>, table: &Table, visible: &Scope, params: &[Cell<'_>],
              next: &mut usize) -> Prepared<Step> {
     let booleans = visible.booleans && unshadowed(table);
+    if let Some(key) = time_column(t, table, visible)? {
+        let slot = if key == table.cols.len() { None } else { Some(table.cols[key].stored) };
+        let mut result = Domain::expression(true);
+        result.numeric = false;
+        let test = if bare_test(t) { Test::TruthyText } else { condition(t, &result, params, next, booleans)? };
+        return Ok(Step::Computed(slot, Key::Time, test));
+    }
     if let Some((key, call)) = json_column(t, table, visible, params, next)? {
         let test = if call.extract() {
             condition(t, &Domain::expression(true), params, next, booleans)?
@@ -1031,6 +1052,9 @@ fn term(t: &mut Tokens<'_>, table: &Table, visible: &Scope, params: &[Cell<'_>],
                 let mut start = Tokens { rest: t.rest };
                 if start.eat("case") {
                     case_filter(t, table, visible, params, next, program, depth)?;
+                } else if start.eat("time") {
+                    if !start.eat("(") || scalar::starts(&start, booleans) { return Err(error); }
+                    program.push(predicate(t, table, visible, params, next)?);
                 } else if start.eat("glob") || start.eat("like") || crate::json::start(&mut start).is_some() {
                     program.push(predicate(t, table, visible, params, next)?);
                 } else { return Err(error); }
@@ -2154,6 +2178,7 @@ pub fn projection(t: &mut Tokens<'_>, params: &[Cell<'_>],
     let mut calc = if t.eat("upper") { Calculation::Upper }
         else if t.eat("lower") { Calculation::Lower }
         else if t.eat("length") { Calculation::Key(Key::Length) }
+        else if t.eat("time") { Calculation::Key(Key::Time) }
         else if t.eat("round") { Calculation::Round }
         else if t.eat("typeof") { Calculation::TypeOf }
         else if t.eat("concat") { Calculation::Concat(String::new(), String::new()) }
@@ -2313,6 +2338,9 @@ fn computed_column(t: &mut Tokens<'_>, table: &Table, visible: &Scope, params: &
     if let Some((key, op)) = pattern_column(t, table, visible, params, next)? {
         return Ok(Some(computed_slot(table, key, op, computed)?));
     }
+    if let Some(key) = time_column(t, table, visible)? {
+        return Ok(Some(computed_slot(table, key, Key::Time, computed)?));
+    }
     if let Some(key) = length_column(t, table, visible)? {
         return Ok(Some(computed_slot(table, key, Key::Length, computed)?));
     }
@@ -2345,6 +2373,7 @@ fn group_field(t: &mut Tokens<'_>, table: &Table, visible: &Scope, names: &[Stri
                     let numeric = match transforms.iter().find(|(i, _)| *i == alias.output) {
                         Some((_, Transform::Function(Calculation::Key(Key::Json(call))))) =>
                             !call.text() && !call.extract(),
+                        Some((_, Transform::Function(Calculation::Key(Key::Time)))) => false,
                         Some((_, Transform::Function(calc))) =>
                             matches!(calc, Calculation::Arithmetic(_) | Calculation::Key(_) | Calculation::Round),
                         Some((_, Transform::Case(..) | Transform::Concat(..))) => false,

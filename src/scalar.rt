@@ -11,7 +11,7 @@ pub fn starts(t: &Tokens<'_>, booleans: bool) -> bool {
         if c.is_ascii_digit() || b"('?.+-~".contains(c) { return true; }
     }
     if crate::json::start(&mut probe).is_some() || constructor(&mut probe).is_some() { return true; }
-    if probe.eat("typeof") || probe.eat("coalesce") || probe.eat("ifnull") || probe.eat("cast")
+    if probe.eat("time") || probe.eat("typeof") || probe.eat("coalesce") || probe.eat("ifnull") || probe.eat("cast")
         || probe.eat("printf") || probe.eat("format") || probe.eat("glob") || probe.eat("like") { return probe.eat("("); }
     s.starts_with("x'") || s.starts_with("X'") || probe.eat("null") || probe.eat("case")
         || (booleans && (probe.eat("true") || probe.eat("false")))
@@ -19,7 +19,7 @@ pub fn starts(t: &Tokens<'_>, booleans: bool) -> bool {
 
 // The length of a decimal prefix. A sign, decimal point or exponent
 // without the required digits cannot turn arbitrary words into numbers.
-fn decimal(s: &str) -> usize { decimal_bytes(s.as_bytes()) }
+pub(crate) fn decimal(s: &str) -> usize { decimal_bytes(s.as_bytes()) }
 
 fn decimal_bytes(bytes: &[u8]) -> usize {
     let mut i = 0;
@@ -400,6 +400,14 @@ pub fn fallback_literal(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usiz
     Ok(Some(primary(t, params, next, &mut Eval::new(false), 0, true)?))
 }
 
+// Read just the call, leaving any following operator to the comparison.
+pub fn time_argument(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize)
+    -> Prepared<Option<Value>> {
+    let mut probe = Tokens { rest: t.rest };
+    if !probe.eat("time") || !probe.eat("(") { return Ok(None); }
+    Ok(Some(primary(t, params, next, &mut Eval::new(false), 0, true)?))
+}
+
 fn pattern_result(x: Value, y: Value, negated: bool, glob: bool, active: bool) -> Prepared<Value> {
     if !active { return Ok(Value::Null); }
     if matches!(x, Value::Null) || matches!(y, Value::Null) { return Ok(Value::Null); }
@@ -428,6 +436,16 @@ fn primary(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize,
         state.json = false;
         if !active { return Ok(Value::Null); }
         return Ok(template.render(&value.cell(), &mut state.room)?);
+    }
+    if t.eat("time") {
+        t.expect("(")?;
+        let before = *next;
+        let x = evaluate(t, params, next, state, depth+1, active)?;
+        t.expect(")")?;
+        state.json = false;
+        if !active { return Ok(Value::Null); }
+        return crate::time::read(&x.cell(), &mut state.room)
+            .map_err(|e| crate::sql::operand_error(before, *next, e));
     }
     if t.eat("typeof") {
         t.expect("(")?;

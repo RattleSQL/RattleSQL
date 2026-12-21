@@ -502,7 +502,7 @@ SELECT TrackId, upper(Name), length(Name), concat('Track ', TrackId) AS label
 FROM Track ORDER BY TrackId LIMIT 5;
 ```
 
-Use at most one column per call. Lengths and pattern matches can be group keys.
+Use at most one column per call. Lengths, times and pattern matches can be group keys.
 For other functions use an ungrouped SELECT without DISTINCT.
 Order by a source column. A row can produce up to 16 MiB of new text per projection.
 
@@ -541,6 +541,26 @@ A length group key can be a function call, its alias or its position.
 The reader computes each length once per input row for grouping. These keys
 use the regular sort budget. A length condition alone requires a table scan.
 A separate indexed equality can narrow the input before checking the length.
+
+### Time of day
+
+```sql
+SELECT time('23:30:45-03:00'), time(2460082.2), time('bad');
+-- 02:30:45 | 16:48:00 | NULL
+
+SELECT time(InvoiceDate) AS stamp, count(*) AS invoices
+FROM Invoice GROUP BY time(InvoiceDate) ORDER BY stamp;
+```
+
+**On main** `time(value)` returns text in HH:MM:SS form. Use a literal,
+a parameter, a column or an aggregate. A numeric value is a Julian day.
+A date without a time starts at midnight. An invalid date or time string
+returns NULL. A zone offset can [cross midnight](dialect.md#time-of-day).
+
+Use YYYY-MM-DD, HH:MM or HH:MM:SS, or join a date to a time with a space
+or T. A time can end in Z or a signed HH:MM offset. Seconds can include
+up to three fractional digits. RattleSQL refuses clock reads, modifiers,
+BLOBs, finer precision and Julian days near a rounding boundary.
 
 ### Grouping by a comparison
 

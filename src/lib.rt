@@ -11,6 +11,7 @@ mod schema;
 mod sql;
 mod derived;
 mod scalar;
+mod time;
 mod json;
 mod function;
 mod sort;

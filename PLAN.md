@@ -15,10 +15,10 @@ disposable files until locking, atomicity, durability and recovery have independ
 The pathless [writer](writer/README.md) and [SQL recovery demo](docs/transactions.md#one-query-two-answers)
 share a parser. Only disposable tests can persist a transaction.
 
-**Next action.** Implement deterministic time(value) in scalar expressions and on stored text.
-Compare clock strings, dates, time zones, NULL and malformed inputs across SQLite versions.
-Test constant WHERE with the new joins in tests/test_join.py, exercise timestamps through both SDKs
-and review the full `make dialect-record` diff. Keep clock reads and unsupported modifiers explicit.
+**Next action.** Add json_remove for strict text in src/json.rt. Apply paths in order and preserve duplicate
+labels, array positions and JSON subtypes. Reproduce Turso json.sqltest lines 1960–2002 with SQLite on
+disposable files. Compare literal, column and parameter forms in both SDKs. Check the shared output budget,
+review `make dialect-extra-record` and leave unsupported JSONB or malformed paths as explicit errors.
 
 Run `make test matrix dialect` for reads. [The 358 reads](docs/dialect.md) compare one closed
 snapshot with SQLite. For new matches run `make dialect-record` and review the named changes.
@@ -45,7 +45,7 @@ The C API accepts paths and complete byte images. Column names arrive before sca
   shared library, then the current packages in fresh processes. Set `RATTLESQL_PREVIOUS` to reuse old builds.
   New drivers reject the old engine on import. Node must resolve native symbols before the first query.
 - `make bindings-corpus bindings-node-corpus` compares [91 queries](docs/corpus.md) with SQLite.
-  [762 binding cases](bindings/fixture.py) also compare integer, text, BLOB and NULL parameters on both sources.
+  [775 binding cases](bindings/fixture.py) also compare integer, text, BLOB and NULL parameters on both sources.
   [BINARY equality](docs/indexes.md#text-and-blob-parameters) can use a covering index.
   `make bindings-indexes` compares the Linux read traces with scans. No non-binary text comparisons.
   [Parameter slices](bindings/README.md#what-was-checked) have checked bounds and contents.
@@ -134,7 +134,7 @@ languages and the acceptance details are working proposals.
 
 - [x] M10. All 16 catalogue requests match SQLite. [Python and TypeScript measurements](docs/music.md)
 
-- [x] M11. [SQL comparison](docs/dialect.md) matches 357/358 pinned statements and all 36 application queries.
+- [x] M11. [SQL comparison](docs/dialect.md) matches 358/358 pinned statements and all 36 application queries.
 
 - [x] M12. [Fresh SQL scripts](writer/README.md) and [disposable recovery](docs/transactions.md#one-query-two-answers).
 
@@ -155,6 +155,8 @@ languages and the acceptance details are working proposals.
     Test both cancellation paths and four Chinook requests. Keep merged names out until they can coalesce.
     [Text prefixes](docs/dialect.md#matching-text-prefixes) work in SELECT, GROUP BY and equality joins.
     Test LOWER and UPPER at 65,536 and 65,537 pairs with `make joins`. Seven requests run in `make catalogue`.
+  - [Time of day](docs/dialect.md#time-of-day) matches 5,769 inputs. Keep clock-dependent calls unsupported.
+    Check both true and unknown WHERE with RIGHT JOIN. The original 358 reads now all match, 355 in order.
   - Constant CASE, COALESCE and IFNULL support lazy evaluation. Check `tests/test_constants.py`.
   - [Derived results](docs/dialect.md#filtering-a-query-result) support outer filters, grouping and sorting.
     The first four B titles need 31 decoded rows. The four longest in the same window need all 100.

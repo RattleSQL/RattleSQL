@@ -28,6 +28,63 @@ class Functions(DatabaseCase):
                     for row, ref in zip(actual, expected):
                         self.assertEqual(list(map(type, row)), list(map(type, ref)))
 
+    def test_time(self):
+        # Pinned scalar-functions-datetime.sqltest, plus range and NULL boundaries.
+        self.compare(
+            "SELECT time('04:02:00'),time('2023-05-18 15:30:45'),time('2023-05-18T15:30:45')",
+            "SELECT time('2023-05-18 15:30:45.123'),time(2460082),time(2460082.2),time('2460082.2')",
+            "SELECT time('not a time'),time(NULL),time('25:05:01'),time('2024-02-02')",
+            "SELECT time('2023-05-18 15:30:45Z'),time('2023-05-18 23:30:45+07:00')",
+            "SELECT time('2023-05-19 01:30:45-05:00'),time('2023-05-18 23:30:45-03:00')",
+            "SELECT time('2023-05-19 01:30:45+03:00'),time('24:59'),time('24:59+00:00')",
+            "SELECT time('-4713-11-24 12:00'),time('9999-12-31 24:00'),time(-1),time(5373484.5)",
+            "SELECT time('00:00') IS NULL,time('12:00')=time(0),typeof(time(NULL)),time(time('23:45'))",
+            "SELECT CASE WHEN 1 THEN time('02:00') ELSE time('now') END,coalesce(time('invalid'),time(0))",
+            "SELECT json_array(time('2020-03-10 15:32:10Z'),time('broken')), time('12:00') LIKE '12%'")
+
+    def test_time_matrix(self):
+        dates = ["", "0000-01-01", "-0001-12-31 ", "1970-01-01T", "1970-01-01TT ",
+                 "2020-02-31 ", "2020-04-31 ", "-4713-11-23 ", "-4713-11-24 ", "9999-12-30 ",
+                 "9999-12-31 ", " 1970-01-01 ", "2000-01-01t", "2013-01-01\t"]
+        clocks = ["", "00:00", "00:01", "12:00", "00:00:00.000", "23:59:59", "23:59:59.999",
+                  "12:34:56.9", "24:00", "24:59:59", "25:00", "12:00:00.00", "12:34:00.", "1:23"]
+        zones = ["", "+00:00", "-00:00", "+00:01", "-14:00", " +14:59", "-14:59",
+                 " -13:13\t", "Z", "z ", "+15:00", "  ", "\nZ", "-09:30"]
+        values = [None, "", "not a time", "00:11", "12:13", "01:10:59.222+02:33", "08:39\0hi", "123\0:12",
+                  "00:00\0abc", "03:40:01.001+04:59", "24:00+00:00", "00:00+14:59", "2012", "2012.0",
+                  "0.99999999", "0000-00-00", "2012-01-01T", "-0000-01-01", "1.5", "23:30:45z",
+                  "12:12:12.", "-4713-11-24 11:59:59", "-4713-11-24 12:00", "23:53 +15:00", "雪"]
+        values.extend("".join(parts) for parts in itertools.product(dates, clocks, zones))
+        rng = random.Random(42)
+        values.extend(rng.uniform(0, 5373485) for _ in range(3000))
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,s)", rows=list(enumerate(values)))
+        self.compare("SELECT id,time(s) FROM t ORDER BY id",
+                     "SELECT id FROM t WHERE time(s) ORDER BY id",
+                     "SELECT id FROM t WHERE NOT time(s) ORDER BY id",
+                     "SELECT id FROM t WHERE time(s) IS NULL ORDER BY id",
+                     "SELECT id FROM t WHERE time(s)=time('12:00') ORDER BY id",
+                     "SELECT id FROM t WHERE time(s) LIKE '23%' OR time(s) IN ('12:00:00',NULL) ORDER BY id",
+                     "SELECT time(s),count(*) FROM t GROUP BY time(s) ORDER BY 1",
+                     "SELECT time(s) AS stamp,count(*) FROM t GROUP BY stamp ORDER BY time(s) DESC")
+
+    def test_time_column(self):
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY, time TEXT)",
+                    rows=[(1, "13:00-02:00"), (2, "20:45"), (3, "invalid"), (4, None)])
+        self.compare("SELECT time,time(time) FROM t ORDER BY id",
+                     "SELECT time(min(time)),time(max(time)) FROM t WHERE id<=2",
+                     "SELECT x.id,y.id FROM t x FULL JOIN t y ON x.id=y.id AND time(y.time) "
+                     "WHERE time(x.time) IS NULL ORDER BY 1,2",
+                     "SELECT time(stamp) FROM (SELECT time AS stamp FROM t ORDER BY id)")
+
+    def test_time_errors(self):
+        for arg in ("", "'now'", "'NoW'", "'subsec'", "'subsecond'", "'23:59:59.9995+02:00'",
+                    "'12:00', '+1 hour'", "1,'unixepoch'", "X'31323A3030'", "0.000011568287037"):
+            self.cli(f"SELECT time({arg})", error=True)
+        for value in ["now", "subsec", "12:00:00.1234", b"12:00"]:
+            self.create("CREATE TABLE t(s)", rows=[(value,)])
+            self.cli("SELECT time(s) FROM t", error=True)
+            self.cli("SELECT count(*) FROM t WHERE time(s)", error=True)
+
     def test_integer_format(self):
         # Both spellings in Turso agg-functions.sqltest truncate a REAL.
         self.compare("SELECT printf('%d',3.9),format('%d',3.9),format('%+05i',-3.9)",
