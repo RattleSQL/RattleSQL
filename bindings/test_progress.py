@@ -162,10 +162,23 @@ class Progress(unittest.TestCase):
             correlated = "SELECT x.id FROM samples x WHERE x.id IN (SELECT y.id FROM samples y WHERE y.id=x.id AND y.id=1)"
             joined = ("WITH a AS (SELECT id FROM samples WHERE id=1), b AS (SELECT id FROM samples) "
                       "SELECT a.id FROM a JOIN b USING(id)")
-            for query in (membership, exists, correlated, joined):
+            window = ("SELECT a.id,lag(b.s) OVER (ORDER BY a.id) FROM samples a "
+                      "JOIN samples b ON a.id=b.id WHERE a.id=1")
+            for query in (membership, exists, correlated, joined, window):
                 events.clear()
                 self.assertFalse(visit(source, query, self.fail, on_progress=stop, every=1))
                 self.assertEqual(events, [*one, boundary])
+
+    def test_join_window_delivery(self):
+        sql = ("SELECT a.id,lead(b.id) OVER w,count(*) OVER () FROM samples a LEFT JOIN samples b "
+               "ON a.id=b.id WINDOW w AS (ORDER BY a.id) ORDER BY a.id")
+        for visit, source in [(rattlesql.visit, self.path), (rattlesql.visit_image, self.image)]:
+            rows = []
+            self.assertFalse(visit(source, sql, lambda row: rows.append(row) or False))
+            self.assertEqual(rows, [(0, 1, 513)])
+            self.assertTrue(visit(source, sql + " LIMIT 0", self.fail, every=1, on_progress=self.fail))
+            self.assertTrue(visit(source, sql + " LIMIT 1 OFFSET 512", rows.append))
+            self.assertEqual(rows[-1], (512, None, 513))
 
     def test_join_progress_reaches_each_source(self):
         sql = ("SELECT a.id,c.id,d.id FROM samples a LEFT JOIN samples b USING(id) "

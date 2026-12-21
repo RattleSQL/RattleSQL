@@ -493,10 +493,55 @@ class WindowTests(DatabaseCase):
             "SELECT sum(id) OVER (),count(*) FROM (SELECT id FROM t)",
             "SELECT count(*) OVER () FROM (SELECT id FROM t) GROUP BY missing",
             "WITH q(v) AS (VALUES (1)) SELECT rank() OVER (ORDER BY t.id) FROM q",
-            "SELECT count(*) OVER () FROM t JOIN (SELECT id FROM t) AS q ON t.id=q.id",
+            "SELECT lag(id) OVER (ORDER BY t.id) FROM t JOIN (SELECT id FROM t) AS q ON t.id=q.id",
         ]:
             with self.subTest(sql=sql):
                 self.cli(sql, error=True)
+
+    def test_joined_windows(self):
+        self.create("""CREATE TABLE t(id INTEGER PRIMARY KEY,x INTEGER,v REAL,s TEXT COLLATE NOCASE);
+                       INSERT INTO t VALUES (1,2,3,'a'),(2,2,2.5,'A'),(3,5,4,'b'),(4,5,NULL,'c'),(7,NULL,9,'D');
+                       CREATE TABLE u(id INTEGER PRIMARY KEY,x INTEGER,s TEXT);
+                       INSERT INTO u VALUES (10,2,'b'),(11,2,'x'),(12,5,'a'),(13,6,NULL);""")
+        self.compare(
+            "SELECT a.id,lag(a.id) OVER (ORDER BY a.id) FROM t a JOIN t b ON a.id=b.id",
+            "SELECT a.id,b.id,lag(a.v) OVER w,lead(b.s) OVER w,typeof(last_value(a.v) OVER w) FROM t a "
+            "FULL JOIN u b ON a.x=b.x WINDOW w AS (ORDER BY a.id,b.id) ORDER BY a.id,b.id",
+            "SELECT u.id,lag(t.v,1,t.v) OVER (PARTITION BY u.x ORDER BY u.id,t.id) FROM t "
+            "RIGHT JOIN u ON t.x=u.x ORDER BY u.id,t.id",
+            "SELECT t.id,u.id,rank() OVER (ORDER BY t.s),count(u.id) OVER (PARTITION BY t.s) "
+            "FROM t LEFT JOIN u USING(x) ORDER BY t.id,u.id",
+            "SELECT DISTINCT x,nth_value(u.s,2) OVER (PARTITION BY x ORDER BY t.id,u.id ROWS BETWEEN "
+            "UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING) AS second FROM t JOIN u USING(x) ORDER BY x,second",
+            "SELECT a.id FROM t a LEFT JOIN u b ON a.x=b.x WHERE b.id IS NOT NULL "
+            "ORDER BY lag(b.s) OVER (ORDER BY a.id,b.id) DESC,a.id,b.id LIMIT 3 OFFSET 1",
+            "SELECT t.id,u.id,lag(t.v+u.id) OVER w,lead(u.id,1,t.id) OVER w "
+            "FROM t JOIN u ON t.x=u.x WINDOW w AS (ORDER BY t.rowid,u.rowid) ORDER BY t.id,u.id",
+            "SELECT t.id,u.id,count(*) FILTER (WHERE u.id>10) OVER w,sum(t.id<u.id) OVER w "
+            "FROM t LEFT JOIN u ON t.x=u.x WINDOW w AS (ORDER BY t.id,u.id ROWS 1 PRECEDING) ORDER BY t.id,u.id",
+            "SELECT t.x,count(u.id) AS n,lag(count(u.id)) OVER (ORDER BY t.x) FROM t LEFT JOIN u "
+            "ON t.x=u.x GROUP BY t.x HAVING count(*)>0 ORDER BY t.x",
+            "SELECT t.id,u.id,b.id,lead(b.v) OVER (ORDER BY t.id,u.id,b.id) FROM t "
+            "LEFT JOIN u ON t.x=u.x JOIN t b ON b.id=t.id ORDER BY t.id,u.id,b.id",
+            "SELECT count(*) OVER () FROM t JOIN (SELECT id FROM t) AS q ON t.id=q.id",
+            "WITH q(i) AS (VALUES(2),(7),(5)) SELECT i,t.id,lag(t.v) OVER (ORDER BY i,t.id) "
+            "FROM q LEFT JOIN t ON q.i=t.x ORDER BY i,t.id",
+        )
+        for expr in ("lag(id) OVER (ORDER BY t.id)", "lag(t.v) OVER (ORDER BY id)",
+                     "count(*) OVER (PARTITION BY x)", "rank() OVER (ORDER BY rowid)",
+                     "lag(bad.s) OVER (ORDER BY t.id)", "lead(u.s,1,id) OVER (ORDER BY u.id)"):
+            self.cli(f"SELECT {expr} FROM t JOIN u ON t.x=u.x LIMIT 0", error=True)
+
+    def test_join_window_limits(self):
+        self.create("CREATE TABLE t(i INTEGER PRIMARY KEY,k INTEGER);"
+                    "CREATE TABLE u(j INTEGER PRIMARY KEY,k INTEGER);"
+                    "INSERT INTO u VALUES(1,1),(2,1);", rows=[(i, 1) for i in range(32769)])
+        sql = ("SELECT count(*) OVER (),lead(u.j) OVER (ORDER BY t.i,u.j) "
+               "FROM t JOIN u ON t.k=u.k")
+        # LIMIT cannot truncate the inputs to the moving lookup or the whole-partition count.
+        self.compare(sql + " WHERE t.i<32768 ORDER BY t.i,u.j LIMIT 1")
+        self.assertIn("JOIN pair limit", self.cli(sql + " LIMIT 1", error=True))
+        self.assertEqual(self.cli(sql + " LIMIT 0"), "")
 
     def test_named_window(self):
         self.compare(

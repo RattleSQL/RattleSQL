@@ -3926,8 +3926,10 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
             true
         });
     }
-    if !pending.is_empty() && (join.is_some() || table.leading.is_some() || forced) {
-        return Err(PrepareError::Sql("expected one rowid table or a subquery for window functions"));
+    // A join restores each input's primary key in the combined row.
+    // Window functions see the final layout after ON and WHERE.
+    if !pending.is_empty() && (table.leading.is_some() || forced) {
+        return Err(PrepareError::Sql("window functions require rowid tables or query results"));
     }
     if distinct {
         if forced { return Err(PrepareError::Sql("forced indexes on DISTINCT are unsupported")); }

@@ -21,8 +21,8 @@ applying `upper` to a label built by `concat` in a common table expression.
 
 [Compare](https://rattlesql.dev/coverage.html#engines) RattleSQL on main, SQLite 3.53.1 and
 [pyturso 0.8.4](https://pypi.org/project/pyturso/0.8.4/). All three returned the same values,
-types, duplicates and order on **78 parameterized queries**. One query accounts for
-3,503 of the 3,878 rows. It counts recordings of each title with and without case folding.
+types, duplicates and order on **84 parameterized queries**. One query accounts for
+3,503 of the 3,899 rows. It counts recordings of each title with and without case folding.
 
 | Requests | Queries | Rows |
 |---|---:|---:|
@@ -35,10 +35,11 @@ types, duplicates and order on **78 parameterized queries**. One query accounts 
 | [Track lengths](#track-lengths-in-seconds) | 4 | 9 |
 | [Functions on window results](cli.md#functions-on-window-results) | 4 | 14 |
 | [Window literals and positions](#window-navigation) | 4 | 14 |
+| [Windows over joins](cli.md#windows-over-joins) | 6 | 21 |
 | [Title spellings](#title-spellings) | 1 | 3,503 |
 
 The first four groups preserve the original 52 queries and 269 rows.
-All 78 also matched with SQLite 3.45.1 and 3.46.1 as the reference.
+All 84 also matched with SQLite 3.45.1 and 3.46.1 as the reference.
 
 The [runner](../tools/turso_compare.py) uses the checked CLI and both file and in-memory
 APIs in Python and an installed Node package. The drivers also check column names.
@@ -294,10 +295,10 @@ byte order and 123rd under NOCASE. Counting recordings by title under NOCASE
 visits 58 pages for 3,503 tracks. Five share the title “The Trooper”.
 
 Run `RATTLESQL_BIN=bazel-bin/rattlesql make dialect-navigation` after `make proof`.
-On SQLite 3.45.1, 3.46.1 and 3.53.1 the checked CLI matched **77 of 82** queries
-and refused five before returning any rows. LAG and LEAD account for 37 of 38.
+On SQLite 3.45.1, 3.46.1 and 3.53.1 the checked CLI matched **78 of 82** queries
+and refused four before returning any rows. All 38 LAG and LEAD queries matched.
 FIRST_VALUE and LAST_VALUE account for 19 of 21, NTH_VALUE for 21 of 23.
-The five refusals use a self join, CASE, UNION ALL or large generated BLOBs.
+The four refusals use CASE, UNION ALL or large generated BLOBs.
 [Results](https://rattlesql.dev/coverage.html#navigation) link each match to its upstream query.
 
 This sample takes every single deterministic SELECT or WITH query with a named setup
@@ -607,7 +608,7 @@ Run `make verify` to repeat the comparison with the checked build.
 
 ## Join checks
 
-`make joins` runs [15,392 comparisons](../tools/joins.py) outside the pinned sample.
+`make joins` runs [17,120 comparisons](../tools/joins.py) outside the pinned sample.
 The checked CLI compares types and values in order. A refusal fails the run.
 All cases matched SQLite 3.45.1, 3.46.1 and 3.53.1 on eight schema pairs.
 Repeat with `make verify`.
@@ -617,8 +618,9 @@ Repeat with `make verify`.
 | 6,400 | Seven ON conditions for each of INNER, LEFT, RIGHT and FULL, plus USING and NATURAL for INNER and LEFT |
 | 800 | Eight rowid offsets on two INTEGER PRIMARY KEY columns, in all four join types |
 | 8,192 | Three tables, all 16 combinations of joins, four conditions, four filters and four projections |
+| 1,728 | Windows over four join types, three ON conditions, three filters and six projections |
 
-Each two-table case uses five filters and five projections. Keys include NULLs,
+The first 7,200 cases use five filters and five projections. Keys include NULLs,
 duplicates, embedded NULs, BLOBs and integers beyond the exact range of a double.
 
 [Four Chinook queries](../tools/catalogue.py) exercise [unmatched rows](cli.md#keeping-unmatched-rows)
@@ -626,6 +628,13 @@ in Python and Node. A RIGHT JOIN finds 71 artists without albums. A FULL JOIN
 returns 418 rows, one per album plus those 71 artists. Restricting ON to the
 first 100 album IDs keeps 100 matches, 220 artists and 247 albums without a
 match. Each query visits seven table pages and decodes 622 rows after schema lookup.
+
+Six [window queries](cli.md#windows-over-joins) join Chinook tables in all three clients.
+The Grunge playlist takes 31 page visits. The last running total is 4,122,018 ms
+for all 15 tracks. A three-table join finds the first
+and last songs by ID for playlists 16–18 in 41 visits. Two empty playlists take 25 visits.
+LEFT JOIN keeps a row for each, so `count(*) OVER w` returns one and
+`count(t.TrackId) OVER w` returns zero.
 
 The pinned joins include a [four-way self join](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/join/default.sqltest#L292)
 and queries mixing INNER and LEFT joins or chaining USING clauses.

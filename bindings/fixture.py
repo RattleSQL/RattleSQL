@@ -1443,6 +1443,21 @@ def parameter_cases(path):
             ("SELECT id,lag(?-id,0,?) OVER (ORDER BY id) FROM names ORDER BY id", [-2**63, None]),
             ("SELECT id,lag(id*?,1,id+?) OVER (ORDER BY id) FROM names WHERE id<?", [2, 1, 0]),
             ("SELECT DISTINCT lead(id%?,1,?) OVER (ORDER BY id) AS segment FROM names ORDER BY segment", [3, 0]),
+            ("SELECT a.id,lag(b.raw,?,?) OVER w AS previous,lead(a.raw,?,?) OVER w AS following "
+             "FROM sample a JOIN sample b ON b.id=a.id WHERE a.n>=? WINDOW w AS (ORDER BY b.id) "
+             "ORDER BY a.id", [1, b"\xca\xfe", 2, "a'\0b", 0]),
+            ("SELECT a.id,b.id,lead(b.label,?,?) OVER w AS later,count(b.id) OVER w AS n "
+             "FROM sample a LEFT JOIN names b ON a.id=b.id WHERE a.id>=? "
+             "WINDOW w AS (ORDER BY a.id ROWS BETWEEN ? PRECEDING AND ? FOLLOWING) ORDER BY a.id",
+             [1, "end", 7, 1, 2]),
+            ("SELECT a.id,b.id,lag(a.id) OVER w,lead(b.id) OVER w FROM sample a "
+             "FULL JOIN names b ON a.id=b.id AND a.id>=? WINDOW w AS (ORDER BY a.id,b.id) ORDER BY a.id,b.id", [3]),
+            ("SELECT p.k,count(n.id),lag(count(n.id),?,?) OVER (ORDER BY p.k) FROM prices p "
+             "LEFT JOIN names n ON n.id=p.id WHERE p.id>=? GROUP BY p.k ORDER BY p.k", [1, 0, 1]),
+            ("SELECT t.id,typeof(lag(t.r) OVER w),sum(t.id>?) FILTER (WHERE n.id<?) OVER w "
+             "FROM prices t RIGHT JOIN names n ON t.id=n.id WINDOW w AS (ORDER BY n.id) ORDER BY n.id", [2, 8]),
+            ("SELECT a.id FROM sample a JOIN names b ON a.id=b.id "
+             "ORDER BY lead(b.label,?,?) OVER (ORDER BY b.id),a.id LIMIT ?", [1, "?", 4]),
             ("SELECT quote(?),hex(?),quote(?),hex(?),quote(?),hex(?)",
              ["a'\0b", "a'\0b", b"\0\xff", b"\0\xff", None, None]),
             ("SELECT quote(?),hex(?),quote(?),hex(?)", [-2**63, 2**63-1, "", b""]),
@@ -1800,6 +1815,9 @@ DATA_ERRORS = [
 
 
 REJECTED = [
+    ("SELECT lag(id,?) OVER (ORDER BY a.id) FROM sample a JOIN names b ON a.id=b.id LIMIT 0", [1]),
+    ("SELECT lead(b.label,?) OVER (ORDER BY id) FROM sample a JOIN names b ON a.id=b.id", [1]),
+    ("SELECT lead(b.label,?,c.id) OVER (ORDER BY a.id) FROM sample a JOIN names b ON a.id=b.id", [1]),
     ("SELECT quote(lag(s,?) OVER w) ISNULL FROM sample WINDOW w AS (ORDER BY id)", [1]),
     ("SELECT quote(nth_value(raw,?) OVER w) FROM sample WINDOW w AS (ORDER BY id)", []),
     ("SELECT hex(lead(raw,?) OVER (),?) FROM sample", [1, 2]),

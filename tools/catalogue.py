@@ -1238,6 +1238,30 @@ ORDER BY TrackId""", [1], (10, 4, 20)),
      [100, 3, 6], (6, 3, 100)),
 ]
 
+JOIN_WINDOWS = [
+    ("album sequence", "SELECT t.TrackId,b.Title,lag(t.Name) OVER play AS previous FROM Track t "
+     "JOIN Album b ON b.AlbumId=t.AlbumId WHERE t.AlbumId=? WINDOW play AS (ORDER BY t.TrackId) "
+     "ORDER BY t.TrackId LIMIT ?", [1, 4], (4, 60, 3504)),
+    ("playlist lengths", "SELECT t.TrackId,t.Name,t.Milliseconds,sum(t.Milliseconds) OVER play AS elapsed "
+     "FROM PlaylistTrack p JOIN Track t ON t.TrackId=p.TrackId WHERE p.PlaylistId=? "
+     "WINDOW play AS (ORDER BY t.TrackId) ORDER BY t.TrackId DESC LIMIT ?", [16, 3], (3, 31, 8730)),
+    ("playlist boundaries", "SELECT DISTINCT p.PlaylistId,p.Name,count(t.TrackId) OVER list AS tracks,"
+     "first_value(t.Name) OVER list AS opening,last_value(t.Name) OVER list AS closing FROM Playlist p "
+     "LEFT JOIN PlaylistTrack r ON r.PlaylistId=p.PlaylistId LEFT JOIN Track t ON t.TrackId=r.TrackId "
+     "WHERE p.PlaylistId BETWEEN ? AND ? WINDOW list AS (PARTITION BY p.PlaylistId ORDER BY t.TrackId "
+     "ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING) ORDER BY p.PlaylistId LIMIT ?",
+     [16, 18, 3], (3, 41, 8760)),
+    ("artists by albums", "SELECT a.ArtistId,a.Name,count(b.AlbumId) AS albums,"
+     "rank() OVER (ORDER BY count(b.AlbumId) DESC) AS pos FROM Artist a LEFT JOIN Album b "
+     "ON a.ArtistId=b.ArtistId GROUP BY a.ArtistId,a.Name ORDER BY pos,a.ArtistId LIMIT ?", [5], (5, 7, 622)),
+    ("empty playlists", "SELECT p.PlaylistId,p.Name,count(*) OVER w AS pairs,count(t.TrackId) OVER w AS tracks "
+     "FROM Playlist p LEFT JOIN PlaylistTrack t ON p.PlaylistId=t.PlaylistId WHERE p.PlaylistId BETWEEN ? AND ? "
+     "WINDOW w AS (PARTITION BY p.PlaylistId) ORDER BY p.PlaylistId,t.TrackId", [6, 7], (2, 25, 8717)),
+    ("previous invoice", "SELECT i.InvoiceId,c.LastName,i.Total-lag(i.Total) OVER w AS delta "
+     "FROM Invoice i JOIN Customer c ON c.CustomerId=i.CustomerId WHERE i.CustomerId=? "
+     "WINDOW w AS (ORDER BY i.InvoiceId) ORDER BY i.InvoiceId LIMIT ?", [1, 4], (4, 12, 413)),
+]
+
 WINDOW_LITERALS = [
     ("previous title", "SELECT TrackId,quote(lag(Name,?) OVER play) AS previous FROM Track "
      "WHERE AlbumId=? WINDOW play AS (ORDER BY TrackId) ORDER BY TrackId LIMIT ?", [1, 1, 4], (4, 4, 20)),
@@ -1718,6 +1742,7 @@ def run(app, env):
                                ("multiple windows", MULTIPLE_WINDOWS), ("neighbors", NEIGHBORS),
                                ("neighbor inputs", NEIGHBOR_INPUTS), ("window functions", WINDOW_FUNCTIONS),
                                ("paired windows", PAIRED_WINDOWS), ("window literals", WINDOW_LITERALS),
+                               ("joined windows", JOIN_WINDOWS),
                                ("window collations", WINDOW_COLLATIONS), ("result collations", ORDER_COLLATIONS),
                                ("frame values", FRAME_VALUES + FRAME_EXPRESSIONS), ("moving", MOVING),
                                ("grouped windows", GROUP_WINDOWS), ("rolling", DURATIONS),

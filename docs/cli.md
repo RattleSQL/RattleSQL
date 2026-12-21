@@ -309,14 +309,37 @@ LIMIT 4;
 pagination. Order those rows by a selected column, alias or position.
 `count(DISTINCT x) OVER (...)` is unsupported.
 
-On a rowid table or a [query result](#reading-a-query-result), up to 16 functions
-can share a window or use different ones. Each partition or order list accepts up
+Up to 16 functions can share a window or use different ones on a rowid table,
+a [query result](#reading-a-query-result) or a join. Each partition or order list accepts up
 to eight [keys](#window-collations). Use a unique key to make row order within ties predictable.
 Ranking table rows requires ORDER BY. A scalar aggregate has at most one
 row to rank. On a subquery result, omitting ORDER BY uses delivery order.
 The [sort limits](#inspect-and-query) cover the input and results together, including
 one extra slot per row for the rowid and one for each window result.
-Use at most 16 definitions. Joins, window inheritance and EXCLUDE are unsupported in this SELECT.
+Use at most 16 definitions. Window inheritance and EXCLUDE are unsupported.
+
+### Windows over joins
+
+On main, a window sees the pairs that survive ON and WHERE. With GROUP BY it sees
+the groups left by HAVING. To find the running time of the Grunge playlist, join
+its track IDs to the catalogue and add each duration in ID order.
+
+```sql
+SELECT t.TrackId, t.Name, t.Milliseconds,
+       sum(t.Milliseconds) OVER play AS elapsed
+FROM PlaylistTrack p JOIN Track t ON t.TrackId = p.TrackId
+WHERE p.PlaylistId = 16
+WINDOW play AS (ORDER BY t.TrackId)
+ORDER BY t.TrackId DESC LIMIT 3;
+```
+
+The last three songs come back in reverse order. The running time at “Hunger Strike”
+includes all 15 songs, a total of 4,122,018 ms. [Compare](dialect.md#join-checks)
+the work for this query and two empty playlists.
+
+Qualify shared column names. When one row can match several others, use a key
+from each side to break ties. LIMIT applies after the window. It cannot reduce
+the [join limit](#joining-tables) of 65,536 candidate pairs.
 
 <a id="comparing-albums-on-main"></a>
 

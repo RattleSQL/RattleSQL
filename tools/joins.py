@@ -59,6 +59,25 @@ def statements(offsets):
         yield f"SELECT {fields} FROM a {join} b {condition} {where}{tail}"
 
 
+def window_joins():
+    # The pair (v,w) is unique even after padding unmatched inputs.
+    # Reuse a key across peers, then break ties for positional lookups.
+    for join, condition, where, value in product(
+        JOINS,
+        ["a.k=b.k", "a.k=b.k AND v<w", "a.k=b.k OR v=w"],
+        ["", "WHERE b.k IS NULL", "WHERE w<9 OR v<12"],
+        ["lag(a.k) OVER seq,lead(b.k) OVER seq",
+         "count(b.k) OVER grp,rank() OVER (ORDER BY a.k)",
+         "row_number() OVER seq,sum(w) OVER seq",
+         "first_value(b.k) OVER seq,last_value(a.k) OVER seq",
+         "count(*) FILTER (WHERE w<9) OVER grp,sum(v<w) OVER seq",
+         "nth_value(v,2) OVER seq,typeof(lead(b.k) OVER seq)"],
+    ):
+        yield (f"SELECT v,w,{value} FROM a {join} b ON {condition} {where} "
+               "WINDOW seq AS (PARTITION BY a.k ORDER BY v,w ROWS BETWEEN 1 PRECEDING AND 1 FOLLOWING),"
+               "grp AS (PARTITION BY b.k) ORDER BY v,w LIMIT 17 OFFSET 1")
+
+
 def chains():
     # Reuse a table to expose repeated keys in the intermediate result.
     # Each v or w is unique within its own source. Qualify every reference.
@@ -138,7 +157,7 @@ def main():
             create(path, left, right, rng)
             before = fingerprint(path)
             with closing(sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
-                for sql in chain(statements(left == right == "INTEGER PRIMARY KEY"), chains()):
+                for sql in chain(statements(left == right == "INTEGER PRIMARY KEY"), chains(), window_joins()):
                     result = subprocess.run([BINARY, path, sql], text=True, capture_output=True, timeout=10)
                     try:
                         if compare(result, db.execute(sql).fetchall(), sql) != "match":
