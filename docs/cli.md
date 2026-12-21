@@ -599,7 +599,7 @@ Ordering by the original aggregate uses its raw value. HAVING accepts a
 numeric output alias such as `characters`. Text results share the 16 MiB
 group payload limit with the aggregates. Use `typeof`, `round` or an
 [integer label](#integer-labels) on REAL aggregates. Nesting scalar functions
-around an aggregate is unsupported.
+around an aggregate is unsupported except for [JSON reads](#reading-a-json-aggregate).
 
 <a id="inline-rows-on-main"></a>
 
@@ -871,7 +871,32 @@ Use SQLite 3.45 or newer for comparisons involving ordered JSON fragments.
 In `json_group_object`, keys can be a string literal, a text or integer column, or a column
 cast to TEXT. Repeated keys appear in the output. A zero byte ends a key
 but survives in a value as `\u0000`. The reader refuses NULL keys, REALs,
-BLOBs and JSONB. Escaped text counts toward the 16 MiB group limit.
+BLOBs and raw JSONB. Escaped text counts toward the 16 MiB group limit.
+
+#### Reading a JSON aggregate
+
+**On main** use `json_extract`, `json_array_length`, `json_type`,
+`json_valid` or `json` directly on a JSON array or object aggregate.
+
+```sql
+SELECT json_extract(
+  json_group_array(Name ORDER BY TrackId),
+  '$[0]', '$[9]'
+) AS titles
+FROM Track WHERE AlbumId = 1;
+```
+
+One path returns an SQL value. Several paths return a JSON array in
+the requested order. The [playlist](dialect.md#one-album-three-plans)
+uses two paths into an array of records. FILTER goes inside the outer
+call, after the aggregate. Paths can be parameters. The encoded list
+and any new text extracted from it share the 16 MiB group budget.
+
+`json(jsonb_group_array(...))` and `json(jsonb_group_object(...))` return
+compact text directly. The reader validates the completed document and
+reuses its bytes. It cannot return raw JSONB or read binary JSON columns.
+On empty input SQLite 3.45.1 and 3.46.1 return TEXT for the raw aggregate
+and 3.53.1 returns a BLOB. All three agree on `[]` and `{}` after `json()`.
 
 <a id="joining-tables-on-main"></a>
 

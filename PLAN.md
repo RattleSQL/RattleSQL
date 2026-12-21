@@ -15,11 +15,10 @@ disposable files until locking, atomicity, durability and recovery have independ
 The pathless [writer](writer/README.md) and [SQL recovery demo](docs/transactions.md#one-query-two-answers)
 share a parser. Only disposable tests can persist a transaction.
 
-**Next action.** Allow a JSON scalar to read a JSON aggregate directly. Start with JSON, JSON_TYPE
-and JSON_ARRAY_LENGTH on lists and objects. Test nested values, escapes, ordering, FILTER and byte limits
-in tests/test_group.py and compare Chinook file and image queries. Inspect Turso agg-functions.sqltest
-lines 271 and 278. For JSON(JSONB_GROUP_*), test a fused text result on both SQLite versions.
-Raw empty JSONB aggregates differ (3.46.1 returns text, 3.53.1 a BLOB). Keep raw JSONB unsupported.
+**Next action.** Concatenate an aggregate and a grouping key with ||. See Turso groupby.sqltest
+lines 360 and 367. Support a projected label, hidden ORDER BY and HAVING LIKE. Check NULL, hidden inputs,
+the text budget and SQLite REAL spelling across versions. Compare typed rows in tests/test_group.py,
+review `make dialect-record` and exercise a grouped Chinook label in both SDKs.
 
 Run `make test matrix dialect` for reads. [The 358 reads](docs/dialect.md) compare one closed
 snapshot with SQLite. For new matches run `make dialect-record` and review the named changes.
@@ -46,7 +45,7 @@ The C API accepts paths and complete byte images. Column names arrive before sca
   shared library, then the current packages in fresh processes. Set `RATTLESQL_PREVIOUS` to reuse old builds.
   New drivers reject the old engine on import. Node must resolve native symbols before the first query.
 - `make bindings-corpus bindings-node-corpus` compares [91 queries](docs/corpus.md) with SQLite.
-  [724 binding cases](bindings/fixture.py) also compare integer, text, BLOB and NULL parameters on both sources.
+  [739 binding cases](bindings/fixture.py) also compare integer, text, BLOB and NULL parameters on both sources.
   [BINARY equality](docs/indexes.md#text-and-blob-parameters) can use a covering index.
   `make bindings-indexes` compares the Linux read traces with scans. No non-binary text comparisons.
   [Parameter slices](bindings/README.md#what-was-checked) have checked bounds and contents.
@@ -135,7 +134,7 @@ languages and the acceptance details are working proposals.
 
 - [x] M10. All 16 catalogue requests match SQLite. [Python and TypeScript measurements](docs/music.md)
 
-- [x] M11. [SQL comparison](docs/dialect.md) matches 353/358 pinned statements and all 36 application queries.
+- [x] M11. [SQL comparison](docs/dialect.md) matches 355/358 pinned statements and all 36 application queries.
 
 - [x] M12. [Fresh SQL scripts](writer/README.md) and [disposable recovery](docs/transactions.md#one-query-two-answers).
 
@@ -207,6 +206,8 @@ languages and the acceptance details are working proposals.
     Use test_constructor_subtypes for skipped expressions and test_json_constructor_limits for nested output.
     [Track records](https://rattlesql.dev/coverage.html#records) allow 16 fields. Compare ten IDs on two
     index pages with complete JSON on four pages and a 58-page scan in `make catalogue`.
+    [Reading aggregate results](docs/cli.md#reading-a-json-aggregate) supports direct JSON paths. Check
+    all eight catalogue reads and tests/test_group.py. Keep raw JSONB unsupported across SQLite versions.
     [Nested lists](https://rattlesql.dev/coverage.html#elements) preserve direct JSON fragments. Test DISTINCT
     on extracted values, seven Chinook queries on SQLite 3.45+ and agg-functions.sqltest lines 388 and 395.
   - [Per-album numbering](docs/dialect.md#longest-tracks) matches SQLite in four Chinook queries.

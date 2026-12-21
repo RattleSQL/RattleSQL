@@ -296,6 +296,7 @@ function showRecords(runs) {
   const notes = {
     IDs: 'The album index holds both IDs. The track table stays closed.',
     details: 'Two index pages locate the tracks. Two table pages supply the titles and durations.',
+    ends: 'The reader builds the same ten records, then sends only the first and last titles. The page count stays the same.',
     scan: 'The same ten tracks come back, byte for byte. The reader checks all 3,503 tracks.',
   };
   function display() {
@@ -309,8 +310,12 @@ function showRecords(runs) {
     document.getElementById('record-work').textContent =
       work.pages + ' page visits · ' + work.decoded.toLocaleString('en-US') + ' records decoded';
     document.getElementById('record-note').textContent = notes[name];
-    document.getElementById('record-result').textContent = JSON.stringify(JSON.parse(rows[0][0])[0], null, 2);
-    const clause = name === 'IDs' ? "'id'" : name === 'details' ? "'title'" : 'NOT INDEXED';
+    const value = rows[0][0];
+    const result = JSON.parse(value);
+    document.getElementById('record-bytes').textContent = new TextEncoder().encode(value).length + ' bytes';
+    document.getElementById('record-caption').textContent = name === 'ends' ? 'Both titles' : 'First of ten tracks';
+    document.getElementById('record-result').textContent = JSON.stringify(name === 'ends' ? result : result[0], null, 2);
+    const clause = {IDs: "'id'", details: "'title'", ends: 'json_extract', scan: 'NOT INDEXED'}[name];
     showClause(document.getElementById('record-sql'), sql, params, clause);
   }
   document.querySelector('#records fieldset').addEventListener('change', display);

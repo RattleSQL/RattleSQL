@@ -312,12 +312,17 @@ def coverage(page, url):
         press(page, "#totals input:checked", "ArrowRight")
     elements = json.loads((SITE / "elements.json").read_text())
     visit(page, url + "coverage.html#records", "#records[open] #record-sql mark")
-    for name, token in (("IDs", "'id'"), ("details", "'title'"), ("scan", "NOT INDEXED")):
+    for name, token in (("IDs", "'id'"), ("details", "'title'"), ("ends", "json_extract"), ("scan", "NOT INDEXED")):
         run = elements["records"][name]
         sql = run["sql"].replace("?", str(run["params"][0]))
         assert page.locator("#record-sql").text_content() == sql
         assert page.inner_text("#record-sql mark").startswith(token)
-        assert json.loads(page.inner_text("#record-result")) == json.loads(run["rows"][0][0])[0]
+        value = run["rows"][0][0]
+        rows = json.loads(value)
+        assert json.loads(page.inner_text("#record-result")) == (rows if name == "ends" else rows[0])
+        assert page.inner_text("#record-bytes") == f"{len(value.encode())} bytes"
+        assert page.inner_text("#record-caption") == ("Both titles" if name == "ends" else "First of ten tracks")
+        fits(page)
         cost = run["work"]
         assert page.locator("#record-pages i.read").count() == cost["pages"]
         assert page.inner_text("#record-work") == f"{cost['pages']} page visits · {cost['decoded']:,} records decoded"

@@ -436,6 +436,17 @@ RECORD_QUERIES = [
     ("IDs", RECORD_SQL.format(details="", hint=""), (1, 2, 10)),
     ("details", RECORD_SQL.format(details=DETAILS, hint=""), (1, 4, 20)),
     ("scan", RECORD_SQL.format(details=DETAILS, hint=" NOT INDEXED"), (1, 58, 3503)),
+    ("ends", """SELECT json_extract(
+  json_group_array(
+    json_object(
+      'id', TrackId, 'album', AlbumId,
+      'title', Name, 'ms', Milliseconds
+    ) ORDER BY TrackId
+  ),
+  '$[0].title', '$[9].title'
+) AS titles
+FROM Track
+WHERE AlbumId=?""", (1, 4, 20)),
 ]
 
 
@@ -454,11 +465,30 @@ def check_records(run):
     ids = [{"id": t["id"], "album": t["album"]} for t in json.loads(full[0][0])]
     if ids != json.loads(replay["IDs"]["rows"][0][0]):
         raise ValueError("covered and detailed track IDs disagree")
+    tracks = json.loads(full[0][0])
+    ends = replay["ends"]["rows"][0][0]
+    if json.loads(ends) != [tracks[0]["title"], tracks[-1]["title"]]:
+        raise ValueError("first and last titles disagree with the complete album")
+    print(f"track records · {len(full[0][0].encode())} bytes, two titles · {len(ends.encode())} bytes", flush=True)
     if replay != json.loads((ROOT / "site/elements.json").read_text())["records"]:
         raise ValueError("review track records in site/elements.json")
 
 
 JSON_ELEMENTS = [
+    ("ten IDs", "SELECT json_array_length(json_group_array(TrackId ORDER BY TrackId)) AS n "
+     "FROM Track WHERE AlbumId=?", [1], (1, 2, 10)),
+    ("tenth ID", "SELECT json_extract(json_group_array(TrackId ORDER BY TrackId),?) AS id "
+     "FROM Track WHERE AlbumId=?", ["$[9]", 1], (1, 2, 10)),
+    ("missing title", "SELECT json_type(json_group_object(TrackId,Name),?) AS kind FROM Track WHERE AlbumId=?",
+     ["$.14", 0], (1, 2, 0)),
+    ("song title", "SELECT json_extract(json_group_object(TrackId,Name),?) AS title FROM Track WHERE AlbumId=?",
+     ["$.14", 1], (1, 4, 20)),
+    ("long track list", "SELECT json(jsonb_group_array(Name ORDER BY TrackId) FILTER (WHERE Milliseconds>=?)) "
+     "AS tracks FROM Track WHERE AlbumId=?", [240000, 1], (1, 4, 20)),
+    ("album durations", "SELECT json(jsonb_group_object(TrackId,Milliseconds ORDER BY TrackId)) AS durations "
+     "FROM Track WHERE AlbumId=?", [100], (1, 4, 18)),
+    ("missing playlist", "SELECT json(jsonb_group_array(Name)),json(jsonb_group_object(TrackId,Name)) "
+     "FROM Track WHERE AlbumId=?", [0], (1, 2, 0)),
     ("first two", ALBUM_IDS + "SELECT json_group_array(json_extract(ids,?,?) ORDER BY AlbumId) AS picks FROM q",
      [1, 3, "$[0]", "$[1]"], (1, 58, 3503)),
     ("nested arrays", ALBUM_CODES.format(arrow="->"), [1, 3], (1, 58, 3503)),

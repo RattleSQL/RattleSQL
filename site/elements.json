@@ -96,6 +96,25 @@
         "pages": 58,
         "decoded": 3503
       }
+    },
+    "ends": {
+      "sql": "SELECT json_extract(\n  json_group_array(\n    json_object(\n      'id', TrackId, 'album', AlbumId,\n      'title', Name, 'ms', Milliseconds\n    ) ORDER BY TrackId\n  ),\n  '$[0].title', '$[9].title'\n) AS titles\nFROM Track\nWHERE AlbumId=?",
+      "params": [
+        1
+      ],
+      "columns": [
+        "titles"
+      ],
+      "rows": [
+        [
+          "[\"For Those About To Rock (We Salute You)\",\"Spellbound\"]"
+        ]
+      ],
+      "work": {
+        "rows": 1,
+        "pages": 4,
+        "decoded": 20
+      }
     }
   }
 }

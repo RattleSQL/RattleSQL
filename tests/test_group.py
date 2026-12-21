@@ -482,6 +482,75 @@ class GroupTests(DatabaseCase):
         self.cli("SELECT length(count(*)) FROM (SELECT g FROM t) GROUP BY bad", error=True)
         self.cli("SELECT concat(count(*),' items') AS label FROM t HAVING label=7", error=True)
 
+    def test_json_on_aggregates(self):
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY, g INTEGER, k TEXT, v, doc TEXT);"
+                    "CREATE INDEX by_g ON t(g)", 512, [
+            (-5, 1, "first", None, '{"a":[1,2]}'), (2, 1, "雪", -9223372036854775808, '{"a":true}'),
+            (3, 1, "雪", 42, '{}'), (4, 2, "a\0b", "text\0end", '{"a":null}'),
+            (7, 2, "x", 'slash/\\\n🪐"', '{"a":"t"}'), (8, 2, "z", "[1]", '{"a":"[1]"}'),
+            (9, 3, "last", 42, '{"a": [0, true]}')])
+        self.compare(
+            "SELECT json_array_length(json_group_array(v)),json_type(json_group_object(k,v)) FROM t",
+            "SELECT json_extract(json_group_array(v),'$[1]','$[2]','$[3]','$[99]') FROM t",
+            "SELECT json_extract(json_group_array(v),'$[1]'),json_valid(json_group_object(k,v)) FROM t",
+            "SELECT json_type(json_group_array(json_extract(doc,'$.a')),'$[1]') FROM t",
+            "SELECT json_extract(json_group_object(k,v),'$.first') FROM t",
+            "SELECT json_array_length(json_group_object(k,json_extract(doc,'$.a')),'$.last') FROM t",
+            "SELECT json_type(json_group_array(v),NULL),json_extract(json_group_array(v)) FROM t",
+            "SELECT json(json_group_array(v)),json(json_group_object(k,v)) FROM t WHERE id<0",
+            "SELECT json_array_length(json_group_array(DISTINCT v)) FROM t WHERE id>0",
+            "SELECT g,json_type(json_group_array(v),'$[0]') AS kind FROM t GROUP BY g ORDER BY kind,g",
+            "SELECT g FROM t GROUP BY g ORDER BY json_array_length(json_group_array(v)),g",
+            "SELECT g,count(*) FROM t GROUP BY g ORDER BY json_extract(json_group_array(k),'$[0]') DESC,g",
+            "SELECT g FROM t GROUP BY g ORDER BY json(json_group_object(k,v)) DESC,g",
+            "SELECT g,json_array_length(json_group_array(v) FILTER (WHERE id>2)) AS n "
+            "FROM t GROUP BY g HAVING n>=1 ORDER BY n DESC,g",
+            "SELECT json_extract(json_group_array(json_object('id',id,'value',v)),'$[0].value') "
+            "FROM t INDEXED BY by_g WHERE g=2",
+            "SELECT json_array_length(json_group_array(rowid)) FROM t INDEXED BY by_g WHERE g=4",
+            "SELECT json(json_group_array(a.k)) FROM t a JOIN t b ON a.id=b.id WHERE a.id=3",
+            "SELECT json_extract(json_group_array(v),'$[1]') FROM (SELECT v FROM t ORDER BY id LIMIT 4)",
+            "WITH q AS (SELECT g,json_array_length(json_group_array(v)) AS n FROM t GROUP BY g) "
+            "SELECT n FROM q ORDER BY g",
+        )
+        if sqlite3.sqlite_version_info >= (3, 44):
+            self.compare("SELECT json_extract(json_group_array(v ORDER BY id DESC),'$[0]') FROM t",
+                         "SELECT g,json(json_group_array(DISTINCT v ORDER BY v)) FROM t GROUP BY g")
+        if sqlite3.sqlite_version_info >= (3, 45):
+            # Turso agg-functions.sqltest lines 271 and 278. Compare the text
+            # consumer on nonempty rows too. Empty raw JSONB differs by version.
+            for tail in (" WHERE 1=0", "", " GROUP BY g ORDER BY g", " WHERE id>=3"):
+                self.compare(
+                    "SELECT json(jsonb_group_array(v)),json(jsonb_group_object('k',v)) FROM t" + tail,
+                    "SELECT json(jsonb_group_object(k,v ORDER BY id DESC)) FROM t" + tail,
+                    "SELECT json(jsonb_group_array(json_object('k',k,'a',doc -> '$.a') ORDER BY id)) FROM t" + tail,
+                    "SELECT json(jsonb_group_array(DISTINCT v) FILTER (WHERE id>2)) FROM t" + tail,
+                )
+        self.create("CREATE TABLE t(v TEXT, id INTEGER PRIMARY KEY) WITHOUT ROWID;"
+                    "INSERT INTO t VALUES ('first',1), ('last',2)")
+        self.compare("SELECT json_extract(json_group_array(v),'$[1]') FROM t")
+
+    def test_json_aggregate_limits(self):
+        self.create("CREATE TABLE t(v)", rows=[("["*999 + "]"*999,), ("["*1000 + "]"*1000,)])
+        self.compare("SELECT json_type(json_group_array(json(v))) FROM t WHERE rowid=1",
+                     "SELECT json_valid(json_group_array(json(v))) FROM t WHERE rowid=2")
+        for expr in ("json(json_group_array(json(v)))", "json(jsonb_group_array(json(v)))",
+                     "json_extract(json_group_array(json(v)),'$[0]')"):
+            self.cli(f"SELECT {expr} FROM t WHERE rowid=2", error=True)
+        self.create("CREATE TABLE t(v); INSERT INTO t VALUES (CAST(zeroblob(1500000) AS TEXT))")
+        # The 9 MB encoded array fits once but a second copy cannot fit.
+        self.compare("SELECT json_array_length(json_group_array(v)) FROM t",
+                     "SELECT length(a) FROM (SELECT json(json_group_array(v)) AS a FROM t)")
+        self.assertIn("payload limit", self.cli(
+            "SELECT json_extract(json_group_array(v),'$') FROM t", error=True))
+        for expr in ("jsonb_group_array(v)", "jsonb_group_object('k',v)",
+                     "json_type(jsonb_group_array(v))", "json(jsonb_group_array(v), '$')",
+                     "json(json_group_array(missing))", "json(json_group_array(v) AS a)",
+                     "json_array_length(json_group_array(v),'bad')", "json(json_group_array(v)) FILTER (WHERE 1)",
+                     "json(json_group_array(v)) OVER ()", "json(json_group_array(*))"):
+            with self.subTest(expr=expr):
+                self.cli(f"SELECT {expr} FROM t LIMIT 0", error=True)
+
     def test_json_groups(self):
         controls = "".join(map(chr, range(32)))
         self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,k TEXT,v,r REAL)", 512,

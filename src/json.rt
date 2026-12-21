@@ -139,6 +139,16 @@ impl Call {
     pub fn text(&self) -> bool { matches!(self.op, Op::Type | Op::Compact) }
     pub fn extract(&self) -> bool { matches!(self.op, Op::Extract | Op::Plain) }
 
+    // Only JSON_GROUP_ARRAY and JSON_GROUP_OBJECT reach this path. Their
+    // text is already compact and charged to the group. Check the final
+    // depth, including any wrapper around a deeply nested input.
+    pub fn keep_aggregate(&self, value: &Value) -> Check<bool> {
+        if self.op != Op::Compact { return Ok(false); }
+        let Value::Text(s) = value else { return Err("expected JSON aggregate text"); };
+        Reader { b: s.as_bytes(), i: 0 }.scan(&[])?;
+        Ok(true)
+    }
+
     pub fn run(&self, cell: &Cell<'_>, room: &mut usize) -> Check<Value> {
         self.run_tagged(cell, room, &mut false)
     }

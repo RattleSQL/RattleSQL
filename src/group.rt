@@ -72,7 +72,12 @@ pub fn calculate(fields: &mut [Value], expressions: &[(usize, Transform)], room:
             },
             Transform::Scale(k) => crate::scalar::arithmetic("*", &crate::Cell::Integer(*k), &fields[*slot].cell())?,
             Transform::Sign(negative) => crate::scalar::signed(&fields[*slot].cell(), *negative)?,
-            Transform::Function(calc) => crate::function::aggregate(calc, &fields[*slot], room)?,
+            Transform::Function(calc) => {
+                if let crate::function::Calculation::Key(crate::function::Key::Json(call)) = calc {
+                    if call.keep_aggregate(&fields[*slot])? { continue; }
+                }
+                crate::function::aggregate(calc, &fields[*slot], room)?
+            }
             Transform::Pair(op, other) => crate::scalar::arithmetic(op, &fields[*slot].cell(), &fields[*other].cell())?,
         };
         fields[*slot] = value;

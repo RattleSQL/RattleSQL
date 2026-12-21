@@ -32,6 +32,11 @@ The upstream revision is [e716c4d73a63](https://github.com/tursodatabase/turso/t
   [The comparison](../../docs/dialect.md#window-navigation) fetches the pinned
   [window tests](https://github.com/tursodatabase/turso/tree/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/window)
   for lag_lead, first_last_value and nth_value. Only the SQL and setup are inputs. SQLite supplies results.
+* Turso shares the [array and object steps](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/vdbe/execute.rs#L8145-L8255)
+  and chooses text or binary at [finalization](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/vdbe/execute.rs#L8624-L8650).
+  [RattleSQL](../../src/sql.rt) reuses its text encoder for the immediate JSON consumer.
+  [Tests](../../tests/test_group.py) cover both [empty aggregates](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/agg-functions/default.sqltest#L271-L282)
+  and nonempty ordered lists. Raw JSONB output is unsupported.
 * [Integer formatting](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/functions/printf.rs#L31-L174)
   uses Turso's flag order and integer conversion rules. Its formatter depends on VM registers
   and numeric types. [RattleSQL](../../src/function.rt) compiles a single conversion, reuses CAST

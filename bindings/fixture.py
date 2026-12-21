@@ -206,6 +206,23 @@ def parameter_cases(path):
              ['{"a":[1]}', "a", '{"a":[1]}', "a"]),
             ("SELECT json_group_array(json_extract(?,?)),json_group_array(?) WHERE ?", [None, "$", b"", 0]),
             ("SELECT json_group_array(json_extract(?,?)) WHERE ?", ["bad", "$", 0]),
+            ("SELECT json_extract(json_group_array(json_extract(doc,?)) FILTER (WHERE id>=?),?) AS answer "
+             "FROM documents WHERE id<?", ["$.a", 3, "$[0][0]", 5]),
+            ("SELECT json_extract(json_group_array(doc -> ?),?,?) AS pair FROM documents WHERE id>=?",
+             ["a", "$[0]", "$[1]", 3]),
+            ("SELECT json_array_length(json_group_array(DISTINCT label)) AS n FROM names WHERE id>?", [4]),
+            ("SELECT json_valid(json_group_object(id,label)),json_type(json_group_array(label),?) "
+             "FROM names WHERE id<=?", ["$[1]", 3]),
+            ("SELECT json_extract(json_group_object(id,label),?) AS title FROM names", ["$.3"]),
+            ("SELECT json_extract(json_group_array(v),?) AS x FROM totals WHERE i=?", ["$[0]", 1]),
+            ("SELECT json_type(json_group_array(v),?) FROM totals WHERE i>?", [None, 11]),
+            ("SELECT k,json_array_length(json_group_array(v) FILTER (WHERE id>?)) AS n FROM readings "
+             "WHERE id<>8 GROUP BY k HAVING n>=? ORDER BY n DESC,k", [4, 1]),
+            ("SELECT k FROM readings WHERE id<>8 GROUP BY k ORDER BY json_extract(json_group_array(v),?),k LIMIT ?", ["$[0]", 3]),
+            ("SELECT json_type(json_group_array(label),?) AS kind FROM (SELECT label FROM names WHERE id>=?)",
+             ["$[1]", 3]),
+            ("WITH q AS (SELECT label FROM names WHERE id>=?) SELECT json_extract(json_group_array(label),?) "
+             "FROM q", [3, "$[0]"]),
             ("SELECT json_group_array(json_extract(doc,?)),json_group_array(doc ->> ?),"
              "json_group_array(doc -> ?) FROM documents WHERE id>=?", ["$.a", "a", "a", 1]),
             ("SELECT json_group_array(json_extract(doc,?,?)) FILTER (WHERE id>=?) AS data "
@@ -679,6 +696,13 @@ def parameter_cases(path):
         ])
         if sqlite3.sqlite_version_info >= (3, 45):
             cases.extend([
+                ("SELECT json(jsonb_group_array(label)),json(jsonb_group_object('k',label)) FROM names WHERE id<?",
+                 [0]),
+                ("SELECT json(jsonb_group_array(json_object('id',id,'v',doc -> ?) ORDER BY id DESC)) AS docs "
+                 "FROM documents WHERE id>?", ["a", 0]),
+                ("SELECT json(jsonb_group_object(id,label ORDER BY id DESC) FILTER (WHERE id>?)) FROM names", [2]),
+                ("SELECT json_extract(json_group_array(json_object('id',id,'title',label) ORDER BY id),?,?) "
+                 "AS ends FROM names WHERE id>?", ["$[0].title", "$[1].id", 0]),
                 ("SELECT json_group_array(json_object('id',id,'title',label) ORDER BY id DESC) "
                  "AS details FROM names WHERE id>?", [2]),
                 ("SELECT json_group_array(json_object('id',id,'n',json_array_length(doc,?)) ORDER BY id) "
@@ -1096,6 +1120,8 @@ def parameter_cases(path):
 # The storage class is only known while scanning. These statements
 # expose column names first and fail before delivering a single result row.
 DATA_ERRORS = [
+    ("SELECT json_array_length(json_group_array(raw)) AS bad FROM sample WHERE id=?", [2], "bad"),
+    ("SELECT json_extract(json_group_array(json(label)),?) AS bad FROM names WHERE id=?", ["$[0]", 3], "bad"),
     ("SELECT sum(v) OVER (ORDER BY id ROWS ? PRECEDING) AS bad FROM readings WHERE k=3", [1], "bad"),
     ("SELECT avg(v) OVER (ORDER BY id ROWS ? PRECEDING) AS bad FROM readings WHERE k=4", [1], "bad"),
     ("SELECT total(v) OVER () AS ambiguous FROM readings WHERE id=?", [12], "ambiguous"),
@@ -1138,6 +1164,13 @@ DATA_ERRORS = [
 
 
 REJECTED = [
+    ("SELECT jsonb_group_array(label) FROM names WHERE id=?", [0]),
+    ("SELECT jsonb_group_object('k',label) FROM names WHERE id=?", [0]),
+    ("SELECT json_type(jsonb_group_array(id)) FROM names LIMIT ?", [0]),
+    ("SELECT json_extract(json_group_array(doc),?) FROM documents LIMIT 0", ["x"]),
+    ("SELECT json_type(json_group_array(doc),?) FROM documents", [1]),
+    ("SELECT json_array_length(json_group_array(missing)) FROM names WHERE id=?", [0]),
+    ("SELECT json_type(json_group_array(id)) AS kind FROM names HAVING kind>?", [2]),
     ("SELECT printf(?,id) FROM sample LIMIT 0", ["%4097d"]),
     ("SELECT format(?,id) FROM sample LIMIT 0", ["%n"]),
     ("SELECT format(?,?)", ["%d %i", 1]),

@@ -4,11 +4,11 @@
 The [corpus](corpus.md) exercises seven supported patterns on 13 tables. Here the SQL varies
 and the data stays fixed. Neither test estimates how many applications will run.
 
-On the [development branch](https://rattlesql.dev/coverage.html) 353 of 358 statements
-match SQLite 3.45.1, 3.46.1 and 3.53.1. Of those, 350 match in order and three return the same
-rows in a different order. The other five are refused. The sample includes constant expressions.
+On the [development branch](https://rattlesql.dev/coverage.html) 355 of 358 statements
+match SQLite 3.45.1, 3.46.1 and 3.53.1. Of those, 352 match in order and three return the same
+rows in a different order. The other three are refused. The sample includes constant expressions.
 The reader matches 52 of 52 SELECT cases, 102 of 103 WHERE cases, all 47 joins,
-29 of 31 GROUP BY cases, 42 of 44 aggregate cases and 46 of 46 subqueries.
+29 of 31 GROUP BY cases, 44 of 44 aggregate cases and 46 of 46 subqueries.
 A separate [test](../tests/test_constants.py) compares 3,600 nested expressions, including
 both forms of CASE, COALESCE and IFNULL. It checks the type as well as the value of each result.
 [GLOB tests](../tests/test_sql.py) compare 900 generated patterns on 220 values against SQLite,
@@ -36,8 +36,7 @@ SQLite 3.53.1 uses the age index. RattleSQL scans in rowid order. Both return th
 The third order difference is a join of users over 70 with products sharing their ID.
 None of the three queries specifies ORDER BY.
 
-Two refusals wrap a [JSONB aggregate](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/agg-functions/default.sqltest#L271-L282)
-in `json`. Two more [concatenate](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/groupby/default.sqltest#L358-L368)
+Two refusals [concatenate](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/groupby/default.sqltest#L358-L368)
 an aggregate with a price in HAVING or ORDER BY. The [last](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/where/default.sqltest#L880-L886)
 combines FULL JOIN, RIGHT JOIN and `time()`.
 
@@ -751,6 +750,17 @@ The last two queries return identical JSON, down to the order of keys.
 Only the scan specifies `NOT INDEXED`. The [test](../tools/catalogue.py) compares
 the entire string with SQLite through the CLI, Python and Node.js. Run
 `make catalogue` with SQLite 3.45 or newer. Counts exclude schema reads.
+
+Select **Two titles** to [read the completed array](cli.md#reading-a-json-aggregate).
+The same four page visits return 56 bytes of JSON instead of 595. These
+are UTF-8 lengths of the SQL result before the CLI quotes it. The runner
+checks both titles against the first and last entries in the full playlist.
+
+Seven more requests read a count and a track ID from two index pages,
+look up a title and a missing key, and convert three JSONB aggregates to
+text. These include tracks of at least four minutes, durations by track
+ID and both empty containers. The CLI and both drivers check each result
+against SQLite, including the distinction between SQL NULL and JSON text.
 
 ### JSON track lists
 

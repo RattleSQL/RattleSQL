@@ -31,8 +31,9 @@
   For totals.json, compare all three queries on each album. Use SQL for contributions and running sums.
   Match track IDs and titles across both lists. The final window sum must equal the ordinary nonempty sum.
   The empty album has NULL for SUM and AVG but 0.0 for TOTAL. Test all four selections in webcheck.py.
-  For the track records, compare both complete JSON strings and the ID projection. Keep the three
-  plans on the same album and exclude schema reads. Compare typed results from each client. Keep the highlighted SQL and keyboard choices in webcheck.py.
+  For the track records, compare both complete JSON strings, the ID projection and the first and last
+  titles. Count UTF-8 bytes before CLI escaping. Keep the plans on the same album and exclude schema reads.
+  Compare typed results from each client. Check highlighted SQL and keyboard choices in webcheck.py.
   For `window_scale.py`, rotate frame widths and verify counts, sums, extrema, types and page visits
   outside the timer. Report timing variation. Keep timing out of pass or fail decisions.
   In filtered runs, keep v equal to i except where NULL. SQLite aggregates v to check guarded rowids.

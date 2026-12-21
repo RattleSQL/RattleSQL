@@ -269,11 +269,12 @@
     </details>
     <details id="records">
       <summary>How much of the database does one playlist need?</summary>
-      <p>Read the ten tracks on Chinook’s first album. Add titles and durations, then try the same request with the album index switched off.</p>
+      <p>Read all ten tracks on Chinook’s first album. Compare the full playlist with a request for just the opening and closing titles.</p>
       <fieldset>
         <legend>Playlist query</legend>
         <input type="radio" name="record" value="IDs" id="record-ids" checked><label for="record-ids">IDs</label>
         <input type="radio" name="record" value="details" id="record-details"><label for="record-details">Details</label>
+        <input type="radio" name="record" value="ends" id="record-ends"><label for="record-ends">Two titles</label>
         <input type="radio" name="record" value="scan" id="record-scan"><label for="record-scan">Full scan</label>
       </fieldset>
       <div class="plans">
@@ -281,7 +282,8 @@
           <strong id="record-work"></strong>
           <div id="record-pages" aria-hidden="true"></div>
           <p id="record-note"></p>
-          <p>First track</p>
+          <p><strong id="record-bytes"></strong> of JSON</p>
+          <p id="record-caption"></p>
           <pre id="record-result"></pre>
         </div>
         <pre id="record-sql"></pre>
