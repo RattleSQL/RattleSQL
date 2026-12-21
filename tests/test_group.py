@@ -35,7 +35,7 @@ class GroupTests(DatabaseCase):
         self.assertEqual(self.file.read_bytes()[1024], 2)
         for hint in ("", "INDEXED BY ix", "NOT INDEXED"):
             base = f"SELECT k,count(*) AS n,count(k),k FROM t {hint} GROUP BY k "
-            for order in ("k", "k DESC", "k DESC NULLS FIRST", "1 NULLS LAST", "n DESC,k DESC"):
+            for order in ("k", "k DESC", "k DESC NULLS FIRST", "k COLLATE BINARY DESC", "1 NULLS LAST", "n DESC,k DESC"):
                 self.compare(base + "ORDER BY " + order)
             self.compare(base + "HAVING n>=300 ORDER BY k LIMIT 5 OFFSET 2",
                          base + "ORDER BY k DESC LIMIT 0", base + "ORDER BY k LIMIT 5 OFFSET 300",
@@ -60,7 +60,36 @@ class GroupTests(DatabaseCase):
                        CREATE INDEX ix ON t(k);""")
         base = "SELECT k,count(*) FROM t INDEXED BY ix GROUP BY k "
         self.assertIn("sort row or field limit", self.cli(base + "ORDER BY k", error=True))
-        self.compare(base + "HAVING count(*)>1 ORDER BY k")
+        self.compare(base + "HAVING count(*)>1 ORDER BY k",
+                     base + "ORDER BY k LIMIT 3 OFFSET 65535",
+                     base + "ORDER BY k DESC LIMIT 3 OFFSET 65535",
+                     base + "ORDER BY k LIMIT 3 OFFSET 9223372036854775807",
+                     base + "LIMIT 2 OFFSET 65536",
+                     "SELECT k FROM (" + base + "ORDER BY k DESC LIMIT 100 OFFSET 65437) LIMIT 5 OFFSET 95")
+        for suffix in ("ORDER BY count(*) DESC,k LIMIT 1", "ORDER BY k DESC NULLS FIRST LIMIT 1"):
+            self.assertIn("sort row or field limit", self.cli(base + suffix, error=True))
+
+    def test_ordered_count_page(self):
+        # Even keys occur twice, odd keys once. OFFSET counts only the groups
+        # that survive HAVING. The hidden sort key has to survive projection.
+        self.create("""CREATE TABLE t(k INTEGER);
+                       WITH RECURSIVE seq(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM seq WHERE i<131080)
+                       INSERT INTO t SELECT i FROM seq UNION ALL SELECT i FROM seq WHERE i%2=0;
+                       CREATE INDEX ix ON t(k);""")
+        base = " FROM t GROUP BY k HAVING count(*)>1 ORDER BY k "
+        self.compare("SELECT k,count(k)" + base + "LIMIT 5 OFFSET 65535",
+                     "SELECT k,count(*)" + base + "DESC LIMIT 5 OFFSET 65535",
+                     "SELECT count(*)" + base + "DESC LIMIT 3 OFFSET 65538",
+                     "SELECT k,count(*)+1 AS n FROM t GROUP BY k HAVING n>2 ORDER BY k LIMIT 2 OFFSET 65537")
+
+    def test_ordered_count_payload(self):
+        # Repeating a key in the projection takes the unpaged result over
+        # 16 MiB. Scratch used for a skipped group must be reusable.
+        self.create("CREATE TABLE t(k BLOB); CREATE INDEX ix ON t(k);", 4096,
+                    [(i.to_bytes(2, "big") + bytes(1022),) for i in range(1030)])
+        base = "SELECT " + "k," * 16 + "count(*) FROM t GROUP BY k HAVING count(*)>0 ORDER BY k"
+        self.assertIn("payload limit", self.cli(base, error=True))
+        self.compare(base + " LIMIT 2 OFFSET 1028")
 
     def test_ordered_count_hints(self):
         for ddl in ("(k DESC)", "(k,s)", "(k COLLATE NOCASE)", "(k) WHERE k IS NOT NULL", "(s)", "(k+1)"):

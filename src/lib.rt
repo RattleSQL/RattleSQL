@@ -201,11 +201,11 @@ fn emit_groups<F: FnMut(&[Cell<'_>]) -> Check<tree::Flow>>(
     let mut real = plan.real.to_vec();
     real.resize(group_width(groups, real.len()), false);
     let result = groups.collect(input, &plan.slots, &real, &plan.transforms, stream)?;
-    emit_group_page(plan, groups, result, emit)
+    emit_group_page(plan, groups, result, groups.order.skip, emit)
 }
 
 fn emit_group_page<F: FnMut(&[Cell<'_>]) -> Check<tree::Flow>>(
-    plan: &sql::Plan, groups: &group::Groups, mut result: sort::Buffer, mut emit: F,
+    plan: &sql::Plan, groups: &group::Groups, mut result: sort::Buffer, skip: usize, mut emit: F,
 ) -> Check<usize> {
     let mut matched = 0;
     // Group cells are already typed, including compact REAL values.
@@ -216,7 +216,7 @@ fn emit_group_page<F: FnMut(&[Cell<'_>]) -> Check<tree::Flow>>(
         columns.resize(plan.slots.len() + window.functions.len(), false);
         result.evaluate(window, &groups.order, &columns, unique)?
     } else { result.positions(&groups.order.keys, &columns, unique) };
-    for &i in sorted.iter().skip(groups.order.skip).take(groups.order.take) {
+    for &i in sorted.iter().skip(skip).take(groups.order.take) {
         let mut cells = Vec::new();
         for &slot in &groups.projection { cells.push(result.rows[i].fields[slot].cell()); }
         let flow = emit(&cells)?;
@@ -513,7 +513,8 @@ impl Execution<'_> {
                     counts.step(row)?;
                     Ok(tree::Flow::More)
                 })?;
-                stats.matched = emit_group_page(plan, groups, counts.finish()?, emit)?;
+                let skip = if groups.index_page() { 0 } else { groups.order.skip };
+                stats.matched = emit_group_page(plan, groups, counts.finish()?, skip, emit)?;
                 return Ok(stats);
             }
             let mut input = sort::Buffer::new();

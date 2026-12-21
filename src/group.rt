@@ -567,13 +567,19 @@ pub struct OrderedCounts<'a> {
     key: Option<Value>,
     last: i64,
     count: i64,
+    skip: usize,
+    take: usize,
     result: Buffer,
     room: usize,
 }
 
 impl<'a> OrderedCounts<'a> {
     pub fn new(groups: &'a Groups, expressions: &'a [(usize, Transform)], real: bool, desc: bool) -> Self {
-        Self { groups, expressions, real, desc, key: None, last: 0, count: 0, result: Buffer::new(), room: BYTES }
+        // A surrounding SELECT may have narrowed the page since planning.
+        let (skip, take) = if groups.index_page() { (groups.order.skip, groups.order.take) }
+                           else { (0, usize::MAX) };
+        Self { groups, expressions, real, desc, key: None, last: 0, count: 0, skip, take,
+               result: Buffer::new(), room: BYTES }
     }
 
     pub fn step(&mut self, mut row: Row) -> Check<()> {
@@ -597,19 +603,34 @@ impl<'a> OrderedCounts<'a> {
         Ok(())
     }
 
+    fn retain(&mut self) -> bool {
+        if self.skip != 0 { self.skip -= 1; return false; }
+        self.result.rows.len() < self.take
+    }
+
     fn flush(&mut self) -> Check<()> {
         let Some(key) = self.key.take() else { return Ok(()); };
+        // Never stop the index walk here. Validate later keys and keep progress
+        // callbacks live even when the page is full.
+        let simple = self.groups.having.is_empty() && self.expressions.is_empty();
+        if simple && !self.retain() { return Ok(()); }
+        let mut room = BYTES;
         let mut fields = Vec::with_capacity(self.groups.kinds.len());
         for kind in &self.groups.kinds {
             fields.push(match kind {
-                Kind::Key => copy_value(&key, self.real, &mut self.room)?,
+                Kind::Key => copy_value(&key, self.real, &mut room)?,
                 Kind::Constant => Value::Null,
                 Kind::Count(false) if matches!(key, Value::Null) => Value::Integer(0),
                 Kind::All | Kind::Count(false) => Value::Integer(self.count),
                 _ => return Err("unexpected ordered aggregate"),
             });
         }
-        self.groups.complete(fields, self.expressions, &mut self.result, &mut self.room)
+        if !simple && (!self.groups.qualifies(&mut fields, self.expressions, &mut room)? || !self.retain()) {
+            return Ok(());
+        }
+        // A discarded group can use scratch space but consumes no output budget.
+        self.room = self.room.checked_sub(BYTES - room).ok_or("group payload limit exceeded")?;
+        self.result.push(Row { id: 0, fields }, self.groups.kinds.len())
     }
 
     pub fn finish(mut self) -> Check<Buffer> {
@@ -751,18 +772,27 @@ impl Groups {
         Ok(&selected[..])
     }
 
+    // Only for ordered index groups. Additional sorting and DISTINCT
+    // need the complete result before the page can be selected.
+    pub fn index_page(&self) -> bool { self.order.keys.is_empty() && !self.order.distinct }
+
     // A HAVING alias sees its computed value. An explicit aggregate
     // reference reads a separate raw slot, including on empty input.
-    fn complete(&self, mut fields: Vec<Value>, expressions: &[(usize, Transform)],
-                result: &mut Buffer, room: &mut usize) -> Check<()> {
-        calculate(&mut fields, expressions, room)?;
+    fn qualifies(&self, fields: &mut [Value], expressions: &[(usize, Transform)], room: &mut usize) -> Check<bool> {
+        calculate(fields, expressions, room)?;
         for (i, op, test) in &self.having {
             let pass = match op {
                 Some(op) => test.accepts(&op.value(&fields[*i].cell())?)?,
                 None => test.accepts(&fields[*i])?,
             };
-            if !pass { return Ok(()); }
+            if !pass { return Ok(false); }
         }
+        Ok(true)
+    }
+
+    fn complete(&self, mut fields: Vec<Value>, expressions: &[(usize, Transform)],
+                result: &mut Buffer, room: &mut usize) -> Check<()> {
+        if !self.qualifies(&mut fields, expressions, room)? { return Ok(()); }
         // Reserve and charge window outputs only for surviving groups.
         if let Some(window) = &self.order.window {
             for _ in &window.functions { fields.push(Value::Null); }

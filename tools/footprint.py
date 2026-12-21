@@ -34,10 +34,10 @@ def deep(path):
         return depth, pages
 
 
-def measure(monitor, path, label, sql, records, pages=None, answer=None, trees=None, *, binary=BINARY):
+def measure(monitor, path, label, sql, records, pages=None, answer=None, trees=None, *, binary=BINARY, params=()):
     samples = []
     for _ in range(3):
-        result = subprocess.run([monitor, binary, path, "--stats", sql], check=True, text=True,
+        result = subprocess.run([monitor, binary, path, "--stats", sql, *map(str, params)], check=True, text=True,
                                 stdout=subprocess.PIPE if answer else subprocess.DEVNULL,
                                 stderr=subprocess.PIPE, timeout=120)
         _, *data, usage = result.stderr.splitlines()
@@ -138,6 +138,25 @@ def summaries(monitor, path, baseline):
             if baseline and records == 65_536:
                 measure(monitor, path, "Baseline", sql, records, answer=answer, binary=baseline)
             measure(monitor, path, name, sql, records, pages if records != 65_536 else None, answer)
+
+
+def index_groups(monitor, path):
+    from indexes import DEEP_PAGES, group_fixture
+
+    tree = group_fixture(path)
+    with closing(sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
+        root, = db.execute("SELECT rootpage FROM sqlite_schema WHERE name='by_category'").fetchone()
+        pages, = db.execute("SELECT count(*) FROM dbstat WHERE name='by_category'").fetchone()
+        counts = "SELECT category,count(*) AS n,count(category) FROM events GROUP BY category ORDER BY category"
+        print(f"SQLite {sqlite3.sqlite_version} • {ROWS:,} rows • 4,096-byte pages")
+        print("Groups            Decoded  Index pages     KiB p50    Peaks (KiB)")
+        for label, sql, params in [("All counts", counts, []), *DEEP_PAGES]:
+            rows = list(db.execute(sql, params))
+            if len(rows) != (5 if params else 1025):
+                raise ValueError(f"unexpected group count for {label}")
+            answer = "".join(json.dumps(row, separators=(",", ":")) + "\n" for row in rows)
+            measure(monitor, path, label, sql, ROWS, answer=answer, params=params,
+                    trees=[tree if params else (root, pages, ROWS)])
 
 
 def grouped_counts(monitor, path, baseline):
@@ -257,6 +276,7 @@ if __name__ == "__main__":
     mode.add_argument("--sort", action="store_true", help="measure sorted pages and distinct set operations")
     mode.add_argument("--summary", action="store_true", help="compare scalar summaries on a table and subquery")
     mode.add_argument("--groups", action="store_true", help="measure summaries grouped by one or two comparisons")
+    mode.add_argument("--index-groups", action="store_true", help="measure counts and deep pages by indexed key")
     parser.add_argument("--baseline", type=Path, help="also run the 65,536-row prefix on an earlier executable")
     args = parser.parse_args()
     if args.baseline and not (args.summary or args.groups):
@@ -265,6 +285,9 @@ if __name__ == "__main__":
         monitor = Path(temp) / "peak"
         subprocess.run(["cc", "-Wall", "-Wextra", "-Werror", Path(__file__).with_name("peak.c"),
                         "-o", monitor], check=True)
+        if args.index_groups:
+            index_groups(monitor, Path(temp) / "groups.db")
+            raise SystemExit(0)
         if args.groups:
             grouped_counts(monitor, Path(temp) / "events.db", args.baseline)
             raise SystemExit(0)

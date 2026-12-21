@@ -15,10 +15,10 @@ disposable files until locking, atomicity, durability and recovery have independ
 The pathless [writer](writer/README.md) and [SQL recovery demo](docs/transactions.md#one-query-two-answers)
 share a parser. Only disposable tests can persist a transaction.
 
-**Next action.** Page through more than 65,536 index groups in src/group.rt, src/lib.rt and src/sql.rt.
-Keep just the page when ORDER BY matches the index. Count OFFSET after HAVING and keep scanning for errors
-and cancellation. Preserve the result limit for unpaged groups. Test a deep page in both directions on a
-million distinct keys with make indexes and compare bound pages through the CLI, Python and Node.
+**Next action.** Rank indexed groups by count with a small LIMIT in src/group.rt, src/sql.rt and src/sort.rt.
+Reuse the bounded heap for a sorted page after HAVING. Use the group's input position to break ties.
+Keep DISTINCT, unbounded results and oversized pages on the existing path. Check more than 65,536 groups,
+late winners, variable-length keys, NULLs and bound offsets with make indexes summaries bindings-test.
 
 Run `make test matrix dialect` for reads. [The 358 reads](docs/dialect.md) compare one closed
 snapshot with SQLite. For new matches run `make dialect-record` and review the named changes.
@@ -287,6 +287,9 @@ languages and the acceptance details are working proposals.
   - [Counts by indexed key](docs/indexes.md#counting-tracks-per-album) read 10 index pages for 347 albums
     or 58 table pages with NOT INDEXED. Run make catalogue and make indexes. Check all 1,025 groups across
     a million entries, including 2,632 interior records. Keep test_ordered_counts and test_ordered_group_progress.
+    [Index order](docs/measurements.md#a-million-groups) lets the reader skip 999,995 groups after HAVING.
+    Check both directions in make summaries, 100 bound pages in test_ordered_count_pages and peak RSS
+    with tools/footprint.py --index-groups. Preserve the limit for a million groups without pagination.
   - [REAL bounds](docs/cli.md#tables-and-filters) cover price filters, HAVING and fractional rowid ranges.
   - [JSON reads](docs/cli.md#reading-json) match 330/470. Use `tests/test_json.py` for depth and edit cases.
     [Bound requests](docs/dialect.md#a-batch-of-track-ids) with bare keys and trailing commas pass through json().

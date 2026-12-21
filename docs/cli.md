@@ -2237,7 +2237,8 @@ including separate FILTER clauses. Only the observed groups appear. A NULL group
 is possible, and a filter that rejects every row leaves the group in the result.
 For a single indexed key, [grouped counts](indexes.md#counting-tracks-per-album)
 can read the index in order and keep just the current key and count between groups.
-The output still has to fit the sort buffer.
+In index order, only the [requested page](measurements.md#a-million-groups)
+has to fit the sort buffer. DISTINCT and other orders need the complete result.
 Other grouped queries use the sort limits above for input and output separately,
 with up to 64 explicit outputs. Extra ordering and filter fields count toward the buffer limits. Join up to eight HAVING comparisons with AND. Compare a count, sum,
 total, average or numeric aggregate alias with an integer, a finite REAL literal

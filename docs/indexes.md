@@ -39,8 +39,12 @@ The fast path needs a rowid table and a complete ascending BINARY index
 on one column. Group by that column without WHERE, FILTER or a join.
 The reader counts adjacent keys, including entries on interior pages.
 For the NULL group, `count(*)` includes every row and `count(AlbumId)`
-returns zero. HAVING runs after each complete group. The reader buffers
-the groups that pass it for ordering and pagination.
+returns zero. HAVING runs after each complete group.
+
+With the index's natural key order in either direction, only the requested
+page needs to fit the result buffer. A [deep page](measurements.md#a-million-groups)
+can skip 999,995 groups. Additional sorting and DISTINCT still require
+the qualifying groups to fit the buffer.
 
 Run `RATTLESQL_BIN=bazel-bin/rattlesql make indexes` after `make proof`.
 On a separate SQLite 3.53.1 fixture with 4 KiB pages, one pass over **2,644

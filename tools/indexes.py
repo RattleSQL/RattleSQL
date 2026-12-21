@@ -37,8 +37,8 @@ def fixture(path):
                 for name, cols, condition in CASES]
 
 
-def measure(path, sql, expected, root, ordered=False, table=None):
-    proc = subprocess.run([BINARY, path, "--stats", sql], text=True, capture_output=True,
+def measure(path, sql, expected, root, ordered=False, table=None, params=()):
+    proc = subprocess.run([BINARY, path, "--stats", sql, *map(str, params)], text=True, capture_output=True,
                           check=True, timeout=30)
     actual = [tuple(json.loads(line)) for line in proc.stdout.splitlines()]
     if not ordered:
@@ -54,20 +54,49 @@ def measure(path, sql, expected, root, ordered=False, table=None):
     return work[0] if table is None else work
 
 
-def grouped_counts(path):
-    """Count interior entries too, including duplicates in a single large NULL group."""
-    total = 1_000_000
-    select = "SELECT category,count(*) AS n,count(category) FROM events {} GROUP BY category "
+GROUP_ROWS = 1_000_000
+DEEP_PAGES = [
+    ("Ascending", "SELECT ticket,count(*) AS n FROM events GROUP BY ticket "
+                  "ORDER BY ticket LIMIT ? OFFSET ?", [5, GROUP_ROWS - 5]),
+    ("Descending", "SELECT ticket,count(*) AS n FROM events GROUP BY ticket "
+                   "HAVING n>=? ORDER BY ticket DESC LIMIT ? OFFSET ?", [1, 5, GROUP_ROWS - 5]),
+]
+
+
+def group_fixture(path):
+    """One index with long duplicate runs, another with a million distinct keys."""
+    total = GROUP_ROWS
     with closing(sqlite3.connect(path)) as db:
         db.executescript(f"""
             PRAGMA page_size=4096;
-            CREATE TABLE events(id INTEGER PRIMARY KEY, category INTEGER);
+            CREATE TABLE events(id INTEGER PRIMARY KEY, category INTEGER, ticket INTEGER);
             WITH RECURSIVE sequence(i) AS (
                 VALUES(1) UNION ALL SELECT i+1 FROM sequence WHERE i < {total}
             )
-            INSERT INTO events SELECT i, CASE WHEN i%29<>0 THEN i%1024 END FROM sequence;
+            INSERT INTO events SELECT i, CASE WHEN i%29<>0 THEN i%1024 END,
+                                      CASE WHEN i<{total} THEN {total}-i END FROM sequence;
             CREATE INDEX by_category ON events(category);
+            CREATE INDEX by_ticket ON events(ticket);
         """)
+        root, = db.execute("SELECT rootpage FROM sqlite_schema WHERE name='by_ticket'").fetchone()
+        pages, entries = db.execute("SELECT count(*),sum(ncell) FROM dbstat WHERE name='by_ticket'").fetchone()
+        if entries != total:
+            raise ValueError("missing ticket entries")
+        return root, pages, entries
+
+
+def grouped_counts(path):
+    """Count interior entries too, including duplicates in a single large NULL group."""
+    total = GROUP_ROWS
+    tickets = group_fixture(path)
+    select = "SELECT category,count(*) AS n,count(category) FROM events {} GROUP BY category "
+    with closing(sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
+        for label, sql, params in DEEP_PAGES:
+            answer = list(db.execute(sql, params))
+            visits = measure(path, sql, answer, tickets[0], ordered=True, params=params)
+            if len(answer) != 5 or visits != tickets[1:]:
+                raise ValueError(f"unexpected {label} ticket page: {visits}")
+            print(f"{label} after {params[-1]:,} groups: {answer} on {visits[0]:,} index pages")
         root, = db.execute("SELECT rootpage FROM sqlite_schema WHERE name='by_category'").fetchone()
         pages, entries, interior = db.execute("""
             SELECT count(*), sum(ncell), sum(iif(pagetype='internal',ncell,0))

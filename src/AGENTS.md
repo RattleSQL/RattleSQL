@@ -286,6 +286,9 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
 - Only stream ordinary keys from a complete, ordered (key, rowid) index. Keep the first representation
   of equal numbers. Reverse both key and rowid only for native descending key order. Check test_ordered_counts,
   test_unordered_group_index and test_ordered_group_progress. Count interior entries in make indexes.
+  An explicit COLLATE can change which equal value SQLite reads first. Keep the separate sort.
+  Read the final OFFSET after derived::combine, skip after HAVING, and never stop checking the index
+  when the page fills. Test adjacent offsets in test_ordered_count_page and test_ordered_count_pages.
 - For grouped equality lookups, select hidden inputs before choosing a covering plan. Remap
   group keys, aggregate operands, FILTER inputs, separators and input order together. Keep the group pagination
   out of the index scan. Run `make catalogue` for the three access paths on Track.AlbumId.

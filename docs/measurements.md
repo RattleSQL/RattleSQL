@@ -639,9 +639,48 @@ and decoded 1,000,000 rows. Median peak RSS was 1,932 KiB across
 [three Linux runs](#two-groups), excluding the fixture and SDK copies.
 
 `make summaries` compares both driver paths and the CLI with SQLite 3.53.1.
-Three grouping keys, ordinary columns and DISTINCT aggregates still use the
+Three grouping keys and DISTINCT aggregates still use the
 65,536-row sort buffer. [Try](https://rattlesql.dev/coverage.html#playlist-lengths)
 the two comparisons on eleven songs.
+
+### A million groups
+
+To see how much memory a deep page needs, give each event a different ticket.
+One ticket is NULL. The rest run from 1 to 999,999. These five rows come
+after 999,995 groups.
+
+```sql
+SELECT ticket, count(*) AS n FROM events
+GROUP BY ticket HAVING n >= 1
+ORDER BY ticket DESC LIMIT 5 OFFSET 999995;
+```
+
+The last five tickets are 4, 3, 2, 1 and NULL, each with a count of one.
+In ascending order the last five start at 999,995. A separate index on
+category gives the [same events](indexes.md#counting-tracks-per-album)
+1,025 groups of different sizes.
+
+| Query | Groups returned | Index pages | Median peak RSS, KiB |
+| --- | ---: | ---: | ---: |
+| All categories | 1,025 | 2,644 | 1,992 |
+| Last tickets in ascending order | 5 | 2,930 | 1,768 |
+| Last tickets in descending order with HAVING | 5 | 2,930 | 1,992 |
+
+Each query reads all one million entries. When the index supplies the result
+order, the reader skips complete groups after HAVING and retains only the
+page. It keeps checking the index after the fifth result. A cancelled scan
+or a bad key order returns no partial page.
+
+```sh
+make proof
+RATTLESQL_BIN=bazel-bin/rattlesql python3 tools/footprint.py --index-groups
+make summaries
+```
+
+The [fixture](../tools/indexes.py) uses SQLite 3.53.1 and 4 KiB pages.
+The table reports data page visits and three Linux runs per query with the
+checked CLI. Peak memory excludes the fixture generator and the drivers.
+`make summaries` checks both ticket pages through the CLI, Python and Node.
 
 ### Distinct pairs
 

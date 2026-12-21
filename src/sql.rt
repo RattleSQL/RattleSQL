@@ -4719,9 +4719,16 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
         }
         // Only a native descending key order reverses the index. The first
         // rowid seen decides the storage class of a tied INTEGER/REAL key.
-        bounds.desc = ordered.is_some() && keys.len() == 1 && keys[0].1.desc && keys[0].1.nulls_last
-            && keys[0].1.collation == Collation::Binary && matches!(kinds[keys[0].0], Kind::Key)
-            && !transforms.iter().any(|(i, _)| *i == keys[0].0);
+        // Even an explicit COLLATE BINARY makes SQLite sort separately.
+        bounds.desc = false;
+        if ordered.is_some() && keys.len() == 1 {
+            let (i, dir) = keys[0];
+            if !dir.explicit && dir.collation == Collation::Binary && dir.desc == dir.nulls_last
+                && matches!(kinds[i], Kind::Key) && !transforms.iter().any(|(slot, _)| *slot == i) {
+                bounds.desc = dir.desc;
+                if !distinct { keys.clear(); }
+            }
+        }
         let order = Order { retain: crate::sort::Retain::All, computed: Vec::new(), keys, window, distinct, skip: bounds.offset, take: bounds.limit };
         bounds.offset = 0;
         if bounds.limit != 0 { bounds.limit = usize::MAX; }

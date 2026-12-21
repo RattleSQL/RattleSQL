@@ -96,6 +96,8 @@
   pair at the limit and reject the next pair before returning the count. Compare visits for both case mappings.
 - `indexes.py` must verify both roots and results. Specify a tie breaker when testing order.
   Keep [the access path comparison](../docs/indexes.md) current with changes to the fixture or planner.
+  Reuse group_fixture and DEEP_PAGES for make indexes, make summaries and footprint.py --index-groups.
+  Require one index pass per query, including interior entries. Keep the NULL ticket on the descending page.
 - `make preview` combines the checked CLI, backup helper and three packages. Keep the older
   `bindings-preview` alias working. Check the executable's bytes, permissions and static linkage.
   Compare library bytes, headers, source modules and notices outside the checkout. Require the

@@ -82,6 +82,17 @@ class TypedParameters(unittest.TestCase):
         self.assertEqual([tuple(map(type, r)) for r in rows],
                          [tuple(map(type, r)) for r in reference], (sql, args))
 
+    def test_ordered_count_pages(self):
+        with closing(sqlite3.connect(self.path.as_uri() + "?mode=ro&immutable=1", uri=True)) as ref, \
+                closing(rattlesql.connect_image(self.image)) as db:
+            for order, cutoff, offset in product(("raw", "raw DESC", "raw DESC NULLS FIRST",
+                                                   "freq DESC,raw", "raw COLLATE NOCASE,raw"),
+                                                  (0, 1, 2, 300), (0, 1, 5, 12, 2**63-1)):
+                base = " FROM sample INDEXED BY bytes GROUP BY raw HAVING freq>=? ORDER BY "
+                sql = "SELECT raw,count(*) AS freq,count(raw)" + base + order + " LIMIT ? OFFSET ?"
+                self.compare_page(ref, db, sql, (cutoff, 3, offset))
+        self.assertEqual(self.path.read_bytes(), self.image)
+
     def test_identity_flag_pages(self):
         # Both expressions use the same input column. They may share a
         # computed slot only if their operators and typed operands agree.
