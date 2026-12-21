@@ -1041,6 +1041,46 @@ DERIVED = [
 ]
 
 
+def artists(read):
+    # Verify every dot, including the missing side of each unmatched row.
+    # Check the counts independently of the listing and keep only matches.
+    plans = []
+    hits = None
+    for mode in ("LEFT", "RIGHT", "FULL"):
+        for clause in ("AND", "WHERE"):
+            source = (f"FROM Artist a {mode} JOIN Album b\n  ON a.ArtistId = b.ArtistId\n"
+                      f"{clause} a.Name = b.Title")
+            totals = ("SELECT count(DISTINCT a.ArtistId) AS artists,count(b.AlbumId) AS albums,"
+                      "count(*) AS result_rows " + source)
+            listing = ("SELECT a.ArtistId, a.Name,\n       b.AlbumId, b.Title\n" + source +
+                       "\nORDER BY a.ArtistId, b.AlbumId")
+            left = 275 if mode != "RIGHT" and clause == "AND" else 11
+            right = 347 if mode != "LEFT" and clause == "AND" else 11
+            count = left + right - 11
+            if read(totals, 1) != [[left, right, count]]:
+                raise ValueError(f"wrong artist or album count for {source}")
+            rows = read(listing, count)
+            matches = [[i, j, name] for i, name, j, _ in rows if i is not None and j is not None]
+            if hits is None:
+                hits = matches
+            if len(matches) != 11 or matches != hits:
+                raise ValueError(f"unexpected self-titled albums for {source}")
+            for i, name, j, title in rows:
+                if (i is None) != (name is None) or (j is None) != (title is None):
+                    raise ValueError(f"missing name or title for {source}")
+                if i is not None and j is not None and name != title:
+                    raise ValueError(f"unmatched album in {source}")
+            for slot, hit_slot, size in ((0, 0, left), (2, 1, right)):
+                ids = sorted(row[slot] for row in rows if row[slot] is not None)
+                expected = sorted(row[hit_slot] for row in hits) if size == 11 else list(range(1, size + 1))
+                if ids != expected:
+                    raise ValueError(f"unexpected IDs for {source}")
+            plans.append({"join": mode, "filter": clause, "sql": listing,
+                          "artists": left, "albums": right, "rows": count})
+            print(f"outer join · {mode} · {clause} · {left} artists · {right} albums · {count} rows", flush=True)
+    return {"plans": plans, "hits": hits}
+
+
 def run(app, env):
     path = corpus.chinook()
     before = corpus.fingerprint(path)
@@ -1112,37 +1152,14 @@ def run(app, env):
             if not answer or answer["rows"] != [[count]] or cost != {"rows": 1, "pages": 116, "decoded": 7006}:
                 raise ValueError(f"correlated {op} changed: {answer}, {cost}")
             print(f"album and genre · {op} · {count} tracks · {cost}", flush=True)
-        # Moving one comparison from ON to WHERE removes the artists
-        # without a self-titled album. Both plans read the same two trees.
-        plans = []
-        for clause, artists in (("AND", 275), ("WHERE", 11)):
-            sql = ("SELECT count(DISTINCT a.ArtistId) AS artists,count(b.AlbumId) AS albums "
-                   "FROM Artist a LEFT JOIN Album b ON a.ArtistId=b.ArtistId "
-                   f"{clause} a.Name=b.Title")
+
+        def artist_rows(sql, count):
             answer, cost = measure(app, env, node, db, path, image, sql, [])
-            if not answer or answer["rows"] != [[artists, 11]] or cost != {"rows": 1, "pages": 7, "decoded": 622}:
-                raise ValueError(f"self-titled album join changed with {clause}: {answer}, {cost}")
-            # Verify every dot, including the NULL extension for each
-            # unmatched artist, before publishing a compact list of hits.
-            listing = ("SELECT a.ArtistId, a.Name, b.Title\nFROM Artist a LEFT JOIN Album b\n"
-                       "  ON a.ArtistId = b.ArtistId\n"
-                       f"{clause} a.Name = b.Title\nORDER BY a.ArtistId")
-            rows, work_done = measure(app, env, node, db, path, image, listing, [])
-            if not rows or work_done != dict(cost, rows=artists):
-                raise ValueError(f"artist list changed with {clause}: {work_done}")
-            hits = [[i, name] for i, name, title in rows["rows"] if title is not None]
-            if len(hits) != 11 or any(title is not None and name != title for _, name, title in rows["rows"]):
-                raise ValueError("unexpected self-titled albums")
-            ids = [i for i, _, _ in rows["rows"]]
-            if clause == "AND":
-                if ids != list(range(1, artists + 1)):
-                    raise ValueError("artist IDs are no longer consecutive")
-                dots = hits
-            elif hits != dots:
-                raise ValueError("moving the condition changed the matching artists")
-            plans.append({"sql": listing, "artists": artists})
-            print(f"outer join · {clause} · {artists} artists · 11 albums · {cost}", flush=True)
-        if {"plans": plans, "hits": dots} != json.loads((ROOT / "site/artists.json").read_text()):
+            if not answer or cost != {"rows": count, "pages": 7, "decoded": 622}:
+                raise ValueError(f"self-titled album join changed for {sql}: {cost}")
+            return answer["rows"]
+
+        if artists(artist_rows) != json.loads((ROOT / "site/artists.json").read_text()):
             raise ValueError("review the self-titled albums in site/artists.json")
         results = credits(lambda sql, ids, roots: measure(app, env, node, db, path, image, sql, ids, roots), db)
         if results != json.loads((ROOT / "site/credits.json").read_text()):

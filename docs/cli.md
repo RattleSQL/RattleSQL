@@ -1023,7 +1023,7 @@ Use [table filters](#tables-and-filters) in ON, including inequalities,
 parentheses, AND, OR and NOT. An equality required by every matching pair can
 still drive the join. For example, this counts self-titled albums per artist,
 including zeroes. [Try](https://rattlesql.dev/coverage.html#self-titled) moving
-the title comparison to WHERE to see which artists disappear.
+the title comparison to WHERE or switching to RIGHT or FULL to see which rows remain.
 
 ```sql
 SELECT a.ArtistId, count(b.AlbumId)

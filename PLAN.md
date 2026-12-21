@@ -164,7 +164,8 @@ languages and the acceptance details are working proposals.
   - GLOB, integer casts and Boolean bounds match four more WHERE statements. Keep shadowing tests.
   - NOT preserves unknown in table filters. Compare 128 expressions on all 27 truth triples in `tests/test_sql.py`.
   - [Column comparisons](docs/dialect.md#comparing-columns) match three more Chinook queries through both drivers.
-  - [Compound ON](https://rattlesql.dev/coverage.html#self-titled) keeps 275 artists. WHERE keeps 11.
+  - [Title matches](https://rattlesql.dev/coverage.html#self-titled) compare LEFT, RIGHT and FULL with ON or WHERE.
+    Run `make catalogue` and `python3 tools/webcheck.py` for all six plans. FULL drops from 611 rows to 11.
   - [Arithmetic on totals](docs/dialect.md#arithmetic-on-totals) passes 1,800 checks plus 120 signed expressions.
     A further 288 compare leading constants, bitwise operations and shifts on grouped and empty inputs.
   - ORDER BY can calculate aggregate keys without adding columns. Test negative multipliers with NULL.

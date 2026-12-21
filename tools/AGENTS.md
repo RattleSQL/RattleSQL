@@ -80,8 +80,9 @@
   track still costs a table read when duration determines whether it qualifies.
   Keep supplemental queries separate from the original 16. Check derived results, column comparisons,
   aggregate arithmetic, EXISTS and correlated IN on every run. Ordered lists need SQLite 3.44+.
-  For the [left join](../site/artists.json), verify all artist IDs, titles and NULLs before recording the
-  two lists of matching artists. Check the aggregate counts separately and replay both modes in webcheck.py.
+  For [outer joins](../site/artists.json), verify the 11 pairs and every unmatched artist and album
+  by position. Compare aggregate counts separately. Replay LEFT, RIGHT and FULL with ON and WHERE
+  in webcheck.py. Keep all six queries on the same 622 records.
   For the unsold count check both tables, one index, both forced indexes and the automatic plan.
   Keep the SQL and page counts in [the plan comparison](../site/unsold.json) in that order.
   Verify the recorded result and decoded count with `make catalogue` before changing the page.

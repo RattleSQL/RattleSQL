@@ -1,57 +1,108 @@
 {
   "plans": [
     {
-      "sql": "SELECT a.ArtistId, a.Name, b.Title\nFROM Artist a LEFT JOIN Album b\n  ON a.ArtistId = b.ArtistId\nAND a.Name = b.Title\nORDER BY a.ArtistId",
-      "artists": 275
+      "join": "LEFT",
+      "filter": "AND",
+      "sql": "SELECT a.ArtistId, a.Name,\n       b.AlbumId, b.Title\nFROM Artist a LEFT JOIN Album b\n  ON a.ArtistId = b.ArtistId\nAND a.Name = b.Title\nORDER BY a.ArtistId, b.AlbumId",
+      "artists": 275,
+      "albums": 11,
+      "rows": 275
     },
     {
-      "sql": "SELECT a.ArtistId, a.Name, b.Title\nFROM Artist a LEFT JOIN Album b\n  ON a.ArtistId = b.ArtistId\nWHERE a.Name = b.Title\nORDER BY a.ArtistId",
-      "artists": 11
+      "join": "LEFT",
+      "filter": "WHERE",
+      "sql": "SELECT a.ArtistId, a.Name,\n       b.AlbumId, b.Title\nFROM Artist a LEFT JOIN Album b\n  ON a.ArtistId = b.ArtistId\nWHERE a.Name = b.Title\nORDER BY a.ArtistId, b.AlbumId",
+      "artists": 11,
+      "albums": 11,
+      "rows": 11
+    },
+    {
+      "join": "RIGHT",
+      "filter": "AND",
+      "sql": "SELECT a.ArtistId, a.Name,\n       b.AlbumId, b.Title\nFROM Artist a RIGHT JOIN Album b\n  ON a.ArtistId = b.ArtistId\nAND a.Name = b.Title\nORDER BY a.ArtistId, b.AlbumId",
+      "artists": 11,
+      "albums": 347,
+      "rows": 347
+    },
+    {
+      "join": "RIGHT",
+      "filter": "WHERE",
+      "sql": "SELECT a.ArtistId, a.Name,\n       b.AlbumId, b.Title\nFROM Artist a RIGHT JOIN Album b\n  ON a.ArtistId = b.ArtistId\nWHERE a.Name = b.Title\nORDER BY a.ArtistId, b.AlbumId",
+      "artists": 11,
+      "albums": 11,
+      "rows": 11
+    },
+    {
+      "join": "FULL",
+      "filter": "AND",
+      "sql": "SELECT a.ArtistId, a.Name,\n       b.AlbumId, b.Title\nFROM Artist a FULL JOIN Album b\n  ON a.ArtistId = b.ArtistId\nAND a.Name = b.Title\nORDER BY a.ArtistId, b.AlbumId",
+      "artists": 275,
+      "albums": 347,
+      "rows": 611
+    },
+    {
+      "join": "FULL",
+      "filter": "WHERE",
+      "sql": "SELECT a.ArtistId, a.Name,\n       b.AlbumId, b.Title\nFROM Artist a FULL JOIN Album b\n  ON a.ArtistId = b.ArtistId\nWHERE a.Name = b.Title\nORDER BY a.ArtistId, b.AlbumId",
+      "artists": 11,
+      "albums": 11,
+      "rows": 11
     }
   ],
   "hits": [
     [
       8,
+      10,
       "Audioslave"
     ],
     [
       12,
+      16,
       "Black Sabbath"
     ],
     [
       13,
+      18,
       "Body Count"
     ],
     [
       90,
+      100,
       "Iron Maiden"
     ],
     [
       112,
+      166,
       "Olodum"
     ],
     [
       118,
+      179,
       "Pearl Jam"
     ],
     [
       126,
+      192,
       "Raul Seixas"
     ],
     [
       140,
+      214,
       "The Doors"
     ],
     [
       152,
+      244,
       "Van Halen"
     ],
     [
       159,
+      254,
       "Aquaman"
     ],
     [
       204,
+      269,
       "Temple of the Dog"
     ]
   ]

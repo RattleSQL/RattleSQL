@@ -84,30 +84,47 @@ function showPlans({unsold, decoded, plans}) {
 }
 
 function showArtists({plans, hits}) {
-  const names = new Map(hits);
-  const artists = document.getElementById('artists');
-  for (let id = 1; id <= plans[0].artists; id++) {
-    const dot = append(artists, 'i');
-    if (names.has(id)) {
-      dot.className = 'hit';
-      dot.title = names.get(id);
+  const panel = document.getElementById('self-titled');
+  const makeMap = (id, field, slot) => {
+    const grid = document.getElementById(id);
+    const size = Math.max(...plans.map(p => p[field]));
+    const names = new Map(hits.map(hit => [hit[slot], hit[2]]));
+    for (let n = 1; n <= size; n++) {
+      const dot = append(grid, 'i');
+      if (names.has(n)) {
+        dot.className = 'hit';
+        dot.title = names.get(n);
+      }
     }
-  }
+    return grid;
+  };
+  const artists = makeMap('artists', 'artists', 0);
+  const albums = makeMap('album-map', 'albums', 1);
   const sql = document.getElementById('artist-sql');
   const display = () => {
-    const filtered = document.getElementById('in-where').checked;
-    const query = plans[Number(filtered)];
-    artists.classList.toggle('filtered', filtered);
-    document.getElementById('artist-count').value = query.artists + ' artists · ' + hits.length + ' albums';
-    const [before, keyword, after] = query.sql.split(/^(AND|WHERE) /m);
-    sql.textContent = before;
-    append(sql, 'mark', keyword);
-    sql.append(' ' + after);
-    document.getElementById('artist-note').textContent = filtered
-      ? 'WHERE tests the joined rows. A NULL title fails the comparison, so only the eleven matching artists remain.'
-      : 'ON tests which albums to attach. The left join keeps every artist and supplies NULL for a missing title.';
+    const mode = panel.querySelector('[name=outer]:checked').value;
+    const clause = panel.querySelector('[name=clause]:checked').value;
+    const plan = plans.find(p => p.join === mode && p.filter === clause);
+    artists.classList.toggle('filtered', plan.artists === hits.length);
+    albums.classList.toggle('filtered', plan.albums === hits.length);
+    document.getElementById('artist-count').value = plan.rows + ' rows';
+    document.getElementById('artist-total').textContent = plan.artists + ' artists';
+    document.getElementById('album-total').textContent = plan.albums + ' albums';
+    sql.replaceChildren();
+    for (const part of plan.sql.split(/\b(LEFT|RIGHT|FULL|WHERE|AND)\b/)) {
+      if (part === mode || part === clause) append(sql, 'mark', part);
+      else sql.append(part);
+    }
+    const kept = {
+      LEFT: 'LEFT keeps 264 more artists. Their album columns are NULL.',
+      RIGHT: 'RIGHT keeps 336 more albums. Their artist columns are NULL.',
+      FULL: 'FULL also keeps 264 artists and 336 albums without a title match. Each gets a row of its own.'
+    };
+    document.getElementById('artist-note').textContent = clause === 'WHERE'
+      ? 'WHERE compares names after the join. Different names and NULLs both drop out, leaving 11 pairs.'
+      : 'Eleven pairs match on both artist ID and title. ' + kept[mode];
   };
-  document.querySelector('#self-titled fieldset').addEventListener('change', display);
+  panel.addEventListener('change', display);
   display();
 }
 

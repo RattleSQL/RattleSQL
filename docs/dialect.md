@@ -439,11 +439,20 @@ city from their manager. There are 138 pairs of customers in the same country wh
 The [runner](../tools/catalogue.py) checks all three queries separately from the original
 16 with `make catalogue`, including column names and types in Python and Node.
 
-[Try](https://rattlesql.dev/coverage.html#self-titled) the same title comparison inside
-a LEFT JOIN. With `AND a.Name = b.Title` in ON, all 275 artists appear and 11 have
-a matching album. With `WHERE a.Name = b.Title`, only those 11 remain.
-The runner checks both counts and each artist ID, name and title through the three
-clients. Both forms visit seven data pages and decode 622 records.
+[Try](https://rattlesql.dev/coverage.html#self-titled) moving the title comparison
+from ON to WHERE. Eleven artists have an album with the same name. With the
+comparison in ON, each unmatched artist or album can still get a row of its own.
+
+| Join | Title test in ON | Title test in WHERE |
+| --- | ---: | ---: |
+| LEFT | 275 rows | 11 rows |
+| RIGHT | 347 rows | 11 rows |
+| FULL | 611 rows | 11 rows |
+
+The full join returns 11 pairs, 264 artists and 336 albums without a title match.
+With the test in WHERE, only the 11 pairs survive. For each query the runner checks
+counts and individual rows through the three clients, including IDs, names, titles
+and NULLs. All six queries visit seven data pages and decode 622 records.
 
 ### Missing composer credits
 

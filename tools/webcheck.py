@@ -405,17 +405,24 @@ def coverage(page, url):
             fits(page)
         press(page, "#limit input[name=sequence]:checked", "ArrowRight")
     artists = json.loads((SITE / "artists.json").read_text())
-    visit(page, url + "coverage.html#self-titled", "#self-titled[open] #artist-sql mark")
-    assert page.locator("#artists i").count() == artists["plans"][0]["artists"]
-    hits = page.locator("#artists .hit").evaluate_all(
-        "(xs) => xs.map(x => [Array.from(x.parentNode.children).indexOf(x)+1, x.title])")
-    assert hits == artists["hits"]
-    for i in (0, 1, 0):
-        plan = artists["plans"][i]
-        assert page.inner_text("#artist-sql") == plan["sql"]
-        assert page.inner_text("#artist-count") == f"{plan['artists']} artists · {len(hits)} albums"
-        assert page.locator("#artists.filtered").count() == i
-        press(page, "#self-titled input:checked", "ArrowRight")
+    visit(page, url + "coverage.html#self-titled", "#self-titled[open] #artist-sql mark:first-of-type")
+    for slot, (grid, total) in enumerate([("artists", 275), ("album-map", 347)]):
+        assert page.locator(f"#{grid} i").count() == total
+        hits = page.locator(f"#{grid} .hit").evaluate_all(
+            "(xs) => xs.map(x => [Array.from(x.parentNode.children).indexOf(x)+1, x.title])")
+        assert hits == sorted([hit[slot], hit[2]] for hit in artists["hits"])
+    for mode in ("FULL", "LEFT", "RIGHT"):
+        for clause in ("AND", "WHERE"):
+            plan = next(p for p in artists["plans"] if p["join"] == mode and p["filter"] == clause)
+            assert page.locator("#artist-sql").text_content() == plan["sql"]
+            assert page.locator("#artist-sql mark").all_text_contents() == [mode, clause]
+            assert page.inner_text("#artist-count") == f"{plan['rows']} rows"
+            assert page.inner_text("#artist-total") == f"{plan['artists']} artists"
+            assert page.inner_text("#album-total") == f"{plan['albums']} albums"
+            assert page.locator("#artists.filtered").count() == int(plan["artists"] == 11)
+            assert page.locator("#album-map.filtered").count() == int(plan["albums"] == 11)
+            press(page, "#self-titled input[name=clause]:checked", "ArrowRight")
+        press(page, "#self-titled input[name=outer]:checked", "ArrowRight")
     example = json.loads((SITE / "unsold.json").read_text())
     visit(page, url + "coverage.html#tracks-never-sold", "#tracks-never-sold[open] #plan-sql")
     assert page.inner_text("#unsold") == f"{example['unsold']:,}"
