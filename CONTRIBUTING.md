@@ -31,7 +31,7 @@ The CLI has no Python or SQLite runtime dependency.
 | `make music` | Measure the [four screens](docs/music.md) in Python and TypeScript on Linux with `tsc` |
 | `make catalogue` | Compare the [music catalogue](docs/dialect.md#music-catalogue) in the CLI, Python, Node and SQLite |
 | `make workloads` | Check [issues and airport searches](docs/dialect.md#issue-tracking-and-airport-searches) in all three readers |
-| `make turso-compare` | Run [three engines](docs/dialect.md#three-engines) on 154 bound requests, 358 reads and 63 compound queries |
+| `make turso-compare` | Run [three engines](docs/dialect.md#three-engines) on 160 bound requests, 358 reads and 63 compound queries |
 | `make dialect` | Compare [358 read queries](docs/dialect.md) with SQLite and check every previous match |
 | `make dialect-navigation` | Compare [82 window queries](docs/dialect.md#window-navigation) on fresh snapshots |
 | `make dialect-frames` | Compare [46 ROWS queries](docs/dialect.md#rows-frames) and check 17 invalid frames |

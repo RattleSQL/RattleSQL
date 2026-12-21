@@ -740,9 +740,22 @@ pub fn signed(field: &Cell<'_>, negative: bool) -> Check<Value> {
 }
 
 pub fn arithmetic(op: &str, left: &Cell<'_>, right: &Cell<'_>) -> Check<Value> {
-    // Internal aggregate pair. SQL accepts mod(x,y) only as a function.
+    // SQL accepts mod(x,y) only as a function.
     if op == "mod" { return modulo(left, right); }
     binary(op, stored_number(left)?, stored_number(right)?)
+}
+
+// An integral REAL can occupy an integer record slot. Sorts and groups
+// read both raw fields, while a projection may already have promoted one.
+pub fn column_pair(op: &str, left: &Cell<'_>, right: &Cell<'_>, left_real: bool, right_real: bool) -> Check<Value> {
+    if op == "mod" { return modulo(left, right); }
+    let number = |cell: &Cell<'_>, promote| {
+        if promote {
+            if let Cell::Integer(n) = cell { return Ok(Value::Real(*n as f64)); }
+        }
+        stored_number(cell)
+    };
+    binary(op, number(left, left_real)?, number(right, right_real)?)
 }
 
 impl Calculation {

@@ -278,8 +278,10 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
 - For grouped equality lookups, select hidden inputs before choosing a covering plan. Remap
   group keys, aggregate operands, FILTER inputs, separators and input order together. Keep the group pagination
   out of the index scan. Run `make catalogue` for the three access paths on Track.AlbumId.
-- Compute column arithmetic after restoring rowids and REAL affinity. Reject orders by an arithmetic
-  alias or position. Sorting by the source column can reverse the result.
+- Compute column arithmetic after restoring rowids and REAL affinity. For a pair of columns,
+  carry both affinity flags through computed_slot and remap both physical inputs. Match both operands
+  in order and the operator before sorting a compound query. Check test_arithmetic_pages. Reject
+  ordering a column-constant expression by alias or position until it can sort the computed key.
 - For mod() use binary64 remainder. Keep % on SQLite's integer path. Resolve both fields before streaming
   and use physical slots for the second field, including WITHOUT ROWID. Only an index containing both can
   cover the projection. Include the divisor when comparing sort keys. Keep either implicit rowid as None

@@ -42,6 +42,18 @@
     #count-pages .different, #count-pages mark { color: var(--orange); font-weight: bold; }
     @media (max-width: 840px) { #count-pages .plans { grid-template-columns: 100%; gap: .3rem; } }
     #title-rows { overflow-y: auto; max-height: 15rem; scrollbar-color: var(--orange) #101837; }
+    #rates .plans { margin: 1.2rem 0 .75rem; align-items: start; grid-template-columns: 5fr 4fr; }
+    #rates pre { font-size: min(.85rem, 3.4vw); padding: .7rem; }
+    #rates mark { color: var(--orange); font-weight: bold; }
+    #rate-chart { list-style: none; padding: 0; margin: 0; }
+    #rate-chart li { margin: 0 0 1.1rem; line-height: 1.4; }
+    #rate-chart strong { color: var(--cream); font-weight: 500; }
+    #rate-chart span { display: block; font: .8rem/1.7 var(--mono); }
+    #rate-chart b { color: var(--orange); }
+    #rate-chart li::after { content: ""; display: block; margin-top: .3rem; height: .42rem; border-radius: .2rem;
+      background: linear-gradient(to right, var(--orange) var(--rate), #263253 var(--rate)); }
+    @media (max-width: 900px) { #rates .plans { grid-template-columns: 100%; gap: .5rem; } }
+    @media (max-width: 610px) { #rates fieldset { flex-direction: column; width: 100%; box-sizing: border-box; } }
     #title-count { display: block; margin: 0 0 .8rem; color: var(--orange); font: 600 1.25rem Space, sans-serif; }
     #title-sets mark { color: var(--orange); font-weight: bold; }
     :is(#library, #title-sets) .plans { margin: 1rem 0 .5rem; align-items: start; grid-template-columns: 4fr 5fr; }
@@ -119,10 +131,10 @@
     #neighbors dt { font: .85rem var(--mono); color: var(--orange); }
     #neighbors dd { margin: .3rem 0 .6rem; min-height: 3em; }
     #track-title { color: var(--cream); font: 600 1.25rem/1.4 Space, sans-serif; }
-    :is(#count-pages, #inventory, #library, #title-sets, #credit-list, #spelling, #neighbors, #ties, #albums, #duration, #filter, #picks, #elements, #records, #playlist-cuts, #discs, #missing-credits, #totals) summary { color: var(--cream); font-size: 1.2rem; }
-    :is(#count-pages, #inventory, #library, #title-sets, #credit-list, #spelling, #neighbors, #ties, #albums, #duration, #filter, #picks, #elements, #records, #playlist-cuts, #discs, #missing-credits, #totals) fieldset { display: inline-flex; padding: .22rem; border-radius: .7rem; min-width: 0; flex-wrap: wrap; }
-    :is(#count-pages, #inventory, #library, #title-sets, #credit-list, #spelling, #neighbors, #ties, #albums, #duration, #filter, #picks, #elements, #records, #playlist-cuts, #discs, #missing-credits, #totals) label { padding: .55rem clamp(.45rem, 2vw, .9rem); }
-    :is(#count-pages, #inventory, #library, #title-sets, #credit-list, #spelling, #neighbors, #ties, #albums, #duration, #filter, #picks, #elements, #records, #playlist-cuts, #discs, #missing-credits, #totals) input:focus-visible + label { outline: 2px solid var(--orange); outline-offset: 2px; }
+    :is(#rates, #count-pages, #inventory, #library, #title-sets, #credit-list, #spelling, #neighbors, #ties, #albums, #duration, #filter, #picks, #elements, #records, #playlist-cuts, #discs, #missing-credits, #totals) summary { color: var(--cream); font-size: 1.2rem; }
+    :is(#rates, #count-pages, #inventory, #library, #title-sets, #credit-list, #spelling, #neighbors, #ties, #albums, #duration, #filter, #picks, #elements, #records, #playlist-cuts, #discs, #missing-credits, #totals) fieldset { display: inline-flex; padding: .22rem; border-radius: .7rem; min-width: 0; flex-wrap: wrap; }
+    :is(#rates, #count-pages, #inventory, #library, #title-sets, #credit-list, #spelling, #neighbors, #ties, #albums, #duration, #filter, #picks, #elements, #records, #playlist-cuts, #discs, #missing-credits, #totals) label { padding: .55rem clamp(.45rem, 2vw, .9rem); }
+    :is(#rates, #count-pages, #inventory, #library, #title-sets, #credit-list, #spelling, #neighbors, #ties, #albums, #duration, #filter, #picks, #elements, #records, #playlist-cuts, #discs, #missing-credits, #totals) input:focus-visible + label { outline: 2px solid var(--orange); outline-offset: 2px; }
     :is(#ties, #albums, #duration, #filter, #picks, #elements, #records, #playlist-cuts, #discs, #missing-credits, #totals) .plans { grid-template-columns: 4fr 5fr; }
     :is(#albums, #duration, #filter, #picks) .plans { align-items: start; margin: 1rem 0; }
     :is(#albums, #duration, #filter, #picks) table { margin: 0; font-variant-numeric: tabular-nums; }
@@ -236,14 +248,14 @@
       The three applications run through the CLI, Python and Node.js.</p>
     <details id="engines">
       <summary>SQLite, RattleSQL and Turso</summary>
-      <p>RattleSQL matched SQLite on <strong>154 parameterized queries</strong>.
-        Turso 0.8.4 matched 152. The two differences involve
+      <p>RattleSQL matched SQLite on <strong>160 parameterized queries</strong>.
+        Turso 0.8.4 matched 158. The two differences involve
         <a href="#count-pages">paging through counts</a>.</p>
-      <p>All three agreed on 11,586 rows. Compare <a href="#title-sets">title tracks</a>,
+      <p>All three agreed on 11,608 rows. Compare <a href="#rates">recordings</a>, <a href="#title-sets">title tracks</a>,
         <a href="#library">search results</a>, <a href="#inventory">table sizes</a>
         and the <a href="#spelling">spelling</a> of all 3,503 titles.</p>
-      <p>On 63 <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/dialect.md#compound-ordering">compound queries</a>
-        from Turso’s tests, RattleSQL matched SQLite on 62 and refused one. Turso matched all 63.</p>
+      <p>Both engines matched SQLite on all 63 <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/dialect.md#compound-ordering">compound sorts</a>
+        from Turso’s tests and rejected all four invalid queries.</p>
       <p>Here’s how both engines handled a separate sample of 358 queries with SQLite 3.53.1.</p>
       <table aria-label="First sample compared with SQLite">
         <thead><tr><th scope="col">Engine</th><th scope="col">In order</th><th scope="col">Other order</th><th scope="col">Refused</th></tr></thead>
@@ -259,6 +271,24 @@ FULL JOIN products p ON u.id = p.id
 RIGHT JOIN products q
 WHERE time('not a time');</pre>
       <p><a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/dialect.md#three-engines">Run locally</a> with <code>make turso-compare</code>.</p>
+    </details>
+    <details id="rates">
+      <summary>Five seconds longer, ten megabytes larger</summary>
+      <p>Iron Maiden’s studio recording of <em>Fear Of The Dark</em> lasts 5.643 seconds longer
+        than the version on <em>A Real Live One</em>. It takes up 2.53 times the space.</p>
+      <fieldset>
+        <legend>Compare recordings</legend>
+        <input type="radio" name="rates" id="rate-fear" checked><label for="rate-fear">Fear Of The Dark</label>
+        <input type="radio" name="rates" id="rate-beast"><label for="rate-beast">The Number Of The Beast</label>
+        <input type="radio" name="rates" id="rate-love"><label for="rate-love">Wasting Love</label>
+      </fieldset>
+      <div class="plans">
+        <ul id="rate-chart" aria-live="polite" aria-label="Album, duration, size and average file rate"></ul>
+        <pre id="rate-sql"></pre>
+      </div>
+      <p>Each bar shows kilobytes per second. One byte per millisecond equals one kB/s.
+        SQLite and RattleSQL divide two integers here, dropping the fractional part.
+        <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/cli.md#comparing-recordings">Run locally</a></p>
     </details>
     <details id="count-pages">
       <summary>Three counts. What does LIMIT 2 return?</summary>

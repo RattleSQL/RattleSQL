@@ -65,17 +65,25 @@ def try_query(visit, source, sql, params, db):
     return True
 
 
-def measure(app, env, node, db, path, image, sql, params, roots=None):
-    """Every consumer must match the same SQLite input or refuse before output."""
+def check_drivers(app, env, node, db, path, image, sql, params):
+    """Check both SDKs, including inputs with no table visits or no legal result."""
     ok = try_query(rattlesql.visit, path, sql, params, db)
-    check_cli(path, sql, params, db, ok)
     if try_query(rattlesql.visit_image, image, sql, params, db) != ok:
         raise ValueError(f"Python path and image disagree on {sql}")
     if not ok:
         subprocess.run(["node", "corpus.js", path, sql, json.dumps(params), "RSQL_SQL"],
                        cwd=app, env=env, check=True, timeout=20)
+    else:
+        node(path, sql, db, params)
+    return ok
+
+
+def measure(app, env, node, db, path, image, sql, params, roots=None):
+    """Every consumer must match the same SQLite input or refuse before output."""
+    ok = check_drivers(app, env, node, db, path, image, sql, params)
+    check_cli(path, sql, params, db, ok)
+    if not ok:
         return None, None
-    node(path, sql, db, params)
     cursor = db.execute(sql, params)
     answer = {"columns": [c[0] for c in cursor.description], "rows": [list(row) for row in cursor]}
     return answer, work(path, sql, params, db, roots)
@@ -1390,6 +1398,27 @@ SET_PAGES = [
      [1, 1], (1, 7, 622)),
 ]
 
+RATES = """SELECT a.Title, t.Bytes, t.Milliseconds,
+       t.Bytes / t.Milliseconds AS kBps
+FROM Track t JOIN Album a
+  ON a.AlbumId = t.AlbumId
+WHERE t.Name = ?
+ORDER BY kBps, t.TrackId"""
+RATE_ARM = "SELECT TrackId,Name,Bytes/Milliseconds AS rate FROM Track WHERE Name=?"
+RATE_LIST = RATE_ARM + " UNION ALL " + RATE_ARM + " ORDER BY Bytes/Milliseconds DESC,TrackId LIMIT ? OFFSET ?"
+PAIR = """SELECT other.Bytes - t.Bytes AS extra_bytes,
+       other.Milliseconds - t.Milliseconds AS extra_ms
+FROM Track t JOIN Track other ON t.Name=other.Name
+WHERE t.TrackId=? AND other.TrackId=?"""
+RECORDINGS = [
+    ("fear", RATES, ["Fear Of The Dark"], (4, 60, 3507)),
+    ("beast", RATES, ["The Number Of The Beast"], (5, 60, 3508)),
+    ("wasting", RATES, ["Wasting Love"], (3, 60, 3506)),
+    ("top rates", RATE_LIST, ["Fear Of The Dark", "The Number Of The Beast", 4, 0], (4, 116, 7006)),
+    ("next rates", RATE_LIST, ["Fear Of The Dark", "The Number Of The Beast", 5, 4], (5, 116, 7006)),
+    ("size difference", PAIR, [1234, 1267], (1, 116, 7006)),
+]
+
 # Label the result of a bare count to keep the page-counting shortcut.
 # Both forms must visit the same trees and return all eleven counts.
 TABLES = ("Album", "Artist", "Customer", "Employee", "Genre", "Invoice", "InvoiceLine",
@@ -1940,6 +1969,7 @@ def run(app, env):
         count_scans = []
         search = []
         titles_seen = {}
+        recordings = {}
         counts = [(root[name], pages, db.execute(f"SELECT count(*) FROM {name}").fetchone()[0])
                   for name, pages in zip(TABLES, (4, 3, 3, 1, 1, 10, 14, 1, 1, 24, 58))]
         only_pages = [(r, p, 0) for r, p, _ in counts]
@@ -1974,7 +2004,7 @@ def run(app, env):
                                ("tagged", TAGGED),
                                ("ordered union", ORDERED_UNION), ("title sets", TITLE_SETS),
                                ("mixed sets", MIXED_TITLES), ("compound pages", SET_PAGES),
-                               ("table counts", INVENTORIES),
+                               ("table counts", INVENTORIES), ("recordings", RECORDINGS),
                                ("membership", MEMBERSHIP),
                                ("window collations", WINDOW_COLLATIONS), ("result collations", ORDER_COLLATIONS),
                                ("frame values", FRAME_VALUES + FRAME_EXPRESSIONS), ("moving", MOVING),
@@ -1996,6 +2026,8 @@ def run(app, env):
                 if not answer or (cost["rows"], cost["pages"], cost["decoded"]) != expected:
                     raise ValueError(f"{group} request changed for {name}: {answer}, {cost}")
                 replay_file = name if name in ("neighbors", "around", "changes", "jumps") else None
+                if group == "recordings":
+                    recordings[name] = answer["rows"]
                 if group == "title sets":
                     titles_seen[name] = {"sql": sql, "params": params, **answer}
                 if sql == LIBRARY and params[0] == "%sabbath%":
@@ -2024,6 +2056,18 @@ def run(app, env):
                 titles_seen["track credit"]["rows"] != [["Lost, Season 3"]]):
             raise ValueError("review the two records called Greatest Hits")
         sets = [titles_seen[name] for name in ("also a song", "different record", "also an artist")]
+        # Compare the difference query with the values shown in the demo.
+        songs = [{"title": args[0], "rows": recordings[name]} for name, _, args, _ in RECORDINGS[:3]]
+        first, studio = songs[0]["rows"][0], songs[0]["rows"][2]
+        delta = [[studio[1] - first[1], studio[2] - first[2]]]
+        if recordings["size difference"] != delta:
+            raise ValueError("track sizes disagree with the two recording IDs")
+        rates = recordings["top rates"] + recordings["next rates"]
+        if sorted((title, rate) for _, title, rate in rates) != sorted(
+                (song["title"], row[3]) for song in songs[:2] for row in song["rows"]):
+            raise ValueError("combined pages changed the recording rates")
+        if {"sql": RATES, "songs": songs} != json.loads((ROOT / "site/rates.json").read_text()):
+            raise ValueError("review recording rates in site/rates.json")
         inventory = table_inventory(sequences["all table counts"]["rows"], count_scans)
         recorded = {"sql": LIBRARY, "pages": search, "sets": sets, "inventory": inventory}
         if recorded != json.loads((ROOT / "site/search.json").read_text()):

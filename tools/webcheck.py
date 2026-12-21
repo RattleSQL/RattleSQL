@@ -265,12 +265,33 @@ def coverage(page, url):
         range.selectNodeContents(th);
         return range.getClientRects().length === 1;
     }""")
-    for text in ("154 parameterized queries", "matched 152", "11,586 rows", "3,503 titles",
-                 "matched SQLite on 62", "Turso matched all 63"):
+    for text in ("160 parameterized queries", "matched 158", "11,608 rows", "3,503 titles",
+                 "matched SQLite on all 63", "rejected all four invalid queries"):
         assert text in page.inner_text("#engines")
     assert "Turso 0.8.4" in page.inner_text("#engines")
     assert "RIGHT JOIN products q" in page.inner_text("#engines pre")
     assert page.locator("#engines pre").evaluate("(node) => node.scrollWidth <= node.clientWidth")
+    press(page, '#engines a[href="#rates"]')
+    page.wait_for_url(url + "coverage.html#rates")
+    page.locator("#rates[open] #rate-sql mark").wait_for()
+    rates = json.loads((SITE / "rates.json").read_text())
+    for i, song in enumerate(rates["songs"]):
+        if i:
+            press(page, "#rates input:checked", "ArrowRight")
+        assert page.locator("#rates input:checked + label").text_content() == song["title"]
+        title = "'" + song["title"].replace("'", "''") + "'"
+        assert page.locator("#rate-sql").text_content() == rates["sql"].replace("?", title)
+        bars = page.locator("#rate-chart li")
+        assert bars.count() == len(song["rows"])
+        for bar, (recording_album, size, ms, rate) in zip(bars.all(), song["rows"], strict=True):
+            mins, rest = divmod(ms, 60000)
+            assert rate == size // ms
+            assert bar.locator("strong").text_content() == recording_album
+            assert bar.locator("span").text_content() == f"{mins}:{rest/1000:06.3f} · {size/1e6:.2f} MB · {rate} kB/s"
+            assert bar.evaluate("e => e.style.getPropertyValue('--rate')") == f"{100*rate/40:g}%"
+        assert page.locator("#rate-sql").evaluate("(e) => e.scrollWidth <= e.clientWidth")
+        fits(page)
+    press(page, "#rates summary")
     press(page, '#engines a[href="#count-pages"]')
     page.wait_for_url(url + "coverage.html#count-pages")
     page.locator("#count-pages[open] #count-sql").wait_for()

@@ -37,7 +37,7 @@ function showRows(item, name, {columns, rows}) {
 
 function openRequest() {
   const item = document.getElementById(location.hash.slice(1));
-  if (item?.matches('#engines, #count-pages, #inventory, #library, #title-sets, #credit-list, #extra, #navigation, #frames, #credits, #missing-credits, #spelling, #neighbors, #albums, #duration, #filter, #picks, #elements, #records, #playlist-cuts, #discs, #totals, #ties, #limit, #tracks-never-sold, #self-titled, #catalogue details, #issues details, #airports details')) {
+  if (item?.matches('#engines, #rates, #count-pages, #inventory, #library, #title-sets, #credit-list, #extra, #navigation, #frames, #credits, #missing-credits, #spelling, #neighbors, #albums, #duration, #filter, #picks, #elements, #records, #playlist-cuts, #discs, #totals, #ties, #limit, #tracks-never-sold, #self-titled, #catalogue details, #issues details, #airports details')) {
     item.open = true;
     item.scrollIntoView();
   }
@@ -97,6 +97,32 @@ function showTitles(sets) {
     }
   }
   document.querySelector('#title-sets fieldset').addEventListener('change', display);
+  display();
+}
+
+function showRates({sql, songs}) {
+  const choices = [...document.querySelectorAll('#rates input')];
+  const chart = document.getElementById('rate-chart');
+  const code = document.getElementById('rate-sql');
+  const peak = Math.max(...songs.flatMap(song => song.rows.map(row => row[3])));
+  function display() {
+    const song = songs[choices.findIndex(input => input.checked)];
+    chart.replaceChildren();
+    for (const [album, bytes, ms, rate] of song.rows) {
+      const bar = append(chart, 'li');
+      bar.style.setProperty('--rate', (100 * rate / peak) + '%');
+      append(bar, 'strong', album);
+      const seconds = (ms % 60000 / 1000).toFixed(3).padStart(6, '0');
+      const size = (bytes / 1000000).toFixed(2);
+      const stats = append(bar, 'span', Math.floor(ms / 60000) + ':' + seconds + ' · ' + size + ' MB · ');
+      append(stats, 'b', rate + ' kB/s');
+    }
+    const [before, after] = sql.split('?');
+    code.replaceChildren(before);
+    append(code, 'mark', "'" + song.title.replaceAll("'", "''") + "'");
+    code.append(after);
+  }
+  document.querySelector('#rates fieldset').addEventListener('change', display);
   display();
 }
 
@@ -812,12 +838,13 @@ function showSuites(target, score, {pin, suites}, windowFiles = false) {
 }
 
 async function report() {
-  const [requests, original, rows, apps, example, artists, limits, credits, extra, ties, navigation, frames, neighbors, around, changes, jumps, albums, filters, elements, totals, spelling, counts, search] = await Promise.all(
+  const [requests, original, rows, apps, example, artists, limits, credits, extra, ties, navigation, frames, neighbors, around, changes, jumps, albums, filters, elements, totals, spelling, counts, search, rates] = await Promise.all(
     [read('catalogue'), read('queries'), read('rows'), read('workloads'), read('unsold'), read('artists'), read('limits'), read('credits'),
-     read('extra'), read('ties'), read('navigation'), read('frames'), read('neighbors'), read('around'), read('changes'), read('jumps'), read('albums'), read('filter'), read('elements'), read('totals'), read('spelling'), read('counts'), read('search')]);
+     read('extra'), read('ties'), read('navigation'), read('frames'), read('neighbors'), read('around'), read('changes'), read('jumps'), read('albums'), read('filter'), read('elements'), read('totals'), read('spelling'), read('counts'), read('search'), read('rates')]);
   showLibrary(search);
   showTitles(search.sets);
   showInventory(search.inventory);
+  showRates(rates);
   showCounts(counts);
   showPlans(example);
   showArtists(artists);

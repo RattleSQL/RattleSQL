@@ -15,12 +15,10 @@ disposable files until locking, atomicity, durability and recovery have independ
 The pathless [writer](writer/README.md) and [SQL recovery demo](docs/transactions.md#one-query-two-answers)
 share a parser. Only disposable tests can persist a transaction.
 
-**Next action.** Support adding two numeric columns. Start with union-all-order-by-arithmetic-expression
-in the pinned compound-select-orderby.sqltest. Reuse src/scalar.rt arithmetic and the two source slots
-used by mod() in src/sql.rt. Match both operands in order. Check integer overflow, REAL affinity, NULL,
-ambiguous joins and nonnumeric data through both SDKs. Run make turso-compare on all 63 reads and four
-errors. Then use the Chinook table rankings to optimize counts with literal labels. Preserve
-type, empty input and pagination. Compare both paths on 120 pages with make catalogue.
+**Next action.** Use the Chinook table rankings to optimize counts with literal labels. Preserve
+type, empty input and pagination. Compare both paths on 120 pages with make catalogue. Keep
+COUNT(column), filters and grouped queries on the existing path. Check the output size budget,
+including BLOB and text parameters. Then extend sorting to arithmetic with a constant operand.
 
 Run `make test matrix dialect` for reads. [The 358 reads](docs/dialect.md) compare one closed
 snapshot with SQLite. For new matches run `make dialect-record` and review the named changes.
@@ -47,7 +45,7 @@ The C API accepts paths and complete byte images. Column names arrive before sca
   shared library, then the current packages in fresh processes. Set `RATTLESQL_PREVIOUS` to reuse old builds.
   New drivers reject the old engine on import. Node must resolve native symbols before the first query.
 - `make bindings-corpus bindings-node-corpus` compares [91 queries](docs/corpus.md) with SQLite.
-  [1,290 binding cases](bindings/fixture.py) also compare integer, text, BLOB and NULL parameters on both sources.
+  [1,299 binding cases](bindings/fixture.py) also compare integer, text, BLOB and NULL parameters on both sources.
   [BINARY equality](docs/indexes.md#text-and-blob-parameters) can use a covering index.
   `make bindings-indexes` compares the Linux read traces with scans. No non-binary text comparisons.
   [Parameter slices](bindings/README.md#what-was-checked) have checked bounds and contents.
@@ -151,7 +149,9 @@ languages and the acceptance details are working proposals.
   - [UNION, INTERSECT and EXCEPT](docs/cli.md#matching-titles) compare complete rows in a bounded index.
     Check test_set_equality, test_set_limits and 4,000 bound pages in test_set_pages.
     Mixed UNION ALL pages cross the last distinct operator. Keep test_mixed_sets and 4,000 bound pages.
-    [Compound ordering](docs/dialect.md#compound-ordering) matches 62 of 63 reads plus four expected errors.
+    [Compound ordering](docs/dialect.md#compound-ordering) matches all 63 reads plus four expected errors.
+    Check both slots in a sum or ratio with test_numeric_pairs and 2,048 bound pages in test_arithmetic_pages.
+    [Recording sizes](docs/cli.md#comparing-recordings) add six requests across the CLI, Python and Node.
     Use test_compound_qualifiers, test_compound_calls and 1,500 pages in test_compound_keys to check
     resolution before remapping. The leftmost SELECT can determine both a name and a comparison.
     Keep test_union_progress on a damaged last SELECT. Recheck prefix duplicates with tools/footprint.py --sort.
@@ -350,8 +350,8 @@ languages and the acceptance details are working proposals.
     across splits, rollback, reuse and injected errors. Keep writes disposable until release review.
 
 - [ ] M17. Track compatibility and performance across read-only releases.
-  - [x] RattleSQL matches SQLite on 154 [bound queries](docs/dialect.md#three-engines) and 11,590 rows.
-    Turso 0.8.4 agrees on 152. Track the two [count pages](docs/dialect.md#paging-through-counts) separately.
+  - [x] RattleSQL matches SQLite on 160 [bound queries](docs/dialect.md#three-engines) and 11,612 rows.
+    Turso 0.8.4 agrees on 158. Track the two [count pages](docs/dialect.md#paging-through-counts) separately.
     Preserve the first 52 queries and 269 rows. One query checks all 3,503 titles.
     Run make turso-compare with the checked CLI, Python, installed Node and pyturso 0.8.4 on disposable copies.
     On the first 358 reads, RattleSQL matches 355 in order and 3 reordered. Turso matches 357 and refuses 1.

@@ -374,7 +374,8 @@ scans all inputs. A read error in any SELECT stops the query before the first ro
 Use up to eight ordering terms. Give a one-based result position, an alias or a
 projected column. A qualifier such as `t.Name` must refer to a source column.
 The first SELECT with a match wins. A repeated call such as `upper(t.Name)`
-must match both the operation and the column. The first declared column at
+must match both the operation and the column. On main, a repeated calculation
+such as `a + b` must also match the second column in order. The first declared column at
 that position supplies the collation, even on an empty input.
 Use COLLATE BINARY, NOCASE or RTRIM to override it. ASC, DESC and NULLS FIRST
 or LAST apply to each key. Use a unique final key for repeatable pages.
@@ -884,6 +885,30 @@ Apply one of `+`, `-`, `*`, `/`, `%`, `&`, `|`, `<<` or `>>` to a numeric column
 Put a number, NULL or integer parameter on the right. Use a plain SELECT without
 grouping or DISTINCT. Order by a source column. Ordering by a calculation's
 alias or position is unsupported.
+
+### Comparing recordings
+
+[Try](https://rattlesql.dev/coverage.html#rates) ranking four versions of the same
+song by the space they take per second. This query runs on main.
+
+```sql
+SELECT a.Title, t.Bytes, t.Milliseconds,
+       t.Bytes / t.Milliseconds AS kBps
+FROM Track t JOIN Album a
+  ON a.AlbumId = t.AlbumId
+WHERE t.Name = 'Fear Of The Dark'
+ORDER BY kBps, t.TrackId;
+```
+
+The studio track lasts 5.643 seconds longer than the version on *A Real Live One*
+and takes 10,577,711 more bytes. Dividing bytes by milliseconds gives decimal
+kilobytes per second. Integer division drops the fraction, giving 40 and 16 kB/s.
+
+Use two numeric columns with any of the nine operators above. Sort by the
+calculation, alias or position. GROUP BY and DISTINCT also accept the result.
+Integer overflow in addition, subtraction or multiplication promotes to REAL.
+Division by zero and NULL inputs give NULL. Text, BLOBs, chained operations
+and tests of the calculation in WHERE are unsupported.
 
 ### Floating-point remainder
 

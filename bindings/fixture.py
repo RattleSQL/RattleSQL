@@ -43,6 +43,10 @@ def parameter_cases(path):
             CREATE TABLE documents(id INTEGER PRIMARY KEY, doc TEXT);
             INSERT INTO documents VALUES(1, NULL), (2, 'null'), (3, '{"a":[0,"雪",null]}'),
                 (4, '{"a":[]}'), (5, '{"a":false}'), (6, '[0,1,2]'), (7, '{}');
+            CREATE TABLE pairs(x INTEGER,y INTEGER,r REAL,id INTEGER PRIMARY KEY);
+            CREATE INDEX pair_key ON pairs(y);
+            INSERT INTO pairs VALUES (9223372036854775807,1,2,1),(-9223372036854775808,-1,3,2),
+                (0,0,0,3),(3,2,1.5,4),(1,NULL,3,5),(NULL,2,-2,6),(7,2,NULL,7);
             CREATE TABLE prices(id INTEGER PRIMARY KEY, k INTEGER, amount NUMERIC(10,2), r REAL);
             INSERT INTO prices VALUES(1,1,2.50,1e16),(2,1,2,1),(3,1,2.50,-1e16),(4,2,NULL,NULL),
                                      (5,3,7,3),(6,3,1,3),(7,4,'free',1e999);
@@ -120,6 +124,16 @@ def parameter_cases(path):
             ("SELECT count(*) FROM (SELECT ? UNION ALL SELECT ?) LIMIT ? OFFSET ?", [0, None, 1, 1]),
             (" UNION ALL ".join(f"SELECT ? AS k{i}, {i} AS pos" for i in range(16)) +
              " ORDER BY k15,pos LIMIT ? OFFSET ?", [None, "雪", b"a\0b", 2**63-1] * 4 + [6, 8]),
+            ("SELECT x+y,x-y,x*y,x/y,x%y,x&y,x|y,x<<y,x>>y FROM pairs WHERE id>=? ORDER BY id", [1]),
+            ("SELECT x+r AS n,r+x,x/r,r%y FROM pairs WHERE id<=? ORDER BY n,id", [7]),
+            ("SELECT id+y,y-rowid FROM pairs INDEXED BY pair_key WHERE y=? ORDER BY id", [2]),
+            ("SELECT y/x FROM pairs INDEXED BY pair_key WHERE y=? ORDER BY id", [2]),
+            ("SELECT id,r-y AS gap FROM pairs WHERE id<=? UNION ALL SELECT id,x+y FROM pairs p "
+             "WHERE p.id>? ORDER BY p.x+p.y,id LIMIT ?", [4, 4, 5]),
+            ("SELECT q.x-q.r AS v,id FROM (SELECT id,x,r FROM pairs WHERE id>?) q ORDER BY v,id", [0]),
+            ("SELECT a.id,a.y+b.r FROM pairs a LEFT JOIN pairs b ON a.y=b.id WHERE a.id>=? ORDER BY a.id", [1]),
+            ("SELECT k*amount AS price,id FROM prices WHERE id<? ORDER BY 1 DESC,id", [7]),
+            ("SELECT x+y,count(*) FROM pairs WHERE id>=? GROUP BY x+y ORDER BY 1", [1]),
             ("SELECT ? AS x UNION SELECT ? ORDER BY 1", ["a\0b", b"a\0b"]),
             ("SELECT ?,? AS x UNION SELECT ?,? UNION SELECT ?,? ORDER BY 1,2",
              [2**53, None, 2**53+1, None, 2**53, None]),
@@ -1867,6 +1881,9 @@ def parameter_cases(path):
 # The storage class is only known while scanning. These statements
 # expose column names first and fail before delivering a single result row.
 DATA_ERRORS = [
+    ("SELECT k+amount AS total FROM prices WHERE id=?", [7], "total"),
+    ("SELECT amount-k AS total FROM prices WHERE id=?", [7], "total"),
+    ("SELECT ? AS n UNION ALL SELECT amount*k FROM prices WHERE id=7 ORDER BY n", [1], "n"),
     ("SELECT upper(label) AS k FROM names UNION ALL SELECT upper(s) FROM sample y WHERE id=? "
      "ORDER BY upper(y.s)", [2], "k"),
     ("SELECT quote(r) AS q FROM prices WHERE id=?", [1], "q"),
@@ -1939,6 +1956,13 @@ DATA_ERRORS = [
 
 
 REJECTED = [
+    ("SELECT y+x FROM pairs UNION SELECT y+x FROM pairs ORDER BY x+y LIMIT ?", [0]),
+    ("SELECT x+y FROM pairs UNION SELECT x+y FROM pairs ORDER BY x+r LIMIT ?", [0]),
+    ("SELECT x+y FROM pairs UNION SELECT x+y FROM pairs ORDER BY x-y LIMIT ?", [0]),
+    ("SELECT a.id+y FROM pairs a JOIN pairs b ON a.id=b.id LIMIT ?", [0]),
+    ("SELECT a.x+b.y FROM pairs a LIMIT ?", [0]),
+    ("SELECT s+n FROM sample LIMIT ?", [0]),
+    ("SELECT x+y+? FROM pairs LIMIT 0", [1]),
     ("SELECT id FROM names WHERE label IN (SELECT n FROM sample WHERE id>?)", [0]),
     ("SELECT id FROM names WHERE label IN (SELECT b FROM sample WHERE id>?)", [0]),
     ("SELECT id FROM sample WHERE raw IN (SELECT label FROM names WHERE id>?)", [0]),

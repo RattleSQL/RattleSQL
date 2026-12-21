@@ -219,11 +219,11 @@ outside RattleSQL packages.
   adds eight. [Compound sorting](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/compound-select-orderby.sqltest)
   supplies 17 more UNION ALL reads and two errors, 23 reads and two errors for UNION, INTERSECT and EXCEPT,
   two mixed statements, eight qualified names, a repeated function, a UNION in FROM and
-  two ten-input queries.
+  two ten-input queries. The sum in union-all-order-by-arithmetic-expression uses both input fields.
   [Resolving the sort key](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/translate/select.rs#L2422-L2466)
-  tries each SELECT in order. RattleSQL matches a source slot and a single function before sorting
-  the projected cells. The [comparison](../../tools/turso_compare.py) runs all 67 cases, including
-  those beyond the CLI’s grammar. As in [prepare_compound_arms](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/translate/compound_select.rs#L367-L407),
+  tries each SELECT in order. RattleSQL matches the operation and its source columns in order before
+  sorting the projected cells. The [comparison](../../tools/turso_compare.py) runs all 67 cases in the
+  CLI, Python and Node. As in [prepare_compound_arms](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/translate/compound_select.rs#L367-L407),
   the final duplicate-removing operator determines which inputs must feed the set.
   The [temporary index](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/translate/compound_select.rs#L405-L489)
   uses the entire result row as its key. [Our index](../../src/sort.rt) stores positions in sorted blocks

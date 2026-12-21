@@ -1,7 +1,7 @@
 // A single-use FROM subquery or CTE can feed an outer projection or count
 // directly. Never interpret an inner output name as a physical table slot.
 use crate::{Cell, Check, Row, Value};
-use crate::function::Calculation;
+use crate::function::{Calculation, Key};
 use crate::group::Kind;
 use crate::filter::Test;
 use crate::tree::Bounds;
@@ -174,6 +174,19 @@ fn validate(inner: &[String]) -> Check<()> {
     Ok(())
 }
 
+// Inner rows already have their logical types. Resolve the right column
+// in this name space even if the left output hides it under an alias.
+fn pair_key(operator: &str, rhs: &sql::Reference, source: &Option<String>, inner: &[String]) -> Check<Calculation> {
+    if let Some(owner) = &rhs.owner {
+        if !source.as_ref().is_some_and(|s| owner.eq_ignore_ascii_case(s)) {
+            return Err("unknown subquery qualifier");
+        }
+    }
+    let name = rhs.column.as_ref().ok_or("expected a column")?;
+    let right = inner.iter().position(|s| s.eq_ignore_ascii_case(name)).ok_or("unknown subquery column")?;
+    Ok(Calculation::Key(Key::Pair { op: operator.to_string(), right, left_real: false, right_real: false }))
+}
+
 fn bind(items: Vec<sql::Projection>, source: &Option<String>, inner: &[String],
         target: &mut Target<'_>) -> Check<Outer> {
     let mut slots = Vec::new();
@@ -216,15 +229,8 @@ fn bind(items: Vec<sql::Projection>, source: &Option<String>, inner: &[String],
             let i = slot.ok_or("unknown subquery column")?;
             slots.push(i);
             if let Some(mut calc) = calc {
-                if let Calculation::Key(crate::function::Key::ModName(rhs)) = &calc {
-                    if let Some(owner) = &rhs.owner {
-                        if !source.as_ref().is_some_and(|alias| owner.eq_ignore_ascii_case(alias)) {
-                            return Err("unknown subquery qualifier");
-                        }
-                    }
-                    let name = rhs.column.as_ref().ok_or("expected a column")?;
-                    let index = inner.iter().position(|s| s.eq_ignore_ascii_case(name)).ok_or("unknown subquery column")?;
-                    calc = Calculation::Key(crate::function::Key::ModColumn(index));
+                if let Calculation::Key(Key::PairName(operator, rhs)) = &calc {
+                    calc = pair_key(operator, rhs, source, inner)?;
                 }
                 calculations.push((slots.len()-1, calc));
                 names.push(match label { Some(name) => name, None => expression });
@@ -515,6 +521,11 @@ fn layer(mut t: Tokens<'_>, (items, distinct): Outputs, source: Option<String>, 
             if let Some(s) = owner {
                 if !source.as_ref().is_some_and(|q| q.eq_ignore_ascii_case(s)) { return None; }
             }
+            let bound;
+            let op = if let Some(Calculation::Key(Key::PairName(operator, rhs))) = op {
+                bound = pair_key(operator, rhs, &source, names).ok()?;
+                Some(&bound)
+            } else { op };
             (0..outer.names.len()).find(|&i| {
                 !outer.count && names[outer.slots[i]].eq_ignore_ascii_case(name)
                     && outer.calculations.iter().find(|(k, _)| *k == i).map(|(_, calc)| calc) == op

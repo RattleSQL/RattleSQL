@@ -664,7 +664,7 @@ fn modulo_call(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) -> Pre
             if left.kind.operand() && right.kind.operand() {
                 (left, None, Some(("mod".to_string(), None, right)))
             } else if matches!(left.kind, Kind::Key) && matches!(right.kind, Kind::Key) {
-                (left, Some(Key::ModName(right.field)), None)
+                (left, Some(Key::PairName("mod".to_string(), right.field)), None)
             } else { return Err(PrepareError::Sql("cannot mix a column and aggregate in mod")); }
         }
     };
@@ -673,17 +673,37 @@ fn modulo_call(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) -> Pre
     Ok(Some((item, None, op.map(Calculation::Key), other)))
 }
 
-fn bind_modulo(op: &mut Key, key: usize, table: &Table, visible: &Scope) -> Check<()> {
-    let numeric = |slot| {
-        let d = domain(table, slot);
-        if d.numeric || d.decimal { Ok(()) } else { Err("mod requires numeric columns") }
-    };
-    numeric(key)?;
-    if let Key::ModName(field) = op {
-        let slot = label_key(field, table, visible)?;
-        numeric(slot)?;
-        *op = Key::ModColumn(if slot == table.cols.len() { slot } else { table.cols[slot].stored });
-    }
+// Probe without consuming placeholders, signs or constant operands.
+fn column_pair(t: &mut Tokens<'_>) -> Option<(Reference, String, Reference)> {
+    let mut probe = Tokens { rest: t.rest };
+    let parens = probe.eat("(");
+    if probe.eat("null") { return None; }
+    let left = reference(&mut probe, false).ok()?;
+    let op = probe.next().ok()?;
+    if !scalar::arithmetic_op(op) || scalar::starts(&probe, false) { return None; }
+    let right = reference(&mut probe, false).ok()?;
+    if parens && !probe.eat(")") { return None; }
+    t.rest = probe.rest;
+    Some((left, op.to_string(), right))
+}
+
+fn numeric_field(table: &Table, slot: usize) -> Check<Domain> {
+    let d = domain(table, slot);
+    if d.numeric || d.decimal { Ok(d) } else { Err("expected numeric columns") }
+}
+
+fn pair_key(op: &str, key: usize, field: &Reference, table: &Table, visible: &Scope) -> Check<Key> {
+    let slot = label_key(field, table, visible)?;
+    let left_real = numeric_field(table, key)?.real;
+    let right_real = numeric_field(table, slot)?.real;
+    let right = if slot == table.cols.len() { slot } else { table.cols[slot].stored };
+    Ok(Key::Pair { op: op.to_string(), right, left_real, right_real })
+}
+
+fn bind_numeric(op: &mut Key, key: usize, table: &Table, visible: &Scope) -> Check<()> {
+    if let Key::PairName(operator, field) = op {
+        *op = pair_key(operator, key, field, table, visible)?;
+    } else { numeric_field(table, key)?; }
     Ok(())
 }
 
@@ -693,7 +713,7 @@ fn bound_modulo(t: &mut Tokens<'_>, table: &Table, visible: &Scope, params: &[Ce
     if !matches!(item.kind, Kind::Key) { return Err(PrepareError::Sql("expected a column in mod")); }
     let Some(Calculation::Key(mut op)) = calc else { return Err(PrepareError::Sql("expected remainder")); };
     let key = label_key(&item.field, table, visible)?;
-    bind_modulo(&mut op, key, table, visible)?;
+    bind_numeric(&mut op, key, table, visible)?;
     Ok(Some((key, op)))
 }
 
@@ -874,7 +894,7 @@ fn predicate(t: &mut Tokens<'_>, table: &Table, visible: &Scope, params: &[Cell<
         let width = table.cols.len();
         let left = if key == width { None } else { Some(table.cols[key].stored) };
         let test = numeric_test(t, params, next, booleans)?;
-        if let Key::ModColumn(slot) = op {
+        if let Key::Pair { right: slot, .. } = op {
             let right = if slot == width { None } else { Some(slot) };
             return Ok(Step::Modulo(left, right, test));
         }
@@ -2793,6 +2813,11 @@ fn comparison_key(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) -> 
 
 fn computed_column(t: &mut Tokens<'_>, table: &Table, visible: &Scope, params: &[Cell<'_>],
                    next: &mut usize, computed: &mut Vec<(usize, Key)>) -> Prepared<Option<usize>> {
+    if let Some((left, operator, right)) = column_pair(t) {
+        let key = label_key(&left, table, visible)?;
+        let op = pair_key(&operator, key, &right, table, visible)?;
+        return Ok(Some(computed_slot(table, key, op, computed)?));
+    }
     if let Some((key, op)) = bound_modulo(t, table, visible, params, next)? {
         return Ok(Some(computed_slot(table, key, op, computed)?));
     }
@@ -3439,12 +3464,17 @@ pub fn compound<'a>(query: &'a str, params: &[Cell<'_>]) -> Prepared<Option<Comp
                         let key = match ordinal(&mut tail, i32::MAX as usize)? {
                             Some(i) => ResultKey::Position(i),
                             None => {
-                                let op = unary_function(&mut tail);
-                                let first = tail.name()?;
-                                let (owner, name) = if tail.eat(".") { (Some(first), tail.name()?) }
-                                    else { (None, first) };
-                                if op.is_some() { tail.expect(")")?; }
-                                ResultKey::Name(owner, name, op)
+                                if let Some((left, operator, right)) = column_pair(&mut tail) {
+                                    let op = Calculation::Key(Key::PairName(operator, right));
+                                    ResultKey::Name(left.owner, left.column.ok_or("missing left operand")?, Some(op))
+                                } else {
+                                    let op = unary_function(&mut tail);
+                                    let first = tail.name()?;
+                                    let (owner, name) = if tail.eat(".") { (Some(first), tail.name()?) }
+                                        else { (None, first) };
+                                    if op.is_some() { tail.expect(")")?; }
+                                    ResultKey::Name(owner, name, op)
+                                }
                             }
                         };
                         order.terms.push((key, sort_direction(&mut tail, false)?));
@@ -3635,6 +3665,13 @@ pub(crate) fn projections(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut us
             // Only a projection introduces a name. ORDER BY must keep DESC and ASC.
             item.label = alias(t, true)?;
             projected.push((item, None, None, None));
+            if !t.eat(",") { break; }
+            continue;
+        }
+        if let Some((left, operator, right)) = column_pair(t) {
+            let expression = start[..start.len()-t.rest.len()].to_string();
+            let item = Item::key(left, expression, alias(t, false)?);
+            projected.push((item, None, Some(Calculation::Key(Key::PairName(operator, right))), None));
             if !t.eat(",") { break; }
             continue;
         }
@@ -3979,8 +4016,8 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
             kinds.push(Kind::Key);
             slots.push(slot);
             if let Some(mut calc) = calc {
-                if let Calculation::Key(op @ (Key::ModConstant(..) | Key::ModName(_))) = &mut calc {
-                    bind_modulo(op, slot, &table, visible)?;
+                if let Calculation::Key(op @ (Key::ModConstant(..) | Key::PairName(..))) = &mut calc {
+                    bind_numeric(op, slot, &table, visible)?;
                 }
                 if matches!(calc, Calculation::Arithmetic(_)) && slot < cols.len() && !cols[slot].filterable && !cols[slot].real {
                     return Err(PrepareError::Sql("expected a numeric column"));
@@ -4043,6 +4080,11 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
                     if !visible.contains(s) { return None; }
                 }
                 let key = visible.slot(&table, owner, name).ok()?;
+                let bound;
+                let op = if let Some(Calculation::Key(Key::PairName(operator, field))) = op {
+                    bound = Calculation::Key(pair_key(operator, key, field, &table, visible).ok()?);
+                    Some(&bound)
+                } else { op };
                 (0..slots.len()).find(|&i| {
                     slots[i] == key && matches!(kinds[i], Kind::Key)
                         && calculations.iter().find(|(k, _)| *k == i).map(|(_, calc)| calc) == op
@@ -4537,7 +4579,7 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
         }
         // Both inputs must fit before replacing table slots with index slots.
         for (_, calc) in &calculations {
-            if let Calculation::Key(Key::ModColumn(i)) = calc {
+            if let Calculation::Key(Key::Pair { right: i, .. }) = calc {
                 if *i != key && *i != cols.len() { covered = false; }
             }
         }
@@ -4552,7 +4594,7 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
                     bounds.filter = Some(0);
                     for slot in &mut slots { *slot = if *slot == key { 0 } else { 1 }; }
                     for (_, calc) in &mut calculations {
-                        if let Calculation::Key(Key::ModColumn(i)) = calc { *i = if *i == key { 0 } else { 1 }; }
+                        if let Calculation::Key(Key::Pair { right: i, .. }) = calc { *i = if *i == key { 0 } else { 1 }; }
                     }
                     real = vec![cols[key].real, false];
                 } else {

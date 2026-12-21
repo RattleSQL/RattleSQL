@@ -58,8 +58,8 @@ impl Slice {
 pub enum Key {
     Literal(Value),
     ModConstant(Value, bool), // true if the constant is the dividend
-    ModName(crate::sql::Reference), // second column, before binding FROM
-    ModColumn(usize), // second physical slot, including the rowid sentinel
+    PairName(String, crate::sql::Reference), // right operand, before binding FROM
+    Pair { op: String, right: usize, left_real: bool, right_real: bool },
     Slice(Slice),
     Json(crate::json::Call),
     Length,
@@ -72,14 +72,16 @@ pub enum Key {
 
 impl Key {
     pub fn second(&self) -> Option<usize> {
-        if let Key::ModColumn(i) = self { Some(*i) } else { None }
+        if let Key::Pair { right, .. } = self { Some(*right) } else { None }
     }
 
     // Read both fields from the original record. A sibling output may
-    // already have transformed its own copy of the divisor.
+    // already have transformed its own copy of either column.
     pub fn on_row<'a, F: Fn(usize) -> Check<Cell<'a>>>(&self, cell: &Cell<'_>, room: &mut usize, get: F)
         -> Check<Value> {
-        if let Key::ModColumn(i) = self { return scalar::modulo(cell, &get(*i)?); }
+        if let Key::Pair { op, right, left_real, right_real } = self {
+            return scalar::column_pair(op, cell, &get(*right)?, *left_real, *right_real);
+        }
         self.evaluate(cell, room)
     }
 
@@ -87,7 +89,7 @@ impl Key {
         match (self, other) {
             (Key::Literal(Value::Real(a)), Key::Literal(Value::Real(b))) => a.to_bits() == b.to_bits(),
             (Key::Literal(a), Key::Literal(b)) => a == b,
-            (Key::ModColumn(a), Key::ModColumn(b)) => a == b,
+            (Key::Pair { .. }, Key::Pair { .. }) => self == other,
             (Key::ModConstant(a, x), Key::ModConstant(b, y)) => x == y && match (a, b) {
                 (Value::Real(l), Value::Real(r)) => l.to_bits() == r.to_bits(),
                 _ => a == b,
@@ -112,7 +114,7 @@ impl Key {
             Key::NullTest(negate) => Ok(Value::Integer((matches!(cell, Cell::Null) != *negate) as i64)),
             Key::ModConstant(v, true) => scalar::modulo(&v.cell(), cell),
             Key::ModConstant(v, false) => scalar::modulo(cell, &v.cell()),
-            Key::ModName(_) | Key::ModColumn(_) => Err("missing mod input"),
+            Key::PairName(..) | Key::Pair { .. } => Err("missing right column"),
             Key::Length => length(cell),
             Key::Encode { format, real } => match cell {
                 // A computed sort or group key sees the physical record.

@@ -241,7 +241,8 @@ class ConstantTests(DatabaseCase):
                      "SELECT id * -1 AS id, id FROM t ORDER BY t.id")
         self.assertEqual(self.cli("SELECT id-? AS previous FROM t WHERE x=? ORDER BY id DESC LIMIT ?", "1", "2", "1"),
                          "[2]\n")
-        for sql in ("SELECT x+y FROM t", "SELECT *+1 FROM t", "SELECT x+1 FROM t ORDER BY 1",
+        self.compare("SELECT x+y FROM t ORDER BY id")
+        for sql in ("SELECT x+y+1 FROM t", "SELECT *+1 FROM t", "SELECT x+1 FROM t ORDER BY 1",
                     "SELECT id*-1 AS id FROM t ORDER BY id", "SELECT y+1 AS k FROM t ORDER BY k",
                     "SELECT x+1 FROM t GROUP BY x", "SELECT DISTINCT x+1 FROM t",
                     "SELECT x+1*3 FROM t", "SELECT name+1 FROM t"):
@@ -250,6 +251,45 @@ class ConstantTests(DatabaseCase):
         self.assertIn("stored numbers", self.cli("SELECT x+1 FROM t", error=True))
         self.create("CREATE TABLE t(x REAL, id INTEGER PRIMARY KEY) WITHOUT ROWID", rows=[(3, 1), (None, 2)])
         self.compare("SELECT id+1,x/2 FROM t ORDER BY id", "SELECT id%2, x*10 FROM t ORDER BY x")
+
+    def test_numeric_pairs(self):
+        # Both sides of a whole REAL may occupy integer slots. Swap
+        # operand order and test the same keys before and after sorting.
+        rows = [(0, 0, 0, 1), (1, -1, 2, 2), (2**63-1, 1, -2, 3),
+                (-2**63, -1, 1.5, 4), (None, 3, None, 5), (-5, 2, 4, 6), (3, 0, 0, 7)]
+        for layout in ("", " WITHOUT ROWID"):
+            self.create("CREATE TABLE t(x INTEGER,y INTEGER,r REAL,id INTEGER PRIMARY KEY)" + layout, rows=rows)
+            for op in ("+", "-", "*", "/", "%", "&", "|", "<<", ">>"):
+                self.compare(f"SELECT x{op}y,y{op}x,x{op}r,r{op}x,r{op}r,id{op}x,x{op}id FROM t ORDER BY id",
+                             f"SELECT (x {op} r) AS v,r{op}x,x{op}y,id FROM t ORDER BY v,2,id",
+                             f"SELECT id FROM t ORDER BY x{op}y,y{op}x DESC,id LIMIT 4 OFFSET 1",
+                             f"SELECT DISTINCT x{op}r FROM t ORDER BY 1",
+                             f"SELECT x{op}r,count(*) FROM t GROUP BY x{op}r ORDER BY 1")
+            self.compare("SELECT x+y AS s,y-x AS d,r*y,id FROM t ORDER BY d,s,id",
+                         "SELECT x+y AS y,x-y AS x,id FROM t ORDER BY t.x-t.y,id",
+                         "SELECT x/y,r/y,x%r,mod(x,r),id FROM t ORDER BY mod(x,r),x%r,id",
+                         "SELECT q.x+q.r AS total,q.id FROM (SELECT id,r,x FROM t) q ORDER BY total,q.id")
+        self.cli("SELECT x+rowid FROM t", error=True)
+
+    def test_pair_inputs(self):
+        self.create("""CREATE TABLE t(id INTEGER PRIMARY KEY,y INTEGER,x REAL,s TEXT);
+                       INSERT INTO t VALUES(1,3,5,'a'),(2,3,-1.5,'b'),(3,4,2,'c'),(4,NULL,2,'d');
+                       CREATE INDEX ix ON t(y);""")
+        for access in ("INDEXED BY ix", "NOT INDEXED"):
+            self.compare(f"SELECT rowid-y,y-id,id*id FROM t {access} WHERE y=3 ORDER BY id",
+                         f"SELECT y-x,id+x,y/x FROM t {access} WHERE y=3 ORDER BY id",
+                         f"SELECT id,x-y AS d FROM t {access} WHERE y=3 ORDER BY d,id")
+        self.compare("SELECT a.id,b.id,a.x+b.y,b.rowid-a.y FROM t a LEFT JOIN t b ON b.id=a.y ORDER BY a.id",
+                     "SELECT a.id,b.id,a.x+b.y AS s FROM t a LEFT JOIN t b ON b.id=a.y ORDER BY s,a.id",
+                     "SELECT id,x+y,row_number() OVER (ORDER BY id) FROM t ORDER BY id")
+        for sql in ("SELECT x+s FROM t", "SELECT s+x FROM t", "SELECT x+u.y FROM t",
+                    "SELECT x+y FROM t WHERE x+y>2", "SELECT x+rowid FROM t a JOIN t b ON a.id=b.id",
+                    "SELECT a.x+y FROM t a JOIN t b ON a.id=b.id", "SELECT x AS a,a+y FROM t",
+                    "SELECT x+y AS k FROM t ORDER BY x+y+1", "SELECT x+y*z FROM t"):
+            self.cli(sql + " LIMIT 0", error=True)
+        self.create("CREATE TABLE t(x INTEGER,y REAL)", rows=[(1, "bad"), (b"2", 1)])
+        for query in ("SELECT x+y FROM t", "SELECT y+x FROM t", "SELECT x FROM t ORDER BY x+y"):
+            self.assertIn("stored numbers", self.cli(query, error=True))
 
     def test_refusal(self):
         for sql in ("SELECT 1; SELECT 2", "SELECT 1AS x", "SELECT 1--2", "SELECT 1/*2", "SELECT 1 OR 0", "SELECT x'0'",

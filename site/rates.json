@@ -1,0 +1,92 @@
+{
+  "sql": "SELECT a.Title, t.Bytes, t.Milliseconds,\n       t.Bytes / t.Milliseconds AS kBps\nFROM Track t JOIN Album a\n  ON a.AlbumId = t.AlbumId\nWHERE t.Name = ?\nORDER BY kBps, t.TrackId",
+  "songs": [
+    {
+      "title": "Fear Of The Dark",
+      "rows": [
+        [
+          "A Real Live One",
+          6906078,
+          431333,
+          16
+        ],
+        [
+          "Live At Donington 1992 (Disc 1)",
+          10361452,
+          431542,
+          24
+        ],
+        [
+          "Fear Of The Dark",
+          17483789,
+          436976,
+          40
+        ],
+        [
+          "Rock In Rio [CD2]",
+          18430080,
+          460695,
+          40
+        ]
+      ]
+    },
+    {
+      "title": "The Number Of The Beast",
+      "rows": [
+        [
+          "A Real Dead One",
+          4718897,
+          294635,
+          16
+        ],
+        [
+          "Live After Death",
+          6605094,
+          275121,
+          24
+        ],
+        [
+          "Live At Donington 1992 (Disc 1)",
+          7060625,
+          294008,
+          24
+        ],
+        [
+          "Rock In Rio [CD2]",
+          12022107,
+          300434,
+          40
+        ],
+        [
+          "The Number of The Beast",
+          11737216,
+          293407,
+          40
+        ]
+      ]
+    },
+    {
+      "title": "Wasting Love",
+      "rows": [
+        [
+          "A Real Live One",
+          5566464,
+          347846,
+          16
+        ],
+        [
+          "Live At Donington 1992 (Disc 1)",
+          8091301,
+          336953,
+          24
+        ],
+        [
+          "Fear Of The Dark",
+          14041216,
+          350981,
+          40
+        ]
+      ]
+    }
+  ]
+}

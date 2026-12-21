@@ -136,12 +136,8 @@ REFUSAL = ["where/where-date-function-with-right-join",
 
 # The entire pinned file, including the untagged constant SELECTs.
 # Keep this independent of the original 358 queries and the bound workloads.
-COMPOUND_REFUSALS = {
-    "union-all-order-by-arithmetic-expression",
-}
-
-
-def compounds(wheel, path):
+def compounds(app, env, node, wheel, path):
+    import catalogue
     suite = "compound-select-orderby"
     url = f"tursodatabase/turso/{dialect.PIN}/sqlite/conformance/sqlite-sqltests/{suite}.sqltest"
     digest = "264dd8178468cffadba5bd3b661be15bfb7dc255f2ff65c8f5deb75f34844696"
@@ -156,27 +152,25 @@ def compounds(wheel, path):
         db.execute("PRAGMA trusted_schema=OFF")
         db.executescript(text.split("setup schema {", 1)[1].split("}", 1)[0])
     before = corpus.fingerprint(path)
-    answers = replay(wheel, path.read_bytes(), cases)
-    refused = set()
+    image = path.read_bytes()
+    answers = replay(wheel, image, cases)
     with closing(sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
         db.execute("PRAGMA trusted_schema=OFF")
         for (name, _, sql), actual in zip(reads, answers):
             cur = db.execute(sql)
             verify(name, {"columns": [col[0] for col in cur.description], "rows": cur.fetchall()}, actual)
             status, _ = dialect.run_query(db, path, suite, name, sql)
-            if status is None:
-                refused.add(name)
-            elif status != "match":
+            if status != "match" or not catalogue.check_drivers(app, env, node, db, path, image, sql, []):
                 raise ValueError(f"unexpected compound order for {name}")
         for (name, _, sql), actual in zip(errors, answers[len(reads):]):
             dialect.check_invalid(db, path, suite, name, sql)
+            if catalogue.check_drivers(app, env, node, db, path, image, sql, []):
+                raise ValueError(f"SDK accepted invalid query {name}")
             if actual != [name, "Parse error: " + dialect.INVALID[suite][1]]:
                 raise ValueError(f"unexpected Turso diagnostic for {name}: {actual}")
-    if before != corpus.fingerprint(path):
+    if before != corpus.fingerprint(path) or any(path.parent.glob(path.name + "-*")):
         raise ValueError("compound snapshot changed")
-    if refused != COMPOUND_REFUSALS:
-        raise ValueError(f"review changed compound refusals: {sorted(refused ^ COMPOUND_REFUSALS)}")
-    print(f"Compound ORDER BY · RattleSQL {len(reads)-len(refused)}/63 · pyturso 63/63 · 4 invalid checked separately")
+    print("Compound ORDER BY · RattleSQL CLI, Python and Node 63/63 · pyturso 63/63 · 4 invalid checked separately")
 
 
 def sample(wheel, path):
@@ -244,6 +238,7 @@ def run(app, env):
         ("Mixed sets", catalogue.MIXED_TITLES, 6, 348),
         ("Compound pages", catalogue.SET_PAGES, 6, 9),
         ("Table counts", catalogue.INVENTORIES, 4, 28),
+        ("Recordings", catalogue.RECORDINGS, 6, 22),
     )
     names = [case[0] for _, cases, _, _ in suites for case in cases]
     if len(names) != len(set(names)):
@@ -289,4 +284,4 @@ def run(app, env):
             rows = total + sum(len(page["sqlite"]) for page in matches)
             print(f"{engine:16} {count}/{size} queries · {rows:,} rows · {size-count} different results", flush=True)
         sample(wheel, folder / "sample.db")
-        compounds(wheel, folder / "compound.db")
+        compounds(app, env, node, wheel, folder / "compound.db")

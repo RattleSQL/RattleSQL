@@ -93,6 +93,7 @@ class QueryTests(DatabaseCase):
             "SELECT a, b FROM t1 UNION ALL SELECT a, b FROM t2 ORDER BY 1 LIMIT 3 OFFSET 2",
             "SELECT a AS val, b AS label FROM t1 UNION ALL SELECT a, b FROM t2 ORDER BY val DESC",
             "SELECT a * 10 AS val FROM t1 UNION ALL SELECT a * 10 FROM t2 ORDER BY 1",
+            "SELECT a + c FROM t1 UNION ALL SELECT a + c FROM t2 ORDER BY a + c",
             "SELECT a, b FROM t1 UNION ALL SELECT NULL, NULL ORDER BY 1",
             "SELECT a, b FROM t1 WHERE a > 2 UNION ALL SELECT a, b FROM t2 WHERE a < 7 ORDER BY 1",
             "SELECT a, b, c FROM t1 UNION ALL SELECT a, b, c FROM t2 ORDER BY c ASC, b DESC",
@@ -214,6 +215,24 @@ class QueryTests(DatabaseCase):
                     "SELECT 1 EXCEPT SELECT 2 LIMIT 2 UNION SELECT 3", " UNION ".join(["SELECT 1"]*17)):
             with self.subTest(sql=sql):
                 self.cli(sql, error=True)
+
+    def test_compound_arithmetic(self):
+        self.create("""CREATE TABLE t(id INTEGER PRIMARY KEY,a INTEGER,b REAL,c INTEGER);
+                       INSERT INTO t VALUES(1,4,4,2),(2,1,2,1),(3,8,NULL,8),(4,-2,1.5,4);""")
+        for op in ("UNION ALL", "UNION", "INTERSECT", "EXCEPT"):
+            query = ("SELECT a-b AS diff,b-a AS rev,id FROM t x WHERE id<4 "
+                     f"{op} SELECT b-a,a-b,id FROM t y WHERE id>1 ORDER BY ")
+            for order in ("a-b,2,3", "b-a DESC,1,3", "y.a-y.b,1,3", "x.b-x.a,1,3", "(x.a-b),2,3"):
+                self.compare(query + order, query + order + " LIMIT 3 OFFSET 1")
+        self.compare("SELECT a+c,id FROM t UNION ALL SELECT a+b,id FROM t ORDER BY a+b,2",
+                     "SELECT a-b,b-a FROM (SELECT a,b FROM t) x UNION ALL SELECT 2,3 ORDER BY x.b-x.a,1",
+                     "SELECT a/c FROM t EXCEPT SELECT b/a FROM t ORDER BY a/c",
+                     "SELECT x.a+y.c,x.id FROM t x JOIN t y ON x.id=y.id UNION ALL SELECT 1,2 "
+                     "ORDER BY x.a+y.c,2")
+        for order in ("b+a", "a-b", "x.a+y.b", "a+c", "x.a+t.b", "total+b", "1+a", "a+b+c"):
+            sql = "SELECT a+b AS total FROM t x UNION ALL SELECT a+b FROM t y ORDER BY " + order
+            with self.subTest(order=order):
+                self.cli(sql + " LIMIT 0", error=True)
 
     def test_compound_width(self):
         self.create("CREATE TABLE t(id INTEGER PRIMARY KEY); INSERT INTO t VALUES(2),(1);")
