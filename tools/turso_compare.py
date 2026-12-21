@@ -260,11 +260,12 @@ def run(app, env):
             queries_run += len(cases)
         if (queries_run, total) != (36, 168):
             raise ValueError("review changed application row count")
-        count = check(app, env, node, wheel, "Issue owners", folder / "issues.db", workloads.OWNERS)
-        if (len(workloads.OWNERS), count) != (5, 19):
-            raise ValueError("review changed issue owner pages")
-        total += count
-        queries_run += len(workloads.OWNERS)
+        for suite, cases, rows in (("Issue owners", workloads.OWNERS, 19), ("Issue queues", workloads.QUEUES, 13)):
+            count = check(app, env, node, wheel, suite, folder / "issues.db", cases)
+            if (len(cases), count) != (5, rows):
+                raise ValueError(f"review changed pages for {suite}")
+            total += count
+            queries_run += len(cases)
         for suite, queries, size, rows in suites:
             cases = [(name, sql, params) for name, sql, params, _ in queries]
             if len(cases) != size or not all(params for _, _, params in cases):

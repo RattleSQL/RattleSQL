@@ -58,6 +58,8 @@ def lookups(path, roots):
     select = "SELECT id, payload FROM events"
     for clause, skipped in (("= 42 ORDER BY id", 0), ("= 2048 ORDER BY id", 0),
                             ("= 42 ORDER BY id DESC LIMIT 5 OFFSET 90", 90),
+                            ("IS NULL ORDER BY id DESC LIMIT 5 OFFSET 4000", 4000),
+                            ("IS NOT DISTINCT FROM NULL ORDER BY id", 0),
                             ("IN (99,42,99,NULL,17) ORDER BY category,id", 0),
                             ("IN (99,42,17) ORDER BY category DESC,id DESC LIMIT 5 OFFSET 150", 150)):
         where = f"WHERE category {clause}"
@@ -68,7 +70,11 @@ def lookups(path, roots):
         auto = measure(path, f"{select} {where}", rows, index, ordered=True, table=table)
         forced = measure(path, f"{select} INDEXED BY by_category {where}", rows, index, ordered=True, table=table)
         (ip, ir), (tp, tr) = auto
-        if auto != forced or ip + tp >= scan[0] or tr != len(rows) or ir != len(rows) + skipped:
+        # NULLs are spread over nearly every table leaf. Fetching all
+        # payloads can visit more pages than a scan even with fewer decodes.
+        all_nulls = clause == "IS NOT DISTINCT FROM NULL ORDER BY id"
+        if (auto != forced or (not all_nulls and ip + tp >= scan[0]) or tr != len(rows)
+                or ir != len(rows) + skipped or (all_nulls and tr != ROWS // 29)):
             raise ValueError(f"unexpected work for {where}: {scan}, {auto}, {forced}")
         if not rows and tp:
             raise ValueError("miss must not open the table")
@@ -123,6 +129,8 @@ def rowid_filters(path, root):
     with closing(sqlite3.connect(path.as_uri() + "?immutable=1&mode=ro", uri=True)) as db:
         for predicate, candidates in (
             ("id=88888 AND (id=1 OR category IS NOT NULL)", 1),
+            ("id IS 88888 AND (id=1 OR category IS NOT NULL)", 1),
+            ("NOT (id IS 88888) AND (id=1 OR category IS NULL)", ROWS),
             ("id=88888 AND (id=1 OR id=2)", 1),
             ("(category IS NULL OR id=88887) AND id BETWEEN 88880.5 AND 88890.5", 10),
             ("id>88880 AND NOT (id=88889 OR category=0) AND id<=88890", 10),
@@ -211,19 +219,20 @@ def check_lists(folder):
                 actual = [typed(json.loads(r)) for r in result.splitlines()]
                 if actual != expected:
                     raise ValueError(f"IN mismatch on {size}-byte pages for {sql}")
-            for value in (1, 2, 42, 2**53 + 1, "2", b"2", b"\xff", b""):
+            equalities = ["=" + literal(v) for v in (1, 2, 42, 2**53 + 1, "2", b"2", b"\xff", b"")]
+            for test in equalities + [" IS NULL", " IS 2", " IS '2'", " IS NOT DISTINCT FROM x'32'"]:
                 for extra in ("v GLOB 'r-1*'", "id<>0", "v IS NULL", "length(v)>3", "k IN (1,2,NULL)",
                               "(id=2 OR id<0)", "NOT (id>0 OR v IS NULL)", "(v IS NULL OR k=42 OR id=0)",
                               "((id<10 AND id>=0) OR (id<0 AND k IN (1,2,NULL)))", "NOT (v IS NULL AND k=2)"):
                     for fields, order in (("id,k,v", "ORDER BY id DESC LIMIT 7 OFFSET 1"),
                                           ("k,id", "ORDER BY k,id"), ("count(*)", "")):
-                        sql = f"SELECT {fields} FROM t {{}} WHERE {extra} AND k={literal(value)} {order}"
+                        sql = f"SELECT {fields} FROM t {{}} WHERE {extra} AND k{test} {order}"
                         expected = [typed(r) for r in db.execute(sql.format("NOT INDEXED"))]
                         for hint in ("", "INDEXED BY ix", "NOT INDEXED"):
                             result = subprocess.check_output([BINARY, path, sql.format(hint)], text=True, timeout=10)
                             if [typed(json.loads(r)) for r in result.splitlines()] != expected:
                                 raise ValueError(f"residual mismatch on {size}-byte pages for {sql.format(hint)}")
-    print("Matched 720 conjunctions with automatic, forced index and forced scan plans.")
+    print("Matched 1,080 conjunctions with automatic, forced index and forced scan plans.")
     print("Matched 900 ordered IN queries on 512, 4096 and 65536 byte pages.")
 
 

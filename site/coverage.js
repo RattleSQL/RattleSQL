@@ -37,7 +37,7 @@ function showRows(item, name, {columns, rows}) {
 
 function openRequest() {
   const item = document.getElementById(location.hash.slice(1));
-  if (item?.matches('#engines, #parentheses, #radio, #rates, #count-pages, #inventory, #library, #title-sets, #credit-list, #extra, #navigation, #frames, #credits, #missing-credits, #spelling, #neighbors, #albums, #duration, #filter, #picks, #elements, #records, #playlist-cuts, #discs, #totals, #ties, #limit, #tracks-never-sold, #self-titled, #catalogue details, #issues details, #airports details')) {
+  if (item?.matches('#engines, #parentheses, #queue, #radio, #rates, #count-pages, #inventory, #library, #title-sets, #credit-list, #extra, #navigation, #frames, #credits, #missing-credits, #spelling, #neighbors, #albums, #duration, #filter, #picks, #elements, #records, #playlist-cuts, #discs, #totals, #ties, #limit, #tracks-never-sold, #self-titled, #catalogue details, #issues details, #airports details')) {
     item.open = true;
     item.scrollIntoView();
   }
@@ -160,6 +160,27 @@ function showParentheses({sql, examples}) {
   }
   track.addEventListener('change', display);
   loose.addEventListener('change', display);
+  display();
+}
+
+function showQueue({sql, pages}) {
+  const owner = document.getElementById('queue-owner');
+  const cost = document.querySelector('#queue-cost tbody');
+  const result = document.getElementById('queue-rows');
+  for (const page of pages) append(owner, 'option', page.name);
+  function display() {
+    const {params, index, table, scan, rows} = pages[owner.selectedIndex];
+    const values = params.map(x => x === null ? 'NULL' : typeof x === 'string' ? "'" + x + "'" : String(x));
+    showClause(document.getElementById('queue-sql'), sql, values, 'owner_id');
+    cost.replaceChildren();
+    for (const cells of [['Scan', 0, scan[1], scan[0]], ['Index', index[1], table[1], index[0] + table[0]]]) {
+      const row = append(cost, 'tr');
+      for (const value of cells) append(row, 'td', String(value));
+    }
+    result.replaceChildren();
+    showRows(result, 'Issue queue', {columns: ['ID', 'Issue', 'Priority'], rows});
+  }
+  owner.addEventListener('change', display);
   display();
 }
 
@@ -907,10 +928,11 @@ function showSuites(target, score, {pin, suites}, windowFiles = false) {
 }
 
 async function report() {
-  const [requests, original, rows, apps, example, artists, limits, credits, extra, ties, navigation, frames, neighbors, around, changes, jumps, albums, filters, elements, totals, spelling, counts, search, rates, radio, parentheses] = await Promise.all(
+  const [requests, original, rows, apps, example, artists, limits, credits, extra, ties, navigation, frames, neighbors, around, changes, jumps, albums, filters, elements, totals, spelling, counts, search, rates, radio, parentheses, queues] = await Promise.all(
     [read('catalogue'), read('queries'), read('rows'), read('workloads'), read('unsold'), read('artists'), read('limits'), read('credits'),
-     read('extra'), read('ties'), read('navigation'), read('frames'), read('neighbors'), read('around'), read('changes'), read('jumps'), read('albums'), read('filter'), read('elements'), read('totals'), read('spelling'), read('counts'), read('search'), read('rates'), read('radio'), read('parentheses')]);
+     read('extra'), read('ties'), read('navigation'), read('frames'), read('neighbors'), read('around'), read('changes'), read('jumps'), read('albums'), read('filter'), read('elements'), read('totals'), read('spelling'), read('counts'), read('search'), read('rates'), read('radio'), read('parentheses'), read('queues')]);
   showParentheses(parentheses);
+  showQueue(queues);
   showLibrary(search);
   showTitles(search.sets);
   showInventory(search.inventory);

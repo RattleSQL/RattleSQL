@@ -1276,6 +1276,18 @@ fn conditions(t: &mut Tokens<'_>, table: &Table, visible: &Scope, params: &[Cell
     Ok(())
 }
 
+// A required term can only admit rows when true. For a non-NULL
+// operand, IS and = admit the same rows. Keep IS intact below OR,
+// NOT and CASE, where UNKNOWN can affect the enclosing expression.
+fn required_test(test: Test) -> Test {
+    match test {
+        Test::Identity(Value::Integer(n), _, false) => Test::Span(Number::Int(n), Number::Int(n)),
+        Test::Identity(Value::Real(x), _, false) => Test::Span(Number::Real(x), Number::Real(x)),
+        Test::Identity(v, Collation::Binary, false) => Test::Bytes(v),
+        other => other,
+    }
+}
+
 fn plan_filter(bounds: &mut Bounds, table: &Table) -> Check<bool> {
     if matches!(bounds.program.as_slice(), [Step::Compare(..)] | [Step::Truth(_)]) {
         let (slot, test) = match bounds.program.pop() {
@@ -1286,16 +1298,11 @@ fn plan_filter(bounds: &mut Bounds, table: &Table) -> Check<bool> {
             }
             _ => return Err("invalid filter"),
         };
-        // Only a final WHERE decision can collapse UNKNOWN into false.
-        // Here IS a non-NULL value admits the same rows as equality.
         let test = match test {
             Test::Unknown => Test::Span(Number::Int(1), Number::Int(0)),
-            Test::Identity(Value::Integer(n), _, false) => Test::Span(Number::Int(n), Number::Int(n)),
-            Test::Identity(Value::Real(x), _, false) => Test::Span(Number::Real(x), Number::Real(x)),
-            Test::Identity(v, Collation::Binary, false) => Test::Bytes(v),
-            other => other,
+            other => required_test(other),
         };
-        let fixed = matches!(test, Test::Missing) || test.equality();
+        let fixed = test.fixed_key();
         bounds.filter = slot;
         if slot.is_none() {
             let (low, high) = test.rowids();
@@ -1310,17 +1317,20 @@ fn plan_filter(bounds: &mut Bounds, table: &Table) -> Check<bool> {
 
     // Every comparison needs physical slots, including those inside
     // OR and NOT. Only a required rowid test can bound the traversal.
-    let mut has_rowid = false;
+    let mut needs_bounds = false;
     for step in &mut bounds.program {
-        match step {
-            Step::Compare(Some(key), _) => *key = table.cols[*key].stored,
-            Step::Compare(None, _) => has_rowid = true,
-            _ => {}
+        if let Step::Compare(slot, test) = step {
+            if let Some(key) = slot { *key = table.cols[*key].stored; }
+            if slot.is_none() || matches!(test, Test::Identity(..)) { needs_bounds = true; }
         }
     }
-    if has_rowid {
+    if needs_bounds {
         for pos in crate::filter::required_terms(&bounds.program) {
-            if let Step::Compare(None, test) = &bounds.program[pos] {
+            let Step::Compare(slot, test) = &mut bounds.program[pos] else { continue; };
+            if matches!(test, Test::Identity(..)) {
+                *test = required_test(std::mem::replace(test, Test::Unknown));
+            }
+            if slot.is_none() {
                 let (low, high) = test.rowids();
                 bounds.low = bounds.low.max(low);
                 bounds.high = bounds.high.min(high);
@@ -1342,7 +1352,7 @@ fn conjunct_index(bounds: &mut Bounds, schema: &[Row], name: &str, table: &Table
     for pos in crate::filter::required_terms(&bounds.program) {
         let step = &mut bounds.program[pos];
         let Step::Compare(Some(slot), test) = step else { continue; };
-        if !test.equality() { continue; }
+        if !test.fixed_key() { continue; }
         if let Some(index) = candidate(schema, name, &table.cols[*slot].name, hint) {
             bounds.filter = Some(*slot);
             bounds.test = std::mem::replace(test, Test::Unknown);
@@ -4455,7 +4465,6 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
     let buffered_index = if ((grouped && computed.is_empty()) || window.is_some() || materialize || sorted_lookup)
         && narrowed.is_none() && join.is_none()
         && membership.is_none() && table.leading.is_none() && equality
-        && matches!(bounds.test, Test::Span(_, _) | Test::Bytes(_))
         && !matches!(hint, Some(Indexed::NotIndexed)) {
         bounds.filter.and_then(|key| candidate(schema, &name, &cols[key].name, &hint).map(|index| (key, index)))
     } else { None };
@@ -4677,8 +4686,8 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
                 if *i != key && *i != cols.len() { covered = false; }
             }
         }
-        // A fixed numeric or BINARY key leaves strictly ordered rowids.
-        let lookup = list || (equality && matches!(bounds.test, Test::Span(_, _) | Test::Bytes(_)));
+        // A fixed key leaves strictly ordered rowids even when it is NULL.
+        let lookup = list || equality;
         if eligible && (covered || lookup) {
             if let Some(index) = candidate(schema, &name, &cols[key].name, &hint) {
                 if keys.len() == 2 { bounds.desc = keys[1].1.desc; }

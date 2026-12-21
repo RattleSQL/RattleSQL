@@ -2166,7 +2166,8 @@ with NULL never selects a row. The [covering index path](indexes.md) can also
 order by that column with an optional rowid tie breaker. Use `INDEXED BY`
 to require a particular eligible index. For a single integer, text or BLOB equality the
 reader can fetch other columns by rowid. Use `X'00FF'` to match a two-byte
-BLOB. Odd digit counts and non-hexadecimal digits are errors. For a lookup, `--stats` reports
+BLOB. Odd digit counts and non-hexadecimal digits are errors. On main a [missing key](indexes.md#missing-keys) can also locate table rows.
+For a lookup, `--stats` reports
 the index first and the table second, even on a miss.
 A table scan decodes the predicate field even when it is omitted from the
 output. Use `NOT INDEXED` after the table name to request a table scan for

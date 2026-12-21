@@ -265,7 +265,7 @@ def coverage(page, url):
         range.selectNodeContents(th);
         return range.getClientRects().length === 1;
     }""")
-    for text in ("203 parameterized queries", "matched 201", "12,538 rows", "3,503 titles",
+    for text in ("208 parameterized queries", "matched 206", "12,551 rows", "3,503 titles",
                  "977 tracks", "Composer IS ?", "Composer = ?", "matched SQLite on all 63",
                  "rejected all four invalid queries"):
         assert text in page.inner_text("#engines")
@@ -295,6 +295,27 @@ def coverage(page, url):
             fits(page)
             press(page, "#drop-parens", "Space")
     press(page, "#parentheses summary")
+    press(page, '#engines a[href="#queue"]')
+    page.wait_for_url(url + "coverage.html#queue")
+    page.locator("#queue[open] #queue-sql mark").wait_for()
+    queues = json.loads((SITE / "queues.json").read_text())
+    assert len(queues["pages"]) == 5
+    for i, item in enumerate(queues["pages"]):
+        if i:
+            press(page, "#queue-owner", "ArrowDown")
+        assert page.input_value("#queue-owner") == item["name"]
+        sql = queues["sql"]
+        for param in item["params"]:
+            sql = sql.replace("?", "NULL" if param is None else repr(param), 1)
+        assert page.locator("#queue-sql").text_content() == sql
+        assert page.locator("#queue-sql").evaluate("e => e.scrollWidth <= e.clientWidth")
+        index, table, scan = item["index"], item["table"], item["scan"]
+        counts = ["Scan", 0, scan[1], scan[0], "Index", index[1], table[1], index[0] + table[0]]
+        assert page.locator("#queue-cost td").all_text_contents() == list(map(str, counts))
+        cells = [str(x) for row in item["rows"] for x in row]
+        assert page.locator("#queue-rows td").all_text_contents() == (cells or ["No rows"])
+        fits(page)
+    press(page, "#queue summary")
     press(page, '#engines a[href="#radio"]')
     page.wait_for_url(url + "coverage.html#radio")
     page.locator("#radio[open] #rotation li").first.wait_for()

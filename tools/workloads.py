@@ -65,6 +65,58 @@ OWNERS = [
 ]
 
 
+TRIAGE = """SELECT id, title, priority
+FROM issues
+WHERE owner_id IS ?
+  AND (priority >= ?
+       OR state = ?)
+ORDER BY id DESC LIMIT ? OFFSET ?"""
+QUEUES = [
+    ("Unassigned · page 1", TRIAGE, [None, 3, "reopened", 4, 0]),
+    ("Unassigned · page 2", TRIAGE, [None, 3, "reopened", 4, 4]),
+    ("Unassigned · page 3", TRIAGE, [None, 3, "reopened", 4, 8]),
+    ("Dev", TRIAGE, [4, 3, "reopened", 4, 0]),
+    ("Faye", TRIAGE, [6, 3, "reopened", 4, 0]),
+]
+
+
+def queues(app, env, node, db, path, image, record):
+    pages = []
+    roots = dict(db.execute("SELECT name,rootpage FROM sqlite_schema"))
+    missing = []
+    # Candidates examined by each lookup and rows read by a scan.
+    expected = [(7, 57), (13, 111), (14, 128), (5, 26), (0, 128)]
+    for (title, sql, params), (hits, scanned) in zip(QUEUES, expected, strict=True):
+        plans = []
+        for hint in ("", " INDEXED BY by_owner", " NOT INDEXED"):
+            query = sql.replace("FROM issues", "FROM issues" + hint)
+            scans = []
+            result, _ = catalogue.measure(app, env, node, db, path, image, query, params, scans)
+            if not result:
+                raise ValueError(f"refused {title}{hint}")
+            plans.append((result, scans))
+        (answer, seek), forced, (full, scan) = plans
+        if forced != (answer, seek) or answer != full:
+            raise ValueError(f"queue plans disagree for {title}")
+        if [r[0] for r in seek] != [roots["by_owner"], roots["issues"]] or [r[0] for r in scan] != [roots["issues"]]:
+            raise ValueError(f"wrong roots for {title}: {seek}, {scan}")
+        if seek[0][2] != hits or seek[1][2] != hits or scan[0][2] != scanned or (not hits and seek[1][1]):
+            raise ValueError(f"wrong queue work for {title}: {seek}, {scan}")
+        if params[0] is None:
+            missing.extend(row[0] for row in answer["rows"])
+        pages.append(dict(name=title, params=params, rows=answer["rows"], index=seek[0][1:],
+                          table=seek[1][1:], scan=scan[0][1:]))
+        print(f"Queue {title} · index {seek[0][1:]} · table {seek[1][1:]} · scan {scan[0][1:]}", flush=True)
+    if missing != [126, 99, 90, 72, 63, 54, 27, 18, 9]:
+        raise ValueError(f"lost or repeated queue item: {missing}")
+    demo = REPORT.with_name("queues.json")
+    text = json.dumps(dict(sql=TRIAGE, pages=pages), ensure_ascii=False, indent=2, allow_nan=False) + "\n"
+    if record:
+        demo.write_text(text)
+    elif text != demo.read_text():
+        raise ValueError("queue results changed. Review make workloads-record and the report diff.")
+
+
 def tracker(folder):
     path = folder / "issues.db"
     with closing(sqlite3.connect(path)) as db:
@@ -114,8 +166,7 @@ def run(app, env, *, record=False):
                     items.append(dict(name=title, sql=sql, params=params, matched=result is not None,
                                       work=work, result=result))
                     print(f"{title:22}", work or "refused", flush=True)
-                # Separate from the fixed release comparison. Sorting the whole
-                # directory exceeds the row and field limits of a full buffer.
+                # Supplemental requests stay outside the fixed release comparison.
                 if name == "issues":
                     unassigned = []
                     for title, sql, params in OWNERS:
@@ -131,7 +182,9 @@ def run(app, env, *, record=False):
                         print(f"{title:22}", work, flush=True)
                     if unassigned != [(i, None) for i in range(9, 129, 9)]:
                         raise ValueError(f"missing or repeated issue: {unassigned}")
+                    queues(app, env, node, db, path, image, record)
                 if name == "airports":
+                    # Sorting the whole directory exceeds the row and field limits of a full buffer.
                     sql = ("SELECT ident,name,latitude_deg FROM airports "
                            "ORDER BY latitude_deg DESC,id LIMIT ? OFFSET ?")
                     result, work = catalogue.measure(app, env, node, db, path, image, sql, [3, 0])

@@ -120,20 +120,25 @@
     #credit-trees i.read { background: var(--orange); border: 0; }
     #credit-sql mark { color: var(--orange); }
     #spelling .plans { margin: 1rem 0; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
-    :is(#spelling, #parentheses) select { display: block; width: 100%; padding: .8rem; margin-bottom: .7rem;
+    :is(#spelling, #parentheses, #queue) select { display: block; width: 100%; padding: .8rem; margin-bottom: .7rem;
       color: var(--cream); background: var(--ink); border: 1px solid var(--line); border-radius: .6rem;
       font: 500 1rem Space, sans-serif; }
-    :is(#spelling, #radio, #parentheses) label::after { display: none; }
-    #parentheses summary { color: var(--cream); font-size: 1.2rem; }
-    #parentheses .plans { margin: 1rem 0; align-items: start; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
-    #parentheses pre { font-size: min(.87rem, 3.4vw); padding: .7rem; }
-    #parentheses mark { color: var(--orange); font-weight: bold; }
-    #parentheses label { padding: .35rem 0; background: none; }
+    :is(#spelling, #radio, #parentheses, #queue) label::after { display: none; }
+    :is(#parentheses, #queue) summary { color: var(--cream); font-size: 1.2rem; }
+    :is(#parentheses, #queue) .plans { margin: 1rem 0; align-items: start; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+    :is(#parentheses, #queue) pre { font-size: min(.87rem, 3.4vw); padding: .7rem; }
+    :is(#parentheses, #queue) mark { color: var(--orange); font-weight: bold; }
+    :is(#parentheses, #queue) label { padding: .35rem 0; background: none; }
+    #queue-cost { font-variant-numeric: tabular-nums; margin: 0; }
+    #queue-cost :is(th, td):not(:first-child) { text-align: right; }
+    #queue-cost th { font-size: .75rem; }
+    #queue-cost td:last-child { color: var(--cream); }
+    @media (max-width: 430px) { #queue-cost :is(th, td) { padding-inline: .15rem; } }
     #drop-parens { position: static; clip-path: none; width: 1rem; height: 1rem; vertical-align: middle; accent-color: var(--orange); }
     #parens-result { font: 600 1.5rem/1.4 Space, sans-serif; color: var(--orange); margin-top: .8rem; }
     #parens-work { font: .82rem/1.6 var(--mono); }
     #parens-rows td:first-child { width: 15%; }
-    @media (max-width: 840px) { #parentheses .plans { grid-template-columns: 100%; gap: .5rem; } }
+    @media (max-width: 840px) { :is(#parentheses, #queue) .plans { grid-template-columns: 100%; gap: .5rem; } }
     #spelling-groups section { margin-top: .7rem; padding: .25rem .75rem; border-left: 3px solid var(--orange); }
     #spelling-groups section + section { border-color: var(--cream); }
     #spelling-groups strong { font-size: 1.15rem; color: var(--cream); }
@@ -272,11 +277,11 @@
       The three applications run through the CLI, Python and Node.js.</p>
     <details id="engines">
       <summary>SQLite, RattleSQL and Turso</summary>
-      <p>RattleSQL matched SQLite on <strong>203 parameterized queries</strong>.
-        Turso 0.8.4 matched 201. The two differences involve
+      <p>RattleSQL matched SQLite on <strong>208 parameterized queries</strong>.
+        Turso 0.8.4 matched 206. The two differences involve
         <a href="#count-pages">paging through counts</a>.</p>
-      <p>All three agreed on 12,538 rows. Drop the <a href="#parentheses">parentheses</a>,
-        pick a <a href="#radio">radio slot</a> or compare
+      <p>All three agreed on 12,551 rows. Drop the <a href="#parentheses">parentheses</a>,
+        check the <a href="#queue">issue queue</a>, pick a <a href="#radio">radio slot</a> or compare
         <a href="#rates">recordings</a>, <a href="#title-sets">title tracks</a>,
         <a href="#library">search results</a>, <a href="#inventory">table sizes</a>
         and the <a href="#spelling">spelling</a> of all 3,503 titles.</p>
@@ -322,6 +327,27 @@ WHERE time('not a time');</pre>
       <p><code>AND</code> binds more tightly than <code>OR</code>. Without the parentheses,
         every track on an album with “live” in its title qualifies.
         <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/cli.md#one-track-or-207">Run locally</a></p>
+    </details>
+    <details id="queue">
+      <summary>Can an index find an issue with no owner?</summary>
+      <p>Nine of 14 unassigned issues are high priority (3+) or reopened.
+        Page through them, then try Dev or Faye.</p>
+      <div class="plans">
+        <div>
+          <label for="queue-owner">Issue queue</label>
+          <select id="queue-owner"></select>
+          <table id="queue-cost" aria-label="Work for the same results" aria-live="polite">
+            <thead><tr><th scope="col">Plan</th><th scope="col">Index<br>entries</th>
+              <th scope="col">Table<br>rows</th><th scope="col">Page<br>visits</th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+        <pre id="queue-sql"></pre>
+      </div>
+      <div id="queue-rows" aria-live="polite"></div>
+      <p>Both plans return the same rows. The index cuts the number of records decoded,
+        but on this small table it can cost an extra page visit.
+        <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/indexes.md#missing-keys">Larger example</a></p>
     </details>
     <details id="radio">
       <summary>Three minutes to the news. What fits?</summary>

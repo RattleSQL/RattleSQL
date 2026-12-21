@@ -82,7 +82,7 @@ fn local_test(b: &Bounds, start: usize, end: usize, id: Option<usize>) -> Option
     for pos in crate::filter::required_terms(&b.program) {
         let Step::Compare(Some(key), test) = &b.program[pos] else { continue; };
         if *key < start || *key >= end { continue; }
-        if !test.equality() { continue; }
+        if !test.fixed_key() { continue; }
         let slot = *key - start;
         if Some(slot) == id { return Some((slot, test)); }
         if first.is_none() { first = Some((slot, test)); }

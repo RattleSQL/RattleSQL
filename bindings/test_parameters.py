@@ -97,6 +97,21 @@ class TypedParameters(unittest.TestCase):
                     self.compare_page(ref, db, sql, (val, 18, 0))
         self.assertEqual(self.path.read_bytes(), self.image)
 
+    def test_null_key_pages(self):
+        with closing(sqlite3.connect(self.path.as_uri() + "?mode=ro&immutable=1", uri=True)) as ref, \
+                closing(rattlesql.connect_image(self.image)) as db:
+            for key, op, rest, order, offset in product(
+                (None, -1, 0, 1, 2, 3), ("IS", "IS NOT DISTINCT FROM"),
+                ("", " AND (x IS NULL OR x>=?)", " AND NOT (x IS ? OR r IS NULL)"),
+                ("id", "id DESC", "r,id DESC", "y,id"), (0, 1, 3)
+            ):
+                args = [key] + ([1] if rest else []) + [2, offset]
+                for hint in ("", "NOT INDEXED", "INDEXED BY pair_key"):
+                    sql = (f"SELECT id,x,y,r FROM pairs {hint} WHERE y {op} ?{rest} "
+                           f"ORDER BY {order} LIMIT ? OFFSET ?")
+                    self.compare_page(ref, db, sql, args)
+        self.assertEqual(self.path.read_bytes(), self.image)
+
     def test_index_filter_pages(self):
         # NULL in an OR arm can leave the result unknown. Only the outer
         # equality can be consumed by the secondary index.

@@ -315,7 +315,7 @@ class Progress(unittest.TestCase):
         with closing(sqlite3.connect(self.path)) as db:
             db.executescript("""CREATE TABLE t(k INTEGER, v BLOB);
                 CREATE INDEX ix ON t(k);
-                INSERT INTO t SELECT id%2, b FROM samples;""")
+                INSERT INTO t SELECT CASE WHEN id%2=1 THEN 1 END, b FROM samples;""")
             expected = db.execute("SELECT v FROM t WHERE k=1 ORDER BY rowid").fetchall()
             page = db.execute("SELECT rowid FROM t WHERE k=1 ORDER BY v,rowid LIMIT 3 OFFSET 5").fetchall()
             filtered = db.execute("SELECT rowid FROM t WHERE k=1 AND (length(v)>0 OR rowid<1) "
@@ -340,6 +340,11 @@ class Progress(unittest.TestCase):
             rows.clear()
             self.assertTrue(visit(source, ordered, rows.append))
             self.assertEqual(rows, page)
+            events.clear()
+            missing = "SELECT rowid FROM t INDEXED BY ix WHERE k IS ? ORDER BY v,rowid LIMIT 3 OFFSET 5"
+            self.assertFalse(visit(source, missing, self.fail, [None],
+                                   on_progress=lambda n: events.append(n) or n < 128, every=1))
+            self.assertEqual(events, list(range(1, 129)))
             # A disjunction next to an indexed key still has to evaluate
             # the complete residual before skipping the first five hits.
             either = ("SELECT rowid FROM t INDEXED BY ix WHERE k=1 AND (length(v)>0 OR rowid<1) "

@@ -30,7 +30,9 @@
   both label positions. Use COUNT(column) as the control. Check every chosen column is populated
   before comparing the decoded counts in site/search.json for all 11 tables. Run make summaries
   and tools/scale.py --count-baseline with the previous checked CLI for the million-row comparison.
-  In workloads.py keep the northern airfields outside the release score. Run both drivers and the CLI.
+  In workloads.py keep northern airfields and issue queues outside the release score. Check the queue
+  demo against all three plans. Compare index entries and table rows separately. More visits can coexist
+  with fewer decoded records. Run make workloads and use make workloads-record only after reviewing changes.
   Change expected counts only after explaining the difference in [measurements](../docs/measurements.md).
 - In `json_reads.py`, alternate the two filters and check the exact typed IDs and equal page visits
   outside the timer. Keep elapsed time descriptive. The last predicate must be evaluated for every row.

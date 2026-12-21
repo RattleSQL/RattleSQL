@@ -86,11 +86,50 @@ Each result must match the SQLite scan in order and include every payload byte.
 The last query uses `ORDER BY id DESC LIMIT 5 OFFSET 90`. It skips 90 index
 entries before fetching any table rows.
 
-For a fixed integer or BINARY key, rowids arrive in order. The [cursor](../src/tree.rt)
+For a fixed numeric, BINARY or NULL key, rowids arrive in order. The [cursor](../src/tree.rt)
 keeps the current path from the table root to a leaf. When the next rowid
 needs another child, it discards the old branch. Both trees share the visited
 page check and progress counter. A missing row or conflicting key fails the read.
 The reader cannot detect a missing index entry without scanning the table.
+
+### Missing keys
+
+On main, the index can find rows with no category even when the reader needs the payload.
+Here the first 4,000 matches cost no table reads.
+
+```sql
+SELECT id, payload FROM events
+WHERE category IS NULL
+ORDER BY id DESC LIMIT 5 OFFSET 4000;
+```
+
+| Result | Scan visits | Index visits | Table visits after seek | Table rows decoded after seek |
+| --- | ---: | ---: | ---: | ---: |
+| Five rows after skipping 4,000 | 2,648 | 11 | 6 | 5 |
+| All 4,519 payloads | 2,987 | 12 | 2,987 | 4,519 |
+
+The first request visits 17 pages in total and decodes 4,005 index entries.
+The scan decodes 116,138 rows. With no limit, the matching rows span every table page,
+so the index costs 12 extra visits. The scan decodes all 131,072 rows in that case.
+These are data page visits from the checked CLI on the same SQLite 3.53.1 fixture.
+Run `RATTLESQL_BIN=bazel-bin/rattlesql make indexes` for all three plans and a byte comparison with SQLite.
+
+[Try](https://rattlesql.dev/coverage.html#queue) an issue tracker where the index only knows the owner.
+The reader has to fetch each candidate before deciding which rows to skip.
+
+```sql
+SELECT id, title, priority
+FROM issues
+WHERE owner_id IS ?
+  AND (priority >= ?
+       OR state = ?)
+ORDER BY id DESC LIMIT ? OFFSET ?;
+```
+
+Bind `NULL, 3, 'reopened', 4, 4` for the second page. The reader checks 13 unassigned
+issues before the eighth match. A scan checks 111 issues. For Faye, who has no issues,
+one index visit rules out the entire table. `make workloads` checks the [five pages](../site/queues.json)
+with the CLI, Python and Node. Each page uses the automatic plan, `INDEXED BY by_owner` and `NOT INDEXED`.
 
 The planner has no cost estimates. On [Chinook](dialect.md#music-catalogue),
 all ten tracks on album 1 cost four page visits instead of 58. A four-row
@@ -166,7 +205,7 @@ The [three-client check](dialect.md#counting-long-songs) compares the same resul
 with a forced table scan. Both index pages and both table pages count toward the four visits.
 
 For a top-level query on one rowid table, the planner can use the first eligible
-numeric or BINARY equality in an AND chain. It prefers a bounded rowid range
+numeric or BINARY equality or `IS NULL` in an AND chain. It prefers a bounded rowid range
 when available. An explicit `INDEXED BY` can require a particular eligible index.
 The equality can sit beside OR or NOT. It must be true for every match.
 A comparison inside OR or NOT cannot supply the key. A row-dependent CASE
@@ -185,7 +224,7 @@ compared the checked CLI with SQLite 3.53.1. The counts exclude the schema.
 The count is zero. All 124 payloads still need a length check. The second
 query uses an IN list of rowids. OFFSET skips seven qualifying rows, so the
 fifth result arrives at candidate 36. Adding a second alternative that
-never matches leaves both counts unchanged. Another 720 queries compare
+never matches leaves both counts unchanged. Another 1,080 queries compare
 all three plans with SQLite on 512, 4,096 and 65,536 byte pages.
 
 ### Download limits
@@ -315,7 +354,7 @@ and header. The reader delivered no aggregate row.
   sort in the order NULL, numbers, TEXT, BLOB. Within a byte key, compare
   bytes up to the first difference. A shorter common prefix sorts first.
 * A covering query projects the indexed key, rowid or its aliases, or asks for
-  `count(*)`. With one integer, text or BLOB equality, other projections can use the
+  `count(*)`. With one fixed key, including NULL, other projections can use the
   [table lookup](#looking-up-columns-outside-the-index) above. An eligible
   [IN list](#looking-up-several-keys) repeats that operation. A required
   equality can [narrow an AND chain](#filtering-index-hits). Other predicates

@@ -15,10 +15,10 @@ disposable files until locking, atomicity, durability and recovery have independ
 The pathless [writer](writer/README.md) and [SQL recovery demo](docs/transactions.md#one-query-two-answers)
 share a parser. Only disposable tests can persist a transaction.
 
-**Next action.** Use a secondary index for a missing key even when the SELECT needs other columns.
-Start with conjunct_index and buffered_index in src/sql.rt. Compare owner_id IS ? for unassigned issues
-with a full scan on tests/test_index.py and tools/workloads.py fixtures. Test stale keys, residual filters,
-page boundaries and cancellation. Measure both roots and keep NOT and OR above the lookup intact.
+**Next action.** Project column IS ? and IS NOT ? as integer flags. Start with comparison_key in
+src/sql.rt and Key in src/function.rt. Reuse the filter semantics for NULL, strings and Boolean keywords.
+Check SELECT labels, ORDER BY aliases, outer joins and bound results in bindings/fixture.py before
+moving any rejection into supported cases. Run make test bindings-test catalogue turso-compare.
 
 Run `make test matrix dialect` for reads. [The 358 reads](docs/dialect.md) compare one closed
 snapshot with SQLite. For new matches run `make dialect-record` and review the named changes.
@@ -357,8 +357,11 @@ languages and the acceptance details are working proposals.
     keywords with test_identity and 1,440 pages in test_identity_pages. Compare 14 unassigned issues and
     977 missing composer credits with make workloads catalogue turso-compare.
     [Download limits](docs/indexes.md#download-limits) keep the same four visits with an OR on size
-    and duration. Compare 720 predicates across three plans with make indexes and 6,144 bound pages
+    and duration. Compare 1,080 predicates across three plans with make indexes and 6,144 bound pages
     in test_index_filter_pages. Keep test_dangling_and_stale_index_entries and test_progress_across_index_and_table.
+    [NULL keys](docs/indexes.md#missing-keys) work with payload lookups. Test 1,296 pages with
+    test_null_key_pages and three plans on the [issue queue](https://rattlesql.dev/coverage.html#queue).
+    Check test_stale_null_key and measure both a deep page and the full result with make indexes.
     Run `make window-scale window-filter-scale` to [widen frames](docs/measurements.md#moving-counts) on 65,536 rows.
 
 - [ ] M16. Transactions beyond the fixed fixture.
@@ -366,8 +369,8 @@ languages and the acceptance details are working proposals.
     across splits, rollback, reuse and injected errors. Keep writes disposable until release review.
 
 - [ ] M17. Track compatibility and performance across read-only releases.
-  - [x] RattleSQL matches SQLite on 203 [bound queries](docs/dialect.md#three-engines) and 12,542 rows.
-    Turso 0.8.4 agrees on 201. Track the two [count pages](docs/dialect.md#paging-through-counts) separately.
+  - [x] RattleSQL matches SQLite on 208 [bound queries](docs/dialect.md#three-engines) and 12,555 rows.
+    Turso 0.8.4 agrees on 206. Track the two [count pages](docs/dialect.md#paging-through-counts) separately.
     Preserve the first 52 queries and 269 rows. One query checks all 3,503 titles.
     Run make turso-compare with the checked CLI, Python, installed Node and pyturso 0.8.4 on disposable copies.
     On the first 358 reads, RattleSQL matches 355 in order and 3 reordered. Turso matches 357 and refuses 1.

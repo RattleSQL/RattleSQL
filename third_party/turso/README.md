@@ -8,6 +8,9 @@ The [runtime comparison](../../docs/dialect.md#three-engines) runs a separately 
 inputs. The [runner](../../tools/turso_compare.py) verifies both downloads and keeps the wheel
 outside RattleSQL packages.
 
+* [is_equality_operator](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/translate/optimizer/constraints.rs#L2299-L2313)
+  treats IS as a single seek key, including NULL. [fixed_key](../../src/filter.rt) keeps the NULL
+  test distinct from equality with a NULL parameter. Compare the [payload reads](../../docs/indexes.md#missing-keys).
 * [IS and DISTINCT FROM](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/parser/src/parser.rs#L2468-L2496)
   invert the operator for DISTINCT FROM. [condition](../../src/sql.rt) uses that rule directly on tokens
   without constructing Turso's expression tree. Compare all four forms and both Boolean keywords

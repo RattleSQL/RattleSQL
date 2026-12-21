@@ -78,10 +78,11 @@ impl Test {
         Some(items)
     }
 
-    // One non-NULL key, including a BETWEEN with equal endpoints.
-    pub fn equality(&self) -> bool {
+    // A NULL key also fixes a single run of rowids. An ordinary
+    // equality to NULL is Unknown, never Missing.
+    pub fn fixed_key(&self) -> bool {
         match self {
-            Test::Bytes(_) => true,
+            Test::Missing | Test::Bytes(_) => true,
             Test::Span(a, b) => a.order(*b) == 0,
             _ => false,
         }

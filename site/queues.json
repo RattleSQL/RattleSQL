@@ -1,0 +1,189 @@
+{
+  "sql": "SELECT id, title, priority\nFROM issues\nWHERE owner_id IS ?\n  AND (priority >= ?\n       OR state = ?)\nORDER BY id DESC LIMIT ? OFFSET ?",
+  "pages": [
+    {
+      "name": "Unassigned · page 1",
+      "params": [
+        null,
+        3,
+        "reopened",
+        4,
+        0
+      ],
+      "rows": [
+        [
+          126,
+          "Slow search #126",
+          3
+        ],
+        [
+          99,
+          "Login timeout #99",
+          4
+        ],
+        [
+          90,
+          "Broken link #90",
+          3
+        ],
+        [
+          72,
+          "Missing preview #72",
+          1
+        ]
+      ],
+      "index": [
+        1,
+        7
+      ],
+      "table": [
+        4,
+        7
+      ],
+      "scan": [
+        4,
+        57
+      ]
+    },
+    {
+      "name": "Unassigned · page 2",
+      "params": [
+        null,
+        3,
+        "reopened",
+        4,
+        4
+      ],
+      "rows": [
+        [
+          63,
+          "Login timeout #63",
+          4
+        ],
+        [
+          54,
+          "Broken link #54",
+          3
+        ],
+        [
+          27,
+          "Slow search #27",
+          4
+        ],
+        [
+          18,
+          "Broken link #18",
+          3
+        ]
+      ],
+      "index": [
+        1,
+        13
+      ],
+      "table": [
+        6,
+        13
+      ],
+      "scan": [
+        6,
+        111
+      ]
+    },
+    {
+      "name": "Unassigned · page 3",
+      "params": [
+        null,
+        3,
+        "reopened",
+        4,
+        8
+      ],
+      "rows": [
+        [
+          9,
+          "Failed upload #9",
+          2
+        ]
+      ],
+      "index": [
+        1,
+        14
+      ],
+      "table": [
+        6,
+        14
+      ],
+      "scan": [
+        6,
+        128
+      ]
+    },
+    {
+      "name": "Dev",
+      "params": [
+        4,
+        3,
+        "reopened",
+        4,
+        0
+      ],
+      "rows": [
+        [
+          128,
+          "Slow search #128",
+          1
+        ],
+        [
+          123,
+          "Broken link #123",
+          4
+        ],
+        [
+          118,
+          "Failed upload #118",
+          3
+        ],
+        [
+          103,
+          "Login timeout #103",
+          4
+        ]
+      ],
+      "index": [
+        1,
+        5
+      ],
+      "table": [
+        3,
+        5
+      ],
+      "scan": [
+        3,
+        26
+      ]
+    },
+    {
+      "name": "Faye",
+      "params": [
+        6,
+        3,
+        "reopened",
+        4,
+        0
+      ],
+      "rows": [],
+      "index": [
+        1,
+        0
+      ],
+      "table": [
+        0,
+        0
+      ],
+      "scan": [
+        6,
+        128
+      ]
+    }
+  ]
+}

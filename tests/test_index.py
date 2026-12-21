@@ -188,6 +188,46 @@ class NumericFilterTests(DatabaseCase):
             with self.subTest(sql=query):
                 self.compare(query)
 
+    def test_null_key_lookup(self):
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY, k INTEGER, s TEXT, v INTEGER);"
+                    "CREATE INDEX ix ON t(k)", 512,
+                    [(i, i % 4 if i % 3 else None, "x" * (3000 if i % 17 == 0 else 3), i % 11)
+                     for i in range(-600, 601)])
+        for hint in ("", "INDEXED BY ix", "NOT INDEXED"):
+            for fields, tail in (
+                ("id,k,v", "k IS NULL ORDER BY id"),
+                ("*", "k IS NOT DISTINCT FROM NULL ORDER BY id DESC LIMIT 7 OFFSET 301"),
+                ("id", "k IS NULL ORDER BY v,id DESC LIMIT 5 OFFSET 2"),
+                ("id,v", "k IS NULL AND v=3 ORDER BY id DESC LIMIT 8 OFFSET 4"),
+                ("id,v", "k IS 2 AND NOT (v=3 OR id=2) ORDER BY id LIMIT 11 OFFSET 7"),
+                ("id,v", "(v=2 OR v=4) AND k IS NOT DISTINCT FROM 2.0 ORDER BY id DESC"),
+                ("id", "k ISNULL AND k IS NOT NULL ORDER BY id"),
+                ("count(*),sum(v)", "k IS NULL"),
+                ("v,count(*)", "k IS NULL GROUP BY v ORDER BY v"),
+            ):
+                self.compare(f"SELECT {fields} FROM t {hint} WHERE {tail}")
+            window = (f"SELECT id,count(*) OVER (ORDER BY id) FROM t {hint} "
+                      "WHERE k IS NULL ORDER BY id DESC LIMIT 3")
+            if hint == "INDEXED BY ix":
+                self.assertIn("window functions", self.cli(window, error=True))
+            else:
+                self.compare(window)
+        for condition in ("k IS NOT NULL", "k IS FALSE", "k IS DISTINCT FROM 2", "NOT (k IS NULL AND v=1)",
+                          "(k IS 1 OR v=3)", "(k IS NULL OR k IS 1) AND v>0"):
+            self.cli(f"SELECT v FROM t INDEXED BY ix WHERE {condition}", error=True)
+            self.compare(f"SELECT id,v FROM t WHERE {condition} ORDER BY id")
+
+    def test_stale_null_key(self):
+        self.create("CREATE TABLE t(k, v); CREATE INDEX ix ON t(k); INSERT INTO t VALUES(NULL, 'x')", 512)
+        data = bytearray(self.file.read_bytes())
+        cell = 512 + int.from_bytes(data[520:522], "big")
+        self.assertEqual(data[cell:cell+6], bytes([4, 1, 3, 0, 15, 120]))
+        # Serial type 8 occupies the same space as NULL but represents integer zero.
+        data[cell+3] = 8
+        self.file.write_bytes(data)
+        for tail in ("k IS NULL", "k IS NULL AND (v='never' OR rowid=2) ORDER BY rowid LIMIT 1 OFFSET 1"):
+            self.assertIn("index key mismatch", self.cli(f"SELECT v FROM t INDEXED BY ix WHERE {tail}", error=True))
+
     def test_lookup_residual_and_pagination(self):
         self.create("CREATE TABLE t(id INTEGER PRIMARY KEY, k INTEGER, s TEXT, v REAL);"
                     "CREATE INDEX by_k ON t(k); CREATE INDEX by_s ON t(s)", 512,
