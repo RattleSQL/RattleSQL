@@ -129,6 +129,8 @@
   for extra file descriptors so the writer retains its locks. Run `make snapshot-demo compatibility`.
 - `mutation.py` requires a successful baseline and a failure on the intended proof clause.
   Mutate copies. A stale source match, missing compiler or unrelated failure must not pass.
+  Each random package has a separate bazel-bin tree. Remove only that run's new output after the build,
+  keeping .local/mutation-*.log for diagnosis. Compare bazel-bin/mutation_* before and after make mutation.
   `make counterexample` separately runs two rejected copies without proofs on disposable inputs.
   `make writer-test` runs the separate `--writer` check on a copy of the writer after its baseline.
   `make crash-counterexample` checks the transaction baseline and replays the rejected WAL,

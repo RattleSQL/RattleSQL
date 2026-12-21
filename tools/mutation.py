@@ -102,6 +102,27 @@ def wrong_order(target):
                    env=dict(os.environ, RATTLESQL_TX=str(baseline)), check=True)
 
 
+def check_copy(target, crate, rule):
+    # A random package is never reused. Its Bazel tree outlives the source
+    # TemporaryDirectory and can cost tens of MiB even for a rejected proof.
+    output = ROOT / "bazel-bin" / target.name
+    if output.is_symlink() or output.exists():
+        raise FileExistsError(output)
+    result = subprocess.run(["tools/bazel", "build", f"//{target.name}/{crate}:{rule}"],
+                            cwd=ROOT, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    # Only remove our new package inside tools/bazel's local output root.
+    # Bazel marks some generated directories read-only. Never follow links
+    # to shared inputs or modify the permissions of hard-linked files.
+    base = output.parent.resolve()
+    if base.name == "bin" and base.is_relative_to((ROOT / ".local/bazel-data").resolve()):
+        tree = base / target.name
+        if not tree.is_symlink() and tree.is_dir():
+            for folder, _, _ in os.walk(tree):
+                Path(folder).chmod(0o700)
+            shutil.rmtree(tree)
+    return result
+
+
 def reject(function, clause, before, after, replay=None, *, crate='wire'):
     with tempfile.TemporaryDirectory(dir=ROOT, prefix="mutation_") as tmp:
         target = Path(tmp)
@@ -115,8 +136,7 @@ def reject(function, clause, before, after, replay=None, *, crate='wire'):
         # The writer capacity contract belongs to the image library. Its
         # copied CLI cannot depend on the reader's package-private lexer.
         rule = "images" if crate == "writer" else crate
-        result = subprocess.run(["tools/bazel", "build", f"//{target.name}/{crate}:{rule}"],
-                                cwd=ROOT, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        result = check_copy(target, crate, rule)
         log = Path(".local") / f"mutation-{function}.log"
         (ROOT / log).write_text(result.stdout)
         if result.returncode == 0:
