@@ -860,7 +860,8 @@ gives one row. SQL NULL, a missing path or an empty container gives none.
 | `atom` | Same as value, with NULL for containers |
 | `type` | JSON type, including true and false |
 | `path`, `fullkey` | Selected root and the path to this value |
-| `parent` | NULL |
+| `id` | Integer position in SQLite's encoded document |
+| `parent` | NULL for `json_each` |
 
 Use `json_tree` to visit the selected root and all its descendants, in document
 order. Empty arrays and objects each get a row. SQL NULL and a missing path
@@ -881,11 +882,30 @@ WHERE type = 'integer';
 For the starting row SQLite can report `$` as the path even under a nested
 root. Use `fullkey` to identify its location. Duplicate labels can share a path.
 
-Use explicit columns. Both tables prepare up to 65,536 rows and 16 MiB of text
-before filters or LIMIT. Each container's JSON and each path count toward the
-limit. A plain projection can feed a CTE or join. Correlated inputs, `SELECT *`,
-internal IDs, `json_tree.parent` and JSON aggregation in the same statement
-are unsupported.
+Both tables support `SELECT *` in SQLite column order. In `json_tree` the
+starting row has a NULL `parent`. Every other row points to its parent's `id`.
+Even two identically named objects have different IDs.
+
+```sql
+SELECT id, parent, fullkey FROM json_tree('{"a":[1],"a":[2]}') ORDER BY id;
+```
+
+```text
+[0,null,"$"]
+[1,0,"$.a"]
+[4,1,"$.a[0]"]
+[6,0,"$.a"]
+[9,6,"$.a[0]"]
+```
+
+Use IDs within a query. Their values depend on the JSON spelling and SQLite
+version. RattleSQL measures the encoded sizes of strict JSON text using
+SQLite 3.45–3.53 conventions. A subtree keeps its original IDs.
+
+Both tables prepare up to 65,536 rows and 16 MiB of text before filters or
+LIMIT. Each container's JSON and each path count toward the limit. A plain
+projection can feed a CTE or join. Correlated inputs, hidden columns,
+`rowid` and JSON aggregation in the same statement are unsupported.
 
 ### Removing JSON fields
 

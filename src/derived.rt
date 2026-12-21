@@ -345,8 +345,7 @@ fn each_source(mut t: Tokens<'_>) -> bool {
     (t.eat("json_each") || t.eat("json_tree")) && t.eat("(")
 }
 
-// Never present a partial wildcard projection,
-// invent SQLite's private id, or format mixed storage classes in a list.
+// Keep the eight visible columns in SQLite order, including on empty inputs.
 fn each(t: &mut Tokens<'_>, schema: &[Row], params: &[Cell<'_>], next: &mut usize)
     -> Prepared<(ResultSet, Outputs, Option<String>)> {
     let items = outputs(t, params, next)?;
@@ -356,15 +355,13 @@ fn each(t: &mut Tokens<'_>, schema: &[Row], params: &[Cell<'_>], next: &mut usiz
         return Err(PrepareError::Sql("shadowed JSON table is unsupported"));
     }
     for (item, _) in &items.0 {
-        if matches!(item.kind, Kind::List(..))
-            || (matches!(item.kind, Kind::Key) && item.field.column.is_none()) {
-            return Err(PrepareError::Sql("select explicit JSON table columns"));
+        if matches!(item.kind, Kind::List(..)) {
+            return Err(PrepareError::Sql("list aggregation over a JSON table is unsupported"));
         }
     }
     let rows = crate::json::table(t, params, next, tree)?;
     let source = named(t, name.to_string())?;
-    let names: &[&str] = if tree { &["key", "value", "type", "atom", "fullkey", "path"] }
-        else { &["key", "value", "type", "atom", "parent", "fullkey", "path"] };
+    let names = ["key", "value", "type", "atom", "id", "parent", "fullkey", "path"];
     let plan = sql::rows_plan(rows, names.iter().map(|s| s.to_string()).collect(), Bounds::all());
     let types = vec![sql::Domain::expression(true); names.len()];
     Ok((ResultSet { plan, types }, items, source))

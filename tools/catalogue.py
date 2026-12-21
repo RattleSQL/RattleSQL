@@ -189,6 +189,9 @@ BATCH = ("SELECT w.column1 AS position,w.column2 AS requested,t.Name "
 JSON_BATCH = ("SELECT w.key AS position,w.value AS requested,t.Name "
               "FROM (SELECT key,value FROM json_each(?)) w LEFT JOIN Track t ON t.TrackId=w.value")
 BATCHES = [
+    ("nested track order", "SELECT w.fullkey,w.atom,t.Name FROM (SELECT id,atom,fullkey FROM json_tree(?)) w "
+     "LEFT JOIN Track t ON t.TrackId=w.atom WHERE w.atom IS NOT NULL ORDER BY w.id",
+     ['{"disc":[[54,2,54,2,54,2,54,2,54,2,54,9999],[54]]}'], (13, 3, 2)),
     ("JSON lookup", JSON_BATCH + " ORDER BY w.key", ["[54,2,54,9999]"], (4, 3, 2)),
     ("JSON scan", JSON_BATCH + " OR 0 ORDER BY w.key", ["[54,2,54,9999]"], (4, 58, 3503)),
     ("JSON repeated", JSON_BATCH + " ORDER BY w.key", [json.dumps([54, 2, 54, 9999]*1024)], (4096, 3, 2)),

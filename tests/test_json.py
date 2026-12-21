@@ -87,7 +87,7 @@ class JsonTests(DatabaseCase):
     def test_each(self):
         # Turso json.sqltest from line 3045. Compare storage classes too.
         self.create("CREATE TABLE t(x)")
-        fields = "key,value,type,atom,parent,fullkey,path,typeof(key) AS ktype"
+        fields = "key,value,type,atom,id,parent,fullkey,path,typeof(key) AS ktype"
         for doc, root in [
             ('[1,2.5,"x",true,false,null]', "$"),
             ('{"a":1,"a":2,"b":[],"c":{}}', "$"),
@@ -101,7 +101,7 @@ class JsonTests(DatabaseCase):
             ('[]', '$'), ('{}', '$'), ('[9223372036854775808,-9223372036854775808]', '$'),
         ]:
             self.compare(f"SELECT {fields} FROM json_each(?,?)", [doc, root])
-            self.compare("SELECT key,value,type,atom,fullkey,path FROM json_tree(?,?)", [doc, root])
+            self.compare("SELECT * FROM json_tree(?,?)", [doc, root])
         for sql in (
             "SELECT count(*) FROM json_each(NULL)", "SELECT count(*) FROM json_each('null')",
             "SELECT key,value FROM json_each('[1]',NULL)", "SELECT count(*) FROM json_each(123)",
@@ -121,7 +121,7 @@ class JsonTests(DatabaseCase):
             docs = db.execute("SELECT doc FROM t WHERE doc IS NOT NULL ORDER BY id").fetchall()
         for (doc,) in docs:
             for source in ("json_each", "json_tree"):
-                self.compare(f"SELECT key,value,atom,type,fullkey,path FROM {source}(?)", [doc])
+                self.compare(f"SELECT * FROM {source}(?)", [doc])
 
     def test_tree(self):
         # Turso json.sqltest lines 3359–3682. Check all nodes in preorder,
@@ -131,7 +131,8 @@ class JsonTests(DatabaseCase):
         for path in ["$", "$.a", "$.a[0]", "$.a[1]", "$.a[1][1]", "$.a[1][0]", "$.a[#-1]",
                      "$.a[0].z", '$."a"[2]', '$.a[3]."b.c"', "$.a[3].x", "$.a[#-4]", "$.b",
                      "$.q[1]", "$.no", "$.a[4]"]:
-            self.compare("SELECT key,value,type,atom,fullkey,path FROM json_tree(?,?)", [doc, path])
+            for table in ("json_each", "json_tree"):
+                self.compare(f"SELECT j.* FROM {table}(?,?) j", [doc, path])
         for sql in (
             "SELECT count(*) FROM json_tree(NULL)", "SELECT count(*) FROM json_tree('null')",
             "SELECT count(*) FROM json_tree(123)", "SELECT count(*) FROM json_tree('[1]',NULL)",
@@ -143,14 +144,55 @@ class JsonTests(DatabaseCase):
         ):
             self.compare(sql, [doc] if "?" in sql else [])
 
+    def test_node_offsets(self):
+        self.create("CREATE TABLE t(x)")
+        # Turso parsed_containers_have_the_minimal_header. Vary payloads
+        # beside a scalar, inside a skipped sibling and outside the root.
+        for n in (0, 1, 5, 6, 127, 128, 32767, 32768):
+            data = '[' + ','.join(['1']*n) + ']'
+            self.compare("SELECT max(id) FROM json_tree(?)", [data])
+            self.compare("SELECT id FROM json_each(?)", ['[' + data + ',0]'])
+        for n in (0, 8, 9, 11, 12, 252, 253, 255, 256, 65531, 65532, 65535, 65536):
+            text = 'x'*n
+            for doc, path in [
+                ('["' + text + '",0]', '$'),
+                ('{"' + text + '":[0],"next":[0,1]}', '$.next'),
+                ('{"a":[0,1],"b":"' + text + '"}', '$.a'),
+                ('[{"a":[0,{"b":2}]},"' + text + '"]', '$[0].a[1]'),
+            ]:
+                for table in ("json_tree", "json_each"):
+                    self.compare(f"SELECT id,parent,type FROM {table}(?,?) ORDER BY id", [doc, path])
+        doc = r'{"k\u0000":-0, "雪":{"\u0061":[-13,2.5e+1,true,false,null,"\\","\u0062"]}, "k":[]}'
+        for sql in (
+            "SELECT * FROM json_tree(?) ORDER BY id DESC",
+            "SELECT id,parent,key FROM json_tree(?) WHERE parent IS NOT NULL ORDER BY id",
+            "SELECT parent,count(*) FROM json_tree(?) GROUP BY parent ORDER BY parent",
+            "SELECT id,atom FROM json_tree(?) WHERE id='0'",
+            "SELECT * FROM json_each(json(?))",
+            "SELECT j.* FROM json_tree(json_remove(?,'$.k')) j",
+            "WITH q AS (SELECT * FROM json_tree(?)) SELECT id,parent,fullkey FROM q ORDER BY id",
+        ):
+            self.compare(sql, [doc])
+        self.compare("SELECT id,parent FROM json_tree(?) ORDER BY id", ["["*1000+"5"+"]"*1000])
+
+    def test_parent_links(self):
+        self.create("CREATE TABLE t(x)")
+        # Duplicate names give the same fullkey to distinct nodes.
+        # The ID join needs exactly one parent for each child.
+        for doc, root in [('{"a":[1],"a":[2,3]}', "$"), ('{"a":0,"b":[[],[1,2]]}', "$.b"),
+                          ('[[null,true],{},[]]', "$[0]"), ('{"x":[]}', "$.missing")]:
+            self.compare("WITH c AS (SELECT * FROM json_tree(?,?)), p AS (SELECT * FROM json_tree(?,?)) "
+                         "SELECT c.id,c.fullkey,c.parent,p.fullkey,p.type FROM c LEFT JOIN p ON c.parent=p.id "
+                         "ORDER BY c.id", [doc, root, doc, root])
+
     def test_tree_limits(self):
         self.create("CREATE TABLE t(x)")
         self.compare("SELECT count(*) FROM json_tree(?)", ["["*1000+"7"+"]"*1000])
         self.compare("SELECT fullkey,atom FROM json_tree(?) WHERE atom IS NOT NULL",
                      ["["*1000+'"[] ,\\""'+"]"*1000])
         for sql in (
-            "SELECT * FROM json_tree('[]')", "SELECT j.* FROM json_tree('[]') j",
-            "SELECT id FROM json_tree('[]')", "SELECT parent FROM json_tree('[]')",
+            "SELECT other.* FROM json_tree('[]') j", "SELECT * AS bad FROM json_tree('[]')",
+            "SELECT json FROM json_tree('[]')", "SELECT root FROM json_tree('[]')",
             "SELECT rowid FROM json_tree('[]')", "SELECT key FROM json_tree()",
             "SELECT key FROM json_tree('[1,]') LIMIT 1", "SELECT key FROM json_tree('bad',NULL)",
             "SELECT key FROM json_tree('[0,[1,]]','$[0]')", "SELECT key FROM json_tree('[]','$[-1]')",
@@ -188,8 +230,8 @@ class JsonTests(DatabaseCase):
     def test_each_limits(self):
         self.create("CREATE TABLE t(x)")
         for sql in (
-            "SELECT * FROM json_each('[]')", "SELECT j.* FROM json_each('[]') j",
-            "SELECT id FROM json_each('[1]')", "SELECT rowid FROM json_each('[]')",
+            "SELECT other.* FROM json_each('[]') j", "SELECT j.* AS bad FROM json_each('[]') j",
+            "SELECT json FROM json_each('[1]')", "SELECT rowid FROM json_each('[]')",
             "SELECT key FROM json_each()", "SELECT key FROM json_each(1,2,3)",
             "SELECT key FROM json_each('bad',NULL)", "SELECT key FROM json_each('[1,]') LIMIT 1",
             "SELECT count(*) FROM json_each('[1,2]x','$[0]')", "SELECT key FROM json_each('[]','$[-1]')",

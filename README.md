@@ -12,7 +12,7 @@ from the CLI or the experimental SDK.
 The CLI, Python and Node.js matched SQLite on all 36 [queries](https://rattlesql.dev/coverage.html)
 across a music catalogue, an issue tracker and an airport directory.
 On `main`, the CLI also matches all 358 reads in our first [Turso sample](https://rattlesql.dev/coverage.html#turso).
-The [second sample](docs/dialect.md#second-sample) includes more JSON and window functions. So far, 350 of 568 match.
+The [second sample](docs/dialect.md#second-sample) includes more JSON and window functions. So far, 359 of 568 match.
 
 ## Try it
 

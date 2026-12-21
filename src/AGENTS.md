@@ -123,7 +123,10 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   For merge patch, apply duplicate labels sequentially. Index decoded labels but emit original spellings.
   Keep arrays atomic and validate both inputs before processing their members. Check test_patch_limits.
   For json_each and json_tree, distinguish SQL NULL (no rows) from JSON null (one scalar row). Check empty headers,
-  quoted fullkey spelling and limits before LIMIT. Require explicit projections until id is available.
+  quoted fullkey spelling and limits before LIMIT. Preserve all eight visible columns in order.
+  For node IDs include original label widths, skipped siblings and all ancestor headers.
+  Check test_node_offsets on SQLite 3.45+ and test_parent_links with duplicate names. Avoid storing
+  offsets for nodes outside the selected subtree or for grandchildren of json_each.
   In json_tree compare first and later children as starting rows. SQLite can use '$' as the parent
   path of a later child. Test tree depth and total repeated text before changing materialization.
   SQLite may flatten a JSON table subquery and keep the JSON subtype of value. Test nested containers

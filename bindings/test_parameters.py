@@ -58,9 +58,10 @@ class TypedParameters(unittest.TestCase):
                 target, first, second = document(), document(), document()
                 p, q = rng.choices(paths, k=2)
                 cases = [
-                    ("SELECT key,value,type,atom,parent,fullkey,path FROM json_each(?)", [target]),
-                    ("SELECT key,value,type,atom,fullkey,path FROM json_tree(?)", [target]),
-                    ("SELECT key,value,type,atom,fullkey,path FROM json_tree(?,?)", [target, p]),
+                    ("SELECT * FROM json_each(?)", [target]),
+                    ("SELECT * FROM json_each(?,?)", [target, q]),
+                    ("SELECT * FROM json_tree(?)", [target]),
+                    ("SELECT * FROM json_tree(?,?)", [target, p]),
                     ("SELECT json_patch(?,?)", [target, first]),
                     ("SELECT json_remove(?,?,?)", [target, p, q]),
                 ]

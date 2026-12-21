@@ -23,7 +23,10 @@ The upstream revision is [e716c4d73a63](https://github.com/tursodatabase/turso/t
   and feeds bounded rows to the [derived query planner](../../src/derived.rt).
   [Tree traversal](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/json/vtab.rs#L513-L608)
   saves the parent cursor before descending. Our text reader fills each container on the way back up.
-  Compare json.sqltest lines 3045–3297 and 3359–3682. Internal node IDs remain unsupported.
+  Compare json.sqltest lines 3045–3297 and 3359–3682.
+  [Header boundary tests](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/json/jsonb.rs#L5241-L5265)
+  supply the array sizes for test_node_offsets. We count header bytes without constructing JSONB.
+  SQLite checks absolute IDs, including object labels and ancestors outside the selected subtree.
 * [split_window_layer](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/translate/window.rs#L298)
   keeps GROUP BY and HAVING inside the window input. Its
   [expression rewrite](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/translate/window.rs#L415)
