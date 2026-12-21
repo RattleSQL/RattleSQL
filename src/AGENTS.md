@@ -103,7 +103,9 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
 - [Time](time.rt) returns NULL for malformed timestamps. Reject unsupported precision, clock reads and
   modifiers explicitly. Compare test_time_matrix with old and new SQLite before widening the range.
   Keep constant calls in the scalar evaluator. Bare time predicates test the numeric hour and preserve NULL.
-- [JSON reads](json.rt) walk strict text with an explicit stack. Keep syntax failures separate from
+- [JSON reads](json.rt) use an explicit stack. Only json() may normalize relaxed input through Document.
+  Keep json_valid, arrows (even -> '$'), edits and direct table reads strict. Test json_each(json(?)) and
+  rejected raw inputs in test_normalize and test_normalize_limits. Keep syntax failures separate from
   unsupported inputs and resource limits. Only json_valid turns malformed text into 0. Validate the entire
   document even after a match or a NULL path. Keep the first duplicate key even when its child is absent.
   Unquote only the selected scalar. Preserve escapes, duplicate keys and number spelling in a container.

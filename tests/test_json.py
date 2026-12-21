@@ -1,4 +1,4 @@
-"""Strict JSON text in SQLite snapshots. Use SQLite for answers, including malformed text."""
+"""JSON text in SQLite snapshots. Use SQLite for answers, including malformed text."""
 from contextlib import closing
 import json
 import random
@@ -17,6 +17,61 @@ class JsonTests(DatabaseCase):
         for i, (row, expected) in enumerate(zip(result, rows)):
             self.assertEqual(row, expected, (i, sql))
             self.assertEqual(list(map(type, row)), list(map(type, expected)), (i, sql))
+
+    def test_normalize(self):
+        # Turso json.sqltest lines 4–31. Keep repeated names in the
+        # document and let the first one win when resolving a path.
+        docs = ['{a:5,b:6}', '{a:5,a:3}', '{ MNO_123$xyz : 789 }', '{"a":5, "b":6, }',
+                r'{a:[4,5,],$b:{"雪":1.2500e-02,},_c:"a,] } \" \u0000",}',
+                r'{"\u0061":2,a:3,"a":[{},[]],}', '{true1:null,False:false,NULL:true,}',
+                '{a:1,}\0bad', '[]', 'null', '0', None]
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,doc TEXT)", 512, list(enumerate(docs)))
+        self.compare("SELECT id,json(doc),json_valid(doc),json(doc) AS normal FROM t ORDER BY id")
+        self.compare("SELECT DISTINCT json(doc) AS normal FROM t ORDER BY normal")
+        self.compare("SELECT json(doc),count(*) FROM t GROUP BY json(doc) ORDER BY 1")
+        self.compare("SELECT json_extract(json(?),'$.a'),json_valid(json(?)),json_valid(?)", [docs[1]]*3)
+        self.compare("SELECT json_object('list',json(?)),json_quote(json(?)),json_array(json(?))", docs[:3])
+        self.compare("SELECT json_insert('{}','$.list',json(?))", [docs[4]])
+        self.compare("SELECT key,value,type FROM json_each(json(?))", [docs[4]])
+        self.compare("SELECT fullkey,atom FROM json_tree(json(?)) ORDER BY id", [docs[4]])
+        self.compare("SELECT json(?),json_valid(?)", ["["*1000 + "1," + "]"*1000]*2)
+        self.compare("SELECT CASE WHEN 0 THEN json(?) ELSE json(?) END", ["{bad:}", docs[2]])
+
+    def test_normalize_combinations(self):
+        rng = random.Random(331)
+        labels = ["_", "$", "True", "null0", "a", "MNO_123$xyz", '"a b"', r'"\u0061"', '"雪"']
+        values = ["[]", "{}", "null", "-0", "-0.30E-2", "1e+100", "false", "true",
+                  r'"}, ], :, \"x\", \\ ,\u00ff"', '"😀"']
+        rows = []
+        for _ in range(400):
+            doc = rng.choice(values)
+            for depth in range(rng.randrange(1, 10)):
+                end = rng.choice([", ", "", ",\r\n"])
+                if rng.randrange(2):
+                    doc = "[ " + doc + ",\t" + rng.choice(values) + end + "]"
+                else:
+                    key = rng.choice(labels)
+                    doc = "{ " + key + " : " + doc + ", " + key + ":0" + end + "}"
+            rows.append((doc,))
+        self.create("CREATE TABLE t(doc TEXT)", 512, rows)
+        self.compare("SELECT rowid,json(doc),json_valid(doc) FROM t ORDER BY rowid")
+
+    def test_normalize_limits(self):
+        self.create("CREATE TABLE t(doc TEXT)")
+        for doc in ("[,]", "{,}", "{a:}", "1,", "[1,,]", "{a:1,,}", "{3d:1}", "{a-b:1}",
+                    "{a b:2}", "{a", "{a 1}", "{a:hello}", "{a:[1,}]", "[{},,2]", "{a:[1,],} tail",
+                    "{a:01}", "{雪:1}", r'{\u0061:1}', "{x:'hi'}", "{x:0x45}", "[/*x*/1,]",
+                    "{true:0}", "{false_x:1}", "{null$:2}", "{NaN:0}", "{QNaN_1:2}", "{sNAn:3}",
+                    "{inf:0}", "{INFINITY_:1}",
+                    "[1, //x\n]", "["*1001 + "2," + "]"*1001):
+            with self.subTest(doc=doc[:50]):
+                self.cli("SELECT json(?)", "text:" + doc, error=True)
+        for expr in ("? -> '$'", "? ->> '$'", "json_type(?)", "json_array_length(?)", "json_extract(?,'$.a')"):
+            self.cli("SELECT " + expr, "text:{a:1,}", error=True)
+        # Unquoted keys grow by two bytes. The source still fits.
+        doc = '{a:"' + 'z'*(2**23-6) + '"}'
+        self.create("CREATE TABLE t(doc TEXT)", 65536, [(doc,)])
+        self.assertIn("payload limit", self.cli("SELECT json(doc),json(doc) FROM t", error=True))
 
     def test_remove(self):
         # Turso json.sqltest lines 1960–2002. Each path sees the previous

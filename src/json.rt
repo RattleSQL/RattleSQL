@@ -1,4 +1,4 @@
-// Strict JSON text. Keep only the frames on the current path and
+// JSON text. Keep only the frames on the current path and
 // validate the entire document, even after finding the requested node.
 use crate::{Cell, Check, Tokens, Value};
 use crate::sql::{Prepared, PrepareError};
@@ -9,7 +9,7 @@ const INVALID: &str = "expected strict JSON text";
 const BAD_PATH: &str = "invalid or unsupported JSON path";
 
 #[derive(Clone, PartialEq)]
-pub enum Op { Valid, Type, Length, Extract, Remove, Replace, Insert, Set, Patch, Compact, Plain } // ->> strips the JSON subtype
+pub enum Op { Valid, Type, Length, Extract, Remove, Replace, Insert, Set, Patch, Compact, Arrow, Plain } // ->> strips the JSON subtype
 
 impl Op {
     fn pairs(&self) -> bool { matches!(self, Op::Replace | Op::Insert | Op::Set) }
@@ -107,7 +107,7 @@ pub fn has_arrow(t: &Tokens<'_>) -> bool {
 // object. A SQL result in the middle would require a new parse.
 pub fn arrows(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize, booleans: bool) -> Prepared<Call> {
     let mut parts = Vec::new();
-    let mut op = Op::Compact;
+    let mut op = Op::Arrow;
     let mut missing = false;
     let mut hops = 0;
     while has_arrow(t) {
@@ -192,7 +192,7 @@ pub(crate) fn finish_scalar(t: &mut Tokens<'_>, op: Op, params: &[Cell<'_>], nex
 }
 
 impl Call {
-    pub fn text(&self) -> bool { self.op.pairs() || matches!(self.op, Op::Type | Op::Compact | Op::Remove | Op::Patch) }
+    pub fn text(&self) -> bool { self.op.pairs() || matches!(self.op, Op::Type | Op::Compact | Op::Arrow | Op::Remove | Op::Patch) }
     pub fn extract(&self) -> bool { matches!(self.op, Op::Extract | Op::Plain) }
 
     // Only JSON_GROUP_ARRAY and JSON_GROUP_OBJECT reach this path. Their
@@ -251,6 +251,15 @@ impl Call {
             *json = matches!(result, Value::Text(_));
             return Ok(result);
         }
+        if self.op == Op::Compact {
+            // json() may normalize a relaxed document. A -> '$' lookup
+            // still requires strict syntax, like other direct path reads.
+            let mut writer = Document { input, out: String::new(), room };
+            let mut budget = LOOKAHEAD;
+            Reader { b: input.as_bytes(), i: 0 }.walk(&[], &mut budget, &mut None, None, Some(&mut writer))?;
+            *json = true;
+            return Ok(Value::Text(writer.out));
+        }
         let parsed = Reader { b: input.as_bytes(), i: 0 }.scan(paths);
         if self.op == Op::Valid { return Ok(Value::Integer(parsed.is_ok() as i64)); }
         let hits = parsed?;
@@ -270,16 +279,16 @@ impl Call {
         }
         let Some(hit) = hits[0] else { return Ok(Value::Null); };
         let raw = &input[hit.start..hit.end];
-        *json = self.op == Op::Compact || (self.op == Op::Extract && matches!(hit.kind, "array" | "object"));
+        *json = self.op == Op::Arrow || (self.op == Op::Extract && matches!(hit.kind, "array" | "object"));
         match self.op {
             Op::Type => {
                 crate::function::charge(room, hit.kind.len())?;
                 Ok(Value::Text(hit.kind.to_string()))
             }
             Op::Length => Ok(Value::Integer(hit.count)),
-            Op::Compact => compact(raw, room),
+            Op::Arrow => compact(raw, room),
             Op::Extract | Op::Plain => extract(raw, hit.kind, room),
-            Op::Valid | Op::Remove | Op::Insert | Op::Replace | Op::Set | Op::Patch => Err("unexpected JSON operation"),
+            Op::Valid | Op::Compact | Op::Remove | Op::Insert | Op::Replace | Op::Set | Op::Patch => Err("unexpected JSON operation"),
         }
     }
 }
@@ -348,7 +357,7 @@ fn edit(input: &str, call: &Call, room: &mut usize) -> Check<Value> {
         let current = edited.as_deref().unwrap_or(input);
         let mut reader = Reader { b: current.as_bytes(), i: 0 };
         let mut gap = None;
-        let hits = reader.walk(std::slice::from_ref(path), &mut lookahead, &mut gap, None)?;
+        let hits = reader.walk(std::slice::from_ref(path), &mut lookahead, &mut gap, None, None)?;
         let insertion;
         let (range, value) = match hits[0] {
             Some(_) if call.op == Op::Insert => continue,
@@ -629,7 +638,7 @@ pub(crate) fn table(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize, t
     let steps = path(&root).map_err(|msg| crate::sql::operand_error(after_document, *next, msg))?;
     let mut layout = Layout { tree, bytes: 0, label: 0, prefix: 0, open: Vec::new(), nodes: Vec::new() };
     let mut budget = LOOKAHEAD;
-    let hits = r.walk(std::slice::from_ref(&steps), &mut budget, &mut None, Some(&mut layout))?;
+    let hits = r.walk(std::slice::from_ref(&steps), &mut budget, &mut None, Some(&mut layout), None)?;
     let Some(hit) = hits[0] else { return Ok(rows); };
     let mut room = crate::sort::BYTES;
     let object = hit.kind == "object";
@@ -884,6 +893,23 @@ fn pop_bit(bits: &mut u32) -> usize {
     i
 }
 
+// Only json() installs this writer. Emit validated tokens as they are
+// read, preserving duplicate labels, escapes and number spellings. Charge
+// even newly inserted quotes against the shared computed text budget.
+struct Document<'a> {
+    input: &'a str,
+    out: String,
+    room: &'a mut usize,
+}
+
+impl Document<'_> {
+    fn write(&mut self, text: &str) -> Check<()> { append(&mut self.out, text, self.room) }
+
+    fn copy(&mut self, start: usize, end: usize) -> Check<()> {
+        append(&mut self.out, &self.input[start..end], self.room)
+    }
+}
+
 struct Reader<'a> {
     b: &'a [u8],
     i: usize,
@@ -900,6 +926,27 @@ impl Reader<'_> {
         if self.peek() != c { return false; }
         self.i += 1;
         true
+    }
+
+    // ASCII subset of Turso's is_json5_id_char. A digit can continue
+    // an unquoted key but cannot start one. Values never use this rule.
+    fn bare_key(&mut self) -> Check<()> {
+        let start = self.i;
+        loop {
+            let c = self.peek();
+            if !(c.is_ascii_alphabetic() || c == b'_' || c == b'$'
+                || (self.i > start && c.is_ascii_digit())) { break; }
+            self.i += 1;
+        }
+        if self.i == start { return Err(INVALID); }
+        // SQLite tries literal tokens before unquoted labels. Its token
+        // boundary is alphanumeric, so true1 is a key but true_x is not.
+        let word = self.b[start..self.i].split(|c| !c.is_ascii_alphanumeric()).next().unwrap_or(&[]);
+        if matches!(word, b"true" | b"false" | b"null") { return Err(INVALID); }
+        for literal in ["inf", "infinity", "nan", "qnan", "snan"] {
+            if word.eq_ignore_ascii_case(literal.as_bytes()) { return Err(INVALID); }
+        }
+        Ok(())
     }
 
     fn digits(&mut self) -> Check<()> {
@@ -1010,11 +1057,12 @@ impl Reader<'_> {
     // This keeps the first duplicate label even when a deeper key is missing.
     fn scan(&mut self, paths: &[Vec<Part>]) -> Check<[Option<Hit>; MAX_PATHS]> {
         let mut budget = LOOKAHEAD;
-        self.walk(paths, &mut budget, &mut None, None)
+        self.walk(paths, &mut budget, &mut None, None, None)
     }
 
     fn walk(&mut self, paths: &[Vec<Part>], budget: &mut usize,
-            gap: &mut Option<Gap>, mut layout: Option<&mut Layout>) -> Check<[Option<Hit>; MAX_PATHS]> {
+            gap: &mut Option<Gap>, mut layout: Option<&mut Layout>,
+            mut writer: Option<&mut Document<'_>>) -> Check<[Option<Hit>; MAX_PATHS]> {
         let mut stack = Vec::new();
         let mut member = 0;
         let mut selected = (1u32 << paths.len()) - 1;
@@ -1024,6 +1072,7 @@ impl Reader<'_> {
             self.space();
             let start = self.i;
             let kind = self.value()?;
+            if let Some(doc) = &mut writer { doc.copy(start, self.i)?; }
             let mut pending = selected;
             let mut target = 0;
             while pending != 0 {
@@ -1045,7 +1094,9 @@ impl Reader<'_> {
                     if self.i != self.b.len() { return Err(INVALID); }
                     return Ok(hits);
                 };
-                if self.eat(if frame.object { b'}' } else { b']' }) {
+                let close = if frame.object { b'}' } else { b']' };
+                if self.eat(close) {
+                    if let Some(doc) = &mut writer { doc.copy(self.i-1, self.i)?; }
                     if let Some(ids) = &mut layout { ids.leave()?; }
                     // For a single edit, only the deepest matching parent
                     // can close with an unmatched path. A scalar child has
@@ -1066,6 +1117,12 @@ impl Reader<'_> {
                 if frame.count > 0 {
                     if !self.eat(b',') { return Err(INVALID); }
                     self.space();
+                    if let Some(doc) = &mut writer {
+                        // Only after a complete member, and only before
+                        // this container's own closing delimiter.
+                        if self.peek() == close { continue; }
+                        doc.write(",")?;
+                    }
                 }
                 selected = 0;
                 let mut candidates = frame.remaining;
@@ -1086,7 +1143,20 @@ impl Reader<'_> {
                 }
                 if frame.object {
                     let key = self.i;
-                    selected = self.string(selected, &names)?;
+                    if let Some(doc) = &mut writer {
+                        if self.peek() == b'"' {
+                            self.string(0, &[])?;
+                            doc.copy(key, self.i)?;
+                        } else {
+                            self.bare_key()?;
+                            doc.write("\"")?;
+                            doc.copy(key, self.i)?;
+                            doc.write("\"")?;
+                        }
+                        doc.write(":")?;
+                    } else {
+                        selected = self.string(selected, &names)?;
+                    }
                     if let Some(ids) = &mut layout { ids.key(self.i-key); }
                     self.space();
                     if !self.eat(b':') { return Err(INVALID); }

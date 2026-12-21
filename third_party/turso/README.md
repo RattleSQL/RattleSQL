@@ -11,6 +11,10 @@ The upstream revision is [e716c4d73a63](https://github.com/tursodatabase/turso/t
   discards rows past LIMIT plus OFFSET by checking the last entry in a temporary index.
   [Our heap](../../src/sort.rt) keeps that entry at the root and breaks ties by scan rowid.
   Compare orderby.sqltest lines 186–239 with test_top_k_ties.
+* [is_json5_id_char](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/json/jsonb.rs#L4832-L4837)
+  supplies the ASCII identifier rule for json(). [RattleSQL](../../src/json.rt) checks reserved
+  names against SQLite and emits quoted text directly. See the [object cases](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/json/default.sqltest#L4-L31)
+  and the json_quote case at line 2473 for the JSON subtype.
 * [json_remove](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/json/ops.rs#L51-L84)
   applies [paths](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/json/path.rs#L170-L196)
   in sequence. Turso edits a [JSONB buffer](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/json/jsonb.rs#L3361-L3385)

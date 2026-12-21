@@ -116,6 +116,10 @@
     "json": {
       "queries": 470,
       "matches": {
+        "json5-ecma-script-1": 4,
+        "json5-ecma-script-2": 11,
+        "json5-ecma-script-3": 18,
+        "json5-with-single-trailing-comma-valid": 25,
         "json_array_str": 303,
         "json_array_null": 324,
         "json_array_not_json": 331,
@@ -265,6 +269,7 @@
         "json_quote_integer": 2452,
         "json_quote_null": 2459,
         "json_quote_null_caps": 2466,
+        "json_quote_json_value": 2473,
         "json_replace_basic_1": 2618,
         "json_replace_basic_2": 2625,
         "json_replace_multiple_paths": 2632,

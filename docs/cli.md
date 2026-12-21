@@ -835,7 +835,17 @@ The [ten IDs](dialect.md#json-track-lists) fit in two index pages.
   order. Repeated paths repeat their values. Missing fields give JSON null.
   A NULL path makes the entire result SQL NULL. With no paths the result is NULL.
 * `json(x)` removes whitespace outside strings. It keeps duplicate names,
-  number spelling and escapes. Only `json_valid` accepts malformed input.
+  number spelling and escapes. It can also quote bare keys and remove a single
+  trailing comma after the last member of an object or array.
+
+For example, bind `{ids:[54,2,54,9999,],}` to both parameters in
+`SELECT json(?), json_valid(?)`. The first column is `{"ids":[54,2,54,9999]}`.
+The second is 0 because the input fails strict validation. Use
+`json_each(json(?), '$.ids')` to read the four [requests](dialect.md#a-batch-of-track-ids).
+
+Bare keys start with an ASCII letter, `_` or `$`. Digits can follow.
+Quote literal names like `true`, `false`, `null`, `Inf` and `NaN`, including
+before `_` or `$`. Direct path reads, edits and table functions require strict JSON.
 
 ```sql
 SELECT json_extract(titles, '$[0]'), json_extract(titles, '$[9]')
@@ -876,7 +886,7 @@ The reader accepts at most 16 MiB per document and 1,000 nested arrays or object
 A zero byte ends the document. An escaped `\u0000` survives extraction.
 The computed text budget is 16 MiB per row. Supply fractional numbers
 inside JSON text. SQL REAL inputs to `json` and `json_extract`, non-finite
-numeric results, unpaired surrogates in decoded strings, JSON5, BLOBs
+numeric results, unpaired surrogates in decoded strings, other JSON5 syntax, BLOBs
 and JSONB are unsupported.
 
 ### Rows from JSON
