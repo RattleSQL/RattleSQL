@@ -103,7 +103,10 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   a COUNT scan. Carry visits into joins and membership. Preserve repeated roots and callback errors.
   Check test_union_all, test_union_roots and test_union_progress. Exercise late corruption in both SDKs.
   For a final ORDER BY bind names and collations independently before remapping physical slots. An empty
-  SELECT can supply a collation. A literal lets the next declared column choose it. Use input position
+  SELECT can supply a collation. A literal lets the next declared column choose it. A qualified key
+  must name a projected source column. Match a repeated function by source slot and operation, never
+  by result text. Keep test_compound_qualifiers, test_compound_calls and test_compound_keys.
+  Use input position
   for heap ties across scans. Check test_union_order and test_union_budget before changing sort keys.
   For UNION, INTERSECT and EXCEPT compare complete projected rows with the declared collations
   before sorting or paging. An explicit final COLLATE only affects order. Keep test_set_equality,

@@ -100,6 +100,12 @@ def parameter_cases(path):
             ("SELECT ? AS tag,a.id,b.label FROM sample a LEFT JOIN names b ON a.id=b.id "
              "WHERE a.id>=? ORDER BY a.id", [None, 8]),
             ("SELECT DISTINCT ? AS tag,?,? FROM sample LIMIT ?", [None, b"\0\xff"*3000, "雪"*1500, 1]),
+            ("SELECT label AS k,id FROM names WHERE id<? UNION SELECT s,id FROM sample "
+             "WHERE id>=? ORDER BY sample.s DESC,2 LIMIT ? OFFSET ?", [7, 2, 7, 1]),
+            ("SELECT upper(label) AS k,id FROM names x WHERE id<=? UNION ALL SELECT upper(s),id FROM sample y "
+             "WHERE id=? ORDER BY upper(y.s),x.id", [7, 3]),
+            ("SELECT length(raw) AS n,id FROM sample WHERE id<=? UNION SELECT length(label),id FROM names "
+             "ORDER BY length(sample.raw) DESC NULLS FIRST,names.id LIMIT ?", [6, 9]),
             ("SELECT ? AS x UNION SELECT ? UNION ALL SELECT ?", [1, 1, 1]),
             ("SELECT ? AS x UNION ALL SELECT ? EXCEPT SELECT ? ORDER BY 1", ["a", b"a", "a"]),
             ("SELECT ? AS x INTERSECT SELECT ? UNION ALL SELECT ? ORDER BY 1 LIMIT ? OFFSET ?",
@@ -1853,6 +1859,8 @@ def parameter_cases(path):
 # The storage class is only known while scanning. These statements
 # expose column names first and fail before delivering a single result row.
 DATA_ERRORS = [
+    ("SELECT upper(label) AS k FROM names UNION ALL SELECT upper(s) FROM sample y WHERE id=? "
+     "ORDER BY upper(y.s)", [2], "k"),
     ("SELECT quote(r) AS q FROM prices WHERE id=?", [1], "q"),
     ("SELECT hex(lead(r,?) OVER (ORDER BY id)) AS h FROM prices", [1], "h"),
     ("SELECT length(lag(r,?) OVER (ORDER BY id)) AS bad FROM prices", [1], "bad"),
@@ -1933,6 +1941,8 @@ REJECTED = [
     ("SELECT ? AS tag,id FROM sample WHERE tag=?", ["x", "x"]),
     ("SELECT ?1,id FROM sample", ["x"]),
     ("SELECT s FROM sample UNION SELECT ? UNION SELECT insensitive FROM sample UNION SELECT ? LIMIT 0", [1, 2]),
+    ("SELECT ? UNION SELECT s AS k FROM sample p ORDER BY p.k LIMIT 0", [1]),
+    ("SELECT ? UNION SELECT upper(s) AS k FROM sample p ORDER BY lower(p.s) LIMIT 0", ["x"]),
     ("SELECT ? INTERSECT SELECT ?,?", [1, 1, 2]),
     ("SELECT ? UNION SELECT ? ORDER BY 2 LIMIT 0", [1, 2]),
     ("SELECT ? EXCEPT SELECT missing FROM sample LIMIT 0", [1]),

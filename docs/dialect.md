@@ -83,11 +83,11 @@ it with its sidecars. A partial result or unexpected error fails the run.
 
 The pinned [Turso file](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/compound-select-orderby.sqltest)
 has 63 valid queries and four invalid ones. On the valid queries the CLI matched SQLite
-50 times and refused 13. Turso 0.8.4 matched all 63. Both rejected the four invalid queries.
+59 times and refused four. Turso 0.8.4 matched all 63. Both rejected the four invalid queries.
 These are separate from the 144 bound application requests.
 
-The refusals cover eight qualified column names, two ordering expressions, two queries
-with ten SELECTs and a compound query inside FROM. The [runner](../tools/turso_compare.py)
+The refusals cover an addition of two columns, two queries with ten SELECTs and a
+compound query inside FROM. The [runner](../tools/turso_compare.py)
 checks their names and requires a diagnostic with no rows. Any change in values, types,
 duplicates or order fails the comparison. Run `make turso-compare` to reproduce it.
 

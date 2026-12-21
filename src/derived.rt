@@ -511,8 +511,15 @@ fn layer(mut t: Tokens<'_>, (items, distinct): Outputs, source: Option<String>, 
     outer.take = page.limit;
     if let Target::Ordered(order) = target {
         let direct = |i: usize| !outer.count && !outer.computed(i);
-        order.resolve(|name| (0..outer.names.len()).find(|&i|
-            direct(i) && names[outer.slots[i]].eq_ignore_ascii_case(name)));
+        order.resolve(|owner, name, op| {
+            if let Some(s) = owner {
+                if !source.as_ref().is_some_and(|q| q.eq_ignore_ascii_case(s)) { return None; }
+            }
+            (0..outer.names.len()).find(|&i| {
+                !outer.count && names[outer.slots[i]].eq_ignore_ascii_case(name)
+                    && outer.calculations.iter().find(|(k, _)| *k == i).map(|(_, calc)| calc) == op
+            })
+        });
         for i in 0..outer.names.len() {
             if direct(i) { order.declare(i, types[outer.slots[i]].collation)?; }
         }

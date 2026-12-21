@@ -191,6 +191,26 @@ class TypedParameters(unittest.TestCase):
                 self.compare_page(ref, db, sql + order + " LIMIT ? OFFSET ?",
                                   args + [rng.choice([1, 9, 100]), rng.choice([0, 2, 11, 37])])
 
+    def test_compound_keys(self):
+        # Try each key against the first input, then against a different
+        # projected position on the second. Compare every type and header.
+        rng = random.Random(361)
+        with closing(sqlite3.connect(self.path.as_uri() + "?mode=ro&immutable=1", uri=True)) as ref, \
+                closing(rattlesql.connect_image(self.image)) as db:
+            for _ in range(1500):
+                selects, keys = [], []
+                for tag, table, column in (("x", "names", "label"), ("y", "names", "label")):
+                    outputs = [f"{tag}.id", f"{tag}.{column}"]
+                    for fn in rng.sample(["upper", "lower", "length", "typeof"], 2):
+                        outputs.append(f"{fn}({tag}.{column})")
+                    rng.shuffle(outputs)
+                    keys.extend(outputs)
+                    fields = ", ".join(f"{expr} AS c{i}" for i, expr in enumerate(outputs))
+                    selects.append(f"SELECT {fields} FROM {table} {tag} WHERE id<?")
+                sql = rng.choice([" UNION ", " UNION ALL ", " EXCEPT "]).join(selects)
+                sql += " ORDER BY " + rng.choice(keys) + " DESC NULLS FIRST,1,2,3,4 LIMIT ? OFFSET ?"
+                self.compare_page(ref, db, sql, [rng.randrange(11), rng.randrange(11), 9, rng.randrange(3)])
+
     def test_frame_parameter_budget(self):
         # A constant BLOB is a bound operand. Each returned copy still
         # consumes the same space as a value read from a selected row.

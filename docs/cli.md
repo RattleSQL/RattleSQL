@@ -327,11 +327,22 @@ Set OFFSET to 3 for page two. Each request reads 4,125 records in 65 data page
 visits. The last table can change the first result, so a positive LIMIT still
 scans all inputs. A read error in any SELECT stops the query before the first row.
 
-Use up to eight ordering terms. Give a one-based result position or an unqualified
-name. The first SELECT with a matching alias or projected column wins. The first
-declared column at that position supplies the collation, even on an empty input.
+Use up to eight ordering terms. Give a one-based result position, an alias or a
+projected column. A qualifier such as `t.Name` must refer to a source column.
+The first SELECT with a match wins. A repeated call such as `upper(t.Name)`
+must match both the operation and the column. The first declared column at
+that position supplies the collation, even on an empty input.
 Use COLLATE BINARY, NOCASE or RTRIM to override it. ASC, DESC and NULLS FIRST
 or LAST apply to each key. Use a unique final key for repeatable pages.
+
+For example, the last SELECT can supply the sort key for the whole result.
+
+```sql
+SELECT upper(Title) AS title FROM Album
+UNION
+SELECT upper(t.Name) FROM Track t
+ORDER BY upper(t.Name) LIMIT 5;
+```
 
 For UNION ALL, when LIMIT plus OFFSET fits, the [sorter](measurements.md#two-million-candidates)
 keeps at most that many rows. Otherwise the full result must fit. The limits are

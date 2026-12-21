@@ -122,7 +122,12 @@ if __name__ == "__main__":
         sql = ordered.split(f"test {name} {{", 1)[1].split(";", 1)[0]
         check(" ".join(sql.split()) in statements, name)
 
-    for name in ("union-then-union-all-order-by", "union-all-then-except-order-by"):
+    for name in ("union-then-union-all-order-by", "union-all-then-except-order-by",
+                 "union-all-order-by-function-expression", "union-all-order-by-qualified-result-column",
+                 "union-all-order-by-qualified-second-arm", "union-all-order-by-qualified-desc",
+                 "union-all-order-by-qualified-collate-nocase-desc", "union-all-order-by-qualified-with-alias",
+                 "except-order-by-qualified-result-column", "intersect-order-by-qualified-second-arm",
+                 "three-arm-compound-order-by-qualified-last-arm"):
         sql = ordered.split(f"test {name} {{", 1)[1].split(";", 1)[0]
         check(" ".join(sql.split()) in statements, name)
     distinct = [case for case in ordered.split("\ntest ")[1:]

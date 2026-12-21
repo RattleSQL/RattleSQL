@@ -160,6 +160,15 @@ class QueryTests(DatabaseCase):
                        CREATE TABLE t3(x INTEGER,y TEXT);
                        INSERT INTO t3 VALUES (10,'zulu'),(1,'alpha'),(5,'echo');""")
         self.compare(
+            "SELECT upper(b) FROM t1 UNION ALL SELECT upper(b) FROM t2 ORDER BY upper(b)",
+            "SELECT t1.b FROM t1 UNION ALL SELECT t2.b FROM t2 ORDER BY t1.b",
+            "SELECT t1.b FROM t1 UNION ALL SELECT t2.b FROM t2 ORDER BY t2.b",
+            "SELECT t1.a FROM t1 UNION ALL SELECT t2.a FROM t2 ORDER BY t1.a DESC",
+            "SELECT t1.b FROM t1 UNION ALL SELECT t2.b FROM t2 ORDER BY t1.b COLLATE NOCASE DESC",
+            "SELECT b AS fruit FROM t1 UNION ALL SELECT b FROM t2 ORDER BY t1.b",
+            "SELECT t1.b FROM t1 EXCEPT SELECT t2.b FROM t2 ORDER BY t1.b",
+            "SELECT t1.b FROM t1 INTERSECT SELECT t2.b FROM t2 ORDER BY t2.b",
+            "SELECT t1.b FROM t1 UNION SELECT t2.b FROM t2 UNION ALL SELECT t3.y FROM t3 ORDER BY t3.y",
             "SELECT a, b FROM t1 UNION SELECT a, b FROM t2 ORDER BY 1",
             "SELECT a, b FROM t1 UNION SELECT a, b FROM t2 ORDER BY b",
             "SELECT a, b FROM t1 UNION SELECT a, b FROM t2 ORDER BY 1 DESC",
@@ -205,6 +214,49 @@ class QueryTests(DatabaseCase):
                     "SELECT 1 EXCEPT SELECT 2 LIMIT 2 UNION SELECT 3", " UNION ".join(["SELECT 1"]*9)):
             with self.subTest(sql=sql):
                 self.cli(sql, error=True)
+
+    def test_compound_qualifiers(self):
+        self.create("""CREATE TABLE t(id INTEGER PRIMARY KEY, n TEXT COLLATE NOCASE, k INTEGER);
+                       INSERT INTO t VALUES(1,'x',2),(2,'A',3),(3,'Z',1);
+                       CREATE TABLE u(k INTEGER,n TEXT);
+                       INSERT INTO u VALUES(4,'B'),(3,'b');""")
+        self.compare(
+            "SELECT n AS fruit,id FROM t UNION SELECT n,k FROM u ORDER BY t.n,2",
+            "SELECT id,n FROM t UNION ALL SELECT k,n FROM u ORDER BY u.n,1",
+            "SELECT n,id FROM t x UNION ALL SELECT n,k FROM u x ORDER BY x.k DESC,1",
+            "SELECT k,id FROM t x UNION ALL SELECT n,k FROM u x ORDER BY x.k,2",
+            "SELECT x.id,y.n FROM t x JOIN u y ON x.k=y.k UNION ALL SELECT id,n FROM t ORDER BY y.n,x.id",
+            "SELECT * FROM t x UNION SELECT * FROM t y ORDER BY y.n,x.id",
+            "SELECT 4,'c' UNION SELECT id,n FROM t x ORDER BY x.rowid",
+            "SELECT n FROM t UNION SELECT x.n FROM (SELECT n FROM u) x ORDER BY x.n",
+            "SELECT n FROM (SELECT n FROM t) q UNION SELECT 'A' ORDER BY q.n",
+            'SELECT n FROM t AS "a.b" UNION ALL SELECT n FROM u ORDER BY "a.b"."n"',
+            'SELECT n AS "x.k",id FROM t UNION SELECT n,k FROM u x ORDER BY x.k,1',
+            "SELECT id AS v,n FROM t UNION ALL SELECT k,n FROM u ORDER BY U.K,2 LIMIT 3 OFFSET 1",
+        )
+        for key in ("x.fruit", "t.n", "t.fruit", "y.n", "x.k", "q.fruit", "u.n", "q.*"):
+            sql = f"SELECT n AS fruit FROM t x UNION SELECT n FROM (SELECT n FROM u) q ORDER BY {key} LIMIT 0"
+            with self.subTest(sql=sql):
+                with closing(sqlite3.connect(self.file)) as db, self.assertRaises(sqlite3.OperationalError):
+                    db.execute(sql)
+                self.cli(sql, error=True)
+
+    def test_compound_calls(self):
+        self.create("""CREATE TABLE t(id INTEGER PRIMARY KEY, n TEXT, k INTEGER);
+                       INSERT INTO t VALUES(1,'Q',2),(2,'a',3),(3,'zzz',1);""")
+        for call in ("lower", "upper", "typeof", "length"):
+            self.compare(f"SELECT {call}(x.n) AS a,id FROM t x UNION SELECT {call}(n),id FROM t "
+                         f"ORDER BY {call}(n),id",
+                         f"SELECT n,id FROM t UNION ALL SELECT {call}(n),id FROM t x "
+                         f"ORDER BY {call}(x.n) DESC NULLS FIRST,id",
+                         f"SELECT {call}(q.n) FROM (SELECT n FROM t) q UNION SELECT NULL ORDER BY {call}(n)")
+        self.compare("SELECT id,upper(n) AS k FROM t UNION ALL SELECT upper(n),id FROM t ORDER BY UPPER(n),1",
+                     "SELECT lower(n),upper(n) FROM t INTERSECT SELECT lower(n),upper(n) FROM t "
+                     "ORDER BY upper(n) COLLATE NOCASE",
+                     "SELECT round(k),id FROM t UNION ALL SELECT 1,0 ORDER BY round(t.k),2 LIMIT 3")
+        for key in ("lower(n)", "upper(k)", "upper(x.n)", "upper(v)", "n", "upper(?)"):
+            sql = f"SELECT upper(n) AS v FROM t UNION ALL SELECT NULL ORDER BY {key} LIMIT 0"
+            self.cli(sql, error=True)
 
     def test_mixed_sets(self):
         self.create("""CREATE TABLE t(k INTEGER,v TEXT);

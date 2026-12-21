@@ -3279,7 +3279,10 @@ fn page_number(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize, boolea
 // Resolve a name once, in the first SELECT where it matches. Within
 // that SELECT, aliases (including expanded stars) precede source names.
 // A name found on the right can still inherit a collation from the left.
-enum ResultKey { Position(usize), Name(String) }
+enum ResultKey {
+    Position(usize),
+    Name(Option<String>, String, Option<Calculation>),
+}
 
 pub struct CompoundOrder {
     // Operations through the last duplicate-removing operator. Later
@@ -3299,7 +3302,9 @@ pub enum Target<'a> {
 impl Target<'_> {
     pub fn label(&mut self, name: &str, i: usize) {
         if let Self::Ordered(order) = self {
-            order.resolve(|s| if s.eq_ignore_ascii_case(name) { Some(i) } else { None });
+            order.resolve(|owner, s, op| {
+                if owner.is_none() && op.is_none() && s.eq_ignore_ascii_case(name) { Some(i) } else { None }
+            });
         }
     }
 }
@@ -3313,10 +3318,10 @@ impl CompoundOrder {
         if self.terms.is_empty() && self.operations.is_empty() { Target::Result } else { Target::Ordered(self) }
     }
 
-    pub fn resolve(&mut self, lookup: impl Fn(&str) -> Option<usize>) {
+    pub fn resolve(&mut self, lookup: impl Fn(&Option<String>, &str, Option<&Calculation>) -> Option<usize>) {
         for (key, _) in &mut self.terms {
-            if let ResultKey::Name(name) = key {
-                if let Some(i) = lookup(name) { *key = ResultKey::Position(i); }
+            if let ResultKey::Name(owner, name, op) = key {
+                if let Some(i) = lookup(owner, name, op.as_ref()) { *key = ResultKey::Position(i); }
             }
         }
     }
@@ -3426,7 +3431,14 @@ pub fn compound<'a>(query: &'a str, params: &[Cell<'_>]) -> Prepared<Option<Comp
                         if tail.eat("null") { return Err(PrepareError::Sql("expected a result column")); }
                         let key = match ordinal(&mut tail, i32::MAX as usize)? {
                             Some(i) => ResultKey::Position(i),
-                            None => ResultKey::Name(tail.name()?),
+                            None => {
+                                let op = unary_function(&mut tail);
+                                let first = tail.name()?;
+                                let (owner, name) = if tail.eat(".") { (Some(first), tail.name()?) }
+                                    else { (None, first) };
+                                if op.is_some() { tail.expect(")")?; }
+                                ResultKey::Name(owner, name, op)
+                            }
                         };
                         order.terms.push((key, sort_direction(&mut tail, false)?));
                         if !tail.eat(",") { break; }
@@ -4016,9 +4028,18 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
             }
         }
         Target::Ordered(order) => {
-            order.resolve(|name| {
-                let key = visible.slot(&table, &None, name).ok()?;
-                (0..slots.len()).find(|&i| direct(i) && slots[i] == key)
+            // A qualifier can only identify a projected source column.
+            // As in Turso's resolve_compound_order_by_expr, a miss on
+            // this SELECT leaves the key open for the next SELECT.
+            order.resolve(|owner, name, op| {
+                if let Some(s) = owner {
+                    if !visible.contains(s) { return None; }
+                }
+                let key = visible.slot(&table, owner, name).ok()?;
+                (0..slots.len()).find(|&i| {
+                    slots[i] == key && matches!(kinds[i], Kind::Key)
+                        && calculations.iter().find(|(k, _)| *k == i).map(|(_, calc)| calc) == op
+                })
             });
             for i in 0..slots.len() {
                 if direct(i) && slots[i] < cols.len() && !cols[slots[i]].alias {

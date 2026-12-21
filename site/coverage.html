@@ -232,7 +232,9 @@
         <a href="#count-pages">paging through counts</a>.</p>
       <p>All three agreed on 11,549 rows. Compare <a href="#title-sets">title tracks</a>,
         <a href="#library">search results</a> and the <a href="#spelling">spelling</a> of all 3,503 titles.</p>
-      <p>We also compared 358 queries from Turso’s test suite with SQLite 3.53.1.</p>
+      <p>On 63 <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/dialect.md#compound-ordering">compound queries</a>
+        from Turso’s tests, RattleSQL matched SQLite on 59 and refused four. Turso matched all 63.</p>
+      <p>Here’s how both engines handled a separate sample of 358 queries with SQLite 3.53.1.</p>
       <table aria-label="First sample compared with SQLite">
         <thead><tr><th scope="col">Engine</th><th scope="col">In order</th><th scope="col">Other order</th><th scope="col">Refused</th></tr></thead>
         <tbody>

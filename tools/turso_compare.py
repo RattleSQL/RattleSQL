@@ -137,11 +137,7 @@ REFUSAL = ["where/where-date-function-with-right-join",
 # The entire pinned file, including the untagged constant SELECTs.
 # Keep this independent of the original 358 queries and the bound workloads.
 COMPOUND_REFUSALS = {
-    "union-all-order-by-qualified-result-column", "union-all-order-by-qualified-second-arm",
-    "union-all-order-by-qualified-desc", "union-all-order-by-qualified-collate-nocase-desc",
-    "union-all-order-by-qualified-with-alias", "except-order-by-qualified-result-column",
-    "intersect-order-by-qualified-second-arm", "three-arm-compound-order-by-qualified-last-arm",
-    "union-all-order-by-arithmetic-expression", "union-all-order-by-function-expression",
+    "union-all-order-by-arithmetic-expression",
     "subquery-union-order-by", "union-all-many-order-by", "union-all-many-order-by-desc",
 }
 
