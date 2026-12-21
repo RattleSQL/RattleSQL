@@ -96,6 +96,8 @@ outside RattleSQL packages.
   by original row position. See lag-lead-arithmetic at line 460 of lag_lead.sqltest.
   [Frame lookup](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/translate/window.rs#L3908)
   uses the current row's NTH_VALUE position. We check it against the frame width before adding the start.
+  Turso reads the value from a subquery column. RattleSQL evaluates a single operation on the selected
+  row. See first-value-expression-argument and nth-value-expression-argument, each at line 102 in its file.
   [emit_filter_skip](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/translate/window.rs#L3347)
   guards arrivals and departures in Turso's VM. RattleSQL evaluates each predicate once per sorted
   row and reuses the result for both. The pinned rows-filter cases check a skipped 20 leaving a

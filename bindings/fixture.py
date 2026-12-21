@@ -1288,6 +1288,16 @@ def parameter_cases(path):
             ("SELECT id,count(raw) OVER w,count(*) OVER w,first_value(raw) OVER w,last_value(raw) OVER w "
              "FROM sample WHERE n>=? WINDOW w AS (ORDER BY id ROWS BETWEEN ? PRECEDING AND ? FOLLOWING) "
              "ORDER BY id", [0, 2, 1]),
+            ("SELECT id,first_value(n*?) OVER w,nth_value(n+id,?) OVER w,last_value(?-n) OVER w FROM sample "
+             "WHERE id>=? WINDOW w AS (ORDER BY id ROWS BETWEEN ? PRECEDING AND ? FOLLOWING) ORDER BY id",
+             [2, 2, 5, 1, 1, 3]),
+            ("SELECT id,nth_value(id-n,n) OVER w FROM sample WHERE n>? WINDOW w AS (ORDER BY id)", [0]),
+            ("SELECT id,first_value(?) OVER w,nth_value(?,?) OVER w,last_value(?) OVER w FROM sample "
+             "WINDOW w AS (ORDER BY id ROWS ? PRECEDING) ORDER BY id", [b"\x00\xff", "é\0a", 2, None, 2]),
+            ("WITH q(i,r) AS (SELECT id,r FROM prices WHERE id<?) "
+             "SELECT i,nth_value(r/?,?) OVER (ORDER BY i) FROM q ORDER BY i", [7, 2, 1]),
+            ("SELECT k,first_value(count(*)*?) OVER (ORDER BY k) FROM prices GROUP BY k ORDER BY k", [3]),
+            ("SELECT id FROM sample ORDER BY nth_value(n+?,?) OVER (ORDER BY id),id", [5, 2]),
             ("SELECT id,nth_value(b,?) OVER (ORDER BY id ROWS BETWEEN ? PRECEDING AND ? FOLLOWING) "
              "FROM sample WHERE id>=? ORDER BY id DESC LIMIT ?", [2, 1, 2, 1, 6]),
             ("SELECT id,nth_value(r,?) OVER w FROM prices WHERE k<? WINDOW w AS "
@@ -2065,6 +2075,10 @@ REJECTED = [
     ("SELECT avg(n) OVER (ORDER BY id ROWS ? PRECEDING) FROM sample", [None]),
     ("SELECT count(*) OVER (ORDER BY id ROWS BETWEEN 1 PRECEDING AND ? FOLLOWING) FROM sample", [-1]),
     ("SELECT first_value(raw,?) OVER () FROM sample", [1]),
+    ("SELECT first_value(n+?) OVER () FROM sample", ["3"]),
+    ("SELECT nth_value(?*n,?) OVER () FROM sample", [b"2", 1]),
+    ("SELECT nth_value(id+?,?) OVER () FROM sample", [2]),
+    ("SELECT last_value(s*?) OVER () FROM sample", [2]),
     ("SELECT last_value(other.raw) OVER () FROM sample WHERE id=?", [0]),
     ("SELECT nth_value(raw,missing) OVER () FROM sample WHERE id=?", [2]),
     ("WITH q(i) AS (VALUES (?)) SELECT nth_value(i,rowid) OVER () FROM q", [2]),

@@ -1238,6 +1238,21 @@ ORDER BY TrackId""", [1], (10, 4, 20)),
      [100, 3, 6], (6, 3, 100)),
 ]
 
+FRAME_EXPRESSIONS = [
+    ("second song", "SELECT DISTINCT AlbumId,first_value(Milliseconds/?) OVER w AS opener,"
+     "nth_value(Milliseconds/?,?) OVER w AS second,last_value(Milliseconds/?) OVER w AS closer "
+     "FROM Track WHERE AlbumId=? WINDOW w AS (ORDER BY TrackId ROWS BETWEEN UNBOUNDED PRECEDING "
+     "AND UNBOUNDED FOLLOWING)", [1000, 1000, 2, 1000, 1], (1, 4, 20)),
+    ("short set", "SELECT TrackId,nth_value(Milliseconds/?,?) OVER (ORDER BY TrackId) AS duration "
+     "FROM Track WHERE AlbumId=?", [1000, 2, 2], (1, 4, 2)),
+    ("seconds", "SELECT TrackId,first_value(Milliseconds/1000.0) OVER w AS opening,"
+     "last_value(Milliseconds/1000.0) OVER w AS closing FROM Track WHERE AlbumId=? "
+     "WINDOW w AS (ORDER BY TrackId ROWS BETWEEN 1 PRECEDING AND 1 FOLLOWING) ORDER BY TrackId LIMIT ?",
+     [1, 3], (3, 4, 20)),
+    ("album minutes", "SELECT AlbumId,nth_value(sum(Milliseconds)/?,?) OVER (ORDER BY AlbumId) AS mins "
+     "FROM Track GROUP BY AlbumId ORDER BY AlbumId LIMIT ?", [60000, 2, 4], (4, 58, 3503)),
+]
+
 FRAME_VALUES = [
     ("album bookends", """SELECT DISTINCT AlbumId,
   first_value(Name) OVER play AS opening,
@@ -1677,7 +1692,7 @@ def run(app, env):
                                ("neighbor inputs", NEIGHBOR_INPUTS),
                                ("paired windows", PAIRED_WINDOWS),
                                ("window collations", WINDOW_COLLATIONS), ("result collations", ORDER_COLLATIONS),
-                               ("frame values", FRAME_VALUES), ("moving", MOVING),
+                               ("frame values", FRAME_VALUES + FRAME_EXPRESSIONS), ("moving", MOVING),
                                ("grouped windows", GROUP_WINDOWS), ("rolling", DURATIONS),
                                ("moving extrema", EXTREMA), ("window filters", FILTERS),
                                ("window arithmetic", WINDOW_MATH), ("frame offsets", FRAME_OFFSETS),

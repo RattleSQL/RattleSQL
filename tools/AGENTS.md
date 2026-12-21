@@ -28,7 +28,8 @@
   Keep the runtime probe and run the native comparison where it works. Preserve exact type checks.
   Give ROWS and NTILE a unique ordering key when comparing individual rows. Keep ties in RANGE,
   GROUPS and relative ranks. Include singleton partitions and more buckets than rows.
-  For frame lookups compare every storage class. Use a total order for ROWS, then test tied
+  For frame lookups compare every storage class. Vary the ordinal independently of the value
+  expression and include frames with no target. Use a total order for ROWS, then test tied
   RANGE and GROUPS boundaries separately on unindexed data in tests/test_window.py.
   For grouped windows vary HAVING before the frame and keep mixed INTEGER and REAL keys.
   Include hidden extrema. They can change the type of the key returned to the caller.

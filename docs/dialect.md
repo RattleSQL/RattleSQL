@@ -284,9 +284,9 @@ byte order and 123rd under NOCASE. Counting recordings by title under NOCASE
 visits 58 pages for 3,503 tracks. Five share the title “The Trooper”.
 
 Run `RATTLESQL_BIN=bazel-bin/rattlesql make dialect-navigation` after `make proof`.
-On SQLite 3.45.1, 3.46.1 and 3.53.1 the checked CLI matched **63 of 82** queries
-and refused 19 before returning any rows. LAG and LEAD account for 36 of 38.
-FIRST_VALUE and LAST_VALUE account for 14 of 21, NTH_VALUE for 13 of 23.
+On SQLite 3.45.1, 3.46.1 and 3.53.1 the checked CLI matched **65 of 82** queries
+and refused 17 before returning any rows. LAG and LEAD account for 36 of 38.
+FIRST_VALUE and LAST_VALUE account for 15 of 21, NTH_VALUE for 14 of 23.
 [Results](https://rattlesql.dev/coverage.html#navigation) link each match to its upstream query.
 
 This sample takes every single deterministic SELECT or WITH query with a named setup
@@ -323,6 +323,26 @@ two following rows, SQLite and all three clients return 0.0 for TOTAL and NULL f
 The [moving minimum and maximum](cli.md#moving-windows) take four page
 visits for ten frames of up to three songs each on album 1. The clients also compare upcoming
 composer credits, the size of neighboring albums and each customer’s invoice range.
+
+### Track lengths in seconds
+
+```sql
+SELECT DISTINCT AlbumId,
+  first_value(Milliseconds / 1000) OVER w AS opener,
+  nth_value(Milliseconds / 1000, 2) OVER w AS second,
+  last_value(Milliseconds / 1000) OVER w AS closer
+FROM Track WHERE AlbumId = 1
+WINDOW w AS (ORDER BY TrackId ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING);
+```
+
+Chinook’s first album opens with 343 seconds, follows with 205 and closes with 270.
+Integer division drops fractions. Album 2 has no second track, so its second
+duration is NULL. Both reads visit four data pages each.
+
+`make catalogue` compares the checked CLI, Python and Node with SQLite 3.53.1 on
+these two reads, a moving frame with fractional seconds and grouped album minutes.
+`make windows` checks 768 more expressions, including division by zero,
+integer overflow and a position that changes on every row.
 
 ### Sorting names
 
@@ -521,7 +541,7 @@ Sort tracks by total album duration without returning that total, or use
 to show one total per album. Both read 3,503 tracks on 58 pages. Album 229
 leads with 70,665,582 ms. Its first track is “A Tale of Two Cities”.
 
-`make windows` generates [23,342 queries](../tools/windows.py) on a separate snapshot.
+`make windows` generates [24,110 queries](../tools/windows.py) on a separate snapshot.
 The fixture mixes INTEGER 1, REAL 1.0, TEXT '1' and a single byte 0x31. The first two
 share a partition, the other two each have their own. In 4,608 cases the same sort keys
 reappear with different frames. These check SQLite's exact traversal on two unindexed

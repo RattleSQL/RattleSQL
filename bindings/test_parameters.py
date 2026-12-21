@@ -38,6 +38,18 @@ class TypedParameters(unittest.TestCase):
                         self.assertEqual([tuple(map(type, row)) for row in rows], types)
         self.assertEqual(self.path.read_bytes(), self.image)
 
+    def test_frame_parameter_budget(self):
+        # A constant BLOB is a bound operand. Each returned copy still
+        # consumes the same space as a value read from a selected row.
+        payload = bytes(1024 * 1024)
+        sql = "SELECT first_value(?) OVER (ORDER BY id) FROM sample LIMIT ?"
+        for visit, source in [(rattlesql.visit, self.path), (rattlesql.visit_image, self.image)]:
+            sizes = []
+            self.assertTrue(visit(source, sql, lambda row: sizes.append(len(row[0])), [payload, 16]))
+            self.assertEqual(sizes, [len(payload)] * 16)
+            with self.assertRaisesRegex(rattlesql.OperationalError, "payload limit"):
+                visit(source, sql, self.fail, [payload, 17])
+
     def test_aggregate_pairs(self):
         # Use small exact inputs so a mismatch in a computed REAL is visible.
         # Include one all-NULL group and empty windows at both ends.

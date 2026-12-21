@@ -720,6 +720,33 @@ class WindowTests(DatabaseCase):
             "SELECT id,first_value(id) OVER (ORDER BY score),last_value(id) OVER (ORDER BY title),"
             "nth_value(id,3) OVER (ORDER BY score) FROM t ORDER BY 2,3,id")
 
+    def test_frame_expressions(self):
+        # Turso first-value-expression-argument and nth-value-expression-argument.
+        self.create("""CREATE TABLE f(id INTEGER PRIMARY KEY,v INTEGER,n INTEGER,r REAL);
+                       INSERT INTO f VALUES (1,10,1,10),(2,20,2,1.5),(3,30,3,NULL),
+                        (4,5,2,4),(5,15,1,-2),(6,15,6,8),(7,NULL,2,6);""")
+        self.compare(
+            "SELECT id,first_value(v*10) OVER w,nth_value(v*10,2) OVER w FROM f "
+            "WINDOW w AS (ORDER BY v,id) ORDER BY id",
+            # The offset is a field on the current row. Both terms of
+            # the requested value must come from the selected frame row.
+            "SELECT id,nth_value(v+n,n) OVER w,first_value(r-id) OVER w,last_value(id+r) OVER w "
+            "FROM f WINDOW w AS (ORDER BY id ROWS BETWEEN 2 PRECEDING AND 1 FOLLOWING) ORDER BY id",
+            "SELECT first_value(10-v) OVER w,last_value((r/2)) OVER w,nth_value(v/0,1) OVER w "
+            "FROM f WINDOW w AS (ORDER BY id ROWS BETWEEN 2 FOLLOWING AND 3 FOLLOWING) ORDER BY id",
+            "SELECT first_value(9223372036854775807+id) OVER w,nth_value(0.25,2) OVER w,"
+            "last_value(NULL) OVER w FROM f WINDOW w AS (ORDER BY id) ORDER BY id",
+            "SELECT id FROM f ORDER BY nth_value(v*r,n) OVER (ORDER BY id),id",
+            "SELECT id,first_value(rowid+v) OVER (ORDER BY id),last_value(v*id) OVER (ORDER BY id) "
+            "FROM f ORDER BY id LIMIT 3 OFFSET 2",
+            "WITH q(i,x,y) AS (SELECT id,v,r FROM f) SELECT i,last_value(x-y) OVER (ORDER BY i) "
+            "FROM q ORDER BY i",
+            "SELECT v,first_value(count(*)+2) OVER w,last_value(sum(n)*10) OVER w "
+            "FROM f GROUP BY v WINDOW w AS (ORDER BY v) ORDER BY v",
+            "SELECT id,first_value('abc') OVER w,nth_value(x'00ff',n) OVER w FROM f "
+            "WINDOW w AS (ORDER BY id) ORDER BY id",
+        )
+
     def test_frame_positions(self):
         # Adapted from Turso's nth-value-varying-n-replaces-earlier-match.
         self.create("""CREATE TABLE t(id INTEGER PRIMARY KEY,k,v,n);
@@ -757,7 +784,9 @@ class WindowTests(DatabaseCase):
     def test_frame_limits_and_errors(self):
         for call in ("first_value()", "last_value(*)", "first_value(score,1)", "last_value(bad.id)",
                      "nth_value(title)", "nth_value(title,missing)", "nth_value(title,other.id)",
-                     "nth_value(title,1,2)", "nth_value(DISTINCT title,1)", "last_value(NULL)"):
+                     "nth_value(title,1,2)", "nth_value(DISTINCT title,1)", "last_value(NULL,1)",
+                     "first_value(title+1)", "last_value(id*2+1)", "nth_value(id,1+1)",
+                     "first_value(id+bad.id)", "nth_value(1+title,1)"):
             with self.subTest(call=call):
                 self.cli(f"SELECT {call} OVER (ORDER BY id) FROM t", error=True)
         self.cli("SELECT nth_value(id,rowid) OVER () FROM (SELECT id FROM t)", error=True)

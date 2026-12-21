@@ -466,9 +466,14 @@ WINDOW play AS (ORDER BY TrackId
 
 Album 1 closes with “Spellbound”. Album 2 has a single track, so its second
 song is NULL. `nth_value` counts rows from one, including duplicates and NULLs.
-Use a column for the value and a positive integer for the position. A column
-or parameter can supply the position. A missing row gives NULL. A zero, NULL
-or fractional position on an evaluated row is an error.
+A column, literal or parameter can supply the value. On main, one arithmetic
+operation can [convert durations](dialect.md#track-lengths-in-seconds) or combine
+two numbers from the selected row. A simple aggregate can supply the first
+operand on grouped input.
+
+The position is a positive integer from the current row, a literal or a parameter.
+A missing row gives NULL. A zero, NULL or fractional position on an evaluated row
+is an error.
 
 <a id="moving-windows-on-main"></a>
 

@@ -79,7 +79,9 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   Bind both sides of every hidden calculation in select_fields. Preserve REAL affinity on each.
   Bound offsets before signed arithmetic and keep SQLite's one-row LAG lookahead.
   Copy defaults only for a missing row. Check a stored NULL separately in tests/test_window.py.
-  Frame values count rows from one, including NULLs. Validate NTH_VALUE on the current row.
+  Frame positions count from one, including NULLs. Validate NTH_VALUE on the current row.
+  Evaluate both operands of the value expression on the chosen row. Select hidden fields for each
+  navigation input. Count literal copies too. Run test_frame_expressions and test_frame_parameter_budget.
   When LIMIT trims lookups, keep the complete frame visible. OFFSET still evaluates skipped rows.
   Reuse group::Running and charge repeated TEXT and BLOB copies. Compare both orderings, NULLs and tied
   keys in `tests/test_window.py` and `make windows`.

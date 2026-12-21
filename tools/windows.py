@@ -299,6 +299,7 @@ def queries():
     yield from inherited()
     yield from frame_offsets()
     yield from neighbor_expressions()
+    yield from frame_expressions()
 
 
 def scalar_windows():
@@ -346,6 +347,23 @@ def neighbor_expressions():
         yield (f"SELECT id,lag({value},{offset},{fallback}) OVER w AS prev,"
                f"lead({value},{offset},{fallback}) OVER w AS next FROM {source} "
                f"WINDOW w AS ({partition} ORDER BY {order} ROWS CURRENT ROW) ORDER BY prev,next,id")
+
+
+def frame_expressions():
+    # The value may need two hidden fields from the chosen row.
+    # The ordinal always comes from the current row, even on a moving frame.
+    for source, partition, order, bounds, value, n in product(
+        ["t", "(SELECT id,a,b,c FROM t ORDER BY id DESC LIMIT 80) q"],
+        ["", "PARTITION BY a", "PARTITION BY c"],
+        ["id", "b DESC NULLS FIRST,id DESC"],
+        ["ROWS 3 PRECEDING", "ROWS BETWEEN 1 FOLLOWING AND 3 FOLLOWING",
+         "ROWS BETWEEN 2 PRECEDING AND 1 FOLLOWING", "RANGE BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING"],
+        ["b+id", "id-b", "b*2", "2/b", "id%7", "9223372036854775807+id", "NULL", "x'00ff'"],
+        ["2", "id"],
+    ):
+        yield (f"SELECT id,first_value({value}) OVER w,last_value({value}) OVER w,"
+               f"nth_value({value},{n}) OVER w AS choice FROM {source} WHERE id>0 "
+               f"WINDOW w AS ({partition} ORDER BY {order} {bounds}) ORDER BY choice,id")
 
 
 def frame_offsets():

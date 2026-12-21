@@ -1388,7 +1388,7 @@ enum WindowCall {
     Ranking(WindowFunction),
     Aggregate { argument: Option<FilterSource>, filter: Option<FilterSource> },
     Neighbor(Neighbor<Reference>),
-    FrameValue(Pick<Reference>),
+    FrameValue { value: WindowInput<Reference>, pick: Pick<Reference>, parameter: Option<usize> },
 }
 
 struct WindowOperand {
@@ -1552,7 +1552,7 @@ fn window_arg(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) -> Prep
 
 // A value may refer to a completed aggregate. Offsets and defaults
 // use keys of the current row, including any unprojected columns.
-fn neighbor_input(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize, value: bool)
+fn navigation_input(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize, value: bool)
     -> Prepared<(WindowInput<Reference>, Kind)> {
     let parens = t.eat("(");
     let before = *next;
@@ -1722,7 +1722,7 @@ impl WindowInputs<'_> {
         Ok(WindowMath { other: self.argument(other)?, op, first, parameter })
     }
 
-    fn neighbor_input(&mut self, arg: WindowInput<Reference>, kind: &Kind) -> Prepared<WindowInput<usize>> {
+    fn navigation_input(&mut self, arg: WindowInput<Reference>, kind: &Kind) -> Prepared<WindowInput<usize>> {
         if arg.math.is_some() && matches!(kind, Kind::Key) { self.numeric_arg(&arg.base, None)?; }
         let base = match arg.base {
             WindowArg::Column(field) => WindowArg::Column(self.slot(&field, kind, None)?),
@@ -1748,18 +1748,18 @@ impl WindowInputs<'_> {
             WindowCall::Ranking(ranking) => ranking,
             WindowCall::Neighbor(n) => WindowFunction::Neighbor(Neighbor {
                 lead: n.lead, parameter: n.parameter,
-                value: self.neighbor_input(n.value, &input)?,
-                offset: self.neighbor_input(n.offset, &Kind::Key)?,
-                fallback: self.neighbor_input(n.fallback, &Kind::Key)?,
+                value: self.navigation_input(n.value, &input)?,
+                offset: self.navigation_input(n.offset, &Kind::Key)?,
+                fallback: self.navigation_input(n.fallback, &Kind::Key)?,
             }),
-            WindowCall::FrameValue(pick) => {
-                let slot = self.slot(&field, &input, None)?;
+            WindowCall::FrameValue { value, pick, parameter } => {
+                let value = self.navigation_input(value, &input)?;
                 let pick = match pick {
                     Pick::First => Pick::First,
                     Pick::Last => Pick::Last,
                     Pick::Nth(arg) => Pick::Nth(self.argument(arg)?),
                 };
-                WindowFunction::FrameValue { slot, pick }
+                WindowFunction::FrameValue { value, pick, parameter }
             }
             WindowCall::Aggregate { argument, filter } => {
                 // Predicate slots follow hidden group inputs. COUNT(*) needs no column.
@@ -2073,7 +2073,7 @@ fn window_call(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize)
         (Kind::Key, Reference { owner: None, column: None })
     } else if name.eq_ignore_ascii_case("first_value") || name.eq_ignore_ascii_case("last_value")
         || name.eq_ignore_ascii_case("nth_value") {
-        let WindowTerm { kind, field } = window_term(&mut probe)?;
+        let (value, kind) = navigation_input(&mut probe, params, &mut used, true)?;
         input = kind;
         let pick = if name.eq_ignore_ascii_case("first_value") { Pick::First }
             else if name.eq_ignore_ascii_case("last_value") { Pick::Last }
@@ -2088,21 +2088,22 @@ fn window_call(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize)
                     column => column,
                 })
             };
-        call = WindowCall::FrameValue(pick);
+        let parameter = if *next == used { None } else { Some(*next) };
+        call = WindowCall::FrameValue { value, pick, parameter };
         probe.expect(")")?;
-        (Kind::Key, field)
+        (Kind::Key, Reference { owner: None, column: None })
     } else if name.eq_ignore_ascii_case("lead") || name.eq_ignore_ascii_case("lag") {
-        let (value, kind) = neighbor_input(&mut probe, params, &mut used, true)?;
+        let (value, kind) = navigation_input(&mut probe, params, &mut used, true)?;
         input = kind;
         let offset = if probe.eat(",") {
             let before = used;
-            let (arg, _) = neighbor_input(&mut probe, params, &mut used, false)?;
+            let (arg, _) = navigation_input(&mut probe, params, &mut used, false)?;
             if let WindowInput { base: WindowArg::Literal(x), math: None } = &arg {
                 crate::sort::distance(x).map_err(|message| operand_error(before, used, message))?;
             }
             arg
         } else { WindowInput::literal(Value::Integer(1)) };
-        let fallback = if probe.eat(",") { neighbor_input(&mut probe, params, &mut used, false)?.0 }
+        let fallback = if probe.eat(",") { navigation_input(&mut probe, params, &mut used, false)?.0 }
                        else { WindowInput::literal(Value::Null) };
         probe.expect(")")?;
         let parameter = if *next == used { None } else { Some(*next) };
@@ -2895,6 +2896,15 @@ fn select_outputs(bounds: &mut Bounds, slots: &[usize], n: usize, sort: &Option<
     }
 }
 
+fn select_window_input(selected: &mut [bool], input: &WindowInput<usize>) {
+    if let WindowArg::Column(k) = &input.base {
+        if *k < selected.len() { selected[*k] = true; }
+    }
+    if let Some(WindowMath { other: WindowArg::Column(k), .. }) = &input.math {
+        if *k < selected.len() { selected[*k] = true; }
+    }
+}
+
 fn select_fields(bounds: &mut Bounds, slots: &[usize], n: usize, sort: &Option<Order>) {
     bounds.selected = vec![false; n];
     if let Some(order) = sort {
@@ -2911,21 +2921,18 @@ fn select_fields(bounds: &mut Bounds, slots: &[usize], n: usize, sort: &Option<O
                     select_predicates(&mut bounds.selected, argument);
                     select_predicates(&mut bounds.selected, filter);
                 }
-                if let WindowFunction::Aggregate { slot, .. }
-                    | WindowFunction::FrameValue { slot, .. } = function {
+                if let WindowFunction::Aggregate { slot, .. } = function {
                     if *slot < n { bounds.selected[*slot] = true; }
                 }
-                if let WindowFunction::FrameValue { pick: Pick::Nth(WindowArg::Column(k)), .. } = function {
-                    if *k < n { bounds.selected[*k] = true; }
+                if let WindowFunction::FrameValue { value, pick, .. } = function {
+                    select_window_input(&mut bounds.selected, value);
+                    if let Pick::Nth(WindowArg::Column(k)) = pick {
+                        if *k < n { bounds.selected[*k] = true; }
+                    }
                 }
                 if let WindowFunction::Neighbor(call) = function {
                     for arg in [&call.value, &call.offset, &call.fallback] {
-                        if let WindowArg::Column(k) = &arg.base {
-                            if *k < n { bounds.selected[*k] = true; }
-                        }
-                        if let Some(WindowMath { other: WindowArg::Column(k), .. }) = &arg.math {
-                            if *k < n { bounds.selected[*k] = true; }
-                        }
+                        select_window_input(&mut bounds.selected, arg);
                     }
                 }
             }

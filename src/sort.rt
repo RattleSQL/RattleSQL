@@ -140,7 +140,7 @@ pub enum WindowFunction {
     PercentRank,
     CumeDist,
     Ntile(i64),
-    FrameValue { slot: usize, pick: Pick<usize> },
+    FrameValue { value: WindowInput<usize>, pick: Pick<usize>, parameter: Option<usize> },
     Neighbor(Neighbor<usize>),
     Aggregate {
         kind: crate::group::Kind,
@@ -571,10 +571,16 @@ impl Buffer {
                             }
                             state.running.value(kind, &self.rows, *k, real, &mut room)?
                         }
-                        WindowFunction::FrameValue { slot: k, pick } => {
+                        WindowFunction::FrameValue { value, pick, .. } => {
                             let (lo, hi) = frame.span(j, first, limit, end);
+                            // The ordinal belongs to the current row. Evaluate
+                            // both operands of the value on the selected row.
                             match pick.target(&self.rows[ids[j]], real, lo, hi)? {
-                                Some(p) => crate::group::copy_value(&self.rows[ids[p]].fields[*k], real[*k], &mut room)?,
+                                Some(p) => {
+                                    let mut scratch = Value::Null;
+                                    let (source, affinity) = value.read(&self.rows[ids[p]], real, &mut scratch)?;
+                                    crate::group::copy_value(source, affinity, &mut room)?
+                                }
                                 None => Value::Null,
                             }
                         }
