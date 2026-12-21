@@ -52,6 +52,12 @@ impl Slice {
     }
 }
 
+#[derive(PartialEq)]
+pub enum PairOp {
+    Arithmetic(String),
+    Compare(crate::filter::ColumnOp),
+}
+
 // Projection and grouping use the same operation on the same stored
 // input. Keep NULL separate from false until a WHERE test consumes it.
 #[derive(PartialEq)]
@@ -60,7 +66,8 @@ pub enum Key {
     Arithmetic(scalar::Calculation, bool), // restore REAL affinity before evaluation
     ModConstant(Value, bool), // true if the constant is the dividend
     PairName(String, crate::sql::Reference), // right operand, before binding FROM
-    Pair { op: String, right: usize, left_real: bool, right_real: bool },
+    CompareName(crate::filter::ColumnOp, crate::sql::Reference),
+    Pair { op: PairOp, right: usize, left_real: bool, right_real: bool },
     Slice(Slice),
     Json(crate::json::Call),
     Length,
@@ -82,7 +89,24 @@ impl Key {
     pub fn on_row<'a, F: Fn(usize) -> Check<Cell<'a>>>(&self, cell: &Cell<'_>, room: &mut usize, get: F)
         -> Check<Value> {
         if let Key::Pair { op, right, left_real, right_real } = self {
-            return scalar::column_pair(op, cell, &get(*right)?, *left_real, *right_real);
+            let other = get(*right)?;
+            return match op {
+                PairOp::Arithmetic(op) => scalar::column_pair(op, cell, &other, *left_real, *right_real),
+                PairOp::Compare(op) => {
+                    // Promote compact REALs independently. The other side
+                    // can still need all 64 bits of a stored integer.
+                    let promote = |v: &Cell<'_>, real| match v {
+                        Cell::Integer(n) if real => Some(Cell::Real(*n as f64)),
+                        _ => None,
+                    };
+                    let left = promote(cell, *left_real);
+                    let right = promote(&other, *right_real);
+                    Ok(match op.compare(left.as_ref().unwrap_or(cell), right.as_ref().unwrap_or(&other)) {
+                        Some(result) => Value::Integer(result as i64),
+                        None => Value::Null,
+                    })
+                }
+            };
         }
         self.evaluate(cell, room)
     }
@@ -123,7 +147,7 @@ impl Key {
             Key::Is(test, _) => Ok(Value::Integer(test.accepts_cell(cell)? as i64)),
             Key::ModConstant(v, true) => scalar::modulo(&v.cell(), cell),
             Key::ModConstant(v, false) => scalar::modulo(cell, &v.cell()),
-            Key::PairName(..) | Key::Pair { .. } => Err("missing right column"),
+            Key::PairName(..) | Key::CompareName(..) | Key::Pair { .. } => Err("missing right column"),
             Key::Length => length(cell),
             Key::Encode { format, real } => match cell {
                 // A computed sort or group key sees the physical record.

@@ -354,7 +354,8 @@ class Functions(DatabaseCase):
                     self.compare(sql)
             self.assertEqual(self.cli("SELECT id FROM (SELECT id,s=? AS flag FROM t) WHERE flag=1", "text:雪"),
                              "[5]\n[6]\n")
-            for expr in ("folded='A'", "id='7'", "s=7", "s > 'a'", "s=s", "s='a'=1", "upper(s)='A'"):
+            self.compare("SELECT id,s=s,s IS s,raw IS NOT raw FROM t ORDER BY id")
+            for expr in ("folded='A'", "id='7'", "s=7", "s > 'a'", "s=raw", "s='a'=1", "upper(s)='A'"):
                 self.cli("SELECT " + expr + " FROM t", error=True)
             for clause in ("s", "s='b'", "s!='a'", "raw='a'"):
                 self.cli("SELECT s='a',count(*) FROM t GROUP BY " + clause, error=True)

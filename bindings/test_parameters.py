@@ -94,6 +94,25 @@ class TypedParameters(unittest.TestCase):
                     self.compare_page(ref, db, sql, (left, right))
         self.assertEqual(self.path.read_bytes(), self.image)
 
+    def test_column_flag_pages(self):
+        # Exercise hidden sort keys and both operands of each projected
+        # comparison after an index lookup, including repeated NULLs.
+        ops = ("=", "==", "<>", "!=", "<", "<=", ">", ">=", "IS", "IS NOT",
+               "IS DISTINCT FROM", "IS NOT DISTINCT FROM")
+        with closing(sqlite3.connect(self.path.as_uri() + "?mode=ro&immutable=1", uri=True)) as ref, \
+                closing(rattlesql.connect_image(self.image)) as db:
+            for op, rhs, hint, key in product(ops, ("x", "r", "id", "y"),
+                                               ("", "INDEXED BY pair_key", "NOT INDEXED"), (None, 2)):
+                fields = f"y {op} {rhs} AS a, {rhs} {op} y AS b"
+                base = f"FROM pairs {hint} WHERE y IS ?"
+                self.compare_page(ref, db, f"SELECT id,{fields} {base} ORDER BY id LIMIT ?", (key, 8))
+                self.compare_page(ref, db, f"SELECT id,{fields} {base} ORDER BY a DESC,b,id LIMIT ?", (key, 3))
+            for op, lhs, rhs in product(ops, ("raw", "b"), ("b", "raw")):
+                sql = (f"SELECT a.{lhs} {op} b.{rhs} AS flag,count(*) FROM sample a "
+                       "LEFT JOIN sample b ON b.id=a.n WHERE a.id>=? GROUP BY 1 ORDER BY flag")
+                self.compare_page(ref, db, sql, (1,))
+        self.assertEqual(self.path.read_bytes(), self.image)
+
     def test_column_identity_pages(self):
         # Sorting an IS join must find the entire NULL run. Residual ON
         # tests control padding and WHERE must see the padded fields.

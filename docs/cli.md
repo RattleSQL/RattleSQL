@@ -1234,7 +1234,9 @@ WHERE i.id BETWEEN ? AND ? ORDER BY i.id;
 ```
 
 The [filter rules](#binding-null) apply to these flags in SELECT, GROUP BY and ORDER BY.
-Use a column as the left operand. A window result still accepts only a direct NULL test.
+Use a column as the left operand. When the [other operand is a column](#comparing-nullable-columns),
+you can also return the result of `=`, `==`, `<>`, `!=`, `<`, `<=`, `>` or `>=`.
+These return 1, 0 or NULL. A window result still accepts only a direct NULL test.
 
 ### Integer labels
 
@@ -2324,6 +2326,32 @@ FROM Invoice i JOIN Customer c ON i.CustomerId = c.CustomerId;
 On main this returns `[210,412,0]`. Use `IS` to count two NULLs as a match.
 `IS NOT` detects a change even when only one value is NULL. Replacing it with
 `<>` misses the transition to a missing composer on track 63.
+
+[Try](https://rattlesql.dev/coverage.html#compare-credits) comparing each track with the previous ID.
+This query returns 60, 61, 62 and 63. Switch to `<>` to see why *Desafinado* drops out.
+
+```sql
+SELECT t.TrackId, t.Name
+FROM Track t JOIN Track p ON p.TrackId = t.TrackId - 1
+WHERE t.TrackId BETWEEN 60 AND 70
+  AND t.Composer IS DISTINCT FROM p.Composer
+ORDER BY t.TrackId;
+```
+
+Move both comparisons to SELECT to inspect the result before filtering.
+
+```sql
+SELECT t.TrackId, t.Name, t.Composer <> p.Composer AS different,
+       t.Composer IS DISTINCT FROM p.Composer AS changed
+FROM Track t JOIN Track p ON p.TrackId = t.TrackId - 1
+WHERE t.TrackId BETWEEN 62 AND 64 ORDER BY t.TrackId;
+```
+
+```text
+[62,"Real Thing",1,1]
+[63,"Desafinado",null,1]
+[64,"Garota De Ipanema",null,0]
+```
 
 The same rule works in WHERE and ON. This [issue query](../tools/workloads.py)
 finds the other 13 unassigned issues when you pass 9, the ID of an unassigned issue.

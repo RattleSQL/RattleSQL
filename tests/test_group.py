@@ -50,6 +50,33 @@ class GroupTests(DatabaseCase):
             for guard in ("rowid>0", "t._rowid_=1", "mod(g,oid)", "bad.id=1", "n=1"):
                 self.cli(f"SELECT count(*) FILTER (WHERE {guard}) AS n FROM t", error=True)
 
+    def test_comparison_flags(self):
+        rows = [(None, 1, None, None), (1, 2, None, 1), (0, 3, 0, 1), (2, 4, 3, 2), (2**53+1, 5, 2**53, 2**53),
+                (2**63-1, 6, float(2**63), 1), (b"a", 7, b"a", -1), ("x", 8, "x", 7)]
+        for layout in ("", " WITHOUT ROWID"):
+            self.create("CREATE TABLE t(x INTEGER,id INTEGER PRIMARY KEY,r REAL,y INTEGER)" + layout, 512, rows)
+            for op in ("=", "==", "!=", "<>", "<", ">", "<=", ">=", "IS", "IS NOT",
+                       "IS DISTINCT FROM", "IS NOT DISTINCT FROM"):
+                expr = f"x {op} t.r"
+                self.compare(f"SELECT id,({expr}) AS flag FROM t ORDER BY flag DESC,id",
+                             f"SELECT id FROM t ORDER BY {expr},id LIMIT 5 OFFSET 1",
+                             f"SELECT DISTINCT {expr} FROM t ORDER BY 1",
+                             f"SELECT {expr} AS flag,count(*) FROM t GROUP BY flag ORDER BY 1",
+                             f"SELECT {expr},count(*) FROM t GROUP BY {expr} ORDER BY {expr} DESC")
+            self.compare("SELECT x IS r,x IS y,x=r,count(*) FROM t GROUP BY 1,2,3 ORDER BY 1,2,3",
+                         "SELECT id,x<r,x<=r,r<x,x IS r FROM t ORDER BY x<r DESC,r<x,x IS r,id",
+                         "SELECT id,x IS r AS f FROM t WHERE id<=3 UNION ALL "
+                         "SELECT id,y IS x FROM t WHERE id>3 ORDER BY f,id")
+        self.create("""CREATE TABLE t(x INTEGER,id INTEGER PRIMARY KEY,y INTEGER);
+                       CREATE INDEX by_x ON t(x);
+                       INSERT INTO t VALUES(1,1,NULL),(1,2,1),(NULL,3,3),(2,4,NULL);""")
+        for hint in ("INDEXED BY by_x", "NOT INDEXED"):
+            self.compare(f"SELECT id,x IS rowid,_rowid_=x FROM t {hint} WHERE x=1 ORDER BY id",
+                         f"SELECT id,y IS x,x IS y FROM t {hint} WHERE x=1 ORDER BY id",
+                         f"SELECT id,x IS y,x<>y FROM t {hint} WHERE x IS NULL ORDER BY id")
+        self.compare("SELECT a.id,b.id,a.x=b.y,a.x IS b.y FROM t a LEFT JOIN t b ON a.id=b.x ORDER BY a.id,b.id",
+                     "SELECT a.x IS b.y,count(*) FROM t a FULL JOIN t b ON a.id=b.x GROUP BY 1 ORDER BY 1")
+
     def test_identity_flags(self):
         rows = [(1, None, None, None), (2, 0, 0, ""), (3, 1, 1.5, "A"), (4, "1x", 1, "a"),
                 (5, b"1\xff", 2, "a "), (6, b"", -1, None), (7, 2**53+1, 2, "雪")]

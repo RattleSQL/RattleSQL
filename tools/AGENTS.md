@@ -184,6 +184,8 @@
   to the isolated worker. Even opening a database can change its journal mode. Check test_dialect,
   verify column names and typed rows, and require the exact known refusal. Review all changed outcomes
   against SQLite before updating docs/dialect.md or the website. Keep the original 52 requests fixed.
+  For the composer comparison, check all projected values against site/comparisons.json in make catalogue.
+  Compare the track IDs for each true result with the corresponding WHERE. Keep NULL separate from 0.
   Compare all titles on the NOCASE copy, including the rows omitted from the spelling demo.
   Keep the full compound-select-orderby file separate. Include constant SELECTs without @setup.
   Check all 63 reads and four invalid diagnostics in the CLI and both SDKs. Test changes in test_sql.py.

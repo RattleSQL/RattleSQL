@@ -37,7 +37,7 @@ function showRows(item, name, {columns, rows}) {
 
 function openRequest() {
   const item = document.getElementById(location.hash.slice(1));
-  if (item?.matches('#engines, #parentheses, #queue, #radio, #rates, #count-pages, #inventory, #library, #title-sets, #credit-list, #extra, #navigation, #frames, #credits, #missing-credits, #spelling, #neighbors, #albums, #duration, #filter, #picks, #elements, #records, #playlist-cuts, #discs, #totals, #ties, #limit, #tracks-never-sold, #self-titled, #catalogue details, #issues details, #airports details')) {
+  if (item?.matches('#engines, #parentheses, #queue, #compare-credits, #radio, #rates, #count-pages, #inventory, #library, #title-sets, #credit-list, #extra, #navigation, #frames, #credits, #missing-credits, #spelling, #neighbors, #albums, #duration, #filter, #picks, #elements, #records, #playlist-cuts, #discs, #totals, #ties, #limit, #tracks-never-sold, #self-titled, #catalogue details, #issues details, #airports details')) {
     item.open = true;
     item.scrollIntoView();
   }
@@ -160,6 +160,30 @@ function showParentheses({sql, examples}) {
   }
   track.addEventListener('change', display);
   loose.addEventListener('change', display);
+  display();
+}
+
+// Each comparison is a recorded SQL result. The accompanying WHERE
+// queries independently check the highlighted track IDs.
+function showComparisons({operators, rows}) {
+  const select = document.getElementById('credit-op');
+  const result = document.getElementById('credit-pairs');
+  const sql = document.getElementById('compare-sql');
+  for (const op of operators) append(select, 'option', op);
+  function display() {
+    const column = 3 + select.selectedIndex;
+    const values = rows.map(row => [row[0], row[1], row[2] ? 'Missing' : 'Listed', row[column]]);
+    const matches = values.filter(row => row[3] === 1).length;
+    document.getElementById('credit-matches').value = matches + ' of ' + rows.length + ' tracks match';
+    sql.textContent = 'SELECT t.TrackId, t.Name\nFROM Track t JOIN Track p\n  ON p.TrackId = t.TrackId - 1\n' +
+                      'WHERE t.TrackId BETWEEN 60 AND 70\n  AND t.Composer\n      ';
+    append(sql, 'mark', select.value);
+    sql.append(' p.Composer\nORDER BY t.TrackId');
+    result.replaceChildren();
+    showRows(result, 'Composer comparison', {columns: ['ID', 'Track', 'Credit', 'Result'], rows: values});
+    result.querySelectorAll('tbody tr').forEach((tr, i) => tr.classList.toggle('hit', values[i][3] === 1));
+  }
+  select.addEventListener('change', display);
   display();
 }
 
@@ -928,11 +952,12 @@ function showSuites(target, score, {pin, suites}, windowFiles = false) {
 }
 
 async function report() {
-  const [requests, original, rows, apps, example, artists, limits, credits, extra, ties, navigation, frames, neighbors, around, changes, jumps, albums, filters, elements, totals, spelling, counts, search, rates, radio, parentheses, queues] = await Promise.all(
+  const [requests, original, rows, apps, example, artists, limits, credits, extra, ties, navigation, frames, neighbors, around, changes, jumps, albums, filters, elements, totals, spelling, counts, search, rates, radio, parentheses, queues, comparisons] = await Promise.all(
     [read('catalogue'), read('queries'), read('rows'), read('workloads'), read('unsold'), read('artists'), read('limits'), read('credits'),
-     read('extra'), read('ties'), read('navigation'), read('frames'), read('neighbors'), read('around'), read('changes'), read('jumps'), read('albums'), read('filter'), read('elements'), read('totals'), read('spelling'), read('counts'), read('search'), read('rates'), read('radio'), read('parentheses'), read('queues')]);
+     read('extra'), read('ties'), read('navigation'), read('frames'), read('neighbors'), read('around'), read('changes'), read('jumps'), read('albums'), read('filter'), read('elements'), read('totals'), read('spelling'), read('counts'), read('search'), read('rates'), read('radio'), read('parentheses'), read('queues'), read('comparisons')]);
   showParentheses(parentheses);
   showQueue(queues);
+  showComparisons(comparisons);
   showLibrary(search);
   showTitles(search.sets);
   showInventory(search.inventory);

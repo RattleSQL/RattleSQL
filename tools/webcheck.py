@@ -265,7 +265,7 @@ def coverage(page, url):
         range.selectNodeContents(th);
         return range.getClientRects().length === 1;
     }""")
-    for text in ("227 parameterized queries", "matched 225", "12,629 rows", "3,503 titles",
+    for text in ("233 parameterized queries", "matched 231", "12,660 rows", "3,503 titles",
                  "you get 210", "all 412", "977 tracks", "Composer IS ?", "Composer = ?", "matched SQLite on all 63",
                  "rejected all four invalid queries"):
         assert text in page.inner_text("#engines")
@@ -316,6 +316,26 @@ def coverage(page, url):
         assert page.locator("#queue-rows td").all_text_contents() == (cells or ["No rows"])
         fits(page)
     press(page, "#queue summary")
+    press(page, '#engines a[href="#compare-credits"]')
+    page.wait_for_url(url + "coverage.html#compare-credits")
+    page.locator("#compare-credits[open] #compare-sql mark").wait_for()
+    comparisons = json.loads((SITE / "comparisons.json").read_text())
+    assert comparisons["operators"] == ["<>", "IS DISTINCT FROM", "=", "IS"]
+    for i, op in enumerate(comparisons["operators"]):
+        if i:
+            press(page, "#credit-op", "ArrowDown")
+        assert page.locator("#compare-sql mark").text_content() == op
+        assert page.locator("#compare-sql").evaluate("e => e.scrollWidth <= e.clientWidth")
+        cells = []
+        for row in comparisons["rows"]:
+            flag = row[3 + i]
+            cells.extend([str(row[0]), row[1], "Missing" if row[2] else "Listed", "NULL" if flag is None else str(flag)])
+        assert page.locator("#credit-pairs td").all_text_contents() == cells
+        ids = [[60, 61, 62], [60, 61, 62, 63], [], list(range(64, 71))][i]
+        assert page.locator("#credit-pairs .hit td:first-child").all_text_contents() == list(map(str, ids))
+        assert page.inner_text("#credit-matches") == f"{len(ids)} of 11 tracks match"
+        fits(page)
+    press(page, "#compare-credits summary")
     press(page, '#engines a[href="#radio"]')
     page.wait_for_url(url + "coverage.html#radio")
     page.locator("#radio[open] #rotation li").first.wait_for()

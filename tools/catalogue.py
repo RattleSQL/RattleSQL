@@ -1490,6 +1490,39 @@ CREDIT_PAIRS = [
     ("changed known credits", ADJACENT.format("<>"), [1, 60, 70], (3, 116, 7006)),
 ]
 
+STATE_FLAGS = """SELECT i.InvoiceId, c.State, i.BillingState,
+       c.State = i.BillingState AS known, c.State IS i.BillingState AS agreed
+FROM Invoice i JOIN Customer c ON c.CustomerId = i.CustomerId
+ORDER BY known {}, i.InvoiceId LIMIT ? OFFSET ?"""
+STATE_GROUPS = """SELECT c.State = i.BillingState AS known, c.State IS i.BillingState AS agreed, count(*) AS invoices
+FROM Invoice i JOIN Customer c ON c.CustomerId = i.CustomerId
+WHERE i.InvoiceId >= ? GROUP BY 1, 2 ORDER BY 1, 2"""
+TRACK_FLAGS = """SELECT t.TrackId, t.Name, t.Composer IS NULL AS missing,
+       t.Composer <> p.Composer AS different,
+       t.Composer IS DISTINCT FROM p.Composer AS changed,
+       t.Composer = p.Composer AS equal,
+       t.Composer IS p.Composer AS same
+FROM Track t JOIN Track p ON p.TrackId = t.TrackId - ?
+WHERE t.TrackId BETWEEN ? AND ? ORDER BY t.TrackId"""
+COMPARISON_FLAGS = [
+    ("known state first", STATE_FLAGS.format("DESC"), [5, 0], (5, 13, 471)),
+    ("no state first", STATE_FLAGS.format("ASC"), [5, 0], (5, 13, 471)),
+    ("group states", STATE_GROUPS, [1], (2, 13, 471)),
+    ("compare credits", TRACK_FLAGS, [1, 60, 70], (11, 60, 3514)),
+]
+
+
+def credit_checks(rows, matches):
+    # Every projected 1 must pass the corresponding WHERE, in the same
+    # order. Keep NULLs intact so the page can show unknown versus false.
+    operators = ["<>", "IS DISTINCT FROM", "=", "IS"]
+    for pos, op in enumerate(operators, 3):
+        ids = [row[0] for row in rows if row[pos] == 1]
+        if ids != matches[ADJACENT.format(op)]:
+            raise ValueError(f"credit filter differs from projection for {op}")
+    return {"operators": operators, "rows": rows}
+
+
 # AND binds more tightly than OR. Compare the complete ordered lists
 # before recording just a few rows for the page.
 TRACK_SEARCH = """SELECT t.TrackId, t.Name, a.Title
@@ -2117,6 +2150,7 @@ def run(app, env):
         root = dict(db.execute("SELECT name,rootpage FROM sqlite_schema"))
         sequences = {}
         track_matches = {}
+        credit_matches = {}
         count_scans = []
         search = []
         titles_seen = {}
@@ -2146,6 +2180,7 @@ def run(app, env):
         winners = {}
         album_results = {}
         filter_results = {}
+        seen_groups = set()
         for group, queries in (("columns", COLUMN_FILTERS), ("derived", DERIVED),
                                ("arithmetic", AGGREGATES), ("aliases", ALIASES), ("length", LENGTHS),
                                ("wrapped", WRAPPED), ("comparisons", COMPARISONS), ("remainders", REMAINDERS),
@@ -2169,7 +2204,7 @@ def run(app, env):
                                ("numeric filters", NUMERIC_FILTERS), ("parentheses", PARENTHESES),
                                ("downloads", DOWNLOADS), ("composers", COMPOSERS), ("credit flags", FLAGS),
                                ("billing states", STATES), ("credit pairs", CREDIT_PAIRS),
-                               ("membership", MEMBERSHIP),
+                               ("comparison flags", COMPARISON_FLAGS), ("membership", MEMBERSHIP),
                                ("window collations", WINDOW_COLLATIONS), ("result collations", ORDER_COLLATIONS),
                                ("frame values", FRAME_VALUES + FRAME_EXPRESSIONS), ("moving", MOVING),
                                ("grouped windows", GROUP_WINDOWS), ("rolling", DURATIONS),
@@ -2178,6 +2213,9 @@ def run(app, env):
                                ("labels", LABELS), ("group labels", GROUP_LABELS), ("winners", WINNERS), ("prefixes", PREFIXES),
                                ("group cases", GROUP_CASES), ("outer joins", OUTER_JOINS), ("clocks", CLOCKS),
                                ("aggregate filters", AGGREGATE_FILTERS), ("join filters", JOIN_FILTERS)):
+            if id(queries) in seen_groups:
+                raise ValueError(f"repeated catalogue group {group}")
+            seen_groups.add(id(queries))
             for name, sql, params, expected in queries:
                 roots = [] if name in sequence_reads else None
                 answer, cost = measure(app, env, node, db, path, image, sql, params, roots)
@@ -2198,6 +2236,12 @@ def run(app, env):
                     slots.append({"ms": params[0], "rows": answer["rows"]})
                 if sql == STATE_TOTALS and answer["rows"] != [[210, 412, 0]]:
                     raise ValueError(f"unexpected state counts: {answer}")
+                if group == "credit pairs":
+                    credit_matches[sql] = [row[0] for row in answer["rows"]]
+                if sql == TRACK_FLAGS:
+                    snapshot = credit_checks(answer["rows"], credit_matches)
+                    if snapshot != json.loads((ROOT / "site/comparisons.json").read_text()):
+                        raise ValueError("review credit flags in site/comparisons.json")
                 if sql == CREDIT_FLAGS:
                     ids = [row[0] for row in answer["rows"]]
                     expected_ids = {None: [63, 64, 65, 66], "": [60, 61, 62, 63], WRITERS: [1, 6, 7, 8]}

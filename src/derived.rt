@@ -184,7 +184,8 @@ fn pair_key(operator: &str, rhs: &sql::Reference, source: &Option<String>, inner
     }
     let name = rhs.column.as_ref().ok_or("expected a column")?;
     let right = inner.iter().position(|s| s.eq_ignore_ascii_case(name)).ok_or("unknown subquery column")?;
-    Ok(Calculation::Key(Key::Pair { op: operator.to_string(), right, left_real: false, right_real: false }))
+    Ok(Calculation::Key(Key::Pair { op: crate::function::PairOp::Arithmetic(operator.to_string()),
+                                    right, left_real: false, right_real: false }))
 }
 
 fn bind(items: Vec<sql::Projection>, source: &Option<String>, inner: &[String],

@@ -111,7 +111,9 @@ class PredicateTests(DatabaseCase):
                     self.compare(f"SELECT id FROM t q WHERE a {op} q.b ORDER BY id",
                                  f"SELECT id FROM t WHERE NOT (b {op} a) OR a=b ORDER BY id",
                                  f"SELECT count(*) FILTER(WHERE a {op} b),count(*) FILTER(WHERE a=b) FROM t")
-                self.compare("SELECT count(1) FROM t WHERE id=id",
+                self.compare("SELECT a=b,a<>b,a IS b,a IS NOT b,a IS DISTINCT FROM b FROM t ORDER BY id",
+                             "SELECT a<b,b>a,a<=b,b>=a,a==b,a!=b FROM t ORDER BY id",
+                             "SELECT count(1) FROM t WHERE id=id",
                              "SELECT id FROM t WHERE NOT a=a OR b IS NULL ORDER BY id DESC LIMIT 17",
                              "SELECT id FROM t WHERE id<50 AND a=b ORDER BY id",
                              "SELECT id FROM t WHERE a<>b OR id=20 ORDER BY id LIMIT 10")
@@ -180,3 +182,6 @@ class PredicateTests(DatabaseCase):
                      "k=x.id", "k=k+", "k=", "k=(id)", "k=1+id", "k=t.alias", "k=id COLLATE NOCASE",
                      " AND ".join(["k=id"] * 65)):
             self.cli("SELECT k AS alias FROM t WHERE " + expr, error=True)
+        for expr in ("k IS s", "s=b", "v<r", "c IS s", "k=n", "missing IS v", "k IS q.id", "n IS NOT id"):
+            self.cli(f"SELECT {expr} FROM t LIMIT 0", error=True)
+            self.cli(f"SELECT id FROM t ORDER BY {expr} LIMIT 0", error=True)

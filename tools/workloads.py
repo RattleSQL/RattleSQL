@@ -93,6 +93,19 @@ ASSIGNMENTS = [
 ]
 
 
+OWNER_AUDIT = """SELECT i.id, i.owner_id, p.id, i.owner_id = p.id AS known,
+       i.owner_id IS p.id AS accounted, i.owner_id IS NOT i.author_id AS delegated
+FROM issues i LEFT JOIN people p ON p.id = i.owner_id
+WHERE i.id BETWEEN ? AND ? ORDER BY accounted, i.id"""
+SELF_ASSIGNED = """SELECT owner_id = author_id AS assigned_self,
+       owner_id IS author_id AS same, count(*) AS issues
+FROM issues WHERE id >= ? GROUP BY 1, 2 ORDER BY 1, 2"""
+AUDITS = [
+    ("check assignees", OWNER_AUDIT, [7, 11]),
+    ("self assignment", SELF_ASSIGNED, [1]),
+]
+
+
 TRIAGE = """SELECT id, title, priority
 FROM issues
 WHERE owner_id IS ?
@@ -230,6 +243,16 @@ def run(app, env, *, record=False):
                                 raise ValueError(f"unexpected peers for {title}: {rows}")
                         elif sql == ACCOUNTED and rows != [[114, 128]]:
                             raise ValueError(f"unexpected ownership totals: {rows}")
+                        print(f"{title:22}", work, flush=True)
+                    for title, sql, params in AUDITS:
+                        result, work = catalogue.measure(app, env, node, db, path, image, sql, params)
+                        if not result:
+                            raise ValueError(f"refused {title}")
+                        rows = result["rows"]
+                        if sql == OWNER_AUDIT and rows[2] != [9, None, None, None, 1, 1]:
+                            raise ValueError(f"missing owner was lost: {rows}")
+                        if sql == SELF_ASSIGNED and rows != [[None, 0, 14], [0, 0, 92], [1, 1, 22]]:
+                            raise ValueError(f"unexpected assignment counts: {rows}")
                         print(f"{title:22}", work, flush=True)
                     queues(app, env, node, db, path, image, record)
                 if name == "airports":

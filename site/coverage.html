@@ -120,15 +120,21 @@
     #credit-trees i.read { background: var(--orange); border: 0; }
     #credit-sql mark { color: var(--orange); }
     #spelling .plans { margin: 1rem 0; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
-    :is(#spelling, #parentheses, #queue) select { display: block; width: 100%; padding: .8rem; margin-bottom: .7rem;
+    :is(#spelling, #parentheses, #queue, #compare-credits) select { display: block; width: 100%; padding: .8rem; margin-bottom: .7rem;
       color: var(--cream); background: var(--ink); border: 1px solid var(--line); border-radius: .6rem;
       font: 500 1rem Space, sans-serif; }
-    :is(#spelling, #radio, #parentheses, #queue) label::after { display: none; }
-    :is(#parentheses, #queue) summary { color: var(--cream); font-size: 1.2rem; }
-    :is(#parentheses, #queue) .plans { margin: 1rem 0; align-items: start; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
-    :is(#parentheses, #queue) pre { font-size: min(.87rem, 3.4vw); padding: .7rem; }
-    :is(#parentheses, #queue) mark { color: var(--orange); font-weight: bold; }
-    :is(#parentheses, #queue) label { padding: .35rem 0; background: none; }
+    :is(#spelling, #radio, #parentheses, #queue, #compare-credits) label::after { display: none; }
+    :is(#parentheses, #queue, #compare-credits) summary { color: var(--cream); font-size: 1.2rem; }
+    :is(#parentheses, #queue, #compare-credits) .plans { margin: 1rem 0; align-items: start; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+    :is(#parentheses, #queue, #compare-credits) pre { font-size: min(.87rem, 3.4vw); padding: .7rem; }
+    :is(#parentheses, #queue, #compare-credits) mark { color: var(--orange); font-weight: bold; }
+    :is(#parentheses, #queue, #compare-credits) label { padding: .35rem 0; background: none; }
+    #credit-matches { font-size: 1.4rem; }
+    #credit-pairs table { margin: 0; }
+    #credit-pairs :is(th, td):not(:nth-child(2)) { white-space: nowrap; }
+    #credit-pairs .hit { background: #61372f; color: var(--cream); }
+    #credit-pairs td:last-child { font-family: var(--mono); }
+    @media (max-width: 430px) { #credit-pairs :is(th, td) { padding: .4rem .2rem; } }
     #queue-cost { font-variant-numeric: tabular-nums; margin: 0; }
     #queue-cost :is(th, td):not(:first-child) { text-align: right; }
     #queue-cost th { font-size: .75rem; }
@@ -138,7 +144,7 @@
     #parens-result { font: 600 1.5rem/1.4 Space, sans-serif; color: var(--orange); margin-top: .8rem; }
     #parens-work { font: .82rem/1.6 var(--mono); }
     #parens-rows td:first-child { width: 15%; }
-    @media (max-width: 840px) { :is(#parentheses, #queue) .plans { grid-template-columns: 100%; gap: .5rem; } }
+    @media (max-width: 840px) { :is(#parentheses, #queue, #compare-credits) .plans { grid-template-columns: 100%; gap: .5rem; } }
     #spelling-groups section { margin-top: .7rem; padding: .25rem .75rem; border-left: 3px solid var(--orange); }
     #spelling-groups section + section { border-color: var(--cream); }
     #spelling-groups strong { font-size: 1.15rem; color: var(--cream); }
@@ -277,10 +283,10 @@
       The three applications run through the CLI, Python and Node.js.</p>
     <details id="engines">
       <summary>SQLite, RattleSQL and Turso</summary>
-      <p>RattleSQL matched SQLite on <strong>227 parameterized queries</strong>.
-        Turso 0.8.4 matched 225. The two differences involve
+      <p>RattleSQL matched SQLite on <strong>233 parameterized queries</strong>.
+        Turso 0.8.4 matched 231. The two differences involve
         <a href="#count-pages">paging through counts</a>.</p>
-      <p>All three agreed on 12,629 rows. Drop the <a href="#parentheses">parentheses</a>,
+      <p>All three agreed on 12,660 rows. Drop the <a href="#parentheses">parentheses</a>,
         check the <a href="#queue">issue queue</a> or pick a <a href="#radio">radio slot</a>.
         Compare <a href="#rates">recordings</a>, <a href="#title-sets">title tracks</a>,
         <a href="#library">search results</a>, <a href="#inventory">table sizes</a>
@@ -290,7 +296,8 @@
         The other 202 have no state on either side.</p>
       <p>Chinook has 977 tracks with a missing composer. Bind
         <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/cli.md#binding-null">NULL</a>
-        to <code>Composer IS ?</code> to find all 977. With <code>Composer = ?</code> you get none.</p>
+        to <code>Composer IS ?</code> to find all 977. With <code>Composer = ?</code> you get none.
+        What happens when you compare <a href="#compare-credits">two tracks</a>?</p>
       <p>Both engines matched SQLite on all 63 <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/dialect.md#compound-ordering">compound sorts</a>
         from Turso’s tests and rejected all four invalid queries.</p>
       <p>Here’s how both engines handled a separate sample of 358 queries with SQLite 3.53.1.</p>
@@ -351,6 +358,23 @@ WHERE time('not a time');</pre>
       <p>Both plans return the same rows. The index cuts the number of records decoded,
         but on this small table it can cost an extra page visit.
         <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/indexes.md#missing-keys">Larger example</a></p>
+    </details>
+    <details id="compare-credits">
+      <summary>Which change does <code>&lt;&gt;</code> miss?</summary>
+      <p>Track 62 has a composer credit. Track 63, <em>Desafinado</em>, has none.
+        Compare each track with the previous ID. Try <code>IS DISTINCT FROM</code> to catch the change.</p>
+      <div class="plans">
+        <div>
+          <label for="credit-op">Compare credits</label>
+          <select id="credit-op"></select>
+          <output id="credit-matches" for="credit-op"></output>
+          <pre id="compare-sql"></pre>
+          <p>WHERE keeps the rows marked 1. A 0 means false. NULL means unknown.
+            <code>IS</code> treats two missing credits as equal.</p>
+          <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/cli.md#comparing-nullable-columns">Run the query</a>
+        </div>
+        <div id="credit-pairs" aria-live="polite"></div>
+      </div>
     </details>
     <details id="radio">
       <summary>Three minutes to the news. What fits?</summary>

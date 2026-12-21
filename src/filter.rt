@@ -289,7 +289,7 @@ fn list_truth(value: &Value, items: &[Value], negate: bool) -> Option<bool> {
 // ComparisonOp from Turso core/vdbe/value.rs at e716c4d73a63.
 // Copyright 2024 the Turso authors. MIT, see third_party/turso/LICENSE.md.
 // Use the local BINARY order and preserve UNKNOWN before testing its sign.
-#[derive(PartialEq)]
+#[derive(Clone, Copy, PartialEq)]
 pub enum ComparisonOp {
     Eq,
     Ne,
@@ -312,34 +312,36 @@ impl ComparisonOp {
         }
     }
 
-    fn compare(&self, a: &Value, b: &Value) -> Option<bool> {
-        if matches!(a, Value::Null) || matches!(b, Value::Null) { return None; }
-        let order = crate::sort::compare(a, b, false);
-        Some(match self {
+    fn accepts(&self, order: i8) -> bool {
+        match self {
             Self::Eq => order == 0,
             Self::Ne => order != 0,
             Self::Lt => order < 0,
             Self::Le => order <= 0,
             Self::Gt => order > 0,
             Self::Ge => order >= 0,
-        })
+        }
     }
 }
 
 // Ordinary comparisons can be UNKNOWN. IS always returns a Boolean,
 // including when both operands are NULL.
-#[derive(PartialEq)]
+#[derive(Clone, Copy, PartialEq)]
 pub enum ColumnOp {
     Compare(ComparisonOp),
     Is(bool), // negated
 }
 
 impl ColumnOp {
-    fn compare(&self, a: &Value, b: &Value) -> Option<bool> {
-        match self {
-            Self::Compare(op) => op.compare(a, b),
-            Self::Is(negated) => Some((crate::sort::compare(a, b, false) == 0) != *negated),
+    pub fn compare(&self, a: &Cell<'_>, b: &Cell<'_>) -> Option<bool> {
+        if matches!(self, Self::Compare(_)) && (matches!(a, Cell::Null) || matches!(b, Cell::Null)) {
+            return None;
         }
+        let order = crate::sort::compare_cells(a, b, false, crate::sort::Collation::Binary);
+        Some(match self {
+            Self::Compare(op) => op.accepts(order),
+            Self::Is(negated) => (order == 0) != *negated,
+        })
     }
 }
 
@@ -515,7 +517,7 @@ pub fn truth(program: &[Step], row: &crate::record::Row, right: &[Value]) -> cra
             if depth >= MAX_TERMS { return Err("too many conditions"); }
             let mut lhs = Value::Integer(row.id);
             let mut rhs = Value::Integer(row.id);
-            stack[depth] = op.compare(a.read(row, right, &mut lhs)?, b.read(row, right, &mut rhs)?);
+            stack[depth] = op.compare(&a.read(row, right, &mut lhs)?.cell(), &b.read(row, right, &mut rhs)?.cell());
             depth += 1;
         } else if matches!(step, Step::And | Step::Or) {
             if depth < 2 { return Err("missing condition"); }

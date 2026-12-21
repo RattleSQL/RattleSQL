@@ -1,0 +1,13 @@
+{"operators": ["<>", "IS DISTINCT FROM", "=", "IS"], "rows": [
+  [60, "Confusion", 0, 1, 1, 0, 0],
+  [61, "I Know Somethin (Bout You)", 0, 1, 1, 0, 0],
+  [62, "Real Thing", 0, 1, 1, 0, 0],
+  [63, "Desafinado", 1, null, 1, null, 0],
+  [64, "Garota De Ipanema", 1, null, 0, null, 1],
+  [65, "Samba De Uma Nota Só (One Note Samba)", 1, null, 0, null, 1],
+  [66, "Por Causa De Você", 1, null, 0, null, 1],
+  [67, "Ligia", 1, null, 0, null, 1],
+  [68, "Fotografia", 1, null, 0, null, 1],
+  [69, "Dindi (Dindi)", 1, null, 0, null, 1],
+  [70, "Se Todos Fossem Iguais A Você (Instrumental)", 1, null, 0, null, 1]
+]}

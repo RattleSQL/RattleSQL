@@ -247,6 +247,7 @@ def run(app, env):
         ("Credit flags", catalogue.FLAGS, 4, 16),
         ("Billing states", catalogue.STATES, 4, 13),
         ("Credit pairs", catalogue.CREDIT_PAIRS, 4, 14),
+        ("Comparison flags", catalogue.COMPARISON_FLAGS, 4, 23),
     )
     names = [case[0] for _, cases, _, _ in suites for case in cases]
     if len(names) != len(set(names)):
@@ -266,7 +267,8 @@ def run(app, env):
         for suite, cases, size, rows in (("Issue owners", workloads.OWNERS, 5, 19),
                                          ("Issue queues", workloads.QUEUES, 5, 13),
                                          ("Owner flags", workloads.MARKED, 2, 8),
-                                         ("Assignments", workloads.ASSIGNMENTS, 5, 27)):
+                                         ("Assignments", workloads.ASSIGNMENTS, 5, 27),
+                                         ("Owner audits", workloads.AUDITS, 2, 8)):
             count = check(app, env, node, wheel, suite, folder / "issues.db", cases)
             if (len(cases), count) != (size, rows):
                 raise ValueError(f"review changed pages for {suite}")

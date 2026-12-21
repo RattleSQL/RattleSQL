@@ -935,29 +935,34 @@ pub fn compare(a: &Value, b: &Value, real: bool) -> i8 {
 // Mixed integers and reals keep all 64 bits unless REAL affinity
 // explicitly requires conversion of compact integer storage.
 pub(crate) fn compare_cell(a: &Value, b: &Cell<'_>, real: bool, collation: Collation) -> i8 {
+    compare_cells(&a.cell(), b, real, collation)
+}
+
+// Projection borrows both inputs, including long text and overflow BLOBs.
+pub(crate) fn compare_cells(a: &Cell<'_>, b: &Cell<'_>, real: bool, collation: Collation) -> i8 {
     match (a, b) {
-        (Value::Null, Cell::Null) => 0,
-        (Value::Null, _) => -1,
+        (Cell::Null, Cell::Null) => 0,
+        (Cell::Null, _) => -1,
         (_, Cell::Null) => 1,
-        (Value::Blob(x), Cell::Blob(y)) => bytes(x, y),
-        (Value::Blob(_), _) => 1,
+        (Cell::Blob(x), Cell::Blob(y)) => bytes(x, y),
+        (Cell::Blob(_), _) => 1,
         (_, Cell::Blob(_)) => -1,
-        (Value::Text(x), Cell::Text(y)) => match collation {
+        (Cell::Text(x), Cell::Text(y)) => match collation {
             Collation::NoCase => nocase_cmp(x, y) as i8,
             Collation::RTrim => rtrim_cmp(x, y) as i8,
             Collation::Binary => bytes(x.as_bytes(), y.as_bytes()),
         },
-        (Value::Text(_), _) => 1,
+        (Cell::Text(_), _) => 1,
         (_, Cell::Text(_)) => -1,
-        (Value::Integer(x), Cell::Integer(y)) => {
+        (Cell::Integer(x), Cell::Integer(y)) => {
             if real { floats(*x as f64, *y as f64) } else { cmp(*x, *y) }
         }
-        (Value::Real(x), Cell::Real(y)) => floats(*x, *y),
-        (Value::Integer(x), Cell::Real(y)) => {
+        (Cell::Real(x), Cell::Real(y)) => floats(*x, *y),
+        (Cell::Integer(x), Cell::Real(y)) => {
             if real { floats(*x as f64, *y) } else { -position(&Value::Real(*y), *x, *x) }
         }
-        (Value::Real(x), Cell::Integer(y)) => {
-            if real { floats(*x, *y as f64) } else { position(a, *y, *y) }
+        (Cell::Real(x), Cell::Integer(y)) => {
+            if real { floats(*x, *y as f64) } else { position(&Value::Real(*x), *y, *y) }
         }
     }
 }
