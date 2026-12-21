@@ -4729,7 +4729,9 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
                 if !distinct { keys.clear(); }
             }
         }
-        let order = Order { retain: crate::sort::Retain::All, computed: Vec::new(), keys, window, distinct, skip: bounds.offset, take: bounds.limit };
+        let mut order = Order { retain: crate::sort::Retain::All, computed: Vec::new(), keys, window, distinct,
+                                skip: bounds.offset, take: bounds.limit };
+        if ordered.is_some() { order.bound_groups(kinds.len()); }
         bounds.offset = 0;
         if bounds.limit != 0 { bounds.limit = usize::MAX; }
         let groups = Some(Groups { selector, explicit, by, kinds, filters, projection, order, having, computed });

@@ -339,7 +339,9 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   when absent from the projection, apply pagination after ordering and account for all retained fields.
   Check hard limits before output. Exercise cancellation while collecting rows in `make bindings-test`.
   For ORDER BY with LIMIT, bind the rowid tie breaker before heap insertion and final sorting.
-  Only use it when the input arrives in rowid order. Charge retained payload on every replacement.
+  Use the rowid only for inputs in rowid order. For ranked index groups assign a fresh position after
+  HAVING. Compare test_ordered_count_ties and test_ordered_count_payload in both directions.
+  Charge retained payload on every replacement.
   Check a growing and a shrinking heap entry, stable ties and offsets in test_sort_limits_and_projection
   and test_top_k_ties. Keep DISTINCT and windows out of the heap.
   For DISTINCT flags, retain the first occurrence and keep scanning for errors and cancellation.

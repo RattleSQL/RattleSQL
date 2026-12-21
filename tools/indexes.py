@@ -55,53 +55,60 @@ def measure(path, sql, expected, root, ordered=False, table=None, params=()):
 
 
 GROUP_ROWS = 1_000_000
-DEEP_PAGES = [
-    ("Ascending", "SELECT ticket,count(*) AS n FROM events GROUP BY ticket "
-                  "ORDER BY ticket LIMIT ? OFFSET ?", [5, GROUP_ROWS - 5]),
-    ("Descending", "SELECT ticket,count(*) AS n FROM events GROUP BY ticket "
-                   "HAVING n>=? ORDER BY ticket DESC LIMIT ? OFFSET ?", [1, 5, GROUP_ROWS - 5]),
+GROUP_PAGES = [
+    ("Ascending", "ticket", "SELECT ticket,count(*) AS n FROM events GROUP BY ticket "
+                            "ORDER BY ticket LIMIT ? OFFSET ?", [5, GROUP_ROWS - 5]),
+    ("Descending", "ticket", "SELECT ticket,count(*) AS n FROM events GROUP BY ticket "
+                             "HAVING n>=? ORDER BY ticket DESC LIMIT ? OFFSET ?", [1, 5, GROUP_ROWS - 5]),
+    ("Ranked", "batch", "SELECT batch,count(*) AS n FROM events GROUP BY batch "
+                        "HAVING n>=? ORDER BY n DESC,batch DESC LIMIT ? OFFSET ?", [10, 5, 2]),
 ]
 
 
 def group_fixture(path):
-    """One index with long duplicate runs, another with a million distinct keys."""
+    """Duplicate runs, distinct tickets and four large batches at the end of the index."""
     total = GROUP_ROWS
     with closing(sqlite3.connect(path)) as db:
         db.executescript(f"""
             PRAGMA page_size=4096;
-            CREATE TABLE events(id INTEGER PRIMARY KEY, category INTEGER, ticket INTEGER);
+            CREATE TABLE events(id INTEGER PRIMARY KEY, category INTEGER, ticket INTEGER, batch INTEGER);
             WITH RECURSIVE sequence(i) AS (
                 VALUES(1) UNION ALL SELECT i+1 FROM sequence WHERE i < {total}
             )
             INSERT INTO events SELECT i, CASE WHEN i%29<>0 THEN i%1024 END,
-                                      CASE WHEN i<{total} THEN {total}-i END FROM sequence;
+                                      CASE WHEN i<{total} THEN {total}-i END,
+                                      CASE WHEN i<=999900 THEN 1+(i-1)%99990 ELSE 99991+i%4 END FROM sequence;
             CREATE INDEX by_category ON events(category);
             CREATE INDEX by_ticket ON events(ticket);
+            CREATE INDEX by_batch ON events(batch);
         """)
-        root, = db.execute("SELECT rootpage FROM sqlite_schema WHERE name='by_ticket'").fetchone()
-        pages, entries = db.execute("SELECT count(*),sum(ncell) FROM dbstat WHERE name='by_ticket'").fetchone()
-        if entries != total:
-            raise ValueError("missing ticket entries")
-        return root, pages, entries
+        trees = {}
+        for key in ("ticket", "batch", "category"):
+            name = ("by_" + key,)
+            root, = db.execute("SELECT rootpage FROM sqlite_schema WHERE name=?", name).fetchone()
+            pages, entries = db.execute("SELECT count(*),sum(ncell) FROM dbstat WHERE name=?", name).fetchone()
+            if entries != total:
+                raise ValueError(f"missing {key} entries")
+            trees[key] = (root, pages, entries)
+        return trees
 
 
 def grouped_counts(path):
     """Count interior entries too, including duplicates in a single large NULL group."""
     total = GROUP_ROWS
-    tickets = group_fixture(path)
+    trees = group_fixture(path)
     select = "SELECT category,count(*) AS n,count(category) FROM events {} GROUP BY category "
     with closing(sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
-        for label, sql, params in DEEP_PAGES:
+        for label, key, sql, params in GROUP_PAGES:
             answer = list(db.execute(sql, params))
-            visits = measure(path, sql, answer, tickets[0], ordered=True, params=params)
-            if len(answer) != 5 or visits != tickets[1:]:
-                raise ValueError(f"unexpected {label} ticket page: {visits}")
+            visits = measure(path, sql, answer, trees[key][0], ordered=True, params=params)
+            if len(answer) != 5 or visits != trees[key][1:]:
+                raise ValueError(f"unexpected {label} {key} page: {visits}")
+            if key == "batch" and answer != [(99992, 25), (99991, 25), (99990, 10), (99989, 10), (99988, 10)]:
+                raise ValueError(f"late winners changed: {answer}")
             print(f"{label} after {params[-1]:,} groups: {answer} on {visits[0]:,} index pages")
-        root, = db.execute("SELECT rootpage FROM sqlite_schema WHERE name='by_category'").fetchone()
-        pages, entries, interior = db.execute("""
-            SELECT count(*), sum(ncell), sum(iif(pagetype='internal',ncell,0))
-            FROM dbstat WHERE name='by_category'
-        """).fetchone()
+        root, pages, entries = trees["category"]
+        interior, = db.execute("SELECT sum(ncell) FROM dbstat WHERE name='by_category' AND pagetype='internal'").fetchone()
         rows = list(db.execute(select.format("NOT INDEXED") + "ORDER BY category"))
         page = "HAVING count(*)>=944 ORDER BY category DESC LIMIT 5 OFFSET 30"
         expected = list(db.execute(select.format("NOT INDEXED") + page))

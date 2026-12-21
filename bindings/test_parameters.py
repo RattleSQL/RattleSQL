@@ -86,12 +86,38 @@ class TypedParameters(unittest.TestCase):
         with closing(sqlite3.connect(self.path.as_uri() + "?mode=ro&immutable=1", uri=True)) as ref, \
                 closing(rattlesql.connect_image(self.image)) as db:
             for order, cutoff, offset in product(("raw", "raw DESC", "raw DESC NULLS FIRST",
-                                                   "freq DESC,raw", "raw COLLATE NOCASE,raw"),
+                                                   "freq DESC,raw", "raw COLLATE NOCASE,raw", "freq DESC",
+                                                   "freq,raw DESC", "raw DESC NULLS LAST"),
                                                   (0, 1, 2, 300), (0, 1, 5, 12, 2**63-1)):
                 base = " FROM sample INDEXED BY bytes GROUP BY raw HAVING freq>=? ORDER BY "
                 sql = "SELECT raw,count(*) AS freq,count(raw)" + base + order + " LIMIT ? OFFSET ?"
                 self.compare_page(ref, db, sql, (cutoff, 3, offset))
         self.assertEqual(self.path.read_bytes(), self.image)
+
+    def test_ranked_group_types(self):
+        # Equal numeric keys may have different storage classes. A heap must
+        # preserve both the group's first representation and its place in a tie.
+        keys = (None, -2**63, -1.0, -1, 0, 0.0, 2**53, 2**53+1, float(2**53), 2**63-1, float(2**63),
+                -2.5, 2, 2.0, 23, 3, 3.0, "A", "a", "B", "B ", "b", "z", "a\0A", "a\0B", "abc", "ABC",
+                b"", b"a", b"A", b"zz")
+        orders = ("k", "k DESC", "k DESC NULLS FIRST", "k ASC NULLS LAST", "1 DESC", "n DESC",
+                  "n DESC,k DESC", "n DESC,k ASC NULLS LAST", "n,k COLLATE RTRIM", "k COLLATE NOCASE DESC",
+                  "k COLLATE BINARY DESC", "k COLLATE BINARY", "n DESC,k COLLATE NOCASE",
+                  "n DESC,k DESC NULLS FIRST", "n DESC,k DESC,n", "count(k),k DESC")
+        rng = random.Random(314159)
+        for affinity in ("", "INTEGER", "REAL", "BLOB", "TEXT"):
+            path = self.path.with_name(f"ranked-{affinity}.db")
+            with closing(sqlite3.connect(path)) as writer:
+                writer.executescript(f"PRAGMA page_size=512; CREATE TABLE t(id INTEGER PRIMARY KEY,k {affinity});")
+                writer.executemany("INSERT INTO t VALUES(?,?)", enumerate(rng.choices(keys, k=350), -160))
+                writer.execute("CREATE INDEX ix ON t(k)")
+                writer.commit()
+            with closing(sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1", uri=True)) as ref, \
+                    closing(rattlesql.connect_image(path.read_bytes())) as db:
+                for order, limit, offset in product(orders, (1, 5, 30), (0, 3, 9, 15)):
+                    sql = ("SELECT k,count(*) AS n,count(k) FROM t INDEXED BY ix GROUP BY k "
+                           f"HAVING count(*)>=? ORDER BY {order} LIMIT ? OFFSET ?")
+                    self.compare_page(ref, db, sql, (6, limit, offset))
 
     def test_identity_flag_pages(self):
         # Both expressions use the same input column. They may share a

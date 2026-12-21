@@ -66,8 +66,13 @@ class GroupTests(DatabaseCase):
                      base + "ORDER BY k LIMIT 3 OFFSET 9223372036854775807",
                      base + "LIMIT 2 OFFSET 65536",
                      "SELECT k FROM (" + base + "ORDER BY k DESC LIMIT 100 OFFSET 65437) LIMIT 5 OFFSET 95")
-        for suffix in ("ORDER BY count(*) DESC,k LIMIT 1", "ORDER BY k DESC NULLS FIRST LIMIT 1"):
+        self.compare(base + "ORDER BY count(*) DESC,k LIMIT 1",
+                     base + "ORDER BY k DESC NULLS FIRST LIMIT 1",
+                     base + "ORDER BY count(*) LIMIT 1 OFFSET 65535")
+        for suffix in ("ORDER BY count(*) DESC,k", "ORDER BY count(*) LIMIT 1 OFFSET 65536"):
             self.assertIn("sort row or field limit", self.cli(base + suffix, error=True))
+        sql = "SELECT DISTINCT count(*) FROM t GROUP BY k ORDER BY 1 LIMIT 1"
+        self.assertIn("sort row or field limit", self.cli(sql, error=True))
 
     def test_ordered_count_page(self):
         # Even keys occur twice, odd keys once. OFFSET counts only the groups
@@ -80,7 +85,11 @@ class GroupTests(DatabaseCase):
         self.compare("SELECT k,count(k)" + base + "LIMIT 5 OFFSET 65535",
                      "SELECT k,count(*)" + base + "DESC LIMIT 5 OFFSET 65535",
                      "SELECT count(*)" + base + "DESC LIMIT 3 OFFSET 65538",
-                     "SELECT k,count(*)+1 AS n FROM t GROUP BY k HAVING n>2 ORDER BY k LIMIT 2 OFFSET 65537")
+                     "SELECT k,count(*)+1 AS n FROM t GROUP BY k HAVING n>2 ORDER BY k LIMIT 2 OFFSET 65537",
+                     "SELECT k,count(*) AS n FROM t GROUP BY k ORDER BY n DESC LIMIT 5 OFFSET 10",
+                     "SELECT k FROM t GROUP BY k HAVING count(*)>1 ORDER BY count(*) DESC,k DESC LIMIT 3 OFFSET 5",
+                     "SELECT k FROM (SELECT k,count(*) AS n FROM t GROUP BY k "
+                     "ORDER BY n DESC,k DESC LIMIT 20 OFFSET 5) LIMIT 4 OFFSET 7")
 
     def test_ordered_count_payload(self):
         # Repeating a key in the projection takes the unpaged result over
@@ -89,7 +98,19 @@ class GroupTests(DatabaseCase):
                     [(i.to_bytes(2, "big") + bytes(1022),) for i in range(1030)])
         base = "SELECT " + "k," * 16 + "count(*) FROM t GROUP BY k HAVING count(*)>0 ORDER BY k"
         self.assertIn("payload limit", self.cli(base, error=True))
-        self.compare(base + " LIMIT 2 OFFSET 1028")
+        self.compare(base + " LIMIT 2 OFFSET 1028",
+                     base.replace("ORDER BY k", "ORDER BY count(*),k DESC") + " LIMIT 2 OFFSET 1")
+
+    def test_ordered_count_ties(self):
+        # The last group displaces the earlier winners. Replacing the heap
+        # root must not reorder the remaining equal counts or collated keys.
+        keys = [None, 0, 2**53+1, "A", "a", "a ", "B", "b", "Z", b"long" * 900, b"z"]
+        rows = [(k,) for i, k in enumerate(keys) for _ in range(1 if i % 3 else 2)] + [(b"z",)] * 8
+        self.create("CREATE TABLE t(k); CREATE INDEX ix ON t(k);", 512, rows)
+        for order in ("n DESC", "n DESC,k DESC", "n DESC,k COLLATE NOCASE", "k DESC NULLS FIRST",
+                      "k COLLATE RTRIM DESC", "n,k NULLS LAST"):
+            base = "SELECT k,count(*) AS n FROM t INDEXED BY ix GROUP BY k ORDER BY " + order
+            self.compare(base + " LIMIT 5", base + " LIMIT 2 OFFSET 2", base + " LIMIT 10 OFFSET 9")
 
     def test_ordered_count_hints(self):
         for ddl in ("(k DESC)", "(k,s)", "(k COLLATE NOCASE)", "(k) WHERE k IS NOT NULL", "(s)", "(k+1)"):

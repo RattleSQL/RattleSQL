@@ -15,10 +15,11 @@ disposable files until locking, atomicity, durability and recovery have independ
 The pathless [writer](writer/README.md) and [SQL recovery demo](docs/transactions.md#one-query-two-answers)
 share a parser. Only disposable tests can persist a transaction.
 
-**Next action.** Rank indexed groups by count with a small LIMIT in src/group.rt, src/sql.rt and src/sort.rt.
-Reuse the bounded heap for a sorted page after HAVING. Use the group's input position to break ties.
-Keep DISTINCT, unbounded results and oversized pages on the existing path. Check more than 65,536 groups,
-late winners, variable-length keys, NULLs and bound offsets with make indexes summaries bindings-test.
+**Next action.** Stream counts on a range of index keys in src/sql.rt, src/tree.rt and src/group.rt.
+Start with the first albums query in GROUP_CASES in tools/catalogue.py. AlbumId BETWEEN 1 AND 8 still
+visits 58 table pages to count 76 tracks. The covering range alone reads two index pages. Keep NOT INDEXED
+as a control. Test empty bounds, interior duplicates, HAVING and both directions. Run make indexes catalogue
+and add the bound request to make turso-compare.
 
 Run `make test matrix dialect` for reads. [The 358 reads](docs/dialect.md) compare one closed
 snapshot with SQLite. For new matches run `make dialect-record` and review the named changes.
@@ -288,8 +289,11 @@ languages and the acceptance details are working proposals.
     or 58 table pages with NOT INDEXED. Run make catalogue and make indexes. Check all 1,025 groups across
     a million entries, including 2,632 interior records. Keep test_ordered_counts and test_ordered_group_progress.
     [Index order](docs/measurements.md#a-million-groups) lets the reader skip 999,995 groups after HAVING.
-    Check both directions in make summaries, 100 bound pages in test_ordered_count_pages and peak RSS
+    Check both directions in make summaries, 160 bound pages in test_ordered_count_pages and peak RSS
     with tools/footprint.py --index-groups. Preserve the limit for a million groups without pagination.
+    Rank 99,994 batches with seven candidates after HAVING. Keep test_ordered_count_ties and
+    test_ordered_count_payload. Compare 960 pages over five column affinities in test_ranked_group_types.
+    Check the four late winners in make indexes and make summaries.
   - [REAL bounds](docs/cli.md#tables-and-filters) cover price filters, HAVING and fractional rowid ranges.
   - [JSON reads](docs/cli.md#reading-json) match 330/470. Use `tests/test_json.py` for depth and edit cases.
     [Bound requests](docs/dialect.md#a-batch-of-track-ids) with bare keys and trailing commas pass through json().

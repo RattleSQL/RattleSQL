@@ -141,22 +141,20 @@ def summaries(monitor, path, baseline):
 
 
 def index_groups(monitor, path):
-    from indexes import DEEP_PAGES, group_fixture
+    from indexes import GROUP_PAGES, group_fixture
 
-    tree = group_fixture(path)
+    trees = group_fixture(path)
     with closing(sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
-        root, = db.execute("SELECT rootpage FROM sqlite_schema WHERE name='by_category'").fetchone()
-        pages, = db.execute("SELECT count(*) FROM dbstat WHERE name='by_category'").fetchone()
         counts = "SELECT category,count(*) AS n,count(category) FROM events GROUP BY category ORDER BY category"
         print(f"SQLite {sqlite3.sqlite_version} • {ROWS:,} rows • 4,096-byte pages")
         print("Groups            Decoded  Index pages     KiB p50    Peaks (KiB)")
-        for label, sql, params in [("All counts", counts, []), *DEEP_PAGES]:
+        for label, key, sql, params in [("All counts", "category", counts, []), *GROUP_PAGES]:
             rows = list(db.execute(sql, params))
             if len(rows) != (5 if params else 1025):
                 raise ValueError(f"unexpected group count for {label}")
             answer = "".join(json.dumps(row, separators=(",", ":")) + "\n" for row in rows)
             measure(monitor, path, label, sql, ROWS, answer=answer, params=params,
-                    trees=[tree if params else (root, pages, ROWS)])
+                    trees=[trees[key]])
 
 
 def grouped_counts(monitor, path, baseline):

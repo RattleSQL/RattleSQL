@@ -394,11 +394,22 @@ impl Order {
         if let Some(prefix) = NullPrefix::plan(self, width, count, reverse) {
             self.retain = Retain::First(prefix);
         } else {
-            // A heap moves rows. Keep the scan's tie breaker explicit
-            // in both the heap comparisons and the final output sort.
-            if !self.keys.iter().any(|(slot, _)| *slot == width) { self.keys.push((width, ASC)); }
-            self.retain = Retain::Best(count);
+            self.best(width, count);
         }
+    }
+
+    // Completed index groups use a monotonically increasing position
+    // for ties. An absent sort means that group order already suffices.
+    pub fn bound_groups(&mut self, width: usize) {
+        if self.keys.is_empty() || self.distinct || self.window.is_some() { return; }
+        if let Some(count) = page_size(self.skip, self.take) { self.best(width, count); }
+    }
+
+    fn best(&mut self, width: usize, count: usize) {
+        // A heap moves rows. Keep the tie breaker explicit in both
+        // heap comparisons and the final output sort.
+        if !self.keys.iter().any(|(slot, _)| *slot == width) { self.keys.push((width, ASC)); }
+        self.retain = Retain::Best(count);
     }
 }
 

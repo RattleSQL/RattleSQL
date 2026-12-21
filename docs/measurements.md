@@ -662,14 +662,29 @@ category gives the [same events](indexes.md#counting-tracks-per-album)
 
 | Query | Groups returned | Index pages | Median peak RSS, KiB |
 | --- | ---: | ---: | ---: |
-| All categories | 1,025 | 2,644 | 1,992 |
-| Last tickets in ascending order | 5 | 2,930 | 1,768 |
-| Last tickets in descending order with HAVING | 5 | 2,930 | 1,992 |
+| All categories | 1,025 | 2,644 | 2,140 |
+| Last tickets in ascending order | 5 | 2,930 | 1,940 |
+| Last tickets in descending order with HAVING | 5 | 2,930 | 1,924 |
+| Largest batches after skipping two | 5 | 2,855 | 1,948 |
 
 Each query reads all one million entries. When the index supplies the result
 order, the reader skips complete groups after HAVING and retains only the
 page. It keeps checking the index after the fifth result. A cancelled scan
 or a bad key order returns no partial page.
+
+What if the largest groups come last? The first 99,990 batches have 10 events
+each. Four more have 25 each. This query needs the seven best candidates.
+
+```sql
+SELECT batch, count(*) AS n FROM events
+GROUP BY batch HAVING n >= 10
+ORDER BY n DESC, batch DESC LIMIT 5 OFFSET 2;
+```
+
+Every new batch can replace an earlier one. After skipping the two winners,
+the result starts with batches 99,992 and 99,991 at 25 events apiece,
+then 99,990, 99,989 and 99,988 at 10 each. The reader keeps seven groups in
+a heap, sorts those seven, then returns the last five.
 
 ```sh
 make proof
@@ -680,7 +695,7 @@ make summaries
 The [fixture](../tools/indexes.py) uses SQLite 3.53.1 and 4 KiB pages.
 The table reports data page visits and three Linux runs per query with the
 checked CLI. Peak memory excludes the fixture generator and the drivers.
-`make summaries` checks both ticket pages through the CLI, Python and Node.
+`make summaries` checks both ticket pages and the batch ranking through the CLI, Python and Node.
 
 ### Distinct pairs
 

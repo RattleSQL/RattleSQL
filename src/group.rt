@@ -569,6 +569,8 @@ pub struct OrderedCounts<'a> {
     count: i64,
     skip: usize,
     take: usize,
+    position: i64,
+    typed: Vec<bool>,
     result: Buffer,
     room: usize,
 }
@@ -579,7 +581,7 @@ impl<'a> OrderedCounts<'a> {
         let (skip, take) = if groups.index_page() { (groups.order.skip, groups.order.take) }
                            else { (0, usize::MAX) };
         Self { groups, expressions, real, desc, key: None, last: 0, count: 0, skip, take,
-               result: Buffer::new(), room: BYTES }
+               position: 0, typed: vec![false; groups.kinds.len()], result: Buffer::new(), room: BYTES }
     }
 
     pub fn step(&mut self, mut row: Row) -> Check<()> {
@@ -627,6 +629,13 @@ impl<'a> OrderedCounts<'a> {
         }
         if !simple && (!self.groups.qualifies(&mut fields, self.expressions, &mut room)? || !self.retain()) {
             return Ok(());
+        }
+        // The heap can replace an earlier winner. Charge retained payload
+        // inside Buffer so that a displaced key releases its bytes.
+        let order = &self.groups.order;
+        if let crate::sort::Retain::Best(limit) = order.retain {
+            self.position = self.position.checked_add(1).ok_or("group position overflow")?;
+            return self.result.offer(Row { id: self.position, fields }, limit, &order.keys, &self.typed);
         }
         // A discarded group can use scratch space but consumes no output budget.
         self.room = self.room.checked_sub(BYTES - room).ok_or("group payload limit exceeded")?;
