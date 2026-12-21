@@ -1,3 +1,4 @@
+from contextlib import closing
 import json
 import random
 import sqlite3
@@ -16,6 +17,8 @@ class QueryTests(DatabaseCase):
                                 for r in db.execute(sql)]
                     actual = [json.loads(r) for r in self.cli(sql).splitlines()]
                     self.assertEqual(actual, expected)
+                    for row, ref in zip(actual, expected):
+                        self.assertEqual(list(map(type, row)), list(map(type, ref)))
         finally:
             db.close()
 
@@ -300,8 +303,9 @@ class QueryTests(DatabaseCase):
                     rows=[(1, "Z"), (2, "a"), (3, None)])
         for pred in ("k > 0", "k IS NOT NULL"):
             self.compare(f"SELECT k FROM t WHERE {pred} ORDER BY id")
-            for hint in ("", "INDEXED BY ix"):
-                self.cli(f"SELECT k FROM t {hint} WHERE {pred} ORDER BY k", error=True)
+            self.compare(f"SELECT k FROM t WHERE {pred} ORDER BY k",
+                         f"SELECT k FROM t WHERE {pred} ORDER BY k COLLATE BINARY LIMIT 1")
+            self.cli(f"SELECT k FROM t INDEXED BY ix WHERE {pred} ORDER BY k", error=True)
 
     def test_combined_conditions_and_literals(self):
         self.create("""CREATE TABLE t(id INTEGER PRIMARY KEY, k INTEGER, n TEXT);
@@ -590,8 +594,59 @@ class QueryTests(DatabaseCase):
                      "SELECT id, k AS id FROM t ORDER BY id, t.id",
                      "SELECT k AS id, * FROM t ORDER BY id, t.id",
                      "SELECT id FROM t ORDER BY k DESC LIMIT 10 OFFSET 9223372036854775807")
-        self.cli("SELECT id FROM t ORDER BY k COLLATE nocase", error=True)
+        self.compare("SELECT id FROM t ORDER BY k COLLATE nocase")
         self.cli("SELECT id FROM t ORDER BY " + ",".join(["id"]*9), error=True)
+
+    def test_order_collations(self):
+        values = [None, 1, 1.0, -1.5, 7, b"A", b"a", "", "A", "a", "b", "Z",
+                  "a ", "a  ", "a\t", "É", "é", "a\0x", "A\0y", "A\0zz"]
+        self.create("""CREATE TABLE t(id INTEGER PRIMARY KEY, k COLLATE NOCASE, r COLLATE RTRIM, v);
+                       CREATE INDEX ix ON t(v);""", 512,
+                    [(i, x, x, x) for i, x in enumerate(values * 3, 1)])
+        for expr in ("k", "r", "v", "k COLLATE [binary]", "r COLLATE NoCase", 'v COLLATE "rtrim"'):
+            for direction in ("ASC NULLS LAST", "DESC NULLS FIRST"):
+                for limit in ("", " LIMIT 11 OFFSET 8"):
+                    self.compare(f"SELECT id,k FROM t ORDER BY {expr} {direction},id DESC{limit}")
+        self.compare(
+            "SELECT k AS v,id FROM t ORDER BY v,id",
+            "SELECT k AS v,id FROM t ORDER BY t.v COLLATE NOCASE,id",
+            "SELECT r AS x,id FROM t ORDER BY 1 COLLATE NOCASE,2",
+            "SELECT id FROM t ORDER BY k,k COLLATE BINARY,id DESC LIMIT 14 OFFSET 10",
+            "SELECT id FROM t ORDER BY k COLLATE RTRIM DESC NULLS LAST LIMIT 12 OFFSET 9",
+            "SELECT id FROM (SELECT id,k FROM t ORDER BY id LIMIT 41) q ORDER BY q.k,id",
+            "WITH q(i,s) AS (SELECT id,r FROM t) SELECT s AS x,i FROM q ORDER BY x,i",
+            "SELECT s AS x,id FROM (SELECT id,k AS s FROM t) ORDER BY x COLLATE BINARY DESC,2",
+            "SELECT s,id FROM (SELECT id,k AS s FROM t) ORDER BY 1 COLLATE RTRIM,id",
+            "SELECT id,k,rank() OVER (ORDER BY v) FROM t ORDER BY k,id",
+            "SELECT DISTINCT v FROM t NOT INDEXED ORDER BY v COLLATE NOCASE,v",
+            "SELECT v,count(*) FROM t NOT INDEXED GROUP BY v ORDER BY v COLLATE NOCASE,v",
+            "SELECT v,count(*) FROM t NOT INDEXED GROUP BY v ORDER BY v COLLATE NOCASE",
+            "SELECT x.id FROM t x JOIN t y ON x.id=y.id ORDER BY y.r,x.id LIMIT 10",
+        )
+        for pred in ("v IS NOT NULL", "v>0", "v IN ('Z','a','A','a ')"):
+            self.compare(f"SELECT v,id FROM t WHERE {pred} ORDER BY v COLLATE NOCASE,id LIMIT 21",
+                         f"SELECT v FROM t WHERE {pred} ORDER BY v COLLATE RTRIM,v")
+            self.cli(f"SELECT v FROM t INDEXED BY ix WHERE {pred} ORDER BY v COLLATE NOCASE", error=True)
+
+    def test_primary_key_order_collations(self):
+        for declared in ("BINARY", "NOCASE", "RTRIM"):
+            self.create(f"""CREATE TABLE t(id INTEGER, k TEXT COLLATE {declared} PRIMARY KEY DESC)
+                            WITHOUT ROWID""", rows=[(1, "Z"), (2, "a"), (3, "b "), (4, "b!")])
+            self.compare("SELECT k FROM t ORDER BY k LIMIT 2",
+                         "SELECT id FROM t ORDER BY k COLLATE NOCASE DESC LIMIT 1 OFFSET 1",
+                         "SELECT id,k FROM t ORDER BY 2 COLLATE BINARY",
+                         "SELECT id FROM t ORDER BY k COLLATE RTRIM LIMIT 3")
+
+    def test_reject_unknown_order_collations(self):
+        with closing(sqlite3.connect(self.file)) as db:
+            db.create_collation("private", lambda a, b: (a > b) - (a < b))
+            db.executescript("CREATE TABLE t(id INTEGER PRIMARY KEY, k TEXT COLLATE private);"
+                             "INSERT INTO t VALUES (1,'a'),(2,'Z');")
+        self.compare("SELECT id FROM t ORDER BY k COLLATE NOCASE", "SELECT id FROM t ORDER BY k COLLATE BINARY")
+        for term in ("k", "k COLLATE custom", "k COLLATE NOCASE COLLATE BINARY", "k DESC COLLATE BINARY"):
+            for source in ("t", "(SELECT id,k FROM t)"):
+                self.cli(f"SELECT id FROM {source} ORDER BY {term} LIMIT 0", error=True)
+        self.cli("SELECT DISTINCT k FROM t ORDER BY k COLLATE BINARY", error=True)
 
     def test_sort_without_rowid(self):
         self.create("CREATE TABLE t(label TEXT, k INTEGER, id INTEGER PRIMARY KEY DESC) WITHOUT ROWID",

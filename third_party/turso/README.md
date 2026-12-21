@@ -9,13 +9,15 @@ inputs. The [runner](../../tools/turso_compare.py) verifies both downloads and k
 outside RattleSQL packages.
 
 * [nocase_cmp and rtrim_cmp](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/translate/collate.rs#L293-L310)
-  run unchanged in [sort.rt](../../src/sort.rt) on TEXT window keys. NOCASE stops at a shared
+  run unchanged in [sort.rt](../../src/sort.rt) on TEXT sort and window keys. NOCASE stops at a shared
   zero byte and breaks the tie by byte length. RTRIM strips only ASCII spaces.
   See lag-lead-nocase-collation-order at line 646 of lag_lead.sqltest and test_window_collation.
 * [expr_collation_if_any](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/translate/collate.rs#L1553-L1590)
   looks up the declared collation of a column unless a COLLATE expression overrides it.
   [RattleSQL](../../src/sql.rt) carries the three built-in modes on projected columns and resolves
   window keys without Turso’s expression tree. See first_last_value.sqltest line 269.
+  Ordinary ordering follows [the same rules](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/translate/order_by.rs#L199-L212)
+  after resolving aliases and output positions. See test_order_collations in tests/test_sql.py.
 * [exec_math_binary](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/vdbe/value.rs#L1198-L1238)
   converts both arguments to binary64 before calling libm fmod. [RattleSQL](../../src/scalar.rt)
   uses Rattle's floating-point remainder after the same numeric conversion. It handles a zero

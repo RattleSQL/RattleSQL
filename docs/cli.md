@@ -127,9 +127,15 @@ ASC or DESC on each. For example, `ORDER BY 2 DESC, 1` sorts on the second
 output and breaks ties on the first. A rowid scan,
 a leading primary key or a [secondary index](indexes.md) can stream in order.
 For other orders, [the sorter](../src/sort.rt) compares matching rows before
-applying OFFSET and LIMIT. It accepts BINARY collation. In ascending order,
+applying OFFSET and LIMIT. In ascending order,
 NULLs come first, then numbers, TEXT and BLOBs. DESC reverses that order.
 Use a unique final key to break ties.
+
+On main, ORDER BY inherits BINARY, NOCASE or RTRIM from a source column, including
+through an alias or output position. Calculated results default to BINARY.
+Override individual keys before ASC or DESC. For example, [compare](dialect.md#sorting-names)
+`ORDER BY Name COLLATE NOCASE, ArtistId` with `ORDER BY Name, ArtistId`.
+This changes the order of the result. GROUP BY and DISTINCT still require BINARY.
 
 Set NULL placement independently for each term, including inside ordered
 aggregates. For example, list [credited tracks](dialect.md#sorting-missing-credits)
@@ -305,7 +311,7 @@ pagination. Order those rows by a selected column, alias or position.
 
 On a rowid table or a [query result](#reading-a-query-result), up to 16 functions
 can share a window or use different ones. Each partition or order list accepts up
-to eight BINARY columns. Use a unique key to make row order within ties predictable.
+to eight [keys](#window-collations). Use a unique key to make row order within ties predictable.
 Ranking table rows requires ORDER BY. A scalar aggregate has at most one
 row to rank. On a subquery result, omitting ORDER BY uses delivery order.
 The [sort limits](#inspect-and-query) cover the input and results together, including
@@ -373,7 +379,7 @@ letters only. RTRIM ignores trailing spaces, keeping tabs and other whitespace.
 All three leave BLOBs unchanged. A window key inherits the column’s collation,
 including through a direct projection in a subquery or CTE. An explicit COLLATE
 [overrides](dialect.md#title-spellings) the declaration. An unknown declaration
-needs a supported override. The outer ORDER BY still requires BINARY.
+needs a supported override. The outer ORDER BY chooses its own collation.
 
 <a id="previous-and-next-tracks-on-main"></a>
 
@@ -865,7 +871,7 @@ SELECT AlbumId, tracks FROM leaders ORDER BY AlbumId;
 
 Outer sorting and DISTINCT use a separate bounded buffer.
 Order by a result name, position or inner column. Qualify the inner column
-when its name is also an output alias. Only BINARY comparisons are supported.
+when its name is also an output alias. DISTINCT still requires BINARY.
 An ordering column omitted from the result still counts against the buffer,
 and DISTINCT compares only the visible fields. Omit ORDER BY on an outer count.
 

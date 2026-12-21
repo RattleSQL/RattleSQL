@@ -89,14 +89,17 @@ impl Outer {
             let mut terms = 0;
             while sql::order_term(t, &mut terms)? {
                 let i = self.order_key(t, source, names)?;
-                self.keys.push((i, sql::direction(t)?));
+                let mut dir = sql::sort_direction(t, false)?;
+                if !self.computed(i) {
+                    dir.inherit(domains.get(self.slots[i]).ok_or("missing subquery collation")?.collation)?;
+                }
+                self.keys.push((i, dir));
                 if !t.eat(",") { break; }
             }
         }
-        for i in 0..self.slots.len() {
-            if !self.unique.contains(&i) && !self.keys.iter().any(|(key, _)| *key == i) { continue; }
+        for &i in &self.unique {
             if !self.computed(i) && !domains.get(self.slots[i]).ok_or("missing subquery collation")?.binary() {
-                return Err("outer ordering and DISTINCT require BINARY collation");
+                return Err("outer DISTINCT requires BINARY collation");
             }
         }
         Ok(())

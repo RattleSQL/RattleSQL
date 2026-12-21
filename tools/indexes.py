@@ -99,6 +99,40 @@ def residuals(path, roots):
             print(f"Filtered {fields}: scan {scan}, index {(ip, ir)}, table {(tp, tr)}, result {rows}")
 
 
+def typed(row):
+    return [(dict, {"hex": x.hex()}) if isinstance(x, bytes) else (type(x), x) for x in row]
+
+
+def check_orders(folder):
+    """An open range or a list can reach TEXT, even on a mixed-type index."""
+    values = [None, -2, -1.5, 0, 1, 1.0, "", "A", "a", "Z", "b", "b ", "b!", "b\t",
+              "A\0x", "a\0y", "a\0zz", "É", "é", b"a", b"A"]
+    cases = 0
+    for declared in ("BINARY", "NOCASE", "RTRIM"):
+        path = folder / f"orders-{declared}.db"
+        with closing(sqlite3.connect(path)) as db:
+            db.executescript(f"PRAGMA page_size=512; CREATE TABLE t(id INTEGER PRIMARY KEY,k COLLATE {declared});"
+                             "CREATE INDEX ix ON t(k COLLATE BINARY);")
+            db.executemany("INSERT INTO t VALUES(?,?)", enumerate(values * 9, -90))
+            db.commit()
+        with closing(sqlite3.connect(path.as_uri() + "?immutable=1&mode=ro", uri=True)) as db:
+            predicates = ["", "WHERE k IS NOT NULL", "WHERE k>=0"]
+            if declared == "BINARY":
+                predicates.append("WHERE k IN ('A','a','Z','b ','b!',NULL)")
+            for where in predicates:
+                for key in ("k", "2 COLLATE BINARY", "k COLLATE NOCASE", "k COLLATE RTRIM"):
+                    for direction in ("ASC", "DESC", "ASC NULLS LAST", "DESC NULLS FIRST"):
+                        tie = direction.split()[0]
+                        for tail in ("", " LIMIT 1", " LIMIT 17 OFFSET 30", " LIMIT 5 OFFSET 120"):
+                            sql = f"SELECT id,k FROM t {where} ORDER BY {key} {direction},id {tie}{tail}"
+                            expected = [typed(row) for row in db.execute(sql)]
+                            result = subprocess.check_output([BINARY, path, sql], text=True, timeout=10)
+                            if [typed(json.loads(r)) for r in result.splitlines()] != expected:
+                                raise ValueError(f"{declared} column, BINARY index mismatch for {sql}")
+                            cases += 1
+    print(f"Matched {cases} orders over mixed storage classes with a BINARY index.")
+
+
 def check_lists(folder):
     """Compare ordered rows and storage classes across key types and B-tree heights."""
     rng = random.Random(5101)
@@ -113,9 +147,6 @@ def check_lists(folder):
         if isinstance(value, str):
             return "'" + value.replace("'", "''") + "'"
         return str(value)
-
-    def typed(row):
-        return [(dict, {"hex": x.hex()}) if isinstance(x, bytes) else (type(x), x) for x in row]
 
     for size in (512, 4096, 65536):
         path = folder / f"lists-{size}.db"
@@ -188,3 +219,4 @@ if __name__ == "__main__":
         for name, (pages, decoded) in (("OFFSET", skip), ("Keyset", keyset)):
             print(f"{name:10} {pages:>6,} table pages {decoded:>9,} records decoded")
         check_lists(Path(temp))
+        check_orders(Path(temp))

@@ -933,7 +933,7 @@ pub struct Domain {
     real: bool,
     decimal: bool,
     text: bool,
-    collation: Option<Collation>,
+    pub collation: Option<Collation>,
     numeric: bool,
     bytes: bool,
 }
@@ -1287,7 +1287,7 @@ fn conjunct_index(bounds: &mut Bounds, schema: &[Row], name: &str, table: &Table
 
 // SQLite and Turso default to NULL first for ascending keys and last
 // for descending keys. Explicit placement is independent of direction.
-pub fn direction(t: &mut Tokens<'_>) -> Check<Direction> {
+fn direction(t: &mut Tokens<'_>) -> Check<Direction> {
     let desc = t.eat("desc");
     if !desc { t.eat("asc"); }
     let nulls_last = if t.eat("nulls") {
@@ -1501,17 +1501,22 @@ fn window_frame(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) -> Pr
 
 // COLLATE belongs to the individual term. Use the same key for
 // sorting, detecting a partition boundary and extending a peer group.
-fn window_key(t: &mut Tokens<'_>, partition: bool) -> Check<(WindowTerm, Direction)> {
-    let term = window_term(t)?;
+// Resolve explicit COLLATE before ASC or DESC. A window declaration
+// can precede FROM, so bind the column default once the input is known.
+pub fn sort_direction(t: &mut Tokens<'_>, partition: bool) -> Check<Direction> {
     let collation = if t.eat("collate") {
-        Some(Collation::named(&t.name()?).ok_or("unknown window collation")?)
+        Some(Collation::named(&t.name()?).ok_or("unknown ordering collation")?)
     } else { None };
     let mut dir = if partition { ASC } else { direction(t)? };
     if let Some(mode) = collation {
         dir.explicit = true;
         dir.collation = mode;
     }
-    Ok((term, dir))
+    Ok(dir)
+}
+
+fn window_key(t: &mut Tokens<'_>, partition: bool) -> Check<(WindowTerm, Direction)> {
+    Ok((window_term(t)?, sort_direction(t, partition)?))
 }
 
 fn window_keys(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) -> Prepared<WindowKeys> {
@@ -1682,9 +1687,7 @@ impl WindowInputs<'_> {
         // Resolve the declaration on the logical column. Value operands
         // need no comparator. Computed outputs retain BINARY by default.
         if let Some(dir) = order {
-            if !dir.explicit && slot < cols.len() {
-                dir.collation = cols[slot].collation.ok_or("unknown window collation")?;
-            }
+            if slot < cols.len() { dir.inherit(cols[slot].collation)?; }
         }
         Ok(if slot < cols.len() { cols[slot].stored } else { slot })
     }
@@ -2871,11 +2874,7 @@ fn buffered_order(bounds: &mut Bounds, table: &Table, mut keys: Vec<(usize, Dire
                   streams: bool, distinct: bool, window: Option<Window>) -> Check<Option<Order>> {
     if (window.is_none() && !distinct && (keys.is_empty() || streams)) || bounds.count_only { return Ok(None); }
     for (key, _) in &mut keys {
-        if *key < table.cols.len() {
-            let col = &table.cols[*key];
-            if !col.binary() { return Err("sorting requires BINARY collation"); }
-            *key = col.stored;
-        }
+        if *key < table.cols.len() { *key = table.cols[*key].stored; }
     }
     let order = Order { retain: crate::sort::Retain::All, computed: Vec::new(), keys, window, distinct, skip: bounds.offset, take: bounds.limit };
     bounds.desc = false;
@@ -3859,7 +3858,14 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
             } else {
                 key_slot(&mut t, &table, visible, KeyUse::Order(&mut slots, &mut calculations, &mut computed))?
             };
-            keys.push((key, direction(&mut t)?));
+            let mut dir = sort_direction(&mut t, false)?;
+            // Group orders address result slots. Only a direct column
+            // carries a declaration. Calculated values default to BINARY.
+            let source = if !grouped { key }
+                else if matches!(kinds[key], Kind::Key) && !transforms.iter().any(|(i, _)| *i == key) { slots[key] }
+                else { cols.len() };
+            if source < cols.len() { dir.inherit(cols[source].collation)?; }
+            keys.push((key, dir));
             if !t.eat(",") { break; }
         }
     }
@@ -4041,7 +4047,11 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
         }
         // SQLite 3.53.1 copies the direction into the grouping sort
         // when both lists have one term. This affects aggregate ties.
-        if window.is_none() && by.len() == 1 && keys.len() == 1 { by[0].1 = keys[0].1; }
+        // A result collation must never merge distinct GROUP BY keys.
+        if window.is_none() && by.len() == 1 && keys.len() == 1 {
+            by[0].1.desc = keys[0].1.desc;
+            by[0].1.nulls_last = keys[0].1.nulls_last;
+        }
         let order = Order { retain: crate::sort::Retain::All, computed: Vec::new(), keys, window, distinct, skip: bounds.offset, take: bounds.limit };
         bounds.offset = 0;
         bounds.desc = false;
@@ -4095,7 +4105,8 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
     }
     if let Some((leading, reverse)) = table.leading {
         if forced { return Err(PrepareError::Sql("secondary seeks on WITHOUT ROWID tables are unsupported")); }
-        let streams = keys.len() == 1 && order == Some(leading);
+        let streams = keys.len() == 1 && order == Some(leading)
+            && Some(keys[0].1.collation) == cols[leading].collation;
         if streams { bounds.desc = bounds.desc != reverse; }
         let sort = buffered_order(&mut bounds, &table, keys, streams, distinct, None)?;
         bounds.access = Access::Index;
@@ -4127,13 +4138,15 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
     // A covering index contains the filtered field followed by the true
     // rowid. Re-map projections only when every output slot is available.
     if let Some(key) = bounds.filter {
-        // Open numeric bounds can include stored TEXT. A BINARY index cannot
-        // promise the order of a column declared with another collation.
-        let text_order = order == Some(key) && matches!(bounds.test, Test::Above(_, _) | Test::Present);
+        // Open numeric bounds can include stored TEXT. IN probes
+        // also arrive in BINARY order even when ORDER BY overrides it.
+        let text_order = order == Some(key) && (matches!(bounds.test, Test::Above(_, _) | Test::Present)
+            || matches!(&bounds.test, Test::List(items, _) if items.iter().any(|v| matches!(v, Value::Text(_)))));
+        let ordered = !text_order || (cols[key].binary() && keys[0].1.collation == Collation::Binary);
         // Across several equality probes only index order is preserved.
         // Keep unordered pages in their original table order unless forced.
         let list = bounds.test.points().is_some() && (order == Some(key) || bounds.count_only || forced);
-        let eligible = index_order && (!text_order || cols[key].binary())
+        let eligible = index_order && ordered
                        && (list || bounds.test.seekable()) && !matches!(hint, Some(Indexed::NotIndexed))
                        && (order.is_none() || order == Some(key)
                                         || (equality && order == Some(cols.len())));

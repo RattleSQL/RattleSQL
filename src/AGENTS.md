@@ -19,6 +19,9 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   Check both rules with duplicate labels and hidden rowids in `tests/test_predicates.py`.
   Parse NULL placement separately from ASC or DESC. Count bare NULL toward the term limit and skip
   it before name resolution. For streamed sorts, show why the key excludes NULL or selects only NULLs.
+  Resolve ORDER BY collation on the logical column before remapping to storage. Stream a leading
+  primary key only with matching collation. For secondary probes include mixed TEXT in open bounds
+  and IN lists. Never copy a result collation to GROUP BY. Run test_order_collations and make indexes.
   Keep the original COUNT expression spelling. Use [column tests](../bindings/test_columns.py)
   and `make bindings-corpus` to compare names even when a statement emits no rows.
 - Resolve window inputs against source names, never output aliases. Include hidden keys in `select_fields` and charge the

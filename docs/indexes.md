@@ -220,8 +220,9 @@ and header. The reader delivered no aggregate row.
   Equality, one-sided bounds and BETWEEN accept signed integers or finite REAL
   literals on INTEGER, REAL, NUMERIC, DECIMAL or untyped columns. `!=` and `<>` require a scan. NULLs sort before
   numbers and never satisfy a numeric comparison. TEXT and BLOB sort after
-  numbers, so they can match `>` and `>=`. The planner requires BINARY
-  collation for key ordering when text can match. `IS NULL` and `IS NOT NULL`
+  numbers, so they can match `>` and `>=`. Streaming key order when TEXT can match
+  requires BINARY on both the column and the order term. `make indexes`
+  compares 640 sorts, including [overrides](dialect.md#sorting-names) and IN probes. `IS NULL` and `IS NOT NULL`
   also support seeks on other declared types.
 * The [drivers](../bindings/README.md#parameters) also accept text or BLOB
   equality on a TEXT, BLOB or untyped column. Both the column and the
@@ -268,9 +269,9 @@ There is no hidden rowid, even when a declared field happens to be named rowid.
 
 Full scans, projections, counts, limits and the same numeric filters work
 on the primary tree. Filters scan it, without a secondary seek. Ordering
-by the leading primary key chooses forward or reverse traversal according
-to its declared direction. Add a unique leading key when a deterministic
-tie order is important. Ordering by a different field uses the
+by the leading primary key with its declared collation chooses forward or reverse
+traversal according to its declared direction. Add a unique leading key when a deterministic
+tie order is important. Ordering by a different field or collation uses the
 [bounded sorter](cli.md). Overriding collation in a primary-key term and
 forcing a secondary index on these tables are unsupported. The [tests](../tests/test_index.py) exercise both STRICT
 option orders, descending keys, split records, hidden-name rejection and

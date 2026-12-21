@@ -324,6 +324,23 @@ The [moving minimum and maximum](cli.md#moving-windows) take four page
 visits for ten frames of up to three songs each on album 1. The clients also compare upcoming
 composer credits, the size of neighboring albums and each customer’s invoice range.
 
+### Sorting names
+
+```sql
+SELECT ArtistId, Name FROM Artist
+ORDER BY Name COLLATE NOCASE, ArtistId LIMIT 5 OFFSET 115;
+```
+
+The first name on this page is Jack Johnson. Change NOCASE to BINARY and it’s JET.
+Both queries read the same 275 artists on three data pages. The checked CLI,
+Python and Node also find [all four recordings](#title-spellings) on a single
+page with `ORDER BY Name COLLATE NOCASE, TrackId LIMIT 4 OFFSET 717` on Track.
+
+Run `make catalogue` for seven [Chinook queries](../tools/catalogue.py) on SQLite 3.53.1,
+including a join, a CTE, grouped titles and composer credits. `make indexes` checks
+640 more orders against SQLite on mixed values with a BINARY index. They include
+embedded zero bytes, spaces, NULL placement and pages that end in a tie.
+
 ### Title spellings
 
 [Try](https://rattlesql.dev/coverage.html#spelling) “Dazed and Confused”. All four recordings

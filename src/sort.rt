@@ -27,6 +27,13 @@ pub struct Direction {
     pub nulls_last: bool,
 }
 
+impl Direction {
+    pub fn inherit(&mut self, declared: Option<Collation>) -> Check<()> {
+        if !self.explicit { self.collation = declared.ok_or("unknown ordering collation")?; }
+        Ok(())
+    }
+}
+
 pub const ASC: Direction = Direction { desc: false, nulls_last: false, collation: Collation::Binary, explicit: false };
 
 #[derive(PartialEq)]
