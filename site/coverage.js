@@ -37,7 +37,7 @@ function showRows(item, name, {columns, rows}) {
 
 function openRequest() {
   const item = document.getElementById(location.hash.slice(1));
-  if (item?.matches('#extra, #navigation, #frames, #credits, #neighbors, #albums, #filter, #picks, #elements, #records, #playlist-cuts, #discs, #totals, #ties, #limit, #tracks-never-sold, #self-titled, #catalogue details, #issues details, #airports details')) {
+  if (item?.matches('#extra, #navigation, #frames, #credits, #missing-credits, #neighbors, #albums, #filter, #picks, #elements, #records, #playlist-cuts, #discs, #totals, #ties, #limit, #tracks-never-sold, #self-titled, #catalogue details, #issues details, #airports details')) {
     item.open = true;
     item.scrollIntoView();
   }
@@ -162,6 +162,38 @@ function showCredits({tables, cases, sql}) {
     ][i];
   };
   controls.addEventListener('change', display);
+  display();
+}
+
+function showPageVisits(grid, label, work, total) {
+  grid.replaceChildren();
+  for (let i = 0; i < total; i++) {
+    append(grid, 'i').classList.toggle('read', i < work.pages);
+  }
+  label.textContent = work.pages + ' page visits · ' +
+    work.decoded.toLocaleString('en-US') + ' records decoded';
+}
+
+function showMissingCredits(orders) {
+  const total = Math.max(...orders.map(item => item.work.pages));
+  const notes = [
+    'Track 63 is the first gap. Tracks 64 and 65 make three. Every later ID would come after them.',
+    'Start at the other end. The third gap turns up just eight tracks into the scan.',
+    'The next title could come before all three. The reader has to check every track.',
+    'Only 63 and 64 lack credits in this range. Track 1 takes the last spot because it has the lowest ID.'
+  ];
+  function display() {
+    const i = document.querySelector('#missing-credits input:checked').value;
+    const run = orders[i];
+    showPageVisits(document.getElementById('gap-pages'), document.getElementById('gap-work'), run.work, total);
+    document.getElementById('gap-note').textContent = notes[i];
+    showClause(document.getElementById('gap-sql'), run.sql, run.params, run.sql.includes('WHERE') ? 'WHERE' : 'ORDER BY');
+    const list = document.getElementById('gap-rows');
+    list.replaceChildren();
+    showRows(list, 'Composer credits', run);
+    list.querySelectorAll('tbody tr').forEach((row, i) => row.classList.toggle('missing', run.rows[i][2] === 1));
+  }
+  document.querySelector('#missing-credits fieldset').addEventListener('change', display);
   display();
 }
 
@@ -319,13 +351,8 @@ function showRecords(runs) {
   function display() {
     const name = document.querySelector('#records input:checked').value;
     const {sql, params, rows, work} = runs[name];
-    const grid = document.getElementById('record-pages');
-    grid.replaceChildren();
-    for (let i = 0; i < runs.scan.work.pages; i++) {
-      append(grid, 'i').classList.toggle('read', i < work.pages);
-    }
-    document.getElementById('record-work').textContent =
-      work.pages + ' page visits · ' + work.decoded.toLocaleString('en-US') + ' records decoded';
+    showPageVisits(document.getElementById('record-pages'), document.getElementById('record-work'),
+      work, runs.scan.work.pages);
     document.getElementById('record-note').textContent = notes[name];
     const value = rows[0][0];
     const result = JSON.parse(value);
@@ -555,6 +582,7 @@ async function report() {
   showArtists(artists);
   showLimits(limits);
   showCredits(credits);
+  showMissingCredits(credits.orders);
   showFilter(filters);
   showPicks(filters.picks);
   showElements(elements);

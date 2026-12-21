@@ -237,12 +237,51 @@ pub struct WindowPass {
 }
 
 pub struct Order {
+    pub prefix: Option<NullPrefix>,
     pub computed: Vec<(usize, crate::function::Key)>,
     pub window: Option<Window>,
     pub keys: Vec<(usize, Direction)>,
     pub distinct: bool,
     pub skip: usize,
     pub take: usize,
+}
+
+// ORDER BY a NULL test, then the unique rowid. In rowid order each
+// flag's rows arrive in final order. A later row cannot displace the
+// first OFFSET + LIMIT rows of its flag. Keep both prefixes in case
+// the preferred flag runs out. Stop as soon as that prefix is full.
+#[derive(Clone, Copy)]
+pub struct NullPrefix {
+    first: i64,
+    needed: usize,
+    fallback: usize,
+}
+
+impl NullPrefix {
+    // Call only for a rowid scan or a single fixed secondary key.
+    pub fn plan(order: &Order, width: usize, reverse: &mut bool) -> Option<NullPrefix> {
+        if order.distinct || order.window.is_some() || order.take == 0 { return None; }
+        let [(_, crate::function::Key::NullTest(_))] = order.computed.as_slice() else { return None; };
+        let [(flag, priority), (key, tie)] = order.keys.as_slice() else { return None; };
+        if *flag != width + 1 || *key != width { return None; }
+        // Leave larger requests to the regular sort. Check the bounds
+        // before adding even when LIMIT is the unbounded sentinel.
+        if order.skip > ROWS / 2 || order.take > ROWS / 2 - order.skip { return None; }
+        let needed = order.skip + order.take;
+        *reverse = tie.desc;
+        Some(NullPrefix { first: priority.desc as i64, needed, fallback: needed })
+    }
+
+    pub fn collect(&mut self, buffer: &mut Buffer, row: Row, width: usize) -> Check<crate::tree::Flow> {
+        use crate::tree::Flow;
+        let Some(Value::Integer(flag)) = row.fields.last() else { return Err("missing NULL sort key"); };
+        let remaining = if *flag == self.first { &mut self.needed } else { &mut self.fallback };
+        if *remaining > 0 {
+            buffer.push(row, width)?;
+            *remaining -= 1;
+        }
+        Ok(if self.needed == 0 { Flow::Done } else { Flow::More })
+    }
 }
 
 // Bound retained input rows, field slots and payload independently.

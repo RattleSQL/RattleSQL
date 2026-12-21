@@ -474,11 +474,26 @@ That query takes three page visits. A left join for tracks 54, 63 and 9999
 decodes two tracks in four page visits. Only track 63 exists without a credit.
 
 Sorting the same three requests by availability and then by missing credit
-returns 63, 54 and 9999 for the same four visits. Sorting the whole catalogue
-by the missing flag and track ID returns tracks 63–65 first. With LIMIT 3 the
-sort reads all 3,503 records on 58 pages. Track ID order alone stops after
-three records on two pages. Restricting the sort to album 8 returns the same
-three titles as the full sort in four page visits, two to each tree.
+returns 63, 54 and 9999 for the same four visits.
+
+[Try](https://rattlesql.dev/coverage.html#missing-credits) changing the order
+of the first three tracks. Each query puts missing credits first. On the pinned
+Chinook file, `make catalogue` compares the checked CLI, Python and Node with
+SQLite 3.53.1. The CLI counts logical page visits excluding the schema.
+
+| Break ties by | Track IDs | Page visits | Records decoded |
+| --- | --- | ---: | ---: |
+| Lowest ID | 63, 64, 65 | 3 | 65 |
+| Highest ID | 3499, 3497, 3496 | 2 | 8 |
+| Title, then ID | 2918, 3254, 3045 | 58 | 3,503 |
+| Lowest ID among tracks 1–64 | 63, 64, 1 | 3 | 64 |
+
+The [first query](cli.md#checking-for-missing-values) took 58 visits and
+3,503 records with the [original sort](https://github.com/RattleSQL/RattleSQL/commit/0142771).
+Once the reader finds three gaps in ID order, no later ID can displace one.
+The last query has only two gaps. It fills the third spot with track 1.
+Filtering on album 8 before sorting returns 63–65 in four visits. The index
+and table each supply three records, down from 14 apiece.
 
 Grouping by a missing invoice line counts 1,519 unsold tracks and 1,984
 with a sale. The query uses `count(DISTINCT t.TrackId)` because a song can

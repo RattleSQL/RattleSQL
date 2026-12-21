@@ -148,9 +148,9 @@ A bare `ORDER BY NULL` ties every row and provides no ordering guarantee.
 It still counts as one of the eight terms. To sort on a column named
 `null`, quote the identifier as `"null"`.
 
-A buffered sort allows 65,536 matching rows, 1,048,576 field slots and 16 MiB of
-retained TEXT and BLOB payload. Exceeding any limit fails before the first data
-row. A small LIMIT still needs the matching input. LIMIT 0 skips the scan.
+A buffered sort can retain 65,536 rows, 1,048,576 field slots and 16 MiB of
+TEXT and BLOB payload. Exceeding any limit fails before the first data row.
+Most sorts collect all matching rows even with a small LIMIT. LIMIT 0 skips the scan.
 
 Qualify columns with a table or its alias, as in
 `SELECT t.TrackId AS id, t.Name AS title FROM Track t WHERE t.AlbumId = 1 ORDER BY id`.
@@ -593,6 +593,13 @@ break ties by track ID, sort on the flag.
 SELECT TrackId, Name, Composer IS NULL AS missing
 FROM Track ORDER BY missing DESC, TrackId LIMIT 3;
 ```
+
+For a NULL test followed by rowid, the reader scans in the requested rowid
+direction. It can stop after finding LIMIT plus OFFSET rows with the preferred
+flag. It saves up to that many rows with the other flag in case it needs them.
+This works on a single rowid table, including a lookup on one fixed index key,
+when LIMIT plus OFFSET is at most 32,768. DISTINCT, joins, more ordering terms
+or a larger request use the ordinary sort. The field and byte limits still apply.
 
 A missing composer can mean two things after a left join. Bind
 `[54,63,9999]` on Chinook to see the difference.

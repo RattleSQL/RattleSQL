@@ -337,6 +337,40 @@ class Functions(DatabaseCase):
                      "SELECT id FROM t ORDER BY json_extract(s,'$.k') DESC,id",
                      "SELECT DISTINCT json_extract(s,'$.k') AS k FROM t ORDER BY 1")
 
+    def test_null_sort_prefix(self):
+        # Turso orderby.sqltest lines 219–239 mix predicates, directions
+        # and pagination. Cross the boundary between both flag values.
+        self.create("""CREATE TABLE t(id INTEGER PRIMARY KEY, k INTEGER, s TEXT, r REAL);
+                       CREATE INDEX bucket ON t(k);""", 512, [
+            (i, i % 3, None if i in (-9, 2, 8, 20, 31) else str(i), i / 2)
+            for i in range(-16, 42)])
+        for test, first, tie, source in itertools.product(
+                ("IS NULL", "NOTNULL"), ("ASC", "DESC"), ("ASC", "DESC"),
+                ("t", "t WHERE id BETWEEN -10 AND 12",
+                 "t INDEXED BY bucket WHERE k=2", "t WHERE k=2 AND r>0",
+                 "t WHERE rowid IN (2,7,7,42,8,-7,-10)")):
+            query = (f"SELECT id,s,r,s {test} AS priority FROM {source} "
+                     f"ORDER BY priority {first} NULLS LAST,rowid {tie}")
+            self.compare(*(f"{query} LIMIT {n} OFFSET {i}" for n, i in [
+                (0, 0), (1, 0), (3, 1), (3, 4), (5, 5), (2, 14), (5, 58)]))
+        self.compare("SELECT id FROM t ORDER BY s IS NULL DESC,id DESC LIMIT 2,3",
+                     "SELECT id FROM t WHERE s IS NOT NULL ORDER BY s IS NULL DESC,id LIMIT 3",
+                     "SELECT id FROM t WHERE s IS NULL ORDER BY s IS NOT NULL DESC,id DESC LIMIT 4",
+                     "SELECT id FROM t ORDER BY s ISNULL DESC,s,id LIMIT 3",
+                     "SELECT id FROM t ORDER BY s IS NULL DESC,r DESC LIMIT 2",
+                     "SELECT id FROM t ORDER BY s ISNULL DESC,id LIMIT 9223372036854775807 "
+                     "OFFSET 9223372036854775807",
+                     "SELECT id FROM (SELECT id FROM t ORDER BY s ISNULL DESC,id DESC LIMIT 6) ORDER BY id")
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,s TEXT)", 512,
+                    [(i, None if i == 65537 else "x") for i in range(1, 65538)])
+        # The only preferred row is last. Retaining every fallback would
+        # exceed the ordinary sort limit before reaching it.
+        self.compare("SELECT id FROM t ORDER BY s IS NULL DESC,id LIMIT 3",
+                     "SELECT id FROM t ORDER BY s IS NULL DESC,id LIMIT 3 OFFSET 1",
+                     "SELECT id FROM t ORDER BY s IS NULL DESC,id DESC LIMIT 1")
+        for order in ("s IS NULL DESC,s,id", "s IS NULL DESC,id LIMIT 32769"):
+            self.assertIn("sort row or field limit", self.cli("SELECT id FROM t ORDER BY "+order, error=True))
+
     def test_sort_key_errors(self):
         for sql in ("SELECT DISTINCT s IS NULL FROM t ORDER BY s",
                     "SELECT DISTINCT s IS NULL FROM t ORDER BY s IS NOT NULL",

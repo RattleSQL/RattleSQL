@@ -411,6 +411,24 @@ def coverage(page, url):
         fits(page)
         press(page, "#ties input:checked", "ArrowRight")
     credits = json.loads((SITE / "credits.json").read_text())
+    visit(page, url + "coverage.html#missing-credits", "#missing-credits[open] #gap-sql mark")
+    for run in credits["orders"]:
+        sql = run["sql"].replace("?", str(run["params"][0]))
+        assert page.locator("#gap-sql").text_content() == sql
+        assert page.inner_text("#gap-sql mark") == sql.splitlines()[3]
+        assert page.locator("#gap-rows th").all_text_contents() == run["columns"]
+        cells = page.locator("#gap-rows tbody tr")
+        expected = [[str(v) for v in row] for row in run["rows"]]
+        assert [row.locator("td").all_text_contents() for row in cells.all()] == expected
+        assert page.locator("#gap-rows .missing").count() == sum(row[2] for row in run["rows"])
+        pages, count = run["work"]["pages"], run["work"]["decoded"]
+        assert page.inner_text("#gap-work") == f"{pages} page visits · {count:,} records decoded"
+        assert page.locator("#gap-pages .read").count() == pages
+        assert page.locator("#gap-pages i").count() == 58
+        assert page.inner_text("#gap-note")
+        assert page.locator("#missing-credits fieldset").evaluate("(el) => el.scrollWidth <= el.clientWidth")
+        assert page.locator("#gap-rows").evaluate("(el) => el.scrollWidth <= el.clientWidth")
+        press(page, "#missing-credits input:checked", "ArrowRight")
     visit(page, url + "coverage.html#credits", "#credits[open] #credit-sql mark")
     for case in credits["cases"]:
         ids = ", ".join(map(str, case["ids"]))

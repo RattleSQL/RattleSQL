@@ -270,6 +270,27 @@ WHERE t.TrackId IN (?, ?, ?)
 ORDER BY t.TrackId"""
 
 
+def credit_orders(run):
+    # ORDER BY the flag first in all four plans. A different tie breaker
+    # can change both the three tracks and when the scan can stop.
+    runs = []
+    for clause, ids, pages, decoded in [
+        ("ORDER BY missing DESC, TrackId", [63, 64, 65], 3, 65),
+        ("ORDER BY missing DESC, TrackId DESC", [3499, 3497, 3496], 2, 8),
+        ("ORDER BY missing DESC, Name, TrackId", [2918, 3254, 3045], 58, 3503),
+        ("WHERE TrackId <= 64\nORDER BY missing DESC, TrackId", [63, 64, 1], 3, 64),
+    ]:
+        sql = ("SELECT TrackId, Name,\n       Composer IS NULL AS missing\nFROM Track\n"
+               + clause + "\nLIMIT ?")
+        answer, work = run(sql, [3], [])
+        if (not answer or [row[0] for row in answer["rows"]] != ids
+                or work != {"rows": 3, "pages": pages, "decoded": decoded}):
+            raise ValueError(f"unexpected composer lookup for {clause}: {answer}, {work}")
+        print(f"missing credits · {ids} · {work}", flush=True)
+        runs.append({"sql": sql, "params": [3], **answer, "work": work})
+    return runs
+
+
 def credits(run, db):
     tables = ["Track", "Album", "Artist"]
     expected = [db.execute("SELECT rootpage FROM sqlite_schema WHERE name=?", [table]).fetchone()[0]
@@ -284,7 +305,7 @@ def credits(run, db):
         if cost["rows"] != counts[0] or answer["columns"] != ["track", "album", "artist"]:
             raise ValueError(f"unexpected credits for {ids}: {answer}")
         cases.append({"ids": ids, "work": [[pages, n] for _, pages, n in roots], "rows": answer["rows"]})
-    return {"sql": CREDIT_SQL, "tables": tables, "cases": cases}
+    return {"sql": CREDIT_SQL, "tables": tables, "cases": cases, "orders": credit_orders(run)}
 
 
 MULTI_TABLE = [
@@ -319,10 +340,8 @@ JOIN_RESULTS = [
 COMPARISONS = [
     ("stream credits", "SELECT TrackId,Name,Composer IS NULL AS missing FROM Track "
      "ORDER BY TrackId LIMIT ?", [3], (3, 2, 3)),
-    ("sort credits", "SELECT TrackId,Name,Composer IS NULL AS missing FROM Track "
-     "ORDER BY missing DESC,TrackId LIMIT ?", [3], (3, 58, 3503)),
     ("album gaps", "SELECT TrackId,Name FROM Track WHERE AlbumId=? ORDER BY Composer IS NULL DESC,TrackId "
-     "LIMIT ?", [8, 3], (3, 4, 28)),
+     "LIMIT ?", [8, 3], (3, 4, 6)),
     ("credit states", "SELECT DISTINCT Composer IS NULL AS missing,Composer IS NOT NULL AS credited "
      "FROM Track ORDER BY 1", [], (2, 58, 3503)),
     ("prioritize gaps", "SELECT w.value AS requested,t.Name,t.TrackId IS NULL AS absent,"
@@ -1298,7 +1317,7 @@ def run(app, env):
         results = credits(lambda sql, ids, roots: measure(app, env, node, db, path, image, sql, ids, roots), db)
         if results != json.loads((ROOT / "site/credits.json").read_text()):
             raise ValueError("review track credits and work per table in site/credits.json")
-        print("4 credit queries · each table and every track matched the demo", flush=True)
+        print("8 credit queries · each table and every track matched the demo", flush=True)
         titles = title_totals(lambda sql, params: measure(app, env, node, db, path, image, sql, params))
         if titles != json.loads((ROOT / "site/totals.json").read_text()):
             raise ValueError("review title sums in site/totals.json")

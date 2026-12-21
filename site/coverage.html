@@ -39,6 +39,10 @@
     #playlist-cuts td:not(:nth-child(2)) { width: 4rem; font: .83rem var(--mono); }
     #playlist-cuts tr.cut { color: var(--orange); background: #ff8c5020; }
     #playlist-cuts tr.cut td:last-child { font-weight: bold; }
+    #gap-rows table { margin: .7rem 0 0; font-variant-numeric: tabular-nums; }
+    #gap-rows :is(td, th):last-child { text-align: right; }
+    #gap-rows .missing td:last-child { color: var(--orange); }
+    #gap-rows :is(th, td):not(:nth-child(2)) { white-space: nowrap; }
     #discs td:first-child { font: .8rem var(--mono); white-space: nowrap; }
     #discs td:nth-child(2) { font-variant-numeric: tabular-nums; }
     #disc-work { color: var(--cream); }
@@ -65,19 +69,19 @@
     #neighbors dt { font: .85rem var(--mono); color: var(--orange); }
     #neighbors dd { margin: .3rem 0 .6rem; min-height: 3em; }
     #track-title { color: var(--cream); font: 600 1.25rem/1.4 Space, sans-serif; }
-    :is(#neighbors, #ties, #albums, #filter, #picks, #elements, #records, #playlist-cuts, #discs, #totals) summary { color: var(--cream); font-size: 1.2rem; }
-    :is(#neighbors, #ties, #albums, #filter, #picks, #elements, #records, #playlist-cuts, #discs, #totals) fieldset { display: inline-flex; padding: .22rem; border-radius: .7rem; min-width: 0; flex-wrap: wrap; }
-    :is(#neighbors, #ties, #albums, #filter, #picks, #elements, #records, #playlist-cuts, #discs, #totals) label { padding: .55rem clamp(.45rem, 2vw, .9rem); }
-    :is(#neighbors, #ties, #albums, #filter, #picks, #elements, #records, #playlist-cuts, #discs, #totals) input:focus-visible + label { outline: 2px solid var(--orange); outline-offset: 2px; }
-    :is(#ties, #albums, #filter, #picks, #elements, #records, #playlist-cuts, #discs, #totals) .plans { grid-template-columns: 4fr 5fr; }
+    :is(#neighbors, #ties, #albums, #filter, #picks, #elements, #records, #playlist-cuts, #discs, #missing-credits, #totals) summary { color: var(--cream); font-size: 1.2rem; }
+    :is(#neighbors, #ties, #albums, #filter, #picks, #elements, #records, #playlist-cuts, #discs, #missing-credits, #totals) fieldset { display: inline-flex; padding: .22rem; border-radius: .7rem; min-width: 0; flex-wrap: wrap; }
+    :is(#neighbors, #ties, #albums, #filter, #picks, #elements, #records, #playlist-cuts, #discs, #missing-credits, #totals) label { padding: .55rem clamp(.45rem, 2vw, .9rem); }
+    :is(#neighbors, #ties, #albums, #filter, #picks, #elements, #records, #playlist-cuts, #discs, #missing-credits, #totals) input:focus-visible + label { outline: 2px solid var(--orange); outline-offset: 2px; }
+    :is(#ties, #albums, #filter, #picks, #elements, #records, #playlist-cuts, #discs, #missing-credits, #totals) .plans { grid-template-columns: 4fr 5fr; }
     :is(#albums, #filter, #picks) .plans { align-items: start; margin: 1rem 0; }
     :is(#albums, #filter, #picks) table { margin: 0; font-variant-numeric: tabular-nums; }
     :is(#albums, #filter, #picks) :is(th, td) { text-align: right; padding: .45rem .28rem; }
     :is(#albums, #filter, #picks) th[scope=row] { color: inherit; font: inherit; }
     :is(#albums, #filter, #picks) .next { background: #363653; color: var(--cream); }
-    :is(#elements, #records, #playlist-cuts, #discs, #totals) .plans { align-items: start; margin: 1rem 0; }
-    :is(#elements, #records, #playlist-cuts, #discs, #totals) mark { color: var(--orange); font-weight: bold; }
-    :is(#elements, #records, #playlist-cuts, #discs, #totals) .plans p { margin: .6rem 0 .2rem; }
+    :is(#elements, #records, #playlist-cuts, #discs, #missing-credits, #totals) .plans { align-items: start; margin: 1rem 0; }
+    :is(#elements, #records, #playlist-cuts, #discs, #missing-credits, #totals) mark { color: var(--orange); font-weight: bold; }
+    :is(#elements, #records, #playlist-cuts, #discs, #missing-credits, #totals) .plans p { margin: .6rem 0 .2rem; }
     #totals table { margin: 0; font-variant-numeric: tabular-nums; }
     #totals :is(td, th) { padding: .4rem .28rem; }
     #title-list :is(td, th):not(:first-child) { text-align: right; white-space: nowrap; }
@@ -85,10 +89,10 @@
     #title-stats { margin: 1rem 0; }
     #title-stats td { font: 600 1.25rem Space, sans-serif; color: var(--cream); }
     #title-stats td:nth-child(2) { color: var(--orange); }
-    #element-result, #record-work { color: var(--cream); }
-    #record-pages { display: grid; grid-template-columns: repeat(29, 1fr); gap: 2px; margin: .6rem 0; }
-    #record-pages i { aspect-ratio: 1; border: 1px solid var(--line); border-radius: 2px; }
-    #record-pages .read { background: var(--orange); border-color: var(--orange); }
+    #element-result, #record-work, #gap-work { color: var(--cream); }
+    :is(#record-pages, #gap-pages) { display: grid; grid-template-columns: repeat(29, 1fr); gap: 2px; margin: .6rem 0; }
+    :is(#record-pages, #gap-pages) i { aspect-ratio: 1; border: 1px solid var(--line); border-radius: 2px; }
+    :is(#record-pages, #gap-pages) .read { background: var(--orange); border-color: var(--orange); }
     #picks table { table-layout: fixed; }
     #picks th:last-child { width: 53%; }
     #picks td:last-child { font: .82rem/1.5 var(--mono); }
@@ -106,14 +110,15 @@
     #ties td:last-child, #ties mark { color: var(--orange); font-weight: bold; }
     #ties p { max-width: 74ch; }
     @media (max-width: 540px) {
-      #ties fieldset { display: grid; grid-template-columns: repeat(2, 1fr); text-align: center; }
+      #gap-sql { padding: .65rem; font-size: min(.8rem, 3.65vw); }
+      :is(#ties, #missing-credits) fieldset { display: grid; grid-template-columns: repeat(2, 1fr); text-align: center; }
     }
     @media (max-width: 460px) {
       #discs fieldset { display: grid; grid-template-columns: repeat(6, 1fr); text-align: center; }
       #discs label { grid-column: span 2; }
       #discs label:nth-last-of-type(-n+2) { grid-column: span 3; }
     }
-    @media (max-width: 840px) { :is(#ties, #albums, #filter, #picks, #elements, #records, #playlist-cuts, #discs, #totals) .plans { grid-template-columns: 100%; gap: .3rem; } }
+    @media (max-width: 840px) { :is(#ties, #albums, #filter, #picks, #elements, #records, #playlist-cuts, #discs, #missing-credits, #totals) .plans { grid-template-columns: 100%; gap: .3rem; } }
     #limit summary { color: var(--cream); font-size: 1.2rem; }
     #limit .plans { align-items: start; margin: 1.2rem 0 .5rem; }
     #limit .controls { display: flex; flex-wrap: wrap; gap: .65rem 1.2rem; align-items: center; }
@@ -194,6 +199,29 @@
       <div id="credit-rows"></div>
       <p id="credit-note"></p>
       <p>Page visits exclude the schema. <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/dialect.md#track-credits">Measurements</a></p>
+    </details>
+    <details id="missing-credits">
+      <summary>When can LIMIT 3 stop a sort?</summary>
+      <p>977 of Chinook’s 3,503 tracks have no composer listed. Put those tracks first,
+        then choose how to break ties. Each orange square counts one data page visit.</p>
+      <fieldset>
+        <legend>Choose a track order or restrict the search</legend>
+        <input type="radio" name="gaps" value="0" id="gap-first" checked><label for="gap-first">Lowest IDs</label>
+        <input type="radio" name="gaps" value="1" id="gap-last"><label for="gap-last">Highest IDs</label>
+        <input type="radio" name="gaps" value="2" id="gap-title"><label for="gap-title">By title</label>
+        <input type="radio" name="gaps" value="3" id="gap-range"><label for="gap-range">IDs ≤ 64</label>
+      </fieldset>
+      <div class="plans">
+        <div aria-live="polite">
+          <strong id="gap-work"></strong>
+          <div id="gap-pages" aria-hidden="true"></div>
+          <p id="gap-note"></p>
+        </div>
+        <pre id="gap-sql"></pre>
+      </div>
+      <div id="gap-rows"></div>
+      <p>A 1 means the credit is missing. Page visits exclude the schema.
+        <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/dialect.md#missing-composer-credits">Measurements</a></p>
     </details>
     <details id="neighbors">
       <summary>Why does track 6 follow track 1?</summary>

@@ -95,6 +95,9 @@
   Verify the recorded result and decoded count with `make catalogue` before changing the page.
   For [track credits](../site/credits.json), check each root against sqlite_schema. Preserve the
   shared-album and absent-key cases. A repeated result need not cost another lookup.
+  For missing credits, compare both rowid directions with the title sort and the first 64 tracks.
+  Keep the latter case short of three missing credits. Check the fallback ID and every page count
+  in credits.json and webcheck.py.
   Check every limit in [the track grid](../site/limits.json) against the complete ordered prefix.
   The grid assumes IDs 1–100 in scan order. Recheck that assumption before changing the sample.
   Compare both driver sources and CLI statistics with `make catalogue` before reporting their costs.

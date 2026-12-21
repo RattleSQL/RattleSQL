@@ -15,10 +15,10 @@ disposable files until locking, atomicity, durability and recovery have independ
 The pathless [writer](writer/README.md) and [SQL recovery demo](docs/transactions.md#one-query-two-answers)
 share a parser. Only disposable tests can persist a transaction.
 
-**Next action.** Stop early for ORDER BY Composer IS NULL DESC, TrackId LIMIT 3 in src/sort.rt and src/lib.rt.
-Keep the first candidates from both groups until enough preferred rows arrive. Preserve the fallback if
-there are too few matches. Check offsets, both directions and the sort budget in test_functions.
-Compare the same three tracks with the current 58-page scan in tools/catalogue.py and both SDKs.
+**Next action.** Bound retained rows for ORDER BY with a small LIMIT on a rowid table in src/sort.rt.
+Start with ORDER BY Name, TrackId LIMIT 3 over more than 65,536 matches. Check Turso order_by.rs:445.
+Scan every candidate. Keep the best LIMIT plus OFFSET rows with a stable tie break and charge live bytes.
+Exclude DISTINCT, groups and windows. Test ties, NULL placement and cancellation. Run make verify catalogue scale.
 
 Run `make test matrix dialect` for reads. [The 358 reads](docs/dialect.md) compare one closed
 snapshot with SQLite. For new matches run `make dialect-record` and review the named changes.
@@ -45,7 +45,7 @@ The C API accepts paths and complete byte images. Column names arrive before sca
   shared library, then the current packages in fresh processes. Set `RATTLESQL_PREVIOUS` to reuse old builds.
   New drivers reject the old engine on import. Node must resolve native symbols before the first query.
 - `make bindings-corpus bindings-node-corpus` compares [91 queries](docs/corpus.md) with SQLite.
-  [937 binding cases](bindings/fixture.py) also compare integer, text, BLOB and NULL parameters on both sources.
+  [942 binding cases](bindings/fixture.py) also compare integer, text, BLOB and NULL parameters on both sources.
   [BINARY equality](docs/indexes.md#text-and-blob-parameters) can use a covering index.
   `make bindings-indexes` compares the Linux read traces with scans. No non-binary text comparisons.
   [Parameter slices](bindings/README.md#what-was-checked) have checked bounds and contents.
@@ -207,8 +207,9 @@ languages and the acceptance details are working proposals.
     [All nine GLOB reads](docs/dialect.md#title-search) match. Filters accept a pattern from another column.
   - [NULL flags](docs/cli.md#checking-for-missing-values) distinguish missing credits from missing tracks.
     [Computed sort keys](docs/dialect.md#missing-composer-credits) support aliases, positions and DISTINCT.
-    Test reordered keys, joins and bound operands. Compare 58 visits for sorting and two for streaming.
-    Run test_sort_calculated_keys, test_null_flags and `make catalogue`.
+    Test reordered keys, joins and bound operands in test_sort_calculated_keys and test_null_flags.
+    [Missing credits](https://rattlesql.dev/coverage.html#missing-credits) take three visits, down from 58.
+    Test the fallback at 65,537 rows in test_null_sort_prefix. Check all four tie breakers in make catalogue.
   - [Aggregate comparisons](docs/cli.md#aggregate-comparisons) share the table and subquery projection parser.
     Test paired counts on the four nested requests and the first 100 composer credits in `make catalogue`.
     Stream count(*) over 65,537 rows. Check test_aggregate_pairs and test_arithmetic_preserves_count_shortcut.

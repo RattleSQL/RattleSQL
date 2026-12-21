@@ -101,10 +101,10 @@ How many of the last three songs run at least four minutes? [Try](https://rattle
 moving the cutoff from `FILTER` to `WHERE`. At track 12 the answer changes from two to three.
 Both queries read [four data pages](docs/dialect.md#counting-long-songs).
 
-[Try](https://rattlesql.dev/coverage.html#playlist-cuts) cutting two songs from a playlist.
-Swap the order of the cuts and a different song disappears.
+On `main`, the first three tracks without composer credits take 65 records to find.
+[Try](https://rattlesql.dev/coverage.html#missing-credits) sorting by title. The reader checks all 3,503.
 
-[Title totals](https://rattlesql.dev/coverage.html#totals) · [Track records](https://rattlesql.dev/coverage.html#records) · [Playlists](https://rattlesql.dev/coverage.html#picks) · [Neighbors](https://rattlesql.dev/coverage.html#neighbors) · [Ties](https://rattlesql.dev/coverage.html#ties) · [Sorting](https://rattlesql.dev/coverage.html#limit) · [Indexes](docs/indexes.md) · [BLOBs](https://rattlesql.dev/#reads) · [A million rows](docs/measurements.md#a-million-rows)
+[Title totals](https://rattlesql.dev/coverage.html#totals) · [Track records](https://rattlesql.dev/coverage.html#records) · [Playlists](https://rattlesql.dev/coverage.html#playlist-cuts) · [Neighbors](https://rattlesql.dev/coverage.html#neighbors) · [Ties](https://rattlesql.dev/coverage.html#ties) · [Sorting](https://rattlesql.dev/coverage.html#limit) · [Indexes](docs/indexes.md) · [BLOBs](https://rattlesql.dev/#reads) · [A million rows](docs/measurements.md#a-million-rows)
 
 ## Embed the reader
 

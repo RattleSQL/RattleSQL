@@ -142,5 +142,139 @@
       ],
       "rows": []
     }
+  ],
+  "orders": [
+    {
+      "sql": "SELECT TrackId, Name,\n       Composer IS NULL AS missing\nFROM Track\nORDER BY missing DESC, TrackId\nLIMIT ?",
+      "params": [
+        3
+      ],
+      "columns": [
+        "TrackId",
+        "Name",
+        "missing"
+      ],
+      "rows": [
+        [
+          63,
+          "Desafinado",
+          1
+        ],
+        [
+          64,
+          "Garota De Ipanema",
+          1
+        ],
+        [
+          65,
+          "Samba De Uma Nota Só (One Note Samba)",
+          1
+        ]
+      ],
+      "work": {
+        "rows": 3,
+        "pages": 3,
+        "decoded": 65
+      }
+    },
+    {
+      "sql": "SELECT TrackId, Name,\n       Composer IS NULL AS missing\nFROM Track\nORDER BY missing DESC, TrackId DESC\nLIMIT ?",
+      "params": [
+        3
+      ],
+      "columns": [
+        "TrackId",
+        "Name",
+        "missing"
+      ],
+      "rows": [
+        [
+          3499,
+          "Pini Di Roma (Pinien Von Rom) \\ I Pini Della Via Appia",
+          1
+        ],
+        [
+          3497,
+          "Erlkonig, D.328",
+          1
+        ],
+        [
+          3496,
+          "Étude 1, In C Major - Preludio (Presto) - Liszt",
+          1
+        ]
+      ],
+      "work": {
+        "rows": 3,
+        "pages": 2,
+        "decoded": 8
+      }
+    },
+    {
+      "sql": "SELECT TrackId, Name,\n       Composer IS NULL AS missing\nFROM Track\nORDER BY missing DESC, Name, TrackId\nLIMIT ?",
+      "params": [
+        3
+      ],
+      "columns": [
+        "TrackId",
+        "Name",
+        "missing"
+      ],
+      "rows": [
+        [
+          2918,
+          "\"?\"",
+          1
+        ],
+        [
+          3254,
+          "#9 Dream",
+          1
+        ],
+        [
+          3045,
+          "(I Can't Help) Falling In Love With You",
+          1
+        ]
+      ],
+      "work": {
+        "rows": 3,
+        "pages": 58,
+        "decoded": 3503
+      }
+    },
+    {
+      "sql": "SELECT TrackId, Name,\n       Composer IS NULL AS missing\nFROM Track\nWHERE TrackId <= 64\nORDER BY missing DESC, TrackId\nLIMIT ?",
+      "params": [
+        3
+      ],
+      "columns": [
+        "TrackId",
+        "Name",
+        "missing"
+      ],
+      "rows": [
+        [
+          63,
+          "Desafinado",
+          1
+        ],
+        [
+          64,
+          "Garota De Ipanema",
+          1
+        ],
+        [
+          1,
+          "For Those About To Rock (We Salute You)",
+          0
+        ]
+      ],
+      "work": {
+        "rows": 3,
+        "pages": 3,
+        "decoded": 64
+      }
+    }
   ]
 }
