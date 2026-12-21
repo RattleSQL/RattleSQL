@@ -106,5 +106,123 @@
       "pages": 4,
       "decoded": 20
     }
+  },
+  "picks": {
+    "240000": {
+      "sql": "SELECT AlbumId, count(*) AS songs,\n  CASE WHEN count(*) >= 10 THEN\n    json_group_array(TrackId ORDER BY TrackId)\n      FILTER (WHERE Milliseconds >= ?)\n  END AS picks\nFROM Track WHERE AlbumId BETWEEN 1 AND 8\nGROUP BY AlbumId ORDER BY AlbumId",
+      "params": [
+        240000
+      ],
+      "columns": [
+        "AlbumId",
+        "songs",
+        "picks"
+      ],
+      "rows": [
+        [
+          1,
+          10,
+          "[1,10,12,14]"
+        ],
+        [
+          2,
+          1,
+          null
+        ],
+        [
+          3,
+          3,
+          null
+        ],
+        [
+          4,
+          8,
+          null
+        ],
+        [
+          5,
+          15,
+          "[23,24,25,26,27,28,29,30,31,33,34,35,36,37]"
+        ],
+        [
+          6,
+          13,
+          "[38,39,43,45,46,49,50]"
+        ],
+        [
+          7,
+          12,
+          "[52,53,54,56,57,58,60,61,62]"
+        ],
+        [
+          8,
+          14,
+          "[64,67,69,75,76]"
+        ]
+      ],
+      "work": {
+        "rows": 8,
+        "pages": 58,
+        "decoded": 3503
+      }
+    },
+    "360000": {
+      "sql": "SELECT AlbumId, count(*) AS songs,\n  CASE WHEN count(*) >= 10 THEN\n    json_group_array(TrackId ORDER BY TrackId)\n      FILTER (WHERE Milliseconds >= ?)\n  END AS picks\nFROM Track WHERE AlbumId BETWEEN 1 AND 8\nGROUP BY AlbumId ORDER BY AlbumId",
+      "params": [
+        360000
+      ],
+      "columns": [
+        "AlbumId",
+        "songs",
+        "picks"
+      ],
+      "rows": [
+        [
+          1,
+          10,
+          "[]"
+        ],
+        [
+          2,
+          1,
+          null
+        ],
+        [
+          3,
+          3,
+          null
+        ],
+        [
+          4,
+          8,
+          null
+        ],
+        [
+          5,
+          15,
+          "[37]"
+        ],
+        [
+          6,
+          13,
+          "[50]"
+        ],
+        [
+          7,
+          12,
+          "[56]"
+        ],
+        [
+          8,
+          14,
+          "[75]"
+        ]
+      ],
+      "work": {
+        "rows": 8,
+        "pages": 58,
+        "decoded": 3503
+      }
+    }
   }
 }

@@ -295,6 +295,8 @@
         "group_by_no_sorting_required": 286,
         "group_by_no_sorting_required_and_const_agg_arg": 297,
         "distinct_agg_functions": 305,
+        "complex_result_expression_containing_aggregate": 317,
+        "complex_result_expression_containing_aggregate_and_rowid": 338,
         "more_args_than_aggregates": 387,
         "proper-sort-order": 405
       }

@@ -229,6 +229,8 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   filter before DISTINCT, then sort the surviving positions. Check for unsupported REAL list values before
   DISTINCT can hide one side of a 1 vs 1.0 tie. Test conflicting directions in the same SELECT.
   An explicit GROUP BY suppresses the empty group even if all keys are constant strings.
+  CASE around an aggregate still evaluates that aggregate for every group. Bind WHEN as a hidden key or
+  numeric aggregate. Test overflow on the unused branch and charge only the selected fallback copy.
   Hidden aggregate and group fields belong after visible outputs. Include them in memory limits,
   never in column metadata, ORDER BY positions or DISTINCT. Apply HAVING before pagination.
   Keep constants in written order. Bind them before WHERE and test leading subtraction on count(*).

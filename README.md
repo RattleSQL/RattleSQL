@@ -99,7 +99,7 @@ How many of the last three songs run at least four minutes? [Try](https://rattle
 moving the cutoff from `FILTER` to `WHERE`. At track 12 the answer changes from two to three.
 Both queries read [four data pages](docs/dialect.md#counting-long-songs).
 
-[Neighbors](https://rattlesql.dev/coverage.html#neighbors) · [Ties](https://rattlesql.dev/coverage.html#ties) · [Sorting](https://rattlesql.dev/coverage.html#limit) · [Indexes](docs/indexes.md) · [BLOBs](https://rattlesql.dev/#reads) · [A million rows](docs/measurements.md#a-million-rows)
+[Playlists on main](https://rattlesql.dev/coverage.html#picks) · [Neighbors](https://rattlesql.dev/coverage.html#neighbors) · [Ties](https://rattlesql.dev/coverage.html#ties) · [Sorting](https://rattlesql.dev/coverage.html#limit) · [Indexes](docs/indexes.md) · [BLOBs](https://rattlesql.dev/#reads) · [A million rows](docs/measurements.md#a-million-rows)
 
 ## Embed the reader
 

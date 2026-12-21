@@ -37,7 +37,7 @@ function showRows(item, name, {columns, rows}) {
 
 function openRequest() {
   const item = document.getElementById(location.hash.slice(1));
-  if (item?.matches('#extra, #navigation, #frames, #credits, #neighbors, #albums, #filter, #ties, #limit, #tracks-never-sold, #self-titled, #catalogue details, #issues details, #airports details')) {
+  if (item?.matches('#extra, #navigation, #frames, #credits, #neighbors, #albums, #filter, #picks, #ties, #limit, #tracks-never-sold, #self-titled, #catalogue details, #issues details, #airports details')) {
     item.open = true;
     item.scrollIntoView();
   }
@@ -237,6 +237,31 @@ function showFilter(runs) {
   display();
 }
 
+function showPicks(runs) {
+  const body = document.getElementById('picks-rows');
+  const code = document.getElementById('picks-sql');
+  const note = document.getElementById('picks-note');
+  function display() {
+    const cutoff = document.querySelector('#picks input:checked').value;
+    const {sql, params, rows} = runs[cutoff];
+    body.replaceChildren();
+    for (const [album, songs, ids] of rows) {
+      const row = append(body, 'tr');
+      append(row, 'th', album).scope = 'row';
+      append(row, 'td', songs);
+      append(row, 'td', ids ?? 'NULL');
+      if (album <= 2) row.className = 'next';
+    }
+    note.textContent = (rows[0][2] === '[]'
+      ? 'Album 1 qualifies, but no song lasts six minutes. Its playlist is empty.'
+      : 'Album 1 qualifies and four songs make the cut.') +
+      ' Album 2 has only one song, so CASE returns NULL.';
+    showClause(code, sql, params, 'FILTER');
+  }
+  document.querySelector('#picks fieldset').addEventListener('change', display);
+  display();
+}
+
 function showAlbums(runs) {
   const body = document.getElementById('album-rows');
   const code = document.getElementById('album-sql');
@@ -376,6 +401,7 @@ async function report() {
   showLimits(limits);
   showCredits(credits);
   showFilter(filters);
+  showPicks(filters.picks);
   showAlbums(albums);
   showTies(ties);
   showNeighbors(neighbors, around);

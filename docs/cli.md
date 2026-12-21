@@ -973,6 +973,25 @@ With a LEFT JOIN, FILTER sees the [completed rows](dialect.md#counting-long-song
 including NULLs for missing tracks. WITHOUT ROWID tables, a window in the same
 SELECT and repeated filtered MIN or MAX on the same grouped column are unsupported.
 
+On main, CASE can decide whether to show the finished aggregate. [Try](https://rattlesql.dev/coverage.html#picks)
+changing the track length. An album with fewer than ten songs gets NULL at any cutoff.
+
+```sql
+SELECT AlbumId, count(*) AS songs,
+  CASE WHEN count(*) >= 10 THEN
+    json_group_array(TrackId ORDER BY TrackId)
+      FILTER (WHERE Milliseconds >= 360000)
+  END AS picks
+FROM Track WHERE AlbumId BETWEEN 1 AND 8
+GROUP BY AlbumId ORDER BY AlbumId;
+```
+
+Use one WHEN to compare a numeric GROUP BY column, COUNT, SUM, AVG or TOTAL
+with a number. THEN takes an aggregate. ELSE takes a literal or parameter
+and defaults to NULL. Every group computes the aggregate, so CASE cannot
+prevent an overflow. Use FILTER to exclude rows before summing. Order a
+CASE result by alias or position. HAVING on that alias is unsupported.
+
 ```sql
 SELECT CustomerId, sum(Total) AS sales FROM Invoice
 GROUP BY CustomerId HAVING sales > 40 ORDER BY sales DESC, CustomerId LIMIT 5;

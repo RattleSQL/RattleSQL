@@ -502,6 +502,18 @@ def parameter_cases(path):
             ("SELECT label,count(*) AS n FROM names WHERE id>=? GROUP BY label ORDER BY n,1 DESC NULLS FIRST", [0]),
             ("SELECT a.id,b.label FROM sample a LEFT JOIN names b USING(id) WHERE a.id<? "
              "ORDER BY b.label NULLS LAST,a.id", [13]),
+            ("SELECT CASE WHEN rowid>=? THEN group_concat(label,',') ELSE ? END names "
+             "FROM names WHERE id<? GROUP BY rowid ORDER BY rowid", [4, "a\0b", 8]),
+            ("SELECT k,CASE WHEN k>=? THEN sum(amount) ELSE ? END AS total FROM prices "
+             "WHERE k<=? GROUP BY k ORDER BY total,k", [2, b"\0\xff", 3]),
+            ("SELECT CASE WHEN count(*)>=? THEN sum(amount) FILTER (WHERE id>?) ELSE ? END AS subtotal "
+             "FROM prices WHERE k<? GROUP BY k ORDER BY k", [2, 1, "none", 4]),
+            ("SELECT CASE WHEN count(DISTINCT label)>? THEN count(*) ELSE ? END FROM names WHERE id>?",
+             [1, None, 50]),
+            ("SELECT CASE WHEN sum(n)>? THEN count(*) ELSE ? END AS result FROM sample WHERE id<?",
+             [100, 2**63 - 1, 0]),
+            ("SELECT CASE WHEN k<=? THEN avg(amount) END,count(*) FROM prices WHERE id<? GROUP BY k ORDER BY 1,k",
+             [2, 7]),
             ("SELECT group_concat(label,'?') FILTER (WHERE label LIKE ? OR label='?)') AS names,"
              "json_group_array(label) FILTER (WHERE id>=?) FROM names WHERE id<?", ["S%", 2, 9]),
             ("SELECT json_group_object(label,id) FILTER (WHERE label IS NOT NULL AND id>?) "
@@ -537,6 +549,9 @@ def parameter_cases(path):
         ])
         if sqlite3.sqlite_version_info >= (3, 44):
             cases.extend([
+                ("SELECT CASE WHEN count(*)>=? THEN json_group_array(id ORDER BY id DESC) "
+                 "FILTER (WHERE label GLOB ?) ELSE ? END AS picks FROM names WHERE id>=? GROUP BY label ORDER BY label",
+                 [2, "S*", "[]", 0]),
                 ("SELECT group_concat(label,':' ORDER BY id DESC) FILTER (WHERE label LIKE ?),"
                  "json_group_array(DISTINCT label ORDER BY id) FILTER (WHERE id>=?) FROM names WHERE id<?",
                  ["S%", 2, 10]),
@@ -938,6 +953,7 @@ def parameter_cases(path):
 # The storage class is only known while scanning. These statements
 # expose column names first and fail before delivering a single result row.
 DATA_ERRORS = [
+    ("SELECT CASE WHEN count(*)<? THEN sum(v) ELSE ? END AS total FROM totals WHERE i>=?", [0, "none", 2], "total"),
     ("SELECT json_group_array(raw) FILTER (WHERE id=?) AS elements FROM sample", [5], "elements"),
     ("SELECT json_group_object(label,id) FILTER (WHERE id=?) AS keyed FROM names", [0], "keyed"),
     ("SELECT sum(amount) FILTER (WHERE r>=?) AS paid FROM prices", [2], "paid"),
@@ -970,6 +986,10 @@ DATA_ERRORS = [
 
 
 REJECTED = [
+    ("SELECT CASE WHEN id>? THEN count(*) END FROM names", [0]),
+    ("SELECT CASE WHEN k>? THEN count(*) ELSE ? END FROM prices GROUP BY k", [1]),
+    ("SELECT CASE WHEN k>? THEN count(*) ELSE ? END FROM prices GROUP BY k", ["1", 0]),
+    ("SELECT CASE WHEN k>? THEN count(*) ELSE ? END FROM prices GROUP BY k", [1, 0, 0]),
     ("SELECT group_concat(label) FILTER (WHERE id>?) FROM names", []),
     ("SELECT group_concat(label) FILTER (WHERE label GLOB ?) FROM names", [b"abc"]),
     ("SELECT json_group_object(id,label) FILTER (WHERE id=?) FROM names", [2, 1]),

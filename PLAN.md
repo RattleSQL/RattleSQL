@@ -15,10 +15,10 @@ disposable files until locking, atomicity, durability and recovery have independ
 The pathless [writer](writer/README.md) and [SQL recovery demo](docs/transactions.md#one-query-two-answers)
 share a parser. Only disposable tests can persist a transaction.
 
-**Next action.** Support CASE WHEN a numeric grouping key passes a comparison THEN an aggregate ELSE
-a literal END. Start with both complex_result_expression_containing_aggregate queries in Turso's groupby.sqltest.
-Bind the key in src/sql.rt and select the result after aggregation in src/group.rt. Test NULL, hidden
-keys and invalid groups. Run `make verify bindings-test catalogue dialect` and review new matches.
+**Next action.** Match hash-join-expr-equality-pred in Turso's join.sqltest. Start with SUBSTR on TEXT
+and optional ASCII LOWER. In src/sql.rt bind each side of ON against its own input. In src/join.rt sort
+right positions by the computed keys, preserving duplicates and NULL extension. Test Unicode, embedded
+zeros, budgets and both drivers. Run `make verify dialect bindings-test catalogue` and review new matches.
 
 Run `make test matrix dialect` for reads. [The 358 reads](docs/dialect.md) compare one closed
 snapshot with SQLite. For new matches run `make dialect-record` and review the named changes.
@@ -45,7 +45,7 @@ The C API accepts paths and complete byte images. Column names arrive before sca
   shared library, then the current packages in fresh processes. Set `RATTLESQL_PREVIOUS` to reuse old builds.
   New drivers reject the old engine on import. Node must resolve native symbols before the first query.
 - `make bindings-corpus bindings-node-corpus` compares [91 queries](docs/corpus.md) with SQLite.
-  [615 binding cases](bindings/fixture.py) also compare integer, text, BLOB and NULL parameters on both sources.
+  [622 binding cases](bindings/fixture.py) also compare integer, text, BLOB and NULL parameters on both sources.
   [BINARY equality](docs/indexes.md#text-and-blob-parameters) can use a covering index.
   `make bindings-indexes` compares the Linux read traces with scans. No non-binary text comparisons.
   [Parameter slices](bindings/README.md#what-was-checked) have checked bounds and contents.
@@ -134,7 +134,7 @@ languages and the acceptance details are working proposals.
 
 - [x] M10. All 16 catalogue requests match SQLite. [Python and TypeScript measurements](docs/music.md)
 
-- [x] M11. [SQL comparison](docs/dialect.md) matched 339/358 pinned statements and all 36 application queries.
+- [x] M11. [SQL comparison](docs/dialect.md) matches 341/358 pinned statements and all 36 application queries.
 
 - [x] M12. [Fresh SQL scripts](writer/README.md) and [disposable recovery](docs/transactions.md#one-query-two-answers).
 
@@ -164,6 +164,9 @@ languages and the acceptance details are working proposals.
   - ORDER BY can calculate aggregate keys without adding columns. Test negative multipliers with NULL.
   - [Invoice totals](docs/dialect.md#invoice-totals) match across 412 invoices and 2,240 lines.
     Compare integer bounds, compensated REAL addition, ROUND and up to eight HAVING conditions.
+  - [Album playlists](https://rattlesql.dev/coverage.html#picks) use CASE on a grouping key or a numeric
+    aggregate. Check both complex_result_expression cases in Turso's groupby.sqltest and 288 combinations
+    in test_grouped_case_matrix. Verify the two cutoffs and three more catalogue requests with `make catalogue`.
   - Column aliases work in table filters and GROUP BY. Test collisions and aggregate aliases in HAVING.
   - [Title lengths](docs/dialect.md#how-long-is-a-track-title) exercise length in filters and GROUP BY.
   - [Track lists](docs/cli.md#functions-on-aggregate-results) measure length after concatenation in both drivers.

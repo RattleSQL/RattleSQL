@@ -80,6 +80,24 @@ def measure(app, env, node, db, path, image, sql, params, roots=None):
 
 
 # Additional examples on the same snapshot. Keep the original 16 fixed.
+GROUP_CASES = [
+    ("first albums", "SELECT AlbumId,CASE WHEN AlbumId<=? THEN count(*) ELSE ? END AS songs "
+     "FROM Track WHERE AlbumId BETWEEN ? AND ? GROUP BY AlbumId ORDER BY AlbumId",
+     [4, "later", 1, 8], (8, 58, 3503)),
+    ("album length", "SELECT CASE WHEN count(*)>=? THEN sum(Milliseconds) END AS ms FROM Track WHERE AlbumId=?",
+     [10, 1], (1, 4, 20)),
+    ("short release", "SELECT CASE WHEN count(*)>=? THEN json_group_array(TrackId) END AS ids "
+     "FROM Track WHERE AlbumId=?", [10, 2], (1, 2, 1)),
+]
+
+PICKS = """SELECT AlbumId, count(*) AS songs,
+  CASE WHEN count(*) >= 10 THEN
+    json_group_array(TrackId ORDER BY TrackId)
+      FILTER (WHERE Milliseconds >= ?)
+  END AS picks
+FROM Track WHERE AlbumId BETWEEN 1 AND 8
+GROUP BY AlbumId ORDER BY AlbumId"""
+
 FILTERED_LISTS = [
     ("album picks", "SELECT count(*) AS tracks,group_concat(Name,' / ' ORDER BY Milliseconds DESC,TrackId) "
      "FILTER (WHERE Milliseconds>=?) AS long_tracks FROM Track WHERE AlbumId=?", [240000, 1], (1, 4, 20)),
@@ -917,6 +935,7 @@ def run(app, env):
                                ("frame values", FRAME_VALUES), ("moving", MOVING),
                                ("grouped windows", GROUP_WINDOWS), ("rolling", DURATIONS),
                                ("moving extrema", EXTREMA), ("window filters", FILTERS),
+                               ("group cases", GROUP_CASES),
                                ("aggregate filters", AGGREGATE_FILTERS), ("join filters", JOIN_FILTERS)):
             for name, sql, params, expected in queries:
                 answer, cost = measure(app, env, node, db, path, image, sql, params)
@@ -936,11 +955,21 @@ def run(app, env):
                         raise ValueError(f"review {path_on_site}")
                 first = f"first {answer['rows'][0]}" if answer["rows"] else "empty result"
                 print(f"{group} · {name} · {cost} · {first}", flush=True)
-        if filter_results != json.loads((ROOT / "site/filter.json").read_text()):
+        filters = json.loads((ROOT / "site/filter.json").read_text())
+        picks = filters.pop("picks")
+        if filter_results != filters:
             raise ValueError("review the two frames in site/filter.json")
         if album_results != json.loads((ROOT / "site/albums.json").read_text()):
             raise ValueError("review the album counts and previous albums in site/albums.json")
         if sqlite3.sqlite_version_info >= (3, 44):
+            for cutoff in (240000, 360000):
+                params = [cutoff]
+                answer, cost = measure(app, env, node, db, path, image, PICKS, params)
+                if not answer or cost != {"rows": 8, "pages": 58, "decoded": 3503}:
+                    raise ValueError(f"album picks changed at {cutoff}: {answer}, {cost}")
+                replay = {"sql": PICKS, "params": params, **answer, "work": cost}
+                if replay != picks[str(cutoff)]:
+                    raise ValueError(f"review album picks at {cutoff} in site/filter.json")
             for name, sql, params, expected in JSON_TRACKS + JSON_FIELDS + JSON_ARROWS + JSON_BATCHES + FILTERED_LISTS:
                 answer, cost = measure(app, env, node, db, path, image, sql, params)
                 if not answer or (cost["rows"], cost["pages"], cost["decoded"]) != expected:

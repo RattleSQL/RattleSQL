@@ -287,6 +287,17 @@ def coverage(page, url):
         assert f"count of {count}." in page.inner_text("#filter-note")
         fits(page)
         press(page, "#filter input:checked", "ArrowRight")
+    visit(page, url + "coverage.html#picks", "#picks[open] #picks-sql mark")
+    for cutoff, ids in (("360000", "[]"), ("240000", "[1,10,12,14]")):
+        run = filters["picks"][cutoff]
+        assert page.locator("#picks-sql").text_content() == run["sql"].replace("?", cutoff)
+        assert page.inner_text("#picks-sql mark") == f"FILTER (WHERE Milliseconds >= {cutoff})"
+        cells = [str(v) if v is not None else "NULL" for row in run["rows"] for v in row]
+        assert page.locator("#picks-rows :is(th,td)").all_text_contents() == cells
+        assert page.locator("#picks-rows .next td:last-child").all_text_contents() == [ids, "NULL"]
+        assert ("empty" in page.inner_text("#picks-note")) == (ids == "[]")
+        fits(page)
+        press(page, "#picks input:checked", "ArrowLeft")
     albums = json.loads((SITE / "albums.json").read_text())
     visit(page, url + "coverage.html#albums", "#albums[open] #album-sql mark")
     for name, previous in (("all albums", 4), ("long albums", 1)):

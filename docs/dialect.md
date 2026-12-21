@@ -4,10 +4,11 @@
 The [corpus](corpus.md) exercises seven supported patterns on 13 tables. Here the SQL varies
 and the data stays fixed. Neither test estimates how many applications will run.
 
-On the [development branch](https://rattlesql.dev/coverage.html) 339 of 358 statements
-match SQLite 3.53.1. Of those, 336 match in order and three return the same rows in
-a different order. The other 19 are refused. The sample includes constant expressions.
-The reader matches 52 of 52 SELECT cases, 102 of 103 WHERE cases, 46 of 47 joins and 46 of 46 subqueries.
+On the [development branch](https://rattlesql.dev/coverage.html) 341 of 358 statements
+match SQLite 3.53.1. Of those, 338 match in order and three return the same rows in
+a different order. The other 17 are refused. The sample includes constant expressions.
+The reader matches 52 of 52 SELECT cases, 102 of 103 WHERE cases, 46 of 47 joins,
+28 of 31 GROUP BY cases and 46 of 46 subqueries.
 A separate [test](../tests/test_constants.py) compares 3,600 nested expressions, including
 both forms of CASE, COALESCE and IFNULL. It checks the type as well as the value of each result.
 [GLOB tests](../tests/test_sql.py) compare 900 generated patterns on 220 values against SQLite,
@@ -128,6 +129,22 @@ It uses the same per-query snapshots and exact ordering as the navigation sample
 The 17 invalid statements have a separate check. The SQLite error must match the
 expected syntax, frame specification or offset error for the named case.
 Review [changes](../site/frames.json) after `make dialect-frames-record`.
+
+### Album playlists
+
+[Try](https://rattlesql.dev/coverage.html#picks) two cutoffs on the first eight Chinook albums.
+The [query](cli.md#grouping-and-totals) builds a playlist only for albums with ten or more songs.
+
+| Album | Songs | At least four minutes | At least six minutes |
+| --- | ---: | --- | --- |
+| 1 | 10 | `[1,10,12,14]` | `[]` |
+| 2 | 1 | NULL | NULL |
+| 5 | 15 | 14 IDs | `[37]` |
+
+On main, `make catalogue` checks both results through the checked CLI, Python and Node
+against SQLite 3.53.1. Both queries scan 3,503 tracks across 58 data pages, excluding the schema.
+With `WHERE AlbumId = 1`, checking the song count and returning the total length takes four
+pages. Album 1 runs for 2,400,415 ms.
 
 ### Counting long songs
 

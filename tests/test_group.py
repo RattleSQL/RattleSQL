@@ -22,6 +22,82 @@ class GroupTests(DatabaseCase):
                     for row, reference in zip(actual, expected):
                         self.assertEqual(list(map(type, row)), list(map(type, reference)))
 
+    def test_grouped_case(self):
+        self.create("""
+            CREATE TABLE products(id INTEGER PRIMARY KEY, name TEXT, price REAL, n INTEGER);
+            INSERT INTO products VALUES (1,'cap',50,1),(2,'hat',80,2),(3,'coat',80,4),
+                                        (4,NULL,NULL,NULL),(5,'lamp',70,5),(6,'jar',70.5,NULL);
+        """)
+        self.compare(
+            # Pinned Turso groupby.sqltest, including its implicit alias.
+            "SELECT CASE WHEN price > 70 THEN group_concat(name, ',') ELSE '<undisclosed>' END names "
+            "FROM products GROUP BY price ORDER BY price",
+            "SELECT CASE WHEN rowid >= 5 THEN group_concat(name, ',') ELSE '<undisclosed>' END names "
+            "FROM products GROUP BY rowid ORDER BY rowid",
+            "SELECT price,CASE WHEN p.price <> 70 THEN count(*) END AS hits, "
+            "CASE WHEN price<=70.5 THEN sum(n) ELSE 'over' END AS total "
+            "FROM products p GROUP BY 1 ORDER BY hits,3,price",
+            "SELECT DISTINCT CASE WHEN price<70.5 THEN count(*) ELSE NULL END AS v "
+            "FROM products GROUP BY price ORDER BY v",
+            "SELECT CASE WHEN count(*)>1 THEN group_concat(name) ELSE 'solo' END AS names,"
+            "CASE WHEN sum(n)>=5 THEN avg(n) ELSE x'00ff' END AS mean FROM products GROUP BY price ORDER BY price",
+            "SELECT price,CASE WHEN count(DISTINCT name)=2 THEN sum(n) FILTER (WHERE n>=3) ELSE 0 END AS hits "
+            "FROM products GROUP BY price HAVING count(*)>0 ORDER BY sum(n),price",
+            "SELECT CASE WHEN count(*)=0 THEN count(*) ELSE 1 END FROM products WHERE id<0",
+            "SELECT CASE WHEN sum(n)!=0 THEN sum(n) ELSE 'empty' END FROM products WHERE id<0",
+            "SELECT CASE WHEN count(*)>0 THEN count(*) ELSE 1 END FROM products WHERE id<0 GROUP BY price",
+            "SELECT x.v FROM (SELECT CASE WHEN price>=70 THEN max(n) ELSE 0 END AS v FROM products "
+            "GROUP BY price) AS x ORDER BY x.v",
+            "SELECT CASE WHEN price>=70 THEN count(*) ELSE 0 END AS v FROM "
+            "(SELECT price FROM products) AS p GROUP BY price ORDER BY price",
+            "SELECT p.price,CASE WHEN count(q.name)>0 THEN min(q.id) ELSE 'none' END AS first_id "
+            "FROM products p LEFT JOIN products q ON q.price=p.price GROUP BY p.price ORDER BY p.price",
+        )
+        if sqlite3.sqlite_version_info >= (3, 44):
+            self.compare(
+                "SELECT CASE WHEN count(*)>1 THEN json_group_array(name ORDER BY id DESC) "
+                "FILTER (WHERE n>1) ELSE '[]' END AS names FROM products GROUP BY price ORDER BY price",
+            )
+
+    def test_grouped_case_matrix(self):
+        rows = [(None if i%7 == 0 else i%6, None if i%3 == 0 else i%5, i) for i in range(45)]
+        for layout in ("", " WITHOUT ROWID"):
+            self.create("CREATE TABLE t(k INTEGER,n INTEGER,id INTEGER PRIMARY KEY)" + layout, 512, rows)
+            queries = []
+            for key, op, other in itertools.product(
+                ("k", "count(*)", "count(DISTINCT n)", "sum(n)", "avg(n)", "total(n)"),
+                ("=", "<>", "<", ">", "<=", ">="), ("NULL", "x'00ff'", "'short'", "2.5")
+            ):
+                queries.append(f"SELECT k,CASE WHEN {key}{op}2 THEN sum(n) ELSE {other} END AS s, "
+                               "count(*) FROM t GROUP BY k ORDER BY s,k")
+            self.compare(*queries)
+
+    def test_grouped_case_rejections(self):
+        self.create("CREATE TABLE t(k INTEGER, x TEXT, y INTEGER); INSERT INTO t VALUES(1,'a',3),(1,'b',4);")
+        for expr in (
+            "CASE WHEN y>1 THEN count(*) END",
+            "CASE WHEN k>1 THEN count(*) ELSE x END",
+            "CASE WHEN k>1 THEN count(*) ELSE 1 END+1",
+            "CASE WHEN k>1 THEN sum(y) END + count(*)",
+            "CASE WHEN k>1 THEN k ELSE 0 END",
+            "CASE WHEN k>1 THEN 2 ELSE count(*) END",
+            "CASE WHEN x>1 THEN count(*) END",
+            "CASE WHEN max(x)>1 THEN count(*) END",
+            "CASE WHEN count(*)>1 THEN count(*) ELSE sum(y) END",
+            "CASE WHEN * > 1 THEN count(*) END",
+            "CASE WHEN k>1 THEN count(*) WHEN k<1 THEN sum(y) END",
+            "CASE WHEN k>1 THEN count(*)",
+        ):
+            with self.subTest(expr=expr):
+                self.cli(f"SELECT {expr} FROM t GROUP BY k", error=True)
+        expr = "CASE WHEN k>1 THEN count(*) ELSE 'small' END AS n"
+        for tail in ("", "GROUP BY 1", "GROUP BY k HAVING n>0", "GROUP BY k ORDER BY 2",
+                     "GROUP BY k ORDER BY CASE WHEN k>1 THEN count(*) END"):
+            self.cli(f"SELECT {expr} FROM t {tail}", error=True)
+        # Aggregation precedes the branch, even for a guard that is never true.
+        self.create("CREATE TABLE t(k INTEGER,y INTEGER); INSERT INTO t VALUES(1,9223372036854775807),(1,1);")
+        self.cli("SELECT CASE WHEN k>2 THEN sum(y) ELSE 1 END FROM t GROUP BY k", error=True)
+
     def test_aggregate_filters(self):
         self.create("""
             CREATE TABLE t(id INTEGER PRIMARY KEY, album TEXT, n INTEGER, flag INTEGER);

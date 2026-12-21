@@ -51,11 +51,18 @@ pub enum Transform {
     Scale(i64),
     Function(crate::function::Calculation),
     Pair(String, usize),
+    Case(usize, crate::filter::Test, Value),
 }
 
 pub fn calculate(fields: &mut [Value], expressions: &[(usize, Transform)], room: &mut usize) -> Check<()> {
     for (slot, formula) in expressions {
         let value = match formula {
+            // SQLite computes the aggregate even for a false WHEN. Leave
+            // its value in place on a match, otherwise copy just the fallback.
+            Transform::Case(key, test, fallback) => {
+                if test.accepts(&fields[*key])? { continue; }
+                copy_value(fallback, false, room)?
+            },
             Transform::Scale(k) => crate::scalar::arithmetic("*", &crate::Cell::Integer(*k), &fields[*slot].cell())?,
             Transform::Sign(negative) => crate::scalar::signed(&fields[*slot].cell(), *negative)?,
             Transform::Function(calc) => crate::function::aggregate(calc, &fields[*slot], room)?,
