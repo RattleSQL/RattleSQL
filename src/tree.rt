@@ -14,7 +14,8 @@ pub enum Flow { More, Done }
 pub enum Access {
     Table,
     Index,    // physical inspection or a WITHOUT ROWID primary tree
-    KeyScan,  // read every (key, rowid) entry for EXISTS or ordered groups
+    KeyScan,  // EXISTS can test the rowid suffix, without seeking the key
+    GroupKeys, // count adjacent keys across an entire index or selected runs
     Covering, // seek a two-field secondary index
     Lookup(u32), // follow its rowids into this table root
 }
@@ -35,13 +36,18 @@ pub struct Bounds {
 
 impl Bounds {
     pub fn table(&self) -> bool { matches!(self.access, Access::Table) }
-    pub fn secondary(&self) -> bool { matches!(self.access, Access::Covering | Access::Lookup(_)) }
+    pub fn secondary(&self) -> bool {
+        matches!(self.access, Access::Covering | Access::Lookup(_))
+            || (matches!(self.access, Access::GroupKeys) && self.filter.is_some())
+    }
 
     pub fn accepts(&self, row: &Row) -> Check<bool> {
         if let Some(key) = self.filter {
             let value = row.fields.get(key).ok_or("missing filter field")?;
             if !self.test.accepts(value)? {
-                if matches!(self.access, Access::Covering) { return Err("index key outside search interval"); }
+                if matches!(self.access, Access::Covering | Access::GroupKeys) {
+                    return Err("index key outside search interval");
+                }
                 if matches!(self.access, Access::Lookup(_)) { return Err("index key mismatch"); }
                 return Ok(false);
             }
@@ -459,6 +465,7 @@ fn points<F: FnMut(Row) -> Check<Flow>>(db: &Snapshot, root: u32, b: &Bounds, it
     probe.access = match b.access {
         Access::Lookup(table) => Access::Lookup(table),
         Access::Covering => Access::Covering,
+        Access::GroupKeys => Access::GroupKeys,
         _ => return Err("expected secondary index"),
     };
     probe.selected = b.selected.to_vec();
@@ -473,7 +480,7 @@ fn points<F: FnMut(Row) -> Check<Flow>>(db: &Snapshot, root: u32, b: &Bounds, it
     for i in order {
         if probe.limit == 0 { break; }
         probe.test = match &items[i] {
-            Value::Integer(n) => Test::Span(Number::Int(*n), Number::Int(*n)),
+            Value::Integer(n) => Test::Equal(Number::Int(*n)),
             Value::Text(s) => Test::Bytes(Value::Text(s.to_string())),
             Value::Blob(bytes) => Test::Bytes(Value::Blob(bytes.to_vec())),
             _ => return Err("invalid IN seek key"),

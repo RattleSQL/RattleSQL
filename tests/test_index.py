@@ -25,8 +25,9 @@ class IndexTests(DatabaseCase):
             image[p:p+4] = image[p+2:p+4] + image[p:p+2]
             self.file.write_bytes(image)
             for order in ("ASC", "DESC"):
-                sql = f"SELECT k,count(*) FROM t GROUP BY k ORDER BY k {order} LIMIT 1"
-                self.assertIn("unordered group " + reason, self.cli(sql, error=True))
+                for predicate in ("", "WHERE k BETWEEN 1 AND 3"):
+                    sql = f"SELECT k,count(*) FROM t {predicate} GROUP BY k ORDER BY k {order} LIMIT 1"
+                    self.assertIn("unordered group " + reason, self.cli(sql, error=True))
 
     def test_nonunique_descending_index(self):
         ids = [-(2**63), *range(-500, 500), 2**63-1]

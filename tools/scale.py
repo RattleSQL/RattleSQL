@@ -164,7 +164,7 @@ def check_summaries(app, env):
     """Compare full passes and two distant lookups through the checked CLI and SDK."""
     from contextlib import closing
     from catalogue import measure as compare_clients
-    from indexes import GROUP_PAGES, group_fixture
+    from indexes import group_fixture, group_pages
     from corpus import fingerprint
     from node_corpus import consumer
 
@@ -243,11 +243,11 @@ def check_summaries(app, env):
         before = fingerprint(path)
         image = path.read_bytes()
         with closing(sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
-            for label, key, sql, params in GROUP_PAGES:
+            for label, sql, params, tree in group_pages(trees):
                 roots = []
                 answer, work = compare_clients(app, env, node, db, path, image, sql, params, roots)
-                if not answer or len(answer["rows"]) != 5 or roots != [trees[key]]:
-                    raise ValueError(f"unexpected {label} {key} page: {answer}, {roots}")
+                if not answer or len(answer["rows"]) != 5 or roots != [tree]:
+                    raise ValueError(f"unexpected {label} page: {answer}, {roots}")
                 print(f"{label} groups · CLI, Python and Node · {work} · {answer['rows']}")
         if before != fingerprint(path):
             raise ValueError("group index fixture changed")

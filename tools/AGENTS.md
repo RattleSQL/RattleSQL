@@ -96,8 +96,9 @@
   pair at the limit and reject the next pair before returning the count. Compare visits for both case mappings.
 - `indexes.py` must verify both roots and results. Specify a tie breaker when testing order.
   Keep [the access path comparison](../docs/indexes.md) current with changes to the fixture or planner.
-  Reuse group_fixture and GROUP_PAGES for make indexes, make summaries and footprint.py --index-groups.
-  Require one index pass per query, including interior entries. Keep the NULL ticket on the descending page
+  Reuse group_fixture and group_pages for make indexes, make summaries and footprint.py --index-groups.
+  Count interior entries in both directions. Check the entire category interval against NOT INDEXED
+  before checking the five-row pages. Keep the NULL ticket on the descending page
   and the four largest batches at the end of their index. Require replacement across the OFFSET boundary.
 - `make preview` combines the checked CLI, backup helper and three packages. Keep the older
   `bindings-preview` alias working. Check the executable's bytes, permissions and static linkage.
@@ -136,6 +137,8 @@
   For ALBUM_PAGES, preserve the explicit table scan and derive both directions and the HAVING page
   from its complete counts. Require 58 Track pages for that scan and 10 IFK_TrackAlbumId pages
   for each automatic query. Keep the three bound pages in make turso-compare.
+  For ALBUM_RANGES, compare both hints on the first eight albums and check each root. Reversed bounds
+  skip the index. A plausible range past the last key must still seek. Keep both in make turso-compare.
   Match the playlist length replay in search.json against all three PAIR_FLAGS queries. Preserve NULL
   separately on each axis and include zero missing credits. Exercise the radio keys with webcheck.py.
   The 53 shared titles include TV episodes. Check both credits before changing the Greatest Hits example.

@@ -15,11 +15,10 @@ disposable files until locking, atomicity, durability and recovery have independ
 The pathless [writer](writer/README.md) and [SQL recovery demo](docs/transactions.md#one-query-two-answers)
 share a parser. Only disposable tests can persist a transaction.
 
-**Next action.** Stream counts on a range of index keys in src/sql.rt, src/tree.rt and src/group.rt.
-Start with the first albums query in GROUP_CASES in tools/catalogue.py. AlbumId BETWEEN 1 AND 8 still
-visits 58 table pages to count 76 tracks. The covering range alone reads two index pages. Keep NOT INDEXED
-as a control. Test empty bounds, interior duplicates, HAVING and both directions. Run make indexes catalogue
-and add the bound request to make turso-compare.
+**Next action.** Feed indexed counts to grouped windows in src/sql.rt and src/group.rt. In tools/catalogue.py
+the album CTE visits two pages for 76 tracks. ALBUM_COUNTS with LAG still scans 58. Preserve all groups
+through HAVING and window evaluation before LIMIT. Check tied numeric representations in both window
+orders, test_grouped_counts, make catalogue summaries and the album replay on the site.
 
 Run `make test matrix dialect` for reads. [The 358 reads](docs/dialect.md) compare one closed
 snapshot with SQLite. For new matches run `make dialect-record` and review the named changes.
@@ -294,6 +293,9 @@ languages and the acceptance details are working proposals.
     Rank 99,994 batches with seven candidates after HAVING. Keep test_ordered_count_ties and
     test_ordered_count_payload. Compare 960 pages over five column affinities in test_ranked_group_types.
     Check the four late winners in make indexes and make summaries.
+    [Ranges and IN lists](docs/indexes.md#counting-a-range-of-albums) read 76 tracks on two pages or
+    38 tracks in four probes. Test 1,680 bound pages in test_ordered_count_intervals. Verify both
+    directions over 120,743 entries in make indexes and make summaries.
   - [REAL bounds](docs/cli.md#tables-and-filters) cover price filters, HAVING and fractional rowid ranges.
   - [JSON reads](docs/cli.md#reading-json) match 330/470. Use `tests/test_json.py` for depth and edit cases.
     [Bound requests](docs/dialect.md#a-batch-of-track-ids) with bare keys and trailing commas pass through json().
@@ -410,8 +412,8 @@ languages and the acceptance details are working proposals.
     across splits, rollback, reuse and injected errors. Keep writes disposable until release review.
 
 - [ ] M17. Track compatibility and performance across read-only releases.
-  - [x] RattleSQL matches SQLite on 259 [bound queries](docs/dialect.md#three-engines) and 12,785 rows.
-    Turso 0.8.4 agrees on 257. Track the two [count pages](docs/dialect.md#paging-through-counts) separately.
+  - [x] RattleSQL matches SQLite on 264 [bound queries](docs/dialect.md#three-engines) and 12,800 rows.
+    Turso 0.8.4 agrees on 262. Track the two [count pages](docs/dialect.md#paging-through-counts) separately.
     Preserve the first 52 queries and 269 rows. One query checks all 3,503 titles.
     Run make turso-compare with the checked CLI, Python, installed Node and pyturso 0.8.4 on disposable copies.
     On the first 358 reads, RattleSQL matches 355 in order and 3 reordered. Turso matches 357 and refuses 1.

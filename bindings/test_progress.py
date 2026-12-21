@@ -34,6 +34,24 @@ class Progress(unittest.TestCase):
             self.assertTrue(visit(source, sql, rows.append, [1, 5]))
             self.assertEqual(rows, expected)
 
+    def test_group_probe_progress(self):
+        # One overflow key spans many pages. A subsequent probe must report
+        # cumulative work even after the LIMIT has been satisfied.
+        with closing(sqlite3.connect(self.path)) as db:
+            db.execute("CREATE INDEX sizes ON samples(b)")
+            sql = ("SELECT b,count(*) AS n FROM samples INDEXED BY sizes WHERE b IN (?,?,?,?) "
+                   "GROUP BY b ORDER BY b LIMIT 1")
+            params = [bytes(32769), b"", None, bytes(32769)]
+            expected = list(db.execute(sql, params))
+        for visit, source in [(rattlesql.visit, self.path), (rattlesql.visit_image, self.path.read_bytes())]:
+            events = []
+            self.assertFalse(visit(source, sql, self.fail, params, on_columns=events.append,
+                                   on_progress=lambda n: events.append(n) or n < 16, every=4))
+            self.assertEqual(events, [("b", "n"), 4, 8, 12, 16])
+            rows = []
+            self.assertTrue(visit(source, sql, rows.append, params))
+            self.assertEqual(rows, expected)
+
     def test_interrupt_without_returning_a_row(self):
         for visit, source in [(rattlesql.visit, self.path), (rattlesql.visit_image, self.image)]:
             for sql, params in [(COUNT, []), ("SELECT id FROM samples WHERE s=?", ["never"]),

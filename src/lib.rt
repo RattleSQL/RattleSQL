@@ -506,7 +506,7 @@ impl Execution<'_> {
             return Ok(Stats { root: 0, pages_visited: 0, records_decoded: 0, second: None, extra: Vec::new(), matched });
         }
         if let Some(groups) = &plan.groups {
-            if matches!(plan.bounds.access, tree::Access::KeyScan) {
+            if matches!(plan.bounds.access, tree::Access::GroupKeys) {
                 let real = plan.real[groups.by[0].0];
                 let mut counts = group::OrderedCounts::new(groups, &plan.transforms, real, plan.bounds.desc);
                 let mut stats = self.rows(progress, |row| {

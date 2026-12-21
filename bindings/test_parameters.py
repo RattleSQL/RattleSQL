@@ -94,6 +94,33 @@ class TypedParameters(unittest.TestCase):
                 self.compare_page(ref, db, sql, (cutoff, 3, offset))
         self.assertEqual(self.path.read_bytes(), self.image)
 
+    def test_ordered_count_intervals(self):
+        # Repeated values and misses must not move the group page. Include
+        # keys that need overflow reads and distinct types with equal bytes.
+        predicates = [
+            ("raw IN (?,?,?,?,?,?)", (7, "7", b"7", 7, None, "absent")),
+            ("raw IN (?,?,?)", ("雪"*1500, b"\0\xff"*3000, "a\0b")),
+            ("raw IN (?,?)", (None, None)),
+            ("raw=?", ("雪"*1500,)),
+            ("raw>?", (6,)),
+            ("raw IS ?", (None,)),
+        ]
+        bounds = (None, -2**63, -1, 0, 1, 2, 3, 2**63-1)
+        with closing(sqlite3.connect(self.path.as_uri() + "?mode=ro&immutable=1", uri=True)) as ref, \
+                closing(rattlesql.connect_image(self.image)) as db:
+            for order, cutoff, offset in product(("k", "k DESC", "freq DESC,k", "k COLLATE BINARY DESC"),
+                                                  (0, 2), (0, 1, 8)):
+                suffix = f" GROUP BY k HAVING freq>=? ORDER BY {order} LIMIT ? OFFSET ?"
+                for lo, hi in product(bounds, repeat=2):
+                    sql = ("SELECT y AS k,count(*) AS freq,count(y) FROM pairs INDEXED BY pair_key "
+                           "WHERE y BETWEEN ? AND ?" + suffix)
+                    self.compare_page(ref, db, sql, (lo, hi, cutoff, 3, offset))
+                for condition, params in predicates:
+                    sql = ("SELECT raw AS k,count(*) AS freq,count(raw) FROM sample INDEXED BY bytes "
+                           "WHERE " + condition + suffix)
+                    self.compare_page(ref, db, sql, (*params, cutoff, 3, offset))
+        self.assertEqual(self.path.read_bytes(), self.image)
+
     def test_ranked_group_types(self):
         # Equal numeric keys may have different storage classes. A heap must
         # preserve both the group's first representation and its place in a tie.

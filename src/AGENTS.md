@@ -289,6 +289,10 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   An explicit COLLATE can change which equal value SQLite reads first. Keep the separate sort.
   Read the final OFFSET after derived::combine, skip after HAVING, and never stop checking the index
   when the page fills. Test adjacent offsets in test_ordered_count_page and test_ordered_count_pages.
+  Use GroupKeys for a seek on the grouping column. KeyScan can test the rowid suffix for EXISTS
+  and must still traverse the entire index. Check test_exists_indexes and test_group_probe_progress.
+  Keep numeric equality distinct from BETWEEN with equal endpoints. For DESC the latter can select
+  a different storage class. Test one IN item and a repeated item in test_ordered_count_ranges.
 - For grouped equality lookups, select hidden inputs before choosing a covering plan. Remap
   group keys, aggregate operands, FILTER inputs, separators and input order together. Keep the group pagination
   out of the index scan. Run `make catalogue` for the three access paths on Track.AlbumId.

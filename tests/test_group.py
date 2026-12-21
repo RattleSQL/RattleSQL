@@ -53,6 +53,30 @@ class GroupTests(DatabaseCase):
         self.compare("SELECT k,count(*) FROM t INDEXED BY ix GROUP BY k ORDER BY k DESC",
                      "SELECT k,count(k) FROM t GROUP BY k ORDER BY k NULLS LAST")
 
+    def test_ordered_count_ranges(self):
+        # The key is neither the rowid nor the first field. Repeated values
+        # straddle interior entries at both ends of the requested interval.
+        keys = [None, -1, 0, 1, 1.0, 1.5, 2, 2.0, 3, 2**53, 2**53 + 1, "A", "a", b"a"]
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,s,k); CREATE INDEX ix ON t(k);", 512,
+                    [(i, i % 3, k) for i, k in enumerate(keys * 140, -1000)])
+        self.assertEqual(self.file.read_bytes()[1024], 2)
+        for clause in ("BETWEEN 1 AND 2", "BETWEEN 1 AND 1", "BETWEEN 3 AND 1", "BETWEEN 4 AND 9",
+                       "BETWEEN NULL AND 2", "BETWEEN 1 AND NULL", "BETWEEN NULL AND NULL",
+                       "=1", "IS 1", "IS NULL", "IS NOT NULL", "<1.5", "<=1.5", ">1", ">=9007199254740993",
+                       "IN (1)", "IN (1,1)", "IN (1,NULL)", "IN ()", "IN (2,NULL,1,2,'a',X'61')"):
+            for hint in ("", "INDEXED BY ix"):
+                base = f"SELECT k,count(*) AS n,count(k) FROM t {hint} WHERE k {clause} GROUP BY k "
+                self.compare(base + "ORDER BY k", base + "ORDER BY k DESC",
+                             base + "HAVING n>=140 ORDER BY k DESC LIMIT 2 OFFSET 1",
+                             base + "ORDER BY n DESC,k LIMIT 2")
+        self.compare("SELECT count(*) FROM t WHERE k BETWEEN -1 AND 3 GROUP BY k ORDER BY k DESC",
+                     "SELECT k,count(*) FROM t WHERE k BETWEEN 1 AND 3 AND s=2 GROUP BY k ORDER BY k",
+                     "SELECT k,count(*) FROM t WHERE k NOT BETWEEN 1 AND 3 GROUP BY k ORDER BY k",
+                     "SELECT k,count(*) FROM t WHERE k BETWEEN 1 AND 3 OR s=2 GROUP BY k ORDER BY k")
+        for test in ("k BETWEEN 1 AND 3 AND s=2", "k NOT BETWEEN 1 AND 3", "s>0", "k>1 OR k IS NULL",
+                     "k NOT IN (1,2)", "k IN (1.5,2)"):
+            self.cli(f"SELECT k,count(*) FROM t INDEXED BY ix WHERE {test} GROUP BY k", error=True)
+
     def test_ordered_count_limits(self):
         self.create("""CREATE TABLE t(k INTEGER);
                        WITH RECURSIVE seq(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM seq WHERE i<65537)
@@ -69,6 +93,9 @@ class GroupTests(DatabaseCase):
         self.compare(base + "ORDER BY count(*) DESC,k LIMIT 1",
                      base + "ORDER BY k DESC NULLS FIRST LIMIT 1",
                      base + "ORDER BY count(*) LIMIT 1 OFFSET 65535")
+        bounded = "SELECT k,count(*) FROM t {} WHERE k BETWEEN 1 AND 65537 GROUP BY k ORDER BY k DESC LIMIT 3"
+        self.compare(bounded.format(""), bounded.format("INDEXED BY ix"))
+        self.assertIn("sort row or field limit", self.cli(bounded.format("NOT INDEXED"), error=True))
         for suffix in ("ORDER BY count(*) DESC,k", "ORDER BY count(*) LIMIT 1 OFFSET 65536"):
             self.assertIn("sort row or field limit", self.cli(base + suffix, error=True))
         sql = "SELECT DISTINCT count(*) FROM t GROUP BY k ORDER BY 1 LIMIT 1"

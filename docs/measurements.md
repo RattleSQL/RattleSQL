@@ -662,12 +662,17 @@ category gives the [same events](indexes.md#counting-tracks-per-album)
 
 | Query | Groups returned | Index pages | Median peak RSS, KiB |
 | --- | ---: | ---: | ---: |
-| All categories | 1,025 | 2,644 | 2,140 |
-| Last tickets in ascending order | 5 | 2,930 | 1,940 |
-| Last tickets in descending order with HAVING | 5 | 2,930 | 1,924 |
-| Largest batches after skipping two | 5 | 2,855 | 1,948 |
+| All categories | 1,025 | 2,644 | 2,124 |
+| Last tickets in ascending order | 5 | 2,930 | 1,824 |
+| Last tickets in descending order with HAVING | 5 | 2,930 | 1,952 |
+| Largest batches after skipping two | 5 | 2,855 | 2,016 |
+| Categories 256–383, ascending | 5 | 328 | 2,052 |
+| Categories 256–383, descending | 5 | 328 | 2,080 |
 
-Each query reads all one million entries. When the index supplies the result
+The first four queries read all one million entries. The last two decode
+120,743 entries across 128 categories. Each keeps categories with at least
+944 events, skips two and returns five. The input buffer limit stays at
+65,536 rows. When the index supplies the result
 order, the reader skips complete groups after HAVING and retains only the
 page. It keeps checking the index after the fifth result. A cancelled scan
 or a bad key order returns no partial page.
@@ -695,7 +700,7 @@ make summaries
 The [fixture](../tools/indexes.py) uses SQLite 3.53.1 and 4 KiB pages.
 The table reports data page visits and three Linux runs per query with the
 checked CLI. Peak memory excludes the fixture generator and the drivers.
-`make summaries` checks both ticket pages and the batch ranking through the CLI, Python and Node.
+`make summaries` checks both ticket pages, the batch ranking and both ranges through the CLI, Python and Node.
 
 ### Distinct pairs
 

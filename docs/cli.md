@@ -2237,6 +2237,7 @@ including separate FILTER clauses. Only the observed groups appear. A NULL group
 is possible, and a filter that rejects every row leaves the group in the result.
 For a single indexed key, [grouped counts](indexes.md#counting-tracks-per-album)
 can read the index in order and keep just the current key and count between groups.
+Use [BETWEEN or IN](indexes.md#counting-a-range-of-albums) on the same key to limit the scan.
 In index order, only the [requested page](measurements.md#a-million-groups)
 has to fit the sort buffer. For other orders, a LIMIT plus OFFSET of at most
 65,536 bounds the number of retained candidates. DISTINCT still needs all

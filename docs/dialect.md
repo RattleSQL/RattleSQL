@@ -21,7 +21,7 @@ applying `upper` to a label built by `concat` in a common table expression.
 
 [Compare](https://rattlesql.dev/coverage.html#engines) RattleSQL on main, SQLite 3.53.1 and
 [pyturso 0.8.4](https://pypi.org/project/pyturso/0.8.4/). RattleSQL matched SQLite on
-**259 parameterized queries** and 12,785 rows. Turso matched 257 queries and 12,781 rows,
+**264 parameterized queries** and 12,800 rows. Turso matched 262 queries and 12,796 rows,
 including all 3,503 titles. Two [pages of counts](#paging-through-counts) differed.
 
 | Requests | Queries | Rows |
@@ -60,6 +60,7 @@ including all 3,503 titles. Two [pages of counts](#paging-through-counts) differ
 | [Playlist lengths](https://rattlesql.dev/coverage.html#playlist-lengths) | 3 | 10 |
 | [Distinct flags](cli.md#removing-duplicates) | 4 | 8 |
 | [Tracks per album](indexes.md#counting-tracks-per-album) | 3 | 17 |
+| [Album ranges and selections](indexes.md#counting-a-range-of-albums) | 5 | 15 |
 | [Issue assignments](cli.md#comparing-nullable-columns) | 5 | 27 |
 | [Billing states](cli.md#comparing-nullable-columns) | 4 | 13 |
 | [Adjacent track credits](cli.md#comparing-nullable-columns) | 4 | 14 |
@@ -106,7 +107,7 @@ it with its sidecars. A partial result or unexpected error fails the run.
 
 The pinned [Turso file](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/compound-select-orderby.sqltest)
 has 63 valid queries and four invalid ones. RattleSQL and Turso 0.8.4 matched SQLite on all 63
-and rejected all four. These are separate from the 259 bound application requests.
+and rejected all four. These are separate from the 264 bound application requests.
 
 The last gap was `SELECT a + c FROM t1 UNION ALL SELECT a + c FROM t2 ORDER BY a + c`.
 The sort must use the sum. Sorting by the first column alone can reverse two rows.
@@ -563,8 +564,9 @@ the JSON array and `{}` for the object.
 
 [Try](https://rattlesql.dev/coverage.html#albums) the album filter. [One query](cli.md#comparing-albums) compares each album with its predecessor.
 With a ten-track minimum, the direct query and the CTE both return five of the first
-eight albums. Each visits 58 data pages and decodes 3,503 rows. The current plan scans
-Track for this range. The [same test](../tools/catalogue.py) ranks album 141 first
+eight albums. The CTE now decodes [76 entries on two index pages](indexes.md#counting-a-range-of-albums).
+The direct window still scans 3,503 tracks on 58 pages.
+The [same test](../tools/catalogue.py) ranks album 141 first
 with 57 songs and checks that the running count ends at 3,503 on album 347.
 
 On `main`, require three songs of at least four minutes each. Six albums

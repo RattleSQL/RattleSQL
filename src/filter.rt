@@ -37,6 +37,7 @@ impl Number {
 
 #[derive(PartialEq)]
 pub enum Test {
+    Equal(Number), // SQLite can drop this key from ORDER BY, even for a numeric tie.
     Span(Number, Number),
     Outside(Number, Number),
     NullBound { known: Number, lower: bool, negated: bool },
@@ -82,7 +83,7 @@ impl Test {
     // equality to NULL is Unknown, never Missing.
     pub fn fixed_key(&self) -> bool {
         match self {
-            Test::Missing | Test::Bytes(_) => true,
+            Test::Missing | Test::Bytes(_) | Test::Equal(_) => true,
             Test::Span(a, b) => a.order(*b) == 0,
             _ => false,
         }
@@ -98,6 +99,7 @@ impl Test {
     // INTEGER column would incorrectly discard fractional and mixed values.
     pub fn rowids(&self) -> (i64, i64) {
         let bounds = match self {
+            Test::Equal(n) => (n.rowid(true, true), n.rowid(false, true)),
             Test::Span(a, b) => (a.rowid(true, true), b.rowid(false, true)),
             Test::Above(n, include) => (n.rowid(true, *include), Some(i64::MAX)),
             Test::Below(n, include) => (Some(i64::MIN), n.rowid(false, *include)),
@@ -131,7 +133,7 @@ impl Test {
                 return Ok((crate::scalar::boolean_value(value)? == Some(*expected)) != *negate);
             }
             Test::Bytes(wanted) => return Ok(Self::bytes_match(value, wanted)),
-            Test::Span(..) | Test::Outside(..) | Test::NullBound { .. } | Test::Unknown =>
+            Test::Equal(_) | Test::Span(..) | Test::Outside(..) | Test::NullBound { .. } | Test::Unknown =>
                 return Ok(self.range_truth(value)? == Some(true)),
             Test::List(items, negate) => return Ok(list_truth(value, items, *negate) == Some(true)),
             Test::Pattern { pattern, negated, glob } => {
@@ -155,6 +157,7 @@ impl Test {
         if matches!(value, Cell::Null) { return Ok(None); }
         let side = |n: Number| -crate::sort::compare_cell(&n.value(), value, false, crate::sort::Collation::Binary);
         Ok(match self {
+            Test::Equal(n) => Some(side(*n) == 0),
             Test::Span(a, b) => Some(side(*a) >= 0 && side(*b) <= 0),
             Test::Outside(a, b) => Some(side(*a) < 0 || side(*b) > 0),
             Test::NullBound { known, lower, negated } => {
@@ -247,6 +250,7 @@ impl Test {
             return if matches!(self, Test::Missing) { 0 } else { -1 };
         }
         match self {
+            Test::Equal(n) => n.side(value),
             Test::Span(Number::Int(a), Number::Int(b)) => position(value, *a, *b),
             Test::Span(a, b) => {
                 if a.side(value) < 0 { -1 } else if b.side(value) > 0 { 1 } else { 0 }

@@ -570,7 +570,7 @@ fn bound_test(op: &str, n: Number) -> Check<Test> {
         ">" | ">=" => Test::Above(n, op == ">="),
         "<" | "<=" => Test::Below(n, op == "<="),
         "!=" | "<>" => Test::Different(n),
-        "=" | "==" => Test::Span(n, n),
+        "=" | "==" => Test::Equal(n),
         _ => return Err("expected a comparison operator"),
     })
 }
@@ -1372,8 +1372,8 @@ fn conditions(t: &mut Tokens<'_>, table: &Table, visible: &Scope, params: &[Cell
 // NOT and CASE, where UNKNOWN can affect the enclosing expression.
 fn required_test(test: Test) -> Test {
     match test {
-        Test::Identity(Value::Integer(n), _, false) => Test::Span(Number::Int(n), Number::Int(n)),
-        Test::Identity(Value::Real(x), _, false) => Test::Span(Number::Real(x), Number::Real(x)),
+        Test::Identity(Value::Integer(n), _, false) => Test::Equal(Number::Int(n)),
+        Test::Identity(Value::Real(x), _, false) => Test::Equal(Number::Real(x)),
         Test::Identity(v, Collation::Binary, false) => Test::Bytes(v),
         other => other,
     }
@@ -1390,7 +1390,8 @@ fn plan_filter(bounds: &mut Bounds, table: &Table) -> Check<bool> {
             _ => return Err("invalid filter"),
         };
         let test = match test {
-            Test::Unknown => Test::Span(Number::Int(1), Number::Int(0)),
+            // A required BETWEEN with a NULL endpoint can never be true.
+            Test::Unknown | Test::NullBound { negated: false, .. } => Test::Span(Number::Int(1), Number::Int(0)),
             other => required_test(other),
         };
         let fixed = test.fixed_key();
@@ -4669,12 +4670,14 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
                 }
             }
         }
-        // Only a full, ordered index can supply adjacent groups without a sort.
-        // Check hidden HAVING and ORDER BY inputs as well as the projection.
-        let ordered = if !filtered && !result && join.is_none() && table.leading.is_none()
+        // A single interval or sorted point seeks preserve adjacent runs.
+        // Never discard a residual predicate or apply a rowid bound to an index.
+        let ordered = if !result && join.is_none() && membership.is_none() && table.leading.is_none()
             && !matches!(hint, Some(Indexed::NotIndexed)) && window.is_none()
             && computed.is_empty() && filters.is_empty() && by.len() == 1
             && by[0].0 < cols.len() && !cols[by[0].0].alias
+            && (!filtered || (bounds.filter == Some(by[0].0) && bounds.program.is_empty()
+                && (bounds.test.seekable() || bounds.test.points().is_some())))
             && kinds.iter().enumerate().all(|(i, kind)| match kind {
                 Kind::Key | Kind::Count(false) => slots[i] == by[0].0,
                 Kind::All | Kind::Constant => true,
@@ -4684,7 +4687,8 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
         } else { None };
         if let Some(index) = ordered {
             root = index;
-            bounds.access = Access::KeyScan;
+            bounds.access = Access::GroupKeys;
+            if filtered { bounds.filter = Some(0); }
             // Read both fields, including the signed rowid tie breaker.
             bounds.selected.clear();
         } else if let Some((key, index)) = buffered_index {
@@ -4725,7 +4729,11 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
             let (i, dir) = keys[0];
             if !dir.explicit && dir.collation == Collation::Binary && dir.desc == dir.nulls_last
                 && matches!(kinds[i], Kind::Key) && !transforms.iter().any(|(slot, _)| *slot == i) {
-                bounds.desc = dir.desc;
+                // Equality and a one-item IN visit rowids forwards. BETWEEN
+                // with equal bounds still reverses the run (1.0 versus 1).
+                let fixed = matches!(bounds.test, Test::Equal(_))
+                    || matches!(&bounds.test, Test::List(items, false) if items.len() == 1);
+                bounds.desc = dir.desc && !fixed;
                 if !distinct { keys.clear(); }
             }
         }

@@ -36,7 +36,7 @@ rows above, a descending page and the last seven groups through the checked
 CLI, Python and Node.
 
 The fast path needs a rowid table and a complete ascending BINARY index
-on one column. Group by that column without WHERE, FILTER or a join.
+on one column. Group by that column without an aggregate FILTER or a join.
 The reader counts adjacent keys, including entries on interior pages.
 For the NULL group, `count(*)` includes every row and `count(AlbumId)`
 returns zero. HAVING runs after each complete group.
@@ -58,6 +58,34 @@ Inspect the Chinook page counts with SQLite's `dbstat`.
 SELECT name, count(*) FROM dbstat
 WHERE name IN ('Track','IFK_TrackAlbumId') GROUP BY name;
 ```
+
+### Counting a range of albums
+
+How many tracks are on each of the first eight albums?
+
+```sql
+SELECT AlbumId, count(*) AS songs
+FROM Track WHERE AlbumId BETWEEN 1 AND 8
+GROUP BY AlbumId ORDER BY AlbumId;
+```
+
+The counts are 10, 1, 3, 8, 15, 13, 12 and 14. On main the reader can
+use just **two index pages** for all 76 tracks. The same range works
+with a CASE expression that shows the first four counts and labels the
+rest “later”. Run `make catalogue` on the pinned Chinook snapshot to
+compare that query with SQLite 3.53.1 through the checked CLI and both
+drivers. These logical visits exclude three schema pages.
+
+| Plan | Index visits | Table visits | Entries decoded |
+| --- | ---: | ---: | ---: |
+| Automatic or INDEXED BY IFK_TrackAlbumId | 2 | 0 | 76 |
+| NOT INDEXED | 0 | 58 | 3,503 |
+
+Use one interval on the group key, including a single equality, an open
+bound or a NULL test. A positive IN list can also seek distinct integer,
+text or BLOB keys. For `IN (85,8,NULL,85,1,400)`, four probes find three
+albums and decode 38 entries. The repeated 85 counts once. Other predicates
+can still require a table scan. A forced index must support the whole query.
 
 ## Aggregating one key
 

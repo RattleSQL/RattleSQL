@@ -65,6 +65,17 @@ GROUP_PAGES = [
 ]
 
 
+def group_pages(trees):
+    """Five-row results over a whole index or the same 128-category interval."""
+    for label, key, sql, params in GROUP_PAGES:
+        yield label, sql, params, trees[key]
+    for order in ("ASC", "DESC"):
+        sql = ("SELECT category,count(*) AS n,count(category) FROM events "
+               "WHERE category BETWEEN ? AND ? GROUP BY category HAVING n>=? "
+               f"ORDER BY category {order} LIMIT ? OFFSET ?")
+        yield f"Range {order}", sql, [256, 383, 944, 5, 2], (trees["category"][0], 328, 120743)
+
+
 def group_fixture(path):
     """Duplicate runs, distinct tickets and four large batches at the end of the index."""
     total = GROUP_ROWS
@@ -99,17 +110,24 @@ def grouped_counts(path):
     trees = group_fixture(path)
     select = "SELECT category,count(*) AS n,count(category) FROM events {} GROUP BY category "
     with closing(sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
-        for label, key, sql, params in GROUP_PAGES:
+        for label, sql, params, tree in group_pages(trees):
             answer = list(db.execute(sql, params))
-            visits = measure(path, sql, answer, trees[key][0], ordered=True, params=params)
-            if len(answer) != 5 or visits != trees[key][1:]:
-                raise ValueError(f"unexpected {label} {key} page: {visits}")
-            if key == "batch" and answer != [(99992, 25), (99991, 25), (99990, 10), (99989, 10), (99988, 10)]:
+            visits = measure(path, sql, answer, tree[0], ordered=True, params=params)
+            if len(answer) != 5 or visits != tree[1:]:
+                raise ValueError(f"unexpected {label} page: {visits}")
+            if label == "Ranked" and answer != [(99992, 25), (99991, 25), (99990, 10), (99989, 10), (99988, 10)]:
                 raise ValueError(f"late winners changed: {answer}")
-            print(f"{label} after {params[-1]:,} groups: {answer} on {visits[0]:,} index pages")
+            print(f"{label} after {params[-1]:,} groups: {answer} on {visits[0]:,} pages, {visits[1]:,} entries")
         root, pages, entries = trees["category"]
         interior, = db.execute("SELECT sum(ncell) FROM dbstat WHERE name='by_category' AND pagetype='internal'").fetchone()
         rows = list(db.execute(select.format("NOT INDEXED") + "ORDER BY category"))
+        interval = [row for row in rows if row[0] is not None and 256 <= row[0] <= 383]
+        for direction in ("ASC", "DESC"):
+            query = select.format("WHERE category BETWEEN 256 AND 383") + f"ORDER BY category {direction}"
+            target = interval if direction == "ASC" else interval[::-1]
+            work = measure(path, query, target, root, ordered=True)
+            if len(target) != 128 or work != (328, sum(n for _, n, _ in interval)):
+                raise ValueError(f"incomplete category interval: {work}")
         page = "HAVING count(*)>=944 ORDER BY category DESC LIMIT 5 OFFSET 30"
         expected = list(db.execute(select.format("NOT INDEXED") + page))
     if entries != total or not interior or len(rows) != 1025 or rows[0] != (None, total//29, 0):

@@ -109,10 +109,21 @@ PREFIXES = [
      "GROUP BY 1 ORDER BY artists DESC,initial LIMIT ?", [1, 3], (3, 3, 275)),
 ]
 
-GROUP_CASES = [
-    ("first albums", "SELECT AlbumId,CASE WHEN AlbumId<=? THEN count(*) ELSE ? END AS songs "
-     "FROM Track WHERE AlbumId BETWEEN ? AND ? GROUP BY AlbumId ORDER BY AlbumId",
-     [4, "later", 1, 8], (8, 58, 3503)),
+FIRST_ALBUMS = """SELECT AlbumId,CASE WHEN AlbumId<=? THEN count(*) ELSE ? END AS songs
+FROM Track{} WHERE AlbumId BETWEEN ? AND ? GROUP BY AlbumId ORDER BY AlbumId"""
+ALBUM_RANGE = """SELECT AlbumId,count(*) AS n FROM Track WHERE AlbumId BETWEEN ? AND ?
+GROUP BY AlbumId HAVING n>=? ORDER BY AlbumId DESC LIMIT ? OFFSET ?"""
+ALBUM_RANGES = [
+    ("first albums", FIRST_ALBUMS.format(""), [4, "later", 1, 8], (8, 2, 76)),
+    ("previous releases", ALBUM_RANGE, [60, 80, 14, 4, 1], (4, 3, 264)),
+    ("backwards bounds", ALBUM_RANGE, [80, 60, 14, 4, 1], (0, 0, 0)),
+    ("past the catalogue", ALBUM_RANGE, [348, 400, 1, 4, 0], (0, 2, 0)),
+    ("selected releases", "SELECT AlbumId,count(*) AS n FROM Track WHERE AlbumId IN (?,?,?,?,?,?) "
+     "GROUP BY AlbumId ORDER BY AlbumId DESC", [85, 8, None, 85, 1, 400], (3, 8, 38)),
+]
+GROUP_CASES = ALBUM_RANGES + [
+    ("first albums scan", FIRST_ALBUMS.format(" NOT INDEXED"), [4, "later", 1, 8], (8, 58, 3503)),
+    ("first albums index", FIRST_ALBUMS.format(" INDEXED BY IFK_TrackAlbumId"), [4, "later", 1, 8], (8, 2, 76)),
     ("album length", "SELECT CASE WHEN count(*)>=? THEN sum(Milliseconds) END AS ms FROM Track WHERE AlbumId=?",
      [10, 1], (1, 4, 20)),
     ("short release", "SELECT CASE WHEN count(*)>=? THEN json_group_array(TrackId) END AS ids "
@@ -458,7 +469,7 @@ LENGTHS = [
 
 ALIASES = [
     ("tracks per genre", "SELECT GenreId AS genre,count(1) AS tracks FROM Track WHERE genre IN (1,2,3,4) "
-     "GROUP BY genre HAVING tracks>=? ORDER BY tracks DESC,genre", [100], (4, 58, 3503)),
+     "GROUP BY genre HAVING tracks>=? ORDER BY tracks DESC,genre", [100], (4, 13, 2133)),
     ("no composer credits", "SELECT AlbumId AS album,count(Composer)>0 AS credited FROM Track WHERE album>=? "
      "GROUP BY album HAVING credited=0 ORDER BY album LIMIT ?", [1, 4], (4, 58, 3503)),
 ]
@@ -1082,7 +1093,7 @@ GROUP_WINDOWS = [
     ("album CTE", "WITH q AS (SELECT AlbumId,count(*) AS songs FROM Track WHERE AlbumId BETWEEN ? AND ? "
      "GROUP BY AlbumId HAVING count(*)>=?) SELECT AlbumId,songs,lag(AlbumId) OVER w AS previous,"
      "lag(songs) OVER w AS previous_songs FROM q WINDOW w AS (ORDER BY AlbumId) ORDER BY AlbumId",
-     [1, 8, 10], (5, 58, 3503)),
+     [1, 8, 10], (5, 2, 76)),
     ("rank albums", "SELECT AlbumId,count(*) AS songs,rank() OVER (ORDER BY count(*) DESC) AS place "
      "FROM Track GROUP BY AlbumId ORDER BY place,AlbumId LIMIT ?", [5], (5, 58, 3503)),
     ("running tracks", "SELECT AlbumId,count(*) AS songs,sum(count(*)) OVER (ORDER BY AlbumId) AS n "
@@ -2260,6 +2271,12 @@ def run(app, env):
             **{name: [(root["IFK_TrackAlbumId"], 10, 3503)]
                for name, *_ in ALBUM_PAGES if name != "album size scan"},
             "album size scan": [(root["Track"], 58, 3503)],
+            **{name: [(root["IFK_TrackAlbumId"], pages, decoded)]
+               for name, _, _, (_, pages, decoded) in ALBUM_RANGES},
+            "first albums scan": [(root["Track"], 58, 3503)],
+            "first albums index": [(root["IFK_TrackAlbumId"], 2, 76)],
+            "album CTE": [(root["IFK_TrackAlbumId"], 2, 76)],
+            "tracks per genre": [(root["IFK_TrackGenreId"], 13, 2133)],
             "album length auto": album_lookup, "album length index": album_lookup,
             "album length scan": [(root["Track"], 58, 3503)],
             "column counts": counts, "all table counts": only_pages, "label counts": only_pages,
@@ -2428,6 +2445,12 @@ def run(app, env):
         if {"sql": RATES, "compact": COMPACT, "songs": songs} != json.loads((ROOT / "site/rates.json").read_text()):
             raise ValueError("review recording rates in site/rates.json")
         sizes = sequences["album size scan"]["rows"]
+        if (sum(n for _, n in sizes[:8]) != 76
+                or sequences["first albums"] != sequences["first albums scan"]
+                or sequences["first albums"] != sequences["first albums index"]
+                or [r for r in reversed(sizes) if 60 <= r[0] <= 80 and r[1] >= 14][1:5]
+                != sequences["previous releases"]["rows"]):
+            raise ValueError("album ranges differ from the table scan")
         if (sum(n for _, n in sizes) != 3503 or sizes != sequences["all album sizes"]["rows"]
                 or [row for row in sizes if row[1] >= 12][30:35] != sequences["album size cutoff"]["rows"]
                 or sizes[-5:][::-1] != sequences["last albums"]["rows"]
