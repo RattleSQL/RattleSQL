@@ -52,7 +52,7 @@ class JsonTests(DatabaseCase):
         ):
             self.compare(sql)
 
-    def test_remove_matrix(self):
+    def edit_documents(self):
         rng = random.Random(9002)
         docs = [None, 'null', '[]', '{}', '-0', '2.700e+00', r'{"a\u0000x":[1],"a":[2,3]}',
                 r'{"a.b":1,"a":{"b":2}}', '[[[42]]]', r'{"\u0061":[-0,1e20],"a":[3]}',
@@ -63,6 +63,10 @@ class JsonTests(DatabaseCase):
             item = {"a": cells, "b": cells[::-1], "a.b": {"": i}, "id": i}
             docs.append(json.dumps(item if i % 3 else cells, indent=i % 3, ensure_ascii=i % 2 == 0))
         self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,doc TEXT)", 512, list(enumerate(docs)))
+        return rng
+
+    def test_remove_matrix(self):
+        rng = self.edit_documents()
         args = ["$.a", "$.b", "$.id", '$."a.b"', '$."a.b".""', "$.a[0]", "$.b[1]", "$.a[#-1]",
                 "$.a[#-2].b", "$.a[0].b", "$.a[0][#-1]", "$[0]", "$[1]", "$[#-1]", "$[#-1][#-1]"]
         for n in range(32):
@@ -79,6 +83,80 @@ class JsonTests(DatabaseCase):
                      "SELECT json_remove(doc,?) FROM q", [4, 3, "$.a"])
         self.compare("SELECT a.id,json_remove(b.doc,'$.a') FROM t a LEFT JOIN t b ON a.id=b.id AND b.id<>2 "
                      "WHERE a.id<=10 ORDER BY a.id")
+
+    def test_edits(self):
+        self.create("CREATE TABLE t(doc TEXT)")
+        for f in ("json_set", "json_insert", "json_replace"):
+            # Turso json.sqltest covers creation of intermediate containers,
+            # overwrites, gaps, root replacements and edits of earlier edits.
+            for args in (
+                "", "null", "null,'$',1", "' [1] '", "1,'$',null", "'{}','$','[1]'",
+                "'{}','$',json('[1]'),'$[#]',2", "'[1]',NULL,3,'$[0]',4",
+                "'{}','$.a[0].b[#][#]',json_array(1,2)", "'{}','$.a[1].b',42,'$.x',3",
+                "'{}','$.a',json_array(1),'$.a[#]',2,'$.a[#-1]','[3]'",
+                "'[{}]','$[0][#]',1", "'[1]','$[#-0]',2", "'[1]','$[#-2]',2",
+                "'[0,1,2]','$[3].a[0].b',9", "'[1]','$[00]',1=1", "'{}','$.x',true",
+                """'{"a":1,"a":{}}','$.a.b',1""", """'{}','$."a.b".""',3""",
+                """'{"a":[0],"a":[1]}','$.a[#]',2,'$.a[0]',4""",
+                "'[]','$[#]',json_object('x',1),'$[0].x',json('true')",
+                "'{}','$.a',json_remove('[1,2]','$[0]')", "'[0]','$[0]',json('1.2300')",
+                "'[0]','$[0]',json_set('{}','$.x','hi')", "'[0]','$[0]',coalesce(NULL,json('[2]'))",
+            ):
+                self.compare(f"SELECT {f}({args})")
+            self.compare(f"SELECT json_array({f}('[1]','$[0]',null),{f}('[]','$[#]','[1]'))")
+            self.compare(f"SELECT CASE WHEN 0 THEN {f}('bad','$.x',json('bad')) ELSE 1 END")
+            self.compare(f"SELECT {f}('[1]'" + ",'$[0]',42"*16 + ")")
+
+    def test_edit_matrix(self):
+        # Same 256 inputs as removal, with replacement values that distinguish
+        # JSON from SQL strings. Every cell must agree byte for byte.
+        self.edit_documents()
+        rng = random.Random(477)
+        choices = ["$.a", "$.b", "$.x", '$."a.b".""', "$.a[0]", "$.b[1]", "$.a[#-1]",
+                   "$.a[#-2].b", "$.a[0].b", "$.a[0][#-1]", "$[0]", "$[1]", "$[#-1]",
+                   "$[0].x[0]", "$.x[#].y", "$.x[#-0]", "$[2][#]", "$[#]", "$.a[#]", "$.a[9]"]
+        for n in range(16):
+            args = ""
+            paths = rng.choices(choices, k=n+1)
+            for _ in paths:
+                args += ",?," + rng.choice(["null", "42", "'雪'", "'[1]'", "json('[]')",
+                                            "json_object('x',0)", "json('false')", "'a''b'"])
+            for f in ("json_set", "json_insert", "json_replace"):
+                self.compare(f"SELECT id,{f}(doc{args}) FROM t ORDER BY id", paths)
+
+    def test_edit_columns(self):
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,doc TEXT)", 512,
+                    [(1, '{"a":1}'), (2, '{}'), (3, '{"a":null}'), (4, None)])
+        for f in ("json_set", "json_insert", "json_replace"):
+            self.compare(f"SELECT {f}(doc,?,?) AS k,count(*) FROM t GROUP BY k ORDER BY k", ["$.a", 1])
+            self.compare(f"SELECT id FROM t WHERE {f}(doc,?,?)=? ORDER BY id", ["$.a", 1, '{"a":1}'])
+            self.compare(f"SELECT json_group_array({f}(doc,?,json(?))) FROM t", ["$.a", "[1]"])
+            self.compare(f"SELECT json_group_array(k) FROM (SELECT {f}(doc,?,?) AS k FROM t ORDER BY id)",
+                         ["$.a", 2])
+            self.compare(f"SELECT {f}(json_group_array(id) FILTER (WHERE id<=?),?,json_array(?)) FROM t",
+                         [3, "$[2]", 4])
+            self.compare(f"SELECT {f}(doc,?,?) FROM (SELECT doc FROM t WHERE id=? LIMIT 1)", ["$.a", 3, 1])
+            self.compare(f"WITH q AS (SELECT doc FROM t WHERE id=?) SELECT {f}(doc,?,?) FROM q", [1, "$.a", 3])
+            self.compare(f"SELECT a.id,{f}(b.doc,'$.a',42) FROM t a LEFT JOIN t b ON a.id=b.id AND b.id<>2 "
+                         "ORDER BY a.id")
+
+    def test_edit_errors(self):
+        self.create("CREATE TABLE t(doc TEXT)", 512, [('[1,2,]',)])
+        for f in ("json_set", "json_insert", "json_replace"):
+            for args in ("'[]','$[0]'", "'{}','$.x',1,'$.y'", "'{}','$.x',1.5", "'{}','$.x',x'01'",
+                         "'{}','bad',1", "'{}','$.x.',123", "'[]','$[-1]',1", "1.25,'$',0",
+                         "'0x','$',1", "'bad',NULL,3", "'[1,2,]','$[0]',1", "'{}','$.k',json('bad')",
+                         "'{}'" + ",NULL,0"*17, "'[]'" + ",'$[0]',0"*17):
+                self.cli(f"SELECT {f}({args})", error=True)
+            self.cli(f"SELECT {f}(doc,?,1) FROM t", "text:$[0]", error=True)
+            self.cli(f"SELECT {f}(doc,'$.x',doc) FROM t", error=True)
+        self.cli("SELECT " + "json_set('{}','$.a',"*40 + "1" + ")"*40, error=True)
+        deep = "["*999 + "0" + "]"*999
+        self.compare("SELECT json_replace('[0]','$[0]',json(?))", [deep])
+        self.cli("SELECT json_set('[]','$[#][0]',json(?))", "text:"+deep, error=True)
+        self.cli("SELECT json_insert('{}','$.a.b',json(?),'$.a',0)", "text:"+deep, error=True)
+        self.compare("SELECT json_set('{}',?,1)", ["$"+".a"*1000])
+        self.cli("SELECT json_set('{}',?,1)", "text:$"+".a"*1001, error=True)
 
     def test_remove_aggregate(self):
         self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,doc TEXT)",
@@ -179,6 +257,9 @@ class JsonTests(DatabaseCase):
         doc = "text:" + json.dumps(["a" * 40000])
         self.assertIn("payload limit", self.cli(f"SELECT json_array({nested})", doc, error=True))
         self.assertEqual(self.cli(f"SELECT coalesce(1,json_array({nested}))", doc), "[1]\n")
+        edit = f"json_set('[]','$[#]',{nested})"
+        self.assertIn("payload limit", self.cli(f"SELECT {edit}", doc, error=True))
+        self.assertEqual(self.cli(f"SELECT coalesce(1,{edit})", doc), "[1]\n")
 
     def test_json_list_elements(self):
         rows = [(i, i%3, doc) for i, doc in enumerate((
@@ -410,6 +491,13 @@ class JsonTests(DatabaseCase):
             else:
                 error = self.cli("SELECT json_valid(doc) FROM t", error=True)
                 self.assertIn("JSON input exceeds", error)
+
+        # Even a later root replacement cannot excuse an oversized intermediate edit.
+        full = '["' + 'a'*(size-4) + '"]'
+        self.create("CREATE TABLE t(doc TEXT)", 65536, [(full,)])
+        error = self.cli("SELECT json_set(doc,'$[#]',1,'$',0) FROM t", error=True)
+        self.assertIn("JSON edit exceeds", error)
+        self.compare("SELECT json_replace(doc,'$[0]',0) FROM t")
 
     def test_extract_scalar_and_fragment(self):
         values = [None, True, False, -2**63, 2**63-1, -2**63-1, 2**63, 2**53+1, 0, -0.0, 2.0, -1.75,

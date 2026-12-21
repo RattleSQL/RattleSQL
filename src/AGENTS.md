@@ -118,7 +118,9 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   For JSON edits, resolve each path against the previous result. Remove the key and preceding comma
   or the following comma for a first child. Validate the entire document even for misses and root removal.
   Share the lookahead budget across edits. Test nested arrays with commas in strings and [#-1].
-  Compare the function and every compiled path step before sharing a group key. For outer calls, bind paths
+  Track missing children only in a frame whose path bit remains set. A matched scalar consumes that bit.
+  Evaluate path values with the enclosing depth, byte allowance and subtype. Validate the final combined depth.
+  Compare the function, encoded values and all path steps before sharing a group key. For outer calls, bind paths
   before FROM subqueries and after CTE definitions. Test both orders and [the edit matrix](../tests/test_json.py).
   Share the JSON encoder between scalar and grouped values. Scalar JSON_OBJECT labels include zero
   bytes. JSON_GROUP_OBJECT keys stop at the first zero. Exercise both in bindings/fixture.py.

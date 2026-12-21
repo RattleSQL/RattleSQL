@@ -62,6 +62,27 @@ def parameter_cases(path):
         db.commit()
         cases = [("SELECT id FROM names WHERE label LIKE ? ORDER BY id", [pattern])
                  for pattern in ("_", "A\0b", "é", "雪_", "%ow%", "", None)]
+        for op in ("json_set", "json_insert", "json_replace"):
+            cases.extend([
+                (f"SELECT {op}(?,?,?) AS doc", [None, "$", 0]),
+                (f"SELECT {op}(?,?,?)", ["{}", "$", '{"a":1}']),
+                (f"SELECT {op}(?,?,json(?))", ["{}", "$", '{"a":1}']),
+                (f"SELECT {op}(?,?,?)", [1, "$", None]),
+                (f"SELECT {op}(?,?,?)", ['{"a":0,"a":1}', "$.a", -2**63]),
+                (f"SELECT {op}(?,?,?,?,?)", ["[]", "$[0]", 2**63-1, "$[#]", "A\0雪"]),
+                (f"SELECT {op}(?,?,?,?,?)", ["{}", None, "a", '$."x.y"[0].z', None]),
+                (f"SELECT {op}(?,?,json_array(?),?,?)", ['{"a":[]}', "$.a", 1, "$.a[#-1]", 2]),
+                (f"SELECT json_array({op}(?,?,?),{op}(?,?,?))", ["[1]", "$[0]", None, "[]", "$[#]", "[1]"]),
+                (f"SELECT {op}(doc,?,?) AS result FROM documents ORDER BY id", ["$.a[#]", "🪐"]),
+                (f"SELECT id FROM documents WHERE {op}(doc,?,?)=? ORDER BY id", ["$.a", 1, '{"a":1}']),
+                (f"SELECT {op}(doc,?,?) AS k,count(*) FROM documents GROUP BY k ORDER BY k", ["$.a", 1]),
+                (f"SELECT json_group_array({op}(doc,?,json(?))) FROM documents", ["$.a", "[0]"]),
+                (f"SELECT {op}(json_group_array(id) FILTER (WHERE id<?),?,json_object(?,?)) FROM documents",
+                 [4, "$[#-1]", "id", 3]),
+                (f"SELECT {op}(doc,?,?) FROM (SELECT doc FROM documents WHERE id=?)", ["$.a[1]", 4, 3]),
+                (f"WITH q AS (SELECT doc FROM documents WHERE id=?) SELECT {op}(doc,?,?) FROM q",
+                 [3, "$.a[1]", 4]),
+            ])
         cases.extend([
             ("SELECT json_remove(?) AS compact,json_remove(?,?) AS root", [' [ 1 ] ', '{}', '$']),
             ("SELECT json_remove(?,?,?,?)", ["[1,2,3,4,5]", "$[#-1]", "$[#-3]", "$[#-1]"]),
@@ -1243,6 +1264,24 @@ DATA_ERRORS = [
 
 
 REJECTED = [
+    ("SELECT json_set(?,?,?)", [b"{}", "$.a", "x"]),
+    ("SELECT json_replace(?,?,?)", ["[0]", "$[0]", b"[1]"]),
+    ("SELECT json_insert(?,?,?)", ["{}", "$.a", b""]),
+    ("SELECT json_set(?,?,?)", ["{}", "$.a", b"1"]),
+    ("SELECT json_set(?,?,?)", ["[1]", 1, 2]),
+    ("SELECT json_replace(?,?,?)", ["[1]", "$[1].", 2]),
+    ("SELECT json_insert(?,?,?)", ["[]", "$[-1]", 1]),
+    ("SELECT json_set(?,?,?)", ["{}", "$.a", 1, 2]),
+    ("SELECT json_set(?,?)", ["{}", "$.a"]),
+    ("SELECT json_insert(?,?,?,?)", ["{}", "$.a", 1, "$.b"]),
+    ("SELECT json_set(doc,?,?) FROM documents", ["$.a"]),
+    ("SELECT json_set(doc,?,?) FROM documents LIMIT 0", ["$.a", b""]),
+    ("SELECT json_insert(doc,?,id) FROM documents", ["$.a"]),
+    ("SELECT json_replace(doc,?,json(?)) FROM documents", ["$.a", "[1,2,]"]),
+    ("SELECT json_set(?,NULL,?)", ["bad", 1]),
+    ("SELECT json_replace(?,?,?)", ["{}x", "$", 1]),
+    ("SELECT json_insert(?,?,1.5)", ["[]", "$[#]"]),
+    ("SELECT json_set(?" + ",?,?"*17 + ")", ["{}"] + ["$.a", 1]*17),
     ("SELECT json_remove(?,?)", [b"{}", "$"]),
     ("SELECT json_remove(?,?)", ["{}", 0]),
     ("SELECT json_remove(?,?)", ["bad", None]),

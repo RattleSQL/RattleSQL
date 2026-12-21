@@ -15,9 +15,9 @@ disposable files until locking, atomicity, durability and recovery have independ
 The pathless [writer](writer/README.md) and [SQL recovery demo](docs/transactions.md#one-query-two-answers)
 share a parser. Only disposable tests can persist a transaction.
 
-**Next action.** Add json_replace, json_insert and json_set to src/json.rt. Check the pinned json.sqltest
-against SQLite. Test missing parents, typed bound values, nested JSON, depth and size limits in both drivers.
-Review each new match in `make dialect-extra-record` and leave JSONB unsupported.
+**Next action.** Add json_patch for strict text in src/json.rt. Check Turso json.sqltest against SQLite.
+Preserve key order, escaped labels and first-match deletion. Bound depth, members and output. Test both
+drivers on a Chinook aggregate and review every new match in `make dialect-extra-record`.
 
 Run `make test matrix dialect` for reads. [The 358 reads](docs/dialect.md) compare one closed
 snapshot with SQLite. For new matches run `make dialect-record` and review the named changes.
@@ -44,7 +44,7 @@ The C API accepts paths and complete byte images. Column names arrive before sca
   shared library, then the current packages in fresh processes. Set `RATTLESQL_PREVIOUS` to reuse old builds.
   New drivers reject the old engine on import. Node must resolve native symbols before the first query.
 - `make bindings-corpus bindings-node-corpus` compares [91 queries](docs/corpus.md) with SQLite.
-  [795 binding cases](bindings/fixture.py) also compare integer, text, BLOB and NULL parameters on both sources.
+  [843 binding cases](bindings/fixture.py) also compare integer, text, BLOB and NULL parameters on both sources.
   [BINARY equality](docs/indexes.md#text-and-blob-parameters) can use a covering index.
   `make bindings-indexes` compares the Linux read traces with scans. No non-binary text comparisons.
   [Parameter slices](bindings/README.md#what-was-checked) have checked bounds and contents.
@@ -199,16 +199,17 @@ languages and the acceptance details are working proposals.
   - [Sorted rowid probes](docs/measurements.md#a-million-rows) cut a 64-request batch from 96 visits to four.
     Track 1, its album and artist need three decoded records. Run `make scale catalogue`.
     [Three songs](https://rattlesql.dev/coverage.html#credits) shows four plans with per-table counts.
-  - A [second sample](docs/dialect.md#second-sample) matches 226/568. 470 statements test JSON.
+  - A [second sample](docs/dialect.md#second-sample) matches 278/568. 470 statements test JSON.
     Use `make dialect-extra` with SQLite 3.46+ and JSON. Keep the first 358 queries fixed.
     [COALESCE and IFNULL](docs/dialect.md#missing-composer-credits) support one column per table call.
     [All nine GLOB reads](docs/dialect.md#title-search) match. Filters accept a pattern from another column.
   - [REAL bounds](docs/cli.md#tables-and-filters) cover price filters, HAVING and fractional rowid ranges.
-  - [Strict JSON reads](docs/cli.md#reading-json) match 139/470. Use `tests/test_json.py` for depth and edit cases.
+  - [Strict JSON reads](docs/cli.md#reading-json) match 191/470. Use `tests/test_json.py` for depth and edit cases.
     [json_remove](docs/dialect.md#removing-tracks) applies paths in order. Quoted labels and [#-N] work
-    across JSON reads. The five Chinook checks cover aggregates and subqueries through both drivers.
+    across JSON reads. [Path edits](docs/cli.md#editing-json-values) work on aggregates and subqueries.
+    Compare ten Chinook edits and lookups through both drivers. Use test_edit_matrix for mixed path sequences.
     [Nested extraction](docs/dialect.md#json-track-lists) returns typed scalars and compact arrays and objects.
-    Arrows select a fragment or an SQL value. Up to 16 JSON paths share a scan. Run `make json-reads`.
+    Arrows select a fragment or an SQL value. Up to 16 extraction paths share a scan. Run `make json-reads`.
     Recheck numeric arrow operands on SQLite 3.45 and 3.46. Keep pinned samples separate.
     [JSON constructors](docs/cli.md#building-json) retain the subtype in CASE, IFNULL and COALESCE.
     Use test_constructor_subtypes for skipped expressions and test_json_constructor_limits for nested output.

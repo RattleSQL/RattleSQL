@@ -9,7 +9,12 @@ const INVALID: &str = "expected strict JSON text";
 const BAD_PATH: &str = "invalid or unsupported JSON path";
 
 #[derive(Clone, PartialEq)]
-pub enum Op { Valid, Type, Length, Extract, Remove, Compact, Plain } // ->> strips the JSON subtype
+pub enum Op { Valid, Type, Length, Extract, Remove, Replace, Insert, Set, Compact, Plain } // ->> strips the JSON subtype
+
+impl Op {
+    fn pairs(&self) -> bool { matches!(self, Op::Replace | Op::Insert | Op::Set) }
+    pub(crate) fn variadic(&self) -> bool { self.pairs() || matches!(self, Op::Extract | Op::Remove) }
+}
 
 #[derive(Clone, PartialEq)]
 enum Part { Name(String), Index(usize), FromEnd(usize) }
@@ -18,6 +23,7 @@ enum Part { Name(String), Index(usize), FromEnd(usize) }
 pub struct Call {
     op: Op,
     paths: Option<Vec<Vec<Part>>>,
+    values: Vec<String>, // encoded once, in path order, for replace/insert/set
 }
 
 pub fn start(t: &mut Tokens<'_>) -> Option<Op> {
@@ -25,6 +31,9 @@ pub fn start(t: &mut Tokens<'_>) -> Option<Op> {
     let op = if probe.eat("json_valid") { Op::Valid }
         else if probe.eat("json_extract") { Op::Extract }
         else if probe.eat("json_remove") { Op::Remove }
+        else if probe.eat("json_replace") { Op::Replace }
+        else if probe.eat("json_insert") { Op::Insert }
+        else if probe.eat("json_set") { Op::Set }
         else if probe.eat("json") { Op::Compact }
         else if probe.eat("json_type") { Op::Type }
         else if probe.eat("json_array_length") { Op::Length }
@@ -131,17 +140,24 @@ pub fn arrows(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize, boolean
         if parts.len() > DEPTH { return Err(PrepareError::Sql("JSON path too deep")); }
     }
     if hops == 0 { return Err(PrepareError::Sql("expected JSON arrow")); }
-    Ok(Call { op, paths: if missing { None } else { Some(vec![parts]) } })
+    Ok(Call { op, paths: if missing { None } else { Some(vec![parts]) }, values: Vec::new() })
 }
 
-// Compile paths once per statement. A SQL NULL path nulls the entire
-// result. An omitted path means the root for json_type and json_array_length.
+// Table expressions take a document column and constant arguments.
 pub fn finish(t: &mut Tokens<'_>, op: Op, params: &[Cell<'_>], next: &mut usize) -> Prepared<Call> {
+    finish_scalar(t, op, params, next, &mut crate::scalar::Eval::new(false), 0, true)
+}
+
+pub(crate) fn finish_scalar(t: &mut Tokens<'_>, op: Op, params: &[Cell<'_>], next: &mut usize,
+                            state: &mut crate::scalar::Eval, depth: usize, active: bool) -> Prepared<Call> {
     let mut paths = Vec::new();
+    let mut values = Vec::new();
+    let mut count = 0;
     let mut missing = false;
     if !matches!(op, Op::Valid | Op::Compact) && t.eat(",") {
         loop {
-            if paths.len() == MAX_PATHS { return Err(PrepareError::Sql("at most 16 JSON paths")); }
+            count += 1;
+            if count > MAX_PATHS { return Err(PrepareError::Sql("at most 16 JSON paths")); }
             let p = if t.eat("null") { None }
                 else if t.rest.trim_start().starts_with('\'') { Some(path(&t.literal()?)?) }
                 else if t.rest.trim_start().starts_with('?') {
@@ -151,17 +167,28 @@ pub fn finish(t: &mut Tokens<'_>, op: Op, params: &[Cell<'_>], next: &mut usize)
                         _ => return Err(PrepareError::Bind("expected a text JSON path")),
                     }
                 } else { return Err(PrepareError::Sql(BAD_PATH)); };
-            if p.is_none() { missing = true; }
-            paths.push(p.unwrap_or_default());
-            if !matches!(op, Op::Extract | Op::Remove) || !t.eat(",") { break; }
+            if op.pairs() {
+                t.expect(",")?;
+                // A NULL path skips only this pair. Its argument still
+                // consumes parameters and can raise an evaluation error.
+                let value = state.replacement(t, params, next, depth, active)?;
+                if let Some(parts) = p {
+                    paths.push(parts);
+                    values.push(value);
+                }
+            } else {
+                if p.is_none() { missing = true; }
+                paths.push(p.unwrap_or_default());
+            }
+            if !op.variadic() || !t.eat(",") { break; }
         }
-    } else if !matches!(op, Op::Extract | Op::Remove) { paths.push(Vec::new()); }
+    } else if !op.variadic() { paths.push(Vec::new()); }
     t.expect(")")?;
-    Ok(Call { op, paths: if missing { None } else { Some(paths) } })
+    Ok(Call { op, paths: if missing { None } else { Some(paths) }, values })
 }
 
 impl Call {
-    pub fn text(&self) -> bool { matches!(self.op, Op::Type | Op::Compact | Op::Remove) }
+    pub fn text(&self) -> bool { self.op.pairs() || matches!(self.op, Op::Type | Op::Compact | Op::Remove) }
     pub fn extract(&self) -> bool { matches!(self.op, Op::Extract | Op::Plain) }
 
     // Only JSON_GROUP_ARRAY and JSON_GROUP_OBJECT reach this path. Their
@@ -196,7 +223,7 @@ impl Call {
                 // The spelling of a SQL REAL argument differs across SQLite versions.
                 if self.op == Op::Valid { return Ok(Value::Integer(1)); }
                 if self.paths.is_none() { return Ok(Value::Null); }
-                if self.op == Op::Remove { return Err("supply JSON numbers as text or integers"); }
+                if self.op.pairs() || self.op == Op::Remove { return Err("supply JSON numbers as text or integers"); }
                 if paths.len() == 1 && !paths[0].is_empty() { return Ok(Value::Null); }
                 return match self.op {
                     Op::Length => Ok(Value::Integer(0)),
@@ -210,8 +237,8 @@ impl Call {
                 s.split('\0').next().unwrap_or("")
             }
         };
-        if self.op == Op::Remove {
-            let result = remove(input, self.paths.as_deref(), room)?;
+        if self.op.pairs() || self.op == Op::Remove {
+            let result = edit(input, self, room)?;
             *json = matches!(result, Value::Text(_));
             return Ok(result);
         }
@@ -243,7 +270,7 @@ impl Call {
             Op::Length => Ok(Value::Integer(hit.count)),
             Op::Compact => compact(raw, room),
             Op::Extract | Op::Plain => extract(raw, hit.kind, room),
-            Op::Valid | Op::Remove => Err("unexpected JSON operation"),
+            Op::Valid | Op::Remove | Op::Insert | Op::Replace | Op::Set => Err("unexpected JSON operation"),
         }
     }
 }
@@ -259,38 +286,92 @@ struct Hit {
     count: i64,
 }
 
-// Like Turso's json_remove, resolve each path on the result of the
-// previous edit. Keep a single bounded scratch copy only after a hit.
-// A root or NULL path still requires validating the complete document.
-fn remove(input: &str, paths: Option<&[Vec<Part>]>, room: &mut usize) -> Check<Value> {
-    let paths = match paths {
-        Some(p) if !p.iter().any(|path| path.is_empty()) => p,
+// An unmatched path can grow an object or append one array element.
+// New arrays must start at zero. Never create holes or coerce a scalar.
+struct Gap { at: usize, step: usize, count: usize, object: bool }
+
+impl Gap {
+    fn insert(&self, path: &[Part], value: &str) -> Option<String> {
+        let mut out = String::new();
+        if self.count > 0 { out.push(','); }
+        let mut close = Vec::new();
+        for (i, part) in path[self.step..].iter().enumerate() {
+            let object = matches!(part, Part::Name(_));
+            if i == 0 {
+                if object != self.object { return None; }
+            } else {
+                out.push(if object { '{' } else { '[' });
+                close.push(if object { '}' } else { ']' });
+            }
+            let next = if i == 0 { self.count } else { 0 };
+            match part {
+                Part::Name(key) => {
+                    // The path grammar excludes quotes, controls and backslashes.
+                    out.push('"');
+                    out.push_str(key);
+                    out.push_str("\":");
+                }
+                Part::Index(n) if *n == next => {}
+                Part::FromEnd(0) => {}
+                _ => return None,
+            }
+        }
+        out.push_str(value);
+        out.extend(close.into_iter().rev());
+        Some(out)
+    }
+}
+
+// As in Turso's json_edit, resolve each path against the previous result.
+// Only allocate a scratch copy on the first change. The final scan checks
+// the combined depth when a value brings its own arrays and objects.
+fn edit(input: &str, call: &Call, room: &mut usize) -> Check<Value> {
+    let paths = match call.paths.as_deref() {
+        Some(p) if call.op != Op::Remove || !p.iter().any(|path| path.is_empty()) => p,
         _ => {
             Reader { b: input.as_bytes(), i: 0 }.scan(&[])?;
             return Ok(Value::Null);
         }
     };
-    if paths.is_empty() {
-        Reader { b: input.as_bytes(), i: 0 }.scan(&[])?;
-    }
     let mut edited: Option<String> = None;
     let mut lookahead = LOOKAHEAD;
-    for path in paths {
+    for (i, path) in paths.iter().enumerate() {
         let current = edited.as_deref().unwrap_or(input);
         let mut reader = Reader { b: current.as_bytes(), i: 0 };
-        let hits = reader.walk(std::slice::from_ref(path), &mut lookahead)?;
-        let Some(hit) = hits[0] else { continue; };
-        // For the first child remove a following comma if present.
-        // Otherwise the preceding comma already belongs to this cut.
-        reader.i = hit.end;
-        if reader.b[hit.member] != b',' {
-            reader.space();
-            reader.eat(b',');
+        let mut gap = None;
+        let hits = reader.walk(std::slice::from_ref(path), &mut lookahead, &mut gap)?;
+        let insertion;
+        let (range, value) = match hits[0] {
+            Some(_) if call.op == Op::Insert => continue,
+            Some(hit) if call.op == Op::Remove => {
+                // For the first child remove a following comma if present.
+                // Otherwise the preceding comma already belongs to this cut.
+                reader.i = hit.end;
+                if reader.b[hit.member] != b',' {
+                    reader.space();
+                    reader.eat(b',');
+                }
+                (hit.member..reader.i, "")
+            }
+            Some(hit) => (hit.start..hit.end, call.values[i].as_str()),
+            None if matches!(call.op, Op::Insert | Op::Set) => {
+                let Some(parent) = gap else { continue; };
+                let Some(text) = parent.insert(path, &call.values[i]) else { continue; };
+                insertion = text;
+                (parent.at..parent.at, insertion.as_str())
+            }
+            None => continue,
+        };
+        if current.len() - range.len() + value.len() > crate::sort::BYTES {
+            return Err("JSON edit exceeds 16 MiB");
         }
-        let end = reader.i;
-        edited.get_or_insert_with(|| input.to_string()).replace_range(hit.member..end, "");
+        edited.get_or_insert_with(|| input.to_string()).replace_range(range, value);
     }
-    compact(edited.as_deref().unwrap_or(input), room)
+    let result = edited.as_deref().unwrap_or(input);
+    if paths.is_empty() || (edited.is_some() && call.op != Op::Remove) {
+        Reader { b: result.as_bytes(), i: 0 }.scan(&[])?;
+    }
+    compact(result, room)
 }
 
 fn append(out: &mut String, text: &str, room: &mut usize) -> Check<()> {
@@ -527,10 +608,11 @@ impl Reader<'_> {
     // This keeps the first duplicate label even when a deeper key is missing.
     fn scan(&mut self, paths: &[Vec<Part>]) -> Check<[Option<Hit>; MAX_PATHS]> {
         let mut budget = LOOKAHEAD;
-        self.walk(paths, &mut budget)
+        self.walk(paths, &mut budget, &mut None)
     }
 
-    fn walk(&mut self, paths: &[Vec<Part>], budget: &mut usize) -> Check<[Option<Hit>; MAX_PATHS]> {
+    fn walk(&mut self, paths: &[Vec<Part>], budget: &mut usize,
+            gap: &mut Option<Gap>) -> Check<[Option<Hit>; MAX_PATHS]> {
         let mut stack = Vec::new();
         let mut member = 0;
         let mut selected = (1u32 << paths.len()) - 1;
@@ -561,6 +643,12 @@ impl Reader<'_> {
                     return Ok(hits);
                 };
                 if self.eat(if frame.object { b'}' } else { b']' }) {
+                    // For a single edit, only the deepest matching parent
+                    // can close with an unmatched path. A scalar child has
+                    // already consumed its bit and cannot grow descendants.
+                    if paths.len() == 1 && frame.remaining != 0 {
+                        *gap = Some(Gap { at: self.i-1, step: depth-1, count: frame.count, object: frame.object });
+                    }
                     while frame.target != 0 {
                         let i = pop_bit(&mut frame.target);
                         let hit = hits[i].as_mut().ok_or(INVALID)?;

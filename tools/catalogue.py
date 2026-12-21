@@ -475,6 +475,17 @@ def check_records(run):
 
 
 JSON_ELEMENTS = [
+    ("append ID", "SELECT json_insert(json_group_array(TrackId ORDER BY TrackId),?,?) AS ids "
+     "FROM Track WHERE AlbumId=?", ["$[#]", 15, 1], (1, 2, 10)),
+    ("empty list", "SELECT json_set(json_group_array(TrackId ORDER BY TrackId),?,json_object(?,?)) AS tracks "
+     "FROM Track WHERE AlbumId=?", ["$[0]", "id", 1, -1], (1, 2, 0)),
+    ("replace title", "SELECT json_replace(json_group_array(Name ORDER BY TrackId),?,?) AS playlist "
+     "FROM Track WHERE AlbumId=?", ["$[#-1]", "Encore", 1], (1, 4, 20)),
+    ("replay opener", "SELECT json_set(ids,?,json_array(?,?)) AS ids FROM "
+     "(SELECT json_group_array(TrackId ORDER BY TrackId) AS ids FROM Track WHERE AlbumId=?)",
+     ["$[#]", 1, 6, 1], (1, 2, 10)),
+    ("edit albums", ALBUM_IDS + "SELECT AlbumId,json_insert(ids,?,?) AS ids FROM q ORDER BY AlbumId",
+     [1, 3, "$[#]", 15], (3, 58, 3503)),
     ("middle IDs", "SELECT json_remove(json_group_array(TrackId ORDER BY TrackId),?,?) AS ids "
      "FROM Track WHERE AlbumId=?", ["$[0]", "$[#-1]", 1], (1, 2, 10)),
     ("last title", "SELECT json_extract(json_group_array(Name ORDER BY TrackId),?) AS last "

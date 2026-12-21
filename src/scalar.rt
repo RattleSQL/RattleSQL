@@ -234,15 +234,29 @@ fn binary(op: &str, x: Value, y: Value) -> Check<Value> {
 // The JSON subtype travels only through the current expression. A column
 // or subquery boundary exposes ordinary text. Charge all intermediate
 // encodings against one shared allowance, including nested constructors.
-struct Eval {
+pub(crate) struct Eval {
     booleans: bool,
     json: bool,
     room: usize,
 }
 
 impl Eval {
-    fn new(booleans: bool) -> Self {
+    pub(crate) fn new(booleans: bool) -> Self {
         Self { booleans, json: false, room: crate::sort::BYTES }
+    }
+
+    // Share expression depth, parameter order, subtype and the constructor
+    // budget with the enclosing JSON edit, including nested edits.
+    pub(crate) fn replacement(&mut self, t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize,
+                              depth: usize, active: bool) -> Prepared<String> {
+        let before = *next;
+        let value = evaluate(t, params, next, self, depth, active)?;
+        let mut out = String::new();
+        if active {
+            crate::group::encode(&mut out, &value, self.json, &mut self.room)
+                .map_err(|msg| crate::sql::operand_error(before, *next, msg))?;
+        }
+        Ok(out)
     }
 }
 
@@ -459,9 +473,9 @@ fn primary(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize,
         return construct(t, params, next, state, depth+1, active, kind);
     }
     if let Some(op) = crate::json::start(t) {
-        if matches!(op, crate::json::Op::Extract | crate::json::Op::Remove) && t.eat(")") { return Ok(Value::Null); }
+        if op.variadic() && t.eat(")") { return Ok(Value::Null); }
         let value = evaluate(t, params, next, state, depth+1, active)?;
-        let call = crate::json::finish(t, op, params, next)?;
+        let call = crate::json::finish_scalar(t, op, params, next, state, depth+1, active)?;
         if !active { return Ok(Value::Null); }
         return Ok(call.run_tagged(&value.cell(), &mut state.room, &mut state.json)?);
     }

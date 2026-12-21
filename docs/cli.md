@@ -839,6 +839,31 @@ With just a document, the function compacts it. Removing the root `$` or
 passing a NULL path returns SQL NULL. The reader still validates the document.
 See [Removing tracks](dialect.md#removing-tracks) for an ordered aggregate.
 
+### Editing JSON values
+
+On main, each of these functions returns JSON text. Pass a document followed by
+up to sixteen path and value pairs. Each pair sees the result of the last one.
+
+| Function | Existing field | Missing field |
+| --- | --- | --- |
+| `json_replace` | Replace | Skip |
+| `json_insert` | Keep | Create |
+| `json_set` | Replace | Create |
+
+```sql
+SELECT json_set('{}', '$.tracks', json_array(1, 6), '$.tracks[#]', 7);
+```
+
+The result is `{"tracks":[1,6,7]}`. Use `[#]` or the current length to append.
+A path may create missing objects and arrays. It cannot leave a gap in an
+array or add a field to a scalar. A NULL path skips the pair. A NULL value
+writes JSON null into the result.
+
+Values can be integers, text, NULL or constant expressions with parameters.
+Text like `'[1,2]'` becomes a JSON string. Use `json('[1,2]')` to embed the array.
+Only the document can refer to a column. Each intermediate document must
+fit within 16 MiB and 1,000 levels. SQL REAL and BLOB values are unsupported.
+
 ### Building JSON
 
 On main, use `json_array`, `json_object` and `json_quote` with constants and bound parameters.
@@ -898,7 +923,7 @@ SELECT json_group_array('{"a":[1,2]}' -> 'a') AS nested,
 ```
 
 The two strings are `[[1,2]]` and `["[1,2]"]`.
-`json`, `json_remove`, `->` and arrays or objects returned by `json_extract` keep their JSON
+`json`, the JSON editing functions, `->` and containers from `json_extract` keep their JSON
 structure when used directly. `->>` returns an SQL value. Crossing a subquery
 also turns a JSON fragment into ordinary text. Use `json(column)` to parse it
 again. A missing path contributes JSON null. DISTINCT compares extracted
@@ -913,7 +938,8 @@ BLOBs and raw JSONB. Escaped text counts toward the 16 MiB group limit.
 #### Reading a JSON aggregate
 
 **On main** use `json_extract`, `json_array_length`, `json_type`,
-`json_valid`, `json_remove` or `json` directly on a JSON array or object aggregate.
+`json_valid`, `json`, `json_remove`, `json_set`, `json_insert` or `json_replace` directly
+on a JSON array or object aggregate.
 
 ```sql
 SELECT json_extract(

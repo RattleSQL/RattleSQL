@@ -9,6 +9,10 @@ The upstream revision is [e716c4d73a63](https://github.com/tursodatabase/turso/t
   with its own cache and value types. [RattleSQL](../../src/json.rt) keeps the same order on
   strict text and tracks the span of each selected member. The second sample includes
   the removal cases in json.sqltest lines 1960–2002.
+* [json_edit](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/json/ops.rs#L86-L125)
+  shares a path loop across three modes. RattleSQL uses those modes with text offsets, recording
+  the deepest unmatched child while validating a document. See json.sqltest lines 2258–2349,
+  2385–2427 and 2618–2773 for inserts, replacement and missing containers.
 * [split_window_layer](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/translate/window.rs#L298)
   keeps GROUP BY and HAVING inside the window input. Its
   [expression rewrite](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/translate/window.rs#L415)
