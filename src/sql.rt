@@ -1503,11 +1503,12 @@ struct GroupInputs {
     slots: Vec<usize>,
     kinds: Vec<Kind>,
     outputs: Vec<Output>,
+    modified: Vec<usize>,
 }
 
 impl GroupInputs {
     fn new(slots: Vec<usize>, kinds: Vec<Kind>, width: usize) -> GroupInputs {
-        let mut inputs = GroupInputs { slots: Vec::new(), kinds: Vec::new(), outputs: Vec::new() };
+        let mut inputs = GroupInputs { slots: Vec::new(), kinds: Vec::new(), outputs: Vec::new(), modified: Vec::new() };
         for (slot, kind) in slots.into_iter().zip(kinds) {
             let output = if slot > width { Output::Window(slot - width - 1) } else {
                 let i = inputs.slots.len();
@@ -1518,6 +1519,32 @@ impl GroupInputs {
             inputs.outputs.push(output);
         }
         inputs
+    }
+
+    fn group_slot(&self, i: usize) -> Check<usize> {
+        match self.outputs.get(i) {
+            Some(Output::Group(slot)) => Ok(*slot),
+            _ => Err("expected an aggregate before windows"),
+        }
+    }
+
+    // Removing pending windows shifts result slots, including the hidden
+    // right operands. FILTER predicates still address the source row.
+    fn remap(&mut self, filters: &mut [(usize, Vec<Step>)], transforms: &mut [(usize, Transform)]) -> Check<()> {
+        for (slot, _) in filters {
+            *slot = self.group_slot(*slot)?;
+            self.modified.push(*slot);
+        }
+        for (slot, op) in transforms {
+            *slot = self.group_slot(*slot)?;
+            self.modified.push(*slot);
+            match op {
+                Transform::Pair(_, rhs) | Transform::Concat(rhs, _) | Transform::Case(rhs, _, _) =>
+                    *rhs = self.group_slot(*rhs)?,
+                Transform::Sign(_) | Transform::Scale(_) | Transform::Function(_) => {}
+            }
+        }
+        Ok(())
     }
 
     // The number of hidden inputs is known only after resolving every
@@ -1531,7 +1558,8 @@ impl GroupInputs {
 
     fn require(&mut self, slot: usize, kind: &Kind) -> Check<usize> {
         for (i, &other) in self.slots.iter().enumerate() {
-            if slot == other && *kind == self.kinds[i] { return Ok(i); }
+            // lag(count(*)) needs the raw count even beside a filtered or scaled count.
+            if slot == other && *kind == self.kinds[i] && !self.modified.contains(&i) { return Ok(i); }
         }
         if self.slots.len() >= 128 { return Err("too many grouped window inputs"); }
         self.slots.push(slot);
@@ -3619,13 +3647,15 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
         }
     }
     let inputs = if grouped && !pending.is_empty() {
-        if all || !computed.is_empty() || !transforms.is_empty() || !filters.is_empty() {
+        if all || !computed.is_empty() {
             return Err(PrepareError::Sql("expected simple keys and aggregates before windows"));
         }
         if by.iter().any(|(k, _)| *k > cols.len()) {
             return Err(PrepareError::Sql("cannot group by a window function"));
         }
-        Some(GroupInputs::new(std::mem::take(&mut slots), std::mem::take(&mut kinds), cols.len()))
+        let mut group = GroupInputs::new(std::mem::take(&mut slots), std::mem::take(&mut kinds), cols.len());
+        group.remap(&mut filters, &mut transforms)?;
+        Some(group)
     } else { None };
     let mut inputs = WindowInputs { table: &table, scope: visible, groups: inputs, scalar: grouped && !explicit };
     let window = bind_windows(&definitions, &mut inputs, pending, projected_windows, params, &mut keys, distinct)?;

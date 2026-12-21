@@ -255,7 +255,7 @@ class GroupTests(DatabaseCase):
             "SELECT count(*) FILTER (WHERE t.x>1) FROM t AS a",
             "SELECT count(*) FILTER (WHERE count(*)>0) FROM t",
             "SELECT count(*) FILTER (WHERE x>0) FROM t JOIN t AS b ON t.x=b.x",
-            "SELECT x,count(*) FILTER (WHERE y>0),rank() OVER (ORDER BY x) FROM t GROUP BY x",
+            "SELECT x,count(*) FILTER (WHERE y>0),rank() OVER (ORDER BY y) FROM t GROUP BY x",
             "SELECT x,count(*) AS c FROM t GROUP BY x HAVING count(*) FILTER (WHERE c>0)>0",
             "SELECT x,count(*) FROM t GROUP BY x ORDER BY count(*) FILTER (WHERE y>1)",
         ]:

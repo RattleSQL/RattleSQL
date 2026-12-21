@@ -332,7 +332,12 @@ ORDER BY AlbumId;
 
 Use group columns or simple aggregates as window inputs, partition keys and order keys.
 Write `count(*)` inside the window call, since the alias `songs` is defined in the same SELECT.
-For computed keys or arithmetic on grouped results, put the grouping in a subquery.
+On `main`, you can show a filtered count or a calculation beside a window.
+In the example, replace the first count with
+`count(*) FILTER (WHERE Milliseconds >= 240000) AS long_songs` and use
+`HAVING long_songs >= 3`. Album 4 has seven long songs. On the next row
+`lag(count(*))` still reports all eight songs on album 4.
+Put the grouping in a subquery to pass a calculated result to the window.
 
 ### Counting summary rows
 
@@ -1440,8 +1445,8 @@ List aggregates don't accept REAL values or OVER.
 Use a numeric result alias in HAVING.
 With a LEFT JOIN, FILTER sees the [completed rows](dialect.md#counting-long-songs),
 including NULLs for missing tracks. FILTER also works on WITHOUT ROWID tables.
-A window in the same SELECT and repeated filtered MIN or MAX on the same
-grouped column are unsupported.
+[Windows](#comparing-albums) can read the surviving groups. Repeated filtered
+MIN or MAX on the same grouped column is unsupported.
 
 On main, CASE can decide whether to show the finished aggregate. [Try](https://rattlesql.dev/coverage.html#picks)
 changing the track length. An album with fewer than ten songs gets NULL at any cutoff.

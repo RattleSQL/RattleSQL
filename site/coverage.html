@@ -99,12 +99,11 @@
     #picks table { table-layout: fixed; }
     #picks th:last-child { width: 53%; }
     #picks td:last-child { font: .82rem/1.5 var(--mono); }
-    #picks .next td:last-child, #picks mark, #albums .next td:nth-child(3), #albums mark { color: var(--orange); font-weight: bold; }
+    #picks .next td:last-child, #picks mark, #albums .next .answer, #albums mark { color: var(--orange); font-weight: bold; }
     #filter .inside { background: #1d2948; color: var(--cream); }
     #filter .next td:last-child, #filter mark { color: var(--orange); font-weight: bold; }
     #filter .skipped td:nth-child(2) { text-decoration: line-through; }
     #filter .inside th, #filter .next th { border-left: 3px solid var(--orange); }
-    #album-sql mark { white-space: nowrap; }
     #album-note { color: var(--cream); }
     #ties td, #ties thead th:not(:first-child) { text-align: right; font-variant-numeric: tabular-nums; }
     #ties th[scope=row] { font: inherit; color: inherit; }
@@ -426,22 +425,25 @@
     </details>
     <details id="albums">
       <summary>Which album comes before album 5?</summary>
-      <p>Change the minimum song count for Chinook’s first eight albums. Follow the highlighted row.</p>
+      <p>Raise the minimum to ten songs. Then compare FILTER and WHERE.
+        Both keep albums with at least three songs of four minutes or more.</p>
       <fieldset>
-        <legend>Minimum songs per album</legend>
-        <input type="radio" name="albums" id="all-albums" checked><label for="all-albums">All albums</label>
-        <input type="radio" name="albums" id="long-albums"><label for="long-albums">10+ songs</label>
+        <legend>Which songs count?</legend>
+        <input type="radio" name="albums" id="all-albums" value="all albums" checked><label for="all-albums">All albums</label>
+        <input type="radio" name="albums" id="long-albums" value="long albums"><label for="long-albums">10+ songs</label>
+        <input type="radio" name="albums" id="filter-albums" value="filtered songs"><label for="filter-albums">FILTER</label>
+        <input type="radio" name="albums" id="where-albums" value="long songs only"><label for="where-albums">WHERE</label>
       </fieldset>
       <p id="album-note" aria-live="polite"></p>
       <div class="plans">
         <table aria-label="Track counts for each album and its predecessor">
-          <thead><tr><th scope="col">Album</th><th scope="col">Songs</th>
-            <th scope="col">Previous</th><th scope="col" aria-label="Songs on previous album">Songs</th></tr></thead>
+          <thead><tr><th scope="col">Album</th><th scope="col" id="album-songs">Songs</th>
+            <th scope="col">Previous</th><th scope="col" id="previous-songs">Songs</th></tr></thead>
           <tbody id="album-rows"></tbody>
         </table>
         <pre id="album-sql"></pre>
       </div>
-      <p>Both runs read 3,503 tracks on 58 data pages.
+      <p>Each query reads 3,503 tracks on 58 data pages.
         <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/dialect.md#comparing-albums">Measurements</a></p>
     </details>
     <details id="ties">

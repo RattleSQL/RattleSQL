@@ -33,8 +33,10 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   With no GROUP BY, a regular aggregate still supplies one group on empty input. Validate HAVING before
   checking projected windows for nested aggregates. Consult only the last matching named definition.
   Keep bare columns out of window inputs. Compare empty and discarded groups in test_scalar_window.
-  With GROUP BY, collect hidden keys and aggregate inputs before mapping output slots. Remap HAVING
-  to group cells and ORDER BY to the combined row. Run windows in the surviving group buffer, then
+  When GroupInputs removes window slots, remap aggregate FILTER targets, transforms and their hidden
+  operands. Leave FILTER predicates on source columns. Never reuse a modified result for a raw window
+  input. Check test_summary_filters and test_summary_formulas. Remap HAVING to group cells and ORDER BY
+  to the combined row after adding hidden inputs. Run windows in the surviving group buffer, then
   DISTINCT on visible positions. Check the type of equal INTEGER and REAL keys after MIN/MAX.
   Group by resolved keys and effective frame before merging adjacent equal traversals. Preserve
   original output slots. Apply stable sorts from the innermost pass out. A repeated ORDER BY

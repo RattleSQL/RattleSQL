@@ -1336,6 +1336,37 @@ def parameter_cases(path):
              "FROM sample WHERE id>=? ORDER BY id LIMIT ?", [0, 4]),
         ])
         cases.extend([
+            ("SELECT count(*) OVER (),count(*) FILTER (WHERE id>?) AS hits,sum(count(*)) OVER () "
+             "FROM names HAVING hits>=?", [2, 5]),
+            ("SELECT count(*) FILTER (WHERE id>?),sum(count(*)) OVER () FROM names WHERE id<?", [0, -2]),
+            ("SELECT k,count(*) OVER (),count(*) FILTER (WHERE amount>=?) AS hits,lag(count(*),1,?) OVER w "
+             "FROM prices WHERE id<=? GROUP BY k HAVING hits>=? WINDOW w AS (ORDER BY k) ORDER BY k",
+             [2, b"none", 6, 1]),
+            ("SELECT k,lag(count(*)) OVER w,count(*) FILTER (WHERE id>=?),sum(count(*)) OVER w "
+             "FROM prices GROUP BY k WINDOW w AS (ORDER BY k) ORDER BY k LIMIT ? OFFSET ?", [3, 2, 1]),
+            ("SELECT k,rank() OVER (ORDER BY sum(id) DESC,k) AS r,sum(id) FILTER (WHERE id<?) AS part "
+             "FROM prices GROUP BY k HAVING part>=? ORDER BY r", [6, 2]),
+            ("SELECT k,min(id) FILTER (WHERE id>?),first_value(min(id)) OVER (ORDER BY k) "
+             "FROM prices GROUP BY k ORDER BY k", [1]),
+            ("SELECT k,lag(sum(id),?,?) OVER w,CASE WHEN count(*)>? THEN sum(id) ELSE ? END AS part,"
+             "sum(sum(id)) OVER w FROM prices GROUP BY k WINDOW w AS (ORDER BY k) ORDER BY part,k",
+             [1, "first", 1, -9]),
+            ("SELECT k,-sum(id) AS debit,rank() OVER (ORDER BY sum(id),k) AS r FROM prices WHERE k>=? "
+             "GROUP BY k ORDER BY r", [1]),
+            ("SELECT k,rank() OVER (ORDER BY count(*),k),count(*)+? AS amount_plus,sum(count(*)) OVER () "
+             "FROM prices GROUP BY k HAVING amount_plus>? ORDER BY k", [4, 5]),
+            ("SELECT k,count(*) OVER (),sum(id) FILTER (WHERE id>=?)-count(*) AS diff,lag(count(*)) OVER w "
+             "FROM prices GROUP BY k WINDOW w AS (ORDER BY k) ORDER BY diff,k", [3]),
+            ("SELECT k,count(*) OVER (),sum(id)/? AS halves,lag(sum(id)) OVER (ORDER BY k) "
+             "FROM prices GROUP BY k HAVING halves>=? ORDER BY k", [2, 2]),
+            ("SELECT k,count(*) FILTER (WHERE id>=?) FROM prices GROUP BY k ORDER BY lag(count(*)) OVER (ORDER BY k),k",
+             [6]),
+            ("SELECT count(*) OVER (),mod(sum(id),count(*) FILTER (WHERE id>?)),sum(count(*)) OVER () "
+             "FROM names WHERE id<?", [7, 5]),
+            ("SELECT count(*) OVER (),count(*) FILTER (WHERE raw=?) AS hits,max(count(*)) OVER () FROM sample", [b"7"]),
+            ("WITH q AS (SELECT id,k FROM prices ORDER BY id LIMIT ?) SELECT k,count(*) OVER (),"
+             "count(*) FILTER (WHERE id>=?) AS hits,lag(count(*)) OVER (ORDER BY k) "
+             "FROM q GROUP BY k HAVING hits>=? ORDER BY k", [6, 2, 1]),
             ("SELECT max(id),count(*) OVER () FROM names WHERE id>=?", [0]),
             ("SELECT max(id),count(*) OVER () FROM names WHERE id>=?", [99]),
             ("SELECT count(*) OVER (),sum(id),row_number() OVER () FROM names WHERE id=?", [0]),
@@ -1766,6 +1797,13 @@ REJECTED = [
     ("SELECT k,rank() OVER (ORDER BY id) FROM prices WHERE id>? GROUP BY k", [1]),
     ("SELECT lag(count(*),1,amount) OVER (ORDER BY k) FROM prices WHERE id>? GROUP BY k", [1]),
     ("SELECT count(*) OVER () AS n FROM prices GROUP BY k HAVING n>?", [0]),
+    ("SELECT k,count(*) FILTER (WHERE id>?),rank() OVER (ORDER BY amount) FROM prices GROUP BY k", [0]),
+    ("SELECT k,count(*)*?,rank() OVER (ORDER BY k) AS r FROM prices GROUP BY k HAVING r>0", [2]),
+    ("SELECT k,count(*) FILTER (WHERE id>?) AS n,lag(count(*)) OVER (ORDER BY n) FROM prices GROUP BY k", [0]),
+    ("SELECT id,count(*) FILTER (WHERE id>?),sum(count(*)) OVER () FROM prices", [1]),
+    ("SELECT k,lag(count(*)) OVER (ORDER BY k),count(*) FILTER (WHERE id>?) OVER () FROM prices GROUP BY k", [1]),
+    ("SELECT k,count(*) FILTER (WHERE id>?),lag(count(*) FILTER (WHERE id>?)) OVER (ORDER BY k) "
+     "FROM prices GROUP BY k", [1, 2]),
     ("SELECT count(*) OVER () AS n,max(id) FROM names HAVING n>?", [0]),
     ("SELECT count(*) OVER w FROM names HAVING count(*)>? WINDOW w AS (ORDER BY max(id))", [0]),
     ("SELECT min(id),rank() OVER (ORDER BY missing) FROM names LIMIT ?", [0]),

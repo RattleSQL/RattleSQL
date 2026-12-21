@@ -100,6 +100,7 @@ Pick three different artists and the reader decodes nine.
 How many of the last three songs run at least four minutes? [Try](https://rattlesql.dev/coverage.html#filter)
 moving the cutoff from `FILTER` to `WHERE`. At track 12 the answer changes from two to three.
 Both queries read [four data pages](docs/dialect.md#counting-long-songs).
+[Try](https://rattlesql.dev/coverage.html#albums) the same cutoff by album. Why does the previous album lose a song?
 
 On `main`, Chinook’s first album misses a 40-minute cutoff by **415 milliseconds**.
 [Try](https://rattlesql.dev/coverage.html#duration) switching from whole minutes to milliseconds to see which albums fit.

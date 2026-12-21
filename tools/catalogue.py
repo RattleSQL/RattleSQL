@@ -988,6 +988,25 @@ GROUP BY AlbumId HAVING count(*) >= ?
 WINDOW w AS (ORDER BY AlbumId)
 ORDER BY AlbumId"""
 
+ALBUM_FILTER = """SELECT AlbumId,
+  count(*)
+    FILTER (WHERE Milliseconds >= ?) AS long_songs,
+  lag(AlbumId) OVER w AS previous,
+  lag(count(*)) OVER w AS previous_songs
+FROM Track WHERE AlbumId BETWEEN ? AND ?
+GROUP BY AlbumId HAVING long_songs >= ?
+WINDOW w AS (ORDER BY AlbumId)
+ORDER BY AlbumId"""
+
+ALBUM_WHERE = """SELECT AlbumId, count(*) AS long_songs,
+  lag(AlbumId) OVER w AS previous,
+  lag(count(*)) OVER w AS previous_songs
+FROM Track WHERE Milliseconds >= ?
+  AND AlbumId BETWEEN ? AND ?
+GROUP BY AlbumId HAVING long_songs >= ?
+WINDOW w AS (ORDER BY AlbumId)
+ORDER BY AlbumId"""
+
 ALBUM_SUMMARY = """SELECT max(Milliseconds) AS longest,
   count(*) AS tracks, count(*) OVER () AS summaries
 FROM Track WHERE AlbumId=?"""
@@ -1003,6 +1022,18 @@ GROUP_WINDOWS = [
      "FROM Track WHERE AlbumId=?", [1], (1, 4, 20)),
     ("page summary", "SELECT max(length_ms),count(*) OVER () AS summaries FROM "
      "(SELECT Milliseconds AS length_ms FROM Track ORDER BY TrackId LIMIT ?) q", [5], (1, 2, 5)),
+    ("filtered songs", ALBUM_FILTER, [240000, 1, 8, 3], (6, 58, 3503)),
+    ("long songs only", ALBUM_WHERE, [240000, 1, 8, 3], (6, 58, 3503)),
+    ("filtered CTE", "WITH q AS (SELECT AlbumId,count(*) AS songs,count(*) FILTER (WHERE Milliseconds>=?) AS long_songs "
+     "FROM Track WHERE AlbumId BETWEEN ? AND ? GROUP BY AlbumId HAVING long_songs>=?) "
+     "SELECT AlbumId,long_songs,lag(AlbumId) OVER w AS previous,lag(songs) OVER w AS previous_songs "
+     "FROM q WINDOW w AS (ORDER BY AlbumId) ORDER BY AlbumId", [240000, 1, 8, 3], (6, 58, 3503)),
+    ("minutes by album", "SELECT AlbumId,rank() OVER (ORDER BY sum(Milliseconds) DESC,AlbumId) AS place,"
+     "sum(Milliseconds)/? AS minutes,lag(sum(Milliseconds)) OVER (ORDER BY AlbumId) AS prior_ms "
+     "FROM Track WHERE AlbumId BETWEEN ? AND ? GROUP BY AlbumId HAVING minutes>=? ORDER BY place",
+     [60000, 1, 8, 25], (6, 58, 3503)),
+    ("longest songs", "SELECT count(*) OVER (),count(*) FILTER (WHERE Milliseconds>=?) AS long_songs,"
+     "max(Milliseconds)/?,sum(count(*)) OVER () FROM Track WHERE AlbumId=?", [240000, 60000, 1], (1, 4, 20)),
     ("all albums", ALBUM_COUNTS, [1, 8, 1], (8, 58, 3503)),
     ("long albums", ALBUM_COUNTS, [1, 8, 10], (5, 58, 3503)),
     ("album CTE", "WITH q AS (SELECT AlbumId,count(*) AS songs FROM Track WHERE AlbumId BETWEEN ? AND ? "
@@ -1437,10 +1468,12 @@ def run(app, env):
                     winners[name] = answer
                 if group == "window filters" and name in ("filter", "where"):
                     filter_results[name] = {"sql": sql, "params": params, **answer, "work": cost}
-                if sql == ALBUM_COUNTS or (group == "remainders" and name in ("whole minutes", "exact time")):
+                if sql in (ALBUM_COUNTS, ALBUM_FILTER, ALBUM_WHERE) or (
+                        group == "remainders" and name in ("whole minutes", "exact time")):
                     album_results[name] = {"sql": sql, "params": params, **answer, "work": cost}
-                if name == "album CTE" and answer["rows"] != album_results["long albums"]["rows"]:
-                    raise ValueError("album counts changed in the CTE")
+                original = {"album CTE": "long albums", "filtered CTE": "filtered songs"}.get(name)
+                if original and answer["rows"] != album_results[original]["rows"]:
+                    raise ValueError(f"{original} changed in the CTE")
                 if replay_file:
                     replay = {"sql": sql, "params": params, **answer, "work": cost}
                     path_on_site = ROOT / f"site/{replay_file}.json"

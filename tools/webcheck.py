@@ -402,13 +402,22 @@ def coverage(page, url):
         fits(page)
         press(page, "#duration input:checked", "ArrowRight")
     visit(page, url + "coverage.html#albums", "#albums[open] #album-sql mark")
-    for name, previous in (("all albums", 4), ("long albums", 1)):
+    for name, previous, clause, current, prior, answer in (
+        ("all albums", 4, "HAVING count(*) >= 1", "Songs", "Songs", 4),
+        ("long albums", 1, "HAVING count(*) >= 10", "Songs", "Songs", 1),
+        ("filtered songs", 4, "FILTER (WHERE Milliseconds >= 240000) AS long_songs,", "4 min+", "Songs", 8),
+        ("long songs only", 4, "WHERE Milliseconds >= 240000", "4 min+", "4 min+", 7),
+    ):
         run = albums[name]
         statement = run["sql"]
         for value in run["params"]:
             statement = statement.replace("?", str(value), 1)
         assert page.locator("#album-sql").text_content() == statement
-        assert page.inner_text("#album-sql mark") == f"HAVING count(*) >= {run['params'][-1]}"
+        assert page.inner_text("#album-sql mark") == clause
+        assert page.locator("#album-sql").evaluate("el => el.scrollWidth <= el.clientWidth")
+        assert page.inner_text("#album-songs") == current
+        assert page.inner_text("#previous-songs") == prior
+        assert page.inner_text("#album-rows .next .answer") == str(answer)
         cells = ["NULL" if x is None else str(x) for row in run["rows"] for x in row]
         assert page.locator("#album-rows :is(th,td)").all_text_contents() == cells
         assert page.inner_text("#album-rows .next td:nth-child(3)") == str(previous)

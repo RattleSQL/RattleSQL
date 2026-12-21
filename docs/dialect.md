@@ -305,6 +305,21 @@ eight albums. Each visits 58 data pages and decodes 3,503 rows. The current plan
 Track for this range. The [same test](../tools/catalogue.py) ranks album 141 first
 with 57 songs and checks that the running count ends at 3,503 on album 347.
 
+On `main`, require three songs of at least four minutes each. Six albums
+qualify either way. The [demo](https://rattlesql.dev/coverage.html#albums)
+shows how many songs from album 4 reach the next row.
+
+| Where the cutoff applies | Long songs on album 5 | Previous album | Songs counted by LAG |
+|---|---:|---:|---:|
+| FILTER on the first count | 14 | 4 | 8 |
+| WHERE before grouping | 14 | 4 | 7 |
+
+The direct FILTER query and the two-step CTE return identical rows.
+All three queries read 3,503 tracks on 58 pages. The CLI,
+Python and Node check the [published rows](../site/albums.json) against SQLite.
+Another [384 cases](../tools/windows.py) vary FILTER, arithmetic, HAVING
+and the direction of the running total.
+
 ## Longest tracks
 
 Run `make catalogue` with the checked CLI and library to compare the [album query](cli.md#numbering-tracks-within-an-album)
@@ -358,7 +373,7 @@ Sort tracks by total album duration without returning that total, or use
 to show one total per album. Both read 3,503 tracks on 58 pages. Album 229
 leads with 70,665,582 ms. Its first track is “A Tale of Two Cities”.
 
-`make windows` generates [18,094 queries](../tools/windows.py) on a separate snapshot.
+`make windows` generates [18,478 queries](../tools/windows.py) on a separate snapshot.
 The fixture mixes INTEGER 1, REAL 1.0, TEXT '1' and a single byte 0x31. The first two
 share a partition, the other two each have their own. In 4,608 cases the same sort keys
 reappear with different frames. These check SQLite's exact traversal on two unindexed

@@ -725,6 +725,70 @@ class WindowTests(DatabaseCase):
             "SELECT DISTINCT count(*) OVER (PARTITION BY k) FROM ga GROUP BY k,x ORDER BY 1",
             "SELECT k AS label,rank() OVER (ORDER BY sum(x) DESC) AS r FROM ga GROUP BY label ORDER BY r,label")
 
+    def test_summary_filters(self):
+        self.create("""CREATE TABLE t(k INTEGER, v INTEGER, id INTEGER PRIMARY KEY);
+                       CREATE INDEX ix ON t(k);
+                       INSERT INTO t VALUES (1,5,-2),(1,-1,3),(1,6,4),(2,NULL,5),(3,9,7),(3,8,9);""")
+        self.compare(
+            "SELECT k,count(*) FILTER (WHERE v>0),rank() OVER (ORDER BY k) FROM t GROUP BY k",
+            "SELECT k,rank() OVER w,count(*) FILTER (WHERE id<0),lag(count(*)) OVER w,"
+            "sum(count(*)) OVER w FROM t GROUP BY k WINDOW w AS (ORDER BY k) ORDER BY k",
+            "SELECT count(*) OVER (),count(*) FILTER (WHERE v>5),first_value(count(*)) OVER () FROM t",
+            "SELECT count(*) FILTER (WHERE id>0),count(*) OVER (),max(v) FILTER (WHERE v<3) "
+            "FROM t WHERE id>10 HAVING count(*)=0",
+            "SELECT count(*) FILTER (WHERE v>0) AS n,count(*) OVER () AS visible,k,avg(v) FILTER (WHERE v<5),"
+            "rank() OVER (ORDER BY count(*) DESC,k) AS pos FROM t GROUP BY k HAVING n>0 ORDER BY pos,k",
+            "SELECT k,count(*) FILTER (WHERE v>0) AS n,lag(count(*)) OVER (ORDER BY k) AS prior "
+            "FROM t GROUP BY k HAVING count(*)>0 ORDER BY n,k",
+            "SELECT k,min(v) FILTER (WHERE v<6),first_value(min(v)) OVER (ORDER BY k) FROM t GROUP BY k ORDER BY k",
+            "SELECT count(*) FILTER (WHERE v>0),k,sum(count(*)) FILTER (WHERE k<3) OVER (ORDER BY k) "
+            "FROM t GROUP BY k ORDER BY k",
+            "SELECT count(*) FILTER (WHERE v<0),sum(count(*)) OVER () FROM (SELECT v FROM t LIMIT 0)",
+            "WITH q AS (SELECT k,v FROM t ORDER BY id LIMIT 5) SELECT k,count(*) OVER (),"
+            "count(*) FILTER (WHERE v>0) AS n FROM q GROUP BY k HAVING n>0 ORDER BY k",
+        )
+        for access in ("", "NOT INDEXED"):
+            self.compare(
+                f"SELECT count(*) OVER (),count(*) FILTER (WHERE rowid>0),sum(count(*)) OVER () FROM t {access} WHERE k=1",
+                f"SELECT count(*) OVER (),count(*) FILTER (WHERE v>0),sum(sum(v)) OVER () FROM t {access} WHERE k=1")
+        for cutoff in (0, 5, 20):
+            direct = (f"SELECT k,count(*) FILTER (WHERE v>={cutoff}) AS n,lag(count(*)) OVER (ORDER BY k) AS prev,"
+                      "sum(count(*)) OVER (ORDER BY k) AS total FROM t GROUP BY k HAVING n>0 ORDER BY k")
+            staged = (f"WITH q AS (SELECT k,count(*) AS c,count(*) FILTER (WHERE v>={cutoff}) AS n "
+                      "FROM t GROUP BY k HAVING n>0) SELECT k,n,lag(c) OVER (ORDER BY k) AS prev,"
+                      "sum(c) OVER (ORDER BY k) AS total FROM q ORDER BY k")
+            self.compare(direct, staged)
+            self.assertEqual(self.cli(direct), self.cli(staged))
+
+    def test_summary_formulas(self):
+        self.create("""CREATE TABLE t(k TEXT,v INTEGER,id INTEGER PRIMARY KEY);
+                       INSERT INTO t VALUES ('a',5,1),('a',6,2),('b',NULL,3),('c',-9,4);""")
+        self.compare(
+            "SELECT row_number() OVER (),count(*)*10,first_value(count(*)) OVER () FROM t",
+            "SELECT count(*) OVER (),sum(v)+count(*),max(sum(v)) OVER () FROM t",
+            "SELECT count(*) OVER (),mod(sum(v),count(*) FILTER (WHERE v>0)),sum(count(*)) OVER () FROM t",
+            "SELECT k,count(*) OVER (),k || ':' || count(*) AS label,lag(count(*)) OVER (ORDER BY k) "
+            "FROM t GROUP BY k HAVING label LIKE '_:1' ORDER BY k",
+            "SELECT k,lag(sum(v)) OVER (ORDER BY k),CASE WHEN count(*)>1 THEN sum(v) ELSE 0 END AS part,"
+            "sum(sum(v)) OVER () FROM t GROUP BY k ORDER BY part,k",
+            "SELECT k,-sum(v),rank() OVER (ORDER BY sum(v) DESC,k) AS pos,sum(v)-count(*) AS gap "
+            "FROM t GROUP BY k ORDER BY pos",
+            "SELECT k,count(*) OVER (),typeof(sum(v)),sum(sum(v)) OVER () FROM t GROUP BY k ORDER BY -sum(v),k",
+            "SELECT k,rank() OVER (ORDER BY count(*),k),1+count(*) AS n,sum(count(*)) OVER (ORDER BY k) "
+            "FROM t GROUP BY k HAVING n>1 ORDER BY k",
+            "SELECT DISTINCT count(*) OVER (),count(*)*10 FROM t GROUP BY k ORDER BY 2",
+            "SELECT k,mod(count(*),2),count(*) OVER (),max(count(*)) OVER () FROM t GROUP BY k ORDER BY k",
+            "SELECT k,count(*) FILTER (WHERE v>5) AS n FROM t GROUP BY k ORDER BY lag(count(*)) OVER (ORDER BY k),k",
+        )
+        for sql in (
+            "SELECT k,count(*) OVER (),sum(v)+count(*) FROM t",
+            "SELECT k,lag(count(*)) OVER (ORDER BY n),count(*)+1 AS n FROM t GROUP BY k",
+            "SELECT k,rank() OVER (ORDER BY v),count(*) FILTER (WHERE v>0) FROM t GROUP BY k",
+            "SELECT k,rank() OVER (ORDER BY k) AS r,count(*)*10 FROM t GROUP BY k HAVING r>0",
+            "SELECT k,count(*) FILTER (WHERE v>0),count(*) FILTER (WHERE v<0) OVER () FROM t GROUP BY k",
+        ):
+            self.cli(sql, error=True)
+
     def test_grouped_limits(self):
         self.create("""CREATE TABLE t(k INTEGER PRIMARY KEY,b BLOB);
             INSERT INTO t VALUES(1,zeroblob(1048576));

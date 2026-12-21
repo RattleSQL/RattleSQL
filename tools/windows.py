@@ -283,6 +283,7 @@ def queries():
                f"{source} ORDER BY n,s")
 
     yield from scalar_windows()
+    yield from modified_aggregates()
 
 
 def scalar_windows():
@@ -298,6 +299,22 @@ def scalar_windows():
         yield (f"SELECT row_number() OVER (),{measure} AS m,first_value({measure}) OVER w,"
                f"count(*) OVER w,lag(count(*),0,-1) OVER w FROM {table} {where} {having} "
                f"WINDOW w AS (PARTITION BY count(b) ORDER BY max(id) {frame}) ORDER BY m")
+
+
+def modified_aggregates():
+    # A neighboring window needs the original aggregate even when a visible
+    # result on the same column has its own FILTER or arithmetic.
+    for table, guard, raw, having, direction, edit in product(
+        ["t", "(SELECT id,b,c FROM t ORDER BY id LIMIT 80) q"],
+        ["id<0", "b>0", "b IS NULL", "id>75"],
+        ["count(*)", "sum(id)", "count(b)", "sum(b)"],
+        ["", "HAVING m>0", "HAVING count(*)>12"],
+        ["ASC", "DESC"],
+        ["", "+count(*)"],
+    ):
+        yield (f"SELECT c,rank() OVER (ORDER BY {raw} DESC,c),{raw} FILTER (WHERE {guard}){edit} AS m,"
+               f"lag({raw}) OVER w,sum({raw}) OVER w FROM {table} GROUP BY c {having} "
+               f"WINDOW w AS (ORDER BY c {direction}) ORDER BY m,c")
 
 
 def filtered():

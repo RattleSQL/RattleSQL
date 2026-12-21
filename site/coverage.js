@@ -477,8 +477,14 @@ function showAlbums(runs) {
   const code = document.getElementById('album-sql');
   const note = document.getElementById('album-note');
   function display() {
-    const filtered = document.getElementById('long-albums').checked;
-    const {sql, params, rows} = runs[filtered ? 'long albums' : 'all albums'];
+    const choice = document.querySelector('#albums input:checked').value;
+    const {sql, params, rows} = runs[choice];
+    const filter = choice === 'filtered songs';
+    const where = choice === 'long songs only';
+    document.getElementById('album-songs').textContent = filter || where ? '4 min+' : 'Songs';
+    const prior = document.getElementById('previous-songs');
+    prior.textContent = where ? '4 min+' : 'Songs';
+    prior.setAttribute('aria-label', where ? 'Songs of four minutes or more on previous album' : 'Songs on previous album');
     body.replaceChildren();
     for (const [album, songs, previous, count] of rows) {
       const row = append(body, 'tr');
@@ -486,12 +492,15 @@ function showAlbums(runs) {
       for (const value of [songs, previous, count]) append(row, 'td', value ?? 'NULL');
       if (album === 5) {
         row.className = 'next';
-        note.textContent = `Album ${previous} comes before album 5. ` + (filtered
-          ? 'HAVING drops albums 2, 3 and 4 before lag() runs.'
-          : 'Every album has at least one song, so all eight stay in the result.');
+        row.cells[filter || where ? 3 : 2].className = 'answer';
+        const explanation = filter ? `FILTER changes only the first count. lag() still sees all ${count} songs on album ${previous}.`
+          : where ? `WHERE removes the shorter songs before grouping. lag() sees only the ${count} long songs.`
+          : choice === 'long albums' ? 'HAVING drops albums 2, 3 and 4 before lag() runs.'
+          : 'Every album has at least one song, so all eight stay in the result.';
+        note.textContent = `Album ${previous} comes before album 5. ` + explanation;
       }
     }
-    showClause(code, sql, params, 'HAVING');
+    showClause(code, sql, params, filter ? 'FILTER' : where ? 'WHERE' : 'HAVING');
   }
   document.querySelector('#albums fieldset').addEventListener('change', display);
   display();
