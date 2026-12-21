@@ -263,6 +263,18 @@ class Progress(unittest.TestCase):
                 self.assertEqual(events, list(range(interval, visits, interval)))
                 self.assertEqual(result, rows)
             self.assertTrue(visit(source, sql + " LIMIT 0", self.fail, params, on_progress=self.fail))
+            for op in (" UNION ", " EXCEPT ", " INTERSECT "):
+                distinct = op.join(arms)
+                self.assertTrue(visit(source, distinct + " LIMIT 0", self.fail, params, on_progress=self.fail))
+                for stop in stops[:-1]:
+                    events.clear()
+                    self.assertFalse(visit(source, distinct + " LIMIT 1", self.fail, params,
+                                           on_progress=lambda n: events.append(n) or n < stop))
+                    self.assertEqual(events, list(range(1, stop+1)))
+                result, events = [], []
+                self.assertTrue(visit(source, distinct, result.append, params, on_progress=events.append))
+                self.assertEqual(events, list(range(1, visits)))
+                self.assertEqual(result, [(1,), (2,), (3,), (b"\x01",)] if op == " UNION " else [])
             ordered = sql + " ORDER BY 1 DESC"
             self.assertTrue(visit(source, ordered + " LIMIT 0", self.fail, params, on_progress=self.fail))
             for stop in stops[:-1]:
@@ -353,3 +365,6 @@ class Progress(unittest.TestCase):
         self.assertEqual(prefix, [(7,)])
         with self.assertRaisesRegex(rattlesql.OperationalError, "repeated page"):
             rattlesql.visit_image(bad, compound + " ORDER BY answer LIMIT 1", self.fail)
+        for op in ("UNION", "INTERSECT", "EXCEPT"):
+            with self.assertRaisesRegex(rattlesql.OperationalError, "repeated page"):
+                rattlesql.visit_image(bad, compound.replace("UNION ALL", op) + " LIMIT 1", self.fail)

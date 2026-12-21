@@ -32,12 +32,18 @@
     #count-pages td { color: var(--cream); }
     #count-pages .different, #count-pages mark { color: var(--orange); font-weight: bold; }
     @media (max-width: 840px) { #count-pages .plans { grid-template-columns: 100%; gap: .3rem; } }
-    #library .plans { margin: 1rem 0 .5rem; align-items: start; grid-template-columns: 4fr 5fr; }
-    #library table { margin: 0; }
+    #title-rows { overflow-y: auto; max-height: 15rem; scrollbar-color: var(--orange) #101837; }
+    #title-count { display: block; margin: 0 0 .8rem; color: var(--orange); font: 600 1.25rem Space, sans-serif; }
+    #title-sets mark { color: var(--orange); font-weight: bold; }
+    :is(#library, #title-sets) .plans { margin: 1rem 0 .5rem; align-items: start; grid-template-columns: 4fr 5fr; }
+    :is(#library, #title-sets) table { margin: 0; }
     #library td:first-child, #library td:nth-child(2) { white-space: nowrap; }
     #library td:nth-child(2), #library mark { font: bold .85rem var(--mono); color: var(--orange); }
-    @media (max-width: 840px) { #library .plans { grid-template-columns: 100%; } }
-    @media (max-width: 480px) { #library pre { font-size: min(.8rem, 3vw); padding: .65rem; } }
+    @media (max-width: 840px) { :is(#library, #title-sets) .plans { grid-template-columns: 100%; } }
+    @media (max-width: 480px) {
+      #library pre { font-size: min(.8rem, 3vw); padding: .65rem; }
+      #title-sets pre { font-size: min(.85rem, 3.65vw); padding: .65rem; }
+    }
     #engines td { font-variant-numeric: tabular-nums; }
     #engines th { overflow-wrap: normal; }
     #engines code { white-space: nowrap; }
@@ -104,10 +110,10 @@
     #neighbors dt { font: .85rem var(--mono); color: var(--orange); }
     #neighbors dd { margin: .3rem 0 .6rem; min-height: 3em; }
     #track-title { color: var(--cream); font: 600 1.25rem/1.4 Space, sans-serif; }
-    :is(#count-pages, #library, #credit-list, #spelling, #neighbors, #ties, #albums, #duration, #filter, #picks, #elements, #records, #playlist-cuts, #discs, #missing-credits, #totals) summary { color: var(--cream); font-size: 1.2rem; }
-    :is(#count-pages, #library, #credit-list, #spelling, #neighbors, #ties, #albums, #duration, #filter, #picks, #elements, #records, #playlist-cuts, #discs, #missing-credits, #totals) fieldset { display: inline-flex; padding: .22rem; border-radius: .7rem; min-width: 0; flex-wrap: wrap; }
-    :is(#count-pages, #library, #credit-list, #spelling, #neighbors, #ties, #albums, #duration, #filter, #picks, #elements, #records, #playlist-cuts, #discs, #missing-credits, #totals) label { padding: .55rem clamp(.45rem, 2vw, .9rem); }
-    :is(#count-pages, #library, #credit-list, #spelling, #neighbors, #ties, #albums, #duration, #filter, #picks, #elements, #records, #playlist-cuts, #discs, #missing-credits, #totals) input:focus-visible + label { outline: 2px solid var(--orange); outline-offset: 2px; }
+    :is(#count-pages, #library, #title-sets, #credit-list, #spelling, #neighbors, #ties, #albums, #duration, #filter, #picks, #elements, #records, #playlist-cuts, #discs, #missing-credits, #totals) summary { color: var(--cream); font-size: 1.2rem; }
+    :is(#count-pages, #library, #title-sets, #credit-list, #spelling, #neighbors, #ties, #albums, #duration, #filter, #picks, #elements, #records, #playlist-cuts, #discs, #missing-credits, #totals) fieldset { display: inline-flex; padding: .22rem; border-radius: .7rem; min-width: 0; flex-wrap: wrap; }
+    :is(#count-pages, #library, #title-sets, #credit-list, #spelling, #neighbors, #ties, #albums, #duration, #filter, #picks, #elements, #records, #playlist-cuts, #discs, #missing-credits, #totals) label { padding: .55rem clamp(.45rem, 2vw, .9rem); }
+    :is(#count-pages, #library, #title-sets, #credit-list, #spelling, #neighbors, #ties, #albums, #duration, #filter, #picks, #elements, #records, #playlist-cuts, #discs, #missing-credits, #totals) input:focus-visible + label { outline: 2px solid var(--orange); outline-offset: 2px; }
     :is(#ties, #albums, #duration, #filter, #picks, #elements, #records, #playlist-cuts, #discs, #missing-credits, #totals) .plans { grid-template-columns: 4fr 5fr; }
     :is(#albums, #duration, #filter, #picks) .plans { align-items: start; margin: 1rem 0; }
     :is(#albums, #duration, #filter, #picks) table { margin: 0; font-variant-numeric: tabular-nums; }
@@ -221,12 +227,11 @@
       The three applications run through the CLI, Python and Node.js.</p>
     <details id="engines">
       <summary>SQLite, RattleSQL and Turso</summary>
-      <p>RattleSQL matched SQLite on <strong>123 parameterized queries</strong>.
-        Turso 0.8.4 matched 121. The two differences involve
+      <p>RattleSQL matched SQLite on <strong>138 parameterized queries</strong>.
+        Turso 0.8.4 matched 136. The two differences involve
         <a href="#count-pages">paging through counts</a>.</p>
-      <p>The 121 matches include 505 rows from three applications and a
-        <a href="#spelling">spelling check</a> on all 3,503 titles.
-        <a href="#library">Try</a> a search across artists, albums and songs.</p>
+      <p>All three agreed on 11,201 rows. Compare <a href="#title-sets">title tracks</a>,
+        <a href="#library">search results</a> and the <a href="#spelling">spelling</a> of all 3,503 titles.</p>
       <p>We also compared 358 queries from Turso’s test suite with SQLite 3.53.1.</p>
       <table aria-label="First sample compared with SQLite">
         <thead><tr><th scope="col">Engine</th><th scope="col">In order</th><th scope="col">Other order</th><th scope="col">Refused</th></tr></thead>
@@ -290,6 +295,27 @@ WHERE time('not a time');</pre>
       </div>
       <p>SQLite, RattleSQL and Turso returned the same six hits.
         <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/cli.md#sorting-a-combined-result">Run locally</a></p>
+    </details>
+    <details id="title-sets">
+      <summary>Which title tracks are missing from their albums?</summary>
+      <p>Chinook has 53 album titles that are also track names. Three appear only on other albums.
+        A different three also name an artist.</p>
+      <fieldset>
+        <legend>Match an album title</legend>
+        <input type="radio" name="title-set" id="title-both" checked><label for="title-both">All 53</label>
+        <input type="radio" name="title-set" id="title-away"><label for="title-away">Off album</label>
+        <input type="radio" name="title-set" id="title-three"><label for="title-three">Artist too</label>
+      </fieldset>
+      <div class="plans">
+        <div>
+          <span id="title-count" role="status"></span>
+          <div id="title-rows" tabindex="0" role="region" aria-label="Matching track names"></div>
+        </div>
+        <pre id="set-sql"></pre>
+      </div>
+      <p>One match is a coincidence. <em>Greatest Hits</em> is a Lenny Kravitz album.
+        The track with that name is an episode of <em>Lost</em>.
+        <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/cli.md#matching-titles">Run locally</a></p>
     </details>
     <details id="credits">
       <summary>Three songs. How many records?</summary>

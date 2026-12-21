@@ -124,5 +124,221 @@
         "decoded": 4125
       }
     }
+  ],
+  "sets": [
+    {
+      "sql": "SELECT Title AS title FROM Album\nWHERE AlbumId>=?\nINTERSECT\nSELECT Name AS title FROM Track\nWHERE TrackId>=?\nORDER BY title",
+      "params": [
+        1,
+        1
+      ],
+      "columns": [
+        "title"
+      ],
+      "rows": [
+        [
+          "...And Justice For All"
+        ],
+        [
+          "Ace Of Spades"
+        ],
+        [
+          "American Idiot"
+        ],
+        [
+          "Are You Experienced?"
+        ],
+        [
+          "Back to Black"
+        ],
+        [
+          "Balls to the Wall"
+        ],
+        [
+          "Battlestar Galactica: The Story So Far"
+        ],
+        [
+          "Black Sabbath"
+        ],
+        [
+          "Blood Sugar Sex Magik"
+        ],
+        [
+          "Body Count"
+        ],
+        [
+          "Brave New World"
+        ],
+        [
+          "By The Way"
+        ],
+        [
+          "Cafezinho"
+        ],
+        [
+          "Californication"
+        ],
+        [
+          "Chemical Wedding"
+        ],
+        [
+          "Da Lama Ao Caos"
+        ],
+        [
+          "Dance Of Death"
+        ],
+        [
+          "Deixa Entrar"
+        ],
+        [
+          "Emergency On Planet Earth"
+        ],
+        [
+          "Faceless"
+        ],
+        [
+          "Fear Of The Dark"
+        ],
+        [
+          "Fireball"
+        ],
+        [
+          "Greatest Hits"
+        ],
+        [
+          "Heart of the Night"
+        ],
+        [
+          "Houses Of The Holy"
+        ],
+        [
+          "Into The Light"
+        ],
+        [
+          "Iron Maiden"
+        ],
+        [
+          "Killers"
+        ],
+        [
+          "Let There Be Rock"
+        ],
+        [
+          "Living After Midnight"
+        ],
+        [
+          "Maquinarama"
+        ],
+        [
+          "Master Of Puppets"
+        ],
+        [
+          "Miles Ahead"
+        ],
+        [
+          "Minas"
+        ],
+        [
+          "Minha Historia"
+        ],
+        [
+          "Morning Dance"
+        ],
+        [
+          "No Prayer For The Dying"
+        ],
+        [
+          "Out Of Exile"
+        ],
+        [
+          "Outbreak"
+        ],
+        [
+          "Powerslave"
+        ],
+        [
+          "Prenda Minha"
+        ],
+        [
+          "Restless and Wild"
+        ],
+        [
+          "Revelations"
+        ],
+        [
+          "Ride The Lightning"
+        ],
+        [
+          "Seventh Son of a Seventh Son"
+        ],
+        [
+          "St. Anger"
+        ],
+        [
+          "Stormbringer"
+        ],
+        [
+          "The Battle Rages On"
+        ],
+        [
+          "The Real Thing"
+        ],
+        [
+          "Transmission"
+        ],
+        [
+          "Up An' Atom"
+        ],
+        [
+          "Walking Into Clarksdale"
+        ],
+        [
+          "Zooropa"
+        ]
+      ]
+    },
+    {
+      "sql": "SELECT Title AS title FROM Album\nWHERE AlbumId>=?\nINTERSECT\nSELECT Name AS title FROM Track\nWHERE TrackId>=?\nEXCEPT\nSELECT a.Title FROM Album a\nJOIN Track t ON a.AlbumId=t.AlbumId\nWHERE a.Title=t.Name\nORDER BY 1",
+      "params": [
+        1,
+        1
+      ],
+      "columns": [
+        "title"
+      ],
+      "rows": [
+        [
+          "Greatest Hits"
+        ],
+        [
+          "Houses Of The Holy"
+        ],
+        [
+          "Iron Maiden"
+        ]
+      ]
+    },
+    {
+      "sql": "SELECT Title AS title FROM Album\nWHERE AlbumId>=?\nINTERSECT\nSELECT Name AS title FROM Track\nWHERE TrackId>=?\nINTERSECT\nSELECT Name AS title FROM Artist\nWHERE ArtistId>=?\nORDER BY title",
+      "params": [
+        1,
+        1,
+        1
+      ],
+      "columns": [
+        "title"
+      ],
+      "rows": [
+        [
+          "Black Sabbath"
+        ],
+        [
+          "Body Count"
+        ],
+        [
+          "Iron Maiden"
+        ]
+      ]
+    }
   ]
 }

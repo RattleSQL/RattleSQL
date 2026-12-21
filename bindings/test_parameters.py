@@ -145,6 +145,30 @@ class TypedParameters(unittest.TestCase):
                 sql = " UNION ALL ".join(arms) + f" ORDER BY {order}{direction},x,y{page}"
                 self.compare_page(ref, db, sql, [])
 
+    def test_set_pages(self):
+        # The second column makes each input unique. Repeated keys
+        # across SELECTs can still have different storage classes.
+        rng = random.Random(937)
+        with closing(sqlite3.connect(self.path.as_uri() + "?mode=ro&immutable=1", uri=True)) as ref, \
+                closing(rattlesql.connect_image(self.image)) as db:
+            for _ in range(4000):
+                sql, args = "", []
+                count = rng.randint(2, 8)
+                keys = (["raw", "s", "b", "n", "insensitive", "trimmed"] if count <= 3 else
+                        rng.choice([["raw", "s", "b", "n"], ["insensitive"], ["trimmed"]]))
+                for i in range(count):
+                    if i:
+                        sql += rng.choice([" UNION ", " INTERSECT ", " EXCEPT "])
+                    key = rng.choice(keys + ["1.0", "1", "NULL", "?"])
+                    if key == "?":
+                        args.append(rng.choice([None, "A", b"A", "a\\0b", 7, 2**53+1]))
+                    sql += f"SELECT {key} AS k,id FROM sample WHERE id<?"
+                    args.append(rng.choice([0, 5, 9, 18]))
+                order = rng.choice(["", " ORDER BY id", " ORDER BY k DESC NULLS FIRST,id",
+                                    " ORDER BY k COLLATE BINARY,id", " ORDER BY 2 DESC,1"])
+                self.compare_page(ref, db, sql + order + " LIMIT ? OFFSET ?",
+                                  args + [rng.choice([1, 9, 100]), rng.choice([0, 3])])
+
     def test_frame_parameter_budget(self):
         # A constant BLOB is a bound operand. Each returned copy still
         # consumes the same space as a value read from a selected row.

@@ -239,7 +239,44 @@ those in skipped queries. A bad column in the last SELECT fails before the first
 callback. A read error can still follow earlier rows.
 
 The order here describes this snapshot and plan. [Try](https://rattlesql.dev/coverage.html#count-pages)
-a page of counts. UNION without ALL, INTERSECT and EXCEPT are unsupported.
+a page of counts.
+
+### Matching titles
+
+[Try](https://rattlesql.dev/coverage.html#title-sets) finding the tracks that share an album title
+but never appear on that album. `INTERSECT` finds 53 names in both tables.
+`EXCEPT` removes the 50 that occur on an album of the same name.
+
+```sql
+SELECT Title AS title FROM Album
+INTERSECT
+SELECT Name FROM Track
+EXCEPT
+SELECT a.Title FROM Album a JOIN Track t ON a.AlbumId = t.AlbumId
+WHERE a.Title = t.Name
+ORDER BY title;
+```
+
+The three remaining names are *Greatest Hits*, *Houses Of The Holy* and *Iron Maiden*.
+Try changing the first operator to `UNION` and removing the EXCEPT clause.
+That returns all 3,551 names, once each.
+
+On main, combine two to eight SELECTs with UNION, INTERSECT and EXCEPT.
+They apply from left to right and compare whole rows before the final ORDER BY, LIMIT and OFFSET.
+NULL matches NULL. Integers and reals compare numerically. Text and BLOBs are distinct.
+The first declared collation at each position determines equality. A COLLATE on the
+final ORDER BY changes only the display order.
+
+When two inputs supply equal keys, UNION keeps the right spelling and INTERSECT keeps the left.
+Within one input RattleSQL keeps the first occurrence. On a table containing integer 1 followed
+by real 1.0, `SELECT v FROM d UNION SELECT 9` returns integer 1 here and on SQLite 3.53.1.
+SQLite 3.45.1 and 3.46.1 return real 1.0. Adding ORDER BY 1 gives integer 1 on all three.
+
+Each intermediate set must fit 65,536 rows, 1,048,576 fields and 16 MiB of text and BLOBs.
+The right side of INTERSECT and EXCEPT [probes](measurements.md#repeated-prefixes) the current set.
+A small LIMIT still needs the entire set. Mixing UNION ALL with these operators is unsupported.
+With four or more SELECTs, conflicting declarations for the same position are refused.
+SQLite 3.53 can compare later pairs with a different collation.
 
 ### Sorting a combined result
 
@@ -276,7 +313,7 @@ declared column at that position supplies the collation, even on an empty input.
 Use COLLATE BINARY, NOCASE or RTRIM to override it. ASC, DESC and NULLS FIRST
 or LAST apply to each key. Use a unique final key for repeatable pages.
 
-When LIMIT plus OFFSET fits, the [sorter](measurements.md#two-million-candidates)
+For UNION ALL, when LIMIT plus OFFSET fits, the [sorter](measurements.md#two-million-candidates)
 keeps at most that many rows. Otherwise the full result must fit. The limits are
 65,536 retained rows, 1,048,576 fields and 16 MiB of retained text and BLOBs.
 LIMIT 0 still checks all columns and parameters before skipping the reads.

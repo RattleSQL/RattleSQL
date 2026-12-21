@@ -354,7 +354,7 @@ payload limits apply to retained candidates.
 
 ### Two million candidates
 
-The second half of `tools/footprint.py --sort` reads the same million labels twice.
+The second part of `tools/footprint.py --sort` reads the same million labels twice.
 The SELECT tagged A comes last, but wins every tie.
 
 ```sql
@@ -376,6 +376,31 @@ the expected sequence of alternating labels.
 
 Each median covers three fresh checked CLI processes on Linux x86-64.
 The [Chinook search](cli.md#sorting-a-combined-result) uses the same sorter.
+
+### Repeated prefixes
+
+How much memory does UNION need when a million rows repeat a thousand keys?
+The last part of `tools/footprint.py --sort` selects seven characters from each label.
+A thousand records share each prefix from `evt-000` through `evt-999`.
+The second SELECT scans the same table and sends 100,000 matches to the set operation.
+
+```sql
+SELECT substr(label,1,7) AS prefix FROM events
+INTERSECT
+SELECT substr(label,1,7) FROM events WHERE label LIKE 'evt-4%'
+ORDER BY prefix DESC LIMIT 3;
+```
+
+| Operator | Distinct prefixes before LIMIT | First prefix | Median peak RSS, KiB |
+| --- | ---: | --- | ---: |
+| UNION | 1,000 | evt-999 | 2,200 |
+| INTERSECT | 100 | evt-499 | 2,212 |
+| EXCEPT | 900 | evt-999 | 2,176 |
+
+Each query decoded 2,000,000 records in 50,128 data page visits. The runner compares
+the page with SQLite 3.53.1 and checks both root traversals in three fresh checked CLI
+processes on Linux x86-64. RSS includes the whole process. Changing the number of distinct
+keys changes storage needs. This fixture never holds more than 1,000 keys.
 
 ### A million rows, one summary
 

@@ -1334,6 +1334,35 @@ ORDERED_UNION = [
      "WHERE AlbumId=? ORDER BY Name,TrackId LIMIT ? OFFSET ?", [1, 3, 4, 8], (4, 8, 26)),
 ]
 
+ALBUM_NAMES = "SELECT Title AS title FROM Album\nWHERE AlbumId>=?"
+TRACK_NAMES = "SELECT Name AS title FROM Track\nWHERE TrackId>=?"
+ARTIST_NAMES = "SELECT Name AS title FROM Artist\nWHERE ArtistId>=?"
+BOTH = ALBUM_NAMES + "\nINTERSECT\n" + TRACK_NAMES
+TITLE_SETS = [
+    ("either title", ALBUM_NAMES + "\nUNION\n" + TRACK_NAMES + "\nORDER BY title", [1, 1], (3551, 62, 3850)),
+    ("also a song", BOTH + "\nORDER BY title", [1, 1], (53, 62, 3850)),
+    ("album only", ALBUM_NAMES + "\nEXCEPT\n" + TRACK_NAMES + "\nORDER BY title", [1, 1], (294, 62, 3850)),
+    ("track only", TRACK_NAMES + "\nEXCEPT\n" + ALBUM_NAMES + "\nORDER BY title", [1, 1], (3204, 62, 3850)),
+    ("also an artist", BOTH + "\nINTERSECT\n" + ARTIST_NAMES + "\nORDER BY title", [1, 1, 1], (3, 65, 4125)),
+    ("first overlaps", BOTH + " ORDER BY title LIMIT ?", [1, 1, 5], (5, 62, 3850)),
+    ("more overlaps", BOTH + " ORDER BY title LIMIT ? OFFSET ?", [1, 1, 5, 5], (5, 62, 3850)),
+    ("late overlaps", BOTH + " ORDER BY 1 DESC LIMIT ?", [200, 2000, 5], (5, 29, 1652)),
+    ("no overlaps", BOTH + " ORDER BY 1", [1, 5000], (0, 6, 347)),
+    ("unshared albums", ALBUM_NAMES + " EXCEPT " + TRACK_NAMES + " EXCEPT " + ARTIST_NAMES +
+     " ORDER BY title DESC LIMIT ?", [1, 1, 1, 5], (5, 65, 4125)),
+    ("artist titles", ALBUM_NAMES + " UNION " + TRACK_NAMES + " INTERSECT " + ARTIST_NAMES +
+     " ORDER BY 1", [1, 1, 1], (11, 65, 4125)),
+    ("different record", BOTH + "\nEXCEPT\nSELECT a.Title FROM Album a\nJOIN Track t ON a.AlbumId=t.AlbumId\n"
+     "WHERE a.Title=t.Name\nORDER BY 1", [1, 1], (3, 124, 7700)),
+    ("album credit", "SELECT r.Name FROM Album a JOIN Artist r ON a.ArtistId=r.ArtistId WHERE a.Title=?",
+     ["Greatest Hits"], (1, 6, 348)),
+    ("track credit", "SELECT a.Title FROM Track t JOIN Album a ON t.AlbumId=a.AlbumId WHERE t.Name=?",
+     ["Greatest Hits"], (1, 60, 3504)),
+    ("same artist", "SELECT ArtistId,Title FROM Album WHERE ArtistId>=? INTERSECT "
+     "SELECT a.ArtistId,t.Name FROM Track t JOIN Album a ON t.AlbumId=a.AlbumId WHERE a.ArtistId>=? "
+     "ORDER BY 1,2", [1, 1], (52, 66, 4197)),
+]
+
 COUNTS = """SELECT count(*) AS items FROM Track WHERE AlbumId=?
 UNION ALL SELECT count(*) FROM Album WHERE ArtistId=?
 UNION ALL SELECT count(*) FROM Track WHERE GenreId=?"""
@@ -1854,6 +1883,7 @@ def run(app, env):
         root = dict(db.execute("SELECT name,rootpage FROM sqlite_schema"))
         sequences = {}
         search = []
+        titles_seen = {}
         sequence_reads = {
             "first album only": [(root["IFK_TrackAlbumId"], 2, 4), (root["Track"], 2, 4)],
             "two releases": [(root["IFK_TrackAlbumId"], 2, 10), (root["Track"], 2, 10),
@@ -1881,7 +1911,7 @@ def run(app, env):
                                ("joined windows", JOIN_WINDOWS), ("conditional windows", CASE_WINDOWS),
                                ("union all", UNION_ALL + COUNT_PAGES),
                                ("tagged", TAGGED),
-                               ("ordered union", ORDERED_UNION),
+                               ("ordered union", ORDERED_UNION), ("title sets", TITLE_SETS),
                                ("membership", MEMBERSHIP),
                                ("window collations", WINDOW_COLLATIONS), ("result collations", ORDER_COLLATIONS),
                                ("frame values", FRAME_VALUES + FRAME_EXPRESSIONS), ("moving", MOVING),
@@ -1901,6 +1931,8 @@ def run(app, env):
                 if not answer or (cost["rows"], cost["pages"], cost["decoded"]) != expected:
                     raise ValueError(f"{group} request changed for {name}: {answer}, {cost}")
                 replay_file = name if name in ("neighbors", "around", "changes", "jumps") else None
+                if group == "title sets":
+                    titles_seen[name] = {"sql": sql, "params": params, **answer}
                 if sql == LIBRARY and params[0] == "%sabbath%":
                     search.append({"params": params, **answer, "work": cost})
                 if name == "tie frames":
@@ -1922,7 +1954,12 @@ def run(app, env):
                         raise ValueError(f"review {path_on_site}")
                 first = f"first {answer['rows'][0]}" if answer["rows"] else "empty result"
                 print(f"{group} · {name} · {cost} · {first}", flush=True)
-        if {"sql": LIBRARY, "pages": search} != json.loads((ROOT / "site/search.json").read_text()):
+        # The two credits behind the example are separate lookups.
+        if (titles_seen["album credit"]["rows"] != [["Lenny Kravitz"]] or
+                titles_seen["track credit"]["rows"] != [["Lost, Season 3"]]):
+            raise ValueError("review the two records called Greatest Hits")
+        sets = [titles_seen[name] for name in ("also a song", "different record", "also an artist")]
+        if {"sql": LIBRARY, "pages": search, "sets": sets} != json.loads((ROOT / "site/search.json").read_text()):
             raise ValueError("review library search in site/search.json")
         if len(search) != 3 or search[0]["rows"] != search[1]["rows"] + search[2]["rows"]:
             raise ValueError("combined search pages must reproduce every hit in order")

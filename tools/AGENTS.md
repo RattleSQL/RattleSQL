@@ -21,6 +21,7 @@
   Compare the same 65,536-row prefix on both builds. Keep driver image copies out of CLI RSS.
   Use the same 4 KiB fixture for footprint.py --sort. Keep labels increasing so a descending sort
   replaces every candidate after the heap fills. Vary OFFSET while holding output at three rows.
+  For repeated prefixes, keep the second input a filtered full scan. Check both roots and all three outputs.
   In workloads.py keep the northern airfields outside the release score. Run both drivers and the CLI.
   Change expected counts only after explaining the difference in [measurements](../docs/measurements.md).
 - In `json_reads.py`, alternate the two filters and check the exact typed IDs and equal page visits
@@ -109,6 +110,8 @@
   Review `work` counters from the checked CLI on the pinned file. Explain any change before recording it.
   For [ordered searches](../site/search.json) compare both pages with the complete result in order.
   Check the two tracks with identical titles by ID. Keep the scan work separate from retained rows.
+  Compare complete title sets in SQLite order before recording [the replay](../site/search.json).
+  The 53 shared titles include TV episodes. Check both credits before changing the Greatest Hits example.
   In turso_compare.py keep the unpaged UNION ALL control and both LIMIT cases on fresh copies.
   Compare the published counts.json values with SQLite, both SDKs and the pinned wheel. Distinguish
   different rows from refusals, including an empty successful result. Never add either to the matches.

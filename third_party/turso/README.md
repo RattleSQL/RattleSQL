@@ -217,7 +217,11 @@ outside RattleSQL packages.
 * [Combining queries](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/union_all.sqltest)
   supplies four SELECTs. [Aggregate pagination](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/compound-select-aggregate-arm-limit.sqltest)
   adds eight. [Compound sorting](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/compound-select-orderby.sqltest)
-  supplies 17 more reads and two errors. [The tests](../../tests/test_sql.py) compare typed results with SQLite.
+  supplies 17 more UNION ALL reads and two errors, plus 23 reads and two errors for UNION, INTERSECT and EXCEPT.
+  The [temporary index](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/translate/compound_select.rs#L405-L489)
+  uses the entire result row as its key. [Our index](../../src/sort.rt) stores positions in sorted blocks
+  and tracks which SELECT last supplied each key.
+  [The tests](../../tests/test_sql.py) compare typed results with SQLite.
   The ordered path uses the [sort keys](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/translate/compound_select.rs#L945-L975)
   and preserves input order for ties. The Rattle heap retains only the prefix needed for a small page.
   The provenance check ignores whitespace and final semicolons. RattleSQL shares a pair of counters

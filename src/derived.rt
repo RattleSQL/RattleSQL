@@ -514,7 +514,7 @@ fn layer(mut t: Tokens<'_>, (items, distinct): Outputs, source: Option<String>, 
         order.resolve(|name| (0..outer.names.len()).find(|&i|
             direct(i) && names[outer.slots[i]].eq_ignore_ascii_case(name)));
         for i in 0..outer.names.len() {
-            if direct(i) { order.declare(i, types[outer.slots[i]].collation); }
+            if direct(i) { order.declare(i, types[outer.slots[i]].collation)?; }
         }
     } else if let Target::Derived(out) = target {
         // Hidden sort keys do not cross the next FROM boundary.

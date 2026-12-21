@@ -174,12 +174,25 @@ def sort_limits(monitor, path):
             answer = "".join(json.dumps(row, separators=(",", ":")) + "\n" for row in rows)
             measure(monitor, path, f"{n:,}", sql, 2 * ROWS, answer=answer, trees=[(root, pages, ROWS)] * 2)
 
+        print("Distinct label prefixes • two scans of the same table")
+        print("Operation         Decoded  Table pages     KiB p50    Peaks (KiB)")
+        for op, expected in (("UNION", ["999", "998", "997"]), ("INTERSECT", ["499", "498", "497"]),
+                             ("EXCEPT", ["999", "998", "997"])):
+            sql = (f"SELECT substr(label,1,7) AS prefix FROM events {op} "
+                   "SELECT substr(label,1,7) FROM events WHERE label LIKE 'evt-4%' "
+                   "ORDER BY prefix DESC LIMIT 3")
+            rows = db.execute(sql).fetchall()
+            if rows != [("evt-" + s,) for s in expected]:
+                raise ValueError(f"unexpected prefixes from SQLite: {rows}")
+            answer = "".join(json.dumps(row) + "\n" for row in rows)
+            measure(monitor, path, op, sql, 2 * ROWS, answer=answer, trees=[(root, pages, ROWS)] * 2)
+
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--membership", action="store_true", help="measure correlated and text subqueries on main")
-    mode.add_argument("--sort", action="store_true", help="measure three LIMIT and OFFSET combinations")
+    mode.add_argument("--sort", action="store_true", help="measure sorted pages and distinct set operations")
     mode.add_argument("--summary", action="store_true", help="compare scalar summaries on a table and subquery")
     parser.add_argument("--baseline", type=Path, help="also run the 65,536-row summary on an earlier executable")
     args = parser.parse_args()

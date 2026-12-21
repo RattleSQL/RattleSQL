@@ -21,7 +21,7 @@ applying `upper` to a label built by `concat` in a common table expression.
 
 [Compare](https://rattlesql.dev/coverage.html#engines) RattleSQL on main, SQLite 3.53.1 and
 [pyturso 0.8.4](https://pypi.org/project/pyturso/0.8.4/). RattleSQL matched SQLite on
-**123 parameterized queries** and 4,012 rows. Turso matched 121 queries and 4,008 rows,
+**138 parameterized queries** and 11,205 rows. Turso matched 136 queries and 11,201 rows,
 including all 3,503 titles. Two [pages of counts](#paging-through-counts) differed.
 
 | Requests | Queries | Rows |
@@ -41,8 +41,14 @@ including all 3,503 titles. Two [pages of counts](#paging-through-counts) differ
 | [Labels](cli.md#labeling-results) | 8 | 16 |
 | [Matching titles and credits](cli.md#matching-text-with-a-subquery) | 8 | 17 |
 | [Ordered searches](cli.md#sorting-a-combined-result) | 10 | 34 |
+| [Title sets](cli.md#matching-titles) | 15 | 7,193 |
 | [Counts with and without LIMIT](#paging-through-counts) | 3 | 7 |
 | [Title spellings](#title-spellings) | 1 | 3,503 |
+
+The [title queries](https://rattlesql.dev/coverage.html#title-sets) compare whole sets as well as pages.
+There are 3,551 distinct titles across albums and tracks. The 53 shared titles,
+294 album-only titles and 3,204 track-only titles account for every one.
+The check includes all rows from each request, so a title can count in several queries.
 
 The first four groups preserve the original 52 queries and 269 rows.
 The same results held with SQLite 3.45.1 and 3.46.1 as the reference.

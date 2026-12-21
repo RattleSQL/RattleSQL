@@ -98,13 +98,17 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
 - A literal with FROM never expands like a star. Borrow from the statement for plain projections,
   including subqueries. For ORDER BY aliases, ordinals and DISTINCT keep the calculated value, never
   its placeholder slot. Include the type in key identity. Check test_projection_literals and test_union_pages.
-- Split UNION ALL only on top-level tokens. Bind each SELECT with its own parameter slice, even
+- Split compound queries only on top-level set operators. Bind each SELECT with its own parameter slice, even
   after the shared LIMIT is exhausted. Pagination counts emitted rows, never Stats.matched from
   a COUNT scan. Carry visits into joins and membership. Preserve repeated roots and callback errors.
   Check test_union_all, test_union_roots and test_union_progress. Exercise late corruption in both SDKs.
   For a final ORDER BY bind names and collations independently before remapping physical slots. An empty
   SELECT can supply a collation. A literal lets the next declared column choose it. Use input position
   for heap ties across scans. Check test_union_order and test_union_budget before changing sort keys.
+  For UNION, INTERSECT and EXCEPT compare complete projected rows with the declared collations
+  before sorting or paging. An explicit final COLLATE only affects order. Keep test_set_equality,
+  test_set_pages and test_set_limits. SQLite 3.53 can merge pairs in a longer UNION with different
+  collations. Reject conflicts across four or more SELECTs until those intermediate keys are modeled.
 - A [derived source](derived.rt) exposes the written name of an explicit column, including a rowid synonym.
   Bind outer references only to those outputs. Count emitted rows, never scan hits. Compare an inner
   COUNT on an empty table with an inner SELECT that returns no rows. Preserve logical comparison

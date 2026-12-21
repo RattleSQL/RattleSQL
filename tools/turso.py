@@ -122,6 +122,14 @@ if __name__ == "__main__":
         sql = ordered.split(f"test {name} {{", 1)[1].split(";", 1)[0]
         check(" ".join(sql.split()) in statements, name)
 
+    distinct = [case for case in ordered.split("\ntest ")[1:]
+                if case.startswith(("union-", "intersect-", "except-", "compound-order-by-integer-beyond-i32-"))
+                and all(term not in case.split("{", 1)[0] for term in ("union-all-", "-qualified-"))]
+    check(len(distinct) == 25, "distinct set operations")
+    for case in distinct:
+        name, body = case.split("{", 1)
+        check(" ".join(body.split(";", 1)[0].split()) in statements, name.strip())
+
     name = "in-correlated-subquery"
     membership = upstream("sqlite/conformance/sqlite-sqltests/in-index-seek.sqltest")
     setup = membership.split("setup correlated {\n", 1)[1].split("\n}", 1)[0] + "\n"

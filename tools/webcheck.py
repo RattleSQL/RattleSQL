@@ -251,6 +251,13 @@ def coverage(page, url):
             fits(page)
     album = json.loads((SITE / "neighbors.json").read_text())
     visit(page, url + "coverage.html#engines", "#engines[open] tbody")
+    # Every demo shares a document. Reusing an id or radio group can
+    # silently change another example, even inside closed details.
+    ids = page.locator("[id]").evaluate_all("(nodes) => nodes.map(n => n.id)")
+    assert len(ids) == len(set(ids)), [name for name in set(ids) if ids.count(name) > 1]
+    groups = page.locator("fieldset").evaluate_all("""(sets) =>
+        sets.flatMap(s => [...new Set([...s.querySelectorAll('input[type=radio]')].map(n => n.name))])""")
+    assert len(groups) == len(set(groups)), groups
     ordered = sum(len(s["matches"]) - len(s.get("differentOrder", [])) for s in suites.values())
     assert page.locator("#engines tbody td").all_text_contents() == [str(ordered), "3", "0", "357", "0", "1"]
     assert page.locator("#engines th:last-child").evaluate("""(th) => {
@@ -258,7 +265,7 @@ def coverage(page, url):
         range.selectNodeContents(th);
         return range.getClientRects().length === 1;
     }""")
-    for text in ("123 parameterized queries", "matched 121", "505 rows", "3,503 titles"):
+    for text in ("138 parameterized queries", "matched 136", "11,201 rows", "3,503 titles"):
         assert text in page.inner_text("#engines")
     assert "Turso 0.8.4" in page.inner_text("#engines")
     assert "RIGHT JOIN products q" in page.inner_text("#engines pre")
@@ -295,6 +302,23 @@ def coverage(page, url):
         assert f'{work["decoded"]:,} records in {work["pages"]} page visits' in page.inner_text("#library-work")
         fits(page)
     press(page, "#library summary")
+    press(page, '#engines a[href="#title-sets"]')
+    page.wait_for_url(url + "coverage.html#title-sets")
+    page.locator("#title-sets[open] #set-sql mark").first.wait_for()
+    for i, case in enumerate(search["sets"]):
+        if i:
+            press(page, "#title-sets input:checked", "ArrowRight")
+        assert page.inner_text("#title-count") == f'{len(case["rows"])} titles'
+        assert page.locator("#title-rows td").all_text_contents() == [title for [title] in case["rows"]]
+        args = iter(case["params"])
+        assert page.locator("#set-sql").text_content() == re.sub(r"\?", lambda _: str(next(args)), case["sql"])
+        assert page.locator("#set-sql mark").all_text_contents() == re.findall("INTERSECT|EXCEPT", case["sql"])
+        if i == 0:
+            press(page, "#title-rows", "End")
+        else:
+            assert page.locator("#title-rows").evaluate("(box) => box.scrollTop") == 0
+        fits(page)
+    press(page, "#title-sets summary")
     press(page, '#engines a[href="#spelling"]')
     page.wait_for_url(url + "coverage.html#spelling")
     page.locator("#spelling[open] #spelling-sql mark:first-of-type").wait_for()

@@ -37,7 +37,7 @@ function showRows(item, name, {columns, rows}) {
 
 function openRequest() {
   const item = document.getElementById(location.hash.slice(1));
-  if (item?.matches('#engines, #count-pages, #library, #credit-list, #extra, #navigation, #frames, #credits, #missing-credits, #spelling, #neighbors, #albums, #duration, #filter, #picks, #elements, #records, #playlist-cuts, #discs, #totals, #ties, #limit, #tracks-never-sold, #self-titled, #catalogue details, #issues details, #airports details')) {
+  if (item?.matches('#engines, #count-pages, #library, #title-sets, #credit-list, #extra, #navigation, #frames, #credits, #missing-credits, #spelling, #neighbors, #albums, #duration, #filter, #picks, #elements, #records, #playlist-cuts, #discs, #totals, #ties, #limit, #tracks-never-sold, #self-titled, #catalogue details, #issues details, #airports details')) {
     item.open = true;
     item.scrollIntoView();
   }
@@ -75,6 +75,28 @@ function showExclusions(cases) {
     }
   }
   document.querySelector('#credit-list fieldset').addEventListener('change', display);
+  display();
+}
+
+function showTitles(sets) {
+  const choices = [...document.querySelectorAll('#title-sets input')];
+  const rows = document.getElementById('title-rows');
+  const code = document.getElementById('set-sql');
+  function display() {
+    const result = sets[choices.findIndex(input => input.checked)];
+    rows.replaceChildren();
+    showRows(rows, 'Matching titles', result);
+    rows.scrollTop = 0;
+    document.getElementById('title-count').textContent = result.rows.length + ' titles';
+    const args = result.params[Symbol.iterator]();
+    const query = result.sql.replaceAll('?', () => args.next().value);
+    code.replaceChildren();
+    for (const part of query.split(/^(INTERSECT|EXCEPT)$/m)) {
+      if (part === 'INTERSECT' || part === 'EXCEPT') append(code, 'mark', part);
+      else code.append(part);
+    }
+  }
+  document.querySelector('#title-sets fieldset').addEventListener('change', display);
   display();
 }
 
@@ -767,6 +789,7 @@ async function report() {
     [read('catalogue'), read('queries'), read('rows'), read('workloads'), read('unsold'), read('artists'), read('limits'), read('credits'),
      read('extra'), read('ties'), read('navigation'), read('frames'), read('neighbors'), read('around'), read('changes'), read('jumps'), read('albums'), read('filter'), read('elements'), read('totals'), read('spelling'), read('counts'), read('search')]);
   showLibrary(search);
+  showTitles(search.sets);
   showCounts(counts);
   showPlans(example);
   showArtists(artists);

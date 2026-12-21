@@ -426,6 +426,113 @@ pub fn page_size(skip: usize, take: usize) -> Option<usize> {
     Some(skip + take)
 }
 
+#[derive(Clone, Copy, PartialEq)]
+pub enum SetOp { Union, Intersect, Except }
+
+pub struct SetPlan {
+    pub operations: Vec<SetOp>,
+    pub collations: Vec<Collation>,
+}
+
+// Turso's compound_select uses an ephemeral index keyed by the complete
+// output tuple. These sorted blocks store positions into one bounded
+// buffer. Splitting a block moves positions, never the projected payload.
+pub struct SetIndex {
+    blocks: Vec<Vec<usize>>,
+}
+
+impl SetIndex {
+    pub fn new() -> Self { Self { blocks: Vec::new() } }
+
+    pub fn offer(&mut self, buffer: &mut Buffer, cells: &[Cell<'_>], plan: &SetPlan,
+                 arm: usize) -> Check<()> {
+        if cells.len() != plan.collations.len() { return Err("compound result width mismatch"); }
+        let op = plan.operations[arm];
+        if self.blocks.is_empty() {
+            if op != SetOp::Union { return Ok(()); }
+            self.blocks.push(Vec::new());
+        }
+        // Probe with borrowed cells. A miss on the right of EXCEPT
+        // or INTERSECT never copies a text or BLOB payload.
+        let compare = |i: &usize| {
+            let row = &buffer.rows[*i];
+            for k in 0..cells.len() {
+                let side = compare_cell(&row.fields[k], &cells[k], false, plan.collations[k]);
+                if side != 0 { return side.cmp(&0); }
+            }
+            Ordering::Equal
+        };
+        let mut block = self.blocks.partition_point(|b| b.last().is_some_and(|i| compare(i) == Ordering::Less));
+        if block == self.blocks.len() { block -= 1; }
+        let ids = &mut self.blocks[block];
+        match ids.binary_search_by(compare) {
+            Ok(at) => {
+                let slot = ids[at];
+                // Keep the first spelling in each SELECT. UNION takes
+                // the right representative, INTERSECT keeps the left.
+                // The rowid slot is free after projection. It records the
+                // last SELECT to supply the key or confirm its presence.
+                if op != SetOp::Union { buffer.rows[slot].id = arm as i64; }
+                else if buffer.rows[slot].id != arm as i64 {
+                    let mut row = Buffer::new().copy_cells(cells)?;
+                    row.id = arm as i64;
+                    buffer.replace(slot, row)?;
+                }
+            }
+            Err(at) if op == SetOp::Union => {
+                let slot = buffer.rows.len();
+                buffer.push_cells(cells)?;
+                buffer.rows[slot].id = arm as i64;
+                ids.insert(at, slot);
+                if ids.len() > 256 {
+                    let right = ids.split_off(128);
+                    self.blocks.insert(block + 1, right);
+                }
+            }
+            Err(_) => {}
+        }
+        Ok(())
+    }
+
+    // EXCEPT and INTERSECT only probe the accumulated left set. Release
+    // removed keys before the next SELECT, including their byte charges.
+    pub fn finish(&mut self, buffer: &mut Buffer, op: SetOp, arm: usize) {
+        if op == SetOp::Union { return; }
+        let mut remap = Vec::new();
+        let mut next = 0;
+        buffer.rows.retain(|row| {
+            let keep = (row.id == arm as i64) == (op == SetOp::Intersect);
+            if keep {
+                remap.push(Some(next));
+                next += 1;
+            } else {
+                remap.push(None);
+                buffer.fields -= row.fields.len();
+                for value in &row.fields { buffer.bytes -= Buffer::size(value); }
+            }
+            keep
+        });
+        for ids in &mut self.blocks {
+            ids.retain_mut(|slot| match remap[*slot] {
+                Some(i) => { *slot = i; true }
+                None => false,
+            });
+        }
+        self.blocks.retain(|ids| !ids.is_empty());
+    }
+
+    pub fn positions(&self, buffer: &Buffer, keys: &[(usize, Direction)], real: &[bool]) -> Vec<usize> {
+        let mut ids = Vec::new();
+        for block in &self.blocks { ids.extend_from_slice(block); }
+        // Preserve tuple order within equal ORDER BY keys. The original
+        // scan positions are no longer meaningful after a set operation.
+        if !keys.is_empty() {
+            ids.sort_by(|a, b| direction(&buffer.rows[*a], &buffer.rows[*b], keys, real).cmp(&0));
+        }
+        ids
+    }
+}
+
 pub struct Buffer {
     pub rows: Vec<Row>,
     fields: usize,
@@ -501,12 +608,17 @@ impl Buffer {
         }
         if row.fields.len() != real.len() { return Err("record does not match declared columns"); }
         if direction(&row, &self.rows[0], keys, real) >= 0 { return Ok(()); }
-        // Replacement preserves the field count. Release the outgoing
-        // payload before charging the new one, including generated keys.
-        for value in &self.rows[0].fields { self.bytes -= Self::size(value); }
-        for value in &row.fields { self.charge_bytes(Self::size(value))?; }
-        self.rows[0] = row;
+        self.replace(0, row)?;
         self.sift(0, keys, real);
+        Ok(())
+    }
+
+    // Replacement preserves the field count. Release the outgoing
+    // payload before charging the new one, including generated keys.
+    fn replace(&mut self, slot: usize, row: Row) -> Check<()> {
+        for value in &self.rows[slot].fields { self.bytes -= Self::size(value); }
+        for value in &row.fields { self.charge_bytes(Self::size(value))?; }
+        self.rows[slot] = row;
         Ok(())
     }
 
@@ -817,34 +929,38 @@ fn rtrim_cmp(lhs: &str, rhs: &str) -> Ordering {
 // Membership and ORDER BY must agree on text equality. A collation
 // never folds a BLOB, even when stored in a column declared TEXT.
 pub(crate) fn collated(a: &Value, b: &Value, real: bool, collation: Collation) -> i8 {
-    match (collation, a, b) {
-        (Collation::NoCase, Value::Text(x), Value::Text(y)) => nocase_cmp(x, y) as i8,
-        (Collation::RTrim, Value::Text(x), Value::Text(y)) => rtrim_cmp(x, y) as i8,
-        _ => compare(a, b, real),
-    }
+    compare_cell(a, &b.cell(), real, collation)
 }
 
-// SQLite BINARY order. Mixed integers and reals keep all 64 bits unless
-// REAL affinity explicitly requires conversion of compact integer storage.
 pub fn compare(a: &Value, b: &Value, real: bool) -> i8 {
+    collated(a, b, real, Collation::Binary)
+}
+
+// Mixed integers and reals keep all 64 bits unless REAL affinity
+// explicitly requires conversion of compact integer storage.
+fn compare_cell(a: &Value, b: &Cell<'_>, real: bool, collation: Collation) -> i8 {
     match (a, b) {
-        (Value::Null, Value::Null) => 0,
+        (Value::Null, Cell::Null) => 0,
         (Value::Null, _) => -1,
-        (_, Value::Null) => 1,
-        (Value::Blob(x), Value::Blob(y)) => bytes(x, y),
+        (_, Cell::Null) => 1,
+        (Value::Blob(x), Cell::Blob(y)) => bytes(x, y),
         (Value::Blob(_), _) => 1,
-        (_, Value::Blob(_)) => -1,
-        (Value::Text(x), Value::Text(y)) => bytes(x.as_bytes(), y.as_bytes()),
+        (_, Cell::Blob(_)) => -1,
+        (Value::Text(x), Cell::Text(y)) => match collation {
+            Collation::NoCase => nocase_cmp(x, y) as i8,
+            Collation::RTrim => rtrim_cmp(x, y) as i8,
+            Collation::Binary => bytes(x.as_bytes(), y.as_bytes()),
+        },
         (Value::Text(_), _) => 1,
-        (_, Value::Text(_)) => -1,
-        (Value::Integer(x), Value::Integer(y)) => {
+        (_, Cell::Text(_)) => -1,
+        (Value::Integer(x), Cell::Integer(y)) => {
             if real { floats(*x as f64, *y as f64) } else { cmp(*x, *y) }
         }
-        (Value::Real(x), Value::Real(y)) => floats(*x, *y),
-        (Value::Integer(x), Value::Real(y)) => {
-            if real { floats(*x as f64, *y) } else { -position(b, *x, *x) }
+        (Value::Real(x), Cell::Real(y)) => floats(*x, *y),
+        (Value::Integer(x), Cell::Real(y)) => {
+            if real { floats(*x as f64, *y) } else { -position(&Value::Real(*y), *x, *x) }
         }
-        (Value::Real(x), Value::Integer(y)) => {
+        (Value::Real(x), Cell::Integer(y)) => {
             if real { floats(*x, *y as f64) } else { position(a, *y, *y) }
         }
     }

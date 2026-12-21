@@ -148,6 +148,118 @@ class QueryTests(DatabaseCase):
         self.compare(sql + " LIMIT 0", sql + " LIMIT 1")
         self.assertIn("sort payload", self.cli(sql, error=True))
 
+    def test_set_operations(self):
+        # Turso compound-select-orderby.sqltest, including duplicate
+        # rows, left-to-right chains and names from the second SELECT.
+        self.create("""CREATE TABLE t1(a INTEGER,b TEXT,c INTEGER);
+                       INSERT INTO t1 VALUES (3,'cherry',30),(1,'apple',10),(5,'elderberry',50),
+                           (2,'banana',20),(4,'date',40);
+                       CREATE TABLE t2(a INTEGER,b TEXT,c INTEGER);
+                       INSERT INTO t2 VALUES (6,'fig',60),(2,'banana',20),(8,'honeydew',80),
+                           (4,'date',40),(7,'grape',70);
+                       CREATE TABLE t3(x INTEGER,y TEXT);
+                       INSERT INTO t3 VALUES (10,'zulu'),(1,'alpha'),(5,'echo');""")
+        self.compare(
+            "SELECT a, b FROM t1 UNION SELECT a, b FROM t2 ORDER BY 1",
+            "SELECT a, b FROM t1 UNION SELECT a, b FROM t2 ORDER BY b",
+            "SELECT a, b FROM t1 UNION SELECT a, b FROM t2 ORDER BY 1 DESC",
+            "SELECT a, b, c FROM t1 UNION SELECT a, b, c FROM t2 ORDER BY c DESC, a ASC",
+            "SELECT a, b FROM t1 INTERSECT SELECT a, b FROM t2 ORDER BY 1",
+            "SELECT a, b FROM t1 INTERSECT SELECT a, b FROM t2 ORDER BY 1 DESC",
+            "SELECT a, b FROM t1 INTERSECT SELECT a, b FROM t2 ORDER BY b DESC",
+            "SELECT a, b FROM t1 EXCEPT SELECT a, b FROM t2 ORDER BY 1",
+            "SELECT a, b FROM t1 EXCEPT SELECT a, b FROM t2 ORDER BY 1 DESC",
+            "SELECT a, b FROM t1 EXCEPT SELECT a, b FROM t2 ORDER BY b",
+            "SELECT a, b FROM t1 UNION SELECT a, b FROM t2 ORDER BY 1 LIMIT 4",
+            "SELECT a, b FROM t1 EXCEPT SELECT a, b FROM t2 ORDER BY 1 LIMIT 2",
+            "SELECT a, b FROM t1 INTERSECT SELECT a, b FROM t2 ORDER BY 1 LIMIT 1",
+            "SELECT a, b FROM t1 UNION SELECT a, b FROM t2 ORDER BY 1 LIMIT 3 OFFSET 3",
+            "SELECT a FROM t1 UNION SELECT a FROM t2 INTERSECT SELECT x FROM t3 ORDER BY 1",
+            "SELECT a AS num, b AS name FROM t1 UNION SELECT a, b FROM t2 ORDER BY num",
+            "SELECT NULL AS a UNION SELECT 1 UNION SELECT 2 UNION SELECT NULL ORDER BY 1 DESC",
+            "SELECT a, b FROM t2 EXCEPT SELECT a, b FROM t1 ORDER BY 1",
+            "SELECT a FROM t1 INTERSECT SELECT a FROM t2 UNION SELECT x FROM t3 ORDER BY 1",
+            "SELECT 'c' UNION SELECT 'a' UNION SELECT 'b' ORDER BY 1",
+            "SELECT a FROM t1 UNION SELECT a FROM t2 ORDER BY 1 LIMIT 0",
+            "SELECT a, b FROM t1 EXCEPT SELECT a, b FROM t2 ORDER BY 1 LIMIT 2 OFFSET 1",
+            "SELECT a FROM t1 UNION SELECT b FROM t2 ORDER BY b",
+            "SELECT a,count(*) FROM t1 GROUP BY a INTERSECT SELECT a,1 FROM t2",
+            "SELECT a FROM (SELECT a FROM t1 ORDER BY a LIMIT 2) q EXCEPT SELECT a FROM t2",
+            "SELECT a,row_number() OVER (ORDER BY b) FROM t1 UNION SELECT x,x FROM t3 ORDER BY 2",
+            "SELECT a FROM t1 EXCEPT SELECT a FROM t1 UNION SELECT x FROM t3",
+            "SELECT a FROM t1 WHERE 0 INTERSECT SELECT a FROM t2 UNION SELECT 3",
+            "SELECT 1 EXCEPT SELECT 1 UNION SELECT 1.0",
+            "SELECT 'except' AS \"intersect\" EXCEPT SELECT 'EXCEPT' ORDER BY \"intersect\"",
+            "SELECT 'INTERSECT' UNION SELECT 'UNION'; -- EXCEPT SELECT 3",
+            " UNION ".join(f"SELECT {i%4}" for i in range(8)),
+        )
+        for sql in ("SELECT a FROM t1 UNION SELECT c FROM t1 ORDER BY a+1",
+                    "SELECT 1 UNION SELECT 2 ORDER BY 6641019685895816357",
+                    "SELECT 1 UNION ALL SELECT 2 INTERSECT SELECT 3", "SELECT 1 EXCEPT SELECT 2 UNION ALL SELECT 3",
+                    "SELECT 1 UNION DISTINCT SELECT 1", "SELECT 1 INTERSECT ALL SELECT 1",
+                    "SELECT 1 EXCEPT ALL SELECT 1", "SELECT 1 UNION SELECT 2,3 LIMIT 0",
+                    "SELECT 1 EXCEPT", "SELECT 2 INTERSECT DELETE FROM t2", "SELECT 1 EXCEPT SELECT ? LIMIT 0",
+                    "SELECT 1 UNION SELECT 2 UNION SELECT missing FROM t2 LIMIT 1",
+                    "SELECT a FROM t1 ORDER BY a INTERSECT SELECT a FROM t2",
+                    "SELECT 1 EXCEPT SELECT 2 LIMIT 2 UNION SELECT 3", " UNION ".join(["SELECT 1"]*9)):
+            with self.subTest(sql=sql):
+                self.cli(sql, error=True)
+
+    def test_set_equality(self):
+        self.create("""CREATE TABLE names(a TEXT,b TEXT COLLATE NOCASE,c TEXT COLLATE RTRIM);
+                       INSERT INTO names VALUES ('a','a','a'),('B','B','B'),(NULL,NULL,NULL),(x'41',x'41',x'41');""")
+        for op in ("UNION", "INTERSECT", "EXCEPT"):
+            for left, right in [("1", "1.0"), ("1.0", "1"), ("NULL", "NULL"), ("NULL,1", "NULL,1.0"),
+                                ("1,'a'", "1,'b'"), ("x'41'", "'A'"), ("x'41'", "x'41'"), ("'7'", "7"),
+                                ("9007199254740993", "9007199254740992.0"),
+                                ("9223372036854775807", "9223372036854775808.0"),
+                                ("b FROM names", "'A'"), ("c FROM names", "'a  '"), ("'A'", "b FROM names"),
+                                ("a FROM names WHERE 0", "b FROM names"), ("b FROM names WHERE 0", "a FROM names"),
+                                ("b FROM (SELECT b FROM names) q", "'A'")]:
+                base = f"SELECT {left} {op} SELECT {right}"
+                self.compare(base, base + " ORDER BY 1 DESC NULLS FIRST", base + " ORDER BY 1 COLLATE BINARY")
+        # The fourth arm can change which pairs SQLite compares first.
+        # 3.53 folds A and a on the right, though the left key is BINARY.
+        self.create("""CREATE TABLE d(v);
+                       INSERT INTO d VALUES (1),(1.0);
+                       CREATE TABLE pair(a TEXT,b TEXT COLLATE NOCASE);
+                       INSERT INTO pair VALUES ('A','A'),('a','a');""")
+        prefix = "SELECT a FROM pair WHERE 0 UNION SELECT 1 UNION SELECT b FROM pair"
+        self.compare(prefix, prefix + " ORDER BY 1")
+        for extra in (" UNION SELECT 8", " UNION SELECT 8 ORDER BY 1 LIMIT 0"):
+            self.assertIn("conflicting collations", self.cli(prefix + extra, error=True))
+        # SQLite 3.45/3.46 and 3.53 keep different storage classes for
+        # duplicates from the same input without ORDER BY. Pin the latter.
+        self.compare("SELECT v FROM d UNION SELECT 9 ORDER BY 1")
+        sql = "SELECT v FROM d UNION SELECT 9"
+        self.assertEqual(self.cli(sql), "[1]\n[9]\n")
+        with closing(sqlite3.connect(self.file)) as db:
+            if sqlite3.sqlite_version_info[:2] in ((3, 45), (3, 46)):
+                self.assertIs(type(db.execute(sql).fetchone()[0]), float)
+            elif sqlite3.sqlite_version_info[:2] == (3, 53):
+                self.compare(sql)
+
+    def test_set_limits(self):
+        self.create("""CREATE TABLE t(id INTEGER PRIMARY KEY,k INTEGER);
+                       WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<65537)
+                       INSERT INTO t SELECT i, (i*7919)%65536 FROM n;""")
+        # Repeated keys do not fill the index. A later EXCEPT releases
+        # slots for another UNION, even after many splits in the middle.
+        sql = "SELECT k FROM t UNION SELECT k FROM t"
+        self.compare(sql + " LIMIT 3 OFFSET 65533", sql + " ORDER BY 1 DESC LIMIT 4",
+                     "SELECT k FROM t EXCEPT SELECT k FROM t WHERE id<=32768 UNION SELECT 65536 LIMIT 4",
+                     "SELECT k FROM t INTERSECT SELECT k FROM t WHERE id<5 UNION SELECT 65536",
+                     "SELECT k FROM t EXCEPT SELECT k FROM t UNION SELECT k FROM t LIMIT 1",
+                     "SELECT 9 INTERSECT SELECT id FROM t")
+        self.assertIn("sort row", self.cli(sql + " UNION SELECT 65536 LIMIT 1", error=True))
+        self.create("""CREATE TABLE t(id INTEGER PRIMARY KEY,b BLOB);
+                       INSERT INTO t VALUES(1,zeroblob(8388608)),(2,zeroblob(8388608)),(3,x'01');""")
+        self.compare("SELECT b,id FROM t WHERE id<3 EXCEPT SELECT b,id FROM t WHERE id=1 "
+                     "UNION SELECT b,id FROM t WHERE id=3 ORDER BY 2 DESC LIMIT 1",
+                     "SELECT b FROM t UNION SELECT b FROM t ORDER BY 1 DESC LIMIT 0")
+        self.assertIn("sort payload", self.cli("SELECT b,id FROM t WHERE id<3 UNION "
+                                                "SELECT b,id FROM t WHERE id=3 LIMIT 1", error=True))
+
     def test_union_all(self):
         self.create("""CREATE TABLE co(x);
                        INSERT INTO co VALUES(3),(1),(1),(2);
@@ -178,8 +290,7 @@ class QueryTests(DatabaseCase):
         )
         self.assertEqual(self.cli("SELECT '?' AS x,? UNION ALL SELECT 'a?b',? LIMIT ? OFFSET ?",
                                   "4", "7", "1", "1"), '["a?b",7]\n')
-        for sql in ["SELECT 1 UNION SELECT 2", "SELECT 1 INTERSECT SELECT 1", "SELECT 1 EXCEPT SELECT 2",
-                    "SELECT 1 UNION ALL", "SELECT 1 UNION ALL SELECT 1,2 LIMIT 0",
+        for sql in ["SELECT 1 UNION ALL", "SELECT 1 UNION ALL SELECT 1,2 LIMIT 0",
                     "SELECT 1 UNION ALL SELECT missing FROM t LIMIT 1",
                     "SELECT x FROM co ORDER BY x UNION ALL SELECT 2",
                     "SELECT 1 LIMIT 1 UNION ALL SELECT 2", "SELECT 1 UNION ALL SELECT 2 ORDER BY 1 UNION ALL SELECT 3",
@@ -841,6 +952,7 @@ class QueryTests(DatabaseCase):
             for source in ("t", "(SELECT id,k FROM t)"):
                 self.cli(f"SELECT id FROM {source} ORDER BY {term} LIMIT 0", error=True)
         self.cli("SELECT DISTINCT k FROM t ORDER BY k COLLATE BINARY", error=True)
+        self.cli("SELECT k FROM t UNION SELECT 'A' ORDER BY 1 COLLATE BINARY LIMIT 0", error=True)
 
     def test_sort_without_rowid(self):
         self.create("CREATE TABLE t(label TEXT, k INTEGER, id INTEGER PRIMARY KEY DESC) WITHOUT ROWID",

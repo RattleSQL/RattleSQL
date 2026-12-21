@@ -68,6 +68,7 @@ pub struct Statement<'db> {
     db: &'db Database,
     first: Arm,
     rest: Vec<Arm>,
+    set: Option<sort::SetPlan>,
     order: Vec<(usize, sort::Direction)>,
     skip: usize,
     take: usize,
@@ -138,7 +139,7 @@ impl Database {
     pub fn prepare_detailed(&self, query: &str, params: &[Cell<'_>]) -> Result<Statement<'_>, PrepareError> {
         let Some(mut compound) = sql::compound(query, params)? else {
             let first = self.prepare_arm(query, params, None)?;
-            return Ok(Statement { db: self, first, rest: Vec::new(), order: Vec::new(), skip: 0, take: usize::MAX });
+            return Ok(Statement { db: self, first, rest: Vec::new(), set: None, order: Vec::new(), skip: 0, take: usize::MAX });
         };
         // Bind even the arms a LIMIT will skip. No callback may see a
         // partial statement or a header from the wrong SELECT.
@@ -151,17 +152,17 @@ impl Database {
             let arm = self.prepare_arm(sql, params.get(at..end).ok_or(PrepareError::Bind("missing parameter"))?,
                                        Some(&mut compound.order))?;
             if arm.columns().len() != first.columns().len() {
-                return Err(PrepareError::Sql("UNION ALL column count mismatch"));
+                return Err(PrepareError::Sql("compound column count mismatch"));
             }
             rest.push(arm);
             at = end;
         }
         let width = first.columns().len();
-        let mut order = compound.order.bind(width)?;
+        let (mut order, set) = compound.order.bind(width)?;
         // Heap replacements move rows. Use the original position as the
         // final key both when selecting the prefix and when sorting it.
-        if !order.is_empty() { order.push((width, sort::ASC)); }
-        Ok(Statement { db: self, first, rest, order, skip: compound.skip, take: compound.take })
+        if set.is_none() && !order.is_empty() { order.push((width, sort::ASC)); }
+        Ok(Statement { db: self, first, rest, set, order, skip: compound.skip, take: compound.take })
     }
 
     fn prepare_arm(&self, query: &str, params: &[Cell<'_>],
@@ -265,20 +266,26 @@ impl Statement<'_> {
         // result stream. An aggregate consumes a row even on empty input.
         let mut skip = self.skip;
         let mut sorted = sort::Buffer::new();
+        let mut index = sort::SetIndex::new();
         let mut position = 0i64;
         let limit = sort::page_size(self.skip, self.take);
         // Projected cells already have their SQLite storage classes.
-        let real = if self.order.is_empty() { Vec::new() } else { vec![false; self.column_names().len()] };
+        let buffered = self.set.is_some() || !self.order.is_empty();
+        let real = if buffered { vec![false; self.column_names().len()] } else { Vec::new() };
         let mut sent = 0;
         let mut prior = 0;
         let mut stats = Stats { root: 0, pages_visited: 0, records_decoded: 0, second: None, extra: Vec::new(), matched: 0 };
-        for arm in std::iter::once(&self.first).chain(&self.rest) {
+        for (i, arm) in std::iter::once(&self.first).chain(&self.rest).enumerate() {
             if sent == self.take { break; }
             let callback = match &mut progress {
                 Some(p) => Some(Progress { every: p.every, callback: &mut *p.callback }),
                 None => None,
             };
             let next = arm.run(db, callback, prior, &mut |row| {
+                if let Some(plan) = &self.set {
+                    index.offer(&mut sorted, row, plan, i)?;
+                    return Ok(tree::Flow::More);
+                }
                 if !self.order.is_empty() {
                     if let Some(count) = limit {
                         // Bound the incoming copy separately. The heap charges
@@ -297,11 +304,13 @@ impl Statement<'_> {
                 sent += 1;
                 Ok(if sent == self.take { tree::Flow::Done } else { tree::Flow::More })
             })?;
+            if let Some(plan) = &self.set { index.finish(&mut sorted, plan.operations[i], i); }
             prior += next.visits();
             stats.append_scans(next);
         }
-        if !self.order.is_empty() {
-            let ids = sorted.positions(&self.order, &real, &[]);
+        if buffered {
+            let ids = if self.set.is_some() { index.positions(&sorted, &self.order, &real) }
+                else { sorted.positions(&self.order, &real, &[]) };
             let mut cells = Vec::new();
             for &i in ids.iter().skip(skip).take(self.take) {
                 cells.clear();
