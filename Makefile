@@ -213,6 +213,10 @@ bindings-bench: bindings-node
 bindings-upgrade: bindings-wheel bindings-node
 	python3 tools/binding_upgrade.py
 
+.PHONY: preview-upgrade
+preview-upgrade: bindings-wheel bindings-node
+	PYTHONPATH=examples python3 tools/binding_upgrade.py --preview
+
 .PHONY: bindings-indexes
 bindings-indexes: bindings
 	PYTHONPATH=bindings python3 tools/driver_indexes.py

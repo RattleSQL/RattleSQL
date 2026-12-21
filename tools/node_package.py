@@ -58,7 +58,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--corpus", action="store_true", help="also test the public snapshots")
     parser.add_argument("--catalogue", action="store_true", help="also compare the Chinook workload")
-    parser.add_argument("--summaries", action="store_true", help="compare two million-row summaries")
+    parser.add_argument("--summaries", action="store_true", help="check scalar and grouped summaries on a million rows")
     parser.add_argument("--music", action="store_true", help="measure the Python and TypeScript examples")
     parser.add_argument("--turso-compare", action="store_true", help="also run the pinned Turso engine")
     parser.add_argument("--workloads", action="store_true", help="compare issue tracking and airport queries")

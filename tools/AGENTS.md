@@ -224,6 +224,9 @@
   Keep old package versions fixed to the tested Git revision. After a version change test both drivers
   in new processes with `make bindings-upgrade`. Require a catchable import error when the old
   library lacks a symbol required by a new driver. Update the examples in both package guides.
+  Run make preview-upgrade against release_compare.sdk_archive(), never a local build of dev1.
+  Verify both directions with the same typed query. It must distinguish a driver upgrade from an
+  engine upgrade. Keep the old refusal before column delivery and compare the new groups to SQLite.
 - `driver_bench.py` and [the Node harness](../bindings/node/bench.js) measure complete API calls.
   Validate rows first. Keep streaming counts separate from collection and compare the two Node
   collection paths on identical outputs. Run `make bindings-bench`.

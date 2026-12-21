@@ -14,7 +14,7 @@ from zipfile import ZipFile, ZipInfo, ZIP_DEFLATED
 
 from package import ROOT, license_files, shared_library
 
-VERSION = "0.0.dev1"
+VERSION = "0.0.dev2"
 TAG = "py3-none-linux_x86_64"
 STEM = f"rattlesql-{VERSION}"
 DIST = f"{STEM}.dist-info"

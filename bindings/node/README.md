@@ -13,7 +13,7 @@ tests a private package in a temporary directory before staging it locally.
 In a separate application directory, install the resulting archive.
 
 ```sh
-npm install --offline --ignore-scripts /path/to/RattleSQL/.local/node/rattlesql-0.0.0-dev.1.tgz
+npm install --offline --ignore-scripts /path/to/RattleSQL/.local/node/rattlesql-0.0.0-dev.2.tgz
 ```
 
 For example, use the Chinook database from `make corpus`.
@@ -96,6 +96,10 @@ Calls are synchronous and block the event loop. Each query starts a
 reader thread. For streaming calls it waits while Node copies each row
 and runs the callback. This avoids entering V8 on Rattle’s callback stack.
 Use synchronous callbacks only.
+
+Run `make preview-upgrade` to test the [published SDK](../README.md#upgrading-the-preview)
+against the current library. The test installs both drivers offline, substitutes
+the other engine in a new process and checks a grouped query on 65,537 rows.
 
 For a [local upgrade](../README.md#local-upgrades), use the integer-only
 package built at 585941e. The test loads its compiled bridge with the new

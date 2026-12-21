@@ -38,7 +38,7 @@ The CLI has no Python or SQLite runtime dependency.
 | `make dialect-extra` | Compare [568 more queries](docs/dialect.md#second-sample) with SQLite 3.46+ and JSON support |
 | `make corpus` | Fetch pinned Chinook and OurAirports data and [compare every table](docs/corpus.md) |
 | `make scale` | Create a million-row file and check 14 queries against SQLite |
-| `make summaries` | Compare two [million-row summaries](docs/measurements.md#a-million-rows-one-summary) in the CLI, Python and Node |
+| `make summaries` | Compare [grouped](docs/measurements.md#two-groups) and scalar summaries of a million rows in the CLI, Python and Node |
 | `make json-reads` | Compare [eight separate JSON calls](docs/measurements.md#eight-json-paths) with one multi-path call |
 | `make reverse-demo` | Kill SQLite between cache flushes and recover with RattleSQL using Linux libsqlite3.so.0 |
 | `make crash-demo` | Kill a [transfer](docs/transactions.md) at 12 checkpoints and let SQLite recover |
@@ -64,6 +64,7 @@ The CLI has no Python or SQLite runtime dependency.
 | `make bindings-wheel` | Build, install and remove the [local Python wheel](bindings/README.md#local-wheel) in a fresh venv |
 | `make bindings-node` | Build and test the local [Node.js package](bindings/node/README.md) with Node 22+ and npm |
 | `make bindings-upgrade` | Test [local upgrades](bindings/README.md#local-upgrades) with `RATTLESQL_PREVIOUS` |
+| `make preview-upgrade` | Upgrade the [v0.2.0 drivers](bindings/README.md#upgrading-the-preview) and test both engines |
 | `make bindings-indexes` | Trace [text and BLOB lookups](docs/indexes.md#text-and-blob-parameters) with Linux strace |
 | `make bindings-bench` | Measure [streaming queries](docs/measurements.md#streaming-through-the-drivers) in Python and Node |
 | `make bindings-node-corpus` | Check the installed Node.js package against SQLite on all 91 queries |

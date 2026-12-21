@@ -11,7 +11,7 @@ from tempfile import TemporaryDirectory
 
 from package import ROOT, license_files, shared_library, write_archive
 
-VERSION = "0.0.0-dev.1"
+VERSION = "0.0.0-dev.2"
 STEM = f"rattlesql-c-{VERSION}-linux-x86_64"
 PC = """prefix=${pcfiledir}/../..
 libdir=${prefix}/lib

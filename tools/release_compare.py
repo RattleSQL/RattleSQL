@@ -120,8 +120,14 @@ def memory(tmp, path, binaries):
         raise ValueError("event snapshot changed")
 
 
+def sdk_archive():
+    from driver_preview import STEM
+    return corpus.source(f"RattleSQL/RattleSQL/releases/download/{TAG}/{STEM}.tar.gz",
+                         SDK, cache_name=f"{TAG}-{STEM}.tar.gz", origin="https://github.com/")
+
+
 def main(tmp):
-    from driver_preview import STEM, verify
+    from driver_preview import verify
     print(f"SQLite {sqlite3.sqlite_version}", flush=True)
     app = tmp / "preview"
     app.mkdir()
@@ -130,8 +136,7 @@ def main(tmp):
     music_before = corpus.fingerprint(path)
     binary = compatibility.download(app, TAG, CLI)
     binaries = [(compatibility.TAG, compatibility.download(tmp)), (TAG, binary)]
-    archive = corpus.source(f"RattleSQL/RattleSQL/releases/download/{TAG}/{STEM}.tar.gz",
-                            SDK, cache_name=f"{TAG}-{STEM}.tar.gz", origin="https://github.com/")
+    archive = sdk_archive()
     verify(archive, app, reference=binary)
     env = dict(os.environ, RATTLESQL_BIN=str(app / "rattlesql"))
     for key in ("RATTLESQL_LIB", "PYTHONPATH", "LD_LIBRARY_PATH", "NODE_PATH", "NODE_OPTIONS"):

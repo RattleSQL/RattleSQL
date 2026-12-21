@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { query, queryImage, visit, visitImage } = require('rattlesql');
 
-const [expected, mode] = process.argv.slice(2);
+const [expected, mode, probe] = process.argv.slice(2);
 assert.equal(require('rattlesql/package.json').version, expected);
 const library = mode === 'new' || mode === 'old'
   ? path.resolve('node_modules/rattlesql/librattlesql.so') : mode;
@@ -24,9 +24,25 @@ for (const [read, stream, source] of [[query, visit, 'test.db'], [queryImage, vi
     assert.deepEqual(headers, [['id', 'name', 'bytes']]);
     assert.deepEqual(read(source, sql, [42n]).rows, [[42n, null, null], [128n, 'Titan', Buffer.from([0, 255])]]);
   }
-  if (mode === 'new') {
+  if (mode === 'new' || probe) {
     assert.deepEqual(read(source, 'SELECT id FROM t WHERE name=?', ['Titan']).rows, [[128n]]);
     assert.deepEqual(read(source, 'SELECT id FROM t WHERE bytes=?', [Buffer.from([0, 255])]).rows, [[128n]]);
     assert.deepEqual(read(source, 'SELECT id FROM t WHERE name=?', [null]).rows, []);
+  }
+  if (probe) {
+    const { sql, params, rows, columns } = JSON.parse(fs.readFileSync('groups.json', 'utf8'));
+    const headers = [];
+    const answers = [];
+    const run = () => stream(source, sql, row => { answers.push(row); }, params, names => headers.push(names));
+    if (probe === 'released') {
+      assert.throws(run, { code: 'RSQL_SQL' });
+      assert.deepEqual(headers, []);
+      assert.deepEqual(answers, []);
+    } else {
+      assert.equal(probe, 'current');
+      assert.equal(run(), true);
+      assert.deepEqual(headers, [columns]);
+      assert.deepEqual(answers, rows.map(row => row.map(x => x === null ? null : BigInt(x))));
+    }
   }
 }

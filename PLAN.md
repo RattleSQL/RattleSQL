@@ -15,9 +15,10 @@ disposable files until locking, atomicity, durability and recovery have independ
 The pathless [writer](writer/README.md) and [SQL recovery demo](docs/transactions.md#one-query-two-answers)
 share a parser. Only disposable tests can persist a transaction.
 
-**Next action.** Exercise an upgrade from the public v0.2.0 SDK to distinct local package versions.
-Reuse the pinned SDK in tools/release_compare.py. Check both library load orders and a grouped range
-over 65,537 rows with tools/binding_upgrade.py. Keep the original integer-only upgrade check.
+**Next action.** Add IN and NOT IN flags for literal and bound lists to src/sql.rt and src/function.rt.
+Share list semantics with src/filter.rt. Compare an empty list, a NULL member, duplicates and mixed
+storage classes on tables and subqueries. Test streamed groups with 65,537 rows in tests/test_group.py.
+Use a playlist selection in make catalogue turso-compare. Keep subquery membership separate.
 
 Run `make test matrix dialect` for reads. [The 358 reads](docs/dialect.md) compare one closed
 snapshot with SQLite. For new matches run `make dialect-record` and review the named changes.
@@ -84,7 +85,8 @@ Use `make compatibility` to compare the two backups across both CLIs and install
 
 Manual [Reader runs](.github/workflows/reader.yml) build the integer-only packages at 585941e separately.
 Verify both driver sources, the old bridge imports and both load orders. The dev0 version alone is ambiguous.
-The [local upgrade](bindings/README.md#local-upgrades) now tests subqueries, cancellation, reuse and errors.
+The [local upgrade](bindings/README.md#local-upgrades) tests subqueries, cancellation, reuse and errors.
+Manual runs also install the verified v0.2.0 SDK and check both library versions in new processes.
 
 ## Start from zero
 
@@ -400,7 +402,8 @@ languages and the acceptance details are working proposals.
     queries, page visits and peak RSS on the catalogue and one million events.
     Measure the published SDK against [release counters](tools/v0.2.0-work.json). Main can change page visits
     and decoded counts independently. The unassigned issue query now decodes 133 records, down from 134.
-  - [ ] Test upgrading from the public SDK to the next preview. Keep package versions distinct.
+  - [x] [SDK upgrades](bindings/README.md#upgrading-the-preview) test the public dev1 and local dev2 drivers
+    with both engines. Run make preview-upgrade for a 65,537-row probe. Check RSQL_SQL before headers on v0.2.0.
   - v0.2.0 includes the SDK as a separate preview. No registry releases. Track API and ABI changes explicitly.
 
 ## How to iterate

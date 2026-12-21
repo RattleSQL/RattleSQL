@@ -93,7 +93,7 @@ x86-64 with AVX2 and glibc 2.34+, extract the kit and try a [lookup](C.md).
 
 ```sh
 cd .local/dist
-kit=rattlesql-c-0.0.0-dev.1-linux-x86_64
+kit=rattlesql-c-0.0.0-dev.2-linux-x86_64
 sha256sum -c "$kit.tar.gz.sha256"
 tar -xzf "$kit.tar.gz"
 cd "$kit"
@@ -113,7 +113,7 @@ The Linux wheel tag alone cannot check the CPU or glibc version.
 
 ```sh
 python3 -m venv .local/demo-env
-.local/demo-env/bin/python -m pip install --no-index .local/wheels/rattlesql-0.0.dev1-*.whl
+.local/demo-env/bin/python -m pip install --no-index .local/wheels/rattlesql-0.0.dev2-*.whl
 .local/demo-env/bin/python -c 'import rattlesql; print(rattlesql.__file__)'
 ```
 
@@ -123,6 +123,38 @@ library path and loaded modules before uninstalling. The same wheel passed
 on CPython 3.10 through 3.14. Set `RATTLESQL_PYTHON` to an absolute path
 to test another interpreter. The wheel includes the C header, shared
 library, Python module and license notices.
+
+## Upgrading the preview
+
+Run `make preview-upgrade` on Linux x86-64. The test downloads the
+[v0.2.0 SDK](https://github.com/RattleSQL/RattleSQL/releases/tag/v0.2.0),
+verifies its SHA-256 digest and installs the Python and Node packages
+offline. It upgrades both packages in place to a local build from `main`.
+Each check starts a fresh process. Restart your application after upgrading.
+
+The same query reads 65,537 events from a file and a byte image.
+One event has a missing number. Pass `[1, 50000, 10000]`.
+
+```sql
+SELECT n BETWEEN ? AND ? AS fits, count(*) AS events,
+       count(*) FILTER (WHERE n <= ?) AS early
+FROM events GROUP BY 1 ORDER BY 1;
+```
+
+With the v0.2.0 engine, both driver versions reject the query with
+`RSQL_SQL` before sending column names. With the current library,
+both versions match SQLite on the column names and all three rows.
+
+```text
+[null,1,0]
+[0,15536,0]
+[1,50000,10000]
+```
+
+The published Python wheel is `0.0.dev1` and the Node package is
+`0.0.0-dev.1`. Local builds use `0.0.dev2` and `0.0.0-dev.2`.
+The test removes both packages and checks the snapshot is unchanged.
+All ten pairings of CPython 3.10–3.14 and Node 22.14 or 24.22 passed on Linux x86-64.
 
 ## Local upgrades
 
@@ -154,8 +186,8 @@ The reverse check puts the old engine under the new drivers. It lacks
 `LD_LIBRARY_PATH` in Node if the loader finds another copy of the library.
 Each step starts a fresh process. Restart your application after upgrading.
 
-This checks one local upgrade from Python package `0.0.dev0` to `0.0.dev1`
-and Node package `0.0.0-dev.0` to `0.0.0-dev.1`. No registry is involved.
+This checks a local upgrade from Python package `0.0.dev0` to `0.0.dev2`
+and Node package `0.0.0-dev.0` to `0.0.0-dev.2`. No registry is involved.
 The checks passed on CPython 3.10–3.14 and Node 22.14 and 24.22 on Linux x86-64.
 Compatibility beyond these reads remains untested.
 
