@@ -1,4 +1,4 @@
-"""Replay the same 16 music requests on the two published Linux releases."""
+"""Replay the same 36 application requests on the two published Linux releases."""
 from contextlib import closing
 import json
 import os
@@ -19,13 +19,22 @@ from node_corpus import consumer
 TAG = "v0.2.0"
 CLI = "958533ab59876d5a3066755a1a108235066316bad11cd521007eaf91d51443db"
 SDK = "b0a7acd2571e6bccf668418bdbec35afd50cb782665ee3905b4c04e1d5426d63"
-OLD_MATCHES = {"artist", "track", "missing track"}
+OLD_MATCHES = {
+    "Chinook": {"artist", "track", "missing track"},
+    "issues": {"issue detail"},
+    "airports": set(),
+}
 
 
-def requests():
-    cases = json.loads((ROOT / "site/catalogue.json").read_text())
-    if len(cases) != 16 or len({case["name"] for case in cases}) != 16:
-        raise ValueError("expected the original 16 Chinook requests")
+def requests(suite):
+    if suite == "Chinook":
+        cases = json.loads((ROOT / "site/catalogue.json").read_text())
+        count = 16
+    else:
+        cases = json.loads((ROOT / "site/workloads.json").read_text())[suite]
+        count = 10
+    if len(cases) != count or len({case["name"] for case in cases}) != count:
+        raise ValueError(f"expected the original {count} {suite} requests")
     return cases
 
 
@@ -39,11 +48,12 @@ def literal(db, sql, params):
                               for v, tail in zip(params, parts[1:]))
 
 
-def catalogue(path, binaries):
+def compare_literals(suite, path, binaries):
+    cases = requests(suite)
     with closing(sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
         for tag, binary in binaries:
             matched = set()
-            for case in requests():
+            for case in cases:
                 sql = literal(db, case["sql"], case["params"])
                 run = subprocess.run([binary, path, sql], capture_output=True, text=True, timeout=10)
                 verdict = compare(run, db.execute(case["sql"], case["params"]), sql)
@@ -55,26 +65,34 @@ def catalogue(path, binaries):
                     "rattlesql: unsupported trailing syntax",
                 }:
                     raise ValueError(f"unexpected outcome for {tag} {case['name']}: {run}")
-            expected = OLD_MATCHES if tag == compatibility.TAG else {c["name"] for c in requests()}
+            expected = OLD_MATCHES[suite] if tag == compatibility.TAG else {c["name"] for c in cases}
             if matched != expected:
                 raise ValueError(f"{tag} changed: {matched ^ expected}")
-            print(f"{tag} · {len(matched)}/16 exact matches · {16-len(matched)} refusals", flush=True)
+            print(f"{tag} · {suite} · {len(matched)}/{len(cases)} exact matches · "
+                  f"{len(cases)-len(matched)} refusals", flush=True)
 
 
 def installed(path):
     # Run in the freshly installed preview, without the checkout's Python driver.
-    import catalogue as music
+    import catalogue
+    import workloads
     app = Path.cwd()
-    if not Path(music.rattlesql.__file__).resolve().is_relative_to(app / ".venv") or BINARY != app / "rattlesql":
+    if not Path(catalogue.rattlesql.__file__).resolve().is_relative_to(app / ".venv") or BINARY != app / "rattlesql":
         raise ValueError("expected the published SDK and CLI")
     node = consumer(app, os.environ)
-    image = path.read_bytes()
-    with closing(sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
-        for case in requests():
-            answer, cost = music.measure(app, os.environ, node, db, path, image, case["sql"], case["params"])
-            if not answer or cost != case["work"]:
-                raise ValueError(f"SDK mismatch for {case['name']}: {cost}")
-    print(f"{TAG} · 16 bound requests matched on the CLI and both drivers · page counts unchanged", flush=True)
+    for suite, source in (("Chinook", path), ("issues", workloads.tracker(app.parent)),
+                          ("airports", corpus.airports(app.parent))):
+        before = corpus.fingerprint(source)
+        image = source.read_bytes()
+        cases = requests(suite)
+        with closing(sqlite3.connect(source.as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
+            for case in cases:
+                answer, cost = catalogue.measure(app, os.environ, node, db, source, image, case["sql"], case["params"])
+                if not answer or cost != case["work"]:
+                    raise ValueError(f"SDK mismatch for {case['name']}: {cost}")
+        if before != corpus.fingerprint(source):
+            raise ValueError(f"{suite} snapshot changed")
+        print(f"{TAG} · {suite} · {len(cases)} bound requests matched · page counts unchanged", flush=True)
 
 
 def memory(tmp, path, binaries):
@@ -104,10 +122,9 @@ def main(tmp):
     app.mkdir()
     path = tmp / "music.db"
     shutil.copyfile(corpus.chinook(), path)
-    before = corpus.fingerprint(path)
+    music_before = corpus.fingerprint(path)
     binary = compatibility.download(app, TAG, CLI)
     binaries = [(compatibility.TAG, compatibility.download(tmp)), (TAG, binary)]
-    catalogue(path, binaries)
     archive = corpus.source(f"RattleSQL/RattleSQL/releases/download/{TAG}/{STEM}.tar.gz",
                             SDK, cache_name=f"{TAG}-{STEM}.tar.gz", origin="https://github.com/")
     verify(archive, app, reference=binary)
@@ -117,8 +134,13 @@ def main(tmp):
     subprocess.run([app / ".venv/bin/python", "-E", "-s", Path(__file__).resolve(), "--installed", path],
                    cwd=app, env=env, check=True, timeout=180)
     subprocess.run(["sha256sum", "--quiet", "-c", "SHA256SUMS"], cwd=app, check=True)
+    for suite, source in (("Chinook", path), ("issues", tmp / "issues.db"), ("airports", tmp / "airports.db")):
+        before = corpus.fingerprint(source)
+        compare_literals(suite, source, binaries)
+        if before != corpus.fingerprint(source):
+            raise ValueError(f"{suite} snapshot changed")
     memory(tmp, path, binaries)
-    if corpus.fingerprint(path) != before:
+    if corpus.fingerprint(path) != music_before:
         raise ValueError("music snapshot changed")
 
 

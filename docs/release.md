@@ -52,10 +52,18 @@ matched the SHA-256 digests from the two builds.
 
 ## Comparing releases
 
-Both Linux CLIs ran the same [16 Chinook queries](../site/catalogue.json)
-on a fresh copy of the same database. v0.1.0 matched SQLite on the artist
-lookup, the track lookup and the missing track. It refused the other 13
-before returning any rows. **v0.2.0 matched all 16**.
+Both Linux CLIs ran the same SQL on the same snapshots. **v0.2.0 matched
+SQLite on all 36 requests.** v0.1.0 matched four lookups and refused
+the other 32 before returning any rows.
+
+| Application | v0.1.0 matches | v0.2.0 matches |
+| --- | ---: | ---: |
+| [Chinook](../site/catalogue.json) | 3/16 | 16/16 |
+| [Issue tracker](../site/workloads.json) | 1/10 | 10/10 |
+| [Airport directory](../site/workloads.json) | 0/10 | 10/10 |
+
+These are application examples. For a wider SQL sample, see the
+[358 Turso queries](dialect.md#reproduce).
 
 Run `make release-compare` on Linux x86-64 with AVX2, glibc 2.34+, a C compiler,
 pkg-config, Python with pip and venv, Node.js and npm. The test verifies the

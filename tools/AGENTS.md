@@ -90,7 +90,7 @@
   verify every result outside the timer and report whole-process peak RSS. Keep the
   [measurement notes](../docs/music.md) tied to the engine revision, host and warmup count.
 - `make release-compare` runs archived builds without compiling main. Pin each download by digest
-  and verify the SDK's CLI against its standalone release. Expand only the fixed catalogue inputs
+  and verify the SDK's CLI against its standalone release. Expand only the fixed application inputs
   for v0.1.0. Compare with the bound SQLite query and check the published SDK with real parameters.
   Keep per-process peak RSS separate from logical page visits. Recheck [the table](../docs/release.md#comparing-releases).
 - `make compatibility` runs both CLIs and the installed drivers against the same files.
