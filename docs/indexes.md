@@ -17,6 +17,33 @@ Chinook file, the reader visits three schema pages and two pages rooted at
 the AlbumId index. Inspect its physical entries with
 `--index IFK_TrackAlbumId`.
 
+## Counting tracks per album
+
+This page skips the first 30 albums with at least 12 tracks. The cutoff applies
+to the count for a complete album, before the offset.
+
+```sql
+SELECT AlbumId, count(*) AS n FROM Track
+GROUP BY AlbumId HAVING count(*) >= 12
+ORDER BY AlbumId LIMIT 5 OFFSET 30;
+```
+
+On the pinned Chinook snapshot, RattleSQL reads 58 table pages and decodes all
+3,503 tracks for five rows. Fetching all 347 groups costs the same.
+`make catalogue` compares both results, a descending page and the last seven
+groups with SQLite through the checked CLI, Python and Node. A separate
+`NOT INDEXED` query supplies the full counts for checking each page.
+
+SQLite 3.53.1 chooses the covering index `IFK_TrackAlbumId` for the query above.
+That index occupies ten pages. RattleSQL still scans the table for this query.
+Use SQLite’s `EXPLAIN QUERY PLAN` to see the access path and `dbstat` to check
+the sizes. The RattleSQL page counts exclude the schema.
+
+```sql
+SELECT name, count(*) FROM dbstat
+WHERE name IN ('Track','IFK_TrackAlbumId') GROUP BY name;
+```
+
 ## Aggregating one key
 
 List the tracks on the first Chinook album in TrackId order.

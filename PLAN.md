@@ -16,10 +16,10 @@ The pathless [writer](writer/README.md) and [SQL recovery demo](docs/transaction
 share a parser. Only disposable tests can persist a transaction.
 
 **Next action.** Count tracks per album from the ordered AlbumId index in src/sql.rt, src/tree.rt and src/group.rt.
-Start with SELECT AlbumId,count(*) FROM Track GROUP BY AlbumId ORDER BY AlbumId. Require a compatible
-single-column BINARY index. Test NULLs, duplicates across interior pages, HAVING, pagination and cancellation.
-Compare a million rows with SQLite and check one index pass in make indexes. Add make catalogue turso-compare
-cases. Keep unordered scans and unsupported collations on their current paths.
+Start with [ALBUM_PAGES](docs/indexes.md#counting-tracks-per-album) in tools/catalogue.py. Each request visits
+58 table pages. The index has 10. Require a compatible single-column BINARY index. Keep NOT INDEXED as a control.
+Test NULLs, duplicates across interior pages, HAVING, pagination and cancellation. Check one index pass on a
+million rows in make indexes. Compare make catalogue and add the parameterized pages to make turso-compare.
 
 Run `make test matrix dialect` for reads. [The 358 reads](docs/dialect.md) compare one closed
 snapshot with SQLite. For new matches run `make dialect-record` and review the named changes.

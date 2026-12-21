@@ -1541,6 +1541,19 @@ RANGE_FLAGS = [
     ("unknown endpoints", RANGE_COUNTS, [None, None, 60, 70], (1, 2, 11)),
 ]
 
+# Keep the full table scan as a control when the automatic plan starts
+# reading the ordered AlbumId index. Compare each page with the full groups.
+ALBUM_SIZES = "SELECT AlbumId,count(*) AS n FROM Track GROUP BY AlbumId "
+ALBUM_PAGES = [
+    ("all album sizes", ALBUM_SIZES + "ORDER BY AlbumId", [], (347, 58, 3503)),
+    ("album size scan", "SELECT AlbumId,count(*) AS n FROM Track NOT INDEXED "
+                        "GROUP BY AlbumId ORDER BY AlbumId", [], (347, 58, 3503)),
+    ("large albums", ALBUM_SIZES + "HAVING count(*)>=? ORDER BY AlbumId LIMIT ? OFFSET ?",
+     [12, 5, 30], (5, 58, 3503)),
+    ("last albums", ALBUM_SIZES + "ORDER BY AlbumId DESC LIMIT ?", [5], (5, 58, 3503)),
+    ("album tail", ALBUM_SIZES + "ORDER BY AlbumId LIMIT ? OFFSET ?", [20, 340], (7, 58, 3503)),
+]
+
 TRACK_PICKS = """SELECT TrackId, TrackId IN (?,?,?) AS picked,
        TrackId NOT IN (?,?,?) AS skipped
 FROM Track WHERE TrackId BETWEEN ? AND ? ORDER BY TrackId"""
@@ -2244,6 +2257,7 @@ def run(app, env):
             "compare credits": [(root["Track"], 2, 11)] * 2,
             **{"compact " + title: [(root["Track"], 58, 3503), (root["Album"], 2, rows)]
                for title, _, _, (rows, _, _) in RECORDINGS[:3]},
+            **{name: [(root["Track"], 58, 3503)] for name, *_ in ALBUM_PAGES},
             "album length auto": album_lookup, "album length index": album_lookup,
             "album length scan": [(root["Track"], 58, 3503)],
             "column counts": counts, "all table counts": only_pages, "label counts": only_pages,
@@ -2283,7 +2297,7 @@ def run(app, env):
                                ("comparison flags", COMPARISON_FLAGS), ("length flags", LENGTH_FLAGS),
                                ("range flags", RANGE_FLAGS),
                                ("playlist picks", LIST_FLAGS), ("playlist lengths", PAIR_FLAGS),
-                               ("playlist combinations", DISTINCT_FLAGS),
+                               ("playlist combinations", DISTINCT_FLAGS), ("album sizes", ALBUM_PAGES),
                                ("membership", MEMBERSHIP),
                                ("window collations", WINDOW_COLLATIONS), ("result collations", ORDER_COLLATIONS),
                                ("frame values", FRAME_VALUES + FRAME_EXPRESSIONS), ("moving", MOVING),
@@ -2402,6 +2416,12 @@ def run(app, env):
             raise ValueError("track lengths changed with the access path")
         if {"sql": RATES, "compact": COMPACT, "songs": songs} != json.loads((ROOT / "site/rates.json").read_text()):
             raise ValueError("review recording rates in site/rates.json")
+        sizes = sequences["album size scan"]["rows"]
+        if (sum(n for _, n in sizes) != 3503 or sizes != sequences["all album sizes"]["rows"]
+                or [row for row in sizes if row[1] >= 12][30:35] != sequences["large albums"]["rows"]
+                or sizes[-5:][::-1] != sequences["last albums"]["rows"]
+                or sizes[340:] != sequences["album tail"]["rows"]):
+            raise ValueError("album pages differ from the complete track counts")
         inventory = table_inventory(sequences["all table counts"]["rows"], count_scans)
         recorded = {"sql": LIBRARY, "pages": search, "sets": sets, "inventory": inventory,
                     "lengths": {"sql": PLAYLIST_LENGTHS, "cases": lengths}}

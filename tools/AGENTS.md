@@ -130,6 +130,8 @@
   For [ordered searches](../site/search.json) compare both pages with the complete result in order.
   Check the two tracks with identical titles by ID. Keep the scan work separate from retained rows.
   Compare complete title sets in SQLite order before recording [the replay](../site/search.json).
+  For ALBUM_PAGES, preserve the explicit table scan and derive both directions and the HAVING page
+  from its complete counts. Check the root as well as visits when switching to an index.
   Match the playlist length replay in search.json against all three PAIR_FLAGS queries. Preserve NULL
   separately on each axis and include zero missing credits. Exercise the radio keys with webcheck.py.
   The 53 shared titles include TV episodes. Check both credits before changing the Greatest Hits example.
