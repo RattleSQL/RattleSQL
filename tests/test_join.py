@@ -32,12 +32,18 @@ class JoinTests(DatabaseCase):
         rows = [(1, "Abλ"), (2, "aBβ"), (3, "A"), (4, "A\0B"), (5, None), (6, ""),
                 (7, "é字🪐"), (8, "é字Ω"), (9, "ab"), (10, "Äß"), (11, "äß")]
         self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,s TEXT)", 512, rows)
-        for expr in ("substr(s,1,2)", "lower(substring(s,1,2))", "substr(s,2,1)", "substr(s,3)", "substr(s,2,0)"):
+        for expr in ("substr(s,1,2)", "lower(substring(s,1,2))", "upper(substr(s,1,2))",
+                     "upper(substring(s,2))", "substr(s,2,1)", "substr(s,3)", "substr(s,2,0)"):
             self.compare(f"SELECT id,{expr} AS part FROM t ORDER BY id",
                          f"SELECT {expr} AS x,count(*) FROM t GROUP BY {expr} ORDER BY x",
                          f"SELECT {expr} AS x,count(*) FROM t GROUP BY 1 ORDER BY x")
-        for left in ("substr(a.s,1,2)", "lower(substr(a.s,1,2))", "substr(a.s,2,1)", "substr(a.s,1,0)"):
-            for right in ("substr(b.s,1,2)", "lower(substr(b.s,1,2))", "substring(b.s,2)", "substr(b.s,2,0)"):
+        self.compare("SELECT upper(substr(s,1,3)),count(1) FROM t GROUP BY upper(substr(s,1,3)) "
+                     "ORDER BY -1 * count(1),1 LIMIT 5",
+                     "SELECT upper(substr(s,1,1)),lower(substr(s,1,1)),count(*) FROM t GROUP BY 1,2 ORDER BY 1,2")
+        for left in ("substr(a.s,1,2)", "lower(substr(a.s,1,2))", "upper(substr(a.s,1,2))",
+                     "substr(a.s,2,1)", "substr(a.s,1,0)"):
+            for right in ("substr(b.s,1,2)", "lower(substr(b.s,1,2))", "upper(substring(b.s,1,2))",
+                          "substring(b.s,2)", "substr(b.s,2,0)"):
                 for join in ("JOIN", "LEFT JOIN"):
                     for clause in (f"{left}={right}", f"{right}=={left}"):
                         source = f" FROM t a {join} t b ON {clause}"
@@ -70,7 +76,8 @@ class JoinTests(DatabaseCase):
                    "substr(a.title,1,1)=substr(b.name,1,1) AND b.id>1",
                    "substr(a.title,1,1) IS substr(b.name,1,1)", "substr(a.title,1,1)=b.name"):
             self.cli("SELECT count(*) FROM a JOIN b ON " + on, error=True)
-        for expr in ("substr(title,0,2)", "substr(title,-1)", "substr(title,1,-1)",
+        for expr in ("upper(substr(title,0,1))", "upper(substr(id,1,1))", "upper(substr(title,1,1),2)",
+                     "substr(title,0,2)", "substr(title,-1)", "substr(title,1,-1)",
                      "substr(title,2,4294967297)", "substr(num,1)", "substr(title,1.5,2)",
                      "substr(title,1,id)", "substr(title,2) COLLATE NOCASE"):
             self.cli(f"SELECT {expr} FROM a", error=True)

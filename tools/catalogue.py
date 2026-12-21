@@ -81,6 +81,13 @@ def measure(app, env, node, db, path, image, sql, params, roots=None):
 
 # Additional examples on the same snapshot. Keep the original 16 fixed.
 PREFIXES = [
+    ("most common openings", "SELECT upper(substr(Name,1,?)) AS opening,count(*) AS tracks FROM Track "
+     "GROUP BY 1 ORDER BY -1 * count(1),opening LIMIT ?", [3, 5], (5, 58, 3503)),
+    ("artist letters", "SELECT upper(substr(Name,1,?)) AS initial,count(*) AS artists FROM Artist "
+     "GROUP BY 1 ORDER BY artists DESC,initial LIMIT ?", [1, 3], (3, 3, 275)),
+    ("album prefixes", "SELECT upper(substr(a.Name,1,?)) AS prefix,count(*) AS pairs FROM Artist a JOIN Album b "
+     "ON upper(substr(a.Name,1,?))=upper(substr(b.Title,1,?)) GROUP BY 1 ORDER BY pairs DESC,prefix LIMIT ?",
+     [2, 2, 2, 3], (3, 7, 622)),
     ("same initials", "SELECT a.Name,b.Title FROM Artist a JOIN Album b ON "
      "lower(substr(a.Name,1,?))=lower(substr(b.Title,1,?)) ORDER BY a.ArtistId,b.AlbumId LIMIT ?",
      [2, 2, 4], (4, 7, 622)),

@@ -1,6 +1,6 @@
 // Intentionally small grammar. Reject unknown syntax before reading any rows.
 use crate::{Check, scalar};
-use crate::function::{Calculation, Key, Slice};
+use crate::function::{Calculation, Key, LetterCase, Slice};
 use crate::filter::{ComparisonOp, Field, MAX_TERMS, Number, Step, Test};
 use crate::record::{Cell, Row, Value};
 use crate::tree::{Access, Bounds};
@@ -160,8 +160,10 @@ fn join_offset(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) -> Pre
 
 fn slice_call(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) -> Prepared<Option<(Reference, Slice)>> {
     let mut probe = Tokens { rest: t.rest };
-    let lower = probe.eat("lower");
-    if lower && !probe.eat("(") { return Ok(None); }
+    let case = if probe.eat("lower") { LetterCase::Lower }
+        else if probe.eat("upper") { LetterCase::Upper }
+        else { LetterCase::Original };
+    if case != LetterCase::Original && !probe.eat("(") { return Ok(None); }
     if !(probe.eat("substr") || probe.eat("substring")) || !probe.eat("(") { return Ok(None); }
     if probe.eat("null") { return Err(PrepareError::Sql("expected a text column")); }
     let field = reference(&mut probe, false)?;
@@ -177,9 +179,9 @@ fn slice_call(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) -> Prep
         return Err(operand_error(before, *next, "expected a nonnegative 32-bit length"));
     }
     probe.expect(")")?;
-    if lower { probe.expect(")")?; }
+    if case != LetterCase::Original { probe.expect(")")?; }
     t.rest = probe.rest;
-    Ok(Some((field, Slice { skip: start as usize - 1, take: length as usize, lower })))
+    Ok(Some((field, Slice { skip: start as usize - 1, take: length as usize, case })))
 }
 
 fn text_slot(field: Reference, table: &Table, scope: &Scope) -> Check<usize> {

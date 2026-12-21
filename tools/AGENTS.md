@@ -37,7 +37,7 @@
 - Keep [joins.py](joins.py) independent of the pinned SQL sample. Require an exact match on all
   generated reads within the pair limit, with unique pair ordering for non-aggregate queries. Run `make joins verify`.
   In prefix_limit keep the expression indexes for SQLite. RattleSQL must scan each input once, match every
-  pair at the limit and reject the next pair before returning the count.
+  pair at the limit and reject the next pair before returning the count. Compare visits for both case mappings.
 - `indexes.py` must verify both roots and results. Specify a tie breaker when testing order.
   Keep [the access path comparison](../docs/indexes.md) current with changes to the fixture or planner.
 - `make preview` combines the checked CLI, backup helper and three packages. Keep the older

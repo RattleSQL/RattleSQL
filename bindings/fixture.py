@@ -56,6 +56,17 @@ def parameter_cases(path):
         cases = [("SELECT id FROM names WHERE label LIKE ? ORDER BY id", [pattern])
                  for pattern in ("_", "A\0b", "é", "雪_", "%ow%", "", None)]
         cases.extend([
+            ("SELECT id,upper(substring(label,?,?)),lower(substr(label,?,?)) AS small FROM names ORDER BY id",
+             [1, 3, 1, 3]),
+            ("SELECT upper(substr(label,?,?)) AS initial,count(*) FROM names GROUP BY 1 "
+             "ORDER BY -1 * count(1),initial LIMIT ?", [1, 1, 5]),
+            ("SELECT upper(substr(label,1,?)),lower(substr(label,1,?)),count(*) FROM names "
+             "GROUP BY 1,2 ORDER BY 1,2", [1, 1]),
+            ("SELECT upper(substr(label,?)) FROM names WHERE id=?", [2, 7]),
+            ("SELECT a.id,b.id FROM names a JOIN names b ON upper(substr(a.label,1,?))=upper(substr(b.label,1,?)) "
+             "ORDER BY a.id,b.id", [1, 1]),
+            ("SELECT a.id,b.id FROM names a LEFT JOIN names b ON "
+             "lower(substr(b.label,1,?))=upper(substr(a.label,1,?)) ORDER BY a.id,b.id", [2, 2]),
             ("SELECT id,substr(label,?,?),lower(substring(label,?,?)) AS folded FROM names WHERE id>=? "
              "ORDER BY id", [1, 2, 2, 3, 0]),
             ("SELECT substr(label,?) AS tail FROM names ORDER BY id", [2**31-1]),
@@ -1025,6 +1036,7 @@ def parameter_cases(path):
 # The storage class is only known while scanning. These statements
 # expose column names first and fail before delivering a single result row.
 DATA_ERRORS = [
+    ("SELECT upper(substr(s,1,?)) AS title FROM sample WHERE id=?", [2, 2], "title"),
     ("SELECT json_group_array(json_object('id',id,'v',label->?)) AS list FROM names WHERE id>?", ["$", 1], "list"),
     ("SELECT json_group_array(json_object('id',id,'v',raw)) AS bad FROM sample WHERE id=?", [5], "bad"),
     ("SELECT json_group_array(json_extract(label,?)) AS elements FROM names WHERE id>?", ["$", 1], "elements"),
@@ -1064,6 +1076,9 @@ DATA_ERRORS = [
 
 
 REJECTED = [
+    ("SELECT upper(substr(label,?)) FROM names", [0]),
+    ("SELECT upper(substr(label,1,?)) FROM names", [-1]),
+    ("SELECT a.id FROM names a JOIN names b ON upper(substr(a.label,1,?))=substr(b.label,1,?)", [1, "1"]),
     ("SELECT json_group_array(json_object('id',id,?,label)) FROM names", ["n"]),
     ("SELECT json_group_array(json_object('id',id,'n',missing)) FROM names WHERE id=?", [1]),
     ("SELECT json_group_array(json_object('id',id,'n',doc -> ?)) FROM documents", [-1]),

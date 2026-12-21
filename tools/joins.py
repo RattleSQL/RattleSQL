@@ -78,36 +78,47 @@ def prefix_limit(path):
                                  printf('A%04X-r',CASE WHEN i=0 THEN 0 ELSE 65535-i END) FROM n;
             CREATE INDEX normal ON t(lower(substr(code,1,5)));
             CREATE INDEX duplicate ON t(lower(substr(repeated,1,5)));
+            CREATE INDEX upper_normal ON t(upper(substr(code,1,5)));
+            CREATE INDEX upper_duplicate ON t(upper(substr(repeated,1,5)));
         """)
     before = fingerprint(path)
     with closing(sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
         # SQLite can use expression indexes as the reference. Bound the
         # oracle work too in case a planner chooses two nested full scans.
         db.set_progress_handler(lambda: 1, 50_000_000)
-        join = " FROM t a LEFT JOIN t b ON substr(a.name,1,5)=lower(substr(b.{},1,5))"
-        sql = "SELECT a.id,b.id" + join.format("code") + " ORDER BY a.id"
-        result = subprocess.run([BINARY, path, "--stats", sql], capture_output=True, text=True,
-                                timeout=30, check=True)
-        schema, *lines = result.stderr.splitlines()
-        scans = [dict(p.split("=") for p in line.split()) for line in lines]
-        if not schema.startswith("root=1 ") or len(scans) != 2 or any(
-                s["root"] != "2" or int(s["records_decoded"]) != size for s in scans):
-            raise ValueError(f"expected one table scan per input: {lines}")
-        result.stderr = ""
-        expected = db.execute(sql).fetchall()
-        if len(expected) != size or compare(result, expected, sql) != "match":
-            raise ValueError("prefix join changed at the pair limit")
-        # The last left key now misses and the first matches twice.
-        extra = "SELECT count(*)" + join.format("repeated")
-        if db.execute(extra).fetchone() != (size+1,):
-            raise ValueError("expected one extra pair")
-        failure = subprocess.run([BINARY, path, extra], capture_output=True, text=True, timeout=30)
-        if failure.returncode != 1 or failure.stdout or "JOIN pair limit" not in failure.stderr:
-            raise ValueError("expected a pair limit error before the scalar count")
+        plans = (
+            " FROM t a LEFT JOIN t b ON substr(a.name,1,5)=lower(substr(b.{},1,5))",
+            " FROM t a LEFT JOIN t b ON upper(substr(a.name,1,5))=upper(substr(b.{},1,5))",
+        )
+        pages = [check_prefix(db, path, size, join) for join in plans]
+        if pages[0] != pages[1]:
+            raise ValueError(f"prefix casing changed table visits: {pages}")
     if fingerprint(path) != before:
         raise ValueError("prefix snapshot changed")
-    pages = sum(int(s["pages_visited"]) for s in scans)
-    print(f"Prefix join · {size:,} pairs on {pages:,} table pages matched · {size+1:,} pairs refused")
+    print(f"LOWER and UPPER · {size:,} pairs on {pages[0]:,} table pages matched · {size+1:,} pairs refused")
+
+
+def check_prefix(db, path, size, join):
+    sql = "SELECT a.id,b.id" + join.format("code") + " ORDER BY a.id"
+    result = subprocess.run([BINARY, path, "--stats", sql], capture_output=True, text=True,
+                            timeout=30, check=True)
+    schema, *lines = result.stderr.splitlines()
+    scans = [dict(p.split("=") for p in line.split()) for line in lines]
+    if not schema.startswith("root=1 ") or len(scans) != 2 or any(
+            s["root"] != "2" or int(s["records_decoded"]) != size for s in scans):
+        raise ValueError(f"expected one table scan per input: {lines}")
+    result.stderr = ""
+    expected = db.execute(sql).fetchall()
+    if len(expected) != size or compare(result, expected, sql) != "match":
+        raise ValueError("prefix join changed at the pair limit")
+    # The last left key now misses and the first matches twice.
+    extra = "SELECT count(*)" + join.format("repeated")
+    if db.execute(extra).fetchone() != (size+1,):
+        raise ValueError("expected one extra pair")
+    failure = subprocess.run([BINARY, path, extra], capture_output=True, text=True, timeout=30)
+    if failure.returncode != 1 or failure.stdout or "JOIN pair limit" not in failure.stderr:
+        raise ValueError("expected a pair limit error before the scalar count")
+    return sum(int(s["pages_visited"]) for s in scans)
 
 
 def main():

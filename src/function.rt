@@ -15,14 +15,17 @@ pub enum Calculation {
     Concat(String, String),
 }
 
+#[derive(Clone, Copy, PartialEq)]
+pub enum LetterCase { Original, Lower, Upper }
+
 // SQLite counts Unicode characters before the first NUL for text substr.
-// LOWER changes only ASCII. The binder restricts positions to positive
+// LOWER and UPPER change only ASCII. The binder restricts positions to positive
 // 1-based starts and lengths to nonnegative integers.
 #[derive(Clone, Copy, PartialEq)]
 pub struct Slice {
     pub skip: usize,
     pub take: usize,
-    pub lower: bool,
+    pub case: LetterCase,
 }
 
 impl Slice {
@@ -38,8 +41,13 @@ impl Slice {
         let start = chars.by_ref().take(self.skip).map(|c| c.len_utf8()).sum::<usize>();
         let width = chars.take(self.take).map(|c| c.len_utf8()).sum::<usize>();
         charge(room, width)?;
-        let part = &text[start..start+width];
-        Ok(Value::Text(if self.lower { part.to_ascii_lowercase() } else { part.to_string() }))
+        let mut part = text[start..start+width].to_string();
+        match self.case {
+            LetterCase::Original => {}
+            LetterCase::Lower => part.make_ascii_lowercase(),
+            LetterCase::Upper => part.make_ascii_uppercase(),
+        }
+        Ok(Value::Text(part))
     }
 }
 

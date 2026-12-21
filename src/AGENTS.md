@@ -218,6 +218,7 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   For substring joins, resolve both slots before swapping sides. Compute each key once per input row,
   charge both sides before emitting pairs and keep duplicates stable. Compare NUL and Unicode positions
   in test_text_slice_join and enforce the common payload limit in test_join_slice_budget.
+  Include ASCII case conversion when comparing slice keys. Group by both LOWER and UPPER in one query.
   For an offset join, check every adjusted prefix key or the smallest physical right rowid for
   underflow before emitting rows. Invert with checked subtraction without negating the signed minimum.
 - Keep [grouping](group.rt) and sorting on the same SQLite comparator. Separate scalar empty input

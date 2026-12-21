@@ -888,7 +888,7 @@ Use `substr(column, start, length)` or `substring` in SELECT and GROUP BY too.
 Start at 1 or later. Omit the length for the rest of the text or supply a
 nonnegative length. Both take signed 32-bit integer literals or parameters.
 The reader counts Unicode characters up to the first NUL. The optional
-`lower` wrapper folds ASCII only. Use TEXT columns with stored text or NULL.
+`lower` and `upper` wrappers change only ASCII letters. Use TEXT columns with stored text or NULL.
 For joins the equality must be the entire ON clause. Both sides need a substring.
 
 To find the three longest track lists, group the tracks first. Only three
