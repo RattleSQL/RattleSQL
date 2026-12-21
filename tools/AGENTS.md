@@ -36,6 +36,8 @@
   Order DISTINCT by the full output tuple. Adding a rowid to that tuple prevents duplicate removal.
   Keep the interleaved cases on unindexed tables. They intentionally compare exact SQLite tie
   order when output positions and hidden sort keys interact. Preserve the seeds and row order.
+  Keep title experiments on a disposable copy. Generate spelling.json from the two window counts and
+  minimum IDs after all clients match SQLite. Display those groups directly without folding in JavaScript.
   Recheck ties.json, neighbors.json, around.json, albums.json, elements.json and filter.json in `make catalogue`.
   Verify changes.json alongside neighbors.json. Match track IDs and names, the initial NULL and every signed
   difference in milliseconds. Check the exact row set marked on the track strip for each mode.

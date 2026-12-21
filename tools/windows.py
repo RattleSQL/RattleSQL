@@ -47,6 +47,8 @@ def create(path):
         mixed = labels + [None, 1, 1.0, -1, b"a", b"A", b"A ", b"\xff"]
         db.executemany("INSERT INTO collated VALUES(?,?,?)",
                        [(i, value, labels[(7*i) % len(labels)]) for i, value in enumerate(mixed * 3)])
+        db.execute("CREATE TABLE declared(id INTEGER PRIMARY KEY,x COLLATE NOCASE,y TEXT COLLATE RTRIM)")
+        db.execute("INSERT INTO declared SELECT * FROM collated")
         db.commit()
 
 
@@ -294,6 +296,7 @@ def queries():
     yield from window_arithmetic()
     yield from window_pairs()
     yield from collations()
+    yield from inherited()
     yield from frame_offsets()
     yield from neighbor_expressions()
 
@@ -357,6 +360,22 @@ def frame_offsets():
     ):
         yield (f"SELECT id,first_value(id) OVER w,last_value(id) OVER w,sum(id) OVER w,count(b) OVER w "
                f"FROM t WINDOW w AS ({keys} ROWS {frame.format(n=width)}) ORDER BY id")
+
+
+def inherited():
+    # Keep the same cells as collations(). Only the schema differs.
+    modes = ["", " COLLATE BINARY", " COLLATE NOCASE", " COLLATE RTRIM"]
+    for source, (part, key), partition, order, direction in product(
+        ["declared", "(SELECT id,x,y FROM declared ORDER BY id DESC LIMIT 73) q"],
+        [("x", "y"), ("y", "x"), ("x", "x"), ("y", "y")], modes, modes,
+        ["ASC", "DESC NULLS FIRST"],
+    ):
+        yield (f"SELECT id,rank() OVER w,last_value(id) OVER w,count(*) OVER w,lag(x) OVER w "
+               f"FROM {source} WINDOW w AS (PARTITION BY {part}{partition} ORDER BY {key}{order} "
+               f"{direction}) ORDER BY id")
+    for first, last, key, order in product(modes, modes, ["x", "y"], ["id", "v,id", "3,2 DESC,id"]):
+        yield (f"SELECT id,row_number() OVER (ORDER BY {key}{first}) AS v,row_number() OVER (ORDER BY id DESC),"
+               f"row_number() OVER (ORDER BY {key}{last}) FROM declared ORDER BY {order}")
 
 
 def collations():

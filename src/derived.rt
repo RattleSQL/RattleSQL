@@ -95,7 +95,7 @@ impl Outer {
         }
         for i in 0..self.slots.len() {
             if !self.unique.contains(&i) && !self.keys.iter().any(|(key, _)| *key == i) { continue; }
-            if !self.computed(i) && !domains.get(self.slots[i]).ok_or("missing subquery collation")?.binary {
+            if !self.computed(i) && !domains.get(self.slots[i]).ok_or("missing subquery collation")?.binary() {
                 return Err("outer ordering and DISTINCT require BINARY collation");
             }
         }

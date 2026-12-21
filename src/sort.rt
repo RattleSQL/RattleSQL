@@ -8,14 +8,26 @@ use std::collections::VecDeque;
 #[derive(Clone, Copy, PartialEq)]
 pub enum Collation { Binary, NoCase, RTrim }
 
+impl Collation {
+    pub fn named(name: &str) -> Option<Self> {
+        if name.eq_ignore_ascii_case("binary") { Some(Self::Binary) }
+        else if name.eq_ignore_ascii_case("nocase") { Some(Self::NoCase) }
+        else if name.eq_ignore_ascii_case("rtrim") { Some(Self::RTrim) }
+        else { None }
+    }
+}
+
 #[derive(Clone, Copy, PartialEq)]
 pub struct Direction {
-    pub collation: Option<Collation>,
+    pub collation: Collation,
+    // SQLite can separate two window passes even when the explicit
+    // collation is identical to the one inherited from the column.
+    pub explicit: bool,
     pub desc: bool,
     pub nulls_last: bool,
 }
 
-pub const ASC: Direction = Direction { desc: false, nulls_last: false, collation: None };
+pub const ASC: Direction = Direction { desc: false, nulls_last: false, collation: Collation::Binary, explicit: false };
 
 #[derive(PartialEq)]
 pub enum WindowArg<T> { Column(T), Literal(Value) }
@@ -699,8 +711,8 @@ fn direction(first: &Row, second: &Row, keys: &[(usize, Direction)], real: &[boo
             // that part of the comparison when the term asks for it.
             if matches!(a, Value::Null) || matches!(b, Value::Null) { reverse = order.nulls_last; }
             match (order.collation, a, b) {
-                (Some(Collation::NoCase), Value::Text(x), Value::Text(y)) => nocase_cmp(x, y) as i8,
-                (Some(Collation::RTrim), Value::Text(x), Value::Text(y)) => rtrim_cmp(x, y) as i8,
+                (Collation::NoCase, Value::Text(x), Value::Text(y)) => nocase_cmp(x, y) as i8,
+                (Collation::RTrim, Value::Text(x), Value::Text(y)) => rtrim_cmp(x, y) as i8,
                 _ => compare(a, b, real[slot]),
             }
         };

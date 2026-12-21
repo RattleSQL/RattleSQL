@@ -63,6 +63,18 @@
     #credit-trees i { width: 1rem; height: 1rem; border: 1px solid var(--line); border-radius: 3px; }
     #credit-trees i.read { background: var(--orange); border: 0; }
     #credit-sql mark { color: var(--orange); }
+    #spelling .plans { margin: 1rem 0; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+    #spelling select { display: block; width: 100%; padding: .8rem; margin-bottom: .7rem;
+      color: var(--cream); background: var(--ink); border: 1px solid var(--line); border-radius: .6rem;
+      font: 500 1rem Space, sans-serif; }
+    #spelling label::after { display: none; }
+    #spelling-groups section { margin-top: .7rem; padding: .25rem .75rem; border-left: 3px solid var(--orange); }
+    #spelling-groups section + section { border-color: var(--cream); }
+    #spelling-groups strong { font-size: 1.15rem; color: var(--cream); }
+    #spelling-groups p { margin: .3rem 0; line-height: 1.45; display: grid; grid-template-columns: 3rem 1fr; }
+    #spelling-groups span:first-child { font: .85rem/1.75 var(--mono); color: #abb4d5; }
+    #spelling-groups mark { font-weight: 600; }
+    @media (max-width: 760px) { #spelling .plans { grid-template-columns: 100%; } }
     #neighbors .plans { margin: 1rem 0; }
     #neighbors button { font: 600 1rem Space, sans-serif; border: 0; cursor: pointer; padding: .7rem; }
     #neighbors button:disabled { opacity: .45; cursor: default; background: var(--cream); }
@@ -77,10 +89,10 @@
     #neighbors dt { font: .85rem var(--mono); color: var(--orange); }
     #neighbors dd { margin: .3rem 0 .6rem; min-height: 3em; }
     #track-title { color: var(--cream); font: 600 1.25rem/1.4 Space, sans-serif; }
-    :is(#neighbors, #ties, #albums, #duration, #filter, #picks, #elements, #records, #playlist-cuts, #discs, #missing-credits, #totals) summary { color: var(--cream); font-size: 1.2rem; }
-    :is(#neighbors, #ties, #albums, #duration, #filter, #picks, #elements, #records, #playlist-cuts, #discs, #missing-credits, #totals) fieldset { display: inline-flex; padding: .22rem; border-radius: .7rem; min-width: 0; flex-wrap: wrap; }
-    :is(#neighbors, #ties, #albums, #duration, #filter, #picks, #elements, #records, #playlist-cuts, #discs, #missing-credits, #totals) label { padding: .55rem clamp(.45rem, 2vw, .9rem); }
-    :is(#neighbors, #ties, #albums, #duration, #filter, #picks, #elements, #records, #playlist-cuts, #discs, #missing-credits, #totals) input:focus-visible + label { outline: 2px solid var(--orange); outline-offset: 2px; }
+    :is(#spelling, #neighbors, #ties, #albums, #duration, #filter, #picks, #elements, #records, #playlist-cuts, #discs, #missing-credits, #totals) summary { color: var(--cream); font-size: 1.2rem; }
+    :is(#spelling, #neighbors, #ties, #albums, #duration, #filter, #picks, #elements, #records, #playlist-cuts, #discs, #missing-credits, #totals) fieldset { display: inline-flex; padding: .22rem; border-radius: .7rem; min-width: 0; flex-wrap: wrap; }
+    :is(#spelling, #neighbors, #ties, #albums, #duration, #filter, #picks, #elements, #records, #playlist-cuts, #discs, #missing-credits, #totals) label { padding: .55rem clamp(.45rem, 2vw, .9rem); }
+    :is(#spelling, #neighbors, #ties, #albums, #duration, #filter, #picks, #elements, #records, #playlist-cuts, #discs, #missing-credits, #totals) input:focus-visible + label { outline: 2px solid var(--orange); outline-offset: 2px; }
     :is(#ties, #albums, #duration, #filter, #picks, #elements, #records, #playlist-cuts, #discs, #missing-credits, #totals) .plans { grid-template-columns: 4fr 5fr; }
     :is(#albums, #duration, #filter, #picks) .plans { align-items: start; margin: 1rem 0; }
     :is(#albums, #duration, #filter, #picks) table { margin: 0; font-variant-numeric: tabular-nums; }
@@ -275,6 +287,27 @@ WHERE time('not a time');</pre>
       </div>
       <p>Integer division drops the last partial minute. <code>mod()</code> gives the milliseconds left over.
         <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/dialect.md#track-durations">Measurements</a></p>
+    </details>
+    <details id="spelling">
+      <summary>Is “And” the same as “and”?</summary>
+      <p>Chinook lists four recordings of “Dazed and Confused”. Two capitalize “And”.
+        Switch from NOCASE to BINARY to see how many share each spelling.</p>
+      <div class="plans">
+        <div>
+          <select id="spelling-song" aria-label="Choose a song"></select>
+          <fieldset>
+            <legend>How to compare titles</legend>
+            <input type="radio" name="spelling" id="folded" checked><label for="folded">NOCASE</label>
+            <input type="radio" name="spelling" id="exact"><label for="exact">BINARY</label>
+          </fieldset>
+          <div id="spelling-groups" aria-live="polite"></div>
+        </div>
+        <pre id="spelling-sql"></pre>
+      </div>
+      <p>We copied 3,503 track IDs and names into a table with <code>Name TEXT COLLATE NOCASE</code>.
+        The first window inherits that rule. The second compares bytes.
+        <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/dialect.md#title-spellings">Eight titles</a>
+        change counts across 20 recordings.</p>
     </details>
     <details id="neighbors">
       <summary>Why does track 6 follow track 1?</summary>

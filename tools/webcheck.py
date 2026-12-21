@@ -263,6 +263,32 @@ def coverage(page, url):
     assert page.locator("#engines pre").evaluate("(node) => node.scrollWidth <= node.clientWidth")
     press(page, "#engines summary", "Enter")
     assert not page.locator("#engines").evaluate("(box) => box.open")
+    spelling = json.loads((SITE / "spelling.json").read_text())
+    visit(page, url + "coverage.html#spelling", "#spelling[open] #spelling-sql mark:first-of-type")
+    sql = spelling["sql"].replace("?", str(spelling["params"][0]))
+    songs = page.locator("#spelling-song")
+    assert songs.locator("option").count() == 8
+    for first in dict.fromkeys(row[3] for row in spelling["rows"]):
+        songs.select_option(str(first))
+        tracks = [row for row in spelling["rows"] if row[3] == first]
+        for slot, name in ((2, "folded"), (4, "exact")):
+            if not page.locator(f"#{name}").is_checked():
+                press(page, "#spelling input:checked", "ArrowRight")
+            assert page.locator("#spelling-sql").text_content() == sql
+            assert page.locator("#spelling-sql mark").all_text_contents() == [
+                line for line in sql.splitlines() if name in line]
+            groups = {}
+            for row in tracks:
+                groups.setdefault(row[slot + 1], []).append(row)
+            sections = page.locator("#spelling-groups section")
+            assert sections.count() == len(groups)
+            for i, group in enumerate(groups.values()):
+                section = sections.nth(i)
+                count = group[0][slot]
+                assert section.locator("strong").inner_text() == f"{count} recording" + ("s" if count > 1 else "")
+                assert section.locator("span").all_text_contents() == [str(v) for row in group for v in row[:2]]
+                assert section.locator("mark").count() >= count
+            fits(page)
     visit(page, url + "coverage.html#neighbors", "#neighbors[open] #track-sql mark")
     assert page.locator("#track-sql").text_content() == album["sql"].replace("?", str(album["params"][0]))
     for i, (track, *titles) in enumerate(album["rows"]):

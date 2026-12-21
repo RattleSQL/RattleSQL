@@ -92,8 +92,63 @@ class WindowTests(DatabaseCase):
             "FROM cc ORDER BY delta,v",
             "SELECT v,count(*) OVER (PARTITION BY x COLLATE NOCASE ORDER BY x COLLATE BINARY) FROM cc ORDER BY v",
         )
-        for term in ["x COLLATE unknown", "x COLLATE NOCASE COLLATE BINARY", "folded", "x DESC COLLATE RTRIM"]:
+        for term in ["x COLLATE unknown", "x COLLATE NOCASE COLLATE BINARY", "x DESC COLLATE RTRIM"]:
             self.cli(f"SELECT lag(v) OVER (ORDER BY {term}) FROM cc LIMIT 0", error=True)
+
+    def test_declared_partition_and_order(self):
+        self.compare(
+            "SELECT count(*) OVER (ORDER BY alt) FROM (SELECT alt FROM t)",
+            "SELECT max(id) OVER w FROM t WINDOW w AS (PARTITION BY alt)",
+            "SELECT count(*) OVER (PARTITION BY album, alt) FROM t",
+            "SELECT row_number() OVER (ORDER BY alt) FROM t",
+            "SELECT row_number() OVER (PARTITION BY alt ORDER BY id) FROM t",
+            "SELECT max(id) OVER (ORDER BY score),count(*) OVER (PARTITION BY alt) FROM t",
+        )
+
+    def test_inherited_window_collation(self):
+        # Turso first-last-value-column-declared-collation.
+        self.create("""CREATE TABLE nc (x TEXT COLLATE NOCASE, y);
+                       INSERT INTO nc VALUES ('a',1), ('A',2), ('b',3);
+                       CREATE TABLE words(id INTEGER PRIMARY KEY,k TEXT COLLATE "NoCase",
+                         r TEXT COLLATE [RTRIM],b TEXT COLLATE nocase COLLATE binary,t INTEGER);
+                       INSERT INTO words VALUES (1,'a','x','a',3),(2,'A','x ','A',1),
+                         (3,'b','x  ','b',2),(4,'B','x'||char(9),'B',0),
+                         (5,'É','Y','É',5),(6,'é','Y ','é',4),(7,NULL,NULL,NULL,6);""")
+        self.compare(
+            "SELECT y,first_value(y) OVER (ORDER BY x,y),last_value(y) OVER (ORDER BY x,y) FROM nc",
+            "SELECT y,first_value(y) OVER w,last_value(y) OVER w FROM nc WINDOW w AS (ORDER BY x) ORDER BY y",
+            "SELECT id,rank() OVER (ORDER BY k),rank() OVER (ORDER BY k COLLATE binary),"
+            "rank() OVER (ORDER BY b),dense_rank() OVER (ORDER BY r) FROM words ORDER BY id",
+            "SELECT id,lag(k) OVER w,lead(t) OVER w FROM words AS s "
+            "WINDOW w AS (PARTITION BY s.r ORDER BY s.k DESC NULLS FIRST,s.id) ORDER BY id",
+            "SELECT id FROM words ORDER BY count(*) OVER (PARTITION BY k) DESC,id",
+            "SELECT id,count(*) OVER (PARTITION BY k ORDER BY r COLLATE NOCASE) FROM words ORDER BY id",
+            # The middle sort changes ties in the first call only. The last
+            # expression has the same comparator but an explicit COLLATE.
+            "SELECT id,row_number() OVER (ORDER BY k),row_number() OVER (ORDER BY t),"
+            "row_number() OVER (ORDER BY k COLLATE NOCASE) FROM words ORDER BY id",
+            "SELECT id,rank() OVER (ORDER BY name) FROM "
+            "(SELECT id,k AS name FROM words ORDER BY id LIMIT 5) ORDER BY id",
+            "WITH q(i,x,y) AS (SELECT id,k,r FROM words) SELECT i,rank() OVER (ORDER BY x),"
+            "count(*) OVER (PARTITION BY y) FROM q ORDER BY i",
+            "SELECT id,count(*) OVER (PARTITION BY other) FROM "
+            "(SELECT id,lag(k) OVER (ORDER BY id) AS other FROM words) ORDER BY id",
+        )
+
+    def test_unknown_window_collation(self):
+        with closing(sqlite3.connect(self.file)) as db:
+            db.create_collation("private", lambda a, b: (a > b) - (a < b))
+            db.executescript("CREATE TABLE u(k TEXT COLLATE private,v INTEGER);"
+                             "INSERT INTO u VALUES ('a',1),('A',2);")
+        self.compare("SELECT v,rank() OVER (ORDER BY k COLLATE NOCASE) FROM u ORDER BY v")
+        for sql in (
+            "SELECT rank() OVER (ORDER BY k) FROM u LIMIT 0",
+            "SELECT count(*) OVER (PARTITION BY k) FROM u",
+            "SELECT rank() OVER (ORDER BY x) FROM (SELECT k AS x FROM u)",
+            "SELECT min(alt) OVER (ORDER BY alt) FROM t",
+            "SELECT id FROM t WHERE alt='A' ORDER BY rank() OVER (ORDER BY alt)",
+        ):
+            self.cli(sql, error=True)
 
     def test_window_collation_limits(self):
         tails = ["A", "a", "A\0x", "a\0b", "A ", "a  ", "A\t", "A\u00a0",
@@ -434,7 +489,6 @@ class WindowTests(DatabaseCase):
             "WITH q(v) AS (VALUES (1)) SELECT column1 FROM q",
             "WITH q(v) AS (VALUES (1)) SELECT rank() OVER (ORDER BY rowid) FROM q",
             "WITH q(v) AS (VALUES (1)) SELECT max(rowid) OVER () FROM q",
-            "SELECT count(*) OVER (ORDER BY alt) FROM (SELECT alt FROM t)",
             "SELECT count(*) OVER () AS c FROM (SELECT id FROM t) WHERE c>0",
             "SELECT sum(id) OVER (),count(*) FROM (SELECT id FROM t)",
             "SELECT count(*) OVER () FROM (SELECT id FROM t) GROUP BY missing",
@@ -471,7 +525,6 @@ class WindowTests(DatabaseCase):
                     "count(*) OVER w FROM t WINDOW w AS (ORDER BY missing)",
                     "id AS k, max(id) OVER w FROM t WINDOW w AS (ORDER BY k)",
                     "max(id) OVER w FROM t AS x WINDOW w AS (ORDER BY t.id)",
-                    "max(id) OVER w FROM t WINDOW w AS (PARTITION BY alt)",
                     "rank() OVER w FROM t WINDOW w AS ()",
                     "rank() OVER w FROM t WINDOW w AS (ORDER BY id ROWS CURRENT GROUP)",
                     "rank() OVER w FROM t WINDOW w AS (base ORDER BY id)",
@@ -569,7 +622,6 @@ class WindowTests(DatabaseCase):
                  for n in range(1, 9) for direction in ("ASC", "DESC")]
         self.compare("SELECT " + ",".join(calls) + " FROM t ORDER BY id")
         self.cli("SELECT " + ",".join(calls) + ",max(id) OVER () FROM t", error=True)
-        self.cli("SELECT max(id) OVER (ORDER BY score),count(*) OVER (PARTITION BY alt) FROM t", error=True)
         self.cli("SELECT min(id) OVER (ORDER BY title),sum(score) OVER (ORDER BY missing) FROM t", error=True)
 
     def test_shared_limits(self):
@@ -1283,7 +1335,6 @@ class WindowTests(DatabaseCase):
                      "sum(score) OVER (ORDER BY id ROWS BETWEEN UNBOUNDED PRECEDING)",
                      "sum(score) OVER (ORDER BY id ROWS UNBOUNDED PRECEDING AND CURRENT ROW)",
                      "max(alt) OVER ()", "max(bad.id) OVER ()",
-                     "count(*) OVER (PARTITION BY album, alt)",
                      "group_concat(title) OVER ()", "count(*) OVER (ORDER BY score RANGE CURRENT ROW)"]:
             with self.subTest(expr=expr):
                 self.cli(f"SELECT {expr} FROM t", error=True)
@@ -1300,8 +1351,6 @@ class WindowTests(DatabaseCase):
         expr = "row_number() OVER (ORDER BY id)"
         for sql in ["row_number() FROM t", "row_number(1) OVER (ORDER BY id) FROM t",
                     "row_number() OVER () FROM t", "row_number() OVER (ORDER BY 1) FROM t",
-                    "row_number() OVER (ORDER BY alt) FROM t",
-                    "row_number() OVER (PARTITION BY alt ORDER BY id) FROM t",
                     "row_number() OVER (ORDER BY id ROWS CURRENT ROW EXCLUDE TIES) FROM t",
                     "row_number() OVER (ORDER BY bad.id) FROM t",
                     "row_number() OVER (ORDER BY id) FROM t a JOIN t b ON a.id=b.id",

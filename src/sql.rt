@@ -314,7 +314,7 @@ fn join_keys(t: &mut Tokens<'_>, table: &Table, scope: &mut Scope, split: usize,
     } else if !x.byte_equality || !y.byte_equality || x.text != y.text {
         return Err(PrepareError::Sql("JOIN needs matching INTEGER, BINARY text or BLOB keys"));
     }
-    if !x.binary || !y.binary { return Err(PrepareError::Sql("JOIN needs BINARY collation")); }
+    if !x.binary() || !y.binary() { return Err(PrepareError::Sql("JOIN needs BINARY collation")); }
     Ok(Keys::Columns(a, b, None))
 }
 
@@ -572,7 +572,7 @@ fn bound_test(op: &str, n: Number) -> Check<Test> {
 fn comparison_field(table: &Table, key: usize) -> Check<(Field, bool, bool)> {
     if key == table.cols.len() { return Ok((Field { slot: None, real: false }, true, false)); }
     let col = &table.cols[key];
-    if !col.binary { return Err("column comparison needs BINARY collation"); }
+    if !col.binary() { return Err("column comparison needs BINARY collation"); }
     let numeric = col.integer || col.real;
     if !numeric && !col.byte_equality { return Err("unsupported comparison affinity"); }
     Ok((Field { slot: Some(col.stored), real: col.real }, numeric, col.text))
@@ -933,14 +933,17 @@ pub struct Domain {
     real: bool,
     decimal: bool,
     text: bool,
-    pub binary: bool,
+    collation: Option<Collation>,
     numeric: bool,
     bytes: bool,
 }
 
 impl Domain {
+    pub fn binary(&self) -> bool { self.collation == Some(Collation::Binary) }
+
     pub fn expression(bytes: bool) -> Self {
-        Self { integer: false, rowid: false, real: false, decimal: false, text: false, numeric: true, bytes, binary: true }
+        Self { integer: false, rowid: false, real: false, decimal: false, text: false, numeric: true, bytes,
+               collation: Some(Collation::Binary) }
     }
 }
 
@@ -951,7 +954,7 @@ fn domain(table: &Table, key: usize) -> Domain {
              real: key < cols.len() && cols[key].real,
              decimal: key < cols.len() && cols[key].decimal,
              text: key < cols.len() && cols[key].text,
-             binary: key == cols.len() || cols[key].binary,
+             collation: if key == cols.len() { Some(Collation::Binary) } else { cols[key].collation },
              numeric: key == cols.len() || cols[key].filterable || cols[key].real,
              bytes: key < cols.len() && cols[key].byte_equality }
 }
@@ -1290,7 +1293,7 @@ pub fn direction(t: &mut Tokens<'_>) -> Check<Direction> {
     let nulls_last = if t.eat("nulls") {
         if t.eat("first") { false } else { t.expect("last")?; true }
     } else { desc };
-    Ok(Direction { desc, nulls_last, collation: None })
+    Ok(Direction { desc, nulls_last, ..ASC })
 }
 
 // Bare NULL ties every row. Consume its modifiers and count the term
@@ -1501,14 +1504,13 @@ fn window_frame(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) -> Pr
 fn window_key(t: &mut Tokens<'_>, partition: bool) -> Check<(WindowTerm, Direction)> {
     let term = window_term(t)?;
     let collation = if t.eat("collate") {
-        let name = t.name()?;
-        if name.eq_ignore_ascii_case("binary") { Some(Collation::Binary) }
-        else if name.eq_ignore_ascii_case("nocase") { Some(Collation::NoCase) }
-        else if name.eq_ignore_ascii_case("rtrim") { Some(Collation::RTrim) }
-        else { return Err("unknown window collation"); }
+        Some(Collation::named(&t.name()?).ok_or("unknown window collation")?)
     } else { None };
     let mut dir = if partition { ASC } else { direction(t)? };
-    dir.collation = collation;
+    if let Some(mode) = collation {
+        dir.explicit = true;
+        dir.collation = mode;
+    }
     Ok((term, dir))
 }
 
@@ -1663,7 +1665,7 @@ struct WindowInputs<'a> {
 }
 
 impl WindowInputs<'_> {
-    fn slot(&mut self, field: &Reference, kind: &Kind, ordering: bool) -> Check<usize> {
+    fn slot(&mut self, field: &Reference, kind: &Kind, order: Option<&mut Direction>) -> Check<usize> {
         validate_owner(field, self.scope)?;
         let cols = &self.table.cols;
         let slot = match &field.column {
@@ -1677,13 +1679,19 @@ impl WindowInputs<'_> {
             return groups.require(slot, kind);
         }
         if !matches!(kind, Kind::Key) { return Err("window aggregate input requires GROUP BY"); }
-        if ordering && slot < cols.len() && !cols[slot].binary { return Err("ordering requires BINARY collation"); }
+        // Resolve the declaration on the logical column. Value operands
+        // need no comparator. Computed outputs retain BINARY by default.
+        if let Some(dir) = order {
+            if !dir.explicit && slot < cols.len() {
+                dir.collation = cols[slot].collation.ok_or("unknown window collation")?;
+            }
+        }
         Ok(if slot < cols.len() { cols[slot].stored } else { slot })
     }
 
     fn argument(&mut self, arg: WindowArg<Reference>) -> Check<WindowArg<usize>> {
         match arg {
-            WindowArg::Column(field) => Ok(WindowArg::Column(self.slot(&field, &Kind::Key, false)?)),
+            WindowArg::Column(field) => Ok(WindowArg::Column(self.slot(&field, &Kind::Key, None)?)),
             WindowArg::Literal(x) => Ok(WindowArg::Literal(x)),
         }
     }
@@ -1714,7 +1722,7 @@ impl WindowInputs<'_> {
     fn neighbor_input(&mut self, arg: WindowInput<Reference>, kind: &Kind) -> Prepared<WindowInput<usize>> {
         if arg.math.is_some() && matches!(kind, Kind::Key) { self.numeric_arg(&arg.base, None)?; }
         let base = match arg.base {
-            WindowArg::Column(field) => WindowArg::Column(self.slot(&field, kind, false)?),
+            WindowArg::Column(field) => WindowArg::Column(self.slot(&field, kind, None)?),
             WindowArg::Literal(value) => WindowArg::Literal(value),
         };
         let math = if let Some(term) = arg.math { Some(self.math(term)?) } else { None };
@@ -1742,7 +1750,7 @@ impl WindowInputs<'_> {
                 fallback: self.neighbor_input(n.fallback, &Kind::Key)?,
             }),
             WindowCall::FrameValue(pick) => {
-                let slot = self.slot(&field, &input, false)?;
+                let slot = self.slot(&field, &input, None)?;
                 let pick = match pick {
                     Pick::First => Pick::First,
                     Pick::Last => Pick::Last,
@@ -1754,7 +1762,7 @@ impl WindowInputs<'_> {
                 // Predicate slots follow hidden group inputs. COUNT(*) needs no column.
                 let slot = if argument.is_some() || matches!(kind, Kind::All) {
                     if self.groups.is_some() { 0 } else { self.table.cols.len() }
-                } else { self.slot(&field, &input, false)? };
+                } else { self.slot(&field, &input, None)? };
                 if argument.is_none() && !matches!(kind, Kind::All) && matches!(input, Kind::Key) {
                     let raw = match &self.groups { Some(groups) => groups.slots[slot], None => slot };
                     if raw < self.table.cols.len() { aggregate_column(&kind, &self.table.cols[raw])?; }
@@ -1906,7 +1914,9 @@ fn bind_windows(definitions: &[(String, WindowKeys)], inputs: &mut WindowInputs<
         }
         let mut keys = Vec::new();
         for (key, dir) in spec.partition.iter().chain(&spec.order) {
-            keys.push((inputs.slot(&key.field, &key.kind, dir.collation.is_none())?, *dir));
+            let mut direction = *dir;
+            let slot = inputs.slot(&key.field, &key.kind, Some(&mut direction))?;
+            keys.push((slot, direction));
         }
         let partition = spec.partition.len();
         let shape = sequence(&function, spec.frame);
@@ -2175,7 +2185,7 @@ fn aggregate_slot(name: &Reference, table: &Table, scope: &Scope, ordering: bool
     let slot = scope.slot(table, &name.owner, name.column.as_ref().ok_or("expected column")?)?;
     if slot == table.cols.len() { return Ok(slot); }
     let col = &table.cols[slot];
-    if ordering && !col.binary { return Err("ordering requires BINARY collation"); }
+    if ordering && !col.binary() { return Err("ordering requires BINARY collation"); }
     if !ordering && col.real { return Err("REAL separators and JSON fields are unsupported"); }
     Ok(col.stored)
 }
@@ -2863,7 +2873,7 @@ fn buffered_order(bounds: &mut Bounds, table: &Table, mut keys: Vec<(usize, Dire
     for (key, _) in &mut keys {
         if *key < table.cols.len() {
             let col = &table.cols[*key];
-            if !col.binary { return Err("sorting requires BINARY collation"); }
+            if !col.binary() { return Err("sorting requires BINARY collation"); }
             *key = col.stored;
         }
     }
@@ -3498,7 +3508,7 @@ pub fn result_input(root: u32, left: String, names: &[String], domains: &[Domain
     for (i, name) in names.iter().enumerate() {
         let d = domains.get(i).ok_or("missing subquery domain")?;
         cols.push(crate::schema::Column {
-            name: name.to_string(), stored: i, binary: d.binary, byte_equality: d.bytes,
+            name: name.to_string(), stored: i, collation: d.collation, byte_equality: d.bytes,
             filterable: d.numeric && !d.real, real: d.real, decimal: d.decimal, derived_rowid: d.rowid, integer: d.integer, text: d.text, alias: false,
         });
     }
@@ -3512,13 +3522,13 @@ pub fn result_select(t: Tokens<'_>, items: Vec<Projection>, distinct: bool,
 }
 
 fn aggregate_column(kind: &Kind, col: &crate::schema::Column) -> Prepared<()> {
-    if matches!(kind, Kind::Min | Kind::Max) && !col.binary {
+    if matches!(kind, Kind::Min | Kind::Max) && !col.binary() {
         return Err(PrepareError::Sql("MIN and MAX require BINARY collation"));
     }
     if matches!(kind, Kind::List(_, _, _)) && col.real {
         return Err(PrepareError::Sql("list aggregates do not format REAL columns"));
     }
-    if kind.distinct() && !col.binary {
+    if kind.distinct() && !col.binary() {
         return Err(PrepareError::Sql("DISTINCT requires BINARY collation"));
     }
     Ok(())
@@ -3875,7 +3885,7 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
         if forced { return Err(PrepareError::Sql("forced indexes on DISTINCT are unsupported")); }
         if outputs > 64 { return Err(PrepareError::Sql("at most 64 DISTINCT columns")); }
         for &slot in &slots {
-            if slot < cols.len() && !cols[slot].binary { return Err(PrepareError::Sql("DISTINCT requires BINARY collation")); }
+            if slot < cols.len() && !cols[slot].binary() { return Err(PrepareError::Sql("DISTINCT requires BINARY collation")); }
         }
         for &(key, _) in &keys {
             if (grouped && key >= outputs) || (!grouped && !count && !slots.contains(&key)) {
@@ -3988,7 +3998,7 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
         for (slot, _) in &mut by {
             if *slot < cols.len() {
                 let col = &cols[*slot];
-                if !col.binary { return Err(PrepareError::Sql("GROUP BY requires BINARY collation")); }
+                if !col.binary() { return Err(PrepareError::Sql("GROUP BY requires BINARY collation")); }
                 *slot = col.stored;
             }
         }
@@ -4102,7 +4112,7 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
         if let Some(sub) = &membership {
             if sub.left.is_none() && matches!(sub.kind, crate::join::Subquery::Exists) {
                 for col in cols {
-                    if col.integer && !col.alias && col.binary {
+                    if col.integer && !col.alias && col.binary() {
                         if let Some(index) = candidate(schema, &name, &col.name, &hint) {
                             root = index;
                             bounds.access = Access::KeyScan;
@@ -4123,7 +4133,7 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
         // Across several equality probes only index order is preserved.
         // Keep unordered pages in their original table order unless forced.
         let list = bounds.test.points().is_some() && (order == Some(key) || bounds.count_only || forced);
-        let eligible = index_order && (!text_order || cols[key].binary)
+        let eligible = index_order && (!text_order || cols[key].binary())
                        && (list || bounds.test.seekable()) && !matches!(hint, Some(Indexed::NotIndexed))
                        && (order.is_none() || order == Some(key)
                                         || (equality && order == Some(cols.len())));

@@ -37,7 +37,7 @@ function showRows(item, name, {columns, rows}) {
 
 function openRequest() {
   const item = document.getElementById(location.hash.slice(1));
-  if (item?.matches('#engines, #extra, #navigation, #frames, #credits, #missing-credits, #neighbors, #albums, #duration, #filter, #picks, #elements, #records, #playlist-cuts, #discs, #totals, #ties, #limit, #tracks-never-sold, #self-titled, #catalogue details, #issues details, #airports details')) {
+  if (item?.matches('#engines, #extra, #navigation, #frames, #credits, #missing-credits, #spelling, #neighbors, #albums, #duration, #filter, #picks, #elements, #records, #playlist-cuts, #discs, #totals, #ties, #limit, #tracks-never-sold, #self-titled, #catalogue details, #issues details, #airports details')) {
     item.open = true;
     item.scrollIntoView();
   }
@@ -542,6 +542,48 @@ function showTies({sql, params, rows}) {
   display();
 }
 
+function showSpellings({sql, params, rows}) {
+  const song = document.getElementById('spelling-song');
+  const results = document.getElementById('spelling-groups');
+  const code = document.getElementById('spelling-sql');
+  const lines = sql.replace('?', params[0]).split('\n');
+  for (const [id, title, , first] of rows) {
+    if (id === first) append(song, 'option', title).value = id;
+  }
+  function display() {
+    const exact = document.getElementById('exact').checked;
+    const slot = exact ? 4 : 2;
+    const tracks = rows.filter(row => row[3] === Number(song.value));
+    // Both the count and the first ID of each partition come from SQL.
+    // Highlight the letters that vary without folding them in JavaScript.
+    const groups = new Map();
+    results.replaceChildren();
+    for (const row of tracks) {
+      const first = row[slot + 1];
+      if (!groups.has(first)) {
+        const group = append(results, 'section');
+        append(group, 'strong', row[slot] + (row[slot] === 1 ? ' recording' : ' recordings'));
+        groups.set(first, group);
+      }
+      const item = append(groups.get(first), 'p');
+      append(item, 'span', String(row[0]));
+      const title = append(item, 'span');
+      for (let i = 0; i < row[1].length; i++) {
+        if (tracks.some(other => other[1][i] !== row[1][i])) append(title, 'mark', row[1][i]);
+        else title.append(row[1][i]);
+      }
+    }
+    code.replaceChildren();
+    lines.forEach((line, i) => {
+      if (i) code.append('\n');
+      if (i === (exact ? 2 : 1) || i === (exact ? 5 : 4)) append(code, 'mark', line);
+      else code.append(line);
+    });
+  }
+  document.getElementById('spelling').addEventListener('change', display);
+  display();
+}
+
 function showNeighbors(album, around, changes, jumps) {
   const previous = document.getElementById('previous-track');
   const next = document.getElementById('next-track');
@@ -651,9 +693,9 @@ function showSuites(target, score, {pin, suites}, windowFiles = false) {
 }
 
 async function report() {
-  const [requests, original, rows, apps, example, artists, limits, credits, extra, ties, navigation, frames, neighbors, around, changes, jumps, albums, filters, elements, totals] = await Promise.all(
+  const [requests, original, rows, apps, example, artists, limits, credits, extra, ties, navigation, frames, neighbors, around, changes, jumps, albums, filters, elements, totals, spelling] = await Promise.all(
     [read('catalogue'), read('queries'), read('rows'), read('workloads'), read('unsold'), read('artists'), read('limits'), read('credits'),
-     read('extra'), read('ties'), read('navigation'), read('frames'), read('neighbors'), read('around'), read('changes'), read('jumps'), read('albums'), read('filter'), read('elements'), read('totals')]);
+     read('extra'), read('ties'), read('navigation'), read('frames'), read('neighbors'), read('around'), read('changes'), read('jumps'), read('albums'), read('filter'), read('elements'), read('totals'), read('spelling')]);
   showPlans(example);
   showArtists(artists);
   showLimits(limits);
@@ -669,6 +711,7 @@ async function report() {
   showAlbums(albums);
   showDuration(albums);
   showTies(ties);
+  showSpellings(spelling);
   showNeighbors(neighbors, around, changes, jumps);
   application('catalogue', 'songs', requests, rows);
   application('issues', 'tickets', apps.issues);

@@ -55,6 +55,7 @@
         "first-last-value-no-order-by": 156,
         "first-last-value-named-window-shared": 171,
         "first-last-value-null-keys-nulls-last": 250,
+        "first-last-value-column-declared-collation": 269,
         "first-last-value-arg-is-key": 302,
         "first-last-value-over-group-by-aggregates": 321,
         "first-last-value-opposite-direction-windows": 345

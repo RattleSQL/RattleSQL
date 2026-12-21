@@ -1,9 +1,11 @@
 """Try the same catalogue requests through the CLI, Python and an installed Node package."""
 from contextlib import closing
 import json
+from pathlib import Path
 import re
 import sqlite3
 import subprocess
+from tempfile import TemporaryDirectory
 
 import corpus
 from dialect import compare
@@ -1482,6 +1484,51 @@ def artists(read):
     return {"plans": plans, "hits": hits}
 
 
+SPELLING = """SELECT TrackId, Name,
+  count(*) OVER folded, min(TrackId) OVER folded,
+  count(*) OVER exact, min(TrackId) OVER exact
+FROM Titles WHERE TrackId >= ?
+WINDOW folded AS (PARTITION BY Name),
+       exact AS (PARTITION BY Name COLLATE BINARY)
+ORDER BY TrackId"""
+
+
+def title_snapshot(db, folder):
+    # The original Chinook column uses BINARY. Give the same track IDs
+    # and names a NOCASE declaration in a separate, disposable database.
+    path = folder / "titles.db"
+    with closing(sqlite3.connect(path)) as copy:
+        copy.executescript("""PRAGMA page_size=4096;
+            CREATE TABLE Titles(TrackId INTEGER PRIMARY KEY, Name TEXT COLLATE NOCASE);""")
+        copy.executemany("INSERT INTO Titles VALUES(?,?)", db.execute("SELECT TrackId,Name FROM Track ORDER BY TrackId"))
+        copy.commit()
+    return path
+
+
+def spelling_rows(rows):
+    # SQLite supplies the first track ID of each partition. Keep it in
+    # the demo so the browser never has to emulate either comparator.
+    changed = [row for row in rows if row[2] != row[4]]
+    if len(rows) != 3503 or len(changed) != 20 or len({row[3] for row in changed}) != 8:
+        raise ValueError("changed title partitions")
+    return {"sql": SPELLING, "params": [1], "rows": changed}
+
+
+def check_spellings(app, env, node, source):
+    with TemporaryDirectory() as tmp:
+        path = title_snapshot(source, Path(tmp))
+        before = corpus.fingerprint(path)
+        with closing(sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
+            answer, cost = measure(app, env, node, db, path, path.read_bytes(), SPELLING, [1])
+            if not answer or spelling_rows(answer["rows"]) != json.loads((ROOT / "site/spelling.json").read_text()):
+                raise ValueError("review the title groups in site/spelling.json")
+        if cost != {"rows": 3503, "pages": 22, "decoded": 3503}:
+            raise ValueError(f"changed title scan: {cost}")
+        if before != corpus.fingerprint(path):
+            raise ValueError("changed titles snapshot")
+        print(f"title spellings · {cost} · 20 recordings in eight groups", flush=True)
+
+
 def run(app, env):
     path = corpus.chinook()
     before = corpus.fingerprint(path)
@@ -1553,6 +1600,8 @@ def run(app, env):
             if not answer or answer["rows"] != [[count]] or cost != {"rows": 1, "pages": 116, "decoded": 7006}:
                 raise ValueError(f"correlated {op} changed: {answer}, {cost}")
             print(f"album and genre · {op} · {count} tracks · {cost}", flush=True)
+
+        check_spellings(app, env, node, db)
 
         def artist_rows(sql, count):
             answer, cost = measure(app, env, node, db, path, image, sql, [])

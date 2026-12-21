@@ -370,8 +370,10 @@ FROM Artist ORDER BY shift DESC, ArtistId LIMIT 4;
 
 JET moves down seven places. BINARY compares UTF-8 bytes. NOCASE folds ASCII
 letters only. RTRIM ignores trailing spaces, keeping tabs and other whitespace.
-All three leave BLOBs unchanged. Specify the collation explicitly on a column
-declared with a non-BINARY collation. The outer ORDER BY still requires BINARY.
+All three leave BLOBs unchanged. A window key inherits the column’s collation,
+including through a direct projection in a subquery or CTE. An explicit COLLATE
+[overrides](dialect.md#title-spellings) the declaration. An unknown declaration
+needs a supported override. The outer ORDER BY still requires BINARY.
 
 <a id="previous-and-next-tracks-on-main"></a>
 

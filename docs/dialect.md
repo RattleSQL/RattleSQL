@@ -284,9 +284,9 @@ byte order and 123rd under NOCASE. Counting recordings by title under NOCASE
 visits 58 pages for 3,503 tracks. Five share the title “The Trooper”.
 
 Run `RATTLESQL_BIN=bazel-bin/rattlesql make dialect-navigation` after `make proof`.
-On SQLite 3.45.1, 3.46.1 and 3.53.1 the checked CLI matched **62 of 82** queries
-and refused 20 before returning any rows. LAG and LEAD account for 36 of 38.
-FIRST_VALUE and LAST_VALUE account for 13 of 21, NTH_VALUE for 13 of 23.
+On SQLite 3.45.1, 3.46.1 and 3.53.1 the checked CLI matched **63 of 82** queries
+and refused 19 before returning any rows. LAG and LEAD account for 36 of 38.
+FIRST_VALUE and LAST_VALUE account for 14 of 21, NTH_VALUE for 13 of 23.
 [Results](https://rattlesql.dev/coverage.html#navigation) link each match to its upstream query.
 
 This sample takes every single deterministic SELECT or WITH query with a named setup
@@ -323,6 +323,19 @@ two following rows, SQLite and all three clients return 0.0 for TOTAL and NULL f
 The [moving minimum and maximum](cli.md#moving-windows) take four page
 visits for ten frames of up to three songs each on album 1. The clients also compare upcoming
 composer credits, the size of neighboring albums and each customer’s invoice range.
+
+### Title spellings
+
+[Try](https://rattlesql.dev/coverage.html#spelling) “Dazed and Confused”. All four recordings
+share a title under NOCASE. Under BINARY, tracks 340 and 1621 share “and” while 1581 and
+1666 share “And”. Eight titles split this way, affecting 20 recordings.
+
+`make catalogue` copies the 3,503 track IDs and names into a temporary SQLite table
+with `Name TEXT COLLATE NOCASE`. Chinook itself uses BINARY. The first window inherits
+the declaration and the second overrides it. Each returns the number of recordings
+and the lowest track ID in the partition. The checked CLI visits 22 data pages.
+It and both drivers match SQLite on every row. The [demo](../site/spelling.json)
+keeps just the rows where the counts differ.
 
 ### ROWS frames
 
@@ -491,7 +504,7 @@ Sort tracks by total album duration without returning that total, or use
 to show one total per album. Both read 3,503 tracks on 58 pages. Album 229
 leads with 70,665,582 ms. Its first track is “A Tale of Two Cities”.
 
-`make windows` generates [22,990 queries](../tools/windows.py) on a separate snapshot.
+`make windows` generates [23,342 queries](../tools/windows.py) on a separate snapshot.
 The fixture mixes INTEGER 1, REAL 1.0, TEXT '1' and a single byte 0x31. The first two
 share a partition, the other two each have their own. In 4,608 cases the same sort keys
 reappear with different frames. These check SQLite's exact traversal on two unindexed
@@ -502,6 +515,7 @@ In 604 queries, arithmetic combines a window result with a column or number.
 The 1,344 collation cases use a separate table with embedded zeros, trailing
 spaces, Unicode, numbers and BLOBs. They vary partition keys and ordering
 independently, including three different orders on the same column.
+Another 352 check inherited collations and explicit overrides, including ties across window passes.
 A separate [limit test](../tests/test_window.py) compares RANK, COUNT and LAG on
 65,536 rows under NOCASE and RTRIM. One more row triggers an error before output.
 A further 732 combine two calls, including 84 on tied keys with aliases, column

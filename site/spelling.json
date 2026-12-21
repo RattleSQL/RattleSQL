@@ -1,0 +1,168 @@
+{
+  "sql": "SELECT TrackId, Name,\n  count(*) OVER folded, min(TrackId) OVER folded,\n  count(*) OVER exact, min(TrackId) OVER exact\nFROM Titles WHERE TrackId >= ?\nWINDOW folded AS (PARTITION BY Name),\n       exact AS (PARTITION BY Name COLLATE BINARY)\nORDER BY TrackId",
+  "params": [
+    1
+  ],
+  "rows": [
+    [
+      340,
+      "Dazed and Confused",
+      4,
+      340,
+      2,
+      340
+    ],
+    [
+      382,
+      "Menino do Rio",
+      2,
+      382,
+      1,
+      382
+    ],
+    [
+      521,
+      "Menino Do Rio",
+      2,
+      382,
+      1,
+      521
+    ],
+    [
+      1293,
+      "Rime Of The Ancient Mariner",
+      2,
+      1293,
+      1,
+      1293
+    ],
+    [
+      1298,
+      "Run To The Hills",
+      4,
+      1298,
+      3,
+      1298
+    ],
+    [
+      1302,
+      "Children Of The Damned",
+      2,
+      1302,
+      1,
+      1302
+    ],
+    [
+      1318,
+      "Run To The Hills",
+      4,
+      1298,
+      3,
+      1298
+    ],
+    [
+      1351,
+      "Rime of the Ancient Mariner",
+      2,
+      1293,
+      1,
+      1351
+    ],
+    [
+      1370,
+      "Run To The Hills",
+      4,
+      1298,
+      3,
+      1298
+    ],
+    [
+      1383,
+      "Stranger in a Strange Land",
+      2,
+      1383,
+      1,
+      1383
+    ],
+    [
+      1388,
+      "Children of the Damned",
+      2,
+      1302,
+      1,
+      1388
+    ],
+    [
+      1392,
+      "Run to the Hills",
+      4,
+      1298,
+      1,
+      1392
+    ],
+    [
+      1581,
+      "Dazed And Confused",
+      4,
+      340,
+      2,
+      1581
+    ],
+    [
+      1621,
+      "Dazed and Confused",
+      4,
+      340,
+      2,
+      340
+    ],
+    [
+      1666,
+      "Dazed And Confused",
+      4,
+      340,
+      2,
+      1581
+    ],
+    [
+      2886,
+      "Stranger In a Strange Land",
+      2,
+      1383,
+      1,
+      2886
+    ],
+    [
+      2992,
+      "I Still Haven't Found What I'm Looking for",
+      2,
+      2992,
+      1,
+      2992
+    ],
+    [
+      3007,
+      "I Still Haven't Found What I'm Looking For",
+      2,
+      2992,
+      1,
+      3007
+    ],
+    [
+      3065,
+      "Ain't Talkin' 'bout Love",
+      2,
+      3065,
+      1,
+      3065
+    ],
+    [
+      3084,
+      "Ain't Talkin' 'Bout Love",
+      2,
+      3065,
+      1,
+      3084
+    ]
+  ]
+}
