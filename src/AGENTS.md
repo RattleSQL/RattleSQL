@@ -353,7 +353,9 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   and compare the two batch page counts in `make scale`.
   Use filter::required_terms for both ON and WHERE. A sibling OR or NOT leaves a required key intact.
   Never choose a probe inside OR or NOT. Skip programs with CASE jumps. Check test_required_input_equality.
-  For WHERE, local_test can use one required equality or a rowid range. Prefer the rowid equality.
+  For WHERE, local_test can keep a non-rowid equality while intersecting required physical rowid
+  bounds and integer IN lists. Intersect a later probe with that list. Keep fractional lists as filters.
+  Compare test_offset_probes and test_intersected_join_pages, including a nullable right input.
   Skip this optimization across RIGHT or FULL joins. For derived inputs filter after projection and
   LIMIT. Recheck WHERE on the joined row. Run test_required_input_equality and test_join_filter_pages.
   Read residual ON inputs even for count(*). Charge failed candidates. Test ON before copying payloads,

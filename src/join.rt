@@ -71,27 +71,55 @@ fn append(fields: &mut Vec<Value>, row: &Row, room: &mut usize) -> Check<()> {
     Ok(())
 }
 
-// Narrow an input only with a comparison that every result must pass.
-// Keep the complete WHERE. Prefer a rowid equality over a full scan.
-fn local_test(b: &Bounds, start: usize, end: usize, id: Option<usize>) -> Option<(usize, &crate::filter::Test)> {
+// Both the query and the previous join step can supply a short list
+// of IDs. The tree cursor sorts, deduplicates and applies low/high.
+fn intersect(scan: &mut Bounds, mut keys: Vec<Value>) {
+    if let Some(prior) = scan.test.points() {
+        keys.retain(|key| prior.contains(key));
+    }
+    scan.test = crate::filter::Test::List(keys, false);
+}
+
+fn restrict(scan: &mut Bounds, test: &crate::filter::Test) -> Check<()> {
+    let (low, high) = test.rowids();
+    scan.low = scan.low.max(low);
+    scan.high = scan.high.min(high);
+    if let Some(items) = test.points() {
+        let mut keys = Vec::new();
+        for value in items {
+            match value {
+                Value::Null => {}
+                Value::Integer(n) => keys.push(Value::Integer(*n)),
+                _ => return Err("invalid rowid seek key"),
+            }
+        }
+        intersect(scan, keys);
+    }
+    Ok(())
+}
+
+// Collect every necessary physical rowid bound, even when a different
+// column supplies the early equality filter. Recheck WHERE after pairing.
+fn local_test<'a>(b: &'a Bounds, start: usize, end: usize, id: Option<usize>, scan: &mut Bounds)
+    -> Check<Option<(usize, &'a crate::filter::Test)>> {
     use crate::filter::Step;
     if let Some(key) = b.filter {
-        return if key >= start && key < end { Some((key - start, &b.test)) } else { None };
+        if key < start || key >= end { return Ok(None); }
+        if Some(key - start) == id { restrict(scan, &b.test)?; }
+        return Ok(Some((key - start, &b.test)));
     }
     let mut first = None;
-    let mut range = None;
     for pos in crate::filter::required_terms(&b.program) {
         let Step::Compare(Some(key), test) = &b.program[pos] else { continue; };
         if *key < start || *key >= end { continue; }
         let slot = *key - start;
-        if test.fixed_key() {
-            if Some(slot) == id { return Some((slot, test)); }
-            if first.is_none() { first = Some((slot, test)); }
-        } else if Some(slot) == id && test.rowids() != (i64::MIN, i64::MAX) {
-            range = Some((slot, test));
+        if Some(slot) == id {
+            restrict(scan, test)?;
+        } else if first.is_none() && test.fixed_key() {
+            first = Some((slot, test));
         }
     }
-    first.or(range)
+    Ok(first)
 }
 
 enum Probes {
@@ -148,28 +176,8 @@ impl Link {
         // also null out the entire prefix.
         let preserve = plan.join.as_ref().is_some_and(|j| j.links.iter().any(|s| s.keep_right));
         let filter = if !preserve && (left || !self.keep_left) {
-            local_test(b, start, end, id)
+            local_test(b, start, end, id, &mut scan)?
         } else { None };
-        if let Some((slot, test)) = filter {
-            if Some(slot) == id {
-                let (low, high) = test.rowids();
-                scan.low = low;
-                scan.high = high;
-                // A later probe can narrow this list too. The original
-                // filter still tests every returned row.
-                if let Some(items) = test.points() {
-                    let mut keys = Vec::new();
-                    for value in items {
-                        match value {
-                            Value::Null => {}
-                            Value::Integer(n) => keys.push(Value::Integer(*n)),
-                            _ => return Err("invalid rowid seek key"),
-                        }
-                    }
-                    scan.test = crate::filter::Test::List(keys, false);
-                }
-            }
-        }
         if b.limit == 0 || b.low > b.high { scan.limit = 0; }
         let mut buffer = Buffer::new();
         if let Some(inner) = source {
@@ -194,7 +202,7 @@ impl Link {
             return Ok((buffer, stats));
         }
         match probes {
-            Some(Probes::Points(keys)) => scan.test = crate::filter::Test::List(keys, false),
+            Some(Probes::Points(keys)) => intersect(&mut scan, keys),
             Some(Probes::Range(low, high)) => {
                 scan.low = scan.low.max(low);
                 scan.high = scan.high.min(high);

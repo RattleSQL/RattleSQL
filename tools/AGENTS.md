@@ -21,7 +21,8 @@
   In Distant IDs keep ON independent of the exact IDs so only the two WHERE terms enable seeks.
   Check one decoded record per input and compare the labels and gap in both SDKs.
   For adjacent IDs, keep the key offset at two because the fixture uses odd rowids. Compare reads
-  on both roots below and above 64 distinct keys. Check all five credit comparisons in make catalogue.
+  on both roots below and above 64 distinct keys. Compare BETWEEN with two required inequalities
+  and include duplicate and absent IDs in the sparse list. Check all five credit comparisons in make catalogue.
   Compare the same 65,536-row prefix on both builds. Keep driver image copies out of CLI RSS.
   Use the same 4 KiB fixture for footprint.py --sort. Keep labels increasing so a descending sort
   replaces every candidate after the heap fills. Vary OFFSET while holding output at three rows.

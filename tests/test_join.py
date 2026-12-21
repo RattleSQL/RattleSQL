@@ -385,10 +385,46 @@ class JoinTests(DatabaseCase):
                 reads(expr, "a.id BETWEEN 120.25 AND 289.5 AND (b.id=140 OR a.k>1)", [169, 169], mode)
                 reads(expr, "a.id=5 OR a.id=12", [500, 499], mode)
                 reads(expr, "a.id BETWEEN 5 AND 3", [0, 0], mode)
+            for where, decoded in (
+                ("a.id>=10 AND a.id<=20", [11, 11]),
+                ("a.id<=20.5 AND (a.k=1 OR b.k=2) AND a.id>9.5", [11, 11]),
+                ("a.id>=10 AND a.id<=20 AND a.id>12 AND a.id<16", [3, 3]),
+                ("a.id>=10 AND a.k=1 AND a.id<=20", [11, 2]),
+                ("a.id>=10 AND a.id<10", [0, 0]),
+                ("a.id>498 AND a.id>499 AND a.id<9223372036854775807", [1, 1]),
+                ("a.id BETWEEN 10 AND 20 AND a.id IN (1,10,11,12,12,NULL,30)", [3, 3]),
+                ("a.id IN (3,4,5,NULL) AND a.id IN (5,4,2,NULL) AND a.id>4", [1, 1]),
+                ("a.id<=3 AND a.id IN (1.0,2.5,3,NULL)", [3, 2]),
+                ("a.id<=3 AND a.id IN (NULL)", [0, 0]),
+                ("a.id>497 AND a.id NOT IN (499,NULL)", [3, 3]),
+                ("a.id>495 AND NOT (a.id>497 OR b.id=497)", [5, 5]),
+                ("a.id>495 AND (a.id<497 OR b.k=4)", [5, 5]),
+            ):
+                reads("b.id=a.id-1", where, decoded, mode)
             reads("a.id+1=b.id", "a.id BETWEEN 499 AND 500", [2, 1], mode)
             reads("a.id=b.id-1", "a.id=2", [1, 500], mode)
+        # WHERE cannot discard a true ON match on the nullable side
+        # and accidentally replace it with a synthetic NULL.
+        both = "a.id>30 AND a.id<=40 AND b.id IN (9,33,39,NULL)"
+        reads("b.id=a.id+1", both, [10, 2], "INNER")
+        reads("b.id=a.id+1", both, [10, 10], "LEFT")
+        reads("b.id=a.id+1", "a.id>30 AND a.id<=40 AND b.id IS NULL", [10, 10])
+        reads("b.id=a.id+1", "a.id<=10 AND b.id>=4 AND b.id<6", [10, 2], "INNER")
         for mode in ("RIGHT", "FULL"):
             reads("a.id=b.id+1", "a.id BETWEEN 2 AND 5 OR a.id IS NULL", [500, 500], mode)
+
+    def test_join_range_boundaries(self):
+        ids = [-2**63, -2**63 + 1, 2**63 - 2, 2**63 - 1]
+        ids += [base + delta for base in (-2**53, 0, 2**53) for delta in (-1, 0, 1)]
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY)", rows=[(i,) for i in ids])
+        for pred in ("a.id>=-9223372036854775808 AND a.id<-9223372036854775806",
+                     "a.id>9223372036854775805 AND a.id<9223372036854775808.0",
+                     "a.id>9007199254740992.0 AND a.id<=9007199254740993",
+                     "a.id>=-9007199254740993 AND a.id<-9007199254740992.0",
+                     "a.id<=9223372036854775807 AND a.id>9223372036854775807",
+                     "a.id>=-9223372036854775808 AND a.id<-9223372036854775808",
+                     "a.id IN (-1,0,1,NULL) AND a.id>-0.5 AND a.id<0.5"):
+            self.compare(f"SELECT a.id,b.id FROM t a LEFT JOIN t b ON b.id=a.id+1 WHERE {pred} ORDER BY a.id")
 
     def test_offset_join_boundaries(self):
         self.create("""CREATE TABLE a(id INTEGER PRIMARY KEY);

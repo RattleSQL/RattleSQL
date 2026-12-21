@@ -15,10 +15,10 @@ disposable files until locking, atomicity, durability and recovery have independ
 The pathless [writer](writer/README.md) and [SQL recovery demo](docs/transactions.md#one-query-two-answers)
 share a parser. Only disposable tests can persist a transaction.
 
-**Next action.** Intersect required lower and upper rowid bounds in src/join.rt. A single BETWEEN
-can already narrow an input. Compare it with two inequalities on the same million-row fixture. Keep
-WHERE after outer joins and skip bounds under OR, NOT and CASE. Check test_offset_probes, test_join_filter_pages
-and make scale summaries catalogue.
+**Next action.** Return numeric comparisons against literals and bound values in SELECT, GROUP BY and
+ORDER BY. Start at comparison_key in src/sql.rt. Share the filter's signed integer versus REAL semantics
+without copying values. Test NULL, the 53-bit boundary and incompatible affinities in tests/test_group.py
+and bindings/test_parameters.py. Compare track length flags in make catalogue turso-compare.
 
 Run `make test matrix dialect` for reads. [The 358 reads](docs/dialect.md) compare one closed
 snapshot with SQLite. For new matches run `make dialect-record` and review the named changes.
@@ -159,6 +159,8 @@ languages and the acceptance details are working proposals.
     [Offset joins](docs/measurements.md#adjacent-ids) read 22 and 512 rows for 11 and 256 pairs.
     Check both roots with make scale summaries catalogue, 576 pages in test_offset_pages,
     test_offset_probes, test_offset_join_boundaries and test_join_progress_spans_both_trees.
+    Joined rowid bounds intersect across required AND terms, including integer IN lists. Compare
+    2,048 pages in test_intersected_join_pages and both [scan counts](docs/measurements.md#adjacent-ids).
     [Two distant IDs](docs/measurements.md#two-distant-ids) need six visits on the million-row fixture.
     Check each input separately with make scale and compare both SDKs with make summaries.
     [Airtime](docs/cli.md#filling-a-radio-slot) sorts nine requests by time left and groups by minutes.

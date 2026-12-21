@@ -188,6 +188,32 @@ class TypedParameters(unittest.TestCase):
                     self.compare_page(ref, db, sql, args)
         self.assertEqual(self.path.read_bytes(), self.image)
 
+    def test_intersected_join_pages(self):
+        values = (None, -2**63, 0, 1, 2, 4, 5, 7, 8, 2**63-1)
+        rng = random.Random(731)
+        with closing(sqlite3.connect(self.path.as_uri() + "?mode=ro&immutable=1", uri=True)) as ref, \
+                closing(rattlesql.connect_image(self.image)) as db:
+            for i in range(2048):
+                mode = rng.choice(("JOIN", "LEFT JOIN", "RIGHT JOIN", "FULL JOIN"))
+                join = rng.choice(("b.id=a.id-?", "b.id=a.id+?", "a.id=b.id+?", "a.y=b.x AND a.id>=?"))
+                predicates = ["a.id>=?", "a.id<?", "b.id BETWEEN ? AND ?",
+                              "a.id IN (?,?,?,NULL)", "b.id IN (?,?,?)",
+                              "(a.x>? OR b.id IS NULL)", "NOT (b.id>? OR a.id=?)", "a.y=?"]
+                if i % 2:
+                    where = " AND ".join(rng.sample(predicates, rng.randint(2, 6)))
+                    bounds = rng.choices(values, k=where.count("?"))
+                else:
+                    # Include overlapping bounds regularly. Unconstrained
+                    # random endpoints mostly produce empty pages.
+                    where = "a.id>=? AND a.id<=? AND a.id IN (?,?,?,?,NULL) AND (b.id>? OR b.id IS NULL)"
+                    bounds = [rng.choice(values[1:5]), rng.choice(values[6:]), *rng.sample(range(1, 8), 4),
+                              rng.randint(-1, 3)]
+                sql = (f"SELECT a.id,b.id,a.y IS b.x FROM pairs a {mode} pairs b ON {join} "
+                       f"WHERE {where} ORDER BY a.id,b.id LIMIT ? OFFSET ?")
+                args = [rng.randint(-3, 3), *bounds, 4, i % 3]
+                self.compare_page(ref, db, sql, args)
+        self.assertEqual(self.path.read_bytes(), self.image)
+
     def test_offset_pages(self):
         with closing(sqlite3.connect(self.path.as_uri() + "?mode=ro&immutable=1", uri=True)) as ref, \
                 closing(rattlesql.connect_image(self.image)) as db:

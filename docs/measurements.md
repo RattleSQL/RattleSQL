@@ -169,7 +169,7 @@ physical disk measurement is implied.
 odd-numbered keys, a text label and 80 bytes of BLOB data per row. It needs
 about 103 MB of temporary disk space. The following run used the checked
 executable, SQLite 3.53.1, and 4,096-byte pages. The database occupied
-102,666,240 bytes. All eighteen result sets matched SQLite.
+102,666,240 bytes. All twenty result sets matched SQLite.
 
 | Query | Results | Table pages | Records decoded |
 | --- | ---: | ---: | ---: |
@@ -180,6 +180,8 @@ executable, SQLite 3.53.1, and 4,096-byte pages. The database occupied
 | Find id 800001 | 1 | 3 | 1 |
 | [Compare the first and last IDs](#two-distant-ids) | 1 | 6 | 2 |
 | [Compare 11 adjacent pairs](#adjacent-ids) | 11 | 8 | 22 |
+| Same pairs with two inequalities | 11 | 8 | 22 |
+| Select three pairs from an IN list | 3 | 8 | 6 |
 | Join a run of 256 IDs | 256 | 20 | 512 |
 | Between 800000.5 and 800001.5 | 1 | 3 | 1 |
 | Find id 800001.5 | 0 | 0 | 0 |
@@ -251,6 +253,17 @@ The [previous reader](https://github.com/RattleSQL/RattleSQL/commit/a2e56cc) hit
 On main the first scan reads 11 events. The second looks up 11 IDs starting at 799999.
 Together they visit eight pages. A left join on 256 consecutive event pairs visits 20 pages
 and decodes 256 records from each side. Run `make scale summaries` for the CLI and both SDKs.
+
+Using `a.id >= 800001 AND a.id <= 800021` in place of `BETWEEN` takes the same eight visits.
+Replace the range with these terms to leave three pairs.
+
+```sql
+a.id IN (1, 800001, 800005, 800009, 800005, 800010, NULL, 1999999)
+AND a.id > 1 AND a.id < 1999999
+```
+
+The bounds remove the first and last IDs before the cursor seeks. The repeated ID gets
+one lookup. ID 800010 is absent. The two scans decode six records in total.
 
 [Try](https://rattlesql.dev/coverage.html#compare-credits) the same idea on Chinook.
 Four comparisons check tracks 60–70 against 59–69. Each used to decode 7,006 rows on 116 page visits.

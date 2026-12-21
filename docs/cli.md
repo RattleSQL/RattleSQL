@@ -1889,10 +1889,11 @@ FROM Artist a LEFT JOIN Album b
 GROUP BY a.ArtistId ORDER BY a.ArtistId;
 ```
 
-The [join](../src/join.rt) buffers each input before pairing rows. It can
-apply one local filter early, including a rowid range or IN list, unless the
-chain includes RIGHT or FULL. Those steps scan the full right input and track
-matches by position so that duplicates remain distinct.
+The [join](../src/join.rt) buffers each input before pairing rows. With INNER or LEFT it can
+combine [rowid bounds and IN lists](measurements.md#adjacent-ids) joined by AND on an input
+that cannot be padded with NULLs. It checks WHERE again on each result. A term inside
+OR or NOT cannot narrow a scan on its own. A chain with RIGHT or FULL skips this optimization.
+Those steps scan the full right input and track matches by position so that duplicates remain distinct.
 For INNER and LEFT, an equality on a right table’s primary rowid can use
 up to 64 distinct non-NULL IDs on one [shared path](indexes.md#looking-up-several-keys).
 An empty key list skips the tree. Duplicates keep their positions in the result.
