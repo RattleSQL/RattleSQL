@@ -31,7 +31,7 @@ The CLI has no Python or SQLite runtime dependency.
 | `make music` | Measure the [four screens](docs/music.md) in Python and TypeScript on Linux with `tsc` |
 | `make catalogue` | Compare the [music catalogue](docs/dialect.md#music-catalogue) in the CLI, Python, Node and SQLite |
 | `make workloads` | Check [issues and airport searches](docs/dialect.md#issue-tracking-and-airport-searches) in all three readers |
-| `make turso-compare` | Run [three engines](docs/dialect.md#three-engines) on 74 bound requests and 358 more reads |
+| `make turso-compare` | Run [three engines](docs/dialect.md#three-engines) on 78 bound requests and 358 more reads |
 | `make dialect` | Compare [358 read queries](docs/dialect.md) with SQLite and check every previous match |
 | `make dialect-navigation` | Compare [82 window queries](docs/dialect.md#window-navigation) on fresh snapshots |
 | `make dialect-frames` | Compare [46 ROWS queries](docs/dialect.md#rows-frames) and check 17 invalid frames |
@@ -72,7 +72,7 @@ The CLI has no Python or SQLite runtime dependency.
 | `make window-text-scale` | Compare [moving sums](docs/measurements.md#summing-text) on integers, text and BLOBs |
 | `make window-predicate-scale` | Compare [true and known counts](docs/measurements.md#counting-true-values) |
 | `make window-filter-scale` | Exclude every third input with [FILTER](docs/measurements.md#filtering-each-frame) |
-| `make windows` | Compare [24,830 window queries](docs/dialect.md#longest-tracks) with SQLite |
+| `make windows` | Compare [25,350 window queries](docs/dialect.md#longest-tracks) with SQLite |
 | `make joins` | Compare [15,392 joins](docs/dialect.md#join-checks) on eight schema pairs with SQLite |
 | `make indexes` | Compare covering seeks, automatic planning and forced table scans |
 | `make membership` | Check both scans and peak RSS at the [subquery limit](docs/measurements.md#correlated-subqueries) |

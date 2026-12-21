@@ -750,6 +750,43 @@ class WindowTests(DatabaseCase):
         for expr in ("length(lag(v) OVER (),id)", "typeof(lag(v) OVER ()", "typeof(length(lag(v) OVER ()))"):
             self.cli(f"SELECT {expr} FROM t", error=True)
 
+    def test_implicit_window_alias(self):
+        self.compare(
+            "SELECT first_value(rn) OVER (ORDER BY rn DESC),last_value(rn) OVER (ORDER BY rn DESC) "
+            "FROM (SELECT row_number() OVER (ORDER BY id) rn FROM t)",
+            "SELECT id,length(lag(title) OVER w) size,typeof(lead(album) OVER w) kind FROM t "
+            "WINDOW w AS (ORDER BY id) ORDER BY size,kind,id",
+            "SELECT id,lag(title) OVER (ORDER BY id) [order] FROM t ORDER BY [order],id",
+            "SELECT id FROM t ORDER BY row_number() OVER (ORDER BY id) DESC LIMIT 5",
+        )
+        self.cli("SELECT id FROM t ORDER BY lag(title) OVER (ORDER BY id) bad", error=True)
+
+    def test_window_null_tests(self):
+        for op in ("IS NULL", "ISNULL", "NOT NULL", "IS NOT NULL", "NOTNULL"):
+            self.compare(
+                f"SELECT id,lag(score) OVER w {op} missing,(lead(score) OVER w {op}) "
+                "FROM t WINDOW w AS (ORDER BY id) ORDER BY missing,id",
+                f"SELECT DISTINCT nth_value(title,2) OVER (ORDER BY id) {op} FROM t ORDER BY 1",
+                f"SELECT id FROM t ORDER BY (lag(album) OVER (ORDER BY id)) {op} DESC,id",
+            )
+        for expr in ("length(lag(title) OVER ()) ISNULL", "row_number() OVER (ORDER BY id)+1 NOTNULL"):
+            self.cli(f"SELECT {expr} FROM t", error=True)
+
+    def test_window_literals(self):
+        # Turso's lag-lead-value-type-fidelity adds a BLOB default. Preserve a real NULL too.
+        self.create("CREATE TABLE t(i INTEGER PRIMARY KEY,v,r REAL)", rows=[
+            (1, None, None), (2, b"\xca\xfe", 1), (3, 3.5, 4.5), (4, "hi", 4),
+            (5, "", -1.5), (6, "a'\0b", 7), (7, b"", 0), (8, 7, 7)])
+        self.compare(
+            "SELECT quote(lag(v) OVER w),quote(lead(v,1,x'00') OVER w) FROM t WINDOW w AS (ORDER BY i)",
+            "SELECT quote(first_value(v) OVER w),hex(last_value(v) OVER w) FROM t WINDOW w AS (ORDER BY i DESC)",
+            "SELECT DISTINCT quote(nth_value(v,2) OVER w) AS q FROM t WINDOW w AS (ORDER BY i ROWS 1 PRECEDING) "
+            "ORDER BY q",
+            "SELECT i,hex(lag(r) OVER w) AS h,quote(lag(r) OVER w) AS q FROM t WINDOW w AS (ORDER BY i) "
+            "ORDER BY quote(lag(r) OVER w),h,i",
+            "SELECT i FROM t ORDER BY hex(lag(v,1,'a') OVER (ORDER BY i)),i",
+        )
+
     def test_window_inspection_budget(self):
         self.create("CREATE TABLE t(id INTEGER PRIMARY KEY);", rows=[(i,) for i in range(4096)])
         # Both copies count. 4,092 input bytes and the four bytes of 'text' per row fill 16 MiB.

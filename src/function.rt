@@ -62,6 +62,7 @@ pub enum Key {
     Slice(Slice),
     Json(crate::json::Call),
     Length,
+    Encode { format: Encoding, real: bool },
     Time,
     Pattern { pattern: Option<String>, glob: bool, negated: bool },
     Equality(Value, bool), // bound bytes or NULL, negate
@@ -88,6 +89,7 @@ impl Key {
                 (Value::Real(l), Value::Real(r)) => l.to_bits() == r.to_bits(),
                 _ => a == b,
             },
+            (Key::Encode { format: a, real: x }, Key::Encode { format: b, real: y }) => a == b && x == y,
             (Key::Length, Key::Length) | (Key::Time, Key::Time) => true,
             (Key::NullTest(a), Key::NullTest(b)) => a == b,
             (Key::Slice(a), Key::Slice(b)) => a == b,
@@ -108,6 +110,11 @@ impl Key {
             Key::ModConstant(v, false) => scalar::modulo(cell, &v.cell()),
             Key::ModName(_) | Key::ModColumn(_) => Err("missing mod input"),
             Key::Length => length(cell),
+            Key::Encode { format, real } => match cell {
+                // A computed sort or group key sees the physical record.
+                Cell::Integer(n) if *real => format.render(&Cell::Real(*n as f64), room),
+                _ => format.render(cell, room),
+            },
             Key::Time => crate::time::read(cell, room),
             Key::Slice(slice) => slice.evaluate(cell, room),
             Key::Json(call) => call.run(cell, room),
@@ -164,6 +171,81 @@ fn length(cell: &Cell<'_>) -> Check<Value> {
         Cell::Real(_) => return Err("length of a real is unsupported"),
     };
     Ok(Value::Integer(n as i64))
+}
+
+// Stay within fixed-point notation and below the precision where
+// SQLite's old and new REAL renderings can diverge.
+pub(crate) fn fixed_point(x: f64) -> Check<String> {
+    if x == 0.0 { return Ok("0.0".to_string()); }
+    if !x.is_finite() || x.abs() < 0.001 || x.abs() >= 1e12 {
+        return Err("REAL outside fixed-point range");
+    }
+    let mut text = x.to_string();
+    let digits = text.bytes().filter(|b| b.is_ascii_digit()).skip_while(|b| *b == b'0').count();
+    if digits > 12 { return Err("REAL exceeds fixed-point precision"); }
+    if !text.contains('.') { text.push_str(".0"); }
+    Ok(text)
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub enum Encoding { Quote, Hex }
+
+impl Encoding {
+    pub fn parse(t: &mut crate::token::Tokens<'_>) -> Option<Self> {
+        if t.eat("quote") { Some(Self::Quote) }
+        else if t.eat("hex") { Some(Self::Hex) }
+        else { None }
+    }
+
+    // Adapted from Turso core/vdbe/value.rs exec_quote and exec_hex at e716c4d73a63.
+    // Copyright 2024 the Turso authors. MIT, see third_party/turso/LICENSE.md.
+    // Count the finished UTF-8 bytes before allocating. Only quote(TEXT)
+    // stops at the first zero. hex(TEXT) sees the entire value.
+    pub fn render(self, cell: &Cell<'_>, room: &mut usize) -> Check<Value> {
+        let literal = self == Self::Quote;
+        let number;
+        let bytes = match cell {
+            Cell::Null if literal => { charge(room, 4)?; return Ok(Value::Text("NULL".to_string())); }
+            Cell::Null => &[][..],
+            Cell::Text(s) if literal => {
+                let text = &s[..s.find('\0').unwrap_or(s.len())];
+                let width = 2 + text.len() + text.bytes().filter(|b| *b == b'\'').count();
+                charge(room, width)?;
+                let mut out = String::with_capacity(width);
+                out.push('\'');
+                for c in text.chars() {
+                    if c == '\'' { out.push('\''); }
+                    out.push(c);
+                }
+                out.push('\'');
+                return Ok(Value::Text(out));
+            }
+            Cell::Text(s) => s.as_bytes(),
+            Cell::Blob(b) => *b,
+            Cell::Integer(_) | Cell::Real(_) => {
+                number = match cell {
+                    Cell::Integer(n) => n.to_string(),
+                    // Older SQLite may quote an inexact decimal in scientific notation.
+                    Cell::Real(x) if (x * 64.0).fract() == 0.0 => fixed_point(*x)?,
+                    _ => return Err("REAL encoding requires a multiple of 1/64"),
+                };
+                if literal { charge(room, number.len())?; return Ok(Value::Text(number)); }
+                number.as_bytes()
+            }
+        };
+        // Use safe pushes instead of Turso's unchecked spare-capacity writes.
+        const HEX_DIGITS: &[u8; 16] = b"0123456789ABCDEF";
+        let width = bytes.len() * 2 + if literal { 3 } else { 0 };
+        charge(room, width)?;
+        let mut out = String::with_capacity(width);
+        if literal { out.push_str("X'"); }
+        for b in bytes {
+            out.push(HEX_DIGITS[(*b >> 4) as usize] as char);
+            out.push(HEX_DIGITS[(*b & 15) as usize] as char);
+        }
+        if literal { out.push('\''); }
+        Ok(Value::Text(out))
+    }
 }
 
 // Adapted from Turso core/vdbe/value.rs exec_round at e716c4d73a63.

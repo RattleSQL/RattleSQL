@@ -11,6 +11,7 @@ pub fn starts(t: &Tokens<'_>, booleans: bool) -> bool {
         if c.is_ascii_digit() || b"('?.+-~".contains(c) { return true; }
     }
     if crate::json::start(&mut probe).is_some() || constructor(&mut probe).is_some() { return true; }
+    if crate::function::Encoding::parse(&mut probe).is_some() { return probe.eat("("); }
     if probe.eat("mod") || probe.eat("time") || probe.eat("typeof") || probe.eat("coalesce") || probe.eat("ifnull") || probe.eat("cast")
         || probe.eat("printf") || probe.eat("format") || probe.eat("glob") || probe.eat("like") { return probe.eat("("); }
     s.starts_with("x'") || s.starts_with("X'") || probe.eat("null") || probe.eat("case")
@@ -503,6 +504,16 @@ fn primary(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize,
         state.json = false;
         if !active { return Ok(Value::Null); }
         return modulo(&left.cell(), &right.cell()).map_err(|e| crate::sql::operand_error(before, *next, e));
+    }
+    if let Some(format) = crate::function::Encoding::parse(t) {
+        t.expect("(")?;
+        let before = *next;
+        let value = evaluate(t, params, next, state, depth+1, active)?;
+        t.expect(")")?;
+        state.json = false;
+        if !active { return Ok(Value::Null); }
+        return format.render(&value.cell(), &mut state.room)
+            .map_err(|e| crate::sql::operand_error(before, *next, e));
     }
     if t.eat("time") {
         t.expect("(")?;

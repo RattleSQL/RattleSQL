@@ -77,10 +77,12 @@ if __name__ == "__main__":
     value = upstream("core/vdbe/value.rs")
     start = value.index("pub fn exec_round(")
     end = value.index("if precision == 0", start)
-    local_round = (ROOT / "src/function.rt").read_text()
+    functions = (ROOT / "src/function.rt").read_text()
     guard = value[start:end].split("if ", 1)[1].split(" {", 1)[0]
     expression = value[end:].split("return Value::from_f64(", 1)[1].split(");", 1)[0]
-    check(guard in local_round and expression in local_round, "whole-number rounding")
+    check(guard in functions and expression in functions, "whole-number rounding")
+    digits = value.split("pub fn push_hex_upper(", 1)[1].splitlines()[1].strip()
+    check(digits.startswith("const HEX_DIGITS:") and digits in functions, "uppercase hex digits")
     start = value.index("enum ComparisonOp {")
     end = value.index("\n}", start) + 2
     check(value[start:end] in (ROOT / "src/filter.rt").read_text(), "ComparisonOp enum")

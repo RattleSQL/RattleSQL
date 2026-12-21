@@ -1443,6 +1443,20 @@ def parameter_cases(path):
             ("SELECT id,lag(?-id,0,?) OVER (ORDER BY id) FROM names ORDER BY id", [-2**63, None]),
             ("SELECT id,lag(id*?,1,id+?) OVER (ORDER BY id) FROM names WHERE id<?", [2, 1, 0]),
             ("SELECT DISTINCT lead(id%?,1,?) OVER (ORDER BY id) AS segment FROM names ORDER BY segment", [3, 0]),
+            ("SELECT quote(?),hex(?),quote(?),hex(?),quote(?),hex(?)",
+             ["a'\0b", "a'\0b", b"\0\xff", b"\0\xff", None, None]),
+            ("SELECT quote(?),hex(?),quote(?),hex(?)", [-2**63, 2**63-1, "", b""]),
+            ("SELECT id,quote(raw),hex(raw) FROM sample WHERE id>=? ORDER BY id", [0]),
+            ("SELECT id,quote(lag(raw,?,?) OVER w),hex(lead(raw,?,?) OVER w) FROM sample "
+             "WHERE id>=? WINDOW w AS (ORDER BY id) ORDER BY id", [1, b"\xca\xfe", 1, "a'\0b", 0]),
+            ("SELECT DISTINCT quote(nth_value(raw,?) OVER w) AS q FROM sample "
+             "WINDOW w AS (ORDER BY id ROWS ? PRECEDING) ORDER BY q", [2, 2]),
+            ("SELECT hex(r) AS h,quote(r) AS q FROM prices WHERE id BETWEEN ? AND ? ORDER BY h,q,id", [4, 6]),
+            ("SELECT quote(k),count(*),hex(min(id)) AS low FROM prices WHERE k>=? GROUP BY k ORDER BY low,k", [1]),
+            ("SELECT id,lag(raw,?) OVER w ISNULL gap,lead(raw,?) OVER w IS NOT NULL AS later FROM sample "
+             "WINDOW w AS (ORDER BY id) ORDER BY gap,id", [2, 1]),
+            ("WITH q AS (SELECT id,row_number() OVER (ORDER BY id) rn FROM names WHERE id>=?) "
+             "SELECT id,quote(last_value(rn) OVER (ORDER BY rn DESC)) FROM q ORDER BY id", [2]),
             ("SELECT id,typeof(lag(raw,?,?) OVER w),length(lead(raw,?,?) OVER w) AS n FROM sample "
              "WHERE id>=? WINDOW w AS (ORDER BY id) ORDER BY n,id LIMIT ?", [1, b"", 2, "雪", 0, 18]),
             ("SELECT DISTINCT typeof(nth_value(raw,?) OVER w) AS kind FROM sample "
@@ -1716,6 +1730,8 @@ def parameter_cases(path):
 # The storage class is only known while scanning. These statements
 # expose column names first and fail before delivering a single result row.
 DATA_ERRORS = [
+    ("SELECT quote(r) AS q FROM prices WHERE id=?", [1], "q"),
+    ("SELECT hex(lead(r,?) OVER (ORDER BY id)) AS h FROM prices", [1], "h"),
     ("SELECT length(lag(r,?) OVER (ORDER BY id)) AS bad FROM prices", [1], "bad"),
     ("SELECT time(lead(stamp,1,?) OVER (ORDER BY id)) AS bad FROM clocks", ["now"], "bad"),
     ("SELECT lag(id,?) OVER w + lead(id,1,?) OVER w AS total FROM names WINDOW w AS (ORDER BY id)",
@@ -1784,6 +1800,11 @@ DATA_ERRORS = [
 
 
 REJECTED = [
+    ("SELECT quote(lag(s,?) OVER w) ISNULL FROM sample WINDOW w AS (ORDER BY id)", [1]),
+    ("SELECT quote(nth_value(raw,?) OVER w) FROM sample WINDOW w AS (ORDER BY id)", []),
+    ("SELECT hex(lead(raw,?) OVER (),?) FROM sample", [1, 2]),
+    ("SELECT quote(raw),count(*) FROM sample WHERE id>? GROUP BY n", [0]),
+    ("SELECT quote(?),hex(?)", [1]),
     ("SELECT length(lag(label,?) OVER (),?) FROM names", [1, 2]),
     ("SELECT typeof(nth_value(raw,?) OVER z) FROM sample LIMIT 0", [2]),
     ("SELECT typeof(lead(label,?,?) OVER w) FROM names WINDOW w AS (ORDER BY id)", [1]),

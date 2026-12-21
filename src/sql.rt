@@ -1,6 +1,6 @@
 // Intentionally small grammar. Reject unknown syntax before reading any rows.
 use crate::{Check, scalar};
-use crate::function::{Calculation, Key, LetterCase, Slice};
+use crate::function::{Calculation, Encoding, Key, LetterCase, Slice};
 use crate::filter::{ComparisonOp, Field, MAX_TERMS, Number, Step, Test};
 use crate::record::{Cell, Row, Value};
 use crate::tree::{Access, Bounds};
@@ -426,7 +426,8 @@ pub fn alias(t: &mut Tokens<'_>, implicit: bool) -> Check<Option<String>> {
         for keyword in ["where", "indexed", "not", "order", "limit", "offset", "join", "left",
                         "cross", "full", "inner", "outer", "right", "natural", "group", "having",
                         "on", "using", "select", "from", "union", "except", "intersect", "window",
-                        "distinct", "all", "and", "or", "is", "null", "between", "as", "case", "when",
+                        "distinct", "all", "and", "or", "is", "null", "isnull", "notnull", "between",
+                        "as", "case", "when",
                         "then", "else", "in", "by", "values", "collate", "returning", "delete",
                         "update", "insert", "create", "drop", "into", "table", "primary", "index"] {
             if s.eq_ignore_ascii_case(keyword) {
@@ -2001,6 +2002,7 @@ fn unary_function(t: &mut Tokens<'_>) -> Option<Calculation> {
         else if probe.eat("upper") { Calculation::Upper }
         else if probe.eat("time") { Calculation::Key(Key::Time) }
         else if probe.eat("round") { Calculation::Round }
+        else if let Some(format) = Encoding::parse(&mut probe) { Calculation::Key(Key::Encode { format, real: false }) }
         else { return None; };
     if !probe.eat("(") { return None; }
     t.rest = probe.rest;
@@ -2055,12 +2057,17 @@ fn window_item(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) -> Pre
             }
         }
     }
+    // Resolve postfix tests before the projection can read an implicit alias.
+    if matches!(math, WindowCalc::Direct) {
+        if let Some(negate) = null_test(&mut probe)? {
+            math = WindowCalc::Function(Calculation::Key(Key::NullTest(negate)));
+        }
+    }
     if parens { probe.expect(")")?; }
     t.rest = probe.rest;
     *next = used;
     let expression = start[..start.len()-t.rest.len()].to_string();
-    let label = alias(t, false)?;
-    let mut item = Item::key(Reference { owner: None, column: None }, expression, label);
+    let mut item = Item::key(Reference { owner: None, column: None }, expression, None);
     item.window.push((left, math));
     if let Some(call) = right { item.window.push((call, WindowCalc::Right)); }
     Ok(Some(item))
@@ -2638,7 +2645,7 @@ fn calculated_order(t: &mut Tokens<'_>, table: &Table, visible: &Scope, slots: &
         Some(n)
     } else {
         // Ordinary names, ordinals and raw aggregates go through group_field.
-        if unary.is_none() && !["length", "round", "upper", "lower", "typeof", "concat"].iter()
+        if unary.is_none() && !["length", "round", "upper", "lower", "typeof", "concat", "quote", "hex"].iter()
             .any(|name| name.eq_ignore_ascii_case(token)) { return Ok(None); }
         probe.rest = start;
         None
@@ -2687,10 +2694,11 @@ pub fn ordinal(t: &mut Tokens<'_>, width: usize) -> Check<Option<usize>> {
 
 // Preserve the original rowid slot. Share only identical operations
 // on the same physical input, including the bound bytes and operator.
-fn computed_slot(table: &Table, key: usize, operation: Key, computed: &mut Vec<(usize, Key)>) -> Check<usize> {
+fn computed_slot(table: &Table, key: usize, mut operation: Key, computed: &mut Vec<(usize, Key)>) -> Check<usize> {
     let n = table.cols.len();
     let stored = if key == n { n } else {
         if matches!(operation, Key::Length) && table.cols[key].real { return Err("length of a real is unsupported"); }
+        if let Key::Encode { real, .. } = &mut operation { *real = table.cols[key].real; }
         table.cols[key].stored
     };
     for (i, (source, existing)) in computed.iter().enumerate() {
@@ -2752,6 +2760,16 @@ fn computed_column(t: &mut Tokens<'_>, table: &Table, visible: &Scope, params: &
     if let Some(key) = length_column(t, table, visible)? {
         return Ok(Some(computed_slot(table, key, Key::Length, computed)?));
     }
+    let mut name = Tokens { rest: t.rest };
+    if let Some(format) = Encoding::parse(&mut name) {
+        if name.eat("(") {
+            if scalar::starts(&name, visible.booleans && unshadowed(table)) { return Err(PrepareError::Sql("expected encoding column")); }
+            let key = key_slot(&mut name, table, visible, KeyUse::Input)?;
+            name.expect(")")?;
+            t.rest = name.rest;
+            return Ok(Some(computed_slot(table, key, Key::Encode { format, real: false }, computed)?));
+        }
+    }
     let mut probe = Tokens { rest: t.rest };
     let parens = probe.eat("(");
     if probe.eat("null") { return Ok(None); }
@@ -2788,7 +2806,7 @@ fn group_field(t: &mut Tokens<'_>, table: &Table, visible: &Scope, names: &[Stri
                     let numeric = match transforms.iter().find(|(i, _)| *i == alias.output) {
                         Some((_, Transform::Function(Calculation::Key(Key::Json(call))))) =>
                             !call.text() && !call.extract(),
-                        Some((_, Transform::Function(Calculation::Key(Key::Time)))) => false,
+                        Some((_, Transform::Function(Calculation::Key(Key::Time | Key::Encode { .. })))) => false,
                         Some((_, Transform::Function(calc))) =>
                             matches!(calc, Calculation::Arithmetic(_) | Calculation::Key(_) | Calculation::Round),
                         Some((_, Transform::Case(..) | Transform::Concat(..))) => false,
@@ -3326,7 +3344,9 @@ pub(crate) fn projections(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut us
     loop {
         if outer && projected.len() == 64 { return Err(PrepareError::Sql("at most 64 outer columns")); }
         let start = t.rest.trim_start();
-        if let Some(item) = window_item(t, params, next)? {
+        if let Some(mut item) = window_item(t, params, next)? {
+            // Only a projection introduces a name. ORDER BY must keep DESC and ASC.
+            item.label = alias(t, true)?;
             projected.push((item, None, None, None));
             if !t.eat(",") { break; }
             continue;
@@ -3639,7 +3659,7 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
             if let Some(calc) = calc {
                 if matches!(kind, Kind::Avg(_) | Kind::Total(_))
                     && !matches!(calc, Calculation::TypeOf | Calculation::Arithmetic(_) | Calculation::Round
-                        | Calculation::Format(_) | Calculation::Key(Key::ModConstant(..))) {
+                        | Calculation::Format(_) | Calculation::Key(Key::ModConstant(..) | Key::Encode { .. })) {
                     return Err(PrepareError::Sql("formatting a REAL aggregate is unsupported"));
                 }
                 transforms.push((slots.len(), Transform::Function(calc)));
@@ -3847,7 +3867,7 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
         let mut terms = 0;
         while order_term(&mut t, &mut terms)? {
             let key = if let Some(item) = window_item(&mut t, params, &mut next)? {
-                if count || distinct || item.label.is_some() {
+                if count || distinct {
                     return Err(PrepareError::Sql("expected a projected ordering key"));
                 }
                 let slot = queue_window(&mut pending, item.window, &table)?;
@@ -4011,6 +4031,14 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
         let mut bare = false;
         for i in 0..slots.len() {
             if matches!(kinds[i], Kind::Key) && !by.contains(&(slots[i], ASC)) {
+                // quote(k) and hex(k) may read the representative of GROUP BY k.
+                // Computed inputs already use physical slots, GROUP BY still uses logical ones.
+                if slots[i] > cols.len() {
+                    if let Some((source, Key::Encode { .. })) = computed.get(slots[i] - cols.len() - 1) {
+                        if by.iter().any(|(k, _)| *k <= cols.len() &&
+                            *source == (if *k == cols.len() { *k } else { cols[*k].stored })) { continue; }
+                    }
+                }
                 if i >= outputs || slots[i] > cols.len() || window.is_some() {
                     return Err(PrepareError::Sql("expected a GROUP BY key"));
                 }

@@ -308,7 +308,8 @@ def window_functions():
     # empty frames and tied storage classes, and keep ROWS deterministic.
     for (op, value), call, partition, frame, order in product(
         [("typeof", "a"), ("typeof", "b"), ("length", "c"), ("length", "id"),
-         ("upper", "c"), ("lower", "c"), ("round", "b"), ("time", "id")],
+         ("upper", "c"), ("lower", "c"), ("round", "b"), ("time", "id"),
+         ("quote", "a"), ("quote", "c"), ("hex", "a"), ("hex", "b")],
         ["first_value({})", "last_value({})", "nth_value({},2)", "lag({})", "lead({})"],
         ["", "PARTITION BY a "],
         ["", " ROWS BETWEEN 1 PRECEDING AND 1 FOLLOWING", " ROWS BETWEEN 1 FOLLOWING AND 2 FOLLOWING"],
@@ -321,6 +322,17 @@ def window_functions():
         else:
             key = "v" if order == "alias" else expr
             yield f"SELECT id,{expr} AS v {source} ORDER BY {key} DESC,id LIMIT 17 OFFSET 3"
+
+    # Postfix NULL tests take precedence over an implicit result alias.
+    for op, call, value, partition in product(
+        ["ISNULL", "NOTNULL", "IS NULL", "IS NOT NULL", "NOT NULL"],
+        ["lag({})", "lead({})", "nth_value({},2)", "max({})"],
+        ["id", "a", "b", "c"],
+        ["", "PARTITION BY a "],
+    ):
+        expr = f"{call.format(value)} OVER w {op}"
+        yield (f"SELECT id,{expr} flag FROM t WINDOW w AS ({partition}ORDER BY id "
+               "ROWS BETWEEN 1 PRECEDING AND 1 FOLLOWING) ORDER BY flag DESC,id")
 
 
 def scalar_windows():

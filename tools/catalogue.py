@@ -1238,6 +1238,19 @@ ORDER BY TrackId""", [1], (10, 4, 20)),
      [100, 3, 6], (6, 3, 100)),
 ]
 
+WINDOW_LITERALS = [
+    ("previous title", "SELECT TrackId,quote(lag(Name,?) OVER play) AS previous FROM Track "
+     "WHERE AlbumId=? WINDOW play AS (ORDER BY TrackId) ORDER BY TrackId LIMIT ?", [1, 1, 4], (4, 4, 20)),
+    ("next artist bytes", "SELECT ArtistId,hex(lead(Name) OVER (ORDER BY ArtistId)) AS next_name "
+     "FROM Artist WHERE ArtistId BETWEEN ? AND ? ORDER BY ArtistId", [5, 7], (3, 2, 3)),
+    ("missing second song", "SELECT DISTINCT AlbumId,nth_value(Name,?) OVER w IS NULL missing "
+     "FROM Track WHERE AlbumId BETWEEN ? AND ? WINDOW w AS (PARTITION BY AlbumId ORDER BY TrackId "
+     "ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING) ORDER BY AlbumId", [2, 1, 4], (4, 58, 3503)),
+    ("reverse album", "SELECT i,first_value(pos) OVER w AS opening,last_value(pos) OVER w AS current_pos "
+     "FROM (SELECT TrackId AS i,row_number() OVER (ORDER BY TrackId) pos FROM Track WHERE AlbumId=?) "
+     "WINDOW w AS (ORDER BY pos DESC) ORDER BY current_pos DESC LIMIT ?", [1, 3], (3, 4, 20)),
+]
+
 WINDOW_FUNCTIONS = [
     ("previous title length", "SELECT TrackId,Name,length(lag(Name) OVER play) AS previous "
      "FROM Track WHERE AlbumId=? WINDOW play AS (ORDER BY TrackId) ORDER BY previous DESC,TrackId LIMIT ?",
@@ -1704,7 +1717,7 @@ def run(app, env):
                                ("frames", FRAME_WINDOWS), ("distributions", DISTRIBUTIONS),
                                ("multiple windows", MULTIPLE_WINDOWS), ("neighbors", NEIGHBORS),
                                ("neighbor inputs", NEIGHBOR_INPUTS), ("window functions", WINDOW_FUNCTIONS),
-                               ("paired windows", PAIRED_WINDOWS),
+                               ("paired windows", PAIRED_WINDOWS), ("window literals", WINDOW_LITERALS),
                                ("window collations", WINDOW_COLLATIONS), ("result collations", ORDER_COLLATIONS),
                                ("frame values", FRAME_VALUES + FRAME_EXPRESSIONS), ("moving", MOVING),
                                ("grouped windows", GROUP_WINDOWS), ("rolling", DURATIONS),

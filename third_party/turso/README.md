@@ -158,6 +158,13 @@ outside RattleSQL packages.
   binary64 numbers. The local accumulator adapts the adjacent integer splitting routines for
   SQLite cells, keeps integer overflow checks and rejects non-finite results. [Tests](../../tests/test_group.py)
   cover cancellation, both signed integer extremes and compact REAL storage.
+* [exec_quote](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/vdbe/value.rs#L418-L450)
+  and [exec_hex](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/vdbe/value.rs#L719-L729)
+  guide [encoding](../../src/function.rt). RattleSQL reuses the
+  [digit table](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/vdbe/value.rs#L1831-L1845)
+  with safe character pushes and checks the output budget first. The VM's number formatters and
+  byte search dependencies stay upstream. The [tests](../../tests/test_functions.py) compare a
+  restricted range of REALs and distinguish embedded zeros in TEXT from those in BLOBs.
 * [exec_round](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/vdbe/value.rs#L928-L949)
   supplies the binary64 range check and rounding expression in [function.rt](../../src/function.rt).
   The reader implements the default precision only. It dispatches on numeric cells and NULL locally,

@@ -477,7 +477,7 @@ is an error.
 
 ### Functions on window results
 
-On main, wrap one window call in `typeof`, `length`, `upper`, `lower`, `round` or `time`.
+On main, wrap one window call in `typeof`, `length`, `upper`, `lower`, `round`, `time`, `quote` or `hex`.
 Here the longest title on album 1 has 39 characters. Track 6 follows it.
 
 ```sql
@@ -492,6 +492,10 @@ Use `typeof` to distinguish empty text from an empty BLOB. The same
 [column function limits](#column-functions) apply, including the refusal of REAL
 inputs to `length`. The window value and any new text share the 16 MiB sort budget.
 DISTINCT and ORDER BY see the function result.
+
+You can also test a window value for NULL. In `lag(Name) OVER play IS NULL missing`,
+`missing` names the result. A direct window test accepts IS NULL, IS NOT NULL,
+ISNULL, NOTNULL and NOT NULL.
 
 <a id="moving-windows-on-main"></a>
 
@@ -706,6 +710,33 @@ A length group key can be a function call, its alias or its position.
 The reader computes each length once per input row for grouping. These keys
 use the regular sort budget. A length condition alone requires a table scan.
 A separate indexed equality can narrow the input before checking the length.
+
+### SQL literals and hexadecimal
+
+On main, `quote` returns the SQL spelling of a value as text. It doubles apostrophes
+and stops at the first NUL in text. `hex` returns uppercase hexadecimal, including
+bytes after a NUL. Numbers use their decimal text. Use bound parameters for SQL inputs.
+
+| Value | Result of quote | Result of hex |
+|---|---|---|
+| NULL | `NULL` | empty string |
+| Empty text | `''` | empty string |
+| Empty BLOB | `X''` | empty string |
+| `X'00FF'` | `X'00FF'` | `00FF` |
+| 42 | `42` | `3432` |
+
+```sql
+SELECT TrackId, quote(lag(Name, 1) OVER play) AS previous
+FROM Track WHERE AlbumId = 1
+WINDOW play AS (ORDER BY TrackId)
+ORDER BY TrackId LIMIT 4;
+```
+
+Use a constant expression, one column, one aggregate or a window call.
+Both functions accept REALs only in multiples of 1/64 with absolute value below
+10¹² and at most 12 significant decimal digits. SQLite versions can disagree
+outside that range. For example, SQLite 3.46.1 quotes 0.324475587486 as
+`3.24475587485999972e-01` and 3.53.1 returns `0.324475587486`.
 
 ### Time of day
 

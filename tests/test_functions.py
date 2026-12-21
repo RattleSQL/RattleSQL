@@ -28,6 +28,67 @@ class Functions(DatabaseCase):
                     for row, ref in zip(actual, expected):
                         self.assertEqual(list(map(type, row)), list(map(type, ref)))
 
+    def test_quote_and_hex(self):
+        self.compare(
+            "SELECT quote(NULL),quote('O''Brien'),quote(x'00ff'),hex(NULL),hex('雪'),hex(123),hex(7.5)",
+            "SELECT quote(json('[1]')),json_array(quote(json('[1]')),hex(x'ff')),hex(quote(1.25))",
+            "SELECT coalesce(quote(NULL),quote(1e100)),CASE WHEN 0 THEN hex(1e100) ELSE quote(-1) END",
+            "SELECT id,quote(s),quote(n),quote(b),quote(r),hex(s),hex(n),hex(b),hex(r) FROM t ORDER BY id",
+            "SELECT quote(r) AS val,hex(r) AS digits FROM t ORDER BY val,digits,id",
+            "SELECT DISTINCT quote(r),hex(r) FROM t ORDER BY 1,2",
+            "SELECT hex(n),count(*) FROM t GROUP BY hex(n) ORDER BY 1",
+            "SELECT quote(min(s)),hex(max(b)),quote(max(r)),hex(count(*)) FROM t",
+            "SELECT quote(min(n)) AS q FROM t GROUP BY id ORDER BY quote(min(n)),id",
+            "WITH q AS (SELECT id,r FROM t) SELECT quote(r),hex(r) FROM q ORDER BY id",
+            "WITH q(quote,hex) AS (VALUES('a',3)) SELECT quote,hex,quote(hex),hex(quote) FROM q",
+        )
+
+    def test_literal_types(self):
+        # BLOBs include bytes after NUL. quote(text) stops there. hex(text) uses all UTF-8 bytes.
+        values = [None, "", b"", "'", "a'\0z", "🌿\0🌿", b"\0\xff", bytes(range(256)), 2**63-1, -2**63,
+                  2.0, 0.0, -0.0, 0.015625, -1.125, 999_999_999_999.0, "7", b"7", 7, 7.0]
+        self.create("CREATE TABLE t(i INTEGER PRIMARY KEY,v)", rows=list(enumerate(values)))
+        self.compare("SELECT i,quote(v),hex(v) FROM t ORDER BY i",
+                     "SELECT DISTINCT hex(v) AS h FROM t ORDER BY h",
+                     "SELECT quote(v) AS q,count(*) FROM t GROUP BY 1 ORDER BY q",
+                     "SELECT i FROM t ORDER BY quote(v),hex(v),i")
+
+    def test_grouped_literal(self):
+        # Equal INTEGER and REAL keys can have different representations.
+        # Use the group's chosen row, including when MAX changes the winner.
+        self.create("CREATE TABLE t(k,i INTEGER PRIMARY KEY,v) WITHOUT ROWID", rows=[
+            (1, 1, 1), (1.0, 2, 2), (None, 3, 4), (None, 4, 5), (b"X", 5, 2), ("X", 6, 3)])
+        self.compare(
+            "SELECT quote(k),hex(k),max(v) FROM t GROUP BY k ORDER BY k",
+            "SELECT quote(i),count(*) FROM t GROUP BY i ORDER BY i",
+            "WITH q AS (SELECT k,i,v FROM t) "
+            "SELECT quote(k),count(*),count(v),count(DISTINCT v) FROM q GROUP BY k ORDER BY k",
+        )
+        self.cli("SELECT quote(v),count(*) FROM t GROUP BY k", error=True)
+
+    def test_literal_numbers(self):
+        # Check every 1/64 step near zero and across the accepted magnitude range.
+        values = [n/64 for n in range(-4096, 4097)] + [-(10.0**i) for i in range(1, 12)]
+        self.create("CREATE TABLE t(v REAL)", rows=[(v,) for v in values])
+        self.compare("SELECT quote(v),hex(v) FROM t ORDER BY rowid")
+        # SQLite 3.46 quotes 0.324475587486 in scientific notation, unlike 3.53.
+        for number in (0.324475587486, 0.99, 1e12, -1e17, 1e-9, 99999999999.125, float("inf")):
+            self.create("CREATE TABLE t(v REAL)", rows=[(number,)])
+            for op in ("hex", "quote"):
+                self.assertIn("REAL", self.cli(f"SELECT {op}(v) FROM t", error=True))
+
+    def test_literal_limits(self):
+        for sql in ("SELECT hex()", "SELECT quote(1,2)", "SELECT quote(b,b) FROM t",
+                    "SELECT quote(*) FROM t", "SELECT hex(1e12)", "SELECT quote(0.99)",
+                    "SELECT hex(missing) FROM t LIMIT 0", "SELECT quote(count(*)) AS q FROM t HAVING q>0"):
+            self.cli(sql, error=True)
+        # One 4 KiB argument, 1,365 captures and twice as many hex bytes fit, one more row fails.
+        self.create("CREATE TABLE t(i INTEGER PRIMARY KEY)", rows=[(i,) for i in range(1366)])
+        expr = "SELECT DISTINCT hex(first_value(?) OVER (ORDER BY i)) FROM t"
+        self.assertEqual(self.cli(expr+" WHERE i<1365", "text:"+"x"*4096), '["'+"78"*4096+'"]\n')
+        self.assertIn("payload limit", self.cli(expr, "text:"+"x"*4096, error=True))
+        self.assertIn("payload limit", self.cli(expr.replace("hex(", "quote("), "text:"+"'"*4096, error=True))
+
     def test_mod(self):
         # Turso math.sqltest 279 and 297. The result is REAL even for
         # integer operands. SQLite's % operator truncates both inputs.

@@ -22,6 +22,8 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   Resolve ORDER BY collation on the logical column before remapping to storage. Stream a leading
   primary key only with matching collation. For secondary probes include mixed TEXT in open bounds
   and IN lists. Never copy a result collation to GROUP BY. Run test_order_collations and make indexes.
+  Parse postfix ISNULL and NOTNULL before accepting implicit output names. A repeated window in
+  ORDER BY introduces no alias. Check test_implicit_window_alias and test_window_null_tests.
   Keep the original COUNT expression spelling. Use [column tests](../bindings/test_columns.py)
   and `make bindings-corpus` to compare names even when a statement emits no rows.
 - Resolve window inputs against source names, never output aliases. Include hidden keys in `select_fields` and charge the
@@ -127,6 +129,10 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   Select both physical slots for stored patterns, including the right side of an outer join.
   Preserve NULL in a direct match. CONCAT skips it. Charge the entire pattern before allocation.
   Verify both argument orders, including NULL and an unclosed set, with `tests/test_functions.py`.
+- For quote and hex, apply REAL affinity before formatting even for computed sort and group keys.
+  Compare the physical source with the logical grouping column after mapping it to storage. Keep
+  test_grouped_literal on WITHOUT ROWID. Test numeric spelling with test_literal_numbers on old and
+  new SQLite before widening the range. Embedded zeros end quoted text but survive in hex.
 - [Time](time.rt) returns NULL for malformed timestamps. Reject unsupported precision, clock reads and
   modifiers explicitly. Compare test_time_matrix with old and new SQLite before widening the range.
   Keep constant calls in the scalar evaluator. Bare time predicates test the numeric hour and preserve NULL.
