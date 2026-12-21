@@ -97,6 +97,35 @@ all ten tracks on album 1 cost four page visits instead of 58. A four-row
 page near the start of the same album costs four visits instead of two.
 The first few matches happen to sit on the first table leaf.
 
+## Filtering before a join
+
+Which song precedes each of the first four tracks on album 1, in track ID order?
+On main, filter the tracks inside a subquery. The index gives the ten track IDs.
+The reader looks up their names in Track, then fetches the album title once.
+
+```sql
+SELECT t.TrackId, b.Title, lag(t.Name) OVER play AS previous
+FROM (SELECT TrackId, AlbumId, Name FROM Track WHERE AlbumId = 1) t
+JOIN Album b ON b.AlbumId = t.AlbumId
+WINDOW play AS (ORDER BY t.TrackId)
+ORDER BY t.TrackId LIMIT 4;
+```
+
+Replace the FROM and JOIN lines with
+`FROM Track t JOIN Album b ON b.AlbumId = t.AlbumId WHERE t.AlbumId = 1`.
+Both return tracks 1, 6, 7 and 8. The first has no predecessor.
+Track 8 follows *Let's Get It Up*. Only the subquery uses the album index.
+
+| Filter | IFK_TrackAlbumId visits | Track visits | Album visits | Total visits | Records decoded |
+|---|---:|---:|---:|---:|---:|
+| After the join in SQL | 0 | 58 | 2 | 60 | 3,504 |
+| Inside the subquery | 2 | 2 | 2 | 6 | 21 |
+
+`make catalogue` compares the four typed rows with SQLite 3.53.1 through Python,
+Node and the checked CLI on the pinned [Chinook file](dialect.md#music-catalogue).
+It binds the album and limit and checks each root in `--stats`. Counts exclude
+the three schema pages. The 21 records include ten index entries and eleven table rows.
+
 ## Sorting matching rows
 
 ```sql

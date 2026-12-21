@@ -30,6 +30,7 @@ def create(path, left, right, rng):
                 pool = [None, 1, -2, -1, 9, 11] if "PRIMARY" in left + right else VALUES
                 values = [rng.choice(pool) for _ in range(20)]
             db.executemany(f"INSERT INTO {table} VALUES(?,?)", zip(values, range(len(values))))
+            db.execute(f"CREATE INDEX by_{other} ON {table}({other})")
         db.commit()
 
 
@@ -57,6 +58,17 @@ def statements(offsets):
         if tail and not outer:
             tail += " LIMIT 8 OFFSET 2"
         yield f"SELECT {fields} FROM a {join} b {condition} {where}{tail}"
+
+
+def indexed_joins():
+    # Fetch k from each table. Exercise empty probes, repeated keys and
+    # pagination inside the input, before ON can match or extend a row.
+    for join, left, right, where in product(
+        JOINS, ["v=1", "v=99", "v IN (1,3,6,3,19,90)", "v IN (4,1,6) ORDER BY v DESC LIMIT 1 OFFSET 1"],
+        ["w=90", "w=1", "w IN (1,3,3,6,7,19)"], ["", "WHERE v IS NULL", "WHERE w=1 OR v=3"],
+    ):
+        yield (f"SELECT v,w,x.k,y.k FROM (SELECT k,v FROM a INDEXED BY by_v WHERE {left}) x "
+               f"{join} (SELECT k,w FROM b INDEXED BY by_w WHERE {right}) y ON x.k=y.k {where} ORDER BY v,w")
 
 
 def window_joins():
@@ -157,7 +169,7 @@ def main():
             create(path, left, right, rng)
             before = fingerprint(path)
             with closing(sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
-                for sql in chain(statements(left == right == "INTEGER PRIMARY KEY"), chains(), window_joins()):
+                for sql in chain(statements(left == right == "INTEGER PRIMARY KEY"), chains(), window_joins(), indexed_joins()):
                     result = subprocess.run([BINARY, path, sql], text=True, capture_output=True, timeout=10)
                     try:
                         if compare(result, db.execute(sql).fetchall(), sql) != "match":

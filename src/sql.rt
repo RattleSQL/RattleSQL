@@ -3995,7 +3995,7 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
         if let Some(subquery) = &mut membership { subquery.bounds.limit = 0; }
     }
     // Additional conditions need the table layout, even if the projection
-    // alone would fit the index. Keep single-tree subquery inputs unchanged.
+    // alone would fit the index. Keep nested predicate planning separate.
     let narrowed = if !nested && !result && join.is_none() && membership.is_none() && table.leading.is_none() {
         conjunct_index(&mut bounds, schema, &name, &table, &hint)
     } else { None };

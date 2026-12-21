@@ -245,7 +245,7 @@ fn combine(skip: &mut usize, take: &mut usize, outer: &mut Outer) {
     outer.take = usize::MAX;
 }
 
-// Plan at most two independent single-tree sources. Keep the plans
+// Plan at most two independent single-table sources. Keep the plans
 // beside the outer statement, so a source never recursively owns a join.
 pub struct Inputs {
     pub left: Option<Plan>,
@@ -310,9 +310,8 @@ fn result_set(t: &mut Tokens<'_>, schema: &[Row], params: &[Cell<'_>], next: &mu
             }
         }
     }
-    if plan.join.is_some() || plan.membership.is_some()
-        || matches!(plan.bounds.access, crate::tree::Access::Lookup(_)) {
-        return Err(PrepareError::Sql("joined subquery needs at most one source tree"));
+    if plan.join.is_some() || plan.membership.is_some() {
+        return Err(PrepareError::Sql("joined subquery needs at most one source table"));
     }
     Ok(ResultSet { plan, types })
 }

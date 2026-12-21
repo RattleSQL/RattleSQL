@@ -198,6 +198,32 @@ class Progress(unittest.TestCase):
             self.assertEqual(rows, [(0, 0, 0)])
             self.assertTrue(visit(source, sql + " LIMIT 0", self.fail, every=1, on_progress=self.fail))
 
+    def test_indexed_join_progress(self):
+        with closing(sqlite3.connect(self.path)) as db:
+            db.executescript("""CREATE TABLE t(i INTEGER PRIMARY KEY, k INTEGER, v BLOB);
+                CREATE INDEX ix ON t(k);
+                INSERT INTO t SELECT id,id%2,b FROM samples;""")
+        inner = "SELECT i,v FROM t INDEXED BY ix WHERE k=1"
+        joined = (f"SELECT a.i,b.v FROM ({inner}) a JOIN ({inner}) b ON a.i=b.i "
+                  "ORDER BY a.i LIMIT 1")
+        for visit, source in [(rattlesql.visit, self.path), (rattlesql.visit_image, self.path.read_bytes())]:
+            first = []
+            self.assertTrue(visit(source, inner, lambda row: None, on_progress=first.append, every=1))
+            visits = len(first)+1
+            self.assertGreater(visits, 128)
+            for stop in (1, visits-1, visits, visits+1, visits*2-1):
+                events = []
+                self.assertFalse(visit(source, joined, self.fail, every=1,
+                                       on_progress=lambda n: events.append(n) or n < stop))
+                self.assertEqual(events, list(range(1, stop+1)))
+            events, rows = [], []
+            self.assertTrue(visit(source, joined, rows.append, on_progress=events.append, every=1))
+            self.assertEqual(events, list(range(1, visits*2)))
+            self.assertEqual(rows, [(1, b"\x01")])
+            uneven = []
+            self.assertTrue(visit(source, joined, lambda row: None, on_progress=uneven.append, every=17))
+            self.assertEqual(uneven, list(range(17, visits*2, 17)))
+
     def test_progress_across_index_and_table(self):
         with closing(sqlite3.connect(self.path)) as db:
             db.executescript("""CREATE TABLE t(k INTEGER, v BLOB);

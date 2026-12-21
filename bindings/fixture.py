@@ -757,6 +757,13 @@ def parameter_cases(path):
                        "SELECT n FROM s WHERE n>=?", [b"\0\xff\0", 2]),
                       ("WITH x AS (SELECT raw FROM sample WHERE id=?), y AS (SELECT raw FROM x LIMIT ?) "
                        "SELECT * FROM y WHERE raw=?", [5, 1, b"a\0b"]),
+                      ("SELECT q.id,q.s,n.label FROM (SELECT id,s FROM sample WHERE raw=?) q "
+                       "LEFT JOIN names n USING(id) ORDER BY q.id", ["a\0b"]),
+                      ("SELECT n.label,q.raw FROM names n JOIN (SELECT id,raw FROM sample INDEXED BY blobs "
+                       "WHERE b=?) q USING(id) ORDER BY n.id", [b"\0\xff"]),
+                      ("WITH x AS (SELECT id,raw FROM sample INDEXED BY words WHERE s=?), "
+                       "y AS (SELECT id,b FROM sample INDEXED BY bytes WHERE raw=?) "
+                       "SELECT y.id,y.b,x.raw FROM y LEFT JOIN x ON x.id=y.id ORDER BY y.id", ["a\0b", "a\0b"]),
                       ("SELECT n.label,q.raw FROM names n JOIN (SELECT id,raw FROM sample WHERE id>? "
                        "ORDER BY id LIMIT ?) q USING(id) WHERE n.id<? ORDER BY n.id", [0, 8, 7]),
                       ("SELECT q.raw,n.label FROM (SELECT id,raw FROM sample WHERE raw=?) q "

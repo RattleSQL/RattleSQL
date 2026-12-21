@@ -102,6 +102,8 @@
   after `make catalogue` reports a new match. Keep SQL and parameters identical across all consumers.
   Bind CLI text with `text:` and compare the exact typed row sequence even when a result is empty.
   Review `work` counters from the checked CLI on the pinned file. Explain any change before recording it.
+  For the album sequence compare rows and headers between both SQL forms. Check each root against
+  sqlite_schema. The indexed subquery has to fetch track names before the album lookup.
   For long songs check the same four rows and both trees with automatic and forced plans. A skipped
   track still costs a table read when duration determines whether it qualifies.
   Keep supplemental queries separate from the original 16. Check derived results, column comparisons,

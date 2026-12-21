@@ -286,6 +286,8 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   For RIGHT and FULL track matches by right input position after ON, before WHERE. A later join can
   null out an entire prefix, even after an empty INNER step. Keep the right input complete and leave
   WHERE on the final row. Charge unmatched rows to both budgets. Test early stops in test_progress.py.
+  A joined SELECT can read an index and its table. Include both in the next input's progress offset
+  and retain each root in traversal order. Check test_indexed_join_inputs and test_indexed_join_progress.
   Append window fields only after the last join and WHERE. Keep joined rowids in the input slots.
   Select hidden arguments, predicates and ordering keys across all inputs. Check the second root in
   test_join_progress_spans_both_trees, and outer joins and derived inputs in test_joined_windows.

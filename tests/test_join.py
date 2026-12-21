@@ -627,6 +627,41 @@ class JoinTests(DatabaseCase):
         self.compare("SELECT * FROM (SELECT a.id AS i,b.id AS j FROM t a CROSS JOIN t b) q "
                      "WHERE q.i=1 LIMIT 2 OFFSET 1")
 
+    def test_indexed_join_inputs(self):
+        with closing(sqlite3.connect(self.file)) as db:
+            db.executescript("CREATE INDEX by_k ON b(k); CREATE INDEX by_title ON a(title);")
+            roots = dict(db.execute("SELECT name,rootpage FROM sqlite_schema"))
+        # Keep a non-index column in each projection. Both lookups
+        # must fetch rows even when an outer query hides some columns.
+        left = "SELECT id,title,num FROM a INDEXED BY by_title WHERE title='α'"
+        right = "SELECT id,k,name FROM b INDEXED BY by_k WHERE k=1"
+        query = (f"WITH l AS ({left}),r AS ({right}) SELECT l.num,r.id,lag(r.name) OVER (ORDER BY r.id) "
+                 "FROM l JOIN r ON l.id=r.k ORDER BY r.id")
+        self.compare(query,
+                     f"SELECT l.num,r.name FROM ({right}) r LEFT JOIN ({left}) l ON l.id=r.k ORDER BY r.id",
+                     f"SELECT l.num,r.name FROM a l RIGHT JOIN ({right}) r ON l.id=r.k ORDER BY r.id",
+                     f"SELECT r.name,l.title FROM ({right}) r JOIN a l ON l.id=r.k ORDER BY r.id",
+                     f"SELECT l.num,r.name FROM ({left}) l FULL JOIN ({right} ORDER BY id DESC LIMIT 1) r "
+                     "ON l.id=r.k ORDER BY r.id",
+                     f"SELECT r.name FROM (VALUES(1)) l JOIN ({right}) r ON l.column1=r.k ORDER BY r.id",
+                     f"SELECT count(*) FROM ({left}) l JOIN ({right}) r ON l.id=r.k",
+                     "SELECT count(*),sum(q.n) FROM a LEFT JOIN "
+                     "(SELECT k,count(name) AS n FROM b INDEXED BY by_k WHERE k=1 GROUP BY k) q ON q.k=a.id",
+                     query.replace("k=1", "k=100"), query + " LIMIT 0")
+        for sql, order in [(query, ["by_title", "a", "by_k", "b"]),
+                           (query.replace("FROM l JOIN r", "FROM r JOIN l"), ["by_k", "b", "by_title", "a"])]:
+            run = subprocess.run([BINARY, self.file, "--stats", sql], capture_output=True, text=True,
+                                 check=True, timeout=10)
+            traces = [dict(x.split("=") for x in line.split()) for line in run.stderr.splitlines()[1:]]
+            self.assertEqual([int(s["root"]) for s in traces], [roots[name] for name in order])
+            self.assertEqual([int(s["pages_visited"]) for s in traces], [1]*4)
+            self.assertEqual([int(s["records_decoded"]) for s in traces],
+                             [2 if name in ("b", "by_k") else 1 for name in order])
+        for source in ("SELECT b.id FROM b JOIN a ON a.id=b.k",
+                       "SELECT id FROM b INDEXED BY by_k WHERE name='missing'",
+                       "SELECT id FROM b WHERE k IN (SELECT id FROM a)"):
+            self.cli(f"SELECT a.id FROM a JOIN ({source}) q ON q.id=a.id", error=True)
+
     def test_join_results(self):
         for src in ("SELECT k AS id,name,id AS seq FROM b ORDER BY id LIMIT 5",
                     "SELECT k AS id,name,id AS seq FROM b ORDER BY seq DESC LIMIT 5 OFFSET 1",

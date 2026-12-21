@@ -1242,6 +1242,10 @@ JOIN_WINDOWS = [
     ("album sequence", "SELECT t.TrackId,b.Title,lag(t.Name) OVER play AS previous FROM Track t "
      "JOIN Album b ON b.AlbumId=t.AlbumId WHERE t.AlbumId=? WINDOW play AS (ORDER BY t.TrackId) "
      "ORDER BY t.TrackId LIMIT ?", [1, 4], (4, 60, 3504)),
+    ("indexed sequence", "SELECT t.TrackId,b.Title,lag(t.Name) OVER play AS previous "
+     "FROM (SELECT TrackId,AlbumId,Name FROM Track WHERE AlbumId=?) t "
+     "JOIN Album b ON b.AlbumId=t.AlbumId WINDOW play AS (ORDER BY t.TrackId) "
+     "ORDER BY t.TrackId LIMIT ?", [1, 4], (4, 6, 21)),
     ("playlist lengths", "SELECT t.TrackId,t.Name,t.Milliseconds,sum(t.Milliseconds) OVER play AS elapsed "
      "FROM PlaylistTrack p JOIN Track t ON t.TrackId=p.TrackId WHERE p.PlaylistId=? "
      "WINDOW play AS (ORDER BY t.TrackId) ORDER BY t.TrackId DESC LIMIT ?", [16, 3], (3, 31, 8730)),
@@ -1725,6 +1729,12 @@ def run(app, env):
         if plans != json.loads((ROOT / "site/limits.json").read_text()):
             raise ValueError("review the track IDs and work per LIMIT in site/limits.json")
         print("14 LIMIT runs · scan and title order · rows and page visits match the demo", flush=True)
+        root = dict(db.execute("SELECT name,rootpage FROM sqlite_schema"))
+        sequences = {}
+        sequence_reads = {
+            "album sequence": [(root["Track"], 58, 3503), (root["Album"], 2, 1)],
+            "indexed sequence": [(root["IFK_TrackAlbumId"], 2, 10), (root["Track"], 2, 10), (root["Album"], 2, 1)],
+        }
         winners = {}
         album_results = {}
         filter_results = {}
@@ -1752,7 +1762,12 @@ def run(app, env):
                                ("group cases", GROUP_CASES), ("outer joins", OUTER_JOINS), ("clocks", CLOCKS),
                                ("aggregate filters", AGGREGATE_FILTERS), ("join filters", JOIN_FILTERS)):
             for name, sql, params, expected in queries:
-                answer, cost = measure(app, env, node, db, path, image, sql, params)
+                roots = [] if name in sequence_reads else None
+                answer, cost = measure(app, env, node, db, path, image, sql, params, roots)
+                if roots is not None:
+                    if roots != sequence_reads[name]:
+                        raise ValueError(f"unexpected roots for {name}: {roots}")
+                    sequences[name] = answer
                 if not answer or (cost["rows"], cost["pages"], cost["decoded"]) != expected:
                     raise ValueError(f"{group} request changed for {name}: {answer}, {cost}")
                 replay_file = name if name in ("neighbors", "around", "changes", "jumps") else None
@@ -1775,6 +1790,8 @@ def run(app, env):
                         raise ValueError(f"review {path_on_site}")
                 first = f"first {answer['rows'][0]}" if answer["rows"] else "empty result"
                 print(f"{group} · {name} · {cost} · {first}", flush=True)
+        if sequences["album sequence"] != sequences["indexed sequence"]:
+            raise ValueError("filtering before the join changed the album sequence")
         if winners["album maxima"] != winners["ranked maxima"]:
             raise ValueError("MAX and ROW_NUMBER chose different tracks on Chinook")
         filters = json.loads((ROOT / "site/filter.json").read_text())

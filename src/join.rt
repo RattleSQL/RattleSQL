@@ -327,7 +327,9 @@ impl Join {
         let lhs = inputs.and_then(|p| p.left.as_ref());
         let rhs = inputs.and_then(|p| p.right.as_ref());
         let (mut left, mut stats) = self.links[0].input(db, plan, true, lhs, None, first, 0)?;
-        let mut visited = stats.pages_visited;
+        // Each derived input may probe an index and then its table.
+        // Both roots contribute to the next input's progress offset.
+        let mut visited = stats.pages_visited + stats.second.map_or(0, |(_, pages, _)| pages);
         let mut room = BYTES;
         let mut pairs = 0;
         let b = &plan.bounds;
@@ -361,12 +363,13 @@ impl Join {
                 }
             }
             let (right, next) = step.input(db, plan, false, rhs, points, callback, visited)?;
-            visited += next.pages_visited;
+            visited += next.pages_visited + next.second.map_or(0, |(_, pages, _)| pages);
             if stats.root == 0 { stats = next; }
             else if next.root != 0 {
                 let item = (next.root, next.pages_visited, next.records_decoded);
                 if stats.second.is_none() { stats.second = Some(item); }
                 else { stats.extra.push(item); }
+                if let Some(table) = next.second { stats.extra.push(table); }
             }
             // Each intermediate result has the same row and field limits
             // as a sort. Charge failed candidates and payload across all

@@ -21,8 +21,8 @@ applying `upper` to a label built by `concat` in a common table expression.
 
 [Compare](https://rattlesql.dev/coverage.html#engines) RattleSQL on main, SQLite 3.53.1 and
 [pyturso 0.8.4](https://pypi.org/project/pyturso/0.8.4/). All three returned the same values,
-types, duplicates and order on **84 parameterized queries**. One query accounts for
-3,503 of the 3,899 rows. It counts recordings of each title with and without case folding.
+types, duplicates and order on **85 parameterized queries**. One query accounts for
+3,503 of the 3,903 rows. It counts recordings of each title with and without case folding.
 
 | Requests | Queries | Rows |
 |---|---:|---:|
@@ -35,11 +35,11 @@ types, duplicates and order on **84 parameterized queries**. One query accounts 
 | [Track lengths](#track-lengths-in-seconds) | 4 | 9 |
 | [Functions on window results](cli.md#functions-on-window-results) | 4 | 14 |
 | [Window literals and positions](#window-navigation) | 4 | 14 |
-| [Windows over joins](cli.md#windows-over-joins) | 6 | 21 |
+| [Windows over joins](cli.md#windows-over-joins) | 7 | 25 |
 | [Title spellings](#title-spellings) | 1 | 3,503 |
 
 The first four groups preserve the original 52 queries and 269 rows.
-All 84 also matched with SQLite 3.45.1 and 3.46.1 as the reference.
+All 85 also matched with SQLite 3.45.1 and 3.46.1 as the reference.
 
 The [runner](../tools/turso_compare.py) uses the checked CLI and both file and in-memory
 APIs in Python and an installed Node package. The drivers also check column names.
@@ -608,7 +608,7 @@ Run `make verify` to repeat the comparison with the checked build.
 
 ## Join checks
 
-`make joins` runs [17,120 comparisons](../tools/joins.py) outside the pinned sample.
+`make joins` runs [18,272 comparisons](../tools/joins.py) outside the pinned sample.
 The checked CLI compares types and values in order. A refusal fails the run.
 All cases matched SQLite 3.45.1, 3.46.1 and 3.53.1 on eight schema pairs.
 Repeat with `make verify`.
@@ -619,6 +619,7 @@ Repeat with `make verify`.
 | 800 | Eight rowid offsets on two INTEGER PRIMARY KEY columns, in all four join types |
 | 8,192 | Three tables, all 16 combinations of joins, four conditions, four filters and four projections |
 | 1,728 | Windows over four join types, three ON conditions, three filters and six projections |
+| 1,152 | Indexed subqueries on both sides, including misses, repeated keys and LIMIT before the join |
 
 The first 7,200 cases use five filters and five projections. Keys include NULLs,
 duplicates, embedded NULs, BLOBs and integers beyond the exact range of a double.
@@ -629,7 +630,8 @@ returns 418 rows, one per album plus those 71 artists. Restricting ON to the
 first 100 album IDs keeps 100 matches, 220 artists and 247 albums without a
 match. Each query visits seven table pages and decodes 622 rows after schema lookup.
 
-Six [window queries](cli.md#windows-over-joins) join Chinook tables in all three clients.
+Seven [window queries](cli.md#windows-over-joins) join Chinook tables in all three clients.
+Two compare [the same four tracks](indexes.md#filtering-before-a-join) with and without an index lookup.
 The Grunge playlist takes 31 page visits. The last running total is 4,122,018 ms
 for all 15 tracks. A three-table join finds the first
 and last songs by ID for playlists 16–18 in 41 visits. Two empty playlists take 25 visits.

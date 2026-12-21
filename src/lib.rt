@@ -212,7 +212,7 @@ impl Statement<'_> {
     }
 }
 
-// Run a plan over a snapshot, including a single-tree SELECT used
+// Run a plan over a snapshot, including a single-table SELECT used
 // as one side of a join. Progress counts pages across both inputs.
 struct Execution<'a> {
     db: &'a pager::Snapshot,

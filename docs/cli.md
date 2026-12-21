@@ -1427,7 +1427,8 @@ ORDER BY q.tracks DESC, a.AlbumId;
 ```
 
 Use an alias for each inline query or name up to two independent CTEs.
-Each result can read at most one B-tree. Each CTE can appear once. The join sees
+Each CTE can appear once. On main, each input can read one table and use its
+[index](indexes.md#filtering-before-a-join) to fetch matching rows. The join sees
 only the projected columns, after each side applies its own LIMIT and OFFSET.
 A projected primary key can repeat and has no implicit rowid.
 See the [three results](dialect.md#joining-the-largest-albums).

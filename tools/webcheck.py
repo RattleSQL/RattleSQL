@@ -257,7 +257,7 @@ def coverage(page, url):
         range.selectNodeContents(th);
         return range.getClientRects().length === 1;
     }""")
-    for text in ("84 parameterized queries", "396 rows", "3,503 titles"):
+    for text in ("85 parameterized queries", "400 rows", "3,503 titles"):
         assert text in page.inner_text("#engines")
     assert "Turso 0.8.4" in page.inner_text("#engines")
     assert "RIGHT JOIN products q" in page.inner_text("#engines pre")
@@ -294,6 +294,8 @@ def coverage(page, url):
             fits(page)
     visit(page, url + "coverage.html#neighbors", "#neighbors[open] #track-sql mark")
     assert page.locator("#track-sql").text_content() == album["sql"].replace("?", str(album["params"][0]))
+    assert page.locator('#neighbors a[href$="/docs/indexes.md#filtering-before-a-join"]').is_visible()
+    assert "from 60 to 6" in page.inner_text("#neighbors")
     for i, (track, *titles) in enumerate(album["rows"]):
         if i:
             press(page, "#next-track")

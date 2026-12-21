@@ -206,8 +206,8 @@
       The three applications run through the CLI, Python and Node.js.</p>
     <details id="engines">
       <summary>SQLite, RattleSQL and Turso</summary>
-      <p>All three agree on <strong>84 parameterized queries</strong>, including row order and types.
-        The 36 application queries and 47 more on Chinook returned 396 rows.
+      <p>All three agree on <strong>85 parameterized queries</strong>, including row order and types.
+        The 36 application queries and 48 more on Chinook returned 400 rows.
         One <a href="#spelling">spelling check</a> compared all 3,503 titles.</p>
       <p>We also compared 358 queries from Turso’s test suite with SQLite 3.53.1.</p>
       <table aria-label="First sample compared with SQLite">
@@ -338,6 +338,8 @@ WHERE time('not a time');</pre>
       </div>
       <p id="track-note"></p>
       <p>Each query visits two index pages and two table pages for the ten tracks.</p>
+      <p>Add the album title and ask for the first four tracks. Filtering before the join
+        cuts page visits from 60 to 6. <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/indexes.md#filtering-before-a-join">Compare</a> the queries.</p>
     </details>
     <details id="filter">
       <summary>Two long songs or three?</summary>
