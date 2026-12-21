@@ -37,7 +37,7 @@ function showRows(item, name, {columns, rows}) {
 
 function openRequest() {
   const item = document.getElementById(location.hash.slice(1));
-  if (item?.matches('#extra, #navigation, #frames, #credits, #neighbors, #albums, #filter, #picks, #elements, #records, #playlist-cuts, #totals, #ties, #limit, #tracks-never-sold, #self-titled, #catalogue details, #issues details, #airports details')) {
+  if (item?.matches('#extra, #navigation, #frames, #credits, #neighbors, #albums, #filter, #picks, #elements, #records, #playlist-cuts, #discs, #totals, #ties, #limit, #tracks-never-sold, #self-titled, #catalogue details, #issues details, #airports details')) {
     item.open = true;
     item.scrollIntoView();
   }
@@ -339,6 +339,33 @@ function showRecords(runs) {
   display();
 }
 
+function showDiscs({sql, request, runs}) {
+  const list = document.getElementById('disc-rows');
+  const code = document.getElementById('disc-sql');
+  function display() {
+    const i = document.querySelector('#discs input:checked').value;
+    const {root, rows, work} = runs[i];
+    list.replaceChildren();
+    showRows(list, 'Track lookup', {columns: ['Path', 'ID', 'Title'], rows});
+    const query = sql.replace('?', () => "'" + request + "'");
+    const cut = query.indexOf('?');
+    code.textContent = query.slice(0, cut);
+    append(code, 'mark', "'" + root + "'");
+    code.append(query.slice(cut + 1));
+    document.getElementById('disc-work').textContent = work.pages + ' page visits · ' +
+      work.decoded + (work.decoded === 1 ? ' record' : ' records') + ' decoded';
+    document.getElementById('disc-note').textContent = [
+      'Track 54 appears twice. One lookup supplies both titles.',
+      'Both songs are on the same leaf page. The other visit is to the root of Track.',
+      'The two IDs lead to different pages. Only track 54 has a title.',
+      'The request includes 9999. The left join keeps its place and returns NULL for the title.',
+      'There is no third disc in the request. The reader can skip Track entirely.'
+    ][i];
+  }
+  document.querySelector('#discs fieldset').addEventListener('change', display);
+  display();
+}
+
 function showPlaylist(elements) {
   const tracks = JSON.parse(elements.records.details.rows[0][0]);
   const body = document.getElementById('playlist-rows');
@@ -533,6 +560,7 @@ async function report() {
   showElements(elements);
   showRecords(elements.records);
   showPlaylist(elements);
+  showDiscs(elements.discs);
   showTitleTotals(totals);
   showAlbums(albums);
   showTies(ties);

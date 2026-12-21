@@ -187,5 +187,105 @@
         "Let's Get It Up"
       ]
     }
-  ]
+  ],
+  "discs": {
+    "sql": "SELECT w.fullkey AS path,\n       w.atom AS id, t.Name AS title\nFROM (\n  SELECT fullkey, atom\n  FROM json_tree(?, ?)\n) w\nLEFT JOIN Track t ON t.TrackId = w.atom\nWHERE w.atom IS NOT NULL\nORDER BY w.fullkey",
+    "request": "{\"disc\":[[54,2],[54,9999]]}",
+    "runs": [
+      {
+        "root": "$",
+        "rows": [
+          [
+            "$.disc[0][0]",
+            54,
+            "Bleed The Freak"
+          ],
+          [
+            "$.disc[0][1]",
+            2,
+            "Balls to the Wall"
+          ],
+          [
+            "$.disc[1][0]",
+            54,
+            "Bleed The Freak"
+          ],
+          [
+            "$.disc[1][1]",
+            9999,
+            null
+          ]
+        ],
+        "work": {
+          "rows": 4,
+          "pages": 3,
+          "decoded": 2
+        }
+      },
+      {
+        "root": "$.disc[0]",
+        "rows": [
+          [
+            "$.disc[0][0]",
+            54,
+            "Bleed The Freak"
+          ],
+          [
+            "$.disc[0][1]",
+            2,
+            "Balls to the Wall"
+          ]
+        ],
+        "work": {
+          "rows": 2,
+          "pages": 2,
+          "decoded": 2
+        }
+      },
+      {
+        "root": "$.disc[1]",
+        "rows": [
+          [
+            "$.disc[1][0]",
+            54,
+            "Bleed The Freak"
+          ],
+          [
+            "$.disc[1][1]",
+            9999,
+            null
+          ]
+        ],
+        "work": {
+          "rows": 2,
+          "pages": 3,
+          "decoded": 1
+        }
+      },
+      {
+        "root": "$.disc[1][1]",
+        "rows": [
+          [
+            "$.disc[1][1]",
+            9999,
+            null
+          ]
+        ],
+        "work": {
+          "rows": 1,
+          "pages": 2,
+          "decoded": 0
+        }
+      },
+      {
+        "root": "$.disc[2]",
+        "rows": [],
+        "work": {
+          "rows": 0,
+          "pages": 0,
+          "decoded": 0
+        }
+      }
+    ]
+  }
 }

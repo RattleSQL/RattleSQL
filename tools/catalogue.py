@@ -488,6 +488,36 @@ def playlists(run, titles):
     return replay
 
 
+DISC_QUERY = """SELECT w.fullkey AS path,
+       w.atom AS id, t.Name AS title
+FROM (
+  SELECT fullkey, atom
+  FROM json_tree(?, ?)
+) w
+LEFT JOIN Track t ON t.TrackId = w.atom
+WHERE w.atom IS NOT NULL
+ORDER BY w.fullkey"""
+
+
+def discs(run):
+    # Both discs contain 54. Disc 2 also asks for a missing ID.
+    requests = '{"disc":[[54,2],[54,9999]]}'
+    results = []
+    for root, expected in [("$", (4, 3, 2)), ("$.disc[0]", (2, 2, 2)), ("$.disc[1]", (2, 3, 1)),
+                           ("$.disc[1][1]", (1, 2, 0)), ("$.disc[2]", (0, 0, 0))]:
+        params = [requests, root]
+        answer, cost = run(DISC_QUERY, params)
+        if not answer or (cost["rows"], cost["pages"], cost["decoded"]) != expected:
+            raise ValueError(f"unexpected track lookup for {root}: {cost}")
+        print(f"disc · {root} · {cost}", flush=True)
+        results.append({"root": root, "rows": answer["rows"], "work": cost})
+    all_rows, first, second, missing, empty = [result["rows"] for result in results]
+    if (all_rows != first + second or first[0][1:] != second[0][1:]
+            or missing != [["$.disc[1][1]", 9999, None]] or missing != second[1:] or empty):
+        raise ValueError("lost a path, a repeated song or a missing track")
+    return {"sql": DISC_QUERY, "request": requests, "runs": results}
+
+
 def check_records(run):
     replay = {}
     for name, sql, expected in RECORD_QUERIES:
@@ -509,6 +539,8 @@ def check_records(run):
         raise ValueError("first and last titles disagree with the complete album")
     print(f"track records · {len(full[0][0].encode())} bytes, two titles · {len(ends.encode())} bytes", flush=True)
     published = json.loads((ROOT / "site/elements.json").read_text())
+    if discs(run) != published["discs"]:
+        raise ValueError("review the nested track requests in site/elements.json")
     if replay != published["records"]:
         raise ValueError("review track records in site/elements.json")
     if playlists(run, [t["title"] for t in tracks]) != published["playlist"]:

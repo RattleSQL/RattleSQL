@@ -39,6 +39,8 @@
   Replay both playlist cuts on a copy of the ordered titles. Check every retained position against the
   SQL result. The playlist demo requires unique titles and a fixed first album. Check that fragment IDs
   stay unique after loading the catalogue. Request names also create IDs.
+  For discs, compare both halves with the full request including absolute paths. A missing track
+  keeps its path and a NULL title. A missing root skips Track entirely. Check all five roots in webcheck.py.
   For `window_scale.py`, rotate frame widths and verify counts, sums, extrema, types and page visits
   outside the timer. Report timing variation. Keep timing out of pass or fail decisions.
   In filtered runs, keep v equal to i except where NULL. SQLite aggregates v to check guarded rowids.

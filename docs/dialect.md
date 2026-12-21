@@ -749,6 +749,32 @@ The CLI, Python and Node also check 1,024 repetitions of the four-ID list.
 All 4,096 positions match SQLite on three data page visits. See the same
 [lookup on a million rows](measurements.md#a-million-rows).
 
+### Two discs
+
+[Try](https://rattlesql.dev/coverage.html#discs) the same four requests split across
+two discs. Bind `{"disc":[[54,2],[54,9999]]}` and a starting path.
+
+```sql
+SELECT w.fullkey AS path, w.atom AS id, t.Name AS title
+FROM (SELECT fullkey, atom FROM json_tree(?, ?)) w
+LEFT JOIN Track t ON t.TrackId = w.atom
+WHERE w.atom IS NOT NULL
+ORDER BY w.fullkey;
+```
+
+| Start | Rows | Track page visits | Records decoded |
+| --- | ---: | ---: | ---: |
+| `$` | 4 | 3 | 2 |
+| `$.disc[0]` | 2 | 2 | 2 |
+| `$.disc[1]` | 2 | 3 | 1 |
+| `$.disc[1][1]` | 1 | 2 | 0 |
+| `$.disc[2]` | 0 | 0 | 0 |
+
+Track 9999 is absent. The left join returns its path with a NULL title.
+There is no third disc, so its path yields no requests. The [checks](../tools/catalogue.py)
+compare the CLI, Python and Node with SQLite and verify the work shown in the replay.
+Sorting by path is lexical. In longer lists `[10]` sorts before `[2]`.
+
 ### Sorting missing credits
 
 Sorting Chinook tracks by `Composer NULLS LAST, TrackId` returns tracks

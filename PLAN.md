@@ -15,9 +15,10 @@ disposable files until locking, atomicity, durability and recovery have independ
 The pathless [writer](writer/README.md) and [SQL recovery demo](docs/transactions.md#one-query-two-answers)
 share a parser. Only disposable tests can persist a transaction.
 
-**Next action.** Exercise json_tree with nested Chinook track requests in tools/catalogue.py. Check
-each disc separately, a missing path and a missing track. Compare SQLite, the CLI and both SDKs with
-`make catalogue`. Use the measured page counts and rows for a replay in site/coverage.html.
+**Next action.** Measure id and parent in json_tree and json_each across SQLite 3.45, 3.46 and 3.53.
+In src/json.rt account for encoded payload widths, original escapes and keys outside a selected subtree.
+Compare strict text inputs near 12, 256 and 65,536 bytes. Test before exposing IDs through src/derived.rt.
+Check both drivers, test_json and the named changes from `make dialect-extra-record`.
 
 Run `make test matrix dialect` for reads. [The 358 reads](docs/dialect.md) compare one closed
 snapshot with SQLite. For new matches run `make dialect-record` and review the named changes.
@@ -215,6 +216,7 @@ languages and the acceptance details are working proposals.
     [json_each](docs/cli.md#rows-from-json) exposes seven columns and feeds joins through a projection.
     Check five [Chinook requests](docs/dialect.md#a-batch-of-track-ids) and test_each_requests.
     json_tree visits a subtree in preorder. Test 1,000 levels and 65,536 rows in both SDKs.
+    [Two discs](https://rattlesql.dev/coverage.html#discs) checks five starting paths in `make catalogue`.
     Keep internal IDs unsupported until measured. Reject JSON aggregation over either source.
     SQLite can keep container subtypes through a flattened subquery.
     [Nested extraction](docs/dialect.md#json-track-lists) returns typed scalars and compact arrays and objects.

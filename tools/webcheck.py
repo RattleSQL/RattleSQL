@@ -354,6 +354,21 @@ def coverage(page, url):
         assert page.inner_text("#playlist-note") == f"Cut “{removed[0]}” first. “{removed[1]}” {move}."
         assert page.inner_text("#playlist-work") == "8 songs left · 4 page visits · file unchanged"
         press(page, "#playlist-cuts input:checked", "ArrowRight")
+    visit(page, url + "coverage.html#discs", "#discs[open] #disc-sql mark")
+    discs = elements["discs"]
+    for run in discs["runs"]:
+        root = "'" + run["root"] + "'"
+        query = discs["sql"].replace("?", "'" + discs["request"] + "'", 1).replace("?", root)
+        assert page.locator("#disc-sql").text_content() == query
+        assert page.inner_text("#disc-sql mark") == root
+        cells = page.locator("#disc-rows tbody tr")
+        expected = [[str(v) if v is not None else "NULL" for v in row] for row in run["rows"]]
+        assert [row.locator("td").all_text_contents() for row in cells.all()] == (expected or [["No rows"]])
+        pages, count = run["work"]["pages"], run["work"]["decoded"]
+        unit = "record" if count == 1 else "records"
+        assert page.inner_text("#disc-work") == f"{pages} page visits · {count} {unit} decoded"
+        assert page.inner_text("#disc-note")
+        press(page, "#discs input:checked", "ArrowRight")
     visit(page, url + "coverage.html#elements", "#elements[open] #element-sql mark")
     for name, arrow, first in (("nested arrays", "->", 2), ("quoted arrays", "->>", "[")):
         run = elements[name]

@@ -39,6 +39,9 @@
     #playlist-cuts td:not(:nth-child(2)) { width: 4rem; font: .83rem var(--mono); }
     #playlist-cuts tr.cut { color: var(--orange); background: #ff8c5020; }
     #playlist-cuts tr.cut td:last-child { font-weight: bold; }
+    #discs td:first-child { font: .8rem var(--mono); white-space: nowrap; }
+    #discs td:nth-child(2) { font-variant-numeric: tabular-nums; }
+    #disc-work { color: var(--cream); }
     #playlist-work { color: var(--cream); font-size: .9rem; }
     #credit-work { font-size: 1.45rem; }
     #credit-trees { list-style: none; padding: 0; margin: .7rem 0 0; }
@@ -62,19 +65,19 @@
     #neighbors dt { font: .85rem var(--mono); color: var(--orange); }
     #neighbors dd { margin: .3rem 0 .6rem; min-height: 3em; }
     #track-title { color: var(--cream); font: 600 1.25rem/1.4 Space, sans-serif; }
-    :is(#neighbors, #ties, #albums, #filter, #picks, #elements, #records, #playlist-cuts, #totals) summary { color: var(--cream); font-size: 1.2rem; }
-    :is(#neighbors, #ties, #albums, #filter, #picks, #elements, #records, #playlist-cuts, #totals) fieldset { display: inline-flex; padding: .22rem; border-radius: .7rem; min-width: 0; flex-wrap: wrap; }
-    :is(#neighbors, #ties, #albums, #filter, #picks, #elements, #records, #playlist-cuts, #totals) label { padding: .55rem clamp(.45rem, 2vw, .9rem); }
-    :is(#neighbors, #ties, #albums, #filter, #picks, #elements, #records, #playlist-cuts, #totals) input:focus-visible + label { outline: 2px solid var(--orange); outline-offset: 2px; }
-    :is(#ties, #albums, #filter, #picks, #elements, #records, #playlist-cuts, #totals) .plans { grid-template-columns: 4fr 5fr; }
+    :is(#neighbors, #ties, #albums, #filter, #picks, #elements, #records, #playlist-cuts, #discs, #totals) summary { color: var(--cream); font-size: 1.2rem; }
+    :is(#neighbors, #ties, #albums, #filter, #picks, #elements, #records, #playlist-cuts, #discs, #totals) fieldset { display: inline-flex; padding: .22rem; border-radius: .7rem; min-width: 0; flex-wrap: wrap; }
+    :is(#neighbors, #ties, #albums, #filter, #picks, #elements, #records, #playlist-cuts, #discs, #totals) label { padding: .55rem clamp(.45rem, 2vw, .9rem); }
+    :is(#neighbors, #ties, #albums, #filter, #picks, #elements, #records, #playlist-cuts, #discs, #totals) input:focus-visible + label { outline: 2px solid var(--orange); outline-offset: 2px; }
+    :is(#ties, #albums, #filter, #picks, #elements, #records, #playlist-cuts, #discs, #totals) .plans { grid-template-columns: 4fr 5fr; }
     :is(#albums, #filter, #picks) .plans { align-items: start; margin: 1rem 0; }
     :is(#albums, #filter, #picks) table { margin: 0; font-variant-numeric: tabular-nums; }
     :is(#albums, #filter, #picks) :is(th, td) { text-align: right; padding: .45rem .28rem; }
     :is(#albums, #filter, #picks) th[scope=row] { color: inherit; font: inherit; }
     :is(#albums, #filter, #picks) .next { background: #363653; color: var(--cream); }
-    :is(#elements, #records, #playlist-cuts, #totals) .plans { align-items: start; margin: 1rem 0; }
-    :is(#elements, #records, #playlist-cuts, #totals) mark { color: var(--orange); font-weight: bold; }
-    :is(#elements, #records, #playlist-cuts, #totals) .plans p { margin: .6rem 0 .2rem; }
+    :is(#elements, #records, #playlist-cuts, #discs, #totals) .plans { align-items: start; margin: 1rem 0; }
+    :is(#elements, #records, #playlist-cuts, #discs, #totals) mark { color: var(--orange); font-weight: bold; }
+    :is(#elements, #records, #playlist-cuts, #discs, #totals) .plans p { margin: .6rem 0 .2rem; }
     #totals table { margin: 0; font-variant-numeric: tabular-nums; }
     #totals :is(td, th) { padding: .4rem .28rem; }
     #title-list :is(td, th):not(:first-child) { text-align: right; white-space: nowrap; }
@@ -105,7 +108,12 @@
     @media (max-width: 540px) {
       #ties fieldset { display: grid; grid-template-columns: repeat(2, 1fr); text-align: center; }
     }
-    @media (max-width: 840px) { :is(#ties, #albums, #filter, #picks, #elements, #records, #playlist-cuts, #totals) .plans { grid-template-columns: 100%; gap: .3rem; } }
+    @media (max-width: 460px) {
+      #discs fieldset { display: grid; grid-template-columns: repeat(6, 1fr); text-align: center; }
+      #discs label { grid-column: span 2; }
+      #discs label:nth-last-of-type(-n+2) { grid-column: span 3; }
+    }
+    @media (max-width: 840px) { :is(#ties, #albums, #filter, #picks, #elements, #records, #playlist-cuts, #discs, #totals) .plans { grid-template-columns: 100%; gap: .3rem; } }
     #limit summary { color: var(--cream); font-size: 1.2rem; }
     #limit .plans { align-items: start; margin: 1.2rem 0 .5rem; }
     #limit .controls { display: flex; flex-wrap: wrap; gap: .65rem 1.2rem; align-items: center; }
@@ -321,6 +329,28 @@
         </div>
       </div>
     </details>
+    <details id="discs">
+      <summary>What if a track is missing?</summary>
+      <p>Two discs share track 54. Track 9999 is missing from Chinook.
+        Change where <code>json_tree</code> starts reading the request.</p>
+      <fieldset>
+        <legend>Start at</legend>
+        <input type="radio" name="disc" id="disc-all" value="0" checked><label for="disc-all">Both</label>
+        <input type="radio" name="disc" id="disc-one" value="1"><label for="disc-one">Disc 1</label>
+        <input type="radio" name="disc" id="disc-two" value="2"><label for="disc-two">Disc 2</label>
+        <input type="radio" name="disc" id="disc-miss" value="3"><label for="disc-miss">Track 9999</label>
+        <input type="radio" name="disc" id="disc-three" value="4"><label for="disc-three">Disc 3</label>
+      </fieldset>
+      <div class="plans">
+        <div>
+          <div id="disc-rows"></div>
+          <strong id="disc-work"></strong>
+          <p id="disc-note" aria-live="polite"></p>
+          <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/dialect.md#two-discs">Measurements</a>
+        </div>
+        <pre id="disc-sql"></pre>
+      </div>
+    </details>
     <details id="elements">
       <summary>Why did track 2 turn into a bracket?</summary>
       <p>Build a list of track IDs for each of the first three albums. Switch the arrow that puts those lists into one JSON array.</p>
@@ -471,7 +501,7 @@
         <details id="extra">
           <summary>Second sample <span id="extra-count"></span></summary>
           <p>470 of these 568 queries test JSON. The rest cover expressions and window functions.
-            <a href="#playlist-cuts">Try</a> removing two songs or compare the <a href="#elements">JSON arrows</a>.
+            <a href="#discs">Try</a> a nested track lookup or <a href="#playlist-cuts">remove</a> two songs.
             <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/dialect.md#second-sample">Method</a></p>
           <div id="more-suites"></div>
         </details>
