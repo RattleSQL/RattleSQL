@@ -15,10 +15,10 @@ disposable files until locking, atomicity, durability and recovery have independ
 The pathless [writer](writer/README.md) and [SQL recovery demo](docs/transactions.md#one-query-two-answers)
 share a parser. Only disposable tests can persist a transaction.
 
-**Next action.** Concatenate an aggregate and a grouping key with ||. See Turso groupby.sqltest
-lines 360 and 367. Support a projected label, hidden ORDER BY and HAVING LIKE. Check NULL, hidden inputs,
-the text budget and SQLite REAL spelling across versions. Compare typed rows in tests/test_group.py,
-review `make dialect-record` and exercise a grouped Chinook label in both SDKs.
+**Next action.** Support RIGHT and FULL OUTER JOIN with ON. Keep unmatched inputs by position and
+disable unsafe WHERE pushdown. Check duplicate keys, empty inputs, residual ON, left-to-right chains,
+early termination and shared budgets in tests/test_join.py and `make joins`. Compare Chinook results
+through Python and Node. The last pinned WHERE read also needs deterministic time() expressions.
 
 Run `make test matrix dialect` for reads. [The 358 reads](docs/dialect.md) compare one closed
 snapshot with SQLite. For new matches run `make dialect-record` and review the named changes.
@@ -45,7 +45,7 @@ The C API accepts paths and complete byte images. Column names arrive before sca
   shared library, then the current packages in fresh processes. Set `RATTLESQL_PREVIOUS` to reuse old builds.
   New drivers reject the old engine on import. Node must resolve native symbols before the first query.
 - `make bindings-corpus bindings-node-corpus` compares [91 queries](docs/corpus.md) with SQLite.
-  [739 binding cases](bindings/fixture.py) also compare integer, text, BLOB and NULL parameters on both sources.
+  [754 binding cases](bindings/fixture.py) also compare integer, text, BLOB and NULL parameters on both sources.
   [BINARY equality](docs/indexes.md#text-and-blob-parameters) can use a covering index.
   `make bindings-indexes` compares the Linux read traces with scans. No non-binary text comparisons.
   [Parameter slices](bindings/README.md#what-was-checked) have checked bounds and contents.
@@ -134,7 +134,7 @@ languages and the acceptance details are working proposals.
 
 - [x] M10. All 16 catalogue requests match SQLite. [Python and TypeScript measurements](docs/music.md)
 
-- [x] M11. [SQL comparison](docs/dialect.md) matches 355/358 pinned statements and all 36 application queries.
+- [x] M11. [SQL comparison](docs/dialect.md) matches 357/358 pinned statements and all 36 application queries.
 
 - [x] M12. [Fresh SQL scripts](writer/README.md) and [disposable recovery](docs/transactions.md#one-query-two-answers).
 
@@ -164,6 +164,8 @@ languages and the acceptance details are working proposals.
   - [Arithmetic on totals](docs/dialect.md#arithmetic-on-totals) passes 1,800 checks plus 120 signed expressions.
     A further 288 compare leading constants, bitwise operations and shifts on grouped and empty inputs.
   - ORDER BY can calculate aggregate keys without adding columns. Test negative multipliers with NULL.
+  - [Group labels](docs/dialect.md#group-labels) join an aggregate with a key in SELECT, HAVING or ORDER BY.
+    Compare 8,200 REAL inputs across SQLite versions and seven Chinook queries in both SDKs.
   - [Integer labels](docs/dialect.md#integer-labels) use one printf or format conversion on a constant,
     column or aggregate. Run test_integer_format_flags and check all four labels in `make catalogue`.
   - [Bare columns](docs/cli.md#which-row-supplied-the-maximum) share a group row. Test the three queries

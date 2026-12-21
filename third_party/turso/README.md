@@ -37,6 +37,10 @@ The upstream revision is [e716c4d73a63](https://github.com/tursodatabase/turso/t
   [RattleSQL](../../src/sql.rt) reuses its text encoder for the immediate JSON consumer.
   [Tests](../../tests/test_group.py) cover both [empty aggregates](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/agg-functions/default.sqltest#L271-L282)
   and nonempty ordered lists. Raw JSONB output is unsupported.
+* [Concatenation](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/vdbe/value.rs#L1338-L1402)
+  and [grouped expressions](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/groupby/default.sqltest#L358-L368)
+  inform NULL propagation and hidden labels in HAVING and ORDER BY. Compare SQLite text spelling
+  independently in `tests/test_group.py`.
 * [Integer formatting](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/functions/printf.rs#L31-L174)
   uses Turso's flag order and integer conversion rules. Its formatter depends on VM registers
   and numeric types. [RattleSQL](../../src/function.rt) compiles a single conversion, reuses CAST

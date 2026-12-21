@@ -60,6 +60,25 @@ def parameter_cases(path):
         cases = [("SELECT id FROM names WHERE label LIKE ? ORDER BY id", [pattern])
                  for pattern in ("_", "A\0b", "é", "雪_", "%ow%", "", None)]
         cases.extend([
+            ("SELECT k || ? || count(*) AS label FROM prices GROUP BY k ORDER BY label", [" × "]),
+            ("SELECT k,min(id) || ? || k AS label FROM prices GROUP BY k ORDER BY label,k", ["\0"]),
+            ("SELECT k,k || ? || max(id) AS label FROM prices GROUP BY k ORDER BY k", [None]),
+            ("SELECT k || ' / ' || count(*) FILTER (WHERE id>?) AS label FROM prices GROUP BY k "
+             "HAVING label LIKE ? AND count(*)>=? ORDER BY k", [2, "1%", 1]),
+            ("SELECT k FROM prices GROUP BY k HAVING (k || ? || sum(id)) GLOB ? ORDER BY k", ["_", "1_*"]),
+            ("SELECT k FROM prices GROUP BY k ORDER BY (sum(id) || ? || k) DESC,k LIMIT ?", [" · ", 3]),
+            ("SELECT k FROM prices GROUP BY k HAVING (k || sum(id)) LIKE ? ORDER BY k", [None]),
+            ("SELECT k || ? || avg(id) AS title FROM prices WHERE k>=? GROUP BY k ORDER BY 1", ["=", 2]),
+            ("SELECT label || ' / ' || count(*) AS title FROM names WHERE id>? GROUP BY label "
+             "HAVING title NOT GLOB ? ORDER BY title", [0, "a*"]),
+            ("SELECT k || ? || group_concat(id,',') FROM prices WHERE id>=? GROUP BY k ORDER BY k", [": ", 1]),
+            ("SELECT id || ? || max(s) FROM sample WHERE id=? GROUP BY id", ["🌕", 3]),
+            ("SELECT min(id) || ? || id FROM sample WHERE id=? GROUP BY id", ["", 2]),
+            ("SELECT k || ? || count(*) FROM (SELECT k FROM prices WHERE id>=?) GROUP BY k ORDER BY 1", ["/", 4]),
+            ("WITH q AS (SELECT k FROM prices WHERE id>=?) SELECT k || ? || count(*) FROM q GROUP BY k ORDER BY k",
+             [4, "/"]),
+            ("SELECT k,k || ? || min(id) FROM prices WHERE k>? GROUP BY k HAVING count(*)>=? "
+             "ORDER BY k || ? || count(*)", ["->", 0, 1, "/"]),
             ("SELECT printf(?,?) AS title,format('%d',?),format('%+03i',?)", ["Track %04d", 7, None, -1]),
             ("SELECT printf('%d',?),format('%x',?),printf('%04X',?)", [b" +34\xff", -1, 42]),
             ("SELECT printf(?,?),format(?,?)", ["%+ 04i", 7, "% +04d", 7]),
@@ -1120,6 +1139,8 @@ def parameter_cases(path):
 # The storage class is only known while scanning. These statements
 # expose column names first and fail before delivering a single result row.
 DATA_ERRORS = [
+    ("SELECT k || ? || min(r) AS amount FROM prices WHERE k=1 GROUP BY k", [" "], "amount"),
+    ("SELECT id || ? || min(v) AS raw FROM readings WHERE id=8 GROUP BY id", [" "], "raw"),
     ("SELECT json_array_length(json_group_array(raw)) AS bad FROM sample WHERE id=?", [2], "bad"),
     ("SELECT json_extract(json_group_array(json(label)),?) AS bad FROM names WHERE id=?", ["$[0]", 3], "bad"),
     ("SELECT sum(v) OVER (ORDER BY id ROWS ? PRECEDING) AS bad FROM readings WHERE k=3", [1], "bad"),
@@ -1164,6 +1185,12 @@ DATA_ERRORS = [
 
 
 REJECTED = [
+    ("SELECT k || ? || count(*) FROM prices GROUP BY k", [1]),
+    ("SELECT k || ? || count(*) FROM prices GROUP BY k", [b"/"]),
+    ("SELECT k || ? || count(*) FROM prices GROUP BY id LIMIT 0", [" "]),
+    ("SELECT k FROM prices GROUP BY k HAVING (k || count(*)) GLOB ?", [3]),
+    ("SELECT k FROM prices GROUP BY k HAVING (k || sum(id)) LIKE ?", []),
+    ("SELECT k FROM prices GROUP BY k ORDER BY (count(*) || ? || id)", [" "]),
     ("SELECT jsonb_group_array(label) FROM names WHERE id=?", [0]),
     ("SELECT jsonb_group_object('k',label) FROM names WHERE id=?", [0]),
     ("SELECT json_type(jsonb_group_array(id)) FROM names LIMIT ?", [0]),

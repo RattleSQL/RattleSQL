@@ -1080,6 +1080,24 @@ Use plain projected columns. Multiple distinct MIN or MAX calls, computed
 bare expressions and windows over bare columns are unsupported. A hidden
 sort column or a column tested by a grouped CASE must still be a group key.
 
+#### Labels for groups
+
+```sql
+SELECT Country || ' · ' || count(*) AS label
+FROM Customer GROUP BY Country
+HAVING label LIKE 'U%'
+ORDER BY count(*) DESC, Country;
+```
+
+**On main** use `||` to combine one plain grouping column and one aggregate in either order.
+The optional separator can be a text literal, a text parameter or NULL. A NULL operand makes
+the label NULL. Use the expression directly in ORDER BY or with LIKE, GLOB, NOT LIKE or
+NOT GLOB in HAVING. For a filtered aggregate, select the label and refer to its alias.
+
+Labels accept text and integers. For [consistent decimal spelling](dialect.md#group-labels),
+REAL values must be zero or have magnitude from 0.001 up to but excluding 10¹², with at most
+12 significant digits. BLOB values are unsupported. Labels share the aggregate text limit.
+
 #### Filtering aggregate inputs
 
 **On main** each aggregate can have its own FILTER. This keeps every

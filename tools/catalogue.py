@@ -547,6 +547,24 @@ JSON_FIELDS = [
 ]
 
 
+GROUP_LABELS = [
+    ("customers by country", "SELECT Country || ? || count(*) AS label FROM Customer "
+     "GROUP BY Country ORDER BY count(*) DESC,Country LIMIT ?", [" · ", 3], (3, 3, 59)),
+    ("country initials", "SELECT Country || ' / ' || count(*) AS label FROM Customer GROUP BY Country "
+     "HAVING label GLOB ? ORDER BY label", ["B*"], (2, 3, 59)),
+    ("prices", "SELECT UnitPrice || ? || count(*) AS sales FROM InvoiceLine "
+     "GROUP BY UnitPrice ORDER BY UnitPrice", [" × "], (2, 14, 2240)),
+    ("albums", "SELECT a.Title || ' / ' || count(*) AS label FROM Album a JOIN Track t ON a.AlbumId=t.AlbumId "
+     "GROUP BY a.Title ORDER BY count(*) DESC,a.Title LIMIT ?", [3], (3, 62, 3850)),
+    ("customer list", "SELECT Country FROM Customer GROUP BY Country "
+     "HAVING (group_concat(FirstName,',') || Country) LIKE ? ORDER BY Country", ["Lu%"], (3, 3, 59)),
+    ("first names", "SELECT Country FROM Customer GROUP BY Country "
+     "ORDER BY (min(FirstName) || ' / ' || Country),Country LIMIT ?", [3], (3, 3, 59)),
+    ("long tracks", "SELECT AlbumId || ' / ' || count(*) FILTER (WHERE Milliseconds>=?) AS label "
+     "FROM Track WHERE AlbumId=? GROUP BY AlbumId HAVING label LIKE ?", [240000, 1, "1%"], (1, 4, 20)),
+]
+
+
 LABELS = [
     ("track labels", "SELECT printf(?,TrackId) AS label,Name FROM Track WHERE AlbumId=? ORDER BY TrackId LIMIT ?",
      ["Track %04d", 1, 3], (3, 4, 6)),
@@ -1132,7 +1150,7 @@ def run(app, env):
                                ("frame values", FRAME_VALUES), ("moving", MOVING),
                                ("grouped windows", GROUP_WINDOWS), ("rolling", DURATIONS),
                                ("moving extrema", EXTREMA), ("window filters", FILTERS),
-                               ("labels", LABELS), ("winners", WINNERS), ("prefixes", PREFIXES),
+                               ("labels", LABELS), ("group labels", GROUP_LABELS), ("winners", WINNERS), ("prefixes", PREFIXES),
                                ("group cases", GROUP_CASES),
                                ("aggregate filters", AGGREGATE_FILTERS), ("join filters", JOIN_FILTERS)):
             for name, sql, params, expected in queries:

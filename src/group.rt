@@ -51,6 +51,11 @@ impl Kind {
     }
 }
 
+pub struct Label {
+    pub key_first: bool,
+    pub separator: Option<String>, // SQL NULL propagates through ||
+}
+
 // A second aggregate operand lives after the visible outputs, so
 // updating one expression can never overwrite another operand.
 pub enum Transform {
@@ -58,6 +63,7 @@ pub enum Transform {
     Scale(i64),
     Function(crate::function::Calculation),
     Pair(String, usize),
+    Concat(usize, Label), // hidden group key and text between the two operands
     Case(usize, crate::filter::Test, Value),
 }
 
@@ -78,6 +84,7 @@ pub fn calculate(fields: &mut [Value], expressions: &[(usize, Transform)], room:
                 }
                 crate::function::aggregate(calc, &fields[*slot], room)?
             }
+            Transform::Concat(key, label) => concatenate(&fields[*slot], &fields[*key], label, room)?,
             Transform::Pair(op, other) => crate::scalar::arithmetic(op, &fields[*slot].cell(), &fields[*other].cell())?,
         };
         fields[*slot] = value;
@@ -156,6 +163,34 @@ pub(crate) fn append(out: &mut String, text: &str, room: &mut usize) -> Check<()
     *room -= text.len();
     out.push_str(text);
     Ok(())
+}
+
+// SQLite's || propagates NULL. Unlike concat(), a missing operand does
+// not become empty text. Account for the result before copying either side.
+fn concatenate(aggregate: &Value, key: &Value, label: &Label, room: &mut usize) -> Check<Value> {
+    let Some(separator) = &label.separator else { return Ok(Value::Null); };
+    if matches!(aggregate, Value::Null) || matches!(key, Value::Null) { return Ok(Value::Null); }
+    let mut out = String::new();
+    let parts = if label.key_first { [key, aggregate] } else { [aggregate, key] };
+    for (i, value) in parts.into_iter().enumerate() {
+        if i == 1 { append(&mut out, separator, room)?; }
+        if let Value::Real(x) = value {
+            // Stay within fixed-point notation and below the precision
+            // where SQLite's old and new REAL renderings can diverge.
+            if *x == 0.0 { append(&mut out, "0.0", room)?; continue; }
+            if !x.is_finite() || x.abs() < 0.001 || x.abs() >= 1e12 {
+                return Err("REAL outside fixed-point label range");
+            }
+            let text = x.to_string();
+            let digits = text.bytes().filter(|b| b.is_ascii_digit()).skip_while(|b| *b == b'0').count();
+            if digits > 12 { return Err("REAL exceeds label precision"); }
+            append(&mut out, &text, room)?;
+            if !text.contains('.') { append(&mut out, ".0", room)?; }
+        } else if matches!(value, Value::Blob(_)) {
+            return Err("BLOB in aggregate label");
+        } else { append_value(&mut out, value, room)?; }
+    }
+    Ok(Value::Text(out))
 }
 
 fn append_value(text: &mut String, value: &Value, room: &mut usize) -> Check<()> {

@@ -299,6 +299,8 @@
         "distinct_agg_functions": 305,
         "complex_result_expression_containing_aggregate": 317,
         "complex_result_expression_containing_aggregate_and_rowid": 338,
+        "complex_having_expression_containing_aggregate": 359,
+        "complex_order_by_expression_containing_aggregate": 366,
         "more_args_than_aggregates": 387,
         "proper-sort-order": 405
       }

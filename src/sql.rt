@@ -1742,7 +1742,7 @@ pub fn window_item(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) ->
     let expression = start[..start.len()-t.rest.len()].to_string();
     let label = alias(t, false)?;
     Ok(Some(Item { kind, field, label, expression, secondary: None, fields: Vec::new(), order: Vec::new(),
-                   choice: None, filter: None, window: Some(WindowSpec { call, input, source }) }))
+                   choice: None, concat: None, filter: None, window: Some(WindowSpec { call, input, source }) }))
 }
 
 // The predicate reads a group key or an independent numeric aggregate.
@@ -1756,6 +1756,7 @@ struct GroupCase {
 
 pub struct Item {
     choice: Option<GroupCase>,
+    concat: Option<(Reference, crate::group::Label)>,
     filter: Option<FilterSource>,
     window: Option<WindowSpec>,
     pub kind: Kind,
@@ -1782,7 +1783,7 @@ fn aggregate_slot(name: &Reference, table: &Table, scope: &Scope, ordering: bool
 impl Item {
     fn key(field: Reference, expression: String, label: Option<String>) -> Self {
         Self { kind: Kind::Key, field, expression, label, secondary: None, fields: Vec::new(),
-               order: Vec::new(), choice: None, filter: None, window: None }
+               order: Vec::new(), choice: None, concat: None, filter: None, window: None }
     }
 
     pub fn needs_buffer(&self) -> bool { self.window.is_some() || self.filter.is_some() || self.choice.is_some() }
@@ -1953,7 +1954,7 @@ fn bound_operand(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize, json
         reference(t, true)?
     };
     let expression = saved[..saved.len() - t.rest.len()].trim_start().to_string();
-    Ok(Item { kind, field, label: None, expression, secondary, fields, order, choice: None, filter: None, window: None })
+    Ok(Item { kind, field, label: None, expression, secondary, fields, order, choice: None, concat: None, filter: None, window: None })
 }
 
 fn sign(t: &mut Tokens<'_>) -> Option<bool> {
@@ -2020,11 +2021,91 @@ pub(crate) fn integer_format(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut
     Ok(format)
 }
 
+// Parse one aggregate and one grouping column, in either order. Work on
+// a copy until || is present. Inner separator literals can contain || too.
+fn group_label(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) -> Prepared<Option<Item>> {
+    let start = t.rest.trim_start();
+    if !start.contains("||") { return Ok(None); }
+    let mut probe = Tokens { rest: start };
+    let parens = probe.eat("(");
+    let mut used = *next;
+    let Ok(left) = filtered_operand(&mut probe, params, &mut used, false) else { return Ok(None); };
+    let Some(rest) = probe.rest.trim_start().strip_prefix("||") else { return Ok(None); };
+    probe.rest = rest;
+    let tail = probe.rest.trim_start();
+    let separator = if tail.starts_with('\'') || tail.starts_with('?') || probe.eat("null") {
+        let text = if tail.starts_with('\'') { Some(probe.literal()?) }
+            else if tail.starts_with('?') {
+                match operand(&mut probe, params, &mut used)? {
+                    Value::Null => None,
+                    Value::Text(s) => Some(s),
+                    _ => return Err(PrepareError::Bind("expected a text label separator")),
+                }
+            } else { None };
+        probe.rest = probe.rest.trim_start().strip_prefix("||").ok_or("expected || after label separator")?;
+        text
+    } else { Some(String::new()) };
+    let right = filtered_operand(&mut probe, params, &mut used, false)?;
+    let first = matches!(left.kind, Kind::Key);
+    let (key, mut item) = if first { (left, right) } else { (right, left) };
+    if !matches!(key.kind, Kind::Key) || key.field.column.is_none() || matches!(item.kind, Kind::Key) {
+        return Err(PrepareError::Sql("expected an aggregate and a grouping column with ||"));
+    }
+    if parens { probe.expect(")")?; }
+    item.expression = start[..start.len() - probe.rest.len()].to_string();
+    item.concat = Some((key.field, crate::group::Label { key_first: first, separator }));
+    t.rest = probe.rest;
+    *next = used;
+    Ok(Some(item))
+}
+
+// Hidden labels use the same aggregate and group-key slots as projections.
+// Keep the key as a separate input so ordinary GROUP BY validation applies.
+fn hidden_label(t: &mut Tokens<'_>, table: &Table, visible: &Scope, slots: &mut Vec<usize>,
+                kinds: &mut Vec<Kind>, transforms: &mut Vec<(usize, Transform)>,
+                params: &[Cell<'_>], next: &mut usize) -> Prepared<Option<usize>> {
+    let Some(item) = group_label(t, params, next)? else { return Ok(None); };
+    let Item { field, kind, concat, filter, .. } = item.bind(table, visible)?;
+    if filter.is_some() { return Err(PrepareError::Sql("refer to a filtered label by alias")); }
+    let (key, label) = concat.ok_or("missing grouping column")?;
+    validate_owner(&field, visible)?;
+    let source = match field.column {
+        Some(name) => visible.slot(table, &field.owner, &name)?,
+        None => table.cols.len(),
+    };
+    let index = slots.len();
+    slots.push(source);
+    kinds.push(kind);
+    transforms.push((index, Transform::Concat(slots.len(), label)));
+    slots.push(label_key(&key, table, visible)?);
+    kinds.push(Kind::Key);
+    Ok(Some(index))
+}
+
+fn label_key(key: &Reference, table: &Table, visible: &Scope) -> Check<usize> {
+    validate_owner(key, visible)?;
+    visible.slot(table, &key.owner, key.column.as_ref().ok_or("expected a grouping column")?)
+}
+
+fn label_alias(t: &mut Tokens<'_>, table: &Table, visible: &Scope,
+               transforms: &[(usize, Transform)]) -> Option<usize> {
+    let mut probe = Tokens { rest: t.rest };
+    let name = probe.name().ok()?;
+    let i = visible.fallback(table, &name)?.output;
+    if !transforms.iter().any(|(slot, op)| *slot == i && matches!(op, Transform::Concat(..))) { return None; }
+    t.rest = probe.rest;
+    Some(i)
+}
+
 // A projection and a calculated aggregate sort key share the same
 // scalar grammar. The ORDER BY caller rejects output aliases here.
 pub fn projection(t: &mut Tokens<'_>, params: &[Cell<'_>],
                   next: &mut usize) -> Prepared<(Item, Option<Calculation>)> {
     let saved = t.rest;
+    if let Some(mut item) = group_label(t, params, next)? {
+        item.label = alias(t, false)?;
+        return Ok((item, None));
+    }
     if t.eat("case") {
         t.expect("when")?;
         let left = operand_item(t)?;
@@ -2135,7 +2216,7 @@ fn calculated_order(t: &mut Tokens<'_>, table: &Table, visible: &Scope, slots: &
         Some((item, calc)) => (item, Some(calc)),
         None => projection(&mut probe, params, next)?,
     };
-    if item.filter.is_some() || item.choice.is_some() {
+    if item.filter.is_some() || item.choice.is_some() || item.concat.is_some() {
         return Err(PrepareError::Sql("order a conditional aggregate by alias or position"));
     }
     if matches!(item.kind, Kind::Key) {
@@ -2254,7 +2335,7 @@ fn group_field(t: &mut Tokens<'_>, table: &Table, visible: &Scope, names: &[Stri
                             !call.text() && !call.extract(),
                         Some((_, Transform::Function(calc))) =>
                             matches!(calc, Calculation::Arithmetic(_) | Calculation::Key(_) | Calculation::Round),
-                        Some((_, Transform::Case(..))) => false,
+                        Some((_, Transform::Case(..) | Transform::Concat(..))) => false,
                         Some(_) => true,
                         None => kinds[alias.output].numeric(),
                     };
@@ -2820,6 +2901,17 @@ pub fn parse(schema: &[Row], query: &str, params: &[Cell<'_>], derived: Option<&
             if !arg.kind.operand() { return Err(PrepareError::Sql("expected a signed aggregate")); }
             (arg, None)
         } else { projection(&mut t, params, &mut next)? };
+        if output.concat.is_some() {
+            if parens {
+                if output.label.is_some() { return Err(PrepareError::Sql("unexpected alias inside label")); }
+                t.expect(")")?;
+                output.expression = start[..start.len()-t.rest.len()].to_string();
+                output.label = alias(&mut t, false)?;
+            }
+            projected.push((output, None, None, None));
+            if !t.eat(",") { break; }
+            continue;
+        }
         let pair = if output.kind.operand() { aggregate_rhs(&mut t)? } else { None };
         let op = if pair.is_none() {
             scalar::calculation(&mut t, params, &mut next, output.kind.operand())?
@@ -2982,10 +3074,14 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
     let mut transforms = Vec::new();
     let mut operands = Vec::new();
     let mut choices = Vec::new();
+    let mut labels = Vec::new();
     let mut pending = Vec::new();
     let mut filters = Vec::new();
     for (output, unary, calc, pair) in projected {
-        let Item { kind, field, label, expression, window: spec, filter, choice, .. } = output.bind(&table, visible)?;
+        let Item { kind, field, label, expression, window: spec, filter, choice, concat, .. } = output.bind(&table, visible)?;
+        if let Some((key, label)) = concat {
+            labels.push((slots.len(), label_key(&key, &table, visible)?, label));
+        }
         if let Some(guard) = choice {
             validate_owner(&guard.field, visible)?;
             let key = match guard.field.column {
@@ -3170,17 +3266,35 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
         slots.push(key);
         kinds.push(kind);
     }
+    for (slot, key, label) in labels {
+        transforms.push((slot, Transform::Concat(slots.len(), label)));
+        slots.push(key);
+        kinds.push(Kind::Key);
+    }
     let mut having = Vec::new();
     if t.eat("having") {
         if !explicit && !aggregates { return Err(PrepareError::Sql("HAVING requires grouping or aggregation")); }
         loop {
             if having.len() == 8 { return Err(PrepareError::Sql("at most eight HAVING conditions")); }
-            let key = group_field(&mut t, &table, visible, &column_names, &mut slots, &mut kinds,
-                                  &transforms, &filters, true, params, &mut next)?;
-            let calc = scalar::calculation(&mut t, params, &mut next, false)?;
-            let op = t.next()?;
-            let n = numeric_bound(&mut t, params, &mut next, false)?;
-            having.push((key, calc, bound_test(op, n)?));
+            let label = hidden_label(&mut t, &table, visible, &mut slots, &mut kinds, &mut transforms, params, &mut next)?
+                .or_else(|| label_alias(&mut t, &table, visible, &transforms));
+            if let Some(key) = label {
+                let negated = t.eat("not");
+                let glob = t.eat("glob");
+                if !glob { t.expect("like")?; }
+                let test = match pattern_argument(&mut t, params, &mut next)? {
+                    Some(pattern) => Test::Pattern { pattern, negated, glob },
+                    None => Test::Unknown,
+                };
+                having.push((key, None, test));
+            } else {
+                let key = group_field(&mut t, &table, visible, &column_names, &mut slots, &mut kinds,
+                                      &transforms, &filters, true, params, &mut next)?;
+                let calc = scalar::calculation(&mut t, params, &mut next, false)?;
+                let op = t.next()?;
+                let n = numeric_bound(&mut t, params, &mut next, false)?;
+                having.push((key, calc, bound_test(op, n)?));
+            }
             if !t.eat("and") { break; }
         }
     }
@@ -3207,7 +3321,9 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
                     slots.len() - 1
                 } else { slot }
             } else if grouped {
-                if let Some(i) = calculated_order(&mut t, &table, visible, &mut slots, &mut kinds,
+                if let Some(i) = hidden_label(&mut t, &table, visible, &mut slots, &mut kinds,
+                                              &mut transforms, params, &mut next)? { i }
+                else if let Some(i) = calculated_order(&mut t, &table, visible, &mut slots, &mut kinds,
                                                   &mut transforms, params, &mut next)? { i }
                 else if let Some(slot) = computed_column(&mut t, &table, visible, params, &mut next, &mut computed)? {
                     if let Some(i) = slots.iter().position(|k| *k == slot) { i }

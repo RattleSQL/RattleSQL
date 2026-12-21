@@ -482,6 +482,105 @@ class GroupTests(DatabaseCase):
         self.cli("SELECT length(count(*)) FROM (SELECT g FROM t) GROUP BY bad", error=True)
         self.cli("SELECT concat(count(*),' items') AS label FROM t HAVING label=7", error=True)
 
+    def test_aggregate_labels(self):
+        # Turso groupby.sqltest 360 and 367. The product price is REAL.
+        self.create("CREATE TABLE products(id INTEGER PRIMARY KEY,name TEXT,price REAL);"
+                    "CREATE INDEX by_price ON products(price); INSERT INTO products VALUES"
+                    "(1,'cap',10),(2,'jacket',49.95),(3,'case',10),(4,'cap',2),"
+                    "(5,NULL,3),(6,'cap',NULL),(7,'hat',4.5),(8,'雪',0.001)")
+        self.compare(
+            "SELECT group_concat(name, ',') FROM products GROUP BY price "
+            "HAVING (group_concat(name, ',') || price) LIKE 'ca%'",
+            "SELECT group_concat(name, ',') FROM products GROUP BY price ORDER BY (group_concat(name, ',') || price)",
+            "SELECT price,group_concat(name, ',') || price AS label FROM products GROUP BY price ORDER BY label,price",
+            "SELECT price,(price || count(*)) AS label FROM products GROUP BY price ORDER BY 2,1",
+            "SELECT price,count(*) FROM products GROUP BY price ORDER BY price || sum(id),price",
+            "SELECT p.price,p.price || max(p.name) AS label FROM products p GROUP BY p.price ORDER BY label,1",
+            "SELECT price,count(*) || price AS label FROM products GROUP BY price "
+            "HAVING label GLOB '1*' AND count(*)=1 ORDER BY price",
+            "SELECT price,group_concat(name) || price AS label FROM products GROUP BY price "
+            "HAVING label NOT LIKE 'ca%' ORDER BY price",
+            "SELECT price,min(name) || price FROM products GROUP BY price HAVING (price || max(name)) NOT GLOB '*at'",
+            "SELECT price,avg(id) || price FROM products GROUP BY price HAVING count(*)>0 ORDER BY 1",
+            "SELECT DISTINCT min(name) || price AS p FROM products GROUP BY price ORDER BY p",
+            "SELECT p.price,group_concat(p.name) || p.price FROM products p INDEXED BY by_price "
+            "WHERE price=10 GROUP BY p.price",
+            "SELECT count(*) || price FROM products INDEXED BY by_price WHERE price=10 GROUP BY price",
+            "SELECT count(*) || id FROM products WHERE id<0 GROUP BY id",
+            "SELECT id,min(name) || id FROM (SELECT id,name FROM products) GROUP BY id ORDER BY 1",
+            "SELECT label FROM (SELECT price,price || count(*) AS label FROM products GROUP BY price) ORDER BY label",
+        )
+        if sqlite3.sqlite_version_info >= (3, 44):
+            self.compare("SELECT price,group_concat(name ORDER BY id DESC) || price AS title FROM products "
+                         "GROUP BY price HAVING title LIKE 'ca%' ORDER BY title")
+        for layout in ("", " WITHOUT ROWID"):
+            self.create("CREATE TABLE t(k TEXT, n INTEGER, id INTEGER PRIMARY KEY)" + layout,
+                        rows=[("a\0b", 1, 1), ("c", 2, 2), ("雪", 3, 3), ("a\0b", 4, 4), (None, 5, 5)])
+            self.compare("SELECT k,k || sum(n),count(DISTINCT n) || k FROM t GROUP BY k ORDER BY k",
+                         "SELECT k,min(n) || k FROM t GROUP BY k HAVING (k || count(*)) LIKE 'A' ORDER BY k",
+                         "SELECT k,count(*) || k FROM t GROUP BY k HAVING (k || sum(n)) LIKE NULL",
+                         "SELECT k FROM t GROUP BY k ORDER BY (count(*) || k) DESC,k LIMIT 2 OFFSET 1")
+
+    def test_aggregate_label_matrix(self):
+        values = [None, "", "A", "a", "a\0b", "3", "x-y", "雪", "a%", "a_B", "🪐"]
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,k TEXT,v TEXT,n INTEGER)", 512,
+                    [(i, values[i % 11], values[i % 7], i % 3) for i in range(75)])
+        for fn, sep, first in itertools.product(
+                ("count(*)", "min(v)", "count(DISTINCT v)", "group_concat(v,'||')", "sum(n)"),
+                ("", "':' || ", "' / ' || ", "NULL || "), (False, True)):
+            expr = f"k || {sep}{fn}" if first else f"{fn} || {sep}k"
+            self.compare(
+                f"SELECT k,{expr} AS label FROM t GROUP BY k ORDER BY label,k",
+                f"SELECT k FROM t GROUP BY k ORDER BY ({expr}) DESC,k LIMIT 8 OFFSET 1",
+                f"SELECT k FROM t GROUP BY k HAVING ({expr}) LIKE '%a%' ORDER BY k",
+                f"SELECT k,{expr} AS label FROM t GROUP BY k HAVING label NOT GLOB '*3*' ORDER BY k",
+            )
+        self.compare(
+            "SELECT k,k || ': ' || count(*) FILTER (WHERE n=1) AS label FROM t "
+            "GROUP BY k HAVING label LIKE 'a%' ORDER BY label,k",
+            "SELECT a.k,a.k || ' - ' || min(b.id) AS label FROM t a JOIN t b ON a.id=b.id "
+            "GROUP BY a.k ORDER BY label,a.k",
+            "SELECT k || ' / ' || count(*) AS label FROM (SELECT k FROM t WHERE n=1) "
+            "GROUP BY k ORDER BY label",
+        )
+
+    def test_aggregate_label_numbers(self):
+        rng = random.Random(9811)
+        # Stay in the supported fixed-point band for successful labels.
+        values = [0.0, -0.0, 0.001, -0.001, 1e11, 999_999_999_999.0, -0.125, 0.99]
+        for _ in range(8192):
+            n = rng.randint(1, 999_999_999_999)
+            point = rng.randint(0, len(str(n))+2)
+            values.append(float(f"{rng.choice(('-', ''))}{n}e-{point}"))
+        self.create("CREATE TABLE t(n REAL)", rows=[(v,) for v in values])
+        self.compare("SELECT rowid || ' / ' || max(n),min(n) || rowid FROM t GROUP BY rowid ORDER BY rowid")
+        # SQLite 3.46 prints 0.000981, while 3.53 prints 0.0009810000000000001.
+        # The two versions also disagree on the two 14-digit examples.
+        for value in (0.000981, 0.095544385468841, 6452487368960.9, 1e12, 1.2345678901234567):
+            self.create("CREATE TABLE t(n REAL)", rows=[(value,)])
+            self.cli("SELECT min(n) || rowid FROM t GROUP BY rowid", error=True)
+
+    def test_aggregate_label_budget(self):
+        self.create("CREATE TABLE t(k INTEGER)", rows=[(i,) for i in range(4097)])
+        self.assertIn("group payload limit", self.cli(
+            "SELECT k || ? || count(*) FROM t GROUP BY k", "text:" + "x"*4096, error=True))
+
+    def test_invalid_aggregate_labels(self):
+        self.create("CREATE TABLE t(k TEXT,x INTEGER,r REAL); INSERT INTO t VALUES('a',2,1.2345678901234567)")
+        for expr in ("count(*) || x", "k || k", "k | | sum(x)", "k || sum(x) || k", "sum(x) || missing",
+                     "count(*) || k+1", "count(*) || k COLLATE nocase", "count(*) || x AS label",
+                     "k || sum(x) OVER ()", "sum(x) || k || 'x'", "k || sum(x) + 1",
+                     "sum(x) || 'x' | | k", "sum(x) || 1 || k", "k || ? || count(*)"):
+            with self.subTest(expr=expr):
+                self.cli(f"SELECT {expr} FROM t GROUP BY k LIMIT 0", error=True)
+        for tail in ("ORDER BY (count(*) || x)", "HAVING (count(*) || k) LIKE 4",
+                     "HAVING (count(*) || x) LIKE 'x'", "HAVING (k || min(x)) LIKE 'a%' OR count(*)=1",
+                     "HAVING (sum(x) || k) LIKE 'ab' ESCAPE 'c'", "HAVING (k || sum(x)) LIKE ?"):
+            self.cli("SELECT k FROM t GROUP BY k " + tail, error=True)
+        self.cli("SELECT max(r) || k FROM t GROUP BY k", error=True)
+        self.create("CREATE TABLE t(k,x); INSERT INTO t VALUES (x'00ff',1)")
+        self.cli("SELECT k || sum(x) FROM t GROUP BY k", error=True)
+
     def test_json_on_aggregates(self):
         self.create("CREATE TABLE t(id INTEGER PRIMARY KEY, g INTEGER, k TEXT, v, doc TEXT);"
                     "CREATE INDEX by_g ON t(g)", 512, [
