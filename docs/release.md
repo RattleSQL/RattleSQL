@@ -72,6 +72,9 @@ parameters, so both CLIs get SQL literals. SQLite gets the original bound
 request. A mismatch in value, type or order fails the test. A second pass
 uses parameters through the v0.2.0 CLI, Python and Node.js. Both drivers
 also check column names and run from paths and byte images.
+The [v0.2.0 counters](../tools/v0.2.0-work.json) preserve the rows, page visits
+and records decoded by the published build. The [live results](https://rattlesql.dev/coverage.html)
+track the current reader.
 
 ### Page visits and memory
 

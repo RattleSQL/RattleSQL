@@ -80,19 +80,24 @@ def installed(path):
     if not Path(catalogue.rattlesql.__file__).resolve().is_relative_to(app / ".venv") or BINARY != app / "rattlesql":
         raise ValueError("expected the published SDK and CLI")
     node = consumer(app, os.environ)
+    # Page visits and decodes can improve on main independently of a
+    # published binary. Freeze the tag's counters for all 36 requests.
+    recorded = json.loads((ROOT / "tools" / f"{TAG}-work.json").read_text())
     for suite, source in (("Chinook", path), ("issues", workloads.tracker(app.parent)),
                           ("airports", corpus.airports(app.parent))):
         before = corpus.fingerprint(source)
         image = source.read_bytes()
         cases = requests(suite)
+        if set(recorded[suite]) != {case["name"] for case in cases}:
+            raise ValueError(f"{TAG} request names changed for {suite}")
         with closing(sqlite3.connect(source.as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
             for case in cases:
                 answer, cost = catalogue.measure(app, os.environ, node, db, source, image, case["sql"], case["params"])
-                if not answer or cost != case["work"]:
+                if not answer or cost != recorded[suite][case["name"]]:
                     raise ValueError(f"SDK mismatch for {case['name']}: {cost}")
         if before != corpus.fingerprint(source):
             raise ValueError(f"{suite} snapshot changed")
-        print(f"{TAG} · {suite} · {len(cases)} bound requests matched · page counts unchanged", flush=True)
+        print(f"{TAG} · {suite} · {len(cases)} bound requests matched · release counters verified", flush=True)
 
 
 def memory(tmp, path, binaries):

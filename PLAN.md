@@ -263,6 +263,8 @@ languages and the acceptance details are working proposals.
   - [x] [Release comparison](docs/release.md#comparing-releases) runs both CLIs on three applications.
     v0.1.0 matches 4/36. v0.2.0 matches 36/36. Run `make release-compare` for SDK installation, typed
     queries, page visits and peak RSS on the catalogue and one million events.
+    Measure the published SDK against [release counters](tools/v0.2.0-work.json). Main can change page visits
+    and decoded counts independently. The unassigned issue query now decodes 133 records, down from 134.
   - [ ] Test upgrading from the public SDK to the next preview. Keep package versions distinct.
   - v0.2.0 includes the SDK as a separate preview. No registry releases. Track API and ABI changes explicitly.
 

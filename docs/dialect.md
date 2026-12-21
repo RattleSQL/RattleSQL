@@ -929,6 +929,9 @@ and the 358 Turso statements.
   includes Faye with zero tickets and NULL minutes. The query uses the owner ID
   to break ties without displaying it. [Active owners](https://rattlesql.dev/coverage.html#active-owners)
   finds the five people with open issues in seven page visits.
+  [Unassigned](https://rattlesql.dev/coverage.html#unassigned) reads 128 issues and
+  looks up five distinct owners. Faye has no tickets, so the join skips her record.
+  That brings the total from 134 records decoded in v0.2.0 to 133 on main.
 * **Airport directory** · 10 of 10 matched. The [OurAirports](corpus.md) fixture
   contains 86,582 records on 4 KiB pages. [Highest airports](https://rattlesql.dev/coverage.html#highest-airports)
   returns five airports with scheduled service, led by Daocheng Yading at

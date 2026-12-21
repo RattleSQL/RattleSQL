@@ -197,7 +197,10 @@ def coverage(page, url):
             assert details.locator("p").count() == int(request["matched"])
             assert request["sql"] in details.locator("pre").text_content()
             if request["matched"]:
-                assert f"{request['work']['pages']:,} page" in details.locator("p").text_content()
+                work = details.locator("p").text_content().split(" · ")
+                units = [("rows", "row"), ("pages", "page"), ("decoded", "record")]
+                for part, (key, unit) in zip(work, units, strict=True):
+                    assert part.startswith(f"{request['work'][key]:,} {unit}")
                 result = rows[request["name"]] if group == "catalogue" else request["result"]
                 assert details.locator("th").all_text_contents() == result["columns"]
                 values = ["NULL" if v is None else str(v) for row in result["rows"] for v in row]

@@ -1,0 +1,44 @@
+{
+  "Chinook": {
+    "artist": {"rows": 1, "pages": 2, "decoded": 1},
+    "artist albums": {"rows": 2, "pages": 3, "decoded": 4},
+    "track": {"rows": 1, "pages": 2, "decoded": 1},
+    "missing track": {"rows": 0, "pages": 2, "decoded": 0},
+    "artist page": {"rows": 10, "pages": 2, "decoded": 30},
+    "album page": {"rows": 4, "pages": 4, "decoded": 10},
+    "next tracks": {"rows": 10, "pages": 3, "decoded": 10},
+    "playlist size": {"rows": 1, "pages": 9, "decoded": 0},
+    "album tracks": {"rows": 10, "pages": 4, "decoded": 20},
+    "artist search": {"rows": 8, "pages": 3, "decoded": 275},
+    "long songs": {"rows": 4, "pages": 4, "decoded": 20},
+    "uncredited": {"rows": 10, "pages": 3, "decoded": 72},
+    "album artist": {"rows": 1, "pages": 4, "decoded": 2},
+    "playlist": {"rows": 8, "pages": 82, "decoded": 12218},
+    "album totals": {"rows": 10, "pages": 58, "decoded": 3503},
+    "artist totals": {"rows": 10, "pages": 7, "decoded": 622}
+  },
+  "issues": {
+    "issue detail": {"rows": 1, "pages": 2, "decoded": 1},
+    "open queue": {"rows": 5, "pages": 6, "decoded": 128},
+    "my issues": {"rows": 5, "pages": 4, "decoded": 10},
+    "unassigned": {"rows": 5, "pages": 7, "decoded": 134},
+    "owner workload": {"rows": 6, "pages": 7, "decoded": 134},
+    "next comments": {"rows": 3, "pages": 2, "decoded": 11},
+    "quiet issues": {"rows": 4, "pages": 14, "decoded": 464},
+    "closed by owner": {"rows": 5, "pages": 7, "decoded": 134},
+    "frequent reporters": {"rows": 6, "pages": 6, "decoded": 128},
+    "active owners": {"rows": 5, "pages": 7, "decoded": 134}
+  },
+  "airports": {
+    "heathrow": {"rows": 1, "pages": 6, "decoded": 2},
+    "missing airport": {"rows": 0, "pages": 3, "decoded": 0},
+    "airport codes": {"rows": 3, "pages": 18, "decoded": 6},
+    "city search": {"rows": 4, "pages": 2977, "decoded": 86582},
+    "highest airports": {"rows": 5, "pages": 2977, "decoded": 86582},
+    "arctic airports": {"rows": 5, "pages": 2977, "decoded": 86582},
+    "flight regions": {"rows": 6, "pages": 2977, "decoded": 86582},
+    "airport types": {"rows": 7, "pages": 2977, "decoded": 86582},
+    "mountain fields": {"rows": 1, "pages": 2977, "decoded": 86582},
+    "elevation in metres": {"rows": 1, "pages": 6, "decoded": 2}
+  }
+}
