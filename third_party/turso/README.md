@@ -110,6 +110,12 @@ The upstream revision is [e716c4d73a63](https://github.com/tursodatabase/turso/t
   [in-index-seek.sqltest](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/in-index-seek.sqltest#L754-L780).
   [The test](../../tests/test_join.py) runs its original SELECT and adds NULLs and empty groups.
   RattleSQL sorts (parent, member) pairs once instead of translating Turso's VM instructions.
+* Turso's [outer join constraints](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/translate/optimizer/constraints.rs#L905-L924)
+  and [access methods](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/translate/optimizer/access_method.rs#L2095-L2105)
+  explain why a right input needs a complete scan and WHERE must see missing rows.
+  RattleSQL records positions in [buffered inputs](../../src/join.rt). The
+  [WHERE regression](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/where/default.sqltest#L858-L886)
+  motivates tests of chained joins, including a missing prefix.
 * Turso's [constraint selection](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/translate/optimizer/constraints.rs#L1219-L1227)
   considers equalities first. RattleSQL uses one required equality, checks the rest of the AND
   chain on table rows and counts fetched records separately from matches. The full cost model

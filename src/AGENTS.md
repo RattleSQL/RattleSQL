@@ -207,6 +207,9 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   keys into their declared slots. Keep each scan's visited-page set separate and the progress count
   continuous. Never move a WHERE filter to the nullable input of a LEFT JOIN without also proving
   that missing rows remain correct. Test `WHERE right.key IS NULL`, duplicate references and self joins.
+  For RIGHT and FULL track matches by right input position after ON, before WHERE. A later join can
+  null out an entire prefix, even after an empty INNER step. Keep the right input complete and leave
+  WHERE on the final row. Charge unmatched rows to both budgets. Test early stops in test_progress.py.
   Bind aggregate FILTER against all sources without result aliases. Apply it to the joined row
   after NULL extension and WHERE. Check the three six-minute cutoffs in `make catalogue`.
   For USING and NATURAL, merge only the unqualified key. Preserve a nullable right key through

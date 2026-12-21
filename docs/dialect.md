@@ -282,21 +282,25 @@ Run `make verify` to repeat the comparison with the checked build.
 
 ## Join checks
 
-`make joins` runs [6,048 comparisons](../tools/joins.py) outside the pinned sample.
-Each of eight schema pairs gets two join types, nine join conditions, five filters and five projections. They cover duplicate keys,
-NULLs, embedded NULs, BLOBs and integers on either side of the exact range
-of a double. A left join can keep a row with no match. Removing a real
-match with WHERE must never create another row.
+`make joins` runs [15,392 comparisons](../tools/joins.py) outside the pinned sample.
+The checked CLI compares types and values in order. A refusal fails the run.
+All cases matched SQLite 3.45.1, 3.46.1 and 3.53.1 on eight schema pairs.
+Repeat with `make verify`.
 
-The pair with two INTEGER PRIMARY KEY columns also gets eight
-[offset conditions](cli.md#joining-tables), adding 400 queries.
-Five self joins in the pinned Turso sample use this syntax to find adjacent IDs.
+| Cases | What varies |
+| ---: | --- |
+| 6,400 | Seven ON conditions for each of INNER, LEFT, RIGHT and FULL, plus USING and NATURAL for INNER and LEFT |
+| 800 | Eight rowid offsets on two INTEGER PRIMARY KEY columns, in all four join types |
+| 8,192 | Three tables, all 16 combinations of joins, four conditions, four filters and four projections |
 
-The six extra ON forms per schema include inequalities and mixtures of AND, OR
-and NOT. They contribute 2,400 cases. Another 2,048 queries add a third table,
-mixing INNER and LEFT joins with four conditions, four filters and four projections.
-The checked CLI matched SQLite 3.53.1 on all 6,048 queries. Each comparison checks
-types and values in order. A refusal fails the run. Repeat with `make verify`.
+Each two-table case uses five filters and five projections. Keys include NULLs,
+duplicates, embedded NULs, BLOBs and integers beyond the exact range of a double.
+
+[Four Chinook queries](../tools/catalogue.py) exercise [unmatched rows](cli.md#keeping-unmatched-rows)
+in Python and Node. A RIGHT JOIN finds 71 artists without albums. A FULL JOIN
+returns 418 rows, one per album plus those 71 artists. Restricting ON to the
+first 100 album IDs keeps 100 matches, 220 artists and 247 albums without a
+match. Each query visits seven table pages and decodes 622 rows after schema lookup.
 
 The pinned joins include a [four-way self join](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/join/default.sqltest#L292)
 and queries mixing INNER and LEFT joins or chaining USING clauses.

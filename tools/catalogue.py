@@ -547,6 +547,19 @@ JSON_FIELDS = [
 ]
 
 
+OUTER_JOINS = [
+    ("artists without albums", "SELECT a.ArtistId,a.Name FROM Album b RIGHT JOIN Artist a "
+     "ON a.ArtistId=b.ArtistId WHERE b.AlbumId IS NULL ORDER BY a.ArtistId LIMIT ?", [100], (71, 7, 622)),
+    ("all albums", "SELECT count(*),count(a.ArtistId),count(b.AlbumId) FROM Artist a FULL OUTER JOIN Album b "
+     "ON a.ArtistId=b.ArtistId", [], (1, 7, 622)),
+    ("first hundred", "SELECT count(*),count(a.ArtistId),count(b.AlbumId) FROM Artist a FULL JOIN Album b "
+     "ON a.ArtistId=b.ArtistId AND b.AlbumId<=?", [100], (1, 7, 622)),
+    ("unmatched albums", "SELECT a.ArtistId,b.AlbumId FROM Artist a FULL JOIN Album b "
+     "ON a.ArtistId=b.ArtistId AND b.AlbumId<=? WHERE a.ArtistId IS NULL ORDER BY b.AlbumId LIMIT ?",
+     [100, 3], (3, 7, 622)),
+]
+
+
 GROUP_LABELS = [
     ("customers by country", "SELECT Country || ? || count(*) AS label FROM Customer "
      "GROUP BY Country ORDER BY count(*) DESC,Country LIMIT ?", [" · ", 3], (3, 3, 59)),
@@ -1151,7 +1164,7 @@ def run(app, env):
                                ("grouped windows", GROUP_WINDOWS), ("rolling", DURATIONS),
                                ("moving extrema", EXTREMA), ("window filters", FILTERS),
                                ("labels", LABELS), ("group labels", GROUP_LABELS), ("winners", WINNERS), ("prefixes", PREFIXES),
-                               ("group cases", GROUP_CASES),
+                               ("group cases", GROUP_CASES), ("outer joins", OUTER_JOINS),
                                ("aggregate filters", AGGREGATE_FILTERS), ("join filters", JOIN_FILTERS)):
             for name, sql, params, expected in queries:
                 answer, cost = measure(app, env, node, db, path, image, sql, params)

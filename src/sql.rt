@@ -316,17 +316,24 @@ fn join_keys(t: &mut Tokens<'_>, table: &Table, scope: &mut Scope, split: usize,
     Ok(Keys::Columns(a, b, None))
 }
 
-pub fn join_keyword(t: &mut Tokens<'_>) -> Check<Option<(bool, bool)>> {
-    let mut outer = false;
-    let mut natural = false;
-    if !t.eat(",") {
-        natural = t.eat("natural");
-        outer = t.eat("left");
-        if outer { t.eat("outer"); }
-        let named = outer || t.eat("inner") || t.eat("cross");
-        if natural || named { t.expect("join")?; } else if !t.eat("join") { return Ok(None); }
+pub struct JoinMode {
+    keep_left: bool,
+    keep_right: bool,
+    natural: bool,
+}
+
+pub fn join_keyword(t: &mut Tokens<'_>) -> Check<Option<JoinMode>> {
+    if t.eat(",") {
+        return Ok(Some(JoinMode { keep_left: false, keep_right: false, natural: false }));
     }
-    Ok(Some((outer, natural)))
+    let natural = t.eat("natural");
+    let full = t.eat("full");
+    let keep_left = full || t.eat("left");
+    let keep_right = full || (!keep_left && t.eat("right"));
+    if keep_left || keep_right { t.eat("outer"); }
+    let named = keep_left || keep_right || t.eat("inner") || t.eat("cross");
+    if natural || named { t.expect("join")?; } else if !t.eat("join") { return Ok(None); }
+    Ok(Some(JoinMode { keep_left, keep_right, natural }))
 }
 
 fn joined(t: &mut Tokens<'_>, schema: &[Row], table: &mut Table,
@@ -375,8 +382,13 @@ pub fn table_input(t: &mut Tokens<'_>, schema: &[Row]) -> Prepared<Input> {
 }
 
 fn link(t: &mut Tokens<'_>, table: &mut Table, names: &mut Scope, params: &[Cell<'_>],
-        next: &mut usize, input: Input, mode: (bool, bool)) -> Prepared<crate::join::Link> {
-    let (outer, natural) = mode;
+        next: &mut usize, input: Input, mode: JoinMode) -> Prepared<crate::join::Link> {
+    let JoinMode { keep_left, keep_right, natural } = mode;
+    // A merged name would have to supply the right key on a missing
+    // left row. The existing USING projection always reads the left slot.
+    if keep_right && (natural || t.eat("using")) {
+        return Err(PrepareError::Sql("use ON instead of USING or NATURAL with RIGHT or FULL JOIN"));
+    }
     let Input { root: right, table: other, left: second, .. } = input;
     if other.leading.is_some() || table.leading.is_some() {
         return Err(PrepareError::Sql("JOIN needs rowid tables"));
@@ -397,7 +409,7 @@ fn link(t: &mut Tokens<'_>, table: &mut Table, names: &mut Scope, params: &[Cell
             if i < split { left_id = Some(i); } else { right_id = Some(i - split); }
         }
     }
-    Ok(crate::join::Link { right, split, end: table.cols.len(), left_id, right_id, keys, outer, on })
+    Ok(crate::join::Link { right, split, end: table.cols.len(), left_id, right_id, keys, keep_left, keep_right, on })
 }
 
 pub fn alias(t: &mut Tokens<'_>, implicit: bool) -> Check<Option<String>> {
@@ -3017,7 +3029,7 @@ pub fn result_input(root: u32, left: String, names: &[String], domains: &[Domain
 
 pub fn result_select(t: Tokens<'_>, items: Vec<(Item, Option<Calculation>)>, distinct: bool,
                      params: &[Cell<'_>], next: usize, input: Input,
-                     right: Option<(Input, (bool, bool))>, output: Option<&mut Vec<Domain>>) -> Prepared<Plan> {
+                     right: Option<(Input, JoinMode)>, output: Option<&mut Vec<Domain>>) -> Prepared<Plan> {
     let mut projected = Vec::new();
     for (item, calc) in items { projected.push((item, None, calc, None)); }
     bind_select(&[], t, projected, distinct, params, next, output, input, right)
@@ -3038,7 +3050,7 @@ fn aggregate_column(kind: &Kind, col: &crate::schema::Column) -> Prepared<()> {
 
 fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, distinct: bool,
                params: &[Cell<'_>], mut next: usize, derived: Option<&mut Vec<Domain>>,
-               input: Input, right: Option<(Input, (bool, bool))>) -> Prepared<Plan> {
+               input: Input, right: Option<(Input, JoinMode)>) -> Prepared<Plan> {
     let nested = derived.is_some();
     let Input { mut root, name, left, mut table, result } = input;
     let mut column_names = Vec::new();
@@ -3397,12 +3409,15 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
     if !keys.is_empty() { bounds.desc = keys[0].1.desc; }
     finish(&mut t, params, &mut next, &mut bounds, unshadowed(&table))?;
 
-    // An empty INNER step empties the whole chain, even after a LEFT
-    // product. Preserve count(*) and other aggregates over empty input.
+    // A later RIGHT or FULL step can repopulate an empty prefix.
     if let Some(chain) = &join {
-        if chain.links.iter().any(|s| !s.outer && matches!(s.keys, crate::join::Keys::Product(false))) {
-            bounds.low = 1;
-            bounds.high = 0;
+        for step in chain.links.iter().rev() {
+            if step.keep_right { break; }
+            if !step.keep_left && matches!(step.keys, crate::join::Keys::Product(false)) {
+                bounds.low = 1;
+                bounds.high = 0;
+                break;
+            }
         }
     }
     if bounds.limit == 0 {

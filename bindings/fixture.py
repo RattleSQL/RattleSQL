@@ -60,6 +60,20 @@ def parameter_cases(path):
         cases = [("SELECT id FROM names WHERE label LIKE ? ORDER BY id", [pattern])
                  for pattern in ("_", "A\0b", "é", "雪_", "%ow%", "", None)]
         cases.extend([
+            ("SELECT a.id,b.id FROM sample a RIGHT JOIN names b ON a.id=b.id AND b.label LIKE ? "
+             "WHERE a.id IS NULL ORDER BY b.id", ["a%"]),
+            ("SELECT a.id,b.id FROM sample a FULL JOIN names b ON a.id=b.id AND a.id>=? ORDER BY 1,2", [7]),
+            ("SELECT a.id,b.id FROM sample a FULL JOIN names b ON a.id=b.id AND a.id>=? "
+             "WHERE b.id IS NULL ORDER BY 1,2 LIMIT ? OFFSET ?", [7, 2, 1]),
+            ("SELECT n.id,x.raw FROM names n RIGHT OUTER JOIN (SELECT id,raw FROM sample WHERE id>?) x "
+             "ON n.id=x.id AND x.raw=? ORDER BY x.id", [0, b"a\\0b"]),
+            ("SELECT a.id,b.id FROM names a FULL OUTER JOIN names b ON a.id=b.id+? ORDER BY 1,2", [-1]),
+            ("SELECT count(*),count(a.id),count(b.id) FROM sample a FULL JOIN names b ON a.id=b.id AND a.id>?",
+             [None]),
+            ("SELECT a.id,b.id,c.id FROM names a JOIN sample b ON 0 RIGHT JOIN names c ON c.id=b.id "
+             "WHERE c.id>? ORDER BY c.id", [1]),
+            ("SELECT a.id,b.id,c.id FROM names a FULL JOIN sample b ON a.id=b.id AND a.id<? "
+             "RIGHT JOIN sample c ON b.id=c.id WHERE a.id IS NULL ORDER BY c.id", [3]),
             ("SELECT k || ? || count(*) AS label FROM prices GROUP BY k ORDER BY label", [" × "]),
             ("SELECT k,min(id) || ? || k AS label FROM prices GROUP BY k ORDER BY label,k", ["\0"]),
             ("SELECT k,k || ? || max(id) AS label FROM prices GROUP BY k ORDER BY k", [None]),
@@ -1185,6 +1199,9 @@ DATA_ERRORS = [
 
 
 REJECTED = [
+    ("SELECT id FROM names RIGHT JOIN sample USING(id) WHERE id>?", [0]),
+    ("SELECT id FROM names NATURAL FULL OUTER JOIN sample LIMIT ?", [5]),
+    ("SELECT a.id FROM names a RIGHT JOIN names b ON a.id=b.id AND b.id>?", []),
     ("SELECT k || ? || count(*) FROM prices GROUP BY k", [1]),
     ("SELECT k || ? || count(*) FROM prices GROUP BY k", [b"/"]),
     ("SELECT k || ? || count(*) FROM prices GROUP BY id LIMIT 0", [" "]),

@@ -919,7 +919,7 @@ WHERE t.TrackId = 1;
 
 Each ON condition can refer to the tables up to that point. Qualify names
 shared with a later table. The reader matches from left to right, filling
-in missing values after each LEFT JOIN. WHERE sees the complete row.
+in missing values after each outer join. WHERE sees the complete row.
 
 For a single equality key match INTEGER with INTEGER,
 BINARY text with BINARY text, or BLOB and untyped columns with each
@@ -983,15 +983,21 @@ each in `SELECT *`. The right keys remain available by name, as in `b.k`.
 With no shared names a natural join behaves like a cross join. `CROSS JOIN`, a comma or a join without a condition pairs each
 left row with every right row.
 
-An equality `JOIN` skips missing and NULL references. `LEFT JOIN` keeps the left row
-and fills the right columns with NULL when the key has no match. For example,
-this query finds artists without an album. Testing the right key happens
-after matching, so an artist with two albums contributes no rows.
+#### Keeping unmatched rows
+
+An equality join skips missing and NULL references. LEFT JOIN keeps unmatched
+left rows. **On main** RIGHT JOIN keeps unmatched right rows and FULL JOIN
+keeps both. Use ON with RIGHT or FULL. The OUTER keyword is optional.
 
 ```sql
-SELECT r.Name FROM Artist r LEFT JOIN Album a ON r.ArtistId = a.ArtistId
-WHERE a.AlbumId IS NULL ORDER BY r.ArtistId;
+SELECT a.ArtistId, a.Name
+FROM Album b RIGHT JOIN Artist a ON a.ArtistId = b.ArtistId
+WHERE b.AlbumId IS NULL ORDER BY a.ArtistId;
 ```
+
+This finds the [71 artists](dialect.md#join-checks) without an album in Chinook.
+For each artist with no match, the album columns are NULL. An artist with two
+albums has two matches. WHERE discards both, leaving no row for that artist.
 
 Use [table filters](#tables-and-filters) in ON, including inequalities,
 parentheses, AND, OR and NOT. An equality required by every matching pair can
@@ -1007,8 +1013,10 @@ GROUP BY a.ArtistId ORDER BY a.ArtistId;
 ```
 
 The [join](../src/join.rt) buffers each input before pairing rows. It can
-apply one local filter early, including a rowid range or IN list.
-When at most 64 rows reach an equality on a right table’s primary rowid,
+apply one local filter early, including a rowid range or IN list, unless the
+chain includes RIGHT or FULL. Those steps scan the full right input and track
+matches by position so that duplicates remain distinct.
+For INNER and LEFT, when at most 64 rows reach an equality on a right table’s primary rowid,
 the reader looks up the distinct IDs on one [shared path](indexes.md#looking-up-several-keys).
 An empty key list skips the tree. For larger inputs the reader scans
 the primary side once and searches the buffered rows for each reference.
@@ -1022,7 +1030,7 @@ up to 65,536 candidate pairs, including failed ON tests and NULL extensions, and
 to 16 MiB of text and BLOB payload, including computed substring keys. A late error can follow
 earlier rows. `--stats` reports visits for each source in FROM order.
 Without a usable equality the reader can test every combination of the inputs.
-A rowid offset must be the only condition in its ON clause. RIGHT and FULL joins and index hints are unsupported.
+A rowid offset must be the only condition in its ON clause. Join index hints are unsupported.
 
 <a id="removing-duplicates-on-main"></a>
 

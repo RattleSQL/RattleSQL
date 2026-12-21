@@ -118,6 +118,21 @@ class Progress(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "last match"):
                 visit(source, sql, fail)
 
+    def test_outer_join_cancellation(self):
+        for visit, source in [(rattlesql.visit, self.path), (rattlesql.visit_image, self.image)]:
+            for mode, on in [("RIGHT", "0"), ("FULL", "x.id=y.id AND x.id<2")]:
+                rows = []
+                def stop(row):
+                    rows.append(row)
+                    return False
+                sql = f"SELECT x.id,y.id FROM samples x {mode} JOIN samples y ON {on}"
+                self.assertFalse(visit(source, sql, stop))
+                self.assertEqual(rows, [(None if mode == "RIGHT" else 0, 0)])
+                # Stop after the probe pass, inside the unmatched-right scan.
+                rows.clear()
+                self.assertFalse(visit(source, sql + " WHERE x.id IS NULL", stop))
+                self.assertEqual(rows, [(None, 0 if mode == "RIGHT" else 2)])
+
     def test_join_progress_spans_both_trees(self):
         # The first side seeks one row. Visit numbering continues across the
         # root pages, although they belong to two scans of the same table.

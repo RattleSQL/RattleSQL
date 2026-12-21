@@ -23,16 +23,23 @@ pub struct Link {
     pub left_id: Option<usize>,
     pub right_id: Option<usize>,
     pub keys: Keys,
-    pub outer: bool,
+    pub keep_left: bool,
+    pub keep_right: bool,
     pub on: Vec<crate::filter::Step>,
 }
 
-fn find(rows: &[Row], key: i64) -> Option<&Row> {
+fn charge(pairs: &mut usize) -> Check<()> {
+    if *pairs == 65_536 { return Err("JOIN pair limit exceeded"); }
+    *pairs += 1;
+    Ok(())
+}
+
+fn find(rows: &[Row], key: i64) -> Option<usize> {
     let mut lo = 0;
     let mut hi = rows.len();
     while lo < hi {
         let i = wire::midpoint(lo, hi);
-        if rows[i].id == key { return Some(&rows[i]); }
+        if rows[i].id == key { return Some(i); }
         if rows[i].id < key { lo = i + 1; } else { hi = i; }
     }
     None
@@ -81,7 +88,9 @@ impl Link {
         if let Some(key) = b.filter {
             // Eliminating a real match on the nullable side could turn it
             // into a fabricated NULL row that passes the same WHERE test.
-            if key >= start && key < end && (left || !self.outer) {
+            // A later RIGHT or FULL join can null out the entire prefix.
+            let preserve = plan.join.as_ref().is_some_and(|j| j.links.iter().any(|s| s.keep_right));
+            if !preserve && key >= start && key < end && (left || !self.keep_left) {
                 filter = Some(key - start);
                 if filter == id {
                     let (low, high) = b.test.rowids();
@@ -151,21 +160,25 @@ impl Link {
             for row in &left.rows { x.push(first.evaluate(&row.fields[a].cell(), room)?); }
             for row in &right.rows { y.push(second.evaluate(&row.fields[b-self.split].cell(), room)?); }
         }
-        let mut pair = |a: &Row, c: Option<&Row>, found: &mut bool| -> Check<bool> {
+        // Record input positions, not rowids or keys. A derived table can
+        // repeat a row and only some members of a key run may pass ON.
+        let mut seen = if self.keep_right { vec![false; right.rows.len()] } else { Vec::new() };
+        let mut pair = |a: &Row, c: Option<usize>, found: &mut bool| -> Check<bool> {
             // Charge even rejected candidates. Mark a real ON match before
             // WHERE, OFFSET or LIMIT can discard it. A NULL extension never
             // has to pass ON, even when the right input was empty.
-            if *pairs == 65_536 { return Err("JOIN pair limit exceeded"); }
-            *pairs += 1;
-            if let Some(row) = c {
+            charge(pairs)?;
+            if let Some(i) = c {
+                let row = &right.rows[i];
                 if !self.on.is_empty() && !crate::filter::evaluate(&self.on, a, &row.fields)? {
                     return Ok(false);
                 }
+                if self.keep_right { seen[i] = true; }
                 *found = true;
             }
             let mut fields = Vec::new();
             append(&mut fields, a, room)?;
-            if let Some(row) = c { append(&mut fields, row, room)?; }
+            if let Some(i) = c { append(&mut fields, &right.rows[i], room)?; }
             else {
                 for _ in self.split..self.end { fields.push(Value::Null); }
             }
@@ -195,18 +208,18 @@ impl Link {
                         _ => return Err("expected integer rowid alias"),
                     };
                     let mut found = false;
-                    if (self.outer || target.is_some()) && pair(a, target, &mut found)? { break; }
+                    if (self.keep_left || target.is_some()) && pair(a, target, &mut found)? { return Ok(()); }
                 }
             }
             Keys::Product(enabled) => {
-                'product: for a in &left.rows {
+                for a in &left.rows {
                     let mut found = false;
                     if enabled {
-                        for c in &right.rows {
-                            if pair(a, Some(c), &mut found)? { break 'product; }
+                        for c in 0..right.rows.len() {
+                            if pair(a, Some(c), &mut found)? { return Ok(()); }
                         }
                     }
-                    if self.outer && !found && pair(a, None, &mut found)? { break; }
+                    if self.keep_left && !found && pair(a, None, &mut found)? { return Ok(()); }
                 }
             }
             Keys::Columns(a, b, slices) => {
@@ -220,7 +233,7 @@ impl Link {
                 } else {
                     right.positions(&[(slot, crate::sort::ASC)], &real[self.split..self.end], &[])
                 };
-                'probe: for (index, row) in left.rows.iter().enumerate() {
+                for (index, row) in left.rows.iter().enumerate() {
                     let key = if slices.is_some() { &x[index] } else { &row.fields[a] };
                     let mut found = false;
                     if !matches!(key, Value::Null) {
@@ -233,15 +246,14 @@ impl Link {
                             } else { hi = i; }
                         }
                         for &i in &order[lo..] {
-                            let other = &right.rows[i];
                             if compare(right_key(i), key, false) != 0 { break; }
-                            if pair(row, Some(other), &mut found)? { break 'probe; }
+                            if pair(row, Some(i), &mut found)? { return Ok(()); }
                         }
                     }
-                    if self.outer && !found && pair(row, None, &mut found)? { break; }
+                    if self.keep_left && !found && pair(row, None, &mut found)? { return Ok(()); }
                 }
             }
-            Keys::Rowid(true, foreign) if self.outer => {
+            Keys::Rowid(true, foreign) if self.keep_left || self.keep_right => {
                 // A left primary key can have many references. Merge the left
                 // rowids with sorted (foreign key, input position) pairs.
                 let slot = foreign - self.split;
@@ -259,12 +271,12 @@ impl Link {
                     while i < refs.len() && refs[i].0 < a.id { i += 1; }
                     let mut found = false;
                     while i < refs.len() && refs[i].0 == a.id {
-                        if pair(a, Some(&right.rows[refs[i].1]), &mut found)? {
+                        if pair(a, Some(refs[i].1), &mut found)? {
                             return Ok(());
                         }
                         i += 1;
                     }
-                    if !found && pair(a, None, &mut found)? { break; }
+                    if self.keep_left && !found && pair(a, None, &mut found)? { return Ok(()); }
                 }
             }
             Keys::Rowid(primary_left, foreign) => {
@@ -273,7 +285,7 @@ impl Link {
                 } else {
                     (&right.rows, &left.rows, foreign)
                 };
-                for source in many {
+                for (i, source) in many.iter().enumerate() {
                     let target = match &source.fields[slot] {
                         Value::Null => None,
                         Value::Integer(n) => find(unique, *n),
@@ -282,14 +294,24 @@ impl Link {
                     let mut found = false;
                     if primary_left {
                         if let Some(a) = target {
-                            if pair(a, Some(source), &mut found)? { break; }
+                            if pair(&unique[a], Some(i), &mut found)? { return Ok(()); }
                         }
                     } else {
-                        if target.is_some() && pair(source, target, &mut found)? { break; }
-                        if self.outer && !found && pair(source, None, &mut found)? { break; }
+                        if target.is_some() && pair(source, target, &mut found)? { return Ok(()); }
+                        if self.keep_left && !found && pair(source, None, &mut found)? { return Ok(()); }
                     }
                 }
             }
+        }
+        // Reached only after a complete probe. An early LIMIT or a
+        // stopped visitor must skip this pass, even mid-duplicate run.
+        for (i, matched) in seen.into_iter().enumerate() {
+            if matched { continue; }
+            charge(pairs)?;
+            let mut fields = Vec::new();
+            for _ in 0..self.split { fields.push(Value::Null); }
+            append(&mut fields, &right.rows[i], room)?;
+            if emit(Row { id: 0, fields })? { break; }
         }
         Ok(())
     }
@@ -320,7 +342,7 @@ impl Join {
             // Deduplicate the reads only. The pairing pass still sees all
             // left rows in order, including NULLs, duplicates and misses.
             let mut points = None;
-            if rhs.is_none() && left.rows.len() <= 64 {
+            if !step.keep_right && rhs.is_none() && left.rows.len() <= 64 {
                 if let Keys::Rowid(false, foreign) = step.keys {
                     let mut keys = Vec::new();
                     for row in &left.rows {

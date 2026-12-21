@@ -28,6 +28,64 @@ class JoinTests(DatabaseCase):
                     for row, reference in zip(rows, expected):
                         self.assertEqual(list(map(type, row)), list(map(type, reference)))
 
+    def test_right_and_full(self):
+        for mode in ("RIGHT", "RIGHT OUTER", "FULL", "FULL OUTER"):
+            for key in ("a.id=b.k", "a.id=b.k AND b.id<>2", "a.id=b.k AND a.id IS NULL",
+                        "a.id=b.id", "a.id=b.id+1", "a.id=b.id OR b.k IS NULL",
+                        "substr(a.title,1,2)=substr(b.name,1,2)", "0", "1", "NULL"):
+                source = f" FROM a {mode} JOIN b ON {key}"
+                self.compare("SELECT a.*,b.*" + source + " ORDER BY a.id,b.id",
+                             "SELECT a.id,b.id" + source + " WHERE a.id IS NULL ORDER BY b.id",
+                             "SELECT count(*),count(a.id),count(b.id)" + source + " WHERE b.id IS NULL",
+                             "SELECT a.id,b.id" + source + " ORDER BY b.id,a.id LIMIT 3 OFFSET 1")
+        # Pushing a WHERE condition into an input could turn a match into
+        # a missing row, including a real NULL foreign key on the left.
+        self.compare("SELECT b.id,a.id FROM b RIGHT JOIN a ON b.k=a.id WHERE b.k IS NULL ORDER BY a.id,b.id",
+                     "SELECT a.id,b.id FROM a FULL JOIN b ON a.id=b.k WHERE b.k IS NULL ORDER BY a.id,b.id",
+                     "SELECT count(*) FROM b RIGHT JOIN a ON b.k=a.id WHERE a.id IN (1,5)",
+                     "SELECT a.id,b.id FROM a FULL JOIN b ON a.id=b.k LIMIT 1",
+                     "SELECT a.id,b.id FROM a RIGHT JOIN b ON a.id=b.k LIMIT 2 OFFSET 5",
+                     "SELECT a.id,b.id FROM a RIGHT JOIN b ON 0 LIMIT 3 OFFSET 2",
+                     "SELECT count(*),count(a.id),count(b.id) FROM a FULL JOIN b")
+
+    def test_right_join_empty_prefix(self):
+        self.compare("SELECT a.id,b.id,c.id FROM a JOIN b ON 0 RIGHT JOIN a c ON b.k=c.id ORDER BY c.id",
+                     "SELECT a.id,b.id,c.id FROM a JOIN b ON 0 FULL JOIN b c ON 1 ORDER BY c.id",
+                     "SELECT count(*) FROM a FULL JOIN b ON a.id=b.k RIGHT JOIN b c",
+                     "SELECT count(*) FROM a FULL JOIN b ON a.id=b.k JOIN b c ON 0",
+                     "SELECT count(*) FROM a FULL JOIN b ON a.id=b.k RIGHT JOIN b c WHERE NULL",
+                     "SELECT a.id,b.id,c.id,d.id FROM a FULL JOIN b ON a.id=b.k "
+                     "RIGHT JOIN a c ON a.id=c.id FULL JOIN b d ON d.k=c.id "
+                     "WHERE b.id IS NULL ORDER BY 1,2,3,4")
+        self.create("CREATE TABLE t(k INTEGER); CREATE TABLE x(k INTEGER); INSERT INTO x VALUES(1),(1),(NULL)")
+        for left, right in (("t", "x"), ("x", "t"), ("t", "t")):
+            for mode in ("RIGHT", "FULL"):
+                self.compare(f"SELECT a.k,b.k FROM {left} a {mode} JOIN {right} b ON a.k=b.k ORDER BY 1,2")
+
+    def test_right_join_results(self):
+        self.compare("SELECT a.id,x.id FROM a RIGHT JOIN (SELECT k,id FROM b ORDER BY id LIMIT 6) x "
+                     "ON a.id=x.k AND x.id<>2 ORDER BY x.id",
+                     "SELECT x.id,b.id FROM (SELECT id FROM a LIMIT 0) x FULL JOIN b ON x.id=b.k ORDER BY b.id",
+                     "WITH x AS (SELECT id,k FROM b), y AS (SELECT id,k FROM b) "
+                     "SELECT x.id,y.id FROM x FULL OUTER JOIN y ON x.k=y.k AND y.id<5 ORDER BY 1,2",
+                     "WITH y(k) AS (VALUES(1),(1),(6),(0),(0),(NULL)) "
+                     "SELECT a.id,y.k FROM a FULL JOIN y ON a.id=y.k ORDER BY a.id,y.k")
+
+    def test_unmatched_budget(self):
+        # No probes. Every row has to be charged to its own extension.
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY)", rows=[(i,) for i in range(32769)])
+        source = " FROM t x FULL JOIN t y ON 0"
+        self.assertIn("pair limit", self.cli("SELECT count(*)" + source, error=True))
+        # SQLite can walk a billion candidates for a constant false ON.
+        # Check the last affordable pair directly after comparing small inputs.
+        last = self.cli("SELECT x.id,y.id" + source + " LIMIT 1 OFFSET 65535")
+        self.assertEqual(json.loads(last), [None, 32766])
+        self.assertEqual(json.loads(self.cli("SELECT count(*) FROM t x RIGHT JOIN t y ON 0")), [32769])
+        # A missing prefix must also pay for a copied right-hand value.
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY, s TEXT)", rows=[(i, "x"*65536) for i in range(129)])
+        sql = "SELECT count(a.s),count(b.s) FROM t a FULL JOIN t b ON 0"
+        self.assertIn("payload limit", self.cli(sql, error=True))
+
     def test_text_slice_join(self):
         rows = [(1, "Abλ"), (2, "aBβ"), (3, "A"), (4, "A\0B"), (5, None), (6, ""),
                 (7, "é字🪐"), (8, "é字Ω"), (9, "ab"), (10, "Äß"), (11, "äß")]
@@ -870,8 +928,11 @@ class JoinTests(DatabaseCase):
                     "SELECT a.id FROM a a1 JOIN b ON a1.id=b.k",
                     "SELECT a.id FROM a JOIN b ON a.id=b.k WHERE id=1",
                     "SELECT a.id FROM a JOIN b ON a.id=b.k ORDER BY id",
-                    "SELECT a.id FROM a RIGHT JOIN b ON a.id=b.k",
-                    "SELECT a.id FROM a FULL OUTER JOIN b ON a.id=b.k",
+                    "SELECT a.id FROM a NATURAL RIGHT JOIN b",
+                    "SELECT a.id FROM a NATURAL FULL OUTER JOIN b",
+                    "SELECT a.id FROM a RIGHT JOIN b USING(id)",
+                    "SELECT a.id FROM a FULL JOIN b USING(id)",
+                    "SELECT a.id FROM a LEFT RIGHT JOIN b ON a.id=b.k",
                     "SELECT rowid FROM a LEFT JOIN b ON a.id=b.k",
                     "SELECT a.id FROM a JOIN b ON a.id=b.name",
                     "SELECT a.id FROM a JOIN b USING(unknown)",

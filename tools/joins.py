@@ -15,6 +15,7 @@ SCHEMAS = [("TEXT", "TEXT"), ("BLOB", "BLOB"), ("INTEGER", "INTEGER"),
            ("TEXT", "VARCHAR(30)"), ("", "BLOB"),
            ("INTEGER PRIMARY KEY", "INTEGER"), ("INTEGER", "INTEGER PRIMARY KEY"),
            ("INTEGER PRIMARY KEY", "INTEGER PRIMARY KEY")]
+JOINS = ["JOIN", "LEFT JOIN", "RIGHT JOIN", "FULL OUTER JOIN"]
 VALUES = [None, 1, -1, 0, -10, 1.1, "", "a", "A", "a\0b", "☽", "7",
           2**63-1, 2**53+1, float(2**53), b"ab", b"\0", b"\xff", None]
 
@@ -42,14 +43,19 @@ def statements(offsets):
         conditions.extend(f"ON {a}={b}{op}" for a, b in (("a.k", "b.k"), ("b.k", "a.k"))
                           for op in ("+1", "-1", "+0", "+9223372036854775807"))
     for join, condition, where, fields in product(
-        ["JOIN", "LEFT JOIN"], conditions,
+        JOINS, conditions,
         ["", "WHERE w IS NULL", "WHERE v>-7", "WHERE w=8", "WHERE w=8 OR v=11"],
         ["*", "b.*,a.*", "v,w,a.k,b.k", "count(*)", "count(b.k)"],
     ):
+        outer = join in ("RIGHT JOIN", "FULL OUTER JOIN")
+        if outer and condition in ("USING(k)", "NATURAL"):
+            continue
         if condition == "NATURAL":
             join, condition = "NATURAL " + join, ""
-        # v,w uniquely identify each pair, including a missing right side.
-        tail = "" if fields.startswith("count") else " ORDER BY v,w LIMIT 8 OFFSET 2"
+        # v,w identify a pair even when either input is NULL-extended.
+        tail = "" if fields.startswith("count") else " ORDER BY v,w"
+        if tail and not outer:
+            tail += " LIMIT 8 OFFSET 2"
         yield f"SELECT {fields} FROM a {join} b {condition} {where}{tail}"
 
 
@@ -57,12 +63,14 @@ def chains():
     # Reuse a table to expose repeated keys in the intermediate result.
     # Each v or w is unique within its own source. Qualify every reference.
     for first, second, on, where, fields in product(
-        ["JOIN", "LEFT JOIN"], ["JOIN", "LEFT JOIN"],
+        JOINS, JOINS,
         ["c.k=b.k", "a.k=c.k", "c.k=a.k AND c.v<b.w", "b.w=c.v OR b.w IS NULL"],
         ["", "WHERE b.k IS NULL", "WHERE c.v IS NULL", "WHERE b.w=4 OR c.v=9"],
         ["a.v,b.w,c.v,c.k", "c.*,b.*,a.*", "count(c.k)", "count(*)"],
     ):
-        tail = "" if fields.startswith("count") else " ORDER BY a.v,b.w,c.v LIMIT 11 OFFSET 1"
+        tail = "" if fields.startswith("count") else " ORDER BY a.v,b.w,c.v"
+        if tail and first in ("JOIN", "LEFT JOIN") and second in ("JOIN", "LEFT JOIN"):
+            tail += " LIMIT 11 OFFSET 1"
         yield (f"SELECT {fields} FROM a {first} b ON a.k=b.k {second} a c ON {on} {where}{tail}")
 
 
