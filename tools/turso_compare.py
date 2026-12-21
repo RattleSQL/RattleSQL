@@ -162,6 +162,7 @@ def run(app, env):
         ("Window functions", catalogue.WINDOW_FUNCTIONS, 4, 14),
         ("Window literals", catalogue.WINDOW_LITERALS, 4, 14),
         ("Joined windows", catalogue.JOIN_WINDOWS, 7, 25),
+        ("Window choices", catalogue.CASE_WINDOWS, 4, 16),
     )
     names = [case[0] for _, cases, _, _ in suites for case in cases]
     if len(names) != len(set(names)):

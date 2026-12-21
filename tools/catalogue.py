@@ -1238,6 +1238,22 @@ ORDER BY TrackId""", [1], (10, 4, 20)),
      [100, 3, 6], (6, 3, 100)),
 ]
 
+CASE_WINDOWS = [
+    ("previous long song", "SELECT TrackId,lag(CASE WHEN Milliseconds>=? THEN Name END,1,'opening') OVER play "
+     "AS previous FROM Track WHERE AlbumId=? WINDOW play AS (ORDER BY TrackId) ORDER BY TrackId LIMIT ?",
+     [240000, 1, 4], (4, 4, 20)),
+    ("next credit", "SELECT TrackId,lead(CASE WHEN Composer IS NULL THEN ? ELSE Composer END,1,?) "
+     "OVER (ORDER BY TrackId) AS credit FROM Track WHERE AlbumId=? ORDER BY TrackId DESC LIMIT ?",
+     ["unknown", "end", 85, 4], (4, 4, 28)),
+    ("duration flags", "SELECT TrackId,first_value(CASE WHEN Milliseconds>=? THEN Milliseconds ELSE -Milliseconds "
+     "END) OVER play AS opening,last_value(CASE WHEN Milliseconds>=? THEN Name ELSE NULL END) OVER play AS closing "
+     "FROM Track WHERE AlbumId=? WINDOW play AS (ORDER BY TrackId ROWS BETWEEN 1 PRECEDING AND 1 FOLLOWING) "
+     "ORDER BY TrackId LIMIT ?", [240000, 240000, 1, 4], (4, 4, 20)),
+    ("second recording", "SELECT TrackId,nth_value(CASE WHEN Composer IS NULL THEN Name ELSE Composer END,?) "
+     "OVER play AS credit FROM Track WHERE AlbumId=? WINDOW play AS (ORDER BY TrackId) ORDER BY TrackId LIMIT ?",
+     [2, 1, 4], (4, 4, 20)),
+]
+
 JOIN_WINDOWS = [
     ("album sequence", "SELECT t.TrackId,b.Title,lag(t.Name) OVER play AS previous FROM Track t "
      "JOIN Album b ON b.AlbumId=t.AlbumId WHERE t.AlbumId=? WINDOW play AS (ORDER BY t.TrackId) "
@@ -1752,7 +1768,7 @@ def run(app, env):
                                ("multiple windows", MULTIPLE_WINDOWS), ("neighbors", NEIGHBORS),
                                ("neighbor inputs", NEIGHBOR_INPUTS), ("window functions", WINDOW_FUNCTIONS),
                                ("paired windows", PAIRED_WINDOWS), ("window literals", WINDOW_LITERALS),
-                               ("joined windows", JOIN_WINDOWS),
+                               ("joined windows", JOIN_WINDOWS), ("conditional windows", CASE_WINDOWS),
                                ("window collations", WINDOW_COLLATIONS), ("result collations", ORDER_COLLATIONS),
                                ("frame values", FRAME_VALUES + FRAME_EXPRESSIONS), ("moving", MOVING),
                                ("grouped windows", GROUP_WINDOWS), ("rolling", DURATIONS),

@@ -43,6 +43,9 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   same budget. Compare repeated and hidden ORDER BY calls in test_window_inspection and make windows.
   Apply arithmetic after all passes and before DISTINCT. Preserve REAL affinity, operand order and parameter
   positions when comparing a repeated ORDER BY expression. Run test_window_math_columns and make windows.
+  For CASE in navigation functions, bind both branches but read only the selected branch. Cache the
+  condition per sorted position and test it on the target, even when the current row falls outside
+  the frame. A selected NULL never triggers the missing-row default. Check test_window_case_budget.
   Reserve predicate argument parameters, then FILTER, then OVER. Bind against source columns or grouped keys.
   Preserve 0 and NULL separately in window operands. Charge private fields to the sort budget and truncate
   before projection. Run `test_window_predicate_limits` and check multiple passes with hidden ORDER BY slots.

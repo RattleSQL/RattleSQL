@@ -32,6 +32,51 @@ class WindowTests(DatabaseCase):
                     for row, ref in zip(actual, expected):
                         self.assertEqual(list(map(type, row)), list(map(type, ref)))
 
+    def test_window_case(self):
+        with closing(sqlite3.connect(self.file)) as db:
+            db.executescript("""CREATE TABLE co(x);
+                       INSERT INTO co VALUES(3),(1),(1),(2);
+                       CREATE TABLE z(k INTEGER PRIMARY KEY, v);
+                       INSERT INTO z VALUES(1,'skipped'),(2,9223372036854775807),(3,NULL),
+                           (4,-9223372036854775808);""")
+        # first-last-value-case-expression-argument in Turso. The two
+        # calls traverse different orders, including ties.
+        self.compare(
+            "SELECT first_value(CASE WHEN x>1 THEN x*10 ELSE -x END) OVER (ORDER BY x DESC),"
+            "last_value(CASE WHEN x>1 THEN x*10 ELSE -x END) OVER (ORDER BY x) FROM co",
+            "SELECT k,lag(CASE WHEN k=1 THEN NULL ELSE v*2 END,0,42) OVER (ORDER BY k),"
+            "lead(CASE WHEN k=1 THEN v ELSE -v END,0,7) OVER (ORDER BY k) FROM z ORDER BY k",
+            "SELECT id,lag(CASE WHEN score>=3 THEN title END,1,'first') OVER w,"
+            "lead(CASE WHEN score IS NULL THEN NULL ELSE score END,1,-1) OVER w "
+            "FROM t WINDOW w AS (ORDER BY id) ORDER BY id DESC",
+            "SELECT id,nth_value(CASE WHEN score>2 THEN score+id ELSE album END,2) OVER w FROM t "
+            "WINDOW w AS (ORDER BY id ROWS BETWEEN 1 PRECEDING AND 1 FOLLOWING) ORDER BY id",
+            "SELECT last_value(CASE WHEN (score=2 OR id=13) AND title<>'THEN ?' THEN title ELSE 'else' END) "
+            "OVER (ORDER BY id) AS x FROM t ORDER BY x,id",
+            "SELECT a.id,lead(CASE WHEN b.score>2 THEN b.title ELSE a.album END) OVER w "
+            "FROM t a LEFT JOIN t b ON a.id=b.id WINDOW w AS (ORDER BY a.id) ORDER BY a.id",
+            "SELECT album,lag(CASE WHEN album IS NULL THEN 'none' ELSE album END) OVER (ORDER BY album) "
+            "FROM t GROUP BY album ORDER BY album",
+            "SELECT id FROM t ORDER BY first_value(CASE WHEN score>2 THEN title ELSE alt END) "
+            "OVER (ORDER BY id ROWS CURRENT ROW),id",
+            "SELECT id,last_value(CASE WHEN score IS NULL THEN id ELSE score END) OVER (ORDER BY id) "
+            "FROM (SELECT id,score FROM t ORDER BY id DESC LIMIT 7) q ORDER BY id",
+        )
+        for arg in ["CASE id WHEN 1 THEN score END", "CASE WHEN id=1 THEN id WHEN id=2 THEN title END",
+                    "CASE WHEN score>1 THEN missing END", "CASE WHEN missing=1 THEN title END",
+                    "CASE WHEN id=1 THEN 1 ELSE missing END", "CASE WHEN id>1 THEN sum(id) END",
+                    "CASE WHEN id=1 THEN id ELSE title+1 END", "CASE WHEN id THEN"]:
+            self.cli(f"SELECT lag({arg}) OVER () FROM t LIMIT 0", error=True)
+
+    def test_window_case_budget(self):
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY);", rows=[(i,) for i in range(4096)])
+        # FIRST_VALUE always selects id=0. Its branch applies to all
+        # 4,096 rows. Only the selected text occupies the result buffer.
+        sql = ("SELECT DISTINCT length(first_value(CASE WHEN id=0 THEN ? ELSE ? END) "
+               "OVER (ORDER BY id)) FROM t")
+        self.assertEqual(self.cli(sql, "text:" + "x"*4096, "text:" + "y"*8192), "[4096]\n")
+        self.assertIn("payload limit", self.cli(sql, "text:" + "x"*4097, "text:", error=True))
+
     def test_window_arithmetic(self):
         # Turso window-nested-in-expression. The left operand must
         # survive projection even when no other expression uses it.

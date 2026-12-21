@@ -62,6 +62,7 @@
         "first-last-value-empty-string-vs-null-vs-empty-blob": 231,
         "first-last-value-null-keys-nulls-last": 250,
         "first-last-value-column-declared-collation": 269,
+        "first-last-value-case-expression-argument": 289,
         "first-last-value-arg-is-key": 302,
         "first-last-value-over-group-by-aggregates": 321,
         "first-last-value-opposite-direction-windows": 345,

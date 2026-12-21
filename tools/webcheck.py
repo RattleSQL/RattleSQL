@@ -257,7 +257,7 @@ def coverage(page, url):
         range.selectNodeContents(th);
         return range.getClientRects().length === 1;
     }""")
-    for text in ("85 parameterized queries", "400 rows", "3,503 titles"):
+    for text in ("89 parameterized queries", "416 rows", "3,503 titles"):
         assert text in page.inner_text("#engines")
     assert "Turso 0.8.4" in page.inner_text("#engines")
     assert "RIGHT JOIN products q" in page.inner_text("#engines pre")

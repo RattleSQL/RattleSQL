@@ -1346,6 +1346,17 @@ def parameter_cases(path):
              "WINDOW w AS (ORDER BY id) ORDER BY id", [0]),
             ("SELECT id,lag(r,?,?) OVER w,lead(r,?,?) OVER w FROM prices WHERE id<=? "
              "WINDOW w AS (PARTITION BY k ORDER BY id) ORDER BY id", [1, "start", 1, b"end", 6]),
+            ("SELECT id,lag(CASE WHEN raw=? THEN b ELSE ? END,?,?) OVER w,lead(CASE WHEN n>=? "
+             "THEN NULL ELSE s END,?,?) OVER w FROM sample WHERE id<=? WINDOW w AS (ORDER BY id) ORDER BY id",
+             ["a\0b", b"\0\xff", 1, None, 8, 2, "end", 15]),
+            ("SELECT id,nth_value(CASE WHEN s=? OR n<? THEN n*? ELSE -id END,?) OVER w FROM sample "
+             "WINDOW w AS (ORDER BY id ROWS BETWEEN ? PRECEDING AND CURRENT ROW) ORDER BY id",
+             ["雪🪐", 2, 2**63-1, 2, 3]),
+            ("SELECT first_value(CASE WHEN label='THEN ?' OR id=? THEN ? END) OVER w,"
+             "last_value(CASE WHEN id>? THEN label ELSE ? END) OVER w FROM names "
+             "WINDOW w AS (ORDER BY id) ORDER BY id", [0, b"a\0b", 3, "first"]),
+            ("SELECT id,lag(CASE WHEN n=? THEN ? ELSE raw END,?) OVER (ORDER BY id) AS prev "
+             "FROM sample WHERE id>=? ORDER BY prev,id LIMIT ?", [17, "雪", 1, 4, 9]),
             ("SELECT id,lag(b,?,?) OVER (ORDER BY id) FROM sample WHERE raw=? ORDER BY id",
              [2, b"\0\xff", "a\0b"]),
             ("SELECT id,lead(s,n,b) OVER w,lag(raw,n,raw) OVER w FROM sample WHERE id>=? "
@@ -1822,6 +1833,10 @@ DATA_ERRORS = [
 
 
 REJECTED = [
+    ("SELECT lag(CASE WHEN n>? THEN ? ELSE b END) OVER () FROM sample", [1]),
+    ("SELECT lead(CASE WHEN n>? THEN ? ELSE b END) OVER () FROM sample", [1, 2, 3]),
+    ("SELECT first_value(CASE WHEN n=? THEN ? ELSE missing END) OVER () FROM sample LIMIT 0", [1, 2]),
+    ("SELECT nth_value(CASE WHEN n=? THEN id ELSE n+? END,?) OVER () FROM sample", [1, b"2", 1]),
     ("SELECT lag(id,?) OVER (ORDER BY a.id) FROM sample a JOIN names b ON a.id=b.id LIMIT 0", [1]),
     ("SELECT lead(b.label,?) OVER (ORDER BY id) FROM sample a JOIN names b ON a.id=b.id", [1]),
     ("SELECT lead(b.label,?,c.id) OVER (ORDER BY a.id) FROM sample a JOIN names b ON a.id=b.id", [1]),

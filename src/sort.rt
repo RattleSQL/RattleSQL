@@ -70,10 +70,27 @@ impl WindowInput<usize> {
     }
 }
 
+// The guard selects a branch on the target row. Unselected operands
+// stay unevaluated, including any arithmetic and large values.
 #[derive(PartialEq)]
-pub struct Neighbor<T> {
+pub struct WindowValue<T, P> {
+    pub primary: WindowInput<T>,
+    pub choice: Option<(P, WindowInput<T>)>,
+}
+
+impl WindowValue<usize, Vec<crate::filter::Step>> {
+    fn branch(&self, selected: bool) -> &WindowInput<usize> {
+        if !selected {
+            if let Some((_, other)) = &self.choice { return other; }
+        }
+        &self.primary
+    }
+}
+
+#[derive(PartialEq)]
+pub struct Neighbor<T, P> {
     pub lead: bool,
-    pub value: WindowInput<T>,
+    pub value: WindowValue<T, P>,
     pub offset: WindowInput<T>,
     pub fallback: WindowInput<T>,
     pub parameter: Option<usize>,
@@ -140,8 +157,8 @@ pub enum WindowFunction {
     PercentRank,
     CumeDist,
     Ntile(i64),
-    FrameValue { value: WindowInput<usize>, pick: Pick<usize>, parameter: Option<usize> },
-    Neighbor(Neighbor<usize>),
+    FrameValue { value: WindowValue<usize, Vec<crate::filter::Step>>, pick: Pick<usize>, parameter: Option<usize> },
+    Neighbor(Neighbor<usize, Vec<crate::filter::Step>>),
     Aggregate {
         kind: crate::group::Kind,
         slot: usize,
@@ -215,11 +232,17 @@ impl Moving {
         // Like Turso's emit_filter_skip, guard both step and inverse.
         // Evaluate once per position, even for overlapping frames.
         let mut included = Vec::new();
-        if let WindowFunction::Aggregate { filter, .. } = function {
-            if !filter.is_empty() {
-                included.reserve(ids.len());
-                for &id in ids { included.push(crate::filter::qualifies(filter, &rows[id])?); }
-            }
+        // A frame can select the same row thousands of times. As for
+        // FILTER, evaluate CASE guards just once per sorted position.
+        let test = match function {
+            WindowFunction::Aggregate { filter, .. } if !filter.is_empty() => Some(filter),
+            WindowFunction::FrameValue { value, .. } | WindowFunction::Neighbor(Neighbor { value, .. }) =>
+                value.choice.as_ref().map(|(program, _)| program),
+            _ => None,
+        };
+        if let Some(program) = test {
+            included.reserve(ids.len());
+            for &id in ids { included.push(crate::filter::qualifies(program, &rows[id])?); }
         }
         Ok(Moving { lo: 0, hi: 0, running: crate::group::Running::new(), candidates: VecDeque::new(), included })
     }
@@ -579,7 +602,8 @@ impl Buffer {
                             match pick.target(&self.rows[ids[j]], real, lo, hi)? {
                                 Some(p) => {
                                     let mut scratch = Value::Null;
-                                    let (source, affinity) = value.read(&self.rows[ids[p]], real, &mut scratch)?;
+                                    let input = value.branch(state.includes(p));
+                                    let (source, affinity) = input.read(&self.rows[ids[p]], real, &mut scratch)?;
                                     crate::group::copy_value(source, affinity, &mut room)?
                                 }
                                 None => Value::Null,
@@ -591,7 +615,7 @@ impl Buffer {
                             let (distance, _) = call.offset.read(row, real, &mut scratch)?;
                             let target = neighbor(call.lead, distance, j, first, limit)?;
                             let (source, affinity) = match target {
-                                Some(p) => call.value.read(&self.rows[ids[p]], real, &mut scratch)?,
+                                Some(p) => call.value.branch(state.includes(p)).read(&self.rows[ids[p]], real, &mut scratch)?,
                                 None => call.fallback.read(row, real, &mut scratch)?,
                             };
                             crate::group::copy_value(source, affinity, &mut room)?

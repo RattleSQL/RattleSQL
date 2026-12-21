@@ -31,6 +31,8 @@
   For frame lookups compare every storage class. Vary the ordinal independently of the value
   expression and include frames with no target. Use a total order for ROWS, then test tied
   RANGE and GROUPS boundaries separately on unindexed data in tests/test_window.py.
+  In window_cases let the condition differ between the current and target rows. Use a non-NULL
+  default to distinguish a missing target from a NULL branch. Check all five functions with make windows.
   For grouped windows vary HAVING before the frame and keep mixed INTEGER and REAL keys.
   Include hidden extrema. They can change the type of the key returned to the caller.
   For derived windows vary the inner page, outer WHERE, partition and order independently.

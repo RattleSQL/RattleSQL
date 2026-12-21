@@ -299,6 +299,7 @@ def queries():
     yield from inherited()
     yield from frame_offsets()
     yield from neighbor_expressions()
+    yield from window_cases()
     yield from frame_expressions()
     yield from window_functions()
 
@@ -364,6 +365,20 @@ def modified_aggregates():
         yield (f"SELECT c,rank() OVER (ORDER BY {raw} DESC,c),{raw} FILTER (WHERE {guard}){edit} AS m,"
                f"lag({raw}) OVER w,sum({raw}) OVER w FROM {table} GROUP BY c {having} "
                f"WINDOW w AS (ORDER BY c {direction}) ORDER BY m,c")
+
+
+def window_cases():
+    # An absent neighbor uses its own default. A target row whose CASE
+    # returns NULL must keep NULL. Vary frame bounds independently.
+    for call, guard, arms, partition, order, frame in product(
+        ["lag({},1,7)", "lead({},2,8)", "first_value({})", "last_value({})", "nth_value({},2)"],
+        ["b>0", "a IS NULL", "id<0 OR b=0", "c='A'"],
+        ["a", "b ELSE -id", "id*2 ELSE b+1", "NULL ELSE c"],
+        ["", "PARTITION BY a "], ["id", "b DESC,id"],
+        ["", "ROWS BETWEEN 1 PRECEDING AND 1 FOLLOWING", "ROWS BETWEEN 1 FOLLOWING AND 2 FOLLOWING"],
+    ):
+        expr = call.format(f"CASE WHEN {guard} THEN {arms} END")
+        yield f"SELECT id,{expr} OVER w FROM t WINDOW w AS ({partition}ORDER BY {order} {frame}) ORDER BY id"
 
 
 def neighbor_expressions():

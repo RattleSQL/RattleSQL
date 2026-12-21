@@ -21,8 +21,8 @@ applying `upper` to a label built by `concat` in a common table expression.
 
 [Compare](https://rattlesql.dev/coverage.html#engines) RattleSQL on main, SQLite 3.53.1 and
 [pyturso 0.8.4](https://pypi.org/project/pyturso/0.8.4/). All three returned the same values,
-types, duplicates and order on **85 parameterized queries**. One query accounts for
-3,503 of the 3,903 rows. It counts recordings of each title with and without case folding.
+types, duplicates and order on **89 parameterized queries**. One query accounts for
+3,503 of the 3,919 rows. It counts recordings of each title with and without case folding.
 
 | Requests | Queries | Rows |
 |---|---:|---:|
@@ -36,10 +36,11 @@ types, duplicates and order on **85 parameterized queries**. One query accounts 
 | [Functions on window results](cli.md#functions-on-window-results) | 4 | 14 |
 | [Window literals and positions](#window-navigation) | 4 | 14 |
 | [Windows over joins](cli.md#windows-over-joins) | 7 | 25 |
+| [Conditional track names](cli.md#conditional-track-names) | 4 | 16 |
 | [Title spellings](#title-spellings) | 1 | 3,503 |
 
 The first four groups preserve the original 52 queries and 269 rows.
-All 85 also matched with SQLite 3.45.1 and 3.46.1 as the reference.
+All 89 also matched with SQLite 3.45.1 and 3.46.1 as the reference.
 
 The [runner](../tools/turso_compare.py) uses the checked CLI and both file and in-memory
 APIs in Python and an installed Node package. The drivers also check column names.
@@ -295,10 +296,12 @@ byte order and 123rd under NOCASE. Counting recordings by title under NOCASE
 visits 58 pages for 3,503 tracks. Five share the title “The Trooper”.
 
 Run `RATTLESQL_BIN=bazel-bin/rattlesql make dialect-navigation` after `make proof`.
-On SQLite 3.45.1, 3.46.1 and 3.53.1 the checked CLI matched **78 of 82** queries
-and refused four before returning any rows. All 38 LAG and LEAD queries matched.
-FIRST_VALUE and LAST_VALUE account for 19 of 21, NTH_VALUE for 21 of 23.
-The four refusals use CASE, UNION ALL or large generated BLOBs.
+On SQLite 3.45.1, 3.46.1 and 3.53.1 the checked CLI matched **79 of 82** queries
+and refused three before returning any rows. All 38 LAG and LEAD queries matched.
+FIRST_VALUE and LAST_VALUE account for 20 of 21, NTH_VALUE for 21 of 23.
+The three refusals use UNION ALL or large generated BLOBs.
+The [CASE example](cli.md#conditional-track-names) checks the difference between
+a missing row and a selected NULL. Four queries on two albums each take four page visits.
 [Results](https://rattlesql.dev/coverage.html#navigation) link each match to its upstream query.
 
 This sample takes every single deterministic SELECT or WITH query with a named setup
@@ -563,7 +566,7 @@ Sort tracks by total album duration without returning that total, or use
 to show one total per album. Both read 3,503 tracks on 58 pages. Album 229
 leads with 70,665,582 ms. Its first track is “A Tale of Two Cities”.
 
-`make windows` generates [25,350 queries](../tools/windows.py) on a separate snapshot.
+`make windows` generates [26,310 queries](../tools/windows.py) on a separate snapshot.
 The fixture mixes INTEGER 1, REAL 1.0, TEXT '1' and a single byte 0x31. The first two
 share a partition, the other two each have their own. In 4,608 cases the same sort keys
 reappear with different frames. These check SQLite's exact traversal on two unindexed
@@ -584,6 +587,7 @@ A further 732 combine two calls, including 84 on tied keys with aliases, column
 numbers and repeated expressions in ORDER BY.
 Another 896 calculate a value on the destination row or an offset or fallback
 on the current row. A frame limited to the current row still permits both lookups.
+Another 960 vary the CASE condition, result types, order, partition and frame across five functions.
 A separate 288 test a single summary row across two frames, including empty inputs and HAVING.
 A further 1,152 queries run windows over groups. With MIN or MAX, even the type of a
 group key can depend on the row that supplies the result. A [regression test](../tests/test_group.py)

@@ -469,6 +469,35 @@ WINDOW play AS (ORDER BY TrackId)
 ORDER BY TrackId;
 ```
 
+### Conditional track names
+
+On main, show the previous song only if it lasted at least four minutes.
+
+```sql
+SELECT TrackId,
+       lag(CASE WHEN Milliseconds >= 240000 THEN Name END, 1, 'opening')
+         OVER play AS previous
+FROM Track WHERE AlbumId = 1
+WINDOW play AS (ORDER BY TrackId)
+ORDER BY TrackId LIMIT 4;
+```
+
+| TrackId | previous |
+|---:|---|
+| 1 | opening |
+| 6 | For Those About To Rock (We Salute You) |
+| 7 | NULL |
+| 8 | NULL |
+
+Track 1 has no predecessor, so LAG supplies its default. Track 7 follows a
+205,662 ms song. LAG finds it, then CASE returns NULL. Filtering with WHERE
+would remove that song from the sequence.
+
+LAG, LEAD, FIRST_VALUE, LAST_VALUE and NTH_VALUE accept one
+`CASE WHEN condition THEN value [ELSE fallback] END` as their first argument.
+Both branches can use a column, a literal, a parameter or one numeric operation.
+The condition and the selected branch read the same row.
+
 <a id="album-openers-and-closers-on-main"></a>
 
 ### Album openers and closers

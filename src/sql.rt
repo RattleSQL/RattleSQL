@@ -5,7 +5,7 @@ use crate::filter::{ComparisonOp, Field, MAX_TERMS, Number, Step, Test};
 use crate::record::{Cell, Row, Value};
 use crate::tree::{Access, Bounds};
 use crate::sort::{ASC, Collation, Direction, Frame, Neighbor, Order, Pick, RowBound, Window, WindowArg, WindowCalc, WindowFunction,
-                  WindowInput, WindowMath, WindowPass};
+                  WindowInput, WindowMath, WindowPass, WindowValue};
 use crate::group::{Format, Groups, Kind, Shape, TextArg, Transform};
 use crate::schema::{Table, columns};
 use crate::token::Tokens;
@@ -1388,8 +1388,8 @@ fn remap_filter<F: FnMut(Option<usize>) -> Check<usize>>(program: &mut [Step], m
 enum WindowCall {
     Ranking(WindowFunction),
     Aggregate { argument: Option<FilterSource>, filter: Option<FilterSource> },
-    Neighbor(Neighbor<Reference>),
-    FrameValue { value: WindowInput<Reference>, pick: Pick<Reference>, parameter: Option<usize> },
+    Neighbor(Neighbor<Reference, FilterSource>),
+    FrameValue { value: WindowValue<Reference, FilterSource>, pick: Pick<Reference>, parameter: Option<usize> },
 }
 
 struct WindowOperand {
@@ -1589,6 +1589,45 @@ fn navigation_input(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize, v
     Ok((input, kind))
 }
 
+fn case_arm(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) -> Prepared<WindowInput<Reference>> {
+    // Preserve negative literals, including the minimum signed integer.
+    if scalar::decimal(t.rest.trim_start()) == 0 && t.eat("-") {
+        let base = WindowArg::Column(reference(t, false)?);
+        let math = WindowMath { op: "*".to_string(), other: WindowArg::Literal(Value::Integer(-1)),
+                                first: false, parameter: None };
+        return Ok(WindowInput { base, math: Some(math) });
+    }
+    Ok(navigation_input(t, params, next, false)?.0)
+}
+
+fn window_value(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize)
+    -> Prepared<(WindowValue<Reference, FilterSource>, Kind)> {
+    if !t.eat("case") {
+        let (primary, kind) = navigation_input(t, params, next, true)?;
+        return Ok((WindowValue { primary, choice: None }, kind));
+    }
+    t.expect("when")?;
+    // As for FILTER, reserve parameters now and bind the predicate after
+    // FROM. A quoted THEN or '?' is one token, not a clause boundary.
+    let start = t.rest;
+    let mut count = 0;
+    let guard = loop {
+        let end = start.len() - t.rest.len();
+        let token = t.next()?;
+        if token.eq_ignore_ascii_case("then") {
+            break FilterSource::reserve(&start[..end], count, params, next)?;
+        }
+        if token == "?" { count += 1; }
+        if token == ";" || token.eq_ignore_ascii_case("case") {
+            return Err(PrepareError::Sql("expected a single WHEN condition"));
+        }
+    };
+    let primary = case_arm(t, params, next)?;
+    let other = if t.eat("else") { case_arm(t, params, next)? } else { WindowInput::literal(Value::Null) };
+    t.expect("end")?;
+    Ok((WindowValue { primary, choice: Some((guard, other)) }, Kind::Key))
+}
+
 // The original SELECT positions still matter for aliases, HAVING and
 // ORDER BY. Only real keys and aggregates go into the group accumulator.
 // Window results occupy the suffix of each surviving group's row.
@@ -1733,6 +1772,15 @@ impl WindowInputs<'_> {
         Ok(WindowInput { base, math })
     }
 
+    fn window_value(&mut self, value: WindowValue<Reference, FilterSource>, kind: &Kind, params: &[Cell<'_>])
+        -> Prepared<WindowValue<usize, Vec<Step>>> {
+        let primary = self.navigation_input(value.primary, kind)?;
+        let choice = if let Some((source, other)) = value.choice {
+            Some((self.predicate(&source, params)?, self.navigation_input(other, &Kind::Key)?))
+        } else { None };
+        Ok(WindowValue { primary, choice })
+    }
+
     fn predicate(&mut self, source: &FilterSource, params: &[Cell<'_>]) -> Prepared<Vec<Step>> {
         let mut program = source.bind(self.table, self.scope, params)?;
         if let Some(group) = &mut self.groups {
@@ -1749,12 +1797,12 @@ impl WindowInputs<'_> {
             WindowCall::Ranking(ranking) => ranking,
             WindowCall::Neighbor(n) => WindowFunction::Neighbor(Neighbor {
                 lead: n.lead, parameter: n.parameter,
-                value: self.navigation_input(n.value, &input)?,
+                value: self.window_value(n.value, &input, params)?,
                 offset: self.navigation_input(n.offset, &Kind::Key)?,
                 fallback: self.navigation_input(n.fallback, &Kind::Key)?,
             }),
             WindowCall::FrameValue { value, pick, parameter } => {
-                let value = self.navigation_input(value, &input)?;
+                let value = self.window_value(value, &input, params)?;
                 let pick = match pick {
                     Pick::First => Pick::First,
                     Pick::Last => Pick::Last,
@@ -2101,7 +2149,7 @@ fn window_call(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize)
         (Kind::Key, Reference { owner: None, column: None })
     } else if name.eq_ignore_ascii_case("first_value") || name.eq_ignore_ascii_case("last_value")
         || name.eq_ignore_ascii_case("nth_value") {
-        let (value, kind) = navigation_input(&mut probe, params, &mut used, true)?;
+        let (value, kind) = window_value(&mut probe, params, &mut used)?;
         input = kind;
         let pick = if name.eq_ignore_ascii_case("first_value") { Pick::First }
             else if name.eq_ignore_ascii_case("last_value") { Pick::Last }
@@ -2121,7 +2169,7 @@ fn window_call(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize)
         probe.expect(")")?;
         (Kind::Key, Reference { owner: None, column: None })
     } else if name.eq_ignore_ascii_case("lead") || name.eq_ignore_ascii_case("lag") {
-        let (value, kind) = navigation_input(&mut probe, params, &mut used, true)?;
+        let (value, kind) = window_value(&mut probe, params, &mut used)?;
         input = kind;
         let offset = if probe.eat(",") {
             let before = used;
@@ -2929,6 +2977,14 @@ fn select_outputs(bounds: &mut Bounds, slots: &[usize], n: usize, sort: &Option<
     }
 }
 
+fn select_window_value(selected: &mut [bool], value: &WindowValue<usize, Vec<Step>>) {
+    select_window_input(selected, &value.primary);
+    if let Some((guard, other)) = &value.choice {
+        select_predicates(selected, guard);
+        select_window_input(selected, other);
+    }
+}
+
 fn select_window_input(selected: &mut [bool], input: &WindowInput<usize>) {
     if let WindowArg::Column(k) = &input.base {
         if *k < selected.len() { selected[*k] = true; }
@@ -2958,13 +3014,14 @@ fn select_fields(bounds: &mut Bounds, slots: &[usize], n: usize, sort: &Option<O
                     if *slot < n { bounds.selected[*slot] = true; }
                 }
                 if let WindowFunction::FrameValue { value, pick, .. } = function {
-                    select_window_input(&mut bounds.selected, value);
+                    select_window_value(&mut bounds.selected, value);
                     if let Pick::Nth(WindowArg::Column(k)) = pick {
                         if *k < n { bounds.selected[*k] = true; }
                     }
                 }
                 if let WindowFunction::Neighbor(call) = function {
-                    for arg in [&call.value, &call.offset, &call.fallback] {
+                    select_window_value(&mut bounds.selected, &call.value);
+                    for arg in [&call.offset, &call.fallback] {
                         select_window_input(&mut bounds.selected, arg);
                     }
                 }
