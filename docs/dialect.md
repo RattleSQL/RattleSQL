@@ -58,15 +58,15 @@ Python and Node. Page counts exclude the schema.
 ## Second sample
 
 The [second sample](https://rattlesql.dev/coverage.html#extra) asks about expressions,
-window functions and JSON. On SQLite 3.46.1 and 3.53.1, the checked CLI matched 417 of
-568 reads in order and refused 151 before returning a row. Of the 568, 470 test JSON.
+window functions and JSON. On SQLite 3.46.1 and 3.53.1, the checked CLI matched 419 of
+568 reads in order and refused 149 before returning a row. Of the 568, 470 test JSON.
 These cases exercise different features from the first sample. Keep the two scores separate.
 
 | Turso suite | Matched | Reads |
 |---|---:|---:|
 | COALESCE | 3 | 3 |
 | GLOB | 9 | 9 |
-| Arithmetic and math | 40 | 43 |
+| Arithmetic and math | 42 | 43 |
 | NULL | 6 | 6 |
 | Window functions | 29 | 37 |
 | JSON | 330 | 470 |
@@ -95,6 +95,26 @@ Exclude 56 expected errors and five multi-statement tests. One query needs the
 operators, which require SQLite 3.47. The [runner](../tools/dialect.py) names these three
 exclusions. Any other SQLite error fails the run. Both samples use the same backup
 procedure, digest checks and typed comparison.
+
+### Track durations
+
+How many seconds past the last full minute does each song on album 1 run?
+
+```sql
+SELECT TrackId, Name, mod(Milliseconds, 60000) AS tail
+FROM Track WHERE AlbumId = 1 ORDER BY tail, TrackId LIMIT 3;
+```
+
+“C.O.D.” comes first at 19.836 seconds past the minute, followed by
+“Snowballed” and “Breaking The Rules”. Sorting by the remainder decodes
+ten index entries and ten tracks. Taking the first three tracks by ID
+decodes three of each. Both plans visit four data pages, excluding the schema.
+
+`make catalogue` compares these queries, a two-column remainder on the album
+index and a count by final millisecond digit through the CLI, Python and Node.
+The [math cases](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/math/default.sqltest#L278-L307)
+cover a constant divisor and a second column. The [matrix](../tests/test_functions.py)
+checks 16,384 results including signed zeros against SQLite 3.45.1, 3.46.1 and 3.53.1.
 
 ## Window navigation
 

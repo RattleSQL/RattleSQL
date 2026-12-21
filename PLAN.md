@@ -15,10 +15,10 @@ disposable files until locking, atomicity, durability and recovery have independ
 The pathless [writer](writer/README.md) and [SQL recovery demo](docs/transactions.md#one-query-two-answers)
 share a parser. Only disposable tests can persist a transaction.
 
-**Next action.** Add mod(x,y) for numeric values and columns. Start with Turso math.sqltest lines 279 and 297.
-Keep REAL results distinct from integer %. Check NULL, zero divisors, signs and large values against SQLite.
-Use src/scalar.rt, src/sql.rt, tests/test_functions.py and bindings/fixture.py. Test Chinook track durations
-with make catalogue. Compare SQLite 3.46.1 and 3.53.1 before running make dialect-extra-record.
+**Next action.** Filter on mod(x,y) in WHERE, ON and aggregate FILTER. Preserve both physical slots, rowid and
+three-valued logic. Start with src/sql.rt predicate, remap_filter and select_predicates plus src/filter.rt.
+Test remainders in tests/test_functions.py and bindings/fixture.py. Compare indexed and scanned Chinook durations
+with make catalogue. Keep the pinned comparisons exact.
 
 Run `make test matrix dialect` for reads. [The 358 reads](docs/dialect.md) compare one closed
 snapshot with SQLite. For new matches run `make dialect-record` and review the named changes.
@@ -45,7 +45,7 @@ The C API accepts paths and complete byte images. Column names arrive before sca
   shared library, then the current packages in fresh processes. Set `RATTLESQL_PREVIOUS` to reuse old builds.
   New drivers reject the old engine on import. Node must resolve native symbols before the first query.
 - `make bindings-corpus bindings-node-corpus` compares [91 queries](docs/corpus.md) with SQLite.
-  [993 binding cases](bindings/fixture.py) also compare integer, text, BLOB and NULL parameters on both sources.
+  [1,009 binding cases](bindings/fixture.py) also compare integer, text, BLOB and NULL parameters on both sources.
   [BINARY equality](docs/indexes.md#text-and-blob-parameters) can use a covering index.
   `make bindings-indexes` compares the Linux read traces with scans. No non-binary text comparisons.
   [Parameter slices](bindings/README.md#what-was-checked) have checked bounds and contents.
@@ -155,6 +155,9 @@ languages and the acceptance details are working proposals.
     Test both cancellation paths and four Chinook requests. Keep merged names out until they can coalesce.
     [Text prefixes](docs/dialect.md#matching-text-prefixes) work in SELECT, GROUP BY and equality joins.
     Test LOWER and UPPER at 65,536 and 65,537 pairs with `make joins`. Seven requests run in `make catalogue`.
+  - [Remainders](docs/dialect.md#track-durations) match both mod() queries. Test 16,384 REAL results
+    and signed zeros in test_mod_matrix. Keep the hidden divisor in projections, sorts, groups and covering scans.
+    Leave sin() out. Rattle and SQLite differ at 653 on Linux x86-64 despite matching the five pinned inputs.
   - [Time of day](docs/dialect.md#time-of-day) matches 5,769 inputs. Keep clock-dependent calls unsupported.
     Check both true and unknown WHERE with RIGHT JOIN. The original 358 reads now all match, 355 in order.
   - Constant CASE, COALESCE and IFNULL support lazy evaluation. Check `tests/test_constants.py`.
@@ -201,7 +204,7 @@ languages and the acceptance details are working proposals.
     The same 32 IDs repeated across 4,096 requests still visit four pages. Check 64 and 65 distinct IDs
     with test_distinct_probes. Track 1, its album and artist need three decoded records. Run `make scale catalogue`.
     [Three songs](https://rattlesql.dev/coverage.html#credits) shows four plans with per-table counts.
-  - A [second sample](docs/dialect.md#second-sample) matches 417/568. 470 statements test JSON.
+  - A [second sample](docs/dialect.md#second-sample) matches 419/568. 470 statements test JSON.
     Use `make dialect-extra` with SQLite 3.46+ and JSON. Keep the first 358 queries fixed.
     [COALESCE and IFNULL](docs/dialect.md#missing-composer-credits) support one column per table call.
     [All nine GLOB reads](docs/dialect.md#title-search) match. Filters accept a pattern from another column.

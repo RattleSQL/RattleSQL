@@ -11,7 +11,7 @@ pub fn starts(t: &Tokens<'_>, booleans: bool) -> bool {
         if c.is_ascii_digit() || b"('?.+-~".contains(c) { return true; }
     }
     if crate::json::start(&mut probe).is_some() || constructor(&mut probe).is_some() { return true; }
-    if probe.eat("time") || probe.eat("typeof") || probe.eat("coalesce") || probe.eat("ifnull") || probe.eat("cast")
+    if probe.eat("mod") || probe.eat("time") || probe.eat("typeof") || probe.eat("coalesce") || probe.eat("ifnull") || probe.eat("cast")
         || probe.eat("printf") || probe.eat("format") || probe.eat("glob") || probe.eat("like") { return probe.eat("("); }
     s.starts_with("x'") || s.starts_with("X'") || probe.eat("null") || probe.eat("case")
         || (booleans && (probe.eat("true") || probe.eat("false")))
@@ -185,6 +185,20 @@ fn parts(x: Value) -> Check<(i64, f64, bool)> {
 
 fn real(v: f64) -> Value {
     if v.is_nan() { Value::Null } else { Value::Real(v) }
+}
+
+// Turso Value::exec_math_binary converts both inputs to binary64 before
+// fmod. SQL % instead takes integer prefixes, even on REAL operands.
+pub fn modulo(left: &Cell<'_>, right: &Cell<'_>) -> Check<Value> {
+    let number = |cell: &Cell<'_>| match cell {
+        Cell::Integer(n) => Ok(Some(*n as f64)),
+        Cell::Real(x) if x.is_finite() => Ok(Some(*x)),
+        Cell::Null => Ok(None),
+        _ => Err("mod requires finite numeric inputs"),
+    };
+    let (Some(x), Some(y)) = (number(left)?, number(right)?) else { return Ok(Value::Null); };
+    if y == 0.0 { return Ok(Value::Null); }
+    Ok(Value::Real(x % y))
 }
 
 fn shift(x: i64, y: i64, left: bool) -> i64 {
@@ -468,6 +482,17 @@ fn primary(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize,
         state.json = false;
         if !active { return Ok(Value::Null); }
         return Ok(template.render(&value.cell(), &mut state.room)?);
+    }
+    if t.eat("mod") {
+        t.expect("(")?;
+        let before = *next;
+        let left = evaluate(t, params, next, state, depth+1, active)?;
+        t.expect(",")?;
+        let right = evaluate(t, params, next, state, depth+1, active)?;
+        t.expect(")")?;
+        state.json = false;
+        if !active { return Ok(Value::Null); }
+        return modulo(&left.cell(), &right.cell()).map_err(|e| crate::sql::operand_error(before, *next, e));
     }
     if t.eat("time") {
         t.expect("(")?;

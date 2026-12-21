@@ -500,6 +500,18 @@ Put a number, NULL or integer parameter on the right. Use a plain SELECT without
 grouping or DISTINCT. Order by a source column. Ordering by a calculation's
 alias or position is unsupported.
 
+### Floating-point remainder
+
+`mod(x,y)` converts both numbers to REAL before division. For example,
+`SELECT mod(5.75,2.25), 5.75 % 2.25` gives `[1.25,1.0]`. The `%` operator
+truncates both inputs to integers. A negative dividend gives a negative
+remainder. A zero divisor or a NULL input gives NULL.
+
+Use finite numbers or NULL in constant expressions. In a table query use
+two numeric columns, or one column with a number, integer parameter or NULL
+in either position. You can sort, group and use DISTINCT on the result.
+Text and BLOB operands are unsupported. [Try the track query](dialect.md#track-durations).
+
 <a id="column-functions-on-main"></a>
 
 ### Column functions

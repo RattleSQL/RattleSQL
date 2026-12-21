@@ -62,6 +62,8 @@
         "bitwise-and-int-agg-int-agg": 247,
         "bitwise-or-int-agg": 254,
         "bitwise-and-int-agg-int-agg-2": 261,
+        "mod-products-id": 279,
+        "mod-products-price-id": 297,
         "remainder-float-agg": 308,
         "remainder-int-agg": 318,
         "remainder-agg-int": 325,

@@ -54,6 +54,7 @@ fn resolve(table: &Table, name: &str) -> Check<usize> {
 
 // Keep a quoted dot inside an identifier. Resolve the qualifier only once
 // FROM has established the source spelling visible to the rest of the query.
+#[derive(PartialEq)]
 pub struct Reference {
     pub owner: Option<String>,
     pub column: Option<String>, // None is a projection wildcard
@@ -623,8 +624,47 @@ fn json_aggregate(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize,
 
 // Parse bound projection arguments in their written order, before FROM.
 // A derived input may itself consume parameters after this call.
+fn modulo_column(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize)
+    -> Prepared<Option<(Reference, Key)>> {
+    let mut probe = Tokens { rest: t.rest };
+    if !probe.eat("mod") || !probe.eat("(") { return Ok(None); }
+    t.rest = probe.rest;
+    let result = if scalar::starts(t, false) {
+        let v = scalar::numeric_argument(t, params, next)?;
+        t.expect(",")?;
+        (reference(t, false)?, Key::ModConstant(v, true))
+    } else {
+        let left = reference(t, false)?;
+        t.expect(",")?;
+        let op = if scalar::starts(t, false) { Key::ModConstant(scalar::numeric_argument(t, params, next)?, false) }
+            else { Key::ModName(reference(t, false)?) };
+        (left, op)
+    };
+    t.expect(")")?;
+    Ok(Some(result))
+}
+
+fn bind_modulo(op: &mut Key, key: usize, table: &Table, visible: &Scope) -> Check<()> {
+    let numeric = |slot| {
+        let d = domain(table, slot);
+        if d.numeric || d.decimal { Ok(()) } else { Err("mod requires numeric columns") }
+    };
+    numeric(key)?;
+    if let Key::ModName(field) = op {
+        let slot = label_key(field, table, visible)?;
+        numeric(slot)?;
+        *op = Key::ModColumn(if slot == table.cols.len() { slot } else { table.cols[slot].stored });
+    }
+    Ok(())
+}
+
 pub fn key_call(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) -> Prepared<Option<(Item, Calculation)>> {
     let start = t.rest.trim_start();
+    if let Some((field, op)) = modulo_column(t, params, next)? {
+        let expression = start[..start.len()-t.rest.len()].to_string();
+        let item = Item::key(field, expression, alias(t, false)?);
+        return Ok(Some((item, Calculation::Key(op))));
+    }
     if let Some((field, slice)) = slice_call(t, params, next)? {
         let expression = start[..start.len()-t.rest.len()].to_string();
         let label = alias(t, false)?;
@@ -2356,6 +2396,11 @@ fn comparison_key(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) -> 
 
 fn computed_column(t: &mut Tokens<'_>, table: &Table, visible: &Scope, params: &[Cell<'_>],
                    next: &mut usize, computed: &mut Vec<(usize, Key)>) -> Prepared<Option<usize>> {
+    if let Some((field, mut op)) = modulo_column(t, params, next)? {
+        let key = label_key(&field, table, visible)?;
+        bind_modulo(&mut op, key, table, visible)?;
+        return Ok(Some(computed_slot(table, key, op, computed)?));
+    }
     if let Some((field, slice)) = slice_call(t, params, next)? {
         let slot = text_slot(field, table, visible)?;
         return Ok(Some(computed_slot(table, slot, Key::Slice(slice), computed)?));
@@ -2525,11 +2570,22 @@ fn buffered_order(bounds: &mut Bounds, table: &Table, mut keys: Vec<(usize, Dire
 
 // Read the union of projected, sorting and predicate fields in storage order.
 // The rowid alias lives in the cell key outside the record.
+fn select_outputs(bounds: &mut Bounds, slots: &[usize], n: usize, sort: &Option<Order>,
+                  calculations: &[(usize, Calculation)]) {
+    select_fields(bounds, slots, n, sort);
+    for (_, calc) in calculations {
+        if let Calculation::Key(op) = calc {
+            if let Some(i) = op.second() { if i < n { bounds.selected[i] = true; } }
+        }
+    }
+}
+
 fn select_fields(bounds: &mut Bounds, slots: &[usize], n: usize, sort: &Option<Order>) {
     bounds.selected = vec![false; n];
     if let Some(order) = sort {
-        for &(slot, _) in &order.computed {
-            if slot < n { bounds.selected[slot] = true; }
+        for (slot, op) in &order.computed {
+            if *slot < n { bounds.selected[*slot] = true; }
+            if let Some(i) = op.second() { if i < n { bounds.selected[i] = true; } }
         }
         for &(slot, _) in &order.keys {
             if slot < n { bounds.selected[slot] = true; }
@@ -3241,7 +3297,10 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
             };
             kinds.push(Kind::Key);
             slots.push(slot);
-            if let Some(calc) = calc {
+            if let Some(mut calc) = calc {
+                if let Calculation::Key(op @ (Key::ModConstant(..) | Key::ModName(_))) = &mut calc {
+                    bind_modulo(op, slot, &table, visible)?;
+                }
                 if matches!(calc, Calculation::Arithmetic(_)) && slot < cols.len() && !cols[slot].filterable && !cols[slot].real {
                     return Err(PrepareError::Sql("expected a numeric column"));
                 }
@@ -3591,8 +3650,9 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
         for &(slot, _) in &by {
             if slot < cols.len() { bounds.selected[slot] = true; }
         }
-        for (slot, _) in &computed {
+        for (slot, op) in &computed {
             if *slot < cols.len() { bounds.selected[*slot] = true; }
+            if let Some(i) = op.second() { if i < cols.len() { bounds.selected[i] = true; } }
         }
         for kind in &kinds {
             if let Kind::List(_, format, keys) = kind {
@@ -3666,7 +3726,7 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
             && (bounds.table() || narrowed.is_some() || buffered_index.is_some()) {
             if let Some(order) = &mut sort { order.bound_rowids(cols.len(), &mut bounds.desc); }
         }
-        select_fields(&mut bounds, &slots, cols.len(), &sort);
+        select_outputs(&mut bounds, &slots, cols.len(), &sort, &calculations);
         if let Some(j) = &join { select_join(&mut bounds.selected, j); }
         return Ok(Plan { constants: None, transforms, membership, calculations, root, bounds, slots, real, column_names, join, sort, groups: None });
     }
@@ -3679,7 +3739,7 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
         for slot in &mut slots { *slot = cols[*slot].stored; }
         for i in 0..cols.len() { real[cols[i].stored] = cols[i].real; }
         if let Some(key) = bounds.filter { bounds.filter = Some(cols[key].stored); }
-        if !all { select_fields(&mut bounds, &slots, cols.len(), &sort); }
+        if !all { select_outputs(&mut bounds, &slots, cols.len(), &sort, &calculations); }
         return Ok(Plan { constants: None, transforms, membership, calculations, root, bounds, slots, real, column_names, join, sort, groups: None });
     }
 
@@ -3718,6 +3778,12 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
         for &slot in &slots {
             if slot != key && slot != cols.len() { covered = false; }
         }
+        // Both inputs must fit before replacing table slots with index slots.
+        for (_, calc) in &calculations {
+            if let Calculation::Key(Key::ModColumn(i)) = calc {
+                if *i != key && *i != cols.len() { covered = false; }
+            }
+        }
         // A fixed numeric or BINARY key leaves strictly ordered rowids.
         let lookup = list || (equality && matches!(bounds.test, Test::Span(_, _) | Test::Bytes(_)));
         if eligible && (covered || lookup) {
@@ -3728,10 +3794,13 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
                     bounds.access = Access::Covering;
                     bounds.filter = Some(0);
                     for slot in &mut slots { *slot = if *slot == key { 0 } else { 1 }; }
+                    for (_, calc) in &mut calculations {
+                        if let Calculation::Key(Key::ModColumn(i)) = calc { *i = if *i == key { 0 } else { 1 }; }
+                    }
                     real = vec![cols[key].real, false];
                 } else {
                     bounds.access = Access::Lookup(root);
-                    if !all { select_fields(&mut bounds, &slots, cols.len(), &None); }
+                    if !all { select_outputs(&mut bounds, &slots, cols.len(), &None, &calculations); }
                 }
                 root = index;
             }
@@ -3745,7 +3814,7 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
         if !result && membership.is_none() {
             if let Some(order) = &mut sort { order.bound_rowids(cols.len(), &mut bounds.desc); }
         }
-        if !all { select_fields(&mut bounds, &slots, cols.len(), &sort); }
+        if !all { select_outputs(&mut bounds, &slots, cols.len(), &sort, &calculations); }
     }
     Ok(Plan { constants: None, transforms, membership, calculations, root, bounds, slots, real, column_names, join, sort, groups: None })
 }
@@ -3767,6 +3836,9 @@ pub fn project<'a>(plan: &'a Plan, row: &'a Row, scratch: &'a mut Vec<(usize, Va
             values.push(field.cell());
         }
     }
-    crate::function::apply(&plan.calculations, &mut values, scratch)?;
+    crate::function::apply(&plan.calculations, &mut values, scratch, |i| {
+        if i == plan.real.len() { return Ok(Cell::Integer(row.id)); }
+        Ok(row.fields.get(i).ok_or("missing second calculation input")?.cell())
+    })?;
     Ok(values)
 }

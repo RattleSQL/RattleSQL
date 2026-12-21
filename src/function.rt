@@ -1,4 +1,4 @@
-// One input slot per computed column. Keep the source borrowed, and retain
+// Borrow the original inputs to a computed column and retain
 // any generated strings until the consumer returns from its row callback.
 use crate::{Cell, Check, Value, scalar};
 use crate::sort::BYTES;
@@ -56,6 +56,9 @@ impl Slice {
 // input. Keep NULL separate from false until a WHERE test consumes it.
 #[derive(PartialEq)]
 pub enum Key {
+    ModConstant(Value, bool), // true if the constant is the dividend
+    ModName(crate::sql::Reference), // second column, before binding FROM
+    ModColumn(usize), // second physical slot, including the rowid sentinel
     Slice(Slice),
     Json(crate::json::Call),
     Length,
@@ -66,8 +69,25 @@ pub enum Key {
 }
 
 impl Key {
+    pub fn second(&self) -> Option<usize> {
+        if let Key::ModColumn(i) = self { Some(*i) } else { None }
+    }
+
+    // Read both fields from the original record. A sibling output may
+    // already have transformed its own copy of the divisor.
+    pub fn on_row<'a, F: Fn(usize) -> Check<Cell<'a>>>(&self, cell: &Cell<'_>, room: &mut usize, get: F)
+        -> Check<Value> {
+        if let Key::ModColumn(i) = self { return scalar::modulo(cell, &get(*i)?); }
+        self.evaluate(cell, room)
+    }
+
     pub fn same(&self, other: &Key) -> bool {
         match (self, other) {
+            (Key::ModColumn(a), Key::ModColumn(b)) => a == b,
+            (Key::ModConstant(a, x), Key::ModConstant(b, y)) => x == y && match (a, b) {
+                (Value::Real(l), Value::Real(r)) => l.to_bits() == r.to_bits(),
+                _ => a == b,
+            },
             (Key::Length, Key::Length) | (Key::Time, Key::Time) => true,
             (Key::NullTest(a), Key::NullTest(b)) => a == b,
             (Key::Slice(a), Key::Slice(b)) => a == b,
@@ -84,6 +104,9 @@ impl Key {
         match self {
             // Like Turso's IsNull instruction, inspect only the storage class.
             Key::NullTest(negate) => Ok(Value::Integer((matches!(cell, Cell::Null) != *negate) as i64)),
+            Key::ModConstant(v, true) => scalar::modulo(&v.cell(), cell),
+            Key::ModConstant(v, false) => scalar::modulo(cell, &v.cell()),
+            Key::ModName(_) | Key::ModColumn(_) => Err("missing mod input"),
             Key::Length => length(cell),
             Key::Time => crate::time::read(cell, room),
             Key::Slice(slice) => slice.evaluate(cell, room),
@@ -113,7 +136,8 @@ pub fn append_keys(row: &mut crate::Row, width: usize, computed: &[(usize, Key)]
     row.fields.push(Value::Integer(row.id));
     let mut room = BYTES;
     for (slot, operation) in computed {
-        let value = operation.evaluate(&row.fields[*slot].cell(), &mut room)?;
+        let value = operation.on_row(&row.fields[*slot].cell(), &mut room,
+            |i| Ok(row.fields.get(i).ok_or("missing computed key input")?.cell()))?;
         row.fields.push(value);
     }
     Ok(())
@@ -290,8 +314,8 @@ pub fn aggregate(calc: &Calculation, source: &Value, room: &mut usize) -> Check<
     }
 }
 
-pub fn apply<'a>(calculations: &'a [(usize, Calculation)], cells: &mut [Cell<'a>],
-                 scratch: &'a mut Vec<(usize, Value)>) -> Check<()> {
+pub fn apply<'a, F: Fn(usize) -> Check<Cell<'a>>>(calculations: &'a [(usize, Calculation)], cells: &mut [Cell<'a>],
+                 scratch: &'a mut Vec<(usize, Value)>, get: F) -> Check<()> {
     let mut room = BYTES;
     for (i, calc) in calculations {
         let cell = &cells[*i];
@@ -302,7 +326,7 @@ pub fn apply<'a>(calculations: &'a [(usize, Calculation)], cells: &mut [Cell<'a>
                 constant.cell()
             }
             Calculation::TypeOf => Cell::Text(storage(cell)),
-            Calculation::Key(key) => match key.evaluate(cell, &mut room)? {
+            Calculation::Key(key) => match key.on_row(cell, &mut room, |k| get(k))? {
                 Value::Integer(n) => Cell::Integer(n),
                 Value::Real(x) => Cell::Real(x),
                 Value::Null => Cell::Null,

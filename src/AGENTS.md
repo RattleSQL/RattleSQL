@@ -213,6 +213,9 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   out of the index scan. Run `make catalogue` for the three access paths on Track.AlbumId.
 - Compute column arithmetic after restoring rowids and REAL affinity. Reject orders by an arithmetic
   alias or position. Sorting by the source column can reverse the result.
+- For mod() use binary64 remainder. Keep % on SQLite's integer path. Resolve both fields before streaming
+  and use physical slots for the second field, including WITHOUT ROWID. Only an index containing both can
+  cover the projection. Include the divisor when comparing sort keys. Test both plans in test_mod_inputs.
 - For [column functions](function.rt), fill owned results before borrowing text for the callback.
   Parse an integer format once, before scanning rows. Share integer_value with CAST. NULL prints as
   zero. Preserve sign flag order and test padding against both SQLite versions in test_integer_format_flags.

@@ -344,6 +344,17 @@ JOIN_RESULTS = [
 ]
 
 
+REMAINDERS = [
+    ("duration", "SELECT TrackId,mod(Milliseconds,?) AS tail "
+     "FROM Track WHERE AlbumId=? ORDER BY TrackId LIMIT ?", [60000, 1, 3], (3, 4, 6)),
+    ("minute boundary", "SELECT TrackId,Name,mod(Milliseconds,?) AS tail "
+     "FROM Track WHERE AlbumId=? ORDER BY tail,TrackId LIMIT ?", [60000, 1, 3], (3, 4, 20)),
+    ("album buckets", "SELECT TrackId,mod(TrackId,AlbumId) AS bucket "
+     "FROM Track WHERE AlbumId=? ORDER BY TrackId", [3], (3, 2, 3)),
+    ("last digit", "SELECT mod(Milliseconds,?) AS digit,count(*) AS tracks "
+     "FROM Track GROUP BY digit ORDER BY digit", [10], (10, 58, 3503)),
+]
+
 COMPARISONS = [
     ("stream credits", "SELECT TrackId,Name,Composer IS NULL AS missing FROM Track "
      "ORDER BY TrackId LIMIT ?", [3], (3, 2, 3)),
@@ -1358,7 +1369,7 @@ def run(app, env):
         filter_results = {}
         for group, queries in (("columns", COLUMN_FILTERS), ("derived", DERIVED),
                                ("arithmetic", AGGREGATES), ("aliases", ALIASES), ("length", LENGTHS),
-                               ("wrapped", WRAPPED), ("comparisons", COMPARISONS),
+                               ("wrapped", WRAPPED), ("comparisons", COMPARISONS), ("remainders", REMAINDERS),
                                ("join results", JOIN_RESULTS), ("nested", NESTED), ("CASE", CASE_FILTERS),
                                ("batch", BATCHES), ("NULL order", NULL_ORDER), ("tables", MULTI_TABLE),
                                ("left operand", LEFT_MATH), ("prices", MONEY), ("outer totals", OUTER_TOTALS),

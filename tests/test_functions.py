@@ -28,6 +28,73 @@ class Functions(DatabaseCase):
                     for row, ref in zip(actual, expected):
                         self.assertEqual(list(map(type, row)), list(map(type, ref)))
 
+    def test_mod(self):
+        # Turso math.sqltest 279 and 297. The result is REAL even for
+        # integer operands. SQLite's % operator truncates both inputs.
+        self.compare(
+            "SELECT mod(5,3),5%3,mod(-5.5,2.25),-5.5%2.25,mod(4,0),mod(NULL,2),mod(3,NULL)",
+            "SELECT mod(9007199254740993,2),mod(9223372036854775807,3),mod(-9223372036854775808,-1)",
+            "SELECT mod(3+4,mod(11,4)),typeof(mod(5,2)),mod(-6,3),mod(2,0.25)",
+            "SELECT id,mod(t.id,3),mod(t.r,t.id),mod(n, r),mod(1.25,n) FROM t ORDER BY id",
+            "SELECT mod(r,n),mod(n,r),mod(r,r),mod(id,rowid) FROM t ORDER BY id DESC LIMIT 3",
+            "SELECT mod(r,n) AS v,id FROM t ORDER BY v DESC NULLS LAST,id",
+            "SELECT id FROM t ORDER BY mod(r,n),id",
+            "SELECT DISTINCT mod(n,id) FROM t ORDER BY 1",
+            "SELECT mod(n,id) AS residue,count(*) FROM t GROUP BY residue ORDER BY 1",
+            "SELECT mod(id,3),count(*) FROM t GROUP BY mod(id,3) ORDER BY 1",
+            "SELECT mod(x.r,x.n) AS v FROM (SELECT r,n FROM t ORDER BY id LIMIT 4) x ORDER BY v",
+            "SELECT mod(a.n,b.r) FROM t a LEFT JOIN t b ON b.id=a.n ORDER BY a.id",
+        )
+
+    def test_mod_matrix(self):
+        # Exact signs matter even when x is a negative multiple of y.
+        rng = random.Random(1729)
+        values = [None, 0, 1, -1, 2**53+1, -(2**63), 2**63-1, 0.25, -2.5,
+                  5e-324, -1e-300, 1e308, -1.7976931348623157e308]
+        pairs = list(itertools.product(values, repeat=2))
+        for _ in range(4096 - len(pairs)):
+            pairs.append(tuple(rng.uniform(-1, 1) * 2.0**rng.randrange(-1074, 1024) for _ in range(2)))
+        self.create("CREATE TABLE t(a NUMERIC,b NUMERIC)", 512, pairs)
+        sql = "SELECT mod(a,b),mod(b,a),mod(a,0.75),mod(1.25,b) FROM t ORDER BY rowid"
+        with closing(sqlite3.connect(self.file.as_uri()+"?mode=ro&immutable=1", uri=True)) as db:
+            expected = db.execute(sql).fetchall()
+        actual = [json.loads(line) for line in self.cli(sql).splitlines()]
+        self.assertEqual(len(actual), len(expected))
+        for i, (row, ref) in enumerate(zip(actual, expected)):
+            self.assertEqual([None if x is None else x.hex() for x in row],
+                             [None if x is None else x.hex() for x in ref], i)
+
+    def test_mod_inputs(self):
+        self.create("""CREATE TABLE t(id INTEGER PRIMARY KEY,k INTEGER,v REAL);
+                       CREATE INDEX ix ON t(k);
+                       INSERT INTO t VALUES(-3,4,3.75),(2,4,-1.25),(8,4,1.5),(9,5,NULL);""", 512)
+        self.compare(
+            "SELECT mod(k,id),mod(id,k) FROM t INDEXED BY ix WHERE k=4 ORDER BY id",
+            "SELECT mod(id,v),mod(v,k) FROM t INDEXED BY ix WHERE k=4 ORDER BY id",
+            "SELECT mod(id,k),mod(id,v) FROM t WHERE k=4 ORDER BY mod(id,k),id",
+            "SELECT id,mod(id,k) AS a,mod(id,v) AS b FROM t ORDER BY b,a,id",
+            "SELECT mod(id,k) AS v,mod(k,id) AS w FROM t ORDER BY 2,1",
+            "SELECT mod(k,id),count(*) FROM t GROUP BY mod(k,id) ORDER BY 1",
+            "SELECT mod(id,v),count(*) FROM (SELECT id,v FROM t ORDER BY id) GROUP BY 1 ORDER BY 1",
+            "SELECT mod(id,k) FROM t WHERE id>=-3 ORDER BY mod(k,id) DESC,id")
+        self.create("""CREATE TABLE t(x INTEGER,y REAL,k INTEGER PRIMARY KEY DESC) WITHOUT ROWID;
+                       INSERT INTO t VALUES(4,3.75,-3),(5,-1.25,2),(6,NULL,5);""")
+        self.compare(
+            "SELECT k,mod(k,x),mod(y,k),mod(x,y) FROM t ORDER BY k",
+            "SELECT k,mod(x,y) AS r FROM t ORDER BY r,k",
+            "SELECT mod(x,k),count(*) FROM t GROUP BY mod(x,k) ORDER BY 1")
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,mod INTEGER, v REAL)",
+                    rows=[(1, 2, "not numeric")])
+        self.compare("SELECT mod,mod(mod,id) FROM t")
+        self.cli("SELECT mod(id,v) FROM t", error=True)
+
+    def test_mod_limits(self):
+        for expr in ("mod()", "mod(1)", "mod(1,2,3)", "mod('2x',3)", "mod(x'32',2)"):
+            self.cli("SELECT " + expr, error=True)
+        for expr in ("mod(n)", "mod(s,2)", "mod(b,n)", "mod(1,b)", "mod(n,r,3)",
+                     "mod(r,other.n)", "mod(other.r,id)", "mod(r,missing)", "mod(*,1)"):
+            self.cli("SELECT " + expr + " FROM t LIMIT 0", error=True)
+
     def test_time(self):
         # Pinned scalar-functions-datetime.sqltest, plus range and NULL boundaries.
         self.compare(

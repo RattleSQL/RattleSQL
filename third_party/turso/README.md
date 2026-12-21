@@ -3,6 +3,10 @@
 Copyright 2024 the Turso authors. Distributed under the [MIT license](LICENSE.md).
 The upstream revision is [e716c4d73a63](https://github.com/tursodatabase/turso/tree/e716c4d73a63fcca51961b8ecdc1e6e8678685fb).
 
+* [exec_math_binary](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/vdbe/value.rs#L1198-L1238)
+  converts both arguments to binary64 before calling libm fmod. [RattleSQL](../../src/scalar.rt)
+  uses Rattle's floating-point remainder after the same numeric conversion. It handles a zero
+  divisor as SQL NULL and rejects text and BLOB inputs. See math.sqltest lines 279 and 297.
 * [order_by_deduplicate_result_columns](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/translate/order_by.rs#L662)
   reuses the sorter entry when a result repeats an ordering expression. [RattleSQL](../../src/sql.rt)
   compares the physical input, operation and typed operands in place of Turso's AST.
