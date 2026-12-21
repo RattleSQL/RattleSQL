@@ -293,6 +293,9 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   and must still traverse the entire index. Check test_exists_indexes and test_group_probe_progress.
   Keep numeric equality distinct from BETWEEN with equal endpoints. For DESC the latter can select
   a different storage class. Test one IN item and a repeated item in test_ordered_count_ranges.
+  For grouped windows, use the innermost pass for index direction. Leave the final sort intact.
+  Store every group that passes HAVING, including hidden fields and window slots. Never page or rank
+  candidates early. Check test_indexed_window_types and test_indexed_window_limits.
 - For grouped equality lookups, select hidden inputs before choosing a covering plan. Remap
   group keys, aggregate operands, FILTER inputs, separators and input order together. Keep the group pagination
   out of the index scan. Run `make catalogue` for the three access paths on Track.AlbumId.

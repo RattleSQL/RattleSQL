@@ -4504,7 +4504,7 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
     }
     // A join restores each input's primary key in the combined row.
     // Window functions see the final layout after ON and WHERE.
-    if !pending.is_empty() && (table.leading.is_some() || forced) {
+    if !pending.is_empty() && (table.leading.is_some() || (forced && !grouped)) {
         return Err(PrepareError::Sql("window functions require rowid tables or query results"));
     }
     if distinct {
@@ -4673,7 +4673,7 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
         // A single interval or sorted point seeks preserve adjacent runs.
         // Never discard a residual predicate or apply a rowid bound to an index.
         let ordered = if !result && join.is_none() && membership.is_none() && table.leading.is_none()
-            && !matches!(hint, Some(Indexed::NotIndexed)) && window.is_none()
+            && !matches!(hint, Some(Indexed::NotIndexed))
             && computed.is_empty() && filters.is_empty() && by.len() == 1
             && by[0].0 < cols.len() && !cols[by[0].0].alias
             && (!filtered || (bounds.filter == Some(by[0].0) && bounds.program.is_empty()
@@ -4695,7 +4695,7 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
             group_index(&mut bounds, key, root, &mut slots, &mut kinds, &mut by, &mut real, &mut filters)?;
             root = index;
         }
-        if forced && ordered.is_none() && !bounds.secondary() {
+        if forced && ordered.is_none() && (window.is_some() || !bounds.secondary()) {
             return Err(PrepareError::Sql("requested index cannot supply this aggregate"));
         }
         // A scalar count and its labels need one input cardinality. Bind
@@ -4725,8 +4725,14 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
         // rowid seen decides the storage class of a tied INTEGER/REAL key.
         // Even an explicit COLLATE BINARY makes SQLite sort separately.
         bounds.desc = false;
-        if ordered.is_some() && keys.len() == 1 {
-            let (i, dir) = keys[0];
+        // A window consumes the grouped rows before the final ORDER BY.
+        // The innermost pass determines the first numeric representation.
+        let group_order = match &window {
+            Some(w) => &w.passes.last().ok_or("missing window order")?.keys,
+            None => &keys,
+        };
+        if ordered.is_some() && group_order.len() == 1 {
+            let (i, dir) = group_order[0];
             if !dir.explicit && dir.collation == Collation::Binary && dir.desc == dir.nulls_last
                 && matches!(kinds[i], Kind::Key) && !transforms.iter().any(|(slot, _)| *slot == i) {
                 // Equality and a one-item IN visit rowids forwards. BETWEEN
@@ -4734,7 +4740,7 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
                 let fixed = matches!(bounds.test, Test::Equal(_))
                     || matches!(&bounds.test, Test::List(items, false) if items.len() == 1);
                 bounds.desc = dir.desc && !fixed;
-                if !distinct { keys.clear(); }
+                if window.is_none() && !distinct { keys.clear(); }
             }
         }
         let mut order = Order { retain: crate::sort::Retain::All, computed: Vec::new(), keys, window, distinct,

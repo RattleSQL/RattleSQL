@@ -15,10 +15,11 @@ disposable files until locking, atomicity, durability and recovery have independ
 The pathless [writer](writer/README.md) and [SQL recovery demo](docs/transactions.md#one-query-two-answers)
 share a parser. Only disposable tests can persist a transaction.
 
-**Next action.** Feed indexed counts to grouped windows in src/sql.rt and src/group.rt. In tools/catalogue.py
-the album CTE visits two pages for 76 tracks. ALBUM_COUNTS with LAG still scans 58. Preserve all groups
-through HAVING and window evaluation before LIMIT. Check tied numeric representations in both window
-orders, test_grouped_counts, make catalogue summaries and the album replay on the site.
+**Next action.** Count rowid aliases and find the first and last rowid per key in src/sql.rt and src/group.rt.
+Try SELECT AlbumId,count(TrackId),min(TrackId),max(TrackId) FROM Track WHERE AlbumId BETWEEN 1 AND 8
+GROUP BY AlbumId ORDER BY AlbumId. It still scans 58 pages. Compare two index pages with NOT INDEXED
+in tools/catalogue.py. Test NULL groups, signed rowid extremes, reverse scans and mixed INTEGER/REAL keys.
+Watch which row supplies a tied key when MIN or MAX is present. Run make indexes catalogue turso-compare.
 
 Run `make test matrix dialect` for reads. [The 358 reads](docs/dialect.md) compare one closed
 snapshot with SQLite. For new matches run `make dialect-record` and review the named changes.
@@ -340,7 +341,8 @@ languages and the acceptance details are working proposals.
     [Scalar windows](docs/dialect.md#counting-summary-rows) see one row for an empty aggregate unless HAVING
     removes it. Check test_scalar_window, 288 generated cases and six Chinook reads.
     [Grouped windows](https://rattlesql.dev/coverage.html#albums) see the groups left by HAVING.
-    Compare the preceding album with and without a CTE. Hidden aggregate inputs stay out of DISTINCT.
+    LAG takes two index pages with and without a CTE. Check both hints and 1,944 typed pages in
+    test_indexed_window_types. Keep all 39 surviving groups in the running total in make summaries.
     [FILTER and WHERE](docs/dialect.md#comparing-albums) show eight and seven songs respectively.
     Check 384 cases of modified aggregates beside windows on tables and nested results.
     [Moving ROWS](docs/cli.md#moving-windows) support six aggregates and frame lookups.

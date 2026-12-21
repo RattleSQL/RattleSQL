@@ -564,10 +564,10 @@ the JSON array and `{}` for the object.
 
 [Try](https://rattlesql.dev/coverage.html#albums) the album filter. [One query](cli.md#comparing-albums) compares each album with its predecessor.
 With a ten-track minimum, the direct query and the CTE both return five of the first
-eight albums. The CTE now decodes [76 entries on two index pages](indexes.md#counting-a-range-of-albums).
-The direct window still scans 3,503 tracks on 58 pages.
-The [same test](../tools/catalogue.py) ranks album 141 first
-with 57 songs and checks that the running count ends at 3,503 on album 347.
+eight albums. Both decode [76 entries on two index pages](indexes.md#counting-a-range-of-albums).
+Forcing a table scan with `NOT INDEXED` takes 58 pages. The [same test](../tools/catalogue.py)
+ranks album 141 first with 57 songs and checks that the running count ends at
+3,503 on album 347. Each of those two queries reads all ten album index pages.
 
 On `main`, require three songs of at least four minutes each. Six albums
 qualify either way. The [demo](https://rattlesql.dev/coverage.html#albums)
@@ -629,8 +629,7 @@ rankings. Each sort rearranges positions in one buffer. The pinned Turso
 A [CTE](cli.md#reading-a-query-result) can limit the input before ranking.
 Take the first 100 tracks by ID, keep tracks lasting at least five minutes, then
 rank them by duration. The checked CLI decoded 100 rows on three pages.
-“You Oughta Know (Alternate)” led at 491,885 ms. Ranking albums by track count
-requires the whole table. Album 141 leads with 57 tracks.
+“You Oughta Know (Alternate)” led at 491,885 ms.
 
 Sort tracks by total album duration without returning that total, or use
 `SELECT DISTINCT AlbumId, sum(Milliseconds) OVER (PARTITION BY AlbumId) AS ms`
@@ -956,7 +955,7 @@ Python and Node. On Chinook the first three tracks on album 1 have labels
 `Track 0001`, `Track 0006` and `Track 0007`. Reading their names takes four
 pages. Formatting the average duration on album 100 as `271882 ms` also
 takes four. Hex artist IDs from `A-00FE` to `A-0101` take two pages.
-Counting songs on every album takes 58 pages. Album 141 leads with 57.
+Counting songs on every album takes ten index pages. Album 141 leads with 57.
 
 The [flag test](../tests/test_functions.py) checks 81,840 strings against
 SQLite 3.45.1, 3.46.1 and 3.53.1. It combines six conversions, 40 inputs and
@@ -1117,19 +1116,18 @@ These requests are separate from the original 16. Page counts exclude the schema
 
 | Request | Rows | Data page visits | Records decoded |
 | --- | ---: | ---: | ---: |
-| Five [large albums](cli.md#reading-a-query-result) after the first | 5 | 58 | 3,503 |
+| Five [large albums](cli.md#reading-a-query-result) after the first | 5 | 10 | 3,503 |
 | First four titles starting with B among the first 100 tracks | 4 | 2 | 31 |
 | Four tracks after skipping ten inside and three outside | 4 | 2 | 17 |
 | Four longest B tracks among the first 100 | 4 | 3 | 100 |
-| Five albums with the most tracks, sorted by album ID | 5 | 58 | 3,503 |
+| Five albums with the most tracks, sorted by album ID | 5 | 10 | 3,503 |
 | Distinct genres among the first 100 tracks | 4 | 3 | 100 |
 | Group the [composer comparison](#missing-composer-credits) outside the subquery | 3 | 58 | 3,503 |
-| Three most common album sizes | 3 | 58 | 3,503 |
+| Three most common album sizes | 3 | 10 | 3,503 |
 | Genres with at least two tracks among IDs 11 through 110 | 4 | 3 | 110 |
 
 Grouping twice returns 82 albums with one track, 34 with 14 and 29 with 12.
-The second grouping reads the first result in memory. It makes no extra
-visits to the Track table.
+The first grouping reads the album index. The second groups those counts in memory.
 
 The nested page combines both offsets. The filtered request stops at its fourth match
 after reading IDs 1 through 31. It returns IDs 2, 12, 18 and 31. The
@@ -1150,8 +1148,8 @@ titles alphabetically reads all 100 tracks on three pages. “Bleed the Freak”
 at ID 54 takes the place of “Breaking the Rules”.
 
 A second pair of CTEs counts tracks per album and then albums per size.
-Five sizes occur at least 25 times. This takes 58 data page visits and
-3,503 records. The CLI and both drivers [check](../tools/catalogue.py) the album
+Five sizes occur at least 25 times. This takes ten index page visits and
+3,503 entries. The CLI and both drivers [check](../tools/catalogue.py) the album
 counts and all 14 combinations of order and limit. Without an outer ORDER BY,
 the displayed IDs describe this scan plan. SQLite can choose another order.
 
@@ -1383,11 +1381,11 @@ Binary JSON remains unsupported.
 
 In Chinook the [three largest albums](cli.md#joining-tables) are *Greatest Hits*
 with 57 tracks, *Minha Historia* with 34 and *Unplugged* with 30. A LEFT JOIN
-on that same result finds 344 other albums. Each query visits 62 data pages
-and decodes 3,850 records across Album and Track.
+on that same result finds 344 other albums. Each query visits 14 data pages
+and decodes 3,850 records across Album and the Track album index.
 
 Restrict Album to its first ten IDs in a second CTE and *Big Ones* leads with
-15 tracks. That query visits 60 pages and decodes 3,513 records. All three
+15 tracks. That query visits 12 pages and decodes 3,513 records. All three
 [requests](../tools/catalogue.py) run in the CLI, Python and installed Node
 against the same SQLite snapshot, outside the original 16.
 

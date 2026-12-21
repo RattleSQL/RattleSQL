@@ -41,10 +41,10 @@ The reader counts adjacent keys, including entries on interior pages.
 For the NULL group, `count(*)` includes every row and `count(AlbumId)`
 returns zero. HAVING runs after each complete group.
 
-With the index's natural key order in either direction, only the requested
-page needs to fit the result buffer. A [deep page](measurements.md#a-million-groups)
+For a plain count in either index direction, only the requested page
+needs to fit the result buffer. A [deep page](measurements.md#a-million-groups)
 can skip 999,995 groups. Sorting by count with a small LIMIT keeps the best
-LIMIT plus OFFSET candidates. DISTINCT, unbounded sorts and sorted pages
+LIMIT plus OFFSET candidates. Windows, DISTINCT, unbounded sorts and sorted pages
 beyond 65,536 candidates require all qualifying groups to fit the buffer.
 
 Run `RATTLESQL_BIN=bazel-bin/rattlesql make indexes` after `make proof`.
@@ -86,6 +86,11 @@ bound or a NULL test. A positive IN list can also seek distinct integer,
 text or BLOB keys. For `IN (85,8,NULL,85,1,400)`, four probes find three
 albums and decode 38 entries. The repeated 85 counts once. Other predicates
 can still require a table scan. A forced index must support the whole query.
+
+Add [LAG](cli.md#comparing-albums) to compare each count with the previous one.
+The index still supplies all 76 entries. The reader keeps every group that
+passes HAVING until the window runs. The [demo](https://rattlesql.dev/coverage.html#albums)
+shows how adding a duration filter changes both the answer and the pages read.
 
 ## Aggregating one key
 

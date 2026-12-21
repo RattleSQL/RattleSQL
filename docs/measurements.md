@@ -662,20 +662,24 @@ category gives the [same events](indexes.md#counting-tracks-per-album)
 
 | Query | Groups returned | Index pages | Median peak RSS, KiB |
 | --- | ---: | ---: | ---: |
-| All categories | 1,025 | 2,644 | 2,124 |
-| Last tickets in ascending order | 5 | 2,930 | 1,824 |
-| Last tickets in descending order with HAVING | 5 | 2,930 | 1,952 |
-| Largest batches after skipping two | 5 | 2,855 | 2,016 |
-| Categories 256–383, ascending | 5 | 328 | 2,052 |
-| Categories 256–383, descending | 5 | 328 | 2,080 |
+| All categories | 1,025 | 2,644 | 2,208 |
+| Last tickets in ascending order | 5 | 2,930 | 1,860 |
+| Last tickets in descending order with HAVING | 5 | 2,930 | 1,968 |
+| Largest batches after skipping two | 5 | 2,855 | 1,888 |
+| Categories 256–383, ascending | 5 | 328 | 2,080 |
+| Categories 256–383, descending | 5 | 328 | 2,128 |
+| Same descending page with a running total | 5 | 328 | 2,080 |
 
-The first four queries read all one million entries. The last two decode
+The first four queries read all one million entries. The last three decode
 120,743 entries across 128 categories. Each keeps categories with at least
 944 events, skips two and returns five. The input buffer limit stays at
-65,536 rows. When the index supplies the result
-order, the reader skips complete groups after HAVING and retains only the
-page. It keeps checking the index after the fifth result. A cancelled scan
-or a bad key order returns no partial page.
+65,536 rows. For a plain page in index order the reader skips complete
+groups after HAVING and retains only the page. It keeps checking the index
+after the fifth result. A cancelled scan or a bad key order returns no partial page.
+
+The running total needs all 39 groups that pass HAVING. It adds counts in
+ascending order before returning the page in descending order. Category 373
+comes first on the page and 37th in the window, so its total is 37 × 944 = 34,928.
 
 What if the largest groups come last? The first 99,990 batches have 10 events
 each. Four more have 25 each. This query needs the seven best candidates.
@@ -700,7 +704,7 @@ make summaries
 The [fixture](../tools/indexes.py) uses SQLite 3.53.1 and 4 KiB pages.
 The table reports data page visits and three Linux runs per query with the
 checked CLI. Peak memory excludes the fixture generator and the drivers.
-`make summaries` checks both ticket pages, the batch ranking and both ranges through the CLI, Python and Node.
+`make summaries` checks the paged queries through the CLI, Python and Node.
 
 ### Distinct pairs
 

@@ -774,9 +774,13 @@ function showAlbums(runs) {
   const note = document.getElementById('album-note');
   function display() {
     const choice = document.querySelector('#albums input:checked').value;
-    const {sql, params, rows} = runs[choice];
+    const {sql, params, rows, work} = runs[choice];
     const filter = choice === 'filtered songs';
     const where = choice === 'long songs only';
+    const tracks = work.decoded.toLocaleString('en-US');
+    document.getElementById('album-reads').textContent = filter || where
+      ? `Song lengths live in the table. This query checks ${tracks} tracks on ${work.pages} table pages.`
+      : `The album index has one entry per track. Counting these ${tracks} tracks takes ${work.pages} index pages.`;
     document.getElementById('album-songs').textContent = filter || where ? '4 min+' : 'Songs';
     const prior = document.getElementById('previous-songs');
     prior.textContent = where ? '4 min+' : 'Songs';

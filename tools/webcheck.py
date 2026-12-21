@@ -717,6 +717,10 @@ def coverage(page, url):
         assert page.locator("#album-rows :is(th,td)").all_text_contents() == cells
         assert page.inner_text("#album-rows .next td:nth-child(3)") == str(previous)
         assert page.inner_text("#album-note").startswith(f"Album {previous} comes before album 5.")
+        if name in ("all albums", "long albums"):
+            assert "76 tracks takes 2 index pages" in page.inner_text("#album-reads")
+        else:
+            assert "3,503 tracks on 58 table pages" in page.inner_text("#album-reads")
         fits(page)
         press(page, "#albums input:checked", "ArrowRight")
     ties = json.loads((SITE / "ties.json").read_text())

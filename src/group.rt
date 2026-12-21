@@ -639,7 +639,7 @@ impl<'a> OrderedCounts<'a> {
         }
         // A discarded group can use scratch space but consumes no output budget.
         self.room = self.room.checked_sub(BYTES - room).ok_or("group payload limit exceeded")?;
-        self.result.push(Row { id: 0, fields }, self.groups.kinds.len())
+        self.groups.append(fields, &mut self.result)
     }
 
     pub fn finish(mut self) -> Check<Buffer> {
@@ -781,9 +781,10 @@ impl Groups {
         Ok(&selected[..])
     }
 
-    // Only for ordered index groups. Additional sorting and DISTINCT
-    // need the complete result before the page can be selected.
-    pub fn index_page(&self) -> bool { self.order.keys.is_empty() && !self.order.distinct }
+    // Windows need all surviving groups, including those outside the page.
+    pub fn index_page(&self) -> bool {
+        self.order.keys.is_empty() && !self.order.distinct && self.order.window.is_none()
+    }
 
     // A HAVING alias sees its computed value. An explicit aggregate
     // reference reads a separate raw slot, including on empty input.
@@ -802,6 +803,10 @@ impl Groups {
     fn complete(&self, mut fields: Vec<Value>, expressions: &[(usize, Transform)],
                 result: &mut Buffer, room: &mut usize) -> Check<()> {
         if !self.qualifies(&mut fields, expressions, room)? { return Ok(()); }
+        self.append(fields, result)
+    }
+
+    fn append(&self, mut fields: Vec<Value>, result: &mut Buffer) -> Check<()> {
         // Reserve and charge window outputs only for surviving groups.
         if let Some(window) = &self.order.window {
             for _ in &window.functions { fields.push(Value::Null); }

@@ -1088,16 +1088,19 @@ GROUP_WINDOWS = [
      [60000, 1, 8, 25], (6, 58, 3503)),
     ("longest songs", "SELECT count(*) OVER (),count(*) FILTER (WHERE Milliseconds>=?) AS long_songs,"
      "max(Milliseconds)/?,sum(count(*)) OVER () FROM Track WHERE AlbumId=?", [240000, 60000, 1], (1, 4, 20)),
-    ("all albums", ALBUM_COUNTS, [1, 8, 1], (8, 58, 3503)),
-    ("long albums", ALBUM_COUNTS, [1, 8, 10], (5, 58, 3503)),
+    ("all albums", ALBUM_COUNTS, [1, 8, 1], (8, 2, 76)),
+    ("long albums", ALBUM_COUNTS, [1, 8, 10], (5, 2, 76)),
+    ("album lag scan", ALBUM_COUNTS.replace("FROM Track", "FROM Track NOT INDEXED"), [1, 8, 10], (5, 58, 3503)),
+    ("album lag index", ALBUM_COUNTS.replace("FROM Track", "FROM Track INDEXED BY IFK_TrackAlbumId"),
+     [1, 8, 10], (5, 2, 76)),
     ("album CTE", "WITH q AS (SELECT AlbumId,count(*) AS songs FROM Track WHERE AlbumId BETWEEN ? AND ? "
      "GROUP BY AlbumId HAVING count(*)>=?) SELECT AlbumId,songs,lag(AlbumId) OVER w AS previous,"
      "lag(songs) OVER w AS previous_songs FROM q WINDOW w AS (ORDER BY AlbumId) ORDER BY AlbumId",
      [1, 8, 10], (5, 2, 76)),
     ("rank albums", "SELECT AlbumId,count(*) AS songs,rank() OVER (ORDER BY count(*) DESC) AS place "
-     "FROM Track GROUP BY AlbumId ORDER BY place,AlbumId LIMIT ?", [5], (5, 58, 3503)),
+     "FROM Track GROUP BY AlbumId ORDER BY place,AlbumId LIMIT ?", [5], (5, 10, 3503)),
     ("running tracks", "SELECT AlbumId,count(*) AS songs,sum(count(*)) OVER (ORDER BY AlbumId) AS n "
-     "FROM Track GROUP BY AlbumId ORDER BY AlbumId DESC LIMIT ?", [3], (3, 58, 3503)),
+     "FROM Track GROUP BY AlbumId ORDER BY AlbumId DESC LIMIT ?", [3], (3, 10, 3503)),
 ]
 
 JOIN_FILTERS = [
@@ -1138,7 +1141,7 @@ FRAME_OFFSETS = [
     ("look ahead", "SELECT TrackId,count(*) OVER (ORDER BY TrackId ROWS BETWEEN 1 FOLLOWING AND ? FOLLOWING) "
      "FROM Track WHERE AlbumId=? ORDER BY TrackId DESC LIMIT ?", ["2", 1, 4], (4, 4, 20)),
     ("previous albums", "SELECT AlbumId,sum(count(*)) OVER (ORDER BY AlbumId ROWS (?+1) PRECEDING) "
-     "FROM Track WHERE AlbumId BETWEEN ? AND ? GROUP BY AlbumId ORDER BY AlbumId", [1, 1, 8], (8, 58, 3503)),
+     "FROM Track WHERE AlbumId BETWEEN ? AND ? GROUP BY AlbumId ORDER BY AlbumId", [1, 1, 8], (8, 2, 76)),
 ]
 
 WINDOW_MATH = [
@@ -1158,7 +1161,7 @@ WINDOW_MATH = [
      "WHERE CustomerId=? WINDOW w AS (ORDER BY InvoiceId) ORDER BY InvoiceId", [2], (7, 7, 14)),
     ("album target", "SELECT AlbumId,?-sum(count(*)) OVER (ORDER BY AlbumId) AS remaining FROM Track "
      "WHERE AlbumId BETWEEN ? AND ? GROUP BY AlbumId HAVING count(*)>=? ORDER BY AlbumId", [50, 1, 8, 10],
-     (5, 58, 3503)),
+     (5, 2, 76)),
     ("duration drop", "WITH q AS (SELECT TrackId,Milliseconds FROM Track ORDER BY TrackId LIMIT ?) "
      "SELECT TrackId FROM q ORDER BY Milliseconds-lag(Milliseconds) OVER (ORDER BY TrackId) "
      "NULLS LAST,TrackId LIMIT ?",
@@ -1181,7 +1184,7 @@ FILTERS = [
      "ROWS BETWEEN ? PRECEDING AND ? FOLLOWING) ORDER BY TrackId", ["%Young%", "%Young%", 1, 1, 1], (10, 4, 20)),
     ("album subset", "SELECT AlbumId,sum(AlbumId BETWEEN ? AND ?) OVER (ORDER BY AlbumId) AS running,"
      "count(*) AS songs FROM Track WHERE AlbumId BETWEEN ? AND ? GROUP BY AlbumId HAVING songs>=? "
-     "ORDER BY AlbumId", [3, 6, 1, 8, 10], (5, 58, 3503)),
+     "ORDER BY AlbumId", [3, 6, 1, 8, 10], (5, 2, 76)),
     ("preview", "WITH q AS (SELECT TrackId,Milliseconds FROM Track ORDER BY TrackId LIMIT ?) "
      "SELECT TrackId,sum(Milliseconds BETWEEN ? AND ?) FILTER (WHERE TrackId>=?) OVER (ORDER BY TrackId "
      "ROWS ? PRECEDING) FROM q ORDER BY TrackId DESC LIMIT ?", [100, 180000, 240000, 3, 3, 5], (5, 3, 100)),
@@ -1200,7 +1203,7 @@ FILTERS = [
      (12, 58, 3503)),
     ("group totals", "SELECT AlbumId,sum(count(*)) FILTER (WHERE AlbumId<>?) OVER w AS songs FROM Track "
      "WHERE AlbumId BETWEEN ? AND ? GROUP BY AlbumId WINDOW w AS (ORDER BY AlbumId ROWS ? PRECEDING) "
-     "ORDER BY AlbumId", [3, 1, 8, 2], (8, 58, 3503)),
+     "ORDER BY AlbumId", [3, 1, 8, 2], (8, 2, 76)),
     ("qualifying invoices", "SELECT CustomerId,InvoiceId,total(Total) FILTER (WHERE Total>?) OVER w AS paid,"
      "min(Total) FILTER (WHERE Total>?) OVER w AS cheapest FROM Invoice "
      "WINDOW w AS (PARTITION BY CustomerId ORDER BY InvoiceId) ORDER BY CustomerId,InvoiceId LIMIT ?",
@@ -1216,7 +1219,7 @@ EXTREMA = [
      "ORDER BY TrackId DESC LIMIT ?", [8, 1, 3, 5], (5, 4, 28)),
     ("album range", "SELECT AlbumId,count(*) AS songs,min(count(*)) OVER w AS fewest,max(count(*)) OVER w "
      "AS most FROM Track WHERE AlbumId BETWEEN ? AND ? GROUP BY AlbumId "
-     "WINDOW w AS (ORDER BY AlbumId ROWS ? PRECEDING) ORDER BY AlbumId", [1, 8, 2], (8, 58, 3503)),
+     "WINDOW w AS (ORDER BY AlbumId ROWS ? PRECEDING) ORDER BY AlbumId", [1, 8, 2], (8, 2, 76)),
     ("invoice range", "SELECT CustomerId,InvoiceId,min(Total) OVER w AS low,max(Total) OVER w AS high "
      "FROM Invoice WINDOW w AS (PARTITION BY CustomerId ORDER BY InvoiceId ROWS BETWEEN ? PRECEDING "
      "AND ? FOLLOWING) ORDER BY CustomerId,InvoiceId LIMIT ?", [2, 1, 10], (10, 10, 412)),
@@ -1231,7 +1234,7 @@ DURATIONS = [
      "ORDER BY TrackId DESC LIMIT ?", [8, 1, 2, 4], (4, 4, 28)),
     ("three albums", "SELECT AlbumId,count(*) AS songs,sum(count(*)) OVER w AS recent "
      "FROM Track WHERE AlbumId BETWEEN ? AND ? GROUP BY AlbumId HAVING count(*)>=? "
-     "WINDOW w AS (ORDER BY AlbumId ROWS ? PRECEDING) ORDER BY AlbumId", [1, 8, 10, 2], (5, 58, 3503)),
+     "WINDOW w AS (ORDER BY AlbumId ROWS ? PRECEDING) ORDER BY AlbumId", [1, 8, 10, 2], (5, 2, 76)),
     ("previous invoice", "SELECT CustomerId,InvoiceId,Total,sum(Total) OVER w AS previous "
      "FROM Invoice WINDOW w AS (PARTITION BY CustomerId ORDER BY InvoiceId ROWS BETWEEN 1 PRECEDING "
      "AND 1 PRECEDING) ORDER BY CustomerId,InvoiceId LIMIT ?", [10], (10, 10, 412)),
@@ -1895,7 +1898,7 @@ PAIRED_WINDOWS = [
      "FROM q ORDER BY shift DESC,TrackId LIMIT ?", [100, 5], (5, 3, 100)),
     ("album gaps", "SELECT AlbumId,lead(count(*)) OVER w - lag(count(*)) OVER w AS difference "
      "FROM Track GROUP BY AlbumId HAVING count(*)>=? WINDOW w AS (ORDER BY AlbumId) ORDER BY AlbumId LIMIT ?",
-     [10, 6], (6, 58, 3503)),
+     [10, 6], (6, 10, 3503)),
     ("play order", "SELECT TrackId FROM Track WHERE AlbumId=? "
      "WINDOW play AS (ORDER BY TrackId) ORDER BY lead(Milliseconds) OVER play - lag(Milliseconds) OVER play DESC,TrackId LIMIT ?",
      [1, 3], (3, 4, 20)),
@@ -1920,7 +1923,7 @@ ORDER BY TrackId""", [60000, 1], (10, 4, 20)),
      "FROM Track WHERE AlbumId BETWEEN ? AND ? GROUP BY AlbumId HAVING count(*)>=? ORDER BY AlbumId",
      [60000, 0, 1, 8, 10], (5, 58, 3503)),
     ("next album", "SELECT AlbumId,lead(count(*)*?,1,?) OVER (ORDER BY AlbumId) AS next_preview_ms "
-     "FROM Track GROUP BY AlbumId ORDER BY AlbumId LIMIT ?", [30000, 0, 5], (5, 58, 3503)),
+     "FROM Track GROUP BY AlbumId ORDER BY AlbumId LIMIT ?", [30000, 0, 5], (5, 10, 3503)),
     ("playlist slots", "WITH q AS (SELECT TrackId,Milliseconds FROM Track ORDER BY TrackId LIMIT ?) "
      "SELECT TrackId,lead(Milliseconds / ?,TrackId%?,?) OVER (ORDER BY TrackId) AS pair_seconds "
      "FROM q ORDER BY TrackId LIMIT ?", [100, 1000, 2, 0, 6], (6, 3, 100)),
@@ -2276,6 +2279,10 @@ def run(app, env):
             "first albums scan": [(root["Track"], 58, 3503)],
             "first albums index": [(root["IFK_TrackAlbumId"], 2, 76)],
             "album CTE": [(root["IFK_TrackAlbumId"], 2, 76)],
+            "album lag scan": [(root["Track"], 58, 3503)],
+            "album lag index": [(root["IFK_TrackAlbumId"], 2, 76)],
+            "rank albums": [(root["IFK_TrackAlbumId"], 10, 3503)],
+            "running tracks": [(root["IFK_TrackAlbumId"], 10, 3503)],
             "tracks per genre": [(root["IFK_TrackGenreId"], 13, 2133)],
             "album length auto": album_lookup, "album length index": album_lookup,
             "album length scan": [(root["Track"], 58, 3503)],
@@ -2401,9 +2408,10 @@ def run(app, env):
                 if sql in (ALBUM_COUNTS, ALBUM_FILTER, ALBUM_WHERE) or (
                         group == "remainders" and name in ("whole minutes", "exact time")):
                     album_results[name] = {"sql": sql, "params": params, **answer, "work": cost}
-                original = {"album CTE": "long albums", "filtered CTE": "filtered songs"}.get(name)
-                if original and answer["rows"] != album_results[original]["rows"]:
-                    raise ValueError(f"{original} changed in the CTE")
+                if name in ("album CTE", "album lag scan", "album lag index", "filtered CTE"):
+                    original = album_results["filtered songs" if name == "filtered CTE" else "long albums"]
+                    if any(answer[key] != original[key] for key in ("columns", "rows")):
+                        raise ValueError(f"album comparison changed in {name}")
                 if replay_file:
                     replay = {"sql": sql, "params": params, **answer, "work": cost}
                     path_on_site = ROOT / f"site/{replay_file}.json"

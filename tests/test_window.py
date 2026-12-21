@@ -1202,6 +1202,47 @@ class WindowTests(DatabaseCase):
             self.compare(direct, staged)
             self.assertEqual(self.cli(direct), self.cli(staged))
 
+    def test_indexed_group_windows(self):
+        # Turso's lag-on-grouped-aggregate with an index. The innermost
+        # window can reverse numeric ties independently of the final ORDER BY.
+        with closing(sqlite3.connect(self.file)) as db:
+            db.execute("CREATE INDEX albums ON t(album)")
+        for hint in ("", "INDEXED BY albums"):
+            for where in ("", "WHERE album>=0", "WHERE album BETWEEN 1 AND 1", "WHERE album=1",
+                          "WHERE album IN (1,'A','B',1,NULL)", "WHERE album IS NULL"):
+                source = f" FROM t {hint} {where} GROUP BY album "
+                self.compare(
+                    "SELECT album,count(*),lag(count(*)) OVER (ORDER BY album)" + source,
+                    "SELECT album,count(album),lead(album) OVER (ORDER BY album DESC)" + source + "ORDER BY album",
+                    "SELECT album,lag(album) OVER (ORDER BY album)" + source + "ORDER BY album DESC",
+                    "SELECT album,count(*) OVER (),sum(count(*)) OVER (ORDER BY album)" + source +
+                    "HAVING count(*)>=1 ORDER BY album DESC LIMIT 2 OFFSET 1",
+                    "SELECT album,rank() OVER (ORDER BY count(*) DESC) AS place" + source + "ORDER BY place,album",
+                    "SELECT count(*),lag(count(*)) OVER (ORDER BY album DESC)" + source + "LIMIT 2",
+                    "SELECT album,count(*) OVER ()" + source + "HAVING count(*)>500",
+                    "SELECT album,count(*),lag(album) OVER (ORDER BY album DESC NULLS FIRST)" + source,
+                    "SELECT album,lag(album) OVER (ORDER BY album),lead(album) OVER (ORDER BY album DESC)" + source +
+                    "ORDER BY album")
+        for shape in ("lag(sum(score)) OVER (ORDER BY album)", "lag(count(*)) OVER (ORDER BY sum(score))",
+                      "count(*) FILTER (WHERE score>0),lag(album) OVER (ORDER BY album)"):
+            self.cli("SELECT album," + shape + " FROM t INDEXED BY albums GROUP BY album", error=True)
+
+    def test_indexed_window_limits(self):
+        self.create("""CREATE TABLE t(k INTEGER);
+            WITH RECURSIVE seq(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM seq WHERE n<65537)
+            INSERT INTO t SELECT n FROM seq UNION ALL SELECT n FROM seq WHERE n<=5;
+            CREATE INDEX ix ON t(k);""")
+        query = ("SELECT k,count(*) OVER (),lag(count(*)) OVER (ORDER BY k),"
+                 "sum(count(*)) OVER (ORDER BY k) FROM t {} WHERE k>=1 GROUP BY k ")
+        # LIMIT must not hide the full partition, or bypass the group limit.
+        for hint in ("", "INDEXED BY ix"):
+            base = query.format(hint)
+            self.compare(base + "HAVING count(*)>1 LIMIT 1 OFFSET 3",
+                         base + "HAVING count(*)>1 ORDER BY k DESC LIMIT 2 OFFSET 1")
+            self.assertIn("sort row or field limit", self.cli(base + "LIMIT 1", error=True))
+        self.assertIn("sort row or field limit",
+                      self.cli(query.format("NOT INDEXED") + "HAVING count(*)>1 LIMIT 1", error=True))
+
     def test_grouped_aggregates(self):
         # Turso first-last-value-over-group-by-aggregates uses hidden sums and a second sort.
         self.create("""CREATE TABLE ga(k,x);

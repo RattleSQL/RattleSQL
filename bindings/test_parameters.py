@@ -121,6 +121,34 @@ class TypedParameters(unittest.TestCase):
                     self.compare_page(ref, db, sql, (*params, cutoff, 3, offset))
         self.assertEqual(self.path.read_bytes(), self.image)
 
+    def test_indexed_window_types(self):
+        # Numeric ties can change type when the innermost sort reverses.
+        # Vary the window order independently of the final presentation.
+        path = self.path.with_name("window.db")
+        keys = [None, 2**53, 2**53+1, float(2**53), -1, -1.0, 1, 1.0, 2, 2.0, 3.5,
+                b"", b"a", "a", "A", "b", "b ", "b\0a"]
+        with closing(sqlite3.connect(path)) as writer:
+            writer.executescript("PRAGMA page_size=512; CREATE TABLE t(id INTEGER PRIMARY KEY,k); "
+                                 "CREATE INDEX ix ON t(k)")
+            rows = keys + random.Random(75).choices(keys, k=500)
+            writer.executemany("INSERT INTO t VALUES(?,?)", enumerate(rows, -400))
+            writer.commit()
+        predicates = (("", ()), ("WHERE k BETWEEN ? AND ?", (-1, 2)), ("WHERE k>=?", (1,)),
+                      ("WHERE k IN (?,?,?,?,?,?)", (1, 2, 3, 4, None, 1)), ("WHERE k=?", (1,)),
+                      ("WHERE k IS ?", (1,)), ("WHERE k IS NOT NULL", ()), ("WHERE k IN (?)", (1,)),
+                      ("WHERE k BETWEEN ? AND ?", (1, 1)))
+        windows = ("k", "k DESC", "k DESC NULLS FIRST", "k COLLATE BINARY DESC", "count(*) DESC",
+                   "k COLLATE NOCASE DESC", "k DESC,count(*)", "count(*) DESC,k", "k ASC NULLS LAST")
+        orders = ("k", "k DESC", "n DESC,k", "2 DESC", "k COLLATE NOCASE,k", "n DESC,k DESC")
+        calls = ("lag(k) OVER w", "sum(count(*)) OVER w,lag(k) OVER (ORDER BY k DESC)",
+                 "count(*) OVER (),rank() OVER w", "lag(k) OVER (ORDER BY k),lead(k) OVER w")
+        with closing(sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1", uri=True)) as ref, \
+                closing(rattlesql.connect_image(path.read_bytes())) as db:
+            for (where, params), key, order, expr in product(predicates, windows, orders, calls):
+                sql = (f"SELECT k,count(*) AS n,{expr} FROM t INDEXED BY ix {where} GROUP BY k "
+                       f"HAVING count(*)>=? WINDOW w AS (ORDER BY {key}) ORDER BY {order} LIMIT ?")
+                self.compare_page(ref, db, sql, (*params, 1, 12))
+
     def test_ranked_group_types(self):
         # Equal numeric keys may have different storage classes. A heap must
         # preserve both the group's first representation and its place in a tie.

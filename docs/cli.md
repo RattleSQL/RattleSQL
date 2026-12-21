@@ -565,7 +565,11 @@ ORDER BY AlbumId;
 
 Use group columns or simple aggregates as window inputs, partition keys and order keys.
 Write `count(*)` inside the window call, since the alias `songs` is defined in the same SELECT.
-On `main`, you can show a filtered count or a calculation beside a window.
+On main, the query above reads [two index pages](indexes.md#counting-a-range-of-albums).
+All groups that pass HAVING must fit in the window buffer, even with LIMIT 1.
+The reader refuses more than 65,536 groups. Field and payload limits also apply.
+
+You can show a filtered count or a calculation beside a window.
 In the example, replace the first count with
 `count(*) FILTER (WHERE Milliseconds >= 240000) AS long_songs` and use
 `HAVING long_songs >= 3`. Album 4 has seven long songs. On the next row
@@ -2238,10 +2242,10 @@ is possible, and a filter that rejects every row leaves the group in the result.
 For a single indexed key, [grouped counts](indexes.md#counting-tracks-per-album)
 can read the index in order and keep just the current key and count between groups.
 Use [BETWEEN or IN](indexes.md#counting-a-range-of-albums) on the same key to limit the scan.
-In index order, only the [requested page](measurements.md#a-million-groups)
-has to fit the sort buffer. For other orders, a LIMIT plus OFFSET of at most
-65,536 bounds the number of retained candidates. DISTINCT still needs all
-qualifying groups.
+Windows and DISTINCT need all qualifying groups. Otherwise, in index order,
+only the [requested page](measurements.md#a-million-groups) has to fit the sort
+buffer. For other orders, a LIMIT plus OFFSET of at most 65,536 bounds the
+number of retained candidates.
 Other grouped queries use the sort limits above for input and output separately,
 with up to 64 explicit outputs. Extra ordering and filter fields count toward the buffer limits. Join up to eight HAVING comparisons with AND. Compare a count, sum,
 total, average or numeric aggregate alias with an integer, a finite REAL literal

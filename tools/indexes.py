@@ -74,6 +74,13 @@ def group_pages(trees):
                "WHERE category BETWEEN ? AND ? GROUP BY category HAVING n>=? "
                f"ORDER BY category {order} LIMIT ? OFFSET ?")
         yield f"Range {order}", sql, [256, 383, 944, 5, 2], (trees["category"][0], 328, 120743)
+    # Window order and output order disagree. A five-row page needs all
+    # 39 surviving groups, with the running total computed before OFFSET.
+    yield ("Window", "SELECT category,count(*) AS n,lag(count(*)) OVER w AS prev,"
+           "sum(count(*)) OVER w AS running,count(*) OVER () AS total "
+           "FROM events WHERE category BETWEEN ? AND ? GROUP BY category HAVING n>=? "
+           "WINDOW w AS (ORDER BY category) ORDER BY category DESC LIMIT ? OFFSET ?",
+           [256, 383, 944, 5, 2], (trees["category"][0], 328, 120743))
 
 
 def group_fixture(path):
@@ -117,6 +124,8 @@ def grouped_counts(path):
                 raise ValueError(f"unexpected {label} page: {visits}")
             if label == "Ranked" and answer != [(99992, 25), (99991, 25), (99990, 10), (99989, 10), (99988, 10)]:
                 raise ValueError(f"late winners changed: {answer}")
+            if label == "Window" and answer[0] != (373, 944, 944, 34928, 39):
+                raise ValueError(f"window did not see the surviving groups: {answer}")
             print(f"{label} after {params[-1]:,} groups: {answer} on {visits[0]:,} pages, {visits[1]:,} entries")
         root, pages, entries = trees["category"]
         interior, = db.execute("SELECT sum(ncell) FROM dbstat WHERE name='by_category' AND pagetype='internal'").fetchone()
