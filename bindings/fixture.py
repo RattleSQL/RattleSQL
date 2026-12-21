@@ -135,6 +135,13 @@ def parameter_cases(path):
             (" UNION ALL ".join(f"SELECT ? AS k{i}, {i} AS pos" for i in range(16)) +
              " ORDER BY k15,pos LIMIT ? OFFSET ?", [None, "雪", b"a\0b", 2**63-1] * 4 + [6, 8]),
             ("SELECT id,x>=?,r<? FROM cutoffs WHERE id>=? ORDER BY id", [2**53+1, 2**53, 1]),
+            ("SELECT id,x IN (NULL,?,?),r NOT IN (?,?) FROM cutoffs ORDER BY id",
+             [2**53, 2**53+1, -2**63, 2**63-1]),
+            ("SELECT raw IN (?,?,?) AS hit,raw NOT IN (?,?,?) AS miss,count(*) FROM sample GROUP BY 1,2 ORDER BY 1,2",
+             ["a\0b", b"a\0b", 1, b"", "", None]),
+            ("SELECT id FROM sample ORDER BY raw IN (?,?) DESC,id LIMIT ? OFFSET ?", [b"", None, 5, 1]),
+            ("SELECT x NOT IN (?,?) AS f,sum(id),count(*) FROM (SELECT x,id FROM cutoffs WHERE id>?) q "
+             "GROUP BY f ORDER BY f", [None, 1, 0]),
             ("SELECT id,x BETWEEN ? AND ?,r NOT BETWEEN ? AND ? FROM cutoffs ORDER BY id",
              [2**53, 2**53+1, None, 2**53]),
             ("SELECT x BETWEEN ? AND ? AS f,count(*) FROM (SELECT x FROM cutoffs WHERE id>?) q "
@@ -2056,6 +2063,10 @@ DATA_ERRORS = [
 
 
 REJECTED = [
+    ("SELECT x IN (1,?) FROM cutoffs LIMIT 0", ["1"]),
+    ("SELECT r NOT IN (?,NULL) FROM (SELECT r FROM cutoffs) q", [b"2"]),
+    ("SELECT id FROM cutoffs ORDER BY x IN (?,?)", [1, "2"]),
+    ("SELECT raw IN (" + ",".join(["?"]*65) + ") FROM sample LIMIT 0", [None]*65),
     ("SELECT x BETWEEN ? AND ? FROM cutoffs LIMIT 0", [1]),
     ("SELECT x NOT BETWEEN ? AND ? FROM cutoffs LIMIT 0", [1, b"2"]),
     ("SELECT x BETWEEN ? AND ? FROM cutoffs LIMIT 0", ["1", 2]),
@@ -2691,6 +2702,10 @@ REJECTED = [
 
 # A literal restriction and a bound-value restriction may have identical messages.
 FAILURES = [
+    ("SELECT n IN (?, '2') FROM t LIMIT 0", [1], "RSQL_SQL"),
+    ("SELECT n IN (1, ?) FROM t LIMIT 0", ["2"], "RSQL_BIND"),
+    ("SELECT n NOT IN (" + "1,"*63 + "?) FROM (SELECT n FROM t) q LIMIT 0", [b"2"], "RSQL_BIND"),
+    ("SELECT n NOT IN (" + "1,"*62 + "?, '2') FROM t LIMIT 0", [1], "RSQL_SQL"),
     ("SELECT n BETWEEN ? AND 2 FROM t LIMIT 0", ["1"], "RSQL_BIND"),
     ("SELECT n BETWEEN '1' AND 2 FROM t LIMIT 0", [], "RSQL_SQL"),
     ("SELECT n NOT BETWEEN NULL AND ? FROM (SELECT n FROM t) q LIMIT 0", [b"2"], "RSQL_BIND"),

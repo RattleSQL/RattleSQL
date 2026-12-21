@@ -76,6 +76,35 @@ class GroupTests(DatabaseCase):
             self.cli(f"SELECT {expr} FROM t WHERE id<0", error=True)
             self.cli(f"SELECT id FROM t ORDER BY {expr}", error=True)
 
+    def test_list_flags(self):
+        values = (None, -1.5, 0, 1, 2**53, 2**53+1, -2**63, 2**63-1, float(2**63), "1", b"1", "", b"")
+        rows = [(v, i, v, v) for i, v in enumerate(values, 1)]
+        for layout in ("", " WITHOUT ROWID"):
+            self.create("CREATE TABLE t(x INTEGER,id INTEGER PRIMARY KEY,r REAL,v)" + layout, 512, rows)
+            for items in ("", "NULL", "1", "NULL,1,1", "0,-1.5,NULL", "9007199254740992.0,9007199254740993",
+                          "-9223372036854775808,9223372036854775807", ",".join(map(str, range(-62, 2)))):
+                for op in ("IN", "NOT IN"):
+                    test = f"{op} ({items})"
+                    self.compare(
+                        f"SELECT id,(x {test}) AS f,r {test},v {test} FROM t ORDER BY f DESC,id",
+                        f"SELECT id FROM t ORDER BY v {test} DESC,id LIMIT 5 OFFSET 1",
+                        f"SELECT DISTINCT r {test} FROM t ORDER BY 1",
+                        f"SELECT x {test},count(*) FROM t GROUP BY x {test} ORDER BY x {test} DESC",
+                        f"SELECT q.v {test} AS f,count(*) FROM (SELECT v FROM t) q GROUP BY f ORDER BY 1",
+                    )
+            self.compare("SELECT v IN ('1',1,x'31') AS a,v NOT IN ('1',1,x'31') AS b,v IN ('1',1,NULL) AS c,"
+                         "count(*) FROM t GROUP BY a,b,c ORDER BY a,b,c",
+                         "SELECT id,v IN (x'',NULL,''),v NOT IN (x'31',NULL) FROM t ORDER BY id",
+                         "SELECT v IN (1) AS a,v IN (0) AS b,count(*) FROM t GROUP BY a,b ORDER BY a,b")
+        self.create("""CREATE TABLE t(id INTEGER PRIMARY KEY,x INTEGER,s TEXT);
+                       INSERT INTO t VALUES(1,1,'a'),(2,2,'b'),(3,NULL,'c');""")
+        self.compare("SELECT a.id,b.id IN (NULL,1),b.id NOT IN () FROM t a LEFT JOIN t b ON a.x=b.id ORDER BY a.id")
+        for expr in ("s IN (1)", "x IN (x)", "x NOT IN ('1')", "x IN (1,)", "x IN (SELECT id FROM t)",
+                     "id IN (-9223372036854775808.0)", "x IN (" + "0,"*64 + "1)"):
+            self.cli(f"SELECT {expr} FROM t LIMIT 0", error=True)
+            self.cli(f"SELECT {expr} FROM (SELECT id,x,s FROM t) q LIMIT 0", error=True)
+            self.cli(f"SELECT x FROM t ORDER BY {expr}", error=True)
+
     def test_range_flags(self):
         rows = [(v, i, v, v) for i, v in enumerate((
             None, 1, -1.5, 0, 2**53, 2**53+1, -2**63, 2**63-1, float(2**63), "7z", b"7"), 1)]
@@ -769,6 +798,9 @@ class GroupTests(DatabaseCase):
                 "SELECT v=1 AS f,count(*) FROM (SELECT v FROM t LIMIT 65537) a GROUP BY 1 ORDER BY 1",
                 "SELECT v BETWEEN 1 AND 1 AS f,count(*) FROM (SELECT v FROM t LIMIT 65537) a GROUP BY 1 ORDER BY 1",
                 "SELECT v NOT BETWEEN NULL AND 1 AS f,count(*) FROM t GROUP BY 1 ORDER BY 1",
+                "SELECT v IN (NULL,1,1) AS f,count(*) FROM (SELECT v FROM t LIMIT 65537) q GROUP BY f ORDER BY 1",
+                "SELECT v NOT IN () AS f,count(*) FROM t GROUP BY f ORDER BY 1",
+                "SELECT label IN ('1','1') AS f,count(*),sum(id) FILTER (WHERE v=2) FROM t GROUP BY f ORDER BY f",
                 "SELECT DISTINCT count(*) FROM t GROUP BY v=1 ORDER BY 1",
             )
             # A grouping key with many possible values still needs the sort buffer.

@@ -615,6 +615,12 @@ fn bind_comparison(op: &mut Key, key: usize, table: &Table, visible: &Scope) -> 
         let (a, b) = comparison_fields(table, key, other)?;
         *op = Key::Pair { op: PairOp::Compare(*operator), right: b.slot.unwrap_or(table.cols.len()),
                           left_real: a.real, right_real: b.real };
+    } else if let Key::List { items, bound, real, .. } = op {
+        let d = domain(table, key);
+        for (i, item) in items.iter().enumerate() {
+            bind_list_item(item, &d, *bound & (1u64 << i) != 0)?;
+        }
+        *real = d.real;
     } else if let Key::Range(_, real) = op {
         *real = numeric_field(table, key)?.real;
     } else if let Key::CompareValue { op, value, real, bound } = op {
@@ -1109,6 +1115,40 @@ fn bind_identity(test: &mut Test, domain: &Domain, booleans: bool, bound: bool) 
     Ok(())
 }
 
+fn bind_list_item(item: &Value, d: &Domain, bound: bool) -> Prepared<()> {
+    match item {
+        Value::Null => Ok(()),
+        Value::Real(x) if d.rowid && *x == i64::MIN as f64 =>
+            Err(PrepareError::Sql("ambiguous REAL minimum rowid in IN")),
+        Value::Integer(_) | Value::Real(_) if d.numeric || d.decimal => Ok(()),
+        Value::Text(_) | Value::Blob(_) if d.bytes => Ok(()),
+        _ if bound => Err(PrepareError::Bind("unsupported IN comparison")),
+        _ => Err(PrepareError::Sql("unsupported IN comparison")),
+    }
+}
+
+// WHERE already knows the column. SELECT precedes FROM, so retain one bit
+// per item to distinguish parameter errors from unsupported SQL at binding.
+fn list_values(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize, booleans: bool,
+               domain: Option<&Domain>) -> Prepared<(Vec<Value>, u64)> {
+    t.expect("(")?;
+    let mut items = Vec::new();
+    let mut bound = 0u64;
+    if !t.eat(")") {
+        loop {
+            if items.len() == 64 { return Err(PrepareError::Sql("at most 64 IN values")); }
+            let before = *next;
+            let item = scalar::expression(t, params, next, booleans)?;
+            if *next != before { bound |= 1u64 << items.len(); }
+            if let Some(d) = domain { bind_list_item(&item, d, *next != before)?; }
+            items.push(item);
+            if !t.eat(",") { break; }
+        }
+        t.expect(")")?;
+    }
+    Ok((items, bound))
+}
+
 pub fn condition(t: &mut Tokens<'_>, domain: &Domain, params: &[Cell<'_>], next: &mut usize,
                  booleans: bool) -> Prepared<Test> {
     let numeric = domain.numeric || domain.decimal;
@@ -1122,27 +1162,7 @@ pub fn condition(t: &mut Tokens<'_>, domain: &Domain, params: &[Cell<'_>], next:
     if let Some(negated) = null_test(t)? { return Ok(if negated { Test::Present } else { Test::Missing }); }
     let negated = t.eat("not");
     if t.eat("in") {
-        t.expect("(")?;
-        let mut items = Vec::new();
-        if !t.eat(")") {
-            loop {
-                if items.len() == 64 { return Err(PrepareError::Sql("at most 64 IN values")); }
-                let before = *next;
-                let item = scalar::expression(t, params, next, booleans)?;
-                if domain.rowid && matches!(item, Value::Real(x) if x == i64::MIN as f64) {
-                    return Err(PrepareError::Sql("ambiguous REAL minimum rowid in IN"));
-                }
-                let valid = match item {
-                    Value::Null => true,
-                    Value::Integer(_) | Value::Real(_) => numeric,
-                    Value::Text(_) | Value::Blob(_) => bytes,
-                };
-                if !valid { return Err(operand_error(before, *next, "unsupported IN comparison")); }
-                items.push(item);
-                if !t.eat(",") { break; }
-            }
-            t.expect(")")?;
-        }
+        let (items, _) = list_values(t, params, next, booleans, Some(domain))?;
         return Ok(Test::List(items, negated));
     }
     let glob = t.eat("glob");
@@ -2941,6 +2961,11 @@ fn comparison_key(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) -> 
     if let Some(negate) = null_test(t)? { return Ok(Some(Key::NullTest(negate))); }
     let mut probe = Tokens { rest: t.rest };
     let negated = probe.eat("not");
+    if probe.eat("in") {
+        t.rest = probe.rest;
+        let (items, bound) = list_values(t, params, next, false, None)?;
+        return Ok(Some(Key::List { items, negated, bound, real: false }));
+    }
     if probe.eat("between") {
         t.rest = probe.rest;
         // Names such as TRUE can be shadowed by a column not yet bound.

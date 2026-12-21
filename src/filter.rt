@@ -133,14 +133,7 @@ impl Test {
             Test::Bytes(wanted) => return Ok(Self::bytes_match(value, wanted)),
             Test::Span(..) | Test::Outside(..) | Test::NullBound { .. } | Test::Unknown =>
                 return Ok(self.range_truth(value)? == Some(true)),
-            Test::List(items, negate) if matches!(value, Cell::Text(_) | Cell::Blob(_)) => {
-                let mut unknown = false;
-                for item in items {
-                    if matches!(item, Value::Null) { unknown = true; }
-                    else if Self::bytes_match(value, item) { return Ok(!*negate); }
-                }
-                return Ok(*negate && !unknown);
-            }
+            Test::List(items, negate) => return Ok(list_truth(value, items, *negate) == Some(true)),
             Test::Pattern { pattern, negated, glob } => {
                 if let Cell::Text(s) = value { return Ok(wildcard(pattern, s, *glob)? != *negated); }
             }
@@ -209,7 +202,7 @@ impl Test {
             };
         }
         if let Test::List(items, negated) = self {
-            return Ok(list_truth(value, items, *negated) == Some(true));
+            return Ok(list_truth(&value.cell(), items, *negated) == Some(true));
         }
         if let Test::Pattern { pattern, negated, glob } = self {
             return match value {
@@ -227,7 +220,7 @@ impl Test {
         if let Test::Members(keys, collation, has_null, negate) = self {
             return Ok(member_truth(value, keys, *collation, *has_null, *negate));
         }
-        if let Test::List(items, negated) = self { return Ok(list_truth(value, items, *negated)); }
+        if let Test::List(items, negated) = self { return Ok(list_truth(&value.cell(), items, *negated)); }
         if matches!(self, Test::Unknown) { return Ok(None); }
         if matches!(self, Test::NullBound { .. }) { return self.range_truth(&value.cell()); }
         if matches!(value, Value::Null)
@@ -282,13 +275,16 @@ fn member_truth(value: &Value, keys: &[Value], collation: crate::sort::Collation
     if has_null { None } else { Some(negate) }
 }
 
-fn list_truth(value: &Value, items: &[Value], negate: bool) -> Option<bool> {
+// The empty set decides even a NULL input. A later hit overrides any earlier NULL.
+pub(crate) fn list_truth(value: &Cell<'_>, items: &[Value], negate: bool) -> Option<bool> {
     if items.is_empty() { return Some(negate); }
-    if matches!(value, Value::Null) { return None; }
+    if matches!(value, Cell::Null) { return None; }
     let mut miss = Some(negate);
     for item in items {
         if matches!(item, Value::Null) { miss = None; }
-        else if crate::sort::compare(value, item, false) == 0 { return Some(!negate); }
+        else if crate::sort::compare_cell(item, value, false, crate::sort::Collation::Binary) == 0 {
+            return Some(!negate);
+        }
     }
     miss
 }

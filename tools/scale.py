@@ -188,6 +188,12 @@ def check_summaries(app, env):
                         or work != {"rows": 2, "pages": visits, "decoded": size}):
                     raise ValueError(f"unexpected groups for {size} rows: {answer}, {work}")
                 print(f"Grouped flags · CLI, Python and Node · {work} · {answer['rows']}")
+            picked = "SELECT id IN (?,?,?,?) AS picked,count(*) FROM events GROUP BY 1 ORDER BY 1"
+            answer, work = compare_clients(app, env, node, db, path, image, picked, [1, None, 1, 1999999])
+            if (not answer or answer["rows"] != [[None, 999998], [1, 2]]
+                    or work != {"rows": 2, "pages": pages, "decoded": 1_000_000}):
+                raise ValueError(f"unexpected membership groups: {answer}, {work}")
+            print(f"Membership · CLI, Python and Node · {work} · {answer['rows']}")
             answer, work = compare_clients(app, env, node, db, path, image, GROUP_SUMMARY, [])
             if (not answer or [row[:3] for row in answer["rows"]] != [[0, 275000, 25000], [1, 725000, 0]]
                     or work != {"rows": 2, "pages": pages, "decoded": 1_000_000}):

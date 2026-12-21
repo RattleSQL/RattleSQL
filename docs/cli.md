@@ -1283,6 +1283,25 @@ than four minutes still miss. The query returns `[null,6]` and `[0,5]`.
 Use a numeric or untyped column or rowid with integer, REAL or NULL literals.
 Bind integers or NULL. Column expressions as endpoints are unsupported.
 
+### Playlist picks
+
+On `main`, put the tracks you picked first and fill the remaining places in ID order.
+Bind `[60, 70, 70, 65, 62, 4]` to get tracks 62, 65, 70 and 60.
+
+```sql
+SELECT TrackId, Name FROM Track WHERE TrackId BETWEEN ? AND ?
+ORDER BY TrackId IN (?,?,?) DESC, TrackId LIMIT ?;
+```
+
+You can also return the flag or group by it. For tracks 60 through 70,
+`TrackId IN (60,60,70)` gives two hits and nine misses. Replacing the duplicate
+with NULL leaves the hits alone and turns all nine misses into NULL.
+`NOT IN` reverses 0 and 1 and preserves NULL. An empty list always gives 0 for
+`IN` and 1 for `NOT IN`, even when the column is NULL.
+
+Use up to 64 constants or parameters with the same [types](#tables-and-filters)
+as a WHERE list. Subqueries on the right of IN are supported only in filters.
+
 ### Integer labels
 
 **On main** `printf` and `format` accept a text literal or bound template

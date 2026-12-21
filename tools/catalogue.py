@@ -1541,6 +1541,23 @@ RANGE_FLAGS = [
     ("unknown endpoints", RANGE_COUNTS, [None, None, 60, 70], (1, 2, 11)),
 ]
 
+TRACK_PICKS = """SELECT TrackId, TrackId IN (?,?,?) AS picked,
+       TrackId NOT IN (?,?,?) AS skipped
+FROM Track WHERE TrackId BETWEEN ? AND ? ORDER BY TrackId"""
+PICK_COUNTS = """SELECT id IN (?,?,?) AS picked, count(*) AS tracks
+FROM (SELECT TrackId AS id FROM Track WHERE TrackId BETWEEN ? AND ?) q
+GROUP BY 1 ORDER BY 1"""
+LIST_FLAGS = [
+    ("playlist picks", TRACK_PICKS, [60, 65, 70, 60, 65, 70, 60, 70], (11, 2, 11)),
+    ("missing pick", TRACK_PICKS, [None, 65, 70, None, 65, 70, 60, 70], (11, 2, 11)),
+    ("duplicate picks", PICK_COUNTS, [60, 60, 70, 60, 70], (2, 2, 11)),
+    ("unknown picks", PICK_COUNTS, [None, None, None, 60, 70], (1, 2, 11)),
+    ("no picks", "SELECT TrackId IN () AS picked, TrackId NOT IN () AS skipped FROM Track "
+                 "WHERE TrackId=?", [60], (1, 2, 1)),
+    ("play picks first", "SELECT TrackId, Name FROM Track WHERE TrackId BETWEEN ? AND ? "
+                         "ORDER BY TrackId IN (?,?,?) DESC, TrackId LIMIT ?", [60, 70, 70, 65, 62, 4], (4, 2, 11)),
+]
+
 
 def credit_checks(rows, matches):
     # Every projected 1 must pass the corresponding WHERE, in the same
@@ -2238,6 +2255,7 @@ def run(app, env):
                                ("billing states", STATES), ("credit pairs", CREDIT_PAIRS),
                                ("comparison flags", COMPARISON_FLAGS), ("length flags", LENGTH_FLAGS),
                                ("range flags", RANGE_FLAGS),
+                               ("playlist picks", LIST_FLAGS),
                                ("membership", MEMBERSHIP),
                                ("window collations", WINDOW_COLLATIONS), ("result collations", ORDER_COLLATIONS),
                                ("frame values", FRAME_VALUES + FRAME_EXPRESSIONS), ("moving", MOVING),

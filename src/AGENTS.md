@@ -316,6 +316,9 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   For a literal or parameter, bind CompareValue after FROM. Promote only the compact REAL input.
   Keep RHS parameters as integers even above 2^53. Use test_numeric_flags and test_numeric_flag_pages
   to check both layouts and independent cutoffs. Check error codes on an empty scan in bindings/fixture.py.
+  Share list_values and list_truth with WHERE. Preserve a parameter bit per IN item until binding,
+  including bit 63. Empty lists decide before a NULL input, and a hit wins over NULL anywhere in the list.
+  Check test_list_flags, test_list_flag_pages and the mixed literal/parameter failures in bindings/fixture.py.
   Parse both BETWEEN endpoints with range_test. Preserve three-valued range_truth through NOT.
   Bind plain derived flags against the inner domains with result_flags. Grouped projections already
   use bind_select. Check test_range_flags and test_range_flag_pages for both paths and unknown endpoints.

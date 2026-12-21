@@ -110,6 +110,20 @@ class TypedParameters(unittest.TestCase):
                     self.compare_page(ref, db, sql, (left, right))
         self.assertEqual(self.path.read_bytes(), self.image)
 
+    def test_list_flag_pages(self):
+        mixed = (None, "", b"", "1", b"1", 1, "a\0b", b"a\0b", 2**53+1)
+        with closing(sqlite3.connect(self.path.as_uri() + "?mode=ro&immutable=1", uri=True)) as ref, \
+                closing(rattlesql.connect_image(self.image)) as db:
+            for op, left, right in product(("IN", "NOT IN"), mixed, mixed):
+                test = f"raw {op} (?,?)"
+                for sql in (f"SELECT id,{test} AS f FROM sample ORDER BY f DESC,id LIMIT 6 OFFSET 1",
+                            f"SELECT DISTINCT {test} FROM sample ORDER BY 1",
+                            f"SELECT {test} AS f,count(*) FROM sample GROUP BY f ORDER BY 1",
+                            f"SELECT id FROM sample ORDER BY {test},id LIMIT 4",
+                            f"SELECT {test} AS f,count(*) FROM (SELECT raw FROM sample) q GROUP BY f ORDER BY 1"):
+                    self.compare_page(ref, db, sql, (left, right))
+        self.assertEqual(self.path.read_bytes(), self.image)
+
     def test_range_flag_pages(self):
         values = (None, -2**63, -1, 0, 1, 2, 2**53, 2**53+1, 2**63-1)
         with closing(sqlite3.connect(self.path.as_uri() + "?mode=ro&immutable=1", uri=True)) as ref, \

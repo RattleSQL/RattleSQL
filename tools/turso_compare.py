@@ -250,6 +250,7 @@ def run(app, env):
         ("Comparison flags", catalogue.COMPARISON_FLAGS, 4, 23),
         ("Length flags", catalogue.LENGTH_FLAGS, 4, 28),
         ("Range flags", catalogue.RANGE_FLAGS, 6, 28),
+        ("Playlist picks", catalogue.LIST_FLAGS, 6, 30),
     )
     names = [case[0] for _, cases, _, _ in suites for case in cases]
     if len(names) != len(set(names)):

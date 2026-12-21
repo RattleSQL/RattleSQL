@@ -75,6 +75,7 @@ pub enum Key {
     Time,
     Pattern { pattern: Option<String>, glob: bool, negated: bool },
     CompareValue { op: crate::filter::ComparisonOp, value: Value, bound: bool, real: bool },
+    List { items: Vec<Value>, negated: bool, bound: u64, real: bool },
     Range(crate::filter::Test, bool), // BETWEEN or NOT BETWEEN, compact REAL input
     NullTest(bool), // true for IS NOT NULL
     Is(crate::filter::Test, bool), // identity or Boolean test, uses a parameter
@@ -89,7 +90,11 @@ fn comparison_flag(op: crate::filter::ColumnOp, a: &Cell<'_>, left_real: bool, b
     };
     let left = promote(a, left_real);
     let right = promote(b, right_real);
-    match op.compare(left.as_ref().unwrap_or(a), right.as_ref().unwrap_or(b)) {
+    flag_value(op.compare(left.as_ref().unwrap_or(a), right.as_ref().unwrap_or(b)))
+}
+
+fn flag_value(flag: Option<bool>) -> Value {
+    match flag {
         Some(result) => Value::Integer(result as i64),
         None => Value::Null,
     }
@@ -97,7 +102,7 @@ fn comparison_flag(op: crate::filter::ColumnOp, a: &Cell<'_>, left_real: bool, b
 
 impl Key {
     pub fn flag(&self) -> bool {
-        matches!(self, Key::CompareValue { .. } | Key::Range(..) | Key::CompareName(..)
+        matches!(self, Key::CompareValue { .. } | Key::Range(..) | Key::List { .. } | Key::CompareName(..)
             | Key::Pair { op: PairOp::Compare(_), .. } | Key::Is(..) | Key::NullTest(_) | Key::Pattern { .. })
     }
 
@@ -124,6 +129,8 @@ impl Key {
             (Key::Literal(Value::Real(a)), Key::Literal(Value::Real(b))) => a.to_bits() == b.to_bits(),
             (Key::Literal(a), Key::Literal(b)) => a == b,
             (Key::Pair { .. }, Key::Pair { .. }) | (Key::Range(..), Key::Range(..)) => self == other,
+            (Key::List { items: a, negated: n, real: x, .. }, Key::List { items: b, negated: m, real: y, .. }) =>
+                n == m && x == y && a == b,
             (Key::Arithmetic(a, x), Key::Arithmetic(b, y)) => x == y && a.same(b),
             (Key::ModConstant(a, x), Key::ModConstant(b, y)) => x == y && match (a, b) {
                 (Value::Real(l), Value::Real(r)) => l.to_bits() == r.to_bits(),
@@ -158,7 +165,14 @@ impl Key {
                     Cell::Integer(n) if *real => test.range_truth(&Cell::Real(*n as f64))?,
                     _ => test.range_truth(cell)?,
                 };
-                Ok(match flag { Some(b) => Value::Integer(b as i64), None => Value::Null })
+                Ok(flag_value(flag))
+            }
+            Key::List { items, negated, real, .. } => {
+                let check = |v: &Cell<'_>| crate::filter::list_truth(v, items, *negated);
+                Ok(flag_value(match cell {
+                    Cell::Integer(n) if *real => check(&Cell::Real(*n as f64)),
+                    _ => check(cell),
+                }))
             }
             Key::ModConstant(v, true) => scalar::modulo(&v.cell(), cell),
             Key::ModConstant(v, false) => scalar::modulo(cell, &v.cell()),
