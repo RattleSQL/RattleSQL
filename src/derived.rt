@@ -12,7 +12,7 @@ pub struct Outer {
     pub names: Vec<String>,
     pub computed: Option<Plan>, // group or window over the inner result
     pub count: bool,
-    pub filter: Option<(usize, Test)>,
+    filter: Option<(usize, Option<crate::function::Key>, Test)>,
     pub skip: usize,
     pub take: usize,
     // Hidden sort inputs follow visible outputs. DISTINCT sees only the latter.
@@ -23,6 +23,14 @@ pub struct Outer {
 }
 
 impl Outer {
+    pub fn accepts(&self, row: &[Cell<'_>]) -> Check<bool> {
+        let Some((slot, op, test)) = &self.filter else { return Ok(true); };
+        let value = row.get(*slot).ok_or("missing subquery output")?;
+        let Some(op) = op else { return test.accepts_cell(value); };
+        let mut room = crate::sort::BYTES;
+        test.accepts(&op.on_row(value, &mut room, |i| Ok(borrowed(row.get(i).ok_or("missing subquery input")?)))?)
+    }
+
     pub fn columns(&self) -> &[String] {
         if let Some(plan) = &self.computed { return &plan.column_names; }
         &self.names
@@ -446,20 +454,24 @@ fn layer(mut t: Tokens<'_>, (items, distinct): Outputs, source: Option<String>, 
     let mut filter = None;
     let booleans = !names.iter().any(|s| sql::boolean_name(s));
     if t.eat("where") {
-        if t.eat("null") { return Err(PrepareError::Sql("expected a subquery column")); }
-        let mut column = t.name()?;
-        if t.eat(".") {
-            let Some(alias) = &source else { return Err(PrepareError::Sql("unknown subquery qualifier")); };
-            if !alias.eq_ignore_ascii_case(&column) { return Err(PrepareError::Sql("unknown subquery qualifier")); }
-            column = t.name()?;
-        }
-        let slot = names.iter().position(|s| s.eq_ignore_ascii_case(&column)).ok_or("unknown subquery column")?;
-        let domain = types.get(slot).ok_or("missing subquery comparison type")?;
         let booleans = booleans && !items.iter().any(|(item, ..)| match &item.label {
             Some(s) => sql::boolean_name(s),
             None => false,
         });
-        filter = Some((slot, sql::condition(&mut t, domain, params, &mut next, booleans)?));
+        if let Some((slot, op, test)) = sql::result_modulo(&mut t, &source, names, types, params, &mut next, booleans)? {
+            filter = Some((slot, Some(op), test));
+        } else {
+            if t.eat("null") { return Err(PrepareError::Sql("expected a subquery column")); }
+            let mut column = t.name()?;
+            if t.eat(".") {
+                let Some(alias) = &source else { return Err(PrepareError::Sql("unknown subquery qualifier")); };
+                if !alias.eq_ignore_ascii_case(&column) { return Err(PrepareError::Sql("unknown subquery qualifier")); }
+                column = t.name()?;
+            }
+            let slot = names.iter().position(|s| s.eq_ignore_ascii_case(&column)).ok_or("unknown subquery column")?;
+            let domain = types.get(slot).ok_or("missing subquery comparison type")?;
+            filter = Some((slot, None, sql::condition(&mut t, domain, params, &mut next, booleans)?));
+        }
     }
     let mut probe = Tokens { rest: t.rest };
     // A scalar aggregate consumes the entire inner window, even if

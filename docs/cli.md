@@ -509,8 +509,11 @@ remainder. A zero divisor or a NULL input gives NULL.
 
 Use finite numbers or NULL in constant expressions. In a table query use
 two numeric columns, or one column with a number, integer parameter or NULL
-in either position. You can sort, group and use DISTINCT on the result.
-Text and BLOB operands are unsupported. [Try the track query](dialect.md#track-durations).
+in either position. Sort, group or use DISTINCT on the result. WHERE, ON
+and FILTER can test it directly. A bare remainder passes when it’s nonzero.
+With a zero divisor neither `mod(x,y)` nor `NOT mod(x,y)` passes. Use
+`mod(x,y) IS NULL` to include that row. Text and BLOB inputs are unsupported.
+[Try](dialect.md#track-durations) the track query.
 
 <a id="column-functions-on-main"></a>
 
@@ -737,7 +740,8 @@ and LIMIT run after the window. A subquery has no implicit rowid.
 Nest up to two subqueries in FROM or chain two nonrecursive common table
 expressions (CTEs). Each outer SELECT can apply the column functions above, rename columns with AS, expand
 `*` or count the returned rows with `count(*)` or `count(1)`. It accepts one
-WHERE test on an inner result column followed by an optional LIMIT and OFFSET.
+WHERE test on an inner result column or a [remainder](#floating-point-remainder)
+of projected values, followed by an optional LIMIT and OFFSET.
 Bind parameters in the order written. An outer projection can use DISTINCT
 and ORDER BY. To list the five largest albums in ID order, choose them
 inside the CTE and sort them outside it.
@@ -1407,8 +1411,9 @@ List aggregates don't accept REAL values or OVER.
 
 Use a numeric result alias in HAVING.
 With a LEFT JOIN, FILTER sees the [completed rows](dialect.md#counting-long-songs),
-including NULLs for missing tracks. WITHOUT ROWID tables, a window in the same
-SELECT and repeated filtered MIN or MAX on the same grouped column are unsupported.
+including NULLs for missing tracks. FILTER also works on WITHOUT ROWID tables.
+A window in the same SELECT and repeated filtered MIN or MAX on the same
+grouped column are unsupported.
 
 On main, CASE can decide whether to show the finished aggregate. [Try](https://rattlesql.dev/coverage.html#picks)
 changing the track length. An album with fewer than ten songs gets NULL at any cutoff.

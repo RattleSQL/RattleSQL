@@ -622,8 +622,6 @@ fn json_aggregate(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize,
     Ok(Some((item, Calculation::Key(Key::Json(call)))))
 }
 
-// Parse bound projection arguments in their written order, before FROM.
-// A derived input may itself consume parameters after this call.
 fn modulo_column(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize)
     -> Prepared<Option<(Reference, Key)>> {
     let mut probe = Tokens { rest: t.rest };
@@ -632,6 +630,7 @@ fn modulo_column(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize)
     let result = if scalar::starts(t, false) {
         let v = scalar::numeric_argument(t, params, next)?;
         t.expect(",")?;
+        if scalar::starts(t, false) { return Err(PrepareError::Sql("expected a column in mod")); }
         (reference(t, false)?, Key::ModConstant(v, true))
     } else {
         let left = reference(t, false)?;
@@ -658,6 +657,16 @@ fn bind_modulo(op: &mut Key, key: usize, table: &Table, visible: &Scope) -> Chec
     Ok(())
 }
 
+fn bound_modulo(t: &mut Tokens<'_>, table: &Table, visible: &Scope, params: &[Cell<'_>], next: &mut usize)
+    -> Prepared<Option<(usize, Key)>> {
+    let Some((field, mut op)) = modulo_column(t, params, next)? else { return Ok(None); };
+    let key = label_key(&field, table, visible)?;
+    bind_modulo(&mut op, key, table, visible)?;
+    Ok(Some((key, op)))
+}
+
+// Parse bound projection arguments in their written order, before FROM.
+// A derived input may itself consume parameters after this call.
 pub fn key_call(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) -> Prepared<Option<(Item, Calculation)>> {
     let start = t.rest.trim_start();
     if let Some((field, op)) = modulo_column(t, params, next)? {
@@ -834,6 +843,16 @@ fn stored_pattern(t: &mut Tokens<'_>, table: &Table, visible: &Scope, params: &[
 fn predicate(t: &mut Tokens<'_>, table: &Table, visible: &Scope, params: &[Cell<'_>],
              next: &mut usize) -> Prepared<Step> {
     let booleans = visible.booleans && unshadowed(table);
+    if let Some((key, op)) = bound_modulo(t, table, visible, params, next)? {
+        let width = table.cols.len();
+        let left = if key == width { None } else { Some(table.cols[key].stored) };
+        let test = numeric_test(t, params, next, booleans)?;
+        if let Key::ModColumn(slot) = op {
+            let right = if slot == width { None } else { Some(slot) };
+            return Ok(Step::Modulo(left, right, test));
+        }
+        return Ok(Step::Computed(left, op, test));
+    }
     if let Some(key) = time_column(t, table, visible)? {
         let slot = if key == table.cols.len() { None } else { Some(table.cols[key].stored) };
         let mut result = Domain::expression(true);
@@ -1020,7 +1039,7 @@ pub fn condition(t: &mut Tokens<'_>, domain: &Domain, params: &[Cell<'_>], next:
 fn check_terms(program: &[Step]) -> Prepared<()> {
     if program.len() >= MAX_TERMS {
         let terms = program.iter().filter(|s| matches!(s, Step::Compare(..) | Step::Computed(..)
-            | Step::Pattern { .. } | Step::Columns(..) | Step::Truth(_)));
+            | Step::Modulo(..) | Step::Pattern { .. } | Step::Columns(..) | Step::Truth(_)));
         if terms.count() >= MAX_TERMS { return Err(PrepareError::Sql("too many conditions")); }
     }
     Ok(())
@@ -1112,7 +1131,8 @@ fn term(t: &mut Tokens<'_>, table: &Table, visible: &Scope, params: &[Cell<'_>],
                 } else if start.eat("time") {
                     if !start.eat("(") || scalar::starts(&start, booleans) { return Err(error); }
                     program.push(predicate(t, table, visible, params, next)?);
-                } else if start.eat("glob") || start.eat("like") || crate::json::start(&mut start).is_some() {
+                } else if start.eat("mod") || start.eat("glob") || start.eat("like")
+                    || crate::json::start(&mut start).is_some() {
                     program.push(predicate(t, table, visible, params, next)?);
                 } else { return Err(error); }
             }
@@ -1289,6 +1309,13 @@ impl FilterSource {
         if !t.rest.trim().is_empty() || next != self.end {
             return Err(PrepareError::Sql("unexpected input in FILTER"));
         }
+        // FILTER skips plan_filter's search for index constraints. Plain
+        // comparisons still need the physical order of a WITHOUT ROWID row.
+        if table.leading.is_some() {
+            for step in &mut program {
+                if let Step::Compare(Some(key), _) = step { *key = table.cols[*key].stored; }
+            }
+        }
         Ok(program)
     }
 }
@@ -1299,6 +1326,10 @@ fn remap_filter<F: FnMut(Option<usize>) -> Check<usize>>(program: &mut [Step], m
     for step in program {
         match step {
             Step::Compare(slot, _) | Step::Computed(slot, _, _) => *slot = Some(key(*slot)?),
+            Step::Modulo(a, b, _) => {
+                *a = Some(key(*a)?);
+                *b = Some(key(*b)?);
+            }
             Step::Columns(a, _, b) => {
                 a.slot = Some(key(a.slot)?);
                 b.slot = Some(key(b.slot)?);
@@ -2396,9 +2427,7 @@ fn comparison_key(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) -> 
 
 fn computed_column(t: &mut Tokens<'_>, table: &Table, visible: &Scope, params: &[Cell<'_>],
                    next: &mut usize, computed: &mut Vec<(usize, Key)>) -> Prepared<Option<usize>> {
-    if let Some((field, mut op)) = modulo_column(t, params, next)? {
-        let key = label_key(&field, table, visible)?;
-        bind_modulo(&mut op, key, table, visible)?;
+    if let Some((key, op)) = bound_modulo(t, table, visible, params, next)? {
         return Ok(Some(computed_slot(table, key, op, computed)?));
     }
     if let Some((field, slice)) = slice_call(t, params, next)? {
@@ -2642,6 +2671,10 @@ fn select_predicates(selected: &mut [bool], program: &[Step]) {
         if let Step::Pattern { input, pattern, .. } = step {
             selected[*input] = true;
             selected[*pattern] = true;
+        }
+        if let Step::Modulo(a, b, _) = step {
+            if let Some(i) = a { selected[*i] = true; }
+            if let Some(i) = b { selected[*i] = true; }
         }
         if let Step::Columns(a, _, b) = step {
             if let Some(i) = a.slot { selected[i] = true; }
@@ -3154,6 +3187,20 @@ pub fn computed_result(t: Tokens<'_>, items: Vec<Projection>, distinct: bool,
     Ok(plan)
 }
 
+// Only expose projected columns to an outer predicate. The streaming layer
+// borrows both operands from the completed row before applying its own LIMIT.
+pub fn result_modulo(t: &mut Tokens<'_>, source: &Option<String>, names: &[String], domains: &[Domain],
+                     params: &[Cell<'_>], next: &mut usize, booleans: bool) -> Prepared<Option<(usize, Key, Test)>> {
+    let mut probe = Tokens { rest: t.rest };
+    if !probe.eat("mod") || !probe.eat("(") { return Ok(None); }
+    let alias = match source { Some(s) => s.clone(), None => String::new() };
+    let input = result_input(0, alias, names, domains)?;
+    let visible = Scope { result: true, left: input.left, sources: Vec::new(), merged: Vec::new(),
+                          booleans, labels: Vec::new() };
+    let (slot, op) = bound_modulo(t, &input.table, &visible, params, next)?.ok_or("expected mod")?;
+    Ok(Some((slot, op, numeric_test(t, params, next, booleans)?)))
+}
+
 pub fn result_input(root: u32, left: String, names: &[String], domains: &[Domain]) -> Prepared<Input> {
     let mut cols = Vec::new();
     for (i, name) in names.iter().enumerate() {
@@ -3244,9 +3291,6 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
             choices.push((slots.len(), key, guard.kind, guard.test, guard.fallback));
         }
         if let Some(source) = filter {
-            if table.leading.is_some() {
-                return Err(PrepareError::Sql("aggregate FILTER on WITHOUT ROWID is unsupported"));
-            }
             filters.push((slots.len(), source.bind(&table, visible, params)?));
         }
         if let Some(spec) = spec {

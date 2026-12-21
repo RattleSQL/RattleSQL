@@ -110,8 +110,21 @@ FROM Track WHERE AlbumId = 1 ORDER BY tail, TrackId LIMIT 3;
 ten index entries and ten tracks. Taking the first three tracks by ID
 decodes three of each. Both plans visit four data pages, excluding the schema.
 
-`make catalogue` compares these queries, a two-column remainder on the album
-index and a count by final millisecond digit through the CLI, Python and Node.
+Four of the ten songs finish less than 25 seconds past the minute.
+
+```sql
+SELECT count(*) FILTER (WHERE mod(Milliseconds, 60000) < 25000) AS hits,
+       count(*) AS tracks
+FROM Track WHERE AlbumId = 1;
+```
+
+Put the same condition in WHERE to list the four songs. Using the album index
+costs four page visits and 20 decodes. `NOT INDEXED` reads 58 pages and 3,503
+tracks. In a LEFT JOIN put the cutoff in ON to keep albums with no matches.
+For albums 1, 2 and 3 the counts are 4, 0 and 2.
+
+`make catalogue` checks ten [requests](../tools/catalogue.py) through the CLI,
+Python and Node. A two-column FILTER on track and album IDs needs only the index.
 The [math cases](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/math/default.sqltest#L278-L307)
 cover a constant divisor and a second column. The [matrix](../tests/test_functions.py)
 checks 16,384 results including signed zeros against SQLite 3.45.1, 3.46.1 and 3.53.1.

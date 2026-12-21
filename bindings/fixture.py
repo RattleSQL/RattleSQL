@@ -97,6 +97,28 @@ def parameter_cases(path):
             ("SELECT mod(?,?),?%?", [7, 3, 7, 3]),
             ("SELECT CASE WHEN ? THEN mod('bad',?) ELSE mod(?,?) END", [0, 3, 7, 2]),
             ("SELECT id,mod(id,?),mod(?,id) FROM names ORDER BY id", [3, 21]),
+            ("SELECT id FROM names WHERE mod(id,?)=? ORDER BY id", [3, 2]),
+            ("SELECT id FROM names WHERE mod(?,id) IS NULL ORDER BY id", [7]),
+            ("SELECT id FROM names WHERE NOT mod(?,id) OR mod(id,?) IS NULL ORDER BY id", [9, 0]),
+            ("SELECT count(*) FROM names WHERE mod(id,?) NOT IN (?,NULL)", [2, 1]),
+            ("SELECT count(*) FROM names WHERE mod(?,?) IS NULL AND mod(id,?)", [1, 0, 3]),
+            ("SELECT id FROM prices WHERE rowid<=? AND mod(r,amount) BETWEEN ? AND ? ORDER BY id", [6, -1, 1]),
+            ("SELECT count(*) FILTER (WHERE mod(id,?)<?),count(*) FILTER (WHERE mod(?,id)) FROM names", [3, 2, 7]),
+            ("SELECT k,count(*) FILTER (WHERE mod(amount,r) IS NULL) AS n FROM prices WHERE k<=? "
+             "GROUP BY k ORDER BY n,k", [3]),
+            ("SELECT id,count(*) FILTER (WHERE mod(id,?)=?) OVER (ORDER BY id ROWS 2 PRECEDING) "
+             "FROM names ORDER BY id", [2, 1]),
+            ("SELECT a.id,b.id FROM names a LEFT JOIN prices b ON b.id=a.id AND mod(a.id,b.k)=? "
+             "WHERE a.id>=? ORDER BY a.id", [0, 0]),
+            ("SELECT a.id FROM names a LEFT JOIN prices b ON b.id=a.id WHERE mod(b.k,a.id) IS NULL "
+             "AND a.id>=? ORDER BY a.id", [0]),
+            ("SELECT mod(x.n,?) AS part FROM (SELECT id,n FROM sample WHERE id>=?) x WHERE mod(x.n,x.id)=? "
+             "ORDER BY x.id LIMIT ?", [4, 0, 0, 3]),
+            ("WITH q(i) AS (SELECT id FROM names LIMIT ?) SELECT count(*) FROM q WHERE mod(?,i)<?", [8, 12, 2]),
+            ("SELECT k FROM keyed WHERE mod(k,?) IN (?,?) ORDER BY k", [4, 1, 3]),
+            ("SELECT count(*) FILTER (WHERE k>=? AND mod(k,?)=?),count(*) FILTER (WHERE value IS NULL) "
+             "FROM keyed", [3, 2, 1]),
+            ("SELECT sum(k) FILTER (WHERE k<?),min(k) FILTER (WHERE mod(?,k) IS NULL) FROM keyed", [7, 2]),
             ("SELECT mod(id,?) AS bucket,count(*) AS n FROM names GROUP BY bucket ORDER BY bucket", [3]),
             ("SELECT DISTINCT mod(id,?) FROM names ORDER BY 1 DESC", [3]),
             ("SELECT id FROM names ORDER BY mod(id,?),id LIMIT ?", [3, 5]),
@@ -1423,6 +1445,8 @@ def parameter_cases(path):
 # The storage class is only known while scanning. These statements
 # expose column names first and fail before delivering a single result row.
 DATA_ERRORS = [
+    ("SELECT count(*) AS hits FROM prices WHERE mod(r,amount)<?", [1], "hits"),
+    ("SELECT count(*) FILTER (WHERE mod(amount,?)) AS bad FROM prices", [2], "bad"),
     ("SELECT count(*)=max(label) AS ok FROM (SELECT label FROM names)", [], "ok"),
     ("SELECT json_remove(raw,?) AS removed FROM sample WHERE id=?", ["$", 2], "removed"),
     ("SELECT json_remove(label,?) AS removed FROM names WHERE id=?", [None, 2], "removed"),
@@ -1482,6 +1506,14 @@ REJECTED = [
     ("SELECT mod(id,s) FROM sample WHERE id=?", [1]),
     ("SELECT mod(?,id) FROM names", ["2"]),
     ("SELECT mod(n,?) FROM sample", [b"3"]),
+    ("SELECT id FROM names WHERE mod(id,?)", ["3"]),
+    ("SELECT id FROM names WHERE mod(?,id)", [b"1"]),
+    ("SELECT id FROM names WHERE mod(label,?) IS NULL LIMIT 0", [3]),
+    ("SELECT count(*) FILTER (WHERE mod(k,?)) FROM keyed", ["3"]),
+    ("SELECT count(*) FILTER (WHERE mod(rowid,?)) FROM keyed", [3]),
+    ("SELECT count(*) FILTER (WHERE mod(n,?)) FROM keyed", [3]),
+    ("SELECT id FROM (SELECT id FROM names) x WHERE mod(bad.id,?)", [2]),
+    ("SELECT id FROM (SELECT id FROM names) x WHERE mod(id,rowid)=?", [2]),
     ("SELECT DISTINCT label IS NULL FROM names WHERE id>? ORDER BY label", [99]),
     ("SELECT id FROM names ORDER BY label IS ?", [None]),
     ("SELECT DISTINCT label LIKE ? FROM names ORDER BY label LIKE ?", ["A%", "B%"]),

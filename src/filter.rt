@@ -316,6 +316,7 @@ pub enum Step {
         test: Test,
     },
     Computed(Option<usize>, crate::function::Key, Test),
+    Modulo(Option<usize>, Option<usize>, Test),
     InGroup {
         key: Option<usize>,
         group: Option<usize>,
@@ -377,7 +378,8 @@ pub fn evaluate(program: &[Step], row: &crate::record::Row, right: &[Value]) -> 
         } else if matches!(step, Step::Not) {
             if depth == 0 { return Err("missing condition"); }
             stack[depth - 1] = stack[depth - 1].map(|v| !v);
-        } else if let Step::Compare(key, test) | Step::Computed(key, _, test) = step {
+        } else if let Step::Compare(key, test) | Step::Computed(key, _, test)
+            | Step::Modulo(key, _, test) = step {
             if depth >= MAX_TERMS { return Err("too many conditions"); }
             let id = Value::Integer(row.id);
             let value = match key {
@@ -387,6 +389,12 @@ pub fn evaluate(program: &[Step], row: &crate::record::Row, right: &[Value]) -> 
             stack[depth] = if let Step::Computed(_, operation, _) = step {
                 let mut room = crate::sort::BYTES;
                 test.truth(&operation.evaluate(&value.cell(), &mut room)?)?
+            } else if let Step::Modulo(_, divisor, _) = step {
+                let rhs = match divisor {
+                    Some(i) => field(&row.fields, right, *i)?,
+                    None => &id,
+                };
+                test.truth(&crate::scalar::modulo(&value.cell(), &rhs.cell())?)?
             } else { test.truth(value)? };
             depth += 1;
         } else if let Step::Pattern { input, pattern, concat, glob, test } = step {

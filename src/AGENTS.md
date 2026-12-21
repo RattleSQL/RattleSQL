@@ -215,7 +215,8 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   alias or position. Sorting by the source column can reverse the result.
 - For mod() use binary64 remainder. Keep % on SQLite's integer path. Resolve both fields before streaming
   and use physical slots for the second field, including WITHOUT ROWID. Only an index containing both can
-  cover the projection. Include the divisor when comparing sort keys. Test both plans in test_mod_inputs.
+  cover the projection. Include the divisor when comparing sort keys. Keep either implicit rowid as None
+  in a filter until remap_filter assigns its index or window slot. Test both plans in test_mod_filter_fields.
 - For [column functions](function.rt), fill owned results before borrowing text for the callback.
   Parse an integer format once, before scanning rows. Share integer_value with CAST. NULL prints as
   zero. Preserve sign flag order and test padding against both SQLite versions in test_integer_format_flags.
@@ -280,6 +281,8 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   For || bind the hidden key separately from the aggregate. Test alias and hidden forms, NULL
   propagation and the shared text budget. Run test_aggregate_label_numbers on old and new SQLite
   before changing REAL formatting limits. A speculative parse must leave parameter positions intact.
+  FILTER skips plan_filter. On WITHOUT ROWID map plain comparisons to physical fields in FilterSource::bind.
+  Computed tests already use physical fields. Check both key directions in test_filter_primary_layout.
   For FILTER, qualify the original rows before DISTINCT. Never share a filtered result with an unfiltered
   HAVING or ORDER BY term. When a filtered extremum has no inputs keep the first key. Compare storage
   types in test_filter_matrix and test_filtered_extremum_key against both SQLite versions.

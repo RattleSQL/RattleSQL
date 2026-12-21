@@ -241,9 +241,7 @@ impl Execution<'_> {
         let mut skip = outer.skip;
         let mut rows = 0usize;
         let mut stats = self.execute_layers(inner, progress, &mut |row| {
-            if let Some((slot, test)) = &outer.filter {
-                if !test.accepts_cell(row.get(*slot).ok_or("missing subquery output")?)? { return Ok(tree::Flow::More); }
-            }
+            if !outer.accepts(row)? { return Ok(tree::Flow::More); }
             if let Some(plan) = &outer.computed {
                 buffer.push_cells(&derived::Outer::input(plan, row, &mut Vec::new())?)?;
                 return Ok(tree::Flow::More);

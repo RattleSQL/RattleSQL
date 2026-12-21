@@ -15,10 +15,10 @@ disposable files until locking, atomicity, durability and recovery have independ
 The pathless [writer](writer/README.md) and [SQL recovery demo](docs/transactions.md#one-query-two-answers)
 share a parser. Only disposable tests can persist a transaction.
 
-**Next action.** Filter on mod(x,y) in WHERE, ON and aggregate FILTER. Preserve both physical slots, rowid and
-three-valued logic. Start with src/sql.rt predicate, remap_filter and select_predicates plus src/filter.rt.
-Test remainders in tests/test_functions.py and bindings/fixture.py. Compare indexed and scanned Chinook durations
-with make catalogue. Keep the pinned comparisons exact.
+**Next action.** Finish album durations with mod(sum(Milliseconds),60000). In src/sql.rt projections bind
+one numeric aggregate and a constant or two aggregates. Preserve FILTER on both operands and parameter order.
+Compare count shortcuts, empty groups and hidden inputs in tests/test_group.py and bindings/fixture.py.
+Check album lengths through all three clients with make catalogue.
 
 Run `make test matrix dialect` for reads. [The 358 reads](docs/dialect.md) compare one closed
 snapshot with SQLite. For new matches run `make dialect-record` and review the named changes.
@@ -45,7 +45,7 @@ The C API accepts paths and complete byte images. Column names arrive before sca
   shared library, then the current packages in fresh processes. Set `RATTLESQL_PREVIOUS` to reuse old builds.
   New drivers reject the old engine on import. Node must resolve native symbols before the first query.
 - `make bindings-corpus bindings-node-corpus` compares [91 queries](docs/corpus.md) with SQLite.
-  [1,009 binding cases](bindings/fixture.py) also compare integer, text, BLOB and NULL parameters on both sources.
+  [1,025 binding cases](bindings/fixture.py) also compare integer, text, BLOB and NULL parameters on both sources.
   [BINARY equality](docs/indexes.md#text-and-blob-parameters) can use a covering index.
   `make bindings-indexes` compares the Linux read traces with scans. No non-binary text comparisons.
   [Parameter slices](bindings/README.md#what-was-checked) have checked bounds and contents.
@@ -157,6 +157,7 @@ languages and the acceptance details are working proposals.
     Test LOWER and UPPER at 65,536 and 65,537 pairs with `make joins`. Seven requests run in `make catalogue`.
   - [Remainders](docs/dialect.md#track-durations) match both mod() queries. Test 16,384 REAL results
     and signed zeros in test_mod_matrix. Keep the hidden divisor in projections, sorts, groups and covering scans.
+    Predicates and FILTER keep both slots. Test primary-key-first storage in test_filter_primary_layout.
     Leave sin() out. Rattle and SQLite differ at 653 on Linux x86-64 despite matching the five pinned inputs.
   - [Time of day](docs/dialect.md#time-of-day) matches 5,769 inputs. Keep clock-dependent calls unsupported.
     Check both true and unknown WHERE with RIGHT JOIN. The original 358 reads now all match, 355 in order.
@@ -274,7 +275,7 @@ languages and the acceptance details are working proposals.
     [82 queries](docs/dialect.md#window-navigation) with `make dialect-navigation`. Check 15 error cases separately.
     [ROWS frames](docs/dialect.md#rows-frames) match 34/46 pinned reads. `make dialect-frames` also checks 17 errors.
     [FILTER](https://rattlesql.dev/coverage.html#filter) works on six window aggregates. Use CASE on old SQLite.
-    Ordinary FILTER also works with GROUP_CONCAT, STRING_AGG and both JSON aggregates on rowid tables,
+    Ordinary FILTER also works with GROUP_CONCAT, STRING_AGG and both JSON aggregates on both tree layouts,
     joins and derived results. Filter before DISTINCT and input ordering. Check tests/test_group.py and
     14 [Chinook reads](docs/dialect.md#counting-long-songs), including six ordered lists on SQLite 3.44+.
     With LEFT JOIN, test the same cutoff in ON, WHERE and FILTER. Keep both sides' hidden columns.

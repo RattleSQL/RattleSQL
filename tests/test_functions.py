@@ -88,12 +88,63 @@ class Functions(DatabaseCase):
         self.compare("SELECT mod,mod(mod,id) FROM t")
         self.cli("SELECT mod(id,v) FROM t", error=True)
 
+    def test_mod_filters(self):
+        self.compare(
+            "SELECT id FROM t WHERE mod(n,r) ORDER BY id",
+            "SELECT id FROM t WHERE NOT mod(r,n) ORDER BY id",
+            "SELECT id FROM t WHERE mod(n,3) IN (-1,1,NULL) ORDER BY id",
+            "SELECT count(*) FROM t WHERE mod(n,id) BETWEEN -1.5 AND 0",
+            "SELECT id FROM t WHERE NOT (mod(1.25,n)<>0 OR mod(id,0)) ORDER BY id",
+            "SELECT id FROM t WHERE mod(r,0) IS NULL AND mod(id,n) IS NOT NULL ORDER BY id",
+            "SELECT count(*) FILTER (WHERE mod(n,r)),count(*) FILTER (WHERE NOT mod(n,r)),"
+            "count(*) FILTER (WHERE mod(n,r) IS NULL) FROM t",
+            "SELECT id,count(*) FILTER (WHERE mod(n,id)<0) OVER (ORDER BY id) FROM t ORDER BY id",
+            "SELECT a.id,b.id FROM t a LEFT JOIN t b ON b.id=a.id AND mod(a.r,b.n)=0 ORDER BY a.id",
+            "SELECT a.id,b.id FROM t a LEFT JOIN t b ON b.id=a.id WHERE mod(a.r,b.n)=0 ORDER BY a.id",
+            "SELECT a.id FROM t a LEFT JOIN t b ON b.id=a.n WHERE mod(b.id,a.id) IS NULL ORDER BY a.id",
+            "SELECT count(*) FILTER (WHERE mod(b.n,a.r)) FROM t a JOIN t b ON b.id=a.id",
+            "SELECT x.id FROM (SELECT n,id,r FROM t ORDER BY id LIMIT 4) x WHERE mod(x.r,x.n)<1 ORDER BY x.id",
+            "WITH q(i,m) AS (SELECT id,n FROM t) SELECT count(*) FROM q WHERE mod(q.m,q.i)",
+            "SELECT count(*) FROM (SELECT n FROM t) WHERE mod(6,n) IS NULL",
+            "SELECT count(*) FROM (SELECT n FROM t) WHERE mod(n,3)=1",
+            "SELECT n,count(*) FROM (SELECT n,id FROM t) x WHERE mod(n,id) GROUP BY n ORDER BY n",
+        )
+
+    def test_mod_filter_fields(self):
+        self.create("""CREATE TABLE t(v REAL, k INTEGER);
+                       CREATE INDEX ix ON t(k);
+                       INSERT INTO t(rowid,v,k) VALUES(-3,3.75,4),(0,8,4),(2,-1.25,4),(8,1.5,4),(9,NULL,5);""")
+        for access in ("NOT INDEXED", "INDEXED BY ix"):
+            self.compare(
+                f"SELECT rowid FROM t {access} WHERE k=4 AND mod(k,rowid) IS NULL ORDER BY rowid",
+                f"SELECT rowid FROM t {access} WHERE k=4 AND mod(rowid,k)<0 ORDER BY rowid",
+                f"SELECT count(*) FROM t {access} WHERE k=4 AND mod(v,k)>0",
+                f"SELECT count(*) FILTER (WHERE mod(rowid,k)),count(*) FILTER (WHERE mod(k,rowid)=0),"
+                f"count(*) FILTER (WHERE mod(rowid,2)) FROM t {access} WHERE k=4",
+                f"SELECT count(*) FILTER (WHERE mod(rowid,v)<0) FROM t {access} WHERE k=4",
+            )
+        self.compare("SELECT count(*) FROM t WHERE mod(rowid,rowid) IS NULL",
+                     "SELECT count(*) FROM t WHERE mod(8,rowid)<>0")
+        self.create("""CREATE TABLE t(v REAL, k INTEGER, i INTEGER PRIMARY KEY) WITHOUT ROWID;
+                       INSERT INTO t VALUES(3.75,4,2),(0,4,-3),(8,0,8),(NULL,5,9);""")
+        self.compare("SELECT i FROM t WHERE mod(v,k)>0 ORDER BY i",
+                     "SELECT count(*) FILTER (WHERE mod(k,v) IS NULL) FROM t")
+        self.cli("SELECT i FROM t WHERE mod(v,rowid)", error=True)
+        for op in ("mod(k,rowid)", "mod(v,bad.k)", "mod(v,i)", "mod(k,0,1)"):
+            self.cli(f"SELECT v FROM (SELECT k,v FROM t) x WHERE {op}", error=True)
+        self.create('CREATE TABLE t("null" INTEGER, v REAL)', rows=[(3, 4)])
+        self.cli("SELECT mod(5,NULL) FROM t", error=True)
+        self.compare('SELECT mod(5,"null") FROM t', 'SELECT v FROM t WHERE mod(5,NULL) IS NULL')
+
     def test_mod_limits(self):
         for expr in ("mod()", "mod(1)", "mod(1,2,3)", "mod('2x',3)", "mod(x'32',2)"):
             self.cli("SELECT " + expr, error=True)
         for expr in ("mod(n)", "mod(s,2)", "mod(b,n)", "mod(1,b)", "mod(n,r,3)",
                      "mod(r,other.n)", "mod(other.r,id)", "mod(r,missing)", "mod(*,1)"):
             self.cli("SELECT " + expr + " FROM t LIMIT 0", error=True)
+            self.cli("SELECT id FROM t WHERE " + expr + " LIMIT 0", error=True)
+        self.cli("SELECT id FROM t WHERE mod(r,n)='1'", error=True)
+        self.cli("SELECT id FROM t WHERE " + " OR ".join(["mod(r,n)"] * 65), error=True)
 
     def test_time(self):
         # Pinned scalar-functions-datetime.sqltest, plus range and NULL boundaries.

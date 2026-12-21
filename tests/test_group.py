@@ -22,6 +22,34 @@ class GroupTests(DatabaseCase):
                     for row, reference in zip(actual, expected):
                         self.assertEqual(list(map(type, row)), list(map(type, reference)))
 
+    def test_filter_primary_layout(self):
+        # Move the last column to the front. Ordinary predicates use schema
+        # order until planning, while computed and paired tests already bind
+        # their physical inputs. Exercise all three in the same FILTER.
+        for direction in ("ASC", "DESC"):
+            self.create(f"""CREATE TABLE t(g INTEGER,s TEXT,r REAL,v INTEGER,id INTEGER PRIMARY KEY {direction})
+                            WITHOUT ROWID""", 512,
+                        [(i % 4, None if i % 5 == 0 else str(i), i / 2, i % 13, i) for i in range(-100, 160)])
+            self.compare(
+                "SELECT count(*) FILTER (WHERE id<0),count(*) FILTER (WHERE g=3),"
+                "count(*) FILTER (WHERE s IS NULL),count(*) FILTER (WHERE r>1.5) FROM t",
+                "SELECT g,sum(v) FILTER (WHERE id>0 AND (s IS NULL OR mod(v,g)=1)),"
+                "max(id) FILTER (WHERE v<id AND length(s)>1),min(r) FILTER (WHERE mod(r,v)) "
+                "FROM t WHERE g<>3 GROUP BY g ORDER BY g",
+                "SELECT count(DISTINCT v) FILTER (WHERE s LIKE '1%'),avg(r) FILTER (WHERE g=id),"
+                "total(v) FILTER (WHERE r<0 AND id>0) FROM t",
+                "SELECT g,count(*) FILTER (WHERE v>g) AS n FROM t WHERE id>10 "
+                "GROUP BY g HAVING n>0 ORDER BY n,g",
+                "SELECT count(*) FILTER (WHERE v IS NULL),sum(id) FILTER (WHERE id<10) FROM t WHERE g=5",
+            )
+            if sqlite3.sqlite_version_info >= (3, 45):
+                self.compare(
+                    "SELECT group_concat(s ORDER BY id) FILTER (WHERE g=1),"
+                    "json_group_array(v ORDER BY id) FILTER (WHERE id<0 AND s IS NULL),"
+                    "json_group_object(s,v ORDER BY id) FILTER (WHERE id<4 AND s IS NOT NULL) FROM t")
+            for guard in ("rowid>0", "t._rowid_=1", "mod(g,oid)", "bad.id=1", "n=1"):
+                self.cli(f"SELECT count(*) FILTER (WHERE {guard}) AS n FROM t", error=True)
+
     def test_null_flags(self):
         # The storage class alone decides the flag. Zero, empty text and
         # empty bytes all count as present irrespective of column affinity.
@@ -197,7 +225,8 @@ class GroupTests(DatabaseCase):
         self.compare("SELECT sum(x) FILTER (WHERE rowid=2),sum(x) FILTER (WHERE x>1) FROM t")
         self.cli("SELECT sum(x) FILTER (WHERE rowid<=2) FROM t", error=True)
         self.create("CREATE TABLE t(x INTEGER PRIMARY KEY) WITHOUT ROWID")
-        self.cli("SELECT count(*) FILTER (WHERE x=1) FROM t", error=True)
+        self.compare("SELECT count(*) FILTER (WHERE x=1),sum(x) FILTER (WHERE x>1) FROM t")
+        self.cli("SELECT count(*) FILTER (WHERE rowid=1) FROM t", error=True)
 
     def test_filtered_extremum_key(self):
         # Equal numeric keys can have different storage classes. Retain the

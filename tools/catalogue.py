@@ -351,6 +351,19 @@ REMAINDERS = [
      "FROM Track WHERE AlbumId=? ORDER BY tail,TrackId LIMIT ?", [60000, 1, 3], (3, 4, 20)),
     ("album buckets", "SELECT TrackId,mod(TrackId,AlbumId) AS bucket "
      "FROM Track WHERE AlbumId=? ORDER BY TrackId", [3], (3, 2, 3)),
+    ("index tails", "SELECT TrackId,Name,mod(Milliseconds,?) AS tail FROM Track INDEXED BY IFK_TrackAlbumId "
+     "WHERE AlbumId=? AND mod(Milliseconds,?)<? ORDER BY TrackId", [60000, 1, 60000, 25000], (4, 4, 20)),
+    ("scan tails", "SELECT TrackId,Name,mod(Milliseconds,?) AS tail FROM Track NOT INDEXED "
+     "WHERE AlbumId=? AND mod(Milliseconds,?)<? ORDER BY TrackId", [60000, 1, 60000, 25000], (4, 58, 3503)),
+    ("index filter", "SELECT count(*) FILTER (WHERE mod(TrackId,AlbumId)=?) AS hits,count(*) AS tracks "
+     "FROM Track WHERE AlbumId=?", [0, 3], (1, 2, 3)),
+    ("track page", "WITH recent AS (SELECT TrackId,Name,Milliseconds FROM Track ORDER BY TrackId LIMIT ?) "
+     "SELECT TrackId,Name FROM recent WHERE mod(Milliseconds,?)<? LIMIT ?", [100, 60000, 25000, 3], (3, 2, 9)),
+    ("album endings", "SELECT a.AlbumId,count(t.TrackId) AS near FROM Album a LEFT JOIN Track t "
+     "ON t.AlbumId=a.AlbumId AND mod(t.Milliseconds,?)<? WHERE a.AlbumId<=? "
+     "GROUP BY a.AlbumId ORDER BY a.AlbumId", [60000, 25000, 3], (3, 60, 3506)),
+    ("duration counts", "SELECT count(*) FILTER (WHERE mod(Milliseconds,?)<?) AS hits,count(*) AS tracks "
+     "FROM Track WHERE AlbumId=?", [60000, 25000, 1], (1, 4, 20)),
     ("last digit", "SELECT mod(Milliseconds,?) AS digit,count(*) AS tracks "
      "FROM Track GROUP BY digit ORDER BY digit", [10], (10, 58, 3503)),
 ]
