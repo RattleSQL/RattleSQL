@@ -473,9 +473,12 @@ zero to the sum and one to the count.
 | 0 | 0 | NULL | NULL | 0.0 | 2 |
 
 `make catalogue` compares the checked CLI, Python and Node.js with SQLite 3.53.1.
-Each album has two queries, one for totals and one for individual tracks.
-The page count applies to each query separately and excludes schema reads.
-[Inspect](../site/totals.json) the SQL and rows.
+Each album has three queries. The first calculates totals, the second shows
+each track's contribution and the third computes a running sum and the mean
+of the last three titles. On album 100 the running sum goes from 1 to 3 to 6
+and ends at 45. The last three titles average 8.0. The page count applies
+to each query separately and excludes schema reads.
+[Inspect](../site/totals.json) the SQL and rows or compare the [cost of wider frames](measurements.md#summing-text).
 
 The [conversion tests](../tests/test_group.py) check 60,000 generated text and BLOB
 values on SQLite 3.46.1 and 3.53.1. Another 1,080 inputs exercise grouped sums

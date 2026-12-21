@@ -28,13 +28,16 @@
   Keep the interleaved cases on unindexed tables. They intentionally compare exact SQLite tie
   order when output positions and hidden sort keys interact. Preserve the seeds and row order.
   Recheck ties.json, neighbors.json, around.json, albums.json, elements.json and filter.json in `make catalogue`.
-  For totals.json, compare both queries on each album. Use SQL to calculate each contribution.
+  For totals.json, compare all three queries on each album. Use SQL for contributions and running sums.
+  Match track IDs and titles across both lists. The final window sum must equal the ordinary nonempty sum.
   The empty album has NULL for SUM and AVG but 0.0 for TOTAL. Test all four selections in webcheck.py.
   For the track records, compare both complete JSON strings and the ID projection. Keep the three
   plans on the same album and exclude schema reads. Compare typed results from each client. Keep the highlighted SQL and keyboard choices in webcheck.py.
   For `window_scale.py`, rotate frame widths and verify counts, sums, extrema, types and page visits
   outside the timer. Report timing variation. Keep timing out of pass or fail decisions.
   In filtered runs, keep v equal to i except where NULL. SQLite aggregates v to check guarded rowids.
+  For numeric text, keep the four encodings on one row. Check SQLite storage classes separately even
+  where integer and REAL totals compare equal in Python.
   Compare COUNT(*) with COUNT(v). Both must produce one result for every row, including skipped inputs.
 - Keep [joins.py](joins.py) independent of the pinned SQL sample. Require an exact match on all
   generated reads within the pair limit, with unique pair ordering for non-aggregate queries. Run `make joins verify`.

@@ -92,6 +92,26 @@ The entries are medians in milliseconds and ranges for nine runs. The widest
 SUM took 160.37 ms on its slowest run. The two tables come from separate runs,
 so they cannot isolate the cost of evaluating FILTER.
 
+### Summing text
+
+`RATTLESQL_BIN=bazel-bin/rattlesql make window-text-scale` stores the same
+rowids as integers, decimal text, text with a trailing ` ms`, and ASCII bytes.
+Every third row is NULL in all four columns. Each moving SUM visited 406 table
+pages and matched all 65,536 SQLite 3.53.1 results, including the storage
+class. Digits alone give integer sums. The suffix and BLOB give real sums.
+
+| Input to SUM | Up to 3 rows | Up to 257 rows | Up to 65,536 rows |
+| --- | ---: | ---: | ---: |
+| Integer | 49.74 (40.78–54.12) | 53.35 (43.52–59.76) | 60.35 (43.83–185.04) |
+| Digits | 45.90 (44.46–76.60) | 48.00 (45.81–61.24) | 58.64 (47.97–170.16) |
+| Digits + unit | 51.49 (50.25–67.03) | 58.90 (50.05–89.45) | 54.39 (52.01–128.75) |
+| BLOB | 53.92 (48.49–111.27) | 64.57 (52.26–102.90) | 57.65 (51.28–77.37) |
+
+Times are medians in milliseconds with the range of nine warm CLI runs,
+including startup and output. The engine parses values as they enter and
+leave the frame. The ranges overlap, so these runs give little evidence
+that any one representation is faster.
+
 ## Checking the counters against Linux
 
 `make trace` runs the same [4 KiB fixture under strace](../tools/trace.py).

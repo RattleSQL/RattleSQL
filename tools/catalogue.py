@@ -382,6 +382,17 @@ TITLE_TOTALS = """SELECT count(Name) AS tracks,
        total(Name) AS total
 FROM Track
 WHERE AlbumId = ?"""
+TITLE_RUNNING = """SELECT TrackId, Name,
+       sum(Name) OVER (
+         ORDER BY TrackId
+         ROWS UNBOUNDED PRECEDING
+       ) AS running,
+       avg(Name) OVER (
+         ORDER BY TrackId ROWS ? PRECEDING
+       ) AS recent
+FROM Track
+WHERE AlbumId = ?
+ORDER BY TrackId"""
 TITLE_VALUES = "SELECT TrackId,Name,sum(Name) AS value FROM Track WHERE AlbumId=? GROUP BY TrackId,Name ORDER BY TrackId"
 
 
@@ -398,9 +409,18 @@ def title_totals(run):
             raise ValueError(f"unexpected title list on album {album}: {detail}")
         if sum(v for _, _, v in values["rows"]) != totals["rows"][0][3]:
             raise ValueError(f"title contributions disagree on album {album}")
-        albums[str(album)] = {"totals": totals["rows"][0], "tracks": values["rows"], "work": cost}
+        windows, frame_cost = run(TITLE_RUNNING, [2, album])
+        if not windows or frame_cost != detail:
+            raise ValueError(f"window visits changed on album {album}")
+        tracks = values["rows"]
+        if [r[:2] for r in windows["rows"]] != [r[:2] for r in tracks]:
+            raise ValueError(f"window track order changed on album {album}")
+        running = [row[2:] for row in windows["rows"]]
+        if running and running[-1][0] != totals["rows"][0][1]:
+            raise ValueError(f"final running sum disagrees on album {album}")
+        albums[str(album)] = {"totals": totals["rows"][0], "tracks": tracks, "windows": running, "work": cost}
         print(f"title totals · album {album} · {totals['rows'][0]} · {cost}", flush=True)
-    return {"sql": TITLE_TOTALS, "detail": TITLE_VALUES, "albums": albums}
+    return {"sql": TITLE_TOTALS, "detail": TITLE_VALUES, "running": TITLE_RUNNING, "albums": albums}
 
 
 RECORD_SQL = """SELECT json_group_array(

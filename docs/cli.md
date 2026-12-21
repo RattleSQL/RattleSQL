@@ -437,7 +437,9 @@ An empty frame gives zero for COUNT, 0.0 for TOTAL and NULL for the other functi
 Numeric aggregates skip NULLs. A frame never crosses into another partition.
 Once a REAL enters the accumulator, SUM stays REAL for later nonempty results
 in that partition. This can include a value before the first FOLLOWING frame.
-The [numeric bounds](#grouping-and-totals) apply when a value leaves as well as when it enters.
+The [conversion rules](#numbers-stored-as-text) apply when a value leaves as well as when it enters.
+On main, `sum(Name) OVER (ORDER BY TrackId ROWS UNBOUNDED PRECEDING)`
+gives a [running total](https://rattlesql.dev/coverage.html#totals) of track numbers on album 100.
 
 MIN and MAX skip NULLs and require BINARY collation. When INTEGER 1 and REAL 1.0
 tie, a moving start keeps the newest equal value. With UNBOUNDED PRECEDING,
@@ -1061,7 +1063,7 @@ GROUP BY CustomerId HAVING sales > 40 ORDER BY sales DESC, CustomerId LIMIT 5;
 
 #### Numbers stored as text
 
-On main, ordinary `sum`, `avg` and `total` accept text and BLOBs alongside
+On main, `sum`, `avg` and `total` accept text and BLOBs alongside
 integers and finite REALs. They skip NULL. [Try](https://rattlesql.dev/coverage.html#totals)
 summing the titles of nine songs.
 

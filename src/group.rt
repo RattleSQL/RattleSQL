@@ -335,10 +335,17 @@ impl Sum {
     // Keep the floating accumulator after a REAL leaves the frame.
     // SUM stays REAL for the rest of that partition, even after a gap.
     fn adjust(&mut self, kind: &Kind, input: &Value, real: bool, inverse: bool) -> Check<()> {
-        let x = match input {
+        // Use exactly the same conversion when a row enters and leaves.
+        // FILTER and DISTINCT see the original cell, as do sibling calls.
+        let parsed = match input {
+            Value::Text(s) => Some(crate::scalar::aggregate_number(s.as_bytes(), false)?),
+            Value::Blob(b) => Some(crate::scalar::aggregate_number(b, true)?),
+            _ => None,
+        };
+        let x = match parsed.as_ref().unwrap_or(input) {
             Value::Real(x) => *x,
             // SQLite restores REAL affinity even for compact integer encodings.
-            Value::Integer(n) if real => *n as f64,
+            Value::Integer(n) if real && parsed.is_none() => *n as f64,
             Value::Integer(n) if self.approximate => {
                 if !inverse { return self.add_integer(*n); }
                 if let Some(negative) = n.checked_neg() { return self.add_integer(negative); }
@@ -395,11 +402,6 @@ impl Running {
     }
 
     pub fn step(&mut self, kind: &Kind, rows: &[Row], i: usize, k: usize, real: &[bool]) -> Check<()> {
-        self.advance(kind, rows, i, k, real, false)
-    }
-
-    fn advance(&mut self, kind: &Kind, rows: &[Row], i: usize, k: usize, real: &[bool],
-               convert: bool) -> Check<()> {
         if matches!(kind, Kind::All) { self.count += 1; return Ok(()); }
         let id = Value::Integer(rows[i].id);
         let x = if k == real.len() { &id } else { &rows[i].fields[k] };
@@ -407,17 +409,7 @@ impl Running {
         self.count += 1;
         match kind {
             Kind::Count(_) => {}
-            Kind::Sum(_) | Kind::Avg(_) | Kind::Total(_) => {
-                // FILTER and DISTINCT have already selected original cells.
-                // Leave them untouched for other aggregates over this input.
-                match x {
-                    Value::Text(s) if convert =>
-                        self.sum.adjust(kind, &crate::scalar::aggregate_number(s.as_bytes(), false)?, false, false)?,
-                    Value::Blob(b) if convert =>
-                        self.sum.adjust(kind, &crate::scalar::aggregate_number(b, true)?, false, false)?,
-                    _ => self.sum.adjust(kind, x, k < real.len() && real[k], false)?,
-                }
-            }
+            Kind::Sum(_) | Kind::Avg(_) | Kind::Total(_) => self.sum.adjust(kind, x, k < real.len() && real[k], false)?,
             Kind::Min | Kind::Max => {
                 if let Some(j) = self.best {
                     let key = Value::Integer(rows[j].id);
@@ -469,7 +461,7 @@ fn aggregate(rows: &[Row], ids: &[usize], kind: &Kind, k: usize,
     }
     let Kind::List(_, Format::Concat(separator), _) = kind else {
         let mut state = Running::new();
-        for &i in ids { state.advance(kind, rows, i, k, real, true)?; }
+        for &i in ids { state.step(kind, rows, i, k, real)?; }
         return state.value(kind, rows, k, real, room);
     };
     let mut text = String::new();

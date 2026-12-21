@@ -272,12 +272,12 @@ function showTitleTotals({sql, albums}) {
   const real = n => Number.isInteger(n) ? n.toFixed(1) : n;
   function display() {
     const album = document.querySelector('#totals input:checked').value;
-    const {totals, tracks} = albums[album];
+    const {totals, tracks, windows} = albums[album];
     const list = document.getElementById('title-list');
     list.replaceChildren();
     showRows(list, 'Track', {
-      columns: ['Title', 'Value'],
-      rows: tracks.map(([, name, n]) => [name, real(n)]),
+      columns: ['Title', 'Value', 'So far'],
+      rows: tracks.map(([, name, n], i) => [name, real(n), real(windows[i][0])]),
     });
     document.getElementById('title-sql').textContent = sql.replace('?', album);
     const stats = document.getElementById('title-stats');

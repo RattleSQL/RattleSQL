@@ -45,6 +45,8 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   to avoid transient overflow. With two FOLLOWING bounds advance through the initial gap in frame
   order. Keep REAL promotion even across an empty frame. Reset at partition boundaries only.
   Compare signed extremes in test_inverse_integer_limits and rerun `make window-scale`.
+  Use the same byte conversion on entry and exit. Check promotion across NULL gaps in test_moving_text
+  and compare frame widths with `make window-text-scale`.
   For sliding MIN/MAX keep candidate positions in window order. A later equal value replaces
   the previous one only when the start is bounded. Keep the first tie with UNBOUNDED PRECEDING.
   Check both storage classes, NULLs and copied payload limits in test_moving_extrema and

@@ -73,7 +73,8 @@
     :is(#elements, #records, #totals) .plans p { margin: .6rem 0 .2rem; }
     #totals table { margin: 0; font-variant-numeric: tabular-nums; }
     #totals :is(td, th) { padding: .4rem .28rem; }
-    #title-list :is(td, th):last-child { text-align: right; }
+    #title-list :is(td, th):not(:first-child) { text-align: right; white-space: nowrap; }
+    #title-list td:last-child { color: var(--orange); }
     #title-stats { margin: 1rem 0; }
     #title-stats td { font: 600 1.25rem Space, sans-serif; color: var(--cream); }
     #title-stats td:nth-child(2) { color: var(--orange); }

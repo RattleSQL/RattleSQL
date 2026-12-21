@@ -15,10 +15,10 @@ disposable files until locking, atomicity, durability and recovery have independ
 The pathless [writer](writer/README.md) and [SQL recovery demo](docs/transactions.md#one-query-two-answers)
 share a parser. Only disposable tests can persist a transaction.
 
-**Next action.** Extend numeric text conversion to window SUM, AVG and TOTAL in src/group.rt and src/sql.rt.
-Before widening the binder, compare values entering and leaving ROWS frames with both SQLite versions.
-Include NULL gaps, FILTER, integer text after a REAL leaves, alternate orderings, BLOBs and precision refusals.
-Run `make windows window-scale catalogue bindings-test` and replay album 100 as a running sum of track titles.
+**Next action.** Support plain output columns beside an aggregate, starting with the three bare-column
+queries in agg-functions.sqltest. Restrict the first pass to unambiguous input slots. Keep hidden
+CASE, window, HAVING and ORDER BY checks strict. Test first input, empty input and single MIN/MAX.
+Compare typed rows on both SQLite versions, inspect `make dialect-record` and add Chinook tests.
 
 Run `make test matrix dialect` for reads. [The 358 reads](docs/dialect.md) compare one closed
 snapshot with SQLite. For new matches run `make dialect-record` and review the named changes.
@@ -45,7 +45,7 @@ The C API accepts paths and complete byte images. Column names arrive before sca
   shared library, then the current packages in fresh processes. Set `RATTLESQL_PREVIOUS` to reuse old builds.
   New drivers reject the old engine on import. Node must resolve native symbols before the first query.
 - `make bindings-corpus bindings-node-corpus` compares [91 queries](docs/corpus.md) with SQLite.
-  [694 binding cases](bindings/fixture.py) also compare integer, text, BLOB and NULL parameters on both sources.
+  [704 binding cases](bindings/fixture.py) also compare integer, text, BLOB and NULL parameters on both sources.
   [BINARY equality](docs/indexes.md#text-and-blob-parameters) can use a covering index.
   `make bindings-indexes` compares the Linux read traces with scans. No non-binary text comparisons.
   [Parameter slices](bindings/README.md#what-was-checked) have checked bounds and contents.
@@ -166,6 +166,8 @@ languages and the acceptance details are working proposals.
   - ORDER BY can calculate aggregate keys without adding columns. Test negative multipliers with NULL.
   - [Numbers in text](docs/dialect.md#adding-song-titles) work in grouped SUM, AVG and TOTAL. Keep FILTER
     and DISTINCT before conversion. Compare 1,080 inputs in test_numeric_text_matrix and four Chinook albums.
+    Moving windows convert on arrival and departure. See [frame costs](docs/measurements.md#summing-text)
+    and `make window-text-scale`. Recheck test_moving_text on both SQLite versions.
   - [Invoice totals](docs/dialect.md#invoice-totals) match across 412 invoices and 2,240 lines.
     Compare integer bounds, compensated REAL addition, ROUND and up to eight HAVING conditions.
   - [Album playlists](https://rattlesql.dev/coverage.html#picks) use CASE on a grouping key or a numeric

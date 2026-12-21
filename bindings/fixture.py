@@ -60,6 +60,21 @@ def parameter_cases(path):
         cases = [("SELECT id FROM names WHERE label LIKE ? ORDER BY id", [pattern])
                  for pattern in ("_", "A\0b", "é", "雪_", "%ow%", "", None)]
         cases.extend([
+            ("SELECT sum(amount) FILTER (WHERE k>=?) OVER () AS s FROM prices", [4]),
+            ("SELECT avg(amount) OVER (ORDER BY id ROWS ? PRECEDING) AS a FROM prices", [1]),
+            ("SELECT sum(s) OVER () FROM sample WHERE id=?", [0]),
+            ("SELECT id,v,sum(v) OVER w,avg(v) OVER w,total(v) OVER w FROM readings WHERE k<=? "
+             "WINDOW w AS (PARTITION BY k ORDER BY id ROWS ? PRECEDING) ORDER BY id", [2, 2]),
+            ("SELECT id,sum(v) OVER (ORDER BY id ROWS BETWEEN ? FOLLOWING AND ? FOLLOWING) "
+             "FROM readings WHERE k<=? ORDER BY id", [1, 2, 2]),
+            ("SELECT id,sum(v) FILTER (WHERE k<?) OVER (ORDER BY id ROWS ? PRECEDING) "
+             "FROM readings ORDER BY id", [3, 1]),
+            ("SELECT id,sum(v) OVER (ORDER BY id DESC ROWS CURRENT ROW) FROM readings WHERE k=? ORDER BY id", [2]),
+            ("SELECT id,sum(b) OVER w,total(b) OVER w,avg(b) OVER w FROM sample WHERE id>=? "
+             "WINDOW w AS (ORDER BY id ROWS ? PRECEDING) ORDER BY id", [0, 3]),
+            ("WITH q(i,v) AS (VALUES(1,?),(2,?),(3,?),(4,?)) SELECT i,sum(v) OVER "
+             "(ORDER BY i ROWS CURRENT ROW) FROM q ORDER BY i", ["01", b"2", None, "3"]),
+            ("SELECT id FROM readings WHERE k<=? ORDER BY sum(v) OVER (ORDER BY id ROWS ? PRECEDING),id", [2, 1]),
             ("SELECT sum(amount) FILTER (WHERE r>=?) AS paid FROM prices", [2]),
             ("SELECT lag(sum(amount)) OVER (ORDER BY k) AS prev FROM prices WHERE k>=? GROUP BY k", [1]),
             ("SELECT sum(amount) FROM prices WHERE k=?", [4]),
@@ -1060,6 +1075,9 @@ def parameter_cases(path):
 # The storage class is only known while scanning. These statements
 # expose column names first and fail before delivering a single result row.
 DATA_ERRORS = [
+    ("SELECT sum(v) OVER (ORDER BY id ROWS ? PRECEDING) AS bad FROM readings WHERE k=3", [1], "bad"),
+    ("SELECT avg(v) OVER (ORDER BY id ROWS ? PRECEDING) AS bad FROM readings WHERE k=4", [1], "bad"),
+    ("SELECT total(v) OVER () AS ambiguous FROM readings WHERE id=?", [12], "ambiguous"),
     ("SELECT sum(v) AS overflowed FROM readings WHERE k=?", [3], "overflowed"),
     ("SELECT avg(v) AS huge FROM readings WHERE id=?", [11], "huge"),
     ("SELECT sum(v) AS ambiguous FROM readings WHERE id=?", [12], "ambiguous"),
@@ -1076,10 +1094,8 @@ DATA_ERRORS = [
     ("SELECT json_group_array(raw) FILTER (WHERE id=?) AS elements FROM sample", [5], "elements"),
     ("SELECT json_group_object(label,id) FILTER (WHERE id=?) AS keyed FROM names", [0], "keyed"),
     ("SELECT count(*) FILTER (WHERE glob(?,raw)) OVER () AS n FROM sample", ["*"], "n"),
-    ("SELECT sum(amount) FILTER (WHERE k>=?) OVER () AS s FROM prices", [4], "s"),
     ("SELECT sum(v) OVER (ORDER BY i ROWS ? PRECEDING) AS s FROM totals", [2], "s"),
     ("SELECT sum(v) OVER (ORDER BY i ROWS ? PRECEDING) AS s FROM totals WHERE i>=2", [1], "s"),
-    ("SELECT avg(amount) OVER (ORDER BY id ROWS ? PRECEDING) AS a FROM prices", [1], "a"),
     ("SELECT total(r) OVER (ORDER BY id ROWS ? PRECEDING) AS t FROM prices", [1], "t"),
     ("SELECT nth_value(raw,?) OVER () AS pick FROM sample", [0], "pick"),
     ("SELECT nth_value(raw,?) OVER () AS pick FROM sample", [None], "pick"),
@@ -1219,7 +1235,6 @@ REJECTED = [
     ("SELECT count(DISTINCT raw) OVER () FROM sample WHERE id=?", [0]),
     ("SELECT min(DISTINCT raw) OVER () FROM sample WHERE id=?", [0]),
     ("SELECT min(insensitive) OVER () FROM sample WHERE id=?", [0]),
-    ("SELECT sum(s) OVER () FROM sample WHERE id=?", [0]),
     ("SELECT rank(?) OVER (ORDER BY id) FROM sample", [1]),
     ("SELECT rank() OVER (ORDER BY id) AS r,dense_rank() OVER (ORDER BY id) AS d FROM sample WHERE d=?", [1]),
     ("SELECT count(*) OVER (PARTITION BY raw,insensitive) FROM sample WHERE id=?", [0]),

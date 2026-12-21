@@ -305,7 +305,8 @@ def coverage(page, url):
         assert page.inner_text("#title-sql") == totals["sql"].replace("?", album)
         assert page.locator("#title-stats td").all_text_contents() == [
             "NULL" if n is None else str(n) for n in run["totals"]]
-        tracks = [str(x) for _, name, value in run["tracks"] for x in (name, value)]
+        tracks = [str(x) for i, (_, name, value) in enumerate(run["tracks"])
+                  for x in (name, value, run["windows"][i][0])]
         assert page.locator("#title-list td").all_text_contents() == (tracks or ["No rows"])
         assert page.inner_text("#title-note")
         press(page, "#totals input:checked", "ArrowRight")

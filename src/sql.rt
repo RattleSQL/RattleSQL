@@ -1428,14 +1428,7 @@ impl WindowInputs<'_> {
             WindowCall::Aggregate(source) => {
                 if !matches!(kind, Kind::All) && matches!(input, Kind::Key) {
                     let raw = match &self.groups { Some(groups) => groups.slots[slot], None => slot };
-                    if raw < self.table.cols.len() {
-                        let col = &self.table.cols[raw];
-                        aggregate_column(&kind, col)?;
-                        if matches!(kind, Kind::Sum(_) | Kind::Avg(_) | Kind::Total(_))
-                            && !col.filterable && !col.real && !col.decimal {
-                            return Err(PrepareError::Sql("window sum requires a numeric or untyped column"));
-                        }
-                    }
+                    if raw < self.table.cols.len() { aggregate_column(&kind, &self.table.cols[raw])?; }
                 }
                 let mut parameter = None;
                 let filter = if let Some(source) = source {

@@ -807,6 +807,45 @@ class WindowTests(DatabaseCase):
                      "SELECT i,avg(v) OVER (ORDER BY i ROWS 2 PRECEDING) AS a FROM q ORDER BY a,i",
                      "SELECT i FROM t ORDER BY sum(v) OVER (ORDER BY i ROWS 1 PRECEDING),i LIMIT 4")
 
+    def test_moving_text(self):
+        # Turso rows_frame.sqltest lines 11, 24, 37 and 63 with stored
+        # text and BLOBs. The REAL path must survive even an empty frame.
+        values = ["1", "02", "2.0", None, "5", "", None, "13", "3x", "12.50", b"17", b"-1.25\xff",
+                  "2", None, "-0", "1e2", "NaN", None, "\t-42 ", ".125", "10"]
+        self.create("CREATE TABLE t(i INTEGER PRIMARY KEY,k INTEGER,v TEXT)", 512,
+                    [(i, i//7, v) for i, v in enumerate(values)])
+        for frame in ("CURRENT ROW", "2 PRECEDING", "UNBOUNDED PRECEDING",
+                      "BETWEEN 1 PRECEDING AND 1 PRECEDING", "BETWEEN 1 PRECEDING AND 2 FOLLOWING",
+                      "BETWEEN 1 FOLLOWING AND 2 FOLLOWING", "BETWEEN CURRENT ROW AND UNBOUNDED FOLLOWING"):
+            for keys in ("ORDER BY i", "PARTITION BY k ORDER BY i", "PARTITION BY k ORDER BY i DESC"):
+                for guard in ("", " FILTER (WHERE i<>2)", " FILTER (WHERE v IS NOT NULL AND i<15)"):
+                    self.compare(f"SELECT i,sum(v){guard} OVER w,avg(v){guard} OVER w,total(v){guard} OVER w,"
+                                 f"count(v){guard} OVER w FROM t WINDOW w AS ({keys} ROWS {frame}) ORDER BY i")
+        self.compare("SELECT i,sum(v) OVER (),avg(v) OVER (PARTITION BY k) FROM t ORDER BY i",
+                     "SELECT i,sum(v) OVER (ORDER BY k),total(v) OVER (ORDER BY k) FROM t ORDER BY i",
+                     "SELECT i FROM t ORDER BY sum(v) OVER (ORDER BY i ROWS 1 PRECEDING),i",
+                     "WITH q AS (SELECT i,v FROM t ORDER BY i DESC LIMIT 8) "
+                     "SELECT i,sum(v) OVER (ORDER BY i ROWS CURRENT ROW) FROM q ORDER BY i")
+        self.create("CREATE TABLE t(i INTEGER PRIMARY KEY,v)", rows=list(enumerate(
+            ["1", 12, "02", "1.5", None, "3", b"4", "-5", 0.125, "3e-2", "1.2.3"])))
+        self.compare("SELECT i,sum(v) OVER w,avg(v) OVER w,total(v) OVER w FROM t "
+                     "WINDOW w AS (ORDER BY i ROWS 2 PRECEDING) ORDER BY i")
+
+    def test_moving_text_limits(self):
+        low, high = str(-(2**63)), str(2**63-1)
+        self.create("CREATE TABLE t(i INTEGER PRIMARY KEY,v TEXT)", rows=list(enumerate(
+            [low, high, "1", "0.5", low, high, "1", None])))
+        self.compare("SELECT i,sum(v) OVER (ORDER BY i ROWS CURRENT ROW) FROM t ORDER BY i",
+                     "SELECT i,sum(v) OVER w,avg(v) OVER w,total(v) OVER w FROM t WHERE i>=3 "
+                     "WINDOW w AS (ORDER BY i ROWS 2 PRECEDING) ORDER BY i")
+        # Removing the first value would overflow the exact accumulator.
+        self.assertIn("overflow", self.cli("SELECT sum(v) OVER (ORDER BY i ROWS 2 PRECEDING) FROM t", error=True))
+        for value in ("1e999", "42\0x", b"1e999"):
+            self.create("CREATE TABLE t(i INTEGER PRIMARY KEY, v TEXT)", rows=[(1, "1"), (2, value), (3, "2")])
+            for fn in ("sum", "avg", "total"):
+                self.cli(f"SELECT {fn}(v) OVER (ORDER BY i ROWS 1 PRECEDING) FROM t", error=True)
+                self.compare(f"SELECT {fn}(v) FILTER (WHERE i<>2) OVER (ORDER BY i ROWS 1 PRECEDING) FROM t")
+
     def test_inverse_integer_limits(self):
         low, high = -(2**63), 2**63 - 1
         self.create("CREATE TABLE t(i INTEGER PRIMARY KEY,v)", rows=[
@@ -832,7 +871,10 @@ class WindowTests(DatabaseCase):
                      "BETWEEN 1 PRECEDING AND 2 FOLLOWING EXCLUDE CURRENT ROW"):
             with self.subTest(spec=spec):
                 self.cli(f"SELECT count(*) OVER (ORDER BY id ROWS {spec}) FROM t", error=True)
-        for call in ("sum(title)", "total(title)", "avg(title)", "min(alt)", "max(alt)"):
+        self.compare("SELECT sum(title) OVER () FROM t")
+        for call in ("sum(title)", "total(title)", "avg(title)"):
+            self.compare(f"SELECT {call} OVER (ORDER BY id ROWS 1 PRECEDING) FROM t")
+        for call in ("min(alt)", "max(alt)"):
             self.cli(f"SELECT {call} OVER (ORDER BY id ROWS 1 PRECEDING) FROM t", error=True)
         self.assertIn("positive integer", self.cli(
             "SELECT nth_value(score,0) OVER (ORDER BY id ROWS BETWEEN 2 PRECEDING AND 3 PRECEDING) FROM t",
@@ -847,7 +889,7 @@ class WindowTests(DatabaseCase):
                      "min(id) OVER (GROUPS BETWEEN UNBOUNDED PRECEDING AND CURRENT GROUP)",
                      "sum(score) OVER (ORDER BY id ROWS BETWEEN UNBOUNDED PRECEDING)",
                      "sum(score) OVER (ORDER BY id ROWS UNBOUNDED PRECEDING AND CURRENT ROW)",
-                     "max(alt) OVER ()", "max(bad.id) OVER ()", "sum(title) OVER ()",
+                     "max(alt) OVER ()", "max(bad.id) OVER ()",
                      "count(*) OVER (PARTITION BY album, alt)",
                      "group_concat(title) OVER ()", "count(*) OVER (ORDER BY score RANGE CURRENT ROW)"]:
             with self.subTest(expr=expr):
