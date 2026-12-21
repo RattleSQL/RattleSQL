@@ -1102,7 +1102,8 @@ impl FilterSource {
     fn bind(&self, table: &Table, visible: &Scope, params: &[Cell<'_>]) -> Prepared<Vec<Step>> {
         // Unlike WHERE, FILTER cannot see aliases from the same SELECT.
         let scope = Scope { result: visible.result, left: visible.left.clone(),
-                            sources: Vec::new(), merged: Vec::new(), booleans: true, labels: Vec::new() };
+                            sources: visible.sources.clone(), merged: visible.merged.clone(),
+                            booleans: true, labels: Vec::new() };
         let mut t = Tokens { rest: &self.sql };
         t.expect("where")?;
         let mut next = self.first;
@@ -2751,8 +2752,8 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
     for (output, unary, calc, pair) in projected {
         let Item { kind, field, label, expression, window: spec, filter, .. } = output.bind(&table, visible)?;
         if let Some(source) = filter {
-            if join.is_some() || table.leading.is_some() {
-                return Err(PrepareError::Sql("aggregate FILTER needs one rowid table or subquery"));
+            if table.leading.is_some() {
+                return Err(PrepareError::Sql("aggregate FILTER on WITHOUT ROWID is unsupported"));
             }
             filters.push((slots.len(), source.bind(&table, visible, params)?));
         }

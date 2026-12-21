@@ -28,6 +28,26 @@ class JoinTests(DatabaseCase):
                     for row, reference in zip(rows, expected):
                         self.assertEqual(list(map(type, row)), list(map(type, reference)))
 
+    def test_aggregate_filter_after_join(self):
+        for join in ("JOIN", "LEFT JOIN"):
+            source = f" FROM a {join} b ON b.k=a.id"
+            self.compare(
+                "SELECT a.id,count(*) FILTER (WHERE b.id IS NULL),count(b.name) FILTER (WHERE b.name GLOB 't*'),"
+                "sum(b.id) FILTER (WHERE a.num>1 AND b.k=a.id)" + source + " GROUP BY a.id ORDER BY a.id",
+                "SELECT count(*) FILTER (WHERE b.id IS NULL),count(*) FILTER (WHERE b.id IS NOT NULL)" +
+                source + " AND b.name='one' WHERE a.id>=1",
+                "SELECT count(*) FILTER (WHERE b.name IS NULL)" + source + " WHERE b.id IS NOT NULL",
+                "SELECT a.id,count(*) FILTER (WHERE b.rowid IS NULL) AS empty,"
+                "count(*) FILTER (WHERE b.id>a.id) AS higher" + source + " GROUP BY a.id ORDER BY empty,a.id",
+                "SELECT a.id,count(DISTINCT b.id) FILTER (WHERE c.name='two' OR c.k IS NULL)" +
+                source + " LEFT JOIN b c ON b.k=c.k GROUP BY a.id ORDER BY a.id",
+                "SELECT count(*) FILTER (WHERE id=1),count(*) FILTER (WHERE b.id IS NULL) "
+                f"FROM a {join} b USING(id)",
+            )
+        for guard in ("id=1", "unknown.id=1", "n>1", "rowid IS NULL"):
+            self.cli(f"SELECT count(*) AS n,count(*) FILTER (WHERE {guard}) FROM a LEFT JOIN b ON a.id=b.k",
+                     error=True)
+
     def test_chained_joins(self):
         for first in ("JOIN", "LEFT JOIN"):
             for second in ("JOIN", "LEFT JOIN"):

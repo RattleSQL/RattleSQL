@@ -199,6 +199,8 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   keys into their declared slots. Keep each scan's visited-page set separate and the progress count
   continuous. Never move a WHERE filter to the nullable input of a LEFT JOIN without also proving
   that missing rows remain correct. Test `WHERE right.key IS NULL`, duplicate references and self joins.
+  Bind aggregate FILTER against all sources without result aliases. Apply it to the joined row
+  after NULL extension and WHERE. Check the three six-minute cutoffs in `make catalogue`.
   For USING and NATURAL, merge only the unqualified key. Preserve a nullable right key through
   qualified references and qualified stars. Keep a duplicate run in right input order and mark ON
   matches before applying WHERE. Compare both primary-key directions and repeated keys with `make joins`.

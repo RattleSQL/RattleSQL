@@ -861,6 +861,10 @@ def parameter_cases(path):
              "WINDOW w AS (ORDER BY id ROWS ? PRECEDING) ORDER BY last", [0, 2]),
         ])
         cases.extend([
+            ("SELECT a.k,count(*) FILTER (WHERE b.label IS NULL) AS missing,"
+             "count(a.amount) FILTER (WHERE b.label LIKE '?(' OR b.label GLOB ?) AS hits "
+             "FROM prices a LEFT JOIN names b ON a.id=b.id AND b.id>=? WHERE a.id>? "
+             "GROUP BY a.k HAVING missing>=? ORDER BY a.k LIMIT ?", ["A*", 3, 1, 0, 4]),
             ("SELECT min(raw) FILTER (WHERE n>=?),max(s) FILTER (WHERE b=?) FROM sample", [2, b""]),
             ("SELECT count(*) FILTER (WHERE n BETWEEN ? AND ?) FROM sample WHERE id>?", [2, 7, 3]),
             ("SELECT count(*) FILTER (WHERE b=?) AS blobs,count(raw) FILTER (WHERE n<>?) AS present "

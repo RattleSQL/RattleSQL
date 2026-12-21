@@ -153,6 +153,19 @@ A one-hour cutoff leaves the album in the result with a count of 0 and a NULL su
 Both queries visit four pages. Counting tracks with `TrackId >= 10` on that
 album needs just the two index pages. The index holds both album and rowid.
 
+What if the cutoff moves to six minutes? The first album has ten songs,
+all shorter. These three LEFT JOIN queries count joined rows with `count(*)`
+and qualifying songs with `count(t.TrackId)`. Only the first uses FILTER.
+
+| Apply the cutoff in | Joined rows on album 1 | Six-minute songs | Albums returned out of eight |
+| --- | ---: | ---: | ---: |
+| FILTER on the song count | 10 | 0 | 8 |
+| ON | 1 | 0 | 8 |
+| WHERE | No row | No row | 6 |
+
+ON leaves a single row with NULL track columns. WHERE removes that album entirely.
+The [three queries](../tools/catalogue.py) run through the CLI and both drivers.
+
 ### Comparing albums
 
 [Try](https://rattlesql.dev/coverage.html#albums) the album filter. [One query](cli.md#comparing-albums) compares each album with its predecessor.

@@ -956,9 +956,9 @@ FROM Track GROUP BY AlbumId ORDER BY AlbumId;
 COUNT, SUM, AVG, TOTAL, MIN and MAX accept a source predicate before DISTINCT
 removes duplicate inputs. A false or NULL predicate skips that row for just
 that call. Use the result alias in HAVING and the alias or position in ORDER BY.
-This form takes one rowid table or a subquery. Direct joins, a window in
-the same SELECT and repeated filtered MIN or MAX on the same grouped
-column are unsupported.
+With a LEFT JOIN, FILTER sees the [completed rows](dialect.md#counting-long-songs),
+including NULLs for missing tracks. WITHOUT ROWID tables, a window in the same
+SELECT and repeated filtered MIN or MAX on the same grouped column are unsupported.
 
 ```sql
 SELECT CustomerId, sum(Total) AS sales FROM Invoice

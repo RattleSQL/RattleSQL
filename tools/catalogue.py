@@ -516,6 +516,19 @@ GROUP_WINDOWS = [
      "FROM Track GROUP BY AlbumId ORDER BY AlbumId DESC LIMIT ?", [3], (3, 58, 3503)),
 ]
 
+JOIN_FILTERS = [
+    ("aggregate", "SELECT a.AlbumId,count(*) AS joined_rows,"
+     "count(t.TrackId) FILTER (WHERE t.Milliseconds>=?) AS songs "
+     "FROM Album a LEFT JOIN Track t ON t.AlbumId=a.AlbumId WHERE a.AlbumId<=? "
+     "GROUP BY a.AlbumId ORDER BY a.AlbumId", [360000, 8], (8, 60, 3511)),
+    ("join", "SELECT a.AlbumId,count(*) AS joined_rows,count(t.TrackId) AS songs "
+     "FROM Album a LEFT JOIN Track t ON t.AlbumId=a.AlbumId AND t.Milliseconds>=? "
+     "WHERE a.AlbumId<=? GROUP BY a.AlbumId ORDER BY a.AlbumId", [360000, 8], (8, 60, 3511)),
+    ("source", "SELECT a.AlbumId,count(*) AS joined_rows,count(t.TrackId) AS songs "
+     "FROM Album a LEFT JOIN Track t ON t.AlbumId=a.AlbumId WHERE t.Milliseconds>=? AND a.AlbumId<=? "
+     "GROUP BY a.AlbumId ORDER BY a.AlbumId", [360000, 8], (6, 62, 3850)),
+]
+
 AGGREGATE_FILTERS = [
     ("index only", "SELECT count(*) FILTER (WHERE TrackId>=?) AS remaining FROM Track WHERE AlbumId=?",
      [10, 1], (1, 2, 10)),
@@ -885,7 +898,7 @@ def run(app, env):
                                ("frame values", FRAME_VALUES), ("moving", MOVING),
                                ("grouped windows", GROUP_WINDOWS), ("rolling", DURATIONS),
                                ("moving extrema", EXTREMA), ("window filters", FILTERS),
-                               ("aggregate filters", AGGREGATE_FILTERS)):
+                               ("aggregate filters", AGGREGATE_FILTERS), ("join filters", JOIN_FILTERS)):
             for name, sql, params, expected in queries:
                 answer, cost = measure(app, env, node, db, path, image, sql, params)
                 if not answer or (cost["rows"], cost["pages"], cost["decoded"]) != expected:
