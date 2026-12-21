@@ -913,6 +913,40 @@ SELECT Milliseconds / 60000 AS minutes, count(*) AS n
 FROM Track GROUP BY minutes ORDER BY n DESC, minutes LIMIT 5;
 ```
 
+### One track or 207
+
+[Try](https://rattlesql.dev/coverage.html#parentheses) searching for “live” in a track
+name or its album title. Track 86 is *Show Me How to Live* by Audioslave.
+
+```sql
+SELECT t.TrackId, t.Name, a.Title
+FROM Track t JOIN Album a
+  ON a.AlbumId = t.AlbumId
+WHERE t.TrackId = 86
+  AND (t.Name LIKE '%live%'
+       OR a.Title LIKE '%live%')
+ORDER BY t.TrackId;
+```
+
+Remove the parentheses and the ID applies only to the track name test.
+All 206 tracks on albums with “live” in the title now qualify too.
+
+| Chinook search | Rows | Data page visits | Records decoded |
+| --- | ---: | ---: | ---: |
+| [Previous build](https://github.com/RattleSQL/RattleSQL/commit/56c40f5), with parentheses | 1 | 62 | 3,850 |
+| On main, with parentheses | 1 | 4 | 2 |
+| Either build, without parentheses | 207 | 62 | 3,850 |
+
+With parentheses, both branches require the same ID. RattleSQL looks up the
+track and album before evaluating the full condition. A key inside an OR or
+NOT cannot drive that lookup. The reader skips this optimization for a
+condition containing CASE.
+
+`make catalogue` checks both scans on the pinned Chinook file with the checked
+CLI. Counts exclude schema reads. `make turso-compare` compares all 828 rows for
+four IDs with and without parentheses. The CLI, Python, Node and Turso 0.8.4
+matched SQLite 3.53.1, including the empty result for track 1267.
+
 ### Comparing recordings
 
 [Try](https://rattlesql.dev/coverage.html#rates) ranking four versions of the same

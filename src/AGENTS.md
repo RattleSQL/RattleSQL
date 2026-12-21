@@ -337,7 +337,8 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   Cap right rowid probes at 64 distinct non-NULL IDs. Preserve the full prefix for pairing, including
   duplicate keys and misses. Never prune the right side of RIGHT or FULL joins. Run test_distinct_probes
   and compare the two batch page counts in `make scale`.
-  Only use a probe key required by a positive conjunction. Never extract one from below OR or NOT.
+  Use filter::required_terms for both ON and WHERE. A sibling OR or NOT leaves a required key intact.
+  Never choose a probe inside OR or NOT. Skip programs with CASE jumps. Check test_required_input_equality.
   For WHERE, local_test may apply one required equality per non-nullable input. Prefer a rowid.
   Skip this optimization across RIGHT or FULL joins. For derived inputs filter after projection and
   LIMIT. Recheck WHERE on the joined row. Run test_required_input_equality and test_join_filter_pages.

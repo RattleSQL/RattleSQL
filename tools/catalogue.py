@@ -1433,6 +1433,39 @@ RECORDINGS = [
     ("size difference", PAIR, [1234, 1267], (1, 4, 2)),
 ]
 
+# AND binds more tightly than OR. Compare the complete ordered lists
+# before recording just a few rows for the page.
+TRACK_SEARCH = """SELECT t.TrackId, t.Name, a.Title
+FROM Track t JOIN Album a
+  ON a.AlbumId = t.AlbumId
+WHERE t.TrackId = ?
+  AND {}
+ORDER BY t.TrackId"""
+TRACK_MATCH = TRACK_SEARCH.format("(t.Name LIKE ?\n       OR a.Title LIKE ?)")
+LOOSE_MATCH = TRACK_SEARCH.format("t.Name LIKE ?\n  OR a.Title LIKE ?")
+MATCH_IDS = [86, 1234, 1089, 1267]  # song only, album only, both, neither
+PARENTHESES = [
+    (f"one track {key}", TRACK_MATCH, [key, "%live%", "%live%"], (int(key != 1267), 4, 2))
+    for key in MATCH_IDS
+] + [
+    (f"any album {key}", LOOSE_MATCH, [key, "%live%", "%live%"], (207 if key == 86 else 206, 62, 3850))
+    for key in MATCH_IDS
+]
+
+
+def track_search(db, results):
+    examples = []
+    for key in MATCH_IDS:
+        track, album = db.execute("SELECT t.Name,a.Title FROM Track t JOIN Album a "
+                                  "ON a.AlbumId=t.AlbumId WHERE t.TrackId=?", (key,)).fetchone()
+        cases = []
+        for name in (f"one track {key}", f"any album {key}"):
+            rows, work = results[name]
+            cases.append({"work": work, "first": rows[:3]})
+        examples.append({"id": key, "track": track, "album": album, "cases": cases})
+    return {"sql": [TRACK_MATCH, LOOSE_MATCH], "examples": examples}
+
+
 # Reuse the recording chart's duration, units and secondary ordering.
 COMPACT = RATES.replace("WHERE t.Name = ?", "WHERE t.Name = ?\n  AND t.Bytes / t.Milliseconds < ?")
 RATE_COUNTS = """SELECT count(*) FILTER (WHERE Bytes/Milliseconds<?),
@@ -2012,6 +2045,7 @@ def run(app, env):
         print("14 LIMIT runs · scan and title order · rows and page visits match the demo", flush=True)
         root = dict(db.execute("SELECT name,rootpage FROM sqlite_schema"))
         sequences = {}
+        track_matches = {}
         count_scans = []
         search = []
         titles_seen = {}
@@ -2022,6 +2056,8 @@ def run(app, env):
         only_pages = [(r, p, 0) for r, p, _ in counts]
         album_lookup = [(root["IFK_TrackAlbumId"], 2, 10), (root["Track"], 2, 10)]
         sequence_reads = {
+            **{f"one track {k}": [(root["Track"], 2, 1), (root["Album"], 2, 1)] for k in MATCH_IDS},
+            **{f"any album {k}": [(root["Track"], 58, 3503), (root["Album"], 4, 347)] for k in MATCH_IDS},
             "size difference": [(root["Track"], 2, 1), (root["Track"], 2, 1)],
             **{"compact " + title: [(root["Track"], 58, 3503), (root["Album"], 2, rows)]
                for title, _, _, (rows, _, _) in RECORDINGS[:3]},
@@ -2057,7 +2093,7 @@ def run(app, env):
                                ("ordered union", ORDERED_UNION), ("title sets", TITLE_SETS),
                                ("mixed sets", MIXED_TITLES), ("compound pages", SET_PAGES),
                                ("table counts", INVENTORIES), ("recordings", RECORDINGS), ("radio", RADIO),
-                               ("numeric filters", NUMERIC_FILTERS),
+                               ("numeric filters", NUMERIC_FILTERS), ("parentheses", PARENTHESES),
                                ("membership", MEMBERSHIP),
                                ("window collations", WINDOW_COLLATIONS), ("result collations", ORDER_COLLATIONS),
                                ("frame values", FRAME_VALUES + FRAME_EXPRESSIONS), ("moving", MOVING),
@@ -2085,6 +2121,8 @@ def run(app, env):
                     if any(row[3] + row[4] != params[0] or row[4] < 0 for row in answer["rows"]):
                         raise ValueError(f"invalid remaining airtime for {name}")
                     slots.append({"ms": params[0], "rows": answer["rows"]})
+                if group == "parentheses":
+                    track_matches[name] = (answer["rows"], cost)
                 if group in ("recordings", "numeric filters"):
                     recordings[name] = answer["rows"]
                 if group == "title sets":
@@ -2110,6 +2148,10 @@ def run(app, env):
                         raise ValueError(f"review {path_on_site}")
                 first = f"first {answer['rows'][0]}" if answer["rows"] else "empty result"
                 print(f"{group} · {name} · {cost} · {first}", flush=True)
+        if sequences.keys() != sequence_reads.keys():
+            raise ValueError(f"missing scan checks: {sequence_reads.keys() - sequences.keys()}")
+        if track_search(db, track_matches) != json.loads((ROOT / "site/parentheses.json").read_text()):
+            raise ValueError("review track search in site/parentheses.json")
         # The two credits behind the example are separate lookups.
         if (titles_seen["album credit"]["rows"] != [["Lenny Kravitz"]] or
                 titles_seen["track credit"]["rows"] != [["Lost, Season 3"]]):

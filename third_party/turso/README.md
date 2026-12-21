@@ -247,6 +247,12 @@ outside RattleSQL packages.
   [in-index-seek.sqltest](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/in-index-seek.sqltest#L754-L780).
   [The test](../../tests/test_join.py) runs its original SELECT and adds NULLs and empty groups.
   RattleSQL sorts (parent, member) pairs once instead of translating Turso's VM instructions.
+* Turso [splits AND terms](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/translate/planner.rs#L1252-L1296)
+  on an expression tree. RattleSQL [walks postfix instructions](../../src/filter.rt) backwards
+  to find the same required conditions without building a tree. The
+  [price and name filter](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/where/default.sqltest#L480-L486)
+  pairs a required range with an OR. [Our search](../../docs/cli.md#one-track-or-207) puts the two
+  alternatives on opposite sides of a join.
 * Turso's [outer join constraints](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/translate/optimizer/constraints.rs#L905-L924)
   and [access methods](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/translate/optimizer/access_method.rs#L2095-L2105)
   explain why a right input needs a complete scan and WHERE must see missing rows.

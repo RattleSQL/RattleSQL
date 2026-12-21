@@ -246,14 +246,26 @@ class JoinTests(DatabaseCase):
             reads(mode, "a.id%2=0 AND a.label='pick'", [500, 3])
             reads(mode, "a.label='pick' AND a.id=8 AND b.k>0", [1, 1])
             reads(mode, "a.label='missing' AND a.id>0", [500, 0])
+            # Neither arm of OR is required. The enclosing AND still
+            # fixes the ID, even when it appears after a nested expression.
+            reads(mode, "a.id=8 AND (a.id=9 OR b.k=8)", [1, 1])
+            reads(mode, "((a.id=8 AND b.k=8) OR a.id=9) AND a.id=9", [1, 1])
+            reads(mode, "a.id=8 AND (a.k=9 OR b.id=9)", [1, 1])
+            reads(mode, "NOT (a.id=9 OR b.k=9) AND a.id=8", [1, 1])
+            reads(mode, "(NOT a.id=9 AND b.k=8) OR a.id=9", [500, 500])
+            reads(mode, "a.label='pick' AND (a.id=8 OR b.k=10)", [500, 3])
+            reads(mode, "a.id=8 AND CASE WHEN a.id=9 THEN 0 ELSE 1 END", [500, 500])
             reads(mode, "a.label='pick' OR a.id=499", [500, 500])
             reads(mode, "NOT (a.label='pick' AND a.id=8)", [500, 500])
             reads(mode, "CASE WHEN a.label='pick' THEN 0 ELSE 1 END AND b.id>0", [500, 500])
         reads("INNER", "a.id=8 AND b.id=10", [1, 1], "a.label=b.label")
         reads("INNER", "a.id=8 AND b.id=11", [1, 1], "a.label=b.label")
+        reads("INNER", "a.id=8 AND (b.k=10 OR a.id=9) AND b.id=10", [1, 1], "a.label=b.label")
+        reads("LEFT", "a.id=8 AND (b.id=9 OR b.k IS NULL)", [1, 1], "b.id=a.k AND b.id<>8")
         reads("LEFT", "a.label='pick' AND b.k IS NULL", [500, 3], "b.id=a.k AND b.id<>8")
         for mode in ("RIGHT", "FULL"):
             reads(mode, "a.label='pick' AND b.id=8", [500, 500])
+            reads(mode, "b.id=8 AND (a.id=9 OR a.k IS NULL)", [500, 500])
         self.compare(
             "SELECT q.id,b.id FROM (SELECT id,k,label FROM t ORDER BY id LIMIT 2) q "
             "JOIN t b ON b.id=q.k WHERE q.label='pick' AND b.id>0",

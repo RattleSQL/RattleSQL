@@ -162,7 +162,8 @@ class Progress(unittest.TestCase):
             self.assertEqual(rows, [(1,)])
             # A text join cannot use the other side's rowid. Here each
             # equality in WHERE supplies one independent seek.
-            narrow = "SELECT a.id FROM samples a JOIN samples b ON a.s=b.s WHERE a.id=1 AND b.id=1"
+            narrow = ("SELECT a.id FROM samples a JOIN samples b ON a.s=b.s "
+                      "WHERE a.id=1 AND (a.id=2 OR b.id=1) AND b.id=1")
             events.clear()
             self.assertFalse(visit(source, narrow, self.fail, on_progress=stop, every=1))
             self.assertEqual(events, [*one, boundary])

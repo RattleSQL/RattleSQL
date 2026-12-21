@@ -366,6 +366,30 @@ pub enum Step {
     Or,
 }
 
+// Return the leaf positions of the top-level AND in SQL order. In
+// postfix order the operator follows its operands, so walk backwards.
+// A true AND needs both children. Neither child of OR, nor the operand
+// of NOT, is required to be true. CASE jumps need a separate analysis.
+pub fn required_terms(program: &[Step]) -> Vec<usize> {
+    if program.is_empty() { return Vec::new(); }
+    let mut pending = vec![true];
+    let mut terms = Vec::new();
+    for (i, step) in program.iter().enumerate().rev() {
+        let Some(needed) = pending.pop() else { return Vec::new(); };
+        match step {
+            Step::When { .. } => return Vec::new(),
+            Step::And => { pending.push(needed); pending.push(needed); }
+            Step::Or => { pending.push(false); pending.push(false); }
+            Step::Not => pending.push(false),
+            _ if needed => terms.push(i),
+            _ => {}
+        }
+    }
+    if !pending.is_empty() { return Vec::new(); }
+    terms.reverse();
+    terms
+}
+
 pub const MAX_TERMS: usize = 64;
 
 pub fn key_value(row: &crate::record::Row, slot: Option<usize>) -> crate::Check<Option<i64>> {

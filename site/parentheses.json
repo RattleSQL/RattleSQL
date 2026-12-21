@@ -1,0 +1,182 @@
+{
+  "sql": [
+    "SELECT t.TrackId, t.Name, a.Title\nFROM Track t JOIN Album a\n  ON a.AlbumId = t.AlbumId\nWHERE t.TrackId = ?\n  AND (t.Name LIKE ?\n       OR a.Title LIKE ?)\nORDER BY t.TrackId",
+    "SELECT t.TrackId, t.Name, a.Title\nFROM Track t JOIN Album a\n  ON a.AlbumId = t.AlbumId\nWHERE t.TrackId = ?\n  AND t.Name LIKE ?\n  OR a.Title LIKE ?\nORDER BY t.TrackId"
+  ],
+  "examples": [
+    {
+      "id": 86,
+      "track": "Show Me How to Live",
+      "album": "Audioslave",
+      "cases": [
+        {
+          "work": {
+            "rows": 1,
+            "pages": 4,
+            "decoded": 2
+          },
+          "first": [
+            [
+              86,
+              "Show Me How to Live",
+              "Audioslave"
+            ]
+          ]
+        },
+        {
+          "work": {
+            "rows": 207,
+            "pages": 62,
+            "decoded": 3850
+          },
+          "first": [
+            [
+              86,
+              "Show Me How to Live",
+              "Audioslave"
+            ],
+            [
+              131,
+              "Intro/ Low Down",
+              "Alcohol Fueled Brewtality Live! [Disc 1]"
+            ],
+            [
+              132,
+              "13 Years Of Grief",
+              "Alcohol Fueled Brewtality Live! [Disc 1]"
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "id": 1234,
+      "track": "Fear Of The Dark",
+      "album": "A Real Live One",
+      "cases": [
+        {
+          "work": {
+            "rows": 1,
+            "pages": 4,
+            "decoded": 2
+          },
+          "first": [
+            [
+              1234,
+              "Fear Of The Dark",
+              "A Real Live One"
+            ]
+          ]
+        },
+        {
+          "work": {
+            "rows": 206,
+            "pages": 62,
+            "decoded": 3850
+          },
+          "first": [
+            [
+              131,
+              "Intro/ Low Down",
+              "Alcohol Fueled Brewtality Live! [Disc 1]"
+            ],
+            [
+              132,
+              "13 Years Of Grief",
+              "Alcohol Fueled Brewtality Live! [Disc 1]"
+            ],
+            [
+              133,
+              "Stronger Than Death",
+              "Alcohol Fueled Brewtality Live! [Disc 1]"
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "id": 1089,
+      "track": "Is This Love (Live)",
+      "album": "Quanta Gente Veio Ver (Live)",
+      "cases": [
+        {
+          "work": {
+            "rows": 1,
+            "pages": 4,
+            "decoded": 2
+          },
+          "first": [
+            [
+              1089,
+              "Is This Love (Live)",
+              "Quanta Gente Veio Ver (Live)"
+            ]
+          ]
+        },
+        {
+          "work": {
+            "rows": 206,
+            "pages": 62,
+            "decoded": 3850
+          },
+          "first": [
+            [
+              131,
+              "Intro/ Low Down",
+              "Alcohol Fueled Brewtality Live! [Disc 1]"
+            ],
+            [
+              132,
+              "13 Years Of Grief",
+              "Alcohol Fueled Brewtality Live! [Disc 1]"
+            ],
+            [
+              133,
+              "Stronger Than Death",
+              "Alcohol Fueled Brewtality Live! [Disc 1]"
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "id": 1267,
+      "track": "Fear Of The Dark",
+      "album": "Fear Of The Dark",
+      "cases": [
+        {
+          "work": {
+            "rows": 0,
+            "pages": 4,
+            "decoded": 2
+          },
+          "first": []
+        },
+        {
+          "work": {
+            "rows": 206,
+            "pages": 62,
+            "decoded": 3850
+          },
+          "first": [
+            [
+              131,
+              "Intro/ Low Down",
+              "Alcohol Fueled Brewtality Live! [Disc 1]"
+            ],
+            [
+              132,
+              "13 Years Of Grief",
+              "Alcohol Fueled Brewtality Live! [Disc 1]"
+            ],
+            [
+              133,
+              "Stronger Than Death",
+              "Alcohol Fueled Brewtality Live! [Disc 1]"
+            ]
+          ]
+        }
+      ]
+    }
+  ]
+}

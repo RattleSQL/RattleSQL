@@ -265,12 +265,35 @@ def coverage(page, url):
         range.selectNodeContents(th);
         return range.getClientRects().length === 1;
     }""")
-    for text in ("181 parameterized queries", "matched 179", "11,670 rows", "3,503 titles",
+    for text in ("189 parameterized queries", "matched 187", "12,498 rows", "3,503 titles",
                  "matched SQLite on all 63", "rejected all four invalid queries"):
         assert text in page.inner_text("#engines")
     assert "Turso 0.8.4" in page.inner_text("#engines")
     assert "RIGHT JOIN products q" in page.inner_text("#engines pre")
     assert page.locator("#engines pre").evaluate("(node) => node.scrollWidth <= node.clientWidth")
+    press(page, '#engines a[href="#parentheses"]')
+    page.wait_for_url(url + "coverage.html#parentheses")
+    page.locator("#parentheses[open] #parens-sql mark").first.wait_for()
+    search = json.loads((SITE / "parentheses.json").read_text())
+    for i, track in enumerate(search["examples"]):
+        if i:
+            press(page, "#parens-track", "ArrowDown")
+        assert page.input_value("#parens-track") == str(track["id"])
+        assert page.inner_text("#parens-album") == "Album · " + track["album"]
+        for mode, case in enumerate(track["cases"]):
+            work = case["work"]
+            sql = search["sql"][mode].replace("?", str(track["id"]), 1).replace("?", "'%live%'")
+            assert page.locator("#parens-sql").text_content() == sql
+            assert page.locator("#parens-sql mark").all_text_contents() == (
+                ["AND", "OR"] if mode else ["AND", "(", "OR", ")"])
+            assert page.locator("#parens-sql").evaluate("e => e.scrollWidth <= e.clientWidth")
+            assert page.inner_text("#parens-result") == ("1 match" if work["rows"] == 1 else f'{work["rows"]} matches')
+            assert page.inner_text("#parens-work") == f'{work["decoded"]:,} records decoded · {work["pages"]} page visits'
+            cells = [str(value) for row in case["first"] for value in row]
+            assert page.locator("#parens-rows tbody td").all_text_contents() == (cells or ["No rows"])
+            fits(page)
+            press(page, "#drop-parens", "Space")
+    press(page, "#parentheses summary")
     press(page, '#engines a[href="#radio"]')
     page.wait_for_url(url + "coverage.html#radio")
     page.locator("#radio[open] #rotation li").first.wait_for()

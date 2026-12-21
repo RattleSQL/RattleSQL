@@ -11,8 +11,8 @@ from the CLI or the experimental SDK.
 
 The CLI, Python and Node.js matched SQLite on all 36 [queries](https://rattlesql.dev/coverage.html)
 across a music catalogue, an issue tracker and an airport directory.
-On `main`, RattleSQL matches SQLite on **181 parameterized queries**. Turso 0.8.4 matches 179.
-[Try](https://rattlesql.dev/coverage.html#radio) finding a song that ends 17 milliseconds before the news, or
+On `main`, RattleSQL matches SQLite on **189 parameterized queries**. Turso 0.8.4 matches 187.
+[Try](https://rattlesql.dev/coverage.html#parentheses) removing two parentheses to turn one song into 207, or
 [compare](https://rattlesql.dev/coverage.html#count-pages) the two queries that return different rows.
 The CLI matches 358 of 358 reads in the first [SQL sample](docs/dialect.md) and 422 of 568 in the second.
 

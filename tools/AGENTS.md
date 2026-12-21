@@ -189,6 +189,8 @@
   lengths compare automatic and forced index roots with a full scan. Keep the ten candidates fixed.
   Keep names in sequence_reads unique across catalogue groups. Assert both Track scans separately
   for the ID comparison. The rate filter must retain the same Album probes as the unfiltered title.
+  For site/parentheses.json compare all ordered rows on both SQL forms before sampling three for display.
+  Keep the miss and the track, album and double matches. Check both roots and all eight keyboard states.
   In site/radio.json preserve the track ID tie break. Test every slider step with webcheck.py,
   including the two 127 ms gaps at 3:15. Render the same limit and duration in the SQL.
 - `package.py` takes the checked executable and the pinned runtime's notices. Follow

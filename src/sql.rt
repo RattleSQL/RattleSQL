@@ -216,28 +216,16 @@ fn offset_keys(t: &mut Tokens<'_>, table: &Table, scope: &Scope, split: usize,
     Ok(Some(crate::join::Keys::Offset { slot: first.min(second), left, subtract, amount }))
 }
 
-// Walk the postfix program backwards. To make AND true both children
-// must be true. Below OR or NOT we cannot require an individual key.
 // Prefer a rowid probe even when it is the last conjunct in the SQL.
 fn required_key(on: &[Step], table: &Table, split: usize) -> Option<(usize, usize)> {
-    // A key inside a conditional branch need not hold for every match.
-    if on.iter().any(|step| matches!(step, Step::When { .. })) { return None; }
-    let mut required = vec![true];
     let mut best = None;
-    for step in on.iter().rev() {
-        let needed = required.pop()?;
-        match step {
-            Step::And => { required.push(needed); required.push(needed); }
-            Step::Or => { required.push(false); required.push(false); }
-            Step::Not => required.push(false),
-            Step::Columns(x, ComparisonOp::Eq, y) if needed && !x.real && !y.real => {
-                let (Some(i), Some(j)) = (x.slot, y.slot) else { continue; };
-                if (i < split) == (j < split) { continue; }
-                best = Some(if i < split { (i, j) } else { (j, i) });
-                if table.cols[i].alias || table.cols[j].alias { break; }
-            }
-            _ => {}
-        }
+    for pos in crate::filter::required_terms(on).into_iter().rev() {
+        let Step::Columns(x, ComparisonOp::Eq, y) = &on[pos] else { continue; };
+        if x.real || y.real { continue; }
+        let (Some(i), Some(j)) = (x.slot, y.slot) else { continue; };
+        if (i < split) == (j < split) { continue; }
+        best = Some(if i < split { (i, j) } else { (j, i) });
+        if table.cols[i].alias || table.cols[j].alias { break; }
     }
     best
 }

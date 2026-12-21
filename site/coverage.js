@@ -37,7 +37,7 @@ function showRows(item, name, {columns, rows}) {
 
 function openRequest() {
   const item = document.getElementById(location.hash.slice(1));
-  if (item?.matches('#engines, #radio, #rates, #count-pages, #inventory, #library, #title-sets, #credit-list, #extra, #navigation, #frames, #credits, #missing-credits, #spelling, #neighbors, #albums, #duration, #filter, #picks, #elements, #records, #playlist-cuts, #discs, #totals, #ties, #limit, #tracks-never-sold, #self-titled, #catalogue details, #issues details, #airports details')) {
+  if (item?.matches('#engines, #parentheses, #radio, #rates, #count-pages, #inventory, #library, #title-sets, #credit-list, #extra, #navigation, #frames, #credits, #missing-credits, #spelling, #neighbors, #albums, #duration, #filter, #picks, #elements, #records, #playlist-cuts, #discs, #totals, #ties, #limit, #tracks-never-sold, #self-titled, #catalogue details, #issues details, #airports details')) {
     item.open = true;
     item.scrollIntoView();
   }
@@ -129,6 +129,37 @@ function showRadio({sql, slots}) {
     code.append(limit, String(rows.length), end);
   }
   dial.addEventListener('input', display);
+  display();
+}
+
+function showParentheses({sql, examples}) {
+  const track = document.getElementById('parens-track');
+  const loose = document.getElementById('drop-parens');
+  const code = document.getElementById('parens-sql');
+  const sample = document.getElementById('parens-rows');
+  for (const item of examples) {
+    append(track, 'option', item.id + ' · ' + item.track).value = String(item.id);
+  }
+  function display() {
+    const item = examples[track.selectedIndex];
+    const mode = Number(loose.checked);
+    const {work, first} = item.cases[mode];
+    document.getElementById('parens-album').textContent = 'Album · ' + item.album;
+    document.getElementById('parens-result').textContent = work.rows + (work.rows === 1 ? ' match' : ' matches');
+    document.getElementById('parens-work').textContent =
+      work.decoded.toLocaleString('en-US') + ' records decoded · ' + work.pages + ' page visits';
+    code.replaceChildren();
+    const query = sql[mode].replace('?', String(item.id)).replaceAll('?', "'%live%'");
+    for (const piece of query.split(/([()]|\bOR\b|\bAND\b)/)) {
+      if (/^([()]|OR|AND)$/.test(piece)) append(code, 'mark', piece);
+      else code.append(piece);
+    }
+    sample.replaceChildren();
+    if (work.rows > first.length) append(sample, 'small', 'First ' + first.length + ' matches in track ID order');
+    showRows(sample, 'Track search', {columns: ['ID', 'Track', 'Album'], rows: first});
+  }
+  track.addEventListener('change', display);
+  loose.addEventListener('change', display);
   display();
 }
 
@@ -876,9 +907,10 @@ function showSuites(target, score, {pin, suites}, windowFiles = false) {
 }
 
 async function report() {
-  const [requests, original, rows, apps, example, artists, limits, credits, extra, ties, navigation, frames, neighbors, around, changes, jumps, albums, filters, elements, totals, spelling, counts, search, rates, radio] = await Promise.all(
+  const [requests, original, rows, apps, example, artists, limits, credits, extra, ties, navigation, frames, neighbors, around, changes, jumps, albums, filters, elements, totals, spelling, counts, search, rates, radio, parentheses] = await Promise.all(
     [read('catalogue'), read('queries'), read('rows'), read('workloads'), read('unsold'), read('artists'), read('limits'), read('credits'),
-     read('extra'), read('ties'), read('navigation'), read('frames'), read('neighbors'), read('around'), read('changes'), read('jumps'), read('albums'), read('filter'), read('elements'), read('totals'), read('spelling'), read('counts'), read('search'), read('rates'), read('radio')]);
+     read('extra'), read('ties'), read('navigation'), read('frames'), read('neighbors'), read('around'), read('changes'), read('jumps'), read('albums'), read('filter'), read('elements'), read('totals'), read('spelling'), read('counts'), read('search'), read('rates'), read('radio'), read('parentheses')]);
+  showParentheses(parentheses);
   showLibrary(search);
   showTitles(search.sets);
   showInventory(search.inventory);

@@ -86,7 +86,9 @@ class TypedParameters(unittest.TestCase):
         links = ("a.y=b.id", "a.id=b.y", "a.y=b.y", "a.id=b.id AND a.y<>2")
         filters = ("a.id=? AND b.id=?", "a.y=? AND b.y=?", "a.id=? AND a.y%?=0",
                    "a.y=? AND b.id=? AND a.id>1", "b.id=? AND (b.y=? OR a.id>2)",
-                   "NOT (b.id=? AND a.y=?)", "a.id=? OR b.id=?", "a.id=? AND b.y IS NULL AND a.id>?")
+                   "NOT (b.id=? AND a.y=?)", "a.id=? OR b.id=?", "a.id=? AND b.y IS NULL AND a.id>?",
+                   "a.id=? AND (a.y=? OR b.id>2)", "((a.id=? AND b.y>0) OR b.id IS NULL) AND a.y=?",
+                   "NOT (b.id=? OR a.y=2) AND a.id=?", "a.id=? AND NOT (b.id=? AND a.y IS NOT NULL)")
         with closing(sqlite3.connect(self.path.as_uri() + "?mode=ro&immutable=1", uri=True)) as ref, \
                 closing(rattlesql.connect_image(self.image)) as db:
             for mode, link, condition in product(("INNER", "LEFT", "FULL", "RIGHT"), links, filters):
