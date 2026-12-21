@@ -1,18 +1,26 @@
 # ![RattleSQL](.github/rattlesql.png)
 
-**Rebuilding SQLite in [Rattle](https://github.com/anthropics/rattle), Anthropic’s language for formal verification.**
+**Rebuilding SQLite in [Rattle](https://github.com/anthropics/rattle), a programming language from Anthropic.**
 
-Our goal is an embedded database that reads, writes and recovers SQLite files,
-with machine-checked proofs for the storage code.
+**v0.2.0 is read-only.** The CLI and experimental C, Python and Node.js drivers
+run a subset of `SELECT` on SQLite files without calling SQLite.
 
-**v0.2.0 is read-only.** RattleSQL runs a subset of `SELECT` on SQLite snapshots
-without calling SQLite. Use the CLI or experimental C, Python and Node.js drivers.
+Our goal is an embedded database with proofs for reads, writes and crash recovery.
 
-## Find Titan
+## Can one bit invent a row?
+
+A test file contains only Titan, ID `-1`. Drop one bit and
+`WHERE id = -129` returns Titan. [Try](https://rattlesql.dev/#proof) it.
+
+SQLite packs row IDs into one to nine bytes. Rattle [checks](docs/varint.md)
+our proof that the decoder gets the value and length right for every encoding.
+Rattle rejects the broken decoder.
+
+## Query the sample database
 
 [Try](https://rattlesql.dev/#demo) the browser demo or
 [download](https://github.com/RattleSQL/RattleSQL/releases/tag/v0.2.0) the SDK preview
-for Linux x86-64 (AVX2, glibc 2.34+). Run the included [example](examples/preview.md).
+for Linux x86-64 (AVX2, glibc 2.34+). [Setup](examples/preview.md)
 
 ```sh
 ./rattlesql moons.db \
@@ -25,17 +33,10 @@ in rollback journal mode. The reader cannot lock files or replay a WAL.
 
 ## Three pages out of 224
 
-On an [8,192-row table](docs/measurements.md#checking-the-counters-against-linux),
-a rowid lookup reads the schema, the root and one leaf.
+A [rowid lookup](docs/measurements.md#checking-the-counters-against-linux)
+among 8,192 rows reads the schema, root and one leaf.
 
 ![Full scan reads 224 pages. Rowid lookup reads pages 1, 2 and 116.](.github/page-map.svg)
-
-## Can one bit invent a row?
-
-Drop one bit from a nine-byte rowid and `-1` becomes `-129`.
-A query for a missing key returns Titan.
-[Try](https://rattlesql.dev/#proof) the broken decoder. Rattle [checks](docs/varint.md)
-both the decoded value and where the next field starts.
 
 ## Kill the writer
 

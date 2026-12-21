@@ -17,7 +17,7 @@
       ? 'This file contains one row. Titan’s ID is −1, so a query for −129 should return nothing.'
       : 'These bytes encode 128 and 42. The first read should leave the cursor at the start of 42.';
     el('workload').textContent = bit ? 'SELECT id, name FROM moons\nWHERE id = -129' : 'Read 1    81 00  →  128\nRead 2    2a     →   42';
-    el('fault').textContent = broken ? '↶  Restore decoder' : bit ? 'Mask byte nine  →' : 'Move back one byte  →';
+    el('fault').textContent = broken ? '↶  Restore decoder' : bit ? 'Drop one bit  →' : 'Move back one byte  →';
     el('byte-label').textContent = bit ? 'Signed rowid' : 'Next read';
     el('status').textContent = broken ? 'Rejected change' : 'Checked reader';
     el('digits').classList.toggle('short', !bit);

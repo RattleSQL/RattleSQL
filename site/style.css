@@ -93,6 +93,11 @@ footer span { margin-right: auto; }
   footer span { width: 100%; }
 }
 
+@media (max-width: 370px) {
+  header, nav { gap: .55rem; font-size: .83rem; }
+  nav a span[aria-hidden] { display: none; }
+}
+
 /* Counterexample lab */
 .lab { padding-block: clamp(56px, 7vw, 98px); }
 .lab h2 { font-size: clamp(2.6rem, 5.4vw, 4.5rem); }

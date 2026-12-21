@@ -10,7 +10,7 @@
   <meta property="og:url" content="https://rattlesql.dev/">
   <meta property="og:type" content="website">
   <meta property="og:title" content="RattleSQL">
-  <meta property="og:description" content="Rebuilding SQLite in Rattle, Anthropic’s language for formal verification.">
+  <meta property="og:description" content="Query SQLite files without calling SQLite. See how one lost bit can return the wrong row and how Rattle catches the bug before the query runs.">
   <meta property="og:image" content="https://rattlesql.dev/social.jpg">
   <meta property="og:image:alt" content="RattleSQL. A stack of database disks with Saturn’s rings and a small orange moon.">
   <meta name="twitter:card" content="summary_large_image">
@@ -24,7 +24,7 @@
     <a class="brand" href="./"><img src="icon.png" width="44" height="44" alt="">RattleSQL</a>
     <nav aria-label="Main">
       <a href="#demo">Demo</a>
-      <a href="#proof">Proof lab</a>
+      <a href="#crash">Crash test</a>
       <a href="https://github.com/RattleSQL/RattleSQL">GitHub <span aria-hidden="true">↗</span></a>
     </nav>
   </header>
@@ -32,10 +32,11 @@
     <section class="hero wrap">
       <div>
         <h1>Rebuilding SQLite<br>in Rattle<span>.</span></h1>
-        <p>Our goal is an embedded database that reads, writes and recovers SQLite files, with storage guarantees proved in <a href="https://github.com/anthropics/rattle">Rattle</a>. The read-only CLI now runs joins, grouped queries and window functions directly on SQLite snapshots.</p>
+        <p>RattleSQL runs <code>SELECT</code> queries on SQLite snapshots without calling SQLite. Today it’s read-only. Our goal is an embedded database with proofs for reads, writes and crash recovery.</p>
+        <p>One lost bit turns row ID −1 into −129. <a href="https://github.com/anthropics/rattle">Rattle</a>, a programming language from Anthropic, catches this bug at build time.</p>
         <div class="actions">
           <a class="button" href="https://github.com/RattleSQL/RattleSQL/releases/tag/v0.2.0">Linux v0.2.0 <span aria-hidden="true">↗</span></a>
-          <a href="#crash">Kill the writer</a>
+          <a href="#proof">See the bug →</a>
         </div>
       </div>
       <img class="planet" src="saturn.webp" width="1080" height="1080" fetchpriority="high" alt="A stack of database disks forms Saturn, with Titan in orbit.">
@@ -193,9 +194,9 @@ cd "$sdk"
     </section>
     <script src="reads.js" defer></script>
     <section id="proof" class="wrap lab" aria-labelledby="lab-title">
-      <p class="label">SQLite varints</p>
-      <h2 id="lab-title">Break the decoder<span>.</span></h2>
-      <p class="lead">SQLite packs a rowid into one to nine bytes. Here are two decoder bugs caught by the Rattle checker.</p>
+      <p class="label">Inside a SQLite file · Row IDs</p>
+      <h2 id="lab-title">Can one bit invent a row<span>?</span></h2>
+      <p class="lead">SQLite packs a row ID into one to nine bytes. Rattle checks a proof that our decoder reads the right number and stops at the right byte for every encoding. Try two changes that failed this check.</p>
       <div class="lab-modes" aria-label="Choose a counterexample" role="group">
         <button type="button" data-case="bit" aria-pressed="true">Drop a bit</button>
         <button type="button" data-case="cursor" aria-pressed="false">Misplace the cursor</button>
@@ -206,7 +207,7 @@ cd "$sdk"
           <p id="explain">This file contains one row. Titan’s ID is −1, so a query for −129 should return nothing.</p>
           <pre id="workload">SELECT id, name FROM moons
 WHERE id = -129</pre>
-          <button type="button" id="fault">Mask byte nine <span aria-hidden="true">→</span></button>
+          <button type="button" id="fault">Drop one bit <span aria-hidden="true">→</span></button>
           <noscript>The replay needs JavaScript. The linked walkthrough includes both results.</noscript>
         </div>
         <div class="instrument">

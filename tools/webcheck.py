@@ -838,7 +838,12 @@ def coverage(page, url):
 
 
 def previous_demos(page, url):
-    visit(page, url + "#proof", "#fault:enabled")
+    visit(page, url, "#fault:enabled")
+    assert page.locator("header nav a").evaluate_all(
+        "(links) => links.every(a => a.offsetHeight <= 1.5 * parseFloat(getComputedStyle(a).fontSize))")
+    press(page, '.hero a[href="#proof"]')
+    assert page.url == url + "#proof"
+    assert page.locator("#proof").evaluate("(panel) => panel.getBoundingClientRect().top < innerHeight")
     for name, result in (("bit", '[-129, "Titan"]'), ("cursor", "[128, 0]")):
         press(page, f"[data-case={name}]")
         press(page, "#fault")
