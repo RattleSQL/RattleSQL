@@ -31,6 +31,58 @@ class WindowTests(DatabaseCase):
                     for row, ref in zip(actual, expected):
                         self.assertEqual(list(map(type, row)), list(map(type, ref)))
 
+    def test_window_arithmetic(self):
+        # Turso window-nested-in-expression. The left operand must
+        # survive projection even when no other expression uses it.
+        self.create("""CREATE TABLE users(id INTEGER PRIMARY KEY,first_name TEXT,age INTEGER,zipcode INTEGER);
+                       INSERT INTO users VALUES (1,'A',15,4),(2,'D',4,4),(3,'B',NULL,1),(4,'E',3,4),
+                          (5,'C',20,1),(6,'F',9223372036854775807,2),(7,'G',NULL,3);""")
+        self.compare(
+            "SELECT first_name,(age + max(age) OVER (PARTITION BY zipcode)) FROM users "
+            "ORDER BY zipcode,first_name LIMIT 5",
+            "SELECT first_name,age - max(id) OVER (PARTITION BY zipcode) AS difference FROM users ORDER BY 2,id",
+            "SELECT id,max(age) OVER w - age AS gap,max(age) OVER w FROM users "
+            "WINDOW w AS (PARTITION BY zipcode) ORDER BY gap DESC,id",
+            "SELECT id,9223372036854775807 + row_number() OVER (ORDER BY id) FROM users ORDER BY id",
+            "SELECT id,NULL - sum(age) OVER (ORDER BY id ROWS CURRENT ROW) FROM users ORDER BY id",
+            "SELECT first_name FROM users ORDER BY (age - max(id) OVER (PARTITION BY zipcode)),id",
+            "SELECT DISTINCT rank() OVER (ORDER BY first_name) % 3 AS part FROM users ORDER BY part DESC",
+            "SELECT zipcode,count(*) AS n,zipcode+sum(count(*)) OVER (ORDER BY zipcode) AS running "
+            "FROM users GROUP BY zipcode HAVING n>0 ORDER BY running DESC,zipcode",
+        )
+
+    def test_window_math_columns(self):
+        self.compare(
+            "SELECT id,(score - lag(score) OVER w) AS change FROM t WINDOW w AS (ORDER BY id) ORDER BY change,id",
+            "SELECT id,(sum(id>0) FILTER (WHERE score IS NOT NULL) OVER (ORDER BY id ROWS 2 PRECEDING) * 1.5) "
+            "FROM t ORDER BY id",
+            "SELECT id,rowid+rank() OVER (ORDER BY score),row_number() OVER (ORDER BY id DESC)-rowid "
+            "FROM t ORDER BY id",
+            "SELECT id,score/row_number() OVER (ORDER BY id),rank() OVER (ORDER BY id)/score FROM t ORDER BY id",
+            "SELECT id,first_value(id) OVER (ORDER BY id) / 0 FROM t ORDER BY id LIMIT 3",
+            "WITH q AS (SELECT id,score FROM t ORDER BY id LIMIT 6) "
+            "SELECT id,(q.score + max(id) OVER ()) FROM q ORDER BY 2,id",
+            "SELECT id,score+rank() OVER (ORDER BY album) AS v,row_number() OVER (ORDER BY id DESC) "
+            "FROM t ORDER BY v,id",
+        )
+
+    def test_window_arithmetic_errors(self):
+        for sql in (
+            "SELECT missing+max(id) OVER () FROM t LIMIT 0",
+            "SELECT (id+max(id) OVER () FROM t",
+            "SELECT id+max(id) OVER ())+1 FROM t",
+            "SELECT title+max(id) OVER () FROM t",
+            "SELECT sum(id) OVER () + '1' FROM t LIMIT 0",
+            "SELECT row_number() OVER (ORDER BY id) + 1 * 2 FROM t",
+            "SELECT id+max(id) OVER ()+2 FROM t",
+            "SELECT sum(id) OVER () - max(id) OVER () FROM t",
+            "SELECT id AS n,n+max(score) OVER () FROM t",
+            "SELECT score+sum(count(*)) OVER () FROM t GROUP BY album",
+            "SELECT id FROM t WHERE id+max(id) OVER ()>0",
+            "SELECT id FROM t ORDER BY max(id) OVER ()+unknown",
+        ):
+            self.cli(sql, error=True)
+
     def test_window_predicates(self):
         # Turso window-complex-argument. SUM adds zero for a miss and skips
         # NULL. A FILTER would discard both and change the first frame.

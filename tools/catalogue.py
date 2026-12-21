@@ -1087,6 +1087,30 @@ AGGREGATE_FILTERS = [
      "FROM Track WHERE AlbumId=?", [240000, 1], (1, 4, 20)),
 ]
 
+WINDOW_MATH = [
+    ("behind longest", "SELECT TrackId,Milliseconds,"
+     "(max(Milliseconds) OVER (PARTITION BY AlbumId) - Milliseconds) AS gap_ms "
+     "FROM Track WHERE AlbumId=? ORDER BY gap_ms,TrackId", [1], (10, 4, 20)),
+    ("changes", "SELECT TrackId, Name, Milliseconds,\n  Milliseconds - lag(Milliseconds)\n  OVER play AS change_ms\n"
+     "FROM Track WHERE AlbumId = ?\nWINDOW play AS (ORDER BY TrackId)\nORDER BY TrackId", [1], (10, 4, 20)),
+    ("distance from target", "SELECT TrackId,?-sum(Milliseconds) OVER w AS remaining_ms FROM Track "
+     "WHERE AlbumId=? WINDOW w AS (ORDER BY TrackId ROWS ? PRECEDING) ORDER BY TrackId",
+     [720000, 1, 2], (10, 4, 20)),
+    ("percentile", "SELECT TrackId,?*percent_rank() OVER (ORDER BY Milliseconds) AS pct "
+     "FROM Track WHERE AlbumId=? ORDER BY pct DESC,TrackId LIMIT ?", [100, 1, 3], (3, 4, 20)),
+    ("long song target", "SELECT TrackId,sum(Milliseconds>=?) OVER w - ? AS balance FROM Track "
+     "WHERE AlbumId=? WINDOW w AS (ORDER BY TrackId) ORDER BY TrackId", [240000, 3, 1], (10, 4, 20)),
+    ("invoice change", "SELECT InvoiceId,Total-lag(Total) OVER w AS change FROM Invoice "
+     "WHERE CustomerId=? WINDOW w AS (ORDER BY InvoiceId) ORDER BY InvoiceId", [2], (7, 7, 14)),
+    ("album target", "SELECT AlbumId,?-sum(count(*)) OVER (ORDER BY AlbumId) AS remaining FROM Track "
+     "WHERE AlbumId BETWEEN ? AND ? GROUP BY AlbumId HAVING count(*)>=? ORDER BY AlbumId", [50, 1, 8, 10],
+     (5, 58, 3503)),
+    ("duration drop", "WITH q AS (SELECT TrackId,Milliseconds FROM Track ORDER BY TrackId LIMIT ?) "
+     "SELECT TrackId FROM q ORDER BY Milliseconds-lag(Milliseconds) OVER (ORDER BY TrackId) "
+     "NULLS LAST,TrackId LIMIT ?",
+     [100, 5], (5, 3, 100)),
+]
+
 FILTERS = [
     ("sum", "SELECT TrackId, Milliseconds,\n  sum(Milliseconds >= ?) OVER w AS long_tracks\n"
      "FROM Track WHERE AlbumId = ?\nWINDOW w AS (ORDER BY TrackId\n  ROWS 2 PRECEDING)\nORDER BY TrackId",
@@ -1487,6 +1511,7 @@ def run(app, env):
                                ("frame values", FRAME_VALUES), ("moving", MOVING),
                                ("grouped windows", GROUP_WINDOWS), ("rolling", DURATIONS),
                                ("moving extrema", EXTREMA), ("window filters", FILTERS),
+                               ("window arithmetic", WINDOW_MATH),
                                ("labels", LABELS), ("group labels", GROUP_LABELS), ("winners", WINNERS), ("prefixes", PREFIXES),
                                ("group cases", GROUP_CASES), ("outer joins", OUTER_JOINS), ("clocks", CLOCKS),
                                ("aggregate filters", AGGREGATE_FILTERS), ("join filters", JOIN_FILTERS)):
@@ -1494,7 +1519,9 @@ def run(app, env):
                 answer, cost = measure(app, env, node, db, path, image, sql, params)
                 if not answer or (cost["rows"], cost["pages"], cost["decoded"]) != expected:
                     raise ValueError(f"{group} request changed for {name}: {answer}, {cost}")
-                replay_file = {"neighbors": "neighbors", "around": "around", "tie frames": "ties"}.get(name)
+                replay_file = name if name in ("neighbors", "around", "changes") else None
+                if name == "tie frames":
+                    replay_file = "ties"
                 if name in ("album maxima", "ranked maxima"):
                     winners[name] = answer
                 if group == "window filters" and name in ("filter", "where", "sum", "count"):

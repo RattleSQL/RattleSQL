@@ -4,7 +4,7 @@ use crate::function::{Calculation, Key, LetterCase, Slice};
 use crate::filter::{ComparisonOp, Field, MAX_TERMS, Number, Step, Test};
 use crate::record::{Cell, Row, Value};
 use crate::tree::{Access, Bounds};
-use crate::sort::{ASC, Direction, Frame, Order, Pick, RowBound, Window, WindowArg, WindowFunction, WindowPass};
+use crate::sort::{ASC, Direction, Frame, Order, Pick, RowBound, Window, WindowArg, WindowFunction, WindowMath, WindowPass};
 use crate::group::{Format, Groups, Kind, Shape, TextArg, Transform};
 use crate::schema::{Table, columns};
 use crate::token::Tokens;
@@ -1388,6 +1388,7 @@ enum WindowCall {
 }
 
 struct WindowSpec {
+    math: Option<WindowMath<Reference>>,
     call: WindowCall,
     input: Kind, // Key for a plain column, otherwise a grouped aggregate.
     source: WindowSource,
@@ -1621,6 +1622,24 @@ impl WindowInputs<'_> {
         }
     }
 
+    fn math(&mut self, term: WindowMath<Reference>) -> Prepared<WindowMath<usize>> {
+        let WindowMath { op, other, first, parameter } = term;
+        match &other {
+            WindowArg::Column(field) => {
+                let column = field.column.as_ref().ok_or("expected a column")?;
+                let key = self.scope.slot(self.table, &field.owner, column)?;
+                let d = domain(self.table, key);
+                if !d.numeric && !d.decimal { return Err(PrepareError::Sql("expected a numeric column")); }
+            }
+            WindowArg::Literal(Value::Text(_) | Value::Blob(_)) => {
+                if parameter.is_some() { return Err(PrepareError::Bind("expected numeric parameter")); }
+                return Err(PrepareError::Sql("expected numeric operand"));
+            }
+            _ => {}
+        }
+        Ok(WindowMath { other: self.argument(other)?, op, first, parameter })
+    }
+
     fn predicate(&mut self, source: &FilterSource, params: &[Cell<'_>]) -> Prepared<Vec<Step>> {
         let mut program = source.bind(self.table, self.scope, params)?;
         if let Some(group) = &mut self.groups {
@@ -1719,7 +1738,7 @@ fn sequence(function: &WindowFunction, frame: Frame) -> Sequence {
 // moves inside the outer pass. It follows earlier ordering terms,
 // but must still run outside any later ORDER BY-only window.
 fn order_windows(passes: &mut Vec<WindowPass>, functions: &[(WindowFunction, Frame)],
-                 projected: usize, base: usize, order: &[(usize, Direction)], distinct: bool) {
+                 math: &[Option<WindowMath<usize>>], projected: usize, base: usize, order: &[(usize, Direction)], distinct: bool) {
     if passes.len() < 2 { return; }
     let outer = &mut passes[0];
     let mut early = Vec::new();
@@ -1732,7 +1751,7 @@ fn order_windows(passes: &mut Vec<WindowPass>, functions: &[(WindowFunction, Fra
         } else {
             // An explicit repeat binds the last equal projection.
             for &slot in outer.slots.iter().rev() {
-                if slot < projected && functions[slot].0 == functions[index].0 {
+                if slot < projected && functions[slot].0 == functions[index].0 && math[slot] == math[index] {
                     early.push(slot);
                     early.push(index);
                     break;
@@ -1779,7 +1798,9 @@ fn bind_windows(definitions: &[(String, WindowKeys)], inputs: &mut WindowInputs<
     if pending.is_empty() { return Ok(None); }
     let mut functions = Vec::new();
     let mut groups: Vec<(Sequence, WindowPass)> = Vec::new();
-    for (WindowSpec { call, input, source }, kind, field) in pending {
+    let mut math = Vec::new();
+    for (WindowSpec { call, input, source, math: term }, kind, field) in pending {
+        math.push(if let Some(term) = term { Some(inputs.math(term)?) } else { None });
         let function = inputs.function(call, input, kind, field, params)?;
         let spec = source.keys(definitions)?;
         if !inputs.scope.result && !inputs.scalar && spec.order.is_empty() && !matches!(function,
@@ -1810,7 +1831,7 @@ fn bind_windows(definitions: &[(String, WindowKeys)], inputs: &mut WindowInputs<
         for (key, _) in order.iter_mut() { *key = group.output(*key); }
         group.slots.len()
     } else { inputs.table.cols.len() + 1 };
-    order_windows(&mut ordered, &functions, projected, base, order, distinct);
+    order_windows(&mut ordered, &functions, &math, projected, base, order, distinct);
     for pass in ordered {
         if let Some(last) = passes.last_mut() {
             if pass.partition == last.partition && pass.keys == last.keys {
@@ -1832,7 +1853,7 @@ fn bind_windows(definitions: &[(String, WindowKeys)], inputs: &mut WindowInputs<
             }
         }
     }
-    Ok(Some(Window { functions, passes, arguments }))
+    Ok(Some(Window { functions, passes, arguments, math }))
 }
 
 // Aggregate operands in a window refer to the completed group, never
@@ -1858,7 +1879,54 @@ fn predicate_argument(t: &Tokens<'_>) -> bool {
         .iter().any(|name| name.eq_ignore_ascii_case(op))
 }
 
-pub fn window_item(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) -> Prepared<Option<Item>> {
+// Like Turso's rewrite_terminal_expr, keep the other operand on the
+// input row. Probe on a copy so a regular aggregate or arithmetic
+// projection retains its original parameter positions.
+fn window_item(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) -> Prepared<Option<Item>> {
+    let start = t.rest.trim_start();
+    let mut probe = Tokens { rest: start };
+    let parens = probe.eat("(");
+    let mut used = *next;
+    let mut math = None;
+    let mut prefix = Tokens { rest: probe.rest };
+    let mut first = used;
+    if let Ok(other) = window_arg(&mut prefix, params, &mut first) {
+        if let Ok(op) = prefix.next() {
+            if scalar::arithmetic_op(op) {
+                let parameter = if first != used { Some(used) } else { None };
+                math = Some(WindowMath { op: op.to_string(), other, first: true, parameter });
+                used = first;
+                probe = prefix;
+            }
+        }
+    }
+    let Some((call, kind, input, field, source)) = window_call(&mut probe, params, &mut used)? else {
+        return Ok(None);
+    };
+    if math.is_none() {
+        let mut suffix = Tokens { rest: probe.rest };
+        if let Ok(op) = suffix.next() {
+            if scalar::arithmetic_op(op) {
+                let before = used;
+                let other = window_arg(&mut suffix, params, &mut used)?;
+                let parameter = if used != before { Some(before) } else { None };
+                math = Some(WindowMath { op: op.to_string(), other, first: false, parameter });
+                probe = suffix;
+            }
+        }
+    }
+    if parens { probe.expect(")")?; }
+    t.rest = probe.rest;
+    *next = used;
+    let expression = start[..start.len()-t.rest.len()].to_string();
+    let label = alias(t, false)?;
+    let window = Some(WindowSpec { call, input, source, math });
+    Ok(Some(Item { kind, field, label, expression, secondary: None, fields: Vec::new(), order: Vec::new(),
+                   choice: None, concat: None, filter: None, window }))
+}
+
+fn window_call(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize)
+    -> Prepared<Option<(WindowCall, Kind, Kind, Reference, WindowSource)>> {
     let start = t.rest.trim_start();
     let mut probe = Tokens { rest: start };
     let Ok(name) = probe.next() else { return Ok(None); };
@@ -1966,10 +2034,7 @@ pub fn window_item(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) ->
         WindowSource::Named(window_name(&mut probe)?)
     };
     t.rest = probe.rest;
-    let expression = start[..start.len()-t.rest.len()].to_string();
-    let label = alias(t, false)?;
-    Ok(Some(Item { kind, field, label, expression, secondary: None, fields: Vec::new(), order: Vec::new(),
-                   choice: None, concat: None, filter: None, window: Some(WindowSpec { call, input, source }) }))
+    Ok(Some((call, kind, input, field, source)))
 }
 
 // The predicate reads a group key or an independent numeric aggregate.
@@ -2742,6 +2807,11 @@ fn select_fields(bounds: &mut Bounds, slots: &[usize], n: usize, sort: &Option<O
                             if *k < n { bounds.selected[*k] = true; }
                         }
                     }
+                }
+            }
+            for term in &window.math {
+                if let Some(WindowMath { other: WindowArg::Column(k), .. }) = term {
+                    if *k < n { bounds.selected[*k] = true; }
                 }
             }
             for pass in &window.passes {

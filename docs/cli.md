@@ -372,6 +372,23 @@ WINDOW play AS (ORDER BY TrackId)
 ORDER BY TrackId;
 ```
 
+On main, choose **Change** to compare each song’s length with the previous one.
+
+```sql
+SELECT TrackId, Name, Milliseconds,
+  Milliseconds - lag(Milliseconds) OVER play AS change_ms
+FROM Track WHERE AlbumId = 1
+WINDOW play AS (ORDER BY TrackId)
+ORDER BY TrackId;
+```
+
+Track 1 has no predecessor, so its change is NULL. Track 6 is 138,057 ms shorter.
+One window result can participate in a single arithmetic operation on either
+side of a numeric column, literal or parameter. For example, subtract each
+duration from `max(Milliseconds) OVER ()` to find the gap to the longest song.
+DISTINCT and ORDER BY see the calculated values. Two window calls in one
+calculation and arithmetic on text are unsupported.
+
 Use `lead(Name, 2, 'End')` to look two songs ahead. The default applies only
 when the destination row is missing. A NULL stored in that row stays NULL.
 Both functions take a column and ignore the frame within each partition.

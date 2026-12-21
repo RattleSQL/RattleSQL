@@ -1336,6 +1336,28 @@ def parameter_cases(path):
              "FROM sample WHERE id>=? ORDER BY id LIMIT ?", [0, 4]),
         ])
         cases.extend([
+            ("SELECT id,(k+max(id) OVER (PARTITION BY k)) FROM prices WHERE id>=? ORDER BY 2,id", [2]),
+            ("SELECT id,amount-lag(amount,?,?) OVER w AS change FROM prices WHERE id<? "
+             "WINDOW w AS (ORDER BY id) ORDER BY change,id", [1, 0, 7]),
+            ("SELECT id,?-sum(id>=?) FILTER (WHERE k<>?) OVER (ORDER BY id ROWS ? PRECEDING) AS diff "
+             "FROM prices WHERE id>? ORDER BY diff,id LIMIT ?", [5, 3, 2, 1, 0, 6]),
+            ("SELECT id,max(r) OVER w-? AS delta FROM prices WHERE id<? "
+             "WINDOW w AS (ORDER BY id ROWS ? PRECEDING) ORDER BY delta,id", [3, 7, 2]),
+            ("SELECT id,(?-lead(id,?,?) OVER w) AS remaining FROM names WHERE id>=? "
+             "WINDOW w AS (ORDER BY id) ORDER BY remaining,id", [100, 2, None, 3]),
+            ("SELECT id,?*percent_rank() OVER (ORDER BY id) FROM names ORDER BY id", [100]),
+            ("SELECT id,rank() OVER (ORDER BY id)+? FROM names ORDER BY id", [2**63-1]),
+            ("SELECT id,? / row_number() OVER (ORDER BY id) FROM names ORDER BY id", [-2**63]),
+            ("SELECT id,?+count(*) OVER () FROM names ORDER BY id", [None]),
+            ("SELECT id,first_value(id) OVER (ORDER BY id) / ? FROM names ORDER BY id", [0]),
+            ("SELECT DISTINCT row_number() OVER (ORDER BY id)%? AS segment FROM names ORDER BY segment", [3]),
+            ("SELECT id FROM names ORDER BY ?-lag(id,?) OVER (ORDER BY id) NULLS LAST,id LIMIT ?", [30, 1, 5]),
+            ("SELECT id FROM names ORDER BY lag(id,?) OVER (ORDER BY id)-?,id LIMIT ?", [2, 10, 4]),
+            ("SELECT k,?-sum(count(*)) OVER (ORDER BY k) AS remaining FROM prices WHERE id>? "
+             "GROUP BY k HAVING count(*)>=? ORDER BY remaining,k", [10, 0, 2]),
+            ("WITH q AS (SELECT id,r FROM prices ORDER BY id LIMIT ?) "
+             "SELECT id,r+row_number() OVER (ORDER BY id) FROM q ORDER BY id", [6]),
+            ("SELECT id,? - lag(id,?) OVER (ORDER BY id) FROM names WHERE id<? ORDER BY id", [5, 1, -1]),
             ("SELECT id,sum(amount BETWEEN ? AND ?) OVER w,count(amount BETWEEN ? AND ?) OVER w "
              "FROM prices WHERE id<? WINDOW w AS (ORDER BY id ROWS ? PRECEDING) ORDER BY id", [2, 3, 2, 3, 7, 2]),
             ("SELECT id,min(amount NOT BETWEEN ? AND ?) OVER w,max(amount>=?) OVER w FROM prices WHERE id<? "
@@ -1567,6 +1589,8 @@ def parameter_cases(path):
 # The storage class is only known while scanning. These statements
 # expose column names first and fail before delivering a single result row.
 DATA_ERRORS = [
+    ("SELECT lag(label,?) OVER (ORDER BY id)+? AS bad FROM names", [1, 2], "bad"),
+    ("SELECT amount+count(*) OVER () AS bad FROM prices WHERE id>=?", [5], "bad"),
     ("SELECT sum(s LIKE ?) OVER () AS bad FROM sample", ["%"], "bad"),
     ("SELECT count(*)-count(*) FILTER (WHERE s LIKE ?) AS bad FROM sample", ["%雪%"], "bad"),
     ("SELECT count(*)-sum(v) FILTER (WHERE i BETWEEN ? AND ?) AS bad FROM totals", [2, 3], "bad"),
@@ -1626,6 +1650,13 @@ DATA_ERRORS = [
 
 
 REJECTED = [
+    ("SELECT ?+count(*) OVER () FROM names", ["1"]),
+    ("SELECT max(id) OVER ()-? FROM names", [b"1"]),
+    ("SELECT ?-lag(id,?) OVER (ORDER BY id) FROM names", [1]),
+    ("SELECT lag(id,?) OVER (ORDER BY id)+? FROM names", [1]),
+    ("SELECT ?+count(*) OVER () FROM names", [1, 2]),
+    ("SELECT id+count(*) OVER ()+? FROM names", [1]),
+    ("SELECT ?-sum(id) OVER () FROM names ORDER BY unknown", [1]),
     ("SELECT sum(missing BETWEEN ? AND ?) OVER () FROM names LIMIT 0", [1, 4]),
     ("SELECT sum(id BETWEEN ? AND ?) OVER () FROM names", ["1", 2]),
     ("SELECT sum(id BETWEEN ? AND ?) OVER () FROM names", [None, b"2"]),

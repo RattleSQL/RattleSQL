@@ -285,6 +285,7 @@ def queries():
     yield from scalar_windows()
     yield from modified_aggregates()
     yield from predicate_arguments()
+    yield from window_arithmetic()
 
 
 def scalar_windows():
@@ -316,6 +317,29 @@ def modified_aggregates():
         yield (f"SELECT c,rank() OVER (ORDER BY {raw} DESC,c),{raw} FILTER (WHERE {guard}){edit} AS m,"
                f"lag({raw}) OVER w,sum({raw}) OVER w FROM {table} GROUP BY c {having} "
                f"WINDOW w AS (ORDER BY c {direction}) ORDER BY m,c")
+
+
+def window_arithmetic():
+    # Arithmetic must use the REAL affinity of b even when stored as an
+    # integer. In the first column it may be absent from all other inputs.
+    for source, op, call, frame, order in product(
+        ["t", "(SELECT id,b,c FROM t ORDER BY id LIMIT 80) q"],
+        ["+", "-", "*", "/", "%", "&", "|", "<<", ">>"],
+        ["max(id)", "count(*)", "sum(id<0)", "row_number()", "lag(id)"],
+        ["ORDER BY id", "PARTITION BY c ORDER BY id DESC ROWS 3 PRECEDING",
+         "ORDER BY id ROWS BETWEEN 1 FOLLOWING AND 2 FOLLOWING"],
+        ["id", "v DESC,id"],
+    ):
+        yield (f"SELECT id,(b {op} {call} OVER w) AS v,{call} OVER w {op} b FROM {source} "
+               f"WINDOW w AS ({frame}) ORDER BY {order}")
+    # Include aliases and repeated window calls among tied sort keys.
+    for seed, op, other, order in product(
+        [776, 5983], ["+", "-", "%", "*"], ["b", "2"],
+        ["v,id", "2 DESC,3,id", "row_number() OVER (ORDER BY a),id", "{expr},id"],
+    ):
+        expr = f"row_number() OVER (ORDER BY a) {op} {other}"
+        yield (f"SELECT id,{expr} AS v,row_number() OVER (ORDER BY b) FROM ties{seed} "
+               f"ORDER BY {order.format(expr=expr)}")
 
 
 def predicate_arguments():

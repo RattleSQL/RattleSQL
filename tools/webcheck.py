@@ -270,7 +270,22 @@ def coverage(page, url):
         assert page.locator("#neighbors dd").all_text_contents() == [name, opening, closing]
         assert page.inner_text("#track-strip [aria-pressed=true]") == str(track)
         assert page.locator("#track-strip .included").count() == count
-    press(page, "#moving", "ArrowLeft")
+    changes = json.loads((SITE / "changes.json").read_text())
+    press(page, "#moving", "ArrowRight")
+    assert page.locator("#track-sql").text_content() == changes["sql"].replace("?", str(changes["params"][0]))
+    assert page.inner_text("#track-sql mark") == "  Milliseconds - lag(Milliseconds)\n  OVER play AS change_ms"
+    for i, (track, name, ms, delta) in enumerate(changes["rows"]):
+        press(page, f"#track-strip button:nth-child({i+1})")
+        assert [track, name] == album["rows"][i][:2]
+        assert delta == (ms - changes["rows"][i-1][2] if i else None)
+        label = f"{delta:,} ms" if i else "NULL"
+        assert page.locator("#neighbors dd").all_text_contents() == [name, f"{ms:,} ms", label]
+        ids = [str(r[0]) for r in album["rows"][max(0, i-1):i+1]]
+        assert page.locator("#track-strip .included").all_text_contents() == ids
+        if track == 6:
+            assert "138.057 seconds shorter than track 1" in page.inner_text("#track-note")
+        fits(page)
+    press(page, "#delta", "ArrowRight")
     assert page.inner_text("#track-after") == "NULL"
     filters = json.loads((SITE / "filter.json").read_text())
     visit(page, url + "coverage.html#filter", "#filter[open] #filter-sql mark")

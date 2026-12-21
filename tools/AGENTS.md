@@ -37,6 +37,8 @@
   Keep the interleaved cases on unindexed tables. They intentionally compare exact SQLite tie
   order when output positions and hidden sort keys interact. Preserve the seeds and row order.
   Recheck ties.json, neighbors.json, around.json, albums.json, elements.json and filter.json in `make catalogue`.
+  Verify changes.json alongside neighbors.json. Match track IDs and names, the initial NULL and every signed
+  difference in milliseconds. Check the exact row set marked on the track strip for each mode.
   In filter.json check SUM and COUNT against the same frame. Track 11 contributes zero to SUM and one
   to COUNT. Only FILTER crosses it out, and only WHERE brings in track 1 at track 12.
   For totals.json, compare all three queries on each album. Use SQL for contributions and running sums.

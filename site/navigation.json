@@ -12,6 +12,7 @@
         "lag-lead-partition-boundary": 81,
         "rank-with-lag": 100,
         "sum-with-lead": 115,
+        "lag-in-subquery-aggregate": 179,
         "lag-lead-nulls-in-source": 194,
         "lag-lead-large-offset": 207,
         "lag-lead-negative-offset": 225,

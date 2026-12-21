@@ -226,7 +226,29 @@ impl Moving {
     }
 }
 
+#[derive(PartialEq)]
+pub struct WindowMath<T> {
+    pub other: WindowArg<T>,
+    pub op: String,
+    pub first: bool, // The non-window operand appears on the left.
+    pub parameter: Option<usize>,
+}
+
+impl WindowMath<usize> {
+    fn apply(&self, row: &Row, real: &[bool], slot: usize) -> Check<Value> {
+        let (value, affinity) = self.other.read(row, real);
+        let other = match (value, affinity) {
+            (Value::Integer(n), true) => Cell::Real(*n as f64),
+            _ => value.cell(),
+        };
+        let result = row.fields[slot].cell();
+        if self.first { crate::scalar::arithmetic(&self.op, &other, &result) }
+        else { crate::scalar::arithmetic(&self.op, &result, &other) }
+    }
+}
+
 pub struct Window {
+    pub math: Vec<Option<WindowMath<usize>>>,
     pub arguments: usize, // Hidden predicate cells after the window results.
     pub functions: Vec<(WindowFunction, Frame)>,
     pub passes: Vec<WindowPass>,
@@ -568,6 +590,17 @@ impl Buffer {
             }
             self.run_window(window, pass, &ids, real, ids.len())?;
             current = pass;
+        }
+        // A window result is a single operand. Finish all traversals
+        // before replacing its private output, but sort and deduplicate
+        // using the value of the whole expression.
+        for (i, expression) in window.math.iter().enumerate() {
+            let Some(expression) = expression else { continue; };
+            let slot = width - window.functions.len() + i;
+            for &id in &ids {
+                let row = &mut self.rows[id];
+                row.fields[slot] = expression.apply(row, real, slot)?;
+            }
         }
         if !unique.is_empty() {
             // Keep the first representation in window order. Row numbers
