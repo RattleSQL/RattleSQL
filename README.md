@@ -105,7 +105,7 @@ All four read [the same four pages](docs/dialect.md#counting-long-songs).
 On `main`, Chinook’s first album misses a 40-minute cutoff by **415 milliseconds**.
 [Try](https://rattlesql.dev/coverage.html#duration) switching from whole minutes to milliseconds to see which albums fit.
 
-[Missing credits](https://rattlesql.dev/coverage.html#missing-credits) · [Track records](https://rattlesql.dev/coverage.html#records) · [Playlists](https://rattlesql.dev/coverage.html#playlist-cuts) · [Track changes](https://rattlesql.dev/coverage.html#neighbors) · [Ties](https://rattlesql.dev/coverage.html#ties) · [Sorting](https://rattlesql.dev/coverage.html#limit) · [Indexes](docs/indexes.md) · [BLOBs](https://rattlesql.dev/#reads)
+[Missing credits](https://rattlesql.dev/coverage.html#missing-credits) · [Track records](https://rattlesql.dev/coverage.html#records) · [Playlists](https://rattlesql.dev/coverage.html#playlist-cuts) · [Song jumps](https://rattlesql.dev/coverage.html#neighbors) · [Ties](https://rattlesql.dev/coverage.html#ties) · [Sorting](https://rattlesql.dev/coverage.html#limit) · [Indexes](docs/indexes.md) · [BLOBs](https://rattlesql.dev/#reads)
 
 On `main`, the CLI summed [a million IDs](docs/measurements.md#a-million-rows-one-summary) in one scan.
 Median peak memory was 1,836 KiB across three Linux runs.

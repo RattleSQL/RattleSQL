@@ -100,6 +100,10 @@
     #picks th:last-child { width: 53%; }
     #picks td:last-child { font: .82rem/1.5 var(--mono); }
     #picks .next td:last-child, #picks mark, #albums .next .answer, #albums mark { color: var(--orange); font-weight: bold; }
+    @media (max-width: 400px) {
+      #neighbors fieldset { display: grid; grid-template-columns: repeat(2, 1fr); }
+      #neighbors label { text-align: center; }
+    }
     #filter .inside { background: #1d2948; color: var(--cream); }
     #filter .next td:last-child, #filter mark { color: var(--orange); font-weight: bold; }
     #filter .skipped td:nth-child(2) { text-decoration: line-through; }
@@ -247,12 +251,13 @@
     <details id="neighbors">
       <summary>Why does track 6 follow track 1?</summary>
       <p>Tracks 2 through 5 belong to other albums. The WHERE clause filters them out before
-        the window runs. Pick a track on album 1 to see its neighbors or compare lengths.</p>
+        the window runs. Choose Jump to move ahead one song for each full minute of the current track.</p>
       <fieldset>
         <legend>Choose a query</legend>
         <input type="radio" name="tracks" id="adjacent" checked><label for="adjacent">Neighbors</label>
         <input type="radio" name="tracks" id="moving"><label for="moving">Five songs</label>
         <input type="radio" name="tracks" id="delta"><label for="delta">Change</label>
+        <input type="radio" name="tracks" id="jump"><label for="jump">Jump</label>
       </fieldset>
       <div id="track-strip" role="group" aria-label="Track IDs on album 1"></div>
       <div class="plans">

@@ -542,12 +542,15 @@ function showTies({sql, params, rows}) {
   display();
 }
 
-function showNeighbors(album, around, changes) {
+function showNeighbors(album, around, changes, jumps) {
   const previous = document.getElementById('previous-track');
   const next = document.getElementById('next-track');
   const moving = document.getElementById('moving');
   const delta = document.getElementById('delta');
-  const current = () => delta.checked ? changes : moving.checked ? around : album;
+  const jump = document.getElementById('jump');
+  const current = () => ({adjacent: album, moving: around, delta: changes, jump: jumps})[
+    document.querySelector('#neighbors input:checked').id
+  ];
   const milliseconds = n => n === null ? 'NULL' : n.toLocaleString('en-US') + ' ms';
   const strip = document.getElementById('track-strip');
   const buttons = album.rows.map(([id, title], i) => {
@@ -557,43 +560,61 @@ function showNeighbors(album, around, changes) {
     return button;
   });
   let position = 0;
+  let destination = 0;
   function display(index) {
     position = index;
     const {rows} = current();
     const [id, title, before, after, count] = rows[index];
+    // Use the recorded LEAD result. Track IDs have gaps between albums.
+    destination = jump.checked ? rows.findIndex(([track]) => track === after) : index + 1;
     buttons.forEach((button, i) => {
       button.setAttribute('aria-pressed', String(i === index));
-      const included = delta.checked ? i === index || i === index - 1 : Math.abs(i - index) <= (moving.checked ? 2 : 1);
+      const included = jump.checked ? i === index || i === destination
+        : delta.checked ? i === index || i === index - 1 : Math.abs(i - index) <= (moving.checked ? 2 : 1);
       button.classList.toggle('included', included);
     });
     document.getElementById('track-id').textContent = (index + 1) + ' of ' + rows.length + ' · TrackId ' + id +
       (moving.checked ? ' · ' + count + ' songs' : '');
     document.getElementById('track-title').textContent = title;
-    document.getElementById('track-before').textContent = delta.checked ? milliseconds(before) : before ?? 'NULL';
-    document.getElementById('track-after').textContent = delta.checked ? milliseconds(after) : after ?? 'NULL';
-    if (delta.checked) {
+    const first = document.getElementById('track-before');
+    const last = document.getElementById('track-after');
+    first.textContent = delta.checked ? milliseconds(before) : before ?? 'NULL';
+    last.textContent = delta.checked ? milliseconds(after) : after ?? 'NULL';
+    if (jump.checked) {
+      const minutes = Math.floor(before / 60000);
+      const seconds = String(Math.floor(before / 1000) % 60).padStart(2, '0');
+      first.textContent = minutes + ':' + seconds + ' · ' + minutes + ' places ahead';
+      last.textContent = after === null ? 'NULL' : 'Track ' + after + ' · ' + rows[destination][1];
+      document.getElementById('track-note').textContent = after === null
+        ? 'The jump goes past the last song. LEAD returns NULL.'
+        : 'Track ' + id + ' lasts ' + minutes + ' full minutes. Count ' + minutes +
+          ' places along the album to reach track ' + after + '.';
+    } else if (delta.checked) {
       document.getElementById('track-note').textContent = after === null
         ? 'No previous song on this album. Pick track 6 to see the first change.'
         : 'Track ' + id + ' runs ' + (Math.abs(after) / 1000).toFixed(3) + ' seconds ' +
           (after < 0 ? 'shorter' : 'longer') + ' than track ' + rows[index - 1][0] + '.';
     }
     previous.disabled = index === 0;
-    next.disabled = index === rows.length - 1;
+    next.disabled = destination < 0 || destination >= rows.length;
+    next.textContent = jump.checked ? after === null ? 'End of album' : 'Jump to ' + after + ' →' : 'Next →';
   }
   function changeQuery() {
     const {sql, params} = current();
     const code = document.getElementById('track-sql');
-    const lines = sql.replace('?', params[0]).split('\n');
+    let i = 0;
+    const lines = sql.replaceAll('?', () => params[i++]).split('\n');
     const from = moving.checked ? lines.length - 2 : 1;
     const until = moving.checked ? lines.length - 1 : 3;
     code.textContent = lines.slice(0, from).join('\n') + '\n';
     append(code, 'mark', lines.slice(from, until).join('\n'));
     code.append('\n' + lines.slice(until).join('\n'));
-    const labels = delta.checked ? ['Duration', 'Change from previous song']
+    const labels = jump.checked ? ['Duration · full minutes', 'LEAD · destination']
+      : delta.checked ? ['Duration', 'Change from previous song']
       : moving.checked ? ['FIRST_VALUE · opening', 'LAST_VALUE · closing'] : ['LAG · previous', 'LEAD · next'];
     document.getElementById('before-label').textContent = labels[0];
     document.getElementById('after-label').textContent = labels[1];
-    if (!delta.checked) {
+    if (!delta.checked && !jump.checked) {
       document.getElementById('track-note').textContent = moving.checked
         ? 'Take two songs on either side of the current one. The frame shrinks near the ends of the album.'
         : 'The first song has no predecessor, so LAG returns NULL. LEAD does the same at the end.';
@@ -601,7 +622,7 @@ function showNeighbors(album, around, changes) {
     display(position);
   }
   previous.addEventListener('click', () => display(position - 1));
-  next.addEventListener('click', () => display(position + 1));
+  next.addEventListener('click', () => display(destination));
   document.querySelector('#neighbors fieldset').addEventListener('change', changeQuery);
   changeQuery();
 }
@@ -630,9 +651,9 @@ function showSuites(target, score, {pin, suites}, windowFiles = false) {
 }
 
 async function report() {
-  const [requests, original, rows, apps, example, artists, limits, credits, extra, ties, navigation, frames, neighbors, around, changes, albums, filters, elements, totals] = await Promise.all(
+  const [requests, original, rows, apps, example, artists, limits, credits, extra, ties, navigation, frames, neighbors, around, changes, jumps, albums, filters, elements, totals] = await Promise.all(
     [read('catalogue'), read('queries'), read('rows'), read('workloads'), read('unsold'), read('artists'), read('limits'), read('credits'),
-     read('extra'), read('ties'), read('navigation'), read('frames'), read('neighbors'), read('around'), read('changes'), read('albums'), read('filter'), read('elements'), read('totals')]);
+     read('extra'), read('ties'), read('navigation'), read('frames'), read('neighbors'), read('around'), read('changes'), read('jumps'), read('albums'), read('filter'), read('elements'), read('totals')]);
   showPlans(example);
   showArtists(artists);
   showLimits(limits);
@@ -648,7 +669,7 @@ async function report() {
   showAlbums(albums);
   showDuration(albums);
   showTies(ties);
-  showNeighbors(neighbors, around, changes);
+  showNeighbors(neighbors, around, changes, jumps);
   application('catalogue', 'songs', requests, rows);
   application('issues', 'tickets', apps.issues);
   application('airports', 'flights', apps.airports);

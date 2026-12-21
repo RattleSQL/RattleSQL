@@ -26,7 +26,8 @@ class WindowTests(DatabaseCase):
             for query in queries:
                 with self.subTest(query=query):
                     expected = [list(row) for row in db.execute(query)]
-                    actual = [json.loads(line) for line in self.cli(query).splitlines()]
+                    actual = [[bytes.fromhex(v["hex"]) if isinstance(v, dict) and set(v) == {"hex"} else v
+                               for v in json.loads(line)] for line in self.cli(query).splitlines()]
                     self.assertEqual(actual, expected)
                     for row, ref in zip(actual, expected):
                         self.assertEqual(list(map(type, row)), list(map(type, ref)))
@@ -659,6 +660,49 @@ class WindowTests(DatabaseCase):
             "SELECT i,lag(v) OVER (),lead(v,2,v) OVER () FROM q WHERE i>10 ORDER BY i",
             "SELECT DISTINCT lead(score,1,score) OVER (PARTITION BY album ORDER BY id) FROM t ORDER BY 1",
         )
+
+    def test_neighbor_expressions(self):
+        # The three lag_lead.sqltest regressions exercise different rows
+        # for the value, the offset and the missing-row fallback.
+        self.create("""CREATE TABLE v(x INTEGER PRIMARY KEY,b INTEGER,r REAL,k INTEGER);
+            INSERT INTO v VALUES(1,10,2,1),(2,20,3,1),(3,NULL,NULL,1),(4,40,7.5,2),(5,50,8,2);
+            CREATE TABLE extremes(i INTEGER PRIMARY KEY,v INTEGER);
+            INSERT INTO extremes VALUES(1,-9223372036854775808),(2,9223372036854775807),(3,0);""")
+        self.compare(
+            "SELECT x,lag(x,1,x*10) OVER (ORDER BY x) FROM v",
+            "SELECT x,lead(x,x-1) OVER (ORDER BY x) FROM v",
+            "SELECT x,lag(b,2,-99) OVER (ORDER BY x),lead(b*2) OVER (ORDER BY x DESC) FROM v",
+            "SELECT x,lead(b*2,x-1,x*100) OVER w,lag(r/2,1,x+b) OVER w FROM v "
+            "WINDOW w AS (PARTITION BY k ORDER BY x) ORDER BY x",
+            "SELECT x,lag((r+x),x%2,b-r) OVER w,lead(10-b,3-x,2*r) OVER w FROM v "
+            "WINDOW w AS (ORDER BY x) ORDER BY x",
+            "SELECT x,lead(v.b-v.x,x/2,100-x) OVER (ORDER BY x) FROM v ORDER BY x",
+            "SELECT x,lag(b*2,1,x/0) OVER w,lead(3*r,1,x+1) OVER w FROM v "
+            "WINDOW w AS (ORDER BY x) ORDER BY x",
+            "SELECT x,lag(b,1-x,90+x) OVER w,lead(b,1-x,90-x) OVER w FROM v "
+            "WINDOW w AS (ORDER BY x DESC) ORDER BY x",
+            "SELECT x,lag(b,b/10,b+x) OVER (ORDER BY x) AS prev FROM v ORDER BY prev,x",
+            "SELECT x,lag(x*3,rowid%2,rowid+1) OVER (ORDER BY x) - x AS d FROM v ORDER BY d,x",
+            "SELECT x FROM v ORDER BY lead(r*2,1,b+1) OVER (ORDER BY x) DESC,x",
+            "SELECT k,lag(count(*)*2,k-1,k+100) OVER (ORDER BY k) FROM v GROUP BY k ORDER BY k",
+            "WITH q AS (SELECT x,r,b FROM v ORDER BY x DESC LIMIT 4) SELECT x,lead(r/2,1,b+7) OVER w "
+            "FROM q WINDOW w AS (ORDER BY x) ORDER BY x",
+            "SELECT i,lag(v-1,0,i) OVER w,lead(v+1,0,i) OVER w,lead(i,v+1,v-1) OVER w "
+            "FROM extremes WINDOW w AS (ORDER BY i) ORDER BY i",
+            "SELECT x,lead(1,2-1,0) OVER w,lag(NULL,1,x+1) OVER w,lead('x',2,x'ff') OVER w "
+            "FROM v WINDOW w AS (ORDER BY x) ORDER BY x",
+        )
+
+    def test_neighbor_calculations_rejected(self):
+        for call in ["lag(id+bad)", "lead(title*2)", "lead(id,1,alt*2)", "lag(id,bad.x+1)",
+                     "lag(id,1,x'00'+id)", "lead(id*2+1)", "lag(1+)", "lead(id,3.0/2)",
+                     "lag(id,1,id+missing)", "lead(id,1,lead(id) OVER (ORDER BY id)+1)"]:
+            with self.subTest(call=call):
+                self.cli(f"SELECT {call} OVER (ORDER BY id) FROM t LIMIT 0", error=True)
+        for sql in ("SELECT id AS n,lag(id,n-1) OVER (ORDER BY id) FROM t",
+                    "SELECT album,lead(count(*),1,score+1) OVER (ORDER BY album) FROM t GROUP BY album",
+                    "SELECT lag(id,score-1) OVER (ORDER BY id) FROM t"):
+            self.cli(sql, error=True)
 
     def test_neighbor_offsets(self):
         # Turso window/lag_lead.sqltest checks the one-row lookahead in SQLite LAG.

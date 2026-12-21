@@ -287,6 +287,7 @@ def queries():
     yield from predicate_arguments()
     yield from window_arithmetic()
     yield from frame_offsets()
+    yield from neighbor_expressions()
 
 
 def scalar_windows():
@@ -318,6 +319,22 @@ def modified_aggregates():
         yield (f"SELECT c,rank() OVER (ORDER BY {raw} DESC,c),{raw} FILTER (WHERE {guard}){edit} AS m,"
                f"lag({raw}) OVER w,sum({raw}) OVER w FROM {table} GROUP BY c {having} "
                f"WINDOW w AS (ORDER BY c {direction}) ORDER BY m,c")
+
+
+def neighbor_expressions():
+    # A target can lie outside the ROWS frame. Offset and fallback use
+    # the current row. A NULL at an existing target overrides the fallback.
+    for source, partition, order, offset, (value, fallback) in product(
+        ["t", "(SELECT id,a,b,c FROM t ORDER BY id DESC LIMIT 80) q"],
+        ["", "PARTITION BY a", "PARTITION BY c", "PARTITION BY a,c"],
+        ["id", "b DESC NULLS FIRST,id DESC"],
+        ["id-1", "id%4", "2-id", "id/7", "b-b", "2*id", "id/0", "1+1"],
+        [("b*2", "id+10"), ("id+b", "b-id"), ("5-b", "2*b"), ("a", "b/2"),
+         ("c", "id%5"), ("b/2", "x'face'"), ("NULL", "id-1")],
+    ):
+        yield (f"SELECT id,lag({value},{offset},{fallback}) OVER w AS prev,"
+               f"lead({value},{offset},{fallback}) OVER w AS next FROM {source} "
+               f"WINDOW w AS ({partition} ORDER BY {order} ROWS CURRENT ROW) ORDER BY prev,next,id")
 
 
 def frame_offsets():

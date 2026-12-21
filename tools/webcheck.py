@@ -285,7 +285,31 @@ def coverage(page, url):
         if track == 6:
             assert "138.057 seconds shorter than track 1" in page.inner_text("#track-note")
         fits(page)
+    jumps = json.loads((SITE / "jumps.json").read_text())
     press(page, "#delta", "ArrowRight")
+    statement = jumps["sql"]
+    for param in jumps["params"]:
+        statement = statement.replace("?", str(param), 1)
+    assert page.locator("#track-sql").text_content() == statement
+    assert page.inner_text("#track-sql mark") == "  lead(TrackId, Milliseconds / 60000)\n  OVER play AS destination"
+    for i, (track, name, ms, target) in enumerate(jumps["rows"]):
+        press(page, f"#track-strip button:nth-child({i+1})")
+        assert [track, name, ms] == changes["rows"][i][:3]
+        j = i + ms // 60000
+        hit = j < len(album["rows"])
+        assert target == (album["rows"][j][0] if hit else None)
+        label = f"Track {target} · {album['rows'][j][1]}" if hit else "NULL"
+        assert page.inner_text("#track-after") == label
+        assert page.locator("#next-track").is_disabled() == (not hit)
+        ids = [str(track), str(target)] if hit else [str(track)]
+        assert page.locator("#track-strip .included").all_text_contents() == ids
+        fits(page)
+    press(page, "#track-strip button:first-child")
+    for target in (10, 14):
+        press(page, "#next-track")
+        assert page.inner_text("#track-strip [aria-pressed=true]") == str(target)
+    assert page.inner_text("#track-after") == "NULL"
+    press(page, "#jump", "ArrowRight")
     assert page.inner_text("#track-after") == "NULL"
     filters = json.loads((SITE / "filter.json").read_text())
     visit(page, url + "coverage.html#filter", "#filter[open] #filter-sql mark")

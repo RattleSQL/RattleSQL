@@ -66,8 +66,9 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   Keep ROWS offsets in the arithmetic subset of scalar.rt even inside parentheses. Reject function calls,
   JSON arrows and LIKE. Range check integral REAL values before conversion. Check test_constant_frame_offsets
   and binding error codes for the same bad literal and parameter. Keep huge two-FOLLOWING widths out of SQLite 3.45.
-  LAG and LEAD read offsets and defaults from the current row. Bind hidden arguments in
-  select_fields. Bound offsets before signed arithmetic and keep SQLite's one-row LAG lookahead.
+  LAG and LEAD read the value from the target, offsets and defaults from the current row.
+  Bind both sides of every hidden calculation in select_fields. Preserve REAL affinity on each.
+  Bound offsets before signed arithmetic and keep SQLite's one-row LAG lookahead.
   Copy defaults only for a missing row. Check a stored NULL separately in tests/test_window.py.
   Frame values count rows from one, including NULLs. Validate NTH_VALUE on the current row.
   When LIMIT trims lookups, keep the complete frame visible. OFFSET still evaluates skipped rows.

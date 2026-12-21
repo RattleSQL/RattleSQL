@@ -4,7 +4,8 @@ use crate::function::{Calculation, Key, LetterCase, Slice};
 use crate::filter::{ComparisonOp, Field, MAX_TERMS, Number, Step, Test};
 use crate::record::{Cell, Row, Value};
 use crate::tree::{Access, Bounds};
-use crate::sort::{ASC, Direction, Frame, Order, Pick, RowBound, Window, WindowArg, WindowFunction, WindowMath, WindowPass};
+use crate::sort::{ASC, Direction, Frame, Neighbor, Order, Pick, RowBound, Window, WindowArg, WindowFunction,
+                  WindowInput, WindowMath, WindowPass};
 use crate::group::{Format, Groups, Kind, Shape, TextArg, Transform};
 use crate::schema::{Table, columns};
 use crate::token::Tokens;
@@ -1383,7 +1384,7 @@ fn remap_filter<F: FnMut(Option<usize>) -> Check<usize>>(program: &mut [Step], m
 enum WindowCall {
     Ranking(WindowFunction),
     Aggregate { argument: Option<FilterSource>, filter: Option<FilterSource> },
-    Neighbor(bool, WindowArg<Reference>, WindowArg<Reference>),
+    Neighbor(Neighbor<Reference>),
     FrameValue(Pick<Reference>),
 }
 
@@ -1525,6 +1526,44 @@ fn window_arg(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) -> Prep
     Ok(WindowArg::Column(reference(t, false)?))
 }
 
+// A value may refer to a completed aggregate. Offsets and defaults
+// use keys of the current row, including any unprojected columns.
+fn neighbor_input(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize, value: bool)
+    -> Prepared<(WindowInput<Reference>, Kind)> {
+    let parens = t.eat("(");
+    let before = *next;
+    let mut kind = Kind::Key;
+    let base = if let Some(x) = scalar::fallback_literal(t, params, next)? {
+        WindowArg::Literal(x)
+    } else if value {
+        let term = window_term(t)?;
+        kind = term.kind;
+        WindowArg::Column(term.field)
+    } else { WindowArg::Column(reference(t, false)?) };
+    let mut probe = Tokens { rest: t.rest };
+    let op = probe.next()?;
+    let input = if scalar::arithmetic_op(op) {
+        let middle = *next;
+        let other = window_arg(&mut probe, params, next)?;
+        t.rest = probe.rest;
+        if matches!(base, WindowArg::Literal(Value::Text(_) | Value::Blob(_))) {
+            return Err(operand_error(before, middle, "expected numeric operand"));
+        }
+        if matches!(other, WindowArg::Literal(Value::Text(_) | Value::Blob(_))) {
+            return Err(operand_error(middle, *next, "expected numeric operand"));
+        }
+        if let (WindowArg::Literal(a), WindowArg::Literal(b)) = (&base, &other) {
+            WindowInput::literal(scalar::arithmetic(op, &a.cell(), &b.cell())?)
+        } else {
+            let parameter = if middle == *next { None } else { Some(middle) };
+            let math = Some(WindowMath { op: op.to_string(), other, first: false, parameter });
+            WindowInput { base, math }
+        }
+    } else { WindowInput { base, math: None } };
+    if parens { t.expect(")")?; }
+    Ok((input, kind))
+}
+
 // The original SELECT positions still matter for aliases, HAVING and
 // ORDER BY. Only real keys and aggregates go into the group accumulator.
 // Window results occupy the suffix of each surviving group's row.
@@ -1632,9 +1671,8 @@ impl WindowInputs<'_> {
         }
     }
 
-    fn math(&mut self, term: WindowMath<Reference>) -> Prepared<WindowMath<usize>> {
-        let WindowMath { op, other, first, parameter } = term;
-        match &other {
+    fn numeric_arg(&self, arg: &WindowArg<Reference>, parameter: Option<usize>) -> Prepared<()> {
+        match arg {
             WindowArg::Column(field) => {
                 let column = field.column.as_ref().ok_or("expected a column")?;
                 let key = self.scope.slot(self.table, &field.owner, column)?;
@@ -1647,7 +1685,23 @@ impl WindowInputs<'_> {
             }
             _ => {}
         }
+        Ok(())
+    }
+
+    fn math(&mut self, term: WindowMath<Reference>) -> Prepared<WindowMath<usize>> {
+        let WindowMath { op, other, first, parameter } = term;
+        self.numeric_arg(&other, parameter)?;
         Ok(WindowMath { other: self.argument(other)?, op, first, parameter })
+    }
+
+    fn neighbor_input(&mut self, arg: WindowInput<Reference>, kind: &Kind) -> Prepared<WindowInput<usize>> {
+        if arg.math.is_some() && matches!(kind, Kind::Key) { self.numeric_arg(&arg.base, None)?; }
+        let base = match arg.base {
+            WindowArg::Column(field) => WindowArg::Column(self.slot(&field, kind, false)?),
+            WindowArg::Literal(value) => WindowArg::Literal(value),
+        };
+        let math = if let Some(term) = arg.math { Some(self.math(term)?) } else { None };
+        Ok(WindowInput { base, math })
     }
 
     fn predicate(&mut self, source: &FilterSource, params: &[Cell<'_>]) -> Prepared<Vec<Step>> {
@@ -1662,18 +1716,16 @@ impl WindowInputs<'_> {
 
     fn function(&mut self, call: WindowCall, input: Kind, kind: Kind, field: Reference,
                 params: &[Cell<'_>]) -> Prepared<WindowFunction> {
-        let slot = if matches!(call, WindowCall::Ranking(_) | WindowCall::Aggregate { argument: Some(_), .. })
-            || matches!(kind, Kind::All) {
-            // Predicate slots are assigned after hidden group inputs. Ranking
-            // and COUNT(*) never read the argument slot.
-            if self.groups.is_some() { 0 } else { self.table.cols.len() }
-        } else { self.slot(&field, &input, false)? };
         Ok(match call {
             WindowCall::Ranking(ranking) => ranking,
-            WindowCall::Neighbor(lead, offset, fallback) => WindowFunction::Neighbor {
-                lead, slot, offset: self.argument(offset)?, fallback: self.argument(fallback)?,
-            },
+            WindowCall::Neighbor(n) => WindowFunction::Neighbor(Neighbor {
+                lead: n.lead, parameter: n.parameter,
+                value: self.neighbor_input(n.value, &input)?,
+                offset: self.neighbor_input(n.offset, &Kind::Key)?,
+                fallback: self.neighbor_input(n.fallback, &Kind::Key)?,
+            }),
             WindowCall::FrameValue(pick) => {
+                let slot = self.slot(&field, &input, false)?;
                 let pick = match pick {
                     Pick::First => Pick::First,
                     Pick::Last => Pick::Last,
@@ -1682,6 +1734,10 @@ impl WindowInputs<'_> {
                 WindowFunction::FrameValue { slot, pick }
             }
             WindowCall::Aggregate { argument, filter } => {
+                // Predicate slots follow hidden group inputs. COUNT(*) needs no column.
+                let slot = if argument.is_some() || matches!(kind, Kind::All) {
+                    if self.groups.is_some() { 0 } else { self.table.cols.len() }
+                } else { self.slot(&field, &input, false)? };
                 if argument.is_none() && !matches!(kind, Kind::All) && matches!(input, Kind::Key) {
                     let raw = match &self.groups { Some(groups) => groups.slots[slot], None => slot };
                     if raw < self.table.cols.len() { aggregate_column(&kind, &self.table.cols[raw])?; }
@@ -1738,7 +1794,7 @@ fn sequence(function: &WindowFunction, frame: Frame) -> Sequence {
         WindowFunction::PercentRank => Sequence::PercentRank,
         WindowFunction::CumeDist => Sequence::CumeDist,
         WindowFunction::Ntile(_) => Sequence::Ntile,
-        WindowFunction::Neighbor { lead, .. } => Sequence::Fixed(if *lead { Frame::AllRows } else { Frame::Rows }),
+        WindowFunction::Neighbor(n) => Sequence::Fixed(if n.lead { Frame::AllRows } else { Frame::Rows }),
         WindowFunction::Aggregate { .. } | WindowFunction::FrameValue { .. } => Sequence::Fixed(frame),
     }
 }
@@ -1814,7 +1870,7 @@ fn bind_windows(definitions: &[(String, WindowKeys)], inputs: &mut WindowInputs<
         let function = inputs.function(call, input, kind, field, params)?;
         let spec = source.keys(definitions)?;
         if !inputs.scope.result && !inputs.scalar && spec.order.is_empty() && !matches!(function,
-            WindowFunction::Aggregate { .. } | WindowFunction::Neighbor { .. } | WindowFunction::FrameValue { .. }) {
+            WindowFunction::Aggregate { .. } | WindowFunction::Neighbor(_) | WindowFunction::FrameValue { .. }) {
             return Err(PrepareError::Sql("ranking requires an ordering column"));
         }
         let mut keys = Vec::new();
@@ -1982,21 +2038,22 @@ fn window_call(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize)
         probe.expect(")")?;
         (Kind::Key, field)
     } else if name.eq_ignore_ascii_case("lead") || name.eq_ignore_ascii_case("lag") {
-        let WindowTerm { kind, field } = window_term(&mut probe)?;
+        let (value, kind) = neighbor_input(&mut probe, params, &mut used, true)?;
         input = kind;
         let offset = if probe.eat(",") {
             let before = used;
-            let arg = window_arg(&mut probe, params, &mut used)?;
-            if let WindowArg::Literal(x) = &arg {
+            let (arg, _) = neighbor_input(&mut probe, params, &mut used, false)?;
+            if let WindowInput { base: WindowArg::Literal(x), math: None } = &arg {
                 crate::sort::distance(x).map_err(|message| operand_error(before, used, message))?;
             }
             arg
-        } else { WindowArg::Literal(Value::Integer(1)) };
-        let fallback = if probe.eat(",") { window_arg(&mut probe, params, &mut used)? }
-                       else { WindowArg::Literal(Value::Null) };
+        } else { WindowInput::literal(Value::Integer(1)) };
+        let fallback = if probe.eat(",") { neighbor_input(&mut probe, params, &mut used, false)?.0 }
+                       else { WindowInput::literal(Value::Null) };
         probe.expect(")")?;
-        call = WindowCall::Neighbor(name.eq_ignore_ascii_case("lead"), offset, fallback);
-        (Kind::Key, field)
+        let parameter = if *next == used { None } else { Some(*next) };
+        call = WindowCall::Neighbor(Neighbor { lead: name.eq_ignore_ascii_case("lead"), value, offset, fallback, parameter });
+        (Kind::Key, Reference { owner: None, column: None })
     } else {
         let outer = if name.eq_ignore_ascii_case("count") { Kind::Count(false) }
             else if name.eq_ignore_ascii_case("sum") { Kind::Sum(false) }
@@ -2804,16 +2861,19 @@ fn select_fields(bounds: &mut Bounds, slots: &[usize], n: usize, sort: &Option<O
                     select_predicates(&mut bounds.selected, argument);
                     select_predicates(&mut bounds.selected, filter);
                 }
-                if let WindowFunction::Aggregate { slot, .. } | WindowFunction::Neighbor { slot, .. }
+                if let WindowFunction::Aggregate { slot, .. }
                     | WindowFunction::FrameValue { slot, .. } = function {
                     if *slot < n { bounds.selected[*slot] = true; }
                 }
                 if let WindowFunction::FrameValue { pick: Pick::Nth(WindowArg::Column(k)), .. } = function {
                     if *k < n { bounds.selected[*k] = true; }
                 }
-                if let WindowFunction::Neighbor { offset, fallback, .. } = function {
-                    for arg in [offset, fallback] {
-                        if let WindowArg::Column(k) = arg {
+                if let WindowFunction::Neighbor(call) = function {
+                    for arg in [&call.value, &call.offset, &call.fallback] {
+                        if let WindowArg::Column(k) = &arg.base {
+                            if *k < n { bounds.selected[*k] = true; }
+                        }
+                        if let Some(WindowMath { other: WindowArg::Column(k), .. }) = &arg.math {
                             if *k < n { bounds.selected[*k] = true; }
                         }
                     }

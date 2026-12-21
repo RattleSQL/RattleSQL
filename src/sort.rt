@@ -25,6 +25,37 @@ impl WindowArg<usize> {
     }
 }
 
+// Each navigation operand is evaluated against exactly one row. Borrow
+// bare strings and blobs until the lookup has chosen which one to copy.
+#[derive(PartialEq)]
+pub struct WindowInput<T> {
+    pub base: WindowArg<T>,
+    pub math: Option<WindowMath<T>>,
+}
+
+impl<T> WindowInput<T> {
+    pub fn literal(value: Value) -> Self { Self { base: WindowArg::Literal(value), math: None } }
+}
+
+impl WindowInput<usize> {
+    fn read<'a>(&'a self, row: &'a Row, real: &[bool], scratch: &'a mut Value) -> Check<(&'a Value, bool)> {
+        let value = self.base.read(row, real);
+        if let Some(math) = &self.math {
+            *scratch = math.apply(row, real, value)?;
+            Ok((scratch, false))
+        } else { Ok(value) }
+    }
+}
+
+#[derive(PartialEq)]
+pub struct Neighbor<T> {
+    pub lead: bool,
+    pub value: WindowInput<T>,
+    pub offset: WindowInput<T>,
+    pub fallback: WindowInput<T>,
+    pub parameter: Option<usize>,
+}
+
 pub(crate) fn distance(offset: &Value) -> Check<Option<i64>> {
     match offset {
         Value::Null => Ok(None),
@@ -87,7 +118,7 @@ pub enum WindowFunction {
     CumeDist,
     Ntile(i64),
     FrameValue { slot: usize, pick: Pick<usize> },
-    Neighbor { lead: bool, slot: usize, offset: WindowArg<usize>, fallback: WindowArg<usize> },
+    Neighbor(Neighbor<usize>),
     Aggregate {
         kind: crate::group::Kind,
         slot: usize,
@@ -235,13 +266,16 @@ pub struct WindowMath<T> {
 }
 
 impl WindowMath<usize> {
-    fn apply(&self, row: &Row, real: &[bool], slot: usize) -> Check<Value> {
-        let (value, affinity) = self.other.read(row, real);
-        let other = match (value, affinity) {
+    fn cell((value, affinity): (&Value, bool)) -> Cell<'_> {
+        match (value, affinity) {
             (Value::Integer(n), true) => Cell::Real(*n as f64),
             _ => value.cell(),
-        };
-        let result = row.fields[slot].cell();
+        }
+    }
+
+    fn apply(&self, row: &Row, real: &[bool], base: (&Value, bool)) -> Check<Value> {
+        let other = Self::cell(self.other.read(row, real));
+        let result = Self::cell(base);
         if self.first { crate::scalar::arithmetic(&self.op, &other, &result) }
         else { crate::scalar::arithmetic(&self.op, &result, &other) }
     }
@@ -513,12 +547,14 @@ impl Buffer {
                                 None => Value::Null,
                             }
                         }
-                        WindowFunction::Neighbor { lead, slot: k, offset, fallback } => {
+                        WindowFunction::Neighbor(call) => {
                             let row = &self.rows[ids[j]];
-                            let (distance, _) = offset.read(row, real);
-                            let (source, affinity) = match neighbor(*lead, distance, j, first, limit)? {
-                                Some(p) => (&self.rows[ids[p]].fields[*k], real[*k]),
-                                None => fallback.read(row, real),
+                            let mut scratch = Value::Null;
+                            let (distance, _) = call.offset.read(row, real, &mut scratch)?;
+                            let target = neighbor(call.lead, distance, j, first, limit)?;
+                            let (source, affinity) = match target {
+                                Some(p) => call.value.read(&self.rows[ids[p]], real, &mut scratch)?,
+                                None => call.fallback.read(row, real, &mut scratch)?,
                             };
                             crate::group::copy_value(source, affinity, &mut room)?
                         }
@@ -599,7 +635,7 @@ impl Buffer {
             let slot = width - window.functions.len() + i;
             for &id in &ids {
                 let row = &mut self.rows[id];
-                row.fields[slot] = expression.apply(row, real, slot)?;
+                row.fields[slot] = expression.apply(row, real, (&row.fields[slot], false))?;
             }
         }
         if !unique.is_empty() {

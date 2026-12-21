@@ -1336,6 +1336,32 @@ def parameter_cases(path):
              "FROM sample WHERE id>=? ORDER BY id LIMIT ?", [0, 4]),
         ])
         cases.extend([
+            ("SELECT id,lag(id,?,id*?) OVER (ORDER BY id) FROM names ORDER BY id", [1, 10]),
+            ("SELECT id,lead(id,id-?) OVER (ORDER BY id) FROM names ORDER BY id", [1]),
+            ("SELECT id,lag(k,?,?) OVER (ORDER BY id),lead(amount*?) OVER (ORDER BY id DESC) "
+             "FROM prices WHERE id<? ORDER BY id", [2, -99, 2, 7]),
+            ("SELECT id,lag(amount*?,k-?,id+?) OVER w AS previous FROM prices WHERE id<? "
+             "WINDOW w AS (ORDER BY id ROWS ? PRECEDING) ORDER BY previous,id LIMIT ?", [2, 1, 20, 7, 1, 6]),
+            ("SELECT id,lead((?-amount),id%?,?+r) OVER (PARTITION BY k ORDER BY id) FROM prices "
+             "WHERE id<? ORDER BY id", [100, 2, 3, 7]),
+            ("SELECT id,? - lead(id*?,id/?,id+?) OVER (ORDER BY id) AS d FROM names ORDER BY d,id",
+             [100, 3, 2, 1]),
+            ("SELECT id,lead(?,?+?,?) OVER (ORDER BY id),lag(?,?*?,?) OVER (ORDER BY id) FROM names ORDER BY id",
+             ["a\0雪", 1, 1, b"\x00", b"\xff", 1, 2, None]),
+            ("SELECT id,lag(b,id%?,?) OVER (ORDER BY id) FROM sample ORDER BY id", [3, b"end"]),
+            ("SELECT id,lead(?,0,?) OVER (ORDER BY id) FROM names ORDER BY id", [None, "unused"]),
+            ("SELECT id,lead(label,id/?,id+?) OVER (ORDER BY id) FROM names ORDER BY id", [0, 1]),
+            ("SELECT id,lead(id-?,?+?,?*id) OVER w,lag(?+id,id-?,id*?) OVER w FROM names "
+             "WINDOW w AS (ORDER BY id DESC) ORDER BY id", [2, 1, -1, 5, 2, 3, 10]),
+            ("SELECT id FROM names ORDER BY lag(id*?,id-?,id+?) OVER (ORDER BY id),id LIMIT ?", [2, 1, 4, 6]),
+            ("WITH q AS (SELECT id,r FROM prices ORDER BY id LIMIT ?) "
+             "SELECT id,lag(r/?,1,id*?) OVER (ORDER BY id) FROM q ORDER BY id", [6, 2, 3]),
+            ("SELECT k,lag(count(*)*?,k-?,k+?) OVER w FROM prices WHERE id>? GROUP BY k HAVING count(*)>=? "
+             "WINDOW w AS (ORDER BY k) ORDER BY k", [2, 1, 100, 0, 1]),
+            ("SELECT id,lead(id+?,0,?) OVER (ORDER BY id) FROM names ORDER BY id", [2**63-1, -2**63]),
+            ("SELECT id,lag(?-id,0,?) OVER (ORDER BY id) FROM names ORDER BY id", [-2**63, None]),
+            ("SELECT id,lag(id*?,1,id+?) OVER (ORDER BY id) FROM names WHERE id<?", [2, 1, 0]),
+            ("SELECT DISTINCT lead(id%?,1,?) OVER (ORDER BY id) AS segment FROM names ORDER BY segment", [3, 0]),
             ("SELECT first_value(n) OVER (ORDER BY id ROWS ? PRECEDING) FROM sample", ["2"]),
             ("SELECT id,sum(id) OVER (ORDER BY id ROWS (? - 1) PRECEDING) FROM names ORDER BY id", [3]),
             ("SELECT id,first_value(id) OVER w,last_value(id) OVER w FROM names WHERE id>? WINDOW w AS "
@@ -1599,6 +1625,9 @@ def parameter_cases(path):
 # The storage class is only known while scanning. These statements
 # expose column names first and fail before delivering a single result row.
 DATA_ERRORS = [
+    ("SELECT lag(amount*?,0) OVER (ORDER BY id) AS bad FROM prices", [2], "bad"),
+    ("SELECT lead(id,k/2.0,?) OVER (ORDER BY id) AS bad FROM prices", [0], "bad"),
+    ("SELECT lead(id,?,amount+?) OVER (ORDER BY id) AS bad FROM prices", [1, 1], "bad"),
     ("SELECT lag(label,?) OVER (ORDER BY id)+? AS bad FROM names", [1, 2], "bad"),
     ("SELECT amount+count(*) OVER () AS bad FROM prices WHERE id>=?", [5], "bad"),
     ("SELECT sum(s LIKE ?) OVER () AS bad FROM sample", ["%"], "bad"),
@@ -1660,6 +1689,15 @@ DATA_ERRORS = [
 
 
 REJECTED = [
+    ("SELECT lag(id*?,1,?) OVER (ORDER BY id) FROM names", ["2", 1]),
+    ("SELECT lead(?-id) OVER (ORDER BY id) FROM names", [b"1"]),
+    ("SELECT lead(id,?/2.0,?) OVER (ORDER BY id) FROM names LIMIT 0", [3, 0]),
+    ("SELECT lag(id,id+?,?) OVER (ORDER BY id) FROM names", ["2", None]),
+    ("SELECT lead(id,?,id+?) OVER (ORDER BY id) FROM names", [1, b"0"]),
+    ("SELECT lag(id*?,1,id+?) OVER (ORDER BY id) FROM names", [1]),
+    ("SELECT lag(id*?,1,id+?) OVER (ORDER BY id) FROM names", [1, 2, 3]),
+    ("SELECT lag(k*?,id-?,?) OVER (ORDER BY k) FROM prices GROUP BY k", [2, 1, 0]),
+    ("SELECT lag(id,1,bad.id+?) OVER () FROM names LIMIT 0", [1]),
     ("SELECT ?+count(*) OVER () FROM names", ["1"]),
     ("SELECT max(id) OVER ()-? FROM names", [b"1"]),
     ("SELECT ?-lag(id,?) OVER (ORDER BY id) FROM names", [1]),
@@ -2190,6 +2228,10 @@ REJECTED = [
 
 # A literal restriction and a bound-value restriction may have identical messages.
 FAILURES = [
+    ("SELECT lag(id*?,1,id+1) OVER (ORDER BY id) FROM t", ["2"], "RSQL_BIND"),
+    ("SELECT lag(id*'2',1,id+?) OVER (ORDER BY id) FROM t", [1], "RSQL_SQL"),
+    ("SELECT lead(id,?/2.0) OVER (ORDER BY id) FROM t", [3], "RSQL_BIND"),
+    ("SELECT lead(id,3/2.0) OVER (ORDER BY id) FROM t", [], "RSQL_SQL"),
     ("SELECT sum(id) OVER (ORDER BY id ROWS (1 - 2) PRECEDING) FROM t", [], "RSQL_SQL"),
     ("SELECT sum(id) OVER (ORDER BY id ROWS (? - 2) PRECEDING) FROM t", [1], "RSQL_BIND"),
     ("SELECT count(*) OVER (ORDER BY id ROWS '2ms' PRECEDING) FROM t", [], "RSQL_SQL"),

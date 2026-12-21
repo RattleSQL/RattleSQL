@@ -391,11 +391,23 @@ calculation and arithmetic on text are unsupported.
 
 Use `lead(Name, 2, 'End')` to look two songs ahead. The default applies only
 when the destination row is missing. A NULL stored in that row stays NULL.
-Both functions take a column and ignore the frame within each partition.
+Both functions ignore the frame within each partition.
 The offset defaults to one and the fallback to NULL. Both can be literals,
 parameters or columns on the current row. Use integral numeric offsets.
 Zero selects the current row. NULL gives the fallback. Like SQLite, LAG can
 look forward one row with -1, but smaller offsets give the fallback.
+
+On main, each argument can include one arithmetic operation on numeric values.
+The first argument reads the destination row. The other two read the current row.
+[Try](https://rattlesql.dev/coverage.html#neighbors) **Jump** to skip one song per
+full minute. Track 1 lasts 343,719 ms, so integer division gives five places ahead.
+
+```sql
+SELECT TrackId, lead(TrackId, Milliseconds / 60000) OVER play
+FROM Track WHERE AlbumId = 1
+WINDOW play AS (ORDER BY TrackId)
+ORDER BY TrackId;
+```
 
 <a id="album-openers-and-closers-on-main"></a>
 

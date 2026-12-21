@@ -71,7 +71,7 @@ The CLI has no Python or SQLite runtime dependency.
 | `make window-text-scale` | Compare [moving sums](docs/measurements.md#summing-text) on integers, text and BLOBs |
 | `make window-predicate-scale` | Compare [true and known counts](docs/measurements.md#counting-true-values) |
 | `make window-filter-scale` | Exclude every third input with [FILTER](docs/measurements.md#filtering-each-frame) |
-| `make windows` | Compare [20,018 window queries](docs/dialect.md#longest-tracks) with SQLite |
+| `make windows` | Compare [20,914 window queries](docs/dialect.md#longest-tracks) with SQLite |
 | `make joins` | Compare [15,392 joins](docs/dialect.md#join-checks) on eight schema pairs with SQLite |
 | `make indexes` | Compare covering seeks, automatic planning and forced table scans |
 | `make membership` | Check both scans and peak RSS at the [subquery limit](docs/measurements.md#correlated-subqueries) |

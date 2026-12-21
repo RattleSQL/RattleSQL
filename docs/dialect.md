@@ -223,9 +223,16 @@ Finding each song’s neighbors costs two index and two table page visits for th
 `make catalogue` also checks a two-song preview, album openers and missing composer credits
 through the CLI, Python and Node.
 
+Choose **Jump** to skip one track for each full minute of the current song.
+The [recorded query](../site/jumps.json) goes from track 1 to 10, then 14.
+The next jump lands beyond the album, so LEAD returns NULL. The ten lookups
+still take four page visits. Eight requests check calculated arguments in all
+three clients, including the previous album’s duration and a customer’s change
+in invoice total. The first invoice uses its own total as the fallback.
+
 Run `RATTLESQL_BIN=bazel-bin/rattlesql make dialect-navigation` after `make proof`.
-On SQLite 3.45.1, 3.46.1 and 3.53.1 the checked CLI matched **57 of 82** queries
-and refused 25 before returning any rows. LAG and LEAD account for 31 of 38.
+On SQLite 3.45.1, 3.46.1 and 3.53.1 the checked CLI matched **60 of 82** queries
+and refused 22 before returning any rows. LAG and LEAD account for 34 of 38.
 FIRST_VALUE and LAST_VALUE account for 13 of 21, NTH_VALUE for 13 of 23.
 [Results](https://rattlesql.dev/coverage.html#navigation) link each match to its upstream query.
 
@@ -431,7 +438,7 @@ Sort tracks by total album duration without returning that total, or use
 to show one total per album. Both read 3,503 tracks on 58 pages. Album 229
 leads with 70,665,582 ms. Its first track is “A Tale of Two Cities”.
 
-`make windows` generates [20,018 queries](../tools/windows.py) on a separate snapshot.
+`make windows` generates [20,914 queries](../tools/windows.py) on a separate snapshot.
 The fixture mixes INTEGER 1, REAL 1.0, TEXT '1' and a single byte 0x31. The first two
 share a partition, the other two each have their own. In 4,608 cases the same sort keys
 reappear with different frames. These check SQLite's exact traversal on two unindexed
@@ -439,6 +446,8 @@ tables. SQL allows ties to come out differently on another plan.
 Another 720 pass predicates to six window aggregates, including NULL endpoints,
 moving frames and filters. A false argument stays in the frame as zero.
 In 604 queries, arithmetic combines a window result with a column or number.
+Another 896 calculate a value on the destination row or an offset or fallback
+on the current row. A frame limited to the current row still permits both lookups.
 A separate 288 test a single summary row across two frames, including empty inputs and HAVING.
 A further 1,152 queries run windows over groups. With MIN or MAX, even the type of a
 group key can depend on the row that supplies the result. A [regression test](../tests/test_group.py)

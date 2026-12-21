@@ -1,0 +1,80 @@
+{
+  "sql": "SELECT TrackId, Name, Milliseconds,\n  lead(TrackId, Milliseconds / ?)\n  OVER play AS destination\nFROM Track WHERE AlbumId = ?\nWINDOW play AS (ORDER BY TrackId)\nORDER BY TrackId",
+  "params": [
+    60000,
+    1
+  ],
+  "columns": [
+    "TrackId",
+    "Name",
+    "Milliseconds",
+    "destination"
+  ],
+  "rows": [
+    [
+      1,
+      "For Those About To Rock (We Salute You)",
+      343719,
+      10
+    ],
+    [
+      6,
+      "Put The Finger On You",
+      205662,
+      9
+    ],
+    [
+      7,
+      "Let's Get It Up",
+      233926,
+      10
+    ],
+    [
+      8,
+      "Inject The Venom",
+      210834,
+      11
+    ],
+    [
+      9,
+      "Snowballed",
+      203102,
+      12
+    ],
+    [
+      10,
+      "Evil Walks",
+      263497,
+      14
+    ],
+    [
+      11,
+      "C.O.D.",
+      199836,
+      14
+    ],
+    [
+      12,
+      "Breaking The Rules",
+      263288,
+      null
+    ],
+    [
+      13,
+      "Night Of The Long Knives",
+      205688,
+      null
+    ],
+    [
+      14,
+      "Spellbound",
+      270863,
+      null
+    ]
+  ],
+  "work": {
+    "rows": 10,
+    "pages": 4,
+    "decoded": 20
+  }
+}

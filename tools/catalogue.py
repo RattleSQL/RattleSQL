@@ -1234,6 +1234,31 @@ WINDOW play AS (ORDER BY TrackId
      "ORDER BY TrackId", [2, 2], (1, 4, 2)),
 ]
 
+NEIGHBOR_INPUTS = [
+    ("prior seconds", "SELECT TrackId,lag(Milliseconds / ?,1,Milliseconds / ?) OVER play AS prior_seconds "
+     "FROM Track WHERE AlbumId=? WINDOW play AS (ORDER BY TrackId) ORDER BY TrackId", [1000, 1000, 1], (10, 4, 20)),
+    ("jumps", """SELECT TrackId, Name, Milliseconds,
+  lead(TrackId, Milliseconds / ?)
+  OVER play AS destination
+FROM Track WHERE AlbumId = ?
+WINDOW play AS (ORDER BY TrackId)
+ORDER BY TrackId""", [60000, 1], (10, 4, 20)),
+    ("double speed", "SELECT TrackId,lead(Milliseconds / ?,1,?) OVER (ORDER BY TrackId) AS next_ms "
+     "FROM Track WHERE AlbumId=? ORDER BY TrackId DESC LIMIT ?", [2, 0, 8, 5], (5, 4, 28)),
+    ("next cue", "SELECT TrackId,lead(Milliseconds - ?,1,NULL) OVER (ORDER BY TrackId) AS cue_ms "
+     "FROM Track WHERE AlbumId=? ORDER BY cue_ms DESC,TrackId LIMIT ?", [15000, 1, 4], (4, 4, 20)),
+    ("invoice delta", "SELECT InvoiceId,Total-lag(Total,1,Total*?) OVER w AS change FROM Invoice "
+     "WHERE CustomerId=? WINDOW w AS (ORDER BY InvoiceId) ORDER BY InvoiceId", [1, 2], (7, 7, 14)),
+    ("previous minutes", "SELECT AlbumId,lag(sum(Milliseconds)/?,1,?) OVER (ORDER BY AlbumId) AS minutes "
+     "FROM Track WHERE AlbumId BETWEEN ? AND ? GROUP BY AlbumId HAVING count(*)>=? ORDER BY AlbumId",
+     [60000, 0, 1, 8, 10], (5, 58, 3503)),
+    ("next album", "SELECT AlbumId,lead(count(*)*?,1,?) OVER (ORDER BY AlbumId) AS next_preview_ms "
+     "FROM Track GROUP BY AlbumId ORDER BY AlbumId LIMIT ?", [30000, 0, 5], (5, 58, 3503)),
+    ("playlist slots", "WITH q AS (SELECT TrackId,Milliseconds FROM Track ORDER BY TrackId LIMIT ?) "
+     "SELECT TrackId,lead(Milliseconds / ?,TrackId%?,?) OVER (ORDER BY TrackId) AS pair_seconds "
+     "FROM q ORDER BY TrackId LIMIT ?", [100, 1000, 2, 0, 6], (6, 3, 100)),
+]
+
 NEIGHBORS = [
     ("neighbors", """SELECT TrackId, Name,
   lag(Name) OVER play AS previous,
@@ -1520,6 +1545,7 @@ def run(app, env):
                                ("result windows", RESULT_WINDOWS), ("ordered windows", ORDER_WINDOWS),
                                ("frames", FRAME_WINDOWS), ("distributions", DISTRIBUTIONS),
                                ("multiple windows", MULTIPLE_WINDOWS), ("neighbors", NEIGHBORS),
+                               ("neighbor inputs", NEIGHBOR_INPUTS),
                                ("frame values", FRAME_VALUES), ("moving", MOVING),
                                ("grouped windows", GROUP_WINDOWS), ("rolling", DURATIONS),
                                ("moving extrema", EXTREMA), ("window filters", FILTERS),
@@ -1531,7 +1557,7 @@ def run(app, env):
                 answer, cost = measure(app, env, node, db, path, image, sql, params)
                 if not answer or (cost["rows"], cost["pages"], cost["decoded"]) != expected:
                     raise ValueError(f"{group} request changed for {name}: {answer}, {cost}")
-                replay_file = name if name in ("neighbors", "around", "changes") else None
+                replay_file = name if name in ("neighbors", "around", "changes", "jumps") else None
                 if name == "tie frames":
                     replay_file = "ties"
                 if name in ("album maxima", "ranked maxima"):
