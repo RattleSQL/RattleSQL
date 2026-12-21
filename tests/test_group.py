@@ -806,6 +806,47 @@ class GroupTests(DatabaseCase):
             # A grouping key with many possible values still needs the sort buffer.
             self.assertIn("sort row or field limit", self.cli("SELECT count(*) FROM t GROUP BY id", error=True))
 
+    def test_distinct_flag_matrix(self):
+        values = (None, 0, -1, 1, 2**53, 2**53+1, 2**63-1, -2**63, .5, "", "test", b"", b"test")
+        rows = [(v, w, i, v) for i, (v, w) in enumerate(itertools.product(values, repeat=2))]
+        flags = ("x IN (1,0,NULL)", "x NOT IN ()", "x IN ('test',x'74657374')", "x NOT IN ('',x'')",
+                 "v<1", "v IS NULL", "v BETWEEN NULL AND 3", "w<>v", "w>9007199254740992", "w IS NOT v")
+        for layout in ("", " WITHOUT ROWID"):
+            self.create("CREATE TABLE t(v INTEGER,w REAL,id INTEGER PRIMARY KEY DESC,x)" + layout, 512, rows)
+            for a, b in itertools.product(flags, repeat=2):
+                self.compare(*(f"SELECT DISTINCT {a} AS f,{b} AS g FROM t {order} LIMIT 5 OFFSET 1"
+                               for order in ("ORDER BY 2,1 DESC NULLS FIRST", "ORDER BY 1 DESC,2 NULLS LAST", "")))
+
+    def test_distinct_flags(self):
+        for layout in ("", " WITHOUT ROWID"):
+            self.create(f"""CREATE TABLE t(v INTEGER,w INTEGER,id INTEGER PRIMARY KEY DESC){layout};
+                        WITH RECURSIVE s(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM s WHERE i<65537)
+                        INSERT INTO t SELECT nullif(i%3,0),nullif((i/3)%3,0),i FROM s;""")
+            self.compare(
+                "SELECT DISTINCT v=1 FROM t",
+                "SELECT DISTINCT v=1,w=1 FROM t",
+                "SELECT DISTINCT v=1 AS a,w>1 AS b FROM t ORDER BY b DESC,a NULLS LAST LIMIT 5 OFFSET 2",
+                "SELECT DISTINCT v=1 AS a,v=1 AS again,w=1 AS b FROM t ORDER BY b,a",
+                "SELECT DISTINCT w>1,v IN (NULL,1) FROM t ORDER BY 2,1",
+                "SELECT DISTINCT w>1,v IN (NULL,1) FROM t LIMIT 2 OFFSET 1",
+                "SELECT DISTINCT w>1,v IN (NULL,1) FROM t LIMIT 2 OFFSET 6",
+                "SELECT DISTINCT w=1,v=1 FROM t WHERE id<0 ORDER BY 1,2",
+            )
+            for projection in ("v=1,id", "v=1,w=1,id>10", "v=1,w"):
+                self.assertIn("sort row or field limit", self.cli(
+                    f"SELECT DISTINCT {projection} FROM t ORDER BY 1,2", error=True))
+        # These three distinct tuples need only six flags. Keeping their
+        # original BLOBs would exceed the 16 MiB sort payload budget.
+        self.create("""CREATE TABLE t(id INTEGER PRIMARY KEY,v INTEGER,b BLOB);
+                       INSERT INTO t VALUES(1,NULL,zeroblob(6200000)),(2,0,zeroblob(6200000)),
+                                           (3,1,zeroblob(6200000));""", 65536)
+        self.compare("SELECT DISTINCT b IN (x''),v=1 FROM t ORDER BY 2")
+        self.assertIn("sort payload limit", self.cli("SELECT DISTINCT b,v FROM t ORDER BY 2", error=True))
+        # Even with every possible result seen, a later bad input must fail before output.
+        self.create("""CREATE TABLE t(id INTEGER PRIMARY KEY,s TEXT);
+                       INSERT INTO t VALUES(1,NULL),(2,'no'),(3,'yes'),(4,x'00');""")
+        self.cli("SELECT DISTINCT s LIKE 'y%' FROM t LIMIT 1", error=True)
+
     def test_streaming_flag_pairs(self):
         # Cycle the inputs independently so every combination of NULL, 0
         # and 1 occurs. Change the physical key order and the SELECT order.

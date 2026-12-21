@@ -30,6 +30,8 @@ GROUP_SUMMARY = ("SELECT id BETWEEN 50001 AND 1500000 AS middle,count(*),"
                  "FROM events GROUP BY 1 ORDER BY 1")
 PAIR_SUMMARY = ("SELECT id IN (1,50001,NULL,50003,1) AS picked,id BETWEEN 50001 AND 1500000 AS middle,"
                 "count(*),count(label) FILTER (WHERE id<=49999),sum(id) FROM events GROUP BY 2,1 ORDER BY 1,2")
+DISTINCT_PAIRS = ("SELECT DISTINCT id IN (1,50001,NULL,50003,1) AS picked,"
+                  "id BETWEEN 50001 AND 1500000 AS middle FROM events ORDER BY 1,2")
 CASES = [
     ("Count", "SELECT count(*) FROM events"),
     ("Labelled", "SELECT 'events' AS entity,count(*) AS n FROM events"),
@@ -207,6 +209,12 @@ def check_summaries(app, env):
                     or work != {"rows": 4, "pages": pages, "decoded": 1_000_000}):
                 raise ValueError(f"unexpected flag pairs: {answer}, {work}")
             print(f"Flag pairs · CLI, Python and Node · {work} · {answer['rows']}")
+            keys = [row[:2] for row in answer["rows"]]
+            answer, work = compare_clients(app, env, node, db, path, image, DISTINCT_PAIRS, [])
+            if (not answer or answer["rows"] != keys
+                    or work != {"rows": 4, "pages": pages, "decoded": 1_000_000}):
+                raise ValueError(f"unexpected distinct flag pairs: {answer}, {work}")
+            print(f"Distinct flags · CLI, Python and Node · {work} · {answer['rows']}")
             filtered = "SELECT count(*) FILTER (WHERE id>?),count(*) FILTER (WHERE id<=?) FROM events"
             answer, work = compare_clients(app, env, node, db, path, image, filtered, [49999, 49999])
             if (not answer or answer["rows"] != [[975000, 25000]]

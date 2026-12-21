@@ -252,6 +252,7 @@ def run(app, env):
         ("Range flags", catalogue.RANGE_FLAGS, 6, 28),
         ("Playlist picks", catalogue.LIST_FLAGS, 6, 30),
         ("Playlist lengths", catalogue.PAIR_FLAGS, 3, 10),
+        ("Distinct flags", catalogue.DISTINCT_FLAGS, 4, 8),
     )
     names = {}
     for suite, cases, _, _ in suites:

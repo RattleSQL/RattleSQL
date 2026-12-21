@@ -1304,7 +1304,8 @@ with NULL leaves the hits alone and turns all nine misses into NULL.
 one runs longer than four minutes. Both shorter tracks lack a composer credit.
 
 Use up to 64 constants or parameters with the same [types](#tables-and-filters)
-as a WHERE list. Subqueries on the right of IN are supported only in filters.
+as a WHERE list. Use 1 and 0 for Boolean literals in the SELECT list. A subquery
+on the right of IN is supported only in filters.
 
 ### Integer labels
 
@@ -1993,8 +1994,23 @@ SELECT DISTINCT AlbumId, GenreId FROM Track ORDER BY 1, 2 LIMIT 10;
 NULLs compare equal here. An integer and an equal real count as one value.
 Text and BLOBs remain separate even when the bytes match. The reader keeps
 the first representation it sees. Use BINARY columns and order by projected
-keys. The sort limits apply even without ORDER BY. Up to 64 outputs are
-supported. Forced indexes are unavailable with DISTINCT.
+keys. Up to 64 outputs are supported. Forced indexes are unavailable with DISTINCT.
+
+On `main`, a table scan returning only one or two comparison flags can process
+[a million inputs](measurements.md#distinct-pairs). Each flag can be 0, 1 or NULL,
+so there are at most nine distinct pairs. The scan keeps the first occurrence of
+each pair, discards the source values and finishes the scan before returning rows.
+For repeatable pages, order by every flag. An index can change which pair appears first.
+
+```sql
+SELECT DISTINCT TrackId IN (60,65,70) AS picked, Milliseconds > 240000 AS long_song
+FROM Track WHERE TrackId BETWEEN 60 AND 70
+ORDER BY 2 DESC,1 LIMIT 2 OFFSET 1;
+```
+
+The four combinations are `[0,1]`, `[1,1]`, `[0,0]` and `[1,0]`. The page contains
+the middle two. DISTINCT over a subquery or with a raw column in the result
+still uses the sort buffer, even without ORDER BY.
 
 <a id="grouping-and-totals-on-main"></a>
 

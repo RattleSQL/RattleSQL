@@ -1574,6 +1574,16 @@ PAIR_FLAGS = [
     ("unknown cutoff", PLAYLIST_LENGTHS, [60, 65, 70, None, 60, 70], (2, 2, 11)),
 ]
 
+PLAYLIST_COMBINATIONS = """SELECT DISTINCT TrackId IN (?,?,?) AS picked, Milliseconds > ? AS long_song
+FROM Track WHERE TrackId BETWEEN ? AND ?
+ORDER BY 2 DESC,1 LIMIT ? OFFSET ?"""
+DISTINCT_FLAGS = [
+    ("playlist combinations", PLAYLIST_COMBINATIONS, [60, 65, 70, 240000, 60, 70, 9, 0], (4, 2, 11)),
+    ("missing choice", PLAYLIST_COMBINATIONS, [60, None, 70, 240000, 60, 70, 2, 1], (2, 2, 11)),
+    ("missing duration", PLAYLIST_COMBINATIONS, [60, 65, 70, None, 60, 70, 9, 0], (2, 2, 11)),
+    ("past the choices", PLAYLIST_COMBINATIONS, [60, 65, 70, 240000, 60, 70, 3, 4], (0, 2, 11)),
+]
+
 
 def credit_checks(rows, matches):
     # Every projected 1 must pass the corresponding WHERE, in the same
@@ -2273,6 +2283,7 @@ def run(app, env):
                                ("comparison flags", COMPARISON_FLAGS), ("length flags", LENGTH_FLAGS),
                                ("range flags", RANGE_FLAGS),
                                ("playlist picks", LIST_FLAGS), ("playlist lengths", PAIR_FLAGS),
+                               ("playlist combinations", DISTINCT_FLAGS),
                                ("membership", MEMBERSHIP),
                                ("window collations", WINDOW_COLLATIONS), ("result collations", ORDER_COLLATIONS),
                                ("frame values", FRAME_VALUES + FRAME_EXPRESSIONS), ("moving", MOVING),

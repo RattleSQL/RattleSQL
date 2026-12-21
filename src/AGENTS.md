@@ -336,6 +336,9 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   Only use it when the input arrives in rowid order. Charge retained payload on every replacement.
   Check a growing and a shrinking heap entry, stable ties and offsets in test_sort_limits_and_projection
   and test_top_k_ties. Keep DISTINCT and windows out of the heap.
+  For DISTINCT flags, retain the first occurrence and keep scanning for errors and cancellation.
+  Drop the source payload only when every projected and ordered slot is a flag. Test repeated keys,
+  a late type error and three large BLOBs in test_distinct_flags. Check test_distinct_flag_pages.
   NullPrefix needs exactly two flag values and a unique rowid tie breaker in scan order. Check both
   directions and the fallback prefix before extending it. LIKE can also return NULL. Keep it out.
   Test the last possible preferred row in test_null_sort_prefix and all four orders in `make catalogue`.

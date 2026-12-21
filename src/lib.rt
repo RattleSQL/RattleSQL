@@ -527,6 +527,7 @@ impl Execution<'_> {
                 }
                 match &mut retain {
                     sort::Retain::First(state) => return state.collect(&mut buffer, row, plan.real.len()),
+                    sort::Retain::Flags(seen) => buffer.push_flags(row, plan.bounds.selected.len(), seen)?,
                     sort::Retain::Best(count) => buffer.offer(row, *count, &order.keys, &plan.real)?,
                     sort::Retain::All => buffer.push(row, plan.real.len())?,
                 }

@@ -289,10 +289,10 @@
       The three applications run through the CLI, Python and Node.js.</p>
     <details id="engines">
       <summary>SQLite, RattleSQL and Turso</summary>
-      <p>RattleSQL matched SQLite on <strong>252 parameterized queries</strong>.
-        Turso 0.8.4 matched 250. The two differences involve
+      <p>RattleSQL matched SQLite on <strong>256 parameterized queries</strong>.
+        Turso 0.8.4 matched 254. The two differences involve
         <a href="#count-pages">paging through counts</a>.</p>
-      <p>All three agreed on 12,756 rows. Drop the <a href="#parentheses">parentheses</a>,
+      <p>All three agreed on 12,764 rows. Drop the <a href="#parentheses">parentheses</a>,
         check the <a href="#queue">issue queue</a> or pick a <a href="#radio">radio slot</a>.
         Compare <a href="#rates">recordings</a>, <a href="#title-sets">title tracks</a>,
         <a href="#library">search results</a>, <a href="#inventory">table sizes</a>
@@ -475,7 +475,9 @@ WHERE time('not a time');</pre>
       </div>
       <p>SQLite, RattleSQL and Turso returned the same rows. On
         <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/measurements.md#two-comparisons">a million events</a>,
-        the reader holds at most nine groups.</p>
+        the reader holds at most nine groups. Use
+        <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/cli.md#removing-duplicates">DISTINCT</a>
+        to see just the combinations that occur.</p>
     </details>
     <details id="inventory">
       <summary>Count 15,607 rows without decoding a single record</summary>

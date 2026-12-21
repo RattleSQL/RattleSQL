@@ -4740,7 +4740,9 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
                 if let Some(k) = bounds.filter { bounds.filter = Some(cols[k].stored); }
             }
             real.resize(cols.len() + 1 + computed.len(), false);
-            sort.as_mut().ok_or("missing computed sort")?.computed = computed;
+            let order = sort.as_mut().ok_or("missing computed sort")?;
+            order.computed = computed;
+            if calculations.is_empty() && transforms.is_empty() { order.distinct_flags(&slots, cols.len()); }
         }
         if join.is_none() && membership.is_none() && !result && table.leading.is_none()
             && (bounds.table() || narrowed.is_some() || buffered_index.is_some()) {

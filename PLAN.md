@@ -15,10 +15,11 @@ disposable files until locking, atomicity, durability and recovery have independ
 The pathless [writer](writer/README.md) and [SQL recovery demo](docs/transactions.md#one-query-two-answers)
 share a parser. Only disposable tests can persist a transaction.
 
-**Next action.** Stream DISTINCT results for one or two comparison flags in src/sort.rt and src/lib.rt.
-Preserve encounter order without ORDER BY. Check NULLs, repeated operands, LIMIT and OFFSET against SQLite
-on 65,537 rows in tests/test_group.py. Keep the sort buffer for other expressions. Compare playlist selections
-in make catalogue turso-compare and a million events in make summaries.
+**Next action.** Count tracks per album from the ordered AlbumId index in src/sql.rt, src/tree.rt and src/group.rt.
+Start with SELECT AlbumId,count(*) FROM Track GROUP BY AlbumId ORDER BY AlbumId. Require a compatible
+single-column BINARY index. Test NULLs, duplicates across interior pages, HAVING, pagination and cancellation.
+Compare a million rows with SQLite and check one index pass in make indexes. Add make catalogue turso-compare
+cases. Keep unordered scans and unsupported collations on their current paths.
 
 Run `make test matrix dialect` for reads. [The 358 reads](docs/dialect.md) compare one closed
 snapshot with SQLite. For new matches run `make dialect-record` and review the named changes.
@@ -260,6 +261,9 @@ languages and the acceptance details are working proposals.
   - [NULL flags](docs/cli.md#checking-for-missing-values) distinguish missing credits from missing tracks.
     [Computed sort keys](docs/dialect.md#missing-composer-credits) support aliases, positions and DISTINCT.
     Test reordered keys, joins and bound operands in test_sort_calculated_keys and test_null_flags.
+    [DISTINCT flags](docs/cli.md#removing-duplicates) keep at most nine pairs on table scans.
+    Check test_distinct_flags, 600 queries in test_distinct_flag_matrix and 648 pages in test_distinct_flag_pages.
+    Compare make summaries, footprint.py --groups and four requests in make catalogue turso-compare.
     [Result ordering](docs/dialect.md#sorting-names) respects NOCASE, RTRIM and BINARY on each key.
     Compare 640 indexed cases in make indexes and seven Chinook queries in make catalogue.
     [Missing credits](https://rattlesql.dev/coverage.html#missing-credits) take three visits, down from 58.
@@ -397,8 +401,8 @@ languages and the acceptance details are working proposals.
     across splits, rollback, reuse and injected errors. Keep writes disposable until release review.
 
 - [ ] M17. Track compatibility and performance across read-only releases.
-  - [x] RattleSQL matches SQLite on 252 [bound queries](docs/dialect.md#three-engines) and 12,760 rows.
-    Turso 0.8.4 agrees on 250. Track the two [count pages](docs/dialect.md#paging-through-counts) separately.
+  - [x] RattleSQL matches SQLite on 256 [bound queries](docs/dialect.md#three-engines) and 12,768 rows.
+    Turso 0.8.4 agrees on 254. Track the two [count pages](docs/dialect.md#paging-through-counts) separately.
     Preserve the first 52 queries and 269 rows. One query checks all 3,503 titles.
     Run make turso-compare with the checked CLI, Python, installed Node and pyturso 0.8.4 on disposable copies.
     On the first 358 reads, RattleSQL matches 355 in order and 3 reordered. Turso matches 357 and refuses 1.

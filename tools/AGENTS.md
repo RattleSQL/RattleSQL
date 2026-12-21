@@ -21,7 +21,8 @@
   For grouped flags compare unequal counts at 65,536 inputs, one row beyond and a million rows.
   Check the page visits and both SDK paths. Keep two FILTER counts as a control. For GROUP_SUMMARY
   the middle group must survive a zero filtered count. PAIR_SUMMARY groups in reverse projection order.
-  Keep the duplicate and NULL picks, check all four groups and measure with footprint.py --groups.
+  Keep the duplicate and NULL picks. DISTINCT_PAIRS must return the same four keys with the same
+  page and decode counts. Measure both queries with footprint.py --groups.
   In Distant IDs keep ON independent of the exact IDs so only the two WHERE terms enable seeks.
   Check one decoded record per input and compare the labels and gap in both SDKs.
   For adjacent IDs, keep the key offset at two because the fixture uses odd rowids. Compare reads

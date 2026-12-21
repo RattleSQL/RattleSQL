@@ -360,9 +360,31 @@ pub struct Order {
 }
 
 #[derive(Clone, Copy)]
-pub enum Retain { All, First(NullPrefix), Best(usize) }
+pub enum Retain { All, First(NullPrefix), Best(usize), Flags(u16) }
+
+// Encode NULL, false and true in the same order for GROUP BY and DISTINCT.
+pub(crate) fn flag_digit(row: &Row, slot: usize) -> Check<usize> {
+    match row.fields.get(slot) {
+        Some(Value::Null) => Ok(0),
+        Some(Value::Integer(0)) => Ok(1),
+        Some(Value::Integer(1)) => Ok(2),
+        _ => Err("expected a comparison flag"),
+    }
+}
 
 impl Order {
+    // Retain the first occurrence of each tuple. No source value or hidden
+    // sort key may be needed after we drop the original payload.
+    pub fn distinct_flags(&mut self, slots: &[usize], width: usize) {
+        if !self.distinct || self.window.is_some() || self.computed.is_empty() || self.computed.len() > 2 { return; }
+        if slots.iter().any(|&k| k <= width || k > width + self.computed.len()) { return; }
+        if self.keys.iter().any(|(k, _)| !slots.contains(k)) { return; }
+        for (i, (_, op)) in self.computed.iter().enumerate() {
+            if !op.flag() || !slots.contains(&(width + 1 + i)) { return; }
+        }
+        self.retain = Retain::Flags(0);
+    }
+
     // Only single-table scans in ascending rowid order qualify. A fixed
     // secondary key also supplies ascending rowids. The NULL plan may
     // reverse the scan when it can stop on the preferred flag.
@@ -589,6 +611,19 @@ impl Buffer {
         for value in &row.fields { self.charge_bytes(Self::size(value))?; }
         self.rows.push(row);
         Ok(())
+    }
+
+    // One bit per possible tuple. Keep scanning after all bits are set so
+    // later expression errors and progress callbacks remain observable.
+    pub fn push_flags(&mut self, mut row: Row, width: usize, seen: &mut u16) -> Check<()> {
+        let mut bucket = 0;
+        for i in width + 1..row.fields.len() { bucket = 3 * bucket + flag_digit(&row, i)?; }
+        let bit = 1u16 << bucket;
+        if *seen & bit != 0 { return Ok(()); }
+        *seen |= bit;
+        for field in &mut row.fields[..width] { *field = Value::Null; }
+        let size = row.fields.len();
+        self.push(row, size)
     }
 
     // As in Turso's sorter_insert, compare against the worst retained

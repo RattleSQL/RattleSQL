@@ -643,6 +643,34 @@ Three grouping keys, ordinary columns and DISTINCT aggregates still use the
 65,536-row sort buffer. [Try](https://rattlesql.dev/coverage.html#playlist-lengths)
 the two comparisons on eleven songs.
 
+### Distinct pairs
+
+Which combinations occur? This query returns three rows on every prefix in
+the table. No ID is both early and late.
+
+```sql
+SELECT DISTINCT id<=49999 AS early, id>99999 AS late
+FROM events WHERE id<=131071 ORDER BY 1,2;
+```
+
+| Input rows | Last ID | Table pages | Earlier peak KiB | Current peak KiB |
+| ---: | ---: | ---: | ---: | ---: |
+| 65,536 | 131,071 | 1,645 | 21,792 | 1,904 |
+| 65,537 | 131,073 | 1,645 | Refused | 1,856 |
+| 1,000,000 | 1,999,999 | 25,064 | Refused | 2,060 |
+
+The [earlier CLI](https://github.com/RattleSQL/RattleSQL/commit/2b5b3d4)
+buffered the input and stopped at the 65,536-row limit. On `main`, a bit records
+each observed pair. The reader keeps the first occurrence, drops the source
+values and still checks every remaining row. A late error prevents any output.
+
+Run the [group measurements](#two-groups) with that earlier checked CLI as
+`--baseline`. Peak RSS is the median of three checked CLI runs on Linux.
+The [test](../tools/footprint.py) uses SQLite 3.53.1 as the reference and
+excludes setup and SDK copies. `make summaries` checks the CLI, Python and Node
+on the [selection and range](#two-comparisons) above. DISTINCT returned exactly
+the same four keys as GROUP BY in one pass over 25,064 pages.
+
 ### Correlated subqueries
 
 Run `make membership` on Linux. For the checked CLI, run `make proof` and then

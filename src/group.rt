@@ -574,13 +574,7 @@ impl Summary<'_> {
             Self::Flags { by, groups } => {
                 let mut bucket = 0;
                 for &(slot, _) in *by {
-                    let digit = match row.fields.get(slot) {
-                        Some(Value::Null) => 0,
-                        Some(Value::Integer(0)) => 1,
-                        Some(Value::Integer(1)) => 2,
-                        _ => return Err("expected a grouping flag"),
-                    };
-                    bucket = 3 * bucket + digit;
+                    bucket = 3 * bucket + crate::sort::flag_digit(row, slot)?;
                 }
                 &mut groups[bucket]
             }

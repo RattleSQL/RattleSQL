@@ -11,6 +11,10 @@ from fixture import parameter_cases, DATA_ERRORS, REJECTED
 import rattlesql
 
 
+def typed(rows):
+    return [tuple((type(x), x.hex() if isinstance(x, float) else x) for x in row) for row in rows]
+
+
 class TypedParameters(unittest.TestCase):
     def setUp(self):
         directory = tempfile.TemporaryDirectory()
@@ -136,6 +140,20 @@ class TypedParameters(unittest.TestCase):
                             f"SELECT id FROM cutoffs ORDER BY r {test},id LIMIT 4",
                             f"SELECT r {test} AS f,count(*) FROM (SELECT r FROM cutoffs) q GROUP BY 1 ORDER BY 1"):
                     self.compare_page(ref, db, sql, (lo, hi))
+        self.assertEqual(self.path.read_bytes(), self.image)
+
+    def test_distinct_flag_pages(self):
+        with closing(sqlite3.connect(self.path.as_uri() + "?mode=ro&immutable=1", uri=True)) as ref, \
+                closing(rattlesql.connect_image(self.image)) as db:
+            sql = "SELECT DISTINCT raw IN (?,?),raw IS ? FROM sample"
+            clauses = (" NOT INDEXED", " ORDER BY 1,2", " ORDER BY 2 DESC,1")
+            for a, b in product((None, 1, "1", b"1", "a\0b", b"a\0b"), (None, "", b"", 1)):
+                args = (a, b, a)
+                # SQLite can scan the bytes index and encounter the same
+                # tuples in a different order. Fix the scan or sort for pages.
+                self.assertCountEqual(typed(db.execute(sql, args)), typed(ref.execute(sql, args)), args)
+                for clause, limit, offset in product(clauses, (0, 1, 4), (0, 1, 9)):
+                    self.compare_page(ref, db, sql + clause + " LIMIT ? OFFSET ?", (*args, limit, offset))
         self.assertEqual(self.path.read_bytes(), self.image)
 
     def test_flag_pair_pages(self):
@@ -645,9 +663,6 @@ class TypedParameters(unittest.TestCase):
     def test_filtered_remainders(self):
         # The hidden divisor and its FILTER must survive projection, even
         # when the same aggregate is used twice with different conditions.
-        def typed(rows):
-            return [tuple((type(x), x.hex() if isinstance(x, float) else x) for x in row) for row in rows]
-
         operands = ("min(a)", "max(b)", "count(*)", "count(DISTINCT a)",
                     "sum(a)", "total(b)", "avg(a)", "avg(DISTINCT b)")
         sources = ("t", "(SELECT a,b,i,g FROM t ORDER BY i LIMIT 95) q")

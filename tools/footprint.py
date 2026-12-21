@@ -156,7 +156,19 @@ def grouped_counts(monitor, path, baseline):
             if baseline and size == 65_536:
                 measure(monitor, path, "Baseline", sql, size, visits, answer, binary=baseline)
             measure(monitor, path, "Grouped", sql, size, visits, answer)
-        for name, sql in (("Measures", scale.GROUP_SUMMARY), ("Flag pairs", scale.PAIR_SUMMARY)):
+        # Use comparisons understood by the pre-streaming CLI on both sides.
+        for size, visits in ((65_536, 1645), (65_537, 1645), (ROWS, pages)):
+            sql = ("SELECT DISTINCT id<=49999 AS early,id>99999 AS late FROM events "
+                   f"WHERE id<={2*size-1} ORDER BY 1,2")
+            rows = db.execute(sql).fetchall()
+            if rows != [(0, 0), (0, 1), (1, 0)]:
+                raise ValueError(f"unexpected distinct flags: {rows}")
+            answer = "".join(json.dumps(row, separators=(",", ":")) + "\n" for row in rows)
+            if baseline and size == 65_536:
+                measure(monitor, path, "Baseline", sql, size, visits, answer, binary=baseline)
+            measure(monitor, path, "Distinct", sql, size, visits, answer)
+        for name, sql in (("Measures", scale.GROUP_SUMMARY), ("Flag pairs", scale.PAIR_SUMMARY),
+                          ("IN pairs", scale.DISTINCT_PAIRS)):
             rows = db.execute(sql).fetchall()
             answer = "".join(json.dumps(row, separators=(",", ":")) + "\n" for row in rows)
             measure(monitor, path, name, sql, ROWS, pages, answer)
