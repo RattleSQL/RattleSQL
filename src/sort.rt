@@ -466,7 +466,7 @@ impl Buffer {
         Ok(())
     }
 
-    fn size(value: &Value) -> usize {
+    pub(crate) fn size(value: &Value) -> usize {
         match value {
             Value::Text(s) => s.len(),
             Value::Blob(b) => b.len(),
@@ -751,11 +751,7 @@ fn direction(first: &Row, second: &Row, keys: &[(usize, Direction)], real: &[boo
             // The storage comparator puts NULL first. Only reverse
             // that part of the comparison when the term asks for it.
             if matches!(a, Value::Null) || matches!(b, Value::Null) { reverse = order.nulls_last; }
-            match (order.collation, a, b) {
-                (Collation::NoCase, Value::Text(x), Value::Text(y)) => nocase_cmp(x, y) as i8,
-                (Collation::RTrim, Value::Text(x), Value::Text(y)) => rtrim_cmp(x, y) as i8,
-                _ => compare(a, b, real[slot]),
-            }
+            collated(a, b, real[slot], order.collation)
         };
         if side != 0 { return if reverse { -side } else { side }; }
     }
@@ -810,6 +806,16 @@ fn nocase_cmp(lhs: &str, rhs: &str) -> Ordering {
 
 fn rtrim_cmp(lhs: &str, rhs: &str) -> Ordering {
     lhs.trim_end_matches(' ').cmp(rhs.trim_end_matches(' '))
+}
+
+// Membership and ORDER BY must agree on text equality. A collation
+// never folds a BLOB, even when stored in a column declared TEXT.
+pub(crate) fn collated(a: &Value, b: &Value, real: bool, collation: Collation) -> i8 {
+    match (collation, a, b) {
+        (Collation::NoCase, Value::Text(x), Value::Text(y)) => nocase_cmp(x, y) as i8,
+        (Collation::RTrim, Value::Text(x), Value::Text(y)) => rtrim_cmp(x, y) as i8,
+        _ => compare(a, b, real),
+    }
 }
 
 // SQLite BINARY order. Mixed integers and reals keep all 64 bits unless

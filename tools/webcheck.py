@@ -258,7 +258,7 @@ def coverage(page, url):
         range.selectNodeContents(th);
         return range.getClientRects().length === 1;
     }""")
-    for text in ("105 parameterized queries", "matched 103", "454 rows", "3,503 titles"):
+    for text in ("113 parameterized queries", "matched 111", "471 rows", "3,503 titles"):
         assert text in page.inner_text("#engines")
     assert "Turso 0.8.4" in page.inner_text("#engines")
     assert "RIGHT JOIN products q" in page.inner_text("#engines pre")
@@ -544,6 +544,15 @@ def coverage(page, url):
         fits(page)
         press(page, "#ties input:checked", "ArrowRight")
     credits = json.loads((SITE / "credits.json").read_text())
+    visit(page, url + "coverage.html#credit-list", "#credit-list[open] #exclusion-sql:not(:empty)")
+    assert [case["count"] for case in credits["exclusions"]] == [0, 228]
+    for i, case in enumerate(credits["exclusions"]):
+        assert page.inner_text("#excluded") == f"{case['count']} artists"
+        assert page.locator("#exclusion-sql").text_content() == case["sql"].replace("?", str(case["params"][0]))
+        assert page.locator("#exclusion-sql mark").count() == i
+        assert page.inner_text("#exclusion-note")
+        fits(page)
+        press(page, "#credit-list input:checked", "ArrowRight")
     visit(page, url + "coverage.html#missing-credits", "#missing-credits[open] #gap-sql mark")
     assert page.locator("#missing-credits input").count() == len(credits["orders"]) == 6
     assert credits["orders"][-2]["rows"] == credits["orders"][-1]["rows"]

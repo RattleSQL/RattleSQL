@@ -32,11 +32,15 @@ class QueryTests(DatabaseCase):
                        INSERT INTO t VALUES(1,4,'A'),(2,4,'B'),(3,5,'C');
                        CREATE TABLE keyed(s TEXT,k INTEGER PRIMARY KEY DESC) WITHOUT ROWID;
                        INSERT INTO keyed SELECT s,id FROM t;""")
-        # First two statements in Turso's union_all.sqltest.
+        # All four statements in Turso's union_all.sqltest.
         self.compare(
             "SELECT 'A' AS dim, val FROM t1 UNION ALL SELECT 'B' AS dim, val FROM t2",
             "SELECT 'A' AS dim, val FROM t1 WHERE val = 'apple' UNION ALL "
             "SELECT 'B' AS dim, val FROM t2 WHERE val = 'xenon'",
+            "SELECT 'A' AS dim, val FROM t1 WHERE id IN (SELECT id FROM t1 WHERE val = 'apple') "
+            "UNION ALL SELECT 'B' AS dim, val FROM t2 WHERE id IN (SELECT id FROM t2 WHERE val = 'xenon')",
+            "SELECT 'A' AS dim, val, 1 AS n FROM t1 WHERE id IN (SELECT id FROM t1 WHERE val = 'apple') "
+            "UNION ALL SELECT 'B' AS dim, val, 2 AS n FROM t2 WHERE id IN (SELECT id FROM t2 WHERE val = 'xenon')",
             "SELECT 'it''s snow',val,1 AS n,-9223372036854775808,1.0,0x10,x'00FF',NULL FROM t1",
             "SELECT 'tag',*,NULL,0.25 FROM t ORDER BY id DESC",
             "SELECT 'tag' AS k,k FROM t ORDER BY k,id DESC",
@@ -61,7 +65,6 @@ class QueryTests(DatabaseCase):
         )
         for sql in ("SELECT 'x' AS tag,k FROM t WHERE tag='x'", "SELECT ? FROM t LIMIT 0",
                     "SELECT x'0' FROM t", "SELECT 'x' + id FROM t", "SELECT 'x' AS FROM t",
-                    "SELECT 'a' AS dim,val FROM t1 WHERE id IN (SELECT id FROM t1 WHERE val='apple')",
                     "SELECT ?1,id FROM t", "SELECT 'x',missing FROM t LIMIT 0"):
             with self.subTest(sql=sql):
                 self.cli(sql, error=True)
@@ -456,7 +459,9 @@ class QueryTests(DatabaseCase):
         self.assertEqual(self.cli("SELECT id FROM t WHERE a IN (?,?) ORDER BY id", "3", "-2"), "[5]\n[6]\n")
         self.assertEqual(self.cli("SELECT id FROM t WHERE n NOT IN (?,?) ORDER BY id", "text:a", "text:abc"),
                          "[3]\n[4]\n[5]\n[7]\n")
-        for where in ("n IN (1)", "a IN ('7')", "x IN ('X')", "a IN (1,)", "n IN (SELECT n FROM t)",
+        self.compare("SELECT id FROM t WHERE n IN (SELECT n FROM t) ORDER BY id",
+                     "SELECT id FROM t WHERE n NOT IN (SELECT n FROM t) ORDER BY id")
+        for where in ("n IN (1)", "a IN ('7')", "x IN ('X')", "a IN (1,)", "n IN (SELECT a FROM t)",
                       "a IN (1", "id NOT IN (a)", "id IN (" + ",".join(["1"]*65) + ")"):
             self.cli("SELECT id FROM t WHERE " + where, error=True)
         self.compare("SELECT id FROM t INDEXED BY by_a WHERE a IN (1,2) ORDER BY a,id")

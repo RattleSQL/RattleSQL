@@ -460,6 +460,61 @@ class JoinTests(DatabaseCase):
                      "SELECT id FROM a WHERE NOT EXISTS(SELECT 1 FROM b WHERE b.k=a.id AND NOT id=1) ORDER BY id",
                      "SELECT id FROM a WHERE EXISTS(SELECT 1 FROM b WHERE NOT (k IN (1,NULL))) ORDER BY id")
 
+    def test_membership_collation(self):
+        # Turso in-nocase-subquery and in-subquery-collation-mismatch-falls-back.
+        self.create("""CREATE TABLE t6(id INTEGER PRIMARY KEY,val TEXT COLLATE NOCASE);
+                       INSERT INTO t6 VALUES(1,'hello'),(2,'HELLO'),(3,'world'),(4,'WORLD'),(5,NULL);
+                       CREATE TABLE search_vals(v TEXT);
+                       INSERT INTO search_vals VALUES('hello'),('world');
+                       CREATE TABLE t7(id INTEGER PRIMARY KEY,val TEXT);
+                       CREATE INDEX idx_val_nocase_only ON t7(val COLLATE NOCASE);
+                       INSERT INTO t7 VALUES(1,'hello'),(2,'HELLO');
+                       CREATE TABLE search_vals2(v TEXT);
+                       INSERT INTO search_vals2 VALUES('hello');
+                       CREATE TABLE words(id INTEGER PRIMARY KEY,v TEXT,n TEXT COLLATE NOCASE,
+                                          r TEXT COLLATE RTRIM,b BLOB,u);
+                       CREATE INDEX binary_keys ON words(v);
+                       CREATE INDEX nocase_keys ON words(n);""")
+        values = [None, "", b"", "a", "A", "A ", "a  ", "A\0b", "a\0c", "a\0cd", "É", "é", "雪", "雪",
+                  b"\xff", b"a", b"A", 1, 1.0, "1", b"1", 2**63-1, -(2**63), 2**53, 2**53+1, float(2**53)]
+        with closing(sqlite3.connect(self.file)) as db:
+            db.executemany("INSERT INTO words VALUES(?,?,?,?,?,?)",
+                           [(i, v, v, v, v, v) for i, v in enumerate(values)])
+            db.commit()
+        self.compare(
+            "SELECT id, val FROM t6 WHERE val IN (SELECT v FROM search_vals) ORDER BY id",
+            "SELECT id FROM t7 WHERE val IN (SELECT v FROM search_vals2) ORDER BY id",
+            "SELECT id FROM t7 WHERE val IN (SELECT val FROM t6 WHERE id=1) ORDER BY id",
+            "SELECT id FROM t6 WHERE val IN (SELECT val FROM t7 WHERE id=1) ORDER BY id",
+            "SELECT id FROM t6 WHERE val NOT IN (SELECT val FROM t7 WHERE id<0) ORDER BY id",
+            "SELECT 'tag',count(*) FROM t7 WHERE val IN (SELECT v FROM search_vals)",
+            "SELECT DISTINCT val FROM t7 WHERE val IN (SELECT v FROM search_vals) ORDER BY val",
+            "SELECT val,count(*) FROM t7 WHERE val IN (SELECT v FROM search_vals) GROUP BY val",
+        )
+        for lhs, rhs in (("v","n"), ("n","v"), ("r","n"), ("b","u"), ("u","b")):
+            for op in ("IN", "NOT IN"):
+                for where in ("id<0", "id=0", "id<=3", "id=3", "id=7", "id>=10", "id>=15",
+                              "id>=17 AND id<22", "id IN (13,14,21,22,23)", "id=25"):
+                    clause = f"FROM words a WHERE a.{lhs} {op} (SELECT b.{rhs} FROM words b WHERE {where})"
+                    self.compare(f"SELECT a.id {clause} ORDER BY a.id DESC",
+                                 f"SELECT count(*) {clause}",
+                                 f"SELECT a.id {clause} ORDER BY a.id LIMIT 3 OFFSET 1")
+        for where in ("v IN (SELECT b FROM words)", "b IN (SELECT v FROM words)",
+                      "n IN (SELECT id FROM words)", "v IN (SELECT v FROM words q WHERE q.id=words.id)",
+                      "v IN (SELECT v FROM words) OR id=1", "v IN (SELECT v FROM words LIMIT 1)"):
+            self.cli(f"SELECT id FROM words WHERE {where} LIMIT 0", error=True)
+
+    def test_membership_payload(self):
+        # Charge duplicates before dropping them. The NULL stays outside the set.
+        self.create("""CREATE TABLE picks(id INTEGER PRIMARY KEY,k BLOB);
+                       WITH RECURSIVE s(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM s WHERE i<17)
+                       INSERT INTO picks SELECT i,zeroblob(1048576) FROM s;
+                       CREATE TABLE items(k BLOB);
+                       INSERT INTO items VALUES(zeroblob(1048576)),(NULL),(x'00');""", 65536)
+        sql = "SELECT count(*) FROM items WHERE k IN (SELECT k FROM picks WHERE id<=17)"
+        self.compare(sql.replace("<=17", "<=16"), sql + " LIMIT 0")
+        self.assertIn("subquery payload limit", self.cli(sql, error=True))
+
     def test_integer_membership(self):
         self.compare("SELECT a.id FROM a WHERE a.id IN (SELECT b.k FROM b) ORDER BY a.id",
                      "SELECT title FROM a WHERE id NOT IN (SELECT k FROM b) ORDER BY id",

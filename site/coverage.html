@@ -39,6 +39,10 @@
       #engines :is(th, td) { padding-inline: .25rem; }
     }
     #engines p { max-width: 70ch; }
+    #credit-list .plans { margin: 1rem 0; align-items: start; }
+    #credit-list output { font-size: 1.6rem; font-weight: bold; color: var(--cream); }
+    #credit-list mark { color: var(--orange); }
+    @media (max-width: 840px) { #credit-list .plans { grid-template-columns: 100%; gap: .3rem; } }
     #engines summary, #credits summary { color: var(--cream); font-size: 1.2rem; }
     #credits fieldset { display: inline-flex; flex-wrap: wrap; max-width: 100%; min-width: 0;
       padding: .25rem; border-radius: .7rem; }
@@ -94,10 +98,10 @@
     #neighbors dt { font: .85rem var(--mono); color: var(--orange); }
     #neighbors dd { margin: .3rem 0 .6rem; min-height: 3em; }
     #track-title { color: var(--cream); font: 600 1.25rem/1.4 Space, sans-serif; }
-    :is(#count-pages, #spelling, #neighbors, #ties, #albums, #duration, #filter, #picks, #elements, #records, #playlist-cuts, #discs, #missing-credits, #totals) summary { color: var(--cream); font-size: 1.2rem; }
-    :is(#count-pages, #spelling, #neighbors, #ties, #albums, #duration, #filter, #picks, #elements, #records, #playlist-cuts, #discs, #missing-credits, #totals) fieldset { display: inline-flex; padding: .22rem; border-radius: .7rem; min-width: 0; flex-wrap: wrap; }
-    :is(#count-pages, #spelling, #neighbors, #ties, #albums, #duration, #filter, #picks, #elements, #records, #playlist-cuts, #discs, #missing-credits, #totals) label { padding: .55rem clamp(.45rem, 2vw, .9rem); }
-    :is(#count-pages, #spelling, #neighbors, #ties, #albums, #duration, #filter, #picks, #elements, #records, #playlist-cuts, #discs, #missing-credits, #totals) input:focus-visible + label { outline: 2px solid var(--orange); outline-offset: 2px; }
+    :is(#count-pages, #credit-list, #spelling, #neighbors, #ties, #albums, #duration, #filter, #picks, #elements, #records, #playlist-cuts, #discs, #missing-credits, #totals) summary { color: var(--cream); font-size: 1.2rem; }
+    :is(#count-pages, #credit-list, #spelling, #neighbors, #ties, #albums, #duration, #filter, #picks, #elements, #records, #playlist-cuts, #discs, #missing-credits, #totals) fieldset { display: inline-flex; padding: .22rem; border-radius: .7rem; min-width: 0; flex-wrap: wrap; }
+    :is(#count-pages, #credit-list, #spelling, #neighbors, #ties, #albums, #duration, #filter, #picks, #elements, #records, #playlist-cuts, #discs, #missing-credits, #totals) label { padding: .55rem clamp(.45rem, 2vw, .9rem); }
+    :is(#count-pages, #credit-list, #spelling, #neighbors, #ties, #albums, #duration, #filter, #picks, #elements, #records, #playlist-cuts, #discs, #missing-credits, #totals) input:focus-visible + label { outline: 2px solid var(--orange); outline-offset: 2px; }
     :is(#ties, #albums, #duration, #filter, #picks, #elements, #records, #playlist-cuts, #discs, #missing-credits, #totals) .plans { grid-template-columns: 4fr 5fr; }
     :is(#albums, #duration, #filter, #picks) .plans { align-items: start; margin: 1rem 0; }
     :is(#albums, #duration, #filter, #picks) table { margin: 0; font-variant-numeric: tabular-nums; }
@@ -211,10 +215,10 @@
       The three applications run through the CLI, Python and Node.js.</p>
     <details id="engines">
       <summary>SQLite, RattleSQL and Turso</summary>
-      <p>RattleSQL matched SQLite on <strong>105 parameterized queries</strong>.
-        Turso 0.8.4 matched 103. The two differences involve
+      <p>RattleSQL matched SQLite on <strong>113 parameterized queries</strong>.
+        Turso 0.8.4 matched 111. The two differences involve
         <a href="#count-pages">paging through counts</a>.</p>
-      <p>The 103 matches include 454 rows from three applications and a
+      <p>The 111 matches include 471 rows from three applications and a
         <a href="#spelling">spelling check</a> on all 3,503 titles.</p>
       <p>We also compared 358 queries from Turso’s test suite with SQLite 3.53.1.</p>
       <table aria-label="First sample compared with SQLite">
@@ -306,6 +310,26 @@ WHERE time('not a time');</pre>
       <div id="gap-rows"></div>
       <p>A 1 means the credit is missing. Page visits exclude the schema.
         <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/dialect.md#missing-composer-credits">Measurements</a></p>
+    </details>
+    <details id="credit-list">
+      <summary>Why does NOT IN return zero?</summary>
+      <p>Count the artists whose names never appear as a complete composer credit.
+        What happens if you leave the 977 missing credits in the list?</p>
+      <fieldset>
+        <legend>Composer credits</legend>
+        <input type="radio" name="exclusions" id="include-null" checked><label for="include-null">All</label>
+        <input type="radio" name="exclusions" id="exclude-null"><label for="exclude-null">Known only</label>
+      </fieldset>
+      <div class="plans">
+        <div aria-live="polite">
+          <output id="excluded" for="include-null exclude-null"></output>
+          <p id="exclusion-note"></p>
+        </div>
+        <pre id="exclusion-sql"></pre>
+      </div>
+      <p>SQLite, RattleSQL and Turso 0.8.4 agree on both counts.
+        <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/cli.md#matching-text-with-a-subquery">Reproduce</a>
+        with <code>make turso-compare</code>.</p>
     </details>
     <details id="duration">
       <summary>Does a 40-minute album fit in 40 minutes?</summary>

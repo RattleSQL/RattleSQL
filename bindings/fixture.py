@@ -63,6 +63,22 @@ def parameter_cases(path):
         cases = [("SELECT id FROM names WHERE label LIKE ? ORDER BY id", [pattern])
                  for pattern in ("_", "A\0b", "é", "雪_", "%ow%", "", None)]
         cases.extend([
+            ("SELECT id,label FROM names WHERE label IN (SELECT s FROM sample WHERE id>=?) ORDER BY id", [1]),
+            ("SELECT id,label FROM names WHERE label NOT IN (SELECT s FROM sample WHERE id>=?) ORDER BY id", [0]),
+            ("SELECT id,label FROM names WHERE label NOT IN (SELECT s FROM sample WHERE id>?) ORDER BY id", [80]),
+            ("SELECT id,b FROM sample WHERE b IN (SELECT raw FROM sample WHERE id>=?) ORDER BY id", [1]),
+            ("SELECT id,raw FROM sample WHERE raw NOT IN (SELECT b FROM sample WHERE id>=?) ORDER BY id", [4]),
+            ("SELECT id,s FROM sample WHERE insensitive IN (SELECT label FROM names WHERE id>=?) ORDER BY id", [1]),
+            ("SELECT id,s FROM sample WHERE trimmed IN (SELECT label FROM names WHERE label=?) ORDER BY id", ["a\0b"]),
+            ("SELECT count(*) FROM sample WHERE s IN (SELECT label FROM names WHERE label=?)", ["a\0b"]),
+            ("SELECT id FROM names WHERE label IN (SELECT s FROM sample WHERE b=?) ORDER BY id LIMIT ?", [b"a\0b", 2]),
+            # SQLite can scan the words index in text order. Define the ID
+            # order inside each input before taking a page across both.
+            ("SELECT ? AS src,id,s FROM (SELECT id,s FROM sample WHERE s IN "
+             "(SELECT label FROM names WHERE id>?) ORDER BY id) a UNION ALL "
+             "SELECT ?,id,label FROM (SELECT id,label FROM names WHERE label IN "
+             "(SELECT s FROM sample WHERE id>?) ORDER BY id) b LIMIT ? OFFSET ?",
+             ["sample", 0, "names", 1, 5, 4]),
             ("SELECT ? AS source,id,raw,? AS batch FROM sample WHERE id<=? UNION ALL "
              "SELECT ?,id,label,? FROM names WHERE id>=? LIMIT ? OFFSET ?",
              ["a\0b", b"\0\xff", 2, b"", "雪", 7, 4, 1]),
@@ -1871,6 +1887,11 @@ DATA_ERRORS = [
 
 
 REJECTED = [
+    ("SELECT id FROM names WHERE label IN (SELECT n FROM sample WHERE id>?)", [0]),
+    ("SELECT id FROM names WHERE label IN (SELECT b FROM sample WHERE id>?)", [0]),
+    ("SELECT id FROM sample WHERE raw IN (SELECT label FROM names WHERE id>?)", [0]),
+    ("SELECT id FROM names WHERE label IN (SELECT s FROM sample WHERE sample.id=names.id) LIMIT ?", [0]),
+    ("SELECT id FROM names WHERE label NOT IN (SELECT s FROM sample WHERE id=?) LIMIT 0", []),
     ("SELECT ? AS tag,id FROM sample LIMIT 0", []),
     ("SELECT ?,id FROM sample", [1, 2]),
     ("SELECT ? AS tag,id FROM sample WHERE tag=?", ["x", "x"]),

@@ -193,6 +193,7 @@ def run(app, env):
         ("Window choices", catalogue.CASE_WINDOWS, 4, 16),
         ("UNION ALL", catalogue.UNION_ALL, 5, 19),
         ("Track and album labels", catalogue.TAGGED, 8, 16),
+        ("Title and credit matches", catalogue.MEMBERSHIP, 8, 17),
     )
     names = [case[0] for _, cases, _, _ in suites for case in cases]
     if len(names) != len(set(names)):

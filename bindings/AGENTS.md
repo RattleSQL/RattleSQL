@@ -10,6 +10,8 @@ separate Bazel package and never change a checked target's proof mode to satisfy
   as permission to read the file alone. Run `make bindings-corpus` to check both sources on identical data.
 - Use the shared parameter cases in `fixture.py` for both Python and Node. Preserve integer-only C calls.
   Test invalid ranges, bad UTF-8 and unsupported comparisons before either result callback.
+  For a page across UNION ALL inputs, order each input inside a subquery. SQLite may use a text
+  index for IN and return the same IDs in a different order. Keep the exact page assertion.
   Keep data-dependent aggregate failures in DATA_ERRORS. Verify RSQL_READ after the column names,
   with no rows delivered for those cases. Streaming queries can still fail after earlier rows.
 - Compare typed output with SQLite, including embedded NULs, empty BLOBs and both integer limits.

@@ -214,6 +214,15 @@ outside RattleSQL packages.
 * [is_identifier_start](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/parser/src/lexer.rs#L181-L183)
   is copied in [token.rt](../../src/token.rt). Our tokenizer implements the quote and escape handling
   locally so it can serve both SQL and stored schemas without Turso's macro and AST dependencies.
+* [Combining queries](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/union_all.sqltest)
+  supplies four SELECTs. [Aggregate pagination](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/compound-select-aggregate-arm-limit.sqltest)
+  adds eight. [The tests](../../tests/test_sql.py) use local tables and compare typed results with SQLite.
+  The provenance check ignores whitespace and final semicolons. RattleSQL shares a pair of counters
+  across row callbacks. Turso uses [VM registers](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/translate/compound_select.rs).
+* [finish_in_subquery_plan](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/translate/subquery.rs#L644-L715)
+  picks the comparison collation before building a temporary index. For two text columns,
+  [RattleSQL](../../src/join.rt) sorts the filtered values once with the left column's collation.
+  The [tests](../../tests/test_join.py) adapt in-nocase-subquery and in-subquery-collation-mismatch-falls-back.
 * [in-correlated-subquery.sql](in-correlated-subquery.sql) is the unmodified correlated setup from
   [in-index-seek.sqltest](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/in-index-seek.sqltest#L754-L780).
   [The test](../../tests/test_join.py) runs its original SELECT and adds NULLs and empty groups.

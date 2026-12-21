@@ -412,6 +412,24 @@ against dbstat. The memory figures use the same three-process method above with 
 as fixture producer. NULL makes some comparisons unknown, so IN and NOT IN counts need not sum
 to the number of items. The [limit test](../tests/test_join.py) rejects a 65,537th inner row.
 
+### Matching titles
+
+The second fixture in `make membership` holds 65,536 distinct titles per table.
+For half the pairs, only the case of the first four letters differs. The other
+half also have a trailing exclamation mark. Reverse the two tables to change
+the left column’s collation.
+
+| Left column | Matches | Records decoded | Data pages | Median peak KiB |
+|---|---:|---:|---:|---:|
+| catalog.title (NOCASE) | 32,768 | 131,072 | 581 | 5,140 |
+| imports.title (BINARY) | 0 | 131,072 | 581 | 5,076 |
+
+Both counts matched SQLite 3.45.1, 3.46.1 and 3.53.1. The memory figures come
+from three processes per query with the checked CLI and a SQLite 3.53.1 fixture.
+The reader scans each table once. It moves the inner keys into a sorted set and
+probes it for each outer row. Before deduplication, 16 MiB of text and BLOBs fit.
+[One more identical 1 MiB BLOB](../tests/test_join.py) exceeds the limit.
+
 ### What consumes memory?
 
 The old reader kept a set entry per visited page. In v0.2.0 each touched

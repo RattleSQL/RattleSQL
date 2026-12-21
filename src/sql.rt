@@ -3076,9 +3076,13 @@ fn select_predicates(selected: &mut [bool], program: &[Step]) {
 }
 
 // Resolve the key within the chosen scope. Rowids use the width as a sentinel.
-fn integer_key(field: Reference, table: &Table, scope: &Scope) -> Check<usize> {
+fn subquery_key(field: Reference, table: &Table, scope: &Scope) -> Check<usize> {
     validate_owner(&field, scope)?;
-    let slot = scope.slot(table, &field.owner, &field.column.ok_or("expected column")?)?;
+    scope.slot(table, &field.owner, &field.column.ok_or("expected column")?)
+}
+
+fn integer_key(field: Reference, table: &Table, scope: &Scope) -> Check<usize> {
+    let slot = subquery_key(field, table, scope)?;
     if slot < table.cols.len() && !table.cols[slot].integer { return Err("subquery needs INTEGER keys"); }
     Ok(slot)
 }
@@ -3202,9 +3206,9 @@ fn membership_query(t: &mut Tokens<'_>, schema: &[Row], outer: &Table, visible: 
     let negate = probe.eat("not");
     if !(probe.eat("in") && probe.eat("(") && probe.eat("select")) { return Ok(None); }
     t.rest = probe.rest;
-    let key = integer_key(field, outer, visible)?;
+    let key = subquery_key(field, outer, visible)?;
     let left = if key == outer.cols.len() { None } else { Some(key) };
-    if t.eat("null") { return Err(PrepareError::Sql("expected integer key in IN subquery")); }
+    if t.eat("null") { return Err(PrepareError::Sql("expected a column in IN subquery")); }
     let output = reference(t, false)?;
     t.expect("from")?;
     let name = t.name()?;
@@ -3213,19 +3217,33 @@ fn membership_query(t: &mut Tokens<'_>, schema: &[Row], outer: &Table, visible: 
     if table.leading.is_some() { return Err(PrepareError::Sql("expected rowid table in IN subquery")); }
     let source = match alias(t, true)? { Some(a) => a, None => name };
     let scope = Scope { result: false, left: source, sources: Vec::new(), merged: Vec::new(), booleans: visible.booleans, labels: Vec::new() };
-    let slot = integer_key(output, &table, &scope)?;
+    let slot = subquery_key(output, &table, &scope)?;
+    // Like Turso's finish_in_subquery_plan, resolve the comparison
+    // before collecting the RHS. The left column sets the collation.
+    let lhs = domain(outer, key);
+    let rhs = domain(&table, slot);
+    let kind = if lhs.integer && rhs.integer {
+        crate::join::Subquery::In
+    } else if (lhs.text && rhs.text) || (lhs.bytes && rhs.bytes && !lhs.text && !rhs.text) {
+        crate::join::Subquery::Values(lhs.collation.ok_or("unknown membership collation")?)
+    } else {
+        return Err(PrepareError::Sql("IN needs compatible INTEGER, TEXT or BLOB columns"));
+    };
     let width = table.cols.len();
     let mut bounds = Bounds::all();
     let pair = subquery_filter(t, outer, visible, &table, &scope, params, next, &mut bounds.program)?;
     plan_filter(&mut bounds, &table)?;
     t.expect(")")?;
     let kind = if let Some((group, inner)) = pair {
+        if !matches!(kind, crate::join::Subquery::In) {
+            return Err(PrepareError::Sql("correlated IN requires INTEGER keys"));
+        }
         select_fields(&mut bounds, &[slot, inner], width, &None);
         let outer = if group == outer.cols.len() { None } else { Some(group) };
         crate::join::Subquery::Correlated { outer, inner }
     } else {
         select_fields(&mut bounds, &[slot], width, &None);
-        crate::join::Subquery::In
+        kind
     };
     Ok(Some(crate::join::Membership { right, bounds, slot, width, left, negate, kind }))
 }

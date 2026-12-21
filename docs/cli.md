@@ -1915,7 +1915,7 @@ on the rowid or a compatible index. For a secondary index, order by
 the indexed field with an optional rowid tie breaker in the same direction.
 Use integer, text or BLOB keys. REAL operands and NOT IN require a scan.
 
-An integer subquery can supply the set instead.
+A subquery can supply the set instead.
 
 ```sql
 SELECT name FROM people
@@ -1924,12 +1924,13 @@ ORDER BY name;
 ```
 
 Use IN or NOT IN as the whole outer WHERE. Both tables must have rowids.
-Select one rowid or INTEGER column, with an optional filter on the inner table.
+Select one column, with an optional filter on the inner table. Use two integer keys
+(rowids or INTEGER columns) or [matching text or BLOB keys](#matching-text-with-a-subquery).
 The reader scans that input once, keeping up to 65,536 qualifying rows before
-deduplication. It tracks NULL separately. Both keys must hold integers or NULL.
+deduplication. It tracks NULL separately.
 `--stats` lists the inner scan before the outer one.
 
-One equality to a qualified outer key can restrict that set for each row.
+For integer keys, one equality to a qualified outer key can restrict that set for each row.
 On Chinook, this counts tracks whose album has a recording of at least
 ten minutes in the same genre.
 
@@ -1945,6 +1946,39 @@ The reader sorts (album, genre) pairs once. A NULL genre affects NOT IN
 only within its own album. An outer NULL album matches no inner row,
 so NOT IN succeeds even for a NULL genre. The [row limit](measurements.md#correlated-subqueries)
 applies to the inner input after its own filters and before splitting it into groups.
+
+#### Matching text with a subquery
+
+On main, 68 tracks in Chinook share a title with an album. Finding the first
+five takes seven data page visits. Counting all 68 takes 62 visits.
+
+```sql
+SELECT TrackId, Name FROM Track
+WHERE Name IN (SELECT Title FROM Album WHERE AlbumId <= 347)
+ORDER BY TrackId LIMIT 5;
+```
+
+The first two are *Balls to the Wall* and *Restless and Wild*.
+A match can come from any album in the list.
+
+[Try](https://rattlesql.dev/coverage.html#credit-list) the reverse test on artist names.
+
+```sql
+SELECT count(*) FROM Artist
+WHERE Name NOT IN (
+  SELECT Composer FROM Track
+  WHERE TrackId >= 1 AND Composer IS NOT NULL
+);
+```
+
+228 names never appear as a complete composer credit. Remove `AND Composer IS NOT NULL`
+and the count drops to zero. A missing credit makes every unsuccessful comparison
+with the list unknown. WHERE keeps only true results.
+
+Use two TEXT columns or two columns with BLOB or no affinity. For text the
+left column supplies BINARY, NOCASE or RTRIM. BLOBs compare byte for byte and
+stay distinct from text. The inner keys share a [16 MiB limit](measurements.md#matching-titles)
+before duplicates are removed. Mixed affinities and correlated text keys are unsupported.
 
 #### Pattern matching
 

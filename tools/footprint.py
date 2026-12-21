@@ -87,6 +87,39 @@ def membership(monitor, path):
         raise ValueError("membership fixture changed")
 
 
+def title_membership(monitor, path):
+    # 65,536 distinct labels on each side. Even IDs differ only in case.
+    # For odd IDs the last character differs too. Reverse the comparison
+    # to ask the same question with a case-sensitive left column.
+    with closing(sqlite3.connect(path)) as db:
+        db.executescript("""
+            PRAGMA page_size=4096;
+            CREATE TABLE catalog(title TEXT COLLATE NOCASE);
+            CREATE TABLE imports(title TEXT);
+            WITH RECURSIVE n(x) AS (VALUES(0) UNION ALL SELECT x+1 FROM n WHERE x<65535)
+            INSERT INTO imports SELECT printf('song-%05d',x) FROM n;
+            INSERT INTO catalog SELECT printf('SONG-%05d',rowid-1) ||
+                CASE WHEN rowid%2=0 THEN '!' ELSE '' END FROM imports;
+        """)
+    before = path.read_bytes()
+    with closing(sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
+        tables = {name: db.execute("SELECT rootpage, (SELECT count(*) FROM dbstat WHERE name=?), 65536 "
+                                   "FROM sqlite_schema WHERE name=?", (name, name)).fetchone()
+                  for name in ("catalog", "imports")}
+        print("65,536 distinct titles per input • 4,096-byte pages")
+        print("Query             Decoded  Table pages     KiB p50    Peaks (KiB)")
+        for label, left, right, expected in (("NOCASE", "catalog", "imports", 32768),
+                                             ("BINARY", "imports", "catalog", 0)):
+            sql = f"SELECT count(*) FROM {left} WHERE title IN (SELECT title FROM {right})"
+            count, = db.execute(sql).fetchone()
+            if count != expected:
+                raise ValueError(f"unexpected {label} title count: {count}")
+            measure(monitor, path, label, sql, 131072, answer=f"[{count}]\n", trees=[tables[right], tables[left]])
+            print(f"  {count:,} matching titles")
+    if before != path.read_bytes():
+        raise ValueError("title fixture changed")
+
+
 def summaries(monitor, path, baseline):
     scale.fixture(path)
     with closing(sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
@@ -127,7 +160,7 @@ def sort_limits(monitor, path):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
-    mode.add_argument("--membership", action="store_true", help="measure correlated subqueries on main")
+    mode.add_argument("--membership", action="store_true", help="measure correlated and text subqueries on main")
     mode.add_argument("--sort", action="store_true", help="measure three LIMIT and OFFSET combinations")
     mode.add_argument("--summary", action="store_true", help="compare scalar summaries on a table and subquery")
     parser.add_argument("--baseline", type=Path, help="also run the 65,536-row summary on an earlier executable")
@@ -146,6 +179,7 @@ if __name__ == "__main__":
             raise SystemExit(0)
         if args.membership:
             membership(monitor, Path(temp) / "membership.db")
+            title_membership(monitor, Path(temp) / "titles.db")
             raise SystemExit(0)
         deep_tree = Path(temp) / "deep.db"
         depth, pages = deep(deep_tree)

@@ -21,7 +21,7 @@ applying `upper` to a label built by `concat` in a common table expression.
 
 [Compare](https://rattlesql.dev/coverage.html#engines) RattleSQL on main, SQLite 3.53.1 and
 [pyturso 0.8.4](https://pypi.org/project/pyturso/0.8.4/). RattleSQL matched SQLite on
-**105 parameterized queries** and 3,961 rows. Turso matched 103 queries and 3,957 rows,
+**113 parameterized queries** and 3,978 rows. Turso matched 111 queries and 3,974 rows,
 including all 3,503 titles. Two [pages of counts](#paging-through-counts) differed.
 
 | Requests | Queries | Rows |
@@ -39,6 +39,7 @@ including all 3,503 titles. Two [pages of counts](#paging-through-counts) differ
 | [Conditional track names](cli.md#conditional-track-names) | 4 | 16 |
 | [Combined queries](cli.md#combining-queries) | 5 | 19 |
 | [Labels](cli.md#labeling-results) | 8 | 16 |
+| [Matching titles and credits](cli.md#matching-text-with-a-subquery) | 8 | 17 |
 | [Counts with and without LIMIT](#paging-through-counts) | 3 | 7 |
 | [Title spellings](#title-spellings) | 1 | 3,503 |
 

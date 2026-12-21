@@ -334,7 +334,8 @@ def credits(run, db):
         if cost["rows"] != counts[0] or answer["columns"] != ["track", "album", "artist"]:
             raise ValueError(f"unexpected credits for {ids}: {answer}")
         cases.append({"ids": ids, "work": [[pages, n] for _, pages, n in roots], "rows": answer["rows"]})
-    return {"sql": CREDIT_SQL, "tables": tables, "cases": cases, "orders": credit_orders(run, db)}
+    return {"sql": CREDIT_SQL, "tables": tables, "cases": cases, "orders": credit_orders(run, db),
+            "exclusions": exclusions(db)}
 
 
 MULTI_TABLE = [
@@ -1256,6 +1257,35 @@ UNION_ALL = [
      [1, 1, 1], (3, 6, 3)),
 ]
 
+TITLE_MATCH = "SELECT Title FROM Album WHERE AlbumId<=?"
+TITLE_SONGS = f"SELECT TrackId,Name FROM Track WHERE Name IN ({TITLE_MATCH}) ORDER BY TrackId LIMIT ?"
+TITLE_KINDS = (f"SELECT 'artist' AS kind,ArtistId AS id,Name FROM Artist WHERE Name IN ({TITLE_MATCH}) "
+               f"UNION ALL SELECT 'track',TrackId,Name FROM Track WHERE Name IN ({TITLE_MATCH})")
+
+def exclusions(db):
+    # The membership suite checks these same queries through all three readers.
+    return [{"sql": sql, "params": params, "count": db.execute(sql, params).fetchone()[0]}
+            for name, sql, params, _ in MEMBERSHIP if name in ("credits including NULL", "known credits only")]
+
+
+CREDIT_LIST = """SELECT count(*) FROM Artist
+WHERE Name NOT IN (
+  SELECT Composer FROM Track
+  WHERE TrackId >= ?"""
+
+MEMBERSHIP = [
+    ("songs with album titles", TITLE_SONGS, [347, 5], (5, 7, 447)),
+    ("title totals", f"SELECT count(*) FROM Track WHERE Name IN ({TITLE_MATCH})", [347], (1, 62, 3850)),
+    ("other titles", f"SELECT count(*) FROM Track WHERE Name NOT IN ({TITLE_MATCH})", [347], (1, 62, 3850)),
+    ("bands and songs", TITLE_KINDS, [20, 4], (6, 65, 3802)),
+    ("composers on the artist list", "SELECT count(*) FROM Track WHERE Composer IN "
+     "(SELECT Name FROM Artist WHERE ArtistId>=?)", [1], (1, 61, 3778)),
+    ("credits including NULL", CREDIT_LIST + "\n)", [1], (1, 61, 3778)),
+    ("known credits only", CREDIT_LIST + "\n    AND Composer IS NOT NULL\n)", [1], (1, 61, 3778)),
+    ("empty artist list", "SELECT count(*) FROM Track WHERE Composer NOT IN "
+     "(SELECT Name FROM Artist WHERE ArtistId<?)", [1], (1, 60, 3503)),
+]
+
 TAGGED_SEARCH = """SELECT ? AS kind,ArtistId AS id,Name AS title FROM Artist WHERE ArtistId=?
 UNION ALL SELECT ?,AlbumId,Title FROM Album WHERE AlbumId=?
 UNION ALL SELECT ?,TrackId,Name FROM Track WHERE TrackId=?"""
@@ -1822,6 +1852,7 @@ def run(app, env):
                                ("joined windows", JOIN_WINDOWS), ("conditional windows", CASE_WINDOWS),
                                ("union all", UNION_ALL + COUNT_PAGES),
                                ("tagged", TAGGED),
+                               ("membership", MEMBERSHIP),
                                ("window collations", WINDOW_COLLATIONS), ("result collations", ORDER_COLLATIONS),
                                ("frame values", FRAME_VALUES + FRAME_EXPRESSIONS), ("moving", MOVING),
                                ("grouped windows", GROUP_WINDOWS), ("rolling", DURATIONS),

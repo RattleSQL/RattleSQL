@@ -38,6 +38,60 @@ class TypedParameters(unittest.TestCase):
                         self.assertEqual([tuple(map(type, row)) for row in rows], types)
         self.assertEqual(self.path.read_bytes(), self.image)
 
+    def test_membership_pages(self):
+        # Keep case, trailing spaces, embedded zeros and numeric precision
+        # independent of the source order and the storage class of the tag.
+        path = self.path.with_name("sets.db")
+        rng = random.Random(5011)
+        keys = [None, 1, 1.5, 2**53, 2**53+1, float(2**53), -2**63, 2**63-1, "", "x", "X",
+                "a\0b", "A\0C", "AB\0e", "abc ", "ABC", "雪", "ß", "SS", "Å", "å", b"", b"\0", b"x", b"X"]
+        with closing(sqlite3.connect(path)) as db:
+            for table in ("a", "b"):
+                db.execute(f"CREATE TABLE {table}(id INTEGER PRIMARY KEY, v TEXT, n TEXT COLLATE NOCASE, "
+                           "r TEXT COLLATE RTRIM, x BLOB, u)")
+                db.execute(f"CREATE INDEX i{table} ON {table}(n)")
+                values = keys + [rng.choice(keys) for _ in range(75)]
+                rng.shuffle(values)
+                db.executemany(f"INSERT INTO {table} VALUES(?,?,?,?,?,?)",
+                               [(i, v, v, v, v, v) for i, v in enumerate(values)])
+            db.commit()
+        image = path.read_bytes()
+        with closing(sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1", uri=True)) as ref, \
+                closing(rattlesql.connect_image(image)) as db:
+            for _ in range(4096):
+                cols = rng.choice(("vnr", "xu"))
+                left, right = rng.choice(cols), rng.choice(cols)
+                op = rng.choice(("IN", "NOT IN"))
+                sql = (f"SELECT ? AS origin,id,{left} FROM a WHERE {left} {op} "
+                       f"(SELECT {right} FROM b WHERE id BETWEEN ? AND ?) ORDER BY id LIMIT ? OFFSET ?")
+                args = [rng.choice(("a", "b", b"\0", None)), rng.randrange(106), rng.randrange(106),
+                        rng.randrange(106), rng.randrange(12)]
+                self.compare_page(ref, db, sql, args)
+        self.assertEqual(path.read_bytes(), image)
+
+    def compare_page(self, ref, db, sql, args):
+        expected = ref.execute(sql, args)
+        actual = db.execute(sql, args)
+        self.assertEqual([d[0] for d in actual.description], [d[0] for d in expected.description], sql)
+        rows, reference = actual.fetchall(), expected.fetchall()
+        self.assertEqual(rows, reference, (sql, args))
+        self.assertEqual([tuple(map(type, r)) for r in rows],
+                         [tuple(map(type, r)) for r in reference], (sql, args))
+
+    def test_membership_scan_order(self):
+        # Without a specified order compare the entire multiset. Check
+        # pagination against this reader's own order, including duplicates.
+        sql = ("SELECT ? AS src,id,s FROM sample WHERE s IN (SELECT label FROM names WHERE id>?) "
+               "UNION ALL SELECT ?,id,label FROM names WHERE label IN (SELECT s FROM sample WHERE id>?)")
+        args = ["sample", 0, "names", 1]
+        with closing(sqlite3.connect(self.path.as_uri() + "?mode=ro&immutable=1", uri=True)) as ref:
+            expected = ref.execute(sql, args).fetchall()
+        for read, source in ((rattlesql.query, self.path), (rattlesql.query_image, self.image)):
+            rows = read(source, sql, args)
+            self.assertCountEqual([tuple((type(v), v) for v in row) for row in rows],
+                                  [tuple((type(v), v) for v in row) for row in expected])
+            self.assertEqual(read(source, sql + " LIMIT ? OFFSET ?", [*args, 5, 1]), rows[1:6])
+
     def test_union_pages(self):
         # Page across every pair of scans, misses, summaries and projections.
         # OFFSET consumes result rows, including an empty input's COUNT.
@@ -56,13 +110,7 @@ class TypedParameters(unittest.TestCase):
             for (left, a), (right, b), take, skip in product(arms, arms, (0, 1, 2, 8), (0, 1, 3, 8)):
                 sql = f"{left} UNION ALL {right} LIMIT ? OFFSET ?"
                 args = a + b + [take, skip]
-                expected = ref.execute(sql, args)
-                actual = db.execute(sql, args)
-                self.assertEqual([d[0] for d in actual.description], [d[0] for d in expected.description], sql)
-                rows, reference = actual.fetchall(), expected.fetchall()
-                self.assertEqual(rows, reference, (sql, args))
-                self.assertEqual([tuple(map(type, r)) for r in rows],
-                                 [tuple(map(type, r)) for r in reference], (sql, args))
+                self.compare_page(ref, db, sql, args)
 
     def test_frame_parameter_budget(self):
         # A constant BLOB is a bound operand. Each returned copy still

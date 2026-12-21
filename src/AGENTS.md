@@ -201,6 +201,9 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   Keep CASE jumps forward and local to one predicate program. A selected NULL must skip remaining
   guards. Test this with a later LIKE on BLOB data. Include every guard slot when skipping fields.
   Resolve IN subqueries in their own scope. Keep the empty set distinct from a set containing only NULL.
+  For uncorrelated text IN, compare, deduplicate and probe with the left column's collation.
+  Preserve BLOB storage even in a TEXT column. Count rows and payload before dropping duplicates.
+  Run test_membership_collation, test_membership_payload and make membership on both builds.
   For correlated IN, keep NULL membership local to each group. An absent or NULL correlation key
   yields an empty set, even for a NULL left value. Include both columns on each side of a projection.
   For EXISTS, resolve one qualified outer key and treat NULL equality as no witness, even for NOT EXISTS.

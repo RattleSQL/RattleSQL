@@ -37,7 +37,7 @@ function showRows(item, name, {columns, rows}) {
 
 function openRequest() {
   const item = document.getElementById(location.hash.slice(1));
-  if (item?.matches('#engines, #count-pages, #extra, #navigation, #frames, #credits, #missing-credits, #spelling, #neighbors, #albums, #duration, #filter, #picks, #elements, #records, #playlist-cuts, #discs, #totals, #ties, #limit, #tracks-never-sold, #self-titled, #catalogue details, #issues details, #airports details')) {
+  if (item?.matches('#engines, #count-pages, #credit-list, #extra, #navigation, #frames, #credits, #missing-credits, #spelling, #neighbors, #albums, #duration, #filter, #picks, #elements, #records, #playlist-cuts, #discs, #totals, #ties, #limit, #tracks-never-sold, #self-titled, #catalogue details, #issues details, #airports details')) {
     item.open = true;
     item.scrollIntoView();
   }
@@ -56,6 +56,26 @@ function application(list, score, requests, rows) {
     if (matched) showRows(item, name, result ?? rows[name]);
   }
   document.getElementById(score).value = requests.filter(r => r.matched).length + ' / ' + requests.length;
+}
+
+function showExclusions(cases) {
+  const control = document.getElementById('exclude-null');
+  const code = document.getElementById('exclusion-sql');
+  function display() {
+    const {sql, params, count} = cases[control.checked ? 1 : 0];
+    document.getElementById('excluded').textContent = count + ' artists';
+    document.getElementById('exclusion-note').textContent = control.checked
+      ? 'A name passes when no known credit matches it exactly.'
+      : 'A single NULL makes a missing name an unknown result. WHERE keeps only true results.';
+    code.textContent = '';
+    for (const line of sql.replace('?', params[0]).split('\n')) {
+      if (code.textContent) code.append('\n');
+      if (line.includes('IS NOT NULL')) append(code, 'mark', line);
+      else code.append(line);
+    }
+  }
+  document.querySelector('#credit-list fieldset').addEventListener('change', display);
+  display();
 }
 
 function showCounts(pages) {
@@ -727,6 +747,7 @@ async function report() {
   showLimits(limits);
   showCredits(credits);
   showMissingCredits(credits.orders);
+  showExclusions(credits.exclusions);
   showFilter(filters);
   showPicks(filters.picks);
   showElements(elements);

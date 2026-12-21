@@ -12,6 +12,9 @@
   `scale.py` measures a separate million-row workload. `footprint.py` uses `peak.c` to measure only
   the native CLI's peak RSS. Keep `make membership` separate from the v0.1.0 workload. Check each
   input tree against dbstat and compare counts with SQLite before reporting memory. All honor `RATTLESQL_BIN`. Keep the 512-byte and 4 KiB fixtures distinct.
+  For title membership, reverse the sources to change the left collation. Assert the matching counts
+  and one visit per data page. Include the two NOT IN composer lists from credits.json in both
+  catalogue.py and turso_compare.py. Keep the NULL case separate from the empty artist list.
   In scale.py, hold the 32 distinct lookup keys fixed between VALUES and the longer JSON batch.
   Compare every position and NULL before checking page visits. More rows still cost parsing and output.
   The 4 KiB summary fixture feeds make scale, make summaries and footprint.py --summary.

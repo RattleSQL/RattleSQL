@@ -392,6 +392,7 @@ impl Join {
 // only the first inner match, even if the selected value is NULL.
 pub enum Subquery {
     In,
+    Values(crate::sort::Collation),
     Exists,
     Any,
     Correlated { outer: Option<usize>, inner: usize }, // correlation keys for IN
@@ -421,9 +422,11 @@ impl Membership {
         let b = &plan.bounds;
         let mut keys = Vec::new();
         let mut groups = Vec::new();
+        let mut values = Vec::new();
+        let mut room = BYTES;
         let mut has_null = false;
         let mut count = 0;
-        let mut stats = tree::scan_after(db, self.right, &self.bounds, first, prior, |row| {
+        let mut stats = tree::scan_after(db, self.right, &self.bounds, first, prior, |mut row| {
             if row.fields.len() != self.width { return Err("subquery record does not match schema"); }
             if count == 65536 { return Err("subquery row limit exceeded"); }
             count += 1;
@@ -432,6 +435,18 @@ impl Membership {
                 // member, however, changes NOT IN for this group alone.
                 if let Some(group) = member_key(&row, inner)? {
                     groups.push((group, member_key(&row, self.slot)?));
+                }
+            } else if matches!(self.kind, Subquery::Values(_)) {
+                // Charge every qualifying key before deduplication. Move
+                // its bytes out of this row, discarding all other fields.
+                if self.slot >= row.fields.len() { return Err("missing membership key"); }
+                let key = row.fields.swap_remove(self.slot);
+                if matches!(key, Value::Null) { has_null = true; }
+                else {
+                    let bytes = Buffer::size(&key);
+                    if bytes > room { return Err("subquery payload limit exceeded"); }
+                    room -= bytes;
+                    values.push(key);
                 }
             } else if let Some(key) = member_key(&row, self.slot)? {
                 keys.push(key);
@@ -459,6 +474,9 @@ impl Membership {
                 probe.program.push(crate::filter::Step::InGroup {
                     key: self.left, group: outer, members: groups, negate: self.negate,
                 });
+            }
+            Subquery::Values(collation) => {
+                probe.test = crate::filter::Test::members(values, collation, has_null, self.negate);
             }
             Subquery::In => probe.test = crate::filter::Test::Set(keys, has_null, self.negate),
             Subquery::Exists => probe.test = crate::filter::Test::Exists(keys, self.negate),

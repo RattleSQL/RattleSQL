@@ -25,6 +25,8 @@ class Progress(unittest.TestCase):
             for sql, params in [(COUNT, []), ("SELECT id FROM samples WHERE s=?", ["never"]),
                                 ("SELECT b FROM samples WHERE id=257", []),
                                 ("SELECT id FROM samples WHERE id IN (SELECT id FROM samples)", []),
+                                ("SELECT id FROM samples WHERE s IN (SELECT s FROM samples)", []),
+                                ("SELECT id FROM samples WHERE b NOT IN (SELECT b FROM samples)", []),
                                 ("SELECT x.id FROM samples x WHERE EXISTS (SELECT 1 FROM samples y "
                                  "WHERE y.id=x.id)", []),
                                 ("WITH q AS (SELECT id FROM samples) SELECT count(*) FROM q", []),
@@ -164,7 +166,8 @@ class Progress(unittest.TestCase):
                       "SELECT a.id FROM a JOIN b USING(id)")
             window = ("SELECT a.id,lag(b.s) OVER (ORDER BY a.id) FROM samples a "
                       "JOIN samples b ON a.id=b.id WHERE a.id=1")
-            for query in (membership, exists, correlated, joined, window):
+            titles = "SELECT id FROM samples WHERE s IN (SELECT s FROM samples WHERE id=1)"
+            for query in (membership, titles, exists, correlated, joined, window):
                 events.clear()
                 self.assertFalse(visit(source, query, self.fail, on_progress=stop, every=1))
                 self.assertEqual(events, [*one, boundary])

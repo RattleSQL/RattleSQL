@@ -50,11 +50,18 @@ pub enum Test {
     Pattern { pattern: String, negated: bool, glob: bool },
     List(Vec<Value>, bool), // IN values, negated
     Exists(Vec<i64>, bool), // non-NULL integer keys, negated
+    Members(Vec<Value>, crate::sort::Collation, bool, bool), // sorted values, collation, NULL, negated
     Set(Vec<i64>, bool, bool), // distinct integer keys, includes NULL, negated
     Different(Number), // two intervals, requires a scan
 }
 
 impl Test {
+    pub fn members(mut keys: Vec<Value>, collation: crate::sort::Collation, has_null: bool, negate: bool) -> Self {
+        keys.sort_unstable_by(|a, b| crate::sort::collated(a, b, false, collation).cmp(&0));
+        keys.dedup_by(|a, b| crate::sort::collated(a, b, false, collation) == 0);
+        Self::Members(keys, collation, has_null, negate)
+    }
+
     pub fn bytes(&self) -> Option<&Value> {
         if let Test::Bytes(value) = self { Some(value) } else { None }
     }
@@ -72,7 +79,7 @@ impl Test {
     pub fn seekable(&self) -> bool {
         !matches!(self, Test::Different(_) | Test::Outside(_, _) | Test::NullBound { .. }
             | Test::Unknown | Test::TruthyText | Test::Pattern { .. }
-            | Test::List(_, _) | Test::Set(_, _, _) | Test::Exists(_, _))
+            | Test::List(_, _) | Test::Members(..) | Test::Set(_, _, _) | Test::Exists(_, _))
     }
 
     // Only rowids are discrete. Moving an endpoint by one on an ordinary
@@ -148,6 +155,9 @@ impl Test {
                 _ => Err("EXISTS subquery requires stored integer keys"),
             };
         }
+        if let Test::Members(keys, collation, has_null, negate) = self {
+            return Ok(member_truth(value, keys, *collation, *has_null, *negate) == Some(true));
+        }
         if let Test::Set(keys, has_null, negated) = self {
             if keys.is_empty() && !*has_null { return Ok(*negated); }
             return match value {
@@ -175,6 +185,9 @@ impl Test {
     // The ordinary scan only needs a pass/fail decision. An enclosing
     // NOT must also distinguish a definite miss from unknown.
     pub fn truth(&self, value: &Value) -> crate::Check<Option<bool>> {
+        if let Test::Members(keys, collation, has_null, negate) = self {
+            return Ok(member_truth(value, keys, *collation, *has_null, *negate));
+        }
         if let Test::List(items, negated) = self { return Ok(list_truth(value, items, *negated)); }
         if matches!(self, Test::Unknown) { return Ok(None); }
         if let Test::NullBound { known, lower, negated } = self {
@@ -230,6 +243,16 @@ fn null_bound(value: &Value, known: Number, lower: bool, negated: bool) -> Optio
     if matches!(value, Value::Null) { return None; }
     let side = known.side(value);
     if (lower && side < 0) || (!lower && side > 0) { Some(negated) } else { None }
+}
+
+fn member_truth(value: &Value, keys: &[Value], collation: crate::sort::Collation,
+                has_null: bool, negate: bool) -> Option<bool> {
+    if keys.is_empty() && !has_null { return Some(negate); }
+    if matches!(value, Value::Null) { return None; }
+    if keys.binary_search_by(|k| crate::sort::collated(k, value, false, collation).cmp(&0)).is_ok() {
+        return Some(!negate);
+    }
+    if has_null { None } else { Some(negate) }
 }
 
 fn list_truth(value: &Value, items: &[Value], negate: bool) -> Option<bool> {

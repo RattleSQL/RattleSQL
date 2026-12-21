@@ -342,5 +342,21 @@
         "decoded": 28
       }
     }
+  ],
+  "exclusions": [
+    {
+      "sql": "SELECT count(*) FROM Artist\nWHERE Name NOT IN (\n  SELECT Composer FROM Track\n  WHERE TrackId >= ?\n)",
+      "params": [
+        1
+      ],
+      "count": 0
+    },
+    {
+      "sql": "SELECT count(*) FROM Artist\nWHERE Name NOT IN (\n  SELECT Composer FROM Track\n  WHERE TrackId >= ?\n    AND Composer IS NOT NULL\n)",
+      "params": [
+        1
+      ],
+      "count": 228
+    }
   ]
 }

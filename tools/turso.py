@@ -1,4 +1,5 @@
 """Check the provenance of the Turso code and SQL used here, without executing downloads."""
+import ast
 from pathlib import Path
 from urllib.request import urlopen
 
@@ -86,10 +87,10 @@ if __name__ == "__main__":
     start = value.index("enum ComparisonOp {")
     end = value.index("\n}", start) + 2
     check(value[start:end] in (ROOT / "src/filter.rt").read_text(), "ComparisonOp enum")
-    ast = upstream("ast/lib.rs")
-    start = ast.index("pub enum Indexed {")
-    end = ast.index("\n}", start) + 2
-    check(ast[start:end] in (ROOT / "src/sql.rt").read_text(), "Indexed enum")
+    ast_source = upstream("ast/lib.rs")
+    start = ast_source.index("pub enum Indexed {")
+    end = ast_source.index("\n}", start) + 2
+    check(ast_source[start:end] in (ROOT / "src/sql.rt").read_text(), "Indexed enum")
     like = upstream("sqlite/conformance/sqlite-sqltests/like.sqltest")
     tests = (ROOT / "tests/test_turso.py").read_text()
     for name in ("where-like", "where-like-case-insensitive", "where-like-underscore",
@@ -100,6 +101,16 @@ if __name__ == "__main__":
     for name in ("where-glob", "where-glob-question-mark"):
         sql = glob.split(f"test {name} {{\n", 1)[1].split("\n}", 1)[0].strip()
         check(sql in tests, name)
+    # The local fixtures adapt the DDL but keep the SELECTs intact.
+    # These queries have no whitespace inside string literals.
+    statements = {" ".join(node.value.split()) for node in ast.walk(ast.parse((ROOT / "tests/test_sql.py").read_text()))
+                  if isinstance(node, ast.Constant) and isinstance(node.value, str)}
+    for source, size in (("union_all", 4), ("compound-select-aggregate-arm-limit", 8)):
+        raw = upstream(f"sqlite/conformance/sqlite-sqltests/{source}.sqltest")
+        queries = [" ".join(sql.split()) for case in raw.split("\ntest ")[1:]
+                   for sql in case.split("{", 1)[1].split("}", 1)[0].split(";") if "UNION ALL" in sql]
+        check(len(queries) == size and all(q in statements for q in queries), f"{size} reads from {source}")
+
     name = "in-correlated-subquery"
     membership = upstream("sqlite/conformance/sqlite-sqltests/in-index-seek.sqltest")
     setup = membership.split("setup correlated {\n", 1)[1].split("\n}", 1)[0] + "\n"
