@@ -210,6 +210,26 @@ class TypedParameters(unittest.TestCase):
                     for (take, skip), (n, start) in product(pages, repeat=2):
                         self.compare_page(ref, db, sql, [12, 4, take, skip, start, n])
 
+    def test_numeric_predicate_pages(self):
+        rng = random.Random(6613)
+        values = [0, None, 1, -1, 2, 7, -4, 2**63-1, -2**63]
+        with closing(sqlite3.connect(self.path.as_uri() + "?mode=ro&immutable=1", uri=True)) as ref, \
+                closing(rattlesql.connect_image(self.image)) as db:
+            for i in range(4096):
+                op = rng.choice(["+", "-", "*", "/", "%", "&", "|", "<<", ">>"])
+                a, b = rng.sample(["x", "y", "id", "r", "rowid"], 2)
+                expr = rng.choice([f"{a}{op}{b}", f"{a}{op}?", f"?{op}{b}"])
+                args = rng.choices(values, k=expr.count("?"))
+                if i % 2:
+                    stmt = (f"SELECT count(*) FILTER (WHERE {expr}),count(*) FILTER (WHERE NOT {expr}),"
+                            f"count(*) FILTER (WHERE ({expr}) IS NULL) FROM pairs WHERE id>=?")
+                    self.compare_page(ref, db, stmt, args * 3 + [rng.randrange(9)])
+                else:
+                    pred = rng.choice([f"({expr})>?", f"({expr}<? OR x IS NULL)", f"NOT ({expr}=?)"])
+                    stmt = (f"SELECT id FROM pairs WHERE {pred} AND id>=? "
+                            "ORDER BY id LIMIT ? OFFSET ?")
+                    self.compare_page(ref, db, stmt, args + [rng.choice(values), rng.randrange(6), 4, rng.randrange(4)])
+
     def test_numeric_key_pages(self):
         rng = random.Random(4401)
         with closing(sqlite3.connect(self.path.as_uri() + "?mode=ro&immutable=1", uri=True)) as ref, \

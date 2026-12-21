@@ -1433,6 +1433,33 @@ RECORDINGS = [
     ("size difference", PAIR, [1234, 1267], (1, 116, 7006)),
 ]
 
+# Reuse the recording chart's duration, units and secondary ordering.
+COMPACT = RATES.replace("WHERE t.Name = ?", "WHERE t.Name = ?\n  AND t.Bytes / t.Milliseconds < ?")
+RATE_COUNTS = """SELECT count(*) FILTER (WHERE Bytes/Milliseconds<?),
+       count(*) FILTER (WHERE Bytes/Milliseconds BETWEEN ? AND ?),
+       count(*) FILTER (WHERE Bytes/Milliseconds>=?) FROM Track"""
+RATE_PICKS = """SELECT TrackId,Name,Bytes/Milliseconds AS rate
+FROM Track WHERE Bytes/Milliseconds>=? ORDER BY rate DESC,TrackId LIMIT ?"""
+LARGER = """SELECT other.TrackId,other.Milliseconds-t.Milliseconds AS extra_ms
+FROM Track t JOIN Track other ON t.Name=other.Name AND other.Bytes-t.Bytes>?
+WHERE t.TrackId=? ORDER BY extra_ms,other.TrackId"""
+SHORT_SLOTS = """SELECT TrackId,Name,? - Milliseconds AS spare_ms FROM Track
+WHERE ? - Milliseconds BETWEEN 0 AND ? ORDER BY spare_ms,TrackId"""
+LONG_TRACKS = """SELECT TrackId, Name, Milliseconds / ? AS minutes FROM Track{}
+WHERE AlbumId=? AND Milliseconds / ?>=? ORDER BY minutes DESC, TrackId"""
+NUMERIC_FILTERS = [
+    ("rate groups", RATE_COUNTS, [20, 20, 39, 40], (1, 58, 3503)),
+    ("top files", RATE_PICKS, [40, 3], (3, 58, 3503)),
+    ("larger files", LARGER, [10000000, 1234], (2, 60, 3504)),
+    ("within 150 ms", SHORT_SLOTS, [180000, 180000, 150], (3, 58, 3503)),
+    ("album length auto", LONG_TRACKS.format(""), [60000, 1, 60000, 5], (1, 4, 20)),
+    ("album length scan", LONG_TRACKS.format(" NOT INDEXED"), [60000, 1, 60000, 5], (1, 58, 3503)),
+    ("album length index", LONG_TRACKS.format(" INDEXED BY IFK_TrackAlbumId"), [60000, 1, 60000, 5], (1, 4, 20)),
+    ("compact fear", COMPACT, ["Fear Of The Dark", 25], (2, 62, 3850)),
+    ("compact beast", COMPACT, ["The Number Of The Beast", 25], (3, 62, 3850)),
+    ("compact wasting", COMPACT, ["Wasting Love", 25], (2, 62, 3850)),
+]
+
 # Each named column is populated in every row on this snapshot. Check
 # the same ranking, page visits and difference in record decoding.
 TABLES = ("Album", "Artist", "Customer", "Employee", "Genre", "Invoice", "InvoiceLine",
@@ -1993,14 +2020,16 @@ def run(app, env):
         counts = [(root[name], pages, db.execute(f"SELECT count(*) FROM {name}").fetchone()[0])
                   for name, pages in zip(TABLES, (4, 3, 3, 1, 1, 10, 14, 1, 1, 24, 58))]
         only_pages = [(r, p, 0) for r, p, _ in counts]
+        album_lookup = [(root["IFK_TrackAlbumId"], 2, 10), (root["Track"], 2, 10)]
         sequence_reads = {
+            "album length auto": album_lookup, "album length index": album_lookup,
+            "album length scan": [(root["Track"], 58, 3503)],
             "column counts": counts, "all table counts": only_pages, "label counts": only_pages,
             "largest tables": only_pages, "smallest tables": only_pages,
             "first album only": [(root["IFK_TrackAlbumId"], 2, 4), (root["Track"], 2, 4)],
-            "two releases": [(root["IFK_TrackAlbumId"], 2, 10), (root["Track"], 2, 10),
-                             (root["IFK_TrackAlbumId"], 2, 2), (root["Track"], 2, 2)],
+            "two releases": album_lookup + [(root["IFK_TrackAlbumId"], 2, 2), (root["Track"], 2, 2)],
             "album sequence": [(root["Track"], 58, 3503), (root["Album"], 2, 1)],
-            "indexed sequence": [(root["IFK_TrackAlbumId"], 2, 10), (root["Track"], 2, 10), (root["Album"], 2, 1)],
+            "indexed sequence": album_lookup + [(root["Album"], 2, 1)],
         }
         winners = {}
         album_results = {}
@@ -2025,6 +2054,7 @@ def run(app, env):
                                ("ordered union", ORDERED_UNION), ("title sets", TITLE_SETS),
                                ("mixed sets", MIXED_TITLES), ("compound pages", SET_PAGES),
                                ("table counts", INVENTORIES), ("recordings", RECORDINGS), ("radio", RADIO),
+                               ("numeric filters", NUMERIC_FILTERS),
                                ("membership", MEMBERSHIP),
                                ("window collations", WINDOW_COLLATIONS), ("result collations", ORDER_COLLATIONS),
                                ("frame values", FRAME_VALUES + FRAME_EXPRESSIONS), ("moving", MOVING),
@@ -2050,7 +2080,7 @@ def run(app, env):
                     if any(row[3] + row[4] != params[0] or row[4] < 0 for row in answer["rows"]):
                         raise ValueError(f"invalid remaining airtime for {name}")
                     slots.append({"ms": params[0], "rows": answer["rows"]})
-                if group == "recordings":
+                if group in ("recordings", "numeric filters"):
                     recordings[name] = answer["rows"]
                 if group == "title sets":
                     titles_seen[name] = {"sql": sql, "params": params, **answer}
@@ -2092,7 +2122,16 @@ def run(app, env):
         if sorted((title, rate) for _, title, rate in rates) != sorted(
                 (song["title"], row[3]) for song in songs[:2] for row in song["rows"]):
             raise ValueError("combined pages changed the recording rates")
-        if {"sql": RATES, "songs": songs} != json.loads((ROOT / "site/rates.json").read_text()):
+        for (name, _, _, _), song in zip(RECORDINGS[:3], songs, strict=True):
+            if recordings["compact " + name] != [row for row in song["rows"] if row[3] < 25]:
+                raise ValueError(f"review the rate cutoff for {name}")
+        if recordings["rate groups"] != [[309, 2871, 323]]:
+            raise ValueError("review the distribution of track sizes")
+        if recordings["within 150 ms"] != [[r[0], r[1], r[4]] for r in slots[0]["rows"]]:
+            raise ValueError("150 ms window no longer finds the three closest tracks")
+        if not recordings["album length auto"] == recordings["album length scan"] == recordings["album length index"]:
+            raise ValueError("track lengths changed with the access path")
+        if {"sql": RATES, "compact": COMPACT, "songs": songs} != json.loads((ROOT / "site/rates.json").read_text()):
             raise ValueError("review recording rates in site/rates.json")
         inventory = table_inventory(sequences["all table counts"]["rows"], count_scans)
         recorded = {"sql": LIBRARY, "pages": search, "sets": sets, "inventory": inventory}

@@ -1,5 +1,6 @@
 {
   "sql": "SELECT a.Title, t.Bytes, t.Milliseconds,\n       t.Bytes / t.Milliseconds AS kBps\nFROM Track t JOIN Album a\n  ON a.AlbumId = t.AlbumId\nWHERE t.Name = ?\nORDER BY kBps, t.TrackId",
+  "compact": "SELECT a.Title, t.Bytes, t.Milliseconds,\n       t.Bytes / t.Milliseconds AS kBps\nFROM Track t JOIN Album a\n  ON a.AlbumId = t.AlbumId\nWHERE t.Name = ?\n  AND t.Bytes / t.Milliseconds < ?\nORDER BY kBps, t.TrackId",
   "songs": [
     {
       "title": "Fear Of The Dark",

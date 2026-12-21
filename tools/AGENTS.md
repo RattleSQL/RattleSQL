@@ -183,7 +183,8 @@
   Keep the full compound-select-orderby file separate. Include constant SELECTs without @setup.
   Check all 63 reads and four invalid diagnostics in the CLI and both SDKs. Test changes in test_sql.py.
   Compare site/rates.json to the bound recording queries in catalogue.py. Keep byte counts and
-  milliseconds exact. The demo rounds file sizes only after checking integer kB/s.
+  milliseconds exact. Check the 25 kB/s filter against the original rows for each song. For album
+  lengths compare automatic and forced index roots with a full scan. Keep the ten candidates fixed.
   In site/radio.json preserve the track ID tie break. Test every slider step with webcheck.py,
   including the two 127 ms gaps at 3:15. Render the same limit and duration in the SQL.
 - `package.py` takes the checked executable and the pinned runtime's notices. Follow

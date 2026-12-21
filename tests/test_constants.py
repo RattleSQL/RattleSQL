@@ -305,6 +305,41 @@ class ConstantTests(DatabaseCase):
                          "SELECT q.x+q.r AS total,q.id FROM (SELECT id,r,x FROM t) q ORDER BY total,q.id")
         self.cli("SELECT x+rowid FROM t", error=True)
 
+    def test_numeric_predicates(self):
+        # Include a zero divisor, a stored integer with REAL affinity,
+        # overflow to REAL and both values of an unknown truth test.
+        rows = [(0, 0, 0, 1), (1, -1, 2, 2), (2**63-1, 1, -2, 3),
+                (-2**63, -1, 1.5, 4), (None, 3, None, 5), (-5, 2, 4, 6), (3, 0, 0, 7)]
+        for layout in ("", " WITHOUT ROWID"):
+            self.create("CREATE TABLE t(x INTEGER,y INTEGER,r REAL,id INTEGER PRIMARY KEY)" + layout, rows=rows)
+            for op in ("+", "-", "*", "/", "%", "&", "|", "<<", ">>"):
+                self.compare(f"SELECT id FROM t WHERE x{op}y>0 ORDER BY id",
+                             f"SELECT id FROM t WHERE (x{op}r) BETWEEN -1 AND 2 ORDER BY id",
+                             f"SELECT id FROM t WHERE NOT r{op}2 OR (2{op}r AND x IS NULL) ORDER BY id",
+                             f"SELECT id FROM t WHERE (x{op}y IS NULL OR id<3) AND id>1 ORDER BY id",
+                             f"SELECT count(*) FILTER (WHERE y{op}x),count(*) FILTER (WHERE NOT y{op}x),"
+                             f"count(*) FILTER (WHERE y{op}x IS NULL) FROM t")
+            self.compare("SELECT id FROM t WHERE x/y IS NULL ORDER BY id",
+                         "SELECT id FROM t WHERE NULL - y IS NULL ORDER BY id",
+                         "SELECT id FROM t WHERE id*2 IN (2,6,10) ORDER BY id",
+                         "SELECT id FROM t WHERE (id%2)=1 AND NOT (x/2=0 OR x-y<0) ORDER BY id",
+                         "SELECT y,count(*) FILTER (WHERE r/x>0) FROM t GROUP BY y ORDER BY y")
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,k INTEGER,r REAL,s TEXT);"
+                    "CREATE INDEX ix ON t(k);", rows=[(1, 1, 5, 'a'), (2, 1, 3, 'b'), (3, 2, None, 'c')])
+        self.compare("SELECT a.id,b.id FROM t a LEFT JOIN t b ON a.k=b.id AND b.r-a.r<1 ORDER BY a.id",
+                     "SELECT a.id,b.id FROM t a LEFT JOIN t b ON a.k=b.id WHERE a.id+b.r>5 ORDER BY a.id")
+        for hint in ("NOT INDEXED", "INDEXED BY ix"):
+            source = f" FROM t {hint} WHERE k=1"
+            self.compare("SELECT count(*) FILTER (WHERE rowid-k),count(*) FILTER (WHERE k-rowid<=0)" + source,
+                         "SELECT rowid" + source + " AND k-rowid < 0 ORDER BY rowid",
+                         "SELECT id" + source + " AND r/2>1.5 ORDER BY id",
+                         "SELECT id" + source + " AND id%2=1 ORDER BY id")
+        for expr in ("x + k", "k+s", "k+1+1", "k+1=s", "t.k+other.k", "k+'2'", "k*2<id"):
+            self.cli("SELECT id FROM t WHERE " + expr + " LIMIT 0", error=True)
+        self.create("CREATE TABLE t(x INTEGER,y REAL)", rows=[("bad", 2)])
+        for expr in ("x+y>1", "2-x", "y/x IS NULL"):
+            self.assertIn("stored numbers", self.cli("SELECT count(*) FROM t WHERE " + expr, error=True))
+
     def test_pair_inputs(self):
         self.create("""CREATE TABLE t(id INTEGER PRIMARY KEY,y INTEGER,x REAL,s TEXT);
                        INSERT INTO t VALUES(1,3,5,'a'),(2,3,-1.5,'b'),(3,4,2,'c'),(4,NULL,2,'d');
@@ -317,7 +352,7 @@ class ConstantTests(DatabaseCase):
                      "SELECT a.id,b.id,a.x+b.y AS s FROM t a LEFT JOIN t b ON b.id=a.y ORDER BY s,a.id",
                      "SELECT id,x+y,row_number() OVER (ORDER BY id) FROM t ORDER BY id")
         for sql in ("SELECT x+s FROM t", "SELECT s+x FROM t", "SELECT x+u.y FROM t",
-                    "SELECT x+y FROM t WHERE x+y>2", "SELECT x+rowid FROM t a JOIN t b ON a.id=b.id",
+                    "SELECT x+y FROM t WHERE x+y+1>2", "SELECT x+rowid FROM t a JOIN t b ON a.id=b.id",
                     "SELECT a.x+y FROM t a JOIN t b ON a.id=b.id", "SELECT x AS a,a+y FROM t",
                     "SELECT x+y AS k FROM t ORDER BY x+y+1", "SELECT x+y*z FROM t"):
             self.cli(sql + " LIMIT 0", error=True)

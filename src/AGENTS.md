@@ -284,6 +284,9 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   include operand order, storage class and REAL bits in Key::same. Keep the probe for a leading number
   separate from a signed aggregate. Check for an operator before treating a number as an ordinal or
   NULL as a tie. Test bound positions, aliases and repeated expressions in test_numeric_key_pages.
+  Share bound_arithmetic between sort keys and predicates. Distinguish (x+y)>0 from (x+y>0) and
+  reserve -> and ->> for JSON. Remap both Fields in Step::Arithmetic with Step::Columns. Keep
+  SQL UNKNOWN until the final truth test. Run test_numeric_predicate_pages and test_arrows.
 - For mod() use binary64 remainder. Keep % on SQLite's integer path. Resolve both fields before streaming
   and use physical slots for the second field, including WITHOUT ROWID. Only an index containing both can
   cover the projection. Include the divisor when comparing sort keys. Keep either implicit rowid as None

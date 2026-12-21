@@ -932,8 +932,40 @@ and takes 10,577,711 more bytes. Dividing bytes by milliseconds gives decimal
 kilobytes per second. Integer division drops the fraction, giving 40 and 16 kB/s.
 
 Integer overflow in addition, subtraction or multiplication promotes to REAL.
-Division by zero and NULL inputs give NULL. Text, BLOBs, chained operations
-and tests of the calculation in WHERE are unsupported.
+Division by zero and NULL inputs give NULL. Text, BLOBs and chained operations
+are unsupported.
+
+### Filtering on a calculation
+
+[Try](https://rattlesql.dev/coverage.html#rates) keeping only the recordings
+under 25 kB/s. Two of the four versions of *Fear Of The Dark* qualify.
+For a breakdown of all 3,503 tracks, test the rate inside each count.
+
+```sql
+SELECT count(*) FILTER (WHERE Bytes / Milliseconds < 20) AS light,
+       count(*) FILTER (WHERE Bytes / Milliseconds BETWEEN 20 AND 39) AS medium,
+       count(*) FILTER (WHERE Bytes / Milliseconds >= 40) AS heavy
+FROM Track;
+```
+
+The counts are 309, 2,871 and 323. RattleSQL reads Track once, visiting
+58 pages. The [test](../tools/catalogue.py) checks all three counts against
+SQLite and Turso.
+
+On main, WHERE, JOIN ON and FILTER can test one arithmetic operation on
+numeric columns. Use a numeric bound, test for NULL or use the result
+as a condition. A nonzero value passes. If `x/y` is NULL, both `WHERE x/y`
+and `WHERE NOT x/y` skip that row. Use `WHERE x/y IS NULL` to keep it.
+
+```sql
+SELECT TrackId, Name, Milliseconds / 60000 AS minutes
+FROM Track WHERE AlbumId = 1 AND Milliseconds / 60000 >= 5
+ORDER BY minutes DESC, TrackId;
+```
+
+One track qualifies. The AlbumId index narrows the scan to ten tracks in
+four page visits. With `NOT INDEXED`, the reader decodes all 3,503 records
+on 58 pages. The arithmetic test runs after the lookup in the indexed plan.
 
 ### Floating-point remainder
 

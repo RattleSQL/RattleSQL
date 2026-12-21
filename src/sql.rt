@@ -682,9 +682,9 @@ fn leading_column(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize)
     let parens = probe.eat("(");
     let mut token = Tokens { rest: probe.rest };
     sign(&mut token);
-    if !token.eat("?") && !token.eat("null") && scalar::decimal(token.rest.trim_start()) == 0 {
-        return Ok(None);
-    }
+    if token.eat("?") || token.eat("null") {
+        if !arithmetic_follows(&token) { return Ok(None); }
+    } else if scalar::decimal(token.rest.trim_start()) == 0 { return Ok(None); }
     let mut used = *next;
     let constant = scalar::numeric_argument(&mut probe, params, &mut used)?;
     let Ok(op) = probe.next() else { return Ok(None); };
@@ -910,18 +910,21 @@ fn stored_pattern(t: &mut Tokens<'_>, table: &Table, visible: &Scope, params: &[
     Ok(Some(Step::Pattern { input, pattern, concat, glob, test }))
 }
 
+fn numeric_step(table: &Table, key: usize, calc: Key, test: Test) -> Step {
+    let width = table.cols.len();
+    let left = if key == width { None } else { Some(table.cols[key].stored) };
+    if let Key::Pair { op, right, left_real, right_real } = calc {
+        let slot = if right == width { None } else { Some(right) };
+        return Step::Arithmetic(Field { slot: left, real: left_real }, op, Field { slot, real: right_real }, test);
+    }
+    Step::Computed(left, calc, test)
+}
+
 fn predicate(t: &mut Tokens<'_>, table: &Table, visible: &Scope, params: &[Cell<'_>],
              next: &mut usize) -> Prepared<Step> {
     let booleans = visible.booleans && unshadowed(table);
     if let Some((key, op)) = bound_modulo(t, table, visible, params, next)? {
-        let width = table.cols.len();
-        let left = if key == width { None } else { Some(table.cols[key].stored) };
-        let test = numeric_test(t, params, next, booleans)?;
-        if let Key::Pair { right: slot, .. } = op {
-            let right = if slot == width { None } else { Some(slot) };
-            return Ok(Step::Modulo(left, right, test));
-        }
-        return Ok(Step::Computed(left, op, test));
+        return Ok(numeric_step(table, key, op, numeric_test(t, params, next, booleans)?));
     }
     if let Some(key) = time_column(t, table, visible)? {
         let slot = if key == table.cols.len() { None } else { Some(table.cols[key].stored) };
@@ -1117,7 +1120,7 @@ pub fn condition(t: &mut Tokens<'_>, domain: &Domain, params: &[Cell<'_>], next:
 fn check_terms(program: &[Step]) -> Prepared<()> {
     if program.len() >= MAX_TERMS {
         let terms = program.iter().filter(|s| matches!(s, Step::Compare(..) | Step::Computed(..)
-            | Step::Modulo(..) | Step::Pattern { .. } | Step::Columns(..) | Step::Truth(_)));
+            | Step::Arithmetic(..) | Step::Pattern { .. } | Step::Columns(..) | Step::Truth(_)));
         if terms.count() >= MAX_TERMS { return Err(PrepareError::Sql("too many conditions")); }
     }
     Ok(())
@@ -1188,7 +1191,20 @@ fn term(t: &mut Tokens<'_>, table: &Table, visible: &Scope, params: &[Cell<'_>],
         inversions += 1;
         if inversions > 16 { return Err(PrepareError::Sql("too many NOT operators")); }
     }
-    if t.eat("(") {
+    // Distinguish (x+y)>0 from (x+y>0) before consuming a group or
+    // evaluating a leading constant. Failed probes cannot spend parameters.
+    let mut probe = Tokens { rest: t.rest };
+    let mut used = *next;
+    let operation = match bound_arithmetic(&mut probe, table, visible, params, &mut used) {
+        Err(_) if scalar::starts(t, booleans) => None,
+        other => other?,
+    };
+    if let Some((key, op)) = operation {
+        t.rest = probe.rest;
+        *next = used;
+        let test = numeric_test(t, params, next, booleans)?;
+        program.push(numeric_step(table, key, op, test));
+    } else if t.eat("(") {
         conditions(t, table, visible, params, next, program, depth + 1)?;
         t.expect(")")?;
     } else if scalar::starts(t, booleans) {
@@ -1411,11 +1427,7 @@ fn remap_filter<F: FnMut(Option<usize>) -> Check<usize>>(program: &mut [Step], m
     for step in program {
         match step {
             Step::Compare(slot, _) | Step::Computed(slot, _, _) => *slot = Some(key(*slot)?),
-            Step::Modulo(a, b, _) => {
-                *a = Some(key(*a)?);
-                *b = Some(key(*b)?);
-            }
-            Step::Columns(a, _, b) => {
+            Step::Arithmetic(a, _, b, _) | Step::Columns(a, _, b) => {
                 a.slot = Some(key(a.slot)?);
                 b.slot = Some(key(b.slot)?);
             }
@@ -2844,16 +2856,32 @@ fn comparison_key(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) -> 
     Ok(Some(Key::Equality(value, negate)))
 }
 
-fn computed_column(t: &mut Tokens<'_>, table: &Table, visible: &Scope, params: &[Cell<'_>],
-                   next: &mut usize, computed: &mut Vec<(usize, Key)>) -> Prepared<Option<usize>> {
-    if let Some((field, op)) = leading_column(t, params, next)? {
-        let key = label_key(&field, table, visible)?;
-        let real = numeric_field(table, key)?.real;
-        return Ok(Some(computed_slot(table, key, Key::Arithmetic(op, real), computed)?));
-    }
+fn bound_arithmetic(t: &mut Tokens<'_>, table: &Table, visible: &Scope, params: &[Cell<'_>],
+                    next: &mut usize) -> Prepared<Option<(usize, Key)>> {
     if let Some((left, operator, right)) = column_pair(t) {
         let key = label_key(&left, table, visible)?;
-        let op = pair_key(&operator, key, &right, table, visible)?;
+        return Ok(Some((key, pair_key(&operator, key, &right, table, visible)?)));
+    }
+    let (field, op) = if let Some(leading) = leading_column(t, params, next)? {
+        leading
+    } else {
+        let mut probe = Tokens { rest: t.rest };
+        let parens = probe.eat("(");
+        if probe.eat("null") { return Ok(None); }
+        let Ok(field) = reference(&mut probe, false) else { return Ok(None); };
+        if crate::json::has_arrow(&probe) { return Ok(None); }
+        let Some(op) = scalar::calculation(&mut probe, params, next, false)? else { return Ok(None); };
+        if parens { probe.expect(")")?; }
+        t.rest = probe.rest;
+        (field, op)
+    };
+    let key = label_key(&field, table, visible)?;
+    Ok(Some((key, Key::Arithmetic(op, numeric_field(table, key)?.real))))
+}
+
+fn computed_column(t: &mut Tokens<'_>, table: &Table, visible: &Scope, params: &[Cell<'_>],
+                   next: &mut usize, computed: &mut Vec<(usize, Key)>) -> Prepared<Option<usize>> {
+    if let Some((key, op)) = bound_arithmetic(t, table, visible, params, next)? {
         return Ok(Some(computed_slot(table, key, op, computed)?));
     }
     if let Some((key, op)) = bound_modulo(t, table, visible, params, next)? {
@@ -2889,13 +2917,6 @@ fn computed_column(t: &mut Tokens<'_>, table: &Table, visible: &Scope, params: &
     let parens = probe.eat("(");
     if probe.eat("null") { return Ok(None); }
     let Ok(field) = reference(&mut probe, false) else { return Ok(None); };
-    if let Some(op) = scalar::calculation(&mut probe, params, next, false)? {
-        if parens { probe.expect(")")?; }
-        let key = label_key(&field, table, visible)?;
-        let real = numeric_field(table, key)?.real;
-        t.rest = probe.rest;
-        return Ok(Some(computed_slot(table, key, Key::Arithmetic(op, real), computed)?));
-    }
     let op = if let Some(negate) = null_test(&mut probe)? { Key::NullTest(negate) }
         else if let Some(key) = comparison_key(&mut probe, params, next)? { key }
         else { return Ok(None); };
@@ -3138,11 +3159,7 @@ fn select_predicates(selected: &mut [bool], program: &[Step]) {
             selected[*input] = true;
             selected[*pattern] = true;
         }
-        if let Step::Modulo(a, b, _) = step {
-            if let Some(i) = a { selected[*i] = true; }
-            if let Some(i) = b { selected[*i] = true; }
-        }
-        if let Step::Columns(a, _, b) = step {
+        if let Step::Arithmetic(a, _, b, _) | Step::Columns(a, _, b) = step {
             if let Some(i) = a.slot { selected[i] = true; }
             if let Some(i) = b.slot { selected[i] = true; }
         }

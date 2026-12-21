@@ -57,6 +57,8 @@
     :is(#rates, #radio) pre { font-size: min(.85rem, 3.4vw); padding: .7rem; }
     #radio pre { font-size: min(.85rem, 3.17vw); }
     :is(#rates, #radio) mark { color: var(--orange); font-weight: bold; }
+    #rates .cutoff { display: inline-flex; align-items: center; gap: .4rem; padding: .6rem; }
+    #rate-limit { position: static; clip-path: none; width: 1rem; height: 1rem; accent-color: var(--orange); }
     #rate-chart { list-style: none; padding: 0; margin: 0; }
     #rate-chart li { margin: 0 0 1.1rem; line-height: 1.4; }
     #rate-chart strong { color: var(--cream); font-weight: 500; }
@@ -260,10 +262,10 @@
       The three applications run through the CLI, Python and Node.js.</p>
     <details id="engines">
       <summary>SQLite, RattleSQL and Turso</summary>
-      <p>RattleSQL matched SQLite on <strong>171 parameterized queries</strong>.
-        Turso 0.8.4 matched 169. The two differences involve
+      <p>RattleSQL matched SQLite on <strong>181 parameterized queries</strong>.
+        Turso 0.8.4 matched 179. The two differences involve
         <a href="#count-pages">paging through counts</a>.</p>
-      <p>All three agreed on 11,651 rows. Pick a <a href="#radio">radio slot</a> or compare
+      <p>All three agreed on 11,670 rows. Pick a <a href="#radio">radio slot</a> or compare
         <a href="#rates">recordings</a>, <a href="#title-sets">title tracks</a>,
         <a href="#library">search results</a>, <a href="#inventory">table sizes</a>
         and the <a href="#spelling">spelling</a> of all 3,503 titles.</p>
@@ -313,6 +315,7 @@ WHERE time('not a time');</pre>
         <input type="radio" name="rates" id="rate-beast"><label for="rate-beast">The Number Of The Beast</label>
         <input type="radio" name="rates" id="rate-love"><label for="rate-love">Wasting Love</label>
       </fieldset>
+      <label class="cutoff"><input type="checkbox" id="rate-limit">Only under 25 kB/s</label>
       <div class="plans">
         <ul id="rate-chart" aria-live="polite" aria-label="Album, duration, size and average file rate"></ul>
         <pre id="rate-sql"></pre>

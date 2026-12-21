@@ -22,6 +22,8 @@ outside RattleSQL packages.
   converts both arguments to binary64 before calling libm fmod. [RattleSQL](../../src/scalar.rt)
   uses Rattle's floating-point remainder after the same numeric conversion. It handles a zero
   divisor as SQL NULL and rejects text and BLOB inputs. See math.sqltest lines 279 and 297.
+  The numeric filters use the same arithmetic as projections. Check the constant operands in
+  where.sqltest lines 753–781 and the corresponding column cases in test_numeric_predicates.
 * [sort-elim-all-eq-order-non-index](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/snapshot_tests/sorting/sorting.sqltest#L207-L213)
   still sorts by title after equality fixes every index column. The single-column version in
   [test_sort_after_equality_lookup](../../tests/test_index.py) checks this with a paged result.

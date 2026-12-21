@@ -265,7 +265,7 @@ def coverage(page, url):
         range.selectNodeContents(th);
         return range.getClientRects().length === 1;
     }""")
-    for text in ("171 parameterized queries", "matched 169", "11,651 rows", "3,503 titles",
+    for text in ("181 parameterized queries", "matched 179", "11,670 rows", "3,503 titles",
                  "matched SQLite on all 63", "rejected all four invalid queries"):
         assert text in page.inner_text("#engines")
     assert "Turso 0.8.4" in page.inner_text("#engines")
@@ -310,7 +310,13 @@ def coverage(page, url):
             assert bar.locator("span").text_content() == f"{mins}:{rest/1000:06.3f} · {size/1e6:.2f} MB · {rate} kB/s"
             assert bar.evaluate("e => e.style.getPropertyValue('--rate')") == f"{100*rate/40:g}%"
         assert page.locator("#rate-sql").evaluate("(e) => e.scrollWidth <= e.clientWidth")
-        fits(page)
+        press(page, "#rate-limit", "Space")
+        expected_albums = [row[0] for row in song["rows"] if row[3] < 25]
+        assert page.locator("#rate-chart strong").all_text_contents() == expected_albums
+        assert page.locator("#rate-sql").text_content() == rates["compact"].replace("?", title, 1).replace("?", "25")
+        assert page.locator("#rate-sql").evaluate("(e) => e.scrollWidth <= e.clientWidth")
+        press(page, "#rate-limit", "Space")
+        assert bars.count() == len(song["rows"])
     press(page, "#rates summary")
     press(page, '#engines a[href="#count-pages"]')
     page.wait_for_url(url + "coverage.html#count-pages")

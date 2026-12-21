@@ -132,8 +132,9 @@ function showRadio({sql, slots}) {
   display();
 }
 
-function showRates({sql, songs}) {
-  const choices = [...document.querySelectorAll('#rates input')];
+function showRates({sql, compact, songs}) {
+  const choices = [...document.querySelectorAll('#rates fieldset input')];
+  const cutoff = document.getElementById('rate-limit');
   const chart = document.getElementById('rate-chart');
   const code = document.getElementById('rate-sql');
   const peak = Math.max(...songs.flatMap(song => song.rows.map(row => row[3])));
@@ -141,6 +142,7 @@ function showRates({sql, songs}) {
     const song = songs[choices.findIndex(input => input.checked)];
     chart.replaceChildren();
     for (const [album, bytes, ms, rate] of song.rows) {
+      if (cutoff.checked && rate >= 25) continue;
       const bar = append(chart, 'li');
       bar.style.setProperty('--rate', (100 * rate / peak) + '%');
       append(bar, 'strong', album);
@@ -148,11 +150,16 @@ function showRates({sql, songs}) {
       const stats = append(bar, 'span', duration(ms, 3) + ' · ' + size + ' MB · ');
       append(stats, 'b', rate + ' kB/s');
     }
-    const [before, after] = sql.split('?');
+    const [before, after, end] = (cutoff.checked ? compact : sql).split('?');
     code.replaceChildren(before);
     append(code, 'mark', "'" + song.title.replaceAll("'", "''") + "'");
     code.append(after);
+    if (cutoff.checked) {
+      append(code, 'mark', '25');
+      code.append(end);
+    }
   }
+  cutoff.addEventListener('change', display);
   document.querySelector('#rates fieldset').addEventListener('change', display);
   display();
 }
