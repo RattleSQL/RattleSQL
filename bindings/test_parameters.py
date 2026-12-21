@@ -1,5 +1,6 @@
 """Compare typed parameters across the Python cursor and callback paths."""
 from contextlib import closing
+from itertools import product
 from pathlib import Path
 import random
 import sqlite3
@@ -71,6 +72,45 @@ class TypedParameters(unittest.TestCase):
                 for row, reference in zip(rows, expected):
                     self.assertEqual(tuple(map(type, row)), tuple(map(type, reference)), (sql, params))
         self.assertEqual(path.read_bytes(), image)
+
+    def test_filtered_remainders(self):
+        # The hidden divisor and its FILTER must survive projection, even
+        # when the same aggregate is used twice with different conditions.
+        def typed(rows):
+            return [tuple((type(x), x.hex() if isinstance(x, float) else x) for x in row) for row in rows]
+
+        operands = ("min(a)", "max(b)", "count(*)", "count(DISTINCT a)",
+                    "sum(a)", "total(b)", "avg(a)", "avg(DISTINCT b)")
+        sources = ("t", "(SELECT a,b,i,g FROM t ORDER BY i LIMIT 95) q")
+        left_filters = ("", " FILTER (WHERE mod(i,?))")
+        right_filters = ("", " FILTER (WHERE mod(a,b) IS NOT NULL)")
+        rng = random.Random(415)
+        values = (None, 0, 1, -1, 4, 7.5, 0.125, -0.375)
+        data = [(rng.choice(values), rng.choice(values), i % 11, i) for i in range(-50, 76)]
+        matches = refused = 0
+        for j, layout in enumerate(("", " WITHOUT ROWID")):
+            path = self.path.with_name(f"remainders{j}.db")
+            with closing(sqlite3.connect(path)) as db:
+                db.execute("PRAGMA page_size=512")
+                db.execute("CREATE TABLE t(a REAL,b REAL,g INTEGER,i INTEGER PRIMARY KEY)" + layout)
+                db.executemany("INSERT INTO t VALUES (?,?,?,?)", data)
+                db.commit()
+            image = path.read_bytes()
+            with closing(sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
+                for x, y, a, b, source in product(operands, operands, left_filters, right_filters, sources):
+                    sql = f"SELECT g,mod({x}{a},{y}{b}) AS r,count(*) FROM {source} GROUP BY g ORDER BY r,g"
+                    params = [3] if a else []
+                    expected = typed(db.execute(sql, params))
+                    if a and b and x == y and x in ("min(a)", "max(b)"):
+                        with self.assertRaisesRegex(rattlesql.OperationalError, "repeated filtered extremum") as error:
+                            rattlesql.visit_image(image, sql, self.fail, params, on_columns=self.fail)
+                        self.assertEqual(error.exception.code, "RSQL_SQL")
+                        refused += 1
+                    else:
+                        self.assertEqual(typed(rattlesql.query_image(image, sql, params)), expected, (layout, sql))
+                        matches += 1
+            self.assertEqual(path.read_bytes(), image)
+        self.assertEqual((matches, refused), (1016, 8))
 
     def test_json_sources_and_edits(self):
         # Build raw text so escaped names and duplicate keys survive.

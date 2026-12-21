@@ -149,6 +149,12 @@ The [math cases](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca519
 cover a constant divisor and a second column. The [matrix](../tests/test_functions.py)
 checks 16,384 results including signed zeros against SQLite 3.45.1, 3.46.1 and 3.53.1.
 
+A separate [driver test](../bindings/test_parameters.py) pairs eight aggregates
+with independent filters on both table layouts and on limited subqueries.
+Of 1,024 queries, 1,016 matched all three versions including the sign of zero.
+Eight repeated a filtered MIN or MAX on the same grouped column. RattleSQL
+refused these before returning column names.
+
 ## Window navigation
 
 [Step through](https://rattlesql.dev/coverage.html#neighbors) the ten tracks on Chinook album 1.
