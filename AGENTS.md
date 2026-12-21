@@ -37,12 +37,19 @@ Apply this review on every change without waiting for someone to request documen
 
 ## Public writing
 
-The README and website are for someone deciding whether to try the engine. Lead with the goal and
-what works today. Keep inline links to a word or short phrase, leaving the sentence in plain text.
-State limitations near the claim. Keep build history, internal milestones,
-proof diagnostics and contributor instructions in their own documents. Link to evidence instead of copying
-each new result into the introduction. When adding a feature, cut stale or redundant text in the same pass.
-Prefer ordinary language. Read the page aloud and remove any sentence that could describe any other project.
+Write for a person deciding whether to try RattleSQL. Lead with the goal, what ships today and one
+way to try it. State limits beside the claim. Use ordinary language and short links such as “Try”.
+Read the page aloud. Cut any sentence that could describe any database.
+
+**Keep the root README a one-minute read.** Aim for 250 words or fewer. `make context` flags drift.
+Before adding anything, decide what it replaces. A new milestone alone is no reason to edit the README.
+
+- Show impact with a specific question, a surprising result and a way to reproduce it. Pick a small
+  example someone can remember. Keep the version and comparison clear.
+- Use the banner and a legible visual that explains a result. Check it at phone and desktop widths.
+  Give it meaningful alt text. Verify numbers against the linked measurement before changing them.
+- Put comparisons, setup details and longer demos in docs or on the site. Keep build history, agent
+  context and proof diagnostics out of public introductions. Avoid scoreboards, link lists and feature dumps.
 
 ## Where to work
 

@@ -92,6 +92,9 @@ def main():
         print("Compacted PLAN.md. Review git diff -- PLAN.md.")
     lines = text.splitlines()
     print(f"PLAN.md · {len(lines)}/600 lines · longest {max(map(len, lines))}/120 characters")
+    words = len((ROOT / "README.md").read_text(encoding="utf-8").split())
+    if words > 250:
+        print(f"README.md · {words} words. Aim for 250. Move details into docs and keep the strongest example.")
     if len(lines) >= 480:
         print("Approaching the plan budget. Compact completed work and link longer explanations.")
     paths = args.paths or sorted(untracked | git_paths("diff", "--name-only", "HEAD"))
