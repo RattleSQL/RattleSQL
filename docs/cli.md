@@ -643,7 +643,8 @@ ORDER BY w.column1;
 Use integers or NULL for every requested ID. The reader seeks each
 distinct integer once. A LEFT JOIN keeps missing IDs and duplicate
 requests. [Compare](dialect.md#a-batch-of-track-ids) the same four
-answers from a scan and three seeks.
+answers from a scan and three seeks. For a variable number of requests,
+bind a [JSON list](#rows-from-json).
 
 <a id="reading-a-query-result-on-main"></a>
 
@@ -824,6 +825,46 @@ The computed text budget is 16 MiB per row. Supply fractional numbers
 inside JSON text. SQL REAL inputs to `json` and `json_extract`, non-finite
 numeric results, unpaired surrogates in decoded strings, JSON5, BLOBs
 and JSONB are unsupported.
+
+### Rows from JSON
+
+On main, use one text parameter for a whole batch. Bind `[54,2,54,9999]`
+to this query on Chinook.
+
+```sql
+SELECT w.key AS position, w.value AS requested, t.Name
+FROM (SELECT key, value FROM json_each(?)) w
+LEFT JOIN Track t ON t.TrackId = w.value
+ORDER BY w.key;
+```
+
+```text
+[0,54,"Bleed The Freak"]
+[1,2,"Balls to the Wall"]
+[2,54,"Bleed The Freak"]
+[3,9999,null]
+```
+
+Use integers or NULL for the join keys. This [lookup](dialect.md#a-batch-of-track-ids)
+reads three data pages. With `json_each(?, '$.ids')` the list can sit inside
+a larger document.
+
+`json_each` returns one row per immediate child. A scalar, including JSON null,
+gives one row. SQL NULL, a missing path or an empty container gives none.
+
+| Column | Contents |
+| --- | --- |
+| `key` | Zero-based array position, object label or NULL for a scalar |
+| `value` | SQL value, or compact JSON text for a container |
+| `atom` | Same as value, with NULL for containers |
+| `type` | JSON type, including true and false |
+| `path`, `fullkey` | Selected root and the path to this value |
+| `parent` | NULL |
+
+Use explicit columns. The reader prepares up to 65,536 rows and 16 MiB
+of text before applying filters or LIMIT. A plain projection can feed a CTE
+or join. Correlated inputs, `SELECT *`, internal IDs, `json_tree` and JSON
+aggregation in the same statement are unsupported.
 
 ### Removing JSON fields
 

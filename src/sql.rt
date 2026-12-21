@@ -2768,7 +2768,7 @@ pub fn finish(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize,
 // A final comment is permitted only at a statement boundary. Never
 // skip an operator or resume parsing SQL on the next line. The writer
 // and stored DDL still use the shared, stricter Tokens::end.
-fn end_read(t: &mut Tokens<'_>, next: usize, expected: usize) -> Prepared<()> {
+pub(crate) fn end_read(t: &mut Tokens<'_>, next: usize, expected: usize) -> Prepared<()> {
     let terminated = t.eat(";");
     let mut rest = t.rest;
     loop {
@@ -2832,7 +2832,7 @@ fn constants(t: &mut Tokens<'_>, params: &[Cell<'_>]) -> Prepared<Plan> {
     Ok(rows_plan(vec![values], column_names, bounds))
 }
 
-fn rows_plan(rows: Vec<Vec<Value>>, column_names: Vec<String>, bounds: Bounds) -> Plan {
+pub(crate) fn rows_plan(rows: Vec<Vec<Value>>, column_names: Vec<String>, bounds: Bounds) -> Plan {
     Plan { constants: Some(rows), transforms: Vec::new(), calculations: Vec::new(), root: 0, bounds,
            column_names, slots: Vec::new(), real: Vec::new(), groups: None, sort: None, join: None, membership: None }
 }

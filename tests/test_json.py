@@ -84,6 +84,82 @@ class JsonTests(DatabaseCase):
         self.compare("SELECT a.id,json_remove(b.doc,'$.a') FROM t a LEFT JOIN t b ON a.id=b.id AND b.id<>2 "
                      "WHERE a.id<=10 ORDER BY a.id")
 
+    def test_each(self):
+        # Turso json.sqltest from line 3045. Compare storage classes too.
+        self.create("CREATE TABLE t(x)")
+        fields = "key,value,type,atom,parent,fullkey,path,typeof(key) AS ktype"
+        for doc, root in [
+            ('[1,2.5,"x",true,false,null]', "$"),
+            ('{"a":1,"a":2,"b":[],"c":{}}', "$"),
+            (r'{"a space":1,"a.b":2,"\"q\"":3,"_c":4,"":5,"a_1":6,"A1":7,"1":8}', "$"),
+            (r'{"\u0061":"\u0041","a\u0000x":0,"x\/y":0,"雪":"🪐"}', "$"),
+            ('{"a":[1,2,3]}', "$.a[1]"), ('{"a":true}', "$.a"), ('{"x":null}', "$.x"),
+            ('{"a":[[1, "],}"], { "b": [true,null] }] }', "$.a"),
+            ('{"a.b":{"x":1,"y":2}}', '$."a.b"'), ('[{"x":0},{"x":1}]', "$[#-1]"),
+            ('[{"x":1}]', "$[00]"), ('[null,1]', "$[2]"), ('{}', "$.absent"),
+            ('null', '$'), ('true', '$'), ('false', '$'), ('"x"', '$'), ('42', '$'),
+            ('[]', '$'), ('{}', '$'), ('[9223372036854775808,-9223372036854775808]', '$'),
+        ]:
+            self.compare(f"SELECT {fields} FROM json_each(?,?)", [doc, root])
+        for sql in (
+            "SELECT count(*) FROM json_each(NULL)", "SELECT count(*) FROM json_each('null')",
+            "SELECT key,value FROM json_each('[1]',NULL)", "SELECT count(*) FROM json_each(123)",
+            "SELECT count(*) FROM json_each('[1,2,3]') WHERE parent IS NOT NULL",
+            "SELECT key,atom,type FROM json_each(json_array(42,'x',NULL)) ORDER BY key",
+            "SELECT value,count(*) FROM json_each('[1,2,2,3]') GROUP BY value ORDER BY value",
+            "SELECT DISTINCT type FROM json_each('[2,true,1,2.5,null,{}]') ORDER BY type",
+            "SELECT j.key,j.value FROM json_each('[3,1,2]') AS j WHERE j.key>=1 ORDER BY j.key DESC",
+            "SELECT json_each.key FROM json_each('[1,2,3]') LIMIT 1 OFFSET 1",
+            "SELECT key,json_valid(value) AS ok FROM json_each('[{},[],null]') ORDER BY key",
+        ):
+            self.compare(sql)
+
+    def test_each_matrix(self):
+        self.edit_documents()
+        with closing(sqlite3.connect(self.file)) as db:
+            docs = db.execute("SELECT doc FROM t WHERE doc IS NOT NULL ORDER BY id").fetchall()
+        for (doc,) in docs:
+            self.compare("SELECT key,value,atom,type,fullkey,path FROM json_each(?)", [doc])
+
+    def test_each_requests(self):
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,n TEXT)", 512, [(i, str(i)) for i in range(1, 201)])
+        for ids in ["[54,2,54,9999]", "[null,3,null,3]", "[]", "[1,200,-1]", json.dumps(list(range(200)))]:
+            for plan in ["", " OR 0"]:
+                self.compare("SELECT j.key,j.value,t.n FROM (SELECT key,value FROM json_each(?)) j "
+                             "LEFT JOIN t ON t.id=j.value" + plan + " ORDER BY j.key", [ids])
+            self.compare("WITH q(pos,id) AS (SELECT key,value FROM json_each(?)) "
+                         "SELECT q.pos,t.n FROM q LEFT JOIN t ON t.id=q.id ORDER BY q.pos", [ids])
+        # SQLite can flatten this projection. Quoting nested arrays would be a wrong answer.
+        self.cli("SELECT json_group_array(value) FROM (SELECT value FROM json_each(?))",
+                 'text:[[1],{"a":2}]', error=True)
+        self.cli("WITH q AS (SELECT value FROM json_each('[[1]]')) SELECT json_group_object('k',value) FROM q",
+                 error=True)
+        self.compare("SELECT item FROM (SELECT value AS item FROM json_each(?,?)) WHERE item>=? ORDER BY item",
+                     ['{"x":[3,2,1]}', "$.x", 2])
+        self.compare("SELECT json_extract(value,?) AS n FROM json_each(?,?) WHERE key>=? ORDER BY key",
+                     ["$.k", '{"list":[{"k":1},{"k":2}]}', "$.list", 1])
+
+    def test_each_limits(self):
+        self.create("CREATE TABLE t(x)")
+        for sql in (
+            "SELECT * FROM json_each('[]')", "SELECT j.* FROM json_each('[]') j",
+            "SELECT id FROM json_each('[1]')", "SELECT rowid FROM json_each('[]')",
+            "SELECT key FROM json_each()", "SELECT key FROM json_each(1,2,3)",
+            "SELECT key FROM json_each('bad',NULL)", "SELECT key FROM json_each('[1,]') LIMIT 1",
+            "SELECT count(*) FROM json_each('[1,2]x','$[0]')", "SELECT key FROM json_each('[]','$[-1]')",
+            "SELECT count(*) FROM json_each(x'ff')", "SELECT value FROM json_each(1.5)",
+            "SELECT key FROM json_each('[1]',1)", "SELECT value FROM json_tree('[1]')",
+            "SELECT j.value FROM t,json_each(t.x) j", "SELECT key FROM json_each('[1e999]')",
+            "SELECT json_group_array(value) FROM json_each('[[1]]')",
+            "SELECT * FROM (SELECT value,value AS v FROM json_each('[1]'))",
+        ):
+            with self.subTest(sql=sql):
+                self.cli(sql, error=True)
+        self.cli("SELECT value FROM json_each(?)", "text:"+"["*1001+"]"*1001, error=True)
+        self.compare("SELECT value FROM json_each(?)", ["["*1000+"]"*1000])
+        self.create("CREATE TABLE json_each(id INTEGER)")
+        self.cli("SELECT key FROM json_each('[1]')", error=True)
+
     def test_merge_patch(self):
         # Turso json.sqltest lines 1673–1943. Retain the matched label's
         # spelling and its position, even when the patch spells it differently.

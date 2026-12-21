@@ -383,6 +383,95 @@ fn edit(input: &str, call: &Call, room: &mut usize) -> Check<Value> {
     compact(result, room)
 }
 
+// A json_each row exposes an SQL scalar twice (value and atom). Arrays
+// and objects keep their JSON text in value and have a NULL atom.
+fn each_row(rows: &mut Vec<Vec<Value>>, key: Value, raw: &str, kind: &str,
+            full: String, root: &str, room: &mut usize) -> Check<()> {
+    if rows.len() == 65536 { return Err("json_each exceeds 65536 rows"); }
+    crate::function::charge(room, kind.len() + full.len() + root.len())?;
+    let value = extract(raw, kind, room)?;
+    let atom = match &value {
+        Value::Integer(n) => Value::Integer(*n),
+        Value::Real(x) => Value::Real(*x),
+        Value::Text(s) if kind == "text" => {
+            crate::function::charge(room, s.len())?;
+            Value::Text(s.to_string())
+        }
+        _ => Value::Null,
+    };
+    rows.push(vec![key, value, Value::Text(kind.to_string()), atom, Value::Null,
+                   Value::Text(full), Value::Text(root.to_string())]);
+    Ok(())
+}
+
+// Materialize only immediate children. Validate even the unselected
+// siblings. As in Turso's JsonEachCursor, a scalar is itself one row.
+pub(crate) fn each(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) -> Prepared<Vec<Vec<Value>>> {
+    t.expect("json_each")?;
+    t.expect("(")?;
+    let first = *next;
+    let document = crate::scalar::expression(t, params, next, false)?;
+    let after_document = *next;
+    let root = if t.eat(",") {
+        match crate::scalar::expression(t, params, next, false)? {
+            Value::Text(s) => Some(s),
+            Value::Null => None,
+            _ => return Err(crate::sql::operand_error(after_document, *next, BAD_PATH)),
+        }
+    } else { Some("$".to_string()) };
+    t.expect(")")?;
+    let mut rows = Vec::new();
+    let text = match document {
+        Value::Null => return Ok(rows),
+        Value::Integer(n) => n.to_string(),
+        Value::Text(s) => s,
+        _ => return Err(crate::sql::operand_error(first, after_document, "json_each requires text, an integer or NULL")),
+    };
+    if text.len() > crate::sort::BYTES {
+        return Err(crate::sql::operand_error(first, after_document, "JSON input exceeds 16 MiB"));
+    }
+    let input = text.split('\0').next().unwrap_or("");
+    let mut r = Reader { b: input.as_bytes(), i: 0 };
+    let Some(root) = root else { r.scan(&[])?; return Ok(rows); };
+    let steps = path(&root).map_err(|msg| crate::sql::operand_error(after_document, *next, msg))?;
+    let Some(hit) = r.scan(&[steps])?[0] else { return Ok(rows); };
+    let mut room = crate::sort::BYTES;
+    let object = hit.kind == "object";
+    if !object && hit.kind != "array" {
+        each_row(&mut rows, Value::Null, &input[hit.start..hit.end], hit.kind, root.clone(), &root, &mut room)?;
+        return Ok(rows);
+    }
+    r.i = hit.start + 1;
+    let mut budget = input.len();
+    loop {
+        r.space();
+        if r.i == hit.end-1 { break; }
+        if !rows.is_empty() { r.eat(b','); r.space(); }
+        let (key, full) = if object {
+            let start = r.i;
+            r.string(0, &[])?;
+            let label = &input[start..r.i];
+            let key = unquote(label, &mut room)?;
+            // fullkey preserves the original escapes and quotes a name
+            // unless it starts with a letter and stays alphanumeric.
+            let name = &label[1..label.len()-1];
+            let plain = name.starts_with(|c: char| c.is_ascii_alphabetic())
+                && name.bytes().all(|c| c.is_ascii_alphanumeric());
+            r.space();
+            if !r.eat(b':') { return Err(PrepareError::Sql(INVALID)); }
+            r.space();
+            (key, format!("{}.{}", root, if plain { name } else { label }))
+        } else {
+            (Value::Integer(rows.len() as i64), format!("{}[{}]", root, rows.len()))
+        };
+        let start = r.i;
+        let kind = r.value()?;
+        if kind == "array" || kind == "object" { r.i = r.container_span(&mut budget)?.1; }
+        each_row(&mut rows, key, &input[start..r.i], kind, full, &root, &mut room)?;
+    }
+    Ok(rows)
+}
+
 // JSON Merge Patch (RFC 7396). Only objects are traversed. Keep each
 // array or scalar as one borrowed token so numbers and escapes survive.
 // Object IDs avoid recursive parsing, serialization and destruction.
@@ -456,7 +545,7 @@ impl<'a> Merge<'a> {
                 stack.push(child);
                 Node::Object(child)
             } else {
-                if kind == "array" { r.i = r.array_span(&mut budget)?.1; }
+                if kind == "array" { r.i = r.container_span(&mut budget)?.1; }
                 Node::Raw(&raw[start..r.i])
             };
             self.objects[id][pos].value = Some(node);
@@ -709,10 +798,10 @@ impl Reader<'_> {
     }
 
     // Return the count (when called at the first element of a nonempty
-    // array) and the end offset (also used to skip a whole patch array).
+    // array) and the end offset (also used to skip whole containers).
     // Skip strings with the same escape rules as the validating pass.
     // Nested commas never count. The caller still validates every token.
-    fn array_span(&self, budget: &mut usize) -> Check<(usize, usize)> {
+    fn container_span(&self, budget: &mut usize) -> Check<(usize, usize)> {
         let mut probe = Reader { b: self.b, i: self.i };
         let mut depth = 0usize;
         let mut count = 1;
@@ -722,7 +811,7 @@ impl Reader<'_> {
                 0 => return Err(INVALID),
                 b'"' => { probe.string(0, &[])?; continue; }
                 b'[' | b'{' => depth += 1,
-                b']' if depth == 0 => break,
+                b']' | b'}' if depth == 0 => break,
                 b']' | b'}' => depth = depth.checked_sub(1).ok_or(INVALID)?,
                 b',' if depth == 0 => count += 1,
                 _ => {}
@@ -804,7 +893,7 @@ impl Reader<'_> {
                         }
                         Part::Index(j) if !frame.object && *j == frame.count => selected |= 1 << i,
                         Part::FromEnd(n) if !frame.object && *n != 0 => {
-                            if frame.size == 0 { frame.size = self.array_span(budget)?.0; }
+                            if frame.size == 0 { frame.size = self.container_span(budget)?.0; }
                             if frame.size.checked_sub(*n) == Some(frame.count) { selected |= 1 << i; }
                         }
                         _ => {}

@@ -58,8 +58,8 @@ Python and Node. Page counts exclude the schema.
 ## Second sample
 
 The [second sample](https://rattlesql.dev/coverage.html#extra) asks about expressions,
-window functions and JSON. On SQLite 3.46.1 and 3.53.1, the checked CLI matched 307 of
-568 reads in order and refused 261 before returning a row. Of the 568, 470 test JSON.
+window functions and JSON. On SQLite 3.46.1 and 3.53.1, the checked CLI matched 328 of
+568 reads in order and refused 240 before returning a row. Of the 568, 470 test JSON.
 These cases exercise different features from the first sample. Keep the two scores separate.
 
 | Turso suite | Matched | Reads |
@@ -69,7 +69,7 @@ These cases exercise different features from the first sample. Keep the two scor
 | Arithmetic and math | 40 | 43 |
 | NULL | 6 | 6 |
 | Window functions | 29 | 37 |
-| JSON | 220 | 470 |
+| JSON | 241 | 470 |
 
 Run `make dialect-extra` with SQLite 3.46 or later and JSON support. Use
 `RATTLESQL_BIN=bazel-bin/rattlesql make dialect-extra` after `make proof` for the checked CLI.
@@ -739,6 +739,12 @@ The first plan looks up each distinct integer once, including the miss.
 The second uses an equivalent condition that prevents the rowid shortcut.
 The [check](../tools/catalogue.py) compares both with SQLite through the
 CLI, Python and installed Node. Tracks 54 and 2 share a leaf. A second leaf covers the miss.
+
+On main, [json_each](cli.md#rows-from-json) takes the same requests as one
+bound string, `[54,2,54,9999]`. Both plans return the same titles and repeat the
+page and record counts above. The positions now start at zero. An empty list
+reads no track pages. Adding a NULL request inside `{"ids":[54,2,null,54,9999]}`
+returns five rows and still decodes just two tracks.
 
 ### Sorting missing credits
 

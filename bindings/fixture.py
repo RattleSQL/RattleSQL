@@ -63,6 +63,32 @@ def parameter_cases(path):
         cases = [("SELECT id FROM names WHERE label LIKE ? ORDER BY id", [pattern])
                  for pattern in ("_", "A\0b", "é", "雪_", "%ow%", "", None)]
         cases.extend([
+            ("SELECT key,value,type,atom,parent,fullkey,path FROM json_each(?)",
+             ['[1,"x",true,false,null,2.5,{},[0]]']),
+            ("SELECT key,value,atom,type,fullkey,path FROM json_each(?,?)",
+             [r'{"a":{"b":null,"b":true,"c":[1],"\u0061":1,"x.y":"雪"}}', "$.a"]),
+            ("SELECT j.key,j.value,typeof(j.key) AS k FROM json_each(?) j ORDER BY j.key", ['{"0":1,"1":"2"}']),
+            ("SELECT key,atom FROM json_each(?)", [None]),
+            ("SELECT key,atom FROM json_each(?)", ["null"]),
+            ("SELECT key,value,type FROM json_each(?)", [-2**63]),
+            ("SELECT key,value FROM json_each(?,?)", ["[]", "$"]),
+            ("SELECT key,atom FROM json_each(?,?)", ["[1]", "$[1]"]),
+            ("SELECT key,atom FROM json_each(?,?)", ["[1]", None]),
+            ("SELECT key,value,fullkey FROM json_each(?,?)", ['[[],{"k":0}]', "$[#-1]"]),
+            ("SELECT key,value,atom FROM json_each(?)", [r'{"a\u0000b":"x\u0000y"}']),
+            ("SELECT key,value FROM json_each(?) WHERE key>=? ORDER BY key LIMIT ?", ['[1,2,3]', 1, 1]),
+            ("SELECT json_extract(value,?) AS n FROM json_each(?,?) WHERE key>=? ORDER BY key",
+             ["$.n", '{"items":[{"n":1},{"n":2}]}', "$.items", 1]),
+            ("SELECT count(*) AS n FROM json_each(?)", ['[' + '0,'*65535 + '0]']),
+            ("SELECT value,count(*) AS n FROM json_each(?) GROUP BY value ORDER BY value", ['[2,1,2,1,null]']),
+            ("SELECT pos,id FROM (SELECT key AS pos,value AS id FROM json_each(?)) ORDER BY pos", ['[]']),
+            ("WITH q(pos,k) AS (SELECT key,value FROM json_each(?)) "
+             "SELECT q.pos,q.k,d.doc FROM q LEFT JOIN documents d ON d.id=q.k ORDER BY q.pos",
+             ["[4,3,4,null,0,8]"]),
+            ("SELECT q.key,q.value,d.doc FROM (SELECT key,value FROM json_each(?)) q "
+             "LEFT JOIN documents d ON d.id=q.value ORDER BY q.key", ["[3,1,3,99]"]),
+        ])
+        cases.extend([
             ("SELECT json_patch(?,?) AS merged", [None, "bad"]),
             ("SELECT json_patch(?,?)", ["null", None]),
             ("SELECT json_patch(?,?)", ["[1,2]", 2**63-1]),
@@ -1282,6 +1308,23 @@ DATA_ERRORS = [
 
 
 REJECTED = [
+    ("SELECT key FROM json_each(?)", [b"[]"]),
+    ("SELECT value FROM json_each(?)", ["bad"]),
+    ("SELECT key FROM json_each(?) LIMIT 1", ["[1,2,]"]),
+    ("SELECT key FROM json_each(?)", []),
+    ("SELECT key FROM json_each(?)", ["[]", 1]),
+    ("SELECT key FROM json_each(?,?)", ["[]", b"$"]),
+    ("SELECT key FROM json_each(?,?)", ["[]", "$[-1]"]),
+    ("SELECT id FROM json_each(?)", ["[]"]),
+    ("SELECT * FROM json_each(?)", ["[1]"]),
+    ("SELECT key FROM json_tree(?)", ["[1]"]),
+    ("SELECT count(*) FROM json_each(?)", ['[' + '0,'*65536 + '0]']),
+    ("SELECT count(*) FROM json_each(?,?)", ['{"' + 'x'*4080 + '":[' + '0,'*3000 + '0]}', '$.' + 'x'*4080]),
+    ("SELECT json_group_array(value) FROM (SELECT value FROM json_each(?))", ["[[1]]"]),
+    ("SELECT j.key FROM documents d,json_each(d.doc,?) j", ["$.a"]),
+    ("SELECT key,value FROM json_each(?)", ["["*1001+"]"*1001]),
+    ("SELECT j.key FROM (SELECT key,value FROM json_each(?)) j JOIN documents d ON d.id=j.value",
+     ['[1,"2"]']),
     ("SELECT json_patch(?,?)", ["{}", b"{}"]),
     ("SELECT json_patch(?,?)", [b"{}", "{}"]),
     ("SELECT json_patch(?,?)", ["{}", "bad"]),

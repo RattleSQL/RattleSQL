@@ -12,7 +12,7 @@ from the CLI or the experimental SDK.
 The CLI, Python and Node.js matched SQLite on all 36 [queries](https://rattlesql.dev/coverage.html)
 across a music catalogue, an issue tracker and an airport directory.
 On `main`, the CLI also matches all 358 reads in our first [Turso sample](https://rattlesql.dev/coverage.html#turso).
-The [second sample](docs/dialect.md#second-sample) includes more JSON and window functions. So far, 307 of 568 match.
+The [second sample](docs/dialect.md#second-sample) includes more JSON and window functions. So far, 328 of 568 match.
 
 ## Try it
 
@@ -101,10 +101,10 @@ How many of the last three songs run at least four minutes? [Try](https://rattle
 moving the cutoff from `FILTER` to `WHERE`. At track 12 the answer changes from two to three.
 Both queries read [four data pages](docs/dialect.md#counting-long-songs).
 
-Why do nine song titles add up to 45? [Try](https://rattlesql.dev/coverage.html#totals)
-`SUM(Name)` on four Chinook selections with the development build.
+[Try](https://rattlesql.dev/coverage.html#playlist-cuts) cutting two songs from a playlist.
+Swap the order of the cuts and a different song disappears.
 
-[Track records](https://rattlesql.dev/coverage.html#records) · [Playlists](https://rattlesql.dev/coverage.html#picks) · [Neighbors](https://rattlesql.dev/coverage.html#neighbors) · [Ties](https://rattlesql.dev/coverage.html#ties) · [Sorting](https://rattlesql.dev/coverage.html#limit) · [Indexes](docs/indexes.md) · [BLOBs](https://rattlesql.dev/#reads) · [A million rows](docs/measurements.md#a-million-rows)
+[Title totals](https://rattlesql.dev/coverage.html#totals) · [Track records](https://rattlesql.dev/coverage.html#records) · [Playlists](https://rattlesql.dev/coverage.html#picks) · [Neighbors](https://rattlesql.dev/coverage.html#neighbors) · [Ties](https://rattlesql.dev/coverage.html#ties) · [Sorting](https://rattlesql.dev/coverage.html#limit) · [Indexes](docs/indexes.md) · [BLOBs](https://rattlesql.dev/#reads) · [A million rows](docs/measurements.md#a-million-rows)
 
 ## Embed the reader
 
@@ -112,6 +112,9 @@ Query files or in-memory snapshots from [C and C++](bindings/README.md#c-and-c-k
 [Python](bindings/README.md#python-cursors) or [Node.js](bindings/node/README.md).
 The [examples](examples/preview.md) run offline on Linux with AVX2 and glibc 2.34+.
 Driver APIs and binary compatibility may change.
+
+On `main`, bind a [JSON list](docs/cli.md#rows-from-json) of track IDs to one parameter.
+Looking up four IDs, including a duplicate and a miss, takes three data page visits.
 
 In Chinook, 11 of 275 artists have a self-titled album.
 [Try](https://rattlesql.dev/coverage.html#self-titled) moving one condition from

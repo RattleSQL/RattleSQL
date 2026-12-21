@@ -186,7 +186,14 @@ NULL_ORDER = [
 
 BATCH = ("SELECT w.column1 AS position,w.column2 AS requested,t.Name "
          "FROM (VALUES (1,?),(2,?),(3,?),(4,?)) w LEFT JOIN Track t ON t.TrackId=w.column2")
+JSON_BATCH = ("SELECT w.key AS position,w.value AS requested,t.Name "
+              "FROM (SELECT key,value FROM json_each(?)) w LEFT JOIN Track t ON t.TrackId=w.value")
 BATCHES = [
+    ("JSON lookup", JSON_BATCH + " ORDER BY w.key", ["[54,2,54,9999]"], (4, 3, 2)),
+    ("JSON scan", JSON_BATCH + " OR 0 ORDER BY w.key", ["[54,2,54,9999]"], (4, 58, 3503)),
+    ("JSON empty", JSON_BATCH + " ORDER BY w.key", ["[]"], (0, 0, 0)),
+    ("JSON request body", JSON_BATCH.replace("json_each(?)", "json_each(?,?)") + " ORDER BY w.key",
+     ['{"ids":[54,2,null,54,9999]}', "$.ids"], (5, 3, 2)),
     ("lookup", BATCH + " ORDER BY w.column1", [54, 2, 54, 9999], (4, 3, 2)),
     ("scan", BATCH + " OR 0 ORDER BY w.column1", [54, 2, 54, 9999], (4, 58, 3503)),
 ]

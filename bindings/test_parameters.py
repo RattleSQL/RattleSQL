@@ -1,6 +1,8 @@
 """Compare typed parameters across the Python cursor and callback paths."""
 from contextlib import closing
 from pathlib import Path
+import random
+import sqlite3
 import tempfile
 import unittest
 
@@ -34,6 +36,51 @@ class TypedParameters(unittest.TestCase):
                         self.assertEqual(rows, expected)
                         self.assertEqual([tuple(map(type, row)) for row in rows], types)
         self.assertEqual(self.path.read_bytes(), self.image)
+
+    def test_json_sources_and_edits(self):
+        # Build raw text so escaped names and duplicate keys survive.
+        rng = random.Random(49128)
+        labels = ['"a"', '"b"', '"雪"', '"z.z"', '"a1"', '""', r'"\u0061"', r'"x\u0000k"', '"_"']
+        atoms = ['true', 'false', 'null', '0', '9.5', '-7', '"雪"', r'"\\\"x\ny"', r'"\u0062"', '""']
+        paths = ["$.a", "$.a[#-1]", "$.a.b", "$.x", "$.x[#].a", "$[0]", "$[1]", "$[#]",
+                 "$[#-1]", "$[#-2]", '$."z.z"', '$.""', "$"]
+
+        def document(depth=0):
+            if depth == 5 or rng.random() >= .60:
+                return rng.choice(atoms)
+            if rng.random() < .45:
+                return "[" + ", ".join(document(depth+1) for _ in range(rng.randrange(5))) + "]"
+            fields = [rng.choice(labels) + ": " + document(depth+1) for _ in range(rng.randrange(5))]
+            return "{" + ", ".join(fields) + "}"
+
+        with closing(sqlite3.connect(self.path.as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
+            for _ in range(2000):
+                target, first, second = document(), document(), document()
+                p, q = rng.choices(paths, k=2)
+                cases = [
+                    ("SELECT key,value,type,atom,parent,fullkey,path FROM json_each(?)", [target]),
+                    ("SELECT json_patch(?,?)", [target, first]),
+                    ("SELECT json_remove(?,?,?)", [target, p, q]),
+                ]
+                for op in ("json_insert", "json_set", "json_replace"):
+                    cases.append((f"SELECT {op}(?,?,json(?),?,json(?))", [target, p, first, q, second]))
+                for sql, params in cases:
+                    expected = db.execute(sql, params).fetchall()
+                    rows = rattlesql.query_image(self.image, sql, params)
+                    self.assertEqual(rows, expected, (sql, params))
+                    for row, reference in zip(rows, expected):
+                        self.assertEqual(tuple(map(type, row)), tuple(map(type, reference)), (sql, params))
+        self.assertEqual(self.path.read_bytes(), self.image)
+
+    def test_json_each_parameter_errors(self):
+        for args, params, code in [
+            ("x'5b5d'", [], "RSQL_SQL"), ("?", [b"[]"], "RSQL_BIND"),
+            ("'[]','$[-1]'", [], "RSQL_SQL"), ("'[]',?", ["$[-1]"], "RSQL_BIND"),
+            ("?,'$[-1]'", ["[]"], "RSQL_SQL"), ("?,?", ["[]", 0], "RSQL_BIND"),
+        ]:
+            with self.subTest(args=args), self.assertRaises(rattlesql.OperationalError) as err:
+                rattlesql.query_image(self.image, f"SELECT key FROM json_each({args})", params)
+            self.assertEqual(err.exception.code, code)
 
     def test_data_errors_after_columns(self):
         for visit, source in [(rattlesql.visit, self.path), (rattlesql.visit_image, self.image)]:

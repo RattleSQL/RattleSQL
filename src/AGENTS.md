@@ -122,6 +122,10 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   Evaluate path values with the enclosing depth, byte allowance and subtype. Validate the final combined depth.
   For merge patch, apply duplicate labels sequentially. Index decoded labels but emit original spellings.
   Keep arrays atomic and validate both inputs before processing their members. Check test_patch_limits.
+  For json_each, distinguish SQL NULL (no rows) from JSON null (one scalar row). Check empty headers,
+  quoted fullkey spelling and limits before LIMIT. Require explicit projections until id is available.
+  SQLite may flatten a json_each subquery and keep the JSON subtype of value. Test nested containers
+  through a projection and a CTE before allowing JSON aggregates. See test_each_requests.
   Compare the function, encoded values and all path steps before sharing a group key. For outer calls, bind paths
   before FROM subqueries and after CTE definitions. Test both orders and [the edit matrix](../tests/test_json.py).
   Share the JSON encoder between scalar and grouped values. Scalar JSON_OBJECT labels include zero
