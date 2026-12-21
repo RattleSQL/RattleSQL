@@ -63,6 +63,9 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   test_moving_extreme_payload. Never copy a value just to retain a candidate.
   Use partition-relative peer offsets for PERCENT_RANK and CUME_DIST. NTILE can split ties.
   Derive buckets from positions. Never allocate based on a query's bucket count.
+  Keep ROWS offsets in the arithmetic subset of scalar.rt even inside parentheses. Reject function calls,
+  JSON arrows and LIKE. Range check integral REAL values before conversion. Check test_constant_frame_offsets
+  and binding error codes for the same bad literal and parameter. Keep huge two-FOLLOWING widths out of SQLite 3.45.
   LAG and LEAD read offsets and defaults from the current row. Bind hidden arguments in
   select_fields. Bound offsets before signed arithmetic and keep SQLite's one-row LAG lookahead.
   Copy defaults only for a missing row. Check a stored NULL separately in tests/test_window.py.

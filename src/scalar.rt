@@ -250,13 +250,14 @@ fn binary(op: &str, x: Value, y: Value) -> Check<Value> {
 // encodings against one shared allowance, including nested constructors.
 pub(crate) struct Eval {
     booleans: bool,
+    frame_offset: bool,
     json: bool,
     room: usize,
 }
 
 impl Eval {
     pub(crate) fn new(booleans: bool) -> Self {
-        Self { booleans, json: false, room: crate::sort::BYTES }
+        Self { booleans, frame_offset: false, json: false, room: crate::sort::BYTES }
     }
 
     // Unlike a path value, a merge patch is already a JSON document.
@@ -474,6 +475,15 @@ fn primary(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize,
         t.expect(")")?;
         return Ok(result);
     }
+    // Turso is_constant_frame_offset excludes even deterministic
+    // function calls. Accept only arithmetic over literals and bindings,
+    // including inside parentheses and beneath unary operators.
+    if state.frame_offset {
+        let s = t.rest.trim_start();
+        if !matches!(s.as_bytes().first(), Some(b'0'..=b'9' | b'.' | b'?' | b'\'' | b'+' | b'-' | b'~')) {
+            return Err(PrepareError::Sql("expected a constant ROWS offset"));
+        }
+    }
     if t.eat("printf") || t.eat("format") {
         t.expect("(")?;
         let template = crate::sql::integer_format(t, params, next)?;
@@ -594,7 +604,7 @@ fn parse(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize, state: &mut 
          depth: usize, minimum: usize, active: bool) -> Prepared<Value> {
     let mut x = primary(t, params, next, state, depth, active)?;
     // Arrows bind more tightly than multiplication, after unary signs.
-    if crate::json::has_arrow(t) {
+    if !state.frame_offset && crate::json::has_arrow(t) {
         let call = crate::json::arrows(t, params, next, state.booleans)?;
         if active {
             x = call.run_tagged(&x.cell(), &mut state.room, &mut state.json)?;
@@ -628,6 +638,12 @@ pub fn array_argument(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize,
     Ok((value, state.json))
 }
 
+pub fn frame_offset(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) -> Prepared<Value> {
+    let mut state = Eval::new(false);
+    state.frame_offset = true;
+    evaluate(t, params, next, &mut state, 0, true)
+}
+
 pub fn expression(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize,
                   booleans: bool) -> Prepared<Value> {
     evaluate(t, params, next, &mut Eval::new(booleans), 0, true)
@@ -635,6 +651,9 @@ pub fn expression(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize,
 
 fn evaluate(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize,
             state: &mut Eval, depth: usize, active: bool) -> Prepared<Value> {
+    // Power 3 starts at bitwise arithmetic. Exclude comparisons and
+    // postfix tests such as LIKE, which SQLite treats as a function.
+    if state.frame_offset { return parse(t, params, next, state, depth, 3, active); }
     let x = parse(t, params, next, state, depth, 0, active)?;
     let json = state.json;
     state.json = false;

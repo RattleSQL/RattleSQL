@@ -489,6 +489,11 @@ exclude inputs. Ordinary aggregates without OVER cannot take these predicates.
 
 Bounded ROWS also works with FIRST_VALUE, LAST_VALUE and NTH_VALUE.
 Offsets can be nonnegative integer literals or integer parameters.
+On main, a caller can supply a total width of three with
+`ROWS (? - 1) PRECEDING` and bind 3. SQLite includes the current row.
+The result must be a nonnegative integer. `6.0 / 3` works and `3.0 / 2`
+fails. Decimal integer text such as `'2'` works as a literal or parameter.
+Column references, function calls and fractional widths are unsupported.
 `ROWS 2 PRECEDING` includes the current row and up to two earlier rows.
 For only the two earlier rows, use `ROWS BETWEEN 2 PRECEDING AND 1 PRECEDING`.
 An empty frame gives zero for COUNT, 0.0 for TOTAL and NULL for the other functions.

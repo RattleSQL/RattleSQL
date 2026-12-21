@@ -1087,6 +1087,18 @@ AGGREGATE_FILTERS = [
      "FROM Track WHERE AlbumId=?", [240000, 1], (1, 4, 20)),
 ]
 
+FRAME_OFFSETS = [
+    ("trailing three", "SELECT TrackId,sum(Milliseconds) OVER (ORDER BY TrackId ROWS (? - 1) PRECEDING) AS ms "
+     "FROM Track WHERE AlbumId=? ORDER BY TrackId", [3, 1], (10, 4, 20)),
+    ("center five", "SELECT TrackId,first_value(TrackId) OVER w,last_value(TrackId) OVER w FROM Track "
+     "WHERE AlbumId=? WINDOW w AS (ORDER BY TrackId ROWS BETWEEN (?/2) PRECEDING AND (?/2) FOLLOWING) "
+     "ORDER BY TrackId", [1, 5, 5], (10, 4, 20)),
+    ("look ahead", "SELECT TrackId,count(*) OVER (ORDER BY TrackId ROWS BETWEEN 1 FOLLOWING AND ? FOLLOWING) "
+     "FROM Track WHERE AlbumId=? ORDER BY TrackId DESC LIMIT ?", ["2", 1, 4], (4, 4, 20)),
+    ("previous albums", "SELECT AlbumId,sum(count(*)) OVER (ORDER BY AlbumId ROWS (?+1) PRECEDING) "
+     "FROM Track WHERE AlbumId BETWEEN ? AND ? GROUP BY AlbumId ORDER BY AlbumId", [1, 1, 8], (8, 58, 3503)),
+]
+
 WINDOW_MATH = [
     ("behind longest", "SELECT TrackId,Milliseconds,"
      "(max(Milliseconds) OVER (PARTITION BY AlbumId) - Milliseconds) AS gap_ms "
@@ -1511,7 +1523,7 @@ def run(app, env):
                                ("frame values", FRAME_VALUES), ("moving", MOVING),
                                ("grouped windows", GROUP_WINDOWS), ("rolling", DURATIONS),
                                ("moving extrema", EXTREMA), ("window filters", FILTERS),
-                               ("window arithmetic", WINDOW_MATH),
+                               ("window arithmetic", WINDOW_MATH), ("frame offsets", FRAME_OFFSETS),
                                ("labels", LABELS), ("group labels", GROUP_LABELS), ("winners", WINNERS), ("prefixes", PREFIXES),
                                ("group cases", GROUP_CASES), ("outer joins", OUTER_JOINS), ("clocks", CLOCKS),
                                ("aggregate filters", AGGREGATE_FILTERS), ("join filters", JOIN_FILTERS)):

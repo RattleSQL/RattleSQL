@@ -1443,7 +1443,17 @@ fn row_bound(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize, upper: b
         return Ok(RowBound::Current);
     }
     let before = *next;
-    let n = integer(t, params, next)?;
+    // Evaluate once. Never cast first: a saturating float-to-int cast
+    // would turn 2^63 into a valid width, and 1.5 into one preceding row.
+    let value = scalar::frame_offset(t, params, next)?;
+    let offset = match value {
+        Value::Integer(n) => Some(n),
+        Value::Real(x) if x >= 0.0 && x < 9223372036854775808.0 && x == (x as i64) as f64 =>
+            Some(x as i64),
+        Value::Text(s) => s.trim_matches(|c: char| c.is_ascii_whitespace() || c == '\x0b').parse::<i64>().ok(),
+        _ => None,
+    };
+    let n = offset.ok_or(operand_error(before, *next, "expected a nonnegative integer ROWS offset"))?;
     if n < 0 { return Err(operand_error(before, *next, "negative ROWS offset")); }
     if t.eat("preceding") { return Ok(RowBound::Preceding(n)); }
     t.expect("following")?;

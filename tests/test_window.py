@@ -1126,6 +1126,38 @@ class WindowTests(DatabaseCase):
             "SELECT nth_value(score,0) OVER (ORDER BY id ROWS BETWEEN 2 PRECEDING AND 3 PRECEDING) FROM t",
             error=True))
 
+    def test_constant_frame_offsets(self):
+        # The frame amount is a constant expression. Preserve both the
+        # bound category and the distinction between integer and REAL /.
+        for offset in ["(1+1)", "1+2*2", "3/2", "6.0/3", "(3-3)", "2e0", "2.0", "'2'", "'  +02 '",
+                       "'-0'", "('1')", "9223372036854775807", "'9223372036854775807'", "1<<2"]:
+            self.compare(
+                f"SELECT id,sum(id) OVER w,count(*) OVER w FROM t WINDOW w AS (PARTITION BY album ORDER BY id "
+                f"ROWS BETWEEN {offset} PRECEDING AND CURRENT ROW) ORDER BY id",
+                f"SELECT id,first_value(id) OVER w,last_value(id) OVER w FROM t WINDOW w AS (ORDER BY id "
+                f"ROWS BETWEEN CURRENT ROW AND {offset} FOLLOWING) ORDER BY id",
+            )
+        for bad in ["1.5", "3.0/2", "1/0", "(-1)", "1-2", "9223372036854775807+1",
+                    "9223372036854775808.0", "'9223372036854775808'", "1e999", "NULL", "x'32'",
+                    "'2ms'", "''", "'-2'", "id", "(score+1)", "(1+)", "(mod(3,2))", "('2' ->> '$')"]:
+            with self.subTest(offset=bad):
+                self.cli(f"SELECT sum(id) OVER (ORDER BY id ROWS {bad} PRECEDING) FROM t", error=True)
+                self.cli(f"SELECT count(*) OVER (ORDER BY id ROWS BETWEEN CURRENT ROW AND {bad} FOLLOWING) "
+                         "FROM t", error=True)
+        # SQLite excludes function calls even if the whole expression
+        # is constant or the branch containing the call is unreachable.
+        with closing(sqlite3.connect(self.file)) as db:
+            for call in ["coalesce(2,0)", "1+coalesce(2,0)", "('x' LIKE 'x')",
+                         "CASE WHEN 1 THEN 2 ELSE ifnull(1,0) END"]:
+                for bound in [f"{call} PRECEDING", f"BETWEEN CURRENT ROW AND {call} FOLLOWING"]:
+                    sql = f"SELECT sum(id) OVER (ORDER BY id ROWS {bound}) FROM t"
+                    with self.subTest(sql=sql):
+                        with self.assertRaisesRegex(sqlite3.OperationalError, "offset must be"):
+                            db.execute(sql).fetchall()
+                        self.cli(sql, error=True)
+        self.cli("SELECT sum(id) OVER (ORDER BY id ROWS BETWEEN CURRENT ROW AND (1-1) PRECEDING) FROM t",
+                 error=True)
+
     def test_frame_refusals(self):
         for expr in ["count(DISTINCT album) OVER ()", "min(DISTINCT album) OVER ()",
                      "sum(score) OVER (ORDER BY id ROWS UNBOUNDED FOLLOWING)",

@@ -286,6 +286,7 @@ def queries():
     yield from modified_aggregates()
     yield from predicate_arguments()
     yield from window_arithmetic()
+    yield from frame_offsets()
 
 
 def scalar_windows():
@@ -317,6 +318,20 @@ def modified_aggregates():
         yield (f"SELECT c,rank() OVER (ORDER BY {raw} DESC,c),{raw} FILTER (WHERE {guard}){edit} AS m,"
                f"lag({raw}) OVER w,sum({raw}) OVER w FROM {table} GROUP BY c {having} "
                f"WINDOW w AS (ORDER BY c {direction}) ORDER BY m,c")
+
+
+def frame_offsets():
+    # Keep the reference widths small. Older SQLite builds can visit
+    # every offset for a frame with two FOLLOWING bounds.
+    for width, frame, keys in product(
+        ["(1+1)", "1+2*2", "3/2", "(4.0/2)", "5-5", "2e0", "'  +02 '", "'0'", "1<<2"],
+        ["{n} PRECEDING", "BETWEEN {n} PRECEDING AND 1 PRECEDING",
+         "BETWEEN {n} PRECEDING AND {n} FOLLOWING", "BETWEEN CURRENT ROW AND {n} FOLLOWING",
+         "BETWEEN 1 FOLLOWING AND {n} FOLLOWING", "BETWEEN {n} FOLLOWING AND UNBOUNDED FOLLOWING"],
+        ["ORDER BY id", "ORDER BY id DESC", "PARTITION BY a ORDER BY id", "PARTITION BY c ORDER BY b,id"],
+    ):
+        yield (f"SELECT id,first_value(id) OVER w,last_value(id) OVER w,sum(id) OVER w,count(b) OVER w "
+               f"FROM t WINDOW w AS ({keys} ROWS {frame.format(n=width)}) ORDER BY id")
 
 
 def window_arithmetic():

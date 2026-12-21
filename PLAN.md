@@ -15,10 +15,10 @@ disposable files until locking, atomicity, durability and recovery have independ
 The pathless [writer](writer/README.md) and [SQL recovery demo](docs/transactions.md#one-query-two-answers)
 share a parser. Only disposable tests can persist a transaction.
 
-**Next action.** Accept constant arithmetic in ROWS offsets. Start with rows-constant-expr-offset
-at window/rows_frame.sqltest:519. Check numeric text at line 557. Reject fractional, negative, NULL
-and overflowing results before output. Preserve parameter order and error classes. Compare the 17
-invalid cases with make dialect-frames and check bindings, catalogue and moving frame limits.
+**Next action.** Support calculated LAG and LEAD arguments. Start with lag-default-is-column-expr
+at window/lag_lead.sqltest:132, then lead-offset-expression at 573 and lag-lead-mixed-orders at 152.
+Read offset and fallback from the current row and the value from the target. Preserve NULL and REAL
+affinity. Check test_neighbors, make windows dialect-navigation catalogue and both drivers.
 
 Run `make test matrix dialect` for reads. [The 358 reads](docs/dialect.md) compare one closed
 snapshot with SQLite. For new matches run `make dialect-record` and review the named changes.
@@ -45,7 +45,7 @@ The C API accepts paths and complete byte images. Column names arrive before sca
   shared library, then the current packages in fresh processes. Set `RATTLESQL_PREVIOUS` to reuse old builds.
   New drivers reject the old engine on import. Node must resolve native symbols before the first query.
 - `make bindings-corpus bindings-node-corpus` compares [91 queries](docs/corpus.md) with SQLite.
-  [1,121 binding cases](bindings/fixture.py) also compare integer, text, BLOB and NULL parameters on both sources.
+  [1,129 binding cases](bindings/fixture.py) also compare integer, text, BLOB and NULL parameters on both sources.
   [BINARY equality](docs/indexes.md#text-and-blob-parameters) can use a covering index.
   `make bindings-indexes` compares the Linux read traces with scans. No non-binary text comparisons.
   [Parameter slices](bindings/README.md#what-was-checked) have checked bounds and contents.
@@ -266,7 +266,7 @@ languages and the acceptance details are working proposals.
     Up to 16 calls use independent orders or share a named or inline window. One row buffer serves every pass.
     Preserve SQLite's tie order when ORDER BY reuses an output. See tests/test_window.py and tools/windows.py.
     [A tie for fifth](https://rattlesql.dev/coverage.html#ties)
-    compares RANK, DENSE_RANK and COUNT with two frames. Run `make windows` for 19,802 more cases.
+    compares RANK, DENSE_RANK and COUNT with two frames. Run `make windows` for 20,018 more cases.
     [Scalar windows](docs/dialect.md#counting-summary-rows) see one row for an empty aggregate unless HAVING
     removes it. Check test_scalar_window, 288 generated cases and six Chinook reads.
     [Grouped windows](https://rattlesql.dev/coverage.html#albums) see the groups left by HAVING.
@@ -283,7 +283,8 @@ languages and the acceptance details are working proposals.
     [LAG and LEAD](https://rattlesql.dev/coverage.html#neighbors) ignore frame bounds.
     FIRST_VALUE, LAST_VALUE and NTH_VALUE use the frame. Compare 57 matches in
     [82 queries](docs/dialect.md#window-navigation) with `make dialect-navigation`. Check 15 error cases separately.
-    [ROWS frames](docs/dialect.md#rows-frames) match 34/46 pinned reads. `make dialect-frames` also checks 17 errors.
+    [ROWS frames](docs/dialect.md#rows-frames) match 36/46 pinned reads. `make dialect-frames` also checks 17 errors.
+    ROWS takes constant arithmetic or decimal integer text. Reject negative results, functions and column offsets.
     [Window arithmetic](docs/dialect.md#changes-between-tracks) combines one result with a number or column.
     Check the 604 generated reads and eight Chinook requests. Keep bare ungrouped input columns out of groups.
     [FILTER](https://rattlesql.dev/coverage.html#filter) works on six window aggregates. Use CASE on old SQLite.

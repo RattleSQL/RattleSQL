@@ -1336,6 +1336,16 @@ def parameter_cases(path):
              "FROM sample WHERE id>=? ORDER BY id LIMIT ?", [0, 4]),
         ])
         cases.extend([
+            ("SELECT first_value(n) OVER (ORDER BY id ROWS ? PRECEDING) FROM sample", ["2"]),
+            ("SELECT id,sum(id) OVER (ORDER BY id ROWS (? - 1) PRECEDING) FROM names ORDER BY id", [3]),
+            ("SELECT id,first_value(id) OVER w,last_value(id) OVER w FROM names WHERE id>? WINDOW w AS "
+             "(ORDER BY id ROWS BETWEEN (?+1) PRECEDING AND (?*2) FOLLOWING) ORDER BY id LIMIT ?", [1, 1, 2, 5]),
+            ("SELECT id,sum(id>?) FILTER (WHERE id<?) OVER (ORDER BY id ROWS (?/2) PRECEDING) AS n "
+             "FROM names WHERE id>=? ORDER BY id", [2, 8, 5, 1]),
+            ("SELECT id,avg(id) OVER (ORDER BY id ROWS ? PRECEDING) FROM names ORDER BY id", ["  +02 "]),
+            ("SELECT id,count(*) OVER (ORDER BY id ROWS ? PRECEDING) FROM names ORDER BY id", [str(2**63-1)]),
+            ("SELECT id,?-count(*) OVER (ORDER BY id ROWS (?/2.0) PRECEDING) FROM names ORDER BY id", [10, 6]),
+            ("SELECT id,min(id) OVER (ORDER BY id ROWS (?+?) PRECEDING) FROM names ORDER BY id", [3, -2]),
             ("SELECT id,(k+max(id) OVER (PARTITION BY k)) FROM prices WHERE id>=? ORDER BY 2,id", [2]),
             ("SELECT id,amount-lag(amount,?,?) OVER w AS change FROM prices WHERE id<? "
              "WINDOW w AS (ORDER BY id) ORDER BY change,id", [1, 0, 7]),
@@ -1914,8 +1924,15 @@ REJECTED = [
     ("SELECT rank() OVER (ORDER BY count(*)) FROM sample WHERE n>? GROUP BY insensitive", [1]),
     ("SELECT count(*) OVER (ORDER BY id ROWS ? PRECEDING) FROM sample", [-1]),
     ("SELECT count(b) OVER (ORDER BY id ROWS ? PRECEDING) FROM sample", [None]),
-    ("SELECT first_value(n) OVER (ORDER BY id ROWS ? PRECEDING) FROM sample", ["2"]),
+    ("SELECT first_value(n) OVER (ORDER BY id ROWS ? PRECEDING) FROM sample", ["2 tracks"]),
     ("SELECT first_value(n) OVER (ORDER BY id ROWS ? PRECEDING) FROM sample", [b"2"]),
+    ("SELECT count(*) OVER (ORDER BY id ROWS (?/2.0) PRECEDING) FROM names", [3]),
+    ("SELECT count(*) OVER (ORDER BY id ROWS (?+1) PRECEDING) FROM names", [2**63-1]),
+    ("SELECT count(*) OVER (ORDER BY id ROWS (?+1) PRECEDING) FROM names", [None]),
+    ("SELECT count(*) OVER (ORDER BY id ROWS ? PRECEDING) FROM names", [str(2**63)]),
+    ("SELECT count(*) OVER (ORDER BY id ROWS ? PRECEDING) FROM names", ["1\0"]),
+    ("SELECT count(*) OVER (ORDER BY id ROWS BETWEEN CURRENT ROW AND (? - 2) FOLLOWING) FROM names", [1]),
+    ("SELECT count(*) OVER (ORDER BY id ROWS (?+?) PRECEDING) FROM names", [1]),
     ("SELECT count(*) OVER w FROM sample WINDOW w AS (ORDER BY id ROWS ? FOLLOWING)", [2]),
     ("SELECT count(*) OVER w FROM sample WINDOW w AS (ORDER BY id ROWS BETWEEN CURRENT ROW AND ? PRECEDING)", [0]),
     ("SELECT avg(n) OVER (ORDER BY id ROWS ? PRECEDING) FROM sample", [None]),
@@ -2173,6 +2190,12 @@ REJECTED = [
 
 # A literal restriction and a bound-value restriction may have identical messages.
 FAILURES = [
+    ("SELECT sum(id) OVER (ORDER BY id ROWS (1 - 2) PRECEDING) FROM t", [], "RSQL_SQL"),
+    ("SELECT sum(id) OVER (ORDER BY id ROWS (? - 2) PRECEDING) FROM t", [1], "RSQL_BIND"),
+    ("SELECT count(*) OVER (ORDER BY id ROWS '2ms' PRECEDING) FROM t", [], "RSQL_SQL"),
+    ("SELECT count(*) OVER (ORDER BY id ROWS ? PRECEDING) FROM t", ["2ms"], "RSQL_BIND"),
+    ("SELECT ? - lag(id) OVER (ORDER BY id) FROM t", ["2"], "RSQL_BIND"),
+    ("SELECT '2' - lag(id) OVER (ORDER BY id) FROM t", [], "RSQL_SQL"),
     ("SELECT json_object(1,2)", [], "RSQL_SQL"),
     ("SELECT json_object(?,2)", [1], "RSQL_BIND"),
     ("SELECT json_array(x'41')", [], "RSQL_SQL"),

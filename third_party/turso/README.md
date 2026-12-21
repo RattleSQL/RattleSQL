@@ -83,6 +83,9 @@ The upstream revision is [e716c4d73a63](https://github.com/tursodatabase/turso/t
   [ROWS cases](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/window/rows_frame.sqltest)
   inspired the trailing, empty and cross-partition checks in [test_window.py](../../tests/test_window.py).
   [The ROWS sample](../../docs/dialect.md#rows-frames) also runs the pinned statements unchanged.
+  [is_constant_frame_offset](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/translate/window.rs#L1105-L1226)
+  rules out function calls even in unused branches. RattleSQL restricts frame expressions to arithmetic,
+  literals and bindings. It checks widths at prepare time, so three empty-input examples remain unsupported.
   Turso’s [moving MIN/MAX index](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/translate/window.rs#L736)
   orders values by insertion sequence on ties. [Its lookup](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/translate/window.rs#L2404)
   picks the last matching entry. RattleSQL uses a deque of positions in the sorted partition.
