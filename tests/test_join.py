@@ -213,6 +213,7 @@ class JoinTests(DatabaseCase):
             ([1, None, 501, 500]*256, 2),
             (list(range(64, 0, -1))*4 + [None]*65, 64),
             (list(range(64, 0, -1))*4 + [501], 500),
+            (list(range(170, 105, -1)) + [103, 177, 177, None], 75),
             ([None, 501]*200, 0),
         ]:
             keys = json.dumps(ids)
@@ -363,6 +364,32 @@ class JoinTests(DatabaseCase):
                      "y.id+1=x.id+1", "x.id=1+y.id", "x.id=y.id+1.5", "x.id=y.id+x.id"):
             self.cli("SELECT x.id FROM a x JOIN a y ON " + expr, error=True)
 
+    def test_offset_probes(self):
+        self.create("""CREATE TABLE t(id INTEGER PRIMARY KEY, k INTEGER);
+                       WITH RECURSIVE s(x) AS (VALUES(1) UNION ALL SELECT x+1 FROM s WHERE x<500)
+                       INSERT INTO t SELECT x,x%5 FROM s;""", 512)
+
+        def reads(expr, where, decoded, mode="LEFT"):
+            sql = (f"SELECT a.id,b.id FROM t a {mode} JOIN t b ON {expr} "
+                   f"WHERE {where} ORDER BY a.id,b.id")
+            self.compare(sql)
+            run = subprocess.run([BINARY, self.file, "--stats", sql], check=True, capture_output=True, text=True)
+            visits = run.stderr.splitlines()[1:]
+            self.assertEqual([int(s.split("records_decoded=")[1]) for s in visits], decoded, sql)
+
+        for mode in ("INNER", "LEFT"):
+            for expr in ("b.id=a.id-1", "a.id=b.id+1", "a.id+ -1=b.id", "b.id- -1=a.id"):
+                reads(expr, "a.id BETWEEN 10 AND 20 AND a.k IS DISTINCT FROM b.k", [11, 11], mode)
+                reads(expr, "a.id BETWEEN 1 AND 64", [64, 63], mode)
+                reads(expr, "a.id BETWEEN 1 AND 65", [65, 64], mode)
+                reads(expr, "a.id BETWEEN 120.25 AND 289.5 AND (b.id=140 OR a.k>1)", [169, 169], mode)
+                reads(expr, "a.id=5 OR a.id=12", [500, 499], mode)
+                reads(expr, "a.id BETWEEN 5 AND 3", [0, 0], mode)
+            reads("a.id+1=b.id", "a.id BETWEEN 499 AND 500", [2, 1], mode)
+            reads("a.id=b.id-1", "a.id=2", [1, 500], mode)
+        for mode in ("RIGHT", "FULL"):
+            reads("a.id=b.id+1", "a.id BETWEEN 2 AND 5 OR a.id IS NULL", [500, 500], mode)
+
     def test_offset_join_boundaries(self):
         self.create("""CREATE TABLE a(id INTEGER PRIMARY KEY);
                        INSERT INTO a VALUES(-9223372036854775808),(-9223372036854775807),
@@ -374,6 +401,13 @@ class JoinTests(DatabaseCase):
         # Do not silently turn that into an absent neighbor.
         for expr in ("x.id=y.id-1", "x.id-1=y.id", "x.id=y.id + -1"):
             self.assertIn("underflow", self.cli("SELECT x.id FROM a x LEFT JOIN a y ON " + expr, error=True))
+        # The smaller right rowid would be discarded by an inverse seek.
+        self.assertIn("underflow", self.cli("SELECT x.id FROM a x LEFT JOIN a y ON x.id=y.id-1 "
+                                           "WHERE x.id=1", error=True))
+        self.compare("SELECT x.id,y.id FROM a x LEFT JOIN a y ON y.id=x.id+1 "
+                     "WHERE x.id=9223372036854775807",
+                     "SELECT x.id,y.id FROM a x LEFT JOIN a y ON y.id=x.id- -9223372036854775808 "
+                     "WHERE x.id=-9223372036854775808")
 
     def test_left_join(self):
         self.compare("SELECT * FROM a LEFT JOIN b ON a.id=b.k ORDER BY 1,6",

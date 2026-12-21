@@ -261,6 +261,11 @@ outside RattleSQL packages.
   [in-index-seek.sqltest](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/in-index-seek.sqltest#L754-L780).
   [The test](../../tests/test_join.py) runs its original SELECT and adds NULLs and empty groups.
   RattleSQL sorts (parent, member) pairs once instead of translating Turso's VM instructions.
+* [Rowid bounds](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/translate/optimizer/constraints.rs#L2702-L2732)
+  distinguish a point from a range. RattleSQL [collects rowids](../../src/join.rt) from the left
+  input and shifts each key with checked arithmetic. See the
+  [neighbor joins](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/join.sqltest#L208-L229)
+  and test_offset_probes for the 64-key boundary.
 * Turso [splits AND terms](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/translate/planner.rs#L1252-L1296)
   on an expression tree. RattleSQL [walks postfix instructions](../../src/filter.rt) backwards
   to find the same required conditions without building a tree. The

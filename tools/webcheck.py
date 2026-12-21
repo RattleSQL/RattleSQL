@@ -320,6 +320,7 @@ def coverage(page, url):
     page.wait_for_url(url + "coverage.html#compare-credits")
     page.locator("#compare-credits[open] #compare-sql mark").wait_for()
     comparisons = json.loads((SITE / "comparisons.json").read_text())
+    assert "four page visits" in page.inner_text("#compare-credits")
     assert comparisons["operators"] == ["<>", "IS DISTINCT FROM", "=", "IS"]
     for i, op in enumerate(comparisons["operators"]):
         if i:

@@ -188,6 +188,19 @@ class TypedParameters(unittest.TestCase):
                     self.compare_page(ref, db, sql, args)
         self.assertEqual(self.path.read_bytes(), self.image)
 
+    def test_offset_pages(self):
+        with closing(sqlite3.connect(self.path.as_uri() + "?mode=ro&immutable=1", uri=True)) as ref, \
+                closing(rattlesql.connect_image(self.image)) as db:
+            for mode, expr, amount, lo, hi in product(
+                    ("JOIN", "LEFT JOIN", "RIGHT JOIN", "FULL JOIN"),
+                    ("b.id=a.id-?", "a.id=b.id+?", "b.id-?=a.id", "a.id+?=b.id"),
+                    (-7, -1, 0, 1, 2, 2**63-1), (-1, 2, 6), (3, 7)):
+                sql = (f"SELECT a.id,b.id,a.y IS b.y FROM pairs a {mode} pairs b ON {expr} "
+                       "WHERE a.id BETWEEN ? AND ? AND (a.r IS DISTINCT FROM b.x OR b.y IS NULL) "
+                       "ORDER BY a.id,b.id LIMIT ? OFFSET ?")
+                self.compare_page(ref, db, sql, (amount, lo, hi, 4, 1))
+        self.assertEqual(self.path.read_bytes(), self.image)
+
     def test_join_filter_pages(self):
         # Both rowid directions, repeated keys and an ON condition that
         # rejects a real match before WHERE sees the NULL extension.

@@ -766,7 +766,7 @@ on Chinook with SQLite 3.53.1 as the reference. Visits exclude schema pages.
 | Track −1, missing | 0 | 2 | 0 |
 | Top five artists by track count | 5 | 65 | 4,125 |
 | Count artists without tracks | 1 | 65 | 4,125 |
-| First five credits in playlist 5 | 5 | 89 | 12,840 |
+| First five credits in playlist 5 | 5 | 89 | 12,835 |
 
 [The first version](https://github.com/RattleSQL/RattleSQL/commit/d257958) of the track lookup
 decoded 623 records. Looking up the matching album and artist by ID reduces that to three.

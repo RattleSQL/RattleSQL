@@ -28,6 +28,10 @@ CASES = [
     ("Point", "SELECT id, label FROM events WHERE id = 800001"),
     ("Distant IDs", "SELECT a.label,b.label,b.id-a.id AS gap FROM events a JOIN events b "
                     "ON a.id<b.id WHERE a.id=1 AND b.id=1999999"),
+    ("Neighbors", "SELECT a.id,b.id,a.label=b.label AS same FROM events a JOIN events b ON b.id=a.id-2 "
+                  "WHERE a.id BETWEEN 800001 AND 800021 AND a.label IS DISTINCT FROM b.label ORDER BY a.id"),
+    ("Long run", "SELECT a.id,b.id FROM events a LEFT JOIN events b ON b.id=a.id-2 "
+                 "WHERE a.id BETWEEN 800001 AND 800511 ORDER BY a.id"),
     ("Fraction", "SELECT id FROM events WHERE id BETWEEN 800000.5 AND 800001.5"),
     ("Noninteger", "SELECT id FROM events WHERE id=800001.5"),
     ("Gap", "SELECT id, label FROM events WHERE id = 800002"),
@@ -69,7 +73,7 @@ def measure(path, case, expected, *args):
         raise ValueError(f"SQLite mismatch: {sql}")
     _, *lines = run.stderr.splitlines()
     roots = [{k: int(v) for k, v in (s.split("=") for s in line.split())} for line in lines]
-    scans = {"Three roots": 3, "Distant IDs": 2}.get(name, 1)
+    scans = {"Three roots": 3, "Distant IDs": 2, "Neighbors": 2, "Long run": 2}.get(name, 1)
     if len(roots) != scans or any(r["root"] != 2 for r in roots):
         raise ValueError(f"unexpected tree visits: {lines}")
     pages = sum(r["pages_visited"] for r in roots)
@@ -80,6 +84,11 @@ def measure(path, case, expected, *args):
     elif name == "Distant IDs":
         if len(expected) != 1 or any(r["records_decoded"] != 1 or r["pages_visited"] != 3 for r in roots):
             raise ValueError(f"expected one lookup at each end of the table: {lines}")
+    elif name in ("Neighbors", "Long run"):
+        size = 11 if name == "Neighbors" else 256
+        budget = 8 if name == "Neighbors" else 20
+        if len(expected) != size or pages > budget or any(r["records_decoded"] != size for r in roots):
+            raise ValueError(f"expected {size} records from each side: {lines}")
     elif name == "Noninteger":
         if expected or pages or decoded:
             raise ValueError(f"fractional equality must skip the tree: {lines}")
@@ -165,6 +174,12 @@ def check_summaries(app, env):
             if not answer or len(answer["rows"]) != 1 or roots != [(2, 3, 1), (2, 3, 1)]:
                 raise ValueError(f"expected two independent lookups: {roots}")
             print(f"Distant IDs · SQLite {sqlite3.sqlite_version}, CLI, Python and Node · {work} · {answer['rows'][0]}")
+            for name, size in (("Neighbors", 11), ("Long run", 256)):
+                roots = []
+                answer, work = compare_clients(app, env, node, db, path, image, dict(CASES)[name], [], roots)
+                if not answer or len(answer["rows"]) != size or [r[2] for r in roots] != [size, size]:
+                    raise ValueError(f"unexpected {name} reads: {roots}")
+                print(f"{name} · SQLite {sqlite3.sqlite_version}, CLI, Python and Node · {work}")
         if before != fingerprint(path):
             raise ValueError("summary fixture changed")
 

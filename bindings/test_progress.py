@@ -182,7 +182,9 @@ class Progress(unittest.TestCase):
             window = ("SELECT a.id,lag(b.s) OVER (ORDER BY a.id) FROM samples a "
                       "JOIN samples b ON a.id=b.id WHERE a.id=1")
             titles = "SELECT id FROM samples WHERE s IN (SELECT s FROM samples WHERE id=1)"
-            for query in (membership, titles, exists, correlated, joined, window):
+            offset = ("SELECT a.id,b.id FROM samples a JOIN samples b ON b.id=a.id-1 "
+                      "WHERE a.id BETWEEN 1 AND 3 AND a.s IS DISTINCT FROM b.s ORDER BY a.id")
+            for query in (membership, titles, exists, correlated, joined, window, offset):
                 events.clear()
                 self.assertFalse(visit(source, query, self.fail, on_progress=stop, every=1))
                 self.assertEqual(events, [*one, boundary])

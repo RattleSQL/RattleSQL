@@ -15,10 +15,10 @@ disposable files until locking, atomicity, durability and recovery have independ
 The pathless [writer](writer/README.md) and [SQL recovery demo](docs/transactions.md#one-query-two-answers)
 share a parser. Only disposable tests can persist a transaction.
 
-**Next action.** Narrow offset joins in src/join.rt. The 11 [adjacent tracks](docs/cli.md#comparing-nullable-columns)
-need 7,006 decoded rows for a filter and 3,514 for the flags. Seek the required ID range and probe the
-other side when safe. Preserve underflow refusals, right-side unmatched rows and progress on both trees.
-Check test_offset_join_boundaries, test_join_progress_spans_both_trees and make catalogue scale.
+**Next action.** Intersect required lower and upper rowid bounds in src/join.rt. A single BETWEEN
+can already narrow an input. Compare it with two inequalities on the same million-row fixture. Keep
+WHERE after outer joins and skip bounds under OR, NOT and CASE. Check test_offset_probes, test_join_filter_pages
+and make scale summaries catalogue.
 
 Run `make test matrix dialect` for reads. [The 358 reads](docs/dialect.md) compare one closed
 snapshot with SQLite. For new matches run `make dialect-record` and review the named changes.
@@ -156,6 +156,9 @@ languages and the acceptance details are working proposals.
     and all four join modes across 6,144 bound pages in test_join_filter_pages.
     [Track searches](docs/cli.md#one-track-or-207) keep a required ID beside OR. Compare 828 rows
     in make turso-compare and test cancellation with test_join_progress_spans_both_trees.
+    [Offset joins](docs/measurements.md#adjacent-ids) read 22 and 512 rows for 11 and 256 pairs.
+    Check both roots with make scale summaries catalogue, 576 pages in test_offset_pages,
+    test_offset_probes, test_offset_join_boundaries and test_join_progress_spans_both_trees.
     [Two distant IDs](docs/measurements.md#two-distant-ids) need six visits on the million-row fixture.
     Check each input separately with make scale and compare both SDKs with make summaries.
     [Airtime](docs/cli.md#filling-a-radio-slot) sorts nine requests by time left and groups by minutes.

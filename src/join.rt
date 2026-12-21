@@ -79,19 +79,61 @@ fn local_test(b: &Bounds, start: usize, end: usize, id: Option<usize>) -> Option
         return if key >= start && key < end { Some((key - start, &b.test)) } else { None };
     }
     let mut first = None;
+    let mut range = None;
     for pos in crate::filter::required_terms(&b.program) {
         let Step::Compare(Some(key), test) = &b.program[pos] else { continue; };
         if *key < start || *key >= end { continue; }
-        if !test.fixed_key() { continue; }
         let slot = *key - start;
-        if Some(slot) == id { return Some((slot, test)); }
-        if first.is_none() { first = Some((slot, test)); }
+        if test.fixed_key() {
+            if Some(slot) == id { return Some((slot, test)); }
+            if first.is_none() { first = Some((slot, test)); }
+        } else if Some(slot) == id && test.rowids() != (i64::MIN, i64::MAX) {
+            range = Some((slot, test));
+        }
     }
-    first
+    first.or(range)
+}
+
+enum Probes {
+    Points(Vec<Value>),
+    Range(i64, i64),
 }
 
 impl Link {
-    fn input(&self, db: &Snapshot, plan: &Plan, left: bool, source: Option<&Plan>, points: Option<Vec<Value>>,
+    // Keep the prefix untouched, including repeated IDs and NULLs.
+    // Only the physical right table is unique on its rowid.
+    fn probes(&self, prefix: &Buffer) -> Check<Option<Probes>> {
+        if self.keep_right { return Ok(None); }
+        let (slot, minus, amount) = match self.keys {
+            Keys::Rowid(false, slot) => (slot, false, 0),
+            Keys::Offset { slot, left, subtract, amount } => {
+                // A shifted right key below INT64_MIN can round back to
+                // that rowid. Keep the full input for the underflow check.
+                if !left && shift(i64::MIN, subtract, amount).is_none() { return Ok(None); }
+                (slot, if left { subtract } else { !subtract }, amount)
+            }
+            _ => return Ok(None),
+        };
+        let mut keys = std::collections::BTreeSet::new();
+        let mut low = i64::MAX;
+        let mut high = i64::MIN;
+        for row in &prefix.rows {
+            let id = match row.fields.get(slot) {
+                Some(Value::Integer(n)) => *n,
+                Some(Value::Null) => continue,
+                _ => return Err("JOIN requires stored integer keys"),
+            };
+            // combine still checks every adjusted left key before output.
+            let Some(key) = shift(id, minus, amount) else { continue; };
+            low = low.min(key);
+            high = high.max(key);
+            if keys.len() <= 64 { keys.insert(key); }
+        }
+        Ok(Some(if keys.len() > 64 { Probes::Range(low, high) }
+                else { Probes::Points(keys.into_iter().map(Value::Integer).collect()) }))
+    }
+
+    fn input(&self, db: &Snapshot, plan: &Plan, left: bool, source: Option<&Plan>, probes: Option<Probes>,
              progress: Option<Progress<'_>>, prior: usize) -> Check<(Buffer, Stats)> {
         let b = &plan.bounds;
         let (root, id, start, end) = if left {
@@ -151,7 +193,14 @@ impl Link {
             })?;
             return Ok((buffer, stats));
         }
-        if let Some(keys) = points { scan.test = crate::filter::Test::List(keys, false); }
+        match probes {
+            Some(Probes::Points(keys)) => scan.test = crate::filter::Test::List(keys, false),
+            Some(Probes::Range(low, high)) => {
+                scan.low = scan.low.max(low);
+                scan.high = scan.high.min(high);
+            }
+            None => {}
+        }
         let stats = tree::scan_after(db, root, &scan, progress, prior, |mut row| {
             if row.fields.len() != end - start { return Err("join record does not match schema"); }
             if let Some(k) = id { row.fields[k] = Value::Integer(row.id); }
@@ -355,29 +404,8 @@ impl Join {
                 Some(p) => Some(Progress { every: p.every, callback: &mut *p.callback }),
                 None => None,
             };
-            // Limit the number of distinct right-table probes, not the
-            // number of requests. Keep every left row for the pairing pass.
-            // Stop collecting on the 65th key and use the ordinary scan.
-            let mut points = None;
-            if !step.keep_right && rhs.is_none() {
-                if let Keys::Rowid(false, foreign) = step.keys {
-                    let mut keys = std::collections::BTreeSet::new();
-                    for row in &left.rows {
-                        match row.fields.get(foreign) {
-                            Some(Value::Integer(n)) => {
-                                keys.insert(*n);
-                                if keys.len() > 64 { break; }
-                            }
-                            Some(Value::Null) => {}
-                            _ => return Err("JOIN requires stored integer keys"),
-                        }
-                    }
-                    if keys.len() <= 64 {
-                        points = Some(keys.into_iter().map(Value::Integer).collect());
-                    }
-                }
-            }
-            let (right, next) = step.input(db, plan, false, rhs, points, callback, visited)?;
+            let probes = if rhs.is_none() { step.probes(&left)? } else { None };
+            let (right, next) = step.input(db, plan, false, rhs, probes, callback, visited)?;
             visited += next.visits();
             stats.append_scans(next);
             // Each intermediate result has the same row and field limits

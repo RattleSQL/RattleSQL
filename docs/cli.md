@@ -1896,8 +1896,10 @@ matches by position so that duplicates remain distinct.
 For INNER and LEFT, an equality on a right table’s primary rowid can use
 up to 64 distinct non-NULL IDs on one [shared path](indexes.md#looking-up-several-keys).
 An empty key list skips the tree. Duplicates keep their positions in the result.
-With more distinct IDs the reader scans the primary side once and searches the
-buffered rows for each reference.
+With more distinct IDs the reader scans from the smallest to the largest requested ID.
+This can still exceed the input limit if the keys are far apart. [Offset joins](measurements.md#adjacent-ids)
+use the same lookup after shifting the keys. If arithmetic on the right side could underflow,
+the reader scans that side to check it.
 For a left primary key with multiple right references, the outer join
 sorts those references by key and merges them with the left rows.
 With two non-unique keys, the reader sorts positions on the right and

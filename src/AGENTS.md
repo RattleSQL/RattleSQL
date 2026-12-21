@@ -348,11 +348,12 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   qualified references and qualified stars. Keep a duplicate run in right input order and mark ON
   matches before applying WHERE. Compare both primary-key directions and repeated keys with `make joins`.
   Cap right rowid probes at 64 distinct non-NULL IDs. Preserve the full prefix for pairing, including
-  duplicate keys and misses. Never prune the right side of RIGHT or FULL joins. Run test_distinct_probes
+  duplicate keys and misses. Beyond 64 IDs, take the minimum and maximum over the entire prefix.
+  Never prune the right side of RIGHT or FULL joins. Run test_distinct_probes
   and compare the two batch page counts in `make scale`.
   Use filter::required_terms for both ON and WHERE. A sibling OR or NOT leaves a required key intact.
   Never choose a probe inside OR or NOT. Skip programs with CASE jumps. Check test_required_input_equality.
-  For WHERE, local_test may apply one required equality per non-nullable input. Prefer a rowid.
+  For WHERE, local_test can use one required equality or a rowid range. Prefer the rowid equality.
   Skip this optimization across RIGHT or FULL joins. For derived inputs filter after projection and
   LIMIT. Recheck WHERE on the joined row. Run test_required_input_equality and test_join_filter_pages.
   Read residual ON inputs even for count(*). Charge failed candidates. Test ON before copying payloads,
@@ -367,6 +368,8 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   Include ASCII case conversion when comparing slice keys. Group by both LOWER and UPPER in one query.
   For an offset join, check every adjusted prefix key or the smallest physical right rowid for
   underflow before emitting rows. Invert with checked subtraction without negating the signed minimum.
+  If the right shift might underflow, a probe can hide the offending row. Keep the full scan.
+  Compare both directions and a NULL prefix with test_offset_probes and test_offset_join_boundaries.
 - Keep [grouping](group.rt) and sorting on the same SQLite comparator. Separate scalar empty input
   from an empty grouping, handle NULL per function and check integer overflow. Group and aggregate before OFFSET.
   DISTINCT keeps the first representation of equal values. Restore scan order before checks on

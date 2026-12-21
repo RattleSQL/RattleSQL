@@ -169,7 +169,7 @@ physical disk measurement is implied.
 odd-numbered keys, a text label and 80 bytes of BLOB data per row. It needs
 about 103 MB of temporary disk space. The following run used the checked
 executable, SQLite 3.53.1, and 4,096-byte pages. The database occupied
-102,666,240 bytes. All sixteen result sets matched SQLite.
+102,666,240 bytes. All eighteen result sets matched SQLite.
 
 | Query | Results | Table pages | Records decoded |
 | --- | ---: | ---: | ---: |
@@ -179,6 +179,8 @@ executable, SQLite 3.53.1, and 4,096-byte pages. The database occupied
 | Summary over a subquery | 1 | 25,064 | 1,000,000 |
 | Find id 800001 | 1 | 3 | 1 |
 | [Compare the first and last IDs](#two-distant-ids) | 1 | 6 | 2 |
+| [Compare 11 adjacent pairs](#adjacent-ids) | 11 | 8 | 22 |
+| Join a run of 256 IDs | 256 | 20 | 512 |
 | Between 800000.5 and 800001.5 | 1 | 3 | 1 |
 | Find id 800001.5 | 0 | 0 | 0 |
 | Find missing id 800002 | 0 | 3 | 0 |
@@ -233,6 +235,28 @@ hit the join input limit before returning a row. The limit is unchanged.
 The [Chinook example](cli.md#comparing-recordings) compares the sizes of two
 recordings this way.
 
+### Adjacent IDs
+
+The million-row fixture uses odd IDs, so the previous event is two IDs away.
+
+```sql
+SELECT a.id, b.id, a.label = b.label AS same
+FROM events a JOIN events b ON b.id = a.id - 2
+WHERE a.id BETWEEN 800001 AND 800021
+  AND a.label IS DISTINCT FROM b.label
+ORDER BY a.id;
+```
+
+The [previous reader](https://github.com/RattleSQL/RattleSQL/commit/a2e56cc) hit the join input limit.
+On main the first scan reads 11 events. The second looks up 11 IDs starting at 799999.
+Together they visit eight pages. A left join on 256 consecutive event pairs visits 20 pages
+and decodes 256 records from each side. Run `make scale summaries` for the CLI and both SDKs.
+
+[Try](https://rattlesql.dev/coverage.html#compare-credits) the same idea on Chinook.
+Four comparisons check tracks 60–70 against 59–69. Each used to decode 7,006 rows on 116 page visits.
+Each now decodes 22 rows on four visits. The query returning all four flags dropped from 3,514 rows
+on 60 visits to the same 22 rows on four visits. `make catalogue` checks each scan separately.
+
 ### Repeated lookups
 
 The 64-row batch asks for IDs 800001 through 800032 twice in shuffled order.
@@ -246,7 +270,7 @@ Bind the same sequence 64 times in one JSON array and the query returns
 4,096 rows, including 2,048 missing labels. It still visits four pages.
 The lookup budget counts distinct IDs. The reader still has to parse the
 larger input and return every position. With 65 distinct IDs the planner
-switches to a scan, which can exceed the 65,536-row join buffer on this table.
+scans the span from the smallest to the largest ID. Wide spans can exceed the 65,536-row join buffer.
 
 The three-way join asks for IDs 1, 800001, 800002, 800003 and 1999999,
 a repeated 1 and NULL. The first table supplies four hits. Each of the

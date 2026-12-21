@@ -356,7 +356,7 @@ MULTI_TABLE = [
      "LEFT JOIN Track t USING(AlbumId) WHERE t.TrackId IS NULL", [], (1, 65, 4125)),
     ("playlist credits", "SELECT t.Name AS track,a.Title AS album,r.Name AS artist FROM PlaylistTrack p "
      "JOIN Track t USING(TrackId) JOIN Album a USING(AlbumId) JOIN Artist r USING(ArtistId) "
-     "WHERE p.PlaylistId=? ORDER BY t.TrackId LIMIT ?", [5, 5], (5, 89, 12840)),
+     "WHERE p.PlaylistId=? ORDER BY t.TrackId LIMIT ?", [5, 5], (5, 89, 12835)),
     ("missing track credit", "SELECT t.Name AS track,a.Title AS album,r.Name AS artist FROM Track t "
      "JOIN Album a USING(AlbumId) JOIN Artist r USING(ArtistId) WHERE t.TrackId=?", [-1], (0, 2, 0)),
 ]
@@ -1099,7 +1099,7 @@ JOIN_FILTERS = [
      "WHERE a.AlbumId<=? GROUP BY a.AlbumId ORDER BY a.AlbumId", [360000, 8], (8, 60, 3511)),
     ("source", "SELECT a.AlbumId,count(*) AS joined_rows,count(t.TrackId) AS songs "
      "FROM Album a LEFT JOIN Track t ON t.AlbumId=a.AlbumId WHERE t.Milliseconds>=? AND a.AlbumId<=? "
-     "GROUP BY a.AlbumId ORDER BY a.AlbumId", [360000, 8], (6, 62, 3850)),
+     "GROUP BY a.AlbumId ORDER BY a.AlbumId", [360000, 8], (6, 60, 3511)),
 ]
 
 AGGREGATE_FILTERS = [
@@ -1408,7 +1408,7 @@ ORDER BY spare_ms, t.TrackId LIMIT ?"""
 MINUTES = """SELECT Milliseconds / ? AS minutes, count(*) AS n
 FROM Track GROUP BY minutes ORDER BY n DESC, minutes LIMIT ?"""
 RADIO = [
-    (f"slot {ms}", AIRTIME, [ms, ms, 3], (3, 62, 3850))
+    (f"slot {ms}", AIRTIME, [ms, ms, 3], (3, 62, 3843 if ms <= 195000 else 3850))
     for ms in range(180000, 300001, 15000)
 ] + [("popular lengths", MINUTES, [60000, 5], (5, 58, 3503))]
 
@@ -1484,10 +1484,10 @@ ADJACENT = """SELECT t.TrackId, p.Composer, t.Composer
 FROM Track t JOIN Track p ON p.TrackId = t.TrackId - ?
 WHERE t.Composer {} p.Composer AND t.TrackId BETWEEN ? AND ? ORDER BY t.TrackId"""
 CREDIT_PAIRS = [
-    ("same credits", ADJACENT.format("IS"), [1, 60, 70], (7, 116, 7006)),
-    ("same known credits", ADJACENT.format("="), [1, 60, 70], (0, 116, 7006)),
-    ("changed credits", ADJACENT.format("IS DISTINCT FROM"), [1, 60, 70], (4, 116, 7006)),
-    ("changed known credits", ADJACENT.format("<>"), [1, 60, 70], (3, 116, 7006)),
+    ("same credits", ADJACENT.format("IS"), [1, 60, 70], (7, 4, 22)),
+    ("same known credits", ADJACENT.format("="), [1, 60, 70], (0, 4, 22)),
+    ("changed credits", ADJACENT.format("IS DISTINCT FROM"), [1, 60, 70], (4, 4, 22)),
+    ("changed known credits", ADJACENT.format("<>"), [1, 60, 70], (3, 4, 22)),
 ]
 
 STATE_FLAGS = """SELECT i.InvoiceId, c.State, i.BillingState,
@@ -1508,7 +1508,7 @@ COMPARISON_FLAGS = [
     ("known state first", STATE_FLAGS.format("DESC"), [5, 0], (5, 13, 471)),
     ("no state first", STATE_FLAGS.format("ASC"), [5, 0], (5, 13, 471)),
     ("group states", STATE_GROUPS, [1], (2, 13, 471)),
-    ("compare credits", TRACK_FLAGS, [1, 60, 70], (11, 60, 3514)),
+    ("compare credits", TRACK_FLAGS, [1, 60, 70], (11, 4, 22)),
 ]
 
 
@@ -2166,6 +2166,8 @@ def run(app, env):
             **{f"one track {k}": [(root["Track"], 2, 1), (root["Album"], 2, 1)] for k in MATCH_IDS},
             **{f"any album {k}": [(root["Track"], 58, 3503), (root["Album"], 4, 347)] for k in MATCH_IDS},
             "size difference": [(root["Track"], 2, 1), (root["Track"], 2, 1)],
+            **{name: [(root["Track"], 2, 11)] * 2 for name, _, _, _ in CREDIT_PAIRS},
+            "compare credits": [(root["Track"], 2, 11)] * 2,
             **{"compact " + title: [(root["Track"], 58, 3503), (root["Album"], 2, rows)]
                for title, _, _, (rows, _, _) in RECORDINGS[:3]},
             "album length auto": album_lookup, "album length index": album_lookup,
