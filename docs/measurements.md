@@ -139,7 +139,7 @@ physical disk measurement is implied.
 odd-numbered keys, a text label and 80 bytes of BLOB data per row. It needs
 about 103 MB of temporary disk space. The following run used the checked
 executable, SQLite 3.53.1, and 4,096-byte pages. The database occupied
-102,666,240 bytes. All eight result sets matched SQLite.
+102,666,240 bytes. All eleven result sets matched SQLite.
 
 | Query | Results | Table pages | Records decoded |
 | --- | ---: | ---: | ---: |
@@ -149,6 +149,7 @@ executable, SQLite 3.53.1, and 4,096-byte pages. The database occupied
 | Find id 800001.5 | 0 | 0 | 0 |
 | Find missing id 800002 | 0 | 3 | 0 |
 | [Batch of 64 requests](cli.md#inline-rows) | 64 | 4 | 16 |
+| [One JSON parameter](cli.md#rows-from-json) | 4,096 | 4 | 16 |
 | Four IDs through three aliases of events | 4 | 21 | 12 |
 | Last ten by id | 10 | 3 | 10 |
 | Between 888000 and 889999, descending | 1,000 | 28 | 1,000 |
@@ -157,12 +158,18 @@ executable, SQLite 3.53.1, and 4,096-byte pages. The database occupied
 `COUNT(*)` adds the number of qualifying leaf slots. The result is 1,000,000.
 This path does not decode record bodies or follow overflow pages. The table
 counts above come from `--stats` and exclude the separate schema scan.
-The batch asks for IDs 800001 through 800032 twice in shuffled order.
+The 64-row batch asks for IDs 800001 through 800032 twice in shuffled order.
 Only the odd keys exist. [Earlier](https://github.com/RattleSQL/RattleSQL/commit/d257958),
 32 distinct probes visited 96 pages including repeats. Sorted probes now
 share a path. One root, one interior page and two leaves cover the entire batch.
 The reader decodes 16 rows, then restores all 64 positions with a LEFT JOIN.
 The 32 missing labels are NULL.
+
+Bind the same sequence 64 times in one JSON array and the query returns
+4,096 rows, including 2,048 missing labels. It still visits four pages.
+The lookup budget counts distinct IDs. The reader still has to parse the
+larger input and return every position. With 65 distinct IDs the planner
+switches to a scan, which can exceed the 65,536-row join buffer on this table.
 
 The three-way join asks for IDs 1, 800001, 800002, 800003 and 1999999,
 a repeated 1 and NULL. The first table supplies four hits. Each of the

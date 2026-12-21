@@ -338,21 +338,26 @@ impl Join {
                 Some(p) => Some(Progress { every: p.every, callback: &mut *p.callback }),
                 None => None,
             };
-            // A short prefix can probe a physical right primary key.
-            // Deduplicate the reads only. The pairing pass still sees all
-            // left rows in order, including NULLs, duplicates and misses.
+            // Limit the number of distinct right-table probes, not the
+            // number of requests. Keep every left row for the pairing pass.
+            // Stop collecting on the 65th key and use the ordinary scan.
             let mut points = None;
-            if !step.keep_right && rhs.is_none() && left.rows.len() <= 64 {
+            if !step.keep_right && rhs.is_none() {
                 if let Keys::Rowid(false, foreign) = step.keys {
-                    let mut keys = Vec::new();
+                    let mut keys = std::collections::BTreeSet::new();
                     for row in &left.rows {
                         match row.fields.get(foreign) {
-                            Some(Value::Integer(n)) => keys.push(Value::Integer(*n)),
+                            Some(Value::Integer(n)) => {
+                                keys.insert(*n);
+                                if keys.len() > 64 { break; }
+                            }
                             Some(Value::Null) => {}
                             _ => return Err("JOIN requires stored integer keys"),
                         }
                     }
-                    points = Some(keys);
+                    if keys.len() <= 64 {
+                        points = Some(keys.into_iter().map(Value::Integer).collect());
+                    }
                 }
             }
             let (right, next) = step.input(db, plan, false, rhs, points, callback, visited)?;

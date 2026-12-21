@@ -846,7 +846,8 @@ ORDER BY w.key;
 ```
 
 Use integers or NULL for the join keys. This [lookup](dialect.md#a-batch-of-track-ids)
-reads three data pages. With `json_each(?, '$.ids')` the list can sit inside
+reads three data pages even when the four IDs repeat 1,024 times.
+With `json_each(?, '$.ids')` the list can sit inside
 a larger document.
 
 `json_each` returns one row per immediate child. A scalar, including JSON null,
@@ -1140,10 +1141,11 @@ The [join](../src/join.rt) buffers each input before pairing rows. It can
 apply one local filter early, including a rowid range or IN list, unless the
 chain includes RIGHT or FULL. Those steps scan the full right input and track
 matches by position so that duplicates remain distinct.
-For INNER and LEFT, when at most 64 rows reach an equality on a right table’s primary rowid,
-the reader looks up the distinct IDs on one [shared path](indexes.md#looking-up-several-keys).
-An empty key list skips the tree. For larger inputs the reader scans
-the primary side once and searches the buffered rows for each reference.
+For INNER and LEFT, an equality on a right table’s primary rowid can use
+up to 64 distinct non-NULL IDs on one [shared path](indexes.md#looking-up-several-keys).
+An empty key list skips the tree. Duplicates keep their positions in the result.
+With more distinct IDs the reader scans the primary side once and searches the
+buffered rows for each reference.
 For a left primary key with multiple right references, the outer join
 sorts those references by key and merges them with the left rows.
 With two non-unique keys, the reader sorts positions on the right and

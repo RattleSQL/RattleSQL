@@ -9,7 +9,13 @@ from matrix import BINARY
 
 # Permute the 32 keys twice. Half are gaps. A LEFT JOIN must deliver
 # all 64 positions even though only 16 distinct table records exist.
-REQUESTS = ", ".join(f"({i}, {800001 + i * 17 % 32})" for i in range(64))
+REQUEST_IDS = [800001 + i * 17 % 32 for i in range(64)]
+REQUESTS = ", ".join(f"({i}, {key})" for i, key in enumerate(REQUEST_IDS))
+# Repeat the same requests 64 times in one bound array. Keep the number
+# of distinct IDs constant so the larger output need not read more pages.
+JSON_IDS = json.dumps(REQUEST_IDS * 64)
+JSON_BATCH = ("SELECT w.key,w.value,e.label FROM (SELECT key,value FROM json_each(?)) w "
+              "LEFT JOIN events e ON e.id=w.value ORDER BY w.key")
 CASES = [
     ("Count", "SELECT count(*) FROM events"),
     ("Point", "SELECT id, label FROM events WHERE id = 800001"),
@@ -44,9 +50,9 @@ def fixture(path):
         db.close()
 
 
-def measure(path, case, expected):
+def measure(path, case, expected, *args):
     name, sql = case
-    run = subprocess.run([BINARY, path, "--stats", sql], text=True, capture_output=True,
+    run = subprocess.run([BINARY, path, "--stats", sql, *args], text=True, capture_output=True,
                          timeout=120, check=True)
     actual = [json.loads(row) for row in run.stdout.splitlines()]
     if actual != expected or any(list(map(type, a)) != list(map(type, b)) for a, b in zip(actual, expected)):
@@ -66,14 +72,16 @@ def measure(path, case, expected):
     elif name == "Count":
         if decoded != 0 or expected != [[1_000_000]] or pages + 1 != path.stat().st_size // 4096:
             raise ValueError(f"bad full scan: {lines}")
-    elif name == "Batch":
-        if (len(expected), sum(row[2] is None for row in expected)) != (64, 32):
-            raise ValueError("expected 32 missing requests in the batch")
+    elif name in ("Batch", "JSON batch"):
+        size = 64 if name == "Batch" else 4096
+        if (len(expected), sum(row[2] is None for row in expected)) != (size, size//2):
+            raise ValueError("expected half the requests to miss")
         if decoded != 16 or not 0 < pages <= 6:
             raise ValueError(f"expected one shared path for nearby keys: {lines}")
     elif decoded != len(expected) or pages > (100 if name == "Range" else 8):
         raise ValueError(f"unexpected work: {name}, {lines}")
     print(f"{name:12} {len(expected):>9,} {pages:>12,} {decoded:>14,}", flush=True)
+    return pages
 
 
 if __name__ == "__main__":
@@ -83,4 +91,12 @@ if __name__ == "__main__":
         print(f"SQLite {sqlite3.sqlite_version} • 1,000,000 rows • {path.stat().st_size:,} bytes")
         print("Operation      Results  Table pages   Rows decoded")
         for case, rows in zip(CASES, answers):
-            measure(path, case, rows)
+            pages = measure(path, case, rows)
+            if case[0] == "Batch":
+                db = sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1", uri=True)
+                try:
+                    expected = [list(row) for row in db.execute(JSON_BATCH, (JSON_IDS,))]
+                finally:
+                    db.close()
+                if measure(path, ("JSON batch", JSON_BATCH), expected, "text:" + JSON_IDS) != pages:
+                    raise ValueError("repeating the same 32 probes changed the page count")

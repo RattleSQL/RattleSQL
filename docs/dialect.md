@@ -745,6 +745,9 @@ bound string, `[54,2,54,9999]`. Both plans return the same titles and repeat the
 page and record counts above. The positions now start at zero. An empty list
 reads no track pages. Adding a NULL request inside `{"ids":[54,2,null,54,9999]}`
 returns five rows and still decodes just two tracks.
+The CLI, Python and Node also check 1,024 repetitions of the four-ID list.
+All 4,096 positions match SQLite on three data page visits. See the same
+[lookup on a million rows](measurements.md#a-million-rows).
 
 ### Sorting missing credits
 

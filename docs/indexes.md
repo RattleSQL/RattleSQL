@@ -151,6 +151,8 @@ Rowid lists use one cursor for the whole batch. The IDs move in one direction,
 so the path to a leaf stays valid until the next key changes a child slot.
 A miss between two keys leaves the path intact. [64 requests](measurements.md#a-million-rows)
 on a million rows take four visits when all 32 distinct IDs fall on two leaves.
+Repeating the same batch 64 times in a [JSON parameter](cli.md#rows-from-json)
+leaves that page count unchanged.
 
 For a secondary index, order by its
 key with an optional rowid tie breaker in the same direction. A count or

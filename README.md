@@ -114,7 +114,8 @@ The [examples](examples/preview.md) run offline on Linux with AVX2 and glibc 2.3
 Driver APIs and binary compatibility may change.
 
 On `main`, bind a [JSON list](docs/cli.md#rows-from-json) of track IDs to one parameter.
-Looking up four IDs, including a duplicate and a miss, takes three data page visits.
+Repeat `[54,2,54,9999]` 1,024 times and the reader returns all 4,096 positions
+in [three data page visits](docs/dialect.md#a-batch-of-track-ids).
 
 In Chinook, 11 of 275 artists have a self-titled album.
 [Try](https://rattlesql.dev/coverage.html#self-titled) moving one condition from

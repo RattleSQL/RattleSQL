@@ -15,10 +15,10 @@ disposable files until locking, atomicity, durability and recovery have independ
 The pathless [writer](writer/README.md) and [SQL recovery demo](docs/transactions.md#one-query-two-answers)
 share a parser. Only disposable tests can persist a transaction.
 
-**Next action.** Count distinct non-NULL rowid probes in src/join.rt before choosing a scan. With 128
-json_each rows requesting 32 nearby IDs four times, the reader scans a million-row right input and hits
-the sort limit. Keep the 64-key bound. Compare 64 and 65 keys, all NULLs and RIGHT/FULL joins. Update
-`make scale`, `make catalogue` and the measurements, preserving every requested position.
+**Next action.** Add bounded json_tree traversal to src/json.rt and src/derived.rt. Walk in preorder with
+an explicit stack. Compare key, value, atom, type, path and fullkey with SQLite on scalar roots, nested
+containers and non-root paths. Start at Turso json.sqltest line 3359. Test deep and wide inputs in both
+drivers. Keep internal IDs unsupported until exact behavior is measured. Review `make dialect-extra-record`.
 
 Run `make test matrix dialect` for reads. [The 358 reads](docs/dialect.md) compare one closed
 snapshot with SQLite. For new matches run `make dialect-record` and review the named changes.
@@ -198,7 +198,8 @@ languages and the acceptance details are working proposals.
   - [Four-table joins](docs/dialect.md#track-credits) and multi-key USING match 12 more pinned cases.
     Keep the candidate and copy limits across steps. Check progress stops at each root.
   - [Sorted rowid probes](docs/measurements.md#a-million-rows) cut a 64-request batch from 96 visits to four.
-    Track 1, its album and artist need three decoded records. Run `make scale catalogue`.
+    The same 32 IDs repeated across 4,096 requests still visit four pages. Check 64 and 65 distinct IDs
+    with test_distinct_probes. Track 1, its album and artist need three decoded records. Run `make scale catalogue`.
     [Three songs](https://rattlesql.dev/coverage.html#credits) shows four plans with per-table counts.
   - A [second sample](docs/dialect.md#second-sample) matches 328/568. 470 statements test JSON.
     Use `make dialect-extra` with SQLite 3.46+ and JSON. Keep the first 358 queries fixed.
@@ -213,9 +214,8 @@ languages and the acceptance details are working proposals.
     [Merge patch](docs/cli.md#merging-json-objects) treats arrays as single values. Test duplicate keys
     and object member limits in test_patch_matrix and test_patch_limits. Compare three Chinook maps.
     [json_each](docs/cli.md#rows-from-json) exposes seven columns and feeds joins through a projection.
-    Check four [Chinook requests](docs/dialect.md#a-batch-of-track-ids) and test_each_requests. Reject JSON
+    Check five [Chinook requests](docs/dialect.md#a-batch-of-track-ids) and test_each_requests. Reject JSON
     aggregation over json_each. SQLite can keep container subtypes through a flattened subquery.
-    Next source to explore is json_tree. Start with scalar roots and preorder at Turso json.sqltest line 3359.
     [Nested extraction](docs/dialect.md#json-track-lists) returns typed scalars and compact arrays and objects.
     Arrows select a fragment or an SQL value. Up to 16 extraction paths share a scan. Run `make json-reads`.
     Recheck numeric arrow operands on SQLite 3.45 and 3.46. Keep pinned samples separate.

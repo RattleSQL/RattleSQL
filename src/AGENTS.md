@@ -229,6 +229,9 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   For USING and NATURAL, merge only the unqualified key. Preserve a nullable right key through
   qualified references and qualified stars. Keep a duplicate run in right input order and mark ON
   matches before applying WHERE. Compare both primary-key directions and repeated keys with `make joins`.
+  Cap right rowid probes at 64 distinct non-NULL IDs. Preserve the full prefix for pairing, including
+  duplicate keys and misses. Never prune the right side of RIGHT or FULL joins. Run test_distinct_probes
+  and compare the two batch page counts in `make scale`.
   Only use a probe key required by a positive conjunction. Never extract one from below OR or NOT.
   Read residual ON inputs even for count(*). Charge failed candidates. Test ON before copying payloads,
   and add a NULL extension only after every candidate failed ON. Run `make joins catalogue`.

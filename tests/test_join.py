@@ -204,6 +204,30 @@ class JoinTests(DatabaseCase):
             "root=3 pages_visited=1 records_decoded=1",
         ])
 
+    def test_distinct_probes(self):
+        self.create("""CREATE TABLE t(id INTEGER PRIMARY KEY, label TEXT);
+                       WITH RECURSIVE s(x) AS (VALUES(1) UNION ALL SELECT x+1 FROM s WHERE x<500)
+                       INSERT INTO t SELECT x,printf('%08d',x) FROM s;""", 512)
+        for ids, decoded in [
+            ([None]*129, 0),
+            ([1, None, 501, 500]*256, 2),
+            (list(range(64, 0, -1))*4 + [None]*65, 64),
+            (list(range(64, 0, -1))*4 + [501], 500),
+            ([None, 501]*200, 0),
+        ]:
+            keys = json.dumps(ids)
+            for mode in ("JOIN", "LEFT JOIN", "RIGHT JOIN", "FULL JOIN"):
+                sql = (f"SELECT w.key,w.value,t.label FROM (SELECT key,value FROM json_each('{keys}')) w "
+                       f"{mode} t ON t.id=w.value ORDER BY w.key,t.id")
+                self.compare(sql)
+                run = subprocess.run([BINARY, self.file, "--stats", sql], text=True, capture_output=True, check=True)
+                work = run.stderr.splitlines()[1:]
+                self.assertEqual(len(work), 1)
+                expected = 500 if mode in ("RIGHT JOIN", "FULL JOIN") else decoded
+                self.assertTrue(work[0].endswith(f"records_decoded={expected}"), (mode, expected, work))
+                if mode in ("JOIN", "LEFT JOIN") and all(k is None for k in ids):
+                    self.assertIn("pages_visited=0 ", work[0])
+
     def test_sparse_join(self):
         # Reuse the same right key, ask for a gap, and then cross a
         # missing key on the way to another primary key.
