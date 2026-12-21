@@ -12,6 +12,11 @@ pub enum TextArg {
 #[derive(Clone, PartialEq)]
 pub enum Format {
     Concat(TextArg),
+    Json(Shape, Option<crate::json::Call>),
+}
+
+#[derive(Clone, PartialEq)]
+pub enum Shape {
     Array,
     Records(String), // one literal field name in each object
     Object(TextArg), // literal or key column
@@ -174,17 +179,80 @@ fn object_key(out: &mut String, name: &str, room: &mut usize) -> Check<()> {
     quote(out, &name[..end], room)
 }
 
-fn json(rows: &[Row], ids: &[usize], format: &Format, k: usize, width: usize,
-        room: &mut usize) -> Check<Value> {
-    let object = matches!(format, Format::Object(_));
+// Never infer the JSON subtype from a string's contents. Only the call
+// that selected this element can say whether it produced a fragment.
+fn element(out: &mut String, source: &Value, call: Option<&crate::json::Call>, room: &mut usize) -> Check<()> {
+    let mut json = false;
+    let decoded;
+    let value = if let Some(op) = call {
+        // Bound temporary storage by the bytes remaining. The escaped
+        // output consumes the shared budget just once, below.
+        let mut scratch = *room;
+        decoded = op.run_tagged(&source.cell(), &mut scratch, &mut json)?;
+        &decoded
+    } else { source };
+    encode(out, value, json, room)
+}
+
+fn encode(out: &mut String, value: &Value, json: bool, room: &mut usize) -> Check<()> {
+    match value {
+        Value::Null => append(out, "null", room),
+        Value::Integer(n) => append(out, &n.to_string(), room),
+        Value::Text(s) if json => append(out, s, room),
+        Value::Text(s) => quote(out, s, room),
+        _ => Err("JSON aggregates require text, integers or NULL"),
+    }
+}
+
+// DISTINCT compares SQL values, not their JSON representation. In a
+// tie between '[1]' and an extracted array, retain the first row's
+// subtype and sort keys. Parse each document only once.
+fn distinct_array(rows: &[Row], ids: &[usize], call: &crate::json::Call, k: usize, real: &[bool],
+                  order: &[(usize, Direction)], room: &mut usize) -> Check<Value> {
+    let mut elements = Vec::new();
+    let mut scratch = BYTES;
+    for &pos in ids {
+        let row = &rows[pos];
+        let id = Value::Integer(row.id);
+        let source = if k == real.len() { &id } else { &row.fields[k] };
+        let mut json = false;
+        let value = call.run_tagged(&source.cell(), &mut scratch, &mut json)?;
+        if matches!(value, Value::Real(_)) { return Err("list aggregates do not format REAL values"); }
+        elements.push((pos, value, json));
+    }
+    elements.sort_by(|a,b| compare(&a.1, &b.1, false).cmp(&0));
+    elements.dedup_by(|a,b| compare(&a.1, &b.1, false) == 0);
+    elements.sort_unstable_by(|a,b| crate::sort::positions_cmp(rows, a.0, b.0, order, real));
+    let mut out = String::new();
+    append(&mut out, "[", room)?;
+    for (i, (_, value, json)) in elements.iter().enumerate() {
+        if i > 0 { append(&mut out, ",", room)?; }
+        encode(&mut out, value, *json, room)?;
+    }
+    append(&mut out, "]", room)?;
+    Ok(Value::Text(out))
+}
+
+pub fn constant_array(value: &Value, call: Option<&crate::json::Call>, include: bool,
+                      room: &mut usize) -> Check<Value> {
+    let mut out = String::new();
+    append(&mut out, "[", room)?;
+    if include { element(&mut out, value, call, room)?; }
+    append(&mut out, "]", room)?;
+    Ok(Value::Text(out))
+}
+
+fn json(rows: &[Row], ids: &[usize], shape: &Shape, call: Option<&crate::json::Call>,
+        k: usize, width: usize, room: &mut usize) -> Check<Value> {
+    let object = matches!(shape, Shape::Object(_));
     let mut out = String::new();
     append(&mut out, if object { "{" } else { "[" }, room)?;
     for (i, &pos) in ids.iter().enumerate() {
         if i > 0 { append(&mut out, ",", room)?; }
         let row = &rows[pos];
         let id = Value::Integer(row.id);
-        match format {
-            Format::Object(key) => {
+        match shape {
+            Shape::Object(key) => {
                 match key {
                     TextArg::Literal(s) => object_key(&mut out, s, room)?,
                     TextArg::Column(slot) => {
@@ -198,23 +266,15 @@ fn json(rows: &[Row], ids: &[usize], format: &Format, k: usize, width: usize,
                 }
                 append(&mut out, ":", room)?;
             }
-            Format::Records(key) => {
+            Shape::Records(key) => {
                 append(&mut out, "{", room)?;
                 quote(&mut out, key, room)?;
                 append(&mut out, ":", room)?;
             }
-            Format::Array => {}
-            Format::Concat(_) => return Err("expected a JSON aggregate"),
+            Shape::Array => {}
         }
-        // Keep SQL NULL as an element. A stored string containing JSON
-        // syntax is still a string, even when it looks like an object.
-        match if k == width { &id } else { &row.fields[k] } {
-            Value::Null => append(&mut out, "null", room)?,
-            Value::Integer(n) => append(&mut out, &n.to_string(), room)?,
-            Value::Text(s) => quote(&mut out, s, room)?,
-            _ => return Err("JSON aggregates require text, integers or NULL"),
-        }
-        if matches!(format, Format::Records(_)) { append(&mut out, "}", room)?; }
+        element(&mut out, if k == width { &id } else { &row.fields[k] }, call, room)?;
+        if matches!(shape, Shape::Records(_)) { append(&mut out, "}", room)?; }
     }
     append(&mut out, if object { "}" } else { "]" }, room)?;
     Ok(Value::Text(out))
@@ -376,8 +436,11 @@ impl Running {
 fn aggregate(rows: &[Row], ids: &[usize], kind: &Kind, k: usize,
              real: &[bool], room: &mut usize) -> Check<Value> {
     if matches!(kind, Kind::All) { return Ok(Value::Integer(ids.len() as i64)); }
-    if let Kind::List(_, format, _) = kind {
-        if !matches!(format, Format::Concat(_)) { return json(rows, ids, format, k, real.len(), room); }
+    if let Kind::List(true, Format::Json(Shape::Array, Some(call)), order) = kind {
+        return distinct_array(rows, ids, call, k, real, order, room);
+    }
+    if let Kind::List(_, Format::Json(shape, call), _) = kind {
+        return json(rows, ids, shape, call.as_ref(), k, real.len(), room);
     }
     let Kind::List(_, Format::Concat(separator), _) = kind else {
         let mut state = Running::new();
@@ -418,7 +481,10 @@ impl Groups {
             _ => &[][..],
         };
         let filter = self.filters.iter().find(|(slot, _)| *slot == i);
-        if filter.is_none() && !kind.distinct() && order.is_empty() { return Ok(ids); }
+        // distinct_array needs the original qualifying positions so
+        // it can compare extracted elements instead of source documents.
+        let computed = matches!(kind, Kind::List(true, Format::Json(Shape::Array, Some(_)), _));
+        if filter.is_none() && (computed || (!kind.distinct() && order.is_empty())) { return Ok(ids); }
 
         selected.clear();
         if let Some((_, program)) = filter {
@@ -426,6 +492,7 @@ impl Groups {
                 if crate::filter::qualifies(program, &rows[id])? { selected.push(id); }
             }
         } else { selected.extend_from_slice(ids); }
+        if computed { return Ok(&selected[..]); }
         if kind.distinct() {
             // With DISTINCT x ORDER BY x SQLite may keep the last representation
             // of a numeric tie. Never let 1 hide an unsupported 1.0, or vice versa.

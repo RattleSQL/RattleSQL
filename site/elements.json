@@ -1,0 +1,42 @@
+{
+  "nested arrays": {
+    "sql": "WITH q AS (\n  SELECT AlbumId,\n    json_group_array(TrackId ORDER BY TrackId) AS ids\n  FROM Track WHERE AlbumId BETWEEN ? AND ?\n  GROUP BY AlbumId\n)\nSELECT json_group_array(\n  ids -> '$'\n  ORDER BY AlbumId\n) AS albums\nFROM q",
+    "params": [
+      1,
+      3
+    ],
+    "columns": [
+      "albums"
+    ],
+    "rows": [
+      [
+        "[[1,6,7,8,9,10,11,12,13,14],[2],[3,4,5]]"
+      ]
+    ],
+    "work": {
+      "rows": 1,
+      "pages": 58,
+      "decoded": 3503
+    }
+  },
+  "quoted arrays": {
+    "sql": "WITH q AS (\n  SELECT AlbumId,\n    json_group_array(TrackId ORDER BY TrackId) AS ids\n  FROM Track WHERE AlbumId BETWEEN ? AND ?\n  GROUP BY AlbumId\n)\nSELECT json_group_array(\n  ids ->> '$'\n  ORDER BY AlbumId\n) AS albums\nFROM q",
+    "params": [
+      1,
+      3
+    ],
+    "columns": [
+      "albums"
+    ],
+    "rows": [
+      [
+        "[\"[1,6,7,8,9,10,11,12,13,14]\",\"[2]\",\"[3,4,5]\"]"
+      ]
+    ],
+    "work": {
+      "rows": 1,
+      "pages": 58,
+      "decoded": 3503
+    }
+  }
+}

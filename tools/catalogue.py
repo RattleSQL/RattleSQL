@@ -353,6 +353,40 @@ STORED_PATTERNS = [
 ]
 
 
+# A subquery returns SQL text. A direct JSON read can restore the
+# container before the outer aggregate encodes the album summaries.
+ALBUM_IDS = ("WITH q AS (SELECT AlbumId,json_group_array(TrackId ORDER BY TrackId) AS ids "
+             "FROM Track WHERE AlbumId BETWEEN ? AND ? GROUP BY AlbumId) ")
+ALBUM_CODES = """WITH q AS (
+  SELECT AlbumId,
+    json_group_array(TrackId ORDER BY TrackId) AS ids
+  FROM Track WHERE AlbumId BETWEEN ? AND ?
+  GROUP BY AlbumId
+)
+SELECT json_group_array(
+  ids {arrow} '$'
+  ORDER BY AlbumId
+) AS albums
+FROM q"""
+
+JSON_ELEMENTS = [
+    ("first two", ALBUM_IDS + "SELECT json_group_array(json_extract(ids,?,?) ORDER BY AlbumId) AS picks FROM q",
+     [1, 3, "$[0]", "$[1]"], (1, 58, 3503)),
+    ("nested arrays", ALBUM_CODES.format(arrow="->"), [1, 3], (1, 58, 3503)),
+    ("quoted arrays", ALBUM_CODES.format(arrow="->>"), [1, 3], (1, 58, 3503)),
+    ("openers", ALBUM_IDS + "SELECT json_group_object(AlbumId,ids ->> ? ORDER BY AlbumId) "
+     "FILTER (WHERE AlbumId>=?) AS openers FROM q", [1, 3, 0, 2], (1, 58, 3503)),
+    ("distinct track counts", ALBUM_IDS + "SELECT json_group_array(DISTINCT json_array_length(ids) ORDER BY AlbumId) "
+     "AS sizes FROM q", [1, 20], (1, 58, 3503)),
+    ("index playlist", "SELECT json_group_array(json_extract(ids,?,?)) AS picks FROM "
+     "(SELECT json_group_array(TrackId ORDER BY TrackId) AS ids FROM Track WHERE AlbumId=?)",
+     ["$[0]", "$[9]", 1], (1, 2, 10)),
+    ("song titles", "SELECT json_group_array(json_extract(songs,?,?)) AS titles FROM "
+     "(SELECT json_group_array(json_object('title',Name) ORDER BY TrackId) AS songs FROM Track WHERE AlbumId=?)",
+     ["$[0].title", "$[9].title", 1], (1, 4, 20)),
+]
+
+
 JSON_BATCHES = [
     ("first and last", "SELECT json_extract(j,?,?,?,?) FROM "
      "(SELECT json_group_array(TrackId ORDER BY TrackId) AS j FROM Track WHERE AlbumId=?)",
@@ -982,10 +1016,18 @@ def run(app, env):
                 replay = {"sql": PICKS, "params": params, **answer, "work": cost}
                 if replay != picks[str(cutoff)]:
                     raise ValueError(f"review album picks at {cutoff} in site/filter.json")
-            for name, sql, params, expected in JSON_TRACKS + JSON_FIELDS + JSON_ARROWS + JSON_BATCHES + FILTERED_LISTS:
+            lists = JSON_TRACKS + JSON_FIELDS + JSON_ARROWS + JSON_BATCHES + FILTERED_LISTS
+            # SQLite 3.44 can lose the JSON subtype while sorting aggregate inputs.
+            if sqlite3.sqlite_version_info >= (3, 45):
+                lists += JSON_ELEMENTS
+            for name, sql, params, expected in lists:
                 answer, cost = measure(app, env, node, db, path, image, sql, params)
                 if not answer or (cost["rows"], cost["pages"], cost["decoded"]) != expected:
                     raise ValueError(f"track list changed for {name}: {answer}, {cost}")
+                if name in ("nested arrays", "quoted arrays"):
+                    replay = {"sql": sql, "params": params, **answer, "work": cost}
+                    if replay != json.loads((ROOT / "site/elements.json").read_text())[name]:
+                        raise ValueError(f"review {name} in site/elements.json")
                 print(f"track list · {name} · {cost}", flush=True)
             for name, sql, params in TRACKLISTS:
                 answer, actual = measure(app, env, node, db, path, image, sql, params)

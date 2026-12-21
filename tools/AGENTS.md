@@ -27,7 +27,8 @@
   Order DISTINCT by the full output tuple. Adding a rowid to that tuple prevents duplicate removal.
   Keep the interleaved cases on unindexed tables. They intentionally compare exact SQLite tie
   order when output positions and hidden sort keys interact. Preserve the seeds and row order.
-  Recheck ties.json, neighbors.json, around.json, albums.json and filter.json in `make catalogue`. Compare typed results
+  Recheck ties.json, neighbors.json, around.json, albums.json, elements.json and filter.json in `make catalogue`.
+  Compare typed results
   from the same query in each client. Keep the highlighted SQL and keyboard choices in webcheck.py.
   For `window_scale.py`, rotate frame widths and verify counts, sums, extrema, types and page visits
   outside the timer. Report timing variation. Keep timing out of pass or fail decisions.

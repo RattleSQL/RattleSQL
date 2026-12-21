@@ -4,9 +4,9 @@
 The [corpus](corpus.md) exercises seven supported patterns on 13 tables. Here the SQL varies
 and the data stays fixed. Neither test estimates how many applications will run.
 
-On the [development branch](https://rattlesql.dev/coverage.html) 342 of 358 statements
-match SQLite 3.53.1. Of those, 339 match in order and three return the same rows in
-a different order. The other 16 are refused. The sample includes constant expressions.
+On the [development branch](https://rattlesql.dev/coverage.html) 344 of 358 statements
+match SQLite 3.53.1. Of those, 341 match in order and three return the same rows in
+a different order. The other 14 are refused. The sample includes constant expressions.
 The reader matches 52 of 52 SELECT cases, 102 of 103 WHERE cases, all 47 joins,
 28 of 31 GROUP BY cases and 46 of 46 subqueries.
 A separate [test](../tests/test_constants.py) compares 3,600 nested expressions, including
@@ -650,6 +650,23 @@ The [catalogue checks](../tools/catalogue.py) run these statements in the CLI,
 Python and Node. A [separate test](../tests/test_predicates.py) combines
 11 expressions with five comparisons and three Boolean contexts on each
 of two table layouts. It checks all 330 results against SQLite.
+
+### Arrays inside arrays
+
+[Try](https://rattlesql.dev/coverage.html#elements) changing `->` to `->>`.
+Each album starts with a list of track IDs. Album 2 has just one song, track 2.
+After the application parses the outer JSON, it gets either the array `[2]`
+or the string `"[2]"`. Reading the first element gives the number 2 in one
+case and the character `[` in the other.
+
+Both [queries](../site/elements.json) visit 58 data pages and decode 3,503
+records. Asking for just the first and last IDs on album 1 returns `[[1,14]]`
+from two index pages. Asking for their titles takes four pages.
+
+On main, `make catalogue` checks these and three more queries against SQLite
+3.53.1 through the checked CLI, Python and Node. The tests compare the entire
+result string, including quotes and escapes. SQLite 3.44 can lose the JSON
+subtype during sorting, so these checks require SQLite 3.45 or newer.
 
 ### JSON track lists
 

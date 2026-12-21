@@ -5,7 +5,7 @@ use crate::filter::{ComparisonOp, Field, MAX_TERMS, Number, Step, Test};
 use crate::record::{Cell, Row, Value};
 use crate::tree::{Access, Bounds};
 use crate::sort::{ASC, Direction, Frame, Order, Pick, RowBound, Window, WindowArg, WindowFunction, WindowPass};
-use crate::group::{Format, Groups, Kind, TextArg, Transform};
+use crate::group::{Format, Groups, Kind, Shape, TextArg, Transform};
 use crate::schema::{Table, columns};
 use crate::token::Tokens;
 
@@ -1760,7 +1760,7 @@ impl Item {
         if let Kind::List(_, format, keys) = &mut self.kind {
             if let Some(field) = self.secondary.take() {
                 let arg = match format {
-                    Format::Concat(arg) | Format::Object(arg) => arg,
+                    Format::Concat(arg) | Format::Json(Shape::Object(arg), _) => arg,
                     _ => return Err("unexpected secondary argument"),
                 };
                 *arg = TextArg::Column(aggregate_slot(&field, table, scope, false)?);
@@ -1787,9 +1787,9 @@ fn separator_literal(t: &mut Tokens<'_>) -> Check<String> {
 
 // An object aggregate takes its key before the value. A single-field
 // json_object constructor inside an array preserves the JSON subtype.
-fn json_arguments(t: &mut Tokens<'_>, distinct: bool, format: &mut Format) -> Check<Option<Reference>> {
+fn json_arguments(t: &mut Tokens<'_>, distinct: bool, shape: &mut Shape) -> Check<Option<Reference>> {
     let mut secondary = None;
-    if let Format::Object(key) = format {
+    if let Shape::Object(key) = shape {
         if t.rest.trim_start().starts_with('\'') {
             *key = TextArg::Literal(t.literal()?);
         } else {
@@ -1800,16 +1800,30 @@ fn json_arguments(t: &mut Tokens<'_>, distinct: bool, format: &mut Format) -> Ch
             if cast { t.expect("as")?; t.expect("text")?; t.expect(")")?; }
         }
         t.expect(",")?;
-    } else if matches!(format, Format::Array) && t.eat("json_object") {
+    } else if matches!(shape, Shape::Array) && t.eat("json_object") {
         if distinct { return Err("DISTINCT JSON objects are unsupported"); }
         t.expect("(")?;
-        *format = Format::Records(t.literal()?);
+        *shape = Shape::Records(t.literal()?);
         t.expect(",")?;
     }
     Ok(secondary)
 }
 
+fn element_call(t: &mut Tokens<'_>, op: Option<crate::json::Op>, params: &[Cell<'_>],
+                next: &mut usize) -> Prepared<Option<crate::json::Call>> {
+    if let Some(op) = op { return Ok(Some(crate::json::finish(t, op, params, next)?)); }
+    if crate::json::has_arrow(t) { return Ok(Some(crate::json::arrows(t, params, next, false)?)); }
+    Ok(None)
+}
+
+// Window terms and signed numeric operands don't accept parameterized lists.
 fn operand_item(t: &mut Tokens<'_>) -> Check<Item> {
+    bound_operand(t, &[], &mut 0).map_err(|e| match e {
+        PrepareError::Sql(s) | PrepareError::Bind(s) => s,
+    })
+}
+
+fn bound_operand(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) -> Prepared<Item> {
     let saved = t.rest;
     let mut secondary = None;
     let mut order = Vec::new();
@@ -1817,8 +1831,8 @@ fn operand_item(t: &mut Tokens<'_>) -> Check<Item> {
     let mut kind = if string_agg || t.eat("group_concat") {
             Kind::List(false, Format::Concat(TextArg::Literal(",".to_string())), Vec::new())
         }
-        else if t.eat("json_group_array") { Kind::List(false, Format::Array, Vec::new()) }
-        else if t.eat("json_group_object") { Kind::List(false, Format::Object(TextArg::Literal(String::new())), Vec::new()) }
+        else if t.eat("json_group_array") { Kind::List(false, Format::Json(Shape::Array, None), Vec::new()) }
+        else if t.eat("json_group_object") { Kind::List(false, Format::Json(Shape::Object(TextArg::Literal(String::new())), None), Vec::new()) }
         else if t.eat("count") { Kind::Count(false) }
         else if t.eat("sum") { Kind::Sum(false) }
         else if t.eat("avg") { Kind::Avg(false) }
@@ -1834,35 +1848,41 @@ fn operand_item(t: &mut Tokens<'_>) -> Check<Item> {
                 Kind::Sum(_) => Kind::Sum(true),
                 Kind::Avg(_) => Kind::Avg(true),
                 Kind::Total(_) => Kind::Total(true),
-                Kind::List(_, Format::Object(_), _) => return Err("DISTINCT requires one aggregate argument"),
+                Kind::List(_, Format::Json(Shape::Object(_), _), _) =>
+                    return Err(PrepareError::Sql("DISTINCT requires one aggregate argument")),
                 Kind::List(_, format, keys) => Kind::List(true, format, keys),
                 other => other,
             };
         }
-        if let Kind::List(distinct, format, _) = &mut kind {
-            secondary = json_arguments(t, *distinct, format)?;
+        let mut op = None;
+        if let Kind::List(distinct, Format::Json(shape, _), _) = &mut kind {
+            secondary = json_arguments(t, *distinct, shape)?;
+            op = crate::json::start(t);
         }
         let source = if matches!(kind, Kind::Count(false))
             && (t.eat("*") || t.eat("1") || t.rest.trim_start().starts_with(')')) {
             kind = Kind::All;
             Reference { owner: None, column: None }
         } else {
-            if t.eat("null") || t.eat("distinct") { return Err("unsupported aggregate operand"); }
+            if t.eat("null") || t.eat("distinct") { return Err(PrepareError::Sql("unsupported aggregate operand")); }
             reference(t, false)?
         };
+        if let Kind::List(_, Format::Json(shape, call), _) = &mut kind {
+            *call = element_call(t, op, params, next)?;
+            if matches!(shape, Shape::Records(_)) { t.expect(")")?; }
+        }
         if let Kind::List(distinct, Format::Concat(sep), _) = &mut kind {
             if t.eat(",") {
-                if *distinct { return Err("DISTINCT requires one aggregate argument"); }
+                if *distinct { return Err(PrepareError::Sql("DISTINCT requires one aggregate argument")); }
                 let mut probe = Tokens { rest: t.rest };
                 if t.rest.trim_start().starts_with('\'') || probe.eat("null") {
                     *sep = TextArg::Literal(separator_literal(t)?);
                 } else {
                     secondary = Some(reference(t, false)?);
                 }
-            } else if string_agg { return Err("STRING_AGG requires a separator"); }
+            } else if string_agg { return Err(PrepareError::Sql("STRING_AGG requires a separator")); }
         }
-        if let Kind::List(_, format, _) = &kind {
-            if matches!(format, Format::Records(_)) { t.expect(")")?; }
+        if let Kind::List(..) = &kind {
             if t.eat("order") {
                 t.expect("by")?;
                 let mut terms = 0;
@@ -1908,7 +1928,7 @@ fn aggregate_rhs(t: &mut Tokens<'_>) -> Check<Option<(String, Option<bool>, Item
 // ordering columns. A surrounding scalar call owns its own label.
 fn projected_operand(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize, label: bool) -> Prepared<Item> {
     let start = t.rest.trim_start();
-    let mut item = operand_item(t)?;
+    let mut item = bound_operand(t, params, next)?;
     if !matches!(item.kind, Kind::Key) {
         item.filter = FilterSource::parse(t, params, next)?;
         if item.filter.is_some() {
@@ -2115,12 +2135,13 @@ fn computed_column(t: &mut Tokens<'_>, table: &Table, visible: &Scope, params: &
 // hidden keys and aggregates once so HAVING and ORDER BY share their values.
 fn group_field(t: &mut Tokens<'_>, table: &Table, visible: &Scope, names: &[String],
                slots: &mut Vec<usize>, kinds: &mut Vec<Kind>, transforms: &[(usize, Transform)],
-               filters: &[(usize, Vec<Step>)], having: bool) -> Check<usize> {
+               filters: &[(usize, Vec<Step>)], having: bool,
+               params: &[Cell<'_>], next: &mut usize) -> Prepared<usize> {
     if !having {
         if let Some(i) = ordinal(t, names.len())? { return Ok(i); }
     }
-    let Item { field, kind, .. } = operand_item(t)?.bind(table, visible)?;
-    if t.eat("as") { return Err("unexpected group expression alias"); }
+    let Item { field, kind, .. } = bound_operand(t, params, next)?.bind(table, visible)?;
+    if t.eat("as") { return Err(PrepareError::Sql("unexpected group expression alias")); }
     validate_owner(&field, visible)?;
     if having && !kind.numeric() {
         if matches!(kind, Kind::Key) && field.owner.is_none() {
@@ -2137,7 +2158,7 @@ fn group_field(t: &mut Tokens<'_>, table: &Table, visible: &Scope, names: &[Stri
                 }
             }
         }
-        return Err("HAVING requires a numeric aggregate or alias");
+        return Err(PrepareError::Sql("HAVING requires a numeric aggregate or alias"));
     }
     let key = if let Some(name) = field.column {
         if matches!(kind, Kind::Key) && field.owner.is_none() {
@@ -2147,7 +2168,7 @@ fn group_field(t: &mut Tokens<'_>, table: &Table, visible: &Scope, names: &[Stri
         }
         visible.slot(table, &field.owner, &name)?
     } else {
-        if !matches!(kind, Kind::All) { return Err("expected group expression"); }
+        if !matches!(kind, Kind::All) { return Err(PrepareError::Sql("expected group expression")); }
         table.cols.len()
     };
     for i in 0..slots.len() {
@@ -2208,7 +2229,7 @@ fn group_index(bounds: &mut Bounds, key: usize, table_root: u32, slots: &mut [us
     for (slot, _) in by { remap(slot)?; }
     for kind in kinds {
         if let Kind::List(_, format, keys) = kind {
-            if let Format::Concat(TextArg::Column(slot)) | Format::Object(TextArg::Column(slot)) = format {
+            if let Format::Concat(TextArg::Column(slot)) | Format::Json(Shape::Object(TextArg::Column(slot)), _) = format {
                 remap(slot)?;
             }
             for (slot, _) in keys { remap(slot)?; }
@@ -2539,13 +2560,22 @@ fn constants(t: &mut Tokens<'_>, params: &[Cell<'_>]) -> Prepared<Plan> {
     let mut next = 0;
     let mut values = Vec::new();
     let mut column_names = Vec::new();
+    let mut arrays = Vec::new();
     let mut bounds = Bounds::all();
     let mut booleans = true;
     let mut room = crate::sort::BYTES;
     loop {
         if values.len() == 64 { return Err(PrepareError::Sql("at most 64 constant outputs")); }
         let start = t.rest.trim_start();
-        let value = scalar::expression(t, params, &mut next, true)?;
+        let value = if t.eat("json_group_array") {
+            t.expect("(")?;
+            let op = crate::json::start(t);
+            let source = scalar::fallback_literal(t, params, &mut next)?.ok_or("expected a literal JSON input")?;
+            let call = element_call(t, op, params, &mut next)?;
+            t.expect(")")?;
+            arrays.push((values.len(), source, call));
+            Value::Null
+        } else { scalar::expression(t, params, &mut next, true)? };
         if let Value::Text(s) = &value { crate::function::charge(&mut room, s.len())?; }
         values.push(value);
         let name = &start[..start.len()-t.rest.len()];
@@ -2558,11 +2588,17 @@ fn constants(t: &mut Tokens<'_>, params: &[Cell<'_>]) -> Prepared<Plan> {
         });
         if !t.eat(",") { break; }
     }
-    if t.eat("where") && !scalar::truth(scalar::expression(t, params, &mut next, booleans)?)? {
+    let include = !t.eat("where") || scalar::truth(scalar::expression(t, params, &mut next, booleans)?)?;
+    // Without FROM there is one implicit input row. A false WHERE
+    // removes it, but the aggregate still emits a single empty array.
+    if !include && arrays.is_empty() {
         bounds.high = -1;
         bounds.low = 0;
     }
     finish(t, params, &mut next, &mut bounds, true)?;
+    for (slot, source, call) in arrays {
+        values[slot] = crate::group::constant_array(&source, call.as_ref(), include, &mut room)?;
+    }
     Ok(rows_plan(vec![values], column_names, bounds))
 }
 
@@ -2619,7 +2655,8 @@ pub fn parse(schema: &[Row], query: &str, params: &[Cell<'_>], derived: Option<&
     }
     t.expect("select")?;
     let distinct = t.eat("distinct");
-    if scalar::starts(&t, true) {
+    let mut head = Tokens { rest: t.rest };
+    if scalar::starts(&t, true) || (head.eat("json_group_array") && head.eat("(")) {
         let mut probe = Tokens { rest: t.rest };
         let mut from = false;
         while let Ok(token) = probe.next() {
@@ -3035,7 +3072,7 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
         loop {
             if having.len() == 8 { return Err(PrepareError::Sql("at most eight HAVING conditions")); }
             let key = group_field(&mut t, &table, visible, &column_names, &mut slots, &mut kinds,
-                                  &transforms, &filters, true)?;
+                                  &transforms, &filters, true, params, &mut next)?;
             let calc = scalar::calculation(&mut t, params, &mut next, false)?;
             let op = t.next()?;
             let n = numeric_bound(&mut t, params, &mut next, false)?;
@@ -3076,7 +3113,7 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
                         slots.len() - 1
                     }
                 } else {
-                    group_field(&mut t, &table, visible, &column_names, &mut slots, &mut kinds, &transforms, &filters, false)?
+                    group_field(&mut t, &table, visible, &column_names, &mut slots, &mut kinds, &transforms, &filters, false, params, &mut next)?
                 }
             } else if let Some(i) = ordinal(&mut t, column_names.len())? {
                 for (position, _) in &calculations {
@@ -3214,7 +3251,7 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
         }
         for kind in &kinds {
             if let Kind::List(_, format, keys) = kind {
-                if let Format::Concat(TextArg::Column(slot)) | Format::Object(TextArg::Column(slot)) = format {
+                if let Format::Concat(TextArg::Column(slot)) | Format::Json(Shape::Object(TextArg::Column(slot)), _) = format {
                     if *slot < cols.len() { bounds.selected[*slot] = true; }
                 }
                 for &(slot, _) in keys {

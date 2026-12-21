@@ -336,7 +336,9 @@
         "json-group-object-empty": 264,
         "select-distinct-agg-functions": 285,
         "select-json-group-object": 292,
-        "select-json-group-object-no-sorting-required": 313
+        "select-json-group-object-no-sorting-required": 313,
+        "json_group_array_extract_repro": 388,
+        "json_group_array_arrow_operator_repro": 395
       }
     },
     "subquery": {

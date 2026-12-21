@@ -8,13 +8,13 @@ const MAX_PATHS: usize = 16;
 const INVALID: &str = "expected strict JSON text";
 const BAD_PATH: &str = "expected $, .name or [index] in JSON path";
 
-#[derive(PartialEq)]
-pub enum Op { Valid, Type, Length, Extract, Compact }
+#[derive(Clone, PartialEq)]
+pub enum Op { Valid, Type, Length, Extract, Compact, Plain } // ->> strips the JSON subtype
 
-#[derive(PartialEq)]
+#[derive(Clone, PartialEq)]
 enum Part { Name(String), Index(usize) }
 
-#[derive(PartialEq)]
+#[derive(Clone, PartialEq)]
 pub struct Call {
     op: Op,
     paths: Option<Vec<Vec<Part>>>,
@@ -76,13 +76,13 @@ pub fn arrows(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize, boolean
     let mut missing = false;
     let mut hops = 0;
     while has_arrow(t) {
-        if op == Op::Extract { return Err(PrepareError::Sql("use ->> only for the last JSON lookup")); }
+        if op == Op::Plain { return Err(PrepareError::Sql("use ->> only for the last JSON lookup")); }
         hops += 1;
         if hops > 8 { return Err(PrepareError::Sql("at most eight JSON arrows")); }
         t.rest = &t.rest.trim_start()[2..];
         if t.rest.starts_with('>') {
             t.rest = &t.rest[1..];
-            op = Op::Extract;
+            op = Op::Plain;
         }
         let before = *next;
         let value = if t.eat("null") { Value::Null }
@@ -137,9 +137,16 @@ pub fn finish(t: &mut Tokens<'_>, op: Op, params: &[Cell<'_>], next: &mut usize)
 
 impl Call {
     pub fn text(&self) -> bool { matches!(self.op, Op::Type | Op::Compact) }
-    pub fn extract(&self) -> bool { self.op == Op::Extract }
+    pub fn extract(&self) -> bool { matches!(self.op, Op::Extract | Op::Plain) }
 
     pub fn run(&self, cell: &Cell<'_>, room: &mut usize) -> Check<Value> {
+        self.run_tagged(cell, room, &mut false)
+    }
+
+    // Only an immediate JSON consumer sees the subtype. A subquery or
+    // a stored column exposes ordinary SQL text, even for a container.
+    pub fn run_tagged(&self, cell: &Cell<'_>, room: &mut usize, json: &mut bool) -> Check<Value> {
+        *json = false;
         // SQLite validates the input even when the path is SQL NULL.
         let paths = match &self.paths { Some(p) => p.as_slice(), None => &[] };
         // With no paths at all, SQLite returns NULL without parsing the document.
@@ -172,6 +179,7 @@ impl Call {
         let hits = parsed?;
         if self.paths.is_none() { return Ok(Value::Null); }
         if paths.len() > 1 {
+            *json = true;
             let mut out = String::new();
             append(&mut out, "[", room)?;
             for (i, hit) in hits[..paths.len()].iter().enumerate() {
@@ -185,6 +193,7 @@ impl Call {
         }
         let Some(hit) = hits[0] else { return Ok(Value::Null); };
         let raw = &input[hit.start..hit.end];
+        *json = self.op == Op::Compact || (self.op == Op::Extract && matches!(hit.kind, "array" | "object"));
         match self.op {
             Op::Type => {
                 crate::function::charge(room, hit.kind.len())?;
@@ -192,7 +201,7 @@ impl Call {
             }
             Op::Length => Ok(Value::Integer(hit.count)),
             Op::Compact => compact(raw, room),
-            Op::Extract => extract(raw, hit.kind, room),
+            Op::Extract | Op::Plain => extract(raw, hit.kind, room),
             Op::Valid => Err("unexpected JSON operation"),
         }
     }

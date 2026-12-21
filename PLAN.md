@@ -15,10 +15,10 @@ disposable files until locking, atomicity, durability and recovery have independ
 The pathless [writer](writer/README.md) and [SQL recovery demo](docs/transactions.md#one-query-two-answers)
 share a parser. Only disposable tests can persist a transaction.
 
-**Next action.** Allow JSON_GROUP_ARRAY of JSON_EXTRACT and ->> in src/sql.rt, src/json.rt and src/group.rt.
-Test quoted text, arrays, objects, missing paths and SQL NULL. Preserve the distinction between a JSON
-fragment and text. Cover real columns and the two no-FROM regressions at agg-functions.sqltest lines 388
-and 395. Run `make verify bindings-test catalogue dialect` and check ordered lists on SQLite 3.44+.
+**Next action.** Support JSON_ARRAY, JSON_OBJECT and JSON_QUOTE in constant SELECT expressions.
+Share JSON encoding with src/group.rt. In src/scalar.rt keep nested JSON values separate from quoted text
+and preserve skipped CASE branches. Test escapes, invalid labels and byte limits against SQLite.
+Run `make verify bindings-test dialect-extra` and review new matches. Then extend track records beyond one field.
 
 Run `make test matrix dialect` for reads. [The 358 reads](docs/dialect.md) compare one closed
 snapshot with SQLite. For new matches run `make dialect-record` and review the named changes.
@@ -45,7 +45,7 @@ The C API accepts paths and complete byte images. Column names arrive before sca
   shared library, then the current packages in fresh processes. Set `RATTLESQL_PREVIOUS` to reuse old builds.
   New drivers reject the old engine on import. Node must resolve native symbols before the first query.
 - `make bindings-corpus bindings-node-corpus` compares [91 queries](docs/corpus.md) with SQLite.
-  [631 binding cases](bindings/fixture.py) also compare integer, text, BLOB and NULL parameters on both sources.
+  [648 binding cases](bindings/fixture.py) also compare integer, text, BLOB and NULL parameters on both sources.
   [BINARY equality](docs/indexes.md#text-and-blob-parameters) can use a covering index.
   `make bindings-indexes` compares the Linux read traces with scans. No non-binary text comparisons.
   [Parameter slices](bindings/README.md#what-was-checked) have checked bounds and contents.
@@ -134,7 +134,7 @@ languages and the acceptance details are working proposals.
 
 - [x] M10. All 16 catalogue requests match SQLite. [Python and TypeScript measurements](docs/music.md)
 
-- [x] M11. [SQL comparison](docs/dialect.md) matches 342/358 pinned statements and all 36 application queries.
+- [x] M11. [SQL comparison](docs/dialect.md) matches 344/358 pinned statements and all 36 application queries.
 
 - [x] M12. [Fresh SQL scripts](writer/README.md) and [disposable recovery](docs/transactions.md#one-query-two-answers).
 
@@ -194,6 +194,8 @@ languages and the acceptance details are working proposals.
     [Nested extraction](docs/dialect.md#json-track-lists) returns typed scalars and compact arrays and objects.
     Arrows select a fragment or an SQL value. Up to 16 JSON paths share a scan. Run `make json-reads`.
     Recheck numeric arrow operands on SQLite 3.45 and 3.46. Keep pinned samples separate.
+    [Nested lists](https://rattlesql.dev/coverage.html#elements) preserve direct JSON fragments. Test DISTINCT
+    on extracted values, seven Chinook queries on SQLite 3.45+ and agg-functions.sqltest lines 388 and 395.
   - [Per-album numbering](docs/dialect.md#longest-tracks) matches SQLite in four Chinook queries.
     [Window functions](docs/cli.md#running-totals) match 29/37 pinned window queries.
     Up to 16 calls use independent orders or share a named or inline window. One row buffer serves every pass.

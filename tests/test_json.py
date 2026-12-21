@@ -18,6 +18,103 @@ class JsonTests(DatabaseCase):
             self.assertEqual(row, expected, (i, sql))
             self.assertEqual(list(map(type, row)), list(map(type, expected)), (i, sql))
 
+    def test_json_list_elements(self):
+        rows = [(i, i%3, doc) for i, doc in enumerate((
+            None, '{}', '{"a":null}', '{"a":true}', '{"a":false}', '{"a":-0}',
+            '{"a":"[1]"}', '{"a":[1]}', '{"a": { "b" : 1.20, "b": 3 }}',
+            r'{"a":"\u00e9\u0000a"}', r'{"a":"a\"b\n"}', '{"a":[{"b":"雪🪐"}]}',
+        ))]
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY, k INTEGER, doc TEXT); CREATE INDEX docs ON t(doc)", 512, rows)
+        expressions = ("json_extract(doc,'$.a')", "doc->'a'", "doc->>'a'", "json(doc)",
+                       "json_extract(doc,'$.a','$.b')", "json_type(doc,'$.a')", "json_array_length(doc,'$.a')",
+                       "json_valid(doc)", "doc -> 'a' -> 0 ->> 'b'")
+        for expr in expressions:
+            for fn in ("json_group_array({})", "json_group_object(id,{})", "json_group_array(json_object('v',{}))"):
+                item = fn.format(expr)
+                self.compare(f"SELECT {item},length({item}) FROM t NOT INDEXED")
+                self.compare(f"SELECT {item} FILTER (WHERE 0) FROM t")
+                if sqlite3.sqlite_version_info >= (3, 45):
+                    ordered = item[:-1] + " ORDER BY id DESC)"
+                    self.compare(f"SELECT k,{ordered} FILTER (WHERE id>=1) FROM t GROUP BY k ORDER BY k")
+        self.compare("SELECT json_group_array(json_extract(doc,?)) FILTER (WHERE id>=?) FROM t WHERE id<=?",
+                     ["$.a", 2, 9])
+        self.compare("SELECT k FROM t GROUP BY k ORDER BY json_group_array(json_extract(doc,?)),k", ["$.a"])
+        self.compare("SELECT json_group_array(doc ->> ?) FROM t INDEXED BY docs WHERE doc=?", ["a", '{"a":[1]}'])
+        self.compare("SELECT json_group_array(json_extract(doc,'$.a')) FROM t WHERE id<0")
+        self.compare("SELECT json_group_array(j) FROM (SELECT json_extract(doc,'$.a') AS j FROM t ORDER BY id)")
+        self.compare("SELECT json_group_array(json_extract(q.j,?)) FROM "
+                     "(SELECT doc AS j FROM t WHERE id>=? ORDER BY id LIMIT ?) q", ["$.a", 1, 9])
+        self.compare("WITH q AS (SELECT doc AS j FROM t WHERE id>=? ORDER BY id LIMIT ?) "
+                     "SELECT json_group_array(q.j -> ?) FROM q", [1, 9, "a"])
+        self.compare("SELECT x.id,json_group_array(json_extract(y.doc,'$.a')) FROM t x LEFT JOIN t y "
+                     "ON x.id=y.id AND y.id>6 GROUP BY x.id ORDER BY x.id")
+
+    def test_distinct_json_elements(self):
+        rows = [(i, i%2, doc) for i, doc in enumerate((
+            '{"x":"[1]"}', '{"x":[2]}', '{"x":[1]}', '{"x":"[2]"}', '{"x":true}', '{"x":1}',
+            '{"x":1,"y":0}', '{}', '{"x":null}', None, '{"x":"1"}', r'{"x":"\u0031"}', '{"x":[ 1 ]}',
+        ))]
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,g INTEGER,doc TEXT)", 512, rows)
+        for expr in ("json_extract(doc,'$.x')", "doc->'x'", "doc->>'x'", "json_type(doc,'$.x')",
+                     "json_extract(doc,'$.x','$.y')", "json(doc)"):
+            for guard in ("", " FILTER (WHERE id>0)", " FILTER (WHERE 0)"):
+                self.compare(f"SELECT json_group_array(DISTINCT {expr}){guard} FROM t")
+                if sqlite3.sqlite_version_info >= (3, 45):
+                    call = f"json_group_array(DISTINCT {expr} ORDER BY id DESC){guard}"
+                    self.compare(f"SELECT {call} FROM t")
+                    self.compare(f"SELECT g,{call} FROM t GROUP BY g ORDER BY 1")
+        self.create("CREATE TABLE t(doc TEXT)", rows=[('{"x":1}',), ('{"x":1.0}',)])
+        self.cli("SELECT json_group_array(DISTINCT doc->>'x') FROM t", error=True)
+
+    def test_json_list_constants(self):
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY)")
+        # Pinned Turso agg-functions.sqltest lines 388 and 395.
+        self.compare("""SELECT JSON_GROUP_ARRAY(JSON_EXTRACT('{"name":"Alice"}', '$.name'))""")
+        self.compare("""SELECT JSON_GROUP_ARRAY('{"name":"Alice"}' ->> '$.name')""")
+        self.compare("SELECT json_group_array(json_extract(NULL,'$')),json_group_array(NULL ->> 'a')")
+        for doc in ('{"a":[1]}', '{"a":"[1]"}', '{"a":true}', '{}', r'{"a":"\u0041"}'):
+            self.compare("SELECT json_group_array(json_extract(?,?)),json_group_array(? -> ?),"
+                         "json_group_array(? ->> ?),json_group_array(?)", [doc, "$.a", doc, "a", doc, "a", doc])
+        self.compare("SELECT 2,json_group_array(json_extract(?,?,?)) AS a, json_group_array(NULL) WHERE ?",
+                     ['{"a":1}', '$.a', '$.b', 0])
+        self.compare("SELECT json_group_array(json_extract('bad','$')) WHERE 0")
+        self.compare("SELECT json_group_array(json(?)) LIMIT ? OFFSET ?", ["[]", 1, 1])
+        self.compare("SELECT j FROM (SELECT json_group_array(json_extract(?,?)) AS j)", ['{"a":[1]}', '$.a'])
+
+    def test_json_list_budget(self):
+        # A single fragment fits. Repeating paths must charge the
+        # reconstructed bytes, even when they come from one stored value.
+        self.create("CREATE TABLE t(doc TEXT)", 65536, [('["' + 'x'*(2**20) + '"]',)])
+        paths = ",'$'" * 16
+        for qualifier in ("", "DISTINCT "):
+            self.assertIn("payload limit", self.cli(
+                f"SELECT json_group_array({qualifier}json_extract(doc{paths})) FROM t", error=True))
+        half = ",'$'" * 8
+        self.assertIn("payload limit", self.cli(
+            f"SELECT json_group_array(json_extract(doc{half})),json_group_object('x',json_extract(doc{half})) "
+            "FROM t", error=True))
+        self.compare(f"SELECT json_group_array(json_extract(doc{paths})) FILTER (WHERE 0) FROM t")
+
+    def test_json_list_errors(self):
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY, doc TEXT)",
+                    rows=[(1, '{"a":1}'), (2, '{"a":2} junk'), (3, b'[]'), (4, '{"a":1.5}')])
+        self.compare("SELECT json_group_array(json_extract(doc,'$.a')) FILTER (WHERE id=1) FROM t")
+        self.compare("SELECT json_group_array(doc->'a') FROM t WHERE id=4")
+        for query in (
+            "SELECT json_group_array(json_extract(doc,'$.a')) FROM t WHERE id<=2",
+            "SELECT json_group_object(id,doc->'a') FROM t WHERE id=3",
+            "SELECT json_group_array(doc->>'a') FROM t WHERE id=4",
+            "SELECT json_group_array(doc->>'a'->'b') FROM t",
+            "SELECT json_group_array(json_extract(doc,'$[')) FROM t WHERE id<0",
+            "SELECT json_group_array(json_extract(doc,'$.a')) OVER () FROM t",
+            "SELECT json_group_array(json_extract('[]','$['))",
+            "SELECT json_group_array(json_extract('bad','$'))",
+            "SELECT json_group_array(json_extract('1.25','$'))",
+            "SELECT json_group_array(json_extract(doc,'$.a')) FROM t GROUP BY id ORDER BY id LIMIT 1",
+        ):
+            with self.subTest(query=query):
+                self.cli(query, error=True)
+
     def test_document_matrix(self):
         rng = random.Random(98311)
 

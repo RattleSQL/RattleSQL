@@ -37,7 +37,7 @@ function showRows(item, name, {columns, rows}) {
 
 function openRequest() {
   const item = document.getElementById(location.hash.slice(1));
-  if (item?.matches('#extra, #navigation, #frames, #credits, #neighbors, #albums, #filter, #picks, #ties, #limit, #tracks-never-sold, #self-titled, #catalogue details, #issues details, #airports details')) {
+  if (item?.matches('#extra, #navigation, #frames, #credits, #neighbors, #albums, #filter, #picks, #elements, #ties, #limit, #tracks-never-sold, #self-titled, #catalogue details, #issues details, #airports details')) {
     item.open = true;
     item.scrollIntoView();
   }
@@ -262,6 +262,23 @@ function showPicks(runs) {
   display();
 }
 
+function showElements(runs) {
+  function display() {
+    const quoted = document.getElementById('as-text').checked;
+    const {sql, params, rows} = runs[quoted ? 'quoted arrays' : 'nested arrays'];
+    const albums = rows[0][0];
+    const first = JSON.parse(albums)[1][0];
+    document.getElementById('element-result').textContent = albums;
+    document.getElementById('element-first').textContent = '// ' + JSON.stringify(first);
+    document.getElementById('element-note').textContent = quoted
+      ? 'Each list is a string. Its first character is the opening bracket.'
+      : 'Each list is an array. Its first element is a track ID.';
+    showClause(document.getElementById('element-sql'), sql, params, quoted ? '->>' : '->');
+  }
+  document.querySelector('#elements fieldset').addEventListener('change', display);
+  display();
+}
+
 function showAlbums(runs) {
   const body = document.getElementById('album-rows');
   const code = document.getElementById('album-sql');
@@ -393,15 +410,16 @@ function showSuites(target, score, {pin, suites}, windowFiles = false) {
 }
 
 async function report() {
-  const [requests, original, rows, apps, example, artists, limits, credits, extra, ties, navigation, frames, neighbors, around, albums, filters] = await Promise.all(
+  const [requests, original, rows, apps, example, artists, limits, credits, extra, ties, navigation, frames, neighbors, around, albums, filters, elements] = await Promise.all(
     [read('catalogue'), read('queries'), read('rows'), read('workloads'), read('unsold'), read('artists'), read('limits'), read('credits'),
-     read('extra'), read('ties'), read('navigation'), read('frames'), read('neighbors'), read('around'), read('albums'), read('filter')]);
+     read('extra'), read('ties'), read('navigation'), read('frames'), read('neighbors'), read('around'), read('albums'), read('filter'), read('elements')]);
   showPlans(example);
   showArtists(artists);
   showLimits(limits);
   showCredits(credits);
   showFilter(filters);
   showPicks(filters.picks);
+  showElements(elements);
   showAlbums(albums);
   showTies(ties);
   showNeighbors(neighbors, around);

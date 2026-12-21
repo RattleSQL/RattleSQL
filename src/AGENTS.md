@@ -228,6 +228,9 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   JSON aggregates include NULL values and produce [] or {} on empty input. Reject NULL object keys
   because SQLite 3.46 and 3.53 disagree. Compare exact strings, including duplicate keys, escape
   spelling and embedded zeros. Charge each encoded byte before appending in `group.rt`.
+  Only an immediate JSON consumer sees the subtype. Keep ->> plain even for arrays. In DISTINCT compare
+  extracted SQL values, retaining the first qualifying row's subtype and order fields. Test '[1]' vs [1]
+  in test_distinct_json_elements and reject REALs before deduplication. Bound retained keys and output.
   Keep each aggregate's separator or object key and order columns. In Groups::inputs reuse one scratch vector,
   filter before DISTINCT, then sort the surviving positions. Check for unsupported REAL list values before
   DISTINCT can hide one side of a 1 vs 1.0 tie. Test conflicting directions in the same SELECT.

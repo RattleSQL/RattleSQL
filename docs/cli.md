@@ -793,6 +793,22 @@ An empty input yields `[]` or `{}`. Without an inner ORDER BY, elements
 follow scan order. Use DISTINCT on a single array column to remove duplicates.
 For an array of objects, use `json_group_array(json_object('title', Name))`.
 
+On main, a JSON read can supply each array element or object value.
+[Try](https://rattlesql.dev/coverage.html#elements) the two arrows on the same track lists.
+
+```sql
+SELECT json_group_array('{"a":[1,2]}' -> 'a') AS nested,
+       json_group_array('{"a":[1,2]}' ->> 'a') AS quoted;
+```
+
+The two strings are `[[1,2]]` and `["[1,2]"]`.
+`json`, `->` and arrays or objects returned by `json_extract` keep their JSON
+structure when used directly. `->>` returns an SQL value. Crossing a subquery
+also turns a JSON fragment into ordinary text. Use `json(column)` to parse it
+again. A missing path contributes JSON null. DISTINCT compares extracted
+SQL values and keeps the first qualifying row’s representation.
+Use SQLite 3.45 or newer for comparisons involving ordered JSON fragments.
+
 Object keys can be a string literal, a text or integer column, or a column
 cast to TEXT. Repeated keys appear in the output. A zero byte ends a key
 but survives in a value as `\u0000`. The reader refuses NULL keys, REALs,

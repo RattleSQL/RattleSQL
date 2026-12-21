@@ -490,12 +490,13 @@ fn direction(first: &Row, second: &Row, keys: &[(usize, Direction)], real: &[boo
     0
 }
 
+pub(crate) fn positions_cmp(rows: &[Row], a: usize, b: usize, keys: &[(usize, Direction)], real: &[bool]) -> Ordering {
+    let side = direction(&rows[a], &rows[b], keys, real);
+    if side < 0 { Ordering::Less } else if side > 0 { Ordering::Greater } else { a.cmp(&b) }
+}
+
 pub(crate) fn arrange(rows: &[Row], order: &mut [usize], keys: &[(usize, Direction)], real: &[bool]) {
-    order.sort_unstable_by(|a, b| {
-        let side = direction(&rows[*a], &rows[*b], keys, real);
-        if side < 0 { Ordering::Less } else if side > 0 { Ordering::Greater }
-        else if *a < *b { Ordering::Less } else if *a > *b { Ordering::Greater } else { Ordering::Equal }
-    });
+    order.sort_unstable_by(|a, b| positions_cmp(rows, *a, *b, keys, real));
 }
 
 // Keep the first occurrence of each projected tuple, including its exact

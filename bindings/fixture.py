@@ -115,6 +115,25 @@ def parameter_cases(path):
             ("SELECT json_extract(?,?,?)", [r'["雪","\u0000"]', "$[1]", "$[0]"]),
             ("SELECT json_extract(?),json_extract()", ["bad"]),
             ("SELECT json_extract(?,?,?)", ['[9223372036854775808,2.5000]', "$[1]", "$[0]"]),
+            ("SELECT json_group_array(json_extract(?,?)) AS names", ['{"name":"Alice"}', "$.name"]),
+            ("SELECT json_group_array(? ->> ?),json_group_array(? -> ?) AS fragments",
+             ['{"a":[1]}', "a", '{"a":[1]}', "a"]),
+            ("SELECT json_group_array(json_extract(?,?)),json_group_array(?) WHERE ?", [None, "$", b"", 0]),
+            ("SELECT json_group_array(json_extract(?,?)) WHERE ?", ["bad", "$", 0]),
+            ("SELECT json_group_array(json_extract(doc,?)),json_group_array(doc ->> ?),"
+             "json_group_array(doc -> ?) FROM documents WHERE id>=?", ["$.a", "a", "a", 1]),
+            ("SELECT json_group_array(json_extract(doc,?,?)) FILTER (WHERE id>=?) AS data "
+             "FROM documents WHERE id<=?", ["$.a", "$.a[1]", 2, 6]),
+            ("SELECT json_group_array(json_object('entry',doc -> ?)) FILTER (WHERE id<=?) FROM documents", ["a", 5]),
+            ("SELECT json_group_object(id,json_extract(doc,?)) AS keyed FROM documents WHERE id<=?", ["$.a", 6]),
+            ("SELECT json_group_array(DISTINCT doc ->> ?) FROM documents WHERE id>=?", ["a", 1]),
+            ("SELECT json_group_array(json_extract(doc,?)) FROM documents WHERE id>?", [None, 1]),
+            ("SELECT json_group_array(json_extract(doc,?)) FROM (SELECT doc FROM documents "
+             "WHERE id>=? ORDER BY id LIMIT ?) q", ["$.a", 1, 5]),
+            ("WITH q AS (SELECT doc FROM documents WHERE id>=? ORDER BY id LIMIT ?) "
+             "SELECT json_group_array(doc -> ? ->> ?) AS second FROM q", [1, 5, "a", 1]),
+            ("SELECT json_group_array(json_extract(doc,?)) FROM documents WHERE id>?", ["$.a", 20]),
+            ("SELECT json_group_array(json_extract(?,?)) AS result", [r'{"v":"a\u0000b"}', "$.v"]),
             ("SELECT id,json_extract(doc,?,?,?) FROM documents ORDER BY id", ["$.a", "$.a[0]", "$.a[1]"]),
             ("SELECT json_extract(doc,?,?) AS k,count(*) FROM documents GROUP BY k ORDER BY k", ["$.a", "$.b"]),
             ("SELECT id FROM documents WHERE json_extract(doc,?,?)=? ORDER BY id", ["$.a", "$.x", "[false,null]"]),
@@ -563,6 +582,15 @@ def parameter_cases(path):
             ("SELECT id,length(group_concat(label)) AS size FROM names GROUP BY id HAVING size>? ORDER BY size,id", [0]),
             ("SELECT typeof(avg(n)),length(sum(n)),typeof(max(raw)) FROM sample WHERE id>?", [0]),
         ])
+        if sqlite3.sqlite_version_info >= (3, 45):
+            cases.extend([
+                ("SELECT json_group_array(DISTINCT json_extract(doc,?) ORDER BY id DESC) FILTER (WHERE id>=?) "
+                 "AS elements FROM documents WHERE id<=?", ["$.a", 2, 6]),
+                ("SELECT json_group_object(x.id,y.doc -> ? ORDER BY x.id) AS objects FROM names x LEFT JOIN "
+                 "documents y ON y.id=x.id AND y.id>=? WHERE x.id<?", ["a", 2, 9]),
+                ("SELECT CASE WHEN count(*)>? THEN json_group_array(doc -> ? ORDER BY id) "
+                 "FILTER (WHERE id>=?) ELSE ? END AS docs FROM documents WHERE id<=?", [2, "a", 2, "none", 7]),
+            ])
         if sqlite3.sqlite_version_info >= (3, 44):
             cases.extend([
                 ("SELECT CASE WHEN count(*)>=? THEN json_group_array(id ORDER BY id DESC) "
@@ -969,6 +997,9 @@ def parameter_cases(path):
 # The storage class is only known while scanning. These statements
 # expose column names first and fail before delivering a single result row.
 DATA_ERRORS = [
+    ("SELECT json_group_array(json_extract(label,?)) AS elements FROM names WHERE id>?", ["$", 1], "elements"),
+    ("SELECT json_group_array(DISTINCT raw -> ?) AS payload FROM sample WHERE id=?", ["$", 2], "payload"),
+    ("SELECT json_group_object(id,raw ->> ?) AS items FROM sample WHERE id=?", ["$", 5], "items"),
     ("SELECT count(*) AS hits FROM sample a JOIN names b ON substr(a.s,1,?)=substr(b.label,1,?)", [1, 1], "hits"),
     ("SELECT CASE WHEN count(*)<? THEN sum(v) ELSE ? END AS total FROM totals WHERE i>=?", [0, "none", 2], "total"),
     ("SELECT json_group_array(raw) FILTER (WHERE id=?) AS elements FROM sample", [5], "elements"),
@@ -1003,6 +1034,13 @@ DATA_ERRORS = [
 
 
 REJECTED = [
+    ("SELECT json_group_array(json_extract(?,?))", ["{}", "$["]),
+    ("SELECT json_group_array(json_extract(doc,?)) FROM documents", [1]),
+    ("SELECT json_group_array(doc ->> ?) FROM documents", ["0"]),
+    ("SELECT json_group_object(id,doc -> ?) FROM documents", [-1]),
+    ("SELECT json_group_array(json_extract(doc,?)) FILTER (WHERE id>?) FROM documents", ["$.a"]),
+    ("SELECT json_group_array(json_extract(?,?))", ["{}", "$", 1]),
+    ("SELECT json_group_array(json_extract(doc,?) ORDER BY missing) FROM documents", ["$"]),
     ("SELECT substr(label,?) FROM names", [0]),
     ("SELECT substr(label,1,?) FROM names", [-1]),
     ("SELECT substring(label,1,?) FROM names", [2**31]),
