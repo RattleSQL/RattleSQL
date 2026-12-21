@@ -120,6 +120,8 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   Share the lookahead budget across edits. Test nested arrays with commas in strings and [#-1].
   Track missing children only in a frame whose path bit remains set. A matched scalar consumes that bit.
   Evaluate path values with the enclosing depth, byte allowance and subtype. Validate the final combined depth.
+  For merge patch, apply duplicate labels sequentially. Index decoded labels but emit original spellings.
+  Keep arrays atomic and validate both inputs before processing their members. Check test_patch_limits.
   Compare the function, encoded values and all path steps before sharing a group key. For outer calls, bind paths
   before FROM subqueries and after CTE definitions. Test both orders and [the edit matrix](../tests/test_json.py).
   Share the JSON encoder between scalar and grouped values. Scalar JSON_OBJECT labels include zero

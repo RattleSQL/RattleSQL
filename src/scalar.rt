@@ -245,6 +245,24 @@ impl Eval {
         Self { booleans, json: false, room: crate::sort::BYTES }
     }
 
+    // Unlike a path value, a merge patch is already a JSON document.
+    pub(crate) fn patch(&mut self, t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize,
+                        depth: usize, active: bool) -> Prepared<Option<String>> {
+        let before = *next;
+        let value = evaluate(t, params, next, self, depth, active)?;
+        if !active { return Ok(None); }
+        match value {
+            Value::Null => Ok(None),
+            Value::Integer(n) => Ok(Some(n.to_string())),
+            Value::Text(mut doc) => {
+                if doc.len() > crate::sort::BYTES { return Err(PrepareError::Sql("JSON input exceeds 16 MiB")); }
+                if let Some(end) = doc.find('\0') { doc.truncate(end); }
+                Ok(Some(doc))
+            }
+            _ => Err(crate::sql::operand_error(before, *next, "JSON patch requires text, an integer or NULL")),
+        }
+    }
+
     // Share expression depth, parameter order, subtype and the constructor
     // budget with the enclosing JSON edit, including nested edits.
     pub(crate) fn replacement(&mut self, t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize,

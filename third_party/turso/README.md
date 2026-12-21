@@ -13,6 +13,10 @@ The upstream revision is [e716c4d73a63](https://github.com/tursodatabase/turso/t
   shares a path loop across three modes. RattleSQL uses those modes with text offsets, recording
   the deepest unmatched child while validating a document. See json.sqltest lines 2258–2349,
   2385–2427 and 2618–2773 for inserts, replacement and missing containers.
+* [merge_patch_at](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/json/jsonb.rs#L3434-L3500)
+  applies one member at a time and replaces non-object values as a unit. RattleSQL follows
+  the same rules for strict text. It uses an explicit stack of object IDs and indexes live
+  occurrences of each label instead of splicing a JSONB buffer. See json.sqltest lines 1672–1953.
 * [split_window_layer](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/translate/window.rs#L298)
   keeps GROUP BY and HAVING inside the window input. Its
   [expression rewrite](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/translate/window.rs#L415)

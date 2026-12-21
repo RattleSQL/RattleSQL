@@ -84,6 +84,75 @@ class JsonTests(DatabaseCase):
         self.compare("SELECT a.id,json_remove(b.doc,'$.a') FROM t a LEFT JOIN t b ON a.id=b.id AND b.id<>2 "
                      "WHERE a.id<=10 ORDER BY a.id")
 
+    def test_merge_patch(self):
+        # Turso json.sqltest lines 1673–1943. Retain the matched label's
+        # spelling and its position, even when the patch spells it differently.
+        self.create("CREATE TABLE t(doc TEXT)")
+        for target, change in [
+            (' { "x":100, "x" : 200 } ', '{"x":900}'),
+            ('{"a":0,"a":1,"z":3}', '{"a":null,"a":{"x":4}}'),
+            ('{"a":1,"z":2}', '{"a":null,"a":2}'),
+            (r'{"\u00e9":0}', '{"é":2}'),
+            (r'{"a":1}', r'{"a":{"b\u00e9":{"c":null,"d\n":[1]}},"f\u0041":{"g":{}}}'),
+            (r'{"\u0000x":0}', '{"":1}'),
+            (r'{"\uD83E\uDE90":"\u0041"}', '{"🪐":2}'),
+            ('{"k":2}', '{"k":{"x":1},"k":null,"k":{"y":2}}'),
+            ('{"x":1}', '{"x":{"a":true,"a":null}}'),
+            ('{"x":[1,2]}', '{"x":[ null, { "k":null }, [], "],}" ]}'),
+            ('{"x":[null]}', '{"x":{"y":{"z":null},"a":2}}'),
+            (r'{"a":"1","k":[1.250,-0,1e2,"\",]}"]}', '{}'),
+            ('{}', '{"k":[],"x":1.20e+3,"y":-0,"z":{"a":null}}'),
+            ('[]', '{"x":null,"y":1}'), ('true', 'null'), ('1', '"text"'), ('[]', '[]'),
+        ]:
+            self.compare("SELECT json_patch(?,?)", [target, change])
+        for sql in (
+            "SELECT json_patch(NULL,'bad'),json_patch('{}',NULL),json_patch(1,2)",
+            "SELECT json_array(json_patch('[]','true'),json_patch(1,'null'),json_patch('[]','[2]'))",
+            "SELECT json_patch(json_object('k',1),json_object('k',NULL,'x',json_array(1,2)))",
+            """SELECT json_patch(json_set('{}','$.a',1),'{"x":2}') ->> 'x'""",
+            """SELECT json_remove(json_patch('{}','{"k":1}'),'$.k')""",
+            "SELECT coalesce(1,json_patch('bad',json('bad')))",
+        ):
+            self.compare(sql)
+
+    def test_patch_matrix(self):
+        self.edit_documents()
+        for change in [
+            '{}', 'null', '0', '[1, null, {"a":null}]', '{"a":null}', '{"a":{},"b":null,"id":0}',
+            '{"b":[2,3],"x":null}', '{"a":{"x":null,"c":[{}]},"b":{"a":1}}',
+            '{"a":1,"a":null,"a":2}', '{"a":{},"a":{"x":1},"a":{"x":null,"y":true}}',
+            r'{"\u0061":0,"a":null}', '{"a.b":{"":null,"x":true}}',
+            '{"a":{"b":null},"a":{"c":1},"a":{"b":2}}', '{"a":null,"a":null,"a":{}}',
+            '{"a":null,"b":null,"id":null,"a.b":null}', '{"a":"雪","🪐":1,"x.y":{"":0}}',
+        ]:
+            self.compare("SELECT id,json_patch(doc,?) FROM t ORDER BY id", [change])
+        self.compare("SELECT json_patch(doc,?) AS k,count(*) FROM t GROUP BY k ORDER BY k", ['{"id":null}'])
+        self.compare("SELECT id FROM t WHERE json_patch(doc,?)=? ORDER BY id", ['{"a":null}', '{}'])
+        self.compare("SELECT json_group_array(json_patch(doc,?)) FROM t WHERE id<10", ['{"a":1}'])
+        self.compare("SELECT json_patch(json_group_object(id,doc),?) FROM t WHERE id<=?", ['{"1":null}', 4])
+        self.compare("SELECT json_patch(doc,?) FROM (SELECT doc FROM t WHERE id=?)", ['{"a":[0]}', 6])
+
+    def test_patch_limits(self):
+        self.create("CREATE TABLE t(doc TEXT)", 512, [('{}',)])
+        for args in ("", "'{}'", "'{}','{}',1", "'bad',NULL", "'{}','bad'", "'0x','2'",
+                     "'{}',x'01'", "x'01','{}'", "'{}',1.5", "1.5,'{}'", "'{}','[1,]'"):
+            self.cli(f"SELECT json_patch({args})", error=True)
+        self.cli("SELECT json_patch(doc,doc) FROM t", error=True)
+        for levels in (999, 1000):
+            change = '{"x":'*levels + 'null' + '}'*levels
+            self.compare("SELECT json_patch(?,?)", [change, change])
+        self.cli("SELECT json_patch('{}',?)", 'text:{"x":'+change+'}', error=True)
+        # 65,535 members from the table, followed by one or two patch members.
+        full = '{' + ','.join(['"x":1']*65535) + '}'
+        self.create("CREATE TABLE t(doc TEXT)", 65536, [(full,)])
+        self.compare("SELECT json_patch(doc,?) FROM t", ['{"x":null}'])
+        error = self.cli("SELECT json_patch(doc,?) FROM t", 'text:{"x":null,"a":1}', error=True)
+        self.assertIn("65536 object members", error)
+        large = '{"k":"' + 'x'*(16*1024*1024 - 8) + '"}'
+        self.create("CREATE TABLE t(doc TEXT)", 65536, [(large,)])
+        self.assertIn("payload limit", self.cli("SELECT json_patch(doc,?) FROM t", 'text:{"a":1}', error=True))
+        self.compare("SELECT json_patch(doc,?) FROM t", ['{"k":null}'])
+
     def test_edits(self):
         self.create("CREATE TABLE t(doc TEXT)")
         for f in ("json_set", "json_insert", "json_replace"):

@@ -9,7 +9,7 @@ const INVALID: &str = "expected strict JSON text";
 const BAD_PATH: &str = "invalid or unsupported JSON path";
 
 #[derive(Clone, PartialEq)]
-pub enum Op { Valid, Type, Length, Extract, Remove, Replace, Insert, Set, Compact, Plain } // ->> strips the JSON subtype
+pub enum Op { Valid, Type, Length, Extract, Remove, Replace, Insert, Set, Patch, Compact, Plain } // ->> strips the JSON subtype
 
 impl Op {
     fn pairs(&self) -> bool { matches!(self, Op::Replace | Op::Insert | Op::Set) }
@@ -23,7 +23,7 @@ enum Part { Name(String), Index(usize), FromEnd(usize) }
 pub struct Call {
     op: Op,
     paths: Option<Vec<Vec<Part>>>,
-    values: Vec<String>, // encoded once, in path order, for replace/insert/set
+    values: Vec<String>, // encoded path values or one non-NULL merge document
 }
 
 pub fn start(t: &mut Tokens<'_>) -> Option<Op> {
@@ -34,6 +34,7 @@ pub fn start(t: &mut Tokens<'_>) -> Option<Op> {
         else if probe.eat("json_replace") { Op::Replace }
         else if probe.eat("json_insert") { Op::Insert }
         else if probe.eat("json_set") { Op::Set }
+        else if probe.eat("json_patch") { Op::Patch }
         else if probe.eat("json") { Op::Compact }
         else if probe.eat("json_type") { Op::Type }
         else if probe.eat("json_array_length") { Op::Length }
@@ -154,7 +155,10 @@ pub(crate) fn finish_scalar(t: &mut Tokens<'_>, op: Op, params: &[Cell<'_>], nex
     let mut values = Vec::new();
     let mut count = 0;
     let mut missing = false;
-    if !matches!(op, Op::Valid | Op::Compact) && t.eat(",") {
+    if op == Op::Patch {
+        t.expect(",")?;
+        if let Some(doc) = state.patch(t, params, next, depth, active)? { values.push(doc); }
+    } else if !matches!(op, Op::Valid | Op::Compact) && t.eat(",") {
         loop {
             count += 1;
             if count > MAX_PATHS { return Err(PrepareError::Sql("at most 16 JSON paths")); }
@@ -188,7 +192,7 @@ pub(crate) fn finish_scalar(t: &mut Tokens<'_>, op: Op, params: &[Cell<'_>], nex
 }
 
 impl Call {
-    pub fn text(&self) -> bool { self.op.pairs() || matches!(self.op, Op::Type | Op::Compact | Op::Remove) }
+    pub fn text(&self) -> bool { self.op.pairs() || matches!(self.op, Op::Type | Op::Compact | Op::Remove | Op::Patch) }
     pub fn extract(&self) -> bool { matches!(self.op, Op::Extract | Op::Plain) }
 
     // Only JSON_GROUP_ARRAY and JSON_GROUP_OBJECT reach this path. Their
@@ -237,6 +241,11 @@ impl Call {
                 s.split('\0').next().unwrap_or("")
             }
         };
+        if self.op == Op::Patch {
+            let result = merge(input, self.values.first().map(String::as_str), room)?;
+            *json = matches!(result, Value::Text(_));
+            return Ok(result);
+        }
         if self.op.pairs() || self.op == Op::Remove {
             let result = edit(input, self, room)?;
             *json = matches!(result, Value::Text(_));
@@ -270,7 +279,7 @@ impl Call {
             Op::Length => Ok(Value::Integer(hit.count)),
             Op::Compact => compact(raw, room),
             Op::Extract | Op::Plain => extract(raw, hit.kind, room),
-            Op::Valid | Op::Remove | Op::Insert | Op::Replace | Op::Set => Err("unexpected JSON operation"),
+            Op::Valid | Op::Remove | Op::Insert | Op::Replace | Op::Set | Op::Patch => Err("unexpected JSON operation"),
         }
     }
 }
@@ -372,6 +381,126 @@ fn edit(input: &str, call: &Call, room: &mut usize) -> Check<Value> {
         Reader { b: result.as_bytes(), i: 0 }.scan(&[])?;
     }
     compact(result, room)
+}
+
+// JSON Merge Patch (RFC 7396). Only objects are traversed. Keep each
+// array or scalar as one borrowed token so numbers and escapes survive.
+// Object IDs avoid recursive parsing, serialization and destruction.
+#[derive(Clone, Copy)]
+enum Node<'a> { Raw(&'a str), Object(usize) }
+
+struct Field<'a> {
+    label: &'a str,
+    value: Option<Node<'a>>,
+}
+
+struct Merge<'a> {
+    objects: Vec<Vec<Field<'a>>>,
+    // The first live match wins. Deleting it reveals the next duplicate.
+    slots: std::collections::BTreeMap<(usize, String), std::collections::VecDeque<usize>>,
+    members: usize,
+}
+
+impl<'a> Merge<'a> {
+    // Inputs have already passed the full syntax and depth checks. Load
+    // target members in order, then apply patch members in their own order.
+    fn apply(&mut self, raw: &'a str, patch: bool) -> Check<()> {
+        let mut r = Reader { b: raw.as_bytes(), i: 1 }; // after the opening brace
+        let mut stack = vec![0usize];
+        let mut budget = raw.len();
+        while let Some(&id) = stack.last() {
+            r.space();
+            if r.eat(b'}') {
+                stack.pop();
+                continue;
+            }
+            if r.eat(b',') { r.space(); }
+            self.members += 1;
+            if self.members > 65536 { return Err("JSON patch exceeds 65536 object members"); }
+            let start = r.i;
+            r.string(0, &[])?;
+            let label = &raw[start..r.i];
+            let Value::Text(mut name) = unquote(label, &mut budget)? else { return Err(INVALID); };
+            if let Some(end) = name.find('\0') { name.truncate(end); }
+            r.space();
+            if !r.eat(b':') { return Err(INVALID); }
+            r.space();
+            let start = r.i;
+            let kind = r.value()?;
+            let queue = self.slots.entry((id, name)).or_default();
+            if patch && kind == "null" {
+                if let Some(pos) = queue.pop_front() {
+                    self.objects[id][pos].value = None;
+                }
+                continue;
+            }
+            let found = if patch { queue.front().copied() } else { None };
+            let pos = match found {
+                Some(i) => i,
+                None => {
+                    let i = self.objects[id].len();
+                    self.objects[id].push(Field { label, value: None });
+                    queue.push_back(i);
+                    i
+                }
+            };
+            let node = if kind == "object" {
+                let child = match self.objects[id][pos].value {
+                    Some(Node::Object(n)) => n,
+                    _ => {
+                        let n = self.objects.len();
+                        self.objects.push(Vec::new());
+                        n
+                    }
+                };
+                stack.push(child);
+                Node::Object(child)
+            } else {
+                if kind == "array" { r.i = r.array_span(&mut budget)?.1; }
+                Node::Raw(&raw[start..r.i])
+            };
+            self.objects[id][pos].value = Some(node);
+        }
+        Ok(())
+    }
+
+    fn render(&self, room: &mut usize) -> Check<Value> {
+        let mut out = String::new();
+        append(&mut out, "{", room)?;
+        let mut stack = vec![(0usize, 0usize, false)];
+        while let Some((id, next, comma)) = stack.pop() {
+            let Some(field) = self.objects[id].get(next) else {
+                append(&mut out, "}", room)?;
+                continue;
+            };
+            stack.push((id, next+1, comma || field.value.is_some()));
+            let Some(node) = field.value else { continue; };
+            if comma { append(&mut out, ",", room)?; }
+            append(&mut out, field.label, room)?;
+            append(&mut out, ":", room)?;
+            match node {
+                Node::Raw(text) => fragment(text, &mut out, room)?,
+                Node::Object(child) => {
+                    append(&mut out, "{", room)?;
+                    stack.push((child, 0, false));
+                }
+            }
+        }
+        Ok(Value::Text(out))
+    }
+}
+
+fn merge(input: &str, patch: Option<&str>, room: &mut usize) -> Check<Value> {
+    Reader { b: input.as_bytes(), i: 0 }.scan(&[])?;
+    let Some(patch) = patch else { return Ok(Value::Null); };
+    Reader { b: patch.as_bytes(), i: 0 }.scan(&[])?;
+    let patch = patch.trim();
+    if !patch.starts_with('{') { return compact(patch, room); }
+    let mut target = Merge { objects: vec![Vec::new()], slots: std::collections::BTreeMap::new(), members: 0 };
+    let input = input.trim();
+    if input.starts_with('{') { target.apply(input, false)?; }
+    target.apply(patch, true)?;
+    target.render(room)
 }
 
 fn append(out: &mut String, text: &str, room: &mut usize) -> Check<()> {
@@ -579,10 +708,11 @@ impl Reader<'_> {
         self.number()
     }
 
-    // Count direct children from the first element of a nonempty array.
+    // Return the count (when called at the first element of a nonempty
+    // array) and the end offset (also used to skip a whole patch array).
     // Skip strings with the same escape rules as the validating pass.
     // Nested commas never count. The caller still validates every token.
-    fn array_size(&self, budget: &mut usize) -> Check<usize> {
+    fn array_span(&self, budget: &mut usize) -> Check<(usize, usize)> {
         let mut probe = Reader { b: self.b, i: self.i };
         let mut depth = 0usize;
         let mut count = 1;
@@ -600,7 +730,7 @@ impl Reader<'_> {
             probe.i += 1;
         }
         *budget -= probe.i - self.i + 1;
-        Ok(count)
+        Ok((count, probe.i + 1))
     }
 
     // Each bit belongs to one requested path, including duplicates.
@@ -674,7 +804,7 @@ impl Reader<'_> {
                         }
                         Part::Index(j) if !frame.object && *j == frame.count => selected |= 1 << i,
                         Part::FromEnd(n) if !frame.object && *n != 0 => {
-                            if frame.size == 0 { frame.size = self.array_size(budget)?; }
+                            if frame.size == 0 { frame.size = self.array_span(budget)?.0; }
                             if frame.size.checked_sub(*n) == Some(frame.count) { selected |= 1 << i; }
                         }
                         _ => {}

@@ -58,8 +58,8 @@ Python and Node. Page counts exclude the schema.
 ## Second sample
 
 The [second sample](https://rattlesql.dev/coverage.html#extra) asks about expressions,
-window functions and JSON. On SQLite 3.46.1 and 3.53.1, the checked CLI matched 278 of
-568 reads in order and refused 290 before returning a row. Of the 568, 470 test JSON.
+window functions and JSON. On SQLite 3.46.1 and 3.53.1, the checked CLI matched 307 of
+568 reads in order and refused 261 before returning a row. Of the 568, 470 test JSON.
 These cases exercise different features from the first sample. Keep the two scores separate.
 
 | Turso suite | Matched | Reads |
@@ -69,7 +69,7 @@ These cases exercise different features from the first sample. Keep the two scor
 | Arithmetic and math | 40 | 43 |
 | NULL | 6 | 6 |
 | Window functions | 29 | 37 |
-| JSON | 191 | 470 |
+| JSON | 220 | 470 |
 
 Run `make dialect-extra` with SQLite 3.46 or later and JSON support. Use
 `RATTLESQL_BIN=bazel-bin/rattlesql make dialect-extra` after `make proof` for the checked CLI.
@@ -829,6 +829,22 @@ Another 12,288 cases cover [inserting and replacing](cli.md#editing-json-values)
 
 To append an ID, use `json_insert` with `'$[#]', 15` in place of the two removal paths.
 The query still visits two pages. Replacing the final title with “Encore” takes four.
+
+### Changing a title map
+
+One [merge patch](cli.md#merging-json-objects) can drop track 6 and rename track 14.
+
+```sql
+SELECT json_patch(json_group_object(TrackId, Name ORDER BY TrackId),
+                  '{"14":"Encore","6":null}') AS titles
+FROM Track WHERE AlbumId = 1;
+```
+
+The returned object has nine titles. The lookup visits four data pages and
+decodes twenty records. Dropping two duration keys costs the same.
+Patching three ordered album lists in a CTE scans 3,503 tracks.
+Another 4,096 checks apply sixteen patches to the same 256 documents as
+the path edits. They compare the complete JSON strings with SQLite.
 
 ### JSON track lists
 

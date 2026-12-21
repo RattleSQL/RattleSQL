@@ -864,6 +864,26 @@ Text like `'[1,2]'` becomes a JSON string. Use `json('[1,2]')` to embed the arra
 Only the document can refer to a column. Each intermediate document must
 fit within 16 MiB and 1,000 levels. SQL REAL and BLOB values are unsupported.
 
+### Merging JSON objects
+
+On main, `json_patch(target, patch)` applies [JSON Merge Patch](https://www.rfc-editor.org/rfc/rfc7396)
+to the result of a query. Pass the patch as JSON text or a constant expression.
+
+```sql
+SELECT json_patch('{"title":"Mix","tracks":[1,6]}',
+                  '{"title":null,"tracks":[7,8]}');
+```
+
+The result is `{"tracks":[7,8]}`. A null member deletes a field. An array
+replaces the entire list. To keep a field with a null value, use `json_set`.
+A patch of `'null'` replaces the whole document with JSON null. SQL NULL
+returns SQL NULL.
+
+The first matching field keeps its position and spelling. If the patch deletes it,
+a repeated key can match the next occurrence. The reader visits up to 65,536
+object members across the two documents. It skips over the contents of arrays.
+[Try the query](dialect.md#changing-a-title-map) on Chinook’s first album.
+
 ### Building JSON
 
 On main, use `json_array`, `json_object` and `json_quote` with constants and bound parameters.
@@ -938,7 +958,7 @@ BLOBs and raw JSONB. Escaped text counts toward the 16 MiB group limit.
 #### Reading a JSON aggregate
 
 **On main** use `json_extract`, `json_array_length`, `json_type`,
-`json_valid`, `json`, `json_remove`, `json_set`, `json_insert` or `json_replace` directly
+`json_valid`, `json`, `json_remove`, `json_set`, `json_insert`, `json_replace` or `json_patch` directly
 on a JSON array or object aggregate.
 
 ```sql

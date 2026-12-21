@@ -62,6 +62,24 @@ def parameter_cases(path):
         db.commit()
         cases = [("SELECT id FROM names WHERE label LIKE ? ORDER BY id", [pattern])
                  for pattern in ("_", "A\0b", "é", "雪_", "%ow%", "", None)]
+        cases.extend([
+            ("SELECT json_patch(?,?) AS merged", [None, "bad"]),
+            ("SELECT json_patch(?,?)", ["null", None]),
+            ("SELECT json_patch(?,?)", ["[1,2]", 2**63-1]),
+            ("SELECT json_patch(?,?)", [-2**63, '{"n":null,"o":{"k":null}}']),
+            ("SELECT json_patch(?,?)", ['{"a":1,"a":2}', '{"a":null,"a":3}']),
+            ("SELECT json_patch(?,?)", [r'{"e\u0000x":1}', '{"e":0}']),
+            ("SELECT json_patch(?,?)", [r'{"\u00e9":0}', '{"é":[true,"雪"]}']),
+            ("SELECT json_patch(?,?)", ['{"name":"ok"}', '{"new":3}\0bad']),
+            ("SELECT json_patch(?,json_object(?,json_array(?),?,?))", ['{"a":1}', "x", 1, "a", None]),
+            ("SELECT json_array(json_patch(?,?),json_patch(?,?))", ['{}', 'null', '{}', '[1]']),
+            ("SELECT json_patch(?,json_patch(?,?))", ['{"a":1}', '{"x":1}', '{"b":2}']),
+            ("SELECT json_patch(doc,?) AS k,count(*) FROM documents GROUP BY k ORDER BY k", ['{"a":null}']),
+            ("SELECT id FROM documents WHERE json_patch(doc,?)=? ORDER BY id", ['{"a":null}', '{}']),
+            ("SELECT json_patch(doc,?) FROM (SELECT doc FROM documents WHERE id=?)", ['{"a":2}', 3]),
+            ("SELECT json_group_array(json_patch(doc,?)) FROM documents WHERE id<?", ['{"x":[]}', 4]),
+            ("SELECT json_patch(json_group_object(id,doc),?) FROM documents WHERE id<=?", ['{"1":null}', 4]),
+        ])
         for op in ("json_set", "json_insert", "json_replace"):
             cases.extend([
                 (f"SELECT {op}(?,?,?) AS doc", [None, "$", 0]),
@@ -1264,6 +1282,16 @@ DATA_ERRORS = [
 
 
 REJECTED = [
+    ("SELECT json_patch(?,?)", ["{}", b"{}"]),
+    ("SELECT json_patch(?,?)", [b"{}", "{}"]),
+    ("SELECT json_patch(?,?)", ["{}", "bad"]),
+    ("SELECT json_patch(?,?)", ["bad", None]),
+    ("SELECT json_patch(?,?)", ["{}", '{"x":}']),
+    ("SELECT json_patch(?,?)", ["{}", r'{"\uD800":1}']),
+    ("SELECT json_patch(doc,?) FROM documents", []),
+    ("SELECT json_patch(doc,?) FROM documents", ["{}", "{}"]),
+    ("SELECT json_patch(doc,?) FROM documents LIMIT 0", [b"{}"]),
+    ("SELECT json_patch(doc,doc) FROM documents", []),
     ("SELECT json_set(?,?,?)", [b"{}", "$.a", "x"]),
     ("SELECT json_replace(?,?,?)", ["[0]", "$[0]", b"[1]"]),
     ("SELECT json_insert(?,?,?)", ["{}", "$.a", b""]),

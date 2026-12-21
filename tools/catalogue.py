@@ -475,6 +475,12 @@ def check_records(run):
 
 
 JSON_ELEMENTS = [
+    ("drop two durations", "SELECT json_patch(json_group_object(TrackId,Milliseconds ORDER BY TrackId),?) AS times "
+     "FROM Track WHERE AlbumId=?", ['{"1":null,"14":null}', 1], (1, 4, 20)),
+    ("amend titles", "SELECT json_patch(json_group_object(TrackId,Name ORDER BY TrackId),?) AS titles "
+     "FROM Track WHERE AlbumId=?", ['{"14":"Encore","6":null}', 1], (1, 4, 20)),
+    ("patch albums", ALBUM_IDS + "SELECT json_patch(json_group_object(AlbumId,json(ids) ORDER BY AlbumId),?) "
+     "AS ids FROM q", [1, 3, '{"2":null,"3":[4,5]}'], (1, 58, 3503)),
     ("append ID", "SELECT json_insert(json_group_array(TrackId ORDER BY TrackId),?,?) AS ids "
      "FROM Track WHERE AlbumId=?", ["$[#]", 15, 1], (1, 2, 10)),
     ("empty list", "SELECT json_set(json_group_array(TrackId ORDER BY TrackId),?,json_object(?,?)) AS tracks "
