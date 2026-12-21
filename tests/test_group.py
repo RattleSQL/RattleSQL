@@ -50,6 +50,28 @@ class GroupTests(DatabaseCase):
             for guard in ("rowid>0", "t._rowid_=1", "mod(g,oid)", "bad.id=1", "n=1"):
                 self.cli(f"SELECT count(*) FILTER (WHERE {guard}) AS n FROM t", error=True)
 
+    def test_identity_flags(self):
+        rows = [(1, None, None, None), (2, 0, 0, ""), (3, 1, 1.5, "A"), (4, "1x", 1, "a"),
+                (5, b"1\xff", 2, "a "), (6, b"", -1, None), (7, 2**53+1, 2, "雪")]
+        for layout in ("", " WITHOUT ROWID"):
+            self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,v,r REAL,s TEXT COLLATE NOCASE)" + layout, 512, rows)
+            for expr in ("v IS 0", "v IS NOT FALSE", "v IS X''", "v IS NOT '1x'", "r IS 1.5",
+                         "r IS NOT DISTINCT FROM 2", "s IS 'a'", "id IS TRUE", "v IS 9007199254740992.0",
+                         "v IS DISTINCT FROM NULL", "s IS DISTINCT FROM 'a'", "s IS NOT DISTINCT FROM TRUE"):
+                self.compare(f"SELECT id,{expr} AS flag FROM t ORDER BY flag DESC,id LIMIT 4 OFFSET 1",
+                             f"SELECT id FROM t ORDER BY ({expr}),id",
+                             f"SELECT DISTINCT {expr} FROM t ORDER BY 1",
+                             f"SELECT {expr} AS flag,count(*) FROM t GROUP BY flag ORDER BY 1",
+                             f"SELECT {expr},count(*) FROM t GROUP BY {expr} ORDER BY {expr} DESC")
+            self.compare("SELECT v IS 0,v IS FALSE,v IS NOT 1,count(*) FROM t GROUP BY 1,2,3 ORDER BY 1,2,3",
+                         "SELECT id,v IS 0 AS flag,v IS 1 AS other FROM t ORDER BY other,flag,id",
+                         "SELECT id,s IS 'a',s IS 'A ' FROM t ORDER BY s IS 'a',s IS 'A ',id")
+            for bad in ("v IS s", "v IS DISTINCT", "r IS '1'", "s IS 1", "r IS 0 AND v IS TRUE"):
+                self.cli(f"SELECT {bad} FROM t", error=True)
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY, v, true, false)")
+        self.cli("SELECT v IS TRUE FROM t", error=True)
+        self.cli("SELECT v FROM t ORDER BY v IS FALSE", error=True)
+
     def test_null_flags(self):
         # The storage class alone decides the flag. Zero, empty text and
         # empty bytes all count as present irrespective of column affinity.
@@ -82,7 +104,7 @@ class GroupTests(DatabaseCase):
                          "WITH q AS (SELECT id,v FROM t) SELECT v IS NULL AS flag,count(*) FROM q "
                          "GROUP BY flag ORDER BY flag",
                          "SELECT id FROM (SELECT id,v IS NULL AS gap FROM t) WHERE gap=1 ORDER BY id")
-            for bad in ("v IS", "v IS NOT", "v IS 0", "v IS NOT FALSE", "v IS NULL IS NULL",
+            for bad in ("v IS", "v IS NOT", "v IS NOT DISTINCT 0", "v IS NOT NOT FALSE", "v IS NULL IS NULL",
                         "v AS flag IS NULL", "v IS NULL AND r IS NULL", "missing IS NULL", "* IS NULL"):
                 self.cli("SELECT " + bad + " FROM t", error=True)
 
@@ -93,7 +115,11 @@ class GroupTests(DatabaseCase):
             INSERT INTO u VALUES(1,NULL),(3,0),(4,4);""")
         for join in ("LEFT", "RIGHT", "FULL"):
             source = f" FROM t {join} JOIN u ON t.id=u.id"
-            self.compare("SELECT t.id,u.id,t.id IS NULL,u.id IS NULL,t.v IS NOT NULL,u.v IS NULL"
+            self.compare("SELECT t.id,u.id,t.v IS 1,u.v IS NOT FALSE,t.id IS DISTINCT FROM 2"
+                         + source + " ORDER BY t.id,u.id",
+                         "SELECT t.id,u.id,t.v IS NULL AS absent,u.v IS 0 AS zero"
+                         + source + " ORDER BY zero,absent,t.id,u.id",
+                         "SELECT t.id,u.id,t.id IS NULL,u.id IS NULL,t.v IS NOT NULL,u.v IS NULL"
                          + source + " ORDER BY t.id,u.id",
                          "SELECT t.id,u.id,t.v ISNULL AS a,u.id NOTNULL AS b" + source +
                          " ORDER BY a DESC,4,t.id IS NULL,t.id,u.id",

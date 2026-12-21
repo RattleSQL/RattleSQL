@@ -1199,6 +1199,43 @@ Order by `absent, missing DESC, w.key` to put incomplete credits first
 and missing tracks last. [Measurements](dialect.md#missing-composer-credits)
 include both orders.
 
+### Sorting by a match
+
+On main, use `IS ?` to put the requested composer first while keeping the other tracks in the list.
+The flag is always 0 or 1, even when the track has no credit.
+
+```sql
+SELECT TrackId, Name, Composer IS ? AS wanted,
+       Composer IS DISTINCT FROM ? AS different
+FROM Track WHERE TrackId BETWEEN ? AND ?
+ORDER BY wanted DESC, TrackId LIMIT ?;
+```
+
+Bind `[null, null, 60, 70, 4]` for tracks 63 through 66. Each row ends in `1, 0`.
+Change just the second argument to `""` and the same rows end in `1, 1`.
+The missing credit matches NULL and differs from an empty string. Bind two empty strings
+and all eleven tracks tie, so the first page starts at track 60.
+
+The [issue tracker](../tools/workloads.py) uses two flags after a left join.
+With `[null, 4, 8, 11]`, issue 8 belongs to Dev and issue 9 has no owner.
+
+```sql
+SELECT i.id, p.name, p.id IS ? AS selected,
+       i.owner_id IS NOT DISTINCT FROM ? AS assigned
+FROM issues i LEFT JOIN people p ON p.id = i.owner_id
+WHERE i.id BETWEEN ? AND ? ORDER BY i.id;
+```
+
+```text
+[8,"Dev",0,1]
+[9,null,1,0]
+[10,"Alice",0,0]
+[11,"Brooke",0,0]
+```
+
+The [filter rules](#binding-null) apply to these flags in SELECT, GROUP BY and ORDER BY.
+Use a column as the left operand. A window result still accepts only a direct NULL test.
+
 ### Integer labels
 
 **On main** `printf` and `format` accept a text literal or bound template
@@ -2265,7 +2302,7 @@ ORDER BY i.id LIMIT ? OFFSET ?;
 `IS` and `IS NOT DISTINCT FROM` give the same answer. `IS NOT` and `IS DISTINCT FROM`
 give the opposite answer, even inside `NOT`. In a filter the right side can be a literal or a parameter.
 Compare numbers with numbers. Text respects BINARY, NOCASE or RTRIM. BLOBs compare byte for byte.
-Column-to-column `IS` comparisons and `SELECT column IS ?` are unsupported.
+You can also [return a flag](#sorting-by-a-match). Comparisons between two columns with `IS` are unsupported.
 
 `n IS TRUE` tests whether the numeric value is nonzero. `n IS 1` tests for exactly one.
 NULL satisfies neither `IS TRUE` nor `IS FALSE`. If a column or alias shadows a Boolean keyword,

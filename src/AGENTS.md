@@ -306,6 +306,8 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   across NUL, and compare names in the shared driver fixture. Charge computed text before copying.
   Projected NULL tests inspect the storage class after outer join padding. Bind them without a
   collation or affinity check. Compare IS NULL with IS NOT NULL in the same group in test_null_flags.
+  Parse IS operands in SQL order and bind them after FROM. Reuse Test::accepts_cell for projected flags.
+  Only the NULL form can use the two-bucket early stop. Compare independent parameters in test_identity_flag_pages.
   For GROUP BY, ORDER BY and DISTINCT, keep computed keys' physical inputs selected. Reserve the
   old rowid slot before appending results. Count them in the sort budget. Only share a key when the
   source, operation and typed operand match. Use a table lookup for indexed computed sorts.

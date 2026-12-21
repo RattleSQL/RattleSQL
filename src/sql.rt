@@ -1012,33 +1012,49 @@ pub(crate) fn null_test(t: &mut Tokens<'_>) -> Check<Option<bool>> {
     Ok(None)
 }
 
+// Projections precede FROM. Capture the operand now, then check its
+// affinity, collation and Boolean name when the source is known.
+fn identity(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) -> Prepared<Test> {
+    // Turso's parser inverts the operator for DISTINCT FROM.
+    let mut negated = t.eat("not");
+    if t.eat("distinct") {
+        t.expect("from")?;
+        negated = !negated;
+    }
+    if let Some(n) = boolean(t, true) { return Ok(Test::Boolean(n != 0, negated)); }
+    let value = comparison_value(t, params, next)?;
+    if matches!(value, Value::Null) { return Ok(if negated { Test::Present } else { Test::Missing }); }
+    Ok(Test::Identity(value, Collation::Binary, negated))
+}
+
+fn bind_identity(test: &mut Test, domain: &Domain, booleans: bool, bound: bool) -> Prepared<()> {
+    if !booleans && matches!(test, Test::Boolean(..)) {
+        return Err(PrepareError::Sql("ambiguous Boolean name in IS test"));
+    }
+    let Test::Identity(value, collation, _) = test else { return Ok(()); };
+    match value {
+        Value::Real(x) if domain.rowid && *x == i64::MIN as f64 => {
+            return Err(PrepareError::Sql("ambiguous REAL minimum rowid equality"));
+        }
+        Value::Integer(_) | Value::Real(_) if domain.numeric || domain.decimal => {}
+        Value::Text(_) | Value::Blob(_) if domain.bytes || domain.text => {
+            *collation = domain.collation.ok_or("unsupported IS collation")?;
+        }
+        _ if bound => return Err(PrepareError::Bind("unsupported IS comparison")),
+        _ => return Err(PrepareError::Sql("unsupported IS comparison")),
+    }
+    Ok(())
+}
+
 pub fn condition(t: &mut Tokens<'_>, domain: &Domain, params: &[Cell<'_>], next: &mut usize,
                  booleans: bool) -> Prepared<Test> {
     let numeric = domain.numeric || domain.decimal;
     let bytes = domain.bytes;
     if t.eat("is") {
-        // Turso's parser inverts the operator for DISTINCT FROM. Only
-        // an unshadowed Boolean keyword requests a truth test.
-        let mut negated = t.eat("not");
-        if t.eat("distinct") {
-            t.expect("from")?;
-            negated = !negated;
-        }
-        if let Some(n) = boolean(t, booleans) { return Ok(Test::Boolean(n != 0, negated)); }
         let before = *next;
-        let value = comparison_value(t, params, next)?;
-        let collation = match value {
-            Value::Null => return Ok(if negated { Test::Present } else { Test::Missing }),
-            Value::Real(x) if domain.rowid && x == i64::MIN as f64 => {
-                return Err(PrepareError::Sql("ambiguous REAL minimum rowid equality"));
-            }
-            Value::Integer(_) | Value::Real(_) if numeric => Collation::Binary,
-            Value::Text(_) | Value::Blob(_) if bytes || domain.text => {
-                domain.collation.ok_or("unsupported IS collation")?
-            }
-            _ => return Err(operand_error(before, *next, "unsupported IS comparison")),
-        };
-        return Ok(Test::Identity(value, collation, negated));
+        let mut test = identity(t, params, next)?;
+        bind_identity(&mut test, domain, booleans, *next != before)?;
+        return Ok(test);
     }
     if let Some(negated) = null_test(t)? { return Ok(if negated { Test::Present } else { Test::Missing }); }
     let negated = t.eat("not");
@@ -2856,6 +2872,15 @@ fn sort_output(table: &Table, i: usize, slots: &mut [usize], calculations: &mut 
 }
 
 fn comparison_key(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) -> Prepared<Option<Key>> {
+    if t.eat("is") {
+        let before = *next;
+        return Ok(Some(match identity(t, params, next)? {
+            Test::Missing => Key::NullTest(false),
+            Test::Present => Key::NullTest(true),
+            test => Key::Is(test, *next != before),
+        }));
+    }
+    if let Some(negate) = null_test(t)? { return Ok(Some(Key::NullTest(negate))); }
     let mut probe = Tokens { rest: t.rest };
     let negated = probe.eat("not");
     let glob = probe.eat("glob");
@@ -2935,13 +2960,13 @@ fn computed_column(t: &mut Tokens<'_>, table: &Table, visible: &Scope, params: &
     let parens = probe.eat("(");
     if probe.eat("null") { return Ok(None); }
     let Ok(field) = reference(&mut probe, false) else { return Ok(None); };
-    let op = if let Some(negate) = null_test(&mut probe)? { Key::NullTest(negate) }
-        else if let Some(key) = comparison_key(&mut probe, params, next)? { key }
-        else { return Ok(None); };
+    let Some(mut op) = comparison_key(&mut probe, params, next)? else { return Ok(None); };
     if parens { probe.expect(")")?; }
     validate_owner(&field, visible)?;
     let key = visible.slot(table, &field.owner, &field.column.ok_or("expected a column")?)?;
-    if !matches!(op, Key::NullTest(_)) && !domain(table, key).bytes {
+    if let Key::Is(test, bound) = &mut op {
+        bind_identity(test, &domain(table, key), visible.booleans && unshadowed(table), *bound)?;
+    } else if !matches!(op, Key::NullTest(_)) && !domain(table, key).bytes {
         return Err(PrepareError::Sql("expected a BINARY byte column"));
     }
     t.rest = probe.rest;
@@ -3822,9 +3847,8 @@ pub(crate) fn projections(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut us
         } else { None };
         let compare = if matches!(output.kind, Kind::Key) && output.field.column.is_some()
             && calc.is_none() && op.is_none() {
-            if let Some(negate) = null_test(t)? { Some(Key::NullTest(negate)) }
-            else if !outer { comparison_key(t, params, next)? }
-            else { None }
+            if outer { null_test(t)?.map(Key::NullTest) }
+            else { comparison_key(t, params, next)? }
         } else { None };
         if compare.is_some() || unary.is_some() || pair.is_some() || op.is_some() {
             if calc.is_some() || output.label.is_some() || output.choice.is_some() || (!output.kind.operand()
@@ -4112,6 +4136,9 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
                 }
                 if matches!(calc, Calculation::Key(Key::Slice(_))) && !domain(&table, slot).text {
                     return Err(PrepareError::Sql("substr requires a TEXT column"));
+                }
+                if let Calculation::Key(Key::Is(test, bound)) = &mut calc {
+                    bind_identity(test, &domain(&table, slot), visible.booleans && unshadowed(&table), *bound)?;
                 }
                 if matches!(calc, Calculation::Key(Key::Equality(..) | Key::Pattern { .. } | Key::Json(_))) && !domain(&table, slot).bytes {
                     return Err(PrepareError::Sql("expected a BINARY byte column"));

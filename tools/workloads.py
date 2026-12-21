@@ -65,6 +65,16 @@ OWNERS = [
 ]
 
 
+OWNER_FLAGS = """SELECT i.id, p.name, p.id IS ? AS selected,
+       i.owner_id IS NOT DISTINCT FROM ? AS assigned
+FROM issues i LEFT JOIN people p ON p.id = i.owner_id
+WHERE i.id BETWEEN ? AND ? ORDER BY i.id"""
+MARKED = [
+    ("unassigned or Dev", OWNER_FLAGS, [None, 4, 8, 11]),
+    ("Dev or unassigned", OWNER_FLAGS, [4, None, 8, 11]),
+]
+
+
 TRIAGE = """SELECT id, title, priority
 FROM issues
 WHERE owner_id IS ?
@@ -182,6 +192,14 @@ def run(app, env, *, record=False):
                         print(f"{title:22}", work, flush=True)
                     if unassigned != [(i, None) for i in range(9, 129, 9)]:
                         raise ValueError(f"missing or repeated issue: {unassigned}")
+                    for title, sql, params in MARKED:
+                        result, work = catalogue.measure(app, env, node, db, path, image, sql, params)
+                        flags = [[0, 1], [1, 0], [0, 0], [0, 0]]
+                        if params[0] == 4:
+                            flags = [pair[::-1] for pair in flags]
+                        if not result or [row[2:] for row in result["rows"]] != flags:
+                            raise ValueError(f"unexpected owner flags for {title}: {result}")
+                        print(f"{title:22}", work, flush=True)
                     queues(app, env, node, db, path, image, record)
                 if name == "airports":
                     # Sorting the whole directory exceeds the row and field limits of a full buffer.

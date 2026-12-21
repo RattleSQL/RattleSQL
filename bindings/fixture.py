@@ -1914,6 +1914,24 @@ def parameter_cases(path):
             ("SELECT p.id,s.n FROM pairs p LEFT JOIN sample s ON s.id=p.x AND s.n IS NOT ? ORDER BY p.id", [1]),
             ("SELECT id FROM pairs WHERE x IS TRUE AND y IS NOT FALSE AND id>? ORDER BY id", [0]),
         ])
+        cases.extend([
+            ("SELECT id FROM names ORDER BY label IS ?", [None]),
+            ("SELECT n IS ? FROM sample", [None]),
+            ("SELECT id IS NOT ? FROM sample", [0]),
+            ("SELECT id,raw IS ?,raw IS NOT ?,raw IS TRUE,raw IS FALSE FROM sample ORDER BY id",
+             ["a\0b", b"a\0b"]),
+            ("SELECT raw IS ? AS x,raw IS ? AS y,count(*) FROM sample GROUP BY x,y ORDER BY x,y", [7, "7"]),
+            ("SELECT id,raw IS ? AS a,raw IS ? AS b FROM sample ORDER BY b,a,id", ["7", b"7"]),
+            ("SELECT id,insensitive IS ? AS a,trimmed IS DISTINCT FROM ? AS b FROM sample "
+             "ORDER BY a,b,id LIMIT ? OFFSET ?", ["A\0c", "7 ", 9, 1]),
+            ("SELECT id,raw IS NOT DISTINCT FROM ? FROM sample INDEXED BY bytes WHERE raw IS ? "
+             "ORDER BY id", ["a\0b", "a\0b"]),
+            ("SELECT id,raw IS ? FROM sample WHERE raw IS ? AND id>? ORDER BY id", [b"", b"", 0]),
+            ("SELECT value IS ? AS flag,k FROM keyed ORDER BY flag DESC,k LIMIT ?", ["雪🪐", 4]),
+            ("SELECT DISTINCT n IS ?,raw IS ? FROM sample ORDER BY 1,2", [7, None]),
+            ("SELECT p.id,s.raw IS ? AS a,s.id IS DISTINCT FROM ? AS b FROM pairs p LEFT JOIN sample s "
+             "ON p.x=s.id AND s.n IS NOT ? ORDER BY a,b,p.id", [None, 0, 1]),
+        ])
         results = []
         for sql, params in cases:
             cursor = db.execute(sql, params)
@@ -2135,7 +2153,7 @@ REJECTED = [
     ("SELECT id FROM (SELECT id FROM names) x WHERE mod(bad.id,?)", [2]),
     ("SELECT id FROM (SELECT id FROM names) x WHERE mod(id,rowid)=?", [2]),
     ("SELECT DISTINCT label IS NULL FROM names WHERE id>? ORDER BY label", [99]),
-    ("SELECT id FROM names ORDER BY label IS ?", [None]),
+    ("SELECT id FROM names ORDER BY label IS ?", [1]),
     ("SELECT DISTINCT label LIKE ? FROM names ORDER BY label LIKE ?", ["A%", "B%"]),
     ("SELECT id FROM names ORDER BY label=?", [42]),
     ("SELECT id FROM names ORDER BY label LIKE ?", [b"%"]),
@@ -2144,8 +2162,10 @@ REJECTED = [
     ("SELECT id FROM sample WHERE s IS DISTINCT FROM ?", [42]),
     ("SELECT id FROM sample WHERE raw IS NOT DISTINCT ?", [None]),
     ("SELECT id FROM sample WHERE n IS NOT ?", []),
-    ("SELECT n IS ? FROM sample", [None]),
-    ("SELECT id IS NOT ? FROM sample", [0]),
+    ("SELECT n IS ? FROM sample", ["1"]),
+    ("SELECT id IS NOT ? FROM sample", [b"1"]),
+    ("SELECT raw IS DISTINCT ? FROM sample", [None]),
+    ("SELECT s IS TRUE AS false FROM sample", []),
     ("SELECT raw IS NULL AND n IS NULL FROM sample WHERE id>?", [100]),
     ("SELECT n IS NULL IS NULL FROM sample", []),
     ("SELECT (key IS NULL FROM json_each(?)", ["true"]),

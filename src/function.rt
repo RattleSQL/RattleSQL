@@ -69,6 +69,7 @@ pub enum Key {
     Pattern { pattern: Option<String>, glob: bool, negated: bool },
     Equality(Value, bool), // bound bytes or NULL, negate
     NullTest(bool), // true for IS NOT NULL
+    Is(crate::filter::Test, bool), // identity or Boolean test, uses a parameter
 }
 
 impl Key {
@@ -99,6 +100,7 @@ impl Key {
             (Key::Encode { format: a, real: x }, Key::Encode { format: b, real: y }) => a == b && x == y,
             (Key::Length, Key::Length) | (Key::Time, Key::Time) => true,
             (Key::NullTest(a), Key::NullTest(b)) => a == b,
+            (Key::Is(a, _), Key::Is(b, _)) => a == b,
             (Key::Slice(a), Key::Slice(b)) => a == b,
             (Key::Json(a), Key::Json(b)) => a == b,
             (Key::Pattern { pattern: a, glob: g, negated: x }, Key::Pattern { pattern: b, glob: h, negated: y }) =>
@@ -118,6 +120,7 @@ impl Key {
             },
             // Like Turso's IsNull instruction, inspect only the storage class.
             Key::NullTest(negate) => Ok(Value::Integer((matches!(cell, Cell::Null) != *negate) as i64)),
+            Key::Is(test, _) => Ok(Value::Integer(test.accepts_cell(cell)? as i64)),
             Key::ModConstant(v, true) => scalar::modulo(&v.cell(), cell),
             Key::ModConstant(v, false) => scalar::modulo(cell, &v.cell()),
             Key::PairName(..) | Key::Pair { .. } => Err("missing right column"),

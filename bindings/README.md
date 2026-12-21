@@ -211,6 +211,7 @@ are different, and a zero byte in either value is significant. A [window key](..
 can use NOCASE or RTRIM independently of these lookups. Implicit conversions between
 text and numbers and REAL parameters are unsupported.
 On main, [`column IS ?`](../docs/cli.md#binding-null) with `None` selects the missing values.
+Use the same expression in [SELECT](../docs/cli.md#sorting-by-a-match) for an integer flag.
 The CLI accepts `null` for NULL and `text:VALUE` for text.
 LIKE ignores ASCII case. GLOB is case sensitive. Both stop at the first zero byte.
 `SELECT CAST(? AS INTEGER)` accepts a text or BLOB parameter with a decimal prefix.
@@ -355,8 +356,8 @@ require a different link for this shared object. No verdict covers the
 library loaded by Python. Its callers must uphold the C contract.
 
 `make bindings-test` builds the shared library and C consumer and runs
-the Python tests. Python and Node share [1,363 parameter cases](fixture.py)
-compared with SQLite 3.46 or later and 676 explicit rejections.
+the Python tests. Python and Node share [1,375 parameter cases](fixture.py)
+compared with SQLite 3.46 or later and 678 explicit rejections.
 For UNION ALL, [Python](test_parameters.py) checks 3,072 pages and 5,000 orders
 with mixed storage classes.
 It also compares 18,000 JSON queries, 5,000 pairs

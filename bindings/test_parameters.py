@@ -78,6 +78,22 @@ class TypedParameters(unittest.TestCase):
         self.assertEqual([tuple(map(type, r)) for r in rows],
                          [tuple(map(type, r)) for r in reference], (sql, args))
 
+    def test_identity_flag_pages(self):
+        # Both expressions use the same input column. They may share a
+        # computed slot only if their operators and typed operands agree.
+        ops = ("IS", "IS NOT", "IS DISTINCT FROM", "IS NOT DISTINCT FROM")
+        mixed = (None, "", b"", "7", b"7", 7, 0, "a\0b", b"a\0b")
+        with closing(sqlite3.connect(self.path.as_uri() + "?mode=ro&immutable=1", uri=True)) as ref, \
+                closing(rattlesql.connect_image(self.image)) as db:
+            for op, left, right in product(ops, mixed, mixed):
+                flags = f"raw {op} ? AS x,raw IS ? AS y"
+                for sql in (f"SELECT id,{flags} FROM sample ORDER BY y,x DESC,id LIMIT 7 OFFSET 1",
+                            f"SELECT DISTINCT {flags} FROM sample ORDER BY x,y",
+                            f"SELECT {flags},count(*) FROM sample GROUP BY x,y ORDER BY y,x",
+                            f"SELECT id FROM sample ORDER BY raw {op} ?,raw IS ? DESC,id LIMIT 8"):
+                    self.compare_page(ref, db, sql, (left, right))
+        self.assertEqual(self.path.read_bytes(), self.image)
+
     def test_identity_pages(self):
         # Check NULLs on both sides, integer/REAL boundaries, mixed binary
         # keys and declared text collations under nested AND, OR and NOT.

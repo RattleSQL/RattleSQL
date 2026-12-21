@@ -1450,6 +1450,20 @@ COMPOSERS = [
     ("count empty", CREDITS, [""] * 3, (1, 58, 3503)),
 ]
 
+# Sorting the requested flag may stop early when the bound value is
+# NULL. The other flag has its own operand even on the same column.
+CREDIT_FLAGS = """SELECT TrackId, Name, Composer IS ? AS wanted,
+       Composer IS DISTINCT FROM ? AS different
+FROM Track WHERE TrackId BETWEEN ? AND ?
+ORDER BY wanted DESC, TrackId LIMIT ?"""
+WRITERS = "Angus Young, Malcolm Young, Brian Johnson"
+FLAGS = [
+    ("prefer missing", CREDIT_FLAGS, [None, None, 60, 70, 4], (4, 2, 7)),
+    ("prefer empty", CREDIT_FLAGS, ["", "", 60, 70, 4], (4, 2, 11)),
+    ("prefer named", CREDIT_FLAGS, [WRITERS, WRITERS, 1, 12, 4], (4, 2, 12)),
+    ("separate flags", CREDIT_FLAGS, [None, "", 60, 70, 4], (4, 2, 7)),
+]
+
 # AND binds more tightly than OR. Compare the complete ordered lists
 # before recording just a few rows for the page.
 TRACK_SEARCH = """SELECT t.TrackId, t.Name, a.Title
@@ -2127,7 +2141,8 @@ def run(app, env):
                                ("mixed sets", MIXED_TITLES), ("compound pages", SET_PAGES),
                                ("table counts", INVENTORIES), ("recordings", RECORDINGS), ("radio", RADIO),
                                ("numeric filters", NUMERIC_FILTERS), ("parentheses", PARENTHESES),
-                               ("downloads", DOWNLOADS), ("composers", COMPOSERS), ("membership", MEMBERSHIP),
+                               ("downloads", DOWNLOADS), ("composers", COMPOSERS), ("credit flags", FLAGS),
+                               ("membership", MEMBERSHIP),
                                ("window collations", WINDOW_COLLATIONS), ("result collations", ORDER_COLLATIONS),
                                ("frame values", FRAME_VALUES + FRAME_EXPRESSIONS), ("moving", MOVING),
                                ("grouped windows", GROUP_WINDOWS), ("rolling", DURATIONS),
@@ -2154,6 +2169,11 @@ def run(app, env):
                     if any(row[3] + row[4] != params[0] or row[4] < 0 for row in answer["rows"]):
                         raise ValueError(f"invalid remaining airtime for {name}")
                     slots.append({"ms": params[0], "rows": answer["rows"]})
+                if sql == CREDIT_FLAGS:
+                    ids = [row[0] for row in answer["rows"]]
+                    expected_ids = {None: [63, 64, 65, 66], "": [60, 61, 62, 63], WRITERS: [1, 6, 7, 8]}
+                    if ids != expected_ids[params[0]]:
+                        raise ValueError(f"unexpected credit order: {answer}")
                 if sql == CREDITS:
                     counts = [977, 2526, 0] if params[0] is None else [0, 3503, 0]
                     if answer["rows"] != [counts]:

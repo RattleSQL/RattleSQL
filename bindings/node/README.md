@@ -37,6 +37,7 @@ or `null`. Text and BLOBs compare byte for byte within their storage class
 on TEXT, BLOB or untyped columns with BINARY collation. An ascending
 index can supply the key and rowid or locate other columns in the table. `= ?` with `null`
 matches no rows. On main, [`IS ?`](../../docs/cli.md#binding-null) with `null` selects the missing values.
+In [SELECT](../../docs/cli.md#sorting-by-a-match) the flag is `1n` or `0n`.
 REAL parameters and implicit type conversions are unsupported.
 
 ```js
@@ -106,8 +107,8 @@ at import with `ERR_DLOPEN_FAILED`.
 
 The local installation test passed on Node 22.14 and 24.22. It checks the
 same SQLite fixture as Python and C, both signed integer limits, empty
-values, overflow, cancellation and callback failures. It checks 1,363 parameter
-cases against SQLite 3.46 or later and 676 unsupported inputs before comparing
+values, overflow, cancellation and callback failures. It checks 1,375 parameter
+cases against SQLite 3.46 or later and 678 unsupported inputs before comparing
 all 12 transfer crash outcomes after independent SQLite and RattleSQL
 recovery. Set `RATTLESQL_TSC` to the absolute path of `tsc` for the strict
 TypeScript consumer test. The declarations were checked with TypeScript 5.9.3.
