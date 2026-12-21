@@ -307,8 +307,11 @@
       "queries": 44,
       "matches": {
         "select-avg": 4,
+        "select-avg-text": 11,
         "select-sum": 22,
+        "select-sum-text": 29,
         "select-total": 39,
+        "select-total-text": 49,
         "select-limit": 59,
         "select-count": 66,
         "select-count-2": 73,

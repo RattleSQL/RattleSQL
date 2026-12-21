@@ -1,0 +1,200 @@
+{
+  "sql": "SELECT count(Name) AS tracks,\n       sum(Name) AS summed,\n       avg(Name) AS mean,\n       total(Name) AS total\nFROM Track\nWHERE AlbumId = ?",
+  "detail": "SELECT TrackId,Name,sum(Name) AS value FROM Track WHERE AlbumId=? GROUP BY TrackId,Name ORDER BY TrackId",
+  "albums": {
+    "100": {
+      "totals": [
+        9,
+        45.0,
+        5.0,
+        45.0
+      ],
+      "tracks": [
+        [
+          1268,
+          "01 - Prowler",
+          1.0
+        ],
+        [
+          1269,
+          "02 - Sanctuary",
+          2.0
+        ],
+        [
+          1270,
+          "03 - Remember Tomorrow",
+          3.0
+        ],
+        [
+          1271,
+          "04 - Running Free",
+          4.0
+        ],
+        [
+          1272,
+          "05 - Phantom of the Opera",
+          5.0
+        ],
+        [
+          1273,
+          "06 - Transylvania",
+          6.0
+        ],
+        [
+          1274,
+          "07 - Strange World",
+          7.0
+        ],
+        [
+          1275,
+          "08 - Charlotte the Harlot",
+          8.0
+        ],
+        [
+          1276,
+          "09 - Iron Maiden",
+          9.0
+        ]
+      ],
+      "work": {
+        "rows": 1,
+        "pages": 4,
+        "decoded": 18
+      }
+    },
+    "112": {
+      "totals": [
+        8,
+        22.0,
+        2.75,
+        22.0
+      ],
+      "tracks": [
+        [
+          1387,
+          "22 Acacia Avenue",
+          22.0
+        ],
+        [
+          1388,
+          "Children of the Damned",
+          0.0
+        ],
+        [
+          1389,
+          "Gangland",
+          0.0
+        ],
+        [
+          1390,
+          "Hallowed Be Thy Name",
+          0.0
+        ],
+        [
+          1391,
+          "Invaders",
+          0.0
+        ],
+        [
+          1392,
+          "Run to the Hills",
+          0.0
+        ],
+        [
+          1393,
+          "The Number Of The Beast",
+          0.0
+        ],
+        [
+          1394,
+          "The Prisoner",
+          0.0
+        ]
+      ],
+      "work": {
+        "rows": 1,
+        "pages": 5,
+        "decoded": 16
+      }
+    },
+    "1": {
+      "totals": [
+        10,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "tracks": [
+        [
+          1,
+          "For Those About To Rock (We Salute You)",
+          0.0
+        ],
+        [
+          6,
+          "Put The Finger On You",
+          0.0
+        ],
+        [
+          7,
+          "Let's Get It Up",
+          0.0
+        ],
+        [
+          8,
+          "Inject The Venom",
+          0.0
+        ],
+        [
+          9,
+          "Snowballed",
+          0.0
+        ],
+        [
+          10,
+          "Evil Walks",
+          0.0
+        ],
+        [
+          11,
+          "C.O.D.",
+          0.0
+        ],
+        [
+          12,
+          "Breaking The Rules",
+          0.0
+        ],
+        [
+          13,
+          "Night Of The Long Knives",
+          0.0
+        ],
+        [
+          14,
+          "Spellbound",
+          0.0
+        ]
+      ],
+      "work": {
+        "rows": 1,
+        "pages": 4,
+        "decoded": 20
+      }
+    },
+    "0": {
+      "totals": [
+        0,
+        null,
+        null,
+        0.0
+      ],
+      "tracks": [],
+      "work": {
+        "rows": 1,
+        "pages": 2,
+        "decoded": 0
+      }
+    }
+  }
+}

@@ -32,6 +32,11 @@ The upstream revision is [e716c4d73a63](https://github.com/tursodatabase/turso/t
   [The comparison](../../docs/dialect.md#window-navigation) fetches the pinned
   [window tests](https://github.com/tursodatabase/turso/tree/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/window)
   for lag_lead, first_last_value and nth_value. Only the SQL and setup are inputs. SQLite supplies results.
+* [classify_numeric_arg](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/vdbe/execute.rs#L9373-L9409)
+  guides [text and BLOB sums](../../src/scalar.rt). The local parser shares the decimal scanner
+  with constant expressions. It bounds decimal precision and rejects ambiguous zero bytes.
+  The three text aggregates in [the suite](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/agg-functions/default.sqltest#L11-L57)
+  run in `make dialect`.
 * [kbn_correction](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/vdbe/execute.rs#L7683-L7689)
   appears verbatim in [group.rt](../../src/group.rt). It recovers the part lost when adding two
   binary64 numbers. The local accumulator adapts the adjacent integer splitting routines for

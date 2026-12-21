@@ -253,6 +253,9 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   ORDER BY the original aggregate needs a separate raw slot. Check both directions and empty input.
   Keep calculated sort keys after visible columns. Never reverse a sort to replace a negative factor,
   which would also reverse NULL placement. Test the signed minimum and repeated keys.
+  For SUM, AVG and TOTAL, convert after FILTER and DISTINCT. Keep original cells for sibling functions.
+  Test integer-looking text, a partial prefix and the same bytes in a BLOB with test_numeric_text_matrix.
+  Reject integer text followed by a zero byte. SQLite 3.46 and 3.53 disagree on the result type.
   Until the first REAL, keep AVG and TOTAL within the same exact integer range. Check their different
   empty results. Count compact integers in REAL columns as REAL. Split large integer inputs on either
   side of that transition and preserve scan order. Compare cancellation in `tests/test_group.py`.

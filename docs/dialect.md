@@ -4,11 +4,11 @@
 The [corpus](corpus.md) exercises seven supported patterns on 13 tables. Here the SQL varies
 and the data stays fixed. Neither test estimates how many applications will run.
 
-On the [development branch](https://rattlesql.dev/coverage.html) 345 of 358 statements
-match SQLite 3.46.1 and 3.53.1. Of those, 342 match in order and three return the same rows in
-a different order. The other 13 are refused. The sample includes constant expressions.
+On the [development branch](https://rattlesql.dev/coverage.html) 348 of 358 statements
+match SQLite 3.46.1 and 3.53.1. Of those, 345 match in order and three return the same rows in
+a different order. The other 10 are refused. The sample includes constant expressions.
 The reader matches 52 of 52 SELECT cases, 102 of 103 WHERE cases, all 47 joins,
-29 of 31 GROUP BY cases and 46 of 46 subqueries.
+29 of 31 GROUP BY cases, 37 of 44 aggregate cases and 46 of 46 subqueries.
 A separate [test](../tests/test_constants.py) compares 3,600 nested expressions, including
 both forms of CASE, COALESCE and IFNULL. It checks the type as well as the value of each result.
 [GLOB tests](../tests/test_sql.py) compare 900 generated patterns on 220 values against SQLite,
@@ -457,6 +457,30 @@ The [longest list](cli.md#functions-on-aggregate-results) of titles on one
 album takes 1,005 characters, including the commas and spaces. It belongs
 to album 141. The same query for album 1 returns 187 characters for ten
 tracks and visits just four data pages using the album index.
+
+### Adding song titles
+
+[Try](https://rattlesql.dev/coverage.html#totals) adding the titles on a Chinook album.
+On *Iron Maiden*, they start with `01` through `09`. On *The Number of the Beast*,
+only “22 Acacia Avenue” starts with a number. Its seven neighbors each contribute
+zero to the sum and one to the count.
+
+| Album ID | Tracks | SUM(Name) | AVG(Name) | TOTAL(Name) | Data page visits |
+|---:|---:|---:|---:|---:|---:|
+| 100 | 9 | 45.0 | 5.0 | 45.0 | 4 |
+| 112 | 8 | 22.0 | 2.75 | 22.0 | 5 |
+| 1 | 10 | 0.0 | 0.0 | 0.0 | 4 |
+| 0 | 0 | NULL | NULL | 0.0 | 2 |
+
+`make catalogue` compares the checked CLI, Python and Node.js with SQLite 3.53.1.
+Each album has two queries, one for totals and one for individual tracks.
+The page count applies to each query separately and excludes schema reads.
+[Inspect](../site/totals.json) the SQL and rows.
+
+The [conversion tests](../tests/test_group.py) check 60,000 generated text and BLOB
+values on SQLite 3.46.1 and 3.53.1. Another 1,080 inputs exercise grouped sums
+and DISTINCT. Separate cases cover the [limits](cli.md#numbers-stored-as-text)
+on integer and decimal conversion.
 
 ### Invoice totals
 

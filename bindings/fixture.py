@@ -43,6 +43,10 @@ def parameter_cases(path):
             CREATE TABLE prices(id INTEGER PRIMARY KEY, k INTEGER, amount NUMERIC(10,2), r REAL);
             INSERT INTO prices VALUES(1,1,2.50,1e16),(2,1,2,1),(3,1,2.50,-1e16),(4,2,NULL,NULL),
                                      (5,3,7,3),(6,3,1,3),(7,4,'free',1e999);
+            CREATE TABLE readings(id INTEGER PRIMARY KEY, k INTEGER, v TEXT);
+            INSERT INTO readings VALUES(1,1,'01'),(2,1,'1'),(3,1,NULL),(4,1,'01'),(5,2,'3.5 kg'),(6,2,'n/a'),
+                (7,2,'2e2'),(8,2,x'2d37ff'),(9,3,'9223372036854775807'),(10,3,'1'),
+                (11,4,'1e500'),(12,4,'42'||char(0)||'x'),(13,4,'1.234567890123456789');
             CREATE TABLE totals(i INTEGER PRIMARY KEY, v);
             INSERT INTO totals VALUES (1,-9223372036854775808),(2,9223372036854775807),(3,1),(4,0.5),
                 (5,-9223372036854775808),(6,9223372036854775807),(7,1),(8,NULL);
@@ -56,6 +60,26 @@ def parameter_cases(path):
         cases = [("SELECT id FROM names WHERE label LIKE ? ORDER BY id", [pattern])
                  for pattern in ("_", "A\0b", "é", "雪_", "%ow%", "", None)]
         cases.extend([
+            ("SELECT sum(amount) FILTER (WHERE r>=?) AS paid FROM prices", [2]),
+            ("SELECT lag(sum(amount)) OVER (ORDER BY k) AS prev FROM prices WHERE k>=? GROUP BY k", [1]),
+            ("SELECT sum(amount) FROM prices WHERE k=?", [4]),
+            ("SELECT total(raw) FROM sample WHERE id<?", [6]),
+            ("SELECT total(label) FROM names WHERE id>=?", [2]),
+            ("SELECT sum(v),typeof(sum(v)),total(v),avg(v) FROM readings WHERE k=?", [1]),
+            ("SELECT sum(v),typeof(sum(v)),total(v),avg(v) FROM readings WHERE k=?", [2]),
+            ("SELECT sum(v),total(v),avg(v) FROM readings WHERE k=?", [0]),
+            ("SELECT k,sum(DISTINCT v),avg(DISTINCT v),total(DISTINCT v) FROM readings WHERE k<=? "
+             "GROUP BY k ORDER BY k", [2]),
+            ("SELECT sum(v) FILTER (WHERE id<=?),avg(v) FILTER (WHERE id BETWEEN ? AND ?) FROM readings", [9, 5, 7]),
+            ("SELECT sum(v),count(v) FROM readings WHERE id=?", [9]),
+            ("SELECT sum(v),avg(v),total(v) FROM (SELECT v FROM readings ORDER BY id LIMIT ?)", [8]),
+            ("WITH q(v) AS (VALUES (?),(?),(?),(?)) SELECT sum(v),avg(v),total(v) FROM q",
+             [" +002", "3.25 seconds", b"6\xff", None]),
+            ("SELECT sum(DISTINCT raw),total(raw),avg(raw) FROM sample WHERE id>=?", [0]),
+            ("SELECT sum(b),total(b),avg(b) FROM sample WHERE id BETWEEN ? AND ?", [3, 12]),
+            ("SELECT k FROM readings WHERE k<=? GROUP BY k HAVING sum(v)>? ORDER BY avg(v),k", [2, 1]),
+            ("SELECT x.k,sum(y.v) FROM readings x LEFT JOIN readings y ON x.id=y.id WHERE x.id<=? "
+             "GROUP BY x.k ORDER BY x.k", [8]),
             ("SELECT id,upper(substring(label,?,?)),lower(substr(label,?,?)) AS small FROM names ORDER BY id",
              [1, 3, 1, 3]),
             ("SELECT upper(substr(label,?,?)) AS initial,count(*) FROM names GROUP BY 1 "
@@ -1036,6 +1060,11 @@ def parameter_cases(path):
 # The storage class is only known while scanning. These statements
 # expose column names first and fail before delivering a single result row.
 DATA_ERRORS = [
+    ("SELECT sum(v) AS overflowed FROM readings WHERE k=?", [3], "overflowed"),
+    ("SELECT avg(v) AS huge FROM readings WHERE id=?", [11], "huge"),
+    ("SELECT sum(v) AS ambiguous FROM readings WHERE id=?", [12], "ambiguous"),
+    ("SELECT total(v) AS precise FROM readings WHERE id=?", [13], "precise"),
+    ("SELECT sum(v) FILTER (WHERE id>?) AS parsed FROM readings", [10], "parsed"),
     ("SELECT upper(substr(s,1,?)) AS title FROM sample WHERE id=?", [2, 2], "title"),
     ("SELECT json_group_array(json_object('id',id,'v',label->?)) AS list FROM names WHERE id>?", ["$", 1], "list"),
     ("SELECT json_group_array(json_object('id',id,'v',raw)) AS bad FROM sample WHERE id=?", [5], "bad"),
@@ -1046,14 +1075,12 @@ DATA_ERRORS = [
     ("SELECT CASE WHEN count(*)<? THEN sum(v) ELSE ? END AS total FROM totals WHERE i>=?", [0, "none", 2], "total"),
     ("SELECT json_group_array(raw) FILTER (WHERE id=?) AS elements FROM sample", [5], "elements"),
     ("SELECT json_group_object(label,id) FILTER (WHERE id=?) AS keyed FROM names", [0], "keyed"),
-    ("SELECT sum(amount) FILTER (WHERE r>=?) AS paid FROM prices", [2], "paid"),
     ("SELECT count(*) FILTER (WHERE glob(?,raw)) OVER () AS n FROM sample", ["*"], "n"),
     ("SELECT sum(amount) FILTER (WHERE k>=?) OVER () AS s FROM prices", [4], "s"),
     ("SELECT sum(v) OVER (ORDER BY i ROWS ? PRECEDING) AS s FROM totals", [2], "s"),
     ("SELECT sum(v) OVER (ORDER BY i ROWS ? PRECEDING) AS s FROM totals WHERE i>=2", [1], "s"),
     ("SELECT avg(amount) OVER (ORDER BY id ROWS ? PRECEDING) AS a FROM prices", [1], "a"),
     ("SELECT total(r) OVER (ORDER BY id ROWS ? PRECEDING) AS t FROM prices", [1], "t"),
-    ("SELECT lag(sum(amount)) OVER (ORDER BY k) AS prev FROM prices WHERE k>=? GROUP BY k", [1], "prev"),
     ("SELECT nth_value(raw,?) OVER () AS pick FROM sample", [0], "pick"),
     ("SELECT nth_value(raw,?) OVER () AS pick FROM sample", [None], "pick"),
     ("SELECT nth_value(raw,?) OVER () AS pick FROM sample", [b"2"], "pick"),
@@ -1064,12 +1091,10 @@ DATA_ERRORS = [
     ("SELECT json_extract(raw,?) FROM sample WHERE id=?", ["$", 2], "json_extract(raw,?)"),
     ("SELECT json_extract(label,?) FROM names WHERE id=?", ["$", 8], "json_extract(label,?)"),
     ("SELECT glob(?,raw) FROM sample WHERE id=?", ["*", 2], "glob(?,raw)"),
-    ("SELECT sum(amount) FROM prices WHERE k=?", [4], "sum(amount)"),
     ("SELECT avg(r) FROM prices WHERE k=?", [4], "avg(r)"),
     ("SELECT json_group_array(raw) FROM sample WHERE id=?", [5], "json_group_array(raw)"),
     ("SELECT json_group_object(label,id) FROM names WHERE id=?", [0], "json_group_object(label,id)"),
     ("SELECT -min(label) FROM names WHERE id>=?", [2], "-min(label)"),
-    ("SELECT total(raw) FROM sample WHERE id<?", [6], "total(raw)"),
     ("SELECT round(label) FROM names WHERE id>=?", [2], "round(label)"),
     ("SELECT count(*) + -max(raw) FROM sample WHERE id>=?", [0], "count(*) + -max(raw)"),
 ]
@@ -1331,7 +1356,6 @@ REJECTED = [
     ("SELECT n FROM sample GROUP BY n ORDER BY ? * count(*)", [None]),
     ("SELECT n FROM sample GROUP BY n ORDER BY ? * count(*),2", [-1]),
     ("SELECT n FROM sample GROUP BY n ORDER BY length(group_concat(id)) AS size LIMIT ?", [3]),
-    ("SELECT total(label) FROM names WHERE id>=?", [2]),
     # The input column s wins over the output alias in HAVING.
     ("SELECT n,total(id) AS s FROM sample GROUP BY n HAVING s>? AND count(*)=?", [2, 1]),
     ("SELECT max(n)+ -n FROM sample WHERE id>?", [1]),

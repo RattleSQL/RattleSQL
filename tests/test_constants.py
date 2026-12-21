@@ -237,13 +237,14 @@ class ConstantTests(DatabaseCase):
                      "SELECT id, x+1, x*2, x-1 FROM t INDEXED BY ix WHERE x=2 ORDER BY id",
                      "SELECT t.*, t.id + 1 FROM t WHERE x=2 ORDER BY id",
                      "SELECT a.id, b.y*3 AS triple FROM t a LEFT JOIN t b ON b.id=a.x ORDER BY a.id",
-                     "SELECT sum(y)*2 FROM t", "SELECT id * -1 AS id, id FROM t ORDER BY t.id")
+                     "SELECT sum(y)*2 FROM t", "SELECT sum(name)*2 FROM t",
+                     "SELECT id * -1 AS id, id FROM t ORDER BY t.id")
         self.assertEqual(self.cli("SELECT id-? AS previous FROM t WHERE x=? ORDER BY id DESC LIMIT ?", "1", "2", "1"),
                          "[2]\n")
         for sql in ("SELECT x+y FROM t", "SELECT *+1 FROM t", "SELECT x+1 FROM t ORDER BY 1",
                     "SELECT id*-1 AS id FROM t ORDER BY id", "SELECT y+1 AS k FROM t ORDER BY k",
                     "SELECT x+1 FROM t GROUP BY x", "SELECT DISTINCT x+1 FROM t",
-                    "SELECT sum(name)*2 FROM t", "SELECT x+1*3 FROM t", "SELECT name+1 FROM t"):
+                    "SELECT x+1*3 FROM t", "SELECT name+1 FROM t"):
             self.cli(sql, error=True)
         self.create("CREATE TABLE t(x INTEGER)", rows=[("no",)])
         self.assertIn("stored numbers", self.cli("SELECT x+1 FROM t", error=True))

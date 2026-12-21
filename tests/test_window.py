@@ -684,6 +684,9 @@ class WindowTests(DatabaseCase):
         self.assertIn("payload limit", self.cli(query, error=True))
         self.compare(query + " HAVING count(b)=0")
 
+    def test_grouped_text_sum(self):
+        self.compare("SELECT lag(sum(title)) OVER (ORDER BY album) FROM t GROUP BY album")
+
     def test_grouped_refusals(self):
         for sql in (
             "SELECT title,count(*),lag(count(*)) OVER (ORDER BY album) FROM t GROUP BY album",
@@ -696,7 +699,6 @@ class WindowTests(DatabaseCase):
             "SELECT album,lag(count(*)) OVER (ORDER BY album) FROM t GROUP BY 2",
             "SELECT album,lag(count(*)) OVER (ORDER BY album) FROM t GROUP BY album ORDER BY 3",
             "SELECT lag(count(*)) OVER (ORDER BY id) FROM t",
-            "SELECT lag(sum(title)) OVER (ORDER BY album) FROM t GROUP BY album",
             "SELECT lag(sum(other.id)) OVER (ORDER BY album) FROM t GROUP BY album",
             "SELECT rank() OVER (ORDER BY count(*)) FROM t",
             "SELECT rank() OVER (ORDER BY count(*)) FROM t GROUP BY alt",

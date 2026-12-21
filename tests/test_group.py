@@ -197,9 +197,10 @@ class GroupTests(DatabaseCase):
                      "SELECT sum(v), count(*), min(r), max(n), min(id), max(id) FROM t",
                      "SELECT n, min(r), max(r) FROM t GROUP BY n ORDER BY n",
                      "SELECT count(v) FROM t WHERE id>0 LIMIT 1 OFFSET 1")
+        self.compare("SELECT sum(n) FROM t")
         self.assertTrue(self.cli("SELECT count(*) FROM t GROUP BY n ORDER BY 1 LIMIT ?", "1"))
         for bad in ("SELECT n, count(*) FROM t", "SELECT n, sum(v) FROM t GROUP BY v",
-                    "SELECT sum(n) FROM t", "SELECT *, count(*) FROM t GROUP BY n",
+                    "SELECT *, count(*) FROM t GROUP BY n",
                     "SELECT count(*) FROM t GROUP BY 1", "SELECT n FROM t GROUP BY 2",
                     "SELECT v, count(*) FROM t GROUP BY v HAVING count(*)>1 OR count(*)<0",
                     "SELECT n, sum(v) FROM t GROUP BY n ORDER BY r", "SELECT sum(*) FROM t"):
@@ -335,7 +336,7 @@ class GroupTests(DatabaseCase):
         self.create("CREATE TABLE t(v); INSERT INTO t VALUES(9007199254740992),(1),(-1),('1');")
         self.compare("SELECT total(v) FROM t WHERE rowid=1", "SELECT round(v) FROM t WHERE rowid<4 ORDER BY rowid")
         self.cli("SELECT total(v) FROM t WHERE rowid<4", error=True)
-        self.cli("SELECT total(v) FROM t WHERE rowid=4", error=True)
+        self.compare("SELECT total(v) FROM t WHERE rowid=4")
         self.cli("SELECT round(v) FROM t WHERE rowid=4", error=True)
 
     def test_calculated_order(self):
@@ -375,9 +376,10 @@ class GroupTests(DatabaseCase):
                      "SELECT count(*)+9223372036854775807 FROM t")
         self.assertIn("overflow", self.cli("SELECT count(*)+sum(x) FROM t", error=True))
         self.assertIn("overflow", self.cli("SELECT sum(x)*0 FROM t", error=True))
-        for expr in ("sum(x)+x", "count(*)+sum(y)", "count(*)+sum(x)+1", "count(DISTINCT)",
+        self.compare("SELECT count(*)+sum(y),sum(y)+count(*) FROM t WHERE id=1")
+        for expr in ("sum(x)+x", "count(*)+sum(x)+1", "count(DISTINCT)",
                      "count(*)/max(y)", "min(y)*2", "sum(x)+'oops'", "count(*) AS n+1",
-                     "sum(y)+count(*)", "count(*)+count(*) AS a AS b", "sum(x)+count(not_here)"):
+                     "count(*)+count(*) AS a AS b", "sum(x)+count(not_here)"):
             self.cli(f"SELECT {expr} FROM t WHERE id=1", error=True)
         self.cli("SELECT count(*)+? FROM t", "text:x", error=True)
         self.cli("SELECT count(*)+count(*) FROM t GROUP BY 2", error=True)
@@ -812,6 +814,7 @@ class GroupTests(DatabaseCase):
         self.compare("SELECT count(*) AS c FROM t GROUP BY k ORDER BY c DESC, k",
                      "SELECT n, count(*) FROM t GROUP BY n,k ORDER BY k DESC, n",
                      "SELECT n AS k, sum(v) AS s FROM t GROUP BY n,k ORDER BY t.k, k",
+                     "SELECT k FROM t GROUP BY k ORDER BY avg(n)",
                      "SELECT k FROM t GROUP BY k ORDER BY sum(v) DESC,k",
                      "SELECT k,sum(v) AS s FROM t GROUP BY k ORDER BY SUM(t.V) DESC,k",
                      "SELECT k FROM t GROUP BY k HAVING count(*)>=2 ORDER BY k",
@@ -827,7 +830,7 @@ class GroupTests(DatabaseCase):
         for sql in ("SELECT k FROM t HAVING count(*)>1", "SELECT k FROM t GROUP BY k HAVING n=1",
                     "SELECT k FROM t GROUP BY k HAVING count(*)>0 AND missing<3",
                     "SELECT k FROM t GROUP BY k HAVING count(*)>1 ORDER BY 2",
-                    "SELECT k FROM t GROUP BY k ORDER BY v", "SELECT k FROM t GROUP BY k ORDER BY avg(n)",
+                    "SELECT k FROM t GROUP BY k ORDER BY v",
                     "SELECT k FROM t GROUP BY k HAVING count(*)>=?", "SELECT k FROM t GROUP BY k ORDER BY k AS n"):
             self.cli(sql, error=True)
 
@@ -899,13 +902,100 @@ class GroupTests(DatabaseCase):
                      "SELECT sum(v),total(v),avg(v) FROM t",
                      "SELECT g,sum(DISTINCT v),avg(DISTINCT v) FROM t GROUP BY g ORDER BY g")
 
+    def test_numeric_text(self):
+        # Turso agg-functions.sqltest lines 11, 29 and 49. Verify storage
+        # classes too. A partial integer prefix contributes a REAL.
+        inputs = [None, "", "Ada", "  Ada", "+", "-", ".", "12", "-07", "0xF",
+                  " \r\n+042\t\v\f", "１", "\u00a032", "-.5 kg", "+.3", "1.e2", "8.0", "2E2",
+                  "23e", "23e-", "1.e+3s", "2.50 USD", "0.00001", "03-02", "1 2", "1.2.3",
+                  b"", b"0", b"42", b"\t-03.25\xff", b"1e2\0", b"\x002", b"\xff23", b"hi", "7\u00a0"]
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY, v TEXT)", 512, list(enumerate(inputs)))
+        self.compare("SELECT id,sum(v),typeof(sum(v)),avg(v),total(v) FROM t GROUP BY id ORDER BY id",
+                     "SELECT sum(v),avg(v),total(v) FROM t WHERE id<=3",
+                     "SELECT sum(v),avg(v),total(v) FROM t WHERE id<0",
+                     "SELECT sum(v),avg(v),total(v) FROM t",
+                     "SELECT sum(DISTINCT v),avg(DISTINCT v),total(DISTINCT v) FROM t")
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY, v BLOB)", 512, list(enumerate(inputs)))
+        self.compare("SELECT id,sum(v),typeof(sum(v)),avg(v),total(v) FROM t GROUP BY id ORDER BY id")
+
+    def test_numeric_prefixes(self):
+        # Decimal and exponent spellings with arbitrary suffixes. Keep
+        # the text and BLOB versions together but check each independently.
+        rng = random.Random(3183)
+        values = []
+        for i in range(30000):
+            sign = rng.choice(("", "+", "  -", "\v", " +", "-", "+ ", "+\t", "a", "_", "\x1c", "\u00a0"))
+            digits = str(rng.randrange(10**rng.randint(1, 15)))
+            power = rng.randint(-20, 19)
+            suffix = rng.choice(("", " ", "⛄", "x", ".", " e+", "e", "e-", "_23", " kg", "\v", "\n",
+                                 "...", "xy", "E-"))
+            if i % 3 == 0:
+                digits += "e" + str(power)
+            elif i % 3 == 1:
+                n = rng.randint(0, len(digits))
+                digits = digits[:n] + "." + digits[n:]
+            s = sign + digits + suffix
+            values.extend((s, s.encode() + b"\xff"))
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,v BLOB)", rows=list(enumerate(values)))
+        self.compare("SELECT id,sum(v),typeof(sum(v)),avg(v),total(v) FROM t GROUP BY id ORDER BY id")
+
+    def test_numeric_text_matrix(self):
+        numbers = ("", "0", "0042", "0.", ".5", "3.025", "1e-3", "1e+3", "7E", "7e+", "1.2e-",
+                   "12.34E+2", "0xff", "0.3.4", "€", "foo", "一", "8_4")
+        values = [sign + x + tail for sign, x, tail in itertools.product(
+            ("", " ", "+", "\t-", " \v+", "- "), numbers, ("", "x", "\n", " кг", "\v"))]
+        # Conversion must never need to decode a BLOB's suffix as UTF-8.
+        values += [s.encode() + b"\xff" for s in values]
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,g INTEGER,v)", 512,
+                    [(i, i % 19, v) for i, v in enumerate(values)])
+        self.compare("SELECT id,sum(v),avg(v),total(v) FROM t GROUP BY id ORDER BY id",
+                     "SELECT g,sum(v),avg(v),total(v) FROM t GROUP BY g ORDER BY g",
+                     "SELECT g,sum(DISTINCT v),avg(DISTINCT v),total(DISTINCT v) FROM t GROUP BY g ORDER BY g")
+
+    def test_numeric_storage_before_conversion(self):
+        rows = [(i, i % 2, v) for i, v in enumerate((None, "1", "01", 1, 1.0, b"1", "1", "one", "1.0", "-2%"))]
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY, g INTEGER,v); CREATE INDEX ix ON t(g)", 512, rows)
+        self.compare("SELECT sum(DISTINCT v),avg(DISTINCT v),total(DISTINCT v),count(DISTINCT v) FROM t",
+                     "SELECT g,sum(DISTINCT v) FILTER (WHERE id>=2),avg(v),total(v) FROM t GROUP BY g ORDER BY g",
+                     "SELECT g,count(*) FROM t GROUP BY g HAVING sum(v)>=0 ORDER BY total(v),g",
+                     "SELECT sum(v),avg(v),total(v) FROM t INDEXED BY ix WHERE g=1",
+                     "SELECT sum(v),avg(v),total(v) FROM t NOT INDEXED WHERE g=1",
+                     "SELECT sum(v),avg(v),total(v) FROM (SELECT v FROM t ORDER BY id DESC LIMIT 5)",
+                     "WITH q(v) AS (VALUES ('5'),('5x'),(x'35'),(NULL)) SELECT sum(v),avg(v),total(v) FROM q",
+                     "SELECT x.g,sum(y.v) FROM t x LEFT JOIN t y ON x.id=y.id GROUP BY x.g ORDER BY x.g")
+        self.create("CREATE TABLE t(v TEXT COLLATE NOCASE)", rows=[("1a",), ("1A",)])
+        self.compare("SELECT sum(v),avg(v),total(v) FROM t")
+        self.cli("SELECT sum(DISTINCT v) FROM t", error=True)
+
+    def test_numeric_text_limits(self):
+        values = [str(2**63-1), str(-2**63), str(2**63), str(-2**63-1), str(2**53+1), "0"*150 + "4",
+                  " 00000000-4", "-0009223372036854775808", "123456789012345", "1e22", "1e-22"]
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,v TEXT)", 512, list(enumerate(values)))
+        self.compare("SELECT id,sum(v),typeof(sum(v)) FROM t GROUP BY id ORDER BY id")
+        for fn in ("total", "avg"):
+            self.cli(f"SELECT {fn}(v) FROM t WHERE id=0", error=True)
+        self.create("CREATE TABLE t(v TEXT)", rows=[(str(2**63-1),), ("1",), ("skip",)])
+        self.assertIn("overflow", self.cli("SELECT sum(v) FROM t WHERE rowid<=2", error=True))
+        self.compare("SELECT sum(v) FILTER (WHERE rowid<>2) FROM t")
+        self.create("CREATE TABLE t(v TEXT)", rows=[("1.0",), (str(-2**63),), (str(2**63-1),)])
+        self.compare("SELECT sum(v),total(v),avg(v) FROM t")
+        for invalid in ("42\0x", "12 \t\0", "1e309", "-1e309", "5e125", "1.23456789012345678901", b"1e999"):
+            self.create("CREATE TABLE t(v TEXT)", rows=[("5",), (invalid,)])
+            for op in ("sum", "avg", "total"):
+                with self.subTest(invalid=invalid, op=op):
+                    self.cli(f"SELECT {op}(v) FROM t", error=True)
+                    self.compare(f"SELECT {op}(v) FILTER (WHERE rowid=1) FROM t")
+
     def test_invalid_aggregate_inputs(self):
-        for value in ("unpriced", b"4.25", float("inf"), -float("inf"), 1e308):
+        for value in ("unpriced", b"4.25"):
+            self.create("CREATE TABLE t(v REAL)", rows=[(1e308,), (value,)])
+            self.compare("SELECT sum(v),avg(v),total(v) FROM t")
+        for value in ("1e999", b"4.25e999", float("inf"), -float("inf"), 1e308):
             self.create("CREATE TABLE t(v REAL)", rows=[(1e308,), (value,)])
             for op in ("sum", "avg", "total"):
                 self.cli(f"SELECT {op}(v) FROM t", error=True)
         self.create("CREATE TABLE t(v NUMERIC)", rows=[(1,), ("free",)])
-        self.cli("SELECT sum(v) FROM t", error=True)
+        self.compare("SELECT sum(v),avg(v),total(v) FROM t")
         self.compare("SELECT v FROM t WHERE v=1", "SELECT v FROM t WHERE v=1.0")
         self.cli("SELECT v FROM t WHERE v='1'", error=True)
 

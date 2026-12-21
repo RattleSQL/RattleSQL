@@ -37,7 +37,7 @@ function showRows(item, name, {columns, rows}) {
 
 function openRequest() {
   const item = document.getElementById(location.hash.slice(1));
-  if (item?.matches('#extra, #navigation, #frames, #credits, #neighbors, #albums, #filter, #picks, #elements, #records, #ties, #limit, #tracks-never-sold, #self-titled, #catalogue details, #issues details, #airports details')) {
+  if (item?.matches('#extra, #navigation, #frames, #credits, #neighbors, #albums, #filter, #picks, #elements, #records, #totals, #ties, #limit, #tracks-never-sold, #self-titled, #catalogue details, #issues details, #airports details')) {
     item.open = true;
     item.scrollIntoView();
   }
@@ -262,6 +262,36 @@ function showPicks(runs) {
   display();
 }
 
+function showTitleTotals({sql, albums}) {
+  const notes = {
+    100: 'Iron Maiden numbers every track. The prefixes 01 through 09 add up to 45.',
+    112: 'Only “22 Acacia Avenue” contributes a number. All eight titles count toward the average of 2.75.',
+    1: 'Ten titles, ten zeroes. The average is 0.0.',
+    0: 'No tracks match. SUM and AVG return NULL. TOTAL still returns 0.0.',
+  };
+  const real = n => Number.isInteger(n) ? n.toFixed(1) : n;
+  function display() {
+    const album = document.querySelector('#totals input:checked').value;
+    const {totals, tracks} = albums[album];
+    const list = document.getElementById('title-list');
+    list.replaceChildren();
+    showRows(list, 'Track', {
+      columns: ['Title', 'Value'],
+      rows: tracks.map(([, name, n]) => [name, real(n)]),
+    });
+    document.getElementById('title-sql').textContent = sql.replace('?', album);
+    const stats = document.getElementById('title-stats');
+    stats.replaceChildren();
+    showRows(stats, 'Album', {
+      columns: ['Tracks', 'SUM', 'AVG', 'TOTAL'],
+      rows: [[totals[0], ...totals.slice(1).map(real)]],
+    });
+    document.getElementById('title-note').textContent = notes[album];
+  }
+  document.querySelector('#totals fieldset').addEventListener('change', display);
+  display();
+}
+
 function showRecords(runs) {
   const notes = {
     IDs: 'The album index holds both IDs. The track table stays closed.',
@@ -435,9 +465,9 @@ function showSuites(target, score, {pin, suites}, windowFiles = false) {
 }
 
 async function report() {
-  const [requests, original, rows, apps, example, artists, limits, credits, extra, ties, navigation, frames, neighbors, around, albums, filters, elements] = await Promise.all(
+  const [requests, original, rows, apps, example, artists, limits, credits, extra, ties, navigation, frames, neighbors, around, albums, filters, elements, totals] = await Promise.all(
     [read('catalogue'), read('queries'), read('rows'), read('workloads'), read('unsold'), read('artists'), read('limits'), read('credits'),
-     read('extra'), read('ties'), read('navigation'), read('frames'), read('neighbors'), read('around'), read('albums'), read('filter'), read('elements')]);
+     read('extra'), read('ties'), read('navigation'), read('frames'), read('neighbors'), read('around'), read('albums'), read('filter'), read('elements'), read('totals')]);
   showPlans(example);
   showArtists(artists);
   showLimits(limits);
@@ -446,6 +476,7 @@ async function report() {
   showPicks(filters.picks);
   showElements(elements);
   showRecords(elements.records);
+  showTitleTotals(totals);
   showAlbums(albums);
   showTies(ties);
   showNeighbors(neighbors, around);

@@ -1059,16 +1059,41 @@ SELECT CustomerId, sum(Total) AS sales FROM Invoice
 GROUP BY CustomerId HAVING sales > 40 ORDER BY sales DESC, CustomerId LIMIT 5;
 ```
 
-Use `sum`, `avg` or `total` on integers and finite REAL values in INTEGER,
-REAL, NUMERIC, DECIMAL or untyped columns. Skip NULLs. Text, BLOBs and
-non-finite partial sums fail the query. The first REAL switches the running
-total to compensated floating-point addition. Results can depend on input
-order. DECIMAL does not give exact decimal arithmetic.
+#### Numbers stored as text
+
+On main, ordinary `sum`, `avg` and `total` accept text and BLOBs alongside
+integers and finite REALs. They skip NULL. [Try](https://rattlesql.dev/coverage.html#totals)
+summing the titles of nine songs.
+
+| Input | Contribution to SUM | Type |
+|---|---:|---|
+| `' 42 '` | 42 | INTEGER |
+| `'42 km'` | 42.0 | REAL |
+| `'4.2e1'` | 42.0 | REAL |
+| `x'3432'` | 42.0 | REAL |
+| `'unknown'` | 0.0 | REAL |
+
+A complete signed decimal integer in text stays exact within 64 bits.
+Other values use the leading decimal number, or zero if there is none.
+A BLOB always takes the REAL path. FILTER and DISTINCT see the original
+cells, so `'1'` and `'01'` can both contribute to `sum(DISTINCT v)`.
+
+SQLite versions disagree on some conversions. The reader rejects an integer
+followed by a zero byte in text. For fractions and exponents it accepts up
+to 15 significant digits and a decimal exponent from −22 to 22 after
+subtracting the number of fractional digits. Out-of-range integer strings
+must fit 19 digits and round the same with the last digit set to zero.
+
+The first REAL switches the running total to compensated floating-point
+addition. Results can depend on input order. Non-finite sums fail the query.
+DECIMAL does not give exact decimal arithmetic.
 
 Until the first REAL, `sum` requires a signed 64-bit running sum and returns
 an integer if every input was an integer. For `avg` and `total`, each integer
 and partial sum before that switch must be between −2⁵³ and 2⁵³ inclusive.
 Their non-NULL results are always REAL.
+
+#### Distinct values and track lists
 
 `count(DISTINCT GenreId)` counts unique non-NULL genres. Each aggregate
 can remove duplicates independently within its group. The same comparison

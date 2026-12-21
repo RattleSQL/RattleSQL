@@ -19,10 +19,11 @@ pub fn starts(t: &Tokens<'_>, booleans: bool) -> bool {
 
 // The length of a decimal prefix. A sign, decimal point or exponent
 // without the required digits cannot turn arbitrary words into numbers.
-fn decimal(s: &str) -> usize {
-    let bytes = s.as_bytes();
+fn decimal(s: &str) -> usize { decimal_bytes(s.as_bytes()) }
+
+fn decimal_bytes(bytes: &[u8]) -> usize {
     let mut i = 0;
-    if s.starts_with('+') || s.starts_with('-') { i += 1; }
+    if matches!(bytes.first(), Some(b'+') | Some(b'-')) { i += 1; }
     let start = i;
     while i < bytes.len() && bytes[i].is_ascii_digit() { i += 1; }
     let whole = i > start;
@@ -79,6 +80,50 @@ pub(crate) fn whole_number(text: &str) -> Option<i64> {
             (x as i64) as f64 == x => Some(x as i64),
         _ => None,
     }
+}
+
+// As in Turso's classify_numeric_arg, only complete integer TEXT
+// contributes an integer. BLOBs, prefixes and nonnumbers enter the
+// floating path. Scan bytes so an arbitrary BLOB suffix needs no copy.
+pub(crate) fn aggregate_number(bytes: &[u8], blob: bool) -> Check<Value> {
+    let space = |b: &u8| matches!(*b, 9..=13 | 32);
+    let start = bytes.iter().take_while(|b| space(b)).count();
+    let input = &bytes[start..];
+    let end = decimal_bytes(input);
+    if end == 0 { return Ok(Value::Real(0.0)); }
+    let prefix = std::str::from_utf8(&input[..end]).map_err(|_| "invalid numeric prefix")?;
+    if let Ok(n) = prefix.parse::<i64>() {
+        if !blob {
+            let suffix = input[end..].iter().find(|b| !space(b));
+            if suffix.is_none() { return Ok(Value::Integer(n)); }
+            // SQLite 3.46 returns REAL for '42\0x'. 3.53 returns INTEGER.
+            if suffix == Some(&0) { return Err("ambiguous NUL after integer text"); }
+        }
+        return Ok(Value::Real(n as f64));
+    }
+    let unsigned = prefix.trim_start_matches(['+', '-']);
+    // A 19-digit integer just outside i64 is REAL. Older SQLite may
+    // discard the low digit. Accept only if that cannot affect rounding.
+    if let Ok(n) = unsigned.parse::<u64>() {
+        if n >= 10_000_000_000_000_000_000 || n as f64 != (n - n % 10) as f64 {
+            return Err("integer text exceeds aggregate precision");
+        }
+    } else {
+        // Long mantissas and large exponents can round differently on
+        // different SQLite versions. Limit the power applied to the digits.
+        let (mantissa, exponent) = match unsigned.split_once(['e', 'E']) {
+            None => (unsigned, 0),
+            Some((m,e)) => (m, e.parse::<i64>().map_err(|_| "aggregate exponent out of range")?),
+        };
+        let fraction = mantissa.split_once('.').map_or(0, |(_, tail)| tail.len() as i64);
+        let digits = mantissa.bytes().filter(|b| *b != b'.').skip_while(|b| *b == b'0').count();
+        if digits > 15 || exponent < fraction - 22 || exponent > fraction + 22 {
+            return Err("decimal text exceeds aggregate precision");
+        }
+    }
+    let n = prefix.parse::<f64>().map_err(|_| "invalid aggregate number")?;
+    if !n.is_finite() { return Err("non-finite aggregate input"); }
+    Ok(Value::Real(n))
 }
 
 fn numeric(x: Value) -> Check<Value> {

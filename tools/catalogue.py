@@ -376,6 +376,33 @@ SELECT json_group_array(
 ) AS albums
 FROM q"""
 
+TITLE_TOTALS = """SELECT count(Name) AS tracks,
+       sum(Name) AS summed,
+       avg(Name) AS mean,
+       total(Name) AS total
+FROM Track
+WHERE AlbumId = ?"""
+TITLE_VALUES = "SELECT TrackId,Name,sum(Name) AS value FROM Track WHERE AlbumId=? GROUP BY TrackId,Name ORDER BY TrackId"
+
+
+def title_totals(run):
+    # Count the lookup for each statement separately. Show the engine's
+    # contribution per title instead of parsing song names in JavaScript.
+    albums = {}
+    for album, tracks, pages in ((100, 9, 4), (112, 8, 5), (1, 10, 4), (0, 0, 2)):
+        totals, cost = run(TITLE_TOTALS, [album])
+        values, detail = run(TITLE_VALUES, [album])
+        if not totals or not values or cost != {"rows": 1, "pages": pages, "decoded": 2 * tracks}:
+            raise ValueError(f"unexpected title totals on album {album}: {cost}")
+        if detail != {**cost, "rows": tracks} or totals["rows"][0][0] != tracks:
+            raise ValueError(f"unexpected title list on album {album}: {detail}")
+        if sum(v for _, _, v in values["rows"]) != totals["rows"][0][3]:
+            raise ValueError(f"title contributions disagree on album {album}")
+        albums[str(album)] = {"totals": totals["rows"][0], "tracks": values["rows"], "work": cost}
+        print(f"title totals · album {album} · {totals['rows'][0]} · {cost}", flush=True)
+    return {"sql": TITLE_TOTALS, "detail": TITLE_VALUES, "albums": albums}
+
+
 RECORD_SQL = """SELECT json_group_array(
   json_object(
     'id', TrackId, 'album', AlbumId{details}
@@ -1002,6 +1029,9 @@ def run(app, env):
         if results != json.loads((ROOT / "site/credits.json").read_text()):
             raise ValueError("review track credits and work per table in site/credits.json")
         print("4 credit queries · each table and every track matched the demo", flush=True)
+        titles = title_totals(lambda sql, params: measure(app, env, node, db, path, image, sql, params))
+        if titles != json.loads((ROOT / "site/totals.json").read_text()):
+            raise ValueError("review title sums in site/totals.json")
         plans = limits(lambda sql, params: measure(app, env, node, db, path, image, sql, params), db)
         if plans != json.loads((ROOT / "site/limits.json").read_text()):
             raise ValueError("review the track IDs and work per LIMIT in site/limits.json")
