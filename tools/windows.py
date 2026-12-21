@@ -286,6 +286,7 @@ def queries():
     yield from modified_aggregates()
     yield from predicate_arguments()
     yield from window_arithmetic()
+    yield from window_pairs()
     yield from frame_offsets()
     yield from neighbor_expressions()
 
@@ -349,6 +350,31 @@ def frame_offsets():
     ):
         yield (f"SELECT id,first_value(id) OVER w,last_value(id) OVER w,sum(id) OVER w,count(b) OVER w "
                f"FROM t WINDOW w AS ({keys} ROWS {frame.format(n=width)}) ORDER BY id")
+
+
+def window_pairs():
+    # Independent passes must address the same source row. The hidden
+    # right result counts toward the field limit but has no SQL ordinal.
+    for source, op, (left, right), other, order in product(
+        ["t", "(SELECT id,a,b,c FROM t ORDER BY id LIMIT 80) q"],
+        ["+", "-", "*", "/", "%", "&", "|", "<<", ">>"],
+        [("lag(id,1,0)", "lead(id,1,0)"), ("lead(b)", "lag(id*2,id%3,5)"),
+         ("max(id)", "min(b)"), ("sum(b>0)", "count(b) FILTER (WHERE id>0)"),
+         ("first_value(id)", "last_value(b)"), ("row_number()", "rank()")],
+        ["ORDER BY id", "PARTITION BY c ORDER BY id DESC ROWS 3 PRECEDING",
+         "ORDER BY b,id ROWS BETWEEN 1 FOLLOWING AND 2 FOLLOWING"],
+        ["id", "v DESC,id"],
+    ):
+        yield (f"SELECT id,({left} OVER w) {op} ({right} OVER ({other})) AS v,row_number() OVER w "
+               f"FROM {source} WINDOW w AS (ORDER BY id) ORDER BY {order}")
+    for seed, left, right, order in product(
+        [776, 5983], ["row_number() OVER (ORDER BY a)", "lag(id) OVER (ORDER BY a)"],
+        ["row_number() OVER (ORDER BY a)", "lead(id) OVER (ORDER BY b)", "sum(id) OVER (ORDER BY c)"],
+        ["id", "v,id", "2 DESC,3,id", "3,v,id", "{expr},id", "{left},id", "{right},id"],
+    ):
+        expr = f"{left} - {right}"
+        yield (f"SELECT id,{expr} AS v,row_number() OVER (ORDER BY b) FROM ties{seed} "
+               f"ORDER BY {order.format(expr=expr, left=left, right=right)}")
 
 
 def window_arithmetic():

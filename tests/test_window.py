@@ -67,6 +67,34 @@ class WindowTests(DatabaseCase):
             "FROM t ORDER BY v,id",
         )
 
+    def test_window_pairs(self):
+        # Turso lag-lead-arithmetic. The two calls produce one result.
+        self.create("CREATE TABLE v(x INTEGER); INSERT INTO v VALUES (1),(2),(3),(4),(5);")
+        pair = "lag(x,1,0) OVER w + lead(x,1,0) OVER w"
+        self.compare(
+            "SELECT (lag(x,1,0) OVER (ORDER BY x)) + (lead(x,1,0) OVER (ORDER BY x)) FROM v",
+            f"SELECT DISTINCT {pair} AS total FROM v WINDOW w AS (ORDER BY x) ORDER BY total",
+            f"SELECT x FROM v WINDOW w AS (ORDER BY x) ORDER BY {pair} DESC,x",
+            f"SELECT {pair},x,{pair},row_number() OVER w FROM v WINDOW w AS (ORDER BY x) ORDER BY 4,2",
+            f"SELECT {','.join([pair] * 8)} FROM v WINDOW w AS (ORDER BY x) ORDER BY 8",
+            f"SELECT sum(total) FROM (SELECT {pair} AS total FROM v WINDOW w AS (ORDER BY x))",
+        )
+        self.cli(f"SELECT {','.join([pair] * 9)} FROM v WINDOW w AS (ORDER BY x)", error=True)
+
+    def test_window_pair_inputs(self):
+        self.compare(
+            "SELECT sum(id) OVER () - max(id) OVER () FROM t",
+            "SELECT id,(lead(score) OVER w - lag(score) OVER w) AS span,rank() OVER w FROM t "
+            "WINDOW w AS (PARTITION BY album ORDER BY id) ORDER BY span,id LIMIT 6 OFFSET 2",
+            "SELECT id,first_value(id) OVER (ORDER BY id DESC) / (last_value(score) OVER (ORDER BY id)) "
+            "FROM t ORDER BY 2,id",
+            "SELECT id,sum(id>0) FILTER (WHERE score IS NOT NULL) OVER w - count(score) OVER w FROM t "
+            "WINDOW w AS (ORDER BY id ROWS 2 PRECEDING) ORDER BY id",
+            "SELECT album,lead(count(*)) OVER w - lag(count(*)) OVER w AS d,count(*) FROM t "
+            "GROUP BY album HAVING count(*)>0 WINDOW w AS (ORDER BY album) ORDER BY d,album",
+            "SELECT album FROM t GROUP BY album ORDER BY max(count(*)) OVER () - min(count(*)) OVER (),album",
+        )
+
     def test_window_arithmetic_errors(self):
         for sql in (
             "SELECT missing+max(id) OVER () FROM t LIMIT 0",
@@ -76,7 +104,11 @@ class WindowTests(DatabaseCase):
             "SELECT sum(id) OVER () + '1' FROM t LIMIT 0",
             "SELECT row_number() OVER (ORDER BY id) + 1 * 2 FROM t",
             "SELECT id+max(id) OVER ()+2 FROM t",
-            "SELECT sum(id) OVER () - max(id) OVER () FROM t",
+            "SELECT sum(id) OVER () - max(id) OVER () + min(id) OVER () FROM t",
+            "SELECT lag(title) OVER (ORDER BY id) + max(id) OVER () FROM t",
+            "SELECT sum(id) OVER () - max(missing) OVER () FROM t LIMIT 0",
+            "SELECT sum(id) OVER () - max(id) OVER () FROM t ORDER BY 2",
+            "SELECT sum(id) OVER () - (max(id) OVER () FROM t",
             "SELECT id AS n,n+max(score) OVER () FROM t",
             "SELECT score+sum(count(*)) OVER () FROM t GROUP BY album",
             "SELECT id FROM t WHERE id+max(id) OVER ()>0",

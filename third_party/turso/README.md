@@ -72,6 +72,9 @@ The upstream revision is [e716c4d73a63](https://github.com/tursodatabase/turso/t
   of Turso's VM registers and ephemeral cursor. It bounds offsets before signed arithmetic.
   It evaluates the offset on the current row, then borrows the destination value or the current
   row's fallback. Only the chosen expression needs a result buffer.
+  [split_window_layer](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/translate/window.rs#L182)
+  nests calls in declaration order. RattleSQL runs the inner pass first and joins the operands
+  by original row position. See lag-lead-arithmetic at line 460 of lag_lead.sqltest.
   [Frame lookup](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/translate/window.rs#L3908)
   uses the current row's NTH_VALUE position. We check it against the frame width before adding the start.
   [emit_filter_skip](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/translate/window.rs#L3347)

@@ -15,9 +15,9 @@ disposable files until locking, atomicity, durability and recovery have independ
 The pathless [writer](writer/README.md) and [SQL recovery demo](docs/transactions.md#one-query-two-answers)
 share a parser. Only disposable tests can persist a transaction.
 
-**Next action.** Combine two window results in one calculation. Start with lag-lead-arithmetic
-at window/lag_lead.sqltest:460. Keep both inputs through the last sort. Hide the second from
-output ordinals and DISTINCT. Check groups, ties, NULLs, make windows dialect-navigation and catalogue.
+**Next action.** Compare the same 36 application reads and 16 calculated windows with a pinned
+Turso runtime. Use fresh disposable copies. Check the CLI, Python and installed Node against SQLite.
+Reuse catalogue.measure and release_compare.requests. Keep the source pin and runtime version separate.
 
 Run `make test matrix dialect` for reads. [The 358 reads](docs/dialect.md) compare one closed
 snapshot with SQLite. For new matches run `make dialect-record` and review the named changes.
@@ -44,7 +44,7 @@ The C API accepts paths and complete byte images. Column names arrive before sca
   shared library, then the current packages in fresh processes. Set `RATTLESQL_PREVIOUS` to reuse old builds.
   New drivers reject the old engine on import. Node must resolve native symbols before the first query.
 - `make bindings-corpus bindings-node-corpus` compares [91 queries](docs/corpus.md) with SQLite.
-  [1,147 binding cases](bindings/fixture.py) also compare integer, text, BLOB and NULL parameters on both sources.
+  [1,160 binding cases](bindings/fixture.py) also compare integer, text, BLOB and NULL parameters on both sources.
   [BINARY equality](docs/indexes.md#text-and-blob-parameters) can use a covering index.
   `make bindings-indexes` compares the Linux read traces with scans. No non-binary text comparisons.
   [Parameter slices](bindings/README.md#what-was-checked) have checked bounds and contents.
@@ -261,11 +261,11 @@ languages and the acceptance details are working proposals.
     Reject raw BLOBs. Test both renderers with a column named jsonb in test_render_jsonb.
     Check 4,000 documents in test_normalize_combinations on SQLite 3.45.1, 3.46.1 and 3.53.1.
   - [Per-album numbering](docs/dialect.md#longest-tracks) matches SQLite in four Chinook queries.
-    [Window functions](docs/cli.md#running-totals) match 30/37 pinned window queries.
+    [Window functions](docs/cli.md#running-totals) match 32/37 pinned window queries.
     Up to 16 calls use independent orders or share a named or inline window. One row buffer serves every pass.
     Preserve SQLite's tie order when ORDER BY reuses an output. See tests/test_window.py and tools/windows.py.
     [A tie for fifth](https://rattlesql.dev/coverage.html#ties)
-    compares RANK, DENSE_RANK and COUNT with two frames. Run `make windows` for 20,914 more cases.
+    compares RANK, DENSE_RANK and COUNT with two frames. Run `make windows` for 21,646 more cases.
     [Scalar windows](docs/dialect.md#counting-summary-rows) see one row for an empty aggregate unless HAVING
     removes it. Check test_scalar_window, 288 generated cases and six Chinook reads.
     [Grouped windows](https://rattlesql.dev/coverage.html#albums) see the groups left by HAVING.
@@ -281,12 +281,12 @@ languages and the acceptance details are working proposals.
     PERCENT_RANK and CUME_DIST use peer boundaries. NTILE takes a positive integer literal.
     [LAG and LEAD](https://rattlesql.dev/coverage.html#neighbors) ignore frame bounds.
     Each argument accepts one arithmetic operation. Check 896 generated queries and eight Chinook requests.
-    FIRST_VALUE, LAST_VALUE and NTH_VALUE use the frame. Compare 60 matches in
+    FIRST_VALUE, LAST_VALUE and NTH_VALUE use the frame. Compare 61 matches in
     [82 queries](docs/dialect.md#window-navigation) with `make dialect-navigation`. Check 15 error cases separately.
     [ROWS frames](docs/dialect.md#rows-frames) match 36/46 pinned reads. `make dialect-frames` also checks 17 errors.
     ROWS takes constant arithmetic or decimal integer text. Reject negative results, functions and column offsets.
-    [Window arithmetic](docs/dialect.md#changes-between-tracks) combines one result with a number or column.
-    Check the 604 generated reads and eight Chinook requests. Keep bare ungrouped input columns out of groups.
+    [Window arithmetic](docs/dialect.md#changes-between-tracks) combines two results or one with a number or column.
+    Check 732 pairs and 604 single calls plus 16 Chinook requests. Keep bare ungrouped columns out of groups.
     [FILTER](https://rattlesql.dev/coverage.html#filter) works on six window aggregates. Use CASE on old SQLite.
     Predicate arguments use separate 1, 0 or NULL cells. Check track 12 with SUM and COUNT in `make catalogue`.
     Ordinary FILTER also works with GROUP_CONCAT, STRING_AGG and both JSON aggregates on both tree layouts,

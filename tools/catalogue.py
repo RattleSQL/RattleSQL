@@ -1234,6 +1234,31 @@ WINDOW play AS (ORDER BY TrackId
      "ORDER BY TrackId", [2, 2], (1, 4, 2)),
 ]
 
+PAIRED_WINDOWS = [
+    ("either side", "SELECT TrackId,lag(Milliseconds,1,?) OVER play + lead(Milliseconds,1,?) OVER play AS around_ms "
+     "FROM Track WHERE AlbumId=? WINDOW play AS (ORDER BY TrackId) ORDER BY around_ms DESC,TrackId",
+     [0, 0, 1], (10, 4, 20)),
+    ("duration spread", "SELECT DISTINCT max(Milliseconds) OVER () - min(Milliseconds) OVER () AS span "
+     "FROM Track WHERE AlbumId=?", [1], (1, 4, 20)),
+    ("local spread", "SELECT TrackId,max(Milliseconds) OVER w - min(Milliseconds) OVER w AS spread "
+     "FROM Track WHERE AlbumId=? WINDOW w AS (ORDER BY TrackId ROWS BETWEEN ? PRECEDING AND ? FOLLOWING) "
+     "ORDER BY spread DESC,TrackId LIMIT ?", [8, 1, 1, 3], (3, 4, 28)),
+    ("price change", "SELECT InvoiceId,lead(Total) OVER w - lag(Total) OVER w AS change FROM Invoice "
+     "WHERE CustomerId=? WINDOW w AS (ORDER BY InvoiceId) ORDER BY InvoiceId", [2], (7, 7, 14)),
+    ("missing credits", "SELECT TrackId,count(*) OVER w - count(Composer) OVER w AS missing "
+     "FROM Track WHERE AlbumId=? WINDOW w AS (ORDER BY TrackId ROWS ? PRECEDING) ORDER BY TrackId",
+     [8, 2], (14, 4, 28)),
+    ("rank shift", "WITH q AS (SELECT TrackId,Milliseconds,Bytes FROM Track ORDER BY TrackId LIMIT ?) "
+     "SELECT TrackId,rank() OVER (ORDER BY Bytes DESC) - rank() OVER (ORDER BY Milliseconds DESC) AS shift "
+     "FROM q ORDER BY shift DESC,TrackId LIMIT ?", [100, 5], (5, 3, 100)),
+    ("album gaps", "SELECT AlbumId,lead(count(*)) OVER w - lag(count(*)) OVER w AS difference "
+     "FROM Track GROUP BY AlbumId HAVING count(*)>=? WINDOW w AS (ORDER BY AlbumId) ORDER BY AlbumId LIMIT ?",
+     [10, 6], (6, 58, 3503)),
+    ("play order", "SELECT TrackId FROM Track WHERE AlbumId=? "
+     "WINDOW play AS (ORDER BY TrackId) ORDER BY lead(Milliseconds) OVER play - lag(Milliseconds) OVER play DESC,TrackId LIMIT ?",
+     [1, 3], (3, 4, 20)),
+]
+
 NEIGHBOR_INPUTS = [
     ("prior seconds", "SELECT TrackId,lag(Milliseconds / ?,1,Milliseconds / ?) OVER play AS prior_seconds "
      "FROM Track WHERE AlbumId=? WINDOW play AS (ORDER BY TrackId) ORDER BY TrackId", [1000, 1000, 1], (10, 4, 20)),
@@ -1546,6 +1571,7 @@ def run(app, env):
                                ("frames", FRAME_WINDOWS), ("distributions", DISTRIBUTIONS),
                                ("multiple windows", MULTIPLE_WINDOWS), ("neighbors", NEIGHBORS),
                                ("neighbor inputs", NEIGHBOR_INPUTS),
+                               ("paired windows", PAIRED_WINDOWS),
                                ("frame values", FRAME_VALUES), ("moving", MOVING),
                                ("grouped windows", GROUP_WINDOWS), ("rolling", DURATIONS),
                                ("moving extrema", EXTREMA), ("window filters", FILTERS),

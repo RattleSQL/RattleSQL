@@ -281,8 +281,16 @@ impl WindowMath<usize> {
     }
 }
 
+#[derive(PartialEq)]
+pub enum WindowCalc<T> {
+    Direct,
+    Scalar(WindowMath<T>),
+    Pair(String), // Left input and final result. Its right input is the next slot.
+    Right,
+}
+
 pub struct Window {
-    pub math: Vec<Option<WindowMath<usize>>>,
+    pub math: Vec<WindowCalc<usize>>,
     pub arguments: usize, // Hidden predicate cells after the window results.
     pub functions: Vec<(WindowFunction, Frame)>,
     pub passes: Vec<WindowPass>,
@@ -627,15 +635,19 @@ impl Buffer {
             self.run_window(window, pass, &ids, real, ids.len())?;
             current = pass;
         }
-        // A window result is a single operand. Finish all traversals
-        // before replacing its private output, but sort and deduplicate
-        // using the value of the whole expression.
+        // Two operands can have different traversals. Combine them by
+        // source row after both passes, before DISTINCT or delivery order.
         for (i, expression) in window.math.iter().enumerate() {
-            let Some(expression) = expression else { continue; };
+            if matches!(expression, WindowCalc::Direct | WindowCalc::Right) { continue; }
             let slot = width - window.functions.len() + i;
             for &id in &ids {
                 let row = &mut self.rows[id];
-                row.fields[slot] = expression.apply(row, real, (&row.fields[slot], false))?;
+                row.fields[slot] = match expression {
+                    WindowCalc::Scalar(term) => term.apply(row, real, (&row.fields[slot], false))?,
+                    WindowCalc::Pair(op) => crate::scalar::arithmetic(op, &row.fields[slot].cell(),
+                                                                        &row.fields[slot + 1].cell())?,
+                    _ => return Err("expected window calculation"),
+                };
             }
         }
         if !unique.is_empty() {

@@ -1336,6 +1336,32 @@ def parameter_cases(path):
              "FROM sample WHERE id>=? ORDER BY id LIMIT ?", [0, 4]),
         ])
         cases.extend([
+            ("SELECT id,(lag(id,?,?) OVER w) + (lead(id,?,?) OVER w) AS total FROM names "
+             "WHERE id>? WINDOW w AS (ORDER BY id) ORDER BY total DESC,id LIMIT ?", [1, 0, 2, -1, 0, 6]),
+            ("SELECT id,(lag(amount,1,?) OVER w - lead(amount,1,?) OVER w) FROM prices WHERE id<? "
+             "WINDOW w AS (ORDER BY id) ORDER BY id", [None, 1, 7]),
+            ("SELECT id,lag(id*?,id%?,?) OVER w / lead(id+?,1,?) OVER w FROM names "
+             "WINDOW w AS (ORDER BY id) ORDER BY id", [7, 3, 4, -2, 0]),
+            ("SELECT id,first_value(r) OVER w - last_value(r) OVER w FROM prices WHERE id<? WINDOW w AS "
+             "(PARTITION BY k ORDER BY id ROWS BETWEEN ? PRECEDING AND ? FOLLOWING) ORDER BY id", [7, 1, 2]),
+            ("SELECT DISTINCT max(id) OVER () - min(id) OVER () AS v FROM names WHERE id>? ORDER BY v", [2]),
+            ("SELECT id,rank() OVER (ORDER BY amount) - rank() OVER (ORDER BY id DESC) AS diff "
+             "FROM prices WHERE id<? ORDER BY diff,id", [7]),
+            ("SELECT id,count(*) OVER w - count(label) OVER w FROM names WINDOW w AS "
+             "(ORDER BY id ROWS ? PRECEDING) ORDER BY id", [2]),
+            ("SELECT id,sum(id>?) OVER w + sum(id<?) FILTER (WHERE id>?) OVER w FROM names "
+             "WINDOW w AS (ORDER BY id ROWS ? PRECEDING) ORDER BY id", [3, 7, 1, 3]),
+            ("SELECT k,lead(count(*),1,?) OVER w - lag(count(*),1,?) OVER w FROM prices WHERE id<? "
+             "GROUP BY k HAVING count(*)>=? WINDOW w AS (ORDER BY k) ORDER BY 2,k", [0, 5, 7, 1]),
+            ("SELECT id FROM names WHERE id>? ORDER BY lag(id,?,?) OVER (ORDER BY id) "
+             "+ lead(id,?,?) OVER (ORDER BY id),id LIMIT ? OFFSET ?", [1, 1, 0, 2, 0, 4, 1]),
+            ("WITH q AS (SELECT id,k FROM prices WHERE id<? ORDER BY id LIMIT ?) "
+             "SELECT id,lag(k,1,?) OVER w | lead(k,1,?) OVER w FROM q WINDOW w AS (ORDER BY id) ORDER BY id",
+             [7, 5, 0, 0]),
+            ("SELECT i,lead(v,1,?) OVER w + lag(v,1,?) OVER w FROM totals WINDOW w AS (ORDER BY i) ORDER BY i",
+             [-1, 2]),
+            ("SELECT id,lag(id,?,?) OVER w + lead(id,?,?) OVER w FROM names WHERE id<? WINDOW w AS (ORDER BY id)",
+             [2, 4, 1, 3, 0]),
             ("SELECT id,lag(id,?,id*?) OVER (ORDER BY id) FROM names ORDER BY id", [1, 10]),
             ("SELECT id,lead(id,id-?) OVER (ORDER BY id) FROM names ORDER BY id", [1]),
             ("SELECT id,lag(k,?,?) OVER (ORDER BY id),lead(amount*?) OVER (ORDER BY id DESC) "
@@ -1625,6 +1651,8 @@ def parameter_cases(path):
 # The storage class is only known while scanning. These statements
 # expose column names first and fail before delivering a single result row.
 DATA_ERRORS = [
+    ("SELECT lag(id,?) OVER w + lead(id,1,?) OVER w AS total FROM names WINDOW w AS (ORDER BY id)",
+     [1, b"x"], "total"),
     ("SELECT lag(amount*?,0) OVER (ORDER BY id) AS bad FROM prices", [2], "bad"),
     ("SELECT lead(id,k/2.0,?) OVER (ORDER BY id) AS bad FROM prices", [0], "bad"),
     ("SELECT lead(id,?,amount+?) OVER (ORDER BY id) AS bad FROM prices", [1, 1], "bad"),
@@ -1689,6 +1717,13 @@ DATA_ERRORS = [
 
 
 REJECTED = [
+    ("SELECT lag(id,?) OVER w + lead(id,?) OVER w FROM names WINDOW w AS (ORDER BY id)", [1]),
+    ("SELECT lag(id,?) OVER w + lead(id,?) OVER w FROM names WINDOW w AS (ORDER BY id)", [1, 1, 1]),
+    ("SELECT lag(id,?) OVER w - lead(id,?) OVER w FROM names WINDOW w AS (ORDER BY id)", [1, "2"]),
+    ("SELECT sum(id) OVER () - max(id) OVER () + ? FROM names", [2]),
+    ("SELECT count(*) OVER () - min(id) OVER () FROM names WHERE id>? ORDER BY 2", [1]),
+    ("SELECT lag(id,?) OVER w - max(missing) OVER w FROM names WINDOW w AS (ORDER BY id) LIMIT 0", [1]),
+    ("SELECT lag(id,?) OVER w - max(id) OVER z FROM names WINDOW w AS (ORDER BY id)", [1]),
     ("SELECT lag(id*?,1,?) OVER (ORDER BY id) FROM names", ["2", 1]),
     ("SELECT lead(?-id) OVER (ORDER BY id) FROM names", [b"1"]),
     ("SELECT lead(id,?/2.0,?) OVER (ORDER BY id) FROM names LIMIT 0", [3, 0]),

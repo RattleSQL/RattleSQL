@@ -27,7 +27,9 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   on a new partition. Row numbers advance within ties. Apply WHERE before computing the window and apply
   DISTINCT to the projected tuple in window order before the final ORDER BY and LIMIT. Test which
   of INTEGER 1 and REAL 1.0 survives. Hidden window results never enter aliases or ordinals.
-  For arithmetic around a window, resolve the other operand against the input. Project it even if hidden.
+  Resolve ordinary arithmetic operands against the input. Project them even if hidden.
+  For two window operands, keep both slots through the last pass. Expose only the left slot to SQL.
+  Match both operands when scheduling repeated ORDER BY expressions. Check ties in window_pairs.
   Apply arithmetic after all passes and before DISTINCT. Preserve REAL affinity, operand order and parameter
   positions when comparing a repeated ORDER BY expression. Run test_window_math_columns and make windows.
   Reserve predicate argument parameters, then FILTER, then OVER. Bind against source columns or grouped keys.

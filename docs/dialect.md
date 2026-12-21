@@ -216,6 +216,16 @@ Two [pinned](../third_party/turso/README.md) tests use arithmetic around a windo
 `lag-in-subquery-aggregate` sums the changes between consecutive integers from 1 to 20.
 There are 20 rows and 19 differences. The first NULL contributes nothing.
 
+On main, eight more requests combine two window results. For track 6 the
+[sum](cli.md#previous-and-next-tracks) of the two neighboring durations is
+**577,645 ms**. Ranking the first 100 tracks by file size and by playing time
+puts track 5 **78 places** apart. The two ranks need different orders, but
+the engine reads the tracks once on three pages.
+
+The pinned `lag-lead-arithmetic` case adds the adjacent numbers in 1 through 5
+with zero at either end. It returns 2, 4, 6, 8, 4. Ordering by the sum must
+move both operands together when they share the same window.
+
 ## Window navigation
 
 [Step through](https://rattlesql.dev/coverage.html#neighbors) the ten tracks on Chinook album 1.
@@ -231,8 +241,8 @@ three clients, including the previous album’s duration and a customer’s chan
 in invoice total. The first invoice uses its own total as the fallback.
 
 Run `RATTLESQL_BIN=bazel-bin/rattlesql make dialect-navigation` after `make proof`.
-On SQLite 3.45.1, 3.46.1 and 3.53.1 the checked CLI matched **60 of 82** queries
-and refused 22 before returning any rows. LAG and LEAD account for 34 of 38.
+On SQLite 3.45.1, 3.46.1 and 3.53.1 the checked CLI matched **61 of 82** queries
+and refused 21 before returning any rows. LAG and LEAD account for 35 of 38.
 FIRST_VALUE and LAST_VALUE account for 13 of 21, NTH_VALUE for 13 of 23.
 [Results](https://rattlesql.dev/coverage.html#navigation) link each match to its upstream query.
 
@@ -438,7 +448,7 @@ Sort tracks by total album duration without returning that total, or use
 to show one total per album. Both read 3,503 tracks on 58 pages. Album 229
 leads with 70,665,582 ms. Its first track is “A Tale of Two Cities”.
 
-`make windows` generates [20,914 queries](../tools/windows.py) on a separate snapshot.
+`make windows` generates [21,646 queries](../tools/windows.py) on a separate snapshot.
 The fixture mixes INTEGER 1, REAL 1.0, TEXT '1' and a single byte 0x31. The first two
 share a partition, the other two each have their own. In 4,608 cases the same sort keys
 reappear with different frames. These check SQLite's exact traversal on two unindexed
@@ -446,6 +456,8 @@ tables. SQL allows ties to come out differently on another plan.
 Another 720 pass predicates to six window aggregates, including NULL endpoints,
 moving frames and filters. A false argument stays in the frame as zero.
 In 604 queries, arithmetic combines a window result with a column or number.
+A further 732 combine two calls, including 84 on tied keys with aliases, column
+numbers and repeated expressions in ORDER BY.
 Another 896 calculate a value on the destination row or an offset or fallback
 on the current row. A frame limited to the current row still permits both lookups.
 A separate 288 test a single summary row across two frames, including empty inputs and HAVING.

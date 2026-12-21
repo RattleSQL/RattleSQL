@@ -31,6 +31,7 @@
         "lag-lead-mixed-with-rank-funcs": 405,
         "lag-lead-mixed-with-value-funcs": 425,
         "lag-lead-distinct-windows": 445,
+        "lag-lead-arithmetic": 460,
         "lag-float-offset-lossless": 476,
         "lag-lead-per-row-mixed-sign-offset": 518,
         "lag-lead-offset-i64-boundaries": 537,
