@@ -258,7 +258,7 @@ def coverage(page, url):
         range.selectNodeContents(th);
         return range.getClientRects().length === 1;
     }""")
-    for text in ("113 parameterized queries", "matched 111", "471 rows", "3,503 titles"):
+    for text in ("123 parameterized queries", "matched 121", "505 rows", "3,503 titles"):
         assert text in page.inner_text("#engines")
     assert "Turso 0.8.4" in page.inner_text("#engines")
     assert "RIGHT JOIN products q" in page.inner_text("#engines pre")
@@ -278,6 +278,23 @@ def coverage(page, url):
         assert f'{case["visits"]} ' in page.inner_text("#count-work")
         fits(page)
     press(page, "#count-pages summary")
+    press(page, '#engines a[href="#library"]')
+    page.wait_for_url(url + "coverage.html#library")
+    page.locator("#library[open] #library-sql mark").wait_for()
+    search = json.loads((SITE / "search.json").read_text())
+    for i, case in enumerate(search["pages"]):
+        if i:
+            press(page, "#library input:checked", "ArrowRight")
+        assert page.locator("#library th").all_text_contents() == case["columns"]
+        assert page.locator("#library td").all_text_contents() == [str(x) for row in case["rows"] for x in row]
+        args = iter(case["params"])
+        sql = re.sub(r"\?", lambda _: repr(next(args)), search["sql"])
+        assert page.locator("#library-sql").text_content() == sql
+        assert page.inner_text("#library-sql mark") == sql.splitlines()[-1]
+        work = case["work"]
+        assert f'{work["decoded"]:,} records in {work["pages"]} page visits' in page.inner_text("#library-work")
+        fits(page)
+    press(page, "#library summary")
     press(page, '#engines a[href="#spelling"]')
     page.wait_for_url(url + "coverage.html#spelling")
     page.locator("#spelling[open] #spelling-sql mark:first-of-type").wait_for()

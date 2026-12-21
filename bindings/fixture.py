@@ -100,6 +100,20 @@ def parameter_cases(path):
             ("SELECT ? AS tag,a.id,b.label FROM sample a LEFT JOIN names b ON a.id=b.id "
              "WHERE a.id>=? ORDER BY a.id", [None, 8]),
             ("SELECT DISTINCT ? AS tag,?,? FROM sample LIMIT ?", [None, b"\0\xff"*3000, "雪"*1500, 1]),
+            ("SELECT ? AS number UNION ALL SELECT ? UNION ALL SELECT ? ORDER BY number DESC",
+             [2**53+1, -2**63, 2**53]),
+            ("SELECT ? AS x UNION ALL SELECT ? ORDER BY 1 NULLS LAST", [None, b"\0\xff"]),
+            ("SELECT ? AS x,? AS data UNION ALL SELECT ?,? ORDER BY data COLLATE NOCASE,x",
+             [b"\x01", "A\0z", b"", "a\0a"]),
+            ("SELECT ?,id FROM sample WHERE id<=? UNION ALL SELECT ? AS tag,id FROM names WHERE id<=? "
+             "ORDER BY tag,id DESC LIMIT ? OFFSET ?", [b"a", 4, "a", 3, 5, 2]),
+            ("SELECT id,insensitive FROM sample WHERE id>=? UNION ALL SELECT id,label FROM names "
+             "WHERE id>=? ORDER BY insensitive,1 DESC LIMIT ?", [1, 1, 5]),
+            ("SELECT id,raw FROM sample WHERE id<? UNION ALL SELECT id,label FROM names "
+             "WHERE id<? ORDER BY 2 DESC NULLS FIRST,id LIMIT ? OFFSET ?", [15, 8, 8, 2]),
+            ("SELECT ? AS label,count(*) AS n FROM sample WHERE id=? UNION ALL "
+             "SELECT ?,count(*) FROM names WHERE id=? ORDER BY n DESC LIMIT ?", ["sample", 0, "names", 2, 1]),
+            ("SELECT ? AS item UNION ALL SELECT id FROM sample ORDER BY item LIMIT ?", [b"\0", 0]),
             ("SELECT ? AS first,? AS first UNION ALL SELECT ?,? UNION ALL SELECT ?,?",
              [None, b"\0\xff", -2**63, 2**63-1, "a\0b", "雪"]),
             ("SELECT id AS k,s FROM sample WHERE id<? UNION ALL SELECT id,label FROM names WHERE id>=? "
@@ -1899,6 +1913,11 @@ REJECTED = [
     ("SELECT ? AS tag,id FROM sample UNION ALL SELECT ?,missing FROM names LIMIT 1", ["a", "b"]),
     ("SELECT ?,id FROM sample ORDER BY 3", [b""]),
     ("SELECT ? AS name UNION ALL SELECT id,s FROM sample LIMIT 1", [1]),
+    ("SELECT ? UNION ALL SELECT id FROM sample ORDER BY n LIMIT 0", [0]),
+    ("SELECT ? UNION ALL SELECT ? ORDER BY 2 LIMIT ?", [1, 2, 0]),
+    ("SELECT ? UNION ALL SELECT ? ORDER BY ? LIMIT ?", [1, 2, 1, 1]),
+    ("SELECT ? UNION ALL SELECT ? ORDER BY 1 LIMIT ?", [1, 2, "1"]),
+    ("SELECT ? UNION ALL SELECT ? ORDER BY 1 LIMIT ? OFFSET ?", [1, 2, 0, None]),
     ("SELECT ? UNION ALL SELECT missing FROM sample LIMIT 0", [None]),
     ("SELECT ? UNION ALL SELECT ?", [1]),
     ("SELECT ? UNION ALL SELECT ?", [1, 2, 3]),

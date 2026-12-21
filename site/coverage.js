@@ -37,7 +37,7 @@ function showRows(item, name, {columns, rows}) {
 
 function openRequest() {
   const item = document.getElementById(location.hash.slice(1));
-  if (item?.matches('#engines, #count-pages, #credit-list, #extra, #navigation, #frames, #credits, #missing-credits, #spelling, #neighbors, #albums, #duration, #filter, #picks, #elements, #records, #playlist-cuts, #discs, #totals, #ties, #limit, #tracks-never-sold, #self-titled, #catalogue details, #issues details, #airports details')) {
+  if (item?.matches('#engines, #count-pages, #library, #credit-list, #extra, #navigation, #frames, #credits, #missing-credits, #spelling, #neighbors, #albums, #duration, #filter, #picks, #elements, #records, #playlist-cuts, #discs, #totals, #ties, #limit, #tracks-never-sold, #self-titled, #catalogue details, #issues details, #airports details')) {
     item.open = true;
     item.scrollIntoView();
   }
@@ -75,6 +75,31 @@ function showExclusions(cases) {
     }
   }
   document.querySelector('#credit-list fieldset').addEventListener('change', display);
+  display();
+}
+
+function showLibrary({sql, pages}) {
+  const choices = [...document.querySelectorAll('#library input')];
+  const rows = document.getElementById('library-rows');
+  const code = document.getElementById('library-sql');
+  function display() {
+    const result = pages[choices.findIndex(input => input.checked)];
+    rows.replaceChildren();
+    showRows(rows, 'Library', result);
+    const {decoded, pages: visits, rows: count} = result.work;
+    document.getElementById('library-work').textContent =
+      'RattleSQL read ' + decoded.toLocaleString('en-US') + ' records in ' + visits +
+      ' page visits to return ' + count + ' rows.';
+    const args = result.params[Symbol.iterator]();
+    const query = sql.replaceAll('?', () => {
+      const value = args.next().value;
+      return typeof value === 'string' ? "'" + value.replaceAll("'", "''") + "'" : value;
+    });
+    const last = query.lastIndexOf('\n');
+    code.textContent = query.slice(0, last + 1);
+    append(code, 'mark', query.slice(last + 1));
+  }
+  document.querySelector('#library fieldset').addEventListener('change', display);
   display();
 }
 
@@ -738,9 +763,10 @@ function showSuites(target, score, {pin, suites}, windowFiles = false) {
 }
 
 async function report() {
-  const [requests, original, rows, apps, example, artists, limits, credits, extra, ties, navigation, frames, neighbors, around, changes, jumps, albums, filters, elements, totals, spelling, counts] = await Promise.all(
+  const [requests, original, rows, apps, example, artists, limits, credits, extra, ties, navigation, frames, neighbors, around, changes, jumps, albums, filters, elements, totals, spelling, counts, search] = await Promise.all(
     [read('catalogue'), read('queries'), read('rows'), read('workloads'), read('unsold'), read('artists'), read('limits'), read('credits'),
-     read('extra'), read('ties'), read('navigation'), read('frames'), read('neighbors'), read('around'), read('changes'), read('jumps'), read('albums'), read('filter'), read('elements'), read('totals'), read('spelling'), read('counts')]);
+     read('extra'), read('ties'), read('navigation'), read('frames'), read('neighbors'), read('around'), read('changes'), read('jumps'), read('albums'), read('filter'), read('elements'), read('totals'), read('spelling'), read('counts'), read('search')]);
+  showLibrary(search);
   showCounts(counts);
   showPlans(example);
   showArtists(artists);

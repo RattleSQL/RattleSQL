@@ -107,6 +107,8 @@
   after `make catalogue` reports a new match. Keep SQL and parameters identical across all consumers.
   Bind CLI text with `text:` and compare the exact typed row sequence even when a result is empty.
   Review `work` counters from the checked CLI on the pinned file. Explain any change before recording it.
+  For [ordered searches](../site/search.json) compare both pages with the complete result in order.
+  Check the two tracks with identical titles by ID. Keep the scan work separate from retained rows.
   In turso_compare.py keep the unpaged UNION ALL control and both LIMIT cases on fresh copies.
   Compare the published counts.json values with SQLite, both SDKs and the pinned wheel. Distinguish
   different rows from refusals, including an empty successful result. Never add either to the matches.

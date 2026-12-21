@@ -1306,6 +1306,34 @@ TAGGED = [
      "WHERE AlbumId=? ORDER BY TrackId LIMIT ?) a", ["track", 1, 3], (3, 4, 6)),
 ]
 
+# A page can cross tables even when every input is larger than LIMIT.
+LIBRARY = """SELECT 'artist' AS kind, ArtistId AS id,
+       Name AS title
+FROM Artist WHERE Name LIKE ?
+UNION ALL
+SELECT 'album', AlbumId, Title
+FROM Album WHERE Title LIKE ?
+UNION ALL
+SELECT 'track', TrackId, Name
+FROM Track WHERE Name LIKE ?
+ORDER BY title COLLATE NOCASE, kind, id
+LIMIT ? OFFSET ?"""
+
+ORDERED_UNION = [
+    ("Sabbath, all hits", LIBRARY, ["%sabbath%"]*3 + [6, 0], (6, 65, 4125)),
+    ("Sabbath, first page", LIBRARY, ["%sabbath%"]*3 + [3, 0], (3, 65, 4125)),
+    ("Sabbath, next page", LIBRARY, ["%sabbath%"]*3 + [3, 3], (3, 65, 4125)),
+    ("back to black", LIBRARY, ["%black%"]*3 + [5, 0], (5, 65, 4125)),
+    ("everything", LIBRARY, ["%"]*3 + [5, 0], (5, 65, 4125)),
+    ("missing title", LIBRARY, ["chasing zzz"]*3 + [5, 0], (0, 65, 4125)),
+    ("same id by name", TAGGED_SEARCH + "\nORDER BY title,kind,id", ["artist", 1, "album", 1, "track", 1], (3, 6, 3)),
+    ("second title", TAGGED_SEARCH + "\nORDER BY 3 DESC,1 LIMIT ? OFFSET ?",
+     ["artist", 1, "album", 1, "track", 1, 1, 1], (1, 6, 3)),
+    ("shared titles", TITLE_KINDS + " ORDER BY 3,1,2 LIMIT ?", [20, 4, 4], (4, 65, 3802)),
+    ("album queue", "SELECT TrackId,Name FROM Track WHERE AlbumId=? UNION ALL SELECT TrackId,Name FROM Track "
+     "WHERE AlbumId=? ORDER BY Name,TrackId LIMIT ? OFFSET ?", [1, 3, 4, 8], (4, 8, 26)),
+]
+
 COUNTS = """SELECT count(*) AS items FROM Track WHERE AlbumId=?
 UNION ALL SELECT count(*) FROM Album WHERE ArtistId=?
 UNION ALL SELECT count(*) FROM Track WHERE GenreId=?"""
@@ -1825,6 +1853,7 @@ def run(app, env):
         print("14 LIMIT runs · scan and title order · rows and page visits match the demo", flush=True)
         root = dict(db.execute("SELECT name,rootpage FROM sqlite_schema"))
         sequences = {}
+        search = []
         sequence_reads = {
             "first album only": [(root["IFK_TrackAlbumId"], 2, 4), (root["Track"], 2, 4)],
             "two releases": [(root["IFK_TrackAlbumId"], 2, 10), (root["Track"], 2, 10),
@@ -1852,6 +1881,7 @@ def run(app, env):
                                ("joined windows", JOIN_WINDOWS), ("conditional windows", CASE_WINDOWS),
                                ("union all", UNION_ALL + COUNT_PAGES),
                                ("tagged", TAGGED),
+                               ("ordered union", ORDERED_UNION),
                                ("membership", MEMBERSHIP),
                                ("window collations", WINDOW_COLLATIONS), ("result collations", ORDER_COLLATIONS),
                                ("frame values", FRAME_VALUES + FRAME_EXPRESSIONS), ("moving", MOVING),
@@ -1871,6 +1901,8 @@ def run(app, env):
                 if not answer or (cost["rows"], cost["pages"], cost["decoded"]) != expected:
                     raise ValueError(f"{group} request changed for {name}: {answer}, {cost}")
                 replay_file = name if name in ("neighbors", "around", "changes", "jumps") else None
+                if sql == LIBRARY and params[0] == "%sabbath%":
+                    search.append({"params": params, **answer, "work": cost})
                 if name == "tie frames":
                     replay_file = "ties"
                 if name in ("album maxima", "ranked maxima"):
@@ -1890,6 +1922,10 @@ def run(app, env):
                         raise ValueError(f"review {path_on_site}")
                 first = f"first {answer['rows'][0]}" if answer["rows"] else "empty result"
                 print(f"{group} · {name} · {cost} · {first}", flush=True)
+        if {"sql": LIBRARY, "pages": search} != json.loads((ROOT / "site/search.json").read_text()):
+            raise ValueError("review library search in site/search.json")
+        if len(search) != 3 or search[0]["rows"] != search[1]["rows"] + search[2]["rows"]:
+            raise ValueError("combined search pages must reproduce every hit in order")
         if sequences["album sequence"] != sequences["indexed sequence"]:
             raise ValueError("filtering before the join changed the album sequence")
         if winners["album maxima"] != winners["ranked maxima"]:

@@ -340,17 +340,42 @@ Increasing OFFSET changes which three labels come back and how many candidates
 must stay in memory. All three runs decoded 1,000,000 records in 25,064 table
 page visits, excluding the schema. SQLite 3.53.1 checked each answer.
 
-| OFFSET | Candidates retained | Median peak RSS, KiB |
-| ---: | ---: | ---: |
-| 0 | 3 | 1,900 |
-| 4,093 | 4,096 | 2,732 |
-| 65,533 | 65,536 | 16,056 |
+| OFFSET | Candidates retained | Median peak RSS, KiB | Repeat, KiB |
+| ---: | ---: | ---: | ---: |
+| 0 | 3 | 1,944 | 2,008 |
+| 4,093 | 4,096 | 2,848 | 2,912 |
+| 65,533 | 65,536 | 16,104 | 16,176 |
 
 Reproduce on Linux after `make proof` with
 `RATTLESQL_BIN=bazel-bin/rattlesql python3 tools/footprint.py --sort`.
-The [same launcher](#peak-resident-memory) measures three fresh processes per offset.
+The [same launcher](#peak-resident-memory) measures three fresh processes per offset in each run.
 RSS includes the executable, allocator and scan buffers. The row, field and
 payload limits apply to retained candidates.
+
+### Two million candidates
+
+The second half of `tools/footprint.py --sort` reads the same million labels twice.
+The SELECT tagged A comes last, but wins every tie.
+
+```sql
+SELECT 'B' AS kind, id, label FROM events
+UNION ALL SELECT 'A', id, label FROM events
+ORDER BY label DESC, kind, id LIMIT 3 OFFSET 0;
+```
+
+The first page contains A and B for `evt-999999`, then A for `evt-999998`.
+Each request decoded 2,000,000 rows in 50,128 data page visits. The runner
+checks both traversals and compares all three rows with SQLite 3.53.1 and
+the expected sequence of alternating labels.
+
+| OFFSET | Candidates retained | Median peak RSS, KiB | Repeat, KiB |
+| ---: | ---: | ---: | ---: |
+| 0 | 3 | 1,940 | 2,060 |
+| 4,093 | 4,096 | 2,916 | 3,040 |
+| 65,533 | 65,536 | 15,960 | 15,960 |
+
+Each median covers three fresh checked CLI processes on Linux x86-64.
+The [Chinook search](cli.md#sorting-a-combined-result) uses the same sorter.
 
 ### A million rows, one summary
 

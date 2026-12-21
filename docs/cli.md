@@ -216,8 +216,9 @@ returns `["track",0]` even when the input is empty.
 
 ### Combining queries
 
-On main, `UNION ALL` streams two to eight SELECTs in sequence. Keep every row,
-including duplicates. A single LIMIT and OFFSET apply to the combined output.
+On main, `UNION ALL` combines two to eight SELECTs and keeps duplicates.
+Without a final ORDER BY it streams each SELECT in turn. LIMIT and OFFSET
+apply to the combined output.
 
 ```sql
 SELECT TrackId, Name FROM
@@ -237,9 +238,48 @@ names, even if it returns no rows. Parameters bind from left to right, including
 those in skipped queries. A bad column in the last SELECT fails before the first
 callback. A read error can still follow earlier rows.
 
-The order here describes this snapshot and plan. A final ORDER BY is unsupported,
-as are UNION without ALL, INTERSECT and EXCEPT. [Try](https://rattlesql.dev/coverage.html#count-pages)
-a page of counts.
+The order here describes this snapshot and plan. [Try](https://rattlesql.dev/coverage.html#count-pages)
+a page of counts. UNION without ALL, INTERSECT and EXCEPT are unsupported.
+
+### Sorting a combined result
+
+[Search](https://rattlesql.dev/coverage.html#library) Chinook for “sabbath”.
+Four of the six hits have the same title. Break ties by kind, then by ID.
+
+```sql
+SELECT 'artist' AS kind, ArtistId AS id, Name AS title
+FROM Artist WHERE Name LIKE '%sabbath%'
+UNION ALL
+SELECT 'album', AlbumId, Title FROM Album WHERE Title LIKE '%sabbath%'
+UNION ALL
+SELECT 'track', TrackId, Name FROM Track WHERE Name LIKE '%sabbath%'
+ORDER BY title COLLATE NOCASE, kind, id
+LIMIT 3 OFFSET 0;
+```
+
+| Page | kind | id | title |
+|---:|---|---:|---|
+| 1 | album | 16 | Black Sabbath |
+| 1 | artist | 12 | Black Sabbath |
+| 1 | track | 149 | Black Sabbath |
+| 2 | track | 3278 | Black Sabbath |
+| 2 | album | 17 | Black Sabbath Vol. 4 (Remaster) |
+| 2 | track | 3285 | Sabbath, Bloody Sabbath |
+
+Set OFFSET to 3 for page two. Each request reads 4,125 records in 65 data page
+visits. The last table can change the first result, so a positive LIMIT still
+scans all inputs. A read error in any SELECT stops the query before the first row.
+
+Use up to eight ordering terms. Give a one-based result position or an unqualified
+name. The first SELECT with a matching alias or projected column wins. The first
+declared column at that position supplies the collation, even on an empty input.
+Use COLLATE BINARY, NOCASE or RTRIM to override it. ASC, DESC and NULLS FIRST
+or LAST apply to each key. Use a unique final key for repeatable pages.
+
+When LIMIT plus OFFSET fits, the [sorter](measurements.md#two-million-candidates)
+keeps at most that many rows. Otherwise the full result must fit. The limits are
+65,536 retained rows, 1,048,576 fields and 16 MiB of retained text and BLOBs.
+LIMIT 0 still checks all columns and parameters before skipping the reads.
 
 ### Numbering tracks within an album
 

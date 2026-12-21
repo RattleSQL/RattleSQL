@@ -5,7 +5,7 @@ use crate::function::Calculation;
 use crate::group::Kind;
 use crate::filter::Test;
 use crate::tree::Bounds;
-use crate::sql::{self, Item, Plan, Prepared, PrepareError};
+use crate::sql::{self, Item, Plan, Prepared, PrepareError, Target};
 use crate::token::Tokens;
 
 pub struct Outer {
@@ -174,7 +174,8 @@ fn validate(inner: &[String]) -> Check<()> {
     Ok(())
 }
 
-fn bind(items: Vec<sql::Projection>, source: &Option<String>, inner: &[String]) -> Check<Outer> {
+fn bind(items: Vec<sql::Projection>, source: &Option<String>, inner: &[String],
+        target: &mut Target<'_>) -> Check<Outer> {
     let mut slots = Vec::new();
     let mut names = Vec::new();
     let mut calculations = Vec::new();
@@ -182,6 +183,7 @@ fn bind(items: Vec<sql::Projection>, source: &Option<String>, inner: &[String]) 
     let width = items.len();
     for (Item { kind, field, label, expression, .. }, sign, calc, pair) in items {
         if pair.is_some() { return Err("expected a computed aggregate"); }
+        if let Some(name) = &label { target.label(name, names.len()); }
         if let Some(owner) = field.owner {
             let Some(alias) = source else { return Err("unknown subquery qualifier"); };
             if !owner.eq_ignore_ascii_case(alias) { return Err("unknown subquery qualifier"); }
@@ -231,6 +233,7 @@ fn bind(items: Vec<sql::Projection>, source: &Option<String>, inner: &[String]) 
             }
         } else {
             for i in 0..inner.len() {
+                target.label(&inner[i], names.len());
                 slots.push(i);
                 names.push(inner[i].to_string());
             }
@@ -341,7 +344,8 @@ fn side(t: &mut Tokens<'_>, schema: &[Row], params: &[Cell<'_>], next: &mut usiz
     Ok((input, Some(result.plan)))
 }
 
-pub fn joined(schema: &[Row], query: &str, params: &[Cell<'_>]) -> Prepared<Option<(Plan, Inputs)>> {
+pub fn joined(schema: &[Row], query: &str, params: &[Cell<'_>],
+              target: Target<'_>) -> Prepared<Option<(Plan, Inputs)>> {
     if !joins_results(query)? { return Ok(None); }
     let mut t = Tokens { rest: query };
     let mut next = 0;
@@ -364,7 +368,7 @@ pub fn joined(schema: &[Row], query: &str, params: &[Cell<'_>]) -> Prepared<Opti
     let mode = sql::join_keyword(&mut t)?.ok_or("expected a join")?;
     let (other, right) = side(&mut t, schema, params, &mut next, &mut definitions)?;
     if definitions.iter().any(|d| d.result.is_some()) { return Err(PrepareError::Sql("unused CTE source")); }
-    let plan = sql::result_select(t, items, distinct, params, next, input, Some((other, mode)), None)?;
+    let plan = sql::result_select(t, items, distinct, params, next, input, Some((other, mode)), target)?;
     Ok(Some((plan, Inputs { left, right })))
 }
 
@@ -416,7 +420,7 @@ fn each_projection(schema: &[Row], query: &str, params: &[Cell<'_>],
         || item.needs_buffer() || calc.is_some()) {
         return Err(PrepareError::Sql("expected a plain JSON table projection"));
     }
-    let mut projection = bind(items, &source, &result.plan.column_names)?;
+    let mut projection = bind(items, &source, &result.plan.column_names, &mut Target::Result)?;
     expose(&mut projection.names, columns)?;
     for (i, slot) in projection.slots.iter().enumerate() {
         if projection.slots[..i].contains(slot) { return Err(PrepareError::Sql("repeated JSON table column")); }
@@ -437,7 +441,7 @@ fn each_projection(schema: &[Row], query: &str, params: &[Cell<'_>],
 fn base(schema: &[Row], query: &str, params: &[Cell<'_>], columns: Option<Vec<String>>) -> Prepared<ResultSet> {
     if each_source(from(query)) { return each_projection(schema, query, params, columns); }
     let mut types = Vec::new();
-    let mut plan = sql::parse(schema, query, params, Some(&mut types))?;
+    let mut plan = sql::parse(schema, query, params, Target::Derived(&mut types))?;
     expose(&mut plan.column_names, columns)?;
     Ok(ResultSet { plan, types })
 }
@@ -458,7 +462,7 @@ fn orders_by_window(mut probe: Tokens<'_>) -> bool {
 
 fn layer(mut t: Tokens<'_>, (items, distinct): Outputs, source: Option<String>, names: &[String],
          types: &[sql::Domain], params: &[Cell<'_>], mut next: usize,
-         output: Option<&mut Vec<sql::Domain>>) -> Prepared<Outer> {
+         mut target: Target<'_>) -> Prepared<Outer> {
     let mut filter = None;
     let booleans = !names.iter().any(|s| sql::boolean_name(s));
     if t.eat("where") {
@@ -488,7 +492,7 @@ fn layer(mut t: Tokens<'_>, (items, distinct): Outputs, source: Option<String>, 
     let count = items.len() == 1 && matches!(items[0].0.kind, Kind::All) && items[0].3.is_none();
     let buffered = items.iter().any(|(item, ..)| item.needs_buffer()) || orders_by_window(Tokens { rest: t.rest });
     if buffered || probe.eat("group") || probe.eat("having") || (aggregate && !count) {
-        let plan = sql::computed_result(t, items, distinct, source, names, types, params, next, output)?;
+        let plan = sql::computed_result(t, items, distinct, source, names, types, params, next, target)?;
         let take = match &plan.groups {
             Some(groups) => groups.order.take,
             None => plan.sort.as_ref().ok_or("missing window order")?.take,
@@ -497,7 +501,7 @@ fn layer(mut t: Tokens<'_>, (items, distinct): Outputs, source: Option<String>, 
                             calculations: Vec::new(), filter, skip: 0, take, keys: Vec::new(), unique: Vec::new() };
         return Ok(outer);
     }
-    let mut outer = bind(items, &source, names)?;
+    let mut outer = bind(items, &source, names, &mut target)?;
     outer.filter = filter;
     outer.ordering(&mut t, &source, names, types, distinct)?;
     let mut page = Bounds::all();
@@ -505,7 +509,14 @@ fn layer(mut t: Tokens<'_>, (items, distinct): Outputs, source: Option<String>, 
     sql::finish(&mut t, params, &mut next, &mut page, booleans)?;
     outer.skip = page.offset;
     outer.take = page.limit;
-    if let Some(out) = output {
+    if let Target::Ordered(order) = target {
+        let direct = |i: usize| !outer.count && !outer.computed(i);
+        order.resolve(|name| (0..outer.names.len()).find(|&i|
+            direct(i) && names[outer.slots[i]].eq_ignore_ascii_case(name)));
+        for i in 0..outer.names.len() {
+            if direct(i) { order.declare(i, types[outer.slots[i]].collation); }
+        }
+    } else if let Target::Derived(out) = target {
         // Hidden sort keys do not cross the next FROM boundary.
         for i in 0..outer.names.len() {
             out.push(if outer.count || outer.computed(i) { sql::Domain::expression(true) }
@@ -536,13 +547,14 @@ struct Chain {
 
 impl Chain {
     fn add(&mut self, t: Tokens<'_>, items: Outputs, source: Option<String>,
-           params: &[Cell<'_>], next: usize, more: bool, columns: Option<Vec<String>>) -> Prepared<()> {
+           params: &[Cell<'_>], next: usize, more: bool, columns: Option<Vec<String>>,
+           target: Target<'_>) -> Prepared<()> {
         let names = match self.layers.last() {
             Some(previous) => previous.columns(),
             None => &self.result.plan.column_names,
         };
         let mut types = Vec::new();
-        let output = if more { Some(&mut types) } else { None };
+        let output = if more { Target::Derived(&mut types) } else { target };
         let mut outer = layer(t, items, source, names, &self.result.types, params, next, output)?;
         if more {
             let names = match &mut outer.computed {
@@ -589,7 +601,8 @@ fn named(t: &mut Tokens<'_>, name: String) -> Check<Option<String>> {
     Ok(Some(match sql::alias(t, true)? { Some(alias) => alias, None => name }))
 }
 
-pub fn prepare(schema: &[Row], query: &str, params: &[Cell<'_>]) -> Prepared<(Plan, Vec<Outer>)> {
+pub fn prepare(schema: &[Row], query: &str, params: &[Cell<'_>],
+               target: Target<'_>) -> Prepared<(Plan, Vec<Outer>)> {
     let mut t = Tokens { rest: query };
     let source_start = if query.contains('(') { from(query).rest } else { "" };
     let (mut chain, items, source, next) = if t.eat("with") {
@@ -613,7 +626,7 @@ pub fn prepare(schema: &[Row], query: &str, params: &[Cell<'_>]) -> Prepared<(Pl
                 let alias = inner.name()?;
                 if !alias.eq_ignore_ascii_case(&first) { return Err(PrepareError::Sql("expected first CTE")); }
                 let source = named(&mut inner, alias)?;
-                chain.add(inner, items, source, slice, at, true, columns)?;
+                chain.add(inner, items, source, slice, at, true, columns, Target::Result)?;
                 second = Some((name, None));
             } else {
                 // Validate and bind an independent CTE even if unused.
@@ -637,7 +650,7 @@ pub fn prepare(schema: &[Row], query: &str, params: &[Cell<'_>]) -> Prepared<(Pl
         (Chain { result, layers: Vec::new() }, items, source, next)
     } else {
         if !source_start.trim_start().starts_with('(') {
-            return Ok((sql::parse(schema, query, params, None)?, Vec::new()));
+            return Ok((sql::parse(schema, query, params, target)?, Vec::new()));
         }
         let mut next = 0;
         let items = outputs(&mut t, params, &mut next)?;
@@ -651,13 +664,13 @@ pub fn prepare(schema: &[Row], query: &str, params: &[Cell<'_>]) -> Prepared<(Pl
             let source = sql::alias(&mut inner, true)?;
             let slice = prefix.get(at..at+n).ok_or(PrepareError::Bind("missing parameter"))?;
             let mut chain = Chain { result: base(schema, input, slice, None)?, layers: Vec::new() };
-            chain.add(inner, projection, source, prefix, at+n, true, None)?;
+            chain.add(inner, projection, source, prefix, at+n, true, None, Target::Result)?;
             chain
         } else {
             Chain { result: base(schema, sql, prefix, None)?, layers: Vec::new() }
         };
         (chain, items, sql::alias(&mut t, true)?, next+count)
     };
-    chain.add(t, items, source, params, next, false, None)?;
+    chain.add(t, items, source, params, next, false, None, target)?;
     Ok((chain.result.plan, chain.layers))
 }

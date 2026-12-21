@@ -3276,9 +3276,66 @@ fn page_number(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize, boolea
     }
 }
 
+// Resolve a name once, in the first SELECT where it matches. Within
+// that SELECT, aliases (including expanded stars) precede source names.
+// A name found on the right can still inherit a collation from the left.
+enum ResultKey { Position(usize), Name(String) }
+
+pub struct CompoundOrder {
+    terms: Vec<(ResultKey, Direction)>,
+    declared: Vec<(usize, Option<Collation>)>,
+}
+
+pub enum Target<'a> {
+    Result,
+    Derived(&'a mut Vec<Domain>),
+    Ordered(&'a mut CompoundOrder),
+}
+
+impl Target<'_> {
+    pub fn label(&mut self, name: &str, i: usize) {
+        if let Self::Ordered(order) = self {
+            order.resolve(|s| if s.eq_ignore_ascii_case(name) { Some(i) } else { None });
+        }
+    }
+}
+
+impl CompoundOrder {
+    pub fn target(&mut self) -> Target<'_> {
+        if self.terms.is_empty() { Target::Result } else { Target::Ordered(self) }
+    }
+
+    pub fn resolve(&mut self, lookup: impl Fn(&str) -> Option<usize>) {
+        for (key, _) in &mut self.terms {
+            if let ResultKey::Name(name) = key {
+                if let Some(i) = lookup(name) { *key = ResultKey::Position(i); }
+            }
+        }
+    }
+
+    // Even an empty SELECT can supply the default. Expressions and
+    // hidden rowids have no declaration. An unknown collation must
+    // fail unless the term itself specifies a comparator.
+    pub fn declare(&mut self, i: usize, mode: Option<Collation>) {
+        if !self.declared.iter().any(|(k, _)| *k == i) { self.declared.push((i, mode)); }
+    }
+
+    pub fn bind(self, width: usize) -> Check<Vec<(usize, Direction)>> {
+        let mut keys = Vec::new();
+        for (key, mut dir) in self.terms {
+            let ResultKey::Position(i) = key else { return Err("unknown UNION ALL ordering column"); };
+            if i >= width { return Err("result position out of range"); }
+            if let Some((_, mode)) = self.declared.iter().find(|(k, _)| *k == i) { dir.inherit(*mode)?; }
+            keys.push((i, dir));
+        }
+        Ok(keys)
+    }
+}
+
 // Only a top-level UNION ALL starts a new SELECT. Preserve each arm's
 // original text for column names and reserve '?' in lexical order.
 pub struct Compound<'a> {
+    pub order: CompoundOrder,
     pub arms: Vec<(&'a str, usize)>, // SQL and end of parameter range
     pub skip: usize,
     pub take: usize,
@@ -3293,6 +3350,7 @@ pub fn compound<'a>(query: &'a str, params: &[Cell<'_>]) -> Prepared<Option<Comp
     let mut depth = 0usize;
     let mut arms = Vec::new();
     let mut suffix = false;
+    let mut order = CompoundOrder { terms: Vec::new(), declared: Vec::new() };
     let mut bounds = Bounds::all();
     let mut end = query.len();
     while !t.rest.trim_start().is_empty() {
@@ -3312,12 +3370,22 @@ pub fn compound<'a>(query: &'a str, params: &[Cell<'_>]) -> Prepared<Option<Comp
                 t.expect("select")?;
             } else if word.eq_ignore_ascii_case("order") || word.eq_ignore_ascii_case("limit") {
                 if arms.is_empty() { suffix = true; continue; }
-                if word.eq_ignore_ascii_case("order") {
-                    return Err(PrepareError::Sql("ORDER BY on UNION ALL is unsupported"));
-                }
                 if count > params.len() { return Err(PrepareError::Bind("missing parameter")); }
                 let mut next = count;
                 let mut tail = Tokens { rest: &query[at..] };
+                if tail.eat("order") {
+                    tail.expect("by")?;
+                    loop {
+                        if order.terms.len() == 8 { return Err(PrepareError::Sql("at most eight ordering terms")); }
+                        if tail.eat("null") { return Err(PrepareError::Sql("expected a result column")); }
+                        let key = match ordinal(&mut tail, i32::MAX as usize)? {
+                            Some(i) => ResultKey::Position(i),
+                            None => ResultKey::Name(tail.name()?),
+                        };
+                        order.terms.push((key, sort_direction(&mut tail, false)?));
+                        if !tail.eat(",") { break; }
+                    }
+                }
                 finish(&mut tail, params, &mut next, &mut bounds, true)?;
                 end = at;
                 break;
@@ -3327,7 +3395,7 @@ pub fn compound<'a>(query: &'a str, params: &[Cell<'_>]) -> Prepared<Option<Comp
     if arms.is_empty() { return Ok(None); }
     arms.push((query[begin..end].trim_end(), count));
     if count < params.len() && end == query.len() { return Err(PrepareError::Bind("unused parameter")); }
-    Ok(Some(Compound { arms, skip: bounds.offset, take: bounds.limit }))
+    Ok(Some(Compound { arms, order, skip: bounds.offset, take: bounds.limit }))
 }
 
 pub fn finish(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize,
@@ -3376,7 +3444,7 @@ pub(crate) fn end_read(t: &mut Tokens<'_>, next: usize, expected: usize) -> Prep
     Ok(())
 }
 
-fn constants(t: &mut Tokens<'_>, params: &[Cell<'_>]) -> Prepared<Plan> {
+fn constants(t: &mut Tokens<'_>, params: &[Cell<'_>], target: &mut Target<'_>) -> Prepared<Plan> {
     let mut next = 0;
     let mut values = Vec::new();
     let mut column_names = Vec::new();
@@ -3399,6 +3467,7 @@ fn constants(t: &mut Tokens<'_>, params: &[Cell<'_>]) -> Prepared<Plan> {
         let name = &start[..start.len()-t.rest.len()];
         column_names.push(match alias(t, false)? {
             Some(n) => {
+                target.label(&n, column_names.len());
                 if boolean_name(&n) { booleans = false; }
                 n
             }
@@ -3584,12 +3653,12 @@ pub(crate) fn projections(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut us
     Ok(projected)
 }
 
-pub fn parse(schema: &[Row], query: &str, params: &[Cell<'_>], derived: Option<&mut Vec<Domain>>) -> Prepared<Plan> {
+pub fn parse(schema: &[Row], query: &str, params: &[Cell<'_>], mut target: Target<'_>) -> Prepared<Plan> {
     let mut next = 0;
     let mut t = Tokens { rest: query };
     if t.eat("values") {
         let plan = values(&mut t, params)?;
-        if let Some(types) = derived {
+        if let Target::Derived(types) = target {
             for _ in &plan.column_names { types.push(Domain::expression(true)); }
         }
         return Ok(plan);
@@ -3604,8 +3673,8 @@ pub fn parse(schema: &[Row], query: &str, params: &[Cell<'_>], derived: Option<&
             if token.eq_ignore_ascii_case("from") { from = true; break; }
         }
         if !from {
-            let plan = constants(&mut t, params)?;
-            if let Some(types) = derived {
+            let plan = constants(&mut t, params, &mut target)?;
+            if let Target::Derived(types) = target {
                 for _ in &plan.column_names { types.push(Domain::expression(true)); }
             }
             return Ok(plan);
@@ -3621,7 +3690,7 @@ pub fn parse(schema: &[Row], query: &str, params: &[Cell<'_>], derived: Option<&
     let left = match alias(&mut t, true)? { Some(a) => a, None => name.to_string() };
     let (root, ddl) = crate::find_table(schema, &name)?;
     let input = Input { root, name, left, table: columns(ddl)?, result: false };
-    bind_select(schema, t, projected, distinct, params, next, derived, input, None)
+    bind_select(schema, t, projected, distinct, params, next, target, input, None)
 }
 
 // With one row-dependent argument, the first non-NULL constant
@@ -3673,10 +3742,10 @@ pub struct Input {
 // There is no physical rowid, DDL, secondary index or pager for this input.
 pub fn computed_result(t: Tokens<'_>, items: Vec<Projection>, distinct: bool,
                     source: Option<String>, names: &[String], domains: &[Domain],
-                    params: &[Cell<'_>], next: usize, output: Option<&mut Vec<Domain>>) -> Prepared<Plan> {
+                    params: &[Cell<'_>], next: usize, target: Target<'_>) -> Prepared<Plan> {
     let left = match source { Some(alias) => alias, None => String::new() };
     let input = result_input(0, left, names, domains)?;
-    let plan = result_select(t, items, distinct, params, next, input, None, output)?;
+    let plan = result_select(t, items, distinct, params, next, input, None, target)?;
     if plan.groups.is_none() && !matches!(&plan.sort, Some(order) if order.window.is_some()) {
         return Err(PrepareError::Sql("expected groups or window functions over a subquery"));
     }
@@ -3711,8 +3780,8 @@ pub fn result_input(root: u32, left: String, names: &[String], domains: &[Domain
 
 pub fn result_select(t: Tokens<'_>, items: Vec<Projection>, distinct: bool,
                      params: &[Cell<'_>], next: usize, input: Input,
-                     right: Option<(Input, JoinMode)>, output: Option<&mut Vec<Domain>>) -> Prepared<Plan> {
-    bind_select(&[], t, items, distinct, params, next, output, input, right)
+                     right: Option<(Input, JoinMode)>, target: Target<'_>) -> Prepared<Plan> {
+    bind_select(&[], t, items, distinct, params, next, target, input, right)
 }
 
 fn aggregate_column(kind: &Kind, col: &crate::schema::Column) -> Prepared<()> {
@@ -3729,9 +3798,9 @@ fn aggregate_column(kind: &Kind, col: &crate::schema::Column) -> Prepared<()> {
 }
 
 fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, distinct: bool,
-               params: &[Cell<'_>], mut next: usize, derived: Option<&mut Vec<Domain>>,
+               params: &[Cell<'_>], mut next: usize, mut target: Target<'_>,
                input: Input, right: Option<(Input, JoinMode)>) -> Prepared<Plan> {
-    let nested = derived.is_some();
+    let nested = matches!(target, Target::Derived(_));
     let Input { mut root, name, left, mut table, result } = input;
     let mut column_names = Vec::new();
     let booleans = !projected.iter().any(|(item, _, _, _)| match &item.label {
@@ -3771,6 +3840,7 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
     let mut filters = Vec::new();
     for (output, unary, calc, pair) in projected {
         let Item { kind, field, label, expression, window: spec, filter, choice, concat, .. } = output.bind(&table, visible)?;
+        if let Some(name) = &label { target.label(name, slots.len()); }
         if let Some((key, label)) = concat {
             labels.push((slots.len(), label_key(&key, &table, visible)?, label));
         }
@@ -3863,7 +3933,7 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
             } else if let Some(label) = label {
                 aliases.push(Label { name: label.to_string(), output: slots.len()-1, source: Some(slot) });
                 column_names.push(label);
-            } else if derived.is_some() {
+            } else if nested {
                 // Like Turso ResultSetColumn::subquery_column_name, preserve
                 // the written column spelling, even for a rowid synonym.
                 column_names.push(field.column.ok_or("missing output column")?);
@@ -3883,19 +3953,32 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
                 // An earlier star wins over a later AS with the same name.
                 let slot = if join.is_none() && cols[i].alias { cols.len() } else { i };
                 kinds.push(Kind::Key);
+                target.label(&cols[i].name, slots.len());
                 aliases.push(Label { name: cols[i].name.to_string(), output: slots.len(), source: Some(slot) });
                 slots.push(slot);
                 column_names.push(cols[i].name.to_string());
             }
         }
     }
-    if let Some(types) = derived {
-        for i in 0..slots.len() {
-            // A computed value has no column affinity. The supported
-            // functions and aggregates have BINARY result collation.
-            let computed = slots[i] > cols.len() || !matches!(kinds[i], Kind::Key)
-                || calculations.iter().any(|(slot, _)| *slot == i);
-            types.push(if computed { Domain::expression(true) } else { domain(&table, slots[i]) });
+    let direct = |i: usize| slots[i] <= cols.len() && matches!(kinds[i], Kind::Key)
+        && !calculations.iter().any(|(slot, _)| *slot == i);
+    match target {
+        Target::Result => {}
+        Target::Derived(types) => {
+            for i in 0..slots.len() {
+                types.push(if direct(i) { domain(&table, slots[i]) } else { Domain::expression(true) });
+            }
+        }
+        Target::Ordered(order) => {
+            order.resolve(|name| {
+                let key = visible.slot(&table, &None, name).ok()?;
+                (0..slots.len()).find(|&i| direct(i) && slots[i] == key)
+            });
+            for i in 0..slots.len() {
+                if direct(i) && slots[i] < cols.len() && !cols[slots[i]].alias {
+                    order.declare(i, cols[slots[i]].collation);
+                }
+            }
         }
     }
     // Bind the entire SELECT list first. Sibling expressions and the

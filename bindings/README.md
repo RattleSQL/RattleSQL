@@ -354,9 +354,11 @@ require a different link for this shared object. No verdict covers the
 library loaded by Python. Its callers must uphold the C contract.
 
 `make bindings-test` builds the shared library and C consumer and runs
-the Python tests. Python and Node share [1,259 parameter cases](fixture.py)
-compared with SQLite 3.46 or later and 636 explicit rejections.
-[Python](test_parameters.py) also compares 18,000 JSON queries, 5,000 pairs
+the Python tests. Python and Node share [1,267 parameter cases](fixture.py)
+compared with SQLite 3.46 or later and 641 explicit rejections.
+For UNION ALL, [Python](test_parameters.py) checks 3,072 pages and 5,000 orders
+with mixed storage classes.
+It also compares 18,000 JSON queries, 5,000 pairs
 of numeric aggregates and 2,048 [filtered pairs](../docs/dialect.md#subtracting-filtered-counts)
 on byte images. These include duplicate JSON keys, empty inputs and
 groups with only NULL values. [One test](test_reopened.py) kills a separate Rattle writer

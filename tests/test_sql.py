@@ -69,6 +69,85 @@ class QueryTests(DatabaseCase):
             with self.subTest(sql=sql):
                 self.cli(sql, error=True)
 
+    def test_union_order(self):
+        # Turso's compound-select-orderby.sqltest. Keep duplicates, even
+        # if another SELECT has the same two fields on this page.
+        self.create("""CREATE TABLE t1(a INTEGER,b TEXT,c INTEGER);
+                       INSERT INTO t1 VALUES (3,'cherry',30),(1,'apple',10),(5,'elderberry',50),
+                           (2,'banana',20),(4,'date',40);
+                       CREATE TABLE t2(a INTEGER,b TEXT,c INTEGER);
+                       INSERT INTO t2 VALUES (6,'fig',60),(2,'banana',20),(8,'honeydew',80),
+                           (4,'date',40),(7,'grape',70);
+                       CREATE TABLE t(id INTEGER PRIMARY KEY, a TEXT, b TEXT COLLATE NOCASE, c TEXT COLLATE RTRIM);
+                       INSERT INTO t VALUES (1,'e','M','Z '),(2,'Z','a','Z'),(3,'c','z','A'),(4,NULL,NULL,NULL);
+                       CREATE INDEX ix ON t(a);
+                       CREATE TABLE u(n TEXT COLLATE NOCASE,k INTEGER PRIMARY KEY) WITHOUT ROWID;
+                       INSERT INTO u SELECT b,id FROM t;""")
+        self.compare(
+            "SELECT a, b FROM t1 UNION ALL SELECT a, b FROM t2 ORDER BY 1",
+            "SELECT a, b FROM t1 UNION ALL SELECT a, b FROM t2 ORDER BY b",
+            "SELECT a, b FROM t1 UNION ALL SELECT a, b FROM t2 ORDER BY 1 DESC",
+            "SELECT a, b FROM t1 UNION ALL SELECT a, b FROM t2 ORDER BY 2 DESC",
+            "SELECT a, b, c FROM t1 UNION ALL SELECT a, b, c FROM t2 ORDER BY c, a",
+            "SELECT a, b FROM t1 UNION ALL SELECT a, b FROM t2 ORDER BY 1 LIMIT 3",
+            "SELECT a, b FROM t1 UNION ALL SELECT a, b FROM t2 ORDER BY 1 LIMIT 3 OFFSET 2",
+            "SELECT a AS val, b AS label FROM t1 UNION ALL SELECT a, b FROM t2 ORDER BY val DESC",
+            "SELECT a * 10 AS val FROM t1 UNION ALL SELECT a * 10 FROM t2 ORDER BY 1",
+            "SELECT a, b FROM t1 UNION ALL SELECT NULL, NULL ORDER BY 1",
+            "SELECT a, b FROM t1 WHERE a > 2 UNION ALL SELECT a, b FROM t2 WHERE a < 7 ORDER BY 1",
+            "SELECT a, b, c FROM t1 UNION ALL SELECT a, b, c FROM t2 ORDER BY c ASC, b DESC",
+            "SELECT 'c' UNION ALL SELECT 'a' UNION ALL SELECT 'b' ORDER BY 1 DESC",
+            "SELECT a FROM t1 UNION ALL SELECT a FROM t2 ORDER BY a",
+            "SELECT 'a' AS x UNION ALL SELECT 'B' ORDER BY 1 COLLATE NOCASE",
+            "SELECT 'b' AS x UNION ALL SELECT 'A' ORDER BY x COLLATE NOCASE",
+            "SELECT 'a' AS x UNION ALL SELECT 'B' ORDER BY 1 COLLATE NOCASE DESC",
+            "SELECT a,b AS a FROM t UNION ALL SELECT b,a FROM t WHERE 0 ORDER BY a",
+            "SELECT a AS z,b FROM t UNION ALL SELECT b,a FROM t WHERE 0 ORDER BY a",
+            "SELECT a AS z,b AS z FROM t UNION ALL SELECT b,a FROM t WHERE 0 ORDER BY z",
+            "SELECT a AS z,b FROM t UNION ALL SELECT a,b AS later FROM t ORDER BY LaTeR NULLS LAST,1",
+            'SELECT 9 AS x UNION ALL SELECT 2 AS "first name" ORDER BY "first name"',
+            "SELECT 2 AS x UNION ALL SELECT 1 AS y ORDER BY y LIMIT 1",
+            "SELECT n,k FROM u UNION ALL SELECT b,id FROM t ORDER BY n,2",
+            "SELECT a FROM t WHERE a='c' UNION ALL SELECT b FROM t ORDER BY 1",
+            "SELECT * FROM t UNION ALL SELECT * FROM t ORDER BY c,2,1",
+            "SELECT c,id FROM t UNION ALL SELECT a,id FROM t ORDER BY c,2 DESC",
+            "SELECT 'B' AS x UNION ALL SELECT b FROM t ORDER BY x",
+            "SELECT 1 UNION ALL SELECT b FROM t WHERE 0 UNION ALL SELECT a FROM t ORDER BY 1",
+            "SELECT a FROM t WHERE 0 UNION ALL SELECT b FROM t ORDER BY 1",
+            "SELECT id FROM t WHERE 0 UNION ALL SELECT b FROM t ORDER BY 1",
+            "SELECT b FROM t UNION ALL SELECT 'B' ORDER BY 1 COLLATE BINARY",
+            "SELECT b,id FROM (SELECT id,b FROM t) q UNION ALL SELECT 'B',13 ORDER BY b",
+            "SELECT b,id FROM t UNION ALL SELECT a,id FROM t ORDER BY b COLLATE RTRIM DESC NULLS FIRST,id",
+            "SELECT a,count(*) AS cnt FROM t GROUP BY a UNION ALL SELECT 'x',2 ORDER BY cnt,a",
+            "SELECT id,row_number() OVER (ORDER BY b) AS rn FROM t UNION ALL SELECT 1,3 ORDER BY rn,id",
+            "SELECT count(*) AS n FROM t1 UNION ALL SELECT count(*) FROM u ORDER BY n LIMIT 1",
+            "SELECT 1 UNION ALL SELECT 1.0 UNION ALL SELECT NULL UNION ALL SELECT x'00ff' "
+            "UNION ALL SELECT '1' ORDER BY 1 DESC NULLS FIRST",
+        )
+        for sql in ("SELECT t1.b FROM t1 UNION ALL SELECT t2.b FROM t2 ORDER BY t1.c",
+                    "SELECT t1.b FROM t1 UNION ALL SELECT t2.b FROM t2 ORDER BY t3.y"):
+            with closing(sqlite3.connect(self.file)) as db, self.assertRaises(sqlite3.OperationalError):
+                db.execute(sql)
+            self.cli(sql, error=True)
+        for term in ("0", "2", "-1", "6641019685895816357", "1.5", "a", "NULL", "?", "1+0",
+                     "1 DESC ASC", "1 NULLS", "1 COLLATE custom", "1,", ",".join(["1"]*9)):
+            with self.subTest(term=term):
+                self.cli(f"SELECT 1 UNION ALL SELECT b FROM t ORDER BY {term} LIMIT 0", error=True)
+
+    def test_union_budget(self):
+        self.create("""CREATE TABLE t(id INTEGER PRIMARY KEY,k INTEGER);
+                       WITH RECURSIVE n(i) AS (VALUES (1) UNION ALL SELECT i+1 FROM n WHERE i<65537)
+                       INSERT INTO t SELECT i, i%7 FROM n;""")
+        sql = "SELECT k,id FROM t WHERE id<=32768 UNION ALL SELECT k,id FROM t WHERE id>32768 ORDER BY k"
+        self.compare(sql + " LIMIT 1", sql + " LIMIT 5 OFFSET 9", sql + " LIMIT 2 OFFSET 65534")
+        for suffix in ("", " LIMIT 1 OFFSET 65536"):
+            self.assertIn("sort row", self.cli(sql + suffix, error=True))
+        self.create("""CREATE TABLE t(k INTEGER,b BLOB);
+                       INSERT INTO t VALUES(1,zeroblob(8388608)),(2,zeroblob(8388608)),(3,x'01');""")
+        sql = "SELECT k,b FROM t WHERE k<3 UNION ALL SELECT k,b FROM t WHERE k=3 ORDER BY 1 DESC"
+        self.compare(sql + " LIMIT 0", sql + " LIMIT 1")
+        self.assertIn("sort payload", self.cli(sql, error=True))
+
     def test_union_all(self):
         self.create("""CREATE TABLE co(x);
                        INSERT INTO co VALUES(3),(1),(1),(2);
@@ -103,7 +182,7 @@ class QueryTests(DatabaseCase):
                     "SELECT 1 UNION ALL", "SELECT 1 UNION ALL SELECT 1,2 LIMIT 0",
                     "SELECT 1 UNION ALL SELECT missing FROM t LIMIT 1",
                     "SELECT x FROM co ORDER BY x UNION ALL SELECT 2",
-                    "SELECT 1 LIMIT 1 UNION ALL SELECT 2", "SELECT 1 UNION ALL SELECT 2 ORDER BY 1",
+                    "SELECT 1 LIMIT 1 UNION ALL SELECT 2", "SELECT 1 UNION ALL SELECT 2 ORDER BY 1 UNION ALL SELECT 3",
                     "SELECT 1; UNION ALL SELECT 2", "SELECT 1 UNION ALL SELECT 2; SELECT 3",
                     "SELECT 1 UNION ALL SELECT 2 LIMIT 1 UNION ALL SELECT 3", "SELECT 1 UNION ALL VALUES(2)",
                     "SELECT 1 UNION ALL DELETE FROM t", "SELECT 1 UNION ALL SELECT 2 UNION ALL SELECT ?",
@@ -755,7 +834,9 @@ class QueryTests(DatabaseCase):
             db.create_collation("private", lambda a, b: (a > b) - (a < b))
             db.executescript("CREATE TABLE t(id INTEGER PRIMARY KEY, k TEXT COLLATE private);"
                              "INSERT INTO t VALUES (1,'a'),(2,'Z');")
-        self.compare("SELECT id FROM t ORDER BY k COLLATE NOCASE", "SELECT id FROM t ORDER BY k COLLATE BINARY")
+        self.compare("SELECT id FROM t ORDER BY k COLLATE NOCASE", "SELECT id FROM t ORDER BY k COLLATE BINARY",
+                     "SELECT 'B' AS x UNION ALL SELECT k FROM t ORDER BY x COLLATE NOCASE")
+        self.cli("SELECT 'B' AS x UNION ALL SELECT k FROM t WHERE 0 ORDER BY x LIMIT 0", error=True)
         for term in ("k", "k COLLATE custom", "k COLLATE NOCASE COLLATE BINARY", "k DESC COLLATE BINARY"):
             for source in ("t", "(SELECT id,k FROM t)"):
                 self.cli(f"SELECT id FROM {source} ORDER BY {term} LIMIT 0", error=True)

@@ -68,6 +68,7 @@ pub struct Statement<'db> {
     db: &'db Database,
     first: Arm,
     rest: Vec<Arm>,
+    order: Vec<(usize, sort::Direction)>,
     skip: usize,
     take: usize,
 }
@@ -135,32 +136,42 @@ impl Database {
     }
 
     pub fn prepare_detailed(&self, query: &str, params: &[Cell<'_>]) -> Result<Statement<'_>, PrepareError> {
-        let Some(compound) = sql::compound(query, params)? else {
-            let first = self.prepare_arm(query, params)?;
-            return Ok(Statement { db: self, first, rest: Vec::new(), skip: 0, take: usize::MAX });
+        let Some(mut compound) = sql::compound(query, params)? else {
+            let first = self.prepare_arm(query, params, None)?;
+            return Ok(Statement { db: self, first, rest: Vec::new(), order: Vec::new(), skip: 0, take: usize::MAX });
         };
         // Bind even the arms a LIMIT will skip. No callback may see a
         // partial statement or a header from the wrong SELECT.
         let mut arms = compound.arms.into_iter();
         let (text, mut at) = arms.next().ok_or(PrepareError::Sql("empty compound query"))?;
-        let first = self.prepare_arm(text, params.get(..at).ok_or(PrepareError::Bind("missing parameter"))?)?;
+        let first = self.prepare_arm(text, params.get(..at).ok_or(PrepareError::Bind("missing parameter"))?,
+                                     Some(&mut compound.order))?;
         let mut rest = Vec::new();
         for (sql, end) in arms {
-            let arm = self.prepare_arm(sql, params.get(at..end).ok_or(PrepareError::Bind("missing parameter"))?)?;
+            let arm = self.prepare_arm(sql, params.get(at..end).ok_or(PrepareError::Bind("missing parameter"))?,
+                                       Some(&mut compound.order))?;
             if arm.columns().len() != first.columns().len() {
                 return Err(PrepareError::Sql("UNION ALL column count mismatch"));
             }
             rest.push(arm);
             at = end;
         }
-        Ok(Statement { db: self, first, rest, skip: compound.skip, take: compound.take })
+        let width = first.columns().len();
+        let mut order = compound.order.bind(width)?;
+        // Heap replacements move rows. Use the original position as the
+        // final key both when selecting the prefix and when sorting it.
+        if !order.is_empty() { order.push((width, sort::ASC)); }
+        Ok(Statement { db: self, first, rest, order, skip: compound.skip, take: compound.take })
     }
 
-    fn prepare_arm(&self, query: &str, params: &[Cell<'_>]) -> sql::Prepared<Arm> {
-        if let Some((plan, inputs)) = derived::joined(&self.schema, query, params)? {
+    fn prepare_arm(&self, query: &str, params: &[Cell<'_>],
+                   mut order: Option<&mut sql::CompoundOrder>) -> sql::Prepared<Arm> {
+        let target = order.as_deref_mut().map_or(sql::Target::Result, |o| o.target());
+        if let Some((plan, inputs)) = derived::joined(&self.schema, query, params, target)? {
             return Ok(Arm { plan, layers: Vec::new(), inputs: Some(inputs) });
         }
-        let (plan, layers) = derived::prepare(&self.schema, query, params)?;
+        let target = order.map_or(sql::Target::Result, |o| o.target());
+        let (plan, layers) = derived::prepare(&self.schema, query, params, target)?;
         Ok(Arm { plan, layers, inputs: None })
     }
 }
@@ -253,6 +264,11 @@ impl Statement<'_> {
         // As in Turso's compound_select, one pair of counters spans the
         // result stream. An aggregate consumes a row even on empty input.
         let mut skip = self.skip;
+        let mut sorted = sort::Buffer::new();
+        let mut position = 0i64;
+        let limit = sort::page_size(self.skip, self.take);
+        // Projected cells already have their SQLite storage classes.
+        let real = if self.order.is_empty() { Vec::new() } else { vec![false; self.column_names().len()] };
         let mut sent = 0;
         let mut prior = 0;
         let mut stats = Stats { root: 0, pages_visited: 0, records_decoded: 0, second: None, extra: Vec::new(), matched: 0 };
@@ -263,6 +279,19 @@ impl Statement<'_> {
                 None => None,
             };
             let next = arm.run(db, callback, prior, &mut |row| {
+                if !self.order.is_empty() {
+                    if let Some(count) = limit {
+                        // Bound the incoming copy separately. The heap charges
+                        // replacements only after releasing the outgoing row.
+                        let mut candidate = sort::Buffer::new().copy_cells(row)?;
+                        candidate.id = position;
+                        position = position.checked_add(1).ok_or("too many UNION ALL rows")?;
+                        sorted.offer(candidate, count, &self.order, &real)?;
+                    } else {
+                        sorted.push_cells(row)?;
+                    }
+                    return Ok(tree::Flow::More);
+                }
                 if skip > 0 { skip -= 1; return Ok(tree::Flow::More); }
                 emit(row)?;
                 sent += 1;
@@ -270,6 +299,16 @@ impl Statement<'_> {
             })?;
             prior += next.visits();
             stats.append_scans(next);
+        }
+        if !self.order.is_empty() {
+            let ids = sorted.positions(&self.order, &real, &[]);
+            let mut cells = Vec::new();
+            for &i in ids.iter().skip(skip).take(self.take) {
+                cells.clear();
+                for value in &sorted.rows[i].fields { cells.push(value.cell()); }
+                emit(&cells)?;
+                sent += 1;
+            }
         }
         stats.matched = sent;
         Ok(stats)

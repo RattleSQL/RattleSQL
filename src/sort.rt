@@ -367,9 +367,8 @@ impl Order {
     // secondary key also supplies ascending rowids. The NULL plan may
     // reverse the scan when it can stop on the preferred flag.
     pub fn bound_rowids(&mut self, width: usize, reverse: &mut bool) {
-        if self.distinct || self.window.is_some() || self.take == 0 || *reverse { return; }
-        if self.skip > ROWS || self.take > ROWS - self.skip { return; }
-        let count = self.skip + self.take;
+        if self.distinct || self.window.is_some() || *reverse { return; }
+        let Some(count) = page_size(self.skip, self.take) else { return; };
         if let Some(prefix) = NullPrefix::plan(self, width, count, reverse) {
             self.retain = Retain::First(prefix);
         } else {
@@ -419,6 +418,13 @@ impl NullPrefix {
 const ROWS: usize = 65_536;
 const FIELDS: usize = 1_048_576;
 pub const BYTES: usize = 16_777_216;
+
+// Only use a heap when the requested prefix fits. A larger LIMIT or
+// OFFSET can still succeed if the entire input fits the ordinary sort.
+pub fn page_size(skip: usize, take: usize) -> Option<usize> {
+    if take == 0 || skip > ROWS || take > ROWS - skip { return None; }
+    Some(skip + take)
+}
 
 pub struct Buffer {
     pub rows: Vec<Row>,

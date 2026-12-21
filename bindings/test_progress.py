@@ -263,6 +263,18 @@ class Progress(unittest.TestCase):
                 self.assertEqual(events, list(range(interval, visits, interval)))
                 self.assertEqual(result, rows)
             self.assertTrue(visit(source, sql + " LIMIT 0", self.fail, params, on_progress=self.fail))
+            ordered = sql + " ORDER BY 1 DESC"
+            self.assertTrue(visit(source, ordered + " LIMIT 0", self.fail, params, on_progress=self.fail))
+            for stop in stops[:-1]:
+                events.clear()
+                self.assertFalse(visit(source, ordered + " LIMIT 1", self.fail, params,
+                                       on_progress=lambda n: events.append(n) or n < stop))
+                self.assertEqual(events, list(range(1, stop+1)))
+            result, events = [], []
+            self.assertFalse(visit(source, ordered, lambda row: result.append(row) or False, params,
+                                   on_progress=events.append))
+            self.assertEqual(events, list(range(1, visits)))
+            self.assertEqual(result, [(b"\x01",)])
 
     def test_progress_across_index_and_table(self):
         with closing(sqlite3.connect(self.path)) as db:
@@ -339,3 +351,5 @@ class Progress(unittest.TestCase):
         with self.assertRaisesRegex(rattlesql.OperationalError, "repeated page"):
             rattlesql.visit_image(bad, compound, prefix.append)
         self.assertEqual(prefix, [(7,)])
+        with self.assertRaisesRegex(rattlesql.OperationalError, "repeated page"):
+            rattlesql.visit_image(bad, compound + " ORDER BY answer LIMIT 1", self.fail)

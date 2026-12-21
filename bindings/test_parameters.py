@@ -111,6 +111,39 @@ class TypedParameters(unittest.TestCase):
                 sql = f"{left} UNION ALL {right} LIMIT ? OFFSET ?"
                 args = a + b + [take, skip]
                 self.compare_page(ref, db, sql, args)
+                for keys in ("2 DESC NULLS FIRST,1", "1 COLLATE NOCASE NULLS LAST,2 DESC"):
+                    sql = f"{left} UNION ALL {right} ORDER BY {keys} LIMIT ? OFFSET ?"
+                    self.compare_page(ref, db, sql, args)
+
+    def test_union_storage_order(self):
+        # A literal leaves the result collation open. An empty SELECT
+        # can supply it. The last two keys distinguish ties in every arm.
+        path = self.path.with_name("mixed.db")
+        values = [1, 1.0, 2, 2**63-1, -2**63, 2**53+1, 2**53, 0, -90, 999, 1.5, 0.5]
+        labels = ["A", "a", "B", "B ", "b", "a ", "C", "z", "Z", None, "α", "A\0b"]
+        with closing(sqlite3.connect(path)) as setup:
+            setup.execute("CREATE TABLE t(id INTEGER PRIMARY KEY,a TEXT,b TEXT COLLATE NOCASE,"
+                          "c TEXT COLLATE RTRIM,n,r REAL)")
+            setup.executemany("INSERT INTO t VALUES(?,?,?,?,?,?)", [
+                (i, s, s, s, n, float(n)) for i, (s, n) in enumerate(zip(labels, values))
+            ])
+            setup.commit()
+        rng = random.Random(10)
+        with closing(sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1", uri=True)) as ref, \
+                closing(rattlesql.connect_image(path.read_bytes())) as db:
+            for _ in range(5000):
+                arms = []
+                for i in range(rng.randint(2, 5)):
+                    key = rng.choice(["a", "b", "c", "n", "r", "id", "rowid", "lower(b)", "NULL",
+                                      "'z'", "1.0", "count(*)"])
+                    tie = "2" if key == "count(*)" else "id"
+                    where = rng.choice([" WHERE 0", " WHERE id>=2", ""])
+                    arms.append(f"SELECT {key} AS k,{tie} AS x,{i} AS y FROM t{where}")
+                order = rng.choice(["k", "1", "k", "k COLLATE NOCASE", "1 COLLATE BINARY", "1 COLLATE RTRIM"])
+                direction = rng.choice([" DESC", " ASC NULLS LAST", " DESC NULLS FIRST", ""])
+                page = rng.choice(["", " LIMIT 3", " LIMIT 7 OFFSET 4"])
+                sql = " UNION ALL ".join(arms) + f" ORDER BY {order}{direction},x,y{page}"
+                self.compare_page(ref, db, sql, [])
 
     def test_frame_parameter_budget(self):
         # A constant BLOB is a bound operand. Each returned copy still

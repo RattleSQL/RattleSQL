@@ -106,7 +106,7 @@ def count_pages(app, env, node, wheel, path):
         raise ValueError("count page snapshot changed")
     if pages != json.loads((dialect.ROOT / "site/counts.json").read_text()) or len(pages) != 3:
         raise ValueError(f"review published count pages: {pages}")
-    return len(pages[0]["sqlite"])
+    return pages
 
 
 def check(app, env, node, wheel, suite, path, cases):
@@ -194,6 +194,7 @@ def run(app, env):
         ("UNION ALL", catalogue.UNION_ALL, 5, 19),
         ("Track and album labels", catalogue.TAGGED, 8, 16),
         ("Title and credit matches", catalogue.MEMBERSHIP, 8, 17),
+        ("Ordered UNION ALL", catalogue.ORDERED_UNION, 10, 34),
     )
     names = [case[0] for _, cases, _, _ in suites for case in cases]
     if len(names) != len(set(names)):
@@ -228,8 +229,14 @@ def run(app, env):
             raise ValueError("review changed title count")
         total += count
         queries_run += 1
-        total += count_pages(app, env, node, wheel, music)
-        queries_run += 1
-        print(f"{queries_run}/{queries_run+2} queries · {total:,} rows · matching column names, values, types and order"
-              f" · 2 different results from pyturso {VERSION}", flush=True)
+        pages = count_pages(app, env, node, wheel, music)
+        # A different page contributes no matching rows, even if it has
+        # a common prefix. The control passed the full typed check above.
+        size = queries_run + len(pages)
+        print("Matches with SQLite · column names, values, types and order")
+        agreed = [page for page in pages if page["sqlite"] == page["turso"]]
+        for engine, matches in (("RattleSQL", pages), (f"pyturso {VERSION}", agreed)):
+            count = queries_run + len(matches)
+            rows = total + sum(len(page["sqlite"]) for page in matches)
+            print(f"{engine:16} {count}/{size} queries · {rows:,} rows · {size-count} different results", flush=True)
         sample(wheel, folder / "sample.db")

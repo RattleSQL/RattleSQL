@@ -156,6 +156,24 @@ def sort_limits(monitor, path):
                 raise ValueError("missing labels")
             measure(monitor, path, f"{n:,}", sql, ROWS, pages, answer)
 
+        # The second input beats the first on every tied label. Both
+        # scans must finish even when the result is only three rows.
+        root, = db.execute("SELECT rootpage FROM sqlite_schema WHERE name='events'").fetchone()
+        print("Ordered UNION ALL • two scans of the same table")
+        print("Candidates        Decoded  Table pages     KiB p50    Peaks (KiB)")
+        for n in (3, 4096, 65536):
+            sql = ("SELECT 'B' AS kind, id, label FROM events UNION ALL SELECT 'A', id, label FROM events "
+                   f"ORDER BY label DESC, kind, id LIMIT 3 OFFSET {n-3}")
+            rows = db.execute(sql).fetchall()
+            expected = []
+            for pos in range(n-3, n):
+                i = ROWS - 1 - pos//2
+                expected.append(("AB"[pos % 2], 2*i + 1, f"evt-{i:06d}"))
+            if rows != expected:
+                raise ValueError(f"unexpected page from SQLite: {rows}")
+            answer = "".join(json.dumps(row, separators=(",", ":")) + "\n" for row in rows)
+            measure(monitor, path, f"{n:,}", sql, 2 * ROWS, answer=answer, trees=[(root, pages, ROWS)] * 2)
+
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)

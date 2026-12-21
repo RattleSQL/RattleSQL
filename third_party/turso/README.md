@@ -216,7 +216,10 @@ outside RattleSQL packages.
   locally so it can serve both SQL and stored schemas without Turso's macro and AST dependencies.
 * [Combining queries](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/union_all.sqltest)
   supplies four SELECTs. [Aggregate pagination](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/compound-select-aggregate-arm-limit.sqltest)
-  adds eight. [The tests](../../tests/test_sql.py) use local tables and compare typed results with SQLite.
+  adds eight. [Compound sorting](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/compound-select-orderby.sqltest)
+  supplies 17 more reads and two errors. [The tests](../../tests/test_sql.py) compare typed results with SQLite.
+  The ordered path uses the [sort keys](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/translate/compound_select.rs#L945-L975)
+  and preserves input order for ties. The Rattle heap retains only the prefix needed for a small page.
   The provenance check ignores whitespace and final semicolons. RattleSQL shares a pair of counters
   across row callbacks. Turso uses [VM registers](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/translate/compound_select.rs).
 * [finish_in_subquery_plan](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/translate/subquery.rs#L644-L715)

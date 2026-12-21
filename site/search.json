@@ -1,0 +1,128 @@
+{
+  "sql": "SELECT 'artist' AS kind, ArtistId AS id,\n       Name AS title\nFROM Artist WHERE Name LIKE ?\nUNION ALL\nSELECT 'album', AlbumId, Title\nFROM Album WHERE Title LIKE ?\nUNION ALL\nSELECT 'track', TrackId, Name\nFROM Track WHERE Name LIKE ?\nORDER BY title COLLATE NOCASE, kind, id\nLIMIT ? OFFSET ?",
+  "pages": [
+    {
+      "params": [
+        "%sabbath%",
+        "%sabbath%",
+        "%sabbath%",
+        6,
+        0
+      ],
+      "columns": [
+        "kind",
+        "id",
+        "title"
+      ],
+      "rows": [
+        [
+          "album",
+          16,
+          "Black Sabbath"
+        ],
+        [
+          "artist",
+          12,
+          "Black Sabbath"
+        ],
+        [
+          "track",
+          149,
+          "Black Sabbath"
+        ],
+        [
+          "track",
+          3278,
+          "Black Sabbath"
+        ],
+        [
+          "album",
+          17,
+          "Black Sabbath Vol. 4 (Remaster)"
+        ],
+        [
+          "track",
+          3285,
+          "Sabbath, Bloody Sabbath"
+        ]
+      ],
+      "work": {
+        "rows": 6,
+        "pages": 65,
+        "decoded": 4125
+      }
+    },
+    {
+      "params": [
+        "%sabbath%",
+        "%sabbath%",
+        "%sabbath%",
+        3,
+        0
+      ],
+      "columns": [
+        "kind",
+        "id",
+        "title"
+      ],
+      "rows": [
+        [
+          "album",
+          16,
+          "Black Sabbath"
+        ],
+        [
+          "artist",
+          12,
+          "Black Sabbath"
+        ],
+        [
+          "track",
+          149,
+          "Black Sabbath"
+        ]
+      ],
+      "work": {
+        "rows": 3,
+        "pages": 65,
+        "decoded": 4125
+      }
+    },
+    {
+      "params": [
+        "%sabbath%",
+        "%sabbath%",
+        "%sabbath%",
+        3,
+        3
+      ],
+      "columns": [
+        "kind",
+        "id",
+        "title"
+      ],
+      "rows": [
+        [
+          "track",
+          3278,
+          "Black Sabbath"
+        ],
+        [
+          "album",
+          17,
+          "Black Sabbath Vol. 4 (Remaster)"
+        ],
+        [
+          "track",
+          3285,
+          "Sabbath, Bloody Sabbath"
+        ]
+      ],
+      "work": {
+        "rows": 3,
+        "pages": 65,
+        "decoded": 4125
+      }
+    }
+  ]
+}

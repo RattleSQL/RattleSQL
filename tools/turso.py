@@ -111,6 +111,17 @@ if __name__ == "__main__":
                    for sql in case.split("{", 1)[1].split("}", 1)[0].split(";") if "UNION ALL" in sql]
         check(len(queries) == size and all(q in statements for q in queries), f"{size} reads from {source}")
 
+    ordered = upstream("sqlite/conformance/sqlite-sqltests/compound-select-orderby.sqltest")
+    for case in ("order-by-col-number", "order-by-col-name", "order-by-desc", "order-by-second-col",
+                 "order-by-multiple-cols", "order-by-limit", "order-by-limit-offset",
+                 "order-by-alias-desc", "expressions-order-by", "nulls-order-by", "where-order-by",
+                 "order-by-mixed-asc-desc", "literals-order-by-desc", "order-by-non-leftmost-col-name",
+                 "order-by-collate-nocase", "order-by-collate-nocase-name", "order-by-collate-nocase-desc",
+                 "order-by-qualified-non-result-column-errors", "order-by-unknown-table-errors"):
+        name = "union-all-" + case
+        sql = ordered.split(f"test {name} {{", 1)[1].split(";", 1)[0]
+        check(" ".join(sql.split()) in statements, name)
+
     name = "in-correlated-subquery"
     membership = upstream("sqlite/conformance/sqlite-sqltests/in-index-seek.sqltest")
     setup = membership.split("setup correlated {\n", 1)[1].split("\n}", 1)[0] + "\n"
