@@ -26,6 +26,8 @@ CASES = [
                 "sum(id),avg(id),total(id),count(*) OVER () FROM events"),
     ("Subquery", "SELECT count(*),sum(id),avg(id),count(*) OVER () FROM (SELECT id FROM events)"),
     ("Point", "SELECT id, label FROM events WHERE id = 800001"),
+    ("Distant IDs", "SELECT a.label,b.label,b.id-a.id AS gap FROM events a JOIN events b "
+                    "ON a.id<b.id WHERE a.id=1 AND b.id=1999999"),
     ("Fraction", "SELECT id FROM events WHERE id BETWEEN 800000.5 AND 800001.5"),
     ("Noninteger", "SELECT id FROM events WHERE id=800001.5"),
     ("Gap", "SELECT id, label FROM events WHERE id = 800002"),
@@ -67,13 +69,17 @@ def measure(path, case, expected, *args):
         raise ValueError(f"SQLite mismatch: {sql}")
     _, *lines = run.stderr.splitlines()
     roots = [{k: int(v) for k, v in (s.split("=") for s in line.split())} for line in lines]
-    if len(roots) != (3 if name == "Three roots" else 1) or any(r["root"] != 2 for r in roots):
+    scans = {"Three roots": 3, "Distant IDs": 2}.get(name, 1)
+    if len(roots) != scans or any(r["root"] != 2 for r in roots):
         raise ValueError(f"unexpected tree visits: {lines}")
     pages = sum(r["pages_visited"] for r in roots)
     decoded = sum(r["records_decoded"] for r in roots)
     if name == "Three roots":
         if len(expected) != 4 or any(r["records_decoded"] != 4 or r["pages_visited"] > 10 for r in roots):
             raise ValueError(f"expected four lookups in each tree: {lines}")
+    elif name == "Distant IDs":
+        if len(expected) != 1 or any(r["records_decoded"] != 1 or r["pages_visited"] != 3 for r in roots):
+            raise ValueError(f"expected one lookup at each end of the table: {lines}")
     elif name == "Noninteger":
         if expected or pages or decoded:
             raise ValueError(f"fractional equality must skip the tree: {lines}")
@@ -132,7 +138,7 @@ def compare_counts(path, baseline):
 
 
 def check_summaries(app, env):
-    """Run million-row summaries and a labelled count through the checked CLI and SDK."""
+    """Compare full passes and two distant lookups through the checked CLI and SDK."""
     from contextlib import closing
     from catalogue import measure as compare_clients
     from corpus import fingerprint
@@ -153,6 +159,12 @@ def check_summaries(app, env):
                 if not answer or work != {"rows": 1, "pages": pages, "decoded": decoded}:
                     raise ValueError(f"expected one scan for {name}: {work}")
                 print(f"{name} · SQLite {sqlite3.sqlite_version}, CLI, Python and Node · {work} · {answer['rows'][0]}")
+            sql = dict(CASES)["Distant IDs"]
+            roots = []
+            answer, work = compare_clients(app, env, node, db, path, image, sql, [], roots)
+            if not answer or len(answer["rows"]) != 1 or roots != [(2, 3, 1), (2, 3, 1)]:
+                raise ValueError(f"expected two independent lookups: {roots}")
+            print(f"Distant IDs · SQLite {sqlite3.sqlite_version}, CLI, Python and Node · {work} · {answer['rows'][0]}")
         if before != fingerprint(path):
             raise ValueError("summary fixture changed")
 

@@ -160,6 +160,19 @@ class Progress(unittest.TestCase):
             rows = []
             self.assertTrue(visit(source, sql, rows.append))
             self.assertEqual(rows, [(1,)])
+            # A text join cannot use the other side's rowid. Here each
+            # equality in WHERE supplies one independent seek.
+            narrow = "SELECT a.id FROM samples a JOIN samples b ON a.s=b.s WHERE a.id=1 AND b.id=1"
+            events.clear()
+            self.assertFalse(visit(source, narrow, self.fail, on_progress=stop, every=1))
+            self.assertEqual(events, [*one, boundary])
+            events.clear()
+            rows.clear()
+            self.assertTrue(visit(source, narrow, rows.append, on_progress=events.append, every=1))
+            self.assertEqual(rows, [(1,)])
+            # Progress fires before the next visit. There is no final
+            # callback after the last leaf of the second seek.
+            self.assertEqual(events, list(range(1, 2 * boundary)))
             membership = "SELECT id FROM samples WHERE id IN (SELECT id FROM samples WHERE id=1)"
             exists = "SELECT x.id FROM samples x WHERE EXISTS(SELECT 1 FROM samples y WHERE y.id=x.id AND y.id=1)"
             correlated = "SELECT x.id FROM samples x WHERE x.id IN (SELECT y.id FROM samples y WHERE y.id=x.id AND y.id=1)"

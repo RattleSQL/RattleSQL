@@ -338,6 +338,9 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   duplicate keys and misses. Never prune the right side of RIGHT or FULL joins. Run test_distinct_probes
   and compare the two batch page counts in `make scale`.
   Only use a probe key required by a positive conjunction. Never extract one from below OR or NOT.
+  For WHERE, local_test may apply one required equality per non-nullable input. Prefer a rowid.
+  Skip this optimization across RIGHT or FULL joins. For derived inputs filter after projection and
+  LIMIT. Recheck WHERE on the joined row. Run test_required_input_equality and test_join_filter_pages.
   Read residual ON inputs even for count(*). Charge failed candidates. Test ON before copying payloads,
   and add a NULL extension only after every candidate failed ON. Run `make joins catalogue`.
   For each step bind ON against the prefix, then reject bare names shadowed by a later source.

@@ -321,7 +321,9 @@ WHERE time('not a time');</pre>
         <pre id="rate-sql"></pre>
       </div>
       <p>Each bar shows kilobytes per second. One byte per millisecond equals one kB/s.
-        SQLite and RattleSQL divide two integers here, dropping the fractional part.
+        Integer division drops the fraction.</p>
+      <p>Know the two track IDs? RattleSQL can compare the live and studio versions in four
+        page visits, reading just those two records.
         <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/cli.md#comparing-recordings">Run locally</a></p>
     </details>
     <details id="count-pages">

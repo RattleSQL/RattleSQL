@@ -931,6 +931,21 @@ The studio track lasts 5.643 seconds longer than the version on *A Real Live One
 and takes 10,577,711 more bytes. Dividing bytes by milliseconds gives decimal
 kilobytes per second. Integer division drops the fraction, giving 40 and 16 kB/s.
 
+If you know the track IDs, ask for the difference directly.
+
+```sql
+SELECT other.Bytes - t.Bytes AS extra_bytes,
+       other.Milliseconds - t.Milliseconds AS extra_ms
+FROM Track t JOIN Track other ON t.Name=other.Name
+WHERE t.TrackId=1234 AND other.TrackId=1267;
+```
+
+Run with `--stats` on Chinook. Each ID takes two data page visits and one
+decoded record. The [previous plan](https://github.com/RattleSQL/RattleSQL/tree/035a72cd9fc3e0b68eac59af0c53ddb8844ffdd317287eeb58c90e9623fa09b6)
+read all 3,503 tracks twice in 116 visits. Run `make catalogue` to check
+both lookups separately with the checked CLI, excluding schema reads.
+The result matched SQLite 3.53.1 in the CLI, Python and Node.
+
 Integer overflow in addition, subtraction or multiplication promotes to REAL.
 Division by zero and NULL inputs give NULL. Text, BLOBs and chained operations
 are unsupported.
@@ -1701,6 +1716,11 @@ WHERE t.TrackId = 1;
 Each ON condition can refer to the tables up to that point. Qualify names
 shared with a later table. The reader matches from left to right, filling
 in missing values after each outer join. WHERE sees the complete row.
+
+With equality tests joined by AND, the reader can use one per input to
+narrow the search. It prefers a [rowid lookup](#comparing-recordings).
+It skips this step for the right side of a LEFT JOIN and for the entire
+query if a RIGHT or FULL JOIN can introduce missing rows.
 
 For a single equality key match INTEGER with INTEGER,
 BINARY text with BINARY text, or BLOB and untyped columns with each

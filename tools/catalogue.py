@@ -1430,7 +1430,7 @@ RECORDINGS = [
     ("wasting", RATES, ["Wasting Love"], (3, 60, 3506)),
     ("top rates", RATE_LIST, ["Fear Of The Dark", "The Number Of The Beast", 4, 0], (4, 116, 7006)),
     ("next rates", RATE_LIST, ["Fear Of The Dark", "The Number Of The Beast", 5, 4], (5, 116, 7006)),
-    ("size difference", PAIR, [1234, 1267], (1, 116, 7006)),
+    ("size difference", PAIR, [1234, 1267], (1, 4, 2)),
 ]
 
 # Reuse the recording chart's duration, units and secondary ordering.
@@ -1455,9 +1455,9 @@ NUMERIC_FILTERS = [
     ("album length auto", LONG_TRACKS.format(""), [60000, 1, 60000, 5], (1, 4, 20)),
     ("album length scan", LONG_TRACKS.format(" NOT INDEXED"), [60000, 1, 60000, 5], (1, 58, 3503)),
     ("album length index", LONG_TRACKS.format(" INDEXED BY IFK_TrackAlbumId"), [60000, 1, 60000, 5], (1, 4, 20)),
-    ("compact fear", COMPACT, ["Fear Of The Dark", 25], (2, 62, 3850)),
-    ("compact beast", COMPACT, ["The Number Of The Beast", 25], (3, 62, 3850)),
-    ("compact wasting", COMPACT, ["Wasting Love", 25], (2, 62, 3850)),
+    ("compact fear", COMPACT, ["Fear Of The Dark", 25], (2, 60, 3507)),
+    ("compact beast", COMPACT, ["The Number Of The Beast", 25], (3, 60, 3508)),
+    ("compact wasting", COMPACT, ["Wasting Love", 25], (2, 60, 3506)),
 ]
 
 # Each named column is populated in every row on this snapshot. Check
@@ -2022,6 +2022,9 @@ def run(app, env):
         only_pages = [(r, p, 0) for r, p, _ in counts]
         album_lookup = [(root["IFK_TrackAlbumId"], 2, 10), (root["Track"], 2, 10)]
         sequence_reads = {
+            "size difference": [(root["Track"], 2, 1), (root["Track"], 2, 1)],
+            **{"compact " + title: [(root["Track"], 58, 3503), (root["Album"], 2, rows)]
+               for title, _, _, (rows, _, _) in RECORDINGS[:3]},
             "album length auto": album_lookup, "album length index": album_lookup,
             "album length scan": [(root["Track"], 58, 3503)],
             "column counts": counts, "all table counts": only_pages, "label counts": only_pages,
@@ -2068,8 +2071,10 @@ def run(app, env):
                 roots = [] if name in sequence_reads else None
                 answer, cost = measure(app, env, node, db, path, image, sql, params, roots)
                 if roots is not None:
+                    if name in sequences:
+                        raise ValueError(f"duplicate scan check for {name} in {group}")
                     if roots != sequence_reads[name]:
-                        raise ValueError(f"unexpected roots for {name}: {roots}")
+                        raise ValueError(f"unexpected roots for {group}/{name}: {roots}")
                     sequences[name] = answer
                     if name in ("column counts", "all table counts"):
                         count_scans.append(roots)

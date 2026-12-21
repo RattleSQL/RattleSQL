@@ -78,6 +78,26 @@ class TypedParameters(unittest.TestCase):
         self.assertEqual([tuple(map(type, r)) for r in rows],
                          [tuple(map(type, r)) for r in reference], (sql, args))
 
+    def test_join_filter_pages(self):
+        # Both rowid directions, repeated keys and an ON condition that
+        # rejects a real match before WHERE sees the NULL extension.
+        rng = random.Random(326)
+        values = [None, -2**63, 2**63-1, 0, -1, 1, 2, 3, 4, 5, 6, 7, 8]
+        links = ("a.y=b.id", "a.id=b.y", "a.y=b.y", "a.id=b.id AND a.y<>2")
+        filters = ("a.id=? AND b.id=?", "a.y=? AND b.y=?", "a.id=? AND a.y%?=0",
+                   "a.y=? AND b.id=? AND a.id>1", "b.id=? AND (b.y=? OR a.id>2)",
+                   "NOT (b.id=? AND a.y=?)", "a.id=? OR b.id=?", "a.id=? AND b.y IS NULL AND a.id>?")
+        with closing(sqlite3.connect(self.path.as_uri() + "?mode=ro&immutable=1", uri=True)) as ref, \
+                closing(rattlesql.connect_image(self.image)) as db:
+            for mode, link, condition in product(("INNER", "LEFT", "FULL", "RIGHT"), links, filters):
+                sql = (f"SELECT a.id,b.id FROM pairs a {mode} JOIN pairs b ON {link} "
+                       f"WHERE {condition} ORDER BY a.id,b.id LIMIT ? OFFSET ?")
+                for _ in range(32):
+                    args = [rng.choice(values), rng.choice(values), rng.randrange(1, 10),
+                            rng.choice((0, 0, 0, 0, 1, 2))]
+                    self.compare_page(ref, db, sql, args)
+        self.assertEqual(self.path.read_bytes(), self.image)
+
     def test_membership_scan_order(self):
         # Without a specified order compare the entire multiset. Check
         # pagination against this reader's own order, including duplicates.

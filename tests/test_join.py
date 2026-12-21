@@ -228,6 +228,39 @@ class JoinTests(DatabaseCase):
                 if mode in ("JOIN", "LEFT JOIN") and all(k is None for k in ids):
                     self.assertIn("pages_visited=0 ", work[0])
 
+    def test_required_input_equality(self):
+        self.create("""CREATE TABLE t(id INTEGER PRIMARY KEY, k INTEGER, label TEXT);
+                       WITH RECURSIVE s(x) AS (VALUES(1) UNION ALL SELECT x+1 FROM s WHERE x<500)
+                       INSERT INTO t SELECT x,x,CASE WHEN x IN (8,9,10) THEN 'pick' ELSE 'other' END FROM s;""", 512)
+
+        def reads(mode, predicate, expected, on="b.id=a.k"):
+            sql = (f"SELECT a.id,b.id FROM t a {mode} JOIN t b ON {on} "
+                   f"WHERE {predicate} ORDER BY a.id,b.id")
+            self.compare(sql)
+            run = subprocess.run([BINARY, self.file, "--stats", sql], check=True, capture_output=True, text=True)
+            work = [dict(field.split("=") for field in row.split()) for row in run.stderr.splitlines()[1:]]
+            self.assertEqual([int(row["records_decoded"]) for row in work], expected, sql)
+
+        for mode in ("INNER", "LEFT"):
+            reads(mode, "a.label='pick' AND a.id%2=0", [500, 3])
+            reads(mode, "a.id%2=0 AND a.label='pick'", [500, 3])
+            reads(mode, "a.label='pick' AND a.id=8 AND b.k>0", [1, 1])
+            reads(mode, "a.label='missing' AND a.id>0", [500, 0])
+            reads(mode, "a.label='pick' OR a.id=499", [500, 500])
+            reads(mode, "NOT (a.label='pick' AND a.id=8)", [500, 500])
+            reads(mode, "CASE WHEN a.label='pick' THEN 0 ELSE 1 END AND b.id>0", [500, 500])
+        reads("INNER", "a.id=8 AND b.id=10", [1, 1], "a.label=b.label")
+        reads("INNER", "a.id=8 AND b.id=11", [1, 1], "a.label=b.label")
+        reads("LEFT", "a.label='pick' AND b.k IS NULL", [500, 3], "b.id=a.k AND b.id<>8")
+        for mode in ("RIGHT", "FULL"):
+            reads(mode, "a.label='pick' AND b.id=8", [500, 500])
+        self.compare(
+            "SELECT q.id,b.id FROM (SELECT id,k,label FROM t ORDER BY id LIMIT 2) q "
+            "JOIN t b ON b.id=q.k WHERE q.label='pick' AND b.id>0",
+            "SELECT a.id,b.id,c.id FROM t a LEFT JOIN t b ON b.id=a.k RIGHT JOIN t c ON c.id=b.k "
+            "WHERE a.label='pick' AND c.id>0 ORDER BY c.id",
+        )
+
     def test_sparse_join(self):
         # Reuse the same right key, ask for a gap, and then cross a
         # missing key on the way to another primary key.

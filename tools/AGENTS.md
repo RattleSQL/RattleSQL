@@ -18,6 +18,8 @@
   In scale.py, hold the 32 distinct lookup keys fixed between VALUES and the longer JSON batch.
   Compare every position and NULL before checking page visits. More rows still cost parsing and output.
   The 4 KiB summary fixture feeds make scale, make summaries and footprint.py --summary.
+  In Distant IDs keep ON independent of the exact IDs so only the two WHERE terms enable seeks.
+  Check one decoded record per input and compare the labels and gap in both SDKs.
   Compare the same 65,536-row prefix on both builds. Keep driver image copies out of CLI RSS.
   Use the same 4 KiB fixture for footprint.py --sort. Keep labels increasing so a descending sort
   replaces every candidate after the heap fills. Vary OFFSET while holding output at three rows.
@@ -185,6 +187,8 @@
   Compare site/rates.json to the bound recording queries in catalogue.py. Keep byte counts and
   milliseconds exact. Check the 25 kB/s filter against the original rows for each song. For album
   lengths compare automatic and forced index roots with a full scan. Keep the ten candidates fixed.
+  Keep names in sequence_reads unique across catalogue groups. Assert both Track scans separately
+  for the ID comparison. The rate filter must retain the same Album probes as the unfiltered title.
   In site/radio.json preserve the track ID tie break. Test every slider step with webcheck.py,
   including the two 127 ms gaps at 3:15. Render the same limit and duration in the SQL.
 - `package.py` takes the checked executable and the pinned runtime's notices. Follow

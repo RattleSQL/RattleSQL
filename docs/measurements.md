@@ -169,7 +169,7 @@ physical disk measurement is implied.
 odd-numbered keys, a text label and 80 bytes of BLOB data per row. It needs
 about 103 MB of temporary disk space. The following run used the checked
 executable, SQLite 3.53.1, and 4,096-byte pages. The database occupied
-102,666,240 bytes. All fifteen result sets matched SQLite.
+102,666,240 bytes. All sixteen result sets matched SQLite.
 
 | Query | Results | Table pages | Records decoded |
 | --- | ---: | ---: | ---: |
@@ -178,6 +178,7 @@ executable, SQLite 3.53.1, and 4,096-byte pages. The database occupied
 | [Numeric summary](#a-million-rows-one-summary) | 1 | 25,064 | 1,000,000 |
 | Summary over a subquery | 1 | 25,064 | 1,000,000 |
 | Find id 800001 | 1 | 3 | 1 |
+| [Compare the first and last IDs](#two-distant-ids) | 1 | 6 | 2 |
 | Between 800000.5 and 800001.5 | 1 | 3 | 1 |
 | Find id 800001.5 | 0 | 0 | 0 |
 | Find missing id 800002 | 0 | 3 | 0 |
@@ -214,6 +215,26 @@ To repeat, save the checked CLI from b83696b and run the following on main.
 make proof
 RATTLESQL_BIN=bazel-bin/rattlesql python3 tools/scale.py --count-baseline /path/to/saved/rattlesql
 ```
+
+### Two distant IDs
+
+```sql
+SELECT a.label, b.label, b.id - a.id AS gap
+FROM events a JOIN events b ON a.id < b.id
+WHERE a.id = 1 AND b.id = 1999999;
+```
+
+This returns `["evt-000000","evt-999999",1999998]`. The reader looks up each
+ID before testing the pair. Each lookup visits the root, an interior page
+and a leaf. The [earlier build](https://github.com/RattleSQL/RattleSQL/commit/b83696b)
+hit the join input limit before returning a row. The limit is unchanged.
+
+`make summaries` runs the same query with the checked CLI, Python and Node.
+The [Chinook example](cli.md#comparing-recordings) compares the sizes of two
+recordings this way.
+
+### Repeated lookups
+
 The 64-row batch asks for IDs 800001 through 800032 twice in shuffled order.
 Only the odd keys exist. [Earlier](https://github.com/RattleSQL/RattleSQL/commit/d257958),
 32 distinct probes visited 96 pages including repeats. Sorted probes now

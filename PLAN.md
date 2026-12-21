@@ -15,11 +15,11 @@ disposable files until locking, atomicity, durability and recovery have independ
 The pathless [writer](writer/README.md) and [SQL recovery demo](docs/transactions.md#one-query-two-answers)
 share a parser. Only disposable tests can persist a transaction.
 
-**Next action.** Narrow the left input of a join for a required local WHERE condition within AND.
-Start in src/join.rt Link::input. A name alone limits the album probes. With a second rate filter
-the three compact requests in tools/catalogue.py read all 347 albums. Keep the full condition after
-the join. Guard OR, NOT, CASE and outer joins. Compare page visits and typed results with make joins
-catalogue turso-compare. Keep cancellation and NULL extensions covered.
+**Next action.** Let a required WHERE key narrow a join even beside a disjunction.
+Share the reverse walk in src/sql.rt required_key with src/join.rt local_test. For
+`a.id=? AND (a.y=? OR b.id>2)` use only a.id. Never extract a test under OR, NOT or CASE.
+Keep the complete WHERE and the outer join guards. Extend test_required_input_equality,
+run test_join_filter_pages and test_join_progress_spans_both_trees, then make joins catalogue turso-compare.
 
 Run `make test matrix dialect` for reads. [The 358 reads](docs/dialect.md) compare one closed
 snapshot with SQLite. For new matches run `make dialect-record` and review the named changes.
@@ -153,6 +153,10 @@ languages and the acceptance details are working proposals.
     [Compound ordering](docs/dialect.md#compound-ordering) matches all 63 reads plus four expected errors.
     Check both slots in a sum or ratio with test_numeric_pairs and 2,048 bound pages in test_arithmetic_pages.
     [Recording sizes](docs/cli.md#comparing-recordings) add six requests across the CLI, Python and Node.
+    Two required IDs cut the self-join from 7,006 records to two. Check both scans in make catalogue
+    and all four join modes across 4,096 bound pages in test_join_filter_pages.
+    [Two distant IDs](docs/measurements.md#two-distant-ids) need six visits on the million-row fixture.
+    Check each input separately with make scale and compare both SDKs with make summaries.
     [Airtime](docs/cli.md#filling-a-radio-slot) sorts nine requests by time left and groups by minutes.
     Keep test_numeric_sort_keys and the 1,536 bound pages in test_numeric_key_pages.
     [Numeric filters](docs/cli.md#filtering-on-a-calculation) cover WHERE, ON and FILTER. Keep 4,096

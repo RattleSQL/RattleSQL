@@ -71,6 +71,34 @@ fn append(fields: &mut Vec<Value>, row: &Row, room: &mut usize) -> Check<()> {
     Ok(())
 }
 
+// One comparison can narrow an input. A program made of ANDs
+// requires every term. Keep all terms in the final WHERE, even the
+// one we used here. Prefer a rowid equality to filtering a full scan.
+fn local_test(b: &Bounds, start: usize, end: usize, id: Option<usize>) -> Option<(usize, &crate::filter::Test)> {
+    use crate::filter::{Step, Test};
+    if let Some(key) = b.filter {
+        return if key >= start && key < end { Some((key - start, &b.test)) } else { None };
+    }
+    if b.program.iter().any(|s| matches!(s, Step::Or | Step::Not | Step::When { .. })) {
+        return None;
+    }
+    let mut first = None;
+    for step in &b.program {
+        let Step::Compare(Some(key), test) = step else { continue; };
+        if *key < start || *key >= end { continue; }
+        let equality = match test {
+            Test::Bytes(_) => true,
+            Test::Span(a, b) => a.order(*b) == 0,
+            _ => false,
+        };
+        if !equality { continue; }
+        let slot = *key - start;
+        if Some(slot) == id { return Some((slot, test)); }
+        if first.is_none() { first = Some((slot, test)); }
+    }
+    first
+}
+
 impl Link {
     fn input(&self, db: &Snapshot, plan: &Plan, left: bool, source: Option<&Plan>, points: Option<Vec<Value>>,
              progress: Option<Progress<'_>>, prior: usize) -> Check<(Buffer, Stats)> {
@@ -82,34 +110,30 @@ impl Link {
         };
         let mut scan = Bounds::all();
         scan.selected = b.selected[start..end].to_vec();
-        // Only push a single local condition into this scan. A disjunction
-        // involving the other source has to run on the complete joined row.
-        let mut filter = None;
-        if let Some(key) = b.filter {
-            // Eliminating a real match on the nullable side could turn it
-            // into a fabricated NULL row that passes the same WHERE test.
-            // A later RIGHT or FULL join can null out the entire prefix.
-            let preserve = plan.join.as_ref().is_some_and(|j| j.links.iter().any(|s| s.keep_right));
-            if !preserve && key >= start && key < end && (left || !self.keep_left) {
-                filter = Some(key - start);
-                if filter == id {
-                    let (low, high) = b.test.rowids();
-                    scan.low = low;
-                    scan.high = high;
-                    // The same rowid cursor can seed a join from a short
-                    // WHERE list. A later probe can narrow this input too.
-                    // The original filter still tests every returned row.
-                    if let Some(items) = b.test.points() {
-                        let mut keys = Vec::new();
-                        for value in items {
-                            match value {
-                                Value::Null => {}
-                                Value::Integer(n) => keys.push(Value::Integer(*n)),
-                                _ => return Err("invalid rowid seek key"),
-                            }
+        // Eliminating a real match on the nullable side could create
+        // a NULL row that passes WHERE. A later RIGHT or FULL join can
+        // also null out the entire prefix.
+        let preserve = plan.join.as_ref().is_some_and(|j| j.links.iter().any(|s| s.keep_right));
+        let filter = if !preserve && (left || !self.keep_left) {
+            local_test(b, start, end, id)
+        } else { None };
+        if let Some((slot, test)) = filter {
+            if Some(slot) == id {
+                let (low, high) = test.rowids();
+                scan.low = low;
+                scan.high = high;
+                // A later probe can narrow this list too. The original
+                // filter still tests every returned row.
+                if let Some(items) = test.points() {
+                    let mut keys = Vec::new();
+                    for value in items {
+                        match value {
+                            Value::Null => {}
+                            Value::Integer(n) => keys.push(Value::Integer(*n)),
+                            _ => return Err("invalid rowid seek key"),
                         }
-                        scan.test = crate::filter::Test::List(keys, false);
                     }
+                    scan.test = crate::filter::Test::List(keys, false);
                 }
             }
         }
@@ -124,8 +148,8 @@ impl Link {
             let run = crate::Execution { db, plan: inner, inputs: None, prior };
             let stats = run.execute_inner(progress, |cells| {
                 if cells.len() != end - start { return Err("unexpected joined subquery width"); }
-                if let Some(k) = filter {
-                    if !b.test.accepts_cell(&cells[k])? { return Ok(tree::Flow::More); }
+                if let Some((k, test)) = filter {
+                    if !test.accepts_cell(&cells[k])? { return Ok(tree::Flow::More); }
                 }
                 let mut fields = Vec::new();
                 for (i, cell) in cells.iter().enumerate() {
@@ -140,8 +164,8 @@ impl Link {
         let stats = tree::scan_after(db, root, &scan, progress, prior, |mut row| {
             if row.fields.len() != end - start { return Err("join record does not match schema"); }
             if let Some(k) = id { row.fields[k] = Value::Integer(row.id); }
-            if let Some(k) = filter {
-                if !b.test.accepts(&row.fields[k])? { return Ok(()); }
+            if let Some((k, test)) = filter {
+                if !test.accepts(&row.fields[k])? { return Ok(()); }
             }
             buffer.push(row, end - start)
         })?;

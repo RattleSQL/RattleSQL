@@ -252,7 +252,9 @@ outside RattleSQL packages.
   explain why a right input needs a complete scan and WHERE must see missing rows.
   RattleSQL records positions in [buffered inputs](../../src/join.rt). The
   [WHERE regression](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/where/default.sqltest#L858-L886)
-  motivates tests of chained joins, including a missing prefix.
+  motivates tests of chained joins, including a missing prefix. In a conjunction,
+  [local_test](../../src/join.rt) can select one equality per input that cannot gain a NULL row.
+  [Join tests](../../tests/test_join.py) check both the scan counts and the complete WHERE result.
 * Turso's [constraint selection](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/translate/optimizer/constraints.rs#L1219-L1227)
   considers equalities first. RattleSQL uses one required equality, checks the rest of the AND
   chain on table rows and counts fetched records separately from matches. The full cost model
