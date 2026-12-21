@@ -517,6 +517,18 @@ JSON_FIELDS = [
 ]
 
 
+LABELS = [
+    ("track labels", "SELECT printf(?,TrackId) AS label,Name FROM Track WHERE AlbumId=? ORDER BY TrackId LIMIT ?",
+     ["Track %04d", 1, 3], (3, 4, 6)),
+    ("track counts", "SELECT AlbumId,format('%02d tracks',count(*)) AS label FROM Track "
+     "GROUP BY AlbumId ORDER BY count(*) DESC,AlbumId LIMIT ?", [3], (3, 58, 3503)),
+    ("mean duration", "SELECT format('%d ms',avg(Milliseconds)) AS label FROM Track WHERE AlbumId=?",
+     [100], (1, 4, 18)),
+    ("artist codes", "SELECT format('A-%04X',ArtistId) AS code,Name FROM Artist "
+     "WHERE ArtistId BETWEEN ? AND ? ORDER BY ArtistId", [254, 257], (4, 2, 4)),
+]
+
+
 WINNERS = [
     ("album maxima", "SELECT AlbumId,TrackId,Name,max(Milliseconds) AS ms FROM Track "
      "GROUP BY AlbumId ORDER BY AlbumId", [], (347, 58, 3503)),
@@ -1090,7 +1102,8 @@ def run(app, env):
                                ("frame values", FRAME_VALUES), ("moving", MOVING),
                                ("grouped windows", GROUP_WINDOWS), ("rolling", DURATIONS),
                                ("moving extrema", EXTREMA), ("window filters", FILTERS),
-                               ("winners", WINNERS), ("prefixes", PREFIXES), ("group cases", GROUP_CASES),
+                               ("labels", LABELS), ("winners", WINNERS), ("prefixes", PREFIXES),
+                               ("group cases", GROUP_CASES),
                                ("aggregate filters", AGGREGATE_FILTERS), ("join filters", JOIN_FILTERS)):
             for name, sql, params, expected in queries:
                 answer, cost = measure(app, env, node, db, path, image, sql, params)

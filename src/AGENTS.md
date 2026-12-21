@@ -189,6 +189,8 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
 - Compute column arithmetic after restoring rowids and REAL affinity. Reject orders by a computed alias
   or position until sorting can use that value. Sorting by the source column can reverse the result.
 - For [column functions](function.rt), fill owned results before borrowing text for the callback.
+  Parse an integer format once, before scanning rows. Share integer_value with CAST. NULL prints as
+  zero. Preserve sign flag order and test padding against both SQLite versions in test_integer_format_flags.
   Table COALESCE and IFNULL bind all parameters and validate the column even after a known constant.
   A default can borrow the statement's bytes through the callback. Check empty text and BLOBs separately
   from NULL in `tests/test_functions.py` and `make bindings-test catalogue`.

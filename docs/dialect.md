@@ -4,11 +4,11 @@
 The [corpus](corpus.md) exercises seven supported patterns on 13 tables. Here the SQL varies
 and the data stays fixed. Neither test estimates how many applications will run.
 
-On the [development branch](https://rattlesql.dev/coverage.html) 351 of 358 statements
-match SQLite 3.46.1 and 3.53.1. Of those, 348 match in order and three return the same rows in
-a different order. The other seven are refused. The sample includes constant expressions.
+On the [development branch](https://rattlesql.dev/coverage.html) 353 of 358 statements
+match SQLite 3.45.1, 3.46.1 and 3.53.1. Of those, 350 match in order and three return the same
+rows in a different order. The other five are refused. The sample includes constant expressions.
 The reader matches 52 of 52 SELECT cases, 102 of 103 WHERE cases, all 47 joins,
-29 of 31 GROUP BY cases, 40 of 44 aggregate cases and 46 of 46 subqueries.
+29 of 31 GROUP BY cases, 42 of 44 aggregate cases and 46 of 46 subqueries.
 A separate [test](../tests/test_constants.py) compares 3,600 nested expressions, including
 both forms of CASE, COALESCE and IFNULL. It checks the type as well as the value of each result.
 [GLOB tests](../tests/test_sql.py) compare 900 generated patterns on 220 values against SQLite,
@@ -35,6 +35,11 @@ For example, the pinned `select-where-and` and `select-where-or` both ask for pe
 SQLite 3.53.1 uses the age index. RattleSQL scans in rowid order. Both return the same six rows.
 The third order difference is a join of users over 70 with products sharing their ID.
 None of the three queries specifies ORDER BY.
+
+Two refusals wrap a [JSONB aggregate](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/agg-functions/default.sqltest#L271-L282)
+in `json`. Two more [concatenate](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/groupby/default.sqltest#L358-L368)
+an aggregate with a price in HAVING or ORDER BY. The [last](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/where/default.sqltest#L880-L886)
+combines FULL JOIN, RIGHT JOIN and `time()`.
 
 ## Second sample
 
@@ -466,6 +471,20 @@ The [longest list](cli.md#functions-on-aggregate-results) of titles on one
 album takes 1,005 characters, including the commas and spaces. It belongs
 to album 141. The same query for album 1 returns 187 characters for ten
 tracks and visits just four data pages using the album index.
+
+### Integer labels
+
+[Four requests](../tools/catalogue.py) compare formatted labels in the CLI,
+Python and Node. On Chinook the first three tracks on album 1 have labels
+`Track 0001`, `Track 0006` and `Track 0007`. Reading their names takes four
+pages. Formatting the average duration on album 100 as `271882 ms` also
+takes four. Hex artist IDs from `A-00FE` to `A-0101` take two pages.
+Counting songs on every album takes 58 pages. Album 141 leads with 57.
+
+The [flag test](../tests/test_functions.py) checks 81,840 strings against
+SQLite 3.45.1, 3.46.1 and 3.53.1. It combines six conversions, 40 inputs and
+every sequence of up to four flags. Order matters for signs. With the value
+7, `%+ 04d` prints a space followed by `007`, while `% +04d` prints `+007`.
 
 ### Adding song titles
 

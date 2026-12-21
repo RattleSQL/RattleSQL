@@ -13,6 +13,7 @@ pub enum Calculation {
     Round,
     TypeOf,
     Concat(String, String),
+    Format(IntegerFormat),
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -140,7 +141,91 @@ pub fn charge(room: &mut usize, n: usize) -> Check<()> {
     Ok(())
 }
 
+// One integer conversion per template. Compile flags and width before
+// scanning rows. A literal percent in either surrounding string is %%.
+#[derive(PartialEq)]
+pub struct IntegerFormat {
+    prefix: String,
+    suffix: String,
+    code: char,
+    sign: &'static str,
+    width: usize,
+    left: bool,
+    zero: bool,
+}
+
+impl IntegerFormat {
+    pub fn parse(template: &str) -> Check<Self> {
+        if template.len() > 4096 || template.contains('\0') { return Err("invalid integer format template"); }
+        let mut chars = template.chars().peekable();
+        let mut prefix = String::new();
+        loop {
+            let ch = chars.next().ok_or("expected one integer conversion")?;
+            if ch != '%' { prefix.push(ch); }
+            else if chars.peek() == Some(&'%') { chars.next(); prefix.push('%'); }
+            else { break; }
+        }
+        let mut sign = "";
+        let mut left = false;
+        let mut zero = false;
+        loop {
+            match chars.peek() {
+                Some('-') => left = true,
+                // SQLite takes the last sign flag when both are present.
+                Some('+') => sign = "+",
+                Some(' ') => sign = " ",
+                Some('0') => zero = true,
+                _ => break,
+            }
+            chars.next();
+        }
+        let mut width = 0;
+        let code = loop {
+            let ch = chars.next().ok_or("incomplete integer format")?;
+            if !ch.is_ascii_digit() { break ch; }
+            width = width * 10 + (ch as usize - '0' as usize);
+            if width > 4096 { return Err("integer format width exceeds 4096"); }
+        };
+        if !matches!(code, 'd' | 'i' | 'u' | 'o' | 'x' | 'X') { return Err("unsupported integer format"); }
+        let mut suffix = String::new();
+        while let Some(ch) = chars.next() {
+            if ch == '%' && chars.next() != Some('%') { return Err("expected one integer conversion"); }
+            suffix.push(ch);
+        }
+        Ok(Self { prefix, suffix, code, sign, width, left, zero })
+    }
+
+    pub fn render(&self, cell: &Cell<'_>, room: &mut usize) -> Check<Value> {
+        let n = scalar::integer_value(cell).unwrap_or(0);
+        let mut sign = "";
+        let digits = match self.code {
+            'd' | 'i' => {
+                sign = if n < 0 { "-" } else { self.sign };
+                n.unsigned_abs().to_string()
+            }
+            'o' => format!("{:o}", n as u64),
+            'x' => format!("{:x}", n as u64),
+            'X' => format!("{:X}", n as u64),
+            _ => (n as u64).to_string(),
+        };
+        let size = sign.len() + digits.len();
+        let padding = self.width.saturating_sub(size);
+        let len = self.prefix.len() + size + padding + self.suffix.len();
+        charge(room, len)?;
+        let mut out = String::with_capacity(len);
+        out.push_str(&self.prefix);
+        if !self.zero && !self.left { for _ in 0..padding { out.push(' '); } }
+        out.push_str(sign);
+        if self.zero { for _ in 0..padding { out.push('0'); } }
+        out.push_str(&digits);
+        if !self.zero && self.left { for _ in 0..padding { out.push(' '); } }
+        out.push_str(&self.suffix);
+        Ok(Value::Text(out))
+    }
+}
+
 fn text(calc: &Calculation, cell: &Cell<'_>, room: &mut usize) -> Check<Value> {
+    if let Calculation::Format(template) = calc { return template.render(cell, room); }
     let number;
     let source = match cell {
         Cell::Null => {

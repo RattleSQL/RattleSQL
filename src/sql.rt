@@ -1965,6 +1965,28 @@ fn projected_operand(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize, 
     Ok(item)
 }
 
+// Both table projections and constant expressions compile the same
+// template. It is checked before the first row, even with LIMIT 0.
+pub(crate) fn integer_format(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize)
+        -> Prepared<crate::function::IntegerFormat> {
+    let before = *next;
+    let literal;
+    let template = if t.eat("?") {
+        let Some(Cell::Text(template)) = params.get(*next) else {
+            return Err(PrepareError::Bind("expected a text format"));
+        };
+        *next += 1;
+        *template
+    } else {
+        literal = t.literal()?;
+        literal.as_str()
+    };
+    let format = crate::function::IntegerFormat::parse(template)
+        .map_err(|msg| operand_error(before, *next, msg))?;
+    t.expect(",")?;
+    Ok(format)
+}
+
 // A projection and a calculated aggregate sort key share the same
 // scalar grammar. The ORDER BY caller rejects output aliases here.
 pub fn projection(t: &mut Tokens<'_>, params: &[Cell<'_>],
@@ -1991,6 +2013,18 @@ pub fn projection(t: &mut Tokens<'_>, params: &[Cell<'_>],
         item.choice = Some(GroupCase { kind: left.kind, field: left.field, test, fallback });
         return Ok((item, None));
     }
+    if (t.eat("printf") || t.eat("format")) && t.eat("(") {
+        let template = integer_format(t, params, next)?;
+        let mut arg = projected_operand(t, params, next, false)?;
+        if matches!(arg.kind, Kind::Key) && arg.field.column.is_none() {
+            return Err(PrepareError::Sql("expected a column or aggregate"));
+        }
+        t.expect(")")?;
+        arg.expression = saved[..saved.len()-t.rest.len()].trim_start().to_string();
+        arg.label = alias(t, false)?;
+        return Ok((arg, Some(Calculation::Format(template))));
+    }
+    t.rest = saved;
     let mut calc = if t.eat("upper") { Calculation::Upper }
         else if t.eat("lower") { Calculation::Lower }
         else if t.eat("length") { Calculation::Key(Key::Length) }
@@ -2946,7 +2980,7 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
             if let Some(negative) = unary { transforms.push((slots.len(), Transform::Sign(negative))); }
             if let Some(calc) = calc {
                 if matches!(kind, Kind::Avg(_) | Kind::Total(_))
-                    && !matches!(calc, Calculation::TypeOf | Calculation::Arithmetic(_) | Calculation::Round) {
+                    && !matches!(calc, Calculation::TypeOf | Calculation::Arithmetic(_) | Calculation::Round | Calculation::Format(_)) {
                     return Err(PrepareError::Sql("formatting a REAL aggregate is unsupported"));
                 }
                 transforms.push((slots.len(), Transform::Function(calc)));

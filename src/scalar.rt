@@ -12,7 +12,7 @@ pub fn starts(t: &Tokens<'_>, booleans: bool) -> bool {
     }
     if crate::json::start(&mut probe).is_some() || constructor(&mut probe).is_some() { return true; }
     if probe.eat("typeof") || probe.eat("coalesce") || probe.eat("ifnull") || probe.eat("cast")
-        || probe.eat("glob") || probe.eat("like") { return probe.eat("("); }
+        || probe.eat("printf") || probe.eat("format") || probe.eat("glob") || probe.eat("like") { return probe.eat("("); }
     s.starts_with("x'") || s.starts_with("X'") || probe.eat("null") || probe.eat("case")
         || (booleans && (probe.eat("true") || probe.eat("false")))
 }
@@ -149,17 +149,33 @@ pub fn truth(x: Value) -> Check<bool> {
 
 // SQLite's bitwise operators and remainder read the integer prefix of
 // text directly. For example '12e2' contributes 12 here and 1200 to +.
-fn integer_prefix(text: &str) -> i64 {
-    let s = text.trim_start_matches(|c: char| c.is_ascii_whitespace() || c as u32 == 11);
-    let start = if s.starts_with('-') || s.starts_with('+') { 1 } else { 0 };
-    let mut i = start;
-    while i < s.len() && s.as_bytes()[i].is_ascii_digit() { i += 1; }
-    if i == start { return 0; }
-    s[..i].parse::<i64>().unwrap_or(if s.starts_with('-') { i64::MIN } else { i64::MAX })
+fn integer_prefix(bytes: &[u8]) -> i64 {
+    let mut i = 0;
+    while i < bytes.len() && (bytes[i].is_ascii_whitespace() || bytes[i] == 11) { i += 1; }
+    let negative = bytes.get(i) == Some(&b'-');
+    if negative || bytes.get(i) == Some(&b'+') { i += 1; }
+    // Accumulate negative digits so i64::MIN remains representable. Only
+    // read the ASCII prefix, even when the BLOB has an invalid UTF-8 tail.
+    let mut n = 0i64;
+    while i < bytes.len() && bytes[i].is_ascii_digit() {
+        n = n.saturating_mul(10).saturating_sub((bytes[i] - b'0') as i64);
+        i += 1;
+    }
+    if negative { n } else { n.saturating_neg() }
+}
+
+pub(crate) fn integer_value(cell: &Cell<'_>) -> Option<i64> {
+    match cell {
+        Cell::Integer(i) => Some(*i),
+        Cell::Real(x) => Some(*x as i64),
+        Cell::Text(s) => Some(integer_prefix(s.as_bytes())),
+        Cell::Blob(b) => Some(integer_prefix(b)),
+        Cell::Null => None,
+    }
 }
 
 fn parts(x: Value) -> Check<(i64, f64, bool)> {
-    let prefix = if let Value::Text(text) = &x { Some(integer_prefix(text)) } else { None };
+    let prefix = if let Value::Text(text) = &x { Some(integer_prefix(text.as_bytes())) } else { None };
     match numeric(x)? {
         Value::Integer(n) => Ok((n, n as f64, false)),
         Value::Real(v) => Ok((prefix.unwrap_or(v as i64), v, true)),
@@ -404,6 +420,15 @@ fn primary(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize,
         t.expect(")")?;
         return Ok(result);
     }
+    if t.eat("printf") || t.eat("format") {
+        t.expect("(")?;
+        let template = crate::sql::integer_format(t, params, next)?;
+        let value = evaluate(t, params, next, state, depth+1, active)?;
+        t.expect(")")?;
+        state.json = false;
+        if !active { return Ok(Value::Null); }
+        return Ok(template.render(&value.cell(), &mut state.room)?);
+    }
     if t.eat("typeof") {
         t.expect("(")?;
         let x = evaluate(t, params, next, state, depth+1, active)?;
@@ -442,13 +467,7 @@ fn primary(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize,
         if !active { return Ok(Value::Null); }
         // SQLite takes a signed decimal prefix for text and BLOB input.
         // A REAL instead truncates toward zero, saturating at both ends.
-        return Ok(match x {
-            Value::Integer(n) => Value::Integer(n),
-            Value::Real(n) => Value::Integer(n as i64),
-            Value::Text(s) => Value::Integer(integer_prefix(&s)),
-            Value::Blob(bytes) => Value::Integer(integer_prefix(&String::from_utf8_lossy(&bytes))),
-            Value::Null => Value::Null,
-        });
+        return Ok(integer_value(&x.cell()).map_or(Value::Null, Value::Integer));
     }
     if t.eat("case") { return choose(t, params, next, state, depth + 1, active); }
     let pair = t.eat("ifnull");

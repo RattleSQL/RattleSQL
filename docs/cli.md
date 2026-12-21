@@ -557,9 +557,35 @@ Group by the expression, its alias or its position. For a bound comparison,
 using the alias needs only one parameter. The same scan and buffer limits
 as for a length key apply.
 
+### Integer labels
+
+**On main** `printf` and `format` accept a text literal or bound template
+and one value. For example, [these labels](dialect.md#integer-labels) start
+with `Track 0001`.
+
+```sql
+SELECT printf('Track %04d',TrackId) AS label, Name
+FROM Track WHERE AlbumId=1 ORDER BY TrackId LIMIT 3;
+```
+
+Use one conversion per template. Choose `%d` or `%i` for signed decimal,
+`%u` for unsigned decimal, `%o` for octal or `%x` and `%X` for hexadecimal.
+Unsigned conversions treat the value as 64 bits. Double a literal percent
+sign. Templates allow 4,096 bytes without NUL, with widths up to 4,096.
+
+A `0` flag pads with zeros after the sign. It takes priority over `-`,
+which otherwise pads on the right. For signed decimal the last `+` or space
+flag sets the prefix for nonnegative numbers. Precision, dynamic widths and
+floating point output are unsupported.
+
+A REAL truncates toward zero. Text and BLOB inputs contribute a leading
+signed integer, so `'3e2'` prints as 3 and the number `3e2` prints as 300.
+Out-of-range numbers saturate at the signed 64-bit limits. NULL and values
+without an integer prefix print as zero.
+
 ### Functions on aggregate results
 
-Apply one of the same six functions to a single aggregate. For example,
+Apply a column function such as `length` to a single aggregate. For example,
 measure the space a comma-separated list of titles would take in a player.
 
 ```sql
@@ -571,8 +597,9 @@ ORDER BY characters DESC, AlbumId LIMIT 3;
 Order by the output name or position to sort on the computed result.
 Ordering by the original aggregate uses its raw value. HAVING accepts a
 numeric output alias such as `characters`. Text results share the 16 MiB
-group payload limit with the aggregates. Use `typeof` or `round` for REAL values.
-Formatting reals and nesting scalar functions are unsupported.
+group payload limit with the aggregates. Use `typeof`, `round` or an
+[integer label](#integer-labels) on REAL aggregates. Nesting scalar functions
+around an aggregate is unsupported.
 
 <a id="inline-rows-on-main"></a>
 

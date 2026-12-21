@@ -1,6 +1,8 @@
 """Scalar functions on stored columns and on subquery outputs."""
 from contextlib import closing
+import itertools
 import json
+import random
 import sqlite3
 
 from support import DatabaseCase
@@ -25,6 +27,67 @@ class Functions(DatabaseCase):
                     self.assertEqual(actual, expected)
                     for row, ref in zip(actual, expected):
                         self.assertEqual(list(map(type, row)), list(map(type, ref)))
+
+    def test_integer_format(self):
+        # Both spellings in Turso agg-functions.sqltest truncate a REAL.
+        self.compare("SELECT printf('%d',3.9),format('%d',3.9),format('%+05i',-3.9)",
+                     "SELECT typeof(printf('%x',NULL)),format('雪 %% [%06d]%%', 1+22)",
+                     "SELECT format('%d',x'202d31322eff'),printf('%d','1e6'),printf('%d',1e6)",
+                     "SELECT format('%d',-9223372036854775808),format('%u',9223372036854775807)",
+                     "SELECT format('%4096d',1),printf('%d',9223372036854775808.0)",
+                     "SELECT json_array(format('%03d',1),printf('%02X',-2))",
+                     "SELECT format('Track %04d',id) AS label,printf('% x',b) FROM t ORDER BY id",
+                     "SELECT printf('%03d',count(*)),format('%+5i',avg(r)) FROM t",
+                     "SELECT format('n=%+03d',max(n)) AS label FROM t GROUP BY s ORDER BY label",
+                     "SELECT format('%d',sum(id)) FROM t WHERE id<0",
+                     "SELECT printf('[%d]',min(id) FILTER (WHERE n>=0)) FROM t",
+                     "SELECT label FROM (SELECT format('%02d',id) AS label FROM t) ORDER BY label")
+        values = [None, 0, -1, 1, 15, -42, 9.9, -3.5, 2**63-1, -(2**63), 1e30, -1e30,
+                  '  +00123ms', ' -88.7', '12e2', 'a', '0x2a', '9223372036854775809',
+                  '-9223372036854775810', '3\0tail', b"\xff32", b"\v-10\xff", b" 34.0", b'']
+        self.create("CREATE TABLE t(v)", rows=[(value,) for value in values])
+        for name in ("format", "printf"):
+            for code in "diuoxX":
+                terms = [f"{name}('x%% {spec}{code}%%',v)" for spec in
+                         ("%", "%1", "%5", "%05", "%-5", "%+6", "% 6", "%-05", "%+023", "% 023",
+                          "%+ 04", "% +04")]
+                self.compare("SELECT " + ",".join(terms) + " FROM t ORDER BY rowid")
+
+    def test_integer_format_flags(self):
+        # The last of '+' and space wins, but zero padding takes priority
+        # over left alignment in either order. Check all flag strings up to
+        # length four, including duplicates, on 40 values (81,840 cells).
+        rng = random.Random(81641)
+        values = [0, None, 1, -21, -(2**63), 2**63-1, b"\v-322.5\xff", "+3.1e2", 5.022, -1.2e28]
+        values.extend(rng.choice(("-", "+", "")) + str(rng.randrange(2**66)) for _ in range(30))
+        self.create("CREATE TABLE t(v)", rows=[(v,) for v in values])
+        for code in "diuoxX":
+            specs = ["%" + "".join(flags) + str(rng.randint(1, 25)) + code
+                     for n in range(5) for flags in itertools.product("+0 -", repeat=n)]
+            for i in range(0, len(specs), 16):
+                terms = [f"format('{s}',v)" for s in specs[i:i+16]]
+                self.compare("SELECT " + ",".join(terms) + " FROM t ORDER BY rowid")
+
+    def test_invalid_integer_format(self):
+        for spec in ("", "%%", "%", "%f", "%s", "%n", "%*d", "%d %d", "%.3d", "%#x", "%4097i",
+                     "%999999999999999999999d", "x"*4095+"%u", "%d%"):
+            for tail in ("1)", "id) FROM t LIMIT 0"):
+                with self.subTest(spec=spec[:32], tail=tail):
+                    self.cli(f"SELECT printf('{spec}',{tail}", error=True)
+        for sql in ("SELECT printf('%d')", "SELECT format('%d',1,2)",
+                    "SELECT printf(s,n) FROM t", "SELECT format('%i',missing) FROM t",
+                    "SELECT printf('%d',*) FROM t", "SELECT format('%d',id,n) FROM t",
+                    "SELECT format('%d',id) FROM t GROUP BY n"):
+            self.cli(sql, error=True)
+
+    def test_format_limits_and_names(self):
+        self.create("CREATE TABLE t(printf INTEGER, format INTEGER)", rows=[(i, -i) for i in range(4097)])
+        self.compare("SELECT printf,format,printf('%04d',format),format('%i',printf) FROM t LIMIT 2",
+                     "SELECT printf('%04d',printf) AS n FROM t WHERE printf<4",
+                     "SELECT printf('%d',count(*)) FROM t WHERE format>10")
+        # 4,097 groups at 4 KiB per label exceed the 16 MiB shared result limit.
+        self.assertIn("payload limit", self.cli("SELECT printf('%4096d',count(*)) "
+                                                "FROM t GROUP BY printf", error=True))
 
     def test_byte_comparison(self):
         for layout in ("", " WITHOUT ROWID"):

@@ -32,6 +32,11 @@ The upstream revision is [e716c4d73a63](https://github.com/tursodatabase/turso/t
   [The comparison](../../docs/dialect.md#window-navigation) fetches the pinned
   [window tests](https://github.com/tursodatabase/turso/tree/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/window)
   for lag_lead, first_last_value and nth_value. Only the SQL and setup are inputs. SQLite supplies results.
+* [Integer formatting](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/functions/printf.rs#L31-L174)
+  uses Turso's flag order and integer conversion rules. Its formatter depends on VM registers
+  and numeric types. [RattleSQL](../../src/function.rt) compiles a single conversion, reuses CAST
+  and checks the width and output budget before padding. [Tests](../../tests/test_functions.py)
+  include both spellings in [agg-functions](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/agg-functions/default.sqltest#L373-L386).
 * [BareColumnRowCheck](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/translate/aggregation.rs#L290-L326)
   describes which row supplies plain output columns in an aggregate. The [group buffer](../../src/group.rt)
   keeps one row index, including when a filtered MIN or MAX has no winner.

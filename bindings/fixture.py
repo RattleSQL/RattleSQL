@@ -60,6 +60,17 @@ def parameter_cases(path):
         cases = [("SELECT id FROM names WHERE label LIKE ? ORDER BY id", [pattern])
                  for pattern in ("_", "A\0b", "é", "雪_", "%ow%", "", None)]
         cases.extend([
+            ("SELECT printf(?,?) AS title,format('%d',?),format('%+03i',?)", ["Track %04d", 7, None, -1]),
+            ("SELECT printf('%d',?),format('%x',?),printf('%04X',?)", [b" +34\xff", -1, 42]),
+            ("SELECT printf(?,?),format(?,?)", ["%+ 04i", 7, "% +04d", 7]),
+            ("SELECT format(?,?),format('%u',?)", ["[%+024i]", -(2**63), -1]),
+            ("SELECT printf('%d',?),printf('%d',?),format('%d',?)", ["3.9", "3e2", b" -3\0x"]),
+            ("SELECT format(?,id),printf('%03d',raw) FROM sample WHERE id>=? ORDER BY id", ["T-%04d", 0]),
+            ("SELECT k,format(?,count(*)) AS label FROM prices WHERE id>? GROUP BY k ORDER BY label,k",
+             ["%d item(s)", 1]),
+            ("SELECT printf('%d',avg(amount)) FROM prices WHERE k=?", [1]),
+            ("SELECT format('%04d',min(id) FILTER (WHERE k=?)) AS first FROM prices", [5]),
+            ("SELECT format('item %% %o',id) FROM sample WHERE id>?", [999]),
             ("SELECT label,count(*) FROM (SELECT * FROM names) GROUP BY id LIMIT ?", [2]),
             ("SELECT sum(k),amount FROM (SELECT * FROM prices LIMIT ?)", [4]),
             ("SELECT k,id,amount,count(*) FROM prices WHERE id>=? GROUP BY k ORDER BY k", [2]),
@@ -1127,6 +1138,13 @@ DATA_ERRORS = [
 
 
 REJECTED = [
+    ("SELECT printf(?,id) FROM sample LIMIT 0", ["%4097d"]),
+    ("SELECT format(?,id) FROM sample LIMIT 0", ["%n"]),
+    ("SELECT format(?,?)", ["%d %i", 1]),
+    ("SELECT format(?,?)", [b"%d", 1]),
+    ("SELECT format(?,?)", ["%d\0", 1]),
+    ("SELECT format(?,?)", [None, 1]),
+    ("SELECT printf('%d',?)", []),
     ("SELECT upper(substr(label,?)) FROM names", [0]),
     ("SELECT upper(substr(label,1,?)) FROM names", [-1]),
     ("SELECT a.id FROM names a JOIN names b ON upper(substr(a.label,1,?))=substr(b.label,1,?)", [1, "1"]),
