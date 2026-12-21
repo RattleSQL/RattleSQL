@@ -18,10 +18,15 @@ elif [[ ${1:-} == --transactions ]]; then
     name=transactions
     crates=("${writers[@]}" transactions=transactions/src/main.rt,core,std,engine,images,scripts,wire)
 fi
-exec "$root/build/rattle" build --unproved --crate-name "$name" \
-    --output ".local/$name" --library-crates core,os,access,heap,global,alloc,std \
+# Another test process may already be running this target. The compiler
+# unlinks its output while rebuilding, so publish a complete file in one rename.
+stage=$(mktemp -d ".local/.$name.XXXXXXXX")
+trap 'rm -f "$stage/$name"; rmdir "$stage"' EXIT
+"$root/build/rattle" build --unproved --crate-name "$name" \
+    --output "$stage/$name" --library-crates core,os,access,heap,global,alloc,std \
     "core=$lib/core/src/lib.rt" "os=$lib/os/src/lib.rt,core" \
     "access=$lib/access/src/lib.rt,core,os" "heap=$lib/heap/src/lib.rt,core,os,access" \
     "global=$lib/global/src/lib.rt,core" "alloc=$lib/alloc/src/lib.rt,core,global" \
     "std=$lib/std/src/lib.rt,core,access,alloc,global,heap,os" \
     wire=wire/src/lib.rt,core "${crates[@]}" "$@"
+mv -f "$stage/$name" ".local/$name"

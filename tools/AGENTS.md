@@ -5,6 +5,8 @@
 - `build` skips proofs. `bazel` runs checked targets. Pass `--writer` for the fresh-image CLI and `--transactions` for the
   crash experiment. Keep dependencies and entry points aligned with
   [the Makefile](../Makefile). Test cold setup for pin changes and warm rebuilds for dependency changes.
+  Stage fast binaries under .local/ and rename after success. Parallel SDK and crash tests can rebuild
+  the same transaction binary. A failed build must leave the previous executable in place.
 - `matrix.py` owns the small comparison fixture. `trace.py` checks page reads. `projection.py` counts
   whole pages and four-byte overflow links separately.
   `scale.py` measures a separate million-row workload. `footprint.py` uses `peak.c` to measure only
