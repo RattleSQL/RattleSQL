@@ -162,6 +162,7 @@ console.log(bound.valid.length, 'SQLite parameter cases and', bound.rejected.len
 const count = 'SELECT count(*) FROM samples';
 for (const [stream, source] of [[visit, 'batch.db'], [visitImage, sample]]) {
   for (const [sql, params] of [[count, []], ['SELECT id FROM samples WHERE s=?', ['never']],
+                               ['SELECT id<=? AS early,count(*) FROM samples GROUP BY 1 ORDER BY 1', [125]],
                                ['SELECT b FROM samples WHERE id=257', []]]) {
     const calls = [];
     const stop = { every: 2, onProgress(n) { calls.push(n); return n < 8; } };

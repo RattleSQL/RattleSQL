@@ -18,6 +18,8 @@
   In scale.py, hold the 32 distinct lookup keys fixed between VALUES and the longer JSON batch.
   Compare every position and NULL before checking page visits. More rows still cost parsing and output.
   The 4 KiB summary fixture feeds make scale, make summaries and footprint.py --summary.
+  For grouped flags compare unequal counts at 65,536 inputs and one row beyond. Verify the actual
+  SQLite groups even on refusal. Keep the two FILTER counts on the full million rows as a control.
   In Distant IDs keep ON independent of the exact IDs so only the two WHERE terms enable seeks.
   Check one decoded record per input and compare the labels and gap in both SDKs.
   For adjacent IDs, keep the key offset at two because the fixture uses odd rowids. Compare reads

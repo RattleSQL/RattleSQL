@@ -596,12 +596,27 @@ fn column_test(table: &Table, key: usize, op: ColumnOp, other: usize) -> Check<S
     Ok(Step::Columns(a, op, b))
 }
 
-fn bind_comparison(op: &mut Key, key: usize, table: &Table, visible: &Scope) -> Check<()> {
+fn bind_comparison(op: &mut Key, key: usize, table: &Table, visible: &Scope) -> Prepared<()> {
     if let Key::CompareName(operator, field) = op {
         let other = label_key(field, table, visible)?;
         let (a, b) = comparison_fields(table, key, other)?;
         *op = Key::Pair { op: PairOp::Compare(*operator), right: b.slot.unwrap_or(table.cols.len()),
                           left_real: a.real, right_real: b.real };
+    } else if let Key::CompareValue { op, value, real, bound } = op {
+        let d = domain(table, key);
+        match value {
+            Value::Null => {}
+            Value::Real(x) if d.rowid && *op == ComparisonOp::Eq && *x == i64::MIN as f64 =>
+                return Err(PrepareError::Sql("ambiguous REAL minimum rowid equality")),
+            Value::Integer(_) | Value::Real(_) if d.numeric || d.decimal => *real = d.real,
+            Value::Text(_) | Value::Blob(_) if d.bytes && matches!(op, ComparisonOp::Eq | ComparisonOp::Ne) => {}
+            _ if *bound => return Err(PrepareError::Bind("unsupported projected comparison")),
+            _ => return Err(PrepareError::Sql("unsupported projected comparison")),
+        }
+    } else if let Key::Is(test, bound) = op {
+        bind_identity(test, &domain(table, key), visible.booleans && unshadowed(table), *bound)?;
+    } else if matches!(op, Key::Pattern { .. } | Key::Json(_)) && !domain(table, key).bytes {
+        return Err(PrepareError::Sql("expected a BINARY byte column"));
     }
     Ok(())
 }
@@ -2925,14 +2940,12 @@ fn comparison_key(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) -> 
         let pattern = pattern_argument(t, params, next)?;
         return Ok(Some(Key::Pattern { pattern, glob, negated }));
     }
-    let negate = t.eat("!=") || t.eat("<>");
-    if !negate && !t.eat("=") && !t.eat("==") { return Ok(None); }
+    let Some(op) = probe.next().ok().and_then(ComparisonOp::parse) else { return Ok(None); };
+    if negated { return Err(PrepareError::Sql("expected LIKE or GLOB after NOT")); }
+    t.rest = probe.rest;
     let before = *next;
     let value = comparison_value(t, params, next)?;
-    if !matches!(value, Value::Null | Value::Text(_) | Value::Blob(_)) {
-        return Err(operand_error(before, *next, "expected text, BLOB or NULL in projected comparison"));
-    }
-    Ok(Some(Key::Equality(value, negate)))
+    Ok(Some(Key::CompareValue { op, value, real: false, bound: *next != before }))
 }
 
 fn bound_arithmetic(t: &mut Tokens<'_>, table: &Table, visible: &Scope, params: &[Cell<'_>],
@@ -3000,13 +3013,7 @@ fn computed_column(t: &mut Tokens<'_>, table: &Table, visible: &Scope, params: &
     if parens { probe.expect(")")?; }
     validate_owner(&field, visible)?;
     let key = visible.slot(table, &field.owner, &field.column.ok_or("expected a column")?)?;
-    if matches!(op, Key::CompareName(..)) {
-        bind_comparison(&mut op, key, table, visible)?;
-    } else if let Key::Is(test, bound) = &mut op {
-        bind_identity(test, &domain(table, key), visible.booleans && unshadowed(table), *bound)?;
-    } else if !matches!(op, Key::NullTest(_)) && !domain(table, key).bytes {
-        return Err(PrepareError::Sql("expected a BINARY byte column"));
-    }
+    bind_comparison(&mut op, key, table, visible)?;
     t.rest = probe.rest;
     Ok(Some(computed_slot(table, key, op, computed)?))
 }
@@ -4175,14 +4182,8 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
                 if matches!(calc, Calculation::Key(Key::Slice(_))) && !domain(&table, slot).text {
                     return Err(PrepareError::Sql("substr requires a TEXT column"));
                 }
-                if let Calculation::Key(op @ Key::CompareName(..)) = &mut calc {
+                if let Calculation::Key(op) = &mut calc {
                     bind_comparison(op, slot, &table, visible)?;
-                }
-                if let Calculation::Key(Key::Is(test, bound)) = &mut calc {
-                    bind_identity(test, &domain(&table, slot), visible.booleans && unshadowed(&table), *bound)?;
-                }
-                if matches!(calc, Calculation::Key(Key::Equality(..) | Key::Pattern { .. } | Key::Json(_))) && !domain(&table, slot).bytes {
-                    return Err(PrepareError::Sql("expected a BINARY byte column"));
                 }
                 calculations.push((slots.len()-1, calc));
                 let name = match label { Some(name) => name, None => expression };

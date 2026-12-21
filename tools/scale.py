@@ -173,6 +173,29 @@ def check_summaries(app, env):
                 if not answer or work != {"rows": 1, "pages": pages, "decoded": decoded}:
                     raise ValueError(f"expected one scan for {name}: {work}")
                 print(f"{name} · SQLite {sqlite3.sqlite_version}, CLI, Python and Node · {work} · {answer['rows'][0]}")
+            # Use unequal counts to expose a reversed flag. The first
+            # 65,536 odd IDs fit the group buffer. One more must not
+            # return partial counts or silently truncate the input.
+            grouped = "SELECT id<=? AS early,count(*) FROM events WHERE id<=? GROUP BY 1 ORDER BY 1"
+            answer, work = compare_clients(app, env, node, db, path, image, grouped, [49999, 131071])
+            if (not answer or answer["rows"] != [[0, 40536], [1, 25000]]
+                    or work != {"rows": 2, "pages": 1645, "decoded": 65536}):
+                raise ValueError(f"unexpected groups at the buffer limit: {answer}, {work}")
+            print(f"Grouped flags · SQLite {sqlite3.sqlite_version}, CLI, Python and Node · {work} · {answer['rows']}")
+            for last in (131073, 1999999):
+                expected = list(db.execute(grouped, [49999, last]))
+                refused = subprocess.run([BINARY, path, grouped, "49999", str(last)], text=True,
+                                         capture_output=True, timeout=15)
+                if (expected != [(0, (last+1)//2-25000), (1, 25000)] or refused.returncode != 1
+                        or refused.stdout or "sort row or field limit exceeded" not in refused.stderr):
+                    raise ValueError(f"review grouped input limit: {expected}, {refused}")
+                print(f"Grouped flags · {(last+1)//2:,} inputs · CLI refused before output")
+            filtered = "SELECT count(*) FILTER (WHERE id>?),count(*) FILTER (WHERE id<=?) FROM events"
+            answer, work = compare_clients(app, env, node, db, path, image, filtered, [49999, 49999])
+            if (not answer or answer["rows"] != [[975000, 25000]]
+                    or work != {"rows": 1, "pages": pages, "decoded": 1_000_000}):
+                raise ValueError(f"unexpected filtered counts: {answer}, {work}")
+            print(f"Filtered counts · SQLite {sqlite3.sqlite_version}, CLI, Python and Node · {work} · {answer['rows']}")
             sql = dict(CASES)["Distant IDs"]
             roots = []
             answer, work = compare_clients(app, env, node, db, path, image, sql, [], roots)

@@ -1234,9 +1234,29 @@ WHERE i.id BETWEEN ? AND ? ORDER BY i.id;
 ```
 
 The [filter rules](#binding-null) apply to these flags in SELECT, GROUP BY and ORDER BY.
-Use a column as the left operand. When the [other operand is a column](#comparing-nullable-columns),
-you can also return the result of `=`, `==`, `<>`, `!=`, `<`, `<=`, `>` or `>=`.
-These return 1, 0 or NULL. A window result still accepts only a direct NULL test.
+Use a column as the left operand. Compare it with [another column](#comparing-nullable-columns)
+or a value. A window result still accepts only a direct NULL test.
+
+### Sorting tracks by duration
+
+Five of the eleven tracks from 60 to 70 fit a four-minute slot. On main, bind
+`[240000, 300000, 60, 70]` to show them first and keep the other six on the page.
+
+```sql
+SELECT TrackId, Milliseconds, Milliseconds <= ? AS fits,
+       Milliseconds > ? AS long_track
+FROM Track WHERE TrackId BETWEEN ? AND ? ORDER BY fits DESC, TrackId;
+```
+
+Tracks 63, 65, 66, 68 and 70 come first. Only track 60 runs over five minutes.
+Bind NULL for the first limit and the entire `fits` column becomes NULL.
+Track 60 now comes first by ID and still has a 1 in the last column.
+
+Use `=`, `==`, `<>`, `!=`, `<`, `<=`, `>` or `>=` with a numeric column, rowid or untyped
+column and an integer or REAL literal. Parameters accept integers and NULL here.
+The result is 1, 0 or NULL. Use `GROUP BY fits` with `count(*)` to count each group.
+Above 65,536 input rows use [filtered counts](measurements.md#two-groups).
+Text and BLOB values support equality and inequality (`!=` or `<>`) on BINARY byte columns.
 
 ### Integer labels
 

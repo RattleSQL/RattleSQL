@@ -1511,6 +1511,21 @@ COMPARISON_FLAGS = [
     ("compare credits", TRACK_FLAGS, [1, 60, 70], (11, 4, 22)),
 ]
 
+# Check two durations on the same eleven tracks. The second
+# comparison still returns an answer when the first limit is NULL.
+TRACK_LENGTHS = """SELECT TrackId, Milliseconds, Milliseconds <= ? AS fits,
+       Milliseconds > ? AS long_track
+FROM Track WHERE TrackId BETWEEN ? AND ? ORDER BY fits DESC, TrackId"""
+LENGTH_TOTALS = """SELECT Milliseconds <= ? AS fits, count(*) AS tracks
+FROM Track WHERE TrackId BETWEEN ? AND ? GROUP BY 1 ORDER BY 1"""
+LENGTH_FLAGS = [
+    ("four minutes", TRACK_LENGTHS, [240000, 300000, 60, 70], (11, 2, 11)),
+    ("unknown limit", TRACK_LENGTHS, [None, 300000, 60, 70], (11, 2, 11)),
+    ("by length", LENGTH_TOTALS, [240000, 60, 70], (2, 2, 11)),
+    ("prefer over five minutes", "SELECT TrackId, Name FROM Track WHERE TrackId BETWEEN ? AND ? "
+                                 "ORDER BY Milliseconds>? DESC, TrackId LIMIT ?", [60, 70, 300000, 4], (4, 2, 11)),
+]
+
 
 def credit_checks(rows, matches):
     # Every projected 1 must pass the corresponding WHERE, in the same
@@ -2206,7 +2221,8 @@ def run(app, env):
                                ("numeric filters", NUMERIC_FILTERS), ("parentheses", PARENTHESES),
                                ("downloads", DOWNLOADS), ("composers", COMPOSERS), ("credit flags", FLAGS),
                                ("billing states", STATES), ("credit pairs", CREDIT_PAIRS),
-                               ("comparison flags", COMPARISON_FLAGS), ("membership", MEMBERSHIP),
+                               ("comparison flags", COMPARISON_FLAGS), ("length flags", LENGTH_FLAGS),
+                               ("membership", MEMBERSHIP),
                                ("window collations", WINDOW_COLLATIONS), ("result collations", ORDER_COLLATIONS),
                                ("frame values", FRAME_VALUES + FRAME_EXPRESSIONS), ("moving", MOVING),
                                ("grouped windows", GROUP_WINDOWS), ("rolling", DURATIONS),

@@ -557,6 +557,32 @@ list aggregate still needs [buffer space](cli.md#inspect-and-query).
 An inner sort or join keeps its own limits. Each copied subquery row can
 contain up to 16 MiB of text and BLOBs, including repeated columns.
 
+### Two groups
+
+On the [million-row table](#a-million-rows), bind `[49999, 131071]` to split the first
+65,536 events into two groups. The CLI and both SDKs return `[0,40536]` and `[1,25000]`.
+
+```sql
+SELECT id <= ? AS early, count(*) FROM events
+WHERE id <= ? GROUP BY 1 ORDER BY 1;
+```
+
+The checked CLI visits 1,645 table pages. Include one more event by changing the
+second parameter to 131073 and the CLI refuses before emitting a row. It buffers
+the input to GROUP BY, so even two groups can hit the 65,536-row limit.
+
+For counts over all million events, bind `[49999, 49999]` to this query.
+
+```sql
+SELECT count(*) FILTER (WHERE id > ?), count(*) FILTER (WHERE id <= ?)
+FROM events;
+```
+
+The result is one row, `[975000,25000]`. Both counts share one pass over 25,064 table
+pages. The ID is never NULL. For a nullable column, count missing values separately.
+Run `make summaries` for both queries against SQLite and the two CLI refusals at 65,537
+and 1,000,000 rows.
+
 ### Correlated subqueries
 
 Run `make membership` on Linux. For the checked CLI, run `make proof` and then

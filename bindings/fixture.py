@@ -47,6 +47,10 @@ def parameter_cases(path):
             CREATE INDEX pair_key ON pairs(y);
             INSERT INTO pairs VALUES (9223372036854775807,1,2,1),(-9223372036854775808,-1,3,2),
                 (0,0,0,3),(3,2,1.5,4),(1,NULL,3,5),(NULL,2,-2,6),(7,2,NULL,7);
+            CREATE TABLE cutoffs(id INTEGER PRIMARY KEY, x INTEGER, r REAL);
+            INSERT INTO cutoffs VALUES(1,NULL,NULL),(2,0,0),(3,1,1.5),(4,-1,-1.5),
+                (5,9007199254740992,9007199254740992),(6,9007199254740993,9007199254740993),
+                (7,-9223372036854775808,-9223372036854775808),(8,9223372036854775807,9223372036854775807);
             CREATE TABLE prices(id INTEGER PRIMARY KEY, k INTEGER, amount NUMERIC(10,2), r REAL);
             INSERT INTO prices VALUES(1,1,2.50,1e16),(2,1,2,1),(3,1,2.50,-1e16),(4,2,NULL,NULL),
                                      (5,3,7,3),(6,3,1,3),(7,4,'free',1e999);
@@ -130,6 +134,10 @@ def parameter_cases(path):
             ("SELECT count(*) FROM (SELECT ? UNION ALL SELECT ?) LIMIT ? OFFSET ?", [0, None, 1, 1]),
             (" UNION ALL ".join(f"SELECT ? AS k{i}, {i} AS pos" for i in range(16)) +
              " ORDER BY k15,pos LIMIT ? OFFSET ?", [None, "雪", b"a\0b", 2**63-1] * 4 + [6, 8]),
+            ("SELECT id,x>=?,r<? FROM cutoffs WHERE id>=? ORDER BY id", [2**53+1, 2**53, 1]),
+            ("SELECT id,y=?,rowid<>? FROM pairs INDEXED BY pair_key WHERE y=? ORDER BY id", [None, 2, 2]),
+            ("SELECT x<=? AS fits,x>? AS big,count(*) FROM pairs GROUP BY fits,big ORDER BY 1,2", [0, 2]),
+            ("SELECT id FROM pairs ORDER BY x>?,x>? DESC,id LIMIT ? OFFSET ?", [2, -1, 4, 1]),
             ("SELECT x+y,x-y,x*y,x/y,x%y,x&y,x|y,x<<y,x>>y FROM pairs WHERE id>=? ORDER BY id", [1]),
             ("SELECT x+r AS n,r+x,x/r,r%y FROM pairs WHERE id<=? ORDER BY n,id", [7]),
             ("SELECT id+y,y-rowid FROM pairs INDEXED BY pair_key WHERE y=? ORDER BY id", [2]),
@@ -2692,6 +2700,10 @@ FAILURES = [
     ("SELECT id FROM t LIMIT -1 OFFSET ?", [0], "RSQL_SQL"),
     ("SELECT id FROM t LIMIT 1 OFFSET ?", ["a"], "RSQL_BIND"),
     ("SELECT id FROM t WHERE id = ?", ["42"], "RSQL_BIND"),
+    ("SELECT id < ? FROM t WHERE id<0", ["42"], "RSQL_BIND"),
+    ("SELECT id < '42' FROM t WHERE id<0", [], "RSQL_SQL"),
+    ("SELECT id FROM t ORDER BY s>=?", [1], "RSQL_BIND"),
+    ("SELECT count(*) FROM t GROUP BY s>=1", [], "RSQL_SQL"),
     ("SELECT id FROM t WHERE id = ?", [], "RSQL_BIND"),
     ("SELECT id FROM t", [42], "RSQL_BIND"),
     ("SELECT id FROM missing", [], "RSQL_SQL"),

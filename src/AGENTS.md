@@ -313,6 +313,9 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   With a column on the right, bind both fields with comparison_fields. Preserve NULL for ordinary
   comparisons. Keep the right slot through PairOp, including on a covering index, and compare
   test_comparison_flags and test_column_flag_pages before changing physical selection.
+  For a literal or parameter, bind CompareValue after FROM. Promote only the compact REAL input.
+  Keep RHS parameters as integers even above 2^53. Use test_numeric_flags and test_numeric_flag_pages
+  to check both layouts and independent cutoffs. Check error codes on an empty scan in bindings/fixture.py.
   Only the NULL form can use the two-bucket early stop. Compare independent parameters in test_identity_flag_pages.
   For GROUP BY, ORDER BY and DISTINCT, keep computed keys' physical inputs selected. Reserve the
   old rowid slot before appending results. Count them in the sort budget. Only share a key when the

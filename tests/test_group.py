@@ -50,6 +50,32 @@ class GroupTests(DatabaseCase):
             for guard in ("rowid>0", "t._rowid_=1", "mod(g,oid)", "bad.id=1", "n=1"):
                 self.cli(f"SELECT count(*) FILTER (WHERE {guard}) AS n FROM t", error=True)
 
+    def test_numeric_flags(self):
+        rows = [(v, i, v, v) for i, v in enumerate((
+            None, 1, -1.5, 0, 2**53, 2**53+1, -2**63, 2**63-1, float(2**63), "7z", b"7"), 1)]
+        for layout in ("", " WITHOUT ROWID"):
+            self.create("CREATE TABLE t(x INTEGER,id INTEGER PRIMARY KEY,r REAL,v)" + layout, 512, rows)
+            for op in ("=", "==", "!=", "<>", "<", "<=", ">", ">="):
+                for rhs in ("NULL", "-1.5", "9007199254740992.0", "9007199254740993", "9223372036854775807"):
+                    expr = f"x {op} {rhs}"
+                    self.compare(f"SELECT id,({expr}) AS flag,r {op} {rhs},v {op} {rhs} FROM t ORDER BY flag DESC,id",
+                                 f"SELECT id FROM t ORDER BY r {op} {rhs},id LIMIT 5 OFFSET 1",
+                                 f"SELECT {expr},count(*) FROM t GROUP BY {expr} ORDER BY {expr} DESC")
+            self.compare("SELECT DISTINCT x>0,x>=0,x<>0,x<NULL FROM t ORDER BY 1,2,3",
+                         "SELECT id>5 AS flag,count(*) FROM t GROUP BY flag ORDER BY 1",
+                         "SELECT id,x<0 AS neg FROM t WHERE id<=4 UNION ALL "
+                         "SELECT id,r<0 FROM t WHERE id>4 ORDER BY neg,id")
+        self.create("""CREATE TABLE t(id INTEGER PRIMARY KEY, x INTEGER, s TEXT);
+                       CREATE INDEX by_x ON t(x);
+                       INSERT INTO t VALUES(1,2,'1'),(2,2,'2'),(3,NULL,'3');""")
+        for hint in ("INDEXED BY by_x", "NOT INDEXED"):
+            self.compare(f"SELECT id,rowid>1,x<3 FROM t {hint} WHERE x=2 ORDER BY id",
+                         f"SELECT id,x>0 FROM t {hint} WHERE x IS NULL ORDER BY 1")
+        self.compare("SELECT a.id,b.id,b.id<2 FROM t a LEFT JOIN t b ON a.x=b.id ORDER BY a.id")
+        for expr in ("x<'1'", "x=X'31'", "s<=1", "s>'1'", "rowid=-9223372036854775808.0", "x NOT =1"):
+            self.cli(f"SELECT {expr} FROM t WHERE id<0", error=True)
+            self.cli(f"SELECT id FROM t ORDER BY {expr}", error=True)
+
     def test_comparison_flags(self):
         rows = [(None, 1, None, None), (1, 2, None, 1), (0, 3, 0, 1), (2, 4, 3, 2), (2**53+1, 5, 2**53, 2**53),
                 (2**63-1, 6, float(2**63), 1), (b"a", 7, b"a", -1), ("x", 8, "x", 7)]
@@ -677,10 +703,14 @@ class GroupTests(DatabaseCase):
             "SELECT count(*)-count(v),sum(r) FROM (SELECT id,v,r FROM t)",
             "WITH q AS (SELECT id,v FROM t ORDER BY id) SELECT count(*),sum(v),count(*) OVER () FROM q",
             "SELECT count(*),sum(id),avg(v),total(r) FROM t WHERE id<0",
+            "SELECT v<=25000 AS early,count(*) FROM t WHERE id<65536 GROUP BY 1 ORDER BY 1",
+            "SELECT count(*) FILTER (WHERE v<=25000),count(*) FILTER (WHERE v>25000),"
+            "count(*) FILTER (WHERE v IS NULL) FROM t",
         )
         for sql in (
             "SELECT sum(DISTINCT v) FROM t",
             "SELECT count(*) FROM t GROUP BY v",
+            "SELECT v<=25000 AS early,count(*) FROM t GROUP BY 1 ORDER BY 1",
             "SELECT id,sum(v) FROM t",
             "SELECT min(v),sum(v) FROM t",
         ):

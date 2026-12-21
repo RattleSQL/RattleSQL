@@ -74,9 +74,24 @@ pub enum Key {
     Encode { format: Encoding, real: bool },
     Time,
     Pattern { pattern: Option<String>, glob: bool, negated: bool },
-    Equality(Value, bool), // bound bytes or NULL, negate
+    CompareValue { op: crate::filter::ComparisonOp, value: Value, bound: bool, real: bool },
     NullTest(bool), // true for IS NOT NULL
     Is(crate::filter::Test, bool), // identity or Boolean test, uses a parameter
+}
+
+// A compact REAL needs promotion, but a neighboring INTEGER or
+// bound parameter may need all 64 bits. Borrow text and BLOBs.
+fn comparison_flag(op: crate::filter::ColumnOp, a: &Cell<'_>, left_real: bool, b: &Cell<'_>, right_real: bool) -> Value {
+    let promote = |v: &Cell<'_>, real| match v {
+        Cell::Integer(n) if real => Some(Cell::Real(*n as f64)),
+        _ => None,
+    };
+    let left = promote(a, left_real);
+    let right = promote(b, right_real);
+    match op.compare(left.as_ref().unwrap_or(a), right.as_ref().unwrap_or(b)) {
+        Some(result) => Value::Integer(result as i64),
+        None => Value::Null,
+    }
 }
 
 impl Key {
@@ -92,20 +107,7 @@ impl Key {
             let other = get(*right)?;
             return match op {
                 PairOp::Arithmetic(op) => scalar::column_pair(op, cell, &other, *left_real, *right_real),
-                PairOp::Compare(op) => {
-                    // Promote compact REALs independently. The other side
-                    // can still need all 64 bits of a stored integer.
-                    let promote = |v: &Cell<'_>, real| match v {
-                        Cell::Integer(n) if real => Some(Cell::Real(*n as f64)),
-                        _ => None,
-                    };
-                    let left = promote(cell, *left_real);
-                    let right = promote(&other, *right_real);
-                    Ok(match op.compare(left.as_ref().unwrap_or(cell), right.as_ref().unwrap_or(&other)) {
-                        Some(result) => Value::Integer(result as i64),
-                        None => Value::Null,
-                    })
-                }
+                PairOp::Compare(op) => Ok(comparison_flag(*op, cell, *left_real, &other, *right_real)),
             };
         }
         self.evaluate(cell, room)
@@ -129,8 +131,8 @@ impl Key {
             (Key::Json(a), Key::Json(b)) => a == b,
             (Key::Pattern { pattern: a, glob: g, negated: x }, Key::Pattern { pattern: b, glob: h, negated: y }) =>
                 a == b && g == h && x == y,
-            (Key::Equality(a, x), Key::Equality(b, y)) => x == y &&
-                (matches!((a, b), (Value::Null, Value::Null)) || crate::filter::Test::bytes_match(&a.cell(), b)),
+            (Key::CompareValue { op: x, value: a, real: l, .. }, Key::CompareValue { op: y, value: b, real: r, .. }) =>
+                x == y && l == r && a == b,
             _ => false,
         }
     }
@@ -165,10 +167,8 @@ impl Key {
                     _ => Err("pattern matching requires stored text"),
                 }
             }
-            Key::Equality(wanted, negate) => {
-                if matches!(cell, Cell::Null) || matches!(wanted, Value::Null) { return Ok(Value::Null); }
-                Ok(Value::Integer((crate::filter::Test::bytes_match(cell, wanted) != *negate) as i64))
-            }
+            Key::CompareValue { op, value, real, .. } =>
+                Ok(comparison_flag(crate::filter::ColumnOp::Compare(*op), cell, *real, &value.cell(), false)),
         }
     }
 }

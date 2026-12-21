@@ -38,6 +38,7 @@ class Progress(unittest.TestCase):
                                 ("SELECT count(*),sum(id) FILTER (WHERE id>?),count(*) OVER () "
                                  "FROM (SELECT id FROM samples)", [123]),
                                 ("WITH q AS (SELECT id,s FROM samples) SELECT id FROM q WHERE s=? LIMIT 1", ["never"]),
+                                ("SELECT id<=? AS early,count(*) FROM samples GROUP BY 1 ORDER BY 1", [125]),
                                 ("SELECT s, count(*) FROM samples GROUP BY s LIMIT 1", []),
                                 ("SELECT id FROM samples ORDER BY s DESC, id LIMIT 1", [])]:
                 events = []

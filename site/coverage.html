@@ -283,10 +283,10 @@
       The three applications run through the CLI, Python and Node.js.</p>
     <details id="engines">
       <summary>SQLite, RattleSQL and Turso</summary>
-      <p>RattleSQL matched SQLite on <strong>233 parameterized queries</strong>.
-        Turso 0.8.4 matched 231. The two differences involve
+      <p>RattleSQL matched SQLite on <strong>237 parameterized queries</strong>.
+        Turso 0.8.4 matched 235. The two differences involve
         <a href="#count-pages">paging through counts</a>.</p>
-      <p>All three agreed on 12,660 rows. Drop the <a href="#parentheses">parentheses</a>,
+      <p>All three agreed on 12,688 rows. Drop the <a href="#parentheses">parentheses</a>,
         check the <a href="#queue">issue queue</a> or pick a <a href="#radio">radio slot</a>.
         Compare <a href="#rates">recordings</a>, <a href="#title-sets">title tracks</a>,
         <a href="#library">search results</a>, <a href="#inventory">table sizes</a>
@@ -393,7 +393,8 @@ WHERE time('not a time');</pre>
         <pre id="radio-sql"></pre>
       </div>
       <p>The query rules out tracks that run over, then sorts by milliseconds left.
-        Track ID breaks ties. <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/cli.md#filling-a-radio-slot">Run locally</a></p>
+        Track ID breaks ties. <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/cli.md#filling-a-radio-slot">Run locally</a>
+        or keep the longer songs at the bottom with a <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/cli.md#sorting-tracks-by-duration">second query</a>.</p>
     </details>
     <details id="rates">
       <summary>Five seconds longer, ten megabytes larger</summary>

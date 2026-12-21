@@ -94,6 +94,22 @@ class TypedParameters(unittest.TestCase):
                     self.compare_page(ref, db, sql, (left, right))
         self.assertEqual(self.path.read_bytes(), self.image)
 
+    def test_numeric_flag_pages(self):
+        # Keep the thresholds independent, including adjacent integers
+        # that would coincide if promoted to double before comparison.
+        ops = ("=", "==", "!=", "<>", "<", "<=", ">", ">=")
+        values = (None, -2**63, -1, 0, 1, 2, 2**53, 2**53+1, 2**63-1)
+        with closing(sqlite3.connect(self.path.as_uri() + "?mode=ro&immutable=1", uri=True)) as ref, \
+                closing(rattlesql.connect_image(self.image)) as db:
+            for op, left, right in product(ops, values, values):
+                flags = f"x {op} ? AS a,x {op} ? AS b"
+                for sql in (f"SELECT id,{flags} FROM cutoffs ORDER BY b DESC,a,id LIMIT 4 OFFSET 1",
+                            f"SELECT DISTINCT {flags} FROM cutoffs ORDER BY a,b",
+                            f"SELECT {flags},count(*) FROM cutoffs GROUP BY a,b ORDER BY b,a",
+                            f"SELECT id FROM cutoffs ORDER BY r {op} ?,x {op} ? DESC,id LIMIT 5"):
+                    self.compare_page(ref, db, sql, (left, right))
+        self.assertEqual(self.path.read_bytes(), self.image)
+
     def test_column_flag_pages(self):
         # Exercise hidden sort keys and both operands of each projected
         # comparison after an index lookup, including repeated NULLs.
