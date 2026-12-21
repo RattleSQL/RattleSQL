@@ -19,7 +19,8 @@
   Compare every position and NULL before checking page visits. More rows still cost parsing and output.
   The 4 KiB summary fixture feeds make scale, make summaries and footprint.py --summary.
   For grouped flags compare unequal counts at 65,536 inputs, one row beyond and a million rows.
-  Check the page visits and both SDK paths. Keep two FILTER counts as a control. Measure RSS with --groups.
+  Check the page visits and both SDK paths. Keep two FILTER counts as a control. For GROUP_SUMMARY
+  the middle group must survive a zero filtered count. Measure both queries with footprint.py --groups.
   In Distant IDs keep ON independent of the exact IDs so only the two WHERE terms enable seeks.
   Check one decoded record per input and compare the labels and gap in both SDKs.
   For adjacent IDs, keep the key offset at two because the fixture uses odd rowids. Compare reads

@@ -576,9 +576,9 @@ qualifying event.
 | Checked CLI | Input rows | Table pages | Peak RSS (KiB) |
 | --- | ---: | ---: | ---: |
 | [2b5b3d4](https://github.com/RattleSQL/RattleSQL/commit/2b5b3d4) | 65,536 | 1,645 | 22,052 |
-| Streaming | 65,536 | 1,645 | 1,900 |
-| Streaming | 65,537 | 1,645 | 1,972 |
-| Streaming | 1,000,000 | 25,064 | 2,048 |
+| [4b88312](https://github.com/RattleSQL/RattleSQL/commit/4b88312) | 65,536 | 1,645 | 1,900 |
+| 4b88312 | 65,537 | 1,645 | 1,972 |
+| 4b88312 | 1,000,000 | 25,064 | 2,048 |
 
 Memory is the median of three Linux process peaks with literal bounds. It excludes
 fixture creation and SDK copies. Run `make summaries` for the bound query through
@@ -589,6 +589,29 @@ save the earlier checked CLI and run the following on the same machine.
 make proof
 RATTLESQL_BIN=bazel-bin/rattlesql python3 tools/footprint.py --groups --baseline /path/to/earlier-cli
 ```
+
+### Five aggregates per group
+
+This query puts 725,000 events in the middle group. None of them pass the
+filter on `count(label)`. The group still contributes a row, including that zero.
+
+```sql
+SELECT id BETWEEN 50001 AND 1500000 AS middle, count(*),
+       count(label) FILTER (WHERE id <= 49999), sum(id), avg(id), total(id)
+FROM events GROUP BY 1 ORDER BY 1;
+```
+
+| Middle | Rows | Filtered labels | Sum of IDs |
+| --- | ---: | ---: | ---: |
+| 0 | 275,000 | 25,000 | 438,125,000,000 |
+| 1 | 725,000 | 0 | 561,875,000,000 |
+
+On `main`, both queries above read 25,064 table pages once. Repeating the
+[measurement](#two-groups) with the five aggregates enabled gave a median
+peak RSS of 2,040 KiB for the original count and 1,928 KiB for this query.
+The small difference varies between runs. Both use a fixed number of
+accumulators per group. `make summaries` checks every result and type against
+SQLite 3.53.1 through the CLI, Python and Node on the same snapshot.
 
 ### Correlated subqueries
 

@@ -23,6 +23,11 @@ JSON_BATCH = ("SELECT w.key,w.value,e.label FROM (SELECT key,value FROM json_eac
 PAIR_SCANS = {"Neighbors": (11, 8), "Two bounds": (11, 8), "Sparse IDs": (3, 8), "Long run": (256, 20)}
 EVENT_PAIR = "SELECT a.id,b.id,a.label=b.label AS same FROM events a JOIN events b ON b.id=a.id-2 "
 CHANGED = " AND a.label IS DISTINCT FROM b.label ORDER BY a.id"
+# Exclude the first 25,000 and last 250,000 events. All rows in
+# the middle group fail the count(label) filter but the group survives.
+GROUP_SUMMARY = ("SELECT id BETWEEN 50001 AND 1500000 AS middle,count(*),"
+                 "count(label) FILTER (WHERE id<=49999),sum(id),avg(id),total(id) "
+                 "FROM events GROUP BY 1 ORDER BY 1")
 CASES = [
     ("Count", "SELECT count(*) FROM events"),
     ("Labelled", "SELECT 'events' AS entity,count(*) AS n FROM events"),
@@ -183,6 +188,11 @@ def check_summaries(app, env):
                         or work != {"rows": 2, "pages": visits, "decoded": size}):
                     raise ValueError(f"unexpected groups for {size} rows: {answer}, {work}")
                 print(f"Grouped flags · CLI, Python and Node · {work} · {answer['rows']}")
+            answer, work = compare_clients(app, env, node, db, path, image, GROUP_SUMMARY, [])
+            if (not answer or [row[:3] for row in answer["rows"]] != [[0, 275000, 25000], [1, 725000, 0]]
+                    or work != {"rows": 2, "pages": pages, "decoded": 1_000_000}):
+                raise ValueError(f"unexpected grouped measures: {answer}, {work}")
+            print(f"Grouped measures · CLI, Python and Node · {work} · {answer['rows']}")
             filtered = "SELECT count(*) FILTER (WHERE id>?),count(*) FILTER (WHERE id<=?) FROM events"
             answer, work = compare_clients(app, env, node, db, path, image, filtered, [49999, 49999])
             if (not answer or answer["rows"] != [[975000, 25000]]

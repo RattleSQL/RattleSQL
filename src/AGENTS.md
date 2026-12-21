@@ -426,9 +426,10 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   and apply it once after aggregation, even on an empty table. MIN and MAX keep
   a row position. Keep those buffered. Qualify each input once per measure, then share Groups::complete
   for expressions, HAVING and window slots. Check test_streaming_summary and make summaries.
-  Stream explicit groups only for one computed flag with unfiltered count(*) and no other input.
-  Append keys before stepping either scan. Preserve the grouping direction for ties, omit empty
-  groups and pass each result through complete. Check test_streaming_flags and the buffered controls.
+  Stream one computed flag with non-DISTINCT numeric aggregates. Append keys before stepping either
+  scan. Count every group row before FILTER. Store a separate measure for each filtered count, including
+  hidden operands. Preserve the grouping direction for ties and pass observed groups through complete.
+  Check test_streaming_flags, test_streaming_flag_measures and test_grouped_flag_pages.
   Charge every copy within a subquery row, then discard its budget. See test_summary_copy_budget.
   Parse both signed operands with filtered_operand. Keep parameters in lexical order and validate
   the alias only after the pair. Compare test_filtered_pairs and test_arithmetic_preserves_count_shortcut.

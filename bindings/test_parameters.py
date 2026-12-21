@@ -124,6 +124,20 @@ class TypedParameters(unittest.TestCase):
                     self.compare_page(ref, db, sql, (lo, hi))
         self.assertEqual(self.path.read_bytes(), self.image)
 
+    def test_grouped_flag_pages(self):
+        # A filter can exclude all rows from a measure without removing the group.
+        with closing(sqlite3.connect(self.path.as_uri() + "?mode=ro&immutable=1", uri=True)) as ref, \
+                closing(rattlesql.connect_image(self.image)) as db:
+            for source, lo, hi, stop, offset in product(
+                    ("cutoffs", "(SELECT id,x,r FROM cutoffs) q"),
+                    (None, -1, 0, 2**53), (None, -1, 1, 2**53+1), (None, 0, 3, 10), (0, 1, 2)):
+                for op in ("BETWEEN", "NOT BETWEEN"):
+                    sql = (f"SELECT x {op} ? AND ? AS f,count(x),sum(id) FILTER (WHERE id<?) AS n,"
+                           f"avg(id),total(id) FILTER (WHERE x IS NULL) FROM {source} "
+                           "GROUP BY f HAVING count(*)>=1 ORDER BY n DESC,f LIMIT 2 OFFSET ?")
+                    self.compare_page(ref, db, sql, (lo, hi, stop, offset))
+        self.assertEqual(self.path.read_bytes(), self.image)
+
     def test_column_flag_pages(self):
         # Exercise hidden sort keys and both operands of each projected
         # comparison after an index lookup, including repeated NULLs.

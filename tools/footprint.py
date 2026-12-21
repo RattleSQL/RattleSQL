@@ -156,6 +156,10 @@ def grouped_counts(monitor, path, baseline):
             if baseline and size == 65_536:
                 measure(monitor, path, "Baseline", sql, size, visits, answer, binary=baseline)
             measure(monitor, path, "Grouped", sql, size, visits, answer)
+        sql = scale.GROUP_SUMMARY
+        rows = db.execute(sql).fetchall()
+        answer = "".join(json.dumps(row, separators=(",", ":")) + "\n" for row in rows)
+        measure(monitor, path, "Measures", sql, ROWS, pages, answer)
 
 
 def compound_counts(monitor, path, width):

@@ -452,11 +452,14 @@ impl Running {
     }
 
     pub fn step(&mut self, kind: &Kind, rows: &[Row], i: usize, k: usize, real: &[bool]) -> Check<()> {
-        if matches!(kind, Kind::All) { self.count += 1; return Ok(()); }
+        if matches!(kind, Kind::All) {
+            self.count = self.count.checked_add(1).ok_or("count overflow")?;
+            return Ok(());
+        }
         let id = Value::Integer(rows[i].id);
         let x = if k == real.len() { &id } else { &rows[i].fields[k] };
         if matches!(x, Value::Null) { return Ok(()); }
-        self.count += 1;
+        self.count = self.count.checked_add(1).ok_or("count overflow")?;
         match kind {
             Kind::Count(_) => {}
             Kind::Sum(_) | Kind::Avg(_) | Kind::Total(_) => self.sum.adjust(kind, x, k < real.len() && real[k], false)?,
@@ -547,39 +550,45 @@ fn aggregate(rows: &[Row], ids: &[usize], kind: &Kind, k: usize,
 // evaluating result expressions. Keep only states that never retain a row
 // reference. A DISTINCT set, extremum or bare key still needs the buffer.
 struct Measure<'a> {
+    output: usize,
     kind: &'a Kind,
     slot: usize,
     filter: &'a [crate::filter::Step],
     state: Running,
 }
 
-pub struct Scalar<'a> { measures: Vec<Measure<'a>> }
+pub struct Scalar<'a> {
+    rows: i64,
+    measures: Vec<Measure<'a>>,
+}
 
 pub enum Summary<'a> {
     Scalar(Scalar<'a>),
-    // Physical and derived scans both append the computed flag after
-    // the rowid slot. Discard the whole row after counting it.
-    Flags { slot: usize, counts: [i64; 3] },
+    // A comparison partitions the scan into NULL, false and true.
+    // Physical and derived scans both append it after the rowid slot.
+    Flags { slot: usize, groups: [Scalar<'a>; 3] },
 }
 
 impl Summary<'_> {
     pub fn step(&mut self, row: &Row, real: &[bool]) -> Check<()> {
-        let scalar = match self {
-            Self::Flags { slot, counts } => {
+        let group = match self {
+            Self::Flags { slot, groups } => {
                 let bucket = match row.fields.get(*slot) {
                     Some(Value::Null) => 0,
                     Some(Value::Integer(0)) => 1,
                     Some(Value::Integer(1)) => 2,
                     _ => return Err("expected a grouping flag"),
                 };
-                counts[bucket] = counts[bucket].checked_add(1).ok_or("count overflow")?;
-                return Ok(());
+                &mut groups[bucket]
             }
-            Self::Scalar(scalar) => scalar,
+            Self::Scalar(scalar) => {
+                if row.fields.len() != real.len() { return Err("record does not match declared columns"); }
+                scalar
+            }
         };
-        if row.fields.len() != real.len() { return Err("record does not match declared columns"); }
-        for m in &mut scalar.measures {
-            if matches!(m.kind, Kind::Constant) { continue; }
+        // Even when every FILTER fails, this group needs an output row.
+        group.rows = group.rows.checked_add(1).ok_or("count overflow")?;
+        for m in &mut group.measures {
             if m.filter.is_empty() || crate::filter::qualifies(m.filter, row)? {
                 m.state.step(m.kind, std::slice::from_ref(row), 0, m.slot, real)?;
             }
@@ -589,44 +598,61 @@ impl Summary<'_> {
 }
 
 impl Scalar<'_> {
-    fn finish(self) -> Check<Vec<Value>> {
+    fn finish(&self, kinds: &[Kind], bucket: usize) -> Check<Vec<Value>> {
         let mut fields = Vec::new();
-        for m in self.measures {
-            fields.push(if matches!(m.kind, Kind::Constant) { Value::Null } else { m.state.number(m.kind)? });
+        for kind in kinds {
+            fields.push(match kind {
+                Kind::Key if bucket != 0 => Value::Integer(bucket as i64 - 1),
+                Kind::All => Value::Integer(self.rows),
+                _ => Value::Null,
+            });
         }
+        // Filtered counts replace the full count even when they are zero.
+        for m in &self.measures { fields[m.output] = m.state.number(m.kind)?; }
         Ok(fields)
     }
 }
 
 impl Groups {
-    // A single comparison has at most three groups. Only count(*)
-    // and that key can be recovered from the counters alone.
-    fn flag_counts(&self, slots: &[usize], width: usize) -> Option<Summary<'_>> {
-        let &[(slot, _)] = self.by.as_slice() else { return None; };
-        let [(_, key)] = self.computed.as_slice() else { return None; };
-        if slot != width + 1 || !self.filters.is_empty() || !self.kinds.contains(&Kind::All) {
-            return None;
-        }
-        if !key.flag() { return None; }
-        for (i, kind) in self.kinds.iter().enumerate() {
-            if !matches!(kind, Kind::All) && !(matches!(kind, Kind::Key) && slots[i] == slot) { return None; }
-        }
-        Some(Summary::Flags { slot, counts: [0; 3] })
-    }
-
-    pub fn stream(&self, slots: &[usize], width: usize) -> Option<Summary<'_>> {
-        if self.explicit { return self.flag_counts(slots, width); }
-        if !self.computed.is_empty()
-            || self.kinds.iter().any(|k| !(k.numeric() || matches!(k, Kind::Constant)) || k.distinct()) {
-            return None;
-        }
+    fn scalar(&self, slots: &[usize]) -> Scalar<'_> {
         let mut measures = Vec::new();
         for (i, kind) in self.kinds.iter().enumerate() {
             let filter = self.filters.iter().find(|(slot, _)| *slot == i)
                 .map(|(_, steps)| steps.as_slice()).unwrap_or(&[]);
-            measures.push(Measure { kind, slot: slots[i], filter, state: Running::new() });
+            // Keep plain count(*) on the three-counter path. Labels and
+            // grouping keys can also be filled in once after the scan.
+            if matches!(kind, Kind::Constant | Kind::Key) || (matches!(kind, Kind::All) && filter.is_empty()) {
+                continue;
+            }
+            measures.push(Measure { output: i, kind, slot: slots[i], filter, state: Running::new() });
         }
-        Some(Summary::Scalar(Scalar { measures }))
+        Scalar { rows: 0, measures }
+    }
+
+    pub fn stream(&self, slots: &[usize], width: usize) -> Option<Summary<'_>> {
+        let flag = if self.explicit {
+            let &[(slot, _)] = self.by.as_slice() else { return None; };
+            let [(_, key)] = self.computed.as_slice() else { return None; };
+            if slot != width + 1 || !key.flag() { return None; }
+            Some(slot)
+        } else {
+            if !self.computed.is_empty() { return None; }
+            None
+        };
+        for (i, kind) in self.kinds.iter().enumerate() {
+            match kind {
+                Kind::Key if Some(slots[i]) == flag => {}
+                Kind::Constant => {}
+                k if k.numeric() && !k.distinct() => {}
+                _ => return None,
+            }
+        }
+        Some(match flag {
+            None => Summary::Scalar(self.scalar(slots)),
+            Some(slot) => Summary::Flags {
+                slot, groups: [self.scalar(slots), self.scalar(slots), self.scalar(slots)],
+            },
+        })
     }
 
     // Restrict only this aggregate before DISTINCT. One scratch vector
@@ -691,21 +717,16 @@ impl Groups {
             let mut result = Buffer::new();
             let mut room = BYTES;
             match summary {
-                Summary::Scalar(scalar) => self.complete(scalar.finish()?, expressions, &mut result, &mut room)?,
-                Summary::Flags { counts, .. } => {
+                Summary::Scalar(scalar) => self.complete(scalar.finish(&self.kinds, 0)?, expressions, &mut result, &mut room)?,
+                Summary::Flags { groups, .. } => {
                     // Reproduce the grouping sort before HAVING and the
                     // final result sort, including its stable tie order.
                     let dir = self.by[0].1;
                     let (a, b) = if dir.desc { (2, 1) } else { (1, 2) };
                     let order = if dir.nulls_last { [a, b, 0] } else { [0, a, b] };
                     for i in order {
-                        if counts[i] == 0 { continue; }
-                        let mut fields = Vec::new();
-                        for kind in &self.kinds {
-                            fields.push(if matches!(kind, Kind::All) { Value::Integer(counts[i]) }
-                                        else if i == 0 { Value::Null } else { Value::Integer(i as i64 - 1) });
-                        }
-                        self.complete(fields, expressions, &mut result, &mut room)?;
+                        if groups[i].rows == 0 { continue; }
+                        self.complete(groups[i].finish(&self.kinds, i)?, expressions, &mut result, &mut room)?;
                     }
                 }
             }

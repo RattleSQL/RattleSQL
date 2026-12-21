@@ -15,9 +15,9 @@ disposable files until locking, atomicity, durability and recovery have independ
 The pathless [writer](writer/README.md) and [SQL recovery demo](docs/transactions.md#one-query-two-answers)
 share a parser. Only disposable tests can persist a transaction.
 
-**Next action.** Stream filtered counts and numeric summaries by one comparison flag in src/group.rt.
-Reuse the scalar accumulators. Keep a group even if every FILTER fails. Test empty groups, overflow,
-ordering and pagination in tests/test_group.py. Compare a million rows with SQLite via make summaries.
+**Next action.** Exercise an upgrade from the public v0.2.0 SDK to distinct local package versions.
+Reuse the pinned SDK in tools/release_compare.py. Check both library load orders and a grouped range
+over 65,537 rows with tools/binding_upgrade.py. Keep the original integer-only upgrade check.
 
 Run `make test matrix dialect` for reads. [The 358 reads](docs/dialect.md) compare one closed
 snapshot with SQLite. For new matches run `make dialect-record` and review the named changes.
@@ -274,6 +274,8 @@ languages and the acceptance details are working proposals.
     inputs, MIN, MAX, lists and bare columns. Retain cancellation and no partial totals.
   - [Grouped counts](docs/measurements.md#two-groups) split one million rows by one comparison in 25,064 visits.
     Check 0, 1 and NULL in test_streaming_flags. Keep other groups buffered. Run footprint.py --groups for RSS.
+    [Filtered counts and totals](docs/measurements.md#five-aggregates-per-group) share that scan.
+    Check test_streaming_flag_measures and 768 pages in test_grouped_flag_pages. Preserve zero-count groups.
   - [REAL bounds](docs/cli.md#tables-and-filters) cover price filters, HAVING and fractional rowid ranges.
   - [JSON reads](docs/cli.md#reading-json) match 330/470. Use `tests/test_json.py` for depth and edit cases.
     [Bound requests](docs/dialect.md#a-batch-of-track-ids) with bare keys and trailing commas pass through json().

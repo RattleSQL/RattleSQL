@@ -734,6 +734,7 @@ class GroupTests(DatabaseCase):
             "WITH q AS (SELECT id,v FROM t ORDER BY id) SELECT count(*),sum(v),count(*) OVER () FROM q",
             "SELECT count(*),sum(id),avg(v),total(r) FROM t WHERE id<0",
             "SELECT v<=25000 AS early,count(*) FROM t WHERE id<65536 GROUP BY 1 ORDER BY 1",
+            "SELECT v<=25000 AS early,count(*) FILTER (WHERE v>0) FROM t GROUP BY 1 ORDER BY 1",
             "SELECT count(*) FILTER (WHERE v<=25000),count(*) FILTER (WHERE v>25000),"
             "count(*) FILTER (WHERE v IS NULL) FROM t",
         )
@@ -741,7 +742,6 @@ class GroupTests(DatabaseCase):
             "SELECT sum(DISTINCT v) FROM t",
             "SELECT count(*) FROM t GROUP BY v",
             "SELECT v<=25000 AS early,count(DISTINCT v) FROM t GROUP BY 1 ORDER BY 1",
-            "SELECT v<=25000 AS early,count(*) FILTER (WHERE v>0) FROM t GROUP BY 1 ORDER BY 1",
             "SELECT v<=25000 AS early,id,count(*) FROM t GROUP BY 1 ORDER BY 1",
             "SELECT v<=25000 AS early,id>40000 AS late,count(*) FROM t GROUP BY 1,2 ORDER BY 1,2",
             "SELECT id,sum(v) FROM t",
@@ -773,6 +773,34 @@ class GroupTests(DatabaseCase):
             )
             # A grouping key with many possible values still needs the sort buffer.
             self.assertIn("sort row or field limit", self.cli("SELECT count(*) FROM t GROUP BY id", error=True))
+
+    def test_streaming_flag_measures(self):
+        for layout in ("", " WITHOUT ROWID"):
+            self.create(f"""CREATE TABLE t(v INTEGER,r REAL,id INTEGER PRIMARY KEY){layout};
+                        WITH RECURSIVE s(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM s WHERE i<65538)
+                        INSERT INTO t SELECT CASE WHEN i%3>0 THEN i%3 END,i%5,i FROM s;""")
+            self.compare(
+                "SELECT v=1 AS f,count(v),sum(id),avg(v),total(r) FROM t GROUP BY f ORDER BY f",
+                "SELECT v=1 AS f,count(*) FILTER (WHERE id<0) FROM t GROUP BY f ORDER BY f",
+                "SELECT v=1 AS f,count(*) FILTER (WHERE v=1),count(v) FILTER (WHERE r>1),"
+                "sum(r) FILTER (WHERE v IS NULL),avg(r) FILTER (WHERE v=2),total(id) FILTER (WHERE id<0) "
+                "FROM t GROUP BY f ORDER BY f DESC NULLS FIRST",
+                "SELECT v NOT BETWEEN 1 AND 1 AS f,sum(id)-sum(id) FILTER (WHERE r>2) AS n "
+                "FROM t GROUP BY f HAVING count(*)>1 ORDER BY n DESC,f LIMIT 2 OFFSET 1",
+                "SELECT v<=1 AS f,count(*)-count(v) AS missing FROM t "
+                "GROUP BY 1 HAVING count(*)>0 ORDER BY missing DESC,1",
+                "SELECT sum(id),avg(r) FROM t GROUP BY v=1 ORDER BY sum(id)",
+                "SELECT v>1 AS f,count(v),sum(id),total(r) FROM (SELECT v,id,r FROM t LIMIT 65537) q "
+                "GROUP BY f ORDER BY f",
+                "SELECT v=1 AS f,sum(id),count(v) FROM t WHERE id<0 GROUP BY f ORDER BY f",
+            )
+            for expr in ("min(id)", "max(v)", "sum(DISTINCT v)", "group_concat(v)"):
+                self.assertIn("sort row or field limit", self.cli(
+                    f"SELECT v=1 AS f,{expr} FROM t GROUP BY f ORDER BY f", error=True))
+        # No group is delivered if another group's sum overflows late.
+        self.create("""CREATE TABLE t(id INTEGER PRIMARY KEY,v INTEGER);
+                       INSERT INTO t VALUES(1,-1),(2,9223372036854775807),(3,1);""")
+        self.assertIn("overflow", self.cli("SELECT v>0 AS f,sum(v) FROM t GROUP BY f ORDER BY f LIMIT 1", error=True))
 
     def test_summary_copy_budget(self):
         # Repeated projections can copy one BLOB many times in a subquery.

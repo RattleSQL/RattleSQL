@@ -163,6 +163,8 @@ const count = 'SELECT count(*) FROM samples';
 for (const [stream, source] of [[visit, 'batch.db'], [visitImage, sample]]) {
   for (const [sql, params] of [[count, []], ['SELECT id FROM samples WHERE s=?', ['never']],
                                ['SELECT id<=? AS early,count(*) FROM samples GROUP BY 1 ORDER BY 1', [125]],
+                               ['SELECT id BETWEEN ? AND ? AS f,sum(id),count(s) FILTER (WHERE id<?) ' +
+                                'FROM samples GROUP BY f ORDER BY f LIMIT 1', [100, 300, 40]],
                                ['SELECT b FROM samples WHERE id=257', []]]) {
     const calls = [];
     const stop = { every: 2, onProgress(n) { calls.push(n); return n < 8; } };

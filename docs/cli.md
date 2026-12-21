@@ -2193,8 +2193,9 @@ A lone `count(*)`, `count()` or `count(1)` can use the count shortcut
 even with a numeric operand, as in `count(*) - 1`. On `main`, a single summary
 using COUNT, SUM, AVG or TOTAL without DISTINCT can exceed 65,536 input
 rows. [Measurements](measurements.md#a-million-rows-one-summary) cover a table and a subquery.
-Grouping by a single comparison with unfiltered `count(*)` also streams.
-Only the observed groups appear, including a NULL group if present.
+These aggregates can also [stream by one comparison](measurements.md#five-aggregates-per-group),
+including separate FILTER clauses. Only the observed groups appear. A NULL group
+is possible, and a filter that rejects every row leaves the group in the result.
 Other grouped queries use the sort limits above for input and output separately,
 with up to 64 explicit outputs. Extra ordering and filter fields count toward the buffer limits. Join up to eight HAVING comparisons with AND. Compare a count, sum,
 total, average or numeric aggregate alias with an integer, a finite REAL literal
