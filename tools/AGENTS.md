@@ -53,6 +53,8 @@
   For `window_scale.py`, rotate frame widths and verify counts, sums, extrema, types and page visits
   outside the timer. Report timing variation. Keep timing out of pass or fail decisions.
   In filtered runs, keep v equal to i except where NULL. SQLite aggregates v to check guarded rowids.
+  For predicates, compare SUM(test) with filtered COUNT(*) and COUNT(test) with COUNT(v). Every frame must
+  have at least one known input or the first pair can disagree. Keep a false input to distinguish the pairs.
   For numeric text, keep the four encodings on one row. Check SQLite storage classes separately even
   where integer and REAL totals compare equal in Python.
   Compare COUNT(*) with COUNT(v). Both must produce one result for every row, including skipped inputs.

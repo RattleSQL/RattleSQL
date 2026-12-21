@@ -92,6 +92,36 @@ The entries are medians in milliseconds and ranges for nine runs. The widest
 SUM took 160.37 ms on its slowest run. The two tables come from separate runs,
 so they cannot isolate the cost of evaluating FILTER.
 
+### Counting true values
+
+On the same table, how many values fall between 16,385 and 49,152?
+At row 32,768 the widest frame covers all 65,536 rows.
+**21,845** pass the test. Another **21,846** fail it and **21,845** are NULL.
+`SUM(test)` counts the passes. `COUNT(test)` counts all **43,691** known answers.
+
+```sql
+SELECT sum(v BETWEEN 16385 AND 49152)
+  OVER (ORDER BY i ROWS BETWEEN 32768 PRECEDING AND 32768 FOLLOWING)
+FROM t ORDER BY i;
+```
+
+Run `make proof` then `RATTLESQL_BIN=bazel-bin/rattlesql make window-predicate-scale`.
+Each call runs separately. Every frame has a known value here, so the first
+two calls agree. With only NULLs, SUM would give NULL and COUNT would give 0.
+
+| Call | Up to 3 rows | Up to 257 rows | Up to 65,536 rows |
+| --- | ---: | ---: | ---: |
+| SUM(test) | 61.08 (53.06–98.72) | 63.08 (44.92–94.89) | 66.71 (47.14–92.30) |
+| COUNT(*) FILTER (WHERE test) | 54.37 (49.44–85.32) | 50.68 (41.06–61.01) | 54.89 (43.49–84.25) |
+| COUNT(test) | 60.57 (50.10–93.31) | 66.27 (49.29–83.68) | 58.30 (55.91–65.42) |
+| COUNT(v) | 56.77 (45.34–101.37) | 52.14 (39.91–115.64) | 52.14 (47.05–73.73) |
+
+Each query visited 169 table pages and returned 65,536 integers matching
+SQLite 3.53.1. The table shows median milliseconds and ranges across nine
+warm runs on x86-64 Linux, including startup, sorting and output. The
+[runner](../tools/window_scale.py) checks the results outside the timer.
+The ranges overlap. Each predicate argument uses an extra field per buffered row.
+
 ### Summing text
 
 `RATTLESQL_BIN=bazel-bin/rattlesql make window-text-scale` stores the same

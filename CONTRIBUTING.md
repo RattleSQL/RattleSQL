@@ -69,6 +69,7 @@ The CLI has no Python or SQLite runtime dependency.
 | `make bindings-corpus` | Compare CLI, path and in-memory queries with SQLite on the public data |
 | `make window-scale` | Widen [moving aggregate frames](docs/measurements.md#moving-counts) across 65,536 rows |
 | `make window-text-scale` | Compare [moving sums](docs/measurements.md#summing-text) on integers, text and BLOBs |
+| `make window-predicate-scale` | Compare [true and known counts](docs/measurements.md#counting-true-values) |
 | `make window-filter-scale` | Exclude every third input with [FILTER](docs/measurements.md#filtering-each-frame) |
 | `make windows` | Compare [19,198 window queries](docs/dialect.md#longest-tracks) with SQLite |
 | `make joins` | Compare [15,392 joins](docs/dialect.md#join-checks) on eight schema pairs with SQLite |

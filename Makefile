@@ -86,7 +86,7 @@ membership: build
 json-reads: proof
 	RATTLESQL_BIN=bazel-bin/rattlesql python3 tools/json_reads.py
 
-.PHONY: windows window-scale window-filter-scale window-text-scale
+.PHONY: windows window-scale window-filter-scale window-predicate-scale window-text-scale
 windows: build
 	python3 tools/windows.py
 
@@ -95,6 +95,9 @@ window-scale: build
 
 window-text-scale: build
 	python3 tools/window_scale.py --numeric-text
+
+window-predicate-scale: build
+	python3 tools/window_scale.py --predicate
 
 window-filter-scale: build
 	python3 tools/window_scale.py --filtered

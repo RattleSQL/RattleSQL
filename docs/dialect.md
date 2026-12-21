@@ -290,7 +290,8 @@ to track 1. All three songs now count.
 
 Pass the comparison to SUM or COUNT and track 11 stays in the frame.
 SUM adds 1 + 0 + 1. COUNT includes the zero and returns 3. A missing
-duration would give NULL, which both aggregates skip.
+duration would give NULL, which both aggregates skip. See the same
+[comparison](measurements.md#counting-true-values) on 65,536 rows.
 
 `make catalogue` checks [all four queries](../site/filter.json) and eight more
 through the checked CLI, Python and Node against SQLite 3.53.1. Each of the
