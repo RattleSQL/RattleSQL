@@ -997,8 +997,7 @@ FROM Track GROUP BY AlbumId ORDER BY duration DESC, AlbumId LIMIT 10;
 ```
 
 Group by up to eight BINARY columns or their one-based output positions.
-Every selected column outside an aggregate must be a group key. Order groups
-by a group key, aggregate, output name or position. The ordering key can
+Order groups by a group key, aggregate, output name or position. The ordering key can
 stay outside the result. Pagination applies to groups.
 NULL keys form one group. An empty input produces no groups.
 
@@ -1006,6 +1005,30 @@ NULL keys form one group. An empty input produces no groups.
 order. With no non-NULL input, `count` returns 0, `total` returns 0.0 and
 the other numeric aggregates return NULL. Without GROUP BY an aggregate returns
 one row even when the filter removes every input row.
+
+#### Which row supplied the maximum?
+
+```sql
+SELECT AlbumId, TrackId, Name, max(Milliseconds) AS ms
+FROM Track GROUP BY AlbumId ORDER BY AlbumId;
+```
+
+**On main** a plain column outside the GROUP BY list can come from the
+row that supplies a single MIN or MAX. Here each title and track ID belongs
+to a [longest track](dialect.md#longest-tracks) on that album. For a reliable
+tie-breaker use [row_number](#numbering-tracks-within-an-album) with a second
+ordering key. SQLite can choose a different row when the scan order changes.
+
+RattleSQL keeps the first winner on a tie, the last qualifying row when
+every candidate is NULL and the first input row when FILTER skips them all.
+Without MIN or MAX it takes the first row it scans in each group. With no
+input rows a scalar aggregate gives NULL for every bare column.
+
+Use plain projected columns. Multiple distinct MIN or MAX calls, computed
+bare expressions and windows over bare columns are unsupported. A hidden
+sort column or a column tested by a grouped CASE must still be a group key.
+
+#### Filtering aggregate inputs
 
 **On main** each aggregate can have its own FILTER. This keeps every
 album, even when all its songs are short.

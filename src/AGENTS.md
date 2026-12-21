@@ -227,6 +227,9 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   from an empty grouping, handle NULL per function and check integer overflow. Group and aggregate before OFFSET.
   DISTINCT keeps the first representation of equal values. Restore scan order before checks on
   running sums or pagination. Deduplicate each aggregate input independently in its group.
+  Resolve the selector before remapping slots. Only visible plain columns may take a representative
+  row. Keep hidden keys and grouped windows strict. Compare test_bare_columns on both SQLite versions,
+  including empty scalar input and a hidden MIN/MAX. Scan order can decide ties.
   For FILTER, qualify the original rows before DISTINCT. Never share a filtered result with an unfiltered
   HAVING or ORDER BY term. When a filtered extremum has no inputs keep the first key. Compare storage
   types in test_filter_matrix and test_filtered_extremum_key against both SQLite versions.

@@ -636,8 +636,10 @@ class JoinTests(DatabaseCase):
                         tail = f"GROUP BY q.k {having} ORDER BY {order} {page}"
                         self.compare(f"SELECT k,count(*) AS n FROM ({body}) q {tail}",
                                      f"WITH q AS ({body}) SELECT k,count(*) AS n FROM q {tail}")
-        for select, clause in (("name", "k"), ("count(*)", "1"), ("rowid", "rowid"),
-                               ("k", "q.name"), ("id", "b.id"), ("missing", "1"),
+        self.compare("SELECT name FROM (SELECT * FROM b) q GROUP BY k",
+                     "SELECT k FROM (SELECT * FROM b) q GROUP BY q.name")
+        for select, clause in (("count(*)", "1"), ("rowid", "rowid"),
+                               ("id", "b.id"), ("missing", "1"),
                                ("count(*)", "k ORDER BY 2"), ("k,count(*)", "1 ORDER BY b.id")):
             self.cli(f"SELECT {select} FROM (SELECT * FROM b) q GROUP BY {clause}", error=True)
 
@@ -648,7 +650,8 @@ class JoinTests(DatabaseCase):
                        "SELECT b.id,b.name FROM b LEFT JOIN a ON a.id=b.k ORDER BY b.id LIMIT 5"):
             for expr in ("min(id),max(id),avg(id),sum(id),total(id),count(*),count(name)",
                          "count(DISTINCT name),sum(DISTINCT id)", "length(count(*))",
-                         "group_concat(name,',')", "typeof(sum(id)),round(avg(id))"):
+                         "group_concat(name,',')", "typeof(sum(id)),round(avg(id))",
+                         "id,name,count(*)", "name,min(id)", "name,max(id)"):
                 for clause in ("", "WHERE id>6", "HAVING count(*)=0", "LIMIT 1 OFFSET 1", "LIMIT 0"):
                     self.compare(f"SELECT {expr} FROM ({source}) AS q {clause}",
                                  f"WITH q AS ({source}) SELECT {expr} FROM q {clause}")
@@ -660,7 +663,9 @@ class JoinTests(DatabaseCase):
                      "SELECT sum(m) FROM (SELECT min(id) AS m FROM (SELECT id FROM b))",
                      "SELECT c FROM (SELECT typeof(count(*)) AS c FROM (SELECT id FROM b))",
                      "SELECT DISTINCT count(q.name),max(q.id) FROM (SELECT * FROM b) q ORDER BY 2")
-        for expr in ("sum(rowid)", "avg(b.id)", "min(missing)", "k,sum(id)", "count(*),*", "max(q.nonexistent)"):
+        self.compare("SELECT k,sum(id) FROM (SELECT id,k FROM b) q",
+                     "SELECT count(*), id FROM (SELECT id FROM a)")
+        for expr in ("sum(rowid)", "avg(b.id)", "min(missing)", "count(*),*", "max(q.nonexistent)"):
             self.cli(f"SELECT {expr} FROM (SELECT id,k FROM b) q", error=True)
 
     def test_outer_group_bounds(self):
@@ -743,7 +748,6 @@ class JoinTests(DatabaseCase):
                     "SELECT a.id FROM (SELECT id FROM a) q",
                     "SELECT rowid FROM (SELECT * FROM a)",
                     "SELECT * FROM (SELECT id, ID FROM a)",
-                    "SELECT count(*), id FROM (SELECT id FROM a)",
                     "SELECT * FROM (SELECT * FROM (SELECT * FROM (SELECT * FROM a)))",
                     "WITH q AS (SELECT id FROM a) SELECT * FROM b",
                     "WITH q AS (SELECT id FROM a) SELECT q.id FROM q AS t",

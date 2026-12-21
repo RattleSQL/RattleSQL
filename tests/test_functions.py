@@ -101,7 +101,8 @@ class Functions(DatabaseCase):
                          "SELECT length(s),count(s) FROM t WHERE length(n)>99 GROUP BY length(s)",
                          "SELECT id FROM t WHERE length(payload)>3 ORDER BY id",
                          "SELECT DISTINCT length(s) FROM t GROUP BY length(s) ORDER BY 1")
-            for query in ("SELECT s FROM t GROUP BY length(s)", "SELECT length(s) FROM t GROUP BY s",
+            self.compare("SELECT s FROM t GROUP BY length(s)")
+            for query in ("SELECT length(s) FROM t GROUP BY s",
                           "SELECT length(s) FROM t GROUP BY length(payload)", "SELECT count(*) FROM t GROUP BY length(*)"):
                 self.cli(query, error=True)
         self.create("CREATE TABLE t(length INTEGER, id INTEGER PRIMARY KEY)", rows=[(1, 11), (0, 3)])

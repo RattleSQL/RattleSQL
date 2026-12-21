@@ -181,6 +181,59 @@ class GroupTests(DatabaseCase):
             with self.subTest(sql=sql):
                 self.cli(sql, error=True)
 
+    def test_bare_columns(self):
+        # Turso agg-functions.sqltest, select-non-agg-cols and both
+        # select-with-group-by-and-agg cases. Include ambiguous ties on a
+        # fixed scan, all NULLs, skipped rows and empty input.
+        rows = [(1, 1, "first", 2, b""), (2, 1, "second", 8, b"a\0b"),
+                (3, 1, "tied", 8, b"c"), (4, 2, "missing", None, None),
+                (5, 2, "last", None, b"\xff"), (6, None, None, -1, 1.0),
+                (7, None, "low", -(2**63), 1)]
+        for layout in ("", " WITHOUT ROWID"):
+            self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,g INTEGER,label TEXT,n INTEGER,v)" + layout,
+                        rows=rows)
+            self.compare(
+                "SELECT id,label,sum(g) FROM t LIMIT 1",
+                "SELECT id,label,avg(g) FROM t GROUP BY n LIMIT 1",
+                "SELECT label,g FROM t WHERE id>1 GROUP BY g LIMIT 10",
+                "SELECT id,label,v,max(n) FROM t",
+                "SELECT g,id,label,v,min(n),count(*) FROM t GROUP BY g ORDER BY g",
+                "SELECT g,id,label,v,max(n) FROM t GROUP BY 1 ORDER BY g",
+                "SELECT g,label AS name,id,max(n) AS peak FROM t GROUP BY g ORDER BY peak DESC,name LIMIT 2 OFFSET 1",
+                "SELECT id,label FROM t GROUP BY g ORDER BY max(n),g",
+                "SELECT id,label,max(n) FROM t WHERE g=2",
+                "SELECT id,label,v,max(n),count(*) FROM t WHERE id<0",
+                "SELECT id,label,v,sum(g) FROM t WHERE id<0 GROUP BY g",
+                "SELECT id,label,v,count(*) FROM t WHERE id<0",
+                "SELECT id,label,avg(g) FROM t LIMIT 1 OFFSET 1",
+            )
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,g INTEGER,label TEXT,n INTEGER,v);"
+                    "CREATE INDEX by_g ON t(g)", rows=rows)
+        self.compare(
+            "SELECT rowid,label,max(n) FROM t INDEXED BY by_g WHERE g=1",
+            "SELECT rowid,g,max(id) FROM t INDEXED BY by_g WHERE g=1",
+            "SELECT rowid,g,min(id) FROM t INDEXED BY by_g WHERE g=0",
+            "SELECT rowid,label,v,max(n) FROM t WHERE g=1 GROUP BY g",
+            "SELECT rowid,label,max(n),max(n) FROM t",
+            "SELECT id,label,min(n) FILTER (WHERE id>1) FROM t",
+            "SELECT id,label,max(n) FILTER (WHERE id<0) FROM t",
+            "SELECT g,id,label,max(n) FILTER (WHERE id<5) FROM t GROUP BY g ORDER BY g",
+            "SELECT g,id,label,max(n) FILTER (WHERE id>5) FROM t GROUP BY g ORDER BY g",
+            "SELECT g,id,label,max(n) FROM t GROUP BY g HAVING count(*)>=2 ORDER BY id",
+            "SELECT t.id,x.label,max(t.g) FROM t JOIN t AS x ON x.id=t.id WHERE t.id=2",
+        )
+        for sql in (
+            "SELECT label,min(g),max(n) FROM t",
+            "SELECT label,max(g) FROM t GROUP BY g ORDER BY min(n)",
+            "SELECT label,min(n),min(n) FILTER (WHERE id=2) FROM t",
+            "SELECT label,rank() OVER (ORDER BY g) FROM t GROUP BY g",
+            "SELECT g,count(*) FROM t GROUP BY g ORDER BY label",
+            "SELECT g,count(*) FROM t GROUP BY g HAVING n>0",
+            "SELECT id,CASE WHEN n>2 THEN count(*) END FROM t GROUP BY g",
+        ):
+            with self.subTest(sql=sql):
+                self.cli(sql, error=True)
+
     def test_groups(self):
         rows = [(i, ["j", None, "é", "A", "B", "a"][i % 6], None if i%7 == 0 else i%31,
                  float(i % 8)) for i in range(-120, 300)]
@@ -199,8 +252,8 @@ class GroupTests(DatabaseCase):
                      "SELECT count(v) FROM t WHERE id>0 LIMIT 1 OFFSET 1")
         self.compare("SELECT sum(n) FROM t")
         self.assertTrue(self.cli("SELECT count(*) FROM t GROUP BY n ORDER BY 1 LIMIT ?", "1"))
-        for bad in ("SELECT n, count(*) FROM t", "SELECT n, sum(v) FROM t GROUP BY v",
-                    "SELECT *, count(*) FROM t GROUP BY n",
+        self.compare("SELECT n, count(*) FROM t", "SELECT n, sum(v) FROM t GROUP BY v")
+        for bad in ("SELECT *, count(*) FROM t GROUP BY n",
                     "SELECT count(*) FROM t GROUP BY 1", "SELECT n FROM t GROUP BY 2",
                     "SELECT v, count(*) FROM t GROUP BY v HAVING count(*)>1 OR count(*)<0",
                     "SELECT n, sum(v) FROM t GROUP BY n ORDER BY r", "SELECT sum(*) FROM t"):
@@ -685,7 +738,7 @@ class GroupTests(DatabaseCase):
                      "SELECT count(*) FROM t WHERE k<0 GROUP BY 'one'",
                      "SELECT group_concat(v) FROM t WHERE k>3 GROUP BY 'all'",
                      "SELECT count(*), k FROM t GROUP BY 'x',k ORDER BY k")
-        self.cli("SELECT v FROM t GROUP BY 'one'", error=True)
+        self.compare("SELECT v FROM t GROUP BY 'one'")
 
     def test_grouped_index_probe(self):
         self.create("""CREATE TABLE t(id INTEGER PRIMARY KEY, v TEXT, k INTEGER, priority INTEGER, s TEXT);

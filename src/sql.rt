@@ -3241,11 +3241,20 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
                 }
             }
         }
+        // Only plain result columns may read the group's representative.
+        // Hidden WHEN and ordering inputs and remapped windows still need keys.
+        let mut bare = false;
+        for i in 0..slots.len() {
+            if matches!(kinds[i], Kind::Key) && !by.contains(&(slots[i], ASC)) {
+                if i >= outputs || slots[i] > cols.len() || window.is_some() {
+                    return Err(PrepareError::Sql("expected a GROUP BY key"));
+                }
+                bare = true;
+            }
+        }
+        let selector = crate::group::selector(&slots, &kinds, &filters, bare)?;
         for i in 0..slots.len() {
             let slot = slots[i];
-            if matches!(kinds[i], Kind::Key) && !by.contains(&(slot, ASC)) {
-                return Err(PrepareError::Sql("non-aggregate column must appear in GROUP BY"));
-            }
             if slot < cols.len() {
                 let col = &cols[slot];
                 aggregate_column(&kinds[i], col)?;
@@ -3302,7 +3311,7 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
         bounds.offset = 0;
         bounds.desc = false;
         if bounds.limit != 0 { bounds.limit = usize::MAX; }
-        let groups = Some(Groups { explicit, by, kinds, filters, projection, order, having, computed });
+        let groups = Some(Groups { selector, explicit, by, kinds, filters, projection, order, having, computed });
         return Ok(Plan { constants: None, transforms, membership, calculations, root, bounds, slots, real, column_names, join, sort: None, groups });
     }
 

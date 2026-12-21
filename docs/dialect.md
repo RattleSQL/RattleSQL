@@ -4,11 +4,11 @@
 The [corpus](corpus.md) exercises seven supported patterns on 13 tables. Here the SQL varies
 and the data stays fixed. Neither test estimates how many applications will run.
 
-On the [development branch](https://rattlesql.dev/coverage.html) 348 of 358 statements
-match SQLite 3.46.1 and 3.53.1. Of those, 345 match in order and three return the same rows in
-a different order. The other 10 are refused. The sample includes constant expressions.
+On the [development branch](https://rattlesql.dev/coverage.html) 351 of 358 statements
+match SQLite 3.46.1 and 3.53.1. Of those, 348 match in order and three return the same rows in
+a different order. The other seven are refused. The sample includes constant expressions.
 The reader matches 52 of 52 SELECT cases, 102 of 103 WHERE cases, all 47 joins,
-29 of 31 GROUP BY cases, 37 of 44 aggregate cases and 46 of 46 subqueries.
+29 of 31 GROUP BY cases, 40 of 44 aggregate cases and 46 of 46 subqueries.
 A separate [test](../tests/test_constants.py) compares 3,600 nested expressions, including
 both forms of CASE, COALESCE and IFNULL. It checks the type as well as the value of each result.
 [GLOB tests](../tests/test_sql.py) compare 900 generated patterns on 220 values against SQLite,
@@ -205,6 +205,15 @@ and three variations through the CLI, Python and Node. On Chinook, the checked r
 decoded 3,503 tracks in 58 table page visits. Selecting the first track in every
 partition gave 347 rows. Filtering for album 1 before numbering took two index
 and two table page visits for ten tracks. These counts exclude the schema.
+
+The [MAX query](cli.md#which-row-supplied-the-maximum) returns the same
+347 IDs, titles and durations as selecting row number one, with the same
+58 page visits. Each album has a unique longest track. On album 100,
+“05 - Phantom of the Opera” wins at 428,016 ms. Only consider songs under
+five minutes and “06 - Transylvania” wins at 259,343 ms. Both queries visit
+four pages. Album 0 is missing. Its MAX query returns one row of three NULLs
+after two index pages. The [runner](../tools/catalogue.py) checks all six
+requests, including the shortest track on each of albums 100 through 102.
 
 Four more requests check [running totals](cli.md#running-totals), extrema
 and counts. All three pinned `row_number()` cases match, including tied rows in

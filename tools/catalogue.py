@@ -517,6 +517,22 @@ JSON_FIELDS = [
 ]
 
 
+WINNERS = [
+    ("album maxima", "SELECT AlbumId,TrackId,Name,max(Milliseconds) AS ms FROM Track "
+     "GROUP BY AlbumId ORDER BY AlbumId", [], (347, 58, 3503)),
+    ("ranked maxima", "SELECT AlbumId,TrackId,Name,Milliseconds AS ms FROM "
+     "(SELECT AlbumId,TrackId,Name,Milliseconds,row_number() OVER "
+     "(PARTITION BY AlbumId ORDER BY Milliseconds DESC,TrackId) AS n FROM Track) "
+     "WHERE n=? ORDER BY AlbumId", [1], (347, 58, 3503)),
+    ("album minima", "SELECT AlbumId,TrackId,Name,min(Milliseconds) AS ms FROM Track "
+     "WHERE AlbumId BETWEEN ? AND ? GROUP BY AlbumId ORDER BY AlbumId", [100, 102], (3, 58, 3503)),
+    ("album 100", "SELECT TrackId,Name,max(Milliseconds) AS ms FROM Track WHERE AlbumId=?", [100], (1, 4, 18)),
+    ("missing album", "SELECT TrackId,Name,max(Milliseconds) AS ms FROM Track WHERE AlbumId=?", [0], (1, 2, 0)),
+    ("under five minutes", "SELECT TrackId,Name,max(Milliseconds) FILTER (WHERE Milliseconds<?) AS ms "
+     "FROM Track WHERE AlbumId=?", [300000, 100], (1, 4, 18)),
+]
+
+
 LEADERS = [
     ("longest per album", "SELECT AlbumId, TrackId, Name, Milliseconds, n FROM "
      "(SELECT AlbumId, TrackId, Name, Milliseconds, row_number() OVER "
@@ -1056,6 +1072,7 @@ def run(app, env):
         if plans != json.loads((ROOT / "site/limits.json").read_text()):
             raise ValueError("review the track IDs and work per LIMIT in site/limits.json")
         print("14 LIMIT runs · scan and title order · rows and page visits match the demo", flush=True)
+        winners = {}
         album_results = {}
         filter_results = {}
         for group, queries in (("columns", COLUMN_FILTERS), ("derived", DERIVED),
@@ -1073,13 +1090,15 @@ def run(app, env):
                                ("frame values", FRAME_VALUES), ("moving", MOVING),
                                ("grouped windows", GROUP_WINDOWS), ("rolling", DURATIONS),
                                ("moving extrema", EXTREMA), ("window filters", FILTERS),
-                               ("prefixes", PREFIXES), ("group cases", GROUP_CASES),
+                               ("winners", WINNERS), ("prefixes", PREFIXES), ("group cases", GROUP_CASES),
                                ("aggregate filters", AGGREGATE_FILTERS), ("join filters", JOIN_FILTERS)):
             for name, sql, params, expected in queries:
                 answer, cost = measure(app, env, node, db, path, image, sql, params)
                 if not answer or (cost["rows"], cost["pages"], cost["decoded"]) != expected:
                     raise ValueError(f"{group} request changed for {name}: {answer}, {cost}")
                 replay_file = {"neighbors": "neighbors", "around": "around", "tie frames": "ties"}.get(name)
+                if name in ("album maxima", "ranked maxima"):
+                    winners[name] = answer
                 if group == "window filters" and name in ("filter", "where"):
                     filter_results[name] = {"sql": sql, "params": params, **answer, "work": cost}
                 if sql == ALBUM_COUNTS:
@@ -1093,6 +1112,8 @@ def run(app, env):
                         raise ValueError(f"review {path_on_site}")
                 first = f"first {answer['rows'][0]}" if answer["rows"] else "empty result"
                 print(f"{group} · {name} · {cost} · {first}", flush=True)
+        if winners["album maxima"] != winners["ranked maxima"]:
+            raise ValueError("MAX and ROW_NUMBER chose different tracks on Chinook")
         filters = json.loads((ROOT / "site/filter.json").read_text())
         picks = filters.pop("picks")
         if filter_results != filters:

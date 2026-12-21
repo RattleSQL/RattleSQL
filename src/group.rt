@@ -80,7 +80,26 @@ pub fn calculate(fields: &mut [Value], expressions: &[(usize, Transform)], room:
     Ok(())
 }
 
+// SQLite's last distinct MIN/MAX supplies the group key, even for
+// numerically equal keys with different storage classes. For bare columns
+// accept only one distinct extremum. Bind once, before physical remapping.
+pub fn selector(slots: &[usize], kinds: &[Kind], filters: &[(usize, Vec<crate::filter::Step>)],
+                bare: bool) -> Check<Option<usize>> {
+    let mut winner = None;
+    let filtered = |k: usize| filters.iter().any(|(slot, _)| *slot == k);
+    for i in 0..slots.len() {
+        if !matches!(kinds[i], Kind::Min | Kind::Max) { continue; }
+        if !filtered(i) && (0..i).any(|j| slots[j] == slots[i] && kinds[j] == kinds[i] && !filtered(j)) {
+            continue;
+        }
+        if bare && winner.is_some() { return Err("bare columns require at most one distinct MIN or MAX"); }
+        winner = Some(i);
+    }
+    Ok(winner)
+}
+
 pub struct Groups {
+    pub selector: Option<usize>,
     pub explicit: bool, // GROUP BY a constant still suppresses the empty group
     pub by: Vec<(usize, Direction)>,
     pub computed: Vec<(usize, crate::function::Key)>, // physical source and operation
@@ -543,16 +562,6 @@ impl Groups {
                    expressions: &[(usize, Transform)]) -> Check<Buffer> {
         let rows = &input.rows;
         let sorted = input.positions(&self.by, real, &[]);
-        // Equal keys can have different storage classes (1 and 1.0).
-        // SQLite's last distinct MIN/MAX picks the row supplying the keys.
-        let mut extremum = None;
-        for i in 0..slots.len() {
-            if !matches!(self.kinds[i], Kind::Min | Kind::Max) { continue; }
-            let filtered = |k: usize| self.filters.iter().any(|(slot, _)| *slot == k);
-            if filtered(i) || !(0..i).any(|j| slots[j] == slots[i] && self.kinds[j] == self.kinds[i] && !filtered(j)) {
-                extremum = Some(i);
-            }
-        }
         let mut result = Buffer::new();
         let mut selected = Vec::new();
         let mut room = BYTES;
@@ -568,7 +577,7 @@ impl Groups {
             let ids = &sorted[start..end];
             let mut chosen = Running::new();
             let mut key_row = ids.first().copied();
-            if let Some(i) = extremum {
+            if let Some(i) = self.selector {
                 let input = self.inputs(i, slots[i], rows, real, ids, &mut selected)?;
                 for &id in input { chosen.step(&self.kinds[i], rows, id, slots[i], real)?; }
                 // Ties keep the first winner. All NULLs pick the last qualifying
@@ -579,8 +588,11 @@ impl Groups {
             for i in 0..slots.len() {
                 let kind = &self.kinds[i];
                 let value = if matches!(kind, Kind::Key) {
-                    copy(&rows[key_row.ok_or("missing group row")?], slots[i], real, &mut room)?
-                } else if Some(i) == extremum {
+                    match key_row {
+                        Some(id) => copy(&rows[id], slots[i], real, &mut room)?,
+                        None => Value::Null, // scalar aggregate over empty input
+                    }
+                } else if Some(i) == self.selector {
                     chosen.value(kind, rows, slots[i], real, &mut room)?
                 } else {
                     let input = self.inputs(i, slots[i], rows, real, ids, &mut selected)?;
