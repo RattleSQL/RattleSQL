@@ -1548,7 +1548,7 @@ ALBUM_PAGES = [
     ("all album sizes", ALBUM_SIZES + "ORDER BY AlbumId", [], (347, 58, 3503)),
     ("album size scan", "SELECT AlbumId,count(*) AS n FROM Track NOT INDEXED "
                         "GROUP BY AlbumId ORDER BY AlbumId", [], (347, 58, 3503)),
-    ("large albums", ALBUM_SIZES + "HAVING count(*)>=? ORDER BY AlbumId LIMIT ? OFFSET ?",
+    ("album size cutoff", ALBUM_SIZES + "HAVING count(*)>=? ORDER BY AlbumId LIMIT ? OFFSET ?",
      [12, 5, 30], (5, 58, 3503)),
     ("last albums", ALBUM_SIZES + "ORDER BY AlbumId DESC LIMIT ?", [5], (5, 58, 3503)),
     ("album tail", ALBUM_SIZES + "ORDER BY AlbumId LIMIT ? OFFSET ?", [20, 340], (7, 58, 3503)),
@@ -2270,8 +2270,7 @@ def run(app, env):
         winners = {}
         album_results = {}
         filter_results = {}
-        seen_groups = set()
-        for group, queries in (("columns", COLUMN_FILTERS), ("derived", DERIVED),
+        supplemental_groups = (("columns", COLUMN_FILTERS), ("derived", DERIVED),
                                ("arithmetic", AGGREGATES), ("aliases", ALIASES), ("length", LENGTHS),
                                ("wrapped", WRAPPED), ("comparisons", COMPARISONS), ("remainders", REMAINDERS),
                                ("join results", JOIN_RESULTS), ("nested", NESTED), ("CASE", CASE_FILTERS),
@@ -2306,16 +2305,28 @@ def run(app, env):
                                ("window arithmetic", WINDOW_MATH), ("frame offsets", FRAME_OFFSETS),
                                ("labels", LABELS), ("group labels", GROUP_LABELS), ("winners", WINNERS), ("prefixes", PREFIXES),
                                ("group cases", GROUP_CASES), ("outer joins", OUTER_JOINS), ("clocks", CLOCKS),
-                               ("aggregate filters", AGGREGATE_FILTERS), ("join filters", JOIN_FILTERS)):
+                               ("aggregate filters", AGGREGATE_FILTERS), ("join filters", JOIN_FILTERS))
+        # Root checks use a single namespace across all groups. Validate
+        # those names before starting hundreds of CLI and SDK comparisons.
+        seen_groups = set()
+        owners = {}
+        for group, queries in supplemental_groups:
             if id(queries) in seen_groups:
                 raise ValueError(f"repeated catalogue group {group}")
             seen_groups.add(id(queries))
+            for name, *_ in queries:
+                if name not in sequence_reads:
+                    continue
+                if name in owners:
+                    raise ValueError(f"duplicate scan check for {name} in {owners[name]} and {group}")
+                owners[name] = group
+        if owners.keys() != sequence_reads.keys():
+            raise ValueError(f"missing scan checks: {sequence_reads.keys() - owners.keys()}")
+        for group, queries in supplemental_groups:
             for name, sql, params, expected in queries:
                 roots = [] if name in sequence_reads else None
                 answer, cost = measure(app, env, node, db, path, image, sql, params, roots)
                 if roots is not None:
-                    if name in sequences:
-                        raise ValueError(f"duplicate scan check for {name} in {group}")
                     if roots != sequence_reads[name]:
                         raise ValueError(f"unexpected roots for {group}/{name}: {roots}")
                     sequences[name] = answer
@@ -2384,8 +2395,6 @@ def run(app, env):
         last = sequences["last downloads"]["rows"]
         if [(ms > 220000, size > 7400000) for _, _, ms, size in last] != [(True, True), (True, False), (False, True)]:
             raise ValueError("the last download page must exercise both branches")
-        if sequences.keys() != sequence_reads.keys():
-            raise ValueError(f"missing scan checks: {sequence_reads.keys() - sequences.keys()}")
         if track_search(db, track_matches) != json.loads((ROOT / "site/parentheses.json").read_text()):
             raise ValueError("review track search in site/parentheses.json")
         # The two credits behind the example are separate lookups.
@@ -2418,7 +2427,7 @@ def run(app, env):
             raise ValueError("review recording rates in site/rates.json")
         sizes = sequences["album size scan"]["rows"]
         if (sum(n for _, n in sizes) != 3503 or sizes != sequences["all album sizes"]["rows"]
-                or [row for row in sizes if row[1] >= 12][30:35] != sequences["large albums"]["rows"]
+                or [row for row in sizes if row[1] >= 12][30:35] != sequences["album size cutoff"]["rows"]
                 or sizes[-5:][::-1] != sequences["last albums"]["rows"]
                 or sizes[340:] != sequences["album tail"]["rows"]):
             raise ValueError("album pages differ from the complete track counts")
