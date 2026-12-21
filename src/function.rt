@@ -15,10 +15,39 @@ pub enum Calculation {
     Concat(String, String),
 }
 
+// SQLite counts Unicode characters before the first NUL for text substr.
+// LOWER changes only ASCII. The binder restricts positions to positive
+// 1-based starts and lengths to nonnegative integers.
+#[derive(Clone, Copy, PartialEq)]
+pub struct Slice {
+    pub skip: usize,
+    pub take: usize,
+    pub lower: bool,
+}
+
+impl Slice {
+    pub fn evaluate(&self, cell: &Cell<'_>, room: &mut usize) -> Check<Value> {
+        let text = match cell {
+            Cell::Null => return Ok(Value::Null),
+            Cell::Text(s) => *s,
+            _ => return Err("substr requires stored text"),
+        };
+        // Locate byte boundaries once. Charge the actual string length,
+        // never the requested span, which can exceed the input by gigabytes.
+        let mut chars = text.chars().take_while(|c| *c != '\0');
+        let start = chars.by_ref().take(self.skip).map(|c| c.len_utf8()).sum::<usize>();
+        let width = chars.take(self.take).map(|c| c.len_utf8()).sum::<usize>();
+        charge(room, width)?;
+        let part = &text[start..start+width];
+        Ok(Value::Text(if self.lower { part.to_ascii_lowercase() } else { part.to_string() }))
+    }
+}
+
 // Projection and grouping use the same operation on the same stored
 // input. Keep NULL separate from false until a WHERE test consumes it.
 #[derive(PartialEq)]
 pub enum Key {
+    Slice(Slice),
     Json(crate::json::Call),
     Length,
     Pattern { pattern: Option<String>, glob: bool, negated: bool },
@@ -29,6 +58,7 @@ impl Key {
     pub fn same(&self, other: &Key) -> bool {
         match (self, other) {
             (Key::Length, Key::Length) => true,
+            (Key::Slice(a), Key::Slice(b)) => a == b,
             (Key::Json(a), Key::Json(b)) => a == b,
             (Key::Pattern { pattern: a, glob: g, negated: x }, Key::Pattern { pattern: b, glob: h, negated: y }) =>
                 a == b && g == h && x == y,
@@ -41,6 +71,7 @@ impl Key {
     pub fn evaluate(&self, cell: &Cell<'_>, room: &mut usize) -> Check<Value> {
         match self {
             Key::Length => length(cell),
+            Key::Slice(slice) => slice.evaluate(cell, room),
             Key::Json(call) => call.run(cell, room),
             Key::Pattern { pattern, glob, negated } => {
                 let Some(pattern) = pattern else { return Ok(Value::Null); };

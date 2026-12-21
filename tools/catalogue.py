@@ -80,6 +80,18 @@ def measure(app, env, node, db, path, image, sql, params, roots=None):
 
 
 # Additional examples on the same snapshot. Keep the original 16 fixed.
+PREFIXES = [
+    ("same initials", "SELECT a.Name,b.Title FROM Artist a JOIN Album b ON "
+     "lower(substr(a.Name,1,?))=lower(substr(b.Title,1,?)) ORDER BY a.ArtistId,b.AlbumId LIMIT ?",
+     [2, 2, 4], (4, 7, 622)),
+    ("prefix pairs", "SELECT count(*) AS pairs,count(DISTINCT a.ArtistId) AS artists FROM Artist a JOIN Album b "
+     "ON lower(substr(a.Name,1,?))=lower(substr(b.Title,1,?))", [2, 2], (1, 7, 622)),
+    ("unpaired artists", "SELECT count(*) AS misses FROM Artist a LEFT JOIN Album b ON "
+     "lower(substr(b.Title,1,?))=lower(substr(a.Name,1,?)) WHERE b.AlbumId IS NULL", [2, 2], (1, 7, 622)),
+    ("artist initials", "SELECT lower(substr(Name,1,?)) AS initial,count(*) AS artists FROM Artist "
+     "GROUP BY 1 ORDER BY artists DESC,initial LIMIT ?", [1, 3], (3, 3, 275)),
+]
+
 GROUP_CASES = [
     ("first albums", "SELECT AlbumId,CASE WHEN AlbumId<=? THEN count(*) ELSE ? END AS songs "
      "FROM Track WHERE AlbumId BETWEEN ? AND ? GROUP BY AlbumId ORDER BY AlbumId",
@@ -935,7 +947,7 @@ def run(app, env):
                                ("frame values", FRAME_VALUES), ("moving", MOVING),
                                ("grouped windows", GROUP_WINDOWS), ("rolling", DURATIONS),
                                ("moving extrema", EXTREMA), ("window filters", FILTERS),
-                               ("group cases", GROUP_CASES),
+                               ("prefixes", PREFIXES), ("group cases", GROUP_CASES),
                                ("aggregate filters", AGGREGATE_FILTERS), ("join filters", JOIN_FILTERS)):
             for name, sql, params, expected in queries:
                 answer, cost = measure(app, env, node, db, path, image, sql, params)

@@ -2,12 +2,13 @@ use crate::{Check, Row, Value, Progress, Stats};
 use crate::pager::Snapshot;
 use crate::sort::{Buffer, BYTES, compare};
 use crate::sql::Plan;
+use crate::function::Slice;
 use crate::tree::{self, Bounds};
 
 pub enum Keys {
     Rowid(bool, usize), // primary on the left, foreign column
     Offset { slot: usize, left: bool, subtract: bool, amount: i64 }, // adjust one declared rowid alias
-    Columns(usize, usize), // two non-unique keys in the combined record
+    Columns(usize, usize, Option<(Slice, Slice)>), // combined slots, optional substring on each side
     Product(bool), // an omitted or constant condition
 }
 
@@ -142,6 +143,14 @@ impl Link {
     // Only the new right input still has a physical, unique row.id.
     fn combine<F: FnMut(Row) -> Check<bool>>(&self, left: &Buffer, right: &Buffer, real: &[bool], pairs: &mut usize,
                room: &mut usize, mut emit: F) -> Check<()> {
+        // Compute each substring once, before emitting any pairs. Both
+        // inputs and subsequent steps share the joined payload budget.
+        let mut x = Vec::new();
+        let mut y = Vec::new();
+        if let Keys::Columns(a, b, Some((first, second))) = self.keys {
+            for row in &left.rows { x.push(first.evaluate(&row.fields[a].cell(), room)?); }
+            for row in &right.rows { y.push(second.evaluate(&row.fields[b-self.split].cell(), room)?); }
+        }
         let mut pair = |a: &Row, c: Option<&Row>, found: &mut bool| -> Check<bool> {
             // Charge even rejected candidates. Mark a real ON match before
             // WHERE, OFFSET or LIMIT can discard it. A NULL extension never
@@ -200,26 +209,32 @@ impl Link {
                     if self.outer && !found && pair(a, None, &mut found)? { break; }
                 }
             }
-            Keys::Columns(a, b) => {
-                // One sorted vector of right positions, with the original
-                // input position breaking ties. Do not copy large keys.
+            Keys::Columns(a, b, slices) => {
+                // Only positions move. Equal keys retain right input order.
                 let slot = b - self.split;
-                let order = right.positions(&[(slot, crate::sort::ASC)], &real[self.split..self.end], &[]);
-                'probe: for row in &left.rows {
-                    let key = &row.fields[a];
+                let right_key = |i: usize| if slices.is_some() { &y[i] } else { &right.rows[i].fields[slot] };
+                let order = if slices.is_some() {
+                    let mut ids = right.positions(&[], &[], &[]);
+                    ids.sort_by(|i, j| compare(&y[*i], &y[*j], false).cmp(&0));
+                    ids
+                } else {
+                    right.positions(&[(slot, crate::sort::ASC)], &real[self.split..self.end], &[])
+                };
+                'probe: for (index, row) in left.rows.iter().enumerate() {
+                    let key = if slices.is_some() { &x[index] } else { &row.fields[a] };
                     let mut found = false;
                     if !matches!(key, Value::Null) {
                         let mut lo = 0;
                         let mut hi = order.len();
                         while lo < hi {
                             let i = wire::midpoint(lo, hi);
-                            if compare(&right.rows[order[i]].fields[slot], key, false) < 0 {
+                            if compare(right_key(order[i]), key, false) < 0 {
                                 lo = i + 1;
                             } else { hi = i; }
                         }
                         for &i in &order[lo..] {
                             let other = &right.rows[i];
-                            if compare(&other.fields[slot], key, false) != 0 { break; }
+                            if compare(right_key(i), key, false) != 0 { break; }
                             if pair(row, Some(other), &mut found)? { break 'probe; }
                         }
                     }

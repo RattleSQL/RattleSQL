@@ -1,6 +1,6 @@
 // Intentionally small grammar. Reject unknown syntax before reading any rows.
 use crate::{Check, scalar};
-use crate::function::{Calculation, Key};
+use crate::function::{Calculation, Key, Slice};
 use crate::filter::{ComparisonOp, Field, MAX_TERMS, Number, Step, Test};
 use crate::record::{Cell, Row, Value};
 use crate::tree::{Access, Bounds};
@@ -158,8 +158,38 @@ fn join_offset(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) -> Pre
     Ok(Some((subtract, integer(t, params, next)?)))
 }
 
-// Rowid offsets are the one ON form outside the ordinary predicate
-// grammar. Probe without consuming a field or binding on other paths.
+fn slice_call(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) -> Prepared<Option<(Reference, Slice)>> {
+    let mut probe = Tokens { rest: t.rest };
+    let lower = probe.eat("lower");
+    if lower && !probe.eat("(") { return Ok(None); }
+    if !(probe.eat("substr") || probe.eat("substring")) || !probe.eat("(") { return Ok(None); }
+    if probe.eat("null") { return Err(PrepareError::Sql("expected a text column")); }
+    let field = reference(&mut probe, false)?;
+    probe.expect(",")?;
+    let before = *next;
+    let start = integer(&mut probe, params, next)?;
+    if start < 1 || start > i32::MAX as i64 {
+        return Err(operand_error(before, *next, "expected a positive 32-bit start"));
+    }
+    let before = *next;
+    let length = if probe.eat(",") { integer(&mut probe, params, next)? } else { i32::MAX as i64 };
+    if length < 0 || length > i32::MAX as i64 {
+        return Err(operand_error(before, *next, "expected a nonnegative 32-bit length"));
+    }
+    probe.expect(")")?;
+    if lower { probe.expect(")")?; }
+    t.rest = probe.rest;
+    Ok(Some((field, Slice { skip: start as usize - 1, take: length as usize, lower })))
+}
+
+fn text_slot(field: Reference, table: &Table, scope: &Scope) -> Check<usize> {
+    validate_owner(&field, scope)?;
+    let key = scope.slot(table, &field.owner, &field.column.ok_or("expected a text column")?)?;
+    if !domain(table, key).text { return Err("expected a TEXT column"); }
+    Ok(key)
+}
+
+// Probe rowid offsets without consuming a field or binding on other paths.
 fn offset_keys(t: &mut Tokens<'_>, table: &Table, scope: &Scope, split: usize,
                params: &[Cell<'_>], next: &mut usize) -> Prepared<Option<crate::join::Keys>> {
     let mut probe = Tokens { rest: t.rest };
@@ -252,6 +282,15 @@ fn join_keys(t: &mut Tokens<'_>, table: &Table, scope: &mut Scope, split: usize,
         }
     } else {
         if !t.eat("on") { return Ok(Keys::Product(true)); }
+        if let Some((first, x)) = slice_call(t, params, next)? {
+            if !t.eat("==") { t.expect("=")?; }
+            let (second, y) = slice_call(t, params, next)?.ok_or("expected substr on both sides of JOIN")?;
+            let a = text_slot(first, table, scope)?;
+            let b = text_slot(second, table, scope)?;
+            if (a < split) == (b < split) { return Err(PrepareError::Sql("expected a key on each JOIN input")); }
+            return Ok(if a < split { Keys::Columns(a, b, Some((x, y))) }
+                      else { Keys::Columns(b, a, Some((y, x))) });
+        }
         if let Some(keys) = offset_keys(t, table, scope, split, params, next)? { return Ok(keys); }
         conditions(t, table, scope, params, next, on, 0)?;
         if let [Step::Truth(value)] = on.as_slice() {
@@ -272,7 +311,7 @@ fn join_keys(t: &mut Tokens<'_>, table: &Table, scope: &mut Scope, split: usize,
         return Err(PrepareError::Sql("JOIN needs matching INTEGER, BINARY text or BLOB keys"));
     }
     if !x.binary || !y.binary { return Err(PrepareError::Sql("JOIN needs BINARY collation")); }
-    Ok(Keys::Columns(a, b))
+    Ok(Keys::Columns(a, b, None))
 }
 
 pub fn join_keyword(t: &mut Tokens<'_>) -> Check<Option<(bool, bool)>> {
@@ -544,6 +583,13 @@ fn pattern_call(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) -> Pr
 // A derived input may itself consume parameters after this call.
 pub fn key_call(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) -> Prepared<Option<(Item, Calculation)>> {
     let start = t.rest.trim_start();
+    if let Some((field, slice)) = slice_call(t, params, next)? {
+        let expression = start[..start.len()-t.rest.len()].to_string();
+        let label = alias(t, false)?;
+        let item = Item { kind: Kind::Key, field, expression, label, secondary: None, order: Vec::new(),
+                          choice: None, filter: None, window: None };
+        return Ok(Some((item, Calculation::Key(Key::Slice(slice)))));
+    }
     let json = crate::json::start(t);
     let pattern = if json.is_none() { pattern_call(t, params, next)? } else { None };
     let arrow = json.is_none() && pattern.is_none();
@@ -2042,6 +2088,10 @@ fn comparison_key(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) -> 
 
 fn computed_column(t: &mut Tokens<'_>, table: &Table, visible: &Scope, params: &[Cell<'_>],
                    next: &mut usize, computed: &mut Vec<(usize, Key)>) -> Prepared<Option<usize>> {
+    if let Some((field, slice)) = slice_call(t, params, next)? {
+        let slot = text_slot(field, table, visible)?;
+        return Ok(Some(computed_slot(table, slot, Key::Slice(slice), computed)?));
+    }
     if let Some((key, call)) = json_column(t, table, visible, params, next)? {
         return Ok(Some(computed_slot(table, key, Key::Json(call), computed)?));
     }
@@ -2235,7 +2285,7 @@ fn select_join(selected: &mut [bool], join: &crate::join::Join) {
     for link in &join.links {
         select_predicates(selected, &link.on);
         match link.keys {
-            Keys::Columns(a, b) => { selected[a] = true; selected[b] = true; }
+            Keys::Columns(a, b, _) => { selected[a] = true; selected[b] = true; }
             Keys::Rowid(_, key) | Keys::Offset { slot: key, .. } => selected[key] = true,
             Keys::Product(_) => {}
         }
@@ -2864,6 +2914,9 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
             if let Some(calc) = calc {
                 if matches!(calc, Calculation::Arithmetic(_)) && slot < cols.len() && !cols[slot].filterable && !cols[slot].real {
                     return Err(PrepareError::Sql("expected a numeric column"));
+                }
+                if matches!(calc, Calculation::Key(Key::Slice(_))) && !domain(&table, slot).text {
+                    return Err(PrepareError::Sql("substr requires a TEXT column"));
                 }
                 if matches!(calc, Calculation::Key(Key::Equality(..) | Key::Pattern { .. } | Key::Json(_))) && !domain(&table, slot).bytes {
                     return Err(PrepareError::Sql("expected a BINARY byte column"));

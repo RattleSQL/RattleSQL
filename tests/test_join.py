@@ -28,6 +28,57 @@ class JoinTests(DatabaseCase):
                     for row, reference in zip(rows, expected):
                         self.assertEqual(list(map(type, row)), list(map(type, reference)))
 
+    def test_text_slice_join(self):
+        rows = [(1, "Abλ"), (2, "aBβ"), (3, "A"), (4, "A\0B"), (5, None), (6, ""),
+                (7, "é字🪐"), (8, "é字Ω"), (9, "ab"), (10, "Äß"), (11, "äß")]
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,s TEXT)", 512, rows)
+        for expr in ("substr(s,1,2)", "lower(substring(s,1,2))", "substr(s,2,1)", "substr(s,3)", "substr(s,2,0)"):
+            self.compare(f"SELECT id,{expr} AS part FROM t ORDER BY id",
+                         f"SELECT {expr} AS x,count(*) FROM t GROUP BY {expr} ORDER BY x",
+                         f"SELECT {expr} AS x,count(*) FROM t GROUP BY 1 ORDER BY x")
+        for left in ("substr(a.s,1,2)", "lower(substr(a.s,1,2))", "substr(a.s,2,1)", "substr(a.s,1,0)"):
+            for right in ("substr(b.s,1,2)", "lower(substr(b.s,1,2))", "substring(b.s,2)", "substr(b.s,2,0)"):
+                for join in ("JOIN", "LEFT JOIN"):
+                    for clause in (f"{left}={right}", f"{right}=={left}"):
+                        source = f" FROM t a {join} t b ON {clause}"
+                        self.compare("SELECT a.id,b.id" + source + " ORDER BY a.id,b.id",
+                                     "SELECT count(*),count(b.id)" + source + " WHERE a.id>=3",
+                                     "SELECT a.id" + source + " WHERE b.id IS NULL ORDER BY a.id")
+        self.compare("SELECT a.id,b.id,c.id FROM t a LEFT JOIN t b ON substr(a.s,1,2)=substr(b.s,2,2) "
+                     "LEFT JOIN t c ON lower(substr(b.s,1,1))=substr(c.s,1,1) ORDER BY 1,2,3",
+                     "SELECT a.id,b.id FROM t a LEFT JOIN t b ON substr(a.s,1,1)=substr(b.s,1,1) LIMIT 8 OFFSET 2",
+                     "SELECT substr(x.s,1,1) FROM (SELECT s FROM t ORDER BY id LIMIT 4) AS x")
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,s TEXT)", 512,
+                    [(i, f'{i:05}⚡') for i in range(1100)])
+        self.compare("SELECT count(*) FROM t a JOIN t b ON substr(a.s,1,5)=substr(b.s,1,5)")
+        self.assertIn("pair limit", self.cli("SELECT count(*) FROM t a JOIN t b ON "
+                                            "substr(a.s,1,1)=substr(b.s,1,1)", error=True))
+
+    def test_join_slice_budget(self):
+        # Nine MiB fits either input. Retaining both full keys exceeds
+        # the shared 16 MiB join budget before even one pair can escape.
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,s TEXT)", 4096,
+                    [(i, "a"*65536) for i in range(144)])
+        query = "SELECT a.id FROM t a JOIN t b ON substr(a.s,1,{0})=substr(b.s,1,{0}) LIMIT 1"
+        self.compare(query.format(2))
+        self.assertIn("payload limit", self.cli(query.format(65536), error=True))
+
+    def test_text_slice_errors(self):
+        for on in ("substr(a.title,1,1)=substr(a.title,1,1)", "substr(b.name,1)=substr(b.name,1)",
+                   "substr(a.title,1,1)=substr(c.name,1,1)", "substr(a.id,1,1)=substr(b.name,1,1)",
+                   "substr(a.title,1,1)=substr(b.name,1,1) OR a.id=b.id",
+                   "substr(a.title,1,1)=substr(b.name,1,1) AND b.id>1",
+                   "substr(a.title,1,1) IS substr(b.name,1,1)", "substr(a.title,1,1)=b.name"):
+            self.cli("SELECT count(*) FROM a JOIN b ON " + on, error=True)
+        for expr in ("substr(title,0,2)", "substr(title,-1)", "substr(title,1,-1)",
+                     "substr(title,2,4294967297)", "substr(num,1)", "substr(title,1.5,2)",
+                     "substr(title,1,id)", "substr(title,2) COLLATE NOCASE"):
+            self.cli(f"SELECT {expr} FROM a", error=True)
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,s TEXT); INSERT INTO t VALUES (1,'ok'),(2,x'4142');")
+        # Validate both inputs before returning the first pair, even with LIMIT.
+        for source in ("t x JOIN t y", "t y LEFT JOIN t x"):
+            self.cli(f"SELECT x.id FROM {source} ON substr(x.s,1,1)=substr(y.s,1,1) LIMIT 1", error=True)
+
     def test_aggregate_filter_after_join(self):
         for join in ("JOIN", "LEFT JOIN"):
             source = f" FROM a {join} b ON b.k=a.id"

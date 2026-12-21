@@ -56,6 +56,22 @@ def parameter_cases(path):
         cases = [("SELECT id FROM names WHERE label LIKE ? ORDER BY id", [pattern])
                  for pattern in ("_", "A\0b", "é", "雪_", "%ow%", "", None)]
         cases.extend([
+            ("SELECT id,substr(label,?,?),lower(substring(label,?,?)) AS folded FROM names WHERE id>=? "
+             "ORDER BY id", [1, 2, 2, 3, 0]),
+            ("SELECT substr(label,?) AS tail FROM names ORDER BY id", [2**31-1]),
+            ("SELECT substr(label,1,?) AS wide FROM names ORDER BY id", [2**31-1]),
+            ("SELECT lower(substr(label,?,?)) AS prefix,count(*) FROM names GROUP BY 1 ORDER BY 1", [1, 1]),
+            ("SELECT substr(label,?,?) AS prefix,count(*) FROM names GROUP BY substr(label,?,?) ORDER BY 1",
+             [2, 0, 2, 0]),
+            ("SELECT a.id,b.id FROM names a JOIN names b ON substr(a.label,1,?)=lower(substr(b.label,?,?)) "
+             "WHERE a.id>=? ORDER BY a.id,b.id", [2, 1, 2, 0]),
+            ("SELECT a.id,substr(a.label,1,?) AS title,b.id FROM names a LEFT JOIN names b ON "
+             "lower(substr(b.label,?,?))=substr(a.label,?,?) WHERE b.id IS NULL ORDER BY a.id LIMIT ?",
+             [3, 1, 2, 2, 2, 6]),
+            ("SELECT count(*) FROM names a LEFT JOIN names b ON "
+             "lower(substr(a.label,?,?))=lower(substr(b.label,?,?)) WHERE a.id>=?", [1, 2, 1, 2, 1]),
+            ("SELECT substr(label,?,?) AS part FROM (SELECT label FROM names WHERE id>? ORDER BY id LIMIT ?) AS q",
+             [2, 1, 2, 4]),
             ("SELECT id,amount FROM prices WHERE amount BETWEEN .99 AND ? ORDER BY id", [3]),
             ("SELECT id FROM prices WHERE id BETWEEN -1.25 AND ? ORDER BY id", [2]),
             ("SELECT k,sum(amount) FROM prices WHERE k<? GROUP BY k HAVING sum(amount)>=4.25 ORDER BY k", [4]),
@@ -953,6 +969,7 @@ def parameter_cases(path):
 # The storage class is only known while scanning. These statements
 # expose column names first and fail before delivering a single result row.
 DATA_ERRORS = [
+    ("SELECT count(*) AS hits FROM sample a JOIN names b ON substr(a.s,1,?)=substr(b.label,1,?)", [1, 1], "hits"),
     ("SELECT CASE WHEN count(*)<? THEN sum(v) ELSE ? END AS total FROM totals WHERE i>=?", [0, "none", 2], "total"),
     ("SELECT json_group_array(raw) FILTER (WHERE id=?) AS elements FROM sample", [5], "elements"),
     ("SELECT json_group_object(label,id) FILTER (WHERE id=?) AS keyed FROM names", [0], "keyed"),
@@ -986,6 +1003,12 @@ DATA_ERRORS = [
 
 
 REJECTED = [
+    ("SELECT substr(label,?) FROM names", [0]),
+    ("SELECT substr(label,1,?) FROM names", [-1]),
+    ("SELECT substring(label,1,?) FROM names", [2**31]),
+    ("SELECT substr(label,?,1) FROM names", [None]),
+    ("SELECT a.id FROM names a JOIN names b ON substr(a.label,1,?)=substr(b.label,?,?)", [2, 1]),
+    ("SELECT a.id FROM names a JOIN names b ON substr(a.label,1,?)=substr(b.label,?,?)", [2, 1, "2"]),
     ("SELECT CASE WHEN id>? THEN count(*) END FROM names", [0]),
     ("SELECT CASE WHEN k>? THEN count(*) ELSE ? END FROM prices GROUP BY k", [1]),
     ("SELECT CASE WHEN k>? THEN count(*) ELSE ? END FROM prices GROUP BY k", ["1", 0]),

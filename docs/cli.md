@@ -829,6 +829,22 @@ column names. A qualified `a.rowid`, `a.oid` or `a._rowid_` can refer to
 a declared rowid alias unless a column shadows that name. Give each side
 of a self join a separate alias.
 
+On main, join on two text prefixes. [Compare](dialect.md#matching-text-prefixes)
+the first two characters of each artist name and album title.
+
+```sql
+SELECT a.Name, b.Title FROM Artist a JOIN Album b
+ON lower(substr(a.Name,1,2)) = lower(substr(b.Title,1,2))
+ORDER BY a.ArtistId, b.AlbumId LIMIT 4;
+```
+
+Use `substr(column, start, length)` or `substring` in SELECT and GROUP BY too.
+Start at 1 or later. Omit the length for the rest of the text or supply a
+nonnegative length. Both take signed 32-bit integer literals or parameters.
+The reader counts Unicode characters up to the first NUL. The optional
+`lower` wrapper folds ASCII only. Use TEXT columns with stored text or NULL.
+For joins the equality must be the entire ON clause. Both sides need a substring.
+
 To find the three longest track lists, group the tracks first. Only three
 rows from the subquery enter the join. The final ORDER BY sets the display order.
 
@@ -903,7 +919,7 @@ looks up every run of equal keys.
 
 Each input and intermediate result has the bounds of a buffered sort. The entire chain considers
 up to 65,536 candidate pairs, including failed ON tests and NULL extensions, and copies up
-to 16 MiB of text and BLOB payload across them. A late error can follow
+to 16 MiB of text and BLOB payload, including computed substring keys. A late error can follow
 earlier rows. `--stats` reports visits for each source in FROM order.
 Without a usable equality the reader can test every combination of the inputs.
 A rowid offset must be the only condition in its ON clause. RIGHT and FULL joins and index hints are unsupported.

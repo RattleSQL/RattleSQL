@@ -34,7 +34,9 @@
   In filtered runs, keep v equal to i except where NULL. SQLite aggregates v to check guarded rowids.
   Compare COUNT(*) with COUNT(v). Both must produce one result for every row, including skipped inputs.
 - Keep [joins.py](joins.py) independent of the pinned SQL sample. Require an exact match on all
-  generated statements, with unique pair ordering for non-aggregate queries. Run `make joins verify`.
+  generated reads within the pair limit, with unique pair ordering for non-aggregate queries. Run `make joins verify`.
+  In prefix_limit keep the expression indexes for SQLite. RattleSQL must scan each input once, match every
+  pair at the limit and reject the next pair before returning the count.
 - `indexes.py` must verify both roots and results. Specify a tie breaker when testing order.
   Keep [the access path comparison](../docs/indexes.md) current with changes to the fixture or planner.
 - `make preview` combines the checked CLI, backup helper and three packages. Keep the older

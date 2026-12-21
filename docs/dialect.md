@@ -4,10 +4,10 @@
 The [corpus](corpus.md) exercises seven supported patterns on 13 tables. Here the SQL varies
 and the data stays fixed. Neither test estimates how many applications will run.
 
-On the [development branch](https://rattlesql.dev/coverage.html) 341 of 358 statements
-match SQLite 3.53.1. Of those, 338 match in order and three return the same rows in
-a different order. The other 17 are refused. The sample includes constant expressions.
-The reader matches 52 of 52 SELECT cases, 102 of 103 WHERE cases, 46 of 47 joins,
+On the [development branch](https://rattlesql.dev/coverage.html) 342 of 358 statements
+match SQLite 3.53.1. Of those, 339 match in order and three return the same rows in
+a different order. The other 16 are refused. The sample includes constant expressions.
+The reader matches 52 of 52 SELECT cases, 102 of 103 WHERE cases, all 47 joins,
 28 of 31 GROUP BY cases and 46 of 46 subqueries.
 A separate [test](../tests/test_constants.py) compares 3,600 nested expressions, including
 both forms of CASE, COALESCE and IFNULL. It checks the type as well as the value of each result.
@@ -288,7 +288,25 @@ types and values in order. A refusal fails the run. Repeat with `make verify`.
 
 The pinned joins include a [four-way self join](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/join/default.sqltest#L292)
 and queries mixing INNER and LEFT joins or chaining USING clauses.
-The remaining refusal compares two calculated prefixes.
+All 47 pinned joins match. One [unordered query](#reproduce) returns its rows in a different order.
+
+### Matching text prefixes
+
+Which album titles start with the same two letters as an artist’s name?
+In Chinook, AC/DC matches *Acústico MTV [Live]*. The [query](cli.md#joining-tables)
+compares prefixes across the whole catalogue, regardless of who recorded each album.
+
+On main, the checked CLI, Python and Node return **1,168 pairs** for 217 artists.
+A LEFT JOIN finds the other 58 artists. Each query reads seven data pages and decodes
+622 records. Reproduce with `make catalogue` and SQLite 3.53.1.
+
+How large a result can the reader handle? `make joins` also builds a table of 65,536
+rows on 4 KiB pages and matches each name to a code in reverse order. SQLite uses
+an expression index. RattleSQL computes each prefix once per input row and sorts
+the right side’s positions. The checked reader matched every ordered pair on SQLite
+3.46.1 and 3.53.1, visiting 1,032 table pages across two scans. Changing one code
+gives the first name two matches and the last none. The extra NULL row brings
+the left join to 65,537 pairs, so the reader refuses the count before output.
 
 ## Track credits
 

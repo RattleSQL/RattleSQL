@@ -211,6 +211,9 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   Keep all future keys selected. A joined prefix has no physical rowid and can repeat any original
   primary key or carry a NULL. Never binary search it by ID. Charge pairs and copied bytes across
   steps, including failed ON candidates. Test cancellation on the third and fourth scans.
+  For substring joins, resolve both slots before swapping sides. Compute each key once per input row,
+  charge both sides before emitting pairs and keep duplicates stable. Compare NUL and Unicode positions
+  in test_text_slice_join and enforce the common payload limit in test_join_slice_budget.
   For an offset join, check every adjusted prefix key or the smallest physical right rowid for
   underflow before emitting rows. Invert with checked subtraction without negating the signed minimum.
 - Keep [grouping](group.rt) and sorting on the same SQLite comparator. Separate scalar empty input

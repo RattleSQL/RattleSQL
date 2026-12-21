@@ -262,7 +262,8 @@
         "join-using-2": 388,
         "natural-join-multiple": 397,
         "natural-join-and-using-join": 407,
-        "left-join-backwards-iteration": 418
+        "left-join-backwards-iteration": 418,
+        "hash-join-expr-equality-pred": 429
       },
       "differentOrder": [
         "join-utilizing-both-seekrowid-and-secondary-index"
