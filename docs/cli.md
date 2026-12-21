@@ -862,10 +862,30 @@ gives one row. SQL NULL, a missing path or an empty container gives none.
 | `path`, `fullkey` | Selected root and the path to this value |
 | `parent` | NULL |
 
-Use explicit columns. The reader prepares up to 65,536 rows and 16 MiB
-of text before applying filters or LIMIT. A plain projection can feed a CTE
-or join. Correlated inputs, `SELECT *`, internal IDs, `json_tree` and JSON
-aggregation in the same statement are unsupported.
+Use `json_tree` to visit the selected root and all its descendants, in document
+order. Empty arrays and objects each get a row. SQL NULL and a missing path
+give none. For example, find the track IDs under the second disc.
+
+```sql
+SELECT fullkey, atom
+FROM json_tree('{"disc":[[54,2],[54,9999]]}', '$.disc[1]')
+WHERE type = 'integer';
+```
+
+```text
+["$.disc[1][0]",54]
+["$.disc[1][1]",9999]
+```
+
+`fullkey` stays absolute. Each descendant's `path` names its parent.
+For the starting row SQLite can report `$` as the path even under a nested
+root. Use `fullkey` to identify its location. Duplicate labels can share a path.
+
+Use explicit columns. Both tables prepare up to 65,536 rows and 16 MiB of text
+before filters or LIMIT. Each container's JSON and each path count toward the
+limit. A plain projection can feed a CTE or join. Correlated inputs, `SELECT *`,
+internal IDs, `json_tree.parent` and JSON aggregation in the same statement
+are unsupported.
 
 ### Removing JSON fields
 

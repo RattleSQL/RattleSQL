@@ -383,13 +383,38 @@ fn edit(input: &str, call: &Call, room: &mut usize) -> Check<Value> {
     compact(result, room)
 }
 
-// A json_each row exposes an SQL scalar twice (value and atom). Arrays
-// and objects keep their JSON text in value and have a NULL atom.
-fn each_row(rows: &mut Vec<Vec<Value>>, key: Value, raw: &str, kind: &str,
-            full: String, root: &str, room: &mut usize) -> Check<()> {
-    if rows.len() == 65536 { return Err("json_each exceeds 65536 rows"); }
-    crate::function::charge(room, kind.len() + full.len() + root.len())?;
-    let value = extract(raw, kind, room)?;
+// For the first row of json_tree SQLite uses the parent prefix only
+// when its payload starts at this member. A later child falls back to
+// '$', even for a nested root. The validated hit already tells us which
+// case applies, without looking up every possible prefix again.
+fn tree_root<'a>(root: &'a str, steps: &[Part], first: bool, room: &mut usize) -> Check<(Value, &'a str)> {
+    let Some(last) = steps.last() else { return Ok((Value::Null, root)); };
+    let cut = if !first { 1 } else {
+        match last {
+            Part::Name(name) => root.len() - name.len() - if root.ends_with('"') { 3 } else { 1 },
+            _ => root.rfind('[').ok_or(BAD_PATH)?,
+        }
+    };
+    let suffix = &root[cut..];
+    let key = if suffix.starts_with('[') {
+        // SQLite reads the leading decimal digits, zero for [#-N].
+        let n = if first { last } else { &steps[0] };
+        Value::Integer(if let Part::Index(i) = n { *i as i64 } else { 0 })
+    } else {
+        let label = if suffix.starts_with(".\"") { &suffix[2..suffix.len()-1] } else { &suffix[1..] };
+        crate::function::charge(room, label.len())?;
+        Value::Text(label.to_string())
+    };
+    Ok((key, &root[..cut]))
+}
+
+// A row exposes an SQL scalar twice (value and atom). A tree container
+// reserves its row on entry and receives its compact value on exit.
+fn json_row(rows: &mut Vec<Vec<Value>>, tree: bool, key: Value, raw: Option<&str>, kind: &str,
+            full: &str, parent: &str, room: &mut usize) -> Check<()> {
+    if rows.len() == 65536 { return Err("JSON table exceeds 65536 rows"); }
+    crate::function::charge(room, kind.len() + full.len() + parent.len())?;
+    let value = if let Some(s) = raw { extract(s, kind, room)? } else { Value::Null };
     let atom = match &value {
         Value::Integer(n) => Value::Integer(*n),
         Value::Real(x) => Value::Real(*x),
@@ -399,15 +424,84 @@ fn each_row(rows: &mut Vec<Vec<Value>>, key: Value, raw: &str, kind: &str,
         }
         _ => Value::Null,
     };
-    rows.push(vec![key, value, Value::Text(kind.to_string()), atom, Value::Null,
-                   Value::Text(full), Value::Text(root.to_string())]);
+    let mut row = vec![key, value, Value::Text(kind.to_string()), atom];
+    if !tree { row.push(Value::Null); } // json_each.parent
+    row.push(Value::Text(full.to_string()));
+    row.push(Value::Text(parent.to_string()));
+    rows.push(row);
     Ok(())
 }
 
-// Materialize only immediate children. Validate even the unselected
-// siblings. As in Turso's JsonEachCursor, a scalar is itself one row.
-pub(crate) fn each(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) -> Prepared<Vec<Vec<Value>>> {
-    t.expect("json_each")?;
+struct Cursor {
+    object: bool,
+    count: usize,
+    start: usize,
+    row: usize,
+    prefix: usize,
+}
+
+// As in Turso's JsonEachCursor, suspend a parent while visiting a
+// child. Keep one editable path, and compact whitespace only once so
+// deep inputs never rescan the same padding at each level.
+fn children(input: &str, mut full: String, object: bool, tree: bool,
+            rows: &mut Vec<Vec<Value>>, room: &mut usize) -> Check<()> {
+    let mut r = Reader { b: input.as_bytes(), i: 1 };
+    let mut budget = input.len();
+    let mut stack = vec![Cursor { object, count: 0, start: 0, row: 0, prefix: 0 }];
+    while let Some(frame) = stack.last_mut() {
+        r.space();
+        if r.eat(if frame.object { b'}' } else { b']' }) {
+            if tree {
+                crate::function::charge(room, r.i - frame.start)?;
+                rows[frame.row][1] = Value::Text(input[frame.start..r.i].to_string());
+            }
+            full.truncate(frame.prefix);
+            stack.pop();
+            continue;
+        }
+        if frame.count > 0 {
+            if !r.eat(b',') { return Err(INVALID); }
+            r.space();
+        }
+        let prefix = full.len();
+        let key = if frame.object {
+            let start = r.i;
+            r.string(0, &[])?;
+            let label = &input[start..r.i];
+            let key = unquote(label, room)?;
+            // Preserve escapes in fullkey, but decode the SQL key.
+            let name = &label[1..label.len()-1];
+            let plain = name.starts_with(|c: char| c.is_ascii_alphabetic())
+                && name.bytes().all(|c| c.is_ascii_alphanumeric());
+            full.push('.');
+            full.push_str(if plain { name } else { label });
+            r.space();
+            if !r.eat(b':') { return Err(INVALID); }
+            r.space();
+            key
+        } else {
+            full.push_str(&format!("[{}]", frame.count));
+            Value::Integer(frame.count as i64)
+        };
+        frame.count += 1;
+        let start = r.i;
+        let kind = r.value()?;
+        let container = kind == "array" || kind == "object";
+        if tree && container {
+            let row = rows.len();
+            json_row(rows, tree, key, None, kind, &full, &full[..prefix], room)?;
+            stack.push(Cursor { object: kind == "object", count: 0, start, row, prefix });
+        } else {
+            if container { r.i = r.container_span(&mut budget)?.1; }
+            json_row(rows, tree, key, Some(&input[start..r.i]), kind, &full, &full[..prefix], room)?;
+            full.truncate(prefix);
+        }
+    }
+    Ok(())
+}
+
+pub(crate) fn table(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize, tree: bool)
+    -> Prepared<Vec<Vec<Value>>> {
     t.expect("(")?;
     let first = *next;
     let document = crate::scalar::expression(t, params, next, false)?;
@@ -425,7 +519,7 @@ pub(crate) fn each(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) ->
         Value::Null => return Ok(rows),
         Value::Integer(n) => n.to_string(),
         Value::Text(s) => s,
-        _ => return Err(crate::sql::operand_error(first, after_document, "json_each requires text, an integer or NULL")),
+        _ => return Err(crate::sql::operand_error(first, after_document, "JSON table requires text, an integer or NULL")),
     };
     if text.len() > crate::sort::BYTES {
         return Err(crate::sql::operand_error(first, after_document, "JSON input exceeds 16 MiB"));
@@ -434,41 +528,26 @@ pub(crate) fn each(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) ->
     let mut r = Reader { b: input.as_bytes(), i: 0 };
     let Some(root) = root else { r.scan(&[])?; return Ok(rows); };
     let steps = path(&root).map_err(|msg| crate::sql::operand_error(after_document, *next, msg))?;
-    let Some(hit) = r.scan(&[steps])?[0] else { return Ok(rows); };
+    let Some(hit) = r.scan(std::slice::from_ref(&steps))?[0] else { return Ok(rows); };
     let mut room = crate::sort::BYTES;
     let object = hit.kind == "object";
-    if !object && hit.kind != "array" {
-        each_row(&mut rows, Value::Null, &input[hit.start..hit.end], hit.kind, root.clone(), &root, &mut room)?;
-        return Ok(rows);
+    let container = object || hit.kind == "array";
+    let raw = &input[hit.start..hit.end];
+    if tree || !container {
+        let (key, parent) = if tree {
+            tree_root(&root, &steps, r.b[hit.member] != b',', &mut room)?
+        } else { (Value::Null, root.as_str()) };
+        let scalar = if container { None } else { Some(raw) };
+        json_row(&mut rows, tree, key, scalar, hit.kind, &root, parent, &mut room)?;
+        if !container { return Ok(rows); }
     }
-    r.i = hit.start + 1;
-    let mut budget = input.len();
-    loop {
-        r.space();
-        if r.i == hit.end-1 { break; }
-        if !rows.is_empty() { r.eat(b','); r.space(); }
-        let (key, full) = if object {
-            let start = r.i;
-            r.string(0, &[])?;
-            let label = &input[start..r.i];
-            let key = unquote(label, &mut room)?;
-            // fullkey preserves the original escapes and quotes a name
-            // unless it starts with a letter and stays alphanumeric.
-            let name = &label[1..label.len()-1];
-            let plain = name.starts_with(|c: char| c.is_ascii_alphabetic())
-                && name.bytes().all(|c| c.is_ascii_alphanumeric());
-            r.space();
-            if !r.eat(b':') { return Err(PrepareError::Sql(INVALID)); }
-            r.space();
-            (key, format!("{}.{}", root, if plain { name } else { label }))
-        } else {
-            (Value::Integer(rows.len() as i64), format!("{}[{}]", root, rows.len()))
-        };
-        let start = r.i;
-        let kind = r.value()?;
-        if kind == "array" || kind == "object" { r.i = r.container_span(&mut budget)?.1; }
-        each_row(&mut rows, key, &input[start..r.i], kind, full, &root, &mut room)?;
-    }
+    let mut compacted = String::new();
+    let source = if tree {
+        let mut scratch = crate::sort::BYTES;
+        fragment(raw, &mut compacted, &mut scratch)?;
+        compacted.as_str()
+    } else { raw };
+    children(source, root, object, tree, &mut rows, &mut room)?;
     Ok(rows)
 }
 

@@ -245,10 +245,10 @@ fn joins_results(query: &str) -> Check<bool> {
         // may reach the aggregate with its JSON subtype still attached.
         // Our materialized rows have no subtype, even through a CTE.
         if probe.rest.trim_start().starts_with('(') {
-            each |= token.eq_ignore_ascii_case("json_each");
+            each |= token.eq_ignore_ascii_case("json_each") || token.eq_ignore_ascii_case("json_tree");
             aggregate |= ["json_group_object", "json_group_array", "jsonb_group_array", "jsonb_group_object"]
                 .iter().any(|s| token.eq_ignore_ascii_case(s));
-            if each && aggregate { return Err("JSON aggregation over json_each is unsupported"); }
+            if each && aggregate { return Err("JSON aggregation over a JSON table is unsupported"); }
         }
         if token == "(" { depth += 1; }
         else if token == ")" { depth = depth.saturating_sub(1); }
@@ -342,26 +342,29 @@ fn expose(names: &mut Vec<String>, columns: Option<Vec<String>>) -> Check<()> {
 }
 
 fn each_source(mut t: Tokens<'_>) -> bool {
-    t.eat("json_each") && t.eat("(")
+    (t.eat("json_each") || t.eat("json_tree")) && t.eat("(")
 }
 
-// json_each exposes seven stable columns. Never present a partial '*',
+// Never present a partial wildcard projection,
 // invent SQLite's private id, or format mixed storage classes in a list.
 fn each(t: &mut Tokens<'_>, schema: &[Row], params: &[Cell<'_>], next: &mut usize)
     -> Prepared<(ResultSet, Outputs, Option<String>)> {
-    if crate::find_table(schema, "json_each").is_ok() {
-        return Err(PrepareError::Sql("shadowed json_each is unsupported"));
-    }
     let items = outputs(t, params, next)?;
+    let tree = t.eat("json_tree");
+    let name = if tree { "json_tree" } else { t.expect("json_each")?; "json_each" };
+    if crate::find_table(schema, name).is_ok() {
+        return Err(PrepareError::Sql("shadowed JSON table is unsupported"));
+    }
     for (item, _) in &items.0 {
         if matches!(item.kind, Kind::List(..))
             || (matches!(item.kind, Kind::Key) && item.field.column.is_none()) {
-            return Err(PrepareError::Sql("select explicit json_each columns"));
+            return Err(PrepareError::Sql("select explicit JSON table columns"));
         }
     }
-    let rows = crate::json::each(t, params, next)?;
-    let source = named(t, "json_each".to_string())?;
-    let names = ["key", "value", "type", "atom", "parent", "fullkey", "path"];
+    let rows = crate::json::table(t, params, next, tree)?;
+    let source = named(t, name.to_string())?;
+    let names: &[&str] = if tree { &["key", "value", "type", "atom", "fullkey", "path"] }
+        else { &["key", "value", "type", "atom", "parent", "fullkey", "path"] };
     let plan = sql::rows_plan(rows, names.iter().map(|s| s.to_string()).collect(), Bounds::all());
     let types = vec![sql::Domain::expression(true); names.len()];
     Ok((ResultSet { plan, types }, items, source))
@@ -377,14 +380,14 @@ fn each_projection(schema: &[Row], query: &str, params: &[Cell<'_>],
     sql::end_read(&mut t, next, params.len())?;
     if distinct || items.iter().any(|(item, calc)| !matches!(item.kind, Kind::Key)
         || item.needs_buffer() || calc.is_some()) {
-        return Err(PrepareError::Sql("expected a plain json_each projection"));
+        return Err(PrepareError::Sql("expected a plain JSON table projection"));
     }
     let mut projection = bind(items, &source, &result.plan.column_names)?;
     expose(&mut projection.names, columns)?;
     for (i, slot) in projection.slots.iter().enumerate() {
-        if projection.slots[..i].contains(slot) { return Err(PrepareError::Sql("repeated json_each column")); }
+        if projection.slots[..i].contains(slot) { return Err(PrepareError::Sql("repeated JSON table column")); }
     }
-    let rows = result.plan.constants.as_mut().ok_or("expected json_each rows")?;
+    let rows = result.plan.constants.as_mut().ok_or("expected JSON table rows")?;
     for row in rows {
         let mut fields = Vec::new();
         for &slot in &projection.slots {

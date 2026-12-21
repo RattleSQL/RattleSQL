@@ -59,6 +59,8 @@ class TypedParameters(unittest.TestCase):
                 p, q = rng.choices(paths, k=2)
                 cases = [
                     ("SELECT key,value,type,atom,parent,fullkey,path FROM json_each(?)", [target]),
+                    ("SELECT key,value,type,atom,fullkey,path FROM json_tree(?)", [target]),
+                    ("SELECT key,value,type,atom,fullkey,path FROM json_tree(?,?)", [target, p]),
                     ("SELECT json_patch(?,?)", [target, first]),
                     ("SELECT json_remove(?,?,?)", [target, p, q]),
                 ]
@@ -78,9 +80,10 @@ class TypedParameters(unittest.TestCase):
             ("'[]','$[-1]'", [], "RSQL_SQL"), ("'[]',?", ["$[-1]"], "RSQL_BIND"),
             ("?,'$[-1]'", ["[]"], "RSQL_SQL"), ("?,?", ["[]", 0], "RSQL_BIND"),
         ]:
-            with self.subTest(args=args), self.assertRaises(rattlesql.OperationalError) as err:
-                rattlesql.query_image(self.image, f"SELECT key FROM json_each({args})", params)
-            self.assertEqual(err.exception.code, code)
+            for table in ("json_each", "json_tree"):
+                with self.subTest(table=table, args=args), self.assertRaises(rattlesql.OperationalError) as err:
+                    rattlesql.query_image(self.image, f"SELECT key FROM {table}({args})", params)
+                self.assertEqual(err.exception.code, code)
 
     def test_data_errors_after_columns(self):
         for visit, source in [(rattlesql.visit, self.path), (rattlesql.visit_image, self.image)]:

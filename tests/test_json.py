@@ -101,6 +101,7 @@ class JsonTests(DatabaseCase):
             ('[]', '$'), ('{}', '$'), ('[9223372036854775808,-9223372036854775808]', '$'),
         ]:
             self.compare(f"SELECT {fields} FROM json_each(?,?)", [doc, root])
+            self.compare("SELECT key,value,type,atom,fullkey,path FROM json_tree(?,?)", [doc, root])
         for sql in (
             "SELECT count(*) FROM json_each(NULL)", "SELECT count(*) FROM json_each('null')",
             "SELECT key,value FROM json_each('[1]',NULL)", "SELECT count(*) FROM json_each(123)",
@@ -119,7 +120,52 @@ class JsonTests(DatabaseCase):
         with closing(sqlite3.connect(self.file)) as db:
             docs = db.execute("SELECT doc FROM t WHERE doc IS NOT NULL ORDER BY id").fetchall()
         for (doc,) in docs:
-            self.compare("SELECT key,value,atom,type,fullkey,path FROM json_each(?)", [doc])
+            for source in ("json_each", "json_tree"):
+                self.compare(f"SELECT key,value,atom,type,fullkey,path FROM {source}(?)", [doc])
+
+    def test_tree(self):
+        # Turso json.sqltest lines 3359–3682. Check all nodes in preorder,
+        # including the selected root, empty containers and duplicate keys.
+        self.create("CREATE TABLE t(x)")
+        doc = r' {"a":[{"x":2,"z":3},[0, 1],[],{"x":1,"b.c":5}],"a":[4],"b":[1],"q":[{},{}]} '
+        for path in ["$", "$.a", "$.a[0]", "$.a[1]", "$.a[1][1]", "$.a[1][0]", "$.a[#-1]",
+                     "$.a[0].z", '$."a"[2]', '$.a[3]."b.c"', "$.a[3].x", "$.a[#-4]", "$.b",
+                     "$.q[1]", "$.no", "$.a[4]"]:
+            self.compare("SELECT key,value,type,atom,fullkey,path FROM json_tree(?,?)", [doc, path])
+        for sql in (
+            "SELECT count(*) FROM json_tree(NULL)", "SELECT count(*) FROM json_tree('null')",
+            "SELECT count(*) FROM json_tree(123)", "SELECT count(*) FROM json_tree('[1]',NULL)",
+            "SELECT j.fullkey,j.atom FROM json_tree(?) j WHERE j.atom IS NOT NULL ORDER BY j.fullkey",
+            "SELECT json_tree.path,value FROM json_tree(?) WHERE type='object' ORDER BY path",
+            "SELECT type,count(*) AS n FROM json_tree(?) GROUP BY type ORDER BY type",
+            "WITH q(k,v) AS (SELECT fullkey,atom FROM json_tree(?)) SELECT k,v FROM q WHERE v>1 ORDER BY k",
+            "SELECT key,value,type,atom,path,fullkey FROM json_tree(?) LIMIT 5 OFFSET 3",
+        ):
+            self.compare(sql, [doc] if "?" in sql else [])
+
+    def test_tree_limits(self):
+        self.create("CREATE TABLE t(x)")
+        self.compare("SELECT count(*) FROM json_tree(?)", ["["*1000+"7"+"]"*1000])
+        self.compare("SELECT fullkey,atom FROM json_tree(?) WHERE atom IS NOT NULL",
+                     ["["*1000+'"[] ,\\""'+"]"*1000])
+        for sql in (
+            "SELECT * FROM json_tree('[]')", "SELECT j.* FROM json_tree('[]') j",
+            "SELECT id FROM json_tree('[]')", "SELECT parent FROM json_tree('[]')",
+            "SELECT rowid FROM json_tree('[]')", "SELECT key FROM json_tree()",
+            "SELECT key FROM json_tree('[1,]') LIMIT 1", "SELECT key FROM json_tree('bad',NULL)",
+            "SELECT key FROM json_tree('[0,[1,]]','$[0]')", "SELECT key FROM json_tree('[]','$[-1]')",
+            "SELECT key FROM json_tree('[]',1)", "SELECT key FROM json_tree(x'ff')",
+            "SELECT j.key FROM t,json_tree(t.x) j", "SELECT value FROM json_tree('[1e999]')",
+            "SELECT json_group_array(value) FROM (SELECT value FROM json_tree('[[]]'))",
+            "WITH q AS (SELECT value FROM json_tree('[]')) SELECT json_group_object('k',value) FROM q",
+        ):
+            with self.subTest(sql=sql):
+                self.cli(sql, error=True)
+        for doc in ["["*1001+"]"*1001, "["*1000 + '"' + "x"*20000 + '"' + "]"*1000,
+                    '{"long.object.key":'*1000 + "0" + "}"*1000]:
+            self.cli("SELECT atom FROM json_tree(?) LIMIT 1", "text:"+doc, error=True)
+        self.create("CREATE TABLE json_tree(x)")
+        self.cli("SELECT key FROM json_tree('[]')", error=True)
 
     def test_each_requests(self):
         self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,n TEXT)", 512, [(i, str(i)) for i in range(1, 201)])
@@ -148,7 +194,7 @@ class JsonTests(DatabaseCase):
             "SELECT key FROM json_each('bad',NULL)", "SELECT key FROM json_each('[1,]') LIMIT 1",
             "SELECT count(*) FROM json_each('[1,2]x','$[0]')", "SELECT key FROM json_each('[]','$[-1]')",
             "SELECT count(*) FROM json_each(x'ff')", "SELECT value FROM json_each(1.5)",
-            "SELECT key FROM json_each('[1]',1)", "SELECT value FROM json_tree('[1]')",
+            "SELECT key FROM json_each('[1]',1)",
             "SELECT j.value FROM t,json_each(t.x) j", "SELECT key FROM json_each('[1e999]')",
             "SELECT json_group_array(value) FROM json_each('[[1]]')",
             "SELECT * FROM (SELECT value,value AS v FROM json_each('[1]'))",

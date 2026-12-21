@@ -21,7 +21,9 @@ The upstream revision is [e716c4d73a63](https://github.com/tursodatabase/turso/t
   uses Turso's virtual table interface. Its [atom conversion](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/json/vtab.rs#L756-L789)
   returns NULL for containers. [RattleSQL](../../src/json.rt) reuses the scalar extraction rules
   and feeds bounded rows to the [derived query planner](../../src/derived.rt).
-  Compare json.sqltest lines 3045–3297. Internal node IDs remain unsupported.
+  [Tree traversal](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/json/vtab.rs#L513-L608)
+  saves the parent cursor before descending. Our text reader fills each container on the way back up.
+  Compare json.sqltest lines 3045–3297 and 3359–3682. Internal node IDs remain unsupported.
 * [split_window_layer](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/translate/window.rs#L298)
   keeps GROUP BY and HAVING inside the window input. Its
   [expression rewrite](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/translate/window.rs#L415)

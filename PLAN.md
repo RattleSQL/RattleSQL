@@ -15,10 +15,9 @@ disposable files until locking, atomicity, durability and recovery have independ
 The pathless [writer](writer/README.md) and [SQL recovery demo](docs/transactions.md#one-query-two-answers)
 share a parser. Only disposable tests can persist a transaction.
 
-**Next action.** Add bounded json_tree traversal to src/json.rt and src/derived.rt. Walk in preorder with
-an explicit stack. Compare key, value, atom, type, path and fullkey with SQLite on scalar roots, nested
-containers and non-root paths. Start at Turso json.sqltest line 3359. Test deep and wide inputs in both
-drivers. Keep internal IDs unsupported until exact behavior is measured. Review `make dialect-extra-record`.
+**Next action.** Exercise json_tree with nested Chinook track requests in tools/catalogue.py. Check
+each disc separately, a missing path and a missing track. Compare SQLite, the CLI and both SDKs with
+`make catalogue`. Use the measured page counts and rows for a replay in site/coverage.html.
 
 Run `make test matrix dialect` for reads. [The 358 reads](docs/dialect.md) compare one closed
 snapshot with SQLite. For new matches run `make dialect-record` and review the named changes.
@@ -45,7 +44,7 @@ The C API accepts paths and complete byte images. Column names arrive before sca
   shared library, then the current packages in fresh processes. Set `RATTLESQL_PREVIOUS` to reuse old builds.
   New drivers reject the old engine on import. Node must resolve native symbols before the first query.
 - `make bindings-corpus bindings-node-corpus` compares [91 queries](docs/corpus.md) with SQLite.
-  [877 binding cases](bindings/fixture.py) also compare integer, text, BLOB and NULL parameters on both sources.
+  [889 binding cases](bindings/fixture.py) also compare integer, text, BLOB and NULL parameters on both sources.
   [BINARY equality](docs/indexes.md#text-and-blob-parameters) can use a covering index.
   `make bindings-indexes` compares the Linux read traces with scans. No non-binary text comparisons.
   [Parameter slices](bindings/README.md#what-was-checked) have checked bounds and contents.
@@ -201,12 +200,12 @@ languages and the acceptance details are working proposals.
     The same 32 IDs repeated across 4,096 requests still visit four pages. Check 64 and 65 distinct IDs
     with test_distinct_probes. Track 1, its album and artist need three decoded records. Run `make scale catalogue`.
     [Three songs](https://rattlesql.dev/coverage.html#credits) shows four plans with per-table counts.
-  - A [second sample](docs/dialect.md#second-sample) matches 328/568. 470 statements test JSON.
+  - A [second sample](docs/dialect.md#second-sample) matches 350/568. 470 statements test JSON.
     Use `make dialect-extra` with SQLite 3.46+ and JSON. Keep the first 358 queries fixed.
     [COALESCE and IFNULL](docs/dialect.md#missing-composer-credits) support one column per table call.
     [All nine GLOB reads](docs/dialect.md#title-search) match. Filters accept a pattern from another column.
   - [REAL bounds](docs/cli.md#tables-and-filters) cover price filters, HAVING and fractional rowid ranges.
-  - [Strict JSON reads](docs/cli.md#reading-json) match 241/470. Use `tests/test_json.py` for depth and edit cases.
+  - [Strict JSON reads](docs/cli.md#reading-json) match 263/470. Use `tests/test_json.py` for depth and edit cases.
     [json_remove](docs/dialect.md#removing-tracks) applies paths in order. Quoted labels and [#-N] work
     across JSON reads. [Path edits](docs/cli.md#editing-json-values) work on aggregates and subqueries.
     Compare ten Chinook edits and lookups through both drivers. Use test_edit_matrix for mixed path sequences.
@@ -214,8 +213,10 @@ languages and the acceptance details are working proposals.
     [Merge patch](docs/cli.md#merging-json-objects) treats arrays as single values. Test duplicate keys
     and object member limits in test_patch_matrix and test_patch_limits. Compare three Chinook maps.
     [json_each](docs/cli.md#rows-from-json) exposes seven columns and feeds joins through a projection.
-    Check five [Chinook requests](docs/dialect.md#a-batch-of-track-ids) and test_each_requests. Reject JSON
-    aggregation over json_each. SQLite can keep container subtypes through a flattened subquery.
+    Check five [Chinook requests](docs/dialect.md#a-batch-of-track-ids) and test_each_requests.
+    json_tree visits a subtree in preorder. Test 1,000 levels and 65,536 rows in both SDKs.
+    Keep internal IDs unsupported until measured. Reject JSON aggregation over either source.
+    SQLite can keep container subtypes through a flattened subquery.
     [Nested extraction](docs/dialect.md#json-track-lists) returns typed scalars and compact arrays and objects.
     Arrows select a fragment or an SQL value. Up to 16 extraction paths share a scan. Run `make json-reads`.
     Recheck numeric arrow operands on SQLite 3.45 and 3.46. Keep pinned samples separate.
