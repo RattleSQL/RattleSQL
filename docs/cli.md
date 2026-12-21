@@ -279,6 +279,27 @@ conflicting declarations for the same position are refused. SQLite 3.53 can comp
 later pairs with a different collation. A trailing UNION ALL cannot be the first input
 to supply a nonbinary collation for a set column.
 
+### Counting a page
+
+How many matches are left after the first 51? On Chinook this query returns 2.
+Change the offset to 53 and it returns 0.
+
+```sql
+SELECT count(*) AS remaining FROM (
+  SELECT Title AS title FROM Album
+  INTERSECT
+  SELECT Name FROM Track
+  ORDER BY title LIMIT 5 OFFSET 51
+);
+```
+
+A combined query in FROM exposes the first SELECT’s column names. Give each one a distinct name.
+The outer SELECT can pick columns, use `*` or return a single `count(*)`.
+Put ordering inside the parentheses. An outer LIMIT and OFFSET page the result again.
+On a count they can hide the one output row. An outer LIMIT 1 still counts the
+[entire input](measurements.md#counting-eight-million-rows).
+Outer expressions, filters, grouping, DISTINCT and sorting are unsupported here.
+
 ### Keeping duplicates at the end
 
 The position of ALL matters. This query returns *Black Sabbath* twice.

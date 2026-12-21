@@ -68,6 +68,7 @@ pub struct Statement<'db> {
     db: &'db Database,
     first: Arm,
     rest: Vec<Arm>,
+    outer: Option<derived::Outer>,
     set: Option<sort::SetPlan>,
     order: Vec<(usize, sort::Direction)>,
     skip: usize,
@@ -137,9 +138,13 @@ impl Database {
     }
 
     pub fn prepare_detailed(&self, query: &str, params: &[Cell<'_>]) -> Result<Statement<'_>, PrepareError> {
-        let Some(mut compound) = sql::compound(query, params)? else {
+        let candidate = if !sql::may_compound(query) { None }
+            else if let Some(top) = sql::compound(query, params)? { Some((top, None)) }
+            else { derived::compound_source(query, params)?.map(|(inner, source)| (inner, Some(source))) };
+        let Some((mut compound, source)) = candidate else {
             let first = self.prepare_arm(query, params, None)?;
-            return Ok(Statement { db: self, first, rest: Vec::new(), set: None, order: Vec::new(), skip: 0, take: usize::MAX });
+            return Ok(Statement { db: self, first, rest: Vec::new(), outer: None, set: None,
+                                  order: Vec::new(), skip: 0, take: usize::MAX });
         };
         // Bind even the arms a LIMIT will skip. No callback may see a
         // partial statement or a header from the wrong SELECT.
@@ -158,12 +163,16 @@ impl Database {
             rest.push(arm);
             at = end;
         }
+        let outer = match source {
+            Some(s) => Some(s.bind(first.columns(), params, &mut compound.skip, &mut compound.take)?),
+            None => None,
+        };
         let width = first.columns().len();
         let (mut order, set) = compound.order.bind(width)?;
         // Heap replacements move rows. Use the original position as the
         // final key both when selecting the prefix and when sorting it.
         if !order.is_empty() { order.push((width, sort::ASC)); }
-        Ok(Statement { db: self, first, rest, set, order, skip: compound.skip, take: compound.take })
+        Ok(Statement { db: self, first, rest, outer, set, order, skip: compound.skip, take: compound.take })
     }
 
     fn prepare_arm(&self, query: &str, params: &[Cell<'_>],
@@ -262,7 +271,10 @@ fn emit_page(buffer: &sort::Buffer, ids: &[usize], skip: usize, take: usize,
 }
 
 impl Statement<'_> {
-    pub fn column_names(&self) -> &[String] { self.first.columns() }
+    pub fn column_names(&self) -> &[String] {
+        if let Some(outer) = &self.outer { return outer.columns(); }
+        self.first.columns()
+    }
 
     // A consumer can stop traversal by returning an error. No row survives
     // the callback unless the consumer copies the values it wants to keep.
@@ -271,12 +283,29 @@ impl Statement<'_> {
     }
 
     pub fn execute_with_progress<'a, F: FnMut(&[Cell<'_>]) -> Check<()>>(
-        &'a self, mut progress: Option<Progress<'a>>, mut emit: F,
+        &'a self, progress: Option<Progress<'a>>, mut emit: F,
     ) -> Check<Stats> {
-        let db = &self.db.db;
         if self.rest.is_empty() {
-            return self.first.run(db, progress, 0, &mut |row| { emit(row)?; Ok(tree::Flow::More) });
+            return self.first.run(&self.db.db, progress, 0, &mut |row| { emit(row)?; Ok(tree::Flow::More) });
         }
+        let Some(outer) = &self.outer else { return self.run_compound(progress, &mut emit); };
+        if !outer.count {
+            return self.run_compound(progress, &mut |row| emit(&outer.project(row, &mut Vec::new())?));
+        }
+        // Count the rows after the inner page. Empty input still
+        // produces one count, unless the outer page excludes it.
+        let mut stats = self.run_compound(progress, &mut |_| Ok(()))?;
+        if outer.take > 0 {
+            let n = i64::try_from(stats.matched).map_err(|_| "compound count overflow")?;
+            emit(&[Cell::Integer(n)])?;
+            stats.matched = 1;
+        }
+        Ok(stats)
+    }
+
+    fn run_compound(&self, mut progress: Option<Progress<'_>>,
+                    emit: &mut dyn FnMut(&[Cell<'_>]) -> Check<()>) -> Check<Stats> {
+        let db = &self.db.db;
         if progress.as_ref().is_some_and(|p| p.every == 0) { return Err("expected a positive progress interval"); }
         // As in Turso's compound_select, one pair of counters spans the
         // result stream. An aggregate consumes a row even on empty input.
@@ -287,7 +316,7 @@ impl Statement<'_> {
         let limit = sort::page_size(self.skip, self.take);
         // Projected cells already have their SQLite storage classes.
         let buffered = self.set.is_some() || !self.order.is_empty();
-        let real = if buffered { vec![false; self.column_names().len()] } else { Vec::new() };
+        let real = if buffered { vec![false; self.first.columns().len()] } else { Vec::new() };
         let mut sent = 0;
         let mut prior = 0;
         let mut stats = Stats { root: 0, pages_visited: 0, records_decoded: 0, second: None, extra: Vec::new(), matched: 0 };
@@ -334,7 +363,7 @@ impl Statement<'_> {
             let ids = index.positions();
             index = sort::SetIndex::new();
             if self.order.is_empty() {
-                sent = emit_page(&sorted, &ids, skip, self.take, &mut emit)?;
+                sent = emit_page(&sorted, &ids, skip, self.take, emit)?;
                 skip = skip.saturating_sub(ids.len());
                 sorted = sort::Buffer::new();
             } else {
@@ -354,7 +383,7 @@ impl Statement<'_> {
         }
         if !self.order.is_empty() {
             let ids = sorted.positions(&self.order, &real, &[]);
-            sent = emit_page(&sorted, &ids, skip, self.take, &mut emit)?;
+            sent = emit_page(&sorted, &ids, skip, self.take, emit)?;
         }
         stats.matched = sent;
         Ok(stats)

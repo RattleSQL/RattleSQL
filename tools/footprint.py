@@ -139,6 +139,31 @@ def summaries(monitor, path, baseline):
             measure(monitor, path, name, sql, records, pages if records == ROWS else None, answer)
 
 
+def compound_counts(monitor, path):
+    # The same eight SELECTs in every run. An inner LIMIT can stop
+    # before opening the next tree. An outer LIMIT pages the count.
+    scale.fixture(path)
+    with closing(sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
+        pages, = db.execute("SELECT count(*) FROM dbstat WHERE name='events'").fetchone()
+        root, = db.execute("SELECT rootpage FROM sqlite_schema WHERE name='events'").fetchone()
+        if db.execute("SELECT count(*) FROM events").fetchone() != (ROWS,):
+            raise ValueError("incomplete count fixture")
+        arms = " UNION ALL ".join(["SELECT id FROM events"] * 8)
+        print(f"SQLite {sqlite3.sqlite_version} • {ROWS:,} rows • 4,096-byte pages • eight SELECTs")
+        print("Page              Decoded  Table pages     KiB p50    Peaks (KiB)")
+        for label, inner, outer, scans, count in (
+            ("Empty", " LIMIT 0", "", 0, 0),
+            ("First", f" LIMIT {ROWS}", "", 1, ROWS),
+            ("Second", f" LIMIT {ROWS} OFFSET {ROWS}", "", 2, ROWS),
+            ("Outer", "", " LIMIT 1", 8, 8 * ROWS),
+        ):
+            sql = f"SELECT count(*) FROM ({arms}{inner}){outer}"
+            if db.execute(sql).fetchall() != [(count,)]:
+                raise ValueError(f"unexpected SQLite count for {label}")
+            measure(monitor, path, label, sql, scans * ROWS, answer=f"[{count}]\n",
+                    trees=[(root, pages, ROWS)] * scans)
+
+
 def sort_limits(monitor, path):
     # All three scans see the same values and return three rows. With
     # descending labels every later row displaces a heap entry once full.
@@ -192,6 +217,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--membership", action="store_true", help="measure correlated and text subqueries on main")
+    mode.add_argument("--compound", action="store_true", help="compare inner and outer LIMIT on eight SELECTs")
     mode.add_argument("--sort", action="store_true", help="measure sorted pages and distinct set operations")
     mode.add_argument("--summary", action="store_true", help="compare scalar summaries on a table and subquery")
     parser.add_argument("--baseline", type=Path, help="also run the 65,536-row summary on an earlier executable")
@@ -204,6 +230,9 @@ if __name__ == "__main__":
                         "-o", monitor], check=True)
         if args.summary:
             summaries(monitor, Path(temp) / "events.db", args.baseline)
+            raise SystemExit(0)
+        if args.compound:
+            compound_counts(monitor, Path(temp) / "events.db")
             raise SystemExit(0)
         if args.sort:
             sort_limits(monitor, Path(temp) / "events.db")

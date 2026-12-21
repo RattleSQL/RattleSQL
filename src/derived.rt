@@ -585,6 +585,49 @@ fn from(query: &str) -> Tokens<'_> {
     Tokens { rest: "" }
 }
 
+// A compound supplies typed rows and the first SELECT's column names.
+// Resolve a single outer projection here, without pretending the arms
+// have the same affinities for outer comparisons.
+pub struct CompoundSource<'a> {
+    items: Vec<sql::Projection>,
+    tail: Tokens<'a>,
+    next: usize,
+}
+
+pub fn compound_source<'a>(query: &'a str, params: &[Cell<'_>])
+    -> Prepared<Option<(sql::Compound<'a>, CompoundSource<'a>)>> {
+    if !query.contains('(') || !from(query).rest.trim_start().starts_with('(') { return Ok(None); }
+    let mut t = Tokens { rest: query };
+    let mut next = 0;
+    let Ok((items, distinct)) = outputs(&mut t, params, &mut next) else { return Ok(None); };
+    let (inner, count) = t.body()?;
+    let slice = params.get(next..next+count).ok_or(PrepareError::Bind("missing parameter"))?;
+    let Some(compound) = sql::compound(inner, slice)? else { return Ok(None); };
+    if distinct || next != 0 || items.iter().any(|(item, sign, calc, pair)| {
+        !item.simple_output() || sign.is_some() || calc.is_some() || pair.is_some()
+    }) {
+        return Err(PrepareError::Sql("expected columns or count(*) over a compound"));
+    }
+    Ok(Some((compound, CompoundSource { items, tail: t, next: count })))
+}
+
+impl CompoundSource<'_> {
+    pub fn bind(mut self, names: &[String], params: &[Cell<'_>], skip: &mut usize, take: &mut usize) -> Prepared<Outer> {
+        validate(names)?;
+        let source = sql::alias(&mut self.tail, true)?;
+        let mut outer = bind(self.items, &source, names, &mut Target::Result)?;
+        let mut page = Bounds::all();
+        page.count_only = outer.count;
+        let booleans = !names.iter().any(|s| sql::boolean_name(s));
+        sql::finish(&mut self.tail, params, &mut self.next, &mut page, booleans)?;
+        outer.skip = page.offset;
+        outer.take = page.limit;
+        if !outer.count { combine(skip, take, &mut outer); }
+        else if outer.take == 0 { *take = 0; }
+        Ok(outer)
+    }
+}
+
 fn cte_name(t: &mut Tokens<'_>, schema: &[Row]) -> Check<(String, Option<Vec<String>>)> {
     let name = t.name()?;
     if name.eq_ignore_ascii_case("recursive") || crate::find_table(schema, &name).is_ok() {

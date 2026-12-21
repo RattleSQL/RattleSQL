@@ -215,6 +215,35 @@ class QueryTests(DatabaseCase):
             with self.subTest(sql=sql):
                 self.cli(sql, error=True)
 
+    def test_compound_source(self):
+        self.create("""CREATE TABLE t1(a INTEGER,b TEXT);
+                       INSERT INTO t1 VALUES(3,'cherry'),(1,'apple'),(5,'elderberry'),(2,'banana'),(4,'date');
+                       CREATE TABLE t2(a INTEGER,b TEXT);
+                       INSERT INTO t2 VALUES(6,'fig'),(2,'banana'),(8,'honeydew'),(4,'date'),(7,'grape');""")
+        self.compare("SELECT * FROM ( SELECT a, b FROM t1 UNION SELECT a, b FROM t2 ORDER BY 1 )",
+                     "SELECT count(*) FROM (SELECT 1 UNION SELECT 2 LIMIT 0)",
+                     "SELECT count(*) FROM (SELECT 1 UNION SELECT 2) LIMIT 1 OFFSET 1",
+                     "SELECT q.* FROM (SELECT 2 AS a UNION ALL SELECT 1 ORDER BY 1) AS q",
+                     "SELECT k,k FROM (SELECT x'00' AS k UNION SELECT NULL)",
+                     "SELECT count(*) AS n FROM (SELECT NULL AS a UNION SELECT NULL) q",
+                     "SELECT count(*) FROM (SELECT 1 AS a UNION SELECT 2 UNION ALL SELECT 1)",
+                     "SELECT x FROM (SELECT 1 AS x UNION SELECT 1.0 AS y UNION ALL SELECT 'a') q")
+        for op in ("UNION ALL", "UNION", "INTERSECT", "EXCEPT"):
+            inner = f"SELECT a AS k,b FROM t1 {op} SELECT a,b FROM t2 ORDER BY b,a LIMIT 5 OFFSET 1"
+            for output in ("*", "q.b,q.k AS id", "q.k", "count(*) AS n"):
+                sql = f"SELECT {output} FROM ({inner}) q"
+                self.compare(sql, sql+" LIMIT 1", sql+" LIMIT 3 OFFSET 2", sql+" LIMIT 7,3")
+        source = "(SELECT a AS k,b FROM t1 UNION SELECT a,b FROM t2)"
+        for sql in (f"SELECT bad FROM {source} LIMIT 0", f"SELECT x.k FROM {source} q",
+                    f"SELECT count(*) FROM {source} WHERE k>1", f"SELECT * FROM {source} ORDER BY k",
+                    f"SELECT count(k) FROM {source}", f"SELECT count(*) FILTER(WHERE k>0) FROM {source}",
+                    f"SELECT upper(b) FROM {source}", f"SELECT DISTINCT k FROM {source}",
+                    "SELECT * FROM (SELECT 1 AS a,2 AS A UNION SELECT 2,3)",
+                    "SELECT count(*) FROM (SELECT 1 UNION SELECT missing FROM t1) LIMIT 0",
+                    "SELECT * FROM (SELECT 1 UNION SELECT 2); DELETE FROM t2"):
+            with self.subTest(sql=sql):
+                self.cli(sql, error=True)
+
     def test_compound_qualifiers(self):
         self.create("""CREATE TABLE t(id INTEGER PRIMARY KEY, n TEXT COLLATE NOCASE, k INTEGER);
                        INSERT INTO t VALUES(1,'x',2),(2,'A',3),(3,'Z',1);

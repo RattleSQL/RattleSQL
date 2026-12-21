@@ -402,6 +402,36 @@ the page with SQLite 3.53.1 and checks both root traversals in three fresh check
 processes on Linux x86-64. RSS includes the whole process. Changing the number of distinct
 keys changes storage needs. This fixture never holds more than 1,000 keys.
 
+### Counting eight million rows
+
+The same query reads a million-row table eight times with `UNION ALL`.
+Where you put LIMIT determines how many trees the reader visits.
+Here is the two-scan version with the other six SELECTs omitted.
+
+```sql
+SELECT count(*) FROM (
+  SELECT id FROM events
+  UNION ALL SELECT id FROM events
+  LIMIT 1000000 OFFSET 1000000
+);
+```
+
+| Page | Count | Records decoded | Data page visits | Median peak RSS, KiB |
+| --- | ---: | ---: | ---: | ---: |
+| Inner LIMIT 0 | 0 | 0 | 0 | 1,660 |
+| Inner LIMIT 1000000 | 1,000,000 | 1,000,000 | 25,064 | 1,852 |
+| Inner LIMIT 1000000 OFFSET 1000000 | 1,000,000 | 2,000,000 | 50,128 | 1,852 |
+| Outer LIMIT 1 | 8,000,000 | 8,000,000 | 200,512 | 1,828 |
+
+An outer LIMIT 1 keeps the count. All eight scans have to finish to compute it.
+The counter consumes rows as they arrive. Adding a sort or removing duplicates
+can require a [buffer](#two-million-candidates).
+
+Run `RATTLESQL_BIN=bazel-bin/rattlesql python3 tools/footprint.py --compound` on Linux.
+The four measurements use three fresh checked CLI processes each on x86-64 and 4,096-byte pages.
+The runner compares counts with SQLite 3.53.1 and checks every traversal against `dbstat`.
+Visits exclude the schema and include repeated pages. RSS covers the whole process.
+
 ### A million rows, one summary
 
 On `main`, the checked reader keeps one accumulator per numeric aggregate.

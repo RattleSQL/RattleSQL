@@ -1376,6 +1376,20 @@ MIXED_TITLES = [
      " UNION ALL SELECT Name FROM Artist WHERE ArtistId=? ORDER BY title LIMIT ?", [1, 1, 12, 12, 4], (4, 67, 4115)),
 ]
 
+SET_PAGES = [
+    ("shared count", "SELECT count(*) AS titles FROM (" + BOTH + ") q", [1, 1], (1, 62, 3850)),
+    ("count last page", "SELECT count(*) AS n FROM (" + BOTH + " ORDER BY title LIMIT ? OFFSET ?) q",
+     [1, 1, 5, 51], (1, 62, 3850)),
+    ("count empty page", "SELECT count(*) AS n FROM (" + BOTH + " ORDER BY title LIMIT ? OFFSET ?) q",
+     [1, 1, 5, 53], (1, 62, 3850)),
+    ("page of a page", "SELECT q.title AS name FROM (" + BOTH +
+     " ORDER BY title DESC LIMIT ? OFFSET ?) q LIMIT ? OFFSET ?", [1, 1, 5, 8, 4, 3], (2, 62, 3850)),
+    ("first credits", "SELECT * FROM (" + BOTH + " UNION ALL " + ARTIST_NAMES +
+     " LIMIT ? OFFSET ?) LIMIT ? OFFSET ?", [1, 1, 1, 6, 50, 3, 2], (3, 64, 3852)),
+    ("artists and albums", "SELECT count(*) AS names FROM (" + ALBUM_NAMES + " UNION " + ARTIST_NAMES + ") q",
+     [1, 1], (1, 7, 622)),
+]
+
 COUNTS = """SELECT count(*) AS items FROM Track WHERE AlbumId=?
 UNION ALL SELECT count(*) FROM Album WHERE ArtistId=?
 UNION ALL SELECT count(*) FROM Track WHERE GenreId=?"""
@@ -1925,7 +1939,8 @@ def run(app, env):
                                ("union all", UNION_ALL + COUNT_PAGES),
                                ("tagged", TAGGED),
                                ("ordered union", ORDERED_UNION), ("title sets", TITLE_SETS),
-                               ("mixed sets", MIXED_TITLES), ("membership", MEMBERSHIP),
+                               ("mixed sets", MIXED_TITLES), ("compound pages", SET_PAGES),
+                               ("membership", MEMBERSHIP),
                                ("window collations", WINDOW_COLLATIONS), ("result collations", ORDER_COLLATIONS),
                                ("frame values", FRAME_VALUES + FRAME_EXPRESSIONS), ("moving", MOVING),
                                ("grouped windows", GROUP_WINDOWS), ("rolling", DURATIONS),

@@ -2276,6 +2276,10 @@ impl Item {
                order: Vec::new(), choice: None, concat: None, filter: None, window: Vec::new() }
     }
 
+    pub fn simple_output(&self) -> bool {
+        !self.needs_buffer() && self.concat.is_none() && matches!(self.kind, Kind::Key | Kind::All)
+    }
+
     pub fn needs_buffer(&self) -> bool { !self.window.is_empty() || self.filter.is_some() || self.choice.is_some() }
 
     fn bind(mut self, table: &Table, scope: &Scope) -> Check<Self> {
@@ -3375,14 +3379,17 @@ pub struct Compound<'a> {
     pub take: usize,
 }
 
-pub fn compound<'a>(query: &'a str, params: &[Cell<'_>]) -> Prepared<Option<Compound<'a>>> {
-    use crate::sort::SetOp;
-    if !query.as_bytes().windows(5).any(|s| match s[0] {
+pub fn may_compound(query: &str) -> bool {
+    query.as_bytes().windows(5).any(|s| match s[0] {
         b'u' | b'U' => s.eq_ignore_ascii_case(b"union"),
         b'i' | b'I' => s.eq_ignore_ascii_case(b"inter"),
         b'e' | b'E' => s.eq_ignore_ascii_case(b"excep"),
         _ => false,
-    }) { return Ok(None); }
+    })
+}
+
+pub fn compound<'a>(query: &'a str, params: &[Cell<'_>]) -> Prepared<Option<Compound<'a>>> {
+    use crate::sort::SetOp;
     let mut t = Tokens { rest: query };
     if !t.eat("select") { return Ok(None); }
     let mut begin = 0;

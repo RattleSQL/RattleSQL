@@ -191,6 +191,23 @@ class TypedParameters(unittest.TestCase):
                 self.compare_page(ref, db, sql + order + " LIMIT ? OFFSET ?",
                                   args + [rng.choice([1, 9, 100]), rng.choice([0, 2, 11, 37])])
 
+    def test_compound_pages(self):
+        # Keep the sort keys inside the subquery, including when an
+        # outer projection drops one of them. Bind both LIMIT spellings.
+        with closing(sqlite3.connect(self.path.as_uri() + "?mode=ro&immutable=1", uri=True)) as ref, \
+                closing(rattlesql.connect_image(self.image)) as db:
+            pages = [(0, 0), (1, 0), (7, 2), (16, 1), (21, 15), (50, 41)]
+            for op, mixed in product(["UNION", "UNION ALL", "INTERSECT", "EXCEPT"], [False, True]):
+                inner = (f"SELECT s AS k,id FROM sample WHERE id<? {op} "
+                         "SELECT s,id FROM sample WHERE id>=?")
+                if mixed:
+                    inner += " UNION ALL SELECT b,id FROM sample"
+                inner += " ORDER BY id,k LIMIT ? OFFSET ?"
+                for cols in ["q.id,q.k", "q.k AS val", "q.*", "count(*) AS total"]:
+                    sql = f"SELECT {cols} FROM ({inner}) q LIMIT ?,?"
+                    for (take, skip), (n, start) in product(pages, repeat=2):
+                        self.compare_page(ref, db, sql, [12, 4, take, skip, start, n])
+
     def test_compound_keys(self):
         # Try each key against the first input, then against a different
         # projected position on the second. Compare every type and header.

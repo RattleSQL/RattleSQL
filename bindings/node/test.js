@@ -98,6 +98,10 @@ const compound = 'SELECT 7 AS answer UNION ALL SELECT count(*) FROM samples';
 assert.deepEqual(queryImage(bad, compound + ' LIMIT 1'), { columns: ['answer'], rows: [[7n]] });
 assert.equal(visitImage(bad, compound, () => false), false);
 assert.throws(() => queryImage(bad, compound), { code: 'RSQL_READ', message: /repeated page/ });
+assert.deepEqual(queryImage(bad, `SELECT count(*) AS n FROM (${compound} LIMIT 1)`),
+                 { columns: ['n'], rows: [[1n]] });
+assert.throws(() => visitImage(bad, `SELECT count(*) FROM (${compound}) LIMIT 1`, assert.fail),
+              { code: 'RSQL_READ', message: /repeated page/ });
 const mixed = 'SELECT 7 AS n UNION ' + compound;
 assert.deepEqual(queryImage(bad, mixed + ' LIMIT 1'), { columns: ['n'], rows: [[7n]] });
 for (const op of ['UNION', 'EXCEPT', 'INTERSECT']) {
@@ -106,6 +110,9 @@ for (const op of ['UNION', 'EXCEPT', 'INTERSECT']) {
 assert.throws(() => visitImage(bad, mixed + ' ORDER BY n LIMIT 1', assert.fail), { code: 'RSQL_READ' });
 const both = 'SELECT * FROM samples WHERE id<=127 UNION ALL SELECT * FROM samples WHERE id>=127';
 assert.deepEqual(queryImage(sample, both).rows, expected.slice(0, 128).concat(expected.slice(127)));
+assert.deepEqual(queryImage(sample, `SELECT count(*) AS n FROM (${both})`).rows, [[514n]]);
+assert.deepEqual(queryImage(sample, `SELECT id FROM (${both} LIMIT 129) LIMIT 2 OFFSET 127`).rows,
+                 [[127n], [127n]]);
 
 function unpack(value) {
   if (!Array.isArray(value)) return value;

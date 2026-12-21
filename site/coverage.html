@@ -227,13 +227,13 @@
       The three applications run through the CLI, Python and Node.js.</p>
     <details id="engines">
       <summary>SQLite, RattleSQL and Turso</summary>
-      <p>RattleSQL matched SQLite on <strong>144 parameterized queries</strong>.
-        Turso 0.8.4 matched 142. The two differences involve
+      <p>RattleSQL matched SQLite on <strong>150 parameterized queries</strong>.
+        Turso 0.8.4 matched 148. The two differences involve
         <a href="#count-pages">paging through counts</a>.</p>
-      <p>All three agreed on 11,549 rows. Compare <a href="#title-sets">title tracks</a>,
+      <p>All three agreed on 11,558 rows. Compare <a href="#title-sets">title tracks</a>,
         <a href="#library">search results</a> and the <a href="#spelling">spelling</a> of all 3,503 titles.</p>
       <p>On 63 <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/dialect.md#compound-ordering">compound queries</a>
-        from Turso’s tests, RattleSQL matched SQLite on 59 and refused four. Turso matched all 63.</p>
+        from Turso’s tests, RattleSQL matched SQLite on 60 and refused three. Turso matched all 63.</p>
       <p>Here’s how both engines handled a separate sample of 358 queries with SQLite 3.53.1.</p>
       <table aria-label="First sample compared with SQLite">
         <thead><tr><th scope="col">Engine</th><th scope="col">In order</th><th scope="col">Other order</th><th scope="col">Refused</th></tr></thead>

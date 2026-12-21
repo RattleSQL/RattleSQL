@@ -263,6 +263,14 @@ class Progress(unittest.TestCase):
                 self.assertEqual(events, list(range(interval, visits, interval)))
                 self.assertEqual(result, rows)
             self.assertTrue(visit(source, sql + " LIMIT 0", self.fail, params, on_progress=self.fail))
+            count = f"SELECT count(*) FROM ({sql})"
+            self.assertTrue(visit(source, count + " LIMIT 0", self.fail, params, on_progress=self.fail))
+            for stop in stops[:-1]:
+                self.assertFalse(visit(source, count, self.fail, params, on_progress=lambda n: n < stop))
+            result, events = [], []
+            self.assertTrue(visit(source, count, result.append, params, on_progress=events.append))
+            self.assertEqual(events, list(range(1, visits)))
+            self.assertEqual(result, [(len(rows),)])
             for op in (" UNION ", " EXCEPT ", " INTERSECT "):
                 distinct = op.join(arms)
                 self.assertTrue(visit(source, distinct + " LIMIT 0", self.fail, params, on_progress=self.fail))
@@ -358,6 +366,9 @@ class Progress(unittest.TestCase):
         self.assertFalse(rattlesql.visit_image(bad, COUNT, self.fail, on_progress=lambda pages: pages < 2))
         compound = "SELECT 7 AS answer UNION ALL " + COUNT
         self.assertEqual(rattlesql.query_image(bad, compound + " LIMIT 1"), [(7,)])
+        self.assertEqual(rattlesql.query_image(bad, f"SELECT count(*) FROM ({compound} LIMIT 1)"), [(1,)])
+        with self.assertRaisesRegex(rattlesql.OperationalError, "repeated page"):
+            rattlesql.visit_image(bad, f"SELECT count(*) FROM ({compound})", self.fail)
         self.assertFalse(rattlesql.visit_image(bad, compound, lambda row: False, on_progress=self.fail))
         prefix = []
         with self.assertRaisesRegex(rattlesql.OperationalError, "repeated page"):

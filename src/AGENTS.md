@@ -106,14 +106,17 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   SELECT can supply a collation. A literal lets the next declared column choose it. A qualified key
   must name a projected source column. Match a repeated function by source slot and operation, never
   by result text. Keep test_compound_qualifiers, test_compound_calls and test_compound_keys.
-  Use input position
-  for heap ties across scans. Check test_union_order and test_union_budget before changing sort keys.
+  Use input position for heap ties across scans. Check test_union_order and test_union_budget.
   For UNION, INTERSECT and EXCEPT compare complete projected rows with the declared collations
   before sorting or paging. An explicit final COLLATE only affects order. Keep test_set_equality,
   test_set_pages and test_set_limits. SQLite 3.53 can merge pairs in a longer UNION with different
   collations. Guard conflicts on runs of three UNION operators. For mixed statements, only stream
   after the final distinct step. Preserve positions on both the heap and full sort paths, including
   ties with rows from that step. Test an alias and an empty right table in test_mixed_sets.
+  For a compound in FROM, bind to the first SELECT's names. Keep the full row through set
+  comparison and ordering, then project. Only combine pages for plain columns. COUNT(*) consumes
+  the inner page, then its own LIMIT can hide the single count. Exercise test_compound_pages,
+  test_compound_source, test_union_progress and test_interrupt_before_bad_child.
 - A [derived source](derived.rt) exposes the written name of an explicit column, including a rowid synonym.
   Bind outer references only to those outputs. Count emitted rows, never scan hits. Compare an inner
   COUNT on an empty table with an inner SELECT that returns no rows. Preserve logical comparison

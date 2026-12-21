@@ -138,7 +138,7 @@ REFUSAL = ["where/where-date-function-with-right-join",
 # Keep this independent of the original 358 queries and the bound workloads.
 COMPOUND_REFUSALS = {
     "union-all-order-by-arithmetic-expression",
-    "subquery-union-order-by", "union-all-many-order-by", "union-all-many-order-by-desc",
+    "union-all-many-order-by", "union-all-many-order-by-desc",
 }
 
 
@@ -243,6 +243,7 @@ def run(app, env):
         ("Ordered UNION ALL", catalogue.ORDERED_UNION, 10, 34),
         ("Title sets", catalogue.TITLE_SETS, 15, 7193),
         ("Mixed sets", catalogue.MIXED_TITLES, 6, 348),
+        ("Compound pages", catalogue.SET_PAGES, 6, 9),
     )
     names = [case[0] for _, cases, _, _ in suites for case in cases]
     if len(names) != len(set(names)):
