@@ -953,6 +953,9 @@ def parameter_cases(path):
         ])
         if sqlite3.sqlite_version_info >= (3, 46):
             cases.extend([
+                ("SELECT json_pretty(jsonb(?),?)", ["{x:[54,2,]}", "\t"]),
+                ("SELECT json_array(json_pretty(jsonb(?),?),json(jsonb(?)))", ["[2]", " ", "[2]"]),
+                ("SELECT json_pretty(jsonb(doc),?) AS body FROM documents ORDER BY id", [""]),
                 ("SELECT json_pretty(?)", ["{a:1,a:['雪',0x36,],b:NaN,c:+Inf}"]),
                 ("SELECT json_pretty(?,?)", ["[[],{},[1]]", None]),
                 ("SELECT json_pretty(?,?)", ["[1,2]", ""]),
@@ -969,6 +972,16 @@ def parameter_cases(path):
             ])
         if sqlite3.sqlite_version_info >= (3, 45):
             cases.extend([
+                ("SELECT json(jsonb(?)),json(jsonb(?))", ["{a:1,a:2,}", None]),
+                ("SELECT json(jsonb(?))", ["{a:1,}\0bad"]),
+                ("SELECT json_quote(json(jsonb(?)))", [r"""/*x*/{'n':0x36, b:'\x00\x41',}"""]),
+                ("SELECT json_object(?,json(jsonb(?)))", ["ids", "[54,2,54,9999,]"]),
+                ("SELECT json(jsonb(?))", [-9223372036854775808]),
+                ("SELECT json(jsonb(doc)) AS body FROM documents WHERE id>=? ORDER BY id", [0]),
+                ("SELECT json_group_array(json(jsonb(doc)) ORDER BY id) FROM documents WHERE id>=?", [0]),
+                ("SELECT json(jsonb(json_group_array(id ORDER BY id))) FROM names WHERE id>=?", [0]),
+                ("SELECT json(jsonb(?)) AS body", ['{"x":"' + "雪"*21846 + '"}']),
+                ("SELECT key,value FROM json_each(json(jsonb(?)),?)", ["{ids:[54,2,54,9999,]}", "$.ids"]),
                 ("SELECT json(jsonb_group_array(label)),json(jsonb_group_object('k',label)) FROM names WHERE id<?",
                  [0]),
                 ("SELECT json(jsonb_group_array(json_object('id',id,'v',doc -> ?) ORDER BY id DESC)) AS docs "
@@ -1522,6 +1535,14 @@ REJECTED = [
     ("SELECT json(?)", ["+NaN"]),
     ("SELECT json(?)", ["0x"]),
     ("SELECT json(?)", ["-1.E+"]),
+    ("SELECT jsonb(?)", ["[1]"]),
+    ("SELECT typeof(jsonb(?))", [None]),
+    ("SELECT json(jsonb(?))", [b"[]"]),
+    ("SELECT json(jsonb(?))", ["[1,,]"]),
+    ("SELECT json_pretty(jsonb(?),?)", [b"{}", "\t"]),
+    ("SELECT json(jsonb(?,?))", ["[]", 1]),
+    ("SELECT json(jsonb(?),?)", ["[]", 1]),
+    ("SELECT json_extract(jsonb(?),?)", ['{"a":1}', "$.a"]),
     ("SELECT json_pretty(?)", ["[1,,]"]),
     ("SELECT json_pretty(?,?)", ["[2]", b"\xff"]),
     ("SELECT json_pretty(?,?)", [b"[]", " "]),

@@ -603,7 +603,7 @@ fn pattern_call(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) -> Pr
 // A JSON read can consume the completed aggregate instead of a source
 // column. Bind element paths, the filter and the outer paths in SQL order.
 fn json_aggregate(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize,
-                  start: &str, op: crate::json::Op) -> Prepared<Option<(Item, Calculation)>> {
+                  start: &str, op: crate::json::Head) -> Prepared<Option<(Item, Calculation)>> {
     let mut probe = Tokens { rest: t.rest };
     let binary = probe.eat("jsonb_group_array") || probe.eat("jsonb_group_object");
     if !(binary || probe.eat("json_group_array") || probe.eat("json_group_object")) || !probe.eat("(") {
@@ -611,7 +611,7 @@ fn json_aggregate(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize,
     }
     // The JSON text consumer never exposes the intermediate storage class.
     // Do not accept raw JSONB or let its spelling escape into other calls.
-    if binary && op != crate::json::Op::Compact {
+    if binary && !op.accepts_binary_group() {
         return Err(PrepareError::Sql("JSONB aggregates require an immediate json() call"));
     }
     let mut item = filtered_operand(t, params, next, binary)?;
@@ -1899,7 +1899,7 @@ fn json_arguments(t: &mut Tokens<'_>, distinct: bool, shape: &mut Shape) -> Chec
     Ok(secondary)
 }
 
-fn element_call(t: &mut Tokens<'_>, op: Option<crate::json::Op>, params: &[Cell<'_>],
+fn element_call(t: &mut Tokens<'_>, op: Option<crate::json::Head>, params: &[Cell<'_>],
                 next: &mut usize) -> Prepared<Option<crate::json::Call>> {
     if let Some(op) = op { return Ok(Some(crate::json::finish(t, op, params, next)?)); }
     if crate::json::has_arrow(t) { return Ok(Some(crate::json::arrows(t, params, next, false)?)); }

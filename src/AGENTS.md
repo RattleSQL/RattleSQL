@@ -104,6 +104,8 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   modifiers explicitly. Compare test_time_matrix with old and new SQLite before widening the range.
   Keep constant calls in the scalar evaluator. Bare time predicates test the numeric hour and preserve NULL.
 - [JSON reads](json.rt) use an explicit stack. Only json() and json_pretty() normalize input through Document.
+  Only consume jsonb(x) directly inside those renderers. Check both closing parentheses and preserve
+  a column named jsonb. Run test_render_jsonb_limits before adding a consumer that could expose a BLOB.
   json_pretty returns plain text. Test grouping before and after formatting in tools/catalogue.py.
   Charge every byte of indentation and test depth with test_pretty_limits on SQLite 3.46 and 3.53.
   Keep json_valid, arrows (even -> '$'), edits and direct table reads strict. Test json_each(json(?)) and
@@ -285,7 +287,7 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   spelling and embedded zeros. Charge each encoded byte before appending in `group.rt`.
   Bind inner JSON paths, FILTER and outer paths in that order. Reuse the group's compact text for
   json() only after checking total depth. Charge any new extraction against the same output budget.
-  Keep the JSONB spelling inside json() only. Empty raw aggregates changed type between SQLite versions.
+  Keep binary aggregate names inside json() only. Empty raw aggregates changed type between SQLite versions.
   Only an immediate JSON consumer sees the subtype. Keep ->> plain even for arrays. In DISTINCT compare
   extracted SQL values, retaining the first qualifying row's subtype and order fields. Test '[1]' vs [1]
   in test_distinct_json_elements and reject REALs before deduplication. Bound retained keys and output.

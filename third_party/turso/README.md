@@ -24,6 +24,10 @@ The upstream revision is [e716c4d73a63](https://github.com/tursodatabase/turso/t
   inserts indentation only for populated containers. RattleSQL uses its token stack and a
   shared byte allowance. Compare the 18 json_pretty reads in json.sqltest lines 115–278
   and the [empty container regression](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/json/jsonb.rs#L6795-L6807).
+* [jsonb](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/json/mod.rs#L74-L90)
+  caches the parsed document and returns binary data. For a direct text consumer we reuse
+  the [conversion tests](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/json/default.sqltest#L2480-L2615)
+  and write the final string in one pass. A standalone binary result is unsupported.
 * [json_remove](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/json/ops.rs#L51-L84)
   applies [paths](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/json/path.rs#L170-L196)
   in sequence. Turso edits a [JSONB buffer](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/json/jsonb.rs#L3361-L3385)

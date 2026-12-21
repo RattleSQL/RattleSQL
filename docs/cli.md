@@ -850,7 +850,7 @@ before `_` or `$`. Direct path reads, edits and table functions require strict J
 `json()` also accepts single quotes, line and block comments, hexadecimal integers,
 leading plus signs and omitted zeros next to a decimal point. For example,
 `[/*pick*/0x36,+2,54.,.5,NaN,Infinity]` becomes `[54,2,54.0,0.5,null,9e999]`.
-The last value is JSON text. Extracting it as a non-finite SQL number is unsupported.
+`9e999` preserves infinity in the document. Extracting it as an SQL number is unsupported.
 In strings, `\x41` becomes `\u0041`. Use `\u000b` for a vertical tab.
 SQLite versions disagree on `\v`, a zero escape followed by a digit and raw control
 characters in strings. RattleSQL rejects all three.
@@ -914,6 +914,11 @@ The result is ordinary SQL text. A surrounding `json_array` quotes it.
 [Try](https://rattlesql.dev/coverage.html#elements) formatting three albums
 before and after grouping to see what changes. Indentation counts toward
 the 16 MiB limit. At the 1,000th level only an empty container can be formatted.
+
+Existing queries may call `json(jsonb(x))` or `json_pretty(jsonb(x), '  ')`.
+RattleSQL reads the input once and returns the final text directly. For example,
+`json(jsonb('{id:0x36}'))` gives `{"id":54}`. This works with text, integers
+and SQL NULL. Standalone `jsonb()` and binary JSON columns remain unsupported.
 
 ### Rows from JSON
 

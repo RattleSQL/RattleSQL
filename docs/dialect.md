@@ -58,8 +58,8 @@ Python and Node. Page counts exclude the schema.
 ## Second sample
 
 The [second sample](https://rattlesql.dev/coverage.html#extra) asks about expressions,
-window functions and JSON. On SQLite 3.46.1 and 3.53.1, the checked CLI matched 399 of
-568 reads in order and refused 169 before returning a row. Of the 568, 470 test JSON.
+window functions and JSON. On SQLite 3.46.1 and 3.53.1, the checked CLI matched 417 of
+568 reads in order and refused 151 before returning a row. Of the 568, 470 test JSON.
 These cases exercise different features from the first sample. Keep the two scores separate.
 
 | Turso suite | Matched | Reads |
@@ -69,11 +69,20 @@ These cases exercise different features from the first sample. Keep the two scor
 | Arithmetic and math | 40 | 43 |
 | NULL | 6 | 6 |
 | Window functions | 29 | 37 |
-| JSON | 312 | 470 |
+| JSON | 330 | 470 |
 
 All 31 reads in the [json_tree block](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/json/default.sqltest#L3359-L3688)
 match. They check subtree paths, ordering, parent links and node IDs.
 Correlated calls like `FROM t, json_tree(t.tags)` remain unsupported.
+
+The JSON count includes 18 [conversions](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/json/default.sqltest#L2480-L2615)
+of the form `json(jsonb(text))`. The intermediate value never leaves the expression.
+RattleSQL returns text directly and cannot read or return a JSONB BLOB.
+
+A separate [test](../tests/test_json.py) generates 4,000 documents with repeated keys,
+mixed quotes, comments and nested lists. It compares compact output with SQLite 3.45.1,
+3.46.1 and 3.53.1, including the immediate conversion above. The last two versions
+also support `json_pretty`. All 40,000 text results matched byte for byte.
 
 Run `make dialect-extra` with SQLite 3.46 or later and JSON support. Use
 `RATTLESQL_BIN=bazel-bin/rattlesql make dialect-extra` after `make proof` for the checked CLI.
@@ -865,7 +874,8 @@ Format the outer array last and JavaScript still sees track ID 2.
 
 All four [queries](../site/elements.json) visit 58 data pages and decode 3,503
 records. For album 1 alone, formatting ten IDs takes two index pages.
-Including their titles takes four pages and twenty records.
+Including their titles takes four pages and twenty records. Wrapping the ID list
+in `jsonb()` just before formatting gives the same output on the same two pages.
 
 `make catalogue` compares every character through the checked CLI, Python
 and Node. The two arrow queries need SQLite 3.45 or later to preserve the JSON

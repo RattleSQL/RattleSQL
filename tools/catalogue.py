@@ -445,6 +445,8 @@ def album_codes(item, pretty=False):
 PRETTY_LISTS = [
     ("format each", album_codes("json_pretty(ids,'  ')"), [1, 3], (1, 58, 3503)),
     ("format last", album_codes("ids -> '$'", pretty=True), [1, 3], (1, 58, 3503)),
+    ("format converted IDs", "SELECT json_pretty(jsonb(json_group_array(TrackId ORDER BY TrackId)),?) AS ids "
+     "FROM Track WHERE AlbumId=?", ["  ", 1], (1, 2, 10)),
     ("format IDs", "SELECT json_pretty(json_group_array(TrackId ORDER BY TrackId),?) AS ids "
      "FROM Track WHERE AlbumId=?", ["  ", 1], (1, 2, 10)),
     ("format titles", "SELECT json_pretty(json_group_object(TrackId,Name ORDER BY TrackId),?) AS titles "
@@ -616,6 +618,10 @@ def check_records(run):
 
 
 JSON_ELEMENTS = [
+    ("convert request", JSON_BATCH.replace("json_each(?)", "json_each(json(jsonb(?)),?)") + " ORDER BY w.key",
+     ["{ids:[0x36,2,54,9999,]}", "$.ids"], (4, 3, 2)),
+    ("convert albums", ALBUM_IDS + "SELECT json_group_array(json(jsonb(ids)) ORDER BY AlbumId) AS albums "
+     "FROM q", [1, 3], (1, 58, 3503)),
     ("drop two durations", "SELECT json_patch(json_group_object(TrackId,Milliseconds ORDER BY TrackId),?) AS times "
      "FROM Track WHERE AlbumId=?", ['{"1":null,"14":null}', 1], (1, 4, 20)),
     ("amend titles", "SELECT json_patch(json_group_object(TrackId,Name ORDER BY TrackId),?) AS titles "

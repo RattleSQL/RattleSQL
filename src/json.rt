@@ -9,11 +9,11 @@ const INVALID: &str = "expected strict JSON text";
 const BAD_PATH: &str = "invalid or unsupported JSON path";
 
 #[derive(Clone, PartialEq)]
-pub enum Op { Valid, Type, Length, Extract, Remove, Replace, Insert, Set, Patch, Compact, Pretty, Arrow, Plain } // ->> strips the JSON subtype
+enum Op { Valid, Type, Length, Extract, Remove, Replace, Insert, Set, Patch, Compact, Pretty, Arrow, Plain } // ->> strips the JSON subtype
 
 impl Op {
     fn pairs(&self) -> bool { matches!(self, Op::Replace | Op::Insert | Op::Set) }
-    pub(crate) fn variadic(&self) -> bool { self.pairs() || matches!(self, Op::Extract | Op::Remove) }
+    fn variadic(&self) -> bool { self.pairs() || matches!(self, Op::Extract | Op::Remove) }
 }
 
 #[derive(Clone, PartialEq)]
@@ -26,7 +26,21 @@ pub struct Call {
     values: Vec<String>, // encoded path values, a non-NULL merge document or an indent
 }
 
-pub fn start(t: &mut Tokens<'_>) -> Option<Op> {
+// When a renderer consumes jsonb(x) immediately, no SQL expression
+// observes the intermediate BLOB. Render x once, checking both calls'
+// arities. Never turn a free-standing jsonb() into a text result.
+#[derive(Clone)]
+pub struct Head {
+    op: Op,
+    consumes_jsonb: bool,
+}
+
+impl Head {
+    pub(crate) fn variadic(&self) -> bool { self.op.variadic() }
+    pub(crate) fn accepts_binary_group(&self) -> bool { self.op == Op::Compact && !self.consumes_jsonb }
+}
+
+pub fn start(t: &mut Tokens<'_>) -> Option<Head> {
     let mut probe = Tokens { rest: t.rest };
     let op = if probe.eat("json_valid") { Op::Valid }
         else if probe.eat("json_extract") { Op::Extract }
@@ -42,7 +56,10 @@ pub fn start(t: &mut Tokens<'_>) -> Option<Op> {
         else { return None; };
     if !probe.eat("(") { return None; }
     t.rest = probe.rest;
-    Some(op)
+    // A column named jsonb still works without a following parenthesis.
+    let consumes_jsonb = matches!(op, Op::Compact | Op::Pretty) && probe.eat("jsonb") && probe.eat("(");
+    if consumes_jsonb { t.rest = probe.rest; }
+    Some(Head { op, consumes_jsonb })
 }
 
 fn path(s: &str) -> Check<Vec<Part>> {
@@ -146,12 +163,14 @@ pub fn arrows(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize, boolean
 }
 
 // Table expressions take a document column and constant arguments.
-pub fn finish(t: &mut Tokens<'_>, op: Op, params: &[Cell<'_>], next: &mut usize) -> Prepared<Call> {
-    finish_scalar(t, op, params, next, &mut crate::scalar::Eval::new(false), 0, true)
+pub fn finish(t: &mut Tokens<'_>, head: Head, params: &[Cell<'_>], next: &mut usize) -> Prepared<Call> {
+    finish_scalar(t, head, params, next, &mut crate::scalar::Eval::new(false), 0, true)
 }
 
-pub(crate) fn finish_scalar(t: &mut Tokens<'_>, op: Op, params: &[Cell<'_>], next: &mut usize,
+pub(crate) fn finish_scalar(t: &mut Tokens<'_>, head: Head, params: &[Cell<'_>], next: &mut usize,
                             state: &mut crate::scalar::Eval, depth: usize, active: bool) -> Prepared<Call> {
+    if head.consumes_jsonb { t.expect(")")?; }
+    let op = head.op;
     let mut paths = Vec::new();
     let mut values = Vec::new();
     let mut count = 0;

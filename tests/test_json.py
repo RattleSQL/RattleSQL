@@ -55,6 +55,37 @@ class JsonTests(DatabaseCase):
                      ["{ /* song */ 'ids': [0x36, +2, 54., null,], }"])
         self.compare("SELECT json_array(json(?)),json_set(?, ?, json(?))", [docs[0], "{}", "$.a", docs[4]])
 
+    def test_render_jsonb(self):
+        if sqlite3.sqlite_version_info < (3, 45):
+            self.skipTest("SQLite added jsonb in 3.45")
+        docs = [None, "null", "false", "[]", "{}", "42", '"雪💿"', "[0x36,+2,54.,9999,]",
+                r"""/*x*/{a:'\x61',a:"\u0061",b:[{},{"q":"\\\""}],c:NaN,}""",
+                *['{"s":"' + "a"*n + '"}' for n in (11, 12, 255, 256, 65535, 65536)]]
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,jsonb TEXT)", 512, list(enumerate(docs)))
+        self.compare("SELECT id,json(jsonb),json(jsonb(jsonb)) AS data FROM t ORDER BY id")
+        self.compare("SELECT json(jsonb(jsonb)) AS data,count(*) FROM t GROUP BY json(jsonb(jsonb)) ORDER BY 1")
+        self.compare("SELECT json_group_array(json(jsonb(jsonb)) ORDER BY id) FROM t WHERE id<9")
+        self.compare("SELECT json(jsonb(json_group_array(id ORDER BY id))) FROM t")
+        self.compare("SELECT json_quote(json(jsonb(?))),json_object(?,json(jsonb(?))),json(jsonb(NULL))",
+                     [docs[8], "ids", docs[7]])
+        self.compare("SELECT fullkey,atom FROM json_tree(json(jsonb(?)),?) ORDER BY id", [docs[8], "$.b"])
+        self.compare("SELECT json(jsonb(?)),json(jsonb(-1)),json(jsonb('null'))", ["{a:1,}"])
+        self.compare("SELECT CASE WHEN 0 THEN json(jsonb(?)) ELSE json(jsonb(?)) END", ["bad", docs[8]])
+        if sqlite3.sqlite_version_info >= (3, 46):
+            self.compare("SELECT json_pretty(jsonb(jsonb),?) FROM t ORDER BY id", ["  "])
+            self.compare("SELECT json_array(json_pretty(jsonb(?),?),json(jsonb(?)))", [docs[7], "", docs[8]])
+
+    def test_render_jsonb_limits(self):
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,doc)", 512, [(1, b"[]")])
+        for expr in ("jsonb('{}')", "typeof(jsonb('[]'))", "jsonb(NULL)", "json(jsonb())", "json(jsonb(1,2))",
+                     "json(jsonb('[]'),1)", "json_pretty(jsonb('[]',1))", "json(jsonb('bad'))",
+                     "json(jsonb(x'5b5d'))", "json_pretty(jsonb(x'00'))", "json_array(jsonb('[]'))",
+                     "json(jsonb(jsonb('[]')))", "json(jsonb(1.25))", "json(jsonb('[1,]')"):
+            with self.subTest(expr=expr):
+                self.cli("SELECT " + expr, error=True)
+        self.cli("SELECT json(jsonb(doc)) FROM t", error=True)
+        self.cli("SELECT json(jsonb(?))", "text:" + "["*1001 + "]"*1001, error=True)
+
     def test_pretty(self):
         if sqlite3.sqlite_version_info < (3, 46):
             self.skipTest("SQLite added json_pretty in 3.46")
@@ -100,10 +131,10 @@ class JsonTests(DatabaseCase):
                   "/*id*/0x36", "NaN", "-Infinity", "+.2", "1.e3", r"'a\'b'", r"'\xAb'", "'雪'",
                   r'"}, ], :, \"x\", \\ ,\u00ff"', '"😀"']
         rows = []
-        for _ in range(400):
+        for _ in range(4000):
             doc = rng.choice(values)
             for depth in range(rng.randrange(1, 10)):
-                end = rng.choice([", ", "", ",\r\n"])
+                end = rng.choice([", ", "", ",\r\n", "/*x*/", ",//end\u2028", "\u3000"])
                 if rng.randrange(2):
                     doc = "[ " + doc + ",\t" + rng.choice(values) + end + "]"
                 else:
@@ -111,7 +142,12 @@ class JsonTests(DatabaseCase):
                     doc = "{ " + key + " : " + doc + ", " + key + ":0" + end + "}"
             rows.append((doc,))
         self.create("CREATE TABLE t(doc TEXT)", 512, rows)
-        self.compare("SELECT rowid,json(doc),json_valid(doc) FROM t ORDER BY rowid")
+        outputs = "rowid,json(doc),json_valid(doc)"
+        if sqlite3.sqlite_version_info >= (3, 45):
+            outputs += ",json(jsonb(doc))"
+        if sqlite3.sqlite_version_info >= (3, 46):
+            outputs += ",json_pretty(doc,'  '),json_pretty(jsonb(doc),'  ')"
+        self.compare("SELECT " + outputs + " FROM t ORDER BY rowid")
 
     def test_normalize_limits(self):
         self.create("CREATE TABLE t(doc TEXT)")
