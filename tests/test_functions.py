@@ -368,8 +368,30 @@ class Functions(DatabaseCase):
         self.compare("SELECT id FROM t ORDER BY s IS NULL DESC,id LIMIT 3",
                      "SELECT id FROM t ORDER BY s IS NULL DESC,id LIMIT 3 OFFSET 1",
                      "SELECT id FROM t ORDER BY s IS NULL DESC,id DESC LIMIT 1")
-        for order in ("s IS NULL DESC,s,id", "s IS NULL DESC,id LIMIT 32769"):
+        self.compare("SELECT id FROM t ORDER BY s IS NULL DESC,s,id LIMIT 3",
+                     "SELECT id FROM t ORDER BY s IS NULL DESC,id LIMIT 1 OFFSET 32768")
+        for order in ("s IS NULL DESC,s,id", "s IS NULL DESC,id LIMIT 1 OFFSET 65536"):
             self.assertIn("sort row or field limit", self.cli("SELECT id FROM t ORDER BY "+order, error=True))
+
+    def test_top_k_ties(self):
+        # Turso orderby.sqltest lines 186–239. Force even and odd heap
+        # widths. Ties without an explicit id retain forward table order.
+        rng = random.Random(984)
+        values = [None, -(2**63), -2.5, -1, 0.0, 1, 1.0, 2**53+1, float(2**53),
+                  2**63-1, float(2**63), b"", b"a", b"a\0", "Z", "a", "a\0", "雪", ""]
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,k,r REAL,label TEXT)", 512, [
+            (i, rng.choice(values), rng.choice([None, -1, 1.5, 3]), rng.choice([None, "", "A", "雪", "xyz"]))
+            for i in range(-79, 78)])
+        for order in ("k", "k DESC NULLS FIRST", "k NULLS LAST,r DESC", "r DESC,k,id DESC",
+                      "r DESC NULLS FIRST,id", "length(label) DESC,k", "label IS NULL DESC,k,r",
+                      "label LIKE 'a%' NULLS LAST,r DESC,id", "label,k,r,id DESC"):
+            for size in (1, 2, 3, 4, 7, 8, 9, 16, 63, 64, 128, 156, 157, 158):
+                skip = size//3
+                self.compare(f"SELECT id,k,r,label FROM t ORDER BY {order} LIMIT {size-skip} OFFSET {skip}")
+        self.compare("SELECT label IS NULL AS n,k,id FROM t ORDER BY n,k LIMIT 3 OFFSET 2",
+                     "SELECT id,k FROM t WHERE id>=-17 ORDER BY r,k DESC LIMIT 3 OFFSET 2",
+                     "SELECT id FROM t ORDER BY label,r,k,r,k,r,k,k LIMIT 5",
+                     "SELECT id FROM (SELECT id FROM t ORDER BY k,id LIMIT 7 OFFSET 4) ORDER BY id DESC")
 
     def test_sort_key_errors(self):
         for sql in ("SELECT DISTINCT s IS NULL FROM t ORDER BY s",

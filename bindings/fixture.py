@@ -68,6 +68,9 @@ def parameter_cases(path):
             ("SELECT id,(insensitive IS NULL) AS missing,trimmed IS NOT NULL AS present FROM sample "
              "WHERE id>? ORDER BY id", [90]),
             ("SELECT r IS NULL, r IS NOT NULL FROM prices WHERE k<=? ORDER BY id", [3]),
+            ("SELECT id,raw FROM sample ORDER BY raw DESC NULLS FIRST LIMIT ? OFFSET ?", [5, 3]),
+            ("SELECT id,r FROM prices ORDER BY r NULLS LAST,id DESC LIMIT ?,?", [2, 3]),
+            ("SELECT id,label,length(label) AS n FROM names ORDER BY n DESC NULLS FIRST LIMIT ? OFFSET ?", [4, 2]),
             ("SELECT id,label IS NULL AS gap FROM names ORDER BY gap DESC,id LIMIT ? OFFSET ?", [3, 0]),
             ("SELECT id,raw FROM sample ORDER BY raw IS NULL DESC,id DESC LIMIT ? OFFSET ?", [3, 1]),
             ("SELECT id,raw IS NOT NULL AS present FROM sample ORDER BY 2 DESC,id LIMIT ?,?", [3, 4]),

@@ -2516,7 +2516,7 @@ fn buffered_order(bounds: &mut Bounds, table: &Table, mut keys: Vec<(usize, Dire
             *key = col.stored;
         }
     }
-    let order = Order { prefix: None, computed: Vec::new(), keys, window, distinct, skip: bounds.offset, take: bounds.limit };
+    let order = Order { retain: crate::sort::Retain::All, computed: Vec::new(), keys, window, distinct, skip: bounds.offset, take: bounds.limit };
     bounds.desc = false;
     bounds.offset = 0;
     if bounds.limit != 0 { bounds.limit = usize::MAX; }
@@ -3619,7 +3619,7 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
         // SQLite 3.53.1 copies the direction into the grouping sort
         // when both lists have one term. This affects aggregate ties.
         if window.is_none() && by.len() == 1 && keys.len() == 1 { by[0].1 = keys[0].1; }
-        let order = Order { prefix: None, computed: Vec::new(), keys, window, distinct, skip: bounds.offset, take: bounds.limit };
+        let order = Order { retain: crate::sort::Retain::All, computed: Vec::new(), keys, window, distinct, skip: bounds.offset, take: bounds.limit };
         bounds.offset = 0;
         bounds.desc = false;
         if bounds.limit != 0 { bounds.limit = usize::MAX; }
@@ -3660,12 +3660,11 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
                 if let Some(k) = bounds.filter { bounds.filter = Some(cols[k].stored); }
             }
             real.resize(cols.len() + 1 + computed.len(), false);
-            let order = sort.as_mut().ok_or("missing computed sort")?;
-            order.computed = computed;
-            if join.is_none() && membership.is_none() && !result && table.leading.is_none()
-                && (matches!(bounds.access, Access::Table) || narrowed.is_some() || buffered_index.is_some()) {
-                order.prefix = crate::sort::NullPrefix::plan(order, cols.len(), &mut bounds.desc);
-            }
+            sort.as_mut().ok_or("missing computed sort")?.computed = computed;
+        }
+        if join.is_none() && membership.is_none() && !result && table.leading.is_none()
+            && (bounds.table() || narrowed.is_some() || buffered_index.is_some()) {
+            if let Some(order) = &mut sort { order.bound_rowids(cols.len(), &mut bounds.desc); }
         }
         select_fields(&mut bounds, &slots, cols.len(), &sort);
         if let Some(j) = &join { select_join(&mut bounds.selected, j); }
@@ -3743,6 +3742,9 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
         if forced { return Err(PrepareError::Sql("requested index cannot cover this query")); }
         let streams = order == Some(cols.len());
         sort = buffered_order(&mut bounds, &table, keys, streams, distinct, None)?;
+        if !result && membership.is_none() {
+            if let Some(order) = &mut sort { order.bound_rowids(cols.len(), &mut bounds.desc); }
+        }
         if !all { select_fields(&mut bounds, &slots, cols.len(), &sort); }
     }
     Ok(Plan { constants: None, transforms, membership, calculations, root, bounds, slots, real, column_names, join, sort, groups: None })

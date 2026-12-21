@@ -226,6 +226,10 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
 - Keep naturally ordered plans streaming. For [buffered orders](sort.rt), retain the sort keys even
   when absent from the projection, apply pagination after ordering and account for all retained fields.
   Check hard limits before output. Exercise cancellation while collecting rows in `make bindings-test`.
+  For ORDER BY with LIMIT, bind the rowid tie breaker before heap insertion and final sorting.
+  Only use it when the input arrives in rowid order. Charge retained payload on every replacement.
+  Check a growing and a shrinking heap entry, stable ties and offsets in test_sort_limits_and_projection
+  and test_top_k_ties. Keep DISTINCT and windows out of the heap.
   NullPrefix needs exactly two flag values and a unique rowid tie breaker in scan order. Check both
   directions and the fallback prefix before extending it. LIKE can also return NULL. Keep it out.
   Test the last possible preferred row in test_null_sort_prefix and all four orders in `make catalogue`.

@@ -329,7 +329,7 @@ impl Execution<'_> {
         }
         if let Some(order) = &plan.sort {
             let mut buffer = sort::Buffer::new();
-            let mut prefix = order.prefix;
+            let mut retain = order.retain;
             let mut stats = self.rows(progress, |mut row| {
                 if let Some(window) = &order.window {
                     row.fields.push(Value::Integer(row.id));
@@ -337,8 +337,11 @@ impl Execution<'_> {
                 } else {
                     function::append_keys(&mut row, plan.bounds.selected.len(), &order.computed)?;
                 }
-                if let Some(state) = &mut prefix { return state.collect(&mut buffer, row, plan.real.len()); }
-                buffer.push(row, plan.real.len())?;
+                match &mut retain {
+                    sort::Retain::First(state) => return state.collect(&mut buffer, row, plan.real.len()),
+                    sort::Retain::Best(count) => buffer.offer(row, *count, &order.keys, &plan.real)?,
+                    sort::Retain::All => buffer.push(row, plan.real.len())?,
+                }
                 Ok(tree::Flow::More)
             })?;
             stats.matched = emit_sorted(plan, &mut buffer, emit)?;

@@ -603,9 +603,22 @@ class QueryTests(DatabaseCase):
                        WITH RECURSIVE n(i) AS (VALUES (1) UNION ALL SELECT i+1 FROM n WHERE i<257)
                        INSERT INTO t SELECT i, 257-i, zeroblob(65536) FROM n;""")
         self.compare("SELECT id FROM t ORDER BY k LIMIT 10", "SELECT payload FROM t ORDER BY k LIMIT 0")
-        self.assertIn("sort payload limit", self.cli("SELECT payload FROM t ORDER BY k LIMIT 1", error=True))
+        # All 257 payloads exceed the budget. Each replacement releases
+        # the previous 64 KiB. A live set of 257 still fails before output.
+        self.compare("SELECT id,payload FROM t ORDER BY k LIMIT 1",
+                     "SELECT id,payload FROM t ORDER BY k DESC LIMIT 1",
+                     "SELECT id,payload FROM t ORDER BY k LIMIT 1 OFFSET 255")
+        self.assertIn("sort payload limit", self.cli("SELECT payload FROM t ORDER BY k LIMIT 257", error=True))
         self.create("""CREATE TABLE t(id INTEGER PRIMARY KEY, k INTEGER);
                        WITH RECURSIVE n(i) AS (VALUES (1) UNION ALL SELECT i+1 FROM n WHERE i<65537)
                        INSERT INTO t SELECT i, 65538-i FROM n;""")
-        self.compare("SELECT id FROM t ORDER BY id DESC LIMIT 1")
-        self.assertIn("sort row", self.cli("SELECT id FROM t ORDER BY k", error=True))
+        self.compare("SELECT id FROM t ORDER BY id DESC LIMIT 1",
+                     "SELECT id FROM t ORDER BY k LIMIT 3",
+                     "SELECT id FROM t ORDER BY k LIMIT 1 OFFSET 65535")
+        for sql in ("SELECT id FROM t ORDER BY k", "SELECT id FROM t ORDER BY k LIMIT 1 OFFSET 65536",
+                    "SELECT DISTINCT id,k FROM t ORDER BY k LIMIT 1"):
+            self.assertIn("sort row", self.cli(sql, error=True))
+        # When replacing one row, the outgoing payload can be shorter.
+        self.create("""CREATE TABLE t(k INTEGER, b BLOB);
+                       INSERT INTO t VALUES (3, x'00'), (2, zeroblob(8388608)), (1, zeroblob(8388609));""")
+        self.assertIn("sort payload limit", self.cli("SELECT b FROM t ORDER BY k LIMIT 2", error=True))

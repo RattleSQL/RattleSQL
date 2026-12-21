@@ -1012,6 +1012,11 @@ and the 358 Turso statements.
   records, down from 2,977 visits and 86,582 records on [0b74eba](https://github.com/RattleSQL/RattleSQL/commit/0b74eba).
   A missing code takes three visits. The [conversion](https://rattlesql.dev/coverage.html#elevation-in-metres)
   from 83 feet to 25.2984 metres takes the same six visits as reading Heathrow by code.
+  A separate [workload check](../tools/workloads.py) orders all 86,582 records
+  by latitude, breaking ties by ID. The CLI, Python and Node return Ward Hunt
+  Island, Disraeli Inlet and Alert as the northernmost three. The CLI visits
+  2,977 data pages and [keeps three candidates](measurements.md#a-million-labels-three-results).
+  This query stays outside the 36 release checks.
 
 After adding support, run `make workloads-record`, review every changed result and
 page count, then run `make workloads`. Recording refuses to change a previous answer,

@@ -139,7 +139,7 @@ physical disk measurement is implied.
 odd-numbered keys, a text label and 80 bytes of BLOB data per row. It needs
 about 103 MB of temporary disk space. The following run used the checked
 executable, SQLite 3.53.1, and 4,096-byte pages. The database occupied
-102,666,240 bytes. All eleven result sets matched SQLite.
+102,666,240 bytes. All twelve result sets matched SQLite.
 
 | Query | Results | Table pages | Records decoded |
 | --- | ---: | ---: | ---: |
@@ -152,6 +152,7 @@ executable, SQLite 3.53.1, and 4,096-byte pages. The database occupied
 | [One JSON parameter](cli.md#rows-from-json) | 4,096 | 4 | 16 |
 | Four IDs through three aliases of events | 4 | 21 | 12 |
 | Last ten by id | 10 | 3 | 10 |
+| Largest three labels | 3 | 25,064 | 1,000,000 |
 | Between 888000 and 889999, descending | 1,000 | 28 | 1,000 |
 | Limit zero | 0 | 0 | 0 |
 
@@ -290,6 +291,34 @@ peak RSS in KiB without inheriting the Python generator's high-water mark.
 Scans still encode each result and write to /dev/null. We validate traversal
 counts here. Separate comparisons check the field values. RSS varies with
 the kernel, allocator and load. Small differences can be noise.
+
+### A million labels, three results
+
+On the [4 KiB fixture](#a-million-rows), each new label sorts ahead of
+every earlier label. Once the heap fills, every remaining row replaces
+one entry. The [previous reader](https://github.com/RattleSQL/RattleSQL/commit/12271f0)
+hit the 65,536-row sort limit before returning a row.
+
+```sql
+SELECT id, label FROM events ORDER BY label DESC, id LIMIT 3;
+```
+
+The checked CLI returned `evt-999999`, `evt-999998` and `evt-999997` in order.
+Increasing OFFSET changes which three labels come back and how many candidates
+must stay in memory. All three runs decoded 1,000,000 records in 25,064 table
+page visits, excluding the schema. SQLite 3.53.1 checked each answer.
+
+| OFFSET | Candidates retained | Median peak RSS, KiB |
+| ---: | ---: | ---: |
+| 0 | 3 | 1,900 |
+| 4,093 | 4,096 | 2,732 |
+| 65,533 | 65,536 | 16,056 |
+
+Reproduce on Linux after `make proof` with
+`RATTLESQL_BIN=bazel-bin/rattlesql python3 tools/footprint.py --sort`.
+The [same launcher](#peak-resident-memory) measures three fresh processes per offset.
+RSS includes the executable, allocator and scan buffers. The row, field and
+payload limits apply to retained candidates.
 
 ### Correlated subqueries
 

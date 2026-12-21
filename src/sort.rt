@@ -237,13 +237,35 @@ pub struct WindowPass {
 }
 
 pub struct Order {
-    pub prefix: Option<NullPrefix>,
+    pub retain: Retain,
     pub computed: Vec<(usize, crate::function::Key)>,
     pub window: Option<Window>,
     pub keys: Vec<(usize, Direction)>,
     pub distinct: bool,
     pub skip: usize,
     pub take: usize,
+}
+
+#[derive(Clone, Copy)]
+pub enum Retain { All, First(NullPrefix), Best(usize) }
+
+impl Order {
+    // Only single-table scans in ascending rowid order qualify. A fixed
+    // secondary key also supplies ascending rowids. The NULL plan may
+    // reverse the scan when it can stop on the preferred flag.
+    pub fn bound_rowids(&mut self, width: usize, reverse: &mut bool) {
+        if self.distinct || self.window.is_some() || self.take == 0 || *reverse { return; }
+        if self.skip > ROWS || self.take > ROWS - self.skip { return; }
+        let count = self.skip + self.take;
+        if let Some(prefix) = NullPrefix::plan(self, width, count, reverse) {
+            self.retain = Retain::First(prefix);
+        } else {
+            // A heap moves rows. Keep the scan's tie breaker explicit
+            // in both the heap comparisons and the final output sort.
+            if !self.keys.iter().any(|(slot, _)| *slot == width) { self.keys.push((width, ASC)); }
+            self.retain = Retain::Best(count);
+        }
+    }
 }
 
 // ORDER BY a NULL test, then the unique rowid. In rowid order each
@@ -258,16 +280,11 @@ pub struct NullPrefix {
 }
 
 impl NullPrefix {
-    // Call only for a rowid scan or a single fixed secondary key.
-    pub fn plan(order: &Order, width: usize, reverse: &mut bool) -> Option<NullPrefix> {
-        if order.distinct || order.window.is_some() || order.take == 0 { return None; }
+    fn plan(order: &Order, width: usize, needed: usize, reverse: &mut bool) -> Option<NullPrefix> {
         let [(_, crate::function::Key::NullTest(_))] = order.computed.as_slice() else { return None; };
         let [(flag, priority), (key, tie)] = order.keys.as_slice() else { return None; };
         if *flag != width + 1 || *key != width { return None; }
-        // Leave larger requests to the regular sort. Check the bounds
-        // before adding even when LIMIT is the unbounded sentinel.
-        if order.skip > ROWS / 2 || order.take > ROWS / 2 - order.skip { return None; }
-        let needed = order.skip + order.take;
+        if needed > ROWS / 2 { return None; }
         *reverse = tie.desc;
         Some(NullPrefix { first: priority.desc as i64, needed, fallback: needed })
     }
@@ -331,19 +348,55 @@ impl Buffer {
         Ok(())
     }
 
+    fn size(value: &Value) -> usize {
+        match value {
+            Value::Text(s) => s.len(),
+            Value::Blob(b) => b.len(),
+            _ => 0,
+        }
+    }
+
     pub fn push(&mut self, row: Row, width: usize) -> Check<()> {
         if row.fields.len() != width { return Err("record does not match declared columns"); }
         self.charge_row(width)?;
-        for value in &row.fields {
-            let size = match value {
-                Value::Text(s) => s.len(),
-                Value::Blob(b) => b.len(),
-                _ => 0,
-            };
-            self.charge_bytes(size)?;
-        }
+        for value in &row.fields { self.charge_bytes(Self::size(value))?; }
         self.rows.push(row);
         Ok(())
+    }
+
+    // As in Turso's sorter_insert, compare against the worst retained
+    // candidate once LIMIT + OFFSET rows are present. Use the same typed
+    // comparator as the final sort, including NULL placement and REALs.
+    pub fn offer(&mut self, row: Row, count: usize, keys: &[(usize, Direction)], real: &[bool]) -> Check<()> {
+        if self.rows.len() < count {
+            self.push(row, real.len())?;
+            if self.rows.len() == count {
+                for parent in (0..count / 2).rev() { self.sift(parent, keys, real); }
+            }
+            return Ok(());
+        }
+        if row.fields.len() != real.len() { return Err("record does not match declared columns"); }
+        if direction(&row, &self.rows[0], keys, real) >= 0 { return Ok(()); }
+        // Replacement preserves the field count. Release the outgoing
+        // payload before charging the new one, including generated keys.
+        for value in &self.rows[0].fields { self.bytes -= Self::size(value); }
+        for value in &row.fields { self.charge_bytes(Self::size(value))?; }
+        self.rows[0] = row;
+        self.sift(0, keys, real);
+        Ok(())
+    }
+
+    fn sift(&mut self, mut parent: usize, keys: &[(usize, Direction)], real: &[bool]) {
+        let rows = &mut self.rows;
+        while parent < rows.len() / 2 {
+            let mut child = 2 * parent + 1;
+            if child + 1 < rows.len() && direction(&rows[child], &rows[child + 1], keys, real) < 0 {
+                child += 1;
+            }
+            if direction(&rows[parent], &rows[child], keys, real) >= 0 { break; }
+            rows.swap(parent, child);
+            parent = child;
+        }
     }
 
     // Turso's window translator flushes on partition changes. Here

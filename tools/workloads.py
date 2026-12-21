@@ -100,6 +100,16 @@ def run(app, env, *, record=False):
                     items.append(dict(name=title, sql=sql, params=params, matched=result is not None,
                                       work=work, result=result))
                     print(f"{title:22}", work or "refused", flush=True)
+                # Separate from the fixed release comparison. Sorting the whole
+                # directory exceeds the row and field limits of a full buffer.
+                if name == "airports":
+                    sql = ("SELECT ident,name,latitude_deg FROM airports "
+                           "ORDER BY latitude_deg DESC,id LIMIT ? OFFSET ?")
+                    result, work = catalogue.measure(app, env, node, db, path, image, sql, [3, 0])
+                    if (not result or [row[0] for row in result["rows"]] != ["CA-1252", "CA-0605", "CYLT"]
+                            or work != {"rows": 3, "pages": 2977, "decoded": 86582}):
+                        raise ValueError(f"unexpected northern airfields: {result}, {work}")
+                    print("Northernmost three · supplemental", work, flush=True)
             if before != corpus.fingerprint(path):
                 raise ValueError(f"{name} snapshot changed")
             print(f"SQLite {sqlite3.sqlite_version} · {sum(i['matched'] for i in items)}/{len(items)} {name} queries matched")

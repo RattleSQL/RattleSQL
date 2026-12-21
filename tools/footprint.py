@@ -1,5 +1,6 @@
 """Measure the native reader's peak RSS on Linux. No timing or universal memory threshold."""
 import argparse
+import json
 from contextlib import closing
 from pathlib import Path
 import sqlite3
@@ -9,6 +10,7 @@ import tempfile
 
 from matrix import BINARY
 import projection
+import scale
 
 ROWS = 1_000_000
 
@@ -85,14 +87,37 @@ def membership(monitor, path):
         raise ValueError("membership fixture changed")
 
 
+def sort_limits(monitor, path):
+    # All three scans see the same values and return three rows. With
+    # descending labels every later row displaces a heap entry once full.
+    scale.fixture(path)
+    with closing(sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
+        pages, = db.execute("SELECT count(*) FROM dbstat WHERE name='events'").fetchone()
+        if db.execute("SELECT count(*) FROM events").fetchone() != (ROWS,):
+            raise ValueError("incomplete sort fixture")
+        print(f"SQLite {sqlite3.sqlite_version} • {ROWS:,} rows • 4,096-byte pages")
+        print("Candidates        Decoded  Table pages     KiB p50    Peaks (KiB)")
+        for n in (3, 4096, 65536):
+            sql = f"SELECT id, label FROM events ORDER BY label DESC, id LIMIT 3 OFFSET {n-3}"
+            answer = "".join(json.dumps(row, separators=(",", ":")) + "\n" for row in db.execute(sql))
+            if len(answer.splitlines()) != 3:
+                raise ValueError("missing labels")
+            measure(monitor, path, f"{n:,}", sql, ROWS, pages, answer)
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--membership", action="store_true", help="measure correlated subqueries on main")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--membership", action="store_true", help="measure correlated subqueries on main")
+    mode.add_argument("--sort", action="store_true", help="measure three LIMIT and OFFSET combinations")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as temp:
         monitor = Path(temp) / "peak"
         subprocess.run(["cc", "-Wall", "-Wextra", "-Werror", Path(__file__).with_name("peak.c"),
                         "-o", monitor], check=True)
+        if args.sort:
+            sort_limits(monitor, Path(temp) / "events.db")
+            raise SystemExit(0)
         if args.membership:
             membership(monitor, Path(temp) / "membership.db")
             raise SystemExit(0)

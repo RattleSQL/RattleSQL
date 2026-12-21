@@ -126,7 +126,7 @@ Order by up to eight keys or one-based result positions, with
 ASC or DESC on each. For example, `ORDER BY 2 DESC, 1` sorts on the second
 output and breaks ties on the first. A rowid scan,
 a leading primary key or a [secondary index](indexes.md) can stream in order.
-For other orders, [the sorter](../src/sort.rt) collects the matching rows before
+For other orders, [the sorter](../src/sort.rt) compares matching rows before
 applying OFFSET and LIMIT. It accepts BINARY collation. In ascending order,
 NULLs come first, then numbers, TEXT and BLOBs. DESC reverses that order.
 Use a unique final key to break ties.
@@ -150,7 +150,14 @@ It still counts as one of the eight terms. To sort on a column named
 
 A buffered sort can retain 65,536 rows, 1,048,576 field slots and 16 MiB of
 TEXT and BLOB payload. Exceeding any limit fails before the first data row.
-Most sorts collect all matching rows even with a small LIMIT. LIMIT 0 skips the scan.
+LIMIT 0 skips the scan.
+
+On main, a plain ordered rowid table scan can keep just the best LIMIT plus
+OFFSET rows in a heap, up to 65,536 candidates. It still checks each match.
+For example, finding the [three largest labels](measurements.md#a-million-labels-three-results)
+reads one million records and keeps three. A [NULL test and rowid](#checking-for-missing-values)
+can stop earlier. DISTINCT, groups, windows, joins and larger requests still
+use full buffers when they need a sort.
 
 Qualify columns with a table or its alias, as in
 `SELECT t.TrackId AS id, t.Name AS title FROM Track t WHERE t.AlbumId = 1 ORDER BY id`.
@@ -599,7 +606,7 @@ direction. It can stop after finding LIMIT plus OFFSET rows with the preferred
 flag. It saves up to that many rows with the other flag in case it needs them.
 This works on a single rowid table, including a lookup on one fixed index key,
 when LIMIT plus OFFSET is at most 32,768. DISTINCT, joins, more ordering terms
-or a larger request use the ordinary sort. The field and byte limits still apply.
+or a larger request skip this early stop. The field and byte limits still apply.
 
 A missing composer can mean two things after a left join. Bind
 `[54,63,9999]` on Chinook to see the difference.

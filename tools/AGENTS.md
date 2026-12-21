@@ -12,6 +12,9 @@
   input tree against dbstat and compare counts with SQLite before reporting memory. All honor `RATTLESQL_BIN`. Keep the 512-byte and 4 KiB fixtures distinct.
   In scale.py, hold the 32 distinct lookup keys fixed between VALUES and the longer JSON batch.
   Compare every position and NULL before checking page visits. More rows still cost parsing and output.
+  Use the same 4 KiB fixture for footprint.py --sort. Keep labels increasing so a descending sort
+  replaces every candidate after the heap fills. Vary OFFSET while holding output at three rows.
+  In workloads.py keep the northern airfields outside the release score. Run both drivers and the CLI.
   Change expected counts only after explaining the difference in [measurements](../docs/measurements.md).
 - In `json_reads.py`, alternate the two filters and check the exact typed IDs and equal page visits
   outside the timer. Keep elapsed time descriptive. The last predicate must be evaluated for every row.

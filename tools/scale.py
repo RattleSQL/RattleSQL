@@ -28,6 +28,7 @@ CASES = [
                     "LEFT JOIN events c ON c.id=b.id WHERE a.id IN (1,800001,800002,800003,1,1999999,NULL) "
                     "ORDER BY a.id DESC"),
     ("Last ten", "SELECT id, label FROM events ORDER BY id DESC LIMIT 10"),
+    ("By label", "SELECT id, label FROM events ORDER BY label DESC, id LIMIT 3"),
     ("Range", "SELECT id FROM events WHERE id BETWEEN 888000 AND 889999 ORDER BY id DESC"),
     ("Limit zero", "SELECT * FROM events LIMIT 0"),
 ]
@@ -72,6 +73,9 @@ def measure(path, case, expected, *args):
     elif name == "Count":
         if decoded != 0 or expected != [[1_000_000]] or pages + 1 != path.stat().st_size // 4096:
             raise ValueError(f"bad full scan: {lines}")
+    elif name == "By label":
+        if len(expected) != 3 or decoded != 1_000_000 or pages + 1 != path.stat().st_size // 4096:
+            raise ValueError(f"expected a full scan for the three largest labels: {lines}")
     elif name in ("Batch", "JSON batch"):
         size = 64 if name == "Batch" else 4096
         if (len(expected), sum(row[2] is None for row in expected)) != (size, size//2):
