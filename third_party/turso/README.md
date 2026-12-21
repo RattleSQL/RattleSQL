@@ -8,6 +8,10 @@ The [runtime comparison](../../docs/dialect.md#three-engines) runs a separately 
 inputs. The [runner](../../tools/turso_compare.py) verifies both downloads and keeps the wheel
 outside RattleSQL packages.
 
+* [nocase_cmp and rtrim_cmp](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/translate/collate.rs#L293-L310)
+  run unchanged in [sort.rt](../../src/sort.rt) on TEXT window keys. NOCASE stops at a shared
+  zero byte and breaks the tie by byte length. RTRIM strips only ASCII spaces.
+  See lag-lead-nocase-collation-order at line 646 of lag_lead.sqltest and test_window_collation.
 * [exec_math_binary](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/vdbe/value.rs#L1198-L1238)
   converts both arguments to binary64 before calling libm fmod. [RattleSQL](../../src/scalar.rt)
   uses Rattle's floating-point remainder after the same numeric conversion. It handles a zero

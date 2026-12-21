@@ -41,6 +41,12 @@ def create(path):
         db.execute("CREATE TABLE extremes(i INTEGER PRIMARY KEY,k,v,r REAL)")
         db.executemany("INSERT INTO extremes VALUES(?,?,?,?)",
                        [(i, i % 3, rng.choice(values), rng.choice(numbers)) for i in range(180)])
+        db.execute("CREATE TABLE collated(id INTEGER PRIMARY KEY,x,y TEXT)")
+        labels = ["A", "a", "A ", "a  ", "a\t", "A\0e", "a\0x", "a\0bc", "", "  ",
+                  None, "É", "é", "雪", "🌿", "a\u00a0", "1", "z", "Z", "a\0"]
+        mixed = labels + [None, 1, 1.0, -1, b"a", b"A", b"A ", b"\xff"]
+        db.executemany("INSERT INTO collated VALUES(?,?,?)",
+                       [(i, value, labels[(7*i) % len(labels)]) for i, value in enumerate(mixed * 3)])
         db.commit()
 
 
@@ -287,6 +293,7 @@ def queries():
     yield from predicate_arguments()
     yield from window_arithmetic()
     yield from window_pairs()
+    yield from collations()
     yield from frame_offsets()
     yield from neighbor_expressions()
 
@@ -350,6 +357,25 @@ def frame_offsets():
     ):
         yield (f"SELECT id,first_value(id) OVER w,last_value(id) OVER w,sum(id) OVER w,count(b) OVER w "
                f"FROM t WINDOW w AS ({keys} ROWS {frame.format(n=width)}) ORDER BY id")
+
+
+def collations():
+    # NOCASE stops at a shared NUL and breaks a tie by byte length.
+    # RTRIM removes trailing ASCII spaces only. Neither affects BLOBs.
+    modes = ["", " COLLATE BINARY", " COLLATE NOCASE", " COLLATE RTRIM"]
+    for source, (part, key), partition, order, direction, frame in product(
+        ["collated", "(SELECT id,x,y FROM collated ORDER BY id DESC LIMIT 73) q"],
+        [("x", "y"), ("y", "x"), ("x", "x")], modes, modes,
+        ["ASC", "DESC", "ASC NULLS LAST", "DESC NULLS FIRST"],
+        ["", "ROWS 2 PRECEDING", "GROUPS UNBOUNDED PRECEDING"],
+    ):
+        yield (f"SELECT id,rank() OVER w,dense_rank() OVER w,count(*) OVER w,sum(id) OVER w,"
+               f"lag(x) OVER w,lead(y) OVER w FROM {source} WINDOW w AS (PARTITION BY {part}{partition} "
+               f"ORDER BY {key}{order} {direction} {frame}) ORDER BY id")
+    # An intervening collation can change the traversal within peers.
+    for a, b, c, order in product(modes, modes, modes, ["id", "v,id", "3,2 DESC,id"]):
+        yield (f"SELECT id,row_number() OVER (ORDER BY x{a}) AS v,lag(id) OVER (ORDER BY x{b}),"
+               f"rank() OVER (ORDER BY x{c}) FROM collated ORDER BY {order}")
 
 
 def window_pairs():

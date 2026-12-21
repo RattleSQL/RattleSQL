@@ -30,6 +30,8 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   Resolve ordinary arithmetic operands against the input. Project them even if hidden.
   For two window operands, keep both slots through the last pass. Expose only the left slot to SQL.
   Match both operands when scheduling repeated ORDER BY expressions. Check ties in window_pairs.
+  Include collation in each window key. Use the same comparator for sorting, partition boundaries
+  and peer equality. Keep DISTINCT, extrema and index checks independent. Run test_window_collation.
   Apply arithmetic after all passes and before DISTINCT. Preserve REAL affinity, operand order and parameter
   positions when comparing a repeated ORDER BY expression. Run test_window_math_columns and make windows.
   Reserve predicate argument parameters, then FILTER, then OVER. Bind against source columns or grouped keys.

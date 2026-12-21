@@ -15,10 +15,10 @@ disposable files until locking, atomicity, durability and recovery have independ
 The pathless [writer](writer/README.md) and [SQL recovery demo](docs/transactions.md#one-query-two-answers)
 share a parser. Only disposable tests can persist a transaction.
 
-**Next action.** Support explicit COLLATE NOCASE on window ordering terms, starting with
-lag-lead-nocase-collation-order at window/lag_lead.sqltest:646. Keep BINARY as the default.
-Test ASCII case pairs, embedded zeros, Unicode, peer ranks and separate windows on the same key.
-Check test_window, make windows dialect-navigation catalogue and both drivers.
+**Next action.** Inherit declared NOCASE and RTRIM on direct window keys. Start with
+first-last-value-column-declared-collation at window/first_last_value.sqltest:269.
+Preserve unknown collations as unsupported. Let explicit COLLATE override the declaration.
+Keep index and filter checks separate. Run test_window, make windows dialect-navigation and catalogue.
 
 Run `make test matrix dialect` for reads. [The 358 reads](docs/dialect.md) compare one closed
 snapshot with SQLite. For new matches run `make dialect-record` and review the named changes.
@@ -45,7 +45,7 @@ The C API accepts paths and complete byte images. Column names arrive before sca
   shared library, then the current packages in fresh processes. Set `RATTLESQL_PREVIOUS` to reuse old builds.
   New drivers reject the old engine on import. Node must resolve native symbols before the first query.
 - `make bindings-corpus bindings-node-corpus` compares [91 queries](docs/corpus.md) with SQLite.
-  [1,160 binding cases](bindings/fixture.py) also compare integer, text, BLOB and NULL parameters on both sources.
+  [1,168 binding cases](bindings/fixture.py) also compare integer, text, BLOB and NULL parameters on both sources.
   [BINARY equality](docs/indexes.md#text-and-blob-parameters) can use a covering index.
   `make bindings-indexes` compares the Linux read traces with scans. No non-binary text comparisons.
   [Parameter slices](bindings/README.md#what-was-checked) have checked bounds and contents.
@@ -266,7 +266,7 @@ languages and the acceptance details are working proposals.
     Up to 16 calls use independent orders or share a named or inline window. One row buffer serves every pass.
     Preserve SQLite's tie order when ORDER BY reuses an output. See tests/test_window.py and tools/windows.py.
     [A tie for fifth](https://rattlesql.dev/coverage.html#ties)
-    compares RANK, DENSE_RANK and COUNT with two frames. Run `make windows` for 21,646 more cases.
+    compares RANK, DENSE_RANK and COUNT with two frames. Run `make windows` for 22,990 more cases.
     [Scalar windows](docs/dialect.md#counting-summary-rows) see one row for an empty aggregate unless HAVING
     removes it. Check test_scalar_window, 288 generated cases and six Chinook reads.
     [Grouped windows](https://rattlesql.dev/coverage.html#albums) see the groups left by HAVING.
@@ -282,7 +282,9 @@ languages and the acceptance details are working proposals.
     PERCENT_RANK and CUME_DIST use peer boundaries. NTILE takes a positive integer literal.
     [LAG and LEAD](https://rattlesql.dev/coverage.html#neighbors) ignore frame bounds.
     Each argument accepts one arithmetic operation. Check 896 generated queries and eight Chinook requests.
-    FIRST_VALUE, LAST_VALUE and NTH_VALUE use the frame. Compare 61 matches in
+    [Window keys](docs/cli.md#window-collations) accept explicit BINARY, NOCASE and RTRIM.
+    Check 1,344 cases and six catalogue reads. Run python3 tools/turso.py for the two text comparators.
+    FIRST_VALUE, LAST_VALUE and NTH_VALUE use the frame. Compare 62 matches in
     [82 queries](docs/dialect.md#window-navigation) with `make dialect-navigation`. Check 15 error cases separately.
     [ROWS frames](docs/dialect.md#rows-frames) match 36/46 pinned reads. `make dialect-frames` also checks 17 errors.
     ROWS takes constant arithmetic or decimal integer text. Reject negative results, functions and column offsets.

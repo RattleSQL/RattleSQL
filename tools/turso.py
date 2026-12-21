@@ -33,6 +33,11 @@ def check(ok, description):
 
 if __name__ == "__main__":
     check(upstream("LICENSE.md") == (DEST / "LICENSE.md").read_text(), "Turso license")
+    collate = upstream("core/translate/collate.rs")
+    for name in ("nocase_cmp", "rtrim_cmp"):
+        start = collate.index(f"fn {name}(")
+        end = collate.index("\n}", start) + 2
+        check(collate[start:end] in (ROOT / "src/sort.rt").read_text(), name)
     source = upstream(ONDISK)
     start = source.index("pub(crate) fn try_read_integer(")
     end = source.index("\n}", start) + 2

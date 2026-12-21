@@ -38,7 +38,8 @@
         "lag-offset-is-row-value": 555,
         "lead-offset-expression": 573,
         "lag-null-column-offset-uses-default": 591,
-        "lag-lead-multiple-offsets-one-window": 626
+        "lag-lead-multiple-offsets-one-window": 626,
+        "lag-lead-nocase-collation-order": 646
       }
     },
     "first_last_value": {

@@ -1234,6 +1234,24 @@ WINDOW play AS (ORDER BY TrackId
      "ORDER BY TrackId", [2, 2], (1, 4, 2)),
 ]
 
+WINDOW_COLLATIONS = [
+    ("artists by name", "SELECT ArtistId,Name,lead(Name) OVER w AS following,row_number() OVER w AS n FROM Artist "
+     "WHERE ArtistId>=? WINDOW w AS (ORDER BY Name COLLATE NOCASE,ArtistId) ORDER BY n LIMIT ?", [1, 5], (5, 3, 275)),
+    ("case shifts", "SELECT ArtistId,Name,rank() OVER (ORDER BY Name COLLATE NOCASE) - "
+     "rank() OVER (ORDER BY Name COLLATE BINARY) AS shift FROM Artist WHERE ArtistId>=? "
+     "ORDER BY shift DESC,ArtistId LIMIT ?", [1, 4], (4, 3, 275)),
+    ("album titles", "SELECT TrackId,Name,row_number() OVER (ORDER BY Name COLLATE NOCASE,TrackId) AS n "
+     "FROM Track WHERE AlbumId=? ORDER BY n", [1], (10, 4, 20)),
+    ("song versions", "SELECT TrackId,Name,count(*) OVER (PARTITION BY Name COLLATE NOCASE) AS versions "
+     "FROM Track WHERE TrackId>=? ORDER BY versions DESC,TrackId LIMIT ?", [1, 5], (5, 58, 3503)),
+    ("composer titles", "SELECT TrackId,Name,lag(Name) OVER w AS prior FROM Track WHERE AlbumId=? "
+     "WINDOW w AS (PARTITION BY Composer COLLATE RTRIM ORDER BY Name COLLATE NOCASE,TrackId) ORDER BY TrackId",
+     [8], (14, 4, 28)),
+    ("artist order", "WITH q AS (SELECT ArtistId,Name FROM Artist ORDER BY ArtistId LIMIT ?) "
+     "SELECT ArtistId,Name FROM q ORDER BY row_number() OVER (ORDER BY Name COLLATE NOCASE DESC,ArtistId) LIMIT ?",
+     [100, 3], (3, 2, 100)),
+]
+
 PAIRED_WINDOWS = [
     ("either side", "SELECT TrackId,lag(Milliseconds,1,?) OVER play + lead(Milliseconds,1,?) OVER play AS around_ms "
      "FROM Track WHERE AlbumId=? WINDOW play AS (ORDER BY TrackId) ORDER BY around_ms DESC,TrackId",
@@ -1572,6 +1590,7 @@ def run(app, env):
                                ("multiple windows", MULTIPLE_WINDOWS), ("neighbors", NEIGHBORS),
                                ("neighbor inputs", NEIGHBOR_INPUTS),
                                ("paired windows", PAIRED_WINDOWS),
+                               ("window collations", WINDOW_COLLATIONS),
                                ("frame values", FRAME_VALUES), ("moving", MOVING),
                                ("grouped windows", GROUP_WINDOWS), ("rolling", DURATIONS),
                                ("moving extrema", EXTREMA), ("window filters", FILTERS),

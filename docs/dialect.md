@@ -278,9 +278,14 @@ still take four page visits. Eight requests check calculated arguments in all
 three clients, including the previous album’s duration and a customer’s change
 in invoice total. The first invoice uses its own total as the fallback.
 
+Six [collation queries](cli.md#window-collations) run through each client.
+Ordering all 275 artists by name takes three data pages. JET ranks 116th in
+byte order and 123rd under NOCASE. Counting recordings by title under NOCASE
+visits 58 pages for 3,503 tracks. Five share the title “The Trooper”.
+
 Run `RATTLESQL_BIN=bazel-bin/rattlesql make dialect-navigation` after `make proof`.
-On SQLite 3.45.1, 3.46.1 and 3.53.1 the checked CLI matched **61 of 82** queries
-and refused 21 before returning any rows. LAG and LEAD account for 35 of 38.
+On SQLite 3.45.1, 3.46.1 and 3.53.1 the checked CLI matched **62 of 82** queries
+and refused 20 before returning any rows. LAG and LEAD account for 36 of 38.
 FIRST_VALUE and LAST_VALUE account for 13 of 21, NTH_VALUE for 13 of 23.
 [Results](https://rattlesql.dev/coverage.html#navigation) link each match to its upstream query.
 
@@ -486,7 +491,7 @@ Sort tracks by total album duration without returning that total, or use
 to show one total per album. Both read 3,503 tracks on 58 pages. Album 229
 leads with 70,665,582 ms. Its first track is “A Tale of Two Cities”.
 
-`make windows` generates [21,646 queries](../tools/windows.py) on a separate snapshot.
+`make windows` generates [22,990 queries](../tools/windows.py) on a separate snapshot.
 The fixture mixes INTEGER 1, REAL 1.0, TEXT '1' and a single byte 0x31. The first two
 share a partition, the other two each have their own. In 4,608 cases the same sort keys
 reappear with different frames. These check SQLite's exact traversal on two unindexed
@@ -494,6 +499,11 @@ tables. SQL allows ties to come out differently on another plan.
 Another 720 pass predicates to six window aggregates, including NULL endpoints,
 moving frames and filters. A false argument stays in the frame as zero.
 In 604 queries, arithmetic combines a window result with a column or number.
+The 1,344 collation cases use a separate table with embedded zeros, trailing
+spaces, Unicode, numbers and BLOBs. They vary partition keys and ordering
+independently, including three different orders on the same column.
+A separate [limit test](../tests/test_window.py) compares RANK, COUNT and LAG on
+65,536 rows under NOCASE and RTRIM. One more row triggers an error before output.
 A further 732 combine two calls, including 84 on tied keys with aliases, column
 numbers and repeated expressions in ORDER BY.
 Another 896 calculate a value on the destination row or an offset or fallback

@@ -67,6 +67,45 @@ class WindowTests(DatabaseCase):
             "FROM t ORDER BY v,id",
         )
 
+    def test_window_collation(self):
+        self.create("""CREATE TABLE cc(k TEXT, v INTEGER PRIMARY KEY, x, folded TEXT COLLATE NOCASE);
+                       INSERT INTO cc(k,v) VALUES ('a',1),('A',2),('b',3),('B',4);""")
+        self.compare("SELECT k,lag(v) OVER (ORDER BY k COLLATE NOCASE,v),"
+                     "lead(v) OVER (ORDER BY k COLLATE NOCASE,v) FROM cc")
+        with closing(sqlite3.connect(self.file)) as db:
+            values = ["A\0z", "a\0b", "a\0bc", "A\0", "a ", "a", "a\t", "a  ", "æ", "Æ",
+                      "Ä", "ä", "", " ", None, 3, 3.0, "3", b"A", b"a", b"a ", "a\u00a0"]
+            db.executemany("INSERT INTO cc(x) VALUES (?)", [(v,) for v in values])
+            db.execute("UPDATE cc SET folded=x WHERE typeof(x)='text'")
+            db.commit()
+        self.compare(
+            "SELECT v,x,rank() OVER w,count(*) OVER w,dense_rank() OVER w FROM cc "
+            "WINDOW w AS (ORDER BY x COLLATE NOCASE DESC NULLS FIRST) ORDER BY v",
+            "SELECT v,row_number() OVER (PARTITION BY x COLLATE RTRIM ORDER BY v),"
+            "count(*) OVER (PARTITION BY x COLLATE nocase) FROM cc ORDER BY v",
+            'SELECT v,lag(x) OVER (ORDER BY x COLLATE "nocase",v),lead(v) OVER (ORDER BY x COLLATE binary,v) '
+            "FROM cc ORDER BY v",
+            "SELECT v,row_number() OVER (ORDER BY folded COLLATE BINARY,v),"
+            "row_number() OVER (ORDER BY folded COLLATE nOcAsE,v) FROM cc ORDER BY v",
+            "SELECT v FROM cc ORDER BY row_number() OVER (ORDER BY x COLLATE [RTRIM],v)",
+            "SELECT v,rank() OVER (ORDER BY x COLLATE NOCASE) - rank() OVER (ORDER BY x) AS delta "
+            "FROM cc ORDER BY delta,v",
+            "SELECT v,count(*) OVER (PARTITION BY x COLLATE NOCASE ORDER BY x COLLATE BINARY) FROM cc ORDER BY v",
+        )
+        for term in ["x COLLATE unknown", "x COLLATE NOCASE COLLATE BINARY", "folded", "x DESC COLLATE RTRIM"]:
+            self.cli(f"SELECT lag(v) OVER (ORDER BY {term}) FROM cc LIMIT 0", error=True)
+
+    def test_window_collation_limits(self):
+        tails = ["A", "a", "A\0x", "a\0b", "A ", "a  ", "A\t", "A\u00a0",
+                 "a\0bcd", "a\0bc", "Z", "z", "é", "É", "æ", "Æ"]
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,k TEXT)",
+                    rows=[(i, str(i % 53) + tails[i % len(tails)]) for i in range(1, 65538)])
+        for mode in ("NOCASE", "RTRIM"):
+            query = ("SELECT id,rank() OVER w,count(*) OVER w,lag(id) OVER w FROM t WHERE id<={} "
+                     f"WINDOW w AS (ORDER BY k COLLATE {mode}) ORDER BY id")
+            self.compare(query.format(65536))
+            self.assertIn("sort row or field limit", self.cli(query.format(65537), error=True))
+
     def test_window_pairs(self):
         # Turso lag-lead-arithmetic. The two calls produce one result.
         self.create("CREATE TABLE v(x INTEGER); INSERT INTO v VALUES (1),(2),(3),(4),(5);")

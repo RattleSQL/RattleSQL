@@ -252,6 +252,11 @@ def coverage(page, url):
     visit(page, url + "coverage.html#engines", "#engines[open] tbody")
     ordered = sum(len(s["matches"]) - len(s.get("differentOrder", [])) for s in suites.values())
     assert page.locator("#engines tbody td").all_text_contents() == [str(ordered), "3", "0", "357", "0", "1"]
+    assert page.locator("#engines th:last-child").evaluate("""(th) => {
+        const range = document.createRange();
+        range.selectNodeContents(th);
+        return range.getClientRects().length === 1;
+    }""")
     assert "269 rows" in page.inner_text("#engines")
     assert "Turso 0.8.4" in page.inner_text("#engines")
     assert "RIGHT JOIN products q" in page.inner_text("#engines pre")

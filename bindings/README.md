@@ -207,9 +207,10 @@ Text and BLOB equality supports TEXT, BLOB or untyped columns with BINARY
 collation. A [covering index](../docs/indexes.md#text-and-blob-parameters) can
 answer lookups for the key and rowid. Other columns can be fetched from the table by rowid.
 Storage classes must match. For example, `b"Titan"` and `"Titan"`
-are different, and a zero byte in either value is significant. Non-binary
-collations, implicit conversions between text and numbers, and REAL parameters are
-unsupported. The [CLI](../docs/cli.md) also accepts text via `text:VALUE`.
+are different, and a zero byte in either value is significant. A [window key](../docs/cli.md#window-collations)
+can use NOCASE or RTRIM independently of these lookups. Implicit conversions between
+text and numbers and REAL parameters are unsupported.
+The [CLI](../docs/cli.md) also accepts text via `text:VALUE`.
 LIKE ignores ASCII case. GLOB is case sensitive. Both stop at the first zero byte.
 `SELECT CAST(? AS INTEGER)` accepts a text or BLOB parameter with a decimal prefix.
 
@@ -353,8 +354,8 @@ require a different link for this shared object. No verdict covers the
 library loaded by Python. Its callers must uphold the C contract.
 
 `make bindings-test` builds the shared library and C consumer and runs
-the Python tests. Python and Node share [1,160 parameter cases](fixture.py)
-compared with SQLite 3.46 or later and 595 explicit rejections.
+the Python tests. Python and Node share [1,168 parameter cases](fixture.py)
+compared with SQLite 3.46 or later and 601 explicit rejections.
 [Python](test_parameters.py) also compares 18,000 JSON queries, 5,000 pairs
 of numeric aggregates and 2,048 [filtered pairs](../docs/dialect.md#subtracting-filtered-counts)
 on byte images. These include duplicate JSON keys, empty inputs and

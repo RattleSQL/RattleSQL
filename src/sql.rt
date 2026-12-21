@@ -4,7 +4,7 @@ use crate::function::{Calculation, Key, LetterCase, Slice};
 use crate::filter::{ComparisonOp, Field, MAX_TERMS, Number, Step, Test};
 use crate::record::{Cell, Row, Value};
 use crate::tree::{Access, Bounds};
-use crate::sort::{ASC, Direction, Frame, Neighbor, Order, Pick, RowBound, Window, WindowArg, WindowCalc, WindowFunction,
+use crate::sort::{ASC, Collation, Direction, Frame, Neighbor, Order, Pick, RowBound, Window, WindowArg, WindowCalc, WindowFunction,
                   WindowInput, WindowMath, WindowPass};
 use crate::group::{Format, Groups, Kind, Shape, TextArg, Transform};
 use crate::schema::{Table, columns};
@@ -1290,7 +1290,7 @@ pub fn direction(t: &mut Tokens<'_>) -> Check<Direction> {
     let nulls_last = if t.eat("nulls") {
         if t.eat("first") { false } else { t.expect("last")?; true }
     } else { desc };
-    Ok(Direction { desc, nulls_last })
+    Ok(Direction { desc, nulls_last, collation: None })
 }
 
 // Bare NULL ties every row. Consume its modifiers and count the term
@@ -1420,7 +1420,7 @@ struct WindowTerm {
 }
 
 struct WindowKeys {
-    partition: Vec<WindowTerm>,
+    partition: Vec<(WindowTerm, Direction)>,
     order: Vec<(WindowTerm, Direction)>,
     frame: Frame,
 }
@@ -1496,6 +1496,22 @@ fn window_frame(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) -> Pr
     Ok(if groups { Frame::Groups } else { Frame::Range })
 }
 
+// COLLATE belongs to the individual term. Use the same key for
+// sorting, detecting a partition boundary and extending a peer group.
+fn window_key(t: &mut Tokens<'_>, partition: bool) -> Check<(WindowTerm, Direction)> {
+    let term = window_term(t)?;
+    let collation = if t.eat("collate") {
+        let name = t.name()?;
+        if name.eq_ignore_ascii_case("binary") { Some(Collation::Binary) }
+        else if name.eq_ignore_ascii_case("nocase") { Some(Collation::NoCase) }
+        else if name.eq_ignore_ascii_case("rtrim") { Some(Collation::RTrim) }
+        else { return Err("unknown window collation"); }
+    } else { None };
+    let mut dir = if partition { ASC } else { direction(t)? };
+    dir.collation = collation;
+    Ok((term, dir))
+}
+
 fn window_keys(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) -> Prepared<WindowKeys> {
     t.expect("(")?;
     let mut partition = Vec::new();
@@ -1504,7 +1520,7 @@ fn window_keys(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) -> Pre
         loop {
             if partition.len() == 8 { return Err(PrepareError::Sql("at most eight partition columns")); }
             if t.eat("null") { return Err(PrepareError::Sql("expected partition column")); }
-            partition.push(window_term(t)?);
+            partition.push(window_key(t, true)?);
             if !t.eat(",") { break; }
         }
     }
@@ -1513,7 +1529,7 @@ fn window_keys(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) -> Pre
         t.expect("by")?;
         let mut terms = 0;
         while order_term(t, &mut terms)? {
-            order.push((window_term(t)?, direction(t)?));
+            order.push(window_key(t, false)?);
             if !t.eat(",") { break; }
         }
     }
@@ -1889,9 +1905,10 @@ fn bind_windows(definitions: &[(String, WindowKeys)], inputs: &mut WindowInputs<
             return Err(PrepareError::Sql("ranking requires an ordering column"));
         }
         let mut keys = Vec::new();
-        for part in &spec.partition { keys.push((inputs.slot(&part.field, &part.kind, true)?, ASC)); }
-        let partition = keys.len();
-        for (key, dir) in &spec.order { keys.push((inputs.slot(&key.field, &key.kind, true)?, *dir)); }
+        for (key, dir) in spec.partition.iter().chain(&spec.order) {
+            keys.push((inputs.slot(&key.field, &key.kind, dir.collation.is_none())?, *dir));
+        }
+        let partition = spec.partition.len();
         let shape = sequence(&function, spec.frame);
         let slot = functions.len();
         functions.push((function, spec.frame));
@@ -3781,7 +3798,7 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
     if !explicit && !aggregates {
         for (spec, _) in &pending {
             let keys = spec.source.keys(&definitions)?;
-            if spec.input.operand() || keys.partition.iter().any(|term| term.kind.operand())
+            if spec.input.operand() || keys.partition.iter().any(|(term, _)| term.kind.operand())
                 || keys.order.iter().any(|(term, _)| term.kind.operand()) {
                 aggregates = true;
                 break;

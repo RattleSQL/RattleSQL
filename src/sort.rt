@@ -6,12 +6,16 @@ use std::cmp::Ordering;
 use std::collections::VecDeque;
 
 #[derive(Clone, Copy, PartialEq)]
+pub enum Collation { Binary, NoCase, RTrim }
+
+#[derive(Clone, Copy, PartialEq)]
 pub struct Direction {
+    pub collation: Option<Collation>,
     pub desc: bool,
     pub nulls_last: bool,
 }
 
-pub const ASC: Direction = Direction { desc: false, nulls_last: false };
+pub const ASC: Direction = Direction { desc: false, nulls_last: false, collation: None };
 
 #[derive(PartialEq)]
 pub enum WindowArg<T> { Column(T), Literal(Value) }
@@ -694,7 +698,11 @@ fn direction(first: &Row, second: &Row, keys: &[(usize, Direction)], real: &[boo
             // The storage comparator puts NULL first. Only reverse
             // that part of the comparison when the term asks for it.
             if matches!(a, Value::Null) || matches!(b, Value::Null) { reverse = order.nulls_last; }
-            compare(a, b, real[slot])
+            match (order.collation, a, b) {
+                (Some(Collation::NoCase), Value::Text(x), Value::Text(y)) => nocase_cmp(x, y) as i8,
+                (Some(Collation::RTrim), Value::Text(x), Value::Text(y)) => rtrim_cmp(x, y) as i8,
+                _ => compare(a, b, real[slot]),
+            }
         };
         if side != 0 { return if reverse { -side } else { side }; }
     }
@@ -730,6 +738,25 @@ fn floats(a: f64, b: f64) -> i8 {
 
 fn bytes(a: &[u8], b: &[u8]) -> i8 {
     if a < b { -1 } else if a > b { 1 } else { 0 }
+}
+
+// From Turso core/translate/collate.rs. See third_party/turso/README.md.
+fn nocase_cmp(lhs: &str, rhs: &str) -> Ordering {
+    for (left, right) in lhs.bytes().zip(rhs.bytes()) {
+        let left = left.to_ascii_lowercase();
+        let right = right.to_ascii_lowercase();
+        if left != right {
+            return left.cmp(&right);
+        }
+        if left == 0 {
+            return lhs.len().cmp(&rhs.len());
+        }
+    }
+    lhs.len().cmp(&rhs.len())
+}
+
+fn rtrim_cmp(lhs: &str, rhs: &str) -> Ordering {
+    lhs.trim_end_matches(' ').cmp(rhs.trim_end_matches(' '))
 }
 
 // SQLite BINARY order. Mixed integers and reals keep all 64 bits unless

@@ -356,6 +356,23 @@ the same query on album 1. A window can also take an aggregate as its
 input, as in `first_value(count(*)) OVER ()`. Leave bare columns out of
 this SELECT and its window definition.
 
+### Window collations
+
+On main, use `COLLATE` on a window’s `PARTITION BY` or `ORDER BY` key.
+For example, compare two ways to alphabetize artists.
+
+```sql
+SELECT Name,
+  rank() OVER (ORDER BY Name COLLATE NOCASE) -
+  rank() OVER (ORDER BY Name COLLATE BINARY) AS shift
+FROM Artist ORDER BY shift DESC, ArtistId LIMIT 4;
+```
+
+JET moves down seven places. BINARY compares UTF-8 bytes. NOCASE folds ASCII
+letters only. RTRIM ignores trailing spaces, keeping tabs and other whitespace.
+All three leave BLOBs unchanged. Specify the collation explicitly on a column
+declared with a non-BINARY collation. The outer ORDER BY still requires BINARY.
+
 <a id="previous-and-next-tracks-on-main"></a>
 
 ### Previous and next tracks

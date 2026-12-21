@@ -1336,6 +1336,22 @@ def parameter_cases(path):
              "FROM sample WHERE id>=? ORDER BY id LIMIT ?", [0, 4]),
         ])
         cases.extend([
+            ("SELECT id,label,rank() OVER w,count(*) OVER w,lag(label,?,?) OVER w FROM names WHERE id>=? "
+             "WINDOW w AS (ORDER BY label COLLATE NoCase) ORDER BY id", [1, "end", 0]),
+            ("SELECT id,row_number() OVER w,lead(label,?,?) OVER w FROM names "
+             "WINDOW w AS (PARTITION BY label COLLATE NOCASE ORDER BY id DESC) ORDER BY id", [1, None]),
+            ("SELECT id,rank() OVER (ORDER BY label COLLATE binary) - rank() OVER (ORDER BY label COLLATE nocase) "
+             "AS diff FROM names WHERE id>=? ORDER BY diff,id", [0]),
+            ("SELECT id,label FROM names WHERE id>? ORDER BY row_number() OVER (ORDER BY label COLLATE rtrim "
+             "DESC NULLS FIRST,id) LIMIT ?", [-1, 8]),
+            ("WITH q(i,x) AS (VALUES (1,?),(2,?),(3,?),(4,?)) SELECT i,x,count(*) OVER w,rank() OVER w FROM q "
+             "WINDOW w AS (ORDER BY x COLLATE RTRIM) ORDER BY i", ["a", "a ", "a\t", "a  "]),
+            ("WITH q(i,x) AS (VALUES (1,?),(2,?),(3,?),(4,?)) SELECT i,x,count(*) OVER w,rank() OVER w FROM q "
+             "WINDOW w AS (ORDER BY x COLLATE NOCASE) ORDER BY i", ["A\0z", "a\0b", "a\0b🌿", "a"]),
+            ("SELECT id,rank() OVER (ORDER BY raw COLLATE NOCASE),rank() OVER (ORDER BY raw COLLATE RTRIM) "
+             "FROM sample WHERE id>=? ORDER BY id", [0]),
+            ("SELECT id,lag(id,?,?) OVER w FROM sample WHERE id>=? "
+             "WINDOW w AS (ORDER BY insensitive COLLATE BINARY,id) ORDER BY id", [1, None, 0]),
             ("SELECT id,(lag(id,?,?) OVER w) + (lead(id,?,?) OVER w) AS total FROM names "
              "WHERE id>? WINDOW w AS (ORDER BY id) ORDER BY total DESC,id LIMIT ?", [1, 0, 2, -1, 0, 6]),
             ("SELECT id,(lag(amount,1,?) OVER w - lead(amount,1,?) OVER w) FROM prices WHERE id<? "
@@ -1717,6 +1733,13 @@ DATA_ERRORS = [
 
 
 REJECTED = [
+    ("SELECT count(*) OVER (PARTITION BY label COLLATE unknown) FROM names WHERE id>? LIMIT 0", [1]),
+    ("SELECT lag(id,?) OVER (ORDER BY label COLLATE unknown) FROM names", [1]),
+    ("SELECT count(*) OVER (ORDER BY label COLLATE ?) FROM names", ["nocase"]),
+    ("SELECT lead(label,?) OVER (ORDER BY label COLLATE nocase COLLATE rtrim) FROM names", [1]),
+    ("SELECT rank() OVER (ORDER BY label DESC COLLATE nocase) FROM names WHERE id>?", [1]),
+    ("SELECT row_number() OVER (ORDER BY label COLLATE nocase) FROM names WHERE id>? "
+     "ORDER BY label COLLATE nocase", [1]),
     ("SELECT lag(id,?) OVER w + lead(id,?) OVER w FROM names WINDOW w AS (ORDER BY id)", [1]),
     ("SELECT lag(id,?) OVER w + lead(id,?) OVER w FROM names WINDOW w AS (ORDER BY id)", [1, 1, 1]),
     ("SELECT lag(id,?) OVER w - lead(id,?) OVER w FROM names WINDOW w AS (ORDER BY id)", [1, "2"]),
