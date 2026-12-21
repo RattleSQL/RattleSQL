@@ -239,6 +239,7 @@ def run(app, env):
         ("Compound pages", catalogue.SET_PAGES, 6, 9),
         ("Table counts", catalogue.INVENTORIES, 5, 39),
         ("Recordings", catalogue.RECORDINGS, 6, 22),
+        ("Radio slots", catalogue.RADIO, 10, 32),
     )
     names = [case[0] for _, cases, _, _ in suites for case in cases]
     if len(names) != len(set(names)):

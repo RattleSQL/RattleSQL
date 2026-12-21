@@ -42,9 +42,21 @@
     #count-pages .different, #count-pages mark { color: var(--orange); font-weight: bold; }
     @media (max-width: 840px) { #count-pages .plans { grid-template-columns: 100%; gap: .3rem; } }
     #title-rows { overflow-y: auto; max-height: 15rem; scrollbar-color: var(--orange) #101837; }
-    #rates .plans { margin: 1.2rem 0 .75rem; align-items: start; grid-template-columns: 5fr 4fr; }
-    #rates pre { font-size: min(.85rem, 3.4vw); padding: .7rem; }
-    #rates mark { color: var(--orange); font-weight: bold; }
+    #airtime { position: static; display: block; clip-path: none; height: 2rem; width: 100%;
+      margin: .2rem auto 1.2rem; cursor: pointer; accent-color: var(--orange); }
+    #radio .slot { display: flex; align-items: baseline; justify-content: space-between; }
+    #radio label { padding: 0; background: none; }
+    #radio output { display: inline; font: 600 1.65rem/1 Space, sans-serif; font-variant-numeric: tabular-nums; }
+    #rotation { list-style: none; padding: 0; margin: 0; }
+    #rotation li { padding: .7rem 0; border-top: 1px solid #2b3557; }
+    #rotation strong { color: var(--cream); font-weight: 500; }
+    #rotation span { display: block; font-size: .9rem; }
+    #rotation small { border: 0; padding: 0; font: .83rem/1.8 var(--mono); }
+    #rotation b { color: var(--orange); }
+    :is(#rates, #radio) .plans { margin: 1.2rem 0 .75rem; align-items: start; grid-template-columns: 5fr 4fr; }
+    :is(#rates, #radio) pre { font-size: min(.85rem, 3.4vw); padding: .7rem; }
+    #radio pre { font-size: min(.85rem, 3.17vw); }
+    :is(#rates, #radio) mark { color: var(--orange); font-weight: bold; }
     #rate-chart { list-style: none; padding: 0; margin: 0; }
     #rate-chart li { margin: 0 0 1.1rem; line-height: 1.4; }
     #rate-chart strong { color: var(--cream); font-weight: 500; }
@@ -52,7 +64,7 @@
     #rate-chart b { color: var(--orange); }
     #rate-chart li::after { content: ""; display: block; margin-top: .3rem; height: .42rem; border-radius: .2rem;
       background: linear-gradient(to right, var(--orange) var(--rate), #263253 var(--rate)); }
-    @media (max-width: 900px) { #rates .plans { grid-template-columns: 100%; gap: .5rem; } }
+    @media (max-width: 900px) { :is(#rates, #radio) .plans { grid-template-columns: 100%; gap: .5rem; } }
     @media (max-width: 610px) { #rates fieldset { flex-direction: column; width: 100%; box-sizing: border-box; } }
     #title-count { display: block; margin: 0 0 .8rem; color: var(--orange); font: 600 1.25rem Space, sans-serif; }
     #title-sets mark { color: var(--orange); font-weight: bold; }
@@ -109,7 +121,7 @@
     #spelling select { display: block; width: 100%; padding: .8rem; margin-bottom: .7rem;
       color: var(--cream); background: var(--ink); border: 1px solid var(--line); border-radius: .6rem;
       font: 500 1rem Space, sans-serif; }
-    #spelling label::after { display: none; }
+    #spelling label::after, #radio label::after { display: none; }
     #spelling-groups section { margin-top: .7rem; padding: .25rem .75rem; border-left: 3px solid var(--orange); }
     #spelling-groups section + section { border-color: var(--cream); }
     #spelling-groups strong { font-size: 1.15rem; color: var(--cream); }
@@ -131,7 +143,7 @@
     #neighbors dt { font: .85rem var(--mono); color: var(--orange); }
     #neighbors dd { margin: .3rem 0 .6rem; min-height: 3em; }
     #track-title { color: var(--cream); font: 600 1.25rem/1.4 Space, sans-serif; }
-    :is(#rates, #count-pages, #inventory, #library, #title-sets, #credit-list, #spelling, #neighbors, #ties, #albums, #duration, #filter, #picks, #elements, #records, #playlist-cuts, #discs, #missing-credits, #totals) summary { color: var(--cream); font-size: 1.2rem; }
+    :is(#radio, #rates, #count-pages, #inventory, #library, #title-sets, #credit-list, #spelling, #neighbors, #ties, #albums, #duration, #filter, #picks, #elements, #records, #playlist-cuts, #discs, #missing-credits, #totals) summary { color: var(--cream); font-size: 1.2rem; }
     :is(#rates, #count-pages, #inventory, #library, #title-sets, #credit-list, #spelling, #neighbors, #ties, #albums, #duration, #filter, #picks, #elements, #records, #playlist-cuts, #discs, #missing-credits, #totals) fieldset { display: inline-flex; padding: .22rem; border-radius: .7rem; min-width: 0; flex-wrap: wrap; }
     :is(#rates, #count-pages, #inventory, #library, #title-sets, #credit-list, #spelling, #neighbors, #ties, #albums, #duration, #filter, #picks, #elements, #records, #playlist-cuts, #discs, #missing-credits, #totals) label { padding: .55rem clamp(.45rem, 2vw, .9rem); }
     :is(#rates, #count-pages, #inventory, #library, #title-sets, #credit-list, #spelling, #neighbors, #ties, #albums, #duration, #filter, #picks, #elements, #records, #playlist-cuts, #discs, #missing-credits, #totals) input:focus-visible + label { outline: 2px solid var(--orange); outline-offset: 2px; }
@@ -248,10 +260,11 @@
       The three applications run through the CLI, Python and Node.js.</p>
     <details id="engines">
       <summary>SQLite, RattleSQL and Turso</summary>
-      <p>RattleSQL matched SQLite on <strong>161 parameterized queries</strong>.
-        Turso 0.8.4 matched 159. The two differences involve
+      <p>RattleSQL matched SQLite on <strong>171 parameterized queries</strong>.
+        Turso 0.8.4 matched 169. The two differences involve
         <a href="#count-pages">paging through counts</a>.</p>
-      <p>All three agreed on 11,619 rows. Compare <a href="#rates">recordings</a>, <a href="#title-sets">title tracks</a>,
+      <p>All three agreed on 11,651 rows. Pick a <a href="#radio">radio slot</a> or compare
+        <a href="#rates">recordings</a>, <a href="#title-sets">title tracks</a>,
         <a href="#library">search results</a>, <a href="#inventory">table sizes</a>
         and the <a href="#spelling">spelling</a> of all 3,503 titles.</p>
       <p>Both engines matched SQLite on all 63 <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/dialect.md#compound-ordering">compound sorts</a>
@@ -271,6 +284,24 @@ FULL JOIN products p ON u.id = p.id
 RIGHT JOIN products q
 WHERE time('not a time');</pre>
       <p><a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/dialect.md#three-engines">Run locally</a> with <code>make turso-compare</code>.</p>
+    </details>
+    <details id="radio">
+      <summary>Three minutes to the news. What fits?</summary>
+      <p>At 2:59.983, <em>Time Is On My Side</em> leaves just 17 milliseconds.
+        Change the time available to find the three closest fits in Chinook.</p>
+      <div class="plans">
+        <div>
+          <div class="slot">
+            <label for="airtime">Time available</label>
+            <output id="slot-time" for="airtime"></output>
+          </div>
+          <input type="range" id="airtime" min="180000" max="300000" step="15000" value="180000">
+          <ol id="rotation" aria-live="polite" aria-label="Tracks in order of time left"></ol>
+        </div>
+        <pre id="radio-sql"></pre>
+      </div>
+      <p>The query rules out tracks that run over, then sorts by milliseconds left.
+        Track ID breaks ties. <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/cli.md#filling-a-radio-slot">Run locally</a></p>
     </details>
     <details id="rates">
       <summary>Five seconds longer, ten megabytes larger</summary>

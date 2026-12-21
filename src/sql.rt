@@ -673,6 +673,29 @@ fn modulo_call(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) -> Pre
     Ok(Some((item, None, op.map(Calculation::Key), other)))
 }
 
+// A number before an operator can be an operand, an ORDER BY position,
+// or the start of an aggregate expression. Commit placeholders only
+// after recognizing a plain column (never a call) on the right.
+fn leading_column(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize)
+    -> Prepared<Option<(Reference, scalar::Calculation)>> {
+    let mut probe = Tokens { rest: t.rest };
+    let parens = probe.eat("(");
+    let mut token = Tokens { rest: probe.rest };
+    sign(&mut token);
+    if !token.eat("?") && !token.eat("null") && scalar::decimal(token.rest.trim_start()) == 0 {
+        return Ok(None);
+    }
+    let mut used = *next;
+    let constant = scalar::numeric_argument(&mut probe, params, &mut used)?;
+    let Ok(op) = probe.next() else { return Ok(None); };
+    if !scalar::arithmetic_op(op) || scalar::starts(&probe, false) { return Ok(None); }
+    let Ok(field) = reference(&mut probe, false) else { return Ok(None); };
+    if probe.eat("(") || (parens && !probe.eat(")")) { return Ok(None); }
+    t.rest = probe.rest;
+    *next = used;
+    Ok(Some((field, scalar::Calculation::leading(op.to_string(), constant))))
+}
+
 // Probe without consuming placeholders, signs or constant operands.
 fn column_pair(t: &mut Tokens<'_>) -> Option<(Reference, String, Reference)> {
     let mut probe = Tokens { rest: t.rest };
@@ -1323,7 +1346,9 @@ pub fn order_term(t: &mut Tokens<'_>, terms: &mut usize) -> Check<bool> {
     loop {
         if *terms == 8 { return Err("at most eight ordering terms"); }
         *terms += 1;
-        if !t.eat("null") { return Ok(true); }
+        let mut probe = Tokens { rest: t.rest };
+        if !probe.eat("null") || arithmetic_follows(&probe) { return Ok(true); }
+        t.rest = probe.rest;
         direction(t)?;
         if !t.eat(",") { return Ok(false); }
     }
@@ -2697,6 +2722,8 @@ fn calculated_order(t: &mut Tokens<'_>, table: &Table, visible: &Scope, slots: &
                     kinds: &mut Vec<Kind>, transforms: &mut Vec<(usize, Transform)>,
                     params: &[Cell<'_>], next: &mut usize) -> Prepared<Option<usize>> {
     let mut probe = Tokens { rest: t.rest };
+    let mut used = *next;
+    if leading_column(&mut probe, params, &mut used)?.is_some() { return Ok(None); }
     let unary = sign(&mut probe);
     let start = probe.rest;
     let token = probe.next()?;
@@ -2754,9 +2781,15 @@ fn calculated_order(t: &mut Tokens<'_>, table: &Table, visible: &Scope, slots: &
     Ok(Some(index))
 }
 
+fn arithmetic_follows(t: &Tokens<'_>) -> bool {
+    let mut tail = Tokens { rest: t.rest };
+    match tail.next() { Ok(op) => scalar::arithmetic_op(op), Err(_) => false }
+}
+
 pub fn ordinal(t: &mut Tokens<'_>, width: usize) -> Check<Option<usize>> {
     let saved = t.rest;
     if let Ok(n) = t.next()?.parse::<usize>() {
+        if arithmetic_follows(t) { t.rest = saved; return Ok(None); }
         if n == 0 || n > width { return Err("result position out of range"); }
         return Ok(Some(n - 1));
     }
@@ -2813,6 +2846,11 @@ fn comparison_key(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) -> 
 
 fn computed_column(t: &mut Tokens<'_>, table: &Table, visible: &Scope, params: &[Cell<'_>],
                    next: &mut usize, computed: &mut Vec<(usize, Key)>) -> Prepared<Option<usize>> {
+    if let Some((field, op)) = leading_column(t, params, next)? {
+        let key = label_key(&field, table, visible)?;
+        let real = numeric_field(table, key)?.real;
+        return Ok(Some(computed_slot(table, key, Key::Arithmetic(op, real), computed)?));
+    }
     if let Some((left, operator, right)) = column_pair(t) {
         let key = label_key(&left, table, visible)?;
         let op = pair_key(&operator, key, &right, table, visible)?;
@@ -2851,6 +2889,13 @@ fn computed_column(t: &mut Tokens<'_>, table: &Table, visible: &Scope, params: &
     let parens = probe.eat("(");
     if probe.eat("null") { return Ok(None); }
     let Ok(field) = reference(&mut probe, false) else { return Ok(None); };
+    if let Some(op) = scalar::calculation(&mut probe, params, next, false)? {
+        if parens { probe.expect(")")?; }
+        let key = label_key(&field, table, visible)?;
+        let real = numeric_field(table, key)?.real;
+        t.rest = probe.rest;
+        return Ok(Some(computed_slot(table, key, Key::Arithmetic(op, real), computed)?));
+    }
     let op = if let Some(negate) = null_test(&mut probe)? { Key::NullTest(negate) }
         else if let Some(key) = comparison_key(&mut probe, params, next)? { key }
         else { return Ok(None); };
@@ -3628,7 +3673,6 @@ fn values(t: &mut Tokens<'_>, params: &[Cell<'_>]) -> Prepared<Plan> {
     Ok(rows_plan(rows, names, Bounds::all()))
 }
 
-// Aggregate expressions keep both operands through resolution, whether
 // Like Turso's literal and parameter registers, these values are
 // independent of the input row. Do not consume the first operand of
 // "? + count(*)" or assign a parameter twice while probing.
@@ -3667,6 +3711,15 @@ pub(crate) fn projections(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut us
             projected.push((item, None, None, None));
             if !t.eat(",") { break; }
             continue;
+        }
+        if !outer {
+            if let Some((field, op)) = leading_column(t, params, next)? {
+                let expression = start[..start.len()-t.rest.len()].to_string();
+                let item = Item::key(field, expression, alias(t, false)?);
+                projected.push((item, None, Some(Calculation::Arithmetic(op)), None));
+                if !t.eat(",") { break; }
+                continue;
+            }
         }
         if let Some((left, operator, right)) = column_pair(t) {
             let expression = start[..start.len()-t.rest.len()].to_string();
@@ -4019,8 +4072,8 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
                 if let Calculation::Key(op @ (Key::ModConstant(..) | Key::PairName(..))) = &mut calc {
                     bind_numeric(op, slot, &table, visible)?;
                 }
-                if matches!(calc, Calculation::Arithmetic(_)) && slot < cols.len() && !cols[slot].filterable && !cols[slot].real {
-                    return Err(PrepareError::Sql("expected a numeric column"));
+                if let Calculation::Arithmetic(op) = calc {
+                    calc = Calculation::Key(Key::Arithmetic(op, numeric_field(&table, slot)?.real));
                 }
                 if matches!(calc, Calculation::Key(Key::Slice(_))) && !domain(&table, slot).text {
                     return Err(PrepareError::Sql("substr requires a TEXT column"));

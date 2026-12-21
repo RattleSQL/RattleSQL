@@ -761,6 +761,13 @@ pub fn column_pair(op: &str, left: &Cell<'_>, right: &Cell<'_>, left_real: bool,
 impl Calculation {
     pub fn leading(op: String, constant: Value) -> Self { Self { op, constant, first: true } }
 
+    pub fn same(&self, other: &Calculation) -> bool {
+        self.op == other.op && self.first == other.first && match (&self.constant, &other.constant) {
+            (Value::Real(a), Value::Real(b)) => a.to_bits() == b.to_bits(),
+            (a, b) => a == b,
+        }
+    }
+
     pub fn value(&self, field: &Cell<'_>) -> Check<Value> {
         if self.first { arithmetic(&self.op, &self.constant.cell(), field) }
         else { arithmetic(&self.op, field, &self.constant.cell()) }

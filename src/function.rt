@@ -57,6 +57,7 @@ impl Slice {
 #[derive(PartialEq)]
 pub enum Key {
     Literal(Value),
+    Arithmetic(scalar::Calculation, bool), // restore REAL affinity before evaluation
     ModConstant(Value, bool), // true if the constant is the dividend
     PairName(String, crate::sql::Reference), // right operand, before binding FROM
     Pair { op: String, right: usize, left_real: bool, right_real: bool },
@@ -90,6 +91,7 @@ impl Key {
             (Key::Literal(Value::Real(a)), Key::Literal(Value::Real(b))) => a.to_bits() == b.to_bits(),
             (Key::Literal(a), Key::Literal(b)) => a == b,
             (Key::Pair { .. }, Key::Pair { .. }) => self == other,
+            (Key::Arithmetic(a, x), Key::Arithmetic(b, y)) => x == y && a.same(b),
             (Key::ModConstant(a, x), Key::ModConstant(b, y)) => x == y && match (a, b) {
                 (Value::Real(l), Value::Real(r)) => l.to_bits() == r.to_bits(),
                 _ => a == b,
@@ -110,6 +112,10 @@ impl Key {
     pub fn evaluate(&self, cell: &Cell<'_>, room: &mut usize) -> Check<Value> {
         match self {
             Key::Literal(v) => crate::group::copy_value(v, false, room),
+            Key::Arithmetic(op, real) => match cell {
+                Cell::Integer(n) if *real => op.value(&Cell::Real(*n as f64)),
+                _ => op.value(cell),
+            },
             // Like Turso's IsNull instruction, inspect only the storage class.
             Key::NullTest(negate) => Ok(Value::Integer((matches!(cell, Cell::Null) != *negate) as i64)),
             Key::ModConstant(v, true) => scalar::modulo(&v.cell(), cell),

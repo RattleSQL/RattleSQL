@@ -883,9 +883,35 @@ SELECT ident, elevation_ft * 0.3048 AS metres FROM airports WHERE ident = 'EGLL'
 ```
 
 Apply one of `+`, `-`, `*`, `/`, `%`, `&`, `|`, `<<` or `>>` to a numeric column.
-Put a number, NULL or integer parameter on the right. Use a plain SELECT without
-grouping or DISTINCT. Order by a source column. Ordering by a calculation's
-alias or position is unsupported.
+On main, the other operand can be a number, NULL, an integer parameter or
+another numeric column. Either operand can come first. Sort by the calculation,
+alias or position. GROUP BY and DISTINCT can use the calculated value.
+For a UNION with a constant operand, order by alias or position.
+
+### Filling a radio slot
+
+[Try](https://rattlesql.dev/coverage.html#radio) picking a track that finishes
+as close as possible to the news. With three minutes left, the best fit in
+Chinook is *Time Is On My Side*. It ends 17 milliseconds early.
+
+```sql
+SELECT t.TrackId, t.Name, a.Title,
+       t.Milliseconds,
+       180000 - t.Milliseconds AS spare_ms
+FROM Track t JOIN Album a ON t.AlbumId = a.AlbumId
+WHERE t.Milliseconds <= 180000
+ORDER BY spare_ms, t.TrackId LIMIT 3;
+```
+
+Try 195000 in both places. *Heart Of Gold* and *É Fogo* each leave 127 ms.
+Track ID puts them in a consistent order. To group by whole minutes, use
+integer division. The most common track length is three to just under four
+minutes, with 982 tracks.
+
+```sql
+SELECT Milliseconds / 60000 AS minutes, count(*) AS n
+FROM Track GROUP BY minutes ORDER BY n DESC, minutes LIMIT 5;
+```
 
 ### Comparing recordings
 
@@ -905,8 +931,6 @@ The studio track lasts 5.643 seconds longer than the version on *A Real Live One
 and takes 10,577,711 more bytes. Dividing bytes by milliseconds gives decimal
 kilobytes per second. Integer division drops the fraction, giving 40 and 16 kB/s.
 
-Use two numeric columns with any of the nine operators above. Sort by the
-calculation, alias or position. GROUP BY and DISTINCT also accept the result.
 Integer overflow in addition, subtraction or multiplication promotes to REAL.
 Division by zero and NULL inputs give NULL. Text, BLOBs, chained operations
 and tests of the calculation in WHERE are unsupported.

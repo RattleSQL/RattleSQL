@@ -241,16 +241,50 @@ class ConstantTests(DatabaseCase):
                      "SELECT id * -1 AS id, id FROM t ORDER BY t.id")
         self.assertEqual(self.cli("SELECT id-? AS previous FROM t WHERE x=? ORDER BY id DESC LIMIT ?", "1", "2", "1"),
                          "[2]\n")
-        self.compare("SELECT x+y FROM t ORDER BY id")
-        for sql in ("SELECT x+y+1 FROM t", "SELECT *+1 FROM t", "SELECT x+1 FROM t ORDER BY 1",
-                    "SELECT id*-1 AS id FROM t ORDER BY id", "SELECT y+1 AS k FROM t ORDER BY k",
-                    "SELECT x+1 FROM t GROUP BY x", "SELECT DISTINCT x+1 FROM t",
+        self.compare("SELECT x+y FROM t ORDER BY id", "SELECT x+1 FROM t ORDER BY 1",
+                     "SELECT id*-1 AS id FROM t ORDER BY id", "SELECT y+1 AS k FROM t ORDER BY k",
+                     "SELECT DISTINCT x+1 FROM t ORDER BY 1",
+                     "SELECT id FROM t ORDER BY y/-2 NULLS LAST,id",
+                     "SELECT id, y*3.0 AS triple FROM t ORDER BY triple DESC,id LIMIT 2 OFFSET 1",
+                     "SELECT a.id,b.y*2 AS v FROM t a LEFT JOIN t b ON b.id=a.x ORDER BY v,a.id",
+                     "SELECT x+2 AS v FROM t UNION ALL SELECT y-2 FROM t ORDER BY v")
+        for sql in ("SELECT x+y+1 FROM t", "SELECT *+1 FROM t",
+                    "SELECT x+1 FROM t GROUP BY x", "SELECT x+1 FROM t GROUP BY x+2",
+                    "SELECT x+1 FROM t ORDER BY x+1*3", "SELECT x FROM t ORDER BY name*2",
+                    "SELECT x+1 FROM t ORDER BY x+'2'", "SELECT x FROM t ORDER BY other.x+1",
                     "SELECT x+1*3 FROM t", "SELECT name+1 FROM t"):
             self.cli(sql, error=True)
         self.create("CREATE TABLE t(x INTEGER)", rows=[("no",)])
         self.assertIn("stored numbers", self.cli("SELECT x+1 FROM t", error=True))
         self.create("CREATE TABLE t(x REAL, id INTEGER PRIMARY KEY) WITHOUT ROWID", rows=[(3, 1), (None, 2)])
         self.compare("SELECT id+1,x/2 FROM t ORDER BY id", "SELECT id%2, x*10 FROM t ORDER BY x")
+
+    def test_numeric_sort_keys(self):
+        rows = [(1, 5, 1), (-5, 2, 2), (None, 1.25, 3), (0, None, 4), (3, -1, 5),
+                (2**63-1, -8, 6), (-2**63, 7.25, 7), (2, 0, 8)]
+        for layout in ("", " WITHOUT ROWID"):
+            self.create("CREATE TABLE t(x INTEGER,r REAL,id INTEGER PRIMARY KEY)" + layout, rows=rows)
+            for op in ("+", "-", "*", "/", "%", "&", "|", "<<", ">>"):
+                self.compare(f"SELECT id,x {op} -1 AS a,r{op}2 FROM t ORDER BY a,3,id",
+                             f"SELECT r{op}2,id FROM t ORDER BY (r{op}2),id",
+                             f"SELECT 2{op}r,r{op}2,id FROM t ORDER BY 2{op}r,r{op}2,id",
+                             f"SELECT 100{op}x,id FROM t ORDER BY 100{op}x DESC,id",
+                             f"SELECT -2.5{op}x,id FROM t ORDER BY -2.5{op}x,id",
+                             f"SELECT id FROM t ORDER BY x{op}2.0 DESC,id",
+                             f"SELECT DISTINCT x{op}2,x{op}2.0 FROM t ORDER BY 1,2",
+                             f"SELECT x{op}2,count(*) FROM t GROUP BY x{op}2 ORDER BY 1")
+            self.compare("SELECT x/2 AS a,x/2.0,x/3,x*2,id FROM t ORDER BY x/2.0,a,3,4,id",
+                         "SELECT x/2 AS bin,count(*) FROM t GROUP BY bin ORDER BY bin",
+                         "SELECT r/2 AS bin,count(*) FROM t GROUP BY 1 ORDER BY 1",
+                         "SELECT id,x%0 FROM t ORDER BY x%0,x+NULL,id",
+                         "SELECT 2*x,count(*) FROM t GROUP BY 2*x ORDER BY 2*x",
+                         "SELECT (0-x),id FROM t ORDER BY 0-x,id",
+                         "SELECT NULL-x,id FROM t ORDER BY NULL-x,id",
+                         "SELECT 2-x AS k,x-2,id FROM t ORDER BY k,2,id",
+                         "SELECT id,id*-1 AS id FROM t ORDER BY t.id DESC")
+        self.create("CREATE TABLE t(x INTEGER)", rows=[(1,), ("bad",)])
+        for query in ("SELECT x FROM t ORDER BY x*2 LIMIT 1", "SELECT DISTINCT x+1 FROM t"):
+            self.assertIn("stored numbers", self.cli(query, error=True))
 
     def test_numeric_pairs(self):
         # Both sides of a whole REAL may occupy integer slots. Swap

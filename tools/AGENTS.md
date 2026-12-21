@@ -184,6 +184,8 @@
   Check all 63 reads and four invalid diagnostics in the CLI and both SDKs. Test changes in test_sql.py.
   Compare site/rates.json to the bound recording queries in catalogue.py. Keep byte counts and
   milliseconds exact. The demo rounds file sizes only after checking integer kB/s.
+  In site/radio.json preserve the track ID tie break. Test every slider step with webcheck.py,
+  including the two 127 ms gaps at 3:15. Render the same limit and duration in the SQL.
 - `package.py` takes the checked executable and the pinned runtime's notices. Follow
   [release staging](../CONTRIBUTING.md) and test the extracted files before publishing.
   Keep cli_reference shared with the SDK preview. Release guides link to tagged docs. Check local

@@ -210,6 +210,23 @@ class TypedParameters(unittest.TestCase):
                     for (take, skip), (n, start) in product(pages, repeat=2):
                         self.compare_page(ref, db, sql, [12, 4, take, skip, start, n])
 
+    def test_numeric_key_pages(self):
+        rng = random.Random(4401)
+        with closing(sqlite3.connect(self.path.as_uri() + "?mode=ro&immutable=1", uri=True)) as ref, \
+                closing(rattlesql.connect_image(self.image)) as db:
+            for _ in range(1536):
+                op = rng.choice(["+", "-", "*", "/", "%", "&", "|", "<<", ">>"])
+                col = rng.choice(["id", "x", "y", "r"])
+                right, left = f"{col}{op}?", f"?{op}{col}"
+                key = rng.choice(["a", "2", "b", right, left])
+                sql = (f"SELECT id,{right} AS a,{left} AS b FROM pairs WHERE id>=? "
+                       f"ORDER BY {key} DESC NULLS LAST,b,id LIMIT ? OFFSET ?")
+                args = rng.choices([None, 0, -1, 2, -7, 2**63-1, -2**63], k=2)
+                args.append(rng.randrange(5))
+                if "?" in key:
+                    args.append(rng.choice([args[0], args[1], 11]))
+                self.compare_page(ref, db, sql, args + [rng.randrange(9), rng.randrange(5)])
+
     def test_arithmetic_pages(self):
         # A right-hand qualifier picks a key on a later arm. Distinguish
         # both inputs and the operator from other projected calculations.

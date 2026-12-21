@@ -265,12 +265,32 @@ def coverage(page, url):
         range.selectNodeContents(th);
         return range.getClientRects().length === 1;
     }""")
-    for text in ("161 parameterized queries", "matched 159", "11,619 rows", "3,503 titles",
+    for text in ("171 parameterized queries", "matched 169", "11,651 rows", "3,503 titles",
                  "matched SQLite on all 63", "rejected all four invalid queries"):
         assert text in page.inner_text("#engines")
     assert "Turso 0.8.4" in page.inner_text("#engines")
     assert "RIGHT JOIN products q" in page.inner_text("#engines pre")
     assert page.locator("#engines pre").evaluate("(node) => node.scrollWidth <= node.clientWidth")
+    press(page, '#engines a[href="#radio"]')
+    page.wait_for_url(url + "coverage.html#radio")
+    page.locator("#radio[open] #rotation li").first.wait_for()
+    radio = json.loads((SITE / "radio.json").read_text())
+    assert [slot["ms"] for slot in radio["slots"]] == list(range(180000, 300001, 15000))
+    for i, slot in enumerate(radio["slots"]):
+        if i:
+            press(page, "#airtime", "ArrowRight")
+        ms = slot["ms"]
+        assert page.locator("#slot-time").text_content() == f"{ms//60000}:{ms%60000//1000:02d}"
+        sql = radio["sql"].replace("?", str(ms), 2).replace("?", "3")
+        assert page.locator("#radio-sql").text_content() == sql
+        assert page.locator("#radio-sql").evaluate("(e) => e.scrollWidth <= e.clientWidth")
+        for item, (_, track, record, length, left) in zip(page.locator("#rotation li").all(), slot["rows"], strict=True):
+            assert length + left == ms
+            assert item.locator("strong").text_content() == track
+            assert item.locator("span").text_content() == record
+            assert item.locator("small").text_content() == f"{length//60000}:{length%60000/1000:06.3f} · {left} ms left"
+        fits(page)
+    press(page, "#radio summary")
     press(page, '#engines a[href="#rates"]')
     page.wait_for_url(url + "coverage.html#rates")
     page.locator("#rates[open] #rate-sql mark").wait_for()

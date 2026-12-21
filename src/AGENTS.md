@@ -280,8 +280,10 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   out of the index scan. Run `make catalogue` for the three access paths on Track.AlbumId.
 - Compute column arithmetic after restoring rowids and REAL affinity. For a pair of columns,
   carry both affinity flags through computed_slot and remap both physical inputs. Match both operands
-  in order and the operator before sorting a compound query. Check test_arithmetic_pages. Reject
-  ordering a column-constant expression by alias or position until it can sort the computed key.
+  in order and the operator before sorting a compound query. Check test_arithmetic_pages. For constants
+  include operand order, storage class and REAL bits in Key::same. Keep the probe for a leading number
+  separate from a signed aggregate. Check for an operator before treating a number as an ordinal or
+  NULL as a tie. Test bound positions, aliases and repeated expressions in test_numeric_key_pages.
 - For mod() use binary64 remainder. Keep % on SQLite's integer path. Resolve both fields before streaming
   and use physical slots for the second field, including WITHOUT ROWID. Only an index containing both can
   cover the projection. Include the divisor when comparing sort keys. Keep either implicit rowid as None

@@ -400,7 +400,8 @@ class GroupTests(DatabaseCase):
                      "SELECT 2.5 * count(*) FROM t LIMIT 1 OFFSET 1",
                      "SELECT 100 - count(*) FROM t WHERE id=99")
         self.assertEqual(self.cli("SELECT ?-count(*),? / sum(n) FROM t WHERE id<=?", "20", "6", "2"), "[18,6]\n")
-        for bad in ("1-count(*)+2", "1 | sum(n) << 2", "1 << n", "5 * unknown(n)", "1 & group_concat(n)"):
+        self.compare("SELECT 1 << n FROM t ORDER BY id")
+        for bad in ("1-count(*)+2", "1 | sum(n) << 2", "1 << n + 1", "5 * unknown(n)", "1 & group_concat(n)"):
             self.cli("SELECT " + bad + " FROM t", error=True)
 
     def test_aggregate_comparisons(self):

@@ -1398,6 +1398,20 @@ SET_PAGES = [
      [1, 1], (1, 7, 622)),
 ]
 
+AIRTIME = """SELECT t.TrackId, t.Name, a.Title,
+       t.Milliseconds,
+       ? - t.Milliseconds AS spare_ms
+FROM Track t JOIN Album a
+  ON t.AlbumId = a.AlbumId
+WHERE t.Milliseconds <= ?
+ORDER BY spare_ms, t.TrackId LIMIT ?"""
+MINUTES = """SELECT Milliseconds / ? AS minutes, count(*) AS n
+FROM Track GROUP BY minutes ORDER BY n DESC, minutes LIMIT ?"""
+RADIO = [
+    (f"slot {ms}", AIRTIME, [ms, ms, 3], (3, 62, 3850))
+    for ms in range(180000, 300001, 15000)
+] + [("popular lengths", MINUTES, [60000, 5], (5, 58, 3503))]
+
 RATES = """SELECT a.Title, t.Bytes, t.Milliseconds,
        t.Bytes / t.Milliseconds AS kBps
 FROM Track t JOIN Album a
@@ -1975,6 +1989,7 @@ def run(app, env):
         search = []
         titles_seen = {}
         recordings = {}
+        slots = []
         counts = [(root[name], pages, db.execute(f"SELECT count(*) FROM {name}").fetchone()[0])
                   for name, pages in zip(TABLES, (4, 3, 3, 1, 1, 10, 14, 1, 1, 24, 58))]
         only_pages = [(r, p, 0) for r, p, _ in counts]
@@ -2009,7 +2024,7 @@ def run(app, env):
                                ("tagged", TAGGED),
                                ("ordered union", ORDERED_UNION), ("title sets", TITLE_SETS),
                                ("mixed sets", MIXED_TITLES), ("compound pages", SET_PAGES),
-                               ("table counts", INVENTORIES), ("recordings", RECORDINGS),
+                               ("table counts", INVENTORIES), ("recordings", RECORDINGS), ("radio", RADIO),
                                ("membership", MEMBERSHIP),
                                ("window collations", WINDOW_COLLATIONS), ("result collations", ORDER_COLLATIONS),
                                ("frame values", FRAME_VALUES + FRAME_EXPRESSIONS), ("moving", MOVING),
@@ -2031,6 +2046,10 @@ def run(app, env):
                 if not answer or (cost["rows"], cost["pages"], cost["decoded"]) != expected:
                     raise ValueError(f"{group} request changed for {name}: {answer}, {cost}")
                 replay_file = name if name in ("neighbors", "around", "changes", "jumps") else None
+                if sql == AIRTIME:
+                    if any(row[3] + row[4] != params[0] or row[4] < 0 for row in answer["rows"]):
+                        raise ValueError(f"invalid remaining airtime for {name}")
+                    slots.append({"ms": params[0], "rows": answer["rows"]})
                 if group == "recordings":
                     recordings[name] = answer["rows"]
                 if group == "title sets":
@@ -2061,6 +2080,8 @@ def run(app, env):
                 titles_seen["track credit"]["rows"] != [["Lost, Season 3"]]):
             raise ValueError("review the two records called Greatest Hits")
         sets = [titles_seen[name] for name in ("also a song", "different record", "also an artist")]
+        if {"sql": AIRTIME, "slots": slots} != json.loads((ROOT / "site/radio.json").read_text()):
+            raise ValueError("review airtime in site/radio.json")
         # Compare the difference query with the values shown in the demo.
         songs = [{"title": args[0], "rows": recordings[name]} for name, _, args, _ in RECORDINGS[:3]]
         first, studio = songs[0]["rows"][0], songs[0]["rows"][2]

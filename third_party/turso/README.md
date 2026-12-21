@@ -30,6 +30,7 @@ outside RattleSQL packages.
   reuses the sorter entry when a result repeats an ordering expression. [RattleSQL](../../src/sql.rt)
   compares the physical input, operation and typed operands in place of Turso's AST.
   See orderby.sqltest line 289 and test_sort_calculated_keys for repeated columns and calls.
+  For subtraction and division, test_numeric_sort_keys also checks the position of the constant.
   [sorter_insert](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/translate/order_by.rs#L444)
   discards rows past LIMIT plus OFFSET by checking the last entry in a temporary index.
   [Our heap](../../src/sort.rt) keeps that entry at the root and breaks ties by scan rowid.
