@@ -951,6 +951,22 @@ def parameter_cases(path):
             ("SELECT id,length(group_concat(label)) AS size FROM names GROUP BY id HAVING size>? ORDER BY size,id", [0]),
             ("SELECT typeof(avg(n)),length(sum(n)),typeof(max(raw)) FROM sample WHERE id>?", [0]),
         ])
+        if sqlite3.sqlite_version_info >= (3, 46):
+            cases.extend([
+                ("SELECT json_pretty(?)", ["{a:1,a:['雪',0x36,],b:NaN,c:+Inf}"]),
+                ("SELECT json_pretty(?,?)", ["[[],{},[1]]", None]),
+                ("SELECT json_pretty(?,?)", ["[1,2]", ""]),
+                ("SELECT json_pretty(?,?)", ["[1,2]", "\t"]),
+                ("SELECT json_pretty(?,?)", ["{a:2}", "·\0x"]),
+                ("SELECT json_pretty(?,?)", ["{a:2}", 11]),
+                ("SELECT json_pretty(?,?)", ["{a:2}", b"33"]),
+                ("SELECT json_pretty(?,?)", [None, "  "]),
+                ("SELECT json_quote(json_pretty(?)),json_array(json_pretty(?))", ["[2]", "/*hi*/{'id':1}"]),
+                ("SELECT json_pretty(doc,?) AS body FROM documents ORDER BY id", ["  "]),
+                ("SELECT json_pretty(json_group_array(id ORDER BY id),?) FROM names", [" "]),
+                ("SELECT json_group_array(json_pretty(doc,?) ORDER BY id) FROM documents", ["\t"]),
+                ("SELECT key,value FROM json_each(json_pretty(?,?))", ["[0x36,2,54,9999]", " "]),
+            ])
         if sqlite3.sqlite_version_info >= (3, 45):
             cases.extend([
                 ("SELECT json(jsonb_group_array(label)),json(jsonb_group_object('k',label)) FROM names WHERE id<?",
@@ -1506,6 +1522,11 @@ REJECTED = [
     ("SELECT json(?)", ["+NaN"]),
     ("SELECT json(?)", ["0x"]),
     ("SELECT json(?)", ["-1.E+"]),
+    ("SELECT json_pretty(?)", ["[1,,]"]),
+    ("SELECT json_pretty(?,?)", ["[2]", b"\xff"]),
+    ("SELECT json_pretty(?,?)", [b"[]", " "]),
+    ("SELECT json_pretty(?)", ["["*1000 + "1" + "]"*1000]),
+    ("SELECT json_pretty(?,?,?)", ["[]", " ", " "]),
     ("SELECT json(?)", ["1/**/2"]),
     ("SELECT json(?)", ["{x:1,}garbage"]),
     ("SELECT json(?)", ["["*1001+"2,"+"]"*1001]),

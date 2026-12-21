@@ -429,16 +429,19 @@ function showPlaylist(elements) {
 
 function showElements(runs) {
   function display() {
-    const quoted = document.getElementById('as-text').checked;
-    const {sql, params, rows} = runs[quoted ? 'quoted arrays' : 'nested arrays'];
+    const [name, highlight, note] = {
+      'as-json': ['nested arrays', '->', 'Each list is an array. Its first element is a track ID.'],
+      'as-text': ['quoted arrays', '->>', 'Each list is a string. Its first character is the opening bracket.'],
+      'as-each': ['format each', 'json_pretty', 'Formatting each list turns it into text. The outer array stores three strings.'],
+      'as-last': ['format last', 'json_pretty', 'Grouping the arrays first keeps the IDs as numbers. Format the result once at the end.']
+    }[document.querySelector('#elements input:checked').id];
+    const {sql, params, rows} = runs[name];
     const albums = rows[0][0];
     const first = JSON.parse(albums)[1][0];
     document.getElementById('element-result').textContent = albums;
     document.getElementById('element-first').textContent = '// ' + JSON.stringify(first);
-    document.getElementById('element-note').textContent = quoted
-      ? 'Each list is a string. Its first character is the opening bracket.'
-      : 'Each list is an array. Its first element is a track ID.';
-    showClause(document.getElementById('element-sql'), sql, params, quoted ? '->>' : '->');
+    document.getElementById('element-note').textContent = note;
+    showClause(document.getElementById('element-sql'), sql, params, highlight);
   }
   document.querySelector('#elements fieldset').addEventListener('change', display);
   display();

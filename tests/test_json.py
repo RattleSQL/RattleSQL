@@ -55,6 +55,44 @@ class JsonTests(DatabaseCase):
                      ["{ /* song */ 'ids': [0x36, +2, 54., null,], }"])
         self.compare("SELECT json_array(json(?)),json_set(?, ?, json(?))", [docs[0], "{}", "$.a", docs[4]])
 
+    def test_pretty(self):
+        if sqlite3.sqlite_version_info < (3, 46):
+            self.skipTest("SQLite added json_pretty in 3.46")
+        docs = ["{}", "[]", " {a:1,a:[2,3,],b:{c:'d',},} ", "[[],{},[[]]]", "null", None,
+                r"""/*hi*/{'a"b':"雪",a:'\x41',b:0x36,c:-.3E+2,d:NaN}""",
+                "42", "true", '"foo"', "[1,2,3]", '{"a":2,"a":3}']
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,doc TEXT)", 512, list(enumerate(docs)))
+        self.compare("SELECT id,json_pretty(doc),json_pretty(doc,NULL),json_pretty(doc,'') FROM t ORDER BY id")
+        self.compare("SELECT id,json_pretty(doc,?) AS shown FROM t ORDER BY shown,id", ["·"])
+        self.compare("SELECT json_pretty(doc,?),count(*) FROM t GROUP BY json_pretty(doc,?) ORDER BY 1", ["  "]*2)
+        self.compare("SELECT json_pretty(json_group_array(id ORDER BY id), ?) FROM t", ["\t"])
+        self.compare("SELECT json_group_array(json_pretty(doc,?) ORDER BY id) FROM t", [" "])
+        self.compare("SELECT json_quote(json_pretty(?)),json_object('k',json_pretty(?)),json_array(json(?))",
+                     [docs[2]]*3)
+        self.compare("SELECT json_pretty(?,x'33'),json_pretty(?,11),json_pretty(?,?)", [docs[2]]*3 + ["→"])
+        self.compare("SELECT json_pretty(123),json_pretty(null),json_pretty('\"x\"')")
+        self.compare("SELECT fullkey,atom FROM json_tree(json_pretty(?)) ORDER BY id", [docs[2]])
+        for middle in ("[2]", "[]"):
+            depth = 998 if middle == "[2]" else 999
+            self.compare("SELECT json_pretty(?, '')", ["["*depth + middle + "]"*depth])
+        self.compare("SELECT CASE WHEN 1 THEN json_pretty(?) ELSE json_pretty('bad') END", [docs[2]])
+
+    def test_pretty_limits(self):
+        self.create("CREATE TABLE t(doc TEXT)")
+        for expr in ("json_pretty()", "json_pretty('[]',1,2)", "json_pretty('[]',x'ff')",
+                     "json_pretty('[1,,]')", "json_pretty('[] /*')", "json_pretty(x'3132')",
+                     "json_pretty('[]',1.5)"):
+            with self.subTest(expr=expr):
+                self.cli("SELECT " + expr, error=True)
+        self.cli("SELECT json_pretty(?)", "text:" + "["*1001 + "]"*1001, error=True)
+        # A short UTF-8 indent grows quadratically with the depth.
+        self.cli("SELECT json_pretty(?)", "text:" + "["*1000 + "0" + "]"*1000, error=True)
+        deep = "["*999 + "0" + "]"*999
+        self.create("CREATE TABLE t(doc TEXT)", 512, [(deep,)])
+        self.assertIn("payload limit", self.cli("SELECT json_pretty(doc,?) FROM t", "text:"+"雪"*6, error=True))
+        self.assertIn("payload limit", self.cli("SELECT json_pretty(doc,?),json_pretty(doc,?) FROM t",
+                                                "text:"+" "*9, "text:"+" "*9, error=True))
+
     def test_normalize_combinations(self):
         rng = random.Random(331)
         labels = ["_", "$", "True", "null0", "a", "MNO_123$xyz", '"a b"', r'"\u0061"', '"雪"']

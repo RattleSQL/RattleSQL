@@ -9,7 +9,7 @@ const INVALID: &str = "expected strict JSON text";
 const BAD_PATH: &str = "invalid or unsupported JSON path";
 
 #[derive(Clone, PartialEq)]
-pub enum Op { Valid, Type, Length, Extract, Remove, Replace, Insert, Set, Patch, Compact, Arrow, Plain } // ->> strips the JSON subtype
+pub enum Op { Valid, Type, Length, Extract, Remove, Replace, Insert, Set, Patch, Compact, Pretty, Arrow, Plain } // ->> strips the JSON subtype
 
 impl Op {
     fn pairs(&self) -> bool { matches!(self, Op::Replace | Op::Insert | Op::Set) }
@@ -23,7 +23,7 @@ enum Part { Name(String), Index(usize), FromEnd(usize) }
 pub struct Call {
     op: Op,
     paths: Option<Vec<Vec<Part>>>,
-    values: Vec<String>, // encoded path values or one non-NULL merge document
+    values: Vec<String>, // encoded path values, a non-NULL merge document or an indent
 }
 
 pub fn start(t: &mut Tokens<'_>) -> Option<Op> {
@@ -36,6 +36,7 @@ pub fn start(t: &mut Tokens<'_>) -> Option<Op> {
         else if probe.eat("json_set") { Op::Set }
         else if probe.eat("json_patch") { Op::Patch }
         else if probe.eat("json") { Op::Compact }
+        else if probe.eat("json_pretty") { Op::Pretty }
         else if probe.eat("json_type") { Op::Type }
         else if probe.eat("json_array_length") { Op::Length }
         else { return None; };
@@ -158,6 +159,21 @@ pub(crate) fn finish_scalar(t: &mut Tokens<'_>, op: Op, params: &[Cell<'_>], nex
     if op == Op::Patch {
         t.expect(",")?;
         if let Some(doc) = state.patch(t, params, next, depth, active)? { values.push(doc); }
+    } else if op == Op::Pretty {
+        if t.eat(",") {
+            let before = *next;
+            let value = crate::scalar::fallback_literal(t, params, next)?.ok_or("expected a constant JSON indent")?;
+            let bad = || crate::sql::operand_error(before, *next, "expected UTF-8 text or an integer for indentation");
+            let mut indent = match value {
+                Value::Null => "    ".to_string(),
+                Value::Text(s) => s,
+                Value::Integer(n) => n.to_string(),
+                Value::Blob(b) => String::from_utf8(b).map_err(|_| bad())?,
+                _ => return Err(bad()),
+            };
+            if let Some(end) = indent.find('\0') { indent.truncate(end); }
+            values.push(indent);
+        }
     } else if !matches!(op, Op::Valid | Op::Compact) && t.eat(",") {
         loop {
             count += 1;
@@ -192,7 +208,7 @@ pub(crate) fn finish_scalar(t: &mut Tokens<'_>, op: Op, params: &[Cell<'_>], nex
 }
 
 impl Call {
-    pub fn text(&self) -> bool { self.op.pairs() || matches!(self.op, Op::Type | Op::Compact | Op::Arrow | Op::Remove | Op::Patch) }
+    pub fn text(&self) -> bool { self.op.pairs() || matches!(self.op, Op::Type | Op::Compact | Op::Pretty | Op::Arrow | Op::Remove | Op::Patch) }
     pub fn extract(&self) -> bool { matches!(self.op, Op::Extract | Op::Plain) }
 
     // Only JSON_GROUP_ARRAY and JSON_GROUP_OBJECT reach this path. Their
@@ -251,13 +267,18 @@ impl Call {
             *json = matches!(result, Value::Text(_));
             return Ok(result);
         }
-        if self.op == Op::Compact {
-            // json() may normalize a relaxed document. A -> '$' lookup
+        if matches!(self.op, Op::Compact | Op::Pretty) {
+            // Only the renderers accept relaxed syntax. A -> '$' lookup
             // still requires strict syntax, like other direct path reads.
-            let mut writer = Document { input, out: String::new(), room };
+            let indent = if self.op == Op::Pretty {
+                Some(self.values.first().map(String::as_str).unwrap_or("    "))
+            } else { None };
+            let mut writer = Document { input, out: String::new(), room, indent };
             let mut budget = LOOKAHEAD;
             Reader { b: input.as_bytes(), i: 0 }.walk(&[], &mut budget, &mut None, None, Some(&mut writer))?;
-            *json = true;
+            // SQLite returns ordinary SQL text from json_pretty(), even
+            // with the default indentation. json_array() will quote it.
+            *json = self.op == Op::Compact;
             return Ok(Value::Text(writer.out));
         }
         let parsed = Reader { b: input.as_bytes(), i: 0 }.scan(paths);
@@ -288,7 +309,7 @@ impl Call {
             Op::Length => Ok(Value::Integer(hit.count)),
             Op::Arrow => compact(raw, room),
             Op::Extract | Op::Plain => extract(raw, hit.kind, room),
-            Op::Valid | Op::Compact | Op::Remove | Op::Insert | Op::Replace | Op::Set | Op::Patch => Err("unexpected JSON operation"),
+            Op::Valid | Op::Compact | Op::Pretty | Op::Remove | Op::Insert | Op::Replace | Op::Set | Op::Patch => Err("unexpected JSON operation"),
         }
     }
 }
@@ -893,16 +914,29 @@ fn pop_bit(bits: &mut u32) -> usize {
     i
 }
 
-// Only json() installs this writer. Emit validated tokens as they are
+// json() and json_pretty() emit validated tokens as they are
 // read, preserving duplicate labels, escapes and number spellings. Charge
 // even newly inserted quotes against the shared computed text budget.
 struct Document<'a> {
     input: &'a str,
+    indent: Option<&'a str>,
     out: String,
     room: &'a mut usize,
 }
 
 impl Document<'_> {
+    // Like Turso's container serializers, indent the first child and the
+    // closing delimiter only when the container has at least one child.
+    fn line(&mut self, depth: usize) -> Check<()> {
+        let Some(indent) = self.indent else { return Ok(()); };
+        self.write("\n")?;
+        if indent.is_empty() { return Ok(()); }
+        let bytes = indent.len().checked_mul(depth).ok_or("indentation too large")?;
+        crate::function::charge(self.room, bytes)?;
+        for _ in 0..depth { self.out.push_str(indent); }
+        Ok(())
+    }
+
     fn write(&mut self, text: &str) -> Check<()> { append(&mut self.out, text, self.room) }
 
     fn copy(&mut self, start: usize, end: usize) -> Check<()> {
@@ -1251,7 +1285,10 @@ impl Reader<'_> {
                 };
                 let close = if frame.object { b'}' } else { b']' };
                 if self.eat(close) {
-                    if let Some(doc) = &mut writer { doc.copy(self.i-1, self.i)?; }
+                    if let Some(doc) = &mut writer {
+                        if frame.count > 0 { doc.line(depth-1)?; }
+                        doc.copy(self.i-1, self.i)?;
+                    }
                     if let Some(ids) = &mut layout { ids.leave()?; }
                     // For a single edit, only the deepest matching parent
                     // can close with an unmatched path. A scalar child has
@@ -1278,6 +1315,12 @@ impl Reader<'_> {
                         if self.peek() == close { continue; }
                         doc.write(",")?;
                     }
+                }
+                if let Some(doc) = &mut writer {
+                    // SQLite 3.53 refuses to format a child at depth 1000.
+                    // An empty container at that depth is still legal.
+                    if depth == DEPTH && doc.indent.is_some() { return Err("JSON nested too deep"); }
+                    doc.line(depth)?;
                 }
                 selected = 0;
                 let mut candidates = frame.remaining;
@@ -1307,7 +1350,7 @@ impl Reader<'_> {
                             doc.copy(key, self.i)?;
                             doc.write("\"")?;
                         }
-                        doc.write(":")?;
+                        doc.write(if doc.indent.is_some() { ": " } else { ":" })?;
                     } else {
                         selected = self.string(selected, &names)?;
                     }

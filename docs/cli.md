@@ -897,6 +897,24 @@ inside JSON text. SQL REAL inputs to `json` and `json_extract`, non-finite
 numeric results, unpaired surrogates in decoded strings, other JSON5 syntax, BLOBs
 and JSONB are unsupported.
 
+### Formatting JSON
+
+`json_pretty(x)` accepts the same text as `json(x)`. It puts each member on a
+new line and keeps empty arrays and objects on one line. Pass a second argument
+to set the indentation. The default and NULL mean four spaces. An empty string
+keeps just the line breaks. Text, integers and UTF-8 BLOBs work as constant indents.
+Use whitespace if another program will parse the result.
+
+```sql
+SELECT json_pretty(json_group_array(TrackId ORDER BY TrackId), '  ')
+FROM Track WHERE AlbumId = 2;
+```
+
+The result is ordinary SQL text. A surrounding `json_array` quotes it.
+[Try](https://rattlesql.dev/coverage.html#elements) formatting three albums
+before and after grouping to see what changes. Indentation counts toward
+the 16 MiB limit. At the 1,000th level only an empty container can be formatted.
+
 ### Rows from JSON
 
 On main, use one text parameter for a whole batch. Bind `[54,2,54,9999]`

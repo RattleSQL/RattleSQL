@@ -431,11 +431,26 @@ ALBUM_CODES = """WITH q AS (
   FROM Track WHERE AlbumId BETWEEN ? AND ?
   GROUP BY AlbumId
 )
-SELECT json_group_array(
-  ids {arrow} '$'
+SELECT {wrap}json_group_array(
+  {item}
   ORDER BY AlbumId
-) AS albums
+){end} AS albums
 FROM q"""
+
+
+def album_codes(item, pretty=False):
+    return ALBUM_CODES.format(item=item, wrap="json_pretty(" if pretty else "", end=",'  ')" if pretty else "")
+
+
+PRETTY_LISTS = [
+    ("format each", album_codes("json_pretty(ids,'  ')"), [1, 3], (1, 58, 3503)),
+    ("format last", album_codes("ids -> '$'", pretty=True), [1, 3], (1, 58, 3503)),
+    ("format IDs", "SELECT json_pretty(json_group_array(TrackId ORDER BY TrackId),?) AS ids "
+     "FROM Track WHERE AlbumId=?", ["  ", 1], (1, 2, 10)),
+    ("format titles", "SELECT json_pretty(json_group_object(TrackId,Name ORDER BY TrackId),?) AS titles "
+     "FROM Track WHERE AlbumId=?", ["  ", 1], (1, 4, 20)),
+]
+
 
 TITLE_TOTALS = """SELECT count(Name) AS tracks,
        sum(Name) AS summed,
@@ -644,8 +659,8 @@ JSON_ELEMENTS = [
      "FROM Track WHERE AlbumId=?", [0], (1, 2, 0)),
     ("first two", ALBUM_IDS + "SELECT json_group_array(json_extract(ids,?,?) ORDER BY AlbumId) AS picks FROM q",
      [1, 3, "$[0]", "$[1]"], (1, 58, 3503)),
-    ("nested arrays", ALBUM_CODES.format(arrow="->"), [1, 3], (1, 58, 3503)),
-    ("quoted arrays", ALBUM_CODES.format(arrow="->>"), [1, 3], (1, 58, 3503)),
+    ("nested arrays", album_codes("ids -> '$'"), [1, 3], (1, 58, 3503)),
+    ("quoted arrays", album_codes("ids ->> '$'"), [1, 3], (1, 58, 3503)),
     ("openers", ALBUM_IDS + "SELECT json_group_object(AlbumId,ids ->> ? ORDER BY AlbumId) "
      "FILTER (WHERE AlbumId>=?) AS openers FROM q", [1, 3, 0, 2], (1, 58, 3503)),
     ("distinct track counts", ALBUM_IDS + "SELECT json_group_array(DISTINCT json_array_length(ids) ORDER BY AlbumId) "
@@ -1394,12 +1409,14 @@ def run(app, env):
             # SQLite 3.44 can lose the JSON subtype while sorting aggregate inputs.
             if sqlite3.sqlite_version_info >= (3, 45):
                 lists += JSON_ELEMENTS
+                if sqlite3.sqlite_version_info >= (3, 46):
+                    lists += PRETTY_LISTS
                 check_records(lambda sql, params: measure(app, env, node, db, path, image, sql, params))
             for name, sql, params, expected in lists:
                 answer, cost = measure(app, env, node, db, path, image, sql, params)
                 if not answer or (cost["rows"], cost["pages"], cost["decoded"]) != expected:
                     raise ValueError(f"track list changed for {name}: {answer}, {cost}")
-                if name in ("nested arrays", "quoted arrays"):
+                if name in ("nested arrays", "quoted arrays", "format each", "format last"):
                     replay = {"sql": sql, "params": params, **answer, "work": cost}
                     if replay != json.loads((ROOT / "site/elements.json").read_text())[name]:
                         raise ValueError(f"review {name} in site/elements.json")

@@ -20,6 +20,10 @@ The upstream revision is [e716c4d73a63](https://github.com/tursodatabase/turso/t
   inform the token reader in json.rt. It normalizes strings and numbers while reading text,
   without a JSONB buffer. Compare json.sqltest lines 32–102 and 3734–3753. Test all four
   line terminators, escapes and unsigned overflow in test_normalize_tokens.
+* [Container formatting](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/json/jsonb.rs#L1261-L1351)
+  inserts indentation only for populated containers. RattleSQL uses its token stack and a
+  shared byte allowance. Compare the 18 json_pretty reads in json.sqltest lines 115–278
+  and the [empty container regression](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/json/jsonb.rs#L6795-L6807).
 * [json_remove](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/json/ops.rs#L51-L84)
   applies [paths](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/json/path.rs#L170-L196)
   in sequence. Turso edits a [JSONB buffer](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/json/jsonb.rs#L3361-L3385)

@@ -370,14 +370,18 @@ def coverage(page, url):
         assert page.inner_text("#disc-note")
         press(page, "#discs input:checked", "ArrowRight")
     visit(page, url + "coverage.html#elements", "#elements[open] #element-sql mark")
-    for name, arrow, first in (("nested arrays", "->", 2), ("quoted arrays", "->>", "[")):
+    for name, highlight, first in [
+        ("nested arrays", "-> '$'", 2), ("quoted arrays", "->> '$'", "["),
+        ("format each", "json_pretty(ids,'  ')", "["), ("format last", "json_pretty(json_group_array(", 2),
+    ]:
         run = elements[name]
         statement = run["sql"]
         for value in run["params"]:
             statement = statement.replace("?", str(value), 1)
         assert page.locator("#element-sql").text_content() == statement
-        assert page.inner_text("#element-sql mark") == f"{arrow} '$'"
-        assert page.inner_text("#element-result") == run["rows"][0][0]
+        assert page.locator("#element-sql mark").text_content() == highlight
+        assert page.locator("#element-result").text_content() == run["rows"][0][0]
+        assert page.inner_text("#element-note")
         assert page.inner_text("#element-first") == "// " + json.dumps(first)
         assert json.loads(run["rows"][0][0])[1][0] == first
         press(page, "#elements input:checked", "ArrowRight")

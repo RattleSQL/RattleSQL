@@ -58,8 +58,8 @@ Python and Node. Page counts exclude the schema.
 ## Second sample
 
 The [second sample](https://rattlesql.dev/coverage.html#extra) asks about expressions,
-window functions and JSON. On SQLite 3.46.1 and 3.53.1, the checked CLI matched 381 of
-568 reads in order and refused 187 before returning a row. Of the 568, 470 test JSON.
+window functions and JSON. On SQLite 3.46.1 and 3.53.1, the checked CLI matched 399 of
+568 reads in order and refused 169 before returning a row. Of the 568, 470 test JSON.
 These cases exercise different features from the first sample. Keep the two scores separate.
 
 | Turso suite | Matched | Reads |
@@ -69,7 +69,7 @@ These cases exercise different features from the first sample. Keep the two scor
 | Arithmetic and math | 40 | 43 |
 | NULL | 6 | 6 |
 | Window functions | 29 | 37 |
-| JSON | 294 | 470 |
+| JSON | 312 | 470 |
 
 All 31 reads in the [json_tree block](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/json/default.sqltest#L3359-L3688)
 match. They check subtree paths, ordering, parent links and node IDs.
@@ -859,14 +859,17 @@ After the application parses the outer JSON, it gets either the array `[2]`
 or the string `"[2]"`. Reading the first element gives the number 2 in one
 case and the character `[` in the other.
 
-Both [queries](../site/elements.json) visit 58 data pages and decode 3,503
-records. Asking for just the first and last IDs on album 1 returns `[[1,14]]`
-from two index pages. Asking for their titles takes four pages.
+The same distinction matters with [json_pretty](cli.md#formatting-json).
+Format each album inside `json_group_array` and the result holds three strings.
+Format the outer array last and JavaScript still sees track ID 2.
 
-On main, `make catalogue` checks these and three more queries against SQLite
-3.53.1 through the checked CLI, Python and Node. The tests compare the entire
-result string, including quotes and escapes. SQLite 3.44 can lose the JSON
-subtype during sorting, so these checks require SQLite 3.45 or newer.
+All four [queries](../site/elements.json) visit 58 data pages and decode 3,503
+records. For album 1 alone, formatting ten IDs takes two index pages.
+Including their titles takes four pages and twenty records.
+
+`make catalogue` compares every character through the checked CLI, Python
+and Node. The two arrow queries need SQLite 3.45 or later to preserve the JSON
+subtype during sorting. The formatting queries need SQLite 3.46 or later.
 
 ### One album, three plans
 
