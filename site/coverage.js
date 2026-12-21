@@ -37,7 +37,7 @@ function showRows(item, name, {columns, rows}) {
 
 function openRequest() {
   const item = document.getElementById(location.hash.slice(1));
-  if (item?.matches('#extra, #navigation, #frames, #credits, #missing-credits, #neighbors, #albums, #filter, #picks, #elements, #records, #playlist-cuts, #discs, #totals, #ties, #limit, #tracks-never-sold, #self-titled, #catalogue details, #issues details, #airports details')) {
+  if (item?.matches('#extra, #navigation, #frames, #credits, #missing-credits, #neighbors, #albums, #duration, #filter, #picks, #elements, #records, #playlist-cuts, #discs, #totals, #ties, #limit, #tracks-never-sold, #self-titled, #catalogue details, #issues details, #airports details')) {
     item.open = true;
     item.scrollIntoView();
   }
@@ -447,6 +447,31 @@ function showElements(runs) {
   display();
 }
 
+function showDuration(runs) {
+  const body = document.getElementById('duration-rows');
+  const note = document.getElementById('duration-note');
+  const code = document.getElementById('duration-sql');
+  function display() {
+    const exact = document.getElementById('exact-time').checked;
+    const {sql, params, rows} = runs[exact ? 'exact time' : 'whole minutes'];
+    const limit = runs['exact time'].params[1];
+    body.replaceChildren();
+    for (const [album, songs, minutes, ms] of rows) {
+      const row = append(body, 'tr');
+      append(row, 'th', album).scope = 'row';
+      append(row, 'td', songs);
+      append(row, 'td', minutes + ':' + (ms / 1000).toFixed(3).padStart(6, '0'));
+      if (minutes * 60000 + ms > limit) row.className = 'next';
+    }
+    note.textContent = exact
+      ? 'Only albums 2 and 3 fit. HAVING checks the full duration before the table displays minutes and seconds.'
+      : 'Four albums pass. Album 1 runs over by 415 milliseconds and album 4 by 53.259 seconds.';
+    showClause(code, sql, params, 'HAVING');
+  }
+  document.querySelector('#duration fieldset').addEventListener('change', display);
+  display();
+}
+
 function showAlbums(runs) {
   const body = document.getElementById('album-rows');
   const code = document.getElementById('album-sql');
@@ -594,6 +619,7 @@ async function report() {
   showDiscs(elements.discs);
   showTitleTotals(totals);
   showAlbums(albums);
+  showDuration(albums);
   showTies(ties);
   showNeighbors(neighbors, around);
   application('catalogue', 'songs', requests, rows);

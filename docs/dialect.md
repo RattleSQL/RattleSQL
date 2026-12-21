@@ -98,6 +98,24 @@ procedure, digest checks and typed comparison.
 
 ### Track durations
 
+[Try](https://rattlesql.dev/coverage.html#duration) filling a 40-minute slot with one of Chinook’s first eight albums.
+
+```sql
+SELECT AlbumId, count(*) AS songs,
+  sum(Milliseconds) / 60000 AS minutes,
+  mod(sum(Milliseconds), 60000) AS ms
+FROM Track WHERE AlbumId <= 8
+GROUP BY AlbumId
+HAVING minutes <= 40
+ORDER BY AlbumId;
+```
+
+Four albums pass. Two run long. Album 1 totals 2,400,415 ms, just 415 ms
+over the cutoff. Album 4 runs 53.259 seconds over. Change the last test to
+`HAVING sum(Milliseconds) <= 2400000` and only albums 2 and 3 remain.
+Both queries visit 58 data pages and decode 3,503 tracks. Looking up
+album 1 alone costs four visits and 20 decodes with the index.
+
 How many seconds past the last full minute does each song on album 1 run?
 
 ```sql
@@ -123,8 +141,10 @@ costs four page visits and 20 decodes. `NOT INDEXED` reads 58 pages and 3,503
 tracks. In a LEFT JOIN put the cutoff in ON to keep albums with no matches.
 For albums 1, 2 and 3 the counts are 4, 0 and 2.
 
-`make catalogue` checks ten [requests](../tools/catalogue.py) through the CLI,
+`make catalogue` checks 15 [requests](../tools/catalogue.py) through the CLI,
 Python and Node. A two-column FILTER on track and album IDs needs only the index.
+So do two counts with separate filters on track IDs. On album 1 the counts
+are six and four. Their remainder is `2.0` after ten index entries and no table reads.
 The [math cases](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/math/default.sqltest#L278-L307)
 cover a constant divisor and a second column. The [matrix](../tests/test_functions.py)
 checks 16,384 results including signed zeros against SQLite 3.45.1, 3.46.1 and 3.53.1.

@@ -513,7 +513,17 @@ in either position. Sort, group or use DISTINCT on the result. WHERE, ON
 and FILTER can test it directly. A bare remainder passes when it’s nonzero.
 With a zero divisor neither `mod(x,y)` nor `NOT mod(x,y)` passes. Use
 `mod(x,y) IS NULL` to include that row. Text and BLOB inputs are unsupported.
-[Try](dialect.md#track-durations) the track query.
+For aggregate results, use two numeric aggregates or one with a constant.
+Each can have its own FILTER. Use an alias to test the result in HAVING.
+Mixing a bare column with an aggregate inside `mod()` is unsupported.
+
+```sql
+SELECT AlbumId, sum(Milliseconds) / 60000 AS minutes,
+       mod(sum(Milliseconds), 60000) AS ms
+FROM Track GROUP BY AlbumId ORDER BY AlbumId LIMIT 4;
+```
+
+[Try](https://rattlesql.dev/coverage.html#duration) comparing whole minutes with a cutoff of 2,400,000 ms.
 
 <a id="column-functions-on-main"></a>
 

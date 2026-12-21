@@ -622,25 +622,43 @@ fn json_aggregate(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize,
     Ok(Some((item, Calculation::Key(Key::Json(call)))))
 }
 
-fn modulo_column(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize)
-    -> Prepared<Option<(Reference, Key)>> {
+// Both operands are bound before FROM. Keep a second aggregate (and its
+// own FILTER parameter range) intact until hidden group slots are assigned.
+fn modulo_item(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) -> Prepared<Item> {
+    let item = filtered_operand(t, params, next, false)?;
+    if !item.kind.operand() && !(matches!(item.kind, Kind::Key) && item.field.column.is_some()) {
+        return Err(PrepareError::Sql("expected column or numeric aggregate in mod"));
+    }
+    Ok(item)
+}
+
+fn modulo_call(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) -> Prepared<Option<Projection>> {
+    let start = t.rest.trim_start();
     let mut probe = Tokens { rest: t.rest };
     if !probe.eat("mod") || !probe.eat("(") { return Ok(None); }
     t.rest = probe.rest;
-    let result = if scalar::starts(t, false) {
+    let (mut item, op, other) = if scalar::starts(t, false) {
         let v = scalar::numeric_argument(t, params, next)?;
         t.expect(",")?;
-        if scalar::starts(t, false) { return Err(PrepareError::Sql("expected a column in mod")); }
-        (reference(t, false)?, Key::ModConstant(v, true))
+        if scalar::starts(t, false) { return Err(PrepareError::Sql("expected a column or aggregate in mod")); }
+        (modulo_item(t, params, next)?, Some(Key::ModConstant(v, true)), None)
     } else {
-        let left = reference(t, false)?;
+        let left = modulo_item(t, params, next)?;
         t.expect(",")?;
-        let op = if scalar::starts(t, false) { Key::ModConstant(scalar::numeric_argument(t, params, next)?, false) }
-            else { Key::ModName(reference(t, false)?) };
-        (left, op)
+        if scalar::starts(t, false) {
+            (left, Some(Key::ModConstant(scalar::numeric_argument(t, params, next)?, false)), None)
+        } else {
+            let right = modulo_item(t, params, next)?;
+            if left.kind.operand() && right.kind.operand() {
+                (left, None, Some(("mod".to_string(), None, right)))
+            } else if matches!(left.kind, Kind::Key) && matches!(right.kind, Kind::Key) {
+                (left, Some(Key::ModName(right.field)), None)
+            } else { return Err(PrepareError::Sql("cannot mix a column and aggregate in mod")); }
+        }
     };
     t.expect(")")?;
-    Ok(Some(result))
+    item.expression = start[..start.len()-t.rest.len()].to_string();
+    Ok(Some((item, None, op.map(Calculation::Key), other)))
 }
 
 fn bind_modulo(op: &mut Key, key: usize, table: &Table, visible: &Scope) -> Check<()> {
@@ -659,8 +677,10 @@ fn bind_modulo(op: &mut Key, key: usize, table: &Table, visible: &Scope) -> Chec
 
 fn bound_modulo(t: &mut Tokens<'_>, table: &Table, visible: &Scope, params: &[Cell<'_>], next: &mut usize)
     -> Prepared<Option<(usize, Key)>> {
-    let Some((field, mut op)) = modulo_column(t, params, next)? else { return Ok(None); };
-    let key = label_key(&field, table, visible)?;
+    let Some((item, _, calc, _)) = modulo_call(t, params, next)? else { return Ok(None); };
+    if !matches!(item.kind, Kind::Key) { return Err(PrepareError::Sql("expected a column in mod")); }
+    let Some(Calculation::Key(mut op)) = calc else { return Err(PrepareError::Sql("expected remainder")); };
+    let key = label_key(&item.field, table, visible)?;
     bind_modulo(&mut op, key, table, visible)?;
     Ok(Some((key, op)))
 }
@@ -669,11 +689,6 @@ fn bound_modulo(t: &mut Tokens<'_>, table: &Table, visible: &Scope, params: &[Ce
 // A derived input may itself consume parameters after this call.
 pub fn key_call(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) -> Prepared<Option<(Item, Calculation)>> {
     let start = t.rest.trim_start();
-    if let Some((field, op)) = modulo_column(t, params, next)? {
-        let expression = start[..start.len()-t.rest.len()].to_string();
-        let item = Item::key(field, expression, alias(t, false)?);
-        return Ok(Some((item, Calculation::Key(op))));
-    }
     if let Some((field, slice)) = slice_call(t, params, next)? {
         let expression = start[..start.len()-t.rest.len()].to_string();
         let label = alias(t, false)?;
@@ -3014,6 +3029,12 @@ pub(crate) fn projections(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut us
             if !t.eat(",") { break; }
             continue;
         }
+        if let Some(mut remainder) = modulo_call(t, params, next)? {
+            remainder.0.label = alias(t, false)?;
+            projected.push(remainder);
+            if !t.eat(",") { break; }
+            continue;
+        }
         if let Some((item, op)) = key_call(t, params, next)? {
             projected.push((item, None, Some(op), None));
             if !t.eat(",") { break; }
@@ -3315,7 +3336,8 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
             if let Some(negative) = unary { transforms.push((slots.len(), Transform::Sign(negative))); }
             if let Some(calc) = calc {
                 if matches!(kind, Kind::Avg(_) | Kind::Total(_))
-                    && !matches!(calc, Calculation::TypeOf | Calculation::Arithmetic(_) | Calculation::Round | Calculation::Format(_)) {
+                    && !matches!(calc, Calculation::TypeOf | Calculation::Arithmetic(_) | Calculation::Round
+                        | Calculation::Format(_) | Calculation::Key(Key::ModConstant(..))) {
                     return Err(PrepareError::Sql("formatting a REAL aggregate is unsupported"));
                 }
                 transforms.push((slots.len(), Transform::Function(calc)));
@@ -3325,7 +3347,11 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
                     Some(column) => visible.slot(&table, &rhs.field.owner, &column)?,
                     None => cols.len(),
                 };
-                operands.push((slots.len(), op, sign, key, rhs.kind));
+                let filter = match rhs.filter {
+                    Some(source) => Some(source.bind(&table, visible, params)?),
+                    None => None,
+                };
+                operands.push((slots.len(), op, sign, key, rhs.kind, filter));
             }
             slots.push(slot);
             kinds.push(kind);
@@ -3458,7 +3484,8 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
         slots.push(key);
         kinds.push(kind);
     }
-    for (slot, op, sign, key, kind) in operands {
+    for (slot, op, sign, key, kind, filter) in operands {
+        if let Some(program) = filter { filters.push((slots.len(), program)); }
         if let Some(negative) = sign { transforms.push((slots.len(), Transform::Sign(negative))); }
         transforms.push((slot, Transform::Pair(op, slots.len())));
         slots.push(key);

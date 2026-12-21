@@ -118,5 +118,81 @@
       "pages": 58,
       "decoded": 3503
     }
+  },
+  "whole minutes": {
+    "sql": "SELECT AlbumId, count(*) AS songs,\n  sum(Milliseconds) / 60000 AS minutes,\n  mod(sum(Milliseconds), 60000) AS ms\nFROM Track WHERE AlbumId <= ?\nGROUP BY AlbumId\nHAVING minutes <= ?\nORDER BY AlbumId",
+    "params": [
+      8,
+      40
+    ],
+    "columns": [
+      "AlbumId",
+      "songs",
+      "minutes",
+      "ms"
+    ],
+    "rows": [
+      [
+        1,
+        10,
+        40,
+        415.0
+      ],
+      [
+        2,
+        1,
+        5,
+        42562.0
+      ],
+      [
+        3,
+        3,
+        14,
+        18088.0
+      ],
+      [
+        4,
+        8,
+        40,
+        53259.0
+      ]
+    ],
+    "work": {
+      "rows": 4,
+      "pages": 58,
+      "decoded": 3503
+    }
+  },
+  "exact time": {
+    "sql": "SELECT AlbumId, count(*) AS songs,\n  sum(Milliseconds) / 60000 AS minutes,\n  mod(sum(Milliseconds), 60000) AS ms\nFROM Track WHERE AlbumId <= ?\nGROUP BY AlbumId\nHAVING sum(Milliseconds) <= ?\nORDER BY AlbumId",
+    "params": [
+      8,
+      2400000
+    ],
+    "columns": [
+      "AlbumId",
+      "songs",
+      "minutes",
+      "ms"
+    ],
+    "rows": [
+      [
+        2,
+        1,
+        5,
+        42562.0
+      ],
+      [
+        3,
+        3,
+        14,
+        18088.0
+      ]
+    ],
+    "work": {
+      "rows": 2,
+      "pages": 58,
+      "decoded": 3503
+    }
   }
 }

@@ -15,10 +15,10 @@ disposable files until locking, atomicity, durability and recovery have independ
 The pathless [writer](writer/README.md) and [SQL recovery demo](docs/transactions.md#one-query-two-answers)
 share a parser. Only disposable tests can persist a transaction.
 
-**Next action.** Finish album durations with mod(sum(Milliseconds),60000). In src/sql.rt projections bind
-one numeric aggregate and a constant or two aggregates. Preserve FILTER on both operands and parameter order.
-Compare count shortcuts, empty groups and hidden inputs in tests/test_group.py and bindings/fixture.py.
-Check album lengths through all three clients with make catalogue.
+**Next action.** Support windows over the single group of a scalar aggregate. Start with the pinned
+window-with-aggregate at window/default.sqltest:233. In src/sql.rt and src/group.rt, run the window over
+the row left by HAVING even for empty input. Test both count(*) OVER () and row_number() in tests/test_window.py
+and bindings/fixture.py. Check make windows dialect-extra catalogue. Keep ambiguous bare columns unsupported.
 
 Run `make test matrix dialect` for reads. [The 358 reads](docs/dialect.md) compare one closed
 snapshot with SQLite. For new matches run `make dialect-record` and review the named changes.
@@ -45,7 +45,7 @@ The C API accepts paths and complete byte images. Column names arrive before sca
   shared library, then the current packages in fresh processes. Set `RATTLESQL_PREVIOUS` to reuse old builds.
   New drivers reject the old engine on import. Node must resolve native symbols before the first query.
 - `make bindings-corpus bindings-node-corpus` compares [91 queries](docs/corpus.md) with SQLite.
-  [1,025 binding cases](bindings/fixture.py) also compare integer, text, BLOB and NULL parameters on both sources.
+  [1,039 binding cases](bindings/fixture.py) also compare integer, text, BLOB and NULL parameters on both sources.
   [BINARY equality](docs/indexes.md#text-and-blob-parameters) can use a covering index.
   `make bindings-indexes` compares the Linux read traces with scans. No non-binary text comparisons.
   [Parameter slices](bindings/README.md#what-was-checked) have checked bounds and contents.
@@ -158,6 +158,8 @@ languages and the acceptance details are working proposals.
   - [Remainders](docs/dialect.md#track-durations) match both mod() queries. Test 16,384 REAL results
     and signed zeros in test_mod_matrix. Keep the hidden divisor in projections, sorts, groups and covering scans.
     Predicates and FILTER keep both slots. Test primary-key-first storage in test_filter_primary_layout.
+    [Album durations](https://rattlesql.dev/coverage.html#duration) compare truncated and exact cutoffs.
+    Test both filtered aggregates in test_mod_aggregates. Check 15 remainder queries in make catalogue.
     Leave sin() out. Rattle and SQLite differ at 653 on Linux x86-64 despite matching the five pinned inputs.
   - [Time of day](docs/dialect.md#time-of-day) matches 5,769 inputs. Keep clock-dependent calls unsupported.
     Check both true and unknown WHERE with RIGHT JOIN. The original 358 reads now all match, 355 in order.

@@ -101,10 +101,10 @@ How many of the last three songs run at least four minutes? [Try](https://rattle
 moving the cutoff from `FILTER` to `WHERE`. At track 12 the answer changes from two to three.
 Both queries read [four data pages](docs/dialect.md#counting-long-songs).
 
-On `main`, the first three tracks without composer credits take 65 records to find.
-[Try](https://rattlesql.dev/coverage.html#missing-credits) sorting by title. The reader checks all 3,503.
+On `main`, Chinook’s first album misses a 40-minute cutoff by **415 milliseconds**.
+[Try](https://rattlesql.dev/coverage.html#duration) switching from whole minutes to milliseconds to see which albums fit.
 
-[Title totals](https://rattlesql.dev/coverage.html#totals) · [Track records](https://rattlesql.dev/coverage.html#records) · [Playlists](https://rattlesql.dev/coverage.html#playlist-cuts) · [Neighbors](https://rattlesql.dev/coverage.html#neighbors) · [Ties](https://rattlesql.dev/coverage.html#ties) · [Sorting](https://rattlesql.dev/coverage.html#limit) · [Indexes](docs/indexes.md) · [BLOBs](https://rattlesql.dev/#reads) · [A million rows](docs/measurements.md#a-million-rows)
+[Missing credits](https://rattlesql.dev/coverage.html#missing-credits) · [Track records](https://rattlesql.dev/coverage.html#records) · [Playlists](https://rattlesql.dev/coverage.html#playlist-cuts) · [Neighbors](https://rattlesql.dev/coverage.html#neighbors) · [Ties](https://rattlesql.dev/coverage.html#ties) · [Sorting](https://rattlesql.dev/coverage.html#limit) · [Indexes](docs/indexes.md) · [BLOBs](https://rattlesql.dev/#reads) · [A million rows](docs/measurements.md#a-million-rows)
 
 ## Embed the reader
 

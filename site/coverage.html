@@ -69,16 +69,16 @@
     #neighbors dt { font: .85rem var(--mono); color: var(--orange); }
     #neighbors dd { margin: .3rem 0 .6rem; min-height: 3em; }
     #track-title { color: var(--cream); font: 600 1.25rem/1.4 Space, sans-serif; }
-    :is(#neighbors, #ties, #albums, #filter, #picks, #elements, #records, #playlist-cuts, #discs, #missing-credits, #totals) summary { color: var(--cream); font-size: 1.2rem; }
-    :is(#neighbors, #ties, #albums, #filter, #picks, #elements, #records, #playlist-cuts, #discs, #missing-credits, #totals) fieldset { display: inline-flex; padding: .22rem; border-radius: .7rem; min-width: 0; flex-wrap: wrap; }
-    :is(#neighbors, #ties, #albums, #filter, #picks, #elements, #records, #playlist-cuts, #discs, #missing-credits, #totals) label { padding: .55rem clamp(.45rem, 2vw, .9rem); }
-    :is(#neighbors, #ties, #albums, #filter, #picks, #elements, #records, #playlist-cuts, #discs, #missing-credits, #totals) input:focus-visible + label { outline: 2px solid var(--orange); outline-offset: 2px; }
-    :is(#ties, #albums, #filter, #picks, #elements, #records, #playlist-cuts, #discs, #missing-credits, #totals) .plans { grid-template-columns: 4fr 5fr; }
-    :is(#albums, #filter, #picks) .plans { align-items: start; margin: 1rem 0; }
-    :is(#albums, #filter, #picks) table { margin: 0; font-variant-numeric: tabular-nums; }
-    :is(#albums, #filter, #picks) :is(th, td) { text-align: right; padding: .45rem .28rem; }
-    :is(#albums, #filter, #picks) th[scope=row] { color: inherit; font: inherit; }
-    :is(#albums, #filter, #picks) .next { background: #363653; color: var(--cream); }
+    :is(#neighbors, #ties, #albums, #duration, #filter, #picks, #elements, #records, #playlist-cuts, #discs, #missing-credits, #totals) summary { color: var(--cream); font-size: 1.2rem; }
+    :is(#neighbors, #ties, #albums, #duration, #filter, #picks, #elements, #records, #playlist-cuts, #discs, #missing-credits, #totals) fieldset { display: inline-flex; padding: .22rem; border-radius: .7rem; min-width: 0; flex-wrap: wrap; }
+    :is(#neighbors, #ties, #albums, #duration, #filter, #picks, #elements, #records, #playlist-cuts, #discs, #missing-credits, #totals) label { padding: .55rem clamp(.45rem, 2vw, .9rem); }
+    :is(#neighbors, #ties, #albums, #duration, #filter, #picks, #elements, #records, #playlist-cuts, #discs, #missing-credits, #totals) input:focus-visible + label { outline: 2px solid var(--orange); outline-offset: 2px; }
+    :is(#ties, #albums, #duration, #filter, #picks, #elements, #records, #playlist-cuts, #discs, #missing-credits, #totals) .plans { grid-template-columns: 4fr 5fr; }
+    :is(#albums, #duration, #filter, #picks) .plans { align-items: start; margin: 1rem 0; }
+    :is(#albums, #duration, #filter, #picks) table { margin: 0; font-variant-numeric: tabular-nums; }
+    :is(#albums, #duration, #filter, #picks) :is(th, td) { text-align: right; padding: .45rem .28rem; }
+    :is(#albums, #duration, #filter, #picks) th[scope=row] { color: inherit; font: inherit; }
+    :is(#albums, #duration, #filter, #picks) .next { background: #363653; color: var(--cream); }
     :is(#elements, #records, #playlist-cuts, #discs, #missing-credits, #totals) .plans { align-items: start; margin: 1rem 0; }
     :is(#elements, #records, #playlist-cuts, #discs, #missing-credits, #totals) mark { color: var(--orange); font-weight: bold; }
     :is(#elements, #records, #playlist-cuts, #discs, #missing-credits, #totals) .plans p { margin: .6rem 0 .2rem; }
@@ -94,6 +94,8 @@
     :is(#record-pages, #gap-pages) { display: grid; grid-template-columns: repeat(29, 1fr); gap: 2px; margin: .6rem 0; }
     :is(#record-pages, #gap-pages) i { aspect-ratio: 1; border: 1px solid var(--line); border-radius: 2px; }
     :is(#record-pages, #gap-pages) .read { background: var(--orange); border-color: var(--orange); }
+    #duration td:last-child { font-family: var(--mono); white-space: nowrap; }
+    #duration .next td:last-child, #duration mark { color: var(--orange); font-weight: bold; }
     #picks table { table-layout: fixed; }
     #picks th:last-child { width: 53%; }
     #picks td:last-child { font: .82rem/1.5 var(--mono); }
@@ -119,7 +121,7 @@
       #discs label { grid-column: span 2; }
       #discs label:nth-last-of-type(-n+2) { grid-column: span 3; }
     }
-    @media (max-width: 840px) { :is(#ties, #albums, #filter, #picks, #elements, #records, #playlist-cuts, #discs, #missing-credits, #totals) .plans { grid-template-columns: 100%; gap: .3rem; } }
+    @media (max-width: 840px) { :is(#ties, #albums, #duration, #filter, #picks, #elements, #records, #playlist-cuts, #discs, #missing-credits, #totals) .plans { grid-template-columns: 100%; gap: .3rem; } }
     #limit summary { color: var(--cream); font-size: 1.2rem; }
     #limit .plans { align-items: start; margin: 1.2rem 0 .5rem; }
     #limit .controls { display: flex; flex-wrap: wrap; gap: .65rem 1.2rem; align-items: center; }
@@ -223,6 +225,25 @@
       <div id="gap-rows"></div>
       <p>A 1 means the credit is missing. Page visits exclude the schema.
         <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/dialect.md#missing-composer-credits">Measurements</a></p>
+    </details>
+    <details id="duration">
+      <summary>Does a 40-minute album fit in 40 minutes?</summary>
+      <p>You have 40 minutes of airtime. Which of the first eight Chinook albums can you play in full?</p>
+      <fieldset>
+        <legend>Compare durations in</legend>
+        <input type="radio" name="duration" id="whole-minutes" checked><label for="whole-minutes">Whole minutes</label>
+        <input type="radio" name="duration" id="exact-time"><label for="exact-time">Milliseconds</label>
+      </fieldset>
+      <p id="duration-note" aria-live="polite"></p>
+      <div class="plans">
+        <table aria-label="Albums returned by the selected cutoff">
+          <thead><tr><th scope="col">Album</th><th scope="col">Songs</th><th scope="col">Play time</th></tr></thead>
+          <tbody id="duration-rows"></tbody>
+        </table>
+        <pre id="duration-sql"></pre>
+      </div>
+      <p>Integer division drops the last partial minute. <code>mod()</code> gives the milliseconds left over.
+        <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/dialect.md#track-durations">Measurements</a></p>
     </details>
     <details id="neighbors">
       <summary>Why does track 6 follow track 1?</summary>

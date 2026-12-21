@@ -344,7 +344,23 @@ JOIN_RESULTS = [
 ]
 
 
+PLAY_TIME = """SELECT AlbumId, count(*) AS songs,
+  sum(Milliseconds) / 60000 AS minutes,
+  mod(sum(Milliseconds), 60000) AS ms
+FROM Track WHERE AlbumId <= ?
+GROUP BY AlbumId
+HAVING {cutoff}
+ORDER BY AlbumId"""
+
 REMAINDERS = [
+    ("whole minutes", PLAY_TIME.format(cutoff="minutes <= ?"), [8, 40], (4, 58, 3503)),
+    ("exact time", PLAY_TIME.format(cutoff="sum(Milliseconds) <= ?"), [8, 2400000], (2, 58, 3503)),
+    ("album total", "SELECT sum(Milliseconds),mod(sum(Milliseconds),?) AS ms FROM Track WHERE AlbumId=?",
+     [60000, 1], (1, 4, 20)),
+    ("leftover", "SELECT mod(sum(Milliseconds),count(*)) AS extra FROM Track WHERE AlbumId=?",
+     [1], (1, 4, 20)),
+    ("filtered counts", "SELECT mod(count(*) FILTER (WHERE TrackId>=?),count(*) FILTER (WHERE TrackId<?)) "
+     "AS extra FROM Track WHERE AlbumId=?", [9, 9, 1], (1, 2, 10)),
     ("duration", "SELECT TrackId,mod(Milliseconds,?) AS tail "
      "FROM Track WHERE AlbumId=? ORDER BY TrackId LIMIT ?", [60000, 1, 3], (3, 4, 6)),
     ("minute boundary", "SELECT TrackId,Name,mod(Milliseconds,?) AS tail "
@@ -1407,7 +1423,7 @@ def run(app, env):
                     winners[name] = answer
                 if group == "window filters" and name in ("filter", "where"):
                     filter_results[name] = {"sql": sql, "params": params, **answer, "work": cost}
-                if sql == ALBUM_COUNTS:
+                if sql == ALBUM_COUNTS or (group == "remainders" and name in ("whole minutes", "exact time")):
                     album_results[name] = {"sql": sql, "params": params, **answer, "work": cost}
                 if name == "album CTE" and answer["rows"] != album_results["long albums"]["rows"]:
                     raise ValueError("album counts changed in the CTE")

@@ -386,6 +386,21 @@ def coverage(page, url):
         assert json.loads(run["rows"][0][0])[1][0] == first
         press(page, "#elements input:checked", "ArrowRight")
     albums = json.loads((SITE / "albums.json").read_text())
+    visit(page, url + "coverage.html#duration", "#duration[open] #duration-sql mark")
+    for name, over in (("whole minutes", ["1", "4"]), ("exact time", [])):
+        run = albums[name]
+        statement = run["sql"]
+        for value in run["params"]:
+            statement = statement.replace("?", str(value), 1)
+        assert page.locator("#duration-sql").text_content() == statement
+        assert page.inner_text("#duration-sql mark") == statement.splitlines()[-2]
+        cells = [str(x) for album, songs, minutes, ms in run["rows"]
+                 for x in (album, songs, f"{minutes}:{ms/1000:06.3f}")]
+        assert page.locator("#duration-rows :is(th,td)").all_text_contents() == cells
+        assert page.locator("#duration-rows .next th").all_text_contents() == over
+        assert ("415 milliseconds" in page.inner_text("#duration-note")) == bool(over)
+        fits(page)
+        press(page, "#duration input:checked", "ArrowRight")
     visit(page, url + "coverage.html#albums", "#albums[open] #album-sql mark")
     for name, previous in (("all albums", 4), ("long albums", 1)):
         run = albums[name]

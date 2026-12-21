@@ -309,6 +309,8 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   never in column metadata, ORDER BY positions or DISTINCT. Apply HAVING before pagination.
   Keep constants in written order. Bind them before WHERE and test leading subtraction on count(*).
   Use sql::projections for physical and derived inputs. Keep the second aggregate hidden through binding.
+  Carry its FILTER to the final hidden slot. Test independent FILTER parameters on both operands and
+  overflow on a filtered sum in test_mod_aggregates and bindings/fixture.py.
   Stream a lone count(*) with a sign or constant, but use the group evaluator for two aggregates.
   Test 65,537 rows in test_arithmetic_preserves_count_shortcut and check test_aggregate_pairs.
   Apply each sign to its own numeric aggregate before arithmetic or comparison. Preserve the raw fields separately

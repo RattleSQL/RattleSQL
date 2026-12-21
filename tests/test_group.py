@@ -414,6 +414,45 @@ class GroupTests(DatabaseCase):
                      "SELECT avg(x)>2 AS a FROM t HAVING a=1")
         self.cli("SELECT count(*)>? FROM t", "text:2", error=True)
 
+    def test_mod_aggregates(self):
+        rows = [(1, 1.5, 1), (1, 2, 2), (1, 2, 3), (2, None, 4), (3, -4.25, 5), (3, 0, 6)]
+        for layout in ("", " WITHOUT ROWID"):
+            self.create("CREATE TABLE t(g INTEGER,v REAL,id INTEGER PRIMARY KEY)" + layout, 512, rows)
+            for source in ("t", "(SELECT id,g,v FROM t ORDER BY id LIMIT 6) AS q"):
+                self.compare(
+                    f"SELECT mod(count(*),4),mod(7,count(*)),mod(count(*),0),mod(NULL,count(*)) FROM {source}",
+                    f"SELECT mod(count(*),2) FROM {source} WHERE g=9",
+                    f"SELECT mod(sum(v),count(*)),mod(2,avg(v)),mod(total(v),2) FROM {source} WHERE g=9",
+                    f"SELECT g,mod(sum(DISTINCT v),2.5) AS r,mod(5.25,min(v)),mod(total(v),avg(v)) "
+                    f"FROM {source} GROUP BY g ORDER BY r,g",
+                    f"SELECT g,mod(max(v),sum(id)) AS r FROM {source} GROUP BY g HAVING r<1 ORDER BY r,g",
+                    f"SELECT DISTINCT mod(count(*),2) AS r FROM {source} GROUP BY g ORDER BY r",
+                    f"SELECT mod(sum(v) FILTER (WHERE id>1),2),mod(9,count(*) FILTER (WHERE v>1)) FROM {source}",
+                    f"SELECT g,mod(sum(v) FILTER (WHERE id>1),count(*) FILTER (WHERE mod(id,2))) AS r,"
+                    f"count(*) FROM {source} GROUP BY g ORDER BY r,g",
+                )
+        self.create("""CREATE TABLE t(g INTEGER,v INTEGER,id INTEGER PRIMARY KEY);
+                       CREATE INDEX ix ON t(g);
+                       INSERT INTO t VALUES(4,1,-1),(4,1,0),(4,3,2),(5,-4,4);""")
+        for access in ("INDEXED BY ix", "NOT INDEXED"):
+            self.compare(
+                f"SELECT mod(sum(id),count(*) FILTER (WHERE mod(g,id))) FROM t {access} WHERE g=4",
+                f"SELECT mod(sum(rowid),sum(id) FILTER (WHERE v>1)) FROM t {access} WHERE g=4",
+                f"SELECT mod(sum(id),sum(id) FILTER (WHERE id>0)) FROM t {access} WHERE g=4",
+            )
+        self.compare("SELECT mod(sum(a.id),count(b.id) FILTER (WHERE b.v>0)) FROM t a LEFT JOIN t b ON b.id=a.v",
+                     "WITH q AS (SELECT v,id FROM t) SELECT mod(count(*),sum(q.v)) FROM q")
+        for expr in ("mod(sum(v),g)", "mod(g,count(*))", "mod(group_concat(v),2)", "mod(sum(v),*)",
+                     "mod(?,count(*))", "mod(sum(v),count(*) FILTER (WHERE missing=1))",
+                     "mod(count(*),min(bad.v))", "mod(1,sum(v),2)"):
+            self.cli(f"SELECT {expr} FROM t LIMIT 0", error=True)
+        self.cli("SELECT id FROM t WHERE mod(sum(v),2)", error=True)
+        self.create("CREATE TABLE t(v)", rows=[(2**63-1,), (1,)])
+        self.cli("SELECT mod(count(*),sum(v)) FROM t", error=True)
+        self.compare("SELECT mod(count(*),sum(v) FILTER (WHERE v<5)) FROM t")
+        self.create("CREATE TABLE t(s TEXT)", rows=[("8",)])
+        self.cli("SELECT mod(3,min(s)) FROM t", error=True)
+
     def test_aggregate_pairs(self):
         rows = [(1, 1, 3), (2, 1, 3), (3, 2, None), (4, 3, 0), (5, 4, -4), (6, 4, 2)]
         self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,g INTEGER,n INTEGER)", 512, rows)
@@ -552,6 +591,11 @@ class GroupTests(DatabaseCase):
         signed = subprocess.run([BINARY, self.file, "--stats", "SELECT -count(*) FROM t"],
                                 check=True, capture_output=True, text=True, timeout=10)
         self.assertEqual(signed.stdout, "[-65537]\n")
+        remainder = subprocess.run([BINARY, self.file, "--stats", "SELECT mod(count(*),2) FROM t"],
+                                   check=True, capture_output=True, text=True, timeout=10)
+        self.assertEqual(remainder.stdout, "[1.0]\n")
+        self.assertEqual(remainder.stderr, run.stderr)
+        self.compare("SELECT mod(9,count(*)) FROM (SELECT id FROM t)")
         # One row beyond the group buffer. Count the inner stream once,
         # then apply the sign and comparison to the final count.
         self.compare("SELECT count(*) FROM (SELECT n FROM t)",
