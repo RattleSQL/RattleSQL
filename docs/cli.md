@@ -809,7 +809,19 @@ Both functions accept text, integers and NULL as values. NULL becomes
 JSON `null`. Stored text stays quoted, even when it contains valid JSON.
 An empty input yields `[]` or `{}`. Without an inner ORDER BY, elements
 follow scan order. Use DISTINCT on a single array column to remove duplicates.
-For an array of objects, use `json_group_array(json_object('title', Name))`.
+On main, each object in an array can have up to 16 fields.
+
+```sql
+SELECT json_group_array(
+  json_object('id', TrackId, 'title', Name, 'ms', Milliseconds)
+  ORDER BY TrackId
+) AS tracks
+FROM Track WHERE AlbumId = 1;
+```
+
+Use literal text keys. Each value can be a column or a JSON read on a column.
+Duplicate keys keep their order. DISTINCT on constructed objects is unsupported.
+[Try](https://rattlesql.dev/coverage.html#records) adding titles to a playlist of IDs.
 
 On main, a JSON read can supply each array element or object value.
 [Try](https://rattlesql.dev/coverage.html#elements) the two arrows on the same track lists.

@@ -668,6 +668,22 @@ On main, `make catalogue` checks these and three more queries against SQLite
 result string, including quotes and escapes. SQLite 3.44 can lose the JSON
 subtype during sorting, so these checks require SQLite 3.45 or newer.
 
+### One album, three plans
+
+[Try](https://rattlesql.dev/coverage.html#records) loading the ten tracks on album 1.
+The album index holds the album ID and the rowid, which is also the track ID.
+
+| Fields in each object | Plan | Data page visits | Records decoded |
+|---|---|---:|---:|
+| Track and album IDs | Index only | 2 | 10 |
+| IDs, title and duration | Index then table | 4 | 20 |
+| IDs, title and duration | Table scan | 58 | 3,503 |
+
+The last two queries return identical JSON, down to the order of keys.
+Only the scan specifies `NOT INDEXED`. The [test](../tools/catalogue.py) compares
+the entire string with SQLite through the CLI, Python and Node.js. Run
+`make catalogue` with SQLite 3.45 or newer. Counts exclude schema reads.
+
 ### JSON track lists
 
 Chinook album 1 has ten tracks. Its [ordered ID array](cli.md#json-aggregates)

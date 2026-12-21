@@ -18,7 +18,9 @@ pub enum Format {
 #[derive(Clone, PartialEq)]
 pub enum Shape {
     Array,
-    Records(String), // one literal field name in each object
+    // The first field uses the ordinary aggregate argument. Each further
+    // field carries a literal key, a resolved slot and an optional JSON read.
+    Records(String, Vec<(String, usize, Option<crate::json::Call>)>),
     Object(TextArg), // literal or key column
 }
 
@@ -265,7 +267,7 @@ fn json(rows: &[Row], ids: &[usize], shape: &Shape, call: Option<&crate::json::C
                 }
                 append(&mut out, ":", room)?;
             }
-            Shape::Records(key) => {
+            Shape::Records(key, _) => {
                 append(&mut out, "{", room)?;
                 quote(&mut out, key, room)?;
                 append(&mut out, ":", room)?;
@@ -273,7 +275,16 @@ fn json(rows: &[Row], ids: &[usize], shape: &Shape, call: Option<&crate::json::C
             Shape::Array => {}
         }
         element(&mut out, if k == width { &id } else { &row.fields[k] }, call, room)?;
-        if matches!(shape, Shape::Records(_)) { append(&mut out, "}", room)?; }
+        if let Shape::Records(_, fields) = shape {
+            for (key, slot, read) in fields {
+                append(&mut out, ",", room)?;
+                quote(&mut out, key, room)?;
+                append(&mut out, ":", room)?;
+                let source = if *slot == width { &id } else { &row.fields[*slot] };
+                element(&mut out, source, read.as_ref(), room)?;
+            }
+            append(&mut out, "}", room)?;
+        }
     }
     append(&mut out, if object { "}" } else { "]" }, room)?;
     Ok(Value::Text(out))

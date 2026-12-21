@@ -139,6 +139,15 @@ def parameter_cases(path):
              "json_group_array(doc -> ?) FROM documents WHERE id>=?", ["$.a", "a", "a", 1]),
             ("SELECT json_group_array(json_extract(doc,?,?)) FILTER (WHERE id>=?) AS data "
              "FROM documents WHERE id<=?", ["$.a", "$.a[1]", 2, 6]),
+            ("SELECT json_group_array(json_object('id',id,'label',label)) AS records FROM names WHERE id<=?", [7]),
+            ("SELECT json_group_array(json_object('v',value,'id',k)) FROM keyed WHERE k=?", [3]),
+            ("SELECT json_group_array(json_object('id',id,'v',doc -> ?,'plain',doc ->> ?)) "
+             "FILTER (WHERE id>?) AS items FROM documents WHERE id<?", ["a", "a", 0, 7]),
+            ("SELECT json_group_array(json_object('id',id,'pair',json_extract(doc,?,?),'more',json(doc))) "
+             "FROM documents WHERE id=?", ["$.a", "$.b", 3]),
+            ("SELECT json_group_array(json_object('id',id,'value',label)) FROM names WHERE id>?", [10]),
+            ("SELECT json_group_array(json_object('id',n.id,'tag',n.label,'value',d.doc -> ?)) "
+             "FROM names n LEFT JOIN documents d ON n.id=d.id WHERE n.id<=?", ["a", 8]),
             ("SELECT json_group_array(json_object('entry',doc -> ?)) FILTER (WHERE id<=?) FROM documents", ["a", 5]),
             ("SELECT json_group_object(id,json_extract(doc,?)) AS keyed FROM documents WHERE id<=?", ["$.a", 6]),
             ("SELECT json_group_array(DISTINCT doc ->> ?) FROM documents WHERE id>=?", ["a", 1]),
@@ -599,6 +608,10 @@ def parameter_cases(path):
         ])
         if sqlite3.sqlite_version_info >= (3, 45):
             cases.extend([
+                ("SELECT json_group_array(json_object('id',id,'title',label) ORDER BY id DESC) "
+                 "AS details FROM names WHERE id>?", [2]),
+                ("SELECT json_group_array(json_object('id',id,'n',json_array_length(doc,?)) ORDER BY id) "
+                 "FILTER (WHERE id>?) AS items FROM documents WHERE id<?", ["$.a", 0, 7]),
                 ("SELECT json_group_array(DISTINCT json_extract(doc,?) ORDER BY id DESC) FILTER (WHERE id>=?) "
                  "AS elements FROM documents WHERE id<=?", ["$.a", 2, 6]),
                 ("SELECT json_group_object(x.id,y.doc -> ? ORDER BY x.id) AS objects FROM names x LEFT JOIN "
@@ -1012,6 +1025,8 @@ def parameter_cases(path):
 # The storage class is only known while scanning. These statements
 # expose column names first and fail before delivering a single result row.
 DATA_ERRORS = [
+    ("SELECT json_group_array(json_object('id',id,'v',label->?)) AS list FROM names WHERE id>?", ["$", 1], "list"),
+    ("SELECT json_group_array(json_object('id',id,'v',raw)) AS bad FROM sample WHERE id=?", [5], "bad"),
     ("SELECT json_group_array(json_extract(label,?)) AS elements FROM names WHERE id>?", ["$", 1], "elements"),
     ("SELECT json_group_array(DISTINCT raw -> ?) AS payload FROM sample WHERE id=?", ["$", 2], "payload"),
     ("SELECT json_group_object(id,raw ->> ?) AS items FROM sample WHERE id=?", ["$", 5], "items"),
@@ -1049,6 +1064,11 @@ DATA_ERRORS = [
 
 
 REJECTED = [
+    ("SELECT json_group_array(json_object('id',id,?,label)) FROM names", ["n"]),
+    ("SELECT json_group_array(json_object('id',id,'n',missing)) FROM names WHERE id=?", [1]),
+    ("SELECT json_group_array(json_object('id',id,'n',doc -> ?)) FROM documents", [-1]),
+    ("SELECT json_group_array(json_object('id',id,'n',json_extract(doc,?))) FROM documents", ["$["]),
+    ("SELECT json_group_array(json_object('id',id,'n',doc -> ?)) FROM documents", []),
     ("SELECT json_group_array(json_object(?)) WHERE 0", ["id"]),
     ("SELECT json_group_array(json_array(?,?)) WHERE 0", [1]),
     ("SELECT json_object(?,?)", [None, 1]),

@@ -299,6 +299,17 @@ def coverage(page, url):
         fits(page)
         press(page, "#picks input:checked", "ArrowLeft")
     elements = json.loads((SITE / "elements.json").read_text())
+    visit(page, url + "coverage.html#records", "#records[open] #record-sql mark")
+    for name, token in (("IDs", "'id'"), ("details", "'title'"), ("scan", "NOT INDEXED")):
+        run = elements["records"][name]
+        sql = run["sql"].replace("?", str(run["params"][0]))
+        assert page.locator("#record-sql").text_content() == sql
+        assert page.inner_text("#record-sql mark").startswith(token)
+        assert json.loads(page.inner_text("#record-result")) == json.loads(run["rows"][0][0])[0]
+        cost = run["work"]
+        assert page.locator("#record-pages i.read").count() == cost["pages"]
+        assert page.inner_text("#record-work") == f"{cost['pages']} page visits · {cost['decoded']:,} records decoded"
+        press(page, "#records input:checked", "ArrowRight")
     visit(page, url + "coverage.html#elements", "#elements[open] #element-sql mark")
     for name, arrow, first in (("nested arrays", "->", 2), ("quoted arrays", "->>", "[")):
         run = elements[name]

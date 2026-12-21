@@ -37,7 +37,7 @@ function showRows(item, name, {columns, rows}) {
 
 function openRequest() {
   const item = document.getElementById(location.hash.slice(1));
-  if (item?.matches('#extra, #navigation, #frames, #credits, #neighbors, #albums, #filter, #picks, #elements, #ties, #limit, #tracks-never-sold, #self-titled, #catalogue details, #issues details, #airports details')) {
+  if (item?.matches('#extra, #navigation, #frames, #credits, #neighbors, #albums, #filter, #picks, #elements, #records, #ties, #limit, #tracks-never-sold, #self-titled, #catalogue details, #issues details, #airports details')) {
     item.open = true;
     item.scrollIntoView();
   }
@@ -262,6 +262,31 @@ function showPicks(runs) {
   display();
 }
 
+function showRecords(runs) {
+  const notes = {
+    IDs: 'The album index holds both IDs. The track table stays closed.',
+    details: 'Two index pages locate the tracks. Two table pages supply the titles and durations.',
+    scan: 'The same ten tracks come back, byte for byte. The reader checks all 3,503 tracks.',
+  };
+  function display() {
+    const name = document.querySelector('#records input:checked').value;
+    const {sql, params, rows, work} = runs[name];
+    const grid = document.getElementById('record-pages');
+    grid.replaceChildren();
+    for (let i = 0; i < runs.scan.work.pages; i++) {
+      append(grid, 'i').classList.toggle('read', i < work.pages);
+    }
+    document.getElementById('record-work').textContent =
+      work.pages + ' page visits · ' + work.decoded.toLocaleString('en-US') + ' records decoded';
+    document.getElementById('record-note').textContent = notes[name];
+    document.getElementById('record-result').textContent = JSON.stringify(JSON.parse(rows[0][0])[0], null, 2);
+    const clause = name === 'IDs' ? "'id'" : name === 'details' ? "'title'" : 'NOT INDEXED';
+    showClause(document.getElementById('record-sql'), sql, params, clause);
+  }
+  document.querySelector('#records fieldset').addEventListener('change', display);
+  display();
+}
+
 function showElements(runs) {
   function display() {
     const quoted = document.getElementById('as-text').checked;
@@ -420,6 +445,7 @@ async function report() {
   showFilter(filters);
   showPicks(filters.picks);
   showElements(elements);
+  showRecords(elements.records);
   showAlbums(albums);
   showTies(ties);
   showNeighbors(neighbors, around);

@@ -38,5 +38,64 @@
       "pages": 58,
       "decoded": 3503
     }
+  },
+  "records": {
+    "IDs": {
+      "sql": "SELECT json_group_array(\n  json_object(\n    'id', TrackId, 'album', AlbumId\n  ) ORDER BY TrackId\n) AS tracks\nFROM Track\nWHERE AlbumId=?",
+      "params": [
+        1
+      ],
+      "columns": [
+        "tracks"
+      ],
+      "rows": [
+        [
+          "[{\"id\":1,\"album\":1},{\"id\":6,\"album\":1},{\"id\":7,\"album\":1},{\"id\":8,\"album\":1},{\"id\":9,\"album\":1},{\"id\":10,\"album\":1},{\"id\":11,\"album\":1},{\"id\":12,\"album\":1},{\"id\":13,\"album\":1},{\"id\":14,\"album\":1}]"
+        ]
+      ],
+      "work": {
+        "rows": 1,
+        "pages": 2,
+        "decoded": 10
+      }
+    },
+    "details": {
+      "sql": "SELECT json_group_array(\n  json_object(\n    'id', TrackId, 'album', AlbumId,\n    'title', Name, 'ms', Milliseconds\n  ) ORDER BY TrackId\n) AS tracks\nFROM Track\nWHERE AlbumId=?",
+      "params": [
+        1
+      ],
+      "columns": [
+        "tracks"
+      ],
+      "rows": [
+        [
+          "[{\"id\":1,\"album\":1,\"title\":\"For Those About To Rock (We Salute You)\",\"ms\":343719},{\"id\":6,\"album\":1,\"title\":\"Put The Finger On You\",\"ms\":205662},{\"id\":7,\"album\":1,\"title\":\"Let's Get It Up\",\"ms\":233926},{\"id\":8,\"album\":1,\"title\":\"Inject The Venom\",\"ms\":210834},{\"id\":9,\"album\":1,\"title\":\"Snowballed\",\"ms\":203102},{\"id\":10,\"album\":1,\"title\":\"Evil Walks\",\"ms\":263497},{\"id\":11,\"album\":1,\"title\":\"C.O.D.\",\"ms\":199836},{\"id\":12,\"album\":1,\"title\":\"Breaking The Rules\",\"ms\":263288},{\"id\":13,\"album\":1,\"title\":\"Night Of The Long Knives\",\"ms\":205688},{\"id\":14,\"album\":1,\"title\":\"Spellbound\",\"ms\":270863}]"
+        ]
+      ],
+      "work": {
+        "rows": 1,
+        "pages": 4,
+        "decoded": 20
+      }
+    },
+    "scan": {
+      "sql": "SELECT json_group_array(\n  json_object(\n    'id', TrackId, 'album', AlbumId,\n    'title', Name, 'ms', Milliseconds\n  ) ORDER BY TrackId\n) AS tracks\nFROM Track NOT INDEXED\nWHERE AlbumId=?",
+      "params": [
+        1
+      ],
+      "columns": [
+        "tracks"
+      ],
+      "rows": [
+        [
+          "[{\"id\":1,\"album\":1,\"title\":\"For Those About To Rock (We Salute You)\",\"ms\":343719},{\"id\":6,\"album\":1,\"title\":\"Put The Finger On You\",\"ms\":205662},{\"id\":7,\"album\":1,\"title\":\"Let's Get It Up\",\"ms\":233926},{\"id\":8,\"album\":1,\"title\":\"Inject The Venom\",\"ms\":210834},{\"id\":9,\"album\":1,\"title\":\"Snowballed\",\"ms\":203102},{\"id\":10,\"album\":1,\"title\":\"Evil Walks\",\"ms\":263497},{\"id\":11,\"album\":1,\"title\":\"C.O.D.\",\"ms\":199836},{\"id\":12,\"album\":1,\"title\":\"Breaking The Rules\",\"ms\":263288},{\"id\":13,\"album\":1,\"title\":\"Night Of The Long Knives\",\"ms\":205688},{\"id\":14,\"album\":1,\"title\":\"Spellbound\",\"ms\":270863}]"
+        ]
+      ],
+      "work": {
+        "rows": 1,
+        "pages": 58,
+        "decoded": 3503
+      }
+    }
   }
 }

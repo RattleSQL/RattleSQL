@@ -28,8 +28,8 @@
   Keep the interleaved cases on unindexed tables. They intentionally compare exact SQLite tie
   order when output positions and hidden sort keys interact. Preserve the seeds and row order.
   Recheck ties.json, neighbors.json, around.json, albums.json, elements.json and filter.json in `make catalogue`.
-  Compare typed results
-  from the same query in each client. Keep the highlighted SQL and keyboard choices in webcheck.py.
+  For the track records, compare both complete JSON strings and the ID projection. Keep the three
+  plans on the same album and exclude schema reads. Compare typed results from each client. Keep the highlighted SQL and keyboard choices in webcheck.py.
   For `window_scale.py`, rotate frame widths and verify counts, sums, extrema, types and page visits
   outside the timer. Report timing variation. Keep timing out of pass or fail decisions.
   In filtered runs, keep v equal to i except where NULL. SQLite aggregates v to check guarded rowids.

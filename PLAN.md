@@ -15,10 +15,9 @@ disposable files until locking, atomicity, durability and recovery have independ
 The pathless [writer](writer/README.md) and [SQL recovery demo](docs/transactions.md#one-query-two-answers)
 share a parser. Only disposable tests can persist a transaction.
 
-**Next action.** Extend JSON_GROUP_ARRAY(JSON_OBJECT(...)) from one field to complete track records.
-Bind each label and column in src/sql.rt, including index remapping. In src/group.rt share the escaping
-and byte budget across fields. Test column order, rowids, FILTER, empty input and secondary lookups.
-Compare the same Chinook IDs, names and durations in the CLI, Python and Node with `make catalogue`.
+**Next action.** Support UPPER(SUBSTR(...)) in projections, groups and joins alongside LOWER.
+Start with the pinned groupby.sqltest line 163. Compare mixed-case ASCII, multibyte text and NULs.
+Use `make joins dialect bindings-test catalogue`. Check group order and one Chinook request across both drivers.
 
 Run `make test matrix dialect` for reads. [The 358 reads](docs/dialect.md) compare one closed
 snapshot with SQLite. For new matches run `make dialect-record` and review the named changes.
@@ -45,7 +44,7 @@ The C API accepts paths and complete byte images. Column names arrive before sca
   shared library, then the current packages in fresh processes. Set `RATTLESQL_PREVIOUS` to reuse old builds.
   New drivers reject the old engine on import. Node must resolve native symbols before the first query.
 - `make bindings-corpus bindings-node-corpus` compares [91 queries](docs/corpus.md) with SQLite.
-  [663 binding cases](bindings/fixture.py) also compare integer, text, BLOB and NULL parameters on both sources.
+  [671 binding cases](bindings/fixture.py) also compare integer, text, BLOB and NULL parameters on both sources.
   [BINARY equality](docs/indexes.md#text-and-blob-parameters) can use a covering index.
   `make bindings-indexes` compares the Linux read traces with scans. No non-binary text comparisons.
   [Parameter slices](bindings/README.md#what-was-checked) have checked bounds and contents.
@@ -196,6 +195,8 @@ languages and the acceptance details are working proposals.
     Recheck numeric arrow operands on SQLite 3.45 and 3.46. Keep pinned samples separate.
     [JSON constructors](docs/cli.md#building-json) retain the subtype in CASE, IFNULL and COALESCE.
     Use test_constructor_subtypes for skipped expressions and test_json_constructor_limits for nested output.
+    [Track records](https://rattlesql.dev/coverage.html#records) allow 16 fields. Compare ten IDs on two
+    index pages with complete JSON on four pages and a 58-page scan in `make catalogue`.
     [Nested lists](https://rattlesql.dev/coverage.html#elements) preserve direct JSON fragments. Test DISTINCT
     on extracted values, seven Chinook queries on SQLite 3.45+ and agg-functions.sqltest lines 388 and 395.
   - [Per-album numbering](docs/dialect.md#longest-tracks) matches SQLite in four Chinook queries.

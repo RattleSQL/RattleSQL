@@ -369,6 +369,41 @@ SELECT json_group_array(
 ) AS albums
 FROM q"""
 
+RECORD_SQL = """SELECT json_group_array(
+  json_object(
+    'id', TrackId, 'album', AlbumId{details}
+  ) ORDER BY TrackId
+) AS tracks
+FROM Track{hint}
+WHERE AlbumId=?"""
+
+DETAILS = ",\n    'title', Name, 'ms', Milliseconds"
+RECORD_QUERIES = [
+    ("IDs", RECORD_SQL.format(details="", hint=""), (1, 2, 10)),
+    ("details", RECORD_SQL.format(details=DETAILS, hint=""), (1, 4, 20)),
+    ("scan", RECORD_SQL.format(details=DETAILS, hint=" NOT INDEXED"), (1, 58, 3503)),
+]
+
+
+def check_records(run):
+    replay = {}
+    for name, sql, expected in RECORD_QUERIES:
+        params = [1]
+        answer, cost = run(sql, params)
+        if not answer or (cost["rows"], cost["pages"], cost["decoded"]) != expected:
+            raise ValueError(f"unexpected work for {name}: {cost}")
+        replay[name] = {"sql": sql, "params": params, **answer, "work": cost}
+        print(f"track records · {name} · {cost}", flush=True)
+    full = replay["details"]["rows"]
+    if full != replay["scan"]["rows"]:
+        raise ValueError("album lookup and table scan disagree")
+    ids = [{"id": t["id"], "album": t["album"]} for t in json.loads(full[0][0])]
+    if ids != json.loads(replay["IDs"]["rows"][0][0]):
+        raise ValueError("covered and detailed track IDs disagree")
+    if replay != json.loads((ROOT / "site/elements.json").read_text())["records"]:
+        raise ValueError("review track records in site/elements.json")
+
+
 JSON_ELEMENTS = [
     ("first two", ALBUM_IDS + "SELECT json_group_array(json_extract(ids,?,?) ORDER BY AlbumId) AS picks FROM q",
      [1, 3, "$[0]", "$[1]"], (1, 58, 3503)),
@@ -1020,6 +1055,7 @@ def run(app, env):
             # SQLite 3.44 can lose the JSON subtype while sorting aggregate inputs.
             if sqlite3.sqlite_version_info >= (3, 45):
                 lists += JSON_ELEMENTS
+                check_records(lambda sql, params: measure(app, env, node, db, path, image, sql, params))
             for name, sql, params, expected in lists:
                 answer, cost = measure(app, env, node, db, path, image, sql, params)
                 if not answer or (cost["rows"], cost["pages"], cost["decoded"]) != expected:

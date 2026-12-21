@@ -235,6 +235,8 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   Only an immediate JSON consumer sees the subtype. Keep ->> plain even for arrays. In DISTINCT compare
   extracted SQL values, retaining the first qualifying row's subtype and order fields. Test '[1]' vs [1]
   in test_distinct_json_elements and reject REALs before deduplication. Bound retained keys and output.
+  Bind all JSON_OBJECT fields before planning index access. Select each stored slot, then remap every
+  field on a covering lookup. Compare rowid, WITHOUT ROWID and joined inputs in test_json_records.
   Keep each aggregate's separator or object key and order columns. In Groups::inputs reuse one scratch vector,
   filter before DISTINCT, then sort the surviving positions. Check for unsupported REAL list values before
   DISTINCT can hide one side of a 1 vs 1.0 tie. Test conflicting directions in the same SELECT.

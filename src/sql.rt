@@ -586,8 +586,7 @@ pub fn key_call(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) -> Pr
     if let Some((field, slice)) = slice_call(t, params, next)? {
         let expression = start[..start.len()-t.rest.len()].to_string();
         let label = alias(t, false)?;
-        let item = Item { kind: Kind::Key, field, expression, label, secondary: None, order: Vec::new(),
-                          choice: None, filter: None, window: None };
+        let item = Item::key(field, expression, label);
         return Ok(Some((item, Calculation::Key(Key::Slice(slice)))));
     }
     let json = crate::json::start(t);
@@ -616,7 +615,7 @@ pub fn key_call(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) -> Pr
     };
     let expression = start[..start.len()-t.rest.len()].to_string();
     let label = alias(t, false)?;
-    let item = Item { kind: Kind::Key, field, expression, label, secondary: None, order: Vec::new(), choice: None, filter: None, window: None };
+    let item = Item::key(field, expression, label);
     Ok(Some((item, Calculation::Key(op))))
 }
 
@@ -1716,7 +1715,7 @@ pub fn window_item(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) ->
     t.rest = probe.rest;
     let expression = start[..start.len()-t.rest.len()].to_string();
     let label = alias(t, false)?;
-    Ok(Some(Item { kind, field, label, expression, secondary: None, order: Vec::new(),
+    Ok(Some(Item { kind, field, label, expression, secondary: None, fields: Vec::new(), order: Vec::new(),
                    choice: None, filter: None, window: Some(WindowSpec { call, input, source }) }))
 }
 
@@ -1738,6 +1737,7 @@ pub struct Item {
     pub label: Option<String>,
     pub expression: String,
     secondary: Option<Reference>,
+    fields: Vec<(String, Reference, Option<crate::json::Call>)>,
     order: Vec<(Reference, Direction)>,
 }
 
@@ -1749,11 +1749,16 @@ fn aggregate_slot(name: &Reference, table: &Table, scope: &Scope, ordering: bool
     if slot == table.cols.len() { return Ok(slot); }
     let col = &table.cols[slot];
     if ordering && !col.binary { return Err("ordering requires BINARY collation"); }
-    if !ordering && col.real { return Err("REAL separators and JSON keys are unsupported"); }
+    if !ordering && col.real { return Err("REAL separators and JSON fields are unsupported"); }
     Ok(col.stored)
 }
 
 impl Item {
+    fn key(field: Reference, expression: String, label: Option<String>) -> Self {
+        Self { kind: Kind::Key, field, expression, label, secondary: None, fields: Vec::new(),
+               order: Vec::new(), choice: None, filter: None, window: None }
+    }
+
     pub fn needs_buffer(&self) -> bool { self.window.is_some() || self.filter.is_some() || self.choice.is_some() }
 
     fn bind(mut self, table: &Table, scope: &Scope) -> Check<Self> {
@@ -1764,6 +1769,11 @@ impl Item {
                     _ => return Err("unexpected secondary argument"),
                 };
                 *arg = TextArg::Column(aggregate_slot(&field, table, scope, false)?);
+            }
+            if let Format::Json(Shape::Records(_, columns), _) = format {
+                for (key, name, op) in std::mem::take(&mut self.fields) {
+                    columns.push((key, aggregate_slot(&name, table, scope, false)?, op));
+                }
             }
             for (name, desc) in std::mem::take(&mut self.order) {
                 keys.push((aggregate_slot(&name, table, scope, true)?, desc));
@@ -1785,8 +1795,8 @@ fn separator_literal(t: &mut Tokens<'_>) -> Check<String> {
     Ok(if null { String::new() } else { out })
 }
 
-// An object aggregate takes its key before the value. A single-field
-// json_object constructor inside an array preserves the JSON subtype.
+// The aggregate's primary input supplies the first JSON_OBJECT field.
+// Resolve additional value columns alongside the secondary inputs.
 fn json_arguments(t: &mut Tokens<'_>, distinct: bool, shape: &mut Shape) -> Check<Option<Reference>> {
     let mut secondary = None;
     if let Shape::Object(key) = shape {
@@ -1803,7 +1813,7 @@ fn json_arguments(t: &mut Tokens<'_>, distinct: bool, shape: &mut Shape) -> Chec
     } else if matches!(shape, Shape::Array) && t.eat("json_object") {
         if distinct { return Err("DISTINCT JSON objects are unsupported"); }
         t.expect("(")?;
-        *shape = Shape::Records(t.literal()?);
+        *shape = Shape::Records(t.literal()?, Vec::new());
         t.expect(",")?;
     }
     Ok(secondary)
@@ -1826,6 +1836,7 @@ fn operand_item(t: &mut Tokens<'_>) -> Check<Item> {
 fn bound_operand(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) -> Prepared<Item> {
     let saved = t.rest;
     let mut secondary = None;
+    let mut fields = Vec::new();
     let mut order = Vec::new();
     let string_agg = t.eat("string_agg");
     let mut kind = if string_agg || t.eat("group_concat") {
@@ -1869,7 +1880,18 @@ fn bound_operand(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) -> P
         };
         if let Kind::List(_, Format::Json(shape, call), _) = &mut kind {
             *call = element_call(t, op, params, next)?;
-            if matches!(shape, Shape::Records(_)) { t.expect(")")?; }
+            if matches!(shape, Shape::Records(..)) {
+                while t.eat(",") {
+                    if fields.len() == 15 { return Err(PrepareError::Sql("at most 16 fields per JSON record")); }
+                    let label = t.literal()?;
+                    t.expect(",")?;
+                    let read = crate::json::start(t);
+                    if t.eat("null") { return Err(PrepareError::Sql("expected a JSON field column")); }
+                    let field = reference(t, false)?;
+                    fields.push((label, field, element_call(t, read, params, next)?));
+                }
+                t.expect(")")?;
+            }
         }
         if let Kind::List(distinct, Format::Concat(sep), _) = &mut kind {
             if t.eat(",") {
@@ -1901,7 +1923,7 @@ fn bound_operand(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) -> P
         reference(t, true)?
     };
     let expression = saved[..saved.len() - t.rest.len()].trim_start().to_string();
-    Ok(Item { kind, field, label: None, expression, secondary, order, choice: None, filter: None, window: None })
+    Ok(Item { kind, field, label: None, expression, secondary, fields, order, choice: None, filter: None, window: None })
 }
 
 fn sign(t: &mut Tokens<'_>) -> Option<bool> {
@@ -2231,6 +2253,9 @@ fn group_index(bounds: &mut Bounds, key: usize, table_root: u32, slots: &mut [us
         if let Kind::List(_, format, keys) = kind {
             if let Format::Concat(TextArg::Column(slot)) | Format::Json(Shape::Object(TextArg::Column(slot)), _) = format {
                 remap(slot)?;
+            }
+            if let Format::Json(Shape::Records(_, fields), _) = format {
+                for (_, slot, _) in fields { remap(slot)?; }
             }
             for (slot, _) in keys { remap(slot)?; }
         }
@@ -2775,7 +2800,7 @@ fn fallback_item(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) -> P
     let expression = start[..start.len()-t.rest.len()].to_string();
     let label = alias(t, false)?;
     let field = column.unwrap_or(Reference { owner: None, column: None });
-    let item = Item { kind: Kind::Key, field, expression, label, secondary: None, order: Vec::new(), choice: None, filter: None, window: None };
+    let item = Item::key(field, expression, label);
     Ok(Some((item, None, Some(Calculation::Fallback { constant, prefer_column }), None)))
 }
 
@@ -3254,6 +3279,11 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
             if let Kind::List(_, format, keys) = kind {
                 if let Format::Concat(TextArg::Column(slot)) | Format::Json(Shape::Object(TextArg::Column(slot)), _) = format {
                     if *slot < cols.len() { bounds.selected[*slot] = true; }
+                }
+                if let Format::Json(Shape::Records(_, fields), _) = format {
+                    for (_, slot, _) in fields {
+                        if *slot < cols.len() { bounds.selected[*slot] = true; }
+                    }
                 }
                 for &(slot, _) in keys {
                     if slot < cols.len() { bounds.selected[slot] = true; }

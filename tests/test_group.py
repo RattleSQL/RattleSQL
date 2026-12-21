@@ -458,6 +458,55 @@ class GroupTests(DatabaseCase):
                      "json_group_object(CAST(id AS REAL),v)", "json_group_array(v ORDER BY unknown)"):
             self.cli(f"SELECT {expr} FROM t", error=True)
 
+    def test_json_records(self):
+        self.create("""
+            CREATE TABLE t(id INTEGER PRIMARY KEY, g INTEGER, name TEXT, doc TEXT, price REAL);
+            CREATE INDEX ix ON t(g);
+            INSERT INTO t VALUES (-1,1,'a"b','{"a":[1]}',1.0), (2,1,NULL,'{"a":true}',2.0),
+                                 (3,1,'雪','{}',3.0), (4,2,'[1]','bad',4.0);
+        """)
+        self.compare(
+            "SELECT json_group_array(json_object('id',id,'g',g)) FROM t INDEXED BY ix WHERE g=1",
+            "SELECT json_group_array(json_object('g',g,'id',rowid)) FROM t WHERE g=1",
+            "SELECT json_group_array(json_object('id',x.id,'g',x.g,'name',x.name)) FROM t x WHERE g=1",
+            "SELECT json_group_array(json_object('name',name,'name',id,'',g)) FROM t WHERE id<0",
+            "SELECT json_group_array(json_object('a',doc->'a','s',doc->>'a','n',name)) "
+            "FILTER (WHERE g=1) FROM t",
+            "SELECT g,json_group_array(json_object('id',id,'a',json_extract(doc,'$.a'))) "
+            "FILTER (WHERE g=1) FROM t GROUP BY g ORDER BY g",
+            "SELECT json_group_array(json_object('id',id,'name',name)) FROM t WHERE g=9",
+            "SELECT json_group_array(json_object('id',id,'name',name)) FROM "
+            "(SELECT id,name FROM t ORDER BY id DESC LIMIT 2)",
+            "SELECT x.id,json_group_array(json_object('id',y.id,'name',y.name,'g',x.g)) "
+            "FROM t x LEFT JOIN t y ON x.id=y.id GROUP BY x.id ORDER BY x.id",
+        )
+        if sqlite3.sqlite_version_info >= (3, 45):
+            self.compare(
+                "SELECT json_group_array(json_object('id',id,'title',name) ORDER BY id DESC) "
+                "FROM t INDEXED BY ix WHERE g=1",
+                "SELECT g,json_group_array(json_object('a',json_extract(doc,'$.a'),'id',id,'j',json(doc)) "
+                "ORDER BY name,id) FILTER (WHERE id<4) FROM t GROUP BY g ORDER BY g",
+                "SELECT g FROM t GROUP BY g ORDER BY length(json_group_array(json_object('id',id,'n',name))),g",
+            )
+        for field in ("'price',price", "'name',x.name", "'name',missing", "g,name", "'id',NULL", "'x',doc->'a'",
+                      "'x',json_extract(doc,'$[')", "'x',*", "'id'", "'x',json_object('y',g)"):
+            with self.subTest(field=field):
+                self.cli(f"SELECT json_group_array(json_object('id',id,{field})) FROM t", error=True)
+        keys = ",".join(f"'k{i}',g" for i in range(16))
+        self.compare(f"SELECT json_group_array(json_object({keys})) FROM t")
+        self.cli(f"SELECT json_group_array(json_object({keys},'x',name)) FROM t", error=True)
+        self.create("""
+            CREATE TABLE t(name TEXT,g INTEGER,id INTEGER PRIMARY KEY DESC) WITHOUT ROWID;
+            INSERT INTO t VALUES ('a',8,3),('b',7,4);
+        """)
+        self.compare("SELECT json_group_array(json_object('name',name,'g',g,'id',id)) FROM t")
+
+    def test_json_record_budget(self):
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY, data TEXT)", 65536, [(1, "x" * (2**20))])
+        keys = ",".join(f"'k{i}',data" for i in range(16))
+        self.assertIn("payload limit", self.cli(f"SELECT json_group_array(json_object({keys})) FROM t", error=True))
+        self.compare(f"SELECT json_group_array(json_object({keys})) FILTER (WHERE 0) FROM t")
+
     def test_json_order(self):
         if sqlite3.sqlite_version_info < (3, 44):
             self.skipTest("aggregate ORDER BY needs SQLite 3.44")

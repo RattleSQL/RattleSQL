@@ -58,20 +58,23 @@
     #neighbors dt { font: .85rem var(--mono); color: var(--orange); }
     #neighbors dd { margin: .3rem 0 .6rem; min-height: 3em; }
     #track-title { color: var(--cream); font: 600 1.25rem/1.4 Space, sans-serif; }
-    :is(#neighbors, #ties, #albums, #filter, #picks, #elements) summary { color: var(--cream); font-size: 1.2rem; }
-    :is(#neighbors, #ties, #albums, #filter, #picks, #elements) fieldset { display: inline-flex; padding: .22rem; border-radius: .7rem; min-width: 0; flex-wrap: wrap; }
-    :is(#neighbors, #ties, #albums, #filter, #picks, #elements) label { padding: .55rem clamp(.45rem, 2vw, .9rem); }
-    :is(#neighbors, #ties, #albums, #filter, #picks, #elements) input:focus-visible + label { outline: 2px solid var(--orange); outline-offset: 2px; }
-    :is(#ties, #albums, #filter, #picks, #elements) .plans { grid-template-columns: 4fr 5fr; }
+    :is(#neighbors, #ties, #albums, #filter, #picks, #elements, #records) summary { color: var(--cream); font-size: 1.2rem; }
+    :is(#neighbors, #ties, #albums, #filter, #picks, #elements, #records) fieldset { display: inline-flex; padding: .22rem; border-radius: .7rem; min-width: 0; flex-wrap: wrap; }
+    :is(#neighbors, #ties, #albums, #filter, #picks, #elements, #records) label { padding: .55rem clamp(.45rem, 2vw, .9rem); }
+    :is(#neighbors, #ties, #albums, #filter, #picks, #elements, #records) input:focus-visible + label { outline: 2px solid var(--orange); outline-offset: 2px; }
+    :is(#ties, #albums, #filter, #picks, #elements, #records) .plans { grid-template-columns: 4fr 5fr; }
     :is(#albums, #filter, #picks) .plans { align-items: start; margin: 1rem 0; }
     :is(#albums, #filter, #picks) table { margin: 0; font-variant-numeric: tabular-nums; }
     :is(#albums, #filter, #picks) :is(th, td) { text-align: right; padding: .45rem .28rem; }
     :is(#albums, #filter, #picks) th[scope=row] { color: inherit; font: inherit; }
     :is(#albums, #filter, #picks) .next { background: #363653; color: var(--cream); }
-    #elements .plans { align-items: start; margin: 1rem 0; }
-    #elements mark { color: var(--orange); font-weight: bold; }
-    #elements .plans p { margin: .6rem 0 .2rem; }
-    #element-result { color: var(--cream); }
+    :is(#elements, #records) .plans { align-items: start; margin: 1rem 0; }
+    :is(#elements, #records) mark { color: var(--orange); font-weight: bold; }
+    :is(#elements, #records) .plans p { margin: .6rem 0 .2rem; }
+    #element-result, #record-work { color: var(--cream); }
+    #record-pages { display: grid; grid-template-columns: repeat(29, 1fr); gap: 2px; margin: .6rem 0; }
+    #record-pages i { aspect-ratio: 1; border: 1px solid var(--line); border-radius: 2px; }
+    #record-pages .read { background: var(--orange); border-color: var(--orange); }
     #picks table { table-layout: fixed; }
     #picks th:last-child { width: 53%; }
     #picks td:last-child { font: .82rem/1.5 var(--mono); }
@@ -91,7 +94,7 @@
     @media (max-width: 540px) {
       #ties fieldset { display: grid; grid-template-columns: repeat(2, 1fr); text-align: center; }
     }
-    @media (max-width: 840px) { :is(#ties, #albums, #filter, #picks, #elements) .plans { grid-template-columns: 100%; gap: .3rem; } }
+    @media (max-width: 840px) { :is(#ties, #albums, #filter, #picks, #elements, #records) .plans { grid-template-columns: 100%; gap: .3rem; } }
     #limit summary { color: var(--cream); font-size: 1.2rem; }
     #limit .plans { align-items: start; margin: 1.2rem 0 .5rem; }
     #limit .controls { display: flex; flex-wrap: wrap; gap: .65rem 1.2rem; align-items: center; }
@@ -233,6 +236,28 @@
       </div>
       <p>CASE checks the album size. FILTER decides which tracks go into the array.
         <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/dialect.md#album-playlists">Measurements</a></p>
+    </details>
+    <details id="records">
+      <summary>How much of the database does one playlist need?</summary>
+      <p>Read the ten tracks on Chinook’s first album. Add titles and durations, then try the same request with the album index switched off.</p>
+      <fieldset>
+        <legend>Playlist query</legend>
+        <input type="radio" name="record" value="IDs" id="record-ids" checked><label for="record-ids">IDs</label>
+        <input type="radio" name="record" value="details" id="record-details"><label for="record-details">Details</label>
+        <input type="radio" name="record" value="scan" id="record-scan"><label for="record-scan">Full scan</label>
+      </fieldset>
+      <div class="plans">
+        <div aria-live="polite">
+          <strong id="record-work"></strong>
+          <div id="record-pages" aria-hidden="true"></div>
+          <p id="record-note"></p>
+          <p>First track</p>
+          <pre id="record-result"></pre>
+        </div>
+        <pre id="record-sql"></pre>
+      </div>
+      <p>Each orange square counts one data page visit. Schema reads are excluded.
+        <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/dialect.md#one-album-three-plans">Measurements</a></p>
     </details>
     <details id="elements">
       <summary>Why did track 2 turn into a bracket?</summary>
