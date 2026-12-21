@@ -269,7 +269,8 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   With one equality and a separate sort, keep the indexed column for stale-key checks and the hidden
   ordering fields. Let the sorter own OFFSET and LIMIT. Run test_sort_after_equality_lookup and
   test_progress_across_index_and_table. Keep fixed-key and rowid streaming independent.
-  For compound WHERE, consume only a required equality in a plain AND chain. Keep the table layout.
+  In plan_filter remap every slot. Intersect only required rowid bounds. In conjunct_index consume
+  one required equality and retain the rest of the postfix program, including OR and NOT siblings.
   Reject stale keys before testing residuals. Skip OFFSET after residuals, even for count and rowid
   projections. Count every fetched record independently of matches. Check both cases in tools/indexes.py.
   For sorted distinct rowids, keep one cursor and one visited set across hits and misses. A missing

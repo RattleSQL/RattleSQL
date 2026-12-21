@@ -272,10 +272,10 @@
       The three applications run through the CLI, Python and Node.js.</p>
     <details id="engines">
       <summary>SQLite, RattleSQL and Turso</summary>
-      <p>RattleSQL matched SQLite on <strong>189 parameterized queries</strong>.
-        Turso 0.8.4 matched 187. The two differences involve
+      <p>RattleSQL matched SQLite on <strong>193 parameterized queries</strong>.
+        Turso 0.8.4 matched 191. The two differences involve
         <a href="#count-pages">paging through counts</a>.</p>
-      <p>All three agreed on 12,498 rows. Drop the <a href="#parentheses">parentheses</a>,
+      <p>All three agreed on 12,509 rows. Drop the <a href="#parentheses">parentheses</a>,
         pick a <a href="#radio">radio slot</a> or compare
         <a href="#rates">recordings</a>, <a href="#title-sets">title tracks</a>,
         <a href="#library">search results</a>, <a href="#inventory">table sizes</a>
@@ -317,7 +317,7 @@ WHERE time('not a time');</pre>
       </div>
       <div id="parens-rows"></div>
       <p><code>AND</code> binds more tightly than <code>OR</code>. Without the parentheses,
-        any album with “live” in its title qualifies, whatever the track ID.
+        every track on an album with “live” in its title qualifies.
         <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/cli.md#one-track-or-207">Run locally</a></p>
     </details>
     <details id="radio">

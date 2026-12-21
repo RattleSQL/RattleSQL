@@ -196,6 +196,14 @@ class NumericFilterTests(DatabaseCase):
         for hint in ("", "INDEXED BY by_k", "NOT INDEXED"):
             for projection, tail in (
                 ("id", "k=1 AND s IS NULL ORDER BY id DESC LIMIT 8 OFFSET 3"),
+                ("id", "k=1 AND (s IS NULL OR id=4) ORDER BY id DESC LIMIT 8 OFFSET 3"),
+                ("id,s", "(s IS NULL OR v<0) AND k=2 ORDER BY v,id LIMIT 17 OFFSET 4"),
+                ("count(*)", "NOT (id>20 OR s='song1') AND k=1"),
+                ("count(*)", "((k=2 AND id>0) OR v<1) AND k=1"),
+                ("k,count(*)", "k=2 AND (id<0 OR s IS NULL) GROUP BY k"),
+                ("id", "k=0 AND (v<0 OR v>1) AND id BETWEEN -45 AND 65 ORDER BY id"),
+                ("id", "k=0 AND (v<0 OR v>1) AND id BETWEEN 5 AND 4 ORDER BY id"),
+                ("id", "k=1 AND NOT (id>0 AND k=2) ORDER BY id ASC LIMIT 9"),
                 ("*", "v>1 AND k=1 AND s GLOB 'song?' ORDER BY k,id DESC LIMIT 9 OFFSET 6"),
                 ("count(*)", "k=1 AND s IS NOT NULL"),
                 ("k,count(*)", "v>=0 AND k=2 GROUP BY k"),
@@ -225,6 +233,8 @@ class NumericFilterTests(DatabaseCase):
             with self.subTest(sql=query):
                 self.compare(query)
         for expr in ("k=1 OR v>1", "NOT (k=1 AND v>1)", "CASE WHEN k=1 THEN 0 ELSE 1 END=1",
+                     "(k=1 OR k=2) AND v>1", "NOT (k=1 OR v<1) AND id>1",
+                     "k=1 AND CASE WHEN k=2 THEN 0 ELSE 1 END",
                      "k IN (1,2) AND v<0", "k>1 AND v<0"):
             self.cli(f"SELECT id FROM t INDEXED BY by_k WHERE {expr}", error=True)
 
@@ -302,6 +312,9 @@ class NumericFilterTests(DatabaseCase):
             self.assertIn(message, self.cli("SELECT max(v) FROM t WHERE k=42", error=True))
             self.assertIn(message, self.cli("SELECT rowid FROM t WHERE k=42 ORDER BY v LIMIT 1", error=True))
             self.assertIn(message, self.cli("SELECT count(*) FROM t WHERE k=42 AND v IS NULL", error=True))
+            # A failed residual or offset must never hide the stale entry.
+            self.assertIn(message, self.cli("SELECT rowid FROM t WHERE k=42 AND (v IS NULL OR rowid=2) "
+                                            "ORDER BY rowid LIMIT 1 OFFSET 1", error=True))
 
     def test_lookup_rejects_table_cycle(self):
         self.create("CREATE TABLE t(k,v); CREATE INDEX ix ON t(k)", 512, [(7, str(i)) for i in range(500)])

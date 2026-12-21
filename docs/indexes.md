@@ -168,7 +168,9 @@ with a forced table scan. Both index pages and both table pages count toward the
 For a top-level query on one rowid table, the planner can use the first eligible
 numeric or BINARY equality in an AND chain. It prefers a bounded rowid range
 when available. An explicit `INDEXED BY` can require a particular eligible index.
-An OR, a remaining NOT or a row-dependent CASE prevents this optimization.
+The equality can sit beside OR or NOT. It must be true for every match.
+A comparison inside OR or NOT cannot supply the key. A row-dependent CASE
+still prevents this optimization.
 The engine checks the table key against the index before evaluating the other
 conditions. Even a count or a projection of just the rowid needs those table reads.
 
@@ -182,8 +184,35 @@ compared the checked CLI with SQLite 3.53.1. The counts exclude the schema.
 
 The count is zero. All 124 payloads still need a length check. The second
 query uses an IN list of rowids. OFFSET skips seven qualifying rows, so the
-fifth result arrives at candidate 36. Another 360 queries compare all three
-plans with SQLite on 512, 4,096 and 65,536 byte pages.
+fifth result arrives at candidate 36. Adding a second alternative that
+never matches leaves both counts unchanged. Another 720 queries compare
+all three plans with SQLite on 512, 4,096 and 65,536 byte pages.
+
+### Download limits
+
+Which tracks on one album exceed a limit on duration or file size?
+
+```sql
+SELECT TrackId, Name, Milliseconds, Bytes
+FROM Track
+WHERE AlbumId = 85 AND (Milliseconds > 220000 OR Bytes > 7400000)
+ORDER BY Milliseconds DESC, TrackId LIMIT 3 OFFSET 3;
+```
+
+Six tracks qualify. The second page shows why both tests matter.
+
+| Track | Duration (ms) | Bytes | Over the limit |
+| --- | ---: | ---: | --- |
+| Baião Da Penha | 247,928 | 8,393,047 | Both |
+| Juazeiro | 222,275 | 7,349,779 | Duration |
+| Óia Eu Aqui De Novo | 219,454 | 7,469,735 | Size |
+
+On the pinned Chinook snapshot the checked CLI reads 14 index entries and
+14 tracks in four data page visits. `NOT INDEXED` reads all 3,503 tracks
+in 58 visits. The counts exclude the schema. `make catalogue` compares
+automatic, forced index and forced scan plans against SQLite 3.53.1 in the
+CLI, Python and Node. `make turso-compare` runs the four automatic queries
+with [Turso 0.8.4](dialect.md#three-engines) on the same data.
 
 ## Looking up several keys
 

@@ -318,6 +318,8 @@ class Progress(unittest.TestCase):
                 INSERT INTO t SELECT id%2, b FROM samples;""")
             expected = db.execute("SELECT v FROM t WHERE k=1 ORDER BY rowid").fetchall()
             page = db.execute("SELECT rowid FROM t WHERE k=1 ORDER BY v,rowid LIMIT 3 OFFSET 5").fetchall()
+            filtered = db.execute("SELECT rowid FROM t WHERE k=1 AND (length(v)>0 OR rowid<1) "
+                                  "ORDER BY v,rowid LIMIT 3 OFFSET 5").fetchall()
         query = "SELECT v FROM t INDEXED BY ix WHERE k=1 ORDER BY rowid"
         ordered = "SELECT rowid FROM t WHERE k=1 ORDER BY v,rowid LIMIT 3 OFFSET 5"
         for visit, source in [(rattlesql.visit, self.path), (rattlesql.visit_image, self.path.read_bytes())]:
@@ -338,6 +340,17 @@ class Progress(unittest.TestCase):
             rows.clear()
             self.assertTrue(visit(source, ordered, rows.append))
             self.assertEqual(rows, page)
+            # A disjunction next to an indexed key still has to evaluate
+            # the complete residual before skipping the first five hits.
+            either = ("SELECT rowid FROM t INDEXED BY ix WHERE k=1 AND (length(v)>0 OR rowid<1) "
+                      "ORDER BY v,rowid LIMIT 3 OFFSET 5")
+            events.clear()
+            self.assertFalse(visit(source, either, self.fail,
+                                   on_progress=lambda n: events.append(n) or n < 128, every=1))
+            self.assertEqual(events, list(range(1, 129)))
+            rows.clear()
+            self.assertTrue(visit(source, either, rows.append))
+            self.assertEqual(rows, filtered)
 
     def test_progress_between_seeks(self):
         with closing(sqlite3.connect(self.path)) as db:

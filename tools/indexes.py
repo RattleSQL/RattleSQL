@@ -101,6 +101,8 @@ def residuals(path, roots):
         keep = ",".join(map(str, ids[2::3]))
         for fields, extra, visits in (
             ("count(*)", "length(payload)<>80", len(ids)),
+            ("count(*)", "(length(payload)<>80 OR id<0)", len(ids)),
+            ("id", f"(id IN ({keep}) OR category=35) ORDER BY id DESC LIMIT 5 OFFSET 7", 36),
             ("id", f"id IN ({keep}) ORDER BY id DESC LIMIT 5 OFFSET 7", 36),
         ):
             select = f"SELECT {fields} FROM events"
@@ -113,6 +115,27 @@ def residuals(path, roots):
             if auto != forced or ip + tp >= scan[0] or ir != visits or tr != visits:
                 raise ValueError(f"unexpected residual work for {where}: {scan}, {auto}, {forced}")
             print(f"Filtered {fields}: scan {scan}, index {(ip, ir)}, table {(tp, tr)}, result {rows}")
+
+
+def rowid_filters(path, root):
+    # Seek the required interval even when either OR branch, or neither,
+    # can be true. A root OR and a negated range still need both ends.
+    with closing(sqlite3.connect(path.as_uri() + "?immutable=1&mode=ro", uri=True)) as db:
+        for predicate, candidates in (
+            ("id=88888 AND (id=1 OR category IS NOT NULL)", 1),
+            ("id=88888 AND (id=1 OR id=2)", 1),
+            ("(category IS NULL OR id=88887) AND id BETWEEN 88880.5 AND 88890.5", 10),
+            ("id>88880 AND NOT (id=88889 OR category=0) AND id<=88890", 10),
+            ("id>88880 AND (id=1 OR id=2) AND id<88880", 0),
+            ("(id=1 AND category=0) OR id=131072", ROWS),
+            ("NOT (id>1 AND id<131072)", ROWS),
+        ):
+            sql = f"SELECT id FROM events NOT INDEXED WHERE {predicate} ORDER BY id DESC"
+            rows = list(db.execute(sql))
+            pages, decoded = measure(path, sql, rows, root, ordered=True)
+            if decoded != candidates or (candidates <= 10 and pages > 4):
+                raise ValueError(f"unexpected rowid scan for {sql}: {pages}, {decoded}")
+            print(f"{predicate}: {pages} pages, {decoded} decoded, {len(rows)} matches")
 
 
 def typed(row):
@@ -189,7 +212,9 @@ def check_lists(folder):
                 if actual != expected:
                     raise ValueError(f"IN mismatch on {size}-byte pages for {sql}")
             for value in (1, 2, 42, 2**53 + 1, "2", b"2", b"\xff", b""):
-                for extra in ("v GLOB 'r-1*'", "id<>0", "v IS NULL", "length(v)>3", "k IN (1,2,NULL)"):
+                for extra in ("v GLOB 'r-1*'", "id<>0", "v IS NULL", "length(v)>3", "k IN (1,2,NULL)",
+                              "(id=2 OR id<0)", "NOT (id>0 OR v IS NULL)", "(v IS NULL OR k=42 OR id=0)",
+                              "((id<10 AND id>=0) OR (id<0 AND k IN (1,2,NULL)))", "NOT (v IS NULL AND k=2)"):
                     for fields, order in (("id,k,v", "ORDER BY id DESC LIMIT 7 OFFSET 1"),
                                           ("k,id", "ORDER BY k,id"), ("count(*)", "")):
                         sql = f"SELECT {fields} FROM t {{}} WHERE {extra} AND k={literal(value)} {order}"
@@ -198,7 +223,7 @@ def check_lists(folder):
                             result = subprocess.check_output([BINARY, path, sql.format(hint)], text=True, timeout=10)
                             if [typed(json.loads(r)) for r in result.splitlines()] != expected:
                                 raise ValueError(f"residual mismatch on {size}-byte pages for {sql.format(hint)}")
-    print("Matched 360 conjunctions with automatic, forced index and forced scan plans.")
+    print("Matched 720 conjunctions with automatic, forced index and forced scan plans.")
     print("Matched 900 ordered IN queries on 512, 4096 and 65536 byte pages.")
 
 
@@ -228,6 +253,7 @@ if __name__ == "__main__":
         lookups(path, roots)
         sorted_lookup(path, roots)
         residuals(path, roots)
+        rowid_filters(path, roots["events"])
         print("Same 20 rows starting at id 120001")
         skip = measure(path, offset, page, roots["events"], ordered=True)
         keyset = measure(path, after, page, roots["events"], ordered=True)

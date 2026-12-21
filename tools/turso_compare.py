@@ -242,6 +242,7 @@ def run(app, env):
         ("Radio slots", catalogue.RADIO, 10, 32),
         ("Numeric filters", catalogue.NUMERIC_FILTERS, 10, 19),
         ("Parentheses", catalogue.PARENTHESES, 8, 828),
+        ("Download limits", catalogue.DOWNLOADS, 4, 11),
     )
     names = [case[0] for _, cases, _, _ in suites for case in cases]
     if len(names) != len(set(names)):

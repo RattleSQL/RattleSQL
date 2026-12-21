@@ -78,6 +78,28 @@ class TypedParameters(unittest.TestCase):
         self.assertEqual([tuple(map(type, r)) for r in rows],
                          [tuple(map(type, r)) for r in reference], (sql, args))
 
+    def test_index_filter_pages(self):
+        # NULL in an OR arm can leave the result unknown. Only the outer
+        # equality can be consumed by the secondary index.
+        rng = random.Random(547)
+        tests = ("(id=? OR x>?)", "NOT (x=? OR id<?)", "((x<? AND y=1) OR (x IS NULL AND id>?))",
+                 "(y=? OR id>=?)", "(id=? OR x IS NULL OR x>?)", "(NOT (id=?) OR y=?)")
+        values = [None, -2**63, 2**63-1, -1, 0, 1, 2, 4, 7]
+        with closing(sqlite3.connect(self.path.as_uri() + "?mode=ro&immutable=1", uri=True)) as ref, \
+                closing(rattlesql.connect_image(self.image)) as db:
+            for i in range(2048):
+                expr = rng.choice(tests)
+                key = rng.choice([-1, 0, 1, 2, 2, 3])
+                args = rng.choices(values, k=2)
+                pred = f"{expr} AND y=?" if i % 2 else f"y=? AND {expr}"
+                args.insert(2 if i % 2 else 0, key)
+                args.extend([rng.randrange(1, 5), rng.choice([0, 0, 1, 2])])
+                order = rng.choice(("id", "id DESC", "x,id", "r DESC,id"))
+                for hint in ("", "NOT INDEXED", "INDEXED BY pair_key"):
+                    sql = f"SELECT id,x,y,r FROM pairs {hint} WHERE {pred} ORDER BY {order} LIMIT ? OFFSET ?"
+                    self.compare_page(ref, db, sql, args)
+        self.assertEqual(self.path.read_bytes(), self.image)
+
     def test_join_filter_pages(self):
         # Both rowid directions, repeated keys and an ON condition that
         # rejects a real match before WHERE sees the NULL extension.

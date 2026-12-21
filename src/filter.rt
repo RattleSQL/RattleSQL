@@ -76,6 +76,15 @@ impl Test {
         Some(items)
     }
 
+    // One non-NULL key, including a BETWEEN with equal endpoints.
+    pub fn equality(&self) -> bool {
+        match self {
+            Test::Bytes(_) => true,
+            Test::Span(a, b) => a.order(*b) == 0,
+            _ => false,
+        }
+    }
+
     pub fn seekable(&self) -> bool {
         !matches!(self, Test::Different(_) | Test::Outside(_, _) | Test::NullBound { .. }
             | Test::Unknown | Test::TruthyText | Test::Pattern { .. }

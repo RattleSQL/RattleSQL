@@ -74,7 +74,7 @@ fn append(fields: &mut Vec<Value>, row: &Row, room: &mut usize) -> Check<()> {
 // Narrow an input only with a comparison that every result must pass.
 // Keep the complete WHERE. Prefer a rowid equality over a full scan.
 fn local_test(b: &Bounds, start: usize, end: usize, id: Option<usize>) -> Option<(usize, &crate::filter::Test)> {
-    use crate::filter::{Step, Test};
+    use crate::filter::Step;
     if let Some(key) = b.filter {
         return if key >= start && key < end { Some((key - start, &b.test)) } else { None };
     }
@@ -82,12 +82,7 @@ fn local_test(b: &Bounds, start: usize, end: usize, id: Option<usize>) -> Option
     for pos in crate::filter::required_terms(&b.program) {
         let Step::Compare(Some(key), test) = &b.program[pos] else { continue; };
         if *key < start || *key >= end { continue; }
-        let equality = match test {
-            Test::Bytes(_) => true,
-            Test::Span(a, b) => a.order(*b) == 0,
-            _ => false,
-        };
-        if !equality { continue; }
+        if !test.equality() { continue; }
         let slot = *key - start;
         if Some(slot) == id { return Some((slot, test)); }
         if first.is_none() { first = Some((slot, test)); }

@@ -187,6 +187,8 @@
   Compare site/rates.json to the bound recording queries in catalogue.py. Keep byte counts and
   milliseconds exact. Check the 25 kB/s filter against the original rows for each song. For album
   lengths compare automatic and forced index roots with a full scan. Keep the ten candidates fixed.
+  For download limits check all three plans. On album 85 the last page needs both tests, then only
+  duration, then only size. Check candidates before OFFSET with tools/indexes.py.
   Keep names in sequence_reads unique across catalogue groups. Assert both Track scans separately
   for the ID comparison. The rate filter must retain the same Album probes as the unfiltered title.
   For site/parentheses.json compare all ordered rows on both SQL forms before sampling three for display.

@@ -2313,10 +2313,11 @@ then AND binds before OR. Nest parentheses up to 16 levels deep and use up to
 16 consecutive NOTs per term. On main, BETWEEN and NOT BETWEEN also accept
 NULL bounds. For `id NOT BETWEEN NULL AND 3`, an id above 3 passes.
 An id of 3 or less gives NULL and drops out of the result.
-A compound scan can skip pages using rowid bounds in an AND chain. A remaining
-NOT, OR or a row-dependent CASE disables this shortcut.
-With no rowid bounds, a single-table SELECT can seek one indexed equality
-and check the remaining AND terms on the fetched rows. See
+A required rowid bound can skip pages even beside an OR or NOT.
+For example, `id=8 AND (x=1 OR y=2)` seeks row 8. In `id=8 OR y=2`,
+other rows could pass. A row-dependent CASE disables this shortcut.
+With no rowid bounds, a single-table SELECT can seek one required
+indexed equality and test the remaining conditions on the fetched rows. See
 [filtering index hits](indexes.md#filtering-index-hits) for limits and page counts.
 
 Only true rows pass WHERE. For example, `NOT (AlbumId = 1)` skips tracks

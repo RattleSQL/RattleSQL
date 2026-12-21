@@ -1466,6 +1466,20 @@ def track_search(db, results):
     return {"sql": [TRACK_MATCH, LOOSE_MATCH], "examples": examples}
 
 
+# Check a download against either limit. On album 85 the last two
+# matches exceed opposite limits, so dropping either OR arm loses a row.
+DOWNLOAD = """SELECT TrackId,Name,Milliseconds,Bytes
+FROM Track{}
+WHERE AlbumId=? AND (Milliseconds>? OR Bytes>?)
+ORDER BY Milliseconds DESC,TrackId LIMIT ? OFFSET ?"""
+DOWNLOADS = [
+    ("oversized files", DOWNLOAD.format(""), [1, 240000, 7000000, 5, 0], (5, 4, 20)),
+    ("under both limits", DOWNLOAD.format(""), [1, 500000, 15000000, 5, 0], (0, 4, 20)),
+    ("first downloads", DOWNLOAD.format(""), [85, 220000, 7400000, 3, 0], (3, 4, 28)),
+    ("last downloads", DOWNLOAD.format(""), [85, 220000, 7400000, 3, 3], (3, 4, 28)),
+]
+
+
 # Reuse the recording chart's duration, units and secondary ordering.
 COMPACT = RATES.replace("WHERE t.Name = ?", "WHERE t.Name = ?\n  AND t.Bytes / t.Milliseconds < ?")
 RATE_COUNTS = """SELECT count(*) FILTER (WHERE Bytes/Milliseconds<?),
@@ -2056,6 +2070,8 @@ def run(app, env):
         only_pages = [(r, p, 0) for r, p, _ in counts]
         album_lookup = [(root["IFK_TrackAlbumId"], 2, 10), (root["Track"], 2, 10)]
         sequence_reads = {
+            **{name: [(root["IFK_TrackAlbumId"], 2, n // 2), (root["Track"], 2, n // 2)]
+               for name, _, _, (_, _, n) in DOWNLOADS},
             **{f"one track {k}": [(root["Track"], 2, 1), (root["Album"], 2, 1)] for k in MATCH_IDS},
             **{f"any album {k}": [(root["Track"], 58, 3503), (root["Album"], 4, 347)] for k in MATCH_IDS},
             "size difference": [(root["Track"], 2, 1), (root["Track"], 2, 1)],
@@ -2094,7 +2110,7 @@ def run(app, env):
                                ("mixed sets", MIXED_TITLES), ("compound pages", SET_PAGES),
                                ("table counts", INVENTORIES), ("recordings", RECORDINGS), ("radio", RADIO),
                                ("numeric filters", NUMERIC_FILTERS), ("parentheses", PARENTHESES),
-                               ("membership", MEMBERSHIP),
+                               ("downloads", DOWNLOADS), ("membership", MEMBERSHIP),
                                ("window collations", WINDOW_COLLATIONS), ("result collations", ORDER_COLLATIONS),
                                ("frame values", FRAME_VALUES + FRAME_EXPRESSIONS), ("moving", MOVING),
                                ("grouped windows", GROUP_WINDOWS), ("rolling", DURATIONS),
@@ -2121,6 +2137,13 @@ def run(app, env):
                     if any(row[3] + row[4] != params[0] or row[4] < 0 for row in answer["rows"]):
                         raise ValueError(f"invalid remaining airtime for {name}")
                     slots.append({"ms": params[0], "rows": answer["rows"]})
+                if group == "downloads":
+                    for hint, required in ((" NOT INDEXED", [(root["Track"], 58, 3503)]),
+                                           (" INDEXED BY IFK_TrackAlbumId", roots)):
+                        actual = []
+                        other, _ = measure(app, env, node, db, path, image, DOWNLOAD.format(hint), params, actual)
+                        if other != answer or actual != required:
+                            raise ValueError(f"download results or scans changed for {name}{hint}: {actual}")
                 if group == "parentheses":
                     track_matches[name] = (answer["rows"], cost)
                 if group in ("recordings", "numeric filters"):
@@ -2148,6 +2171,9 @@ def run(app, env):
                         raise ValueError(f"review {path_on_site}")
                 first = f"first {answer['rows'][0]}" if answer["rows"] else "empty result"
                 print(f"{group} · {name} · {cost} · {first}", flush=True)
+        last = sequences["last downloads"]["rows"]
+        if [(ms > 220000, size > 7400000) for _, _, ms, size in last] != [(True, True), (True, False), (False, True)]:
+            raise ValueError("the last download page must exercise both branches")
         if sequences.keys() != sequence_reads.keys():
             raise ValueError(f"missing scan checks: {sequence_reads.keys() - sequences.keys()}")
         if track_search(db, track_matches) != json.loads((ROOT / "site/parentheses.json").read_text()):

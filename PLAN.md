@@ -15,10 +15,10 @@ disposable files until locking, atomicity, durability and recovery have independ
 The pathless [writer](writer/README.md) and [SQL recovery demo](docs/transactions.md#one-query-two-answers)
 share a parser. Only disposable tests can persist a transaction.
 
-**Next action.** Use filter::required_terms for rowid bounds and secondary equality lookups in
-src/sql.rt plan_filter and conjunct_index. Test AlbumId=? AND (Milliseconds>? OR Bytes>?) on
-Track with automatic, forced and disabled indexes. Preserve NULLs, OFFSET, stale-key checks and
-cancellation. Run test_lookup_residual_and_pagination, make indexes catalogue turso-compare.
+**Next action.** Add null-safe equality against a bound parameter in WHERE. Start at
+src/sql.rt condition and src/filter.rt Test. Check IS, IS NOT and both DISTINCT FROM forms.
+Compare unassigned issues, missing composers and nullable integers. Keep NULL distinct from empty
+text and zero. Test NOT, Boolean keywords, FILTER and outer joins with both SDKs and make turso-compare.
 
 Run `make test matrix dialect` for reads. [The 358 reads](docs/dialect.md) compare one closed
 snapshot with SQLite. For new matches run `make dialect-record` and review the named changes.
@@ -353,7 +353,9 @@ languages and the acceptance details are working proposals.
     [Compound lookups](docs/indexes.md#filtering-index-hits) use one indexed equality before testing the rest.
     [Sorting one album](docs/indexes.md#sorting-matching-rows) uses the same lookup before ORDER BY.
     Compare automatic, forced and full scans, plus an interruption before the first sorted row.
-    Long songs visit four pages instead of 58. Compare 360 predicates across three plans with `make indexes`.
+    [Download limits](docs/indexes.md#download-limits) keep the same four visits with an OR on size
+    and duration. Compare 720 predicates across three plans with make indexes and 6,144 bound pages
+    in test_index_filter_pages. Keep test_dangling_and_stale_index_entries and test_progress_across_index_and_table.
     Run `make window-scale window-filter-scale` to [widen frames](docs/measurements.md#moving-counts) on 65,536 rows.
 
 - [ ] M16. Transactions beyond the fixed fixture.
@@ -361,8 +363,8 @@ languages and the acceptance details are working proposals.
     across splits, rollback, reuse and injected errors. Keep writes disposable until release review.
 
 - [ ] M17. Track compatibility and performance across read-only releases.
-  - [x] RattleSQL matches SQLite on 189 [bound queries](docs/dialect.md#three-engines) and 12,502 rows.
-    Turso 0.8.4 agrees on 187. Track the two [count pages](docs/dialect.md#paging-through-counts) separately.
+  - [x] RattleSQL matches SQLite on 193 [bound queries](docs/dialect.md#three-engines) and 12,513 rows.
+    Turso 0.8.4 agrees on 191. Track the two [count pages](docs/dialect.md#paging-through-counts) separately.
     Preserve the first 52 queries and 269 rows. One query checks all 3,503 titles.
     Run make turso-compare with the checked CLI, Python, installed Node and pyturso 0.8.4 on disposable copies.
     On the first 358 reads, RattleSQL matches 355 in order and 3 reordered. Turso matches 357 and refuses 1.

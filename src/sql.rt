@@ -1265,11 +1265,7 @@ fn plan_filter(bounds: &mut Bounds, table: &Table) -> Check<bool> {
         // A sole unknown comparison can use an empty interval. Keep
         // UNKNOWN intact when a Boolean program still needs the result.
         let test = if matches!(test, Test::Unknown) { Test::Span(Number::Int(1), Number::Int(0)) } else { test };
-        let fixed = match &test {
-            Test::Missing | Test::Bytes(_) => true,
-            Test::Span(a, b) => a.order(*b) == 0,
-            _ => false,
-        };
+        let fixed = matches!(test, Test::Missing) || test.equality();
         bounds.filter = slot;
         if slot.is_none() {
             let (low, high) = test.rowids();
@@ -1282,24 +1278,23 @@ fn plan_filter(bounds: &mut Bounds, table: &Table) -> Check<bool> {
         return Ok(fixed);
     }
 
-    // A rowid conjunct can bound the traversal. An OR arm could match
-    // outside that interval. OR and NOT both require the full rowid range.
+    // Every comparison needs physical slots, including those inside
+    // OR and NOT. Only a required rowid test can bound the traversal.
+    let mut has_rowid = false;
     for step in &mut bounds.program {
         match step {
             Step::Compare(Some(key), _) => *key = table.cols[*key].stored,
-            Step::Compare(None, test) => {
+            Step::Compare(None, _) => has_rowid = true,
+            _ => {}
+        }
+    }
+    if has_rowid {
+        for pos in crate::filter::required_terms(&bounds.program) {
+            if let Step::Compare(None, test) = &bounds.program[pos] {
                 let (low, high) = test.rowids();
                 bounds.low = bounds.low.max(low);
                 bounds.high = bounds.high.min(high);
             }
-            _ => {}
-        }
-    }
-    for step in &bounds.program {
-        if matches!(step, Step::Or | Step::Not | Step::When { .. }) {
-            bounds.low = i64::MIN;
-            bounds.high = i64::MAX;
-            break;
         }
     }
     Ok(false)
@@ -1313,16 +1308,11 @@ fn conjunct_index(bounds: &mut Bounds, schema: &[Row], name: &str, table: &Table
     if matches!(hint, Some(Indexed::NotIndexed)) || bounds.program.len() < 3 { return None; }
     // Prefer an existing rowid interval over an uncosted secondary seek.
     if hint.is_none() && (bounds.low != i64::MIN || bounds.high != i64::MAX) { return None; }
-    for step in &bounds.program {
-        if matches!(step, Step::Or | Step::Not | Step::When { .. } | Step::InGroup { .. }) { return None; }
-    }
-    for step in &mut bounds.program {
+    if bounds.program.iter().any(|s| matches!(s, Step::InGroup { .. })) { return None; }
+    for pos in crate::filter::required_terms(&bounds.program) {
+        let step = &mut bounds.program[pos];
         let Step::Compare(Some(slot), test) = step else { continue; };
-        match test {
-            Test::Span(a, b) if a.order(*b) == 0 => {}
-            Test::Bytes(_) => {}
-            _ => continue,
-        }
+        if !test.equality() { continue; }
         if let Some(index) = candidate(schema, name, &table.cols[*slot].name, hint) {
             bounds.filter = Some(*slot);
             bounds.test = std::mem::replace(test, Test::Unknown);
