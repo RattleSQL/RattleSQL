@@ -237,7 +237,7 @@ def run(app, env):
         ("Title sets", catalogue.TITLE_SETS, 15, 7193),
         ("Mixed sets", catalogue.MIXED_TITLES, 6, 348),
         ("Compound pages", catalogue.SET_PAGES, 6, 9),
-        ("Table counts", catalogue.INVENTORIES, 4, 28),
+        ("Table counts", catalogue.INVENTORIES, 5, 39),
         ("Recordings", catalogue.RECORDINGS, 6, 22),
     )
     names = [case[0] for _, cases, _, _ in suites for case in cases]

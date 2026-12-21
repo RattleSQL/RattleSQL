@@ -250,6 +250,33 @@ class TypedParameters(unittest.TestCase):
                 sql += " ORDER BY " + rng.choice(keys) + " DESC NULLS FIRST,1,2,3,4 LIMIT ? OFFSET ?"
                 self.compare_page(ref, db, sql, [rng.randrange(11), rng.randrange(11), 9, rng.randrange(3)])
 
+    def test_labelled_count_pages(self):
+        # LIMIT and OFFSET apply once to the result, even on an empty
+        # input or an index miss. Vary the label's storage class.
+        labels = (b"\x00", "雪\0", None, 2**63-1)
+        scans = [("", []), (" WHERE id>?", [99]), (" WHERE id<?", [4]), (" WHERE id=?", [1]),
+                 (" WHERE s=?", ["a\0b"]), (" INDEXED BY words WHERE s=?", ["missing"]),
+                 (" NOT INDEXED WHERE s=?", ["a\0b"]), (" WHERE id IN (?,?,?)", [1, 2, 2])]
+        with closing(sqlite3.connect(self.path.as_uri() + "?mode=ro&immutable=1", uri=True)) as ref, \
+                closing(rattlesql.connect_image(self.image)) as db:
+            for tag, (scan, args), take, skip in product(labels, scans, range(4), range(4)):
+                sql = "SELECT ? AS k,count(*) AS n,? - count(*) AS delta FROM sample" + scan
+                sql += " ORDER BY n,k LIMIT ? OFFSET ?"
+                self.compare_page(ref, db, sql, [tag, 12, *args, take, skip])
+
+    def test_labelled_count_budget(self):
+        payload = bytes(1 << 20)
+        for visit, source in [(rattlesql.visit, self.path), (rattlesql.visit_image, self.image)]:
+            for n in (16, 17):
+                sql = "SELECT count(*)," + ",".join(["?"] * n) + " FROM sample WHERE id<0"
+                if n == 16:
+                    rows = []
+                    self.assertTrue(visit(source, sql, rows.append, [payload] * n))
+                    self.assertEqual(rows, [(0,) + (payload,) * n])
+                else:
+                    with self.assertRaisesRegex(rattlesql.OperationalError, "group payload limit"):
+                        visit(source, sql, self.fail, [payload] * n)
+
     def test_frame_parameter_budget(self):
         # A constant BLOB is a bound operand. Each returned copy still
         # consumes the same space as a value read from a selected row.

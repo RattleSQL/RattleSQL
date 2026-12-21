@@ -539,10 +539,18 @@ impl Execution<'_> {
             emit(&sql::project(plan, &row, &mut Vec::new())?)
         })?;
         if plan.bounds.count_only && plan.bounds.limit != 0 {
-            let mut fields = [Value::Integer(stats.matched as i64)];
-            let mut room = sort::BYTES;
-            group::calculate(&mut fields, &plan.transforms, &mut room)?;
-            emit(&[fields[0].cell()])?;
+            let count = i64::try_from(stats.matched).map_err(|_| "count overflow")?;
+            if plan.column_names.len() == 1 && plan.transforms.is_empty() {
+                emit(&[Cell::Integer(count)])?;
+            } else {
+                // Each result starts at the same cardinality. Literal transforms
+                // replace their slots once, even on an empty input.
+                let mut fields: Vec<_> = plan.column_names.iter().map(|_| Value::Integer(count)).collect();
+                let mut room = sort::BYTES;
+                group::calculate(&mut fields, &plan.transforms, &mut room)?;
+                let cells: Vec<_> = fields.iter().map(Value::cell).collect();
+                emit(&cells)?;
+            }
         }
         Ok(stats)
     }

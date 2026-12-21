@@ -4467,6 +4467,22 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
         if forced && !bounds.secondary() {
             return Err(PrepareError::Sql("aggregate needs one equality on the requested index"));
         }
+        // A scalar count and its labels need one input cardinality. Bind
+        // ORDER BY first so invalid names and hidden aggregates stay visible.
+        // Derived inputs run through a different grouping executor.
+        if !result && join.is_none() && membership.is_none() && !explicit && window.is_none()
+            && filters.is_empty() && having.is_empty() && outputs == kinds.len()
+            && kinds.iter().all(|kind| matches!(kind, Kind::All | Kind::Constant))
+            && kinds.iter().any(|kind| matches!(kind, Kind::All)) {
+            bounds.count_only = true;
+            if bounds.offset != 0 { bounds.limit = 0; }
+            else if bounds.limit != 0 { bounds.limit = usize::MAX; }
+            bounds.offset = 0;
+            bounds.desc = false;
+            slots.clear();
+            return Ok(Plan { constants: None, transforms, membership, calculations, root, bounds,
+                             slots, real, column_names, join, sort: None, groups: None });
+        }
         // SQLite 3.53.1 copies the direction into the grouping sort
         // when both lists have one term. This affects aggregate ties.
         // A result collation must never merge distinct GROUP BY keys.

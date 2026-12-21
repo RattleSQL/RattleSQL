@@ -669,6 +669,47 @@ class GroupTests(DatabaseCase):
         self.assertIn("records_decoded=0", signed.stderr.splitlines()[-1])
         self.assertIn("records_decoded=0", run.stderr.splitlines()[-1])
 
+    def test_labelled_counts(self):
+        for layout in ("", " WITHOUT ROWID"):
+            self.create("""CREATE TABLE t(n INTEGER,id INTEGER PRIMARY KEY)""" + layout + """;
+                           WITH RECURSIVE s(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM s WHERE i<2500)
+                           INSERT INTO t SELECT CASE WHEN i%3>0 THEN i END,i FROM s;""", 512)
+
+            def stats(sql):
+                self.compare(sql)
+                result = subprocess.run([BINARY, self.file, "--stats", sql],
+                                        capture_output=True, check=True, text=True, timeout=10)
+                return dict(field.split("=") for field in result.stderr.splitlines()[-1].split())
+
+            plain = stats("SELECT count(*) FROM t")
+            self.assertGreater(int(plain["pages_visited"]), 1)
+            self.assertEqual(plain["records_decoded"], "0")
+            for query in (
+                "SELECT 'table',count(*) FROM t",
+                "SELECT count(*),x'ffee',NULL,-2,1.5,'',count(*) FROM t",
+                "SELECT DISTINCT count(*) AS n,'t' AS tag FROM t ORDER BY tag,1 DESC LIMIT 1",
+                "SELECT 't',count(*) AS size FROM t ORDER BY count(*)",
+                "SELECT 't',-count(*),count(*)+2,typeof(count(*)),mod(count(*),7) FROM t",
+                "SELECT n,tag FROM (SELECT 't' AS tag,count(*) AS n FROM t)",
+            ):
+                self.assertEqual(stats(query), plain, query)
+            for query in ("SELECT 't',count(n) FROM t",
+                          "SELECT 't',count(*) FILTER (WHERE n IS NULL) FROM t",
+                          "SELECT 't',count(*) FROM t WHERE n>0",
+                          "SELECT 't',count(*),sum(n) FROM t"):
+                self.assertEqual(stats(query)["records_decoded"], "2500", query)
+            self.compare("SELECT 't',count(*) FROM t WHERE id>3500",
+                         "SELECT 't',count(*) FROM t GROUP BY 't' HAVING count(*)>0",
+                         "SELECT 't',count(*) FROM t HAVING count(*)=0",
+                         "SELECT 't',count(*) FROM t LIMIT 0",
+                         "SELECT 't',count(*) FROM t LIMIT 1 OFFSET 1",
+                         "SELECT 't',count(*) FROM t UNION ALL SELECT 'u',count(*) FROM t LIMIT 1 OFFSET 1")
+            self.cli("SELECT 't',count(*) FROM t ORDER BY 3", error=True)
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY);")
+        self.compare("SELECT 'empty',count(*),1.25,x'ff' FROM t",
+                     "SELECT 'empty',count(*) FROM t GROUP BY 1",
+                     "SELECT 'empty',count(*) FROM t HAVING count(*)=0")
+
     def test_wrapped_aggregates(self):
         self.create("""CREATE TABLE t(id INTEGER PRIMARY KEY,g INTEGER,s TEXT,k INTEGER);
                        CREATE INDEX i ON t(g);""", 512,

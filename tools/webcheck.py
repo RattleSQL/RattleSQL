@@ -265,7 +265,7 @@ def coverage(page, url):
         range.selectNodeContents(th);
         return range.getClientRects().length === 1;
     }""")
-    for text in ("160 parameterized queries", "matched 158", "11,608 rows", "3,503 titles",
+    for text in ("161 parameterized queries", "matched 159", "11,619 rows", "3,503 titles",
                  "matched SQLite on all 63", "rejected all four invalid queries"):
         assert text in page.inner_text("#engines")
     assert "Turso 0.8.4" in page.inner_text("#engines")
@@ -314,6 +314,7 @@ def coverage(page, url):
     for i, n in enumerate(("15,607", "0")):
         if i:
             press(page, "#inventory input:checked", "ArrowRight")
+        assert page.locator("#inventory input:checked + label").text_content() == ("COUNT(column)", "COUNT(*)")[i]
         assert page.inner_text("#inventory-work") == f"{n} records decoded · 120 page visits"
         expected = [v for row in inventory["rows"]
                     for v in (row["name"], f'{row["count"]:,}', f'{row["decoded"][i]:,}')]

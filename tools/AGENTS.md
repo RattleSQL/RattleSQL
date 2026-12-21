@@ -25,7 +25,9 @@
   For --compound keep all inputs identical across cases. Check the number of complete scans
   with dbstat, including none on an empty inner page and all 8 or 16 on an outer LIMIT 1.
   In the Chinook inventory keep the same roots, page visits, typed counts and ranking for
-  both label positions. Check the decoded counts in site/search.json for all 11 tables.
+  both label positions. Use COUNT(column) as the control. Check every chosen column is populated
+  before comparing the decoded counts in site/search.json for all 11 tables. Run make summaries
+  and tools/scale.py --count-baseline with the previous checked CLI for the million-row comparison.
   In workloads.py keep the northern airfields outside the release score. Run both drivers and the CLI.
   Change expected counts only after explaining the difference in [measurements](../docs/measurements.md).
 - In `json_reads.py`, alternate the two filters and check the exact typed IDs and equal page visits

@@ -129,6 +129,7 @@ def summaries(monitor, path, baseline):
         print("Summary           Decoded  Table pages     KiB p50    Peaks (KiB)")
         for name, sql, records in (
             ("First 65,536", queries["Summary"] + " WHERE id<=131071", 65_536),
+            ("Labelled", queries["Labelled"], 0),
             ("Summary", queries["Summary"], ROWS),
             ("Subquery", queries["Subquery"], ROWS),
         ):
@@ -136,7 +137,7 @@ def summaries(monitor, path, baseline):
             answer = json.dumps(row, separators=(",", ":")) + "\n"
             if baseline and records == 65_536:
                 measure(monitor, path, "Baseline", sql, records, answer=answer, binary=baseline)
-            measure(monitor, path, name, sql, records, pages if records == ROWS else None, answer)
+            measure(monitor, path, name, sql, records, pages if records != 65_536 else None, answer)
 
 
 def compound_counts(monitor, path, width):

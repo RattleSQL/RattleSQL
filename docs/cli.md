@@ -247,22 +247,23 @@ a page of counts.
 Here are the largest three.
 
 ```sql
-SELECT 'PlaylistTrack' AS entity, n FROM (SELECT count(*) AS n FROM PlaylistTrack)
+SELECT 'PlaylistTrack' AS entity, count(*) AS n FROM PlaylistTrack
 UNION ALL
-SELECT 'Track' AS entity, n FROM (SELECT count(*) AS n FROM Track)
+SELECT 'Track' AS entity, count(*) AS n FROM Track
 UNION ALL
-SELECT 'InvoiceLine' AS entity, n FROM (SELECT count(*) AS n FROM InvoiceLine)
+SELECT 'InvoiceLine' AS entity, count(*) AS n FROM InvoiceLine
 ORDER BY n DESC, entity;
 ```
 
 PlaylistTrack has 8,715 rows, Track has 3,503 and InvoiceLine has 2,240.
-The plain count reads the number of cells on each leaf page. Each outer SELECT adds one label.
-For comparison, `SELECT 'Track' AS entity, count(*) AS n FROM Track` runs the general aggregate
-and decodes all 3,503 records.
+On main, RattleSQL counts the cells on the leaf pages and attaches the table name once.
+Putting the label in a separate outer SELECT gives the same result and costs the same.
 
-Run `make catalogue` for both [queries](../tools/catalogue.py) over all 11 tables. Each visits
-120 data pages, excluding the schema. Adding the label after counting reduces the number
-of records decoded from 15,607 to zero. The reader still visits every table page.
+Change `count(*)` to `count(Name)` on Track. Every track has a name, so the answer is still
+3,503. The reader now decodes each record to check for NULL. Run `make catalogue` for all
+11 [tables](../tools/catalogue.py). Each query visits 120 data pages, excluding the schema.
+Counting a populated column in each table decodes 15,607 records. Counting rows decodes zero.
+See the [million-row test](measurements.md#a-million-rows) for a larger example.
 
 ### Matching titles
 

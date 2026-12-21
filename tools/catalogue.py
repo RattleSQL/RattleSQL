@@ -1419,16 +1419,21 @@ RECORDINGS = [
     ("size difference", PAIR, [1234, 1267], (1, 116, 7006)),
 ]
 
-# Label the result of a bare count to keep the page-counting shortcut.
-# Both forms must visit the same trees and return all eleven counts.
+# Each named column is populated in every row on this snapshot. Check
+# the same ranking, page visits and difference in record decoding.
 TABLES = ("Album", "Artist", "Customer", "Employee", "Genre", "Invoice", "InvoiceLine",
           "MediaType", "Playlist", "PlaylistTrack", "Track")
 INVENTORY = " UNION ALL ".join(f"SELECT '{name}' AS entity,count(*) AS n FROM {name}" for name in TABLES)
+POPULATED = ("Title", "Name", "FirstName", "FirstName", "Name", "Total", "Quantity",
+             "Name", "Name", "TrackId", "Name")
+COLUMN_COUNTS = " UNION ALL ".join(f"SELECT '{name}' AS entity,count({key}) AS n FROM {name}"
+                                 for name, key in zip(TABLES, POPULATED, strict=True))
 LABEL_COUNTS = " UNION ALL ".join(f"SELECT '{name}' AS entity,n FROM (SELECT count(*) AS n FROM {name})"
                                 for name in TABLES)
 BY_SIZE = " ORDER BY n DESC,entity LIMIT ?"
 INVENTORIES = [
-    ("all table counts", INVENTORY + BY_SIZE, [11], (11, 120, 15607)),
+    ("column counts", COLUMN_COUNTS + BY_SIZE, [11], (11, 120, 15607)),
+    ("all table counts", INVENTORY + BY_SIZE, [11], (11, 120, 0)),
     ("label counts", LABEL_COUNTS + BY_SIZE, [11], (11, 120, 0)),
     ("largest tables", LABEL_COUNTS + BY_SIZE, [3], (3, 120, 0)),
     ("smallest tables", LABEL_COUNTS + BY_SIZE + " OFFSET ?", [3, 8], (3, 120, 0)),
@@ -1437,14 +1442,14 @@ INVENTORIES = [
 def table_inventory(rows, scans):
     # Both plans visit the same pages in TABLES order. Display counts
     # in result order and the Track branch from each actual query.
-    direct, labelled = scans
+    columns, direct = scans
     work = {}
-    for table, (root, pages, before), (other, visits, after) in zip(TABLES, direct, labelled, strict=True):
+    for table, (root, pages, before), (other, visits, after) in zip(TABLES, columns, direct, strict=True):
         if (root, pages) != (other, visits):
-            raise ValueError("labelling a count changed its input")
+            raise ValueError("counting a column changed the input tree")
         work[table] = {"pages": pages, "decoded": [before, after]}
     return {"rows": [{"name": name, "count": n, **work[name]} for name, n in rows],
-            "examples": [sql.split(" UNION ALL ")[-1] for sql in (INVENTORY, LABEL_COUNTS)]}
+            "examples": [sql.split(" UNION ALL ")[-1] for sql in (COLUMN_COUNTS, INVENTORY)]}
 
 
 COUNTS = """SELECT count(*) AS items FROM Track WHERE AlbumId=?
@@ -1974,7 +1979,7 @@ def run(app, env):
                   for name, pages in zip(TABLES, (4, 3, 3, 1, 1, 10, 14, 1, 1, 24, 58))]
         only_pages = [(r, p, 0) for r, p, _ in counts]
         sequence_reads = {
-            "all table counts": counts, "label counts": only_pages,
+            "column counts": counts, "all table counts": only_pages, "label counts": only_pages,
             "largest tables": only_pages, "smallest tables": only_pages,
             "first album only": [(root["IFK_TrackAlbumId"], 2, 4), (root["Track"], 2, 4)],
             "two releases": [(root["IFK_TrackAlbumId"], 2, 10), (root["Track"], 2, 10),
@@ -2021,7 +2026,7 @@ def run(app, env):
                     if roots != sequence_reads[name]:
                         raise ValueError(f"unexpected roots for {name}: {roots}")
                     sequences[name] = answer
-                    if name in ("all table counts", "label counts"):
+                    if name in ("column counts", "all table counts"):
                         count_scans.append(roots)
                 if not answer or (cost["rows"], cost["pages"], cost["decoded"]) != expected:
                     raise ValueError(f"{group} request changed for {name}: {answer}, {cost}")
@@ -2075,7 +2080,8 @@ def run(app, env):
         if len(search) != 3 or search[0]["rows"] != search[1]["rows"] + search[2]["rows"]:
             raise ValueError("combined search pages must reproduce every hit in order")
         ranking = sequences["all table counts"]
-        if (ranking != sequences["label counts"] or ranking["rows"][:3] != sequences["largest tables"]["rows"]
+        if (ranking != sequences["column counts"] or ranking != sequences["label counts"]
+                or ranking["rows"][:3] != sequences["largest tables"]["rows"]
                 or ranking["rows"][-3:] != sequences["smallest tables"]["rows"]):
             raise ValueError("table counts changed with labels or pagination")
         if sequences["album sequence"] != sequences["indexed sequence"]:

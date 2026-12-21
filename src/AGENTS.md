@@ -385,7 +385,10 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   Use sql::projections for physical and derived inputs. Keep the second aggregate hidden through binding.
   Carry its FILTER to the final hidden slot. Test independent FILTER parameters on both operands and
   overflow on a filtered sum in test_mod_aggregates and bindings/fixture.py.
-  Preserve the lone count(*) shortcut with a sign or constant. For other scalar summaries, stream only
+  Keep the lone count(*) shortcut with a sign or constant. For repeated counts and literal labels,
+  bind all hidden inputs before choosing count_only. Apply the single output page once, then calculate
+  labelled results within one copy budget. Check test_labelled_counts, test_labelled_count_pages,
+  test_labelled_count_budget and make scale. For other summaries, stream only
   when each input is a numeric, non-DISTINCT aggregate. A literal takes no input. Reserve its output
   and apply it once after aggregation, even on an empty table. MIN and MAX keep
   a row position. Keep those buffered. Qualify each input once per measure, then share Groups::complete

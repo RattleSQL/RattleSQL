@@ -131,15 +131,15 @@ function showInventory({rows, examples}) {
   const format = n => n.toLocaleString('en-US');
   const visits = rows.reduce((sum, row) => sum + row.pages, 0);
   function display() {
-    const i = document.getElementById('label-after').checked ? 1 : 0;
+    const i = document.getElementById('count-rows').checked ? 1 : 0;
     const decoded = rows.reduce((sum, row) => sum + row.decoded[i], 0);
     document.getElementById('inventory-work').textContent =
       format(decoded) + ' records decoded · ' + visits + ' page visits';
     document.getElementById('inventory-sql').textContent =
-      examples[i].replace(',', ',\n       ').replace(' FROM ', '\nFROM ').replace(' FROM Track)', '\n      FROM Track)');
+      examples[i].replace(',', ',\n       ').replace(' FROM ', '\nFROM ');
     document.getElementById('inventory-note').textContent = i
-      ? 'A plain count(*) reads the number of entries on each leaf page. The outer SELECT adds the label once.'
-      : 'With a label next to count(*), the reader decodes every record to compute the aggregate.';
+      ? 'RattleSQL adds up the row counts on the leaf pages and attaches each table name once.'
+      : 'COUNT(Name) skips NULLs. RattleSQL checks all 3,503 tracks and finds a name on every one.';
     table.replaceChildren();
     for (const row of rows) {
       const tr = append(table, 'tr');

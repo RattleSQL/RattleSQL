@@ -95,6 +95,12 @@ def parameter_cases(path):
             ("SELECT ? AS kind,k,count(*) FROM prices GROUP BY k ORDER BY k", ["total"]),
             ("SELECT ? AS kind,count(*),?,sum(n) FROM sample WHERE id>?", ["empty", -2**63, 90]),
             ("SELECT ? AS kind,count(*),? FROM sample WHERE s=?", ["hit", b"\0"*9, "a\0b"]),
+            ("SELECT ? AS tag,count(*) AS n,?,count(*)+? FROM sample ORDER BY n,tag",
+             ["雪\0𐐀", b"\xff\0", 8]),
+            ("SELECT ?,count(*),?,? FROM sample WHERE id>? LIMIT ? OFFSET ?", [None, -2**63, b"", 999, 1, 0]),
+            ("SELECT ? AS tag,count(*) FROM sample LIMIT ?,?", [b"A"*8192, 1, 2]),
+            ("SELECT ?,count(*),? FROM sample WHERE id>=? UNION ALL SELECT ?,count(*),? FROM names "
+             "ORDER BY 2,1 LIMIT ?", [b"\0", "first", 0, 2**63-1, None, 2]),
             ("SELECT ? AS tag,label,row_number() OVER (ORDER BY id) FROM names ORDER BY id", ["雪"]),
             ("SELECT ? AS kind,id,label FROM (SELECT id,label FROM names WHERE id<? ORDER BY id DESC) q "
              "ORDER BY kind,id", ["name", 4]),

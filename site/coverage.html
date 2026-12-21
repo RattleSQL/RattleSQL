@@ -248,10 +248,10 @@
       The three applications run through the CLI, Python and Node.js.</p>
     <details id="engines">
       <summary>SQLite, RattleSQL and Turso</summary>
-      <p>RattleSQL matched SQLite on <strong>160 parameterized queries</strong>.
-        Turso 0.8.4 matched 158. The two differences involve
+      <p>RattleSQL matched SQLite on <strong>161 parameterized queries</strong>.
+        Turso 0.8.4 matched 159. The two differences involve
         <a href="#count-pages">paging through counts</a>.</p>
-      <p>All three agreed on 11,608 rows. Compare <a href="#rates">recordings</a>, <a href="#title-sets">title tracks</a>,
+      <p>All three agreed on 11,619 rows. Compare <a href="#rates">recordings</a>, <a href="#title-sets">title tracks</a>,
         <a href="#library">search results</a>, <a href="#inventory">table sizes</a>
         and the <a href="#spelling">spelling</a> of all 3,503 titles.</p>
       <p>Both engines matched SQLite on all 63 <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/dialect.md#compound-ordering">compound sorts</a>
@@ -319,13 +319,13 @@ WHERE time('not a time');</pre>
         with <code>make turso-compare</code>.</p>
     </details>
     <details id="inventory">
-      <summary>Can a label change the cost of a count?</summary>
-      <p>Rank all 11 Chinook tables by size. Move the label outside each count
-        and watch how many records RattleSQL decodes.</p>
+      <summary>Count 15,607 rows without decoding a single record</summary>
+      <p>Rank all 11 Chinook tables by size. Count a populated column in each table,
+        then switch to counting rows. Both queries visit the same 120 pages.</p>
       <fieldset>
-        <legend>Where to add the label</legend>
-        <input type="radio" name="inventory" id="label-with" checked><label for="label-with">With COUNT</label>
-        <input type="radio" name="inventory" id="label-after"><label for="label-after">After COUNT</label>
+        <legend>What to count</legend>
+        <input type="radio" name="inventory" id="count-column" checked><label for="count-column">COUNT(column)</label>
+        <input type="radio" name="inventory" id="count-rows"><label for="count-rows">COUNT(*)</label>
       </fieldset>
       <div class="plans">
         <div>

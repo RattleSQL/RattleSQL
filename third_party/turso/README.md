@@ -216,7 +216,10 @@ outside RattleSQL packages.
   locally so it can serve both SQL and stored schemas without Turso's macro and AST dependencies.
 * [Combining queries](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/union_all.sqltest)
   supplies four SELECTs. [Aggregate pagination](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/compound-select-aggregate-arm-limit.sqltest)
-  adds eight. [Compound sorting](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/compound-select-orderby.sqltest)
+  adds eight. Turso's [simple count](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/translate/select.rs#L2729-L2770)
+  counts a B-tree and caches the result. RattleSQL also shares the count across literal labels and
+  repeated counts. See test_labelled_counts for pagination and empty input.
+  [Compound sorting](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/compound-select-orderby.sqltest)
   supplies 17 more UNION ALL reads and two errors, 23 reads and two errors for UNION, INTERSECT and EXCEPT,
   two mixed statements, eight qualified names, a repeated function, a UNION in FROM and
   two ten-input queries. The sum in union-all-order-by-arithmetic-expression uses both input fields.

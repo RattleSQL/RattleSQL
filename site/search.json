@@ -444,8 +444,8 @@
       }
     ],
     "examples": [
-      "SELECT 'Track' AS entity,count(*) AS n FROM Track",
-      "SELECT 'Track' AS entity,n FROM (SELECT count(*) AS n FROM Track)"
+      "SELECT 'Track' AS entity,count(Name) AS n FROM Track",
+      "SELECT 'Track' AS entity,count(*) AS n FROM Track"
     ]
   }
 }

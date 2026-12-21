@@ -1,9 +1,12 @@
 """A million-row smoke test, independent of machine speed or OS cache state."""
+import argparse
 import json
 from pathlib import Path
 import sqlite3
+from statistics import median
 import subprocess
 import tempfile
+from time import perf_counter_ns
 
 from matrix import BINARY
 
@@ -18,6 +21,7 @@ JSON_BATCH = ("SELECT w.key,w.value,e.label FROM (SELECT key,value FROM json_eac
               "LEFT JOIN events e ON e.id=w.value ORDER BY w.key")
 CASES = [
     ("Count", "SELECT count(*) FROM events"),
+    ("Labelled", "SELECT 'events' AS entity,count(*) AS n FROM events"),
     ("Summary", "SELECT count(label),count(*) FILTER (WHERE id<=1000000),"
                 "sum(id),avg(id),total(id),count(*) OVER () FROM events"),
     ("Subquery", "SELECT count(*),sum(id),avg(id),count(*) OVER () FROM (SELECT id FROM events)"),
@@ -73,8 +77,9 @@ def measure(path, case, expected, *args):
     elif name == "Noninteger":
         if expected or pages or decoded:
             raise ValueError(f"fractional equality must skip the tree: {lines}")
-    elif name == "Count":
-        if decoded != 0 or expected != [[1_000_000]] or pages + 1 != path.stat().st_size // 4096:
+    elif name in ("Count", "Labelled"):
+        row = [1_000_000] if name == "Count" else ["events", 1_000_000]
+        if decoded != 0 or expected != [row] or pages + 1 != path.stat().st_size // 4096:
             raise ValueError(f"bad full scan: {lines}")
     elif name in ("Summary", "Subquery"):
         if len(expected) != 1 or decoded != 1_000_000 or pages + 1 != path.stat().st_size // 4096:
@@ -94,8 +99,40 @@ def measure(path, case, expected, *args):
     return pages
 
 
+def compare_counts(path, baseline):
+    """Time the same labelled count on two executables, checking every run."""
+    from contextlib import closing
+    from corpus import fingerprint
+
+    sql = dict(CASES)["Labelled"]
+    before = fingerprint(path)
+    with closing(sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
+        row, = db.execute(sql)
+        pages, = db.execute("SELECT count(*) FROM dbstat WHERE name='events'").fetchone()
+    expected = json.dumps(row, separators=(",", ":")) + "\n"
+    builds = [("before", baseline, row[1]), ("after", BINARY, 0)]
+    samples = {name: [] for name, _, _ in builds}
+    for i in range(9):
+        for name, binary, records in builds:
+            start = perf_counter_ns()
+            run = subprocess.run([binary, path, "--stats", sql], text=True, capture_output=True,
+                                 timeout=120, check=True)
+            elapsed = (perf_counter_ns() - start) / 1e6
+            _, scan = run.stderr.splitlines()
+            if run.stdout != expected or scan != f"root=2 pages_visited={pages} records_decoded={records}":
+                raise ValueError(f"unexpected count or scan on {name}: {run}")
+            if i:
+                samples[name].append(elapsed)
+        builds.reverse()
+    if before != fingerprint(path):
+        raise ValueError("count fixture changed")
+    print(f"SQLite {sqlite3.sqlite_version} · {pages:,} data pages · {sql}")
+    for name, times in samples.items():
+        print(f"{name}: {median(times):.2f} ms median · {min(times):.2f}–{max(times):.2f} ms · {len(times)} runs")
+
+
 def check_summaries(app, env):
-    """Run both million-row summaries through the checked CLI and SDK."""
+    """Run million-row summaries and a labelled count through the checked CLI and SDK."""
     from contextlib import closing
     from catalogue import measure as compare_clients
     from corpus import fingerprint
@@ -109,10 +146,11 @@ def check_summaries(app, env):
         image = path.read_bytes()
         with closing(sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
             pages, = db.execute("SELECT count(*) FROM dbstat WHERE name='events'").fetchone()
-            for name in ("Summary", "Subquery"):
+            for name in ("Summary", "Subquery", "Labelled"):
                 sql = dict(CASES)[name]
+                decoded = 0 if name == "Labelled" else 1_000_000
                 answer, work = compare_clients(app, env, node, db, path, image, sql, [])
-                if not answer or work != {"rows": 1, "pages": pages, "decoded": 1_000_000}:
+                if not answer or work != {"rows": 1, "pages": pages, "decoded": decoded}:
                     raise ValueError(f"expected one scan for {name}: {work}")
                 print(f"{name} · SQLite {sqlite3.sqlite_version}, CLI, Python and Node · {work} · {answer['rows'][0]}")
         if before != fingerprint(path):
@@ -120,9 +158,15 @@ def check_summaries(app, env):
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--count-baseline", type=Path, help="compare a labelled count with a build that decodes every row")
+    args = parser.parse_args()
     with tempfile.TemporaryDirectory() as temp:
         path = Path(temp) / "events.db"
         answers = fixture(path)
+        if args.count_baseline:
+            compare_counts(path, args.count_baseline)
+            raise SystemExit
         print(f"SQLite {sqlite3.sqlite_version} • 1,000,000 rows • {path.stat().st_size:,} bytes")
         print("Operation      Results  Table pages   Rows decoded")
         for case, rows in zip(CASES, answers):

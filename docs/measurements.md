@@ -169,11 +169,12 @@ physical disk measurement is implied.
 odd-numbered keys, a text label and 80 bytes of BLOB data per row. It needs
 about 103 MB of temporary disk space. The following run used the checked
 executable, SQLite 3.53.1, and 4,096-byte pages. The database occupied
-102,666,240 bytes. All fourteen result sets matched SQLite.
+102,666,240 bytes. All fifteen result sets matched SQLite.
 
 | Query | Results | Table pages | Records decoded |
 | --- | ---: | ---: | ---: |
 | Count all rows | 1 | 25,064 | 0 |
+| [Count with a label](cli.md#ranking-tables) | 1 | 25,064 | 0 |
 | [Numeric summary](#a-million-rows-one-summary) | 1 | 25,064 | 1,000,000 |
 | Summary over a subquery | 1 | 25,064 | 1,000,000 |
 | Find id 800001 | 1 | 3 | 1 |
@@ -191,6 +192,28 @@ executable, SQLite 3.53.1, and 4,096-byte pages. The database occupied
 `COUNT(*)` adds the number of qualifying leaf slots. The result is 1,000,000.
 This path does not decode record bodies or follow overflow pages. The table
 counts above come from `--stats` and exclude the separate schema scan.
+
+Adding a label used to make the reader decode every record. This query now
+visits the same 25,064 data pages and decodes zero records.
+
+```sql
+SELECT 'events' AS entity, count(*) AS n FROM events;
+```
+
+| Checked CLI | Records decoded | Median time | Range |
+|---|---:|---:|---:|
+| [Before](https://github.com/RattleSQL/RattleSQL/commit/b83696b) | 1,000,000 | 152.47 ms | 135.85–665.93 ms |
+| With the label applied once | 0 | 39.33 ms | 35.25–47.98 ms |
+
+Both builds returned `["events",1000000]`. The [test](../tools/scale.py) warms
+each executable once and alternates their order for eight pairs on one file.
+Times include process startup on x86-64 Linux and vary with the host and cache.
+To repeat, save the checked CLI from b83696b and run the following on main.
+
+```sh
+make proof
+RATTLESQL_BIN=bazel-bin/rattlesql python3 tools/scale.py --count-baseline /path/to/saved/rattlesql
+```
 The 64-row batch asks for IDs 800001 through 800032 twice in shuffled order.
 Only the odd keys exist. [Earlier](https://github.com/RattleSQL/RattleSQL/commit/d257958),
 32 distinct probes visited 96 pages including repeats. Sorted probes now
@@ -468,8 +491,8 @@ The page counts exclude the schema. SQLite 3.53.1 checked all answers.
 Run `make proof` and then
 `RATTLESQL_BIN=bazel-bin/rattlesql python3 tools/footprint.py --summary`.
 Pass `--baseline /path/to/older/rattlesql` to compare the smaller input.
-`make summaries` checks both full scans through the CLI and the file and
-image APIs in Python and Node. The memory table covers the CLI alone.
+`make summaries` checks both full scans and the labelled count through the CLI
+and the file and image APIs in Python and Node. The memory table covers the CLI alone.
 
 An explicit GROUP BY, a DISTINCT aggregate, a bare column, MIN, MAX or a
 list aggregate still needs [buffer space](cli.md#inspect-and-query).
