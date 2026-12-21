@@ -261,7 +261,7 @@ The three remaining names are *Greatest Hits*, *Houses Of The Holy* and *Iron Ma
 Try changing the first operator to `UNION` and removing the EXCEPT clause.
 That returns all 3,551 names, once each.
 
-On main, combine two to eight SELECTs with UNION, INTERSECT and EXCEPT.
+On main, combine two to eight SELECTs with UNION, UNION ALL, INTERSECT and EXCEPT.
 They apply from left to right and compare whole rows before the final ORDER BY, LIMIT and OFFSET.
 NULL matches NULL. Integers and reals compare numerically. Text and BLOBs are distinct.
 The first declared collation at each position determines equality. A COLLATE on the
@@ -274,9 +274,29 @@ SQLite 3.45.1 and 3.46.1 return real 1.0. Adding ORDER BY 1 gives integer 1 on a
 
 Each intermediate set must fit 65,536 rows, 1,048,576 fields and 16 MiB of text and BLOBs.
 The right side of INTERSECT and EXCEPT [probes](measurements.md#repeated-prefixes) the current set.
-A small LIMIT still needs the entire set. Mixing UNION ALL with these operators is unsupported.
-With four or more SELECTs, conflicting declarations for the same position are refused.
-SQLite 3.53 can compare later pairs with a different collation.
+A small LIMIT still needs the entire set. Three consecutive UNION operators with
+conflicting declarations for the same position are refused. SQLite 3.53 can compare
+later pairs with a different collation. A trailing UNION ALL cannot be the first input
+to supply a nonbinary collation for a set column.
+
+### Keeping duplicates at the end
+
+The position of ALL matters. This query returns *Black Sabbath* twice.
+One row is the shared title. The other is the band.
+
+```sql
+SELECT Title AS title FROM Album
+INTERSECT
+SELECT Name FROM Track
+UNION ALL
+SELECT Name FROM Artist WHERE ArtistId = 12
+ORDER BY title LIMIT 4 OFFSET 6;
+```
+
+Change UNION ALL to UNION and you get the name once. Move UNION ALL before
+INTERSECT and the intersection removes duplicates from both inputs.
+Without an ORDER BY, the final UNION ALL can stop reading as soon as the
+page fills. With an ORDER BY, later rows can still displace earlier ones.
 
 ### Sorting a combined result
 

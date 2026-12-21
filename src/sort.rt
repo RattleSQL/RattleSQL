@@ -427,7 +427,7 @@ pub fn page_size(skip: usize, take: usize) -> Option<usize> {
 }
 
 #[derive(Clone, Copy, PartialEq)]
-pub enum SetOp { Union, Intersect, Except }
+pub enum SetOp { Union, Append, Intersect, Except }
 
 pub struct SetPlan {
     pub operations: Vec<SetOp>,
@@ -448,8 +448,9 @@ impl SetIndex {
                  arm: usize) -> Check<()> {
         if cells.len() != plan.collations.len() { return Err("compound result width mismatch"); }
         let op = plan.operations[arm];
+        let insert = op == SetOp::Union || op == SetOp::Append;
         if self.blocks.is_empty() {
-            if op != SetOp::Union { return Ok(()); }
+            if !insert { return Ok(()); }
             self.blocks.push(Vec::new());
         }
         // Probe with borrowed cells. A miss on the right of EXCEPT
@@ -472,14 +473,14 @@ impl SetIndex {
                 // the right representative, INTERSECT keeps the left.
                 // The rowid slot is free after projection. It records the
                 // last SELECT to supply the key or confirm its presence.
-                if op != SetOp::Union { buffer.rows[slot].id = arm as i64; }
-                else if buffer.rows[slot].id != arm as i64 {
+                if !insert { buffer.rows[slot].id = arm as i64; }
+                else if op == SetOp::Union && buffer.rows[slot].id != arm as i64 {
                     let mut row = Buffer::new().copy_cells(cells)?;
                     row.id = arm as i64;
                     buffer.replace(slot, row)?;
                 }
             }
-            Err(at) if op == SetOp::Union => {
+            Err(at) if insert => {
                 let slot = buffer.rows.len();
                 buffer.push_cells(cells)?;
                 buffer.rows[slot].id = arm as i64;
@@ -497,7 +498,7 @@ impl SetIndex {
     // EXCEPT and INTERSECT only probe the accumulated left set. Release
     // removed keys before the next SELECT, including their byte charges.
     pub fn finish(&mut self, buffer: &mut Buffer, op: SetOp, arm: usize) {
-        if op == SetOp::Union { return; }
+        if op == SetOp::Union || op == SetOp::Append { return; }
         let mut remap = Vec::new();
         let mut next = 0;
         buffer.rows.retain(|row| {
@@ -521,14 +522,9 @@ impl SetIndex {
         self.blocks.retain(|ids| !ids.is_empty());
     }
 
-    pub fn positions(&self, buffer: &Buffer, keys: &[(usize, Direction)], real: &[bool]) -> Vec<usize> {
+    pub fn positions(&self) -> Vec<usize> {
         let mut ids = Vec::new();
         for block in &self.blocks { ids.extend_from_slice(block); }
-        // Preserve tuple order within equal ORDER BY keys. The original
-        // scan positions are no longer meaningful after a set operation.
-        if !keys.is_empty() {
-            ids.sort_by(|a, b| direction(&buffer.rows[*a], &buffer.rows[*b], keys, real).cmp(&0));
-        }
         ids
     }
 }

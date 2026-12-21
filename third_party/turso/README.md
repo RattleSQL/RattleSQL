@@ -217,7 +217,10 @@ outside RattleSQL packages.
 * [Combining queries](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/union_all.sqltest)
   supplies four SELECTs. [Aggregate pagination](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/compound-select-aggregate-arm-limit.sqltest)
   adds eight. [Compound sorting](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/compound-select-orderby.sqltest)
-  supplies 17 more UNION ALL reads and two errors, plus 23 reads and two errors for UNION, INTERSECT and EXCEPT.
+  supplies 17 more UNION ALL reads and two errors, 23 reads and two errors for UNION, INTERSECT and EXCEPT,
+  and two mixed statements. The [comparison](../../tools/turso_compare.py) runs all 67 cases, including
+  those beyond the CLI’s grammar. As in [prepare_compound_arms](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/translate/compound_select.rs#L367-L407),
+  the final duplicate-removing operator determines which inputs must feed the set.
   The [temporary index](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/translate/compound_select.rs#L405-L489)
   uses the entire result row as its key. [Our index](../../src/sort.rt) stores positions in sorted blocks
   and tracks which SELECT last supplied each key.

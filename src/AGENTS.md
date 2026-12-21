@@ -108,7 +108,9 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   For UNION, INTERSECT and EXCEPT compare complete projected rows with the declared collations
   before sorting or paging. An explicit final COLLATE only affects order. Keep test_set_equality,
   test_set_pages and test_set_limits. SQLite 3.53 can merge pairs in a longer UNION with different
-  collations. Reject conflicts across four or more SELECTs until those intermediate keys are modeled.
+  collations. Guard conflicts on runs of three UNION operators. For mixed statements, only stream
+  after the final distinct step. Preserve positions on both the heap and full sort paths, including
+  ties with rows from that step. Test an alias and an empty right table in test_mixed_sets.
 - A [derived source](derived.rt) exposes the written name of an explicit column, including a rowid synonym.
   Bind outer references only to those outputs. Count emitted rows, never scan hits. Compare an inner
   COUNT on an empty table with an inner SELECT that returns no rows. Preserve logical comparison

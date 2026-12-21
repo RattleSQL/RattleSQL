@@ -155,9 +155,9 @@ FRAME_ERRORS = {
 }
 
 
-# Every expected error in these files is a SELECT with a named setup.
 # Require the intended SQLite error. A broken fixture must fail the run.
 INVALID = {
+    "compound-select-orderby": (4, "1st ORDER BY term does not match any column in the result set"),
     "first_last_value": (3, "misuse of window function "),
     "nth_value": (12, "second argument to nth_value must be a positive integer"),
 }

@@ -134,6 +134,56 @@ REFUSAL = ["where/where-date-function-with-right-join",
            "Try rewriting as LEFT JOIN or using a subquery."]
 
 
+# The entire pinned file, including the untagged constant SELECTs.
+# Keep this independent of the original 358 queries and the bound workloads.
+COMPOUND_REFUSALS = {
+    "union-all-order-by-qualified-result-column", "union-all-order-by-qualified-second-arm",
+    "union-all-order-by-qualified-desc", "union-all-order-by-qualified-collate-nocase-desc",
+    "union-all-order-by-qualified-with-alias", "except-order-by-qualified-result-column",
+    "intersect-order-by-qualified-second-arm", "three-arm-compound-order-by-qualified-last-arm",
+    "union-all-order-by-arithmetic-expression", "union-all-order-by-function-expression",
+    "subquery-union-order-by", "union-all-many-order-by", "union-all-many-order-by-desc",
+}
+
+
+def compounds(wheel, path):
+    suite = "compound-select-orderby"
+    url = f"tursodatabase/turso/{dialect.PIN}/sqlite/conformance/sqlite-sqltests/{suite}.sqltest"
+    digest = "264dd8178468cffadba5bd3b661be15bfb7dc255f2ff65c8f5deb75f34844696"
+    text = corpus.source(url, digest).read_text(encoding="utf-8")
+    reads = list(dialect.queries(text))
+    errors = list(dialect.queries(text, errors=True))
+    cases = [(name, sql, []) for name, _, sql in reads + errors]
+    if (len(reads), len(errors), len({case[0] for case in cases})) != (63, 4, 67):
+        raise ValueError("changed compound query selection")
+    # The verified file has one setup. Every read sees the same closed snapshot.
+    with closing(sqlite3.connect(path)) as db:
+        db.execute("PRAGMA trusted_schema=OFF")
+        db.executescript(text.split("setup schema {", 1)[1].split("}", 1)[0])
+    before = corpus.fingerprint(path)
+    answers = replay(wheel, path.read_bytes(), cases)
+    refused = set()
+    with closing(sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
+        db.execute("PRAGMA trusted_schema=OFF")
+        for (name, _, sql), actual in zip(reads, answers):
+            cur = db.execute(sql)
+            verify(name, {"columns": [col[0] for col in cur.description], "rows": cur.fetchall()}, actual)
+            status, _ = dialect.run_query(db, path, suite, name, sql)
+            if status is None:
+                refused.add(name)
+            elif status != "match":
+                raise ValueError(f"unexpected compound order for {name}")
+        for (name, _, sql), actual in zip(errors, answers[len(reads):]):
+            dialect.check_invalid(db, path, suite, name, sql)
+            if actual != [name, "Parse error: " + dialect.INVALID[suite][1]]:
+                raise ValueError(f"unexpected Turso diagnostic for {name}: {actual}")
+    if before != corpus.fingerprint(path):
+        raise ValueError("compound snapshot changed")
+    if refused != COMPOUND_REFUSALS:
+        raise ValueError(f"review changed compound refusals: {sorted(refused ^ COMPOUND_REFUSALS)}")
+    print(f"Compound ORDER BY · RattleSQL {len(reads)-len(refused)}/63 · pyturso 63/63 · 4 invalid checked separately")
+
+
 def sample(wheel, path):
     dialect.snapshot(path)
     before = corpus.fingerprint(path)
@@ -196,6 +246,7 @@ def run(app, env):
         ("Title and credit matches", catalogue.MEMBERSHIP, 8, 17),
         ("Ordered UNION ALL", catalogue.ORDERED_UNION, 10, 34),
         ("Title sets", catalogue.TITLE_SETS, 15, 7193),
+        ("Mixed sets", catalogue.MIXED_TITLES, 6, 348),
     )
     names = [case[0] for _, cases, _, _ in suites for case in cases]
     if len(names) != len(set(names)):
@@ -241,3 +292,4 @@ def run(app, env):
             rows = total + sum(len(page["sqlite"]) for page in matches)
             print(f"{engine:16} {count}/{size} queries · {rows:,} rows · {size-count} different results", flush=True)
         sample(wheel, folder / "sample.db")
+        compounds(wheel, folder / "compound.db")

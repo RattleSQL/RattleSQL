@@ -169,6 +169,28 @@ class TypedParameters(unittest.TestCase):
                 self.compare_page(ref, db, sql + order + " LIMIT ? OFFSET ?",
                                   args + [rng.choice([1, 9, 100]), rng.choice([0, 3])])
 
+    def test_mixed_pages(self):
+        # Vary the last duplicate-removing step and cross the boundary
+        # into a trailing UNION ALL with both LIMIT and OFFSET.
+        rng = random.Random(974)
+        with closing(sqlite3.connect(self.path.as_uri() + "?mode=ro&immutable=1", uri=True)) as ref, \
+                closing(rattlesql.connect_image(self.image)) as db:
+            for _ in range(3000):
+                ops = [rng.choice(["UNION", "EXCEPT", "INTERSECT"]), "UNION ALL"]
+                ops.extend(rng.choices(["UNION", "EXCEPT", "INTERSECT", "UNION ALL"], k=rng.randrange(6)))
+                rng.shuffle(ops)
+                sql, args = "", []
+                for op in [""] + ops:
+                    if op:
+                        sql += " " + op + " "
+                    key = rng.choice(["s", "raw", "b", "n", "NULL", "7", "id"])
+                    sql += f"SELECT {key} AS k,id FROM sample WHERE id" + rng.choice(["<?", ">=?"])
+                    args.append(rng.choice([0, 2, 5, 15, 18]))
+                order = rng.choice(["", " ORDER BY k,id", " ORDER BY 1 DESC NULLS FIRST,2 DESC",
+                                    " ORDER BY 2,1 COLLATE NOCASE"])
+                self.compare_page(ref, db, sql + order + " LIMIT ? OFFSET ?",
+                                  args + [rng.choice([1, 9, 100]), rng.choice([0, 2, 11, 37])])
+
     def test_frame_parameter_budget(self):
         # A constant BLOB is a bound operand. Each returned copy still
         # consumes the same space as a value read from a selected row.

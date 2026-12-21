@@ -365,6 +365,10 @@ class Progress(unittest.TestCase):
         self.assertEqual(prefix, [(7,)])
         with self.assertRaisesRegex(rattlesql.OperationalError, "repeated page"):
             rattlesql.visit_image(bad, compound + " ORDER BY answer LIMIT 1", self.fail)
+        mixed = "SELECT 7 UNION " + compound
+        self.assertEqual(rattlesql.query_image(bad, mixed + " LIMIT 1"), [(7,)])
+        with self.assertRaisesRegex(rattlesql.OperationalError, "repeated page"):
+            rattlesql.visit_image(bad, mixed + " ORDER BY 1 LIMIT 1", self.fail)
         for op in ("UNION", "INTERSECT", "EXCEPT"):
             with self.assertRaisesRegex(rattlesql.OperationalError, "repeated page"):
                 rattlesql.visit_image(bad, compound.replace("UNION ALL", op) + " LIMIT 1", self.fail)

@@ -174,6 +174,8 @@
   verify column names and typed rows, and require the exact known refusal. Review all changed outcomes
   against SQLite before updating docs/dialect.md or the website. Keep the original 52 requests fixed.
   Compare all titles on the NOCASE copy, including the rows omitted from the spelling demo.
+  Keep the full compound-select-orderby file separate. Include constant SELECTs without @setup.
+  Require the exact named refusals and four invalid diagnostics. Review changed cases in tests/test_sql.py.
 - `package.py` takes the checked executable and the pinned runtime's notices. Follow
   [release staging](../CONTRIBUTING.md) and test the extracted files before publishing.
   Keep cli_reference shared with the SDK preview. Release guides link to tagged docs. Check local

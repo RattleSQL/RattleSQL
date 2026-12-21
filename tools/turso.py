@@ -122,6 +122,9 @@ if __name__ == "__main__":
         sql = ordered.split(f"test {name} {{", 1)[1].split(";", 1)[0]
         check(" ".join(sql.split()) in statements, name)
 
+    for name in ("union-then-union-all-order-by", "union-all-then-except-order-by"):
+        sql = ordered.split(f"test {name} {{", 1)[1].split(";", 1)[0]
+        check(" ".join(sql.split()) in statements, name)
     distinct = [case for case in ordered.split("\ntest ")[1:]
                 if case.startswith(("union-", "intersect-", "except-", "compound-order-by-integer-beyond-i32-"))
                 and all(term not in case.split("{", 1)[0] for term in ("union-all-", "-qualified-"))]

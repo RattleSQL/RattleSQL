@@ -1363,6 +1363,19 @@ TITLE_SETS = [
      "ORDER BY 1,2", [1, 1], (52, 66, 4197)),
 ]
 
+MIXED_TITLES = [
+    ("both plus artists", BOTH + "\nUNION ALL\n" + ARTIST_NAMES + "\nORDER BY title", [1, 1, 1], (328, 65, 4125)),
+    ("both plus first credit", BOTH + "\nUNION ALL\n" + ARTIST_NAMES + "\nLIMIT ? OFFSET ?", [1, 1, 1, 4, 51], (4, 64, 3852)),
+    ("names besides artists", ALBUM_NAMES + " UNION ALL " + TRACK_NAMES + " EXCEPT " + ARTIST_NAMES +
+     " ORDER BY title LIMIT ?", [1, 1, 1, 4], (4, 65, 4125)),
+    ("self titled page", ALBUM_NAMES + " UNION ALL " + TRACK_NAMES + " INTERSECT " + ARTIST_NAMES +
+     " ORDER BY title LIMIT ? OFFSET ?", [1, 1, 1, 4, 1], (4, 65, 4125)),
+    ("double Sabbath", BOTH + " UNION ALL SELECT Name FROM Artist WHERE ArtistId=? ORDER BY title LIMIT ? OFFSET ?",
+     [1, 1, 12, 4, 6], (4, 64, 3851)),
+    ("distinct except final", ALBUM_NAMES + " UNION ALL " + TRACK_NAMES + " EXCEPT " + ARTIST_NAMES +
+     " UNION ALL SELECT Name FROM Artist WHERE ArtistId=? ORDER BY title LIMIT ?", [1, 1, 12, 12, 4], (4, 67, 4115)),
+]
+
 COUNTS = """SELECT count(*) AS items FROM Track WHERE AlbumId=?
 UNION ALL SELECT count(*) FROM Album WHERE ArtistId=?
 UNION ALL SELECT count(*) FROM Track WHERE GenreId=?"""
@@ -1912,7 +1925,7 @@ def run(app, env):
                                ("union all", UNION_ALL + COUNT_PAGES),
                                ("tagged", TAGGED),
                                ("ordered union", ORDERED_UNION), ("title sets", TITLE_SETS),
-                               ("membership", MEMBERSHIP),
+                               ("mixed sets", MIXED_TITLES), ("membership", MEMBERSHIP),
                                ("window collations", WINDOW_COLLATIONS), ("result collations", ORDER_COLLATIONS),
                                ("frame values", FRAME_VALUES + FRAME_EXPRESSIONS), ("moving", MOVING),
                                ("grouped windows", GROUP_WINDOWS), ("rolling", DURATIONS),

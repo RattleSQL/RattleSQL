@@ -149,6 +149,7 @@ impl Database {
                                      Some(&mut compound.order))?;
         let mut rest = Vec::new();
         for (sql, end) in arms {
+            compound.order.start_arm(rest.len() + 1);
             let arm = self.prepare_arm(sql, params.get(at..end).ok_or(PrepareError::Bind("missing parameter"))?,
                                        Some(&mut compound.order))?;
             if arm.columns().len() != first.columns().len() {
@@ -161,7 +162,7 @@ impl Database {
         let (mut order, set) = compound.order.bind(width)?;
         // Heap replacements move rows. Use the original position as the
         // final key both when selecting the prefix and when sorting it.
-        if set.is_none() && !order.is_empty() { order.push((width, sort::ASC)); }
+        if !order.is_empty() { order.push((width, sort::ASC)); }
         Ok(Statement { db: self, first, rest, set, order, skip: compound.skip, take: compound.take })
     }
 
@@ -245,6 +246,21 @@ impl Arm {
     }
 }
 
+// The unordered distinct prefix and the final ordered page are both
+// projected rows. Keep their callback and pagination behavior identical.
+fn emit_page(buffer: &sort::Buffer, ids: &[usize], skip: usize, take: usize,
+             emit: &mut dyn FnMut(&[Cell<'_>]) -> Check<()>) -> Check<usize> {
+    let mut cells = Vec::new();
+    let mut sent = 0;
+    for &i in ids.iter().skip(skip).take(take) {
+        cells.clear();
+        for value in &buffer.rows[i].fields { cells.push(value.cell()); }
+        emit(&cells)?;
+        sent += 1;
+    }
+    Ok(sent)
+}
+
 impl Statement<'_> {
     pub fn column_names(&self) -> &[String] { self.first.columns() }
 
@@ -281,8 +297,9 @@ impl Statement<'_> {
                 Some(p) => Some(Progress { every: p.every, callback: &mut *p.callback }),
                 None => None,
             };
+            let set = self.set.as_ref().filter(|plan| i < plan.operations.len());
             let next = arm.run(db, callback, prior, &mut |row| {
-                if let Some(plan) = &self.set {
+                if let Some(plan) = set {
                     index.offer(&mut sorted, row, plan, i)?;
                     return Ok(tree::Flow::More);
                 }
@@ -292,11 +309,13 @@ impl Statement<'_> {
                         // replacements only after releasing the outgoing row.
                         let mut candidate = sort::Buffer::new().copy_cells(row)?;
                         candidate.id = position;
-                        position = position.checked_add(1).ok_or("too many UNION ALL rows")?;
                         sorted.offer(candidate, count, &self.order, &real)?;
                     } else {
+                        let slot = sorted.rows.len();
                         sorted.push_cells(row)?;
+                        sorted.rows[slot].id = position;
                     }
+                    position = position.checked_add(1).ok_or("too many UNION ALL rows")?;
                     return Ok(tree::Flow::More);
                 }
                 if skip > 0 { skip -= 1; return Ok(tree::Flow::More); }
@@ -304,20 +323,38 @@ impl Statement<'_> {
                 sent += 1;
                 Ok(if sent == self.take { tree::Flow::Done } else { tree::Flow::More })
             })?;
-            if let Some(plan) = &self.set { index.finish(&mut sorted, plan.operations[i], i); }
             prior += next.visits();
             stats.append_scans(next);
-        }
-        if buffered {
-            let ids = if self.set.is_some() { index.positions(&sorted, &self.order, &real) }
-                else { sorted.positions(&self.order, &real, &[]) };
-            let mut cells = Vec::new();
-            for &i in ids.iter().skip(skip).take(self.take) {
-                cells.clear();
-                for value in &sorted.rows[i].fields { cells.push(value.cell()); }
-                emit(&cells)?;
-                sent += 1;
+            let Some(plan) = set else { continue; };
+            index.finish(&mut sorted, plan.operations[i], i);
+            if i + 1 != plan.operations.len() { continue; }
+
+            // At the last distinct operator the set is final. A trailing
+            // UNION ALL can now stream or compete for the same sorted page.
+            let ids = index.positions();
+            index = sort::SetIndex::new();
+            if self.order.is_empty() {
+                sent = emit_page(&sorted, &ids, skip, self.take, &mut emit)?;
+                skip = skip.saturating_sub(ids.len());
+                sorted = sort::Buffer::new();
+            } else {
+                // Ties in the prefix follow tuple order. Later ALL rows
+                // follow those ties in their original scan order.
+                for &slot in &ids {
+                    sorted.rows[slot].id = position;
+                    position += 1;
+                }
+                if i < self.rest.len() {
+                    if let Some(count) = limit {
+                        let prefix = std::mem::replace(&mut sorted, sort::Buffer::new());
+                        for row in prefix.rows { sorted.offer(row, count, &self.order, &real)?; }
+                    }
+                }
             }
+        }
+        if !self.order.is_empty() {
+            let ids = sorted.positions(&self.order, &real, &[]);
+            sent = emit_page(&sorted, &ids, skip, self.take, &mut emit)?;
         }
         stats.matched = sent;
         Ok(stats)

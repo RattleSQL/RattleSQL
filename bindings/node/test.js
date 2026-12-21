@@ -98,6 +98,12 @@ const compound = 'SELECT 7 AS answer UNION ALL SELECT count(*) FROM samples';
 assert.deepEqual(queryImage(bad, compound + ' LIMIT 1'), { columns: ['answer'], rows: [[7n]] });
 assert.equal(visitImage(bad, compound, () => false), false);
 assert.throws(() => queryImage(bad, compound), { code: 'RSQL_READ', message: /repeated page/ });
+const mixed = 'SELECT 7 AS n UNION ' + compound;
+assert.deepEqual(queryImage(bad, mixed + ' LIMIT 1'), { columns: ['n'], rows: [[7n]] });
+for (const op of ['UNION', 'EXCEPT', 'INTERSECT']) {
+  assert.throws(() => visitImage(bad, compound.replace('UNION ALL', op), assert.fail), { code: 'RSQL_READ' });
+}
+assert.throws(() => visitImage(bad, mixed + ' ORDER BY n LIMIT 1', assert.fail), { code: 'RSQL_READ' });
 const both = 'SELECT * FROM samples WHERE id<=127 UNION ALL SELECT * FROM samples WHERE id>=127';
 assert.deepEqual(queryImage(sample, both).rows, expected.slice(0, 128).concat(expected.slice(127)));
 

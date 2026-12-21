@@ -100,6 +100,12 @@ def parameter_cases(path):
             ("SELECT ? AS tag,a.id,b.label FROM sample a LEFT JOIN names b ON a.id=b.id "
              "WHERE a.id>=? ORDER BY a.id", [None, 8]),
             ("SELECT DISTINCT ? AS tag,?,? FROM sample LIMIT ?", [None, b"\0\xff"*3000, "雪"*1500, 1]),
+            ("SELECT ? AS x UNION SELECT ? UNION ALL SELECT ?", [1, 1, 1]),
+            ("SELECT ? AS x UNION ALL SELECT ? EXCEPT SELECT ? ORDER BY 1", ["a", b"a", "a"]),
+            ("SELECT ? AS x INTERSECT SELECT ? UNION ALL SELECT ? ORDER BY 1 LIMIT ? OFFSET ?",
+             [None, None, None, 1, 1]),
+            ("SELECT id,raw FROM sample WHERE id<? UNION SELECT id,raw FROM sample WHERE id>=? "
+             "UNION ALL SELECT id,raw FROM sample WHERE id=? ORDER BY 1 DESC LIMIT ? OFFSET ?", [5, 4, 8, 4, 8]),
             ("SELECT ? AS x UNION SELECT ? ORDER BY 1", ["a\0b", b"a\0b"]),
             ("SELECT ?,? AS x UNION SELECT ?,? UNION SELECT ?,? ORDER BY 1,2",
              [2**53, None, 2**53+1, None, 2**53, None]),
@@ -1931,7 +1937,7 @@ REJECTED = [
     ("SELECT ? UNION SELECT ? ORDER BY 2 LIMIT 0", [1, 2]),
     ("SELECT ? EXCEPT SELECT missing FROM sample LIMIT 0", [1]),
     ("SELECT ? INTERSECT SELECT ? LIMIT ?", [1, 1, "1"]),
-    ("SELECT ? UNION SELECT ? UNION ALL SELECT ?", [1, 2, 3]),
+    ("SELECT ? UNION SELECT ? UNION ALL SELECT ? ORDER BY 2", [1, 2, 3]),
     ("SELECT ? EXCEPT SELECT ?", [1]),
     ("SELECT ? AS tag,id FROM sample UNION ALL SELECT ?,missing FROM names LIMIT 1", ["a", "b"]),
     ("SELECT ?,id FROM sample ORDER BY 3", [b""]),

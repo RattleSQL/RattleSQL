@@ -183,6 +183,8 @@ class QueryTests(DatabaseCase):
             "SELECT a FROM t1 UNION SELECT a FROM t2 ORDER BY 1 LIMIT 0",
             "SELECT a, b FROM t1 EXCEPT SELECT a, b FROM t2 ORDER BY 1 LIMIT 2 OFFSET 1",
             "SELECT a FROM t1 UNION SELECT b FROM t2 ORDER BY b",
+            "SELECT a, b FROM t1 UNION SELECT a, b FROM t2 UNION ALL SELECT x, y FROM t3 ORDER BY 1",
+            "SELECT a FROM t1 UNION ALL SELECT a FROM t2 EXCEPT SELECT x FROM t3 ORDER BY 1",
             "SELECT a,count(*) FROM t1 GROUP BY a INTERSECT SELECT a,1 FROM t2",
             "SELECT a FROM (SELECT a FROM t1 ORDER BY a LIMIT 2) q EXCEPT SELECT a FROM t2",
             "SELECT a,row_number() OVER (ORDER BY b) FROM t1 UNION SELECT x,x FROM t3 ORDER BY 2",
@@ -195,7 +197,6 @@ class QueryTests(DatabaseCase):
         )
         for sql in ("SELECT a FROM t1 UNION SELECT c FROM t1 ORDER BY a+1",
                     "SELECT 1 UNION SELECT 2 ORDER BY 6641019685895816357",
-                    "SELECT 1 UNION ALL SELECT 2 INTERSECT SELECT 3", "SELECT 1 EXCEPT SELECT 2 UNION ALL SELECT 3",
                     "SELECT 1 UNION DISTINCT SELECT 1", "SELECT 1 INTERSECT ALL SELECT 1",
                     "SELECT 1 EXCEPT ALL SELECT 1", "SELECT 1 UNION SELECT 2,3 LIMIT 0",
                     "SELECT 1 EXCEPT", "SELECT 2 INTERSECT DELETE FROM t2", "SELECT 1 EXCEPT SELECT ? LIMIT 0",
@@ -204,6 +205,29 @@ class QueryTests(DatabaseCase):
                     "SELECT 1 EXCEPT SELECT 2 LIMIT 2 UNION SELECT 3", " UNION ".join(["SELECT 1"]*9)):
             with self.subTest(sql=sql):
                 self.cli(sql, error=True)
+
+    def test_mixed_sets(self):
+        self.create("""CREATE TABLE t(k INTEGER,v TEXT);
+                       INSERT INTO t VALUES (1,'z'),(2,'j'),(1,'a'),(1,'a'),(1,'z'),(2,NULL);""")
+        for op in ("UNION", "INTERSECT", "EXCEPT"):
+            for left in ("SELECT k,v FROM t", "SELECT k,v FROM t WHERE 0"):
+                for prefix in ("", " UNION ALL SELECT 1,'a'"):
+                    base = f"{left}{prefix} {op} SELECT k,v FROM t WHERE k=1"
+                    tail = " UNION ALL SELECT k,v FROM t UNION ALL SELECT 1,'a'"
+                    for order in ("", " ORDER BY k", " ORDER BY k DESC,v NULLS LAST"):
+                        sql = base + tail + order
+                        self.compare(sql, sql + " LIMIT 3", sql + " LIMIT 4 OFFSET 2",
+                                     sql + " LIMIT 5,4", sql + " LIMIT 0")
+        self.compare("SELECT 1 UNION ALL SELECT 2 INTERSECT SELECT 3",
+                     "SELECT 1 EXCEPT SELECT 2 UNION ALL SELECT 3",
+                     "SELECT 1 UNION ALL SELECT 1.0 EXCEPT SELECT 9 ORDER BY 1",
+                     "SELECT 1 UNION SELECT 1.0 UNION ALL SELECT 1 ORDER BY 1",
+                     "SELECT 1 UNION SELECT 1 UNION ALL SELECT 1 INTERSECT SELECT 1 UNION ALL SELECT 1",
+                     "SELECT 2 UNION SELECT 1 UNION ALL SELECT 2 UNION ALL SELECT 1 ORDER BY 1 DESC LIMIT 1")
+        for sql in ("SELECT 1 UNION SELECT 1 UNION ALL SELECT k,v FROM t LIMIT 0",
+                    "SELECT 1 UNION ALL SELECT 1 EXCEPT SELECT missing FROM t LIMIT 0",
+                    "SELECT 1 UNION SELECT 2 LIMIT 1 UNION ALL SELECT 3"):
+            self.cli(sql, error=True)
 
     def test_set_equality(self):
         self.create("""CREATE TABLE names(a TEXT,b TEXT COLLATE NOCASE,c TEXT COLLATE RTRIM);
@@ -225,7 +249,12 @@ class QueryTests(DatabaseCase):
                        CREATE TABLE pair(a TEXT,b TEXT COLLATE NOCASE);
                        INSERT INTO pair VALUES ('A','A'),('a','a');""")
         prefix = "SELECT a FROM pair WHERE 0 UNION SELECT 1 UNION SELECT b FROM pair"
-        self.compare(prefix, prefix + " ORDER BY 1")
+        self.compare(prefix, prefix + " ORDER BY 1",
+                     "SELECT a FROM pair EXCEPT SELECT 1 UNION SELECT b FROM pair UNION SELECT 8",
+                     "SELECT a FROM pair UNION SELECT 1 INTERSECT SELECT b FROM pair UNION SELECT 8")
+        for suffix in ("", " ORDER BY 1", " LIMIT 0"):
+            sql = "SELECT 'a' UNION SELECT 'A' UNION ALL SELECT b FROM pair WHERE 0" + suffix
+            self.assertIn("late collation", self.cli(sql, error=True))
         for extra in (" UNION SELECT 8", " UNION SELECT 8 ORDER BY 1 LIMIT 0"):
             self.assertIn("conflicting collations", self.cli(prefix + extra, error=True))
         # SQLite 3.45/3.46 and 3.53 keep different storage classes for
@@ -252,6 +281,10 @@ class QueryTests(DatabaseCase):
                      "SELECT k FROM t EXCEPT SELECT k FROM t UNION SELECT k FROM t LIMIT 1",
                      "SELECT 9 INTERSECT SELECT id FROM t")
         self.assertIn("sort row", self.cli(sql + " UNION SELECT 65536 LIMIT 1", error=True))
+        mixed = sql + " UNION ALL SELECT k FROM t ORDER BY 1 DESC"
+        self.compare(mixed + " LIMIT 3", mixed + " LIMIT 4 OFFSET 65532",
+                     "SELECT k FROM t UNION ALL SELECT k FROM t EXCEPT SELECT k FROM t")
+        self.assertIn("sort row", self.cli(mixed, error=True))
         self.create("""CREATE TABLE t(id INTEGER PRIMARY KEY,b BLOB);
                        INSERT INTO t VALUES(1,zeroblob(8388608)),(2,zeroblob(8388608)),(3,x'01');""")
         self.compare("SELECT b,id FROM t WHERE id<3 EXCEPT SELECT b,id FROM t WHERE id=1 "

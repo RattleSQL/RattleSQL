@@ -21,7 +21,7 @@ applying `upper` to a label built by `concat` in a common table expression.
 
 [Compare](https://rattlesql.dev/coverage.html#engines) RattleSQL on main, SQLite 3.53.1 and
 [pyturso 0.8.4](https://pypi.org/project/pyturso/0.8.4/). RattleSQL matched SQLite on
-**138 parameterized queries** and 11,205 rows. Turso matched 136 queries and 11,201 rows,
+**144 parameterized queries** and 11,553 rows. Turso matched 142 queries and 11,549 rows,
 including all 3,503 titles. Two [pages of counts](#paging-through-counts) differed.
 
 | Requests | Queries | Rows |
@@ -42,6 +42,7 @@ including all 3,503 titles. Two [pages of counts](#paging-through-counts) differ
 | [Matching titles and credits](cli.md#matching-text-with-a-subquery) | 8 | 17 |
 | [Ordered searches](cli.md#sorting-a-combined-result) | 10 | 34 |
 | [Title sets](cli.md#matching-titles) | 15 | 7,193 |
+| [Mixed operators](cli.md#keeping-duplicates-at-the-end) | 6 | 348 |
 | [Counts with and without LIMIT](#paging-through-counts) | 3 | 7 |
 | [Title spellings](#title-spellings) | 1 | 3,503 |
 
@@ -77,6 +78,18 @@ The [digest](../tools/turso_compare.py) pins the executable independently of the
 The wheel runs in an isolated Python process without a system install. Opening a database
 with Turso can switch it to WAL mode, so each run gives Turso a fresh copy and discards
 it with its sidecars. A partial result or unexpected error fails the run.
+
+## Compound ordering
+
+The pinned [Turso file](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/compound-select-orderby.sqltest)
+has 63 valid queries and four invalid ones. On the valid queries the CLI matched SQLite
+50 times and refused 13. Turso 0.8.4 matched all 63. Both rejected the four invalid queries.
+These are separate from the 144 bound application requests.
+
+The refusals cover eight qualified column names, two ordering expressions, two queries
+with ten SELECTs and a compound query inside FROM. The [runner](../tools/turso_compare.py)
+checks their names and requires a diagnostic with no rows. Any change in values, types,
+duplicates or order fails the comparison. Run `make turso-compare` to reproduce it.
 
 ## Paging through counts
 
