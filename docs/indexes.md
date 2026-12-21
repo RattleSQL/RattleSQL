@@ -81,6 +81,21 @@ drivers. These logical visits exclude three schema pages.
 | Automatic or INDEXED BY IFK_TrackAlbumId | 2 | 0 | 76 |
 | NOT INDEXED | 0 | 58 | 3,503 |
 
+Track IDs on the first album run from 1 to 14. Only ten belong to it.
+The index stores the track ID beside each album ID, so the same two pages
+can also answer this query.
+
+```sql
+SELECT AlbumId, count(TrackId), min(TrackId), max(TrackId)
+FROM Track WHERE AlbumId BETWEEN 1 AND 8
+GROUP BY AlbumId ORDER BY AlbumId;
+```
+
+Within each album the index sorts entries by rowid. Here `TrackId` is
+an INTEGER PRIMARY KEY, SQLite’s other name for that rowid. The reader counts
+the entries and takes the endpoints in either direction. A column declared
+`INT PRIMARY KEY` does not have this property.
+
 Use one interval on the group key, including a single equality, an open
 bound or a NULL test. A positive IN list can also seek distinct integer,
 text or BLOB keys. For `IN (85,8,NULL,85,1,400)`, four probes find three
@@ -429,7 +444,8 @@ and header. The reader delivered no aggregate row.
   sort in the order NULL, numbers, TEXT, BLOB. Within a byte key, compare
   bytes up to the first difference. A shorter common prefix sorts first.
 * A covering query projects the indexed key, rowid or its aliases, or asks for
-  `count(*)`. With one fixed key, including NULL, other projections can use the
+  `count(*)`. [Grouping by the key](#counting-a-range-of-albums) also supports
+  counts and rowid extrema. With one fixed key, including NULL, other projections can use the
   [table lookup](#looking-up-columns-outside-the-index) above. An eligible
   [IN list](#looking-up-several-keys) repeats that operation. A required
   equality can [narrow an AND chain](#filtering-index-hits). Other predicates

@@ -2240,7 +2240,8 @@ These aggregates can also [stream by one or two comparisons](measurements.md#two
 including separate FILTER clauses. Only the observed groups appear. A NULL group
 is possible, and a filter that rejects every row leaves the group in the result.
 For a single indexed key, [grouped counts](indexes.md#counting-tracks-per-album)
-can read the index in order and keep just the current key and count between groups.
+can read the index in order and keep the current key, count and two rowids.
+COUNT, MIN and MAX of the rowid or its INTEGER PRIMARY KEY alias can use this path.
 Use [BETWEEN or IN](indexes.md#counting-a-range-of-albums) on the same key to limit the scan.
 Windows and DISTINCT need all qualifying groups. Otherwise, in index order,
 only the [requested page](measurements.md#a-million-groups) has to fit the sort

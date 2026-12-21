@@ -558,13 +558,15 @@ struct Measure<'a> {
 }
 
 // A complete (key, rowid) index puts each group in one contiguous run.
-// Keep its first representation, even if later equal values have a different type.
+// The endpoints supply signed rowid extrema and the corresponding key.
 pub struct OrderedCounts<'a> {
     groups: &'a Groups,
     expressions: &'a [(usize, Transform)],
     real: bool,
     desc: bool,
+    use_last_key: bool,
     key: Option<Value>,
+    first: i64,
     last: i64,
     count: i64,
     skip: usize,
@@ -580,7 +582,13 @@ impl<'a> OrderedCounts<'a> {
         // A surrounding SELECT may have narrowed the page since planning.
         let (skip, take) = if groups.index_page() { (groups.order.skip, groups.order.take) }
                            else { (0, usize::MAX) };
-        Self { groups, expressions, real, desc, key: None, last: 0, count: 0, skip, take,
+        // Equal INTEGER and REAL keys can have different storage classes.
+        // Follow the same winning MIN/MAX as the buffered group executor.
+        let use_last_key = match groups.selector {
+            Some(i) => matches!(groups.kinds[i], Kind::Min) == desc,
+            None => false,
+        };
+        Self { groups, expressions, real, desc, use_last_key, key: None, first: 0, last: 0, count: 0, skip, take,
                position: 0, typed: vec![false; groups.kinds.len()], result: Buffer::new(), room: BYTES }
     }
 
@@ -594,11 +602,13 @@ impl<'a> OrderedCounts<'a> {
                 }
                 self.last = *id;
                 self.count = self.count.checked_add(1).ok_or("count overflow")?;
+                if self.use_last_key { self.key = Some(row.fields.swap_remove(0)); }
                 return Ok(());
             }
             if (side > 0) != self.desc { return Err("unordered group keys"); }
             self.flush()?;
         }
+        self.first = *id;
         self.last = *id;
         self.count = 1;
         self.key = Some(row.fields.swap_remove(0));
@@ -624,6 +634,8 @@ impl<'a> OrderedCounts<'a> {
                 Kind::Constant => Value::Null,
                 Kind::Count(false) if matches!(key, Value::Null) => Value::Integer(0),
                 Kind::All | Kind::Count(false) => Value::Integer(self.count),
+                Kind::Min => Value::Integer(if self.desc { self.last } else { self.first }),
+                Kind::Max => Value::Integer(if self.desc { self.first } else { self.last }),
                 _ => return Err("unexpected ordered aggregate"),
             });
         }

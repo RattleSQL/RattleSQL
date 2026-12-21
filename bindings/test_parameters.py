@@ -141,7 +141,9 @@ class TypedParameters(unittest.TestCase):
                    "k COLLATE NOCASE DESC", "k DESC,count(*)", "count(*) DESC,k", "k ASC NULLS LAST")
         orders = ("k", "k DESC", "n DESC,k", "2 DESC", "k COLLATE NOCASE,k", "n DESC,k DESC")
         calls = ("lag(k) OVER w", "sum(count(*)) OVER w,lag(k) OVER (ORDER BY k DESC)",
-                 "count(*) OVER (),rank() OVER w", "lag(k) OVER (ORDER BY k),lead(k) OVER w")
+                 "count(*) OVER (),rank() OVER w", "lag(k) OVER (ORDER BY k),lead(k) OVER w",
+                 "lag(min(id)) OVER w", "max(id),lag(min(id)) OVER w", "min(id),lag(max(id)) OVER w",
+                 "count(id),min(id),max(id),lead(k) OVER w")
         with closing(sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1", uri=True)) as ref, \
                 closing(rattlesql.connect_image(path.read_bytes())) as db:
             for (where, params), key, order, expr in product(predicates, windows, orders, calls):

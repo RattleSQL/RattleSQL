@@ -77,6 +77,40 @@ class GroupTests(DatabaseCase):
                      "k NOT IN (1,2)", "k IN (1.5,2)"):
             self.cli(f"SELECT k,count(*) FROM t INDEXED BY ix WHERE {test} GROUP BY k", error=True)
 
+    def test_ordered_rowid_bounds(self):
+        # The row with the last distinct extremum supplies the group key.
+        # Put equal values with different storage classes at opposite ends.
+        rows = [(-2**63, 1), (-2**63+1, None),
+                *enumerate([None, 1.0, 1, 2.0, 2, "A", b"A"] * 300, -1000),
+                (2**63-2, None), (2**63-1, 1.0)]
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,k); CREATE INDEX ix ON t(k);", 512, rows)
+        self.assertEqual(self.file.read_bytes()[1024], 2)
+        for hint in ("", "INDEXED BY ix", "NOT INDEXED"):
+            for where in ("", "WHERE k IS NULL", "WHERE k BETWEEN 1 AND 2", "WHERE k IN (2,1,NULL,1)",
+                          "WHERE k=1", "WHERE k BETWEEN 8 AND 10"):
+                source = f" FROM t {hint} {where} GROUP BY k "
+                for order in ("k", "k DESC", "k DESC NULLS FIRST", "n DESC,k"):
+                    for ends in ("min(id)", "max(rowid)", "min(id),max(id)", "max(id),min(id)",
+                                 "min(id),max(id),min(id)"):
+                        self.compare(f"SELECT k,count(id) AS n,count(k),{ends}" + source + "ORDER BY " + order)
+                self.compare("SELECT k,count(_rowid_) AS n,max(oid)" + source + "HAVING n>0 ORDER BY k DESC",
+                             "SELECT k,count(rowid)" + source + "ORDER BY min(id) LIMIT 2 OFFSET 1",
+                             "SELECT k,max(id),lag(min(id)) OVER (ORDER BY k)" + source + "ORDER BY k DESC")
+
+    def test_ordered_rowid_shadow(self):
+        # Only the real rowid is non-null. A column named rowid or a
+        # non-alias primary key does not refer to the index suffix.
+        self.create("CREATE TABLE t(id INT PRIMARY KEY,rowid,k); CREATE INDEX ix ON t(k);", 512,
+                    [(None, 10, None), (40, None, None), (9, 40, "a")])
+        self.compare("SELECT k,count(oid),min(_rowid_),max(oid) FROM t INDEXED BY ix GROUP BY k",
+                     "SELECT k,count(rowid),count(id),min(id),max(rowid) FROM t GROUP BY k ORDER BY k")
+        for expr in ("count(id)", "count(rowid)", "min(rowid)", "max(id)", "count(DISTINCT oid)",
+                     "min(oid) FILTER (WHERE id>0)", "sum(oid)"):
+            self.cli(f"SELECT k,{expr} FROM t INDEXED BY ix GROUP BY k", error=True)
+        base = "SELECT k,count(oid),max(oid) FROM t INDEXED BY ix "
+        self.cli(base + "WHERE k>8 AND k<10 GROUP BY k", error=True)
+        self.cli(base + "GROUP BY k HAVING max(oid)>0", error=True)
+
     def test_ordered_count_limits(self):
         self.create("""CREATE TABLE t(k INTEGER);
                        WITH RECURSIVE seq(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM seq WHERE i<65537)

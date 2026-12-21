@@ -663,14 +663,15 @@ category gives the [same events](indexes.md#counting-tracks-per-album)
 | Query | Groups returned | Index pages | Median peak RSS, KiB |
 | --- | ---: | ---: | ---: |
 | All categories | 1,025 | 2,644 | 2,208 |
-| Last tickets in ascending order | 5 | 2,930 | 1,860 |
-| Last tickets in descending order with HAVING | 5 | 2,930 | 1,968 |
-| Largest batches after skipping two | 5 | 2,855 | 1,888 |
-| Categories 256–383, ascending | 5 | 328 | 2,080 |
-| Categories 256–383, descending | 5 | 328 | 2,128 |
+| Last tickets in ascending order | 5 | 2,930 | 1,856 |
+| Last tickets in descending order with HAVING | 5 | 2,930 | 1,864 |
+| Largest batches after skipping two | 5 | 2,855 | 2,004 |
+| Categories 256–383, ascending | 5 | 328 | 2,004 |
+| Categories 256–383, descending | 5 | 328 | 2,132 |
+| Same descending page with minimum and maximum rowids | 5 | 328 | 2,000 |
 | Same descending page with a running total | 5 | 328 | 2,080 |
 
-The first four queries read all one million entries. The last three decode
+The first four queries read all one million entries. The last four decode
 120,743 entries across 128 categories. Each keeps categories with at least
 944 events, skips two and returns five. The input buffer limit stays at
 65,536 rows. For a plain page in index order the reader skips complete

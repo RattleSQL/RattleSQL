@@ -284,7 +284,10 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   indexed row is still corruption. Check both directions, adjacent gaps and aliased children in
   `make verify indexes bindings-test scale`. Never reuse a cursor across distinct table aliases.
 - Only stream ordinary keys from a complete, ordered (key, rowid) index. Keep the first representation
-  of equal numbers. Reverse both key and rowid only for native descending key order. Check test_ordered_counts,
+  of equal numbers unless selector chooses a rowid MIN or MAX. In that case take the key from that endpoint.
+  Resolve the rowid slot before folding count(rowid) into count(*). A column called rowid can be nullable.
+  Check test_ordered_rowid_bounds and test_ordered_rowid_shadow with both SQLite versions.
+  Reverse both key and rowid only for native descending key order. Check test_ordered_counts,
   test_unordered_group_index and test_ordered_group_progress. Count interior entries in make indexes.
   An explicit COLLATE can change which equal value SQLite reads first. Keep the separate sort.
   Read the final OFFSET after derived::combine, skip after HAVING, and never stop checking the index

@@ -113,6 +113,8 @@ FIRST_ALBUMS = """SELECT AlbumId,CASE WHEN AlbumId<=? THEN count(*) ELSE ? END A
 FROM Track{} WHERE AlbumId BETWEEN ? AND ? GROUP BY AlbumId ORDER BY AlbumId"""
 ALBUM_RANGE = """SELECT AlbumId,count(*) AS n FROM Track WHERE AlbumId BETWEEN ? AND ?
 GROUP BY AlbumId HAVING n>=? ORDER BY AlbumId DESC LIMIT ? OFFSET ?"""
+TRACK_IDS = """SELECT AlbumId,count(TrackId),min(TrackId),max(TrackId)
+FROM Track{} WHERE AlbumId BETWEEN ? AND ? GROUP BY AlbumId ORDER BY AlbumId"""
 ALBUM_RANGES = [
     ("first albums", FIRST_ALBUMS.format(""), [4, "later", 1, 8], (8, 2, 76)),
     ("previous releases", ALBUM_RANGE, [60, 80, 14, 4, 1], (4, 3, 264)),
@@ -120,8 +122,11 @@ ALBUM_RANGES = [
     ("past the catalogue", ALBUM_RANGE, [348, 400, 1, 4, 0], (0, 2, 0)),
     ("selected releases", "SELECT AlbumId,count(*) AS n FROM Track WHERE AlbumId IN (?,?,?,?,?,?) "
      "GROUP BY AlbumId ORDER BY AlbumId DESC", [85, 8, None, 85, 1, 400], (3, 8, 38)),
+    ("track bounds", TRACK_IDS.format(""), [1, 8], (8, 2, 76)),
 ]
 GROUP_CASES = ALBUM_RANGES + [
+    ("track bounds scan", TRACK_IDS.format(" NOT INDEXED"), [1, 8], (8, 58, 3503)),
+    ("track bounds index", TRACK_IDS.format(" INDEXED BY IFK_TrackAlbumId"), [1, 8], (8, 2, 76)),
     ("first albums scan", FIRST_ALBUMS.format(" NOT INDEXED"), [4, "later", 1, 8], (8, 58, 3503)),
     ("first albums index", FIRST_ALBUMS.format(" INDEXED BY IFK_TrackAlbumId"), [4, "later", 1, 8], (8, 2, 76)),
     ("album length", "SELECT CASE WHEN count(*)>=? THEN sum(Milliseconds) END AS ms FROM Track WHERE AlbumId=?",
@@ -2278,6 +2283,8 @@ def run(app, env):
                for name, _, _, (_, pages, decoded) in ALBUM_RANGES},
             "first albums scan": [(root["Track"], 58, 3503)],
             "first albums index": [(root["IFK_TrackAlbumId"], 2, 76)],
+            "track bounds scan": [(root["Track"], 58, 3503)],
+            "track bounds index": [(root["IFK_TrackAlbumId"], 2, 76)],
             "album CTE": [(root["IFK_TrackAlbumId"], 2, 76)],
             "album lag scan": [(root["Track"], 58, 3503)],
             "album lag index": [(root["IFK_TrackAlbumId"], 2, 76)],
@@ -2454,6 +2461,8 @@ def run(app, env):
             raise ValueError("review recording rates in site/rates.json")
         sizes = sequences["album size scan"]["rows"]
         if (sum(n for _, n in sizes[:8]) != 76
+                or sequences["track bounds"] != sequences["track bounds scan"]
+                or sequences["track bounds"] != sequences["track bounds index"]
                 or sequences["first albums"] != sequences["first albums scan"]
                 or sequences["first albums"] != sequences["first albums index"]
                 or [r for r in reversed(sizes) if 60 <= r[0] <= 80 and r[1] >= 14][1:5]

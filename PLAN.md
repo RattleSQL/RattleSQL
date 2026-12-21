@@ -15,11 +15,11 @@ disposable files until locking, atomicity, durability and recovery have independ
 The pathless [writer](writer/README.md) and [SQL recovery demo](docs/transactions.md#one-query-two-answers)
 share a parser. Only disposable tests can persist a transaction.
 
-**Next action.** Count rowid aliases and find the first and last rowid per key in src/sql.rt and src/group.rt.
-Try SELECT AlbumId,count(TrackId),min(TrackId),max(TrackId) FROM Track WHERE AlbumId BETWEEN 1 AND 8
+**Next action.** Stream grouped counts with a rowid FILTER in src/sql.rt and src/group.rt.
+Try SELECT AlbumId,count(*),count(*) FILTER (WHERE TrackId>10) FROM Track WHERE AlbumId BETWEEN 1 AND 8
 GROUP BY AlbumId ORDER BY AlbumId. It still scans 58 pages. Compare two index pages with NOT INDEXED
-in tools/catalogue.py. Test NULL groups, signed rowid extremes, reverse scans and mixed INTEGER/REAL keys.
-Watch which row supplies a tied key when MIN or MAX is present. Run make indexes catalogue turso-compare.
+in tools/catalogue.py. Album 1 has four matches out of ten. Albums 2 and 3 must still appear with zero.
+Keep filters separate and reject uncovered forced paths. Run make indexes catalogue turso-compare.
 
 Run `make test matrix dialect` for reads. [The 358 reads](docs/dialect.md) compare one closed
 snapshot with SQLite. For new matches run `make dialect-record` and review the named changes.
@@ -297,6 +297,8 @@ languages and the acceptance details are working proposals.
     [Ranges and IN lists](docs/indexes.md#counting-a-range-of-albums) read 76 tracks on two pages or
     38 tracks in four probes. Test 1,680 bound pages in test_ordered_count_intervals. Verify both
     directions over 120,743 entries in make indexes and make summaries.
+    Count rowids and find their extrema on the same pages. Compare TrackId bounds for eight albums
+    with a forced scan in make catalogue. Test mixed key types and signed limits in test_ordered_rowid_bounds.
   - [REAL bounds](docs/cli.md#tables-and-filters) cover price filters, HAVING and fractional rowid ranges.
   - [JSON reads](docs/cli.md#reading-json) match 330/470. Use `tests/test_json.py` for depth and edit cases.
     [Bound requests](docs/dialect.md#a-batch-of-track-ids) with bare keys and trailing commas pass through json().
@@ -341,7 +343,7 @@ languages and the acceptance details are working proposals.
     [Scalar windows](docs/dialect.md#counting-summary-rows) see one row for an empty aggregate unless HAVING
     removes it. Check test_scalar_window, 288 generated cases and six Chinook reads.
     [Grouped windows](https://rattlesql.dev/coverage.html#albums) see the groups left by HAVING.
-    LAG takes two index pages with and without a CTE. Check both hints and 1,944 typed pages in
+    LAG takes two index pages with and without a CTE. Check both hints and 3,888 typed pages in
     test_indexed_window_types. Keep all 39 surviving groups in the running total in make summaries.
     [FILTER and WHERE](docs/dialect.md#comparing-albums) show eight and seven songs respectively.
     Check 384 cases of modified aggregates beside windows on tables and nested results.
@@ -414,8 +416,8 @@ languages and the acceptance details are working proposals.
     across splits, rollback, reuse and injected errors. Keep writes disposable until release review.
 
 - [ ] M17. Track compatibility and performance across read-only releases.
-  - [x] RattleSQL matches SQLite on 264 [bound queries](docs/dialect.md#three-engines) and 12,800 rows.
-    Turso 0.8.4 agrees on 262. Track the two [count pages](docs/dialect.md#paging-through-counts) separately.
+  - [x] RattleSQL matches SQLite on 265 [bound queries](docs/dialect.md#three-engines) and 12,808 rows.
+    Turso 0.8.4 agrees on 263. Track the two [count pages](docs/dialect.md#paging-through-counts) separately.
     Preserve the first 52 queries and 269 rows. One query checks all 3,503 titles.
     Run make turso-compare with the checked CLI, Python, installed Node and pyturso 0.8.4 on disposable copies.
     On the first 358 reads, RattleSQL matches 355 in order and 3 reordered. Turso matches 357 and refuses 1.

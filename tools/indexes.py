@@ -74,6 +74,10 @@ def group_pages(trees):
                "WHERE category BETWEEN ? AND ? GROUP BY category HAVING n>=? "
                f"ORDER BY category {order} LIMIT ? OFFSET ?")
         yield f"Range {order}", sql, [256, 383, 944, 5, 2], (trees["category"][0], 328, 120743)
+    yield ("Rowids", "SELECT category,count(id) AS n,min(id),max(id) FROM events "
+           "WHERE category BETWEEN ? AND ? GROUP BY category HAVING n>=? "
+           "ORDER BY category DESC LIMIT ? OFFSET ?",
+           [256, 383, 944, 5, 2], (trees["category"][0], 328, 120743))
     # Window order and output order disagree. A five-row page needs all
     # 39 surviving groups, with the running total computed before OFFSET.
     yield ("Window", "SELECT category,count(*) AS n,lag(count(*)) OVER w AS prev,"

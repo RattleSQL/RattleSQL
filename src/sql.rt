@@ -4679,7 +4679,9 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
             && (!filtered || (bounds.filter == Some(by[0].0) && bounds.program.is_empty()
                 && (bounds.test.seekable() || bounds.test.points().is_some())))
             && kinds.iter().enumerate().all(|(i, kind)| match kind {
-                Kind::Key | Kind::Count(false) => slots[i] == by[0].0,
+                Kind::Key => slots[i] == by[0].0,
+                Kind::Count(false) => slots[i] == by[0].0 || slots[i] == cols.len(),
+                Kind::Min | Kind::Max => slots[i] == cols.len(),
                 Kind::All | Kind::Constant => true,
                 _ => false,
             }) {
@@ -4688,6 +4690,13 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
         if let Some(index) = ordered {
             root = index;
             bounds.access = Access::GroupKeys;
+            // Only a resolved rowid is guaranteed non-NULL, including in
+            // the NULL key group. Names and hidden operands are bound now.
+            for i in 0..kinds.len() {
+                if slots[i] == cols.len() && matches!(kinds[i], Kind::Count(false)) {
+                    kinds[i] = Kind::All;
+                }
+            }
             if filtered { bounds.filter = Some(0); }
             // Read both fields, including the signed rowid tie breaker.
             bounds.selected.clear();
