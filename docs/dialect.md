@@ -58,8 +58,8 @@ Python and Node. Page counts exclude the schema.
 ## Second sample
 
 The [second sample](https://rattlesql.dev/coverage.html#extra) asks about expressions,
-window functions and JSON. On SQLite 3.46.1 and 3.53.1, the checked CLI matched 360 of
-568 reads in order and refused 208 before returning a row. Of the 568, 470 test JSON.
+window functions and JSON. On SQLite 3.46.1 and 3.53.1, the checked CLI matched 363 of
+568 reads in order and refused 205 before returning a row. Of the 568, 470 test JSON.
 These cases exercise different features from the first sample. Keep the two scores separate.
 
 | Turso suite | Matched | Reads |
@@ -69,7 +69,7 @@ These cases exercise different features from the first sample. Keep the two scor
 | Arithmetic and math | 40 | 43 |
 | NULL | 6 | 6 |
 | Window functions | 29 | 37 |
-| JSON | 273 | 470 |
+| JSON | 276 | 470 |
 
 All 31 reads in the [json_tree block](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/json/default.sqltest#L3359-L3688)
 match. They check subtree paths, ordering, parent links and node IDs.
@@ -467,6 +467,16 @@ and decodes 3,503 records. A second query groups customers by country
 inside a CTE. Five live in Brazil and 54 elsewhere. It visits three pages
 and decodes 59 records. Both queries run through Python and Node against
 SQLite on the same Chinook bytes in `make catalogue`.
+
+The [NULL test](cli.md#checking-for-missing-values) finds 977 missing credits
+in 58 page visits. Among the first 100 tracks by ID, 14 have no credit.
+That query takes three page visits. A left join for tracks 54, 63 and 9999
+decodes two tracks in four page visits. Only track 63 exists without a credit.
+
+Grouping by a missing invoice line counts 1,519 unsold tracks and 1,984
+with a sale. The query uses `count(DISTINCT t.TrackId)` because a song can
+sell more than once. It visits 72 data pages and decodes all 3,503 tracks
+and 2,240 invoice lines. The CLI and both SDKs check all four results.
 
 Use [COALESCE](cli.md#column-functions) to show “Uncredited”
 for the missing names. Looking up tracks 1, 63 and 64 keeps the first

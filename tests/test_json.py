@@ -115,6 +115,18 @@ class JsonTests(DatabaseCase):
         ):
             self.compare(sql)
 
+    def test_table_null_flags(self):
+        # Turso json.sqltest 3120–3136. A JSON null is a row with both
+        # fields missing. A SQL NULL document still produces no rows.
+        self.create("CREATE TABLE t(x)")
+        for doc in ("42", "true", "null", "false", '""', "[]", "[null,0,{}]"):
+            self.compare("SELECT (key IS NULL),fullkey,path,(atom IS NULL),type FROM json_each(?)", [doc])
+        self.compare("SELECT (key IS NULL), atom ISNULL FROM json_each(NULL)")
+        self.compare("SELECT fullkey,atom IS NULL AS blank FROM json_tree(?) ORDER BY blank,id",
+                     ['{"a":0,"b":[null,false,{}]}'])
+        self.compare("SELECT parent IS NOT NULL AS child,count(*) FROM json_tree(?) GROUP BY child ORDER BY child",
+                     ['{"a":0,"b":[null,false,{}]}'])
+
     def test_each_matrix(self):
         self.edit_documents()
         with closing(sqlite3.connect(self.file)) as db:

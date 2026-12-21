@@ -22,6 +22,45 @@ class GroupTests(DatabaseCase):
                     for row, reference in zip(actual, expected):
                         self.assertEqual(list(map(type, row)), list(map(type, reference)))
 
+    def test_null_flags(self):
+        # The storage class alone decides the flag. Zero, empty text and
+        # empty bytes all count as present irrespective of column affinity.
+        rows = [(None, 1, None, None), (0, 2, 0, ""), ("", 3, 3.5, "A"),
+                (b"", 4, 2, "a"), ("\0", 5, None, None), (b"\0", 6, 1.25, "z")]
+        for layout in ("", " WITHOUT ROWID"):
+            self.create("CREATE TABLE t(v,id INTEGER PRIMARY KEY,r REAL,s TEXT COLLATE NOCASE)" + layout, 512, rows)
+            for column in ("id", "v", "r", "s"):
+                for op in ("IS NULL", "IS NOT NULL", "ISNULL", "NOTNULL", "NOT NULL"):
+                    expr = f"t.{column} {op}"
+                    self.compare(f"SELECT id,({expr}) AS flag FROM t ORDER BY id",
+                                 f"SELECT {expr} AS flag,count(*) FROM t GROUP BY flag ORDER BY 1",
+                                 f"SELECT {expr},count(*) FROM t GROUP BY ({expr}) ORDER BY {expr} DESC",
+                                 f"SELECT count(*) FROM t GROUP BY {expr} ORDER BY {expr}")
+            self.compare("SELECT v IS NULL AS absent,v IS NOT NULL AS present,count(*) FROM t "
+                         "GROUP BY 1,2 ORDER BY present",
+                         "SELECT s ISNULL AS flag,count(*) FROM t GROUP BY s IS NULL ORDER BY flag",
+                         "SELECT v IS NULL AS gap,id FROM t WHERE r IS NOT NULL ORDER BY id",
+                         "SELECT id,v IS NOT NULL FROM (SELECT id,v FROM t ORDER BY id LIMIT 4) ORDER BY id",
+                         "WITH q AS (SELECT id,v FROM t) SELECT v IS NULL AS flag,count(*) FROM q "
+                         "GROUP BY flag ORDER BY flag",
+                         "SELECT id FROM (SELECT id,v IS NULL AS gap FROM t) WHERE gap=1 ORDER BY id")
+            for bad in ("v IS", "v IS NOT", "v IS 0", "v IS NOT FALSE", "v IS NULL IS NULL",
+                        "v AS flag IS NULL", "v IS NULL AND r IS NULL", "missing IS NULL", "* IS NULL"):
+                self.cli("SELECT " + bad + " FROM t", error=True)
+
+    def test_null_flags_join(self):
+        self.create("""CREATE TABLE t(id INTEGER PRIMARY KEY, v);
+            CREATE TABLE u(id INTEGER PRIMARY KEY, v);
+            INSERT INTO t VALUES(1,1),(2,NULL),(3,3);
+            INSERT INTO u VALUES(1,NULL),(3,0),(4,4);""")
+        for join in ("LEFT", "RIGHT", "FULL"):
+            source = f" FROM t {join} JOIN u ON t.id=u.id"
+            self.compare("SELECT t.id,u.id,t.id IS NULL,u.id IS NULL,t.v IS NOT NULL,u.v IS NULL"
+                         + source + " ORDER BY t.id,u.id",
+                         "SELECT t.id ISNULL AS a,u.id ISNULL AS b,count(*)" + source +
+                         " GROUP BY a,b ORDER BY a,b")
+        self.cli("SELECT id IS NULL FROM t LEFT JOIN u ON t.id=u.id", error=True)
+
     def test_grouped_case(self):
         self.create("""
             CREATE TABLE products(id INTEGER PRIMARY KEY, name TEXT, price REAL, n INTEGER);

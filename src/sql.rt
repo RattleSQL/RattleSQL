@@ -865,19 +865,30 @@ fn domain(table: &Table, key: usize) -> Domain {
              bytes: key < cols.len() && cols[key].byte_equality }
 }
 
+// Return the polarity of a postfix NULL test. Leave NOT IN, NOT GLOB
+// and the other negated predicates untouched.
+fn null_test(t: &mut Tokens<'_>) -> Check<Option<bool>> {
+    if t.eat("is") {
+        let negated = t.eat("not");
+        t.expect("null")?;
+        return Ok(Some(negated));
+    }
+    if t.eat("isnull") { return Ok(Some(false)); }
+    if t.eat("notnull") { return Ok(Some(true)); }
+    let mut probe = Tokens { rest: t.rest };
+    if probe.eat("not") && probe.eat("null") {
+        t.rest = probe.rest;
+        return Ok(Some(true));
+    }
+    Ok(None)
+}
+
 pub fn condition(t: &mut Tokens<'_>, domain: &Domain, params: &[Cell<'_>], next: &mut usize,
                  booleans: bool) -> Prepared<Test> {
     let numeric = domain.numeric || domain.decimal;
     let bytes = domain.bytes;
-    if t.eat("is") {
-        let negated = t.eat("not");
-        t.expect("null")?;
-        return Ok(if negated { Test::Present } else { Test::Missing });
-    }
-    if t.eat("isnull") { return Ok(Test::Missing); }
-    if t.eat("notnull") { return Ok(Test::Present); }
+    if let Some(negated) = null_test(t)? { return Ok(if negated { Test::Present } else { Test::Missing }); }
     let negated = t.eat("not");
-    if negated && t.eat("null") { return Ok(Test::Present); }
     if t.eat("in") {
         t.expect("(")?;
         let mut items = Vec::new();
@@ -2345,11 +2356,18 @@ fn computed_column(t: &mut Tokens<'_>, table: &Table, visible: &Scope, params: &
         return Ok(Some(computed_slot(table, key, Key::Length, computed)?));
     }
     let mut probe = Tokens { rest: t.rest };
+    let parens = probe.eat("(");
+    if probe.eat("null") { return Ok(None); }
     let Ok(field) = reference(&mut probe, false) else { return Ok(None); };
-    let Some(op) = comparison_key(&mut probe, params, next)? else { return Ok(None); };
+    let op = if let Some(negate) = null_test(&mut probe)? { Key::NullTest(negate) }
+        else if let Some(key) = comparison_key(&mut probe, params, next)? { key }
+        else { return Ok(None); };
+    if parens { probe.expect(")")?; }
     validate_owner(&field, visible)?;
     let key = visible.slot(table, &field.owner, &field.column.ok_or("expected a column")?)?;
-    if !domain(table, key).bytes { return Err(PrepareError::Sql("expected a BINARY byte column")); }
+    if !matches!(op, Key::NullTest(_)) && !domain(table, key).bytes {
+        return Err(PrepareError::Sql("expected a BINARY byte column"));
+    }
     t.rest = probe.rest;
     Ok(Some(computed_slot(table, key, op, computed)?))
 }
@@ -2938,8 +2956,12 @@ pub(crate) fn projections(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut us
         let op = if pair.is_none() && (!outer || output.kind.operand()) {
             scalar::calculation(t, params, next, output.kind.operand())?
         } else { None };
-        let compare = if !outer && matches!(output.kind, Kind::Key) && output.field.column.is_some()
-            && calc.is_none() && op.is_none() { comparison_key(t, params, next)? } else { None };
+        let compare = if matches!(output.kind, Kind::Key) && output.field.column.is_some()
+            && calc.is_none() && op.is_none() {
+            if let Some(negate) = null_test(t)? { Some(Key::NullTest(negate)) }
+            else if !outer { comparison_key(t, params, next)? }
+            else { None }
+        } else { None };
         if compare.is_some() || unary.is_some() || pair.is_some() || op.is_some() {
             if calc.is_some() || output.label.is_some() || output.choice.is_some() || (!output.kind.operand()
                 && (!matches!(output.kind, Kind::Key) || output.field.column.is_none())) {

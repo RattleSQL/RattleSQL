@@ -63,6 +63,26 @@ def parameter_cases(path):
         cases = [("SELECT id FROM names WHERE label LIKE ? ORDER BY id", [pattern])
                  for pattern in ("_", "A\0b", "é", "雪_", "%ow%", "", None)]
         cases.extend([
+            ("SELECT id,raw IS NULL,raw IS NOT NULL,b ISNULL,n NOT NULL,s NOTNULL FROM sample WHERE id<=? "
+             "ORDER BY id", [17]),
+            ("SELECT id,(insensitive IS NULL) AS missing,trimmed IS NOT NULL AS present FROM sample "
+             "WHERE id>? ORDER BY id", [90]),
+            ("SELECT r IS NULL, r IS NOT NULL FROM prices WHERE k<=? ORDER BY id", [3]),
+            ("SELECT label IS NULL AS missing,count(*) AS n FROM names WHERE id>=? GROUP BY missing "
+             "ORDER BY missing", [0]),
+            ("SELECT value IS NULL AS missing,count(*) AS n FROM keyed WHERE k>=? GROUP BY value ISNULL "
+             "ORDER BY 1 DESC", [0]),
+            ("SELECT (key IS NULL),fullkey,path,(atom IS NULL),type FROM json_each(?)", ["null"]),
+            ("SELECT key ISNULL AS blank FROM json_each(?)", [None]),
+            ("SELECT fullkey,parent IS NULL AS top,atom NOTNULL AS scalar FROM json_tree(?) ORDER BY id",
+             ['{"a":0,"b":[false,null]}']),
+            ("SELECT id,raw IS NULL AS missing FROM (SELECT id,raw FROM sample ORDER BY id LIMIT ?) "
+             "ORDER BY missing,id", [4]),
+            ("WITH q AS (SELECT id,label FROM names WHERE id>=?) SELECT label IS NOT NULL AS present,"
+             "count(*) AS n FROM q GROUP BY (label IS NOT NULL) ORDER BY present", [0]),
+            ("SELECT j.value,n.id IS NULL AS absent,n.label IS NULL AS missing "
+             "FROM (SELECT key,value FROM json_each(?)) j LEFT JOIN names n ON n.id=j.value ORDER BY j.key",
+             ["[0,1,99]"]),
             ("WITH c AS (SELECT * FROM json_tree(?)), p AS (SELECT * FROM json_tree(?)) "
              "SELECT c.id,c.fullkey,p.id,p.fullkey FROM c LEFT JOIN p ON c.parent=p.id ORDER BY c.id",
              ['{"a":[1,2],"a":[3]}']*2),
@@ -1355,6 +1375,12 @@ DATA_ERRORS = [
 
 
 REJECTED = [
+    ("SELECT n IS ? FROM sample", [None]),
+    ("SELECT id IS NOT ? FROM sample", [0]),
+    ("SELECT raw IS NULL AND n IS NULL FROM sample WHERE id>?", [100]),
+    ("SELECT n IS NULL IS NULL FROM sample", []),
+    ("SELECT (key IS NULL FROM json_each(?)", ["true"]),
+    ("SELECT missing IS NOT NULL FROM json_tree(?)", [None]),
     ("SELECT key FROM json_each(?)", [b"[]"]),
     ("SELECT value FROM json_each(?)", ["bad"]),
     ("SELECT key FROM json_each(?) LIMIT 1", ["[1,2,]"]),

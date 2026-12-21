@@ -317,6 +317,17 @@ JOIN_RESULTS = [
 
 
 COMPARISONS = [
+    ("credit coverage", "SELECT Composer IS NULL AS missing,count(*) AS tracks FROM Track "
+     "GROUP BY missing ORDER BY missing", [], (2, 58, 3503)),
+    ("first credits", "SELECT Composer IS NULL AS missing,count(*) AS tracks "
+     "FROM (SELECT Composer FROM Track ORDER BY TrackId LIMIT ?) GROUP BY (Composer IS NULL) ORDER BY missing",
+     [100], (2, 3, 100)),
+    ("missing credit or track", "SELECT w.value AS requested,t.Name,t.TrackId IS NULL AS absent,"
+     "t.Composer IS NULL AS missing FROM (SELECT key,value FROM json_each(?)) w "
+     "LEFT JOIN Track t ON t.TrackId=w.value ORDER BY w.key", ["[54,63,9999]"], (3, 4, 2)),
+    ("missing sales", "SELECT il.InvoiceLineId IS NULL AS unsold,count(DISTINCT t.TrackId) AS tracks "
+     "FROM Track t LEFT JOIN InvoiceLine il ON il.TrackId=t.TrackId GROUP BY unsold ORDER BY unsold",
+     [], (2, 72, 2240+3503)),
     ("composer credit", "SELECT Composer=? AS credited,count(*) AS tracks FROM Track "
      "GROUP BY credited ORDER BY credited", ["AC/DC"], (3, 58, 3503)),
     ("customers in Brazil", "WITH q AS (SELECT Country=? AS local,count(*) AS customers FROM Customer "

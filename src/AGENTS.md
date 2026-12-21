@@ -215,6 +215,8 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   from NULL in `tests/test_functions.py` and `make bindings-test catalogue`.
   Keep scratch space local to each row and projection. Check `length` before NUL versus `upper`
   across NUL, and compare names in the shared driver fixture. Charge computed text before copying.
+  Projected NULL tests inspect the storage class after outer join padding. Bind them without a
+  collation or affinity check. Compare IS NULL with IS NOT NULL in the same group in test_null_flags.
   Computed group keys keep their physical inputs selected. Reserve the old rowid slot before appending
   results. Count those fields in the sort budget and skip secondary remapping on this path. Share a key
   only when the source, operation and typed operand match. Keep NULL as its own group. Compare hidden keys,

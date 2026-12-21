@@ -577,6 +577,32 @@ Group by the expression, its alias or its position. For a bound comparison,
 using the alias needs only one parameter. The same scan and buffer limits
 as for a length key apply.
 
+### Checking for missing values
+
+On main, `IS NULL` and `IS NOT NULL` return an integer, either 1 or 0.
+Empty text, an empty BLOB and zero all count as present. Test a column
+in the SELECT list or group by the test, its alias or its position.
+
+A missing composer can mean two things after a left join. Bind
+`[54,63,9999]` on Chinook to see the difference.
+
+```sql
+SELECT w.value AS requested, t.Name,
+       t.TrackId IS NULL AS absent, t.Composer IS NULL AS missing
+FROM (SELECT key, value FROM json_each(?)) w
+LEFT JOIN Track t ON t.TrackId = w.value
+ORDER BY w.key;
+```
+
+```text
+[54,"Bleed The Freak",0,0]
+[63,"Desafinado",0,1]
+[9999,null,1,1]
+```
+
+“Desafinado” has no composer listed. The catalogue has no track 9999.
+[Measurements](dialect.md#missing-composer-credits) include both lookups.
+
 ### Integer labels
 
 **On main** `printf` and `format` accept a text literal or bound template

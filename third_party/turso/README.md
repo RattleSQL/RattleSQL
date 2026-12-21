@@ -95,6 +95,10 @@ The upstream revision is [e716c4d73a63](https://github.com/tursodatabase/turso/t
   The reader implements the default precision only. It dispatches on numeric cells and NULL locally,
   rejects text and BLOB input and returns its own REAL value. [Tests](../../tests/test_group.py)
   cover both signs, ties and the edge of the range.
+* [IsNull](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/vdbe/execute.rs#L15362-L15376)
+  and [NotNull](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/vdbe/execute.rs#L976-L1001)
+  branch on the value in a VM register. Our [column tests](../../src/function.rt) inspect a decoded cell
+  and return an integer. Compare scalar keys and atoms in json.sqltest lines 3120–3136.
 * [ComparisonOp](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/vdbe/value.rs#L124-L151)
   supplies the six operator variants in [filter.rt](../../src/filter.rt). Only the enum body is
   copied. The local comparator handles NULL first and uses the same BINARY order as sorting.
