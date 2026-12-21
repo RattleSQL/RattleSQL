@@ -17,6 +17,7 @@ across a music catalogue, an issue tracker and an airport directory.
 [Download](https://github.com/RattleSQL/RattleSQL/releases/tag/v0.2.0) for Linux x86-64 with AVX2.
 Choose the standalone CLI or the [SDK preview](bindings/README.md#offline-preview).
 The preview includes the CLI, a sample database and examples for C, Python and Node.js.
+The drivers require glibc 2.34 or newer.
 
 Download the preview and its checksum into the same directory, then run
 

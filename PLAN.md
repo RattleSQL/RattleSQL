@@ -221,8 +221,10 @@ languages and the acceptance details are working proposals.
     across splits, rollback, reuse and injected errors. Keep writes disposable until release review.
 
 - [ ] M17. Track compatibility and performance across read-only releases.
-  - Compare the offline archive to v0.1.0 and current SQLite on the same databases. Report typed mismatches,
-    refusals, peak memory and page visits for the catalogue and larger files. Repeat installation and upgrades.
+  - [x] [Release comparison](docs/release.md#comparing-releases) runs both published CLIs on Chinook.
+    v0.1.0 matches 3/16. v0.2.0 matches 16/16. Run `make release-compare` for SDK installation, typed
+    queries, page visits and peak RSS on the catalogue and one million events.
+  - [ ] Repeat on the airport and issue databases. Test upgrading from the public SDK to the next preview.
   - v0.2.0 includes the SDK as a separate preview. No registry releases. Track API and ABI changes explicitly.
 
 ## How to iterate

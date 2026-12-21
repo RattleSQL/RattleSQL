@@ -82,7 +82,7 @@ def assemble(archive):
     print(f"One shared library across three packages · {len(library):,} bytes · {sha256(library).hexdigest()}")
 
 
-def verify(archive, app):
+def verify(archive, app, reference=BINARY):
     for name, data in contents(archive, STEM):
         dest = app / name
         dest.parent.mkdir(parents=True, exist_ok=True)
@@ -102,8 +102,8 @@ def verify(archive, app):
 
     run("sha256sum", "-c", "SHA256SUMS")
     binary = app / "rattlesql"
-    if binary.read_bytes() != BINARY.read_bytes():
-        raise ValueError("preview CLI differs from the checked executable")
+    if binary.read_bytes() != reference.read_bytes():
+        raise ValueError("preview CLI differs from the reference executable")
     if (app / "examples/snapshot.py").read_bytes() != (EXAMPLES / "snapshot.py").read_bytes():
         raise ValueError("stale SQLite backup helper")
     info = run("readelf", "-ldW", binary)

@@ -32,10 +32,10 @@ def deep(path):
         return depth, pages
 
 
-def measure(monitor, path, label, sql, records, pages=None, answer=None, trees=None):
+def measure(monitor, path, label, sql, records, pages=None, answer=None, trees=None, *, binary=BINARY):
     samples = []
     for _ in range(3):
-        result = subprocess.run([monitor, BINARY, path, "--stats", sql], check=True, text=True,
+        result = subprocess.run([monitor, binary, path, "--stats", sql], check=True, text=True,
                                 stdout=subprocess.PIPE if answer else subprocess.DEVNULL,
                                 stderr=subprocess.PIPE, timeout=120)
         _, *data, usage = result.stderr.splitlines()

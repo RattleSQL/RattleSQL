@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>RattleSQL — Rebuilding SQLite in Rattle</title>
-  <meta name="description" content="Query SQLite files with a read-only engine written in Rattle. Kill a writer mid-transfer and see SQLite recover the missing credits.">
+  <meta name="description" content="Query SQLite snapshots with RattleSQL v0.2.0. Download the read-only Linux CLI or try the experimental C, Python and Node.js drivers.">
   <meta name="theme-color" content="#000621">
   <link rel="canonical" href="https://rattlesql.dev/">
   <meta property="og:url" content="https://rattlesql.dev/">
@@ -32,10 +32,10 @@
     <section class="hero wrap">
       <div>
         <h1>Rebuilding SQLite<br>in Rattle<span>.</span></h1>
-        <p>We’re building an embedded database that can read, write and recover SQLite files, with storage guarantees proved in <a href="https://github.com/anthropics/rattle">Rattle</a>. Today’s release is read-only. It runs a subset of <code>SELECT</code> directly on SQLite files.</p>
+        <p>Our goal is an embedded database that reads, writes and recovers SQLite files, with storage guarantees proved in <a href="https://github.com/anthropics/rattle">Rattle</a>. The read-only CLI now runs joins, grouped queries and window functions directly on SQLite snapshots.</p>
         <div class="actions">
-          <a class="button" href="#crash">Kill the writer</a>
-          <a href="https://github.com/RattleSQL/RattleSQL/releases/tag/v0.1.0">Linux v0.1.0 <span aria-hidden="true">↗</span></a>
+          <a class="button" href="https://github.com/RattleSQL/RattleSQL/releases/tag/v0.2.0">Linux v0.2.0 <span aria-hidden="true">↗</span></a>
+          <a href="#crash">Kill the writer</a>
         </div>
       </div>
       <img class="planet" src="saturn.webp" width="1080" height="1080" fetchpriority="high" alt="A stack of database disks forms Saturn, with Titan in orbit.">
@@ -60,12 +60,12 @@
           <input id="node" name="mode" type="radio">
           <label for="node">Node.js</label>
           <div class="example scan">
-            <pre><code><b>$</b> rattlesql observatory.db --scan moons</code></pre>
+            <pre><code><b>$</b> ./rattlesql moons.db --scan moons</code></pre>
             <small>Titan’s row / rowid, id, name, planet</small>
             <samp>[<em>128</em>, <mark>null</mark>, "Titan", "Saturn"]</samp>
           </div>
           <div class="example query">
-            <pre><code><b>$</b> rattlesql observatory.db \
+            <pre><code><b>$</b> ./rattlesql moons.db \
   'SELECT * FROM moons WHERE id = 128'</code></pre>
             <small>Titan’s row / id, name, planet</small>
             <samp>[<em>128</em>, "Titan", "Saturn"]</samp>
@@ -85,15 +85,19 @@
           </div>
         </fieldset>
         <div id="run">
-          <h3>Run it locally</h3>
-          <p>Use a closed <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/cli.md#make-a-snapshot">snapshot</a> in rollback mode. Open it by its original name. A link can hide the journal from v0.1.0.</p>
-          <a href="https://github.com/RattleSQL/RattleSQL/blob/main/CONTRIBUTING.md#development-loop">Setup <span aria-hidden="true">↗</span></a>
-          · <a href="https://github.com/RattleSQL/RattleSQL/blob/main/bindings/README.md#offline-preview">Drivers <span aria-hidden="true">↗</span></a>
-          · <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/release.md#compatibility-with-main">Compare <span aria-hidden="true">↗</span></a>
+          <h3>Try the SDK preview</h3>
+          <p>Download the <a href="https://github.com/RattleSQL/RattleSQL/releases/download/v0.2.0/rattlesql-sdk-preview-linux-x86_64.tar.gz">archive</a> and its <a href="https://github.com/RattleSQL/RattleSQL/releases/download/v0.2.0/rattlesql-sdk-preview-linux-x86_64.tar.gz.sha256">checksum</a> to try this database with the CLI or the experimental C, Python and Node.js drivers.</p>
+          <p>Linux x86-64 with AVX2. Drivers require glibc 2.34+. Use trusted, closed <a href="https://github.com/RattleSQL/RattleSQL/blob/v0.2.0/docs/cli.md#make-a-snapshot">snapshots</a> in rollback mode.</p>
+          <a href="https://github.com/RattleSQL/RattleSQL/blob/v0.2.0/examples/preview.md">Examples ↗</a>
+          · <a href="https://github.com/RattleSQL/RattleSQL/blob/v0.2.0/docs/cli.md">SQL ↗</a>
+          · <a href="https://github.com/RattleSQL/RattleSQL/blob/v0.2.0/docs/release.md">Checks ↗</a>
         </div>
-        <pre class="install"><code>git clone https://github.com/RattleSQL/RattleSQL
-cd RattleSQL
-make demo</code></pre>
+        <pre class="install"><code>sdk=rattlesql-sdk-preview-linux-x86_64
+sha256sum -c "$sdk.tar.gz.sha256"
+tar -xzf "$sdk.tar.gz"
+cd "$sdk"
+./rattlesql moons.db \
+  'SELECT * FROM moons WHERE id = 128'</code></pre>
       </div>
     </section>
 

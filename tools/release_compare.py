@@ -1,0 +1,132 @@
+"""Replay the same 16 music requests on the two published Linux releases."""
+from contextlib import closing
+import json
+import os
+from pathlib import Path
+import shutil
+import sqlite3
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+
+import compatibility
+import corpus
+from dialect import compare
+import footprint
+from matrix import ROOT, BINARY
+from node_corpus import consumer
+
+TAG = "v0.2.0"
+CLI = "958533ab59876d5a3066755a1a108235066316bad11cd521007eaf91d51443db"
+SDK = "b0a7acd2571e6bccf668418bdbec35afd50cb782665ee3905b4c04e1d5426d63"
+OLD_MATCHES = {"artist", "track", "missing track"}
+
+
+def requests():
+    cases = json.loads((ROOT / "site/catalogue.json").read_text())
+    if len(cases) != 16 or len({case["name"] for case in cases}) != 16:
+        raise ValueError("expected the original 16 Chinook requests")
+    return cases
+
+
+def literal(db, sql, params):
+    # v0.1.0 predates binding. Only expand the fixed fixture's anonymous
+    # placeholders. Compare both CLIs to the original bound SQLite cursor.
+    parts = sql.split("?")
+    if len(parts) != len(params) + 1:
+        raise ValueError("expected simple anonymous parameters")
+    return parts[0] + "".join(db.execute("SELECT quote(?)", [v]).fetchone()[0] + tail
+                              for v, tail in zip(params, parts[1:]))
+
+
+def catalogue(path, binaries):
+    with closing(sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
+        for tag, binary in binaries:
+            matched = set()
+            for case in requests():
+                sql = literal(db, case["sql"], case["params"])
+                run = subprocess.run([binary, path, sql], capture_output=True, text=True, timeout=10)
+                verdict = compare(run, db.execute(case["sql"], case["params"]), sql)
+                if verdict == "match":
+                    matched.add(case["name"])
+                elif verdict is not None or run.stderr.strip() not in {
+                    "rattlesql: expected a rowid or INTEGER PRIMARY KEY",
+                    "rattlesql: unsupported SQL or table definition",
+                    "rattlesql: unsupported trailing syntax",
+                }:
+                    raise ValueError(f"unexpected outcome for {tag} {case['name']}: {run}")
+            expected = OLD_MATCHES if tag == compatibility.TAG else {c["name"] for c in requests()}
+            if matched != expected:
+                raise ValueError(f"{tag} changed: {matched ^ expected}")
+            print(f"{tag} · {len(matched)}/16 exact matches · {16-len(matched)} refusals", flush=True)
+
+
+def installed(path):
+    # Run in the freshly installed preview, without the checkout's Python driver.
+    import catalogue as music
+    app = Path.cwd()
+    if not Path(music.rattlesql.__file__).resolve().is_relative_to(app / ".venv") or BINARY != app / "rattlesql":
+        raise ValueError("expected the published SDK and CLI")
+    node = consumer(app, os.environ)
+    image = path.read_bytes()
+    with closing(sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
+        for case in requests():
+            answer, cost = music.measure(app, os.environ, node, db, path, image, case["sql"], case["params"])
+            if not answer or cost != case["work"]:
+                raise ValueError(f"SDK mismatch for {case['name']}: {cost}")
+    print(f"{TAG} · 16 bound requests matched on the CLI and both drivers · page counts unchanged", flush=True)
+
+
+def memory(tmp, path, binaries):
+    monitor = tmp / "peak"
+    subprocess.run(["cc", "-Wall", "-Wextra", "-Werror", ROOT / "tools/peak.c", "-o", monitor], check=True)
+    deep = tmp / "deep.db"
+    depth, pages = footprint.deep(deep)
+    before = corpus.fingerprint(deep)
+    print(f"{footprint.ROWS:,} events · {depth} levels · {pages:,} table pages")
+    print("Query             Decoded  Table pages     KiB p50    Peaks (KiB)")
+    for tag, binary in binaries:
+        print(tag)
+        footprint.measure(monitor, path, "Chinook", "SELECT TrackId FROM Track WHERE TrackId=1",
+                          1, 2, "[1]\n", binary=binary)
+        footprint.measure(monitor, deep, "Point", "SELECT id FROM events WHERE id=999999",
+                          1, depth, "[999999]\n", binary=binary)
+        footprint.measure(monitor, deep, "Count", "SELECT count(*) FROM events",
+                          0, pages, f"[{footprint.ROWS}]\n", binary=binary)
+    if before != corpus.fingerprint(deep):
+        raise ValueError("event snapshot changed")
+
+
+def main(tmp):
+    from driver_preview import STEM, verify
+    print(f"SQLite {sqlite3.sqlite_version}", flush=True)
+    app = tmp / "preview"
+    app.mkdir()
+    path = tmp / "music.db"
+    shutil.copyfile(corpus.chinook(), path)
+    before = corpus.fingerprint(path)
+    binary = compatibility.download(app, TAG, CLI)
+    binaries = [(compatibility.TAG, compatibility.download(tmp)), (TAG, binary)]
+    catalogue(path, binaries)
+    archive = corpus.source(f"RattleSQL/RattleSQL/releases/download/{TAG}/{STEM}.tar.gz",
+                            SDK, cache_name=f"{TAG}-{STEM}.tar.gz", origin="https://github.com/")
+    verify(archive, app, reference=binary)
+    env = dict(os.environ, RATTLESQL_BIN=str(app / "rattlesql"))
+    for key in ("RATTLESQL_LIB", "PYTHONPATH", "LD_LIBRARY_PATH", "NODE_PATH", "NODE_OPTIONS"):
+        env.pop(key, None)
+    subprocess.run([app / ".venv/bin/python", "-E", "-s", Path(__file__).resolve(), "--installed", path],
+                   cwd=app, env=env, check=True, timeout=180)
+    subprocess.run(["sha256sum", "--quiet", "-c", "SHA256SUMS"], cwd=app, check=True)
+    memory(tmp, path, binaries)
+    if corpus.fingerprint(path) != before:
+        raise ValueError("music snapshot changed")
+
+
+if __name__ == "__main__":
+    if len(sys.argv) == 3 and sys.argv[1] == "--installed":
+        installed(Path(sys.argv[2]))
+    elif len(sys.argv) == 1:
+        with TemporaryDirectory() as directory:
+            main(Path(directory))
+    else:
+        raise SystemExit("usage: make release-compare")

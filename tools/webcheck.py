@@ -155,6 +155,14 @@ def wal(page, url):
 
 def moons(page, url):
     visit(page, url + "#demo", ".example.scan")
+    release = "https://github.com/RattleSQL/RattleSQL/releases/"
+    version = "v0.2.0"
+    assert page.locator(".hero .button").get_attribute("href") == release + "tag/" + version
+    sdk = "rattlesql-sdk-preview-linux-x86_64"
+    archive = f"{release}download/{version}/{sdk}.tar.gz"
+    assert page.locator("#run p a[href*='/download/']").evaluate_all(
+        "(links) => links.map(a => a.href)") == [archive, archive + ".sha256"]
+    assert page.inner_text(".install code").startswith("sdk=" + sdk + "\n")
     assert page.inner_text(".example:visible samp") == '[128, null, "Titan", "Saturn"]'
     press(page, "#raw", "ArrowRight")
     assert page.inner_text(".example:visible samp") == '[128, "Titan", "Saturn"]'

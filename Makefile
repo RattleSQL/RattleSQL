@@ -220,6 +220,10 @@ bindings-preview: preview
 preview: proof bindings-kit bindings-wheel bindings-node
 	PYTHONPATH=examples python3 tools/driver_preview.py
 
+.PHONY: release-compare
+release-compare:
+	PYTHONPATH=examples python3 tools/release_compare.py
+
 .PHONY: compatibility
 compatibility: preview
 	@tools/bazel build //transactions

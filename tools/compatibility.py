@@ -14,20 +14,22 @@ from node_corpus import consumer
 import snapshot_demo
 
 TAG = "v0.1.0"
-NAME = f"rattlesql-{TAG}-linux-x86_64"
 SHA256 = "3fb6af0aacf00a315fcd722fda628e9cae1e156034e8cee60ac388da72b3cab2"
 
 
-def download(app):
-    archive = corpus.source(f"RattleSQL/RattleSQL/releases/download/{TAG}/{NAME}.tar.gz",
-                            SHA256, origin="https://github.com/")
+def download(app, tag=TAG, digest=SHA256):
+    name = f"rattlesql-{tag}-linux-x86_64"
+    archive = corpus.source(f"RattleSQL/RattleSQL/releases/download/{tag}/{name}.tar.gz",
+                            digest, origin="https://github.com/")
     release = app / "released"
     with tarfile.open(archive) as tar:
-        release.write_bytes(tar.extractfile(f"{NAME}/rattlesql").read())
+        release.write_bytes(tar.extractfile(f"{name}/rattlesql").read())
     release.chmod(0o500)
-    if subprocess.check_output([release, "--version"], timeout=10).strip() != b"RattleSQL 0.1.0":
+    expected = f"RattleSQL {tag.removeprefix('v')}"
+    if subprocess.check_output([release, "--version"], timeout=10, text=True).strip() != expected:
         raise ValueError("unexpected release")
-    print(f"{TAG} archive verified · {SHA256}", flush=True)
+    print(f"{tag} archive verified · {digest}", flush=True)
+    return release
 
 
 def reject_cli(binary, path, args, reason):

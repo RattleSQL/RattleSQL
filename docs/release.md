@@ -39,6 +39,50 @@ matched SQLite on five lookups, including a missing moon and a rowid
 larger than JavaScript’s largest safe integer. The [build checks](../CONTRIBUTING.md#stage-a-linux-release)
 compare the packaged executables, guides, licenses and checksums.
 
+The [CLI](https://github.com/RattleSQL/RattleSQL/actions/runs/50695890716)
+and [SDK](https://github.com/RattleSQL/RattleSQL/actions/runs/50697079301)
+were built from [a95c245](https://github.com/RattleSQL/RattleSQL/tree/v0.2.0).
+Both archives contain the same checked executable. The public downloads
+matched the SHA-256 digests from the two builds.
+
+| Download | SHA-256 |
+| --- | --- |
+| CLI | `958533ab59876d5a3066755a1a108235066316bad11cd521007eaf91d51443db` |
+| SDK preview | `b0a7acd2571e6bccf668418bdbec35afd50cb782665ee3905b4c04e1d5426d63` |
+
+## Comparing releases
+
+Both Linux CLIs ran the same [16 Chinook queries](../site/catalogue.json)
+on a fresh copy of the same database. v0.1.0 matched SQLite on the artist
+lookup, the track lookup and the missing track. It refused the other 13
+before returning any rows. **v0.2.0 matched all 16**.
+
+Run `make release-compare` on Linux x86-64 with AVX2, glibc 2.34+, a C compiler,
+pkg-config, Python with pip and venv, Node.js and npm. The test verifies the
+three archive digests and installs the SDK offline. The v0.1.0 CLI predates
+parameters, so both CLIs get SQL literals. SQLite gets the original bound
+request. A mismatch in value, type or order fails the test. A second pass
+uses parameters through the v0.2.0 CLI, Python and Node.js. Both drivers
+also check column names and run from paths and byte images.
+
+### Page visits and memory
+
+The [Linux probe](../tools/peak.c) takes the median of three fresh CLI
+processes per query. Peak resident memory includes the executable.
+Page visits exclude the schema. The two releases visited the same number
+of table pages for each request below.
+
+| Query | Page visits | v0.1.0 peak KiB | v0.2.0 peak KiB |
+| --- | ---: | ---: | ---: |
+| Chinook track 1 | 2 | 296 | 1,608 |
+| Event 999,999 | 5 | 188 | 1,644 |
+| Count all events | 204,076 | 2,064 | 1,728 |
+
+These measurements used SQLite 3.53.1, Linux 6.18.64 and an AMD EPYC 9V74.
+The [event table](../tools/footprint.py) has one million rows on 512-byte
+pages. Both CLIs counted the cells without decoding the records. Memory
+depends on the host and which executable pages become resident.
+
 ## Previous release · v0.1.0
 
 [Download the release](https://github.com/RattleSQL/RattleSQL/releases/tag/v0.1.0)
@@ -84,7 +128,7 @@ overflow columns, compact visited-page tracking and direct index inspection.
 
 ## Which build does what?
 
-| Capability | v0.1.0 | Main CLI and drivers | Separate experiments |
+| Capability | v0.1.0 | v0.2.0 and main | Separate experiments |
 | --- | --- | --- | --- |
 | Read a closed snapshot | CLI | CLI, C, Python and Node | [Backup helper](cli.md#make-a-snapshot) uses SQLite |
 | Run a SELECT | [Released subset](https://github.com/RattleSQL/RattleSQL/blob/v0.1.0/docs/cli.md) | [36 application queries](dialect.md) across CLI, Python and Node | [358 pinned statements](dialect.md#reproduce) tested with the CLI |
@@ -103,7 +147,7 @@ WAL recovery and language adapters rely on tests.
 Run `make compatibility` on Linux x86-64 with the [preview prerequisites](../bindings/README.md#offline-preview).
 It downloads the v0.1.0 archive and the pinned [public inputs](corpus.md)
 on first use. Each run checks their SHA-256 digests. The [comparison](../tools/compatibility.py)
-uses the published executable, a checked build of main and fresh installations
+uses the v0.1.0 executable, a checked build of main and fresh installations
 of the experimental Python wheel and npm package. The two adapters are unproved.
 The test uses the executable and [backup helper](../examples/snapshot.py)
 extracted from the [offline preview](../bindings/README.md#offline-preview).
@@ -158,9 +202,9 @@ copy to identical bytes. All four readers then see 70 + 30.
 
 **Use the original path with v0.1.0.** Opening a symlink or a second
 hard link can hide the journal. The same test reproduces the incorrect
-30 + 30 through both links in the published executable.
+30 + 30 through both links in the v0.1.0 executable.
 
-On main, [the reader](../src/pager.rt) checks the supplied name and the
+In v0.2.0 and on main, [the reader](../src/pager.rt) checks the supplied name and the
 resolved target, matching the [SQLite symlink case](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/upstream/symlink.test#L98-L125).
 After recovery the symlink returns 70 + 30. Files with multiple hard links
 are refused even when clean. An in-memory image never carries a sidecar

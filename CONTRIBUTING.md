@@ -187,4 +187,8 @@ Run `PYTHONPATH=examples python3 tools/check_release.py` on the release
 checkout to check staging, then pass the download directory as its argument
 to compare all four files and retest the extracted clients. Keep the package
 versions independent of the CLI tag.
-Compare the asset digests and inspect the staged archive before publishing.
+
+After publication, pin the published digests in [the release comparison](tools/release_compare.py).
+Run `make release-compare` against the public archives before updating [the measurements](docs/release.md#comparing-releases).
+Native drivers, package metadata and the SQLite version in the sample file can vary by build host.
+For an Actions build, use the SHA-256 from the staging job and verify the downloaded clients.
