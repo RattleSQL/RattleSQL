@@ -289,10 +289,10 @@
       The three applications run through the CLI, Python and Node.js.</p>
     <details id="engines">
       <summary>SQLite, RattleSQL and Turso</summary>
-      <p>RattleSQL matched SQLite on <strong>256 parameterized queries</strong>.
-        Turso 0.8.4 matched 254. The two differences involve
+      <p>RattleSQL matched SQLite on <strong>259 parameterized queries</strong>.
+        Turso 0.8.4 matched 257. The two differences involve
         <a href="#count-pages">paging through counts</a>.</p>
-      <p>All three agreed on 12,764 rows. Drop the <a href="#parentheses">parentheses</a>,
+      <p>All three agreed on 12,781 rows. Drop the <a href="#parentheses">parentheses</a>,
         check the <a href="#queue">issue queue</a> or pick a <a href="#radio">radio slot</a>.
         Compare <a href="#rates">recordings</a>, <a href="#title-sets">title tracks</a>,
         <a href="#library">search results</a>, <a href="#inventory">table sizes</a>
@@ -502,6 +502,9 @@ WHERE time('not a time');</pre>
       </div>
       <p>SQLite, RattleSQL and Turso returned the same counts.
         <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/cli.md#ranking-tables">Run locally</a></p>
+      <p>How many tracks are on each album? Counting all 347 albums takes
+        <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/indexes.md#counting-tracks-per-album">10 index pages</a>
+        or 58 table pages. Both scans read all 3,503 entries.</p>
       <p>Counting by a cutoff takes a different path. The CLI read
         <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/measurements.md#two-groups">a million events</a>
         once and kept three counters for true, false and NULL. Peak memory was 2 MiB.</p>
