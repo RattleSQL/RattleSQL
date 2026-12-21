@@ -450,6 +450,36 @@ WHERE AlbumId=?""", (1, 4, 20)),
 ]
 
 
+# Removing a track changes the index of every song after it.
+PLAYLIST = """SELECT json_remove(
+  json_group_array(
+    Name ORDER BY TrackId
+  ),
+  '$[{first}]', '$[{second}]'
+) AS playlist
+FROM Track
+WHERE AlbumId=?"""
+
+
+def playlists(run, titles):
+    if len(titles) != 10 or len(set(titles)) != 10:
+        raise ValueError("the replay identifies each track by its unique title")
+    replay = []
+    for first, second in [(1, 3), (3, 1), (1, 1)]:
+        sql = PLAYLIST.format(first=first, second=second)
+        params = [1]
+        answer, cost = run(sql, params)
+        if not answer or cost != {"rows": 1, "pages": 4, "decoded": 20}:
+            raise ValueError(f"unexpected work removing {first} then {second}: {cost}")
+        expected = titles.copy()
+        removed = [expected.pop(first), expected.pop(second)]
+        if json.loads(answer["rows"][0][0]) != expected:
+            raise ValueError(f"unexpected songs after removing {removed}")
+        print(f"playlist · {first} then {second} · removed {removed}", flush=True)
+        replay.append({"sql": sql, "params": params, **answer, "work": cost, "removed": removed})
+    return replay
+
+
 def check_records(run):
     replay = {}
     for name, sql, expected in RECORD_QUERIES:
@@ -470,8 +500,11 @@ def check_records(run):
     if json.loads(ends) != [tracks[0]["title"], tracks[-1]["title"]]:
         raise ValueError("first and last titles disagree with the complete album")
     print(f"track records · {len(full[0][0].encode())} bytes, two titles · {len(ends.encode())} bytes", flush=True)
-    if replay != json.loads((ROOT / "site/elements.json").read_text())["records"]:
+    published = json.loads((ROOT / "site/elements.json").read_text())
+    if replay != published["records"]:
         raise ValueError("review track records in site/elements.json")
+    if playlists(run, [t["title"] for t in tracks]) != published["playlist"]:
+        raise ValueError("review playlist edits in site/elements.json")
 
 
 JSON_ELEMENTS = [

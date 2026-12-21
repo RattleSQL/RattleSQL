@@ -34,6 +34,9 @@
   For the track records, compare both complete JSON strings, the ID projection and the first and last
   titles. Count UTF-8 bytes before CLI escaping. Keep the plans on the same album and exclude schema reads.
   Compare typed results from each client. Check highlighted SQL and keyboard choices in webcheck.py.
+  Replay both playlist cuts on a copy of the ordered titles. Check every retained position against the
+  SQL result. The playlist demo requires unique titles and a fixed first album. Check that fragment IDs
+  stay unique after loading the catalogue. Request names also create IDs.
   For `window_scale.py`, rotate frame widths and verify counts, sums, extrema, types and page visits
   outside the timer. Report timing variation. Keep timing out of pass or fail decisions.
   In filtered runs, keep v equal to i except where NULL. SQLite aggregates v to check guarded rowids.

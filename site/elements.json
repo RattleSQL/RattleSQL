@@ -116,5 +116,76 @@
         "decoded": 20
       }
     }
-  }
+  },
+  "playlist": [
+    {
+      "sql": "SELECT json_remove(\n  json_group_array(\n    Name ORDER BY TrackId\n  ),\n  '$[1]', '$[3]'\n) AS playlist\nFROM Track\nWHERE AlbumId=?",
+      "params": [
+        1
+      ],
+      "columns": [
+        "playlist"
+      ],
+      "rows": [
+        [
+          "[\"For Those About To Rock (We Salute You)\",\"Let's Get It Up\",\"Inject The Venom\",\"Evil Walks\",\"C.O.D.\",\"Breaking The Rules\",\"Night Of The Long Knives\",\"Spellbound\"]"
+        ]
+      ],
+      "work": {
+        "rows": 1,
+        "pages": 4,
+        "decoded": 20
+      },
+      "removed": [
+        "Put The Finger On You",
+        "Snowballed"
+      ]
+    },
+    {
+      "sql": "SELECT json_remove(\n  json_group_array(\n    Name ORDER BY TrackId\n  ),\n  '$[3]', '$[1]'\n) AS playlist\nFROM Track\nWHERE AlbumId=?",
+      "params": [
+        1
+      ],
+      "columns": [
+        "playlist"
+      ],
+      "rows": [
+        [
+          "[\"For Those About To Rock (We Salute You)\",\"Let's Get It Up\",\"Snowballed\",\"Evil Walks\",\"C.O.D.\",\"Breaking The Rules\",\"Night Of The Long Knives\",\"Spellbound\"]"
+        ]
+      ],
+      "work": {
+        "rows": 1,
+        "pages": 4,
+        "decoded": 20
+      },
+      "removed": [
+        "Inject The Venom",
+        "Put The Finger On You"
+      ]
+    },
+    {
+      "sql": "SELECT json_remove(\n  json_group_array(\n    Name ORDER BY TrackId\n  ),\n  '$[1]', '$[1]'\n) AS playlist\nFROM Track\nWHERE AlbumId=?",
+      "params": [
+        1
+      ],
+      "columns": [
+        "playlist"
+      ],
+      "rows": [
+        [
+          "[\"For Those About To Rock (We Salute You)\",\"Inject The Venom\",\"Snowballed\",\"Evil Walks\",\"C.O.D.\",\"Breaking The Rules\",\"Night Of The Long Knives\",\"Spellbound\"]"
+        ]
+      ],
+      "work": {
+        "rows": 1,
+        "pages": 4,
+        "decoded": 20
+      },
+      "removed": [
+        "Put The Finger On You",
+        "Let's Get It Up"
+      ]
+    }
+  ]
 }

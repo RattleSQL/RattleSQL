@@ -36,6 +36,10 @@
       #credits fieldset { display: grid; grid-template-columns: repeat(2, 1fr); text-align: center; }
       #credit-rows th:last-child { min-width: 4.1rem; }
     }
+    #playlist-cuts td:not(:nth-child(2)) { width: 4rem; font: .83rem var(--mono); }
+    #playlist-cuts tr.cut { color: var(--orange); background: #ff8c5020; }
+    #playlist-cuts tr.cut td:last-child { font-weight: bold; }
+    #playlist-work { color: var(--cream); font-size: .9rem; }
     #credit-work { font-size: 1.45rem; }
     #credit-trees { list-style: none; padding: 0; margin: .7rem 0 0; }
     #credit-trees li { display: grid; grid-template-columns: 6ch 1fr auto; align-items: center;
@@ -58,19 +62,19 @@
     #neighbors dt { font: .85rem var(--mono); color: var(--orange); }
     #neighbors dd { margin: .3rem 0 .6rem; min-height: 3em; }
     #track-title { color: var(--cream); font: 600 1.25rem/1.4 Space, sans-serif; }
-    :is(#neighbors, #ties, #albums, #filter, #picks, #elements, #records, #totals) summary { color: var(--cream); font-size: 1.2rem; }
-    :is(#neighbors, #ties, #albums, #filter, #picks, #elements, #records, #totals) fieldset { display: inline-flex; padding: .22rem; border-radius: .7rem; min-width: 0; flex-wrap: wrap; }
-    :is(#neighbors, #ties, #albums, #filter, #picks, #elements, #records, #totals) label { padding: .55rem clamp(.45rem, 2vw, .9rem); }
-    :is(#neighbors, #ties, #albums, #filter, #picks, #elements, #records, #totals) input:focus-visible + label { outline: 2px solid var(--orange); outline-offset: 2px; }
-    :is(#ties, #albums, #filter, #picks, #elements, #records, #totals) .plans { grid-template-columns: 4fr 5fr; }
+    :is(#neighbors, #ties, #albums, #filter, #picks, #elements, #records, #playlist-cuts, #totals) summary { color: var(--cream); font-size: 1.2rem; }
+    :is(#neighbors, #ties, #albums, #filter, #picks, #elements, #records, #playlist-cuts, #totals) fieldset { display: inline-flex; padding: .22rem; border-radius: .7rem; min-width: 0; flex-wrap: wrap; }
+    :is(#neighbors, #ties, #albums, #filter, #picks, #elements, #records, #playlist-cuts, #totals) label { padding: .55rem clamp(.45rem, 2vw, .9rem); }
+    :is(#neighbors, #ties, #albums, #filter, #picks, #elements, #records, #playlist-cuts, #totals) input:focus-visible + label { outline: 2px solid var(--orange); outline-offset: 2px; }
+    :is(#ties, #albums, #filter, #picks, #elements, #records, #playlist-cuts, #totals) .plans { grid-template-columns: 4fr 5fr; }
     :is(#albums, #filter, #picks) .plans { align-items: start; margin: 1rem 0; }
     :is(#albums, #filter, #picks) table { margin: 0; font-variant-numeric: tabular-nums; }
     :is(#albums, #filter, #picks) :is(th, td) { text-align: right; padding: .45rem .28rem; }
     :is(#albums, #filter, #picks) th[scope=row] { color: inherit; font: inherit; }
     :is(#albums, #filter, #picks) .next { background: #363653; color: var(--cream); }
-    :is(#elements, #records, #totals) .plans { align-items: start; margin: 1rem 0; }
-    :is(#elements, #records, #totals) mark { color: var(--orange); font-weight: bold; }
-    :is(#elements, #records, #totals) .plans p { margin: .6rem 0 .2rem; }
+    :is(#elements, #records, #playlist-cuts, #totals) .plans { align-items: start; margin: 1rem 0; }
+    :is(#elements, #records, #playlist-cuts, #totals) mark { color: var(--orange); font-weight: bold; }
+    :is(#elements, #records, #playlist-cuts, #totals) .plans p { margin: .6rem 0 .2rem; }
     #totals table { margin: 0; font-variant-numeric: tabular-nums; }
     #totals :is(td, th) { padding: .4rem .28rem; }
     #title-list :is(td, th):not(:first-child) { text-align: right; white-space: nowrap; }
@@ -101,7 +105,7 @@
     @media (max-width: 540px) {
       #ties fieldset { display: grid; grid-template-columns: repeat(2, 1fr); text-align: center; }
     }
-    @media (max-width: 840px) { :is(#ties, #albums, #filter, #picks, #elements, #records, #totals) .plans { grid-template-columns: 100%; gap: .3rem; } }
+    @media (max-width: 840px) { :is(#ties, #albums, #filter, #picks, #elements, #records, #playlist-cuts, #totals) .plans { grid-template-columns: 100%; gap: .3rem; } }
     #limit summary { color: var(--cream); font-size: 1.2rem; }
     #limit .plans { align-items: start; margin: 1.2rem 0 .5rem; }
     #limit .controls { display: flex; flex-wrap: wrap; gap: .65rem 1.2rem; align-items: center; }
@@ -294,6 +298,29 @@
       <p>Each orange square counts one data page visit. Schema reads are excluded.
         <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/dialect.md#one-album-three-plans">Measurements</a></p>
     </details>
+    <details id="playlist-cuts">
+      <summary>Which two songs disappear?</summary>
+      <p>Number the ten AC/DC tracks on Chinook’s first album from zero.
+        The second cut counts from the shorter list.</p>
+      <fieldset>
+        <legend>Positions to remove</legend>
+        <input type="radio" name="cuts" id="cut-forward" value="0" checked><label for="cut-forward">1 then 3</label>
+        <input type="radio" name="cuts" id="cut-back" value="1"><label for="cut-back">3 then 1</label>
+        <input type="radio" name="cuts" id="cut-repeat" value="2"><label for="cut-repeat">1 twice</label>
+      </fieldset>
+      <div class="plans">
+        <table>
+          <thead><tr><th>Before</th><th>Title</th><th>After</th></tr></thead>
+          <tbody id="playlist-rows"></tbody>
+        </table>
+        <div>
+          <pre id="playlist-sql"></pre>
+          <p id="playlist-note" aria-live="polite"></p>
+          <p id="playlist-work"></p>
+          <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/dialect.md#removing-tracks">Measurements</a>
+        </div>
+      </div>
+    </details>
     <details id="elements">
       <summary>Why did track 2 turn into a bracket?</summary>
       <p>Build a list of track IDs for each of the first three albums. Switch the arrow that puts those lists into one JSON array.</p>
@@ -444,9 +471,7 @@
         <details id="extra">
           <summary>Second sample <span id="extra-count"></span></summary>
           <p>470 of these 568 queries test JSON. The rest cover expressions and window functions.
-            <a href="#elements">Try</a> the two JSON arrows
-            or see how a <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/cli.md#running-totals">running total</a>
-            gives each track’s end time.
+            <a href="#playlist-cuts">Try</a> removing two songs or compare the <a href="#elements">JSON arrows</a>.
             <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/dialect.md#second-sample">Method</a></p>
           <div id="more-suites"></div>
         </details>

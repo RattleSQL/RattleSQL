@@ -823,6 +823,10 @@ The [CLI and drivers](../tools/catalogue.py) visit two index pages and decode te
 Trimming a list of titles takes four pages and twenty records. Removing an entry
 from a duration map costs the same. Each operation changes only the result.
 
+[Try](https://rattlesql.dev/coverage.html#playlist-cuts) removing positions 1 and 3.
+The query cuts “Put The Finger On You” and “Snowballed”. Reverse the paths
+and “Snowballed” stays. “Inject The Venom” goes instead.
+
 The [edit tests](../tests/test_json.py) compare 8,192 combinations of documents and
 removal paths with SQLite, including duplicate keys and shifting array positions.
 Another 12,288 cases cover [inserting and replacing](cli.md#editing-json-values) values.

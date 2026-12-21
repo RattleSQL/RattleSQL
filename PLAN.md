@@ -209,6 +209,7 @@ languages and the acceptance details are working proposals.
     [json_remove](docs/dialect.md#removing-tracks) applies paths in order. Quoted labels and [#-N] work
     across JSON reads. [Path edits](docs/cli.md#editing-json-values) work on aggregates and subqueries.
     Compare ten Chinook edits and lookups through both drivers. Use test_edit_matrix for mixed path sequences.
+    [Playlist](https://rattlesql.dev/coverage.html#playlist-cuts) compares three path orders with the original titles.
     [Merge patch](docs/cli.md#merging-json-objects) treats arrays as single values. Test duplicate keys
     and object member limits in test_patch_matrix and test_patch_limits. Compare three Chinook maps.
     [Nested extraction](docs/dialect.md#json-track-lists) returns typed scalars and compact arrays and objects.

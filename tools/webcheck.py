@@ -327,6 +327,30 @@ def coverage(page, url):
         assert page.locator("#record-pages i.read").count() == cost["pages"]
         assert page.inner_text("#record-work") == f"{cost['pages']} page visits · {cost['decoded']:,} records decoded"
         press(page, "#records input:checked", "ArrowRight")
+    visit(page, url + "coverage.html#playlist-cuts", "#playlist-cuts[open] #playlist-sql mark")
+    titles = [track["title"] for track in json.loads(elements["records"]["details"]["rows"][0][0])]
+    # Request names also turn into fragment IDs after the data loads.
+    ids = page.locator("[id]").evaluate_all("nodes => nodes.map(node => node.id)")
+    assert len(set(ids)) == len(ids), "duplicate coverage fragment"
+    for (first, second), run in zip([(1, 3), (3, 1), (1, 1)], elements["playlist"], strict=True):
+        sql = run["sql"].replace("?", "1")
+        assert page.locator("#playlist-sql").text_content() == sql
+        assert page.inner_text("#playlist-sql mark") == f"'$[{first}]', '$[{second}]'"
+        expected = titles.copy()
+        removed = [expected.pop(first), expected.pop(second)]
+        assert removed == run["removed"]
+        assert json.loads(run["rows"][0][0]) == expected
+        cells = page.locator("#playlist-rows tr")
+        assert cells.count() == len(titles)
+        for i, title in enumerate(titles):
+            after = f"Cut {removed.index(title)+1}" if title in removed else str(expected.index(title))
+            assert cells.nth(i).locator("td").all_text_contents() == [str(i), title, after]
+        assert page.locator("#playlist-rows del").all_text_contents() == [t for t in titles if t in removed]
+        old = titles.index(removed[1])
+        move = f"moves from {old} to {second}" if old != second else f"stays at {old}"
+        assert page.inner_text("#playlist-note") == f"Cut “{removed[0]}” first. “{removed[1]}” {move}."
+        assert page.inner_text("#playlist-work") == "8 songs left · 4 page visits · file unchanged"
+        press(page, "#playlist-cuts input:checked", "ArrowRight")
     visit(page, url + "coverage.html#elements", "#elements[open] #element-sql mark")
     for name, arrow, first in (("nested arrays", "->", 2), ("quoted arrays", "->>", "[")):
         run = elements[name]

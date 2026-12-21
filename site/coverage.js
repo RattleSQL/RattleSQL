@@ -37,7 +37,7 @@ function showRows(item, name, {columns, rows}) {
 
 function openRequest() {
   const item = document.getElementById(location.hash.slice(1));
-  if (item?.matches('#extra, #navigation, #frames, #credits, #neighbors, #albums, #filter, #picks, #elements, #records, #totals, #ties, #limit, #tracks-never-sold, #self-titled, #catalogue details, #issues details, #airports details')) {
+  if (item?.matches('#extra, #navigation, #frames, #credits, #neighbors, #albums, #filter, #picks, #elements, #records, #playlist-cuts, #totals, #ties, #limit, #tracks-never-sold, #self-titled, #catalogue details, #issues details, #airports details')) {
     item.open = true;
     item.scrollIntoView();
   }
@@ -339,6 +339,40 @@ function showRecords(runs) {
   display();
 }
 
+function showPlaylist(elements) {
+  const tracks = JSON.parse(elements.records.details.rows[0][0]);
+  const body = document.getElementById('playlist-rows');
+  function display() {
+    const choice = document.querySelector('#playlist-cuts input:checked').value;
+    const {sql, params, rows, work, removed} = elements.playlist[choice];
+    const remaining = JSON.parse(rows[0][0]);
+    body.replaceChildren();
+    tracks.forEach(({title}, i) => {
+      const row = append(body, 'tr');
+      const cut = removed.indexOf(title);
+      append(row, 'td', String(i));
+      const cell = append(row, 'td');
+      if (cut < 0) {
+        cell.textContent = title;
+        append(row, 'td', String(remaining.indexOf(title)));
+      } else {
+        row.className = 'cut';
+        append(cell, 'del', title);
+        append(row, 'td', 'Cut ' + (cut + 1));
+      }
+    });
+    showClause(document.getElementById('playlist-sql'), sql, params, "'$[");
+    const [a, b] = removed.map(song => tracks.findIndex(track => track.title === song));
+    const move = a < b ? 'moves from ' + b + ' to ' + (b - 1) : 'stays at ' + b;
+    document.getElementById('playlist-note').textContent =
+      'Cut “' + removed[0] + '” first. “' + removed[1] + '” ' + move + '.';
+    document.getElementById('playlist-work').textContent =
+      remaining.length + ' songs left · ' + work.pages + ' page visits · file unchanged';
+  }
+  document.querySelector('#playlist-cuts fieldset').addEventListener('change', display);
+  display();
+}
+
 function showElements(runs) {
   function display() {
     const quoted = document.getElementById('as-text').checked;
@@ -498,6 +532,7 @@ async function report() {
   showPicks(filters.picks);
   showElements(elements);
   showRecords(elements.records);
+  showPlaylist(elements);
   showTitleTotals(totals);
   showAlbums(albums);
   showTies(ties);
