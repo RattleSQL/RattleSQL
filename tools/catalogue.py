@@ -317,6 +317,19 @@ JOIN_RESULTS = [
 
 
 COMPARISONS = [
+    ("stream credits", "SELECT TrackId,Name,Composer IS NULL AS missing FROM Track "
+     "ORDER BY TrackId LIMIT ?", [3], (3, 2, 3)),
+    ("sort credits", "SELECT TrackId,Name,Composer IS NULL AS missing FROM Track "
+     "ORDER BY missing DESC,TrackId LIMIT ?", [3], (3, 58, 3503)),
+    ("album gaps", "SELECT TrackId,Name FROM Track WHERE AlbumId=? ORDER BY Composer IS NULL DESC,TrackId "
+     "LIMIT ?", [8, 3], (3, 4, 28)),
+    ("credit states", "SELECT DISTINCT Composer IS NULL AS missing,Composer IS NOT NULL AS credited "
+     "FROM Track ORDER BY 1", [], (2, 58, 3503)),
+    ("prioritize gaps", "SELECT w.value AS requested,t.Name,t.TrackId IS NULL AS absent,"
+     "t.Composer IS NULL AS missing FROM (SELECT key,value FROM json_each(?)) w "
+     "LEFT JOIN Track t ON t.TrackId=w.value ORDER BY absent,missing DESC,w.key", ["[54,63,9999]"], (3, 4, 2)),
+    ("longest title", "SELECT TrackId,Name,length(Name) AS n FROM Track ORDER BY length(Name) DESC,TrackId "
+     "LIMIT ?", [1], (1, 58, 3503)),
     ("credit coverage", "SELECT Composer IS NULL AS missing,count(*) AS tracks FROM Track "
      "GROUP BY missing ORDER BY missing", [], (2, 58, 3503)),
     ("first credits", "SELECT Composer IS NULL AS missing,count(*) AS tracks "

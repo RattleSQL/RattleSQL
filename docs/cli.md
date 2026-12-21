@@ -122,7 +122,7 @@ decimal integers. BETWEEN includes both bounds. ORDER BY controls traversal
 direction. Specify it when order matters. LIMIT applies to output rows,
 so `SELECT count(*) FROM t LIMIT 1` still counts the whole table.
 
-Order by up to eight columns or one-based result positions, with
+Order by up to eight keys or one-based result positions, with
 ASC or DESC on each. For example, `ORDER BY 2 DESC, 1` sorts on the second
 output and breaks ties on the first. A rowid scan,
 a leading primary key or a [secondary index](indexes.md) can stream in order.
@@ -502,9 +502,14 @@ SELECT TrackId, upper(Name), length(Name), concat('Track ', TrackId) AS label
 FROM Track ORDER BY TrackId LIMIT 5;
 ```
 
-Use at most one column per call. Lengths, times and pattern matches can be group keys.
-For other functions use an ungrouped SELECT without DISTINCT.
-Order by a source column. A row can produce up to 16 MiB of new text per projection.
+Use at most one column per call. A row can produce up to 16 MiB of new text per projection.
+
+On main, sort rows or remove duplicates using lengths, times, substrings,
+pattern matches, byte comparisons, NULL tests and JSON column calls. Use
+the expression, its alias or its position. Keep at most eight distinct
+computed keys. These keys cannot share a sort with window functions.
+For other column functions, use an ungrouped SELECT without DISTINCT
+and order by a source column.
 
 * `upper` and `lower` change ASCII letters only. They preserve embedded NULs.
 * `concat` skips NULLs. Add single-quoted strings before or after the column
@@ -581,7 +586,13 @@ as for a length key apply.
 
 On main, `IS NULL` and `IS NOT NULL` return an integer, either 1 or 0.
 Empty text, an empty BLOB and zero all count as present. Test a column
-in the SELECT list or group by the test, its alias or its position.
+in the SELECT list, GROUP BY or ORDER BY. To put missing credits first and
+break ties by track ID, sort on the flag.
+
+```sql
+SELECT TrackId, Name, Composer IS NULL AS missing
+FROM Track ORDER BY missing DESC, TrackId LIMIT 3;
+```
 
 A missing composer can mean two things after a left join. Bind
 `[54,63,9999]` on Chinook to see the difference.
@@ -601,7 +612,9 @@ ORDER BY w.key;
 ```
 
 “Desafinado” has no composer listed. The catalogue has no track 9999.
-[Measurements](dialect.md#missing-composer-credits) include both lookups.
+Order by `absent, missing DESC, w.key` to put incomplete credits first
+and missing tracks last. [Measurements](dialect.md#missing-composer-credits)
+include both orders.
 
 ### Integer labels
 

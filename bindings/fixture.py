@@ -68,6 +68,27 @@ def parameter_cases(path):
             ("SELECT id,(insensitive IS NULL) AS missing,trimmed IS NOT NULL AS present FROM sample "
              "WHERE id>? ORDER BY id", [90]),
             ("SELECT r IS NULL, r IS NOT NULL FROM prices WHERE k<=? ORDER BY id", [3]),
+            ("SELECT id,raw IS NULL AS gap,s IS NOT NULL AS stored FROM sample WHERE n>=? "
+             "ORDER BY gap DESC,3,id LIMIT ? OFFSET ?", [0, 5, 0]),
+            ("SELECT DISTINCT insensitive IS NULL AS gap,trimmed NOTNULL FROM sample WHERE id>=? "
+             "ORDER BY gap DESC,2", [0]),
+            ("SELECT k,value FROM keyed WHERE k>=? ORDER BY value ISNULL DESC,k LIMIT ?", [0, 6]),
+            ("SELECT id,amount,r FROM prices WHERE k<=? ORDER BY amount IS NULL DESC,r,id", [3]),
+            ("SELECT id,label IS NULL AS label FROM names WHERE id>=? ORDER BY label DESC,id", [0]),
+            ("SELECT id,label ISNULL AS label FROM names WHERE id>=? ORDER BY names.label,id", [0]),
+            ("SELECT id FROM (SELECT id,label FROM names WHERE id>=?) q ORDER BY q.label ISNULL,id", [0]),
+            ("SELECT id,raw=?,raw=?,raw IS NULL FROM sample ORDER BY raw=?,raw=?,id",
+             ["a\0b", b"a\0b", b"a\0b", "a\0b"]),
+            ("SELECT DISTINCT length(label) AS size FROM names WHERE id>=? ORDER BY 1 DESC NULLS FIRST", [0]),
+            ("SELECT id,label LIKE ? AS hit FROM names ORDER BY like(?,label) DESC NULLS LAST,id", ["a%", "a%"]),
+            ("SELECT id,substr(label,?,?) AS prefix FROM names ORDER BY 2,id", [1, 2]),
+            ("SELECT id,time(stamp) AS utc FROM clocks WHERE id>=? ORDER BY utc,id", [1]),
+            ("SELECT DISTINCT json_extract(doc,?) AS item FROM documents ORDER BY 1", ["$.a"]),
+            ("SELECT id FROM documents ORDER BY json_array_length(doc,?) DESC NULLS FIRST,id", ["$.a"]),
+            ("SELECT fullkey FROM json_tree(?) ORDER BY parent IS NULL DESC,id", ['{"a":[null,42]}']),
+            ("SELECT j.value,n.id IS NULL AS absent,n.label IS NULL AS blank "
+             "FROM (SELECT key,value FROM json_each(?)) j LEFT JOIN names n ON n.id=j.value "
+             "ORDER BY absent,blank DESC,j.key", ["[2,0,99,8]"]),
             ("SELECT label IS NULL AS missing,count(*) AS n FROM names WHERE id>=? GROUP BY missing "
              "ORDER BY missing", [0]),
             ("SELECT value IS NULL AS missing,count(*) AS n FROM keyed WHERE k>=? GROUP BY value ISNULL "
@@ -1375,6 +1396,12 @@ DATA_ERRORS = [
 
 
 REJECTED = [
+    ("SELECT DISTINCT label IS NULL FROM names WHERE id>? ORDER BY label", [99]),
+    ("SELECT id FROM names ORDER BY label IS ?", [None]),
+    ("SELECT DISTINCT label LIKE ? FROM names ORDER BY label LIKE ?", ["A%", "B%"]),
+    ("SELECT id FROM names ORDER BY label=?", [42]),
+    ("SELECT id FROM names ORDER BY label LIKE ?", [b"%"]),
+    ("SELECT row_number() OVER (),label IS NULL AS gap FROM names ORDER BY gap", []),
     ("SELECT n IS ? FROM sample", [None]),
     ("SELECT id IS NOT ? FROM sample", [0]),
     ("SELECT raw IS NULL AND n IS NULL FROM sample WHERE id>?", [100]),

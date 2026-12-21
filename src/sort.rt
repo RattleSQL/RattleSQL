@@ -237,6 +237,7 @@ pub struct WindowPass {
 }
 
 pub struct Order {
+    pub computed: Vec<(usize, crate::function::Key)>,
     pub window: Option<Window>,
     pub keys: Vec<(usize, Direction)>,
     pub distinct: bool,

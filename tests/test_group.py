@@ -33,10 +33,20 @@ class GroupTests(DatabaseCase):
                 for op in ("IS NULL", "IS NOT NULL", "ISNULL", "NOTNULL", "NOT NULL"):
                     expr = f"t.{column} {op}"
                     self.compare(f"SELECT id,({expr}) AS flag FROM t ORDER BY id",
+                                 f"SELECT id,{expr} AS gap FROM t ORDER BY gap DESC,id LIMIT 3 OFFSET 1",
+                                 f"SELECT id,v,r FROM t ORDER BY ({expr}),id DESC",
+                                 f"SELECT DISTINCT {expr} FROM t ORDER BY 1 DESC",
                                  f"SELECT {expr} AS flag,count(*) FROM t GROUP BY flag ORDER BY 1",
                                  f"SELECT {expr},count(*) FROM t GROUP BY ({expr}) ORDER BY {expr} DESC",
                                  f"SELECT count(*) FROM t GROUP BY {expr} ORDER BY {expr}")
-            self.compare("SELECT v IS NULL AS absent,v IS NOT NULL AS present,count(*) FROM t "
+            self.compare("SELECT v IS NULL AS s,id FROM t ORDER BY s,id",
+                         "SELECT v IS NULL AS v,id FROM t ORDER BY t.v,id",
+                         "SELECT id,v IS NULL AS gap,v ISNULL AS again,v NOTNULL AS filled FROM t "
+                         "ORDER BY v IS NULL DESC,4,id",
+                         "SELECT DISTINCT v IS NULL AS gap,r IS NOT NULL FROM t ORDER BY gap DESC,2",
+                         "SELECT * FROM t WHERE id>1 ORDER BY r ISNULL DESC,id",
+                         "SELECT id FROM (SELECT id,v FROM t) q ORDER BY (q.v IS NULL) DESC,id",
+                         "SELECT v IS NULL AS absent,v IS NOT NULL AS present,count(*) FROM t "
                          "GROUP BY 1,2 ORDER BY present",
                          "SELECT s ISNULL AS flag,count(*) FROM t GROUP BY s IS NULL ORDER BY flag",
                          "SELECT v IS NULL AS gap,id FROM t WHERE r IS NOT NULL ORDER BY id",
@@ -57,6 +67,9 @@ class GroupTests(DatabaseCase):
             source = f" FROM t {join} JOIN u ON t.id=u.id"
             self.compare("SELECT t.id,u.id,t.id IS NULL,u.id IS NULL,t.v IS NOT NULL,u.v IS NULL"
                          + source + " ORDER BY t.id,u.id",
+                         "SELECT t.id,u.id,t.v ISNULL AS a,u.id NOTNULL AS b" + source +
+                         " ORDER BY a DESC,4,t.id IS NULL,t.id,u.id",
+                         "SELECT DISTINCT t.id ISNULL,u.id ISNULL" + source + " ORDER BY 1,2",
                          "SELECT t.id ISNULL AS a,u.id ISNULL AS b,count(*)" + source +
                          " GROUP BY a,b ORDER BY a,b")
         self.cli("SELECT id IS NULL FROM t LEFT JOIN u ON t.id=u.id", error=True)

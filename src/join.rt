@@ -333,7 +333,7 @@ impl Join {
         let b = &plan.bounds;
         let mut skip = b.offset;
         let mut matches = 0;
-        for step in &self.links {
+        for (i, step) in self.links.iter().enumerate() {
             let callback = match &mut progress {
                 Some(p) => Some(Progress { every: p.every, callback: &mut *p.callback }),
                 None => None,
@@ -373,7 +373,8 @@ impl Join {
             // steps. Apply WHERE and the result window only at the end.
             let mut prefix = Buffer::new();
             step.combine(&left, &right, &plan.real, &mut pairs, &mut room, |row| {
-                if step.end != plan.real.len() {
+                // The sort can append fields after the last join step.
+                if i + 1 < self.links.len() {
                     prefix.push(row, step.end)?;
                     return Ok(false);
                 }

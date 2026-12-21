@@ -3,6 +3,10 @@
 Copyright 2024 the Turso authors. Distributed under the [MIT license](LICENSE.md).
 The upstream revision is [e716c4d73a63](https://github.com/tursodatabase/turso/tree/e716c4d73a63fcca51961b8ecdc1e6e8678685fb).
 
+* [order_by_deduplicate_result_columns](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/translate/order_by.rs#L662)
+  reuses the sorter entry when a result repeats an ordering expression. [RattleSQL](../../src/sql.rt)
+  compares the physical input, operation and typed operands in place of Turso's AST.
+  See orderby.sqltest line 289 and test_sort_calculated_keys for repeated columns and calls.
 * [json_remove](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/json/ops.rs#L51-L84)
   applies [paths](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/json/path.rs#L170-L196)
   in sequence. Turso edits a [JSONB buffer](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/json/jsonb.rs#L3361-L3385)

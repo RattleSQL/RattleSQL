@@ -43,15 +43,26 @@ impl Outer {
     // always means the original field, even when its name was reused.
     fn order_key(&mut self, t: &mut Tokens<'_>, source: &Option<String>, names: &[String]) -> Check<usize> {
         if let Some(i) = sql::ordinal(t, self.names.len())? { return Ok(i); }
+        let parens = t.eat("(");
         let mut name = t.name()?;
-        if t.eat(".") {
+        let qualified = t.eat(".");
+        if qualified {
             let Some(alias) = source else { return Err("unknown subquery qualifier"); };
             if !name.eq_ignore_ascii_case(alias) { return Err("unknown subquery qualifier"); }
             name = t.name()?;
-        } else if let Some(i) = self.names.iter().position(|s| s.eq_ignore_ascii_case(&name)) {
-            return Ok(i);
+        }
+        let test = sql::null_test(t)?;
+        if parens { t.expect(")")?; }
+        if test.is_none() && !qualified {
+            if let Some(i) = self.names.iter().position(|s| s.eq_ignore_ascii_case(&name)) { return Ok(i); }
         }
         let key = names.iter().position(|s| s.eq_ignore_ascii_case(&name)).ok_or("unknown subquery column")?;
+        if let Some(negate) = test {
+            let i = self.slots.len();
+            self.slots.push(key);
+            self.calculations.push((i, Calculation::Key(crate::function::Key::NullTest(negate))));
+            return Ok(i);
+        }
         for i in 0..self.slots.len() {
             if self.slots[i] == key && !self.computed(i) { return Ok(i); }
         }

@@ -314,11 +314,49 @@ class Functions(DatabaseCase):
         self.assertEqual(self.cli("SELECT glob(?,s) FROM t WHERE like(?,s)=? ORDER BY id",
                                   "text:o*", "text:O%", "1"), "[1]\n")
 
+    def test_sort_calculated_keys(self):
+        # Turso orderby.sqltest repeats the projected name. Also repeat
+        # functions with different operands, which must stay independent.
+        self.compare("SELECT glob('a',s) FROM t ORDER BY 1",
+                     "SELECT id,s,s,length(s) AS n FROM t ORDER BY length(s) DESC NULLS FIRST,id",
+                     "SELECT id,length(s),length(s),length(b) FROM t ORDER BY 2 DESC,4,id",
+                     "SELECT DISTINCT length(s) AS n FROM t ORDER BY length(s) DESC NULLS FIRST",
+                     "SELECT rowid,length(rowid) AS digits,rowid IS NULL FROM t ORDER BY digits,id DESC",
+                     "SELECT id FROM t ORDER BY length(b) DESC,id LIMIT 2 OFFSET 1",
+                     "SELECT id,s LIKE 'a%' AS hit FROM t ORDER BY hit DESC NULLS LAST,id",
+                     "SELECT id,s='A',s='a' FROM t ORDER BY s='a',s='A',id",
+                     "SELECT DISTINCT s LIKE 'A%',s IS NULL FROM t ORDER BY 1,2",
+                     "SELECT id,upper(s),n+1 FROM t ORDER BY substr(s,1,2),id",
+                     "SELECT id,n,r FROM t WHERE id>1 ORDER BY n ISNULL,r,id",
+                     "SELECT id FROM t INDEXED BY words WHERE s='' ORDER BY length(s),id",
+                     "SELECT id FROM t WHERE s='' AND n=0 ORDER BY b IS NULL,id",
+                     "SELECT * FROM (SELECT id,length(b) AS n FROM t ORDER BY n DESC,id LIMIT 3) ORDER BY id")
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,s TEXT)", rows=[
+            (1, '{"k":1}'), (2, '{"k":null}'), (3, '{"k":"1"}'), (4, '{}'), (5, '{"k":1.5}')])
+        self.compare("SELECT id,json_extract(s,'$.k') AS k FROM t ORDER BY k NULLS LAST,id",
+                     "SELECT id FROM t ORDER BY json_extract(s,'$.k') DESC,id",
+                     "SELECT DISTINCT json_extract(s,'$.k') AS k FROM t ORDER BY 1")
+
+    def test_sort_key_errors(self):
+        for sql in ("SELECT DISTINCT s IS NULL FROM t ORDER BY s",
+                    "SELECT DISTINCT s IS NULL FROM t ORDER BY s IS NOT NULL",
+                    "SELECT id FROM t ORDER BY length(r)", "SELECT id FROM t ORDER BY x.s IS NULL",
+                    "SELECT id FROM t ORDER BY s IS NOT 1", "SELECT id FROM t ORDER BY absent ISNULL",
+                    "SELECT id FROM t INDEXED BY words ORDER BY s IS NULL",
+                    "SELECT row_number() OVER (),s IS NULL AS n FROM t ORDER BY n",
+                    "SELECT id FROM t ORDER BY s ISNULL, row_number() OVER ()"):
+            with self.subTest(sql=sql):
+                self.cli(sql, error=True)
+        # Eight unique operations fit. A repeat shares an existing slot.
+        keys = ",".join(f"substr(s,{i},1)" for i in range(1, 9))
+        self.compare("SELECT DISTINCT " + keys + ",substr(s,1,1) FROM t ORDER BY 1,2")
+        self.cli("SELECT DISTINCT " + keys + ",substr(s,9,1) FROM t", error=True)
+
     def test_pattern_refusals(self):
         for sql in ("SELECT glob('a',id) FROM t", "SELECT glob('a',missing) FROM t",
                     "SELECT glob('a',x.s) FROM t", "SELECT glob(?,s) FROM t",
                     "SELECT glob(1,s) FROM t", "SELECT like('%',s,'!') FROM t",
-                    "SELECT id FROM t WHERE glob('a',s,1)", "SELECT glob('a',s) FROM t ORDER BY 1",
+                    "SELECT id FROM t WHERE glob('a',s,1)", "SELECT id FROM t ORDER BY glob('a',s,1)",
                     "SELECT glob('a',s),count(*) FROM t GROUP BY like('a',s)",
                     "SELECT glob('a',s),count(*) FROM t GROUP BY glob('b',s)",
                     "SELECT glob('a',b) FROM t WHERE id=2"):

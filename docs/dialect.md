@@ -473,10 +473,17 @@ in 58 page visits. Among the first 100 tracks by ID, 14 have no credit.
 That query takes three page visits. A left join for tracks 54, 63 and 9999
 decodes two tracks in four page visits. Only track 63 exists without a credit.
 
+Sorting the same three requests by availability and then by missing credit
+returns 63, 54 and 9999 for the same four visits. Sorting the whole catalogue
+by the missing flag and track ID returns tracks 63–65 first. With LIMIT 3 the
+sort reads all 3,503 records on 58 pages. Track ID order alone stops after
+three records on two pages. Restricting the sort to album 8 returns the same
+three titles as the full sort in four page visits, two to each tree.
+
 Grouping by a missing invoice line counts 1,519 unsold tracks and 1,984
 with a sale. The query uses `count(DISTINCT t.TrackId)` because a song can
 sell more than once. It visits 72 data pages and decodes all 3,503 tracks
-and 2,240 invoice lines. The CLI and both SDKs check all four results.
+and 2,240 invoice lines. The CLI and both SDKs check these results.
 
 Use [COALESCE](cli.md#column-functions) to show “Uncredited”
 for the missing names. Looking up tracks 1, 63 and 64 keeps the first

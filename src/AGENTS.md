@@ -205,8 +205,8 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
 - For grouped equality lookups, select hidden inputs before choosing a covering plan. Remap
   group keys, aggregate operands, FILTER inputs, separators and input order together. Keep the group pagination
   out of the index scan. Run `make catalogue` for the three access paths on Track.AlbumId.
-- Compute column arithmetic after restoring rowids and REAL affinity. Reject orders by a computed alias
-  or position until sorting can use that value. Sorting by the source column can reverse the result.
+- Compute column arithmetic after restoring rowids and REAL affinity. Reject orders by an arithmetic
+  alias or position. Sorting by the source column can reverse the result.
 - For [column functions](function.rt), fill owned results before borrowing text for the callback.
   Parse an integer format once, before scanning rows. Share integer_value with CAST. NULL prints as
   zero. Preserve sign flag order and test padding against both SQLite versions in test_integer_format_flags.
@@ -217,10 +217,12 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   across NUL, and compare names in the shared driver fixture. Charge computed text before copying.
   Projected NULL tests inspect the storage class after outer join padding. Bind them without a
   collation or affinity check. Compare IS NULL with IS NOT NULL in the same group in test_null_flags.
-  Computed group keys keep their physical inputs selected. Reserve the old rowid slot before appending
-  results. Count those fields in the sort budget and skip secondary remapping on this path. Share a key
-  only when the source, operation and typed operand match. Keep NULL as its own group. Compare hidden keys,
-  zero bytes, bound text versus BLOB and reordered WITHOUT ROWID fields in `tests/test_functions.py`.
+  For GROUP BY, ORDER BY and DISTINCT, keep computed keys' physical inputs selected. Reserve the
+  old rowid slot before appending results. Count them in the sort budget. Only share a key when the
+  source, operation and typed operand match. Use a table lookup for indexed computed sorts.
+  Promote a projected key only when the order or DISTINCT needs it. Finish the last join before
+  appending keys. The final sort width can exceed the joined width. Check test_sort_calculated_keys,
+  test_null_flags_join and both layouts in test_null_flags.
 - Keep naturally ordered plans streaming. For [buffered orders](sort.rt), retain the sort keys even
   when absent from the projection, apply pagination after ordering and account for all retained fields.
   Check hard limits before output. Exercise cancellation while collecting rows in `make bindings-test`.

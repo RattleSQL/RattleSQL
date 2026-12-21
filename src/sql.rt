@@ -439,7 +439,12 @@ pub fn alias(t: &mut Tokens<'_>, implicit: bool) -> Check<Option<String>> {
     Ok(None)
 }
 
-enum KeyUse<'a> { Input, Group(&'a [usize]), Order(&'a [usize]), CountOrder }
+enum KeyUse<'a> {
+    Input,
+    Group(&'a [usize]),
+    Order(&'a mut [usize], &'a mut Vec<(usize, Calculation)>, &'a mut Vec<(usize, Key)>),
+    CountOrder,
+}
 
 fn key_slot(t: &mut Tokens<'_>, table: &Table, visible: &Scope, usage: KeyUse<'_>) -> Check<usize> {
     let field = reference(t, false)?;
@@ -453,9 +458,10 @@ fn key_slot(t: &mut Tokens<'_>, table: &Table, visible: &Scope, usage: KeyUse<'_
         if let Some(alias) = label {
             // A scalar count returns at most one row and needs no sort key.
             if matches!(usage, KeyUse::CountOrder) { return Ok(table.cols.len()); }
-            // A computed group key or a window result has its own
-            // slot after the rowid. WHERE may never see that slot.
-            if let KeyUse::Group(slots) | KeyUse::Order(slots) = usage {
+            if let KeyUse::Order(slots, calculations, computed) = usage {
+                return sort_output(table, alias.output, slots, calculations, computed);
+            }
+            if let KeyUse::Group(slots) = usage {
                 let slot = slots[alias.output];
                 if slot > table.cols.len() { return Ok(slot); }
             }
@@ -867,7 +873,7 @@ fn domain(table: &Table, key: usize) -> Domain {
 
 // Return the polarity of a postfix NULL test. Leave NOT IN, NOT GLOB
 // and the other negated predicates untouched.
-fn null_test(t: &mut Tokens<'_>) -> Check<Option<bool>> {
+pub(crate) fn null_test(t: &mut Tokens<'_>) -> Check<Option<bool>> {
     if t.eat("is") {
         let negated = t.eat("not");
         t.expect("null")?;
@@ -2313,9 +2319,20 @@ fn computed_slot(table: &Table, key: usize, operation: Key, computed: &mut Vec<(
     for (i, (source, existing)) in computed.iter().enumerate() {
         if *source == stored && existing.same(&operation) { return Ok(n + i + 1); }
     }
-    if computed.len() == 8 { return Err("at most eight computed group keys"); }
+    if computed.len() == 8 { return Err("at most eight computed keys"); }
     computed.push((stored, operation));
     Ok(n + computed.len())
+}
+
+// An ordinal or result alias refers to the calculated value. Leave every
+// unrelated projection lazy, especially on rowid scans with a small LIMIT.
+fn sort_output(table: &Table, i: usize, slots: &mut [usize], calculations: &mut Vec<(usize, Calculation)>,
+               computed: &mut Vec<(usize, Key)>) -> Check<usize> {
+    if let Some(j) = calculations.iter().position(|(output, _)| *output == i) {
+        let (_, Calculation::Key(op)) = calculations.remove(j) else { return Err("unsupported ordering expression"); };
+        slots[i] = computed_slot(table, slots[i], op, computed)?;
+    }
+    Ok(slots[i])
 }
 
 fn comparison_key(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) -> Prepared<Option<Key>> {
@@ -2499,7 +2516,7 @@ fn buffered_order(bounds: &mut Bounds, table: &Table, mut keys: Vec<(usize, Dire
             *key = col.stored;
         }
     }
-    let order = Order { keys, window, distinct, skip: bounds.offset, take: bounds.limit };
+    let order = Order { computed: Vec::new(), keys, window, distinct, skip: bounds.offset, take: bounds.limit };
     bounds.desc = false;
     bounds.offset = 0;
     if bounds.limit != 0 { bounds.limit = usize::MAX; }
@@ -2511,6 +2528,9 @@ fn buffered_order(bounds: &mut Bounds, table: &Table, mut keys: Vec<(usize, Dire
 fn select_fields(bounds: &mut Bounds, slots: &[usize], n: usize, sort: &Option<Order>) {
     bounds.selected = vec![false; n];
     if let Some(order) = sort {
+        for &(slot, _) in &order.computed {
+            if slot < n { bounds.selected[slot] = true; }
+        }
         for &(slot, _) in &order.keys {
             if slot < n { bounds.selected[slot] = true; }
         }
@@ -3295,12 +3315,14 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
         return Err(PrepareError::Sql("windows over aggregates require GROUP BY"));
     }
     let mut computed = Vec::new();
-    if explicit {
-        t.expect("by")?;
+    if explicit || (distinct && !aggregates) {
         for (i, calc) in std::mem::take(&mut calculations) {
-            let Calculation::Key(op) = calc else { return Err(PrepareError::Sql("unsupported group function")); };
+            let Calculation::Key(op) = calc else { return Err(PrepareError::Sql("unsupported group or DISTINCT function")); };
             slots[i] = computed_slot(&table, slots[i], op, &mut computed)?;
         }
+    }
+    if explicit {
+        t.expect("by")?;
         let mut terms = 0;
         loop {
             terms += 1;
@@ -3322,8 +3344,8 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
             if !t.eat(",") { break; }
         }
     }
-    if !calculations.is_empty() && (distinct || aggregates || explicit) {
-        return Err(PrepareError::Sql("computed columns require an ungrouped SELECT without DISTINCT"));
+    if !calculations.is_empty() && aggregates {
+        return Err(PrepareError::Sql("expected GROUP BY for computed columns with aggregates"));
     }
     let outputs = slots.len();
     // Keep the guard outside result positions. Normal group validation
@@ -3409,16 +3431,32 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
                     group_field(&mut t, &table, visible, &column_names, &mut slots, &mut kinds, &transforms, &filters, false, params, &mut next)?
                 }
             } else if let Some(i) = ordinal(&mut t, column_names.len())? {
-                for (position, _) in &calculations {
-                    if *position == i { return Err(PrepareError::Sql("ordering by a computed output is unsupported")); }
-                }
-                if count { cols.len() } else { slots[i] }
+                if count { cols.len() } else { sort_output(&table, i, &mut slots, &mut calculations, &mut computed)? }
+            } else if count {
+                key_slot(&mut t, &table, visible, KeyUse::CountOrder)?
+            } else if let Some(slot) = computed_column(&mut t, &table, visible, params, &mut next, &mut computed)? {
+                slot
             } else {
-                key_slot(&mut t, &table, visible, if count { KeyUse::CountOrder } else { KeyUse::Order(&slots) })?
+                key_slot(&mut t, &table, visible, KeyUse::Order(&mut slots, &mut calculations, &mut computed))?
             };
             keys.push((key, direction(&mut t)?));
             if !t.eat(",") { break; }
         }
+    }
+    if !grouped && !computed.is_empty() {
+        if !pending.is_empty() { return Err(PrepareError::Sql("computed sort keys with windows are unsupported")); }
+        // As in Turso's order_by_deduplicate_result_columns, project a
+        // repeated ORDER BY expression straight from the retained key.
+        calculations.retain(|(i, calc)| {
+            let Calculation::Key(op) = calc else { return true; };
+            let key = slots[*i];
+            let stored = if key == cols.len() { key } else { cols[key].stored };
+            if let Some(j) = computed.iter().position(|(k, other)| *k == stored && other.same(op)) {
+                slots[*i] = cols.len() + 1 + j;
+                return false;
+            }
+            true
+        });
     }
     if !pending.is_empty() && (join.is_some() || table.leading.is_some() || forced) {
         return Err(PrepareError::Sql("expected one rowid table or a subquery for window functions"));
@@ -3494,8 +3532,10 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
         root = index;
     }
     // One fixed key preserves rowid order within the leaf range.
-    // A window and an aggregate can both use it before buffering.
-    let buffered_index = if (grouped || window.is_some()) && computed.is_empty() && join.is_none()
+    // Computed sorts need the complete table layout after the lookup.
+    let materialize = !grouped && !computed.is_empty();
+    let buffered_index = if ((grouped && computed.is_empty()) || window.is_some() || materialize)
+        && narrowed.is_none() && join.is_none()
         && membership.is_none() && table.leading.is_none() && equality
         && matches!(bounds.test, Test::Span(_, _) | Test::Bytes(_))
         && !matches!(hint, Some(Indexed::NotIndexed)) {
@@ -3579,7 +3619,7 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
         // SQLite 3.53.1 copies the direction into the grouping sort
         // when both lists have one term. This affects aggregate ties.
         if window.is_none() && by.len() == 1 && keys.len() == 1 { by[0].1 = keys[0].1; }
-        let order = Order { keys, window, distinct, skip: bounds.offset, take: bounds.limit };
+        let order = Order { computed: Vec::new(), keys, window, distinct, skip: bounds.offset, take: bounds.limit };
         bounds.offset = 0;
         bounds.desc = false;
         if bounds.limit != 0 { bounds.limit = usize::MAX; }
@@ -3587,18 +3627,21 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
         return Ok(Plan { constants: None, transforms, membership, calculations, root, bounds, slots, real, column_names, join, sort: None, groups });
     }
 
-    if narrowed.is_some() || join.is_some() || window.is_some() || (distinct && table.leading.is_none()) {
+    if let Some((_, index)) = buffered_index {
+        bounds.access = Access::Lookup(root);
+        root = index;
+    }
+    if materialize && forced && !bounds.secondary() {
+        return Err(PrepareError::Sql("computed sort needs one equality on the requested index"));
+    }
+    if materialize || narrowed.is_some() || join.is_some() || window.is_some() || (distinct && table.leading.is_none()) {
         if let Some(shared) = &window {
-            if let Some((_, index)) = buffered_index {
-                bounds.access = Access::Lookup(root);
-                root = index;
-            }
             // All materialized fields count against the sort budget.
             real.push(false); // rowid
             for _ in &shared.functions { real.push(false); }
         }
         let mut streams = false;
-        if narrowed.is_some() && window.is_none() && !distinct {
+        if narrowed.is_some() && window.is_none() && !distinct && !materialize {
             // Ordering by the fixed key alone keeps forward rowid order.
             streams = order == Some(cols.len());
             if order == bounds.filter && (keys.len() == 1 || (keys.len() == 2 && keys[1].0 == cols.len())) {
@@ -3606,7 +3649,19 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
                 streams = true;
             }
         }
-        let sort = buffered_order(&mut bounds, &table, keys, streams, distinct, window)?;
+        let mut sort = buffered_order(&mut bounds, &table, keys, streams, distinct, window)?;
+        if materialize {
+            if table.leading.is_some() {
+                bounds.access = Access::Index;
+                for slot in &mut slots {
+                    if *slot < cols.len() { *slot = cols[*slot].stored; }
+                }
+                for col in cols { real[col.stored] = col.real; }
+                if let Some(k) = bounds.filter { bounds.filter = Some(cols[k].stored); }
+            }
+            real.resize(cols.len() + 1 + computed.len(), false);
+            sort.as_mut().ok_or("missing computed sort")?.computed = computed;
+        }
         select_fields(&mut bounds, &slots, cols.len(), &sort);
         if let Some(j) = &join { select_join(&mut bounds.selected, j); }
         return Ok(Plan { constants: None, transforms, membership, calculations, root, bounds, slots, real, column_names, join, sort, groups: None });
