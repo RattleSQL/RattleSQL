@@ -58,8 +58,8 @@ Python and Node. Page counts exclude the schema.
 ## Second sample
 
 The [second sample](https://rattlesql.dev/coverage.html#extra) asks about expressions,
-window functions and JSON. On SQLite 3.46.1 and 3.53.1, the checked CLI matched 419 of
-568 reads in order and refused 149 before returning a row. Of the 568, 470 test JSON.
+window functions and JSON. On SQLite 3.46.1 and 3.53.1, the checked CLI matched 420 of
+568 reads in order and refused 148 before returning a row. Of the 568, 470 test JSON.
 These cases exercise different features from the first sample. Keep the two scores separate.
 
 | Turso suite | Matched | Reads |
@@ -68,7 +68,7 @@ These cases exercise different features from the first sample. Keep the two scor
 | GLOB | 9 | 9 |
 | Arithmetic and math | 42 | 43 |
 | NULL | 6 | 6 |
-| Window functions | 29 | 37 |
+| Window functions | 30 | 37 |
 | JSON | 330 | 470 |
 
 All 31 reads in the [json_tree block](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/json/default.sqltest#L3359-L3688)
@@ -154,6 +154,22 @@ with independent filters on both table layouts and on limited subqueries.
 Of 1,024 queries, 1,016 matched all three versions including the sign of zero.
 Eight repeated a filtered MIN or MAX on the same grouped column. RattleSQL
 refused these before returning column names.
+
+### Counting summary rows
+
+The [summary query](cli.md#counting-summary-rows) counts tracks and then counts
+the rows left after aggregation. The checked CLI, Python and Node agree with SQLite
+on six [Chinook queries](../tools/catalogue.py) in `make catalogue`.
+
+| Album | Longest track (ms) | Tracks | Summary rows | Data page visits | Records decoded |
+|---|---:|---:|---:|---:|---:|
+| 1 | 343,719 | 10 | 1 | 4 | 20 |
+| 999 | NULL | 0 | 1 | 2 | 0 |
+
+The two visits for the missing album are index pages. Neither plan counts schema
+reads. With only the track count and a row number, the album index covers both
+`HAVING count(*) >= 10` and `HAVING count(*) >= 11`. Both read ten entries on
+two pages. Only the first returns a row.
 
 ## Window navigation
 
@@ -342,12 +358,13 @@ Sort tracks by total album duration without returning that total, or use
 to show one total per album. Both read 3,503 tracks on 58 pages. Album 229
 leads with 70,665,582 ms. Its first track is “A Tale of Two Cities”.
 
-`make windows` generates [17,806 queries](../tools/windows.py) on a separate snapshot.
+`make windows` generates [18,094 queries](../tools/windows.py) on a separate snapshot.
 The fixture mixes INTEGER 1, REAL 1.0, TEXT '1' and a single byte 0x31. The first two
 share a partition, the other two each have their own. In 4,608 cases the same sort keys
 reappear with different frames. These check SQLite's exact traversal on two unindexed
 tables. SQL allows ties to come out differently on another plan.
-Another 1,152 queries run windows over groups. With MIN or MAX, even the type of a
+Another 288 test a single summary row across two frames, including empty inputs and HAVING.
+A further 1,152 queries run windows over groups. With MIN or MAX, even the type of a
 group key can depend on the row that supplies the result. A [regression test](../tests/test_group.py)
 groups INTEGER 1 with REAL 1.0 and checks the type returned for the winning row.
 In 1,152 moving-frame queries the tests also compare extrema over NULLs, text,

@@ -988,7 +988,21 @@ GROUP BY AlbumId HAVING count(*) >= ?
 WINDOW w AS (ORDER BY AlbumId)
 ORDER BY AlbumId"""
 
+ALBUM_SUMMARY = """SELECT max(Milliseconds) AS longest,
+  count(*) AS tracks, count(*) OVER () AS summaries
+FROM Track WHERE AlbumId=?"""
+
 GROUP_WINDOWS = [
+    ("album summary", ALBUM_SUMMARY, [1], (1, 4, 20)),
+    ("missing album", ALBUM_SUMMARY, [999], (1, 2, 0)),
+    ("enough tracks", "SELECT row_number() OVER () AS place,count(*) AS tracks "
+     "FROM Track WHERE AlbumId=? HAVING tracks>=?", [1, 10], (1, 2, 10)),
+    ("too few tracks", "SELECT row_number() OVER () AS place,count(*) AS tracks "
+     "FROM Track WHERE AlbumId=? HAVING tracks>=?", [1, 11], (0, 2, 10)),
+    ("nested summary", "SELECT count(sum(Milliseconds)) OVER () AS durations,first_value(count(*)) OVER () AS tracks "
+     "FROM Track WHERE AlbumId=?", [1], (1, 4, 20)),
+    ("page summary", "SELECT max(length_ms),count(*) OVER () AS summaries FROM "
+     "(SELECT Milliseconds AS length_ms FROM Track ORDER BY TrackId LIMIT ?) q", [5], (1, 2, 5)),
     ("all albums", ALBUM_COUNTS, [1, 8, 1], (8, 58, 3503)),
     ("long albums", ALBUM_COUNTS, [1, 8, 10], (5, 58, 3503)),
     ("album CTE", "WITH q AS (SELECT AlbumId,count(*) AS songs FROM Track WHERE AlbumId BETWEEN ? AND ? "

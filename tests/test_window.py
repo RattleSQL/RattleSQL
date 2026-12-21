@@ -635,6 +635,56 @@ class WindowTests(DatabaseCase):
                 "AS n FROM t ORDER BY n",
             )
 
+    def test_scalar_window(self):
+        # Turso window/default.sqltest:233. A scalar aggregate produces a
+        # group even on empty input. HAVING may discard it before OVER.
+        for table in ("t", "(SELECT id,score FROM t ORDER BY id LIMIT 5) q"):
+            for where in ("", " WHERE id=10", " WHERE id>100"):
+                source = table + where
+                self.compare(
+                    f"SELECT max(score),count(*) OVER () FROM {source}",
+                    f"SELECT count(*) OVER (),count(*),row_number() OVER (),min(id) FROM {source}",
+                    f"SELECT count(*) AS n,rank() OVER () AS r FROM {source} HAVING n=0 ORDER BY r",
+                    f"SELECT row_number() OVER () AS rn,avg(score) FROM {source} HAVING count(*)>0 ORDER BY rn",
+                    f"SELECT count(*) OVER w,sum(id),first_value(avg(score)) OVER w FROM {source} "
+                    "WINDOW w AS (ORDER BY count(*)) ORDER BY 1 LIMIT 1",
+                    f"SELECT count(*) OVER (),max(score) FROM {source} LIMIT 1 OFFSET 1",
+                    f"SELECT DISTINCT sum(sum(id)) OVER (),count(count(*)) OVER () FROM {source}",
+                    f"SELECT lag(count(*),0,-1) OVER (),lead(sum(id),1,-7) OVER () FROM {source}",
+                    f"SELECT max(sum(id)) OVER (ORDER BY max(score)),nth_value(count(*),1) OVER () FROM {source}",
+                    f"SELECT count(*) OVER (PARTITION BY max(score)),rank() OVER (ORDER BY count(*)) FROM {source}",
+                    f"SELECT count(*) OVER w FROM {source} WINDOW w AS (ORDER BY max(score))",
+                    f"SELECT count(*) OVER (ROWS BETWEEN 1 FOLLOWING AND 2 FOLLOWING),count(*) FROM {source}",
+                    f"SELECT sum(id) FROM {source} ORDER BY row_number() OVER ()",
+                )
+        self.compare(
+            "SELECT rank() OVER (ORDER BY count(*)) FROM t",
+            "SELECT count(*) OVER w FROM t WINDOW w AS (ORDER BY max(id)), W AS ()",
+            "SELECT count(*) OVER () FROM t WINDOW w AS (ORDER BY max(id))",
+            "SELECT count(*) OVER w FROM t WINDOW w AS (), W AS (ORDER BY sum(id))",
+            "WITH q AS (SELECT id FROM t WHERE id>100) SELECT sum(id),count(*) OVER () FROM q",
+            "SELECT count(*),count(*) OVER () FROM t WHERE id>100 GROUP BY 'all'",
+            "SELECT count(*) OVER () AS w, sum(id) FROM t HAVING sum(id)>1 ORDER BY w",
+            "SELECT count(*) OVER () AS w, sum(id) FROM t HAVING sum(id)>1 ORDER BY count(*) OVER ()")
+
+    def test_scalar_window_scope(self):
+        for query in (
+            "SELECT score,count(*),row_number() OVER () FROM t",
+            "SELECT max(id),sum(score) OVER () FROM t",
+            "SELECT rank() OVER (ORDER BY score),sum(id) FROM t",
+            "SELECT max(id),rank() OVER (PARTITION BY score ORDER BY count(*)) FROM t",
+            "SELECT max(id),count(*) FILTER (WHERE score>0) OVER () FROM t",
+            "SELECT max(id),row_number() OVER () AS rn FROM t HAVING rn=1",
+            "SELECT max(id),row_number() OVER (ORDER BY missing) FROM t LIMIT 0",
+            "SELECT lag(sum(id)) OVER () FROM t HAVING count(*)>0",
+            "SELECT count(*) OVER w FROM t HAVING count(*)>0 WINDOW w AS (ORDER BY max(id))",
+            "SELECT count(*) OVER () FROM t ORDER BY rank() OVER (ORDER BY count(*))",
+            "SELECT sum(id),count(*) OVER () FROM t ORDER BY score",
+            "SELECT max(sum(id)) OVER (ORDER BY title) FROM t",
+        ):
+            with self.subTest(query=query):
+                self.cli(query, error=True)
+
     def test_grouped_counts(self):
         # Turso lag-on-grouped-aggregate, then compare both spellings on the same groups.
         self.create("""CREATE TABLE g(x INTEGER);
@@ -700,7 +750,6 @@ class WindowTests(DatabaseCase):
             "SELECT album,lag(count(*)) OVER (ORDER BY album) FROM t GROUP BY album ORDER BY 3",
             "SELECT lag(count(*)) OVER (ORDER BY id) FROM t",
             "SELECT lag(sum(other.id)) OVER (ORDER BY album) FROM t GROUP BY album",
-            "SELECT rank() OVER (ORDER BY count(*)) FROM t",
             "SELECT rank() OVER (ORDER BY count(*)) FROM t GROUP BY alt",
         ):
             with self.subTest(sql=sql):

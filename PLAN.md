@@ -15,10 +15,10 @@ disposable files until locking, atomicity, durability and recovery have independ
 The pathless [writer](writer/README.md) and [SQL recovery demo](docs/transactions.md#one-query-two-answers)
 share a parser. Only disposable tests can persist a transaction.
 
-**Next action.** Support windows over the single group of a scalar aggregate. Start with the pinned
-window-with-aggregate at window/default.sqltest:233. In src/sql.rt and src/group.rt, run the window over
-the row left by HAVING even for empty input. Test both count(*) OVER () and row_number() in tests/test_window.py
-and bindings/fixture.py. Check make windows dialect-extra catalogue. Keep ambiguous bare columns unsupported.
+**Next action.** Let filtered and transformed aggregates sit beside windows. In src/sql.rt remap their
+inputs and outputs when GroupInputs removes window slots. Never reuse a filtered count for a raw count.
+In tests/test_window.py compare count(*) FILTER, lag(count(*)) and running totals against a CTE. Exercise
+the same Chinook report in make catalogue and both drivers. Keep bare columns unsupported in grouped windows.
 
 Run `make test matrix dialect` for reads. [The 358 reads](docs/dialect.md) compare one closed
 snapshot with SQLite. For new matches run `make dialect-record` and review the named changes.
@@ -45,7 +45,7 @@ The C API accepts paths and complete byte images. Column names arrive before sca
   shared library, then the current packages in fresh processes. Set `RATTLESQL_PREVIOUS` to reuse old builds.
   New drivers reject the old engine on import. Node must resolve native symbols before the first query.
 - `make bindings-corpus bindings-node-corpus` compares [91 queries](docs/corpus.md) with SQLite.
-  [1,039 binding cases](bindings/fixture.py) also compare integer, text, BLOB and NULL parameters on both sources.
+  [1,058 binding cases](bindings/fixture.py) also compare integer, text, BLOB and NULL parameters on both sources.
   [BINARY equality](docs/indexes.md#text-and-blob-parameters) can use a covering index.
   `make bindings-indexes` compares the Linux read traces with scans. No non-binary text comparisons.
   [Parameter slices](bindings/README.md#what-was-checked) have checked bounds and contents.
@@ -207,7 +207,7 @@ languages and the acceptance details are working proposals.
     The same 32 IDs repeated across 4,096 requests still visit four pages. Check 64 and 65 distinct IDs
     with test_distinct_probes. Track 1, its album and artist need three decoded records. Run `make scale catalogue`.
     [Three songs](https://rattlesql.dev/coverage.html#credits) shows four plans with per-table counts.
-  - A [second sample](docs/dialect.md#second-sample) matches 419/568. 470 statements test JSON.
+  - A [second sample](docs/dialect.md#second-sample) matches 420/568. 470 statements test JSON.
     Use `make dialect-extra` with SQLite 3.46+ and JSON. Keep the first 358 queries fixed.
     [COALESCE and IFNULL](docs/dialect.md#missing-composer-credits) support one column per table call.
     [All nine GLOB reads](docs/dialect.md#title-search) match. Filters accept a pattern from another column.
@@ -258,11 +258,13 @@ languages and the acceptance details are working proposals.
     Reject raw BLOBs. Test both renderers with a column named jsonb in test_render_jsonb.
     Check 4,000 documents in test_normalize_combinations on SQLite 3.45.1, 3.46.1 and 3.53.1.
   - [Per-album numbering](docs/dialect.md#longest-tracks) matches SQLite in four Chinook queries.
-    [Window functions](docs/cli.md#running-totals) match 29/37 pinned window queries.
+    [Window functions](docs/cli.md#running-totals) match 30/37 pinned window queries.
     Up to 16 calls use independent orders or share a named or inline window. One row buffer serves every pass.
     Preserve SQLite's tie order when ORDER BY reuses an output. See tests/test_window.py and tools/windows.py.
     [A tie for fifth](https://rattlesql.dev/coverage.html#ties)
-    compares RANK, DENSE_RANK and COUNT with two frames. Run `make windows` for 17,806 more cases.
+    compares RANK, DENSE_RANK and COUNT with two frames. Run `make windows` for 18,094 more cases.
+    [Scalar windows](docs/dialect.md#counting-summary-rows) see one row for an empty aggregate unless HAVING
+    removes it. Check test_scalar_window, 288 generated cases and six Chinook reads.
     [Grouped windows](https://rattlesql.dev/coverage.html#albums) see the groups left by HAVING.
     Compare the preceding album with and without a CTE. Hidden aggregate inputs stay out of DISTINCT.
     [Moving ROWS](docs/cli.md#moving-windows) support six aggregates and frame lookups.

@@ -306,7 +306,8 @@ pagination. Order those rows by a selected column, alias or position.
 On a rowid table or a [query result](#reading-a-query-result), up to 16 functions
 can share a window or use different ones. Each partition or order list accepts up
 to eight BINARY columns. Use a unique key to make row order within ties predictable.
-Ranking a table requires ORDER BY. On an inner result, omitting it uses delivery order.
+Ranking table rows requires ORDER BY. A scalar aggregate has at most one
+row to rank. On a subquery result, omitting ORDER BY uses delivery order.
 The [sort limits](#inspect-and-query) cover the input and results together, including
 one extra slot per row for the rowid and one for each window result.
 Use at most 16 definitions. Joins, window inheritance and EXCLUDE are unsupported in this SELECT.
@@ -332,6 +333,23 @@ ORDER BY AlbumId;
 Use group columns or simple aggregates as window inputs, partition keys and order keys.
 Write `count(*)` inside the window call, since the alias `songs` is defined in the same SELECT.
 For computed keys or arithmetic on grouped results, put the grouping in a subquery.
+
+### Counting summary rows
+
+On `main`, a window can read a single aggregate result without GROUP BY.
+
+```sql
+SELECT max(Milliseconds) AS longest,
+       count(*) AS tracks, count(*) OVER () AS summaries
+FROM Track WHERE AlbumId = 999;
+```
+
+The album is missing. The result is `[null,0,1]`. No tracks matched, but
+the aggregate produced one summary row. Add `HAVING count(*) > 0` and
+that row disappears before the window runs. [Compare](dialect.md#counting-summary-rows)
+the same query on album 1. A window can also take an aggregate as its
+input, as in `first_value(count(*)) OVER ()`. Leave bare columns out of
+this SELECT and its window definition.
 
 <a id="previous-and-next-tracks-on-main"></a>
 

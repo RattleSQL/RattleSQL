@@ -1378,6 +1378,19 @@ enum WindowSource {
     Inline(WindowKeys),
 }
 
+impl WindowSource {
+    fn keys<'a>(&'a self, definitions: &'a [(String, WindowKeys)]) -> Check<&'a WindowKeys> {
+        match self {
+            WindowSource::Inline(keys) => Ok(keys),
+            // The last matching definition wins. Unused definitions must
+            // not introduce an implicit aggregate into the SELECT.
+            WindowSource::Named(name) => definitions.iter().rev()
+                .find(|(key, _)| key.eq_ignore_ascii_case(name))
+                .map(|(_, keys)| keys).ok_or("unknown window"),
+        }
+    }
+}
+
 struct WindowTerm {
     kind: Kind,
     field: Reference,
@@ -1531,6 +1544,7 @@ struct WindowInputs<'a> {
     table: &'a Table,
     scope: &'a Scope,
     groups: Option<GroupInputs>,
+    scalar: bool, // At most one group survives HAVING, so ranking needs no tie breaker.
 }
 
 impl WindowInputs<'_> {
@@ -1713,17 +1727,8 @@ fn bind_windows(definitions: &[(String, WindowKeys)], inputs: &mut WindowInputs<
     let mut groups: Vec<(Sequence, WindowPass)> = Vec::new();
     for (WindowSpec { call, input, source }, kind, field) in pending {
         let function = inputs.function(call, input, kind, field, params)?;
-        let spec = match &source {
-            WindowSource::Inline(inline) => inline,
-            WindowSource::Named(name) => {
-                // A later declaration shadows an earlier one, even when
-                // their only spelling difference is ASCII case.
-                let (_, spec) = definitions.iter().rev().find(|(key, _)| key.eq_ignore_ascii_case(name))
-                    .ok_or("unknown window")?;
-                spec
-            }
-        };
-        if !inputs.scope.result && spec.order.is_empty() && !matches!(function,
+        let spec = source.keys(definitions)?;
+        if !inputs.scope.result && !inputs.scalar && spec.order.is_empty() && !matches!(function,
             WindowFunction::Aggregate { .. } | WindowFunction::Neighbor { .. } | WindowFunction::FrameValue { .. }) {
             return Err(PrepareError::Sql("ranking requires an ordering column"));
         }
@@ -3440,9 +3445,6 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
     }
     let mut by = Vec::new();
     let explicit = t.eat("group");
-    if !pending.is_empty() && !explicit && aggregates {
-        return Err(PrepareError::Sql("windows over aggregates require GROUP BY"));
-    }
     let mut computed = Vec::new();
     if explicit || (distinct && !aggregates) {
         for (i, calc) in std::mem::take(&mut calculations) {
@@ -3524,6 +3526,19 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
         }
     }
     let definitions = window_definitions(&mut t, params, &mut next)?;
+    // Like Turso's split_window_layer, evaluate ordinary aggregates below
+    // OVER. SQLite validates HAVING first. Only projected windows can make
+    // the input a single group, never an ORDER BY-only window.
+    if !explicit && !aggregates {
+        for (spec, _, _) in &pending {
+            let keys = spec.source.keys(&definitions)?;
+            if spec.input.operand() || keys.partition.iter().any(|term| term.kind.operand())
+                || keys.order.iter().any(|(term, _)| term.kind.operand()) {
+                aggregates = true;
+                break;
+            }
+        }
+    }
     let projected_windows = pending.len();
     let count = filters.is_empty() && having.is_empty() && !explicit && kinds.len() == 1 && matches!(kinds[0], Kind::All);
     let grouped = explicit || (aggregates && !count);
@@ -3604,7 +3619,7 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
         }
     }
     let inputs = if grouped && !pending.is_empty() {
-        if !explicit || all || !computed.is_empty() || !transforms.is_empty() || !filters.is_empty() {
+        if all || !computed.is_empty() || !transforms.is_empty() || !filters.is_empty() {
             return Err(PrepareError::Sql("expected simple keys and aggregates before windows"));
         }
         if by.iter().any(|(k, _)| *k > cols.len()) {
@@ -3612,7 +3627,7 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
         }
         Some(GroupInputs::new(std::mem::take(&mut slots), std::mem::take(&mut kinds), cols.len()))
     } else { None };
-    let mut inputs = WindowInputs { table: &table, scope: visible, groups: inputs };
+    let mut inputs = WindowInputs { table: &table, scope: visible, groups: inputs, scalar: grouped && !explicit };
     let window = bind_windows(&definitions, &mut inputs, pending, projected_windows, params, &mut keys, distinct)?;
     let mut projection = Vec::new();
     if let Some(group) = inputs.groups {

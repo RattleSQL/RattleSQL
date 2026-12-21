@@ -282,6 +282,23 @@ def queries():
         yield (f"SELECT DISTINCT count(*) AS n,sum(count(*)) OVER (PARTITION BY {measure}) AS s "
                f"{source} ORDER BY n,s")
 
+    yield from scalar_windows()
+
+
+def scalar_windows():
+    # Vary the input and the post-aggregation test independently. Empty input
+    # produces one group. An excluded group leaves no window row at all.
+    for table, measure, where, having, frame in product(
+        ["t", "(SELECT id,a,b,c FROM t ORDER BY id LIMIT 60) q"],
+        ["count(*)", "sum(id)", "min(c)", "avg(b)", "count(DISTINCT a)", "max(id)"],
+        ["", "WHERE id<0", "WHERE id=1", "WHERE id>75"],
+        ["", "HAVING count(*)=0", "HAVING count(*)>=40"],
+        ["ROWS CURRENT ROW", "ROWS BETWEEN 1 PRECEDING AND 1 PRECEDING"],
+    ):
+        yield (f"SELECT row_number() OVER (),{measure} AS m,first_value({measure}) OVER w,"
+               f"count(*) OVER w,lag(count(*),0,-1) OVER w FROM {table} {where} {having} "
+               f"WINDOW w AS (PARTITION BY count(b) ORDER BY max(id) {frame}) ORDER BY m")
+
 
 def filtered():
     # Keep the same frame for all four aggregates. Each guard can

@@ -1336,6 +1336,29 @@ def parameter_cases(path):
              "FROM sample WHERE id>=? ORDER BY id LIMIT ?", [0, 4]),
         ])
         cases.extend([
+            ("SELECT max(id),count(*) OVER () FROM names WHERE id>=?", [0]),
+            ("SELECT max(id),count(*) OVER () FROM names WHERE id>=?", [99]),
+            ("SELECT count(*) OVER (),sum(id),row_number() OVER () FROM names WHERE id=?", [0]),
+            ("SELECT count(*) AS total,rank() OVER () AS r FROM sample WHERE id<? HAVING total>=? ORDER BY r", [4, 5]),
+            ("SELECT count(*) AS total,rank() OVER () AS r FROM sample WHERE id<? HAVING total>=? ORDER BY r", [4, 4]),
+            ("SELECT rank() OVER (ORDER BY sum(amount)) FROM prices WHERE id>?", [1]),
+            ("SELECT count(*) OVER (),count(*) FROM names WHERE id>=? HAVING count(*)=?", [10, 0]),
+            ("SELECT row_number() OVER (),count(DISTINCT label) FROM names WHERE id>? LIMIT ? OFFSET ?", [1, 1, 1]),
+            ("SELECT lag(count(*),?,?) OVER w,lead(sum(id),?,?) OVER w FROM sample WHERE id>? "
+             "WINDOW w AS (ORDER BY count(*))", [0, -7, 1, "none", 3]),
+            ("SELECT nth_value(max(id),?) OVER w,first_value(min(id)) OVER w FROM names WHERE id>? "
+             "WINDOW w AS (ORDER BY sum(id))", [2, -1]),
+            ("SELECT max(sum(id)) OVER (),count(count(*)) OVER () FROM names WHERE id>?", [9]),
+            ("SELECT count(*) OVER (PARTITION BY sum(id)),dense_rank() OVER (ORDER BY avg(n)) "
+             "FROM sample WHERE n<?", [6]),
+            ("SELECT count(*) OVER w FROM sample WHERE id>? WINDOW w AS (PARTITION BY count(*))", [6]),
+            ("SELECT count(*) OVER w FROM sample WHERE id>? WINDOW w AS (ORDER BY count(*)), W AS ()", [12]),
+            ("SELECT max(id),count(*) OVER (ROWS BETWEEN ? FOLLOWING AND ? FOLLOWING) FROM sample WHERE n>?", [1, 2, 3]),
+            ("WITH q AS (SELECT id,n FROM sample LIMIT ?) SELECT max(id),row_number() OVER () FROM q", [0]),
+            ("SELECT count(*) OVER () AS w,count(*) AS n FROM (SELECT id FROM names LIMIT ?) q "
+             "WHERE id>=? HAVING n>? ORDER BY w", [6, 2, 0]),
+            ("SELECT avg(amount),sum(count(*)) OVER () FROM prices WHERE id<=?", [6]),
+            ("SELECT sum(id) FROM names WHERE id>=? ORDER BY row_number() OVER ()", [0]),
             ("SELECT k,count(*) AS n,lag(count(*),?,?) OVER (ORDER BY k) AS prev FROM prices "
              "WHERE id>=? GROUP BY k HAVING n>=? ORDER BY k DESC LIMIT ? OFFSET ?", [1, b"none", 1, 2, 2, 0]),
             ("SELECT lag(count(*)) OVER (ORDER BY k),k,count(*) FROM prices WHERE k>=? "
@@ -1743,7 +1766,15 @@ REJECTED = [
     ("SELECT k,rank() OVER (ORDER BY id) FROM prices WHERE id>? GROUP BY k", [1]),
     ("SELECT lag(count(*),1,amount) OVER (ORDER BY k) FROM prices WHERE id>? GROUP BY k", [1]),
     ("SELECT count(*) OVER () AS n FROM prices GROUP BY k HAVING n>?", [0]),
-    ("SELECT rank() OVER (ORDER BY sum(amount)) FROM prices WHERE id>?", [1]),
+    ("SELECT count(*) OVER () AS n,max(id) FROM names HAVING n>?", [0]),
+    ("SELECT count(*) OVER w FROM names HAVING count(*)>? WINDOW w AS (ORDER BY max(id))", [0]),
+    ("SELECT min(id),rank() OVER (ORDER BY missing) FROM names LIMIT ?", [0]),
+    ("SELECT max(id),count(*) FILTER (WHERE id>?) OVER () FROM names", [1]),
+    ("SELECT max(sum(id)) OVER (ORDER BY n) FROM sample WHERE n>?", [1]),
+    ("SELECT id,count(*),row_number() OVER () FROM names WHERE id>?", [2]),
+    ("SELECT count(*) OVER () FROM names WHERE id>? ORDER BY rank() OVER (ORDER BY count(*))", [2]),
+    ("SELECT count(*) OVER (),max(id) FROM names WHERE id>? ORDER BY label", [2]),
+    ("SELECT count(*) AS n,rank() OVER () AS r FROM sample WHERE id<? HAVING n>=? ORDER BY r", [4, 4]),
     ("SELECT rank() OVER (ORDER BY count(*)) FROM sample WHERE n>? GROUP BY insensitive", [1]),
     ("SELECT count(*) OVER (ORDER BY id ROWS ? PRECEDING) FROM sample", [-1]),
     ("SELECT count(b) OVER (ORDER BY id ROWS ? PRECEDING) FROM sample", [None]),

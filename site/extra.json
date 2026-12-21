@@ -94,6 +94,7 @@
         "window-without-partition-by-or-order-by": 150,
         "window-in-subquery": 167,
         "window-multiple-functions": 205,
+        "window-with-aggregate": 233,
         "window-group-by-with-aggregate": 265,
         "window-group-by-having": 288,
         "window-duplicate-name": 312,

@@ -30,6 +30,9 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   Reserve FILTER parameters before parsing OVER. Resolve against source columns or grouped keys only.
   Keep one inclusion decision per sorted row and aggregate. Guard arrivals, departures and extrema
   with it, never the frame bounds. Check test_filter_departure and both pinned rows-filter cases.
+  With no GROUP BY, a regular aggregate still supplies one group on empty input. Validate HAVING before
+  checking projected windows for nested aggregates. Consult only the last matching named definition.
+  Keep bare columns out of window inputs. Compare empty and discarded groups in test_scalar_window.
   With GROUP BY, collect hidden keys and aggregate inputs before mapping output slots. Remap HAVING
   to group cells and ORDER BY to the combined row. Run windows in the surviving group buffer, then
   DISTINCT on visible positions. Check the type of equal INTEGER and REAL keys after MIN/MAX.
