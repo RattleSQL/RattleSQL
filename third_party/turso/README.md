@@ -22,6 +22,10 @@ outside RattleSQL packages.
   converts both arguments to binary64 before calling libm fmod. [RattleSQL](../../src/scalar.rt)
   uses Rattle's floating-point remainder after the same numeric conversion. It handles a zero
   divisor as SQL NULL and rejects text and BLOB inputs. See math.sqltest lines 279 and 297.
+* [sort-elim-all-eq-order-non-index](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/snapshot_tests/sorting/sorting.sqltest#L207-L213)
+  still sorts by title after equality fixes every index column. The single-column version in
+  [test_sort_after_equality_lookup](../../tests/test_index.py) checks this with a paged result.
+  [RattleSQL](../../src/sql.rt) feeds the matching rows to the sorter in rowid order.
 * [order_by_deduplicate_result_columns](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/translate/order_by.rs#L662)
   reuses the sorter entry when a result repeats an ordering expression. [RattleSQL](../../src/sql.rt)
   compares the physical input, operation and typed operands in place of Turso's AST.

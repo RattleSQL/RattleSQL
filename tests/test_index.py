@@ -266,6 +266,28 @@ class NumericFilterTests(DatabaseCase):
                 with self.subTest(hint=hint, clause=clause):
                     self.compare(f"SELECT price, body, id, body FROM t {hint} WHERE {clause}")
 
+    def test_sort_after_equality_lookup(self):
+        # Turso sort-elim-all-eq-order-non-index. Duplicate keys
+        # reach the sorter in rowid order, not in title order.
+        self.create("""CREATE TABLE t(id INTEGER PRIMARY KEY,k INTEGER,s TEXT COLLATE NOCASE,v REAL);
+                       CREATE INDEX by_k ON t(k);""", 512,
+                    [(i, i % 5, [None, "é", "Z", "a", "A", "a ", "zz"][i % 7], i % 13)
+                     for i in range(-800, 801)])
+        for hint in ("", "INDEXED BY by_k", "NOT INDEXED"):
+            for fields, tail in (
+                ("id", "k=1 ORDER BY s NULLS LAST,id DESC LIMIT 10 OFFSET 23"),
+                ("v,id", "k=1 ORDER BY s COLLATE BINARY,v DESC,id"),
+                ("*", "k=2 ORDER BY s DESC NULLS FIRST,id LIMIT 6"),
+                ("id,k", "k=3 ORDER BY k,s COLLATE RTRIM,id LIMIT 25"),
+                ("id", "k=4 ORDER BY s,id LIMIT 0"),
+                ("id", "k=9 ORDER BY v DESC,id LIMIT 7"),
+                ("v,id", "k=0 ORDER BY v LIMIT 5 OFFSET 1000"),
+                ("id", "k BETWEEN 1 AND 1 ORDER BY v DESC,id LIMIT 7"),
+            ):
+                self.compare(f"SELECT {fields} FROM t {hint} WHERE {tail}")
+        for predicate in ("k>1", "k IN (1,2)", "k BETWEEN 1 AND 2"):
+            self.cli(f"SELECT id FROM t INDEXED BY by_k WHERE {predicate} ORDER BY s", error=True)
+
     def test_dangling_and_stale_index_entries(self):
         self.create("CREATE TABLE t(k, v); CREATE INDEX ix ON t(k); INSERT INTO t VALUES(42, 'x')", 512)
         original = self.file.read_bytes()
@@ -278,6 +300,7 @@ class NumericFilterTests(DatabaseCase):
             self.file.write_bytes(data)
             self.assertIn(message, self.cli("SELECT v FROM t INDEXED BY ix WHERE k=42", error=True))
             self.assertIn(message, self.cli("SELECT max(v) FROM t WHERE k=42", error=True))
+            self.assertIn(message, self.cli("SELECT rowid FROM t WHERE k=42 ORDER BY v LIMIT 1", error=True))
             self.assertIn(message, self.cli("SELECT count(*) FROM t WHERE k=42 AND v IS NULL", error=True))
 
     def test_lookup_rejects_table_cycle(self):

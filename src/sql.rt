@@ -3959,10 +3959,13 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
         bounds.access = Access::Lookup(root);
         root = index;
     }
-    // One fixed key preserves rowid order within the leaf range.
-    // Computed sorts need the complete table layout after the lookup.
+    // One fixed key preserves rowid order. When another column sets
+    // the order, fetch every matching row before applying pagination.
+    // Leave the fixed-key and rowid orders on the streaming path.
     let materialize = !grouped && !computed.is_empty();
-    let buffered_index = if ((grouped && computed.is_empty()) || window.is_some() || materialize)
+    let sorted_lookup = !grouped && !count && !distinct && !result && order.is_some()
+        && order != Some(cols.len()) && (order != bounds.filter || !index_order);
+    let buffered_index = if ((grouped && computed.is_empty()) || window.is_some() || materialize || sorted_lookup)
         && narrowed.is_none() && join.is_none()
         && membership.is_none() && table.leading.is_none() && equality
         && matches!(bounds.test, Test::Span(_, _) | Test::Bytes(_))
@@ -4067,7 +4070,8 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
     if materialize && forced && !bounds.secondary() {
         return Err(PrepareError::Sql("computed sort needs one equality on the requested index"));
     }
-    if materialize || narrowed.is_some() || join.is_some() || window.is_some() || (distinct && table.leading.is_none()) {
+    if materialize || narrowed.is_some() || buffered_index.is_some() || join.is_some()
+        || window.is_some() || (distinct && table.leading.is_none()) {
         if let Some(shared) = &window {
             // All materialized fields count against the sort budget.
             real.push(false); // rowid

@@ -748,13 +748,18 @@ SQLite 3.53.1. The CLI counts logical page visits excluding the schema.
 | Highest ID | 3499, 3497, 3496 | 2 | 8 |
 | Title, then ID | 2918, 3254, 3045 | 58 | 3,503 |
 | Lowest ID among tracks 1–64 | 63, 64, 1 | 3 | 64 |
+| Composer, then ID on album 85, full scan | 1073, 1074, 1077 | 58 | 3,503 |
+| Same order with the album index | 1073, 1074, 1077 | 4 | 28 |
 
 The [first query](cli.md#checking-for-missing-values) took 58 visits and
 3,503 records with the [original sort](https://github.com/RattleSQL/RattleSQL/commit/0142771).
 Once the reader finds three gaps in ID order, no later ID can displace one.
-The last query has only two gaps. It fills the third spot with track 1.
+Tracks 1–64 have only two gaps. Track 1 takes the third spot.
 Filtering on album 8 before sorting returns 63–65 in four visits. The index
 and table each supply three records, down from 14 apiece.
+
+Album 85 has two missing credits. To find the first credited composer after those
+two gaps, the [sorter](indexes.md#sorting-matching-rows) needs all 14 tracks on that album.
 
 Grouping by a missing invoice line counts 1,519 unsold tracks and 1,984
 with a sale. The query uses `count(DISTINCT t.TrackId)` because a song can

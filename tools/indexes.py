@@ -75,6 +75,22 @@ def lookups(path, roots):
         print(f"{clause}: scan {scan}, index {(ip, ir)}, table {(tp, tr)}")
 
 
+def sorted_lookup(path, roots):
+    """Every match can still enter the page. Never skip OFFSET index hits before sorting."""
+    table, index = roots["events"], roots["by_category"]
+    query = "SELECT id FROM events {} WHERE category=42 ORDER BY payload,id DESC LIMIT 5 OFFSET 90"
+    with closing(sqlite3.connect(path.as_uri() + "?immutable=1&mode=ro", uri=True)) as db:
+        rows = list(db.execute(query.format("NOT INDEXED")))
+        hits = db.execute("SELECT count(*) FROM events WHERE category=42").fetchone()[0]
+    scan = measure(path, query.format("NOT INDEXED"), rows, table, ordered=True)
+    auto = measure(path, query.format(""), rows, index, ordered=True, table=table)
+    forced = measure(path, query.format("INDEXED BY by_category"), rows, index, ordered=True, table=table)
+    (ip, ir), (tp, tr) = auto
+    if len(rows) != 5 or auto != forced or ip + tp >= scan[0] or ir != hits or tr != hits or scan[1] != ROWS:
+        raise ValueError(f"unexpected sorted lookup: {scan}, {auto}, {forced}")
+    print(f"Sorted page: scan {scan}, index {(ip, ir)}, table {(tp, tr)}, result {rows}")
+
+
 def residuals(path, roots):
     """Every index hit needs a table check, even if no row passes."""
     table, index = roots["events"], roots["by_category"]
@@ -210,6 +226,7 @@ if __name__ == "__main__":
             print(f"{name:10} {matches:>9,} {scan[0]:>12,} {seek[0]:>12,} {scan[1]:>14,} {seek[1]:>14,}")
         print("Non-covering lookups (pages, records decoded)")
         lookups(path, roots)
+        sorted_lookup(path, roots)
         residuals(path, roots)
         print("Same 20 rows starting at id 120001")
         skip = measure(path, offset, page, roots["events"], ordered=True)

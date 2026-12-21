@@ -279,8 +279,8 @@ WHERE t.TrackId IN (?, ?, ?)
 ORDER BY t.TrackId"""
 
 
-def credit_orders(run):
-    # ORDER BY the flag first in all four plans. A different tie breaker
+def credit_orders(run, db):
+    # ORDER BY the flag first in these four plans. A different tie breaker
     # can change both the three tracks and when the scan can stop.
     runs = []
     for clause, ids, pages, decoded in [
@@ -297,6 +297,26 @@ def credit_orders(run):
             raise ValueError(f"unexpected composer lookup for {clause}: {answer}, {work}")
         print(f"missing credits · {ids} · {work}", flush=True)
         runs.append({"sql": sql, "params": [3], **answer, "work": work})
+    # Hold the album and order fixed. Only the access path changes.
+    table = db.execute("SELECT rootpage FROM sqlite_schema WHERE name='Track'").fetchone()[0]
+    index = db.execute("SELECT rootpage FROM sqlite_schema WHERE name='IFK_TrackAlbumId'").fetchone()[0]
+    for hint in (" NOT INDEXED", " INDEXED BY IFK_TrackAlbumId", ""):
+        sql = f"""SELECT TrackId, Name,
+       Composer IS NULL AS missing
+FROM Track{hint}
+WHERE AlbumId = 85
+ORDER BY Composer COLLATE NOCASE NULLS FIRST, TrackId
+LIMIT ?"""
+        roots = []
+        answer, work = run(sql, [3], roots)
+        expected = [(table, 58, 3503)] if hint == " NOT INDEXED" else [(index, 2, 14), (table, 2, 14)]
+        if not answer or [row[0] for row in answer["rows"]] != [1073, 1074, 1077] or roots != expected:
+            raise ValueError(f"unexpected album order for {hint}: {answer}, {roots}")
+        if hint != " NOT INDEXED" and answer["rows"] != runs[-1]["rows"]:
+            raise ValueError(f"album order changed with {hint}")
+        if hint:
+            runs.append({"sql": sql, "params": [3], **answer, "work": work})
+        print(f"album credits{hint or ' automatic'} · {roots}", flush=True)
     return runs
 
 
@@ -314,7 +334,7 @@ def credits(run, db):
         if cost["rows"] != counts[0] or answer["columns"] != ["track", "album", "artist"]:
             raise ValueError(f"unexpected credits for {ids}: {answer}")
         cases.append({"ids": ids, "work": [[pages, n] for _, pages, n in roots], "rows": answer["rows"]})
-    return {"sql": CREDIT_SQL, "tables": tables, "cases": cases, "orders": credit_orders(run)}
+    return {"sql": CREDIT_SQL, "tables": tables, "cases": cases, "orders": credit_orders(run, db)}
 
 
 MULTI_TABLE = [
@@ -1244,7 +1264,7 @@ ORDER_COLLATIONS = [
     ("title page", "SELECT TrackId,Name AS song FROM Track ORDER BY song COLLATE NOCASE,TrackId LIMIT ? OFFSET ?",
      [4, 717], (4, 58, 3503)),
     ("album credits", "SELECT TrackId,Composer FROM Track WHERE AlbumId=? "
-     "ORDER BY Composer COLLATE RTRIM NULLS LAST,TrackId LIMIT ?", [1, 3], (3, 58, 3503)),
+     "ORDER BY Composer COLLATE RTRIM NULLS LAST,TrackId LIMIT ?", [1, 3], (3, 4, 20)),
     ("artist sample", "WITH q(i,s) AS (SELECT ArtistId,Name FROM Artist ORDER BY ArtistId LIMIT ?) "
      "SELECT i,s FROM q ORDER BY 2 COLLATE NOCASE DESC,i LIMIT ?", [100, 3], (3, 2, 100)),
     ("album pairs", "SELECT a.Name,b.Title FROM Artist a JOIN Album b ON a.ArtistId=b.ArtistId "
@@ -1631,7 +1651,7 @@ def run(app, env):
         results = credits(lambda sql, ids, roots: measure(app, env, node, db, path, image, sql, ids, roots), db)
         if results != json.loads((ROOT / "site/credits.json").read_text()):
             raise ValueError("review track credits and work per table in site/credits.json")
-        print("8 credit queries · each table and every track matched the demo", flush=True)
+        print("11 credit queries · each table and every track matched the demo", flush=True)
         titles = title_totals(lambda sql, params: measure(app, env, node, db, path, image, sql, params))
         if titles != json.loads((ROOT / "site/totals.json").read_text()):
             raise ValueError("review title sums in site/totals.json")

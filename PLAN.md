@@ -15,10 +15,10 @@ disposable files until locking, atomicity, durability and recovery have independ
 The pathless [writer](writer/README.md) and [SQL recovery demo](docs/transactions.md#one-query-two-answers)
 share a parser. Only disposable tests can persist a transaction.
 
-**Next action.** Use one indexed equality to feed a plain ORDER BY on another field in src/sql.rt.
-Start with album credits in tools/catalogue.py (58 pages for one album). Keep fixed-key streaming.
-Compare automatic, forced and NOT INDEXED plans. Test LIMIT after sorting and a missing key.
-Run make indexes catalogue bindings-indexes, plus the checked reader and application workloads.
+**Next action.** Share the LAG value expression parser and evaluator with FIRST_VALUE, LAST_VALUE and NTH_VALUE.
+Use first_last_value.sqltest:102 and nth_value.sqltest:102 at the Turso pin. Evaluate on the target row,
+keep the ordinal on the current row and enforce the sort budget. Compare mixed types and empty frames.
+Run make windows dialect-navigation catalogue bindings-test with the checked build.
 
 Run `make test matrix dialect` for reads. [The 358 reads](docs/dialect.md) compare one closed
 snapshot with SQLite. For new matches run `make dialect-record` and review the named changes.
@@ -217,7 +217,7 @@ languages and the acceptance details are working proposals.
     [Result ordering](docs/dialect.md#sorting-names) respects NOCASE, RTRIM and BINARY on each key.
     Compare 640 indexed cases in make indexes and seven Chinook queries in make catalogue.
     [Missing credits](https://rattlesql.dev/coverage.html#missing-credits) take three visits, down from 58.
-    Test the fallback at 65,537 rows in test_null_sort_prefix. Check all four orders in make catalogue.
+    Test the fallback at 65,537 rows in test_null_sort_prefix. Check six plans in make catalogue.
   - [A million labels](docs/measurements.md#a-million-labels-three-results) sort with three candidates.
     Compare test_top_k_ties, make scale and tools/footprint.py --sort. Preserve full scans and cancellation.
     The three northernmost airfields match in both SDKs. Run make workloads outside the release comparison.
@@ -300,6 +300,8 @@ languages and the acceptance details are working proposals.
     14 [Chinook reads](docs/dialect.md#counting-long-songs), including six ordered lists on SQLite 3.44+.
     With LEFT JOIN, test the same cutoff in ON, WHERE and FILTER. Keep both sides' hidden columns.
     [Compound lookups](docs/indexes.md#filtering-index-hits) use one indexed equality before testing the rest.
+    [Sorting one album](docs/indexes.md#sorting-matching-rows) uses the same lookup before ORDER BY.
+    Compare automatic, forced and full scans, plus an interruption before the first sorted row.
     Long songs visit four pages instead of 58. Compare 360 predicates across three plans with `make indexes`.
     Run `make window-scale window-filter-scale` to [widen frames](docs/measurements.md#moving-counts) on 65,536 rows.
 

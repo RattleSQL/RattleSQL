@@ -113,7 +113,8 @@
   shared-album and absent-key cases. A repeated result need not cost another lookup.
   For missing credits, compare both rowid directions with the title sort and the first 64 tracks.
   Keep the latter case short of three missing credits. Check the fallback ID and every page count
-  in credits.json and webcheck.py.
+  in credits.json and webcheck.py. Compare the album 85 sort under all three access paths. Require
+  identical rows and verify index and table visits separately before publishing the total.
   Check every limit in [the track grid](../site/limits.json) against the complete ordered prefix.
   The grid assumes IDs 1–100 in scan order. Recheck that assumption before changing the sample.
   Compare both driver sources and CLI statistics with `make catalogue` before reporting their costs.

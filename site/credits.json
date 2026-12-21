@@ -275,6 +275,72 @@
         "pages": 3,
         "decoded": 64
       }
+    },
+    {
+      "sql": "SELECT TrackId, Name,\n       Composer IS NULL AS missing\nFROM Track NOT INDEXED\nWHERE AlbumId = 85\nORDER BY Composer COLLATE NOCASE NULLS FIRST, TrackId\nLIMIT ?",
+      "params": [
+        3
+      ],
+      "columns": [
+        "TrackId",
+        "Name",
+        "missing"
+      ],
+      "rows": [
+        [
+          1073,
+          "Óia Eu Aqui De Novo",
+          1
+        ],
+        [
+          1074,
+          "Baião Da Penha",
+          1
+        ],
+        [
+          1077,
+          "Último Pau-De-Arara",
+          0
+        ]
+      ],
+      "work": {
+        "rows": 3,
+        "pages": 58,
+        "decoded": 3503
+      }
+    },
+    {
+      "sql": "SELECT TrackId, Name,\n       Composer IS NULL AS missing\nFROM Track INDEXED BY IFK_TrackAlbumId\nWHERE AlbumId = 85\nORDER BY Composer COLLATE NOCASE NULLS FIRST, TrackId\nLIMIT ?",
+      "params": [
+        3
+      ],
+      "columns": [
+        "TrackId",
+        "Name",
+        "missing"
+      ],
+      "rows": [
+        [
+          1073,
+          "Óia Eu Aqui De Novo",
+          1
+        ],
+        [
+          1074,
+          "Baião Da Penha",
+          1
+        ],
+        [
+          1077,
+          "Último Pau-De-Arara",
+          0
+        ]
+      ],
+      "work": {
+        "rows": 3,
+        "pages": 4,
+        "decoded": 28
+      }
     }
   ]
 }

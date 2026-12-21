@@ -524,10 +524,12 @@ def coverage(page, url):
         press(page, "#ties input:checked", "ArrowRight")
     credits = json.loads((SITE / "credits.json").read_text())
     visit(page, url + "coverage.html#missing-credits", "#missing-credits[open] #gap-sql mark")
+    assert page.locator("#missing-credits input").count() == len(credits["orders"]) == 6
+    assert credits["orders"][-2]["rows"] == credits["orders"][-1]["rows"]
     for run in credits["orders"]:
         sql = run["sql"].replace("?", str(run["params"][0]))
         assert page.locator("#gap-sql").text_content() == sql
-        assert page.inner_text("#gap-sql mark") == sql.splitlines()[3]
+        assert page.inner_text("#gap-sql mark") == sql.splitlines()[2 if "INDEXED" in sql else 3]
         assert page.locator("#gap-rows th").all_text_contents() == run["columns"]
         cells = page.locator("#gap-rows tbody tr")
         expected = [[str(v) for v in row] for row in run["rows"]]

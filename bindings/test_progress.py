@@ -191,7 +191,9 @@ class Progress(unittest.TestCase):
                 CREATE INDEX ix ON t(k);
                 INSERT INTO t SELECT id%2, b FROM samples;""")
             expected = db.execute("SELECT v FROM t WHERE k=1 ORDER BY rowid").fetchall()
+            page = db.execute("SELECT rowid FROM t WHERE k=1 ORDER BY v,rowid LIMIT 3 OFFSET 5").fetchall()
         query = "SELECT v FROM t INDEXED BY ix WHERE k=1 ORDER BY rowid"
+        ordered = "SELECT rowid FROM t WHERE k=1 ORDER BY v,rowid LIMIT 3 OFFSET 5"
         for visit, source in [(rattlesql.visit, self.path), (rattlesql.visit_image, self.path.read_bytes())]:
             events, rows = [], []
             self.assertTrue(visit(source, query, rows.append, on_progress=events.append, every=1))
@@ -202,6 +204,14 @@ class Progress(unittest.TestCase):
             self.assertFalse(visit(source, query, self.fail,
                                    on_progress=lambda n: events.append(n) or n < 2, every=1))
             self.assertEqual(events, [1, 2])
+            # Even a late cancellation must not deliver a tentative candidate.
+            events.clear()
+            self.assertFalse(visit(source, ordered, self.fail,
+                                   on_progress=lambda n: events.append(n) or n < 128, every=1))
+            self.assertEqual(events, list(range(1, 129)))
+            rows.clear()
+            self.assertTrue(visit(source, ordered, rows.append))
+            self.assertEqual(rows, page)
 
     def test_progress_between_seeks(self):
         with closing(sqlite3.connect(self.path)) as db:

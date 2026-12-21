@@ -180,14 +180,17 @@ function showMissingCredits(orders) {
     'Track 63 is the first gap. Tracks 64 and 65 make three. Every later ID would come after them.',
     'Start at the other end. The third gap turns up just eight tracks into the scan.',
     'The next title could come before all three. The reader has to check every track.',
-    'Only 63 and 64 lack credits in this range. Track 1 takes the last spot because it has the lowest ID.'
+    'Only 63 and 64 lack credits in this range. Track 1 takes the last spot because it has the lowest ID.',
+    'Album 85 has two gaps. With the index turned off, finding its 14 songs means checking all 3,503 tracks.',
+    'The same three songs in four visits. Two index pages locate the 14 tracks on two table pages. The planner picks this index on its own.'
   ];
   function display() {
     const i = document.querySelector('#missing-credits input:checked').value;
     const run = orders[i];
     showPageVisits(document.getElementById('gap-pages'), document.getElementById('gap-work'), run.work, total);
     document.getElementById('gap-note').textContent = notes[i];
-    showClause(document.getElementById('gap-sql'), run.sql, run.params, run.sql.includes('WHERE') ? 'WHERE' : 'ORDER BY');
+    const highlight = run.sql.includes('INDEXED') ? 'FROM Track' : run.sql.includes('WHERE') ? 'WHERE' : 'ORDER BY';
+    showClause(document.getElementById('gap-sql'), run.sql, run.params, highlight);
     const list = document.getElementById('gap-rows');
     list.replaceChildren();
     showRows(list, 'Composer credits', run);

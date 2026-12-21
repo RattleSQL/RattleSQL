@@ -97,6 +97,33 @@ all ten tracks on album 1 cost four page visits instead of 58. A four-row
 page near the start of the same album costs four visits instead of two.
 The first few matches happen to sit on the first table leaf.
 
+## Sorting matching rows
+
+```sql
+SELECT TrackId, Name, Composer IS NULL AS missing
+FROM Track
+WHERE AlbumId = 85
+ORDER BY Composer COLLATE NOCASE NULLS FIRST, TrackId
+LIMIT 3;
+```
+
+[Try](https://rattlesql.dev/coverage.html#missing-credits) the two album 85 plans.
+Both return 1073, 1074 and 1077. The [previous CLI](https://github.com/RattleSQL/RattleSQL/commit/a9d699f)
+visited 58 pages and decoded all 3,503 tracks. On main, two index pages supply 14 rowids.
+Two table pages supply the tracks. The index puts them in ID order, so every track can
+still enter the first three by composer. LIMIT bounds the sorter to three candidates.
+
+Run `make catalogue` for the checked CLI, Python and installed Node against SQLite 3.53.1.
+The automatic plan matches `INDEXED BY IFK_TrackAlbumId` on both trees. `NOT INDEXED`
+reproduces the full scan. Counts exclude the schema.
+
+On [the events fixture](#how-much-work-does-it-save), try
+`WHERE category=42 ORDER BY payload,id DESC LIMIT 5 OFFSET 90`.
+All 124 matching payloads tie, so the ID decides the result. The checked CLI
+visits 4 index pages and 132 table pages. A full scan visits 2,987 pages.
+`make indexes` compares the same five IDs on all three plans. Changing the order
+to ID alone lets the reader [skip 90 payloads](#looking-up-columns-outside-the-index).
+
 ## Filtering index hits
 
 ```sql

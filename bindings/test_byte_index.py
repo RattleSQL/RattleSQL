@@ -33,7 +33,8 @@ class ByteIndex(unittest.TestCase):
                 for v in keys[4:] + [text[:-1], text + "B", common[:-1], common + b"\x02", "missing", b"no"]:
                     for fields, order in [("id, k", " ORDER BY id"), ("id", " ORDER BY id DESC LIMIT 7"),
                                           ("count(*)", ""), ("k,tag", " ORDER BY id DESC LIMIT 5 OFFSET 3"),
-                                          ("tag,id", " ORDER BY id")]:
+                                          ("tag,id", " ORDER BY id"),
+                                          ("id", " ORDER BY tag COLLATE NOCASE,id DESC LIMIT 5 OFFSET 3")]:
                         sql = f"SELECT {fields} FROM t WHERE k=?{order}"
                         cases.append((sql, v, db.execute(sql, [v]).fetchall()))
                 many = [common, text, text, None, common + b"\x01", 7, "7", b"7"]
@@ -66,6 +67,8 @@ class ByteIndex(unittest.TestCase):
         damaged = image.replace(b"Solstice", b"Equinox!", 1)
         with self.assertRaisesRegex(rattlesql.OperationalError, "index key mismatch"):
             rattlesql.query_image(damaged, "SELECT tag FROM t INDEXED BY by_k WHERE k=?", ["Solstice"])
+        with self.assertRaisesRegex(rattlesql.OperationalError, "index key mismatch"):
+            rattlesql.query_image(damaged, "SELECT rowid FROM t WHERE k=? ORDER BY tag LIMIT 1", ["Solstice"])
         # A stale record can belong to the overall IN list and still be
         # wrong for the specific index entry that led to the table.
         with self.assertRaisesRegex(rattlesql.OperationalError, "index key mismatch"):

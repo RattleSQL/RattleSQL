@@ -225,6 +225,9 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   Cache the table path by parent slot. Count index and table visits separately while keeping one
   repeated-page guard per key. For secondary IN lists, reset the cursor and visited set between keys.
   Carry OFFSET, LIMIT and progress forward. Check each fetched record against its index key.
+  With one equality and a separate sort, keep the indexed column for stale-key checks and the hidden
+  ordering fields. Let the sorter own OFFSET and LIMIT. Run test_sort_after_equality_lookup and
+  test_progress_across_index_and_table. Keep fixed-key and rowid streaming independent.
   For compound WHERE, consume only a required equality in a plain AND chain. Keep the table layout.
   Reject stale keys before testing residuals. Skip OFFSET after residuals, even for count and rowid
   projections. Count every fetched record independently of matches. Check both cases in tools/indexes.py.
