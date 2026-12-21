@@ -257,14 +257,17 @@ def coverage(page, url):
         range.selectNodeContents(th);
         return range.getClientRects().length === 1;
     }""")
-    assert "269 rows" in page.inner_text("#engines")
+    for text in ("70 parameterized queries", "347 rows", "3,503 titles"):
+        assert text in page.inner_text("#engines")
     assert "Turso 0.8.4" in page.inner_text("#engines")
     assert "RIGHT JOIN products q" in page.inner_text("#engines pre")
     assert page.locator("#engines pre").evaluate("(node) => node.scrollWidth <= node.clientWidth")
+    press(page, '#engines a[href="#spelling"]')
+    page.wait_for_url(url + "coverage.html#spelling")
+    page.locator("#spelling[open] #spelling-sql mark:first-of-type").wait_for()
     press(page, "#engines summary", "Enter")
     assert not page.locator("#engines").evaluate("(box) => box.open")
     spelling = json.loads((SITE / "spelling.json").read_text())
-    visit(page, url + "coverage.html#spelling", "#spelling[open] #spelling-sql mark:first-of-type")
     sql = spelling["sql"].replace("?", str(spelling["params"][0]))
     songs = page.locator("#spelling-song")
     assert songs.locator("option").count() == 8

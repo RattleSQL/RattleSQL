@@ -311,7 +311,8 @@ languages and the acceptance details are working proposals.
     across splits, rollback, reuse and injected errors. Keep writes disposable until release review.
 
 - [ ] M17. Track compatibility and performance across read-only releases.
-  - [x] [Three engines](docs/dialect.md#three-engines) agree on 52 bound queries and 269 rows.
+  - [x] [Three engines](docs/dialect.md#three-engines) agree on 70 bound queries and 3,850 rows.
+    Preserve the first 52 queries and 269 rows. Check 17 more queries and all 3,503 titles separately.
     Run make turso-compare with the checked CLI, Python, installed Node and pyturso 0.8.4 on disposable copies.
     On the first 358 reads, RattleSQL matches 355 in order and 3 reordered. Turso matches 357 and refuses 1.
   - [x] [Release comparison](docs/release.md#comparing-releases) runs both CLIs on three applications.

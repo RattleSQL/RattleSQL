@@ -20,8 +20,9 @@ applying `upper` to a label built by `concat` in a common table expression.
 ## Three engines
 
 [Compare](https://rattlesql.dev/coverage.html#engines) RattleSQL on main, SQLite 3.53.1 and
-[pyturso 0.8.4](https://pypi.org/project/pyturso/0.8.4/). All three returned **269 rows**
-with the same types, values, duplicates and order on 52 parameterized queries.
+[pyturso 0.8.4](https://pypi.org/project/pyturso/0.8.4/). All three returned the same values,
+types, duplicates and order on **70 parameterized queries**. One query accounts for
+3,503 of the 3,850 rows. It counts recordings of each title with and without case folding.
 
 | Requests | Queries | Rows |
 |---|---:|---:|
@@ -29,6 +30,13 @@ with the same types, values, duplicates and order on 52 parameterized queries.
 | [Issue tracker](../site/workloads.json) | 10 | 45 |
 | [Airport directory](../site/workloads.json) | 10 | 33 |
 | [Chinook windows](#changes-between-tracks) | 16 | 101 |
+| [Window collations](cli.md#window-collations) | 6 | 41 |
+| [Sorting names](#sorting-names) | 7 | 28 |
+| [Track lengths](#track-lengths-in-seconds) | 4 | 9 |
+| [Title spellings](#title-spellings) | 1 | 3,503 |
+
+The first four groups preserve the original 52 queries and 269 rows.
+All 70 also matched with SQLite 3.45.1 and 3.46.1 as the reference.
 
 The [runner](../tools/turso_compare.py) uses the checked CLI and both file and in-memory
 APIs in Python and an installed Node package. The drivers also check column names.

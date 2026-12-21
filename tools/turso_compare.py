@@ -94,7 +94,8 @@ def check(app, env, node, wheel, suite, path, cases):
             count += len(expected["rows"])
     if corpus.fingerprint(path) != before or any(path.parent.glob(path.name + "-*")):
         raise ValueError(f"{suite} snapshot changed")
-    print(f"{suite:16} {len(cases):2} queries  {count:3} rows  matched", flush=True)
+    unit = "query" if len(cases) == 1 else "queries"
+    print(f"{suite:16} {len(cases):2} {unit:7}  {count:5,} rows  matched", flush=True)
     return count
 
 
@@ -152,19 +153,45 @@ def run(app, env):
     wheel = corpus.source(WHEEL, DIGEST, origin="https://files.pythonhosted.org/packages/")
     node = consumer(app, env)
     print(f"SQLite {sqlite3.sqlite_version} · RattleSQL CLI, Python and Node · pyturso {VERSION}", flush=True)
-    windows = [(name, sql, params) for name, sql, params, _ in catalogue.NEIGHBOR_INPUTS + catalogue.PAIRED_WINDOWS]
-    if len(windows) != 16 or len({case[0] for case in windows}) != 16:
-        raise ValueError("expected the 16 Chinook window requests")
+    # Keep the original window sample and its row count independently reproducible.
+    suites = (
+        ("Chinook windows", catalogue.NEIGHBOR_INPUTS + catalogue.PAIRED_WINDOWS, 16, 101),
+        ("Window keys", catalogue.WINDOW_COLLATIONS, 6, 41),
+        ("Result order", catalogue.ORDER_COLLATIONS, 7, 28),
+        ("Frame values", catalogue.FRAME_EXPRESSIONS, 4, 9),
+    )
+    names = [case[0] for _, cases, _, _ in suites for case in cases]
+    if len(names) != len(set(names)):
+        raise ValueError("duplicate Chinook query name")
     music = corpus.chinook()
     with TemporaryDirectory() as tmp:
         total = 0
+        queries_run = 0
         folder = Path(tmp)
         for suite, path in (("Chinook", music), ("issues", workloads.tracker(folder)),
                             ("airports", corpus.airports(folder))):
             cases = [(r["name"], r["sql"], r["params"]) for r in requests(suite)]
             total += check(app, env, node, wheel, suite, path, cases)
-        total += check(app, env, node, wheel, "Chinook windows", music, windows)
-        if total != 269:
+            queries_run += len(cases)
+        if (queries_run, total) != (36, 168):
             raise ValueError("review changed application row count")
-        print(f"52 queries · {total} rows · matching column names, values, types and order", flush=True)
+        for suite, queries, size, rows in suites:
+            cases = [(name, sql, params) for name, sql, params, _ in queries]
+            if len(cases) != size or not all(params for _, _, params in cases):
+                raise ValueError(f"expected {size} bound queries for {suite}")
+            count = check(app, env, node, wheel, suite, music, cases)
+            if count != rows:
+                raise ValueError(f"review changed row count for {suite}")
+            total += count
+            queries_run += len(cases)
+        # Run the entire title projection. Only the 20 changed counts
+        # are displayed on the site. All 3,503 rows must agree here.
+        with closing(sqlite3.connect(music.as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
+            titles = catalogue.title_snapshot(db, folder)
+        count = check(app, env, node, wheel, "Title spellings", titles, [("spellings", catalogue.SPELLING, [1])])
+        if count != 3503:
+            raise ValueError("review changed title count")
+        total += count
+        queries_run += 1
+        print(f"{queries_run} queries · {total:,} rows · matching column names, values, types and order", flush=True)
         sample(wheel, folder / "sample.db")

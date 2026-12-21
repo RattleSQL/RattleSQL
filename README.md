@@ -11,8 +11,8 @@ from the CLI or the experimental SDK.
 
 The CLI, Python and Node.js matched SQLite on all 36 [queries](https://rattlesql.dev/coverage.html)
 across a music catalogue, an issue tracker and an airport directory.
-On `main`, [compare](https://rattlesql.dev/coverage.html#engines) the same requests and 16 window queries
-across RattleSQL, SQLite and Turso. All three returned the same 269 rows.
+On `main`, RattleSQL, SQLite and Turso agree on **70 parameterized queries**.
+[Compare](https://rattlesql.dev/coverage.html#engines) the results, including all 3,503 Chinook titles.
 The CLI matches 358 of 358 reads in the first [SQL sample](docs/dialect.md) and 422 of 568 in the second.
 
 ## Try it
