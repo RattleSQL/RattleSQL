@@ -175,9 +175,11 @@ class TypedParameters(unittest.TestCase):
         rng = random.Random(974)
         with closing(sqlite3.connect(self.path.as_uri() + "?mode=ro&immutable=1", uri=True)) as ref, \
                 closing(rattlesql.connect_image(self.image)) as db:
-            for _ in range(3000):
+            for case in range(4000):
                 ops = [rng.choice(["UNION", "EXCEPT", "INTERSECT"]), "UNION ALL"]
-                ops.extend(rng.choices(["UNION", "EXCEPT", "INTERSECT", "UNION ALL"], k=rng.randrange(6)))
+                # Keep the original 3,000 cases and exercise every new width.
+                extra = rng.randrange(6) if case < 3000 else 6 + case % 8
+                ops.extend(rng.choices(["UNION", "EXCEPT", "INTERSECT", "UNION ALL"], k=extra))
                 rng.shuffle(ops)
                 sql, args = "", []
                 for op in [""] + ops:

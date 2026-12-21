@@ -37,7 +37,7 @@ function showRows(item, name, {columns, rows}) {
 
 function openRequest() {
   const item = document.getElementById(location.hash.slice(1));
-  if (item?.matches('#engines, #count-pages, #library, #title-sets, #credit-list, #extra, #navigation, #frames, #credits, #missing-credits, #spelling, #neighbors, #albums, #duration, #filter, #picks, #elements, #records, #playlist-cuts, #discs, #totals, #ties, #limit, #tracks-never-sold, #self-titled, #catalogue details, #issues details, #airports details')) {
+  if (item?.matches('#engines, #count-pages, #inventory, #library, #title-sets, #credit-list, #extra, #navigation, #frames, #credits, #missing-credits, #spelling, #neighbors, #albums, #duration, #filter, #picks, #elements, #records, #playlist-cuts, #discs, #totals, #ties, #limit, #tracks-never-sold, #self-titled, #catalogue details, #issues details, #airports details')) {
     item.open = true;
     item.scrollIntoView();
   }
@@ -97,6 +97,33 @@ function showTitles(sets) {
     }
   }
   document.querySelector('#title-sets fieldset').addEventListener('change', display);
+  display();
+}
+
+function showInventory({rows, examples}) {
+  const table = document.querySelector('#inventory tbody');
+  const format = n => n.toLocaleString('en-US');
+  const visits = rows.reduce((sum, row) => sum + row.pages, 0);
+  function display() {
+    const i = document.getElementById('label-after').checked ? 1 : 0;
+    const decoded = rows.reduce((sum, row) => sum + row.decoded[i], 0);
+    document.getElementById('inventory-work').textContent =
+      format(decoded) + ' records decoded · ' + visits + ' page visits';
+    document.getElementById('inventory-sql').textContent =
+      examples[i].replace(',', ',\n       ').replace(' FROM ', '\nFROM ').replace(' FROM Track)', '\n      FROM Track)');
+    document.getElementById('inventory-note').textContent = i
+      ? 'A plain count(*) reads the number of entries on each leaf page. The outer SELECT adds the label once.'
+      : 'With a label next to count(*), the reader decodes every record to compute the aggregate.';
+    table.replaceChildren();
+    for (const row of rows) {
+      const tr = append(table, 'tr');
+      append(tr, 'td', row.name);
+      append(tr, 'td', format(row.count));
+      const cost = append(tr, 'td', format(row.decoded[i]));
+      cost.style.setProperty('--bar', (100 * row.decoded[i] / rows[0].count) + '%');
+    }
+  }
+  document.querySelector('#inventory fieldset').addEventListener('change', display);
   display();
 }
 
@@ -790,6 +817,7 @@ async function report() {
      read('extra'), read('ties'), read('navigation'), read('frames'), read('neighbors'), read('around'), read('changes'), read('jumps'), read('albums'), read('filter'), read('elements'), read('totals'), read('spelling'), read('counts'), read('search')]);
   showLibrary(search);
   showTitles(search.sets);
+  showInventory(search.inventory);
   showCounts(counts);
   showPlans(example);
   showArtists(artists);

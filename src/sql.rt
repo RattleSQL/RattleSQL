@@ -3414,7 +3414,7 @@ pub fn compound<'a>(query: &'a str, params: &[Cell<'_>]) -> Prepared<Option<Comp
                 else { None };
             if let Some(op) = op {
                 if suffix { return Err(PrepareError::Sql("ORDER BY or LIMIT before set operator")); }
-                if arms.len() == 7 { return Err(PrepareError::Sql("at most eight compound terms")); }
+                if arms.len() == 15 { return Err(PrepareError::Sql("at most 16 compound terms")); }
                 if op != SetOp::Union || !t.eat("all") {
                     // A later distinct operator consumes all intervening
                     // UNION ALL inputs as one left set. Trailing ALLs

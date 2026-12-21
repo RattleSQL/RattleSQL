@@ -1390,6 +1390,34 @@ SET_PAGES = [
      [1, 1], (1, 7, 622)),
 ]
 
+# Label the result of a bare count to keep the page-counting shortcut.
+# Both forms must visit the same trees and return all eleven counts.
+TABLES = ("Album", "Artist", "Customer", "Employee", "Genre", "Invoice", "InvoiceLine",
+          "MediaType", "Playlist", "PlaylistTrack", "Track")
+INVENTORY = " UNION ALL ".join(f"SELECT '{name}' AS entity,count(*) AS n FROM {name}" for name in TABLES)
+LABEL_COUNTS = " UNION ALL ".join(f"SELECT '{name}' AS entity,n FROM (SELECT count(*) AS n FROM {name})"
+                                for name in TABLES)
+BY_SIZE = " ORDER BY n DESC,entity LIMIT ?"
+INVENTORIES = [
+    ("all table counts", INVENTORY + BY_SIZE, [11], (11, 120, 15607)),
+    ("label counts", LABEL_COUNTS + BY_SIZE, [11], (11, 120, 0)),
+    ("largest tables", LABEL_COUNTS + BY_SIZE, [3], (3, 120, 0)),
+    ("smallest tables", LABEL_COUNTS + BY_SIZE + " OFFSET ?", [3, 8], (3, 120, 0)),
+]
+
+def table_inventory(rows, scans):
+    # Both plans visit the same pages in TABLES order. Display counts
+    # in result order and the Track branch from each actual query.
+    direct, labelled = scans
+    work = {}
+    for table, (root, pages, before), (other, visits, after) in zip(TABLES, direct, labelled, strict=True):
+        if (root, pages) != (other, visits):
+            raise ValueError("labelling a count changed its input")
+        work[table] = {"pages": pages, "decoded": [before, after]}
+    return {"rows": [{"name": name, "count": n, **work[name]} for name, n in rows],
+            "examples": [sql.split(" UNION ALL ")[-1] for sql in (INVENTORY, LABEL_COUNTS)]}
+
+
 COUNTS = """SELECT count(*) AS items FROM Track WHERE AlbumId=?
 UNION ALL SELECT count(*) FROM Album WHERE ArtistId=?
 UNION ALL SELECT count(*) FROM Track WHERE GenreId=?"""
@@ -1909,9 +1937,15 @@ def run(app, env):
         print("14 LIMIT runs · scan and title order · rows and page visits match the demo", flush=True)
         root = dict(db.execute("SELECT name,rootpage FROM sqlite_schema"))
         sequences = {}
+        count_scans = []
         search = []
         titles_seen = {}
+        counts = [(root[name], pages, db.execute(f"SELECT count(*) FROM {name}").fetchone()[0])
+                  for name, pages in zip(TABLES, (4, 3, 3, 1, 1, 10, 14, 1, 1, 24, 58))]
+        only_pages = [(r, p, 0) for r, p, _ in counts]
         sequence_reads = {
+            "all table counts": counts, "label counts": only_pages,
+            "largest tables": only_pages, "smallest tables": only_pages,
             "first album only": [(root["IFK_TrackAlbumId"], 2, 4), (root["Track"], 2, 4)],
             "two releases": [(root["IFK_TrackAlbumId"], 2, 10), (root["Track"], 2, 10),
                              (root["IFK_TrackAlbumId"], 2, 2), (root["Track"], 2, 2)],
@@ -1940,6 +1974,7 @@ def run(app, env):
                                ("tagged", TAGGED),
                                ("ordered union", ORDERED_UNION), ("title sets", TITLE_SETS),
                                ("mixed sets", MIXED_TITLES), ("compound pages", SET_PAGES),
+                               ("table counts", INVENTORIES),
                                ("membership", MEMBERSHIP),
                                ("window collations", WINDOW_COLLATIONS), ("result collations", ORDER_COLLATIONS),
                                ("frame values", FRAME_VALUES + FRAME_EXPRESSIONS), ("moving", MOVING),
@@ -1956,6 +1991,8 @@ def run(app, env):
                     if roots != sequence_reads[name]:
                         raise ValueError(f"unexpected roots for {name}: {roots}")
                     sequences[name] = answer
+                    if name in ("all table counts", "label counts"):
+                        count_scans.append(roots)
                 if not answer or (cost["rows"], cost["pages"], cost["decoded"]) != expected:
                     raise ValueError(f"{group} request changed for {name}: {answer}, {cost}")
                 replay_file = name if name in ("neighbors", "around", "changes", "jumps") else None
@@ -1987,10 +2024,16 @@ def run(app, env):
                 titles_seen["track credit"]["rows"] != [["Lost, Season 3"]]):
             raise ValueError("review the two records called Greatest Hits")
         sets = [titles_seen[name] for name in ("also a song", "different record", "also an artist")]
-        if {"sql": LIBRARY, "pages": search, "sets": sets} != json.loads((ROOT / "site/search.json").read_text()):
+        inventory = table_inventory(sequences["all table counts"]["rows"], count_scans)
+        recorded = {"sql": LIBRARY, "pages": search, "sets": sets, "inventory": inventory}
+        if recorded != json.loads((ROOT / "site/search.json").read_text()):
             raise ValueError("review library search in site/search.json")
         if len(search) != 3 or search[0]["rows"] != search[1]["rows"] + search[2]["rows"]:
             raise ValueError("combined search pages must reproduce every hit in order")
+        ranking = sequences["all table counts"]
+        if (ranking != sequences["label counts"] or ranking["rows"][:3] != sequences["largest tables"]["rows"]
+                or ranking["rows"][-3:] != sequences["smallest tables"]["rows"]):
+            raise ValueError("table counts changed with labels or pagination")
         if sequences["album sequence"] != sequences["indexed sequence"]:
             raise ValueError("filtering before the join changed the album sequence")
         if winners["album maxima"] != winners["ranked maxima"]:

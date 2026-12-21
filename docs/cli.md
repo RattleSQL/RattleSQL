@@ -216,7 +216,7 @@ returns `["track",0]` even when the input is empty.
 
 ### Combining queries
 
-On main, `UNION ALL` combines two to eight SELECTs and keeps duplicates.
+On main, `UNION ALL` combines 2 to 16 SELECTs and keeps duplicates.
 Without a final ORDER BY it streams each SELECT in turn. LIMIT and OFFSET
 apply to the combined output.
 
@@ -241,6 +241,29 @@ callback. A read error can still follow earlier rows.
 The order here describes this snapshot and plan. [Try](https://rattlesql.dev/coverage.html#count-pages)
 a page of counts.
 
+### Ranking tables
+
+[Try](https://rattlesql.dev/coverage.html#inventory) ranking all 11 Chinook tables by row count.
+Here are the largest three.
+
+```sql
+SELECT 'PlaylistTrack' AS entity, n FROM (SELECT count(*) AS n FROM PlaylistTrack)
+UNION ALL
+SELECT 'Track' AS entity, n FROM (SELECT count(*) AS n FROM Track)
+UNION ALL
+SELECT 'InvoiceLine' AS entity, n FROM (SELECT count(*) AS n FROM InvoiceLine)
+ORDER BY n DESC, entity;
+```
+
+PlaylistTrack has 8,715 rows, Track has 3,503 and InvoiceLine has 2,240.
+The plain count reads the number of cells on each leaf page. Each outer SELECT adds one label.
+For comparison, `SELECT 'Track' AS entity, count(*) AS n FROM Track` runs the general aggregate
+and decodes all 3,503 records.
+
+Run `make catalogue` for both [queries](../tools/catalogue.py) over all 11 tables. Each visits
+120 data pages, excluding the schema. Adding the label after counting reduces the number
+of records decoded from 15,607 to zero. The reader still visits every table page.
+
 ### Matching titles
 
 [Try](https://rattlesql.dev/coverage.html#title-sets) finding the tracks that share an album title
@@ -261,7 +284,7 @@ The three remaining names are *Greatest Hits*, *Houses Of The Holy* and *Iron Ma
 Try changing the first operator to `UNION` and removing the EXCEPT clause.
 That returns all 3,551 names, once each.
 
-On main, combine two to eight SELECTs with UNION, UNION ALL, INTERSECT and EXCEPT.
+On main, combine 2 to 16 SELECTs with UNION, UNION ALL, INTERSECT and EXCEPT.
 They apply from left to right and compare whole rows before the final ORDER BY, LIMIT and OFFSET.
 NULL matches NULL. Integers and reals compare numerically. Text and BLOBs are distinct.
 The first declared collation at each position determines equality. A COLLATE on the

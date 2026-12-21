@@ -265,8 +265,8 @@ def coverage(page, url):
         range.selectNodeContents(th);
         return range.getClientRects().length === 1;
     }""")
-    for text in ("150 parameterized queries", "matched 148", "11,558 rows", "3,503 titles",
-                 "matched SQLite on 60", "Turso matched all 63"):
+    for text in ("154 parameterized queries", "matched 152", "11,586 rows", "3,503 titles",
+                 "matched SQLite on 62", "Turso matched all 63"):
         assert text in page.inner_text("#engines")
     assert "Turso 0.8.4" in page.inner_text("#engines")
     assert "RIGHT JOIN products q" in page.inner_text("#engines pre")
@@ -286,6 +286,21 @@ def coverage(page, url):
         assert f'{case["visits"]} ' in page.inner_text("#count-work")
         fits(page)
     press(page, "#count-pages summary")
+    press(page, '#engines a[href="#inventory"]')
+    page.wait_for_url(url + "coverage.html#inventory")
+    page.locator("#inventory[open] tbody tr").first.wait_for()
+    inventory = json.loads((SITE / "search.json").read_text())["inventory"]
+    for i, n in enumerate(("15,607", "0")):
+        if i:
+            press(page, "#inventory input:checked", "ArrowRight")
+        assert page.inner_text("#inventory-work") == f"{n} records decoded · 120 page visits"
+        expected = [v for row in inventory["rows"]
+                    for v in (row["name"], f'{row["count"]:,}', f'{row["decoded"][i]:,}')]
+        assert page.locator("#inventory td").all_text_contents() == expected
+        assert "".join(page.inner_text("#inventory-sql").split()) == "".join(inventory["examples"][i].split())
+        assert page.locator("#inventory pre").evaluate("(node) => node.scrollWidth <= node.clientWidth")
+        fits(page)
+    press(page, "#inventory summary")
     press(page, '#engines a[href="#library"]')
     page.wait_for_url(url + "coverage.html#library")
     page.locator("#library[open] #library-sql mark").wait_for()

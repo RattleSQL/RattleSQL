@@ -19,7 +19,8 @@ share a parser. Only disposable tests can persist a transaction.
 in the pinned compound-select-orderby.sqltest. Reuse src/scalar.rt arithmetic and the two source slots
 used by mod() in src/sql.rt. Match both operands in order. Check integer overflow, REAL affinity, NULL,
 ambiguous joins and nonnumeric data through both SDKs. Run make turso-compare on all 63 reads and four
-errors. Keep the eight-SELECT cap until resource use and late failures on wider queries are measured.
+errors. Then use the Chinook table rankings to optimize counts with literal labels. Preserve
+type, empty input and pagination. Compare both paths on 120 pages with make catalogue.
 
 Run `make test matrix dialect` for reads. [The 358 reads](docs/dialect.md) compare one closed
 snapshot with SQLite. For new matches run `make dialect-record` and review the named changes.
@@ -46,7 +47,7 @@ The C API accepts paths and complete byte images. Column names arrive before sca
   shared library, then the current packages in fresh processes. Set `RATTLESQL_PREVIOUS` to reuse old builds.
   New drivers reject the old engine on import. Node must resolve native symbols before the first query.
 - `make bindings-corpus bindings-node-corpus` compares [91 queries](docs/corpus.md) with SQLite.
-  [1,289 binding cases](bindings/fixture.py) also compare integer, text, BLOB and NULL parameters on both sources.
+  [1,290 binding cases](bindings/fixture.py) also compare integer, text, BLOB and NULL parameters on both sources.
   [BINARY equality](docs/indexes.md#text-and-blob-parameters) can use a covering index.
   `make bindings-indexes` compares the Linux read traces with scans. No non-binary text comparisons.
   [Parameter slices](bindings/README.md#what-was-checked) have checked bounds and contents.
@@ -149,16 +150,17 @@ languages and the acceptance details are working proposals.
 - [ ] M15. Broader SQL on the same snapshots.
   - [UNION, INTERSECT and EXCEPT](docs/cli.md#matching-titles) compare complete rows in a bounded index.
     Check test_set_equality, test_set_limits and 4,000 bound pages in test_set_pages.
-    Mixed UNION ALL pages cross the last distinct operator. Keep test_mixed_sets and 3,000 bound pages.
-    [Compound ordering](docs/dialect.md#compound-ordering) matches 60 of 63 reads plus four expected errors.
+    Mixed UNION ALL pages cross the last distinct operator. Keep test_mixed_sets and 4,000 bound pages.
+    [Compound ordering](docs/dialect.md#compound-ordering) matches 62 of 63 reads plus four expected errors.
     Use test_compound_qualifiers, test_compound_calls and 1,500 pages in test_compound_keys to check
     resolution before remapping. The leftmost SELECT can determine both a name and a comparison.
     Keep test_union_progress on a damaged last SELECT. Recheck prefix duplicates with tools/footprint.py --sort.
     Compare 27 title requests in make catalogue turso-compare, including the 53 shared names.
     [Combined results in FROM](docs/cli.md#counting-a-page) supply columns or a count. Check test_compound_source,
     1,152 bound combinations in test_compound_pages and cancellation before a damaged final scan.
-    [Eight million rows](docs/measurements.md#counting-eight-million-rows) checks the cap with
-    tools/footprint.py --compound. Keep the first, second and empty pages separate from outer LIMIT 1.
+    [Eight million rows](docs/measurements.md#counting-eight-million-rows) checks paging with
+    tools/footprint.py --compound. Use --compound 16 for the ceiling and test_compound_width for the boundary.
+    The [11-table ranking](docs/cli.md#ranking-tables) compares 15,607 decoded records with zero at equal page visits.
   - [Sorting combined results](docs/cli.md#sorting-a-combined-result) takes one page across all SELECTs.
     Keep test_union_order, test_union_budget and 5,000 cases in test_union_storage_order. Reproduce the
     [two million candidates](docs/measurements.md#two-million-candidates) with tools/footprint.py --sort.
@@ -170,7 +172,7 @@ languages and the acceptance details are working proposals.
   - [Labels](docs/cli.md#labeling-results) distinguish artists, albums and tracks with the same ID.
     Check 3,072 pages in bindings/test_parameters.py and tagged summaries above the buffer limit with
     test_streaming_summary. Preserve empty aggregate rows and type differences between equal numbers.
-  - [UNION ALL](docs/cli.md#combining-queries) streams up to eight SELECTs when no final sort is requested.
+  - [UNION ALL](docs/cli.md#combining-queries) streams up to 16 SELECTs when no final sort is requested.
     Check branch-local parameters, aliases, duplicate rows and stopping before a damaged scan with
     test_union_all, test_union_roots, test_union_progress and make bindings-node.
   - [EXISTS and NOT EXISTS](docs/dialect.md#tracks-without-sales) match four additional Chinook requests.
@@ -348,8 +350,8 @@ languages and the acceptance details are working proposals.
     across splits, rollback, reuse and injected errors. Keep writes disposable until release review.
 
 - [ ] M17. Track compatibility and performance across read-only releases.
-  - [x] RattleSQL matches SQLite on 150 [bound queries](docs/dialect.md#three-engines) and 11,562 rows.
-    Turso 0.8.4 agrees on 148. Track the two [count pages](docs/dialect.md#paging-through-counts) separately.
+  - [x] RattleSQL matches SQLite on 154 [bound queries](docs/dialect.md#three-engines) and 11,590 rows.
+    Turso 0.8.4 agrees on 152. Track the two [count pages](docs/dialect.md#paging-through-counts) separately.
     Preserve the first 52 queries and 269 rows. One query checks all 3,503 titles.
     Run make turso-compare with the checked CLI, Python, installed Node and pyturso 0.8.4 on disposable copies.
     On the first 358 reads, RattleSQL matches 355 in order and 3 reordered. Turso matches 357 and refuses 1.

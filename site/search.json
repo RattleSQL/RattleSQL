@@ -340,5 +340,112 @@
         ]
       ]
     }
-  ]
+  ],
+  "inventory": {
+    "rows": [
+      {
+        "name": "PlaylistTrack",
+        "count": 8715,
+        "pages": 24,
+        "decoded": [
+          8715,
+          0
+        ]
+      },
+      {
+        "name": "Track",
+        "count": 3503,
+        "pages": 58,
+        "decoded": [
+          3503,
+          0
+        ]
+      },
+      {
+        "name": "InvoiceLine",
+        "count": 2240,
+        "pages": 14,
+        "decoded": [
+          2240,
+          0
+        ]
+      },
+      {
+        "name": "Invoice",
+        "count": 412,
+        "pages": 10,
+        "decoded": [
+          412,
+          0
+        ]
+      },
+      {
+        "name": "Album",
+        "count": 347,
+        "pages": 4,
+        "decoded": [
+          347,
+          0
+        ]
+      },
+      {
+        "name": "Artist",
+        "count": 275,
+        "pages": 3,
+        "decoded": [
+          275,
+          0
+        ]
+      },
+      {
+        "name": "Customer",
+        "count": 59,
+        "pages": 3,
+        "decoded": [
+          59,
+          0
+        ]
+      },
+      {
+        "name": "Genre",
+        "count": 25,
+        "pages": 1,
+        "decoded": [
+          25,
+          0
+        ]
+      },
+      {
+        "name": "Playlist",
+        "count": 18,
+        "pages": 1,
+        "decoded": [
+          18,
+          0
+        ]
+      },
+      {
+        "name": "Employee",
+        "count": 8,
+        "pages": 1,
+        "decoded": [
+          8,
+          0
+        ]
+      },
+      {
+        "name": "MediaType",
+        "count": 5,
+        "pages": 1,
+        "decoded": [
+          5,
+          0
+        ]
+      }
+    ],
+    "examples": [
+      "SELECT 'Track' AS entity,count(*) AS n FROM Track",
+      "SELECT 'Track' AS entity,n FROM (SELECT count(*) AS n FROM Track)"
+    ]
+  }
 }

@@ -102,6 +102,11 @@ assert.deepEqual(queryImage(bad, `SELECT count(*) AS n FROM (${compound} LIMIT 1
                  { columns: ['n'], rows: [[1n]] });
 assert.throws(() => visitImage(bad, `SELECT count(*) FROM (${compound}) LIMIT 1`, assert.fail),
               { code: 'RSQL_READ', message: /repeated page/ });
+const wide = 'SELECT 7 UNION ALL '.repeat(15) + 'SELECT count(*) FROM samples';
+assert.deepEqual(queryImage(bad, `SELECT count(*) FROM (${wide} LIMIT 15)`).rows, [[15n]]);
+assert.throws(() => visitImage(bad, `SELECT count(*) FROM (${wide})`, assert.fail),
+              { code: 'RSQL_READ', message: /repeated page/ });
+assert.throws(() => visitImage(bad, wide + ' ORDER BY 1 LIMIT 1', assert.fail), { code: 'RSQL_READ' });
 const mixed = 'SELECT 7 AS n UNION ' + compound;
 assert.deepEqual(queryImage(bad, mixed + ' LIMIT 1'), { columns: ['n'], rows: [[7n]] });
 for (const op of ['UNION', 'EXCEPT', 'INTERSECT']) {

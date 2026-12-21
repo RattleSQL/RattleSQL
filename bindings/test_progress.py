@@ -376,6 +376,13 @@ class Progress(unittest.TestCase):
         self.assertEqual(prefix, [(7,)])
         with self.assertRaisesRegex(rattlesql.OperationalError, "repeated page"):
             rattlesql.visit_image(bad, compound + " ORDER BY answer LIMIT 1", self.fail)
+        # The last arm is prepared even when the first fifteen fill the page.
+        wide = "SELECT 7 UNION ALL " * 15 + COUNT
+        self.assertEqual(rattlesql.query_image(bad, f"SELECT count(*) FROM ({wide} LIMIT 15)"), [(15,)])
+        with self.assertRaisesRegex(rattlesql.OperationalError, "repeated page"):
+            rattlesql.visit_image(bad, f"SELECT count(*) FROM ({wide})", self.fail)
+        with self.assertRaisesRegex(rattlesql.OperationalError, "repeated page"):
+            rattlesql.visit_image(bad, wide + " ORDER BY 1 LIMIT 1", self.fail)
         mixed = "SELECT 7 UNION " + compound
         self.assertEqual(rattlesql.query_image(bad, mixed + " LIMIT 1"), [(7,)])
         with self.assertRaisesRegex(rattlesql.OperationalError, "repeated page"):

@@ -211,9 +211,30 @@ class QueryTests(DatabaseCase):
                     "SELECT 1 EXCEPT", "SELECT 2 INTERSECT DELETE FROM t2", "SELECT 1 EXCEPT SELECT ? LIMIT 0",
                     "SELECT 1 UNION SELECT 2 UNION SELECT missing FROM t2 LIMIT 1",
                     "SELECT a FROM t1 ORDER BY a INTERSECT SELECT a FROM t2",
-                    "SELECT 1 EXCEPT SELECT 2 LIMIT 2 UNION SELECT 3", " UNION ".join(["SELECT 1"]*9)):
+                    "SELECT 1 EXCEPT SELECT 2 LIMIT 2 UNION SELECT 3", " UNION ".join(["SELECT 1"]*17)):
             with self.subTest(sql=sql):
                 self.cli(sql, error=True)
+
+    def test_compound_width(self):
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY); INSERT INTO t VALUES(2),(1);")
+        self.compare("SELECT 5 AS v UNION ALL SELECT 3 UNION ALL SELECT 7 UNION ALL SELECT 1 "
+                     "UNION ALL SELECT 9 UNION ALL SELECT 2 UNION ALL SELECT 8 UNION ALL SELECT 4 "
+                     "UNION ALL SELECT 6 UNION ALL SELECT 10 ORDER BY 1",
+                     "SELECT 5 AS v UNION ALL SELECT 3 UNION ALL SELECT 7 UNION ALL SELECT 1 "
+                     "UNION ALL SELECT 9 UNION ALL SELECT 2 UNION ALL SELECT 8 UNION ALL SELECT 4 "
+                     "UNION ALL SELECT 6 UNION ALL SELECT 10 ORDER BY 1 DESC")
+        for op in (" UNION ALL ", " UNION ", " INTERSECT ", " EXCEPT "):
+            arms = [f"SELECT id AS a{i} FROM t" for i in range(16)]
+            sql = op.join(arms)
+            self.compare(sql + " ORDER BY a15 DESC LIMIT 3 OFFSET 1", f"SELECT count(*) FROM ({sql})")
+            for extra in ("SELECT 1", "SELECT missing FROM t", "SELECT 1,2"):
+                self.cli(sql + op + extra + " LIMIT 0", error=True)
+            for last in ("SELECT missing FROM t", "SELECT 1,2"):
+                self.cli(op.join(arms[:-1] + [last]) + " LIMIT 0", error=True)
+        for n in (8, 12, 15):
+            sql = " UNION ALL ".join(["SELECT 1"] * n) + " EXCEPT SELECT 2"
+            sql += " UNION ALL SELECT 1" * (15 - n)
+            self.compare(sql, sql + " ORDER BY 1 LIMIT 2")
 
     def test_compound_source(self):
         self.create("""CREATE TABLE t1(a INTEGER,b TEXT);
@@ -412,7 +433,7 @@ class QueryTests(DatabaseCase):
                     "SELECT 1 UNION ALL SELECT 2 LIMIT 1 UNION ALL SELECT 3", "SELECT 1 UNION ALL VALUES(2)",
                     "SELECT 1 UNION ALL DELETE FROM t", "SELECT 1 UNION ALL SELECT 2 UNION ALL SELECT ?",
                     "SELECT 1 UNION ALL SELECT 2 LIMIT -1", "SELECT 1 UNION ALL SELECT 2 LIMIT 1; LIMIT 2",
-                    " UNION ALL ".join(["SELECT 1"]*9)]:
+                    " UNION ALL ".join(["SELECT 1"]*17)]:
             with self.subTest(sql=sql):
                 self.cli(sql, error=True)
 

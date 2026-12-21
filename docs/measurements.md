@@ -418,17 +418,21 @@ SELECT count(*) FROM (
 
 | Page | Count | Records decoded | Data page visits | Median peak RSS, KiB |
 | --- | ---: | ---: | ---: | ---: |
-| Inner LIMIT 0 | 0 | 0 | 0 | 1,660 |
+| Inner LIMIT 0 | 0 | 0 | 0 | 1,636 |
 | Inner LIMIT 1000000 | 1,000,000 | 1,000,000 | 25,064 | 1,852 |
-| Inner LIMIT 1000000 OFFSET 1000000 | 1,000,000 | 2,000,000 | 50,128 | 1,852 |
-| Outer LIMIT 1 | 8,000,000 | 8,000,000 | 200,512 | 1,828 |
+| Inner LIMIT 1000000 OFFSET 1000000 | 1,000,000 | 2,000,000 | 50,128 | 1,836 |
+| Outer LIMIT 1 | 8,000,000 | 8,000,000 | 200,512 | 1,852 |
 
 An outer LIMIT 1 keeps the count. All eight scans have to finish to compute it.
 The counter consumes rows as they arrive. Adding a sort or removing duplicates
 can require a [buffer](#two-million-candidates).
 
 Run `RATTLESQL_BIN=bazel-bin/rattlesql python3 tools/footprint.py --compound` on Linux.
-The four measurements use three fresh checked CLI processes each on x86-64 and 4,096-byte pages.
+With `--compound 16`, the outer LIMIT 1 counted 16,000,000 records in 401,024 visits.
+The three peak readings were 1,788, 1,852 and 1,964 KiB. The inner limits kept exactly
+the same counts and visits as with eight SELECTs.
+
+Each measurement uses three fresh checked CLI processes on x86-64 and 4,096-byte pages.
 The runner compares counts with SQLite 3.53.1 and checks every traversal against `dbstat`.
 Visits exclude the schema and include repeated pages. RSS covers the whole process.
 

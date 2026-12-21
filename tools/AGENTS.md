@@ -22,8 +22,10 @@
   Use the same 4 KiB fixture for footprint.py --sort. Keep labels increasing so a descending sort
   replaces every candidate after the heap fills. Vary OFFSET while holding output at three rows.
   For repeated prefixes, keep the second input a filtered full scan. Check both roots and all three outputs.
-  For --compound keep all eight inputs identical across cases. Check the number of complete scans
-  with dbstat, including none on an empty inner page and all eight on an outer LIMIT 1.
+  For --compound keep all inputs identical across cases. Check the number of complete scans
+  with dbstat, including none on an empty inner page and all 8 or 16 on an outer LIMIT 1.
+  In the Chinook inventory keep the same roots, page visits, typed counts and ranking for
+  both label positions. Check the decoded counts in site/search.json for all 11 tables.
   In workloads.py keep the northern airfields outside the release score. Run both drivers and the CLI.
   Change expected counts only after explaining the difference in [measurements](../docs/measurements.md).
 - In `json_reads.py`, alternate the two filters and check the exact typed IDs and equal page visits

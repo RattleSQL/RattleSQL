@@ -113,6 +113,9 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   collations. Guard conflicts on runs of three UNION operators. For mixed statements, only stream
   after the final distinct step. Preserve positions on both the heap and full sort paths, including
   ties with rows from that step. Test an alias and an empty right table in test_mixed_sets.
+  Keep the 16-SELECT limit independent of the eight sort keys. When raising it, measure
+  tools/footprint.py --compound, reject the first excess term even at LIMIT 0 and test a
+  damaged final input through both SDKs. Exercise test_compound_width and make catalogue.
   For a compound in FROM, bind to the first SELECT's names. Keep the full row through set
   comparison and ordering, then project. Only combine pages for plain columns. COUNT(*) consumes
   the inner page, then its own LIMIT can hide the single count. Exercise test_compound_pages,

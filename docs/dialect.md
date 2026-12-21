@@ -21,7 +21,7 @@ applying `upper` to a label built by `concat` in a common table expression.
 
 [Compare](https://rattlesql.dev/coverage.html#engines) RattleSQL on main, SQLite 3.53.1 and
 [pyturso 0.8.4](https://pypi.org/project/pyturso/0.8.4/). RattleSQL matched SQLite on
-**150 parameterized queries** and 11,562 rows. Turso matched 148 queries and 11,558 rows,
+**154 parameterized queries** and 11,590 rows. Turso matched 152 queries and 11,586 rows,
 including all 3,503 titles. Two [pages of counts](#paging-through-counts) differed.
 
 | Requests | Queries | Rows |
@@ -44,6 +44,7 @@ including all 3,503 titles. Two [pages of counts](#paging-through-counts) differ
 | [Title sets](cli.md#matching-titles) | 15 | 7,193 |
 | [Mixed operators](cli.md#keeping-duplicates-at-the-end) | 6 | 348 |
 | [Counting and paging combined results](cli.md#counting-a-page) | 6 | 9 |
+| [Ranking tables](cli.md#ranking-tables) | 4 | 28 |
 | [Counts with and without LIMIT](#paging-through-counts) | 3 | 7 |
 | [Title spellings](#title-spellings) | 1 | 3,503 |
 
@@ -84,12 +85,12 @@ it with its sidecars. A partial result or unexpected error fails the run.
 
 The pinned [Turso file](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/compound-select-orderby.sqltest)
 has 63 valid queries and four invalid ones. On the valid queries the CLI matched SQLite
-60 times and refused three. Turso 0.8.4 matched all 63. Both rejected the four invalid queries.
-These are separate from the 150 bound application requests.
+62 times and refused one. Turso 0.8.4 matched all 63. Both rejected the four invalid queries.
+These are separate from the 154 bound application requests.
 
-The CLI refused the sum of two columns and two queries with ten SELECTs.
-The [runner](../tools/turso_compare.py)
-checks their names and requires a diagnostic with no rows. Any change in values, types,
+The CLI refused `SELECT a + c FROM t1 UNION ALL SELECT a + c FROM t2 ORDER BY a + c`.
+The [runner](../tools/turso_compare.py) checks the rejected query by name and requires
+an error with no rows. Any change in values, types,
 duplicates or order fails the comparison. Run `make turso-compare` to reproduce it.
 
 ## Paging through counts

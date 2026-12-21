@@ -118,6 +118,8 @@ def parameter_cases(path):
             ("SELECT q.* FROM (SELECT ? AS k INTERSECT SELECT ? UNION ALL SELECT ? LIMIT ?) q LIMIT ?,?",
              [None, None, b"\0", 2, 1, 1]),
             ("SELECT count(*) FROM (SELECT ? UNION ALL SELECT ?) LIMIT ? OFFSET ?", [0, None, 1, 1]),
+            (" UNION ALL ".join(f"SELECT ? AS k{i}, {i} AS pos" for i in range(16)) +
+             " ORDER BY k15,pos LIMIT ? OFFSET ?", [None, "雪", b"a\0b", 2**63-1] * 4 + [6, 8]),
             ("SELECT ? AS x UNION SELECT ? ORDER BY 1", ["a\0b", b"a\0b"]),
             ("SELECT ?,? AS x UNION SELECT ?,? UNION SELECT ?,? ORDER BY 1,2",
              [2**53, None, 2**53+1, None, 2**53, None]),
@@ -1954,6 +1956,8 @@ REJECTED = [
     ("SELECT q.k FROM (SELECT ? AS k UNION SELECT ?) s LIMIT ?", [1, 2, 0]),
     ("SELECT count(*) FROM (SELECT ? AS k UNION SELECT ?) WHERE k=?", [1, 2, 3]),
     ("SELECT count(*) FROM (SELECT ? AS k UNION SELECT ? LIMIT ?) LIMIT 0", [1, 2, None]),
+    (" UNION ALL ".join(["SELECT ?"] * 17) + " LIMIT 0", [1] * 17),
+    (" UNION ".join(["SELECT ?"] * 16) + " LIMIT 0", [1] * 15),
     ("SELECT ? UNION SELECT ? ORDER BY 2 LIMIT 0", [1, 2]),
     ("SELECT ? EXCEPT SELECT missing FROM sample LIMIT 0", [1]),
     ("SELECT ? INTERSECT SELECT ? LIMIT ?", [1, 1, "1"]),

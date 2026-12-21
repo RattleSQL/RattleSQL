@@ -28,6 +28,15 @@
     #engines { margin-top: 2rem; }
     #engines table { max-width: 44rem; }
     #count-pages .plans { margin: 1rem 0; align-items: start; grid-template-columns: 4fr 5fr; }
+    #inventory .plans { margin-top: 1rem; grid-template-columns: 1fr 1fr; align-items: start; }
+    #inventory table { margin: 0; font-variant-numeric: tabular-nums; }
+    #inventory :is(th, td):nth-child(n+2) { text-align: right; }
+    #inventory td:last-child { color: var(--cream); background: linear-gradient(to right, #61372f var(--bar), transparent var(--bar)); }
+    #inventory-work { font: 600 1.25rem/1.4 Space, sans-serif; color: var(--orange); margin-bottom: 1rem; }
+    #inventory a { white-space: nowrap; }
+    #inventory pre { font-size: min(.85rem, 3.8vw); padding: .65rem; }
+    @media (max-width: 840px) { #inventory .plans { grid-template-columns: 100%; gap: .5rem; } }
+    @media (max-width: 430px) { #inventory :is(th, td) { font-size: .76rem; padding: .4rem .2rem; } }
     #count-pages table { font-variant-numeric: tabular-nums; margin: 0; }
     #count-pages td { color: var(--cream); }
     #count-pages .different, #count-pages mark { color: var(--orange); font-weight: bold; }
@@ -110,10 +119,10 @@
     #neighbors dt { font: .85rem var(--mono); color: var(--orange); }
     #neighbors dd { margin: .3rem 0 .6rem; min-height: 3em; }
     #track-title { color: var(--cream); font: 600 1.25rem/1.4 Space, sans-serif; }
-    :is(#count-pages, #library, #title-sets, #credit-list, #spelling, #neighbors, #ties, #albums, #duration, #filter, #picks, #elements, #records, #playlist-cuts, #discs, #missing-credits, #totals) summary { color: var(--cream); font-size: 1.2rem; }
-    :is(#count-pages, #library, #title-sets, #credit-list, #spelling, #neighbors, #ties, #albums, #duration, #filter, #picks, #elements, #records, #playlist-cuts, #discs, #missing-credits, #totals) fieldset { display: inline-flex; padding: .22rem; border-radius: .7rem; min-width: 0; flex-wrap: wrap; }
-    :is(#count-pages, #library, #title-sets, #credit-list, #spelling, #neighbors, #ties, #albums, #duration, #filter, #picks, #elements, #records, #playlist-cuts, #discs, #missing-credits, #totals) label { padding: .55rem clamp(.45rem, 2vw, .9rem); }
-    :is(#count-pages, #library, #title-sets, #credit-list, #spelling, #neighbors, #ties, #albums, #duration, #filter, #picks, #elements, #records, #playlist-cuts, #discs, #missing-credits, #totals) input:focus-visible + label { outline: 2px solid var(--orange); outline-offset: 2px; }
+    :is(#count-pages, #inventory, #library, #title-sets, #credit-list, #spelling, #neighbors, #ties, #albums, #duration, #filter, #picks, #elements, #records, #playlist-cuts, #discs, #missing-credits, #totals) summary { color: var(--cream); font-size: 1.2rem; }
+    :is(#count-pages, #inventory, #library, #title-sets, #credit-list, #spelling, #neighbors, #ties, #albums, #duration, #filter, #picks, #elements, #records, #playlist-cuts, #discs, #missing-credits, #totals) fieldset { display: inline-flex; padding: .22rem; border-radius: .7rem; min-width: 0; flex-wrap: wrap; }
+    :is(#count-pages, #inventory, #library, #title-sets, #credit-list, #spelling, #neighbors, #ties, #albums, #duration, #filter, #picks, #elements, #records, #playlist-cuts, #discs, #missing-credits, #totals) label { padding: .55rem clamp(.45rem, 2vw, .9rem); }
+    :is(#count-pages, #inventory, #library, #title-sets, #credit-list, #spelling, #neighbors, #ties, #albums, #duration, #filter, #picks, #elements, #records, #playlist-cuts, #discs, #missing-credits, #totals) input:focus-visible + label { outline: 2px solid var(--orange); outline-offset: 2px; }
     :is(#ties, #albums, #duration, #filter, #picks, #elements, #records, #playlist-cuts, #discs, #missing-credits, #totals) .plans { grid-template-columns: 4fr 5fr; }
     :is(#albums, #duration, #filter, #picks) .plans { align-items: start; margin: 1rem 0; }
     :is(#albums, #duration, #filter, #picks) table { margin: 0; font-variant-numeric: tabular-nums; }
@@ -227,13 +236,14 @@
       The three applications run through the CLI, Python and Node.js.</p>
     <details id="engines">
       <summary>SQLite, RattleSQL and Turso</summary>
-      <p>RattleSQL matched SQLite on <strong>150 parameterized queries</strong>.
-        Turso 0.8.4 matched 148. The two differences involve
+      <p>RattleSQL matched SQLite on <strong>154 parameterized queries</strong>.
+        Turso 0.8.4 matched 152. The two differences involve
         <a href="#count-pages">paging through counts</a>.</p>
-      <p>All three agreed on 11,558 rows. Compare <a href="#title-sets">title tracks</a>,
-        <a href="#library">search results</a> and the <a href="#spelling">spelling</a> of all 3,503 titles.</p>
+      <p>All three agreed on 11,586 rows. Compare <a href="#title-sets">title tracks</a>,
+        <a href="#library">search results</a>, <a href="#inventory">table sizes</a>
+        and the <a href="#spelling">spelling</a> of all 3,503 titles.</p>
       <p>On 63 <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/dialect.md#compound-ordering">compound queries</a>
-        from Turso’s tests, RattleSQL matched SQLite on 60 and refused three. Turso matched all 63.</p>
+        from Turso’s tests, RattleSQL matched SQLite on 62 and refused one. Turso matched all 63.</p>
       <p>Here’s how both engines handled a separate sample of 358 queries with SQLite 3.53.1.</p>
       <table aria-label="First sample compared with SQLite">
         <thead><tr><th scope="col">Engine</th><th scope="col">In order</th><th scope="col">Other order</th><th scope="col">Refused</th></tr></thead>
@@ -277,6 +287,30 @@ WHERE time('not a time');</pre>
       <p>Recorded on a fresh copy for each Turso run.
         <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/dialect.md#paging-through-counts">Reproduce</a>
         with <code>make turso-compare</code>.</p>
+    </details>
+    <details id="inventory">
+      <summary>Can a label change the cost of a count?</summary>
+      <p>Rank all 11 Chinook tables by size. Move the label outside each count
+        and watch how many records RattleSQL decodes.</p>
+      <fieldset>
+        <legend>Where to add the label</legend>
+        <input type="radio" name="inventory" id="label-with" checked><label for="label-with">With COUNT</label>
+        <input type="radio" name="inventory" id="label-after"><label for="label-after">After COUNT</label>
+      </fieldset>
+      <div class="plans">
+        <div>
+          <div id="inventory-work" role="status"></div>
+          <span>One of the 11 SELECTs</span>
+          <pre id="inventory-sql"></pre>
+          <p id="inventory-note"></p>
+        </div>
+        <table aria-label="Chinook table sizes and records decoded">
+          <thead><tr><th scope="col">Table</th><th scope="col">Rows</th><th scope="col">Decoded</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <p>SQLite, RattleSQL and Turso returned the same counts.
+        <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/cli.md#ranking-tables">Run locally</a></p>
     </details>
     <details id="library">
       <summary>Four records called Black Sabbath</summary>

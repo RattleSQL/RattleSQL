@@ -218,7 +218,8 @@ outside RattleSQL packages.
   supplies four SELECTs. [Aggregate pagination](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/compound-select-aggregate-arm-limit.sqltest)
   adds eight. [Compound sorting](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/compound-select-orderby.sqltest)
   supplies 17 more UNION ALL reads and two errors, 23 reads and two errors for UNION, INTERSECT and EXCEPT,
-  two mixed statements, eight qualified names, a repeated function and a UNION in FROM.
+  two mixed statements, eight qualified names, a repeated function, a UNION in FROM and
+  two ten-input queries.
   [Resolving the sort key](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/translate/select.rs#L2422-L2466)
   tries each SELECT in order. RattleSQL matches a source slot and a single function before sorting
   the projected cells. The [comparison](../../tools/turso_compare.py) runs all 67 cases, including
