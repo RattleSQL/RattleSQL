@@ -308,6 +308,7 @@ impl WindowMath<usize> {
 pub enum WindowCalc<T> {
     Direct,
     Scalar(WindowMath<T>),
+    Function(crate::function::Calculation),
     Pair(String), // Left input and final result. Its right input is the next slot.
     Right,
 }
@@ -666,12 +667,14 @@ impl Buffer {
         }
         // Two operands can have different traversals. Combine them by
         // source row after both passes, before DISTINCT or delivery order.
+        let mut room = BYTES - self.bytes;
         for (i, expression) in window.math.iter().enumerate() {
             if matches!(expression, WindowCalc::Direct | WindowCalc::Right) { continue; }
             let slot = width - window.functions.len() + i;
             for &id in &ids {
                 let row = &mut self.rows[id];
                 row.fields[slot] = match expression {
+                    WindowCalc::Function(calc) => crate::function::aggregate(calc, &row.fields[slot], &mut room)?,
                     WindowCalc::Scalar(term) => term.apply(row, real, (&row.fields[slot], false))?,
                     WindowCalc::Pair(op) => crate::scalar::arithmetic(op, &row.fields[slot].cell(),
                                                                         &row.fields[slot + 1].cell())?,
@@ -679,6 +682,7 @@ impl Buffer {
                 };
             }
         }
+        self.bytes = BYTES - room;
         if !unique.is_empty() {
             // Keep the first representation in window order. Row numbers
             // in ids are scan positions, so sorting them would lose it.

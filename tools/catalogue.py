@@ -1238,6 +1238,20 @@ ORDER BY TrackId""", [1], (10, 4, 20)),
      [100, 3, 6], (6, 3, 100)),
 ]
 
+WINDOW_FUNCTIONS = [
+    ("previous title length", "SELECT TrackId,Name,length(lag(Name) OVER play) AS previous "
+     "FROM Track WHERE AlbumId=? WINDOW play AS (ORDER BY TrackId) ORDER BY previous DESC,TrackId LIMIT ?",
+     [1, 3], (3, 4, 20)),
+    ("second title type", "SELECT DISTINCT AlbumId,typeof(nth_value(Name,?) OVER w) AS kind,"
+     "length(nth_value(Name,?) OVER w) AS chars FROM Track WHERE AlbumId BETWEEN ? AND ? "
+     "WINDOW w AS (PARTITION BY AlbumId ORDER BY TrackId ROWS BETWEEN UNBOUNDED PRECEDING "
+     "AND UNBOUNDED FOLLOWING) ORDER BY AlbumId", [2, 2, 1, 2], (2, 58, 3503)),
+    ("next artist", "SELECT ArtistId,upper(lead(Name,?,?) OVER w) AS next_name "
+     "FROM Artist WINDOW w AS (ORDER BY ArtistId) ORDER BY ArtistId DESC LIMIT ?", [1, "end", 4], (4, 3, 275)),
+    ("running invoice average", "SELECT InvoiceId,round(avg(Total) OVER (ORDER BY InvoiceId ROWS ? PRECEDING)) "
+     "AS average FROM Invoice WHERE InvoiceId<=? ORDER BY InvoiceId", [2, 5], (5, 2, 5)),
+]
+
 FRAME_EXPRESSIONS = [
     ("second song", "SELECT DISTINCT AlbumId,first_value(Milliseconds/?) OVER w AS opener,"
      "nth_value(Milliseconds/?,?) OVER w AS second,last_value(Milliseconds/?) OVER w AS closer "
@@ -1689,7 +1703,7 @@ def run(app, env):
                                ("result windows", RESULT_WINDOWS), ("ordered windows", ORDER_WINDOWS),
                                ("frames", FRAME_WINDOWS), ("distributions", DISTRIBUTIONS),
                                ("multiple windows", MULTIPLE_WINDOWS), ("neighbors", NEIGHBORS),
-                               ("neighbor inputs", NEIGHBOR_INPUTS),
+                               ("neighbor inputs", NEIGHBOR_INPUTS), ("window functions", WINDOW_FUNCTIONS),
                                ("paired windows", PAIRED_WINDOWS),
                                ("window collations", WINDOW_COLLATIONS), ("result collations", ORDER_COLLATIONS),
                                ("frame values", FRAME_VALUES + FRAME_EXPRESSIONS), ("moving", MOVING),

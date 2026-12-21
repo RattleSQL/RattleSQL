@@ -159,6 +159,7 @@ def run(app, env):
         ("Window keys", catalogue.WINDOW_COLLATIONS, 6, 41),
         ("Result order", catalogue.ORDER_COLLATIONS, 7, 28),
         ("Frame values", catalogue.FRAME_EXPRESSIONS, 4, 9),
+        ("Window functions", catalogue.WINDOW_FUNCTIONS, 4, 14),
     )
     names = [case[0] for _, cases, _, _ in suites for case in cases]
     if len(names) != len(set(names)):

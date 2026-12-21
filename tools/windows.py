@@ -300,6 +300,27 @@ def queries():
     yield from frame_offsets()
     yield from neighbor_expressions()
     yield from frame_expressions()
+    yield from window_functions()
+
+
+def window_functions():
+    # Inspect the selected cell before DISTINCT, ordering or slicing. Retain
+    # empty frames and tied storage classes, and keep ROWS deterministic.
+    for (op, value), call, partition, frame, order in product(
+        [("typeof", "a"), ("typeof", "b"), ("length", "c"), ("length", "id"),
+         ("upper", "c"), ("lower", "c"), ("round", "b"), ("time", "id")],
+        ["first_value({})", "last_value({})", "nth_value({},2)", "lag({})", "lead({})"],
+        ["", "PARTITION BY a "],
+        ["", " ROWS BETWEEN 1 PRECEDING AND 1 FOLLOWING", " ROWS BETWEEN 1 FOLLOWING AND 2 FOLLOWING"],
+        ["DISTINCT", "alias", "repeat"],
+    ):
+        expr = f"{op}({call.format(value)} OVER w)"
+        source = f"FROM t WINDOW w AS ({partition}ORDER BY c DESC,id{frame})"
+        if order == "DISTINCT":
+            yield f"SELECT DISTINCT {expr} AS v {source} ORDER BY v"
+        else:
+            key = "v" if order == "alias" else expr
+            yield f"SELECT id,{expr} AS v {source} ORDER BY {key} DESC,id LIMIT 17 OFFSET 3"
 
 
 def scalar_windows():

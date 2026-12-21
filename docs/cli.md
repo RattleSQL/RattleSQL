@@ -475,6 +475,24 @@ The position is a positive integer from the current row, a literal or a paramete
 A missing row gives NULL. A zero, NULL or fractional position on an evaluated row
 is an error.
 
+### Functions on window results
+
+On main, wrap one window call in `typeof`, `length`, `upper`, `lower`, `round` or `time`.
+Here the longest title on album 1 has 39 characters. Track 6 follows it.
+
+```sql
+SELECT TrackId, Name, length(lag(Name) OVER play) AS previous
+FROM Track WHERE AlbumId = 1
+WINDOW play AS (ORDER BY TrackId)
+ORDER BY previous DESC, TrackId LIMIT 3;
+```
+
+The first song has no predecessor, so its length is NULL. An empty title gives zero.
+Use `typeof` to distinguish empty text from an empty BLOB. The same
+[column function limits](#column-functions) apply, including the refusal of REAL
+inputs to `length`. The window value and any new text share the 16 MiB sort budget.
+DISTINCT and ORDER BY see the function result.
+
 <a id="moving-windows-on-main"></a>
 
 ### Moving windows

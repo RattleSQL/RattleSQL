@@ -37,6 +37,8 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   even when the comparator is unchanged. Merging passes can change ties across an intervening order.
   Use the same comparator for sorting, partition boundaries
   and peer equality. Keep DISTINCT, extrema and index checks independent. Run test_window_collation.
+  Apply scalar functions after all passes. Charge both the selected cell and the transformed text to the
+  same budget. Compare repeated and hidden ORDER BY calls in test_window_inspection and make windows.
   Apply arithmetic after all passes and before DISTINCT. Preserve REAL affinity, operand order and parameter
   positions when comparing a repeated ORDER BY expression. Run test_window_math_columns and make windows.
   Reserve predicate argument parameters, then FILTER, then OVER. Bind against source columns or grouped keys.

@@ -1443,6 +1443,16 @@ def parameter_cases(path):
             ("SELECT id,lag(?-id,0,?) OVER (ORDER BY id) FROM names ORDER BY id", [-2**63, None]),
             ("SELECT id,lag(id*?,1,id+?) OVER (ORDER BY id) FROM names WHERE id<?", [2, 1, 0]),
             ("SELECT DISTINCT lead(id%?,1,?) OVER (ORDER BY id) AS segment FROM names ORDER BY segment", [3, 0]),
+            ("SELECT id,typeof(lag(raw,?,?) OVER w),length(lead(raw,?,?) OVER w) AS n FROM sample "
+             "WHERE id>=? WINDOW w AS (ORDER BY id) ORDER BY n,id LIMIT ?", [1, b"", 2, "雪", 0, 18]),
+            ("SELECT DISTINCT typeof(nth_value(raw,?) OVER w) AS kind FROM sample "
+             "WINDOW w AS (ORDER BY id ROWS ? PRECEDING) ORDER BY kind", [2, 1]),
+            ("SELECT id,typeof(last_value(r) OVER w),round(lag(r,?) OVER w) AS n FROM prices "
+             "WHERE id<=? WINDOW w AS (ORDER BY id) ORDER BY id", [1, 6]),
+            ("SELECT lower(lead(label,?,?) OVER w),upper(lag(label,?,?) OVER w) FROM names "
+             "WINDOW w AS (ORDER BY id) ORDER BY id", [1, "É", 2, "a\0x"]),
+            ("SELECT id,time(first_value(stamp) OVER (ORDER BY id ROWS ? PRECEDING)) FROM clocks ORDER BY id", [1]),
+            ("SELECT id FROM names ORDER BY length(lead(label,?,?) OVER (ORDER BY id)),id", [1, ""]),
             ("SELECT first_value(n) OVER (ORDER BY id ROWS ? PRECEDING) FROM sample", ["2"]),
             ("SELECT id,sum(id) OVER (ORDER BY id ROWS (? - 1) PRECEDING) FROM names ORDER BY id", [3]),
             ("SELECT id,first_value(id) OVER w,last_value(id) OVER w FROM names WHERE id>? WINDOW w AS "
@@ -1706,6 +1716,8 @@ def parameter_cases(path):
 # The storage class is only known while scanning. These statements
 # expose column names first and fail before delivering a single result row.
 DATA_ERRORS = [
+    ("SELECT length(lag(r,?) OVER (ORDER BY id)) AS bad FROM prices", [1], "bad"),
+    ("SELECT time(lead(stamp,1,?) OVER (ORDER BY id)) AS bad FROM clocks", ["now"], "bad"),
     ("SELECT lag(id,?) OVER w + lead(id,1,?) OVER w AS total FROM names WINDOW w AS (ORDER BY id)",
      [1, b"x"], "total"),
     ("SELECT lag(amount*?,0) OVER (ORDER BY id) AS bad FROM prices", [2], "bad"),
@@ -1772,6 +1784,9 @@ DATA_ERRORS = [
 
 
 REJECTED = [
+    ("SELECT length(lag(label,?) OVER (),?) FROM names", [1, 2]),
+    ("SELECT typeof(nth_value(raw,?) OVER z) FROM sample LIMIT 0", [2]),
+    ("SELECT typeof(lead(label,?,?) OVER w) FROM names WINDOW w AS (ORDER BY id)", [1]),
     ("SELECT count(*) OVER (PARTITION BY label COLLATE unknown) FROM names WHERE id>? LIMIT 0", [1]),
     ("SELECT lag(id,?) OVER (ORDER BY label COLLATE unknown) FROM names", [1]),
     ("SELECT count(*) OVER (ORDER BY label COLLATE ?) FROM names", ["nocase"]),

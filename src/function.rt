@@ -297,8 +297,8 @@ fn text(calc: &Calculation, cell: &Cell<'_>, room: &mut usize) -> Check<Value> {
     }))
 }
 
-// Aggregate outputs are owned until ordering and pagination finish.
-// Count transformed text against the same budget as the raw aggregates.
+// Aggregate and window outputs are owned until ordering and pagination finish.
+// Count transformed text against the same budget as the original values.
 pub fn aggregate(calc: &Calculation, source: &Value, room: &mut usize) -> Check<Value> {
     let cell = source.cell();
     match calc {

@@ -720,6 +720,43 @@ class WindowTests(DatabaseCase):
             "SELECT id,first_value(id) OVER (ORDER BY score),last_value(id) OVER (ORDER BY title),"
             "nth_value(id,3) OVER (ORDER BY score) FROM t ORDER BY 2,3,id")
 
+    def test_window_inspection(self):
+        # A captured empty value still has a type. A missing row is SQL NULL.
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,v,r REAL);", rows=[
+            (1, "", 1), (2, None, None), (3, b"", 3.5), (4, "雪🌿\0z", 4),
+            (5, b"\0\xff", 5), (6, -(2**63), 0), (7, 7.5, -1)])
+        self.compare(
+            "SELECT typeof(first_value(v) OVER w),length(first_value(v) OVER w),"
+            "typeof(last_value(v) OVER w),typeof(last_value(r) OVER w) FROM t WINDOW w AS (ORDER BY id)",
+            "SELECT id, length(last_value(v) OVER w) AS n,typeof(lead(v) OVER w) AS k "
+            "FROM t WHERE id<7 WINDOW w AS (ORDER BY id) ORDER BY n DESC,k,id LIMIT 4 OFFSET 1",
+            "SELECT DISTINCT length(lag(v,1,'') OVER (ORDER BY id)) AS n FROM t ORDER BY n",
+            "SELECT typeof(nth_value(v,2) OVER w),typeof(row_number() OVER w),"
+            "typeof(sum(r) FILTER (WHERE id>2) OVER w) FROM t WINDOW w AS (ORDER BY id) ORDER BY 1,id",
+            "SELECT id FROM t ORDER BY typeof(first_value(v) OVER (ORDER BY id ROWS CURRENT ROW)),id",
+            "SELECT id,length(lag(v) OVER w),rank() OVER (ORDER BY r) FROM t "
+            "WINDOW w AS (ORDER BY id) ORDER BY length(lag(v) OVER w),id",
+            "WITH q AS (SELECT id,v FROM t) SELECT id,(typeof(lag(v) OVER (ORDER BY id))) FROM q ORDER BY id",
+            "SELECT id,typeof(lag(count(*)) OVER (ORDER BY id)) FROM t GROUP BY id ORDER BY id",
+            "SELECT typeof(max(v)),length(min(id)) FROM t",
+            "SELECT round(avg(r) OVER w),time(first_value('12:34') OVER w) FROM t WINDOW w AS (ORDER BY id)",
+            "SELECT lower(lag(v,1,'X') OVER w),upper(lead(v,1,'xy') OVER w) FROM t "
+            "WHERE id<3 WINDOW w AS (ORDER BY id)",
+            "WITH q(length,typeof) AS (VALUES(1,2)) SELECT length+row_number() OVER (ORDER BY typeof) FROM q",
+        )
+        self.assertIn("clock reads", self.cli("SELECT time(lag('now',0) OVER ()) FROM t", error=True))
+        self.assertIn("length of a real", self.cli("SELECT length(last_value(v) OVER (ORDER BY id)) FROM t",
+                                                    error=True))
+        for expr in ("length(lag(v) OVER (),id)", "typeof(lag(v) OVER ()", "typeof(length(lag(v) OVER ()))"):
+            self.cli(f"SELECT {expr} FROM t", error=True)
+
+    def test_window_inspection_budget(self):
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY);", rows=[(i,) for i in range(4096)])
+        # Both copies count. 4,092 input bytes and the four bytes of 'text' per row fill 16 MiB.
+        sql = "SELECT DISTINCT typeof(first_value(?) OVER (ORDER BY id)) FROM t"
+        self.assertEqual(self.cli(sql, "text:" + "z"*4092), '["text"]\n')
+        self.assertIn("payload limit", self.cli(sql, "text:" + "z"*4093, error=True))
+
     def test_frame_expressions(self):
         # Turso first-value-expression-argument and nth-value-expression-argument.
         self.create("""CREATE TABLE f(id INTEGER PRIMARY KEY,v INTEGER,n INTEGER,r REAL);

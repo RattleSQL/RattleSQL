@@ -1905,6 +1905,7 @@ fn bind_windows(definitions: &[(String, WindowKeys)], inputs: &mut WindowInputs<
     for (WindowOperand { call, input, source, kind, field }, term) in pending {
         math.push(match term {
             WindowCalc::Direct => WindowCalc::Direct,
+            WindowCalc::Function(calc) => WindowCalc::Function(calc),
             WindowCalc::Scalar(x) => WindowCalc::Scalar(inputs.math(x)?),
             WindowCalc::Pair(op) => WindowCalc::Pair(op),
             WindowCalc::Right => WindowCalc::Right,
@@ -1990,6 +1991,22 @@ fn predicate_argument(t: &Tokens<'_>) -> bool {
         .iter().any(|name| name.eq_ignore_ascii_case(op))
 }
 
+// These functions take one completed value. Only consume a name if
+// followed by '(', so a column called length remains a valid operand.
+fn unary_function(t: &mut Tokens<'_>) -> Option<Calculation> {
+    let mut probe = Tokens { rest: t.rest };
+    let calc = if probe.eat("typeof") { Calculation::TypeOf }
+        else if probe.eat("length") { Calculation::Key(Key::Length) }
+        else if probe.eat("lower") { Calculation::Lower }
+        else if probe.eat("upper") { Calculation::Upper }
+        else if probe.eat("time") { Calculation::Key(Key::Time) }
+        else if probe.eat("round") { Calculation::Round }
+        else { return None; };
+    if !probe.eat("(") { return None; }
+    t.rest = probe.rest;
+    Some(calc)
+}
+
 // Like Turso's rewrite_terminal_expr, keep the other operand on the
 // input row. Probe on a copy so a regular aggregate or arithmetic
 // projection retains its original parameter positions.
@@ -2001,7 +2018,9 @@ fn window_item(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) -> Pre
     let mut math = WindowCalc::Direct;
     let mut prefix = Tokens { rest: probe.rest };
     let mut first = used;
-    if let Ok(other) = window_arg(&mut prefix, params, &mut first) {
+    if let Some(calc) = unary_function(&mut probe) {
+        math = WindowCalc::Function(calc);
+    } else if let Ok(other) = window_arg(&mut prefix, params, &mut first) {
         if let Ok(op) = prefix.next() {
             if scalar::arithmetic_op(op) {
                 let parameter = if first != used { Some(used) } else { None };
@@ -2013,7 +2032,9 @@ fn window_item(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) -> Pre
     }
     let Some(left) = window_call(&mut probe, params, &mut used)? else { return Ok(None); };
     let mut right = None;
-    if matches!(math, WindowCalc::Direct) {
+    if matches!(math, WindowCalc::Function(_)) {
+        probe.expect(")")?;
+    } else if matches!(math, WindowCalc::Direct) {
         // Accept parentheses around the left call or the whole calculation.
         if parens && probe.eat(")") { parens = false; }
         let mut suffix = Tokens { rest: probe.rest };
@@ -2554,18 +2575,12 @@ pub fn projection(t: &mut Tokens<'_>, params: &[Cell<'_>],
         return Ok((arg, Some(Calculation::Format(template))));
     }
     t.rest = saved;
-    let mut calc = if t.eat("upper") { Calculation::Upper }
-        else if t.eat("lower") { Calculation::Lower }
-        else if t.eat("length") { Calculation::Key(Key::Length) }
-        else if t.eat("time") { Calculation::Key(Key::Time) }
-        else if t.eat("round") { Calculation::Round }
-        else if t.eat("typeof") { Calculation::TypeOf }
-        else if t.eat("concat") { Calculation::Concat(String::new(), String::new()) }
-        else { return Ok((projected_operand(t, params, next, true)?, None)); };
-    if !t.eat("(") {
-        t.rest = saved;
-        return Ok((projected_operand(t, params, next, true)?, None));
-    }
+    let mut calc = if let Some(op) = unary_function(t) { op }
+        else if t.eat("concat") && t.eat("(") { Calculation::Concat(String::new(), String::new()) }
+        else {
+            t.rest = saved;
+            return Ok((projected_operand(t, params, next, true)?, None));
+        };
     let mut field = None;
     let mut args = 0;
     loop {

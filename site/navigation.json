@@ -55,6 +55,8 @@
         "first-last-value-alongside-rank-and-row-number": 131,
         "first-last-value-no-order-by": 156,
         "first-last-value-named-window-shared": 171,
+        "first-last-value-typeof-preservation": 197,
+        "first-last-value-empty-string-vs-null-vs-empty-blob": 231,
         "first-last-value-null-keys-nulls-last": 250,
         "first-last-value-column-declared-collation": 269,
         "first-last-value-arg-is-key": 302,

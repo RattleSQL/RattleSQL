@@ -15,10 +15,10 @@ disposable files until locking, atomicity, durability and recovery have independ
 The pathless [writer](writer/README.md) and [SQL recovery demo](docs/transactions.md#one-query-two-answers)
 share a parser. Only disposable tests can persist a transaction.
 
-**Next action.** Apply typeof() and length() to a single window result in src/sql.rt and src/sort.rt.
-Start with first_last_value.sqltest lines 197 and 231. Use the existing storage class and length helpers.
-Check empty TEXT, BLOB, NULL and stored REAL values. Apply the wrapper before DISTINCT, ordering and LIMIT.
-Compare aliases, reused expressions and payload limits. Run make windows dialect-navigation catalogue.
+**Next action.** Render quote() and hex() in src/function.rt and bind both in src/sql.rt.
+Start with lag_lead.sqltest line 608 and nth_value.sqltest line 234. Check embedded zeros, escapes,
+blobs and numeric spelling across SQLite versions. Reject unsupported REAL precision. Charge expansion
+before allocation. Run make windows dialect-navigation catalogue and compare both drivers.
 
 Run `make test matrix dialect` for reads. [The 358 reads](docs/dialect.md) compare one closed
 snapshot with SQLite. For new matches run `make dialect-record` and review the named changes.
@@ -45,7 +45,7 @@ The C API accepts paths and complete byte images. Column names arrive before sca
   shared library, then the current packages in fresh processes. Set `RATTLESQL_PREVIOUS` to reuse old builds.
   New drivers reject the old engine on import. Node must resolve native symbols before the first query.
 - `make bindings-corpus bindings-node-corpus` compares [91 queries](docs/corpus.md) with SQLite.
-  [1,197 binding cases](bindings/fixture.py) also compare integer, text, BLOB and NULL parameters on both sources.
+  [1,203 binding cases](bindings/fixture.py) also compare integer, text, BLOB and NULL parameters on both sources.
   [BINARY equality](docs/indexes.md#text-and-blob-parameters) can use a covering index.
   `make bindings-indexes` compares the Linux read traces with scans. No non-binary text comparisons.
   [Parameter slices](bindings/README.md#what-was-checked) have checked bounds and contents.
@@ -268,7 +268,7 @@ languages and the acceptance details are working proposals.
     Up to 16 calls use independent orders or share a named or inline window. One row buffer serves every pass.
     Preserve SQLite's tie order when ORDER BY reuses an output. See tests/test_window.py and tools/windows.py.
     [A tie for fifth](https://rattlesql.dev/coverage.html#ties)
-    compares RANK, DENSE_RANK and COUNT with two frames. Run `make windows` for 24,110 more cases.
+    compares RANK, DENSE_RANK and COUNT with two frames. Run `make windows` for 24,830 more cases.
     [Scalar windows](docs/dialect.md#counting-summary-rows) see one row for an empty aggregate unless HAVING
     removes it. Check test_scalar_window, 288 generated cases and six Chinook reads.
     [Grouped windows](https://rattlesql.dev/coverage.html#albums) see the groups left by HAVING.
@@ -288,7 +288,9 @@ languages and the acceptance details are working proposals.
     Check 1,344 explicit and 352 inherited cases plus [eight titles](docs/dialect.md#title-spellings).
     Run python3 tools/turso.py for the two text comparators. Keep unknown declarations unsupported.
     FIRST_VALUE, LAST_VALUE and NTH_VALUE accept a [calculated value](docs/dialect.md#track-lengths-in-seconds).
-    Check 768 frame expressions and four catalogue queries. Compare 65 matches in
+    Check 768 frame expressions and four catalogue queries.
+    [Functions on window results](docs/cli.md#functions-on-window-results) run before DISTINCT and final order.
+    Check test_window_inspection_budget, 720 generated cases and four Chinook queries. Compare 67 matches in
     [82 queries](docs/dialect.md#window-navigation) with `make dialect-navigation`. Check 15 error cases separately.
     [ROWS frames](docs/dialect.md#rows-frames) match 36/46 pinned reads. `make dialect-frames` also checks 17 errors.
     ROWS takes constant arithmetic or decimal integer text. Reject negative results, functions and column offsets.
@@ -311,8 +313,8 @@ languages and the acceptance details are working proposals.
     across splits, rollback, reuse and injected errors. Keep writes disposable until release review.
 
 - [ ] M17. Track compatibility and performance across read-only releases.
-  - [x] [Three engines](docs/dialect.md#three-engines) agree on 70 bound queries and 3,850 rows.
-    Preserve the first 52 queries and 269 rows. Check 17 more queries and all 3,503 titles separately.
+  - [x] [Three engines](docs/dialect.md#three-engines) agree on 74 bound queries and 3,864 rows.
+    Preserve the first 52 queries and 269 rows. Check 21 more queries and all 3,503 titles separately.
     Run make turso-compare with the checked CLI, Python, installed Node and pyturso 0.8.4 on disposable copies.
     On the first 358 reads, RattleSQL matches 355 in order and 3 reordered. Turso matches 357 and refuses 1.
   - [x] [Release comparison](docs/release.md#comparing-releases) runs both CLIs on three applications.
