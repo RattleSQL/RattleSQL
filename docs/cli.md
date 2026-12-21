@@ -1403,8 +1403,21 @@ SELECT ? - count(*) AS places FROM PlaylistTrack WHERE PlaylistId = ?;
 
 Division of
 integers truncates toward zero. Division or remainder by zero returns NULL.
-A comparison such as `count(Composer) > 0` returns 1 or 0. A comparison
+#### Aggregate comparisons
+
+On main, compare two numeric aggregates in the SELECT list, including over
+a join, a subquery or a JSON table. A comparison returns 1 or 0. A comparison
 with NULL returns NULL. Order by an alias or position to sort by the computed value.
+
+```sql
+SELECT count(*) AS tracks, count(Composer) = count(*) AS complete,
+       count(*) - count(Composer) AS missing
+FROM (SELECT Composer FROM Track ORDER BY TrackId LIMIT 100);
+```
+
+Chinook returns `[100,0,14]`. Fourteen tracks in that batch have no composer.
+The CLI and both SDKs check the result on three data page visits. The inner
+LIMIT defines the batch before the outer query counts it.
 
 ```sql
 SELECT GenreId, count(*) - count(Composer) AS missing

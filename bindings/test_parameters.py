@@ -37,6 +37,41 @@ class TypedParameters(unittest.TestCase):
                         self.assertEqual([tuple(map(type, row)) for row in rows], types)
         self.assertEqual(self.path.read_bytes(), self.image)
 
+    def test_aggregate_pairs(self):
+        # Use small exact inputs so a mismatch in a computed REAL is visible.
+        # Include one all-NULL group and empty windows at both ends.
+        path = self.path.with_name("pairs.db")
+        with closing(sqlite3.connect(path)) as db:
+            db.execute("CREATE TABLE t(id INTEGER PRIMARY KEY,g INTEGER,n INTEGER)")
+            db.executemany("INSERT INTO t VALUES (?,?,?)",
+                           [(i, i%11, None if i%4 == 0 or i%11 == 0 else i%9-4) for i in range(47)])
+            db.commit()
+        image = path.read_bytes()
+        rng = random.Random(5829)
+
+        def operand():
+            return rng.choice(["", "-", "+"]) + rng.choice([
+                "min(n)", "max(n)", "sum(n)", "avg(n)", "total(n)", "count(DISTINCT n)", "count(n)", "count(*)"])
+
+        with closing(sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
+            for _ in range(5000):
+                window = f"(SELECT n,g FROM t ORDER BY id LIMIT {rng.randrange(51)} OFFSET {rng.randrange(8)})"
+                source = rng.choice(["t", window])
+                left = operand()
+                op = rng.choice(["<", "<=", ">", ">=", "=", "<>", "!=", "==", "+", "-", "*", "%", "/"])
+                expression = f"{left} {op} {operand()} AS v"
+                if rng.randrange(2):
+                    sql = f"SELECT g,{expression} FROM {source} WHERE g>=? GROUP BY g ORDER BY v,g"
+                else:
+                    sql = f"SELECT {expression} FROM {source} WHERE g>=?"
+                params = [rng.randrange(13)]
+                expected = db.execute(sql, params).fetchall()
+                rows = rattlesql.query_image(image, sql, params)
+                self.assertEqual(rows, expected, (sql, params))
+                for row, reference in zip(rows, expected):
+                    self.assertEqual(tuple(map(type, row)), tuple(map(type, reference)), (sql, params))
+        self.assertEqual(path.read_bytes(), image)
+
     def test_json_sources_and_edits(self):
         # Build raw text so escaped names and duplicate keys survive.
         rng = random.Random(49128)

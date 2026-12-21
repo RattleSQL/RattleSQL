@@ -2002,7 +2002,7 @@ fn sign(t: &mut Tokens<'_>) -> Option<bool> {
 fn aggregate_rhs(t: &mut Tokens<'_>) -> Check<Option<(String, Option<bool>, Item)>> {
     let mut probe = Tokens { rest: t.rest };
     let op = probe.next()?;
-    if !scalar::arithmetic_op(op) { return Ok(None); }
+    if !scalar::arithmetic_op(op) && ComparisonOp::parse(op).is_none() { return Ok(None); }
     let unary = sign(&mut probe);
     let mut name = Tokens { rest: probe.rest };
     if !name.eat("count") && !name.eat("sum") && !name.eat("avg")
@@ -2873,6 +2873,90 @@ fn values(t: &mut Tokens<'_>, params: &[Cell<'_>]) -> Prepared<Plan> {
     Ok(rows_plan(rows, names, Bounds::all()))
 }
 
+// Aggregate expressions keep both operands through resolution, whether
+// FROM names a table or a query result. Plain outer columns still use
+// the narrower streaming evaluator and its own alias rules.
+pub(crate) fn projections(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize, outer: bool)
+    -> Prepared<Vec<Projection>> {
+    let mut projected = Vec::new();
+    loop {
+        if outer && projected.len() == 64 { return Err(PrepareError::Sql("at most 64 outer columns")); }
+        let start = t.rest.trim_start();
+        if let Some(item) = window_item(t, params, next)? {
+            projected.push((item, None, None, None));
+            if !t.eat(",") { break; }
+            continue;
+        }
+        if let Some((item, op)) = key_call(t, params, next)? {
+            projected.push((item, None, Some(op), None));
+            if !t.eat(",") { break; }
+            continue;
+        }
+        if !outer {
+            if let Some(item) = fallback_item(t, params, next)? {
+                projected.push(item);
+                if !t.eat(",") { break; }
+                continue;
+            }
+        }
+        let parens = t.eat("(");
+        // Keep the written operand order. A leading sign may belong
+        // either to the constant here or to the aggregate below.
+        let mut probe = Tokens { rest: t.rest };
+        sign(&mut probe);
+        let token = probe.next()?;
+        let first = token.as_bytes()[0];
+        if first.is_ascii_digit() || first == b'?' || first == b'.' || token.eq_ignore_ascii_case("null") {
+            let constant = scalar::numeric_argument(t, params, next)?;
+            let (op, unary, mut arg) = aggregate_rhs(t)?.ok_or("expected operation on aggregate")?;
+            if parens { t.expect(")")?; }
+            arg.expression = start[..start.len()-t.rest.len()].to_string();
+            arg.label = alias(t, false)?;
+            let calc = Calculation::Arithmetic(scalar::Calculation::leading(op, constant));
+            projected.push((arg, unary, Some(calc), None));
+            if !t.eat(",") { break; }
+            continue;
+        }
+        let unary = sign(t);
+        let (mut output, mut calc) = if unary.is_some() {
+            let arg = operand_item(t)?;
+            if !arg.kind.operand() { return Err(PrepareError::Sql("expected a signed aggregate")); }
+            (arg, None)
+        } else { projection(t, params, next)? };
+        if output.concat.is_some() {
+            if parens {
+                if output.label.is_some() { return Err(PrepareError::Sql("unexpected alias inside label")); }
+                t.expect(")")?;
+                output.expression = start[..start.len()-t.rest.len()].to_string();
+                output.label = alias(t, false)?;
+            }
+            projected.push((output, None, None, None));
+            if !t.eat(",") { break; }
+            continue;
+        }
+        let pair = if output.kind.operand() { aggregate_rhs(t)? } else { None };
+        let op = if pair.is_none() && (!outer || output.kind.operand()) {
+            scalar::calculation(t, params, next, output.kind.operand())?
+        } else { None };
+        let compare = if !outer && matches!(output.kind, Kind::Key) && output.field.column.is_some()
+            && calc.is_none() && op.is_none() { comparison_key(t, params, next)? } else { None };
+        if compare.is_some() || unary.is_some() || pair.is_some() || op.is_some() {
+            if calc.is_some() || output.label.is_some() || output.choice.is_some() || (!output.kind.operand()
+                && (!matches!(output.kind, Kind::Key) || output.field.column.is_none())) {
+                return Err(PrepareError::Sql("expected a column or numeric aggregate before arithmetic"));
+            }
+            if let Some(op) = op { calc = Some(Calculation::Arithmetic(op)); }
+            if let Some(key) = compare { calc = Some(Calculation::Key(key)); }
+            if parens { t.expect(")")?; }
+            output.expression = start[..start.len()-t.rest.len()].to_string();
+            output.label = alias(t, false)?;
+        } else if parens { return Err(PrepareError::Sql("expected column arithmetic")); }
+        projected.push((output, unary, calc, pair));
+        if !t.eat(",") { break; }
+    }
+    Ok(projected)
+}
+
 pub fn parse(schema: &[Row], query: &str, params: &[Cell<'_>], derived: Option<&mut Vec<Domain>>) -> Prepared<Plan> {
     let mut next = 0;
     let mut t = Tokens { rest: query };
@@ -2900,79 +2984,7 @@ pub fn parse(schema: &[Row], query: &str, params: &[Cell<'_>], derived: Option<&
             return Ok(plan);
         }
     }
-    let mut projected = Vec::new();
-    loop {
-        let start = t.rest.trim_start();
-        if let Some(item) = window_item(&mut t, params, &mut next)? {
-            projected.push((item, None, None, None));
-            if !t.eat(",") { break; }
-            continue;
-        }
-        if let Some((item, op)) = key_call(&mut t, params, &mut next)? {
-            projected.push((item, None, Some(op), None));
-            if !t.eat(",") { break; }
-            continue;
-        }
-        if let Some(item) = fallback_item(&mut t, params, &mut next)? {
-            projected.push(item);
-            if !t.eat(",") { break; }
-            continue;
-        }
-        let parens = t.eat("(");
-        // Keep the written operand order. A leading sign may belong
-        // either to the constant here or to the aggregate below.
-        let mut probe = Tokens { rest: t.rest };
-        sign(&mut probe);
-        let token = probe.next()?;
-        let first = token.as_bytes()[0];
-        if first.is_ascii_digit() || first == b'?' || first == b'.' || token.eq_ignore_ascii_case("null") {
-            let constant = scalar::numeric_argument(&mut t, params, &mut next)?;
-            let (op, unary, mut arg) = aggregate_rhs(&mut t)?.ok_or("expected operation on aggregate")?;
-            if parens { t.expect(")")?; }
-            arg.expression = start[..start.len()-t.rest.len()].to_string();
-            arg.label = alias(&mut t, false)?;
-            let calc = Calculation::Arithmetic(scalar::Calculation::leading(op, constant));
-            projected.push((arg, unary, Some(calc), None));
-            if !t.eat(",") { break; }
-            continue;
-        }
-        let unary = sign(&mut t);
-        let (mut output, mut calc) = if unary.is_some() {
-            let arg = operand_item(&mut t)?;
-            if !arg.kind.operand() { return Err(PrepareError::Sql("expected a signed aggregate")); }
-            (arg, None)
-        } else { projection(&mut t, params, &mut next)? };
-        if output.concat.is_some() {
-            if parens {
-                if output.label.is_some() { return Err(PrepareError::Sql("unexpected alias inside label")); }
-                t.expect(")")?;
-                output.expression = start[..start.len()-t.rest.len()].to_string();
-                output.label = alias(&mut t, false)?;
-            }
-            projected.push((output, None, None, None));
-            if !t.eat(",") { break; }
-            continue;
-        }
-        let pair = if output.kind.operand() { aggregate_rhs(&mut t)? } else { None };
-        let op = if pair.is_none() {
-            scalar::calculation(&mut t, params, &mut next, output.kind.operand())?
-        } else { None };
-        let compare = if matches!(output.kind, Kind::Key) && output.field.column.is_some()
-            && calc.is_none() && op.is_none() { comparison_key(&mut t, params, &mut next)? } else { None };
-        if compare.is_some() || unary.is_some() || pair.is_some() || op.is_some() {
-            if calc.is_some() || output.label.is_some() || output.choice.is_some() || (!output.kind.operand()
-                && (!matches!(output.kind, Kind::Key) || output.field.column.is_none())) {
-                return Err(PrepareError::Sql("expected a column or numeric aggregate before arithmetic"));
-            }
-            if let Some(op) = op { calc = Some(Calculation::Arithmetic(op)); }
-            if let Some(key) = compare { calc = Some(Calculation::Key(key)); }
-            if parens { t.expect(")")?; }
-            output.expression = start[..start.len()-t.rest.len()].to_string();
-            output.label = alias(&mut t, false)?;
-        } else if parens { return Err(PrepareError::Sql("expected column arithmetic")); }
-        projected.push((output, unary, calc, pair));
-        if !t.eat(",") { break; }
-    }
+    let projected = projections(&mut t, params, &mut next, false)?;
     t.expect("from")?;
     let mut name = t.name()?;
     if t.eat(".") {
@@ -3019,7 +3031,7 @@ fn fallback_item(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) -> P
     Ok(Some((item, None, Some(Calculation::Fallback { constant, prefer_column }), None)))
 }
 
-type Projection = (Item, Option<bool>, Option<Calculation>, Option<(String, Option<bool>, Item)>);
+pub(crate) type Projection = (Item, Option<bool>, Option<Calculation>, Option<(String, Option<bool>, Item)>);
 
 pub struct Input {
     root: u32,
@@ -3032,7 +3044,7 @@ pub struct Input {
 // Outer groups and windows use the same resolver and limits as a table.
 // Each source column is one already projected, typed result cell.
 // There is no physical rowid, DDL, secondary index or pager for this input.
-pub fn computed_result(t: Tokens<'_>, items: Vec<(Item, Option<Calculation>)>, distinct: bool,
+pub fn computed_result(t: Tokens<'_>, items: Vec<Projection>, distinct: bool,
                     source: Option<String>, names: &[String], domains: &[Domain],
                     params: &[Cell<'_>], next: usize, output: Option<&mut Vec<Domain>>) -> Prepared<Plan> {
     let left = match source { Some(alias) => alias, None => String::new() };
@@ -3056,12 +3068,10 @@ pub fn result_input(root: u32, left: String, names: &[String], domains: &[Domain
     Ok(Input { root, name: String::new(), left, table: Table { cols, leading: None }, result: true })
 }
 
-pub fn result_select(t: Tokens<'_>, items: Vec<(Item, Option<Calculation>)>, distinct: bool,
+pub fn result_select(t: Tokens<'_>, items: Vec<Projection>, distinct: bool,
                      params: &[Cell<'_>], next: usize, input: Input,
                      right: Option<(Input, JoinMode)>, output: Option<&mut Vec<Domain>>) -> Prepared<Plan> {
-    let mut projected = Vec::new();
-    for (item, calc) in items { projected.push((item, None, calc, None)); }
-    bind_select(&[], t, projected, distinct, params, next, output, input, right)
+    bind_select(&[], t, items, distinct, params, next, output, input, right)
 }
 
 fn aggregate_column(kind: &Kind, col: &crate::schema::Column) -> Prepared<()> {

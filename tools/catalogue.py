@@ -1081,6 +1081,13 @@ LEFT_MATH = [
 
 
 AGGREGATES = [
+    ("composer gaps", "SELECT count(*) AS tracks,count(Composer)=count(*) AS complete,"
+     "count(*)-count(Composer) AS missing FROM (SELECT Composer FROM Track ORDER BY TrackId LIMIT ?)",
+     [100], (1, 3, 100)),
+    ("nested request totals", "SELECT count(*) AS requests,count(DISTINCT w.id)=count(*) AS unique_positions,"
+     "count(t.Name)=count(*) AS complete,count(*)-count(t.Name) AS missing "
+     "FROM (SELECT id,atom FROM json_tree(?)) w LEFT JOIN Track t ON t.TrackId=w.atom "
+     "WHERE w.atom IS NOT NULL", ['{"disc":[[54,2],[54,9999]]}'], (1, 3, 2)),
     ("track lists by size", "SELECT AlbumId,count(*) AS tracks FROM Track GROUP BY AlbumId "
      "ORDER BY ? * length(group_concat(Name,', ')),AlbumId LIMIT ?", [-1, 3], (3, 58, 3503)),
     ("genres by duration", "SELECT GenreId FROM Track GROUP BY GenreId "

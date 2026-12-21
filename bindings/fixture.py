@@ -67,6 +67,19 @@ def parameter_cases(path):
              "SELECT c.id,c.fullkey,p.id,p.fullkey FROM c LEFT JOIN p ON c.parent=p.id ORDER BY c.id",
              ['{"a":[1,2],"a":[3]}']*2),
             ("SELECT count(*),count(DISTINCT id) FROM json_each(?)", ['[{},[[],1],null]']),
+            ("SELECT count(DISTINCT id)=count(*) FROM json_tree(?)", ['{"k":1,"k":2}']),
+            ("SELECT count(*)-count(atom) AS n,count(*)=count(atom) AS complete FROM json_tree(?)", ["[1,null,2]"]),
+            ("SELECT count(*)=count(atom) AS complete FROM json_tree(?,?)", ['{"a":1}', "$.gone"]),
+            ("SELECT ? - count(*) AS left_over FROM (SELECT id FROM sample WHERE id>=? LIMIT ?)", [5, 2, 3]),
+            ("SELECT -count(*)<=? AS enough FROM (SELECT id FROM sample WHERE id>=? LIMIT ?)", [-2, 2, 3]),
+            ("SELECT count(DISTINCT n)=count(*) AS unique_n FROM (SELECT n FROM sample LIMIT ?)", [8]),
+            ("SELECT k,count(*)=count(amount) AS complete, -min(amount) < +max(amount) AS ok "
+             "FROM (SELECT k,amount FROM prices WHERE k<=?) q GROUP BY k ORDER BY complete,k", [3]),
+            ("SELECT min(id)>=max(id),max(id)-min(id) FROM (SELECT id FROM names WHERE id>?)", [90]),
+            ("SELECT count(*) FILTER (WHERE id>? ) = count(label) AS yes FROM names", [0]),
+            ("SELECT count(*)=count(q.id) AS complete,count(*)-count(q.id) AS missing "
+             "FROM (SELECT id,atom FROM json_tree(?)) j LEFT JOIN names q ON q.id=j.atom WHERE j.atom IS NOT NULL",
+             ['[[1,1],[2,99]]']),
             ("SELECT * FROM json_tree(?)", [None]),
             ("SELECT j.* FROM json_tree(?,?) j", ['{"a":[]}', "$.gone"]),
             ("SELECT j.* FROM json_each(?) j", ["[]"]),
@@ -1292,6 +1305,7 @@ def parameter_cases(path):
 # The storage class is only known while scanning. These statements
 # expose column names first and fail before delivering a single result row.
 DATA_ERRORS = [
+    ("SELECT count(*)=max(label) AS ok FROM (SELECT label FROM names)", [], "ok"),
     ("SELECT json_remove(raw,?) AS removed FROM sample WHERE id=?", ["$", 2], "removed"),
     ("SELECT json_remove(label,?) AS removed FROM names WHERE id=?", [None, 2], "removed"),
     ("SELECT time(raw) AS clock FROM sample WHERE id=?", [2], "clock"),
@@ -1348,6 +1362,10 @@ REJECTED = [
     ("SELECT key FROM json_each(?)", ["[]", 1]),
     ("SELECT key FROM json_each(?,?)", ["[]", b"$"]),
     ("SELECT key FROM json_each(?,?)", ["[]", "$[-1]"]),
+    ("SELECT count(*)=count(*)=1 FROM json_tree(?)", ["[]"]),
+    ("SELECT count(*)=count(missing) FROM json_tree(?)", ["[]"]),
+    ("SELECT count(*)=count(id) FROM json_tree(?) ORDER BY 2", ["[]"]),
+    ("SELECT count(*)>? FROM (SELECT id FROM sample)", ["4"]),
     ("SELECT root FROM json_each(?)", ["[]"]),
     ("SELECT j.* FROM json_each(?) t", ["[1]"]),
     ("SELECT json FROM json_tree(?)", ["[1]"]),

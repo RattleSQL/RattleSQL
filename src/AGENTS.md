@@ -285,7 +285,10 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   Hidden aggregate and group fields belong after visible outputs. Include them in memory limits,
   never in column metadata, ORDER BY positions or DISTINCT. Apply HAVING before pagination.
   Keep constants in written order. Bind them before WHERE and test leading subtraction on count(*).
-  Apply each sign to its own numeric aggregate before arithmetic. Preserve the raw fields separately
+  Use sql::projections for physical and derived inputs. Keep the second aggregate hidden through binding.
+  Stream a lone count(*) with a sign or constant, but use the group evaluator for two aggregates.
+  Test 65,537 rows in test_arithmetic_preserves_count_shortcut and check test_aggregate_pairs.
+  Apply each sign to its own numeric aggregate before arithmetic or comparison. Preserve the raw fields separately
   for ordering. A sign on the signed minimum must promote to REAL. Compare count shortcuts, mixed
   storage and overflow against SQLite. ORDER BY an alias or position sees the computed value.
   ORDER BY the original aggregate needs a separate raw slot. Check both directions and empty input.

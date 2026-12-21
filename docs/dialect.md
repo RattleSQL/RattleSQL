@@ -58,8 +58,8 @@ Python and Node. Page counts exclude the schema.
 ## Second sample
 
 The [second sample](https://rattlesql.dev/coverage.html#extra) asks about expressions,
-window functions and JSON. On SQLite 3.46.1 and 3.53.1, the checked CLI matched 359 of
-568 reads in order and refused 209 before returning a row. Of the 568, 470 test JSON.
+window functions and JSON. On SQLite 3.46.1 and 3.53.1, the checked CLI matched 360 of
+568 reads in order and refused 208 before returning a row. Of the 568, 470 test JSON.
 These cases exercise different features from the first sample. Keep the two scores separate.
 
 | Turso suite | Matched | Reads |
@@ -69,7 +69,11 @@ These cases exercise different features from the first sample. Keep the two scor
 | Arithmetic and math | 40 | 43 |
 | NULL | 6 | 6 |
 | Window functions | 29 | 37 |
-| JSON | 272 | 470 |
+| JSON | 273 | 470 |
+
+All 31 reads in the [json_tree block](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/json/default.sqltest#L3359-L3688)
+match. They check subtree paths, ordering, parent links and node IDs.
+Correlated calls like `FROM t, json_tree(t.tags)` remain unsupported.
 
 Run `make dialect-extra` with SQLite 3.46 or later and JSON support. Use
 `RATTLESQL_BIN=bazel-bin/rattlesql make dialect-extra` after `make proof` for the checked CLI.
@@ -777,6 +781,11 @@ Sorting by path is lexical. In longer lists `[10]` sorts before `[2]`.
 For document order on main, include `id` in the subquery and use
 `ORDER BY w.id`. A 13-track request checks positions 9, 10 and 11 through
 both drivers. It still takes three page visits and two decoded records.
+
+The CLI and both SDKs also [compare counts](cli.md#aggregate-comparisons)
+after the left join. Each of the four requests has a distinct node ID,
+even the two requests for track 54. Three find a title. Checking all four
+takes the same three page visits and two decoded records.
 
 ### Sorting missing credits
 

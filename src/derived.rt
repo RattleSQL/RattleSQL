@@ -135,16 +135,7 @@ pub fn borrowed<'a>(cell: &Cell<'a>) -> Cell<'a> {
 fn outputs(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) -> Prepared<Outputs> {
     t.expect("select")?;
     let distinct = t.eat("distinct");
-    let mut items = Vec::new();
-    loop {
-        if items.len() == 64 { return Err(PrepareError::Sql("at most 64 outer columns")); }
-        if let Some(item) = sql::window_item(t, params, next)? {
-            items.push((item, None));
-        } else if let Some((item, calc)) = sql::key_call(t, params, next)? {
-            items.push((item, Some(calc)));
-        } else { items.push(sql::projection(t, params, next)?); }
-        if !t.eat(",") { break; }
-    }
+    let items = sql::projections(t, params, next, true)?;
     t.expect("from")?;
     Ok((items, distinct))
 }
@@ -159,13 +150,14 @@ fn validate(inner: &[String]) -> Check<()> {
     Ok(())
 }
 
-fn bind(items: Vec<(Item, Option<Calculation>)>, source: &Option<String>, inner: &[String]) -> Check<Outer> {
+fn bind(items: Vec<sql::Projection>, source: &Option<String>, inner: &[String]) -> Check<Outer> {
     let mut slots = Vec::new();
     let mut names = Vec::new();
     let mut calculations = Vec::new();
     let mut count = false;
     let width = items.len();
-    for (Item { kind, field, label, expression, .. }, calc) in items {
+    for (Item { kind, field, label, expression, .. }, sign, calc, pair) in items {
+        if pair.is_some() { return Err("expected a computed aggregate"); }
         if let Some(owner) = field.owner {
             let Some(alias) = source else { return Err("unknown subquery qualifier"); };
             if !owner.eq_ignore_ascii_case(alias) { return Err("unknown subquery qualifier"); }
@@ -174,6 +166,12 @@ fn bind(items: Vec<(Item, Option<Calculation>)>, source: &Option<String>, inner:
         if matches!(kind, Kind::All) && width == 1 {
             count = true;
             slots.push(0);
+            // The count is always a nonnegative integer. Apply the sign
+            // before its comparison or arithmetic with a constant.
+            if sign == Some(true) {
+                let neg = crate::scalar::Calculation::leading("-".to_string(), Value::Integer(0));
+                calculations.push((0, Calculation::Arithmetic(neg)));
+            }
             if let Some(op) = calc { calculations.push((0, op)); }
             names.push(match label { Some(name) => name, None => expression });
         } else if !matches!(kind, Kind::Key) {
@@ -354,7 +352,7 @@ fn each(t: &mut Tokens<'_>, schema: &[Row], params: &[Cell<'_>], next: &mut usiz
     if crate::find_table(schema, name).is_ok() {
         return Err(PrepareError::Sql("shadowed JSON table is unsupported"));
     }
-    for (item, _) in &items.0 {
+    for (item, ..) in &items.0 {
         if matches!(item.kind, Kind::List(..)) {
             return Err(PrepareError::Sql("list aggregation over a JSON table is unsupported"));
         }
@@ -375,7 +373,7 @@ fn each_projection(schema: &[Row], query: &str, params: &[Cell<'_>],
     let mut next = 0;
     let (mut result, (items, distinct), source) = each(&mut t, schema, params, &mut next)?;
     sql::end_read(&mut t, next, params.len())?;
-    if distinct || items.iter().any(|(item, calc)| !matches!(item.kind, Kind::Key)
+    if distinct || items.iter().any(|(item, _, calc, _)| !matches!(item.kind, Kind::Key)
         || item.needs_buffer() || calc.is_some()) {
         return Err(PrepareError::Sql("expected a plain JSON table projection"));
     }
@@ -405,7 +403,7 @@ fn base(schema: &[Row], query: &str, params: &[Cell<'_>], columns: Option<Vec<St
     Ok(ResultSet { plan, types })
 }
 
-type Outputs = (Vec<(Item, Option<Calculation>)>, bool);
+type Outputs = (Vec<sql::Projection>, bool);
 
 // A result can need a window even when every output is a plain column.
 // Keep the streaming path for ordinary orders. The full parser checks
@@ -434,7 +432,7 @@ fn layer(mut t: Tokens<'_>, (items, distinct): Outputs, source: Option<String>, 
         }
         let slot = names.iter().position(|s| s.eq_ignore_ascii_case(&column)).ok_or("unknown subquery column")?;
         let domain = types.get(slot).ok_or("missing subquery comparison type")?;
-        let booleans = booleans && !items.iter().any(|(item, _)| match &item.label {
+        let booleans = booleans && !items.iter().any(|(item, ..)| match &item.label {
             Some(s) => sql::boolean_name(s),
             None => false,
         });
@@ -443,9 +441,9 @@ fn layer(mut t: Tokens<'_>, (items, distinct): Outputs, source: Option<String>, 
     let mut probe = Tokens { rest: t.rest };
     // A scalar aggregate consumes the entire inner window, even if
     // the outer query asks for one row. Preserve streaming COUNT(*).
-    let aggregate = items.iter().any(|(item, _)| !matches!(item.kind, Kind::Key));
-    let count = items.len() == 1 && matches!(items[0].0.kind, Kind::All);
-    let buffered = items.iter().any(|(item, _)| item.needs_buffer()) || orders_by_window(Tokens { rest: t.rest });
+    let aggregate = items.iter().any(|(item, ..)| !matches!(item.kind, Kind::Key));
+    let count = items.len() == 1 && matches!(items[0].0.kind, Kind::All) && items[0].3.is_none();
+    let buffered = items.iter().any(|(item, ..)| item.needs_buffer()) || orders_by_window(Tokens { rest: t.rest });
     if buffered || probe.eat("group") || probe.eat("having") || (aggregate && !count) {
         let plan = sql::computed_result(t, items, distinct, source, names, types, params, next, output)?;
         let take = match &plan.groups {

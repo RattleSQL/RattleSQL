@@ -363,6 +363,7 @@
         "json-tree-key-null-at-root": 3651,
         "json-tree-key-integer-for-array-elements": 3660,
         "json-tree-key-text-for-object-entries": 3671,
+        "json-tree-id-uniqueness": 3682,
         "json101-9-3": 3787,
         "json101-24-4-insert": 3794,
         "json104-200": 3801,

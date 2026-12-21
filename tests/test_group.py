@@ -333,6 +333,30 @@ class GroupTests(DatabaseCase):
                      "SELECT avg(x)>2 AS a FROM t HAVING a=1")
         self.cli("SELECT count(*)>? FROM t", "text:2", error=True)
 
+    def test_aggregate_pairs(self):
+        rows = [(1, 1, 3), (2, 1, 3), (3, 2, None), (4, 3, 0), (5, 4, -4), (6, 4, 2)]
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,g INTEGER,n INTEGER)", 512, rows)
+        for source in ("t", "(SELECT g,n FROM t ORDER BY id LIMIT 6) AS q"):
+            for op in ("=", "==", "!=", "<>", ">", ">=", "<", "<="):
+                self.compare(f"SELECT g,count(DISTINCT n){op}count(*) AS ok,count(n){op}count(*),"
+                             f"-min(n){op}+max(n),avg(n){op}sum(n) FROM {source} GROUP BY g ORDER BY ok,g",
+                             f"SELECT sum(n){op}min(n),count(n){op}count(*) FROM {source} WHERE g=99",
+                             f"SELECT g,(count(*){op}count(n)) AS ok FROM {source} GROUP BY g "
+                             f"HAVING ok=1 ORDER BY count(n),g",
+                             f"SELECT DISTINCT count(*){op}count(n) AS ok FROM {source} GROUP BY g ORDER BY ok")
+        subquery = "(SELECT g,n FROM t ORDER BY id LIMIT 4 OFFSET 1)"
+        for expr in ("count(*)-count(n)", "count(*)=count(n)", "-count(*)", "-count(*)<-2", "2<=count(*)",
+                     "count(*)+5", "min(n) + -max(n)", "3/count(*)", "avg(n)=avg(n)", "sum(n)/count(*)"):
+            self.compare(f"SELECT {expr} FROM {subquery}", f"SELECT {expr} FROM {subquery} WHERE g=99")
+        self.compare("WITH q AS (SELECT id,g,n FROM t) SELECT q.g,count(*)=count(t.n),"
+                     "sum(q.n) - sum(t.n) FROM q JOIN t ON q.id=t.id GROUP BY q.g ORDER BY q.g",
+                     "SELECT count(DISTINCT id)=count(*) FROM json_tree('{\"a\":[1,2],\"a\":[3]}')",
+                     "SELECT count(*)=count(atom),count(DISTINCT fullkey)=count(*) FROM json_tree('{\"a\":1,\"a\":2}')",
+                     "SELECT count(*)=count(id) FROM json_tree(NULL)")
+        for bad in ("count(*)=count(*)=1", "count(*)=n", "sum(n)+count(*)<2", "min(n)=max(bad)",
+                    "count(*) AS x=count(*)", "length(count(*))=count(*)", "count(*)=group_concat(n)"):
+            self.cli(f"SELECT {bad} FROM {subquery}", error=True)
+
     def test_signed_aggregates(self):
         rows = [(1,1,-(2**63), -1.25), (2,2,None,None), (3,3,2**63-1,1e30),
                 (4,4,0,0), (5,4,-100,-0.1), (6,5,12,1), (7,5,8,2)]
@@ -447,6 +471,11 @@ class GroupTests(DatabaseCase):
         signed = subprocess.run([BINARY, self.file, "--stats", "SELECT -count(*) FROM t"],
                                 check=True, capture_output=True, text=True, timeout=10)
         self.assertEqual(signed.stdout, "[-65537]\n")
+        # One row beyond the group buffer. Count the inner stream once,
+        # then apply the sign and comparison to the final count.
+        self.compare("SELECT count(*) FROM (SELECT n FROM t)",
+                     "SELECT -count(*)<-65536 FROM (SELECT n FROM t)",
+                     "SELECT 65537-count(*) FROM (SELECT n FROM t LIMIT 65537 OFFSET 1)")
         self.assertIn("records_decoded=0", signed.stderr.splitlines()[-1])
         self.assertIn("records_decoded=0", run.stderr.splitlines()[-1])
 
