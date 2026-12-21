@@ -200,6 +200,12 @@ fn bind(items: Vec<sql::Projection>, source: &Option<String>, inner: &[String]) 
             names.push(match label { Some(name) => name, None => expression });
         } else if !matches!(kind, Kind::Key) {
             return Err("expected outer columns or count(*)");
+        } else if let Some(op @ Calculation::Key(crate::function::Key::Literal(_))) = calc {
+            // A result set has at least one column. The literal replaces
+            // this borrowed cell and must never expand like an unqualified *.
+            calculations.push((slots.len(), op));
+            slots.push(0);
+            names.push(label.unwrap_or(expression));
         } else if let Some(column) = field.column {
             let mut slot = None;
             for i in 0..inner.len() {

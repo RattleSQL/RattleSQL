@@ -2854,7 +2854,7 @@ fn group_field(t: &mut Tokens<'_>, table: &Table, visible: &Scope, names: &[Stri
                     let numeric = match transforms.iter().find(|(i, _)| *i == alias.output) {
                         Some((_, Transform::Function(Calculation::Key(Key::Json(call))))) =>
                             !call.text() && !call.extract(),
-                        Some((_, Transform::Function(Calculation::Key(Key::Time | Key::Encode { .. })))) => false,
+                        Some((_, Transform::Function(Calculation::Key(Key::Time | Key::Encode { .. } | Key::Literal(_))))) => false,
                         Some((_, Transform::Function(calc))) =>
                             matches!(calc, Calculation::Arithmetic(_) | Calculation::Key(_) | Calculation::Round),
                         Some((_, Transform::Case(..) | Transform::Concat(..))) => false,
@@ -3447,6 +3447,25 @@ fn values(t: &mut Tokens<'_>, params: &[Cell<'_>]) -> Prepared<Plan> {
 }
 
 // Aggregate expressions keep both operands through resolution, whether
+// Like Turso's literal and parameter registers, these values are
+// independent of the input row. Do not consume the first operand of
+// "? + count(*)" or assign a parameter twice while probing.
+fn literal_item(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) -> Prepared<Option<Projection>> {
+    let start = t.rest.trim_start();
+    let mut probe = Tokens { rest: start };
+    let mut used = *next;
+    let Some(value) = scalar::fallback_literal(&mut probe, params, &mut used)? else { return Ok(None); };
+    let expression = &start[..start.len()-probe.rest.len()];
+    let label = alias(&mut probe, false)?;
+    let mut tail = Tokens { rest: probe.rest };
+    if !tail.eat(",") && !tail.eat("from") { return Ok(None); }
+    *next = used;
+    t.rest = probe.rest;
+    let field = Reference { owner: None, column: None };
+    let item = Item::key(field, expression.to_string(), label);
+    Ok(Some((item, None, Some(Calculation::Key(Key::Literal(value))), None)))
+}
+
 // FROM names a table or a query result. Plain outer columns still use
 // the narrower streaming evaluator and its own alias rules.
 pub(crate) fn projections(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize, outer: bool)
@@ -3455,6 +3474,11 @@ pub(crate) fn projections(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut us
     loop {
         if outer && projected.len() == 64 { return Err(PrepareError::Sql("at most 64 outer columns")); }
         let start = t.rest.trim_start();
+        if let Some(item) = literal_item(t, params, next)? {
+            projected.push(item);
+            if !t.eat(",") { break; }
+            continue;
+        }
         if let Some(mut item) = window_item(t, params, next)? {
             // Only a projection introduces a name. ORDER BY must keep DESC and ASC.
             item.label = alias(t, true)?;
@@ -3791,11 +3815,12 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
             column_names.push(match label { Some(name) => name, None => expression });
             continue;
         }
-        if field.column.is_some() || matches!(calc, Some(Calculation::Fallback { .. })) {
+        if field.column.is_some() || matches!(calc, Some(Calculation::Fallback { .. } | Calculation::Key(Key::Literal(_)))) {
             let slot = match &field.column {
                 Some(column) => visible.slot(&table, &field.owner, column)?,
                 // A constant needs a projection slot but ignores its value.
                 // Use the key the scan already reads, even on WITHOUT ROWID.
+                None if result => 0,
                 None => match table.leading { Some((key, _)) => key, None => cols.len() },
             };
             kinds.push(Kind::Key);
@@ -3903,8 +3928,17 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
             if !t.eat(",") { break; }
         }
     }
-    if !calculations.is_empty() && aggregates {
-        return Err(PrepareError::Sql("expected GROUP BY for computed columns with aggregates"));
+    if aggregates {
+        // A scalar aggregate returns a row even with no inputs. Fill the
+        // literal after aggregation without depending on a representative.
+        for (i, calc) in std::mem::take(&mut calculations) {
+            if !matches!(calc, Calculation::Key(Key::Literal(_))) {
+                return Err(PrepareError::Sql("expected GROUP BY for computed columns with aggregates"));
+            }
+            kinds[i] = Kind::Constant;
+            slots[i] = cols.len();
+            transforms.push((i, Transform::Function(calc)));
+        }
     }
     let outputs = slots.len();
     // Keep the guard outside result positions. Normal group validation
@@ -3966,6 +4000,9 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
                 break;
             }
         }
+    }
+    if aggregates && !calculations.is_empty() {
+        return Err(PrepareError::Sql("unsupported computation before a grouped window"));
     }
     let projected_windows = pending.len();
     let count = filters.is_empty() && having.is_empty() && !explicit && kinds.len() == 1 && matches!(kinds[0], Kind::All);
@@ -4147,7 +4184,9 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
                 // quote(k) and hex(k) may read the representative of GROUP BY k.
                 // Computed inputs already use physical slots, GROUP BY still uses logical ones.
                 if slots[i] > cols.len() {
-                    if let Some((source, Key::Encode { .. })) = computed.get(slots[i] - cols.len() - 1) {
+                    let op = computed.get(slots[i] - cols.len() - 1);
+                    if matches!(op, Some((_, Key::Literal(_)))) { continue; }
+                    if let Some((source, Key::Encode { .. })) = op {
                         if by.iter().any(|(k, _)| *k <= cols.len() &&
                             *source == (if *k == cols.len() { *k } else { cols[*k].stored })) { continue; }
                     }

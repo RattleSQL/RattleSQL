@@ -1256,6 +1256,26 @@ UNION_ALL = [
      [1, 1, 1], (3, 6, 3)),
 ]
 
+TAGGED_SEARCH = """SELECT ? AS kind,ArtistId AS id,Name AS title FROM Artist WHERE ArtistId=?
+UNION ALL SELECT ?,AlbumId,Title FROM Album WHERE AlbumId=?
+UNION ALL SELECT ?,TrackId,Name FROM Track WHERE TrackId=?"""
+
+TAGGED = [
+    ("same id", TAGGED_SEARCH, ["artist", 1, "album", 1, "track", 1], (3, 6, 3)),
+    ("artist missing", TAGGED_SEARCH, ["artist", 0, "album", 3, "track", 3], (2, 6, 2)),
+    ("no hits", TAGGED_SEARCH, ["artist", 0, "album", 0, "track", 0], (0, 6, 0)),
+    ("album and track", TAGGED_SEARCH + "\nLIMIT ? OFFSET ?",
+     ["artist", 1, "album", 1, "track", 1, 2, 1], (2, 6, 3)),
+    ("album sizes", "SELECT 'album' AS kind,AlbumId,count(*) AS tracks FROM Track WHERE AlbumId<=? "
+     "GROUP BY AlbumId ORDER BY AlbumId", [3], (3, 58, 3503)),
+    ("empty album", "SELECT ? AS kind,count(*) AS tracks,min(TrackId) AS first FROM Track WHERE AlbumId=?",
+     ["album", 0], (1, 2, 0)),
+    ("artist albums", "SELECT DISTINCT ? AS kind,AlbumId FROM Album WHERE ArtistId=? ORDER BY AlbumId",
+     ["album", 1], (2, 3, 4)),
+    ("opening songs", "SELECT ? AS kind,TrackId,Name FROM (SELECT TrackId,Name FROM Track "
+     "WHERE AlbumId=? ORDER BY TrackId LIMIT ?) a", ["track", 1, 3], (3, 4, 6)),
+]
+
 COUNTS = """SELECT count(*) AS items FROM Track WHERE AlbumId=?
 UNION ALL SELECT count(*) FROM Album WHERE ArtistId=?
 UNION ALL SELECT count(*) FROM Track WHERE GenreId=?"""
@@ -1801,6 +1821,7 @@ def run(app, env):
                                ("paired windows", PAIRED_WINDOWS), ("window literals", WINDOW_LITERALS),
                                ("joined windows", JOIN_WINDOWS), ("conditional windows", CASE_WINDOWS),
                                ("union all", UNION_ALL + COUNT_PAGES),
+                               ("tagged", TAGGED),
                                ("window collations", WINDOW_COLLATIONS), ("result collations", ORDER_COLLATIONS),
                                ("frame values", FRAME_VALUES + FRAME_EXPRESSIONS), ("moving", MOVING),
                                ("grouped windows", GROUP_WINDOWS), ("rolling", DURATIONS),

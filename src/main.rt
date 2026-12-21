@@ -45,6 +45,7 @@ SELECT [DISTINCT] * | columns FROM table [AS alias] [INDEXED BY name | NOT INDEX
 Project a numeric column with arithmetic or bitwise operators and a constant. LIMIT accepts integer expressions.
 Use upper, lower, length, typeof, round or concat on one column or aggregate. Concat also takes literal text.
 Use COALESCE or IFNULL with one column, literals and parameters.
+Select literals and ? alongside columns. UNION ALL combines up to eight SELECTs with one LIMIT and OFFSET.
 Without FROM, SELECT evaluates constant expressions including CASE, COALESCE and IFNULL.
 VALUES accepts up to 64 rows of 64 expressions, including in a subquery or CTE.
 Read up to two nested FROM (SELECT ...) or WITH results. A CTE may name its columns.

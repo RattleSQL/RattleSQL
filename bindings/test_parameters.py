@@ -38,6 +38,32 @@ class TypedParameters(unittest.TestCase):
                         self.assertEqual([tuple(map(type, row)) for row in rows], types)
         self.assertEqual(self.path.read_bytes(), self.image)
 
+    def test_union_pages(self):
+        # Page across every pair of scans, misses, summaries and projections.
+        # OFFSET consumes result rows, including an empty input's COUNT.
+        arms = [
+            ("SELECT ? AS tag,?", ["tag", b""]),
+            ("SELECT ?,id FROM names WHERE id<?", [b"", 0]),
+            ("SELECT ? AS source,label FROM names WHERE id<?", [None, 4]),
+            ("SELECT ?,raw FROM sample WHERE raw=?", [-2**63, "a\0b"]),
+            ("SELECT ?,count(*) AS n FROM names WHERE id>=?", ["none", 90]),
+            ("SELECT ? AS tag,sum(n) AS n FROM sample WHERE id=?", ["absent", -1]),
+            ("SELECT ?,row_number() OVER (ORDER BY id) FROM names WHERE id<=?", [b"\0", 2]),
+            ("SELECT ?,id FROM (SELECT id FROM names ORDER BY id DESC LIMIT ?) q", ["雪", 2]),
+        ]
+        with closing(sqlite3.connect(self.path.as_uri() + "?mode=ro&immutable=1", uri=True)) as ref, \
+                closing(rattlesql.connect_image(self.image)) as db:
+            for (left, a), (right, b), take, skip in product(arms, arms, (0, 1, 2, 8), (0, 1, 3, 8)):
+                sql = f"{left} UNION ALL {right} LIMIT ? OFFSET ?"
+                args = a + b + [take, skip]
+                expected = ref.execute(sql, args)
+                actual = db.execute(sql, args)
+                self.assertEqual([d[0] for d in actual.description], [d[0] for d in expected.description], sql)
+                rows, reference = actual.fetchall(), expected.fetchall()
+                self.assertEqual(rows, reference, (sql, args))
+                self.assertEqual([tuple(map(type, r)) for r in rows],
+                                 [tuple(map(type, r)) for r in reference], (sql, args))
+
     def test_frame_parameter_budget(self):
         # A constant BLOB is a bound operand. Each returned copy still
         # consumes the same space as a value read from a selected row.

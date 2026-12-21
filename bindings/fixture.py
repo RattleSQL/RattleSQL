@@ -63,6 +63,27 @@ def parameter_cases(path):
         cases = [("SELECT id FROM names WHERE label LIKE ? ORDER BY id", [pattern])
                  for pattern in ("_", "A\0b", "é", "雪_", "%ow%", "", None)]
         cases.extend([
+            ("SELECT ? AS source,id,raw,? AS batch FROM sample WHERE id<=? UNION ALL "
+             "SELECT ?,id,label,? FROM names WHERE id>=? LIMIT ? OFFSET ?",
+             ["a\0b", b"\0\xff", 2, b"", "雪", 7, 4, 1]),
+            ("SELECT ? AS tag,id FROM sample WHERE id>? UNION ALL SELECT ?,id FROM names WHERE id<?",
+             ["invisible", 90, None, 0]),
+            ("SELECT ?,?,NULL,x'ff',x'',-9223372036854775808,1.0,? FROM sample WHERE id=?",
+             [b"", "it'\0s", 2**63-1, 2]),
+            ("SELECT ? AS tag,id,? AS tag FROM names ORDER BY tag,id DESC LIMIT ?", [b"", None, 4]),
+            ("SELECT DISTINCT ? AS tag,k,?,? FROM prices ORDER BY 1,k", [b"\0x", "hi", b"hi"]),
+            ("SELECT ? AS kind,k,count(*) FROM prices GROUP BY k ORDER BY k", ["total"]),
+            ("SELECT ? AS kind,count(*),?,sum(n) FROM sample WHERE id>?", ["empty", -2**63, 90]),
+            ("SELECT ? AS kind,count(*),? FROM sample WHERE s=?", ["hit", b"\0"*9, "a\0b"]),
+            ("SELECT ? AS tag,label,row_number() OVER (ORDER BY id) FROM names ORDER BY id", ["雪"]),
+            ("SELECT ? AS kind,id,label FROM (SELECT id,label FROM names WHERE id<? ORDER BY id DESC) q "
+             "ORDER BY kind,id", ["name", 4]),
+            ("SELECT ? AS tag,count(*) FROM (SELECT id FROM names WHERE id>?) q", [b"missing", 80]),
+            ("SELECT ? AS tag,k,value FROM keyed WHERE k>=? ORDER BY k DESC", ["key", 9]),
+            ("SELECT ? AS tag,s,id FROM sample INDEXED BY words WHERE s=? ORDER BY id", [b"\0", "a\0b"]),
+            ("SELECT ? AS tag,a.id,b.label FROM sample a LEFT JOIN names b ON a.id=b.id "
+             "WHERE a.id>=? ORDER BY a.id", [None, 8]),
+            ("SELECT DISTINCT ? AS tag,?,? FROM sample LIMIT ?", [None, b"\0\xff"*3000, "雪"*1500, 1]),
             ("SELECT ? AS first,? AS first UNION ALL SELECT ?,? UNION ALL SELECT ?,?",
              [None, b"\0\xff", -2**63, 2**63-1, "a\0b", "雪"]),
             ("SELECT id AS k,s FROM sample WHERE id<? UNION ALL SELECT id,label FROM names WHERE id>=? "
@@ -1850,6 +1871,12 @@ DATA_ERRORS = [
 
 
 REJECTED = [
+    ("SELECT ? AS tag,id FROM sample LIMIT 0", []),
+    ("SELECT ?,id FROM sample", [1, 2]),
+    ("SELECT ? AS tag,id FROM sample WHERE tag=?", ["x", "x"]),
+    ("SELECT ?1,id FROM sample", ["x"]),
+    ("SELECT ? AS tag,id FROM sample UNION ALL SELECT ?,missing FROM names LIMIT 1", ["a", "b"]),
+    ("SELECT ?,id FROM sample ORDER BY 3", [b""]),
     ("SELECT ? AS name UNION ALL SELECT id,s FROM sample LIMIT 1", [1]),
     ("SELECT ? UNION ALL SELECT missing FROM sample LIMIT 0", [None]),
     ("SELECT ? UNION ALL SELECT ?", [1]),

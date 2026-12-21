@@ -27,6 +27,7 @@ pub enum Shape {
 #[derive(Clone, PartialEq)]
 pub enum Kind {
     Key,
+    Constant, // populated by a transform even when the input is empty
     All,
     Count(bool), // DISTINCT argument
     Sum(bool),
@@ -558,6 +559,7 @@ impl Summary<'_> {
     pub fn step(&mut self, row: &Row, real: &[bool]) -> Check<()> {
         if row.fields.len() != real.len() { return Err("record does not match declared columns"); }
         for m in &mut self.measures {
+            if matches!(m.kind, Kind::Constant) { continue; }
             if m.filter.is_empty() || crate::filter::qualifies(m.filter, row)? {
                 m.state.step(m.kind, std::slice::from_ref(row), 0, m.slot, real)?;
             }
@@ -567,14 +569,17 @@ impl Summary<'_> {
 
     fn finish(self) -> Check<Vec<Value>> {
         let mut fields = Vec::new();
-        for m in self.measures { fields.push(m.state.number(m.kind)?); }
+        for m in self.measures {
+            fields.push(if matches!(m.kind, Kind::Constant) { Value::Null } else { m.state.number(m.kind)? });
+        }
         Ok(fields)
     }
 }
 
 impl Groups {
     pub fn stream(&self, slots: &[usize]) -> Option<Summary<'_>> {
-        if self.explicit || !self.computed.is_empty() || self.kinds.iter().any(|k| !k.numeric() || k.distinct()) {
+        if self.explicit || !self.computed.is_empty()
+            || self.kinds.iter().any(|k| !(k.numeric() || matches!(k, Kind::Constant)) || k.distinct()) {
             return None;
         }
         let mut measures = Vec::new();
@@ -677,7 +682,8 @@ impl Groups {
             let mut fields = Vec::new();
             for i in 0..slots.len() {
                 let kind = &self.kinds[i];
-                let value = if matches!(kind, Kind::Key) {
+                let value = if matches!(kind, Kind::Constant) { Value::Null }
+                else if matches!(kind, Kind::Key) {
                     match key_row {
                         Some(id) => copy(&rows[id], slots[i], real, &mut room)?,
                         None => Value::Null, // scalar aggregate over empty input

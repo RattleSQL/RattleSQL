@@ -610,6 +610,9 @@ class GroupTests(DatabaseCase):
                        WITH RECURSIVE s(i) AS (VALUES(0) UNION ALL SELECT i+1 FROM s WHERE i<65536)
                        INSERT INTO t SELECT i,CASE WHEN i%3>0 THEN i END,i%5 FROM s;""")
         self.compare(
+            "SELECT 'summary',count(*),sum(id),NULL,avg(v),x'ff' FROM t",
+            "SELECT 'summary',count(*),sum(id) FROM (SELECT id FROM t)",
+            "SELECT 'summary',count(*),count(*) OVER (),sum(id) FROM t",
             "SELECT count(*),count(v),sum(id),avg(v),total(v),sum(r),sum(rowid) FROM t",
             "SELECT sum(v) FILTER (WHERE id<10),count(*) FILTER (WHERE v IS NULL),total(v) FILTER (WHERE id<0),"
             "sum(v) FILTER (WHERE v IS NULL),avg(r) FILTER (WHERE id<6) FROM t",

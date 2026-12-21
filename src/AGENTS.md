@@ -95,6 +95,9 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   Keep the indexed album and the full catalogue in `make catalogue`. Resolve named windows after
   WHERE and HAVING. Use the last matching declaration and retain the exact quote delimiters.
   SQLite 3.45 to 3.53 treat `w` and `"w"` as different window names. Test each spelling.
+- A literal with FROM never expands like a star. Borrow from the statement for plain projections,
+  including subqueries. For ORDER BY aliases, ordinals and DISTINCT keep the calculated value, never
+  its placeholder slot. Include the type in key identity. Check test_projection_literals and test_union_pages.
 - Split UNION ALL only on top-level tokens. Bind each SELECT with its own parameter slice, even
   after the shared LIMIT is exhausted. Pagination counts emitted rows, never Stats.matched from
   a COUNT scan. Carry visits into joins and membership. Preserve repeated roots and callback errors.
@@ -360,7 +363,8 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   Carry its FILTER to the final hidden slot. Test independent FILTER parameters on both operands and
   overflow on a filtered sum in test_mod_aggregates and bindings/fixture.py.
   Preserve the lone count(*) shortcut with a sign or constant. For other scalar summaries, stream only
-  when every slot (including hidden operands) is a numeric, non-DISTINCT aggregate. MIN and MAX keep
+  when each input is a numeric, non-DISTINCT aggregate. A literal takes no input. Reserve its output
+  and apply it once after aggregation, even on an empty table. MIN and MAX keep
   a row position. Keep those buffered. Qualify each input once per measure, then share Groups::complete
   for expressions, HAVING and window slots. Check test_streaming_summary and make summaries.
   Charge every copy within a subquery row, then discard its budget. See test_summary_copy_budget.

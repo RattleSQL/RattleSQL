@@ -192,6 +192,28 @@ offset skips nothing. Use an explicit ORDER BY to keep pages stable. Offset pagi
 still visits skipped matches. `count(1)` counts every matching row just like `count(*)`.
 A positive offset skips the single count result.
 
+### Labeling results
+
+Artist 1, album 1 and track 1 are three different things. On main, tag each
+row with its source. The labels can also be bound parameters.
+
+```sql
+SELECT 'artist' AS kind, ArtistId AS id, Name AS title FROM Artist WHERE ArtistId=1
+UNION ALL SELECT 'album', AlbumId, Title FROM Album WHERE AlbumId=1
+UNION ALL SELECT 'track', TrackId, Name FROM Track WHERE TrackId=1;
+```
+
+| kind | id | title |
+|---|---:|---|
+| artist | 1 | AC/DC |
+| album | 1 | For Those About To Rock We Salute You |
+| track | 1 | For Those About To Rock (We Salute You) |
+
+This lookup decodes three records in six data page visits on Chinook.
+A literal keeps its own type, including NULL, REAL and BLOB. Use AS to name
+it. For example, `SELECT 'track' AS kind, count(*) FROM Track WHERE TrackId=0`
+returns `["track",0]` even when the input is empty.
+
 ### Combining queries
 
 On main, `UNION ALL` streams two to eight SELECTs in sequence. Keep every row,

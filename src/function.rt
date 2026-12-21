@@ -56,6 +56,7 @@ impl Slice {
 // input. Keep NULL separate from false until a WHERE test consumes it.
 #[derive(PartialEq)]
 pub enum Key {
+    Literal(Value),
     ModConstant(Value, bool), // true if the constant is the dividend
     ModName(crate::sql::Reference), // second column, before binding FROM
     ModColumn(usize), // second physical slot, including the rowid sentinel
@@ -84,6 +85,8 @@ impl Key {
 
     pub fn same(&self, other: &Key) -> bool {
         match (self, other) {
+            (Key::Literal(Value::Real(a)), Key::Literal(Value::Real(b))) => a.to_bits() == b.to_bits(),
+            (Key::Literal(a), Key::Literal(b)) => a == b,
             (Key::ModColumn(a), Key::ModColumn(b)) => a == b,
             (Key::ModConstant(a, x), Key::ModConstant(b, y)) => x == y && match (a, b) {
                 (Value::Real(l), Value::Real(r)) => l.to_bits() == r.to_bits(),
@@ -104,6 +107,7 @@ impl Key {
 
     pub fn evaluate(&self, cell: &Cell<'_>, room: &mut usize) -> Check<Value> {
         match self {
+            Key::Literal(v) => crate::group::copy_value(v, false, room),
             // Like Turso's IsNull instruction, inspect only the storage class.
             Key::NullTest(negate) => Ok(Value::Integer((matches!(cell, Cell::Null) != *negate) as i64)),
             Key::ModConstant(v, true) => scalar::modulo(&v.cell(), cell),
@@ -402,6 +406,9 @@ pub fn apply<'a, F: Fn(usize) -> Check<Cell<'a>>>(calculations: &'a [(usize, Cal
     for (i, calc) in calculations {
         let cell = &cells[*i];
         cells[*i] = match calc {
+            // Stream literals directly from the prepared plan. A sort or
+            // group that retains a key pays for its own copy in evaluate.
+            Calculation::Key(Key::Literal(v)) => v.cell(),
             Calculation::Arithmetic(op) => op.apply(cell)?,
             Calculation::Fallback { constant, prefer_column } => {
                 if *prefer_column && !matches!(cell, Cell::Null) { continue; }

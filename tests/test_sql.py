@@ -22,6 +22,50 @@ class QueryTests(DatabaseCase):
         finally:
             db.close()
 
+    def test_projection_literals(self):
+        self.create("""CREATE TABLE t1 (id TEXT PRIMARY KEY, val TEXT);
+                       CREATE TABLE t2 (id TEXT PRIMARY KEY, val TEXT);
+                       INSERT INTO t1 VALUES ('1','apple'),('2','banana');
+                       INSERT INTO t2 VALUES ('3','xenon'),('4','yam');
+                       CREATE TABLE t(id INTEGER PRIMARY KEY,k INTEGER,s TEXT);
+                       CREATE INDEX ix ON t(k);
+                       INSERT INTO t VALUES(1,4,'A'),(2,4,'B'),(3,5,'C');
+                       CREATE TABLE keyed(s TEXT,k INTEGER PRIMARY KEY DESC) WITHOUT ROWID;
+                       INSERT INTO keyed SELECT s,id FROM t;""")
+        # First two statements in Turso's union_all.sqltest.
+        self.compare(
+            "SELECT 'A' AS dim, val FROM t1 UNION ALL SELECT 'B' AS dim, val FROM t2",
+            "SELECT 'A' AS dim, val FROM t1 WHERE val = 'apple' UNION ALL "
+            "SELECT 'B' AS dim, val FROM t2 WHERE val = 'xenon'",
+            "SELECT 'it''s snow',val,1 AS n,-9223372036854775808,1.0,0x10,x'00FF',NULL FROM t1",
+            "SELECT 'tag',*,NULL,0.25 FROM t ORDER BY id DESC",
+            "SELECT 'tag' AS k,k FROM t ORDER BY k,id DESC",
+            "SELECT 'tag' AS k,k FROM t ORDER BY t.k DESC,id",
+            "SELECT 'tag' AS k,id FROM t WHERE k=4 ORDER BY id",
+            "SELECT 1 FROM t WHERE k=4 ORDER BY id LIMIT 1 OFFSET 1",
+            "SELECT DISTINCT 'tag' AS tag,k,NULL,1,1.0 FROM t ORDER BY 1,2 DESC",
+            "SELECT DISTINCT 'same' FROM t",
+            "SELECT DISTINCT 1 FROM t WHERE id<0",
+            "SELECT 'tag',s,k FROM keyed ORDER BY k DESC",
+            "SELECT DISTINCT 'tag',s,k FROM keyed ORDER BY 1,k DESC",
+            "SELECT 'K',k,count(*) FROM t GROUP BY k ORDER BY 2",
+            "SELECT 'empty',count(*),sum(k),x'ff',1.0 FROM t WHERE id<0",
+            "SELECT count(*),'tag',min(s),x'' FROM t HAVING count(*)>0",
+            "SELECT 'tag' AS label,count(*) FROM t GROUP BY label",
+            "SELECT 'tag',id,row_number() OVER (ORDER BY s) FROM t ORDER BY id",
+            "SELECT 'tag',id FROM t WHERE id IN (SELECT id FROM t WHERE k=4)",
+            "SELECT 'tag',a.s,b.k FROM t a LEFT JOIN t b ON a.id=b.k ORDER BY a.id",
+            "SELECT 'tag',k FROM (SELECT k FROM t ORDER BY id) a ORDER BY 1,k",
+            "SELECT tag,k FROM (SELECT 'tag' AS tag,k FROM t) q ORDER BY k",
+            "SELECT NULL AS label, count(*) FROM (SELECT k FROM t WHERE id<0) q",
+        )
+        for sql in ("SELECT 'x' AS tag,k FROM t WHERE tag='x'", "SELECT ? FROM t LIMIT 0",
+                    "SELECT x'0' FROM t", "SELECT 'x' + id FROM t", "SELECT 'x' AS FROM t",
+                    "SELECT 'a' AS dim,val FROM t1 WHERE id IN (SELECT id FROM t1 WHERE val='apple')",
+                    "SELECT ?1,id FROM t", "SELECT 'x',missing FROM t LIMIT 0"):
+            with self.subTest(sql=sql):
+                self.cli(sql, error=True)
+
     def test_union_all(self):
         self.create("""CREATE TABLE co(x);
                        INSERT INTO co VALUES(3),(1),(1),(2);
@@ -77,6 +121,8 @@ class QueryTests(DatabaseCase):
             self.compare(query)
 
         sql = "SELECT 'a' UNION ALL SELECT s FROM t INDEXED BY ix WHERE k=4 UNION ALL SELECT s FROM t"
+        trace("SELECT 'tag',k,id FROM t INDEXED BY ix WHERE k=4 ORDER BY id", [(3, 2)])
+        trace("SELECT 'tag',s FROM t INDEXED BY ix WHERE k=4 ORDER BY id LIMIT 1", [(3, 1), (2, 1)])
         trace(sql, [(3, 2), (2, 2), (2, 3)])
         trace(sql + " LIMIT 0", [])
         trace(sql + " LIMIT 1", [])
