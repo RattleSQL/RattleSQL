@@ -847,6 +847,14 @@ Bare keys start with an ASCII letter, `_` or `$`. Digits can follow.
 Quote literal names like `true`, `false`, `null`, `Inf` and `NaN`, including
 before `_` or `$`. Direct path reads, edits and table functions require strict JSON.
 
+`json()` also accepts single quotes, line and block comments, hexadecimal integers,
+leading plus signs and omitted zeros next to a decimal point. For example,
+`[/*pick*/0x36,+2,54.,.5,NaN,Infinity]` becomes `[54,2,54.0,0.5,null,9e999]`.
+The last value is JSON text. Extracting it as a non-finite SQL number is unsupported.
+In strings, `\x41` becomes `\u0041`. Use `\u000b` for a vertical tab.
+SQLite versions disagree on `\v`, a zero escape followed by a digit and raw control
+characters in strings. RattleSQL rejects all three.
+
 ```sql
 SELECT json_extract(titles, '$[0]'), json_extract(titles, '$[9]')
 FROM (SELECT json_group_array(Name ORDER BY TrackId) AS titles

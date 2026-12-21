@@ -15,6 +15,11 @@ The upstream revision is [e716c4d73a63](https://github.com/tursodatabase/turso/t
   supplies the ASCII identifier rule for json(). [RattleSQL](../../src/json.rt) checks reserved
   names against SQLite and emits quoted text directly. See the [object cases](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/json/default.sqltest#L4-L31)
   and the json_quote case at line 2473 for the JSON subtype.
+* [Whitespace and comments](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/json/jsonb.rs#L4846-L4915)
+  and [hexadecimal integers](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/json/jsonb.rs#L1625-L1668)
+  inform the token reader in json.rt. It normalizes strings and numbers while reading text,
+  without a JSONB buffer. Compare json.sqltest lines 32–102 and 3734–3753. Test all four
+  line terminators, escapes and unsigned overflow in test_normalize_tokens.
 * [json_remove](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/json/ops.rs#L51-L84)
   applies [paths](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/json/path.rs#L170-L196)
   in sequence. Turso edits a [JSONB buffer](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/json/jsonb.rs#L3361-L3385)

@@ -194,6 +194,8 @@ BATCHES = [
      ['{"disc":[[54,2,54,2,54,2,54,2,54,2,54,9999],[54]]}'], (13, 3, 2)),
     ("normalize request", JSON_BATCH.replace("json_each(?)", "json_each(json(?),?)") + " ORDER BY w.key",
      ["{ids:[54,2,54,9999,],}", "$.ids"], (4, 3, 2)),
+    ("annotated request", JSON_BATCH.replace("json_each(?)", "json_each(json(?),?)") + " ORDER BY w.key",
+     ["{/*pick*/'ids':[0x36,+2,// repeat\n54,9999,],}", "$.ids"], (4, 3, 2)),
     ("normalize discs", "SELECT w.fullkey,w.atom,t.Name FROM (SELECT id,atom,fullkey FROM json_tree(json(?))) w "
      "LEFT JOIN Track t ON t.TrackId=w.atom WHERE w.atom IS NOT NULL ORDER BY w.id",
      ["{disc:[54,2,],encore:[54,9999,],}"], (4, 3, 2)),

@@ -928,6 +928,164 @@ impl Reader<'_> {
         true
     }
 
+    // Turso's skip_whitespace_and_comments, used only between tokens
+    // when emitting normalized text. A block comment must close.
+    fn spacing(&mut self, relaxed: bool) -> Check<()> {
+        self.space();
+        if !relaxed { return Ok(()); }
+        loop {
+            match &self.b[self.i..] {
+                [b'/', b'/', ..] => {
+                    self.i += 2;
+                    while self.i < self.b.len() && !self.line_end() { self.i += 1; }
+                }
+                [b'/', b'*', ..] => {
+                    self.i += 2;
+                    while !self.b[self.i..].starts_with(b"*/") {
+                        if self.i == self.b.len() { return Err(INVALID); }
+                        self.i += 1;
+                    }
+                    self.i += 2;
+                }
+                [11 | 12, ..] => self.i += 1,
+                [0xc2, 0xa0, ..] => self.i += 2,
+                [0xe1, 0x9a, 0x80, ..] | [0xe2, 0x80, 0x80..=0x8a | 0xa8 | 0xa9 | 0xaf, ..]
+                | [0xe2, 0x81, 0x9f, ..] | [0xe3, 0x80, 0x80, ..] | [0xef, 0xbb, 0xbf, ..] => self.i += 3,
+                _ => return Ok(()),
+            }
+            self.space();
+        }
+    }
+
+    fn line_end(&mut self) -> bool {
+        if self.eat(b'\r') { self.eat(b'\n'); return true; }
+        if self.eat(b'\n') { return true; }
+        if matches!(&self.b[self.i..], [0xe2, 0x80, 0xa8 | 0xa9, ..]) {
+            self.i += 3;
+            return true;
+        }
+        false
+    }
+
+    // Keep UTF-8 spans and ordinary escapes byte-for-byte. Split a span
+    // only at ASCII delimiters, or just after a whole line continuation.
+    fn quoted(&mut self, doc: &mut Document<'_>) -> Check<()> {
+        let quote = self.peek();
+        self.i += 1;
+        doc.write("\"")?;
+        let mut start = self.i;
+        loop {
+            let c = self.peek();
+            if c < 32 { return Err(INVALID); }
+            let at = self.i;
+            self.i += 1;
+            if c == quote {
+                doc.copy(start, at)?;
+                return doc.write("\"");
+            }
+            if c == b'"' {
+                doc.copy(start, at)?;
+                doc.write("\\\"")?;
+            } else if c == b'\\' {
+                if b"\"\\/bfnrt".contains(&self.peek()) { self.i += 1; continue; }
+                if self.eat(b'u') { self.hex_digits(4)?; continue; }
+                doc.copy(start, at)?;
+                if self.eat(b'\'') { doc.write("'")?; }
+                else if self.eat(b'x') {
+                    self.hex_digits(2)?;
+                    doc.write("\\u00")?;
+                    doc.copy(self.i-2, self.i)?;
+                } else if self.eat(b'0') && !self.peek().is_ascii_digit() {
+                    doc.write("\\u0000")?;
+                } else if !self.line_end() {
+                    // SQLite 3.46 and 3.53 disagree on \v and \01.
+                    return Err(INVALID);
+                }
+            } else { continue; }
+            start = self.i;
+        }
+    }
+
+    fn hex_digits(&mut self, count: usize) -> Check<u32> {
+        let mut code = 0;
+        for _ in 0..count {
+            code = code * 16 + (self.peek() as char).to_digit(16).ok_or(INVALID)?;
+            self.i += 1;
+        }
+        Ok(code)
+    }
+
+    fn normalized_value(&mut self, doc: &mut Document<'_>) -> Check<&'static str> {
+        let start = self.i;
+        match self.peek() {
+            b'"' | b'\'' => { self.quoted(doc)?; Ok("text") }
+            b'{' | b'[' | b't' | b'f' => {
+                let kind = self.value()?;
+                doc.copy(start, self.i)?;
+                Ok(kind)
+            }
+            b'n' | b'N' | b'q' | b'Q' | b's' | b'S' => {
+                while self.peek().is_ascii_alphabetic() { self.i += 1; }
+                let word = &self.b[start..self.i];
+                if word != b"null" && !word.eq_ignore_ascii_case(b"nan")
+                    && !word.eq_ignore_ascii_case(b"qnan") && !word.eq_ignore_ascii_case(b"snan") {
+                    return Err(INVALID);
+                }
+                doc.write("null")?;
+                Ok("null")
+            }
+            _ => self.normalized_number(doc),
+        }
+    }
+
+    fn normalized_number(&mut self, doc: &mut Document<'_>) -> Check<&'static str> {
+        if self.eat(b'-') { doc.write("-")?; } else { self.eat(b'+'); }
+        let start = self.i;
+        if matches!(self.peek(), b'i' | b'I') {
+            while self.peek().is_ascii_alphabetic() { self.i += 1; }
+            let word = &self.b[start..self.i];
+            if !word.eq_ignore_ascii_case(b"inf") && !word.eq_ignore_ascii_case(b"infinity") { return Err(INVALID); }
+            doc.write("9e999")?;
+            return Ok("real");
+        }
+        // Like Turso serialize_int5, keep the sign separate (including
+        // negative zero) and saturate only after the full u64 range.
+        if matches!(&self.b[start..], [b'0', b'x' | b'X', ..]) {
+            self.i += 2;
+            let mut value = Some(0u64);
+            while let Some(digit) = (self.peek() as char).to_digit(16) {
+                self.i += 1;
+                value = value.and_then(|x| x.checked_mul(16)).and_then(|x| x.checked_add(digit as u64));
+            }
+            if self.i == start+2 { return Err(INVALID); }
+            if let Some(x) = value {
+                doc.write(&x.to_string())?;
+                return Ok("integer");
+            }
+            doc.write("9.0e999")?;
+            return Ok("real");
+        }
+        // Fill in a missing zero without rounding the mantissa or
+        // changing the spelling of the exponent.
+        let leading = self.peek() == b'.';
+        if leading { doc.write("0")?; }
+        else if !self.eat(b'0') { self.digits()?; }
+        let mut kind = "integer";
+        let mut from = start;
+        if self.eat(b'.') {
+            kind = "real";
+            if leading || self.peek().is_ascii_digit() { self.digits()?; }
+            else {
+                doc.copy(start, self.i)?;
+                doc.write("0")?;
+                from = self.i;
+            }
+        }
+        if self.exponent()? { kind = "real"; }
+        doc.copy(from, self.i)?;
+        Ok(kind)
+    }
+
     // ASCII subset of Turso's is_json5_id_char. A digit can continue
     // an unquoted key but cannot start one. Values never use this rule.
     fn bare_key(&mut self) -> Check<()> {
@@ -961,12 +1119,15 @@ impl Reader<'_> {
         if !self.eat(b'0') { self.digits()?; }
         let mut kind = "integer";
         if self.eat(b'.') { self.digits()?; kind = "real"; }
-        if self.eat(b'e') || self.eat(b'E') {
-            if !self.eat(b'-') { self.eat(b'+'); }
-            self.digits()?;
-            kind = "real";
-        }
+        if self.exponent()? { kind = "real"; }
         Ok(kind)
+    }
+
+    fn exponent(&mut self) -> Check<bool> {
+        if !self.eat(b'e') && !self.eat(b'E') { return Ok(false); }
+        if !self.eat(b'-') { self.eat(b'+'); }
+        self.digits()?;
+        Ok(true)
     }
 
     // Compare escapes to all candidate ASCII path labels while reading the
@@ -983,12 +1144,7 @@ impl Reader<'_> {
                 c = self.peek();
                 self.i += 1;
                 if c == b'u' {
-                    let mut code = 0;
-                    for _ in 0..4 {
-                        let digit = (self.peek() as char).to_digit(16).ok_or(INVALID)?;
-                        code = code * 16 + digit;
-                        self.i += 1;
-                    }
+                    let code = self.hex_digits(4)?;
                     if code > 127 && !ended { matches = 0; }
                     // SQLite stops comparing at an escaped zero in a
                     // label. Keep validating everything up to the quote.
@@ -1069,10 +1225,9 @@ impl Reader<'_> {
         let mut hits = [None; MAX_PATHS];
         let mut names: [&[u8]; MAX_PATHS] = [&[]; MAX_PATHS];
         loop {
-            self.space();
+            self.spacing(writer.is_some())?;
             let start = self.i;
-            let kind = self.value()?;
-            if let Some(doc) = &mut writer { doc.copy(start, self.i)?; }
+            let kind = if let Some(doc) = &mut writer { self.normalized_value(doc)? } else { self.value()? };
             let mut pending = selected;
             let mut target = 0;
             while pending != 0 {
@@ -1088,7 +1243,7 @@ impl Reader<'_> {
                 stack.push(Frame { object: kind == "object", size: 0, count: 0, target, remaining: selected & !target });
             }
             loop {
-                self.space();
+                self.spacing(writer.is_some())?;
                 let depth = stack.len();
                 let Some(frame) = stack.last_mut() else {
                     if self.i != self.b.len() { return Err(INVALID); }
@@ -1116,7 +1271,7 @@ impl Reader<'_> {
                 member = self.i;
                 if frame.count > 0 {
                     if !self.eat(b',') { return Err(INVALID); }
-                    self.space();
+                    self.spacing(writer.is_some())?;
                     if let Some(doc) = &mut writer {
                         // Only after a complete member, and only before
                         // this container's own closing delimiter.
@@ -1144,9 +1299,8 @@ impl Reader<'_> {
                 if frame.object {
                     let key = self.i;
                     if let Some(doc) = &mut writer {
-                        if self.peek() == b'"' {
-                            self.string(0, &[])?;
-                            doc.copy(key, self.i)?;
+                        if matches!(self.peek(), b'"' | b'\'') {
+                            self.quoted(doc)?;
                         } else {
                             self.bare_key()?;
                             doc.write("\"")?;
@@ -1158,7 +1312,7 @@ impl Reader<'_> {
                         selected = self.string(selected, &names)?;
                     }
                     if let Some(ids) = &mut layout { ids.key(self.i-key); }
-                    self.space();
+                    self.spacing(writer.is_some())?;
                     if !self.eat(b':') { return Err(INVALID); }
                 }
                 frame.remaining &= !selected;

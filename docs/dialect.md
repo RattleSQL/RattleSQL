@@ -58,8 +58,8 @@ Python and Node. Page counts exclude the schema.
 ## Second sample
 
 The [second sample](https://rattlesql.dev/coverage.html#extra) asks about expressions,
-window functions and JSON. On SQLite 3.46.1 and 3.53.1, the checked CLI matched 368 of
-568 reads in order and refused 200 before returning a row. Of the 568, 470 test JSON.
+window functions and JSON. On SQLite 3.46.1 and 3.53.1, the checked CLI matched 381 of
+568 reads in order and refused 187 before returning a row. Of the 568, 470 test JSON.
 These cases exercise different features from the first sample. Keep the two scores separate.
 
 | Turso suite | Matched | Reads |
@@ -69,7 +69,7 @@ These cases exercise different features from the first sample. Keep the two scor
 | Arithmetic and math | 40 | 43 |
 | NULL | 6 | 6 |
 | Window functions | 29 | 37 |
-| JSON | 281 | 470 |
+| JSON | 294 | 470 |
 
 All 31 reads in the [json_tree block](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/json/default.sqltest#L3359-L3688)
 match. They check subtree paths, ordering, parent links and node IDs.
@@ -790,6 +790,8 @@ The caller can also send `{ids:[54,2,54,9999,],}`. Pass it through
 For two lists, `json_tree(json(?))` keeps the paths in
 `{disc:[54,2,],encore:[54,9999,],}`. Both queries return the same four titles
 through all three interfaces. Each visits three data pages and decodes two tracks.
+Sending `{/*pick*/'ids':[0x36,+2,54,9999,],}` with a line comment before the repeat
+gives the same result. The hexadecimal ID `0x36` and decimal 54 share one lookup.
 
 ### Two discs
 

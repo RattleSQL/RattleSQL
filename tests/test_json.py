@@ -37,10 +37,29 @@ class JsonTests(DatabaseCase):
         self.compare("SELECT json(?),json_valid(?)", ["["*1000 + "1," + "]"*1000]*2)
         self.compare("SELECT CASE WHEN 0 THEN json(?) ELSE json(?) END", ["{bad:}", docs[2]])
 
+    def test_normalize_tokens(self):
+        # Turso json.sqltest lines 32–102 and 3734–3753.
+        docs = [r"""{'a"b':"he\'s", 'q': 'he\'s "here"', a: 'z\\', b:' // /* , } '}""",
+                r"""['\0x', '\xFf', '\u00ff', '\\', 'a\/b', '\b\f\n\r\t', '\uD83D\uDE00']""",
+                r"""{'\x61': '\x41', a:"\x42", 'x':'雪💿',}""",
+                "/*abc*/{ /*def*/ aaa /* xyz */ : // tail\n 123 /* xyz */ , /* 123 */ } //end",
+                "[0x0,-0X0,+0xaBCdEf,-0xabcdef,0x8000000000000000,0xffffffffffffffff,0x10000000000000000]",
+                "[+0.0,-.3,+4.,4.e3,-0.,12.340E+02,2e-123, +Infinity, -Inf, iNf, nan, sNaN, QNAN]",
+                *["[1,// tail" + end + "'a\\" + end + "b',]" for end in ("\r", "\n", "\r\n", "\u2028", "\u2029")],
+                *["[" + w + "1," + w + "2]" for w in "\v\f\u00a0\u1680\u2000\u200a\u202f\u205f\u3000\ufeff"]]
+        self.create("CREATE TABLE t(doc TEXT)", 512, [(x,) for x in docs])
+        self.compare("SELECT rowid,json(doc),json_valid(doc) FROM t ORDER BY rowid")
+        self.compare("SELECT json_valid(x) FROM (SELECT json(doc) AS x FROM t)")
+        self.compare("SELECT json_extract(json(?),'$.a')", [docs[2]])
+        self.compare("SELECT fullkey,atom FROM json_tree(json(?)) ORDER BY id",
+                     ["{ /* song */ 'ids': [0x36, +2, 54., null,], }"])
+        self.compare("SELECT json_array(json(?)),json_set(?, ?, json(?))", [docs[0], "{}", "$.a", docs[4]])
+
     def test_normalize_combinations(self):
         rng = random.Random(331)
         labels = ["_", "$", "True", "null0", "a", "MNO_123$xyz", '"a b"', r'"\u0061"', '"雪"']
         values = ["[]", "{}", "null", "-0", "-0.30E-2", "1e+100", "false", "true",
+                  "/*id*/0x36", "NaN", "-Infinity", "+.2", "1.e3", r"'a\'b'", r"'\xAb'", "'雪'",
                   r'"}, ], :, \"x\", \\ ,\u00ff"', '"😀"']
         rows = []
         for _ in range(400):
@@ -60,10 +79,13 @@ class JsonTests(DatabaseCase):
         self.create("CREATE TABLE t(doc TEXT)")
         for doc in ("[,]", "{,}", "{a:}", "1,", "[1,,]", "{a:1,,}", "{3d:1}", "{a-b:1}",
                     "{a b:2}", "{a", "{a 1}", "{a:hello}", "{a:[1,}]", "[{},,2]", "{a:[1,],} tail",
-                    "{a:01}", "{雪:1}", r'{\u0061:1}', "{x:'hi'}", "{x:0x45}", "[/*x*/1,]",
+                    "{a:01}", "{雪:1}", r'{\u0061:1}', "{x:'hi}", "{x:0x}", "[/*x1,]",
+                    "/**", "/*/", "[1,//x\n,]", "[]/*x", "[]//x\u2029tail", "n/*n*/ull", "+/*x*/9", "0x 0",
+                    "1/*x*/2", r"'\v'", r"'\01'", r"'\x2'", r"'\u012'", r'"\z"', "'a\nb'", "'a\tb'", "'\\",
+                    "+nan", "-NaN", "++1", "+-0", ".e3", "-.", "0.e", "+0.0E+", "0x1.1", "[infX]", "NAN1",
                     "{true:0}", "{false_x:1}", "{null$:2}", "{NaN:0}", "{QNaN_1:2}", "{sNAn:3}",
                     "{inf:0}", "{INFINITY_:1}",
-                    "[1, //x\n]", "["*1001 + "2," + "]"*1001):
+                    "[1, //x]", "["*1001 + "2," + "]"*1001):
             with self.subTest(doc=doc[:50]):
                 self.cli("SELECT json(?)", "text:" + doc, error=True)
         for expr in ("? -> '$'", "? ->> '$'", "json_type(?)", "json_array_length(?)", "json_extract(?,'$.a')"):

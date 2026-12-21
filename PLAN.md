@@ -15,9 +15,9 @@ disposable files until locking, atomicity, durability and recovery have independ
 The pathless [writer](writer/README.md) and [SQL recovery demo](docs/transactions.md#one-query-two-answers)
 share a parser. Only disposable tests can persist a transaction.
 
-**Next action.** Extend json() in src/json.rt to single-quoted strings and comments.
-Use Turso json.sqltest lines 32 and 95. Preserve escapes, limits and strict one-argument json_valid().
-Test ambiguous line endings and invalid suffixes in test_json and bindings/fixture.py.
+**Next action.** Format JSON with json_pretty() in src/json.rt. Start with Turso json.sqltest lines 115–278.
+Keep output as ordinary SQL text. Cover empty containers, custom indentation, NULL and the shared byte budget.
+Gate SQLite comparisons on 3.46+ in test_json and bindings/fixture.py.
 Compare SQLite 3.46.1 and 3.53.1, then make dialect-extra-record catalogue with bound Chinook input.
 
 Run `make test matrix dialect` for reads. [The 358 reads](docs/dialect.md) compare one closed
@@ -45,7 +45,7 @@ The C API accepts paths and complete byte images. Column names arrive before sca
   shared library, then the current packages in fresh processes. Set `RATTLESQL_PREVIOUS` to reuse old builds.
   New drivers reject the old engine on import. Node must resolve native symbols before the first query.
 - `make bindings-corpus bindings-node-corpus` compares [91 queries](docs/corpus.md) with SQLite.
-  [959 binding cases](bindings/fixture.py) also compare integer, text, BLOB and NULL parameters on both sources.
+  [967 binding cases](bindings/fixture.py) also compare integer, text, BLOB and NULL parameters on both sources.
   [BINARY equality](docs/indexes.md#text-and-blob-parameters) can use a covering index.
   `make bindings-indexes` compares the Linux read traces with scans. No non-binary text comparisons.
   [Parameter slices](bindings/README.md#what-was-checked) have checked bounds and contents.
@@ -201,7 +201,7 @@ languages and the acceptance details are working proposals.
     The same 32 IDs repeated across 4,096 requests still visit four pages. Check 64 and 65 distinct IDs
     with test_distinct_probes. Track 1, its album and artist need three decoded records. Run `make scale catalogue`.
     [Three songs](https://rattlesql.dev/coverage.html#credits) shows four plans with per-table counts.
-  - A [second sample](docs/dialect.md#second-sample) matches 368/568. 470 statements test JSON.
+  - A [second sample](docs/dialect.md#second-sample) matches 381/568. 470 statements test JSON.
     Use `make dialect-extra` with SQLite 3.46+ and JSON. Keep the first 358 queries fixed.
     [COALESCE and IFNULL](docs/dialect.md#missing-composer-credits) support one column per table call.
     [All nine GLOB reads](docs/dialect.md#title-search) match. Filters accept a pattern from another column.
@@ -217,9 +217,10 @@ languages and the acceptance details are working proposals.
     Test paired counts on the four nested requests and the first 100 composer credits in `make catalogue`.
     Stream count(*) over 65,537 rows. Check test_aggregate_pairs and test_arithmetic_preserves_count_shortcut.
   - [REAL bounds](docs/cli.md#tables-and-filters) cover price filters, HAVING and fractional rowid ranges.
-  - [JSON reads](docs/cli.md#reading-json) match 281/470. Use `tests/test_json.py` for depth and edit cases.
+  - [JSON reads](docs/cli.md#reading-json) match 294/470. Use `tests/test_json.py` for depth and edit cases.
     [Bound requests](docs/dialect.md#a-batch-of-track-ids) with bare keys and trailing commas pass through json().
-    Compare normalization, strict validation and the shared text budget in test_normalize and test_normalize_limits.
+    Compare comments, quote escapes and numbers in test_normalize_tokens. Keep version-dependent escapes out.
+    Test strict validation and the shared text budget in test_normalize and test_normalize_limits.
     [json_remove](docs/dialect.md#removing-tracks) applies paths in order. Quoted labels and [#-N] work
     across JSON reads. [Path edits](docs/cli.md#editing-json-values) work on aggregates and subqueries.
     Compare ten Chinook edits and lookups through both drivers. Use test_edit_matrix for mixed path sequences.
