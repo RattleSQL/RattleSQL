@@ -37,6 +37,8 @@ def create(path, left, right, rng):
 def statements(offsets):
     conditions = ["ON a.k=b.k", "USING(k)", "NATURAL"]
     conditions.extend([
+        "ON a.k IS b.k", "ON b.k IS NOT DISTINCT FROM a.k AND v<w",
+        "ON a.k IS DISTINCT FROM b.k", "ON a.k IS b.k OR v=w",
         "ON a.k=b.k AND v<w", "ON v>w AND b.k=a.k", "ON a.k=b.k OR v=w",
         "ON a.k=b.k AND (v<9 OR w=4)", "ON NOT (a.k=b.k OR v>=w)", "ON a.k<>b.k",
     ])

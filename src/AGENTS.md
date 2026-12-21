@@ -218,6 +218,9 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   preserving a hidden rowid and each side's REAL affinity. Keep both operands even in COUNT(*).
   Compare mixed storage classes at the signed and floating-point boundaries in `tests/test_predicates.py`.
   Avoid rowid pruning under NOT, OR or CASE. A conditional equality cannot drive a join probe.
+  Only a required IS or IS NOT DISTINCT FROM can probe NULL keys. Visit every match and charge
+  each candidate before residual ON tests. A rowid in an outer join prefix can itself be NULL.
+  Keep test_null_matching and test_null_probe_budget in tests/test_join.py.
   Keep CASE jumps forward and local to one predicate program. A selected NULL must skip remaining
   guards. Test this with a later LIKE on BLOB data. Include every guard slot when skipping fields.
   Resolve IN subqueries in their own scope. Keep the empty set distinct from a set containing only NULL.

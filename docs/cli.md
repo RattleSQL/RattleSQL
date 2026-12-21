@@ -1859,7 +1859,8 @@ left row with every right row.
 
 #### Keeping unmatched rows
 
-An equality join skips missing and NULL references. LEFT JOIN keeps unmatched
+A join on `a.k = b.k` skips NULL keys. Use [IS](#comparing-nullable-columns) to match them.
+LEFT JOIN keeps unmatched
 left rows. **On main** RIGHT JOIN keeps unmatched right rows and FULL JOIN
 keeps both. Use ON with RIGHT or FULL. The OUTER keyword is optional.
 
@@ -2213,7 +2214,7 @@ ordinary INTEGER column. A bounded integer range includes fractional numbers
 between its endpoints and excludes nonnumeric storage classes. An open lower
 bound such as `k > 10` also matches stored TEXT and BLOB because they sort after numbers.
 
-A table filter can compare two columns using the same eight operators.
+A table filter can compare two columns using the same eight operators or [IS](#comparing-nullable-columns).
 Both must use BINARY collation. Compare INTEGER, rowid and REAL with each other,
 text with text, or BLOB and untyped columns with each other. A comparison
 between columns cannot drive an index seek. Qualify ambiguous names in joins.
@@ -2300,13 +2301,42 @@ ORDER BY i.id LIMIT ? OFFSET ?;
 ```
 
 `IS` and `IS NOT DISTINCT FROM` give the same answer. `IS NOT` and `IS DISTINCT FROM`
-give the opposite answer, even inside `NOT`. In a filter the right side can be a literal or a parameter.
-Compare numbers with numbers. Text respects BINARY, NOCASE or RTRIM. BLOBs compare byte for byte.
-You can also [return a flag](#sorting-by-a-match). Comparisons between two columns with `IS` are unsupported.
+give the opposite answer, even inside `NOT`. For a literal or a parameter, use the same kind of value as the column.
+Text respects BINARY, NOCASE or RTRIM. BLOBs compare byte for byte.
+You can also [return a flag](#sorting-by-a-match).
 
 `n IS TRUE` tests whether the numeric value is nonzero. `n IS 1` tests for exactly one.
 NULL satisfies neither `IS TRUE` nor `IS FALSE`. If a column or alias shadows a Boolean keyword,
 use an explicit comparison.
+
+#### Comparing nullable columns
+
+In Chinook, 210 invoices have a billing state that equals the customer's state.
+Another 202 have no state on either side. Should those count as matches?
+
+```sql
+SELECT count(*) FILTER (WHERE c.State = i.BillingState) AS known,
+       count(*) FILTER (WHERE c.State IS i.BillingState) AS agreed,
+       count(*) FILTER (WHERE c.State IS DISTINCT FROM i.BillingState) AS changed
+FROM Invoice i JOIN Customer c ON i.CustomerId = c.CustomerId;
+```
+
+On main this returns `[210,412,0]`. Use `IS` to count two NULLs as a match.
+`IS NOT` detects a change even when only one value is NULL. Replacing it with
+`<>` misses the transition to a missing composer on track 63.
+
+The same rule works in WHERE and ON. This [issue query](../tools/workloads.py)
+finds the other 13 unassigned issues when you pass 9, the ID of an unassigned issue.
+
+```sql
+SELECT b.id, b.title, b.owner_id
+FROM issues a JOIN issues b ON a.owner_id IS b.owner_id
+WHERE a.id = ? AND b.id <> a.id ORDER BY b.id;
+```
+
+Both columns need [compatible types](#tables-and-filters) and BINARY collation.
+If three rows on one side and two on the other have NULL keys, `IS` produces six
+pairs. Each counts toward the [join limit](#joining-tables).
 
 #### Matching text with a subquery
 

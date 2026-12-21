@@ -1932,6 +1932,18 @@ def parameter_cases(path):
             ("SELECT p.id,s.raw IS ? AS a,s.id IS DISTINCT FROM ? AS b FROM pairs p LEFT JOIN sample s "
              "ON p.x=s.id AND s.n IS NOT ? ORDER BY a,b,p.id", [None, 0, 1]),
         ])
+        cases.extend([
+            ("SELECT id,x,y FROM pairs WHERE x IS NOT y AND id>=? ORDER BY id", [1]),
+            ("SELECT id,r FROM pairs WHERE NOT (r IS DISTINCT FROM y) OR y IS ? ORDER BY id", [None]),
+            ("SELECT a.id,b.id FROM pairs a JOIN pairs b ON a.x IS NOT DISTINCT FROM b.y "
+             "WHERE b.id>? ORDER BY a.id,b.id", [0]),
+            ("SELECT a.id,b.id FROM pairs a LEFT JOIN pairs b ON a.id=b.y "
+             "WHERE a.x IS b.r OR b.id IS ? ORDER BY a.id,b.id", [3]),
+            ("SELECT count(*) FILTER(WHERE a.raw IS b.b),count(*) FILTER(WHERE a.raw=b.b) "
+             "FROM sample a LEFT JOIN sample b ON a.id=b.id WHERE a.id>?", [0]),
+            ("SELECT a.id,b.id,a.raw,b.raw FROM sample a JOIN sample b ON b.raw IS a.raw AND a.id<b.id "
+             "ORDER BY a.id,b.id LIMIT ?", [20]),
+        ])
         results = []
         for sql, params in cases:
             cursor = db.execute(sql, params)
@@ -2017,6 +2029,10 @@ DATA_ERRORS = [
 
 
 REJECTED = [
+    ("SELECT id FROM sample WHERE raw IS s LIMIT ?", [0]),
+    ("SELECT id FROM sample WHERE insensitive IS DISTINCT FROM s LIMIT ?", [0]),
+    ("SELECT a.id FROM pairs a JOIN pairs b ON a.x IS NOT DISTINCT b.y LIMIT ?", [0]),
+    ("SELECT id FROM pairs WHERE x IS other.id LIMIT ?", [0]),
     ("SELECT y+x FROM pairs UNION SELECT y+x FROM pairs ORDER BY x+y LIMIT ?", [0]),
     ("SELECT x+y FROM pairs UNION SELECT x+y FROM pairs ORDER BY x+r LIMIT ?", [0]),
     ("SELECT x+y FROM pairs UNION SELECT x+y FROM pairs ORDER BY x-y LIMIT ?", [0]),

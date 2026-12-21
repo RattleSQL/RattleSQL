@@ -1,7 +1,7 @@
 // Intentionally small grammar. Reject unknown syntax before reading any rows.
 use crate::{Check, scalar};
 use crate::function::{Calculation, Encoding, Key, LetterCase, Slice};
-use crate::filter::{ComparisonOp, Field, MAX_TERMS, Number, Step, Test};
+use crate::filter::{ColumnOp, ComparisonOp, Field, MAX_TERMS, Number, Step, Test};
 use crate::record::{Cell, Row, Value};
 use crate::tree::{Access, Bounds};
 use crate::sort::{ASC, Collation, Direction, Frame, Neighbor, Order, Pick, RowBound, Window, WindowArg, WindowCalc, WindowFunction,
@@ -217,14 +217,20 @@ fn offset_keys(t: &mut Tokens<'_>, table: &Table, scope: &Scope, split: usize,
 }
 
 // Prefer a rowid probe even when it is the last conjunct in the SQL.
-fn required_key(on: &[Step], table: &Table, split: usize) -> Option<(usize, usize)> {
+fn required_key(on: &[Step], table: &Table, split: usize) -> Option<(usize, usize, bool)> {
     let mut best = None;
     for pos in crate::filter::required_terms(on).into_iter().rev() {
-        let Step::Columns(x, ComparisonOp::Eq, y) = &on[pos] else { continue; };
+        let Step::Columns(x, op, y) = &on[pos] else { continue; };
+        // Turso Comparison::key_use keeps NULL in an IS probe.
+        let null_matching = match op {
+            ColumnOp::Compare(ComparisonOp::Eq) => false,
+            ColumnOp::Is(false) => true,
+            _ => continue,
+        };
         if x.real || y.real { continue; }
         let (Some(i), Some(j)) = (x.slot, y.slot) else { continue; };
         if (i < split) == (j < split) { continue; }
-        best = Some(if i < split { (i, j) } else { (j, i) });
+        best = Some(if i < split { (i, j, null_matching) } else { (j, i, null_matching) });
         if table.cols[i].alias || table.cols[j].alias { break; }
     }
     best
@@ -264,7 +270,7 @@ fn join_keys(t: &mut Tokens<'_>, table: &Table, scope: &mut Scope, split: usize,
             if let Some(i) = key {
                 if found == MAX_TERMS { return Err(PrepareError::Sql("too many shared JOIN columns")); }
                 scope.merged.push(j);
-                on.push(column_test(table, i, ComparisonOp::Eq, j)?);
+                on.push(column_test(table, i, ColumnOp::Compare(ComparisonOp::Eq), j)?);
                 if found != 0 { on.push(Step::And); }
                 found += 1;
             }
@@ -280,8 +286,8 @@ fn join_keys(t: &mut Tokens<'_>, table: &Table, scope: &mut Scope, split: usize,
             let a = text_slot(first, table, scope)?;
             let b = text_slot(second, table, scope)?;
             if (a < split) == (b < split) { return Err(PrepareError::Sql("expected a key on each JOIN input")); }
-            return Ok(if a < split { Keys::Columns(a, b, Some((x, y))) }
-                      else { Keys::Columns(b, a, Some((y, x))) });
+            let (a, b, x, y) = if a < split { (a, b, x, y) } else { (b, a, y, x) };
+            return Ok(Keys::Columns { a, b, slices: Some((x, y)), null_matching: false });
         }
         if let Some(keys) = offset_keys(t, table, scope, split, params, next)? { return Ok(keys); }
         conditions(t, table, scope, params, next, on, 0)?;
@@ -291,7 +297,7 @@ fn join_keys(t: &mut Tokens<'_>, table: &Table, scope: &mut Scope, split: usize,
             return Ok(Keys::Product(enabled));
         }
     }
-    let Some((a, b)) = required_key(on, table, split) else { return Ok(Keys::Product(true)); };
+    let Some((a, b, null_matching)) = required_key(on, table, split) else { return Ok(Keys::Product(true)); };
     if on.len() == 1 { on.clear(); }
     let x = &table.cols[a];
     let y = &table.cols[b];
@@ -303,7 +309,7 @@ fn join_keys(t: &mut Tokens<'_>, table: &Table, scope: &mut Scope, split: usize,
         return Err(PrepareError::Sql("JOIN needs matching INTEGER, BINARY text or BLOB keys"));
     }
     if !x.binary() || !y.binary() { return Err(PrepareError::Sql("JOIN needs BINARY collation")); }
-    Ok(Keys::Columns(a, b, None))
+    Ok(Keys::Columns { a, b, slices: None, null_matching })
 }
 
 pub struct JoinMode {
@@ -567,7 +573,7 @@ fn comparison_field(table: &Table, key: usize) -> Check<(Field, bool, bool)> {
     Ok((Field { slot: Some(col.stored), real: col.real }, numeric, col.text))
 }
 
-fn column_test(table: &Table, key: usize, op: ComparisonOp, other: usize) -> Check<Step> {
+fn column_test(table: &Table, key: usize, op: ColumnOp, other: usize) -> Check<Step> {
     let (a, numeric, text) = comparison_field(table, key)?;
     let (b, rhs_numeric, rhs_text) = comparison_field(table, other)?;
     if numeric != rhs_numeric || text != rhs_text { return Err("different column affinities"); }
@@ -944,8 +950,11 @@ fn predicate(t: &mut Tokens<'_>, table: &Table, visible: &Scope, params: &[Cell<
     let key = key_slot(t, table, visible, KeyUse::Input)?;
     if let Some(step) = stored_pattern(t, table, visible, params, next, booleans, Some(key))? { return Ok(step); }
     let mut probe = Tokens { rest: t.rest };
-    if let Some(op) = ComparisonOp::parse(probe.next()?) {
-        if !scalar::starts(&probe, booleans) {
+    let op = if probe.eat("is") { Some(ColumnOp::Is(is_negated(&mut probe)?)) }
+             else { ComparisonOp::parse(probe.next()?).map(ColumnOp::Compare) };
+    if let Some(op) = op {
+        // Leave bare IS TRUE/FALSE to identity, which rejects shadowed names.
+        if !scalar::starts(&probe, booleans || matches!(op, ColumnOp::Is(_))) {
             let other = key_slot(&mut probe, table, visible, KeyUse::Input)?;
             t.rest = probe.rest;
             return Ok(column_test(table, key, op, other)?);
@@ -1012,15 +1021,20 @@ pub(crate) fn null_test(t: &mut Tokens<'_>) -> Check<Option<bool>> {
     Ok(None)
 }
 
-// Projections precede FROM. Capture the operand now, then check its
-// affinity, collation and Boolean name when the source is known.
-fn identity(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) -> Prepared<Test> {
+fn is_negated(t: &mut Tokens<'_>) -> Check<bool> {
     // Turso's parser inverts the operator for DISTINCT FROM.
     let mut negated = t.eat("not");
     if t.eat("distinct") {
         t.expect("from")?;
         negated = !negated;
     }
+    Ok(negated)
+}
+
+// Projections precede FROM. Capture the operand now, then check its
+// affinity, collation and Boolean name when the source is known.
+fn identity(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) -> Prepared<Test> {
+    let negated = is_negated(t)?;
     if let Some(n) = boolean(t, true) { return Ok(Test::Boolean(n != 0, negated)); }
     let value = comparison_value(t, params, next)?;
     if matches!(value, Value::Null) { return Ok(if negated { Test::Present } else { Test::Missing }); }
@@ -3188,7 +3202,7 @@ fn select_join(selected: &mut [bool], join: &crate::join::Join) {
     for link in &join.links {
         select_predicates(selected, &link.on);
         match link.keys {
-            Keys::Columns(a, b, _) => { selected[a] = true; selected[b] = true; }
+            Keys::Columns { a, b, .. } => { selected[a] = true; selected[b] = true; }
             Keys::Rowid(_, key) | Keys::Offset { slot: key, .. } => selected[key] = true,
             Keys::Product(_) => {}
         }

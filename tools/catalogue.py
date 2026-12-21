@@ -1464,6 +1464,32 @@ FLAGS = [
     ("separate flags", CREDIT_FLAGS, [None, "", 60, 70, 4], (4, 2, 7)),
 ]
 
+# Invoices with a missing state on both sides disappear under ordinary
+# equality. The change at track 63 has just one missing credit.
+STATE_TOTALS = """SELECT count(*) FILTER (WHERE c.State = i.BillingState) AS same,
+       count(*) FILTER (WHERE c.State IS i.BillingState) AS agreed,
+       count(*) FILTER (WHERE c.State IS DISTINCT FROM i.BillingState) AS changed
+FROM Invoice i JOIN Customer c ON i.CustomerId = c.CustomerId
+WHERE i.InvoiceId >= ?"""
+BILLING = """SELECT i.InvoiceId, c.LastName, c.State, i.BillingState
+FROM Invoice i JOIN Customer c ON i.CustomerId = c.CustomerId
+WHERE c.State {} i.BillingState ORDER BY i.InvoiceId LIMIT ? OFFSET ?"""
+STATES = [
+    ("state totals", STATE_TOTALS, [1], (1, 13, 471)),
+    ("matching states", BILLING.format("IS"), [6, 0], (6, 13, 471)),
+    ("known states", BILLING.format("="), [6, 0], (6, 13, 471)),
+    ("changed states", BILLING.format("IS DISTINCT FROM"), [6, 0], (0, 13, 471)),
+]
+ADJACENT = """SELECT t.TrackId, p.Composer, t.Composer
+FROM Track t JOIN Track p ON p.TrackId = t.TrackId - ?
+WHERE t.Composer {} p.Composer AND t.TrackId BETWEEN ? AND ? ORDER BY t.TrackId"""
+CREDIT_PAIRS = [
+    ("same credits", ADJACENT.format("IS"), [1, 60, 70], (7, 116, 7006)),
+    ("same known credits", ADJACENT.format("="), [1, 60, 70], (0, 116, 7006)),
+    ("changed credits", ADJACENT.format("IS DISTINCT FROM"), [1, 60, 70], (4, 116, 7006)),
+    ("changed known credits", ADJACENT.format("<>"), [1, 60, 70], (3, 116, 7006)),
+]
+
 # AND binds more tightly than OR. Compare the complete ordered lists
 # before recording just a few rows for the page.
 TRACK_SEARCH = """SELECT t.TrackId, t.Name, a.Title
@@ -2142,6 +2168,7 @@ def run(app, env):
                                ("table counts", INVENTORIES), ("recordings", RECORDINGS), ("radio", RADIO),
                                ("numeric filters", NUMERIC_FILTERS), ("parentheses", PARENTHESES),
                                ("downloads", DOWNLOADS), ("composers", COMPOSERS), ("credit flags", FLAGS),
+                               ("billing states", STATES), ("credit pairs", CREDIT_PAIRS),
                                ("membership", MEMBERSHIP),
                                ("window collations", WINDOW_COLLATIONS), ("result collations", ORDER_COLLATIONS),
                                ("frame values", FRAME_VALUES + FRAME_EXPRESSIONS), ("moving", MOVING),
@@ -2169,6 +2196,8 @@ def run(app, env):
                     if any(row[3] + row[4] != params[0] or row[4] < 0 for row in answer["rows"]):
                         raise ValueError(f"invalid remaining airtime for {name}")
                     slots.append({"ms": params[0], "rows": answer["rows"]})
+                if sql == STATE_TOTALS and answer["rows"] != [[210, 412, 0]]:
+                    raise ValueError(f"unexpected state counts: {answer}")
                 if sql == CREDIT_FLAGS:
                     ids = [row[0] for row in answer["rows"]]
                     expected_ids = {None: [63, 64, 65, 66], "": [60, 61, 62, 63], WRITERS: [1, 6, 7, 8]}

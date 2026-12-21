@@ -8,7 +8,7 @@ use crate::tree::{self, Bounds};
 pub enum Keys {
     Rowid(bool, usize), // primary on the left, foreign column
     Offset { slot: usize, left: bool, subtract: bool, amount: i64 }, // adjust one declared rowid alias
-    Columns(usize, usize, Option<(Slice, Slice)>), // combined slots, optional substring on each side
+    Columns { a: usize, b: usize, slices: Option<(Slice, Slice)>, null_matching: bool },
     Product(bool), // an omitted or constant condition
 }
 
@@ -171,7 +171,7 @@ impl Link {
         // inputs and subsequent steps share the joined payload budget.
         let mut x = Vec::new();
         let mut y = Vec::new();
-        if let Keys::Columns(a, b, Some((first, second))) = self.keys {
+        if let Keys::Columns { a, b, slices: Some((first, second)), .. } = self.keys {
             for row in &left.rows { x.push(first.evaluate(&row.fields[a].cell(), room)?); }
             for row in &right.rows { y.push(second.evaluate(&row.fields[b-self.split].cell(), room)?); }
         }
@@ -237,7 +237,7 @@ impl Link {
                     if self.keep_left && !found && pair(a, None, &mut found)? { return Ok(()); }
                 }
             }
-            Keys::Columns(a, b, slices) => {
+            Keys::Columns { a, b, slices, null_matching } => {
                 // Only positions move. Equal keys retain right input order.
                 let slot = b - self.split;
                 let right_key = |i: usize| if slices.is_some() { &y[i] } else { &right.rows[i].fields[slot] };
@@ -251,7 +251,7 @@ impl Link {
                 for (index, row) in left.rows.iter().enumerate() {
                     let key = if slices.is_some() { &x[index] } else { &row.fields[a] };
                     let mut found = false;
-                    if !matches!(key, Value::Null) {
+                    if null_matching || !matches!(key, Value::Null) {
                         let mut lo = 0;
                         let mut hi = order.len();
                         while lo < hi {

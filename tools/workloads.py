@@ -75,6 +75,24 @@ MARKED = [
 ]
 
 
+# Use the original issue as the key. Two unassigned issues share a queue.
+PEERS = """SELECT b.id, b.title, b.owner_id
+FROM issues a JOIN issues b ON a.owner_id IS b.owner_id
+WHERE a.id = ? AND b.id <> a.id ORDER BY b.id LIMIT ? OFFSET ?"""
+OTHER = """SELECT id, owner_id, author_id FROM issues
+WHERE owner_id IS DISTINCT FROM author_id AND id BETWEEN ? AND ? ORDER BY id"""
+ACCOUNTED = """SELECT count(*) FILTER (WHERE i.owner_id = p.id) AS owned,
+       count(*) FILTER (WHERE i.owner_id IS p.id) AS accounted
+FROM issues i LEFT JOIN people p ON p.id = i.owner_id WHERE i.id >= ?"""
+ASSIGNMENTS = [
+    ("unassigned peers", PEERS, [9, 7, 0]),
+    ("remaining peers", PEERS, [9, 7, 7]),
+    ("Dev's peers", PEERS, [3, 5, 0]),
+    ("not the author", OTHER, [1, 12]),
+    ("accounted issues", ACCOUNTED, [1]),
+]
+
+
 TRIAGE = """SELECT id, title, priority
 FROM issues
 WHERE owner_id IS ?
@@ -199,6 +217,19 @@ def run(app, env, *, record=False):
                             flags = [pair[::-1] for pair in flags]
                         if not result or [row[2:] for row in result["rows"]] != flags:
                             raise ValueError(f"unexpected owner flags for {title}: {result}")
+                        print(f"{title:22}", work, flush=True)
+                    for title, sql, params in ASSIGNMENTS:
+                        result, work = catalogue.measure(app, env, node, db, path, image, sql, params)
+                        if not result:
+                            raise ValueError(f"refused {title}")
+                        rows = result["rows"]
+                        if sql == PEERS:
+                            source, size, start = params
+                            ids = [i for i, _ in unassigned if i != source] if source == 9 else [8, 13, 23, 28, 33]
+                            if [row[0] for row in rows] != ids[start:start + size]:
+                                raise ValueError(f"unexpected peers for {title}: {rows}")
+                        elif sql == ACCOUNTED and rows != [[114, 128]]:
+                            raise ValueError(f"unexpected ownership totals: {rows}")
                         print(f"{title:22}", work, flush=True)
                     queues(app, env, node, db, path, image, record)
                 if name == "airports":

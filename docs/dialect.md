@@ -21,7 +21,7 @@ applying `upper` to a label built by `concat` in a common table expression.
 
 [Compare](https://rattlesql.dev/coverage.html#engines) RattleSQL on main, SQLite 3.53.1 and
 [pyturso 0.8.4](https://pypi.org/project/pyturso/0.8.4/). RattleSQL matched SQLite on
-**214 parameterized queries** and 12,579 rows. Turso matched 212 queries and 12,575 rows,
+**227 parameterized queries** and 12,633 rows. Turso matched 225 queries and 12,629 rows,
 including all 3,503 titles. Two [pages of counts](#paging-through-counts) differed.
 
 | Requests | Queries | Rows |
@@ -52,6 +52,9 @@ including all 3,503 titles. Two [pages of counts](#paging-through-counts) differ
 | [Composer credits](cli.md#binding-null) | 5 | 10 |
 | [Credit flags](cli.md#sorting-by-a-match) | 4 | 16 |
 | [Owner flags](cli.md#sorting-by-a-match) | 2 | 8 |
+| [Issue assignments](cli.md#comparing-nullable-columns) | 5 | 27 |
+| [Billing states](cli.md#comparing-nullable-columns) | 4 | 13 |
+| [Adjacent track credits](cli.md#comparing-nullable-columns) | 4 | 14 |
 | [Numeric filters](cli.md#filtering-on-a-calculation) | 10 | 19 |
 | [Recording sizes](cli.md#comparing-recordings) | 6 | 22 |
 | [Ranking tables](cli.md#ranking-tables) | 5 | 39 |
@@ -95,7 +98,7 @@ it with its sidecars. A partial result or unexpected error fails the run.
 
 The pinned [Turso file](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/compound-select-orderby.sqltest)
 has 63 valid queries and four invalid ones. RattleSQL and Turso 0.8.4 matched SQLite on all 63
-and rejected all four. These are separate from the 214 bound application requests.
+and rejected all four. These are separate from the 227 bound application requests.
 
 The last gap was `SELECT a + c FROM t1 UNION ALL SELECT a + c FROM t2 ORDER BY a + c`.
 The sort must use the sum. Sorting by the first column alone can reverse two rows.
@@ -670,20 +673,20 @@ Run `make verify` to repeat the comparison with the checked build.
 
 ## Join checks
 
-`make joins` runs [18,272 comparisons](../tools/joins.py) outside the pinned sample.
+`make joins` runs [21,472 comparisons](../tools/joins.py) outside the pinned sample.
 The checked CLI compares types and values in order. A refusal fails the run.
 All cases matched SQLite 3.45.1, 3.46.1 and 3.53.1 on eight schema pairs.
 Repeat with `make verify`.
 
 | Cases | What varies |
 | ---: | --- |
-| 6,400 | Seven ON conditions for each of INNER, LEFT, RIGHT and FULL, plus USING and NATURAL for INNER and LEFT |
+| 9,600 | Eleven ON conditions for each of INNER, LEFT, RIGHT and FULL, plus USING and NATURAL for INNER and LEFT |
 | 800 | Eight rowid offsets on two INTEGER PRIMARY KEY columns, in all four join types |
 | 8,192 | Three tables, all 16 combinations of joins, four conditions, four filters and four projections |
 | 1,728 | Windows over four join types, three ON conditions, three filters and six projections |
 | 1,152 | Indexed subqueries on both sides, including misses, repeated keys and LIMIT before the join |
 
-The first 7,200 cases use five filters and five projections. Keys include NULLs,
+The first 10,400 cases use five filters and five projections. Keys include NULLs,
 duplicates, embedded NULs, BLOBs and integers beyond the exact range of a double.
 
 [Four Chinook queries](../tools/catalogue.py) exercise [unmatched rows](cli.md#keeping-unmatched-rows)

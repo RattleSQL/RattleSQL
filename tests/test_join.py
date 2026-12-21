@@ -1067,6 +1067,35 @@ class JoinTests(DatabaseCase):
         for expr in ("a.id=b.k AND", "a.id=b.k OR id=3", "a.num=b.name", "missing=b.id", "a.id=b.id OR a.id=1+2"):
             self.cli("SELECT a.id FROM a LEFT JOIN b ON " + expr, error=True)
 
+    def test_null_matching(self):
+        self.create("""CREATE TABLE l(i INTEGER PRIMARY KEY, k INTEGER);
+                       CREATE TABLE r(j INTEGER PRIMARY KEY, k INTEGER);
+                       INSERT INTO l VALUES(1,NULL),(2,NULL),(3,7),(5,9),(6,NULL);
+                       INSERT INTO r VALUES(1,NULL),(2,5),(3,7),(4,NULL),(7,7);""")
+        for kind in ("JOIN", "LEFT JOIN", "RIGHT JOIN", "FULL JOIN"):
+            pair = f"SELECT i,j FROM l {kind} r ON "
+            for on in ("l.k IS r.k", "r.k IS NOT DISTINCT FROM l.k", "l.k IS r.k AND i<j",
+                       "l.k IS DISTINCT FROM r.k", "l.k IS r.k OR i=j", "NOT (l.k IS r.k)",
+                       "l.k IS j", "r.k IS i", "l.k IS r.k AND j=i"):
+                self.compare(pair + on + " ORDER BY i,j")
+            self.compare(pair + "i=j WHERE l.k IS r.k ORDER BY i,j",
+                         pair + "i=j WHERE l.k IS NOT r.k ORDER BY i,j",
+                         f"SELECT count(*) FILTER(WHERE l.k IS r.k),count(*) FILTER(WHERE l.k=r.k) "
+                         f"FROM l {kind} r ON i=j")
+        # A rowid from the left join is nullable in the following probe.
+        self.compare("SELECT i,r.j,s.j FROM l LEFT JOIN r ON i=r.j JOIN r s ON r.j IS s.k ORDER BY i,r.j,s.j")
+
+    def test_null_probe_budget(self):
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY, k INTEGER)",
+                    rows=[(i, None if i % 100 == 0 else i) for i in range(1024)])
+        for term in ("x.k IS y.k", "y.k IS NOT DISTINCT FROM x.k", "x.id IS y.k", "y.id IS x.k"):
+            self.compare(f"SELECT count(*) FROM t x JOIN t y ON {term}")
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY, k INTEGER)", rows=[(i, None) for i in range(257)])
+        self.compare("SELECT count(*) FROM t x JOIN t y ON x.k=y.k",
+                     "SELECT x.id,y.id FROM t x JOIN t y ON x.k IS y.k LIMIT 1")
+        for term in ("x.k IS y.k", "x.k IS y.k AND x.id>500", "x.id IS y.id OR x.k IS y.k"):
+            self.assertIn("pair limit", self.cli(f"SELECT count(*) FROM t x JOIN t y ON {term}", error=True))
+
     def test_join_work_limit(self):
         self.create("""CREATE TABLE t(id INTEGER PRIMARY KEY, k INTEGER);
                      WITH RECURSIVE s(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM s WHERE i<257)

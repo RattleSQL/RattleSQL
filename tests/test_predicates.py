@@ -107,6 +107,10 @@ class PredicateTests(DatabaseCase):
                 for op in ("=", "==", "!=", "<>", "<", ">", "<=", ">="):
                     self.compare(f"SELECT id FROM t q WHERE a{op}q.b ORDER BY id",
                                  f"SELECT count(*) FROM t WHERE NOT (b{op}a)")
+                for op in ("IS", "IS NOT", "IS DISTINCT FROM", "IS NOT DISTINCT FROM"):
+                    self.compare(f"SELECT id FROM t q WHERE a {op} q.b ORDER BY id",
+                                 f"SELECT id FROM t WHERE NOT (b {op} a) OR a=b ORDER BY id",
+                                 f"SELECT count(*) FILTER(WHERE a {op} b),count(*) FILTER(WHERE a=b) FROM t")
                 self.compare("SELECT count(1) FROM t WHERE id=id",
                              "SELECT id FROM t WHERE NOT a=a OR b IS NULL ORDER BY id DESC LIMIT 17",
                              "SELECT id FROM t WHERE id<50 AND a=b ORDER BY id",
@@ -118,6 +122,9 @@ class PredicateTests(DatabaseCase):
                        CREATE INDEX ki ON t(k);
                        INSERT INTO t VALUES(1,zeroblob(5000),1,1,3,5),(2,NULL,3,NULL,2,3),(NULL,NULL,6,7,7,6);""", 512)
         self.compare('SELECT id FROM t WHERE k="null" ORDER BY id', 'SELECT id FROM t WHERE k=null',
+                     'SELECT id FROM t WHERE k IS "null" ORDER BY id',
+                     'SELECT k AS x, "a.b" AS y FROM t WHERE x IS DISTINCT FROM y ORDER BY id',
+                     'SELECT id FROM t WHERE _rowid_ IS NOT rowid ORDER BY id',
                      'SELECT t.id FROM t WHERE k=t.[a.b] ORDER BY id', 'SELECT k FROM t WHERE rowid=_rowid_',
                      'SELECT count(*) FROM t WHERE k<main.t.oid', 'SELECT id AS k FROM t WHERE id=k',
                      'SELECT k,count(*) FROM t WHERE k<=id GROUP BY k ORDER BY k',
@@ -167,7 +174,9 @@ class PredicateTests(DatabaseCase):
     def test_refuse_coercion(self):
         self.create("""CREATE TABLE t(k INTEGER,s TEXT,b BLOB,v,r REAL,c TEXT COLLATE NOCASE,
                                       n INTEGER COLLATE RTRIM,id INTEGER PRIMARY KEY)""")
-        for expr in ("k=s", "s=b", "k=b", "v<r", "c=s", "s=c", "k=n", "n=id", "k=missing",
+        for expr in ("k IS s", "v IS NOT r", "c IS s", "n IS DISTINCT FROM k", "k IS NOT DISTINCT id",
+                     "k IS missing", "k IS t.x", "k IS id COLLATE NOCASE", "k IS DISTINCT FROM id+1",
+                     "k=s", "s=b", "k=b", "v<r", "c=s", "s=c", "k=n", "n=id", "k=missing",
                      "k=x.id", "k=k+", "k=", "k=(id)", "k=1+id", "k=t.alias", "k=id COLLATE NOCASE",
                      " AND ".join(["k=id"] * 65)):
             self.cli("SELECT k AS alias FROM t WHERE " + expr, error=True)

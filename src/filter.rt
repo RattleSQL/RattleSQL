@@ -326,6 +326,23 @@ impl ComparisonOp {
     }
 }
 
+// Ordinary comparisons can be UNKNOWN. IS always returns a Boolean,
+// including when both operands are NULL.
+#[derive(PartialEq)]
+pub enum ColumnOp {
+    Compare(ComparisonOp),
+    Is(bool), // negated
+}
+
+impl ColumnOp {
+    fn compare(&self, a: &Value, b: &Value) -> Option<bool> {
+        match self {
+            Self::Compare(op) => op.compare(a, b),
+            Self::Is(negated) => Some((crate::sort::compare(a, b, false) == 0) != *negated),
+        }
+    }
+}
+
 // Slots here are physical. A compact integer in a REAL column needs
 // promotion without rounding the other operand, which can be a full i64.
 #[derive(PartialEq)]
@@ -366,7 +383,7 @@ pub enum Step {
     When { result: Option<bool>, end: usize },
     Not,
     Compare(Option<usize>, Test), // None is the cell's rowid
-    Columns(Field, ComparisonOp, Field),
+    Columns(Field, ColumnOp, Field),
     Pattern {
         input: usize,
         pattern: usize,

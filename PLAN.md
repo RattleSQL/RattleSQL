@@ -15,10 +15,10 @@ disposable files until locking, atomicity, durability and recovery have independ
 The pathless [writer](writer/README.md) and [SQL recovery demo](docs/transactions.md#one-query-two-answers)
 share a parser. Only disposable tests can persist a transaction.
 
-**Next action.** Add null-safe column comparisons to WHERE. Start with column_test in src/sql.rt and
-ComparisonOp in src/filter.rt. Compare two nullable fields with matched affinities, including a padded
-outer join row. Keep ordinary equality three-valued and reject unsupported collations. Check NOT and OR
-in tests/test_predicates.py and compare typed issue tracker requests with make workloads turso-compare.
+**Next action.** Return two-column comparisons as flags in SELECT, GROUP BY and ORDER BY.
+Share ColumnOp with filters and Key::on_row with arithmetic. Check both fields under covering scans,
+WITHOUT ROWID and outer joins. Compare ordinary NULL with IS in tests/test_group.py and run
+make bindings-test catalogue workloads turso-compare.
 
 Run `make test matrix dialect` for reads. [The 358 reads](docs/dialect.md) compare one closed
 snapshot with SQLite. For new matches run `make dialect-record` and review the named changes.
@@ -45,7 +45,7 @@ The C API accepts paths and complete byte images. Column names arrive before sca
   shared library, then the current packages in fresh processes. Set `RATTLESQL_PREVIOUS` to reuse old builds.
   New drivers reject the old engine on import. Node must resolve native symbols before the first query.
 - `make bindings-corpus bindings-node-corpus` compares [91 queries](docs/corpus.md) with SQLite.
-  [1,375 binding cases](bindings/fixture.py) also compare integer, text, BLOB and NULL parameters on both sources.
+  [1,381 binding cases](bindings/fixture.py) also compare integer, text, BLOB and NULL parameters on both sources.
   [BINARY equality](docs/indexes.md#text-and-blob-parameters) can use a covering index.
   `make bindings-indexes` compares the Linux read traces with scans. Byte seeks need BINARY.
   [Parameter slices](bindings/README.md#what-was-checked) have checked bounds and contents.
@@ -190,7 +190,7 @@ languages and the acceptance details are working proposals.
     The unsold count visits 17 pages with two indexes and 72 with scans.
   - [Correlated IN](docs/dialect.md#matching-an-album-and-genre) checks two more Chinook queries.
     `make membership` checks one scan per input and peak RSS at the inner limit of 65,536 rows.
-  - All 47 pinned [joins](docs/dialect.md#join-checks) and 18,272 generated joins match SQLite.
+  - All 47 pinned [joins](docs/dialect.md#join-checks) and 21,472 generated joins match SQLite.
     [RIGHT and FULL](docs/cli.md#keeping-unmatched-rows) preserve unmatched rows by position. Use ON for both.
     Test both cancellation paths and four Chinook requests. Keep merged names out until they can coalesce.
     [Text prefixes](docs/dialect.md#matching-text-prefixes) work in SELECT, GROUP BY and equality joins.
@@ -358,6 +358,9 @@ languages and the acceptance details are working proposals.
     977 missing composer credits with make workloads catalogue turso-compare.
     [Result flags](docs/cli.md#sorting-by-a-match) share the filter test. Compare 1,296 bound sorts
     and groups with test_identity_flag_pages, both layouts with test_identity_flags and six app requests.
+    [Nullable columns](docs/cli.md#comparing-nullable-columns) work in WHERE, FILTER and ON.
+    Check NULL runs and pair limits in test_null_matching and test_null_probe_budget. Compare
+    132 bound pages in test_column_identity_pages and 13 invoice, credit and issue requests.
     [Download limits](docs/indexes.md#download-limits) keep the same four visits with an OR on size
     and duration. Compare 1,080 predicates across three plans with make indexes and 6,144 bound pages
     in test_index_filter_pages. Keep test_dangling_and_stale_index_entries and test_progress_across_index_and_table.
@@ -371,8 +374,8 @@ languages and the acceptance details are working proposals.
     across splits, rollback, reuse and injected errors. Keep writes disposable until release review.
 
 - [ ] M17. Track compatibility and performance across read-only releases.
-  - [x] RattleSQL matches SQLite on 214 [bound queries](docs/dialect.md#three-engines) and 12,579 rows.
-    Turso 0.8.4 agrees on 212. Track the two [count pages](docs/dialect.md#paging-through-counts) separately.
+  - [x] RattleSQL matches SQLite on 227 [bound queries](docs/dialect.md#three-engines) and 12,633 rows.
+    Turso 0.8.4 agrees on 225. Track the two [count pages](docs/dialect.md#paging-through-counts) separately.
     Preserve the first 52 queries and 269 rows. One query checks all 3,503 titles.
     Run make turso-compare with the checked CLI, Python, installed Node and pyturso 0.8.4 on disposable copies.
     On the first 358 reads, RattleSQL matches 355 in order and 3 reordered. Turso matches 357 and refuses 1.

@@ -94,6 +94,25 @@ class TypedParameters(unittest.TestCase):
                     self.compare_page(ref, db, sql, (left, right))
         self.assertEqual(self.path.read_bytes(), self.image)
 
+    def test_column_identity_pages(self):
+        # Sorting an IS join must find the entire NULL run. Residual ON
+        # tests control padding and WHERE must see the padded fields.
+        with closing(sqlite3.connect(self.path.as_uri() + "?mode=ro&immutable=1", uri=True)) as ref, \
+                closing(rattlesql.connect_image(self.image)) as db:
+            for mode, op, (x, y), start in product(
+                    ("INNER", "LEFT", "RIGHT", "FULL"), ("=", "IS", "IS NOT DISTINCT FROM"),
+                    (("x", "y"), ("r", "x"), ("id", "y"), ("x", "id"), ("y", "y")), (0, 3)):
+                sql = (f"SELECT a.id,b.id,a.{x},b.{y} FROM pairs a {mode} JOIN pairs b "
+                       f"ON b.{y} {op} a.{x} AND a.id>? WHERE a.y IS DISTINCT FROM b.x OR b.r IS ? "
+                       "ORDER BY a.id,b.id LIMIT ? OFFSET ?")
+                self.compare_page(ref, db, sql, (start, None, 6, start))
+            for op, (a, b) in product(("IS", "IS NOT", "IS DISTINCT FROM", "IS NOT DISTINCT FROM"),
+                                     (("raw", "raw"), ("b", "raw"), ("s", "s"))):
+                sql = (f"SELECT l.id,r.id,l.{a},r.{b} FROM sample l JOIN sample r ON l.{a} {op} r.{b} "
+                       "WHERE l.id<? ORDER BY l.id,r.id LIMIT ? OFFSET ?")
+                self.compare_page(ref, db, sql, (20, 60, 1))
+        self.assertEqual(self.path.read_bytes(), self.image)
+
     def test_identity_pages(self):
         # Check NULLs on both sides, integer/REAL boundaries, mixed binary
         # keys and declared text collations under nested AND, OR and NOT.

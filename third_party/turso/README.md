@@ -8,6 +8,10 @@ The [runtime comparison](../../docs/dialect.md#three-engines) runs a separately 
 inputs. The [runner](../../tools/turso_compare.py) verifies both downloads and keeps the wheel
 outside RattleSQL packages.
 
+* [Comparison::key_use](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/translate/expr/comparison.rs#L135-L150)
+  marks an IS probe as null-matching when the other side can be NULL. The [join](../../src/join.rt)
+  carries this bit into a sorted lookup. Compare the upstream test at lines 441–451 with
+  [test_null_matching](../../tests/test_join.py), including a rowid padded by an earlier join.
 * [is_equality_operator](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/translate/optimizer/constraints.rs#L2299-L2313)
   treats IS as a single seek key, including NULL. [fixed_key](../../src/filter.rt) keeps the NULL
   test distinct from equality with a NULL parameter. Compare the [payload reads](../../docs/indexes.md#missing-keys).
@@ -15,7 +19,7 @@ outside RattleSQL packages.
   recognizes Boolean keywords before equality. The [projection](../../src/function.rt) applies the
   filter test directly to a borrowed cell. Compare a bound integer 1 with TRUE in test_identity_flags.
 * [IS and DISTINCT FROM](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/parser/src/parser.rs#L2468-L2496)
-  invert the operator for DISTINCT FROM. [identity](../../src/sql.rt) uses that rule directly on tokens
+  invert the operator for DISTINCT FROM. [is_negated](../../src/sql.rt) uses that rule directly on tokens
   without constructing Turso's expression tree. Compare all four forms and both Boolean keywords
   in [test_identity](../../tests/test_predicates.py).
 * [nocase_cmp and rtrim_cmp](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/translate/collate.rs#L293-L310)
