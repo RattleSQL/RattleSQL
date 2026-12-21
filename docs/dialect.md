@@ -166,6 +166,13 @@ and qualifying songs with `count(t.TrackId)`. Only the first uses FILTER.
 ON leaves a single row with NULL track columns. WHERE removes that album entirely.
 The [three queries](../tools/catalogue.py) run through the CLI and both drivers.
 
+Six more queries check ordered lists on SQLite 3.44 and newer. The
+[track list](cli.md#grouping-and-totals) counts all ten songs but prints four
+titles, longest first. It reads four pages. Asking for just the IDs from
+10 up in descending order returns `[14,13,12,11,10]` from two index pages.
+At an hour, an empty selection gives SQL NULL for the titles, `[]` for
+the JSON array and `{}` for the object.
+
 ### Comparing albums
 
 [Try](https://rattlesql.dev/coverage.html#albums) the album filter. [One query](cli.md#comparing-albums) compares each album with its predecessor.

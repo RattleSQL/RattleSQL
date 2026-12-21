@@ -953,9 +953,22 @@ SELECT AlbumId, count(*) AS tracks,
 FROM Track GROUP BY AlbumId ORDER BY AlbumId;
 ```
 
-COUNT, SUM, AVG, TOTAL, MIN and MAX accept a source predicate before DISTINCT
-removes duplicate inputs. A false or NULL predicate skips that row for just
-that call. Use the result alias in HAVING and the alias or position in ORDER BY.
+COUNT, SUM, AVG, TOTAL, MIN, MAX, GROUP_CONCAT, STRING_AGG and both JSON
+aggregates accept FILTER. A false or NULL predicate skips the row for that
+call before DISTINCT or sorting. Use an alias or position in ORDER BY.
+
+```sql
+SELECT count(*) AS tracks,
+       group_concat(Name, ' / ' ORDER BY Milliseconds DESC, TrackId)
+         FILTER (WHERE Milliseconds >= 240000) AS long_tracks
+FROM Track WHERE AlbumId = 1;
+```
+
+With no qualifying songs the count still covers the whole album. The list
+is NULL. JSON_GROUP_ARRAY and JSON_GROUP_OBJECT would return `[]` and `{}`.
+List aggregates don't accept REAL values or OVER.
+
+Use a numeric result alias in HAVING.
 With a LEFT JOIN, FILTER sees the [completed rows](dialect.md#counting-long-songs),
 including NULLs for missing tracks. WITHOUT ROWID tables, a window in the same
 SELECT and repeated filtered MIN or MAX on the same grouped column are unsupported.

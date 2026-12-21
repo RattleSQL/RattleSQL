@@ -5,6 +5,7 @@ import random
 from contextlib import closing
 import sqlite3
 import subprocess
+import unittest
 
 from support import BINARY, DatabaseCase
 
@@ -415,6 +416,79 @@ class GroupTests(DatabaseCase):
         # group buffer and the encoded value exceeds the shared output budget.
         self.create("CREATE TABLE t(v); INSERT INTO t VALUES(CAST(zeroblob(2800000) AS TEXT));")
         self.assertIn("group payload limit", self.cli("SELECT json_group_array(v) FROM t", error=True))
+
+    def test_filtered_lists(self):
+        self.create("""CREATE TABLE t(id INTEGER PRIMARY KEY, g TEXT, name TEXT, sep TEXT, ok INTEGER);
+                       CREATE INDEX by_g ON t(g);""", rows=[
+            (1, "a", "same", "?", 0), (2, "a", "雪", ":", 1), (3, "a", None, "#", 1),
+            (4, "a", "same", None, 1), (5, "a", "same", "/", 1), (6, "b", "?", ".", None),
+            (7, "c", "", "/", 1), (8, "c", "a\0b", ":", 1)])
+        self.compare(
+            "SELECT g,count(*),group_concat(name,sep) FILTER (WHERE ok=1),"
+            "json_group_array(name) FILTER (WHERE ok=1),json_group_object(id,name) FILTER (WHERE ok=1) "
+            "FROM t GROUP BY g ORDER BY g",
+            "SELECT group_concat(DISTINCT name) FILTER (WHERE ok=1),json_group_array(DISTINCT name) "
+            "FILTER (WHERE ok=1),group_concat(name,'?') FILTER (WHERE name LIKE '?') FROM t",
+            "SELECT group_concat(name) FILTER (WHERE 0),json_group_array(name) FILTER (WHERE NULL),"
+            "json_group_object(name,g) FILTER (WHERE 0) FROM t WHERE id<0",
+            "SELECT g,length(group_concat(name) FILTER (WHERE ok=1)) AS bytes,"
+            "typeof(group_concat(id) FILTER (WHERE id=2)) FROM t GROUP BY g HAVING bytes>0 ORDER BY bytes,g",
+            "SELECT json_group_array(json_object('title',name)) FILTER (WHERE ok=1) AS titles FROM t",
+            "SELECT json_group_object(name,id) FILTER (WHERE name IS NOT NULL) FROM t",
+            "SELECT group_concat(id) FILTER (WHERE g='a' AND rowid>2) FROM t INDEXED BY by_g WHERE g='a'",
+            "SELECT group_concat(name,sep) FILTER (WHERE ok=1) FROM t INDEXED BY by_g WHERE g='a'",
+            "WITH q AS (SELECT g,name,ok FROM t ORDER BY id LIMIT 6) SELECT g,json_group_array(name) "
+            "FILTER (WHERE ok=1) FROM q GROUP BY g ORDER BY g",
+            "SELECT x.id,json_group_array(y.name) FILTER (WHERE y.id IS NOT NULL) FROM t x "
+            "LEFT JOIN t y ON x.id=y.id AND y.ok=0 WHERE x.id<=2 GROUP BY x.id ORDER BY x.id",
+        )
+
+    @unittest.skipIf(sqlite3.sqlite_version_info < (3, 44), "ordered aggregates require SQLite 3.44")
+    def test_ordered_list_filters(self):
+        # The first copy of a is excluded. Its sort key must not survive DISTINCT.
+        self.create("""CREATE TABLE t(id INTEGER PRIMARY KEY, g INTEGER, v TEXT, k INTEGER, sep TEXT, ok INTEGER);
+                       INSERT INTO t VALUES(1,1,'a',0,';',0),(2,1,'b',1,'/',1),(3,1,'a',3,':',1),
+                       (4,2,'y',NULL,'|',0),(5,1,'c',2,NULL,1),(6,1,'a',4,'-',1),(7,2,'',2,',',NULL),
+                       (8,2,NULL,1,'#',1),(9,2,'雪',2,'!',0),(10,3,NULL,0,NULL,NULL);""")
+        for order, guard in itertools.product(("k,id", "k DESC,id", "v NULLS LAST,id DESC", "id DESC"),
+                                               ("ok=1", "NOT (ok=0)", "ok IS NULL", "ok IN (1,NULL)", "0")):
+            self.compare(
+                f"SELECT g,group_concat(DISTINCT v ORDER BY {order}) FILTER (WHERE {guard}),"
+                f"json_group_array(DISTINCT v ORDER BY {order}) FILTER (WHERE {guard}) FROM t GROUP BY g ORDER BY g",
+                f"SELECT string_agg(v,sep ORDER BY {order}) FILTER (WHERE {guard}),"
+                f"group_concat(v,id ORDER BY {order}) FILTER (WHERE ok=0),"
+                f"json_group_object(CAST(id AS TEXT),v ORDER BY {order}) FILTER (WHERE {guard}) FROM t",
+            )
+        self.compare(
+            "SELECT g,group_concat(v ORDER BY k) FILTER (WHERE ok=1) AS names FROM t "
+            "GROUP BY g ORDER BY group_concat(v ORDER BY k),g",
+            "SELECT length(string_agg(v,'/' ORDER BY id) FILTER (WHERE k>1)) FROM t",
+            "SELECT x.id,json_group_array(y.v ORDER BY y.id) FILTER (WHERE y.id IS NOT NULL) "
+            "FROM t x LEFT JOIN t y ON x.id=y.ok WHERE x.id<=2 GROUP BY x.id ORDER BY x.id",
+        )
+
+    def test_list_filter_boundaries(self):
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,v); INSERT INTO t VALUES(1,'ok'),(2,X'ff'),(3,NULL)")
+        self.compare("SELECT json_group_array(v) FILTER (WHERE id<>2),group_concat(v) FILTER (WHERE id=1) FROM t")
+        for expr in ("group_concat(v) FILTER (WHERE id=2)", "json_group_array(v) FILTER (WHERE id=2)",
+                     "json_group_object(v,id) FILTER (WHERE id=3)", "json_group_array(v) FILTER (WHERE miss=1)",
+                     "group_concat(v) FILTER (WHERE id=1) OVER ()", "group_concat(v) FILTER (id=1)",
+                     "json_group_array(v) FILTER (WHERE id=?)", "length(v) FILTER (WHERE id=1)",
+                     "group_concat(v) AS x FILTER (WHERE id=1)", "json_group_object(id,v) FILTER (WHERE 1;)"):
+            with self.subTest(expr=expr):
+                self.cli("SELECT " + expr + " FROM t", error=True)
+        self.cli("SELECT id FROM t GROUP BY id ORDER BY length(group_concat(v) FILTER (WHERE id=1))", error=True)
+
+    def test_distinct_list_types(self):
+        # A single ORDER BY key identical to the argument can make SQLite
+        # keep 1.0 instead of 1. A filtered-out REAL must not cause an error.
+        self.create("CREATE TABLE t(v); INSERT INTO t VALUES(1),(1.0);")
+        for name in ("group_concat", "json_group_array"):
+            for order in (("", " ORDER BY v") if sqlite3.sqlite_version_info >= (3, 44) else ("",)):
+                sql = f"SELECT {name}(DISTINCT v{order})"
+                self.cli(sql + " FROM t", error=True)
+                self.cli(sql + " FILTER (WHERE rowid>0) FROM t", error=True)
+                self.compare(sql + " FILTER (WHERE rowid=1) FROM t")
 
     def test_group_concat(self):
         self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,k INTEGER,s TEXT,r REAL)",

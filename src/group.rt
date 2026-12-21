@@ -369,19 +369,6 @@ impl Running {
 fn aggregate(rows: &[Row], ids: &[usize], kind: &Kind, k: usize,
              real: &[bool], room: &mut usize) -> Check<Value> {
     if matches!(kind, Kind::All) { return Ok(Value::Integer(ids.len() as i64)); }
-    let order = match kind {
-        Kind::List(_, _, order) => &order[..],
-        _ => &[][..],
-    };
-    let mut positions;
-    let ids = if kind.distinct() || !order.is_empty() {
-        // The first occurrence of a DISTINCT value supplies its order
-        // keys. Each aggregate reorders its own copy of the current group.
-        positions = ids.to_vec();
-        if kind.distinct() { crate::sort::distinct(rows, &mut positions, &[k], real); }
-        if !order.is_empty() { crate::sort::arrange(rows, &mut positions, order, real); }
-        &positions[..]
-    } else { ids };
     if let Kind::List(_, format, _) = kind {
         if !matches!(format, Format::Concat(_)) { return json(rows, ids, format, k, real.len(), room); }
     }
@@ -416,13 +403,33 @@ fn aggregate(rows: &[Row], ids: &[usize], kind: &Kind, k: usize,
 impl Groups {
     // Restrict only this aggregate before DISTINCT. One scratch vector
     // serves every aggregate in every group, including hidden operands.
-    fn inputs<'a>(&self, i: usize, rows: &[Row], ids: &'a [usize],
-                  selected: &'a mut Vec<usize>) -> Check<&'a [usize]> {
-        let Some((_, program)) = self.filters.iter().find(|(slot, _)| *slot == i) else { return Ok(ids); };
+    fn inputs<'a>(&self, i: usize, k: usize, rows: &[Row], real: &[bool],
+                  ids: &'a [usize], selected: &'a mut Vec<usize>) -> Check<&'a [usize]> {
+        let kind = &self.kinds[i];
+        let order = match kind {
+            Kind::List(_, _, order) => &order[..],
+            _ => &[][..],
+        };
+        let filter = self.filters.iter().find(|(slot, _)| *slot == i);
+        if filter.is_none() && !kind.distinct() && order.is_empty() { return Ok(ids); }
+
         selected.clear();
-        for &id in ids {
-            if crate::filter::qualifies(program, &rows[id])? { selected.push(id); }
+        if let Some((_, program)) = filter {
+            for &id in ids {
+                if crate::filter::qualifies(program, &rows[id])? { selected.push(id); }
+            }
+        } else { selected.extend_from_slice(ids); }
+        if kind.distinct() {
+            // With DISTINCT x ORDER BY x SQLite may keep the last representation
+            // of a numeric tie. Never let 1 hide an unsupported 1.0, or vice versa.
+            if matches!(kind, Kind::List(..)) && k < real.len()
+                && selected.iter().any(|id| matches!(rows[*id].fields[k], Value::Real(_))) {
+                return Err("list aggregates do not format REAL values");
+            }
+            // For separate ordering keys, use the first qualifying occurrence.
+            crate::sort::distinct(rows, selected, &[k], real);
         }
+        if !order.is_empty() { crate::sort::arrange(rows, selected, order, real); }
         Ok(&selected[..])
     }
 
@@ -471,7 +478,7 @@ impl Groups {
             let mut chosen = Running::new();
             let mut key_row = ids.first().copied();
             if let Some(i) = extremum {
-                let input = self.inputs(i, rows, ids, &mut selected)?;
+                let input = self.inputs(i, slots[i], rows, real, ids, &mut selected)?;
                 for &id in input { chosen.step(&self.kinds[i], rows, id, slots[i], real)?; }
                 // Ties keep the first winner. All NULLs pick the last qualifying
                 // row. When FILTER skips every row, keep the group's first key.
@@ -485,7 +492,7 @@ impl Groups {
                 } else if Some(i) == extremum {
                     chosen.value(kind, rows, slots[i], real, &mut room)?
                 } else {
-                    let input = self.inputs(i, rows, ids, &mut selected)?;
+                    let input = self.inputs(i, slots[i], rows, real, ids, &mut selected)?;
                     aggregate(rows, input, kind, slots[i], real, &mut room)?
                 };
                 fields.push(value);

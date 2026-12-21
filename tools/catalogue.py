@@ -80,6 +80,25 @@ def measure(app, env, node, db, path, image, sql, params, roots=None):
 
 
 # Additional examples on the same snapshot. Keep the original 16 fixed.
+FILTERED_LISTS = [
+    ("album picks", "SELECT count(*) AS tracks,group_concat(Name,' / ' ORDER BY Milliseconds DESC,TrackId) "
+     "FILTER (WHERE Milliseconds>=?) AS long_tracks FROM Track WHERE AlbumId=?", [240000, 1], (1, 4, 20)),
+    ("index picks", "SELECT json_group_array(TrackId ORDER BY TrackId DESC) FILTER (WHERE TrackId>=?) AS ids "
+     "FROM Track WHERE AlbumId=?", [10, 1], (1, 2, 10)),
+    ("album credits", "SELECT AlbumId,json_group_array(DISTINCT Composer ORDER BY TrackId) "
+     "FILTER (WHERE Composer IS NOT NULL AND Milliseconds>=?) AS credits FROM Track "
+     "WHERE AlbumId BETWEEN ? AND ? GROUP BY AlbumId ORDER BY AlbumId", [240000, 1, 8], (8, 58, 3503)),
+    ("empty album", "SELECT group_concat(Name ORDER BY TrackId) FILTER (WHERE Milliseconds>=?) AS titles,"
+     "json_group_array(TrackId ORDER BY TrackId) FILTER (WHERE Milliseconds>=?) AS ids,"
+     "json_group_object(TrackId,Name ORDER BY TrackId) FILTER (WHERE Milliseconds>=?) AS names "
+     "FROM Track WHERE AlbumId=?", [3600000, 3600000, 3600000, 1], (1, 4, 20)),
+    ("album joins", "SELECT a.AlbumId,json_group_array(t.TrackId ORDER BY t.TrackId) "
+     "FILTER (WHERE t.Milliseconds>=?) AS choices FROM Album a LEFT JOIN Track t ON t.AlbumId=a.AlbumId "
+     "WHERE a.AlbumId<=? GROUP BY a.AlbumId ORDER BY a.AlbumId", [360000, 8], (8, 60, 3511)),
+    ("title length", "SELECT length(string_agg(Name,', ' ORDER BY TrackId) FILTER (WHERE Milliseconds>=?)) "
+     "AS characters FROM Track WHERE AlbumId=?", [240000, 1], (1, 4, 20)),
+]
+
 TRACKLISTS = [
     ("album caption", "SELECT length(group_concat(Name,', ')) AS characters,concat(count(*),' tracks') AS tracks "
      "FROM Track WHERE AlbumId=?", [1]),
@@ -922,11 +941,11 @@ def run(app, env):
         if album_results != json.loads((ROOT / "site/albums.json").read_text()):
             raise ValueError("review the album counts and previous albums in site/albums.json")
         if sqlite3.sqlite_version_info >= (3, 44):
-            for name, sql, params, expected in JSON_TRACKS + JSON_FIELDS + JSON_ARROWS + JSON_BATCHES:
+            for name, sql, params, expected in JSON_TRACKS + JSON_FIELDS + JSON_ARROWS + JSON_BATCHES + FILTERED_LISTS:
                 answer, cost = measure(app, env, node, db, path, image, sql, params)
                 if not answer or (cost["rows"], cost["pages"], cost["decoded"]) != expected:
-                    raise ValueError(f"JSON track list changed for {name}: {answer}, {cost}")
-                print(f"JSON · {name} · {cost}", flush=True)
+                    raise ValueError(f"track list changed for {name}: {answer}, {cost}")
+                print(f"track list · {name} · {cost}", flush=True)
             for name, sql, params in TRACKLISTS:
                 answer, actual = measure(app, env, node, db, path, image, sql, params)
                 if not answer or not answer["rows"]:

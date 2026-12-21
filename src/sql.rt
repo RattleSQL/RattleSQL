@@ -1099,6 +1099,19 @@ struct FilterSource {
 }
 
 impl FilterSource {
+    // A probe for OVER may rewind. Commit the reserved parameter range
+    // only to the cursor parsing this aggregate.
+    fn parse(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) -> Prepared<Option<Self>> {
+        let mut probe = Tokens { rest: t.rest };
+        if !probe.eat("filter") || !probe.rest.trim_start().starts_with('(') { return Ok(None); }
+        let (sql, count) = probe.body()?;
+        let first = *next;
+        *next += count;
+        if *next > params.len() { return Err(PrepareError::Bind("missing parameter")); }
+        t.rest = probe.rest;
+        Ok(Some(Self { sql: sql.to_string(), first, end: *next }))
+    }
+
     fn bind(&self, table: &Table, visible: &Scope, params: &[Cell<'_>]) -> Prepared<Vec<Step>> {
         // Unlike WHERE, FILTER cannot see aliases from the same SELECT.
         let scope = Scope { result: visible.result, left: visible.left.clone(),
@@ -1545,14 +1558,14 @@ fn bind_windows(definitions: &[(String, WindowKeys)], inputs: &mut WindowInputs<
 // the input row. Leave ordinary column names such as "count" alone.
 fn window_term(t: &mut Tokens<'_>) -> Check<WindowTerm> {
     if t.eat("null") || t.eat("distinct") { return Err("expected window column"); }
-    let item = operand_item(t, false)?;
+    let item = operand_item(t)?;
     if matches!(item.kind, Kind::List(..)) || (matches!(item.kind, Kind::Key) && item.field.column.is_none()) {
         return Err("expected a window column or simple aggregate");
     }
     Ok(WindowTerm { kind: item.kind, field: item.field })
 }
 
-pub fn analytic_item(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) -> Prepared<Option<Item>> {
+pub fn window_item(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) -> Prepared<Option<Item>> {
     let start = t.rest.trim_start();
     let mut probe = Tokens { rest: start };
     let Ok(name) = probe.next() else { return Ok(None); };
@@ -1634,33 +1647,14 @@ pub fn analytic_item(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) 
             (kind, term.field)
         } else {
             probe.rest = start;
-            let item = operand_item(&mut probe, false)?;
+            let item = operand_item(&mut probe)?;
             (item.kind, item.field)
         };
-        let mut check = Tokens { rest: probe.rest };
-        let filter = if check.eat("filter") && check.rest.trim_start().starts_with('(') {
-            let (sql, count) = check.body()?;
-            let first = used;
-            used += count;
-            if used > params.len() { return Err(PrepareError::Bind("missing parameter")); }
-            probe.rest = check.rest;
-            Some(FilterSource { sql: sql.to_string(), first, end: used })
-        } else { None };
-        call = WindowCall::Aggregate(filter);
+        call = WindowCall::Aggregate(FilterSource::parse(&mut probe, params, &mut used)?);
         operand
     };
     if !probe.eat("over") {
-        if let WindowCall::Aggregate(Some(filter)) = call {
-            if !matches!(input, Kind::Key) {
-                return Err(PrepareError::Sql("nested aggregate in FILTER expression"));
-            }
-            *next = used;
-            t.rest = probe.rest;
-            let expression = start[..start.len()-t.rest.len()].to_string();
-            let label = alias(t, false)?;
-            return Ok(Some(Item { kind, field, label, expression, secondary: None, order: Vec::new(),
-                                  filter: Some(filter), window: None }));
-        }
+        // Ordinary aggregates, including ordered lists, use projection().
         if probe.eat("filter") && probe.rest.trim_start().starts_with('(') {
             return Err(PrepareError::Sql("FILTER requires an aggregate"));
         }
@@ -1735,8 +1729,6 @@ fn separator_literal(t: &mut Tokens<'_>) -> Check<String> {
     Ok(if null { String::new() } else { out })
 }
 
-fn item(t: &mut Tokens<'_>) -> Check<Item> { operand_item(t, true) }
-
 // An object aggregate takes its key before the value. A single-field
 // json_object constructor inside an array preserves the JSON subtype.
 fn json_arguments(t: &mut Tokens<'_>, distinct: bool, format: &mut Format) -> Check<Option<Reference>> {
@@ -1761,7 +1753,7 @@ fn json_arguments(t: &mut Tokens<'_>, distinct: bool, format: &mut Format) -> Ch
     Ok(secondary)
 }
 
-fn operand_item(t: &mut Tokens<'_>, permit_label: bool) -> Check<Item> {
+fn operand_item(t: &mut Tokens<'_>) -> Check<Item> {
     let saved = t.rest;
     let mut secondary = None;
     let mut order = Vec::new();
@@ -1833,9 +1825,7 @@ fn operand_item(t: &mut Tokens<'_>, permit_label: bool) -> Check<Item> {
         reference(t, true)?
     };
     let expression = saved[..saved.len() - t.rest.len()].trim_start().to_string();
-    let label = if !permit_label || (field.column.is_none() && matches!(kind, Kind::Key)) { None }
-        else { alias(t, false)? };
-    Ok(Item { kind, field, label, expression, secondary, order, filter: None, window: None })
+    Ok(Item { kind, field, label: None, expression, secondary, order, filter: None, window: None })
 }
 
 fn sign(t: &mut Tokens<'_>) -> Option<bool> {
@@ -1852,15 +1842,33 @@ fn aggregate_rhs(t: &mut Tokens<'_>) -> Check<Option<(String, Option<bool>, Item
     let mut name = Tokens { rest: probe.rest };
     if !name.eat("count") && !name.eat("sum") && !name.eat("avg")
         && !name.eat("total") && !name.eat("min") && !name.eat("max") { return Ok(None); }
-    let rhs = operand_item(&mut probe, false)?;
+    let rhs = operand_item(&mut probe)?;
     if !rhs.kind.operand() { return Err("expected a numeric aggregate"); }
     t.rest = probe.rest;
     Ok(Some((op.to_string(), unary, rhs)))
 }
 
+// Keep the full operand, including a separator, JSON key and private
+// ordering columns. A surrounding scalar call owns its own label.
+fn projected_operand(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize, label: bool) -> Prepared<Item> {
+    let start = t.rest.trim_start();
+    let mut item = operand_item(t)?;
+    if !matches!(item.kind, Kind::Key) {
+        item.filter = FilterSource::parse(t, params, next)?;
+        if item.filter.is_some() {
+            item.expression = start[..start.len()-t.rest.len()].to_string();
+        }
+    }
+    if label && !(item.field.column.is_none() && matches!(item.kind, Kind::Key)) {
+        item.label = alias(t, false)?;
+    }
+    Ok(item)
+}
+
 // A projection and a calculated aggregate sort key share the same
 // scalar grammar. The ORDER BY caller rejects output aliases here.
-pub fn projection(t: &mut Tokens<'_>) -> Check<(Item, Option<Calculation>)> {
+pub fn projection(t: &mut Tokens<'_>, params: &[Cell<'_>],
+                  next: &mut usize) -> Prepared<(Item, Option<Calculation>)> {
     let saved = t.rest;
     let mut calc = if t.eat("upper") { Calculation::Upper }
         else if t.eat("lower") { Calculation::Lower }
@@ -1868,29 +1876,29 @@ pub fn projection(t: &mut Tokens<'_>) -> Check<(Item, Option<Calculation>)> {
         else if t.eat("round") { Calculation::Round }
         else if t.eat("typeof") { Calculation::TypeOf }
         else if t.eat("concat") { Calculation::Concat(String::new(), String::new()) }
-        else { return Ok((item(t)?, None)); };
+        else { return Ok((projected_operand(t, params, next, true)?, None)); };
     if !t.eat("(") {
         t.rest = saved;
-        return Ok((item(t)?, None));
+        return Ok((projected_operand(t, params, next, true)?, None));
     }
     let mut field = None;
     let mut args = 0;
     loop {
         args += 1;
-        if args > 64 { return Err("too many function arguments"); }
+        if args > 64 { return Err(PrepareError::Sql("too many function arguments")); }
         if matches!(calc, Calculation::Concat(_, _)) && t.eat("null") {
             // SQLite's concat skips NULL arguments.
         } else if t.rest.trim_start().starts_with('\'') {
-            let Calculation::Concat(prefix, suffix) = &mut calc else { return Err("expected one column"); };
+            let Calculation::Concat(prefix, suffix) = &mut calc else { return Err(PrepareError::Sql("expected one column")); };
             let part = t.literal()?;
             if field.is_none() { prefix.push_str(&part); } else { suffix.push_str(&part); }
         } else {
             if field.is_some() || t.eat("null") || t.eat("distinct") || t.eat("all") {
-                return Err("expected one column or aggregate in function");
+                return Err(PrepareError::Sql("expected one column or aggregate in function"));
             }
-            let arg = operand_item(t, false)?;
+            let arg = projected_operand(t, params, next, false)?;
             if matches!(arg.kind, Kind::Key) && arg.field.column.is_none() {
-                return Err("expected a column or aggregate");
+                return Err(PrepareError::Sql("expected a column or aggregate"));
             }
             field = Some(arg);
         }
@@ -1927,7 +1935,8 @@ fn calculated_order(t: &mut Tokens<'_>, table: &Table, visible: &Scope, slots: &
         probe.rest = start;
         None
     };
-    let (item, calc) = projection(&mut probe)?;
+    let (item, calc) = projection(&mut probe, params, next)?;
+    if item.filter.is_some() { return Err(PrepareError::Sql("order a filtered result by alias or position")); }
     if matches!(item.kind, Kind::Key) {
         if factor.is_none() && unary.is_none() { return Ok(None); }
         return Err(PrepareError::Sql("expected an aggregate ordering expression"));
@@ -2027,8 +2036,8 @@ fn group_field(t: &mut Tokens<'_>, table: &Table, visible: &Scope, names: &[Stri
     if !having {
         if let Some(i) = ordinal(t, names.len())? { return Ok(i); }
     }
-    let Item { field, label, kind, .. } = item(t)?.bind(table, visible)?;
-    if label.is_some() { return Err("unexpected group expression alias"); }
+    let Item { field, kind, .. } = operand_item(t)?.bind(table, visible)?;
+    if t.eat("as") { return Err("unexpected group expression alias"); }
     validate_owner(&field, visible)?;
     if having && !kind.numeric() {
         if matches!(kind, Kind::Key) && field.owner.is_none() {
@@ -2543,7 +2552,7 @@ pub fn parse(schema: &[Row], query: &str, params: &[Cell<'_>], derived: Option<&
     let mut projected = Vec::new();
     loop {
         let start = t.rest.trim_start();
-        if let Some(item) = analytic_item(&mut t, params, &mut next)? {
+        if let Some(item) = window_item(&mut t, params, &mut next)? {
             projected.push((item, None, None, None));
             if !t.eat(",") { break; }
             continue;
@@ -2578,10 +2587,10 @@ pub fn parse(schema: &[Row], query: &str, params: &[Cell<'_>], derived: Option<&
         }
         let unary = sign(&mut t);
         let (mut output, mut calc) = if unary.is_some() {
-            let arg = operand_item(&mut t, false)?;
+            let arg = operand_item(&mut t)?;
             if !arg.kind.operand() { return Err(PrepareError::Sql("expected a signed aggregate")); }
             (arg, None)
-        } else { projection(&mut t)? };
+        } else { projection(&mut t, params, &mut next)? };
         let pair = if output.kind.operand() { aggregate_rhs(&mut t)? } else { None };
         let op = if pair.is_none() {
             scalar::calculation(&mut t, params, &mut next, output.kind.operand())?
@@ -2938,11 +2947,11 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
         t.expect("by")?;
         let mut terms = 0;
         while order_term(&mut t, &mut terms)? {
-            let key = if let Some(item) = analytic_item(&mut t, params, &mut next)? {
+            let key = if let Some(item) = window_item(&mut t, params, &mut next)? {
                 if count || distinct || item.label.is_some() {
                     return Err(PrepareError::Sql("expected a projected ordering key"));
                 }
-                let spec = item.window.ok_or("order by a filtered aggregate using its alias or position")?;
+                let spec = item.window.ok_or("missing window")?;
                 let slot = queue_window(&mut pending, spec, item.kind, item.field, &table)?;
                 if grouped {
                     slots.push(slot);

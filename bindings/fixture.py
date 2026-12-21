@@ -502,6 +502,15 @@ def parameter_cases(path):
             ("SELECT label,count(*) AS n FROM names WHERE id>=? GROUP BY label ORDER BY n,1 DESC NULLS FIRST", [0]),
             ("SELECT a.id,b.label FROM sample a LEFT JOIN names b USING(id) WHERE a.id<? "
              "ORDER BY b.label NULLS LAST,a.id", [13]),
+            ("SELECT group_concat(label,'?') FILTER (WHERE label LIKE ? OR label='?)') AS names,"
+             "json_group_array(label) FILTER (WHERE id>=?) FROM names WHERE id<?", ["S%", 2, 9]),
+            ("SELECT json_group_object(label,id) FILTER (WHERE label IS NOT NULL AND id>?) "
+             "FROM names WHERE id<=?", [-1, 7]),
+            ("SELECT group_concat(DISTINCT n) FILTER (WHERE b=?) FROM sample WHERE id>=?", [b"", 0]),
+            ("SELECT typeof(group_concat(id) FILTER (WHERE id=?)),length(json_group_array(label) "
+             "FILTER (WHERE label GLOB ?)) FROM names WHERE id>=?", [1, "S*", 0]),
+            ("SELECT count(*) FILTER (WHERE id>?)+1 AS plus_one, sum(id) FILTER (WHERE id<=?) "
+             "FROM names WHERE id>=?", [1, 6, 0]),
             ("SELECT json_group_array(label) FROM names WHERE id>=?", [0]),
             ("SELECT json_group_array(DISTINCT label) FROM names WHERE id>?", [0]),
             ("SELECT json_group_array(json_object('text',label)) FROM names WHERE id<?", [8]),
@@ -528,6 +537,18 @@ def parameter_cases(path):
         ])
         if sqlite3.sqlite_version_info >= (3, 44):
             cases.extend([
+                ("SELECT group_concat(label,':' ORDER BY id DESC) FILTER (WHERE label LIKE ?),"
+                 "json_group_array(DISTINCT label ORDER BY id) FILTER (WHERE id>=?) FROM names WHERE id<?",
+                 ["S%", 2, 10]),
+                ("SELECT string_agg(label,id ORDER BY id DESC) FILTER (WHERE id BETWEEN ? AND ?) AS titles "
+                 "FROM names WHERE id>?", [3, 7, 0]),
+                ("SELECT json_group_array(id ORDER BY id) FILTER (WHERE raw=?) AS ids "
+                 "FROM sample INDEXED BY bytes WHERE raw=?", ["a\0b", "a\0b"]),
+                ("SELECT x.id,json_group_array(y.id ORDER BY y.id) FILTER (WHERE y.id IS NOT NULL) AS ids "
+                 "FROM names x LEFT JOIN sample y ON x.label=y.s AND y.id>=? WHERE x.id>? "
+                 "GROUP BY x.id ORDER BY x.id LIMIT ?", [1, 0, 6]),
+                ("SELECT json_group_object(id,label ORDER BY id) FILTER (WHERE id>?) AS labels FROM "
+                 "(SELECT id,label FROM names WHERE id>=? ORDER BY id LIMIT ?) AS input", [3, 2, 5]),
                 ("SELECT json_group_array(id ORDER BY label DESC NULLS FIRST,id) FROM names WHERE id>=?", [0]),
                 ("SELECT group_concat(id ORDER BY NULL,raw NULLS LAST,id) FROM sample WHERE id>=?", [0]),
                 ("SELECT json_group_array(label ORDER BY id DESC) FROM names WHERE id>=?", [0]),
@@ -917,6 +938,8 @@ def parameter_cases(path):
 # The storage class is only known while scanning. These statements
 # expose column names first and fail before delivering a single result row.
 DATA_ERRORS = [
+    ("SELECT json_group_array(raw) FILTER (WHERE id=?) AS elements FROM sample", [5], "elements"),
+    ("SELECT json_group_object(label,id) FILTER (WHERE id=?) AS keyed FROM names", [0], "keyed"),
     ("SELECT sum(amount) FILTER (WHERE r>=?) AS paid FROM prices", [2], "paid"),
     ("SELECT count(*) FILTER (WHERE glob(?,raw)) OVER () AS n FROM sample", ["*"], "n"),
     ("SELECT sum(amount) FILTER (WHERE k>=?) OVER () AS s FROM prices", [4], "s"),
@@ -947,6 +970,10 @@ DATA_ERRORS = [
 
 
 REJECTED = [
+    ("SELECT group_concat(label) FILTER (WHERE id>?) FROM names", []),
+    ("SELECT group_concat(label) FILTER (WHERE label GLOB ?) FROM names", [b"abc"]),
+    ("SELECT json_group_object(id,label) FILTER (WHERE id=?) FROM names", [2, 1]),
+    ("SELECT json_group_array(id) FILTER (WHERE id>=?) OVER () FROM names", [2]),
     ("SELECT id FROM sample INDEXED BY blobs WHERE b=? OR n>?", [b"", 0]),
     ("SELECT id FROM sample INDEXED BY bytes WHERE raw=? AND n>?", [None, 0]),
     ("SELECT id FROM sample INDEXED BY words WHERE raw=? AND n>?", ["7", 0]),

@@ -225,8 +225,9 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   JSON aggregates include NULL values and produce [] or {} on empty input. Reject NULL object keys
   because SQLite 3.46 and 3.53 disagree. Compare exact strings, including duplicate keys, escape
   spelling and embedded zeros. Charge each encoded byte before appending in `group.rt`.
-  For an ordered aggregate, retain its separator or object key and order columns, deduplicate before sorting and
-  sort a private list of positions per group. Test conflicting directions in the same SELECT.
+  Keep each aggregate's separator or object key and order columns. In Groups::inputs reuse one scratch vector,
+  filter before DISTINCT, then sort the surviving positions. Check for unsupported REAL list values before
+  DISTINCT can hide one side of a 1 vs 1.0 tie. Test conflicting directions in the same SELECT.
   An explicit GROUP BY suppresses the empty group even if all keys are constant strings.
   Hidden aggregate and group fields belong after visible outputs. Include them in memory limits,
   never in column metadata, ORDER BY positions or DISTINCT. Apply HAVING before pagination.
