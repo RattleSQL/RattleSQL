@@ -60,6 +60,7 @@ def main():
     parser.add_argument("--catalogue", action="store_true", help="also compare the Chinook workload")
     parser.add_argument("--summaries", action="store_true", help="compare two million-row summaries")
     parser.add_argument("--music", action="store_true", help="measure the Python and TypeScript examples")
+    parser.add_argument("--turso-compare", action="store_true", help="also run the pinned Turso engine")
     parser.add_argument("--workloads", action="store_true", help="compare issue tracking and airport queries")
     parser.add_argument("--record-workloads", action="store_true", help="refresh the two workload reports")
     args = parser.parse_args()
@@ -122,6 +123,9 @@ def main():
         if args.music:
             import music_bench
             music_bench.run(app, env, os.getenv("RATTLESQL_TSC") or shutil.which("tsc"))
+        if args.turso_compare:
+            import turso_compare
+            turso_compare.run(app, env)
         if args.workloads or args.record_workloads:
             import workloads
             workloads.run(app, env, record=args.record_workloads)

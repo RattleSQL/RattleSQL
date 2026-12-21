@@ -3,6 +3,11 @@
 Copyright 2024 the Turso authors. Distributed under the [MIT license](LICENSE.md).
 The upstream revision is [e716c4d73a63](https://github.com/tursodatabase/turso/tree/e716c4d73a63fcca51961b8ecdc1e6e8678685fb).
 
+The [runtime comparison](../../docs/dialect.md#three-engines) runs a separately pinned
+[pyturso wheel](https://pypi.org/project/pyturso/0.8.4/). The revision above supplies the test
+inputs. The [runner](../../tools/turso_compare.py) verifies both downloads and keeps the wheel
+outside RattleSQL packages.
+
 * [exec_math_binary](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/vdbe/value.rs#L1198-L1238)
   converts both arguments to binary64 before calling libm fmod. [RattleSQL](../../src/scalar.rt)
   uses Rattle's floating-point remainder after the same numeric conversion. It handles a zero

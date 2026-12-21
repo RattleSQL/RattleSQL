@@ -25,8 +25,11 @@
     th, td { padding: .48rem .45rem; border-bottom: 1px solid var(--line); text-align: left; overflow-wrap: anywhere; }
     th { color: var(--orange); font: 500 .78rem var(--mono); }
     td:first-child { font-variant-numeric: tabular-nums; }
-    #credits { margin-top: 2rem; }
-    #credits summary { color: var(--cream); font-size: 1.2rem; }
+    #engines { margin-top: 2rem; }
+    #engines table { max-width: 44rem; }
+    #engines td { font-variant-numeric: tabular-nums; }
+    #engines p { max-width: 70ch; }
+    #engines summary, #credits summary { color: var(--cream); font-size: 1.2rem; }
     #credits fieldset { display: inline-flex; flex-wrap: wrap; max-width: 100%; min-width: 0;
       padding: .25rem; border-radius: .7rem; }
     #credits input:focus-visible + label { outline: 2px solid var(--orange); outline-offset: 2px; }
@@ -184,6 +187,27 @@
     <p class="lead">A match means SQLite and RattleSQL returned the same rows, types and duplicates.
       A refusal returns an error before the first row. A wrong answer fails the check.
       The three applications run through the CLI, Python and Node.js.</p>
+    <details id="engines">
+      <summary>SQLite, RattleSQL and Turso</summary>
+      <p>All three returned the same 269 rows, in order, with the same types.
+        That covers 36 application queries and 16 more on song lengths, rankings and invoices.</p>
+      <p>We also ran the first 358 queries from Turso’s test suite against SQLite 3.53.1.</p>
+      <table aria-label="First sample compared with SQLite">
+        <thead><tr><th scope="col">Engine</th><th scope="col">In order</th><th scope="col">Other order</th><th scope="col">Refused</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">RattleSQL</th><td>355</td><td>3</td><td>0</td></tr>
+          <tr><th scope="row">Turso 0.8.4</th><td>357</td><td>0</td><td>1</td></tr>
+        </tbody>
+      </table>
+      <p>The three reordered queries leave row order unspecified.
+        Turso 0.8.4 refused a RIGHT JOIN after a FULL JOIN. SQLite and RattleSQL returned zero.</p>
+      <pre>SELECT count(*) FROM users u
+FULL JOIN products p ON u.id = p.id
+RIGHT JOIN products q
+WHERE time('not a time');</pre>
+      <p><a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/dialect.md#three-engines">Reproduce ↗</a>
+        with <code>make turso-compare</code>.</p>
+    </details>
     <details id="credits">
       <summary>Three songs. How many records?</summary>
       <p>Look up three tracks in Chinook. Each orange square is one record decoded.

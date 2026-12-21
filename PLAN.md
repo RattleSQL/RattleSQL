@@ -15,9 +15,10 @@ disposable files until locking, atomicity, durability and recovery have independ
 The pathless [writer](writer/README.md) and [SQL recovery demo](docs/transactions.md#one-query-two-answers)
 share a parser. Only disposable tests can persist a transaction.
 
-**Next action.** Compare the same 36 application reads and 16 calculated windows with a pinned
-Turso runtime. Use fresh disposable copies. Check the CLI, Python and installed Node against SQLite.
-Reuse catalogue.measure and release_compare.requests. Keep the source pin and runtime version separate.
+**Next action.** Support explicit COLLATE NOCASE on window ordering terms, starting with
+lag-lead-nocase-collation-order at window/lag_lead.sqltest:646. Keep BINARY as the default.
+Test ASCII case pairs, embedded zeros, Unicode, peer ranks and separate windows on the same key.
+Check test_window, make windows dialect-navigation catalogue and both drivers.
 
 Run `make test matrix dialect` for reads. [The 358 reads](docs/dialect.md) compare one closed
 snapshot with SQLite. For new matches run `make dialect-record` and review the named changes.
@@ -302,6 +303,9 @@ languages and the acceptance details are working proposals.
     across splits, rollback, reuse and injected errors. Keep writes disposable until release review.
 
 - [ ] M17. Track compatibility and performance across read-only releases.
+  - [x] [Three engines](docs/dialect.md#three-engines) agree on 52 bound queries and 269 rows.
+    Run make turso-compare with the checked CLI, Python, installed Node and pyturso 0.8.4 on disposable copies.
+    On the first 358 reads, RattleSQL matches 355 in order and 3 reordered. Turso matches 357 and refuses 1.
   - [x] [Release comparison](docs/release.md#comparing-releases) runs both CLIs on three applications.
     v0.1.0 matches 4/36. v0.2.0 matches 36/36. Run `make release-compare` for SDK installation, typed
     queries, page visits and peak RSS on the catalogue and one million events.

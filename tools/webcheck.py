@@ -249,6 +249,15 @@ def coverage(page, url):
             assert links == [f"{source}#L{line}" for line in suite["matches"].values()]
             fits(page)
     album = json.loads((SITE / "neighbors.json").read_text())
+    visit(page, url + "coverage.html#engines", "#engines[open] tbody")
+    ordered = sum(len(s["matches"]) - len(s.get("differentOrder", [])) for s in suites.values())
+    assert page.locator("#engines tbody td").all_text_contents() == [str(ordered), "3", "0", "357", "0", "1"]
+    assert "269 rows" in page.inner_text("#engines")
+    assert "Turso 0.8.4" in page.inner_text("#engines")
+    assert "RIGHT JOIN products q" in page.inner_text("#engines pre")
+    assert page.locator("#engines pre").evaluate("(node) => node.scrollWidth <= node.clientWidth")
+    press(page, "#engines summary", "Enter")
+    assert not page.locator("#engines").evaluate("(box) => box.open")
     visit(page, url + "coverage.html#neighbors", "#neighbors[open] #track-sql mark")
     assert page.locator("#track-sql").text_content() == album["sql"].replace("?", str(album["params"][0]))
     for i, (track, *titles) in enumerate(album["rows"]):

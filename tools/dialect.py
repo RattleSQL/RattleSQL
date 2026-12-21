@@ -237,21 +237,26 @@ def window_suites(folder, suites, verbose):
     return scores
 
 
+def selected(suite, size, digest):
+    url = f"tursodatabase/turso/{PIN}/sqlite/conformance/sqlite-sqltests/{suite}/default.sqltest"
+    text = source(url, digest, cache_name=f"{suite}.sqltest").read_text(encoding="utf-8")
+    batch = list(queries(text))
+    if suite == "json":
+        if not UNAVAILABLE <= {name for name, _, _ in batch}:
+            raise ValueError("changed JSON exclusions")
+        batch = [row for row in batch if row[0] not in UNAVAILABLE]
+    if len(batch) != size or len({name for name, _, _ in batch}) != size:
+        raise ValueError(f"selection changed for {suite}")
+    return batch
+
+
 def measure(path, verbose, suites=SUITES):
     before = fingerprint(path)
     scores = {}
     with closing(sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1", uri=True)) as oracle:
         oracle.execute("PRAGMA trusted_schema=OFF")
         for suite, (size, digest) in suites.items():
-            url = f"tursodatabase/turso/{PIN}/sqlite/conformance/sqlite-sqltests/{suite}/default.sqltest"
-            text = source(url, digest, cache_name=f"{suite}.sqltest").read_text(encoding="utf-8")
-            batch = list(queries(text))
-            if suite == "json":
-                if not UNAVAILABLE <= {name for name, _, _ in batch}:
-                    raise ValueError("changed JSON exclusions")
-                batch = [row for row in batch if row[0] not in UNAVAILABLE]
-            if len(batch) != size or len({name for name, _, _ in batch}) != size:
-                raise ValueError(f"selection changed for {suite}")
+            batch = selected(suite, size, digest)
             hits = {}
             reordered = []
             for name, line, sql in batch:

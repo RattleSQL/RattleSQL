@@ -12,6 +12,7 @@ from support import ROOT
 
 with patch.object(sys, "path", [str(ROOT / "tools"), *sys.path]):
     import dialect
+    import turso_compare
 
 
 class Dialect(unittest.TestCase):
@@ -88,6 +89,48 @@ expect {
                 run.assert_not_called()
                 actual = dialect.check_invalid(db, "unused", "rows_frame", "rows-negative-end-offset", sql)
                 self.assertEqual(actual, result.stderr)
+
+    def test_turso_results(self):
+        expected = {"columns": ["v"], "rows": [(1,), (None,), (b"\xff",), (float("inf"),), (1,)]}
+        rows = [[1], [None], [{"hex": "ff"}], [{"real": "inf"}], [1]]
+        turso_compare.verify("typed", expected, ["typed", ["v"], rows])
+        for wrong in [
+            ["other", ["v"], rows], ["typed", ["w"], rows], ["typed", "unexpected parse error"],
+            ["typed", ["v"], rows[:-1]], ["typed", ["v"], rows[::-1]],
+            ["typed", ["v"], [[1.0], *rows[1:]]], ["typed", ["v"], [*rows[:2], ["ff"], *rows[3:]]],
+        ]:
+            with self.subTest(actual=wrong), self.assertRaises(ValueError):
+                turso_compare.verify("typed", expected, wrong)
+        with self.assertRaises(ValueError):
+            turso_compare.verify("typed", None, ["typed", ["v"], rows])
+
+    def test_turso_copy_is_disposable(self):
+        # Exercise cleanup even if the worker changes journal mode and
+        # exits without returning the expected number of results.
+        with TemporaryDirectory() as tmp:
+            wheel = Path(tmp) / "empty.zip"
+            with turso_compare.ZipFile(wheel, "w"):
+                pass
+            snapshot = Path(tmp) / "source.db"
+            with closing(sqlite3.connect(snapshot)) as db:
+                db.execute("CREATE TABLE t(v)")
+            image = snapshot.read_bytes()
+            copies = []
+
+            def incomplete(command, *, cwd, **kwargs):
+                copy = Path(cwd) / "copy.db"
+                copies.append(copy)
+                self.assertEqual(copy.read_bytes(), image)
+                self.assertNotIn(str(snapshot), repr(command))
+                with closing(sqlite3.connect(copy)) as db:
+                    self.assertEqual(db.execute("PRAGMA journal_mode=WAL").fetchone(), ("wal",))
+                self.assertNotEqual(copy.read_bytes(), image)
+                return subprocess.CompletedProcess(command, 0, "[]")
+
+            with patch.object(subprocess, "run", incomplete), self.assertRaisesRegex(ValueError, "incomplete"):
+                turso_compare.replay(wheel, image, [("one", "SELECT * FROM t", [])])
+            self.assertFalse(copies[0].parent.exists())
+            self.assertEqual(snapshot.read_bytes(), image)
 
     def test_comparison(self):
         result = subprocess.CompletedProcess([], 0, '[1,{"hex":"ff"}]\n', "")

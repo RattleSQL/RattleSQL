@@ -148,6 +148,10 @@
   five bytes of the frame and the optional zero in the recording. Earlier free space can vary by SQLite version.
   Keep the decoder witnesses in sync with [the website](../site/index.html) and the proof documentation.
 - `turso.py` verifies pinned excerpts without running upstream code. Keep that network check optional.
+  For `make turso-compare`, pin the wheel separately from the SQL sample. Pass only disposable copies
+  to the isolated worker. Even opening a database can change its journal mode. Check test_dialect,
+  verify column names and typed rows, and require the exact known refusal. Review all changed outcomes
+  against SQLite before updating docs/dialect.md or the website.
 - `package.py` takes the checked executable and the pinned runtime's notices. Follow
   [release staging](../CONTRIBUTING.md) and test the extracted files before publishing.
   Keep cli_reference shared with the SDK preview. Release guides link to tagged docs. Check local

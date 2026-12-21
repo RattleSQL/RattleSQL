@@ -17,6 +17,44 @@ and OR on all 27 triples of true, false and NULL. These tests stay outside the 3
 The [subqueries](cli.md#reading-a-query-result) include counting distinct ages and
 applying `upper` to a label built by `concat` in a common table expression.
 
+## Three engines
+
+[Compare](https://rattlesql.dev/coverage.html#engines) RattleSQL on main, SQLite 3.53.1 and
+[pyturso 0.8.4](https://pypi.org/project/pyturso/0.8.4/). All three returned **269 rows**
+with the same types, values, duplicates and order on 52 parameterized queries.
+
+| Requests | Queries | Rows |
+|---|---:|---:|
+| [Chinook](../site/catalogue.json) | 16 | 90 |
+| [Issue tracker](../site/workloads.json) | 10 | 45 |
+| [Airport directory](../site/workloads.json) | 10 | 33 |
+| [Chinook windows](#changes-between-tracks) | 16 | 101 |
+
+The [runner](../tools/turso_compare.py) uses the checked CLI and both file and in-memory
+APIs in Python and an installed Node package. The drivers also check column names.
+For example, the missing track returns the names of four columns and no rows.
+
+On a separate set of 358 reads from [Turso’s tests](../third_party/turso/README.md),
+the two engines differed in four places. These counts held with SQLite 3.45.1,
+3.46.1 and 3.53.1 as the reference.
+
+| Engine | In SQLite order | Same rows in another permitted order | Refused |
+|---|---:|---:|---:|
+| RattleSQL CLI | 355 | 3 | 0 |
+| Turso 0.8.4 | 357 | 0 | 1 |
+
+Three queries leave the order unspecified. The fourth places a RIGHT JOIN after
+a FULL JOIN. Turso 0.8.4 reports a parse error. SQLite and RattleSQL return
+one row containing zero. See [the query and its controls](#time-of-day).
+These counts describe the selected queries and versions only.
+
+Run `make turso-compare` on Linux x86-64 with the [build tools](../CONTRIBUTING.md),
+Node, npm and CPython 3.10 or newer. The first run downloads a 28 MB wheel.
+The [digest](../tools/turso_compare.py) pins the executable independently of the test files.
+The wheel runs in an isolated Python process without a system install. Opening a database
+with Turso can switch it to WAL mode, so each run gives Turso a fresh copy and discards
+it with its sidecars. A partial result or unexpected error fails the run.
+
 ## Reproduce
 
 Run `make dialect` from the checkout. The first run downloads about 1.3 MB of [Turso inputs](../third_party/turso/README.md)

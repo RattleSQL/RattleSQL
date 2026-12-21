@@ -269,6 +269,10 @@ dialect-frames: build
 dialect-frames-record: proof
 	RATTLESQL_BIN=bazel-bin/rattlesql python3 tools/dialect.py --frames --record
 
+.PHONY: turso-compare
+turso-compare: proof bindings .local/transactions
+	RATTLESQL_BIN=bazel-bin/rattlesql PYTHONPATH=bindings:transactions python3 tools/node_package.py --turso-compare
+
 .PHONY: catalogue
 catalogue: proof bindings .local/transactions
 	RATTLESQL_BIN=bazel-bin/rattlesql PYTHONPATH=bindings:transactions python3 tools/node_package.py --catalogue
