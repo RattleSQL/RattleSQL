@@ -14,6 +14,8 @@
   input tree against dbstat and compare counts with SQLite before reporting memory. All honor `RATTLESQL_BIN`. Keep the 512-byte and 4 KiB fixtures distinct.
   In scale.py, hold the 32 distinct lookup keys fixed between VALUES and the longer JSON batch.
   Compare every position and NULL before checking page visits. More rows still cost parsing and output.
+  The 4 KiB summary fixture feeds make scale, make summaries and footprint.py --summary.
+  Compare the same 65,536-row prefix on both builds. Keep driver image copies out of CLI RSS.
   Use the same 4 KiB fixture for footprint.py --sort. Keep labels increasing so a descending sort
   replaces every candidate after the heap fills. Vary OFFSET while holding output at three rows.
   In workloads.py keep the northern airfields outside the release score. Run both drivers and the CLI.

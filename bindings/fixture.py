@@ -1336,6 +1336,25 @@ def parameter_cases(path):
              "FROM sample WHERE id>=? ORDER BY id LIMIT ?", [0, 4]),
         ])
         cases.extend([
+            ("SELECT k,count(*) OVER (),sum(id)-count(*) FILTER (WHERE id>=?) AS diff,lag(count(*)) OVER w "
+             "FROM prices GROUP BY k WINDOW w AS (ORDER BY k) ORDER BY diff,k", [3]),
+            ("SELECT count(*) FILTER (WHERE id>=?) - count(*) FILTER (WHERE id>?) AS hits "
+             "FROM names WHERE id<=? HAVING hits>=?", [2, 7, 8, 4]),
+            ("SELECT count(*) FILTER (WHERE id<?) - count(*) FILTER (WHERE id<?) AS hits "
+             "FROM names WHERE id<=? HAVING hits>=?", [2, 7, 8, 0]),
+            ("SELECT ?-sum(id) FILTER (WHERE id>=?) AS remainder FROM names WHERE id<?", [150, 2, 6]),
+            ("SELECT -sum(id) FILTER (WHERE id<?),avg(id) FILTER (WHERE id>?) FROM names", [6, 3]),
+            ("SELECT k,-sum(id) FILTER (WHERE id>=?) + -sum(id) FILTER (WHERE id<=?) AS neg "
+             "FROM prices GROUP BY k ORDER BY neg,k", [2, 5]),
+            ("SELECT sum(id) FILTER (WHERE id>=?)>-count(*) FILTER (WHERE id>=?),count(*) OVER () FROM names", [9, 10]),
+            ("SELECT sum(id)/count(*) FILTER (WHERE id<?),total(id),avg(id),count(*) FROM names WHERE id>?", [3, 7]),
+            ("SELECT count(*)-count(*) FILTER (WHERE raw=?),count(*) OVER () FROM sample", [b"7"]),
+            ("SELECT count(*)-count(*) FILTER (WHERE label LIKE ?),sum(id),avg(id),total(id) FROM names", ["%雪%"]),
+            ("SELECT count(*)-count(*) FILTER (WHERE value=?) AS remaining FROM keyed WHERE k>=?", [b"7", 1]),
+            ("SELECT sum(id)-sum(id) FILTER (WHERE id>=?),count(*) OVER () FROM (SELECT id FROM names "
+             "ORDER BY id LIMIT ? OFFSET ?) q", [5, 5, 2]),
+            ("SELECT count(*)-sum(v) FILTER (WHERE i BETWEEN ? AND ?) FROM totals", [1, 2]),
+            ("SELECT count(*)-sum(v) FILTER (WHERE i BETWEEN ? AND ?) FROM totals WHERE i>?", [2, 3, 8]),
             ("SELECT count(*) OVER (),count(*) FILTER (WHERE id>?) AS hits,sum(count(*)) OVER () "
              "FROM names HAVING hits>=?", [2, 5]),
             ("SELECT count(*) FILTER (WHERE id>?),sum(count(*)) OVER () FROM names WHERE id<?", [0, -2]),
@@ -1519,6 +1538,10 @@ def parameter_cases(path):
 # The storage class is only known while scanning. These statements
 # expose column names first and fail before delivering a single result row.
 DATA_ERRORS = [
+    ("SELECT count(*)-count(*) FILTER (WHERE s LIKE ?) AS bad FROM sample", ["%雪%"], "bad"),
+    ("SELECT count(*)-sum(v) FILTER (WHERE i BETWEEN ? AND ?) AS bad FROM totals", [2, 3], "bad"),
+    ("SELECT count(*)+sum(v) FILTER (WHERE i BETWEEN ? AND ?) AS bad FROM (SELECT i,v FROM totals)",
+     [2, 3], "bad"),
     ("SELECT mod(?,max(label)) AS bad FROM names", [2], "bad"),
     ("SELECT mod(count(*),sum(v) FILTER (WHERE i BETWEEN ? AND ?)) AS bad FROM totals", [2, 3], "bad"),
     ("SELECT count(*) AS hits FROM prices WHERE mod(r,amount)<?", [1], "hits"),
@@ -1573,6 +1596,12 @@ DATA_ERRORS = [
 
 
 REJECTED = [
+    ("SELECT count(*)-count(*) FILTER (WHERE k>?),count(*) OVER () FROM keyed", [2]),
+    ("SELECT count(*)-count(*) FILTER (WHERE missing>=?) FROM names LIMIT 0", [0]),
+    ("SELECT count(*)+sum(id) FILTER (WHERE count(*)>=?) FROM names", [0]),
+    ("SELECT count(*)+sum(id) FILTER (WHERE id>=?) OVER () FROM names", [1]),
+    ("SELECT sum(id) AS n,count(*)-count(*) FILTER (WHERE n>?) FROM names", [1]),
+    ("SELECT -sum(id) FILTER (WHERE id>?) FILTER (WHERE id<?) FROM names", [1, 3]),
     ("SELECT mod(?,?)", ["1", 2]),
     ("SELECT mod(?,?)", [1, b"2"]),
     ("SELECT mod(?)", [1]),

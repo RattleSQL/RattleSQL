@@ -581,6 +581,68 @@ class GroupTests(DatabaseCase):
         self.cli("SELECT count(*)+? FROM t", "text:x", error=True)
         self.cli("SELECT count(*)+count(*) FROM t GROUP BY 2", error=True)
 
+    def test_filtered_arithmetic(self):
+        self.create("""CREATE TABLE t(id INTEGER PRIMARY KEY,k INTEGER,v INTEGER);
+                       INSERT INTO t VALUES (1,1,5),(2,1,-3),(3,2,7),(4,2,NULL),(5,3,NULL);""")
+        self.compare(
+            "SELECT sum(id)-count(*) FILTER (WHERE id>=3) FROM t",
+            "SELECT k,count(*) OVER (),sum(id)-count(*) FILTER (WHERE id>=3) AS diff,lag(count(*)) OVER w "
+            "FROM t GROUP BY k WINDOW w AS (ORDER BY k) ORDER BY diff,k",
+            "SELECT k,count(*) FILTER (WHERE v<0)-count(*) FILTER (WHERE v>0) AS net FROM t GROUP BY k "
+            "HAVING net<1 ORDER BY net,k",
+            "SELECT 5 - sum(id) FILTER (WHERE v>=1),sum(v) FILTER (WHERE id>1) + -count(*) FILTER (WHERE id<3) FROM t",
+            "SELECT -sum(v) FILTER (WHERE v<0),count(*)>sum(id) FILTER (WHERE v>5) FROM t",
+            "SELECT k,lag(sum(v)) OVER (ORDER BY k),sum(v)+sum(v) FILTER (WHERE v>0) "
+            "FROM t GROUP BY k ORDER BY k",
+        )
+        for sql in (
+            "SELECT count(*)+sum(v) FILTER (WHERE missing>1) FROM t LIMIT 0",
+            "SELECT count(*)+sum(v) FILTER (WHERE count(*)>1) FROM t",
+            "SELECT sum(v)+count(*) FILTER (WHERE id>0) FILTER (WHERE id<2) FROM t",
+            "SELECT sum(v)+count(*) FILTER (WHERE v>1) OVER () FROM t",
+        ):
+            self.cli(sql, error=True)
+
+    def test_streaming_summary(self):
+        # One more row than a sort buffer can hold. Keep every aggregate
+        # independent, including hidden HAVING and window inputs.
+        self.create("""CREATE TABLE t(id INTEGER PRIMARY KEY,v INTEGER,r REAL);
+                       WITH RECURSIVE s(i) AS (VALUES(0) UNION ALL SELECT i+1 FROM s WHERE i<65536)
+                       INSERT INTO t SELECT i,CASE WHEN i%3>0 THEN i END,i%5 FROM s;""")
+        self.compare(
+            "SELECT count(*),count(v),sum(id),avg(v),total(v),sum(r),sum(rowid) FROM t",
+            "SELECT sum(v) FILTER (WHERE id<10),count(*) FILTER (WHERE v IS NULL),total(v) FILTER (WHERE id<0),"
+            "sum(v) FILTER (WHERE v IS NULL),avg(r) FILTER (WHERE id<6) FROM t",
+            "SELECT count(*) OVER (),sum(id),count(*) FILTER (WHERE id<5) AS hits,"
+            "first_value(count(*)) OVER () FROM t HAVING hits=5",
+            "SELECT count(*) OVER (),sum(id) FROM t HAVING count(*)>65537",
+            "SELECT sum(id) FROM t LIMIT 1 OFFSET 1",
+            "SELECT count(*)-count(v),sum(r) FROM (SELECT id,v,r FROM t)",
+            "WITH q AS (SELECT id,v FROM t ORDER BY id) SELECT count(*),sum(v),count(*) OVER () FROM q",
+            "SELECT count(*),sum(id),avg(v),total(r) FROM t WHERE id<0",
+        )
+        for sql in (
+            "SELECT sum(DISTINCT v) FROM t",
+            "SELECT count(*) FROM t GROUP BY v",
+            "SELECT id,sum(v) FROM t",
+            "SELECT min(v),sum(v) FROM t",
+        ):
+            self.cli(sql, error=True)
+
+    def test_summary_copy_budget(self):
+        # Repeated projections can copy one BLOB many times in a subquery.
+        # Drop each transient row, but keep the 16 MiB limit within a row.
+        self.create("""CREATE TABLE t(id INTEGER PRIMARY KEY,b BLOB);
+                       INSERT INTO t VALUES (1,zeroblob(1048576)),(2,zeroblob(1048576));""", 65536)
+
+        def query(n):
+            fields = ",".join(f"b AS b{i}" for i in range(n))
+            counts = ",".join(f"count(b{i})" for i in range(n))
+            return f"SELECT {counts} FROM (SELECT {fields} FROM t)"
+
+        self.compare(query(16))
+        self.assertIn("payload limit", self.cli(query(17), error=True))
+
     def test_arithmetic_preserves_count_shortcut(self):
         self.create("""CREATE TABLE t(id INTEGER PRIMARY KEY, n INTEGER);
                        WITH RECURSIVE s(i) AS (VALUES(0) UNION ALL SELECT i+1 FROM s WHERE i<65536)

@@ -1,4 +1,4 @@
-// Group a bounded set of input rows. Equal keys keep their scan order,
+// Stream numeric summaries or group bounded rows. Equal keys keep scan order,
 // including the first stored representation of a numeric tie.
 use crate::{Check, Row, Value};
 use crate::sort::{Buffer, Direction, Order, compare, BYTES};
@@ -496,15 +496,21 @@ impl Running {
         }
     }
 
-    pub fn value(&self, kind: &Kind, rows: &[Row], k: usize, real: &[bool], room: &mut usize) -> Check<Value> {
+    fn number(&self, kind: &Kind) -> Check<Value> {
         match kind {
             Kind::All | Kind::Count(_) => Ok(Value::Integer(self.count)),
             Kind::Sum(_) | Kind::Avg(_) | Kind::Total(_) => self.sum.finish(kind, self.count),
+            _ => Err("expected numeric accumulator"),
+        }
+    }
+
+    pub fn value(&self, kind: &Kind, rows: &[Row], k: usize, real: &[bool], room: &mut usize) -> Check<Value> {
+        match kind {
             Kind::Min | Kind::Max => match self.best {
                 Some(i) => copy(&rows[i], k, real, room),
                 None => Ok(Value::Null),
             },
-            _ => Err("unsupported running aggregate"),
+            _ => self.number(kind),
         }
     }
 }
@@ -546,7 +552,50 @@ fn aggregate(rows: &[Row], ids: &[usize], kind: &Kind, k: usize,
     Ok(if started { Value::Text(text) } else { Value::Null })
 }
 
+// Turso's emit_ungrouped_aggregation finalizes each accumulator before
+// evaluating result expressions. Keep only states that never retain a row
+// reference. A DISTINCT set, extremum or bare key still needs the buffer.
+struct Measure<'a> {
+    kind: &'a Kind,
+    slot: usize,
+    filter: &'a [crate::filter::Step],
+    state: Running,
+}
+
+pub struct Summary<'a> { measures: Vec<Measure<'a>> }
+
+impl Summary<'_> {
+    pub fn step(&mut self, row: &Row, real: &[bool]) -> Check<()> {
+        if row.fields.len() != real.len() { return Err("record does not match declared columns"); }
+        for m in &mut self.measures {
+            if m.filter.is_empty() || crate::filter::qualifies(m.filter, row)? {
+                m.state.step(m.kind, std::slice::from_ref(row), 0, m.slot, real)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn finish(self) -> Check<Vec<Value>> {
+        let mut fields = Vec::new();
+        for m in self.measures { fields.push(m.state.number(m.kind)?); }
+        Ok(fields)
+    }
+}
+
 impl Groups {
+    pub fn stream(&self, slots: &[usize]) -> Option<Summary<'_>> {
+        if self.explicit || !self.computed.is_empty() || self.kinds.iter().any(|k| !k.numeric() || k.distinct()) {
+            return None;
+        }
+        let mut measures = Vec::new();
+        for (i, kind) in self.kinds.iter().enumerate() {
+            let filter = self.filters.iter().find(|(slot, _)| *slot == i)
+                .map(|(_, steps)| steps.as_slice()).unwrap_or(&[]);
+            measures.push(Measure { kind, slot: slots[i], filter, state: Running::new() });
+        }
+        Some(Summary { measures })
+    }
+
     // Restrict only this aggregate before DISTINCT. One scratch vector
     // serves every aggregate in every group, including hidden operands.
     fn inputs<'a>(&self, i: usize, k: usize, rows: &[Row], real: &[bool],
@@ -583,8 +632,34 @@ impl Groups {
         Ok(&selected[..])
     }
 
+    // A HAVING alias sees its computed value. An explicit aggregate
+    // reference reads a separate raw slot, including on empty input.
+    fn complete(&self, mut fields: Vec<Value>, expressions: &[(usize, Transform)],
+                result: &mut Buffer, room: &mut usize) -> Check<()> {
+        calculate(&mut fields, expressions, room)?;
+        for (i, op, test) in &self.having {
+            let pass = match op {
+                Some(op) => test.accepts(&op.value(&fields[*i].cell())?)?,
+                None => test.accepts(&fields[*i])?,
+            };
+            if !pass { return Ok(()); }
+        }
+        // Reserve and charge window outputs only for surviving groups.
+        if let Some(window) = &self.order.window {
+            for _ in &window.functions { fields.push(Value::Null); }
+        }
+        let width = fields.len();
+        result.push(Row { id: 0, fields }, width)
+    }
+
     pub fn collect(&self, input: &Buffer, slots: &[usize], real: &[bool],
-                   expressions: &[(usize, Transform)]) -> Check<Buffer> {
+                   expressions: &[(usize, Transform)], stream: Option<Summary<'_>>) -> Check<Buffer> {
+        if let Some(summary) = stream {
+            let mut result = Buffer::new();
+            let mut room = BYTES;
+            self.complete(summary.finish()?, expressions, &mut result, &mut room)?;
+            return Ok(result);
+        }
         let rows = &input.rows;
         let sorted = input.positions(&self.by, real, &[]);
         let mut result = Buffer::new();
@@ -625,27 +700,7 @@ impl Groups {
                 };
                 fields.push(value);
             }
-            // A HAVING alias sees its computed value. Explicit aggregate
-            // references use raw operands in separate slots.
-            calculate(&mut fields, expressions, &mut room)?;
-            // HAVING filters completed groups before DISTINCT and pagination.
-            let mut include = true;
-            for (i, op, test) in &self.having {
-                let pass = match op {
-                    Some(op) => test.accepts(&op.value(&fields[*i].cell())?)?,
-                    None => test.accepts(&fields[*i])?,
-                };
-                if !pass { include = false; break; }
-            }
-            if include {
-                // Keep the typed aggregate cells in place. Reserve and charge
-                // window outputs only for groups that survive HAVING.
-                if let Some(window) = &self.order.window {
-                    for _ in &window.functions { fields.push(Value::Null); }
-                }
-                let width = fields.len();
-                result.push(Row { id: 0, fields }, width)?;
-            }
+            self.complete(fields, expressions, &mut result, &mut room)?;
             if end == sorted.len() { break; }
             start = end;
         }

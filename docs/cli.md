@@ -821,7 +821,9 @@ SELECT sum(sales), avg(sales) FROM leaders;
 Without an outer GROUP BY, an empty inner result still yields one row
 of aggregates before HAVING and pagination. A single `count(*)` or
 `count(1)` without HAVING can stream, even inside `length` or `typeof`.
-Other aggregates use the same buffer limits as GROUP BY.
+On `main`, COUNT, SUM, AVG and TOTAL can also [stream](measurements.md#a-million-rows-one-summary)
+together, including with FILTER, HAVING and a window on the summary.
+DISTINCT arguments, MIN, MAX and list aggregates still require a buffer.
 
 To count albums of each size, group twice. The CTE emits one row per
 album. The outer query groups those rows by their track count.
@@ -1535,6 +1537,9 @@ in one group. On empty input that query returns no rows.
 Use one of `+`, `-`, `*`, `/`, `%`, `&`, `|`, `<<` or `>>` between two numeric aggregates.
 For example, `max(Milliseconds) - min(Milliseconds)` gives the range
 of track lengths. Either aggregate can have a leading plus or minus.
+On `main`, each side can also have a [separate FILTER](dialect.md#subtracting-filtered-counts).
+Use `count(*) - count(*) FILTER (WHERE Milliseconds >= 240000)`
+to count the songs outside the cutoff, including any missing durations.
 Negating −2⁶³ produces a REAL. Text and BLOB extrema are unsupported
 in arithmetic, including unary signs.
 In the SELECT list, either operand can instead be a number, NULL or
@@ -1570,10 +1575,11 @@ ORDER BY missing DESC, GenreId LIMIT 4;
 ```
 
 A lone `count(*)`, `count()` or `count(1)` can use the count shortcut
-even with a numeric operand, as in `count(*) - 1`. Other grouped queries
-use the sort limits above for input and output separately, with up to 64
-explicit outputs. Extra ordering and filter fields count toward the buffer
-limits. Join up to eight HAVING comparisons with AND. Compare a count, sum,
+even with a numeric operand, as in `count(*) - 1`. On `main`, a single summary
+using COUNT, SUM, AVG or TOTAL without DISTINCT can exceed 65,536 input
+rows. [Measurements](measurements.md#a-million-rows-one-summary) cover a table and a subquery.
+Other grouped queries use the sort limits above for input and output separately,
+with up to 64 explicit outputs. Extra ordering and filter fields count toward the buffer limits. Join up to eight HAVING comparisons with AND. Compare a count, sum,
 total, average or numeric aggregate alias with an integer, a finite REAL literal
 or an integer parameter. The aggregate can include one arithmetic operation, as in
 `HAVING sum(Milliseconds)/60000 >= 90`. HAVING runs before ordering and

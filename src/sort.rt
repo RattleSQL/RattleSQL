@@ -332,7 +332,7 @@ impl Buffer {
 
     // A derived SELECT can repeat a borrowed field many times. Check
     // every copy before allocating, even for the very first input row.
-    pub fn push_cells(&mut self, cells: &[Cell<'_>]) -> Check<()> {
+    pub fn copy_cells(&mut self, cells: &[Cell<'_>]) -> Check<Row> {
         self.charge_row(cells.len())?;
         let mut fields = Vec::new();
         for cell in cells {
@@ -344,7 +344,12 @@ impl Buffer {
                 Cell::Blob(b) => { self.charge_bytes(b.len())?; Value::Blob(b.to_vec()) }
             });
         }
-        self.rows.push(Row { id: 0, fields });
+        Ok(Row { id: 0, fields })
+    }
+
+    pub fn push_cells(&mut self, cells: &[Cell<'_>]) -> Check<()> {
+        let row = self.copy_cells(cells)?;
+        self.rows.push(row);
         Ok(())
     }
 

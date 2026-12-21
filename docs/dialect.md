@@ -155,6 +155,29 @@ Of 1,024 queries, 1,016 matched all three versions including the sign of zero.
 Eight repeated a filtered MIN or MAX on the same grouped column. RattleSQL
 refused these before returning column names.
 
+### Subtracting filtered counts
+
+On album 1, six songs run under four minutes and four run at least that long.
+The difference is two. The sum of all ten durations is 2,400,415 ms.
+
+```sql
+SELECT count(*) FILTER (WHERE Milliseconds < 240000)
+     - count(*) FILTER (WHERE Milliseconds >= 240000) AS balance,
+       sum(Milliseconds), count(*) OVER ()
+FROM Track WHERE AlbumId = 1;
+```
+
+The CLI, Python and Node return `[2,2400415,1]` on `main`. The query visits
+two index and two table pages. A [second query](../tools/catalogue.py)
+takes the 100 tracks after track 3. It counts 31 under four minutes and
+returns a total of 27,071,333.0 ms after three page visits.
+
+The [driver test](../bindings/test_parameters.py) compares 2,048 pairs
+of filtered aggregates on both table layouts and on a subquery with
+LIMIT and OFFSET. All matched SQLite 3.45.1, 3.46.1 and 3.53.1, including
+result types. Another 512 queries put a window directly on a WITHOUT ROWID
+table. The reader refused them before returning column names.
+
 ### Counting summary rows
 
 The [summary query](cli.md#counting-summary-rows) counts tracks and then counts

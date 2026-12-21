@@ -2025,7 +2025,7 @@ fn element_call(t: &mut Tokens<'_>, op: Option<crate::json::Head>, params: &[Cel
     Ok(None)
 }
 
-// Window terms and signed numeric operands don't accept parameterized lists.
+// Window terms and CASE guards don't accept parameterized lists.
 fn operand_item(t: &mut Tokens<'_>) -> Check<Item> {
     bound_operand(t, &[], &mut 0, false).map_err(|e| match e {
         PrepareError::Sql(s) | PrepareError::Bind(s) => s,
@@ -2135,7 +2135,8 @@ fn sign(t: &mut Tokens<'_>) -> Option<bool> {
 
 // Detect an aggregate operand without consuming numeric literals or
 // placeholders. The alias belongs to the entire expression.
-fn aggregate_rhs(t: &mut Tokens<'_>) -> Check<Option<(String, Option<bool>, Item)>> {
+fn aggregate_rhs(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize)
+    -> Prepared<Option<(String, Option<bool>, Item)>> {
     let mut probe = Tokens { rest: t.rest };
     let op = probe.next()?;
     if !scalar::arithmetic_op(op) && ComparisonOp::parse(op).is_none() { return Ok(None); }
@@ -2143,8 +2144,8 @@ fn aggregate_rhs(t: &mut Tokens<'_>) -> Check<Option<(String, Option<bool>, Item
     let mut name = Tokens { rest: probe.rest };
     if !name.eat("count") && !name.eat("sum") && !name.eat("avg")
         && !name.eat("total") && !name.eat("min") && !name.eat("max") { return Ok(None); }
-    let rhs = operand_item(&mut probe)?;
-    if !rhs.kind.operand() { return Err("expected a numeric aggregate"); }
+    let rhs = filtered_operand(&mut probe, params, next, false)?;
+    if !rhs.kind.operand() { return Err(PrepareError::Sql("expected a numeric aggregate")); }
     t.rest = probe.rest;
     Ok(Some((op.to_string(), unary, rhs)))
 }
@@ -3089,7 +3090,7 @@ pub(crate) fn projections(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut us
         let first = token.as_bytes()[0];
         if first.is_ascii_digit() || first == b'?' || first == b'.' || token.eq_ignore_ascii_case("null") {
             let constant = scalar::numeric_argument(t, params, next)?;
-            let (op, unary, mut arg) = aggregate_rhs(t)?.ok_or("expected operation on aggregate")?;
+            let (op, unary, mut arg) = aggregate_rhs(t, params, next)?.ok_or("expected operation on aggregate")?;
             if parens { t.expect(")")?; }
             arg.expression = start[..start.len()-t.rest.len()].to_string();
             arg.label = alias(t, false)?;
@@ -3100,7 +3101,7 @@ pub(crate) fn projections(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut us
         }
         let unary = sign(t);
         let (mut output, mut calc) = if unary.is_some() {
-            let arg = operand_item(t)?;
+            let arg = filtered_operand(t, params, next, false)?;
             if !arg.kind.operand() { return Err(PrepareError::Sql("expected a signed aggregate")); }
             (arg, None)
         } else { projection(t, params, next)? };
@@ -3115,7 +3116,7 @@ pub(crate) fn projections(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut us
             if !t.eat(",") { break; }
             continue;
         }
-        let pair = if output.kind.operand() { aggregate_rhs(t)? } else { None };
+        let pair = if output.kind.operand() { aggregate_rhs(t, params, next)? } else { None };
         let op = if pair.is_none() && (!outer || output.kind.operand()) {
             scalar::calculation(t, params, next, output.kind.operand())?
         } else { None };

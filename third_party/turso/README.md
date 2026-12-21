@@ -104,6 +104,11 @@ The upstream revision is [e716c4d73a63](https://github.com/tursodatabase/turso/t
   and numeric types. [RattleSQL](../../src/function.rt) compiles a single conversion, reuses CAST
   and checks the width and output budget before padding. [Tests](../../tests/test_functions.py)
   include both spellings in [agg-functions](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/agg-functions/default.sqltest#L373-L386).
+* [emit_ungrouped_aggregation](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/translate/aggregation.rs#L37-L70)
+  finalizes accumulators before evaluating result expressions. [RattleSQL](../../src/group.rt)
+  uses the same order for streaming scalar summaries. It keeps one running state per numeric
+  aggregate in place of VM registers. Check [SUM and AVG](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/agg-functions/default.sqltest#L4-L36)
+  and `test_streaming_summary` for typed results and empty inputs.
 * [BareColumnRowCheck](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/translate/aggregation.rs#L290-L326)
   describes which row supplies plain output columns in an aggregate. The [group buffer](../../src/group.rt)
   keeps one row index, including when a filtered MIN or MAX has no winner.

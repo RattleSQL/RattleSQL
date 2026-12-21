@@ -73,6 +73,47 @@ class TypedParameters(unittest.TestCase):
                     self.assertEqual(tuple(map(type, row)), tuple(map(type, reference)), (sql, params))
         self.assertEqual(path.read_bytes(), image)
 
+    def test_filtered_pairs(self):
+        # Preserve the order of the two bound predicates. The window reads
+        # unfiltered counts even if both operands are filtered counts.
+        kinds = ("count(*)", "count(n)", "sum(n)", "avg(n)", "total(n)",
+                 "count(DISTINCT n)", "sum(DISTINCT n)", "avg(DISTINCT n)")
+        sources = ("t", "(SELECT n,i,g FROM t ORDER BY i LIMIT 91 OFFSET 3) q")
+        matches = refused = 0
+        for index, layout in enumerate(("", " WITHOUT ROWID")):
+            path = self.path.with_name(f"arithmetic{index}.db")
+            with closing(sqlite3.connect(path)) as db:
+                db.execute("CREATE TABLE t(g INTEGER,n INTEGER,i INTEGER PRIMARY KEY)" + layout)
+                db.executemany("INSERT INTO t VALUES(?,?,?)",
+                               [(i%11, i%9-4 if i%5 and i%11 else None, i) for i in range(-55, 56)])
+                db.commit()
+            image = path.read_bytes()
+            with closing(sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
+                for left, right, op, source, grouped in product(kinds, kinds, ("-", "+", "/", "<"), sources, (0, 1)):
+                    expression = f"-{left} FILTER (WHERE i<?) {op} {right} FILTER (WHERE i>=?) AS result"
+                    if grouped:
+                        sql = (f"SELECT g,lag(count(*)) OVER (ORDER BY g),{expression} FROM {source} "
+                               "WHERE i>=? GROUP BY g ORDER BY result,g")
+                    else:
+                        sql = f"SELECT count(*) OVER (),{expression},sum(count(*)) OVER () FROM {source} WHERE i>=?"
+                    params = [13, 30, -47]
+                    if layout and source == "t":
+                        # Direct windows still need a rowid. Check that refusal
+                        # separately, then exercise the same arithmetic alone.
+                        with self.assertRaisesRegex(rattlesql.OperationalError, "rowid table"):
+                            rattlesql.visit_image(image, sql, self.fail, params, on_columns=self.fail)
+                        refused += 1
+                        sql = (f"SELECT g,{expression} FROM t WHERE i>=? GROUP BY g ORDER BY result,g" if grouped
+                               else f"SELECT {expression} FROM t WHERE i>=?")
+                    expected = db.execute(sql, params).fetchall()
+                    rows = rattlesql.query_image(image, sql, params)
+                    self.assertEqual(rows, expected, (layout, sql))
+                    for row, reference in zip(rows, expected):
+                        self.assertEqual(tuple(map(type, row)), tuple(map(type, reference)), (layout, sql))
+                    matches += 1
+            self.assertEqual(path.read_bytes(), image)
+        self.assertEqual((matches, refused), (2048, 512))
+
     def test_filtered_remainders(self):
         # The hidden divisor and its FILTER must survive projection, even
         # when the same aggregate is used twice with different conditions.

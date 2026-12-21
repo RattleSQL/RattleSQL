@@ -1012,6 +1012,18 @@ ALBUM_SUMMARY = """SELECT max(Milliseconds) AS longest,
 FROM Track WHERE AlbumId=?"""
 
 GROUP_WINDOWS = [
+    ("short songs", "SELECT AlbumId,count(*)-count(*) FILTER (WHERE Milliseconds>=?) AS short_songs,"
+     "lag(count(*)) OVER w AS previous_songs FROM Track WHERE AlbumId BETWEEN ? AND ? "
+     "GROUP BY AlbumId WINDOW w AS (ORDER BY AlbumId) ORDER BY AlbumId", [240000, 1, 8], (8, 58, 3503)),
+    ("song lengths", "SELECT count(*) FILTER (WHERE Milliseconds<?)-count(*) FILTER (WHERE Milliseconds>=?) AS balance,"
+     "sum(Milliseconds),count(*) OVER () FROM Track WHERE AlbumId=?", [240000, 240000, 1], (1, 4, 20)),
+    ("page totals", "WITH q AS (SELECT Milliseconds FROM Track ORDER BY TrackId LIMIT ? OFFSET ?) "
+     "SELECT count(*)-count(*) FILTER (WHERE Milliseconds>=?),total(Milliseconds),count(*) OVER () FROM q",
+     [100, 3, 240000], (1, 3, 103)),
+    ("minutes remaining", "SELECT ?-sum(Milliseconds) FILTER (WHERE Milliseconds<?) AS room FROM Track WHERE AlbumId=?",
+     [2400000, 240000, 1], (1, 4, 20)),
+    ("no tracks", "SELECT count(*),sum(Milliseconds) FILTER (WHERE Milliseconds<?),avg(Milliseconds),"
+     "total(Milliseconds),count(*) OVER () FROM Track WHERE AlbumId=?", [240000, 999], (1, 2, 0)),
     ("album summary", ALBUM_SUMMARY, [1], (1, 4, 20)),
     ("missing album", ALBUM_SUMMARY, [999], (1, 2, 0)),
     ("enough tracks", "SELECT row_number() OVER () AS place,count(*) AS tracks "

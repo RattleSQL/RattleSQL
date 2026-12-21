@@ -270,6 +270,10 @@ dialect-frames-record: proof
 catalogue: proof bindings .local/transactions
 	RATTLESQL_BIN=bazel-bin/rattlesql PYTHONPATH=bindings:transactions python3 tools/node_package.py --catalogue
 
+.PHONY: summaries
+summaries: proof bindings .local/transactions
+	RATTLESQL_BIN=bazel-bin/rattlesql PYTHONPATH=bindings:transactions python3 tools/node_package.py --summaries
+
 .PHONY: music
 music: proof bindings .local/transactions
 	RATTLESQL_BIN=bazel-bin/rattlesql PYTHONPATH=bindings:transactions python3 tools/node_package.py --music

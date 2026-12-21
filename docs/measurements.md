@@ -139,11 +139,13 @@ physical disk measurement is implied.
 odd-numbered keys, a text label and 80 bytes of BLOB data per row. It needs
 about 103 MB of temporary disk space. The following run used the checked
 executable, SQLite 3.53.1, and 4,096-byte pages. The database occupied
-102,666,240 bytes. All twelve result sets matched SQLite.
+102,666,240 bytes. All fourteen result sets matched SQLite.
 
 | Query | Results | Table pages | Records decoded |
 | --- | ---: | ---: | ---: |
 | Count all rows | 1 | 25,064 | 0 |
+| [Numeric summary](#a-million-rows-one-summary) | 1 | 25,064 | 1,000,000 |
+| Summary over a subquery | 1 | 25,064 | 1,000,000 |
 | Find id 800001 | 1 | 3 | 1 |
 | Between 800000.5 and 800001.5 | 1 | 3 | 1 |
 | Find id 800001.5 | 0 | 0 | 0 |
@@ -319,6 +321,46 @@ Reproduce on Linux after `make proof` with
 The [same launcher](#peak-resident-memory) measures three fresh processes per offset.
 RSS includes the executable, allocator and scan buffers. The row, field and
 payload limits apply to retained candidates.
+
+### A million rows, one summary
+
+On `main`, the checked reader keeps one accumulator per numeric aggregate.
+This query reads the [million-row table](#a-million-rows) once.
+
+```sql
+SELECT count(label), count(*) FILTER (WHERE id <= 1000000),
+       sum(id), avg(id), total(id), count(*) OVER ()
+FROM events;
+```
+
+The IDs are the first million positive odd integers. Half are below the cutoff.
+Their sum is 1,000,000,000,000. The last column counts one summary row.
+At [7a8a37e](https://github.com/RattleSQL/RattleSQL/commit/7a8a37e)
+both million-row queries hit the sort limit before returning a result.
+
+| Input | Rows decoded | Table pages | Median peak RSS, KiB |
+|---|---:|---:|---:|
+| First 65,536 at 7a8a37e | 65,536 | 1,645 | 16,080 |
+| First 65,536 on main | 65,536 | 1,645 | 1,828 |
+| Full table on main | 1,000,000 | 25,064 | 1,836 |
+| Subquery on main | 1,000,000 | 25,064 | 1,772 |
+
+The first two runs add `WHERE id <= 131071` to the same SQL. The subquery
+reads just the IDs, then computes COUNT, SUM, AVG and the window count.
+Each row reports the median of three fresh checked CLI processes on x86-64
+Linux. The [launcher](#peak-resident-memory) measures the whole process.
+The page counts exclude the schema. SQLite 3.53.1 checked all answers.
+
+Run `make proof` and then
+`RATTLESQL_BIN=bazel-bin/rattlesql python3 tools/footprint.py --summary`.
+Pass `--baseline /path/to/older/rattlesql` to compare the smaller input.
+`make summaries` checks both full scans through the CLI and the file and
+image APIs in Python and Node. The memory table covers the CLI alone.
+
+An explicit GROUP BY, a DISTINCT aggregate, a bare column, MIN, MAX or a
+list aggregate still needs [buffer space](cli.md#inspect-and-query).
+An inner sort or join keeps its own limits. Each copied subquery row can
+contain up to 16 MiB of text and BLOBs, including repeated columns.
 
 ### Correlated subqueries
 

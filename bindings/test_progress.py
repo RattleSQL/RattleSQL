@@ -30,6 +30,10 @@ class Progress(unittest.TestCase):
                                 ("WITH q AS (SELECT id FROM samples) SELECT count(*) FROM q", []),
                                 ("SELECT typeof(count(*)) FROM (SELECT id FROM samples)", []),
                                 ("SELECT avg(id) FROM (SELECT id FROM samples LIMIT ?) LIMIT 1", [513]),
+                                ("SELECT count(*)-count(*) FILTER (WHERE id>?),sum(id),count(*) OVER () "
+                                 "FROM samples", [260]),
+                                ("SELECT count(*),sum(id) FILTER (WHERE id>?),count(*) OVER () "
+                                 "FROM (SELECT id FROM samples)", [123]),
                                 ("WITH q AS (SELECT id,s FROM samples) SELECT id FROM q WHERE s=? LIMIT 1", ["never"]),
                                 ("SELECT s, count(*) FROM samples GROUP BY s LIMIT 1", []),
                                 ("SELECT id FROM samples ORDER BY s DESC, id LIMIT 1", [])]:

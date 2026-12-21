@@ -18,6 +18,9 @@ JSON_BATCH = ("SELECT w.key,w.value,e.label FROM (SELECT key,value FROM json_eac
               "LEFT JOIN events e ON e.id=w.value ORDER BY w.key")
 CASES = [
     ("Count", "SELECT count(*) FROM events"),
+    ("Summary", "SELECT count(label),count(*) FILTER (WHERE id<=1000000),"
+                "sum(id),avg(id),total(id),count(*) OVER () FROM events"),
+    ("Subquery", "SELECT count(*),sum(id),avg(id),count(*) OVER () FROM (SELECT id FROM events)"),
     ("Point", "SELECT id, label FROM events WHERE id = 800001"),
     ("Fraction", "SELECT id FROM events WHERE id BETWEEN 800000.5 AND 800001.5"),
     ("Noninteger", "SELECT id FROM events WHERE id=800001.5"),
@@ -73,6 +76,9 @@ def measure(path, case, expected, *args):
     elif name == "Count":
         if decoded != 0 or expected != [[1_000_000]] or pages + 1 != path.stat().st_size // 4096:
             raise ValueError(f"bad full scan: {lines}")
+    elif name in ("Summary", "Subquery"):
+        if len(expected) != 1 or decoded != 1_000_000 or pages + 1 != path.stat().st_size // 4096:
+            raise ValueError(f"expected one pass over the summary input: {lines}")
     elif name == "By label":
         if len(expected) != 3 or decoded != 1_000_000 or pages + 1 != path.stat().st_size // 4096:
             raise ValueError(f"expected a full scan for the three largest labels: {lines}")
@@ -86,6 +92,31 @@ def measure(path, case, expected, *args):
         raise ValueError(f"unexpected work: {name}, {lines}")
     print(f"{name:12} {len(expected):>9,} {pages:>12,} {decoded:>14,}", flush=True)
     return pages
+
+
+def check_summaries(app, env):
+    """Run both million-row summaries through the checked CLI and SDK."""
+    from contextlib import closing
+    from catalogue import measure as compare_clients
+    from corpus import fingerprint
+    from node_corpus import consumer
+
+    node = consumer(app, env)
+    with tempfile.TemporaryDirectory() as temp:
+        path = Path(temp) / "events.db"
+        fixture(path)
+        before = fingerprint(path)
+        image = path.read_bytes()
+        with closing(sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
+            pages, = db.execute("SELECT count(*) FROM dbstat WHERE name='events'").fetchone()
+            for name in ("Summary", "Subquery"):
+                sql = dict(CASES)[name]
+                answer, work = compare_clients(app, env, node, db, path, image, sql, [])
+                if not answer or work != {"rows": 1, "pages": pages, "decoded": 1_000_000}:
+                    raise ValueError(f"expected one scan for {name}: {work}")
+                print(f"{name} · SQLite {sqlite3.sqlite_version}, CLI, Python and Node · {work} · {answer['rows'][0]}")
+        if before != fingerprint(path):
+            raise ValueError("summary fixture changed")
 
 
 if __name__ == "__main__":

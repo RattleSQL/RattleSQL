@@ -143,14 +143,14 @@ fn group_width(groups: &group::Groups, width: usize) -> usize {
 // A table and a derived result differ in how they produce input rows.
 // Use the same grouping, HAVING, DISTINCT and final window for both.
 fn emit_groups<F: FnMut(&[Cell<'_>]) -> Check<tree::Flow>>(
-    plan: &sql::Plan, input: &sort::Buffer, mut emit: F,
+    plan: &sql::Plan, input: &sort::Buffer, stream: Option<group::Summary<'_>>, mut emit: F,
 ) -> Check<usize> {
     let groups = plan.groups.as_ref().ok_or("missing grouping")?;
     if groups.order.take == 0 { return Ok(0); }
     let mut real = plan.real.to_vec();
     real.resize(group_width(groups, real.len()), false);
     let mut matched = 0;
-    let mut result = groups.collect(input, &plan.slots, &real, &plan.transforms)?;
+    let mut result = groups.collect(input, &plan.slots, &real, &plan.transforms, stream)?;
     // Group cells are already typed, including compact REAL values.
     // Sort and fill the same bounded buffer before DISTINCT or pagination.
     let unique = if groups.order.distinct { &groups.projection[..] } else { &[][..] };
@@ -238,12 +238,19 @@ impl Execution<'_> {
         // The outer ordering window can be narrower than the inner
         // window. Do not stop at its LIMIT until all candidates are in.
         let mut buffer = sort::Buffer::new();
+        let mut stream = outer.computed.as_ref().and_then(|plan|
+            plan.groups.as_ref().and_then(|groups| groups.stream(&plan.slots)));
         let mut skip = outer.skip;
         let mut rows = 0usize;
         let mut stats = self.execute_layers(inner, progress, &mut |row| {
             if !outer.accepts(row)? { return Ok(tree::Flow::More); }
             if let Some(plan) = &outer.computed {
-                buffer.push_cells(&derived::Outer::input(plan, row, &mut Vec::new())?)?;
+                let mut scratch = Vec::new();
+                let cells = derived::Outer::input(plan, row, &mut scratch)?;
+                if let Some(summary) = &mut stream {
+                    // Apply the copy budget to one transient row at a time.
+                    summary.step(&sort::Buffer::new().copy_cells(&cells)?, &plan.real)?;
+                } else { buffer.push_cells(&cells)?; }
                 return Ok(tree::Flow::More);
             }
             if outer.buffered() {
@@ -256,7 +263,7 @@ impl Execution<'_> {
             Ok(if rows == outer.take { tree::Flow::Done } else { flow })
         })?;
         if let Some(plan) = &outer.computed {
-            stats.matched = if plan.groups.is_some() { emit_groups(plan, &buffer, emit)? }
+            stats.matched = if plan.groups.is_some() { emit_groups(plan, &buffer, stream, emit)? }
                             else { emit_sorted(plan, &mut buffer, emit)? };
             return Ok(stats);
         }
@@ -316,13 +323,18 @@ impl Execution<'_> {
         }
         if let Some(groups) = &plan.groups {
             let mut input = sort::Buffer::new();
+            let mut stream = groups.stream(&plan.slots);
             let width = group_width(groups, plan.real.len());
             let mut stats = self.rows(progress, |mut row| {
-                function::append_keys(&mut row, plan.real.len(), &groups.computed)?;
-                input.push(row, width)?;
+                if let Some(summary) = &mut stream {
+                    summary.step(&row, &plan.real)?;
+                } else {
+                    function::append_keys(&mut row, plan.real.len(), &groups.computed)?;
+                    input.push(row, width)?;
+                }
                 Ok(tree::Flow::More)
             })?;
-            stats.matched = emit_groups(plan, &input, emit)?;
+            stats.matched = emit_groups(plan, &input, stream, emit)?;
             return Ok(stats);
         }
         if let Some(order) = &plan.sort {

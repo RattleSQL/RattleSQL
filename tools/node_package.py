@@ -58,6 +58,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--corpus", action="store_true", help="also test the public snapshots")
     parser.add_argument("--catalogue", action="store_true", help="also compare the Chinook workload")
+    parser.add_argument("--summaries", action="store_true", help="compare two million-row summaries")
     parser.add_argument("--music", action="store_true", help="measure the Python and TypeScript examples")
     parser.add_argument("--workloads", action="store_true", help="compare issue tracking and airport queries")
     parser.add_argument("--record-workloads", action="store_true", help="refresh the two workload reports")
@@ -115,6 +116,9 @@ def main():
         if args.catalogue or args.music:
             import catalogue
             catalogue.run(app, env)
+        if args.summaries:
+            import scale
+            scale.check_summaries(app, env)
         if args.music:
             import music_bench
             music_bench.run(app, env, os.getenv("RATTLESQL_TSC") or shutil.which("tsc"))

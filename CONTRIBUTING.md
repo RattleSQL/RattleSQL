@@ -36,7 +36,8 @@ The CLI has no Python or SQLite runtime dependency.
 | `make dialect-frames` | Compare [46 ROWS queries](docs/dialect.md#rows-frames) and check 17 invalid frames |
 | `make dialect-extra` | Compare [568 more queries](docs/dialect.md#second-sample) with SQLite 3.46+ and JSON support |
 | `make corpus` | Fetch pinned Chinook and OurAirports data and [compare every table](docs/corpus.md) |
-| `make scale` | Create a million-row file and check ten queries against SQLite |
+| `make scale` | Create a million-row file and check 14 queries against SQLite |
+| `make summaries` | Compare two [million-row summaries](docs/measurements.md#a-million-rows-one-summary) in the CLI, Python and Node |
 | `make json-reads` | Compare [eight separate JSON calls](docs/measurements.md#eight-json-paths) with one multi-path call |
 | `make reverse-demo` | Kill SQLite between cache flushes and recover with RattleSQL using Linux libsqlite3.so.0 |
 | `make crash-demo` | Kill a [transfer](docs/transactions.md) at 12 checkpoints and let SQLite recover |

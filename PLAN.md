@@ -15,10 +15,10 @@ disposable files until locking, atomicity, durability and recovery have independ
 The pathless [writer](writer/README.md) and [SQL recovery demo](docs/transactions.md#one-query-two-answers)
 share a parser. Only disposable tests can persist a transaction.
 
-**Next action.** Parse FILTER on both sides of arithmetic in aggregate_rhs in src/sql.rt and exercise
-sum(id) - count(*) FILTER (WHERE id >= ?) beside lag(count(*)) in bindings/fixture.py. Then let scalar
-numeric summaries use Running in src/group.rt during a table scan. Test above 65,536 rows, compare
-against SQLite and measure make scale. Preserve HAVING, windows, errors, cancellation and the count shortcut.
+**Next action.** Support SUM of a BETWEEN expression inside a window. Start with the pinned
+window-complex-argument at window/default.sqltest:764. In src/sql.rt, filter.rt and sort.rt preserve
+three-valued truth. A false predicate adds zero, NULL contributes nothing. Test sliding ROWS, parameters
+and empty frames in tests/test_window.py and bindings/fixture.py. Run make windows dialect-extra catalogue.
 
 Run `make test matrix dialect` for reads. [The 358 reads](docs/dialect.md) compare one closed
 snapshot with SQLite. For new matches run `make dialect-record` and review the named changes.
@@ -45,7 +45,7 @@ The C API accepts paths and complete byte images. Column names arrive before sca
   shared library, then the current packages in fresh processes. Set `RATTLESQL_PREVIOUS` to reuse old builds.
   New drivers reject the old engine on import. Node must resolve native symbols before the first query.
 - `make bindings-corpus bindings-node-corpus` compares [91 queries](docs/corpus.md) with SQLite.
-  [1,073 binding cases](bindings/fixture.py) also compare integer, text, BLOB and NULL parameters on both sources.
+  [1,087 binding cases](bindings/fixture.py) also compare integer, text, BLOB and NULL parameters on both sources.
   [BINARY equality](docs/indexes.md#text-and-blob-parameters) can use a covering index.
   `make bindings-indexes` compares the Linux read traces with scans. No non-binary text comparisons.
   [Parameter slices](bindings/README.md#what-was-checked) have checked bounds and contents.
@@ -221,7 +221,11 @@ languages and the acceptance details are working proposals.
     The three northernmost airfields match in both SDKs. Run make workloads outside the release comparison.
   - [Aggregate comparisons](docs/cli.md#aggregate-comparisons) share the table and subquery projection parser.
     Test paired counts on the four nested requests and the first 100 composer credits in `make catalogue`.
-    Stream count(*) over 65,537 rows. Check test_aggregate_pairs and test_arithmetic_preserves_count_shortcut.
+    [Filtered arithmetic](docs/dialect.md#subtracting-filtered-counts) checks 2,048 pairs on both layouts.
+    Check test_filtered_pairs and test_arithmetic_preserves_count_shortcut.
+  - [Scalar summaries](docs/measurements.md#a-million-rows-one-summary) use one state per COUNT, SUM, AVG or TOTAL.
+    Check make summaries on one million rows through the CLI, Python and Node. Keep the buffer for DISTINCT
+    inputs, MIN, MAX, lists, bare columns and explicit groups. Retain cancellation and no partial totals.
   - [REAL bounds](docs/cli.md#tables-and-filters) cover price filters, HAVING and fractional rowid ranges.
   - [JSON reads](docs/cli.md#reading-json) match 330/470. Use `tests/test_json.py` for depth and edit cases.
     [Bound requests](docs/dialect.md#a-batch-of-track-ids) with bare keys and trailing commas pass through json().

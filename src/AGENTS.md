@@ -316,8 +316,13 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   Use sql::projections for physical and derived inputs. Keep the second aggregate hidden through binding.
   Carry its FILTER to the final hidden slot. Test independent FILTER parameters on both operands and
   overflow on a filtered sum in test_mod_aggregates and bindings/fixture.py.
-  Stream a lone count(*) with a sign or constant, but use the group evaluator for two aggregates.
-  Test 65,537 rows in test_arithmetic_preserves_count_shortcut and check test_aggregate_pairs.
+  Preserve the lone count(*) shortcut with a sign or constant. For other scalar summaries, stream only
+  when every slot (including hidden operands) is a numeric, non-DISTINCT aggregate. MIN and MAX keep
+  a row position. Keep those buffered. Qualify each input once per measure, then share Groups::complete
+  for expressions, HAVING and window slots. Check test_streaming_summary and make summaries.
+  Charge every copy within a subquery row, then discard its budget. See test_summary_copy_budget.
+  Parse both signed operands with filtered_operand. Keep parameters in lexical order and validate
+  the alias only after the pair. Compare test_filtered_pairs and test_arithmetic_preserves_count_shortcut.
   Apply each sign to its own numeric aggregate before arithmetic or comparison. Preserve the raw fields separately
   for ordering. A sign on the signed minimum must promote to REAL. Compare count shortcuts, mixed
   storage and overflow against SQLite. ORDER BY an alias or position sees the computed value.

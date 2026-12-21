@@ -87,6 +87,25 @@ def membership(monitor, path):
         raise ValueError("membership fixture changed")
 
 
+def summaries(monitor, path, baseline):
+    scale.fixture(path)
+    with closing(sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
+        pages, = db.execute("SELECT count(*) FROM dbstat WHERE name='events'").fetchone()
+        queries = dict(scale.CASES)
+        print(f"SQLite {sqlite3.sqlite_version} • {ROWS:,} rows • 4,096-byte pages")
+        print("Summary           Decoded  Table pages     KiB p50    Peaks (KiB)")
+        for name, sql, records in (
+            ("First 65,536", queries["Summary"] + " WHERE id<=131071", 65_536),
+            ("Summary", queries["Summary"], ROWS),
+            ("Subquery", queries["Subquery"], ROWS),
+        ):
+            row, = db.execute(sql).fetchall()
+            answer = json.dumps(row, separators=(",", ":")) + "\n"
+            if baseline and records == 65_536:
+                measure(monitor, path, "Baseline", sql, records, answer=answer, binary=baseline)
+            measure(monitor, path, name, sql, records, pages if records == ROWS else None, answer)
+
+
 def sort_limits(monitor, path):
     # All three scans see the same values and return three rows. With
     # descending labels every later row displaces a heap entry once full.
@@ -110,11 +129,18 @@ if __name__ == "__main__":
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--membership", action="store_true", help="measure correlated subqueries on main")
     mode.add_argument("--sort", action="store_true", help="measure three LIMIT and OFFSET combinations")
+    mode.add_argument("--summary", action="store_true", help="compare scalar summaries on a table and subquery")
+    parser.add_argument("--baseline", type=Path, help="also run the 65,536-row summary on an earlier executable")
     args = parser.parse_args()
+    if args.baseline and not args.summary:
+        parser.error("--baseline requires --summary")
     with tempfile.TemporaryDirectory() as temp:
         monitor = Path(temp) / "peak"
         subprocess.run(["cc", "-Wall", "-Wextra", "-Werror", Path(__file__).with_name("peak.c"),
                         "-o", monitor], check=True)
+        if args.summary:
+            summaries(monitor, Path(temp) / "events.db", args.baseline)
+            raise SystemExit(0)
         if args.sort:
             sort_limits(monitor, Path(temp) / "events.db")
             raise SystemExit(0)
