@@ -564,21 +564,24 @@ pub struct Scalar<'a> {
 
 pub enum Summary<'a> {
     Scalar(Scalar<'a>),
-    // A comparison partitions the scan into NULL, false and true.
-    // Physical and derived scans both append it after the rowid slot.
-    Flags { slot: usize, groups: [Scalar<'a>; 3] },
+    // Index up to nine groups in GROUP BY order, independent of SELECT order.
+    Flags { by: &'a [(usize, Direction)], groups: Vec<Scalar<'a>> },
 }
 
 impl Summary<'_> {
     pub fn step(&mut self, row: &Row, real: &[bool]) -> Check<()> {
         let group = match self {
-            Self::Flags { slot, groups } => {
-                let bucket = match row.fields.get(*slot) {
-                    Some(Value::Null) => 0,
-                    Some(Value::Integer(0)) => 1,
-                    Some(Value::Integer(1)) => 2,
-                    _ => return Err("expected a grouping flag"),
-                };
+            Self::Flags { by, groups } => {
+                let mut bucket = 0;
+                for &(slot, _) in *by {
+                    let digit = match row.fields.get(slot) {
+                        Some(Value::Null) => 0,
+                        Some(Value::Integer(0)) => 1,
+                        Some(Value::Integer(1)) => 2,
+                        _ => return Err("expected a grouping flag"),
+                    };
+                    bucket = 3 * bucket + digit;
+                }
                 &mut groups[bucket]
             }
             Self::Scalar(scalar) => {
@@ -598,11 +601,14 @@ impl Summary<'_> {
 }
 
 impl Scalar<'_> {
-    fn finish(&self, kinds: &[Kind], bucket: usize) -> Check<Vec<Value>> {
+    fn finish(&self, kinds: &[Kind], slots: &[usize], keys: &[(usize, usize)]) -> Check<Vec<Value>> {
         let mut fields = Vec::new();
-        for kind in kinds {
+        for (i, kind) in kinds.iter().enumerate() {
             fields.push(match kind {
-                Kind::Key if bucket != 0 => Value::Integer(bucket as i64 - 1),
+                Kind::Key => {
+                    let &(_, digit) = keys.iter().find(|(slot, _)| *slot == slots[i]).ok_or("missing group key")?;
+                    if digit == 0 { Value::Null } else { Value::Integer(digit as i64 - 1) }
+                }
                 Kind::All => Value::Integer(self.rows),
                 _ => Value::Null,
             });
@@ -619,7 +625,7 @@ impl Groups {
         for (i, kind) in self.kinds.iter().enumerate() {
             let filter = self.filters.iter().find(|(slot, _)| *slot == i)
                 .map(|(_, steps)| steps.as_slice()).unwrap_or(&[]);
-            // Keep plain count(*) on the three-counter path. Labels and
+            // Keep plain count(*) on the row counter. Labels and
             // grouping keys can also be filled in once after the scan.
             if matches!(kind, Kind::Constant | Kind::Key) || (matches!(kind, Kind::All) && filter.is_empty()) {
                 continue;
@@ -630,29 +636,28 @@ impl Groups {
     }
 
     pub fn stream(&self, slots: &[usize], width: usize) -> Option<Summary<'_>> {
-        let flag = if self.explicit {
-            let &[(slot, _)] = self.by.as_slice() else { return None; };
-            let [(_, key)] = self.computed.as_slice() else { return None; };
-            if slot != width + 1 || !key.flag() { return None; }
-            Some(slot)
-        } else {
-            if !self.computed.is_empty() { return None; }
-            None
-        };
+        let mut count = 1;
+        if self.explicit {
+            if self.by.is_empty() || self.by.len() > 2 { return None; }
+            // Both scans append computed keys after the reserved rowid.
+            for &(slot, _) in &self.by {
+                let (_, key) = self.computed.get(slot.checked_sub(width + 1)?)?;
+                if !key.flag() { return None; }
+                count *= 3;
+            }
+        } else if !self.computed.is_empty() { return None; }
         for (i, kind) in self.kinds.iter().enumerate() {
             match kind {
-                Kind::Key if Some(slots[i]) == flag => {}
+                Kind::Key if self.by.iter().any(|&(slot, _)| slot == slots[i]) => {}
                 Kind::Constant => {}
                 k if k.numeric() && !k.distinct() => {}
                 _ => return None,
             }
         }
-        Some(match flag {
-            None => Summary::Scalar(self.scalar(slots)),
-            Some(slot) => Summary::Flags {
-                slot, groups: [self.scalar(slots), self.scalar(slots), self.scalar(slots)],
-            },
-        })
+        if !self.explicit { return Some(Summary::Scalar(self.scalar(slots))); }
+        let mut groups = Vec::with_capacity(count);
+        for _ in 0..count { groups.push(self.scalar(slots)); }
+        Some(Summary::Flags { by: &self.by, groups })
     }
 
     // Restrict only this aggregate before DISTINCT. One scratch vector
@@ -717,16 +722,28 @@ impl Groups {
             let mut result = Buffer::new();
             let mut room = BYTES;
             match summary {
-                Summary::Scalar(scalar) => self.complete(scalar.finish(&self.kinds, 0)?, expressions, &mut result, &mut room)?,
-                Summary::Flags { groups, .. } => {
-                    // Reproduce the grouping sort before HAVING and the
-                    // final result sort, including its stable tie order.
-                    let dir = self.by[0].1;
-                    let (a, b) = if dir.desc { (2, 1) } else { (1, 2) };
-                    let order = if dir.nulls_last { [a, b, 0] } else { [0, a, b] };
-                    for i in order {
-                        if groups[i].rows == 0 { continue; }
-                        self.complete(groups[i].finish(&self.kinds, i)?, expressions, &mut result, &mut room)?;
+                Summary::Scalar(scalar) => {
+                    self.complete(scalar.finish(&self.kinds, slots, &[])?, expressions, &mut result, &mut room)?;
+                }
+                Summary::Flags { by, groups } => {
+                    // Decode each position in grouping sort order. A key can be
+                    // hidden, repeated or projected in a different position.
+                    let mut keys = Vec::with_capacity(by.len());
+                    for rank in 0..groups.len() {
+                        keys.clear();
+                        let mut stride = groups.len();
+                        let mut bucket = 0;
+                        for &(slot, dir) in by {
+                            stride /= 3;
+                            let (a, b) = if dir.desc { (2, 1) } else { (1, 2) };
+                            let order = if dir.nulls_last { [a, b, 0] } else { [0, a, b] };
+                            let digit = order[(rank / stride) % 3];
+                            keys.push((slot, digit));
+                            bucket = 3 * bucket + digit;
+                        }
+                        if groups[bucket].rows == 0 { continue; }
+                        let fields = groups[bucket].finish(&self.kinds, slots, &keys)?;
+                        self.complete(fields, expressions, &mut result, &mut room)?;
                     }
                 }
             }

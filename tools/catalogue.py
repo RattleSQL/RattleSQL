@@ -1558,6 +1558,22 @@ LIST_FLAGS = [
                          "ORDER BY TrackId IN (?,?,?) DESC, TrackId LIMIT ?", [60, 70, 70, 65, 62, 4], (4, 2, 11)),
 ]
 
+PLAYLIST_LENGTHS = """SELECT TrackId IN (?,?,?) AS picked,
+       Milliseconds > ? AS long_song,
+       count(*) AS tracks,
+       count(*) FILTER (
+         WHERE Composer IS NULL
+       ) AS missing
+FROM Track
+WHERE TrackId BETWEEN ? AND ?
+GROUP BY 2,1
+ORDER BY 1 DESC,2"""
+PAIR_FLAGS = [
+    ("picks by duration", PLAYLIST_LENGTHS, [60, 65, 70, 240000, 60, 70], (4, 2, 11)),
+    ("unknown selection", PLAYLIST_LENGTHS, [60, None, 70, 240000, 60, 70], (4, 2, 11)),
+    ("unknown cutoff", PLAYLIST_LENGTHS, [60, 65, 70, None, 60, 70], (2, 2, 11)),
+]
+
 
 def credit_checks(rows, matches):
     # Every projected 1 must pass the corresponding WHERE, in the same
@@ -2200,6 +2216,7 @@ def run(app, env):
         credit_matches = {}
         count_scans = []
         search = []
+        lengths = []
         titles_seen = {}
         recordings = {}
         slots = []
@@ -2255,7 +2272,7 @@ def run(app, env):
                                ("billing states", STATES), ("credit pairs", CREDIT_PAIRS),
                                ("comparison flags", COMPARISON_FLAGS), ("length flags", LENGTH_FLAGS),
                                ("range flags", RANGE_FLAGS),
-                               ("playlist picks", LIST_FLAGS),
+                               ("playlist picks", LIST_FLAGS), ("playlist lengths", PAIR_FLAGS),
                                ("membership", MEMBERSHIP),
                                ("window collations", WINDOW_COLLATIONS), ("result collations", ORDER_COLLATIONS),
                                ("frame values", FRAME_VALUES + FRAME_EXPRESSIONS), ("moving", MOVING),
@@ -2282,6 +2299,8 @@ def run(app, env):
                 if not answer or (cost["rows"], cost["pages"], cost["decoded"]) != expected:
                     raise ValueError(f"{group} request changed for {name}: {answer}, {cost}")
                 replay_file = name if name in ("neighbors", "around", "changes", "jumps") else None
+                if sql == PLAYLIST_LENGTHS:
+                    lengths.append({"params": params, "rows": answer["rows"]})
                 if sql == AIRTIME:
                     if any(row[3] + row[4] != params[0] or row[4] < 0 for row in answer["rows"]):
                         raise ValueError(f"invalid remaining airtime for {name}")
@@ -2373,7 +2392,8 @@ def run(app, env):
         if {"sql": RATES, "compact": COMPACT, "songs": songs} != json.loads((ROOT / "site/rates.json").read_text()):
             raise ValueError("review recording rates in site/rates.json")
         inventory = table_inventory(sequences["all table counts"]["rows"], count_scans)
-        recorded = {"sql": LIBRARY, "pages": search, "sets": sets, "inventory": inventory}
+        recorded = {"sql": LIBRARY, "pages": search, "sets": sets, "inventory": inventory,
+                    "lengths": {"sql": PLAYLIST_LENGTHS, "cases": lengths}}
         if recorded != json.loads((ROOT / "site/search.json").read_text()):
             raise ValueError("review library search in site/search.json")
         if len(search) != 3 or search[0]["rows"] != search[1]["rows"] + search[2]["rows"]:

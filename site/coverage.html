@@ -28,14 +28,20 @@
     #engines { margin-top: 2rem; }
     #engines table { max-width: 44rem; }
     #count-pages .plans { margin: 1rem 0; align-items: start; grid-template-columns: 4fr 5fr; }
-    #inventory .plans { margin-top: 1rem; grid-template-columns: 1fr 1fr; align-items: start; }
+    :is(#inventory, #playlist-lengths) .plans { margin-top: 1rem; grid-template-columns: 1fr 1fr; align-items: start; }
+    #playlist-lengths pre { margin: 0; font-size: min(.85rem, 3vw); padding: .6rem; }
+    #playlist-lengths mark, #playlist-lengths .unknown { color: var(--orange); font-weight: bold; }
+    #playlist-lengths table { margin: 0; font-variant-numeric: tabular-nums; }
+    #playlist-lengths :is(th, td):nth-child(n+3) { text-align: right; }
+    #playlist-lengths td:nth-child(3) { background: linear-gradient(to right, #61372f var(--bar), transparent var(--bar)); }
+    @media (max-width: 430px) { #playlist-lengths :is(th, td) { font-size: .73rem; padding: .4rem .16rem; } }
     #inventory table { margin: 0; font-variant-numeric: tabular-nums; }
     #inventory :is(th, td):nth-child(n+2) { text-align: right; }
     #inventory td:last-child { color: var(--cream); background: linear-gradient(to right, #61372f var(--bar), transparent var(--bar)); }
     #inventory-work { font: 600 1.25rem/1.4 Space, sans-serif; color: var(--orange); margin-bottom: 1rem; }
     #inventory a { white-space: nowrap; }
     #inventory pre { font-size: min(.85rem, 3.8vw); padding: .65rem; }
-    @media (max-width: 840px) { #inventory .plans { grid-template-columns: 100%; gap: .5rem; } }
+    @media (max-width: 840px) { :is(#inventory, #playlist-lengths) .plans { grid-template-columns: 100%; gap: .5rem; } }
     @media (max-width: 430px) { #inventory :is(th, td) { font-size: .76rem; padding: .4rem .2rem; } }
     #count-pages table { font-variant-numeric: tabular-nums; margin: 0; }
     #count-pages td { color: var(--cream); }
@@ -166,10 +172,10 @@
     #neighbors dt { font: .85rem var(--mono); color: var(--orange); }
     #neighbors dd { margin: .3rem 0 .6rem; min-height: 3em; }
     #track-title { color: var(--cream); font: 600 1.25rem/1.4 Space, sans-serif; }
-    :is(#radio, #rates, #count-pages, #inventory, #library, #title-sets, #credit-list, #spelling, #neighbors, #ties, #albums, #duration, #filter, #picks, #elements, #records, #playlist-cuts, #discs, #missing-credits, #totals) summary { color: var(--cream); font-size: 1.2rem; }
-    :is(#rates, #count-pages, #inventory, #library, #title-sets, #credit-list, #spelling, #neighbors, #ties, #albums, #duration, #filter, #picks, #elements, #records, #playlist-cuts, #discs, #missing-credits, #totals) fieldset { display: inline-flex; padding: .22rem; border-radius: .7rem; min-width: 0; flex-wrap: wrap; }
-    :is(#rates, #count-pages, #inventory, #library, #title-sets, #credit-list, #spelling, #neighbors, #ties, #albums, #duration, #filter, #picks, #elements, #records, #playlist-cuts, #discs, #missing-credits, #totals) label { padding: .55rem clamp(.45rem, 2vw, .9rem); }
-    :is(#rates, #count-pages, #inventory, #library, #title-sets, #credit-list, #spelling, #neighbors, #ties, #albums, #duration, #filter, #picks, #elements, #records, #playlist-cuts, #discs, #missing-credits, #totals) input:focus-visible + label { outline: 2px solid var(--orange); outline-offset: 2px; }
+    :is(#radio, #rates, #count-pages, #playlist-lengths, #inventory, #library, #title-sets, #credit-list, #spelling, #neighbors, #ties, #albums, #duration, #filter, #picks, #elements, #records, #playlist-cuts, #discs, #missing-credits, #totals) summary { color: var(--cream); font-size: 1.2rem; }
+    :is(#rates, #count-pages, #playlist-lengths, #inventory, #library, #title-sets, #credit-list, #spelling, #neighbors, #ties, #albums, #duration, #filter, #picks, #elements, #records, #playlist-cuts, #discs, #missing-credits, #totals) fieldset { display: inline-flex; padding: .22rem; border-radius: .7rem; min-width: 0; flex-wrap: wrap; }
+    :is(#rates, #count-pages, #playlist-lengths, #inventory, #library, #title-sets, #credit-list, #spelling, #neighbors, #ties, #albums, #duration, #filter, #picks, #elements, #records, #playlist-cuts, #discs, #missing-credits, #totals) label { padding: .55rem clamp(.45rem, 2vw, .9rem); }
+    :is(#rates, #count-pages, #playlist-lengths, #inventory, #library, #title-sets, #credit-list, #spelling, #neighbors, #ties, #albums, #duration, #filter, #picks, #elements, #records, #playlist-cuts, #discs, #missing-credits, #totals) input:focus-visible + label { outline: 2px solid var(--orange); outline-offset: 2px; }
     :is(#ties, #albums, #duration, #filter, #picks, #elements, #records, #playlist-cuts, #discs, #missing-credits, #totals) .plans { grid-template-columns: 4fr 5fr; }
     :is(#albums, #duration, #filter, #picks) .plans { align-items: start; margin: 1rem 0; }
     :is(#albums, #duration, #filter, #picks) table { margin: 0; font-variant-numeric: tabular-nums; }
@@ -283,17 +289,16 @@
       The three applications run through the CLI, Python and Node.js.</p>
     <details id="engines">
       <summary>SQLite, RattleSQL and Turso</summary>
-      <p>RattleSQL matched SQLite on <strong>249 parameterized queries</strong>.
-        Turso 0.8.4 matched 247. The two differences involve
+      <p>RattleSQL matched SQLite on <strong>252 parameterized queries</strong>.
+        Turso 0.8.4 matched 250. The two differences involve
         <a href="#count-pages">paging through counts</a>.</p>
-      <p>All three agreed on 12,746 rows. Drop the <a href="#parentheses">parentheses</a>,
+      <p>All three agreed on 12,756 rows. Drop the <a href="#parentheses">parentheses</a>,
         check the <a href="#queue">issue queue</a> or pick a <a href="#radio">radio slot</a>.
         Compare <a href="#rates">recordings</a>, <a href="#title-sets">title tracks</a>,
         <a href="#library">search results</a>, <a href="#inventory">table sizes</a>
         and the <a href="#spelling">spelling</a> of all 3,503 titles.</p>
-      <p>Which tracks did you pick? <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/cli.md#playlist-picks">Try</a>
-        <code>IN (60,60,70)</code> on tracks 60 through 70. Replace the second 60 with NULL.
-        Both hits stay. The nine misses become unknown.</p>
+      <p>How many of your <a href="#playlist-lengths">picks</a> last over four minutes?
+        See what happens when one track ID goes missing.</p>
       <p>How many invoices match the customer’s <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/cli.md#comparing-nullable-columns">state</a>?
         With <code>=</code> you get 210. With <code>IS</code> you get all 412.
         The other 202 have no state on either side.</p>
@@ -447,6 +452,30 @@ WHERE time('not a time');</pre>
       <p>Recorded on a fresh copy for each Turso run.
         <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/dialect.md#paging-through-counts">Reproduce</a>
         with <code>make turso-compare</code>.</p>
+    </details>
+    <details id="playlist-lengths">
+      <summary>How many picks last over four minutes?</summary>
+      <p>Pick tracks 60, 65 and 70 from a run of 11 songs. Group them by selection and length.
+        The last column counts tracks with no credited composer.</p>
+      <fieldset>
+        <legend>Playlist inputs</legend>
+        <input type="radio" name="lengths" id="all-picks" checked><label for="all-picks">Three picks</label>
+        <input type="radio" name="lengths" id="unknown-pick"><label for="unknown-pick">Missing ID</label>
+        <input type="radio" name="lengths" id="unknown-duration"><label for="unknown-duration">Missing cutoff</label>
+      </fieldset>
+      <div class="plans">
+        <pre id="lengths-sql"></pre>
+        <div>
+          <table aria-label="Track counts by playlist selection and duration">
+            <thead><tr><th scope="col">Picked</th><th scope="col">Over 4 min</th><th scope="col">Tracks</th><th scope="col">Missing</th></tr></thead>
+            <tbody></tbody>
+          </table>
+          <p id="lengths-note" role="status"></p>
+        </div>
+      </div>
+      <p>SQLite, RattleSQL and Turso returned the same rows. On
+        <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/measurements.md#two-comparisons">a million events</a>,
+        the reader holds at most nine groups.</p>
     </details>
     <details id="inventory">
       <summary>Count 15,607 rows without decoding a single record</summary>

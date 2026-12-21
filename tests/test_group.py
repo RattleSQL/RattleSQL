@@ -762,6 +762,7 @@ class GroupTests(DatabaseCase):
             "SELECT count(*)-count(v),sum(r) FROM (SELECT id,v,r FROM t)",
             "WITH q AS (SELECT id,v FROM t ORDER BY id) SELECT count(*),sum(v),count(*) OVER () FROM q",
             "SELECT count(*),sum(id),avg(v),total(r) FROM t WHERE id<0",
+            "SELECT v<=25000 AS early,id>40000 AS late,count(*) FROM t GROUP BY 1,2 ORDER BY 1,2",
             "SELECT v<=25000 AS early,count(*) FROM t WHERE id<65536 GROUP BY 1 ORDER BY 1",
             "SELECT v<=25000 AS early,count(*) FILTER (WHERE v>0) FROM t GROUP BY 1 ORDER BY 1",
             "SELECT count(*) FILTER (WHERE v<=25000),count(*) FILTER (WHERE v>25000),"
@@ -772,7 +773,6 @@ class GroupTests(DatabaseCase):
             "SELECT count(*) FROM t GROUP BY v",
             "SELECT v<=25000 AS early,count(DISTINCT v) FROM t GROUP BY 1 ORDER BY 1",
             "SELECT v<=25000 AS early,id,count(*) FROM t GROUP BY 1 ORDER BY 1",
-            "SELECT v<=25000 AS early,id>40000 AS late,count(*) FROM t GROUP BY 1,2 ORDER BY 1,2",
             "SELECT id,sum(v) FROM t",
             "SELECT min(v),sum(v) FROM t",
         ):
@@ -805,6 +805,33 @@ class GroupTests(DatabaseCase):
             )
             # A grouping key with many possible values still needs the sort buffer.
             self.assertIn("sort row or field limit", self.cli("SELECT count(*) FROM t GROUP BY id", error=True))
+
+    def test_streaming_flag_pairs(self):
+        # Cycle the inputs independently so every combination of NULL, 0
+        # and 1 occurs. Change the physical key order and the SELECT order.
+        for layout in ("", " WITHOUT ROWID"):
+            self.create(f"""CREATE TABLE t(v INTEGER,w INTEGER,id INTEGER PRIMARY KEY DESC){layout};
+                        WITH RECURSIVE s(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM s WHERE i<65537)
+                        INSERT INTO t SELECT nullif(i%3,0),nullif((i/3)%3,0),i FROM s;""")
+            for source in ("t", "(SELECT w,id,v FROM t) q"):
+                self.compare(
+                    f"SELECT v IN (1,1) AS a,w>1 AS b,count(*),count(v),sum(id),avg(w),total(w) "
+                    f"FROM {source} GROUP BY b,a ORDER BY a,b",
+                    f"SELECT v=1 AS a,w>1 AS b,count(*) FILTER (WHERE v=2),sum(id) FILTER (WHERE w=1) AS s "
+                    f"FROM {source} GROUP BY 1,2 HAVING count(*)>1 ORDER BY s DESC,a,b LIMIT 5 OFFSET 1",
+                    f"SELECT v=1 AS a,v=1 AS again,count(*) AS n FROM {source} GROUP BY w>1,a ORDER BY n,a",
+                    f"SELECT count(*) FROM {source} GROUP BY v=1,w>1 ORDER BY 1",
+                    f"SELECT v=1 AS a,count(*) FROM {source} GROUP BY a,a ORDER BY a",
+                    f"SELECT v=1 AS a,w=1 AS b,count(*) FROM {source} WHERE id<0 GROUP BY 2,1 ORDER BY 1,2",
+                )
+            for by in ("v=1,id", "v=1,w=1,id>10"):
+                self.assertIn("sort row or field limit", self.cli(f"SELECT count(*) FROM t GROUP BY {by}", error=True))
+            self.assertIn("sort row or field limit", self.cli(
+                "SELECT count(DISTINCT id) FROM t GROUP BY v=1,w=1", error=True))
+        self.create("""CREATE TABLE t(id INTEGER PRIMARY KEY,v INTEGER);
+                       INSERT INTO t VALUES(1,-1),(2,9223372036854775807),(3,1);""")
+        self.assertIn("overflow", self.cli(
+            "SELECT v>0 AS a,id>1 AS b,sum(v) FROM t GROUP BY b,a ORDER BY a,b LIMIT 1", error=True))
 
     def test_streaming_flag_measures(self):
         for layout in ("", " WITHOUT ROWID"):

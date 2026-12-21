@@ -613,6 +613,36 @@ The small difference varies between runs. Both use a fixed number of
 accumulators per group. `make summaries` checks every result and type against
 SQLite 3.53.1 through the CLI, Python and Node on the same snapshot.
 
+### Two comparisons
+
+Three IDs from a million events appear on a list. Two fall in the middle range.
+The list also contains a duplicate and a NULL, so every other ID has an unknown
+membership result.
+
+```sql
+SELECT id IN (1,50001,NULL,50003,1) AS picked,
+       id BETWEEN 50001 AND 1500000 AS middle,
+       count(*), count(label) FILTER (WHERE id<=49999), sum(id)
+FROM events GROUP BY 2,1 ORDER BY 1,2;
+```
+
+| Picked | Middle | Rows | Filtered labels | Sum of IDs |
+| ---: | ---: | ---: | ---: | ---: |
+| NULL | 0 | 274,999 | 24,999 | 438,124,999,999 |
+| NULL | 1 | 724,998 | 0 | 561,874,899,996 |
+| 1 | 0 | 1 | 1 | 1 |
+| 1 | 1 | 2 | 0 | 100,004 |
+
+Each flag can be 0, 1 or NULL. The reader keeps up to nine sets of totals and
+returns only the four it used here. The checked CLI visited 25,064 table pages
+and decoded 1,000,000 rows. Median peak RSS was 1,932 KiB across
+[three Linux runs](#two-groups), excluding the fixture and SDK copies.
+
+`make summaries` compares both driver paths and the CLI with SQLite 3.53.1.
+Three grouping keys, ordinary columns and DISTINCT aggregates still use the
+65,536-row sort buffer. [Try](https://rattlesql.dev/coverage.html#playlist-lengths)
+the two comparisons on eleven songs.
+
 ### Correlated subqueries
 
 Run `make membership` on Linux. For the checked CLI, run `make proof` and then

@@ -28,6 +28,8 @@ CHANGED = " AND a.label IS DISTINCT FROM b.label ORDER BY a.id"
 GROUP_SUMMARY = ("SELECT id BETWEEN 50001 AND 1500000 AS middle,count(*),"
                  "count(label) FILTER (WHERE id<=49999),sum(id),avg(id),total(id) "
                  "FROM events GROUP BY 1 ORDER BY 1")
+PAIR_SUMMARY = ("SELECT id IN (1,50001,NULL,50003,1) AS picked,id BETWEEN 50001 AND 1500000 AS middle,"
+                "count(*),count(label) FILTER (WHERE id<=49999),sum(id) FROM events GROUP BY 2,1 ORDER BY 1,2")
 CASES = [
     ("Count", "SELECT count(*) FROM events"),
     ("Labelled", "SELECT 'events' AS entity,count(*) AS n FROM events"),
@@ -199,6 +201,12 @@ def check_summaries(app, env):
                     or work != {"rows": 2, "pages": pages, "decoded": 1_000_000}):
                 raise ValueError(f"unexpected grouped measures: {answer}, {work}")
             print(f"Grouped measures · CLI, Python and Node · {work} · {answer['rows']}")
+            answer, work = compare_clients(app, env, node, db, path, image, PAIR_SUMMARY, [])
+            if (not answer or [row[:4] for row in answer["rows"]] != [
+                    [None, 0, 274999, 24999], [None, 1, 724998, 0], [1, 0, 1, 1], [1, 1, 2, 0]]
+                    or work != {"rows": 4, "pages": pages, "decoded": 1_000_000}):
+                raise ValueError(f"unexpected flag pairs: {answer}, {work}")
+            print(f"Flag pairs · CLI, Python and Node · {work} · {answer['rows']}")
             filtered = "SELECT count(*) FILTER (WHERE id>?),count(*) FILTER (WHERE id<=?) FROM events"
             answer, work = compare_clients(app, env, node, db, path, image, filtered, [49999, 49999])
             if (not answer or answer["rows"] != [[975000, 25000]]

@@ -41,6 +41,8 @@ class Progress(unittest.TestCase):
                                 ("SELECT id<=? AS early,count(*) FROM samples GROUP BY 1 ORDER BY 1", [125]),
                                 ("SELECT id BETWEEN ? AND ? AS f,sum(id),count(s) FILTER (WHERE id<?) "
                                  "FROM samples GROUP BY f ORDER BY f LIMIT 1", [100, 300, 40]),
+                                ("SELECT id IN (?,NULL) AS picked,id>? AS late,sum(id) FROM samples "
+                                 "GROUP BY 2,1 ORDER BY 1,2 LIMIT 1", [123, 20]),
                                 ("SELECT s, count(*) FROM samples GROUP BY s LIMIT 1", []),
                                 ("SELECT id FROM samples ORDER BY s DESC, id LIMIT 1", [])]:
                 events = []

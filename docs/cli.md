@@ -1299,6 +1299,10 @@ with NULL leaves the hits alone and turns all nine misses into NULL.
 `NOT IN` reverses 0 and 1 and preserves NULL. An empty list always gives 0 for
 `IN` and 1 for `NOT IN`, even when the column is NULL.
 
+[Try](https://rattlesql.dev/coverage.html#playlist-lengths) grouping by both
+`TrackId IN (60,65,70)` and `Milliseconds > 240000`. Of the three picks,
+one runs longer than four minutes. Both shorter tracks lack a composer credit.
+
 Use up to 64 constants or parameters with the same [types](#tables-and-filters)
 as a WHERE list. Subqueries on the right of IN are supported only in filters.
 
@@ -2212,7 +2216,7 @@ A lone `count(*)`, `count()` or `count(1)` can use the count shortcut
 even with a numeric operand, as in `count(*) - 1`. On `main`, a single summary
 using COUNT, SUM, AVG or TOTAL without DISTINCT can exceed 65,536 input
 rows. [Measurements](measurements.md#a-million-rows-one-summary) cover a table and a subquery.
-These aggregates can also [stream by one comparison](measurements.md#five-aggregates-per-group),
+These aggregates can also [stream by one or two comparisons](measurements.md#two-comparisons),
 including separate FILTER clauses. Only the observed groups appear. A NULL group
 is possible, and a filter that rejects every row leaves the group in the result.
 Other grouped queries use the sort limits above for input and output separately,

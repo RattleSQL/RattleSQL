@@ -447,5 +447,13 @@
       "SELECT 'Track' AS entity,count(Name) AS n FROM Track",
       "SELECT 'Track' AS entity,count(*) AS n FROM Track"
     ]
+  },
+  "lengths": {
+    "sql": "SELECT TrackId IN (?,?,?) AS picked,\n       Milliseconds > ? AS long_song,\n       count(*) AS tracks,\n       count(*) FILTER (\n         WHERE Composer IS NULL\n       ) AS missing\nFROM Track\nWHERE TrackId BETWEEN ? AND ?\nGROUP BY 2,1\nORDER BY 1 DESC,2",
+    "cases": [
+      {"params": [60, 65, 70, 240000, 60, 70], "rows": [[1, 0, 2, 2], [1, 1, 1, 0], [0, 0, 3, 3], [0, 1, 5, 3]]},
+      {"params": [60, null, 70, 240000, 60, 70], "rows": [[1, 0, 1, 1], [1, 1, 1, 0], [null, 0, 4, 4], [null, 1, 5, 3]]},
+      {"params": [60, 65, 70, null, 60, 70], "rows": [[1, null, 3, 2], [0, null, 8, 6]]}
+    ]
   }
 }

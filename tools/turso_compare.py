@@ -251,10 +251,14 @@ def run(app, env):
         ("Length flags", catalogue.LENGTH_FLAGS, 4, 28),
         ("Range flags", catalogue.RANGE_FLAGS, 6, 28),
         ("Playlist picks", catalogue.LIST_FLAGS, 6, 30),
+        ("Playlist lengths", catalogue.PAIR_FLAGS, 3, 10),
     )
-    names = [case[0] for _, cases, _, _ in suites for case in cases]
-    if len(names) != len(set(names)):
-        raise ValueError("duplicate Chinook query name")
+    names = {}
+    for suite, cases, _, _ in suites:
+        for name, *_ in cases:
+            if name in names:
+                raise ValueError(f"duplicate Chinook query {name!r} in {names[name]} and {suite}")
+            names[name] = suite
     music = corpus.chinook()
     with TemporaryDirectory() as tmp:
         total = 0

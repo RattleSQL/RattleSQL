@@ -138,6 +138,17 @@ class TypedParameters(unittest.TestCase):
                     self.compare_page(ref, db, sql, (lo, hi))
         self.assertEqual(self.path.read_bytes(), self.image)
 
+    def test_flag_pair_pages(self):
+        with closing(sqlite3.connect(self.path.as_uri() + "?mode=ro&immutable=1", uri=True)) as ref, \
+                closing(rattlesql.connect_image(self.image)) as db:
+            for source, pick, bound, cutoff, offset in product(
+                    ("cutoffs", "(SELECT r,id,x FROM cutoffs) q"), (None, 0, 1, 2**53+1),
+                    (None, -1, 1, 2**53), (None, 1, 2**53+1), (0, 1, 2)):
+                sql = (f"SELECT x IN (?,?) AS a,r>? AS b,count(*),sum(id) FILTER (WHERE x>?) AS s "
+                       f"FROM {source} GROUP BY b,a ORDER BY s DESC,a,b LIMIT 3 OFFSET ?")
+                self.compare_page(ref, db, sql, (pick, bound, cutoff, pick, offset))
+        self.assertEqual(self.path.read_bytes(), self.image)
+
     def test_grouped_flag_pages(self):
         # A filter can exclude all rows from a measure without removing the group.
         with closing(sqlite3.connect(self.path.as_uri() + "?mode=ro&immutable=1", uri=True)) as ref, \

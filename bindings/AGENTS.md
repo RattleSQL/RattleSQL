@@ -10,6 +10,8 @@ separate Bazel package and never change a checked target's proof mode to satisfy
   as permission to read the file alone. Run `make bindings-corpus` to check both sources on identical data.
 - Use the shared parameter cases in `fixture.py` for both Python and Node. Preserve integer-only C calls.
   Test invalid ranges, bad UTF-8 and unsupported comparisons before either result callback.
+  Use GROUP BY positions or unambiguous aliases. Both sample and samples have a column named b,
+  so GROUP BY b resolves to the source BLOB even after SELECT expression AS b.
   Use a final ORDER BY with a unique tie breaker to page across tables. For streaming UNION ALL
   order each input inside a subquery. SQLite may use a text index for IN and return the same IDs
   in a different order. Check exact pages, headers, types and cancellation in test_union_progress.

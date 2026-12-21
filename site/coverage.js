@@ -37,7 +37,7 @@ function showRows(item, name, {columns, rows}) {
 
 function openRequest() {
   const item = document.getElementById(location.hash.slice(1));
-  if (item?.matches('#engines, #parentheses, #queue, #compare-credits, #radio, #rates, #count-pages, #inventory, #library, #title-sets, #credit-list, #extra, #navigation, #frames, #credits, #missing-credits, #spelling, #neighbors, #albums, #duration, #filter, #picks, #elements, #records, #playlist-cuts, #discs, #totals, #ties, #limit, #tracks-never-sold, #self-titled, #catalogue details, #issues details, #airports details')) {
+  if (item?.matches('#engines, #parentheses, #queue, #compare-credits, #radio, #rates, #count-pages, #playlist-lengths, #inventory, #library, #title-sets, #credit-list, #extra, #navigation, #frames, #credits, #missing-credits, #spelling, #neighbors, #albums, #duration, #filter, #picks, #elements, #records, #playlist-cuts, #discs, #totals, #ties, #limit, #tracks-never-sold, #self-titled, #catalogue details, #issues details, #airports details')) {
     item.open = true;
     item.scrollIntoView();
   }
@@ -237,6 +237,39 @@ function showRates({sql, compact, songs}) {
   }
   cutoff.addEventListener('change', display);
   document.querySelector('#rates fieldset').addEventListener('change', display);
+  display();
+}
+
+function showPlaylistLengths({sql, cases}) {
+  const table = document.querySelector('#playlist-lengths tbody');
+  const query = document.getElementById('lengths-sql');
+  const notes = [
+    'One of the three picks runs over four minutes. Both shorter picks lack a composer credit.',
+    'Tracks 60 and 70 still match. Any of the other nine could be the missing pick, so IN returns NULL for each.',
+    'Every duration compared with NULL gives NULL. Only the split between three picks and eight other tracks remains.'
+  ];
+  function display() {
+    const i = Array.from(document.querySelectorAll('#playlist-lengths input')).findIndex(input => input.checked);
+    const {params, rows} = cases[i];
+    query.replaceChildren();
+    sql.split('?').forEach((chunk, pos) => {
+      if (pos) append(query, 'mark', String(params[pos - 1] ?? 'NULL'));
+      query.append(chunk);
+    });
+    table.replaceChildren();
+    const total = rows.reduce((sum, row) => sum + row[2], 0);
+    for (const [picked, long, tracks, missing] of rows) {
+      const tr = append(table, 'tr');
+      for (const flag of [picked, long]) {
+        const td = append(tr, 'td', flag === null ? 'NULL' : flag ? 'Yes' : 'No');
+        if (flag === null) td.className = 'unknown';
+      }
+      append(tr, 'td', String(tracks)).style.setProperty('--bar', (100 * tracks / total) + '%');
+      append(tr, 'td', String(missing));
+    }
+    document.getElementById('lengths-note').textContent = notes[i];
+  }
+  document.querySelector('#playlist-lengths fieldset').addEventListener('change', display);
   display();
 }
 
@@ -961,6 +994,7 @@ async function report() {
   showLibrary(search);
   showTitles(search.sets);
   showInventory(search.inventory);
+  showPlaylistLengths(search.lengths);
   showRates(rates);
   showRadio(radio);
   showCounts(counts);

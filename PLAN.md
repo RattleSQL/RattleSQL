@@ -15,10 +15,10 @@ disposable files until locking, atomicity, durability and recovery have independ
 The pathless [writer](writer/README.md) and [SQL recovery demo](docs/transactions.md#one-query-two-answers)
 share a parser. Only disposable tests can persist a transaction.
 
-**Next action.** Stream a pair of comparison keys in src/group.rt. Group a playlist by selection and duration.
-Keep at most nine groups, including NULL on either axis. Test reversed key order, hidden flags and
-filtered totals in tests/test_group.py. Check a million rows with make summaries and footprint.py --groups.
-Leave general group keys on the bounded sort path.
+**Next action.** Stream DISTINCT results for one or two comparison flags in src/sort.rt and src/lib.rt.
+Preserve encounter order without ORDER BY. Check NULLs, repeated operands, LIMIT and OFFSET against SQLite
+on 65,537 rows in tests/test_group.py. Keep the sort buffer for other expressions. Compare playlist selections
+in make catalogue turso-compare and a million events in make summaries.
 
 Run `make test matrix dialect` for reads. [The 358 reads](docs/dialect.md) compare one closed
 snapshot with SQLite. For new matches run `make dialect-record` and review the named changes.
@@ -275,7 +275,10 @@ languages and the acceptance details are working proposals.
     Check make summaries on one million rows through the CLI, Python and Node. Keep the buffer for DISTINCT
     inputs, MIN, MAX, lists and bare columns. Retain cancellation and no partial totals.
   - [Grouped counts](docs/measurements.md#two-groups) split one million rows by one comparison in 25,064 visits.
-    Check 0, 1 and NULL in test_streaming_flags. Keep other groups buffered. Run footprint.py --groups for RSS.
+    Check 0, 1 and NULL in test_streaming_flags. Run footprint.py --groups for RSS.
+    [Two comparisons](docs/measurements.md#two-comparisons) can produce nine groups. Test reversed and hidden keys
+    in test_streaming_flag_pairs and 288 pages in test_flag_pair_pages. Keep other groups buffered.
+    Compare three [playlists](https://rattlesql.dev/coverage.html#playlist-lengths) with make catalogue turso-compare.
     [Filtered counts and totals](docs/measurements.md#five-aggregates-per-group) share that scan.
     Check test_streaming_flag_measures and 768 pages in test_grouped_flag_pages. Preserve zero-count groups.
   - [REAL bounds](docs/cli.md#tables-and-filters) cover price filters, HAVING and fractional rowid ranges.
@@ -394,8 +397,8 @@ languages and the acceptance details are working proposals.
     across splits, rollback, reuse and injected errors. Keep writes disposable until release review.
 
 - [ ] M17. Track compatibility and performance across read-only releases.
-  - [x] RattleSQL matches SQLite on 249 [bound queries](docs/dialect.md#three-engines) and 12,750 rows.
-    Turso 0.8.4 agrees on 247. Track the two [count pages](docs/dialect.md#paging-through-counts) separately.
+  - [x] RattleSQL matches SQLite on 252 [bound queries](docs/dialect.md#three-engines) and 12,760 rows.
+    Turso 0.8.4 agrees on 250. Track the two [count pages](docs/dialect.md#paging-through-counts) separately.
     Preserve the first 52 queries and 269 rows. One query checks all 3,503 titles.
     Run make turso-compare with the checked CLI, Python, installed Node and pyturso 0.8.4 on disposable copies.
     On the first 358 reads, RattleSQL matches 355 in order and 3 reordered. Turso matches 357 and refuses 1.

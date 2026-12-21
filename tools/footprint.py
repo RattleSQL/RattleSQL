@@ -156,10 +156,10 @@ def grouped_counts(monitor, path, baseline):
             if baseline and size == 65_536:
                 measure(monitor, path, "Baseline", sql, size, visits, answer, binary=baseline)
             measure(monitor, path, "Grouped", sql, size, visits, answer)
-        sql = scale.GROUP_SUMMARY
-        rows = db.execute(sql).fetchall()
-        answer = "".join(json.dumps(row, separators=(",", ":")) + "\n" for row in rows)
-        measure(monitor, path, "Measures", sql, ROWS, pages, answer)
+        for name, sql in (("Measures", scale.GROUP_SUMMARY), ("Flag pairs", scale.PAIR_SUMMARY)):
+            rows = db.execute(sql).fetchall()
+            answer = "".join(json.dumps(row, separators=(",", ":")) + "\n" for row in rows)
+            measure(monitor, path, name, sql, ROWS, pages, answer)
 
 
 def compound_counts(monitor, path, width):
@@ -244,7 +244,7 @@ if __name__ == "__main__":
                       help="compare inner and outer LIMIT on 8 or 16 SELECTs")
     mode.add_argument("--sort", action="store_true", help="measure sorted pages and distinct set operations")
     mode.add_argument("--summary", action="store_true", help="compare scalar summaries on a table and subquery")
-    mode.add_argument("--groups", action="store_true", help="measure count(*) grouped by a comparison")
+    mode.add_argument("--groups", action="store_true", help="measure summaries grouped by one or two comparisons")
     parser.add_argument("--baseline", type=Path, help="also run the 65,536-row prefix on an earlier executable")
     args = parser.parse_args()
     if args.baseline and not (args.summary or args.groups):

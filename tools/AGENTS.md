@@ -20,7 +20,8 @@
   The 4 KiB summary fixture feeds make scale, make summaries and footprint.py --summary.
   For grouped flags compare unequal counts at 65,536 inputs, one row beyond and a million rows.
   Check the page visits and both SDK paths. Keep two FILTER counts as a control. For GROUP_SUMMARY
-  the middle group must survive a zero filtered count. Measure both queries with footprint.py --groups.
+  the middle group must survive a zero filtered count. PAIR_SUMMARY groups in reverse projection order.
+  Keep the duplicate and NULL picks, check all four groups and measure with footprint.py --groups.
   In Distant IDs keep ON independent of the exact IDs so only the two WHERE terms enable seeks.
   Check one decoded record per input and compare the labels and gap in both SDKs.
   For adjacent IDs, keep the key offset at two because the fixture uses odd rowids. Compare reads
@@ -128,6 +129,8 @@
   For [ordered searches](../site/search.json) compare both pages with the complete result in order.
   Check the two tracks with identical titles by ID. Keep the scan work separate from retained rows.
   Compare complete title sets in SQLite order before recording [the replay](../site/search.json).
+  Match the playlist length replay in search.json against all three PAIR_FLAGS queries. Preserve NULL
+  separately on each axis and include zero missing credits. Exercise the radio keys with webcheck.py.
   The 53 shared titles include TV episodes. Check both credits before changing the Greatest Hits example.
   In turso_compare.py keep the unpaged UNION ALL control and both LIMIT cases on fresh copies.
   Compare the published counts.json values with SQLite, both SDKs and the pinned wheel. Distinguish

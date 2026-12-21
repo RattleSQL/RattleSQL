@@ -265,7 +265,7 @@ def coverage(page, url):
         range.selectNodeContents(th);
         return range.getClientRects().length === 1;
     }""")
-    for text in ("249 parameterized queries", "matched 247", "12,746 rows", "3,503 titles",
+    for text in ("252 parameterized queries", "matched 250", "12,756 rows", "3,503 titles",
                  "you get 210", "all 412", "977 tracks", "Composer IS ?", "Composer = ?", "matched SQLite on all 63",
                  "rejected all four invalid queries"):
         assert text in page.inner_text("#engines")
@@ -399,6 +399,23 @@ def coverage(page, url):
         assert f'{case["visits"]} ' in page.inner_text("#count-work")
         fits(page)
     press(page, "#count-pages summary")
+    press(page, '#engines a[href="#playlist-lengths"]')
+    page.wait_for_url(url + "coverage.html#playlist-lengths")
+    page.locator("#playlist-lengths[open] tbody tr").first.wait_for()
+    lengths = json.loads((SITE / "search.json").read_text())["lengths"]
+    assert len(lengths["cases"]) == 3
+    for i, case in enumerate(lengths["cases"]):
+        if i:
+            press(page, "#playlist-lengths input:checked", "ArrowRight")
+        values = ["NULL" if v is None else str(v) for v in case["params"]]
+        assert page.locator("#lengths-sql mark").all_text_contents() == values
+        assert page.inner_text("#lengths-sql") == lengths["sql"].replace("?", "{}").format(*values)
+        flags = {None: "NULL", 0: "No", 1: "Yes"}
+        expected = [cell for a, b, n, missing in case["rows"] for cell in (flags[a], flags[b], str(n), str(missing))]
+        assert page.locator("#playlist-lengths td").all_text_contents() == expected
+        assert ("One of", "other nine", "Every duration")[i] in page.inner_text("#lengths-note")
+        fits(page)
+    press(page, "#playlist-lengths summary")
     press(page, '#engines a[href="#inventory"]')
     page.wait_for_url(url + "coverage.html#inventory")
     page.locator("#inventory[open] tbody tr").first.wait_for()
