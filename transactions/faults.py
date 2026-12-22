@@ -154,6 +154,43 @@ def resize_faults(index=False):
     print(f"{label:9} {sites:2} calls   " + "   ".join(f"{name} × {n}" for name, n in counts.items()))
 
 
+def queue_faults():
+    calls = [
+        "openat dir", "openat db", "fcntl db", "pread64 db 20480@0",
+        "openat journal", "pread64 journal 32824@0",
+        *(f"pwrite64 db 4096@{page * 4096}" for page in range(7)),
+        "ftruncate db 28672", *FINISH,
+    ]
+    counts = Counter()
+    with TemporaryDirectory(prefix="rattlesql-queue-") as tmp:
+        root = Path(tmp).resolve()
+        queue = sql_crash.InterruptedQueue(root)
+        baseline = crash.fork(root, "baseline")
+        attempt(baseline, "recover", queue.args, calls, None)
+        crash.require((baseline / "transfer.db").read_bytes() == queue.original, "queue baseline")
+        for i, call in enumerate(calls):
+            errors = ["EIO"]
+            if call.startswith(("pwrite64 ", "fsync ", "ftruncate ")):
+                errors.append("ENOSPC")
+            if call == "fcntl db":
+                errors.append("EAGAIN")
+            for error in errors:
+                folder = crash.fork(root, f"{i}-{error}")
+                attempt(folder, "recover", queue.args, calls, (i, error))
+                journal = folder / "transfer.db-journal"
+                if call == "fsync dir":
+                    crash.require(not journal.exists(), "expected completed unlink")
+                else:
+                    crash.require(journal.read_bytes() == queue.journal, "changed recovery journal")
+                # Only completed page writes may have changed the database.
+                length = 4096 * sum(c.startswith("pwrite64 ") for c in calls[:i])
+                expected = queue.original[:length] + queue.partial[length:]
+                crash.require((folder / "transfer.db").read_bytes() == expected, (call, error))
+                queue.check_retry(folder)
+                counts[error] += 1
+    print(f"queue     {len(calls):2} calls   " + "   ".join(f"{name} × {n}" for name, n in counts.items()))
+
+
 def lost_reply_faults():
     # A retry of a committed request must sync the directory again before
     # reporting success. Verify the syscall order and absence of any writes.
@@ -216,6 +253,7 @@ def main():
               "   ".join(f"{name} × {n}" for name, n in counts.items()))
     resize_faults()
     resize_faults(index=True)
+    queue_faults()
     lost_reply_faults()
     shared_faults()
     print("Both engines recovered identical files. A failed directory sync after commit kept the new balances.")

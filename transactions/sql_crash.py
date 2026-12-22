@@ -6,6 +6,7 @@ from tempfile import TemporaryDirectory
 
 from batches import TABLE, compare, complete, interrupt
 import crash
+import sequence
 
 SCHEMA = """CREATE TABLE items(id INTEGER PRIMARY KEY,
     rank INTEGER NOT NULL CHECK(rank >= 0), value TEXT NOT NULL);
@@ -50,6 +51,66 @@ def reference(initial, edits, query=TABLE):
         old = db.execute(query).fetchall()
         db.executescript("BEGIN;" + edits + ";COMMIT;")
         return old, db.execute(query).fetchall()
+
+
+class InterruptedQueue:
+    """Crash after restoring the root, before either child exists."""
+
+    def __init__(self, root):
+        _, seed, insert, delete = queue_edits(True)
+        self.args = ["sql", seed + insert, delete]
+        self.scans = {}
+        for query in ("SELECT * FROM jobs NOT INDEXED ORDER BY pk",
+                      "SELECT priority,pk FROM jobs INDEXED BY queue ORDER BY priority DESC,pk"):
+            before, after = reference(seed + insert, delete, query)
+            crash.require((len(before), len(after)) == (186, 185), "queue fixture drift")
+            self.scans[query] = before
+
+        sequence.stop(root, "commit", self.args, "synced")
+        control = crash.fork(root, "control")
+        complete(control, "recover", self.args)
+        self.original = (control / "transfer.db").read_bytes()
+        sequence.stop(root, "recover", self.args, "undo-3")
+        self.partial = (root / "transfer.db").read_bytes()
+        self.journal = (root / "transfer.db-journal").read_bytes()
+        crash.require((len(self.partial), self.partial[8192]) == (5 * 4096, 2), "expected dangling root")
+
+    def check_retry(self, folder):
+        # Fork before either engine opens the interrupted database.
+        other = crash.fork(folder, "rattle")
+        complete(other, "recover", self.args)
+        for directory in (other, folder):
+            path = directory / "transfer.db"
+            journal = directory / "transfer.db-journal"
+            if directory == other:
+                crash.require(not journal.exists(), "RattleSQL left recovery to SQLite")
+            with closing(sqlite3.connect(path.as_uri() + "?mode=rw", uri=True)) as db:
+                for query, expected in self.scans.items():
+                    crash.require(db.execute(query).fetchall() == expected, query)
+                crash.require(db.execute("PRAGMA integrity_check").fetchall() == [("ok",)], "queue integrity")
+            crash.require(not journal.exists() and path.read_bytes() == self.original, "queue recovery drift")
+
+
+def partial_queue_leaves(root, args, original):
+    """Restart at undo-3 and let Linux write only a prefix of a missing leaf."""
+    import resource
+    import signal
+
+    crash.require(signal.getsignal(signal.SIGXFSZ) == signal.SIG_IGN, "need EFBIG instead of SIGXFSZ")
+    journal = (root / "transfer.db-journal").read_bytes()
+    for page in (6, 7):
+        for length in (1, 2048, 4095):
+            limit = (page - 1) * 4096 + length
+            folder = crash.fork(root, f"leaf-{page}-{length}")
+            with crash.child(folder, "recover", *args, restore_signals=False) as p:
+                crash.step(p, "recover-locked")
+                resource.prlimit(p.pid, resource.RLIMIT_FSIZE, (limit, limit))
+                out, err = p.communicate(b"+" * 32, timeout=10)
+                crash.require(p.returncode == 1 and b"cannot restore" in err, (limit, out, err))
+                crash.require(out.endswith(f"undo-{page - 1}\n".encode()), (limit, out))
+            crash.require((folder / "transfer.db").read_bytes() == original[:limit], (limit, "wrong prefix"))
+            crash.require((folder / "transfer.db-journal").read_bytes() == journal, "changed journal")
+            yield folder
 
 
 def owners(path):

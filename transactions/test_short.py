@@ -7,6 +7,7 @@ import unittest
 
 import batches
 import crash
+import sql_crash
 
 
 class ShortWrites(unittest.TestCase):
@@ -112,3 +113,9 @@ class ShortWrites(unittest.TestCase):
                         self.assertEqual((folder / "transfer.db").stat().st_size, limit)
                         self.assertTrue((folder / "transfer.db-journal").exists())
                         self.assertEqual(batches.restored(folder, args, rows), original)
+
+    def test_interrupted_queue_leaf_restore(self):
+        queue = sql_crash.InterruptedQueue(self.root)
+        for folder in sql_crash.partial_queue_leaves(self.root, queue.args, queue.original):
+            with self.subTest(cut=folder.name):
+                queue.check_retry(folder)
