@@ -91,7 +91,17 @@ impl Test {
         }
     }
 
+    // Both bounds must be known and inclusive. A missing endpoint or
+    // negation cannot use these two boundaries of one BINARY interval.
+    pub fn text_span(&self) -> Option<(&[u8], &[u8])> {
+        if let Test::TextSpan(Value::Text(lo), Value::Text(hi), false) = self {
+            return Some((lo.as_bytes(), hi.as_bytes()));
+        }
+        None
+    }
+
     pub fn seekable(&self) -> bool {
+        if self.text_span().is_some() { return true; }
         !matches!(self, Test::Different(_) | Test::Outside(_, _) | Test::NullBound { .. }
             | Test::TextBound(..) | Test::TextSpan(..)
             | Test::Unknown | Test::TruthyText | Test::Identity(..) | Test::Boolean(..) | Test::Pattern { .. }
@@ -138,7 +148,7 @@ impl Test {
             Test::Bytes(wanted) => return Ok(Self::bytes_match(value, wanted)),
             Test::Equal(_) | Test::Span(..) | Test::Outside(..) | Test::NullBound { .. }
             | Test::TextBound(..) | Test::TextSpan(..) | Test::Unknown =>
-                return Ok(self.range_truth(value)? == Some(true)),
+                return Ok(self.filter_range(value)? == Some(true)),
             Test::List(items, negate) => return Ok(list_truth(value, items, *negate) == Some(true)),
             Test::Pattern { pattern, negated, glob } => {
                 if let Cell::Text(s) = value { return Ok(wildcard(pattern, s, *glob)? != *negated); }
@@ -152,6 +162,13 @@ impl Test {
             Cell::Text(s) => Value::Text(s.to_string()),
             Cell::Blob(b) => Value::Blob(b.to_vec()),
         })
+    }
+
+    // A BLOB sorts after every text key, including the upper bound.
+    // Reject it from the same closed interval on a scan as on a seek.
+    fn filter_range(&self, value: &Cell<'_>) -> crate::Check<Option<bool>> {
+        if matches!(value, Cell::Blob(_)) && self.text_span().is_some() { return Ok(Some(false)); }
+        self.range_truth(value)
     }
 
     // BETWEEN is a conjunction. With one unknown endpoint a miss
@@ -185,7 +202,7 @@ impl Test {
     pub fn accepts(&self, value: &Value) -> crate::Check<bool> {
         if matches!(self, Test::Identity(..) | Test::Boolean(..)) { return self.accepts_cell(&value.cell()); }
         if matches!(self, Test::NullBound { .. } | Test::Outside(..) | Test::TextBound(..) | Test::TextSpan(..)) {
-            return Ok(self.range_truth(&value.cell())? == Some(true));
+            return Ok(self.filter_range(&value.cell())? == Some(true));
         }
         if matches!(self, Test::TruthyText) {
             return match value {
@@ -239,7 +256,7 @@ impl Test {
         if let Test::List(items, negated) = self { return Ok(list_truth(&value.cell(), items, *negated)); }
         if matches!(self, Test::Unknown) { return Ok(None); }
         if matches!(self, Test::NullBound { .. } | Test::TextSpan(..) | Test::TextBound(..)) {
-            return self.range_truth(&value.cell());
+            return self.filter_range(&value.cell());
         }
         if matches!(value, Value::Null)
             && !matches!(self, Test::Missing | Test::Present | Test::Identity(..) | Test::Boolean(..)) {

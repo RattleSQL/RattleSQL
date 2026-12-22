@@ -3404,7 +3404,8 @@ fn group_seek(bounds: &mut Bounds, key: usize) -> bool {
                 // One-sided key bounds and rowid IN lists can make SQLite
                 // sort a table scan, changing the type of tied numeric keys.
                 if !matches!(test, Test::Equal(_) | Test::Bytes(_) | Test::Span(..) | Test::Missing
-                    | Test::Unknown | Test::NullBound { negated: false, .. }) && test.points().is_none() {
+                    | Test::Unknown | Test::NullBound { negated: false, .. })
+                    && test.text_span().is_none() && test.points().is_none() {
                     return false;
                 }
                 term = Some(i);
@@ -5199,7 +5200,8 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
     if let Some(key) = bounds.filter {
         // Open numeric bounds can include stored TEXT. IN probes
         // also arrive in BINARY order even when ORDER BY overrides it.
-        let text_order = order == Some(key) && (matches!(bounds.test, Test::Above(_, _) | Test::Present)
+        let text_order = order == Some(key) && (bounds.test.text_span().is_some()
+            || matches!(bounds.test, Test::Above(_, _) | Test::Present)
             || matches!(&bounds.test, Test::List(items, _) if items.iter().any(|v| matches!(v, Value::Text(_)))));
         let ordered = !text_order || (cols[key].binary() && keys[0].1.collation == Collation::Binary);
         // Across several equality probes only index order is preserved.

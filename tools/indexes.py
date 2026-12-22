@@ -143,10 +143,16 @@ def distinct_counts(trees):
            "WHERE category BETWEEN ? AND ?", [370, 256, 383], (trees["category"][0], 328, 120743), (120632, 120743))
 
 
+CODE_BOUNDS = ["T444440", "T444449"]
+
+
 def group_pages(trees):
-    """Five-row results over a whole tree or the same 128-category interval."""
+    """Five-row results over a whole tree, ten codes or 128 categories."""
     for label, key, sql, params in GROUP_PAGES:
         yield label, sql, params, trees[key]
+    yield ("Code seek", "SELECT code,count(*) FROM events WHERE code BETWEEN ? AND ? "
+           "GROUP BY code ORDER BY code DESC LIMIT ? OFFSET ?", [*CODE_BOUNDS, 5, 5],
+           (trees["code"][0], 3, 10))
     yield ("Group keys", "SELECT category,count(DISTINCT category),count(DISTINCT id),"
            "count(DISTINCT category) FILTER (WHERE id<=?) FROM events "
            "GROUP BY category ORDER BY category LIMIT ? OFFSET ?", [370, 5, 0], trees["category"])
@@ -239,6 +245,21 @@ def grouped_counts(path):
     trees = group_fixture(path)
     select = "SELECT category,count(*) AS n,count(category) FROM events {} GROUP BY category "
     with closing(sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
+        interval = "SELECT code,id FROM events {} WHERE code BETWEEN ? AND ? ORDER BY code"
+        answer = list(db.execute(interval.format("NOT INDEXED"), CODE_BOUNDS))
+        if len(answer) != 10 or [answer[0][0], answer[-1][0]] != CODE_BOUNDS:
+            raise ValueError("code interval must include both endpoints")
+        for hint in ("NOT INDEXED", "INDEXED BY by_code", ""):
+            tree = trees["events"] if hint == "NOT INDEXED" else (trees["code"][0], 3, 10)
+            visits = measure(path, interval.format(hint), answer, tree[0], ordered=True, params=CODE_BOUNDS)
+            if visits != tree[1:]:
+                raise ValueError(f"unexpected code interval plan: {hint} {visits}")
+            print(f"Ten codes {hint or 'automatic'}: {visits[0]:,} pages, {visits[1]:,} entries")
+        count = "SELECT count(*) FROM events WHERE code BETWEEN ? AND ?"
+        visits = measure(path, count, [(len(answer),)], trees["code"][0], ordered=True, params=CODE_BOUNDS)
+        if visits != (3, 0):
+            raise ValueError(f"unexpected count visits for ten codes: {visits}")
+        print(f"Ten codes count: {visits[0]} pages, {visits[1]} entries decoded")
         for label, sql, params, tree, expected in distinct_counts(trees):
             scan = sql.replace("FROM events", "FROM events NOT INDEXED")
             answer = list(db.execute(scan, params))

@@ -339,6 +339,13 @@ def run(app, env):
         # are displayed on the site. All 3,503 rows must agree here.
         with closing(sqlite3.connect(music.as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
             titles = catalogue.title_snapshot(db, folder)
+            indexed = catalogue.title_snapshot(db, folder, indexed=True)
+        ranges = [(name, sql, params) for name, sql, params, _ in catalogue.TITLE_RANGES]
+        count = check(app, env, node, wheel, "Title ranges", indexed, ranges)
+        if (len(ranges), count) != (6, 23):
+            raise ValueError("review indexed title pages")
+        total += count
+        queries_run += len(ranges)
         count = check(app, env, node, wheel, "Title spellings", titles, [("spellings", catalogue.SPELLING, [1])])
         if count != 3503:
             raise ValueError("review changed title count")

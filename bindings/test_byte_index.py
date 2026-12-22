@@ -56,6 +56,41 @@ class ByteIndex(unittest.TestCase):
                 self.assertEqual(rattlesql.query(self.path, query, [v]),
                                  rattlesql.query(self.path, query.replace(" NOT INDEXED", ""), [v]))
 
+    def test_text_interval_budget(self):
+        # Four entries fit on one leaf. The two binary searches between
+        # them visit every slot before the first row can be returned.
+        bounds = ["x"*65536, "z"]
+        query = " FROM t INDEXED BY ix WHERE k BETWEEN ? AND ?"
+        with closing(sqlite3.connect(self.path)) as db, db:
+            db.executescript("PRAGMA page_size=65536; CREATE TABLE t(k TEXT); CREATE INDEX ix ON t(k)")
+            db.executemany("INSERT INTO t VALUES(?)", [("x"*(4 << 20),)]*4)
+        sizes = []
+        self.assertTrue(rattlesql.visit(self.path, "SELECT k" + query,
+                                        lambda row: sizes.append(len(row[0])), bounds))
+        self.assertEqual(sizes, [4 << 20]*4)
+        with closing(sqlite3.connect(self.path)) as db, db:
+            db.execute("UPDATE t SET k=k||'y' WHERE rowid=4")
+            expected = db.execute("SELECT count(*)" + query, bounds).fetchall()
+        with self.assertRaisesRegex(rattlesql.OperationalError, "index probe payload limit"):
+            rattlesql.visit(self.path, "SELECT k" + query, self.fail, bounds)
+        # A count needs no retained keys, even for the larger interval.
+        self.assertEqual(rattlesql.query(self.path, "SELECT count(*)" + query, bounds), expected)
+
+    def test_text_interval_cycle(self):
+        key = "z" * 2000
+        with closing(sqlite3.connect(self.path)) as db, db:
+            db.executescript("PRAGMA page_size=512; CREATE TABLE t(k TEXT); CREATE INDEX ix ON t(k)")
+            db.execute("INSERT INTO t VALUES(?)", [key])
+            root, = db.execute("SELECT rootpage FROM sqlite_schema WHERE name='ix'").fetchone()
+        image = bytearray(self.path.read_bytes())
+        self.assertEqual(image[(root-1)*512], 10)
+        image[root*512-4:root*512] = root.to_bytes(4, "big")
+        sql = "SELECT k FROM t INDEXED BY ix WHERE k BETWEEN ? AND ?"
+        self.assertEqual(rattlesql.query_image(bytes(image), sql, ["a", "b"]), [])
+        for bounds in ([key, key+"a"], ["z", key], ["a", "雪"]):
+            with self.assertRaisesRegex(rattlesql.OperationalError, "repeated page"):
+                rattlesql.query_image(bytes(image), sql, bounds)
+
     def test_conflicting_table_key(self):
         with closing(sqlite3.connect(self.path)) as db:
             db.executescript("""PRAGMA page_size=512;

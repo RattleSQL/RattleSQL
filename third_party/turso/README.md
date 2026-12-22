@@ -376,6 +376,11 @@ outside RattleSQL packages.
   [Our regression](../../tests/test_index.py) runs the original `SELECT *` and a covering projection.
   Turso [defers the table seek](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/vdbe/execute.rs#L6859-L6893)
   through its VM. Our reader follows ordered rowids directly from the index traversal.
+* The [index cursor](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/storage/btree.rs#L3133-L3190)
+  compares a key prefix at a seek boundary. [RattleSQL](../../src/index.rt) locates both ends
+  of an inclusive text interval and retains matching overflow records until emission.
+  [Tests](../../tests/test_index.py) adapt the [overflow key regression](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/index-cursor-record-after-overflow-update.sqltest#L13-L37)
+  to a closed snapshot with repeated endpoints on 512-byte pages.
 * The three overflow SQL files contain setup statements from Turso's
   [overflow-column-read.sqltest](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/overflow-column-read.sqltest).
   [Our tests](../../tests/test_turso.py) compare all columns of every row with

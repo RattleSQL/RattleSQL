@@ -91,6 +91,36 @@ class NumericFilterTests(DatabaseCase):
         self.assertEqual(actual, expected)
         self.assertEqual([list(map(type, row)) for row in actual], [list(map(type, row)) for row in expected])
 
+    def test_text_interval(self):
+        # The local bytes of these long keys are identical. Both endpoints
+        # and an intervening key occur on interior pages as well as leaves.
+        prefix = "雪" * 600
+        keys = [None, "", "A", "a", "a ", "é", *[prefix + s for s in "ABCDE"], b"A"]
+        ids = [-(2**63), *range(-119, 119), 2**63-1]
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,k TEXT,v TEXT);"
+                    "CREATE INDEX ix ON t(k); CREATE INDEX folded ON t(k COLLATE NOCASE)", 512,
+                    [(i, keys[j % len(keys)], "payload") for j, i in enumerate(ids)])
+        self.assertEqual(self.file.read_bytes()[1024], 2)
+        for lo, hi in (("", "a"), ("A", "A"), ("a", "A"), ("B", "C"), ("é", prefix),
+                       (prefix+"B", prefix+"D"), (prefix+"C", prefix+"C"), (prefix+"C!", prefix+"D"),
+                       (prefix+"D", prefix+"C"), (prefix+"E!", "🪐")):
+            test = f"k BETWEEN '{lo}' AND '{hi}'"
+            for hint in ("", "INDEXED BY ix", "NOT INDEXED"):
+                source = f" FROM t {hint} WHERE {test}"
+                with self.subTest(lo=lo[-2:], hi=hi[-2:], hint=hint):
+                    self.compare("SELECT k,id" + source + " ORDER BY k,id")
+                    self.compare("SELECT id,k" + source + " ORDER BY k DESC,id DESC LIMIT 19 OFFSET 8")
+                    self.compare("SELECT count(*)" + source)
+                    self.compare("SELECT k,count(*),min(id),max(id)" + source +
+                                 " AND id>=-90 GROUP BY k ORDER BY k DESC")
+        self.compare("SELECT k,id FROM t WHERE k BETWEEN '' AND 'é' ORDER BY k COLLATE NOCASE,id")
+        self.compare("SELECT k,id FROM t WHERE k BETWEEN '' AND 'é' ORDER BY k COLLATE RTRIM,id")
+        for sql in ("SELECT v FROM t INDEXED BY ix WHERE k BETWEEN 'A' AND 'a'",
+                    "SELECT k FROM t INDEXED BY folded WHERE k BETWEEN 'A' AND 'a'",
+                    "SELECT k FROM t INDEXED BY ix WHERE k NOT BETWEEN 'A' AND 'a'",
+                    "SELECT k FROM t INDEXED BY ix WHERE k BETWEEN NULL AND 'a'"):
+            self.cli(sql, error=True)
+
     def test_real_bounds_on_rowids(self):
         ids = [-(2**63), -(2**63)+1, -2**53-1, -2**53, -2**53+1, *range(-60, 61),
                2**53-1, 2**53, 2**53+1, 2**63-2, 2**63-1]

@@ -478,6 +478,21 @@ class TypedParameters(unittest.TestCase):
                     self.compare_page(ref, db, sql, params)
         self.assertEqual(self.path.read_bytes(), self.image)
 
+    def test_text_seek_pages(self):
+        # BINARY uses all bytes even when an endpoint contains a zero.
+        ends = ("", "A", "a", "a\0", "a\0b", "a\0c", "é", "甲"*800, "雪🪐")
+        with closing(sqlite3.connect(self.path.as_uri() + "?mode=ro&immutable=1", uri=True)) as ref, \
+                closing(rattlesql.connect_image(self.image)) as db:
+            for lo, hi, order, offset in product(ends, ends, ("ASC", "DESC"), (0, 3)):
+                for hint in ("INDEXED BY region_key", "NOT INDEXED"):
+                    source = f" FROM regions {hint} WHERE state BETWEEN ? AND ?"
+                    page = f" ORDER BY state {order},id {order} LIMIT ? OFFSET ?"
+                    self.compare_page(ref, db, "SELECT state,id" + source + page, (lo, hi, 5, offset))
+                    group = f" AND id>? GROUP BY state ORDER BY state {order} LIMIT ? OFFSET ?"
+                    self.compare_page(ref, db, "SELECT state,count(*),min(id)" + source + group,
+                                      (lo, hi, 2, 5, offset))
+        self.assertEqual(self.path.read_bytes(), self.image)
+
     def test_text_range_logic(self):
         # Exercise both Boolean evaluators on the same keys. A NULL result
         # from a range can still be decided by the surrounding AND or OR.

@@ -108,6 +108,7 @@
   Text codes must end in '' then NULL. Hidden code drops '' under LIKE. Code range must cross
   the excluded interval on the same page. Compare all three to by_code in dbstat.
   Code flags uses the events table. Count only leaf records there and every entry in the Code totals index.
+  For Code seek compare all ten codes with a forced scan, then skip five in reverse order in both SDKs.
 - `make preview` combines the checked CLI, backup helper and three packages. Keep the older
   `bindings-preview` alias working. Check the executable's bytes, permissions and static linkage.
   Compare library bytes, headers, source modules and notices outside the checkout. Require the
@@ -257,6 +258,8 @@
   For the composer comparison, check all projected values against site/comparisons.json in make catalogue.
   Compare the track IDs for each true result with the corresponding WHERE. Keep NULL separate from 0.
   Compare all titles on the NOCASE copy, including the rows omitted from the spelling demo.
+  Build indexed titles separately with BINARY. Match each page against NOT INDEXED and INDEXED BY by_title.
+  Count only the six automatic plans in turso_compare.py. Each endpoint must retain five different track IDs.
   Keep the full compound-select-orderby file separate. Include constant SELECTs without @setup.
   Check all 63 reads and four invalid diagnostics in the CLI and both SDKs. Test changes in test_sql.py.
   Compare site/rates.json to the bound recording queries in catalogue.py. Keep byte counts and

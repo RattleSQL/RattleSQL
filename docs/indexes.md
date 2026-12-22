@@ -678,6 +678,54 @@ The first query decodes 120,020 records, the second 20. Here IDs start
 at one and have no gaps. In an application, pass the last ID you actually
 received. It can differ from the number of rows you've seen.
 
+## Seeking a range of titles
+
+There are five recordings of “The Number Of The Beast” in Chinook and
+five of “The Trooper”. How many titles in that range occur more than once?
+
+```sql
+SELECT Name, count(*) AS tracks FROM Titles
+WHERE Name BETWEEN 'The Number Of The Beast' AND 'The Trooper'
+GROUP BY Name HAVING tracks >= 2 ORDER BY Name;
+```
+
+| Title | Tracks |
+| --- | ---: |
+| The Number Of The Beast | 5 |
+| The Song Remains The Same | 2 |
+| The Trooper | 5 |
+
+Both endpoints count. Across the full range the reader visits **two index pages**
+and decodes 57 entries. A table scan visits 22 pages and decodes 3,503 rows.
+Reversing the bounds returns no groups. Reversing the sort order keeps the
+matches. Use `ORDER BY Name DESC, TrackId DESC` to page backwards through ties.
+
+`make catalogue` copies Chinook track IDs and titles into a disposable
+`Titles(TrackId INTEGER PRIMARY KEY, Name TEXT)` table and builds an index
+on Name. Six requests run against SQLite 3.53.1 through the checked CLI,
+Python and Node.js with a forced scan, a forced index and automatic planning.
+`make turso-compare` repeats the automatic plans on a fresh copy with
+[pyturso 0.8.4](dialect.md#three-engines).
+
+### Ten out of a million
+
+```sql
+SELECT code, id FROM events
+WHERE code BETWEEN 'T444440' AND 'T444449'
+ORDER BY code;
+```
+
+| Plan | Data pages visited | Records decoded |
+| --- | ---: | ---: |
+| Table scan | 6,511 | 1,000,000 |
+| Index on code | 3 | 10 |
+| Same index with `count(*)` | 3 | 0 |
+
+Run `RATTLESQL_BIN=bazel-bin/rattlesql make indexes` after `make proof`.
+The [events fixture](../tools/indexes.py) uses SQLite 3.53.1 and 4,096-byte
+pages. Both examples exclude schema visits. `make summaries` also checks
+the last five groups in reverse order through both drivers.
+
 ## Text and BLOB parameters
 
 ```python
@@ -693,11 +741,13 @@ four-byte BLOB code and 80 bytes of padding. Labels and codes repeat every
 | --- | ---: | ---: | ---: | ---: | ---: |
 | `moon-0042` | 128 | 3,450 | 4 | 14,131,300 | 16,484 |
 | `00 ff 00 2a` (BLOB) | 128 | 3,450 | 5 | 14,131,300 | 20,580 |
+| `moon-0042` through `moon-0044` | 384 | 3,450 | 5 | 14,131,300 | 20,580 |
 
 These are Linux `read` results from the Python path API using the experimental
 shared library. They include the 4 KiB schema page and a separate 100-byte
 file header. Both automatic plans visited the same pages in the same order
-as `INDEXED BY`. Each query returned the same IDs as SQLite and the
+as `INDEXED BY`. The range query returns both label and ID in that order.
+Each query returned the same rows as SQLite and the
 `NOT INDEXED` scan. The OS may have served the data from cache.
 
 When a request also needs the 80-byte padding, both plans must visit
@@ -726,6 +776,9 @@ and header. The reader delivered no aggregate row.
   single-column ascending index must use BINARY collation. Storage classes
   sort in the order NULL, numbers, TEXT, BLOB. Within a byte key, compare
   bytes up to the first difference. A shorter common prefix sorts first.
+* A [text range](#seeking-a-range-of-titles) needs a BINARY TEXT column and
+  two text bounds in a positive WHERE BETWEEN. One-sided text comparisons,
+  NULL endpoints and NOT BETWEEN still use scans.
 * A covering query projects the indexed key, rowid or its aliases, or asks for
   `count(*)`. [Grouping by the key](#counting-a-range-of-albums) also supports
   counts and rowid extrema. With one fixed key, including NULL, other projections can use the
@@ -743,8 +796,10 @@ and header. The reader delivered no aggregate row.
   subtrees, even when k is zero. A binary search probe needs only a local
   prefix for a numeric key. For byte keys, follow overflow only if both
   values continue beyond an identical local prefix. Remember the comparison
-  and rowid per spilled slot for the second boundary and output. This keeps
-  the repeated-page check intact without retaining each large value.
+  and rowid per spilled slot for the second boundary. Equality can reuse
+  the search key. A range can match a different value, so retain that
+  record until output. These retained keys share a 16 MiB limit across
+  the active path. A plain count needs only the comparisons.
   [Tests](../bindings/test_byte_index.py) cover duplicate separators, a
   cycle in a spill chain and the difference between text and identical BLOB bytes.
 

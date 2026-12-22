@@ -89,6 +89,25 @@ class Progress(unittest.TestCase):
             self.assertTrue(visit(source, sql, rows.append, [513]))
             self.assertEqual(rows, expected)
 
+    def test_text_probe_progress(self):
+        # Neither boundary can be decided from the local prefix. Stop in
+        # the first overflow chain, then repeat with both endpoints included.
+        prefix = "雪" * 8192
+        sql = "SELECT k,id FROM codes INDEXED BY by_k WHERE k BETWEEN ? AND ? ORDER BY k DESC,id DESC"
+        params = [prefix + "B", prefix + "D"]
+        with closing(sqlite3.connect(self.path)) as db, db:
+            db.executescript("CREATE TABLE codes(id INTEGER PRIMARY KEY,k TEXT); CREATE INDEX by_k ON codes(k)")
+            db.executemany("INSERT INTO codes(k) VALUES(?)", [(prefix + x,) for x in "ABCDE"*4])
+            expected = list(db.execute(sql, params))
+        for visit, source in [(rattlesql.visit, self.path), (rattlesql.visit_image, self.path.read_bytes())]:
+            events = []
+            self.assertFalse(visit(source, sql, self.fail, params, on_columns=events.append,
+                                   on_progress=lambda n: events.append(n) or n < 4, every=2))
+            self.assertEqual(events, [("k", "id"), 2, 4])
+            rows = []
+            self.assertTrue(visit(source, sql, rows.append, params))
+            self.assertEqual(rows, expected)
+
     def test_group_probe_progress(self):
         # One overflow key spans many pages. A subsequent probe must report
         # cumulative work after LIMIT and when WHERE suppresses every group.

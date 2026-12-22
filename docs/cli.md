@@ -2501,8 +2501,9 @@ Neither count includes the other 189 orders.
 Use `<`, `<=`, `>`, `>=`, `BETWEEN` or `NOT BETWEEN` on declared BINARY text in
 WHERE, FILTER or HAVING. Bounds can be text or NULL, either literal or bound.
 The comparison uses every UTF-8 byte, including embedded zeroes.
-A non-text, non-NULL value raises an error. These tests scan their input.
-They cannot yet drive an index seek.
+With two text bounds, a WHERE BETWEEN filter can [seek a covering index](indexes.md#seeking-a-range-of-titles).
+A stored BLOB sorts above both endpoints and falls outside that filter.
+Other ordered text comparisons require stored text or NULL.
 
 #### Counting matches, misses and unknowns
 

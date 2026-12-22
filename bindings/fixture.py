@@ -183,6 +183,13 @@ def parameter_cases(path):
              ["a\0b", None]),
             ("SELECT a.id,b.state>=? AS f FROM regions a LEFT JOIN regions b ON a.id=b.id AND b.id>=? ORDER BY a.id",
              ["a", 3]),
+            ("SELECT state,id FROM regions INDEXED BY region_key WHERE state BETWEEN ? AND ? "
+             "ORDER BY state DESC,id DESC LIMIT ? OFFSET ?", ["a\0b", "a\0c", 4, 2]),
+            ("SELECT state,id FROM regions INDEXED BY region_key WHERE state BETWEEN ? AND ? "
+             "ORDER BY state,id", ["甲"*799, "甲"*800]),
+            ("SELECT state,count(*) FROM regions INDEXED BY region_key WHERE state BETWEEN ? AND ? AND id>? "
+             "GROUP BY state ORDER BY state", ["", "雪🪐", 4]),
+            ("SELECT count(*) FROM regions INDEXED BY region_key WHERE state BETWEEN ? AND ?", ["a", "A"]),
             ("SELECT state,count(*) FROM regions WHERE state BETWEEN ? AND ? GROUP BY state ORDER BY state",
              ["a\0b", "é"]),
             ("SELECT state,count(*) FROM regions GROUP BY state HAVING state BETWEEN ? AND ? ORDER BY state",

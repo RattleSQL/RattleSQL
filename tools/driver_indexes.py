@@ -1,4 +1,4 @@
-"""Count Linux file reads for equality parameters through the Python driver."""
+"""Count Linux file reads for equality and range parameters through the Python driver."""
 from contextlib import closing
 import json
 from pathlib import Path
@@ -13,6 +13,10 @@ ROWS = 131072
 KEYS = {"label": "moon-0042", "code": bytes([0, 255, 0, 42])}
 
 
+RANGE_KEYS = ["moon-0042", "moon-0044"]
+RANGE_SQL = "SELECT label,id FROM t {} WHERE label BETWEEN ? AND ? ORDER BY label,id"
+
+
 def fixture(path):
     with closing(sqlite3.connect(path)) as db:
         db.executescript(f"""PRAGMA page_size={PAGE};
@@ -24,6 +28,7 @@ def fixture(path):
         roots = dict(db.execute("SELECT name,rootpage FROM sqlite_schema"))
         expected = {(key, more): db.execute(f"SELECT id{more} FROM t WHERE {key}=? ORDER BY id", [value]).fetchall()
                     for key, value in KEYS.items() for more in ("", ", padding")}
+        expected["range", ""] = db.execute(RANGE_SQL.format("NOT INDEXED"), RANGE_KEYS).fetchall()
     return roots, expected
 
 
@@ -31,7 +36,8 @@ def probe(path, key, sql):
     import rattlesql
 
     if key != "count":
-        print(json.dumps(rattlesql.query(path, sql, [KEYS[key]]), default=lambda b: {"hex": b.hex()}))
+        args = RANGE_KEYS if key == "range" else [KEYS[key]]
+        print(json.dumps(rattlesql.query(path, sql, args), default=lambda b: {"hex": b.hex()}))
         return
 
     visits, rows = [], []
@@ -48,11 +54,17 @@ def probe(path, key, sql):
 
 def trace(path, key, hint, expected, root, more=""):
     log = path.parent / "reads.log"
-    sql = ("SELECT count(*) FROM t NOT INDEXED" if key == "count"
-           else f"SELECT id{more} FROM t {hint} WHERE {key}=? ORDER BY id")
+    if key == "count":
+        sql = "SELECT count(*) FROM t NOT INDEXED"
+    elif key == "range":
+        sql = RANGE_SQL.format(hint)
+    else:
+        sql = f"SELECT id{more} FROM t {hint} WHERE {key}=? ORDER BY id"
     run = subprocess.run(["strace", "-s", "0", "-P", path, "-o", log, "-e", "trace=read,lseek",
                           sys.executable, __file__, path, key, sql], capture_output=True, timeout=90, check=True)
-    if json.loads(run.stdout) != json.loads(json.dumps(expected, default=lambda b: {"hex": b.hex()})):
+    actual = json.loads(run.stdout)
+    if (actual != json.loads(json.dumps(expected, default=lambda b: {"hex": b.hex()}))
+            or any(type(row[-1 if key == "range" else 0]) is not int for row in actual)):
         raise ValueError(f"query differs from SQLite: {sql}")
     data = log.read_text()
     reads = [int(n) for n in re.findall(r"^read\(.*= (\d+)$", data, re.M)]
@@ -82,6 +94,13 @@ def measure():
                     raise ValueError("expected a smaller, identical page path for both index plans")
                 if (roots["t"] in seek) != bool(more):
                     raise ValueError("only the padding projection should visit the table")
+        print("Fetch label and id between two labels")
+        rows = expected["range", ""]
+        scan = trace(path, "range", "NOT INDEXED", rows, roots["t"])
+        seek = trace(path, "range", "INDEXED BY by_label", rows, roots["by_label"])
+        auto = trace(path, "range", "", rows, roots["by_label"])
+        if auto != seek or len(seek) >= len(scan) or roots["t"] in seek or len(rows) != 3 * ROWS // 1024:
+            raise ValueError("expected a covering seek across all three labels")
         stopped = trace(path, "count", "Stop after 8 visits", [], roots["t"])
         if len(stopped) != 9:
             raise ValueError("expected only schema and eight data pages")

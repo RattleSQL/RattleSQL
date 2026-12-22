@@ -192,6 +192,20 @@ pub fn index_position(local: &[u8], len: usize, test: &Test) -> Check<Option<i8>
     if header > len || n > len - header || width(last)? != len - header - n {
         return Err("invalid index entry width");
     }
+    if let Some((lo, hi)) = test.text_span() {
+        // Both endpoints are TEXT. NULL and numbers precede the range,
+        // while BLOBs follow it even when the bytes would match.
+        if first < 12 { return Ok(Some(-1)); }
+        if first % 2 == 0 { return Ok(Some(1)); }
+        let prefix = &local[header..header + n.min(local.len() - header)];
+        if let Some(side) = prefix_position(prefix, n, lo) {
+            if side < 0 { return Ok(Some(-1)); }
+            if let Some(top) = prefix_position(prefix, n, hi) {
+                return Ok(Some(if top > 0 { 1 } else { 0 }));
+            }
+        }
+        return Ok(None);
+    }
     if let Some(key) = test.bytes() {
         if first < 12 { return Ok(Some(-1)); }
         let (blob, wanted) = byte_key(key)?;

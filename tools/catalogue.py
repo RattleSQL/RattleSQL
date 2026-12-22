@@ -2645,16 +2645,60 @@ WINDOW folded AS (PARTITION BY Name),
 ORDER BY TrackId"""
 
 
-def title_snapshot(db, folder):
-    # The original Chinook column uses BINARY. Give the same track IDs
-    # and names a NOCASE declaration in a separate, disposable database.
-    path = folder / "titles.db"
+def title_snapshot(db, folder, *, indexed=False):
+    # Keep the original BINARY order for range seeks. Only the separate
+    # spelling comparison changes the declaration to NOCASE.
+    path = folder / ("indexed.db" if indexed else "titles.db")
+    order = "BINARY" if indexed else "NOCASE"
     with closing(sqlite3.connect(path)) as copy:
-        copy.executescript("""PRAGMA page_size=4096;
-            CREATE TABLE Titles(TrackId INTEGER PRIMARY KEY, Name TEXT COLLATE NOCASE);""")
+        copy.executescript(f"""PRAGMA page_size=4096;
+            CREATE TABLE Titles(TrackId INTEGER PRIMARY KEY, Name TEXT COLLATE {order});""")
         copy.executemany("INSERT INTO Titles VALUES(?,?)", db.execute("SELECT TrackId,Name FROM Track ORDER BY TrackId"))
+        if indexed:
+            copy.execute("CREATE INDEX by_title ON Titles(Name)")
         copy.commit()
     return path
+
+
+# Five different tracks share each endpoint. Reverse order must reverse
+# the TrackId tie breaker too, including when OFFSET splits that run.
+TITLE_LOW, TITLE_HIGH = "The Number Of The Beast", "The Trooper"
+TITLE_PAGE = ("SELECT Name,TrackId FROM Titles WHERE Name BETWEEN ? AND ? "
+              "ORDER BY Name{0},TrackId{0} LIMIT ? OFFSET ?")
+TITLE_RANGES = [
+    ("first titles", TITLE_PAGE.format(""), [TITLE_LOW, TITLE_HIGH, 7, 0], (7, 7)),
+    ("reverse titles", TITLE_PAGE.format(" DESC"), [TITLE_LOW, TITLE_HIGH, 7, 2], (7, 9)),
+    ("one title", TITLE_PAGE.format(""), [TITLE_HIGH, TITLE_HIGH, 5, 0], (5, 5)),
+    ("reversed bounds", TITLE_PAGE.format(""), [TITLE_HIGH, TITLE_LOW, 5, 0], (0, 0)),
+    ("repeated titles", "SELECT Name,count(*) AS tracks FROM Titles WHERE Name BETWEEN ? AND ? "
+                        "GROUP BY Name HAVING tracks>=? ORDER BY Name", [TITLE_LOW, TITLE_HIGH, 2], (3, 57)),
+    ("title count", "SELECT count(*) AS tracks FROM Titles WHERE Name BETWEEN ? AND ?", [TITLE_LOW, TITLE_HIGH], (1, 0)),
+]
+
+
+def check_title_ranges(app, env, node, source):
+    with TemporaryDirectory() as tmp:
+        path = title_snapshot(source, Path(tmp), indexed=True)
+        before = corpus.fingerprint(path)
+        image = path.read_bytes()
+        with closing(sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
+            roots = dict(db.execute("SELECT name,rootpage FROM sqlite_schema"))
+            for name, sql, params, (rows, decoded) in TITLE_RANGES:
+                reference = None
+                for hint in (" NOT INDEXED", " INDEXED BY by_title", ""):
+                    query = sql.replace("FROM Titles", "FROM Titles" + hint)
+                    seen = []
+                    answer, cost = measure(app, env, node, db, path, image, query, params, seen)
+                    if hint == " NOT INDEXED":
+                        reference = answer
+                        plan = (roots["Titles"], 22, 3503)
+                    else:
+                        plan = (roots["by_title"], 2, decoded)
+                    if answer != reference or seen != [plan] or cost["rows"] != rows:
+                        raise ValueError(f"review {name}{hint}: {answer}, {seen}")
+                print(f"title range · {name} · {cost} · scan and forced index agree", flush=True)
+        if corpus.fingerprint(path) != before or any(path.parent.glob(path.name + "-*")):
+            raise ValueError("indexed titles snapshot changed")
 
 
 def spelling_rows(rows):
@@ -2754,6 +2798,7 @@ def run(app, env):
             print(f"album and genre · {op} · {count} tracks · {cost}", flush=True)
 
         check_spellings(app, env, node, db)
+        check_title_ranges(app, env, node, db)
 
         def artist_rows(sql, count):
             answer, cost = measure(app, env, node, db, path, image, sql, [])
