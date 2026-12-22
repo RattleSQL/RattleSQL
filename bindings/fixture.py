@@ -163,6 +163,26 @@ def parameter_cases(path):
             ("SELECT y,count(*) AS n FROM pairs GROUP BY y HAVING n NOT BETWEEN ? AND ? ORDER BY y", [2, None]),
             ("SELECT y,count(*) AS n FROM pairs GROUP BY y HAVING n NOT BETWEEN ? AND ? ORDER BY y", [None, 1]),
             ("SELECT count(*) FROM pairs HAVING count(*) BETWEEN ? AND ?", [None, None]),
+            ("SELECT state BETWEEN ? AND ? AS inside,count(*) AS n FROM regions GROUP BY 1 ORDER BY 1",
+             ["a\0b", "雪🪐"]),
+            ("SELECT state NOT BETWEEN ? AND ? AS outside,count(*) FROM regions GROUP BY 1 ORDER BY 1",
+             [None, "a"]),
+            ("SELECT state BETWEEN ? AND ? AS inside,state>? AS later,count(*) FROM regions "
+             "GROUP BY 1,2 ORDER BY 1,2", ["", "é", "a\0b"]),
+            ("SELECT min(id) FROM regions GROUP BY state BETWEEN ? AND ? ORDER BY 1", ["A", None]),
+            ("SELECT state<? AS f,state>=? AS g FROM regions ORDER BY id", ["a\0b", "a\0c"]),
+            ("SELECT state<=? AS f FROM regions WHERE state=? ORDER BY id", ["CA", "CA"]),
+            ("SELECT sum(state BETWEEN ? AND ?),count(state>=?),sum(DISTINCT state>?) FROM regions",
+             ["", "é", "", "A"]),
+            ("SELECT DISTINCT state BETWEEN ? AND ? FROM regions ORDER BY 1", [None, None]),
+            ("SELECT state BETWEEN ? AND ? FROM regions ORDER BY id LIMIT ? OFFSET ?", ["甲"*800, "甲"*800, 5, 11]),
+            ("SELECT state FROM regions ORDER BY state NOT BETWEEN ? AND ? DESC,id LIMIT ?", ["é", "A", 5]),
+            ("SELECT q.s<=?,q.s NOT BETWEEN ? AND ? FROM (SELECT id,state AS s FROM regions) q ORDER BY id",
+             [None, "", "A"]),
+            ("SELECT s BETWEEN ? AND ? AS f,count(*) FROM (SELECT state AS s FROM regions) q GROUP BY f ORDER BY f",
+             ["a\0b", None]),
+            ("SELECT a.id,b.state>=? AS f FROM regions a LEFT JOIN regions b ON a.id=b.id AND b.id>=? ORDER BY a.id",
+             ["a", 3]),
             ("SELECT state,count(*) FROM regions WHERE state BETWEEN ? AND ? GROUP BY state ORDER BY state",
              ["a\0b", "é"]),
             ("SELECT state,count(*) FROM regions GROUP BY state HAVING state BETWEEN ? AND ? ORDER BY state",
@@ -2204,6 +2224,8 @@ def parameter_cases(path):
 # The storage class is only known while scanning. These statements
 # expose column names first and fail before delivering a single result row.
 DATA_ERRORS = [
+    ("SELECT sum(state BETWEEN ? AND ?) AS n FROM mixed_states", ["", "Z"], "n"),
+    ("SELECT DISTINCT state>? AS later FROM mixed_states ORDER BY 1", ["CA"], "later"),
     ("SELECT count(*) AS n FROM mixed_states WHERE state>=?", ["CA"], "n"),
     ("SELECT state FROM mixed_states GROUP BY state HAVING state BETWEEN ? AND ? ORDER BY state",
      ["", "Z"], "state"),
@@ -2293,6 +2315,15 @@ DATA_ERRORS = [
 
 
 REJECTED = [
+    ("SELECT state BETWEEN ? AND ? FROM regions LIMIT 0", ["A", b"Z"]),
+    ("SELECT state BETWEEN ? AND ? FROM regions LIMIT 0", [0, "Z"]),
+    ("SELECT state NOT BETWEEN ? AND 1 FROM regions LIMIT 0", [""]),
+    ("SELECT state>=? FROM regions LIMIT 0", [b"CA"]),
+    ("SELECT min(id) FROM regions GROUP BY state BETWEEN ? AND ? LIMIT 0", ["A", 1]),
+    ("SELECT sum(state>?) FROM regions LIMIT 0", [7]),
+    ("SELECT id FROM regions ORDER BY state<? LIMIT 0", [0]),
+    ("SELECT insensitive BETWEEN ? AND ? FROM sample LIMIT 0", ["A", "z"]),
+    ("SELECT raw BETWEEN ? AND ? FROM sample LIMIT 0", ["A", "z"]),
     ("SELECT state FROM regions GROUP BY state HAVING state>=? LIMIT 0", [b"CA"]),
     ("SELECT state FROM regions GROUP BY state HAVING state BETWEEN ? AND ? LIMIT 0", ["A", 1]),
     ("SELECT state FROM regions WHERE state NOT BETWEEN ? AND ? LIMIT 0", [b"A", "Z"]),
@@ -3007,6 +3038,14 @@ REJECTED = [
 
 # A literal restriction and a bound-value restriction may have identical messages.
 FAILURES = [
+    ("SELECT s BETWEEN ? AND 2 FROM t LIMIT 0", ["A"], "RSQL_SQL"),
+    ("SELECT s BETWEEN ? AND ? FROM t LIMIT 0", ["A", 2], "RSQL_BIND"),
+    ("SELECT s NOT BETWEEN x'41' AND ? FROM t LIMIT 0", ["B"], "RSQL_SQL"),
+    ("SELECT s NOT BETWEEN ? AND 'B' FROM t LIMIT 0", [b"A"], "RSQL_BIND"),
+    ("SELECT s>=? FROM (SELECT s FROM t) q LIMIT 0", [0], "RSQL_BIND"),
+    ("SELECT s BETWEEN ? AND x'42' FROM (SELECT s FROM t) q LIMIT 0", [None], "RSQL_SQL"),
+    ("SELECT sum(s BETWEEN ? AND ?) FROM t LIMIT 0", ["CA", b"WA"], "RSQL_BIND"),
+    ("SELECT id FROM t ORDER BY s NOT BETWEEN ? AND 1 LIMIT 0", [""], "RSQL_SQL"),
     ("SELECT n IN (?, '2') FROM t LIMIT 0", [1], "RSQL_SQL"),
     ("SELECT n IN (1, ?) FROM t LIMIT 0", ["2"], "RSQL_BIND"),
     ("SELECT n NOT IN (" + "1,"*63 + "?) FROM (SELECT n FROM t) q LIMIT 0", [b"2"], "RSQL_BIND"),

@@ -1143,7 +1143,8 @@ class GroupTests(DatabaseCase):
             self.compare(f"SELECT id,rowid>1,x<3 FROM t {hint} WHERE x=2 ORDER BY id",
                          f"SELECT id,x>0 FROM t {hint} WHERE x IS NULL ORDER BY 1")
         self.compare("SELECT a.id,b.id,b.id<2 FROM t a LEFT JOIN t b ON a.x=b.id ORDER BY a.id")
-        for expr in ("x<'1'", "x=X'31'", "s<=1", "s>'1'", "rowid=-9223372036854775808.0", "x NOT =1"):
+        self.compare("SELECT id,s>'1' FROM t ORDER BY s>'1',id")
+        for expr in ("x<'1'", "x=X'31'", "s<=1", "s>x'31'", "rowid=-9223372036854775808.0", "x NOT =1"):
             self.cli(f"SELECT {expr} FROM t WHERE id<0", error=True)
             self.cli(f"SELECT id FROM t ORDER BY {expr}", error=True)
 

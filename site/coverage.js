@@ -38,8 +38,9 @@ function showRows(item, name, {columns, rows}) {
 function openRequest() {
   const anchor = location.hash.slice(1);
   // Return to the example's initial filter even after visiting a specific alternative.
-  const item = document.getElementById(anchor === 'billing-states' ? 'state-ne' : anchor);
-  if (item?.matches('#credits-true, #credits-one, #billing-states input')) {
+  const target = new Map([['billing-states', 'state-ne'], ['country-ranges', 'band-full']]);
+  const item = document.getElementById(target.get(anchor) ?? anchor);
+  if (item?.matches('#credits-true, #credits-one, #billing-states input, #country-ranges input')) {
     const demo = item.closest('details');
     demo.open = true;
     item.checked = true;
@@ -968,6 +969,34 @@ function showImports(runs) {
   display();
 }
 
+function showCountryRanges({sql, runs}) {
+  const demo = document.getElementById('country-ranges');
+  const notes = [
+    'Both ends count. Seven countries from Brazil through France account for 161 invoices.',
+    'The 223 invoices after France are outside the range. For the rest, the missing lower bound leaves the answer unknown.',
+    'The 28 invoices before Brazil are outside. The other 384 need an upper bound to decide.',
+    'Neither end is known. All 412 invoices belong to one NULL group.',
+    'France comes after Brazil. No country can meet both conditions, so every invoice is outside.',
+  ];
+  const query = sql.replace(' BETWEEN', '\n       BETWEEN').replace(' AS inside,', '\n       AS inside,\n       ')
+                   .replace(/ (FROM|GROUP BY|ORDER BY) /g, '\n$1 ');
+  function display() {
+    const index = demo.querySelector('input:checked').value;
+    const {params, rows} = runs[index];
+    const counts = new Map(rows.map(([flag, count]) => [String(flag), count]));
+    for (const item of demo.querySelectorAll('#band-results span')) {
+      const count = counts.get(item.dataset.band) ?? 0;
+      item.querySelector('strong').textContent = count;
+      demo.querySelector('#band-bar [data-band="' + item.dataset.band + '"]').style.flexGrow = count;
+    }
+    showClause(document.getElementById('band-sql'), query,
+      params.map(s => s === null ? 'NULL' : "'" + s + "'"), 'BETWEEN');
+    document.getElementById('band-note').textContent = notes[index];
+  }
+  demo.addEventListener('change', display);
+  display();
+}
+
 function showBillingStates(runs) {
   const demo = document.getElementById('billing-states');
   const grid = document.getElementById('state-dots');
@@ -1306,13 +1335,14 @@ function showSuites(target, score, {pin, suites}, windowFiles = false) {
 }
 
 async function report() {
-  const [requests, original, rows, apps, example, artists, limits, credits, extra, ties, navigation, frames, neighbors, around, changes, jumps, albums, imports, filters, elements, totals, spelling, counts, search, rates, radio, parentheses, queues, comparisons, states] = await Promise.all(
+  const [requests, original, rows, apps, example, artists, limits, credits, extra, ties, navigation, frames, neighbors, around, changes, jumps, albums, imports, filters, elements, totals, spelling, counts, search, rates, radio, parentheses, queues, comparisons, states, bands] = await Promise.all(
     [read('catalogue'), read('queries'), read('rows'), read('workloads'), read('unsold'), read('artists'), read('limits'), read('credits'),
-     read('extra'), read('ties'), read('navigation'), read('frames'), read('neighbors'), read('around'), read('changes'), read('jumps'), read('albums'), read('imports'), read('filter'), read('elements'), read('totals'), read('spelling'), read('counts'), read('search'), read('rates'), read('radio'), read('parentheses'), read('queues'), read('comparisons'), read('states')]);
+     read('extra'), read('ties'), read('navigation'), read('frames'), read('neighbors'), read('around'), read('changes'), read('jumps'), read('albums'), read('imports'), read('filter'), read('elements'), read('totals'), read('spelling'), read('counts'), read('search'), read('rates'), read('radio'), read('parentheses'), read('queues'), read('comparisons'), read('states'), read('bands')]);
   showParentheses(parentheses);
   showQueue(queues);
   showComparisons(comparisons);
   showBillingStates(states);
+  showCountryRanges(bands);
   showLibrary(search);
   showTitles(search.sets);
   showInventory(search.inventory);

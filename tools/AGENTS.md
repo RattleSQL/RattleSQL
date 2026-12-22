@@ -107,6 +107,7 @@
   Ticket slice excludes 370 IDs at both ends before OFFSET. Check both boundaries and the entire index walk.
   Text codes must end in '' then NULL. Hidden code drops '' under LIKE. Code range must cross
   the excluded interval on the same page. Compare all three to by_code in dbstat.
+  Code flags uses the events table. Count only leaf records there and every entry in the Code totals index.
 - `make preview` combines the checked CLI, backup helper and three packages. Keep the older
   `bindings-preview` alias working. Check the executable's bytes, permissions and static linkage.
   Compare library bytes, headers, source modules and notices outside the checkout. Require the
@@ -174,6 +175,8 @@
   Compare site/states.json against those rows and the empty NOT IN. Test all four in check_billing_states.
   COUNTRY_BANDS compares WHERE, HAVING and FILTER. The two one-sided NOT BETWEEN results must concatenate
   to the complement of the closed range in country order. Count 412 invoices across both sides.
+  In BILLING_FLAGS compare the same counts to projected 0, 1 and NULL groups. Replay all five COUNTRY_FLAG
+  inputs from site/bands.json in check_country_ranges. Reversing the bounds must leave one false group.
   In ALBUM_BANDS check both one-sided NULL bounds against the complete NOT BETWEEN result.
   In ALBUM_PICKS compare the six SIZE_LISTS queries and three nullable next IDs. An album absent
   from both IN and NOT IN gives NULL. Check all six states in webcheck.py against the recorded rows.

@@ -355,7 +355,7 @@ class Functions(DatabaseCase):
             self.assertEqual(self.cli("SELECT id FROM (SELECT id,s=? AS flag FROM t) WHERE flag=1", "text:雪"),
                              "[5]\n[6]\n")
             self.compare("SELECT id,s=s,s IS s,raw IS NOT raw FROM t ORDER BY id")
-            for expr in ("folded='A'", "id='7'", "s=7", "s > 'a'", "s=raw", "s='a'=1", "upper(s)='A'"):
+            for expr in ("folded='A'", "id='7'", "s=7", "folded > 'a'", "s=raw", "s='a'=1", "upper(s)='A'"):
                 self.cli("SELECT " + expr + " FROM t", error=True)
             for clause in ("s", "s='b'", "s!='a'", "raw='a'"):
                 self.cli("SELECT s='a',count(*) FROM t GROUP BY " + clause, error=True)
@@ -365,6 +365,50 @@ class Functions(DatabaseCase):
         self.compare("SELECT s='a' AS flag FROM t INDEXED BY i WHERE s='a'",
                      "SELECT x.s='a' FROM t x WHERE x.s IN ('a','b') ORDER BY id")
         self.cli("SELECT s='a' FROM t INDEXED BY i WHERE s='a' GROUP BY 1", error=True)
+
+    def test_text_range_flags(self):
+        # Move the interval from Turso's price-and-name filter into
+        # SELECT on the names. Keep missing and out-of-range separate.
+        values = [None, "", "00", "A", "a", "a ", "a\0b", "a\0c", "É", "é", "雪🪐", "it's",
+                  "sneakers", "sweatshirt", "甲"*800]
+        for layout in ("", " WITHOUT ROWID"):
+            self.create("CREATE TABLE t(s VARCHAR(80),id INTEGER PRIMARY KEY)" + layout, 512,
+                        [(v, i) for i, v in enumerate(values*2)])
+            for op in ("<'a'", "<='É'", ">'a'", ">='雪'", "<NULL", "BETWEEN 'A' AND 'a'",
+                       "BETWEEN 'a' AND 'a'", "BETWEEN 'é' AND ''", "NOT BETWEEN '' AND 'a'",
+                       "NOT BETWEEN NULL AND 'a'", "BETWEEN 'A' AND NULL", "BETWEEN NULL AND NULL",
+                       "BETWEEN 'it''s' AND '雪🪐'", "BETWEEN 'sneakers' AND 'sweatshirt'"):
+                expr = "s " + op
+                self.compare(f"SELECT id,({expr}) AS f FROM t ORDER BY f,id",
+                             f"SELECT {expr} AS f,count(*) FROM t GROUP BY {expr} ORDER BY f",
+                             f"SELECT id FROM t ORDER BY {expr} DESC,id LIMIT 4 OFFSET 2",
+                             f"SELECT DISTINCT {expr} FROM t ORDER BY 1",
+                             f"SELECT sum({expr}),count({expr}),sum(DISTINCT {expr}) FROM t",
+                             f"SELECT q.id,q.s {op} AS f FROM (SELECT s,id FROM t) q ORDER BY id",
+                             f"SELECT {expr} AS f,count(*) FROM (SELECT s FROM t) q GROUP BY f ORDER BY 1")
+            self.compare("SELECT s BETWEEN 'A' AND 'a' AS f,s BETWEEN 'A' AND 'é' AS g,count(*) "
+                         "FROM t GROUP BY g,f ORDER BY f,g",
+                         "SELECT s<'a',s>='a',count(*) FROM t GROUP BY 1,2 ORDER BY 1,2")
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,s TEXT); CREATE INDEX ix ON t(s);",
+                    rows=list(enumerate(values)))
+        self.compare("SELECT a.id,b.s>='A',b.s BETWEEN 'A' AND 'é' FROM t a LEFT JOIN t b "
+                     "ON a.id=b.id AND b.id>=4 ORDER BY a.id",
+                     "SELECT s>'A',s BETWEEN '' AND 'a' FROM t INDEXED BY ix WHERE s='a'",
+                     "SELECT count(*) FROM (SELECT s BETWEEN 'A' AND 'é' AS f FROM t) q WHERE f=1")
+
+    def test_text_range_flag_errors(self):
+        self.create("CREATE TABLE t(s TEXT,i INTEGER,b BLOB,n TEXT COLLATE NOCASE,r TEXT COLLATE RTRIM)")
+        for expr in ("s<1", "s>=x'41'", "s BETWEEN 'A' AND 2", "s NOT BETWEEN 1.5 AND NULL",
+                     "s BETWEEN 'A' AND s", "i BETWEEN '1' AND NULL", "b>'A'", "n>='A'",
+                     "r BETWEEN 'A' AND 'Z'", "s BETWEEN 'A' OR 'Z'", "s NOT BETWEEN NULL AND x'42'"):
+            for source in ("t", "(SELECT s,i,b,n,r FROM t) q"):
+                self.cli(f"SELECT {expr} FROM {source} LIMIT 0", error=True)
+            self.cli(f"SELECT s FROM t ORDER BY {expr} LIMIT 0", error=True)
+        self.create("CREATE TABLE t(s TEXT)", rows=[(b"A",)])
+        for expr in ("s>='A'", "s BETWEEN '' AND 'Z'", "s NOT BETWEEN NULL AND 'A'"):
+            for sql in (f"SELECT {expr} FROM t", f"SELECT count(*) FROM t GROUP BY {expr}",
+                        f"SELECT sum({expr}) FROM t", f"SELECT {expr} FROM (SELECT s FROM t) q"):
+                self.assertIn("stored text", self.cli(sql, error=True))
 
     def test_length_filter(self):
         for col in ("id", "s", "t.n", "b", "rowid"):

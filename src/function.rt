@@ -76,7 +76,8 @@ pub enum Key {
     Pattern { pattern: Option<String>, glob: bool, negated: bool },
     CompareValue { op: crate::filter::ComparisonOp, value: Value, bound: bool, real: bool },
     List { items: Vec<Value>, negated: bool, bound: u64, real: bool },
-    Range(crate::filter::Test, bool), // BETWEEN or NOT BETWEEN, compact REAL input
+    Between { lo: (Value, bool), hi: (Value, bool), negated: bool }, // values and parameter origins before FROM
+    Range(crate::filter::Test, bool), // bound comparison, compact REAL input
     NullTest(bool), // true for IS NOT NULL
     Is(crate::filter::Test, bool), // identity or Boolean test, uses a parameter
 }
@@ -102,7 +103,7 @@ fn flag_value(flag: Option<bool>) -> Value {
 
 impl Key {
     pub fn flag(&self) -> bool {
-        matches!(self, Key::CompareValue { .. } | Key::Range(..) | Key::List { .. } | Key::CompareName(..)
+        matches!(self, Key::CompareValue { .. } | Key::Between { .. } | Key::Range(..) | Key::List { .. } | Key::CompareName(..)
             | Key::Pair { op: PairOp::Compare(_), .. } | Key::Is(..) | Key::NullTest(_) | Key::Pattern { .. })
     }
 
@@ -160,6 +161,7 @@ impl Key {
             // Like Turso's IsNull instruction, inspect only the storage class.
             Key::NullTest(negate) => Ok(Value::Integer((matches!(cell, Cell::Null) != *negate) as i64)),
             Key::Is(test, _) => Ok(Value::Integer(test.accepts_cell(cell)? as i64)),
+            Key::Between { .. } => Err("unbound BETWEEN endpoints"),
             Key::Range(test, real) => {
                 let flag = match cell {
                     Cell::Integer(n) if *real => test.range_truth(&Cell::Real(*n as f64))?,

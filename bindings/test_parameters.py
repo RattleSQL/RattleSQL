@@ -365,6 +365,25 @@ class TypedParameters(unittest.TestCase):
                     self.compare_page(ref, db, sql, (left, right))
         self.assertEqual(self.path.read_bytes(), self.image)
 
+    def test_text_flag_pages(self):
+        ends = (None, "", "0", "A", "a", "a\0b", "a\0c", "a ", "é", "雪🪐", "甲"*800)
+        with closing(sqlite3.connect(self.path.as_uri() + "?mode=ro&immutable=1", uri=True)) as ref, \
+                closing(rattlesql.connect_image(self.image)) as db:
+            for lo, hi, negate, order in product(ends, ends, ("", "NOT "), ("ASC", "DESC")):
+                flag = f"state {negate}BETWEEN ? AND ?"
+                for sql in (f"SELECT id,{flag} AS f FROM regions ORDER BY f {order},id LIMIT 7 OFFSET 3",
+                            f"SELECT DISTINCT {flag} FROM regions ORDER BY 1 {order}",
+                            f"SELECT {flag} AS f,count(*) FROM regions GROUP BY f ORDER BY f {order}",
+                            f"SELECT id FROM regions ORDER BY {flag} {order},id LIMIT 6",
+                            f"SELECT {flag} AS f,count(*) FROM (SELECT state FROM regions) q GROUP BY 1 ORDER BY 1 {order}",
+                            f"SELECT id,{flag} FROM (SELECT state,id FROM regions) q ORDER BY id {order} LIMIT 9"):
+                    self.compare_page(ref, db, sql, (lo, hi))
+                self.compare_page(ref, db, f"SELECT {flag} AS f,state>? AS later,count(*) FROM regions "
+                                  f"GROUP BY 2,1 ORDER BY f {order},later", (lo, hi, lo))
+                self.compare_page(ref, db, f"SELECT {flag} AS f,{flag} AS g,count(*) FROM regions "
+                                  f"GROUP BY 1,2 ORDER BY 1,2 {order}", (lo, hi, hi, lo))
+        self.assertEqual(self.path.read_bytes(), self.image)
+
     def test_range_flag_pages(self):
         values = (None, -2**63, -1, 0, 1, 2, 2**53, 2**53+1, 2**63-1)
         with closing(sqlite3.connect(self.path.as_uri() + "?mode=ro&immutable=1", uri=True)) as ref, \

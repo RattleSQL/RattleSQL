@@ -1266,6 +1266,7 @@ column and an integer or REAL literal. Parameters accept integers and NULL here.
 The result is 1, 0 or NULL. Use `GROUP BY fits` with `count(*)` to count each group.
 On `main`, the reader can count [a million rows](measurements.md#two-groups) this way.
 Text and BLOB values support equality and inequality (`!=` or `<>`) on BINARY byte columns.
+On main, a declared BINARY text column also supports [ordered comparisons and ranges](#counting-matches-misses-and-unknowns).
 
 ### Counting tracks in a range
 
@@ -2501,7 +2502,34 @@ Use `<`, `<=`, `>`, `>=`, `BETWEEN` or `NOT BETWEEN` on declared BINARY text in
 WHERE, FILTER or HAVING. Bounds can be text or NULL, either literal or bound.
 The comparison uses every UTF-8 byte, including embedded zeroes.
 A non-text, non-NULL value raises an error. These tests scan their input.
-They cannot yet drive an index seek or appear as a result column.
+They cannot yet drive an index seek.
+
+#### Counting matches, misses and unknowns
+
+[Try](https://rattlesql.dev/coverage.html#country-ranges) removing one end
+of the range. Put the comparison in SELECT to see the invoices that
+neither FILTER counted.
+
+```sql
+SELECT BillingCountry BETWEEN ? AND ? AS inside, count(*) AS orders
+FROM Invoice
+GROUP BY 1 ORDER BY 1;
+```
+
+Bind `'Brazil'` and `'France'` to get two groups, 251 outside (0) and 161 inside (1).
+Bind NULL and `'France'` and the rows change to **(NULL, 189)** and **(0, 223)**.
+Reverse the original bounds and every invoice is outside. Two NULL bounds
+instead put all 412 in the unknown group.
+
+A missing value in the column also makes the comparison unknown.
+Group by `BillingState BETWEEN 'CA' AND 'CA'` to see 21 matches,
+189 misses and 202 missing states. `NOT BETWEEN` exchanges matches and
+misses while the 202 stay together.
+
+On main, try `sum(BillingState >= 'CA')` to count matches and
+`count(BillingState >= 'CA')` to count all 210 known states.
+The same comparisons work in DISTINCT, GROUP BY and ORDER BY.
+See [a million codes](measurements.md#grouping-by-two-text-comparisons) for the scan costs.
 
 #### Testing an aggregate for zero
 

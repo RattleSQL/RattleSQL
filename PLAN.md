@@ -15,10 +15,10 @@ disposable files until locking, atomicity, durability and recovery have independ
 The pathless [writer](writer/README.md) and [SQL recovery demo](docs/transactions.md#one-query-two-answers)
 share a parser. Only disposable tests can persist a transaction.
 
-**Next action.** Project ordered BINARY text comparisons in src/sql.rt and src/function.rt.
-Group Invoice by the result of BillingCountry BETWEEN 'Brazil' AND 'France'. Expect (0,251) and (1,161).
-In comparison_key defer affinity until bind_comparison. Keep SQL and parameter errors distinct for both endpoints.
-Compare NULLs in tests/test_functions.py and bindings/test_parameters.py. Run make catalogue turso-compare summaries.
+**Next action.** Seek closed BINARY text ranges in src/index.rt, src/record.rt, src/filter.rt and src/sql.rt.
+On a million codes BETWEEN 'T444440' AND 'T444449' scans 6,511 pages for ten rows. Require the covering index.
+Check both boundaries across duplicate overflow keys, reverse order, NUL and empty strings in tests/test_index.py.
+Compare scans and index roots via make indexes bindings-indexes summaries. Keep the repeated-page guard.
 
 Run `make test matrix dialect` for reads. [The 358 reads](docs/dialect.md) compare one closed
 snapshot with SQLite. For new matches run `make dialect-record` and review the named changes.
@@ -45,7 +45,7 @@ The C API accepts paths and complete byte images. Column names arrive before sca
   shared library, then the current packages in fresh processes. Set `RATTLESQL_PREVIOUS` to reuse old builds.
   New drivers reject the old engine on import. Node must resolve native symbols before the first query.
 - `make bindings-corpus bindings-node-corpus` compares [91 queries](docs/corpus.md) with SQLite.
-  [1,537 binding cases](bindings/fixture.py) also compare integer, text, BLOB and NULL parameters on both sources.
+  [1,550 binding cases](bindings/fixture.py) also compare integer, text, BLOB and NULL parameters on both sources.
   [BINARY equality](docs/indexes.md#text-and-blob-parameters) can use a covering index.
   `make bindings-indexes` compares the Linux read traces with scans. Byte seeks need BINARY.
   [Parameter slices](bindings/README.md#what-was-checked) have checked bounds and contents.
@@ -325,7 +325,7 @@ languages and the acceptance details are working proposals.
     In test_hidden_empty_list SQLite 3.46 drops the minimum and 3.53 keeps it.
     [Text keys](docs/cli.md#grouping-invoices-by-state) cover 14 requests and 3,600 pages in test_having_text_key_pages.
     [Country ranges](docs/cli.md#country-ranges) cover 12 requests and 4,608 pages in test_text_range_pages.
-    Run test_text_range_logic across three plans and check [a million codes](docs/measurements.md#a-million-text-codes).
+    Run test_text_range_logic on three plans. Compare 900 conditions before and after grouping.
   - [REAL bounds](docs/cli.md#tables-and-filters) cover price filters, HAVING and fractional rowid ranges.
   - [JSON reads](docs/cli.md#reading-json) match 330/470. Use `tests/test_json.py` for depth and edit cases.
     [Bound requests](docs/dialect.md#a-batch-of-track-ids) with bare keys and trailing commas pass through json().
@@ -426,10 +426,10 @@ languages and the acceptance details are working proposals.
     [Duration flags](docs/cli.md#sorting-tracks-by-duration) use the same operator on a typed value.
     Check both layouts with test_numeric_flags, 2,592 pages with test_numeric_flag_pages and four
     requests in make catalogue turso-compare. Keep two different limits on the same column.
-    [Range flags](docs/cli.md#counting-tracks-in-a-range) accept literal and bound endpoints, including NULL.
-    Test test_range_flags, 810 pages in test_range_flag_pages and six requests in make catalogue turso-compare.
-    [Playlist picks](docs/cli.md#playlist-picks) use IN and NOT IN with up to 64 values.
-    Check test_list_flags, 810 pages in test_list_flag_pages and six requests in make catalogue turso-compare.
+    [Ranges](docs/cli.md#counting-tracks-in-a-range) and [picks](docs/cli.md#playlist-picks) each cover 810 pages
+    in test_range_flag_pages and test_list_flag_pages. Keep the NULL endpoints and the 64-item list limit.
+    [Text ranges](https://rattlesql.dev/coverage.html#country-ranges) cover 3,872 pages in test_text_flag_pages.
+    Test 12 requests and [a million codes](docs/measurements.md#grouping-by-two-text-comparisons).
     [Download limits](docs/indexes.md#download-limits) keep the same four visits with an OR on size
     and duration. Compare 1,080 predicates across three plans with make indexes and 6,144 bound pages
     in test_index_filter_pages. Keep test_dangling_and_stale_index_entries and test_progress_across_index_and_table.
@@ -443,8 +443,8 @@ languages and the acceptance details are working proposals.
     across splits, rollback, reuse and injected errors. Keep writes disposable until release review.
 
 - [ ] M17. Track compatibility and performance across read-only releases.
-  - [x] RattleSQL matches SQLite on 420 [bound queries](docs/dialect.md#three-engines) and 13,332 rows.
-    Turso 0.8.4 agrees on 418. Track the two [count pages](docs/dialect.md#paging-through-counts) separately.
+  - [x] RattleSQL matches SQLite on 432 [bound queries](docs/dialect.md#three-engines) and 13,356 rows.
+    Turso 0.8.4 agrees on 430. Track the two [count pages](docs/dialect.md#paging-through-counts) separately.
     Preserve the first 52 queries and 269 rows. One query checks all 3,503 titles.
     Run make turso-compare with the checked CLI, Python, installed Node and pyturso 0.8.4 on disposable copies.
     On the first 358 reads, RattleSQL matches 355 in order and 3 reordered. Turso matches 357 and refuses 1.

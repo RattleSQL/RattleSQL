@@ -532,6 +532,31 @@ COUNTRY_BANDS = [
     ("other countries", COUNTRY_RANGE.format("country NOT BETWEEN ? AND ?"), ["Brazil", "France"], (17, 10, 412)),
     ("country span", COUNTRY_RANGE.format("country>? AND country<?"), ["Brazil", "France"], (5, 10, 412)),
 ]
+COUNTRY_FLAG = ("SELECT BillingCountry BETWEEN ? AND ? AS inside,count(*) AS orders FROM Invoice "
+                "GROUP BY 1 ORDER BY 1")
+STATE_FLAG = ("SELECT BillingState BETWEEN ? AND ? AS inside,count(*) AS orders FROM Invoice "
+              "GROUP BY 1 ORDER BY 1")
+BILLING_FLAGS = [
+    ("country split", COUNTRY_FLAG, ["Brazil", "France"], (2, 10, 412)),
+    ("missing lower", COUNTRY_FLAG, [None, "France"], (2, 10, 412)),
+    ("missing upper", COUNTRY_FLAG, ["Brazil", None], (2, 10, 412)),
+    ("missing bounds", COUNTRY_FLAG, [None, None], (1, 10, 412)),
+    ("reversed split", COUNTRY_FLAG, ["France", "Brazil"], (1, 10, 412)),
+    ("state split", STATE_FLAG, ["CA", "CA"], (3, 10, 412)),
+    ("state outside", STATE_FLAG.replace(" BETWEEN", " NOT BETWEEN"), ["CA", "CA"], (3, 10, 412)),
+    ("country lower", "SELECT BillingCountry>=? AS later,count(*) AS orders FROM Invoice GROUP BY 1 ORDER BY 1",
+     ["Brazil"], (2, 10, 412)),
+    ("country edges", "SELECT BillingCountry<? AS earlier,BillingCountry>? AS later,count(*) AS orders "
+                      "FROM Invoice GROUP BY 1,2 ORDER BY 1,2", ["Brazil", "France"], (3, 10, 412)),
+    ("country sums", "SELECT sum(BillingCountry BETWEEN ? AND ?) AS inside,"
+                     "sum(BillingCountry NOT BETWEEN ? AND ?) AS outside FROM Invoice",
+     ["Brazil", "France", "Brazil", "France"], (1, 10, 412)),
+    ("state flag totals", "SELECT sum(BillingState BETWEEN ? AND ?) AS inside,count(BillingState>=?) AS known,"
+                     "count(*) AS orders FROM Invoice", ["CA", "CA", "CA"], (1, 10, 412)),
+    ("derived split", "SELECT state BETWEEN ? AND ? AS inside,count(*) AS orders FROM "
+                      "(SELECT BillingState AS state FROM Invoice) q GROUP BY 1 ORDER BY 1",
+     ["CA", "CA"], (3, 10, 412)),
+]
 ALBUM_AND_TRACK_COUNTS = """SELECT count(DISTINCT AlbumId) AS albums, count(DISTINCT TrackId) AS tracks
 FROM Track{} WHERE AlbumId BETWEEN ? AND ?"""
 UNIQUE_TRACKS = [
@@ -596,7 +621,7 @@ ALBUM_TOTALS = [
 GROUP_CASES = ALBUM_RANGES + TRACK_FILTERS + ALBUM_TOTALS + IMPORT_SUMMARIES + TRACK_PROGRESS + IMPORT_BOUNDS
 GROUP_CASES += IMPORT_CHECKS + NEXT_ID_TESTS + HIDDEN_FILTERS + CREDIT_COUNTS + IMPORT_PAIRS + IMPORT_CHOICES
 GROUP_CASES += CREDIT_LOGIC + IMPORT_LOGIC + CREDIT_TRUTH + IMPORT_TRUTH + ALBUM_KEYS
-GROUP_CASES += INVOICE_KEYS + COUNTRY_BANDS + UNIQUE_TRACKS + ALBUM_BANDS + ALBUM_PICKS + [
+GROUP_CASES += INVOICE_KEYS + COUNTRY_BANDS + BILLING_FLAGS + UNIQUE_TRACKS + ALBUM_BANDS + ALBUM_PICKS + [
     ("both counts index", ALBUM_AND_TRACK_COUNTS.format(" INDEXED BY IFK_TrackAlbumId"), [1, 8], (1, 2, 76)),
     ("both counts scan", ALBUM_AND_TRACK_COUNTS.format(" NOT INDEXED"), [1, 8], (1, 58, 3503)),
     ("unfinished index", UNFINISHED.format(" INDEXED BY IFK_TrackAlbumId"), [10, 1, 8, 10], (6, 2, 76)),
@@ -2781,7 +2806,7 @@ def run(app, env):
                ALBUM_RANGES + TRACK_FILTERS + ALBUM_TOTALS + IMPORT_SUMMARIES + IMPORT_BOUNDS
                + NEXT_ID_TESTS + HIDDEN_FILTERS + IMPORT_PAIRS + IMPORT_CHOICES + IMPORT_LOGIC
                + IMPORT_TRUTH + ALBUM_KEYS + UNIQUE_TRACKS + ALBUM_BANDS + ALBUM_PICKS},
-            **{name: [(root["Invoice"], 10, 412)] for name, *_ in INVOICE_KEYS + COUNTRY_BANDS},
+            **{name: [(root["Invoice"], 10, 412)] for name, *_ in INVOICE_KEYS + COUNTRY_BANDS + BILLING_FLAGS},
             **{name: [(root["Track"], 58, 3503)] for name, *_ in CREDIT_COUNTS + CREDIT_LOGIC + CREDIT_TRUTH},
             "both counts index": [(root["IFK_TrackAlbumId"], 2, 76)],
             "both counts scan": [(root["Track"], 58, 3503)],
@@ -3064,6 +3089,26 @@ def run(app, env):
         if (sequences["country totals"]["rows"] != [[sum(n for _, n in band), sum(n for _, n in outside)]]
                 or sequences["one-sided totals"]["rows"] != [[0, sum(n for _, n in sequences["after France"]["rows"])]]):
             raise ValueError("FILTER and HAVING disagree on the country totals")
+        inside, outside_count = sequences["country totals"]["rows"][0]
+        below = sum(n for _, n in sequences["before Brazil"]["rows"])
+        above = sum(n for _, n in sequences["after France"]["rows"])
+        if (sequences["country split"]["rows"] != [[0, outside_count], [1, inside]]
+                or sequences["country sums"]["rows"] != [[inside, outside_count]]
+                or sequences["country edges"]["rows"] != [[0, 0, inside], [0, 1, above], [1, 0, below]]
+                or sequences["missing lower"]["rows"] != [[None, 412 - above], [0, above]]
+                or sequences["missing upper"]["rows"] != [[None, 412 - below], [0, below]]
+                or sequences["missing bounds"]["rows"] != [[None, 412]]
+                or sequences["reversed split"]["rows"] != [[0, 412]]):
+            raise ValueError("projected ranges disagree with the grouped country counts")
+        if (sequences["state split"]["rows"] != [[None, 202], [0, 189], [1, 21]]
+                or sequences["state outside"]["rows"] != [[None, 202], [0, 21], [1, 189]]
+                or sequences["state flag totals"]["rows"] != [[21, 210, 412]]
+                or sequences["derived split"]["rows"] != sequences["state split"]["rows"]):
+            raise ValueError("unknown comparisons must stay separate from false")
+        runs = [{"params": params, "rows": sequences[name]["rows"]}
+                for name, sql, params, _ in BILLING_FLAGS if sql == COUNTRY_FLAG]
+        if {"sql": COUNTRY_FLAG, "runs": runs} != json.loads((ROOT / "site/bands.json").read_text()):
+            raise ValueError("review the projected country groups in site/bands.json")
         state_totals = {"missing state": 202, "other states": 189, "including missing": 391, "unknown exclusion": 0}
         states = {name: {"sql": sql, "params": params, "rows": sequences[name]["rows"]}
                   for name, sql, params, _ in INVOICE_KEYS if name in state_totals}

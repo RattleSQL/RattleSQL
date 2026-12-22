@@ -1029,6 +1029,46 @@ and Node. Repeat the [memory measurement](#a-million-groups) with
 `RATTLESQL_BIN=bazel-bin/rattlesql python3 tools/footprint.py --index-groups`.
 Page counts exclude schema visits.
 
+### Grouping by two text comparisons
+
+On the [same million events](#a-million-text-codes), how many codes land
+exactly on the first value in the range?
+
+```sql
+SELECT code BETWEEN 'T000004' AND 'T999996' AS inside,
+       code > 'T000004' AS later, count(*)
+FROM events GROUP BY 1,2 ORDER BY 1,2 LIMIT 5 OFFSET 0;
+```
+
+| Inside | Later | Events |
+| --- | --- | ---: |
+| NULL | NULL | 1 |
+| 0 | 0 | 3 |
+| 0 | 1 | 3 |
+| 1 | 0 | 1 |
+| 1 | 1 | 999,992 |
+
+One event is inside and no later than the first value. The empty string
+is one of three codes before it. Only the missing code gets two NULLs.
+
+The grouped query read **6,511 table pages**. A separate summary used
+**3,919 index pages** to count distinct codes and both sides of the range.
+
+```sql
+SELECT count(DISTINCT code),
+       sum(code BETWEEN 'T000004' AND 'T999996'),
+       sum(code NOT BETWEEN 'T000004' AND 'T999996'),
+       count(code > 'T000004')
+FROM events;
+```
+
+That returns 999,999 distinct codes, 999,993 inside, six outside and 999,999
+known comparisons. Both queries decoded a million entries. Median peak RSS
+was **2,260 KiB** for each (three checked CLI runs, Linux x86-64, 4 KiB pages,
+schema visits excluded from page counts). Repeat with `make summaries`
+and `RATTLESQL_BIN=bazel-bin/rattlesql python3 tools/footprint.py --index-groups`.
+The CLI, Python and Node results matched SQLite 3.53.1.
+
 ### Distinct pairs
 
 Which combinations occur? This query returns three rows on every prefix in

@@ -553,12 +553,15 @@ fn range_bound(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize, boolea
 }
 
 fn text_bound(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) -> Prepared<Value> {
-    let before = *next;
-    let bound = comparison_value(t, params, next)?;
-    if !matches!(bound, Value::Text(_) | Value::Null) {
-        return Err(operand_error(before, *next, "expected a text or NULL bound"));
+    checked_text_bound(projected_bound(t, params, next)?)
+}
+
+fn checked_text_bound((value, bound): (Value, bool)) -> Prepared<Value> {
+    match value {
+        Value::Text(_) | Value::Null => Ok(value),
+        _ if bound => Err(PrepareError::Bind("expected a text or NULL bound")),
+        _ => Err(PrepareError::Sql("expected a text or NULL bound")),
     }
-    Ok(bound)
 }
 
 fn range_test(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize, booleans: bool,
@@ -566,12 +569,34 @@ fn range_test(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize, boolean
     let lo = range_bound(t, params, next, booleans)?;
     t.expect("and")?;
     let hi = range_bound(t, params, next, booleans)?;
-    Ok(match (lo, hi) {
+    Ok(numeric_span(lo, hi, negated))
+}
+
+fn numeric_span(lo: Option<Number>, hi: Option<Number>, negated: bool) -> Test {
+    match (lo, hi) {
         (Some(lo), Some(hi)) => if negated { Test::Outside(lo, hi) } else { Test::Span(lo, hi) },
         (Some(n), None) => Test::NullBound { known: n, lower: true, negated },
         (None, Some(n)) => Test::NullBound { known: n, lower: false, negated },
         (None, None) => Test::Unknown,
-    })
+    }
+}
+
+// SELECT parses both endpoints before the column's affinity is known.
+// Keep their origins separate so a valid ? cannot mask a bad literal.
+fn projected_bound(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) -> Prepared<(Value, bool)> {
+    let before = *next;
+    let value = comparison_value(t, params, next)?;
+    Ok((value, before != *next))
+}
+
+fn projected_number((value, bound): (Value, bool)) -> Prepared<Option<Number>> {
+    match value {
+        Value::Null => Ok(None),
+        Value::Integer(n) => Ok(Some(Number::Int(n))),
+        Value::Real(x) => Ok(Some(Number::Real(x))),
+        _ if bound => Err(PrepareError::Bind("expected numeric or NULL bound")),
+        _ => Err(PrepareError::Sql("expected numeric or NULL bound")),
+    }
 }
 
 fn bound_test(op: &str, n: Number) -> Check<Test> {
@@ -630,16 +655,29 @@ fn bind_comparison(op: &mut Key, key: usize, table: &Table, visible: &Scope) -> 
             bind_list_item(item, &d, *bound & (1u64 << i) != 0)?;
         }
         *real = d.real;
-    } else if let Key::Range(_, real) = op {
-        *real = numeric_field(table, key)?.real;
-    } else if let Key::CompareValue { op, value, real, bound } = op {
+    } else if let Key::Between { lo, hi, negated } = op {
         let d = domain(table, key);
+        let a = std::mem::replace(lo, (Value::Null, false));
+        let b = std::mem::replace(hi, (Value::Null, false));
+        let test = if d.text && d.binary() {
+            Test::TextSpan(checked_text_bound(a)?, checked_text_bound(b)?, *negated)
+        } else if d.numeric || d.decimal {
+            numeric_span(projected_number(a)?, projected_number(b)?, *negated)
+        } else { return Err(PrepareError::Sql("BETWEEN needs a numeric, untyped or BINARY text column")); };
+        *op = Key::Range(test, d.real);
+    } else if let Key::CompareValue { op: cmp, value, real, bound } = op {
+        let d = domain(table, key);
+        if d.text && d.binary() && !matches!(cmp, ComparisonOp::Eq | ComparisonOp::Ne) {
+            let end = checked_text_bound((std::mem::replace(value, Value::Null), *bound))?;
+            *op = Key::Range(Test::TextBound(*cmp, end), false);
+            return Ok(());
+        }
         match value {
             Value::Null => {}
-            Value::Real(x) if d.rowid && *op == ComparisonOp::Eq && *x == i64::MIN as f64 =>
+            Value::Real(x) if d.rowid && *cmp == ComparisonOp::Eq && *x == i64::MIN as f64 =>
                 return Err(PrepareError::Sql("ambiguous REAL minimum rowid equality")),
             Value::Integer(_) | Value::Real(_) if d.numeric || d.decimal => *real = d.real,
-            Value::Text(_) | Value::Blob(_) if d.bytes && matches!(op, ComparisonOp::Eq | ComparisonOp::Ne) => {}
+            Value::Text(_) | Value::Blob(_) if d.bytes && matches!(cmp, ComparisonOp::Eq | ComparisonOp::Ne) => {}
             _ if *bound => return Err(PrepareError::Bind("unsupported projected comparison")),
             _ => return Err(PrepareError::Sql("unsupported projected comparison")),
         }
@@ -3025,7 +3063,10 @@ fn comparison_key(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) -> 
     if probe.eat("between") {
         t.rest = probe.rest;
         // Names such as TRUE can be shadowed by a column not yet bound.
-        return Ok(Some(Key::Range(range_test(t, params, next, false, negated)?, false)));
+        let lo = projected_bound(t, params, next)?;
+        t.expect("and")?;
+        let hi = projected_bound(t, params, next)?;
+        return Ok(Some(Key::Between { lo, hi, negated }));
     }
     let glob = probe.eat("glob");
     if glob || probe.eat("like") {

@@ -376,6 +376,41 @@ def check_imports(page, url):
     fits(page)
 
 
+def check_country_ranges(page, url):
+    runs = json.loads((SITE / "bands.json").read_text())["runs"]
+    visit(page, url + "coverage.html#engines", '#engines[open] a[href="#country-ranges"]')
+    press(page, '#engines a[href="#country-ranges"]')
+    page.locator("#country-ranges[open] #band-sql mark").wait_for()
+
+    def check(index):
+        run = runs[index]
+        assert page.input_value("#country-ranges input:checked") == str(index)
+        args = ["NULL" if s is None else f"'{s}'" for s in run["params"]]
+        assert page.inner_text("#band-sql mark") == "BETWEEN " + " AND ".join(args)
+        assert page.locator("#band-sql").evaluate("n => n.scrollWidth <= n.clientWidth")
+        counts = dict(run["rows"])
+        assert sum(counts.values()) == 412
+        width = page.locator("#band-bar").bounding_box()["width"]
+        for key, attr in ((1, "1"), (0, "0"), (None, "null")):
+            target = f'[data-band="{attr}"]'
+            n = counts.get(key, 0)
+            assert page.inner_text("#band-results " + target + " strong") == str(n)
+            actual = page.locator("#band-bar " + target).evaluate("n => n.getBoundingClientRect().width")
+            assert abs(actual - n * width / 412) < 1
+        assert page.inner_text("#band-note")
+        fits(page)
+
+    assert len(runs) == 5
+    for i in range(len(runs)):
+        check(i)
+        press(page, "#country-ranges input:checked", "ArrowRight")
+    check(0)
+    visit(page, url + "coverage.html#band-low", "#band-low:checked + label")
+    check(1)
+    visit(page, url + "coverage.html#country-ranges", "#band-full:checked + label")
+    check(0)
+
+
 def check_billing_states(page, url):
     runs = json.loads((SITE / "states.json").read_text())
     visit(page, url + "coverage.html#engines", '#engines[open] a[href="#billing-states"]')
@@ -583,7 +618,7 @@ def coverage(page, url):
         range.selectNodeContents(th);
         return range.getClientRects().length === 1;
     }""")
-    for text in ("420 parameterized queries", "matched 418", "13,328 rows", "3,503 titles",
+    for text in ("432 parameterized queries", "matched 430", "13,352 rows", "3,503 titles",
                  "seven albums disappear", "you get 210", "all 412", "977 tracks", "Composer IS ?", "Composer = ?", "matched SQLite on all 63",
                  "rejected all four invalid queries"):
         assert text in page.inner_text("#engines")
@@ -1002,6 +1037,7 @@ def coverage(page, url):
     check_album_sizes(page, url, albums["sizes"])
     check_album_credits(page, url, albums["credits"])
     check_billing_states(page, url)
+    check_country_ranges(page, url)
     visit(page, url + "coverage.html#duration", "#duration[open] #duration-sql mark")
     for name, over in (("whole minutes", ["1", "4"]), ("exact time", [])):
         run = albums[name]

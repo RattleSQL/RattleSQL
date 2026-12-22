@@ -211,6 +211,11 @@ outside RattleSQL packages.
   For BINARY text, `test_text_ranges` extends this to nullable endpoints in WHERE, FILTER and HAVING.
   `Test::TextSpan` compares the borrowed key twice and combines the results with the same
   [AND truth table](../../src/filter.rt) as a pair of conditions before applying NOT.
+  Turso's [projection](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/translate/expr/translator.rs#L203-L205)
+  uses the same BETWEEN translator. RattleSQL binds the endpoints after FROM, then reuses `range_truth`.
+  [test_text_range_flags](../../tests/test_functions.py) moves the interval in Turso's
+  [price and name test](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/where/default.sqltest#L480-L486)
+  to the product names and checks all three outcomes.
   `test_having_ranges` extends [two HAVING conditions](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/groupby/default.sqltest#L236-L243)
   with inclusive ranges, negation and missing endpoints. `test_having_pairs` compares the two aggregates
   directly. [Having::Compare](../../src/group.rt) reuses the numeric comparison and NULL rules in

@@ -147,7 +147,7 @@ def index_groups(monitor, path):
     with closing(sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
         counts = "SELECT category,count(*) AS n,count(category) FROM events GROUP BY category ORDER BY category"
         print(f"SQLite {sqlite3.sqlite_version} • {ROWS:,} rows • 4,096-byte pages")
-        print("Groups            Decoded  Index pages     KiB p50    Peaks (KiB)")
+        print("Groups            Decoded  Input pages     KiB p50    Peaks (KiB)")
         for label, sql, params, tree, expected in distinct_counts(trees):
             if list(db.execute(sql, params)) != [expected]:
                 raise ValueError(f"unexpected distinct counts for {label}")

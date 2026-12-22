@@ -358,7 +358,9 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   Share list_values and list_truth with WHERE. Preserve a parameter bit per IN item until binding,
   including bit 63. Empty lists decide before a NULL input, and a hit wins over NULL anywhere in the list.
   Check test_list_flags, test_list_flag_pages and the mixed literal/parameter failures in bindings/fixture.py.
-  Parse both BETWEEN endpoints with range_test. Preserve three-valued range_truth through NOT.
+  For projected BETWEEN keep each value with its binding origin until FROM. Lower Key::Between to Key::Range
+  in bind_comparison. Use numeric_span for numbers, TextSpan or TextBound for ordered BINARY text.
+  Share range_truth with filters, including NULL under NOT. Run test_text_range_flags and test_text_flag_pages.
   Bind plain derived flags against the inner domains with result_flags. Grouped projections already
   use bind_select. Check test_range_flags and test_range_flag_pages for both paths and unknown endpoints.
   Only the NULL form can use the two-bucket early stop. Compare independent parameters in test_identity_flag_pages.

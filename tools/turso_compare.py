@@ -286,6 +286,7 @@ def run(app, env):
         ("Grouped IDs", catalogue.ALBUM_KEYS, 5, 13),
         ("Billing groups", catalogue.INVOICE_KEYS, 14, 65),
         ("Country ranges", catalogue.COUNTRY_BANDS, 12, 66),
+        ("Billing flags", catalogue.BILLING_FLAGS, 12, 24),
         ("Import pairs", catalogue.IMPORT_PAIRS, 5, 19),
         ("Import choices", catalogue.IMPORT_CHOICES, 5, 28),
         ("Unique tracks", catalogue.UNIQUE_TRACKS, 6, 8),

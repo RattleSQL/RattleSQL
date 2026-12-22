@@ -1,0 +1,9 @@
+{"sql": "SELECT BillingCountry BETWEEN ? AND ? AS inside,count(*) AS orders FROM Invoice GROUP BY 1 ORDER BY 1",
+ "runs": [
+  {"params": ["Brazil", "France"], "rows": [[0, 251], [1, 161]]},
+  {"params": [null, "France"], "rows": [[null, 189], [0, 223]]},
+  {"params": ["Brazil", null], "rows": [[null, 384], [0, 28]]},
+  {"params": [null, null], "rows": [[null, 412]]},
+  {"params": ["France", "Brazil"], "rows": [[0, 412]]}
+ ]
+}

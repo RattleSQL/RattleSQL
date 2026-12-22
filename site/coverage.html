@@ -46,6 +46,22 @@
     .album-check label { padding: .55rem clamp(.38rem, 1.6vw, .9rem); }
     .album-check input:focus-visible + label { outline: 2px solid var(--orange); outline-offset: 2px; }
     .album-check .plans { align-items: center; grid-template-columns: 5fr 4fr; margin: 1.2rem 0; }
+    #country-ranges fieldset { display: inline-grid; grid-template-columns: repeat(5, auto); }
+    #country-ranges label { text-align: center; font: 600 .85rem var(--mono); }
+    #band-bar { display: flex; border-radius: .4rem; overflow: hidden; height: 2.2rem; margin-top: .75rem; }
+    #band-bar span { background: currentColor; }
+    #band-results { display: grid; grid-template-columns: repeat(3, 1fr); gap: .35rem; }
+    #band-results strong { display: block; font: 600 clamp(1.6rem, 4vw, 2.4rem) Space, sans-serif; }
+    #band-results span { font: 500 min(.85rem, 3.6vw) var(--mono); }
+    [data-band="1"], #band-sql mark { color: var(--orange); }
+    [data-band="0"] { color: #acb5ce; }
+    [data-band="null"] { color: #89d7f6; }
+    #band-sql { font-size: min(.88rem, 3.6vw); margin: 0; padding: .75rem; }
+    @media (max-width: 900px) {
+      #country-ranges fieldset { display: grid; grid-template-columns: 1fr 1fr; }
+      #country-ranges label { font-size: min(.85rem, 3.5vw); }
+      #country-ranges label:last-child { grid-column: span 2; }
+    }
     #billing-states fieldset { display: inline-grid; grid-template-columns: repeat(4, auto); }
     #billing-states label { text-align: center; font: 600 .83rem var(--mono); }
     #state-count { display: inline; font-size: 2.3rem; line-height: 1; }
@@ -402,10 +418,10 @@
       The three applications run through the CLI, Python and Node.js.</p>
     <details id="engines">
       <summary>SQLite, RattleSQL and Turso</summary>
-      <p>RattleSQL matched SQLite on <strong>420 parameterized queries</strong>.
-        Turso 0.8.4 matched 418. The two differences involve
+      <p>RattleSQL matched SQLite on <strong>432 parameterized queries</strong>.
+        Turso 0.8.4 matched 430. The two differences involve
         <a href="#count-pages">paging through counts</a>.</p>
-      <p>All three agreed on 13,328 rows. Drop the <a href="#parentheses">parentheses</a>,
+      <p>All three agreed on 13,352 rows. Drop the <a href="#parentheses">parentheses</a>,
         check the <a href="#queue">issue queue</a> or pick a <a href="#radio">radio slot</a>.
         Compare <a href="#rates">recordings</a>, <a href="#title-sets">title tracks</a>,
         <a href="#library">search results</a>, <a href="#inventory">table sizes</a>
@@ -420,7 +436,7 @@
       <p>How many invoices match the customer’s <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/cli.md#comparing-nullable-columns">state</a>?
         With <code>=</code> you get 210. With <code>IS</code> you get all 412.
         The other 202 have no state on either side.
-        <a href="#billing-states">Exclude California</a> and watch those invoices.</p>
+        <a href="#billing-states">Exclude California</a> or change a <a href="#country-ranges">country range</a>.</p>
       <p>Chinook has 977 tracks with a missing composer. Bind
         <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/cli.md#binding-null">NULL</a>
         to <code>Composer IS ?</code> to find all 977. With <code>Composer = ?</code> you get none.
@@ -465,6 +481,32 @@ WHERE time('not a time');</pre>
       <p id="state-note" aria-live="polite"></p>
       <p>SQLite, RattleSQL and Turso returned the same groups.
         <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/cli.md#grouping-invoices-by-state">Run locally</a></p>
+    </details>
+    <details class="album-check" id="country-ranges">
+      <summary>What happens when one end of a range is NULL?</summary>
+      <p>Group 412 invoices by whether the billing country falls between two names in alphabetical order.
+        Try replacing Brazil with NULL. Can you still rule out some countries?</p>
+      <fieldset>
+        <legend>Lower and upper bounds</legend>
+        <input type="radio" name="band" id="band-full" value="0" checked><label for="band-full">Brazil → France</label>
+        <input type="radio" name="band" id="band-low" value="1"><label for="band-low">NULL → France</label>
+        <input type="radio" name="band" id="band-high" value="2"><label for="band-high">Brazil → NULL</label>
+        <input type="radio" name="band" id="band-none" value="3"><label for="band-none">NULL → NULL</label>
+        <input type="radio" name="band" id="band-reverse" value="4"><label for="band-reverse">France → Brazil</label>
+      </fieldset>
+      <div class="plans">
+        <div>
+          <div id="band-results" aria-live="polite" aria-atomic="true">
+            <span data-band="1"><strong></strong>Inside</span>
+            <span data-band="0"><strong></strong>Outside</span>
+            <span data-band="null"><strong></strong>Unknown</span>
+          </div>
+          <div id="band-bar" aria-hidden="true"><span data-band="1"></span><span data-band="0"></span><span data-band="null"></span></div>
+        </div>
+        <pre id="band-sql"></pre>
+      </div>
+      <p id="band-note" aria-live="polite"></p>
+      <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/cli.md#counting-matches-misses-and-unknowns">Run locally</a>
     </details>
     <details id="parentheses">
       <summary>One track or 207? Two parentheses decide.</summary>

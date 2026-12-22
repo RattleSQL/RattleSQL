@@ -87,6 +87,8 @@ GROUP_PAGES = [
                            "ORDER BY code DESC LIMIT ? OFFSET ?", ["T000003", "T000005", 5, GROUP_ROWS - 7]),
     ("Hidden code", "code", "SELECT min(id) FROM events GROUP BY code HAVING code LIKE ? OR code IS NULL "
                             "ORDER BY code DESC LIMIT ? OFFSET ?", ["t00000_", 5, 4]),
+    ("Code flags", "events", "SELECT code BETWEEN ? AND ? AS inside,code>? AS later,count(*) FROM events "
+                             "GROUP BY 1,2 ORDER BY 1,2 LIMIT ? OFFSET ?", ["T000004", "T999996", "T000004", 5, 0]),
     ("Code range", "code", "SELECT code FROM events GROUP BY code HAVING code NOT BETWEEN ? AND ? "
                            "OR code IS NULL ORDER BY code DESC LIMIT ? OFFSET ?", ["T000004", "T999996", 5, 2]),
     ("Ticket key", "ticket", "SELECT ticket FROM events GROUP BY ticket HAVING ticket>count(*) OR ticket IS NULL "
@@ -114,6 +116,10 @@ def distinct_counts(trees):
     for key, distinct, missing in (("ticket", GROUP_ROWS - 1, 1), ("category", 1024, GROUP_ROWS // 29)):
         sql = f"SELECT count(DISTINCT {key}),count({key}),count(*) FROM events"
         yield f"Distinct {key}", sql, [], trees[key], (distinct, GROUP_ROWS - missing, GROUP_ROWS)
+    yield ("Code totals", "SELECT count(DISTINCT code),sum(code BETWEEN ? AND ?),"
+           "sum(code NOT BETWEEN ? AND ?),count(code>?) FROM events",
+           ["T000004", "T999996", "T000004", "T999996", "T000004"], trees["code"],
+           (999999, 999993, 6, 999999))
     yield ("Distinct range", "SELECT count(DISTINCT category) FILTER (WHERE id<=?),"
            "count(DISTINCT category) FILTER (WHERE id>?),count(*) FROM events WHERE category BETWEEN ? AND ?",
            [370, 370, 256, 383], (trees["category"][0], 328, 120743), (111, 128, 120743))
@@ -138,7 +144,7 @@ def distinct_counts(trees):
 
 
 def group_pages(trees):
-    """Five-row results over a whole index or the same 128-category interval."""
+    """Five-row results over a whole tree or the same 128-category interval."""
     for label, key, sql, params in GROUP_PAGES:
         yield label, sql, params, trees[key]
     yield ("Group keys", "SELECT category,count(DISTINCT category),count(DISTINCT id),"
@@ -215,10 +221,12 @@ def group_fixture(path):
             CREATE INDEX by_code ON events(code);
         """)
         trees = {}
-        for key in ("ticket", "batch", "category", "code"):
-            name = ("by_" + key,)
+        for key in ("ticket", "batch", "category", "code", "events"):
+            name = (key if key == "events" else "by_" + key,)
             root, = db.execute("SELECT rootpage FROM sqlite_schema WHERE name=?", name).fetchone()
-            pages, entries = db.execute("SELECT count(*),sum(ncell) FROM dbstat WHERE name=?", name).fetchone()
+            # Table interiors contain separators. An index interior holds actual keys.
+            pages, entries = db.execute("SELECT count(*),sum(ncell) FILTER (WHERE ? OR pagetype='leaf') "
+                                        "FROM dbstat WHERE name=?", (key != "events", *name)).fetchone()
             if entries != total:
                 raise ValueError(f"missing {key} entries")
             trees[key] = (root, pages, entries)
@@ -258,6 +266,9 @@ def grouped_counts(path):
                 raise ValueError(f"the last page must distinguish empty and missing codes: {answer}")
             if label == "Hidden code" and answer != [(999995,), (999996,), (999997,), (999998,), (1000000,)]:
                 raise ValueError(f"the hidden LIKE test must exclude the empty code: {answer}")
+            if label == "Code flags" and answer != [
+                    (None, None, 1), (0, 0, 3), (0, 1, 3), (1, 0, 1), (1, 1, 999992)]:
+                raise ValueError(f"text flags lost NULL, the lower endpoint or the six misses: {answer}")
             if label == "Code range" and answer != [("T999997",), ("T000003",), ("T000002",), ("",), (None,)]:
                 raise ValueError(f"exclusion lost an endpoint, the empty string or NULL: {answer}")
             if label == "Ticket key" and answer != [(5,), (4,), (3,), (2,), (None,)]:
