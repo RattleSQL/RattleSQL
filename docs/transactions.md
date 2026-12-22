@@ -369,6 +369,17 @@ the result against bound SQL in SQLite, including a covering query and a
 physical index scan. A second case inserts an 18,000-byte value and a
 third removes it. Run `make crash-test` to exercise all three.
 
+Fresh typed batches also cross the [185/186 entry boundary](#when-the-index-outgrows-its-root).
+Supply the rows in reverse order and both the rollback and commit images
+match the SQL scripts byte for byte. Both paths visit the same 47 stops.
+With `make power-test`, the typed recovery path also reconstructs the
+expected bytes for the same 520 simulated index cases.
+
+On the seven-page fixture, changing a rank without changing its position
+rewrites just one index page. The test checks each leaf and the root in
+turn. Reusing the rank held in the root fails before file creation, even
+if a later edit would remove the original owner.
+
 Changed and removed pages get before-images. Newly allocated pages have
 none. The journal records the old database length in pages. Shrinking
 happens only after the necessary old pages are synced to the journal.

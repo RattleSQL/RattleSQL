@@ -172,6 +172,8 @@ def resize(shrinking, split=False):
             seed, changes = sql_crash.index_resize(shrinking)
             old_rows, new_rows = sql_crash.reference(seed, changes)
             direct = ["sql", seed, changes]
+            op = ("delete", old_rows[-1][0]) if shrinking else ("insert", *new_rows[-1])
+            typed = batches.encode(old_rows[::-1], [op])
             baseline = root / "baseline"
             baseline.mkdir()
         else:
@@ -203,7 +205,15 @@ def resize(shrinking, split=False):
                 crash.require(prediction(frames, cut, image) == expected, "wrong resize prediction")
                 batches.complete(folder, "recover", restart)
                 crash.require(not (folder / "transfer.db-journal").exists(), "journal remained")
-                for path in (folder, peer):
+                copies = [folder, peer]
+                if split:
+                    # Reconstruct the same plan from typed rows without either SQL script.
+                    batch = folder / "typed"
+                    materialize(batch, image)
+                    batches.complete(batch, "recover", typed)
+                    crash.require(not (batch / "transfer.db-journal").exists(), "typed journal remained")
+                    copies.append(batch)
+                for path in copies:
                     crash.require(batches.compare(path, wanted) == expected, "unexpected database bytes")
             except Exception as exc:
                 raise AssertionError(f"resize case {i}, shrinking={shrinking}, after {cut}") from exc
@@ -245,5 +255,6 @@ if __name__ == "__main__":
                                    (False, True, "index split"), (True, True, "index collapse")):
         cases, states = resize(shrinking, split)
         print(f"{name}: {sum(cases.values())} cases at {len(cases)} boundaries · {states} distinct disk images")
+    print("Typed batches also recovered every SQL index split and collapse image.")
     print("Both engines matched the byte model. Every transfer kept 100 credits.")
     print("Control: omit the database sync before unlink and just 60 credits survive.")

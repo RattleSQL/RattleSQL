@@ -13,10 +13,10 @@ Keep M15 focused on wrong answers and queries needed by those applications. Defe
 [v0.2.0](docs/release.md) ships a read-only CLI and experimental SDK. Keep the [writer](writer/README.md)
 and [transaction harness](docs/transactions.md) confined to disposable files.
 
-**Next action.** Extend typed batches to split and collapse the index in fresh fixtures.
-Separate fresh batch encoding from existing-file canonical checks in transactions/src/batch.rt.
-Compare both directions with the SQL fixture, including a rejected duplicate at the promoted rank.
-Run make crash-verify power-test. Keep shared-file mutations gated on separate evidence.
+**Next action.** Exercise two-level indexes with supplied rows on an existing disposable fixture.
+In transactions/test_existing.py check locks, stale generations and tampered leaf bytes before any write.
+Compare both resize directions and crash recovery with the fresh typed batch. Run make crash-verify power-test.
+Keep receipt and shared-reader paths gated until they have separate evidence.
 
 ## SQLite replacement gates
 
@@ -71,7 +71,8 @@ The [fresh writer](writer/README.md#create-a-unique-index) builds a two-level un
 At 4,096 full-width keys both readers agree before and after SQLite deletes and reuses a promoted rank.
 [SQL recovery](docs/transactions.md#when-the-index-outgrows-its-root) matches across 47 process stops.
 [Power model](docs/transactions.md#power-loss-model) checks 898 cases, including 520 for two-page resizes.
-Typed batches and existing-file tests still require a single index leaf for both images.
+[Fresh typed batches](docs/transactions.md#indexed-batches) match both SQL images and all 520 resize cases.
+Existing-file tests still require a single index leaf for both images.
 Check script conflicts before persistence. Run `make writer-test crash-verify` after changing the shared parser.
 Keep `make joins` and the [three ordered lists](docs/dialect.md#ordered-track-lists) separate from the pinned sample.
 The [album lookup](docs/indexes.md#aggregating-one-key) takes four data page visits, down from 58 with a scan.

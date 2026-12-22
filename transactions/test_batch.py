@@ -24,13 +24,13 @@ class Batches(unittest.TestCase):
         new = reference(rows, edits)
         self.replay(args, old, new, label, resize)
 
-    def replay(self, args, old, new, label, resize, check=compare):
+    def replay(self, args, old, new, label, resize, check=compare, *, root_changed=True):
         base = self.root / label
         base.mkdir()
         steps = complete(base, "commit", args)
         committed = check(base, new)
         if check is compare:
-            self.assertIn("write-3", steps)  # index root
+            self.assertEqual("write-3" in steps, root_changed)
         self.assertEqual("truncate" in steps, resize == "shrink")
         abort = base / "abort"
         abort.mkdir()
@@ -145,9 +145,17 @@ class Batches(unittest.TestCase):
             seed, edits = sql_crash.index_resize(change == "shrink")
             old, new = sql_crash.reference(seed, edits)
             steps, restore = self.replay(["sql", seed, edits], old, new, change, change)
+            # Use the same logical change but supply rows in reverse order.
+            op = ("insert", *new[-1]) if change == "grow" else ("delete", old[-1][0])
+            self.assertEqual(reference(old, [op]), new)
+            typed = encode(old[::-1], [op])
+            self.assertEqual(self.replay(typed, old, new, "typed-" + change, change), (steps, restore))
             base = self.root / change
             before = (base / "abort" / "transfer.db").read_bytes()
             after = (base / "transfer.db").read_bytes()
+            twin = self.root / ("typed-" + change)
+            self.assertEqual((twin / "abort" / "transfer.db").read_bytes(), before)
+            self.assertEqual((twin / "transfer.db").read_bytes(), after)
             small, large = (before, after) if change == "grow" else (after, before)
             self.assertEqual((small[8192], large[8192], len(large) - len(small)), (10, 2, 8192))
             for page in (len(large)//4096 - 1, len(large)//4096):
@@ -155,12 +163,37 @@ class Batches(unittest.TestCase):
                 self.assertEqual(f"write-{page}" in steps, change == "grow")
                 self.assertEqual(f"undo-{page}" in restore, change == "shrink")
 
-    def test_batch_keeps_single_leaf_limit(self):
-        rows = [(i, i, "x") for i in range(600)]
-        result = execute(self.root, "commit", encode(rows, [("delete", 1)]))
+    def test_promoted_rank_and_leaf_edits(self):
+        rows, _ = sql_crash.reference(*sql_crash.index_resize(True))
+        # The first leaf holds 92 entries. Its successor lives only in the root.
+        owner, rank, _ = rows[92]
+        conflict = [("update", rows[0][0], rank, "x"), ("delete", owner)]
+        with self.assertRaises(sqlite3.IntegrityError):
+            reference(rows, conflict)
+        result = execute(self.root, "commit", encode(rows, conflict))
         self.assertEqual((result.returncode, result.stdout), (1, b""))
-        self.assertIn(b"index leaf full", result.stderr)
-        self.assertEqual(list(self.root.iterdir()), [])
+        self.assertIn(b"UNIQUE failed: items.rank", result.stderr)
+        self.assertFalse(list(self.root.iterdir()))
+
+        for i, index_page in [(0, 6), (92, 3), (185, 7)]:
+            # Move one rank without changing record width or key position.
+            spaced = [(key, r + n, value) for n, (key, r, value) in enumerate(rows)]
+            key, r, value = spaced[i]
+            edits = [("update", key, r+1, value)]
+            steps, undo = self.replay(encode(spaced, edits), spaced, reference(spaced, edits),
+                                      f"page-{index_page}", "same", root_changed=index_page == 3)
+            for page in (3, 6, 7):
+                self.assertEqual(f"write-{page}" in steps, page == index_page)
+                self.assertEqual(f"undo-{page}" in undo, page == index_page)
+
+    def test_existing_keeps_single_leaf_limit(self):
+        for shrinking in (False, True):
+            old, new = sql_crash.reference(*sql_crash.index_resize(shrinking))
+            op = ("delete", old[-1][0]) if shrinking else ("insert", *new[-1])
+            result = execute(self.root, "commit", encode(old, [op], version=1))
+            self.assertEqual((result.returncode, result.stdout), (1, b""))
+            self.assertIn(b"index leaf full", result.stderr)
+            self.assertFalse(list(self.root.iterdir()))
 
     def reject_sql(self, edits):
         result = execute(self.root, "commit", ["sql", sql_crash.INITIAL, edits])
