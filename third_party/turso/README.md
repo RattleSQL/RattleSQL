@@ -388,6 +388,10 @@ outside RattleSQL packages.
   puts the smaller key second in the table. [test_text_range_shadowed_rowid](../../tests/test_index.py)
   uses that order with text keys and a column named rowid. RattleSQL binds the signed ID directly
   to the second index field for filters. The correlated projection remains outside this test.
+  Turso [distinguishes rowids](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/translate/optimizer/constraints.rs#L250-L264)
+  from ordinary IN seek keys. Here the text interval supplies the order and the rowid list filters
+  the hits. [test_text_range_rowids](../../tests/test_index.py) also adapts the
+  [nested OR regression](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/where/default.sqltest#L519-L540).
 * The [index cursor](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/storage/btree.rs#L3133-L3190)
   compares a key prefix at a seek boundary. [RattleSQL](../../src/index.rt) locates both ends
   of a text interval and retains matching overflow records until emission. For a matching

@@ -288,7 +288,11 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   one required equality and retain the rest of the postfix program, including OR and NOT siblings.
   For text ranges with rowid filters, require count(*) or matching key and rowid order. Use take_index_test
   only once coverage is known. Map the signed suffix to slot 1 with index_rowids and check its type even
-  on entries skipped by boundary probes. Run test_text_range_rowids, test_text_range_bad_suffix and make text-seeks.
+  on entries skipped by boundary probes. Allow rowid lists and OR under a total text and ID order or count(*).
+  Keep the grouped path conservative because rewrites can change a tied key's storage class.
+  Check test_text_range_rowid_pages, test_text_range_bad_suffix and make text-seeks.
+  Do not infer a text-only range from GLOB without checking stored types. test_glob_is_not_a_text_interval
+  protects against skipping a BLOB that a SQLite build without LIKE_DOESNT_MATCH_BLOBS would match.
   Reject stale keys before testing residuals. Skip OFFSET after residuals, even for count and rowid
   projections. Count every fetched record independently of matches. Check both cases in tools/indexes.py.
   For sorted distinct rowids, keep one cursor and one visited set across hits and misses. A missing

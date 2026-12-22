@@ -735,11 +735,20 @@ ORDER BY Name, TrackId LIMIT 5;
 decodes five entries. Counting all 210 matches with `count(*)` visits
 three pages and decodes none. Both queries used to scan 3,503 table rows.
 The match is case sensitive. Lowercase “the” falls outside this range.
+This shortcut assumes text values. SQLite builds can disagree on whether
+`GLOB 'The *'` matches a BLOB with the same bytes. RattleSQL rejects
+[pattern matching](cli.md#pattern-matching) on a stored BLOB.
 
 Add `AND TrackId != 2887` to hide “The 23rd Psalm”. The index stores each
 track ID beside its title, so RattleSQL reads six entries to return five.
 “The Aftermath” now comes first. Counting the 209 remaining tracks requires
 checking all 210 IDs, still on just three pages.
+
+For a shortlist, use `AND TrackId IN (2887, 1400, 1400, 192)`. The list
+filters the index entries in title order. Repeating an ID does not
+repeat a track. The [driver tests](../bindings/test_parameters.py)
+compare 1,200 combinations of range, ID filter and pagination with SQLite
+under automatic planning, a forced table scan and a forced index.
 
 ### Ten out of a million
 

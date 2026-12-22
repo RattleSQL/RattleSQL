@@ -199,7 +199,11 @@ class NumericFilterTests(DatabaseCase):
         for test in ("k>='A' AND k<'雪' AND id!=1", "id>0 AND k BETWEEN 'A' AND '雪'",
                      "k>'B' AND k<='雪' AND (id<0 OR id>90)", "k<='é' AND NOT (id<0 OR id>20)",
                      f"k<='{prefix}z' AND k>'{prefix}' AND id!=0", "k<'雪' AND k>'A' AND id=NULL",
-                     "k>='A' AND k<'雪' AND id NOT IN (3,7,NULL)", "k>='A' AND k<'雪' AND id=3"):
+                     "k>='A' AND k<'雪' AND id NOT IN (3,7,NULL)", "k>='A' AND k<'雪' AND id=3",
+                     "k>='A' AND k<'雪' AND id IN (3,7,7,NULL,-118,90)",
+                     "k>='A' AND k<'雪' AND (id=3 OR id=-118)",
+                     "k>='A' AND k<'雪' AND NOT (id=3 AND id>-4)",
+                     "k>='A' AND k<'雪' AND (((id!=5 AND (id=5 OR TRUE)) OR FALSE) AND (id=6 OR FALSE))"):
             for hint in ("INDEXED BY ix", "NOT INDEXED", ""):
                 with self.subTest(test=test[:20], hint=hint):
                     source = f" FROM t {hint} WHERE {test}"
@@ -217,6 +221,19 @@ class NumericFilterTests(DatabaseCase):
             self.compare(query.format(""))
             self.cli(query.format(" INDEXED BY ix"), error=True)
         self.cli("SELECT v FROM t INDEXED BY ix WHERE k>='A' AND k<'雪' AND id!=3 ORDER BY k,id", error=True)
+
+    def test_glob_is_not_a_text_interval(self):
+        # A BLOB sorts above every text endpoint. SQLite builds that
+        # convert BLOBs for GLOB can still match its bytes. Skipping it
+        # would silently turn a refusal into a wrong count.
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,k TEXT); CREATE INDEX ix ON t(k)", 512,
+                    [(1, "The Moon"), (2, b"The Moon"), (3, "The!"), (4, None)])
+        for hint in ("", " NOT INDEXED", " INDEXED BY ix"):
+            query = f"SELECT count(*) FROM t{hint} WHERE "
+            self.compare(query + "k>='The ' AND k<'The!' AND id IN (1,2)")
+        for hint in ("", " NOT INDEXED"):
+            query = f"SELECT count(*) FROM t{hint} WHERE k GLOB 'The *' AND id IN (1,2)"
+            self.assertIn("pattern matching requires stored text", self.cli(query, error=True))
 
     def test_text_range_bad_suffix(self):
         self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,k TEXT); CREATE INDEX ix ON t(k)", 512,

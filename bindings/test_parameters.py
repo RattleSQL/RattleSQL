@@ -527,6 +527,40 @@ class TypedParameters(unittest.TestCase):
                                           (*params, 2, 5, 0))
         self.assertEqual(self.path.read_bytes(), self.image)
 
+    def test_text_range_rowid_pages(self):
+        # The two sort terms determine a total order. A rowid IN list
+        # does not control visitation order, even if it contains NULLs.
+        rng = random.Random(22216)
+        ends = ("", "a", "A", "a\0", "a\0c", "a\0d", "CA", "雪🪐", "é", "甲"*800, "e\u0301")
+        ids = (None, -1, 0, 1, 4, 8, 12, 33, 40, 123, 2, 2**63-1, -(2**63))
+        residuals = ("id IN (?,?,?)", "(id=? OR id=?)", "id!=?", "id<?", "id>=?", "id IS NOT ?",
+                     "NOT (id=? AND id>?)", "(id>? OR id<?)", "(id<? OR (id>? AND id<>?))",
+                     "id NOT IN (?,?,?)", "id BETWEEN ? AND ?", "id NOT BETWEEN ? AND ?")
+        with closing(sqlite3.connect(self.path.as_uri() + "?mode=ro&immutable=1", uri=True)) as ref, \
+                closing(rattlesql.connect_image(self.image)) as db:
+            for _ in range(1200):
+                lo, hi = sorted(rng.choices(ends, k=2))
+                if rng.randrange(5) == 1:
+                    lo, hi = hi, lo
+                terms = [("state" + rng.choice((">", ">=")) + "?", [lo]),
+                         ("state" + rng.choice(("<", "<=")) + "?", [hi])]
+                if rng.randrange(2):
+                    terms.reverse()
+                test = rng.choice(residuals)
+                terms.insert(rng.choice((0, 2)), (test, rng.choices(ids, k=test.count("?"))))
+                where = " AND ".join(expr for expr, _ in terms)
+                args = [value for _, params in terms for value in params]
+                columns, tail = "count(*)", ""
+                if rng.randrange(3):
+                    order = rng.choice(("ASC", "DESC"))
+                    columns = "state,id"
+                    tail = f" ORDER BY state {order},id {order} LIMIT ? OFFSET ?"
+                    args.extend([rng.choice((0, 1, 5, 12, 64)), rng.randrange(10)])
+                for hint in ("", " INDEXED BY region_key", " NOT INDEXED"):
+                    sql = f"SELECT {columns} FROM regions{hint} WHERE {where}{tail}"
+                    self.compare_page(ref, db, sql, args)
+        self.assertEqual(self.path.read_bytes(), self.image)
+
     def test_text_range_logic(self):
         # Exercise both Boolean evaluators on the same keys. A NULL result
         # from a range can still be decided by the surrounding AND or OR.
