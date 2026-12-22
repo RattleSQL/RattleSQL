@@ -18,6 +18,16 @@ EDITS = """UPDATE items SET rank=99 WHERE id=1;
     INSERT INTO items VALUES(0,40,'Rhea');"""
 
 
+def index_resize(shrinking):
+    def values(i):
+        return f"({-(1 << 63) + i},{(1 << 62) + i},'x')"
+
+    initial = SCHEMA + "INSERT INTO items VALUES " + ",".join(map(values, range(185))) + ";"
+    grow = "INSERT INTO items VALUES " + values(185) + ";"
+    shrink = f"DELETE FROM items WHERE id={-(1 << 63) + 185};"
+    return (initial + grow, shrink) if shrinking else (initial, grow)
+
+
 def reference(initial, edits, query=TABLE):
     with closing(sqlite3.connect(":memory:")) as db:
         db.executescript(initial)

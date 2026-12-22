@@ -141,13 +141,8 @@ class Batches(unittest.TestCase):
     def test_sql_index_split_and_collapse(self):
         # The table layout is stable at this boundary. All growth comes
         # from replacing page three's leaf with a root and two children.
-        def values(i):
-            return f"({-(1 << 63) + i},{(1 << 62) + i},'x')"
-
-        initial = sql_crash.SCHEMA + "INSERT INTO items VALUES " + ",".join(map(values, range(185))) + ";"
-        grow = "INSERT INTO items VALUES " + values(185) + ";"
-        shrink = f"DELETE FROM items WHERE id={-(1 << 63) + 185};"
-        for seed, edits, change in [(initial, grow, "grow"), (initial + grow, shrink, "shrink")]:
+        for change in ("grow", "shrink"):
+            seed, edits = sql_crash.index_resize(change == "shrink")
             old, new = sql_crash.reference(seed, edits)
             steps, restore = self.replay(["sql", seed, edits], old, new, change, change)
             base = self.root / change

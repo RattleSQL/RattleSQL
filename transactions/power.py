@@ -11,6 +11,7 @@ from tempfile import TemporaryDirectory
 import batches
 import crash
 import shrink
+import sql_crash
 
 SECTOR = 4096
 
@@ -47,16 +48,14 @@ def persist(old, pending, *, extension=False):
 
 
 def database_images(stable, pending):
-    # Model one extension or truncation of exactly one 4 KiB page. Length
-    # is separately atomic. An extension can expose zeros before its bytes
-    # persist. A lost truncation leaves the old tail in place.
+    # A page-aligned length can persist independently of page data.
+    # Extension exposes zeroes, lost truncation retains the previous tail.
     low, high = sorted((len(stable), len(pending)))
-    crash.require(high - low in (0, SECTOR), "only single-page resizes modeled")
-    yield from persist(stable[:low], pending[:low])
-    if high > low:
-        old = stable.ljust(high, b"\0")
-        new = pending + stable[len(pending):]
-        yield from persist(old, new)
+    crash.require(high - low in (0, SECTOR, 2 * SECTOR), "unexpected resize")
+    old = stable.ljust(high, b"\0")
+    new = pending + stable[len(pending):]
+    for length in range(low, high + 1, SECTOR):
+        yield from persist(old[:length], new[:length])
 
 
 def outcomes(frames, undo):
@@ -64,7 +63,7 @@ def outcomes(frames, undo):
     final = frames["durable"].db
     draft = frames["records"].log
     hot = frames["armed"].log
-    crash.require(len(hot) in (16408, 20512) and hot[1:] == draft[1:] and draft[0] == 0, "bad activation")
+    crash.require(len(hot) in (16408, 20512, 24616) and hot[1:] == draft[1:] and draft[0] == 0, "bad activation")
     crash.require(start != final and frames["synced"] == Image(final, hot), "missing database sync")
     for name, snapshot in frames.items():
         step = name.split()[0]
@@ -166,30 +165,39 @@ def exercise():
         return counts, len(seen)
 
 
-def resize(shrinking):
+def resize(shrinking, split=False):
     with TemporaryDirectory(prefix="rattlesql-resize-power-") as tmp:
         root = Path(tmp)
-        row = (-999, 123, shrink.LOG)
-        rows = batches.START + [row] if shrinking else batches.START
-        edits = [("delete", row[0])] if shrinking else [("insert", *row)]
-        batches.complete(root, "commit", batches.encode([], [("insert", *item) for item in rows]))
-        direct = batches.edit(2, edits)
-        baseline = crash.fork(root, "baseline")
+        if split:
+            seed, changes = sql_crash.index_resize(shrinking)
+            old_rows, new_rows = sql_crash.reference(seed, changes)
+            direct = ["sql", seed, changes]
+            baseline = root / "baseline"
+            baseline.mkdir()
+        else:
+            row = (-999, 123, shrink.LOG)
+            rows = batches.START + [row] if shrinking else batches.START
+            edits = [("delete", row[0])] if shrinking else [("insert", *row)]
+            batches.complete(root, "commit", batches.encode([], [("insert", *item) for item in rows]))
+            direct = batches.edit(2, edits)
+            baseline = crash.fork(root, "baseline")
+            old_rows, new_rows = sorted(rows), batches.reference(rows, edits)
         steps = batches.complete(baseline, "commit", direct)
         frames = capture(root, "commit", steps, direct)
-        restart = batches.restart(direct, steps[2])
+        restart = direct if split else batches.restart(direct, steps[2])
         materialize(root / "undo", frames["synced"])
         control = crash.fork(root / "undo", "control")
         undo = capture(root / "undo", "recover", batches.complete(control, "recover", restart), restart)
         start, final = frames["ready"].db, frames["durable"].db
-        delta = SECTOR if shrinking else -SECTOR
+        delta = (SECTOR if shrinking else -SECTOR) * (2 if split else 1)
         crash.require(len(start) - len(final) == delta, "unexpected resize")
-        old_rows, new_rows = sorted(rows), batches.reference(rows, edits)
+        lengths = set()
         counts, seen = Counter(), set()
         for i, (cut, image, expected) in enumerate(outcomes(frames, undo)):
             folder = root / str(i)
             materialize(folder, image)
             peer = crash.fork(folder, "sqlite")
+            lengths.add(len(image.db) // SECTOR)
             wanted = old_rows if expected == start else new_rows
             try:
                 crash.require(prediction(frames, cut, image) == expected, "wrong resize prediction")
@@ -201,7 +209,12 @@ def resize(shrinking):
                 raise AssertionError(f"resize case {i}, shrinking={shrinking}, after {cut}") from exc
             counts[cut] += 1
             seen.add(image)
-        expected_counts = (177, 24) if shrinking else (121, 23)
+        if split:
+            crash.require(lengths == {5, 6, 7}, lengths)
+            expected_counts = (336, 24) if shrinking else (184, 23)
+            crash.require(len(seen) == (187 if shrinking else 91), "unexpected index disk states")
+        else:
+            expected_counts = (177, 24) if shrinking else (121, 23)
         crash.require((sum(counts.values()), len(counts)) == expected_counts, counts)
         return counts, len(seen)
 
@@ -228,8 +241,9 @@ if __name__ == "__main__":
     counts, distinct = exercise()
     print(f"SQLite {sqlite3.sqlite_version} · model with {SECTOR}-byte atomic sectors")
     print(f"transfer: {sum(counts.values())} cases at {len(counts)} boundaries · {distinct} distinct disk images")
-    for shrinking, name in ((False, "grow"), (True, "shrink")):
-        cases, states = resize(shrinking)
+    for shrinking, split, name in ((False, False, "grow"), (True, False, "shrink"),
+                                   (False, True, "index split"), (True, True, "index collapse")):
+        cases, states = resize(shrinking, split)
         print(f"{name}: {sum(cases.values())} cases at {len(cases)} boundaries · {states} distinct disk images")
     print("Both engines matched the byte model. Every transfer kept 100 credits.")
     print("Control: omit the database sync before unlink and just 60 credits survive.")

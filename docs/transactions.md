@@ -69,7 +69,7 @@ The released CLI and the bindings remain read-only.
 | Do old and new transactions mix? | [51,200 restarts](#100-seeds) and [alternating commits](#taking-turns-with-sqlite) |
 | Does an error mean rollback? | [73 syscall failures](#failed-system-calls) and [the lost reply](#the-lost-reply) |
 | Can a valid file lose data? | [Missing page](#the-missing-page) and [short writes](#short-writes) |
-| What does the proof assume? | [Byte model](#what-the-checker-establishes) and [378 simulated power cuts](#power-loss-model) |
+| What does the proof assume? | [Byte model](#what-the-checker-establishes) and [898 simulated power cuts](#power-loss-model) |
 
 The [full check](https://github.com/RattleSQL/RattleSQL/actions/runs/50586103209)
 ran the proof checks, both counterexamples, crash suite, fault injections
@@ -246,8 +246,14 @@ may read as zeros. If truncation is lost, the old tail remains. We model
 one atomic change of length by exactly one page in either direction.
 The rollback of that change can itself lose power before the file sync.
 
+For a [unique index split](#when-the-index-outgrows-its-root), the database grows
+from five pages to seven. We also test the reverse change and interruptions
+during rollback. The model allows any intermediate page-aligned length,
+including six pages. Data on newly exposed pages can persist independently
+of that length. An unwritten extension reads as zeros.
+
 With SQLite 3.53.1 both engines produced the expected database bytes in
-all 378 cases. Counts include the forward operation and rollback. The
+all 898 cases. Counts include the forward operation and rollback. The
 same disk image can occur at several boundaries.
 
 | Workload | Boundaries | Cases | Distinct images |
@@ -255,6 +261,8 @@ same disk image can occur at several boundaries.
 | Transfer | 20 | 80 | 43 |
 | Insert flight log | 23 | 121 | 59 |
 | Delete flight log | 24 | 177 | 91 |
+| Split index | 23 | 184 | 91 |
+| Collapse index | 24 | 336 | 187 |
 
 In the negative control, deleting the journal without first syncing the
 database allowed only the debit to reach storage. SQLite opened that image
@@ -285,9 +293,9 @@ and deletion decisions for the whole file. The theorem does not verify
 the system calls, storage device or recovery parser.
 
 Run `make proof-wire` to check the model. The [adapter](../transactions/src/model.rt)
-evaluates it for each byte of the three fixtures. `make power-test`
+evaluates it for each byte of the five workloads. `make power-test`
 compares those predictions with independent SQLite and RattleSQL recovery
-on all 378 modeled cases. The model gets a starting file, target file,
+on all 898 modeled cases. The model gets a starting file, target file,
 intermediate database and two flags. It never reads either recovery result.
 
 `make crash-counterexample` also removes the sync condition from a copy of
@@ -344,7 +352,7 @@ old pages back, even though the writer never overwrote them.
 At all 47 stops, SQLite and RattleSQL recovered separate copies to the same
 expected bytes. The [test](../transactions/test_batch.py) checks integrity,
 every table row and every rank. This tests process death on new fixtures
-rebuilt from scripts. It does not simulate a power cut during a split.
+rebuilt from scripts. The [power-loss model](#power-loss-model) tests partial persistence separately.
 
 ## Indexed batches
 
