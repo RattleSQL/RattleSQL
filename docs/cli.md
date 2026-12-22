@@ -2502,7 +2502,10 @@ Use `<`, `<=`, `>`, `>=`, `BETWEEN` or `NOT BETWEEN` on declared BINARY text in
 WHERE, FILTER or HAVING. Bounds can be text or NULL, either literal or bound.
 The comparison uses every UTF-8 byte, including embedded zeroes.
 A WHERE filter can [seek a covering index](indexes.md#seeking-a-range-of-titles)
-with `<`, `<=` or `BETWEEN` and text bounds.
+with `<`, `<=` or `BETWEEN` and text bounds. Pair a lower and upper bound on
+the same column with AND to include or exclude each end independently.
+For example, `Name >= 'The ' AND Name < 'The!'` selects titles beginning with
+the exact bytes `The` followed by a space.
 A stored BLOB sorts above the upper endpoint and falls outside those filters.
 Other ordered text comparisons require stored text or NULL.
 

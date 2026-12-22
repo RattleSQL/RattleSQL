@@ -39,7 +39,7 @@ The CLI has no Python or SQLite runtime dependency.
 | `make corpus` | Fetch pinned Chinook and OurAirports data and [compare every table](docs/corpus.md) |
 | `make scale` | Create a million-row file and check 14 queries against SQLite |
 | `make summaries` | Compare [grouped](docs/measurements.md#two-groups) and scalar summaries of a million rows in the CLI, Python and Node |
-| `make text-seeks` | Check three [text ranges](docs/indexes.md#ten-out-of-a-million) on the same million rows in all three clients |
+| `make text-seeks` | Check five [text ranges](docs/indexes.md#ten-out-of-a-million) on the same million rows in all three clients |
 | `make json-reads` | Compare [eight separate JSON calls](docs/measurements.md#eight-json-paths) with one multi-path call |
 | `make reverse-demo` | Kill SQLite between cache flushes and recover with RattleSQL using Linux libsqlite3.so.0 |
 | `make crash-demo` | Kill a [transfer](docs/transactions.md) at 12 checkpoints and let SQLite recover |

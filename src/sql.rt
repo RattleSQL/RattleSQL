@@ -660,7 +660,7 @@ fn bind_comparison(op: &mut Key, key: usize, table: &Table, visible: &Scope) -> 
         let a = std::mem::replace(lo, (Value::Null, false));
         let b = std::mem::replace(hi, (Value::Null, false));
         let test = if d.text && d.binary() {
-            Test::TextSpan(checked_text_bound(a)?, checked_text_bound(b)?, *negated)
+            Test::text_between(checked_text_bound(a)?, checked_text_bound(b)?, *negated)
         } else if d.numeric || d.decimal {
             numeric_span(projected_number(a)?, projected_number(b)?, *negated)
         } else { return Err(PrepareError::Sql("BETWEEN needs a numeric, untyped or BINARY text column")); };
@@ -1228,7 +1228,7 @@ pub fn condition(t: &mut Tokens<'_>, domain: &Domain, params: &[Cell<'_>], next:
             let lo = text_bound(t, params, next)?;
             t.expect("and")?;
             let hi = text_bound(t, params, next)?;
-            return Ok(Test::TextSpan(lo, hi, negated));
+            return Ok(Test::text_between(lo, hi, negated));
         }
         if !numeric { return Err(PrepareError::Sql("expected a rowid, numeric or untyped column")); }
         return range_test(t, params, next, booleans, negated);
@@ -4636,6 +4636,7 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
         }
         if membership.is_none() {
             conditions(&mut t, &table, visible, params, &mut next, &mut bounds.program, 0)?;
+            if join.is_none() { crate::filter::pair_text_bounds(&mut bounds.program); }
             equality = plan_filter(&mut bounds, &table)?;
         }
     }

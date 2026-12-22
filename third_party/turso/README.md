@@ -358,6 +358,12 @@ outside RattleSQL packages.
   [price and name filter](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/where/default.sqltest#L480-L486)
   pairs a required range with an OR. [Our search](../../docs/cli.md#one-track-or-207) puts the two
   alternatives on opposite sides of a join.
+* Turso's [range constraints](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/translate/optimizer/constraints.rs#L1430-L1476)
+  retain separate start and stop operators. [RattleSQL](../../src/filter.rt) pairs required text comparisons
+  in the bound filter program without importing the optimizer's expression tree and affinity analysis.
+  [test_required_text_bounds](../../tests/test_index.py) adapts
+  [where-multiple-and](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/where/default.sqltest#L227-L234)
+  to check that an intervening condition survives.
 * Turso's [outer join constraints](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/translate/optimizer/constraints.rs#L905-L924)
   and [access methods](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/translate/optimizer/access_method.rs#L2095-L2105)
   explain why a right input needs a complete scan and WHERE must see missing rows.

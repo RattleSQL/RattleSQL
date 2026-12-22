@@ -151,6 +151,11 @@ def code_pages(trees):
     yield ("Code seek", "SELECT code,count(*) FROM events WHERE code BETWEEN ? AND ? "
            "GROUP BY code ORDER BY code DESC LIMIT ? OFFSET ?", [*CODE_BOUNDS, 5, 5],
            (trees["code"][0], 3, 10))
+    for label, where, params in (("Code prefix", "code>=? AND code<?", ["T44444", "T44445"]),
+                                 ("Code reverse", "code<=? AND code>?", ["T444449", "T444439"])):
+        yield (label, f"SELECT code,count(*) FROM events WHERE {where} "
+               "GROUP BY code ORDER BY code DESC LIMIT ? OFFSET ?", [*params, 5, 5],
+               (trees["code"][0], 3, 10))
     # The smallest code is empty. Excluding T000010 moves that empty
     # string onto the requested page. NULL must never take its place.
     for op, decoded in (("<", 9), ("<=", 10)):

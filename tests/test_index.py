@@ -141,6 +141,51 @@ class NumericFilterTests(DatabaseCase):
         for test in ("k<NULL", "k<=NULL", "k>'A'", "k>='A'", "k BETWEEN NULL AND 'A'"):
             self.cli("SELECT k FROM t INDEXED BY ix WHERE " + test, error=True)
 
+    def test_paired_text_bounds(self):
+        # A local prefix cannot distinguish these separators. Reject an
+        # entire duplicate run at either strict end, in both directions.
+        prefix = "甲" * 560
+        keys = [None, "", "A", "a", "a ", "é", prefix, prefix+"a", prefix+"b", b"A"]
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,k TEXT); CREATE INDEX ix ON t(k)", 512,
+                    list(enumerate(keys*22, -110)))
+        self.assertEqual(self.file.read_bytes()[1024], 2)
+        for low, high in (("", "a"), ("A", "A"), ("a", "A"), (prefix, prefix+"b"), (prefix+"a", prefix+"a")):
+            for left in (">", ">="):
+                for right in ("<", "<="):
+                    a, b = f"k{left}'{low}'", f"k{right}'{high}'"
+                    for hint in ("", "INDEXED BY ix", "NOT INDEXED"):
+                        source = f" FROM t {hint} WHERE "
+                        with self.subTest(low=low[-2:], high=high[-2:], ops=(left, right), hint=hint):
+                            self.compare("SELECT k,id" + source + f"{a} AND {b} ORDER BY k,id")
+                            self.compare("SELECT id,k" + source + f"({b}) AND ({a}) ORDER BY k DESC,id DESC "
+                                         "LIMIT 13 OFFSET 16")
+                            self.compare("SELECT count(*)" + source + f"{b} AND {a}")
+                            self.compare("SELECT k,count(*),min(id)" + source +
+                                         f"id>-92 AND {b} AND {a} GROUP BY k ORDER BY k")
+                            self.compare("SELECT k,max(id)" + source +
+                                         f"{a} AND {b} AND (id<0 OR id>70) GROUP BY k ORDER BY k DESC")
+
+    def test_required_text_bounds(self):
+        # Keep the non-adjacent terms in Turso's where-multiple-and
+        # regression. No branch of an OR is itself a required bound.
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,k TEXT,v TEXT); CREATE INDEX ix ON t(k)", 512,
+                    [(i, k, v) for i, (k, v) in enumerate([(None, "a"), ("", "z"), ("A", None),
+                                                           ("a", "a"), ("b", "X"), ("c", "z")]*4)])
+        for test in ("k>='A' OR k<'c'", "NOT (k>='A' AND k<'c')", "(k>='A' AND k<'c') OR k IS NULL",
+                     "(k>='A' OR id=1) AND k<'c'", "k>='A' AND (k<'c' OR id=5)", "k>='A' AND v<'c'",
+                     "k>='A' AND k>'a'", "k<'c' AND k<='A'", "k>=NULL AND k<'c'", "k>='A' AND k<NULL",
+                     "k>'A' AND id!=4 AND k<'c'", "k>='A' AND NOT k<'c'"):
+            with self.subTest(test=test):
+                self.compare(f"SELECT id,k FROM t WHERE {test} ORDER BY k,id")
+                self.cli(f"SELECT id,k FROM t INDEXED BY ix WHERE {test} ORDER BY k,id", error=True)
+        for clause in ("k>='A' AND k<'c' AND id>6", "k>='A' AND (k<'c' AND id>6)",
+                       "(id>6 AND k>='A') AND k<'c'", "id>6 AND (k<'c' AND k>='A')"):
+            self.compare(f"SELECT k,min(id),count(*) FROM t INDEXED BY ix WHERE {clause} GROUP BY k ORDER BY k")
+        for order in ("k COLLATE NOCASE,id", "k COLLATE RTRIM,id", "k DESC,id", "id"):
+            self.compare(f"SELECT k,id FROM t WHERE k>='A' AND k<'c' ORDER BY {order}")
+        self.compare("SELECT v FROM t WHERE k>='A' AND k<'c' ORDER BY id")
+        self.cli("SELECT v FROM t INDEXED BY ix WHERE k>='A' AND k<'c'", error=True)
+
     def test_real_bounds_on_rowids(self):
         ids = [-(2**63), -(2**63)+1, -2**53-1, -2**53, -2**53+1, *range(-60, 61),
                2**53-1, 2**53, 2**53+1, 2**63-2, 2**63-1]

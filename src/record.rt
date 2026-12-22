@@ -180,9 +180,8 @@ fn prefix_position(prefix: &[u8], size: usize, wanted: &[u8]) -> Option<i8> {
 // Use the same endpoint decisions for local bytes and completed overflow
 // reads. A strict upper bound puts the entire equal run above the range.
 pub fn text_position(prefix: &[u8], size: usize, span: TextInterval<'_>) -> Option<i8> {
-    if prefix_position(prefix, size, span.low)? < 0 { return Some(-1); }
-    let top = prefix_position(prefix, size, span.high)?;
-    Some(if top > 0 || (top == 0 && !span.inclusive) { 1 } else { 0 })
+    if !span.lower.accepts(prefix_position(prefix, size, span.low)?) { return Some(-1); }
+    Some(if span.upper.accepts(prefix_position(prefix, size, span.high)?) { 0 } else { 1 })
 }
 
 // Two serial tags and any numeric key fit on the B-tree page. A byte

@@ -507,6 +507,23 @@ class TypedParameters(unittest.TestCase):
                                       (end, 2, 5, offset))
         self.assertEqual(self.path.read_bytes(), self.image)
 
+    def test_paired_text_pages(self):
+        ends = (("", "a"), ("a", "a"), ("z", "A"), ("a\0", "a\0c"), ("a\0b", "a\0c"),
+                ("é", "雪🪐"), ("甲"*799, "甲"*800), ("甲"*800, "甲"*800))
+        with closing(sqlite3.connect(self.path.as_uri() + "?mode=ro&immutable=1", uri=True)) as ref, \
+                closing(rattlesql.connect_image(self.image)) as db:
+            for (lo, hi), left, right, order in product(ends, (">", ">="), ("<", "<="), ("ASC", "DESC")):
+                for hint in ("INDEXED BY region_key", "NOT INDEXED"):
+                    base = f" FROM regions {hint} WHERE "
+                    page = f" ORDER BY state {order},id {order} LIMIT ? OFFSET ?"
+                    group = f" AND id>? GROUP BY state ORDER BY state {order} LIMIT ? OFFSET ?"
+                    for where, params in ((f"state{left}? AND state{right}?", (lo, hi)),
+                                          (f"state{right}? AND state{left}?", (hi, lo))):
+                        self.compare_page(ref, db, "SELECT state,id" + base + where + page, (*params, 5, 3))
+                        self.compare_page(ref, db, "SELECT state,count(*),max(id)" + base + where + group,
+                                          (*params, 2, 5, 0))
+        self.assertEqual(self.path.read_bytes(), self.image)
+
     def test_text_range_logic(self):
         # Exercise both Boolean evaluators on the same keys. A NULL result
         # from a range can still be decided by the surrounding AND or OR.

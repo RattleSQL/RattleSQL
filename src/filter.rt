@@ -36,9 +36,10 @@ impl Number {
 }
 
 pub struct TextInterval<'a> {
-    pub low: &'a [u8], // inclusive
+    pub low: &'a [u8],
     pub high: &'a [u8],
-    pub inclusive: bool,
+    pub lower: ComparisonOp,
+    pub upper: ComparisonOp,
 }
 
 #[derive(PartialEq)]
@@ -48,7 +49,7 @@ pub enum Test {
     Outside(Number, Number),
     NullBound { known: Number, lower: bool, negated: bool },
     TextBound(ComparisonOp, Value),
-    TextSpan(Value, Value, bool), // inclusive BINARY endpoints, negated
+    TextSpan((ComparisonOp, Value), (ComparisonOp, Value), bool), // BINARY lower, upper, negated
     Unknown, // comparison with a NULL argument
     TruthyText, // a text function used as a predicate
     Above(Number, bool), // endpoint, inclusive
@@ -97,14 +98,18 @@ impl Test {
         }
     }
 
+    pub fn text_between(low: Value, high: Value, negated: bool) -> Self {
+        Self::TextSpan((ComparisonOp::Ge, low), (ComparisonOp::Le, high), negated)
+    }
+
     // Empty text is the smallest TEXT key. It includes no NULLs, numbers
     // or BLOBs. A NULL BETWEEN endpoint still means unknown, never "".
     pub fn text_span(&self) -> Option<TextInterval<'_>> {
         match self {
-            Test::TextSpan(Value::Text(lo), Value::Text(hi), false) =>
-                Some(TextInterval { low: lo.as_bytes(), high: hi.as_bytes(), inclusive: true }),
+            Test::TextSpan((lower, Value::Text(lo)), (upper, Value::Text(hi)), false) =>
+                Some(TextInterval { low: lo.as_bytes(), high: hi.as_bytes(), lower: *lower, upper: *upper }),
             Test::TextBound(op @ (ComparisonOp::Lt | ComparisonOp::Le), Value::Text(hi)) =>
-                Some(TextInterval { low: &[], high: hi.as_bytes(), inclusive: *op == ComparisonOp::Le }),
+                Some(TextInterval { low: &[], high: hi.as_bytes(), lower: ComparisonOp::Ge, upper: *op }),
             _ => None,
         }
     }
@@ -198,9 +203,9 @@ impl Test {
                 if (*lower && cmp < 0) || (!*lower && cmp > 0) { Some(*negated) } else { None }
             }
             Test::TextBound(op, end) => ColumnOp::Compare(*op).compare(value, &end.cell()),
-            Test::TextSpan(lo, hi, negated) => {
-                let left = ColumnOp::Compare(ComparisonOp::Ge).compare(value, &lo.cell());
-                let right = ColumnOp::Compare(ComparisonOp::Le).compare(value, &hi.cell());
+            Test::TextSpan((lower, lo), (upper, hi), negated) => {
+                let left = ColumnOp::Compare(*lower).compare(value, &lo.cell());
+                let right = ColumnOp::Compare(*upper).compare(value, &hi.cell());
                 combine_truth(left, right, false).map(|in_range| in_range != *negated)
             }
             Test::Unknown => None,
@@ -368,7 +373,7 @@ impl ComparisonOp {
         }
     }
 
-    fn accepts(&self, order: i8) -> bool {
+    pub fn accepts(&self, order: i8) -> bool {
         match self {
             Self::Eq => order == 0,
             Self::Ne => order != 0,
@@ -483,6 +488,32 @@ pub fn required_terms(program: &[Step]) -> Vec<usize> {
     if !pending.is_empty() { return Vec::new(); }
     terms.reverse();
     terms
+}
+
+// Pair only adjacent, required tests on one column. A left-associated
+// AND chain can put earlier AND instructions between its two leaves.
+// Keep the postfix stack intact when other predicates still need it.
+pub fn pair_text_bounds(program: &mut Vec<Step>) {
+    if program.len() < 3 || !program.iter().any(|step|
+        matches!(step, Step::Compare(_, Test::TextBound(ComparisonOp::Ge | ComparisonOp::Gt, _)))) {
+        return;
+    }
+    for pair in required_terms(program).windows(2) {
+        let (a, b) = (pair[0], pair[1]);
+        if !program[a+1..b].iter().all(|step| matches!(step, Step::And)) { continue; }
+        let (prefix, rest) = program.split_at_mut(b);
+        let Step::Compare(Some(i), Test::TextBound(left, x)) = &mut prefix[a] else { continue; };
+        let Step::Compare(Some(j), Test::TextBound(right, y)) = &mut rest[0] else { continue; };
+        if i != j || !matches!(x, Value::Text(_)) || !matches!(y, Value::Text(_)) { continue; }
+        let lower_first = matches!(left, ComparisonOp::Ge | ComparisonOp::Gt);
+        if lower_first == matches!(right, ComparisonOp::Ge | ComparisonOp::Gt) { continue; }
+        let first = (*left, std::mem::replace(x, Value::Null));
+        let second = (*right, std::mem::replace(y, Value::Null));
+        let (lo, hi) = if lower_first { (first, second) } else { (second, first) };
+        prefix[a] = Step::Compare(Some(*i), Test::TextSpan(lo, hi, false));
+        rest[0] = Step::Truth(Some(true));
+        if program.len() == 3 { program.truncate(1); return; }
+    }
 }
 
 pub const MAX_TERMS: usize = 64;

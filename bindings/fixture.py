@@ -190,6 +190,14 @@ def parameter_cases(path):
             ("SELECT state,count(*) FROM regions INDEXED BY region_key WHERE state BETWEEN ? AND ? AND id>? "
              "GROUP BY state ORDER BY state", ["", "雪🪐", 4]),
             ("SELECT count(*) FROM regions INDEXED BY region_key WHERE state BETWEEN ? AND ?", ["a", "A"]),
+            ("SELECT state,id FROM regions INDEXED BY region_key WHERE state>=? AND state<? "
+             "ORDER BY state,id LIMIT ? OFFSET ?", ["a\0b", "a\0c", 5, 2]),
+            ("SELECT state,id FROM regions INDEXED BY region_key WHERE state<=? AND state>? "
+             "ORDER BY state DESC,id DESC LIMIT ? OFFSET ?", ["甲"*800, "甲"*799, 5, 3]),
+            ("SELECT count(*) FROM regions INDEXED BY region_key WHERE state>? AND state<?", ["é", "é"]),
+            ("SELECT state,count(*) FROM regions WHERE state>=? AND state<=? AND id>? "
+             "GROUP BY state ORDER BY state DESC", ["", "雪🪐", 4]),
+            ("SELECT state,id FROM regions WHERE state>=? AND state<? ORDER BY id", [None, "Z"]),
             ("SELECT state,id FROM regions INDEXED BY region_key WHERE state<? ORDER BY state DESC,id DESC "
              "LIMIT ? OFFSET ?", ["a\0c", 6, 2]),
             ("SELECT state,id FROM regions INDEXED BY region_key WHERE state<=? ORDER BY state DESC,id DESC "

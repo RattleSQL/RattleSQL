@@ -1033,16 +1033,19 @@ Page counts exclude schema visits.
 
 Moving a positive range into WHERE lets the reader [seek both ends](indexes.md#ten-out-of-a-million)
 before grouping. Each page below contains five codes in descending order.
-All three use the same million rows, 4 KiB pages and ascending index on code.
+All five use the same million rows, 4 KiB pages and ascending index on code.
 
 | WHERE condition | Offset | Entries decoded | First and last codes | Peak RSS in three runs (KiB) |
 | --- | ---: | ---: | --- | --- |
-| `code BETWEEN 'T444440' AND 'T444449'` | 5 | 10 | T444444 to T444440 | 1,948 / 1,920 / 1,948 |
-| `code < 'T000010'` | 4 | 9 | T000005 to `''` | 2,012 / 1,884 / 1,948 |
-| `code <= 'T000010'` | 4 | 10 | T000006 to T000002 | 1,948 / 1,948 / 2,076 |
+| `code BETWEEN 'T444440' AND 'T444449'` | 5 | 10 | T444444 to T444440 | 1,952 / 2,016 / 2,016 |
+| `code >= 'T44444' AND code < 'T44445'` | 5 | 10 | T444444 to T444440 | 2,016 / 1,952 / 1,952 |
+| `code <= 'T444449' AND code > 'T444439'` | 5 | 10 | T444444 to T444440 | 1,952 / 2,016 / 2,016 |
+| `code < 'T000010'` | 4 | 9 | T000005 to `''` | 2,208 / 2,080 / 2,208 |
+| `code <= 'T000010'` | 4 | 10 | T000006 to T000002 | 1,952 / 2,016 / 2,016 |
 
-All three visited **three index pages** excluding the schema. The median
-peak RSS was **1,948 KiB** in each case. Linux x86-64 `wait4` measures the
+Each query visited **three index pages** excluding the schema. The first
+three all select the same ten codes, including the half-open prefix search.
+Median peak RSS ranged from 1,952 to 2,208 KiB. Linux x86-64 `wait4` measures the
 checked CLI process. Fixture creation and driver memory are excluded.
 
 Run `make text-seeks` to compare the CLI, Python and Node with SQLite 3.53.1.

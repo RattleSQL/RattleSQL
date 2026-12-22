@@ -735,7 +735,7 @@ ORDER BY code;
 Run `RATTLESQL_BIN=bazel-bin/rattlesql make indexes` after `make proof`.
 The [events fixture](../tools/indexes.py) uses SQLite 3.53.1 and 4,096-byte
 pages. Both examples exclude schema visits. `make text-seeks` checks
-three [five-row pages](measurements.md#five-groups-from-three-index-pages) in reverse order through the CLI and both drivers.
+five [five-row pages](measurements.md#five-groups-from-three-index-pages) in reverse order through the CLI and both drivers.
 
 The smallest code is the empty string. The next is `T000002`.
 On the same million rows, `code < 'T000010'` returns nine codes and
@@ -759,6 +759,7 @@ four-byte BLOB code and 80 bytes of padding. Labels and codes repeat every
 | `moon-0042` | 128 | 3,450 | 4 | 14,131,300 | 16,484 |
 | `00 ff 00 2a` (BLOB) | 128 | 3,450 | 5 | 14,131,300 | 20,580 |
 | `moon-0042` through `moon-0044` | 384 | 3,450 | 5 | 14,131,300 | 20,580 |
+| Prefix `moon-004` | 1,280 | 3,450 | 9 | 14,131,300 | 36,964 |
 | Before `moon-0002` | 256 | 3,450 | 5 | 14,131,300 | 20,580 |
 | Through `moon-0002` | 384 | 3,450 | 5 | 14,131,300 | 20,580 |
 
@@ -797,6 +798,8 @@ and header. The reader delivered no aggregate row.
   bytes up to the first difference. A shorter common prefix sorts first.
 * A [text range](#seeking-a-range-of-titles) needs a BINARY TEXT column.
   Use `<` or `<=` with a text upper bound, or `BETWEEN` with two text bounds.
+  Two adjacent AND terms can bound the same key in either order. Use `>` or `>=` at
+  the low end and `<` or `<=` at the high end. Each strict comparison skips all ties.
   Lower bounds alone, NULL endpoints and NOT BETWEEN still use scans.
 * A covering query projects the indexed key, rowid or its aliases, or asks for
   `count(*)`. [Grouping by the key](#counting-a-range-of-albums) also supports

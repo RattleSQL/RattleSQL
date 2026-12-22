@@ -13,6 +13,7 @@ ROWS = 131072
 KEYS = {"label": "moon-0042", "code": bytes([0, 255, 0, 42])}
 RANGES = {
     "range": ("BETWEEN ? AND ?", ["moon-0042", "moon-0044"], 3),
+    "prefix": (">= ? AND label < ?", ["moon-004", "moon-005"], 10),
     "strict": ("< ?", ["moon-0002"], 2),
     "through": ("<= ?", ["moon-0002"], 3),
 }

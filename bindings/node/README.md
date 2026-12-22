@@ -111,7 +111,7 @@ at import with `ERR_DLOPEN_FAILED`.
 
 The local installation test passed on Node 22.14 and 24.22. It checks the
 same SQLite fixture as Python and C, both signed integer limits, empty
-values, overflow, cancellation and callback failures. It checks 1,558 parameter
+values, overflow, cancellation and callback failures. It checks 1,563 parameter
 cases against SQLite 3.46 or later, 712 rejected queries and 82 data errors before comparing
 all 12 transfer crash outcomes after independent SQLite and RattleSQL
 recovery. Set `RATTLESQL_TSC` to the absolute path of `tsc` for the strict
