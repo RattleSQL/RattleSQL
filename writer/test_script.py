@@ -224,5 +224,8 @@ class RankedScripts(unittest.TestCase):
         ]:
             with self.subTest(script=script):
                 self.reject(script)
-        self.reject(ITEMS + INDEX + "INSERT INTO items VALUES " +
-                    ",".join(f"({i},{i},'x')" for i in range(600)), b"index leaf full")
+
+    def test_multi_page_index(self):
+        rows = ",".join(f"({i},{1200-i},'x')" for i in range(1200))
+        self.compare(ITEMS + f"INSERT INTO items VALUES {rows};" + INDEX +
+                     "DELETE FROM items WHERE id=300; UPDATE items SET rank=900 WHERE id=301;")

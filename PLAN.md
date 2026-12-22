@@ -13,8 +13,10 @@ Keep M15 focused on wrong answers and queries needed by those applications. Defe
 [v0.2.0](docs/release.md) ships a read-only CLI and experimental SDK. Keep the [writer](writer/README.md)
 and [transaction harness](docs/transactions.md) confined to disposable files.
 
-**Next action.** Build multi-page unique indexes in fresh images. Check interior keys through both readers,
-then edit them with SQLite and recheck integrity. Keep recovery fixtures on one index leaf for now.
+**Next action.** Exercise index root splits and collapse in disposable SQL transactions.
+Start in writer/src/script.rt and transactions/test_batch.py. Cross 185/186 full-width entries in each direction.
+Kill at each page write and sync. Check both complete states, covering reads and integrity after recovery.
+Run make writer-test crash-verify power-test. Keep shared-file mutations gated on separate evidence.
 
 ## SQLite replacement gates
 
@@ -59,13 +61,15 @@ The C API accepts paths and complete byte images. Column names arrive before sca
   shared library, then the current packages in fresh processes. Set `RATTLESQL_PREVIOUS` to reuse old builds.
   New drivers reject the old engine on import. Node must resolve native symbols before the first query.
 - `make bindings-corpus bindings-node-corpus` compares [91 queries](docs/corpus.md) with SQLite.
-  [1,566 binding cases](bindings/fixture.py) also compare integer, text, BLOB and NULL parameters on both sources.
+  [1,568 binding cases](bindings/fixture.py) also compare integer, text, BLOB and NULL parameters on both sources.
   [BINARY equality and text ranges](docs/indexes.md#text-and-blob-parameters) can use a covering index.
   `make bindings-indexes` compares the Linux read traces with scans. Byte seeks need BINARY.
   [Parameter slices](bindings/README.md#what-was-checked) have checked bounds and contents.
   Foreign pointer validity and the lifetime of the buffer remain caller responsibilities.
 
-The indexed [writer](writer/README.md#create-a-unique-index) uses the fixed items schema and one index leaf.
+The [fresh writer](writer/README.md#create-a-unique-index) builds a two-level unique index for fixed items.
+At 4,096 full-width keys both readers agree before and after SQLite deletes and reuses a promoted rank.
+The rollback harness still requires a single index leaf for both images.
 Check script conflicts before persistence. Run `make writer-test crash-verify` after changing the shared parser.
 Keep `make joins` and the [three ordered lists](docs/dialect.md#ordered-track-lists) separate from the pinned sample.
 The [album lookup](docs/indexes.md#aggregating-one-key) takes four data page visits, down from 58 with a scan.

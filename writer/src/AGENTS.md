@@ -24,4 +24,7 @@
   the prefix, then a four-byte next link per overflow page. Test a partial tail and an exact multiple.
 - Keep page two as the table root. Every interior cell contains a left page number and that subtree’s
   maximum signed key. Store the rightmost pointer in the header. Test both sides of a separator.
+- For fresh index builds promote a complete rank/rowid pair exactly once. Never copy a table separator
+  rule into an index. Append leaves after table and overflow pages, then refresh the database size.
+  Test 185/186 and 371/372 full-width pairs. Keep recovery on one index leaf until crash tests cover splits.
 - Update these rules where an invariant changes. Keep unsupported inputs out of stdout.

@@ -33,11 +33,11 @@ fn entry(item: &Item) -> Check<Vec<u8>> {
 }
 
 pub fn indexed_image(items: &[Item], version: u32) -> Check<Vec<u8>> {
-    indexed_rows(items.iter().collect(), version)
+    indexed_rows(items.iter().collect(), version, false)
 }
 
 // Sort borrowed rows so the SQL state can survive encoding a before-image.
-pub fn indexed_rows(mut items: Vec<&Item>, version: u32) -> Check<Vec<u8>> {
+pub fn indexed_rows(mut items: Vec<&Item>, version: u32, fresh: bool) -> Check<Vec<u8>> {
     let mut table = Table::new("items", DDL)?;
     allocate(&mut table.image)?;
     definition(&mut table.image, &mut table.schema, "by_rank", "items", 3, INDEX)?;
@@ -48,18 +48,59 @@ pub fn indexed_rows(mut items: Vec<&Item>, version: u32) -> Check<Vec<u8>> {
     }
     let mut image = table.complete()?;
     items.sort_unstable_by_key(|r| r.rank);
-    let page = &mut image[2 * PAGE..3 * PAGE];
-    let mut leaf = Page::start(page, 0, false);
-    page[0] = 10;
-    let mut previous = -1i64;
-    for item in items.iter() {
-        if item.rank == previous { return Err("UNIQUE failed: items.rank"); }
-        leaf.append(page, &entry(item)?).map_err(|_| "index leaf full")?;
-        previous = item.rank;
+    for pair in items.windows(2) {
+        if pair[0].rank == pair[1].rank { return Err("UNIQUE failed: items.rank"); }
     }
+    build_index(&mut image, &items, fresh)?;
+    let pages = image.len() / PAGE;
+    be32(&mut image, 28, pages);
     be32(&mut image, 24, version as usize);
     be32(&mut image, 92, version as usize);
     Ok(image)
+}
+
+fn build_index(image: &mut Vec<u8>, items: &[&Item], fresh: bool) -> Check<()> {
+    // Preserve the original bytes whenever a single leaf suffices.
+    let page = &mut image[2 * PAGE..3 * PAGE];
+    let mut leaf = Page::start(page, 0, false);
+    page[0] = 10;
+    let mut used = 0;
+    for item in items {
+        if leaf.append(page, &entry(item)?).is_err() { break; }
+        used += 1;
+    }
+    if used == items.len() { return Ok(()); }
+    if !fresh { return Err("index leaf full"); }
+
+    // Two 8-byte integers, three header bytes, a one-byte payload length
+    // and a two-byte pointer. Spread rows evenly, reserving one real
+    // index entry between each pair of leaves for the parent.
+    let capacity = (PAGE - 8) / 22;
+    let mut children = items.len() / (capacity + 1) + 1;
+    let mut root = vec![0u8; PAGE];
+    let mut parent = Page::start(&mut root, 0, true);
+    root[0] = 2;
+    let mut start = 0;
+    while children > 0 {
+        let end = start + (items.len() - start - (children - 1)) / children;
+        let child = allocate(image)?;
+        let page = &mut image[(child - 1) * PAGE..child * PAGE];
+        let mut leaf = Page::start(page, 0, false);
+        page[0] = 10;
+        for item in &items[start..end] { leaf.append(page, &entry(item)?)?; }
+        children -= 1;
+        if children == 0 {
+            be32(&mut root, 8, child);
+        } else {
+            let mut divider = vec![0u8; 4];
+            be32(&mut divider, 0, child);
+            divider.extend_from_slice(&entry(items[end])?);
+            parent.append(&mut root, &divider).map_err(|_| "index root full")?;
+            start = end + 1;
+        }
+    }
+    image[2 * PAGE..3 * PAGE].copy_from_slice(&root);
+    Ok(())
 }
 
 pub fn indexed_args(args: &[String]) -> Check<Vec<u8>> {
@@ -72,5 +113,5 @@ pub fn indexed_args(args: &[String]) -> Check<Vec<u8>> {
         items.push(Item { id, rank, value: args[i + 2].clone() });
         i += 3;
     }
-    indexed_image(&items, 1)
+    indexed_rows(items.iter().collect(), 1, true)
 }

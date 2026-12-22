@@ -68,7 +68,8 @@ must be free. Updating or deleting a row frees its old rank.
 
 Use the names and types shown here. INSERT takes all three fields.
 UPDATE can change the rank, the value or both. UPDATE and DELETE select
-one id. The index is required and must fit on one 4 KiB page.
+one id. The index is required. Fresh files can span multiple index pages.
+The crash harness still requires both states to fit a single index leaf.
 The [tests](test_script.py) compare the file with the equivalent
 `--indexed` image and check lookups through the index in both readers.
 
@@ -117,9 +118,15 @@ The `--indexed` mode takes triples of ID, rank and text, in any row order.
 It builds `items(id INTEGER PRIMARY KEY, rank INTEGER NOT NULL CHECK(rank >= 0),
 value TEXT NOT NULL)` and a unique index named `by_rank`. The index stores
 a pair of signed integers per row. Each pair uses the shortest SQLite
-serial types, including the zero and one constants. The table may split or
-spill, but the index must fit in one 4 KiB leaf. A duplicate ID, repeated
-rank, negative rank or full index fails before output.
+serial types, including the zero and one constants. Page three holds either
+a leaf or a root pointing to leaves. Each separator in the root owns one
+rank and rowid. Its children omit that pair. A duplicate ID, repeated
+rank, negative rank or full root fails before output.
+
+With eight-byte ranks and rowids, 185 entries fit on a 4 KiB leaf.
+Entry 186 splits the index. The [4,096-row test](test_indexed.py) checks
+23 leaves and 22 root entries. SQLite then deletes through the first
+separator and reuses its rank. Both readers check every pair again.
 
 ```python
 image = subprocess.check_output(["bazel-bin/writer/writer", "--indexed",

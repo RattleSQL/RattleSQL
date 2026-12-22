@@ -136,6 +136,14 @@ class Batches(unittest.TestCase):
                             "DELETE FROM items WHERE id=1; DROP TABLE items"]:
             self.reject_sql(unsupported)
 
+    def test_multi_page_index_stays_out_of_recovery(self):
+        grow = "INSERT INTO items VALUES " + ",".join(f"({i},{i},'x')" for i in range(100, 700)) + ";"
+        for seed, edits in [(sql_crash.INITIAL, grow), (sql_crash.INITIAL + grow, sql_crash.EDITS)]:
+            result = execute(self.root, "commit", ["sql", seed, edits])
+            self.assertEqual((result.returncode, result.stdout), (1, b""))
+            self.assertIn(b"index leaf full", result.stderr)
+            self.assertEqual(list(self.root.iterdir()), [])
+
     def reject_sql(self, edits):
         result = execute(self.root, "commit", ["sql", sql_crash.INITIAL, edits])
         self.assertEqual((result.returncode, result.stdout), (1, b""))

@@ -60,11 +60,38 @@ class Indexed(unittest.TestCase):
                 db.execute("INSERT INTO items VALUES (500,-1,'invalid')")
         self.check([(i, 500 if i == 0 else r, v) for i, r, v in rows if i != -1])
 
+    def test_promoted_keys_and_native_rebalance(self):
+        # Both integers need eight bytes. 185 entries fit, the next one
+        # needs an interior root. 371 fills two leaves plus one divider.
+        for n, dividers in [(185, 0), (186, 1), (371, 1), (372, 2), (4096, 22)]:
+            with self.subTest(n=n):
+                self.path.unlink(missing_ok=True)
+                rows = [(-(1 << 63) + i, (1 << 62) - i, "x" if i else "雪" * 3000) for i in range(n)]
+                self.write(rows)
+                data = self.path.read_bytes()
+                self.assertEqual(int.from_bytes(data[28:32], "big") * 4096, len(data))
+                root = data[8192:12288]
+                self.assertEqual(root[0], 2 if dividers else 10)
+                self.assertEqual(int.from_bytes(root[3:5], "big"), dividers or n)
+                self.check(rows)
+                if not dividers:
+                    continue
+                # Delete the first promoted key and most of its left child.
+                pos = int.from_bytes(root[12:14], "big")
+                rank = int.from_bytes(root[pos+8:pos+16], "big")
+                self.assertEqual(rank, sorted(r for _, r, _ in rows)[(n-dividers)//(dividers+1)])
+                with closing(sqlite3.connect(self.path)) as db, db:
+                    with self.assertRaises(sqlite3.IntegrityError):
+                        db.execute("INSERT INTO items VALUES(1,?,'duplicate')", (rank,))
+                    db.execute("DELETE FROM items WHERE rank<=?", (rank,))
+                    db.execute("INSERT INTO items VALUES(1,?,'reused')", (rank,))
+                self.check([row for row in rows if row[1] > rank] + [(1, rank, "reused")])
+
     def test_rejections_before_output(self):
         cases = [(["1", "0", "t", "1", "1", "u"], "rowids"),
                  (["1", "0", "t", "2", "0", "u"], "UNIQUE"),
                  (["0", "-1", "t"], "CHECK"), (["1"], "triples"),
-                 ([str(x) for i in range(600) for x in (i, i, "x")], "index leaf full")]
+                 ([str(x) for i in range(600) for x in (i, min(i, 598), "x")], "UNIQUE")]
         for args, reason in cases:
             with self.subTest(reason=reason):
                 p = subprocess.run([WRITER, "--indexed", *args], capture_output=True, timeout=10)
