@@ -188,6 +188,11 @@ outside RattleSQL packages.
   [test_summary_rowid_bounds](../../tests/test_group.py) puts the
   [5, 3, 10 sequence](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/vdbe/execute.rs#L21297-L21333)
   on three different index keys and checks the result against SQLite.
+  Extend Turso’s [HAVING alias](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/groupby/default.sqltest#L259-L267)
+  case to filtered rowid bounds in `test_having_rowid_bounds`. As in
+  [ungrouped aggregation](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/translate/aggregation.rs#L86-L107),
+  a false or unknown HAVING condition skips the result. `test_having_null` checks explicit NULL tests
+  on the final value, including the [postfix syntax](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/where/default.sqltest#L32-L37).
 * [BareColumnRowCheck](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/translate/aggregation.rs#L290-L326)
   describes which row supplies plain output columns in an aggregate. The [group buffer](../../src/group.rt)
   keeps one row index, including when a filtered MIN or MAX has no winner.

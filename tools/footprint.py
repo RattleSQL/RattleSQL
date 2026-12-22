@@ -189,7 +189,7 @@ def grouped_counts(monitor, path, baseline):
                 measure(monitor, path, "Baseline", sql, size, visits, answer, binary=baseline)
             measure(monitor, path, "Distinct", sql, size, visits, answer)
         for name, sql in (("Measures", scale.GROUP_SUMMARY), ("Flag pairs", scale.PAIR_SUMMARY),
-                          ("IN pairs", scale.DISTINCT_PAIRS)):
+                          ("ID bounds", scale.PAIR_BOUNDS + " ORDER BY 1,2"), ("IN pairs", scale.DISTINCT_PAIRS)):
             rows = db.execute(sql).fetchall()
             answer = "".join(json.dumps(row, separators=(",", ":")) + "\n" for row in rows)
             measure(monitor, path, name, sql, ROWS, pages, answer)

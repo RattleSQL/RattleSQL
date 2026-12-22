@@ -7,6 +7,8 @@
   [the Makefile](../Makefile). Test cold setup for pin changes and warm rebuilds for dependency changes.
   Stage fast binaries under .local/ and rename after success. Parallel SDK and crash tests can rebuild
   the same transaction binary. A failed build must leave the previous executable in place.
+  Finish comparisons against bazel-bin/rattlesql before rebuilding changed sources. Bazel can remove
+  that path during linking. For a baseline, copy the checked binary under .local/ and set RATTLESQL_BIN.
 - `matrix.py` owns the small comparison fixture. `trace.py` checks page reads. `projection.py` counts
   whole pages and four-byte overflow links separately.
   `scale.py` measures a separate million-row workload. `footprint.py` uses `peak.c` to measure only
@@ -21,8 +23,9 @@
   For grouped flags compare unequal counts at 65,536 inputs, one row beyond and a million rows.
   Check the page visits and both SDK paths. Keep two FILTER counts as a control. For GROUP_SUMMARY
   the middle group must survive a zero filtered count. PAIR_SUMMARY groups in reverse projection order.
-  Keep the duplicate and NULL picks. DISTINCT_PAIRS must return the same four keys with the same
-  page and decode counts. Measure both queries with footprint.py --groups.
+  Keep the duplicate and NULL picks. DISTINCT_PAIRS and PAIR_BOUNDS must return the same four keys
+  and page counts. In PAIR_BOUNDS only the group containing ID 1 has no next ID. Test both HAVING
+  conditions in make summaries. Measure the full groups with footprint.py --groups.
   In Distant IDs keep ON independent of the exact IDs so only the two WHERE terms enable seeks.
   Check one decoded record per input and compare the labels and gap in both SDKs.
   For adjacent IDs, keep the key offset at two because the fixture uses odd rowids. Compare reads
@@ -148,6 +151,8 @@
   Derive both IMPORT_RANGE counts independently from FILTER. Albums 1 and 3 overlap after track 3.
   For RESUME_TRACKS compare all 77 cutoffs with the 27 displayed IDs in album order. Require six visits
   on the album index. The next ID can be on a different album from the next index entry.
+  In IMPORT_CHECKS require the eight albums to split into two complete and six unfinished at track 10.
+  Check the Track table root for the comparison groups and the album index for grouped ID bounds.
   Count only fixed requests in make turso-compare, including IMPORT_BOUNDS. Keep slider sweeps separate.
   Keep the four-row TrackId scan and forced 76-entry index control. Both visit two pages, on different roots.
   On the same 76 tracks compare AVG with AVG(DISTINCT ...) over the entire range. Check one track left,

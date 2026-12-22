@@ -409,7 +409,55 @@ class GroupTests(DatabaseCase):
             self.cli(f"SELECT k,{expr} FROM t INDEXED BY ix GROUP BY k", error=True)
         base = "SELECT k,count(oid),max(oid) FROM t INDEXED BY ix "
         self.cli(base + "WHERE k>8 AND k<10 GROUP BY k", error=True)
-        self.cli(base + "GROUP BY k HAVING max(oid)>0", error=True)
+        self.compare(base + "GROUP BY k HAVING max(oid)>0 ORDER BY k")
+        for condition in ("max(id)>0", "min(rowid)>0", "max(k)>0"):
+            self.cli("SELECT count(*) FROM t HAVING " + condition, error=True)
+
+    def test_having_null(self):
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,k INTEGER,v INTEGER); CREATE INDEX ix ON t(k)",
+                    512, [(-2, None, 2), (1, 1, None), (2, 1, None), (3, 2, 1), (4, 2, None), (5, 3, 2)])
+        for test in ("IS NULL", "IS NOT NULL", "ISNULL", "NOTNULL", "NOT NULL"):
+            for hint in ("", "INDEXED BY ix", "NOT INDEXED"):
+                source = f" FROM t {hint} GROUP BY k HAVING "
+                self.compare("SELECT k,min(id) FILTER (WHERE id>2) AS lo" + source +
+                             f"lo {test} AND max(id) IS NOT NULL ORDER BY k DESC LIMIT 2 OFFSET 1",
+                             "SELECT k,max(rowid) FILTER (WHERE rowid<0) AS hi" + source +
+                             f"hi {test} ORDER BY k")
+            self.compare(f"SELECT k,sum(v) AS s FROM t GROUP BY k HAVING s {test} ORDER BY k",
+                         f"SELECT k,count(*) FROM t GROUP BY k HAVING avg(v) {test} ORDER BY k",
+                         f"SELECT k,count(*) FROM t GROUP BY k HAVING count(*) / 0 {test} ORDER BY k",
+                         f"SELECT min(id),count(*) FROM t WHERE id>9 HAVING min(id) {test}",
+                         f"SELECT count(*) FROM t WHERE id>9 HAVING count(*) {test}",
+                         f"SELECT sum(v) FROM (SELECT v FROM t LIMIT 0) q HAVING sum(v) {test}")
+        for condition in ("lo IS", "lo IS NOT", "lo IS 0", "lo IS ?", "lo = NULL", "lo NOT NULL NULL",
+                          "lo IS NULL OR count(*)>0"):
+            self.cli("SELECT min(id) AS lo FROM t HAVING " + condition, error=True)
+
+    def test_having_rowid_bounds(self):
+        # Turso's grouped HAVING case uses a numeric alias and orders by
+        # that alias. A filtered alias and the raw aggregate can differ.
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,k INTEGER); CREATE INDEX ix ON t(k)", 512,
+                    [(-2**63, 1), (-1, 2), (0, None), (3, 1), (5, 3), (2**63-1, 2)])
+        for hint in ("", "INDEXED BY ix", "NOT INDEXED"):
+            source = " FROM t " + hint
+            self.compare(
+                "SELECT k,max(id) AS last_id" + source + " GROUP BY k HAVING last_id>=0 ORDER BY last_id",
+                "SELECT k,min(id) FILTER (WHERE id>0) AS lo" + source +
+                " GROUP BY k HAVING lo>0 AND min(id)<0 ORDER BY lo",
+                "SELECT k,max(id) FILTER (WHERE id<0) AS hi" + source +
+                " GROUP BY k HAVING hi<0 AND max(id)>0 ORDER BY k DESC LIMIT 1 OFFSET 1",
+                "SELECT k,count(*)" + source + " GROUP BY k HAVING min(_rowid_)<0 AND max(oid)>0 ORDER BY k",
+                "SELECT count(DISTINCT k)" + source + " HAVING max(t.id)>9007199254740992",
+                "SELECT count(DISTINCT k),min(id) FILTER (WHERE id>9) AS first_id" + source +
+                " HAVING first_id>0 AND min(id)<0",
+                "SELECT count(DISTINCT k)" + source + " WHERE k BETWEEN 5 AND 2 HAVING max(id)>0")
+        self.compare("SELECT id>0 AS positive,min(id) AS lo FROM t GROUP BY positive HAVING lo<=0 ORDER BY lo",
+                     "SELECT k>1 AS flag,count(*) FROM t GROUP BY flag HAVING max(id)>0 ORDER BY flag",
+                     "SELECT k,min(id) AS first_id FROM t GROUP BY k HAVING first_id+1>1 ORDER BY k")
+        for sql in ("SELECT max(k) AS hi FROM t HAVING hi>0",
+                    "SELECT count(*) FROM (SELECT id FROM t) q HAVING max(id)>0",
+                    "SELECT max(id) AS k FROM t HAVING k>0"):
+            self.cli(sql, error=True)
 
     def test_ordered_count_limits(self):
         self.create("""CREATE TABLE t(k INTEGER);
@@ -1362,7 +1410,17 @@ class GroupTests(DatabaseCase):
                 "GROUP BY f ORDER BY f",
                 "SELECT v=1 AS f,sum(id),count(v) FROM t WHERE id<0 GROUP BY f ORDER BY f",
             )
-            for expr in ("min(id)", "max(v)", "sum(DISTINCT v)", "group_concat(v)"):
+            if layout:
+                self.assertIn("sort row or field limit", self.cli(
+                    "SELECT v=1 AS f,min(id) FROM t GROUP BY f ORDER BY f", error=True))
+            else:
+                self.compare("SELECT v=1 AS f,min(id),max(oid) FROM t GROUP BY f ORDER BY f",
+                             "SELECT v=1 AS f,id<100 AS early,count(*),min(id) FILTER (WHERE id>20),"
+                             "max(id) FILTER (WHERE v IS NULL) AS hi FROM t GROUP BY early,f ORDER BY hi,f,early",
+                             "SELECT v=1 AS f,count(*) FROM t GROUP BY f HAVING max(id)>65536 ORDER BY f",
+                             "SELECT v=1 AS f,max(id) FILTER (WHERE id<3) AS hi FROM t "
+                             "GROUP BY f HAVING hi>0 ORDER BY hi,f")
+            for expr in ("min(r)", "max(v)", "sum(DISTINCT v)", "group_concat(v)"):
                 self.assertIn("sort row or field limit", self.cli(
                     f"SELECT v=1 AS f,{expr} FROM t GROUP BY f ORDER BY f", error=True))
         # No group is delivered if another group's sum overflows late.

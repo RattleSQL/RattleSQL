@@ -144,6 +144,17 @@ def parameter_cases(path):
              "FROM pairs WHERE y IN (?,2,NULL,?)", [4, 4, 1, 2]),
             ("SELECT count(*),min(rowid),max(_rowid_) FROM pairs INDEXED BY pair_key WHERE y BETWEEN ? AND ?", [3, 1]),
             ("SELECT min(id) FILTER (WHERE id>?),max(id) FROM pairs NOT INDEXED WHERE y IS ?", [None, 2]),
+            ("SELECT y,min(id) FILTER (WHERE id>?) AS next_id FROM pairs INDEXED BY pair_key "
+             "GROUP BY y HAVING next_id>? ORDER BY y", [2, 2]),
+            ("SELECT y>? AS bucket,count(*),min(id),max(id) FROM pairs GROUP BY bucket "
+             "HAVING min(id)<? ORDER BY bucket", [1, 4]),
+            ("SELECT count(DISTINCT y) FROM pairs HAVING max(rowid)>?", [2**63-1]),
+            ("SELECT y,min(id) FILTER (WHERE id>?) AS lo FROM pairs INDEXED BY pair_key "
+             "GROUP BY y HAVING lo IS NULL ORDER BY y", [4]),
+            ("SELECT avg(id) FILTER (WHERE id>?) AS n FROM pairs HAVING n NOTNULL", [None]),
+            ("SELECT count(*) FROM pairs HAVING count(*) / ? IS NULL", [0]),
+            ("SELECT id>? AS flag,max(id) FILTER (WHERE id<=?) AS hi FROM pairs GROUP BY flag "
+             "HAVING max(id)>? ORDER BY flag", [2, None, 1]),
             ("SELECT count(DISTINCT y),sum(id>?),avg(id>?),avg(DISTINCT id>?) FROM pairs INDEXED BY pair_key",
              [4, 4, 4]),
             ("SELECT count(DISTINCT y),sum(id>?),avg(id>?),avg(DISTINCT id>?) FROM pairs NOT INDEXED",
@@ -2122,6 +2133,10 @@ DATA_ERRORS = [
 
 
 REJECTED = [
+    ("SELECT count(*) FROM pairs HAVING max(id) IS ?", [None]),
+    ("SELECT min(id) AS lo FROM pairs HAVING lo IS NOT ?", [1]),
+    ("SELECT count(*) FROM pairs HAVING max(y)>?", [0]),
+    ("SELECT min(y) AS first_y FROM pairs GROUP BY x HAVING first_y>?", [0]),
     ("SELECT count(DISTINCT y),max(x) FROM pairs INDEXED BY pair_key LIMIT ?", [0]),
     ("SELECT count(DISTINCT y),avg(id>x) FROM pairs INDEXED BY pair_key LIMIT ?", [0]),
     ("SELECT count(DISTINCT y),sum(id>?) FROM pairs INDEXED BY pair_key", [b"1"]),

@@ -174,6 +174,9 @@ keep embedded dots. Only the `main` database is available.
 
 A table filter or GROUP BY can use an unqualified alias for a source column.
 HAVING can refer to a numeric aggregate by its alias, including a calculated total.
+On main, MIN and MAX of a rowid or its INTEGER PRIMARY KEY alias also qualify.
+Use [IS NULL or IS NOT NULL](indexes.md#which-albums-are-finished) on these results
+to check whether a filter left any values. COUNT returns zero on an empty input.
 In these clauses a source column with the same name wins. ORDER BY prefers the
 output label. Qualify a source column to make that choice explicit.
 
@@ -2276,7 +2279,8 @@ using COUNT, SUM, AVG or TOTAL can exceed 65,536 input rows. With DISTINCT,
 On a rowid table the summary can include [MIN and MAX of the rowid](indexes.md#resuming-an-import)
 or its INTEGER PRIMARY KEY alias. Each FILTER can leave its own result NULL.
 [Measurements](measurements.md#a-million-rows-one-summary) cover a table and a subquery.
-These aggregates can also [stream by one or two comparisons](measurements.md#two-comparisons),
+Counts, sums, averages, totals and rowid bounds can also
+[stream by one or two comparisons](measurements.md#two-comparisons),
 including separate FILTER clauses. Only the observed groups appear. A NULL group
 is possible, and a filter that rejects every row leaves the group in the result.
 For a single indexed key, [grouped counts](indexes.md#counting-tracks-per-album)
@@ -2292,9 +2296,12 @@ only the [requested page](measurements.md#a-million-groups) has to fit the sort
 buffer. For other orders, a LIMIT plus OFFSET of at most 65,536 bounds the
 number of retained candidates.
 Other grouped queries use the sort limits above for input and output separately,
-with up to 64 explicit outputs. Extra ordering and filter fields count toward the buffer limits. Join up to eight HAVING comparisons with AND. Compare a count, sum,
-total, average or numeric aggregate alias with an integer, a finite REAL literal
-or an integer parameter. The aggregate can include one arithmetic operation, as in
+with up to 64 explicit outputs. Extra ordering and filter fields count toward
+the buffer limits. Join up to eight HAVING conditions with AND. Compare a count,
+sum, total, average, rowid minimum or maximum, or a numeric aggregate alias with
+an integer, a finite REAL literal or an integer parameter. For NULL tests, use
+`IS NULL`, `IS NOT NULL`, `ISNULL`, `NOTNULL` or `NOT NULL`.
+The aggregate can include one arithmetic operation, as in
 `HAVING sum(Milliseconds)/60000 >= 90`. HAVING runs before ordering and
 pagination.
 

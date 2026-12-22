@@ -47,6 +47,12 @@ impl Kind {
     // actual extremum, leaving the standalone functions type preserving.
     pub fn operand(&self) -> bool { self.numeric() || matches!(self, Kind::Min | Kind::Max) }
 
+    // A resolved rowid has integer storage. Other MIN/MAX arguments can
+    // be text or BLOBs, even under an INTEGER declaration.
+    pub fn rowid_bound(&self, slot: usize, width: usize) -> bool {
+        slot == width && matches!(self, Kind::Min | Kind::Max)
+    }
+
     pub fn distinct(&self) -> bool {
         matches!(self, Kind::Count(true) | Kind::Sum(true) | Kind::Avg(true) | Kind::Total(true) | Kind::List(true, _, _))
     }
@@ -920,7 +926,7 @@ impl Groups {
             match kind {
                 Kind::Key if self.by.iter().any(|&(slot, _)| slot == slots[i]) => {}
                 Kind::Constant => {}
-                Kind::Min | Kind::Max if !self.explicit && slots[i] == width => {}
+                k if k.rowid_bound(slots[i], width) => {}
                 k if k.numeric() => {
                     if k.distinct() {
                         let (_, key) = self.computed.get(slots[i].checked_sub(width + 1)?)?;

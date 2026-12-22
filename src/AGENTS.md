@@ -302,7 +302,7 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   denominators. SUM(false) is zero and COUNT(false) adds one. Check test_comparison_aggregates and
   test_comparison_aggregate_pages. On a table stream include the extra slots in the width check.
   GroupKeys always has two fields. Use add_flag on those fields instead of appending computed keys.
-  A scalar comparison can use a required WHERE key even without count(DISTINCT key). Let group_seek
+  A scalar comparison or rowid extremum can use a required WHERE key without count(DISTINCT key). Let group_seek
   validate the candidate. Prefer an existing rowid interval unless forced. Test test_comparison_summary_intervals,
   test_comparison_interval_pages and compare the first four tracks in make catalogue.
   Reverse both key and rowid only for native descending key order. Check test_ordered_counts,
@@ -472,14 +472,17 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   Keep the two bits in first_flag private to each aggregate and group, after FILTER. Sharing the evaluated flag
   must never consume a sibling's first match. Test test_distinct_comparisons and test_streaming_summary.
   A literal takes no input. Reserve its output and apply it once, even on an empty table.
-  For scalar MIN/MAX of the rowid compare signed IDs across key runs, after each FILTER.
+  For MIN/MAX of the rowid compare signed IDs across key runs, after each FILTER.
   Use the index entry's second field or the table row's id. Test test_summary_rowid_bounds and
   test_summary_rowid_pages. Keep extrema of stored columns and bare results buffered to retain
   the winning row. Qualify each input once per measure, then share Groups::complete
   for expressions, HAVING and window slots. Check test_streaming_summary and make summaries.
-  Stream one or two computed flags with the same numeric aggregates. Append keys before stepping
-  either scan. Use GROUP BY order for bucket digits and map them back by slot, including hidden and
-  repeated keys. Check all nine combinations in test_streaming_flag_pairs and run test_flag_pair_pages.
+  Stream one or two computed flags with the same numeric aggregates and per-group rowid bounds.
+  In group_field allow numeric HAVING on MIN/MAX only after resolving the rowid slot. Keep a filtered
+  alias separate from a raw aggregate. Apply NULL tests after calculation and before pagination.
+  Check test_having_rowid_bounds, test_having_rowid_pages, test_having_null and test_having_null_pages.
+  Append keys before stepping either scan. Use GROUP BY order for bucket digits. Map hidden and repeated
+  keys back by slot. Check all nine combinations in test_streaming_flag_pairs and run test_flag_pair_pages.
   Count every group row before FILTER. Store a separate measure for each filtered count, including
   hidden operands. Preserve the grouping direction for ties and pass observed groups through complete.
   Check test_streaming_flags, test_streaming_flag_measures and test_grouped_flag_pages.

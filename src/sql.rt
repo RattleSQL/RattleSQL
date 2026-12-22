@@ -3089,7 +3089,7 @@ fn group_field(t: &mut Tokens<'_>, table: &Table, visible: &Scope, names: &[Stri
     let Item { field, kind, argument, .. } = bound_operand(t, params, next, false, true)?.bind(table, visible)?;
     if t.eat("as") { return Err(PrepareError::Sql("unexpected group expression alias")); }
     validate_owner(&field, visible)?;
-    if having && !kind.numeric() {
+    if having && !kind.operand() {
         if matches!(kind, Kind::Key) && field.owner.is_none() {
             if let Some(name) = &field.column {
                 if let Some(alias) = visible.fallback(table, name) {
@@ -3101,7 +3101,8 @@ fn group_field(t: &mut Tokens<'_>, table: &Table, visible: &Scope, names: &[Stri
                             matches!(calc, Calculation::Arithmetic(_) | Calculation::Key(_) | Calculation::Round),
                         Some((_, Transform::Case(..) | Transform::Concat(..))) => false,
                         Some(_) => true,
-                        None => kinds[alias.output].numeric(),
+                        None => kinds[alias.output].numeric()
+                            || kinds[alias.output].rowid_bound(slots[alias.output], table.cols.len()),
                     };
                     if numeric { return Ok(alias.output); }
                 }
@@ -3121,6 +3122,9 @@ fn group_field(t: &mut Tokens<'_>, table: &Table, visible: &Scope, names: &[Stri
         table.cols.len()
     };
     let key = argument_slot(table, visible, key, argument, computed)?;
+    if having && !kind.numeric() && !kind.rowid_bound(key, table.cols.len()) {
+        return Err(PrepareError::Sql("HAVING requires a numeric aggregate or alias"));
+    }
     for i in 0..slots.len() {
         // ORDER BY sum(n) needs the original sum even when the SELECT
         // projects sum(n)*-1. Aliases and positions still see that output.
@@ -4479,9 +4483,16 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
                 let key = group_field(&mut t, &table, visible, &column_names, &mut slots, &mut kinds,
                                       &transforms, &filters, &mut computed, true, params, &mut next)?;
                 let calc = scalar::calculation(&mut t, params, &mut next, false)?;
-                let op = t.next()?;
-                let n = numeric_bound(&mut t, params, &mut next, false)?;
-                having.push((key, calc, bound_test(op, n)?));
+                // A filtered aggregate can be NULL even in a nonempty group.
+                // Test the finished value, including any alias calculation.
+                let test = if let Some(negated) = null_test(&mut t)? {
+                    if negated { Test::Present } else { Test::Missing }
+                } else {
+                    let op = t.next()?;
+                    let n = numeric_bound(&mut t, params, &mut next, false)?;
+                    bound_test(op, n)?
+                };
+                having.push((key, calc, test));
             }
             if !t.eat("and") { break; }
         }

@@ -372,6 +372,36 @@ class TypedParameters(unittest.TestCase):
                 self.compare_page(ref, db, sql, (pick, bound, cutoff, pick, offset))
         self.assertEqual(self.path.read_bytes(), self.image)
 
+    def test_having_rowid_pages(self):
+        # HAVING on an alias sees the filtered endpoint. Referring to
+        # max(id) directly must still inspect the entire group.
+        bounds = (None, -2**63, -1, 1, 4, 2**63-1)
+        with closing(sqlite3.connect(self.path.as_uri() + "?mode=ro&immutable=1", uri=True)) as ref, \
+                closing(rattlesql.connect_image(self.image)) as db:
+            for cutoff, second, bound, offset in product(bounds, bounds, (-2**63, 1, 5, 2**63-1), (0, 1, 2)):
+                for field in ("hi", "max(id)", "lo"):
+                    sql = ("SELECT y>? AS a,x IN (?,NULL) AS b,min(id) FILTER (WHERE id>?) AS lo,"
+                           "max(id) FILTER (WHERE id<=?) AS hi FROM pairs GROUP BY b,a "
+                           f"HAVING {field}>=? ORDER BY hi DESC,a,b LIMIT 3 OFFSET ?")
+                    self.compare_page(ref, db, sql, (second, cutoff, cutoff, cutoff, bound, offset))
+                for hint in ("", "INDEXED BY pair_key", "NOT INDEXED"):
+                    sql = (f"SELECT y,min(id) FILTER (WHERE id>?) AS next_id FROM pairs {hint} "
+                           "WHERE y IN (?,?,2,NULL) GROUP BY y HAVING next_id>=? AND max(id)>0 "
+                           "ORDER BY y DESC LIMIT 1 OFFSET ?")
+                    self.compare_page(ref, db, sql, (cutoff, second, second, bound, offset))
+        self.assertEqual(self.path.read_bytes(), self.image)
+
+    def test_having_null_pages(self):
+        with closing(sqlite3.connect(self.path.as_uri() + "?mode=ro&immutable=1", uri=True)) as ref, \
+                closing(rattlesql.connect_image(self.image)) as db:
+            for hint, cutoff, test, direction, offset in product(
+                    ("", "INDEXED BY pair_key", "NOT INDEXED"), (None, -2**63, 1, 3, 5, 2**63-1),
+                    ("IS NULL", "IS NOT NULL", "ISNULL", "NOTNULL", "NOT NULL"), ("ASC", "DESC"), (0, 1, 2)):
+                sql = (f"SELECT y,min(id) FILTER (WHERE id>?) AS next_id FROM pairs {hint} "
+                       f"GROUP BY y HAVING next_id {test} AND count(*)>0 ORDER BY y {direction} LIMIT 2 OFFSET ?")
+                self.compare_page(ref, db, sql, (cutoff, offset))
+        self.assertEqual(self.path.read_bytes(), self.image)
+
     def test_grouped_flag_pages(self):
         # A filter can exclude all rows from a measure without removing the group.
         with closing(sqlite3.connect(self.path.as_uri() + "?mode=ro&immutable=1", uri=True)) as ref, \

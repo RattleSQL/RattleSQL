@@ -129,6 +129,28 @@ include a NULL cutoff, an empty range and a range without a distinct count.
 This works because TrackId is the rowid. A MIN or MAX of an ordinary stored
 column, or a bare column from the winning row, still needs the sort buffer.
 
+### Which albums are finished?
+
+After track 10, **albums 2 and 3 are complete**. Album 1 still needs tracks 11–14.
+Use FILTER to find the next track on each album. HAVING keeps the albums with
+no next track.
+
+```sql
+SELECT AlbumId, min(TrackId) FILTER (WHERE TrackId > 10) AS next_id
+FROM Track WHERE AlbumId BETWEEN 1 AND 8
+GROUP BY AlbumId HAVING next_id IS NULL ORDER BY AlbumId;
+```
+
+Switch to `IS NOT NULL` for the six albums with tracks left. Their next
+track IDs are 11, 15, 23, 38, 51 and 63. Moving the filter into WHERE
+would remove completed albums before grouping.
+
+On main, both queries read 76 entries in two index visits. The alias
+sees the filtered minimum. Writing `HAVING min(TrackId) > 10` would test
+the first track on the entire album and drop album 1.
+Run `make catalogue turso-compare` to check the [eleven requests](dialect.md#three-engines),
+including cutoffs 75 and 76, a missing cutoff and a summary without GROUP BY.
+
 ## Counting tracks per album
 
 This page skips the first 30 albums with at least 12 tracks. The cutoff applies

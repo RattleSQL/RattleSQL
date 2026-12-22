@@ -644,6 +644,27 @@ Three grouping keys and DISTINCT on ordinary columns within these groups still u
 65,536-row sort buffer. [Try](https://rattlesql.dev/coverage.html#playlist-lengths)
 the two comparisons on eleven songs.
 
+### First and last IDs in each group
+
+The same four groups can keep the IDs on either side of a cutoff. Each
+filter can leave one side empty. For the two picked events in the middle
+range, the previous ID is 50,001 and the next one is 50,003.
+
+```sql
+SELECT id IN (1,50001,NULL,50003,1) AS picked,
+       id BETWEEN 50001 AND 1500000 AS middle,
+       min(id), max(id),
+       max(id) FILTER (WHERE id <= 50001) AS previous_id,
+       min(id) FILTER (WHERE id > 50001) AS next_id
+FROM events GROUP BY 2,1 ORDER BY 1,2;
+```
+
+At `8912832` this hit the 65,536-row limit. The checked CLI now scans all
+1,000,000 rows on 25,064 table pages, tracking four signed IDs per group.
+Median peak RSS was 2,216 KiB across [three Linux runs](#two-groups).
+Add `HAVING next_id IS NULL` before ORDER BY to keep only the group
+containing ID 1. Run `make summaries` for the CLI, Python and Node checks.
+
 ### Counting distinct tickets
 
 One ticket is missing. How many different tickets are there?
@@ -664,9 +685,9 @@ fixture as SQLite 3.53.1, using one index pass for each query.
 | Categories 256–383, split at ID 370 | 111, 128, 120743 | 120,743 | 328 | 2,168 |
 | Event share after ID 990,000 | 1024, 10000, 0.01, 0.5 | 1,000,000 | 2,644 | 2,180 |
 | Categories 256–383, share after ID 370 | 120632, 120632/120743, 2 | 120,743 | 328 | 2,056 |
-| Categories 256–383, category count and ID bounds | 128, 256, 999807 | 120,743 | 328 | 2,180 |
-| Same range, event count and ID bounds | 120743, 256, 999807 | 120,743 | 328 | 2,188 |
-| Categories, ID bounds for all events and for missing categories | 1024, 1, 1000000, 29, 999978 | 1,000,000 | 2,644 | 2,220 |
+| Categories 256–383, category count and ID bounds | 128, 256, 999807 | 120,743 | 328 | 1,992 |
+| Same range, event count and ID bounds | 120743, 256, 999807 | 120,743 | 328 | 2,176 |
+| Categories, ID bounds for all events and for missing categories | 1024, 1, 1000000, 29, 999978 | 1,000,000 | 2,644 | 2,168 |
 
 The third query counts distinct categories with an event at or before ID 370,
 then those with a later event, then all events in the range. A category

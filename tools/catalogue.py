@@ -306,7 +306,7 @@ IMPORT_SUMMARIES = [
      "count(DISTINCT TrackId>?) AS answers FROM Track WHERE AlbumId BETWEEN ? AND ?",
      [10] * 6 + [1, 8], (1, 2, 76)),
 ]
-TRACK_RANGE = """SELECT count(DISTINCT AlbumId) AS albums,
+ALBUM_ID_BOUNDS = """SELECT count(DISTINCT AlbumId) AS albums,
        min(TrackId) AS first_id, max(TrackId) AS last_id
 FROM Track WHERE AlbumId BETWEEN ? AND ?"""
 RESUME_TRACKS = """SELECT count(DISTINCT AlbumId) AS albums,
@@ -315,14 +315,37 @@ RESUME_TRACKS = """SELECT count(DISTINCT AlbumId) AS albums,
 FROM Track{}
 WHERE AlbumId IN (?, ?, ?)"""
 IMPORT_BOUNDS = [
-    ("import bounds", TRACK_RANGE, [1, 8], (1, 2, 76)),
-    ("interleaved albums", TRACK_RANGE, [1, 3], (1, 2, 14)),
-    ("empty bounds", TRACK_RANGE, [8, 1], (1, 0, 0)),
+    ("import bounds", ALBUM_ID_BOUNDS, [1, 8], (1, 2, 76)),
+    ("interleaved albums", ALBUM_ID_BOUNDS, [1, 3], (1, 2, 14)),
+    ("empty bounds", ALBUM_ID_BOUNDS, [8, 1], (1, 0, 0)),
     ("resume import", RESUME_TRACKS.format(""), [14, 14, 1, 3, 8], (1, 6, 27)),
     ("resume early", RESUME_TRACKS.format(""), [1, 1, 1, 3, 8], (1, 6, 27)),
     ("unknown bounds", RESUME_TRACKS.format(""), [None, None, 1, 3, 8], (1, 6, 27)),
     ("track interval", "SELECT count(*),min(TrackId),max(TrackId) FROM Track WHERE AlbumId BETWEEN ? AND ?",
      [1, 8], (1, 2, 76)),
+]
+ID_GROUPS = """SELECT TrackId <= ? AS imported, count(*) AS tracks,
+  min(TrackId) AS first_id, max(TrackId) AS last_id
+FROM Track WHERE TrackId <= ?
+GROUP BY imported HAVING last_id >= ? ORDER BY imported"""
+NEXT_PER_ALBUM = """SELECT AlbumId, min(TrackId) FILTER (WHERE TrackId > ?) AS next_id
+FROM Track{} WHERE AlbumId BETWEEN ? AND ?
+GROUP BY AlbumId HAVING next_id"""
+UNFINISHED = NEXT_PER_ALBUM + " > ? ORDER BY AlbumId"
+COMPLETE = NEXT_PER_ALBUM + " IS NULL ORDER BY AlbumId"
+OPEN_ALBUMS = NEXT_PER_ALBUM + " IS NOT NULL ORDER BY AlbumId"
+IMPORT_CHECKS = [
+    ("remaining group", ID_GROUPS, [14, 76, 15], (1, 3, 76)),
+    ("both groups", ID_GROUPS, [14, 76, 1], (2, 3, 76)),
+    ("null group", ID_GROUPS, [None, 76, 1], (1, 3, 76)),
+    ("unfinished", UNFINISHED.format(""), [10, 1, 8, 10], (6, 2, 76)),
+    ("finished", UNFINISHED.format(""), [76, 1, 8, 76], (0, 2, 76)),
+    ("last album", ALBUM_ID_BOUNDS + " HAVING max(TrackId)>?", [1, 8, 75], (1, 2, 76)),
+    ("nothing left", ALBUM_ID_BOUNDS + " HAVING max(TrackId)>?", [1, 8, 76], (0, 2, 76)),
+    ("complete albums", COMPLETE.format(""), [10, 1, 8], (2, 2, 76)),
+    ("open albums", OPEN_ALBUMS.format(""), [10, 1, 8], (6, 2, 76)),
+    ("all albums done", COMPLETE.format(""), [76, 1, 8], (8, 2, 76)),
+    ("last to finish", OPEN_ALBUMS.format(""), [75, 1, 8], (1, 2, 76)),
 ]
 REMAINING_SHARE = """SELECT sum(TrackId > ?) AS remaining, avg(TrackId > ?) AS share
 FROM Track{} WHERE AlbumId BETWEEN ? AND ?"""
@@ -341,7 +364,10 @@ ALBUM_TOTALS = [
     ("album filters", IMPORT_COUNTS, [10, 10], (1, 10, 3503)),
     ("album progress", IMPORT_RANGE, [10, 10, 1, 8], (1, 2, 76)),
 ]
-GROUP_CASES = ALBUM_RANGES + TRACK_FILTERS + ALBUM_TOTALS + IMPORT_SUMMARIES + TRACK_PROGRESS + IMPORT_BOUNDS + [
+GROUP_CASES = ALBUM_RANGES + TRACK_FILTERS + ALBUM_TOTALS + IMPORT_SUMMARIES + TRACK_PROGRESS + IMPORT_BOUNDS
+GROUP_CASES += IMPORT_CHECKS + [
+    ("unfinished index", UNFINISHED.format(" INDEXED BY IFK_TrackAlbumId"), [10, 1, 8, 10], (6, 2, 76)),
+    ("unfinished scan", UNFINISHED.format(" NOT INDEXED"), [10, 1, 8, 10], (6, 58, 3503)),
     ("resume scan", RESUME_TRACKS.format(" NOT INDEXED"), [14, 14, 1, 3, 8], (1, 58, 3503)),
     ("resume index", RESUME_TRACKS.format(" INDEXED BY IFK_TrackAlbumId"), [14, 14, 1, 3, 8], (1, 6, 27)),
     ("tracks left scan", REMAINING_SHARE.format(" NOT INDEXED"), [10, 10, 1, 8], (1, 58, 3503)),
@@ -2522,6 +2548,10 @@ def run(app, env):
                ALBUM_RANGES + TRACK_FILTERS + ALBUM_TOTALS + IMPORT_SUMMARIES + IMPORT_BOUNDS},
             "resume scan": [(root["Track"], 58, 3503)],
             "resume index": [(root["IFK_TrackAlbumId"], 6, 27)],
+            **{name: [(root["Track" if sql == ID_GROUPS else "IFK_TrackAlbumId"], pages, decoded)]
+               for name, sql, _, (_, pages, decoded) in IMPORT_CHECKS},
+            "unfinished index": [(root["IFK_TrackAlbumId"], 2, 76)],
+            "unfinished scan": [(root["Track"], 58, 3503)],
             "import share scan": [(root["Track"], 58, 3503)],
             "import share index": [(root["IFK_TrackAlbumId"], 2, 76)],
             "tracks left": [(root["IFK_TrackAlbumId"], 2, 76)],
@@ -2767,6 +2797,18 @@ def run(app, env):
                 or sequences["empty bounds"]["rows"] != [[0, None, None]]
                 or sequences["track interval"]["rows"] != [[76, 1, 76]]):
             raise ValueError("import endpoints lost a signed id or crossed a filter")
+        unfinished = sequences["unfinished"]
+        if (unfinished != sequences["unfinished index"] or unfinished != sequences["unfinished scan"]
+                or unfinished != sequences["open albums"] or sequences["complete albums"]["rows"] != [[2, None], [3, None]]
+                or sequences["all albums done"]["rows"] != [[i, None] for i in range(1, 9)]
+                or sequences["last to finish"]["rows"] != [[8, 76]]
+                or unfinished["rows"] != [[1, 11], [4, 15], [5, 23], [6, 38], [7, 51], [8, 63]]
+                or sequences["finished"]["rows"] or sequences["nothing left"]["rows"]
+                or sequences["last album"] != sequences["import bounds"]
+                or sequences["both groups"]["rows"] != [[0, 62, 15, 76], [1, 14, 1, 14]]
+                or sequences["remaining group"]["rows"] != [[0, 62, 15, 76]]
+                or sequences["null group"]["rows"] != [[None, 76, 1, 76]]):
+            raise ValueError("HAVING lost a rowid bound or kept a finished album")
         left = sequences["tracks left"]
         if (left != sequences["tracks left scan"] or left != sequences["tracks left index"]
                 or left["rows"] != [progress["rows"][0][1:3]]
