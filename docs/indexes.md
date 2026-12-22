@@ -17,6 +17,29 @@ Chinook file, the reader visits three schema pages and two pages rooted at
 the AlbumId index. Inspect its physical entries with
 `--index IFK_TrackAlbumId`.
 
+## Counting distinct albums
+
+How many albums do the 3,503 tracks belong to?
+
+```sql
+SELECT count(DISTINCT AlbumId) AS albums, count(*) AS tracks FROM Track;
+```
+
+On main this returns `[347,3503]` in **10 index page visits**. Forcing
+`INDEXED BY IFK_TrackAlbumId` gives the same result. With `NOT INDEXED`
+the reader visits 58 table pages. All three decode 3,503 entries, excluding
+three schema pages. Run `make catalogue` on the pinned Chinook snapshot.
+
+Equal album IDs sit together in the index. Each count needs only the current
+ID and whether its own filter has seen a match. A NULL ID never contributes
+to the distinct count. An empty range returns one row with both counts zero.
+
+The query needs a complete ascending BINARY index on one column of a rowid
+table. Other counts can use that key, the rowid or `*`. A key range or
+IN list can narrow the scan. Each FILTER may test the key and rowid.
+For an unindexed column the sort buffer still limits the input to 65,536 rows.
+See [a million tickets](measurements.md#counting-distinct-tickets) for memory use.
+
 ## Counting tracks per album
 
 This page skips the first 30 albums with at least 12 tracks. The cutoff applies

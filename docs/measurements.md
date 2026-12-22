@@ -553,7 +553,7 @@ Pass `--baseline /path/to/older/rattlesql` to compare the smaller input.
 and the file and image APIs in Python and Node. The memory table covers the CLI alone.
 
 Bare columns, MIN, MAX and list aggregates still need [buffer space](cli.md#inspect-and-query).
-DISTINCT can stream inside a numeric aggregate when the argument is a comparison.
+DISTINCT can stream on a comparison or when [counting indexed values](#counting-distinct-tickets).
 An inner sort or join keeps its own limits. Each copied subquery row can
 contain up to 16 MiB of text and BLOBs, including repeated columns.
 
@@ -639,9 +639,37 @@ and decoded 1,000,000 rows. Median peak RSS was 1,932 KiB across
 [three Linux runs](#two-groups), excluding the fixture and SDK copies.
 
 `make summaries` compares both driver paths and the CLI with SQLite 3.53.1.
-Three grouping keys and DISTINCT aggregates on ordinary columns still use the
+Three grouping keys and DISTINCT on ordinary columns within these groups still use the
 65,536-row sort buffer. [Try](https://rattlesql.dev/coverage.html#playlist-lengths)
 the two comparisons on eleven songs.
+
+### Counting distinct tickets
+
+One ticket is missing. How many different tickets are there?
+
+```sql
+SELECT count(DISTINCT ticket), count(ticket), count(*) FROM events;
+```
+
+The checked CLI at `5bd9a9c` hit the 65,536-row sort limit on all three
+queries below. On main the CLI, Python and Node read the same million-event
+fixture as SQLite 3.53.1, using one index pass for each query.
+
+| Query | Result | Entries decoded | Index pages | Median peak RSS, KiB |
+| --- | --- | ---: | ---: | ---: |
+| Tickets | 999999, 999999, 1000000 | 1,000,000 | 2,930 | 2,180 |
+| Same counts for category | 1024, 965518, 1000000 | 1,000,000 | 2,644 | 2,180 |
+| Categories 256–383, split at ID 370 | 111, 128, 120743 | 120,743 | 328 | 2,116 |
+
+The last query counts distinct categories with an event at or before ID 370,
+then those with a later event, then all events in the range. A category
+can appear in both counts. The two filters keep independent state.
+
+Run `make proof summaries`, then `RATTLESQL_BIN=bazel-bin/rattlesql make indexes`
+to compare with a SQLite table scan. For memory, run
+`RATTLESQL_BIN=bazel-bin/rattlesql python3 tools/footprint.py --index-groups`.
+The medians cover three fresh CLI processes on Linux x86-64. Page counts
+exclude schema reads and use 4 KiB pages.
 
 ### A million groups
 

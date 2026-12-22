@@ -4744,31 +4744,40 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
         }
         // A single interval or sorted point seeks preserve adjacent runs.
         // Never discard a residual predicate or apply a rowid bound to an index.
-        let ordered = if !result && join.is_none() && membership.is_none() && table.leading.is_none()
+        // A scalar DISTINCT count needs the same adjacent runs as GROUP BY,
+        // but it must produce one summary even if no entries qualify.
+        let run_key = if !explicit && computed.is_empty() {
+            kinds.iter().zip(&slots).find_map(|(kind, &slot)| {
+                if matches!(kind, Kind::Count(true)) && slot < cols.len() { Some(slot) } else { None }
+            })
+        } else if by.len() == 1 { Some(by[0].0) } else { None };
+        let ordered = run_key.filter(|&key| !result && join.is_none() && membership.is_none() && table.leading.is_none()
             && !matches!(hint, Some(Indexed::NotIndexed))
-            && by.len() == 1 && computed.iter().all(|(_, op)| op.flag())
-            && by[0].0 < cols.len() && !cols[by[0].0].alias
-            && bounds.selected.iter().enumerate().all(|(i, &used)| !used || i == by[0].0)
+            && computed.iter().all(|(_, op)| op.flag())
+            && key < cols.len() && !cols[key].alias
+            && bounds.selected.iter().enumerate().all(|(i, &used)| !used || i == key)
             && kinds.iter().enumerate().all(|(i, kind)| match kind {
-                Kind::Key => slots[i] == by[0].0,
-                Kind::Count(false) => slots[i] == by[0].0 || slots[i] >= cols.len(),
+                Kind::Key => explicit && slots[i] == key,
+                Kind::Count(false) => slots[i] == key || slots[i] >= cols.len(),
+                Kind::Count(true) if !explicit => slots[i] == key,
                 Kind::Count(true) | Kind::Sum(_) | Kind::Avg(_) | Kind::Total(_) => slots[i] > cols.len(),
-                Kind::Min | Kind::Max => slots[i] == cols.len(),
+                Kind::Min | Kind::Max => explicit && slots[i] == cols.len(),
                 Kind::All | Kind::Constant => true,
                 _ => false,
-            }) {
-            candidate(schema, &name, &cols[by[0].0].name, &hint)
-                .filter(|_| !filtered || group_seek(&mut bounds, by[0].0))
-        } else { None };
+            })).and_then(|key| {
+            candidate(schema, &name, &cols[key].name, &hint)
+                .filter(|_| !filtered || group_seek(&mut bounds, key))
+                .map(|index| (index, key))
+        });
         let mut index_where = Vec::new();
-        if let Some(index) = ordered {
+        if let Some((index, key)) = ordered {
             root = index;
-            bounds.access = Access::GroupKeys;
-            index_filters(&mut filters, by[0].0, cols.len())?;
+            bounds.access = Access::GroupKeys(key);
+            index_filters(&mut filters, key, cols.len())?;
             for (source, op) in &mut computed {
-                *source = index_slot(*source, by[0].0, cols.len())?;
+                *source = index_slot(*source, key, cols.len())?;
                 if let Key::Pair { right, .. } = op {
-                    *right = index_slot(*right, by[0].0, cols.len())?;
+                    *right = index_slot(*right, key, cols.len())?;
                 }
             }
             // Point probes build their own Bounds. Keep the complete residual

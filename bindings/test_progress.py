@@ -34,6 +34,21 @@ class Progress(unittest.TestCase):
             self.assertTrue(visit(source, sql, rows.append, [1, 5]))
             self.assertEqual(rows, expected)
 
+    def test_distinct_summary_progress(self):
+        with closing(sqlite3.connect(self.path)) as db:
+            db.execute("CREATE INDEX words ON samples(s)")
+            sql = ("SELECT count(DISTINCT s) FILTER (WHERE id>?) AS words,count(*) AS n "
+                   "FROM samples INDEXED BY words LIMIT 1")
+            expected = list(db.execute(sql, [512]))
+        for visit, source in [(rattlesql.visit, self.path), (rattlesql.visit_image, self.path.read_bytes())]:
+            events = []
+            self.assertFalse(visit(source, sql, self.fail, [512], on_columns=events.append,
+                                   on_progress=lambda n: events.append(n) or n < 6, every=2))
+            self.assertEqual(events, [("words", "n"), 2, 4, 6])
+            rows = []
+            self.assertTrue(visit(source, sql, rows.append, [512]))
+            self.assertEqual(rows, expected)
+
     def test_filtered_group_progress(self):
         # All counts are zero. LIMIT can stop retaining groups but must
         # never hide an interruption in a later index page.

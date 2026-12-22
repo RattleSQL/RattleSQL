@@ -96,7 +96,8 @@
   pair at the limit and reject the next pair before returning the count. Compare visits for both case mappings.
 - `indexes.py` must verify both roots and results. Specify a tie breaker when testing order.
   Keep [the access path comparison](../docs/indexes.md) current with changes to the fixture or planner.
-  Reuse group_fixture and group_pages for make indexes, make summaries and footprint.py --index-groups.
+  Reuse group_fixture, group_pages and distinct_counts for make indexes, make summaries and footprint.py --index-groups.
+  Compare distinct counts to a forced SQLite table scan. The NULL ticket contributes only to count(*).
   Count interior entries in both directions. Check the entire category interval against NOT INDEXED
   before checking the five-row pages. Keep the NULL ticket on the descending page
   and the four largest batches at the end of their index. Require replacement across the OFFSET boundary.

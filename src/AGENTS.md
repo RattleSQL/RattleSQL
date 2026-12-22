@@ -460,7 +460,10 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   bind all hidden inputs before choosing count_only. Apply the single output page once, then calculate
   labelled results within one copy budget. Check test_labelled_counts, test_labelled_count_pages,
   test_labelled_count_budget and make scale. For other summaries, stream only
-  when each input is a numeric aggregate. Only stream DISTINCT over a bound comparison. Keep the
+  when each input is a numeric aggregate. In Summary::Ordered count one non-NULL key per run
+  and FILTER. Check key and rowid order before WHERE, then reset seen even on a rejected first
+  entry. Keep one summary for an empty scan. Use test_ordered_distinct_summary, test_unordered_group_index,
+  test_distinct_summary_pages and test_distinct_summary_progress. Other streams need a comparison for DISTINCT. Keep the
   two bits in first_flag private to each aggregate and group, after FILTER. Sharing the evaluated flag
   must never consume a sibling's first match. Test test_distinct_comparisons and test_streaming_summary.
   A literal takes no input. Reserve its output

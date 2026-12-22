@@ -592,6 +592,19 @@ struct OrderedMeasure<'a> {
     endpoint: Option<i64>,
 }
 
+// Check both parts of the index order before WHERE or FILTER can hide a
+// damaged entry. Numeric ties share a run even across INTEGER and REAL.
+fn new_run(previous: Option<&Value>, last: i64, key: &Value, id: i64, real: bool, desc: bool) -> Check<bool> {
+    let Some(previous) = previous else { return Ok(true); };
+    let side = compare(previous, key, real);
+    if side == 0 {
+        if id == last || (id < last) != desc { return Err("unordered group rowids"); }
+        return Ok(false);
+    }
+    if (side > 0) != desc { return Err("unordered group keys"); }
+    Ok(true)
+}
+
 // A complete (key, rowid) index puts each group in one contiguous run.
 // The endpoints supply signed rowid extrema and the corresponding key.
 pub struct OrderedCounts<'a> {
@@ -645,16 +658,8 @@ impl<'a> OrderedCounts<'a> {
 
     pub fn step(&mut self, mut row: Row) -> Check<()> {
         let [key, Value::Integer(id)] = &row.fields[..] else { return Err("invalid covering entry"); };
-        if let Some(previous) = &self.key {
-            let side = compare(previous, key, self.real);
-            if side == 0 {
-                if *id == self.previous || (*id < self.previous) != self.desc {
-                    return Err("unordered group rowids");
-                }
-            } else {
-                if (side > 0) != self.desc { return Err("unordered group keys"); }
-                self.flush()?;
-            }
+        if new_run(self.key.as_ref(), self.previous, key, *id, self.real, self.desc)? {
+            self.flush()?;
         }
         self.previous = *id;
         if self.key.is_none() { self.count = 0; }
@@ -768,13 +773,33 @@ pub struct Scalar<'a> {
 
 pub enum Summary<'a> {
     Scalar(Scalar<'a>, usize),
+    Ordered { scalar: Scalar<'a>, predicate: &'a [crate::filter::Step], real: bool,
+              previous: Option<Value>, last: i64 },
     // Index up to nine groups in GROUP BY order, independent of SELECT order.
     Flags { by: &'a [(usize, Direction)], groups: Vec<Scalar<'a>> },
 }
 
 impl Summary<'_> {
-    pub fn step(&mut self, row: &Row, real: &[bool]) -> Check<()> {
+    pub fn step(&mut self, row: &mut Row, real: &[bool]) -> Check<()> {
         let group = match self {
+            Self::Ordered { scalar, predicate, real, previous, last } => {
+                let [key, Value::Integer(id)] = &row.fields[..] else { return Err("invalid covering entry"); };
+                let fresh = new_run(previous.as_ref(), *last, key, *id, *real, false)?;
+                *last = *id;
+                let passes = predicate.is_empty() || crate::filter::qualifies(predicate, row)?;
+                if passes { scalar.rows = scalar.rows.checked_add(1).ok_or("count overflow")?; }
+                for m in &mut scalar.measures {
+                    // Each DISTINCT call counts the first qualifying occurrence,
+                    // even if its FILTER skipped the first entry in this run.
+                    if fresh { m.seen = 0; }
+                    if !passes || m.seen != 0 { continue; }
+                    if !m.filter.is_empty() && !crate::filter::qualifies(m.filter, row)? { continue; }
+                    m.state.add_number(m.kind, key, *real)?;
+                    if m.kind.distinct() { m.seen = 1; }
+                }
+                if fresh { *previous = Some(row.fields.swap_remove(0)); }
+                return Ok(());
+            }
             Self::Flags { by, groups } => {
                 let mut bucket = 0;
                 for &(slot, _) in *by {
@@ -832,6 +857,11 @@ impl Groups {
             measures.push(Measure { output: i, kind, slot: slots[i], filter, seen: 0, state: Running::new() });
         }
         Scalar { rows: 0, measures }
+    }
+
+    pub fn ordered_summary(&self, slots: &[usize], real: bool) -> Summary<'_> {
+        Summary::Ordered { scalar: self.scalar(slots), predicate: &self.index_where,
+                           real, previous: None, last: 0 }
     }
 
     pub fn stream(&self, slots: &[usize], width: usize) -> Option<Summary<'_>> {
@@ -940,7 +970,7 @@ impl Groups {
             let mut result = Buffer::new();
             let mut room = BYTES;
             match summary {
-                Summary::Scalar(scalar, _) => {
+                Summary::Scalar(scalar, _) | Summary::Ordered { scalar, .. } => {
                     self.complete(scalar.finish(&self.kinds, slots, &[])?, expressions, &mut result, &mut room)?;
                 }
                 Summary::Flags { by, groups } => {

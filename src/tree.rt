@@ -15,7 +15,7 @@ pub enum Access {
     Table,
     Index,    // physical inspection or a WITHOUT ROWID primary tree
     KeyScan,  // EXISTS can test the rowid suffix, without seeking the key
-    GroupKeys, // count adjacent keys across an entire index or selected runs
+    GroupKeys(usize), // physical source column of adjacent (key, rowid) runs
     Covering, // seek a two-field secondary index
     Lookup(u32), // follow its rowids into this table root
 }
@@ -38,14 +38,14 @@ impl Bounds {
     pub fn table(&self) -> bool { matches!(self.access, Access::Table) }
     pub fn secondary(&self) -> bool {
         matches!(self.access, Access::Covering | Access::Lookup(_))
-            || (matches!(self.access, Access::GroupKeys) && self.filter.is_some())
+            || (matches!(self.access, Access::GroupKeys(_)) && self.filter.is_some())
     }
 
     pub fn accepts(&self, row: &Row) -> Check<bool> {
         if let Some(key) = self.filter {
             let value = row.fields.get(key).ok_or("missing filter field")?;
             if !self.test.accepts(value)? {
-                if matches!(self.access, Access::Covering | Access::GroupKeys) {
+                if matches!(self.access, Access::Covering | Access::GroupKeys(_)) {
                     return Err("index key outside search interval");
                 }
                 if matches!(self.access, Access::Lookup(_)) { return Err("index key mismatch"); }
@@ -465,7 +465,7 @@ fn points<F: FnMut(Row) -> Check<Flow>>(db: &Snapshot, root: u32, b: &Bounds, it
     probe.access = match b.access {
         Access::Lookup(table) => Access::Lookup(table),
         Access::Covering => Access::Covering,
-        Access::GroupKeys => Access::GroupKeys,
+        Access::GroupKeys(key) => Access::GroupKeys(key),
         _ => return Err("expected secondary index"),
     };
     probe.selected = b.selected.to_vec();

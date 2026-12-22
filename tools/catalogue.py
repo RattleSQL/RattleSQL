@@ -228,7 +228,20 @@ ALBUM_RANGES = [
      "GROUP BY AlbumId ORDER BY AlbumId DESC", [85, 8, None, 85, 1, 400], (3, 8, 38)),
     ("track bounds", TRACK_IDS.format(""), [1, 8], (8, 2, 76)),
 ]
-GROUP_CASES = ALBUM_RANGES + TRACK_FILTERS + [
+UNIQUE_ALBUMS = "SELECT count(DISTINCT AlbumId) AS albums,count(*) AS tracks FROM Track"
+IMPORT_COUNTS = ("SELECT count(DISTINCT AlbumId) FILTER (WHERE TrackId<=?) AS started,"
+                 "count(DISTINCT AlbumId) FILTER (WHERE TrackId>?) AS remaining,count(*) AS tracks FROM Track")
+ALBUM_TOTALS = [
+    ("remaining albums", UNIQUE_ALBUMS + " WHERE AlbumId BETWEEN ? AND ? AND TrackId>?", [1, 8, 10], (1, 2, 76)),
+    ("empty album range", UNIQUE_ALBUMS + " WHERE AlbumId BETWEEN ? AND ?", [8, 1], (1, 0, 0)),
+    ("picked albums", UNIQUE_ALBUMS + " WHERE AlbumId IN (?,?,?,?,?)", [1, 3, 3, None, 8], (1, 6, 27)),
+    ("album filters", IMPORT_COUNTS, [10, 10], (1, 10, 3503)),
+    ("album progress", IMPORT_COUNTS + " WHERE AlbumId BETWEEN ? AND ?", [10, 10, 1, 8], (1, 2, 76)),
+]
+GROUP_CASES = ALBUM_RANGES + TRACK_FILTERS + ALBUM_TOTALS + [
+    ("unique albums", UNIQUE_ALBUMS, [], (1, 10, 3503)),
+    ("unique albums index", UNIQUE_ALBUMS + " INDEXED BY IFK_TrackAlbumId", [], (1, 10, 3503)),
+    ("unique albums scan", UNIQUE_ALBUMS + " NOT INDEXED", [], (1, 58, 3503)),
     ("answers scan", TRACK_ANSWERS.format(" NOT INDEXED"), [10, 10, 1, 8], (8, 58, 3503)),
     ("answers index", TRACK_ANSWERS.format(" INDEXED BY IFK_TrackAlbumId"), [10, 10, 1, 8], (8, 2, 76)),
     ("track shares scan", TRACK_SHARES.format(" NOT INDEXED"), [10, 10, 1, 8], (8, 58, 3503)),
@@ -2394,7 +2407,10 @@ def run(app, env):
                for name, *_ in ALBUM_PAGES if name != "album size scan"},
             "album size scan": [(root["Track"], 58, 3503)],
             **{name: [(root["IFK_TrackAlbumId"], pages, decoded)]
-               for name, _, _, (_, pages, decoded) in ALBUM_RANGES + TRACK_FILTERS},
+               for name, _, _, (_, pages, decoded) in ALBUM_RANGES + TRACK_FILTERS + ALBUM_TOTALS},
+            "unique albums": [(root["IFK_TrackAlbumId"], 10, 3503)],
+            "unique albums index": [(root["IFK_TrackAlbumId"], 10, 3503)],
+            "unique albums scan": [(root["Track"], 58, 3503)],
             "new tracks scan": [(root["Track"], 58, 3503)],
             "comparison scan": [(root["Track"], 58, 3503)],
             "comparison index": [(root["IFK_TrackAlbumId"], 2, 76)],
@@ -2605,6 +2621,12 @@ def run(app, env):
                 or shares["rows"][0] != [1, 0.4, 4.0] or missing_shares != [[i, None, 0.0] for i in range(1, 9)]
                 or sequences["early track shares"]["rows"][3:] != missing_shares[3:]):
             raise ValueError("track shares changed with the access path or lost an empty group")
+        unique = sequences["unique albums"]
+        if (unique != sequences["unique albums index"] or unique != sequences["unique albums scan"]
+                or unique["rows"] != [[347, 3503]] or sequences["album progress"]["rows"] != [[3, 6, 76]]
+                or sequences["remaining albums"]["rows"] != [[6, 66]]
+                or sequences["empty album range"]["rows"] != [[0, 0]]):
+            raise ValueError("distinct album counts changed across scans or lost the empty summary")
         answers = sequences["distinct answers"]
         if (answers != sequences["answers scan"] or answers != sequences["answers index"]
                 or answers["rows"][:2] != [[1, 2, 0.5], [2, 1, 0.0]]

@@ -134,6 +134,17 @@ def parameter_cases(path):
              [0, 2, 1]),
             ("SELECT count(DISTINCT label GLOB ?),avg(DISTINCT label LIKE ?) FROM names", ["Sn*", "a%"]),
             ("SELECT sum(DISTINCT raw=?),total(DISTINCT raw IS ?) FROM sample", [b"7", None]),
+            ("SELECT count(DISTINCT y),count(*),count(y) FROM pairs INDEXED BY pair_key WHERE y BETWEEN ? AND ?",
+             [-1, 2]),
+            ("SELECT count(DISTINCT y),count(*) FROM pairs WHERE y IN (?,?,?,?) AND id>?", [2, 1, 2, None, 4]),
+            ("SELECT count(DISTINCT y),count(y),count(id) FROM pairs WHERE y IS ?", [None]),
+            ("SELECT count(DISTINCT y) FILTER (WHERE id>?),count(DISTINCT y) FILTER (WHERE id<=?) "
+             "FROM pairs NOT INDEXED HAVING count(DISTINCT y)>?", [4, 4, 0]),
+            ("SELECT count(DISTINCT raw) FILTER (WHERE id>?),count(DISTINCT raw),count(*) FROM sample "
+             "INDEXED BY bytes", [3]),
+            ("SELECT count(DISTINCT s),count(*) FROM sample INDEXED BY words WHERE s IN (?,?,?)",
+             ["a\0b", "a\0b", "雪"*1500]),
+            ("SELECT count(DISTINCT b),count(*) FROM sample INDEXED BY blobs WHERE b=?", [b"\0\xff"*3000]),
             ("SELECT ? AS tag,label,row_number() OVER (ORDER BY id) FROM names ORDER BY id", ["雪"]),
             ("SELECT ? AS kind,id,label FROM (SELECT id,label FROM names WHERE id<? ORDER BY id DESC) q "
              "ORDER BY kind,id", ["name", 4]),
@@ -2093,6 +2104,9 @@ DATA_ERRORS = [
 
 
 REJECTED = [
+    ("SELECT count(DISTINCT y) FILTER (WHERE x>?) FROM pairs INDEXED BY pair_key", [1]),
+    ("SELECT count(DISTINCT x),count(DISTINCT y) FROM pairs INDEXED BY pair_key LIMIT ?", [0]),
+    ("SELECT count(DISTINCT y) FROM pairs INDEXED BY pair_key WHERE y BETWEEN ? AND ?", [1, b"2"]),
     ("SELECT count(DISTINCT id>?) OVER () FROM pairs LIMIT 0", [1]),
     ("SELECT sum(DISTINCT id>? AND y>?) FROM pairs", [1, 2]),
     ("SELECT avg(DISTINCT id>?) FROM pairs", [b"1"]),

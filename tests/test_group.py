@@ -53,6 +53,68 @@ class GroupTests(DatabaseCase):
         self.compare("SELECT k,count(*) FROM t INDEXED BY ix GROUP BY k ORDER BY k DESC",
                      "SELECT k,count(k) FROM t GROUP BY k ORDER BY k NULLS LAST")
 
+    def test_ordered_distinct_summary(self):
+        # Equal INTEGER and REAL keys share a run. Text and BLOBs remain
+        # distinct, even across interior entries and overflow chains.
+        keys = [None, None, -2**63, -1, -1.0, 0, 1, 1.0, 2**53, float(2**53),
+                2**53+1, 2**63-1, "a", "a\0", "A", b"a", b"", ""]
+        rows = [(-2**63, "a"), (2**63-1, None), *enumerate(keys * 120, -901),
+                (2001, "雪" * 2000), (2002, "雪" * 2000), (2003, bytes(6000))]
+        for affinity in ("", "REAL", "INTEGER", "TEXT", "BLOB"):
+            schema = f"CREATE TABLE t(id INTEGER PRIMARY KEY,k {affinity}); CREATE INDEX ix ON t(k);"
+            self.create(schema, 512)
+            self.compare("SELECT count(DISTINCT k),count(*),count(k) FROM t INDEXED BY ix",
+                         "SELECT count(DISTINCT k) AS n FROM t INDEXED BY ix HAVING n=0")
+            self.create(schema, 512, rows)
+            self.assertEqual(self.file.read_bytes()[1024], 2)
+            for hint in ("", "INDEXED BY ix", "NOT INDEXED"):
+                base = f" FROM t {hint} "
+                self.compare(
+                    "SELECT count(DISTINCT k),count(k),count(*),count(id),count(rowid)" + base,
+                    "SELECT count(DISTINCT k) FILTER (WHERE id<0),count(DISTINCT k) FILTER (WHERE id>0),"
+                    "count(DISTINCT k) FILTER (WHERE id>2000),count(k) FILTER (WHERE id<10),"
+                    "count(id) FILTER (WHERE k IS NULL),count(*) FILTER (WHERE k IS NOT NULL)" + base,
+                    "SELECT count(*)-count(DISTINCT k),typeof(count(DISTINCT k))" + base,
+                    "SELECT count(*) AS n" + base + "HAVING count(DISTINCT k)>0 ORDER BY count(DISTINCT k)",
+                    "SELECT count(DISTINCT k)" + base + "WHERE k IS NULL",
+                    "SELECT count(DISTINCT k) AS n" + base + "HAVING n=0",
+                    "SELECT count(DISTINCT k)" + base + "LIMIT 1 OFFSET 1",
+                    "SELECT count(DISTINCT k)" + base + "LIMIT 0")
+
+    def test_ordered_distinct_ranges(self):
+        schema = "CREATE TABLE t(id INTEGER PRIMARY KEY,x,k INTEGER); CREATE INDEX ix ON t(k)"
+        self.create(schema, 512, [(i, i % 4, None if i % 7 == 0 else i % 15) for i in range(-800, 801)])
+        for hint in ("", "INDEXED BY ix", "NOT INDEXED"):
+            for where in ("k BETWEEN 2 AND 9", "k BETWEEN 9 AND 2", "k IS NULL", "k=15", "k>12", "k IS NOT NULL",
+                          "k IN (12,1,3,12,NULL) AND id>93", "k BETWEEN 0 AND 8 AND id>9999", "k=4 AND id<=30"):
+                self.compare("SELECT count(DISTINCT k),count(*),count(k),count(DISTINCT k) FILTER (WHERE id>100),"
+                             "count(DISTINCT k) FILTER (WHERE id<0),count(*) FILTER (WHERE k IS NULL)"
+                             f" FROM t {hint} WHERE {where}")
+        for call in ("count(DISTINCT x)", "count(DISTINCT k),count(DISTINCT x)",
+                     "count(DISTINCT k) FILTER (WHERE x>1)", "count(DISTINCT k),x", "count(DISTINCT k),sum(k)"):
+            self.cli(f"SELECT {call} FROM t INDEXED BY ix", error=True)
+        # A physical column named rowid is nullable. Only the alias id
+        # and the unshadowed _rowid_ are guaranteed to be non-NULL.
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,rowid); CREATE INDEX ix ON t(rowid)", 512,
+                    [(-1, None), (2, 1), (3, 1), (4, 1.0)])
+        self.compare("SELECT count(DISTINCT rowid),count(rowid),count(_rowid_),count(id) FROM t INDEXED BY ix")
+
+    def test_distinct_index_limits(self):
+        # An ordinary DISTINCT argument still needs the bounded buffer
+        # unless the planner can prove that its complete input is ordered.
+        self.create("""CREATE TABLE t(id INTEGER PRIMARY KEY,k);
+                       WITH RECURSIVE s(i) AS (VALUES(0) UNION ALL SELECT i+1 FROM s WHERE i<65536)
+                       INSERT INTO t SELECT i,CASE WHEN i<>0 THEN i END FROM s;
+                       CREATE INDEX ix ON t(k);""")
+        self.compare("SELECT count(DISTINCT k),count(k),count(*) FROM t",
+                     "SELECT count(DISTINCT k) FROM t INDEXED BY ix HAVING count(*)=65537")
+        self.cli("SELECT count(DISTINCT k) FROM t NOT INDEXED", error=True)
+        for ddl in ("(k DESC)", "(k) WHERE k>0", "(k,id)", "(k COLLATE NOCASE)"):
+            self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,k); CREATE INDEX ix ON t" + ddl, 512,
+                        [(1, "A"), (2, "a"), (3, None), (4, "A")])
+            self.compare("SELECT count(DISTINCT k),count(*) FROM t")
+            self.cli("SELECT count(DISTINCT k) FROM t INDEXED BY ix", error=True)
+
     def test_ordered_count_ranges(self):
         # The key is neither the rowid nor the first field. Repeated values
         # straddle interior entries at both ends of the requested interval.

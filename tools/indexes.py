@@ -65,6 +65,16 @@ GROUP_PAGES = [
 ]
 
 
+def distinct_counts(trees):
+    """One result even on empty input. NULL contributes only to count(*)."""
+    for key, distinct, missing in (("ticket", GROUP_ROWS - 1, 1), ("category", 1024, GROUP_ROWS // 29)):
+        sql = f"SELECT count(DISTINCT {key}),count({key}),count(*) FROM events"
+        yield f"Distinct {key}", sql, [], trees[key], (distinct, GROUP_ROWS - missing, GROUP_ROWS)
+    yield ("Distinct range", "SELECT count(DISTINCT category) FILTER (WHERE id<=?),"
+           "count(DISTINCT category) FILTER (WHERE id>?),count(*) FROM events WHERE category BETWEEN ? AND ?",
+           [370, 370, 256, 383], (trees["category"][0], 328, 120743), (111, 128, 120743))
+
+
 def group_pages(trees):
     """Five-row results over a whole index or the same 128-category interval."""
     for label, key, sql, params in GROUP_PAGES:
@@ -135,6 +145,13 @@ def grouped_counts(path):
     trees = group_fixture(path)
     select = "SELECT category,count(*) AS n,count(category) FROM events {} GROUP BY category "
     with closing(sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
+        for label, sql, params, tree, expected in distinct_counts(trees):
+            scan = sql.replace("FROM events", "FROM events NOT INDEXED")
+            answer = list(db.execute(scan, params))
+            visits = measure(path, sql, answer, tree[0], ordered=True, params=params)
+            if answer != [expected] or visits != tree[1:]:
+                raise ValueError(f"unexpected {label} summary: {answer}, {visits}")
+            print(f"{label}: {answer[0]} on {visits[0]:,} pages, {visits[1]:,} entries")
         for label, sql, params, tree in group_pages(trees):
             answer = list(db.execute(sql, params))
             visits = measure(path, sql, answer, tree[0], ordered=True, params=params)

@@ -433,7 +433,7 @@ impl Execution<'_> {
                 let cells = derived::Outer::input(plan, row, &mut scratch)?;
                 if let Some(summary) = &mut stream {
                     // Apply the copy budget to one transient row at a time.
-                    summary.step(&sort::Buffer::new().copy_cells(&cells)?, &plan.real)?;
+                    summary.step(&mut sort::Buffer::new().copy_cells(&cells)?, &plan.real)?;
                 } else { buffer.push_cells(&cells)?; }
                 return Ok(tree::Flow::More);
             }
@@ -506,7 +506,7 @@ impl Execution<'_> {
             return Ok(Stats { root: 0, pages_visited: 0, records_decoded: 0, second: None, extra: Vec::new(), matched });
         }
         if let Some(groups) = &plan.groups {
-            if matches!(plan.bounds.access, tree::Access::GroupKeys) {
+            if groups.explicit && matches!(plan.bounds.access, tree::Access::GroupKeys(_)) {
                 let mut counts = group::OrderedCounts::new(groups, &plan.transforms, &plan.slots,
                                                           &plan.real, plan.bounds.desc);
                 let mut stats = self.rows(progress, |row| {
@@ -518,12 +518,14 @@ impl Execution<'_> {
                 return Ok(stats);
             }
             let mut input = sort::Buffer::new();
-            let mut stream = groups.stream(&plan.slots, plan.real.len());
+            let mut stream = if let tree::Access::GroupKeys(key) = plan.bounds.access {
+                Some(groups.ordered_summary(&plan.slots, plan.real[key]))
+            } else { groups.stream(&plan.slots, plan.real.len()) };
             let width = group_width(groups, plan.real.len());
             let mut stats = self.rows(progress, |mut row| {
                 function::append_keys(&mut row, plan.real.len(), &groups.computed)?;
                 if let Some(summary) = &mut stream {
-                    summary.step(&row, &plan.real)?;
+                    summary.step(&mut row, &plan.real)?;
                 } else {
                     input.push(row, width)?;
                 }

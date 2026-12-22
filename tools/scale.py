@@ -164,7 +164,7 @@ def check_summaries(app, env):
     """Compare full passes and two distant lookups through the checked CLI and SDK."""
     from contextlib import closing
     from catalogue import measure as compare_clients
-    from indexes import group_fixture, group_pages
+    from indexes import distinct_counts, group_fixture, group_pages
     from corpus import fingerprint
     from node_corpus import consumer
 
@@ -252,6 +252,12 @@ def check_summaries(app, env):
         before = fingerprint(path)
         image = path.read_bytes()
         with closing(sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
+            for label, sql, params, tree, expected in distinct_counts(trees):
+                roots = []
+                answer, work = compare_clients(app, env, node, db, path, image, sql, params, roots)
+                if not answer or answer["rows"] != [list(expected)] or roots != [tree]:
+                    raise ValueError(f"unexpected {label} summary: {answer}, {roots}")
+                print(f"{label} · CLI, Python and Node · {work} · {answer['rows']}")
             for label, sql, params, tree in group_pages(trees):
                 roots = []
                 answer, work = compare_clients(app, env, node, db, path, image, sql, params, roots)

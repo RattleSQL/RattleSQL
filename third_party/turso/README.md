@@ -171,6 +171,9 @@ outside RattleSQL packages.
   per aggregate using VM instructions. For comparisons, `first_flag` needs just two bits per
   aggregate after FILTER. `test_distinct_comparisons` extends the [DISTINCT aggregate case](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/agg-functions/default.sqltest#L285-L290)
   to NULL and separate filters on the same comparison.
+  For `count(DISTINCT key)` on an ordered index, `new_run` uses the adjacent-key
+  comparison above. Each filtered count in `Summary::Ordered` remembers whether
+  it has already seen a qualifying entry. See `test_ordered_distinct_summary`.
 * [emit_ungrouped_aggregation](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/translate/aggregation.rs#L37-L70)
   finalizes accumulators before evaluating result expressions. [RattleSQL](../../src/group.rt)
   uses the same order for streaming scalar summaries. It keeps one running state per numeric
