@@ -322,7 +322,10 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   A scalar comparison or rowid extremum can use a required WHERE key without count(DISTINCT key). Let take_index_test
   validate the candidate. Prefer an existing rowid interval unless forced. Test test_comparison_summary_intervals,
   test_comparison_interval_pages and compare the first four tracks in make catalogue.
-  Reverse both key and rowid only for native descending key order. Check test_ordered_counts,
+  Reverse the walk when native ORDER BY and declared index direction differ. DESC affects only the key.
+  Validate rowid ties by walk direction. Render quote/hex after selecting the representative.
+  Keep test_descending_group_ties. Leave DESC seeks disabled until bounds respect physical order.
+  Check test_ordered_counts,
   test_unordered_group_index and test_ordered_group_progress. Count interior entries in make indexes.
   An explicit COLLATE can change which equal value SQLite reads first. Keep the separate sort.
   Read the final OFFSET after derived::combine, skip after HAVING, and never stop checking the index

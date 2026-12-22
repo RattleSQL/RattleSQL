@@ -22,6 +22,28 @@ class GroupTests(DatabaseCase):
                     for row, reference in zip(actual, expected):
                         self.assertEqual(list(map(type, row)), list(map(type, reference)))
 
+    def test_descending_group_ties(self):
+        # Issue #1. Reversing ix reverses the rowid suffix too. A different
+        # representative changes the outer count, even for equal numbers.
+        ddl = "CREATE TABLE t(k); CREATE INDEX ix ON t(k DESC);"
+        for values in ((3.0, 3), (3, 3.0)):
+            self.create(ddl, 512, [(k,) for k in values])
+            self.cli("SELECT count(*) FROM (SELECT quote(k) AS q FROM t GROUP BY k ORDER BY k) WHERE q='3'",
+                     error=True)
+            self.compare("SELECT k,count(*) FROM t GROUP BY k ORDER BY k",
+                         "SELECT quote(k),hex(k),count(*) FROM t GROUP BY k ORDER BY k",
+                         "SELECT count(*) FROM (SELECT quote(k) AS q FROM t GROUP BY k ORDER BY k LIMIT 1) WHERE q='3'")
+        rows = [(k,) for k in [None, -4.0, -4, 3, 3.0, "a", "B", b"z"] * 150]
+        self.create(ddl, 512, rows)
+        self.assertEqual(self.file.read_bytes()[1024], 2)
+        for hint in ("", " INDEXED BY ix", " NOT INDEXED"):
+            for order in ("k", "k DESC", "k COLLATE BINARY", "k DESC NULLS FIRST"):
+                tail = f" FROM t{hint} GROUP BY k ORDER BY {order}"
+                self.compare("SELECT k,count(*)" + tail,
+                             "SELECT k,min(rowid)" + tail,
+                             "SELECT k,max(rowid)" + tail + " LIMIT 3 OFFSET 1")
+        self.cli("SELECT k,count(*) FROM t INDEXED BY ix WHERE k>1 GROUP BY k", error=True)
+
     def test_ordered_counts(self):
         # A descending index walk takes the last rowid in a numeric tie.
         # A separate result sort (including DESC NULLS FIRST) does not.
@@ -1080,7 +1102,7 @@ class GroupTests(DatabaseCase):
             self.compare(base + " LIMIT 5", base + " LIMIT 2 OFFSET 2", base + " LIMIT 10 OFFSET 9")
 
     def test_ordered_count_hints(self):
-        for ddl in ("(k DESC)", "(k,s)", "(k COLLATE NOCASE)", "(k) WHERE k IS NOT NULL", "(s)", "(k+1)"):
+        for ddl in ("(k,s)", "(k COLLATE NOCASE)", "(k) WHERE k IS NOT NULL", "(s)", "(k+1)"):
             self.create(f"CREATE TABLE t(k INTEGER,s); CREATE INDEX ix ON t{ddl};", 512,
                         [(None, 1), (2, 2), (2, 3)])
             self.compare("SELECT k,count(*) FROM t GROUP BY k ORDER BY k")

@@ -480,6 +480,11 @@ fn index_hint(t: &mut Tokens<'_>) -> Check<Option<Indexed>> {
 }
 
 fn candidate(schema: &[Row], table: &str, key: &str, hint: &Option<Indexed>) -> Option<u32> {
+    index_candidate(schema, table, key, hint, false)
+}
+
+fn index_candidate(schema: &[Row], table: &str, key: &str, hint: &Option<Indexed>,
+                   descending: bool) -> Option<u32> {
     for row in schema {
         if let [Value::Text(kind), Value::Text(index), Value::Text(owner),
                 Value::Integer(root), Value::Text(ddl)] = &row.fields[..] {
@@ -488,7 +493,7 @@ fn candidate(schema: &[Row], table: &str, key: &str, hint: &Option<Indexed>) -> 
                 if !requested.eq_ignore_ascii_case(index) { continue; }
             }
             if *root > 0 && *root <= 4294967295 {
-                if let Ok(true) = crate::schema::covering(ddl, key) { return Some(*root as u32); }
+                if let Ok(true) = crate::schema::covering(ddl, key, descending) { return Some(*root as u32); }
             }
         }
     }
@@ -5024,11 +5029,15 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
         } else if by.len() == 1 { Some(by[0].0) } else { None };
         let ordered = run_key.filter(|&key| single_rowid
             && !matches!(hint, Some(Indexed::NotIndexed))
-            && computed.iter().all(|(_, op)| op.flag())
+            && computed.iter().enumerate().all(|(n, (source, op))| op.flag() ||
+                (explicit && *source == key && matches!(op, Key::Encode { .. })
+                 && slots.iter().enumerate().all(|(i, &slot)|
+                    slot != cols.len() + 1 + n || matches!(kinds[i], Kind::Key))))
             && key < cols.len() && !cols[key].alias
             && bounds.selected.iter().enumerate().all(|(i, &used)| !used || i == key)
             && kinds.iter().enumerate().all(|(i, kind)| match kind {
-                Kind::Key => explicit && slots[i] == key,
+                Kind::Key => explicit && (slots[i] == key || (slots[i] > cols.len() &&
+                    matches!(computed.get(slots[i] - cols.len() - 1), Some((_, Key::Encode { .. }))))),
                 Kind::Count(false) => slots[i] == key || slots[i] >= cols.len(),
                 Kind::Count(true) if slots[i] == key => true,
                 Kind::Count(true) | Kind::Sum(_) | Kind::Avg(_) | Kind::Total(_) => slots[i] > cols.len(),
@@ -5037,11 +5046,18 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
                 _ => false,
             })).and_then(|key| {
             candidate(schema, &name, &cols[key].name, &hint)
+                .map(|index| (index, false))
+                .or_else(|| {
+                    // Range seeks and scalar aggregates still require ascending keys.
+                    if !explicit || filtered { return None; }
+                    index_candidate(schema, &name, &cols[key].name, &hint, true).map(|index| (index, true))
+                })
                 .filter(|_| !filtered || take_index_test(&mut bounds, key, true))
-                .map(|index| (index, key))
+                .map(|(index, desc)| (index, key, desc))
         });
         let mut index_where = Vec::new();
-        if let Some((index, key)) = ordered {
+        let index_desc = matches!(ordered, Some((_, _, true)));
+        if let Some((index, key, _)) = ordered {
             root = index;
             bounds.access = Access::GroupKeys(key);
             index_filters(&mut filters, key, cols.len())?;
@@ -5095,7 +5111,7 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
             by[0].1.desc = keys[0].1.desc;
             by[0].1.nulls_last = keys[0].1.nulls_last;
         }
-        // Only a native descending key order reverses the index. The first
+        // Reverse the walk when native key order differs from index order. The first
         // rowid seen decides the storage class of a tied INTEGER/REAL key.
         // Even an explicit COLLATE BINARY makes SQLite sort separately.
         bounds.desc = false;
@@ -5108,12 +5124,12 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
         if ordered.is_some() && group_order.len() == 1 {
             let (i, dir) = group_order[0];
             if !dir.explicit && dir.collation == Collation::Binary && dir.desc == dir.nulls_last
-                && matches!(kinds[i], Kind::Key) && !transforms.iter().any(|(slot, _)| *slot == i) {
+                && matches!(kinds[i], Kind::Key) && slots[i] == by[0].0 && !transforms.iter().any(|(slot, _)| *slot == i) {
                 // Equality and a one-item IN visit rowids forwards. BETWEEN
                 // with equal bounds still reverses the run (1.0 versus 1).
                 let fixed = matches!(bounds.test, Test::Equal(_))
                     || matches!(&bounds.test, Test::List(items, false) if items.len() == 1);
-                bounds.desc = dir.desc && !fixed;
+                bounds.desc = (dir.desc != index_desc) && !fixed;
                 if window.is_none() && !distinct { keys.clear(); }
             }
         }
@@ -5122,7 +5138,7 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
         if ordered.is_some() { order.bound_groups(kinds.len()); }
         bounds.offset = 0;
         if bounds.limit != 0 { bounds.limit = usize::MAX; }
-        let groups = Some(Groups { selector, explicit, by, kinds, filters, index_where, projection, order, having, computed });
+        let groups = Some(Groups { selector, explicit, index_desc, by, kinds, filters, index_where, projection, order, having, computed });
         return Ok(Plan { constants: None, transforms, membership, calculations, root, bounds, slots, real, column_names, join, sort: None, groups });
     }
 

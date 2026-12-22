@@ -229,8 +229,17 @@ Adding `NOT INDEXED` after `Track` takes 58 table pages. Both paths decode
 rows above, a descending page and the last seven groups through the checked
 CLI, Python and Node.
 
-The fast path needs a rowid table and a complete ascending BINARY index
-on one column. Group by that column without a join. Each aggregate FILTER
+Group by one column of a rowid table with a complete BINARY index and no join.
+An unfiltered group scan accepts either index direction. Seeks still require an ascending index.
+
+Index direction can change the type of the result. Insert `3.0` then `3` into an untyped column `k`
+with an index on `k DESC`. For `SELECT k,count(*) FROM t GROUP BY k ORDER BY k` SQLite walks
+backwards and sees the integer first. Both readers return `[3,2]`. With `NOT INDEXED` the real
+comes first and both return `[3.0,2]`. SQL leaves the choice of representative unspecified.
+RattleSQL rejects outer filters on unbounded encoded group keys such as `quote(k)` because moving
+the filter before grouping can change the result.
+
+Each aggregate FILTER
 must use only the indexed value, the rowid or constants.
 The reader counts adjacent keys, including entries on interior pages.
 For the NULL group, `count(*)` includes every row and `count(AlbumId)`

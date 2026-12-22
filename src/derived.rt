@@ -584,7 +584,19 @@ impl Chain {
             };
             expose(names, columns)?;
         }
-        if self.layers.is_empty() { push_window(&mut self.result.plan, &mut outer); }
+        if self.layers.is_empty() {
+            // SQLite may push a predicate on quote(k) below GROUP BY. Equal
+            // numbers with different storage classes need not encode alike.
+            let plan = &self.result.plan;
+            if let (Some(groups), Some((i, _, _))) = (&plan.groups, &outer.filter) {
+                if groups.explicit && groups.order.take == usize::MAX &&
+                    matches!(plan.slots.get(*i).and_then(|slot| slot.checked_sub(plan.real.len() + 1))
+                        .and_then(|n| groups.computed.get(n)), Some((_, Key::Encode { .. }))) {
+                    return Err(PrepareError::Sql("filter on an unbounded encoded group key"));
+                }
+            }
+            push_window(&mut self.result.plan, &mut outer);
+        }
         self.result.types = types;
         self.layers.push(outer);
         Ok(())

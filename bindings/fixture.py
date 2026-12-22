@@ -51,6 +51,9 @@ def parameter_cases(path):
             CREATE INDEX pair_key ON pairs(y);
             INSERT INTO pairs VALUES (9223372036854775807,1,2,1),(-9223372036854775808,-1,3,2),
                 (0,0,0,3),(3,2,1.5,4),(1,NULL,3,5),(NULL,2,-2,6),(7,2,NULL,7);
+            CREATE TABLE ties(k);
+            CREATE INDEX descending_keys ON ties(k DESC);
+            INSERT INTO ties VALUES (NULL),(3.0),(3),(4),(4.0),('a');
             CREATE TABLE mixed_groups(k INTEGER);
             INSERT INTO mixed_groups VALUES (NULL),(1),('unknown'),(x'3132');
             CREATE TABLE cutoffs(id INTEGER PRIMARY KEY, x INTEGER, r REAL);
@@ -1170,6 +1173,9 @@ def parameter_cases(path):
                       ("SELECT label = ?,id FROM names WHERE id>? ORDER BY id", ["", 100]),
                       ("WITH q AS (SELECT s=? AS flag,count(*) AS n FROM sample GROUP BY flag) "
                        "SELECT flag,n FROM q WHERE n>=? ORDER BY n,flag", ["7",1]),
+                      ("SELECT k,count(*) AS n FROM ties GROUP BY k ORDER BY k LIMIT ? OFFSET ?", [2, 1]),
+                      ("SELECT k,count(*) AS n FROM ties INDEXED BY descending_keys "
+                       "GROUP BY k ORDER BY k DESC LIMIT ? OFFSET ?", [2, 1]),
                       ("SELECT count(*) FROM sample GROUP BY raw=? ORDER BY raw=?", ["a\0b"]*2),
                       ("SELECT name FROM (SELECT upper(s) AS name FROM (SELECT concat(label,'?') AS s,id "
                        "FROM names WHERE id>? ORDER BY id LIMIT ?) q WHERE id>=? LIMIT ?) z LIMIT ? OFFSET ?",

@@ -261,9 +261,9 @@ pub fn columns(ddl: &str) -> Check<Table> {
     Ok(Table { cols, leading: Some(keys[0]) })
 }
 
-// Match only complete, explicit one-column ascending indexes. A partial
+// Match only complete, explicit one-column indexes in the requested direction. A partial
 // predicate, expression or trailing key changes which rows we can promise.
-pub fn covering(ddl: &str, column: &str) -> Check<bool> {
+pub fn covering(ddl: &str, column: &str, descending: bool) -> Check<bool> {
     let mut t = Tokens { rest: ddl };
     t.expect("create")?;
     t.eat("unique");
@@ -274,7 +274,7 @@ pub fn covering(ddl: &str, column: &str) -> Check<bool> {
     t.expect("(")?;
     if !t.name()?.eq_ignore_ascii_case(column) { return Ok(false); }
     if t.eat("collate") { t.expect("binary")?; }
-    t.eat("asc");
+    if descending { t.expect("desc")?; } else { t.eat("asc"); }
     t.expect(")")?;
     t.end()?;
     Ok(true)

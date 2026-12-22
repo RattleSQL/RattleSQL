@@ -205,6 +205,7 @@ impl HavingStep {
 }
 
 pub struct Groups {
+    pub index_desc: bool, // DESC changes key order only. Rowid ties always ascend on disk.
     pub selector: Option<usize>,
     pub explicit: bool, // GROUP BY a constant still suppresses the empty group
     pub by: Vec<(usize, Direction)>,
@@ -715,14 +716,15 @@ struct OrderedMeasure<'a> {
 
 // Check both parts of the index order before WHERE or FILTER can hide a
 // damaged entry. Numeric ties share a run even across INTEGER and REAL.
-fn new_run(previous: Option<&Value>, last: i64, key: &Value, id: i64, real: bool, desc: bool) -> Check<bool> {
+fn new_run(previous: Option<&Value>, last: i64, key: &Value, id: i64, real: bool, desc: bool,
+           index_desc: bool) -> Check<bool> {
     let Some(previous) = previous else { return Ok(true); };
     let side = compare(previous, key, real);
     if side == 0 {
         if id == last || (id < last) != desc { return Err("unordered group rowids"); }
         return Ok(false);
     }
-    if (side > 0) != desc { return Err("unordered group keys"); }
+    if (side > 0) != (desc != index_desc) { return Err("unordered group keys"); }
     Ok(true)
 }
 
@@ -739,6 +741,7 @@ pub struct OrderedCounts<'a> {
     first: i64,
     last: i64,
     count: i64,
+    encoded: Vec<(usize, usize)>,
     measures: Vec<OrderedMeasure<'a>>,
     flags: Vec<Option<Value>>, // one evaluation per input even across independent FILTERs
     skip: usize,
@@ -763,7 +766,12 @@ impl<'a> OrderedCounts<'a> {
             _ => false,
         };
         let mut measures = Vec::new();
+        let mut encoded = Vec::new();
         for (output, &slot) in slots.iter().enumerate() {
+            if matches!(groups.kinds[output], Kind::Key) && slot > real.len() {
+                encoded.push((output, slot - real.len() - 1));
+                continue;
+            }
             let predicate = groups.filters.iter().find(|(i, _)| *i == output)
                 .map(|(_, steps)| steps.as_slice()).unwrap_or(&[]);
             let argument = slot.checked_sub(real.len() + 1);
@@ -771,7 +779,7 @@ impl<'a> OrderedCounts<'a> {
                 measures.push(OrderedMeasure { output, predicate, argument, seen: 0, state: Running::new(), endpoint: None });
             }
         }
-        Self { groups, expressions, real: real[groups.by[0].0], desc, use_last_key,
+        Self { groups, expressions, real: real[groups.by[0].0], desc, use_last_key, encoded,
                key: None, previous: 0, first: 0, last: 0, count: 0, skip, take, measures,
                flags: groups.computed.iter().map(|_| None).collect(),
                position: 0, typed: vec![false; groups.kinds.len()], result: Buffer::new(), room: BYTES }
@@ -779,7 +787,7 @@ impl<'a> OrderedCounts<'a> {
 
     pub fn step(&mut self, mut row: Row) -> Check<()> {
         let [key, Value::Integer(id)] = &row.fields[..] else { return Err("invalid covering entry"); };
-        if new_run(self.key.as_ref(), self.previous, key, *id, self.real, self.desc)? {
+        if new_run(self.key.as_ref(), self.previous, key, *id, self.real, self.desc, self.groups.index_desc)? {
             self.flush()?;
         }
         self.previous = *id;
@@ -844,7 +852,16 @@ impl<'a> OrderedCounts<'a> {
         if simple && !self.retain() { return Ok(()); }
         let mut room = BYTES;
         let mut fields = Vec::with_capacity(self.groups.kinds.len());
-        for kind in &self.groups.kinds {
+        // Render quote/hex once, after the winning representative is known.
+        let mut encoded = self.encoded.iter().peekable();
+        for (i, kind) in self.groups.kinds.iter().enumerate() {
+            if let Some(&&(output, index)) = encoded.peek() {
+                if output == i {
+                    fields.push(self.groups.computed[index].1.evaluate(&key.cell(), &mut room)?);
+                    encoded.next();
+                    continue;
+                }
+            }
             fields.push(match kind {
                 Kind::Key => copy_value(&key, self.real, &mut room)?,
                 Kind::Constant => Value::Null,
@@ -902,7 +919,7 @@ impl Summary<'_> {
         let group = match self {
             Self::Ordered { scalar, groups, key_real, flags, previous, last } => {
                 let [key, Value::Integer(id)] = &row.fields[..] else { return Err("invalid covering entry"); };
-                let fresh = new_run(previous.as_ref(), *last, key, *id, *key_real, false)?;
+                let fresh = new_run(previous.as_ref(), *last, key, *id, *key_real, false, false)?;
                 *last = *id;
                 let passes = groups.index_where.is_empty() || crate::filter::qualifies(&groups.index_where, row)?;
                 if passes { scalar.rows = scalar.rows.checked_add(1).ok_or("count overflow")?; }
