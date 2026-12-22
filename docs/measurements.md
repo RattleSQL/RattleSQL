@@ -756,6 +756,9 @@ read 1,000,000 entries on 2,644 pages. Median peak CLI memory was 2,036 KiB.
 With `HAVING count(*) IN (NULL, 34482, 943, 943)` the first five groups are
 NULL and categories 0 through 3. The checked CLI made the same 2,644 visits
 and used 1,856 KiB median peak memory over three fresh Linux x86-64 runs.
+Which categories have no ID in the first 370 events? Testing the filtered
+minimum with `IS ?` bound to NULL returned 0, 29, 58, 87 and 116 on the first
+page. The same scan took 1,992 KiB median peak memory.
 
 Run `make proof summaries`, then `RATTLESQL_BIN=bazel-bin/rattlesql make indexes`
 to compare with a SQLite table scan. For memory, run

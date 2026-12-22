@@ -490,7 +490,7 @@ def coverage(page, url):
         range.selectNodeContents(th);
         return range.getClientRects().length === 1;
     }""")
-    for text in ("331 parameterized queries", "matched 329", "13,005 rows", "3,503 titles",
+    for text in ("343 parameterized queries", "matched 341", "13,043 rows", "3,503 titles",
                  "you get 210", "all 412", "977 tracks", "Composer IS ?", "Composer = ?", "matched SQLite on all 63",
                  "rejected all four invalid queries"):
         assert text in page.inner_text("#engines")

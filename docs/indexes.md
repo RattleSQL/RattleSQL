@@ -169,6 +169,25 @@ the first track on the entire album and drop album 1.
 Run `make catalogue turso-compare` to check the [eleven requests](dialect.md#three-engines),
 including cutoffs 75 and 76, a missing cutoff and a summary without GROUP BY.
 
+### Matching a missing track ID
+
+An app can use the same query to find the album waiting for track 11 and
+the albums with no tracks left. Change the last line above to
+`GROUP BY AlbumId HAVING next_id IS ? ORDER BY AlbumId`.
+Bind 11 for album 1 or NULL for albums 2 and 3.
+
+| HAVING test | Bind 11 | Bind NULL |
+| --- | ---: | ---: |
+| `next_id = ?` | 1 album | 0 albums |
+| `next_id IS ?` | 1 | 2 |
+| `next_id != ?` | 5 | 0 |
+| `next_id IS NOT ?` | 7 | 6 |
+
+The extra two albums in the last row have no next ID. A missing ID
+is distinct from 11, but `NULL != 11` gives an unknown result.
+`IS DISTINCT FROM` behaves like `IS NOT`, and `IS NOT DISTINCT FROM`
+like `IS`. All twelve queries read the same two index pages.
+
 ## Counting tracks per album
 
 This page skips the first 30 albums with at least 12 tracks. The cutoff applies

@@ -153,6 +153,8 @@
   on the album index. The next ID can be on a different album from the next index entry.
   In IMPORT_CHECKS require the eight albums to split into two complete and six unfinished at track 10.
   Check the Track table root for the comparison groups and the album index for grouped ID bounds.
+  For NEXT_ID_TESTS compare the same SQL with NULL and 11. Among the eight albums IS NOT 11
+  keeps the two completed albums that != 11 drops. Match the full split with IMPORT_CHECKS.
   In ALBUM_BANDS check both one-sided NULL bounds against the complete NOT BETWEEN result.
   In ALBUM_PICKS compare the six SIZE_LISTS queries and three nullable next IDs. An album absent
   from both IN and NOT IN gives NULL. Check all six states in webcheck.py against the recorded rows.

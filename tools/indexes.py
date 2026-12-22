@@ -120,6 +120,9 @@ def group_pages(trees):
     yield ("Count picks", "SELECT category,count(*) AS n FROM events GROUP BY category "
            "HAVING n IN (?,?,?,?) ORDER BY category LIMIT ? OFFSET ?",
            [None, 34482, 943, 943, 5, 0], trees["category"])
+    yield ("Missing IDs", "SELECT category,min(id) FILTER (WHERE id<=?) AS early FROM events "
+           "GROUP BY category HAVING early IS ? ORDER BY category LIMIT ? OFFSET ?",
+           [370, None, 5, 0], trees["category"])
     # The cutoff splits the returned page. Two groups have no early IDs.
     yield ("Filtered", "SELECT category,count(*) AS n,count(*) FILTER (WHERE id<=?),"
            "count(id) FILTER (WHERE id>?),max(id) FILTER (WHERE id<=?) FROM events "

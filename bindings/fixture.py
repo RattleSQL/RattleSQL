@@ -154,6 +154,14 @@ def parameter_cases(path):
             ("SELECT y,count(*) AS n FROM pairs GROUP BY y HAVING n NOT BETWEEN ? AND ? ORDER BY y", [2, None]),
             ("SELECT y,count(*) AS n FROM pairs GROUP BY y HAVING n NOT BETWEEN ? AND ? ORDER BY y", [None, 1]),
             ("SELECT count(*) FROM pairs HAVING count(*) BETWEEN ? AND ?", [None, None]),
+            ("SELECT count(*) FROM pairs HAVING max(id) IS ?", [None]),
+            ("SELECT min(id) AS lo FROM pairs HAVING lo IS NOT ?", [1]),
+            ("SELECT y,min(id) FILTER (WHERE id>?) AS lo FROM pairs INDEXED BY pair_key "
+             "GROUP BY y HAVING lo IS ? ORDER BY y", [4, None]),
+            ("SELECT y,min(id) FILTER (WHERE id>?) AS lo FROM pairs NOT INDEXED "
+             "GROUP BY y HAVING lo IS NOT ? ORDER BY y", [4, None]),
+            ("SELECT y,count(*) AS n FROM pairs GROUP BY y HAVING n IS DISTINCT FROM ? ORDER BY y", [1]),
+            ("SELECT avg(x) AS a FROM pairs WHERE id>? HAVING a IS NOT DISTINCT FROM ?", [2**63-1, None]),
             ("SELECT y,count(*) AS n FROM pairs GROUP BY y HAVING n IN (?,?,?,?) ORDER BY n,y", [None, 1, 1, 2]),
             ("SELECT y,count(*) AS n FROM pairs GROUP BY y HAVING n NOT IN (?,?,?) ORDER BY n,y", [2, None, 1]),
             ("SELECT y,min(id) FILTER (WHERE id>?) AS next_id FROM pairs INDEXED BY pair_key "
@@ -2161,8 +2169,10 @@ REJECTED = [
     ("SELECT count(*) FROM pairs HAVING count(*) NOT IN (?,2)", [b"2"]),
     ("SELECT count(*) FROM pairs HAVING count(*) IN (" + ",".join(["?"]*65) + ")", [1]*65),
     ("SELECT count(*) FROM pairs HAVING count(*) IN (SELECT y FROM pairs WHERE id>?)", [1]),
-    ("SELECT count(*) FROM pairs HAVING max(id) IS ?", [None]),
-    ("SELECT min(id) AS lo FROM pairs HAVING lo IS NOT ?", [1]),
+    ("SELECT count(*) FROM pairs HAVING max(id) IS ?", ["1"]),
+    ("SELECT min(id) AS lo FROM pairs HAVING lo IS NOT ? LIMIT 0", [b"1"]),
+    ("SELECT count(*) FROM pairs HAVING count(*) IS DISTINCT FROM ?", [b""]),
+    ("SELECT count(*) AS n FROM pairs HAVING n IS NOT DISTINCT FROM ?", [""]),
     ("SELECT count(*) FROM pairs HAVING max(y)>?", [0]),
     ("SELECT min(y) AS first_y FROM pairs GROUP BY x HAVING first_y>?", [0]),
     ("SELECT count(DISTINCT y),max(x) FROM pairs INDEXED BY pair_key LIMIT ?", [0]),

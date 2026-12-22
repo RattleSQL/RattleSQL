@@ -575,30 +575,6 @@ fn bound_test(op: &str, n: Number) -> Check<Test> {
     })
 }
 
-// HAVING tests a completed aggregate. Consume the AND inside BETWEEN
-// here before the caller looks for the next condition. An ordinary
-// comparison to NULL is unknown, even if the aggregate is also NULL.
-fn having_test(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) -> Prepared<Test> {
-    if let Some(negated) = null_test(t)? {
-        return Ok(if negated { Test::Present } else { Test::Missing });
-    }
-    let negated = t.eat("not");
-    if t.eat("in") {
-        // Even MIN(rowid) produces a value here, never a rowid seek.
-        let (items, _) = list_values(t, params, next, false, Some(&Domain::expression(false)))?;
-        return Ok(Test::List(items, negated));
-    }
-    if t.eat("between") { return range_test(t, params, next, false, negated); }
-    let op = t.next()?;
-    if negated || ComparisonOp::parse(op).is_none() {
-        return Err(PrepareError::Sql("expected a comparison operator, IN or BETWEEN"));
-    }
-    match range_bound(t, params, next, false)? {
-        Some(n) => Ok(bound_test(op, n)?),
-        None => Ok(Test::Unknown),
-    }
-}
-
 // Only compare domains for which neither operand needs coercion.
 // Untyped and BLOB columns both compare by the stored value's type.
 fn comparison_field(table: &Table, key: usize) -> Check<(Field, bool, bool)> {
@@ -4507,7 +4483,9 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
                 let key = group_field(&mut t, &table, visible, &column_names, &mut slots, &mut kinds,
                                       &transforms, &filters, &mut computed, true, params, &mut next)?;
                 let calc = scalar::calculation(&mut t, params, &mut next, false)?;
-                let test = having_test(&mut t, params, &mut next)?;
+                // Even MIN(rowid) is a numeric result here, never a rowid seek.
+                // TRUE and FALSE may name columns. Don't assume Boolean constants.
+                let test = condition(&mut t, &Domain::expression(false), params, &mut next, false)?;
                 having.push((key, calc, test));
             }
             if !t.eat("and") { break; }

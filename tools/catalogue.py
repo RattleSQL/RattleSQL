@@ -368,6 +368,18 @@ IMPORT_CHECKS = [
     ("all albums done", COMPLETE.format(""), [76, 1, 8], (8, 2, 76)),
     ("last to finish", OPEN_ALBUMS.format(""), [75, 1, 8], (1, 2, 76)),
 ]
+NEXT_ID_TESTS = [
+    (name, NEXT_PER_ALBUM.format("") + f" {op} ? ORDER BY AlbumId", [10, 1, 8, value], (rows, 2, 76))
+    for op, cases in (
+        ("=", (("equals null", None, 0), ("equals 11", 11, 1))),
+        ("!=", (("differs from null", None, 0), ("differs from 11", 11, 5))),
+        ("IS", (("is complete", None, 2), ("is 11", 11, 1))),
+        ("IS NOT", (("is open", None, 6), ("is not 11", 11, 7))),
+        ("IS DISTINCT FROM", (("distinct from null", None, 6), ("distinct from 11", 11, 7))),
+        ("IS NOT DISTINCT FROM", (("same as null", None, 2), ("same as 11", 11, 1))),
+    )
+    for name, value, rows in cases
+]
 ALBUM_AND_TRACK_COUNTS = """SELECT count(DISTINCT AlbumId) AS albums, count(DISTINCT TrackId) AS tracks
 FROM Track{} WHERE AlbumId BETWEEN ? AND ?"""
 UNIQUE_TRACKS = [
@@ -430,7 +442,7 @@ ALBUM_TOTALS = [
     ("album progress", IMPORT_RANGE, [10, 10, 1, 8], (1, 2, 76)),
 ]
 GROUP_CASES = ALBUM_RANGES + TRACK_FILTERS + ALBUM_TOTALS + IMPORT_SUMMARIES + TRACK_PROGRESS + IMPORT_BOUNDS
-GROUP_CASES += IMPORT_CHECKS + UNIQUE_TRACKS + ALBUM_BANDS + ALBUM_PICKS + [
+GROUP_CASES += IMPORT_CHECKS + NEXT_ID_TESTS + UNIQUE_TRACKS + ALBUM_BANDS + ALBUM_PICKS + [
     ("both counts index", ALBUM_AND_TRACK_COUNTS.format(" INDEXED BY IFK_TrackAlbumId"), [1, 8], (1, 2, 76)),
     ("both counts scan", ALBUM_AND_TRACK_COUNTS.format(" NOT INDEXED"), [1, 8], (1, 58, 3503)),
     ("unfinished index", UNFINISHED.format(" INDEXED BY IFK_TrackAlbumId"), [10, 1, 8, 10], (6, 2, 76)),
@@ -2613,7 +2625,7 @@ def run(app, env):
             **{name: [(root["IFK_TrackAlbumId"], pages, decoded)]
                for name, _, _, (_, pages, decoded) in
                ALBUM_RANGES + TRACK_FILTERS + ALBUM_TOTALS + IMPORT_SUMMARIES + IMPORT_BOUNDS
-               + UNIQUE_TRACKS + ALBUM_BANDS + ALBUM_PICKS},
+               + NEXT_ID_TESTS + UNIQUE_TRACKS + ALBUM_BANDS + ALBUM_PICKS},
             "both counts index": [(root["IFK_TrackAlbumId"], 2, 76)],
             "both counts scan": [(root["Track"], 58, 3503)],
             "resume scan": [(root["Track"], 58, 3503)],
@@ -2867,6 +2879,20 @@ def run(app, env):
                 or sequences["empty bounds"]["rows"] != [[0, None, None]]
                 or sequences["track interval"]["rows"] != [[76, 1, 76]]):
             raise ValueError("import endpoints lost a signed id or crossed a filter")
+        complete = sequences["complete albums"]["rows"]
+        pending = sequences["open albums"]["rows"]
+        later = [row for row in pending if row[1] != 11]
+        for expected, names in (
+            ([], ("equals null", "differs from null")),
+            (complete, ("is complete", "same as null")),
+            (pending, ("is open", "distinct from null")),
+            ([[1, 11]], ("equals 11", "is 11", "same as 11")),
+            (later, ("differs from 11",)),
+            (sorted(complete + later), ("is not 11", "distinct from 11")),
+        ):
+            for name in names:
+                if sequences[name]["rows"] != expected:
+                    raise ValueError(f"next track test {name} changed the set of completed albums")
         picked = sequences["picked sizes"]["rows"]
         other = sequences["other sizes"]["rows"]
         if (picked != [[8, 14], [7, 12], [1, 10]] or picked != sequences["sizes with null"]["rows"]

@@ -21,7 +21,9 @@ outside RattleSQL packages.
 * [IS and DISTINCT FROM](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/parser/src/parser.rs#L2468-L2496)
   invert the operator for DISTINCT FROM. [is_negated](../../src/sql.rt) uses that rule directly on tokens
   without constructing Turso's expression tree. Compare all four forms and both Boolean keywords
-  in [test_identity](../../tests/test_predicates.py).
+  in [test_identity](../../tests/test_predicates.py). For numeric HAVING, [test_having_identity](../../tests/test_group.py)
+  extends Turso's [constant tests](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/where/default.sqltest#L815-L825)
+  to missing aggregate results and exact integer comparisons above 2⁵³.
 * [nocase_cmp and rtrim_cmp](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/translate/collate.rs#L293-L310)
   run unchanged in [sort.rt](../../src/sort.rt) on TEXT sort and window keys. NOCASE stops at a shared
   zero byte and breaks the tie by byte length. RTRIM strips only ASCII spaces.

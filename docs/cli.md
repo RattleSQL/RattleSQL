@@ -2309,8 +2309,10 @@ an integer, a finite REAL literal or an integer parameter. On main, `BETWEEN` an
 including NULLs. An empty list never matches, so even NULL passes `NOT IN ()`.
 [Try](https://rattlesql.dev/coverage.html#album-sizes) a list with a missing value.
 Subqueries in these lists are unsupported. A direct comparison to NULL gives an
-unknown result and drops the group. For NULL tests, use
-`IS NULL`, `IS NOT NULL`, `ISNULL`, `NOTNULL` or `NOT NULL`.
+unknown result and drops the group. On main, use [`IS ?`](indexes.md#matching-a-missing-track-id)
+to match a missing value when the parameter is NULL. `IS NOT`, `IS DISTINCT FROM`
+and `IS NOT DISTINCT FROM` also accept numeric values and NULL. Boolean keywords
+are unsupported here. The short forms `ISNULL`, `NOTNULL` and `NOT NULL` also work.
 The aggregate can include one arithmetic operation, as in
 `HAVING sum(Milliseconds)/60000 >= 90`. HAVING runs before ordering and
 pagination.

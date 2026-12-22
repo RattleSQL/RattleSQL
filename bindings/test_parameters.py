@@ -423,6 +423,22 @@ class TypedParameters(unittest.TestCase):
                     self.compare_page(ref, db, sql, (cutoff, second, second, bound, offset))
         self.assertEqual(self.path.read_bytes(), self.image)
 
+    def test_having_identity_pages(self):
+        # Rebind one SQL statement between a concrete value and NULL.
+        # Equality and IS give different pages for the missing minima.
+        with closing(sqlite3.connect(self.path.as_uri() + "?mode=ro&immutable=1", uri=True)) as ref, \
+                closing(rattlesql.connect_image(self.image)) as db:
+            for hint, op, arg in product(("", "INDEXED BY pair_key", "NOT INDEXED"),
+                                         ("=", "!=", "IS", "IS NOT", "IS DISTINCT FROM", "IS NOT DISTINCT FROM"),
+                                         ("first_id", "max(rowid)", "n", "count(*) / 2")):
+                sql = ("SELECT y,count(*) AS n,min(id) FILTER (WHERE id>?) AS first_id "
+                       f"FROM pairs {hint} GROUP BY y HAVING {arg} {op} ? "
+                       "AND count(*) IS NOT ? ORDER BY n DESC,y LIMIT ? OFFSET ?")
+                for cutoff, value, offset in product((None, -2**63, 1, 4, 2**63-1),
+                                                      (1, None, 0, -2**63, 2, 2**63-1), (0, 1)):
+                    self.compare_page(ref, db, sql, (cutoff, value, 0, 2, offset))
+        self.assertEqual(self.path.read_bytes(), self.image)
+
     def test_having_list_pages(self):
         # Put a possible NULL before a later match. Bind the FILTER and
         # the page on opposite sides of the list, including an empty list.

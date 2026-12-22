@@ -115,6 +115,7 @@ class Progress(unittest.TestCase):
                                  "GROUP BY 2,1 ORDER BY 1,2 LIMIT 1", [123, 20]),
                                 ("SELECT s, count(*) FROM samples GROUP BY s LIMIT 1", []),
                                 ("SELECT s, count(*) AS n FROM samples GROUP BY s HAVING n NOT IN (NULL,?)", [1]),
+                                ("SELECT s, count(*) AS n FROM samples GROUP BY s HAVING n IS ?", [None]),
                                 ("SELECT id FROM samples ORDER BY s DESC, id LIMIT 1", [])]:
                 events = []
 

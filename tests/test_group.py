@@ -493,9 +493,40 @@ class GroupTests(DatabaseCase):
                          f"SELECT min(id),count(*) FROM t WHERE id>9 HAVING min(id) {test}",
                          f"SELECT count(*) FROM t WHERE id>9 HAVING count(*) {test}",
                          f"SELECT sum(v) FROM (SELECT v FROM t LIMIT 0) q HAVING sum(v) {test}")
-        for condition in ("lo IS", "lo IS NOT", "lo IS 0", "lo IS ?", "lo NOT NULL NULL",
+        for condition in ("lo IS", "lo IS NOT", "lo IS ?", "lo NOT NULL NULL",
                           "lo IS NULL OR count(*)>0"):
             self.cli("SELECT min(id) AS lo FROM t HAVING " + condition, error=True)
+
+    def test_having_identity(self):
+        # Move Turso's IS NULL and IS NOT NULL checks to the result of a
+        # FILTER. DISTINCT FROM flips IS, including when both sides are NULL.
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,k,v); CREATE INDEX ix ON t(k)",
+                    512, [(-2**63, None, 2), (1, 1, None), (2, 1, None), (3, 2, 1), (4, 2, 2),
+                          (2**53+1, 3, 2), (2**63-1, 4, 5)])
+        for op, arg in itertools.product(("IS", "IS NOT", "IS DISTINCT FROM", "IS NOT DISTINCT FROM"),
+                                         ("NULL", "0", "1", "1.5", "3.0", "-9223372036854775808.0",
+                                          "9007199254740992.0", "9007199254740993", "9223372036854775807")):
+            test = f"{op} {arg}"
+            for hint in ("", "INDEXED BY ix", "NOT INDEXED"):
+                source = f" FROM t {hint} GROUP BY k HAVING "
+                self.compare("SELECT k,min(id) FILTER (WHERE id>2) AS lo" + source +
+                             f"lo {test} AND count(*) IS NOT 0 ORDER BY k DESC LIMIT 2 OFFSET 1",
+                             "SELECT k,count(*)" + source + f"min(id) {test} ORDER BY k")
+            self.compare(f"SELECT k,avg(v) AS a FROM t GROUP BY k HAVING a {test} ORDER BY k",
+                         f"SELECT k,count(*),count(*) OVER () FROM t GROUP BY k HAVING sum(v)/2 {test} ORDER BY k",
+                         f"SELECT min(id) FROM t WHERE id=9 HAVING min(id) {test}",
+                         f"SELECT count(*) FROM (SELECT k FROM t LIMIT 0) q HAVING count(*) {test}")
+
+    def test_having_identity_errors(self):
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY, k, true, false)", 512, [(1, 1, 0, 1)])
+        for test in ("IS DISTINCT", "IS NOT DISTINCT 1", "IS DISTINCT FROM", "IS NOT NOT 1",
+                     "IS TRUE", "IS NOT FALSE", "IS '1'", "IS NOT x'01'", "IS DISTINCT FROM k",
+                     "IS NOT DISTINCT FROM (SELECT id FROM t)", "IS 1 OR n IS 0", "LIKE NULL"):
+            self.cli(f"SELECT count(*) AS n FROM t HAVING n {test} LIMIT 0", error=True)
+        guard = " AND ".join(["n IS NOT NULL"] * 8)
+        sql = "SELECT count(*) AS n FROM t HAVING " + guard
+        self.compare(sql)
+        self.cli(sql + " AND n IS NOT 0", error=True)
 
     def test_having_lists(self):
         # Move Turso's empty IN and NOT IN tests to completed aggregates.
