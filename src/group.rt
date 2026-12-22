@@ -569,6 +569,7 @@ pub struct OrderedCounts<'a> {
     first: i64,
     last: i64,
     count: i64,
+    filtered: Vec<Option<i64>>, // one count or winning rowid per FILTER
     skip: usize,
     take: usize,
     position: i64,
@@ -585,10 +586,12 @@ impl<'a> OrderedCounts<'a> {
         // Equal INTEGER and REAL keys can have different storage classes.
         // Follow the same winning MIN/MAX as the buffered group executor.
         let use_last_key = match groups.selector {
-            Some(i) => matches!(groups.kinds[i], Kind::Min) == desc,
-            None => false,
+            Some(i) if !groups.filters.iter().any(|(slot, _)| *slot == i) =>
+                matches!(groups.kinds[i], Kind::Min) == desc,
+            _ => false,
         };
         Self { groups, expressions, real, desc, use_last_key, key: None, first: 0, last: 0, count: 0, skip, take,
+               filtered: vec![None; groups.filters.len()],
                position: 0, typed: vec![false; groups.kinds.len()], result: Buffer::new(), room: BYTES }
     }
 
@@ -600,18 +603,42 @@ impl<'a> OrderedCounts<'a> {
                 if *id == self.last || (*id < self.last) != self.desc {
                     return Err("unordered group rowids");
                 }
-                self.last = *id;
-                self.count = self.count.checked_add(1).ok_or("count overflow")?;
-                if self.use_last_key { self.key = Some(row.fields.swap_remove(0)); }
-                return Ok(());
+            } else {
+                if (side > 0) != self.desc { return Err("unordered group keys"); }
+                self.flush()?;
             }
-            if (side > 0) != self.desc { return Err("unordered group keys"); }
-            self.flush()?;
         }
-        self.first = *id;
+        // A group exists even if every predicate is false or unknown.
+        let fresh = self.key.is_none();
+        if fresh {
+            self.first = *id;
+            self.count = 0;
+            self.filtered.fill(None);
+        }
         self.last = *id;
-        self.count = 1;
-        self.key = Some(row.fields.swap_remove(0));
+        self.count = self.count.checked_add(1).ok_or("count overflow")?;
+        let mut take_key = fresh || self.use_last_key;
+        for (i, (slot, program)) in self.groups.filters.iter().enumerate() {
+            if !crate::filter::qualifies(program, &row)? { continue; }
+            let state = &mut self.filtered[i];
+            let kind = &self.groups.kinds[*slot];
+            match kind {
+                Kind::Count(false) if matches!(key, Value::Null) => {}
+                Kind::All | Kind::Count(false) => {
+                    *state = Some(state.unwrap_or(0).checked_add(1).ok_or("count overflow")?);
+                }
+                Kind::Min | Kind::Max => {
+                    // Rowids are strictly monotone within a run. The first
+                    // qualifying entry wins one extremum and the last the other.
+                    if state.is_none() || matches!(kind, Kind::Min) == self.desc {
+                        *state = Some(*id);
+                        if self.groups.selector == Some(*slot) { take_key = true; }
+                    }
+                }
+                _ => return Err("unexpected ordered filter"),
+            }
+        }
+        if take_key { self.key = Some(row.fields.swap_remove(0)); }
         Ok(())
     }
 
@@ -638,6 +665,13 @@ impl<'a> OrderedCounts<'a> {
                 Kind::Max => Value::Integer(if self.desc { self.first } else { self.last }),
                 _ => return Err("unexpected ordered aggregate"),
             });
+        }
+        for (i, (slot, _)) in self.groups.filters.iter().enumerate() {
+            fields[*slot] = match self.filtered[i] {
+                Some(n) => Value::Integer(n),
+                None if matches!(self.groups.kinds[*slot], Kind::All | Kind::Count(_)) => Value::Integer(0),
+                None => Value::Null,
+            };
         }
         if !simple && (!self.groups.qualifies(&mut fields, self.expressions, &mut room)? || !self.retain()) {
             return Ok(());

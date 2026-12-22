@@ -78,6 +78,12 @@ def group_pages(trees):
            "WHERE category BETWEEN ? AND ? GROUP BY category HAVING n>=? "
            "ORDER BY category DESC LIMIT ? OFFSET ?",
            [256, 383, 944, 5, 2], (trees["category"][0], 328, 120743))
+    # The cutoff splits the returned page. Two groups have no early IDs.
+    yield ("Filtered", "SELECT category,count(*) AS n,count(*) FILTER (WHERE id<=?),"
+           "count(id) FILTER (WHERE id>?),max(id) FILTER (WHERE id<=?) FROM events "
+           "WHERE category BETWEEN ? AND ? GROUP BY category HAVING n>=? "
+           "ORDER BY category DESC LIMIT ? OFFSET ?",
+           [370, 370, 370, 256, 383, 944, 5, 2], (trees["category"][0], 328, 120743))
     # Window order and output order disagree. A five-row page needs all
     # 39 surviving groups, with the running total computed before OFFSET.
     yield ("Window", "SELECT category,count(*) AS n,lag(count(*)) OVER w AS prev,"
@@ -130,6 +136,10 @@ def grouped_counts(path):
                 raise ValueError(f"late winners changed: {answer}")
             if label == "Window" and answer[0] != (373, 944, 944, 34928, 39):
                 raise ValueError(f"window did not see the surviving groups: {answer}")
+            if label == "Filtered" and (answer[:3] != [(373, 944, 0, 944, None), (371, 944, 0, 944, None),
+                                                        (366, 944, 1, 943, 366)]
+                                        or any(n != early + late for _, n, early, late, _ in answer)):
+                raise ValueError(f"filtered counts lost a group or an entry: {answer}")
             print(f"{label} after {params[-1]:,} groups: {answer} on {visits[0]:,} pages, {visits[1]:,} entries")
         root, pages, entries = trees["category"]
         interior, = db.execute("SELECT sum(ncell) FROM dbstat WHERE name='by_category' AND pagetype='internal'").fetchone()

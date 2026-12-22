@@ -287,6 +287,10 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   of equal numbers unless selector chooses a rowid MIN or MAX. In that case take the key from that endpoint.
   Resolve the rowid slot before folding count(rowid) into count(*). A column called rowid can be nullable.
   Check test_ordered_rowid_bounds and test_ordered_rowid_shadow with both SQLite versions.
+  Include every FILTER input when deciding coverage. Remap the key to slot 0 and the rowid to 1
+  before evaluating each predicate. A filtered extremum updates the key only when selector picks it.
+  Reset each measure on a new key even if the first row fails every filter. Check test_ordered_filters
+  and test_ordered_filter_pages, including zero-count groups and a separate HAVING count.
   Reverse both key and rowid only for native descending key order. Check test_ordered_counts,
   test_unordered_group_index and test_ordered_group_progress. Count interior entries in make indexes.
   An explicit COLLATE can change which equal value SQLite reads first. Keep the separate sort.

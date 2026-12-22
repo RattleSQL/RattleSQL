@@ -662,21 +662,26 @@ category gives the [same events](indexes.md#counting-tracks-per-album)
 
 | Query | Groups returned | Index pages | Median peak RSS, KiB |
 | --- | ---: | ---: | ---: |
-| All categories | 1,025 | 2,644 | 2,208 |
-| Last tickets in ascending order | 5 | 2,930 | 1,856 |
-| Last tickets in descending order with HAVING | 5 | 2,930 | 1,864 |
-| Largest batches after skipping two | 5 | 2,855 | 2,004 |
-| Categories 256–383, ascending | 5 | 328 | 2,004 |
-| Categories 256–383, descending | 5 | 328 | 2,132 |
-| Same descending page with minimum and maximum rowids | 5 | 328 | 2,000 |
-| Same descending page with a running total | 5 | 328 | 2,080 |
+| All categories | 1,025 | 2,644 | 2,212 |
+| Last tickets in ascending order | 5 | 2,930 | 2,000 |
+| Last tickets in descending order with HAVING | 5 | 2,930 | 1,956 |
+| Largest batches after skipping two | 5 | 2,855 | 1,876 |
+| Categories 256–383, ascending | 5 | 328 | 1,988 |
+| Categories 256–383, descending | 5 | 328 | 2,084 |
+| Same descending page with minimum and maximum rowids | 5 | 328 | 2,020 |
+| Same descending page with three filters | 5 | 328 | 2,084 |
+| Same descending page with a running total | 5 | 328 | 2,084 |
 
-The first four queries read all one million entries. The last four decode
+The first four queries read all one million entries. The last five decode
 120,743 entries across 128 categories. Each keeps categories with at least
 944 events, skips two and returns five. The input buffer limit stays at
 65,536 rows. For a plain page in index order the reader skips complete
 groups after HAVING and retains only the page. It keeps checking the index
 after the fifth result. A cancelled scan or a bad key order returns no partial page.
+
+The filters split each count at event ID 370 and find the last ID at or below that cutoff.
+Categories 373 and 371 have no early events. Both return zero, 944 and NULL.
+Category 366 has a single early event, so its results are one, 943 and 366.
 
 The running total needs all 39 groups that pass HAVING. It adds counts in
 ascending order before returning the page in descending order. Category 373

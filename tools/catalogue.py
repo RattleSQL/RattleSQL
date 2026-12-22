@@ -115,6 +115,20 @@ ALBUM_RANGE = """SELECT AlbumId,count(*) AS n FROM Track WHERE AlbumId BETWEEN ?
 GROUP BY AlbumId HAVING n>=? ORDER BY AlbumId DESC LIMIT ? OFFSET ?"""
 TRACK_IDS = """SELECT AlbumId,count(TrackId),min(TrackId),max(TrackId)
 FROM Track{} WHERE AlbumId BETWEEN ? AND ? GROUP BY AlbumId ORDER BY AlbumId"""
+NEW_TRACKS = """SELECT AlbumId, count(*) AS songs,
+  count(*) FILTER (WHERE TrackId > ?) AS added
+FROM Track{} WHERE AlbumId BETWEEN ? AND ?
+GROUP BY AlbumId ORDER BY AlbumId"""
+TRACK_FILTERS = [
+    ("new tracks", NEW_TRACKS.format(""), [10, 1, 8], (8, 2, 76)),
+    ("track endpoints", "SELECT AlbumId,count(TrackId) FILTER (WHERE TrackId<=?) AS old_tracks,"
+     "min(TrackId) FILTER (WHERE TrackId>?) AS first_new,max(TrackId) FILTER (WHERE TrackId>?) AS last_new "
+     "FROM Track WHERE AlbumId BETWEEN ? AND ? GROUP BY AlbumId ORDER BY AlbumId DESC",
+     [10, 10, 10, 1, 8], (8, 2, 76)),
+    ("caught up", "SELECT AlbumId,count(*) FILTER (WHERE TrackId>?) AS added "
+     "FROM Track WHERE AlbumId BETWEEN ? AND ? GROUP BY AlbumId HAVING added=? ORDER BY AlbumId",
+     [10, 1, 8, 0], (2, 2, 76)),
+]
 ALBUM_RANGES = [
     ("first albums", FIRST_ALBUMS.format(""), [4, "later", 1, 8], (8, 2, 76)),
     ("previous releases", ALBUM_RANGE, [60, 80, 14, 4, 1], (4, 3, 264)),
@@ -124,7 +138,9 @@ ALBUM_RANGES = [
      "GROUP BY AlbumId ORDER BY AlbumId DESC", [85, 8, None, 85, 1, 400], (3, 8, 38)),
     ("track bounds", TRACK_IDS.format(""), [1, 8], (8, 2, 76)),
 ]
-GROUP_CASES = ALBUM_RANGES + [
+GROUP_CASES = ALBUM_RANGES + TRACK_FILTERS + [
+    ("new tracks scan", NEW_TRACKS.format(" NOT INDEXED"), [10, 1, 8], (8, 58, 3503)),
+    ("new tracks index", NEW_TRACKS.format(" INDEXED BY IFK_TrackAlbumId"), [10, 1, 8], (8, 2, 76)),
     ("track bounds scan", TRACK_IDS.format(" NOT INDEXED"), [1, 8], (8, 58, 3503)),
     ("track bounds index", TRACK_IDS.format(" INDEXED BY IFK_TrackAlbumId"), [1, 8], (8, 2, 76)),
     ("first albums scan", FIRST_ALBUMS.format(" NOT INDEXED"), [4, "later", 1, 8], (8, 58, 3503)),
@@ -2280,7 +2296,9 @@ def run(app, env):
                for name, *_ in ALBUM_PAGES if name != "album size scan"},
             "album size scan": [(root["Track"], 58, 3503)],
             **{name: [(root["IFK_TrackAlbumId"], pages, decoded)]
-               for name, _, _, (_, pages, decoded) in ALBUM_RANGES},
+               for name, _, _, (_, pages, decoded) in ALBUM_RANGES + TRACK_FILTERS},
+            "new tracks scan": [(root["Track"], 58, 3503)],
+            "new tracks index": [(root["IFK_TrackAlbumId"], 2, 76)],
             "first albums scan": [(root["Track"], 58, 3503)],
             "first albums index": [(root["IFK_TrackAlbumId"], 2, 76)],
             "track bounds scan": [(root["Track"], 58, 3503)],
@@ -2460,6 +2478,11 @@ def run(app, env):
         if {"sql": RATES, "compact": COMPACT, "songs": songs} != json.loads((ROOT / "site/rates.json").read_text()):
             raise ValueError("review recording rates in site/rates.json")
         sizes = sequences["album size scan"]["rows"]
+        added = sequences["new tracks"]
+        if (added != sequences["new tracks scan"] or added != sequences["new tracks index"]
+                or added["rows"][:3] != [[1, 10, 4], [2, 1, 0], [3, 3, 0]]
+                or [[album, n] for album, _, n in added["rows"] if n == 0] != sequences["caught up"]["rows"]):
+            raise ValueError("a filtered count lost an album or changed with the access path")
         if (sum(n for _, n in sizes[:8]) != 76
                 or sequences["track bounds"] != sequences["track bounds scan"]
                 or sequences["track bounds"] != sequences["track bounds index"]

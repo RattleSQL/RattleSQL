@@ -36,7 +36,8 @@ rows above, a descending page and the last seven groups through the checked
 CLI, Python and Node.
 
 The fast path needs a rowid table and a complete ascending BINARY index
-on one column. Group by that column without an aggregate FILTER or a join.
+on one column. Group by that column without a join. Each aggregate FILTER
+must use only the indexed value, the rowid or constants.
 The reader counts adjacent keys, including entries on interior pages.
 For the NULL group, `count(*)` includes every row and `count(AlbumId)`
 returns zero. HAVING runs after each complete group.
@@ -106,6 +107,27 @@ Add [LAG](cli.md#comparing-albums) to compare each count with the previous one.
 The index still supplies all 76 entries. The reader keeps every group that
 passes HAVING until the window runs. The [demo](https://rattlesql.dev/coverage.html#albums)
 shows how adding a duration filter changes both the answer and the pages read.
+
+### Which albums have no new tracks?
+
+Suppose you’ve imported track IDs through 10. How many tracks are left on
+each of the first eight albums?
+
+```sql
+SELECT AlbumId, count(*) AS songs,
+  count(*) FILTER (WHERE TrackId > 10) AS added
+FROM Track WHERE AlbumId BETWEEN 1 AND 8
+GROUP BY AlbumId ORDER BY AlbumId;
+```
+
+Album 1 has four tracks left out of ten. Albums 2 and 3 still appear, both
+with zero left. Add `HAVING added = 0` to see just those two. A filtered
+`min(TrackId)` or `max(TrackId)` returns NULL for them.
+
+On main each query reads 76 entries across two index pages, excluding the
+schema. The reader checks each filter separately before moving to the next
+entry. Run `make catalogue turso-compare` to compare the counts and endpoints
+against SQLite and Turso on fresh copies of Chinook.
 
 ## Aggregating one key
 

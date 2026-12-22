@@ -2242,6 +2242,8 @@ is possible, and a filter that rejects every row leaves the group in the result.
 For a single indexed key, [grouped counts](indexes.md#counting-tracks-per-album)
 can read the index in order and keep the current key, count and two rowids.
 COUNT, MIN and MAX of the rowid or its INTEGER PRIMARY KEY alias can use this path.
+An aggregate [FILTER](indexes.md#which-albums-have-no-new-tracks) can test the same
+key and rowid. If no rows pass, the group keeps a zero count and NULL extrema.
 Use [BETWEEN or IN](indexes.md#counting-a-range-of-albums) on the same key to limit the scan.
 Windows and DISTINCT need all qualifying groups. Otherwise, in index order,
 only the [requested page](measurements.md#a-million-groups) has to fit the sort

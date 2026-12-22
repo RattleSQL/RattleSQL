@@ -121,6 +121,22 @@ class TypedParameters(unittest.TestCase):
                     self.compare_page(ref, db, sql, (*params, cutoff, 3, offset))
         self.assertEqual(self.path.read_bytes(), self.image)
 
+    def test_ordered_filter_pages(self):
+        # Three independent predicates see the same (key, rowid) entry.
+        # The unfiltered count controls HAVING even if both filtered counts are zero.
+        guards = ("y>?", "id<=?", "id>y AND id>?", "id+y>?", "y IS ? OR id=1",
+                  "y BETWEEN -1 AND ?", "NOT (id<=? OR y IS NULL)", "id IN (?,2,NULL)")
+        with closing(sqlite3.connect(self.path.as_uri() + "?mode=ro&immutable=1", uri=True)) as ref, \
+                closing(rattlesql.connect_image(self.image)) as db:
+            for guard, value, order, offset in product(guards, (None, -2**63, -1, 0, 1, 4, 7, 2**63-1),
+                                                       ("y", "y DESC", "n DESC,y", "last DESC,y"), (0, 1, 4)):
+                sql = (f"SELECT y,count(*) FILTER (WHERE {guard}) AS n,"
+                       "count(y) FILTER (WHERE id>?) AS later,max(id) FILTER (WHERE y IS ?) AS last "
+                       "FROM pairs INDEXED BY pair_key GROUP BY y HAVING count(*)>=? "
+                       f"ORDER BY {order} LIMIT ? OFFSET ?")
+                self.compare_page(ref, db, sql, (value, 4, value, 1, 3, offset))
+        self.assertEqual(self.path.read_bytes(), self.image)
+
     def test_indexed_window_types(self):
         # Numeric ties can change type when the innermost sort reverses.
         # Vary the window order independently of the final presentation.

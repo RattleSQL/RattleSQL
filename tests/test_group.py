@@ -97,6 +97,38 @@ class GroupTests(DatabaseCase):
                              "SELECT k,count(rowid)" + source + "ORDER BY min(id) LIMIT 2 OFFSET 1",
                              "SELECT k,max(id),lag(min(id)) OVER (ORDER BY k)" + source + "ORDER BY k DESC")
 
+    def test_ordered_filters(self):
+        # SQLite groups 1 and 1.0 together. Which type survives can depend
+        # on a filtered extremum, including when its filter never succeeds.
+        rows = [(-2**63, "start", 1), (-2**63+1, "start", None),
+                *((i, "skip", k) for i, k in enumerate([1.0, 1, 2, 2.0, 3, None, b"a", "a"]*100, -401)),
+                (2**63-2, "end", None), (2**63-1, "end", 1.0)]
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,s,k); CREATE INDEX ix ON t(k)", 512, rows)
+        self.assertEqual(self.file.read_bytes()[1024], 2)
+        calls = [
+            "count(*) FILTER (WHERE id>0),count(k) FILTER (WHERE rowid<0),count(oid) FILTER (WHERE k IS NULL)",
+            "count(*) FILTER (WHERE k IN (1,NULL)),count(id) FILTER (WHERE k=2 OR _rowid_<-2)",
+            "count(*) FILTER (WHERE 0),count(*) FILTER (WHERE NULL),count(*) FILTER (WHERE 1)",
+            "min(id) FILTER (WHERE id>-1),max(id) FILTER (WHERE id<3)",
+            "max(id) FILTER (WHERE id BETWEEN -3 AND 2),min(id) FILTER (WHERE NULL)",
+            "min(id),max(id) FILTER (WHERE id<0),min(id)",
+            "max(rowid) FILTER (WHERE id<0),min(id),count(k)",
+        ]
+        for hint in ("", "INDEXED BY ix", "NOT INDEXED"):
+            for where in ("", "WHERE k IS NULL", "WHERE k IN (2,1,1,NULL)", "WHERE k BETWEEN 1 AND 3"):
+                source = f" FROM t {hint} {where} GROUP BY k "
+                self.compare(*(f"SELECT k,count(*) AS n,{call}" + source + "ORDER BY " + key
+                               for call, key in itertools.product(calls, ("k", "k DESC", "n DESC,k"))))
+                self.compare("SELECT k,count(*) FILTER (WHERE id>10) AS n" + source +
+                             "HAVING count(*)>1 ORDER BY n DESC,k LIMIT 3 OFFSET 1",
+                             "SELECT k,count(*) FILTER (WHERE id>10) AS n,lag(count(*)) OVER (ORDER BY k)" +
+                             source + "HAVING n>=0 ORDER BY k DESC",
+                             "SELECT k,count(*)-count(*) FILTER (WHERE id>0)" + source + "ORDER BY k")
+        for guard in ("s='start'", "k=2 OR s IS NULL", "length(s)>2"):
+            sql = "SELECT k,count(*) FILTER (WHERE " + guard + ") FROM t {} GROUP BY k ORDER BY k"
+            self.compare(sql.format(""))
+            self.cli(sql.format("INDEXED BY ix"), error=True)
+
     def test_ordered_rowid_shadow(self):
         # Only the real rowid is non-null. A column named rowid or a
         # non-alias primary key does not refer to the index suffix.

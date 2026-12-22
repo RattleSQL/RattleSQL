@@ -34,6 +34,24 @@ class Progress(unittest.TestCase):
             self.assertTrue(visit(source, sql, rows.append, [1, 5]))
             self.assertEqual(rows, expected)
 
+    def test_filtered_group_progress(self):
+        # All counts are zero. LIMIT can stop retaining groups but must
+        # never hide an interruption in a later index page.
+        sql = ("SELECT s,count(*) FILTER (WHERE id>?) AS n FROM samples INDEXED BY words "
+               "GROUP BY s HAVING n=0 ORDER BY s LIMIT 1")
+        with closing(sqlite3.connect(self.path)) as db:
+            db.execute("CREATE INDEX words ON samples(s)")
+            expected = list(db.execute(sql, [513]))
+        self.assertEqual(expected, [("雪\0" + "0", 0)])
+        for visit, source in [(rattlesql.visit, self.path), (rattlesql.visit_image, self.path.read_bytes())]:
+            events = []
+            self.assertFalse(visit(source, sql, self.fail, [513], on_columns=events.append,
+                                   on_progress=lambda n: events.append(n) or n < 6, every=2))
+            self.assertEqual(events, [("s", "n"), 2, 4, 6])
+            rows = []
+            self.assertTrue(visit(source, sql, rows.append, [513]))
+            self.assertEqual(rows, expected)
+
     def test_group_probe_progress(self):
         # One overflow key spans many pages. A subsequent probe must report
         # cumulative work even after the LIMIT has been satisfied.
