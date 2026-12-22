@@ -83,6 +83,13 @@ GROUP_PAGES = [
                              "HAVING NOT (min(id) FILTER (WHERE id>?)>? AND count(*) FILTER (WHERE id<=?)>0) "
                              "ORDER BY ticket DESC LIMIT ? OFFSET ?",
      [370, GROUP_ROWS - 5, GROUP_ROWS - 3, 5, GROUP_ROWS - 377]),
+    ("Last events", "category", "SELECT category,count(*) FILTER (WHERE id>?) AS hits FROM events "
+                                "GROUP BY category HAVING hits ORDER BY category LIMIT ? OFFSET ?",
+     [GROUP_ROWS - 5, 5, 0]),
+    ("Missing events", "category", "SELECT category FROM events GROUP BY category "
+                                   "HAVING min(id) FILTER (WHERE id>?) IS NOT TRUE "
+                                   "AND NOT count(*) FILTER (WHERE id>?) ORDER BY category LIMIT ? OFFSET ?",
+     [GROUP_ROWS - 5, GROUP_ROWS - 5, 5, 570]),
     ("Count pairs", "category", "SELECT category,count(*) FILTER (WHERE id<=?) AS early,"
                                 "count(*) FILTER (WHERE id>?) AS late FROM events GROUP BY category "
                                 "HAVING late>early ORDER BY late DESC,category LIMIT ? OFFSET ?", [499990, 499990, 5, 0]),
@@ -233,6 +240,10 @@ def grouped_counts(path):
                 raise ValueError(f"disjoint ticket ranges lost the gap or NULL group: {answer}")
             if label == "Ticket pairs" and answer != [(4,), (3,), (2,), (1,), (None,)]:
                 raise ValueError(f"filtered counts lost the NULL ticket after OFFSET: {answer}")
+            if label == "Last events" and answer != [(i, 1) for i in range(572, 577)]:
+                raise ValueError(f"a nonzero count must keep each of the last five categories: {answer}")
+            if label == "Missing events" and answer != [(569,), (570,), (571,), (577,), (578,)]:
+                raise ValueError(f"empty minima and zero counts must agree on missing categories: {answer}")
             if label == "Count pairs" and answer != [(i, 471, 473) for i in (284, 286, 295, 304, 313)]:
                 raise ValueError(f"filtered counts lost the late majority or tie order: {answer}")
             if label == "Ticket slice" and answer != [(374,), (373,), (372,), (371,), (370,)]:

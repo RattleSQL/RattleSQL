@@ -423,6 +423,50 @@ class TypedParameters(unittest.TestCase):
                     self.compare_page(ref, db, sql, (cutoff, second, second, bound, offset))
         self.assertEqual(self.path.read_bytes(), self.image)
 
+    def test_having_numeric_truth(self):
+        # An empty filtered count is zero. An empty MIN is NULL. Compare
+        # IS TRUE with an ordinary equality, a bound integer and a bare test.
+        tests = ("{}", "NOT {}", "{} IS TRUE", "{} IS NOT TRUE", "{} IS FALSE", "{} IS NOT FALSE",
+                 "{} = TRUE", "{} IS ?", "{} IS DISTINCT FROM FALSE", "NOT ({} OR count(*)=1)")
+        with closing(sqlite3.connect(self.path.as_uri() + "?mode=ro&immutable=1", uri=True)) as ref, \
+                closing(rattlesql.connect_image(self.image)) as db:
+            for hint, measure, test, cutoff, offset in product(("", "INDEXED BY pair_key", "NOT INDEXED"),
+                                                              ("count(*)", "min(id)"), tests,
+                                                              (None, -2**63, 1, 4, 2**63-1), (0, 1, 5)):
+                value = measure + " FILTER (WHERE id>?)"
+                args = [cutoff] + ([1] if "?" in test else []) + [2, offset]
+                tail = " ORDER BY y LIMIT ? OFFSET ?"
+                sql = f"SELECT y FROM pairs {hint} GROUP BY y HAVING " + test.format(value)
+                self.compare_page(ref, db, sql + tail, args)
+                sql = (f"SELECT y,count(*) OVER () AS kept,{value} AS hits FROM pairs {hint} GROUP BY y HAVING "
+                       + test.format("hits"))
+                self.compare_page(ref, db, sql + tail, args)
+        self.assertEqual(self.path.read_bytes(), self.image)
+
+    def test_having_nested_truth(self):
+        # Mix bare tests, NULL results and integer comparisons up to the
+        # eight-term limit. Vary the shape and invert individual subtrees.
+        rng = random.Random(1515)
+        values = ("hits", "count(*)", "min(id)", "max(id)", "count(*) FILTER (WHERE id>3)", "count(*)-1")
+        tests = ("", " IS TRUE", " IS NOT FALSE", " IS NOT TRUE", " IS FALSE", " = TRUE", " IS DISTINCT FROM FALSE",
+                 " >= count(*)", " IN (NULL,TRUE)", " BETWEEN FALSE AND TRUE", " > 0", " <= NULL", " IS NULL")
+
+        def expression(size):
+            prefix = rng.choice(("", "NOT ", "NOT NOT ", ""))
+            if size == 1:
+                return prefix + rng.choice(values) + rng.choice(tests)
+            left = rng.randrange(1, size)
+            return prefix + "(" + expression(left) + rng.choice((" AND ", " OR ")) + expression(size-left) + ")"
+
+        with closing(sqlite3.connect(self.path.as_uri() + "?mode=ro&immutable=1", uri=True)) as ref, \
+                closing(rattlesql.connect_image(self.image)) as db:
+            for _ in range(8192):
+                hint = rng.choice(("", "INDEXED BY pair_key", "NOT INDEXED"))
+                sql = (f"SELECT y,count(*) FILTER (WHERE id>?) AS hits FROM pairs {hint} "
+                       f"GROUP BY y HAVING {expression(rng.randrange(1, 9))} ORDER BY y")
+                self.compare_page(ref, db, sql, (rng.choice((None, -2, 0, 3, 7)),))
+        self.assertEqual(self.path.read_bytes(), self.image)
+
     def test_having_truth_tables(self):
         # Eight operator sequences and all 81 TRUE/FALSE/NULL assignments.
         with closing(sqlite3.connect(self.path.as_uri() + "?mode=ro&immutable=1", uri=True)) as ref, \

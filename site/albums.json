@@ -705,6 +705,58 @@
           6
         ]
       ]
+    },
+    "credits true": {
+      "sql": "SELECT AlbumId, count(*) AS tracks,\n  count(Composer) AS credits\nFROM Track\nWHERE AlbumId BETWEEN ? AND ?\nGROUP BY AlbumId\nHAVING credits IS TRUE\nORDER BY AlbumId",
+      "params": [
+        36,
+        43
+      ],
+      "rows": [
+        [
+          36,
+          17,
+          17
+        ],
+        [
+          37,
+          20,
+          20
+        ],
+        [
+          39,
+          21,
+          21
+        ],
+        [
+          40,
+          12,
+          12
+        ],
+        [
+          41,
+          14,
+          6
+        ],
+        [
+          42,
+          14,
+          14
+        ],
+        [
+          43,
+          7,
+          7
+        ]
+      ]
+    },
+    "exactly one credit": {
+      "sql": "SELECT AlbumId, count(*) AS tracks,\n  count(Composer) AS credits\nFROM Track\nWHERE AlbumId BETWEEN ? AND ?\nGROUP BY AlbumId\nHAVING credits = TRUE\nORDER BY AlbumId",
+      "params": [
+        36,
+        43
+      ],
+      "rows": []
     }
   }
 }

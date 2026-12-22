@@ -504,8 +504,9 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   Check test_having_rowid_bounds, test_having_rowid_pages, test_having_null and test_having_null_pages.
   Consume the AND inside HAVING BETWEEN with range_test. A known miss can make NOT BETWEEN true
   despite a NULL endpoint. Check test_having_ranges and test_having_range_pages.
-  Use condition with a numeric expression domain for HAVING even on rowid extrema. Leave Boolean names
-  disabled until source shadowing is resolved. Compare bound IS with = in test_having_identity_pages.
+  Use numeric_test for HAVING even on rowid extrema. Enable Boolean literals only when neither source
+  columns nor aliases shadow TRUE or FALSE. Check test_having_truth_errors and test_having_numeric_truth.
+  IS TRUE tests nonzero, IS ? with 1 tests exactly one. Compare bound IS with = in test_having_identity_pages.
   A missing MIN passes NOT IN ().
   Check test_having_lists, test_having_list_errors and test_having_list_pages.
   Append keys before stepping either scan. Use GROUP BY order for bucket digits. Map hidden and repeated

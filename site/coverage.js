@@ -37,6 +37,14 @@ function showRows(item, name, {columns, rows}) {
 
 function openRequest() {
   const item = document.getElementById(location.hash.slice(1));
+  if (item?.matches('#credits-true, #credits-one')) {
+    const demo = item.closest('details');
+    demo.open = true;
+    item.checked = true;
+    item.dispatchEvent(new Event('change', {bubbles: true}));
+    demo.scrollIntoView();
+    return;
+  }
   if (item?.id === 'credit-rule') {
     const demo = item.closest('details');
     demo.open = true;
@@ -993,6 +1001,8 @@ function showAlbumCredits(runs) {
       'long complete': 'Album 38 has just 12 tracks. With no credits, it passes the first test. AND applies only to fully credited albums.',
       'long extremes': 'Parentheses put both choices under the same minimum. Album 38 drops out.',
       'not extremes': 'Only album 41 has both credited and uncredited tracks.',
+      'credits true': 'IS TRUE keeps any nonzero count. Album 41 qualifies with six credits. Try = TRUE.',
+      'exactly one credit': 'With =, TRUE is the integer 1. The smallest nonzero count here is six.',
       'not long complete': 'NOT keeps the partial album and two short albums with full credits.',
       'not long extremes': 'Album 38 falls short of 14 tracks, so NOT brings it back.',
     }[name];

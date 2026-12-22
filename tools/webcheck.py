@@ -418,7 +418,18 @@ def check_album_credits(page, url, runs):
     assert page.locator("#credit-bars .focus").count() == 0
     press(page, "#extremes", "ArrowRight")
     assert page.locator("#credit-rule").is_hidden()
+    check("credits true", 7)
+    assert page.locator("#credit-none").is_hidden()
+    press(page, "#credits-true", "ArrowRight")
+    check("exactly one credit", 0)
+    assert page.locator("#credit-none").is_visible() and page.locator("#credit-bars").is_hidden()
+    assert "0 albums" in page.inner_text("#credit-none")
+    press(page, "#credits-one", "ArrowRight")
     check("credit gaps", 2)
+    visit(page, url + "coverage.html#credits-true", "#album-credits[open] #credits-true:checked + label")
+    check("credits true", 7)
+    visit(page, url + "coverage.html#credits-one", "#album-credits[open] #credit-none")
+    check("exactly one credit", 0)
 
 
 def check_album_sizes(page, url, runs):
@@ -535,7 +546,7 @@ def coverage(page, url):
         range.selectNodeContents(th);
         return range.getClientRects().length === 1;
     }""")
-    for text in ("379 parameterized queries", "matched 377", "13,163 rows", "3,503 titles",
+    for text in ("389 parameterized queries", "matched 387", "13,184 rows", "3,503 titles",
                  "you get 210", "all 412", "977 tracks", "Composer IS ?", "Composer = ?", "matched SQLite on all 63",
                  "rejected all four invalid queries"):
         assert text in page.inner_text("#engines")

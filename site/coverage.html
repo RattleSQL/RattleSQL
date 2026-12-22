@@ -48,9 +48,16 @@
     .album-check .plans { align-items: center; grid-template-columns: 5fr 4fr; margin: 1.2rem 0; }
     #album-credits fieldset { display: inline-flex; flex-wrap: wrap; }
     #album-credits a { white-space: nowrap; }
-    @media (max-width: 490px) {
-      #album-credits fieldset { display: grid; grid-template-columns: 1fr 1fr; text-align: center; }
+    @media (max-width: 690px) {
+      #album-credits > fieldset { display: grid; grid-template-columns: repeat(3, 1fr); text-align: center; }
     }
+    @media (max-width: 410px) {
+      #album-credits > fieldset { grid-template-columns: 1fr 1fr; }
+    }
+    #credit-bars:empty { display: none; }
+    #credit-bars:empty + #credit-none { display: block; }
+    #credit-none { display: none; color: var(--cream); font-size: 1.1rem; padding: 1.2rem; text-align: center; }
+    #credit-none strong { display: block; font: 600 2.4rem/1.2 Space, sans-serif; color: var(--orange); }
     #credit-rule:not([hidden]) { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin-top: .75rem; }
     #credit-rule fieldset { display: inline-flex; }
     #credit-rule label { font-size: .85rem; }
@@ -378,10 +385,10 @@
       The three applications run through the CLI, Python and Node.js.</p>
     <details id="engines">
       <summary>SQLite, RattleSQL and Turso</summary>
-      <p>RattleSQL matched SQLite on <strong>379 parameterized queries</strong>.
-        Turso 0.8.4 matched 377. The two differences involve
+      <p>RattleSQL matched SQLite on <strong>389 parameterized queries</strong>.
+        Turso 0.8.4 matched 387. The two differences involve
         <a href="#count-pages">paging through counts</a>.</p>
-      <p>All three agreed on 13,163 rows. Drop the <a href="#parentheses">parentheses</a>,
+      <p>All three agreed on 13,184 rows. Drop the <a href="#parentheses">parentheses</a>,
         check the <a href="#queue">issue queue</a> or pick a <a href="#radio">radio slot</a>.
         Compare <a href="#rates">recordings</a>, <a href="#title-sets">title tracks</a>,
         <a href="#library">search results</a>, <a href="#inventory">table sizes</a>
@@ -700,6 +707,8 @@ WHERE time('not a time');</pre>
         <input type="radio" name="by-credit" id="partial" value="partial credits"><label for="partial">Partial</label>
         <input type="radio" name="by-credit" id="complete" value="full credits"><label for="complete">Complete</label>
         <input type="radio" name="by-credit" id="extremes" value="all or none"><label for="extremes">All or none</label>
+        <input type="radio" name="by-credit" id="credits-true" value="credits true"><label for="credits-true">IS TRUE</label>
+        <input type="radio" name="by-credit" id="credits-one" value="exactly one credit"><label for="credits-one">= TRUE</label>
       </fieldset>
       <div id="credit-rule" hidden>
         <span>14-track minimum</span>
@@ -713,6 +722,7 @@ WHERE time('not a time');</pre>
       </div>
       <div class="plans">
         <ul id="credit-bars" aria-label="Tracks with composer credits"></ul>
+        <div id="credit-none"><strong>0 albums</strong>with exactly one credit</div>
         <pre id="album-credit-sql"></pre>
       </div>
       <p id="album-credit-note" aria-live="polite"></p>

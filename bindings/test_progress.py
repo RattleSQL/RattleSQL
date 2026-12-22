@@ -119,6 +119,7 @@ class Progress(unittest.TestCase):
                                 ("SELECT s, count(*) AS n FROM samples GROUP BY s "
                                  "HAVING n<count(*) FILTER (WHERE id>?)", [2]),
                                 ("SELECT s FROM samples GROUP BY s HAVING count(*)>? OR count(*) IS ?", [2**63-1, None]),
+                                ("SELECT s FROM samples GROUP BY s HAVING NOT min(id) FILTER (WHERE id>?)", [2**63-1]),
                                 ("SELECT s FROM samples GROUP BY s HAVING NOT (count(*)=? OR "
                                  "(count(*)>? AND count(*) IS NOT ?))", [None, 0, None]),
                                 ("SELECT s FROM samples GROUP BY s HAVING count(*) FILTER (WHERE id>?)>0 "

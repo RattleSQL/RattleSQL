@@ -154,6 +154,20 @@ def parameter_cases(path):
             ("SELECT y,count(*) AS n FROM pairs GROUP BY y HAVING n NOT BETWEEN ? AND ? ORDER BY y", [2, None]),
             ("SELECT y,count(*) AS n FROM pairs GROUP BY y HAVING n NOT BETWEEN ? AND ? ORDER BY y", [None, 1]),
             ("SELECT count(*) FROM pairs HAVING count(*) BETWEEN ? AND ?", [None, None]),
+            ("SELECT y,count(x) AS n FROM pairs GROUP BY y HAVING n AND n<? ORDER BY y", [2]),
+            ("SELECT y FROM pairs INDEXED BY pair_key GROUP BY y "
+             "HAVING NOT count(*) FILTER (WHERE id>?) ORDER BY y", [3]),
+            ("SELECT y FROM pairs NOT INDEXED GROUP BY y "
+             "HAVING min(id) FILTER (WHERE id>?) IS NOT TRUE ORDER BY y", [3]),
+            ("SELECT y FROM pairs GROUP BY y HAVING NOT min(id) FILTER (WHERE id>?) ORDER BY y", [3]),
+            ("SELECT y,count(*) OVER () AS kept FROM pairs GROUP BY y "
+             "HAVING count(*) FILTER (WHERE id>?) IS TRUE ORDER BY y LIMIT ? OFFSET ?", [3, 3, 1]),
+            ("SELECT y FROM pairs GROUP BY y HAVING count(*) FILTER (WHERE id>?)=TRUE ORDER BY y", [3]),
+            ("SELECT y FROM pairs GROUP BY y HAVING count(*) FILTER (WHERE id>?) IS ? ORDER BY y", [3, 1]),
+            ("SELECT y FROM pairs GROUP BY y HAVING count(*) FILTER (WHERE id>?) IS DISTINCT FROM FALSE "
+             "AND NOT (count(*)=TRUE OR count(*)-?) ORDER BY y", [2, 3]),
+            ("SELECT y FROM pairs GROUP BY y HAVING count(*)-? BETWEEN FALSE AND TRUE ORDER BY y", [1]),
+            ("SELECT count(*) FROM pairs WHERE id>? HAVING sum(r) IS NOT FALSE", [7]),
             ("SELECT count(*) AS n FROM pairs HAVING (n>? OR n<?) AND n=? LIMIT 0", [1, 2, 3]),
             ("SELECT count(*) AS n FROM pairs HAVING (n>? OR n<?) AND n=?", [1, 2, 7]),
             ("SELECT y,count(*) AS n,count(x) AS m FROM pairs GROUP BY y "
@@ -2136,6 +2150,7 @@ def parameter_cases(path):
 # The storage class is only known while scanning. These statements
 # expose column names first and fail before delivering a single result row.
 DATA_ERRORS = [
+    ("SELECT count(*) AS n FROM readings WHERE id BETWEEN ? AND ? HAVING n OR NOT sum(v)", [9, 10], "n"),
     ("SELECT count(*) AS n FROM readings WHERE id BETWEEN ? AND ? "
      "HAVING NOT (n=0 AND (sum(v)>? OR n=?))", [9, 10, 0, 2], "n"),
     ("SELECT count(*) AS n FROM readings WHERE id BETWEEN ? AND ? HAVING n>0 OR sum(v)>?", [9, 10, 0], "n"),
@@ -2217,6 +2232,12 @@ DATA_ERRORS = [
 
 
 REJECTED = [
+    ("SELECT count(*) AS true FROM pairs HAVING count(*) IS TRUE LIMIT 0", []),
+    ("SELECT count(*) AS FALSE FROM pairs HAVING count(*) = FALSE LIMIT 0", []),
+    ("SELECT count(*) FROM (SELECT x AS true FROM pairs) q HAVING count(*) IS TRUE LIMIT 0", []),
+    ("SELECT y FROM pairs GROUP BY y HAVING NOT y LIMIT 0", []),
+    ("SELECT count(*) FROM pairs HAVING count(*) IS TRUE AND count(*)-? LIMIT 0", ["1"]),
+    ("SELECT count(*) FROM pairs HAVING NOT count(*) IS ? LIMIT 0", ["true"]),
     ("SELECT y FROM pairs GROUP BY y HAVING count(*)>? OR y=? LIMIT 0", [0, 2]),
     ("SELECT count(*) FROM pairs HAVING count(*)>? OR count(*)>?", [0]),
     ("SELECT count(*) FROM pairs HAVING count(*)>? OR", [1]),

@@ -890,7 +890,7 @@ ORDER BY ticket DESC LIMIT 5 OFFSET 999625;
 
 The last five tickets are **4, 3, 2, 1, NULL**. The checked CLI read all
 1,000,000 entries on 2,930 index pages once. It kept the requested five rows
-within the existing 65,536-row limit. Peak RSS was 2,004 KiB (median of three).
+within the existing 65,536-row limit. Peak RSS was 1,912 KiB (median of three).
 
 The last page can span two disjoint ranges. Keep IDs 371 through 999,995
 and the final three IDs. Only the second condition admits the NULL ticket.
@@ -903,7 +903,7 @@ ORDER BY ticket DESC LIMIT 5 OFFSET 999623;
 ```
 
 The answer is **6, 5, 2, 1, NULL**. Tickets 4 and 3 fall in the gap. Page
-visits stayed at 2,930 and median peak RSS was 2,048 KiB.
+visits stayed at 2,930 and median peak RSS was 2,004 KiB.
 
 What happens when both ranges have to exclude NULL? Change the HAVING clause
 and reduce the offset by one to keep the last five results.
@@ -916,21 +916,41 @@ ORDER BY ticket DESC LIMIT 5 OFFSET 999622
 ```
 
 Now the page is **7, 6, 5, 2, 1**. Removing the NULL ticket brings ticket 7
-back onto the last page. Median peak RSS was 2,028 KiB. A separate test
+back onto the last page. Median peak RSS was 2,004 KiB. A separate test
 uses NOT around the excluded gap. The first 370 filtered minima are NULL,
 so reversing the comparison still excludes those groups. That query returns
-**6, 5, 2, 1, NULL** at offset 999,623 and used 2,004 KiB in all three runs.
+**6, 5, 2, 1, NULL** at offset 999,623 with the same median peak RSS.
 Both queries visited all 2,930 pages once.
 
 For categories, compare the two counts at ID 499,990 and rank by the later
 count. Categories 284, 286, 295, 304 and 313 tie with 473 later events and
 471 earlier ones. That scan visited 2,644 index pages and used 2,004 KiB
-median peak RSS. All five queries read only the index.
+median peak RSS.
 
-`make summaries` compares all five pages with SQLite 3.53.1 through the CLI,
+Which categories appear in the last five events?
+
+```sql
+SELECT category, count(*) FILTER (WHERE id > 999995) AS hits
+FROM events GROUP BY category HAVING hits ORDER BY category LIMIT 5;
+```
+
+Categories 572 through 576 each occur once. The other groups have zero
+hits and a NULL minimum event ID after the cutoff. This page crosses the gap.
+
+```sql
+SELECT category FROM events GROUP BY category
+HAVING min(id) FILTER (WHERE id > 999995) IS NOT TRUE
+   AND NOT count(*) FILTER (WHERE id > 999995)
+ORDER BY category LIMIT 5 OFFSET 570;
+```
+
+The result jumps from **569, 570, 571** to **577, 578**. Each query visited
+2,644 index pages. Median peak RSS was 2,012 and 2,004 KiB respectively.
+
+`make summaries` compares all seven pages with SQLite 3.53.1 through the CLI,
 Python and Node. Repeat the [memory measurement](#a-million-groups) with
 `RATTLESQL_BIN=bazel-bin/rattlesql python3 tools/footprint.py --index-groups`
-on Linux x86-64. Page counts exclude schema visits.
+on Linux x86-64. All seven queries read only the index. Page counts exclude schema visits.
 
 ### Distinct pairs
 

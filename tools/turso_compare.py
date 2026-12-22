@@ -266,6 +266,8 @@ def run(app, env):
         ("Album credits", catalogue.CREDIT_COUNTS, 5, 17),
         ("Credit rules", catalogue.CREDIT_LOGIC, 5, 17),
         ("Import rules", catalogue.IMPORT_LOGIC, 5, 8),
+        ("Credit truth", catalogue.CREDIT_TRUTH, 5, 16),
+        ("Import truth", catalogue.IMPORT_TRUTH, 5, 5),
         ("Import pairs", catalogue.IMPORT_PAIRS, 5, 19),
         ("Import choices", catalogue.IMPORT_CHOICES, 5, 28),
         ("Unique tracks", catalogue.UNIQUE_TRACKS, 6, 8),

@@ -219,6 +219,11 @@ outside RattleSQL packages.
   [nested parentheses regression](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/where/default.sqltest#L519-L535)
   to grouped rowids. [test_having_truth_tables](../../bindings/test_parameters.py) compares the five
   binary groupings of four tests and default precedence, with and without NOT, against SQLite.
+  Turso's [IsTrue](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/vdbe/execute.rs#L16360-L16392)
+  distinguishes a Boolean test from equality to one. Its [exec_boolean_not](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/vdbe/value.rs#L1331-L1336)
+  propagates NULL. RattleSQL reuses the numeric WHERE test on completed aggregates.
+  [test_having_numeric_truth](../../bindings/test_parameters.py) compares filtered counts and minima
+  against SQLite with and without an index, including NULL and empty inputs.
   Turso's [IN translation](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/translate/expr/condition.rs#L45-L95)
   emits bytecode. RattleSQL applies `list_truth` directly to the aggregate. `test_having_lists` extends
   the [empty lists](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/where/default.sqltest#L308-L316)

@@ -459,6 +459,22 @@ IMPORT_LOGIC = [
     ("later unknown", LATER, [1, 8, 10, None, 1], (0, 2, 76)),
     ("no remaining albums", LATER, [1, 8, 76, 40, 1], (0, 2, 76)),
 ]
+CREDIT_TRUTH = [
+    ("any composer", ALBUM_CREDITS.format("credits"), [36, 43], (7, 58, 3503)),
+    ("no composer", ALBUM_CREDITS.format("NOT credits"), [36, 43], (1, 58, 3503)),
+    ("credits true", ALBUM_CREDITS.format("credits IS TRUE"), [36, 43], (7, 58, 3503)),
+    ("exactly one credit", ALBUM_CREDITS.format("credits = TRUE"), [36, 43], (0, 58, 3503)),
+    ("some credits", ALBUM_CREDITS.format("credits AND credits < tracks"), [36, 43], (1, 58, 3503)),
+]
+PENDING_TEST = ALBUM_WORK + "HAVING {} ORDER BY AlbumId"
+IMPORT_TRUTH = [
+    ("zero next id", PENDING_TEST.format("NOT min(TrackId) FILTER (WHERE TrackId>?)"), [1, 8, 10], (0, 2, 76)),
+    ("not true next id", PENDING_TEST.format("min(TrackId) FILTER (WHERE TrackId>?) IS NOT TRUE"),
+     [1, 8, 10], (2, 2, 76)),
+    ("false next id", PENDING_TEST.format("min(TrackId) FILTER (WHERE TrackId>?) IS FALSE"), [1, 8, 10], (0, 2, 76)),
+    ("no pending ids", PENDING_TEST.format("NOT count(TrackId) FILTER (WHERE TrackId>?)"), [1, 8, 10], (2, 2, 76)),
+    ("one pending id", PENDING_TEST.format("count(TrackId) FILTER (WHERE TrackId>?) = TRUE"), [1, 8, 75], (1, 2, 76)),
+]
 ALBUM_AND_TRACK_COUNTS = """SELECT count(DISTINCT AlbumId) AS albums, count(DISTINCT TrackId) AS tracks
 FROM Track{} WHERE AlbumId BETWEEN ? AND ?"""
 UNIQUE_TRACKS = [
@@ -522,7 +538,7 @@ ALBUM_TOTALS = [
 ]
 GROUP_CASES = ALBUM_RANGES + TRACK_FILTERS + ALBUM_TOTALS + IMPORT_SUMMARIES + TRACK_PROGRESS + IMPORT_BOUNDS
 GROUP_CASES += IMPORT_CHECKS + NEXT_ID_TESTS + HIDDEN_FILTERS + CREDIT_COUNTS + IMPORT_PAIRS + IMPORT_CHOICES
-GROUP_CASES += CREDIT_LOGIC + IMPORT_LOGIC
+GROUP_CASES += CREDIT_LOGIC + IMPORT_LOGIC + CREDIT_TRUTH + IMPORT_TRUTH
 GROUP_CASES += UNIQUE_TRACKS + ALBUM_BANDS + ALBUM_PICKS + [
     ("both counts index", ALBUM_AND_TRACK_COUNTS.format(" INDEXED BY IFK_TrackAlbumId"), [1, 8], (1, 2, 76)),
     ("both counts scan", ALBUM_AND_TRACK_COUNTS.format(" NOT INDEXED"), [1, 8], (1, 58, 3503)),
@@ -2707,8 +2723,8 @@ def run(app, env):
                for name, _, _, (_, pages, decoded) in
                ALBUM_RANGES + TRACK_FILTERS + ALBUM_TOTALS + IMPORT_SUMMARIES + IMPORT_BOUNDS
                + NEXT_ID_TESTS + HIDDEN_FILTERS + IMPORT_PAIRS + IMPORT_CHOICES + IMPORT_LOGIC
-               + UNIQUE_TRACKS + ALBUM_BANDS + ALBUM_PICKS},
-            **{name: [(root["Track"], 58, 3503)] for name, *_ in CREDIT_COUNTS + CREDIT_LOGIC},
+               + IMPORT_TRUTH + UNIQUE_TRACKS + ALBUM_BANDS + ALBUM_PICKS},
+            **{name: [(root["Track"], 58, 3503)] for name, *_ in CREDIT_COUNTS + CREDIT_LOGIC + CREDIT_TRUTH},
             "both counts index": [(root["IFK_TrackAlbumId"], 2, 76)],
             "both counts scan": [(root["Track"], 58, 3503)],
             "resume scan": [(root["Track"], 58, 3503)],
@@ -2973,6 +2989,16 @@ def run(app, env):
         albums = sorted(together + sequences["partial credits"]["rows"])
         if sequences["not extremes"]["rows"] != sequences["partial credits"]["rows"]:
             raise ValueError("NOT must keep the partially credited album")
+        credited = [row for row in albums if row[2]]
+        if (sequences["any composer"]["rows"] != credited or sequences["credits true"]["rows"] != credited
+                or sequences["exactly one credit"]["rows"] or sequences["no composer"]["rows"] != [[38, 12, 0]]
+                or sequences["some credits"]["rows"] != sequences["partial credits"]["rows"]):
+            raise ValueError("IS TRUE tests for a nonzero count, equality to TRUE tests for exactly one")
+        if (sequences["zero next id"]["rows"] or sequences["false next id"]["rows"]
+                or sequences["not true next id"]["rows"] != [[2], [3]]
+                or sequences["no pending ids"]["rows"] != [[2], [3]]
+                or sequences["one pending id"]["rows"] != [[8]]):
+            raise ValueError("a missing next ID is neither zero nor false")
         for name, ids in (("long complete", [36, 37, 38, 39, 42]), ("long extremes", [36, 37, 39, 42])):
             if (sequences[name]["rows"] != [row for row in albums if row[0] in ids]
                     or sequences["not " + name]["rows"] != [row for row in albums if row[0] not in ids]):
@@ -3108,7 +3134,7 @@ def run(app, env):
         album_results["sizes"] = {name: {"sql": sql, "params": params, "rows": sequences[name]["rows"]}
                                   for name, sql, params, _ in SIZE_LISTS}
         album_results["credits"] = {name: {"sql": sql, "params": params, "rows": sequences[name]["rows"]}
-                                    for name, sql, params, _ in CREDIT_COUNTS[1:] + CREDIT_LOGIC}
+                                    for name, sql, params, _ in CREDIT_COUNTS[1:] + CREDIT_LOGIC + CREDIT_TRUTH[2:4]}
         if album_results != json.loads((ROOT / "site/albums.json").read_text()):
             raise ValueError("review the album counts and previous albums in site/albums.json")
         if sqlite3.sqlite_version_info >= (3, 44):

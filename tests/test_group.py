@@ -710,6 +710,46 @@ class GroupTests(DatabaseCase):
                          f"SELECT min(id) FROM t WHERE id=9 HAVING min(id) {test}",
                          f"SELECT count(*) FROM (SELECT k FROM t LIMIT 0) q HAVING count(*) {test}")
 
+    def test_having_truth(self):
+        # As in Turso's IsTrue, IS TRUE uses nonzero truth. Ordinary
+        # equality to TRUE still compares to the integer 1.
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,k,v); CREATE INDEX ix ON t(k)", 512,
+                    [(-3, None, None), (-1, 1, -2), (0, 2, 0), (1, 3, 1), (2, 3, 1), (3, 4, 0.25),
+                     (4, 4, -0.25), (5, 5, -0.25), (6, 6, 1)])
+        for test in ("{}", "NOT {}", "NOT NOT {}", "{} IS TRUE", "{} IS NOT TRUE", "{} IS FALSE",
+                     "{} IS NOT FALSE", "NOT ({} IS FALSE)", "{} IS DISTINCT FROM TRUE",
+                     "{} IS NOT DISTINCT FROM FALSE", "{} = TRUE", "{} <> FALSE", "{} IN (TRUE,FALSE)",
+                     "{} NOT BETWEEN FALSE AND TRUE", "NOT ({} OR count(*)=2)"):
+            self.compare("SELECT k,sum(v) AS s FROM t GROUP BY k HAVING " + test.format("s") + " ORDER BY k",
+                         "SELECT k FROM t GROUP BY k HAVING " + test.format("avg(v)") + " ORDER BY k",
+                         "SELECT count(*) FROM t WHERE id>10 HAVING " + test.format("min(id)"),
+                         "SELECT k FROM (SELECT k,v FROM t LIMIT 8) q GROUP BY k HAVING " +
+                         test.format("total(v)") + " ORDER BY k")
+            for hint in ("", "INDEXED BY ix", "NOT INDEXED"):
+                source = f" FROM t {hint} GROUP BY k HAVING "
+                self.compare("SELECT k,count(k) AS n" + source + test.format("n") + " ORDER BY k",
+                             "SELECT k" + source + test.format("min(id) FILTER (WHERE id<5)") + " ORDER BY k",
+                             "SELECT k,count(*) OVER () AS kept" + source +
+                             test.format("count(*) FILTER (WHERE id>0)") + " ORDER BY k LIMIT 2 OFFSET 1")
+        self.compare("SELECT count(*) FROM t HAVING count(*)-8", "SELECT k FROM t GROUP BY k HAVING NOT sum(v)/0",
+                     "SELECT count(*) FROM t WHERE id>10 HAVING NOT count(*)",
+                     "SELECT count(*) FROM t WHERE id>10 HAVING NOT sum(v)",
+                     "SELECT count(*) FROM t WHERE id>10 HAVING sum(v) IS NOT TRUE")
+
+    def test_having_truth_errors(self):
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,k,v)", rows=[(1, 0, 1)])
+        for expr in ("k", "id", "count(*) AS n", "count(*) IS NOT NOT TRUE", "count(*) IS TRUE FALSE",
+                     "NOT group_concat(v)", "NOT max(v)", "count(*) > 1 IS TRUE", "count(*) OR missing"):
+            self.cli("SELECT k FROM t GROUP BY k HAVING " + expr + " LIMIT 0", error=True)
+        for name in ("true", "FaLsE"):
+            for query in (f"SELECT count(*) AS {name} FROM t", f"SELECT count(*) FROM (SELECT k AS {name} FROM t) q"):
+                for op in ("IS", "IS NOT", "IS DISTINCT FROM", "=", "<>"):
+                    self.cli(f"{query} HAVING count(*) {op} {name} LIMIT 0", error=True)
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,k,TrUe,FALSE)", rows=[(1, 1, 0, 1)])
+        for test in ("IS TRUE", "IS NOT FALSE", "=TRUE", "IN (TRUE,FALSE)", "BETWEEN FALSE AND TRUE"):
+            self.cli(f"SELECT count(*) FROM t HAVING count(*) {test} LIMIT 0", error=True)
+        self.compare("SELECT count(*) FROM t HAVING count(*)", "SELECT count(*) FROM t HAVING count(*) IS 1")
+
     def test_having_identity_errors(self):
         self.create("CREATE TABLE t(id INTEGER PRIMARY KEY, k, true, false)", 512, [(1, 1, 0, 1)])
         for test in ("IS DISTINCT", "IS NOT DISTINCT 1", "IS DISTINCT FROM", "IS NOT NOT 1",

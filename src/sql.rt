@@ -3211,7 +3211,10 @@ impl HavingBinder<'_> {
         }
         // Even MIN(rowid) is a numeric result, never a rowid seek. Let
         // condition consume BETWEEN's internal AND before scanning connectors.
-        let test = condition(t, &Domain::expression(false), params, next, false)?;
+        // Share WHERE's numeric tests, including nonzero truth and IS TRUE.
+        // An input column or output alias may shadow either Boolean keyword.
+        let booleans = self.visible.booleans && unshadowed(self.table);
+        let test = numeric_test(t, params, next, booleans)?;
         Ok(Some(Having::Test(lhs, test)))
     }
 

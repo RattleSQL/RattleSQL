@@ -164,6 +164,8 @@
   qualifies on the left and albums with a NULL left side that qualify on the right.
   CREDIT_LOGIC must move only album 38 when the minimum covers both choices. Check each complement.
   In IMPORT_LOGIC, a missing minimum stays unknown under NOT. Keep the empty results and column headers.
+  In CREDIT_TRUTH keep seven albums for IS TRUE and none for = TRUE. Test both links in webcheck.py.
+  In IMPORT_TRUTH, NOT on a missing minimum must drop the album while IS NOT TRUE keeps it.
   In ALBUM_BANDS check both one-sided NULL bounds against the complete NOT BETWEEN result.
   In ALBUM_PICKS compare the six SIZE_LISTS queries and three nullable next IDs. An album absent
   from both IN and NOT IN gives NULL. Check all six states in webcheck.py against the recorded rows.

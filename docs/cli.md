@@ -2329,8 +2329,9 @@ including NULLs. An empty list never matches, so even NULL passes `NOT IN ()`.
 Subqueries in these lists are unsupported. A direct comparison to NULL gives an
 unknown result and drops the group. On main, use [`IS ?`](indexes.md#matching-a-missing-track-id)
 to match a missing value when the parameter is NULL. `IS NOT`, `IS DISTINCT FROM`
-and `IS NOT DISTINCT FROM` also accept numeric values and NULL. Boolean keywords
-are unsupported here. The short forms `ISNULL`, `NOTNULL` and `NOT NULL` also work.
+and `IS NOT DISTINCT FROM` also accept numeric values and NULL. On main, see
+[Boolean tests](#testing-an-aggregate-for-zero) for TRUE and FALSE.
+The short forms `ISNULL`, `NOTNULL` and `NOT NULL` also work.
 The aggregate can include one arithmetic operation, as in
 `HAVING sum(Milliseconds)/60000 >= 90`. HAVING runs before ordering and
 pagination.
@@ -2401,6 +2402,37 @@ Albums 1, 2 and 3 qualify. The album index contains both IDs, so the checked
 CLI reads 76 entries on two pages. The credits query needs the Composer
 column and reads 3,503 records on 58 table pages. `make catalogue` checks
 both paths against SQLite 3.53.1, excluding schema visits.
+
+#### Testing an aggregate for zero
+
+[Try](https://rattlesql.dev/coverage.html#credits-true) changing `IS TRUE` to `= TRUE`
+in this query on main. The result drops from seven albums to zero.
+
+```sql
+SELECT AlbumId, count(Composer) AS credits
+FROM Track WHERE AlbumId BETWEEN 36 AND 43
+GROUP BY AlbumId HAVING credits IS TRUE ORDER BY AlbumId;
+```
+
+`HAVING credits` and `HAVING credits IS TRUE` keep any nonzero count.
+`credits = TRUE` means exactly one, as does `credits IS ?` with the integer 1.
+The smallest nonzero count here is six. If a column or alias is named TRUE
+or FALSE, RattleSQL declines Boolean literals in HAVING.
+
+Zero and NULL behave differently under NOT. After importing the first ten
+tracks, albums 2 and 3 have no tracks left. For those albums a filtered
+count is zero and the smallest remaining ID is NULL.
+
+```sql
+SELECT AlbumId FROM Track WHERE AlbumId BETWEEN 1 AND 8
+GROUP BY AlbumId
+HAVING min(TrackId) FILTER (WHERE TrackId > 10) IS NOT TRUE
+ORDER BY AlbumId;
+```
+
+This returns albums 2 and 3, as does `NOT count(*) FILTER (WHERE TrackId > 10)`.
+Use `NOT min(TrackId) FILTER (WHERE TrackId > 10)` and the result is empty.
+NOT leaves a missing value unknown. `IS NOT TRUE` accepts both zero and NULL.
 
 #### Combining HAVING conditions
 
