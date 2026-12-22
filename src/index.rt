@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 use crate::Check;
 use crate::format::{be16, be32, varint};
-use crate::record::{Row, Value, byte_key, index_position};
+use crate::record::{Row, Value, byte_key, index_position, text_position};
 use crate::tree::{Scan, cell_at, payload};
 
 // A probe which follows overflow claims those pages for the scan. A
@@ -63,14 +63,12 @@ impl<'a> Page<'a> {
         let [key, Value::Integer(id)] = &row.fields[..] else { return Err("invalid covering entry"); };
         let id = *id;
         let (_, stored) = byte_key(key)?;
-        let (lo, hi) = match b.test.text_span() {
-            Some(span) => span,
-            None => {
-                let (_, wanted) = byte_key(b.test.bytes().ok_or("missing byte key")?)?;
-                (wanted, wanted)
-            }
+        let pos = if let Some(span) = b.test.text_span() {
+            text_position(stored, stored.len(), span).ok_or("incomplete text index key")?
+        } else {
+            let (_, wanted) = byte_key(b.test.bytes().ok_or("missing byte key")?)?;
+            if stored < wanted { -1 } else if stored > wanted { 1 } else { 0 }
         };
-        let pos = if stored < lo { -1 } else if stored > hi { 1 } else { 0 };
         let retain = pos == 0 && b.test.text_span().is_some() && !(b.count_only && b.program.is_empty());
         if retain {
             spills.room = spills.room.checked_sub(stored.len()).ok_or("index probe payload limit exceeded")?;

@@ -15,10 +15,10 @@ disposable files until locking, atomicity, durability and recovery have independ
 The pathless [writer](writer/README.md) and [SQL recovery demo](docs/transactions.md#one-query-two-answers)
 share a parser. Only disposable tests can persist a transaction.
 
-**Next action.** Seek one-sided BINARY text bounds in src/index.rt, src/record.rt, src/filter.rt and src/sql.rt.
-Start with code < 'T000010' and code <= 'T000010'. Keep the empty string, exclude NULL and stored BLOBs.
-Test exact duplicate separators and shared overflow prefixes in both directions in tests/test_index.py.
-Check plans via make indexes bindings-indexes summaries. For lower bounds first settle how to handle stored BLOBs.
+**Next action.** Combine required BINARY text bounds into one half-open seek in src/sql.rt and src/filter.rt.
+In tools/catalogue.py, Name >= 'The ' AND Name < 'The!' finds 210 tracks but scans all 22 table pages.
+Reuse TextInterval for adjacent AND terms only. Keep OR, NOT, NULL bounds and residual tests intact.
+Check both term orders, duplicate overflow keys, make text-seeks, catalogue and turso-compare.
 
 Run `make test matrix dialect` for reads. [The 358 reads](docs/dialect.md) compare one closed
 snapshot with SQLite. For new matches run `make dialect-record` and review the named changes.
@@ -45,8 +45,8 @@ The C API accepts paths and complete byte images. Column names arrive before sca
   shared library, then the current packages in fresh processes. Set `RATTLESQL_PREVIOUS` to reuse old builds.
   New drivers reject the old engine on import. Node must resolve native symbols before the first query.
 - `make bindings-corpus bindings-node-corpus` compares [91 queries](docs/corpus.md) with SQLite.
-  [1,554 binding cases](bindings/fixture.py) also compare integer, text, BLOB and NULL parameters on both sources.
-  [BINARY equality](docs/indexes.md#text-and-blob-parameters) can use a covering index.
+  [1,558 binding cases](bindings/fixture.py) also compare integer, text, BLOB and NULL parameters on both sources.
+  [BINARY equality and text ranges](docs/indexes.md#text-and-blob-parameters) can use a covering index.
   `make bindings-indexes` compares the Linux read traces with scans. Byte seeks need BINARY.
   [Parameter slices](bindings/README.md#what-was-checked) have checked bounds and contents.
   Foreign pointer validity and the lifetime of the buffer remain caller responsibilities.
@@ -326,7 +326,7 @@ languages and the acceptance details are working proposals.
     [Text keys](docs/cli.md#grouping-invoices-by-state) cover 14 requests and 3,600 pages in test_having_text_key_pages.
     [Country ranges](docs/cli.md#country-ranges) cover 12 requests and 4,608 pages in test_text_range_pages.
     Test 900 conditions before and after grouping in test_text_range_logic. Compare 1,296 pages in test_text_seek_pages.
-    [Closed text seeks](docs/indexes.md#seeking-a-range-of-titles) read ten of a million codes on three pages.
+    [Text seeks](docs/indexes.md#seeking-a-range-of-titles) read 3 pages for BETWEEN, < and <= in make text-seeks.
   - [REAL bounds](docs/cli.md#tables-and-filters) cover price filters, HAVING and fractional rowid ranges.
   - [JSON reads](docs/cli.md#reading-json) match 330/470. Use `tests/test_json.py` for depth and edit cases.
     [Bound requests](docs/dialect.md#a-batch-of-track-ids) with bare keys and trailing commas pass through json().

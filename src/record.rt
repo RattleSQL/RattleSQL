@@ -1,6 +1,6 @@
 // SQLite file format §2.1. Serial types describe a separate packed body.
 use crate::Check;
-use crate::filter::Test;
+use crate::filter::{Test, TextInterval};
 use crate::format::varint;
 
 #[derive(PartialEq)]
@@ -177,6 +177,14 @@ fn prefix_position(prefix: &[u8], size: usize, wanted: &[u8]) -> Option<i8> {
     Some(if size < wanted.len() { -1 } else if size > wanted.len() { 1 } else { 0 })
 }
 
+// Use the same endpoint decisions for local bytes and completed overflow
+// reads. A strict upper bound puts the entire equal run above the range.
+pub fn text_position(prefix: &[u8], size: usize, span: TextInterval<'_>) -> Option<i8> {
+    if prefix_position(prefix, size, span.low)? < 0 { return Some(-1); }
+    let top = prefix_position(prefix, size, span.high)?;
+    Some(if top > 0 || (top == 0 && !span.inclusive) { 1 } else { 0 })
+}
+
 // Two serial tags and any numeric key fit on the B-tree page. A byte
 // key may require an overflow read after comparing its local prefix.
 pub fn index_position(local: &[u8], len: usize, test: &Test) -> Check<Option<i8>> {
@@ -192,19 +200,13 @@ pub fn index_position(local: &[u8], len: usize, test: &Test) -> Check<Option<i8>
     if header > len || n > len - header || width(last)? != len - header - n {
         return Err("invalid index entry width");
     }
-    if let Some((lo, hi)) = test.text_span() {
+    if let Some(span) = test.text_span() {
         // Both endpoints are TEXT. NULL and numbers precede the range,
         // while BLOBs follow it even when the bytes would match.
         if first < 12 { return Ok(Some(-1)); }
         if first % 2 == 0 { return Ok(Some(1)); }
         let prefix = &local[header..header + n.min(local.len() - header)];
-        if let Some(side) = prefix_position(prefix, n, lo) {
-            if side < 0 { return Ok(Some(-1)); }
-            if let Some(top) = prefix_position(prefix, n, hi) {
-                return Ok(Some(if top > 0 { 1 } else { 0 }));
-            }
-        }
-        return Ok(None);
+        return Ok(text_position(prefix, n, span));
     }
     if let Some(key) = test.bytes() {
         if first < 12 { return Ok(Some(-1)); }

@@ -35,6 +35,12 @@ impl Number {
     }
 }
 
+pub struct TextInterval<'a> {
+    pub low: &'a [u8], // inclusive
+    pub high: &'a [u8],
+    pub inclusive: bool,
+}
+
 #[derive(PartialEq)]
 pub enum Test {
     Equal(Number), // SQLite can drop this key from ORDER BY, even for a numeric tie.
@@ -91,13 +97,16 @@ impl Test {
         }
     }
 
-    // Both bounds must be known and inclusive. A missing endpoint or
-    // negation cannot use these two boundaries of one BINARY interval.
-    pub fn text_span(&self) -> Option<(&[u8], &[u8])> {
-        if let Test::TextSpan(Value::Text(lo), Value::Text(hi), false) = self {
-            return Some((lo.as_bytes(), hi.as_bytes()));
+    // Empty text is the smallest TEXT key. It includes no NULLs, numbers
+    // or BLOBs. A NULL BETWEEN endpoint still means unknown, never "".
+    pub fn text_span(&self) -> Option<TextInterval<'_>> {
+        match self {
+            Test::TextSpan(Value::Text(lo), Value::Text(hi), false) =>
+                Some(TextInterval { low: lo.as_bytes(), high: hi.as_bytes(), inclusive: true }),
+            Test::TextBound(op @ (ComparisonOp::Lt | ComparisonOp::Le), Value::Text(hi)) =>
+                Some(TextInterval { low: &[], high: hi.as_bytes(), inclusive: *op == ComparisonOp::Le }),
+            _ => None,
         }
-        None
     }
 
     pub fn seekable(&self) -> bool {
@@ -165,7 +174,7 @@ impl Test {
     }
 
     // A BLOB sorts after every text key, including the upper bound.
-    // Reject it from the same closed interval on a scan as on a seek.
+    // Reject it from the same bounded interval on a scan as on a seek.
     fn filter_range(&self, value: &Cell<'_>) -> crate::Check<Option<bool>> {
         if matches!(value, Cell::Blob(_)) && self.text_span().is_some() { return Ok(Some(false)); }
         self.range_truth(value)

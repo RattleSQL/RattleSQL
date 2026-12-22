@@ -2676,6 +2676,12 @@ TITLE_RANGES = [
 ]
 
 
+# An independent check of the six pages. Subtract cumulative counts at
+# the two endpoints, including and excluding the five equal recordings.
+TITLE_CUTS = [(f"{op} {end}", f"SELECT count(*) AS tracks FROM Titles WHERE Name{op}?", [end])
+              for end in (TITLE_LOW, TITLE_HIGH) for op in ("<", "<=")]
+
+
 def check_title_ranges(app, env, node, source):
     with TemporaryDirectory() as tmp:
         path = title_snapshot(source, Path(tmp), indexed=True)
@@ -2683,6 +2689,15 @@ def check_title_ranges(app, env, node, source):
         image = path.read_bytes()
         with closing(sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
             roots = dict(db.execute("SELECT name,rootpage FROM sqlite_schema"))
+            cuts = []
+            for name, sql, params in TITLE_CUTS:
+                seen = []
+                answer, _ = measure(app, env, node, db, path, image, sql, params, seen)
+                if not answer or seen != [(roots["by_title"], 19, 0)]:
+                    raise ValueError(f"unexpected title cutoff {name}: {seen}")
+                cuts.append(answer["rows"][0][0])
+            if cuts != [3000, 3005, 3052, 3057]:
+                raise ValueError(f"review duplicate title endpoints: {cuts}")
             for name, sql, params, (rows, decoded) in TITLE_RANGES:
                 reference = None
                 for hint in (" NOT INDEXED", " INDEXED BY by_title", ""):
@@ -2696,6 +2711,8 @@ def check_title_ranges(app, env, node, source):
                         plan = (roots["by_title"], 2, decoded)
                     if answer != reference or seen != [plan] or cost["rows"] != rows:
                         raise ValueError(f"review {name}{hint}: {answer}, {seen}")
+                if name == "title count" and answer["rows"] != [[cuts[3] - cuts[0]]]:
+                    raise ValueError("cumulative title counts disagree with BETWEEN")
                 print(f"title range · {name} · {cost} · scan and forced index agree", flush=True)
         if corpus.fingerprint(path) != before or any(path.parent.glob(path.name + "-*")):
             raise ValueError("indexed titles snapshot changed")

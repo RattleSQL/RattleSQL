@@ -11,10 +11,15 @@ from tempfile import TemporaryDirectory
 PAGE = 4096
 ROWS = 131072
 KEYS = {"label": "moon-0042", "code": bytes([0, 255, 0, 42])}
+RANGES = {
+    "range": ("BETWEEN ? AND ?", ["moon-0042", "moon-0044"], 3),
+    "strict": ("< ?", ["moon-0002"], 2),
+    "through": ("<= ?", ["moon-0002"], 3),
+}
 
 
-RANGE_KEYS = ["moon-0042", "moon-0044"]
-RANGE_SQL = "SELECT label,id FROM t {} WHERE label BETWEEN ? AND ? ORDER BY label,id"
+def range_sql(key, hint):
+    return f"SELECT label,id FROM t {hint} WHERE label {RANGES[key][0]} ORDER BY label,id"
 
 
 def fixture(path):
@@ -28,7 +33,8 @@ def fixture(path):
         roots = dict(db.execute("SELECT name,rootpage FROM sqlite_schema"))
         expected = {(key, more): db.execute(f"SELECT id{more} FROM t WHERE {key}=? ORDER BY id", [value]).fetchall()
                     for key, value in KEYS.items() for more in ("", ", padding")}
-        expected["range", ""] = db.execute(RANGE_SQL.format("NOT INDEXED"), RANGE_KEYS).fetchall()
+        for key, (_, args, _) in RANGES.items():
+            expected[key, ""] = db.execute(range_sql(key, "NOT INDEXED"), args).fetchall()
     return roots, expected
 
 
@@ -36,7 +42,7 @@ def probe(path, key, sql):
     import rattlesql
 
     if key != "count":
-        args = RANGE_KEYS if key == "range" else [KEYS[key]]
+        args = RANGES[key][1] if key in RANGES else [KEYS[key]]
         print(json.dumps(rattlesql.query(path, sql, args), default=lambda b: {"hex": b.hex()}))
         return
 
@@ -56,15 +62,16 @@ def trace(path, key, hint, expected, root, more=""):
     log = path.parent / "reads.log"
     if key == "count":
         sql = "SELECT count(*) FROM t NOT INDEXED"
-    elif key == "range":
-        sql = RANGE_SQL.format(hint)
+    elif key in RANGES:
+        sql = range_sql(key, hint)
     else:
         sql = f"SELECT id{more} FROM t {hint} WHERE {key}=? ORDER BY id"
     run = subprocess.run(["strace", "-s", "0", "-P", path, "-o", log, "-e", "trace=read,lseek",
                           sys.executable, __file__, path, key, sql], capture_output=True, timeout=90, check=True)
     actual = json.loads(run.stdout)
+    id_column = 1 if key in RANGES else 0
     if (actual != json.loads(json.dumps(expected, default=lambda b: {"hex": b.hex()}))
-            or any(type(row[-1 if key == "range" else 0]) is not int for row in actual)):
+            or any(type(row[id_column]) is not int for row in actual)):
         raise ValueError(f"query differs from SQLite: {sql}")
     data = log.read_text()
     reads = [int(n) for n in re.findall(r"^read\(.*= (\d+)$", data, re.M)]
@@ -94,13 +101,14 @@ def measure():
                     raise ValueError("expected a smaller, identical page path for both index plans")
                 if (roots["t"] in seek) != bool(more):
                     raise ValueError("only the padding projection should visit the table")
-        print("Fetch label and id between two labels")
-        rows = expected["range", ""]
-        scan = trace(path, "range", "NOT INDEXED", rows, roots["t"])
-        seek = trace(path, "range", "INDEXED BY by_label", rows, roots["by_label"])
-        auto = trace(path, "range", "", rows, roots["by_label"])
-        if auto != seek or len(seek) >= len(scan) or roots["t"] in seek or len(rows) != 3 * ROWS // 1024:
-            raise ValueError("expected a covering seek across all three labels")
+        print("Fetch label and id by range")
+        for key, (_, _, labels) in RANGES.items():
+            rows = expected[key, ""]
+            scan = trace(path, key, "NOT INDEXED", rows, roots["t"])
+            seek = trace(path, key, "INDEXED BY by_label", rows, roots["by_label"])
+            auto = trace(path, key, "", rows, roots["by_label"])
+            if auto != seek or len(seek) >= len(scan) or roots["t"] in seek or len(rows) != labels * ROWS // 1024:
+                raise ValueError(f"expected a covering seek for {labels} labels")
         stopped = trace(path, "count", "Stop after 8 visits", [], roots["t"])
         if len(stopped) != 9:
             raise ValueError("expected only schema and eight data pages")

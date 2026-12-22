@@ -146,13 +146,24 @@ def distinct_counts(trees):
 CODE_BOUNDS = ["T444440", "T444449"]
 
 
-def group_pages(trees):
-    """Five-row results over a whole tree, ten codes or 128 categories."""
-    for label, key, sql, params in GROUP_PAGES:
-        yield label, sql, params, trees[key]
+def code_pages(trees):
+    """Five-row text pages shared by the full suite and make text-seeks."""
     yield ("Code seek", "SELECT code,count(*) FROM events WHERE code BETWEEN ? AND ? "
            "GROUP BY code ORDER BY code DESC LIMIT ? OFFSET ?", [*CODE_BOUNDS, 5, 5],
            (trees["code"][0], 3, 10))
+    # The smallest code is empty. Excluding T000010 moves that empty
+    # string onto the requested page. NULL must never take its place.
+    for op, decoded in (("<", 9), ("<=", 10)):
+        yield (f"Code {op}", f"SELECT code,count(*) FROM events WHERE code {op} ? "
+               "GROUP BY code ORDER BY code DESC LIMIT ? OFFSET ?", ["T000010", 5, 4],
+               (trees["code"][0], 3, decoded))
+
+
+def group_pages(trees):
+    """Five-row results over a whole tree, a code interval or 128 categories."""
+    for label, key, sql, params in GROUP_PAGES:
+        yield label, sql, params, trees[key]
+    yield from code_pages(trees)
     yield ("Group keys", "SELECT category,count(DISTINCT category),count(DISTINCT id),"
            "count(DISTINCT category) FILTER (WHERE id<=?) FROM events "
            "GROUP BY category ORDER BY category LIMIT ? OFFSET ?", [370, 5, 0], trees["category"])
@@ -272,6 +283,10 @@ def grouped_counts(path):
             visits = measure(path, sql, answer, tree[0], ordered=True, params=params)
             if len(answer) != 5 or visits != tree[1:]:
                 raise ValueError(f"unexpected {label} page: {visits}")
+            if label in ("Code <", "Code <="):
+                first = 5 if label == "Code <" else 6
+                if answer != [(f"T{i:06d}" if i > 1 else "", 1) for i in range(first, first-5, -1)]:
+                    raise ValueError(f"upper endpoint shifted the wrong page: {answer}")
             if label == "Group keys" and answer != [
                     (None, 0, 34482, 0), (0, 1, 943, 0), (1, 1, 943, 1), (2, 1, 943, 1), (3, 1, 943, 1)]:
                 raise ValueError(f"distinct key counts lost a NULL or a filtered group: {answer}")

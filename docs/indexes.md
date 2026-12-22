@@ -707,6 +707,17 @@ Python and Node.js with a forced scan, a forced index and automatic planning.
 `make turso-compare` repeats the automatic plans on a fresh copy with
 [pyturso 0.8.4](dialect.md#three-engines).
 
+Four cumulative counts check that both ends are included. All three
+engines agree. Each count visits 19 index pages in RattleSQL.
+
+| Title | Before (`<`) | Through (`<=`) |
+| --- | ---: | ---: |
+| The Number Of The Beast | 3,000 | 3,005 |
+| The Trooper | 3,052 | 3,057 |
+
+Subtracting the 3,000 earlier recordings from 3,057 leaves exactly 57.
+Using `<` at the top would lose all five recordings of “The Trooper”.
+
 ### Ten out of a million
 
 ```sql
@@ -723,8 +734,14 @@ ORDER BY code;
 
 Run `RATTLESQL_BIN=bazel-bin/rattlesql make indexes` after `make proof`.
 The [events fixture](../tools/indexes.py) uses SQLite 3.53.1 and 4,096-byte
-pages. Both examples exclude schema visits. `make summaries` also checks
-the last five groups in reverse order through both drivers.
+pages. Both examples exclude schema visits. `make text-seeks` checks
+three [five-row pages](measurements.md#five-groups-from-three-index-pages) in reverse order through the CLI and both drivers.
+
+The smallest code is the empty string. The next is `T000002`.
+On the same million rows, `code < 'T000010'` returns nine codes and
+`code <= 'T000010'` returns ten. Both visit three index pages and skip
+the NULL. With a descending sort and `LIMIT 5 OFFSET 4`, only the strict
+comparison reaches the empty string.
 
 ## Text and BLOB parameters
 
@@ -742,13 +759,15 @@ four-byte BLOB code and 80 bytes of padding. Labels and codes repeat every
 | `moon-0042` | 128 | 3,450 | 4 | 14,131,300 | 16,484 |
 | `00 ff 00 2a` (BLOB) | 128 | 3,450 | 5 | 14,131,300 | 20,580 |
 | `moon-0042` through `moon-0044` | 384 | 3,450 | 5 | 14,131,300 | 20,580 |
+| Before `moon-0002` | 256 | 3,450 | 5 | 14,131,300 | 20,580 |
+| Through `moon-0002` | 384 | 3,450 | 5 | 14,131,300 | 20,580 |
 
 These are Linux `read` results from the Python path API using the experimental
 shared library. They include the 4 KiB schema page and a separate 100-byte
-file header. Both automatic plans visited the same pages in the same order
-as `INDEXED BY`. The range query returns both label and ID in that order.
-Each query returned the same rows as SQLite and the
-`NOT INDEXED` scan. The OS may have served the data from cache.
+file header. Each automatic plan visited the same pages in the same order
+as `INDEXED BY`. The range queries return the label and ID sorted by both.
+Results match SQLite and the `NOT INDEXED` scan. The OS may have served
+the data from cache.
 
 When a request also needs the 80-byte padding, both plans must visit
 the table root and return identical BLOBs. The text lookup reads
@@ -776,9 +795,9 @@ and header. The reader delivered no aggregate row.
   single-column ascending index must use BINARY collation. Storage classes
   sort in the order NULL, numbers, TEXT, BLOB. Within a byte key, compare
   bytes up to the first difference. A shorter common prefix sorts first.
-* A [text range](#seeking-a-range-of-titles) needs a BINARY TEXT column and
-  two text bounds in a positive WHERE BETWEEN. One-sided text comparisons,
-  NULL endpoints and NOT BETWEEN still use scans.
+* A [text range](#seeking-a-range-of-titles) needs a BINARY TEXT column.
+  Use `<` or `<=` with a text upper bound, or `BETWEEN` with two text bounds.
+  Lower bounds alone, NULL endpoints and NOT BETWEEN still use scans.
 * A covering query projects the indexed key, rowid or its aliases, or asks for
   `count(*)`. [Grouping by the key](#counting-a-range-of-albums) also supports
   counts and rowid extrema. With one fixed key, including NULL, other projections can use the

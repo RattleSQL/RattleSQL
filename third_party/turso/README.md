@@ -378,7 +378,9 @@ outside RattleSQL packages.
   through its VM. Our reader follows ordered rowids directly from the index traversal.
 * The [index cursor](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/storage/btree.rs#L3133-L3190)
   compares a key prefix at a seek boundary. [RattleSQL](../../src/index.rt) locates both ends
-  of an inclusive text interval and retains matching overflow records until emission.
+  of a text interval and retains matching overflow records until emission. For a matching
+  [interior key](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/storage/btree.rs#L2532-L2537),
+  LT stops before the first equal entry and LE continues through the last one.
   [Tests](../../tests/test_index.py) adapt the [overflow key regression](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/index-cursor-record-after-overflow-update.sqltest#L13-L37)
   to a closed snapshot with repeated endpoints on 512-byte pages.
 * The three overflow SQL files contain setup statements from Turso's

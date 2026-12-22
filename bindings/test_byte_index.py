@@ -87,6 +87,13 @@ class ByteIndex(unittest.TestCase):
         image[root*512-4:root*512] = root.to_bytes(4, "big")
         sql = "SELECT k FROM t INDEXED BY ix WHERE k BETWEEN ? AND ?"
         self.assertEqual(rattlesql.query_image(bytes(image), sql, ["a", "b"]), [])
+        # Locating the strict boundary still needs the bytes of the
+        # excluded key. A count must not hide a cycle in that comparison.
+        for op in ("<", "<="):
+            count = f"SELECT count(*) FROM t INDEXED BY ix WHERE k{op}?"
+            self.assertEqual(rattlesql.query_image(bytes(image), count, ["b"]), [(0,)])
+            with self.assertRaisesRegex(rattlesql.OperationalError, "repeated page"):
+                rattlesql.query_image(bytes(image), count, [key])
         for bounds in ([key, key+"a"], ["z", key], ["a", "雪"]):
             with self.assertRaisesRegex(rattlesql.OperationalError, "repeated page"):
                 rattlesql.query_image(bytes(image), sql, bounds)

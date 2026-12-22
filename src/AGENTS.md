@@ -238,7 +238,8 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   BINARY collation. Check index collation too. Reuse each spilled probe across both boundaries and
   output without weakening the repeated-page guard. Run `make bindings-test bindings-indexes`.
   Only text_span() identifies a seekable BINARY text interval. In filters, stored BLOBs sort above its upper bound.
-  Use filter_range on scans and range_truth for projections. Keep both endpoints inclusive on index pages.
+  Use filter_range on scans and range_truth for projections. Pass both local and spilled keys to text_position.
+  An upper bound starts at empty TEXT. Exclude the entire equal run for < and retain it for <= or BETWEEN.
   A spilled range hit can differ from both bounds. Keep the matching row until emission and charge its bytes
   across all active pages. Test test_text_interval, test_text_interval_budget and test_text_probe_progress.
   Combine the two comparisons before NOT, including one NULL endpoint. Check test_text_ranges and test_text_range_pages.

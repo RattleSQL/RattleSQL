@@ -340,6 +340,10 @@ def run(app, env):
         with closing(sqlite3.connect(music.as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
             titles = catalogue.title_snapshot(db, folder)
             indexed = catalogue.title_snapshot(db, folder, indexed=True)
+        # These four controls cross-check the endpoints of one existing
+        # request. As with the import sweep, keep them out of the totals.
+        if check(app, env, node, wheel, "Title cutoffs", indexed, catalogue.TITLE_CUTS) != 4:
+            raise ValueError("expected four cumulative title counts")
         ranges = [(name, sql, params) for name, sql, params, _ in catalogue.TITLE_RANGES]
         count = check(app, env, node, wheel, "Title ranges", indexed, ranges)
         if (len(ranges), count) != (6, 23):

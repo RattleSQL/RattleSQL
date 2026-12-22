@@ -109,6 +109,8 @@
   the excluded interval on the same page. Compare all three to by_code in dbstat.
   Code flags uses the events table. Count only leaf records there and every entry in the Code totals index.
   For Code seek compare all ten codes with a forced scan, then skip five in reverse order in both SDKs.
+  At T000010, Code < and Code <= must differ by one entry. After OFFSET 4 only Code < reaches empty text.
+  Iterate with make text-seeks. Keep code_pages in group_pages so make summaries replays the same requests.
 - `make preview` combines the checked CLI, backup helper and three packages. Keep the older
   `bindings-preview` alias working. Check the executable's bytes, permissions and static linkage.
   Compare library bytes, headers, source modules and notices outside the checkout. Require the
@@ -259,7 +261,8 @@
   Compare the track IDs for each true result with the corresponding WHERE. Keep NULL separate from 0.
   Compare all titles on the NOCASE copy, including the rows omitted from the spelling demo.
   Build indexed titles separately with BINARY. Match each page against NOT INDEXED and INDEXED BY by_title.
-  Count only the six automatic plans in turso_compare.py. Each endpoint must retain five different track IDs.
+  Count only the six automatic plans in turso_compare.py. Use TITLE_CUTS to verify the five copies of each
+  endpoint independently. Keep these four controls outside the application totals.
   Keep the full compound-select-orderby file separate. Include constant SELECTs without @setup.
   Check all 63 reads and four invalid diagnostics in the CLI and both SDKs. Test changes in test_sql.py.
   Compare site/rates.json to the bound recording queries in catalogue.py. Keep byte counts and

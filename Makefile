@@ -285,6 +285,10 @@ catalogue: proof bindings .local/transactions
 summaries: proof bindings .local/transactions
 	RATTLESQL_BIN=bazel-bin/rattlesql PYTHONPATH=bindings:transactions python3 tools/node_package.py --summaries
 
+.PHONY: text-seeks
+text-seeks: proof bindings .local/transactions
+	RATTLESQL_BIN=bazel-bin/rattlesql PYTHONPATH=bindings:transactions python3 tools/node_package.py --text-seeks
+
 .PHONY: music
 music: proof bindings .local/transactions
 	RATTLESQL_BIN=bazel-bin/rattlesql PYTHONPATH=bindings:transactions python3 tools/node_package.py --music
