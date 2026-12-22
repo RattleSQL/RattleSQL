@@ -53,6 +53,11 @@ left. Three albums have started and six have tracks left. Album 1 counts in both
 back to track 3. Now two albums count twice. At each of the 77 stops the
 reader counts both sets of albums and both sets of tracks in one index pass.
 
+Group those four counts by album to see the overlap. At track 10, album 1 has six
+imported tracks and four left. Both filtered `count(DISTINCT AlbumId)` calls
+return 1. A completed album contributes only to the first count. `make turso-compare`
+checks all eight albums at every slider position separately from the fixed queries.
+
 The query needs a complete ascending BINARY index on one column of a rowid
 table. Other counts can use that key, the rowid or `*`. A key range or
 IN list can narrow the scan. Each FILTER may test the key and rowid.

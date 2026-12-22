@@ -4789,7 +4789,7 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
             && kinds.iter().enumerate().all(|(i, kind)| match kind {
                 Kind::Key => explicit && slots[i] == key,
                 Kind::Count(false) => slots[i] == key || slots[i] >= cols.len(),
-                Kind::Count(true) if !explicit && slots[i] == key => true,
+                Kind::Count(true) if slots[i] == key => true,
                 Kind::Count(true) | Kind::Sum(_) | Kind::Avg(_) | Kind::Total(_) => slots[i] > cols.len(),
                 Kind::Min | Kind::Max => slots[i] == cols.len(),
                 Kind::All | Kind::Constant => true,

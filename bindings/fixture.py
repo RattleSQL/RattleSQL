@@ -145,6 +145,9 @@ def parameter_cases(path):
             ("SELECT y,count(DISTINCT id) FILTER (WHERE id<=?) FROM pairs GROUP BY y "
              "HAVING count(DISTINCT oid)>? ORDER BY count(DISTINCT rowid) DESC,y", [4, 0]),
             ("SELECT id>? AS flag,count(DISTINCT id) FROM pairs GROUP BY flag ORDER BY flag", [4]),
+            ("SELECT y,count(DISTINCT y),count(DISTINCT y) FILTER (WHERE id>?),count(DISTINCT id) "
+             "FROM pairs INDEXED BY pair_key GROUP BY y ORDER BY y DESC", [4]),
+            ("SELECT y,count(*) FROM pairs GROUP BY y HAVING count(DISTINCT y)=? ORDER BY y", [0]),
             ("SELECT count(DISTINCT y),min(id),max(id) FROM pairs INDEXED BY pair_key WHERE y BETWEEN ? AND ?",
              [-2**63, 2**63-1]),
             ("SELECT count(DISTINCT y),max(id) FILTER (WHERE id<=?),min(id) FILTER (WHERE id>?) "
@@ -2146,6 +2149,7 @@ REJECTED = [
     ("SELECT min(y) AS first_y FROM pairs GROUP BY x HAVING first_y>?", [0]),
     ("SELECT count(DISTINCT y),max(x) FROM pairs INDEXED BY pair_key LIMIT ?", [0]),
     ("SELECT count(DISTINCT x),count(DISTINCT id) FROM pairs INDEXED BY pair_key LIMIT ?", [0]),
+    ("SELECT y,count(DISTINCT x) FROM pairs INDEXED BY pair_key GROUP BY y LIMIT ?", [0]),
     ("SELECT count(DISTINCT id) FILTER (WHERE x>?) FROM pairs INDEXED BY pair_key WHERE y>?", [1, 0]),
     ("SELECT count(DISTINCT y),avg(id>x) FROM pairs INDEXED BY pair_key LIMIT ?", [0]),
     ("SELECT count(DISTINCT y),sum(id>?) FROM pairs INDEXED BY pair_key", [b"1"]),

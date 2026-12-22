@@ -15,10 +15,10 @@ disposable files until locking, atomicity, durability and recovery have independ
 The pathless [writer](writer/README.md) and [SQL recovery demo](docs/transactions.md#one-query-two-answers)
 share a parser. Only disposable tests can persist a transaction.
 
-**Next action.** Stream count(DISTINCT k) with GROUP BY k on a covering index in src/sql.rt and src/group.rt.
-Count a non-NULL key once per qualifying FILTER within its run. Preserve zero for an unseen key or the NULL group.
-Test reversed walks, hidden counts and rejected first entries in tests/test_group.py. Check make indexes summaries
-on one million events. Compare both sides of an album import in make catalogue turso-compare.
+**Next action.** Allow nullable numeric comparisons and [NOT] BETWEEN in HAVING in src/sql.rt.
+Reuse range_test and test the completed aggregate before pagination. Compare both NULL endpoints, including
+NOT BETWEEN with one known miss. Check tests/test_group.py, bindings/test_parameters.py and make summaries
+catalogue turso-compare. Keep IS NULL distinct from equality with NULL.
 
 Run `make test matrix dialect` for reads. [The 358 reads](docs/dialect.md) compare one closed
 snapshot with SQLite. For new matches run `make dialect-record` and review the named changes.
@@ -45,7 +45,7 @@ The C API accepts paths and complete byte images. Column names arrive before sca
   shared library, then the current packages in fresh processes. Set `RATTLESQL_PREVIOUS` to reuse old builds.
   New drivers reject the old engine on import. Node must resolve native symbols before the first query.
 - `make bindings-corpus bindings-node-corpus` compares [91 queries](docs/corpus.md) with SQLite.
-  [1,448 binding cases](bindings/fixture.py) also compare integer, text, BLOB and NULL parameters on both sources.
+  [1,450 binding cases](bindings/fixture.py) also compare integer, text, BLOB and NULL parameters on both sources.
   [BINARY equality](docs/indexes.md#text-and-blob-parameters) can use a covering index.
   `make bindings-indexes` compares the Linux read traces with scans. Byte seeks need BINARY.
   [Parameter slices](bindings/README.md#what-was-checked) have checked bounds and contents.
@@ -310,6 +310,8 @@ languages and the acceptance details are working proposals.
     The [import demo](https://rattlesql.dev/coverage.html#import-distinct) checks both sets at all 77 cutoffs.
     Check 3,072 pages in test_distinct_summary_pages, cancellation in test_distinct_summary_progress and
     [999,999 tickets](docs/measurements.md#counting-distinct-tickets) in make indexes summaries.
+    For GROUP BY k, count(DISTINCT k) yields zero or one per FILTER. Test test_distinct_group_key and
+    2,592 pages in test_distinct_key_pages. Compare 77 per-album splits separately in make turso-compare.
     A physical rowid needs no duplicate set on a single table. Test joins and shadowed names in
     test_distinct_rowid_scope and test_ordered_rowid_shadow. Check 5,184 pages in test_distinct_rowid_pages.
     [Mixed summaries](docs/indexes.md#one-track-left) count albums and average comparisons in one pass.

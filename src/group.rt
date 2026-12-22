@@ -724,7 +724,10 @@ impl<'a> OrderedCounts<'a> {
                 continue;
             }
             match kind {
-                Kind::All | Kind::Count(false) => measure.state.add_number(kind, key, self.real)?,
+                // A group contains just one index key. Each FILTER can
+                // contribute that key at most once, and never for NULL.
+                Kind::Count(true) if measure.state.count != 0 => {}
+                Kind::All | Kind::Count(_) => measure.state.add_number(kind, key, self.real)?,
                 Kind::Min | Kind::Max => {
                     // Rowids are strictly monotone within a run. The first
                     // qualifying entry wins one extremum and the last the other.
@@ -758,9 +761,10 @@ impl<'a> OrderedCounts<'a> {
             fields.push(match kind {
                 Kind::Key => copy_value(&key, self.real, &mut room)?,
                 Kind::Constant => Value::Null,
-                Kind::Count(false) if matches!(key, Value::Null) => Value::Integer(0),
+                Kind::Count(_) if matches!(key, Value::Null) => Value::Integer(0),
+                Kind::Count(true) => Value::Integer(1),
                 Kind::All | Kind::Count(false) => Value::Integer(self.count),
-                Kind::Count(true) | Kind::Sum(_) | Kind::Avg(_) | Kind::Total(_) => Value::Null,
+                Kind::Sum(_) | Kind::Avg(_) | Kind::Total(_) => Value::Null,
                 Kind::Min => Value::Integer(if self.desc { self.last } else { self.first }),
                 Kind::Max => Value::Integer(if self.desc { self.first } else { self.last }),
                 _ => return Err("unexpected ordered aggregate"),

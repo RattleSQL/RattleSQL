@@ -739,6 +739,20 @@ The CLI, Python and Node matched SQLite 3.53.1 on the same million events.
 The last query uses `count(DISTINCT id) FILTER (WHERE category IS NULL)`.
 It counts 34,482 events that contribute nothing to the category count.
 
+### Counting the group key
+
+```sql
+SELECT category, count(DISTINCT category), count(DISTINCT id),
+       count(DISTINCT category) FILTER (WHERE id <= 370)
+FROM events GROUP BY category ORDER BY category LIMIT 5;
+```
+
+At `6f75d4a` this hit the input limit. Each count now tracks whether a non-NULL
+key has passed its filter in the current group. The first two rows show the difference. The NULL group has 34,482 IDs and
+no category. Category 0 has 943 IDs but none in the first 370 events.
+The checked CLI, Python and Node matched SQLite on all five rows. A full pass
+read 1,000,000 entries on 2,644 pages. Median peak CLI memory was 2,036 KiB.
+
 Run `make proof summaries`, then `RATTLESQL_BIN=bazel-bin/rattlesql make indexes`
 to compare with a SQLite table scan. For memory, run
 `RATTLESQL_BIN=bazel-bin/rattlesql python3 tools/footprint.py --index-groups`.

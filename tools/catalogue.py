@@ -228,6 +228,13 @@ def check_imports(app, env, node, db, path, image, index, unknown, missing_share
                 or done + left != 76 or roots != [(index, 2, 76)]):
             raise ValueError(f"distinct albums or tracks disagree with per-album counts at {cutoff}")
         totals.append(answer["rows"])
+        # Check the same DISTINCT counts per album. Track IDs partition
+        # exactly, but a partly imported album must return two ones.
+        roots = []
+        groups, _ = measure(app, env, node, db, path, image, ALBUM_SPLIT, [cutoff]*4 + [1, 8], roots)
+        expected = [[album, int(n < size), int(n > 0), size - n, n] for album, size, n in albums]
+        if not groups or groups["rows"] != expected or roots != [(index, 2, 76)]:
+            raise ValueError(f"distinct counts disagree within an album at {cutoff}")
         # Count every track for AVG but only the possible answers for
         # AVG(DISTINCT ...). A single remaining track still supplies a 1.
         roots = []
@@ -242,7 +249,7 @@ def check_imports(app, env, node, db, path, image, index, unknown, missing_share
     replay["resume"] = check_resume(app, env, node, db, path, image, index)
     if replay != json.loads((ROOT / "site/imports.json").read_text()):
         raise ValueError("review the album import replay in site/imports.json")
-    print("Album imports · 6 views and distinct answers · 77 cutoffs each · 2 index pages, 76 entries")
+    print("Album imports · 6 views, distinct answers and per-album splits · 77 cutoffs each · 2 index pages, 76 entries")
 
 
 def check_resume(app, env, node, db, path, image, index):
@@ -306,6 +313,7 @@ IMPORT_SPLIT = """SELECT
     AS todo
 FROM Track
 WHERE AlbumId BETWEEN ? AND ?"""
+ALBUM_SPLIT = IMPORT_SPLIT.replace("SELECT", "SELECT AlbumId,", 1) + "\nGROUP BY AlbumId ORDER BY AlbumId"
 IMPORT_SHARE = """SELECT count(DISTINCT AlbumId) AS albums,
   sum(TrackId > ?) AS remaining,
   avg(TrackId > ?) AS share,

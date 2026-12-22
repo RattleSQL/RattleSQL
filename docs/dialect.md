@@ -24,6 +24,9 @@ applying `upper` to a label built by `concat` in a common table expression.
 **317 parameterized queries** and 12,964 rows. Turso matched 315 queries and 12,960 rows,
 including all 3,503 titles. Two [pages of counts](#paging-through-counts) differed.
 
+The totals exclude a separate sweep of the [import slider](https://rattlesql.dev/coverage.html#import-distinct).
+All three engines agreed on the 616 per-album rows across 77 positions.
+
 | Requests | Queries | Rows |
 |---|---:|---:|
 | [Chinook](../site/catalogue.json) | 16 | 90 |

@@ -137,6 +137,21 @@ class TypedParameters(unittest.TestCase):
                 self.compare_page(ref, db, sql, (value, 4, value, 1, 3, offset))
         self.assertEqual(self.path.read_bytes(), self.image)
 
+    def test_distinct_key_pages(self):
+        bounds = (None, -2**63, -1, 1, 4, 2**63-1)
+        orders = ("y", "y DESC", "early DESC,y", "count(DISTINCT y) DESC,y")
+        with closing(sqlite3.connect(self.path.as_uri() + "?mode=ro&immutable=1", uri=True)) as ref, \
+                closing(rattlesql.connect_image(self.image)) as db:
+            for hint, cutoff, edge, order, skip in product(("", "INDEXED BY pair_key", "NOT INDEXED"),
+                                                           bounds, (-2**63, -1, 0, 1, 2, 2**63-1), orders, (0, 1, 4)):
+                for guard in ("", "WHERE y IN (1,2,2,NULL,4) AND id>0"):
+                    sql = ("SELECT y,count(DISTINCT y) FILTER (WHERE id<=?) AS early,"
+                           "count(DISTINCT y) FILTER (WHERE id>?) AS late,count(DISTINCT id) "
+                           f"FROM pairs {hint} {guard} GROUP BY y HAVING count(DISTINCT y)>=? "
+                           f"ORDER BY {order} LIMIT 3 OFFSET ?")
+                    self.compare_page(ref, db, sql, (cutoff, cutoff, edge, skip))
+        self.assertEqual(self.path.read_bytes(), self.image)
+
     def test_distinct_summary_pages(self):
         bounds = (None, -2**63, -1, 0, 1, 2, 4, 2**63-1)
         with closing(sqlite3.connect(self.path.as_uri() + "?mode=ro&immutable=1", uri=True)) as ref, \

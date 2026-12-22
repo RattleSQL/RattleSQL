@@ -300,6 +300,11 @@ def run(app, env):
                 raise ValueError(f"review changed row count for {suite}")
             total += count
             queries_run += len(cases)
+        # This is one query at every slider position. Keep parameter
+        # sweeps separate from the fixed application totals.
+        splits = [(f"split at {n}", catalogue.ALBUM_SPLIT, [n]*4 + [1, 8]) for n in range(77)]
+        if check(app, env, node, wheel, "Import sweep", music, splits) != 77 * 8:
+            raise ValueError("expected eight albums at every import cutoff")
         # Run the entire title projection. Only the 20 changed counts
         # are displayed on the site. All 3,503 rows must agree here.
         with closing(sqlite3.connect(music.as_uri() + "?mode=ro&immutable=1", uri=True)) as db:

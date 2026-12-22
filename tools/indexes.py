@@ -97,6 +97,9 @@ def group_pages(trees):
     """Five-row results over a whole index or the same 128-category interval."""
     for label, key, sql, params in GROUP_PAGES:
         yield label, sql, params, trees[key]
+    yield ("Group keys", "SELECT category,count(DISTINCT category),count(DISTINCT id),"
+           "count(DISTINCT category) FILTER (WHERE id<=?) FROM events "
+           "GROUP BY category ORDER BY category LIMIT ? OFFSET ?", [370, 5, 0], trees["category"])
     for order in ("ASC", "DESC"):
         sql = ("SELECT category,count(*) AS n,count(category) FROM events "
                "WHERE category BETWEEN ? AND ? GROUP BY category HAVING n>=? "
@@ -179,6 +182,9 @@ def grouped_counts(path):
             visits = measure(path, sql, answer, tree[0], ordered=True, params=params)
             if len(answer) != 5 or visits != tree[1:]:
                 raise ValueError(f"unexpected {label} page: {visits}")
+            if label == "Group keys" and answer != [
+                    (None, 0, 34482, 0), (0, 1, 943, 0), (1, 1, 943, 1), (2, 1, 943, 1), (3, 1, 943, 1)]:
+                raise ValueError(f"distinct key counts lost a NULL or a filtered group: {answer}")
             if label == "Ranked" and answer != [(99992, 25), (99991, 25), (99990, 10), (99989, 10), (99988, 10)]:
                 raise ValueError(f"late winners changed: {answer}")
             if label == "Window" and answer[0] != (373, 944, 944, 34928, 39):

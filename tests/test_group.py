@@ -188,6 +188,29 @@ class GroupTests(DatabaseCase):
         for expr in ("avg(id>x)", "sum(x>0)", "count(*) FILTER (WHERE x=1),avg(id>0)", "sum(id),avg(id>0)"):
             self.cli(f"SELECT {expr} FROM t INDEXED BY ix WHERE k BETWEEN 1 AND 3", error=True)
 
+    def test_distinct_group_key(self):
+        # Extend Turso's distinct-agg-group-by fixture with an index,
+        # repeated runs, a NULL group and independent first matches.
+        schema = "CREATE TABLE t(a,b); CREATE INDEX ix ON t(a);"
+        rows = [(1, 10), (1, 10), (1, 20), (2, None), (2, None), (None, 10),
+                (3, 20), (3.0, 10), (4, None), ("a", 1), (b"a", 2)]
+        self.create(schema, 512, rows * 100)
+        self.assertEqual(self.file.read_bytes()[1024], 2)
+        self.compare("SELECT a,count(DISTINCT b),count(DISTINCT a) FROM t GROUP BY a ORDER BY a")
+        self.cli("SELECT a,count(DISTINCT b) FROM t INDEXED BY ix GROUP BY a", error=True)
+        self.cli("SELECT a,sum(DISTINCT a) FROM t INDEXED BY ix GROUP BY a", error=True)
+        for hint in ("", "INDEXED BY ix", "NOT INDEXED"):
+            for where in ("", "WHERE a IS NULL", "WHERE a IN (2,2,NULL,1,4) AND rowid>300",
+                          "WHERE a BETWEEN 1 AND 2 AND rowid>1000", "WHERE a BETWEEN 4 AND 1"):
+                base = f" FROM t {hint} {where} GROUP BY a "
+                counts = ("SELECT a,count(DISTINCT a) AS present,count(DISTINCT rowid),count(a),"
+                          "count(DISTINCT a) FILTER (WHERE rowid<=2),count(DISTINCT a) FILTER (WHERE rowid>900),"
+                          "count(DISTINCT a) FILTER (WHERE a IS NULL),count(DISTINCT rowid>900)")
+                self.compare(counts + base + "ORDER BY a", counts + base + "ORDER BY a DESC",
+                             counts + base + "HAVING present>0 ORDER BY a DESC LIMIT 2 OFFSET 1",
+                             "SELECT a,count(*)" + base + "HAVING count(DISTINCT a)=0 ORDER BY a",
+                             "SELECT a,count(*)" + base + "ORDER BY count(DISTINCT a) DESC,a LIMIT 3")
+
     def test_distinct_rowid(self):
         schema = "CREATE TABLE t(id INTEGER PRIMARY KEY,k); CREATE INDEX ix ON t(k);"
         self.create(schema, 512, [(-2**63, 1), (2**63-1, 2)] +
@@ -232,7 +255,9 @@ class GroupTests(DatabaseCase):
                      "SELECT count(DISTINCT k),count(DISTINCT id) FROM t",
                      "SELECT count(DISTINCT id) FROM t NOT INDEXED",
                      "SELECT id>120,count(DISTINCT id) FROM t GROUP BY 1 ORDER BY 1",
-                     "SELECT k,count(DISTINCT id) FROM t INDEXED BY ix GROUP BY k ORDER BY k LIMIT 3")
+                     "SELECT k,count(DISTINCT id) FROM t INDEXED BY ix GROUP BY k ORDER BY k LIMIT 3",
+                     "SELECT k,count(DISTINCT k),count(DISTINCT id) FROM t GROUP BY k ORDER BY k LIMIT 3",
+                     "SELECT k,count(DISTINCT k) FILTER (WHERE id>3) FROM t GROUP BY k ORDER BY k LIMIT 2 OFFSET 3")
         self.cli("SELECT count(DISTINCT k) FROM t NOT INDEXED", error=True)
         mixed = "SELECT count(DISTINCT k),sum(id>120),avg(id>120),count(DISTINCT id>120) FROM t"
         self.compare(mixed, mixed + " INDEXED BY ix")

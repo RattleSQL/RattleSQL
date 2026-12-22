@@ -291,6 +291,8 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   before evaluating each predicate. A filtered extremum updates the key only when selector picks it.
   Reset each measure on a new key even if the first row fails every filter. Check test_ordered_filters
   and test_ordered_filter_pages, including zero-count groups and a separate HAVING count.
+  With GROUP BY k, count(DISTINCT k) is one only after its own first non-NULL match. Keep the group
+  even if that never happens. Compare test_distinct_group_key and test_distinct_key_pages.
   For a grouped WHERE, seek only a required key term. Keep rowid tests on Groups across IN probes.
   Check physical order even on rejected entries. Only matches choose a key type or consume OFFSET.
   Rowid IN and equalities under OR can change which type survives a numeric tie. Keep the table path

@@ -155,7 +155,8 @@
   Check the Track table root for the comparison groups and the album index for grouped ID bounds.
   In UNIQUE_TRACKS keep the duplicate and NULL album picks. Verify three albums and 27 tracks.
   For albums 1–8 compare both counts against the forced index and the 3,503-row scan.
-  Count only fixed requests in make turso-compare, including IMPORT_BOUNDS. Keep slider sweeps separate.
+  Count only fixed requests in make turso-compare. Compare all 616 ALBUM_SPLIT rows separately.
+  Match per-album flags and counts against FILTER in make catalogue. A partial album has two ones.
   Keep the four-row TrackId scan and forced 76-entry index control. Both visit two pages, on different roots.
   On the same 76 tracks compare AVG with AVG(DISTINCT ...) over the entire range. Check one track left,
   unknown input and no albums separately. Match the scan and forced index to the automatic result.
