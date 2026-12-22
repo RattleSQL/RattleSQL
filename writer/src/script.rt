@@ -197,7 +197,7 @@ enum State {
 impl State {
     fn image(&self, version: u32) -> Check<Vec<u8>> {
         match self {
-            State::Indexed(items) => images::indexed_rows(items.rows.values().collect(), version, true),
+            State::Indexed(items) => images::indexed_rows(items.rows.values().collect(), version),
             State::Text { table, key, value, rows } => images::text_image(table, key, value, rows, version),
         }
     }

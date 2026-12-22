@@ -45,7 +45,8 @@ owns all Rattle journal and database writes. [The harness](crash.py) owns observ
   that change file length. Compare index entries and page counts as well as rows after both recovery paths.
 - For SQL index growth, check writes to both new children. For collapse, verify both undo records
   after truncation. Replay commit and recovery stops in test_sql_index_split_and_collapse.
-  Compare reversed typed inputs to both SQL images, including all 520 modeled resize cases.
+  Compare reversed typed inputs and receipt recovery to both SQL images in all 520 modeled resize cases.
+  Capture the receipt from a clean rollback before corrupting any copy. Reject altered child records before undo.
   Preseed each existing-file replay with the original bytes. Check the same inode across successive commits,
   and test padding changes on both index children before enabling a new path.
   Check each index page independently in test_promoted_rank_and_leaf_edits. A leaf edit can skip page three.

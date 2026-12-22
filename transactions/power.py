@@ -191,6 +191,13 @@ def resize(shrinking, split=False):
         control = crash.fork(root / "undo", "control")
         undo = capture(root / "undo", "recover", batches.complete(control, "recover", restart), restart)
         start, final = frames["ready"].db, frames["durable"].db
+        if split:
+            # Issue a receipt from the clean file before testing any damaged copies.
+            clean = root / "clean"
+            materialize(clean, Image(start, None))
+            edit = batches.edit(1, [op])
+            receipt = batches.complete(clean, "rollback", edit)[2]
+            recoveries = [("typed", typed), ("receipt", batches.restart(edit, receipt))]
         delta = (SECTOR if shrinking else -SECTOR) * (2 if split else 1)
         crash.require(len(start) - len(final) == delta, "unexpected resize")
         lengths = set()
@@ -207,12 +214,12 @@ def resize(shrinking, split=False):
                 crash.require(not (folder / "transfer.db-journal").exists(), "journal remained")
                 copies = [folder, peer]
                 if split:
-                    # Reconstruct the same plan from typed rows without either SQL script.
-                    batch = folder / "typed"
-                    materialize(batch, image)
-                    batches.complete(batch, "recover", typed)
-                    crash.require(not (batch / "transfer.db-journal").exists(), "typed journal remained")
-                    copies.append(batch)
+                    for name, request in recoveries:
+                        batch = folder / name
+                        materialize(batch, image)
+                        batches.complete(batch, "recover", request)
+                        crash.require(not (batch / "transfer.db-journal").exists(), f"{name} journal remained")
+                        copies.append(batch)
                 for path in copies:
                     crash.require(batches.compare(path, wanted) == expected, "unexpected database bytes")
             except Exception as exc:
@@ -255,6 +262,6 @@ if __name__ == "__main__":
                                    (False, True, "index split"), (True, True, "index collapse")):
         cases, states = resize(shrinking, split)
         print(f"{name}: {sum(cases.values())} cases at {len(cases)} boundaries · {states} distinct disk images")
-    print("Typed batches also recovered every SQL index split and collapse image.")
+    print("Typed batches and receipts also recovered every SQL index split and collapse image.")
     print("Both engines matched the byte model. Every transfer kept 100 credits.")
     print("Control: omit the database sync before unlink and just 60 credits survive.")

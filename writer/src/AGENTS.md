@@ -26,6 +26,6 @@
   maximum signed key. Store the rightmost pointer in the header. Test both sides of a separator.
 - For fresh index builds promote a complete rank/rowid pair exactly once. Never copy a table separator
   rule into an index. Append leaves after table and overflow pages, then refresh the database size.
-  Test 185/186 and 371/372 full-width pairs. SQL, supplied rows and image builds may split.
-  Keep indexed_image on one leaf for the shared reader and receipt paths.
+  Test 185/186 and 371/372 full-width pairs. Keep indexed_image and indexed_rows byte-identical.
+  Shared reads and receipt edits rebuild every page, including all child padding, under lock.
 - Update these rules where an invariant changes. Keep unsupported inputs out of stdout.

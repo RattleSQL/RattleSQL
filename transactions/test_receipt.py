@@ -8,6 +8,7 @@ import batches
 import crash
 import retry
 import sequence
+import sql_crash
 
 
 def checksum(image):
@@ -42,33 +43,44 @@ class Restart(unittest.TestCase):
 
     def test_all_cuts_and_resizes(self):
         for grow in (False, True):
-            rows, edits = batches.resize(grow)
-            before, after = sorted(rows), batches.reference(rows, edits)
-            base = self.setup_image(str(grow), rows)
-            old = batches.compare(base, before)
-            direct = batches.edit(2, edits)
-            supplied = batches.encode(rows, edits, version=2)
-            control = crash.fork(base, "control")
-            events = batches.complete(control, "commit", direct)
-            new = batches.compare(control, after)
-            receipt = f"receipt {checksum(old)} {checksum(new)}"
-            self.assertEqual(events[:3], ["ready", "locked", receipt])
-            restart = batches.restart(direct, receipt)
-            for cut in ["receipt", *events[3:]]:
-                with self.subTest(grow=grow, cut=cut):
-                    folder = crash.fork(base, cut)
-                    self.assertEqual(sequence.stop(folder, "commit", direct, cut), receipt)
-                    done = cut in ("commit", "durable")
-                    self.check(folder, restart, supplied, after if done else before, new if done else old)
-            hot = crash.fork(base, "hot")
-            sequence.stop(hot, "commit", direct, "synced")
-            events = batches.complete(crash.fork(hot, "control"), "recover", restart)
-            self.assertIn("undo-size", events)
-            for cut in events:
-                with self.subTest(grow=grow, restart=cut):
-                    folder = crash.fork(hot, cut)
-                    sequence.stop(folder, "recover", restart, cut)
-                    self.check(folder, restart, supplied, before, old)
+            self.resize(str(grow), *batches.resize(grow))
+
+    def test_index_resize_and_retry(self):
+        for shrinking in (False, True):
+            rows, after = sql_crash.reference(*sql_crash.index_resize(shrinking))
+            op = ("delete", rows[-1][0]) if shrinking else ("insert", *after[-1])
+            self.assertEqual(batches.reference(rows, [op]), after)
+            name = "collapse" if shrinking else "split"
+            self.resize(name, rows, [op])
+            self.retry_cuts(name + "-retry", rows, [op], "synced")
+
+    def resize(self, name, rows, edits):
+        before, after = sorted(rows), batches.reference(rows, edits)
+        base = self.setup_image(name, rows)
+        old = batches.compare(base, before)
+        direct = batches.edit(2, edits)
+        supplied = batches.encode(rows, edits, version=2)
+        control = crash.fork(base, "control")
+        events = batches.complete(control, "commit", direct)
+        new = batches.compare(control, after)
+        receipt = f"receipt {checksum(old)} {checksum(new)}"
+        self.assertEqual(events[:3], ["ready", "locked", receipt])
+        restart = batches.restart(direct, receipt)
+        for cut in ["receipt", *events[3:]]:
+            with self.subTest(case=name, cut=cut):
+                folder = crash.fork(base, cut)
+                self.assertEqual(sequence.stop(folder, "commit", direct, cut), receipt)
+                done = cut in ("commit", "durable")
+                self.check(folder, restart, supplied, after if done else before, new if done else old)
+        hot = crash.fork(base, "hot")
+        sequence.stop(hot, "commit", direct, "synced")
+        events = batches.complete(crash.fork(hot, "control"), "recover", restart)
+        self.assertIn("undo-size", events)
+        for cut in events:
+            with self.subTest(case=name, restart=cut):
+                folder = crash.fork(hot, cut)
+                sequence.stop(folder, "recover", restart, cut)
+                self.check(folder, restart, supplied, before, old)
 
     def refuse(self, folder, args, reason):
         def files():
@@ -79,6 +91,26 @@ class Restart(unittest.TestCase):
         self.assertIn(reason, result.stderr)
         self.assertNotIn(b"verified", result.stdout)
         self.assertEqual(files(), before)
+
+    def test_refuse_damaged_index_children(self):
+        rows, after = sql_crash.reference(*sql_crash.index_resize(True))
+        folder = self.setup_image("missing-children", rows)
+        direct = batches.edit(2, [("delete", rows[-1][0])])
+        restart = batches.restart(direct, sequence.stop(folder, "commit", direct, "truncate"))
+        log = folder / "transfer.db-journal"
+        journal = log.read_bytes()
+        self.assertEqual((folder / "transfer.db").stat().st_size, 5 * 4096)
+        # The deleted children now exist only in the journal. Change a byte
+        # outside the sparse checksum and require refusal before any undo.
+        offsets = {int.from_bytes(journal[i:i+4], "big"): i+4 for i in range(4096, len(journal), 4104)}
+        for page in (6, 7):
+            damaged = bytearray(journal)
+            damaged[offsets[page] + 512] ^= 1
+            log.write_bytes(damaged)
+            self.refuse(folder, restart, b"starting receipt")
+        log.write_bytes(journal)
+        batches.complete(folder, "retry", restart)
+        batches.compare(folder, after)
 
     def test_refuse_before_restore(self):
         rows, edits = batches.resize(False)
@@ -135,21 +167,23 @@ class Restart(unittest.TestCase):
     def test_retry_survives_another_kill(self):
         # The first attempt dies after writing everything. Kill its retry
         # at every recovery and write boundary. A third try must settle it.
-        rows, edits = batches.resize(False)
-        base = self.setup_image("retry", rows)
+        self.retry_cuts("retry", *batches.resize(False), "truncate")
+
+    def retry_cuts(self, name, rows, edits, stop):
+        base = self.setup_image(name, rows)
         direct = batches.edit(2, edits)
         original = crash.fork(base, "original")
         batches.complete(original, "commit", direct)
         expected = batches.reference(rows, edits)
         once = batches.compare(original, expected)
-        args = batches.restart(direct, sequence.stop(base, "commit", direct, "truncate"))
+        args = batches.restart(direct, sequence.stop(base, "commit", direct, stop))
         control = crash.fork(base, "control")
         events = batches.complete(control, "retry", args)
         self.assertIn("recovered", events)
         self.assertIn("retry", events)
         self.assertEqual(events[-1], "durable")
         for cut in events:
-            with self.subTest(cut=cut):
+            with self.subTest(case=name, cut=cut):
                 folder = crash.fork(base, cut)
                 sequence.stop(folder, "retry", args, cut)
                 peer = crash.fork(folder, "sqlite")

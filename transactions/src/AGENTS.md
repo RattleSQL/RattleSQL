@@ -6,8 +6,8 @@ database path. Keep it out of the CLI and bindings. It runs in a private tempora
 - Create fresh files for transfers. Recovery is limited to the exact known fixture and its journal.
   Keep SQL in a fresh fixture only. Accept two complete scripts, build both images through
   `//writer:scripts` and validate before creating any file. Rebuild that plan on recovery.
-  Select encoding by source. Fresh and existing supplied rows use the same layout for both images.
-  Keep receipt edits separate. Check test_index_resize_on_one_inode and test_sql_index_split_and_collapse.
+  Use one canonical index layout across fresh images, supplied rows, locked edits and shared reads.
+  Test both directions in test_index_resize_and_retry, test_shared_index_resize and test_index_resize_on_one_inode.
   For existing indexed fixtures, require a single-link regular file and exact canonical image.
   Decode edits with Database::from_image on bytes from the locked descriptor. Rebuild the canonical
   table and index and compare the whole input before journaling. Keep the supplied-row plan as an oracle.

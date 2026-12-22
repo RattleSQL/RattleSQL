@@ -13,10 +13,9 @@ Keep M15 focused on wrong answers and queries needed by those applications. Defe
 [v0.2.0](docs/release.md) ships a read-only CLI and experimental SDK. Keep the [writer](writer/README.md)
 and [transaction harness](docs/transactions.md) confined to disposable files.
 
-**Next action.** Extend receipt-based edits to two-level indexes in transactions/src/batch.rt.
-In transactions/test_receipt.py reuse test_all_cuts_and_resizes with both sql_crash.index_resize fixtures.
-Check idempotent retry, tampered children and interrupted undo against SQLite and the supplied-row path.
-Run make crash-verify power-test. Keep shared-reader support gated on independent lock and snapshot tests.
+**Next action.** Add repeated index resizes to transactions/sequence.py on a single disposable inode.
+Cross 185/186 and 371/372 full-width entries with both supplied rows and receipts. Compare every restart
+against SQLite. Keep the default history reproducible. Run make crash-verify power-test.
 
 ## SQLite replacement gates
 
@@ -73,7 +72,8 @@ At 4,096 full-width keys both readers agree before and after SQLite deletes and 
 [Power model](docs/transactions.md#power-loss-model) checks 898 cases, including 520 for two-page resizes.
 [Fresh typed batches](docs/transactions.md#indexed-batches) match both SQL images and all 520 resize cases.
 [Supplied rows](docs/transactions.md#reusing-a-database) also cross both boundaries on one disposable inode.
-Receipt edits and the shared reader still require a single index leaf.
+[Receipt recovery](docs/transactions.md#restart-without-the-original-rows) checks 90 stops and the 520 cases.
+The private shared reader checks the same snapshot twice under lock. Check test_shared_index_resize.
 Check script conflicts before persistence. Run `make writer-test crash-verify` after changing the shared parser.
 Keep `make joins` and the [three ordered lists](docs/dialect.md#ordered-track-lists) separate from the pinned sample.
 The [album lookup](docs/indexes.md#aggregating-one-key) takes four data page visits, down from 58 with a scan.

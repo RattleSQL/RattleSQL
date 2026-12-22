@@ -410,7 +410,7 @@ child blocks the collapse, even when SQLite still returns every expected row.
 
 The [crash tests](../transactions/test_batch.py) start from separate copies
 of the original file. All 47 stops match the SQL and fresh batch paths.
-The receipt-based writer and shared reader still require a single index leaf.
+The same index layout works with [receipts](#restart-without-the-original-rows) and the private shared reader.
 
 A separate SQLite process commits a deletion between open and lock in one
 test. RattleSQL rejects the pending update and leaves the deletion intact.
@@ -460,6 +460,11 @@ canonical table and index, then queries both from memory. After SQLite’s
 commit returns busy, it reads the file again through the same descriptor
 and checks that every byte and both query results stayed the same.
 SQLite can retry or roll back after the final acknowledgement.
+
+For a split or collapse, the reader opens before the change and takes
+its lock after commit. It sees the new rows and index twice. Both writers
+get a busy error until the reader exits. A change in unused space on
+either index child prevents the reader from returning any rows.
 
 Run `make crash-verify` on Linux x86-64. The [tests](../transactions/test_existing.py)
 passed with SQLite 3.46.1 and 3.53.1, including a writer that dies between
@@ -515,8 +520,15 @@ matched again across all 512 restarts.
 
 The controller must retain the receipt and edits. These checksums can
 detect accidental errors in trusted fixtures. They provide no authentication.
-Both states must fit a single index leaf. The released CLI and bindings
-stay read-only.
+
+On the [index split and collapse](#when-the-index-outgrows-its-root),
+`make crash-verify` checks 25 stops during commit, 20 during recovery
+and 45 during retry. A repeated retry must leave exactly the bytes of one
+successful commit. When truncation removes both children, altering either
+saved child causes recovery to refuse before writing anything.
+
+`make power-test` also checks receipt recovery on the same 520 simulated
+index cases. The released CLI and bindings stay read-only.
 
 ## The lost reply
 

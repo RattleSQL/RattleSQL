@@ -95,8 +95,6 @@ class Existing(unittest.TestCase):
         complete(self.root, "commit", existing(2, START, seed))
         before = compare(self.root, small)
         grow = existing(3, small, insert)
-        # No receipt-mode edits until their independent restart tests cover splits.
-        self.reject(edit(3, insert), b"index leaf full")
         with closing(sqlite3.connect(self.path, timeout=0)) as db:
             db.execute("BEGIN")
             self.assertEqual(db.execute(KEYS).fetchall(), [(r, i) for i, r, _ in small])
@@ -109,7 +107,7 @@ class Existing(unittest.TestCase):
         after = compare(self.root, large)
         self.assertEqual(len(after), len(before) + 8192)
         self.reject(existing(3, large, delete), b"starting image changed")
-        self.reject(edit(4, delete), b"index leaf full")
+        self.reject(edit(3, delete), b"noncanonical or stale image")
         shrink = existing(4, large, delete)
         # Modify unused space in each child. The logical rows still agree.
         for page in (6, 7):
@@ -118,6 +116,8 @@ class Existing(unittest.TestCase):
             self.path.write_bytes(damaged)
             compare(self.root, large)
             self.reject(shrink, b"starting image changed")
+            self.reject(edit(4, delete), b"noncanonical or stale image")
+            self.shared_refusal(b"noncanonical shared fixture")
             self.path.write_bytes(after)
         complete(self.root, "commit", shrink)
         final = compare(self.root, small)
@@ -251,6 +251,30 @@ class Existing(unittest.TestCase):
 
     def test_shared_reader_allows_sqlite_rollback(self):
         self.lock_transition("rollback", shared=True)
+
+    def test_shared_index_resize(self):
+        small, large = sql_crash.reference(*sql_crash.index_resize(False))
+        seed = [("delete", i) for i, _, _ in START] + [("insert", *row) for row in small]
+        complete(self.root, "commit", existing(2, START, seed))
+        for version, rows, op in [(3, large, ("insert", *large[-1])), (4, small, ("delete", large[-1][0]))]:
+            # Open before the resize, acquire the shared lock after commit.
+            with crash.child(self.root, "shared") as reader:
+                crash.step(reader, "ready")
+                complete(self.root, "commit", edit(version, [op]))
+                crash.resume(reader)
+                expected = self.shared_rows(rows)
+                crash.step(reader, expected)
+                inverse = ("delete", large[-1][0]) if version == 3 else ("insert", *large[-1])
+                for request in (edit(version+1, [inverse]), existing(version+1, rows, [inverse])):
+                    busy = execute(self.root, "commit", request)
+                    self.assertEqual(busy.returncode, 1)
+                    self.assertIn(b"database busy", busy.stderr)
+                crash.resume(reader)
+                crash.step(reader, expected)
+                crash.resume(reader)
+                self.assertEqual(reader.wait(timeout=10), 0)
+            compare(self.root, rows)
+            self.assertFalse(self.log.exists())
 
     def test_shared_range_and_exit(self):
         with crash.child(self.root, "shared") as reader:

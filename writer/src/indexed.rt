@@ -33,11 +33,11 @@ fn entry(item: &Item) -> Check<Vec<u8>> {
 }
 
 pub fn indexed_image(items: &[Item], version: u32) -> Check<Vec<u8>> {
-    indexed_rows(items.iter().collect(), version, false)
+    indexed_rows(items.iter().collect(), version)
 }
 
 // Sort borrowed rows so the SQL state can survive encoding a before-image.
-pub fn indexed_rows(mut items: Vec<&Item>, version: u32, allow_split: bool) -> Check<Vec<u8>> {
+pub fn indexed_rows(mut items: Vec<&Item>, version: u32) -> Check<Vec<u8>> {
     let mut table = Table::new("items", DDL)?;
     allocate(&mut table.image)?;
     definition(&mut table.image, &mut table.schema, "by_rank", "items", 3, INDEX)?;
@@ -51,7 +51,7 @@ pub fn indexed_rows(mut items: Vec<&Item>, version: u32, allow_split: bool) -> C
     for pair in items.windows(2) {
         if pair[0].rank == pair[1].rank { return Err("UNIQUE failed: items.rank"); }
     }
-    build_index(&mut image, &items, allow_split)?;
+    build_index(&mut image, &items)?;
     let pages = image.len() / PAGE;
     be32(&mut image, 28, pages);
     be32(&mut image, 24, version as usize);
@@ -59,7 +59,7 @@ pub fn indexed_rows(mut items: Vec<&Item>, version: u32, allow_split: bool) -> C
     Ok(image)
 }
 
-fn build_index(image: &mut Vec<u8>, items: &[&Item], allow_split: bool) -> Check<()> {
+fn build_index(image: &mut Vec<u8>, items: &[&Item]) -> Check<()> {
     // Preserve the original bytes whenever a single leaf suffices.
     let page = &mut image[2 * PAGE..3 * PAGE];
     let mut leaf = Page::start(page, 0, false);
@@ -70,7 +70,6 @@ fn build_index(image: &mut Vec<u8>, items: &[&Item], allow_split: bool) -> Check
         used += 1;
     }
     if used == items.len() { return Ok(()); }
-    if !allow_split { return Err("index leaf full"); }
 
     // Two 8-byte integers, three header bytes, a one-byte payload length
     // and a two-byte pointer. Spread rows evenly, reserving one real
@@ -113,5 +112,5 @@ pub fn indexed_args(args: &[String]) -> Check<Vec<u8>> {
         items.push(Item { id, rank, value: args[i + 2].clone() });
         i += 3;
     }
-    indexed_rows(items.iter().collect(), 1, true)
+    indexed_image(&items, 1)
 }

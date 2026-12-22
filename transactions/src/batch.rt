@@ -57,22 +57,6 @@ fn triple(args: &[String]) -> Check<Item> {
     Ok(Item { id, rank, value: args[2].clone() })
 }
 
-// Supplied rows describe either a new fixture or the complete expected
-// image checked under lock. Receipt-based edits still require one leaf.
-enum Source<'a> {
-    Supplied,
-    Locked(&'a [u8]),
-}
-
-impl Source<'_> {
-    fn image(&self, items: &[Item], version: u32) -> Check<Vec<u8>> {
-        match self {
-            Source::Supplied => images::indexed_rows(items.iter().collect(), version, true),
-            Source::Locked(_) => indexed_image(items, version),
-        }
-    }
-}
-
 pub fn plan(args: &[String], version: u32) -> Check<Changes> {
     if version == 0 || version == 4294967295 { return Err("unsupported change counter"); }
     let mut items = Vec::new();
@@ -82,7 +66,7 @@ pub fn plan(args: &[String], version: u32) -> Check<Changes> {
         i += 3;
     }
     if i == args.len() { return Err("missing batch boundary"); }
-    edits(items, &args[i + 1..], version, Source::Supplied)
+    edits(items, &args[i + 1..], version, None)
 }
 
 // Decode a locked, complete image through the reader. Re-encoding includes
@@ -90,7 +74,7 @@ pub fn plan(args: &[String], version: u32) -> Check<Changes> {
 pub fn from_image(image: &[u8], args: &[String], version: u32) -> Check<Changes> {
     if version == 0 || version == 4294967295 { return Err("unsupported change counter"); }
     let db = Database::from_image(image.to_vec())?;
-    edits(decode(&db)?, args, version, Source::Locked(image))
+    edits(decode(&db)?, args, version, Some(image))
 }
 
 pub fn decode(db: &Database) -> Check<Vec<Item>> {
@@ -106,10 +90,10 @@ pub fn decode(db: &Database) -> Check<Vec<Item>> {
     Ok(items)
 }
 
-fn edits(mut items: Vec<Item>, args: &[String], version: u32, source: Source<'_>) -> Check<Changes> {
-    let mut before = source.image(&items, version)?;
-    if let Source::Locked(image) = &source {
-        if before.as_slice() != *image {
+fn edits(mut items: Vec<Item>, args: &[String], version: u32, actual: Option<&[u8]>) -> Check<Changes> {
+    let mut before = indexed_image(&items, version)?;
+    if let Some(image) = actual {
+        if before.as_slice() != image {
             if !crate::native::committed(image, &before) { return Err("noncanonical or stale image"); }
             // Preserve SQLite's own writer version in the journal and
             // receipt. Undo must restore all of page one byte for byte.
@@ -134,6 +118,6 @@ fn edits(mut items: Vec<Item>, args: &[String], version: u32, source: Source<'_>
             i += 3;
         }
     }
-    let after = source.image(&items, version + 1)?;
+    let after = indexed_image(&items, version + 1)?;
     Changes::plan(before, after, false)
 }
