@@ -143,10 +143,11 @@ rowid range. A rowid IN list or an extra test on another column can still
 require the table. Run `make catalogue` to check all 77 cutoffs against SQLite.
 `make turso-compare` includes both queries at track 10.
 
-The same two pages also supply [SUM and COUNT of a comparison](cli.md#counting-comparisons).
+The same two pages also supply [four aggregates over a comparison](cli.md#counting-comparisons).
 For all 77 numeric cutoffs, `count(TrackId > ?)` gives the album size and
-`sum(TrackId > ?)` matches the filtered count. With a NULL cutoff they
-return 0 and NULL. The filtered count still returns 0.
+`sum(TrackId > ?)` matches the filtered count. AVG gives the fraction left
+and TOTAL gives the remaining count as a REAL. With a NULL cutoff, COUNT
+and TOTAL give 0 and 0.0. SUM and AVG both return NULL.
 
 ## Aggregating one key
 

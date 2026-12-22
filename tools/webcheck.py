@@ -182,29 +182,37 @@ def moons(page, url):
 def check_imports(page, url):
     runs = json.loads((SITE / "imports.json").read_text())
     visit(page, url + "coverage.html#new-tracks", "#new-tracks[open] #import-sql mark")
-    for mode in ("filter", "where", "compare"):
+    for mode in ("filter", "where", "compare", "share"):
         if mode != "filter":
             press(page, "#new-tracks fieldset input:checked", "ArrowRight")
         run = runs[mode]
         recorded = runs["filter" if mode == "compare" else mode]["rows"]
         assert page.locator("#import-songs").is_visible() == (mode != "where")
-        assert page.locator("#import-option").is_visible() == (mode == "compare")
+        assert page.locator("#import-option").is_visible() == ("unknown" in run)
+
+        def display(row):
+            if mode == "share":
+                return [str(row[0]), "NULL" if row[1] is None else f"{row[1]:.1%}", f"{row[2]:.1f}"]
+            return ["NULL" if value is None else str(value) for value in row]
+
         for key, cutoff in ((None, 10), ("End", 76), ("ArrowLeft", 75), ("Home", 0), ("ArrowRight", 1)):
             if key:
                 press(page, "#import-id", key)
             assert page.inner_text("#import-cutoff") == str(cutoff)
             sql = run["sql"]
-            params = {"filter": [cutoff, 1, 8], "where": [1, 8, cutoff], "compare": [cutoff, cutoff, 1, 8]}
-            for v in params[mode]:
+            params = {"filter": [cutoff, 1, 8], "where": [1, 8, cutoff]}.get(mode, [cutoff, cutoff, 1, 8])
+            for v in params:
                 sql = sql.replace("?", str(v), 1)
             assert page.locator("#import-sql").text_content() == sql
             assert page.inner_text("#import-sql mark").startswith(
-                {"filter": "FILTER", "where": "AND TrackId", "compare": "sum("}[mode])
+                {"filter": "FILTER", "where": "AND TrackId", "compare": "sum(", "share": "avg("}[mode])
             assert page.locator("#import-sql").evaluate("el => el.scrollWidth <= el.clientWidth")
             rows = recorded[cutoff]
-            cells = [str(x) for row in rows for x in row]
+            cells = [value for row in rows for value in display(row)]
             assert page.locator("#import-rows :is(th,td)").all_text_contents() == (cells or ["No rows"])
             assert page.locator("#import-rows .zero").count() == sum(row[-1] == 0 for row in rows)
+            assert page.locator("#import-rows .left").evaluate_all("""bars =>
+                bars.every(bar => bar.clientHeight <= Math.ceil(parseFloat(getComputedStyle(bar).lineHeight)))""")
             assert page.inner_text("#import-note").startswith(f"{76-cutoff} track")
         page.locator("#import-id").fill("10")
         if page.viewport_size["width"] == 1280:
@@ -214,24 +222,26 @@ def check_imports(page, url):
                     slider.value = i;
                     slider.dispatchEvent(new Event('input'));
                     results.push(Array.from(document.querySelectorAll('#import-rows tr:has(th)'),
-                                            tr => Array.from(tr.cells, c => Number(c.textContent))));
+                                            tr => Array.from(tr.cells, c => c.textContent)));
                 }
                 return results;
             }""")
-            assert displayed == recorded
+            assert displayed == [[display(row) for row in rows] for rows in recorded]
             page.locator("#import-id").fill("10")
-    assert page.inner_text("#import-songs") == "Known"
-    press(page, "#import-null", "Space")
-    assert page.locator("#import-id").is_disabled()
-    assert page.inner_text("#import-cutoff") == "NULL"
-    assert page.inner_text("#import-sql").count("TrackId > NULL") == 2
-    cells = ["NULL" if x is None else str(x) for row in runs["compare"]["unknown"] for x in row]
-    assert page.locator("#import-rows :is(th,td)").all_text_contents() == cells
-    assert page.locator("#import-rows .zero").count() == 0
-    assert "zero known answers" in page.inner_text("#import-note")
-    press(page, "#import-null", "Space")
-    assert page.locator("#import-id").is_enabled()
-    assert page.inner_text("#import-cutoff") == "10"
+        if "unknown" in run:
+            heading, note = ("Known", "zero known answers") if mode == "compare" else ("Share", "AVG returns NULL")
+            assert page.inner_text("#import-songs") == heading
+            press(page, "#import-null", "Space")
+            assert page.locator("#import-id").is_disabled()
+            assert page.inner_text("#import-cutoff") == "NULL"
+            assert page.inner_text("#import-sql").count("TrackId > NULL") == 2
+            cells = [value for row in run["unknown"] for value in display(row)]
+            assert page.locator("#import-rows :is(th,td)").all_text_contents() == cells
+            assert page.locator("#import-rows .zero").count() == 0
+            assert note in page.inner_text("#import-note")
+            press(page, "#import-null", "Space")
+            assert page.locator("#import-id").is_enabled()
+            assert page.inner_text("#import-cutoff") == "10"
     fits(page)
 
 
@@ -321,7 +331,7 @@ def coverage(page, url):
         range.selectNodeContents(th);
         return range.getClientRects().length === 1;
     }""")
-    for text in ("273 parameterized queries", "matched 271", "12,855 rows", "3,503 titles",
+    for text in ("276 parameterized queries", "matched 274", "12,879 rows", "3,503 titles",
                  "you get 210", "all 412", "977 tracks", "Composer IS ?", "Composer = ?", "matched SQLite on all 63",
                  "rejected all four invalid queries"):
         assert text in page.inner_text("#engines")

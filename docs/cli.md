@@ -821,7 +821,7 @@ of known lengths between four and five minutes.
 
 Start with a column comparison, BETWEEN, IN list, LIKE, GLOB or NULL test.
 The same limits as [table filters](#tables-and-filters) apply. A separate FILTER can still
-exclude inputs. For SUM and COUNT without OVER see [counting comparisons](#counting-comparisons).
+exclude inputs. For examples without OVER see [counting comparisons](#counting-comparisons).
 
 Bounded ROWS also works with FIRST_VALUE, LAST_VALUE and NTH_VALUE.
 Offsets can be nonnegative integer literals or integer parameters.
@@ -2091,10 +2091,15 @@ SUM returns 4 because only four comparisons are true. Album 2 has one track,
 already imported. Its results are 1 and 0. With a NULL cutoff, both albums
 have zero known comparisons and a NULL sum.
 
-On main, grouped and scalar SUM and COUNT accept a single column comparison,
+What fraction of the album is left? For album 1, `avg(TrackId > 10)` gives
+0.4 and `total(TrackId > 10)` gives 4.0. AVG divides by the number of known
+answers. With a NULL cutoff, AVG returns NULL and TOTAL returns 0.0.
+
+On main, SUM, COUNT, AVG and TOTAL accept a single column comparison,
 IS, BETWEEN, IN list, LIKE or GLOB. The same [type limits](#tables-and-filters)
-apply. Use FILTER for a separate condition. A filter that drops every input
-also gives a NULL sum. DISTINCT arguments and compound conditions inside
+apply with or without GROUP BY. Each call can have its own FILTER.
+If no inputs survive, SUM and AVG return NULL, COUNT returns 0 and TOTAL
+returns 0.0. DISTINCT arguments and compound conditions inside
 these calls are unsupported. The [album index](indexes.md#which-albums-have-no-new-tracks)
 covers both sides of a comparison between AlbumId and TrackId.
 

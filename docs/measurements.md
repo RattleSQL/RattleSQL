@@ -662,17 +662,17 @@ category gives the [same events](indexes.md#counting-tracks-per-album)
 
 | Query | Groups returned | Index pages | Median peak RSS, KiB |
 | --- | ---: | ---: | ---: |
-| All categories | 1,025 | 2,644 | 2,164 |
-| Last tickets in ascending order | 5 | 2,930 | 1,908 |
-| Last tickets in descending order with HAVING | 5 | 2,930 | 2,036 |
-| Largest batches after skipping two | 5 | 2,855 | 2,008 |
-| Categories 256–383, ascending | 5 | 328 | 2,036 |
-| Categories 256–383, descending | 5 | 328 | 2,164 |
-| Same descending page with minimum and maximum rowids | 5 | 328 | 2,036 |
-| Same descending page with three filters | 5 | 328 | 2,092 |
-| Same page with SUM and COUNT of comparisons | 5 | 328 | 2,084 |
-| Categories 256–383 with WHERE id <= 370, descending | 5 | 328 | 2,020 |
-| Categories 256–383 with a running total, descending | 5 | 328 | 2,088 |
+| All categories | 1,025 | 2,644 | 2,160 |
+| Last tickets in ascending order | 5 | 2,930 | 1,916 |
+| Last tickets in descending order with HAVING | 5 | 2,930 | 2,044 |
+| Largest batches after skipping two | 5 | 2,855 | 1,916 |
+| Categories 256–383, ascending | 5 | 328 | 2,044 |
+| Categories 256–383, descending | 5 | 328 | 2,044 |
+| Same descending page with minimum and maximum rowids | 5 | 328 | 2,044 |
+| Same descending page with three filters | 5 | 328 | 2,044 |
+| Same page with SUM, COUNT, AVG and TOTAL | 5 | 328 | 2,044 |
+| Categories 256–383 with WHERE id <= 370, descending | 5 | 328 | 2,044 |
+| Categories 256–383 with a running total, descending | 5 | 328 | 2,092 |
 
 The first four queries read all one million entries. The last seven decode
 120,743 entries across 128 categories. Each skips two groups and returns five.
@@ -685,11 +685,14 @@ The filters split each count at event ID 370 and find the last ID at or below th
 Categories 373 and 371 have no early events. Both return zero, 944 and NULL.
 Category 366 has a single early event, so its results are one, 943 and 366.
 
-For the same two categories, `sum(id <= 370)` is zero and `count(id <= 370)`
-is 944. Every comparison is false. Adding `FILTER (WHERE id <= 370)` to
-the sum removes every input, giving NULL. Across the separate million-event
-table in `make summaries`, the CLI, Python and Node all returned 975,000 for
-`sum(id > 49999)` and 1,000,000 for `count(id > 49999)` in one pass.
+For categories 373 and 371, `sum(id <= 370)` is zero and `count(id <= 370)`
+is 944. Every comparison is false. Adding `FILTER (WHERE id <= 370)`
+removes every input. The filtered sum is NULL and the filtered total is 0.0.
+For category 366, `avg(id <= 370)` gives 1/944 and the filtered total is 1.0.
+
+On the separate million-event table in `make summaries`, the CLI, Python and
+Node each evaluated `id > 49999` in one pass. SUM gave 975,000, COUNT gave
+1,000,000, AVG gave 0.975 and TOTAL gave 975000.0.
 
 With `WHERE id <= 370` only early events reach the groups. Categories 373 and 371
 disappear. OFFSET skips 370 and 369, leaving 368 through 364 on the page.

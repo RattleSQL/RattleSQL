@@ -2414,7 +2414,7 @@ struct GroupCase {
 pub struct Item {
     choice: Option<GroupCase>,
     concat: Option<(Reference, crate::group::Label)>,
-    argument: Option<Key>, // comparison inside SUM or COUNT, before FILTER
+    argument: Option<Key>, // comparison inside a numeric aggregate, before FILTER
     filter: Option<FilterSource>,
     window: Vec<Pending>,
     pub kind: Kind,
@@ -2575,7 +2575,7 @@ fn bound_operand(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize,
             if t.eat("null") || t.eat("distinct") { return Err(PrepareError::Sql("unsupported aggregate operand")); }
             reference(t, false)?
         };
-        if comparisons && matches!(kind, Kind::Count(false) | Kind::Sum(false)) {
+        if comparisons && matches!(kind, Kind::Count(false) | Kind::Sum(false) | Kind::Avg(false) | Kind::Total(false)) {
             argument = comparison_key(t, params, next)?;
         }
         if let Kind::List(_, Format::Json(shape, call), _) = &mut kind {
@@ -4750,7 +4750,7 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
             && kinds.iter().enumerate().all(|(i, kind)| match kind {
                 Kind::Key => slots[i] == by[0].0,
                 Kind::Count(false) => slots[i] == by[0].0 || slots[i] >= cols.len(),
-                Kind::Sum(false) => slots[i] > cols.len(),
+                Kind::Sum(false) | Kind::Avg(false) | Kind::Total(false) => slots[i] > cols.len(),
                 Kind::Min | Kind::Max => slots[i] == cols.len(),
                 Kind::All | Kind::Constant => true,
                 _ => false,

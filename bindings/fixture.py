@@ -118,6 +118,12 @@ def parameter_cases(path):
             ("SELECT sum(label LIKE ?),count(label GLOB ?) FROM names", ["a%", "Sn*"]),
             ("SELECT count(raw=?),sum(raw IS ?) FROM sample", [b"7", b"7"]),
             ("SELECT sum(id>?) FILTER (WHERE id>?),count(id>?) FROM pairs WHERE id<?", [0, 8, 2, 0]),
+            ("SELECT y,avg(id>?),total(id>?) FROM pairs INDEXED BY pair_key GROUP BY y ORDER BY y", [4, 4]),
+            ("SELECT y,avg(id>?),total(id>?) FROM pairs NOT INDEXED GROUP BY y ORDER BY y", [None, None]),
+            ("SELECT y,avg(y=id) FILTER (WHERE id<=?),total(y=id) FILTER (WHERE id>?) "
+             "FROM pairs GROUP BY y HAVING total(id>?)>=? ORDER BY avg(id>?),y", [4, 6, 2, 0, 4]),
+            ("SELECT avg(x IN (?,NULL)),total(x IN (?,NULL)) FROM (SELECT x FROM cutoffs) q", [1, 1]),
+            ("SELECT avg(id<?),total(id<?) FROM cutoffs WHERE id>?", [3, 3, 100]),
             ("SELECT ? AS tag,label,row_number() OVER (ORDER BY id) FROM names ORDER BY id", ["雪"]),
             ("SELECT ? AS kind,id,label FROM (SELECT id,label FROM names WHERE id<? ORDER BY id DESC) q "
              "ORDER BY kind,id", ["name", 4]),

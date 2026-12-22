@@ -222,11 +222,11 @@ def check_summaries(app, env):
                     or work != {"rows": 1, "pages": pages, "decoded": 1_000_000}):
                 raise ValueError(f"unexpected filtered counts: {answer}, {work}")
             print(f"Filtered counts · SQLite {sqlite3.sqlite_version}, CLI, Python and Node · {work} · {answer['rows']}")
-            comparisons = ("SELECT sum(id>?),count(id>?),sum(id>?),count(id>?),"
+            comparisons = ("SELECT sum(id>?),count(id>?),sum(id>?),count(id>?),avg(id>?),total(id>?),"
                            "sum(id>?) FILTER (WHERE id<=?) FROM events")
             answer, work = compare_clients(app, env, node, db, path, image, comparisons,
-                                           [49999, 49999, None, None, 49999, 49999])
-            if (not answer or answer["rows"] != [[975000, 1000000, None, 0, 0]]
+                                           [49999, 49999, None, None, 49999, 49999, 49999, 49999])
+            if (not answer or answer["rows"] != [[975000, 1000000, None, 0, 0.975, 975000.0, 0]]
                     or work != {"rows": 1, "pages": pages, "decoded": 1_000_000}):
                 raise ValueError(f"unexpected comparison counts: {answer}, {work}")
             print(f"Comparison counts · CLI, Python and Node · {work} · {answer['rows']}")

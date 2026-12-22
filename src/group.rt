@@ -452,18 +452,26 @@ impl Running {
         Running { count: 0, best: None, sum: Sum { integer: 0, approximate: false, high: 0.0, error: 0.0 } }
     }
 
-    pub fn step(&mut self, kind: &Kind, rows: &[Row], i: usize, k: usize, real: &[bool]) -> Check<()> {
-        if matches!(kind, Kind::All) {
-            self.count = self.count.checked_add(1).ok_or("count overflow")?;
-            return Ok(());
+    // Use the same accumulator for table cells and computed index arguments.
+    // Each AVG owns its denominator, including when sibling FILTERs disagree.
+    fn add_number(&mut self, kind: &Kind, x: &Value, real: bool) -> Check<()> {
+        if matches!(x, Value::Null) && !matches!(kind, Kind::All) { return Ok(()); }
+        self.count = self.count.checked_add(1).ok_or("count overflow")?;
+        match kind {
+            Kind::All | Kind::Count(_) => Ok(()),
+            Kind::Sum(_) | Kind::Avg(_) | Kind::Total(_) => self.sum.adjust(kind, x, real, false),
+            _ => Err("expected a numeric aggregate"),
         }
+    }
+
+    pub fn step(&mut self, kind: &Kind, rows: &[Row], i: usize, k: usize, real: &[bool]) -> Check<()> {
+        if matches!(kind, Kind::All) { return self.add_number(kind, &Value::Null, false); }
         let id = Value::Integer(rows[i].id);
         let x = if k == real.len() { &id } else { &rows[i].fields[k] };
+        if kind.numeric() { return self.add_number(kind, x, k < real.len() && real[k]); }
         if matches!(x, Value::Null) { return Ok(()); }
         self.count = self.count.checked_add(1).ok_or("count overflow")?;
         match kind {
-            Kind::Count(_) => {}
-            Kind::Sum(_) | Kind::Avg(_) | Kind::Total(_) => self.sum.adjust(kind, x, k < real.len() && real[k], false)?,
             Kind::Min | Kind::Max => {
                 if let Some(j) = self.best {
                     let key = Value::Integer(rows[j].id);
@@ -559,12 +567,13 @@ struct Measure<'a> {
 }
 
 // Unfiltered counts and endpoints use the run itself. Only an expression
-// or a private FILTER needs separate state. None is distinct from a sum of 0.
+// or a private FILTER needs separate state.
 struct OrderedMeasure<'a> {
     output: usize,
     predicate: &'a [crate::filter::Step],
-    argument: Option<&'a (usize, crate::function::Key)>,
-    value: Option<i64>,
+    argument: Option<usize>, // position in Groups.computed
+    state: Running,
+    endpoint: Option<i64>,
 }
 
 // A complete (key, rowid) index puts each group in one contiguous run.
@@ -581,6 +590,7 @@ pub struct OrderedCounts<'a> {
     last: i64,
     count: i64,
     measures: Vec<OrderedMeasure<'a>>,
+    flags: Vec<Option<Value>>, // one evaluation per input even across independent FILTERs
     skip: usize,
     take: usize,
     position: i64,
@@ -606,13 +616,14 @@ impl<'a> OrderedCounts<'a> {
         for (output, &slot) in slots.iter().enumerate() {
             let predicate = groups.filters.iter().find(|(i, _)| *i == output)
                 .map(|(_, steps)| steps.as_slice()).unwrap_or(&[]);
-            let argument = slot.checked_sub(real.len() + 1).and_then(|i| groups.computed.get(i));
+            let argument = slot.checked_sub(real.len() + 1);
             if argument.is_some() || !predicate.is_empty() {
-                measures.push(OrderedMeasure { output, predicate, argument, value: None });
+                measures.push(OrderedMeasure { output, predicate, argument, state: Running::new(), endpoint: None });
             }
         }
         Self { groups, expressions, real: real[groups.by[0].0], desc, use_last_key,
                key: None, previous: 0, first: 0, last: 0, count: 0, skip, take, measures,
+               flags: groups.computed.iter().map(|_| None).collect(),
                position: 0, typed: vec![false; groups.kinds.len()], result: Buffer::new(), room: BYTES }
     }
 
@@ -643,33 +654,31 @@ impl<'a> OrderedCounts<'a> {
         self.last = *id;
         self.count = self.count.checked_add(1).ok_or("count overflow")?;
         let mut take_key = fresh || self.use_last_key;
+        for flag in &mut self.flags { *flag = None; }
         for measure in &mut self.measures {
-            let state = &mut measure.value;
-            if fresh { *state = None; }
+            if fresh {
+                measure.state = Running::new();
+                measure.endpoint = None;
+            }
             if !measure.predicate.is_empty() && !crate::filter::qualifies(measure.predicate, &row)? { continue; }
             let kind = &self.groups.kinds[measure.output];
-            if let Some((slot, op)) = measure.argument {
-                let mut room = BYTES;
-                let flag = op.on_row(&row.fields[*slot].cell(), &mut room, |i| Ok(row.fields[i].cell()))?;
-                let n = match flag {
-                    Value::Null => continue,
-                    Value::Integer(n) if matches!(kind, Kind::Sum(false)) => n,
-                    Value::Integer(_) if matches!(kind, Kind::Count(false)) => 1,
-                    _ => return Err("expected a comparison in ordered SUM or COUNT"),
-                };
-                *state = Some(state.unwrap_or(0).checked_add(n).ok_or("count overflow")?);
+            if let Some(index) = measure.argument {
+                let flag = &mut self.flags[index];
+                if flag.is_none() {
+                    let (slot, op) = &self.groups.computed[index];
+                    let mut room = BYTES;
+                    *flag = Some(op.on_row(&row.fields[*slot].cell(), &mut room, |i| Ok(row.fields[i].cell()))?);
+                }
+                measure.state.add_number(kind, flag.as_ref().ok_or("missing comparison")?, false)?;
                 continue;
             }
             match kind {
-                Kind::Count(false) if matches!(key, Value::Null) => {}
-                Kind::All | Kind::Count(false) => {
-                    *state = Some(state.unwrap_or(0).checked_add(1).ok_or("count overflow")?);
-                }
+                Kind::All | Kind::Count(false) => measure.state.add_number(kind, key, self.real)?,
                 Kind::Min | Kind::Max => {
                     // Rowids are strictly monotone within a run. The first
                     // qualifying entry wins one extremum and the last the other.
-                    if state.is_none() || matches!(kind, Kind::Min) == self.desc {
-                        *state = Some(*id);
+                    if measure.endpoint.is_none() || matches!(kind, Kind::Min) == self.desc {
+                        measure.endpoint = Some(*id);
                         if self.groups.selector == Some(measure.output) { take_key = true; }
                     }
                 }
@@ -700,17 +709,16 @@ impl<'a> OrderedCounts<'a> {
                 Kind::Constant => Value::Null,
                 Kind::Count(false) if matches!(key, Value::Null) => Value::Integer(0),
                 Kind::All | Kind::Count(false) => Value::Integer(self.count),
-                Kind::Sum(false) => Value::Null, // filled from the comparison state below
+                Kind::Sum(false) | Kind::Avg(false) | Kind::Total(false) => Value::Null,
                 Kind::Min => Value::Integer(if self.desc { self.last } else { self.first }),
                 Kind::Max => Value::Integer(if self.desc { self.first } else { self.last }),
                 _ => return Err("unexpected ordered aggregate"),
             });
         }
         for measure in &self.measures {
-            fields[measure.output] = match measure.value {
-                Some(n) => Value::Integer(n),
-                None if matches!(self.groups.kinds[measure.output], Kind::All | Kind::Count(_)) => Value::Integer(0),
-                None => Value::Null,
+            fields[measure.output] = match &self.groups.kinds[measure.output] {
+                Kind::Min | Kind::Max => measure.endpoint.map_or(Value::Null, Value::Integer),
+                kind => measure.state.number(kind)?,
             };
         }
         if !simple && (!self.groups.qualifies(&mut fields, self.expressions, &mut room)? || !self.retain()) {

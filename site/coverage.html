@@ -51,7 +51,7 @@
     #airtime, #import-id { position: static; display: block; clip-path: none; height: 2rem; width: 100%;
       margin: .2rem auto 1.2rem; cursor: pointer; accent-color: var(--orange); }
     #new-tracks summary { color: var(--cream); font-size: 1.2rem; }
-    #new-tracks fieldset { display: inline-flex; padding: .22rem; border-radius: .7rem; }
+    #new-tracks fieldset { display: inline-flex; flex-wrap: wrap; min-width: 0; padding: .22rem; border-radius: .7rem; }
     #new-tracks fieldset label { padding-inline: clamp(.42rem, 2vw, .9rem); }
     #new-tracks .unknown { padding: .55rem 0; }
     #import-null { position: static; clip-path: none; width: 1rem; height: 1rem;
@@ -62,7 +62,7 @@
     #new-tracks table { margin: 0; font-variant-numeric: tabular-nums; }
     #new-tracks tr > :last-child { width: 50%; text-align: right; }
     #import-rows th { color: inherit; font: inherit; }
-    #import-rows .left { display: grid; grid-template-columns: 1fr 2ch; align-items: center; gap: .6rem; }
+    #import-rows .left { display: grid; grid-template-columns: 1fr 4ch; align-items: center; gap: .6rem; }
     #import-rows .left::before { content: ""; height: .45rem; border-radius: .2rem;
       background: linear-gradient(to right, var(--orange) var(--share), #263253 var(--share)); }
     #import-rows .zero { background: #363653; color: var(--cream); }
@@ -309,10 +309,10 @@
       The three applications run through the CLI, Python and Node.js.</p>
     <details id="engines">
       <summary>SQLite, RattleSQL and Turso</summary>
-      <p>RattleSQL matched SQLite on <strong>273 parameterized queries</strong>.
-        Turso 0.8.4 matched 271. The two differences involve
+      <p>RattleSQL matched SQLite on <strong>276 parameterized queries</strong>.
+        Turso 0.8.4 matched 274. The two differences involve
         <a href="#count-pages">paging through counts</a>.</p>
-      <p>All three agreed on 12,855 rows. Drop the <a href="#parentheses">parentheses</a>,
+      <p>All three agreed on 12,879 rows. Drop the <a href="#parentheses">parentheses</a>,
         check the <a href="#queue">issue queue</a> or pick a <a href="#radio">radio slot</a>.
         Compare <a href="#rates">recordings</a>, <a href="#title-sets">title tracks</a>,
         <a href="#library">search results</a>, <a href="#inventory">table sizes</a>
@@ -872,10 +872,11 @@ WHERE time('not a time');</pre>
         <input type="radio" name="imports" id="import-filter" value="filter" checked><label for="import-filter">FILTER</label>
         <input type="radio" name="imports" id="import-where" value="where"><label for="import-where">WHERE</label>
         <input type="radio" name="imports" id="import-compare" value="compare"><label for="import-compare">SUM &amp; COUNT</label>
+        <input type="radio" name="imports" id="import-share" value="share"><label for="import-share">AVG</label>
       </fieldset>
       <div class="plans">
         <div>
-          <label for="import-id">Tracks imported · <strong id="import-cutoff">10</strong> of 76</label>
+          <label for="import-id">Last imported track ID · <strong id="import-cutoff">10</strong></label>
           <div id="import-option" hidden>
             <label class="unknown"><input type="checkbox" id="import-null"> Use NULL for the last track ID</label>
           </div>

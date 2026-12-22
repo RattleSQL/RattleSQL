@@ -775,32 +775,40 @@ function showImports(runs) {
   const largest = Math.max(...runs.filter.rows[0].map(row => row[1]));
   function display() {
     const mode = document.querySelector('#new-tracks fieldset input:checked').value;
-    const compare = mode === 'compare';
-    document.getElementById('import-option').hidden = !compare;
-    const unknown = compare && missing.checked;
+    const share = mode === 'share';
+    const run = runs[mode];
+    document.getElementById('import-option').hidden = !run.unknown;
+    const unknown = Boolean(run.unknown) && missing.checked;
     slider.disabled = unknown;
     const cutoff = unknown ? 'NULL' : slider.valueAsNumber;
     // The catalogue check verifies identical rows for FILTER and the
     // comparison query at every numeric cutoff. NULL has its own result.
-    const rows = unknown ? runs.compare.unknown : runs[mode === 'where' ? 'where' : 'filter'].rows[cutoff];
+    const rows = unknown ? run.unknown : (run.rows || runs.filter.rows)[cutoff];
     document.getElementById('import-cutoff').textContent = cutoff;
     const heading = document.getElementById('import-songs');
     heading.hidden = mode === 'where';
-    heading.textContent = compare ? 'Known' : 'Songs';
+    heading.textContent = share ? 'Share' : mode === 'compare' ? 'Known' : 'Songs';
     body.replaceChildren();
     let left = 0;
     for (const cells of rows) {
       const row = append(body, 'tr');
       append(row, 'th', cells[0]).scope = 'row';
-      if (!heading.hidden) append(row, 'td', String(cells[1]));
+      if (!heading.hidden) {
+        const value = cells[1];
+        append(row, 'td', value === null ? 'NULL' : share ? (100 * value).toFixed(1) + '%' : String(value));
+      }
       const n = cells.at(-1);
       if (n === null) {
         append(row, 'td', 'NULL');
         continue;
       }
       left += n;
+      if (unknown) {
+        append(row, 'td', n.toFixed(1));
+        continue;
+      }
       if (!n) row.className = 'zero';
-      const bar = append(append(row, 'td'), 'span', String(n));
+      const bar = append(append(row, 'td'), 'span', share ? n.toFixed(1) : String(n));
       bar.className = 'left';
       bar.style.setProperty('--share', n * 100 / largest + '%');
     }
@@ -808,13 +816,17 @@ function showImports(runs) {
     const [params, clause, note] = {
       filter: [[cutoff, 1, 8], 'FILTER', 'FILTER counts new tracks in each album. A finished album shows zero.'],
       where: [[1, 8, cutoff], 'AND TrackId', 'WHERE removes imported tracks before grouping. Finished albums disappear.'],
-      compare: [[cutoff, cutoff, 1, 8], 'sum(', 'COUNT includes both true and false comparisons. SUM adds 1 for true and 0 for false.']
+      compare: [[cutoff, cutoff, 1, 8], 'sum(', 'COUNT includes both true and false comparisons. SUM adds 1 for true and 0 for false.'],
+      share: [[cutoff, cutoff, 1, 8], 'avg(', 'AVG gives the share of each album left to import. TOTAL adds up the remaining tracks as a decimal.']
     }[mode];
+    const missingNote = share
+      ? 'With no known comparisons, AVG returns NULL. TOTAL returns 0.0 even when the number of tracks left is unknown.'
+      : 'Every comparison with a missing cutoff returns NULL. COUNT finds zero known answers. SUM has nothing to add, so it returns NULL.';
     document.getElementById('import-note').textContent = unknown
-      ? 'Every comparison with a missing cutoff returns NULL. COUNT finds zero known answers. SUM has nothing to add, so it returns NULL.'
+      ? missingNote
       : left + (left === 1 ? ' track' : ' tracks') + ' left. ' +
         rows.length + (rows.length === 1 ? ' album returned. ' : ' albums returned. ') + note;
-    showClause(document.getElementById('import-sql'), runs[mode].sql, params, clause);
+    showClause(document.getElementById('import-sql'), run.sql, params, clause);
   }
   slider.addEventListener('input', display);
   missing.addEventListener('change', display);

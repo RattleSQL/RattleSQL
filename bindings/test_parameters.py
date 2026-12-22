@@ -146,9 +146,10 @@ class TypedParameters(unittest.TestCase):
             for hint, value, limit, order, offset in product(("", "INDEXED BY pair_key", "NOT INDEXED"),
                                                             bounds, bounds, ("y DESC", "n DESC,y",
                                                                              "sum(id>?) DESC,y"), (0, 1, 4)):
-                sql = ("SELECT y,sum(id>?) FILTER (WHERE id<=?) AS n,count(id>?),sum(y=id),count(y>?) "
+                sql = ("SELECT y,sum(id>?) FILTER (WHERE id<=?) AS n,count(id>?),sum(y=id),count(y>?),"
+                       "avg(id>?) FILTER (WHERE id>=?),total(id>?) FILTER (WHERE id<?) "
                        f"FROM pairs {hint} GROUP BY y HAVING count(id>?)>=? ORDER BY {order} LIMIT ? OFFSET ?")
-                args = [value, limit, value, limit, value, 0]
+                args = [value, limit, value, limit, value, limit, value, limit, value, 0]
                 if "?" in order:
                     args.append(limit)
                 self.compare_page(ref, db, sql, [*args, 2, offset])

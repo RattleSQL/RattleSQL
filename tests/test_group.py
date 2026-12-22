@@ -144,6 +144,10 @@ class GroupTests(DatabaseCase):
             "sum(id<=0) FILTER (WHERE id>0),count(id>2) FILTER (WHERE k IS NULL)",
             "sum(k=2) FILTER (WHERE 0),count(k>1) FILTER (WHERE 0),min(id),max(id)",
             "count(id>5)-sum(id>5),sum(id<1)+sum(id>=1),typeof(sum(k=2))",
+            "avg(id>0),total(id>0),sum(id>0),count(id>0),avg(id>NULL),total(id>NULL)",
+            "avg(k<id),total(k<id),avg(id IN (1,-2,NULL)),total(id IN (1,-2,NULL))",
+            "avg(id>1) FILTER (WHERE id<4),avg(id>1) FILTER (WHERE id>4),total(id>1) FILTER (WHERE 0)",
+            "avg(k IS NULL),total(k IS NULL),typeof(total(id>1)),typeof(avg(id>1))",
         ]
         for hint, where in itertools.product(("", "INDEXED BY ix", "NOT INDEXED"),
                                              ("", "WHERE k BETWEEN 1 AND 4 AND id>-55",
@@ -153,21 +157,26 @@ class GroupTests(DatabaseCase):
             self.compare("SELECT k,sum(id>0) AS n,count(id>0) AS known" + source +
                          "HAVING known>1 ORDER BY n DESC,k LIMIT 2 OFFSET 1",
                          "SELECT k,sum(id>0) FILTER (WHERE id>2)" + source +
-                         "HAVING sum(id>0)>1 ORDER BY sum(id>=1) DESC,k")
+                         "HAVING sum(id>0)>1 ORDER BY sum(id>=1) DESC,k",
+                         "SELECT k,avg(id>2) FILTER (WHERE id<=3) AS share,total(k>2)" + source +
+                         "HAVING total(id>2)>0 ORDER BY avg(id>2) DESC,k LIMIT 3 OFFSET 1")
         self.compare("SELECT sum(id=0),count(id=0),sum(k>0),count(k>0) FROM t",
                      "SELECT sum(k=1),count(k=1) FROM t WHERE id IS NULL",
+                     "SELECT avg(k=1),total(k=1) FROM t WHERE id IS NULL",
+                     "SELECT avg(k=1),total(k=1),avg(id>=0) FILTER (WHERE k IS NULL) FROM t",
                      "SELECT k,sum(x>k),count(x>k) FROM t GROUP BY k ORDER BY k",
                      "SELECT k>2,sum(id<0),count(k>0) FROM t GROUP BY 1 ORDER BY 1",
                      "SELECT sum(id>0),count(id>0) FROM (SELECT id FROM t WHERE id>-4)",
                      "SELECT count(*),sum(q.x<2),count(q.x<2) FROM t LEFT JOIN t q ON q.id=t.id+1")
         self.cli("SELECT k,sum(x>k) FROM t INDEXED BY ix GROUP BY k", error=True)
         self.cli("SELECT k,sum(id>0),sum(id) FROM t INDEXED BY ix GROUP BY k", error=True)
+        self.cli("SELECT k,total(id>0),avg(id) FROM t INDEXED BY ix GROUP BY k", error=True)
 
     def test_comparison_aggregate_layout(self):
         for layout in ("", "WITHOUT ROWID"):
             self.create(f"CREATE TABLE t(s TEXT,x INTEGER,y REAL,id INTEGER PRIMARY KEY) {layout}", 512,
                         [("a", 1, 1.0, 4), ("A", None, -1.5, 2), (None, 4, 2.5, 3), ("a", 2, None, 1)])
-            self.compare("SELECT s,sum(x<id),count(y<1.5),sum(y>x) FILTER (WHERE id<=3) "
+            self.compare("SELECT s,sum(x<id),count(y<1.5),avg(y>x),total(y>x),sum(y>x) FILTER (WHERE id<=3) "
                          "FROM t GROUP BY s ORDER BY s",
                          "SELECT sum(s LIKE 'a'),count(s='a'),sum(id IN (2,3,NULL)),count(id=1) FROM t",
                          "SELECT sum(id>1),sum(id>2),sum(id>1) FILTER (WHERE id<3),sum(x IS NULL) FROM t")
