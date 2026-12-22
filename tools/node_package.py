@@ -13,7 +13,7 @@ from urllib.request import urlopen
 
 import crash
 from node_corpus import consumer, tagged
-from fixture import (batch_cases, create, parameter_cases, overlapping_cases,
+from fixture import (batch_cases, create, parameter_cases, overlapping_cases, recovered_queue,
                      PARALLEL_SQL, REJECTED, DATA_ERRORS, FAILURES)
 from package import ROOT, inspect_library, license_files, shared_library
 
@@ -115,6 +115,8 @@ def main():
         for test in ("test.js", "overlap.js"):
             shutil.copyfile(SOURCE / test, app / test)
             subprocess.run(["node", test], cwd=app, env=env, timeout=30, check=True)
+        compare = consumer(app, env)
+        recovered_queue(app, compare)
         if args.catalogue or args.music:
             import catalogue
             catalogue.run(app, env)
@@ -123,7 +125,7 @@ def main():
             scale.check_summaries(app, env)
         elif args.text_seeks:
             import scale
-            scale.check_index_pages(app, env, consumer(app, env), text_only=True)
+            scale.check_index_pages(app, env, compare, text_only=True)
         if args.music:
             import music_bench
             music_bench.run(app, env, os.getenv("RATTLESQL_TSC") or shutil.which("tsc"))
@@ -135,7 +137,7 @@ def main():
             workloads.run(app, env, record=args.record_workloads)
         if args.corpus:
             import corpus
-            corpus.run(compare_consumer=consumer(app, env))
+            corpus.run(compare_consumer=compare)
         with TemporaryDirectory(dir=CACHE) as staging:
             copy = Path(staging) / archive.name
             shutil.copyfile(archive, copy)

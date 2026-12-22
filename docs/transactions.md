@@ -365,6 +365,18 @@ shrinkage. SQLite and RattleSQL recover the expected rows in each case.
 The [tests](../transactions/test_batch.py) also try to reuse the queue as an
 `items` file. Both existing-file modes refuse before writing a journal.
 
+### Tied priorities
+
+With a plain `CREATE INDEX`, 186 jobs can all have the same priority. One of those
+entries sits in the index root. Deleting it collapses the index to one leaf.
+Changing its priority moves it into a child and leaves the root in place.
+
+On SQLite 3.53.1, `make crash-verify` checked 23 process stops for the split,
+28 for deletion and 22 for the priority change. At each stop both recovery
+paths produced the expected bytes, table rows and ordered index entries.
+[Python and Node](../bindings/fixture.py) also read the split after three stops.
+After the root write or file sync they see 185 jobs. After commit they see 186.
+
 ## Indexed batches
 
 The [batch adapter](../transactions/src/batch.rt) takes typed initial

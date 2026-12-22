@@ -114,7 +114,9 @@ same SQLite fixture as Python and C, both signed integer limits, empty
 values, overflow, cancellation and callback failures. It checks 1,572 parameter
 cases against SQLite 3.46 or later, 712 rejected queries and 82 data errors before comparing
 all 12 transfer crash outcomes after independent SQLite and RattleSQL
-recovery. Set `RATTLESQL_TSC` to the absolute path of `tsc` for the strict
+recovery. The [queue test](../../docs/transactions.md#tied-priorities) also
+checks a page of tied jobs across a split, including the entry in the index root.
+Set `RATTLESQL_TSC` to the absolute path of `tsc` for the strict
 TypeScript consumer test. The declarations were checked with TypeScript 5.9.3.
 Four worker threads also read one closed snapshot for 16 rounds. The test
 synchronizes their callbacks, cancels one scan, throws in another and

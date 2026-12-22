@@ -402,7 +402,9 @@ groups with only NULL values. [One test](test_reopened.py) kills a separate Ratt
 at each of the 12 transfer stops. The path API refuses a file with a journal
 before returning any rows. After recovery the test checks both balances
 against SQLite. It also checks indexed edits, rollback, a second crash
-during recovery and a lost reply. To use the checked writer, run
+during recovery and a lost reply. Python and Node also read the same
+[interrupted index split](../docs/transactions.md#tied-priorities) from files and byte images.
+To use the checked writer, run
 `make crash-verify` then `RATTLESQL_TX=bazel-bin/transactions/transactions make bindings-test`.
 
 [Python threads](test_overlap.py) and [Node workers](node/overlap.js)

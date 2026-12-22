@@ -14,6 +14,43 @@ def create(path):
     return rows
 
 
+def recovered_queue(root, compare):
+    """Check an interrupted split against independent SQLite executions."""
+    import batches
+    import crash
+    import sequence
+
+    priority = 1 << 62
+    seed = """CREATE TABLE jobs(pk INTEGER PRIMARY KEY,
+        priority INTEGER NOT NULL CHECK(priority>=0), title TEXT NOT NULL);
+        CREATE INDEX queue ON jobs(priority); INSERT INTO jobs VALUES """
+    seed += ",".join(f"({-(1 << 63)+i},{priority},'雪')" for i in reversed(range(185))) + ";"
+    edit = f"INSERT INTO jobs VALUES({(1 << 63)-1},{priority},'late');"
+    args = ["sql", seed, edit]
+    queries = [("SELECT * FROM jobs ORDER BY pk", ()),
+               ("SELECT priority,pk FROM jobs INDEXED BY queue WHERE priority>=0 ORDER BY priority,pk LIMIT ? OFFSET ?",
+                (5, 90)),
+               ("SELECT priority,count(*) FROM jobs GROUP BY priority ORDER BY priority", ())]
+    for cut in ("write-3", "synced", "commit"):
+        folder = root / ("queue-" + cut)
+        folder.mkdir()
+        sequence.stop(folder, "commit", args, cut)
+        peer = crash.fork(folder, "sqlite")
+        batches.complete(folder, "recover", args)
+        path = folder / "transfer.db"
+        with closing(sqlite3.connect((peer / "transfer.db").as_uri() + "?mode=rw", uri=True)) as db:
+            crash.require(db.execute("PRAGMA integrity_check").fetchall() == [("ok",)], "damaged queue")
+        before = path.read_bytes()
+        crash.require(before == (peer / "transfer.db").read_bytes(), "queue recovery differs")
+        with closing(sqlite3.connect(":memory:")) as reference:
+            reference.executescript(seed)
+            if cut == "commit":
+                reference.executescript(edit)
+            for sql, params in queries:
+                compare(path, sql, reference, params)
+        crash.require(before == path.read_bytes(), "consumer changed the queue")
+
+
 def batch_cases(path):
     """Cross row, field and byte limits, including oversized rows between small ones."""
     with closing(sqlite3.connect(path)) as db:
