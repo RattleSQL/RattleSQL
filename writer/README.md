@@ -51,29 +51,31 @@ the edited file.
 
 ## Create a unique index
 
-The same `--sql` command also accepts this fixed schema. Try the script
-in the example above with `SELECT * FROM items ORDER BY rank`.
+Use `--sql` to give each job a unique place in a queue. Run this script
+in the example above and query `SELECT * FROM jobs ORDER BY priority`.
 
 ```sql
-CREATE TABLE items(id INTEGER PRIMARY KEY,
-    rank INTEGER NOT NULL CHECK(rank >= 0), value TEXT NOT NULL);
-INSERT INTO items VALUES (1, 20, 'Titan'), (2, 20, 'Europa');
-UPDATE items SET rank = 10 WHERE id = 2;
-CREATE UNIQUE INDEX by_rank ON items(rank);
+CREATE TABLE jobs(pk INTEGER PRIMARY KEY,
+    priority INTEGER NOT NULL CHECK(priority >= 0), title TEXT NOT NULL);
+INSERT INTO jobs VALUES (1, 20, 'Export'), (2, 20, 'Backup');
+UPDATE jobs SET priority = 10 WHERE pk = 2;
+CREATE UNIQUE INDEX "queue order" ON jobs(priority);
 ```
 
 Move the UPDATE below CREATE INDEX and the script fails. SQLite checks
-for duplicates when the index is built. From then on, each new rank
-must be free. Updating or deleting a row frees its old rank.
+for duplicates when the index is built. From then on, each new priority
+must be free. Changing a priority or deleting a row frees its old place.
 
-Use the names and types shown here. INSERT takes all three fields.
-UPDATE can change the rank, the value or both. UPDATE and DELETE select
-one id. The index is required. Fresh files can span multiple index pages.
+Choose your own table, column and index names within the same 128-byte limit.
+Keep the types, constraints and column order shown here. INSERT takes all
+three fields. UPDATE can change the priority, the title or both. UPDATE and DELETE select
+one primary key. The index is required. Fresh files can span multiple index pages.
 The [SQL crash test](../docs/transactions.md#one-query-two-answers) covers splitting
 the root and shrinking it back to a leaf. The same transitions work with supplied
 rows on a [disposable file](../docs/transactions.md#reusing-a-database).
-The [tests](test_script.py) compare the file with the equivalent
-`--indexed` image and check lookups through the index in both readers.
+The [tests](test_script.py) compare a 700-row table and its index in both readers
+before and after SQLite edits. The original `items` script still produces
+the exact bytes of the equivalent `--indexed` image.
 
 The [crash test](../docs/transactions.md#one-query-two-answers) runs the same SQL
 parser in a separate process. It kills the writer between writing the

@@ -171,6 +171,67 @@ class RankedScripts(unittest.TestCase):
                     raw = subprocess.check_output([READER, path, *cmd], timeout=10)
                     self.assertEqual([tuple(json.loads(line)) for line in raw.splitlines()], expected)
 
+    def test_named_index(self):
+        rows = ",".join(f"({i},{700-i},'雪')" for i in range(700))
+        script = f"""
+            CREATE TABLE "job""s" ("select" INTEGER PRIMARY KEY,
+                [Sort Key] INTEGER NOT NULL CHECK("sort key" >= 0), "内容" TEXT NOT NULL);
+            INSERT INTO "JOB""S" ("SELECT",[sort key],"内容") VALUES {rows};
+            CREATE UNIQUE INDEX "by""priority" ON "job""s" ([Sort Key]);
+            UPDATE "job""s" SET [sort key]=0, "内容"='done' WHERE "select"=699;
+            DELETE FROM "job""s" WHERE "select"=0;
+            INSERT INTO "job""s" VALUES (-1,700,'queued');
+        """
+        table = 'SELECT * FROM "job""s" ORDER BY "select"'
+        cover = 'SELECT [Sort Key],"select" FROM "job""s" INDEXED BY "by""priority" WHERE [Sort Key]>=0 ORDER BY [Sort Key]'
+        with TemporaryDirectory() as temp, closing(sqlite3.connect(":memory:")) as oracle:
+            path = Path(temp) / "jobs.db"
+            oracle.executescript(script)
+            image = subprocess.check_output([WRITER, "--sql", script], timeout=10)
+            self.assertEqual(image[8192], 2)
+            path.write_bytes(image)
+            for edited in (False, True):
+                with closing(sqlite3.connect(path)) as db:
+                    if edited:
+                        for conn in (db, oracle):
+                            conn.executescript('UPDATE "job""s" SET [Sort Key]=701 WHERE "select"=-1;'
+                                               'INSERT INTO "job""s" VALUES (701,700,\'new\');')
+                    self.assertEqual(db.execute("PRAGMA integrity_check").fetchall(), [("ok",)])
+                    for query in (table, cover, "SELECT type,name,tbl_name FROM sqlite_schema ORDER BY type",
+                                  'PRAGMA table_info("job""s")', 'PRAGMA index_xinfo("by""priority")'):
+                        self.assertEqual(db.execute(query).fetchall(), oracle.execute(query).fetchall())
+                for query in (table, cover):
+                    raw = subprocess.check_output([READER, path, query], timeout=10)
+                    self.assertEqual([tuple(json.loads(line)) for line in raw.splitlines()], oracle.execute(query).fetchall())
+
+    def test_named_rejections(self):
+        schema = """CREATE TABLE jobs(pk INTEGER PRIMARY KEY,
+            priority INTEGER NOT NULL CHECK(priority >= 0), title TEXT NOT NULL);
+            CREATE UNIQUE INDEX queue ON jobs(priority);"""
+        limit = "雪" * 42 + '""'
+
+        def named(index):
+            return schema.replace("queue", '"' + index.replace('"', '""') + '"')
+
+        image = subprocess.check_output([WRITER, "--sql", named(limit)], timeout=10)
+        with TemporaryDirectory() as temp:
+            path = Path(temp) / "limit.db"
+            path.write_bytes(image)
+            with closing(sqlite3.connect(path)) as db:
+                self.assertEqual(db.execute("PRAGMA integrity_check").fetchall(), [("ok",)])
+                self.assertEqual(db.execute("PRAGMA index_list(jobs)").fetchone()[1], limit)
+
+        for sql in [named(limit + "a"), named(""), schema.replace("queue", "JoBs"), schema.replace("queue", "SQLITE_hidden"),
+                    schema.replace("jobs", "sQLite_jobs"), schema.replace("title", "PK"),
+                    schema.replace("title", "Priority"), schema.replace("pk", "PRIORITY"),
+                    schema.replace("CHECK(priority", "CHECK(pk"), schema.replace("jobs(priority)", "jobs(title)"),
+                    schema + "INSERT INTO items VALUES (1,2,'oops')",
+                    schema + "DELETE FROM jobs WHERE id=1", schema + "UPDATE jobs SET rank=2 WHERE pk=1",
+                    schema + "INSERT INTO jobs VALUES (1,2,'x'),(2,2,'y')",
+                    schema + "INSERT INTO jobs VALUES (1,-2,'x')"]:
+            with self.subTest(sql=sql):
+                self.reject(sql)
+
     def test_create_before_and_after_rows(self):
         self.compare(ITEMS + INDEX)
         self.compare(ITEMS + """
@@ -215,7 +276,7 @@ class RankedScripts(unittest.TestCase):
             ITEMS.replace("rank INTEGER", "position INTEGER") + INDEX,
             ITEMS.replace("value TEXT NOT NULL", "value TEXT") + INDEX,
             ITEMS + INDEX.replace("UNIQUE ", ""), ITEMS + INDEX.replace("(rank)", "(id)"),
-            ITEMS + INDEX.replace("by_rank", "other"), ITEMS + INDEX.replace("items", "other"),
+            ITEMS + INDEX.replace("by_rank", "ItEmS"), ITEMS + INDEX.replace("items", "other"),
             ITEMS + INDEX + "INSERT INTO items(rank,id,value) VALUES(1,2,'x')",
             ITEMS + INDEX + "INSERT INTO items VALUES(NULL,1,'x')",
             ITEMS + INDEX + "INSERT INTO items VALUES(0,1,NULL)",

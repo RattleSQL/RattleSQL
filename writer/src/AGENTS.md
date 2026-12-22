@@ -6,13 +6,14 @@
   keys and check INSERT targets and column order. Reconstruct DDL from quoted names in the image library.
   Never store raw script text. Test embedded quotes, a late failure and SQLite edits in [test_script.py](../test_script.py).
 - Apply mutations in script order. Enforce each constraint before the next statement can hide a violation.
-  For the fixed indexed schema, check all surviving ranks at CREATE UNIQUE INDEX and each new rank
-  thereafter. Require the declared names and constraints to match the DDL in indexed.rt exactly.
+  For indexed scripts, check all surviving ranks at CREATE UNIQUE INDEX and each new rank
+  thereafter. Bind CHECK, index targets and edits to the declared columns. Rebuild quoted DDL in indexed.rt.
+  Keep the original unquoted DDL only for the exact items fixture. Test named recovery in test_batch.py.
   Distinguish an absent key from a key storing NULL. Keep sorted encoding separate from these checks.
 - Capture both scripts in the transaction plan. Build the before-image before running any edits.
   The second script accepts DML only. Check both copies of the change counter in test_batch.py.
 - Keep indexed items and their covering keys in signed integer order. Page three is reserved for
-  by_rank before allocating overflow. Check table and index columns with SQLite and `--index`.
+  the unique index before allocating overflow. Check table and index columns with SQLite and `--index`.
   Exercise both edges of each signed integer width and the zero/one constant tags.
 - Recheck [Turso's encoder](encode.rt) with `python3 tools/turso.py` on edits. Route every varint through
   `put` to check its value and exact length with the wire decoder. This is a runtime check.
@@ -26,6 +27,6 @@
   maximum signed key. Store the rightmost pointer in the header. Test both sides of a separator.
 - For fresh index builds promote a complete rank/rowid pair exactly once. Never copy a table separator
   rule into an index. Append leaves after table and overflow pages, then refresh the database size.
-  Test 185/186 and 371/372 full-width pairs. Keep indexed_image and indexed_rows byte-identical.
+  Test 185/186 and 371/372 full-width pairs. Keep indexed_image and canonical SQL byte-identical.
   Shared reads and receipt edits rebuild every page, including all child padding, under lock.
 - Update these rules where an invariant changes. Keep unsupported inputs out of stdout.

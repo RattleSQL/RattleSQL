@@ -57,8 +57,8 @@ then change just the database's `user_version` to catch a mismatch with correct 
 
 The writer runs only in disposable directories. It accepts the transfer
 fixture, [fresh SQL scripts](#one-query-two-answers) and
-[one indexed schema](#indexed-batches). Reusing an existing
-indexed file requires a byte comparison under lock. Restart needs the
+[indexed batches](#indexed-batches). Fresh scripts can name the table, columns and index.
+Only the original `items` layout can be reused. The writer compares bytes under lock. Restart needs the
 known input or an [edit receipt](#restart-without-the-original-rows).
 The released CLI and the bindings remain read-only.
 
@@ -354,6 +354,16 @@ At all 47 stops, SQLite and RattleSQL recovered separate copies to the same
 expected bytes. The [test](../transactions/test_batch.py) checks integrity,
 every table row and every rank. This tests process death on new fixtures
 rebuilt from scripts. The [power-loss model](#power-loss-model) tests partial persistence separately.
+
+### A job queue with a named index
+
+The [jobs example](../writer/README.md#create-a-unique-index) uses a unique priority.
+With SQLite 3.53.1, `make crash-verify` checks both the table and the priority index
+after 20 process stops during edits and recovery. The same schema crosses the index
+root boundary at 186 full-width pairs. Another 23 stops cover growth and 24 cover
+shrinkage. SQLite and RattleSQL recover the expected rows in each case.
+The [tests](../transactions/test_batch.py) also try to reuse the queue as an
+`items` file. Both existing-file modes refuse before writing a journal.
 
 ## Indexed batches
 

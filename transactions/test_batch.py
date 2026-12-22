@@ -9,7 +9,12 @@ import unittest
 
 import crash
 import sql_crash
-from batches import START, compare, complete, encode, execute, interrupt, reference
+from batches import START, edit, compare, complete, encode, execute, interrupt, reference
+
+
+JOBS = """CREATE TABLE jobs(pk INTEGER PRIMARY KEY,
+    priority INTEGER NOT NULL CHECK(priority >= 0), title TEXT NOT NULL);
+    CREATE UNIQUE INDEX "queue order" ON jobs(priority);"""
 
 
 class Batches(unittest.TestCase):
@@ -115,23 +120,66 @@ class Batches(unittest.TestCase):
             old, new = sql_crash.reference(initial, changes)
             self.replay(["sql", initial, changes], old, new, resize, resize)
 
-    def test_sql_named_table_with_null(self):
-        query = "SELECT * FROM moons ORDER BY id"
-
+    def named_replay(self, initial, edits, query, label, cover=None, resize="same"):
         def check(folder, expected):
             path = folder / "transfer.db"
+            cases = [(query, expected)]
+            if cover:
+                cases.append((cover, sorted((rank, key) for key, rank, _ in expected)))
             with closing(sqlite3.connect(path.as_uri() + "?mode=rw", uri=True)) as db:
-                self.assertEqual(db.execute(query).fetchall(), expected)
+                for sql, rows in cases:
+                    self.assertEqual(db.execute(sql).fetchall(), rows)
                 self.assertEqual(db.execute("PRAGMA integrity_check").fetchall(), [("ok",)])
             if not (folder / "transfer.db-journal").exists():
-                raw = subprocess.check_output([crash.READER, path, query], timeout=10)
-                self.assertEqual([tuple(json.loads(line)) for line in raw.splitlines()], expected)
+                for sql, rows in cases:
+                    raw = subprocess.check_output([crash.READER, path, sql], timeout=10)
+                    self.assertEqual([tuple(json.loads(line)) for line in raw.splitlines()], rows)
             return path.read_bytes()
 
+        old, new = sql_crash.reference(initial, edits, query)
+        self.replay(["sql", initial, edits], old, new, label, resize, check)
+        return old
+
+    def test_sql_named_index(self):
+        initial = JOBS + "INSERT INTO jobs VALUES(-1,40,'Europa'),(1,50,'Io'),(2,20,'Titan');"
+        edits = """UPDATE jobs SET priority=99 WHERE pk=1;
+            DELETE FROM jobs WHERE pk=-1;
+            INSERT INTO jobs VALUES(0,50,'Rhea');"""
+        cover = 'SELECT priority,pk FROM jobs INDEXED BY "queue order" WHERE priority>=0 ORDER BY priority'
+        old = self.named_replay(initial, edits, "SELECT * FROM jobs ORDER BY pk", "queue", cover)
+        # Identical rows must not authorize canonical existing-file or receipt edits.
+        folder = self.root / "queue" / "abort"
+        path = folder / "transfer.db"
+        original = path.read_bytes()
+        changes = [("delete", 1)]
+        for args in (encode(old, changes, version=1), edit(1, changes)):
+            run = execute(folder, "commit", args)
+            self.assertEqual((run.returncode, run.stdout), (1, b"ready\n"))
+            self.assertEqual(path.read_bytes(), original)
+            self.assertEqual(list(folder.iterdir()), [path])
+
+    def test_named_index_resize(self):
+        # Full-width integer pairs cross the root capacity at entry 186.
+        def row(i):
+            return f"({-(1 << 63) + i},{(1 << 62) + i},'x')"
+
+        seed = JOBS + "INSERT INTO jobs VALUES " + ",".join(map(row, range(185))) + ";"
+        insert = f"INSERT INTO jobs VALUES {row(185)};"
+        delete = f"DELETE FROM jobs WHERE pk={-(1 << 63) + 185};"
+        for initial, edits, resize in [(seed, insert, "grow"), (seed + insert, delete, "shrink")]:
+            cover = 'SELECT priority,pk FROM jobs INDEXED BY "queue order" WHERE priority>=0 ORDER BY priority'
+            self.named_replay(initial, edits, "SELECT * FROM jobs ORDER BY pk", resize, cover, resize)
+            folder = self.root / resize
+            before = (folder / "abort" / "transfer.db").read_bytes()
+            after = (folder / "transfer.db").read_bytes()
+            small, large = sorted((before, after), key=len)
+            self.assertEqual((small[8192], large[8192], len(large) - len(small)), (10, 2, 8192))
+
+    def test_sql_named_table_with_null(self):
+        query = "SELECT * FROM moons ORDER BY id"
         initial = "CREATE TABLE moons(id INTEGER PRIMARY KEY, name TEXT); INSERT INTO moons VALUES(1,NULL),(-1,'Io');"
         edits = "UPDATE moons SET name='Europa' WHERE id=1; DELETE FROM moons WHERE id=-1; INSERT INTO moons VALUES(2,NULL)"
-        old, new = sql_crash.reference(initial, edits, query)
-        self.replay(["sql", initial, edits], old, new, "nullable", "same", check)
+        self.named_replay(initial, edits, query, "nullable")
 
     def test_sql_rejection_precedes_fixture_creation(self):
         for bad in ["UPDATE items SET rank=40 WHERE id=1; DELETE FROM items WHERE id=-1",

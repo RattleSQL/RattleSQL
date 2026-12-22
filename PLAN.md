@@ -13,9 +13,10 @@ Keep M15 focused on wrong answers and queries needed by those applications. Defe
 [v0.2.0](docs/release.md) ships a read-only CLI and experimental SDK. Keep the [writer](writer/README.md)
 and [transaction harness](docs/transactions.md) confined to disposable files.
 
-**Next action.** Generalize the fixed indexed SQL schema in writer/src/script.rt and writer/src/indexed.rt.
-Start with user-named table, key, rank, text and unique index. Rebuild quoted DDL and keep fixed items byte-identical.
-Test wrong targets, quoted identifiers and SQLite edits in writer/test_script.py. Run make writer-test crash-verify.
+**Next action.** Support nonunique CREATE INDEX on the same fresh SQL shape in writer/src/script.rt and indexed.rt.
+Order equal keys by signed rowid, including promoted entries. Preserve immediate UNIQUE checks and canonical bytes.
+Test cross-page ties in writer/test_script.py and interrupted edits in transactions/test_batch.py.
+Run make writer-test crash-verify.
 Keep existing-file and receipt modes restricted to the canonical items fixture.
 
 ## SQLite replacement gates
@@ -67,7 +68,7 @@ The C API accepts paths and complete byte images. Column names arrive before sca
   [Parameter slices](bindings/README.md#what-was-checked) have checked bounds and contents.
   Foreign pointer validity and the lifetime of the buffer remain caller responsibilities.
 
-The [fresh writer](writer/README.md#create-a-unique-index) builds a two-level unique index for fixed items.
+The [fresh writer](writer/README.md#create-a-unique-index) builds a two-level unique index with user-chosen names.
 At 4,096 full-width keys both readers agree before and after SQLite deletes and reuses a promoted rank.
 [SQL recovery](docs/transactions.md#when-the-index-outgrows-its-root) matches across 47 process stops.
 [Power model](docs/transactions.md#power-loss-model) checks 898 cases, including 520 for two-page resizes.
@@ -439,7 +440,8 @@ languages and the acceptance details are working proposals.
 - [ ] M16. Transactions beyond the fixed fixture.
   - [Repeated splits](docs/transactions.md#repeated-index-splits) matched across 2,048 restarts and two boundaries.
     Keep the 35 [failed calls](docs/transactions.md#failed-system-calls) for index resizes and undo.
-  - Add a second indexed schema. Keep writes disposable until release review.
+  - [Named SQL scripts](docs/transactions.md#a-job-queue-with-a-named-index) cover 67 stops on a jobs queue.
+    Extend the schema beyond unique priorities. Keep writes disposable until release review.
 
 - [ ] M17. Track compatibility and performance across read-only releases.
   - [x] RattleSQL matches SQLite on 450 [bound queries](docs/dialect.md#three-engines) and 13,415 rows.
