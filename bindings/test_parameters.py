@@ -167,6 +167,20 @@ class TypedParameters(unittest.TestCase):
                                                      lo, 4, offset))
         self.assertEqual(self.path.read_bytes(), self.image)
 
+    def test_summary_rowid_pages(self):
+        # Each FILTER may have no qualifying id, even with a nonzero count.
+        bounds = (None, -2**63, -1, 1, 4, 2**63-1)
+        with closing(sqlite3.connect(self.path.as_uri() + "?mode=ro&immutable=1", uri=True)) as ref, \
+                closing(rattlesql.connect_image(self.image)) as db:
+            for hint, cutoff, edge, lo, offset in product(("", "INDEXED BY pair_key", "NOT INDEXED"),
+                                                         bounds, bounds, bounds, (0, 1)):
+                for guard in ("y BETWEEN ? AND ?", "y IN (?,2,NULL,?)"):
+                    sql = ("SELECT count(DISTINCT y),max(id) FILTER (WHERE id<=?) AS previous_id,"
+                           "min(id) FILTER (WHERE id>?) AS next_id,min(rowid),max(oid) "
+                           f"FROM pairs {hint} WHERE {guard} AND id>? HAVING count(*)>=0 LIMIT 1 OFFSET ?")
+                    self.compare_page(ref, db, sql, (cutoff, cutoff, lo, 4, edge, offset))
+        self.assertEqual(self.path.read_bytes(), self.image)
+
     def test_comparison_interval_pages(self):
         bounds = (None, -2**63, -1, 1, 4, 2**63-1)
         with closing(sqlite3.connect(self.path.as_uri() + "?mode=ro&immutable=1", uri=True)) as ref, \

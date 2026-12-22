@@ -585,7 +585,7 @@ fn first_flag(seen: &mut u8, value: &Value) -> Check<bool> {
 
 // Turso's emit_ungrouped_aggregation finalizes each accumulator before
 // evaluating result expressions. Keep only states that never retain a row
-// reference. General DISTINCT sets, extrema and bare keys need the buffer.
+// reference. General DISTINCT sets, stored extrema and bare keys need the buffer.
 struct Measure<'a> {
     output: usize,
     kind: &'a Kind,
@@ -593,6 +593,20 @@ struct Measure<'a> {
     filter: &'a [crate::filter::Step],
     seen: u8,
     state: Running,
+    endpoint: Option<i64>,
+}
+
+impl Measure<'_> {
+    // The index orders rowids only within a key. Across keys each
+    // filtered MIN/MAX must compare signed ids, as in Turso's step_min_max.
+    fn add_rowid(&mut self, id: i64) {
+        let better = match self.endpoint {
+            None => true,
+            Some(best) if matches!(self.kind, Kind::Min) => id < best,
+            Some(best) => id > best,
+        };
+        if better { self.endpoint = Some(id); }
+    }
 }
 
 // Unfiltered counts and endpoints use the run itself. Only an expression
@@ -803,6 +817,10 @@ impl Summary<'_> {
                     if fresh && argument.is_none() { m.seen = 0; }
                     if !passes || (argument.is_none() && m.seen != 0) { continue; }
                     if !m.filter.is_empty() && !crate::filter::qualifies(m.filter, row)? { continue; }
+                    if matches!(m.kind, Kind::Min | Kind::Max) {
+                        m.add_rowid(*id);
+                        continue;
+                    }
                     if let Some(i) = argument {
                         m.state.add_flag(m.kind, &mut m.seen, &mut flags[i], &groups.computed[i], row)?;
                         continue;
@@ -829,6 +847,10 @@ impl Summary<'_> {
         group.rows = group.rows.checked_add(1).ok_or("count overflow")?;
         for m in &mut group.measures {
             if m.filter.is_empty() || crate::filter::qualifies(m.filter, row)? {
+                if matches!(m.kind, Kind::Min | Kind::Max) {
+                    m.add_rowid(row.id);
+                    continue;
+                }
                 if m.kind.distinct() && !first_flag(&mut m.seen, &row.fields[m.slot])? { continue; }
                 m.state.step(m.kind, std::slice::from_ref(row), 0, m.slot, real)?;
             }
@@ -851,7 +873,12 @@ impl Scalar<'_> {
             });
         }
         // Filtered counts replace the full count even when they are zero.
-        for m in &self.measures { fields[m.output] = m.state.number(m.kind)?; }
+        for m in &self.measures {
+            fields[m.output] = match m.kind {
+                Kind::Min | Kind::Max => m.endpoint.map_or(Value::Null, Value::Integer),
+                _ => m.state.number(m.kind)?,
+            };
+        }
         Ok(fields)
     }
 }
@@ -867,7 +894,8 @@ impl Groups {
             if matches!(kind, Kind::Constant | Kind::Key) || (matches!(kind, Kind::All) && filter.is_empty()) {
                 continue;
             }
-            measures.push(Measure { output: i, kind, slot: slots[i], filter, seen: 0, state: Running::new() });
+            measures.push(Measure { output: i, kind, slot: slots[i], filter, seen: 0,
+                                    state: Running::new(), endpoint: None });
         }
         Scalar { rows: 0, measures }
     }
@@ -892,6 +920,7 @@ impl Groups {
             match kind {
                 Kind::Key if self.by.iter().any(|&(slot, _)| slot == slots[i]) => {}
                 Kind::Constant => {}
+                Kind::Min | Kind::Max if !self.explicit && slots[i] == width => {}
                 k if k.numeric() => {
                     if k.distinct() {
                         let (_, key) = self.computed.get(slots[i].checked_sub(width + 1)?)?;

@@ -4750,11 +4750,12 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
             kinds.iter().zip(&slots).find_map(|(kind, &slot)| {
                 if matches!(kind, Kind::Count(true)) && slot < cols.len() { Some(slot) } else { None }
             }).or_else(|| {
-                // Without a DISTINCT key, comparisons can still use a
+                // Without a DISTINCT key, comparisons and rowid extrema can use a
                 // covering WHERE interval. Prefer an existing rowid bound
                 // unless the caller chose the index. group_seek checks
                 // that the key is required and preserves residual tests.
-                if !filtered || computed.is_empty()
+                let extrema = kinds.iter().any(|k| matches!(k, Kind::Min | Kind::Max));
+                if !filtered || (computed.is_empty() && !extrema)
                     || (!forced && (bounds.low != i64::MIN || bounds.high != i64::MAX)) { return None; }
                 bounds.filter.or_else(|| bounds.program.iter().find_map(|step| {
                     if let Step::Compare(Some(slot), _) = step { Some(*slot) } else { None }
@@ -4771,7 +4772,7 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
                 Kind::Count(false) => slots[i] == key || slots[i] >= cols.len(),
                 Kind::Count(true) if !explicit && slots[i] == key => true,
                 Kind::Count(true) | Kind::Sum(_) | Kind::Avg(_) | Kind::Total(_) => slots[i] > cols.len(),
-                Kind::Min | Kind::Max => explicit && slots[i] == cols.len(),
+                Kind::Min | Kind::Max => slots[i] == cols.len(),
                 Kind::All | Kind::Constant => true,
                 _ => false,
             })).and_then(|key| {

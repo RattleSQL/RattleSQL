@@ -99,6 +99,42 @@ class GroupTests(DatabaseCase):
                     [(-1, None), (2, 1), (3, 1), (4, 1.0)])
         self.compare("SELECT count(DISTINCT rowid),count(rowid),count(_rowid_),count(id) FROM t INDEXED BY ix")
 
+    def test_summary_rowid_bounds(self):
+        # The largest rowid belongs to the first key. The smallest belongs
+        # to a middle key. Neither endpoint of the index is the answer.
+        schema = "CREATE TABLE t(id INTEGER PRIMARY KEY,x INTEGER,k INTEGER); CREATE INDEX ix ON t(k)"
+        self.create(schema, 512)
+        self.compare("SELECT count(DISTINCT k),min(id),max(id) FROM t INDEXED BY ix")
+        # Turso's test_update_min_max visits 5, 3, 10 in that order.
+        self.create(schema, 512, [(5, 0, 1), (3, 0, 2), (10, 0, 3)])
+        self.compare("SELECT count(DISTINCT k),min(id),max(id),min(id)+ -max(id) FROM t INDEXED BY ix")
+        rows = [(2**63-1, 0, 1), (-2**63, 0, 2), (0, 1, None)]
+        rows.extend((i, i%4, i%3+1) for i in range(1, 801))
+        self.create(schema, 512, rows)
+        self.assertEqual(self.file.read_bytes()[1024], 2)
+        for hint, guard in itertools.product(("", "INDEXED BY ix", "NOT INDEXED"),
+                                             ("", "WHERE k BETWEEN 1 AND 3", "WHERE k IN (3,2,1,NULL,2)",
+                                              "WHERE k IS NULL", "WHERE k=1 AND id<0", "WHERE k BETWEEN 3 AND 1",
+                                              "WHERE k IN (2,1,3) AND id>=7")):
+            source = f" FROM t {hint} {guard}"
+            self.compare(
+                "SELECT count(DISTINCT k),min(id),max(rowid),count(k),count(*)" + source,
+                "SELECT min(oid) FILTER (WHERE k=1),min(id) FILTER (WHERE id>30),"
+                "max(id) FILTER (WHERE k=2),max(_rowid_) FILTER (WHERE 0),count(DISTINCT k)" + source,
+                "SELECT count(DISTINCT k) FILTER (WHERE id<0),sum(id>3),avg(DISTINCT id>3),"
+                "min(id) FILTER (WHERE id>3),max(id) FILTER (WHERE id<=3)" + source,
+                "SELECT min(id)" + source + " HAVING count(DISTINCT k)>0 ORDER BY max(id) DESC",
+                "SELECT count(DISTINCT k),min(id)+max(id),typeof(max(id))" + source)
+            if guard:
+                self.compare("SELECT count(*),min(id),max(id)" + source,
+                             "SELECT min(id) FILTER (WHERE k=1),max(id) FILTER (WHERE k=3)" + source)
+        for expr in ("max(x)", "min(k)", "min(id) FILTER (WHERE x=2)", "k,max(id)"):
+            self.cli(f"SELECT count(DISTINCT k),{expr} FROM t INDEXED BY ix", error=True)
+        self.create("CREATE TABLE t(rowid INTEGER,k INTEGER); CREATE INDEX ix ON t(k)", 512,
+                    [(None, 2), (200, 1), (3, 1)])
+        self.compare("SELECT count(DISTINCT k),min(rowid),max(rowid),min(oid),max(oid) FROM t")
+        self.cli("SELECT count(DISTINCT k),max(rowid) FROM t INDEXED BY ix", error=True)
+
     def test_mixed_index_summary(self):
         # A scalar DISTINCT comparison has at most two answers across all
         # keys. Each filtered DISTINCT key count starts over on every run.
@@ -165,6 +201,11 @@ class GroupTests(DatabaseCase):
         mixed = "SELECT count(DISTINCT k),sum(id>120),avg(id>120),count(DISTINCT id>120) FROM t"
         self.compare(mixed, mixed + " INDEXED BY ix")
         self.cli(mixed + " NOT INDEXED", error=True)
+        self.compare("SELECT count(DISTINCT k),min(id),max(id) FROM t",
+                     "SELECT count(*),min(id),max(id) FROM t INDEXED BY ix WHERE k>0",
+                     "SELECT count(*),min(id),max(id) FROM t NOT INDEXED")
+        self.cli("SELECT count(DISTINCT k),min(id),max(id) FROM t NOT INDEXED", error=True)
+        self.cli("SELECT k,min(id) FROM t", error=True)
         for ddl in ("(k DESC)", "(k) WHERE k>0", "(k,id)", "(k COLLATE NOCASE)"):
             self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,k); CREATE INDEX ix ON t" + ddl, 512,
                         [(1, "A"), (2, "a"), (3, None), (4, "A")])

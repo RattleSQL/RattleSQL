@@ -95,12 +95,39 @@ The answer is 66 tracks, or 86.8% of the library in this example.
 | Albums 1–8 and `TrackId <= 4` | 4 | 2 table |
 | Same four tracks with `INDEXED BY IFK_TrackAlbumId` | 76 | 2 index |
 
-For comparison aggregates without a distinct key count, an existing
+For comparison aggregates or rowid bounds without a distinct key count, an existing
 rowid range takes priority unless you force the index. Both plans check
 every remaining condition. The last two rows use a cutoff of 1 and return
 three tracks out of four. Run `make catalogue` on the same Chinook snapshot
 as above. See [a million events](measurements.md#counting-distinct-tickets)
 for a larger range.
+
+### Resuming an import
+
+You’re importing tracks from albums 1, 3 and 8 in order of track ID.
+You stopped at 14. Which track comes next?
+
+```sql
+SELECT count(DISTINCT AlbumId) AS albums,
+       max(TrackId) FILTER (WHERE TrackId <= 14) AS previous_id,
+       min(TrackId) FILTER (WHERE TrackId > 14) AS next_id
+FROM Track WHERE AlbumId IN (1, 3, 8);
+```
+
+The answer is **63**. Tracks 15 through 62 belong to other albums.
+Try stopping at 1. The index lists 6 next because both belong to album 1.
+Track 3 on album 3 comes first in ID order. The reader keeps the largest
+imported ID and the smallest remaining ID across all three albums.
+An empty side returns NULL.
+
+On main, the CLI, Python and Node read 27 entries in six index page visits,
+including repeat visits. With `NOT INDEXED` they read 3,503 tracks on 58 table
+pages. Both exclude three schema pages. Run `make catalogue` to check every
+cutoff from 0 to 76. The seven [fixed requests](dialect.md#three-engines)
+include a NULL cutoff, an empty range and a range without a distinct count.
+
+This works because TrackId is the rowid. A MIN or MAX of an ordinary stored
+column, or a bare column from the winning row, still needs the sort buffer.
 
 ## Counting tracks per album
 

@@ -15,11 +15,9 @@ disposable files until locking, atomicity, durability and recovery have independ
 The pathless [writer](writer/README.md) and [SQL recovery demo](docs/transactions.md#one-query-two-answers)
 share a parser. Only disposable tests can persist a transaction.
 
-**Next action.** Stream min(rowid) and max(rowid) beside count(DISTINCT key) in src/sql.rt and src/group.rt.
-Chinook albums 1–8 should return 8, 1, 76 on two index pages. Categories 256–383 in tools/indexes.py should
-return 128, 256, 999807 on 328 pages. Today that query hits the sort limit. Track signed extrema across runs,
-including separate FILTERs and empty inputs. Keep bare columns out. Check tests/test_group.py and
-make indexes catalogue turso-compare summaries with both SDKs.
+**Next action.** Show the checked resume query in site/coverage.html and site/coverage.js.
+Use site/imports.json to show why track 3 follows 1 and 63 follows 14. Match the previous and next
+IDs at every slider position, including NULL at either end. Check tools/webcheck.py and make catalogue.
 
 Run `make test matrix dialect` for reads. [The 358 reads](docs/dialect.md) compare one closed
 snapshot with SQLite. For new matches run `make dialect-record` and review the named changes.
@@ -46,7 +44,7 @@ The C API accepts paths and complete byte images. Column names arrive before sca
   shared library, then the current packages in fresh processes. Set `RATTLESQL_PREVIOUS` to reuse old builds.
   New drivers reject the old engine on import. Node must resolve native symbols before the first query.
 - `make bindings-corpus bindings-node-corpus` compares [91 queries](docs/corpus.md) with SQLite.
-  [1,432 binding cases](bindings/fixture.py) also compare integer, text, BLOB and NULL parameters on both sources.
+  [1,436 binding cases](bindings/fixture.py) also compare integer, text, BLOB and NULL parameters on both sources.
   [BINARY equality](docs/indexes.md#text-and-blob-parameters) can use a covering index.
   `make bindings-indexes` compares the Linux read traces with scans. Byte seeks need BINARY.
   [Parameter slices](bindings/README.md#what-was-checked) have checked bounds and contents.
@@ -315,6 +313,8 @@ languages and the acceptance details are working proposals.
     Test 2,592 pages in test_mixed_summary_pages. Check Event share on a million rows in make indexes summaries.
     A required [key range](docs/indexes.md#choosing-a-range) can drive comparison aggregates on its own.
     Check 648 bound pages in test_comparison_interval_pages and Range share in make indexes summaries.
+    [Rowid bounds](docs/indexes.md#resuming-an-import) span keys and probes. Check test_summary_rowid_pages
+    on 2,592 pages. Categories 256–383 return 128, 256, 999807 on 328 index visits in make indexes summaries.
   - [REAL bounds](docs/cli.md#tables-and-filters) cover price filters, HAVING and fractional rowid ranges.
   - [JSON reads](docs/cli.md#reading-json) match 330/470. Use `tests/test_json.py` for depth and edit cases.
     [Bound requests](docs/dialect.md#a-batch-of-track-ids) with bare keys and trailing commas pass through json().
@@ -432,8 +432,8 @@ languages and the acceptance details are working proposals.
     across splits, rollback, reuse and injected errors. Keep writes disposable until release review.
 
 - [ ] M17. Track compatibility and performance across read-only releases.
-  - [x] RattleSQL matches SQLite on 293 [bound queries](docs/dialect.md#three-engines) and 12,921 rows.
-    Turso 0.8.4 agrees on 291. Track the two [count pages](docs/dialect.md#paging-through-counts) separately.
+  - [x] RattleSQL matches SQLite on 300 [bound queries](docs/dialect.md#three-engines) and 12,928 rows.
+    Turso 0.8.4 agrees on 298. Track the two [count pages](docs/dialect.md#paging-through-counts) separately.
     Preserve the first 52 queries and 269 rows. One query checks all 3,503 titles.
     Run make turso-compare with the checked CLI, Python, installed Node and pyturso 0.8.4 on disposable copies.
     On the first 358 reads, RattleSQL matches 355 in order and 3 reordered. Turso matches 357 and refuses 1.

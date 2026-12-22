@@ -21,7 +21,7 @@ applying `upper` to a label built by `concat` in a common table expression.
 
 [Compare](https://rattlesql.dev/coverage.html#engines) RattleSQL on main, SQLite 3.53.1 and
 [pyturso 0.8.4](https://pypi.org/project/pyturso/0.8.4/). RattleSQL matched SQLite on
-**293 parameterized queries** and 12,921 rows. Turso matched 291 queries and 12,917 rows,
+**300 parameterized queries** and 12,928 rows. Turso matched 298 queries and 12,924 rows,
 including all 3,503 titles. Two [pages of counts](#paging-through-counts) differed.
 
 | Requests | Queries | Rows |
@@ -65,6 +65,7 @@ including all 3,503 titles. Two [pages of counts](#paging-through-counts) differ
 | [Album totals](indexes.md#counting-distinct-albums) | 5 | 5 |
 | [Import progress](indexes.md#one-track-left) | 5 | 5 |
 | [Track progress](indexes.md#choosing-a-range) | 4 | 4 |
+| [Resuming an import](indexes.md#resuming-an-import) | 7 | 7 |
 | [Issue assignments](cli.md#comparing-nullable-columns) | 5 | 27 |
 | [Billing states](cli.md#comparing-nullable-columns) | 4 | 13 |
 | [Adjacent track credits](cli.md#comparing-nullable-columns) | 4 | 14 |
@@ -111,7 +112,7 @@ it with its sidecars. A partial result or unexpected error fails the run.
 
 The pinned [Turso file](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/compound-select-orderby.sqltest)
 has 63 valid queries and four invalid ones. RattleSQL and Turso 0.8.4 matched SQLite on all 63
-and rejected all four. These are separate from the 293 bound application requests.
+and rejected all four. These are separate from the 300 bound application requests.
 
 The last gap was `SELECT a + c FROM t1 UNION ALL SELECT a + c FROM t2 ORDER BY a + c`.
 The sort must use the sum. Sorting by the first column alone can reverse two rows.

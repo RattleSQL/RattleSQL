@@ -138,6 +138,12 @@ def parameter_cases(path):
              [-1, 2]),
             ("SELECT count(DISTINCT y),count(*) FROM pairs WHERE y IN (?,?,?,?) AND id>?", [2, 1, 2, None, 4]),
             ("SELECT count(DISTINCT y),count(y),count(id) FROM pairs WHERE y IS ?", [None]),
+            ("SELECT count(DISTINCT y),min(id),max(id) FROM pairs INDEXED BY pair_key WHERE y BETWEEN ? AND ?",
+             [-2**63, 2**63-1]),
+            ("SELECT count(DISTINCT y),max(id) FILTER (WHERE id<=?),min(id) FILTER (WHERE id>?) "
+             "FROM pairs WHERE y IN (?,2,NULL,?)", [4, 4, 1, 2]),
+            ("SELECT count(*),min(rowid),max(_rowid_) FROM pairs INDEXED BY pair_key WHERE y BETWEEN ? AND ?", [3, 1]),
+            ("SELECT min(id) FILTER (WHERE id>?),max(id) FROM pairs NOT INDEXED WHERE y IS ?", [None, 2]),
             ("SELECT count(DISTINCT y),sum(id>?),avg(id>?),avg(DISTINCT id>?) FROM pairs INDEXED BY pair_key",
              [4, 4, 4]),
             ("SELECT count(DISTINCT y),sum(id>?),avg(id>?),avg(DISTINCT id>?) FROM pairs NOT INDEXED",
@@ -2116,6 +2122,7 @@ DATA_ERRORS = [
 
 
 REJECTED = [
+    ("SELECT count(DISTINCT y),max(x) FROM pairs INDEXED BY pair_key LIMIT ?", [0]),
     ("SELECT count(DISTINCT y),avg(id>x) FROM pairs INDEXED BY pair_key LIMIT ?", [0]),
     ("SELECT count(DISTINCT y),sum(id>?) FROM pairs INDEXED BY pair_key", [b"1"]),
     ("SELECT count(DISTINCT y) FILTER (WHERE x>?) FROM pairs INDEXED BY pair_key", [1]),

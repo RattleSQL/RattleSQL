@@ -552,7 +552,8 @@ Pass `--baseline /path/to/older/rattlesql` to compare the smaller input.
 `make summaries` checks both full scans and the labelled count through the CLI
 and the file and image APIs in Python and Node. The memory table covers the CLI alone.
 
-Bare columns, MIN, MAX and list aggregates still need [buffer space](cli.md#inspect-and-query).
+Bare columns, MIN and MAX of stored columns and list aggregates still need [buffer space](cli.md#inspect-and-query).
+On a rowid table a summary can track [rowid bounds](indexes.md#resuming-an-import) as it scans.
 DISTINCT can stream on a comparison or when [counting indexed values](#counting-distinct-tickets).
 An inner sort or join keeps its own limits. Each copied subquery row can
 contain up to 16 MiB of text and BLOBs, including repeated columns.
@@ -663,6 +664,9 @@ fixture as SQLite 3.53.1, using one index pass for each query.
 | Categories 256–383, split at ID 370 | 111, 128, 120743 | 120,743 | 328 | 2,168 |
 | Event share after ID 990,000 | 1024, 10000, 0.01, 0.5 | 1,000,000 | 2,644 | 2,180 |
 | Categories 256–383, share after ID 370 | 120632, 120632/120743, 2 | 120,743 | 328 | 2,056 |
+| Categories 256–383, category count and ID bounds | 128, 256, 999807 | 120,743 | 328 | 2,180 |
+| Same range, event count and ID bounds | 120743, 256, 999807 | 120,743 | 328 | 2,188 |
+| Categories, ID bounds for all events and for missing categories | 1024, 1, 1000000, 29, 999978 | 1,000,000 | 2,644 | 2,220 |
 
 The third query counts distinct categories with an event at or before ID 370,
 then those with a later event, then all events in the range. A category
@@ -672,7 +676,7 @@ The fourth query counts distinct categories, sums `id > 990000` and averages tha
 comparison with and without DISTINCT. Only 1% of events pass. The two distinct
 answers, 0 and 1, average to 50%. See the [Chinook example](indexes.md#one-track-left).
 
-The final query uses the same category range as the third. It counts
+The fifth query uses the same category range as the third. It counts
 events after ID 370, calculates their share and counts distinct answers.
 The checked CLI at `e968bd2` read **4,529 table pages** and decoded all
 one million rows. On main it reads **328 index pages** and decodes just
@@ -681,6 +685,17 @@ the 120,743 entries in range. Both return the same row.
 ```sql
 SELECT sum(id > 370), avg(id > 370), count(DISTINCT id > 370)
 FROM events WHERE category BETWEEN 256 AND 383;
+```
+
+The final three queries hit the sort limit at `ee6bd77`. Each MIN or MAX now
+keeps one signed ID across categories. A missing category contributes no
+distinct value, but the event still has an ID. The first such event is 29.
+
+```sql
+SELECT count(DISTINCT category), min(id), max(id),
+       min(id) FILTER (WHERE category IS NULL),
+       max(id) FILTER (WHERE category IS NULL)
+FROM events;
 ```
 
 Run `make proof summaries`, then `RATTLESQL_BIN=bazel-bin/rattlesql make indexes`

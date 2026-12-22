@@ -182,6 +182,12 @@ outside RattleSQL packages.
   uses the same order for streaming scalar summaries. It keeps one running state per numeric
   aggregate in place of VM registers. Check [SUM and AVG](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/agg-functions/default.sqltest#L4-L36)
   and `test_streaming_summary` for typed results and empty inputs.
+* [step_min_max](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/vdbe/execute.rs#L9906-L9940)
+  replaces the accumulator on the first input or a better value. [Measure::add_rowid](../../src/group.rt)
+  specializes this to signed integers without the VM value and collation machinery.
+  [test_summary_rowid_bounds](../../tests/test_group.py) puts the
+  [5, 3, 10 sequence](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/vdbe/execute.rs#L21297-L21333)
+  on three different index keys and checks the result against SQLite.
 * [BareColumnRowCheck](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/translate/aggregation.rs#L290-L326)
   describes which row supplies plain output columns in an aggregate. The [group buffer](../../src/group.rt)
   keeps one row index, including when a filtered MIN or MAX has no winner.

@@ -464,16 +464,18 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   bind all hidden inputs before choosing count_only. Apply the single output page once, then calculate
   labelled results within one copy budget. Check test_labelled_counts, test_labelled_count_pages,
   test_labelled_count_budget and make scale. For other summaries, stream only
-  when each input is a numeric aggregate. In Summary::Ordered count one non-NULL key per run
+  for numeric aggregates and resolved rowid extrema. In Summary::Ordered count one non-NULL key per run
   and FILTER. Check key and rowid order before WHERE, then reset seen even on a rejected first
   entry. Keep one summary for an empty scan. Use test_ordered_distinct_summary, test_unordered_group_index,
   test_distinct_summary_pages and test_distinct_summary_progress. For a scalar summary, DISTINCT comparison
   bits span all key runs and probes. Test test_mixed_index_summary and test_mixed_summary_pages.
   Keep the two bits in first_flag private to each aggregate and group, after FILTER. Sharing the evaluated flag
   must never consume a sibling's first match. Test test_distinct_comparisons and test_streaming_summary.
-  A literal takes no input. Reserve its output
-  and apply it once after aggregation, even on an empty table. MIN and MAX keep
-  a row position. Keep those buffered. Qualify each input once per measure, then share Groups::complete
+  A literal takes no input. Reserve its output and apply it once, even on an empty table.
+  For scalar MIN/MAX of the rowid compare signed IDs across key runs, after each FILTER.
+  Use the index entry's second field or the table row's id. Test test_summary_rowid_bounds and
+  test_summary_rowid_pages. Keep extrema of stored columns and bare results buffered to retain
+  the winning row. Qualify each input once per measure, then share Groups::complete
   for expressions, HAVING and window slots. Check test_streaming_summary and make summaries.
   Stream one or two computed flags with the same numeric aggregates. Append keys before stepping
   either scan. Use GROUP BY order for bucket digits and map them back by slot, including hidden and

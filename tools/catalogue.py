@@ -237,9 +237,37 @@ def check_imports(app, env, node, db, path, image, index, unknown, missing_share
         progress.append(answer["rows"])
     replay["totals"] = {"sql": IMPORT_RANGE, "rows": totals}
     replay["progress"] = {"sql": IMPORT_SHARE.format(""), "unknown": missing_progress, "rows": progress}
+    replay["resume"] = check_resume(app, env, node, db, path, image, index)
     if replay != json.loads((ROOT / "site/imports.json").read_text()):
         raise ValueError("review the album import replay in site/imports.json")
     print("Album imports · 6 views and distinct answers · 77 cutoffs each · 2 index pages, 76 entries")
+
+
+def check_resume(app, env, node, db, path, image, index):
+    """Derive both endpoints independently from the displayed album selections."""
+    albums = [1, 3, 8]
+    roots = []
+    listing = "SELECT AlbumId, TrackId FROM Track WHERE AlbumId IN (?, ?, ?) ORDER BY AlbumId, TrackId"
+    answer, _ = measure(app, env, node, db, path, image, listing, albums, roots)
+    if not answer or roots != [(index, 6, 27)]:
+        raise ValueError(f"unexpected track listing: {roots}")
+    entries = answer["rows"]
+    ids = [track for _, track in entries]
+    if sorted({album for album, _ in entries}) != albums or len(set(ids)) != 27:
+        raise ValueError("review the selected tracks")
+    sql = RESUME_TRACKS.format("")
+    rows = []
+    for cutoff in range(77):
+        roots = []
+        answer, _ = measure(app, env, node, db, path, image, sql, [cutoff, cutoff, *albums], roots)
+        previous = max((i for i in ids if i <= cutoff), default=None)
+        following = min((i for i in ids if i > cutoff), default=None)
+        if (not answer or answer["rows"] != [[len(albums), previous, following]]
+                or roots != [(index, 6, 27)]):
+            raise ValueError(f"wrong import position at {cutoff}: {answer}, {roots}")
+        rows.append(answer["rows"][0])
+    print("Resume import · 77 cutoffs · 6 index visits, 27 entries")
+    return {"sql": sql, "albums": albums, "entries": entries, "rows": rows}
 
 
 ALBUM_RANGES = [
@@ -278,6 +306,24 @@ IMPORT_SUMMARIES = [
      "count(DISTINCT TrackId>?) AS answers FROM Track WHERE AlbumId BETWEEN ? AND ?",
      [10] * 6 + [1, 8], (1, 2, 76)),
 ]
+TRACK_RANGE = """SELECT count(DISTINCT AlbumId) AS albums,
+       min(TrackId) AS first_id, max(TrackId) AS last_id
+FROM Track WHERE AlbumId BETWEEN ? AND ?"""
+RESUME_TRACKS = """SELECT count(DISTINCT AlbumId) AS albums,
+  max(TrackId) FILTER (WHERE TrackId <= ?) AS previous_id,
+  min(TrackId) FILTER (WHERE TrackId > ?) AS next_id
+FROM Track{}
+WHERE AlbumId IN (?, ?, ?)"""
+IMPORT_BOUNDS = [
+    ("import bounds", TRACK_RANGE, [1, 8], (1, 2, 76)),
+    ("interleaved albums", TRACK_RANGE, [1, 3], (1, 2, 14)),
+    ("empty bounds", TRACK_RANGE, [8, 1], (1, 0, 0)),
+    ("resume import", RESUME_TRACKS.format(""), [14, 14, 1, 3, 8], (1, 6, 27)),
+    ("resume early", RESUME_TRACKS.format(""), [1, 1, 1, 3, 8], (1, 6, 27)),
+    ("unknown bounds", RESUME_TRACKS.format(""), [None, None, 1, 3, 8], (1, 6, 27)),
+    ("track interval", "SELECT count(*),min(TrackId),max(TrackId) FROM Track WHERE AlbumId BETWEEN ? AND ?",
+     [1, 8], (1, 2, 76)),
+]
 REMAINING_SHARE = """SELECT sum(TrackId > ?) AS remaining, avg(TrackId > ?) AS share
 FROM Track{} WHERE AlbumId BETWEEN ? AND ?"""
 TRACK_PROGRESS = [
@@ -295,7 +341,9 @@ ALBUM_TOTALS = [
     ("album filters", IMPORT_COUNTS, [10, 10], (1, 10, 3503)),
     ("album progress", IMPORT_RANGE, [10, 10, 1, 8], (1, 2, 76)),
 ]
-GROUP_CASES = ALBUM_RANGES + TRACK_FILTERS + ALBUM_TOTALS + IMPORT_SUMMARIES + TRACK_PROGRESS + [
+GROUP_CASES = ALBUM_RANGES + TRACK_FILTERS + ALBUM_TOTALS + IMPORT_SUMMARIES + TRACK_PROGRESS + IMPORT_BOUNDS + [
+    ("resume scan", RESUME_TRACKS.format(" NOT INDEXED"), [14, 14, 1, 3, 8], (1, 58, 3503)),
+    ("resume index", RESUME_TRACKS.format(" INDEXED BY IFK_TrackAlbumId"), [14, 14, 1, 3, 8], (1, 6, 27)),
     ("tracks left scan", REMAINING_SHARE.format(" NOT INDEXED"), [10, 10, 1, 8], (1, 58, 3503)),
     ("tracks left index", REMAINING_SHARE.format(" INDEXED BY IFK_TrackAlbumId"), [10, 10, 1, 8], (1, 2, 76)),
     ("first four index", REMAINING_SHARE.format(" INDEXED BY IFK_TrackAlbumId") + " AND TrackId<=?",
@@ -2470,7 +2518,10 @@ def run(app, env):
                for name, *_ in ALBUM_PAGES if name != "album size scan"},
             "album size scan": [(root["Track"], 58, 3503)],
             **{name: [(root["IFK_TrackAlbumId"], pages, decoded)]
-               for name, _, _, (_, pages, decoded) in ALBUM_RANGES + TRACK_FILTERS + ALBUM_TOTALS + IMPORT_SUMMARIES},
+               for name, _, _, (_, pages, decoded) in
+               ALBUM_RANGES + TRACK_FILTERS + ALBUM_TOTALS + IMPORT_SUMMARIES + IMPORT_BOUNDS},
+            "resume scan": [(root["Track"], 58, 3503)],
+            "resume index": [(root["IFK_TrackAlbumId"], 6, 27)],
             "import share scan": [(root["Track"], 58, 3503)],
             "import share index": [(root["IFK_TrackAlbumId"], 2, 76)],
             "tracks left": [(root["IFK_TrackAlbumId"], 2, 76)],
@@ -2707,6 +2758,15 @@ def run(app, env):
                 or sequences["no albums"]["rows"] != [[0, None, None, None]]
                 or sequences["import split"]["rows"] != [[3, 0.0, 1.0, 2]]):
             raise ValueError("import share lost an album or counted a distinct answer twice")
+        resume = sequences["resume import"]
+        if (resume != sequences["resume scan"] or resume != sequences["resume index"]
+                or resume["rows"] != [[3, 14, 63]] or sequences["resume early"]["rows"] != [[3, 1, 3]]
+                or sequences["unknown bounds"]["rows"] != [[3, None, None]]
+                or sequences["import bounds"]["rows"] != [[8, 1, 76]]
+                or sequences["interleaved albums"]["rows"] != [[3, 1, 14]]
+                or sequences["empty bounds"]["rows"] != [[0, None, None]]
+                or sequences["track interval"]["rows"] != [[76, 1, 76]]):
+            raise ValueError("import endpoints lost a signed id or crossed a filter")
         left = sequences["tracks left"]
         if (left != sequences["tracks left scan"] or left != sequences["tracks left index"]
                 or left["rows"] != [progress["rows"][0][1:3]]

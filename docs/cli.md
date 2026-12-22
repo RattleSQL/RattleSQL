@@ -2273,6 +2273,8 @@ even with a numeric operand, as in `count(*) - 1`. On `main`, a single summary
 using COUNT, SUM, AVG or TOTAL can exceed 65,536 input rows. With DISTINCT,
 [comparison arguments](#counting-comparisons) can stream, as can a
 [count of indexed values](indexes.md#counting-distinct-albums).
+On a rowid table the summary can include [MIN and MAX of the rowid](indexes.md#resuming-an-import)
+or its INTEGER PRIMARY KEY alias. Each FILTER can leave its own result NULL.
 [Measurements](measurements.md#a-million-rows-one-summary) cover a table and a subquery.
 These aggregates can also [stream by one or two comparisons](measurements.md#two-comparisons),
 including separate FILTER clauses. Only the observed groups appear. A NULL group

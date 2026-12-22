@@ -66,7 +66,7 @@ GROUP_PAGES = [
 
 
 def distinct_counts(trees):
-    """One result even on empty input. NULL contributes only to count(*)."""
+    """One result even on empty input. A NULL key still has a rowid."""
     for key, distinct, missing in (("ticket", GROUP_ROWS - 1, 1), ("category", 1024, GROUP_ROWS // 29)):
         sql = f"SELECT count(DISTINCT {key}),count({key}),count(*) FROM events"
         yield f"Distinct {key}", sql, [], trees[key], (distinct, GROUP_ROWS - missing, GROUP_ROWS)
@@ -77,6 +77,13 @@ def distinct_counts(trees):
            [990000] * 3, trees["category"], (1024, 10000, 0.01, 0.5))
     yield ("Range share", "SELECT sum(id>?),avg(id>?),count(DISTINCT id>?) FROM events WHERE category BETWEEN ? AND ?",
            [370, 370, 370, 256, 383], (trees["category"][0], 328, 120743), (120632, 120632/120743, 2))
+    yield ("ID range", "SELECT count(DISTINCT category),min(id),max(id) FROM events WHERE category BETWEEN ? AND ?",
+           [256, 383], (trees["category"][0], 328, 120743), (128, 256, 999807))
+    yield ("Event bounds", "SELECT count(*),min(id),max(id) FROM events WHERE category BETWEEN ? AND ?",
+           [256, 383], (trees["category"][0], 328, 120743), (120743, 256, 999807))
+    yield ("Filtered IDs", "SELECT count(DISTINCT category),min(id),max(id),min(id) FILTER (WHERE category IS NULL),"
+           "max(id) FILTER (WHERE category IS NULL) FROM events", [], trees["category"],
+           (1024, 1, GROUP_ROWS, 29, 999978))
 
 
 def group_pages(trees):
