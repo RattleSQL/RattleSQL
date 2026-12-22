@@ -15,7 +15,7 @@ and [transaction harness](docs/transactions.md) confined to disposable files.
 
 **Next action.** Let unfiltered integer IN and NOT IN read a single inner key through KeyScan.
 In membership_query in src/sql.rt, resolve inner index hints and preserve NULL membership and the empty set.
-Compare both directions, duplicates and the 65,536-row limit. Run make verify indexes membership bindings-test.
+Keep test_not_in_null_index_direction separate from parity counts. Run make verify indexes membership bindings-test.
 Keep existing-file and receipt modes restricted to the canonical items fixture.
 
 ## SQLite replacement gates

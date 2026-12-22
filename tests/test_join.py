@@ -727,6 +727,28 @@ class JoinTests(DatabaseCase):
             self.cli(f"SELECT id FROM a WHERE {test}", error=True)
         self.compare('SELECT id FROM a WHERE "null" IN (SELECT "null" FROM b WHERE a.id=b.id)')
 
+    def test_not_in_null_index_direction(self):
+        # SQLite 3.46.1 and 3.53.1 can return id 1 for the DESC plan alone.
+        # Compare with the unindexed database and report any plan difference separately.
+        sql = "SELECT id FROM a WHERE k NOT IN (SELECT k FROM b) ORDER BY id"
+        self.create("""CREATE TABLE a(id INTEGER PRIMARY KEY,k INTEGER);
+                       INSERT INTO a VALUES(1,1),(2,2),(3,NULL);
+                       CREATE TABLE b(k INTEGER); INSERT INTO b VALUES(NULL),(2),(2);""")
+        for order in ("", "ASC", "DESC"):
+            with closing(sqlite3.connect(self.file)) as db:
+                db.execute("DROP INDEX IF EXISTS ix")
+                if order:
+                    db.execute(f"CREATE INDEX ix ON b(k {order})")
+                rows = db.execute(sql).fetchall()
+                if not order:
+                    self.assertEqual(rows, [])
+                elif rows:
+                    print(f"NOT IN with NULL: SQLite {sqlite3.sqlite_version} {order} returned {rows}, "
+                          "unindexed reference []")
+            self.assertEqual(self.cli(sql), "")
+            self.compare(sql.replace("SELECT k FROM b", "SELECT k FROM b WHERE k IS NOT NULL"),
+                         sql.replace("NOT IN", "IN"))
+
     def test_membership_limits(self):
         self.create("CREATE TABLE a(id INTEGER PRIMARY KEY); CREATE TABLE b(k INTEGER);"
                     "INSERT INTO a VALUES(1); INSERT INTO b VALUES(1.25)")

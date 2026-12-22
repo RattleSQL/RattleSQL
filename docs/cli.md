@@ -2711,6 +2711,14 @@ The reader scans that input once, keeping up to 65,536 qualifying rows before
 deduplication. It tracks NULL separately.
 `--stats` lists the inner scan before the outer one.
 
+**Known difference with SQLite.** Suppose the inner column contains NULL, 2 and 2.
+For an outer key of 1, `NOT IN` is unknown and the row drops out. RattleSQL
+keeps that result with either index direction. In the [reproduction](../tests/test_join.py),
+SQLite 3.46.1 and 3.53.1 drop the row without an index or with an ascending
+index, but return it with a descending index. Run
+`PYTHONPATH=tests python3 -m unittest test_join.JoinTests.test_not_in_null_index_direction`
+after `make build` to check your SQLite version.
+
 For integer keys, one equality to a qualified outer key can restrict that set for each row.
 On Chinook, this counts tracks whose album has a recording of at least
 ten minutes in the same genre.
