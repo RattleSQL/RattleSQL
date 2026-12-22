@@ -148,7 +148,9 @@ class Batches(unittest.TestCase):
         cover = 'SELECT priority,pk FROM jobs INDEXED BY "queue order" WHERE priority>=0 ORDER BY priority'
         old = self.named_replay(initial, edits, "SELECT * FROM jobs ORDER BY pk", "queue", cover)
         # Identical rows must not authorize canonical existing-file or receipt edits.
-        folder = self.root / "queue" / "abort"
+        self.reject_canonical(self.root / "queue" / "abort", old)
+
+    def reject_canonical(self, folder, old):
         path = folder / "transfer.db"
         original = path.read_bytes()
         changes = [("delete", 1)]
@@ -157,6 +159,33 @@ class Batches(unittest.TestCase):
             self.assertEqual((run.returncode, run.stdout), (1, b"ready\n"))
             self.assertEqual(path.read_bytes(), original)
             self.assertEqual(list(folder.iterdir()), [path])
+
+    def test_shared_priority_recovery(self):
+        # Entry 93 lives in the root when there are 186 full-width pairs.
+        priority = 1 << 62
+        low = -(1 << 63)
+        seed = JOBS.replace("UNIQUE ", "") + "INSERT INTO jobs VALUES " + ",".join(
+            f"({low+i},{priority},'x')" for i in reversed(range(185))) + ";"
+        insert = f"INSERT INTO jobs VALUES({low+185},{priority},'x');"
+        delete = f"DELETE FROM jobs WHERE pk={low+92};"
+        move = f"UPDATE jobs SET priority={priority+1} WHERE pk={low+92};"
+        cover = 'SELECT priority,pk FROM jobs INDEXED BY "queue order" WHERE priority>=0 ORDER BY priority,pk'
+        for initial, edits, resize in [(seed, insert, "grow"), (seed + insert, delete, "shrink"),
+                                       (seed + insert, move, "same")]:
+            self.named_replay(initial, edits, "SELECT * FROM jobs ORDER BY pk", resize, cover, resize)
+            folder = self.root / resize
+            before = (folder / "abort" / "transfer.db").read_bytes()
+            after = (folder / "transfer.db").read_bytes()
+            self.assertEqual(before[8192], 10 if resize == "grow" else 2)
+            self.assertEqual(after[8192], 10 if resize == "shrink" else 2)
+            self.assertNotEqual(before[8192:12288], after[8192:12288])
+
+    def test_plain_items_cannot_be_reused_as_unique(self):
+        # Every row is distinct. Only the declaration rules out canonical replay.
+        initial = sql_crash.INITIAL.replace("UNIQUE ", "")
+        complete(self.root, "rollback", ["sql", initial, sql_crash.EDITS])
+        old, _ = sql_crash.reference(initial, sql_crash.EDITS)
+        self.reject_canonical(self.root, old)
 
     def test_named_index_resize(self):
         # Full-width integer pairs cross the root capacity at entry 186.

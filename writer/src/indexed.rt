@@ -33,7 +33,7 @@ fn entry(item: &Item) -> Check<Vec<u8>> {
 }
 
 pub fn indexed_image(items: &[Item], version: u32) -> Check<Vec<u8>> {
-    encode(items.iter().collect(), version, "items", DDL, "by_rank", INDEX)
+    encode(items.iter().collect(), version, "items", DDL, "by_rank", INDEX, true)
 }
 
 pub struct RankedSchema {
@@ -42,17 +42,18 @@ pub struct RankedSchema {
     pub rank: String,
     pub value: String,
     pub index: String,
+    pub unique: bool,
 }
 
 impl RankedSchema {
     fn canonical(&self) -> bool {
-        self.table == "items" && self.key == "id" && self.rank == "rank"
+        self.unique && self.table == "items" && self.key == "id" && self.rank == "rank"
             && self.value == "value" && self.index == "by_rank"
     }
 
     pub fn image(&self, items: Vec<&Item>, version: u32) -> Check<Vec<u8>> {
         // Receipt replay compares the entire canonical file, including schema SQL.
-        if self.canonical() { return encode(items, version, "items", DDL, "by_rank", INDEX); }
+        if self.canonical() { return encode(items, version, "items", DDL, "by_rank", INDEX, true); }
         if self.table.to_ascii_lowercase().starts_with("sqlite_")
             || self.index.to_ascii_lowercase().starts_with("sqlite_")
             || self.table.eq_ignore_ascii_case(&self.index) { return Err("invalid table or index name"); }
@@ -62,13 +63,15 @@ impl RankedSchema {
         let rank = quoted(&self.rank)?;
         let ddl = format!("CREATE TABLE {}({} INTEGER PRIMARY KEY, {} INTEGER NOT NULL CHECK({} >= 0), {} TEXT NOT NULL)",
                           table, quoted(&self.key)?, rank, rank, quoted(&self.value)?);
-        let index = format!("CREATE UNIQUE INDEX {} ON {}({})", quoted(&self.index)?, table, rank);
-        encode(items, version, &self.table, &ddl, &self.index, &index)
+        let kind = if self.unique { "UNIQUE INDEX" } else { "INDEX" };
+        let index = format!("CREATE {} {} ON {}({})", kind, quoted(&self.index)?, table, rank);
+        encode(items, version, &self.table, &ddl, &self.index, &index, self.unique)
     }
 }
 
 // Sort borrowed rows so the SQL state can survive encoding a before-image.
-fn encode(mut items: Vec<&Item>, version: u32, name: &str, ddl: &str, index: &str, sql: &str) -> Check<Vec<u8>> {
+fn encode(mut items: Vec<&Item>, version: u32, name: &str, ddl: &str,
+          index: &str, sql: &str, unique: bool) -> Check<Vec<u8>> {
     let mut table = Table::new(name, ddl)?;
     allocate(&mut table.image)?;
     definition(&mut table.image, &mut table.schema, index, name, 3, sql)?;
@@ -78,9 +81,12 @@ fn encode(mut items: Vec<&Item>, version: u32, name: &str, ddl: &str, index: &st
         table.insert(item.id, &row(item)?)?;
     }
     let mut image = table.complete()?;
-    items.sort_unstable_by_key(|r| r.rank);
-    for pair in items.windows(2) {
-        if pair[0].rank == pair[1].rank { return Err("UNIQUE failed: items.rank"); }
+    // SQLite breaks ties by signed rowid, including entries promoted into the root.
+    items.sort_unstable_by_key(|r| (r.rank, r.id));
+    if unique {
+        for pair in items.windows(2) {
+            if pair[0].rank == pair[1].rank { return Err("UNIQUE failed: items.rank"); }
+        }
     }
     build_index(&mut image, &items)?;
     let pages = image.len() / PAGE;

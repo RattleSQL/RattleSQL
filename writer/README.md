@@ -66,6 +66,12 @@ Move the UPDATE below CREATE INDEX and the script fails. SQLite checks
 for duplicates when the index is built. From then on, each new priority
 must be free. Changing a priority or deleting a row frees its old place.
 
+If two jobs can share a priority, omit the UPDATE and use
+`CREATE INDEX "queue order" ON jobs(priority)`. Both jobs survive.
+Use `ORDER BY priority, pk` for a predictable order within a tie.
+The [round-trip test](test_script.py) checks 1,302 equal keys across
+multiple pages, including the smallest and largest signed rowids.
+
 Choose your own table, column and index names within the same 128-byte limit.
 Keep the types, constraints and column order shown here. INSERT takes all
 three fields. UPDATE can change the priority, the title or both. UPDATE and DELETE select

@@ -137,9 +137,58 @@ class Scripts(unittest.TestCase):
 ITEMS = """CREATE TABLE items(id INTEGER PRIMARY KEY,
     rank INTEGER NOT NULL CHECK(rank >= 0), value TEXT NOT NULL);"""
 INDEX = "CREATE UNIQUE INDEX by_rank ON items(rank);"
+PLAIN = "CREATE INDEX by_rank ON items(rank);"
 
 
 class RankedScripts(unittest.TestCase):
+    def test_shared_rank(self):
+        from test_indexed import COVER, TABLE
+
+        # Make the entire interior of the index a single tie. Include both
+        # signed rowid extremes and change membership after index creation.
+        ids = [-(1 << 63), *range(-650, 650), (1 << 63) - 1]
+        random.Random(42).shuffle(ids)
+        seed = ITEMS + "INSERT INTO items VALUES " + ",".join(f"({key},3,'x')" for key in ids) + ";"
+        edits = """INSERT INTO items VALUES(700,2,'before'),(701,4,'after'),(702,3,'extra');
+                   UPDATE items SET rank=3 WHERE id=701;
+                   DELETE FROM items WHERE id=702;
+                   UPDATE items SET rank=4 WHERE id=701;"""
+        with TemporaryDirectory() as temp, closing(sqlite3.connect(":memory:")) as oracle:
+            path = Path(temp) / "shared.db"
+            script = seed + PLAIN + edits
+            oracle.executescript(script)
+            image = subprocess.check_output([WRITER, "--sql", script], timeout=10)
+            self.assertEqual(image[8192], 2)
+            self.assertEqual(image, subprocess.check_output([WRITER, "--sql", ITEMS + PLAIN +
+                             seed[len(ITEMS):] + edits], timeout=10))
+            path.write_bytes(image)
+            cases = [TABLE, COVER, "SELECT rank,count(*) FROM items GROUP BY rank ORDER BY rank",
+                     "SELECT rank,id FROM items INDEXED BY by_rank WHERE rank=3 ORDER BY rank,id",
+                     "SELECT rank,id FROM items INDEXED BY by_rank WHERE rank=3 ORDER BY rank DESC,id DESC",
+                     "SELECT id,value FROM items INDEXED BY by_rank WHERE rank=3 ORDER BY id LIMIT 9 OFFSET 645"]
+            for edited in (False, True):
+                with closing(sqlite3.connect(path)) as db:
+                    if edited:
+                        for conn in (db, oracle):
+                            conn.executescript("DELETE FROM items WHERE id=0; UPDATE items SET rank=3 WHERE id=700;"
+                                               "INSERT INTO items VALUES(703,3,'late');")
+                    self.assertEqual(db.execute("PRAGMA integrity_check").fetchall(), [("ok",)])
+                    self.assertEqual(db.execute("PRAGMA index_list(items)").fetchone()[2], 0)
+                    for sql in cases:
+                        self.assertEqual(db.execute(sql).fetchall(), oracle.execute(sql).fetchall())
+                for command, sql in [(["--index", "by_rank"], COVER)] + [([sql], sql) for sql in cases]:
+                    raw = subprocess.check_output([READER, path, *command], timeout=10)
+                    self.assertEqual([tuple(json.loads(line)) for line in raw.splitlines()], oracle.execute(sql).fetchall())
+
+    def test_plain_index_constraints(self):
+        for suffix in (INDEX, PLAIN, "CREATE INDEX extra ON items(rank);",
+                       "INSERT INTO items VALUES(1,3,'duplicate id')",
+                       "UPDATE items SET rank=-1 WHERE id=1"):
+            self.reject(ITEMS + PLAIN + "INSERT INTO items VALUES(1,3,'x');" + suffix)
+        self.reject(ITEMS + INDEX + PLAIN)
+        self.reject(ITEMS + PLAIN.replace("(rank)", "(rank,id)"))
+
+
     def compare(self, script):
         from test_indexed import COVER, TABLE
 
@@ -275,7 +324,7 @@ class RankedScripts(unittest.TestCase):
             ITEMS, ITEMS + INDEX * 2, ITEMS.replace(">= 0", "> 0") + INDEX,
             ITEMS.replace("rank INTEGER", "position INTEGER") + INDEX,
             ITEMS.replace("value TEXT NOT NULL", "value TEXT") + INDEX,
-            ITEMS + INDEX.replace("UNIQUE ", ""), ITEMS + INDEX.replace("(rank)", "(id)"),
+            ITEMS + INDEX.replace("(rank)", "(id)"),
             ITEMS + INDEX.replace("by_rank", "ItEmS"), ITEMS + INDEX.replace("items", "other"),
             ITEMS + INDEX + "INSERT INTO items(rank,id,value) VALUES(1,2,'x')",
             ITEMS + INDEX + "INSERT INTO items VALUES(NULL,1,'x')",

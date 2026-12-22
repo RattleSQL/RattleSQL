@@ -69,8 +69,7 @@ impl Ranked {
         else { "UNIQUE failed: indexed column" }
     }
 
-    fn enable(&mut self) -> Check<()> {
-        if self.ranks.is_some() { return Err("index already exists"); }
+    fn enforce_unique(&mut self) -> Check<()> {
         let mut ranks = BTreeSet::new();
         for (_, row) in &self.rows {
             if !ranks.insert(row.rank) { return Err(self.duplicate_rank()); }
@@ -176,11 +175,12 @@ fn ranked(t: &mut Tokens<'_>, table: String, key: String, rank: String) -> Check
     t.expect("null")?;
     t.expect(")")?;
 
-    let schema = RankedSchema { table, key, rank, value, index: String::new() };
+    let schema = RankedSchema { table, key, rank, value, index: String::new(), unique: false };
     let mut items = Ranked { schema, rows: BTreeMap::new(), ranks: None };
     while t.eat(";") && !t.rest.trim().is_empty() {
         if t.eat("create") {
-            t.expect("unique")?;
+            if !items.schema.index.is_empty() { return Err("index already exists"); }
+            items.schema.unique = t.eat("unique");
             t.expect("index")?;
             items.schema.index = identifier(t)?;
             t.expect("on")?;
@@ -188,13 +188,13 @@ fn ranked(t: &mut Tokens<'_>, table: String, key: String, rank: String) -> Check
             t.expect("(")?;
             column(t, &items.schema.rank)?;
             t.expect(")")?;
-            items.enable()?;
+            if items.schema.unique { items.enforce_unique()?; }
         } else {
             items.edit(t)?;
         }
     }
     t.end()?;
-    if items.ranks.is_none() { return Err("expected CREATE UNIQUE INDEX"); }
+    if items.schema.index.is_empty() { return Err("expected CREATE INDEX"); }
     Ok(State::Indexed(items))
 }
 

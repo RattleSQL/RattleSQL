@@ -6,14 +6,16 @@
   keys and check INSERT targets and column order. Reconstruct DDL from quoted names in the image library.
   Never store raw script text. Test embedded quotes, a late failure and SQLite edits in [test_script.py](../test_script.py).
 - Apply mutations in script order. Enforce each constraint before the next statement can hide a violation.
-  For indexed scripts, check all surviving ranks at CREATE UNIQUE INDEX and each new rank
+  Track index existence separately from the uniqueness set. For CREATE INDEX sort ties by signed rowid,
+  including promoted entries. Check test_shared_rank and test_shared_priority_recovery.
+  Check all surviving ranks at CREATE UNIQUE INDEX and each new rank
   thereafter. Bind CHECK, index targets and edits to the declared columns. Rebuild quoted DDL in indexed.rt.
   Keep the original unquoted DDL only for the exact items fixture. Test named recovery in test_batch.py.
   Distinguish an absent key from a key storing NULL. Keep sorted encoding separate from these checks.
 - Capture both scripts in the transaction plan. Build the before-image before running any edits.
   The second script accepts DML only. Check both copies of the change counter in test_batch.py.
 - Keep indexed items and their covering keys in signed integer order. Page three is reserved for
-  the unique index before allocating overflow. Check table and index columns with SQLite and `--index`.
+  the index before allocating overflow. Check table and index columns with SQLite and `--index`.
   Exercise both edges of each signed integer width and the zero/one constant tags.
 - Recheck [Turso's encoder](encode.rt) with `python3 tools/turso.py` on edits. Route every varint through
   `put` to check its value and exact length with the wire decoder. This is a runtime check.
