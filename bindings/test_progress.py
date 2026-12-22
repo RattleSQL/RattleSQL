@@ -38,14 +38,14 @@ class Progress(unittest.TestCase):
         with closing(sqlite3.connect(self.path)) as db:
             db.execute("CREATE INDEX words ON samples(s)")
             sql = ("SELECT count(DISTINCT s) FILTER (WHERE id>?) AS words,count(*) AS n,avg(DISTINCT id>1) AS flag,"
-                   "min(id) FILTER (WHERE id>2) AS lo,max(id) AS hi "
+                   "min(id) FILTER (WHERE id>2) AS lo,max(id) AS hi,count(DISTINCT id) AS ids "
                    "FROM samples INDEXED BY words LIMIT 1")
             expected = list(db.execute(sql, [512]))
         for visit, source in [(rattlesql.visit, self.path), (rattlesql.visit_image, self.path.read_bytes())]:
             events = []
             self.assertFalse(visit(source, sql, self.fail, [512], on_columns=events.append,
                                    on_progress=lambda n: events.append(n) or n < 6, every=2))
-            self.assertEqual(events, [("words", "n", "flag", "lo", "hi"), 2, 4, 6])
+            self.assertEqual(events, [("words", "n", "flag", "lo", "hi", "ids"), 2, 4, 6])
             rows = []
             self.assertTrue(visit(source, sql, rows.append, [512]))
             self.assertEqual(rows, expected)

@@ -4655,7 +4655,8 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
     }
     // Additional conditions need the table layout, even if the projection
     // alone would fit the index. Keep nested predicate planning separate.
-    let narrowed = if !nested && !result && join.is_none() && membership.is_none() && table.leading.is_none() {
+    let single_rowid = !result && join.is_none() && membership.is_none() && table.leading.is_none();
+    let narrowed = if !nested && single_rowid {
         conjunct_index(&mut bounds, schema, &name, &table, &hint)
     } else { None };
     if let Some(index) = narrowed {
@@ -4708,12 +4709,19 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
             }
         }
         let selector = crate::group::selector(&slots, &kinds, &filters, bare)?;
+        // A table walk, interval or deduplicated set of probes visits a
+        // physical row at most once. Only the bound rowid slot has this
+        // guarantee. Keep each FILTER and every other DISTINCT independent.
+        let mut distinct_rowid = false;
         for i in 0..slots.len() {
             let slot = slots[i];
             if slot < cols.len() {
                 let col = &cols[slot];
                 aggregate_column(&kinds[i], col)?;
                 slots[i] = col.stored;
+            } else if single_rowid && slot == cols.len() && matches!(kinds[i], Kind::Count(true)) {
+                kinds[i] = Kind::Count(false);
+                distinct_rowid = true;
             }
         }
         for (slot, _) in &mut by {
@@ -4761,19 +4769,19 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
             kinds.iter().zip(&slots).find_map(|(kind, &slot)| {
                 if matches!(kind, Kind::Count(true)) && slot < cols.len() { Some(slot) } else { None }
             }).or_else(|| {
-                // Without a DISTINCT key, comparisons and rowid extrema can use a
+                // Comparisons, distinct rowids and rowid extrema can use a
                 // covering WHERE interval. Prefer an existing rowid bound
                 // unless the caller chose the index. group_seek checks
                 // that the key is required and preserves residual tests.
                 let extrema = kinds.iter().any(|k| matches!(k, Kind::Min | Kind::Max));
-                if !filtered || (computed.is_empty() && !extrema)
+                if !filtered || (computed.is_empty() && !extrema && !distinct_rowid)
                     || (!forced && (bounds.low != i64::MIN || bounds.high != i64::MAX)) { return None; }
                 bounds.filter.or_else(|| bounds.program.iter().find_map(|step| {
                     if let Step::Compare(Some(slot), _) = step { Some(*slot) } else { None }
                 }))
             })
         } else if by.len() == 1 { Some(by[0].0) } else { None };
-        let ordered = run_key.filter(|&key| !result && join.is_none() && membership.is_none() && table.leading.is_none()
+        let ordered = run_key.filter(|&key| single_rowid
             && !matches!(hint, Some(Indexed::NotIndexed))
             && computed.iter().all(|(_, op)| op.flag())
             && key < cols.len() && !cols[key].alias
@@ -4827,8 +4835,8 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
         }
         // A scalar count and its labels need one input cardinality. Bind
         // ORDER BY first so invalid names and hidden aggregates stay visible.
-        // Derived inputs run through a different grouping executor.
-        if !result && join.is_none() && membership.is_none() && !explicit && window.is_none()
+        // Ordered counts must check index order and apply index_where.
+        if ordered.is_none() && !result && join.is_none() && membership.is_none() && !explicit && window.is_none()
             && filters.is_empty() && having.is_empty() && outputs == kinds.len()
             && kinds.iter().all(|kind| matches!(kind, Kind::All | Kind::Constant))
             && kinds.iter().any(|kind| matches!(kind, Kind::All)) {

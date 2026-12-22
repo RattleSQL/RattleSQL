@@ -84,6 +84,13 @@ def distinct_counts(trees):
     yield ("Filtered IDs", "SELECT count(DISTINCT category),min(id),max(id),min(id) FILTER (WHERE category IS NULL),"
            "max(id) FILTER (WHERE category IS NULL) FROM events", [], trees["category"],
            (1024, 1, GROUP_ROWS, 29, 999978))
+    yield ("All IDs", "SELECT count(DISTINCT id),count(DISTINCT category),"
+           "count(DISTINCT id) FILTER (WHERE category IS NULL) FROM events",
+           [], trees["category"], (GROUP_ROWS, 1024, GROUP_ROWS // 29))
+    yield ("Distinct IDs", "SELECT count(DISTINCT category),count(DISTINCT id) FROM events "
+           "WHERE category BETWEEN ? AND ?", [256, 383], (trees["category"][0], 328, 120743), (128, 120743))
+    yield ("Later IDs", "SELECT count(DISTINCT id) FILTER (WHERE id>?),count(DISTINCT id) FROM events "
+           "WHERE category BETWEEN ? AND ?", [370, 256, 383], (trees["category"][0], 328, 120743), (120632, 120743))
 
 
 def group_pages(trees):
@@ -99,6 +106,10 @@ def group_pages(trees):
            "WHERE category BETWEEN ? AND ? GROUP BY category HAVING n>=? "
            "ORDER BY category DESC LIMIT ? OFFSET ?",
            [256, 383, 944, 5, 2], (trees["category"][0], 328, 120743))
+    yield ("Unique IDs", "SELECT category,count(DISTINCT id),count(DISTINCT id) FILTER (WHERE id<=?) "
+           "FROM events WHERE category BETWEEN ? AND ? GROUP BY category HAVING count(DISTINCT rowid)>=? "
+           "ORDER BY category DESC LIMIT ? OFFSET ?",
+           [370, 256, 383, 944, 5, 2], (trees["category"][0], 328, 120743))
     # The cutoff splits the returned page. Two groups have no early IDs.
     yield ("Filtered", "SELECT category,count(*) AS n,count(*) FILTER (WHERE id<=?),"
            "count(id) FILTER (WHERE id>?),max(id) FILTER (WHERE id<=?) FROM events "

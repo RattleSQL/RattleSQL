@@ -24,6 +24,8 @@ class IndexTests(DatabaseCase):
             p = 1024 + 8 + 2*i
             image[p:p+4] = image[p+2:p+4] + image[p:p+2]
             self.file.write_bytes(image)
+            ids = "SELECT count(DISTINCT rowid) FROM t INDEXED BY ix WHERE k BETWEEN 1 AND 3 AND rowid>99"
+            self.assertIn("unordered group " + reason, self.cli(ids, error=True))
             for predicate in ("", "WHERE k BETWEEN 1 AND 3 AND rowid>99"):
                 for expr in ("count(*)", "avg(DISTINCT rowid>1)", "max(rowid) FILTER (WHERE rowid<0)"):
                     sql = f"SELECT count(DISTINCT k) FILTER (WHERE rowid>99),{expr} FROM t INDEXED BY ix {predicate}"

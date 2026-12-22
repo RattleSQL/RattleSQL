@@ -554,7 +554,7 @@ and the file and image APIs in Python and Node. The memory table covers the CLI 
 
 Bare columns, MIN and MAX of stored columns and list aggregates still need [buffer space](cli.md#inspect-and-query).
 On a rowid table a summary can track [rowid bounds](indexes.md#resuming-an-import) as it scans.
-DISTINCT can stream on a comparison or when [counting indexed values](#counting-distinct-tickets).
+DISTINCT can stream on a comparison or when [counting indexed values or rowids](#counting-distinct-tickets).
 An inner sort or join keeps its own limits. Each copied subquery row can
 contain up to 16 MiB of text and BLOBs, including repeated columns.
 
@@ -708,7 +708,7 @@ SELECT sum(id > 370), avg(id > 370), count(DISTINCT id > 370)
 FROM events WHERE category BETWEEN 256 AND 383;
 ```
 
-The final three queries hit the sort limit at `ee6bd77`. Each MIN or MAX now
+The three queries with ID bounds hit the sort limit at `ee6bd77`. Each MIN or MAX now
 keeps one signed ID across categories. A missing category contributes no
 distinct value, but the event still has an ID. The first such event is 29.
 
@@ -718,6 +718,26 @@ SELECT count(DISTINCT category), min(id), max(id),
        max(id) FILTER (WHERE category IS NULL)
 FROM events;
 ```
+
+### Counting distinct rowids
+
+```sql
+SELECT count(DISTINCT category), count(DISTINCT id)
+FROM events WHERE category BETWEEN 256 AND 383;
+```
+
+At `9040e7d` the reader hit the 65,536-row sort limit. A single scan of this
+index visits each event once, so the second count needs no set of IDs.
+The CLI, Python and Node matched SQLite 3.53.1 on the same million events.
+
+| Counts | Result | Entries decoded | Index pages | Median peak RSS, KiB |
+| --- | --- | ---: | ---: | ---: |
+| Categories and IDs in range | 128, 120743 | 120,743 | 328 | 1,964 |
+| IDs after 370 and all IDs in range | 120632, 120743 | 120,743 | 328 | 1,992 |
+| All IDs, categories and IDs with no category | 1000000, 1024, 34482 | 1,000,000 | 2,644 | 2,168 |
+
+The last query uses `count(DISTINCT id) FILTER (WHERE category IS NULL)`.
+It counts 34,482 events that contribute nothing to the category count.
 
 Run `make proof summaries`, then `RATTLESQL_BIN=bazel-bin/rattlesql make indexes`
 to compare with a SQLite table scan. For memory, run

@@ -34,16 +34,29 @@ Equal album IDs sit together in the index. Each count needs only the current
 ID and whether its own filter has seen a match. A NULL ID never contributes
 to the distinct count. An empty range returns one row with both counts zero.
 
-How can eight albums add up to nine? After importing track 10, three albums
-have started and six have tracks left. Album 1 counts in both sets.
+What if you want to count unique tracks too?
+
+```sql
+SELECT count(DISTINCT AlbumId) AS albums, count(DISTINCT TrackId) AS tracks
+FROM Track WHERE AlbumId BETWEEN 1 AND 8;
+```
+
+The answer is **8 albums and 76 tracks**. At `9040e7d` this read all 3,503 tracks
+on 58 table pages. On main it reads 76 entries on two index pages. TrackId is
+the rowid, so each qualifying track occurs once. Picking albums `IN (1,3,3,NULL,8)`
+reads three album ranges and returns 27 tracks. A join can repeat a track,
+so it still needs to remove duplicates.
+
+How can eight albums add up to nine? After importing track 10, there are 66 tracks
+left. Three albums have started and six have tracks left. Album 1 counts in both sets.
 [Try](https://rattlesql.dev/coverage.html#import-distinct) moving the cutoff
 back to track 3. Now two albums count twice. At each of the 77 stops the
-reader answers both questions in one pass over 76 entries on two index pages.
+reader counts both sets of albums and both sets of tracks in one index pass.
 
 The query needs a complete ascending BINARY index on one column of a rowid
 table. Other counts can use that key, the rowid or `*`. A key range or
 IN list can narrow the scan. Each FILTER may test the key and rowid.
-For an unindexed column the sort buffer still limits the input to 65,536 rows.
+For a stored column without a suitable index the sort buffer still limits the input to 65,536 rows.
 See [a million tickets](measurements.md#counting-distinct-tickets) for memory use.
 
 ### One track left

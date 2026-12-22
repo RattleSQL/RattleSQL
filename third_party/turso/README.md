@@ -177,6 +177,12 @@ outside RattleSQL packages.
   In `test_mixed_index_summary`, the same pass also checks the DISTINCT aggregate
   case on comparisons. The key count resets its marker on each new key. The
   comparison keeps its two bits until the end of the scan.
+* [distinct_is_redundant](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/translate/optimizer/mod.rs#L1295-L1365)
+  checks for a single source and a unique argument. Turso works on its planner expressions.
+  In [bind_select](../../src/sql.rt) we check the resolved rowid slot per count, so a second
+  DISTINCT on the index key still removes duplicates. `test_distinct_rowid_scope` adapts
+  [the repeating join](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/distinct.sqltest#L343-L351)
+  to compare the two counts and adds a NULL and a derived column named id.
 * [emit_ungrouped_aggregation](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/translate/aggregation.rs#L37-L70)
   finalizes accumulators before evaluating result expressions. [RattleSQL](../../src/group.rt)
   uses the same order for streaming scalar summaries. It keeps one running state per numeric

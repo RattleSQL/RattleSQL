@@ -219,23 +219,25 @@ def check_imports(app, env, node, db, path, image, index, unknown, missing_share
     progress = []
     for cutoff, albums in enumerate(replay["filter"]["rows"]):
         roots = []
-        answer, _ = measure(app, env, node, db, path, image, IMPORT_RANGE, [cutoff, cutoff, 1, 8], roots)
+        answer, _ = measure(app, env, node, db, path, image, IMPORT_SPLIT, [cutoff]*4 + [1, 8], roots)
         started = sum(left < size for _, size, left in albums)
         remaining = sum(left > 0 for _, _, left in albums)
-        if not answer or answer["rows"] != [[started, remaining, 76]] or roots != [(index, 2, 76)]:
-            raise ValueError(f"distinct albums disagree with per-album counts at {cutoff}")
+        done = sum(size - left for _, size, left in albums)
+        left = sum(n for _, _, n in albums)
+        if (not answer or answer["rows"] != [[started, remaining, done, left]]
+                or done + left != 76 or roots != [(index, 2, 76)]):
+            raise ValueError(f"distinct albums or tracks disagree with per-album counts at {cutoff}")
         totals.append(answer["rows"])
         # Count every track for AVG but only the possible answers for
         # AVG(DISTINCT ...). A single remaining track still supplies a 1.
         roots = []
         answer, _ = measure(app, env, node, db, path, image, IMPORT_SHARE.format(""), [cutoff]*3 + [1, 8], roots)
-        left = sum(n for _, _, n in albums)
         share = left / 76
         mean = 0.5 if 0 < left < 76 else share
         if not answer or answer["rows"] != [[len(albums), left, share, mean]] or roots != [(index, 2, 76)]:
             raise ValueError(f"import progress disagrees with track counts at {cutoff}")
         progress.append(answer["rows"])
-    replay["totals"] = {"sql": IMPORT_RANGE, "rows": totals}
+    replay["totals"] = {"sql": IMPORT_SPLIT, "rows": totals}
     replay["progress"] = {"sql": IMPORT_SHARE.format(""), "unknown": missing_progress, "rows": progress}
     replay["resume"] = check_resume(app, env, node, db, path, image, index)
     if replay != json.loads((ROOT / "site/imports.json").read_text()):
@@ -289,6 +291,21 @@ IMPORT_COUNTS = """SELECT count(DISTINCT AlbumId)
        count(*) AS tracks
 FROM Track"""
 IMPORT_RANGE = IMPORT_COUNTS + "\nWHERE AlbumId BETWEEN ? AND ?"
+IMPORT_SPLIT = """SELECT
+  count(DISTINCT AlbumId)
+    FILTER (WHERE TrackId <= ?)
+    AS started,
+  count(DISTINCT AlbumId)
+    FILTER (WHERE TrackId > ?)
+    AS remaining,
+  count(DISTINCT TrackId)
+    FILTER (WHERE TrackId <= ?)
+    AS done,
+  count(DISTINCT TrackId)
+    FILTER (WHERE TrackId > ?)
+    AS todo
+FROM Track
+WHERE AlbumId BETWEEN ? AND ?"""
 IMPORT_SHARE = """SELECT count(DISTINCT AlbumId) AS albums,
   sum(TrackId > ?) AS remaining,
   avg(TrackId > ?) AS share,
@@ -347,6 +364,20 @@ IMPORT_CHECKS = [
     ("all albums done", COMPLETE.format(""), [76, 1, 8], (8, 2, 76)),
     ("last to finish", OPEN_ALBUMS.format(""), [75, 1, 8], (1, 2, 76)),
 ]
+ALBUM_AND_TRACK_COUNTS = """SELECT count(DISTINCT AlbumId) AS albums, count(DISTINCT TrackId) AS tracks
+FROM Track{} WHERE AlbumId BETWEEN ? AND ?"""
+UNIQUE_TRACKS = [
+    ("album and track counts", ALBUM_AND_TRACK_COUNTS.format(""), [1, 8], (1, 2, 76)),
+    ("empty track counts", ALBUM_AND_TRACK_COUNTS.format(""), [8, 1], (1, 0, 0)),
+    ("picked tracks", "SELECT count(DISTINCT AlbumId) AS albums,count(DISTINCT TrackId) AS tracks "
+     "FROM Track WHERE AlbumId IN (?,?,?,?,?)", [1, 3, 3, None, 8], (1, 6, 27)),
+    ("track count", "SELECT count(DISTINCT TrackId) AS tracks FROM Track WHERE AlbumId BETWEEN ? AND ?",
+     [1, 8], (1, 2, 76)),
+    ("tracks by status", IMPORT_SPLIT, [10]*4 + [1, 8], (1, 2, 76)),
+    ("largest track lists", "SELECT AlbumId,count(DISTINCT TrackId) AS tracks FROM Track WHERE AlbumId BETWEEN ? AND ? "
+     "GROUP BY AlbumId HAVING count(DISTINCT TrackId)>? ORDER BY tracks DESC,AlbumId LIMIT ?",
+     [1, 8, 8, 3], (3, 2, 76)),
+]
 REMAINING_SHARE = """SELECT sum(TrackId > ?) AS remaining, avg(TrackId > ?) AS share
 FROM Track{} WHERE AlbumId BETWEEN ? AND ?"""
 TRACK_PROGRESS = [
@@ -365,7 +396,9 @@ ALBUM_TOTALS = [
     ("album progress", IMPORT_RANGE, [10, 10, 1, 8], (1, 2, 76)),
 ]
 GROUP_CASES = ALBUM_RANGES + TRACK_FILTERS + ALBUM_TOTALS + IMPORT_SUMMARIES + TRACK_PROGRESS + IMPORT_BOUNDS
-GROUP_CASES += IMPORT_CHECKS + [
+GROUP_CASES += IMPORT_CHECKS + UNIQUE_TRACKS + [
+    ("both counts index", ALBUM_AND_TRACK_COUNTS.format(" INDEXED BY IFK_TrackAlbumId"), [1, 8], (1, 2, 76)),
+    ("both counts scan", ALBUM_AND_TRACK_COUNTS.format(" NOT INDEXED"), [1, 8], (1, 58, 3503)),
     ("unfinished index", UNFINISHED.format(" INDEXED BY IFK_TrackAlbumId"), [10, 1, 8, 10], (6, 2, 76)),
     ("unfinished scan", UNFINISHED.format(" NOT INDEXED"), [10, 1, 8, 10], (6, 58, 3503)),
     ("resume scan", RESUME_TRACKS.format(" NOT INDEXED"), [14, 14, 1, 3, 8], (1, 58, 3503)),
@@ -2545,7 +2578,9 @@ def run(app, env):
             "album size scan": [(root["Track"], 58, 3503)],
             **{name: [(root["IFK_TrackAlbumId"], pages, decoded)]
                for name, _, _, (_, pages, decoded) in
-               ALBUM_RANGES + TRACK_FILTERS + ALBUM_TOTALS + IMPORT_SUMMARIES + IMPORT_BOUNDS},
+               ALBUM_RANGES + TRACK_FILTERS + ALBUM_TOTALS + IMPORT_SUMMARIES + IMPORT_BOUNDS + UNIQUE_TRACKS},
+            "both counts index": [(root["IFK_TrackAlbumId"], 2, 76)],
+            "both counts scan": [(root["Track"], 58, 3503)],
             "resume scan": [(root["Track"], 58, 3503)],
             "resume index": [(root["IFK_TrackAlbumId"], 6, 27)],
             **{name: [(root["Track" if sql == ID_GROUPS else "IFK_TrackAlbumId"], pages, decoded)]
@@ -2797,6 +2832,12 @@ def run(app, env):
                 or sequences["empty bounds"]["rows"] != [[0, None, None]]
                 or sequences["track interval"]["rows"] != [[76, 1, 76]]):
             raise ValueError("import endpoints lost a signed id or crossed a filter")
+        counts = sequences["album and track counts"]
+        if (counts != sequences["both counts index"] or counts != sequences["both counts scan"]
+                or counts["rows"] != [[8, 76]] or sequences["empty track counts"]["rows"] != [[0, 0]]
+                or sequences["picked tracks"]["rows"] != [[3, 27]]
+                or sequences["tracks by status"]["rows"] != [[3, 6, 10, 66]]):
+            raise ValueError("album or track counts changed")
         unfinished = sequences["unfinished"]
         if (unfinished != sequences["unfinished index"] or unfinished != sequences["unfinished scan"]
                 or unfinished != sequences["open albums"] or sequences["complete albums"]["rows"] != [[2, None], [3, None]]

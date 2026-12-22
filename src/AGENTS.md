@@ -469,6 +469,10 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   entry. Keep one summary for an empty scan. Use test_ordered_distinct_summary, test_unordered_group_index,
   test_distinct_summary_pages and test_distinct_summary_progress. For a scalar summary, DISTINCT comparison
   bits span all key runs and probes. Test test_mixed_index_summary and test_mixed_summary_pages.
+  Drop DISTINCT from COUNT only on a bound physical rowid with a single visit per row. Keep joins,
+  derived rows and stored keys separate. Recheck sorted probe deduplication before extending access paths.
+  Never turn ordered counts into count_only. They still validate order and apply index_where.
+  Check test_distinct_rowid_scope, test_distinct_rowid_pages and test_unordered_group_index.
   Keep the two bits in first_flag private to each aggregate and group, after FILTER. Sharing the evaluated flag
   must never consume a sibling's first match. Test test_distinct_comparisons and test_streaming_summary.
   A literal takes no input. Reserve its output and apply it once, even on an empty table.

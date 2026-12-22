@@ -261,6 +261,7 @@ def run(app, env):
         ("Track progress", catalogue.TRACK_PROGRESS, 4, 4),
         ("Import bounds", catalogue.IMPORT_BOUNDS, 7, 7),
         ("Import checks", catalogue.IMPORT_CHECKS, 11, 28),
+        ("Unique tracks", catalogue.UNIQUE_TRACKS, 6, 8),
     )
     names = {}
     for suite, cases, _, _ in suites:

@@ -162,7 +162,7 @@ class GroupTests(DatabaseCase):
                 "SELECT count(DISTINCT k),sum(k<id),avg(id>k),total(DISTINCT k=id),count(k IS id)" + source,
                 "SELECT avg(id>0) AS share" + source + " HAVING count(DISTINCT k)>0 ORDER BY sum(id>0)",
                 "SELECT count(DISTINCT k)-sum(DISTINCT id>0),typeof(avg(id>0))" + source + " LIMIT 1 OFFSET 1")
-        for expr in ("sum(x>1)", "avg(id>x)", "sum(k)", "avg(id)", "count(DISTINCT id)", "sum(id>0) FILTER (WHERE x=1)"):
+        for expr in ("sum(x>1)", "avg(id>x)", "sum(k)", "avg(id)", "sum(DISTINCT id)", "sum(id>0) FILTER (WHERE x=1)"):
             self.cli(f"SELECT count(DISTINCT k),{expr} FROM t INDEXED BY ix LIMIT 0", error=True)
 
     def test_comparison_summary_intervals(self):
@@ -188,6 +188,38 @@ class GroupTests(DatabaseCase):
         for expr in ("avg(id>x)", "sum(x>0)", "count(*) FILTER (WHERE x=1),avg(id>0)", "sum(id),avg(id>0)"):
             self.cli(f"SELECT {expr} FROM t INDEXED BY ix WHERE k BETWEEN 1 AND 3", error=True)
 
+    def test_distinct_rowid(self):
+        schema = "CREATE TABLE t(id INTEGER PRIMARY KEY,k); CREATE INDEX ix ON t(k);"
+        self.create(schema, 512, [(-2**63, 1), (2**63-1, 2)] +
+                    [(i, None if i%5 == 0 else i%5) for i in range(-600, 601)])
+        for hint in ("", "INDEXED BY ix", "NOT INDEXED"):
+            for guard in ("k BETWEEN 1 AND 3", "k IN (3,1,NULL,3,2)", "k IS NULL", "k BETWEEN 3 AND 1"):
+                source = f" FROM t {hint} WHERE {guard} AND id>-300"
+                self.compare(
+                    "SELECT count(DISTINCT id)" + source,
+                    "SELECT count(DISTINCT k),count(DISTINCT rowid) FILTER (WHERE id<=0),"
+                    "count(DISTINCT _rowid_) FILTER (WHERE id>0),count(DISTINCT id>0)" + source,
+                    "SELECT k,count(DISTINCT oid) FILTER (WHERE k>1)" + source +
+                    " GROUP BY k HAVING count(DISTINCT id)>1 ORDER BY count(DISTINCT rowid) DESC,k LIMIT 2",
+                    "SELECT k,count(DISTINCT id),count(*)" + source + " GROUP BY k ORDER BY k DESC")
+        self.compare("SELECT count(DISTINCT id) FROM t WHERE id IN (1,NULL,1,2,2,3)",
+                     "SELECT count(DISTINCT id) FROM t WHERE k=2 AND id<0",
+                     "SELECT count(DISTINCT id),count(DISTINCT id>0) FROM t NOT INDEXED")
+
+    def test_distinct_rowid_scope(self):
+        # Turso distinct.sqltest. A join repeats the physical row, and a
+        # derived column called id can contain duplicates or NULLs.
+        self.create("""CREATE TABLE t1(id INTEGER PRIMARY KEY,a);
+                       INSERT INTO t1 VALUES(1,'x');
+                       CREATE TABLE t2(b);
+                       INSERT INTO t2 VALUES(5),(5),(NULL);""")
+        self.compare("SELECT count(DISTINCT t1.id),count(*) FROM t1 JOIN t2 ON t2.b=5",
+                     "SELECT count(DISTINCT id),count(*) FROM (SELECT b AS id FROM t2) q")
+        for layout in ("", " WITHOUT ROWID"):
+            self.create(f"CREATE TABLE t(id INTEGER,k,PRIMARY KEY(k,id)){layout}", 512,
+                        [(1, 1), (1, 2), (2, 3)])
+            self.compare("SELECT count(DISTINCT id),count(*) FROM t")
+
     def test_distinct_index_limits(self):
         # An ordinary DISTINCT argument still needs the bounded buffer
         # unless the planner can prove that its complete input is ordered.
@@ -196,7 +228,11 @@ class GroupTests(DatabaseCase):
                        INSERT INTO t SELECT i,CASE WHEN i<>0 THEN i END FROM s;
                        CREATE INDEX ix ON t(k);""")
         self.compare("SELECT count(DISTINCT k),count(k),count(*) FROM t",
-                     "SELECT count(DISTINCT k) FROM t INDEXED BY ix HAVING count(*)=65537")
+                     "SELECT count(DISTINCT k) FROM t INDEXED BY ix HAVING count(*)=65537",
+                     "SELECT count(DISTINCT k),count(DISTINCT id) FROM t",
+                     "SELECT count(DISTINCT id) FROM t NOT INDEXED",
+                     "SELECT id>120,count(DISTINCT id) FROM t GROUP BY 1 ORDER BY 1",
+                     "SELECT k,count(DISTINCT id) FROM t INDEXED BY ix GROUP BY k ORDER BY k LIMIT 3")
         self.cli("SELECT count(DISTINCT k) FROM t NOT INDEXED", error=True)
         mixed = "SELECT count(DISTINCT k),sum(id>120),avg(id>120),count(DISTINCT id>120) FROM t"
         self.compare(mixed, mixed + " INDEXED BY ix")
@@ -354,7 +390,8 @@ class GroupTests(DatabaseCase):
         for expr in ("count(DISTINCT id>1) OVER ()", "avg(DISTINCT k IS NULL) FILTER (WHERE id>1) OVER ()",
                      "sum(DISTINCT id>0 OR k=1)", "total(DISTINCT id>0,k)", "count(DISTINCT *)"):
             self.cli(f"SELECT {expr} FROM t LIMIT 0", error=True)
-        self.cli("SELECT k,count(DISTINCT id) FROM t INDEXED BY ix GROUP BY k", error=True)
+        self.compare("SELECT k,count(DISTINCT id) FROM t INDEXED BY ix GROUP BY k ORDER BY k")
+        self.cli("SELECT k,sum(DISTINCT id) FROM t INDEXED BY ix GROUP BY k", error=True)
 
     def test_comparison_aggregate_layout(self):
         for layout in ("", "WITHOUT ROWID"):
@@ -404,7 +441,9 @@ class GroupTests(DatabaseCase):
                     [(None, 10, None), (40, None, None), (9, 40, "a")])
         self.compare("SELECT k,count(oid),min(_rowid_),max(oid) FROM t INDEXED BY ix GROUP BY k",
                      "SELECT k,count(rowid),count(id),min(id),max(rowid) FROM t GROUP BY k ORDER BY k")
-        for expr in ("count(id)", "count(rowid)", "min(rowid)", "max(id)", "count(DISTINCT oid)",
+        self.compare("SELECT k,count(DISTINCT oid) FROM t INDEXED BY ix GROUP BY k ORDER BY k",
+                     "SELECT count(DISTINCT id),count(DISTINCT rowid),count(DISTINCT oid) FROM t")
+        for expr in ("count(id)", "count(rowid)", "min(rowid)", "max(id)", "count(DISTINCT rowid)",
                      "min(oid) FILTER (WHERE id>0)", "sum(oid)"):
             self.cli(f"SELECT k,{expr} FROM t INDEXED BY ix GROUP BY k", error=True)
         base = "SELECT k,count(oid),max(oid) FROM t INDEXED BY ix "

@@ -148,11 +148,13 @@
   every result. Compare AVG and TOTAL as REALs before rounding for display. At a NULL cutoff preserve
   NULL for AVG and 0.0 for TOTAL. Require two index visits even when WHERE returns no rows.
   Check TRACK_ANSWERS separately. Only a partly imported album has two distinct answers.
-  Derive both IMPORT_RANGE counts independently from FILTER. Albums 1 and 3 overlap after track 3.
+  Derive all four IMPORT_SPLIT counts from FILTER. At track 3 albums 1 and 3 overlap, tracks never do.
   For RESUME_TRACKS compare all 77 cutoffs with the 27 displayed IDs in album order. Require six visits
   on the album index. The next ID can be on a different album from the next index entry.
   In IMPORT_CHECKS require the eight albums to split into two complete and six unfinished at track 10.
   Check the Track table root for the comparison groups and the album index for grouped ID bounds.
+  In UNIQUE_TRACKS keep the duplicate and NULL album picks. Verify three albums and 27 tracks.
+  For albums 1–8 compare both counts against the forced index and the 3,503-row scan.
   Count only fixed requests in make turso-compare, including IMPORT_BOUNDS. Keep slider sweeps separate.
   Keep the four-row TrackId scan and forced 76-entry index control. Both visit two pages, on different roots.
   On the same 76 tracks compare AVG with AVG(DISTINCT ...) over the entire range. Check one track left,

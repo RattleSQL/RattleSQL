@@ -196,6 +196,13 @@ def check_summaries(app, env):
                         or work != {"rows": 2, "pages": visits, "decoded": size}):
                     raise ValueError(f"unexpected groups for {size} rows: {answer}, {work}")
                 print(f"Grouped flags · CLI, Python and Node · {work} · {answer['rows']}")
+            unique = ("SELECT id<=? AS early,count(DISTINCT id),count(DISTINCT id) FILTER (WHERE id<=?) "
+                      "FROM events GROUP BY early ORDER BY early")
+            answer, work = compare_clients(app, env, node, db, path, image, unique, [49999, 49999])
+            if (not answer or answer["rows"] != [[0, 975000, 0], [1, 25000, 25000]]
+                    or work != {"rows": 2, "pages": pages, "decoded": 1_000_000}):
+                raise ValueError(f"unexpected distinct rowids: {answer}, {work}")
+            print(f"Distinct rowids · CLI, Python and Node · {work} · {answer['rows']}")
             picked = "SELECT id IN (?,?,?,?) AS picked,count(*) FROM events GROUP BY 1 ORDER BY 1"
             answer, work = compare_clients(app, env, node, db, path, image, picked, [1, None, 1, 1999999])
             if (not answer or answer["rows"] != [[None, 999998], [1, 2]]

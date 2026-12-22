@@ -2210,6 +2210,9 @@ Their non-NULL results are always REAL.
 can remove duplicates independently within its group. The same comparison
 rules apply as for SELECT DISTINCT. On main, a single summary can also
 [count adjacent keys](indexes.md#counting-distinct-albums) in an ordered index.
+On one rowid table, `count(DISTINCT rowid)` counts each qualifying row once.
+This also works for an INTEGER PRIMARY KEY alias. A join can repeat an ID,
+so its count still checks for duplicates.
 
 ```sql
 SELECT AlbumId, group_concat(Name, ' • ' ORDER BY TrackId) AS tracks
@@ -2275,7 +2278,7 @@ A lone `count(*)`, `count()` or `count(1)` can use the count shortcut
 even with a numeric operand, as in `count(*) - 1`. On `main`, a single summary
 using COUNT, SUM, AVG or TOTAL can exceed 65,536 input rows. With DISTINCT,
 [comparison arguments](#counting-comparisons) can stream, as can a
-[count of indexed values](indexes.md#counting-distinct-albums).
+[count of indexed values or rowids](indexes.md#counting-distinct-albums).
 On a rowid table the summary can include [MIN and MAX of the rowid](indexes.md#resuming-an-import)
 or its INTEGER PRIMARY KEY alias. Each FILTER can leave its own result NULL.
 [Measurements](measurements.md#a-million-rows-one-summary) cover a table and a subquery.

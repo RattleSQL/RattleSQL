@@ -781,9 +781,12 @@ function showDuration(runs) {
 // The scalar query supplies the counts. The FILTER view supplies the
 // individual album IDs that explain why the two counts can add up to nine.
 function showAlbumTotals(run, cutoff, albums) {
-  const [started, remaining, tracks] = run.rows[cutoff][0];
+  const [started, remaining, done, todo] = run.rows[cutoff][0];
   document.getElementById('import-started').textContent = started;
   document.getElementById('import-remaining').textContent = remaining;
+  document.getElementById('import-done').textContent = done;
+  document.getElementById('import-todo').textContent = todo;
+  document.querySelector('#import-sets .bar').style.setProperty('--share', 100 * done / (done + todo) + '%');
   const lists = document.querySelectorAll('#import-sets ol');
   for (const list of lists) list.replaceChildren();
   const both = [];
@@ -802,9 +805,9 @@ function showAlbumTotals(run, cutoff, albums) {
     : both.length === 1 ? 'Album ' + both[0] + ' counts twice because it’s partly imported.'
     : 'Albums ' + both.join(' and ') + ' count twice. Both are partly imported.';
   document.getElementById('import-note').textContent =
-    cutoff + ' of ' + tracks + ' tracks imported. ' + started + ' + ' + remaining + ' = ' +
-    (started + remaining) + ' for ' + albums.length + ' albums. ' + overlap;
-  showClause(document.getElementById('import-sql'), run.sql, [cutoff, cutoff, 1, 8], 'count(DISTINCT');
+    done + ' + ' + todo + ' = ' + (done + todo) + ' tracks. Each track counts once. ' +
+    started + ' + ' + remaining + ' = ' + (started + remaining) + ' for ' + albums.length + ' albums. ' + overlap;
+  showClause(document.getElementById('import-sql'), run.sql, [cutoff, cutoff, cutoff, cutoff, 1, 8], 'count(DISTINCT');
 }
 
 function showImportProgress(sql, cutoff, [albums, left, share, mean]) {

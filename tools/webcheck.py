@@ -295,16 +295,19 @@ def check_imports(page, url):
         for key in keys:
             press(page, "#import-id", key)
         sql = totals["sql"]
-        for v in (cutoff, cutoff, 1, 8):
+        for v in (cutoff, cutoff, cutoff, cutoff, 1, 8):
             sql = sql.replace("?", str(v), 1)
         assert page.locator("#import-sql").text_content() == sql
         assert page.inner_text("#import-sql mark").startswith("count(DISTINCT")
         assert page.locator("#import-sql").evaluate("el => el.scrollWidth <= el.clientWidth")
-        started, remaining, tracks = totals["rows"][cutoff][0]
+        started, remaining, done, todo = totals["rows"][cutoff][0]
         assert page.inner_text("#import-started") == str(started)
         assert page.inner_text("#import-remaining") == str(remaining)
+        assert page.inner_text("#import-done") == str(done)
+        assert page.inner_text("#import-todo") == str(todo)
         assert page.inner_text("#import-note").startswith(
-            f"{cutoff} of {tracks} tracks imported. {started} + {remaining} = {started + remaining} for 8 albums. {overlap}")
+            f"{done} + {todo} = 76 tracks. Each track counts once. "
+            f"{started} + {remaining} = {started + remaining} for 8 albums. {overlap}")
     if page.viewport_size["width"] == 1280:
         displayed = page.locator("#import-id").evaluate("""slider => Array.from({length: 77}, (_, i) => {
             slider.value = i;
@@ -312,10 +315,12 @@ def check_imports(page, url):
             const counts = Array.from(document.querySelectorAll('#import-sets strong'), el => Number(el.textContent));
             const lists = Array.from(document.querySelectorAll('#import-sets ol'), list =>
                 Array.from(list.children, chip => [chip.textContent, chip.className]));
-            return [counts, ...lists];
+            const bar = document.querySelector('#import-sets .bar');
+            return [counts, parseFloat(bar.style.getPropertyValue('--share')), ...lists];
         })""")
-        for cutoff, (counts, started, remaining) in enumerate(displayed):
-            assert counts == totals["rows"][cutoff][0][:2]
+        for cutoff, (counts, share, started, remaining) in enumerate(displayed):
+            assert counts == totals["rows"][cutoff][0]
+            assert counts[2:] == [cutoff, 76 - cutoff] and abs(share - 100 * cutoff / 76) < 1e-6
             albums = runs["filter"]["rows"][cutoff]
             for chips, side in ((started, 0), (remaining, 1)):
                 expected = []
@@ -457,7 +462,7 @@ def coverage(page, url):
         range.selectNodeContents(th);
         return range.getClientRects().length === 1;
     }""")
-    for text in ("311 parameterized queries", "matched 309", "12,952 rows", "3,503 titles",
+    for text in ("317 parameterized queries", "matched 315", "12,960 rows", "3,503 titles",
                  "you get 210", "all 412", "977 tracks", "Composer IS ?", "Composer = ?", "matched SQLite on all 63",
                  "rejected all four invalid queries"):
         assert text in page.inner_text("#engines")
