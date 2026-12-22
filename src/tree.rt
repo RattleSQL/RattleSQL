@@ -15,7 +15,7 @@ pub enum Access {
     Table,
     Index,    // physical inspection or a WITHOUT ROWID primary tree
     KeyScan,  // EXISTS can test the rowid suffix, without seeking the key
-    GroupKeys(usize), // physical source column of adjacent (key, rowid) runs
+    GroupKeys(usize, bool), // physical column and declared DESC of (key, rowid) runs
     Covering, // seek a two-field secondary index
     Lookup(u32), // follow its rowids into this table root
 }
@@ -35,17 +35,19 @@ pub struct Bounds {
 }
 
 impl Bounds {
+    pub fn index_desc(&self) -> bool { matches!(self.access, Access::GroupKeys(_, true)) }
+
     pub fn table(&self) -> bool { matches!(self.access, Access::Table) }
     pub fn secondary(&self) -> bool {
         matches!(self.access, Access::Covering | Access::Lookup(_))
-            || (matches!(self.access, Access::GroupKeys(_)) && self.filter.is_some())
+            || (matches!(self.access, Access::GroupKeys(..)) && self.filter.is_some())
     }
 
     pub fn accepts(&self, row: &Row) -> Check<bool> {
         if let Some(key) = self.filter {
             let value = row.fields.get(key).ok_or("missing filter field")?;
             if !self.test.accepts(value)? {
-                if matches!(self.access, Access::Covering | Access::GroupKeys(_)) {
+                if matches!(self.access, Access::Covering | Access::GroupKeys(..)) {
                     return Err("index key outside search interval");
                 }
                 if matches!(self.access, Access::Lookup(_)) { return Err("index key mismatch"); }
@@ -458,14 +460,14 @@ fn points<F: FnMut(Row) -> Check<Flow>>(db: &Snapshot, root: u32, b: &Bounds, it
     }
     order.sort_unstable_by(|a, c| {
         let side = crate::sort::compare(&items[*a], &items[*c], false);
-        if b.desc { 0.cmp(&side) } else { side.cmp(&0) }
+        if b.desc != b.index_desc() { 0.cmp(&side) } else { side.cmp(&0) }
     });
     order.dedup_by(|a, c| crate::sort::compare(&items[*a], &items[*c], false) == 0);
     let mut probe = Bounds::all();
     probe.access = match b.access {
         Access::Lookup(table) => Access::Lookup(table),
         Access::Covering => Access::Covering,
-        Access::GroupKeys(key) => Access::GroupKeys(key),
+        Access::GroupKeys(key, desc) => Access::GroupKeys(key, desc),
         _ => return Err("expected secondary index"),
     };
     probe.selected = b.selected.to_vec();

@@ -97,15 +97,16 @@ impl<'a> Page<'a> {
         payload(scan, cell, len, None)
     }
 
-    // Find the first entry in or above the interval, or the first one
-    // strictly above. Both boundaries may split a group of duplicate keys.
+    // Find the start or end of the interval in physical slot order.
+    // DESC puts larger keys first. The walk direction only affects emission.
     fn boundary(&self, scan: &mut Scan<'_, '_>, spills: &mut Spills, upper: bool) -> Check<usize> {
         let mut lo = 0;
         let mut hi = self.cells;
         while lo < hi {
             let mid = wire::midpoint(lo, hi);
             let pos = self.probe(scan, spills, mid)?;
-            if pos < 0 || (upper && pos == 0) { lo = mid + 1; } else { hi = mid; }
+            let before = if scan.bounds.index_desc() { pos > 0 } else { pos < 0 };
+            if before || (upper && pos == 0) { lo = mid + 1; } else { hi = mid; }
         }
         Ok(lo)
     }

@@ -31,6 +31,9 @@ class GroupTests(DatabaseCase):
             self.cli("SELECT count(*) FROM (SELECT quote(k) AS q FROM t GROUP BY k ORDER BY k) WHERE q='3'",
                      error=True)
             self.compare("SELECT k,count(*) FROM t GROUP BY k ORDER BY k",
+                         "SELECT k,count(*) FROM t WHERE k>=3 GROUP BY k ORDER BY k",
+                         "SELECT k,count(*) FROM t NOT INDEXED WHERE k>=3 GROUP BY k ORDER BY k",
+                         "SELECT k,count(*) FROM t WHERE k>=3 GROUP BY k ORDER BY k DESC",
                          "SELECT quote(k),hex(k),count(*) FROM t GROUP BY k ORDER BY k",
                          "SELECT count(*) FROM (SELECT quote(k) AS q FROM t GROUP BY k ORDER BY k LIMIT 1) WHERE q='3'")
         rows = [(k,) for k in [None, -4.0, -4, 3, 3.0, "a", "B", b"z"] * 150]
@@ -42,7 +45,38 @@ class GroupTests(DatabaseCase):
                 self.compare("SELECT k,count(*)" + tail,
                              "SELECT k,min(rowid)" + tail,
                              "SELECT k,max(rowid)" + tail + " LIMIT 3 OFFSET 1")
-        self.cli("SELECT k,count(*) FROM t INDEXED BY ix WHERE k>1 GROUP BY k", error=True)
+        self.compare("SELECT k,count(*) FROM t INDEXED BY ix WHERE k>1 GROUP BY k ORDER BY k")
+
+    def test_descending_group_bounds(self):
+        # Issue #1 follow-up. Include the separators within the tie, or
+        # exclude the entire run, regardless of which rowid supplies its type.
+        ddl = "CREATE TABLE t(k); CREATE INDEX ix ON t(k DESC);"
+        for size, (first, last) in itertools.product((512, 4096), ((3, 3.0), (3.0, 3))):
+            rows = [(None,), (2,), (first,)] + [(3,)] * 1300 + [(last,), (4,), (5,)]
+            self.create(ddl, size, rows)
+            self.assertEqual(self.file.read_bytes()[size*2], 2)
+            # A strict seek should decode only the two surviving keys.
+            sql = "SELECT k,count(*) FROM t WHERE k>3 GROUP BY k ORDER BY k"
+            run = subprocess.run([BINARY, self.file, "--stats", sql], check=True, timeout=10,
+                                 text=True, capture_output=True)
+            stats = dict(field.split("=") for field in run.stderr.splitlines()[-1].split())
+            self.assertEqual(stats["root"], "3")
+            self.assertEqual(stats["records_decoded"], "2")
+            for where, order in itertools.product(
+                    ("k>=3", "k>3", "k<=3", "k<3", "k BETWEEN 3 AND 4", "k BETWEEN 2 AND 3",
+                     "k BETWEEN 3 AND 3", "k BETWEEN 6 AND 8", "k=3", "k IS NULL", "k IS NOT NULL",
+                     "k IN (4,3,2,3,NULL)"), ("k", "k DESC")):
+                tail = f" WHERE {where} GROUP BY k ORDER BY {order}"
+                self.compare("SELECT k,count(*) FROM t" + tail,
+                             "SELECT k,count(*) FROM t INDEXED BY ix" + tail + " LIMIT 2 OFFSET 1")
+
+    def test_descending_group_table_fallback(self):
+        self.create("CREATE TABLE t(k,s); CREATE INDEX ix ON t(k DESC);", 512,
+                    [(3.0, 1), (3, 1), (4, 2)])
+        sql = "SELECT k,count(*) FROM t {} WHERE k BETWEEN 1 AND 4 AND s=1 GROUP BY k ORDER BY k"
+        self.assertIn("ambiguous numeric group", self.cli(sql.format(""), error=True))
+        self.compare(sql.format("NOT INDEXED"), sql.format("") + " DESC", sql.format("").replace("s=1", "s=2"))
+        self.cli(sql.format("INDEXED BY ix"), error=True)
 
     def test_ordered_counts(self):
         # A descending index walk takes the last rowid in a numeric tie.

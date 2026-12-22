@@ -1174,6 +1174,11 @@ def parameter_cases(path):
                       ("WITH q AS (SELECT s=? AS flag,count(*) AS n FROM sample GROUP BY flag) "
                        "SELECT flag,n FROM q WHERE n>=? ORDER BY n,flag", ["7",1]),
                       ("SELECT k,count(*) AS n FROM ties GROUP BY k ORDER BY k LIMIT ? OFFSET ?", [2, 1]),
+                      ("SELECT k,count(*) AS n FROM ties WHERE k>=? GROUP BY k ORDER BY k", [3]),
+                      ("SELECT k,count(*) AS n FROM ties WHERE k>? GROUP BY k ORDER BY k LIMIT ?", [3, 1]),
+                      ("SELECT k,count(*) AS n FROM ties INDEXED BY descending_keys "
+                       "WHERE k BETWEEN ? AND ? GROUP BY k ORDER BY k DESC LIMIT ? OFFSET ?", [3, 4, 1, 1]),
+                      ("SELECT k,count(*) AS n FROM ties WHERE k IN (?,?,?) GROUP BY k ORDER BY k", [4, 3, 4]),
                       ("SELECT k,count(*) AS n FROM ties INDEXED BY descending_keys "
                        "GROUP BY k ORDER BY k DESC LIMIT ? OFFSET ?", [2, 1]),
                       ("SELECT count(*) FROM sample GROUP BY raw=? ORDER BY raw=?", ["a\0b"]*2),

@@ -24,7 +24,7 @@ These are proposed release targets. Publish evidence and remaining incompatibili
 Passing a finite query set measures that workload alone. Track silent mismatches separately from refusals.
 
 - v0.3. Match typed GROUP BY results on DESC indexes, including [#1](https://github.com/RattleSQL/RattleSQL/issues/1).
-  Extend full scans to bounded seeks. Test mixed numeric ties and reverse pagination in both drivers.
+  Bounded grouped seeks cover mixed ties and reverse pagination. Keep test_descending_group_bounds.
 - v0.4. Create user-defined tables and maintain multi-page indexes across INSERT, UPDATE and DELETE.
   Exercise splits, merges, free pages, constraints and overflow. Reopen and edit in SQLite after each batch.
 - v0.5. Commit or roll back single-writer transactions from Python and Node. Kill the writer at each sync,
@@ -61,7 +61,7 @@ The C API accepts paths and complete byte images. Column names arrive before sca
   shared library, then the current packages in fresh processes. Set `RATTLESQL_PREVIOUS` to reuse old builds.
   New drivers reject the old engine on import. Node must resolve native symbols before the first query.
 - `make bindings-corpus bindings-node-corpus` compares [91 queries](docs/corpus.md) with SQLite.
-  [1,568 binding cases](bindings/fixture.py) also compare integer, text, BLOB and NULL parameters on both sources.
+  [1,572 binding cases](bindings/fixture.py) also compare integer, text, BLOB and NULL parameters on both sources.
   [BINARY equality and text ranges](docs/indexes.md#text-and-blob-parameters) can use a covering index.
   `make bindings-indexes` compares the Linux read traces with scans. Byte seeks need BINARY.
   [Parameter slices](bindings/README.md#what-was-checked) have checked bounds and contents.

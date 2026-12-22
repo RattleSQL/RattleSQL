@@ -506,9 +506,9 @@ impl Execution<'_> {
             return Ok(Stats { root: 0, pages_visited: 0, records_decoded: 0, second: None, extra: Vec::new(), matched });
         }
         if let Some(groups) = &plan.groups {
-            if groups.explicit && matches!(plan.bounds.access, tree::Access::GroupKeys(_)) {
+            if groups.explicit && matches!(plan.bounds.access, tree::Access::GroupKeys(..)) {
                 let mut counts = group::OrderedCounts::new(groups, &plan.transforms, &plan.slots,
-                                                          &plan.real, plan.bounds.desc);
+                                                          &plan.real, &plan.bounds);
                 let mut stats = self.rows(progress, |row| {
                     counts.step(row)?;
                     Ok(tree::Flow::More)
@@ -518,13 +518,13 @@ impl Execution<'_> {
                 return Ok(stats);
             }
             let mut input = sort::Buffer::new();
-            let mut stream = if let tree::Access::GroupKeys(key) = plan.bounds.access {
+            let mut stream = if let tree::Access::GroupKeys(key, _) = plan.bounds.access {
                 Some(groups.ordered_summary(&plan.slots, plan.real[key]))
             } else { groups.stream(&plan.slots, plan.real.len()) };
             let width = group_width(groups, plan.real.len());
             let mut stats = self.rows(progress, |mut row| {
                 // Ordered summaries evaluate comparisons directly on (key, rowid).
-                if !matches!(plan.bounds.access, tree::Access::GroupKeys(_)) {
+                if !matches!(plan.bounds.access, tree::Access::GroupKeys(..)) {
                     function::append_keys(&mut row, plan.real.len(), &groups.computed)?;
                 }
                 if let Some(summary) = &mut stream {

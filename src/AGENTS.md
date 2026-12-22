@@ -324,7 +324,9 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   test_comparison_interval_pages and compare the first four tracks in make catalogue.
   Reverse the walk when native ORDER BY and declared index direction differ. DESC affects only the key.
   Validate rowid ties by walk direction. Render quote/hex after selecting the representative.
-  Keep test_descending_group_ties. Leave DESC seeks disabled until bounds respect physical order.
+  Seek in physical index order on every page. For IN, order probes by logical key direction and preserve
+  the declared index direction in each probe. Check test_descending_group_bounds and test_descending_group_ties.
+  Guard mixed numeric ties on table fallback. Keep test_descending_group_table_fallback.
   Check test_ordered_counts,
   test_unordered_group_index and test_ordered_group_progress. Count interior entries in make indexes.
   An explicit COLLATE can change which equal value SQLite reads first. Keep the separate sort.

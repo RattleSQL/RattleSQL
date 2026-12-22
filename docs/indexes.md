@@ -230,17 +230,24 @@ rows above, a descending page and the last seven groups through the checked
 CLI, Python and Node.
 
 Group by one column of a rowid table with a complete BINARY index and no join.
-An unfiltered group scan accepts either index direction. Seeks still require an ascending index.
+Grouped scans, one-sided numeric bounds, BETWEEN and IN probes accept either index direction.
+For two inclusive numeric bounds use BETWEEN. Separate inequalities may fall back to a scan.
+Scalar summaries still need an ascending index for a seek.
 
 Index direction can change the type of the result. Insert `3.0` then `3` into an untyped column `k`
 with an index on `k DESC`. For `SELECT k,count(*) FROM t GROUP BY k ORDER BY k` SQLite walks
 backwards and sees the integer first. Both readers return `[3,2]`. With `NOT INDEXED` the real
-comes first and both return `[3.0,2]`. SQL leaves the choice of representative unspecified.
+comes first and both return `[3.0,2]`. Adding `WHERE k >= 3` preserves those results.
+A strict bound such as `k > 3` skips the entire tie, even across index pages.
+SQL leaves the choice of representative unspecified.
+
+When another filter forces a table scan, SQLite may still use the descending index.
+For an ascending group key with a mixed numeric tie, RattleSQL can reject that fallback.
+Use `NOT INDEXED` in both engines to request table order explicitly.
 RattleSQL rejects outer filters on unbounded encoded group keys such as `quote(k)` because moving
 the filter before grouping can change the result.
 
-Each aggregate FILTER
-must use only the indexed value, the rowid or constants.
+Each aggregate FILTER must use only the indexed value, the rowid or constants.
 The reader counts adjacent keys, including entries on interior pages.
 For the NULL group, `count(*)` includes every row and `count(AlbumId)`
 returns zero. HAVING runs after each complete group.
@@ -839,6 +846,7 @@ and header. The reader delivered no aggregate row.
 ## When the planner can choose this path
 
 * Use a single-column ascending index without a partial predicate or expression.
+  Grouped scans can also use a descending BINARY index as described above.
   Equality, one-sided bounds and BETWEEN accept signed integers or finite REAL
   literals on INTEGER, REAL, NUMERIC, DECIMAL or untyped columns. `!=` and `<>` require a scan. NULLs sort before
   numbers and never satisfy a numeric comparison. TEXT and BLOB sort after

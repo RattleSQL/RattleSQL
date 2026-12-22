@@ -205,7 +205,7 @@ impl HavingStep {
 }
 
 pub struct Groups {
-    pub index_desc: bool, // DESC changes key order only. Rowid ties always ascend on disk.
+    pub guard_ties: bool,
     pub selector: Option<usize>,
     pub explicit: bool, // GROUP BY a constant still suppresses the empty group
     pub by: Vec<(usize, Direction)>,
@@ -735,6 +735,7 @@ pub struct OrderedCounts<'a> {
     expressions: &'a [(usize, Transform)],
     real: bool,
     desc: bool,
+    index_desc: bool,
     use_last_key: bool,
     key: Option<Value>,
     previous: i64, // includes entries that WHERE rejects
@@ -754,7 +755,8 @@ pub struct OrderedCounts<'a> {
 
 impl<'a> OrderedCounts<'a> {
     pub fn new(groups: &'a Groups, expressions: &'a [(usize, Transform)], slots: &[usize],
-               real: &[bool], desc: bool) -> Self {
+               real: &[bool], bounds: &crate::tree::Bounds) -> Self {
+        let desc = bounds.desc;
         // A surrounding SELECT may have narrowed the page since planning.
         let (skip, take) = if groups.index_page() { (groups.order.skip, groups.order.take) }
                            else { (0, usize::MAX) };
@@ -779,7 +781,7 @@ impl<'a> OrderedCounts<'a> {
                 measures.push(OrderedMeasure { output, predicate, argument, seen: 0, state: Running::new(), endpoint: None });
             }
         }
-        Self { groups, expressions, real: real[groups.by[0].0], desc, use_last_key, encoded,
+        Self { groups, expressions, real: real[groups.by[0].0], desc, index_desc: bounds.index_desc(), use_last_key, encoded,
                key: None, previous: 0, first: 0, last: 0, count: 0, skip, take, measures,
                flags: groups.computed.iter().map(|_| None).collect(),
                position: 0, typed: vec![false; groups.kinds.len()], result: Buffer::new(), room: BYTES }
@@ -787,7 +789,7 @@ impl<'a> OrderedCounts<'a> {
 
     pub fn step(&mut self, mut row: Row) -> Check<()> {
         let [key, Value::Integer(id)] = &row.fields[..] else { return Err("invalid covering entry"); };
-        if new_run(self.key.as_ref(), self.previous, key, *id, self.real, self.desc, self.groups.index_desc)? {
+        if new_run(self.key.as_ref(), self.previous, key, *id, self.real, self.desc, self.index_desc)? {
             self.flush()?;
         }
         self.previous = *id;
@@ -1161,6 +1163,13 @@ impl Groups {
                 end += 1;
             }
             let ids = &sorted[start..end];
+            if self.guard_ties && ids.len() > 1 {
+                let is_real = |id: usize| matches!(rows[id].fields[self.by[0].0], Value::Real(_));
+                let first = is_real(ids[0]);
+                if ids.iter().any(|&id| is_real(id) != first) {
+                    return Err("ambiguous numeric group on table fallback");
+                }
+            }
             let mut chosen = Running::new();
             let mut key_row = ids.first().copied();
             if let Some(i) = self.selector {

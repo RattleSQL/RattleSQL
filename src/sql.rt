@@ -5048,8 +5048,8 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
             candidate(schema, &name, &cols[key].name, &hint)
                 .map(|index| (index, false))
                 .or_else(|| {
-                    // Range seeks and scalar aggregates still require ascending keys.
-                    if !explicit || filtered { return None; }
+                    // Scalar aggregates still require ascending keys.
+                    if !explicit { return None; }
                     index_candidate(schema, &name, &cols[key].name, &hint, true).map(|index| (index, true))
                 })
                 .filter(|_| !filtered || take_index_test(&mut bounds, key, true))
@@ -5059,7 +5059,7 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
         let index_desc = matches!(ordered, Some((_, _, true)));
         if let Some((index, key, _)) = ordered {
             root = index;
-            bounds.access = Access::GroupKeys(key);
+            bounds.access = Access::GroupKeys(key, index_desc);
             index_filters(&mut filters, key, cols.len())?;
             for (source, op) in &mut computed {
                 *source = index_slot(*source, key, cols.len())?;
@@ -5138,7 +5138,15 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
         if ordered.is_some() { order.bound_groups(kinds.len()); }
         bounds.offset = 0;
         if bounds.limit != 0 { bounds.limit = usize::MAX; }
-        let groups = Some(Groups { selector, explicit, index_desc, by, kinds, filters, index_where, projection, order, having, computed });
+        // A predicate on another column can force a table sort here while
+        // SQLite walks a DESC index backwards. Only mixed numeric ties
+        // expose that choice. Do not silently change their storage class.
+        let guard_ties = ordered.is_none() && single_rowid && filtered && explicit && bounds.table()
+            && hint.is_none() && by.len() == 1 && by[0].0 < cols.len() && !real[by[0].0]
+            && order.keys.len() == 1 && order.keys[0].1 == ASC && slots.get(order.keys[0].0) == Some(&by[0].0)
+            && index_candidate(schema, &name, &cols[by[0].0].name, &hint, true).is_some();
+        let groups = Some(Groups { selector, explicit, guard_ties, by, kinds, filters, index_where,
+                                   projection, order, having, computed });
         return Ok(Plan { constants: None, transforms, membership, calculations, root, bounds, slots, real, column_names, join, sort: None, groups });
     }
 
