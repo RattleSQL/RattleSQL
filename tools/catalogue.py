@@ -2694,6 +2694,14 @@ TITLE_INTERVALS = [
                       "GROUP BY Name ORDER BY Name DESC LIMIT 5", TITLE_PREFIX[::-1], (5, 3, 210)),
     ("prefix exclusion", "SELECT Name,count(*) AS tracks FROM Titles WHERE Name>=? AND Name<? AND TrackId!=? "
                          "GROUP BY Name ORDER BY Name LIMIT 5", [*TITLE_PREFIX, 2887], (5, 3, 210)),
+    ("skip first track", "SELECT Name,TrackId FROM Titles WHERE Name>=? AND Name<? AND TrackId!=? "
+                         "ORDER BY Name,TrackId LIMIT 5", [*TITLE_PREFIX, 2887], (5, 2, 6)),
+    ("remaining tracks", "SELECT count(*) AS tracks FROM Titles WHERE Name>=? AND Name<? AND TrackId!=?",
+                         [*TITLE_PREFIX, 2887], (1, 3, 210)),
+    ("skip IDs", "SELECT Name,TrackId FROM Titles WHERE Name>=? AND Name<? AND (TrackId<? OR TrackId>?) "
+                 "ORDER BY Name,TrackId LIMIT 5", [*TITLE_PREFIX, 1260, 1440], (5, 2, 9)),
+    ("skip one copy", "SELECT Name,TrackId FROM Titles WHERE TrackId!=? AND Name<=? AND Name>? "
+                      "ORDER BY Name DESC,TrackId DESC LIMIT 5 OFFSET 2", [1322, TITLE_HIGH, TITLE_LOW], (5, 2, 8)),
 ]
 
 

@@ -3389,9 +3389,17 @@ pub struct Plan {
     pub sort: Option<Order>,
 }
 
-// Extract one required key test only after the complete group has an
-// eligible index. A failed attempt must leave the table plan untouched.
-fn group_seek(bounds: &mut Bounds, key: usize) -> bool {
+// A secondary record holds the signed rowid in its second field.
+// Both covering scans and ordered groups can test it before OFFSET.
+fn index_rowids(program: &mut [Step]) -> Check<()> {
+    remap_filter(program, |slot| {
+        if slot.is_none() { Ok(1) } else { Err("expected rowid predicate") }
+    })
+}
+
+// Extract one required key test only after selecting an eligible index.
+// A failed attempt must leave the table plan untouched.
+fn take_index_test(bounds: &mut Bounds, key: usize) -> bool {
     if bounds.program.is_empty() {
         return bounds.filter == Some(key) && (bounds.test.seekable() || bounds.test.points().is_some());
     }
@@ -4865,8 +4873,8 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
     // traversal reverses both. Equality leaves only the tie to order.
     // Streamed primary keys are non-NULL. A secondary interval either
     // excludes NULL or selects only NULLs, so explicit placement agrees.
-    let index_order = keys.len() < 2 || (keys.len() == 2 && order == bounds.filter
-        && keys[1].0 == cols.len() && (equality || keys[1].1.desc == keys[0].1.desc));
+    let rowid_tie = keys.len() == 2 && keys[1].0 == cols.len() && (equality || keys[1].1.desc == keys[0].1.desc);
+    let index_order = keys.len() < 2 || (order == bounds.filter && rowid_tie);
     if !keys.is_empty() { bounds.desc = keys[0].1.desc; }
     finish(&mut t, params, &mut next, &mut bounds, unshadowed(&table))?;
 
@@ -5002,7 +5010,7 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
             }).or_else(|| {
                 // Comparisons, distinct rowids and rowid extrema can use a
                 // covering WHERE interval. Prefer an existing rowid bound
-                // unless the caller chose the index. group_seek checks
+                // unless the caller chose the index. take_index_test checks
                 // that the key is required and preserves residual tests.
                 let extrema = kinds.iter().any(|k| matches!(k, Kind::Min | Kind::Max));
                 if !filtered || (computed.is_empty() && !extrema && !distinct_rowid)
@@ -5027,7 +5035,7 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
                 _ => false,
             })).and_then(|key| {
             candidate(schema, &name, &cols[key].name, &hint)
-                .filter(|_| !filtered || group_seek(&mut bounds, key))
+                .filter(|_| !filtered || take_index_test(&mut bounds, key))
                 .map(|index| (index, key))
         });
         let mut index_where = Vec::new();
@@ -5044,9 +5052,7 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
             // Point probes build their own Bounds. Keep the complete residual
             // with the group so each probe tests it after checking index order.
             index_where = std::mem::take(&mut bounds.program);
-            remap_filter(&mut index_where, |slot| {
-                if slot.is_none() { Ok(1) } else { Err("expected rowid predicate") }
-            })?;
+            index_rowids(&mut index_where)?;
             // Only a resolved rowid is guaranteed non-NULL, including in
             // the NULL key group. Names and hidden operands are bound now.
             for i in 0..kinds.len() {
@@ -5196,20 +5202,32 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
         }
     }
 
+    // A text interval with extra rowid tests can stream in a fully
+    // specified order. Prefer a bounded rowid scan unless forced. Keep
+    // the table program intact until the projection and index both fit.
+    let residual_key = if !nested && single_rowid && bounds.filter.is_none() && (count || rowid_tie)
+        && (forced || (bounds.low == i64::MIN && bounds.high == i64::MAX)) {
+        bounds.program.iter().find_map(|step| match step {
+            Step::Compare(Some(key), test) if test.text_span().is_some() => Some(*key),
+            _ => None,
+        })
+    } else { None };
+
     // A covering index contains the filtered field followed by the true
     // rowid. Re-map projections only when every output slot is available.
-    if let Some(key) = bounds.filter {
+    if let Some(key) = bounds.filter.or(residual_key) {
         // Open numeric bounds can include stored TEXT. IN probes
         // also arrive in BINARY order even when ORDER BY overrides it.
-        let text_order = order == Some(key) && (bounds.test.text_span().is_some()
+        let text_order = order == Some(key) && (residual_key.is_some() || bounds.test.text_span().is_some()
             || matches!(bounds.test, Test::Above(_, _) | Test::Present)
             || matches!(&bounds.test, Test::List(items, _) if items.iter().any(|v| matches!(v, Value::Text(_)))));
         let ordered = !text_order || (cols[key].binary() && keys[0].1.collation == Collation::Binary);
         // Across several equality probes only index order is preserved.
         // Keep unordered pages in their original table order unless forced.
         let list = bounds.test.points().is_some() && (order == Some(key) || bounds.count_only || forced);
-        let eligible = index_order && ordered
-                       && (list || bounds.test.seekable()) && !matches!(hint, Some(Indexed::NotIndexed))
+        let seek = if residual_key.is_some() { count || rowid_tie }
+            else { index_order && (list || bounds.test.seekable()) };
+        let eligible = seek && ordered && !matches!(hint, Some(Indexed::NotIndexed))
                        && (order.is_none() || order == Some(key)
                                         || (equality && order == Some(cols.len())));
         let mut covered = true;
@@ -5225,7 +5243,9 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
         // A fixed key leaves strictly ordered rowids even when it is NULL.
         let lookup = list || equality;
         if eligible && (covered || lookup) {
-            if let Some(index) = candidate(schema, &name, &cols[key].name, &hint) {
+            if let Some(index) = candidate(schema, &name, &cols[key].name, &hint)
+                .filter(|_| residual_key.is_none() || take_index_test(&mut bounds, key)) {
+                if residual_key.is_some() { index_rowids(&mut bounds.program)?; }
                 if keys.len() == 2 { bounds.desc = keys[1].1.desc; }
                 else if equality && order == Some(key) { bounds.desc = false; }
                 if covered {

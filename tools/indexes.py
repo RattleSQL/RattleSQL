@@ -156,6 +156,11 @@ def code_pages(trees):
         yield (label, f"SELECT code,count(*) FROM events WHERE {where} "
                "GROUP BY code ORDER BY code DESC LIMIT ? OFFSET ?", [*params, 5, 5],
                (trees["code"][0], 3, 10))
+    # The first of 100,000 codes in descending order has ID 500001.
+    # Reject it before skipping the next four qualifying entries.
+    yield ("Code skip", "SELECT code,id FROM events WHERE code>=? AND code<? AND id!=? "
+           "ORDER BY code DESC,id DESC LIMIT ? OFFSET ?", ["T4", "T5", 500001, 5, 4],
+           (trees["code"][0], 3, 10))
     # The smallest code is empty. Excluding T000010 moves that empty
     # string onto the requested page. NULL must never take its place.
     for op, decoded in (("<", 9), ("<=", 10)):
@@ -288,6 +293,13 @@ def grouped_counts(path):
             visits = measure(path, sql, answer, tree[0], ordered=True, params=params)
             if len(answer) != 5 or visits != tree[1:]:
                 raise ValueError(f"unexpected {label} page: {visits}")
+            if label == "Code skip":
+                if answer != [(f"T{total-i}", i) for i in range(500006, 500011)]:
+                    raise ValueError(f"excluded ID changed the page offset: {answer}")
+                scan = sql.replace("FROM events", "FROM events NOT INDEXED")
+                full = measure(path, scan, answer, trees["events"][0], ordered=True, params=params)
+                if full != trees["events"][1:]:
+                    raise ValueError(f"unexpected code table scan: {full}")
             if label in ("Code <", "Code <="):
                 first = 5 if label == "Code <" else 6
                 if answer != [(f"T{i:06d}" if i > 1 else "", 1) for i in range(first, first-5, -1)]:
@@ -338,7 +350,7 @@ def grouped_counts(path):
                                                         (366, 944, 1, 943, 366)]
                                         or any(n != early + late for _, n, early, late, _ in answer)):
                 raise ValueError(f"filtered counts lost a group or an entry: {answer}")
-            print(f"{label} after {params[-1]:,} groups: {answer} on {visits[0]:,} pages, {visits[1]:,} entries")
+            print(f"{label} at offset {params[-1]:,}: {answer} on {visits[0]:,} pages, {visits[1]:,} entries")
         root, pages, entries = trees["category"]
         interior, = db.execute("SELECT sum(ncell) FROM dbstat WHERE name='by_category' AND pagetype='internal'").fetchone()
         rows = list(db.execute(select.format("NOT INDEXED") + "ORDER BY category"))

@@ -2505,7 +2505,8 @@ A WHERE filter can [seek a covering index](indexes.md#seeking-a-range-of-titles)
 with `<`, `<=` or `BETWEEN` and text bounds. Pair a lower and upper bound on
 the same column with AND to include or exclude each end independently.
 For example, `Name >= 'The ' AND Name < 'The!'` selects titles beginning with
-the exact bytes `The` followed by a space.
+the exact bytes `The` followed by a space. A covering index can also
+[exclude an ID](indexes.md#skipping-a-result-before-offset) before pagination.
 A stored BLOB sorts above the upper endpoint and falls outside those filters.
 Other ordered text comparisons require stored text or NULL.
 

@@ -142,7 +142,11 @@ fn walk<F: FnMut(Row) -> Check<crate::tree::Flow>>(
             let slot = if b.desc { child - 1 } else { child };
             // The primary key is in the record itself. Never emit a synthetic rowid.
             let row = p.read(scan, &mut spills, slot)?;
-            if b.secondary() && row.fields.len() != 2 { return Err("invalid covering entry"); }
+            // Interior hits can bypass both boundary probes. Check the
+            // suffix before a predicate or projection can consume it.
+            if b.secondary() && !matches!(&row.fields[..], [_, Value::Integer(_)]) {
+                return Err("invalid covering entry");
+            }
             scan.accept(row, emit)?;
         }
     }

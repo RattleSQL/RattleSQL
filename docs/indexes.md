@@ -702,7 +702,7 @@ matches. Use `ORDER BY Name DESC, TrackId DESC` to page backwards through ties.
 
 `make catalogue` copies Chinook track IDs and titles into a disposable
 `Titles(TrackId INTEGER PRIMARY KEY, Name TEXT)` table and builds an index
-on Name. Fourteen requests run against SQLite 3.53.1 through the checked CLI,
+on Name. Eighteen requests run against SQLite 3.53.1 through the checked CLI,
 Python and Node.js with a forced scan, a forced index and automatic planning.
 `make turso-compare` repeats the automatic plans on a fresh copy with
 [pyturso 0.8.4](dialect.md#three-engines).
@@ -736,6 +736,11 @@ decodes five entries. Counting all 210 matches with `count(*)` visits
 three pages and decodes none. Both queries used to scan 3,503 table rows.
 The match is case sensitive. Lowercase “the” falls outside this range.
 
+Add `AND TrackId != 2887` to hide “The 23rd Psalm”. The index stores each
+track ID beside its title, so RattleSQL reads six entries to return five.
+“The Aftermath” now comes first. Counting the 209 remaining tracks requires
+checking all 210 IDs, still on just three pages.
+
 ### Ten out of a million
 
 ```sql
@@ -753,13 +758,27 @@ ORDER BY code;
 Run `RATTLESQL_BIN=bazel-bin/rattlesql make indexes` after `make proof`.
 The [events fixture](../tools/indexes.py) uses SQLite 3.53.1 and 4,096-byte
 pages. Both examples exclude schema visits. `make text-seeks` checks
-five [five-row pages](measurements.md#five-groups-from-three-index-pages) in reverse order through the CLI and both drivers.
+six [five-row pages](measurements.md#five-groups-from-three-index-pages) in reverse order through the CLI and both drivers.
 
 The smallest code is the empty string. The next is `T000002`.
 On the same million rows, `code < 'T000010'` returns nine codes and
 `code <= 'T000010'` returns ten. Both visit three index pages and skip
 the NULL. With a descending sort and `LIMIT 5 OFFSET 4`, only the strict
 comparison reaches the empty string.
+
+### Skipping a result before OFFSET
+
+```sql
+SELECT code, id FROM events
+WHERE code >= 'T4' AND code < 'T5' AND id != 500001
+ORDER BY code DESC, id DESC LIMIT 5 OFFSET 4;
+```
+
+On the same million rows, **100,000 codes** begin with T4.
+The first, T499999, has the excluded ID. The reader skips the next
+four matches and returns T499994 through T499990. It visits three
+index pages and decodes ten entries. Forcing a table scan visits
+6,511 pages and decodes all one million rows.
 
 ## Text and BLOB parameters
 
@@ -819,6 +838,9 @@ and header. The reader delivered no aggregate row.
   Two adjacent AND terms can bound the same key in either order. Use `>` or `>=` at
   the low end and `<` or `<=` at the high end. Each strict comparison skips all ties.
   Lower bounds alone, NULL endpoints and NOT BETWEEN still use scans.
+  A required interval can also [filter rowids](#skipping-a-result-before-offset)
+  for `count(*)` or a page ordered by key and rowid in the same direction.
+  An existing rowid bound takes priority unless you request the index.
 * A covering query projects the indexed key, rowid or its aliases, or asks for
   `count(*)`. [Grouping by the key](#counting-a-range-of-albums) also supports
   counts and rowid extrema. With one fixed key, including NULL, other projections can use the

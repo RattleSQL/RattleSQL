@@ -520,6 +520,9 @@ class TypedParameters(unittest.TestCase):
                     for where, params in ((f"state{left}? AND state{right}?", (lo, hi)),
                                           (f"state{right}? AND state{left}?", (hi, lo))):
                         self.compare_page(ref, db, "SELECT state,id" + base + where + page, (*params, 5, 3))
+                        filtered = base + where + " AND (id<? OR id>?)"
+                        self.compare_page(ref, db, "SELECT state,id" + filtered + page, (*params, 7, 19, 4, 2))
+                        self.compare_page(ref, db, "SELECT count(*)" + filtered, (*params, 7, 19))
                         self.compare_page(ref, db, "SELECT state,count(*),max(id)" + base + where + group,
                                           (*params, 2, 5, 0))
         self.assertEqual(self.path.read_bytes(), self.image)

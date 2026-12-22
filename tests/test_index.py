@@ -186,6 +186,63 @@ class NumericFilterTests(DatabaseCase):
         self.compare("SELECT v FROM t WHERE k>='A' AND k<'c' ORDER BY id")
         self.cli("SELECT v FROM t INDEXED BY ix WHERE k>='A' AND k<'c'", error=True)
 
+    def test_text_range_rowids(self):
+        # Like Turso's indexed-by-correlated-rowid-from-covering-index,
+        # the smallest key has the larger ID. The index row has no table id
+        # of its own. Read the signed suffix, including on spilled keys.
+        prefix = "甲"*600
+        keys = ["B", "A", "a", "é", prefix, prefix+"z", None, b"X"]
+        ids = [-(2**63), *range(-118, 120), 2**63-1]
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,k TEXT,v TEXT); CREATE INDEX ix ON t(k)", 512,
+                    [(i, k, str(i)) for i, k in zip(ids, keys*30)])
+        self.assertEqual(self.file.read_bytes()[1024], 2)
+        for test in ("k>='A' AND k<'雪' AND id!=1", "id>0 AND k BETWEEN 'A' AND '雪'",
+                     "k>'B' AND k<='雪' AND (id<0 OR id>90)", "k<='é' AND NOT (id<0 OR id>20)",
+                     f"k<='{prefix}z' AND k>'{prefix}' AND id!=0", "k<'雪' AND k>'A' AND id=NULL",
+                     "k>='A' AND k<'雪' AND id NOT IN (3,7,NULL)", "k>='A' AND k<'雪' AND id=3"):
+            for hint in ("INDEXED BY ix", "NOT INDEXED", ""):
+                with self.subTest(test=test[:20], hint=hint):
+                    source = f" FROM t {hint} WHERE {test}"
+                    self.compare("SELECT count(*)" + source)
+                    self.compare("SELECT count(*)" + source + " LIMIT 1 OFFSET 1")
+                    self.compare("SELECT id,k" + source + " ORDER BY k,id")
+                    self.compare("SELECT k,id" + source + " ORDER BY k DESC,id DESC LIMIT 9 OFFSET 4")
+        # An OR branch is not a required interval. The unpaired lower
+        # bound explicitly rejects the stored BLOB on a table scan.
+        for hint in ("", " INDEXED BY ix"):
+            self.cli(f"SELECT k,id FROM t{hint} WHERE (k>='A' AND k<'雪') OR id=2 ORDER BY k,id", error=True)
+        for suffix in (" AND v!='3' ORDER BY k,id", " AND id!=3 ORDER BY k,id DESC",
+                       " AND id!=3 ORDER BY k COLLATE NOCASE,id", " AND id!=3 ORDER BY id"):
+            query = "SELECT k,id FROM t{} WHERE k>='A' AND k<'雪'" + suffix
+            self.compare(query.format(""))
+            self.cli(query.format(" INDEXED BY ix"), error=True)
+        self.cli("SELECT v FROM t INDEXED BY ix WHERE k>='A' AND k<'雪' AND id!=3 ORDER BY k,id", error=True)
+
+    def test_text_range_bad_suffix(self):
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,k TEXT); CREATE INDEX ix ON t(k)", 512,
+                    [(i, "A") for i in range(10, 19)])
+        query = "SELECT count(*) FROM t INDEXED BY ix WHERE k>='A' AND k<'B' AND id IS NOT NULL"
+        self.compare(query)
+        # Slot 3 sits between the boundary probes. Give its signed rowid
+        # the serial type of a one-byte BLOB and keep the payload length.
+        data = bytearray(self.file.read_bytes())
+        page = 1024
+        self.assertEqual(data[page], 10)
+        at = page + int.from_bytes(data[page+14:page+16], "big")
+        self.assertEqual(data[at:at+6], bytes([5, 3, 15, 1, 65, 13]))
+        data[at+3] = 14
+        self.file.write_bytes(data)
+        self.assertIn("invalid covering entry", self.cli(query, error=True))
+
+    def test_text_range_shadowed_rowid(self):
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,k TEXT,rowid INTEGER); CREATE INDEX ix ON t(k)", 512,
+                    [(2, "A", 9), (1, "B", None), (0, "B", 9)])
+        for test in ("id!=2", "_rowid_!=2", "oid!=2"):
+            self.compare(f"SELECT k,id FROM t INDEXED BY ix WHERE k>='A' AND k<'Z' AND {test} ORDER BY k,id")
+        query = "SELECT k,id FROM t{} WHERE k>='A' AND k<'Z' AND rowid!=2 ORDER BY k,id"
+        self.compare(query.format(""))
+        self.cli(query.format(" INDEXED BY ix"), error=True)
+
     def test_real_bounds_on_rowids(self):
         ids = [-(2**63), -(2**63)+1, -2**53-1, -2**53, -2**53+1, *range(-60, 61),
                2**53-1, 2**53, 2**53+1, 2**63-2, 2**63-1]

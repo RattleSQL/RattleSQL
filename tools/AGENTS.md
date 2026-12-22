@@ -110,6 +110,7 @@
   Code flags uses the events table. Count only leaf records there and every entry in the Code totals index.
   For Code seek compare all ten codes with a forced scan, then skip five in reverse order in both SDKs.
   At T000010, Code < and Code <= must differ by one entry. After OFFSET 4 only Code < reaches empty text.
+  In Code skip, exclude ID 500001 before OFFSET 4. Check the fifth eligible ID against a forced table scan.
   Iterate with make text-seeks. Keep code_pages in group_pages so make summaries replays the same requests.
 - `make preview` combines the checked CLI, backup helper and three packages. Keep the older
   `bindings-preview` alias working. Check the executable's bytes, permissions and static linkage.

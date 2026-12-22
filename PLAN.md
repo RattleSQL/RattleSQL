@@ -15,10 +15,10 @@ disposable files until locking, atomicity, durability and recovery have independ
 The pathless [writer](writer/README.md) and [SQL recovery demo](docs/transactions.md#one-query-two-answers)
 share a parser. Only disposable tests can persist a transaction.
 
-**Next action.** Use the rowid suffix for extra filters on ordered BINARY text ranges in src/sql.rt and src/tree.rt.
-In tools/catalogue.py, adding TrackId != 2887 to the first five 'The ' titles still scans 3,503 rows.
-Keep order, OFFSET after filtering and count(*) exact. Compare forced plans, duplicate overflow keys,
-make text-seeks, catalogue and turso-compare. Leave unrelated columns and mixed sort directions on scans.
+**Next action.** Seek simple trailing-star GLOB on BINARY text in src/sql.rt and src/index.rt.
+In tools/catalogue.py, Name GLOB 'The *' still scans 3,503 rows for 210 tracks. Compare the half-open prefix.
+Check for stored BLOBs before skipping them. SQLite 3.53.1 matches X'546865204D6F6F6E' on this pattern.
+Keep explicit refusal on mixed storage, test NULL, embedded zeros and wildcard sets. Run text-seeks and catalogue.
 
 Run `make test matrix dialect` for reads. [The 358 reads](docs/dialect.md) compare one closed
 snapshot with SQLite. For new matches run `make dialect-record` and review the named changes.
@@ -326,7 +326,7 @@ languages and the acceptance details are working proposals.
     [Text keys](docs/cli.md#grouping-invoices-by-state) cover 14 requests and 3,600 pages in test_having_text_key_pages.
     [Country ranges](docs/cli.md#country-ranges) cover 12 requests and 4,608 pages in test_text_range_pages.
     Test 900 conditions before and after grouping in test_text_range_logic. Compare 1,296 pages in test_text_seek_pages.
-    [Text seeks](docs/indexes.md#ten-out-of-a-million) read 3 pages for five ranges, including a prefix.
+    [Text seeks](docs/indexes.md#skipping-a-result-before-offset) read 3 pages for six ranges, including ID filters.
   - [REAL bounds](docs/cli.md#tables-and-filters) cover price filters, HAVING and fractional rowid ranges.
   - [JSON reads](docs/cli.md#reading-json) match 330/470. Use `tests/test_json.py` for depth and edit cases.
     [Bound requests](docs/dialect.md#a-batch-of-track-ids) with bare keys and trailing commas pass through json().
@@ -444,8 +444,8 @@ languages and the acceptance details are working proposals.
     across splits, rollback, reuse and injected errors. Keep writes disposable until release review.
 
 - [ ] M17. Track compatibility and performance across read-only releases.
-  - [x] RattleSQL matches SQLite on 446 [bound queries](docs/dialect.md#three-engines) and 13,399 rows.
-    Turso 0.8.4 agrees on 444. Track the two [count pages](docs/dialect.md#paging-through-counts) separately.
+  - [x] RattleSQL matches SQLite on 450 [bound queries](docs/dialect.md#three-engines) and 13,415 rows.
+    Turso 0.8.4 agrees on 448. Track the two [count pages](docs/dialect.md#paging-through-counts) separately.
     Keep the first 52 queries and 269 rows. [Range counts](https://rattlesql.dev/coverage.html#title-range) use 2 pages.
     Run make turso-compare with the checked CLI, Python, installed Node and pyturso 0.8.4 on disposable copies.
     On the first 358 reads, RattleSQL matches 355 in order and 3 reordered. Turso matches 357 and refuses 1.

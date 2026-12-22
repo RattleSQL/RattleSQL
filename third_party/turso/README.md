@@ -382,6 +382,12 @@ outside RattleSQL packages.
   [Our regression](../../tests/test_index.py) runs the original `SELECT *` and a covering projection.
   Turso [defers the table seek](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/vdbe/execute.rs#L6859-L6893)
   through its VM. Our reader follows ordered rowids directly from the index traversal.
+* [Index selection](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/translate/optimizer/access_method.rs#L412-L431)
+  accounts for whether an index covers the requested columns. The
+  [rowid regression](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/indexed_by.sqltest#L193-L206)
+  puts the smaller key second in the table. [test_text_range_shadowed_rowid](../../tests/test_index.py)
+  uses that order with text keys and a column named rowid. RattleSQL binds the signed ID directly
+  to the second index field for filters. The correlated projection remains outside this test.
 * The [index cursor](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/storage/btree.rs#L3133-L3190)
   compares a key prefix at a seek boundary. [RattleSQL](../../src/index.rt) locates both ends
   of a text interval and retains matching overflow records until emission. For a matching

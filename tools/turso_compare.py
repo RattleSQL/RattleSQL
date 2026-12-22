@@ -346,7 +346,7 @@ def run(app, env):
             raise ValueError("expected four cumulative title counts")
         ranges = [(name, sql, params) for name, sql, params, _ in catalogue.TITLE_RANGES + catalogue.TITLE_INTERVALS]
         count = check(app, env, node, wheel, "Title ranges", indexed, ranges)
-        if (len(ranges), count) != (14, 43):
+        if (len(ranges), count) != (18, 59):
             raise ValueError("review indexed title pages")
         total += count
         queries_run += len(ranges)

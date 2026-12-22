@@ -294,7 +294,7 @@ def check_index_pages(app, env, node, *, text_only=False):
                 answer, work = compare_clients(app, env, node, db, path, image, sql, params, roots)
                 if not answer or len(answer["rows"]) != 5 or roots != [tree]:
                     raise ValueError(f"unexpected {label} page: {answer}, {roots}")
-                print(f"{label} groups · CLI, Python and Node · {work} · {answer['rows']}", flush=True)
+                print(f"{label} page · CLI, Python and Node · {work} · {answer['rows']}", flush=True)
         if before != fingerprint(path):
             raise ValueError("group index fixture changed")
 

@@ -286,6 +286,9 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   test_progress_across_index_and_table. Keep fixed-key and rowid streaming independent.
   In plan_filter remap every slot. Intersect only required rowid bounds. In conjunct_index consume
   one required equality and retain the rest of the postfix program, including OR and NOT siblings.
+  For text ranges with rowid filters, require count(*) or matching key and rowid order. Use take_index_test
+  only once coverage is known. Map the signed suffix to slot 1 with index_rowids and check its type even
+  on entries skipped by boundary probes. Run test_text_range_rowids, test_text_range_bad_suffix and make text-seeks.
   Reject stale keys before testing residuals. Skip OFFSET after residuals, even for count and rowid
   projections. Count every fetched record independently of matches. Check both cases in tools/indexes.py.
   For sorted distinct rowids, keep one cursor and one visited set across hits and misses. A missing
@@ -312,7 +315,7 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   denominators. SUM(false) is zero and COUNT(false) adds one. Check test_comparison_aggregates and
   test_comparison_aggregate_pages. On a table stream include the extra slots in the width check.
   GroupKeys always has two fields. Use add_flag on those fields instead of appending computed keys.
-  A scalar comparison or rowid extremum can use a required WHERE key without count(DISTINCT key). Let group_seek
+  A scalar comparison or rowid extremum can use a required WHERE key without count(DISTINCT key). Let take_index_test
   validate the candidate. Prefer an existing rowid interval unless forced. Test test_comparison_summary_intervals,
   test_comparison_interval_pages and compare the first four tracks in make catalogue.
   Reverse both key and rowid only for native descending key order. Check test_ordered_counts,
