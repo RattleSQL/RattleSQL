@@ -37,7 +37,7 @@ function showRows(item, name, {columns, rows}) {
 
 function openRequest() {
   const item = document.getElementById(location.hash.slice(1));
-  if (item?.matches('#credits-true, #credits-one')) {
+  if (item?.matches('#credits-true, #credits-one, #billing-states input')) {
     const demo = item.closest('details');
     demo.open = true;
     item.checked = true;
@@ -66,7 +66,7 @@ function openRequest() {
     demo.scrollIntoView();
     return;
   }
-  if (item?.matches('#engines, #album-sizes, #album-credits, #parentheses, #queue, #compare-credits, #radio, #rates, #count-pages, #playlist-lengths, #inventory, #library, #title-sets, #credit-list, #extra, #navigation, #frames, #credits, #missing-credits, #spelling, #neighbors, #resume, #new-tracks, #albums, #duration, #filter, #picks, #elements, #records, #playlist-cuts, #discs, #totals, #ties, #limit, #tracks-never-sold, #self-titled, #catalogue details, #issues details, #airports details')) {
+  if (item?.matches('#engines, #billing-states, #album-sizes, #album-credits, #parentheses, #queue, #compare-credits, #radio, #rates, #count-pages, #playlist-lengths, #inventory, #library, #title-sets, #credit-list, #extra, #navigation, #frames, #credits, #missing-credits, #spelling, #neighbors, #resume, #new-tracks, #albums, #duration, #filter, #picks, #elements, #records, #playlist-cuts, #discs, #totals, #ties, #limit, #tracks-never-sold, #self-titled, #catalogue details, #issues details, #airports details')) {
     item.open = true;
     item.scrollIntoView();
   }
@@ -966,6 +966,39 @@ function showImports(runs) {
   display();
 }
 
+function showBillingStates(runs) {
+  const demo = document.getElementById('billing-states');
+  const grid = document.getElementById('state-dots');
+  const dots = Array.from({length: 412}, () => append(grid, 'i'));
+  const notes = {
+    'other states': "A missing state makes <> unknown. Only invoices with a known state other than CA survive.",
+    'including missing': "IS NOT keeps the missing states. Only the 21 California invoices drop out.",
+    'missing state': "All 202 invoices with a missing state belong to a single NULL group.",
+    'unknown exclusion': "CA is excluded. Every other comparison with the NULL in the list gives an unknown result, so no group survives.",
+  };
+  function display() {
+    const name = demo.querySelector('input:checked').value;
+    const {rows, sql, params} = runs[name];
+    const missing = rows.find(([state]) => state === null)?.[1] ?? 0;
+    const total = rows.reduce((sum, [, n]) => sum + n, 0);
+    const known = total - missing;
+    // Keep the missing invoices at the end, so changing the operator
+    // changes only the squares that entered or left the report.
+    dots.forEach((dot, i) => {
+      dot.className = i < known ? 'known' : i >= dots.length - missing ? 'missing' : '';
+    });
+    document.getElementById('state-count').textContent = total;
+    document.getElementById('state-known').textContent = known + ' with a state';
+    document.getElementById('state-missing').textContent = missing + ' without one';
+    const query = sql.replace(',count', ',\n       count').replace(/ (FROM|GROUP BY|HAVING|ORDER BY) /g, '\n$1 ');
+    showClause(document.getElementById('state-sql'), query,
+      params.map(s => s === null ? 'NULL' : "'" + s.replaceAll("'", "''") + "'"), 'HAVING');
+    document.getElementById('state-note').textContent = notes[name];
+  }
+  demo.addEventListener('change', display);
+  display();
+}
+
 function showAlbumCredits(runs) {
   const controls = document.getElementById('album-credits');
   const bars = document.getElementById('credit-bars');
@@ -1271,12 +1304,13 @@ function showSuites(target, score, {pin, suites}, windowFiles = false) {
 }
 
 async function report() {
-  const [requests, original, rows, apps, example, artists, limits, credits, extra, ties, navigation, frames, neighbors, around, changes, jumps, albums, imports, filters, elements, totals, spelling, counts, search, rates, radio, parentheses, queues, comparisons] = await Promise.all(
+  const [requests, original, rows, apps, example, artists, limits, credits, extra, ties, navigation, frames, neighbors, around, changes, jumps, albums, imports, filters, elements, totals, spelling, counts, search, rates, radio, parentheses, queues, comparisons, states] = await Promise.all(
     [read('catalogue'), read('queries'), read('rows'), read('workloads'), read('unsold'), read('artists'), read('limits'), read('credits'),
-     read('extra'), read('ties'), read('navigation'), read('frames'), read('neighbors'), read('around'), read('changes'), read('jumps'), read('albums'), read('imports'), read('filter'), read('elements'), read('totals'), read('spelling'), read('counts'), read('search'), read('rates'), read('radio'), read('parentheses'), read('queues'), read('comparisons')]);
+     read('extra'), read('ties'), read('navigation'), read('frames'), read('neighbors'), read('around'), read('changes'), read('jumps'), read('albums'), read('imports'), read('filter'), read('elements'), read('totals'), read('spelling'), read('counts'), read('search'), read('rates'), read('radio'), read('parentheses'), read('queues'), read('comparisons'), read('states')]);
   showParentheses(parentheses);
   showQueue(queues);
   showComparisons(comparisons);
+  showBillingStates(states);
   showLibrary(search);
   showTitles(search.sets);
   showInventory(search.inventory);

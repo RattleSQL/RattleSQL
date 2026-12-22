@@ -105,6 +105,7 @@
   before checking the five-row pages. Keep the NULL ticket on the descending page
   and the four largest batches at the end of their index. Require replacement across the OFFSET boundary.
   Ticket slice excludes 370 IDs at both ends before OFFSET. Check both boundaries and the entire index walk.
+  Text codes must end in '' then NULL. Hidden code drops '' under LIKE. Compare both to by_code in dbstat.
 - `make preview` combines the checked CLI, backup helper and three packages. Keep the older
   `bindings-preview` alias working. Check the executable's bytes, permissions and static linkage.
   Compare library bytes, headers, source modules and notices outside the checkout. Require the
@@ -168,6 +169,8 @@
   In IMPORT_TRUTH, NOT on a missing minimum must drop the album while IS NOT TRUE keeps it.
   ALBUM_KEYS must agree across hidden keys and aliases on the album index. Compare the two counts for
   albums 5 and 8 with the corresponding rows in large albums by id. Keep all 76 entries in the measurement.
+  For INVOICE_KEYS require the IS NOT page to equal the NULL group followed by the <> page.
+  Compare site/states.json against those rows and the empty NOT IN. Test all four in check_billing_states.
   In ALBUM_BANDS check both one-sided NULL bounds against the complete NOT BETWEEN result.
   In ALBUM_PICKS compare the six SIZE_LISTS queries and three nullable next IDs. An album absent
   from both IN and NOT IN gives NULL. Check all six states in webcheck.py against the recorded rows.

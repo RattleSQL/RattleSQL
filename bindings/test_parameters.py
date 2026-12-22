@@ -423,6 +423,37 @@ class TypedParameters(unittest.TestCase):
                     self.compare_page(ref, db, sql, (cutoff, second, second, bound, offset))
         self.assertEqual(self.path.read_bytes(), self.image)
 
+    def test_having_text_key_pages(self):
+        # Keep empty strings, embedded NULs and a key that spills off its
+        # index page. Compare the hidden key with a visible alias before OVER.
+        tests = ("{}=?", "{}<>?", "{} IS ?", "{} IS NOT DISTINCT FROM ?", "{} IN (?,NULL,'A')",
+                 "{} NOT IN ('',?)", "NOT ({}=? OR count(*)<4)", "{} LIKE ?", "{} NOT GLOB ?", "{} IS NOT ?")
+        values = (None, "", "00", "A", "a ", "a\0b", "a\0c", "é", "雪_", "甲"*800)
+        with closing(sqlite3.connect(self.path.as_uri() + "?mode=ro&immutable=1", uri=True)) as ref, \
+                closing(rattlesql.connect_image(self.image)) as db:
+            for hint, test, value, order, offset in product(("", "INDEXED BY region_key", "NOT INDEXED"),
+                                                            tests, values, ("ASC", "DESC"), (0, 2, 9)):
+                source = f" FROM regions {hint} GROUP BY state HAVING "
+                tail = f" ORDER BY state {order} LIMIT ? OFFSET ?"
+                args = (value, 3, offset)
+                self.compare_page(ref, db, "SELECT min(id)" + source + test.format("state") + tail, args)
+                self.compare_page(ref, db, "SELECT state AS s,count(*) OVER () AS kept" + source +
+                                  test.format("s") + tail, args)
+        self.assertEqual(self.path.read_bytes(), self.image)
+
+    def test_having_text_key_bindings(self):
+        # A BLOB can have exactly the same bytes as a state code.
+        # Attribute the rejection to the offending item, even at position 64.
+        items = ",".join(["?"]*63)
+        query = "SELECT state FROM regions GROUP BY state HAVING state "
+        for test, args, code in (("=x'4341'", [], "RSQL_SQL"), ("=?", [b"CA"], "RSQL_BIND"),
+                                 ("IS ?", [b"CA"], "RSQL_BIND"), ("<>?", [b"CA"], "RSQL_BIND"),
+                                 (f"IN ({items},x'4341')", ["CA"]*63, "RSQL_SQL"),
+                                 (f"IN ({items},?)", ["CA"]*63+[b"CA"], "RSQL_BIND")):
+            with self.assertRaises(rattlesql.OperationalError) as error:
+                rattlesql.visit_image(self.image, query + test + " LIMIT 0", self.fail, args, on_columns=self.fail)
+            self.assertEqual(error.exception.code, code)
+
     def test_having_group_key_pages(self):
         # Use the key through an alias, then omit it from the output entirely.
         # An empty FILTER leaves a NULL minimum on either side of a comparison.

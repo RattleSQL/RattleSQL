@@ -83,6 +83,10 @@ GROUP_PAGES = [
                              "HAVING NOT (min(id) FILTER (WHERE id>?)>? AND count(*) FILTER (WHERE id<=?)>0) "
                              "ORDER BY ticket DESC LIMIT ? OFFSET ?",
      [370, GROUP_ROWS - 5, GROUP_ROWS - 3, 5, GROUP_ROWS - 377]),
+    ("Text codes", "code", "SELECT code FROM events GROUP BY code HAVING code NOT IN (?,?) OR code IS NULL "
+                           "ORDER BY code DESC LIMIT ? OFFSET ?", ["T000003", "T000005", 5, GROUP_ROWS - 7]),
+    ("Hidden code", "code", "SELECT min(id) FROM events GROUP BY code HAVING code LIKE ? OR code IS NULL "
+                            "ORDER BY code DESC LIMIT ? OFFSET ?", ["t00000_", 5, 4]),
     ("Ticket key", "ticket", "SELECT ticket FROM events GROUP BY ticket HAVING ticket>count(*) OR ticket IS NULL "
                              "ORDER BY ticket DESC LIMIT ? OFFSET ?", [5, GROUP_ROWS - 6]),
     ("Hidden ticket", "ticket", "SELECT min(id) FROM events GROUP BY ticket "
@@ -194,19 +198,22 @@ def group_fixture(path):
     with closing(sqlite3.connect(path)) as db:
         db.executescript(f"""
             PRAGMA page_size=4096;
-            CREATE TABLE events(id INTEGER PRIMARY KEY, category INTEGER, ticket INTEGER, batch INTEGER);
+            CREATE TABLE events(id INTEGER PRIMARY KEY, category INTEGER, ticket INTEGER, batch INTEGER, code TEXT);
             WITH RECURSIVE sequence(i) AS (
                 VALUES(1) UNION ALL SELECT i+1 FROM sequence WHERE i < {total}
             )
             INSERT INTO events SELECT i, CASE WHEN i%29<>0 THEN i%1024 END,
                                       CASE WHEN i<{total} THEN {total}-i END,
-                                      CASE WHEN i<=999900 THEN 1+(i-1)%99990 ELSE 99991+i%4 END FROM sequence;
+                                      CASE WHEN i<=999900 THEN 1+(i-1)%99990 ELSE 99991+i%4 END,
+                                      CASE WHEN i={total} THEN NULL WHEN i={total}-1 THEN ''
+                                           ELSE printf('T%06d',{total}-i) END FROM sequence;
             CREATE INDEX by_category ON events(category);
             CREATE INDEX by_ticket ON events(ticket);
             CREATE INDEX by_batch ON events(batch);
+            CREATE INDEX by_code ON events(code);
         """)
         trees = {}
-        for key in ("ticket", "batch", "category"):
+        for key in ("ticket", "batch", "category", "code"):
             name = ("by_" + key,)
             root, = db.execute("SELECT rootpage FROM sqlite_schema WHERE name=?", name).fetchone()
             pages, entries = db.execute("SELECT count(*),sum(ncell) FROM dbstat WHERE name=?", name).fetchone()
@@ -245,6 +252,10 @@ def grouped_counts(path):
                 raise ValueError(f"disjoint ticket ranges lost the gap or NULL group: {answer}")
             if label == "Ticket pairs" and answer != [(4,), (3,), (2,), (1,), (None,)]:
                 raise ValueError(f"filtered counts lost the NULL ticket after OFFSET: {answer}")
+            if label == "Text codes" and answer != [("T000006",), ("T000004",), ("T000002",), ("",), (None,)]:
+                raise ValueError(f"the last page must distinguish empty and missing codes: {answer}")
+            if label == "Hidden code" and answer != [(999995,), (999996,), (999997,), (999998,), (1000000,)]:
+                raise ValueError(f"the hidden LIKE test must exclude the empty code: {answer}")
             if label == "Ticket key" and answer != [(5,), (4,), (3,), (2,), (None,)]:
                 raise ValueError(f"the grouped key must exclude ticket 1 and keep NULL: {answer}")
             if label == "Hidden ticket" and answer != [(999992,), (999993,), (999998,), (999999,), (1000000,)]:

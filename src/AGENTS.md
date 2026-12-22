@@ -510,6 +510,9 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   Bind a HAVING key only if its logical slot occurs in GROUP BY. Check source names before fallback aliases.
   Reuse an unmodified key or add a hidden one. Check test_having_group_keys and test_having_group_key_pages.
   INTEGER affinity still allows text and BLOB storage. Reject it in HavingValue::read before arithmetic.
+  For HavingKey::Text require BINARY and check TEXT or NULL on read. Keep the list_values binding mask
+  in text_key_test to distinguish BLOB literals from bad parameters, even at item 64. Check test_having_text_keys,
+  test_having_text_key_errors and test_having_text_key_pages.
   A missing MIN passes NOT IN ().
   Check test_having_lists, test_having_list_errors and test_having_list_pages.
   Append keys before stepping either scan. Use GROUP BY order for bucket digits. Map hidden and repeated

@@ -174,8 +174,9 @@ keep embedded dots. Only the `main` database is available.
 
 A table filter or GROUP BY can use an unqualified alias for a source column.
 HAVING can refer to a numeric aggregate by its alias, including a calculated total.
-On main, [integer grouping keys](#filtering-by-a-group-key) also work, as do MIN and MAX
-of a rowid or its INTEGER PRIMARY KEY alias.
+On main it can also filter [integer](#filtering-by-a-group-key) and
+[text](#grouping-invoices-by-state) grouping keys, or test MIN and MAX of a rowid
+or its INTEGER PRIMARY KEY alias.
 Use [IS NULL or IS NOT NULL](indexes.md#which-albums-are-finished) on these results
 to check whether a filter left any values. COUNT returns zero on an empty input.
 In these clauses a source column with the same name wins. ORDER BY prefers the
@@ -2424,7 +2425,42 @@ Only album 2 qualifies with one track.
 Use a column declared INTEGER with BINARY collation in GROUP BY. Its
 alias works too. A NULL key passes `IS NULL` and fails to satisfy `= NULL`.
 Text and BLOB values in an INTEGER column cause an error when tested.
-Rowid keys, other declarations and arbitrary ungrouped columns are unsupported.
+Rowid keys and arbitrary ungrouped columns are unsupported.
+
+#### Grouping invoices by state
+
+Of 412 Chinook invoices, 21 list California. Why does this query on main
+account for only 189 of the remaining 391?
+
+```sql
+SELECT BillingState AS state, count(*) AS orders
+FROM Invoice
+GROUP BY state
+HAVING state <> 'CA'
+ORDER BY state;
+```
+
+The 202 invoices without a state form one group. Comparing NULL to
+`'CA'` with `<>` gives an unknown result. HAVING keeps only true results.
+[Try](https://rattlesql.dev/coverage.html#billing-states) each filter and
+compare the sum of the order counts.
+
+| HAVING | Groups | Invoices |
+| --- | ---: | ---: |
+| `state <> 'CA'` | 24 | 189 |
+| `state IS NOT 'CA'` | 25 | 391 |
+| `state IS NULL` | 1 | 202 |
+| `state NOT IN ('CA', NULL)` | 0 | 0 |
+
+You can omit the grouping key from SELECT or combine it with a count.
+Group by BillingCountry and use `HAVING BillingCountry IN ('Brazil','USA') AND orders >= 50`.
+Only USA qualifies with 91 orders. Brazil has 35. Each query reads 412 invoices in ten page visits.
+
+Use a declared text column with BINARY collation. Equality, IS, IN, LIKE and GLOB
+accept text or NULL. Two such keys can also be ordered against each other.
+Text ranges against literals or parameters, arithmetic, NOCASE and RTRIM are unsupported here.
+A BLOB parameter fails at binding. A BLOB in a tested text key fails when read.
+See [a million text codes](measurements.md#a-million-text-codes) for an indexed example.
 
 #### Testing an aggregate for zero
 

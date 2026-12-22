@@ -6,7 +6,7 @@ use crate::record::{Cell, Row, Value};
 use crate::tree::{Access, Bounds};
 use crate::sort::{ASC, Collation, Direction, Frame, Neighbor, Order, Pick, RowBound, Window, WindowArg, WindowCalc, WindowFunction,
                   WindowInput, WindowMath, WindowPass, WindowValue};
-use crate::group::{Format, Groups, Having, HavingStep, HavingValue, Kind, Shape, TextArg, Transform};
+use crate::group::{Format, Groups, Having, HavingKey, HavingStep, HavingValue, Kind, Shape, TextArg, Transform};
 use crate::schema::{Table, columns};
 use crate::token::Tokens;
 
@@ -3140,8 +3140,8 @@ fn group_field(t: &mut Tokens<'_>, table: &Table, visible: &Scope, names: &[Stri
             let key = if let Some(label) = alias { label.source.ok_or("expected a grouped column")? }
                       else { visible.slot(table, &field.owner, name)? };
             let d = domain(table, key);
-            if !d.integer || d.rowid || !d.binary() || !keys.iter().any(|&(k, _)| k == key) {
-                return Err(PrepareError::Sql("HAVING needs a grouped INTEGER column"));
+            if !(d.integer || d.text) || d.rowid || !d.binary() || !keys.iter().any(|&(k, _)| k == key) {
+                return Err(PrepareError::Sql("HAVING needs a grouped INTEGER or BINARY text column"));
             }
             for i in 0..slots.len() {
                 if slots[i] == key && matches!(kinds[i], Kind::Key) && !transforms.iter().any(|(j, _)| *j == i) {
@@ -3152,7 +3152,7 @@ fn group_field(t: &mut Tokens<'_>, table: &Table, visible: &Scope, names: &[Stri
             kinds.push(Kind::Key);
             return Ok(slots.len() - 1);
         }
-        return Err(PrepareError::Sql("HAVING requires a numeric aggregate or grouped INTEGER column"));
+        return Err(PrepareError::Sql("HAVING requires a numeric aggregate or supported group key"));
     }
     let key = if let Some(name) = field.column {
         if matches!(kind, Kind::Key) && field.owner.is_none() {
@@ -3203,12 +3203,46 @@ struct HavingBinder<'a> {
     computed: &'a mut Vec<(usize, Key)>,
 }
 
+// WHERE accepts both storage classes on a BINARY byte column. For a
+// grouped text key restrict both operands to text or NULL. For IN keep
+// the binding mask so a bad literal and a bad parameter stay distinct.
+fn text_key_test(t: &mut Tokens<'_>, d: &Domain, params: &[Cell<'_>], next: &mut usize) -> Prepared<Test> {
+    let mut probe = Tokens { rest: t.rest };
+    let negated = probe.eat("not");
+    if probe.eat("in") {
+        t.rest = probe.rest;
+        let (items, bound) = list_values(t, params, next, false, Some(d))?;
+        for (i, item) in items.iter().enumerate() {
+            if matches!(item, Value::Blob(_)) {
+                let message = "expected text or NULL in grouped list";
+                if bound & (1u64 << i) != 0 { return Err(PrepareError::Bind(message)); }
+                return Err(PrepareError::Sql(message));
+            }
+        }
+        return Ok(Test::List(items, negated));
+    }
+    let before = *next;
+    let test = condition(t, d, params, next, false)?;
+    match &test {
+        Test::Bytes(Value::Text(_)) | Test::Identity(Value::Text(_), ..) | Test::Pattern { .. }
+        | Test::Unknown | Test::Missing | Test::Present => {}
+        // A single negated list represents != and <>.
+        Test::List(items, true) if matches!(items.first(), Some(Value::Text(_))) => {}
+        _ => return Err(operand_error(before, *next, "expected text or NULL for grouped comparison")),
+    }
+    Ok(test)
+}
+
 impl HavingBinder<'_> {
     fn value(&mut self, t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) -> Prepared<HavingValue> {
         let slot = group_field(t, self.table, self.visible, self.names, self.slots, self.kinds,
                                self.transforms, self.filters, self.computed, Some(self.by), params, next)?;
-        let calc = scalar::calculation(t, params, next, false)?;
-        Ok(HavingValue { slot, calc, key: matches!(self.kinds[slot], Kind::Key) })
+        let key = if !matches!(self.kinds[slot], Kind::Key) { None }
+                  else if self.slots[slot] < self.table.cols.len() && self.table.cols[self.slots[slot]].text {
+                      Some(HavingKey::Text)
+                  } else { Some(HavingKey::Integer) };
+        let calc = if key == Some(HavingKey::Text) { None } else { scalar::calculation(t, params, next, false)? };
+        Ok(HavingValue { slot, calc, key })
     }
 
     fn predicate(&mut self, t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) -> Prepared<Option<Having>> {
@@ -3222,13 +3256,21 @@ impl HavingBinder<'_> {
                 Some(pattern) => Test::Pattern { pattern, negated, glob },
                 None => Test::Unknown,
             };
-            return Ok(Some(Having::Test(HavingValue { slot, calc: None, key: false }, test)));
+            return Ok(Some(Having::Test(HavingValue { slot, calc: None, key: None }, test)));
         }
         if t.eat("(") { return Ok(None); }
         let lhs = self.value(t, params, next)?;
         if let Some(op) = column_operator(t, true)? {
             let rhs = self.value(t, params, next)?;
+            if (lhs.key == Some(HavingKey::Text)) != (rhs.key == Some(HavingKey::Text)) {
+                return Err(PrepareError::Sql("cannot compare text and numeric groups"));
+            }
             return Ok(Some(Having::Compare(lhs, op, rhs)));
+        }
+        if lhs.key == Some(HavingKey::Text) {
+            let d = domain(self.table, self.slots[lhs.slot]);
+            let test = text_key_test(t, &d, params, next)?;
+            return Ok(Some(Having::Test(lhs, test)));
         }
         // Even MIN(rowid) is a numeric result, never a rowid seek. Let
         // condition consume BETWEEN's internal AND before scanning connectors.

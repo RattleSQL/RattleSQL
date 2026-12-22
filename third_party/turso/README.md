@@ -229,6 +229,9 @@ outside RattleSQL packages.
   RattleSQL reuses the grouped column's slot or adds a hidden key. [test_having_group_keys](../../tests/test_group.py)
   extends the [alias fixture](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/groupby/default.sqltest#L259-L267)
   to integer keys on both sides of comparisons with aggregates.
+  `test_having_text_keys` adapts the same fixture to nullable text aliases. For BINARY text,
+  `text_key_test` takes the comparison domain from the grouped column and checks each list item
+  before reading any groups.
   Turso's [IN translation](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/translate/expr/condition.rs#L45-L95)
   emits bytecode. RattleSQL applies `list_truth` directly to the aggregate. `test_having_lists` extends
   the [empty lists](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/where/default.sqltest#L308-L316)

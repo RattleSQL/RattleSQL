@@ -119,8 +119,11 @@ pub fn selector(slots: &[usize], kinds: &[Kind], filters: &[(usize, Vec<crate::f
     Ok(seen.last().copied())
 }
 
+#[derive(Clone, Copy, PartialEq)]
+pub enum HavingKey { Integer, Text }
+
 pub struct HavingValue {
-    pub key: bool,
+    pub key: Option<HavingKey>,
     pub slot: usize,
     pub calc: Option<crate::scalar::Calculation>,
 }
@@ -129,10 +132,14 @@ impl HavingValue {
     // Borrow the completed field unless the predicate adds arithmetic.
     fn read<'a>(&self, fields: &'a [Value], scratch: &'a mut Value) -> Check<&'a Value> {
         let field = &fields[self.slot];
-        // INTEGER affinity permits text and blobs. Do not interpret them
-        // as numbers or compare them by storage class in a numeric test.
-        if self.key && matches!(field, Value::Text(_) | Value::Blob(_)) {
-            return Err("HAVING requires a numeric group key");
+        // Affinity does not guarantee storage class. Keep NULL in either
+        // domain, and never treat a BLOB as text, even if it is valid UTF-8.
+        match self.key {
+            Some(HavingKey::Integer) if matches!(field, Value::Text(_) | Value::Blob(_)) =>
+                return Err("HAVING requires a numeric group key"),
+            Some(HavingKey::Text) if !matches!(field, Value::Text(_) | Value::Null) =>
+                return Err("HAVING requires a text group key"),
+            _ => {}
         }
         let Some(calc) = &self.calc else { return Ok(field); };
         *scratch = calc.value(&field.cell())?;

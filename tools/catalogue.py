@@ -486,6 +486,31 @@ ALBUM_KEYS = [
     ("album alias", "SELECT AlbumId AS album,count(*) AS tracks FROM Track WHERE AlbumId BETWEEN ? AND ? "
                     "GROUP BY album HAVING album=? OR tracks=? ORDER BY album", [1, 8, 8, 20], (1, 2, 76)),
 ]
+COUNTRY_ORDERS = ("SELECT BillingCountry AS country,count(*) AS orders FROM Invoice "
+                  "GROUP BY country HAVING country IN (?,?) AND orders>=? ORDER BY country")
+STATE_ORDERS = ("SELECT BillingState AS state,count(*) AS orders FROM Invoice "
+                "GROUP BY state HAVING {} ORDER BY state")
+INVOICE_KEYS = [
+    ("both countries", COUNTRY_ORDERS, ["Brazil", "USA", 35], (2, 10, 412)),
+    ("large country", COUNTRY_ORDERS, ["Brazil", "USA", 50], (1, 10, 412)),
+    ("no country", COUNTRY_ORDERS, ["Brazil", "USA", 92], (0, 10, 412)),
+    ("hidden country", "SELECT count(*) AS orders FROM Invoice GROUP BY BillingCountry "
+                       "HAVING BillingCountry IN (?,?,NULL) ORDER BY BillingCountry", ["Brazil", "USA"], (2, 10, 412)),
+    ("country prefix", "SELECT BillingCountry,count(*) AS orders FROM Invoice GROUP BY BillingCountry "
+                       "HAVING BillingCountry LIKE ? AND orders>=? ORDER BY BillingCountry", ["b%", 7], (2, 10, 412)),
+    ("country glob", "SELECT BillingCountry,count(*) AS orders FROM Invoice GROUP BY BillingCountry "
+                     "HAVING BillingCountry GLOB ? ORDER BY BillingCountry", ["B*"], (2, 10, 412)),
+    ("missing state", STATE_ORDERS.format("state IS ?"), [None], (1, 10, 412)),
+    ("unknown state", STATE_ORDERS.format("state=?"), [None], (0, 10, 412)),
+    ("state list", STATE_ORDERS.format("state IN (?,NULL,?)"), ["CA", "SP"], (2, 10, 412)),
+    ("other states", STATE_ORDERS.format("state<>?"), ["CA"], (24, 10, 412)),
+    ("including missing", STATE_ORDERS.format("state IS NOT ?"), ["CA"], (25, 10, 412)),
+    ("unknown exclusion", STATE_ORDERS.format("state NOT IN (?,?)"), ["CA", None], (0, 10, 412)),
+    ("two state tests", STATE_ORDERS.format("state IS NULL OR (state<>? AND orders>=?)"), ["CA", 14], (3, 10, 412)),
+    ("city is state", "SELECT BillingCity,BillingState,count(*) AS orders FROM Invoice "
+                      "GROUP BY BillingCity,BillingState HAVING BillingCity=BillingState AND orders>=? "
+                      "ORDER BY BillingCity,BillingState", [1], (1, 10, 412)),
+]
 ALBUM_AND_TRACK_COUNTS = """SELECT count(DISTINCT AlbumId) AS albums, count(DISTINCT TrackId) AS tracks
 FROM Track{} WHERE AlbumId BETWEEN ? AND ?"""
 UNIQUE_TRACKS = [
@@ -550,7 +575,7 @@ ALBUM_TOTALS = [
 GROUP_CASES = ALBUM_RANGES + TRACK_FILTERS + ALBUM_TOTALS + IMPORT_SUMMARIES + TRACK_PROGRESS + IMPORT_BOUNDS
 GROUP_CASES += IMPORT_CHECKS + NEXT_ID_TESTS + HIDDEN_FILTERS + CREDIT_COUNTS + IMPORT_PAIRS + IMPORT_CHOICES
 GROUP_CASES += CREDIT_LOGIC + IMPORT_LOGIC + CREDIT_TRUTH + IMPORT_TRUTH + ALBUM_KEYS
-GROUP_CASES += UNIQUE_TRACKS + ALBUM_BANDS + ALBUM_PICKS + [
+GROUP_CASES += INVOICE_KEYS + UNIQUE_TRACKS + ALBUM_BANDS + ALBUM_PICKS + [
     ("both counts index", ALBUM_AND_TRACK_COUNTS.format(" INDEXED BY IFK_TrackAlbumId"), [1, 8], (1, 2, 76)),
     ("both counts scan", ALBUM_AND_TRACK_COUNTS.format(" NOT INDEXED"), [1, 8], (1, 58, 3503)),
     ("unfinished index", UNFINISHED.format(" INDEXED BY IFK_TrackAlbumId"), [10, 1, 8, 10], (6, 2, 76)),
@@ -2735,6 +2760,7 @@ def run(app, env):
                ALBUM_RANGES + TRACK_FILTERS + ALBUM_TOTALS + IMPORT_SUMMARIES + IMPORT_BOUNDS
                + NEXT_ID_TESTS + HIDDEN_FILTERS + IMPORT_PAIRS + IMPORT_CHOICES + IMPORT_LOGIC
                + IMPORT_TRUTH + ALBUM_KEYS + UNIQUE_TRACKS + ALBUM_BANDS + ALBUM_PICKS},
+            **{name: [(root["Invoice"], 10, 412)] for name, *_ in INVOICE_KEYS},
             **{name: [(root["Track"], 58, 3503)] for name, *_ in CREDIT_COUNTS + CREDIT_LOGIC + CREDIT_TRUTH},
             "both counts index": [(root["IFK_TrackAlbumId"], 2, 76)],
             "both counts scan": [(root["Track"], 58, 3503)],
@@ -3000,6 +3026,17 @@ def run(app, env):
         albums = sorted(together + sequences["partial credits"]["rows"])
         if sequences["not extremes"]["rows"] != sequences["partial credits"]["rows"]:
             raise ValueError("NOT must keep the partially credited album")
+        if (sequences["both countries"]["rows"] != [["Brazil", 35], ["USA", 91]]
+                or sequences["hidden country"]["rows"] != [[35], [91]]
+                or sequences["large country"]["rows"] != [["USA", 91]]):
+            raise ValueError("country aliases and hidden names must keep the same counts")
+        state_totals = {"missing state": 202, "other states": 189, "including missing": 391, "unknown exclusion": 0}
+        states = {name: {"sql": sql, "params": params, "rows": sequences[name]["rows"]}
+                  for name, sql, params, _ in INVOICE_KEYS if name in state_totals}
+        if ({name: sum(n for state, n in run["rows"]) for name, run in states.items()} != state_totals
+                or states["including missing"]["rows"] != states["missing state"]["rows"] + states["other states"]["rows"]
+                or states != json.loads((ROOT / "site/states.json").read_text())):
+            raise ValueError("review the missing billing state and invoice counts in site/states.json")
         later = sequences["large albums by id"]["rows"]
         if (later != [[5, 15], [6, 13], [7, 12], [8, 14]]
                 or sequences["hidden albums"]["rows"] != [[later[0][1]], [later[-1][1]]]

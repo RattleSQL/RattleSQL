@@ -977,6 +977,40 @@ Python and Node. Repeat the [memory measurement](#a-million-groups) with
 `RATTLESQL_BIN=bazel-bin/rattlesql python3 tools/footprint.py --index-groups`
 on Linux x86-64. All nine queries read only the index. Page counts exclude schema visits.
 
+### A million text codes
+
+Can an empty string and NULL both survive a long OFFSET? Give each of a million
+events a unique code. The last two events have an empty string and NULL.
+The others run from `T999999` down to `T000002`.
+
+```sql
+SELECT code FROM events GROUP BY code
+HAVING code NOT IN ('T000003','T000005') OR code IS NULL
+ORDER BY code DESC LIMIT 5 OFFSET 999993;
+```
+
+The last page contains **T000006, T000004, T000002, '', NULL**. Now match
+a prefix, keep the missing code and return only the event IDs.
+
+```sql
+SELECT min(id) FROM events GROUP BY code
+HAVING code LIKE 't00000_' OR code IS NULL
+ORDER BY code DESC LIMIT 5 OFFSET 4;
+```
+
+This time the page ends with event 999,998 followed by 1,000,000.
+The empty string on event 999,999 fails the pattern.
+
+Each query visited all 3,919 pages of the covering index once and decoded
+one million entries. The checked CLI had the same median peak RSS in both
+cases, **2,132 KiB** (three runs each, Linux x86-64, 4 KiB pages). The 65,536-row
+sort buffer limit still applies to plans that need it.
+
+Run `make summaries` for comparisons with SQLite 3.53.1 through the CLI, Python
+and Node. Repeat the [memory measurement](#a-million-groups) with
+`RATTLESQL_BIN=bazel-bin/rattlesql python3 tools/footprint.py --index-groups`.
+Page counts exclude schema visits.
+
 ### Distinct pairs
 
 Which combinations occur? This query returns three rows on every prefix in

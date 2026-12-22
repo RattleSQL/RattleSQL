@@ -376,6 +376,40 @@ def check_imports(page, url):
     fits(page)
 
 
+def check_billing_states(page, url):
+    runs = json.loads((SITE / "states.json").read_text())
+    visit(page, url + "coverage.html#engines", '#engines[open] a[href="#billing-states"]')
+    press(page, '#engines a[href="#billing-states"]')
+    page.locator("#billing-states[open] #state-sql mark").wait_for()
+
+    def check(name, total):
+        run = runs[name]
+        missing = sum(n for key, n in run["rows"] if key is None)
+        assert sum(n for key, n in run["rows"]) == total
+        assert page.inner_text("#state-count") == str(total)
+        assert page.locator("#state-dots i").count() == 412
+        assert page.locator("#state-dots .known").count() == total - missing
+        assert page.locator("#state-dots .missing").count() == missing
+        assert page.inner_text("#state-missing") == f"{missing} without one"
+        assert page.inner_text("#state-known") == f"{total - missing} with a state"
+        sql = run["sql"]
+        for value in run["params"]:
+            sql = sql.replace("?", "NULL" if value is None else f"'{value}'", 1)
+        assert page.inner_text("#state-sql mark") == "HAVING " + sql.split(" HAVING ")[1].split(" ORDER BY")[0]
+        assert page.locator("#state-sql").evaluate("n => n.scrollWidth <= n.clientWidth")
+        assert page.inner_text("#state-note")
+
+    for name, total in (("other states", 189), ("including missing", 391), ("missing state", 202),
+                        ("unknown exclusion", 0)):
+        check(name, total)
+        press(page, "#billing-states input:checked", "ArrowRight")
+    check("other states", 189)
+    visit(page, url + "coverage.html#state-is-not", "#billing-states[open] #state-is-not:checked + label")
+    check("including missing", 391)
+    visit(page, url + "coverage.html#state-not-in", "#billing-states[open] #state-not-in:checked + label")
+    check("unknown exclusion", 0)
+
+
 def check_album_credits(page, url, runs):
     visit(page, url + "coverage.html#album-credits", "#album-credits[open] #album-credit-sql mark")
     def check(name, count):
@@ -546,7 +580,7 @@ def coverage(page, url):
         range.selectNodeContents(th);
         return range.getClientRects().length === 1;
     }""")
-    for text in ("394 parameterized queries", "matched 392", "13,197 rows", "3,503 titles",
+    for text in ("408 parameterized queries", "matched 406", "13,262 rows", "3,503 titles",
                  "seven albums disappear", "you get 210", "all 412", "977 tracks", "Composer IS ?", "Composer = ?", "matched SQLite on all 63",
                  "rejected all four invalid queries"):
         assert text in page.inner_text("#engines")
@@ -964,6 +998,7 @@ def coverage(page, url):
     albums = json.loads((SITE / "albums.json").read_text())
     check_album_sizes(page, url, albums["sizes"])
     check_album_credits(page, url, albums["credits"])
+    check_billing_states(page, url)
     visit(page, url + "coverage.html#duration", "#duration[open] #duration-sql mark")
     for name, over in (("whole minutes", ["1", "4"]), ("exact time", [])):
         run = albums[name]

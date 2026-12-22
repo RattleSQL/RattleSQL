@@ -37,6 +37,10 @@ def parameter_cases(path):
             CREATE INDEX words ON sample(s COLLATE BINARY);
             CREATE INDEX blobs ON sample(b);
             CREATE TABLE names(id INTEGER PRIMARY KEY, label TEXT);
+            CREATE TABLE regions(id INTEGER PRIMARY KEY, state TEXT, city TEXT);
+            CREATE INDEX region_key ON regions(state);
+            CREATE TABLE mixed_states(state TEXT);
+            INSERT INTO mixed_states VALUES (NULL),(''),('CA'),(x'4341');
             CREATE TABLE clocks(id INTEGER PRIMARY KEY, stamp);
             INSERT INTO clocks VALUES(1,'23:30:45-03:00'),(2,'01:30:45+03:00'),(3,'2026-11-19'),
                 (4,NULL),(5,'invalid'),(6,2460082),(7,2460082.2),(8,'12:00:00.123Z'),(9,'24:00');
@@ -67,6 +71,9 @@ def parameter_cases(path):
         db.executemany("INSERT INTO sample VALUES(?,?,?,?,?,?,?)",
                        [(i, v, v, v, v, v, i) for i, v in enumerate(values)])
         db.executemany("INSERT INTO keyed VALUES(?,?)", [(v, i) for i, v in enumerate(values)])
+        places = [None, "", "0", "A", "a", "a ", "a\0b", "a\0c", "CA", "SP", "É", "é", "雪🪐", "甲"*800]
+        db.executemany("INSERT INTO regions VALUES(?,?,?)",
+                       [(i, state, places[(i*i)%len(places)]) for i, state in enumerate(places*3 + places[2:8])])
         db.executemany("INSERT INTO names VALUES(?,?)",
                        list(enumerate([None, "", "A", "a\0b", "a\0c", "É", "é", "雪🪐", "Snow", "Snowball"])))
         db.commit()
@@ -156,6 +163,23 @@ def parameter_cases(path):
             ("SELECT y,count(*) AS n FROM pairs GROUP BY y HAVING n NOT BETWEEN ? AND ? ORDER BY y", [2, None]),
             ("SELECT y,count(*) AS n FROM pairs GROUP BY y HAVING n NOT BETWEEN ? AND ? ORDER BY y", [None, 1]),
             ("SELECT count(*) FROM pairs HAVING count(*) BETWEEN ? AND ?", [None, None]),
+            ("SELECT state,count(*) AS n FROM regions GROUP BY state HAVING state IN (?,NULL,?) AND n>=? "
+             "ORDER BY state", ["CA", "SP", 3]),
+            ("SELECT state AS s,count(*) AS n FROM regions GROUP BY s HAVING s IS ? ORDER BY s", [None]),
+            ("SELECT state AS s,count(*) AS n FROM regions GROUP BY s HAVING s=? ORDER BY s", [None]),
+            ("SELECT state FROM regions GROUP BY state HAVING state IS NOT ? ORDER BY state LIMIT ?", ["CA", 5]),
+            ("SELECT min(id) FROM regions INDEXED BY region_key GROUP BY state "
+             "HAVING state NOT IN (?,?) ORDER BY state", ["CA", None]),
+            ("SELECT count(*) FROM regions NOT INDEXED GROUP BY state HAVING state IN (?,?) ORDER BY state",
+             ["a\0b", "a\0c"]),
+            ("SELECT state FROM regions GROUP BY 1 HAVING state IS DISTINCT FROM ? ORDER BY state", [""]),
+            ("SELECT state FROM regions GROUP BY state HAVING state<>? OR state IS NULL ORDER BY state", ["a"]),
+            ("SELECT state,count(*) OVER () AS kept FROM regions GROUP BY state "
+             "HAVING NOT (state GLOB ? OR state=?) ORDER BY state LIMIT ? OFFSET ?", ["a*", "A", 4, 1]),
+            ("SELECT state FROM regions GROUP BY state HAVING state LIKE ? ORDER BY state", ["雪_"]),
+            ("SELECT state,city,count(*) FROM regions GROUP BY state,city "
+             "HAVING state IS city AND count(*)>=? ORDER BY state,city", [1]),
+            ("SELECT count(*) FROM regions GROUP BY city,state HAVING state>city ORDER BY state,city LIMIT ?", [3]),
             ("SELECT y FROM pairs GROUP BY y HAVING NOT y ORDER BY y LIMIT ?", [1]),
             ("SELECT y FROM pairs GROUP BY y HAVING count(*)>? OR y=? ORDER BY y", [0, 2]),
             ("SELECT y FROM pairs GROUP BY y HAVING count(*)>y ORDER BY y LIMIT ?", [3]),
@@ -2163,6 +2187,8 @@ def parameter_cases(path):
 # The storage class is only known while scanning. These statements
 # expose column names first and fail before delivering a single result row.
 DATA_ERRORS = [
+    ("SELECT state FROM mixed_states GROUP BY state HAVING state=? ORDER BY state LIMIT 1", ["CA"], "state"),
+    ("SELECT count(*) AS n FROM mixed_states GROUP BY state HAVING state IS NULL ORDER BY state", [], "n"),
     ("SELECT k FROM mixed_groups GROUP BY k HAVING k>? ORDER BY k LIMIT 1", [0], "k"),
     ("SELECT count(*) AS n FROM mixed_groups GROUP BY k HAVING n<k ORDER BY k", [], "n"),
     ("SELECT count(*) AS n FROM readings WHERE id BETWEEN ? AND ? HAVING n OR NOT sum(v)", [9, 10], "n"),
@@ -2247,6 +2273,15 @@ DATA_ERRORS = [
 
 
 REJECTED = [
+    ("SELECT state FROM regions GROUP BY state HAVING state=? LIMIT 0", [b"CA"]),
+    ("SELECT state FROM regions GROUP BY state HAVING state IN (?,NULL,?) LIMIT 0", ["CA", b"SP"]),
+    ("SELECT state FROM regions GROUP BY state HAVING state IS ? LIMIT 0", [b""]),
+    ("SELECT state FROM regions GROUP BY state HAVING state<>? LIMIT 0", [0]),
+    ("SELECT state FROM regions GROUP BY state HAVING state LIKE ? LIMIT 0", [b"%"]),
+    ("SELECT state FROM regions GROUP BY state HAVING state+1>? LIMIT 0", [1]),
+    ("SELECT state FROM regions GROUP BY state HAVING city=? LIMIT 0", ["Dublin"]),
+    ("SELECT state FROM regions GROUP BY state HAVING count(*)=state LIMIT 0", []),
+    ("SELECT insensitive FROM sample GROUP BY insensitive HAVING insensitive=? LIMIT 0", ["A"]),
     ("SELECT count(*) AS true FROM pairs HAVING count(*) IS TRUE LIMIT 0", []),
     ("SELECT count(*) AS FALSE FROM pairs HAVING count(*) = FALSE LIMIT 0", []),
     ("SELECT count(*) FROM (SELECT x AS true FROM pairs) q HAVING count(*) IS TRUE LIMIT 0", []),

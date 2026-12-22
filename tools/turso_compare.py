@@ -269,6 +269,7 @@ def run(app, env):
         ("Credit truth", catalogue.CREDIT_TRUTH, 5, 16),
         ("Import truth", catalogue.IMPORT_TRUTH, 5, 5),
         ("Grouped IDs", catalogue.ALBUM_KEYS, 5, 13),
+        ("Billing groups", catalogue.INVOICE_KEYS, 14, 65),
         ("Import pairs", catalogue.IMPORT_PAIRS, 5, 19),
         ("Import choices", catalogue.IMPORT_CHOICES, 5, 28),
         ("Unique tracks", catalogue.UNIQUE_TRACKS, 6, 8),

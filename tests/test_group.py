@@ -710,6 +710,54 @@ class GroupTests(DatabaseCase):
                          f"SELECT min(id) FROM t WHERE id=9 HAVING min(id) {test}",
                          f"SELECT count(*) FROM (SELECT k FROM t LIMIT 0) q HAVING count(*) {test}")
 
+    def test_having_text_keys(self):
+        # Move the name list in Turso's grouped alias case into HAVING.
+        keys = [None, "", "0", "00", "A", "a", "a ", "a\0b", "a\0c", "É", "é", "雪🪐", "O'Brien", "z"*1400]
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,k TEXT,v VARCHAR(30)); CREATE INDEX ix ON t(k)",
+                    512, [(i, k, keys[i//len(keys)]) for i, k in enumerate(keys*len(keys))])
+        self.assertEqual(self.file.read_bytes()[1024], 2)  # interior index page
+        for hint in ("", "INDEXED BY ix", "NOT INDEXED"):
+            source = f" FROM t {hint} GROUP BY k HAVING "
+            for test in ("k='a'", "t.k=='0'", "k<>''", "k!='É'", "k IS NULL", "k NOTNULL", "k IS NOT 'A'",
+                         "k IS DISTINCT FROM 'a '", "k IS NOT DISTINCT FROM ''", "k<>NULL", "NOT (k=NULL)",
+                         "k IN ()", "k NOT IN ()", "k IN ('a','A','a',NULL)", "k NOT IN ('a',NULL)",
+                         "k LIKE 'a%'", "k NOT GLOB '[a-z]*'", "k LIKE NULL", "NOT (k GLOB 'A' OR k='a')",
+                         "k LIKE '雪_' AND count(*)>2", "k IS NULL OR k='O''Brien'"):
+                self.compare("SELECT k,count(*)" + source + test + " ORDER BY k DESC",
+                             "SELECT min(id)" + source + test + " ORDER BY k",
+                             "SELECT k,count(*) OVER () AS kept" + source + test + " ORDER BY k LIMIT 5 OFFSET 1")
+            self.compare(f"SELECT k AS name,count(*) AS n FROM t {hint} GROUP BY name "
+                         "HAVING name IN ('A','a','a ') AND n>=10 ORDER BY name",
+                         f"SELECT k AS x FROM t {hint} GROUP BY 1 HAVING x IS NULL OR k='' ORDER BY x",
+                         f"SELECT count(*) AS k FROM t {hint} GROUP BY t.k HAVING k='A' ORDER BY t.k")
+        for op in ("=", "<>", "<", "<=", ">", ">=", "IS", "IS NOT", "IS DISTINCT FROM"):
+            self.compare(f"SELECT k,v,count(*) FROM t GROUP BY v,k HAVING k {op} v ORDER BY k,v",
+                         f"SELECT count(*) FROM t GROUP BY k,v HAVING NOT (v {op} k) ORDER BY k,v")
+        self.compare("SELECT k FROM (SELECT k FROM t ORDER BY id LIMIT 24) q GROUP BY k HAVING k LIKE 'A%' ORDER BY k",
+                     "SELECT a.k,count(*) FROM t a JOIN t b ON a.id=b.id GROUP BY a.k HAVING a.k='A' ORDER BY a.k")
+        values = ",".join(["'a'"]*64)
+        self.compare(f"SELECT k FROM t GROUP BY k HAVING k IN ({values})")
+        self.cli(f"SELECT k FROM t GROUP BY k HAVING k IN ({values},NULL) LIMIT 0", error=True)
+
+    def test_having_text_key_errors(self):
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,k TEXT,v TEXT,i INTEGER,b BLOB)", 512,
+                    [(1, "1", "", 1, b"1")])
+        for test in ("k", "k+0=1", "k=1", "k=1.5", "k IS FALSE", "k IS 1", "k IN (NULL,1)", "k=x'31'",
+                     "k<>x'31'", "k IS x'31'", "k IN ('1',x'31')", "k LIKE x'31'", "k>count(*)",
+                     "count(*)>k", "v='1'", "k=v", "k=i", "i IS k", "k BETWEEN 'a' AND 'z'",
+                     "k IN (SELECT v FROM t)", "k LIKE 'q' ESCAPE '_'"):
+            self.cli("SELECT k FROM t GROUP BY k,i HAVING " + test + " LIMIT 0", error=True)
+        self.cli("SELECT b FROM t GROUP BY b HAVING b=x'31' LIMIT 0", error=True)
+        for collation in ("NOCASE", "RTRIM"):
+            self.create(f"CREATE TABLE t(k TEXT COLLATE {collation})")
+            self.cli("SELECT k FROM t GROUP BY k HAVING k='a' LIMIT 0", error=True)
+        self.create("CREATE TABLE t(k TEXT); CREATE INDEX ix ON t(k)", 512,
+                    [(None,), ("",), ("a",), (b"a",)])
+        for hint in ("INDEXED BY ix", "NOT INDEXED"):
+            for test in ("k='a'", "k IS NULL", "k LIKE '%'", "k IN ('a',NULL)"):
+                sql = f"SELECT k FROM t {hint} GROUP BY k HAVING {test} ORDER BY k LIMIT 1"
+                self.assertIn("text group key", self.cli(sql, error=True))
+
     def test_having_group_keys(self):
         # Turso collects hidden GROUP BY expressions for HAVING too.
         # Projection order and names need not match the grouping slots.
