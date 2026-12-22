@@ -13,9 +13,9 @@ Keep M15 focused on wrong answers and queries needed by those applications. Defe
 [v0.2.0](docs/release.md) ships a read-only CLI and experimental SDK. Keep the [writer](writer/README.md)
 and [transaction harness](docs/transactions.md) confined to disposable files.
 
-**Next action.** Hold an unfinished SQLite index cursor across a RattleSQL split and merge attempt.
-Extend transactions/test_existing.py on canonical items. Require busy without a journal, finish the cursor,
-retry each edit, then rerun the cached query on the same SQLite connection. Run make crash-verify.
+**Next action.** Reproduce the forced range refusal on the [cursor snapshots](transactions/cursor_resize.py).
+`SELECT count(*),min(rank),max(rank) FROM items INDEXED BY by_rank WHERE rank>=?` fails with 0. Check src/sql.rt
+buffered_index, preserve winning rows and compare both drivers in bindings/fixture.py. Run make verify bindings-node.
 Keep existing-file and receipt modes restricted to the canonical items fixture.
 
 ## SQLite replacement gates
@@ -165,7 +165,7 @@ languages and the acceptance details are working proposals.
 - [x] M13. [Offline WAL checkpoints](docs/wal.md) and [mixed readers](docs/transactions.md#holding-a-read-lock).
 
 - [ ] M14. Application transactions and driver stability.
-  - Require recovery, locking, durability and mixed-engine evidence before any application writes.
+  - Require recovery, locking (make cursor-demo), durability and mixed-engine evidence before application writes.
   - Revisit M8 with an explicit ABI policy and migration tests across supported runtimes. Exercise commit,
     rollback, busy errors and cancellation through the same small application in Python and Node.
 

@@ -55,6 +55,10 @@ class Recovery(unittest.TestCase):
         for sql, params in QUERIES:
             self.compare_query(path, sql, reference, params)
 
+    def test_cursor_snapshots(self):
+        with TemporaryDirectory() as temp:
+            fixture.cursor_snapshots(Path(temp), self.compare_query)
+
     def test_shared_priority_split(self):
         with TemporaryDirectory() as temp:
             fixture.recovered_queue(Path(temp), self.compare_query, self.refuse_sidecar)

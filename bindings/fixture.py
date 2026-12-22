@@ -14,6 +14,31 @@ def create(path):
     return rows
 
 
+def cursor_snapshots(root, compare):
+    """Query closed copies only, after the live SQLite cursor and writer have exited."""
+    import batches
+    import cursor_resize
+
+    for release in cursor_resize.RELEASES:
+        folder = root / f"cursor-{release}"
+        folder.mkdir()
+        for snapshot, rows in cursor_resize.run(folder, release):
+            path = snapshot / "transfer.db"
+            before = path.read_bytes()
+            with closing(sqlite3.connect(":memory:")) as db:
+                batches.initialize(db, rows)
+                compare(path, batches.TABLE, db, ())
+                compare(path, batches.KEYS, db, ())
+                # The promoted key moves back to a leaf. The final page gains or loses one row.
+                for offset in (90, 183):
+                    compare(path, batches.KEYS + " LIMIT ? OFFSET ?", db, (5, offset))
+                compare(path, "SELECT count(*),min(rank),max(rank) FROM items WHERE rank>=?", db, (0,))
+                compare(path, "SELECT count(*),min(id),max(id) FROM items INDEXED BY by_rank "
+                        "WHERE rank>=?", db, (0,))
+            if before != path.read_bytes():
+                raise AssertionError(f"consumer changed {snapshot}")
+
+
 def recovered_queue(root, compare, refuse):
     """Compare interrupted splits and a root collapse with independent SQLite executions."""
     for descending in (False, True):

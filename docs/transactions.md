@@ -577,6 +577,42 @@ experiment accepts a single 4 KiB-page schema up to 1 MiB and assumes
 no one replaces paths. The CLI and drivers still require closed snapshots.
 [WAL replay](wal.md) is a separate offline experiment.
 
+### Why is the writer busy after COMMIT?
+
+A SQLite reader fetches 91 rows from an index and commits its read
+transaction. Python reports `in_transaction == False`. The next
+RattleSQL write still gets **database busy**. Closing the cursor
+lets the same write proceed.
+
+Run `make cursor-demo` on Linux to reproduce three ways to release the lock.
+
+| Reader state | What frees the writer |
+| --- | --- |
+| Two scans in progress | Fetch the remaining rows from both |
+| COMMIT returned with one unfinished scan | Close the cursor |
+| Scan finished inside BEGIN | End the transaction with ROLLBACK |
+
+The [experiment](../transactions/cursor_resize.py) checks that a busy
+attempt leaves the database unchanged and no journal behind. Once the
+reader lets go, it kills the writer after database sync. The same SQLite
+connection rolls the change back. Then it repeats the write and kills
+the writer just after journal deletion.
+
+| Index change | Killed before commit | Killed after commit |
+| --- | --- | --- |
+| Insert one item and split the root | 185 rows on 5 pages | 186 rows on 7 pages |
+| Delete it and merge the leaves | 186 rows on 7 pages | 185 rows on 5 pages |
+
+SQLite 3.46.1 and 3.53.1 gave the same results. An authorizer counts
+SELECT preparations to check reuse of both the table and index scans.
+The test compares every row, index entry and database byte with separate
+recovery and uninterrupted commit runs on disposable files.
+
+`make bindings-test bindings-node` checks the 12 closed snapshots through
+Python and Node, by path and by byte image. Each driver reads across the
+key promoted into the index root and the last page of results. Only the
+SQLite connection reads the live file. The public drivers remain read-only.
+
 ### Taking turns with SQLite
 
 [One test](../transactions/test_mixed.py) keeps a SQLite connection open
