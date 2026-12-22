@@ -105,7 +105,7 @@ for a larger range.
 ### Resuming an import
 
 You’re importing tracks from albums 1, 3 and 8 in order of track ID.
-You stopped at 14. Which track comes next?
+You stopped at 14. Which track comes next? [Try](https://rattlesql.dev/coverage.html#resume).
 
 ```sql
 SELECT count(DISTINCT AlbumId) AS albums,

@@ -48,9 +48,27 @@
     #count-pages .different, #count-pages mark { color: var(--orange); font-weight: bold; }
     @media (max-width: 840px) { #count-pages .plans { grid-template-columns: 100%; gap: .3rem; } }
     #title-rows { overflow-y: auto; max-height: 15rem; scrollbar-color: var(--orange) #101837; }
-    #airtime, #import-id { position: static; display: block; clip-path: none; height: 2rem; width: 100%;
+    #airtime, #import-id, #resume-id { position: static; display: block; clip-path: none; height: 2rem; width: 100%;
       margin: .2rem auto 1.2rem; cursor: pointer; accent-color: var(--orange); }
-    #new-tracks summary { color: var(--cream); font-size: 1.2rem; }
+    #resume summary, #new-tracks summary { color: var(--cream); font-size: 1.2rem; }
+    #resume label { padding: 0; background: none; }
+    #resume label::after { display: none; }
+    #resume .plans { align-items: start; grid-template-columns: 1fr 1fr; margin: 1rem 0; }
+    #resume-sql { margin: 0; font-size: min(.84rem, 3.4vw); }
+    #resume-sql mark, #resume-next { color: var(--orange); font-weight: bold; }
+    #resume-result { display: flex; gap: clamp(.8rem, 3vw, 1.6rem); margin: 0 0 .9rem; color: var(--cream); }
+    #resume-result strong { font: 600 1.15rem var(--mono); }
+    #resume-entries { container-type: inline-size; }
+    #resume-entries section { display: grid; grid-template-columns: 4.5rem 1fr; align-items: baseline; margin-bottom: .55rem; }
+    #resume-entries span { font: 500 .9rem Space, sans-serif; }
+    #resume-entries ol { display: grid; grid-template-columns: repeat(7, 1fr); list-style: none; padding: 0; margin: 0; gap: .25rem; }
+    @container (min-width: 32rem) { #resume-entries ol { grid-template-columns: repeat(14, 1fr); } }
+    #resume-entries li { text-align: center; border-radius: .35rem; padding: .4rem 0; font: 500 .9rem var(--mono);
+      color: var(--cream); background: #263253; }
+    #resume-entries .done { color: #abb7d8; background: #171f40; }
+    #resume-entries .previous { color: var(--ink); background: var(--cream); }
+    #resume-entries .next { color: var(--ink); background: var(--orange); }
+    @media (max-width: 840px) { #resume .plans { grid-template-columns: 100%; gap: .6rem; } }
     #new-tracks fieldset { display: inline-flex; flex-wrap: wrap; min-width: 0; padding: .22rem; border-radius: .7rem; }
     #new-tracks fieldset label { padding-inline: clamp(.42rem, 2vw, .9rem); }
     @media (max-width: 600px) {
@@ -333,6 +351,7 @@
         <a href="#library">search results</a>, <a href="#inventory">table sizes</a>
         and the <a href="#spelling">spelling</a> of all 3,503 titles.</p>
       <p>How many of your <a href="#playlist-lengths">picks</a> last over four minutes?
+        Why does track <a href="#resume">63 follow 14</a>?
         Why can <a href="#import-distinct">eight albums</a> add up to nine?
         And why does SQL say 50% when there’s <a href="#import-progress">one track left</a>?</p>
       <p>How many invoices match the customer’s <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/cli.md#comparing-nullable-columns">state</a>?
@@ -877,6 +896,29 @@ WHERE time('not a time');</pre>
       </div>
       <p>All four queries scan 3,503 tracks on 58 data pages.
         <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/dialect.md#arrays-inside-arrays">Measurements</a></p>
+    </details>
+    <details id="resume">
+      <summary>Why does track 63 follow track 14?</summary>
+      <p>The index groups tracks by album. Your import runs in track ID order.
+        Move the slider to see where to resume.</p>
+      <div class="plans">
+        <div>
+          <label for="resume-id">Imported through ID <strong id="resume-cutoff">14</strong></label>
+          <input type="range" id="resume-id" min="0" max="76" value="14">
+          <p id="resume-result" aria-live="polite">
+            <span>Albums <strong id="resume-albums"></strong></span>
+            <span>Last <strong id="resume-prev"></strong></span>
+            <span>Next <strong id="resume-next"></strong></span>
+          </p>
+          <div id="resume-entries"></div>
+        </div>
+        <div>
+          <pre id="resume-sql"></pre>
+          <p id="resume-note"></p>
+        </div>
+      </div>
+      <p>RattleSQL reads 27 index entries in six page visits. A table scan reads 3,503 tracks on 58 pages.
+        <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/indexes.md#resuming-an-import">Measurements</a></p>
     </details>
     <details id="new-tracks">
       <summary>How much of the music library is left to import?</summary>

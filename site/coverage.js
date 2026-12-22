@@ -47,7 +47,7 @@ function openRequest() {
     demo.scrollIntoView();
     return;
   }
-  if (item?.matches('#engines, #parentheses, #queue, #compare-credits, #radio, #rates, #count-pages, #playlist-lengths, #inventory, #library, #title-sets, #credit-list, #extra, #navigation, #frames, #credits, #missing-credits, #spelling, #neighbors, #new-tracks, #albums, #duration, #filter, #picks, #elements, #records, #playlist-cuts, #discs, #totals, #ties, #limit, #tracks-never-sold, #self-titled, #catalogue details, #issues details, #airports details')) {
+  if (item?.matches('#engines, #parentheses, #queue, #compare-credits, #radio, #rates, #count-pages, #playlist-lengths, #inventory, #library, #title-sets, #credit-list, #extra, #navigation, #frames, #credits, #missing-credits, #spelling, #neighbors, #resume, #new-tracks, #albums, #duration, #filter, #picks, #elements, #records, #playlist-cuts, #discs, #totals, #ties, #limit, #tracks-never-sold, #self-titled, #catalogue details, #issues details, #airports details')) {
     item.open = true;
     item.scrollIntoView();
   }
@@ -827,6 +827,42 @@ function showImportProgress(sql, cutoff, [albums, left, share, mean]) {
   showClause(document.getElementById('import-sql'), sql, [cutoff, cutoff, cutoff, 1, 8], 'avg(DISTINCT');
 }
 
+function showResume({sql, albums, entries, rows}) {
+  const slider = document.getElementById('resume-id');
+  const tracks = new Map();
+  for (const album of albums) {
+    const group = append(document.getElementById('resume-entries'), 'section');
+    append(group, 'span', 'Album ' + album);
+    const list = append(group, 'ol');
+    list.setAttribute('aria-label', 'Track IDs on album ' + album);
+    for (const [key, id] of entries) {
+      if (key === album) tracks.set(id, append(list, 'li', String(id)));
+    }
+  }
+
+  function display() {
+    const cutoff = Number(slider.value);
+    const [count, previous, next] = rows[cutoff];
+    document.getElementById('resume-cutoff').textContent = cutoff;
+    document.getElementById('resume-albums').textContent = count;
+    document.getElementById('resume-prev').textContent = previous ?? 'NULL';
+    document.getElementById('resume-next').textContent = next ?? 'NULL';
+    for (const [id, tile] of tracks) {
+      tile.className = id === previous ? 'previous' : id === next ? 'next' : id <= cutoff ? 'done' : '';
+    }
+    showClause(document.getElementById('resume-sql'), sql, [cutoff, cutoff, ...albums], 'min(');
+    let note;
+    if (next === null) note = 'All 27 tracks are in. MIN returns NULL because no tracks remain.';
+    else if (previous === null) note = 'Start with track 1. MAX returns NULL until the first track is in.';
+    else if (previous === 14) note = 'Tracks 15 through 62 belong to other albums. The next match is on album 8.';
+    else if (previous === 1) note = 'Album 1 jumps from 1 to 6. Track 3 on album 3 comes first in ID order.';
+    else note = 'MIN picks the smallest ID above ' + cutoff + ' across all three albums.';
+    document.getElementById('resume-note').textContent = note;
+  }
+  slider.addEventListener('input', display);
+  display();
+}
+
 function showImports(runs) {
   const slider = document.getElementById('import-id');
   const missing = document.getElementById('import-null');
@@ -1156,6 +1192,7 @@ async function report() {
   showDiscs(elements.discs);
   showTitleTotals(totals);
   showImports(imports);
+  showResume(imports.resume);
   showAlbums(albums);
   showDuration(albums);
   showTies(ties);

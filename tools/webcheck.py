@@ -179,6 +179,42 @@ def moons(page, url):
     assert page.locator("#raw").is_checked()
 
 
+def check_resume(page, url):
+    run = json.loads((SITE / "imports.json").read_text())["resume"]
+    visit(page, url + "coverage.html#engines", '#engines[open] a[href="#resume"]')
+    press(page, '#engines a[href="#resume"]')
+    page.wait_for_url(url + "coverage.html#resume")
+    page.locator("#resume[open] #resume-sql mark").wait_for()
+    assert page.locator("#resume-entries span").all_text_contents() == [f"Album {i}" for i in run["albums"]]
+    for album in run["albums"]:
+        expected = [str(i) for key, i in run["entries"] if key == album]
+        assert page.get_by_label(f"Track IDs on album {album}").locator("li").all_text_contents() == expected
+    for key, cutoff in ((None, 14), ("ArrowRight", 15), ("End", 76), ("Home", 0), ("ArrowRight", 1)):
+        if key:
+            press(page, "#resume-id", key)
+        sql = run["sql"]
+        for value in [cutoff, cutoff, *run["albums"]]:
+            sql = sql.replace("?", str(value), 1)
+        assert page.locator("#resume-sql").text_content() == sql
+        assert page.inner_text("#resume-sql mark").startswith("min(TrackId)")
+        assert page.locator("#resume-sql").evaluate("el => el.scrollWidth <= el.clientWidth")
+        assert page.inner_text("#resume-cutoff") == str(cutoff)
+        assert page.locator("#resume-result strong").all_text_contents() == [
+            "NULL" if i is None else str(i) for i in run["rows"][cutoff]]
+    assert "jumps from 1 to 6" in page.inner_text("#resume-note")
+    visit(page, url + "coverage.html#resume", "#resume[open] #resume-next")
+    displayed = page.locator("#resume-id").evaluate("""slider => Array.from({length: 77}, (_, i) => {
+        slider.value = i;
+        slider.dispatchEvent(new Event('input'));
+        const ids = name => Array.from(document.querySelectorAll('#resume-entries .' + name), el => Number(el.textContent));
+        return [ids('previous'), ids('next'), ids('done')];
+    })""")
+    for (_, previous, following), (before, after, done) in zip(run["rows"], displayed, strict=True):
+        assert before == ([] if previous is None else [previous])
+        assert after == ([] if following is None else [following])
+        assert done == [i for _, i in run["entries"] if previous is not None and i < previous]
+
+
 def check_imports(page, url):
     runs = json.loads((SITE / "imports.json").read_text())
     visit(page, url + "coverage.html#new-tracks", "#new-tracks[open] #import-sql mark")
@@ -880,6 +916,7 @@ def coverage(page, url):
         fits(page)
         press(page, "#albums input:checked", "ArrowRight")
     check_imports(page, url)
+    check_resume(page, url)
     ties = json.loads((SITE / "ties.json").read_text())
     visit(page, url + "coverage.html#ties", "#ties[open] #tie-sql mark")
     statement = ties["sql"].replace("?", str(ties["params"][0]))

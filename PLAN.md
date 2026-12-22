@@ -15,9 +15,10 @@ disposable files until locking, atomicity, durability and recovery have independ
 The pathless [writer](writer/README.md) and [SQL recovery demo](docs/transactions.md#one-query-two-answers)
 share a parser. Only disposable tests can persist a transaction.
 
-**Next action.** Show the checked resume query in site/coverage.html and site/coverage.js.
-Use site/imports.json to show why track 3 follows 1 and 63 follows 14. Match the previous and next
-IDs at every slider position, including NULL at either end. Check tools/webcheck.py and make catalogue.
+**Next action.** Stream rowid extrema per comparison group and accept them in numeric HAVING.
+Use the existing signed state in src/group.rt and check resolved rowid slots in src/sql.rt. Keep ordinary
+stored columns out. Test raw and filtered aliases in tests/test_group.py. Check all four groups in
+tools/scale.py with make summaries, then check the Chinook import cutoff with make catalogue turso-compare.
 
 Run `make test matrix dialect` for reads. [The 358 reads](docs/dialect.md) compare one closed
 snapshot with SQLite. For new matches run `make dialect-record` and review the named changes.
@@ -315,6 +316,7 @@ languages and the acceptance details are working proposals.
     Check 648 bound pages in test_comparison_interval_pages and Range share in make indexes summaries.
     [Rowid bounds](docs/indexes.md#resuming-an-import) span keys and probes. Check test_summary_rowid_pages
     on 2,592 pages. Categories 256–383 return 128, 256, 999807 on 328 index visits in make indexes summaries.
+    The [resume demo](https://rattlesql.dev/coverage.html#resume) checks 77 cutoffs on 27 tracks in six visits.
   - [REAL bounds](docs/cli.md#tables-and-filters) cover price filters, HAVING and fractional rowid ranges.
   - [JSON reads](docs/cli.md#reading-json) match 330/470. Use `tests/test_json.py` for depth and edit cases.
     [Bound requests](docs/dialect.md#a-batch-of-track-ids) with bare keys and trailing commas pass through json().
