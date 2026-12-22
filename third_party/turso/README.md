@@ -163,6 +163,10 @@ outside RattleSQL packages.
   Turso [skips each aggregate step](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/translate/group_by.rs#L836-L875)
   on false or NULL. Our index reader applies the same rule per FILTER without VM registers.
   `test_ordered_filters` checks independent counts and the winning row for filtered extrema.
+  Turso's [aggregate arguments](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/translate/aggregation.rs#L435-L453)
+  come from a register or an expression. RattleSQL binds a comparison to a computed slot for a
+  table scan and evaluates it against the two index fields for ordered groups. Compare both paths
+  with SQLite in `test_comparison_aggregates`, including false, NULL and filtered inputs.
 * [emit_ungrouped_aggregation](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/translate/aggregation.rs#L37-L70)
   finalizes accumulators before evaluating result expressions. [RattleSQL](../../src/group.rt)
   uses the same order for streaming scalar summaries. It keeps one running state per numeric

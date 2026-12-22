@@ -821,7 +821,7 @@ of known lengths between four and five minutes.
 
 Start with a column comparison, BETWEEN, IN list, LIKE, GLOB or NULL test.
 The same limits as [table filters](#tables-and-filters) apply. A separate FILTER can still
-exclude inputs. Ordinary aggregates without OVER cannot take these predicates.
+exclude inputs. For SUM and COUNT without OVER see [counting comparisons](#counting-comparisons).
 
 Bounded ROWS also works with FIRST_VALUE, LAST_VALUE and NTH_VALUE.
 Offsets can be nonnegative integer literals or integer parameters.
@@ -2074,6 +2074,29 @@ NOT GLOB in HAVING. For a filtered aggregate, select the label and refer to its 
 Labels accept text and integers. For [consistent decimal spelling](dialect.md#group-labels),
 REAL values must be zero or have magnitude from 0.001 up to but excluding 10¹², with at most
 12 significant digits. BLOB values are unsupported. Labels share the aggregate text limit.
+
+#### Counting comparisons
+
+How many tracks are new since track 10? [Try](https://rattlesql.dev/coverage.html#new-tracks)
+changing the cutoff or setting it to NULL.
+
+```sql
+SELECT AlbumId, count(TrackId > 10) AS known, sum(TrackId > 10) AS added
+FROM Track WHERE AlbumId BETWEEN 1 AND 8
+GROUP BY AlbumId ORDER BY AlbumId;
+```
+
+Album 1 has ten tracks. COUNT returns 10 because every comparison has an answer.
+SUM returns 4 because only four comparisons are true. Album 2 has one track,
+already imported. Its results are 1 and 0. With a NULL cutoff, both albums
+have zero known comparisons and a NULL sum.
+
+On main, grouped and scalar SUM and COUNT accept a single column comparison,
+IS, BETWEEN, IN list, LIKE or GLOB. The same [type limits](#tables-and-filters)
+apply. Use FILTER for a separate condition. A filter that drops every input
+also gives a NULL sum. DISTINCT arguments and compound conditions inside
+these calls are unsupported. The [album index](indexes.md#which-albums-have-no-new-tracks)
+covers both sides of a comparison between AlbumId and TrackId.
 
 #### Filtering aggregate inputs
 

@@ -105,6 +105,19 @@ def parameter_cases(path):
             ("SELECT ? AS tag,count(*) FROM sample LIMIT ?,?", [b"A"*8192, 1, 2]),
             ("SELECT ?,count(*),? FROM sample WHERE id>=? UNION ALL SELECT ?,count(*),? FROM names "
              "ORDER BY 2,1 LIMIT ?", [b"\0", "first", 0, 2**63-1, None, 2]),
+            ("SELECT y,sum(id>?) AS hits,count(id>?) AS known FROM pairs INDEXED BY pair_key "
+             "GROUP BY y ORDER BY y", [3, 3]),
+            ("SELECT y,sum(id>?),count(id>?) FROM pairs NOT INDEXED GROUP BY y ORDER BY y DESC", [None, None]),
+            ("SELECT y,sum(id>=?) FILTER (WHERE id<?),count(y=?) FILTER (WHERE id>?) FROM pairs "
+             "WHERE y IN (?,?,?) AND id>? GROUP BY y ORDER BY y", [5, 6, 2, 4, 1, 2, 1, 0]),
+            ("SELECT y,count(id=?)-sum(id=?),sum(y=id) FROM pairs GROUP BY y "
+             "HAVING count(y>?)>=? ORDER BY sum(id>?) DESC,y", [2, 2, 0, 1, 2]),
+            ("SELECT sum(x>?),count(x<=?),sum(r>?) FROM cutoffs", [2**53, -2**63, 2**53]),
+            ("SELECT sum(x BETWEEN ? AND ?),count(x IN (?,NULL)),sum(x IS ?) "
+             "FROM (SELECT x FROM cutoffs WHERE id>?) q", [-1, 1, 0, None, 1]),
+            ("SELECT sum(label LIKE ?),count(label GLOB ?) FROM names", ["a%", "Sn*"]),
+            ("SELECT count(raw=?),sum(raw IS ?) FROM sample", [b"7", b"7"]),
+            ("SELECT sum(id>?) FILTER (WHERE id>?),count(id>?) FROM pairs WHERE id<?", [0, 8, 2, 0]),
             ("SELECT ? AS tag,label,row_number() OVER (ORDER BY id) FROM names ORDER BY id", ["雪"]),
             ("SELECT ? AS kind,id,label FROM (SELECT id,label FROM names WHERE id<? ORDER BY id DESC) q "
              "ORDER BY kind,id", ["name", 4]),
@@ -1988,6 +2001,7 @@ def parameter_cases(path):
 # The storage class is only known while scanning. These statements
 # expose column names first and fail before delivering a single result row.
 DATA_ERRORS = [
+    ("SELECT sum(s LIKE ?) AS hits FROM sample", ["a%"], "hits"),
     ("SELECT k+amount AS total FROM prices WHERE id=?", [7], "total"),
     ("SELECT amount-k AS total FROM prices WHERE id=?", [7], "total"),
     ("SELECT ? AS n UNION ALL SELECT amount*k FROM prices WHERE id=7 ORDER BY n", [1], "n"),
@@ -2063,6 +2077,10 @@ DATA_ERRORS = [
 
 
 REJECTED = [
+    ("SELECT sum(id>?) FILTER (WHERE y>?) FROM pairs LIMIT 0", [1]),
+    ("SELECT count(y>?) FROM pairs GROUP BY y", ["1"]),
+    ("SELECT y,sum(x>?) FROM pairs INDEXED BY pair_key GROUP BY y", [0]),
+    ("SELECT y,sum(id>?) FROM pairs GROUP BY y HAVING sum(id>?)>?", [0, b"2", 1]),
     ("SELECT x IN (1,?) FROM cutoffs LIMIT 0", ["1"]),
     ("SELECT r NOT IN (?,NULL) FROM (SELECT r FROM cutoffs) q", [b"2"]),
     ("SELECT id FROM cutoffs ORDER BY x IN (?,?)", [1, "2"]),

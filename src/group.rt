@@ -558,6 +558,15 @@ struct Measure<'a> {
     state: Running,
 }
 
+// Unfiltered counts and endpoints use the run itself. Only an expression
+// or a private FILTER needs separate state. None is distinct from a sum of 0.
+struct OrderedMeasure<'a> {
+    output: usize,
+    predicate: &'a [crate::filter::Step],
+    argument: Option<&'a (usize, crate::function::Key)>,
+    value: Option<i64>,
+}
+
 // A complete (key, rowid) index puts each group in one contiguous run.
 // The endpoints supply signed rowid extrema and the corresponding key.
 pub struct OrderedCounts<'a> {
@@ -571,7 +580,7 @@ pub struct OrderedCounts<'a> {
     first: i64,
     last: i64,
     count: i64,
-    filtered: Vec<Option<i64>>, // one count or winning rowid per FILTER
+    measures: Vec<OrderedMeasure<'a>>,
     skip: usize,
     take: usize,
     position: i64,
@@ -581,7 +590,8 @@ pub struct OrderedCounts<'a> {
 }
 
 impl<'a> OrderedCounts<'a> {
-    pub fn new(groups: &'a Groups, expressions: &'a [(usize, Transform)], real: bool, desc: bool) -> Self {
+    pub fn new(groups: &'a Groups, expressions: &'a [(usize, Transform)], slots: &[usize],
+               real: &[bool], desc: bool) -> Self {
         // A surrounding SELECT may have narrowed the page since planning.
         let (skip, take) = if groups.index_page() { (groups.order.skip, groups.order.take) }
                            else { (0, usize::MAX) };
@@ -592,9 +602,17 @@ impl<'a> OrderedCounts<'a> {
                 matches!(groups.kinds[i], Kind::Min) == desc,
             _ => false,
         };
-        Self { groups, expressions, real, desc, use_last_key, key: None, previous: 0, first: 0, last: 0,
-               count: 0, skip, take,
-               filtered: vec![None; groups.filters.len()],
+        let mut measures = Vec::new();
+        for (output, &slot) in slots.iter().enumerate() {
+            let predicate = groups.filters.iter().find(|(i, _)| *i == output)
+                .map(|(_, steps)| steps.as_slice()).unwrap_or(&[]);
+            let argument = slot.checked_sub(real.len() + 1).and_then(|i| groups.computed.get(i));
+            if argument.is_some() || !predicate.is_empty() {
+                measures.push(OrderedMeasure { output, predicate, argument, value: None });
+            }
+        }
+        Self { groups, expressions, real: real[groups.by[0].0], desc, use_last_key,
+               key: None, previous: 0, first: 0, last: 0, count: 0, skip, take, measures,
                position: 0, typed: vec![false; groups.kinds.len()], result: Buffer::new(), room: BYTES }
     }
 
@@ -621,17 +639,27 @@ impl<'a> OrderedCounts<'a> {
         }
         // A surviving group exists even if every aggregate FILTER fails.
         let fresh = self.count == 0;
-        if fresh {
-            self.first = *id;
-            self.filtered.fill(None);
-        }
+        if fresh { self.first = *id; }
         self.last = *id;
         self.count = self.count.checked_add(1).ok_or("count overflow")?;
         let mut take_key = fresh || self.use_last_key;
-        for (i, (slot, program)) in self.groups.filters.iter().enumerate() {
-            if !crate::filter::qualifies(program, &row)? { continue; }
-            let state = &mut self.filtered[i];
-            let kind = &self.groups.kinds[*slot];
+        for measure in &mut self.measures {
+            let state = &mut measure.value;
+            if fresh { *state = None; }
+            if !measure.predicate.is_empty() && !crate::filter::qualifies(measure.predicate, &row)? { continue; }
+            let kind = &self.groups.kinds[measure.output];
+            if let Some((slot, op)) = measure.argument {
+                let mut room = BYTES;
+                let flag = op.on_row(&row.fields[*slot].cell(), &mut room, |i| Ok(row.fields[i].cell()))?;
+                let n = match flag {
+                    Value::Null => continue,
+                    Value::Integer(n) if matches!(kind, Kind::Sum(false)) => n,
+                    Value::Integer(_) if matches!(kind, Kind::Count(false)) => 1,
+                    _ => return Err("expected a comparison in ordered SUM or COUNT"),
+                };
+                *state = Some(state.unwrap_or(0).checked_add(n).ok_or("count overflow")?);
+                continue;
+            }
             match kind {
                 Kind::Count(false) if matches!(key, Value::Null) => {}
                 Kind::All | Kind::Count(false) => {
@@ -642,7 +670,7 @@ impl<'a> OrderedCounts<'a> {
                     // qualifying entry wins one extremum and the last the other.
                     if state.is_none() || matches!(kind, Kind::Min) == self.desc {
                         *state = Some(*id);
-                        if self.groups.selector == Some(*slot) { take_key = true; }
+                        if self.groups.selector == Some(measure.output) { take_key = true; }
                     }
                 }
                 _ => return Err("unexpected ordered filter"),
@@ -672,15 +700,16 @@ impl<'a> OrderedCounts<'a> {
                 Kind::Constant => Value::Null,
                 Kind::Count(false) if matches!(key, Value::Null) => Value::Integer(0),
                 Kind::All | Kind::Count(false) => Value::Integer(self.count),
+                Kind::Sum(false) => Value::Null, // filled from the comparison state below
                 Kind::Min => Value::Integer(if self.desc { self.last } else { self.first }),
                 Kind::Max => Value::Integer(if self.desc { self.first } else { self.last }),
                 _ => return Err("unexpected ordered aggregate"),
             });
         }
-        for (i, (slot, _)) in self.groups.filters.iter().enumerate() {
-            fields[*slot] = match self.filtered[i] {
+        for measure in &self.measures {
+            fields[measure.output] = match measure.value {
                 Some(n) => Value::Integer(n),
-                None if matches!(self.groups.kinds[*slot], Kind::All | Kind::Count(_)) => Value::Integer(0),
+                None if matches!(self.groups.kinds[measure.output], Kind::All | Kind::Count(_)) => Value::Integer(0),
                 None => Value::Null,
             };
         }
@@ -711,7 +740,7 @@ pub struct Scalar<'a> {
 }
 
 pub enum Summary<'a> {
-    Scalar(Scalar<'a>),
+    Scalar(Scalar<'a>, usize),
     // Index up to nine groups in GROUP BY order, independent of SELECT order.
     Flags { by: &'a [(usize, Direction)], groups: Vec<Scalar<'a>> },
 }
@@ -726,8 +755,8 @@ impl Summary<'_> {
                 }
                 &mut groups[bucket]
             }
-            Self::Scalar(scalar) => {
-                if row.fields.len() != real.len() { return Err("record does not match declared columns"); }
+            Self::Scalar(scalar, width) => {
+                if row.fields.len() != *width { return Err("record does not match declared columns"); }
                 scalar
             }
         };
@@ -787,7 +816,7 @@ impl Groups {
                 if !key.flag() { return None; }
                 count *= 3;
             }
-        } else if !self.computed.is_empty() { return None; }
+        } else if self.computed.iter().any(|(_, key)| !key.flag()) { return None; }
         for (i, kind) in self.kinds.iter().enumerate() {
             match kind {
                 Kind::Key if self.by.iter().any(|&(slot, _)| slot == slots[i]) => {}
@@ -796,7 +825,7 @@ impl Groups {
                 _ => return None,
             }
         }
-        if !self.explicit { return Some(Summary::Scalar(self.scalar(slots))); }
+        if !self.explicit { return Some(Summary::Scalar(self.scalar(slots), crate::group_width(self, width))); }
         let mut groups = Vec::with_capacity(count);
         for _ in 0..count { groups.push(self.scalar(slots)); }
         Some(Summary::Flags { by: &self.by, groups })
@@ -878,7 +907,7 @@ impl Groups {
             let mut result = Buffer::new();
             let mut room = BYTES;
             match summary {
-                Summary::Scalar(scalar) => {
+                Summary::Scalar(scalar, _) => {
                     self.complete(scalar.finish(&self.kinds, slots, &[])?, expressions, &mut result, &mut room)?;
                 }
                 Summary::Flags { by, groups } => {

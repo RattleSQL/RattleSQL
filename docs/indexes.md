@@ -143,6 +143,11 @@ rowid range. A rowid IN list or an extra test on another column can still
 require the table. Run `make catalogue` to check all 77 cutoffs against SQLite.
 `make turso-compare` includes both queries at track 10.
 
+The same two pages also supply [SUM and COUNT of a comparison](cli.md#counting-comparisons).
+For all 77 numeric cutoffs, `count(TrackId > ?)` gives the album size and
+`sum(TrackId > ?)` matches the filtered count. With a NULL cutoff they
+return 0 and NULL. The filtered count still returns 0.
+
 ## Aggregating one key
 
 List the tracks on the first Chinook album in TrackId order.

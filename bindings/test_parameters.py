@@ -137,6 +137,23 @@ class TypedParameters(unittest.TestCase):
                 self.compare_page(ref, db, sql, (value, 4, value, 1, 3, offset))
         self.assertEqual(self.path.read_bytes(), self.image)
 
+    def test_comparison_aggregate_pages(self):
+        # The same flag appears in a filtered and an unfiltered aggregate.
+        # Vary the cutoff in the hidden ordering expression independently.
+        bounds = (None, -2**63, 1, 4, 7, 2**63-1)
+        with closing(sqlite3.connect(self.path.as_uri() + "?mode=ro&immutable=1", uri=True)) as ref, \
+                closing(rattlesql.connect_image(self.image)) as db:
+            for hint, value, limit, order, offset in product(("", "INDEXED BY pair_key", "NOT INDEXED"),
+                                                            bounds, bounds, ("y DESC", "n DESC,y",
+                                                                             "sum(id>?) DESC,y"), (0, 1, 4)):
+                sql = ("SELECT y,sum(id>?) FILTER (WHERE id<=?) AS n,count(id>?),sum(y=id),count(y>?) "
+                       f"FROM pairs {hint} GROUP BY y HAVING count(id>?)>=? ORDER BY {order} LIMIT ? OFFSET ?")
+                args = [value, limit, value, limit, value, 0]
+                if "?" in order:
+                    args.append(limit)
+                self.compare_page(ref, db, sql, [*args, 2, offset])
+        self.assertEqual(self.path.read_bytes(), self.image)
+
     def test_ordered_where_pages(self):
         guards = [("y BETWEEN ? AND ? AND (id<? OR id>?)", (-1, 4)),
                   ("y IN (?,?,?,?) AND id BETWEEN ? AND ?", (2, None, 1, 2))]

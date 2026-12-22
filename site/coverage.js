@@ -770,22 +770,34 @@ function showDuration(runs) {
 
 function showImports(runs) {
   const slider = document.getElementById('import-id');
+  const missing = document.getElementById('import-null');
   const body = document.getElementById('import-rows');
   const largest = Math.max(...runs.filter.rows[0].map(row => row[1]));
   function display() {
-    const mode = document.querySelector('#new-tracks input:checked').value;
-    const filter = mode === 'filter';
-    const cutoff = slider.valueAsNumber;
-    const rows = runs[mode].rows[cutoff];
+    const mode = document.querySelector('#new-tracks fieldset input:checked').value;
+    const compare = mode === 'compare';
+    document.getElementById('import-option').hidden = !compare;
+    const unknown = compare && missing.checked;
+    slider.disabled = unknown;
+    const cutoff = unknown ? 'NULL' : slider.valueAsNumber;
+    // The catalogue check verifies identical rows for FILTER and the
+    // comparison query at every numeric cutoff. NULL has its own result.
+    const rows = unknown ? runs.compare.unknown : runs[mode === 'where' ? 'where' : 'filter'].rows[cutoff];
     document.getElementById('import-cutoff').textContent = cutoff;
-    document.getElementById('import-songs').hidden = !filter;
+    const heading = document.getElementById('import-songs');
+    heading.hidden = mode === 'where';
+    heading.textContent = compare ? 'Known' : 'Songs';
     body.replaceChildren();
     let left = 0;
     for (const cells of rows) {
       const row = append(body, 'tr');
       append(row, 'th', cells[0]).scope = 'row';
-      if (filter) append(row, 'td', cells[1]);
+      if (!heading.hidden) append(row, 'td', String(cells[1]));
       const n = cells.at(-1);
+      if (n === null) {
+        append(row, 'td', 'NULL');
+        continue;
+      }
       left += n;
       if (!n) row.className = 'zero';
       const bar = append(append(row, 'td'), 'span', String(n));
@@ -793,15 +805,19 @@ function showImports(runs) {
       bar.style.setProperty('--share', n * 100 / largest + '%');
     }
     if (!rows.length) append(append(body, 'tr'), 'td', 'No rows').colSpan = 2;
-    const note = filter ? 'FILTER counts new tracks in each album. A finished album shows zero.'
-                        : 'WHERE removes imported tracks before grouping. Finished albums disappear.';
-    document.getElementById('import-note').textContent =
-      left + (left === 1 ? ' track' : ' tracks') + ' left. ' +
-      rows.length + (rows.length === 1 ? ' album returned. ' : ' albums returned. ') + note;
-    showClause(document.getElementById('import-sql'), runs[mode].sql,
-               filter ? [cutoff, 1, 8] : [1, 8, cutoff], filter ? 'FILTER' : 'AND TrackId');
+    const [params, clause, note] = {
+      filter: [[cutoff, 1, 8], 'FILTER', 'FILTER counts new tracks in each album. A finished album shows zero.'],
+      where: [[1, 8, cutoff], 'AND TrackId', 'WHERE removes imported tracks before grouping. Finished albums disappear.'],
+      compare: [[cutoff, cutoff, 1, 8], 'sum(', 'COUNT includes both true and false comparisons. SUM adds 1 for true and 0 for false.']
+    }[mode];
+    document.getElementById('import-note').textContent = unknown
+      ? 'Every comparison with a missing cutoff returns NULL. COUNT finds zero known answers. SUM has nothing to add, so it returns NULL.'
+      : left + (left === 1 ? ' track' : ' tracks') + ' left. ' +
+        rows.length + (rows.length === 1 ? ' album returned. ' : ' albums returned. ') + note;
+    showClause(document.getElementById('import-sql'), runs[mode].sql, params, clause);
   }
   slider.addEventListener('input', display);
+  missing.addEventListener('change', display);
   document.querySelector('#new-tracks fieldset').addEventListener('change', display);
   display();
 }

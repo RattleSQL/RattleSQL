@@ -262,6 +262,7 @@ class WindowTests(DatabaseCase):
                        INSERT INTO products VALUES
                        (-1,0,1),(2,NULL,1),(3,NULL,1),(4,1,2),(5,50,2),(6,50.25,2),(7,1,2);""")
         self.compare(
+            "SELECT sum(price BETWEEN 1 AND 50) FROM products",
             "SELECT sum(price BETWEEN 1 AND 50) OVER () FROM products",
             "SELECT id,sum(price BETWEEN 1 AND 50) OVER w,sum(g) FILTER (WHERE price BETWEEN 1 AND 50) OVER w "
             "FROM products WINDOW w AS (ORDER BY id ROWS 1 PRECEDING) ORDER BY id",
@@ -288,7 +289,7 @@ class WindowTests(DatabaseCase):
             "SELECT price AS cost,sum(cost BETWEEN 1 AND 50) OVER () FROM products",
             "SELECT sum(price BETWEEN 1 AND 50) OVER () FROM products LIMIT 0 OFFSET 1 junk",
             "SELECT sum(DISTINCT price BETWEEN 1 AND 50) OVER () FROM products",
-            "SELECT sum(price BETWEEN 1 AND 50) FROM products",
+            "SELECT sum(price BETWEEN 1 AND 50, id) FROM products",
             "SELECT sum(price BETWEEN 1 OR 50) OVER () FROM products",
             "SELECT sum(price BETWEEN 1 AND 50, id) OVER () FROM products",
             "SELECT sum(price BETWEEN 1 AND 50) OVER () FROM products AS p WHERE sum(id)>0",

@@ -507,8 +507,8 @@ impl Execution<'_> {
         }
         if let Some(groups) = &plan.groups {
             if matches!(plan.bounds.access, tree::Access::GroupKeys) {
-                let real = plan.real[groups.by[0].0];
-                let mut counts = group::OrderedCounts::new(groups, &plan.transforms, real, plan.bounds.desc);
+                let mut counts = group::OrderedCounts::new(groups, &plan.transforms, &plan.slots,
+                                                          &plan.real, plan.bounds.desc);
                 let mut stats = self.rows(progress, |row| {
                     counts.step(row)?;
                     Ok(tree::Flow::More)

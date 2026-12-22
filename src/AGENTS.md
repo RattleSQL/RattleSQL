@@ -295,6 +295,11 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   Check physical order even on rejected entries. Only matches choose a key type or consume OFFSET.
   Rowid IN and equalities under OR can change which type survives a numeric tie. Keep the table path
   for those cases. Run test_ordered_where_fallback, test_ordered_where_pages and test_unordered_group_index.
+  Bind comparison arguments with argument_slot, including the second operand and hidden aggregates.
+  Select both original fields before choosing the index. Remap either side to the key or signed rowid.
+  Reset each OrderedMeasure before its FILTER, even for a rejected first input. SUM(false) is zero,
+  SUM(NULL) stays NULL and COUNT(false) adds one. Check test_comparison_aggregates and
+  test_comparison_aggregate_pages. An ungrouped stream must include the extra slots in its width check.
   Reverse both key and rowid only for native descending key order. Check test_ordered_counts,
   test_unordered_group_index and test_ordered_group_progress. Count interior entries in make indexes.
   An explicit COLLATE can change which equal value SQLite reads first. Keep the separate sort.

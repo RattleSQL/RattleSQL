@@ -52,6 +52,11 @@
       margin: .2rem auto 1.2rem; cursor: pointer; accent-color: var(--orange); }
     #new-tracks summary { color: var(--cream); font-size: 1.2rem; }
     #new-tracks fieldset { display: inline-flex; padding: .22rem; border-radius: .7rem; }
+    #new-tracks fieldset label { padding-inline: clamp(.42rem, 2vw, .9rem); }
+    #new-tracks .unknown { padding: .55rem 0; }
+    #import-null { position: static; clip-path: none; width: 1rem; height: 1rem;
+      vertical-align: middle; accent-color: var(--orange); }
+    #import-id:disabled { opacity: .5; }
     #new-tracks .plans { align-items: start; grid-template-columns: 4fr 5fr; margin-top: 1rem; }
     #new-tracks label[for=import-id] { padding: 0; background: none; }
     #new-tracks table { margin: 0; font-variant-numeric: tabular-nums; }
@@ -304,10 +309,10 @@
       The three applications run through the CLI, Python and Node.js.</p>
     <details id="engines">
       <summary>SQLite, RattleSQL and Turso</summary>
-      <p>RattleSQL matched SQLite on <strong>270 parameterized queries</strong>.
-        Turso 0.8.4 matched 268. The two differences involve
+      <p>RattleSQL matched SQLite on <strong>273 parameterized queries</strong>.
+        Turso 0.8.4 matched 271. The two differences involve
         <a href="#count-pages">paging through counts</a>.</p>
-      <p>All three agreed on 12,831 rows. Drop the <a href="#parentheses">parentheses</a>,
+      <p>All three agreed on 12,855 rows. Drop the <a href="#parentheses">parentheses</a>,
         check the <a href="#queue">issue queue</a> or pick a <a href="#radio">radio slot</a>.
         Compare <a href="#rates">recordings</a>, <a href="#title-sets">title tracks</a>,
         <a href="#library">search results</a>, <a href="#inventory">table sizes</a>
@@ -861,15 +866,19 @@ WHERE time('not a time');</pre>
     <details id="new-tracks">
       <summary>Which albums have no new tracks?</summary>
       <p>Imagine importing the first eight Chinook albums in track ID order.
-        Pause after track 10. Switch to WHERE and watch albums 2 and 3.</p>
+        Pause after track 10. Watch albums 2 and 3 as you switch between queries.</p>
       <fieldset>
-        <legend>Where should the track ID test go?</legend>
+        <legend>How should the query count new tracks?</legend>
         <input type="radio" name="imports" id="import-filter" value="filter" checked><label for="import-filter">FILTER</label>
         <input type="radio" name="imports" id="import-where" value="where"><label for="import-where">WHERE</label>
+        <input type="radio" name="imports" id="import-compare" value="compare"><label for="import-compare">SUM &amp; COUNT</label>
       </fieldset>
       <div class="plans">
         <div>
           <label for="import-id">Tracks imported · <strong id="import-cutoff">10</strong> of 76</label>
+          <div id="import-option" hidden>
+            <label class="unknown"><input type="checkbox" id="import-null"> Use NULL for the last track ID</label>
+          </div>
           <input type="range" id="import-id" min="0" max="76" value="10">
           <table aria-label="Tracks left to import by album">
             <thead><tr><th scope="col">Album</th><th scope="col" id="import-songs">Songs</th>
@@ -882,7 +891,7 @@ WHERE time('not a time');</pre>
           <p id="import-note" aria-live="polite"></p>
         </div>
       </div>
-      <p>Both queries read 76 entries on two index pages. The index already has both IDs.
+      <p>Each query reads 76 entries on two index pages. The index holds both IDs.
         <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/indexes.md#which-albums-have-no-new-tracks">Measurements</a></p>
     </details>
     <details id="albums">
