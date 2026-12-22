@@ -436,6 +436,12 @@ must match uninterrupted recovery byte for byte. The drivers then compare
 the ordered rows, types and column names with a fresh SQLite execution.
 Run `make bindings-test bindings-node` on Linux to repeat the checks.
 
+What if the journal is damaged too? After restoring the root, the
+[test](../transactions/test_batch.py) removes the last byte of one journal
+copy and flips the last checksum bit in another. RattleSQL refuses both
+without changing either file. With the intact journal back in place,
+both engines recover all 186 jobs.
+
 Existing-file and receipt edits still require the exact original schema.
 Even an explicit `ASC` changes the stored declaration and fails that check.
 

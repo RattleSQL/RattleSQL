@@ -13,9 +13,9 @@ Keep M15 focused on wrong answers and queries needed by those applications. Defe
 [v0.2.0](docs/release.md) ships a read-only CLI and experimental SDK. Keep the [writer](writer/README.md)
 and [transaction harness](docs/transactions.md) confined to disposable files.
 
-**Next action.** Test a damaged or truncated journal after undo-3 in a disposable descending queue merge.
-Reuse sql_crash.queue_edits and transactions/test_batch.py. Check refusal without mutation, replace the journal
-from a pristine copy and compare both recovery paths with uninterrupted recovery. Run make crash-verify crash-replay.
+**Next action.** Inject EIO and ENOSPC when recovery retries pages 6 and 7 after undo-3 in a queue merge.
+Extend transactions/faults.py with the named descending queue from sql_crash.queue_edits. Check the journal
+survives and both engines restore the uninterrupted bytes on retry. Run make fault-test crash-verify.
 Keep existing-file and receipt modes restricted to the canonical items fixture.
 
 ## SQLite replacement gates

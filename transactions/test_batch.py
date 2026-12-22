@@ -8,6 +8,7 @@ from tempfile import TemporaryDirectory
 import unittest
 
 import crash
+import sequence
 import sql_crash
 from batches import START, edit, compare, complete, encode, execute, interrupt, reference
 
@@ -224,6 +225,44 @@ class Batches(unittest.TestCase):
             for page in (6, 7):
                 self.assertIn(f"write-{page}" if resize == "grow" else f"undo-{page}",
                               steps if resize == "grow" else undo)
+
+    def test_incomplete_queue_rejects_damaged_journal(self):
+        _, seed, insert, delete = sql_crash.queue_edits(True)
+        args = ["sql", seed + insert, delete]
+        sequence.stop(self.root, "commit", args, "synced")
+        control = crash.fork(self.root, "control")
+        complete(control, "recover", args)
+        original = (control / "transfer.db").read_bytes()
+
+        # The index points to two absent pages. A bad final record must stop
+        # recovery before it rewrites even the first, still valid page.
+        sequence.stop(self.root, "recover", args, "undo-3")
+        partial = (self.root / "transfer.db").read_bytes()
+        self.assertEqual((len(partial), partial[8192]), (5 * 4096, 2))
+        saved = (self.root / "transfer.db-journal").read_bytes()
+        for name, damaged, reason in (
+                ("short", saved[:-1], b"unexpected recovery size"),
+                ("checksum", saved[:-1] + bytes([saved[-1] ^ 1]), b"journal checksum mismatch")):
+            with self.subTest(name=name):
+                folder = crash.fork(self.root, name)
+                path = folder / "transfer.db"
+                journal = folder / "transfer.db-journal"
+                journal.write_bytes(damaged)
+                run = execute(folder, "recover", args)
+                self.assertEqual(run.returncode, 1)
+                self.assertIn(reason, run.stderr)
+                self.assertEqual(run.stdout.splitlines(), [b"recover-locked"])
+                self.assertEqual((path.read_bytes(), journal.read_bytes()), (partial, damaged))
+
+                journal.write_bytes(saved)
+                peer = crash.fork(folder, "sqlite") / "transfer.db"
+                complete(folder, "recover", args)
+                self.assertFalse(journal.exists())
+                with closing(sqlite3.connect(peer.as_uri() + "?mode=rw", uri=True)) as db:
+                    self.assertEqual(db.execute("PRAGMA integrity_check").fetchall(), [("ok",)])
+                    self.assertEqual(db.execute("SELECT count(*) FROM jobs INDEXED BY queue").fetchone(), (186,))
+                self.assertEqual(path.read_bytes(), original)
+                self.assertEqual(peer.read_bytes(), original)
 
     def test_explicit_order_cannot_be_reused_as_canonical(self):
         for order in ("ASC", "DESC"):
