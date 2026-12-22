@@ -755,6 +755,24 @@ class JoinTests(DatabaseCase):
                          "k FROM b INDEXED BY ix WHERE id>0", "k FROM b INDEXED BY ix WHERE id=a.id"):
                 self.assertIn("cannot cover IN", self.cli(f"SELECT id FROM a WHERE id IN (SELECT {body})", error=True))
 
+    def test_membership_null_filters(self):
+        for order in ("ASC", "DESC"):
+            self.create(f"""CREATE TABLE a(id INTEGER PRIMARY KEY,k INTEGER);
+                INSERT INTO a VALUES(1,NULL),(2,0),(3,1),(4,2),(5,8);
+                CREATE TABLE b(id INTEGER PRIMARY KEY,label TEXT,k INTEGER);
+                CREATE INDEX ix ON b(k {order});
+                WITH RECURSIVE n(i) AS (VALUES(0) UNION ALL SELECT i+1 FROM n WHERE i<2048)
+                INSERT INTO b SELECT i,'job',CASE WHEN i%5<>0 THEN i%4 END FROM n;""", 512)
+            for op in ("IN", "NOT IN"):
+                for hint in ("", "INDEXED BY ix", "NOT INDEXED"):
+                    for guard in ("x.k IS NULL", "x.k IS NOT NULL"):
+                        rhs = f"{op} (SELECT x.k FROM b x {hint} WHERE {guard})"
+                        sql = f"SELECT id,k FROM a WHERE k {rhs} ORDER BY id"
+                        self.compare(sql, f"SELECT count(*) FROM a WHERE id {rhs}")
+            for guard in ("label IS NOT NULL", "id IS NULL", "k IS NULL OR id=0", "k IS NOT NULL AND k=a.k"):
+                sql = f"SELECT id FROM a WHERE k IN (SELECT k FROM b INDEXED BY ix WHERE {guard})"
+                self.assertIn("cannot cover IN", self.cli(sql, error=True))
+
     def test_not_in_null_index_direction(self):
         # SQLite 3.46.1 and 3.53.1 can return id 1 for the DESC plan alone.
         # Compare with the unindexed database and report any plan difference separately.
@@ -807,6 +825,9 @@ class JoinTests(DatabaseCase):
             self.assertIn("subquery row limit", self.cli(query, error=True))
             query = f"SELECT id FROM a WHERE id {neg}IN (SELECT k FROM b INDEXED BY ix)"
             self.assertIn("subquery row limit", self.cli(query, error=True))
+            # Each subset fits even though the underlying tree exceeds the budget.
+            for guard in ("k IS NULL", "k IS NOT NULL"):
+                self.compare(query[:-1] + f" WHERE {guard})")
 
     def test_derived_projection_and_count(self):
         for inner, outer in [

@@ -15,16 +15,12 @@ def create(path):
 
 
 def recovered_queue(root, compare):
-    """Check an interrupted split against independent SQLite executions."""
+    """Compare interrupted splits and a root collapse with independent SQLite executions."""
     for descending in (False, True):
         _queue_split(root, compare, descending)
 
 
 def _queue_split(root, compare, descending):
-    import batches
-    import crash
-    import sequence
-
     priority = 1 << 62
     seed = """CREATE TABLE jobs(pk INTEGER PRIMARY KEY,
         priority INTEGER NOT NULL CHECK(priority>=0), title TEXT NOT NULL);
@@ -34,7 +30,6 @@ def _queue_split(root, compare, descending):
     seed += ",".join(f"({-(1 << 63)+i},{priority + (i % 3 if descending else 0)},'雪')"
                      for i in reversed(range(185))) + ";"
     edit = f"INSERT INTO jobs VALUES({(1 << 63)-1},{priority},'late');"
-    args = ["sql", seed, edit]
     queries = [("SELECT * FROM jobs ORDER BY pk", ()),
                ("SELECT priority,pk FROM jobs INDEXED BY queue WHERE priority>=0 ORDER BY priority,pk LIMIT ? OFFSET ?",
                 (5, 90)),
@@ -47,6 +42,8 @@ def _queue_split(root, compare, descending):
         queries = [queries[0], (grouped, (0,)), (grouped + " DESC", (0,)),
                    ("SELECT count(*) FROM jobs a INDEXED BY queue WHERE a.pk NOT IN "
                     "(SELECT priority FROM jobs INDEXED BY queue)", ()),
+                   ("SELECT count(*) FROM jobs a INDEXED BY queue WHERE a.pk NOT IN "
+                    "(SELECT priority FROM jobs INDEXED BY queue WHERE priority IS NOT NULL)", ()),
                    ("SELECT count(*) FROM jobs a INDEXED BY queue WHERE NOT EXISTS "
                     "(SELECT 1 FROM jobs b INDEXED BY queue WHERE b.priority=a.pk)", ()),
                    ("SELECT count(DISTINCT priority),min(pk),max(pk) FROM jobs INDEXED BY queue "
@@ -61,8 +58,22 @@ def _queue_split(root, compare, descending):
                     "ORDER BY pk DESC LIMIT ? OFFSET ?", ("雪", 3, 1)),
                    (f"SELECT pk,title FROM jobs INDEXED BY queue WHERE priority={priority} "
                     "ORDER BY title,pk LIMIT ?", (4,))]
+    _queue_replay(root, compare, seed, edit, queries, "descending" if descending else "queue")
+    if descending:
+        # The fixed-width middle priority promotes its 32nd row into the root.
+        promoted = -(1 << 63) + 94
+        delete = f"DELETE FROM jobs WHERE pk={promoted};"
+        _queue_replay(root, compare, seed + edit, delete, queries, "merge", shrinking=True)
+
+
+def _queue_replay(root, compare, seed, edit, queries, label, *, shrinking=False):
+    import batches
+    import crash
+    import sequence
+
+    args = ["sql", seed, edit]
     for cut in ("write-3", "synced", "commit"):
-        folder = root / (("descending-" if descending else "queue-") + cut)
+        folder = root / f"{label}-{cut}"
         folder.mkdir()
         sequence.stop(folder, "commit", args, cut)
         peer = crash.fork(folder, "sqlite")
@@ -72,6 +83,10 @@ def _queue_split(root, compare, descending):
             crash.require(db.execute("PRAGMA integrity_check").fetchall() == [("ok",)], "damaged queue")
         before = path.read_bytes()
         crash.require(before == (peer / "transfer.db").read_bytes(), "queue recovery differs")
+        # Page 3 is the queue root. Check the actual transition, even if a table
+        # scan would return the same rows from a file that never resized.
+        interior = (cut == "commit") != shrinking
+        crash.require(before[8192] == (2 if interior else 10), (label, cut, "unexpected index root"))
         with closing(sqlite3.connect(":memory:")) as reference:
             reference.executescript(seed)
             if cut == "commit":
@@ -1243,6 +1258,14 @@ def parameter_cases(path):
                       ("SELECT label = ?,id FROM names WHERE id>? ORDER BY id", ["", 100]),
                       ("WITH q AS (SELECT s=? AS flag,count(*) AS n FROM sample GROUP BY flag) "
                        "SELECT flag,n FROM q WHERE n>=? ORDER BY n,flag", ["7",1]),
+                      ("SELECT pk,title FROM jobs WHERE pk NOT IN (SELECT priority FROM jobs INDEXED BY queue "
+                       "WHERE priority IS NOT NULL) ORDER BY pk LIMIT ? OFFSET ?", [3, 1]),
+                      ("SELECT count(*) FROM jobs INDEXED BY queue WHERE pk NOT IN "
+                       "(SELECT priority FROM jobs INDEXED BY queue WHERE priority IS NOT NULL) LIMIT ?", [1]),
+                      ("SELECT pk FROM jobs WHERE priority IN (SELECT priority FROM jobs INDEXED BY queue "
+                       "WHERE priority IS NULL) ORDER BY pk LIMIT ?", [5]),
+                      ("SELECT pk FROM jobs WHERE priority NOT IN (SELECT priority FROM jobs "
+                       "WHERE priority IS NOT NULL) ORDER BY pk LIMIT ?", [5]),
                       ("SELECT pk,title FROM jobs WHERE pk IN (SELECT priority FROM jobs INDEXED BY queue) "
                        "ORDER BY pk DESC LIMIT ? OFFSET ?", [3, 1]),
                       ("SELECT count(*) FROM jobs INDEXED BY queue WHERE pk IN "

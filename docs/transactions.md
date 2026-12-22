@@ -390,12 +390,20 @@ the expected rows and physical index order at 23 stops during the split
 and 28 during deletion, including interruptions of recovery. Run
 `make crash-verify` for the local SQLite version. Python and Node also
 check grouped counts, [range pages](indexes.md#paging-a-descending-index),
-distinct priorities, IN lists and title lookups at three stops during the
-split. One query skips a matching title before returning a page. Another
-sorts the jobs at one priority by title and ID. NOT EXISTS and NOT IN counts each read
-the recovered index twice, first for priorities and then for job IDs.
-No ID equals a priority, so the count must recover all 185 jobs before
-commit and all 186 after it.
+distinct priorities, IN lists and title lookups at three stops each during
+the split and the merge. NOT EXISTS and NOT IN each read the recovered
+index twice, first for priorities and then for job IDs. No ID equals a
+priority, so both counts must include every job.
+
+| Writer stopped | Split | Merge |
+| --- | ---: | ---: |
+| After writing the index root | 185 | 186 |
+| After syncing the database | 185 | 186 |
+| After commit | 186 | 185 |
+
+The [driver fixture](../bindings/fixture.py) checks the root page type
+and compares the entire recovered file with SQLite's copy before either
+driver reads it.
 
 Existing-file and receipt edits still require the exact original schema.
 Even an explicit `ASC` changes the stored declaration and fails that check.

@@ -1154,6 +1154,16 @@ before the index is created and 512 with the descending index.
 The runner reports this [difference](cli.md#tables-and-filters)
 separately and checks all RattleSQL plans against the unindexed result.
 
+If the question is which priorities have no assigned jobs, exclude NULLs explicitly.
+
+```sql
+SELECT count(*) FROM priorities
+WHERE id NOT IN (SELECT priority FROM jobs WHERE priority IS NOT NULL);
+```
+
+Both engines now return **512**. RattleSQL visits the same 175 index pages.
+It checks every job and keeps only the 57,344 assigned priorities before deduplication.
+
 ### Matching an album and genre
 
 The [correlated IN query](cli.md#tables-and-filters) finds **520 tracks** whose album has a recording

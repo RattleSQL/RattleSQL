@@ -388,7 +388,7 @@ require a different link for this shared object. No verdict covers the
 library loaded by Python. Its callers must uphold the C contract.
 
 `make bindings-test` builds the shared library and C consumer and runs
-the Python tests. Python and Node share [1,584 parameter cases](fixture.py)
+the Python tests. Python and Node share [1,588 parameter cases](fixture.py)
 compared with SQLite 3.46 or later, 712 rejected queries and 82 data errors.
 For grouped scans, [Python](test_parameters.py) checks the value and type of
 each key on 2,376 pages. SQLite can group 1 and 1.0 together and return
@@ -404,7 +404,8 @@ before returning any rows. After recovery the test checks both balances
 against SQLite. It also checks indexed edits, rollback, a second crash
 during recovery and a lost reply. Python and Node also read the same
 [interrupted index split](../docs/transactions.md#tied-priorities) from files and byte images.
-Both check grouped counts in either direction on a [descending index](../docs/transactions.md#descending-priorities).
+Both check membership and grouped counts after a [descending index](../docs/transactions.md#descending-priorities)
+splits and after it shrinks back to one leaf.
 To use the checked writer, run
 `make crash-verify` then `RATTLESQL_TX=bazel-bin/transactions/transactions make bindings-test`.
 

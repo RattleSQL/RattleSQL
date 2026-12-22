@@ -13,9 +13,9 @@ Keep M15 focused on wrong answers and queries needed by those applications. Defe
 [v0.2.0](docs/release.md) ships a read-only CLI and experimental SDK. Keep the [writer](writer/README.md)
 and [transaction harness](docs/transactions.md) confined to disposable files.
 
-**Next action.** Support IS NULL and IS NOT NULL on the indexed integer IN key in membership_query.
-Use the jobs fixture in tools/indexes.py. Check that filtering NULLs restores the 512 missing priorities.
-Keep test_not_in_null_index_direction separate from parity counts. Run make verify indexes membership bindings-test.
+**Next action.** Interrupt recovery itself during a descending queue merge in bindings/fixture.py.
+Reuse the undo stops from transactions/test_batch.py. Check hot-journal refusal before replay, then compare
+the restored root and typed rows with SQLite in Python and Node. Run make bindings-test bindings-node crash-verify.
 Keep existing-file and receipt modes restricted to the canonical items fixture.
 
 ## SQLite replacement gates
@@ -61,7 +61,7 @@ The C API accepts paths and complete byte images. Column names arrive before sca
   shared library, then the current packages in fresh processes. Set `RATTLESQL_PREVIOUS` to reuse old builds.
   New drivers reject the old engine on import. Node must resolve native symbols before the first query.
 - `make bindings-corpus bindings-node-corpus` compares [91 queries](docs/corpus.md) with SQLite.
-  [1,584 binding cases](bindings/fixture.py) also compare integer, text, BLOB and NULL parameters on both sources.
+  [1,588 binding cases](bindings/fixture.py) also compare integer, text, BLOB and NULL parameters on both sources.
   [BINARY equality and text ranges](docs/indexes.md#text-and-blob-parameters) can use a covering index.
   `make bindings-indexes` compares the Linux read traces with scans. Byte seeks need BINARY.
   [Parameter slices](bindings/README.md#what-was-checked) have checked bounds and contents.
@@ -190,7 +190,7 @@ languages and the acceptance details are working proposals.
     Check branch-local parameters, aliases, duplicate rows and stopping before a damaged scan with
     test_union_all, test_union_roots, test_union_progress and make bindings-node.
   - [EXISTS and NOT EXISTS](docs/dialect.md#tracks-without-sales) match four additional Chinook requests.
-    The unsold count visits 17 pages with two indexes and 72 with scans. DESC coverage runs in make indexes.
+    [Queue counts](docs/dialect.md#priorities-without-jobs) cover indexed IN and EXISTS in make indexes.
   - [Correlated IN](docs/dialect.md#matching-an-album-and-genre) checks two more Chinook queries.
     `make membership` checks one scan per input and peak RSS at the inner limit of 65,536 rows.
   - All 47 pinned [joins](docs/dialect.md#join-checks) and 21,472 generated joins match SQLite.

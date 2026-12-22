@@ -230,12 +230,13 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   For correlated IN, keep NULL membership local to each group. An absent or NULL correlation key
   yields an empty set, even for a NULL left value. Include both columns on each side of a projection.
   For EXISTS, resolve one qualified outer key and treat NULL equality as no witness, even for NOT EXISTS.
-  Keep bare NULL distinct from a quoted column. A full key scan needs every entry (including NULL), no
-  remaining inner predicates and a complete index. Only rowid counts can use the outer rowid suffix.
+  Keep bare NULL distinct from a quoted column. A covering EXISTS needs every entry (including NULL),
+  no remaining inner predicates and a complete index. Only rowid counts can use the outer rowid suffix.
   Either index direction works because KeyScan consumes the whole tree. Charge NULLs and duplicates
   before building the set. Report the inner scan first and continue progress into the outer scan.
-  Check integer IN eligibility before plan_filter moves predicates into table bounds. Keep the
-  unindexed SQLite reference for NOT IN with NULLs. Even NOT INDEXED can use the descending index.
+  Check integer IN before plan_filter moves predicates into table bounds. A lone IS [NOT] NULL on the
+  selected key can move to field zero. Count qualifying entries before deduplication. Run test_membership_null_filters.
+  Keep an unindexed SQLite reference for NOT IN with NULLs. Even NOT INDEXED can use the descending index.
   Run test_integer_membership_indexes, test_membership_limits and test_descending_membership_progress.
   Keep count shortcuts off for compound filters on both tree layouts. Test [nested conditions](../tests/test_sql.py).
 - Keep bound text and BLOB bytes owned by the statement. Compare only within a storage class under

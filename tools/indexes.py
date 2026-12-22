@@ -412,6 +412,11 @@ def descending_membership(path):
                     raise ValueError(f"unexpected SQLite IN difference: {indexed} vs {reference}")
                 print(f"SQLite NOT IN with NULL: DESC {indexed}, unindexed {reference}. Using unindexed reference.")
             answers.append((neg + "IN", member, neg, reference))
+        present = member[:-1] + " WHERE priority IS NOT NULL)"
+        missing = db.execute(present.format("", "NOT ", "")).fetchall()
+        if missing != [(512,)]:
+            raise ValueError(f"unexpected missing priorities: {missing}")
+        answers.append(("NOT IN excluding NULL", present, "NOT ", missing))
     for label, query, neg, answer in answers:
         for left, right, outer, inner in (
                 ("NOT INDEXED", "NOT INDEXED", "priorities", "jobs"),

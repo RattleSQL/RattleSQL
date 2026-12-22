@@ -3796,9 +3796,20 @@ fn membership_query(t: &mut Tokens<'_>, schema: &[Row], outer: &Table, visible: 
     t.expect(")")?;
     // Check before plan_filter can move predicates into table bounds. A complete
     // key scan collects NULLs and duplicates in either physical order.
-    if pair.is_none() && bounds.program.is_empty() && slot < width
+    let key_only = match bounds.program.as_slice() {
+        [] => true,
+        [Step::Compare(Some(key), Test::Missing | Test::Present)] => *key == slot,
+        _ => false,
+    };
+    if pair.is_none() && key_only && slot < width
         && matches!(kind, crate::join::Subquery::In) && !matches!(hint, Some(Indexed::NotIndexed)) {
         if let Some((root, _)) = seek_candidate(schema, &name, &table.cols[slot].name, &hint, true) {
+            // The table column moves to field zero. Filter before charging the
+            // membership row limit, even when all qualifying entries are NULL.
+            if let Some(Step::Compare(_, test)) = bounds.program.pop() {
+                bounds.filter = Some(0);
+                bounds.test = test;
+            }
             bounds.access = Access::KeyScan;
             return Ok(Some(crate::join::Membership { right: root, bounds, slot: 0, width: 2, left, negate, kind }));
         }

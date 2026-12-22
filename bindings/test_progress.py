@@ -318,7 +318,8 @@ class Progress(unittest.TestCase):
     def test_descending_membership_progress(self):
         prefix = "SELECT count(*) FROM jobs a INDEXED BY queue WHERE "
         queries = [prefix + "NOT EXISTS (SELECT 1 FROM jobs b INDEXED BY queue WHERE b.priority=a.id)",
-                   prefix + "a.id IN (SELECT priority FROM jobs INDEXED BY queue)"]
+                   prefix + "a.id IN (SELECT priority FROM jobs INDEXED BY queue)",
+                   prefix + "a.id NOT IN (SELECT priority FROM jobs INDEXED BY queue WHERE priority IS NOT NULL)"]
         with closing(sqlite3.connect(self.path)) as db:
             db.executescript("""CREATE TABLE jobs(id INTEGER PRIMARY KEY,priority INTEGER);
                 INSERT INTO jobs SELECT id,CASE WHEN id%5<>0 THEN id%16 END FROM samples;""")

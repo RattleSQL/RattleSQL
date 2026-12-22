@@ -14,7 +14,7 @@ pub enum Flow { More, Done }
 pub enum Access {
     Table,
     Index,    // physical inspection or a WITHOUT ROWID primary tree
-    KeyScan,  // EXISTS can test the rowid suffix, without seeking the key
+    KeyScan,  // IN and EXISTS read the whole index, including NULLs and rowid suffixes
     GroupKeys(usize, bool), // physical column and declared DESC of (key, rowid) runs
     Covering(bool), // declared DESC of the secondary key
     Lookup(u32, bool), // table root and declared DESC of the secondary key

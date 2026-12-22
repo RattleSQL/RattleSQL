@@ -2711,8 +2711,10 @@ The reader scans that input once, keeping up to 65,536 qualifying rows before
 deduplication. It tracks NULL separately.
 `--stats` lists the inner scan before the outer one.
 
-An unfiltered integer subquery can read a complete single-column BINARY index in
-either direction. Use `INDEXED BY` or `NOT INDEXED` after the inner table or its
+An integer subquery can read a complete single-column BINARY index in either
+direction. The inner query can omit WHERE or test that key with IS NULL or
+IS NOT NULL. The latter excludes NULLs before the row limit applies.
+Use `INDEXED BY` or `NOT INDEXED` after the inner table or its
 alias to compare plans. A count on the outer rowid can use a second index.
 See [the job queue](dialect.md#priorities-without-jobs) for page counts.
 
