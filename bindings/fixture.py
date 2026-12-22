@@ -21,15 +21,9 @@ def recovered_queue(root, compare, refuse):
 
 
 def _queue_split(root, compare, refuse, descending):
-    priority = 1 << 62
-    seed = """CREATE TABLE jobs(pk INTEGER PRIMARY KEY,
-        priority INTEGER NOT NULL CHECK(priority>=0), title TEXT NOT NULL);
-        CREATE INDEX queue ON jobs(priority); INSERT INTO jobs VALUES """
-    if descending:
-        seed = seed.replace("jobs(priority)", "jobs(priority DESC)")
-    seed += ",".join(f"({-(1 << 63)+i},{priority + (i % 3 if descending else 0)},'雪')"
-                     for i in reversed(range(185))) + ";"
-    edit = f"INSERT INTO jobs VALUES({(1 << 63)-1},{priority},'late');"
+    from sql_crash import queue_edits
+
+    priority, seed, edit, delete = queue_edits(descending)
     queries = [("SELECT * FROM jobs ORDER BY pk", ()),
                ("SELECT priority,pk FROM jobs INDEXED BY queue WHERE priority>=0 ORDER BY priority,pk LIMIT ? OFFSET ?",
                 (5, 90)),
@@ -60,9 +54,6 @@ def _queue_split(root, compare, refuse, descending):
                     "ORDER BY title,pk LIMIT ?", (4,))]
     _queue_replay(root, compare, refuse, seed, edit, queries, "descending" if descending else "queue")
     if descending:
-        # The fixed-width middle priority promotes its 32nd row into the root.
-        promoted = -(1 << 63) + 94
-        delete = f"DELETE FROM jobs WHERE pk={promoted};"
         _queue_replay(root, compare, refuse, seed + edit, delete, queries, "merge", shrinking=True)
 
 

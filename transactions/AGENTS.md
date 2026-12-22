@@ -28,7 +28,9 @@ owns all Rattle journal and database writes. [The harness](crash.py) owns observ
   before and after the failed commit. Probe both ends of the shared range and release on death.
 - Capture [offline replays](capture.py) after SIGKILL and before any recovery. Bundle only the disposable
   bytes, observations, license and [standard library reader](replay.py). Keep it independent of the build
-  tree. Run `make crash-replay crash-test` and check that omitting the debit journal changes the result.
+  tree. Reuse sql_crash.queue_edits for the descending merge. Only the detached undo-3 and undo-6
+  controls may fail as malformed. Check the restored bytes against uninterrupted recovery.
+  Run `make crash-replay crash-test` and check that omitting either journal changes the result.
 - Keep [the shrink witness](shrink.py) to one overflow page. If its missing link points to zero,
   integrity_check still passes. Verify the actual text, full file bytes and [recording](../site/flight.json)
   with `make crash-counterexample`. The harness accepts `--json` after the two binary paths for recording.

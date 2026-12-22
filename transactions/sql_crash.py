@@ -28,6 +28,22 @@ def index_resize(shrinking):
     return (initial + grow, shrink) if shrinking else (initial, grow)
 
 
+def queue_edits(descending):
+    """Share the exact queue images between the installed drivers and offline replay."""
+    priority = 1 << 62
+    seed = """CREATE TABLE jobs(pk INTEGER PRIMARY KEY,
+        priority INTEGER NOT NULL CHECK(priority>=0), title TEXT NOT NULL);
+        CREATE INDEX queue ON jobs(priority); INSERT INTO jobs VALUES """
+    if descending:
+        seed = seed.replace("jobs(priority)", "jobs(priority DESC)")
+    seed += ",".join(f"({-(1 << 63)+i},{priority + (i % 3 if descending else 0)},'雪')"
+                     for i in reversed(range(185))) + ";"
+    edit = f"INSERT INTO jobs VALUES({(1 << 63)-1},{priority},'late');"
+    # The fixed-width middle priority promotes its 32nd row into the DESC root.
+    promoted = -(1 << 63) + 94
+    return priority, seed, edit, f"DELETE FROM jobs WHERE pk={promoted};"
+
+
 def reference(initial, edits, query=TABLE):
     with closing(sqlite3.connect(":memory:")) as db:
         db.executescript(initial)

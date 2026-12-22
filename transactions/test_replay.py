@@ -42,6 +42,24 @@ class Replay(unittest.TestCase):
         self.assertEqual(cases["rollback"]["raw"], twice["partial"])
         self.assertEqual(cases["rollback"]["reopened"], twice["recovered"])
 
+    def test_recovery_interrupted_with_missing_leaves(self):
+        result = self.run_archive(self.path)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        rows = [" ".join(line.split()) for line in result.stdout.decode().splitlines()]
+        self.assertIn("Writer synced 5 185 jobs 186 jobs", rows)
+        self.assertIn("Index root restored 5 malformed 186 jobs", rows)
+        self.assertIn("First leaf restored 6 malformed 186 jobs", rows)
+        self.assertIn("Both leaves restored 7 186 jobs 186 jobs", rows)
+
+    def test_queue_needs_its_journal(self):
+        broken = self.path.with_name("missing-queue.zip")
+        with ZipFile(self.path) as good, ZipFile(broken, "x") as bad:
+            for name in good.namelist():
+                bad.writestr(name, b"" if name == "queue/synced/journal.bin" else good.read(name))
+        failed = self.run_archive(broken)
+        self.assertNotEqual(failed.returncode, 0)
+        self.assertIn(b"synced: queue differs from uninterrupted recovery", failed.stderr)
+
     def test_lost_journal(self):
         broken = self.path.with_name("missing.zip")
         with ZipFile(self.path) as good, ZipFile(broken, "x") as bad:

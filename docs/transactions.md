@@ -32,7 +32,8 @@ The experiment does not establish a proof of transaction atomicity.
 
 Run `make crash-replay` on [Linux](../CONTRIBUTING.md#development-loop). It kills the checked
 Rattle writer at 12 stops, SQLite at five, then interrupts a rollback after both engines have
-written to the same file. It saves the database and any journal before recovery starts.
+written to the same file. It also captures four stages of a [queue rollback](#a-second-crash-during-recovery).
+Each capture preserves the database and any surviving journal before the next restart.
 
 Copy `.local/dist/rattlesql-crashes.zip` to another machine with Python 3 and its standard
 `sqlite3` module. Run the archive directly from a terminal.
@@ -407,6 +408,23 @@ The first crash happens after the database sync, before commit. The
 [driver fixture](../bindings/fixture.py) then kills the recovery process
 at each of nine stops for the split and 13 for the merge. Each attempt
 starts from a fresh copy of the same database and journal.
+
+During the merge, the database shrinks from seven pages to five. Rollback
+restores the root on page 3 before its children on pages 6 and 7. For a
+moment the root points beyond the end of the file.
+
+[Replay](#replay-offline) four captures with your own SQLite. SQLite 3.46.1
+and 3.53.1 both gave these results for a scan of the queue index.
+
+| Last completed step | Pages | File alone | With journal |
+| --- | ---: | ---: | ---: |
+| Writer synced | 5 | 185 jobs | 186 jobs |
+| Index root restored | 5 | Malformed | 186 jobs |
+| First leaf restored | 6 | Malformed | 186 jobs |
+| Both leaves restored | 7 | 186 jobs | 186 jobs |
+
+Only the replay opens a bare copy of the interrupted file. The driver
+tests keep each database beside its journal.
 
 At 18 of those 22 stops the journal still exists. Python and Node refuse
 the path before reporting column names or rows. The test checks that

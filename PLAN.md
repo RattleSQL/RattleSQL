@@ -13,9 +13,9 @@ Keep M15 focused on wrong answers and queries needed by those applications. Defe
 [v0.2.0](docs/release.md) ships a read-only CLI and experimental SDK. Keep the [writer](writer/README.md)
 and [transaction harness](docs/transactions.md) confined to disposable files.
 
-**Next action.** Interrupt recovery itself during a descending queue merge in bindings/fixture.py.
-Reuse the undo stops from transactions/test_batch.py. Check hot-journal refusal before replay, then compare
-the restored root and typed rows with SQLite in Python and Node. Run make bindings-test bindings-node crash-verify.
+**Next action.** Test a damaged or truncated journal after undo-3 in a disposable descending queue merge.
+Reuse sql_crash.queue_edits and transactions/test_batch.py. Check refusal without mutation, replace the journal
+from a pristine copy and compare both recovery paths with uninterrupted recovery. Run make crash-verify crash-replay.
 Keep existing-file and receipt modes restricted to the canonical items fixture.
 
 ## SQLite replacement gates
@@ -87,7 +87,7 @@ Run `make crash-test crash-verify` on contention changes. Maintain the release c
 Keep [M7 writes](docs/transactions.md) isolated to disposable transfer and validated indexed fixtures.
 Recovery needs a known input or a receipt. The byte model assumes correct sync and replay.
 [Try](https://rattlesql.dev/?cut=rollback#crash) two crashes or [the missing page](https://rattlesql.dev/flight.html).
-Use `make crash-replay` to [reopen 18 captured files](docs/transactions.md#replay-offline) with another SQLite.
+Use `make crash-replay` to [reopen 22 captures](docs/transactions.md#replay-offline) with another SQLite.
 Keep `make crash-counterexample fault-test power-test` working when touching shared storage code.
 
 [Driver measurements](docs/measurements.md#streaming-through-the-drivers) compare batched queries with callbacks.
