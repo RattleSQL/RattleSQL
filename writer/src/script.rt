@@ -195,9 +195,9 @@ enum State {
 }
 
 impl State {
-    fn image(&self, version: u32, fresh: bool) -> Check<Vec<u8>> {
+    fn image(&self, version: u32) -> Check<Vec<u8>> {
         match self {
-            State::Indexed(items) => images::indexed_rows(items.rows.values().collect(), version, fresh),
+            State::Indexed(items) => images::indexed_rows(items.rows.values().collect(), version, true),
             State::Text { table, key, value, rows } => images::text_image(table, key, value, rows, version),
         }
     }
@@ -281,14 +281,14 @@ fn text_edit(t: &mut Tokens<'_>, table: &str, key: &str, value: &str,
 }
 
 pub fn create(sql: &str) -> Check<Vec<u8>> {
-    seed(sql)?.image(1, true)
+    seed(sql)?.image(1)
 }
 
 // Both inputs are scripts. The caller gets two complete images or nothing.
 // No DDL, path or live database handle crosses the edit boundary.
 pub fn transaction(initial: &str, edits: &str) -> Check<(Vec<u8>, Vec<u8>)> {
     let mut state = seed(initial)?;
-    let before = state.image(1, false)?;
+    let before = state.image(1)?;
     state.edits(&mut Tokens { rest: edits })?;
-    Ok((before, state.image(2, false)?))
+    Ok((before, state.image(2)?))
 }

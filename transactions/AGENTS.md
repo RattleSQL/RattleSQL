@@ -42,6 +42,8 @@ owns all Rattle journal and database writes. [The harness](crash.py) owns observ
   input images and flags to the wire model. Compare its result, the expected bytes and both recoveries.
 - Check [indexed batches](test_batch.py) against independent parameterized SQL. Test inserts and deletes
   that change file length. Compare index entries and page counts as well as rows after both recovery paths.
+- For SQL index growth, check writes to both new children. For collapse, verify both undo records
+  after truncation. Replay commit and recovery stops in test_sql_index_split_and_collapse.
 - Run `make crash-sql` when changing the SQL fixture. Keep the table scan and covering query separate
   on the journal-free copy. They must disagree between page writes and agree after either recovery.
 - [Sequences](sequence.py) keep a single inode across batches. Preserve independent SQLite transactions

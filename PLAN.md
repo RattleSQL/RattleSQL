@@ -13,10 +13,10 @@ Keep M15 focused on wrong answers and queries needed by those applications. Defe
 [v0.2.0](docs/release.md) ships a read-only CLI and experimental SDK. Keep the [writer](writer/README.md)
 and [transaction harness](docs/transactions.md) confined to disposable files.
 
-**Next action.** Exercise index root splits and collapse in disposable SQL transactions.
-Start in writer/src/script.rt and transactions/test_batch.py. Cross 185/186 full-width entries in each direction.
-Kill at each page write and sync. Check both complete states, covering reads and integrity after recovery.
-Run make writer-test crash-verify power-test. Keep shared-file mutations gated on separate evidence.
+**Next action.** Extend transactions/power.py to model two-page growth and truncation for the SQL index split.
+Vary persisted lengths independently of sector writes. Include the intermediate six-page state and interrupted undo.
+Compare both recoveries with the expected bytes. Keep the broken-order control. Run make power-test crash-verify.
+Keep shared-file mutations gated on separate evidence.
 
 ## SQLite replacement gates
 
@@ -69,7 +69,8 @@ The C API accepts paths and complete byte images. Column names arrive before sca
 
 The [fresh writer](writer/README.md#create-a-unique-index) builds a two-level unique index for fixed items.
 At 4,096 full-width keys both readers agree before and after SQLite deletes and reuses a promoted rank.
-The rollback harness still requires a single index leaf for both images.
+[SQL recovery](docs/transactions.md#when-the-index-outgrows-its-root) matches across 47 process stops.
+Typed batches and existing-file tests still require a single index leaf for both images.
 Check script conflicts before persistence. Run `make writer-test crash-verify` after changing the shared parser.
 Keep `make joins` and the [three ordered lists](docs/dialect.md#ordered-track-lists) separate from the pinned sample.
 The [album lookup](docs/indexes.md#aggregating-one-key) takes four data page visits, down from 58 with a scan.

@@ -69,6 +69,8 @@ class Batches(unittest.TestCase):
                 self.assertEqual(check(folder, old), original)
                 self.assertEqual(check(other, old), original)
 
+        return steps, restore
+
     def test_edits(self):
         self.trial(START, [("update", 1, 99, "雪"), ("delete", -1),
                            ("insert", 0, 40, "--"), ("delete", 99),
@@ -136,13 +138,34 @@ class Batches(unittest.TestCase):
                             "DELETE FROM items WHERE id=1; DROP TABLE items"]:
             self.reject_sql(unsupported)
 
-    def test_multi_page_index_stays_out_of_recovery(self):
-        grow = "INSERT INTO items VALUES " + ",".join(f"({i},{i},'x')" for i in range(100, 700)) + ";"
-        for seed, edits in [(sql_crash.INITIAL, grow), (sql_crash.INITIAL + grow, sql_crash.EDITS)]:
-            result = execute(self.root, "commit", ["sql", seed, edits])
-            self.assertEqual((result.returncode, result.stdout), (1, b""))
-            self.assertIn(b"index leaf full", result.stderr)
-            self.assertEqual(list(self.root.iterdir()), [])
+    def test_sql_index_split_and_collapse(self):
+        # The table layout is stable at this boundary. All growth comes
+        # from replacing page three's leaf with a root and two children.
+        def values(i):
+            return f"({-(1 << 63) + i},{(1 << 62) + i},'x')"
+
+        initial = sql_crash.SCHEMA + "INSERT INTO items VALUES " + ",".join(map(values, range(185))) + ";"
+        grow = "INSERT INTO items VALUES " + values(185) + ";"
+        shrink = f"DELETE FROM items WHERE id={-(1 << 63) + 185};"
+        for seed, edits, change in [(initial, grow, "grow"), (initial + grow, shrink, "shrink")]:
+            old, new = sql_crash.reference(seed, edits)
+            steps, restore = self.replay(["sql", seed, edits], old, new, change, change)
+            base = self.root / change
+            before = (base / "abort" / "transfer.db").read_bytes()
+            after = (base / "transfer.db").read_bytes()
+            small, large = (before, after) if change == "grow" else (after, before)
+            self.assertEqual((small[8192], large[8192], len(large) - len(small)), (10, 2, 8192))
+            for page in (len(large)//4096 - 1, len(large)//4096):
+                self.assertEqual(large[(page-1)*4096], 10)
+                self.assertEqual(f"write-{page}" in steps, change == "grow")
+                self.assertEqual(f"undo-{page}" in restore, change == "shrink")
+
+    def test_batch_keeps_single_leaf_limit(self):
+        rows = [(i, i, "x") for i in range(600)]
+        result = execute(self.root, "commit", encode(rows, [("delete", 1)]))
+        self.assertEqual((result.returncode, result.stdout), (1, b""))
+        self.assertIn(b"index leaf full", result.stderr)
+        self.assertEqual(list(self.root.iterdir()), [])
 
     def reject_sql(self, edits):
         result = execute(self.root, "commit", ["sql", sql_crash.INITIAL, edits])

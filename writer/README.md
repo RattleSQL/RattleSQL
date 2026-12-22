@@ -69,7 +69,8 @@ must be free. Updating or deleting a row frees its old rank.
 Use the names and types shown here. INSERT takes all three fields.
 UPDATE can change the rank, the value or both. UPDATE and DELETE select
 one id. The index is required. Fresh files can span multiple index pages.
-The crash harness still requires both states to fit a single index leaf.
+The [SQL crash test](../docs/transactions.md#one-query-two-answers) covers splitting
+the root and shrinking it back to a leaf. Existing-file tests still require a single leaf.
 The [tests](test_script.py) compare the file with the equivalent
 `--indexed` image and check lookups through the index in both readers.
 

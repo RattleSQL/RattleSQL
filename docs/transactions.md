@@ -329,6 +329,23 @@ and remove an 18,000-byte value, interrupt the rollback itself and cover a
 nullable text column without an index. A constraint error discards the
 whole batch before any file is created. This mode cannot edit an existing database.
 
+### When the index outgrows its root
+
+With eight-byte rowids and ranks, adding row 186 turns the index on page three
+into a root with two children. The file grows from five pages to seven.
+Deleting the row removes both children. A crash after truncation needs both
+old pages back, even though the writer never overwrote them.
+
+| Change | Stops during commit | Stops during recovery |
+| --- | ---: | ---: |
+| Split the leaf | 14 | 9 |
+| Collapse the root | 13 | 11 |
+
+At all 47 stops, SQLite and RattleSQL recovered separate copies to the same
+expected bytes. The [test](../transactions/test_batch.py) checks integrity,
+every table row and every rank. This tests process death on new fixtures
+rebuilt from scripts. It does not simulate a power cut during a split.
+
 ## Indexed batches
 
 The [batch adapter](../transactions/src/batch.rt) takes typed initial
