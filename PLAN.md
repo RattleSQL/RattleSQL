@@ -15,10 +15,10 @@ disposable files until locking, atomicity, durability and recovery have independ
 The pathless [writer](writer/README.md) and [SQL recovery demo](docs/transactions.md#one-query-two-answers)
 share a parser. Only disposable tests can persist a transaction.
 
-**Next action.** Allow nullable numeric comparisons and [NOT] BETWEEN in HAVING in src/sql.rt.
-Reuse range_test and test the completed aggregate before pagination. Compare both NULL endpoints, including
-NOT BETWEEN with one known miss. Check tests/test_group.py, bindings/test_parameters.py and make summaries
-catalogue turso-compare. Keep IS NULL distinct from equality with NULL.
+**Next action.** Add numeric HAVING IN and NOT IN lists in src/sql.rt using list_values and filter::list_truth.
+Check empty lists, NULLs, duplicates, 64/65 values and filtered aliases before pagination in tests/test_group.py
+and bindings/test_parameters.py. Compare albums with 10, 12 or 14 tracks against SQLite on Chinook. Check
+make catalogue turso-compare summaries. Keep subqueries out of the list path.
 
 Run `make test matrix dialect` for reads. [The 358 reads](docs/dialect.md) compare one closed
 snapshot with SQLite. For new matches run `make dialect-record` and review the named changes.
@@ -45,7 +45,7 @@ The C API accepts paths and complete byte images. Column names arrive before sca
   shared library, then the current packages in fresh processes. Set `RATTLESQL_PREVIOUS` to reuse old builds.
   New drivers reject the old engine on import. Node must resolve native symbols before the first query.
 - `make bindings-corpus bindings-node-corpus` compares [91 queries](docs/corpus.md) with SQLite.
-  [1,450 binding cases](bindings/fixture.py) also compare integer, text, BLOB and NULL parameters on both sources.
+  [1,455 binding cases](bindings/fixture.py) also compare integer, text, BLOB and NULL parameters on both sources.
   [BINARY equality](docs/indexes.md#text-and-blob-parameters) can use a covering index.
   `make bindings-indexes` compares the Linux read traces with scans. Byte seeks need BINARY.
   [Parameter slices](bindings/README.md#what-was-checked) have checked bounds and contents.
@@ -284,46 +284,27 @@ languages and the acceptance details are working proposals.
     Compare three [playlists](https://rattlesql.dev/coverage.html#playlist-lengths) with make catalogue turso-compare.
     [Filtered counts and totals](docs/measurements.md#five-aggregates-per-group) share that scan.
     Check test_streaming_flag_measures and 768 pages in test_grouped_flag_pages. Preserve zero-count groups.
-  - [Counts by indexed key](docs/indexes.md#counting-tracks-per-album) read 10 index pages for 347 albums
-    or 58 table pages with NOT INDEXED. Run make catalogue and make indexes. Check all 1,025 groups across
-    a million entries, including 2,632 interior records. Keep test_ordered_counts and test_ordered_group_progress.
-    [Index order](docs/measurements.md#a-million-groups) lets the reader skip 999,995 groups after HAVING.
-    Check both directions in make summaries, 160 bound pages in test_ordered_count_pages and peak RSS
-    with tools/footprint.py --index-groups. Preserve the limit for a million groups without pagination.
-    Rank 99,994 batches with seven candidates after HAVING. Keep test_ordered_count_ties and
-    test_ordered_count_payload. Compare 960 pages over five column affinities in test_ranked_group_types.
-    Check the four late winners in make indexes and make summaries.
-    [Ranges and IN lists](docs/indexes.md#counting-a-range-of-albums) read 76 tracks on two pages or
-    38 tracks in four probes. Test 1,680 bound pages in test_ordered_count_intervals. Verify both
-    directions over 120,743 entries in make indexes and make summaries.
-    Count rowids and find their extrema on the same pages. Compare TrackId bounds for eight albums
-    with a forced scan in make catalogue. Test mixed key types and signed limits in test_ordered_rowid_bounds.
-    [Per-aggregate filters](docs/indexes.md#which-albums-have-no-new-tracks) keep albums with zero new tracks.
-    Check 768 pages in test_ordered_filter_pages and cancellation in test_filtered_group_progress.
-    [Moving the test to WHERE](https://rattlesql.dev/coverage.html#new-tracks) drops those albums.
-    Compare 77 cutoffs per query in make catalogue. Check 648 pages in test_ordered_where_pages,
-    numeric ties in test_ordered_where_fallback and interrupted overflow reads in test_group_probe_progress.
-    [Comparison arguments](docs/cli.md#counting-comparisons) stream through SUM, COUNT, AVG and TOTAL. Compare
-    1,944 pages with and without DISTINCT in test_comparison_aggregate_pages, 77 cutoffs and NULL in
-    make catalogue and a million events in make summaries. Each DISTINCT call keeps two bits after FILTER.
-    [Distinct counts](docs/indexes.md#counting-distinct-albums) read 347 albums from 10 index pages.
-    The [import demo](https://rattlesql.dev/coverage.html#import-distinct) checks both sets at all 77 cutoffs.
-    Check 3,072 pages in test_distinct_summary_pages, cancellation in test_distinct_summary_progress and
-    [999,999 tickets](docs/measurements.md#counting-distinct-tickets) in make indexes summaries.
-    For GROUP BY k, count(DISTINCT k) yields zero or one per FILTER. Test test_distinct_group_key and
-    2,592 pages in test_distinct_key_pages. Compare 77 per-album splits separately in make turso-compare.
-    A physical rowid needs no duplicate set on a single table. Test joins and shadowed names in
-    test_distinct_rowid_scope and test_ordered_rowid_shadow. Check 5,184 pages in test_distinct_rowid_pages.
-    [Mixed summaries](docs/indexes.md#one-track-left) count albums and average comparisons in one pass.
-    Test 2,592 pages in test_mixed_summary_pages. Check Event share on a million rows in make indexes summaries.
-    A required [key range](docs/indexes.md#choosing-a-range) can drive comparison aggregates on its own.
-    Check 648 bound pages in test_comparison_interval_pages and Range share in make indexes summaries.
-    [Rowid bounds](docs/indexes.md#resuming-an-import) span keys and probes. Check test_summary_rowid_pages
-    on 2,592 pages. Categories 256–383 return 128, 256, 999807 on 328 index visits in make indexes summaries.
-    The [resume demo](https://rattlesql.dev/coverage.html#resume) checks 77 cutoffs on 27 tracks in six visits.
-    [ID bounds by comparison](docs/measurements.md#first-and-last-ids-in-each-group) stream a million inputs.
-    Check [HAVING](docs/indexes.md#which-albums-are-finished) with test_having_rowid_pages (2,592 pages)
-    and test_having_null_pages (540). Compare raw and filtered extrema before pagination.
+  - [Indexed groups](docs/indexes.md#counting-tracks-per-album) visit 10 pages for 347 albums, versus 58
+    on a table scan. Check the [range and IN paths](docs/indexes.md#counting-a-range-of-albums) in make catalogue.
+    Run make indexes summaries over a million entries, including 2,632 interior records. Verify 1,025 groups,
+    [an offset of 999,995](docs/measurements.md#a-million-groups) and four late winners among 99,994 batches.
+    Preserve the limit for a million unpaged groups. Measure RSS with tools/footprint.py --index-groups.
+  - [FILTER and WHERE](https://rattlesql.dev/coverage.html#new-tracks) differ on zero-count groups.
+    Compare all 77 cutoffs and NULL. Test numeric ties in test_ordered_where_fallback, late cancellation
+    in test_group_probe_progress and filtered [comparison arguments](docs/cli.md#counting-comparisons).
+    [Mixed summaries](docs/indexes.md#one-track-left) and [required ranges](docs/indexes.md#choosing-a-range)
+    share the same scan. Check Event share and Range share in make indexes summaries.
+  - [Distinct counts](docs/indexes.md#counting-distinct-albums) handle three inputs differently. Index keys
+    use adjacent runs, comparisons use two bits and a physical rowid needs no duplicate set on one table.
+    Check test_distinct_rowid_scope, test_ordered_rowid_shadow and test_distinct_summary_progress.
+    Verify [the NULL group](docs/measurements.md#counting-the-group-key) and 120,743 distinct IDs in 328 visits.
+    Check test_distinct_key_pages (3,024 pages) and test_distinct_rowid_pages (5,184). Compare the 616 rows
+    behind the [import demo](https://rattlesql.dev/coverage.html#import-distinct) separately in make turso-compare.
+  - [Rowid bounds](docs/indexes.md#resuming-an-import) span key runs, probes and comparison groups.
+    Check [77 cutoffs](https://rattlesql.dev/coverage.html#resume) on 27 tracks in six visits.
+    Compare [raw and filtered extrema](docs/indexes.md#which-albums-are-finished) before pagination in
+    test_having_rowid_pages and test_having_null_pages. For [album sizes](docs/indexes.md#filtering-albums-by-size)
+    check the inner AND and NULL endpoints in test_having_ranges and 4,608 pages in test_having_range_pages.
   - [REAL bounds](docs/cli.md#tables-and-filters) cover price filters, HAVING and fractional rowid ranges.
   - [JSON reads](docs/cli.md#reading-json) match 330/470. Use `tests/test_json.py` for depth and edit cases.
     [Bound requests](docs/dialect.md#a-batch-of-track-ids) with bare keys and trailing commas pass through json().
@@ -441,8 +422,8 @@ languages and the acceptance details are working proposals.
     across splits, rollback, reuse and injected errors. Keep writes disposable until release review.
 
 - [ ] M17. Track compatibility and performance across read-only releases.
-  - [x] RattleSQL matches SQLite on 317 [bound queries](docs/dialect.md#three-engines) and 12,964 rows.
-    Turso 0.8.4 agrees on 315. Track the two [count pages](docs/dialect.md#paging-through-counts) separately.
+  - [x] RattleSQL matches SQLite on 322 [bound queries](docs/dialect.md#three-engines) and 12,976 rows.
+    Turso 0.8.4 agrees on 320. Track the two [count pages](docs/dialect.md#paging-through-counts) separately.
     Preserve the first 52 queries and 269 rows. One query checks all 3,503 titles.
     Run make turso-compare with the checked CLI, Python, installed Node and pyturso 0.8.4 on disposable copies.
     On the first 358 reads, RattleSQL matches 355 in order and 3 reordered. Turso matches 357 and refuses 1.

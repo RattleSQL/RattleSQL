@@ -493,9 +493,48 @@ class GroupTests(DatabaseCase):
                          f"SELECT min(id),count(*) FROM t WHERE id>9 HAVING min(id) {test}",
                          f"SELECT count(*) FROM t WHERE id>9 HAVING count(*) {test}",
                          f"SELECT sum(v) FROM (SELECT v FROM t LIMIT 0) q HAVING sum(v) {test}")
-        for condition in ("lo IS", "lo IS NOT", "lo IS 0", "lo IS ?", "lo = NULL", "lo NOT NULL NULL",
+        for condition in ("lo IS", "lo IS NOT", "lo IS 0", "lo IS ?", "lo NOT NULL NULL",
                           "lo IS NULL OR count(*)>0"):
             self.cli("SELECT min(id) AS lo FROM t HAVING " + condition, error=True)
+
+    def test_having_ranges(self):
+        # Extend Turso's multiple HAVING conditions with a range. Only
+        # its first AND belongs to BETWEEN. The next one starts a new test.
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,k,v); CREATE INDEX ix ON t(k)",
+                    512, [(-2**63, None, -1), (0, 1, None), (1, 1, 5), (2, 2, 6),
+                          (3, 2, 5), (4, 2, None), (2**53+1, 3, 1), (2**63-1, 3, 2)])
+        for op in ("=", "==", "!=", "<>", ">", "<", ">=", "<="):
+            self.compare(f"SELECT k,count(*) FROM t GROUP BY k HAVING count(*) {op} NULL ORDER BY k",
+                         f"SELECT min(id) AS lo FROM t HAVING lo {op} NULL")
+        for negation in ("", "NOT "):
+            for interval in ("0 AND 2", "3 AND 1", "NULL AND NULL", "NULL AND 2", "1 AND NULL", "-1.5 AND 2.5",
+                             "-9223372036854775808 AND 9223372036854775807", "9007199254740992.0 AND 9007199254740992"):
+                test = f"{negation}BETWEEN {interval}"
+                for hint in ("", "INDEXED BY ix", "NOT INDEXED"):
+                    src = f" FROM t {hint} GROUP BY k HAVING "
+                    self.compare("SELECT k,min(id) FILTER (WHERE id>1) AS first_id" + src +
+                                 f"first_id {test} AND count(*)>=1 ORDER BY k DESC LIMIT 2 OFFSET 1",
+                                 "SELECT k,count(DISTINCT id) AS n" + src +
+                                 f"n {test} AND count(DISTINCT k) BETWEEN 0 AND 1 ORDER BY k",
+                                 "SELECT k,count(*)" + src + f"min(id) {test} ORDER BY k")
+                self.compare(f"SELECT k,count(*) FROM t GROUP BY k HAVING count(*)>=1 AND avg(v) {test} ORDER BY k",
+                             f"SELECT k,sum(v) FROM t GROUP BY k HAVING sum(v)+1 {test} ORDER BY k",
+                             f"SELECT count(*) FROM t WHERE id=7 HAVING count(*) {test}",
+                             f"SELECT count(*) FROM (SELECT k FROM t LIMIT 2) q HAVING count(*) {test}")
+        for condition in ("n BETWEEN", "n BETWEEN 1", "n BETWEEN NULL AND", "n BETWEEN NULL OR 1",
+                          "n NOT > NULL", "n LIKE NULL", "n ! NULL", "n IS NULL AND", "n BETWEEN '1' AND 2"):
+            self.cli("SELECT count(*) AS n FROM t HAVING " + condition, error=True)
+
+        eight = " AND ".join(["n BETWEEN 1 AND 3"] * 8)
+        sql = "SELECT k,count(*) AS n FROM t GROUP BY k HAVING " + eight
+        self.compare(sql + " ORDER BY k")
+        self.cli(sql + " AND n BETWEEN 1 AND 3", error=True)
+        # An unknown condition skips the result only after the sum is complete.
+        for condition in ("count(*) >= NULL", "count(*) BETWEEN NULL AND 1", "sum(id) NOT BETWEEN 2 AND NULL"):
+            sql = "SELECT sum(id) FROM t WHERE id>4 HAVING " + condition
+            with closing(sqlite3.connect(self.file)) as db, self.assertRaisesRegex(sqlite3.OperationalError, "overflow"):
+                db.execute(sql).fetchall()
+            self.assertIn("overflow", self.cli(sql, error=True))
 
     def test_having_rowid_bounds(self):
         # Turso's grouped HAVING case uses a numeric alias and orders by

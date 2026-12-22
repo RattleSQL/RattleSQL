@@ -487,6 +487,8 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   In group_field allow numeric HAVING on MIN/MAX only after resolving the rowid slot. Keep a filtered
   alias separate from a raw aggregate. Apply NULL tests after calculation and before pagination.
   Check test_having_rowid_bounds, test_having_rowid_pages, test_having_null and test_having_null_pages.
+  Consume the AND inside HAVING BETWEEN with range_test. A known miss can make NOT BETWEEN true
+  despite a NULL endpoint. Check test_having_ranges and test_having_range_pages.
   Append keys before stepping either scan. Use GROUP BY order for bucket digits. Map hidden and repeated
   keys back by slot. Check all nine combinations in test_streaming_flag_pairs and run test_flag_pair_pages.
   Count every group row before FILTER. Store a separate measure for each filtered count, including

@@ -575,6 +575,25 @@ fn bound_test(op: &str, n: Number) -> Check<Test> {
     })
 }
 
+// HAVING tests a completed aggregate. Consume the AND inside BETWEEN
+// here before the caller looks for the next condition. An ordinary
+// comparison to NULL is unknown, even if the aggregate is also NULL.
+fn having_test(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) -> Prepared<Test> {
+    if let Some(negated) = null_test(t)? {
+        return Ok(if negated { Test::Present } else { Test::Missing });
+    }
+    let negated = t.eat("not");
+    if t.eat("between") { return range_test(t, params, next, false, negated); }
+    let op = t.next()?;
+    if negated || ComparisonOp::parse(op).is_none() {
+        return Err(PrepareError::Sql("expected a comparison operator or BETWEEN"));
+    }
+    match range_bound(t, params, next, false)? {
+        Some(n) => Ok(bound_test(op, n)?),
+        None => Ok(Test::Unknown),
+    }
+}
+
 // Only compare domains for which neither operand needs coercion.
 // Untyped and BLOB columns both compare by the stored value's type.
 fn comparison_field(table: &Table, key: usize) -> Check<(Field, bool, bool)> {
@@ -4483,15 +4502,7 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
                 let key = group_field(&mut t, &table, visible, &column_names, &mut slots, &mut kinds,
                                       &transforms, &filters, &mut computed, true, params, &mut next)?;
                 let calc = scalar::calculation(&mut t, params, &mut next, false)?;
-                // A filtered aggregate can be NULL even in a nonempty group.
-                // Test the finished value, including any alias calculation.
-                let test = if let Some(negated) = null_test(&mut t)? {
-                    if negated { Test::Present } else { Test::Missing }
-                } else {
-                    let op = t.next()?;
-                    let n = numeric_bound(&mut t, params, &mut next, false)?;
-                    bound_test(op, n)?
-                };
+                let test = having_test(&mut t, params, &mut next)?;
                 having.push((key, calc, test));
             }
             if !t.eat("and") { break; }

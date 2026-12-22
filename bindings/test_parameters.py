@@ -143,7 +143,7 @@ class TypedParameters(unittest.TestCase):
         with closing(sqlite3.connect(self.path.as_uri() + "?mode=ro&immutable=1", uri=True)) as ref, \
                 closing(rattlesql.connect_image(self.image)) as db:
             for hint, cutoff, edge, order, skip in product(("", "INDEXED BY pair_key", "NOT INDEXED"),
-                                                           bounds, (-2**63, -1, 0, 1, 2, 2**63-1), orders, (0, 1, 4)):
+                                                           bounds, (None, -2**63, -1, 0, 1, 2, 2**63-1), orders, (0, 1, 4)):
                 for guard in ("", "WHERE y IN (1,2,2,NULL,4) AND id>0"):
                     sql = ("SELECT y,count(DISTINCT y) FILTER (WHERE id<=?) AS early,"
                            "count(DISTINCT y) FILTER (WHERE id>?) AS late,count(DISTINCT id) "
@@ -421,6 +421,19 @@ class TypedParameters(unittest.TestCase):
                            "WHERE y IN (?,?,2,NULL) GROUP BY y HAVING next_id>=? AND max(id)>0 "
                            "ORDER BY y DESC LIMIT 1 OFFSET ?")
                     self.compare_page(ref, db, sql, (cutoff, second, second, bound, offset))
+        self.assertEqual(self.path.read_bytes(), self.image)
+
+    def test_having_range_pages(self):
+        bounds = (None, -2**63, -1, 0, 1, 2, 4, 2**63-1)
+        with closing(sqlite3.connect(self.path.as_uri() + "?mode=ro&immutable=1", uri=True)) as ref, \
+                closing(rattlesql.connect_image(self.image)) as db:
+            for hint, lo, hi, negation, offset in product(("", "INDEXED BY pair_key", "NOT INDEXED"),
+                                                          bounds, bounds, ("", "NOT "), (0, 1, 2)):
+                for arg in ("n", "first_id", "count(DISTINCT y)", "count(*) / 2"):
+                    sql = ("SELECT y,count(DISTINCT id) AS n,min(id) FILTER (WHERE id>?) AS first_id "
+                           f"FROM pairs {hint} GROUP BY y HAVING {arg} {negation}BETWEEN ? AND ? "
+                           "AND count(*)>=? ORDER BY y DESC LIMIT 2 OFFSET ?")
+                    self.compare_page(ref, db, sql, (3, lo, hi, 1, offset))
         self.assertEqual(self.path.read_bytes(), self.image)
 
     def test_having_null_pages(self):

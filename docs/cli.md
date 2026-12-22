@@ -112,7 +112,7 @@ SELECT [DISTINCT] ( * | column | function | aggregate ) [, ...] FROM table [AS a
   [INDEXED BY name | NOT INDEXED | [NATURAL] [INNER | LEFT [OUTER] | CROSS] JOIN table [AS alias]
       [ON predicate | USING(key [, key ...])] ...]
   [WHERE predicate]
-  [GROUP BY key [, key ...]] [HAVING aggregate comparison integer]
+  [GROUP BY key [, key ...]] [HAVING aggregate condition]
   [ORDER BY key [ASC | DESC] [, key [ASC | DESC] ...]]
   [LIMIT nonnegative_integer [OFFSET integer]] [;]
 ```
@@ -2304,7 +2304,9 @@ Other grouped queries use the sort limits above for input and output separately,
 with up to 64 explicit outputs. Extra ordering and filter fields count toward
 the buffer limits. Join up to eight HAVING conditions with AND. Compare a count,
 sum, total, average, rowid minimum or maximum, or a numeric aggregate alias with
-an integer, a finite REAL literal or an integer parameter. For NULL tests, use
+an integer, a finite REAL literal or an integer parameter. On main, `BETWEEN` and
+`NOT BETWEEN` accept the same bounds. A direct comparison to NULL gives an
+unknown result and drops the group. For NULL tests, use
 `IS NULL`, `IS NOT NULL`, `ISNULL`, `NOTNULL` or `NOT NULL`.
 The aggregate can include one arithmetic operation, as in
 `HAVING sum(Milliseconds)/60000 >= 90`. HAVING runs before ordering and

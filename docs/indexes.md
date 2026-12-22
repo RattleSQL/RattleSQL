@@ -212,6 +212,28 @@ SELECT name, count(*) FROM dbstat
 WHERE name IN ('Track','IFK_TrackAlbumId') GROUP BY name;
 ```
 
+### Filtering albums by size
+
+Which of the first eight albums have 10 to 14 tracks?
+
+```sql
+SELECT AlbumId, count(DISTINCT TrackId) AS tracks
+FROM Track WHERE AlbumId BETWEEN 1 AND 8
+GROUP BY AlbumId HAVING tracks BETWEEN 10 AND 14
+ORDER BY tracks DESC, AlbumId;
+```
+
+On main, albums 8, 6, 7 and 1 qualify with 14, 13, 12 and 10 tracks.
+WHERE limits the scan to 76 entries on two index pages. HAVING tests each
+completed count, including both endpoints.
+
+What happens if a parameter is NULL? With `tracks NOT BETWEEN 10 AND NULL`,
+albums with fewer than ten tracks still qualify. They are outside the range
+whatever the upper bound is. For the other albums the answer is unknown,
+so HAVING drops them. With `tracks NOT BETWEEN NULL AND 14` only album 5
+qualifies. It has 15 tracks. A direct `tracks >= NULL` drops every album.
+Run `make catalogue turso-compare` to check all five cases.
+
 ### Counting a range of albums
 
 How many tracks are on each of the first eight albums?

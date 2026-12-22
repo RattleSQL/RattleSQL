@@ -386,6 +386,17 @@ UNIQUE_TRACKS = [
      "GROUP BY AlbumId HAVING count(DISTINCT TrackId)>? ORDER BY tracks DESC,AlbumId LIMIT ?",
      [1, 8, 8, 3], (3, 2, 76)),
 ]
+TRACK_COUNT_BAND = """SELECT AlbumId, count(DISTINCT TrackId) AS tracks
+FROM Track WHERE AlbumId BETWEEN ? AND ?
+GROUP BY AlbumId HAVING tracks {}
+ORDER BY tracks DESC, AlbumId"""
+ALBUM_BANDS = [
+    ("ten to fourteen", TRACK_COUNT_BAND.format("BETWEEN ? AND ?"), [1, 8, 10, 14], (4, 2, 76)),
+    ("outside band", TRACK_COUNT_BAND.format("NOT BETWEEN ? AND ?"), [1, 8, 10, 14], (4, 2, 76)),
+    ("below band", TRACK_COUNT_BAND.format("NOT BETWEEN ? AND ?"), [1, 8, 10, None], (3, 2, 76)),
+    ("above band", TRACK_COUNT_BAND.format("NOT BETWEEN ? AND ?"), [1, 8, None, 14], (1, 2, 76)),
+    ("unknown track minimum", TRACK_COUNT_BAND.format(">= ?"), [1, 8, None], (0, 2, 76)),
+]
 REMAINING_SHARE = """SELECT sum(TrackId > ?) AS remaining, avg(TrackId > ?) AS share
 FROM Track{} WHERE AlbumId BETWEEN ? AND ?"""
 TRACK_PROGRESS = [
@@ -404,7 +415,7 @@ ALBUM_TOTALS = [
     ("album progress", IMPORT_RANGE, [10, 10, 1, 8], (1, 2, 76)),
 ]
 GROUP_CASES = ALBUM_RANGES + TRACK_FILTERS + ALBUM_TOTALS + IMPORT_SUMMARIES + TRACK_PROGRESS + IMPORT_BOUNDS
-GROUP_CASES += IMPORT_CHECKS + UNIQUE_TRACKS + [
+GROUP_CASES += IMPORT_CHECKS + UNIQUE_TRACKS + ALBUM_BANDS + [
     ("both counts index", ALBUM_AND_TRACK_COUNTS.format(" INDEXED BY IFK_TrackAlbumId"), [1, 8], (1, 2, 76)),
     ("both counts scan", ALBUM_AND_TRACK_COUNTS.format(" NOT INDEXED"), [1, 8], (1, 58, 3503)),
     ("unfinished index", UNFINISHED.format(" INDEXED BY IFK_TrackAlbumId"), [10, 1, 8, 10], (6, 2, 76)),
@@ -2586,7 +2597,8 @@ def run(app, env):
             "album size scan": [(root["Track"], 58, 3503)],
             **{name: [(root["IFK_TrackAlbumId"], pages, decoded)]
                for name, _, _, (_, pages, decoded) in
-               ALBUM_RANGES + TRACK_FILTERS + ALBUM_TOTALS + IMPORT_SUMMARIES + IMPORT_BOUNDS + UNIQUE_TRACKS},
+               ALBUM_RANGES + TRACK_FILTERS + ALBUM_TOTALS + IMPORT_SUMMARIES + IMPORT_BOUNDS
+               + UNIQUE_TRACKS + ALBUM_BANDS},
             "both counts index": [(root["IFK_TrackAlbumId"], 2, 76)],
             "both counts scan": [(root["Track"], 58, 3503)],
             "resume scan": [(root["Track"], 58, 3503)],
@@ -2841,6 +2853,12 @@ def run(app, env):
                 or sequences["track interval"]["rows"] != [[76, 1, 76]]):
             raise ValueError("import endpoints lost a signed id or crossed a filter")
         counts = sequences["album and track counts"]
+        inside = sequences["ten to fourteen"]["rows"]
+        outside = sequences["outside band"]["rows"]
+        if (inside != [[8, 14], [6, 13], [7, 12], [1, 10]] or outside != [[5, 15], [4, 8], [3, 3], [2, 1]]
+                or outside != sequences["above band"]["rows"] + sequences["below band"]["rows"]
+                or sequences["unknown track minimum"]["rows"]):
+            raise ValueError("album sizes disagree on the inclusive bounds or a NULL endpoint")
         if (counts != sequences["both counts index"] or counts != sequences["both counts scan"]
                 or counts["rows"] != [[8, 76]] or sequences["empty track counts"]["rows"] != [[0, 0]]
                 or sequences["picked tracks"]["rows"] != [[3, 27]]

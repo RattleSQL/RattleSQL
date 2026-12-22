@@ -113,6 +113,10 @@ def group_pages(trees):
            "FROM events WHERE category BETWEEN ? AND ? GROUP BY category HAVING count(DISTINCT rowid)>=? "
            "ORDER BY category DESC LIMIT ? OFFSET ?",
            [370, 256, 383, 944, 5, 2], (trees["category"][0], 328, 120743))
+    yield ("Count range", "SELECT category,count(DISTINCT id) AS n FROM events "
+           "WHERE category BETWEEN ? AND ? GROUP BY category HAVING n BETWEEN ? AND ? "
+           "AND n NOT BETWEEN NULL AND ? ORDER BY category DESC LIMIT ? OFFSET ?",
+           [256, 383, 943, 944, 943, 5, 2], (trees["category"][0], 328, 120743))
     # The cutoff splits the returned page. Two groups have no early IDs.
     yield ("Filtered", "SELECT category,count(*) AS n,count(*) FILTER (WHERE id<=?),"
            "count(id) FILTER (WHERE id>?),max(id) FILTER (WHERE id<=?) FROM events "
