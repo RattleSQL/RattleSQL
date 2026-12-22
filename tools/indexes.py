@@ -87,6 +87,8 @@ GROUP_PAGES = [
                            "ORDER BY code DESC LIMIT ? OFFSET ?", ["T000003", "T000005", 5, GROUP_ROWS - 7]),
     ("Hidden code", "code", "SELECT min(id) FROM events GROUP BY code HAVING code LIKE ? OR code IS NULL "
                             "ORDER BY code DESC LIMIT ? OFFSET ?", ["t00000_", 5, 4]),
+    ("Code range", "code", "SELECT code FROM events GROUP BY code HAVING code NOT BETWEEN ? AND ? "
+                           "OR code IS NULL ORDER BY code DESC LIMIT ? OFFSET ?", ["T000004", "T999996", 5, 2]),
     ("Ticket key", "ticket", "SELECT ticket FROM events GROUP BY ticket HAVING ticket>count(*) OR ticket IS NULL "
                              "ORDER BY ticket DESC LIMIT ? OFFSET ?", [5, GROUP_ROWS - 6]),
     ("Hidden ticket", "ticket", "SELECT min(id) FROM events GROUP BY ticket "
@@ -256,6 +258,8 @@ def grouped_counts(path):
                 raise ValueError(f"the last page must distinguish empty and missing codes: {answer}")
             if label == "Hidden code" and answer != [(999995,), (999996,), (999997,), (999998,), (1000000,)]:
                 raise ValueError(f"the hidden LIKE test must exclude the empty code: {answer}")
+            if label == "Code range" and answer != [("T999997",), ("T000003",), ("T000002",), ("",), (None,)]:
+                raise ValueError(f"exclusion lost an endpoint, the empty string or NULL: {answer}")
             if label == "Ticket key" and answer != [(5,), (4,), (3,), (2,), (None,)]:
                 raise ValueError(f"the grouped key must exclude ticket 1 and keep NULL: {answer}")
             if label == "Hidden ticket" and answer != [(999992,), (999993,), (999998,), (999999,), (1000000,)]:

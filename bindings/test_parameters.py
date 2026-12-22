@@ -441,12 +441,54 @@ class TypedParameters(unittest.TestCase):
                                   test.format("s") + tail, args)
         self.assertEqual(self.path.read_bytes(), self.image)
 
+    def test_text_range_pages(self):
+        # Both an open range and a reversed one can have a known miss.
+        # Preserve UNKNOWN through NOT before ORDER BY and pagination.
+        ends = (None, "", "A", "a", "a\0b", "é", "雪🪐", "甲"*800)
+        tests = ("state BETWEEN ? AND ?", "state NOT BETWEEN ? AND ?", "NOT (state BETWEEN ? AND ?)",
+                 "state>=? AND state<=?", "state<? OR state>?", "NOT (state>? AND state<?) OR state IS NULL")
+        with closing(sqlite3.connect(self.path.as_uri() + "?mode=ro&immutable=1", uri=True)) as ref, \
+                closing(rattlesql.connect_image(self.image)) as db:
+            for lo, hi, test, order, offset in product(ends, ends, tests, ("ASC", "DESC"), (0, 4)):
+                params = (lo, hi, 4, offset)
+                tail = f" ORDER BY state {order} LIMIT ? OFFSET ?"
+                self.compare_page(ref, db, "SELECT state,count(*) FROM regions WHERE " + test +
+                                  " GROUP BY state" + tail, params)
+                for hint in ("INDEXED BY region_key", "NOT INDEXED"):
+                    sql = f"SELECT min(id) FROM regions {hint} GROUP BY state HAVING " + test + tail
+                    self.compare_page(ref, db, sql, params)
+        self.assertEqual(self.path.read_bytes(), self.image)
+
+    def test_text_range_logic(self):
+        # Exercise both Boolean evaluators on the same keys. A NULL result
+        # from a range can still be decided by the surrounding AND or OR.
+        rng = random.Random(472913)
+        atoms = ("state>?", "state<=?", "state BETWEEN ? AND ?", "state NOT BETWEEN ? AND ?", "state IS ?",
+                 "state<>?", "state IN (?,?,NULL)", "state IS NULL", "state IS NOT ?", "state NOT GLOB ?")
+        ends = (None, "", "a", "雪🪐", "0", "A", "a\0b", "a\0c", "a ", "[a-z]*", "é", "É", "e\u0301", "甲"*800)
+        with closing(sqlite3.connect(self.path.as_uri() + "?mode=ro&immutable=1", uri=True)) as ref, \
+                closing(rattlesql.connect_image(self.image)) as db:
+            for _ in range(900):
+                a, b, c = rng.choice(atoms[:4]), rng.choice(atoms), rng.choice(atoms)
+                test = rng.choice((f"NOT ({a} OR {b}) AND {c}", f"({a} AND NOT {b}) OR {c}", f"{a} OR NOT ({b} AND {c})"))
+                order = rng.choice(("ASC", "DESC"))
+                args = [rng.choice(ends) for _ in range(test.count("?"))] + [rng.randrange(1, 9), rng.randrange(7)]
+                for clause in ("WHERE " + test + " GROUP BY state", "INDEXED BY region_key GROUP BY state HAVING " + test,
+                               "NOT INDEXED GROUP BY state HAVING " + test):
+                    sql = f"SELECT state,count(*) FROM regions {clause} ORDER BY state {order} LIMIT ? OFFSET ?"
+                    self.compare_page(ref, db, sql, args)
+        self.assertEqual(self.path.read_bytes(), self.image)
+
     def test_having_text_key_bindings(self):
         # A BLOB can have exactly the same bytes as a state code.
         # Attribute the rejection to the offending item, even at position 64.
         items = ",".join(["?"]*63)
         query = "SELECT state FROM regions GROUP BY state HAVING state "
         for test, args, code in (("=x'4341'", [], "RSQL_SQL"), ("=?", [b"CA"], "RSQL_BIND"),
+                                 (">?", [b""], "RSQL_BIND"), ("<=1", [], "RSQL_SQL"),
+                                 ("BETWEEN ? AND ?", ["", b"A"], "RSQL_BIND"),
+                                 ("BETWEEN ? AND 1", ["A"], "RSQL_SQL"),
+                                 ("NOT BETWEEN x'41' AND ?", ["A"], "RSQL_SQL"),
                                  ("IS ?", [b"CA"], "RSQL_BIND"), ("<>?", [b"CA"], "RSQL_BIND"),
                                  (f"IN ({items},x'4341')", ["CA"]*63, "RSQL_SQL"),
                                  (f"IN ({items},?)", ["CA"]*63+[b"CA"], "RSQL_BIND")):

@@ -105,7 +105,8 @@
   before checking the five-row pages. Keep the NULL ticket on the descending page
   and the four largest batches at the end of their index. Require replacement across the OFFSET boundary.
   Ticket slice excludes 370 IDs at both ends before OFFSET. Check both boundaries and the entire index walk.
-  Text codes must end in '' then NULL. Hidden code drops '' under LIKE. Compare both to by_code in dbstat.
+  Text codes must end in '' then NULL. Hidden code drops '' under LIKE. Code range must cross
+  the excluded interval on the same page. Compare all three to by_code in dbstat.
 - `make preview` combines the checked CLI, backup helper and three packages. Keep the older
   `bindings-preview` alias working. Check the executable's bytes, permissions and static linkage.
   Compare library bytes, headers, source modules and notices outside the checkout. Require the
@@ -171,13 +172,16 @@
   albums 5 and 8 with the corresponding rows in large albums by id. Keep all 76 entries in the measurement.
   For INVOICE_KEYS require the IS NOT page to equal the NULL group followed by the <> page.
   Compare site/states.json against those rows and the empty NOT IN. Test all four in check_billing_states.
+  COUNTRY_BANDS compares WHERE, HAVING and FILTER. The two one-sided NOT BETWEEN results must concatenate
+  to the complement of the closed range in country order. Count 412 invoices across both sides.
   In ALBUM_BANDS check both one-sided NULL bounds against the complete NOT BETWEEN result.
   In ALBUM_PICKS compare the six SIZE_LISTS queries and three nullable next IDs. An album absent
   from both IN and NOT IN gives NULL. Check all six states in webcheck.py against the recorded rows.
   Share matrix.arguments across CLI measurements so a bound NULL reaches the engine as null.
   In UNIQUE_TRACKS keep the duplicate and NULL album picks. Verify three albums and 27 tracks.
   For albums 1–8 compare both counts against the forced index and the 3,503-row scan.
-  Count only fixed requests in make turso-compare. Compare all 616 ALBUM_SPLIT rows separately.
+  Count only fixed requests in make turso-compare. Keep the Requests table in docs/dialect.md in sync
+  with check_request_table. Compare all 616 ALBUM_SPLIT rows separately.
   Match per-album flags and counts against FILTER in make catalogue. A partial album has two ones.
   Keep the four-row TrackId scan and forced 76-entry index control. Both visit two pages, on different roots.
   On the same 76 tracks compare AVG with AVG(DISTINCT ...) over the entire range. Check one track left,

@@ -2458,9 +2458,50 @@ Only USA qualifies with 91 orders. Brazil has 35. Each query reads 412 invoices 
 
 Use a declared text column with BINARY collation. Equality, IS, IN, LIKE and GLOB
 accept text or NULL. Two such keys can also be ordered against each other.
-Text ranges against literals or parameters, arithmetic, NOCASE and RTRIM are unsupported here.
+For ordered comparisons against constants, see [country ranges](#country-ranges).
+Arithmetic, NOCASE and RTRIM are unsupported here.
 A BLOB parameter fails at binding. A BLOB in a tested text key fails when read.
 See [a million text codes](measurements.md#a-million-text-codes) for an indexed example.
+
+#### Country ranges
+
+Which countries from Brazil through France have at least 35 orders?
+
+```sql
+SELECT BillingCountry AS country, count(*) AS orders
+FROM Invoice
+GROUP BY country
+HAVING country BETWEEN 'Brazil' AND 'France' AND orders >= 35
+ORDER BY country;
+```
+
+On main, seven countries fall in the range. Three pass the count test.
+Brazil and France each have 35 orders. Canada has 56.
+Moving the range to WHERE gives the same counts for those countries.
+
+To check both sides of the boundary in one pass, bind the same two
+values twice. The [Chinook comparison](dialect.md#three-engines) checks
+the totals against the individual country counts.
+
+```sql
+SELECT count(*) FILTER (WHERE BillingCountry BETWEEN ? AND ?) AS inside,
+       count(*) FILTER (WHERE BillingCountry NOT BETWEEN ? AND ?) AS outside
+FROM Invoice;
+```
+
+| Bounds | Inside | Outside | Unknown |
+| --- | ---: | ---: | ---: |
+| Brazil through France | 161 | 251 | 0 |
+| NULL through France | 0 | 223 | 189 |
+
+With a missing lower bound, only countries after France are definitely outside.
+Neither count includes the other 189 orders.
+
+Use `<`, `<=`, `>`, `>=`, `BETWEEN` or `NOT BETWEEN` on declared BINARY text in
+WHERE, FILTER or HAVING. Bounds can be text or NULL, either literal or bound.
+The comparison uses every UTF-8 byte, including embedded zeroes.
+A non-text, non-NULL value raises an error. These tests scan their input.
+They cannot yet drive an index seek or appear as a result column.
 
 #### Testing an aggregate for zero
 
@@ -2608,6 +2649,7 @@ ORDER BY b.AlbumId LIMIT 5;
 Use single quotes for text `=`, `!=` or `<>` on TEXT, BLOB or untyped columns with BINARY
 collation. Double an embedded apostrophe, as in `WHERE Name = 'Guns N'' Roses'`.
 A question mark inside a string is ordinary text.
+On main, declared BINARY text columns also support [ordered comparisons and ranges](#country-ranges).
 
 `IN` and `NOT IN` accept a list of up to 64 constants or parameters. Use numbers
 with numeric columns or rowids, text or BLOBs with the BINARY columns above,

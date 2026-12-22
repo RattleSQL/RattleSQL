@@ -163,6 +163,23 @@ def parameter_cases(path):
             ("SELECT y,count(*) AS n FROM pairs GROUP BY y HAVING n NOT BETWEEN ? AND ? ORDER BY y", [2, None]),
             ("SELECT y,count(*) AS n FROM pairs GROUP BY y HAVING n NOT BETWEEN ? AND ? ORDER BY y", [None, 1]),
             ("SELECT count(*) FROM pairs HAVING count(*) BETWEEN ? AND ?", [None, None]),
+            ("SELECT state,count(*) FROM regions WHERE state BETWEEN ? AND ? GROUP BY state ORDER BY state",
+             ["a\0b", "é"]),
+            ("SELECT state,count(*) FROM regions GROUP BY state HAVING state BETWEEN ? AND ? ORDER BY state",
+             ["a\0b", "é"]),
+            ("SELECT state AS s,count(*) AS n FROM regions GROUP BY s HAVING s>? AND s<=? AND n>=? ORDER BY s",
+             ["", "a\0c", 4]),
+            ("SELECT min(id) FROM regions INDEXED BY region_key GROUP BY state "
+             "HAVING state NOT BETWEEN ? AND ? OR state IS NULL ORDER BY state DESC LIMIT ? OFFSET ?",
+             ["A", "雪🪐", 4, 1]),
+            ("SELECT min(id) FROM regions NOT INDEXED GROUP BY state HAVING NOT (state BETWEEN ? AND ?) "
+             "ORDER BY state", [None, "a"]),
+            ("SELECT state,count(*) OVER () AS kept FROM regions GROUP BY state HAVING state NOT BETWEEN ? AND ? "
+             "ORDER BY state LIMIT ? OFFSET ?", ["CA", None, 3, 1]),
+            ("SELECT state FROM regions GROUP BY state HAVING state<? ORDER BY state", [None]),
+            ("SELECT id FROM regions WHERE state>=? AND state<? ORDER BY id", ["a\0b", "a\0c"]),
+            ("SELECT count(*) FILTER (WHERE state NOT BETWEEN ? AND ?) FROM regions", [None, "A"]),
+            ("SELECT state FROM regions GROUP BY state HAVING state BETWEEN ? AND ? ORDER BY state", ["é", "A"]),
             ("SELECT state,count(*) AS n FROM regions GROUP BY state HAVING state IN (?,NULL,?) AND n>=? "
              "ORDER BY state", ["CA", "SP", 3]),
             ("SELECT state AS s,count(*) AS n FROM regions GROUP BY s HAVING s IS ? ORDER BY s", [None]),
@@ -2187,6 +2204,9 @@ def parameter_cases(path):
 # The storage class is only known while scanning. These statements
 # expose column names first and fail before delivering a single result row.
 DATA_ERRORS = [
+    ("SELECT count(*) AS n FROM mixed_states WHERE state>=?", ["CA"], "n"),
+    ("SELECT state FROM mixed_states GROUP BY state HAVING state BETWEEN ? AND ? ORDER BY state",
+     ["", "Z"], "state"),
     ("SELECT state FROM mixed_states GROUP BY state HAVING state=? ORDER BY state LIMIT 1", ["CA"], "state"),
     ("SELECT count(*) AS n FROM mixed_states GROUP BY state HAVING state IS NULL ORDER BY state", [], "n"),
     ("SELECT k FROM mixed_groups GROUP BY k HAVING k>? ORDER BY k LIMIT 1", [0], "k"),
@@ -2273,6 +2293,12 @@ DATA_ERRORS = [
 
 
 REJECTED = [
+    ("SELECT state FROM regions GROUP BY state HAVING state>=? LIMIT 0", [b"CA"]),
+    ("SELECT state FROM regions GROUP BY state HAVING state BETWEEN ? AND ? LIMIT 0", ["A", 1]),
+    ("SELECT state FROM regions WHERE state NOT BETWEEN ? AND ? LIMIT 0", [b"A", "Z"]),
+    ("SELECT state FROM regions WHERE state BETWEEN ? AND x'41' LIMIT 0", [""]),
+    ("SELECT state FROM regions WHERE state>=? LIMIT 0", [0]),
+    ("SELECT insensitive FROM sample WHERE insensitive<? LIMIT 0", ["A"]),
     ("SELECT state FROM regions GROUP BY state HAVING state=? LIMIT 0", [b"CA"]),
     ("SELECT state FROM regions GROUP BY state HAVING state IN (?,NULL,?) LIMIT 0", ["CA", b"SP"]),
     ("SELECT state FROM regions GROUP BY state HAVING state IS ? LIMIT 0", [b""]),

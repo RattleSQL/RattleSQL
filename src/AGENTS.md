@@ -237,6 +237,9 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
 - Keep bound text and BLOB bytes owned by the statement. Compare only within a storage class under
   BINARY collation. Check index collation too. Reuse each spilled probe across both boundaries and
   output without weakening the repeated-page guard. Run `make bindings-test bindings-indexes`.
+  TextBound and TextSpan require declared BINARY text and stored text or NULL. Keep them out of seekable
+  until both index boundaries handle overflow. Reuse range_truth for borrowed cells and completed groups.
+  Combine the two comparisons before NOT, including one NULL endpoint. Check test_text_ranges and test_text_range_pages.
 - Read only trusted, closed UTF-8 rollback-mode snapshots. Sidecar checks cannot replace locking.
   Keep read-only opens. Check both the supplied path and resolved symlink target before reading.
   A second hard link can hide a journal, so reject multiple links. Preserve the hot-journal tests in

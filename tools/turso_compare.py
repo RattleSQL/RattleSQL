@@ -81,6 +81,21 @@ def verify(name, expected, actual):
             raise ValueError(f"Turso differs on {name} row {i}: {right!r} versus SQLite {left!r}")
 
 
+def check_request_table(queries, rows):
+    # The fixed requests are split across several fixtures. Keep the
+    # published breakdown in sync without counting the slider sweep.
+    doc = (dialect.ROOT / "docs/dialect.md").read_text()
+    table = doc.partition("| Requests | Queries | Rows |")[2].split("\n\n", 1)[0]
+    listed_queries = listed_rows = 0
+    for line in table.splitlines()[2:]:
+        _, count, size, _ = line.rsplit("|", 3)
+        listed_queries += int(count.strip().replace(",", ""))
+        listed_rows += int(size.strip().replace(",", ""))
+    if (listed_queries, listed_rows) != (queries, rows):
+        raise ValueError(f"docs/dialect.md lists {listed_queries} requests and {listed_rows} rows, "
+                         f"measured {queries} and {rows}")
+
+
 def count_pages(app, env, node, wheel, path):
     """Probe the same counts on three fresh copies. Only the unpaged control matches."""
     import catalogue
@@ -270,6 +285,7 @@ def run(app, env):
         ("Import truth", catalogue.IMPORT_TRUTH, 5, 5),
         ("Grouped IDs", catalogue.ALBUM_KEYS, 5, 13),
         ("Billing groups", catalogue.INVOICE_KEYS, 14, 65),
+        ("Country ranges", catalogue.COUNTRY_BANDS, 12, 66),
         ("Import pairs", catalogue.IMPORT_PAIRS, 5, 19),
         ("Import choices", catalogue.IMPORT_CHOICES, 5, 28),
         ("Unique tracks", catalogue.UNIQUE_TRACKS, 6, 8),
@@ -337,5 +353,6 @@ def run(app, env):
             count = queries_run + len(matches)
             rows = total + sum(len(page["sqlite"]) for page in matches)
             print(f"{engine:16} {count}/{size} queries · {rows:,} rows · {size-count} different results", flush=True)
+        check_request_table(size, total + sum(len(page["sqlite"]) for page in pages))
         sample(wheel, folder / "sample.db")
         compounds(app, env, node, wheel, folder / "compound.db")

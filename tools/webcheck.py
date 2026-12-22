@@ -380,7 +380,8 @@ def check_billing_states(page, url):
     runs = json.loads((SITE / "states.json").read_text())
     visit(page, url + "coverage.html#engines", '#engines[open] a[href="#billing-states"]')
     press(page, '#engines a[href="#billing-states"]')
-    page.locator("#billing-states[open] #state-sql mark").wait_for()
+    page.locator("#billing-states[open] #state-ne:checked + label").wait_for()
+    page.locator("#state-sql mark").wait_for()
 
     def check(name, total):
         run = runs[name]
@@ -408,6 +409,8 @@ def check_billing_states(page, url):
     check("including missing", 391)
     visit(page, url + "coverage.html#state-not-in", "#billing-states[open] #state-not-in:checked + label")
     check("unknown exclusion", 0)
+    visit(page, url + "coverage.html#billing-states", "#billing-states[open] #state-ne:checked + label")
+    check("other states", 189)
 
 
 def check_album_credits(page, url, runs):
@@ -580,7 +583,7 @@ def coverage(page, url):
         range.selectNodeContents(th);
         return range.getClientRects().length === 1;
     }""")
-    for text in ("408 parameterized queries", "matched 406", "13,262 rows", "3,503 titles",
+    for text in ("420 parameterized queries", "matched 418", "13,328 rows", "3,503 titles",
                  "seven albums disappear", "you get 210", "all 412", "977 tracks", "Composer IS ?", "Composer = ?", "matched SQLite on all 63",
                  "rejected all four invalid queries"):
         assert text in page.inner_text("#engines")

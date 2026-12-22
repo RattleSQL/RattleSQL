@@ -36,7 +36,9 @@ function showRows(item, name, {columns, rows}) {
 }
 
 function openRequest() {
-  const item = document.getElementById(location.hash.slice(1));
+  const anchor = location.hash.slice(1);
+  // Return to the example's initial filter even after visiting a specific alternative.
+  const item = document.getElementById(anchor === 'billing-states' ? 'state-ne' : anchor);
   if (item?.matches('#credits-true, #credits-one, #billing-states input')) {
     const demo = item.closest('details');
     demo.open = true;
@@ -66,7 +68,7 @@ function openRequest() {
     demo.scrollIntoView();
     return;
   }
-  if (item?.matches('#engines, #billing-states, #album-sizes, #album-credits, #parentheses, #queue, #compare-credits, #radio, #rates, #count-pages, #playlist-lengths, #inventory, #library, #title-sets, #credit-list, #extra, #navigation, #frames, #credits, #missing-credits, #spelling, #neighbors, #resume, #new-tracks, #albums, #duration, #filter, #picks, #elements, #records, #playlist-cuts, #discs, #totals, #ties, #limit, #tracks-never-sold, #self-titled, #catalogue details, #issues details, #airports details')) {
+  if (item?.matches('#engines, #album-sizes, #album-credits, #parentheses, #queue, #compare-credits, #radio, #rates, #count-pages, #playlist-lengths, #inventory, #library, #title-sets, #credit-list, #extra, #navigation, #frames, #credits, #missing-credits, #spelling, #neighbors, #resume, #new-tracks, #albums, #duration, #filter, #picks, #elements, #records, #playlist-cuts, #discs, #totals, #ties, #limit, #tracks-never-sold, #self-titled, #catalogue details, #issues details, #airports details')) {
     item.open = true;
     item.scrollIntoView();
   }

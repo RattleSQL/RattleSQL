@@ -41,6 +41,8 @@ pub enum Test {
     Span(Number, Number),
     Outside(Number, Number),
     NullBound { known: Number, lower: bool, negated: bool },
+    TextBound(ComparisonOp, Value),
+    TextSpan(Value, Value, bool), // inclusive BINARY endpoints, negated
     Unknown, // comparison with a NULL argument
     TruthyText, // a text function used as a predicate
     Above(Number, bool), // endpoint, inclusive
@@ -91,6 +93,7 @@ impl Test {
 
     pub fn seekable(&self) -> bool {
         !matches!(self, Test::Different(_) | Test::Outside(_, _) | Test::NullBound { .. }
+            | Test::TextBound(..) | Test::TextSpan(..)
             | Test::Unknown | Test::TruthyText | Test::Identity(..) | Test::Boolean(..) | Test::Pattern { .. }
             | Test::List(_, _) | Test::Members(..) | Test::Set(_, _, _) | Test::Exists(_, _))
     }
@@ -133,7 +136,8 @@ impl Test {
                 return Ok((crate::scalar::boolean_value(value)? == Some(*expected)) != *negate);
             }
             Test::Bytes(wanted) => return Ok(Self::bytes_match(value, wanted)),
-            Test::Equal(_) | Test::Span(..) | Test::Outside(..) | Test::NullBound { .. } | Test::Unknown =>
+            Test::Equal(_) | Test::Span(..) | Test::Outside(..) | Test::NullBound { .. }
+            | Test::TextBound(..) | Test::TextSpan(..) | Test::Unknown =>
                 return Ok(self.range_truth(value)? == Some(true)),
             Test::List(items, negate) => return Ok(list_truth(value, items, *negate) == Some(true)),
             Test::Pattern { pattern, negated, glob } => {
@@ -155,6 +159,9 @@ impl Test {
     // input so non-numeric storage never copies text or overflow BLOBs.
     pub fn range_truth(&self, value: &Cell<'_>) -> crate::Check<Option<bool>> {
         if matches!(value, Cell::Null) { return Ok(None); }
+        if matches!(self, Test::TextBound(..) | Test::TextSpan(..)) && !matches!(value, Cell::Text(_)) {
+            return Err("text range requires stored text");
+        }
         let side = |n: Number| -crate::sort::compare_cell(&n.value(), value, false, crate::sort::Collation::Binary);
         Ok(match self {
             Test::Equal(n) => Some(side(*n) == 0),
@@ -164,14 +171,20 @@ impl Test {
                 let cmp = side(*known);
                 if (*lower && cmp < 0) || (!*lower && cmp > 0) { Some(*negated) } else { None }
             }
+            Test::TextBound(op, end) => ColumnOp::Compare(*op).compare(value, &end.cell()),
+            Test::TextSpan(lo, hi, negated) => {
+                let left = ColumnOp::Compare(ComparisonOp::Ge).compare(value, &lo.cell());
+                let right = ColumnOp::Compare(ComparisonOp::Le).compare(value, &hi.cell());
+                combine_truth(left, right, false).map(|in_range| in_range != *negated)
+            }
             Test::Unknown => None,
-            _ => return Err("expected a numeric range"),
+            _ => return Err("expected a range"),
         })
     }
 
     pub fn accepts(&self, value: &Value) -> crate::Check<bool> {
         if matches!(self, Test::Identity(..) | Test::Boolean(..)) { return self.accepts_cell(&value.cell()); }
-        if matches!(self, Test::NullBound { .. } | Test::Outside(..)) {
+        if matches!(self, Test::NullBound { .. } | Test::Outside(..) | Test::TextBound(..) | Test::TextSpan(..)) {
             return Ok(self.range_truth(&value.cell())? == Some(true));
         }
         if matches!(self, Test::TruthyText) {
@@ -225,7 +238,9 @@ impl Test {
         }
         if let Test::List(items, negated) = self { return Ok(list_truth(&value.cell(), items, *negated)); }
         if matches!(self, Test::Unknown) { return Ok(None); }
-        if matches!(self, Test::NullBound { .. }) { return self.range_truth(&value.cell()); }
+        if matches!(self, Test::NullBound { .. } | Test::TextSpan(..) | Test::TextBound(..)) {
+            return self.range_truth(&value.cell());
+        }
         if matches!(value, Value::Null)
             && !matches!(self, Test::Missing | Test::Present | Test::Identity(..) | Test::Boolean(..)) {
             return Ok(None);
@@ -267,6 +282,14 @@ impl Test {
             _ => 1,
         }
     }
+}
+
+// Turso exec_and / exec_or truth tables (core/vdbe/value.rs,
+// e716c4d73a63, MIT). FALSE decides AND, TRUE decides OR.
+// BETWEEN combines two comparisons with AND before applying NOT.
+fn combine_truth(a: Option<bool>, b: Option<bool>, disjunction: bool) -> Option<bool> {
+    if a == Some(disjunction) || b == Some(disjunction) { Some(disjunction) }
+    else if a.is_none() || b.is_none() { None } else { Some(!disjunction) }
 }
 
 fn member_truth(value: &Value, keys: &[Value], collation: crate::sort::Collation,
@@ -530,11 +553,7 @@ pub fn truth(program: &[Step], row: &crate::record::Row, right: &[Value]) -> cra
             if depth < 2 { return Err("missing condition"); }
             depth -= 1;
             let (a, b) = (stack[depth - 1], stack[depth]);
-            // Turso exec_and / exec_or truth tables (core/vdbe/value.rs,
-            // e716c4d73a63, MIT). FALSE decides AND, TRUE decides OR.
-            let decisive = matches!(step, Step::Or);
-            stack[depth - 1] = if a == Some(decisive) || b == Some(decisive) { Some(decisive) }
-                else if a.is_none() || b.is_none() { None } else { Some(!decisive) };
+            stack[depth - 1] = combine_truth(a, b, matches!(step, Step::Or));
         } else { return Err("unexpected membership in Boolean expression"); }
     }
     if depth != 1 { return Err("invalid condition"); }

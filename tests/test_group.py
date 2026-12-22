@@ -739,12 +739,53 @@ class GroupTests(DatabaseCase):
         self.compare(f"SELECT k FROM t GROUP BY k HAVING k IN ({values})")
         self.cli(f"SELECT k FROM t GROUP BY k HAVING k IN ({values},NULL) LIMIT 0", error=True)
 
+    def test_text_ranges(self):
+        # A failed comparison wins even if the other endpoint is NULL.
+        # Use the same ranges on rows, on grouped aliases and inside FILTER.
+        keys = [None, "", "0", "00", "A", "a", "a ", "a\0b", "a\0c", "É", "é", "雪🪐", "z"*1800]
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,k TEXT); CREATE INDEX ix ON t(k)",
+                    512, list(enumerate(keys*3)))
+        for test in ("{}<'a'", "{}<='a'", "{}>'a'", "{}>='a'", "{}<NULL", "{}>NULL",
+                     "{} BETWEEN 'A' AND 'a'", "{} BETWEEN 'a' AND 'a'", "{} BETWEEN 'a' AND 'A'",
+                     "{} BETWEEN '' AND 'é'", "{} NOT BETWEEN 'a' AND 'é'", "{} NOT BETWEEN NULL AND 'a'",
+                     "{} NOT BETWEEN 'a' AND NULL", "NOT ({} BETWEEN NULL AND NULL)", "NOT ({} BETWEEN 'a' AND NULL)"):
+            expr = test.format("k")
+            self.compare(f"SELECT id,k FROM t WHERE {expr} ORDER BY k,id",
+                         f"SELECT count(*) FILTER (WHERE {expr}),count(*) FILTER (WHERE NOT ({expr})) FROM t")
+            outer = f"SELECT id FROM (SELECT id,k FROM t ORDER BY id LIMIT 20) q WHERE {expr} ORDER BY id"
+            if expr.startswith("NOT ("):
+                # A streaming outer filter still requires a column first.
+                self.cli(outer, error=True)
+            else:
+                self.compare(outer)
+            for hint in ("", "INDEXED BY ix", "NOT INDEXED"):
+                source = f" FROM t {hint} GROUP BY k HAVING "
+                self.compare("SELECT k AS s,count(*) AS n" + source + test.format("s") + " AND n>=2 ORDER BY s",
+                             "SELECT min(id)" + source + "NOT (" + expr + ") OR k IS NULL ORDER BY k DESC")
+        self.compare("SELECT k FROM t WHERE NOT (k BETWEEN NULL AND 'a' OR k='é') ORDER BY k",
+                     "SELECT a.id,b.k FROM t a LEFT JOIN t b ON a.id=b.id AND b.k BETWEEN 'A' AND 'é' ORDER BY a.id",
+                     "SELECT k,count(*) FROM t WHERE k>='a' GROUP BY k HAVING k<'雪' ORDER BY k")
+
+    def test_text_range_errors(self):
+        self.create("CREATE TABLE t(k TEXT,b BLOB,i INTEGER,n TEXT COLLATE NOCASE,r TEXT COLLATE RTRIM)")
+        for test in ("k<1", "k>=1.5", "k<x'61'", "k NOT BETWEEN 1 AND 'a'", "k BETWEEN 'a' AND x'62'",
+                     "k BETWEEN 'a' OR 'b'", "k BETWEEN 'a' AND", "k BETWEEN 'a' AND k",
+                     "b<'a'", "i>'1'", "n>'a'", "r BETWEEN 'a' AND 'b'"):
+            for clause in ("WHERE", "GROUP BY k HAVING"):
+                self.cli(f"SELECT k FROM t {clause} {test} LIMIT 0", error=True)
+        self.create("CREATE TABLE t(k TEXT); CREATE INDEX ix ON t(k)", 512, [(b"z",)])
+        for expr in ("k>'a'", "k NOT BETWEEN '' AND 'a'"):
+            self.assertIn("stored text", self.cli(f"SELECT k FROM t WHERE {expr}", error=True))
+            for hint in ("INDEXED BY ix", "NOT INDEXED"):
+                sql = f"SELECT k FROM t {hint} GROUP BY k HAVING {expr} ORDER BY k"
+                self.assertIn("text group key", self.cli(sql, error=True))
+
     def test_having_text_key_errors(self):
         self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,k TEXT,v TEXT,i INTEGER,b BLOB)", 512,
                     [(1, "1", "", 1, b"1")])
         for test in ("k", "k+0=1", "k=1", "k=1.5", "k IS FALSE", "k IS 1", "k IN (NULL,1)", "k=x'31'",
                      "k<>x'31'", "k IS x'31'", "k IN ('1',x'31')", "k LIKE x'31'", "k>count(*)",
-                     "count(*)>k", "v='1'", "k=v", "k=i", "i IS k", "k BETWEEN 'a' AND 'z'",
+                     "count(*)>k", "v='1'", "k=v", "k=i", "i IS k", "k BETWEEN 'a' AND 1",
                      "k IN (SELECT v FROM t)", "k LIKE 'q' ESCAPE '_'"):
             self.cli("SELECT k FROM t GROUP BY k,i HAVING " + test + " LIMIT 0", error=True)
         self.cli("SELECT b FROM t GROUP BY b HAVING b=x'31' LIMIT 0", error=True)

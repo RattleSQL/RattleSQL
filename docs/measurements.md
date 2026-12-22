@@ -1001,10 +1001,28 @@ ORDER BY code DESC LIMIT 5 OFFSET 4;
 This time the page ends with event 999,998 followed by 1,000,000.
 The empty string on event 999,999 fails the pattern.
 
+Now exclude 999,993 adjacent codes. The two ends of the index meet
+on one result page.
+
+```sql
+SELECT code FROM events GROUP BY code
+HAVING code NOT BETWEEN 'T000004' AND 'T999996' OR code IS NULL
+ORDER BY code DESC LIMIT 5 OFFSET 2;
+```
+
+The result jumps from **T999997** to **T000003**, then T000002, '' and NULL.
 Each query visited all 3,919 pages of the covering index once and decoded
-one million entries. The checked CLI had the same median peak RSS in both
-cases, **2,132 KiB** (three runs each, Linux x86-64, 4 KiB pages). The 65,536-row
-sort buffer limit still applies to plans that need it.
+one million entries. HAVING filters completed groups, so even this large
+exclusion saves no page reads.
+
+| Query | Median peak RSS | Three runs (KiB) |
+| --- | ---: | --- |
+| NOT IN | 2,032 KiB | 2,052 / 2,032 / 2,008 |
+| LIKE on the hidden key | 2,136 KiB | 2,052 / 2,136 / 2,136 |
+| NOT BETWEEN | 1,992 KiB | 2,008 / 1,904 / 1,992 |
+
+Measurements use the checked CLI on Linux x86-64 and 4 KiB pages.
+The 65,536-row sort buffer limit still applies to plans that need it.
 
 Run `make summaries` for comparisons with SQLite 3.53.1 through the CLI, Python
 and Node. Repeat the [memory measurement](#a-million-groups) with

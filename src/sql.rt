@@ -552,6 +552,15 @@ fn range_bound(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize, boolea
     Ok(Some(numeric_bound(t, params, next, booleans)?))
 }
 
+fn text_bound(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) -> Prepared<Value> {
+    let before = *next;
+    let bound = comparison_value(t, params, next)?;
+    if !matches!(bound, Value::Text(_) | Value::Null) {
+        return Err(operand_error(before, *next, "expected a text or NULL bound"));
+    }
+    Ok(bound)
+}
+
 fn range_test(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize, booleans: bool,
               negated: bool) -> Prepared<Test> {
     let lo = range_bound(t, params, next, booleans)?;
@@ -1177,11 +1186,21 @@ pub fn condition(t: &mut Tokens<'_>, domain: &Domain, params: &[Cell<'_>], next:
         return Ok(test);
     }
     if t.eat("between") {
+        if domain.text && domain.binary() {
+            let lo = text_bound(t, params, next)?;
+            t.expect("and")?;
+            let hi = text_bound(t, params, next)?;
+            return Ok(Test::TextSpan(lo, hi, negated));
+        }
         if !numeric { return Err(PrepareError::Sql("expected a rowid, numeric or untyped column")); }
         return range_test(t, params, next, booleans, negated);
     }
     if negated { return Err(PrepareError::Sql("expected BETWEEN, IN, LIKE, GLOB or NULL after NOT")); }
     let op = t.next()?;
+    if domain.text && domain.binary() && matches!(op, ">" | ">=" | "<" | "<=") {
+        let cmp = ComparisonOp::parse(op).ok_or("expected an ordering operator")?;
+        return Ok(Test::TextBound(cmp, text_bound(t, params, next)?));
+    }
     let equality = op == "=" || op == "==";
     if !equality && !matches!(op, ">" | ">=" | "<" | "<=" | "!=" | "<>") {
         return Err(PrepareError::Sql("expected a comparison operator"));
@@ -3225,7 +3244,7 @@ fn text_key_test(t: &mut Tokens<'_>, d: &Domain, params: &[Cell<'_>], next: &mut
     let test = condition(t, d, params, next, false)?;
     match &test {
         Test::Bytes(Value::Text(_)) | Test::Identity(Value::Text(_), ..) | Test::Pattern { .. }
-        | Test::Unknown | Test::Missing | Test::Present => {}
+        | Test::TextBound(..) | Test::TextSpan(..) | Test::Unknown | Test::Missing | Test::Present => {}
         // A single negated list represents != and <>.
         Test::List(items, true) if matches!(items.first(), Some(Value::Text(_))) => {}
         _ => return Err(operand_error(before, *next, "expected text or NULL for grouped comparison")),

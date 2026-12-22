@@ -511,6 +511,27 @@ INVOICE_KEYS = [
                       "GROUP BY BillingCity,BillingState HAVING BillingCity=BillingState AND orders>=? "
                       "ORDER BY BillingCity,BillingState", [1], (1, 10, 412)),
 ]
+COUNTRY_RANGE = ("SELECT BillingCountry AS country,count(*) AS orders FROM Invoice "
+                 "GROUP BY country HAVING {} ORDER BY country")
+COUNTRY_FILTER = ("SELECT BillingCountry AS country,count(*) AS orders FROM Invoice "
+                  "WHERE {} GROUP BY country ORDER BY country")
+BAND_TOTALS = ("SELECT count(*) FILTER (WHERE BillingCountry BETWEEN ? AND ?) AS inside,"
+               "count(*) FILTER (WHERE BillingCountry NOT BETWEEN ? AND ?) AS outside FROM Invoice")
+COUNTRY_BANDS = [
+    ("country totals", BAND_TOTALS, ["Brazil", "France", "Brazil", "France"], (1, 10, 412)),
+    ("one-sided totals", BAND_TOTALS, [None, "France", None, "France"], (1, 10, 412)),
+    ("from Brazil", COUNTRY_RANGE.format("country BETWEEN ? AND ?"), ["Brazil", "France"], (7, 10, 412)),
+    ("country bounds", COUNTRY_RANGE.format("country>=? AND country<=?"), ["Brazil", "France"], (7, 10, 412)),
+    ("billing bounds", COUNTRY_FILTER.format("BillingCountry BETWEEN ? AND ?"), ["Brazil", "France"], (7, 10, 412)),
+    ("large countries", COUNTRY_RANGE.format("country BETWEEN ? AND ? AND orders>=?"),
+     ["Brazil", "France", 35], (3, 10, 412)),
+    ("only Brazil", COUNTRY_RANGE.format("country BETWEEN ? AND ?"), ["Brazil", "Brazil"], (1, 10, 412)),
+    ("reversed countries", COUNTRY_RANGE.format("country BETWEEN ? AND ?"), ["France", "Brazil"], (0, 10, 412)),
+    ("before Brazil", COUNTRY_RANGE.format("country NOT BETWEEN ? AND ?"), ["Brazil", None], (4, 10, 412)),
+    ("after France", COUNTRY_RANGE.format("NOT (country BETWEEN ? AND ?)"), [None, "France"], (13, 10, 412)),
+    ("other countries", COUNTRY_RANGE.format("country NOT BETWEEN ? AND ?"), ["Brazil", "France"], (17, 10, 412)),
+    ("country span", COUNTRY_RANGE.format("country>? AND country<?"), ["Brazil", "France"], (5, 10, 412)),
+]
 ALBUM_AND_TRACK_COUNTS = """SELECT count(DISTINCT AlbumId) AS albums, count(DISTINCT TrackId) AS tracks
 FROM Track{} WHERE AlbumId BETWEEN ? AND ?"""
 UNIQUE_TRACKS = [
@@ -575,7 +596,7 @@ ALBUM_TOTALS = [
 GROUP_CASES = ALBUM_RANGES + TRACK_FILTERS + ALBUM_TOTALS + IMPORT_SUMMARIES + TRACK_PROGRESS + IMPORT_BOUNDS
 GROUP_CASES += IMPORT_CHECKS + NEXT_ID_TESTS + HIDDEN_FILTERS + CREDIT_COUNTS + IMPORT_PAIRS + IMPORT_CHOICES
 GROUP_CASES += CREDIT_LOGIC + IMPORT_LOGIC + CREDIT_TRUTH + IMPORT_TRUTH + ALBUM_KEYS
-GROUP_CASES += INVOICE_KEYS + UNIQUE_TRACKS + ALBUM_BANDS + ALBUM_PICKS + [
+GROUP_CASES += INVOICE_KEYS + COUNTRY_BANDS + UNIQUE_TRACKS + ALBUM_BANDS + ALBUM_PICKS + [
     ("both counts index", ALBUM_AND_TRACK_COUNTS.format(" INDEXED BY IFK_TrackAlbumId"), [1, 8], (1, 2, 76)),
     ("both counts scan", ALBUM_AND_TRACK_COUNTS.format(" NOT INDEXED"), [1, 8], (1, 58, 3503)),
     ("unfinished index", UNFINISHED.format(" INDEXED BY IFK_TrackAlbumId"), [10, 1, 8, 10], (6, 2, 76)),
@@ -2760,7 +2781,7 @@ def run(app, env):
                ALBUM_RANGES + TRACK_FILTERS + ALBUM_TOTALS + IMPORT_SUMMARIES + IMPORT_BOUNDS
                + NEXT_ID_TESTS + HIDDEN_FILTERS + IMPORT_PAIRS + IMPORT_CHOICES + IMPORT_LOGIC
                + IMPORT_TRUTH + ALBUM_KEYS + UNIQUE_TRACKS + ALBUM_BANDS + ALBUM_PICKS},
-            **{name: [(root["Invoice"], 10, 412)] for name, *_ in INVOICE_KEYS},
+            **{name: [(root["Invoice"], 10, 412)] for name, *_ in INVOICE_KEYS + COUNTRY_BANDS},
             **{name: [(root["Track"], 58, 3503)] for name, *_ in CREDIT_COUNTS + CREDIT_LOGIC + CREDIT_TRUTH},
             "both counts index": [(root["IFK_TrackAlbumId"], 2, 76)],
             "both counts scan": [(root["Track"], 58, 3503)],
@@ -3030,6 +3051,19 @@ def run(app, env):
                 or sequences["hidden country"]["rows"] != [[35], [91]]
                 or sequences["large country"]["rows"] != [["USA", 91]]):
             raise ValueError("country aliases and hidden names must keep the same counts")
+        band = sequences["from Brazil"]["rows"]
+        if (band != sequences["country bounds"]["rows"] or band != sequences["billing bounds"]["rows"]
+                or band[1:-1] != sequences["country span"]["rows"]
+                or [row for row in band if row[1] >= 35] != sequences["large countries"]["rows"]
+                or band[:1] != sequences["only Brazil"]["rows"]):
+            raise ValueError("country endpoints disagree across WHERE and HAVING")
+        outside = sequences["before Brazil"]["rows"] + sequences["after France"]["rows"]
+        if (outside != sequences["other countries"]["rows"]
+                or sum(n for country, n in band + outside) != 412):
+            raise ValueError("one-sided NULL exclusions must partition the remaining invoices")
+        if (sequences["country totals"]["rows"] != [[sum(n for _, n in band), sum(n for _, n in outside)]]
+                or sequences["one-sided totals"]["rows"] != [[0, sum(n for _, n in sequences["after France"]["rows"])]]):
+            raise ValueError("FILTER and HAVING disagree on the country totals")
         state_totals = {"missing state": 202, "other states": 189, "including missing": 391, "unknown exclusion": 0}
         states = {name: {"sql": sql, "params": params, "rows": sequences[name]["rows"]}
                   for name, sql, params, _ in INVOICE_KEYS if name in state_totals}
