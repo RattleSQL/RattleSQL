@@ -13,9 +13,9 @@ Keep M15 focused on wrong answers and queries needed by those applications. Defe
 [v0.2.0](docs/release.md) ships a read-only CLI and experimental SDK. Keep the [writer](writer/README.md)
 and [transaction harness](docs/transactions.md) confined to disposable files.
 
-**Next action.** Read ordinary covering ranges on DESC indexes in src/sql.rt and src/tree.rt.
-Start with the jobs fixture in bindings/fixture.py. Test ORDER BY priority DESC,pk and its reverse,
-including strict bounds, IN and pagination across ties. Compare both drivers and run make verify indexes.
+**Next action.** Extend DESC equality lookups to residual filters and buffered sorts in src/sql.rt.
+Start with conjunct_index and buffered_index. Compare WHERE priority=? AND title=? ORDER BY pk DESC
+and WHERE priority=? ORDER BY title,pk on the jobs fixture. Test stale keys, then make verify indexes bindings-test.
 Keep existing-file and receipt modes restricted to the canonical items fixture.
 
 ## SQLite replacement gates
@@ -174,7 +174,7 @@ languages and the acceptance details are working proposals.
     and [recording sizes](docs/cli.md#comparing-recordings) are covered by make verify catalogue turso-compare.
     Preserve bound pages for mixed sets, arithmetic and all four join modes.
   - [Grouped index scans](docs/indexes.md) preserve the representative's storage class on descending indexes.
-    Keep test_descending_group_ties, including explicit sort, NOT INDEXED and the encoded outer filter.
+    [Descending range pages](docs/indexes.md#paging-a-descending-index) visit 5 or 6 pages on one million rows.
   - [Sorting combined results](docs/cli.md#sorting-a-combined-result) takes one page across all SELECTs.
     Keep test_union_order, test_union_budget and 5,000 cases in test_union_storage_order. Reproduce the
     [two million candidates](docs/measurements.md#two-million-candidates) with tools/footprint.py --sort.

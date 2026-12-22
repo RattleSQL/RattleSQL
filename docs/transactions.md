@@ -389,7 +389,8 @@ rowid in the root. On SQLite 3.46.1 and 3.53.1 the checked binaries matched
 the expected rows and physical index order at 23 stops during the split
 and 28 during deletion, including interruptions of recovery. Run
 `make crash-verify` for the local SQLite version. Python and Node also
-check grouped counts in both directions at three stops during the split.
+check grouped counts, [range pages](indexes.md#paging-a-descending-index),
+IN lists and a title lookup at three stops during the split.
 
 Existing-file and receipt edits still require the exact original schema.
 Even an explicit `ASC` changes the stored declaration and fails that check.

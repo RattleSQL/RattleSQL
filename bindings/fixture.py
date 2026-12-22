@@ -41,7 +41,16 @@ def _queue_split(root, compare, descending):
                ("SELECT priority,count(*) FROM jobs GROUP BY priority ORDER BY priority", ())]
     if descending:
         grouped = "SELECT priority,count(*) FROM jobs INDEXED BY queue WHERE priority>=? GROUP BY priority ORDER BY priority"
-        queries = [queries[0], (grouped, (0,)), (grouped + " DESC", (0,))]
+        page = "SELECT priority,pk FROM jobs INDEXED BY queue WHERE "
+        # Keep the full-width boundary in SQL. The Node test transport uses
+        # JSON numbers for small offsets, and tags result integers as strings.
+        queries = [queries[0], (grouped, (0,)), (grouped + " DESC", (0,)),
+                   (page + "priority>=? ORDER BY priority DESC,pk LIMIT ? OFFSET ?", (0, 7, 89)),
+                   (page + f"priority>{priority} ORDER BY priority,pk DESC LIMIT ? OFFSET ?", (9, 58)),
+                   (page + f"priority IN ({priority+2},{priority},{priority}) "
+                    "ORDER BY priority DESC,pk LIMIT ? OFFSET ?", (7, 58)),
+                   (f"SELECT title,pk FROM jobs INDEXED BY queue WHERE priority={priority} "
+                    "ORDER BY pk DESC LIMIT ?", (3,))]
     for cut in ("write-3", "synced", "commit"):
         folder = root / (("descending-" if descending else "queue-") + cut)
         folder.mkdir()
