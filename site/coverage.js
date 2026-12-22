@@ -47,7 +47,7 @@ function openRequest() {
     demo.scrollIntoView();
     return;
   }
-  if (item?.matches('#engines, #parentheses, #queue, #compare-credits, #radio, #rates, #count-pages, #playlist-lengths, #inventory, #library, #title-sets, #credit-list, #extra, #navigation, #frames, #credits, #missing-credits, #spelling, #neighbors, #resume, #new-tracks, #albums, #duration, #filter, #picks, #elements, #records, #playlist-cuts, #discs, #totals, #ties, #limit, #tracks-never-sold, #self-titled, #catalogue details, #issues details, #airports details')) {
+  if (item?.matches('#engines, #album-sizes, #parentheses, #queue, #compare-credits, #radio, #rates, #count-pages, #playlist-lengths, #inventory, #library, #title-sets, #credit-list, #extra, #navigation, #frames, #credits, #missing-credits, #spelling, #neighbors, #resume, #new-tracks, #albums, #duration, #filter, #picks, #elements, #records, #playlist-cuts, #discs, #totals, #ties, #limit, #tracks-never-sold, #self-titled, #catalogue details, #issues details, #airports details')) {
     item.open = true;
     item.scrollIntoView();
   }
@@ -947,6 +947,44 @@ function showImports(runs) {
   display();
 }
 
+function showSizes(runs) {
+  const controls = document.getElementById('album-sizes');
+  const grid = document.getElementById('size-grid');
+  function display() {
+    const exclude = document.getElementById('size-out').checked;
+    const list = controls.querySelector('[name="size-list"]:checked').value;
+    const pair = {
+      three: ['picked sizes', 'other sizes'],
+      missing: ['sizes with null', 'unknown sizes'],
+      empty: ['no sizes', 'all sizes'],
+    }[list];
+    const run = runs[pair[Number(exclude)]];
+    const opposite = runs[pair[Number(!exclude)]];
+    // An album rejected by both tests has an unknown result.
+    const kept = new Set(run.rows.map(row => row[0]));
+    const rejected = new Set(opposite.rows.map(row => row[0]));
+    grid.replaceChildren();
+    for (const [album, tracks] of runs['all sizes'].rows) {
+      const cell = append(grid, 'li');
+      append(cell, 'span', 'Album ' + album);
+      append(cell, 'strong', String(tracks));
+      cell.className = kept.has(album) ? 'kept' : rejected.has(album) ? 'rejected' : 'unknown';
+      append(cell, 'span', {kept: 'TRUE', rejected: 'FALSE', unknown: 'NULL'}[cell.className]);
+    }
+    showClause(document.getElementById('size-sql'), run.sql, run.params.map(x => x ?? 'NULL'), 'HAVING');
+    const note = {
+      three: exclude ? 'The five remaining albums have different track counts from every item in the list.'
+                     : 'Albums 8, 7 and 1 have exactly 14, 12 and 10 tracks.',
+      missing: exclude ? 'Three albums match a number. For the other five, SQL can’t rule out a match with the unknown value.'
+                       : 'An exact match still wins. The other five tests change from FALSE to NULL.',
+      empty: exclude ? 'With nothing to exclude, every album stays.' : 'An empty list has no possible match.',
+    }[list];
+    document.getElementById('size-note').textContent = kept.size + ' of 8 albums returned. ' + note;
+  }
+  controls.addEventListener('change', display);
+  display();
+}
+
 function showAlbums(runs) {
   const body = document.getElementById('album-rows');
   const code = document.getElementById('album-sql');
@@ -1197,6 +1235,7 @@ async function report() {
   showImports(imports);
   showResume(imports.resume);
   showAlbums(albums);
+  showSizes(albums.sizes);
   showDuration(albums);
   showTies(ties);
   showSpellings(spelling);

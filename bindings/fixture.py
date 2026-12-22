@@ -154,6 +154,14 @@ def parameter_cases(path):
             ("SELECT y,count(*) AS n FROM pairs GROUP BY y HAVING n NOT BETWEEN ? AND ? ORDER BY y", [2, None]),
             ("SELECT y,count(*) AS n FROM pairs GROUP BY y HAVING n NOT BETWEEN ? AND ? ORDER BY y", [None, 1]),
             ("SELECT count(*) FROM pairs HAVING count(*) BETWEEN ? AND ?", [None, None]),
+            ("SELECT y,count(*) AS n FROM pairs GROUP BY y HAVING n IN (?,?,?,?) ORDER BY n,y", [None, 1, 1, 2]),
+            ("SELECT y,count(*) AS n FROM pairs GROUP BY y HAVING n NOT IN (?,?,?) ORDER BY n,y", [2, None, 1]),
+            ("SELECT y,min(id) FILTER (WHERE id>?) AS next_id FROM pairs INDEXED BY pair_key "
+             "GROUP BY y HAVING next_id NOT IN () ORDER BY y LIMIT ?", [4, 6]),
+            ("SELECT y,count(*) FROM pairs GROUP BY y HAVING count(DISTINCT y) IN (0,?) ORDER BY y", [1]),
+            ("SELECT avg(x) FROM pairs WHERE id>? HAVING avg(x) IN ()", [2**63-1]),
+            ("SELECT y,count(*) AS n FROM pairs GROUP BY y HAVING n IN (" + ",".join(["?"]*64) +
+             ") ORDER BY y", [None]*63 + [1]),
             ("SELECT count(DISTINCT y),min(id),max(id) FROM pairs INDEXED BY pair_key WHERE y BETWEEN ? AND ?",
              [-2**63, 2**63-1]),
             ("SELECT count(DISTINCT y),max(id) FILTER (WHERE id<=?),min(id) FILTER (WHERE id>?) "
@@ -2149,6 +2157,10 @@ DATA_ERRORS = [
 
 
 REJECTED = [
+    ("SELECT count(*) AS n FROM pairs HAVING n IN (NULL,?,1) LIMIT 0", ["1"]),
+    ("SELECT count(*) FROM pairs HAVING count(*) NOT IN (?,2)", [b"2"]),
+    ("SELECT count(*) FROM pairs HAVING count(*) IN (" + ",".join(["?"]*65) + ")", [1]*65),
+    ("SELECT count(*) FROM pairs HAVING count(*) IN (SELECT y FROM pairs WHERE id>?)", [1]),
     ("SELECT count(*) FROM pairs HAVING max(id) IS ?", [None]),
     ("SELECT min(id) AS lo FROM pairs HAVING lo IS NOT ?", [1]),
     ("SELECT count(*) FROM pairs HAVING max(y)>?", [0]),

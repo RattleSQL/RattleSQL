@@ -310,5 +310,149 @@
       "pages": 58,
       "decoded": 3503
     }
+  },
+  "sizes": {
+    "picked sizes": {
+      "sql": "SELECT AlbumId, count(*) AS tracks\nFROM Track\nWHERE AlbumId BETWEEN ? AND ?\nGROUP BY AlbumId\nHAVING tracks IN (?, ?, ?)\nORDER BY tracks DESC, AlbumId",
+      "params": [
+        1,
+        8,
+        10,
+        12,
+        14
+      ],
+      "rows": [
+        [
+          8,
+          14
+        ],
+        [
+          7,
+          12
+        ],
+        [
+          1,
+          10
+        ]
+      ]
+    },
+    "other sizes": {
+      "sql": "SELECT AlbumId, count(*) AS tracks\nFROM Track\nWHERE AlbumId BETWEEN ? AND ?\nGROUP BY AlbumId\nHAVING tracks NOT IN (?, ?, ?)\nORDER BY tracks DESC, AlbumId",
+      "params": [
+        1,
+        8,
+        10,
+        12,
+        14
+      ],
+      "rows": [
+        [
+          5,
+          15
+        ],
+        [
+          6,
+          13
+        ],
+        [
+          4,
+          8
+        ],
+        [
+          3,
+          3
+        ],
+        [
+          2,
+          1
+        ]
+      ]
+    },
+    "sizes with null": {
+      "sql": "SELECT AlbumId, count(*) AS tracks\nFROM Track\nWHERE AlbumId BETWEEN ? AND ?\nGROUP BY AlbumId\nHAVING tracks IN (?, ?, ?, ?)\nORDER BY tracks DESC, AlbumId",
+      "params": [
+        1,
+        8,
+        10,
+        12,
+        14,
+        null
+      ],
+      "rows": [
+        [
+          8,
+          14
+        ],
+        [
+          7,
+          12
+        ],
+        [
+          1,
+          10
+        ]
+      ]
+    },
+    "unknown sizes": {
+      "sql": "SELECT AlbumId, count(*) AS tracks\nFROM Track\nWHERE AlbumId BETWEEN ? AND ?\nGROUP BY AlbumId\nHAVING tracks NOT IN (?, ?, ?, ?)\nORDER BY tracks DESC, AlbumId",
+      "params": [
+        1,
+        8,
+        10,
+        12,
+        14,
+        null
+      ],
+      "rows": []
+    },
+    "no sizes": {
+      "sql": "SELECT AlbumId, count(*) AS tracks\nFROM Track\nWHERE AlbumId BETWEEN ? AND ?\nGROUP BY AlbumId\nHAVING tracks IN ()\nORDER BY tracks DESC, AlbumId",
+      "params": [
+        1,
+        8
+      ],
+      "rows": []
+    },
+    "all sizes": {
+      "sql": "SELECT AlbumId, count(*) AS tracks\nFROM Track\nWHERE AlbumId BETWEEN ? AND ?\nGROUP BY AlbumId\nHAVING tracks NOT IN ()\nORDER BY tracks DESC, AlbumId",
+      "params": [
+        1,
+        8
+      ],
+      "rows": [
+        [
+          5,
+          15
+        ],
+        [
+          8,
+          14
+        ],
+        [
+          6,
+          13
+        ],
+        [
+          7,
+          12
+        ],
+        [
+          1,
+          10
+        ],
+        [
+          4,
+          8
+        ],
+        [
+          3,
+          3
+        ],
+        [
+          2,
+          1
+        ]
+      ]
+    }
   }
 }

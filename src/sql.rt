@@ -583,10 +583,15 @@ fn having_test(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) -> Pre
         return Ok(if negated { Test::Present } else { Test::Missing });
     }
     let negated = t.eat("not");
+    if t.eat("in") {
+        // Even MIN(rowid) produces a value here, never a rowid seek.
+        let (items, _) = list_values(t, params, next, false, Some(&Domain::expression(false)))?;
+        return Ok(Test::List(items, negated));
+    }
     if t.eat("between") { return range_test(t, params, next, false, negated); }
     let op = t.next()?;
     if negated || ComparisonOp::parse(op).is_none() {
-        return Err(PrepareError::Sql("expected a comparison operator or BETWEEN"));
+        return Err(PrepareError::Sql("expected a comparison operator, IN or BETWEEN"));
     }
     match range_bound(t, params, next, false)? {
         Some(n) => Ok(bound_test(op, n)?),

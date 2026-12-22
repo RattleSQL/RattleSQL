@@ -7,7 +7,7 @@ import sqlite3
 import subprocess
 import tempfile
 
-from matrix import BINARY
+from matrix import BINARY, arguments
 
 ROWS = 131_072
 CASES = [
@@ -38,7 +38,7 @@ def fixture(path):
 
 
 def measure(path, sql, expected, root, ordered=False, table=None, params=()):
-    proc = subprocess.run([BINARY, path, "--stats", sql, *map(str, params)], text=True, capture_output=True,
+    proc = subprocess.run([BINARY, path, "--stats", sql, *arguments(params)], text=True, capture_output=True,
                           check=True, timeout=30)
     actual = [tuple(json.loads(line)) for line in proc.stdout.splitlines()]
     if not ordered:
@@ -117,6 +117,9 @@ def group_pages(trees):
            "WHERE category BETWEEN ? AND ? GROUP BY category HAVING n BETWEEN ? AND ? "
            "AND n NOT BETWEEN NULL AND ? ORDER BY category DESC LIMIT ? OFFSET ?",
            [256, 383, 943, 944, 943, 5, 2], (trees["category"][0], 328, 120743))
+    yield ("Count picks", "SELECT category,count(*) AS n FROM events GROUP BY category "
+           "HAVING n IN (?,?,?,?) ORDER BY category LIMIT ? OFFSET ?",
+           [None, 34482, 943, 943, 5, 0], trees["category"])
     # The cutoff splits the returned page. Two groups have no early IDs.
     yield ("Filtered", "SELECT category,count(*) AS n,count(*) FILTER (WHERE id<=?),"
            "count(id) FILTER (WHERE id>?),max(id) FILTER (WHERE id<=?) FROM events "
@@ -189,6 +192,8 @@ def grouped_counts(path):
             if label == "Group keys" and answer != [
                     (None, 0, 34482, 0), (0, 1, 943, 0), (1, 1, 943, 1), (2, 1, 943, 1), (3, 1, 943, 1)]:
                 raise ValueError(f"distinct key counts lost a NULL or a filtered group: {answer}")
+            if label == "Count picks" and answer != [(None, 34482), (0, 943), (1, 943), (2, 943), (3, 943)]:
+                raise ValueError(f"NULL list item hid a match or a duplicate repeated one: {answer}")
             if label == "Ranked" and answer != [(99992, 25), (99991, 25), (99990, 10), (99989, 10), (99988, 10)]:
                 raise ValueError(f"late winners changed: {answer}")
             if label == "Window" and answer[0] != (373, 944, 944, 34928, 39):

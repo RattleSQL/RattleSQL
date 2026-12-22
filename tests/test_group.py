@@ -497,6 +497,42 @@ class GroupTests(DatabaseCase):
                           "lo IS NULL OR count(*)>0"):
             self.cli("SELECT min(id) AS lo FROM t HAVING " + condition, error=True)
 
+    def test_having_lists(self):
+        # Move Turso's empty IN and NOT IN tests to completed aggregates.
+        # An empty list decides even for a NULL from an empty FILTER.
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,k,v); CREATE INDEX ix ON t(k)",
+                    512, [(-2**63, None, -1), (0, 1, None), (1, 1, 5), (2, 2, 6),
+                          (3, 2, 5), (4, 2, None), (2**53+1, 3, 1), (2**63-1, 3, 2)])
+        for negate, items in itertools.product(("", "NOT "), (
+                "", "NULL", "1", "NULL,1,1.0,2", "1,2,NULL", "2+1,1,5.5", "-9223372036854775808,9223372036854775807",
+                "9007199254740992.0", "9007199254740993", ",".join(map(str, range(64))))):
+            test = f"{negate}IN ({items})"
+            for hint in ("", "INDEXED BY ix", "NOT INDEXED"):
+                source = f" FROM t {hint} GROUP BY k HAVING "
+                self.compare("SELECT k,count(*) AS n" + source + f"n {test} ORDER BY n DESC,k LIMIT 2 OFFSET 1",
+                             "SELECT k,min(id) FILTER (WHERE id>1) AS next_id" + source +
+                             f"next_id {test} AND count(*)>0 ORDER BY k DESC",
+                             "SELECT k,count(*)" + source + f"min(id) {test} ORDER BY k",
+                             "SELECT k,count(*)" + source + f"count(*)>=1 AND count(DISTINCT k) {test} ORDER BY k")
+            self.compare(f"SELECT k,avg(v) FROM t GROUP BY k HAVING avg(v) {test} ORDER BY k",
+                         f"SELECT k,sum(v) FROM t GROUP BY k HAVING sum(v)+1 {test} ORDER BY k",
+                         f"SELECT count(*) FROM t WHERE id=7 HAVING sum(v) {test}",
+                         f"SELECT count(*) FROM (SELECT k FROM t LIMIT 2) q HAVING count(*) {test}",
+                         f"SELECT k,count(*) AS n,count(*) OVER () FROM t GROUP BY k HAVING n {test} ORDER BY k")
+
+    def test_having_list_errors(self):
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,k,v)", 512,
+                    [(1, 1, 2**63-1), (2, 1, 1)])
+        for condition in ("IN", "IN 2", "IN (1,)", "IN (1,,2)", "IN (k)", "IN (SELECT id FROM t)",
+                          "NOT IN ('2')", "IN (NULL,x'32')", "IN ((1,2))", "IN (2) OR n=2",
+                          "IN (" + ",".join(map(str, range(65))) + ")"):
+            self.cli("SELECT count(*) AS n FROM t HAVING n " + condition + " LIMIT 0", error=True)
+        for test in ("IN ()", "NOT IN (NULL)", "IN (1)"):
+            sql = f"SELECT sum(v) FROM t HAVING count(*) {test}"
+            with closing(sqlite3.connect(self.file)) as db, self.assertRaisesRegex(sqlite3.OperationalError, "overflow"):
+                db.execute(sql).fetchall()
+            self.assertIn("overflow", self.cli(sql, error=True))
+
     def test_having_ranges(self):
         # Extend Turso's multiple HAVING conditions with a range. Only
         # its first AND belongs to BETWEEN. The next one starts a new test.

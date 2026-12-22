@@ -423,6 +423,24 @@ class TypedParameters(unittest.TestCase):
                     self.compare_page(ref, db, sql, (cutoff, second, second, bound, offset))
         self.assertEqual(self.path.read_bytes(), self.image)
 
+    def test_having_list_pages(self):
+        # Put a possible NULL before a later match. Bind the FILTER and
+        # the page on opposite sides of the list, including an empty list.
+        picks = ((), (None,), (0,), (1, 1, 2), (None, 1, 2, 3), (3, 1, None),
+                 (-2**63, -1, 0, 1, 2**63-1), (*range(100, 163), 1))
+        with closing(sqlite3.connect(self.path.as_uri() + "?mode=ro&immutable=1", uri=True)) as ref, \
+                closing(rattlesql.connect_image(self.image)) as db:
+            for hint, cutoff, items, negation, offset in product(
+                    ("", "INDEXED BY pair_key", "NOT INDEXED"), (None, -2**63, 1, 4, 2**63-1),
+                    picks, ("", "NOT "), (0, 1, 2)):
+                holders = ",".join("?" for _ in items)
+                for arg in ("n", "first_id", "count(DISTINCT y)", "count(*) / 2"):
+                    sql = ("SELECT y,count(DISTINCT id) AS n,min(id) FILTER (WHERE id>?) AS first_id "
+                           f"FROM pairs {hint} GROUP BY y HAVING {arg} {negation}IN ({holders}) "
+                           "AND count(*)>=? ORDER BY n DESC,y LIMIT ? OFFSET ?")
+                    self.compare_page(ref, db, sql, (cutoff, *items, 1, 2, offset))
+        self.assertEqual(self.path.read_bytes(), self.image)
+
     def test_having_range_pages(self):
         bounds = (None, -2**63, -1, 0, 1, 2, 4, 2**63-1)
         with closing(sqlite3.connect(self.path.as_uri() + "?mode=ro&immutable=1", uri=True)) as ref, \

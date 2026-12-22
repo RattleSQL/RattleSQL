@@ -18,6 +18,10 @@ WINDOWS = [f"{SCAN} WHERE id BETWEEN {lo} AND {hi} ORDER BY id {direction} LIMIT
            for lo, hi in RANGES for direction in ("ASC", "DESC")]
 
 
+def arguments(params):
+    return ["null" if p is None else "text:" + p if isinstance(p, str) else str(p) for p in params]
+
+
 def compare(path, sql, expected):
     result = subprocess.run([BINARY, path, "--stats", sql], capture_output=True,
                             text=True, check=True, timeout=30)

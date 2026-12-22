@@ -206,6 +206,10 @@ outside RattleSQL packages.
   before deciding whether to jump. RattleSQL reuses `range_test` on the finished aggregate.
   `test_having_ranges` extends [two HAVING conditions](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/groupby/default.sqltest#L236-L243)
   with inclusive ranges, negation and missing endpoints.
+  Turso's [IN translation](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/translate/expr/condition.rs#L45-L95)
+  emits bytecode. RattleSQL applies `list_truth` directly to the aggregate. `test_having_lists` extends
+  the [empty lists](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/where/default.sqltest#L308-L316)
+  to nullable results and repeated values.
 * [BareColumnRowCheck](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/translate/aggregation.rs#L290-L326)
   describes which row supplies plain output columns in an aggregate. The [group buffer](../../src/group.rt)
   keeps one row index, including when a filtered MIN or MAX has no winner.

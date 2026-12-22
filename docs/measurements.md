@@ -753,6 +753,10 @@ no category. Category 0 has 943 IDs but none in the first 370 events.
 The checked CLI, Python and Node matched SQLite on all five rows. A full pass
 read 1,000,000 entries on 2,644 pages. Median peak CLI memory was 2,036 KiB.
 
+With `HAVING count(*) IN (NULL, 34482, 943, 943)` the first five groups are
+NULL and categories 0 through 3. The checked CLI made the same 2,644 visits
+and used 1,856 KiB median peak memory over three fresh Linux x86-64 runs.
+
 Run `make proof summaries`, then `RATTLESQL_BIN=bazel-bin/rattlesql make indexes`
 to compare with a SQLite table scan. For memory, run
 `RATTLESQL_BIN=bazel-bin/rattlesql python3 tools/footprint.py --index-groups`.

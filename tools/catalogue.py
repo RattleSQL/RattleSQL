@@ -9,13 +9,9 @@ from tempfile import TemporaryDirectory
 
 import corpus
 from dialect import compare
-from matrix import ROOT, BINARY
+from matrix import ROOT, BINARY, arguments
 from node_corpus import consumer
 import rattlesql
-
-
-def arguments(params):
-    return ["null" if p is None else "text:" + p if isinstance(p, str) else str(p) for p in params]
 
 
 def work(path, sql, params, db, roots=None):
@@ -397,6 +393,25 @@ ALBUM_BANDS = [
     ("above band", TRACK_COUNT_BAND.format("NOT BETWEEN ? AND ?"), [1, 8, None, 14], (1, 2, 76)),
     ("unknown track minimum", TRACK_COUNT_BAND.format(">= ?"), [1, 8, None], (0, 2, 76)),
 ]
+SIZE_TEST = """SELECT AlbumId, count(*) AS tracks
+FROM Track
+WHERE AlbumId BETWEEN ? AND ?
+GROUP BY AlbumId
+HAVING tracks {}
+ORDER BY tracks DESC, AlbumId"""
+SIZE_LISTS = [
+    ("picked sizes", SIZE_TEST.format("IN (?, ?, ?)"), [1, 8, 10, 12, 14], (3, 2, 76)),
+    ("other sizes", SIZE_TEST.format("NOT IN (?, ?, ?)"), [1, 8, 10, 12, 14], (5, 2, 76)),
+    ("sizes with null", SIZE_TEST.format("IN (?, ?, ?, ?)"), [1, 8, 10, 12, 14, None], (3, 2, 76)),
+    ("unknown sizes", SIZE_TEST.format("NOT IN (?, ?, ?, ?)"), [1, 8, 10, 12, 14, None], (0, 2, 76)),
+    ("no sizes", SIZE_TEST.format("IN ()"), [1, 8], (0, 2, 76)),
+    ("all sizes", SIZE_TEST.format("NOT IN ()"), [1, 8], (8, 2, 76)),
+]
+ALBUM_PICKS = SIZE_LISTS + [
+    ("all next ids", NEXT_PER_ALBUM.format("") + " NOT IN () ORDER BY AlbumId", [10, 1, 8], (8, 2, 76)),
+    ("chosen next ids", NEXT_PER_ALBUM.format("") + " IN (?,?,?,?) ORDER BY AlbumId", [10, 1, 8, 11, None, 11, 23], (2, 2, 76)),
+    ("other next ids", NEXT_PER_ALBUM.format("") + " NOT IN (?,?) ORDER BY AlbumId", [10, 1, 8, 11, 23], (4, 2, 76)),
+]
 REMAINING_SHARE = """SELECT sum(TrackId > ?) AS remaining, avg(TrackId > ?) AS share
 FROM Track{} WHERE AlbumId BETWEEN ? AND ?"""
 TRACK_PROGRESS = [
@@ -415,7 +430,7 @@ ALBUM_TOTALS = [
     ("album progress", IMPORT_RANGE, [10, 10, 1, 8], (1, 2, 76)),
 ]
 GROUP_CASES = ALBUM_RANGES + TRACK_FILTERS + ALBUM_TOTALS + IMPORT_SUMMARIES + TRACK_PROGRESS + IMPORT_BOUNDS
-GROUP_CASES += IMPORT_CHECKS + UNIQUE_TRACKS + ALBUM_BANDS + [
+GROUP_CASES += IMPORT_CHECKS + UNIQUE_TRACKS + ALBUM_BANDS + ALBUM_PICKS + [
     ("both counts index", ALBUM_AND_TRACK_COUNTS.format(" INDEXED BY IFK_TrackAlbumId"), [1, 8], (1, 2, 76)),
     ("both counts scan", ALBUM_AND_TRACK_COUNTS.format(" NOT INDEXED"), [1, 8], (1, 58, 3503)),
     ("unfinished index", UNFINISHED.format(" INDEXED BY IFK_TrackAlbumId"), [10, 1, 8, 10], (6, 2, 76)),
@@ -2598,7 +2613,7 @@ def run(app, env):
             **{name: [(root["IFK_TrackAlbumId"], pages, decoded)]
                for name, _, _, (_, pages, decoded) in
                ALBUM_RANGES + TRACK_FILTERS + ALBUM_TOTALS + IMPORT_SUMMARIES + IMPORT_BOUNDS
-               + UNIQUE_TRACKS + ALBUM_BANDS},
+               + UNIQUE_TRACKS + ALBUM_BANDS + ALBUM_PICKS},
             "both counts index": [(root["IFK_TrackAlbumId"], 2, 76)],
             "both counts scan": [(root["Track"], 58, 3503)],
             "resume scan": [(root["Track"], 58, 3503)],
@@ -2852,6 +2867,18 @@ def run(app, env):
                 or sequences["empty bounds"]["rows"] != [[0, None, None]]
                 or sequences["track interval"]["rows"] != [[76, 1, 76]]):
             raise ValueError("import endpoints lost a signed id or crossed a filter")
+        picked = sequences["picked sizes"]["rows"]
+        other = sequences["other sizes"]["rows"]
+        if (picked != [[8, 14], [7, 12], [1, 10]] or picked != sequences["sizes with null"]["rows"]
+                or other != [[5, 15], [6, 13], [4, 8], [3, 3], [2, 1]]
+                or sequences["unknown sizes"]["rows"] or sequences["no sizes"]["rows"]
+                or sequences["all sizes"]["rows"] != sorted(picked + other, key=lambda r: (-r[1], r[0]))):
+            raise ValueError("album sizes disagree on NULL or empty lists")
+        if (sequences["chosen next ids"]["rows"] != [[1, 11], [5, 23]]
+                or sequences["other next ids"]["rows"] != [[4, 15], [6, 38], [7, 51], [8, 63]]
+                or sequences["all next ids"]["rows"] != sorted(
+                    sequences["open albums"]["rows"] + sequences["complete albums"]["rows"])):
+            raise ValueError("next track lists lost a NULL endpoint or a completed album")
         counts = sequences["album and track counts"]
         inside = sequences["ten to fourteen"]["rows"]
         outside = sequences["outside band"]["rows"]
@@ -2925,6 +2952,8 @@ def run(app, env):
         picks = filters.pop("picks")
         if filter_results != filters:
             raise ValueError("review the four frames in site/filter.json")
+        album_results["sizes"] = {name: {"sql": sql, "params": params, "rows": sequences[name]["rows"]}
+                                  for name, sql, params, _ in SIZE_LISTS}
         if album_results != json.loads((ROOT / "site/albums.json").read_text()):
             raise ValueError("review the album counts and previous albums in site/albums.json")
         if sqlite3.sqlite_version_info >= (3, 44):

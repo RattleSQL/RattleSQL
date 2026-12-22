@@ -376,6 +376,34 @@ def check_imports(page, url):
     fits(page)
 
 
+def check_album_sizes(page, url, runs):
+    visit(page, url + "coverage.html#album-sizes", "#album-sizes[open] #size-sql mark")
+    all_rows = runs["all sizes"]["rows"]
+    assert len(all_rows) == 8
+    for exclude, names in ((True, ("other sizes", "unknown sizes", "all sizes")),
+                           (False, ("picked sizes", "sizes with null", "no sizes"))):
+        if not exclude:
+            press(page, "#size-out", "ArrowRight")
+            press(page, "#size-empty", "ArrowRight")
+        for i, name in enumerate(names):
+            if i:
+                press(page, '#album-sizes [name="size-list"]:checked', "ArrowRight")
+            run = runs[name]
+            sql = run["sql"]
+            for value in run["params"]:
+                sql = sql.replace("?", "NULL" if value is None else str(value), 1)
+            assert page.locator("#size-sql").text_content() == sql
+            assert page.inner_text("#size-sql mark").startswith("HAVING tracks " + ("NOT IN" if exclude else "IN"))
+            assert page.locator("#size-sql").evaluate("el => el.scrollWidth <= el.clientWidth")
+            assert page.inner_text("#size-note").startswith(f"{len(run['rows'])} of 8 albums returned.")
+            cards = page.locator("#size-grid li").evaluate_all("els => els.map(el => Array.from(el.children, c => c.textContent))")
+            assert len(cards) == 8
+            for card, (album, tracks) in zip(cards, all_rows):
+                kept = [album, tracks] in run["rows"]
+                unknown = i == 1 and tracks not in (10, 12, 14)
+                assert card == [f"Album {album}", str(tracks), "NULL" if unknown else "TRUE" if kept else "FALSE"]
+
+
 def coverage(page, url):
     requests = json.loads((SITE / "catalogue.json").read_text())
     suites = json.loads((SITE / "queries.json").read_text())["suites"]
@@ -462,7 +490,7 @@ def coverage(page, url):
         range.selectNodeContents(th);
         return range.getClientRects().length === 1;
     }""")
-    for text in ("322 parameterized queries", "matched 320", "12,972 rows", "3,503 titles",
+    for text in ("331 parameterized queries", "matched 329", "13,005 rows", "3,503 titles",
                  "you get 210", "all 412", "977 tracks", "Composer IS ?", "Composer = ?", "matched SQLite on all 63",
                  "rejected all four invalid queries"):
         assert text in page.inner_text("#engines")
@@ -878,6 +906,7 @@ def coverage(page, url):
         assert json.loads(run["rows"][0][0])[1][0] == first
         press(page, "#elements input:checked", "ArrowRight")
     albums = json.loads((SITE / "albums.json").read_text())
+    check_album_sizes(page, url, albums["sizes"])
     visit(page, url + "coverage.html#duration", "#duration[open] #duration-sql mark")
     for name, over in (("whole minutes", ["1", "4"]), ("exact time", [])):
         run = albums[name]

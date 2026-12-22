@@ -2305,7 +2305,10 @@ with up to 64 explicit outputs. Extra ordering and filter fields count toward
 the buffer limits. Join up to eight HAVING conditions with AND. Compare a count,
 sum, total, average, rowid minimum or maximum, or a numeric aggregate alias with
 an integer, a finite REAL literal or an integer parameter. On main, `BETWEEN` and
-`NOT BETWEEN` accept the same bounds. A direct comparison to NULL gives an
+`NOT BETWEEN` accept the same bounds. `IN` and `NOT IN` take up to 64 such values,
+including NULLs. An empty list never matches, so even NULL passes `NOT IN ()`.
+[Try](https://rattlesql.dev/coverage.html#album-sizes) a list with a missing value.
+Subqueries in these lists are unsupported. A direct comparison to NULL gives an
 unknown result and drops the group. For NULL tests, use
 `IS NULL`, `IS NOT NULL`, `ISNULL`, `NOTNULL` or `NOT NULL`.
 The aggregate can include one arithmetic operation, as in

@@ -154,6 +154,9 @@
   In IMPORT_CHECKS require the eight albums to split into two complete and six unfinished at track 10.
   Check the Track table root for the comparison groups and the album index for grouped ID bounds.
   In ALBUM_BANDS check both one-sided NULL bounds against the complete NOT BETWEEN result.
+  In ALBUM_PICKS compare the six SIZE_LISTS queries and three nullable next IDs. An album absent
+  from both IN and NOT IN gives NULL. Check all six states in webcheck.py against the recorded rows.
+  Share matrix.arguments across CLI measurements so a bound NULL reaches the engine as null.
   In UNIQUE_TRACKS keep the duplicate and NULL album picks. Verify three albums and 27 tracks.
   For albums 1–8 compare both counts against the forced index and the 3,503-row scan.
   Count only fixed requests in make turso-compare. Compare all 616 ALBUM_SPLIT rows separately.

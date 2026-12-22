@@ -15,10 +15,10 @@ disposable files until locking, atomicity, durability and recovery have independ
 The pathless [writer](writer/README.md) and [SQL recovery demo](docs/transactions.md#one-query-two-answers)
 share a parser. Only disposable tests can persist a transaction.
 
-**Next action.** Add numeric HAVING IN and NOT IN lists in src/sql.rt using list_values and filter::list_truth.
-Check empty lists, NULLs, duplicates, 64/65 values and filtered aliases before pagination in tests/test_group.py
-and bindings/test_parameters.py. Compare albums with 10, 12 or 14 tracks against SQLite on Chinook. Check
-make catalogue turso-compare summaries. Keep subqueries out of the list path.
+**Next action.** Share numeric condition parsing in src/sql.rt for HAVING IS and IS DISTINCT FROM.
+Compare a filtered MIN with a bound NULL and a track ID in tests/test_group.py and bindings/test_parameters.py.
+Use the first eight Chinook albums at track 10 in make catalogue turso-compare. Keep Boolean names out
+until aliases and source column names can be resolved.
 
 Run `make test matrix dialect` for reads. [The 358 reads](docs/dialect.md) compare one closed
 snapshot with SQLite. For new matches run `make dialect-record` and review the named changes.
@@ -45,7 +45,7 @@ The C API accepts paths and complete byte images. Column names arrive before sca
   shared library, then the current packages in fresh processes. Set `RATTLESQL_PREVIOUS` to reuse old builds.
   New drivers reject the old engine on import. Node must resolve native symbols before the first query.
 - `make bindings-corpus bindings-node-corpus` compares [91 queries](docs/corpus.md) with SQLite.
-  [1,455 binding cases](bindings/fixture.py) also compare integer, text, BLOB and NULL parameters on both sources.
+  [1,461 binding cases](bindings/fixture.py) also compare integer, text, BLOB and NULL parameters on both sources.
   [BINARY equality](docs/indexes.md#text-and-blob-parameters) can use a covering index.
   `make bindings-indexes` compares the Linux read traces with scans. Byte seeks need BINARY.
   [Parameter slices](bindings/README.md#what-was-checked) have checked bounds and contents.
@@ -305,6 +305,8 @@ languages and the acceptance details are working proposals.
     Compare [raw and filtered extrema](docs/indexes.md#which-albums-are-finished) before pagination in
     test_having_rowid_pages and test_having_null_pages. For [album sizes](docs/indexes.md#filtering-albums-by-size)
     check the inner AND and NULL endpoints in test_having_ranges and 4,608 pages in test_having_range_pages.
+    [Choose album sizes](https://rattlesql.dev/coverage.html#album-sizes) with IN and NOT IN. Check NULLs,
+    empty lists and 64/65 items in test_having_lists and 2,880 pages in test_having_list_pages.
   - [REAL bounds](docs/cli.md#tables-and-filters) cover price filters, HAVING and fractional rowid ranges.
   - [JSON reads](docs/cli.md#reading-json) match 330/470. Use `tests/test_json.py` for depth and edit cases.
     [Bound requests](docs/dialect.md#a-batch-of-track-ids) with bare keys and trailing commas pass through json().
@@ -422,8 +424,8 @@ languages and the acceptance details are working proposals.
     across splits, rollback, reuse and injected errors. Keep writes disposable until release review.
 
 - [ ] M17. Track compatibility and performance across read-only releases.
-  - [x] RattleSQL matches SQLite on 322 [bound queries](docs/dialect.md#three-engines) and 12,976 rows.
-    Turso 0.8.4 agrees on 320. Track the two [count pages](docs/dialect.md#paging-through-counts) separately.
+  - [x] RattleSQL matches SQLite on 331 [bound queries](docs/dialect.md#three-engines) and 13,009 rows.
+    Turso 0.8.4 agrees on 329. Track the two [count pages](docs/dialect.md#paging-through-counts) separately.
     Preserve the first 52 queries and 269 rows. One query checks all 3,503 titles.
     Run make turso-compare with the checked CLI, Python, installed Node and pyturso 0.8.4 on disposable copies.
     On the first 358 reads, RattleSQL matches 355 in order and 3 reordered. Turso matches 357 and refuses 1.

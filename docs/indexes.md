@@ -234,6 +234,26 @@ so HAVING drops them. With `tracks NOT BETWEEN NULL AND 14` only album 5
 qualifies. It has 15 tracks. A direct `tracks >= NULL` drops every album.
 Run `make catalogue turso-compare` to check all five cases.
 
+### Choosing album sizes
+
+[Try](https://rattlesql.dev/coverage.html#album-sizes) excluding albums with 10, 12 or 14 tracks.
+
+```sql
+SELECT AlbumId, count(*) AS tracks
+FROM Track WHERE AlbumId BETWEEN 1 AND 8
+GROUP BY AlbumId HAVING tracks NOT IN (10, 12, 14)
+ORDER BY tracks DESC, AlbumId;
+```
+
+Five albums remain. Add NULL to the list and all five disappear. SQL can
+rule out 10, 12 and 14 for each album, but the missing number could still
+match. HAVING keeps only groups where the test is true.
+
+An empty list does the opposite. `NOT IN ()` keeps all eight albums, even
+when you test a missing next track ID. Run `make catalogue turso-compare`
+to compare six track count queries and three next ID queries on the same
+76 index entries.
+
 ### Counting a range of albums
 
 How many tracks are on each of the first eight albums?

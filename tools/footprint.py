@@ -8,7 +8,7 @@ from statistics import median
 import subprocess
 import tempfile
 
-from matrix import BINARY
+from matrix import BINARY, arguments
 import projection
 import scale
 
@@ -37,7 +37,7 @@ def deep(path):
 def measure(monitor, path, label, sql, records, pages=None, answer=None, trees=None, *, binary=BINARY, params=()):
     samples = []
     for _ in range(3):
-        result = subprocess.run([monitor, binary, path, "--stats", sql, *map(str, params)], check=True, text=True,
+        result = subprocess.run([monitor, binary, path, "--stats", sql, *arguments(params)], check=True, text=True,
                                 stdout=subprocess.PIPE if answer else subprocess.DEVNULL,
                                 stderr=subprocess.PIPE, timeout=120)
         _, *data, usage = result.stderr.splitlines()

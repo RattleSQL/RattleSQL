@@ -40,6 +40,25 @@
     #inventory td:last-child { color: var(--cream); background: linear-gradient(to right, #61372f var(--bar), transparent var(--bar)); }
     #inventory-work { font: 600 1.25rem/1.4 Space, sans-serif; color: var(--orange); margin-bottom: 1rem; }
     #inventory a { white-space: nowrap; }
+    #album-sizes summary { color: var(--cream); font-size: 1.2rem; }
+    #album-sizes .choices { display: flex; gap: .6rem; flex-wrap: wrap; }
+    #album-sizes fieldset { display: flex; padding: .22rem; min-width: 0; }
+    #album-sizes label { padding: .55rem clamp(.38rem, 1.6vw, .9rem); }
+    #album-sizes input:focus-visible + label { outline: 2px solid var(--orange); outline-offset: 2px; }
+    #album-sizes .plans { align-items: center; grid-template-columns: 5fr 4fr; margin: 1.2rem 0; }
+    #size-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: .45rem; margin: 0; padding: 0; }
+    #size-grid li { display: grid; gap: .25rem; text-align: center; font: .8rem/1.5 var(--mono);
+      padding: .65rem 0; border: 1px solid var(--line); border-radius: .5rem; color: #a9b1ce; }
+    #size-grid strong { font: 600 1.65rem/1.15 Space, sans-serif; }
+    #size-grid .kept { color: var(--ink); background: var(--cream); }
+    #size-grid .unknown { color: var(--orange); border: 1px dashed currentColor; }
+    #size-sql { margin: 0; padding: .65rem; font-size: clamp(.7rem, 1.15vw, .88rem); }
+    #size-sql mark { color: var(--orange); }
+    @media (max-width: 840px) {
+      #album-sizes .plans { grid-template-columns: 100%; gap: 1rem; }
+      #size-sql { font-size: min(.85rem, 2.85vw); }
+    }
+    @media (max-width: 430px) { #size-grid li { font-size: .69rem; } }
     #inventory pre { font-size: min(.85rem, 3.8vw); padding: .65rem; }
     @media (max-width: 840px) { :is(#inventory, #playlist-lengths) .plans { grid-template-columns: 100%; gap: .5rem; } }
     @media (max-width: 430px) { #inventory :is(th, td) { font-size: .76rem; padding: .4rem .2rem; } }
@@ -343,15 +362,16 @@
       The three applications run through the CLI, Python and Node.js.</p>
     <details id="engines">
       <summary>SQLite, RattleSQL and Turso</summary>
-      <p>RattleSQL matched SQLite on <strong>322 parameterized queries</strong>.
-        Turso 0.8.4 matched 320. The two differences involve
+      <p>RattleSQL matched SQLite on <strong>331 parameterized queries</strong>.
+        Turso 0.8.4 matched 329. The two differences involve
         <a href="#count-pages">paging through counts</a>.</p>
-      <p>All three agreed on 12,972 rows. Drop the <a href="#parentheses">parentheses</a>,
+      <p>All three agreed on 13,005 rows. Drop the <a href="#parentheses">parentheses</a>,
         check the <a href="#queue">issue queue</a> or pick a <a href="#radio">radio slot</a>.
         Compare <a href="#rates">recordings</a>, <a href="#title-sets">title tracks</a>,
         <a href="#library">search results</a>, <a href="#inventory">table sizes</a>
         and the <a href="#spelling">spelling</a> of all 3,503 titles.</p>
-      <p>How many of your <a href="#playlist-lengths">picks</a> last over four minutes?
+      <p>Why does one NULL hide <a href="#album-sizes">five albums</a>?
+        How many of your <a href="#playlist-lengths">picks</a> last over four minutes?
         Why does track <a href="#resume">63 follow 14</a>?
         Why can <a href="#import-distinct">eight albums</a> add up to nine?
         And why does SQL say 50% when there’s <a href="#import-progress">one track left</a>?</p>
@@ -564,6 +584,31 @@ WHERE time('not a time');</pre>
       <p>Counting by a cutoff takes a different path. The CLI read
         <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/measurements.md#two-groups">a million events</a>
         once and kept three counters for true, false and NULL. Peak memory was 2 MiB.</p>
+    </details>
+    <details id="album-sizes">
+      <summary>How does one NULL hide five albums?</summary>
+      <p>Exclude albums with 10, 12 or 14 tracks. Then add NULL to the list.
+        Each card shows the track count and the result of the HAVING test. Only TRUE keeps an album.</p>
+      <div class="choices">
+        <fieldset>
+          <legend>Test the track count</legend>
+          <input type="radio" id="size-out" name="size-op" checked><label for="size-out">NOT IN</label>
+          <input type="radio" id="size-in" name="size-op"><label for="size-in">IN</label>
+        </fieldset>
+        <fieldset>
+          <legend>Choose the list of track counts</legend>
+          <input type="radio" id="size-three" name="size-list" value="three" checked><label for="size-three">10, 12, 14</label>
+          <input type="radio" id="size-null" name="size-list" value="missing"><label for="size-null">Add NULL</label>
+          <input type="radio" id="size-empty" name="size-list" value="empty"><label for="size-empty">Empty</label>
+        </fieldset>
+      </div>
+      <div class="plans">
+        <ol id="size-grid" aria-label="Eight Chinook albums by track count"></ol>
+        <pre id="size-sql"></pre>
+      </div>
+      <p id="size-note" aria-live="polite"></p>
+      <p>SQLite, RattleSQL and Turso returned the same rows in all six cases.
+        <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/indexes.md#choosing-album-sizes">Run locally</a></p>
     </details>
     <details id="library">
       <summary>Four records called Black Sabbath</summary>
