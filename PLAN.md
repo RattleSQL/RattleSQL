@@ -5,20 +5,34 @@ Applications should be able to switch engines through a stable API and idiomatic
 The long-term test is a round trip. Write a transaction in either engine, reopen it in the other, compare
 the results, then repeat with a crash at every persistence boundary. Prove the invariants behind those tests.
 
-Ship this in small steps. The first release is a dependable read-only CLI. Keep write experiments on
-disposable files until locking, atomicity, durability and recovery have independent evidence.
-
 ## Now
 
-**M15 is active.** Prioritize SQL while M14 write APIs remain gated on transaction safety.
-[v0.2.0](docs/release.md) ships the read-only CLI and a separate experimental SDK. Keep the M8 ABI under test.
-The pathless [writer](writer/README.md) and [SQL recovery demo](docs/transactions.md#one-query-two-answers)
-share a parser. Only disposable tests can persist a transaction.
+**M14 is active.** Budget roughly 60% for storage and transactions, 25% for SQL compatibility
+and 15% for verification and performance. Rebalance when a real application exposes a blocker.
+Keep M15 focused on wrong answers and queries needed by those applications. Defer GLOB seeks.
+[v0.2.0](docs/release.md) ships a read-only CLI and experimental SDK. Keep the [writer](writer/README.md)
+and [transaction harness](docs/transactions.md) confined to disposable files.
 
-**Next action.** Seek simple trailing-star GLOB on BINARY text in src/sql.rt and src/index.rt.
-In tools/catalogue.py, Name GLOB 'The *' still scans 3,503 rows for 210 tracks. Compare the half-open prefix.
-Keep test_glob_is_not_a_text_interval. SQLite can match BLOBs unless LIKE_DOESNT_MATCH_BLOBS is set.
-Reject mixed storage, test NULL, embedded zeros and wildcard sets. Run make text-seeks catalogue turso-compare.
+**Next action.** Build multi-page unique indexes in fresh images. Check interior keys through both readers,
+then edit them with SQLite and recheck integrity. Keep recovery fixtures on one index leaf for now.
+
+## SQLite replacement gates
+
+These are proposed release targets. Publish evidence and remaining incompatibilities at each gate.
+Passing a finite query set measures that workload alone. Track silent mismatches separately from refusals.
+
+- v0.3. Match typed GROUP BY results on DESC indexes, including [#1](https://github.com/RattleSQL/RattleSQL/issues/1).
+  Extend full scans to bounded seeks. Test mixed numeric ties and reverse pagination in both drivers.
+- v0.4. Create user-defined tables and maintain multi-page indexes across INSERT, UPDATE and DELETE.
+  Exercise splits, merges, free pages, constraints and overflow. Reopen and edit in SQLite after each batch.
+- v0.5. Commit or roll back single-writer transactions from Python and Node. Kill the writer at each sync,
+  inject I/O failures and check that either complete state survives. Require exclusive ownership and recovery.
+- v0.6. Test concurrent readers, lock contention and live WAL interoperability with SQLite in both roles.
+  Cover checkpoints with held snapshots, restart, busy handling and cancellation.
+- v0.7. Switch real applications by changing their driver. Compare migrations, query results, errors,
+  latency and peak memory on identical inputs. Publish a reproducible compatibility matrix.
+- v1.0. Support a documented production workload with a stable API, recovery guarantees, upgrade tests
+  and explicit limits. Track full SQLite API, extension and SQL compatibility separately.
 
 Run `make test matrix dialect` for reads. [The 358 reads](docs/dialect.md) compare one closed
 snapshot with SQLite. For new matches run `make dialect-record` and review the named changes.
@@ -147,37 +161,11 @@ languages and the acceptance details are working proposals.
     rollback, busy errors and cancellation through the same small application in Python and Node.
 
 - [ ] M15. Broader SQL on the same snapshots.
-  - [UNION, INTERSECT and EXCEPT](docs/cli.md#matching-titles) compare complete rows in a bounded index.
-    Check test_set_equality, test_set_limits and 4,000 bound pages in test_set_pages.
-    Mixed UNION ALL pages cross the last distinct operator. Keep test_mixed_sets and 4,000 bound pages.
-    [Compound ordering](docs/dialect.md#compound-ordering) matches all 63 reads plus four expected errors.
-    Check both slots in a sum or ratio with test_numeric_pairs and 2,048 bound pages in test_arithmetic_pages.
-    [Recording sizes](docs/cli.md#comparing-recordings) add six requests across the CLI, Python and Node.
-    Two required IDs cut the self-join from 7,006 records to two. Check both scans in make catalogue
-    and all four join modes across 6,144 bound pages in test_join_filter_pages.
-    [Track searches](docs/cli.md#one-track-or-207) keep a required ID beside OR. Compare 828 rows
-    in make turso-compare and test cancellation with test_join_progress_spans_both_trees.
-    [Offset joins](docs/measurements.md#adjacent-ids) read 22 and 512 rows for 11 and 256 pairs.
-    Check both roots with make scale summaries catalogue, 576 pages in test_offset_pages,
-    test_offset_probes, test_offset_join_boundaries and test_join_progress_spans_both_trees.
-    Joined rowid bounds intersect across required AND terms, including integer IN lists. Compare
-    2,048 pages in test_intersected_join_pages and both [scan counts](docs/measurements.md#adjacent-ids).
-    [Two distant IDs](docs/measurements.md#two-distant-ids) need six visits on the million-row fixture.
-    Check each input separately with make scale and compare both SDKs with make summaries.
-    [Airtime](docs/cli.md#filling-a-radio-slot) sorts nine requests by time left and groups by minutes.
-    Keep test_numeric_sort_keys and the 1,536 bound pages in test_numeric_key_pages.
-    [Numeric filters](docs/cli.md#filtering-on-a-calculation) cover WHERE, ON and FILTER. Keep 4,096
-    test_numeric_predicate_pages cases, three access paths and both storage layouts in test_numeric_predicates.
-    Use test_compound_qualifiers, test_compound_calls and 1,500 pages in test_compound_keys to check
-    resolution before remapping. The leftmost SELECT can determine both a name and a comparison.
-    Keep test_union_progress on a damaged last SELECT. Recheck prefix duplicates with tools/footprint.py --sort.
-    Compare 27 title requests in make catalogue turso-compare, including the 53 shared names.
-    [Combined results in FROM](docs/cli.md#counting-a-page) supply columns or a count. Check test_compound_source,
-    1,152 bound combinations in test_compound_pages and cancellation before a damaged final scan.
-    [Eight million rows](docs/measurements.md#counting-eight-million-rows) checks paging with
-    tools/footprint.py --compound. Use --compound 16 for the ceiling and test_compound_width for the boundary.
-    The [11-table ranking](docs/cli.md#ranking-tables) compares 15,607 decoded records with zero at equal page visits.
-    Both label positions use the page counts. Run test_labelled_counts and make summaries for the million-row case.
+  - [Compound reads](docs/dialect.md#compound-ordering), [join costs](docs/measurements.md#adjacent-ids)
+    and [recording sizes](docs/cli.md#comparing-recordings) are covered by make verify catalogue turso-compare.
+    Preserve bound pages for mixed sets, arithmetic and all four join modes.
+  - [Grouped index scans](docs/indexes.md) preserve the representative's storage class on descending indexes.
+    Keep test_descending_group_ties, including explicit sort, NOT INDEXED and the encoded outer filter.
   - [Sorting combined results](docs/cli.md#sorting-a-combined-result) takes one page across all SELECTs.
     Keep test_union_order, test_union_budget and 5,000 cases in test_union_storage_order. Reproduce the
     [two million candidates](docs/measurements.md#two-million-candidates) with tools/footprint.py --sort.
