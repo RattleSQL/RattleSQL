@@ -518,8 +518,8 @@ impl Execution<'_> {
                 return Ok(stats);
             }
             let mut input = sort::Buffer::new();
-            let mut stream = if let tree::Access::GroupKeys(key, _) = plan.bounds.access {
-                Some(groups.ordered_summary(&plan.slots, plan.real[key]))
+            let mut stream = if let tree::Access::GroupKeys(key, index_desc) = plan.bounds.access {
+                Some(groups.ordered_summary(&plan.slots, plan.real[key], index_desc))
             } else { groups.stream(&plan.slots, plan.real.len()) };
             let width = group_width(groups, plan.real.len());
             let mut stats = self.rows(progress, |mut row| {

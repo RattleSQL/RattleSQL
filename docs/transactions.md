@@ -390,7 +390,9 @@ the expected rows and physical index order at 23 stops during the split
 and 28 during deletion, including interruptions of recovery. Run
 `make crash-verify` for the local SQLite version. Python and Node also
 check grouped counts, [range pages](indexes.md#paging-a-descending-index),
-IN lists and a title lookup at three stops during the split.
+distinct priorities, IN lists and title lookups at three stops during the
+split. One query skips a matching title before returning a page. Another
+sorts the jobs at one priority by title and ID.
 
 Existing-file and receipt edits still require the exact original schema.
 Even an explicit `ASC` changes the stored declaration and fails that check.

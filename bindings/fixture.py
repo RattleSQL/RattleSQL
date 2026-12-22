@@ -45,12 +45,18 @@ def _queue_split(root, compare, descending):
         # Keep the full-width boundary in SQL. The Node test transport uses
         # JSON numbers for small offsets, and tags result integers as strings.
         queries = [queries[0], (grouped, (0,)), (grouped + " DESC", (0,)),
+                   ("SELECT count(DISTINCT priority),min(pk),max(pk) FROM jobs INDEXED BY queue "
+                    "WHERE priority>=?", (0,)),
                    (page + "priority>=? ORDER BY priority DESC,pk LIMIT ? OFFSET ?", (0, 7, 89)),
                    (page + f"priority>{priority} ORDER BY priority,pk DESC LIMIT ? OFFSET ?", (9, 58)),
                    (page + f"priority IN ({priority+2},{priority},{priority}) "
                     "ORDER BY priority DESC,pk LIMIT ? OFFSET ?", (7, 58)),
                    (f"SELECT title,pk FROM jobs INDEXED BY queue WHERE priority={priority} "
-                    "ORDER BY pk DESC LIMIT ?", (3,))]
+                    "ORDER BY pk DESC LIMIT ?", (3,)),
+                   (f"SELECT pk FROM jobs INDEXED BY queue WHERE priority={priority} AND title=? "
+                    "ORDER BY pk DESC LIMIT ? OFFSET ?", ("雪", 3, 1)),
+                   (f"SELECT pk,title FROM jobs INDEXED BY queue WHERE priority={priority} "
+                    "ORDER BY title,pk LIMIT ?", (4,))]
     for cut in ("write-3", "synced", "commit"):
         folder = root / (("descending-" if descending else "queue-") + cut)
         folder.mkdir()
@@ -108,6 +114,9 @@ def parameter_cases(path):
             CREATE INDEX pair_key ON pairs(y);
             INSERT INTO pairs VALUES (9223372036854775807,1,2,1),(-9223372036854775808,-1,3,2),
                 (0,0,0,3),(3,2,1.5,4),(1,NULL,3,5),(NULL,2,-2,6),(7,2,NULL,7);
+            CREATE TABLE jobs(pk INTEGER PRIMARY KEY,priority INTEGER,title TEXT);
+            CREATE INDEX queue ON jobs(priority DESC);
+            INSERT INTO jobs VALUES(-7,2,'雪'),(1,2,'x'),(2,NULL,'a'),(3,2,'雪'),(4,2,NULL),(5,3,'x');
             CREATE TABLE ties(k);
             CREATE INDEX descending_keys ON ties(k DESC);
             INSERT INTO ties VALUES (NULL),(3.0),(3),(4),(4.0),('a');
@@ -1230,6 +1239,14 @@ def parameter_cases(path):
                       ("SELECT label = ?,id FROM names WHERE id>? ORDER BY id", ["", 100]),
                       ("WITH q AS (SELECT s=? AS flag,count(*) AS n FROM sample GROUP BY flag) "
                        "SELECT flag,n FROM q WHERE n>=? ORDER BY n,flag", ["7",1]),
+                      ("SELECT pk FROM jobs INDEXED BY queue WHERE priority=? AND title=? "
+                       "ORDER BY pk DESC LIMIT ? OFFSET ?", [2, "雪", 2, 1]),
+                      ("SELECT pk,title FROM jobs INDEXED BY queue WHERE priority=? "
+                       "ORDER BY title,pk LIMIT ? OFFSET ?", [2, 3, 1]),
+                      ("SELECT pk FROM jobs INDEXED BY queue WHERE priority IS ? AND title IS NOT NULL "
+                       "ORDER BY title,pk", [None]),
+                      ("SELECT pk FROM jobs INDEXED BY queue WHERE priority=? "
+                       "ORDER BY length(title) DESC,pk LIMIT ?", [2, 2]),
                       ("SELECT k,count(*) AS n FROM ties GROUP BY k ORDER BY k LIMIT ? OFFSET ?", [2, 1]),
                       ("SELECT k,count(*) AS n FROM ties WHERE k>=? GROUP BY k ORDER BY k", [3]),
                       ("SELECT k,count(*) AS n FROM ties WHERE k>? GROUP BY k ORDER BY k LIMIT ?", [3, 1]),

@@ -37,6 +37,16 @@ class IndexTests(DatabaseCase):
                     distinct = sql.replace("count(*)", "count(DISTINCT k) FILTER (WHERE rowid>99)")
                     self.assertIn("unordered group " + reason, self.cli(distinct, error=True))
 
+    def test_unordered_descending_summary(self):
+        for i, part in ((0, "keys"), (1, "rowids")):
+            self.create("CREATE TABLE t(k); CREATE INDEX ix ON t(k DESC)", 512, [(1,), (2,), (2,), (3,)])
+            data = bytearray(self.file.read_bytes())
+            pos = 1024 + 8 + 2*i
+            data[pos:pos+4] = data[pos+2:pos+4] + data[pos:pos+2]
+            self.file.write_bytes(data)
+            sql = "SELECT count(DISTINCT k) FILTER (WHERE rowid>99) FROM t INDEXED BY ix"
+            self.assertIn("unordered group " + part, self.cli(sql, error=True))
+
     def test_nonunique_descending_index(self):
         ids = [-(2**63), *range(-500, 500), 2**63-1]
         self.create('CREATE TABLE t(id INTEGER PRIMARY KEY, category, sub);'

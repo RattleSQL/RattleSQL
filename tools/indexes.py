@@ -384,6 +384,9 @@ def descending_pages(path):
     with closing(sqlite3.connect(path)) as db:
         db.execute("CREATE INDEX newest ON events(category DESC)")
         roots = dict(db.execute("SELECT name,rootpage FROM sqlite_schema"))
+        summary = "SELECT count(DISTINCT category),count(category),count(*),min(id),max(id) FROM events {}"
+        expected = db.execute(summary.format("NOT INDEXED")).fetchall()
+        pages, = db.execute("SELECT count(*) FROM dbstat WHERE name='newest'").fetchone()
         cases = []
         for order in ("category DESC,id", "category,id DESC"):
             sql = ("SELECT category,id FROM events {} WHERE category BETWEEN 400 AND 410 "
@@ -398,6 +401,11 @@ def descending_pages(path):
         if scan[1] != GROUP_ROWS or auto != forced or auto[1] != 960 or auto[0] >= scan[0]:
             raise ValueError(f"unexpected DESC seek work: {scan}, {auto}, {forced}")
         print(f"{order}: scan {scan} vs DESC index {auto} (pages, decoded)")
+
+    work = measure(path, summary.format("INDEXED BY newest"), expected, roots["newest"], ordered=True)
+    if work != (pages, GROUP_ROWS):
+        raise ValueError(f"expected one DESC pass over {pages} pages, got {work}")
+    print(f"DESC summary: {expected[0]} on {pages:,} index pages")
 
 
 def lookups(path, roots):

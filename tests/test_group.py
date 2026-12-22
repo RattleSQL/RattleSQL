@@ -155,6 +155,24 @@ class GroupTests(DatabaseCase):
                     [(-1, None), (2, 1), (3, 1), (4, 1.0)])
         self.compare("SELECT count(DISTINCT rowid),count(rowid),count(_rowid_),count(id) FROM t INDEXED BY ix")
 
+    def test_descending_scalar_summary(self):
+        keys = [None, -1, 2, 2.0, 2, 2.25, 3, 4, 4.0, "abc", b"abc"]
+        ids = [-(2**63), *range(-650, 650), 2**63-1]
+        rows = [(i, keys[i % len(keys)]) for i in ids]
+        for size in (512, 4096):
+            self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,k); CREATE INDEX ix ON t(k DESC)", size, rows)
+            self.assertEqual(self.file.read_bytes()[size*2], 2)
+            for hint, guard in itertools.product(("", "INDEXED BY ix", "NOT INDEXED"), (
+                    "", "WHERE k>=2", "WHERE k<4", "WHERE k BETWEEN 4 AND 1", "WHERE k IS NULL",
+                    "WHERE k IN (4,2,NULL,3,2) AND id>99", "WHERE k BETWEEN 2 AND 4 AND id>9000")):
+                source = f" FROM t {hint} {guard}"
+                with self.subTest(size=size, source=source):
+                    self.compare("SELECT count(DISTINCT k),count(k),count(*),min(id),max(id)" + source,
+                                 "SELECT count(DISTINCT k) FILTER (WHERE id<0),max(id) FILTER (WHERE k=2),"
+                                 "min(id) FILTER (WHERE id>0),sum(id>7),avg(DISTINCT id>7)" + source)
+                    if guard:
+                        self.compare("SELECT count(*),min(id),max(id)" + source)
+
     def test_summary_rowid_bounds(self):
         # The largest rowid belongs to the first key. The smallest belongs
         # to a middle key. Neither endpoint of the index is the answer.
@@ -327,7 +345,11 @@ class GroupTests(DatabaseCase):
             self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,k); CREATE INDEX ix ON t" + ddl, 512,
                         [(1, "A"), (2, "a"), (3, None), (4, "A")])
             self.compare("SELECT count(DISTINCT k),count(*) FROM t")
-            self.cli("SELECT count(DISTINCT k) FROM t INDEXED BY ix", error=True)
+            forced = "SELECT count(DISTINCT k) FROM t INDEXED BY ix"
+            if ddl == "(k DESC)":
+                self.compare(forced)
+            else:
+                self.cli(forced, error=True)
 
     def test_ordered_count_ranges(self):
         # The key is neither the rowid nor the first field. Repeated values

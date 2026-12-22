@@ -5066,8 +5066,7 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
                 Kind::All | Kind::Constant => true,
                 _ => false,
             })).and_then(|key| {
-            // Scalar aggregates still require ascending keys.
-            seek_candidate(schema, &name, &cols[key].name, &hint, explicit)
+            seek_candidate(schema, &name, &cols[key].name, &hint, true)
                 .filter(|_| !filtered || take_index_test(&mut bounds, key, true))
                 .map(|(index, desc)| (index, key, desc))
         });

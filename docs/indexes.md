@@ -58,7 +58,7 @@ imported tracks and four left. Both filtered `count(DISTINCT AlbumId)` calls
 return 1. A completed album contributes only to the first count. `make turso-compare`
 checks all eight albums at every slider position separately from the fixed queries.
 
-The query needs a complete ascending BINARY index on one column of a rowid
+The query needs a complete BINARY index on one column of a rowid
 table. Other counts can use that key, the rowid or `*`. A key range or
 IN list can narrow the scan. Each FILTER may test the key and rowid.
 For a stored column without a suitable index the sort buffer still limits the input to 65,536 rows.
@@ -232,7 +232,7 @@ CLI, Python and Node.
 Group by one column of a rowid table with a complete BINARY index and no join.
 Grouped scans, one-sided numeric bounds, BETWEEN and IN probes accept either index direction.
 For two inclusive numeric bounds use BETWEEN. Separate inequalities may fall back to a scan.
-Scalar summaries still need an ascending index for a seek.
+Scalar counts, including COUNT(DISTINCT key), and rowid extrema can also use either direction.
 
 Index direction can change the type of the result. Insert `3.0` then `3` into an untyped column `k`
 with an index on `k DESC`. For `SELECT k,count(*) FROM t GROUP BY k ORDER BY k` SQLite walks
@@ -577,8 +577,9 @@ reproduces the full scan. Counts exclude the schema.
 On [the events fixture](#how-much-work-does-it-save), try
 `WHERE category=42 ORDER BY payload,id DESC LIMIT 5 OFFSET 90`.
 All 124 matching payloads tie, so the ID decides the result. The checked CLI
-visits 4 index pages and 132 table pages. A full scan visits 2,987 pages.
-`make indexes` compares the same five IDs on all three plans. Changing the order
+visits 4 index pages for ASC or 3 for DESC, then 132 table pages in either case.
+A full scan visits 2,987 pages and decodes 131,072 records.
+`make indexes` compares the same five IDs with both indexes and the scan. Changing the order
 to ID alone lets the reader [skip 90 payloads](#looking-up-columns-outside-the-index).
 
 ## Filtering index hits
@@ -872,11 +873,22 @@ These counts exclude schema pages and measure logical visits. The reader
 still decodes the 940 skipped entries. The [driver test](../bindings/fixture.py)
 also checks both directions after recovering an interrupted index split.
 
+To count every category, the same index needs a full pass.
+
+```sql
+SELECT count(DISTINCT category), count(category), count(*), min(id), max(id)
+FROM events INDEXED BY newest;
+```
+
+The checked CLI visited all 2,644 index pages once and read no table pages.
+It found 1,024 distinct categories among 965,518 non-NULL entries. SQLite's
+table scan agreed on all five values, including the ID range of 1 to 1,000,000.
+
 ## When the planner can choose this path
 
 * Use a single-column index without a partial predicate or expression.
   Covering ranges, equality and IN lookups support either index direction.
-  Scalar summaries and additional filters on payload columns can still need an ascending index.
+  For extra payload filters or a separate sort, fix one key with equality. Ranges may require a scan.
   Equality, one-sided bounds and BETWEEN accept signed integers or finite REAL
   literals on INTEGER, REAL, NUMERIC, DECIMAL or untyped columns. `!=` and `<>` require a scan. NULLs sort before
   numbers and never satisfy a numeric comparison. TEXT and BLOB sort after

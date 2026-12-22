@@ -910,7 +910,7 @@ pub struct Scalar<'a> {
 
 pub enum Summary<'a> {
     Scalar(Scalar<'a>, usize),
-    Ordered { scalar: Scalar<'a>, groups: &'a Groups, key_real: bool, flags: Vec<Option<Value>>,
+    Ordered { scalar: Scalar<'a>, groups: &'a Groups, key_real: bool, index_desc: bool, flags: Vec<Option<Value>>,
               previous: Option<Value>, last: i64 },
     // Index up to nine groups in GROUP BY order, independent of SELECT order.
     Flags { by: &'a [(usize, Direction)], groups: Vec<Scalar<'a>> },
@@ -919,9 +919,10 @@ pub enum Summary<'a> {
 impl Summary<'_> {
     pub fn step(&mut self, row: &mut Row, real: &[bool]) -> Check<()> {
         let group = match self {
-            Self::Ordered { scalar, groups, key_real, flags, previous, last } => {
+            Self::Ordered { scalar, groups, key_real, index_desc, flags, previous, last } => {
                 let [key, Value::Integer(id)] = &row.fields[..] else { return Err("invalid covering entry"); };
-                let fresh = new_run(previous.as_ref(), *last, key, *id, *key_real, false, false)?;
+                // Scalar summaries always walk forward. DESC changes the key comparison only.
+                let fresh = new_run(previous.as_ref(), *last, key, *id, *key_real, false, *index_desc)?;
                 *last = *id;
                 let passes = groups.index_where.is_empty() || crate::filter::qualifies(&groups.index_where, row)?;
                 if passes { scalar.rows = scalar.rows.checked_add(1).ok_or("count overflow")?; }
@@ -1016,8 +1017,8 @@ impl Groups {
         Scalar { rows: 0, measures }
     }
 
-    pub fn ordered_summary(&self, slots: &[usize], real: bool) -> Summary<'_> {
-        Summary::Ordered { scalar: self.scalar(slots), groups: self, key_real: real,
+    pub fn ordered_summary(&self, slots: &[usize], real: bool, index_desc: bool) -> Summary<'_> {
+        Summary::Ordered { scalar: self.scalar(slots), groups: self, key_real: real, index_desc,
                            flags: self.computed.iter().map(|_| None).collect(), previous: None, last: 0 }
     }
 
