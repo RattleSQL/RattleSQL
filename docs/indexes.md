@@ -111,7 +111,7 @@ shows how adding a duration filter changes both the answer and the pages read.
 ### Which albums have no new tracks?
 
 Suppose you’ve imported track IDs through 10. How many tracks are left on
-each of the first eight albums?
+each of the first eight albums? [Try](https://rattlesql.dev/coverage.html#new-tracks) a different cutoff.
 
 ```sql
 SELECT AlbumId, count(*) AS songs,
@@ -124,10 +124,24 @@ Album 1 has four tracks left out of ten. Albums 2 and 3 still appear, both
 with zero left. Add `HAVING added = 0` to see just those two. A filtered
 `min(TrackId)` or `max(TrackId)` returns NULL for them.
 
-On main each query reads 76 entries across two index pages, excluding the
-schema. The reader checks each filter separately before moving to the next
-entry. Run `make catalogue turso-compare` to compare the counts and endpoints
-against SQLite and Turso on fresh copies of Chinook.
+To list just the albums with tracks left, move the test to WHERE.
+
+```sql
+SELECT AlbumId, count(*) AS added
+FROM Track WHERE AlbumId BETWEEN 1 AND 8
+  AND TrackId > 10
+GROUP BY AlbumId ORDER BY AlbumId;
+```
+
+Both queries find 66 tracks. The second returns six albums because WHERE
+removes imported tracks before grouping. On main both queries read 76 entries
+on two index pages, excluding the schema. With `NOT INDEXED` each visits
+58 table pages. The WHERE query skips the first ten rowids and decodes 3,493 tracks.
+
+The reader can combine a required key range or positive IN list with a
+rowid range. A rowid IN list or an extra test on another column can still
+require the table. Run `make catalogue` to check all 77 cutoffs against SQLite.
+`make turso-compare` includes both queries at track 10.
 
 ## Aggregating one key
 

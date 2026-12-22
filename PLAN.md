@@ -15,11 +15,11 @@ disposable files until locking, atomicity, durability and recovery have independ
 The pathless [writer](writer/README.md) and [SQL recovery demo](docs/transactions.md#one-query-two-answers)
 share a parser. Only disposable tests can persist a transaction.
 
-**Next action.** Compare the indexed FILTER with a required rowid test in WHERE in src/sql.rt and src/group.rt.
-Try SELECT AlbumId,count(*) FROM Track WHERE AlbumId BETWEEN 1 AND 8 AND TrackId>10 GROUP BY AlbumId
-ORDER BY AlbumId. Seek the same two index pages as NEW_TRACKS in tools/catalogue.py. This time albums
-2 and 3 disappear. Keep the complete residual test and check sparse lists, OR and NULL rowid bounds.
-Run make indexes catalogue turso-compare and show both results on the coverage page.
+**Next action.** Support grouped SUM and COUNT of a rowid comparison in src/sql.rt and src/group.rt.
+Try SELECT AlbumId,sum(TrackId>?),count(TrackId>?) FROM Track WHERE AlbumId BETWEEN 1 AND 8
+GROUP BY AlbumId ORDER BY AlbumId. At 10 compare with NEW_TRACKS in tools/catalogue.py. With a NULL
+cutoff SUM must return NULL and COUNT zero. Reuse the two index pages and test a filtered empty input.
+Run make indexes catalogue turso-compare summaries. Check the table path and both SDKs.
 
 Run `make test matrix dialect` for reads. [The 358 reads](docs/dialect.md) compare one closed
 snapshot with SQLite. For new matches run `make dialect-record` and review the named changes.
@@ -301,6 +301,9 @@ languages and the acceptance details are working proposals.
     with a forced scan in make catalogue. Test mixed key types and signed limits in test_ordered_rowid_bounds.
     [Per-aggregate filters](docs/indexes.md#which-albums-have-no-new-tracks) keep albums with zero new tracks.
     Check 768 pages in test_ordered_filter_pages and cancellation in test_filtered_group_progress.
+    [Moving the test to WHERE](https://rattlesql.dev/coverage.html#new-tracks) drops those albums.
+    Compare 77 cutoffs per query in make catalogue. Check 648 pages in test_ordered_where_pages,
+    numeric ties in test_ordered_where_fallback and interrupted overflow reads in test_group_probe_progress.
   - [REAL bounds](docs/cli.md#tables-and-filters) cover price filters, HAVING and fractional rowid ranges.
   - [JSON reads](docs/cli.md#reading-json) match 330/470. Use `tests/test_json.py` for depth and edit cases.
     [Bound requests](docs/dialect.md#a-batch-of-track-ids) with bare keys and trailing commas pass through json().
@@ -418,8 +421,8 @@ languages and the acceptance details are working proposals.
     across splits, rollback, reuse and injected errors. Keep writes disposable until release review.
 
 - [ ] M17. Track compatibility and performance across read-only releases.
-  - [x] RattleSQL matches SQLite on 268 [bound queries](docs/dialect.md#three-engines) and 12,826 rows.
-    Turso 0.8.4 agrees on 266. Track the two [count pages](docs/dialect.md#paging-through-counts) separately.
+  - [x] RattleSQL matches SQLite on 270 [bound queries](docs/dialect.md#three-engines) and 12,835 rows.
+    Turso 0.8.4 agrees on 268. Track the two [count pages](docs/dialect.md#paging-through-counts) separately.
     Preserve the first 52 queries and 269 rows. One query checks all 3,503 titles.
     Run make turso-compare with the checked CLI, Python, installed Node and pyturso 0.8.4 on disposable copies.
     On the first 358 reads, RattleSQL matches 355 in order and 3 reordered. Turso matches 357 and refuses 1.

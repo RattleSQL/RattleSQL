@@ -139,6 +139,9 @@
   for each automatic query. Keep the three bound pages in make turso-compare.
   For ALBUM_RANGES, compare both hints on the first eight albums and check each root. Reversed bounds
   skip the index. A plausible range past the last key must still seek. Keep both in make turso-compare.
+  For [imports](../site/imports.json), check both queries at every cutoff through the CLI and both SDKs.
+  WHERE keeps exactly the nonzero FILTER counts. Check the two index visits even when WHERE returns
+  no rows. Only the fixed TRACK_FILTERS requests count towards the pinned Turso comparison.
   Match the playlist length replay in search.json against all three PAIR_FLAGS queries. Preserve NULL
   separately on each axis and include zero missing credits. Exercise the radio keys with webcheck.py.
   The 53 shared titles include TV episodes. Check both credits before changing the Greatest Hits example.

@@ -54,21 +54,23 @@ class Progress(unittest.TestCase):
 
     def test_group_probe_progress(self):
         # One overflow key spans many pages. A subsequent probe must report
-        # cumulative work even after the LIMIT has been satisfied.
+        # cumulative work after LIMIT and when WHERE suppresses every group.
         with closing(sqlite3.connect(self.path)) as db:
             db.execute("CREATE INDEX sizes ON samples(b)")
+        for guard, args in [("", []), ("AND id>?", [512]), ("AND id BETWEEN ? AND ?", [256, 256])]:
             sql = ("SELECT b,count(*) AS n FROM samples INDEXED BY sizes WHERE b IN (?,?,?,?) "
-                   "GROUP BY b ORDER BY b LIMIT 1")
-            params = [bytes(32769), b"", None, bytes(32769)]
-            expected = list(db.execute(sql, params))
-        for visit, source in [(rattlesql.visit, self.path), (rattlesql.visit_image, self.path.read_bytes())]:
-            events = []
-            self.assertFalse(visit(source, sql, self.fail, params, on_columns=events.append,
-                                   on_progress=lambda n: events.append(n) or n < 16, every=4))
-            self.assertEqual(events, [("b", "n"), 4, 8, 12, 16])
-            rows = []
-            self.assertTrue(visit(source, sql, rows.append, params))
-            self.assertEqual(rows, expected)
+                   f"{guard} GROUP BY b ORDER BY b LIMIT 1")
+            params = [bytes(32769), b"", None, bytes(32769), *args]
+            with closing(sqlite3.connect(self.path.as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
+                expected = list(db.execute(sql, params))
+            for visit, source in [(rattlesql.visit, self.path), (rattlesql.visit_image, self.path.read_bytes())]:
+                events = []
+                self.assertFalse(visit(source, sql, self.fail, params, on_columns=events.append,
+                                       on_progress=lambda n: events.append(n) or n < 16, every=4))
+                self.assertEqual(events, [("b", "n"), 4, 8, 12, 16])
+                rows = []
+                self.assertTrue(visit(source, sql, rows.append, params))
+                self.assertEqual(rows, expected)
 
     def test_interrupt_without_returning_a_row(self):
         for visit, source in [(rattlesql.visit, self.path), (rattlesql.visit_image, self.image)]:

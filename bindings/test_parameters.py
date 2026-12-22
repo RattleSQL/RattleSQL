@@ -137,6 +137,20 @@ class TypedParameters(unittest.TestCase):
                 self.compare_page(ref, db, sql, (value, 4, value, 1, 3, offset))
         self.assertEqual(self.path.read_bytes(), self.image)
 
+    def test_ordered_where_pages(self):
+        guards = [("y BETWEEN ? AND ? AND (id<? OR id>?)", (-1, 4)),
+                  ("y IN (?,?,?,?) AND id BETWEEN ? AND ?", (2, None, 1, 2))]
+        bounds = (None, -2**63, 1, 4, 7, 2**63-1)
+        with closing(sqlite3.connect(self.path.as_uri() + "?mode=ro&immutable=1", uri=True)) as ref, \
+                closing(rattlesql.connect_image(self.image)) as db:
+            for (guard, keys), lo, hi, order, offset in product(guards, bounds, bounds,
+                                                                ("y", "y DESC", "n DESC,y"), (0, 1, 3)):
+                sql = ("SELECT y,count(*) AS n,count(id) FILTER (WHERE id>?),min(id),max(id) "
+                       f"FROM pairs INDEXED BY pair_key WHERE {guard} GROUP BY y "
+                       f"HAVING n>=? ORDER BY {order} LIMIT ? OFFSET ?")
+                self.compare_page(ref, db, sql, (4, *keys, lo, hi, 1, 2, offset))
+        self.assertEqual(self.path.read_bytes(), self.image)
+
     def test_indexed_window_types(self):
         # Numeric ties can change type when the innermost sort reverses.
         # Vary the window order independently of the final presentation.

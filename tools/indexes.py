@@ -84,6 +84,9 @@ def group_pages(trees):
            "WHERE category BETWEEN ? AND ? GROUP BY category HAVING n>=? "
            "ORDER BY category DESC LIMIT ? OFFSET ?",
            [370, 370, 370, 256, 383, 944, 5, 2], (trees["category"][0], 328, 120743))
+    yield ("Where", "SELECT category,count(*) AS n,min(id),max(id) FROM events "
+           "WHERE category BETWEEN ? AND ? AND id<=? GROUP BY category ORDER BY category DESC LIMIT ? OFFSET ?",
+           [256, 383, 370, 5, 2], (trees["category"][0], 328, 120743))
     # Window order and output order disagree. A five-row page needs all
     # 39 surviving groups, with the running total computed before OFFSET.
     yield ("Window", "SELECT category,count(*) AS n,lag(count(*)) OVER w AS prev,"
@@ -136,6 +139,8 @@ def grouped_counts(path):
                 raise ValueError(f"late winners changed: {answer}")
             if label == "Window" and answer[0] != (373, 944, 944, 34928, 39):
                 raise ValueError(f"window did not see the surviving groups: {answer}")
+            if label == "Where" and answer != [(i, 1, i, i) for i in range(368, 363, -1)]:
+                raise ValueError(f"WHERE counted an empty group toward OFFSET: {answer}")
             if label == "Filtered" and (answer[:3] != [(373, 944, 0, 944, None), (371, 944, 0, 944, None),
                                                         (366, 944, 1, 943, 366)]
                                         or any(n != early + late for _, n, early, late, _ in answer)):

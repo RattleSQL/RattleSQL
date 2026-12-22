@@ -48,8 +48,23 @@
     #count-pages .different, #count-pages mark { color: var(--orange); font-weight: bold; }
     @media (max-width: 840px) { #count-pages .plans { grid-template-columns: 100%; gap: .3rem; } }
     #title-rows { overflow-y: auto; max-height: 15rem; scrollbar-color: var(--orange) #101837; }
-    #airtime { position: static; display: block; clip-path: none; height: 2rem; width: 100%;
+    #airtime, #import-id { position: static; display: block; clip-path: none; height: 2rem; width: 100%;
       margin: .2rem auto 1.2rem; cursor: pointer; accent-color: var(--orange); }
+    #new-tracks summary { color: var(--cream); font-size: 1.2rem; }
+    #new-tracks fieldset { display: inline-flex; padding: .22rem; border-radius: .7rem; }
+    #new-tracks .plans { align-items: start; grid-template-columns: 4fr 5fr; margin-top: 1rem; }
+    #new-tracks label[for=import-id] { padding: 0; background: none; }
+    #new-tracks table { margin: 0; font-variant-numeric: tabular-nums; }
+    #new-tracks tr > :last-child { width: 50%; text-align: right; }
+    #import-rows th { color: inherit; font: inherit; }
+    #import-rows .left { display: grid; grid-template-columns: 1fr 2ch; align-items: center; gap: .6rem; }
+    #import-rows .left::before { content: ""; height: .45rem; border-radius: .2rem;
+      background: linear-gradient(to right, var(--orange) var(--share), #263253 var(--share)); }
+    #import-rows .zero { background: #363653; color: var(--cream); }
+    #import-rows .zero td:last-child, #new-tracks mark { color: var(--orange); font-weight: bold; }
+    #import-note { color: var(--cream); }
+    #import-sql { font-size: min(.85rem, 3.35vw); padding: .55rem; }
+    @media (max-width: 840px) { #new-tracks .plans { grid-template-columns: 100%; gap: .7rem; } }
     #radio .slot { display: flex; align-items: baseline; justify-content: space-between; }
     #radio label { padding: 0; background: none; }
     #radio output { display: inline; font: 600 1.65rem/1 Space, sans-serif; font-variant-numeric: tabular-nums; }
@@ -129,7 +144,7 @@
     :is(#spelling, #parentheses, #queue, #compare-credits) select { display: block; width: 100%; padding: .8rem; margin-bottom: .7rem;
       color: var(--cream); background: var(--ink); border: 1px solid var(--line); border-radius: .6rem;
       font: 500 1rem Space, sans-serif; }
-    :is(#spelling, #radio, #parentheses, #queue, #compare-credits) label::after { display: none; }
+    :is(#new-tracks, #spelling, #radio, #parentheses, #queue, #compare-credits) label::after { display: none; }
     :is(#parentheses, #queue, #compare-credits) summary { color: var(--cream); font-size: 1.2rem; }
     :is(#parentheses, #queue, #compare-credits) .plans { margin: 1rem 0; align-items: start; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
     :is(#parentheses, #queue, #compare-credits) pre { font-size: min(.87rem, 3.4vw); padding: .7rem; }
@@ -289,16 +304,17 @@
       The three applications run through the CLI, Python and Node.js.</p>
     <details id="engines">
       <summary>SQLite, RattleSQL and Turso</summary>
-      <p>RattleSQL matched SQLite on <strong>268 parameterized queries</strong>.
-        Turso 0.8.4 matched 266. The two differences involve
+      <p>RattleSQL matched SQLite on <strong>270 parameterized queries</strong>.
+        Turso 0.8.4 matched 268. The two differences involve
         <a href="#count-pages">paging through counts</a>.</p>
-      <p>All three agreed on 12,822 rows. Drop the <a href="#parentheses">parentheses</a>,
+      <p>All three agreed on 12,831 rows. Drop the <a href="#parentheses">parentheses</a>,
         check the <a href="#queue">issue queue</a> or pick a <a href="#radio">radio slot</a>.
         Compare <a href="#rates">recordings</a>, <a href="#title-sets">title tracks</a>,
         <a href="#library">search results</a>, <a href="#inventory">table sizes</a>
         and the <a href="#spelling">spelling</a> of all 3,503 titles.</p>
       <p>How many of your <a href="#playlist-lengths">picks</a> last over four minutes?
-        See what happens when one track ID goes missing.</p>
+        See what happens when one track ID goes missing, or find the
+        <a href="#new-tracks">albums with no new tracks</a>.</p>
       <p>How many invoices match the customer’s <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/cli.md#comparing-nullable-columns">state</a>?
         With <code>=</code> you get 210. With <code>IS</code> you get all 412.
         The other 202 have no state on either side.</p>
@@ -841,6 +857,33 @@ WHERE time('not a time');</pre>
       </div>
       <p>All four queries scan 3,503 tracks on 58 data pages.
         <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/dialect.md#arrays-inside-arrays">Measurements</a></p>
+    </details>
+    <details id="new-tracks">
+      <summary>Which albums have no new tracks?</summary>
+      <p>Imagine importing the first eight Chinook albums in track ID order.
+        Pause after track 10. Switch to WHERE and watch albums 2 and 3.</p>
+      <fieldset>
+        <legend>Where should the track ID test go?</legend>
+        <input type="radio" name="imports" id="import-filter" value="filter" checked><label for="import-filter">FILTER</label>
+        <input type="radio" name="imports" id="import-where" value="where"><label for="import-where">WHERE</label>
+      </fieldset>
+      <div class="plans">
+        <div>
+          <label for="import-id">Tracks imported · <strong id="import-cutoff">10</strong> of 76</label>
+          <input type="range" id="import-id" min="0" max="76" value="10">
+          <table aria-label="Tracks left to import by album">
+            <thead><tr><th scope="col">Album</th><th scope="col" id="import-songs">Songs</th>
+              <th scope="col">Left</th></tr></thead>
+            <tbody id="import-rows"></tbody>
+          </table>
+        </div>
+        <div>
+          <pre id="import-sql"></pre>
+          <p id="import-note" aria-live="polite"></p>
+        </div>
+      </div>
+      <p>Both queries read 76 entries on two index pages. The index already has both IDs.
+        <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/indexes.md#which-albums-have-no-new-tracks">Measurements</a></p>
     </details>
     <details id="albums">
       <summary>Which album comes before album 5?</summary>

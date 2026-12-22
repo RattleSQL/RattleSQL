@@ -2245,6 +2245,8 @@ COUNT, MIN and MAX of the rowid or its INTEGER PRIMARY KEY alias can use this pa
 An aggregate [FILTER](indexes.md#which-albums-have-no-new-tracks) can test the same
 key and rowid. If no rows pass, the group keeps a zero count and NULL extrema.
 Use [BETWEEN or IN](indexes.md#counting-a-range-of-albums) on the same key to limit the scan.
+Add a rowid range with AND to drop rows before grouping. An entire group can disappear
+before HAVING or OFFSET. [Try](https://rattlesql.dev/coverage.html#new-tracks) both forms on Chinook.
 Windows and DISTINCT need all qualifying groups. Otherwise, in index order,
 only the [requested page](measurements.md#a-million-groups) has to fit the sort
 buffer. For other orders, a LIMIT plus OFFSET of at most 65,536 bounds the

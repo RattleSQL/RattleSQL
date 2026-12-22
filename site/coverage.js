@@ -37,7 +37,7 @@ function showRows(item, name, {columns, rows}) {
 
 function openRequest() {
   const item = document.getElementById(location.hash.slice(1));
-  if (item?.matches('#engines, #parentheses, #queue, #compare-credits, #radio, #rates, #count-pages, #playlist-lengths, #inventory, #library, #title-sets, #credit-list, #extra, #navigation, #frames, #credits, #missing-credits, #spelling, #neighbors, #albums, #duration, #filter, #picks, #elements, #records, #playlist-cuts, #discs, #totals, #ties, #limit, #tracks-never-sold, #self-titled, #catalogue details, #issues details, #airports details')) {
+  if (item?.matches('#engines, #parentheses, #queue, #compare-credits, #radio, #rates, #count-pages, #playlist-lengths, #inventory, #library, #title-sets, #credit-list, #extra, #navigation, #frames, #credits, #missing-credits, #spelling, #neighbors, #new-tracks, #albums, #duration, #filter, #picks, #elements, #records, #playlist-cuts, #discs, #totals, #ties, #limit, #tracks-never-sold, #self-titled, #catalogue details, #issues details, #airports details')) {
     item.open = true;
     item.scrollIntoView();
   }
@@ -768,6 +768,44 @@ function showDuration(runs) {
   display();
 }
 
+function showImports(runs) {
+  const slider = document.getElementById('import-id');
+  const body = document.getElementById('import-rows');
+  const largest = Math.max(...runs.filter.rows[0].map(row => row[1]));
+  function display() {
+    const mode = document.querySelector('#new-tracks input:checked').value;
+    const filter = mode === 'filter';
+    const cutoff = slider.valueAsNumber;
+    const rows = runs[mode].rows[cutoff];
+    document.getElementById('import-cutoff').textContent = cutoff;
+    document.getElementById('import-songs').hidden = !filter;
+    body.replaceChildren();
+    let left = 0;
+    for (const cells of rows) {
+      const row = append(body, 'tr');
+      append(row, 'th', cells[0]).scope = 'row';
+      if (filter) append(row, 'td', cells[1]);
+      const n = cells.at(-1);
+      left += n;
+      if (!n) row.className = 'zero';
+      const bar = append(append(row, 'td'), 'span', String(n));
+      bar.className = 'left';
+      bar.style.setProperty('--share', n * 100 / largest + '%');
+    }
+    if (!rows.length) append(append(body, 'tr'), 'td', 'No rows').colSpan = 2;
+    const note = filter ? 'FILTER counts new tracks in each album. A finished album shows zero.'
+                        : 'WHERE removes imported tracks before grouping. Finished albums disappear.';
+    document.getElementById('import-note').textContent =
+      left + (left === 1 ? ' track' : ' tracks') + ' left. ' +
+      rows.length + (rows.length === 1 ? ' album returned. ' : ' albums returned. ') + note;
+    showClause(document.getElementById('import-sql'), runs[mode].sql,
+               filter ? [cutoff, 1, 8] : [1, 8, cutoff], filter ? 'FILTER' : 'AND TrackId');
+  }
+  slider.addEventListener('input', display);
+  document.querySelector('#new-tracks fieldset').addEventListener('change', display);
+  display();
+}
+
 function showAlbums(runs) {
   const body = document.getElementById('album-rows');
   const code = document.getElementById('album-sql');
@@ -989,9 +1027,9 @@ function showSuites(target, score, {pin, suites}, windowFiles = false) {
 }
 
 async function report() {
-  const [requests, original, rows, apps, example, artists, limits, credits, extra, ties, navigation, frames, neighbors, around, changes, jumps, albums, filters, elements, totals, spelling, counts, search, rates, radio, parentheses, queues, comparisons] = await Promise.all(
+  const [requests, original, rows, apps, example, artists, limits, credits, extra, ties, navigation, frames, neighbors, around, changes, jumps, albums, imports, filters, elements, totals, spelling, counts, search, rates, radio, parentheses, queues, comparisons] = await Promise.all(
     [read('catalogue'), read('queries'), read('rows'), read('workloads'), read('unsold'), read('artists'), read('limits'), read('credits'),
-     read('extra'), read('ties'), read('navigation'), read('frames'), read('neighbors'), read('around'), read('changes'), read('jumps'), read('albums'), read('filter'), read('elements'), read('totals'), read('spelling'), read('counts'), read('search'), read('rates'), read('radio'), read('parentheses'), read('queues'), read('comparisons')]);
+     read('extra'), read('ties'), read('navigation'), read('frames'), read('neighbors'), read('around'), read('changes'), read('jumps'), read('albums'), read('imports'), read('filter'), read('elements'), read('totals'), read('spelling'), read('counts'), read('search'), read('rates'), read('radio'), read('parentheses'), read('queues'), read('comparisons')]);
   showParentheses(parentheses);
   showQueue(queues);
   showComparisons(comparisons);
@@ -1015,6 +1053,7 @@ async function report() {
   showPlaylist(elements);
   showDiscs(elements.discs);
   showTitleTotals(totals);
+  showImports(imports);
   showAlbums(albums);
   showDuration(albums);
   showTies(ties);

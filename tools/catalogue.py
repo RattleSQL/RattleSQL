@@ -119,6 +119,10 @@ NEW_TRACKS = """SELECT AlbumId, count(*) AS songs,
   count(*) FILTER (WHERE TrackId > ?) AS added
 FROM Track{} WHERE AlbumId BETWEEN ? AND ?
 GROUP BY AlbumId ORDER BY AlbumId"""
+REMAINING_TRACKS = """SELECT AlbumId, count(*) AS added
+FROM Track{} WHERE AlbumId BETWEEN ? AND ?
+  AND TrackId > ?
+GROUP BY AlbumId ORDER BY AlbumId"""
 TRACK_FILTERS = [
     ("new tracks", NEW_TRACKS.format(""), [10, 1, 8], (8, 2, 76)),
     ("track endpoints", "SELECT AlbumId,count(TrackId) FILTER (WHERE TrackId<=?) AS old_tracks,"
@@ -128,7 +132,39 @@ TRACK_FILTERS = [
     ("caught up", "SELECT AlbumId,count(*) FILTER (WHERE TrackId>?) AS added "
      "FROM Track WHERE AlbumId BETWEEN ? AND ? GROUP BY AlbumId HAVING added=? ORDER BY AlbumId",
      [10, 1, 8, 0], (2, 2, 76)),
+    ("remaining tracks", REMAINING_TRACKS.format(""), [1, 8, 10], (6, 2, 76)),
+    ("selected tracks left", "SELECT AlbumId,count(*) AS added FROM Track WHERE AlbumId IN (?,?,?,?,?,?) "
+     "AND TrackId>? GROUP BY AlbumId ORDER BY AlbumId", [85, 8, None, 85, 1, 400, 10], (3, 8, 38)),
 ]
+
+
+def check_imports(app, env, node, db, path, image, index):
+    """Keep slider positions separate from the fixed Turso comparison."""
+    replay = {}
+    for name, template in (("filter", NEW_TRACKS), ("where", REMAINING_TRACKS)):
+        sql = template.format("")
+        results = []
+        for cutoff in range(77):
+            params = [cutoff, 1, 8] if name == "filter" else [1, 8, cutoff]
+            roots = []
+            answer, _ = measure(app, env, node, db, path, image, sql, params, roots)
+            if roots != [(index, 2, 76)] or not answer:
+                raise ValueError(f"unexpected index work at {name} {cutoff}: {roots}")
+            rows = answer["rows"]
+            if sum(row[-1] for row in rows) != 76 - cutoff:
+                raise ValueError(f"unexpected remaining tracks at {name} {cutoff}")
+            if name == "filter":
+                if [row[0] for row in rows] != list(range(1, 9)) or sum(row[1] for row in rows) != 76:
+                    raise ValueError(f"FILTER dropped an album at {cutoff}")
+            elif rows != [[album, n] for album, _, n in replay["filter"]["rows"][cutoff] if n]:
+                raise ValueError(f"WHERE disagrees with the nonzero counts at {cutoff}")
+            results.append(rows)
+        replay[name] = {"sql": sql, "rows": results}
+    if replay != json.loads((ROOT / "site/imports.json").read_text()):
+        raise ValueError("review the album import replay in site/imports.json")
+    print("Album imports · FILTER and WHERE · 77 cutoffs each · 2 index pages, 76 entries")
+
+
 ALBUM_RANGES = [
     ("first albums", FIRST_ALBUMS.format(""), [4, "later", 1, 8], (8, 2, 76)),
     ("previous releases", ALBUM_RANGE, [60, 80, 14, 4, 1], (4, 3, 264)),
@@ -141,6 +177,8 @@ ALBUM_RANGES = [
 GROUP_CASES = ALBUM_RANGES + TRACK_FILTERS + [
     ("new tracks scan", NEW_TRACKS.format(" NOT INDEXED"), [10, 1, 8], (8, 58, 3503)),
     ("new tracks index", NEW_TRACKS.format(" INDEXED BY IFK_TrackAlbumId"), [10, 1, 8], (8, 2, 76)),
+    ("remaining tracks scan", REMAINING_TRACKS.format(" NOT INDEXED"), [1, 8, 10], (6, 58, 3493)),
+    ("remaining tracks index", REMAINING_TRACKS.format(" INDEXED BY IFK_TrackAlbumId"), [1, 8, 10], (6, 2, 76)),
     ("track bounds scan", TRACK_IDS.format(" NOT INDEXED"), [1, 8], (8, 58, 3503)),
     ("track bounds index", TRACK_IDS.format(" INDEXED BY IFK_TrackAlbumId"), [1, 8], (8, 2, 76)),
     ("first albums scan", FIRST_ALBUMS.format(" NOT INDEXED"), [4, "later", 1, 8], (8, 58, 3503)),
@@ -2299,6 +2337,8 @@ def run(app, env):
                for name, _, _, (_, pages, decoded) in ALBUM_RANGES + TRACK_FILTERS},
             "new tracks scan": [(root["Track"], 58, 3503)],
             "new tracks index": [(root["IFK_TrackAlbumId"], 2, 76)],
+            "remaining tracks scan": [(root["Track"], 58, 3493)],
+            "remaining tracks index": [(root["IFK_TrackAlbumId"], 2, 76)],
             "first albums scan": [(root["Track"], 58, 3503)],
             "first albums index": [(root["IFK_TrackAlbumId"], 2, 76)],
             "track bounds scan": [(root["Track"], 58, 3503)],
@@ -2483,6 +2523,11 @@ def run(app, env):
                 or added["rows"][:3] != [[1, 10, 4], [2, 1, 0], [3, 3, 0]]
                 or [[album, n] for album, _, n in added["rows"] if n == 0] != sequences["caught up"]["rows"]):
             raise ValueError("a filtered count lost an album or changed with the access path")
+        remaining = sequences["remaining tracks"]
+        if (remaining != sequences["remaining tracks scan"] or remaining != sequences["remaining tracks index"]
+                or remaining["rows"] != [[album, n] for album, _, n in added["rows"] if n]):
+            raise ValueError("WHERE lost a track or counted an empty group")
+        check_imports(app, env, node, db, path, image, root["IFK_TrackAlbumId"])
         if (sum(n for _, n in sizes[:8]) != 76
                 or sequences["track bounds"] != sequences["track bounds scan"]
                 or sequences["track bounds"] != sequences["track bounds index"]

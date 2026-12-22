@@ -3125,9 +3125,48 @@ pub struct Plan {
     pub sort: Option<Order>,
 }
 
-// Defer pagination until after sorting. Validate logical keys before
-// remapping them into a WITHOUT ROWID record.
-// A single equality leaves the secondary entries in signed rowid order.
+// Extract one required key test only after the complete group has an
+// eligible index. A failed attempt must leave the table plan untouched.
+fn group_seek(bounds: &mut Bounds, key: usize) -> bool {
+    if bounds.program.is_empty() {
+        return bounds.filter == Some(key) && (bounds.test.seekable() || bounds.test.points().is_some());
+    }
+    // A required equality may already have been lifted by conjunct_index.
+    let required = crate::filter::required_terms(&bounds.program);
+    let mut term = None;
+    for (i, step) in bounds.program.iter().enumerate() {
+        match step {
+            Step::Compare(Some(k), test) if *k == key && term.is_none() && bounds.filter.is_none() => {
+                // One-sided key bounds and rowid IN lists can make SQLite
+                // sort a table scan, changing the type of tied numeric keys.
+                if !matches!(test, Test::Equal(_) | Test::Bytes(_) | Test::Span(..) | Test::Missing
+                    | Test::Unknown | Test::NullBound { negated: false, .. }) && test.points().is_none() {
+                    return false;
+                }
+                term = Some(i);
+            }
+            Step::Compare(None, Test::List(_, false)) => return false,
+            // SQLite can turn id=a OR id=b into the same rowid IN scan.
+            Step::Compare(None, Test::Equal(_) | Test::Identity(..)) if !required.contains(&i) => return false,
+            Step::Compare(None, _) | Step::And | Step::Or | Step::Not | Step::Truth(_) => {}
+            _ => return false,
+        }
+    }
+    let Some(i) = term else { return bounds.filter == Some(key); };
+    if !required.contains(&i) { return false; }
+    let Step::Compare(_, test) = &mut bounds.program[i] else { return false; };
+    bounds.filter = Some(key);
+    bounds.test = match std::mem::replace(test, Test::Unknown) {
+        Test::Unknown | Test::NullBound { negated: false, .. } => Test::Span(Number::Int(1), Number::Int(0)),
+        other => other,
+    };
+    bounds.program[i] = Step::Truth(Some(true));
+    if let Test::Span(lo, hi) = &bounds.test {
+        if lo.order(*hi) > 0 { bounds.low = 1; bounds.high = 0; }
+    }
+    true
+}
+
 // FILTER runs on each index entry before aggregation. Row.id is not the
 // table rowid on this path. Its signed value is the second record field.
 fn index_filters(filters: &mut [(usize, Vec<Step>)], key: usize, width: usize) -> Check<()> {
@@ -4685,8 +4724,6 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
             && computed.is_empty() && by.len() == 1
             && by[0].0 < cols.len() && !cols[by[0].0].alias
             && bounds.selected.iter().enumerate().all(|(i, &used)| !used || i == by[0].0)
-            && (!filtered || (bounds.filter == Some(by[0].0) && bounds.program.is_empty()
-                && (bounds.test.seekable() || bounds.test.points().is_some())))
             && kinds.iter().enumerate().all(|(i, kind)| match kind {
                 Kind::Key => slots[i] == by[0].0,
                 Kind::Count(false) => slots[i] == by[0].0 || slots[i] == cols.len(),
@@ -4695,11 +4732,19 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
                 _ => false,
             }) {
             candidate(schema, &name, &cols[by[0].0].name, &hint)
+                .filter(|_| !filtered || group_seek(&mut bounds, by[0].0))
         } else { None };
+        let mut index_where = Vec::new();
         if let Some(index) = ordered {
             root = index;
             bounds.access = Access::GroupKeys;
             index_filters(&mut filters, by[0].0, cols.len())?;
+            // Point probes build their own Bounds. Keep the complete residual
+            // with the group so each probe tests it after checking index order.
+            index_where = std::mem::take(&mut bounds.program);
+            remap_filter(&mut index_where, |slot| {
+                if slot.is_none() { Ok(1) } else { Err("expected rowid predicate") }
+            })?;
             // Only a resolved rowid is guaranteed non-NULL, including in
             // the NULL key group. Names and hidden operands are bound now.
             for i in 0..kinds.len() {
@@ -4767,7 +4812,7 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
         if ordered.is_some() { order.bound_groups(kinds.len()); }
         bounds.offset = 0;
         if bounds.limit != 0 { bounds.limit = usize::MAX; }
-        let groups = Some(Groups { selector, explicit, by, kinds, filters, projection, order, having, computed });
+        let groups = Some(Groups { selector, explicit, by, kinds, filters, index_where, projection, order, having, computed });
         return Ok(Plan { constants: None, transforms, membership, calculations, root, bounds, slots, real, column_names, join, sort: None, groups });
     }
 

@@ -118,6 +118,7 @@ pub struct Groups {
     pub computed: Vec<(usize, crate::function::Key)>, // physical source and operation
     pub kinds: Vec<Kind>,
     pub filters: Vec<(usize, Vec<crate::filter::Step>)>,
+    pub index_where: Vec<crate::filter::Step>, // rowid tests left after the key seek
     pub projection: Vec<usize>, // visible positions after an optional window pass
     pub order: Order,
     pub having: Vec<(usize, Option<crate::scalar::Calculation>, crate::filter::Test)>,
@@ -566,6 +567,7 @@ pub struct OrderedCounts<'a> {
     desc: bool,
     use_last_key: bool,
     key: Option<Value>,
+    previous: i64, // includes entries that WHERE rejects
     first: i64,
     last: i64,
     count: i64,
@@ -590,7 +592,8 @@ impl<'a> OrderedCounts<'a> {
                 matches!(groups.kinds[i], Kind::Min) == desc,
             _ => false,
         };
-        Self { groups, expressions, real, desc, use_last_key, key: None, first: 0, last: 0, count: 0, skip, take,
+        Self { groups, expressions, real, desc, use_last_key, key: None, previous: 0, first: 0, last: 0,
+               count: 0, skip, take,
                filtered: vec![None; groups.filters.len()],
                position: 0, typed: vec![false; groups.kinds.len()], result: Buffer::new(), room: BYTES }
     }
@@ -600,7 +603,7 @@ impl<'a> OrderedCounts<'a> {
         if let Some(previous) = &self.key {
             let side = compare(previous, key, self.real);
             if side == 0 {
-                if *id == self.last || (*id < self.last) != self.desc {
+                if *id == self.previous || (*id < self.previous) != self.desc {
                     return Err("unordered group rowids");
                 }
             } else {
@@ -608,11 +611,18 @@ impl<'a> OrderedCounts<'a> {
                 self.flush()?;
             }
         }
-        // A group exists even if every predicate is false or unknown.
-        let fresh = self.key.is_none();
+        self.previous = *id;
+        if self.key.is_none() { self.count = 0; }
+        // WHERE can discard a complete run. Still check ordering across
+        // skipped entries, but let the first match choose the key's type.
+        if !self.groups.index_where.is_empty() && !crate::filter::qualifies(&self.groups.index_where, &row)? {
+            if self.key.is_none() { self.key = Some(row.fields.swap_remove(0)); }
+            return Ok(());
+        }
+        // A surviving group exists even if every aggregate FILTER fails.
+        let fresh = self.count == 0;
         if fresh {
             self.first = *id;
-            self.count = 0;
             self.filtered.fill(None);
         }
         self.last = *id;
@@ -649,6 +659,7 @@ impl<'a> OrderedCounts<'a> {
 
     fn flush(&mut self) -> Check<()> {
         let Some(key) = self.key.take() else { return Ok(()); };
+        if self.count == 0 { return Ok(()); }
         // Never stop the index walk here. Validate later keys and keep progress
         // callbacks live even when the page is full.
         let simple = self.groups.having.is_empty() && self.expressions.is_empty();

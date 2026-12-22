@@ -129,6 +129,34 @@ class GroupTests(DatabaseCase):
             self.compare(sql.format(""))
             self.cli(sql.format("INDEXED BY ix"), error=True)
 
+    def test_ordered_where(self):
+        rows = [(i, "x", k) for i, k in enumerate([1, 1.0, 2, 2.0, 3, None, 4, 5]*100, -401)]
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,s,k); CREATE INDEX ix ON t(k)", 512, rows)
+        guards = ("k BETWEEN 1 AND 5 AND id BETWEEN -20 AND 8",
+                  "rowid>0 AND k BETWEEN 1 AND 5 AND _rowid_<=2",
+                  "k BETWEEN 1 AND 5 AND (id<-30 OR id>40)",
+                  "k IN (1,2,NULL,1) AND id BETWEEN -8 AND 5",
+                  "k IS NULL AND id<0", "k=2 AND id IS NULL",
+                  "k BETWEEN 5 AND 1 AND id>0", "k BETWEEN 1 AND NULL AND id>0")
+        for hint, guard in itertools.product(("", "INDEXED BY ix"), guards):
+            table = f" FROM t {hint} WHERE {guard} GROUP BY k "
+            for order in ("k", "k DESC", "n DESC,k"):
+                self.compare("SELECT k,count(*) AS n,count(k),min(id),max(id)" + table + "ORDER BY " + order,
+                             "SELECT k,count(id) FILTER (WHERE id>2) AS n" + table +
+                             "HAVING count(*)>0 ORDER BY " + order + " LIMIT 2 OFFSET 1")
+            self.compare("SELECT k,count(*),lag(count(*)) OVER (ORDER BY k)" + table + "ORDER BY k DESC")
+
+    def test_ordered_where_fallback(self):
+        # SQLite can convert OR to rowid IN. Sorting the table instead of
+        # walking the index backwards can make the group key 1 instead of 1.0.
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,s,k); CREATE INDEX ix ON t(k)", 512,
+                    [(1, "x", 1), (2, "y", 1.0), (3, "x", 2)])
+        for guard in ("k BETWEEN 0 AND 2 AND (id=1 OR id=2)", "k BETWEEN 0 AND 2 AND id IN (1,2)",
+                      "k BETWEEN 1 AND 2 OR id=3", "k BETWEEN 1 AND 2 AND s='x'"):
+            sql = "SELECT k,count(*) FROM t {} WHERE " + guard + " GROUP BY k ORDER BY k DESC"
+            self.compare(sql.format(""))
+            self.cli(sql.format("INDEXED BY ix"), error=True)
+
     def test_ordered_rowid_shadow(self):
         # Only the real rowid is non-null. A column named rowid or a
         # non-alias primary key does not refer to the index suffix.

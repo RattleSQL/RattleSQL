@@ -179,6 +179,46 @@ def moons(page, url):
     assert page.locator("#raw").is_checked()
 
 
+def check_imports(page, url):
+    runs = json.loads((SITE / "imports.json").read_text())
+    visit(page, url + "coverage.html#new-tracks", "#new-tracks[open] #import-sql mark")
+    for mode in ("filter", "where"):
+        if mode == "where":
+            press(page, "#import-filter", "ArrowRight")
+        run = runs[mode]
+        assert page.locator("#import-songs").is_visible() == (mode == "filter")
+        for key, cutoff in ((None, 10), ("End", 76), ("ArrowLeft", 75), ("Home", 0), ("ArrowRight", 1)):
+            if key:
+                press(page, "#import-id", key)
+            assert page.inner_text("#import-cutoff") == str(cutoff)
+            sql = run["sql"]
+            for v in ([cutoff, 1, 8] if mode == "filter" else [1, 8, cutoff]):
+                sql = sql.replace("?", str(v), 1)
+            assert page.locator("#import-sql").text_content() == sql
+            assert page.inner_text("#import-sql mark").startswith("FILTER" if mode == "filter" else "AND TrackId")
+            assert page.locator("#import-sql").evaluate("el => el.scrollWidth <= el.clientWidth")
+            rows = run["rows"][cutoff]
+            cells = [str(x) for row in rows for x in row]
+            assert page.locator("#import-rows :is(th,td)").all_text_contents() == (cells or ["No rows"])
+            assert page.locator("#import-rows .zero").count() == sum(row[-1] == 0 for row in rows)
+            assert page.inner_text("#import-note").startswith(f"{76-cutoff} track")
+        page.locator("#import-id").fill("10")
+        if page.viewport_size["width"] == 1280:
+            displayed = page.locator("#import-id").evaluate("""slider => {
+                const results = [];
+                for (let i = 0; i <= 76; i++) {
+                    slider.value = i;
+                    slider.dispatchEvent(new Event('input'));
+                    results.push(Array.from(document.querySelectorAll('#import-rows tr:has(th)'),
+                                            tr => Array.from(tr.cells, c => Number(c.textContent))));
+                }
+                return results;
+            }""")
+            assert displayed == run["rows"]
+            page.locator("#import-id").fill("10")
+    fits(page)
+
+
 def coverage(page, url):
     requests = json.loads((SITE / "catalogue.json").read_text())
     suites = json.loads((SITE / "queries.json").read_text())["suites"]
@@ -265,7 +305,7 @@ def coverage(page, url):
         range.selectNodeContents(th);
         return range.getClientRects().length === 1;
     }""")
-    for text in ("268 parameterized queries", "matched 266", "12,822 rows", "3,503 titles",
+    for text in ("270 parameterized queries", "matched 268", "12,831 rows", "3,503 titles",
                  "you get 210", "all 412", "977 tracks", "Composer IS ?", "Composer = ?", "matched SQLite on all 63",
                  "rejected all four invalid queries"):
         assert text in page.inner_text("#engines")
@@ -723,6 +763,7 @@ def coverage(page, url):
             assert "3,503 tracks on 58 table pages" in page.inner_text("#album-reads")
         fits(page)
         press(page, "#albums input:checked", "ArrowRight")
+    check_imports(page, url)
     ties = json.loads((SITE / "ties.json").read_text())
     visit(page, url + "coverage.html#ties", "#ties[open] #tie-sql mark")
     statement = ties["sql"].replace("?", str(ties["params"][0]))
