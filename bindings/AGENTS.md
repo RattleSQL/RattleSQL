@@ -22,6 +22,8 @@ separate Bazel package and never change a checked target's proof mode to satisfy
 - `make bindings-test` supplies the isolated writer and test helpers from transactions/.
   Use them only on fresh temporary fixtures. Check refusal with a journal, then compare the
   closed snapshot after independent recovery. Never recover a database inside an adapter.
+  For queue restarts, fork each undo stop from the same synced pair. Check path-only RSQL_OPEN
+  before replay and both sources afterwards. Run test_shared_priority_split and make bindings-node.
 - Classify failures where they occur. Preserve the distinction between a bad literal and the same
   value bound to a placeholder. Check the shared cases in `fixture.py`. A callback returning false
   cancels without a diagnostic. A thrown exception must survive the trip back to the caller.

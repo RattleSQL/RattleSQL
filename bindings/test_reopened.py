@@ -25,8 +25,11 @@ class Recovery(unittest.TestCase):
         log = path.with_name(path.name + "-journal")
         before = path.read_bytes(), log.read_bytes()
         seen = []
-        with self.assertRaisesRegex(rattlesql.Error, "journal or WAL"):
-            rattlesql.visit(path, sql, seen.append)
+        with self.assertRaisesRegex(rattlesql.OperationalError, "journal or WAL") as error:
+            rattlesql.visit(path, sql, seen.append, on_columns=seen.append)
+        self.assertEqual(error.exception.code, "RSQL_OPEN")
+        with self.assertRaisesRegex(rattlesql.OperationalError, "journal or WAL"):
+            rattlesql.query(path, sql)
         self.assertEqual(seen, [])
         with self.assertRaisesRegex(rattlesql.OperationalError, "journal or WAL"):
             rattlesql.connect(path)
@@ -54,7 +57,7 @@ class Recovery(unittest.TestCase):
 
     def test_shared_priority_split(self):
         with TemporaryDirectory() as temp:
-            fixture.recovered_queue(Path(temp), self.compare_query)
+            fixture.recovered_queue(Path(temp), self.compare_query, self.refuse_sidecar)
 
     def compare_query(self, path, sql, reference, params):
         before = path.read_bytes()

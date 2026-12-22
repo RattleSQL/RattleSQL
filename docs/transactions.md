@@ -401,9 +401,22 @@ priority, so both counts must include every job.
 | After syncing the database | 185 | 186 |
 | After commit | 186 | 185 |
 
-The [driver fixture](../bindings/fixture.py) checks the root page type
-and compares the entire recovered file with SQLite's copy before either
-driver reads it.
+### A second crash during recovery
+
+The first crash happens after the database sync, before commit. The
+[driver fixture](../bindings/fixture.py) then kills the recovery process
+at each of nine stops for the split and 13 for the merge. Each attempt
+starts from a fresh copy of the same database and journal.
+
+At 18 of those 22 stops the journal still exists. Python and Node refuse
+the path before reporting column names or rows. The test checks that
+neither file changed. A byte image alone cannot detect the journal, so
+the drivers only receive images after recovery.
+
+At every stop SQLite and RattleSQL recover independent copies. Both files
+must match uninterrupted recovery byte for byte. The drivers then compare
+the ordered rows, types and column names with a fresh SQLite execution.
+Run `make bindings-test bindings-node` on Linux to repeat the checks.
 
 Existing-file and receipt edits still require the exact original schema.
 Even an explicit `ASC` changes the stored declaration and fails that check.

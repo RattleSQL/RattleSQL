@@ -116,7 +116,12 @@ def main():
             shutil.copyfile(SOURCE / test, app / test)
             subprocess.run(["node", test], cwd=app, env=env, timeout=30, check=True)
         compare = consumer(app, env)
-        recovered_queue(app, compare)
+
+        def refuse_journal(path, sql):
+            subprocess.run(["node", "corpus.js", path, sql, "[]", "RSQL_OPEN", "path"],
+                           cwd=app, env=env, timeout=15, check=True)
+
+        recovered_queue(app, compare, refuse_journal)
         if args.catalogue or args.music:
             import catalogue
             catalogue.run(app, env)

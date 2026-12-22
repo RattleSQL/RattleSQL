@@ -14,13 +14,13 @@ def create(path):
     return rows
 
 
-def recovered_queue(root, compare):
+def recovered_queue(root, compare, refuse):
     """Compare interrupted splits and a root collapse with independent SQLite executions."""
     for descending in (False, True):
-        _queue_split(root, compare, descending)
+        _queue_split(root, compare, refuse, descending)
 
 
-def _queue_split(root, compare, descending):
+def _queue_split(root, compare, refuse, descending):
     priority = 1 << 62
     seed = """CREATE TABLE jobs(pk INTEGER PRIMARY KEY,
         priority INTEGER NOT NULL CHECK(priority>=0), title TEXT NOT NULL);
@@ -58,31 +58,69 @@ def _queue_split(root, compare, descending):
                     "ORDER BY pk DESC LIMIT ? OFFSET ?", ("雪", 3, 1)),
                    (f"SELECT pk,title FROM jobs INDEXED BY queue WHERE priority={priority} "
                     "ORDER BY title,pk LIMIT ?", (4,))]
-    _queue_replay(root, compare, seed, edit, queries, "descending" if descending else "queue")
+    _queue_replay(root, compare, refuse, seed, edit, queries, "descending" if descending else "queue")
     if descending:
         # The fixed-width middle priority promotes its 32nd row into the root.
         promoted = -(1 << 63) + 94
         delete = f"DELETE FROM jobs WHERE pk={promoted};"
-        _queue_replay(root, compare, seed + edit, delete, queries, "merge", shrinking=True)
+        _queue_replay(root, compare, refuse, seed + edit, delete, queries, "merge", shrinking=True)
 
 
-def _queue_replay(root, compare, seed, edit, queries, label, *, shrinking=False):
+def _queue_stops(root, label, args, shrinking):
+    """Fork each recovery cut from the same synced, uncommitted database and journal."""
     import batches
     import crash
     import sequence
 
-    args = ["sql", seed, edit]
     for cut in ("write-3", "synced", "commit"):
         folder = root / f"{label}-{cut}"
         folder.mkdir()
         sequence.stop(folder, "commit", args, cut)
-        peer = crash.fork(folder, "sqlite")
-        batches.complete(folder, "recover", args)
+        if cut == "synced" and label != "queue":
+            control = crash.fork(folder, "control")
+            steps = batches.complete(control, "recover", args)
+            original = (control / "transfer.db").read_bytes()
+            pages = range(1, 8) if shrinking else (1, 3, 5)
+            expected = ["recover-locked", "verified", *(f"undo-{n}" for n in pages),
+                        "undo-size", "undo-synced", "undo-delete", "recovered"]
+            crash.require(steps == expected, (label, steps))
+            for step in steps:
+                interrupted = crash.fork(folder, step)
+                sequence.stop(interrupted, "recover", args, step)
+                if shrinking and step == "undo-3":
+                    # The old interior root is back, but both leaf pages are still missing.
+                    data = (interrupted / "transfer.db").read_bytes()
+                    crash.require(len(data) == 5 * 4096 and data[8192] == 2, "expected incomplete index")
+                yield interrupted, step, original
+        yield folder, cut, None
+
+
+def _queue_replay(root, compare, refuse, seed, edit, queries, label, *, shrinking=False):
+    import batches
+    import crash
+
+    args = ["sql", seed, edit]
+    for folder, cut, original in _queue_stops(root, label, args, shrinking):
         path = folder / "transfer.db"
+        journal = folder / "transfer.db-journal"
+        hot = cut not in ("commit", "undo-delete", "recovered")
+        crash.require(journal.exists() == hot, (label, cut, "unexpected journal state"))
+        peer = crash.fork(folder, "sqlite")
+        if hot:
+            # Only paths have sidecars. Never offer a detached, half-restored image to a driver.
+            refuse(path, queries[0][0])
+            for file in (path, journal):
+                crash.require(file.read_bytes() == (peer / file.name).read_bytes(), (cut, file.name, "modified"))
+        elif original is not None:
+            crash.require(path.read_bytes() == original, (label, cut, "journal removed too early"))
+        batches.complete(folder, "recover", args)
+        crash.require(not journal.exists(), (label, cut, "journal survived replay"))
         with closing(sqlite3.connect((peer / "transfer.db").as_uri() + "?mode=rw", uri=True)) as db:
             crash.require(db.execute("PRAGMA integrity_check").fetchall() == [("ok",)], "damaged queue")
         before = path.read_bytes()
         crash.require(before == (peer / "transfer.db").read_bytes(), "queue recovery differs")
+        if original is not None:
+            crash.require(before == original, (label, cut, "restart differs from uninterrupted recovery"))
         # Page 3 is the queue root. Check the actual transition, even if a table
         # scan would return the same rows from a file that never resized.
         interior = (cut == "commit") != shrinking
