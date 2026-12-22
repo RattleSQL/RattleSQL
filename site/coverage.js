@@ -37,6 +37,13 @@ function showRows(item, name, {columns, rows}) {
 
 function openRequest() {
   const item = document.getElementById(location.hash.slice(1));
+  if (item?.id === 'import-distinct') {
+    const demo = item.closest('details');
+    demo.open = true;
+    item.click();
+    demo.scrollIntoView();
+    return;
+  }
   if (item?.matches('#engines, #parentheses, #queue, #compare-credits, #radio, #rates, #count-pages, #playlist-lengths, #inventory, #library, #title-sets, #credit-list, #extra, #navigation, #frames, #credits, #missing-credits, #spelling, #neighbors, #new-tracks, #albums, #duration, #filter, #picks, #elements, #records, #playlist-cuts, #discs, #totals, #ties, #limit, #tracks-never-sold, #self-titled, #catalogue details, #issues details, #airports details')) {
     item.open = true;
     item.scrollIntoView();
@@ -768,6 +775,35 @@ function showDuration(runs) {
   display();
 }
 
+// The scalar query supplies the counts. The FILTER view supplies the
+// individual album IDs that explain why the two counts can add up to nine.
+function showAlbumTotals(run, cutoff, albums) {
+  const [started, remaining, tracks] = run.rows[cutoff][0];
+  document.getElementById('import-started').textContent = started;
+  document.getElementById('import-remaining').textContent = remaining;
+  const lists = document.querySelectorAll('#import-sets ol');
+  for (const list of lists) list.replaceChildren();
+  const both = [];
+  for (const [album, size, left] of albums) {
+    const partial = left > 0 && left < size;
+    if (partial) both.push(album);
+    for (const [i, present] of [left < size, left > 0].entries()) {
+      const chip = append(lists[i], 'li', present ? String(album) : '–');
+      if (!present) {
+        chip.className = 'absent';
+        chip.setAttribute('aria-hidden', 'true');
+      } else if (partial) chip.className = 'both';
+    }
+  }
+  const overlap = both.length === 0 ? 'No album appears in both counts.'
+    : both.length === 1 ? 'Album ' + both[0] + ' counts twice because it’s partly imported.'
+    : 'Albums ' + both.join(' and ') + ' count twice. Both are partly imported.';
+  document.getElementById('import-note').textContent =
+    cutoff + ' of ' + tracks + ' tracks imported. ' + started + ' + ' + remaining + ' = ' +
+    (started + remaining) + ' for ' + albums.length + ' albums. ' + overlap;
+  showClause(document.getElementById('import-sql'), run.sql, [cutoff, cutoff, 1, 8], 'count(DISTINCT');
+}
+
 function showImports(runs) {
   const slider = document.getElementById('import-id');
   const missing = document.getElementById('import-null');
@@ -785,6 +821,12 @@ function showImports(runs) {
     // comparison query at every numeric cutoff. NULL has its own result.
     const rows = unknown ? run.unknown : (run.rows || runs.filter.rows)[cutoff];
     document.getElementById('import-cutoff').textContent = cutoff;
+    body.closest('table').hidden = mode === 'totals';
+    document.getElementById('import-sets').hidden = mode !== 'totals';
+    if (mode === 'totals') {
+      showAlbumTotals(run, cutoff, runs.filter.rows[cutoff]);
+      return;
+    }
     const heading = document.getElementById('import-songs');
     heading.hidden = mode === 'where';
     heading.textContent = share ? 'Share' : mode === 'compare' ? 'Known' : 'Songs';

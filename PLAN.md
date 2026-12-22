@@ -15,10 +15,11 @@ disposable files until locking, atomicity, durability and recovery have independ
 The pathless [writer](writer/README.md) and [SQL recovery demo](docs/transactions.md#one-query-two-answers)
 share a parser. Only disposable tests can persist a transaction.
 
-**Next action.** Show how an album counts in two DISTINCT filters in the Chinook import demo.
-At track 10, three albums have started and six have tracks left. Album 1 appears on both lists.
-Compare both totals at every cutoff through tools/catalogue.py and replay them in site/coverage.js.
-Check make catalogue and python3 tools/webcheck.py, including both ends and multiple overlapping albums.
+**Next action.** Stream count(DISTINCT AlbumId), sum(TrackId>?) and avg(TrackId>?) together in one index pass.
+On Chinook albums 1–8 at track 10 expect 8, 66 and 66/76 in two page visits. Today this scans 58 table pages.
+Extend run_key in src/sql.rt and the ordered summary in src/group.rt. Keep comparison DISTINCT state across
+album boundaries. Check empty ranges, NULL and FILTER in tests/test_group.py and run make indexes catalogue
+turso-compare summaries with a million-row case and the same bound query through both SDKs.
 
 Run `make test matrix dialect` for reads. [The 358 reads](docs/dialect.md) compare one closed
 snapshot with SQLite. For new matches run `make dialect-record` and review the named changes.
@@ -307,6 +308,7 @@ languages and the acceptance details are working proposals.
     1,944 pages with and without DISTINCT in test_comparison_aggregate_pages, 77 cutoffs and NULL in
     make catalogue and a million events in make summaries. Each DISTINCT call keeps two bits after FILTER.
     [Distinct counts](docs/indexes.md#counting-distinct-albums) read 347 albums from 10 index pages.
+    The [import demo](https://rattlesql.dev/coverage.html#import-distinct) checks both sets at all 77 cutoffs.
     Check 3,072 pages in test_distinct_summary_pages, cancellation in test_distinct_summary_progress and
     [999,999 tickets](docs/measurements.md#counting-distinct-tickets) in make indexes summaries.
   - [REAL bounds](docs/cli.md#tables-and-filters) cover price filters, HAVING and fractional rowid ranges.

@@ -203,8 +203,7 @@ def check_imports(app, env, node, db, path, image, index, unknown, missing_share
             elif rows != [[album, n] for album, _, n in replay["filter"]["rows"][cutoff] if n]:
                 raise ValueError(f"WHERE disagrees with the nonzero counts at {cutoff}")
             results.append(rows)
-        # DISTINCT is a separate check on the distribution. Only the four
-        # interactive queries need the replay.
+        # DISTINCT on the comparison is a separate distribution check.
         if name == "distinct":
             continue
         # Only the NULL cutoff differs. Share all 77 checked sets of rows.
@@ -214,9 +213,21 @@ def check_imports(app, env, node, db, path, image, index, unknown, missing_share
             replay[name] = {"sql": sql, "unknown": missing_shares, "rows": results}
         else:
             replay[name] = {"sql": sql, "rows": results}
+    # A partly imported album contributes to both DISTINCT counts. The
+    # grouped FILTER rows identify each member of the two sets independently.
+    totals = []
+    for cutoff, albums in enumerate(replay["filter"]["rows"]):
+        roots = []
+        answer, _ = measure(app, env, node, db, path, image, IMPORT_RANGE, [cutoff, cutoff, 1, 8], roots)
+        started = sum(left < size for _, size, left in albums)
+        remaining = sum(left > 0 for _, _, left in albums)
+        if not answer or answer["rows"] != [[started, remaining, 76]] or roots != [(index, 2, 76)]:
+            raise ValueError(f"distinct albums disagree with per-album counts at {cutoff}")
+        totals.append(answer["rows"])
+    replay["totals"] = {"sql": IMPORT_RANGE, "rows": totals}
     if replay != json.loads((ROOT / "site/imports.json").read_text()):
         raise ValueError("review the album import replay in site/imports.json")
-    print("Album imports · FILTER, WHERE, SUM, AVG and DISTINCT · 77 cutoffs each · 2 index pages, 76 entries")
+    print("Album imports · 5 views and distinct answers · 77 cutoffs each · 2 index pages, 76 entries")
 
 
 ALBUM_RANGES = [
@@ -229,14 +240,21 @@ ALBUM_RANGES = [
     ("track bounds", TRACK_IDS.format(""), [1, 8], (8, 2, 76)),
 ]
 UNIQUE_ALBUMS = "SELECT count(DISTINCT AlbumId) AS albums,count(*) AS tracks FROM Track"
-IMPORT_COUNTS = ("SELECT count(DISTINCT AlbumId) FILTER (WHERE TrackId<=?) AS started,"
-                 "count(DISTINCT AlbumId) FILTER (WHERE TrackId>?) AS remaining,count(*) AS tracks FROM Track")
+IMPORT_COUNTS = """SELECT count(DISTINCT AlbumId)
+         FILTER (WHERE TrackId <= ?)
+         AS started,
+       count(DISTINCT AlbumId)
+         FILTER (WHERE TrackId > ?)
+         AS remaining,
+       count(*) AS tracks
+FROM Track"""
+IMPORT_RANGE = IMPORT_COUNTS + "\nWHERE AlbumId BETWEEN ? AND ?"
 ALBUM_TOTALS = [
     ("remaining albums", UNIQUE_ALBUMS + " WHERE AlbumId BETWEEN ? AND ? AND TrackId>?", [1, 8, 10], (1, 2, 76)),
     ("empty album range", UNIQUE_ALBUMS + " WHERE AlbumId BETWEEN ? AND ?", [8, 1], (1, 0, 0)),
     ("picked albums", UNIQUE_ALBUMS + " WHERE AlbumId IN (?,?,?,?,?)", [1, 3, 3, None, 8], (1, 6, 27)),
     ("album filters", IMPORT_COUNTS, [10, 10], (1, 10, 3503)),
-    ("album progress", IMPORT_COUNTS + " WHERE AlbumId BETWEEN ? AND ?", [10, 10, 1, 8], (1, 2, 76)),
+    ("album progress", IMPORT_RANGE, [10, 10, 1, 8], (1, 2, 76)),
 ]
 GROUP_CASES = ALBUM_RANGES + TRACK_FILTERS + ALBUM_TOTALS + [
     ("unique albums", UNIQUE_ALBUMS, [], (1, 10, 3503)),

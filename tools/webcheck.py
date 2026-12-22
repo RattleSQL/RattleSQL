@@ -249,6 +249,52 @@ def check_imports(page, url):
             press(page, "#import-null", "Space")
             assert page.locator("#import-id").is_enabled()
             assert page.inner_text("#import-cutoff") == "10"
+    press(page, "#import-share", "ArrowRight")
+    assert page.locator("#import-distinct").is_checked()
+    assert page.locator("#import-rows").is_hidden() and page.locator("#import-option").is_hidden()
+    assert page.locator("#import-sets").is_visible()
+    totals = runs["totals"]
+    for keys, cutoff, overlap in (([], 10, "Album 1 counts twice"), (["Home"], 0, "No album"),
+                                  (["ArrowRight"] * 3, 3, "Albums 1 and 3 count twice"), (["End"], 76, "No album")):
+        for key in keys:
+            press(page, "#import-id", key)
+        sql = totals["sql"]
+        for v in (cutoff, cutoff, 1, 8):
+            sql = sql.replace("?", str(v), 1)
+        assert page.locator("#import-sql").text_content() == sql
+        assert page.inner_text("#import-sql mark").startswith("count(DISTINCT")
+        assert page.locator("#import-sql").evaluate("el => el.scrollWidth <= el.clientWidth")
+        started, remaining, tracks = totals["rows"][cutoff][0]
+        assert page.inner_text("#import-started") == str(started)
+        assert page.inner_text("#import-remaining") == str(remaining)
+        assert page.inner_text("#import-note").startswith(
+            f"{cutoff} of {tracks} tracks imported. {started} + {remaining} = {started + remaining} for 8 albums. {overlap}")
+    if page.viewport_size["width"] == 1280:
+        displayed = page.locator("#import-id").evaluate("""slider => Array.from({length: 77}, (_, i) => {
+            slider.value = i;
+            slider.dispatchEvent(new Event('input'));
+            const counts = Array.from(document.querySelectorAll('#import-sets strong'), el => Number(el.textContent));
+            const lists = Array.from(document.querySelectorAll('#import-sets ol'), list =>
+                Array.from(list.children, chip => [chip.textContent, chip.className]));
+            return [counts, ...lists];
+        })""")
+        for cutoff, (counts, started, remaining) in enumerate(displayed):
+            assert counts == totals["rows"][cutoff][0][:2]
+            albums = runs["filter"]["rows"][cutoff]
+            for chips, side in ((started, 0), (remaining, 1)):
+                expected = []
+                for album, size, left in albums:
+                    present = (left < size, left > 0)[side]
+                    style = "both" if 0 < left < size else ""
+                    expected.append([str(album), style] if present else ["–", "absent"])
+                assert chips == expected, (cutoff, side)
+    press(page, "#import-distinct", "ArrowRight")
+    assert page.locator("#import-filter").is_checked()
+    assert page.locator("#import-rows").is_visible() and page.locator("#import-sets").is_hidden()
+    page.locator("#import-id").fill("10")
+    visit(page, url + "coverage.html#import-distinct", "#new-tracks[open] #import-started")
+    assert page.locator("#import-distinct").is_checked()
+    assert page.inner_text("#import-started") == "3"
     fits(page)
 
 
@@ -907,6 +953,8 @@ def coverage(page, url):
         assert page.inner_text("#plan-sql") == plan["sql"]
     visit(page, url + "coverage.html#quiet-issues", "#quiet-issues[open] tbody tr:first-child td:first-child")
     assert page.inner_text("#quiet-issues td:first-child >> nth=0") == "8"
+    visit(page, url + "coverage.html#album-totals", "#album-totals[open] tbody tr:first-child td:first-child")
+    assert page.locator("#album-totals tbody tr").first.locator("td").all_text_contents() == ["1", "10", "2400415"]
     visit(page, url + "coverage.html#artist-totals", "#artist-totals[open] tbody tr:first-child td:first-child")
     assert page.locator("#artist-totals tbody tr").first.locator("td").all_text_contents() == ["90", "Iron Maiden", "21"]
 

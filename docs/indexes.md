@@ -34,6 +34,12 @@ Equal album IDs sit together in the index. Each count needs only the current
 ID and whether its own filter has seen a match. A NULL ID never contributes
 to the distinct count. An empty range returns one row with both counts zero.
 
+How can eight albums add up to nine? After importing track 10, three albums
+have started and six have tracks left. Album 1 counts in both sets.
+[Try](https://rattlesql.dev/coverage.html#import-distinct) moving the cutoff
+back to track 3. Now two albums count twice. At each of the 77 stops the
+reader answers both questions in one pass over 76 entries on two index pages.
+
 The query needs a complete ascending BINARY index on one column of a rowid
 table. Other counts can use that key, the rowid or `*`. A key range or
 IN list can narrow the scan. Each FILTER may test the key and rowid.

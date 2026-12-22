@@ -53,6 +53,18 @@
     #new-tracks summary { color: var(--cream); font-size: 1.2rem; }
     #new-tracks fieldset { display: inline-flex; flex-wrap: wrap; min-width: 0; padding: .22rem; border-radius: .7rem; }
     #new-tracks fieldset label { padding-inline: clamp(.42rem, 2vw, .9rem); }
+    @media (max-width: 420px) {
+      #new-tracks fieldset { display: flex; }
+      #new-tracks fieldset label { flex: 1 0 auto; text-align: center; }
+    }
+    #import-sets p { display: flex; justify-content: space-between; align-items: baseline; margin: 0 0 .35rem; }
+    #import-sets strong { color: var(--cream); font: 600 1.3rem var(--mono); }
+    #import-sets ol { display: grid; grid-template-columns: repeat(8, 1fr); gap: .3rem;
+      list-style: none; margin: 0 0 1.1rem; padding: 0; }
+    #import-sets li { display: grid; place-items: center; height: 2.4rem; border-radius: .4rem;
+      color: var(--cream); background: #263253; font: 600 .95rem var(--mono); }
+    #import-sets .absent { color: #9ba5c5; background: none; border: 1px dashed #465170; }
+    #import-sets .both { color: var(--ink); background: var(--orange); }
     #new-tracks .unknown { padding: .55rem 0; }
     #import-null { position: static; clip-path: none; width: 1rem; height: 1rem;
       vertical-align: middle; accent-color: var(--orange); }
@@ -318,8 +330,8 @@
         <a href="#library">search results</a>, <a href="#inventory">table sizes</a>
         and the <a href="#spelling">spelling</a> of all 3,503 titles.</p>
       <p>How many of your <a href="#playlist-lengths">picks</a> last over four minutes?
-        See what happens when one track ID goes missing, or find the
-        <a href="#new-tracks">albums with no new tracks</a>.</p>
+        Drop a track ID to see what changes, or find out why
+        <a href="#import-distinct">eight albums</a> can add up to nine.</p>
       <p>How many invoices match the customer’s <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/cli.md#comparing-nullable-columns">state</a>?
         With <code>=</code> you get 210. With <code>IS</code> you get all 412.
         The other 202 have no state on either side.</p>
@@ -865,14 +877,15 @@ WHERE time('not a time');</pre>
     </details>
     <details id="new-tracks">
       <summary>Which albums have no new tracks?</summary>
-      <p>Imagine importing the first eight Chinook albums in track ID order.
-        Pause after track 10. Watch albums 2 and 3 as you switch between queries.</p>
+      <p>Import the first eight Chinook albums in track ID order.
+        Pause after track 10. Albums 2 and 3 are done. Album 1 still has four tracks left.</p>
       <fieldset>
         <legend>How should the query count new tracks?</legend>
         <input type="radio" name="imports" id="import-filter" value="filter" checked><label for="import-filter">FILTER</label>
         <input type="radio" name="imports" id="import-where" value="where"><label for="import-where">WHERE</label>
         <input type="radio" name="imports" id="import-compare" value="compare"><label for="import-compare">SUM &amp; COUNT</label>
         <input type="radio" name="imports" id="import-share" value="share"><label for="import-share">AVG</label>
+        <input type="radio" name="imports" id="import-distinct" value="totals"><label for="import-distinct">DISTINCT</label>
       </fieldset>
       <div class="plans">
         <div>
@@ -881,6 +894,12 @@ WHERE time('not a time');</pre>
             <label class="unknown"><input type="checkbox" id="import-null"> Use NULL for the last track ID</label>
           </div>
           <input type="range" id="import-id" min="0" max="76" value="10">
+          <div id="import-sets" hidden>
+            <p>Albums started <strong id="import-started"></strong></p>
+            <ol aria-label="Albums started"></ol>
+            <p>Albums with tracks left <strong id="import-remaining"></strong></p>
+            <ol aria-label="Albums with tracks left"></ol>
+          </div>
           <table aria-label="Tracks left to import by album">
             <thead><tr><th scope="col">Album</th><th scope="col" id="import-songs">Songs</th>
               <th scope="col">Left</th></tr></thead>
