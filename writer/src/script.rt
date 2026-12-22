@@ -4,7 +4,7 @@
 // catalog of existing tables, or statement that can modify another file.
 use std::collections::{BTreeMap, BTreeSet};
 use engine::Tokens;
-use images::{Check, Item, RankedSchema};
+use images::{Check, Item, IndexOrder, RankedSchema};
 
 // Keep the unquoted grammar small. A keyword can still be an identifier
 // when delimited. Quoted names are decoded and re-quoted by the encoder.
@@ -175,7 +175,7 @@ fn ranked(t: &mut Tokens<'_>, table: String, key: String, rank: String) -> Check
     t.expect("null")?;
     t.expect(")")?;
 
-    let schema = RankedSchema { table, key, rank, value, index: String::new(), unique: false };
+    let schema = RankedSchema { table, key, rank, value, index: String::new(), unique: false, order: IndexOrder::Implicit };
     let mut items = Ranked { schema, rows: BTreeMap::new(), ranks: None };
     while t.eat(";") && !t.rest.trim().is_empty() {
         if t.eat("create") {
@@ -187,6 +187,8 @@ fn ranked(t: &mut Tokens<'_>, table: String, key: String, rank: String) -> Check
             target(t, &items.schema.table)?;
             t.expect("(")?;
             column(t, &items.schema.rank)?;
+            if t.eat("asc") { items.schema.order = IndexOrder::Asc; }
+            else if t.eat("desc") { items.schema.order = IndexOrder::Desc; }
             t.expect(")")?;
             if items.schema.unique { items.enforce_unique()?; }
         } else {

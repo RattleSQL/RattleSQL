@@ -33,8 +33,10 @@ fn entry(item: &Item) -> Check<Vec<u8>> {
 }
 
 pub fn indexed_image(items: &[Item], version: u32) -> Check<Vec<u8>> {
-    encode(items.iter().collect(), version, "items", DDL, "by_rank", INDEX, true)
+    encode(items.iter().collect(), version, "items", DDL, "by_rank", INDEX, true, &IndexOrder::Implicit)
 }
+
+pub enum IndexOrder { Implicit, Asc, Desc }
 
 pub struct RankedSchema {
     pub table: String,
@@ -43,17 +45,19 @@ pub struct RankedSchema {
     pub value: String,
     pub index: String,
     pub unique: bool,
+    pub order: IndexOrder,
 }
 
 impl RankedSchema {
     fn canonical(&self) -> bool {
-        self.unique && self.table == "items" && self.key == "id" && self.rank == "rank"
+        matches!(self.order, IndexOrder::Implicit) && self.unique
+            && self.table == "items" && self.key == "id" && self.rank == "rank"
             && self.value == "value" && self.index == "by_rank"
     }
 
     pub fn image(&self, items: Vec<&Item>, version: u32) -> Check<Vec<u8>> {
         // Receipt replay compares the entire canonical file, including schema SQL.
-        if self.canonical() { return encode(items, version, "items", DDL, "by_rank", INDEX, true); }
+        if self.canonical() { return encode(items, version, "items", DDL, "by_rank", INDEX, true, &IndexOrder::Implicit); }
         if self.table.to_ascii_lowercase().starts_with("sqlite_")
             || self.index.to_ascii_lowercase().starts_with("sqlite_")
             || self.table.eq_ignore_ascii_case(&self.index) { return Err("invalid table or index name"); }
@@ -64,14 +68,19 @@ impl RankedSchema {
         let ddl = format!("CREATE TABLE {}({} INTEGER PRIMARY KEY, {} INTEGER NOT NULL CHECK({} >= 0), {} TEXT NOT NULL)",
                           table, quoted(&self.key)?, rank, rank, quoted(&self.value)?);
         let kind = if self.unique { "UNIQUE INDEX" } else { "INDEX" };
-        let index = format!("CREATE {} {} ON {}({})", kind, quoted(&self.index)?, table, rank);
-        encode(items, version, &self.table, &ddl, &self.index, &index, self.unique)
+        let suffix = match self.order {
+            IndexOrder::Implicit => "",
+            IndexOrder::Asc => " ASC",
+            IndexOrder::Desc => " DESC",
+        };
+        let index = format!("CREATE {} {} ON {}({}{})", kind, quoted(&self.index)?, table, rank, suffix);
+        encode(items, version, &self.table, &ddl, &self.index, &index, self.unique, &self.order)
     }
 }
 
 // Sort borrowed rows so the SQL state can survive encoding a before-image.
 fn encode(mut items: Vec<&Item>, version: u32, name: &str, ddl: &str,
-          index: &str, sql: &str, unique: bool) -> Check<Vec<u8>> {
+          index: &str, sql: &str, unique: bool, order: &IndexOrder) -> Check<Vec<u8>> {
     let mut table = Table::new(name, ddl)?;
     allocate(&mut table.image)?;
     definition(&mut table.image, &mut table.schema, index, name, 3, sql)?;
@@ -82,7 +91,11 @@ fn encode(mut items: Vec<&Item>, version: u32, name: &str, ddl: &str,
     }
     let mut image = table.complete()?;
     // SQLite breaks ties by signed rowid, including entries promoted into the root.
-    items.sort_unstable_by_key(|r| (r.rank, r.id));
+    if matches!(order, IndexOrder::Desc) {
+        items.sort_unstable_by_key(|r| (std::cmp::Reverse(r.rank), r.id));
+    } else {
+        items.sort_unstable_by_key(|r| (r.rank, r.id));
+    }
     if unique {
         for pair in items.windows(2) {
             if pair[0].rank == pair[1].rank { return Err("UNIQUE failed: items.rank"); }

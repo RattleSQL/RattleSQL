@@ -72,6 +72,11 @@ Use `ORDER BY priority, pk` for a predictable order within a tie.
 The [round-trip test](test_script.py) checks 1,302 equal keys across
 multiple pages, including the smallest and largest signed rowids.
 
+For highest priority first, use `CREATE INDEX "queue order" ON jobs(priority DESC)`.
+Equal priorities still sort by ascending primary key. The [recovery test](../docs/transactions.md#descending-priorities)
+checks that order when the index splits. The reader supports grouped seeks on
+these indexes. Ordinary lookups can still require a table scan.
+
 Choose your own table, column and index names within the same 128-byte limit.
 Keep the types, constraints and column order shown here. INSERT takes all
 three fields. UPDATE can change the priority, the title or both. UPDATE and DELETE select

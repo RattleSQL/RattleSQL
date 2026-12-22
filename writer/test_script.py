@@ -141,6 +141,54 @@ PLAIN = "CREATE INDEX by_rank ON items(rank);"
 
 
 class RankedScripts(unittest.TestCase):
+    def test_index_direction(self):
+        # Whole runs straddle interior entries. Reversing the rowid suffix
+        # would leave group counts unchanged but corrupt the physical index.
+        ids = [-(1 << 63), *range(-650, 650), (1 << 63) - 1]
+        random.Random(43).shuffle(ids)
+        seed = "INSERT INTO items VALUES " + ",".join(f"({key},{key % 3},'雪')" for key in ids) + ";"
+        for direction in ("ASC", "DESC"):
+            for unique in (False, True):
+                with self.subTest(direction=direction, unique=unique), TemporaryDirectory() as temp, \
+                        closing(sqlite3.connect(":memory:")) as oracle:
+                    index = (INDEX if unique else PLAIN).replace("(rank)", f"(rank {direction.lower()})")
+                    data = seed if not unique else "INSERT INTO items VALUES " + ",".join(
+                        f"({key},{i},'雪')" for i, key in enumerate(ids)) + ";"
+                    script = ITEMS + data + index
+                    oracle.executescript(script)
+                    path = Path(temp) / "order.db"
+                    image = subprocess.check_output([WRITER, "--sql", script], timeout=10)
+                    self.assertEqual(image[8192], 2)
+                    path.write_bytes(image)
+                    physical = f"SELECT rank,id FROM items ORDER BY rank {direction},id"
+                    grouped = "SELECT rank,count(*) FROM items INDEXED BY by_rank WHERE rank>=1 GROUP BY rank ORDER BY rank"
+                    queries = ["SELECT * FROM items ORDER BY id", grouped, grouped + " DESC"]
+                    for edited in (False, True):
+                        with closing(sqlite3.connect(path)) as db:
+                            if edited:
+                                for conn in (db, oracle):
+                                    conn.executescript("DELETE FROM items WHERE id=1; UPDATE items SET rank=2000 WHERE id=0;"
+                                                       "INSERT INTO items VALUES(800,2001,'late');")
+                            self.assertEqual(db.execute("PRAGMA integrity_check").fetchall(), [("ok",)])
+                            info = "PRAGMA index_xinfo(by_rank)"
+                            self.assertEqual(db.execute(info).fetchall(), oracle.execute(info).fetchall())
+                            for sql in [physical, *queries]:
+                                self.assertEqual(db.execute(sql).fetchall(), oracle.execute(sql).fetchall())
+                        for command, sql in [(["--index", "by_rank"], physical)] + [([q], q) for q in queries]:
+                            raw = subprocess.check_output([READER, path, *command], timeout=10)
+                            rows = [tuple(json.loads(line)) for line in raw.splitlines()]
+                            expected = oracle.execute(sql).fetchall()
+                            self.assertEqual(rows, expected)
+                            self.assertEqual([tuple(map(type, r)) for r in rows], [tuple(map(type, r)) for r in expected])
+
+    def test_invalid_direction(self):
+        for suffix in ("ASC DESC", "DESC ASC", "DESC DESC", "DESC NULLS LAST", "backwards"):
+            self.reject(ITEMS + PLAIN.replace("(rank)", f"(rank {suffix})"))
+        duplicate = "INSERT INTO items VALUES(1,3,'a'),(2,3,'b');"
+        index = INDEX.replace("(rank)", "(rank DESC)")
+        for script in (index + duplicate, duplicate + index):
+            self.reject(ITEMS + script, b"UNIQUE failed")
+
     def test_shared_rank(self):
         from test_indexed import COVER, TABLE
 

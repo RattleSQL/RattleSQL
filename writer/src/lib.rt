@@ -3,7 +3,7 @@
 mod encode;
 mod integer;
 mod indexed;
-pub use indexed::{Item, RankedSchema, indexed_image, indexed_args};
+pub use indexed::{Item, IndexOrder, RankedSchema, indexed_image, indexed_args};
 
 pub type Check<T> = Result<T, &'static str>;
 pub const PAGE: usize = 4096;

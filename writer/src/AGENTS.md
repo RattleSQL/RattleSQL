@@ -7,7 +7,8 @@
   Never store raw script text. Test embedded quotes, a late failure and SQLite edits in [test_script.py](../test_script.py).
 - Apply mutations in script order. Enforce each constraint before the next statement can hide a violation.
   Track index existence separately from the uniqueness set. For CREATE INDEX sort ties by signed rowid,
-  including promoted entries. Check test_shared_rank and test_shared_priority_recovery.
+  including promoted entries. DESC reverses only the declared key. Preserve explicit ASC in stored SQL.
+  Check test_index_direction, test_shared_rank, test_descending_split and test_shared_priority_recovery.
   Check all surviving ranks at CREATE UNIQUE INDEX and each new rank
   thereafter. Bind CHECK, index targets and edits to the declared columns. Rebuild quoted DDL in indexed.rt.
   Keep the original unquoted DDL only for the exact items fixture. Test named recovery in test_batch.py.
