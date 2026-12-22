@@ -475,6 +475,17 @@ IMPORT_TRUTH = [
     ("no pending ids", PENDING_TEST.format("NOT count(TrackId) FILTER (WHERE TrackId>?)"), [1, 8, 10], (2, 2, 76)),
     ("one pending id", PENDING_TEST.format("count(TrackId) FILTER (WHERE TrackId>?) = TRUE"), [1, 8, 75], (1, 2, 76)),
 ]
+KEY_COUNTS = ("SELECT AlbumId,count(*) AS tracks FROM Track WHERE AlbumId BETWEEN ? AND ? "
+              "GROUP BY AlbumId HAVING {} ORDER BY AlbumId")
+ALBUM_KEYS = [
+    ("large albums by id", KEY_COUNTS.format("AlbumId>=? AND tracks>=?"), [1, 8, 5, 12], (4, 2, 76)),
+    ("outside or short", KEY_COUNTS.format("AlbumId NOT BETWEEN ? AND ? OR tracks<?"), [1, 8, 2, 7, 10], (5, 2, 76)),
+    ("fewer tracks than id", KEY_COUNTS.format("tracks<AlbumId"), [1, 8], (1, 2, 76)),
+    ("hidden albums", "SELECT count(*) AS tracks FROM Track WHERE AlbumId BETWEEN ? AND ? GROUP BY AlbumId "
+                      "HAVING AlbumId IN (?,NULL,?) ORDER BY AlbumId", [1, 8, 5, 8], (2, 2, 76)),
+    ("album alias", "SELECT AlbumId AS album,count(*) AS tracks FROM Track WHERE AlbumId BETWEEN ? AND ? "
+                    "GROUP BY album HAVING album=? OR tracks=? ORDER BY album", [1, 8, 8, 20], (1, 2, 76)),
+]
 ALBUM_AND_TRACK_COUNTS = """SELECT count(DISTINCT AlbumId) AS albums, count(DISTINCT TrackId) AS tracks
 FROM Track{} WHERE AlbumId BETWEEN ? AND ?"""
 UNIQUE_TRACKS = [
@@ -538,7 +549,7 @@ ALBUM_TOTALS = [
 ]
 GROUP_CASES = ALBUM_RANGES + TRACK_FILTERS + ALBUM_TOTALS + IMPORT_SUMMARIES + TRACK_PROGRESS + IMPORT_BOUNDS
 GROUP_CASES += IMPORT_CHECKS + NEXT_ID_TESTS + HIDDEN_FILTERS + CREDIT_COUNTS + IMPORT_PAIRS + IMPORT_CHOICES
-GROUP_CASES += CREDIT_LOGIC + IMPORT_LOGIC + CREDIT_TRUTH + IMPORT_TRUTH
+GROUP_CASES += CREDIT_LOGIC + IMPORT_LOGIC + CREDIT_TRUTH + IMPORT_TRUTH + ALBUM_KEYS
 GROUP_CASES += UNIQUE_TRACKS + ALBUM_BANDS + ALBUM_PICKS + [
     ("both counts index", ALBUM_AND_TRACK_COUNTS.format(" INDEXED BY IFK_TrackAlbumId"), [1, 8], (1, 2, 76)),
     ("both counts scan", ALBUM_AND_TRACK_COUNTS.format(" NOT INDEXED"), [1, 8], (1, 58, 3503)),
@@ -2723,7 +2734,7 @@ def run(app, env):
                for name, _, _, (_, pages, decoded) in
                ALBUM_RANGES + TRACK_FILTERS + ALBUM_TOTALS + IMPORT_SUMMARIES + IMPORT_BOUNDS
                + NEXT_ID_TESTS + HIDDEN_FILTERS + IMPORT_PAIRS + IMPORT_CHOICES + IMPORT_LOGIC
-               + IMPORT_TRUTH + UNIQUE_TRACKS + ALBUM_BANDS + ALBUM_PICKS},
+               + IMPORT_TRUTH + ALBUM_KEYS + UNIQUE_TRACKS + ALBUM_BANDS + ALBUM_PICKS},
             **{name: [(root["Track"], 58, 3503)] for name, *_ in CREDIT_COUNTS + CREDIT_LOGIC + CREDIT_TRUTH},
             "both counts index": [(root["IFK_TrackAlbumId"], 2, 76)],
             "both counts scan": [(root["Track"], 58, 3503)],
@@ -2989,6 +3000,11 @@ def run(app, env):
         albums = sorted(together + sequences["partial credits"]["rows"])
         if sequences["not extremes"]["rows"] != sequences["partial credits"]["rows"]:
             raise ValueError("NOT must keep the partially credited album")
+        later = sequences["large albums by id"]["rows"]
+        if (later != [[5, 15], [6, 13], [7, 12], [8, 14]]
+                or sequences["hidden albums"]["rows"] != [[later[0][1]], [later[-1][1]]]
+                or sequences["album alias"]["rows"] != later[-1:]):
+            raise ValueError("grouped album IDs must agree across aliases and hidden keys")
         credited = [row for row in albums if row[2]]
         if (sequences["any composer"]["rows"] != credited or sequences["credits true"]["rows"] != credited
                 or sequences["exactly one credit"]["rows"] or sequences["no composer"]["rows"] != [[38, 12, 0]]

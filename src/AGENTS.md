@@ -507,6 +507,9 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   Use numeric_test for HAVING even on rowid extrema. Enable Boolean literals only when neither source
   columns nor aliases shadow TRUE or FALSE. Check test_having_truth_errors and test_having_numeric_truth.
   IS TRUE tests nonzero, IS ? with 1 tests exactly one. Compare bound IS with = in test_having_identity_pages.
+  Bind a HAVING key only if its logical slot occurs in GROUP BY. Check source names before fallback aliases.
+  Reuse an unmodified key or add a hidden one. Check test_having_group_keys and test_having_group_key_pages.
+  INTEGER affinity still allows text and BLOB storage. Reject it in HavingValue::read before arithmetic.
   A missing MIN passes NOT IN ().
   Check test_having_lists, test_having_list_errors and test_having_list_pages.
   Append keys before stepping either scan. Use GROUP BY order for bucket digits. Map hidden and repeated

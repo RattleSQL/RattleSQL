@@ -83,6 +83,11 @@ GROUP_PAGES = [
                              "HAVING NOT (min(id) FILTER (WHERE id>?)>? AND count(*) FILTER (WHERE id<=?)>0) "
                              "ORDER BY ticket DESC LIMIT ? OFFSET ?",
      [370, GROUP_ROWS - 5, GROUP_ROWS - 3, 5, GROUP_ROWS - 377]),
+    ("Ticket key", "ticket", "SELECT ticket FROM events GROUP BY ticket HAVING ticket>count(*) OR ticket IS NULL "
+                             "ORDER BY ticket DESC LIMIT ? OFFSET ?", [5, GROUP_ROWS - 6]),
+    ("Hidden ticket", "ticket", "SELECT min(id) FROM events GROUP BY ticket "
+                                "HAVING ticket NOT BETWEEN ? AND ? OR ticket IS NULL "
+                                "ORDER BY ticket DESC LIMIT ? OFFSET ?", [3, 6, 5, GROUP_ROWS - 9]),
     ("Last events", "category", "SELECT category,count(*) FILTER (WHERE id>?) AS hits FROM events "
                                 "GROUP BY category HAVING hits ORDER BY category LIMIT ? OFFSET ?",
      [GROUP_ROWS - 5, 5, 0]),
@@ -240,6 +245,10 @@ def grouped_counts(path):
                 raise ValueError(f"disjoint ticket ranges lost the gap or NULL group: {answer}")
             if label == "Ticket pairs" and answer != [(4,), (3,), (2,), (1,), (None,)]:
                 raise ValueError(f"filtered counts lost the NULL ticket after OFFSET: {answer}")
+            if label == "Ticket key" and answer != [(5,), (4,), (3,), (2,), (None,)]:
+                raise ValueError(f"the grouped key must exclude ticket 1 and keep NULL: {answer}")
+            if label == "Hidden ticket" and answer != [(999992,), (999993,), (999998,), (999999,), (1000000,)]:
+                raise ValueError(f"the hidden key must exclude tickets 3 through 6: {answer}")
             if label == "Last events" and answer != [(i, 1) for i in range(572, 577)]:
                 raise ValueError(f"a nonzero count must keep each of the last five categories: {answer}")
             if label == "Missing events" and answer != [(569,), (570,), (571,), (577,), (578,)]:

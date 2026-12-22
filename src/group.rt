@@ -120,6 +120,7 @@ pub fn selector(slots: &[usize], kinds: &[Kind], filters: &[(usize, Vec<crate::f
 }
 
 pub struct HavingValue {
+    pub key: bool,
     pub slot: usize,
     pub calc: Option<crate::scalar::Calculation>,
 }
@@ -128,6 +129,11 @@ impl HavingValue {
     // Borrow the completed field unless the predicate adds arithmetic.
     fn read<'a>(&self, fields: &'a [Value], scratch: &'a mut Value) -> Check<&'a Value> {
         let field = &fields[self.slot];
+        // INTEGER affinity permits text and blobs. Do not interpret them
+        // as numbers or compare them by storage class in a numeric test.
+        if self.key && matches!(field, Value::Text(_) | Value::Blob(_)) {
+            return Err("HAVING requires a numeric group key");
+        }
         let Some(calc) = &self.calc else { return Ok(field); };
         *scratch = calc.value(&field.cell())?;
         Ok(scratch)

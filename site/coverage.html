@@ -385,27 +385,28 @@
       The three applications run through the CLI, Python and Node.js.</p>
     <details id="engines">
       <summary>SQLite, RattleSQL and Turso</summary>
-      <p>RattleSQL matched SQLite on <strong>389 parameterized queries</strong>.
-        Turso 0.8.4 matched 387. The two differences involve
+      <p>RattleSQL matched SQLite on <strong>394 parameterized queries</strong>.
+        Turso 0.8.4 matched 392. The two differences involve
         <a href="#count-pages">paging through counts</a>.</p>
-      <p>All three agreed on 13,184 rows. Drop the <a href="#parentheses">parentheses</a>,
+      <p>All three agreed on 13,197 rows. Drop the <a href="#parentheses">parentheses</a>,
         check the <a href="#queue">issue queue</a> or pick a <a href="#radio">radio slot</a>.
         Compare <a href="#rates">recordings</a>, <a href="#title-sets">title tracks</a>,
         <a href="#library">search results</a>, <a href="#inventory">table sizes</a>
         and the <a href="#spelling">spelling</a> of all 3,503 titles.</p>
-      <p>Why does one NULL hide <a href="#album-sizes">five albums</a>?
-        How many of your <a href="#playlist-lengths">picks</a> last over four minutes?
-        Why does track <a href="#resume">63 follow 14</a>?
-        Why can <a href="#import-distinct">eight albums</a> add up to nine?
-        And why does SQL say 50% when there’s <a href="#import-progress">one track left</a>?</p>
+      <p>One NULL can hide <a href="#album-sizes">five albums</a>.
+        A single pair of parentheses can disqualify a <a href="#credit-rule">12-track album</a>.
+        Change <a href="#credits-true"><code>IS TRUE</code></a> to <code>= TRUE</code>
+        and seven albums disappear.</p>
+      <p><a href="#resume">Resume</a> an import at track 14. See why
+        <a href="#import-distinct">eight albums</a> add up to nine and why
+        <a href="#import-progress">AVG(DISTINCT …)</a> still says 50% with one track left.</p>
       <p>How many invoices match the customer’s <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/cli.md#comparing-nullable-columns">state</a>?
         With <code>=</code> you get 210. With <code>IS</code> you get all 412.
         The other 202 have no state on either side.</p>
       <p>Chinook has 977 tracks with a missing composer. Bind
         <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/cli.md#binding-null">NULL</a>
         to <code>Composer IS ?</code> to find all 977. With <code>Composer = ?</code> you get none.
-        Compare <a href="#compare-credits">two tracks</a> or find <a href="#album-credits">incomplete albums</a>.
-        Why does a <a href="#credit-rule">12-track album</a> pass a 14-track minimum?</p>
+        Compare <a href="#compare-credits">two tracks</a> or filter a <a href="#playlist-lengths">playlist</a>.</p>
       <p>Both engines matched SQLite on all 63 <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/dialect.md#compound-ordering">compound sorts</a>
         from Turso’s tests and rejected all four invalid queries.</p>
       <p>Here’s how both engines handled a separate sample of 358 queries with SQLite 3.53.1.</p>

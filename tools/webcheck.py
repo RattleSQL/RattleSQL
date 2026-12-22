@@ -546,8 +546,8 @@ def coverage(page, url):
         range.selectNodeContents(th);
         return range.getClientRects().length === 1;
     }""")
-    for text in ("389 parameterized queries", "matched 387", "13,184 rows", "3,503 titles",
-                 "you get 210", "all 412", "977 tracks", "Composer IS ?", "Composer = ?", "matched SQLite on all 63",
+    for text in ("394 parameterized queries", "matched 392", "13,197 rows", "3,503 titles",
+                 "seven albums disappear", "you get 210", "all 412", "977 tracks", "Composer IS ?", "Composer = ?", "matched SQLite on all 63",
                  "rejected all four invalid queries"):
         assert text in page.inner_text("#engines")
     assert "Turso 0.8.4" in page.inner_text("#engines")

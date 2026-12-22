@@ -47,6 +47,8 @@ def parameter_cases(path):
             CREATE INDEX pair_key ON pairs(y);
             INSERT INTO pairs VALUES (9223372036854775807,1,2,1),(-9223372036854775808,-1,3,2),
                 (0,0,0,3),(3,2,1.5,4),(1,NULL,3,5),(NULL,2,-2,6),(7,2,NULL,7);
+            CREATE TABLE mixed_groups(k INTEGER);
+            INSERT INTO mixed_groups VALUES (NULL),(1),('unknown'),(x'3132');
             CREATE TABLE cutoffs(id INTEGER PRIMARY KEY, x INTEGER, r REAL);
             INSERT INTO cutoffs VALUES(1,NULL,NULL),(2,0,0),(3,1,1.5),(4,-1,-1.5),
                 (5,9007199254740992,9007199254740992),(6,9007199254740993,9007199254740993),
@@ -154,6 +156,17 @@ def parameter_cases(path):
             ("SELECT y,count(*) AS n FROM pairs GROUP BY y HAVING n NOT BETWEEN ? AND ? ORDER BY y", [2, None]),
             ("SELECT y,count(*) AS n FROM pairs GROUP BY y HAVING n NOT BETWEEN ? AND ? ORDER BY y", [None, 1]),
             ("SELECT count(*) FROM pairs HAVING count(*) BETWEEN ? AND ?", [None, None]),
+            ("SELECT y FROM pairs GROUP BY y HAVING NOT y ORDER BY y LIMIT ?", [1]),
+            ("SELECT y FROM pairs GROUP BY y HAVING count(*)>? OR y=? ORDER BY y", [0, 2]),
+            ("SELECT y FROM pairs GROUP BY y HAVING count(*)>y ORDER BY y LIMIT ?", [3]),
+            ("SELECT y AS k,count(*) AS n FROM pairs GROUP BY k HAVING k>? AND n>? ORDER BY k", [-1, 1]),
+            ("SELECT count(*) FROM pairs INDEXED BY pair_key GROUP BY y "
+             "HAVING y NOT BETWEEN ? AND ? OR y IS NULL ORDER BY y", [0, 1]),
+            ("SELECT min(id) FROM pairs NOT INDEXED GROUP BY y HAVING y IN (?,NULL,?) ORDER BY y", [2, 0]),
+            ("SELECT y,count(*) OVER () AS kept FROM pairs GROUP BY 1 HAVING y IS ? ORDER BY y", [None]),
+            ("SELECT y,count(*) AS n FROM pairs GROUP BY y HAVING NOT (n<? OR y=?) ORDER BY y", [1, -1]),
+            ("SELECT x FROM cutoffs GROUP BY x HAVING x>? ORDER BY x LIMIT ? OFFSET ?", [2**53, 1, 0]),
+            ("SELECT count(*) AS y FROM pairs GROUP BY pairs.y HAVING y>? ORDER BY pairs.y", [1]),
             ("SELECT y,count(x) AS n FROM pairs GROUP BY y HAVING n AND n<? ORDER BY y", [2]),
             ("SELECT y FROM pairs INDEXED BY pair_key GROUP BY y "
              "HAVING NOT count(*) FILTER (WHERE id>?) ORDER BY y", [3]),
@@ -2150,6 +2163,8 @@ def parameter_cases(path):
 # The storage class is only known while scanning. These statements
 # expose column names first and fail before delivering a single result row.
 DATA_ERRORS = [
+    ("SELECT k FROM mixed_groups GROUP BY k HAVING k>? ORDER BY k LIMIT 1", [0], "k"),
+    ("SELECT count(*) AS n FROM mixed_groups GROUP BY k HAVING n<k ORDER BY k", [], "n"),
     ("SELECT count(*) AS n FROM readings WHERE id BETWEEN ? AND ? HAVING n OR NOT sum(v)", [9, 10], "n"),
     ("SELECT count(*) AS n FROM readings WHERE id BETWEEN ? AND ? "
      "HAVING NOT (n=0 AND (sum(v)>? OR n=?))", [9, 10, 0, 2], "n"),
@@ -2235,10 +2250,14 @@ REJECTED = [
     ("SELECT count(*) AS true FROM pairs HAVING count(*) IS TRUE LIMIT 0", []),
     ("SELECT count(*) AS FALSE FROM pairs HAVING count(*) = FALSE LIMIT 0", []),
     ("SELECT count(*) FROM (SELECT x AS true FROM pairs) q HAVING count(*) IS TRUE LIMIT 0", []),
-    ("SELECT y FROM pairs GROUP BY y HAVING NOT y LIMIT 0", []),
+    ("SELECT y FROM pairs GROUP BY y HAVING NOT x LIMIT 0", []),
+    ("SELECT y FROM pairs GROUP BY y HAVING y=? LIMIT 0", ["1"]),
+    ("SELECT y FROM pairs GROUP BY y HAVING y>? LIMIT 0", [b"1"]),
+    ("SELECT r FROM pairs GROUP BY r HAVING r>0 LIMIT 0", []),
+    ("SELECT count(*) FROM pairs HAVING y=1 LIMIT 0", []),
     ("SELECT count(*) FROM pairs HAVING count(*) IS TRUE AND count(*)-? LIMIT 0", ["1"]),
     ("SELECT count(*) FROM pairs HAVING NOT count(*) IS ? LIMIT 0", ["true"]),
-    ("SELECT y FROM pairs GROUP BY y HAVING count(*)>? OR y=? LIMIT 0", [0, 2]),
+    ("SELECT y FROM pairs GROUP BY y HAVING count(*)>? OR x=? LIMIT 0", [0, 2]),
     ("SELECT count(*) FROM pairs HAVING count(*)>? OR count(*)>?", [0]),
     ("SELECT count(*) FROM pairs HAVING count(*)>? OR", [1]),
     ("SELECT count(*) AS n FROM pairs HAVING (n>? OR n<?) AND n=? LIMIT 0", [1, 2, "3"]),
@@ -2250,7 +2269,7 @@ REJECTED = [
     ("SELECT count(*) AS n FROM pairs HAVING " + " OR ".join(["(n=? AND n=?)"] * 4) + " OR n=?", [1] * 9),
     ("SELECT count(*) AS n FROM pairs HAVING (n>0 OR ()) AND n=?", [7]),
     ("SELECT count(*) AS n FROM pairs HAVING " + " OR ".join(["n=?"] * 9), [0] * 9),
-    ("SELECT y FROM pairs GROUP BY y HAVING count(*)>y LIMIT 0", []),
+    ("SELECT y FROM pairs GROUP BY y HAVING count(*)>x LIMIT 0", []),
     ("SELECT y FROM pairs GROUP BY y HAVING count(*)>min(y) LIMIT 0", []),
     ("SELECT count(*) FROM pairs HAVING count(*)=unknown LIMIT 0", []),
     ("SELECT y,count(*) OVER () AS kept FROM pairs GROUP BY y HAVING count(*)>kept LIMIT 0", []),

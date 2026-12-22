@@ -3105,8 +3105,9 @@ fn argument_slot(table: &Table, scope: &Scope, slot: usize, argument: Option<Key
 // HAVING and ORDER BY can share raw aggregates. Each FILTER binds separately.
 fn group_field(t: &mut Tokens<'_>, table: &Table, visible: &Scope, names: &[String],
                slots: &mut Vec<usize>, kinds: &mut Vec<Kind>, transforms: &[(usize, Transform)],
-               filters: &mut Vec<(usize, Vec<Step>)>, computed: &mut Vec<(usize, Key)>, having: bool,
+               filters: &mut Vec<(usize, Vec<Step>)>, computed: &mut Vec<(usize, Key)>, by: Option<&[(usize, Direction)]>,
                params: &[Cell<'_>], next: &mut usize) -> Prepared<usize> {
+    let having = by.is_some();
     if !having {
         if let Some(i) = ordinal(t, names.len())? { return Ok(i); }
     }
@@ -3132,7 +3133,26 @@ fn group_field(t: &mut Tokens<'_>, table: &Table, visible: &Scope, names: &[Stri
                 }
             }
         }
-        return Err(PrepareError::Sql("HAVING requires a numeric aggregate or alias"));
+        // Resolve a plain column against the grouping inputs, even if it
+        // is absent from SELECT. An input name takes priority over an alias.
+        if let (Kind::Key, Some(name), Some(keys)) = (&kind, &field.column, by) {
+            let alias = if field.owner.is_none() { visible.fallback(table, name) } else { None };
+            let key = if let Some(label) = alias { label.source.ok_or("expected a grouped column")? }
+                      else { visible.slot(table, &field.owner, name)? };
+            let d = domain(table, key);
+            if !d.integer || d.rowid || !d.binary() || !keys.iter().any(|&(k, _)| k == key) {
+                return Err(PrepareError::Sql("HAVING needs a grouped INTEGER column"));
+            }
+            for i in 0..slots.len() {
+                if slots[i] == key && matches!(kinds[i], Kind::Key) && !transforms.iter().any(|(j, _)| *j == i) {
+                    return Ok(i);
+                }
+            }
+            slots.push(key);
+            kinds.push(Kind::Key);
+            return Ok(slots.len() - 1);
+        }
+        return Err(PrepareError::Sql("HAVING requires a numeric aggregate or grouped INTEGER column"));
     }
     let key = if let Some(name) = field.column {
         if matches!(kind, Kind::Key) && field.owner.is_none() {
@@ -3172,6 +3192,7 @@ fn group_field(t: &mut Tokens<'_>, table: &Table, visible: &Scope, names: &[Stri
 // Keep SQL binding order even when a result will skip part of the test.
 // A parenthesized label is one operand. Try it before opening a Boolean group.
 struct HavingBinder<'a> {
+    by: &'a [(usize, Direction)],
     table: &'a Table,
     visible: &'a Scope,
     names: &'a [String],
@@ -3185,9 +3206,9 @@ struct HavingBinder<'a> {
 impl HavingBinder<'_> {
     fn value(&mut self, t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) -> Prepared<HavingValue> {
         let slot = group_field(t, self.table, self.visible, self.names, self.slots, self.kinds,
-                               self.transforms, self.filters, self.computed, true, params, next)?;
+                               self.transforms, self.filters, self.computed, Some(self.by), params, next)?;
         let calc = scalar::calculation(t, params, next, false)?;
-        Ok(HavingValue { slot, calc })
+        Ok(HavingValue { slot, calc, key: matches!(self.kinds[slot], Kind::Key) })
     }
 
     fn predicate(&mut self, t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) -> Prepared<Option<Having>> {
@@ -3201,7 +3222,7 @@ impl HavingBinder<'_> {
                 Some(pattern) => Test::Pattern { pattern, negated, glob },
                 None => Test::Unknown,
             };
-            return Ok(Some(Having::Test(HavingValue { slot, calc: None }, test)));
+            return Ok(Some(Having::Test(HavingValue { slot, calc: None, key: false }, test)));
         }
         if t.eat("(") { return Ok(None); }
         let lhs = self.value(t, params, next)?;
@@ -4587,7 +4608,7 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
     let mut having = Vec::new();
     if t.eat("having") {
         if !explicit && !aggregates { return Err(PrepareError::Sql("HAVING requires grouping or aggregation")); }
-        let mut binder = HavingBinder { table: &table, visible, names: &column_names, slots: &mut slots,
+        let mut binder = HavingBinder { by: &by, table: &table, visible, names: &column_names, slots: &mut slots,
                                         kinds: &mut kinds, transforms: &mut transforms, filters: &mut filters,
                                         computed: &mut computed };
         binder.compile(&mut t, params, &mut next, &mut having, 0, false)?;
@@ -4643,7 +4664,7 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
                     }
                 } else {
                     group_field(&mut t, &table, visible, &column_names, &mut slots, &mut kinds,
-                                &transforms, &mut filters, &mut computed, false, params, &mut next)?
+                                &transforms, &mut filters, &mut computed, None, params, &mut next)?
                 }
             } else if let Some(i) = ordinal(&mut t, column_names.len())? {
                 if count { cols.len() } else { sort_output(&table, i, &mut slots, &mut calculations, &mut computed)? }

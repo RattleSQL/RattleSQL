@@ -224,6 +224,11 @@ outside RattleSQL packages.
   propagates NULL. RattleSQL reuses the numeric WHERE test on completed aggregates.
   [test_having_numeric_truth](../../bindings/test_parameters.py) compares filtered counts and minima
   against SQLite with and without an index, including NULL and empty inputs.
+  Turso [collects group expressions used by HAVING](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/translate/group_by.rs#L420-L447)
+  before [filtering the completed group](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/translate/group_by.rs#L1141-L1169).
+  RattleSQL reuses the grouped column's slot or adds a hidden key. [test_having_group_keys](../../tests/test_group.py)
+  extends the [alias fixture](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/groupby/default.sqltest#L259-L267)
+  to integer keys on both sides of comparisons with aggregates.
   Turso's [IN translation](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/translate/expr/condition.rs#L45-L95)
   emits bytecode. RattleSQL applies `list_truth` directly to the aggregate. `test_having_lists` extends
   the [empty lists](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/where/default.sqltest#L308-L316)

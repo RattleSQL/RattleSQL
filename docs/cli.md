@@ -112,7 +112,7 @@ SELECT [DISTINCT] ( * | column | function | aggregate ) [, ...] FROM table [AS a
   [INDEXED BY name | NOT INDEXED | [NATURAL] [INNER | LEFT [OUTER] | CROSS] JOIN table [AS alias]
       [ON predicate | USING(key [, key ...])] ...]
   [WHERE predicate]
-  [GROUP BY key [, key ...]] [HAVING aggregate condition]
+  [GROUP BY key [, key ...]] [HAVING group condition]
   [ORDER BY key [ASC | DESC] [, key [ASC | DESC] ...]]
   [LIMIT nonnegative_integer [OFFSET integer]] [;]
 ```
@@ -174,7 +174,8 @@ keep embedded dots. Only the `main` database is available.
 
 A table filter or GROUP BY can use an unqualified alias for a source column.
 HAVING can refer to a numeric aggregate by its alias, including a calculated total.
-On main, MIN and MAX of a rowid or its INTEGER PRIMARY KEY alias also qualify.
+On main, [integer grouping keys](#filtering-by-a-group-key) also work, as do MIN and MAX
+of a rowid or its INTEGER PRIMARY KEY alias.
 Use [IS NULL or IS NOT NULL](indexes.md#which-albums-are-finished) on these results
 to check whether a filter left any values. COUNT returns zero on an empty input.
 In these clauses a source column with the same name wins. ORDER BY prefers the
@@ -2385,7 +2386,7 @@ has 6 of 14. Add `AND credits > 0` to find just the partial album.
 Either side can use a numeric aggregate or its alias, with one arithmetic
 operation per side. Ordinary comparisons drop a group when either side is NULL.
 `IS` and `IS NOT DISTINCT FROM` match two NULLs. `IS NOT` and `IS DISTINCT FROM`
-do the reverse. Raw columns and window results are unsupported here.
+do the reverse. Ungrouped columns and window results are unsupported here.
 The comparison runs before windows, ordering and pagination.
 
 Each side can filter its own inputs. Which albums have more than half
@@ -2402,6 +2403,28 @@ Albums 1, 2 and 3 qualify. The album index contains both IDs, so the checked
 CLI reads 76 entries on two pages. The credits query needs the Composer
 column and reads 3,503 records on 58 table pages. `make catalogue` checks
 both paths against SQLite 3.53.1, excluding schema visits.
+
+#### Filtering by a group key
+
+Which of the first eight albums have at least 12 tracks and an ID of 5 or higher?
+
+```sql
+SELECT AlbumId, count(*) AS tracks FROM Track
+WHERE AlbumId BETWEEN 1 AND 8
+GROUP BY AlbumId HAVING AlbumId >= 5 AND tracks >= 12
+ORDER BY AlbumId;
+```
+
+On main this returns albums 5 through 8 with 15, 13, 12 and 14 tracks.
+The album index supplies all 76 entries in two page visits. Omit
+`AlbumId,` from SELECT and the same four counts come back in order.
+You can also compare a key to a count, as in `HAVING tracks < AlbumId`.
+Only album 2 qualifies with one track.
+
+Use a column declared INTEGER with BINARY collation in GROUP BY. Its
+alias works too. A NULL key passes `IS NULL` and fails to satisfy `= NULL`.
+Text and BLOB values in an INTEGER column cause an error when tested.
+Rowid keys, other declarations and arbitrary ungrouped columns are unsupported.
 
 #### Testing an aggregate for zero
 

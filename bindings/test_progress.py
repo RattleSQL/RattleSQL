@@ -20,6 +20,26 @@ class Progress(unittest.TestCase):
         batch_cases(self.path)
         self.image = self.path.read_bytes()
 
+    def test_hidden_group_key_progress(self):
+        # All five requested rows are known well before the last index page.
+        # Cancellation must still interrupt validation before any row escapes.
+        with closing(sqlite3.connect(self.path)) as ref:
+            ref.executescript("CREATE TABLE events(ticket INTEGER); INSERT INTO events SELECT id FROM samples; "
+                              "CREATE INDEX tickets ON events(ticket)")
+            sql = ("SELECT min(rowid) AS event FROM events INDEXED BY tickets GROUP BY ticket "
+                   "HAVING ticket>=? ORDER BY ticket LIMIT 5")
+            expected = ref.execute(sql, [1]).fetchall()
+        image = self.path.read_bytes()
+        for visit, source in [(rattlesql.visit, self.path), (rattlesql.visit_image, image)]:
+            events = []
+            self.assertFalse(visit(source, sql, self.fail, [1], on_columns=events.append,
+                                   on_progress=lambda n: events.append(n) or n < 6, every=2))
+            self.assertEqual(events, [("event",), 2, 4, 6])
+            rows = []
+            self.assertTrue(visit(source, sql, rows.append, [1]))
+            self.assertEqual(rows, expected)
+        self.assertEqual(self.path.read_bytes(), image)
+
     def test_ordered_group_progress(self):
         with closing(sqlite3.connect(self.path)) as db:
             db.execute("CREATE INDEX words ON samples(s)")

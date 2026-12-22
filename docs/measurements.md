@@ -890,7 +890,7 @@ ORDER BY ticket DESC LIMIT 5 OFFSET 999625;
 
 The last five tickets are **4, 3, 2, 1, NULL**. The checked CLI read all
 1,000,000 entries on 2,930 index pages once. It kept the requested five rows
-within the existing 65,536-row limit. Peak RSS was 1,912 KiB (median of three).
+within the existing 65,536-row limit. Peak RSS was 2,004 KiB (median of three).
 
 The last page can span two disjoint ranges. Keep IDs 371 through 999,995
 and the final three IDs. Only the second condition admits the NULL ticket.
@@ -903,7 +903,7 @@ ORDER BY ticket DESC LIMIT 5 OFFSET 999623;
 ```
 
 The answer is **6, 5, 2, 1, NULL**. Tickets 4 and 3 fall in the gap. Page
-visits stayed at 2,930 and median peak RSS was 2,004 KiB.
+visits stayed at 2,930 and median peak RSS was 2,040 KiB.
 
 What happens when both ranges have to exclude NULL? Change the HAVING clause
 and reduce the offset by one to keep the last five results.
@@ -945,12 +945,37 @@ ORDER BY category LIMIT 5 OFFSET 570;
 ```
 
 The result jumps from **569, 570, 571** to **577, 578**. Each query visited
-2,644 index pages. Median peak RSS was 2,012 and 2,004 KiB respectively.
+2,644 index pages. Median peak RSS was 2,004 and 2,040 KiB respectively.
 
-`make summaries` compares all seven pages with SQLite 3.53.1 through the CLI,
+### Using a ticket number in HAVING
+
+One ticket in a million has a NULL number. Every group has one event,
+so comparing the ticket number to the count excludes ticket 1.
+
+```sql
+SELECT ticket FROM events GROUP BY ticket
+HAVING ticket > count(*) OR ticket IS NULL
+ORDER BY ticket DESC LIMIT 5 OFFSET 999994;
+```
+
+The final page is **5, 4, 3, 2, NULL**. You can also filter on a key
+that never appears in the result. Skip tickets 3 through 6 and ask
+for the first event ID in each remaining group.
+
+```sql
+SELECT min(id) FROM events GROUP BY ticket
+HAVING ticket NOT BETWEEN 3 AND 6 OR ticket IS NULL
+ORDER BY ticket DESC LIMIT 5 OFFSET 999991;
+```
+
+Tickets 8, 7, 2, 1 and NULL map to events 999,992, 999,993, 999,998, 999,999
+and 1,000,000. Each query read 1,000,000 entries on 2,930 index pages in
+one pass. Median peak RSS was 1,912 and 1,876 KiB respectively.
+
+`make summaries` compares all nine pages with SQLite 3.53.1 through the CLI,
 Python and Node. Repeat the [memory measurement](#a-million-groups) with
 `RATTLESQL_BIN=bazel-bin/rattlesql python3 tools/footprint.py --index-groups`
-on Linux x86-64. All seven queries read only the index. Page counts exclude schema visits.
+on Linux x86-64. All nine queries read only the index. Page counts exclude schema visits.
 
 ### Distinct pairs
 

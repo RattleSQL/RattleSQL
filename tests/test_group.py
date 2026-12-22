@@ -710,6 +710,47 @@ class GroupTests(DatabaseCase):
                          f"SELECT min(id) FROM t WHERE id=9 HAVING min(id) {test}",
                          f"SELECT count(*) FROM (SELECT k FROM t LIMIT 0) q HAVING count(*) {test}")
 
+    def test_having_group_keys(self):
+        # Turso collects hidden GROUP BY expressions for HAVING too.
+        # Projection order and names need not match the grouping slots.
+        keys = [None, -2**63, -1, 0, 1, 2, 2, 2.5, 2**53+1, 2**63-1]
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,k INTEGER,v INTEGER); CREATE INDEX ix ON t(k)", 512,
+                    [(i, k, i%3) for i, k in enumerate(keys*15)])
+        for hint in ("", "INDEXED BY ix", "NOT INDEXED"):
+            source = f" FROM t {hint} GROUP BY k HAVING "
+            for test in ("k>=2 AND count(*)>=15", "t.k IS NULL OR k=-1", "NOT k", "k IS TRUE",
+                         "k NOT BETWEEN 0 AND 2", "k IN (-1,NULL,2.5)", "NOT (k>=2 OR k IS NULL)",
+                         "k > 9007199254740992", "k < count(*)", "count(*) > k", "count(*) IS NOT k",
+                         "min(id) FILTER (WHERE id>5) IS k", "k+1>=count(*)-1"):
+                self.compare("SELECT k,count(*)" + source + test + " ORDER BY k DESC",
+                             "SELECT count(*)" + source + test + " ORDER BY k",
+                             "SELECT k,count(*) OVER () AS kept" + source + test + " ORDER BY k LIMIT 4 OFFSET 1")
+            self.compare(f"SELECT k AS a,count(*) AS n FROM t {hint} GROUP BY a HAVING a<n ORDER BY a",
+                         f"SELECT k AS a FROM t {hint} GROUP BY 1 HAVING k=2 OR a IS NULL ORDER BY 1",
+                         f"SELECT count(*) AS k FROM t {hint} GROUP BY t.k HAVING k>2 ORDER BY t.k")
+        self.compare("SELECT v,count(*) FROM t GROUP BY k,v HAVING k>v OR v=0 ORDER BY k,v",
+                     "SELECT k,v FROM t GROUP BY v,k HAVING k=v ORDER BY k,v",
+                     "SELECT a.k,count(*) FROM t a JOIN t b ON a.id=b.id GROUP BY a.k HAVING a.k>0 ORDER BY a.k",
+                     "SELECT k,count(*) FROM t WHERE id<0 GROUP BY k HAVING k IS NULL",
+                     "SELECT k FROM (SELECT k FROM t ORDER BY id LIMIT 12) q GROUP BY k HAVING k>=0 ORDER BY k")
+
+    def test_having_group_key_errors(self):
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,k INTEGER,v INTEGER,s TEXT,r REAL)", 512,
+                    [(1, 1, 2, "1", 1.5)])
+        for tail in ("GROUP BY k HAVING v>0", "GROUP BY k HAVING count(*)>v",
+                     "GROUP BY k HAVING k.id>0", "GROUP BY s HAVING s=1", "GROUP BY r HAVING r>0",
+                     "GROUP BY id HAVING id=1", "GROUP BY k HAVING k='1'", "HAVING k=1",
+                     "GROUP BY k HAVING k IN ('a')", "GROUP BY k HAVING sum(v)>0 OR k=v"):
+            self.cli("SELECT count(*) FROM t " + tail + " LIMIT 0", error=True)
+        self.cli("SELECT a.k FROM t a JOIN t b ON a.id=b.id GROUP BY a.k HAVING k=1 LIMIT 0", error=True)
+        for bad in ("bad", b"bad"):
+            self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,k INTEGER); CREATE INDEX ix ON t(k)",
+                        512, [(1, 0), (2, bad)])
+            for hint in ("INDEXED BY ix", "NOT INDEXED"):
+                for test in ("k", "NOT k", "k=0", "count(*)<k", "k+1=0"):
+                    sql = f"SELECT k FROM t {hint} GROUP BY k HAVING {test} ORDER BY k LIMIT 1"
+                    self.assertIn("numeric group key", self.cli(sql, error=True))
+
     def test_having_truth(self):
         # As in Turso's IsTrue, IS TRUE uses nonzero truth. Ordinary
         # equality to TRUE still compares to the integer 1.

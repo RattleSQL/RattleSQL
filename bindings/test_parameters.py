@@ -423,6 +423,24 @@ class TypedParameters(unittest.TestCase):
                     self.compare_page(ref, db, sql, (cutoff, second, second, bound, offset))
         self.assertEqual(self.path.read_bytes(), self.image)
 
+    def test_having_group_key_pages(self):
+        # Use the key through an alias, then omit it from the output entirely.
+        # An empty FILTER leaves a NULL minimum on either side of a comparison.
+        tests = ("{} IS ?", "{} IN (?,NULL)", "{}>=?", "{} NOT BETWEEN ? AND 2", "{}<count(*)-?",
+                 "NOT ({}=? OR count(*)>1)", "{} IS min(id) FILTER (WHERE id>?)",
+                 "min(id) FILTER (WHERE id>?)>{}")
+        with closing(sqlite3.connect(self.path.as_uri() + "?mode=ro&immutable=1", uri=True)) as ref, \
+                closing(rattlesql.connect_image(self.image)) as db:
+            for hint, test, bound, cutoff, offset in product(("", "INDEXED BY pair_key", "NOT INDEXED"), tests,
+                    (None, -2**63, -1, 0, 1, 2, 2**63-1), (None, -2**63, 1, 4, 2**63-1), (0, 1, 5)):
+                source = f" FROM pairs {hint} GROUP BY y HAVING "
+                tail = " OR count(*) FILTER (WHERE id>?)=1 ORDER BY y LIMIT ? OFFSET ?"
+                args = [bound, cutoff, 2, offset]
+                self.compare_page(ref, db, "SELECT count(*)" + source + test.format("y") + tail, args)
+                self.compare_page(ref, db, "SELECT y AS k,count(*) OVER () AS kept" + source +
+                                  test.format("k") + tail, args)
+        self.assertEqual(self.path.read_bytes(), self.image)
+
     def test_having_numeric_truth(self):
         # An empty filtered count is zero. An empty MIN is NULL. Compare
         # IS TRUE with an ordinary equality, a bound integer and a bare test.
