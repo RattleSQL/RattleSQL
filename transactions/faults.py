@@ -11,6 +11,7 @@ import batches
 import crash
 import retry
 import sequence
+import sql_crash
 
 # Invocation order, path, and (for positioned calls) byte count and offset.
 # A failure that moves to a different operation must fail the test.
@@ -91,31 +92,45 @@ def trace(mode, sequence, failure=None):
         crash.require(balances == (crash.NEW if committed else crash.OLD), (mode, failure, balances))
 
 
-def resize_calls(grow):
+def resize_calls(grow, index=False):
     # Exercise both a rollback after extending and a rollback after
     # shrinking. The latter has two distinct ftruncate calls.
-    old, new = (3, 7) if grow else (7, 3)
-    log = 4096 + 4104 * old
-    def pages(n):
-        return [f"pwrite64 db 4096@{i * 4096}" for i in range(n)]
+    if index:
+        # The first table leaf and table root do not change. Page three
+        # changes type, the right table leaf changes, and two children
+        # appear or disappear. The journal saves only modified old pages.
+        small, large = (5, (1, 3, 5)), (7, (1, 3, 5, 6, 7))
+    else:
+        small, large = (3, (1, 2, 3)), (7, (1, 2, 3, 4, 5, 6, 7))
+    (old, saved), (new, writes) = (small, large) if grow else (large, small)
+    log = 4096 + 4104 * len(saved)
+
+    def pages(numbers):
+        return [f"pwrite64 db 4096@{(n-1) * 4096}" for n in numbers]
+
     return [
         "openat dir", "openat db", f"pwrite64 db {old * 4096}@0", "fsync db", "fsync dir",
         "fcntl db", f"pread64 db {old * 4096}@0", "openat journal",
         f"pwrite64 journal {log - 1}@1", "fsync journal", "pwrite64 journal 1@0",
-        "fsync journal", "fsync dir", *pages(new),
+        "fsync journal", "fsync dir", *pages(writes),
         *([] if grow else [f"ftruncate db {new * 4096}"]),
         "fsync db", f"pread64 db {new * 4096}@0", "openat journal", f"pread64 journal {log}@0",
-        *pages(old), f"ftruncate db {old * 4096}", *FINISH,
+        *pages(saved), f"ftruncate db {old * 4096}", *FINISH,
     ]
 
 
-def resize_faults():
+def resize_faults(index=False):
     counts = Counter()
     sites = 0
     for grow in (True, False):
-        rows, edits = batches.resize(grow)
+        if index:
+            rows, after = sql_crash.reference(*sql_crash.index_resize(not grow))
+            edits = [("insert", *after[-1])] if grow else [("delete", rows[-1][0])]
+            crash.require(batches.reference(rows, edits) == after, "index resize fixture drift")
+        else:
+            rows, edits = batches.resize(grow)
         args = batches.encode(rows, edits)
-        calls = resize_calls(grow)
+        calls = resize_calls(grow, index)
         with TemporaryDirectory(prefix="rattlesql-resize-") as tmp:
             root = Path(tmp).resolve()
             attempt(root, "rollback", args, calls, None)
@@ -123,7 +138,7 @@ def resize_faults():
             for i, call in enumerate(calls):
                 if call.startswith("ftruncate "):
                     errors = ["EIO"]
-                elif call.startswith("pwrite64 db 4096@") and int(call.split("@")[1]) >= 12288:
+                elif call.startswith("pwrite64 db 4096@") and (index or int(call.split("@")[1]) >= 12288):
                     errors = ["EIO", "ENOSPC"]
                 else:
                     continue
@@ -135,7 +150,8 @@ def resize_faults():
                     crash.require((folder / "transfer.db-journal").exists(), "lost journal")
                     crash.require(batches.restored(folder, args, rows) == original, "resize drift")
                     counts[error] += 1
-    print(f"resize    {sites:2} calls   " + "   ".join(f"{name} × {n}" for name, n in counts.items()))
+    label = "index" if index else "resize"
+    print(f"{label:9} {sites:2} calls   " + "   ".join(f"{name} × {n}" for name, n in counts.items()))
 
 
 def lost_reply_faults():
@@ -199,6 +215,7 @@ def main():
         print(f"{mode:8}  {len(sequence) - start:2} calls   " +
               "   ".join(f"{name} × {n}" for name, n in counts.items()))
     resize_faults()
+    resize_faults(index=True)
     lost_reply_faults()
     shared_faults()
     print("Both engines recovered identical files. A failed directory sync after commit kept the new balances.")

@@ -13,9 +13,10 @@ Keep M15 focused on wrong answers and queries needed by those applications. Defe
 [v0.2.0](docs/release.md) ships a read-only CLI and experimental SDK. Keep the [writer](writer/README.md)
 and [transaction harness](docs/transactions.md) confined to disposable files.
 
-**Next action.** Add repeated index resizes to transactions/sequence.py on a single disposable inode.
-Cross 185/186 and 371/372 full-width entries with both supplied rows and receipts. Compare every restart
-against SQLite. Keep the default history reproducible. Run make crash-verify power-test.
+**Next action.** Generalize the fixed indexed SQL schema in writer/src/script.rt and writer/src/indexed.rt.
+Start with user-named table, key, rank, text and unique index. Rebuild quoted DDL and keep fixed items byte-identical.
+Test wrong targets, quoted identifiers and SQLite edits in writer/test_script.py. Run make writer-test crash-verify.
+Keep existing-file and receipt modes restricted to the canonical items fixture.
 
 ## SQLite replacement gates
 
@@ -436,8 +437,9 @@ languages and the acceptance details are working proposals.
     Run `make window-scale window-filter-scale` to [widen frames](docs/measurements.md#moving-counts) on 65,536 rows.
 
 - [ ] M16. Transactions beyond the fixed fixture.
-  - Design a second indexed schema and multi-page index updates. Require byte-level recovery tests
-    across splits, rollback, reuse and injected errors. Keep writes disposable until release review.
+  - [Repeated splits](docs/transactions.md#repeated-index-splits) matched across 2,048 restarts and two boundaries.
+    Keep the 35 [failed calls](docs/transactions.md#failed-system-calls) for index resizes and undo.
+  - Add a second indexed schema. Keep writes disposable until release review.
 
 - [ ] M17. Track compatibility and performance across read-only releases.
   - [x] RattleSQL matches SQLite on 450 [bound queries](docs/dialect.md#three-engines) and 13,415 rows.

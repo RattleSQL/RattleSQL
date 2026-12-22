@@ -34,7 +34,8 @@ owns all Rattle journal and database writes. [The harness](crash.py) owns observ
   with `make crash-counterexample`. The harness accepts `--json` after the two binary paths for recording.
   Only replay the deliberate mutation on the disposable fixture after checking the failed shrink clause.
 - Run `make fault-test` for syscall changes. Check the baseline strace against the protocol before
-  changing the expected file, offset or ordinal. Never accept a failure without evidence of injection.
+  changing the expected file, offset or ordinal. For index resizes account for unchanged pages
+  two and four. Check old journal records separately from the new page writes. Never accept a failure without evidence of injection.
 - `make power-test` enumerates a finite model. Keep an incorrect ordering that loses credits as a
   negative control. Revisit atomic sector size, checkpoints and sync assumptions when changing write order.
   For the flight log, vary persisted length separately from page bytes. Cover extension, truncation
@@ -54,6 +55,8 @@ owns all Rattle journal and database writes. [The harness](crash.py) owns observ
   on the journal-free copy. They must disagree between page writes and agree after either recovery.
 - [Sequences](sequence.py) keep a single inode across batches. Preserve independent SQLite transactions
   and compare bytes after every interruption. Choose checkpoints that the generated edits guarantee.
+  For --index-boundary keep full-width even keys in the base population and one transient odd key.
+  Check both layouts with test_repeated_index_resizes and keep the default seed history unchanged.
   A table root or index can stay unchanged. Run `make sequence-test` and retain the failing seed and step.
 - Check the `--from-file` path without sending the starting rows. A receipt must be acknowledged
   before journal creation. Use [test_receipt.py](test_receipt.py) to compare both restart paths with

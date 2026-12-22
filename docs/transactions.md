@@ -206,11 +206,12 @@ a different call trips or execution proceeds past the fault.
 | Transfer after fixture setup | 14 | 14 | 11 | 1 |
 | Recovery after database sync | 12 | 12 | 5 | 1 |
 | Truncate and extend during edits and undo | 11 | 11 | 8 | 0 |
+| Index split and collapse during edits and undo | 19 | 19 | 16 | 0 |
 | Confirm a commit after losing the reply | 1 | 1 | 1 | 0 |
 | [Shared reader](#holding-a-read-lock) | 6 | 6 | 0 | 2 |
 
 On Linux with strace 6.13 and SQLite 3.53.1, the two engines recovered
-identical files in all 65 writer and recovery cases. Eight more injections
+identical files in all 100 writer and recovery cases. Eight more injections
 cover the read-only open, three lock calls and two reads. The database
 stayed unchanged. Only failure on the second read could follow a result.
 
@@ -608,6 +609,37 @@ Of the 512 interrupted batches, 64 lost a second process during recovery.
 SQLite and RattleSQL restarted on independent copies of each interrupted
 state. All 512 pairs matched byte for byte. The controller knew which
 operations had been attempted. It never retried an unacknowledged commit.
+
+### Repeated index splits
+
+What happens when a table keeps gaining and losing the one row that
+forces an index split? With eight-byte rowids and ranks, adding row 186
+turns the root into a parent with two children. Adding row 372 to a
+larger fixture requires a third child. Each run shuffles the initial
+ranks and varies the inserted row’s position in both trees.
+
+| Rows | Database pages | Index leaves |
+| --- | --- | --- |
+| 185 to 186 | 5 to 7 | 1 to 2 |
+| 371 to 372 | 8 to 9 | 2 to 3 |
+
+For each boundary we ran 1,024 batches with supplied rows and another
+1,024 with receipts. Each run committed 160 extensions and 160 shrinks
+on one file. SQLite and RattleSQL recovered identical bytes on all
+2,048 restarts across the four runs. Each run also rejected 128 batches
+that tried to reuse an occupied rank after a valid edit.
+
+Reproduce with SQLite 3.53.1, seed 1949 and the checked binaries.
+These fixtures rebuild complete images in memory before writing changed pages.
+
+```sh
+make crash-verify
+export RATTLESQL_BIN=bazel-bin/rattlesql RATTLESQL_TX=bazel-bin/transactions/transactions
+for n in 185 371; do
+  python3 transactions/sequence.py --index-boundary "$n"
+  python3 transactions/sequence.py --index-boundary "$n" --from-file
+done
+```
 
 ### 100 seeds
 

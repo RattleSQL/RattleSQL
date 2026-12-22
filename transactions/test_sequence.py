@@ -29,6 +29,16 @@ class Sequences(unittest.TestCase):
                 self.assertGreater(counts["grow"], 0)
                 self.assertGreater(counts["shrink"], 0)
 
+    def test_repeated_index_resizes(self):
+        for boundary in (185, 371):
+            with self.subTest(boundary=boundary):
+                supplied = sequence.run(1949, 32, boundary=boundary)
+                direct = sequence.run(1949, 32, from_file=True, boundary=boundary)
+                self.assertEqual(supplied, direct)
+                self.assertEqual((direct["grow"], direct["shrink"]), (5, 5))
+                self.assertEqual((direct["kills"], direct["restarts"]), (18, 16))
+                self.assertEqual((direct["lost-ack"], direct["UNIQUE"]), (2, 4))
+
     def test_report_combines_independent_databases(self):
         script = Path(__file__).with_name("sequence.py")
         raw = subprocess.check_output([sys.executable, script, "--seeds", "2", "--seed", "0",
