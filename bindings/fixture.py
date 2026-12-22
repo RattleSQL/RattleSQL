@@ -45,6 +45,8 @@ def _queue_split(root, compare, descending):
         # Keep the full-width boundary in SQL. The Node test transport uses
         # JSON numbers for small offsets, and tags result integers as strings.
         queries = [queries[0], (grouped, (0,)), (grouped + " DESC", (0,)),
+                   ("SELECT count(*) FROM jobs a INDEXED BY queue WHERE a.pk NOT IN "
+                    "(SELECT priority FROM jobs INDEXED BY queue)", ()),
                    ("SELECT count(*) FROM jobs a INDEXED BY queue WHERE NOT EXISTS "
                     "(SELECT 1 FROM jobs b INDEXED BY queue WHERE b.priority=a.pk)", ()),
                    ("SELECT count(DISTINCT priority),min(pk),max(pk) FROM jobs INDEXED BY queue "
@@ -1241,6 +1243,14 @@ def parameter_cases(path):
                       ("SELECT label = ?,id FROM names WHERE id>? ORDER BY id", ["", 100]),
                       ("WITH q AS (SELECT s=? AS flag,count(*) AS n FROM sample GROUP BY flag) "
                        "SELECT flag,n FROM q WHERE n>=? ORDER BY n,flag", ["7",1]),
+                      ("SELECT pk,title FROM jobs WHERE pk IN (SELECT priority FROM jobs INDEXED BY queue) "
+                       "ORDER BY pk DESC LIMIT ? OFFSET ?", [3, 1]),
+                      ("SELECT count(*) FROM jobs INDEXED BY queue WHERE pk IN "
+                       "(SELECT priority FROM jobs INDEXED BY queue) LIMIT ?", [1]),
+                      ("SELECT pk FROM jobs WHERE priority NOT IN (SELECT y FROM pairs INDEXED BY pair_key) "
+                       "ORDER BY pk LIMIT ?", [5]),
+                      ("SELECT pk FROM jobs WHERE priority IN (SELECT y FROM pairs NOT INDEXED) "
+                       "ORDER BY pk LIMIT ?", [4]),
                       ("SELECT count(*) FROM jobs a INDEXED BY queue WHERE EXISTS "
                        "(SELECT b.title FROM jobs b INDEXED BY queue WHERE b.priority=a.pk) LIMIT ?", [1]),
                       ("SELECT count(*) FROM jobs a WHERE NOT EXISTS "

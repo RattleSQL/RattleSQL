@@ -3775,7 +3775,8 @@ fn membership_query(t: &mut Tokens<'_>, schema: &[Row], outer: &Table, visible: 
     let (right, ddl) = crate::find_table(schema, &name)?;
     let table = columns(ddl)?;
     if table.leading.is_some() { return Err(PrepareError::Sql("expected rowid table in IN subquery")); }
-    let source = match alias(t, true)? { Some(a) => a, None => name };
+    let source = match alias(t, true)? { Some(a) => a, None => name.to_string() };
+    let hint = index_hint(t)?;
     let scope = Scope { result: false, left: source, sources: Vec::new(), merged: Vec::new(), booleans: visible.booleans, labels: Vec::new() };
     let slot = subquery_key(output, &table, &scope)?;
     // Like Turso's finish_in_subquery_plan, resolve the comparison
@@ -3792,8 +3793,20 @@ fn membership_query(t: &mut Tokens<'_>, schema: &[Row], outer: &Table, visible: 
     let width = table.cols.len();
     let mut bounds = Bounds::all();
     let pair = subquery_filter(t, outer, visible, &table, &scope, params, next, &mut bounds.program)?;
-    plan_filter(&mut bounds, &table)?;
     t.expect(")")?;
+    // Check before plan_filter can move predicates into table bounds. A complete
+    // key scan collects NULLs and duplicates in either physical order.
+    if pair.is_none() && bounds.program.is_empty() && slot < width
+        && matches!(kind, crate::join::Subquery::In) && !matches!(hint, Some(Indexed::NotIndexed)) {
+        if let Some((root, _)) = seek_candidate(schema, &name, &table.cols[slot].name, &hint, true) {
+            bounds.access = Access::KeyScan;
+            return Ok(Some(crate::join::Membership { right: root, bounds, slot: 0, width: 2, left, negate, kind }));
+        }
+    }
+    if matches!(hint, Some(Indexed::IndexedBy(_))) {
+        return Err(PrepareError::Sql("requested index cannot cover IN"));
+    }
+    plan_filter(&mut bounds, &table)?;
     let kind = if let Some((group, inner)) = pair {
         if !matches!(kind, crate::join::Subquery::In) {
             return Err(PrepareError::Sql("correlated IN requires INTEGER keys"));
@@ -5223,11 +5236,11 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
         return Ok(Plan { constants: None, transforms, membership, calculations, root, bounds, slots, real, column_names, join, sort, groups: None });
     }
 
-    // COUNT(*) with a rowid correlation needs only the rowid suffix.
+    // COUNT(*) with a rowid membership test needs only the rowid suffix.
     // Use a narrow, complete index without promising its traversal order.
     if count && !matches!(hint, Some(Indexed::NotIndexed)) {
         if let Some(sub) = &membership {
-            if sub.left.is_none() && matches!(sub.kind, crate::join::Subquery::Exists) {
+            if sub.left.is_none() && matches!(sub.kind, crate::join::Subquery::Exists | crate::join::Subquery::In) {
                 for col in cols {
                     if col.integer && !col.alias && col.binary() {
                         if let Some((index, _)) = seek_candidate(schema, &name, &col.name, &hint, true) {

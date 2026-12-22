@@ -13,8 +13,8 @@ Keep M15 focused on wrong answers and queries needed by those applications. Defe
 [v0.2.0](docs/release.md) ships a read-only CLI and experimental SDK. Keep the [writer](writer/README.md)
 and [transaction harness](docs/transactions.md) confined to disposable files.
 
-**Next action.** Let unfiltered integer IN and NOT IN read a single inner key through KeyScan.
-In membership_query in src/sql.rt, resolve inner index hints and preserve NULL membership and the empty set.
+**Next action.** Support IS NULL and IS NOT NULL on the indexed integer IN key in membership_query.
+Use the jobs fixture in tools/indexes.py. Check that filtering NULLs restores the 512 missing priorities.
 Keep test_not_in_null_index_direction separate from parity counts. Run make verify indexes membership bindings-test.
 Keep existing-file and receipt modes restricted to the canonical items fixture.
 
@@ -61,7 +61,7 @@ The C API accepts paths and complete byte images. Column names arrive before sca
   shared library, then the current packages in fresh processes. Set `RATTLESQL_PREVIOUS` to reuse old builds.
   New drivers reject the old engine on import. Node must resolve native symbols before the first query.
 - `make bindings-corpus bindings-node-corpus` compares [91 queries](docs/corpus.md) with SQLite.
-  [1,580 binding cases](bindings/fixture.py) also compare integer, text, BLOB and NULL parameters on both sources.
+  [1,584 binding cases](bindings/fixture.py) also compare integer, text, BLOB and NULL parameters on both sources.
   [BINARY equality and text ranges](docs/indexes.md#text-and-blob-parameters) can use a covering index.
   `make bindings-indexes` compares the Linux read traces with scans. Byte seeks need BINARY.
   [Parameter slices](bindings/README.md#what-was-checked) have checked bounds and contents.

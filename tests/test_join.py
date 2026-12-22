@@ -727,6 +727,34 @@ class JoinTests(DatabaseCase):
             self.cli(f"SELECT id FROM a WHERE {test}", error=True)
         self.compare('SELECT id FROM a WHERE "null" IN (SELECT "null" FROM b WHERE a.id=b.id)')
 
+    def test_integer_membership_indexes(self):
+        for order in ("ASC", "DESC"):
+            self.create(f"""CREATE TABLE a(id INTEGER PRIMARY KEY,k INTEGER);
+                CREATE TABLE b(id INTEGER PRIMARY KEY,unused TEXT,k INTEGER);
+                INSERT INTO a VALUES(-9223372036854775808,NULL),(0,3),(1,0),(2,7),(9223372036854775807,1);
+                CREATE INDEX outer_keys ON a(k DESC);
+                CREATE INDEX ix ON b(k {order});
+                CREATE INDEX partial ON b(k) WHERE k>0;
+                CREATE INDEX composite ON b(k,unused);""", 512)
+            for state in ("empty", "duplicates", "nulls"):
+                with closing(sqlite3.connect(self.file)) as db:
+                    if state == "duplicates":
+                        db.executescript("""WITH RECURSIVE n(i) AS (VALUES(0) UNION ALL SELECT i+1 FROM n WHERE i<1200)
+                            INSERT INTO b SELECT i,'job',i%4 FROM n;
+                            INSERT INTO b(k) VALUES(-9223372036854775808),(9223372036854775807);""")
+                    if state == "nulls":
+                        db.executescript("DELETE FROM b; INSERT INTO b(k) VALUES(NULL),(NULL);")
+                for op in ("IN", "NOT IN"):
+                    for hint in ("", "INDEXED BY ix", "NOT INDEXED"):
+                        rhs = f"{op} (SELECT x.k FROM b AS x {hint})"
+                        self.compare(f"SELECT id,k FROM a WHERE k {rhs} ORDER BY id",
+                                     f"SELECT id FROM a WHERE id {rhs} ORDER BY id DESC LIMIT 3 OFFSET 1",
+                                     f"SELECT count(*) FROM a INDEXED BY outer_keys WHERE id {rhs}")
+            for body in ("k FROM b INDEXED BY partial", "k FROM b INDEXED BY composite",
+                         "k FROM b INDEXED BY absent", "id FROM b INDEXED BY ix",
+                         "k FROM b INDEXED BY ix WHERE id>0", "k FROM b INDEXED BY ix WHERE id=a.id"):
+                self.assertIn("cannot cover IN", self.cli(f"SELECT id FROM a WHERE id IN (SELECT {body})", error=True))
+
     def test_not_in_null_index_direction(self):
         # SQLite 3.46.1 and 3.53.1 can return id 1 for the DESC plan alone.
         # Compare with the unindexed database and report any plan difference separately.
@@ -746,6 +774,9 @@ class JoinTests(DatabaseCase):
                     print(f"NOT IN with NULL: SQLite {sqlite3.sqlite_version} {order} returned {rows}, "
                           "unindexed reference []")
             self.assertEqual(self.cli(sql), "")
+            self.assertEqual(self.cli(sql.replace("FROM b", "FROM b NOT INDEXED")), "")
+            if order:
+                self.assertEqual(self.cli(sql.replace("FROM b", "FROM b INDEXED BY ix")), "")
             self.compare(sql.replace("SELECT k FROM b", "SELECT k FROM b WHERE k IS NOT NULL"),
                          sql.replace("NOT IN", "IN"))
 
@@ -754,6 +785,9 @@ class JoinTests(DatabaseCase):
                     "INSERT INTO a VALUES(1); INSERT INTO b VALUES(1.25)")
         sql = "SELECT id FROM a WHERE id IN (SELECT k FROM b)"
         self.assertIn("integer", self.cli(sql, error=True))
+        with closing(sqlite3.connect(self.file)) as db:
+            db.execute("CREATE INDEX ix ON b(k DESC)")
+        self.assertIn("stored integer keys", self.cli(sql.replace("FROM b", "FROM b INDEXED BY ix"), error=True))
         self.create("""CREATE TABLE a(id INTEGER PRIMARY KEY); CREATE TABLE b(k INTEGER);
                        INSERT INTO a VALUES(1);
                        WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<=65536)
@@ -770,6 +804,8 @@ class JoinTests(DatabaseCase):
                        CREATE INDEX ix ON b(k DESC);""")
         for neg in ("", "NOT "):
             query = f"SELECT id FROM a WHERE {neg}EXISTS (SELECT 1 FROM b INDEXED BY ix WHERE b.k=a.id)"
+            self.assertIn("subquery row limit", self.cli(query, error=True))
+            query = f"SELECT id FROM a WHERE id {neg}IN (SELECT k FROM b INDEXED BY ix)"
             self.assertIn("subquery row limit", self.cli(query, error=True))
 
     def test_derived_projection_and_count(self):

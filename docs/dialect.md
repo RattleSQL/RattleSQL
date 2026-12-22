@@ -1146,6 +1146,14 @@ Each plan reads 65,536 jobs and 4,096 priorities once, excluding schema reads.
 The two indexes store priority and rank respectively, each beside a rowid.
 The rank itself can be NULL. Its rowid still identifies a priority.
 
+Changing the predicate to `p.id IN (SELECT priority FROM jobs)` finds the same
+3,584 priorities with jobs and costs the same page visits. But `NOT IN`
+returns **zero** in RattleSQL. Some jobs have a NULL priority, so each
+of the 512 missing IDs has an unknown result. SQLite 3.53.1 returns zero
+before the index is created and 512 with the descending index.
+The runner reports this [difference](cli.md#tables-and-filters)
+separately and checks all RattleSQL plans against the unindexed result.
+
 ### Matching an album and genre
 
 The [correlated IN query](cli.md#tables-and-filters) finds **520 tracks** whose album has a recording

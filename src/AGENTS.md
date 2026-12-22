@@ -234,7 +234,9 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   remaining inner predicates and a complete index. Only rowid counts can use the outer rowid suffix.
   Either index direction works because KeyScan consumes the whole tree. Charge NULLs and duplicates
   before building the set. Report the inner scan first and continue progress into the outer scan.
-  Run test_descending_exists, test_membership_limits and test_descending_exists_progress.
+  Check integer IN eligibility before plan_filter moves predicates into table bounds. Keep the
+  unindexed SQLite reference for NOT IN with NULLs. Even NOT INDEXED can use the descending index.
+  Run test_integer_membership_indexes, test_membership_limits and test_descending_membership_progress.
   Keep count shortcuts off for compound filters on both tree layouts. Test [nested conditions](../tests/test_sql.py).
 - Keep bound text and BLOB bytes owned by the statement. Compare only within a storage class under
   BINARY collation. Check index collation too. Reuse each spilled probe across both boundaries and
@@ -340,7 +342,7 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   An explicit COLLATE can change which equal value SQLite reads first. Keep the separate sort.
   Read the final OFFSET after derived::combine, skip after HAVING, and never stop checking the index
   when the page fills. Test adjacent offsets in test_ordered_count_page and test_ordered_count_pages.
-  Use GroupKeys for a seek on the grouping column. KeyScan can test the rowid suffix for EXISTS
+  Use GroupKeys for a seek on the grouping column. KeyScan can test rowids for EXISTS or integer IN
   and must still traverse the entire index. Check test_exists_indexes and test_group_probe_progress.
   Keep numeric equality distinct from BETWEEN with equal endpoints. For DESC the latter can select
   a different storage class. Test one IN item and a repeated item in test_ordered_count_ranges.

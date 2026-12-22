@@ -379,7 +379,7 @@ def grouped_counts(path):
           f"on {pages:,} index pages. Each query made one pass.")
 
 
-def descending_exists(path):
+def descending_membership(path):
     """Count priorities with jobs. Both sides of the semi-join have a narrow DESC index."""
     with closing(sqlite3.connect(path)) as db:
         db.executescript("""
@@ -390,6 +390,12 @@ def descending_exists(path):
             INSERT INTO priorities SELECT i,CASE WHEN i%13<>0 THEN i%4 END, printf('%080d',i) FROM n;
             WITH RECURSIVE n(i) AS (VALUES(0) UNION ALL SELECT i+1 FROM n WHERE i<65535)
             INSERT INTO jobs SELECT i,CASE WHEN i%8<>0 THEN i%4096 END,printf('%080d',i) FROM n;
+        """)
+        # SQLite may still use the DESC index for NOT IN with a NOT INDEXED
+        # hint. Capture the reference before the index exists.
+        member = "SELECT count(*) FROM priorities p {0} WHERE p.id {1}IN (SELECT priority FROM jobs {2})"
+        baseline = {neg: db.execute(member.format("", neg, "")).fetchall() for neg in ("", "NOT ")}
+        db.executescript("""
             CREATE INDEX ranks ON priorities(rank DESC);
             CREATE INDEX queue ON jobs(priority DESC);
         """)
@@ -397,8 +403,16 @@ def descending_exists(path):
         pages = dict(db.execute("SELECT name,count(*) FROM dbstat GROUP BY name"))
         query = ("SELECT count(*) FROM priorities p {} WHERE {}EXISTS "
                  "(SELECT 1 FROM jobs j {} WHERE j.priority=p.id)")
-        answers = [(neg, db.execute(query.format("", neg, "")).fetchall()) for neg in ("", "NOT ")]
-    for neg, answer in answers:
+        answers = []
+        for neg, reference in baseline.items():
+            answers.append((neg + "EXISTS", query, neg, db.execute(query.format("", neg, "")).fetchall()))
+            indexed = db.execute(member.format("", neg, "")).fetchall()
+            if indexed != reference:
+                if not neg:
+                    raise ValueError(f"unexpected SQLite IN difference: {indexed} vs {reference}")
+                print(f"SQLite NOT IN with NULL: DESC {indexed}, unindexed {reference}. Using unindexed reference.")
+            answers.append((neg + "IN", member, neg, reference))
+    for label, query, neg, answer in answers:
         for left, right, outer, inner in (
                 ("NOT INDEXED", "NOT INDEXED", "priorities", "jobs"),
                 ("NOT INDEXED", "INDEXED BY queue", "priorities", "queue"),
@@ -409,7 +423,7 @@ def descending_exists(path):
             work = measure(path, sql, answer, roots[inner], table=roots[outer])
             if work != [(pages[inner], 65536), (pages[outer], 4096)]:
                 raise ValueError(f"expected one pass per input for {sql}, got {work}")
-            print(f"{neg}EXISTS: {answer[0][0]:,} priorities, {inner} + {outer}: {sum(p for p, _ in work):,} pages")
+            print(f"{label}: {answer[0][0]:,} priorities, {inner} + {outer}: {sum(p for p, _ in work):,} pages")
 
 
 def descending_pages(path):
@@ -667,5 +681,5 @@ if __name__ == "__main__":
         check_lists(Path(temp))
         check_orders(Path(temp))
         grouped_counts(Path(temp) / "groups.db")
-        descending_exists(Path(temp) / "jobs.db")
+        descending_membership(Path(temp) / "jobs.db")
         descending_pages(Path(temp) / "groups.db")
