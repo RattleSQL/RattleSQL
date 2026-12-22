@@ -344,9 +344,9 @@ def run(app, env):
         # request. As with the import sweep, keep them out of the totals.
         if check(app, env, node, wheel, "Title cutoffs", indexed, catalogue.TITLE_CUTS) != 4:
             raise ValueError("expected four cumulative title counts")
-        ranges = [(name, sql, params) for name, sql, params, _ in catalogue.TITLE_RANGES]
+        ranges = [(name, sql, params) for name, sql, params, _ in catalogue.TITLE_RANGES + catalogue.TITLE_INTERVALS]
         count = check(app, env, node, wheel, "Title ranges", indexed, ranges)
-        if (len(ranges), count) != (6, 23):
+        if (len(ranges), count) != (14, 43):
             raise ValueError("review indexed title pages")
         total += count
         queries_run += len(ranges)

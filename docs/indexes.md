@@ -702,7 +702,7 @@ matches. Use `ORDER BY Name DESC, TrackId DESC` to page backwards through ties.
 
 `make catalogue` copies Chinook track IDs and titles into a disposable
 `Titles(TrackId INTEGER PRIMARY KEY, Name TEXT)` table and builds an index
-on Name. Six requests run against SQLite 3.53.1 through the checked CLI,
+on Name. Fourteen requests run against SQLite 3.53.1 through the checked CLI,
 Python and Node.js with a forced scan, a forced index and automatic planning.
 `make turso-compare` repeats the automatic plans on a fresh copy with
 [pyturso 0.8.4](dialect.md#three-engines).
@@ -716,7 +716,25 @@ engines agree. Each count visits 19 index pages in RattleSQL.
 | The Trooper | 3,052 | 3,057 |
 
 Subtracting the 3,000 earlier recordings from 3,057 leaves exactly 57.
-Using `<` at the top would lose all five recordings of “The Trooper”.
+[Try changing either comparison](https://rattlesql.dev/coverage.html#title-range).
+Excluding one end leaves 52 tracks. Excluding both leaves 47. Each count
+reads two index pages and decodes no records.
+
+### Titles starting with “The ”
+
+Which tracks start with the word “The” followed by a space? In BINARY
+order the byte after a space is `!`. Stop just before it.
+
+```sql
+SELECT Name, TrackId FROM Titles
+WHERE Name >= 'The ' AND Name < 'The!'
+ORDER BY Name, TrackId LIMIT 5;
+```
+
+“The 23rd Psalm” comes first. RattleSQL reads **two index pages** and
+decodes five entries. Counting all 210 matches with `count(*)` visits
+three pages and decodes none. Both queries used to scan 3,503 table rows.
+The match is case sensitive. Lowercase “the” falls outside this range.
 
 ### Ten out of a million
 

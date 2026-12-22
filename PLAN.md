@@ -444,9 +444,9 @@ languages and the acceptance details are working proposals.
     across splits, rollback, reuse and injected errors. Keep writes disposable until release review.
 
 - [ ] M17. Track compatibility and performance across read-only releases.
-  - [x] RattleSQL matches SQLite on 438 [bound queries](docs/dialect.md#three-engines) and 13,379 rows.
-    Turso 0.8.4 agrees on 436. Track the two [count pages](docs/dialect.md#paging-through-counts) separately.
-    Preserve the first 52 queries and 269 rows. One query checks all 3,503 titles.
+  - [x] RattleSQL matches SQLite on 446 [bound queries](docs/dialect.md#three-engines) and 13,399 rows.
+    Turso 0.8.4 agrees on 444. Track the two [count pages](docs/dialect.md#paging-through-counts) separately.
+    Keep the first 52 queries and 269 rows. [Range counts](https://rattlesql.dev/coverage.html#title-range) use 2 pages.
     Run make turso-compare with the checked CLI, Python, installed Node and pyturso 0.8.4 on disposable copies.
     On the first 358 reads, RattleSQL matches 355 in order and 3 reordered. Turso matches 357 and refuses 1.
   - [x] [Release comparison](docs/release.md#comparing-releases) runs both CLIs on three applications.

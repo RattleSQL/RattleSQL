@@ -69,7 +69,7 @@ function openRequest() {
     demo.scrollIntoView();
     return;
   }
-  if (item?.matches('#engines, #album-sizes, #album-credits, #parentheses, #queue, #compare-credits, #radio, #rates, #count-pages, #playlist-lengths, #inventory, #library, #title-sets, #credit-list, #extra, #navigation, #frames, #credits, #missing-credits, #spelling, #neighbors, #resume, #new-tracks, #albums, #duration, #filter, #picks, #elements, #records, #playlist-cuts, #discs, #totals, #ties, #limit, #tracks-never-sold, #self-titled, #catalogue details, #issues details, #airports details')) {
+  if (item?.matches('#engines, #title-range, #album-sizes, #album-credits, #parentheses, #queue, #compare-credits, #radio, #rates, #count-pages, #playlist-lengths, #inventory, #library, #title-sets, #credit-list, #extra, #navigation, #frames, #credits, #missing-credits, #spelling, #neighbors, #resume, #new-tracks, #albums, #duration, #filter, #picks, #elements, #records, #playlist-cuts, #discs, #totals, #ties, #limit, #tracks-never-sold, #self-titled, #catalogue details, #issues details, #airports details')) {
     item.open = true;
     item.scrollIntoView();
   }
@@ -969,6 +969,39 @@ function showImports(runs) {
   display();
 }
 
+function showTitleRange({low, high, runs}) {
+  const demo = document.getElementById('title-range');
+  const start = document.getElementById('range-low');
+  const end = document.getElementById('range-high');
+  start.labels[0].textContent = low;
+  end.labels[0].textContent = high;
+  const count = (left, right) => runs.find(run => run.left === left && run.right === right).tracks;
+  const strip = document.getElementById('range-strip');
+  const all = count('>=', '<=');
+  for (let i = 0; i < all; i++) {
+    const dot = append(strip, 'span');
+    if (i < all - count('>', '<=')) dot.dataset.end = 'low';
+    if (i >= count('>=', '<')) dot.dataset.end = 'high';
+  }
+  function display() {
+    const left = start.checked ? '>=' : '>';
+    const right = end.checked ? '<=' : '<';
+    document.getElementById('range-total').textContent = count(left, right) + ' tracks';
+    for (const dot of strip.querySelectorAll('[data-end]')) {
+      dot.classList.toggle('excluded', dot.dataset.end === 'low' ? !start.checked : !end.checked);
+    }
+    const code = document.getElementById('range-sql');
+    code.replaceChildren('SELECT count(*) AS tracks\nFROM Titles\nWHERE Name ');
+    append(code, 'mark', left);
+    append(code, 'span', " '" + low + "'");
+    code.append('\n  AND Name ');
+    append(code, 'mark', right);
+    append(code, 'span', " '" + high + "'");
+  }
+  demo.addEventListener('change', display);
+  display();
+}
+
 function showCountryRanges({sql, runs}) {
   const demo = document.getElementById('country-ranges');
   const notes = [
@@ -1335,14 +1368,15 @@ function showSuites(target, score, {pin, suites}, windowFiles = false) {
 }
 
 async function report() {
-  const [requests, original, rows, apps, example, artists, limits, credits, extra, ties, navigation, frames, neighbors, around, changes, jumps, albums, imports, filters, elements, totals, spelling, counts, search, rates, radio, parentheses, queues, comparisons, states, bands] = await Promise.all(
+  const [requests, original, rows, apps, example, artists, limits, credits, extra, ties, navigation, frames, neighbors, around, changes, jumps, albums, imports, filters, elements, totals, spelling, counts, search, rates, radio, parentheses, queues, comparisons, states, bands, intervals] = await Promise.all(
     [read('catalogue'), read('queries'), read('rows'), read('workloads'), read('unsold'), read('artists'), read('limits'), read('credits'),
-     read('extra'), read('ties'), read('navigation'), read('frames'), read('neighbors'), read('around'), read('changes'), read('jumps'), read('albums'), read('imports'), read('filter'), read('elements'), read('totals'), read('spelling'), read('counts'), read('search'), read('rates'), read('radio'), read('parentheses'), read('queues'), read('comparisons'), read('states'), read('bands')]);
+     read('extra'), read('ties'), read('navigation'), read('frames'), read('neighbors'), read('around'), read('changes'), read('jumps'), read('albums'), read('imports'), read('filter'), read('elements'), read('totals'), read('spelling'), read('counts'), read('search'), read('rates'), read('radio'), read('parentheses'), read('queues'), read('comparisons'), read('states'), read('bands'), read('intervals')]);
   showParentheses(parentheses);
   showQueue(queues);
   showComparisons(comparisons);
   showBillingStates(states);
   showCountryRanges(bands);
+  showTitleRange(intervals);
   showLibrary(search);
   showTitles(search.sets);
   showInventory(search.inventory);

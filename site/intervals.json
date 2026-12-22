@@ -1,0 +1,26 @@
+{
+  "low": "The Number Of The Beast",
+  "high": "The Trooper",
+  "runs": [
+    {
+      "left": ">=",
+      "right": "<=",
+      "tracks": 57
+    },
+    {
+      "left": ">=",
+      "right": "<",
+      "tracks": 52
+    },
+    {
+      "left": ">",
+      "right": "<=",
+      "tracks": 52
+    },
+    {
+      "left": ">",
+      "right": "<",
+      "tracks": 47
+    }
+  ]
+}

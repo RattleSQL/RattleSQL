@@ -2666,17 +2666,38 @@ TITLE_LOW, TITLE_HIGH = "The Number Of The Beast", "The Trooper"
 TITLE_PAGE = ("SELECT Name,TrackId FROM Titles WHERE Name BETWEEN ? AND ? "
               "ORDER BY Name{0},TrackId{0} LIMIT ? OFFSET ?")
 TITLE_RANGES = [
-    ("first titles", TITLE_PAGE.format(""), [TITLE_LOW, TITLE_HIGH, 7, 0], (7, 7)),
-    ("reverse titles", TITLE_PAGE.format(" DESC"), [TITLE_LOW, TITLE_HIGH, 7, 2], (7, 9)),
-    ("one title", TITLE_PAGE.format(""), [TITLE_HIGH, TITLE_HIGH, 5, 0], (5, 5)),
-    ("reversed bounds", TITLE_PAGE.format(""), [TITLE_HIGH, TITLE_LOW, 5, 0], (0, 0)),
+    ("first titles", TITLE_PAGE.format(""), [TITLE_LOW, TITLE_HIGH, 7, 0], (7, 2, 7)),
+    ("reverse titles", TITLE_PAGE.format(" DESC"), [TITLE_LOW, TITLE_HIGH, 7, 2], (7, 2, 9)),
+    ("one title", TITLE_PAGE.format(""), [TITLE_HIGH, TITLE_HIGH, 5, 0], (5, 2, 5)),
+    ("reversed bounds", TITLE_PAGE.format(""), [TITLE_HIGH, TITLE_LOW, 5, 0], (0, 2, 0)),
     ("repeated titles", "SELECT Name,count(*) AS tracks FROM Titles WHERE Name BETWEEN ? AND ? "
-                        "GROUP BY Name HAVING tracks>=? ORDER BY Name", [TITLE_LOW, TITLE_HIGH, 2], (3, 57)),
-    ("title count", "SELECT count(*) AS tracks FROM Titles WHERE Name BETWEEN ? AND ?", [TITLE_LOW, TITLE_HIGH], (1, 0)),
+                        "GROUP BY Name HAVING tracks>=? ORDER BY Name", [TITLE_LOW, TITLE_HIGH, 2], (3, 2, 57)),
+    ("title count", "SELECT count(*) AS tracks FROM Titles WHERE Name BETWEEN ? AND ?", [TITLE_LOW, TITLE_HIGH], (1, 2, 0)),
 ]
 
 
-# An independent check of the six pages. Subtract cumulative counts at
+# A space and '!' are consecutive bytes. This includes exactly titles
+# beginning with 'The ' under BINARY. Exclude the first hit by ID below.
+TITLE_PREFIX = ["The ", "The!"]
+TITLE_COUNTS = {
+    f"titles {left} {right}": (left, right)
+    for left in (">=", ">") for right in ("<=", "<")
+}
+TITLE_INTERVALS = [
+    (name, f"SELECT count(*) AS tracks FROM Titles WHERE Name{left}? AND Name{right}?",
+     [TITLE_LOW, TITLE_HIGH], (1, 2, 0)) for name, (left, right) in TITLE_COUNTS.items()
+] + [
+    ("prefix count", "SELECT count(*) AS tracks FROM Titles WHERE Name>=? AND Name<?", TITLE_PREFIX, (1, 3, 0)),
+    ("prefix page", "SELECT Name,TrackId FROM Titles WHERE Name>=? AND Name<? ORDER BY Name,TrackId LIMIT 5",
+                    TITLE_PREFIX, (5, 2, 5)),
+    ("prefix groups", "SELECT Name,count(*) AS tracks FROM Titles WHERE Name<? AND Name>=? "
+                      "GROUP BY Name ORDER BY Name DESC LIMIT 5", TITLE_PREFIX[::-1], (5, 3, 210)),
+    ("prefix exclusion", "SELECT Name,count(*) AS tracks FROM Titles WHERE Name>=? AND Name<? AND TrackId!=? "
+                         "GROUP BY Name ORDER BY Name LIMIT 5", [*TITLE_PREFIX, 2887], (5, 3, 210)),
+]
+
+
+# An independent check of the pages. Subtract cumulative counts at
 # the two endpoints, including and excluding the five equal recordings.
 TITLE_CUTS = [(f"{op} {end}", f"SELECT count(*) AS tracks FROM Titles WHERE Name{op}?", [end])
               for end in (TITLE_LOW, TITLE_HIGH) for op in ("<", "<=")]
@@ -2698,7 +2719,8 @@ def check_title_ranges(app, env, node, source):
                 cuts.append(answer["rows"][0][0])
             if cuts != [3000, 3005, 3052, 3057]:
                 raise ValueError(f"review duplicate title endpoints: {cuts}")
-            for name, sql, params, (rows, decoded) in TITLE_RANGES:
+            runs = []
+            for name, sql, params, (rows, pages, decoded) in TITLE_RANGES + TITLE_INTERVALS:
                 reference = None
                 for hint in (" NOT INDEXED", " INDEXED BY by_title", ""):
                     query = sql.replace("FROM Titles", "FROM Titles" + hint)
@@ -2708,12 +2730,23 @@ def check_title_ranges(app, env, node, source):
                         reference = answer
                         plan = (roots["Titles"], 22, 3503)
                     else:
-                        plan = (roots["by_title"], 2, decoded)
+                        plan = (roots["by_title"], pages, decoded)
                     if answer != reference or seen != [plan] or cost["rows"] != rows:
                         raise ValueError(f"review {name}{hint}: {answer}, {seen}")
                 if name == "title count" and answer["rows"] != [[cuts[3] - cuts[0]]]:
                     raise ValueError("cumulative title counts disagree with BETWEEN")
+                if name in TITLE_COUNTS:
+                    left, right = TITLE_COUNTS[name]
+                    expected = cuts[3 if right == "<=" else 2] - cuts[0 if left == ">=" else 1]
+                    if answer["rows"] != [[expected]]:
+                        raise ValueError(f"cumulative title counts disagree with {name}")
+                    runs.append({"left": left, "right": right, "tracks": answer["rows"][0][0]})
+                if name == "prefix count" and answer["rows"] != [[210]]:
+                    raise ValueError("review the number of titles starting with 'The '")
                 print(f"title range · {name} · {cost} · scan and forced index agree", flush=True)
+            replay = {"low": TITLE_LOW, "high": TITLE_HIGH, "runs": runs}
+            if replay != json.loads((ROOT / "site/intervals.json").read_text()):
+                raise ValueError("review the four title counts in site/intervals.json")
         if corpus.fingerprint(path) != before or any(path.parent.glob(path.name + "-*")):
             raise ValueError("indexed titles snapshot changed")
 

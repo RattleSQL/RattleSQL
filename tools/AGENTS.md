@@ -261,8 +261,8 @@
   Compare the track IDs for each true result with the corresponding WHERE. Keep NULL separate from 0.
   Compare all titles on the NOCASE copy, including the rows omitted from the spelling demo.
   Build indexed titles separately with BINARY. Match each page against NOT INDEXED and INDEXED BY by_title.
-  Count only the six automatic plans in turso_compare.py. Use TITLE_CUTS to verify the five copies of each
-  endpoint independently. Keep these four controls outside the application totals.
+  Count only automatic plans in turso_compare.py. Use TITLE_CUTS to verify the five copies of each
+  endpoint and all four totals in site/intervals.json. Keep the cumulative controls outside the totals.
   Keep the full compound-select-orderby file separate. Include constant SELECTs without @setup.
   Check all 63 reads and four invalid diagnostics in the CLI and both SDKs. Test changes in test_sql.py.
   Compare site/rates.json to the bound recording queries in catalogue.py. Keep byte counts and

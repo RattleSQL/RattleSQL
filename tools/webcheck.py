@@ -376,6 +376,32 @@ def check_imports(page, url):
     fits(page)
 
 
+def check_title_range(page, url):
+    visit(page, url + "coverage.html#engines", '#engines[open] a[href="#title-range"]')
+    press(page, '#engines a[href="#title-range"]')
+    page.locator("#title-range[open] #range-sql mark").first.wait_for()
+    assert page.locator("#title-range label").all_text_contents() == ["The Number Of The Beast", "The Trooper"]
+
+    def check(left, right, tracks):
+        assert page.inner_text("#range-total") == f"{tracks} tracks"
+        assert page.locator("#range-sql mark").all_text_contents() == [left, right]
+        assert page.locator("#range-sql").evaluate("n => n.scrollWidth <= n.clientWidth")
+        assert page.locator("#range-strip span:not(.excluded)").count() == tracks
+        for side, op in (("low", left), ("high", right)):
+            assert page.locator(f"#range-strip [data-end={side}].excluded").count() == (0 if "=" in op else 5)
+        fits(page)
+
+    check(">=", "<=", 57)
+    press(page, "#range-high", "Space")
+    check(">=", "<", 52)
+    press(page, "#range-low", "Space")
+    check(">", "<", 47)
+    press(page, "#range-high", "Space")
+    check(">", "<=", 52)
+    press(page, "#range-low", "Space")
+    check(">=", "<=", 57)
+
+
 def check_country_ranges(page, url):
     runs = json.loads((SITE / "bands.json").read_text())["runs"]
     visit(page, url + "coverage.html#engines", '#engines[open] a[href="#country-ranges"]')
@@ -618,7 +644,7 @@ def coverage(page, url):
         range.selectNodeContents(th);
         return range.getClientRects().length === 1;
     }""")
-    for text in ("438 parameterized queries", "matched 436", "13,375 rows", "3,503 titles",
+    for text in ("446 parameterized queries", "matched 444", "13,395 rows", "3,503 titles",
                  "seven albums disappear", "you get 210", "all 412", "977 tracks", "Composer IS ?", "Composer = ?", "matched SQLite on all 63",
                  "rejected all four invalid queries"):
         assert text in page.inner_text("#engines")
@@ -1037,6 +1063,7 @@ def coverage(page, url):
     check_album_sizes(page, url, albums["sizes"])
     check_album_credits(page, url, albums["credits"])
     check_billing_states(page, url)
+    check_title_range(page, url)
     check_country_ranges(page, url)
     visit(page, url + "coverage.html#duration", "#duration[open] #duration-sql mark")
     for name, over in (("whole minutes", ["1", "4"]), ("exact time", [])):

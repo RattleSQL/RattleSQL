@@ -46,6 +46,22 @@
     .album-check label { padding: .55rem clamp(.38rem, 1.6vw, .9rem); }
     .album-check input:focus-visible + label { outline: 2px solid var(--orange); outline-offset: 2px; }
     .album-check .plans { align-items: center; grid-template-columns: 5fr 4fr; margin: 1.2rem 0; }
+    #title-range fieldset { display: inline-flex; flex-wrap: wrap; gap: .25rem; }
+    #title-range label::before { content: "+"; display: inline-block; width: 1.3em; }
+    #title-range input:checked + label::before { content: "✓"; }
+    #title-range .plans { grid-template-columns: 1fr 1fr; }
+    #title-range pre { font-size: clamp(.78rem, 1.55vw, .92rem); }
+    #title-range mark, #range-total { color: var(--orange); }
+    @media (max-width: 480px) {
+      #title-range fieldset { display: grid; }
+      #title-range pre span { display: block; padding-left: 1rem; }
+    }
+    #range-total { font: 600 2.1rem/1.3 Space, sans-serif; }
+    #range-strip { margin-top: .65rem; display: grid; grid-template-columns: repeat(19, 1fr); gap: .22rem; }
+    #range-strip span { aspect-ratio: 1; background: var(--cream); border-radius: 50%; }
+    #range-strip [data-end] { background: var(--orange); }
+    #range-strip .excluded { background: transparent; border: 1px dashed #acb5ce; }
+    @media (max-width: 900px) { #title-range .plans { grid-template-columns: 100%; } }
     #country-ranges fieldset { display: inline-grid; grid-template-columns: repeat(5, auto); }
     #country-ranges label { text-align: center; font: 600 .85rem var(--mono); }
     #band-bar { display: flex; border-radius: .4rem; overflow: hidden; height: 2.2rem; margin-top: .75rem; }
@@ -418,14 +434,15 @@
       The three applications run through the CLI, Python and Node.js.</p>
     <details id="engines">
       <summary>SQLite, RattleSQL and Turso</summary>
-      <p>RattleSQL matched SQLite on <strong>438 parameterized queries</strong>.
-        Turso 0.8.4 matched 436. The two differences involve
+      <p>RattleSQL matched SQLite on <strong>446 parameterized queries</strong>.
+        Turso 0.8.4 matched 444. The two differences involve
         <a href="#count-pages">paging through counts</a>.</p>
-      <p>All three agreed on 13,375 rows. Drop the <a href="#parentheses">parentheses</a>,
+      <p>All three agreed on 13,395 rows. Drop the <a href="#parentheses">parentheses</a>,
         check the <a href="#queue">issue queue</a> or pick a <a href="#radio">radio slot</a>.
         Compare <a href="#rates">recordings</a>, <a href="#title-sets">title tracks</a>,
         <a href="#library">search results</a>, <a href="#inventory">table sizes</a>
-        and the <a href="#spelling">spelling</a> of all 3,503 titles.</p>
+        and the <a href="#spelling">spelling</a> of all 3,503 titles.
+        See why one <a href="#title-range">equals sign</a> adds five tracks.</p>
       <p>One NULL can hide <a href="#album-sizes">five albums</a>.
         A single pair of parentheses can disqualify a <a href="#credit-rule">12-track album</a>.
         Change <a href="#credits-true"><code>IS TRUE</code></a> to <code>= TRUE</code>
@@ -458,6 +475,27 @@ FULL JOIN products p ON u.id = p.id
 RIGHT JOIN products q
 WHERE time('not a time');</pre>
       <p><a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/dialect.md#three-engines">Run locally</a> with <code>make turso-compare</code>.</p>
+    </details>
+    <details class="album-check" id="title-range">
+      <summary>How can one equals sign add five tracks?</summary>
+      <p>Sort Chinook’s tracks by title. There are 47 tracks between these two songs
+        and five recordings of each song. Choose which ends to include.</p>
+      <fieldset>
+        <legend>Include recordings of these songs</legend>
+        <input type="checkbox" id="range-low" checked><label for="range-low"></label>
+        <input type="checkbox" id="range-high" checked><label for="range-high"></label>
+      </fieldset>
+      <div class="plans">
+        <div>
+          <div id="range-total" aria-live="polite" aria-atomic="true"></div>
+          <div id="range-strip" aria-hidden="true"></div>
+        </div>
+        <pre id="range-sql"></pre>
+      </div>
+      <p>Each dot is one recording. Orange marks the ends.
+        SQLite, RattleSQL and Turso agreed on all four counts.
+        RattleSQL read <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/indexes.md#seeking-a-range-of-titles">two index pages</a>
+        and skipped the table.</p>
     </details>
     <details class="album-check" id="billing-states">
       <summary>Exclude California. Why do 202 more invoices disappear?</summary>
