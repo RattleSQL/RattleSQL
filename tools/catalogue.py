@@ -249,6 +249,23 @@ IMPORT_COUNTS = """SELECT count(DISTINCT AlbumId)
        count(*) AS tracks
 FROM Track"""
 IMPORT_RANGE = IMPORT_COUNTS + "\nWHERE AlbumId BETWEEN ? AND ?"
+IMPORT_SHARE = """SELECT count(DISTINCT AlbumId) AS albums,
+       sum(TrackId > ?) AS remaining,
+       avg(TrackId > ?) AS share,
+       avg(DISTINCT TrackId > ?) AS mean
+FROM Track{}
+WHERE AlbumId BETWEEN ? AND ?"""
+IMPORT_SUMMARIES = [
+    ("import share", IMPORT_SHARE.format(""), [10, 10, 10, 1, 8], (1, 2, 76)),
+    ("one track left", IMPORT_SHARE.format(""), [75, 75, 75, 1, 8], (1, 2, 76)),
+    ("unknown progress", IMPORT_SHARE.format(""), [None, None, None, 1, 8], (1, 2, 76)),
+    ("no albums", IMPORT_SHARE.format(""), [10, 10, 10, 8, 1], (1, 0, 0)),
+    ("import split", "SELECT count(DISTINCT AlbumId) FILTER (WHERE TrackId<=?) AS started,"
+     "avg(DISTINCT TrackId>?) FILTER (WHERE TrackId<=?) AS early,"
+     "avg(DISTINCT TrackId>?) FILTER (WHERE TrackId>?) AS later,"
+     "count(DISTINCT TrackId>?) AS answers FROM Track WHERE AlbumId BETWEEN ? AND ?",
+     [10] * 6 + [1, 8], (1, 2, 76)),
+]
 ALBUM_TOTALS = [
     ("remaining albums", UNIQUE_ALBUMS + " WHERE AlbumId BETWEEN ? AND ? AND TrackId>?", [1, 8, 10], (1, 2, 76)),
     ("empty album range", UNIQUE_ALBUMS + " WHERE AlbumId BETWEEN ? AND ?", [8, 1], (1, 0, 0)),
@@ -256,7 +273,9 @@ ALBUM_TOTALS = [
     ("album filters", IMPORT_COUNTS, [10, 10], (1, 10, 3503)),
     ("album progress", IMPORT_RANGE, [10, 10, 1, 8], (1, 2, 76)),
 ]
-GROUP_CASES = ALBUM_RANGES + TRACK_FILTERS + ALBUM_TOTALS + [
+GROUP_CASES = ALBUM_RANGES + TRACK_FILTERS + ALBUM_TOTALS + IMPORT_SUMMARIES + [
+    ("import share scan", IMPORT_SHARE.format(" NOT INDEXED"), [10, 10, 10, 1, 8], (1, 58, 3503)),
+    ("import share index", IMPORT_SHARE.format(" INDEXED BY IFK_TrackAlbumId"), [10, 10, 10, 1, 8], (1, 2, 76)),
     ("unique albums", UNIQUE_ALBUMS, [], (1, 10, 3503)),
     ("unique albums index", UNIQUE_ALBUMS + " INDEXED BY IFK_TrackAlbumId", [], (1, 10, 3503)),
     ("unique albums scan", UNIQUE_ALBUMS + " NOT INDEXED", [], (1, 58, 3503)),
@@ -2425,7 +2444,9 @@ def run(app, env):
                for name, *_ in ALBUM_PAGES if name != "album size scan"},
             "album size scan": [(root["Track"], 58, 3503)],
             **{name: [(root["IFK_TrackAlbumId"], pages, decoded)]
-               for name, _, _, (_, pages, decoded) in ALBUM_RANGES + TRACK_FILTERS + ALBUM_TOTALS},
+               for name, _, _, (_, pages, decoded) in ALBUM_RANGES + TRACK_FILTERS + ALBUM_TOTALS + IMPORT_SUMMARIES},
+            "import share scan": [(root["Track"], 58, 3503)],
+            "import share index": [(root["IFK_TrackAlbumId"], 2, 76)],
             "unique albums": [(root["IFK_TrackAlbumId"], 10, 3503)],
             "unique albums index": [(root["IFK_TrackAlbumId"], 10, 3503)],
             "unique albums scan": [(root["Track"], 58, 3503)],
@@ -2645,6 +2666,14 @@ def run(app, env):
                 or sequences["remaining albums"]["rows"] != [[6, 66]]
                 or sequences["empty album range"]["rows"] != [[0, 0]]):
             raise ValueError("distinct album counts changed across scans or lost the empty summary")
+        progress = sequences["import share"]
+        if (progress != sequences["import share scan"] or progress != sequences["import share index"]
+                or progress["rows"] != [[8, 66, 66/76, 0.5]]
+                or sequences["one track left"]["rows"] != [[8, 1, 1/76, 0.5]]
+                or sequences["unknown progress"]["rows"] != [[8, None, None, None]]
+                or sequences["no albums"]["rows"] != [[0, None, None, None]]
+                or sequences["import split"]["rows"] != [[3, 0.0, 1.0, 2]]):
+            raise ValueError("import share lost an album or counted a distinct answer twice")
         answers = sequences["distinct answers"]
         if (answers != sequences["answers scan"] or answers != sequences["answers index"]
                 or answers["rows"][:2] != [[1, 2, 0.5], [2, 1, 0.0]]

@@ -146,7 +146,9 @@
   NULL for AVG and 0.0 for TOTAL. Require two index visits even when WHERE returns no rows.
   Check TRACK_ANSWERS separately. Only a partly imported album has two distinct answers.
   Derive both IMPORT_RANGE counts independently from FILTER. Albums 1 and 3 overlap after track 3.
-  Only fixed TRACK_FILTERS and ALBUM_TOTALS requests count towards the pinned Turso comparison.
+  Only fixed TRACK_FILTERS, ALBUM_TOTALS and IMPORT_SUMMARIES requests count towards the pinned Turso comparison.
+  On the same 76 tracks compare AVG with AVG(DISTINCT ...) over the entire range. Check one track left,
+  unknown input and no albums separately. Match the scan and forced index to the automatic result.
   Keep replay IDs distinct from catalogue names converted to hyphens. Test both links in webcheck.py.
   Match the playlist length replay in search.json against all three PAIR_FLAGS queries. Preserve NULL
   separately on each axis and include zero missing credits. Exercise the radio keys with webcheck.py.

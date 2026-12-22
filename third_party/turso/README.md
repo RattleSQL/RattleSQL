@@ -174,6 +174,9 @@ outside RattleSQL packages.
   For `count(DISTINCT key)` on an ordered index, `new_run` uses the adjacent-key
   comparison above. Each filtered count in `Summary::Ordered` remembers whether
   it has already seen a qualifying entry. See `test_ordered_distinct_summary`.
+  In `test_mixed_index_summary`, the same pass also checks the DISTINCT aggregate
+  case on comparisons. The key count resets its marker on each new key. The
+  comparison keeps its two bits until the end of the scan.
 * [emit_ungrouped_aggregation](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/translate/aggregation.rs#L37-L70)
   finalizes accumulators before evaluating result expressions. [RattleSQL](../../src/group.rt)
   uses the same order for streaming scalar summaries. It keeps one running state per numeric

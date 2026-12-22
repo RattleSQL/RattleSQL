@@ -2108,6 +2108,7 @@ If no inputs survive, SUM and AVG return NULL, COUNT returns 0 and TOTAL
 returns 0.0. DISTINCT applies after FILTER. A compound condition inside
 the call or DISTINCT with OVER is unsupported. The [album index](indexes.md#which-albums-have-no-new-tracks)
 covers both sides of a comparison between AlbumId and TrackId.
+The same pass can [count albums and measure the share left](indexes.md#one-track-left).
 
 #### Filtering aggregate inputs
 

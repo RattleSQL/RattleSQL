@@ -150,6 +150,23 @@ class TypedParameters(unittest.TestCase):
                     self.compare_page(ref, db, sql, (cutoff, cutoff, lo, hi, 1, 0, offset))
         self.assertEqual(self.path.read_bytes(), self.image)
 
+    def test_mixed_summary_pages(self):
+        # Two flag aggregates with unrelated FILTERs must not share their
+        # DISTINCT bits. Their flags can span many runs and disjoint seeks.
+        bounds = (None, -2**63, -1, 1, 4, 2**63-1)
+        with closing(sqlite3.connect(self.path.as_uri() + "?mode=ro&immutable=1", uri=True)) as ref, \
+                closing(rattlesql.connect_image(self.image)) as db:
+            for hint, cutoff, edge, lo, offset in product(("", "INDEXED BY pair_key", "NOT INDEXED"),
+                                                         bounds, bounds, bounds, (0, 1)):
+                for guard in ("y BETWEEN ? AND ?", "y IN (?,2,NULL,?)"):
+                    sql = ("SELECT avg(DISTINCT id>?) FILTER (WHERE id<?),count(DISTINCT y) FILTER (WHERE id>?),"
+                           "avg(DISTINCT id>?) FILTER (WHERE id>=?),sum(id>?),avg(id>?),count(DISTINCT id>?),"
+                           "count(DISTINCT y),total(DISTINCT y<id),count(*) "
+                           f"FROM pairs {hint} WHERE {guard} AND id>0 HAVING count(DISTINCT y)>=0 LIMIT 1 OFFSET ?")
+                    self.compare_page(ref, db, sql, (cutoff, edge, edge, cutoff, edge, cutoff, cutoff, cutoff,
+                                                     lo, 4, offset))
+        self.assertEqual(self.path.read_bytes(), self.image)
+
     def test_comparison_aggregate_pages(self):
         # The same flag appears in a filtered and an unfiltered aggregate.
         # Vary the cutoff in the hidden ordering expression independently.

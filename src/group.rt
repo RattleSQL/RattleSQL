@@ -464,6 +464,20 @@ impl Running {
         }
     }
 
+    // On a covering index, share the comparison for this entry only. Each
+    // aggregate sees its own qualifying inputs and owns its DISTINCT bits.
+    fn add_flag(&mut self, kind: &Kind, seen: &mut u8, flag: &mut Option<Value>,
+                argument: &(usize, crate::function::Key), row: &Row) -> Check<()> {
+        if flag.is_none() {
+            let (slot, op) = argument;
+            let mut room = BYTES;
+            *flag = Some(op.on_row(&row.fields[*slot].cell(), &mut room, |i| Ok(row.fields[i].cell()))?);
+        }
+        let value = flag.as_ref().ok_or("missing comparison")?;
+        if kind.distinct() && !first_flag(seen, value)? { return Ok(()); }
+        self.add_number(kind, value, false)
+    }
+
     pub fn step(&mut self, kind: &Kind, rows: &[Row], i: usize, k: usize, real: &[bool]) -> Check<()> {
         if matches!(kind, Kind::All) { return self.add_number(kind, &Value::Null, false); }
         let id = Value::Integer(rows[i].id);
@@ -685,15 +699,8 @@ impl<'a> OrderedCounts<'a> {
             if !measure.predicate.is_empty() && !crate::filter::qualifies(measure.predicate, &row)? { continue; }
             let kind = &self.groups.kinds[measure.output];
             if let Some(index) = measure.argument {
-                let flag = &mut self.flags[index];
-                if flag.is_none() {
-                    let (slot, op) = &self.groups.computed[index];
-                    let mut room = BYTES;
-                    *flag = Some(op.on_row(&row.fields[*slot].cell(), &mut room, |i| Ok(row.fields[i].cell()))?);
-                }
-                let value = flag.as_ref().ok_or("missing comparison")?;
-                if kind.distinct() && !first_flag(&mut measure.seen, value)? { continue; }
-                measure.state.add_number(kind, value, false)?;
+                measure.state.add_flag(kind, &mut measure.seen, &mut self.flags[index],
+                                       &self.groups.computed[index], &row)?;
                 continue;
             }
             match kind {
@@ -773,7 +780,7 @@ pub struct Scalar<'a> {
 
 pub enum Summary<'a> {
     Scalar(Scalar<'a>, usize),
-    Ordered { scalar: Scalar<'a>, predicate: &'a [crate::filter::Step], real: bool,
+    Ordered { scalar: Scalar<'a>, groups: &'a Groups, key_real: bool, flags: Vec<Option<Value>>,
               previous: Option<Value>, last: i64 },
     // Index up to nine groups in GROUP BY order, independent of SELECT order.
     Flags { by: &'a [(usize, Direction)], groups: Vec<Scalar<'a>> },
@@ -782,19 +789,25 @@ pub enum Summary<'a> {
 impl Summary<'_> {
     pub fn step(&mut self, row: &mut Row, real: &[bool]) -> Check<()> {
         let group = match self {
-            Self::Ordered { scalar, predicate, real, previous, last } => {
+            Self::Ordered { scalar, groups, key_real, flags, previous, last } => {
                 let [key, Value::Integer(id)] = &row.fields[..] else { return Err("invalid covering entry"); };
-                let fresh = new_run(previous.as_ref(), *last, key, *id, *real, false)?;
+                let fresh = new_run(previous.as_ref(), *last, key, *id, *key_real, false)?;
                 *last = *id;
-                let passes = predicate.is_empty() || crate::filter::qualifies(predicate, row)?;
+                let passes = groups.index_where.is_empty() || crate::filter::qualifies(&groups.index_where, row)?;
                 if passes { scalar.rows = scalar.rows.checked_add(1).ok_or("count overflow")?; }
+                for flag in flags.iter_mut() { *flag = None; }
                 for m in &mut scalar.measures {
-                    // Each DISTINCT call counts the first qualifying occurrence,
-                    // even if its FILTER skipped the first entry in this run.
-                    if fresh { m.seen = 0; }
-                    if !passes || m.seen != 0 { continue; }
+                    // Only DISTINCT key counts reset at a run boundary, even
+                    // if WHERE rejects its first entry. Flags span all runs.
+                    let argument = m.slot.checked_sub(real.len() + 1);
+                    if fresh && argument.is_none() { m.seen = 0; }
+                    if !passes || (argument.is_none() && m.seen != 0) { continue; }
                     if !m.filter.is_empty() && !crate::filter::qualifies(m.filter, row)? { continue; }
-                    m.state.add_number(m.kind, key, *real)?;
+                    if let Some(i) = argument {
+                        m.state.add_flag(m.kind, &mut m.seen, &mut flags[i], &groups.computed[i], row)?;
+                        continue;
+                    }
+                    m.state.add_number(m.kind, key, *key_real)?;
                     if m.kind.distinct() { m.seen = 1; }
                 }
                 if fresh { *previous = Some(row.fields.swap_remove(0)); }
@@ -860,8 +873,8 @@ impl Groups {
     }
 
     pub fn ordered_summary(&self, slots: &[usize], real: bool) -> Summary<'_> {
-        Summary::Ordered { scalar: self.scalar(slots), predicate: &self.index_where,
-                           real, previous: None, last: 0 }
+        Summary::Ordered { scalar: self.scalar(slots), groups: self, key_real: real,
+                           flags: self.computed.iter().map(|_| None).collect(), previous: None, last: 0 }
     }
 
     pub fn stream(&self, slots: &[usize], width: usize) -> Option<Summary<'_>> {

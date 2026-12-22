@@ -138,6 +138,17 @@ def parameter_cases(path):
              [-1, 2]),
             ("SELECT count(DISTINCT y),count(*) FROM pairs WHERE y IN (?,?,?,?) AND id>?", [2, 1, 2, None, 4]),
             ("SELECT count(DISTINCT y),count(y),count(id) FROM pairs WHERE y IS ?", [None]),
+            ("SELECT count(DISTINCT y),sum(id>?),avg(id>?),avg(DISTINCT id>?) FROM pairs INDEXED BY pair_key",
+             [4, 4, 4]),
+            ("SELECT count(DISTINCT y),sum(id>?),avg(id>?),avg(DISTINCT id>?) FROM pairs NOT INDEXED",
+             [4, 4, 4]),
+            ("SELECT count(DISTINCT y),sum(id>?),avg(y=?),total(id>?) FROM pairs INDEXED BY pair_key",
+             [None, None, None]),
+            ("SELECT avg(DISTINCT id>?) FILTER (WHERE id<=?),count(DISTINCT y) FILTER (WHERE id>?),"
+             "avg(DISTINCT id>?) FILTER (WHERE id>?) FROM pairs INDEXED BY pair_key WHERE y IN (?,?,?,?)",
+             [4, 4, 4, 4, 4, 2, None, 1, 2]),
+            ("SELECT count(DISTINCT s),sum(s LIKE ?),avg(DISTINCT s GLOB ?) FROM sample INDEXED BY words "
+             "WHERE s IN (?,?,?)", ["a%", "A*", "a\0b", "é", "a\0c"]),
             ("SELECT count(DISTINCT y) FILTER (WHERE id>?),count(DISTINCT y) FILTER (WHERE id<=?) "
              "FROM pairs NOT INDEXED HAVING count(DISTINCT y)>?", [4, 4, 0]),
             ("SELECT count(DISTINCT raw) FILTER (WHERE id>?),count(DISTINCT raw),count(*) FROM sample "
@@ -2028,6 +2039,7 @@ def parameter_cases(path):
 # The storage class is only known while scanning. These statements
 # expose column names first and fail before delivering a single result row.
 DATA_ERRORS = [
+    ("SELECT sum(s LIKE ?) AS hits FROM sample INDEXED BY words HAVING count(DISTINCT s)>=0", ["a%"], "hits"),
     ("SELECT sum(s LIKE ?) AS hits FROM sample", ["a%"], "hits"),
     ("SELECT k+amount AS total FROM prices WHERE id=?", [7], "total"),
     ("SELECT amount-k AS total FROM prices WHERE id=?", [7], "total"),
@@ -2104,6 +2116,8 @@ DATA_ERRORS = [
 
 
 REJECTED = [
+    ("SELECT count(DISTINCT y),avg(id>x) FROM pairs INDEXED BY pair_key LIMIT ?", [0]),
+    ("SELECT count(DISTINCT y),sum(id>?) FROM pairs INDEXED BY pair_key", [b"1"]),
     ("SELECT count(DISTINCT y) FILTER (WHERE x>?) FROM pairs INDEXED BY pair_key", [1]),
     ("SELECT count(DISTINCT x),count(DISTINCT y) FROM pairs INDEXED BY pair_key LIMIT ?", [0]),
     ("SELECT count(DISTINCT y) FROM pairs INDEXED BY pair_key WHERE y BETWEEN ? AND ?", [1, b"2"]),

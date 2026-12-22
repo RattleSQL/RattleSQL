@@ -99,6 +99,36 @@ class GroupTests(DatabaseCase):
                     [(-1, None), (2, 1), (3, 1), (4, 1.0)])
         self.compare("SELECT count(DISTINCT rowid),count(rowid),count(_rowid_),count(id) FROM t INDEXED BY ix")
 
+    def test_mixed_index_summary(self):
+        # A scalar DISTINCT comparison has at most two answers across all
+        # keys. Each filtered DISTINCT key count starts over on every run.
+        schema = "CREATE TABLE t(id INTEGER PRIMARY KEY,x INTEGER,k INTEGER); CREATE INDEX ix ON t(k)"
+        rows = [(-2**63, 0, 1), (2**63-1, 1, None)]
+        rows.extend((i, i % 3, k) for i, k in enumerate([1, 2, None, 2, 3, 4] * 120, -311))
+        self.create(schema, 512)
+        self.compare("SELECT count(DISTINCT k),sum(id>0),avg(id>0),total(id>0) FROM t INDEXED BY ix")
+        self.create(schema, 512, rows)
+        self.assertEqual(self.file.read_bytes()[1024], 2)
+        for hint, where in itertools.product(("", "INDEXED BY ix", "NOT INDEXED"),
+                                             ("", "WHERE k BETWEEN 1 AND 4 AND id>12", "WHERE k IS NULL",
+                                              "WHERE k IN (4,2,NULL,1,2) AND id<=20", "WHERE k BETWEEN 4 AND 1",
+                                              "WHERE k=3 AND id>9000")):
+            source = f" FROM t {hint} {where}"
+            self.compare(
+                "SELECT count(DISTINCT k),sum(id>0),avg(id>0),total(id>0),count(id>0),count(k),count(id)" + source,
+                "SELECT count(DISTINCT id>0),avg(DISTINCT id>0),count(DISTINCT k),"
+                "sum(DISTINCT id>0),total(DISTINCT id>0),avg(id>0),sum(id>0)" + source,
+                "SELECT count(DISTINCT k) FILTER (WHERE id>0),count(DISTINCT k) FILTER (WHERE id<0),"
+                "avg(DISTINCT id>0) FILTER (WHERE id<0),avg(DISTINCT id>0) FILTER (WHERE id>=1),"
+                "sum(id>0) FILTER (WHERE k IS NULL),avg(id>0) FILTER (WHERE 0)" + source,
+                "SELECT count(DISTINCT k),sum(id>NULL),avg(k>NULL),total(k>NULL),count(k>NULL),"
+                "sum(k IS NULL),count(DISTINCT id IN (1,2,NULL))" + source,
+                "SELECT count(DISTINCT k),sum(k<id),avg(id>k),total(DISTINCT k=id),count(k IS id)" + source,
+                "SELECT avg(id>0) AS share" + source + " HAVING count(DISTINCT k)>0 ORDER BY sum(id>0)",
+                "SELECT count(DISTINCT k)-sum(DISTINCT id>0),typeof(avg(id>0))" + source + " LIMIT 1 OFFSET 1")
+        for expr in ("sum(x>1)", "avg(id>x)", "sum(k)", "avg(id)", "count(DISTINCT id)", "sum(id>0) FILTER (WHERE x=1)"):
+            self.cli(f"SELECT count(DISTINCT k),{expr} FROM t INDEXED BY ix LIMIT 0", error=True)
+
     def test_distinct_index_limits(self):
         # An ordinary DISTINCT argument still needs the bounded buffer
         # unless the planner can prove that its complete input is ordered.
@@ -109,6 +139,9 @@ class GroupTests(DatabaseCase):
         self.compare("SELECT count(DISTINCT k),count(k),count(*) FROM t",
                      "SELECT count(DISTINCT k) FROM t INDEXED BY ix HAVING count(*)=65537")
         self.cli("SELECT count(DISTINCT k) FROM t NOT INDEXED", error=True)
+        mixed = "SELECT count(DISTINCT k),sum(id>120),avg(id>120),count(DISTINCT id>120) FROM t"
+        self.compare(mixed, mixed + " INDEXED BY ix")
+        self.cli(mixed + " NOT INDEXED", error=True)
         for ddl in ("(k DESC)", "(k) WHERE k>0", "(k,id)", "(k COLLATE NOCASE)"):
             self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,k); CREATE INDEX ix ON t" + ddl, 512,
                         [(1, "A"), (2, "a"), (3, None), (4, "A")])

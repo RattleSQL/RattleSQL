@@ -300,7 +300,8 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   Clear cached comparison results at each entry. Reset each OrderedMeasure on a new key before its
   FILTER, even for a rejected first input. Two AVG calls can share a comparison but have different
   denominators. SUM(false) is zero and COUNT(false) adds one. Check test_comparison_aggregates and
-  test_comparison_aggregate_pages. An ungrouped stream must include the extra slots in its width check.
+  test_comparison_aggregate_pages. On a table stream include the extra slots in the width check.
+  GroupKeys always has two fields. Use add_flag on those fields instead of appending computed keys.
   Reverse both key and rowid only for native descending key order. Check test_ordered_counts,
   test_unordered_group_index and test_ordered_group_progress. Count interior entries in make indexes.
   An explicit COLLATE can change which equal value SQLite reads first. Keep the separate sort.
@@ -463,8 +464,9 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   when each input is a numeric aggregate. In Summary::Ordered count one non-NULL key per run
   and FILTER. Check key and rowid order before WHERE, then reset seen even on a rejected first
   entry. Keep one summary for an empty scan. Use test_ordered_distinct_summary, test_unordered_group_index,
-  test_distinct_summary_pages and test_distinct_summary_progress. Other streams need a comparison for DISTINCT. Keep the
-  two bits in first_flag private to each aggregate and group, after FILTER. Sharing the evaluated flag
+  test_distinct_summary_pages and test_distinct_summary_progress. For a scalar summary, DISTINCT comparison
+  bits span all key runs and probes. Test test_mixed_index_summary and test_mixed_summary_pages.
+  Keep the two bits in first_flag private to each aggregate and group, after FILTER. Sharing the evaluated flag
   must never consume a sibling's first match. Test test_distinct_comparisons and test_streaming_summary.
   A literal takes no input. Reserve its output
   and apply it once after aggregation, even on an empty table. MIN and MAX keep

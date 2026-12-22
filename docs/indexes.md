@@ -46,6 +46,33 @@ IN list can narrow the scan. Each FILTER may test the key and rowid.
 For an unindexed column the sort buffer still limits the input to 65,536 rows.
 See [a million tickets](measurements.md#counting-distinct-tickets) for memory use.
 
+### One track left
+
+After importing 75 of 76 tracks, how much is left?
+
+```sql
+SELECT count(DISTINCT AlbumId) AS albums,
+       sum(TrackId > 75) AS remaining,
+       avg(TrackId > 75) AS share,
+       avg(DISTINCT TrackId > 75) AS mean
+FROM Track WHERE AlbumId BETWEEN 1 AND 8;
+```
+
+There are eight albums and one track left. The first average is **1.3%**.
+It counts 75 zeros and one 1. DISTINCT keeps one of each, so the second
+average is **50%**. At track 10, the same two averages are 86.8% and 50%.
+
+On main, all four answers come from 76 entries on two index pages.
+At track 10, `NOT INDEXED` reads 3,503 records on 58 table pages. Both
+exclude three schema pages. Run `make catalogue` to check the pinned
+Chinook snapshot against SQLite 3.53.1 through the CLI, Python and Node.
+All five [bound examples](dialect.md#three-engines) also run against Turso.
+
+The comparison can use the index key, the rowid or both. Each aggregate
+applies its own FILTER. The distinct album count starts looking for a
+match on each new album. The distinct average remembers 0 and 1 across
+all eight albums. With a NULL cutoff both averages and the sum are NULL.
+
 ## Counting tracks per album
 
 This page skips the first 30 albums with at least 12 tracks. The cutoff applies

@@ -523,7 +523,10 @@ impl Execution<'_> {
             } else { groups.stream(&plan.slots, plan.real.len()) };
             let width = group_width(groups, plan.real.len());
             let mut stats = self.rows(progress, |mut row| {
-                function::append_keys(&mut row, plan.real.len(), &groups.computed)?;
+                // Ordered summaries evaluate comparisons directly on (key, rowid).
+                if !matches!(plan.bounds.access, tree::Access::GroupKeys(_)) {
+                    function::append_keys(&mut row, plan.real.len(), &groups.computed)?;
+                }
                 if let Some(summary) = &mut stream {
                     summary.step(&mut row, &plan.real)?;
                 } else {
