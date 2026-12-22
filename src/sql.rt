@@ -2365,7 +2365,9 @@ fn window_call(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize)
         let mut look = Tokens { rest: probe.rest };
         look.next()?;
         let mut argument = None;
-        let operand = if !distinct && predicate_argument(&probe) {
+        // Probe the complete call even for DISTINCT comparisons. Only an
+        // actual OVER clause forbids DISTINCT. Ordinary calls bind below.
+        let operand = if predicate_argument(&probe) {
             probe.rest = body;
             let (sql, count) = probe.body()?;
             argument = Some(FilterSource::reserve(sql, count, params, &mut used)?);
@@ -2575,7 +2577,7 @@ fn bound_operand(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize,
             if t.eat("null") || t.eat("distinct") { return Err(PrepareError::Sql("unsupported aggregate operand")); }
             reference(t, false)?
         };
-        if comparisons && matches!(kind, Kind::Count(false) | Kind::Sum(false) | Kind::Avg(false) | Kind::Total(false)) {
+        if comparisons && matches!(kind, Kind::Count(_) | Kind::Sum(_) | Kind::Avg(_) | Kind::Total(_)) {
             argument = comparison_key(t, params, next)?;
         }
         if let Kind::List(_, Format::Json(shape, call), _) = &mut kind {
@@ -4750,7 +4752,7 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
             && kinds.iter().enumerate().all(|(i, kind)| match kind {
                 Kind::Key => slots[i] == by[0].0,
                 Kind::Count(false) => slots[i] == by[0].0 || slots[i] >= cols.len(),
-                Kind::Sum(false) | Kind::Avg(false) | Kind::Total(false) => slots[i] > cols.len(),
+                Kind::Count(true) | Kind::Sum(_) | Kind::Avg(_) | Kind::Total(_) => slots[i] > cols.len(),
                 Kind::Min | Kind::Max => slots[i] == cols.len(),
                 Kind::All | Kind::Constant => true,
                 _ => false,

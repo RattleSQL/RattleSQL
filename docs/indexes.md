@@ -45,7 +45,7 @@ returns zero. HAVING runs after each complete group.
 For a plain count in either index direction, only the requested page
 needs to fit the result buffer. A [deep page](measurements.md#a-million-groups)
 can skip 999,995 groups. Sorting by count with a small LIMIT keeps the best
-LIMIT plus OFFSET candidates. Windows, DISTINCT, unbounded sorts and sorted pages
+LIMIT plus OFFSET candidates. Windows, SELECT DISTINCT, unbounded sorts and sorted pages
 beyond 65,536 candidates require all qualifying groups to fit the buffer.
 
 Run `RATTLESQL_BIN=bazel-bin/rattlesql make indexes` after `make proof`.
@@ -148,6 +148,11 @@ For all 77 numeric cutoffs, `count(TrackId > ?)` gives the album size and
 `sum(TrackId > ?)` matches the filtered count. AVG gives the fraction left
 and TOTAL gives the remaining count as a REAL. With a NULL cutoff, COUNT
 and TOTAL give 0 and 0.0. SUM and AVG both return NULL.
+
+To find albums partway through an import, use
+`HAVING count(DISTINCT TrackId > 10) = 2`. Only album 1 has both old
+and new tracks. For each of the 77 cutoffs, `make catalogue` checks the
+distinct answers against the number of tracks left and the album size.
 
 ## Aggregating one key
 

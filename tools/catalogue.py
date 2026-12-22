@@ -133,6 +133,11 @@ TRACK_SHARES = """SELECT AlbumId,
   total(TrackId > ?) AS added
 FROM Track{} WHERE AlbumId BETWEEN ? AND ?
 GROUP BY AlbumId ORDER BY AlbumId"""
+TRACK_ANSWERS = """SELECT AlbumId,
+  count(DISTINCT TrackId > ?) AS answers,
+  avg(DISTINCT TrackId > ?) AS mean
+FROM Track{} WHERE AlbumId BETWEEN ? AND ?
+GROUP BY AlbumId ORDER BY AlbumId"""
 TRACK_FILTERS = [
     ("new tracks", NEW_TRACKS.format(""), [10, 1, 8], (8, 2, 76)),
     ("track endpoints", "SELECT AlbumId,count(TrackId) FILTER (WHERE TrackId<=?) AS old_tracks,"
@@ -155,6 +160,11 @@ TRACK_FILTERS = [
     ("early track shares", "SELECT AlbumId,avg(TrackId>?) FILTER (WHERE TrackId<=?) AS share,"
      "total(TrackId>?) FILTER (WHERE TrackId<=?) AS added FROM Track WHERE AlbumId BETWEEN ? AND ? "
      "GROUP BY AlbumId ORDER BY AlbumId", [3, 10, 3, 10, 1, 8], (8, 2, 76)),
+    ("distinct answers", TRACK_ANSWERS.format(""), [10, 10, 1, 8], (8, 2, 76)),
+    ("no answers", TRACK_ANSWERS.format(""), [None, None, 1, 8], (8, 2, 76)),
+    ("distinct split", "SELECT AlbumId,sum(DISTINCT TrackId > ?) FILTER (WHERE TrackId<=?) AS added,"
+     "total(DISTINCT TrackId > ?) FILTER (WHERE TrackId>?) AS later FROM Track WHERE AlbumId BETWEEN ? AND ? "
+     "GROUP BY AlbumId ORDER BY AlbumId", [3, 10, 10, 10, 1, 8], (8, 2, 76)),
 ]
 
 
@@ -162,7 +172,7 @@ def check_imports(app, env, node, db, path, image, index, unknown, missing_share
     """Keep slider positions separate from the fixed Turso comparison."""
     replay = {}
     for name, template in (("filter", NEW_TRACKS), ("where", REMAINING_TRACKS),
-                           ("compare", COMPARED_TRACKS), ("share", TRACK_SHARES)):
+                           ("compare", COMPARED_TRACKS), ("share", TRACK_SHARES), ("distinct", TRACK_ANSWERS)):
         sql = template.format("")
         results = []
         for cutoff in range(77):
@@ -172,6 +182,13 @@ def check_imports(app, env, node, db, path, image, index, unknown, missing_share
             if roots != [(index, 2, 76)] or not answer:
                 raise ValueError(f"unexpected index work at {name} {cutoff}: {roots}")
             rows = answer["rows"]
+            if name == "distinct":
+                # DISTINCT measures the different answers, not the track count.
+                expected = [[album, 2, 0.5] if 0 < n < size else [album, 1, float(n > 0)]
+                            for album, size, n in replay["filter"]["rows"][cutoff]]
+                if rows != expected:
+                    raise ValueError(f"DISTINCT lost an answer at {cutoff}")
+                continue
             if sum(row[-1] for row in rows) != 76 - cutoff:
                 raise ValueError(f"unexpected remaining tracks at {name} {cutoff}")
             if name == "filter":
@@ -186,6 +203,10 @@ def check_imports(app, env, node, db, path, image, index, unknown, missing_share
             elif rows != [[album, n] for album, _, n in replay["filter"]["rows"][cutoff] if n]:
                 raise ValueError(f"WHERE disagrees with the nonzero counts at {cutoff}")
             results.append(rows)
+        # DISTINCT is a separate check on the distribution. Only the four
+        # interactive queries need the replay.
+        if name == "distinct":
+            continue
         # Only the NULL cutoff differs. Share all 77 checked sets of rows.
         if name == "compare":
             replay[name] = {"sql": sql, "unknown": unknown}
@@ -195,7 +216,7 @@ def check_imports(app, env, node, db, path, image, index, unknown, missing_share
             replay[name] = {"sql": sql, "rows": results}
     if replay != json.loads((ROOT / "site/imports.json").read_text()):
         raise ValueError("review the album import replay in site/imports.json")
-    print("Album imports · FILTER, WHERE, SUM and AVG · 77 cutoffs each · 2 index pages, 76 entries")
+    print("Album imports · FILTER, WHERE, SUM, AVG and DISTINCT · 77 cutoffs each · 2 index pages, 76 entries")
 
 
 ALBUM_RANGES = [
@@ -208,6 +229,8 @@ ALBUM_RANGES = [
     ("track bounds", TRACK_IDS.format(""), [1, 8], (8, 2, 76)),
 ]
 GROUP_CASES = ALBUM_RANGES + TRACK_FILTERS + [
+    ("answers scan", TRACK_ANSWERS.format(" NOT INDEXED"), [10, 10, 1, 8], (8, 58, 3503)),
+    ("answers index", TRACK_ANSWERS.format(" INDEXED BY IFK_TrackAlbumId"), [10, 10, 1, 8], (8, 2, 76)),
     ("track shares scan", TRACK_SHARES.format(" NOT INDEXED"), [10, 10, 1, 8], (8, 58, 3503)),
     ("track shares index", TRACK_SHARES.format(" INDEXED BY IFK_TrackAlbumId"), [10, 10, 1, 8], (8, 2, 76)),
     ("comparison scan", COMPARED_TRACKS.format(" NOT INDEXED"), [10, 10, 1, 8], (8, 58, 3503)),
@@ -2377,6 +2400,8 @@ def run(app, env):
             "comparison index": [(root["IFK_TrackAlbumId"], 2, 76)],
             "track shares scan": [(root["Track"], 58, 3503)],
             "track shares index": [(root["IFK_TrackAlbumId"], 2, 76)],
+            "answers scan": [(root["Track"], 58, 3503)],
+            "answers index": [(root["IFK_TrackAlbumId"], 2, 76)],
             "new tracks index": [(root["IFK_TrackAlbumId"], 2, 76)],
             "remaining tracks scan": [(root["Track"], 58, 3493)],
             "remaining tracks index": [(root["IFK_TrackAlbumId"], 2, 76)],
@@ -2580,6 +2605,12 @@ def run(app, env):
                 or shares["rows"][0] != [1, 0.4, 4.0] or missing_shares != [[i, None, 0.0] for i in range(1, 9)]
                 or sequences["early track shares"]["rows"][3:] != missing_shares[3:]):
             raise ValueError("track shares changed with the access path or lost an empty group")
+        answers = sequences["distinct answers"]
+        if (answers != sequences["answers scan"] or answers != sequences["answers index"]
+                or answers["rows"][:2] != [[1, 2, 0.5], [2, 1, 0.0]]
+                or sequences["no answers"]["rows"] != [[i, 0, None] for i in range(1, 9)]
+                or sequences["distinct split"]["rows"][3:] != [[i, None, 1.0] for i in range(4, 9)]):
+            raise ValueError("DISTINCT comparisons lost a group or shared a FILTER")
         check_imports(app, env, node, db, path, image, root["IFK_TrackAlbumId"], unknown, missing_shares)
         if (sum(n for _, n in sizes[:8]) != 76
                 or sequences["track bounds"] != sequences["track bounds scan"]

@@ -172,6 +172,31 @@ class GroupTests(DatabaseCase):
         self.cli("SELECT k,sum(id>0),sum(id) FROM t INDEXED BY ix GROUP BY k", error=True)
         self.cli("SELECT k,total(id>0),avg(id) FROM t INDEXED BY ix GROUP BY k", error=True)
 
+    def test_distinct_comparisons(self):
+        # The same flag can be false, true or NULL. Each FILTER chooses
+        # its own first occurrence, even after a group rejects every row.
+        rows = [(i, k) for i, k in enumerate([1, 2, None, 2, 3, 4] * 120, -311)]
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,k INTEGER); CREATE INDEX ix ON t(k)", 512, rows)
+        for hint, where in itertools.product(("", "INDEXED BY ix", "NOT INDEXED"),
+                                             ("", "WHERE k IN (4,2,1,3,1) AND id>-150")):
+            source = f" FROM t {hint} {where} GROUP BY k "
+            self.compare(
+                "SELECT k,count(DISTINCT id>0),avg(DISTINCT id>0),sum(DISTINCT id>0),total(DISTINCT id>0),"
+                "count(id>0),sum(id>0)" + source + "ORDER BY k DESC",
+                "SELECT k,avg(DISTINCT k<id) FILTER (WHERE id<0),avg(DISTINCT k<id) FILTER (WHERE id>5),"
+                "count(DISTINCT k<id) FILTER (WHERE k<>3),sum(DISTINCT k<id) FILTER (WHERE k=2),"
+                "total(DISTINCT k<id) FILTER (WHERE k IS NULL)" + source + "ORDER BY k",
+                "SELECT k,count(DISTINCT id IN (4,7,NULL)) AS n,avg(DISTINCT k>1)" + source +
+                "HAVING sum(DISTINCT id>0)=1 ORDER BY count(DISTINCT id=k) DESC,n,k LIMIT 3 OFFSET 1",
+                "SELECT k,count(DISTINCT id>1)-sum(DISTINCT id>1),sum(DISTINCT k>NULL)" + source + "ORDER BY k")
+        self.compare("SELECT count(DISTINCT k=id),total(DISTINCT k=id) FROM t WHERE id IS NULL",
+                     "SELECT count(DISTINCT k=id),total(DISTINCT k=id) FROM (SELECT k,id FROM t)",
+                     "SELECT count(DISTINCT k),avg(DISTINCT k>3) FROM t")
+        for expr in ("count(DISTINCT id>1) OVER ()", "avg(DISTINCT k IS NULL) FILTER (WHERE id>1) OVER ()",
+                     "sum(DISTINCT id>0 OR k=1)", "total(DISTINCT id>0,k)", "count(DISTINCT *)"):
+            self.cli(f"SELECT {expr} FROM t LIMIT 0", error=True)
+        self.cli("SELECT k,count(DISTINCT id) FROM t INDEXED BY ix GROUP BY k", error=True)
+
     def test_comparison_aggregate_layout(self):
         for layout in ("", "WITHOUT ROWID"):
             self.create(f"CREATE TABLE t(s TEXT,x INTEGER,y REAL,id INTEGER PRIMARY KEY) {layout}", 512,
@@ -180,7 +205,8 @@ class GroupTests(DatabaseCase):
                          "FROM t GROUP BY s ORDER BY s",
                          "SELECT sum(s LIKE 'a'),count(s='a'),sum(id IN (2,3,NULL)),count(id=1) FROM t",
                          "SELECT sum(id>1),sum(id>2),sum(id>1) FILTER (WHERE id<3),sum(x IS NULL) FROM t")
-            for expr in ("sum(s>2)", "count(x=s)", "sum(id>0 OR x=1)", "count(DISTINCT x=1)",
+            self.compare("SELECT count(DISTINCT x=1),sum(DISTINCT s LIKE 'a'),avg(DISTINCT y>x) FROM t")
+            for expr in ("sum(s>2)", "count(x=s)", "sum(id>0 OR x=1)", "count(DISTINCT missing=1)",
                          "sum(unknown>1)", "count(id>0) FILTER (WHERE unknown>0)", "sum(id>1) OVER ()+sum(id>1)"):
                 self.cli(f"SELECT {expr} FROM t LIMIT 0", error=True)
 
@@ -1033,6 +1059,9 @@ class GroupTests(DatabaseCase):
             "SELECT 'summary',count(*),sum(id) FROM (SELECT id FROM t)",
             "SELECT 'summary',count(*),count(*) OVER (),sum(id) FROM t",
             "SELECT count(*),count(v),sum(id),avg(v),total(v),sum(r),sum(rowid) FROM t",
+            "SELECT count(DISTINCT v<3),avg(DISTINCT v<3),sum(DISTINCT id>65535),total(DISTINCT v>NULL) FROM t",
+            "SELECT id<32768,v IS NULL,avg(DISTINCT v>3),count(DISTINCT id=1) FILTER (WHERE id<2) "
+            "FROM t GROUP BY 1,2 ORDER BY 1,2",
             "SELECT sum(v) FILTER (WHERE id<10),count(*) FILTER (WHERE v IS NULL),total(v) FILTER (WHERE id<0),"
             "sum(v) FILTER (WHERE v IS NULL),avg(r) FILTER (WHERE id<6) FROM t",
             "SELECT count(*) OVER (),sum(id),count(*) FILTER (WHERE id<5) AS hits,"

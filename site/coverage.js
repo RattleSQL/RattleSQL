@@ -817,15 +817,19 @@ function showImports(runs) {
       filter: [[cutoff, 1, 8], 'FILTER', 'FILTER counts new tracks in each album. A finished album shows zero.'],
       where: [[1, 8, cutoff], 'AND TrackId', 'WHERE removes imported tracks before grouping. Finished albums disappear.'],
       compare: [[cutoff, cutoff, 1, 8], 'sum(', 'COUNT includes both true and false comparisons. SUM adds 1 for true and 0 for false.'],
-      share: [[cutoff, cutoff, 1, 8], 'avg(', 'AVG gives the share of each album left to import. TOTAL adds up the remaining tracks as a decimal.']
+      share: [[cutoff, cutoff, 1, 8], 'avg(', 'AVG gives the share left. TOTAL counts the remaining tracks.']
     }[mode];
+    const mixed = share && rows.find(row => row[1] > 0 && row[1] < 1);
+    const distinct = mixed
+      ? ' Album ' + mixed[0] + ' has both true and false answers, so AVG with DISTINCT would give 50%.'
+      : '';
     const missingNote = share
       ? 'With no known comparisons, AVG returns NULL. TOTAL returns 0.0 even when the number of tracks left is unknown.'
       : 'Every comparison with a missing cutoff returns NULL. COUNT finds zero known answers. SUM has nothing to add, so it returns NULL.';
     document.getElementById('import-note').textContent = unknown
       ? missingNote
       : left + (left === 1 ? ' track' : ' tracks') + ' left. ' +
-        rows.length + (rows.length === 1 ? ' album returned. ' : ' albums returned. ') + note;
+        rows.length + (rows.length === 1 ? ' album returned. ' : ' albums returned. ') + note + distinct;
     showClause(document.getElementById('import-sql'), run.sql, params, clause);
   }
   slider.addEventListener('input', display);

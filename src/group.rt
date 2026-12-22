@@ -555,14 +555,29 @@ fn aggregate(rows: &[Row], ids: &[usize], kind: &Kind, k: usize,
     Ok(if started { Value::Text(text) } else { Value::Null })
 }
 
+// Only a bound comparison has this domain. After FILTER, the first
+// occurrence of each non-NULL answer contributes to this aggregate.
+fn first_flag(seen: &mut u8, value: &Value) -> Check<bool> {
+    let bit = match value {
+        Value::Null => return Ok(false),
+        Value::Integer(0) => 1,
+        Value::Integer(1) => 2,
+        _ => return Err("expected a comparison result"),
+    };
+    if *seen & bit != 0 { return Ok(false); }
+    *seen |= bit;
+    Ok(true)
+}
+
 // Turso's emit_ungrouped_aggregation finalizes each accumulator before
 // evaluating result expressions. Keep only states that never retain a row
-// reference. A DISTINCT set, extremum or bare key still needs the buffer.
+// reference. General DISTINCT sets, extrema and bare keys need the buffer.
 struct Measure<'a> {
     output: usize,
     kind: &'a Kind,
     slot: usize,
     filter: &'a [crate::filter::Step],
+    seen: u8,
     state: Running,
 }
 
@@ -572,6 +587,7 @@ struct OrderedMeasure<'a> {
     output: usize,
     predicate: &'a [crate::filter::Step],
     argument: Option<usize>, // position in Groups.computed
+    seen: u8,
     state: Running,
     endpoint: Option<i64>,
 }
@@ -618,7 +634,7 @@ impl<'a> OrderedCounts<'a> {
                 .map(|(_, steps)| steps.as_slice()).unwrap_or(&[]);
             let argument = slot.checked_sub(real.len() + 1);
             if argument.is_some() || !predicate.is_empty() {
-                measures.push(OrderedMeasure { output, predicate, argument, state: Running::new(), endpoint: None });
+                measures.push(OrderedMeasure { output, predicate, argument, seen: 0, state: Running::new(), endpoint: None });
             }
         }
         Self { groups, expressions, real: real[groups.by[0].0], desc, use_last_key,
@@ -657,6 +673,7 @@ impl<'a> OrderedCounts<'a> {
         for flag in &mut self.flags { *flag = None; }
         for measure in &mut self.measures {
             if fresh {
+                measure.seen = 0;
                 measure.state = Running::new();
                 measure.endpoint = None;
             }
@@ -669,7 +686,9 @@ impl<'a> OrderedCounts<'a> {
                     let mut room = BYTES;
                     *flag = Some(op.on_row(&row.fields[*slot].cell(), &mut room, |i| Ok(row.fields[i].cell()))?);
                 }
-                measure.state.add_number(kind, flag.as_ref().ok_or("missing comparison")?, false)?;
+                let value = flag.as_ref().ok_or("missing comparison")?;
+                if kind.distinct() && !first_flag(&mut measure.seen, value)? { continue; }
+                measure.state.add_number(kind, value, false)?;
                 continue;
             }
             match kind {
@@ -709,7 +728,7 @@ impl<'a> OrderedCounts<'a> {
                 Kind::Constant => Value::Null,
                 Kind::Count(false) if matches!(key, Value::Null) => Value::Integer(0),
                 Kind::All | Kind::Count(false) => Value::Integer(self.count),
-                Kind::Sum(false) | Kind::Avg(false) | Kind::Total(false) => Value::Null,
+                Kind::Count(true) | Kind::Sum(_) | Kind::Avg(_) | Kind::Total(_) => Value::Null,
                 Kind::Min => Value::Integer(if self.desc { self.last } else { self.first }),
                 Kind::Max => Value::Integer(if self.desc { self.first } else { self.last }),
                 _ => return Err("unexpected ordered aggregate"),
@@ -772,6 +791,7 @@ impl Summary<'_> {
         group.rows = group.rows.checked_add(1).ok_or("count overflow")?;
         for m in &mut group.measures {
             if m.filter.is_empty() || crate::filter::qualifies(m.filter, row)? {
+                if m.kind.distinct() && !first_flag(&mut m.seen, &row.fields[m.slot])? { continue; }
                 m.state.step(m.kind, std::slice::from_ref(row), 0, m.slot, real)?;
             }
         }
@@ -809,7 +829,7 @@ impl Groups {
             if matches!(kind, Kind::Constant | Kind::Key) || (matches!(kind, Kind::All) && filter.is_empty()) {
                 continue;
             }
-            measures.push(Measure { output: i, kind, slot: slots[i], filter, state: Running::new() });
+            measures.push(Measure { output: i, kind, slot: slots[i], filter, seen: 0, state: Running::new() });
         }
         Scalar { rows: 0, measures }
     }
@@ -829,7 +849,12 @@ impl Groups {
             match kind {
                 Kind::Key if self.by.iter().any(|&(slot, _)| slot == slots[i]) => {}
                 Kind::Constant => {}
-                k if k.numeric() && !k.distinct() => {}
+                k if k.numeric() => {
+                    if k.distinct() {
+                        let (_, key) = self.computed.get(slots[i].checked_sub(width + 1)?)?;
+                        if !key.flag() { return None; }
+                    }
+                }
                 _ => return None,
             }
         }

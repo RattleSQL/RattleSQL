@@ -1456,7 +1456,8 @@ of aggregates before HAVING and pagination. A single `count(*)` or
 `count(1)` without HAVING can stream, even inside `length` or `typeof`.
 On `main`, COUNT, SUM, AVG and TOTAL can also [stream](measurements.md#a-million-rows-one-summary)
 together, including with FILTER, HAVING and a window on the summary.
-DISTINCT arguments, MIN, MAX and list aggregates still require a buffer.
+DISTINCT on a [comparison](#counting-comparisons) can stream too. Other DISTINCT
+arguments, MIN, MAX and list aggregates still require a buffer.
 
 To count albums of each size, group twice. The CTE emits one row per
 album. The outer query groups those rows by their track count.
@@ -2095,12 +2096,17 @@ What fraction of the album is left? For album 1, `avg(TrackId > 10)` gives
 0.4 and `total(TrackId > 10)` gives 4.0. AVG divides by the number of known
 answers. With a NULL cutoff, AVG returns NULL and TOTAL returns 0.0.
 
+Adding DISTINCT changes the question. Album 1 has both answers, 0 and 1.
+`count(DISTINCT TrackId > 10)` returns 2 and `avg(DISTINCT TrackId > 10)`
+returns 0.5. The same is true whether one track or nine tracks remain.
+A NULL cutoff gives zero distinct answers and a NULL average.
+
 On main, SUM, COUNT, AVG and TOTAL accept a single column comparison,
 IS, BETWEEN, IN list, LIKE or GLOB. The same [type limits](#tables-and-filters)
 apply with or without GROUP BY. Each call can have its own FILTER.
 If no inputs survive, SUM and AVG return NULL, COUNT returns 0 and TOTAL
-returns 0.0. DISTINCT arguments and compound conditions inside
-these calls are unsupported. The [album index](indexes.md#which-albums-have-no-new-tracks)
+returns 0.0. DISTINCT applies after FILTER. A compound condition inside
+the call or DISTINCT with OVER is unsupported. The [album index](indexes.md#which-albums-have-no-new-tracks)
 covers both sides of a comparison between AlbumId and TrackId.
 
 #### Filtering aggregate inputs
@@ -2262,8 +2268,9 @@ ORDER BY missing DESC, GenreId LIMIT 4;
 
 A lone `count(*)`, `count()` or `count(1)` can use the count shortcut
 even with a numeric operand, as in `count(*) - 1`. On `main`, a single summary
-using COUNT, SUM, AVG or TOTAL without DISTINCT can exceed 65,536 input
-rows. [Measurements](measurements.md#a-million-rows-one-summary) cover a table and a subquery.
+using COUNT, SUM, AVG or TOTAL can exceed 65,536 input rows. With DISTINCT,
+only [comparison arguments](#counting-comparisons) can stream.
+[Measurements](measurements.md#a-million-rows-one-summary) cover a table and a subquery.
 These aggregates can also [stream by one or two comparisons](measurements.md#two-comparisons),
 including separate FILTER clauses. Only the observed groups appear. A NULL group
 is possible, and a filter that rejects every row leaves the group in the result.
@@ -2275,7 +2282,7 @@ key and rowid. If no rows pass, the group keeps a zero count and NULL extrema.
 Use [BETWEEN or IN](indexes.md#counting-a-range-of-albums) on the same key to limit the scan.
 Add a rowid range with AND to drop rows before grouping. An entire group can disappear
 before HAVING or OFFSET. [Try](https://rattlesql.dev/coverage.html#new-tracks) both forms on Chinook.
-Windows and DISTINCT need all qualifying groups. Otherwise, in index order,
+Windows and SELECT DISTINCT need all qualifying groups. Otherwise, in index order,
 only the [requested page](measurements.md#a-million-groups) has to fit the sort
 buffer. For other orders, a LIMIT plus OFFSET of at most 65,536 bounds the
 number of retained candidates.

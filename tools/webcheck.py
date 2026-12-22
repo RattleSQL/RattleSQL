@@ -213,7 +213,14 @@ def check_imports(page, url):
             assert page.locator("#import-rows .zero").count() == sum(row[-1] == 0 for row in rows)
             assert page.locator("#import-rows .left").evaluate_all("""bars =>
                 bars.every(bar => bar.clientHeight <= Math.ceil(parseFloat(getComputedStyle(bar).lineHeight)))""")
-            assert page.inner_text("#import-note").startswith(f"{76-cutoff} track")
+            note = page.inner_text("#import-note")
+            assert note.startswith(f"{76-cutoff} track")
+            if mode == "share":
+                mixed = next((album for album, fraction, _ in rows if 0 < fraction < 1), None)
+                if mixed is None:
+                    assert "DISTINCT" not in note
+                else:
+                    assert f"Album {mixed} has both" in note and "DISTINCT would give 50%" in note
         page.locator("#import-id").fill("10")
         if page.viewport_size["width"] == 1280:
             displayed = page.locator("#import-id").evaluate("""slider => {
@@ -331,7 +338,7 @@ def coverage(page, url):
         range.selectNodeContents(th);
         return range.getClientRects().length === 1;
     }""")
-    for text in ("276 parameterized queries", "matched 274", "12,879 rows", "3,503 titles",
+    for text in ("279 parameterized queries", "matched 277", "12,903 rows", "3,503 titles",
                  "you get 210", "all 412", "977 tracks", "Composer IS ?", "Composer = ?", "matched SQLite on all 63",
                  "rejected all four invalid queries"):
         assert text in page.inner_text("#engines")

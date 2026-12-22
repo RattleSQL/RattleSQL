@@ -85,10 +85,10 @@ def group_pages(trees):
            "ORDER BY category DESC LIMIT ? OFFSET ?",
            [370, 370, 370, 256, 383, 944, 5, 2], (trees["category"][0], 328, 120743))
     yield ("Comparisons", "SELECT category,sum(id<=?),count(id<=?),sum(id<=?) FILTER (WHERE id<=?),"
-           "avg(id<=?),total(id<=?) FILTER (WHERE id<=?) "
+           "avg(id<=?),total(id<=?) FILTER (WHERE id<=?),count(DISTINCT id<=?),avg(DISTINCT id<=?) "
            "FROM events WHERE category BETWEEN ? AND ? GROUP BY category HAVING count(*)>=? "
            "ORDER BY category DESC LIMIT ? OFFSET ?",
-           [370, 370, 370, 370, 370, 370, 370, 256, 383, 944, 5, 2], (trees["category"][0], 328, 120743))
+           [*([370] * 9), 256, 383, 944, 5, 2], (trees["category"][0], 328, 120743))
     yield ("Where", "SELECT category,count(*) AS n,min(id),max(id) FROM events "
            "WHERE category BETWEEN ? AND ? AND id<=? GROUP BY category ORDER BY category DESC LIMIT ? OFFSET ?",
            [256, 383, 370, 5, 2], (trees["category"][0], 328, 120743))
@@ -147,8 +147,8 @@ def grouped_counts(path):
             if label == "Where" and answer != [(i, 1, i, i) for i in range(368, 363, -1)]:
                 raise ValueError(f"WHERE counted an empty group toward OFFSET: {answer}")
             if label == "Comparisons" and answer != [
-                    (373, 0, 944, None, 0.0, 0.0), (371, 0, 944, None, 0.0, 0.0),
-                    *((i, 1, 944, 1, 1 / 944, 1.0) for i in (366, 364, 362))]:
+                    (373, 0, 944, None, 0.0, 0.0, 1, 0.0), (371, 0, 944, None, 0.0, 0.0, 1, 0.0),
+                    *((i, 1, 944, 1, 1 / 944, 1.0, 2, 0.5) for i in (366, 364, 362))]:
                 raise ValueError(f"comparison lost a false or NULL input: {answer}")
             if label == "Filtered" and (answer[:3] != [(373, 944, 0, 944, None), (371, 944, 0, 944, None),
                                                         (366, 944, 1, 943, 366)]

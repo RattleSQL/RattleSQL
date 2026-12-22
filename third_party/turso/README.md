@@ -167,6 +167,10 @@ outside RattleSQL packages.
   come from a register or an expression. RattleSQL binds a comparison to a computed slot for a
   table scan and evaluates it against the two index fields for ordered groups. Compare both paths
   with SQLite in `test_comparison_aggregates`, including false, NULL and filtered inputs.
+  Turso [checks for duplicates](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/translate/aggregation.rs#L355-L366)
+  per aggregate using VM instructions. For comparisons, `first_flag` needs just two bits per
+  aggregate after FILTER. `test_distinct_comparisons` extends the [DISTINCT aggregate case](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/agg-functions/default.sqltest#L285-L290)
+  to NULL and separate filters on the same comparison.
 * [emit_ungrouped_aggregation](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/translate/aggregation.rs#L37-L70)
   finalizes accumulators before evaluating result expressions. [RattleSQL](../../src/group.rt)
   uses the same order for streaming scalar summaries. It keeps one running state per numeric

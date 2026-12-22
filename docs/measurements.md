@@ -552,8 +552,8 @@ Pass `--baseline /path/to/older/rattlesql` to compare the smaller input.
 `make summaries` checks both full scans and the labelled count through the CLI
 and the file and image APIs in Python and Node. The memory table covers the CLI alone.
 
-An explicit GROUP BY, a DISTINCT aggregate, a bare column, MIN, MAX or a
-list aggregate still needs [buffer space](cli.md#inspect-and-query).
+Bare columns, MIN, MAX and list aggregates still need [buffer space](cli.md#inspect-and-query).
+DISTINCT can stream inside a numeric aggregate when the argument is a comparison.
 An inner sort or join keeps its own limits. Each copied subquery row can
 contain up to 16 MiB of text and BLOBs, including repeated columns.
 
@@ -639,7 +639,7 @@ and decoded 1,000,000 rows. Median peak RSS was 1,932 KiB across
 [three Linux runs](#two-groups), excluding the fixture and SDK copies.
 
 `make summaries` compares both driver paths and the CLI with SQLite 3.53.1.
-Three grouping keys and DISTINCT aggregates still use the
+Three grouping keys and DISTINCT aggregates on ordinary columns still use the
 65,536-row sort buffer. [Try](https://rattlesql.dev/coverage.html#playlist-lengths)
 the two comparisons on eleven songs.
 
@@ -662,17 +662,17 @@ category gives the [same events](indexes.md#counting-tracks-per-album)
 
 | Query | Groups returned | Index pages | Median peak RSS, KiB |
 | --- | ---: | ---: | ---: |
-| All categories | 1,025 | 2,644 | 2,160 |
-| Last tickets in ascending order | 5 | 2,930 | 1,916 |
+| All categories | 1,025 | 2,644 | 2,172 |
+| Last tickets in ascending order | 5 | 2,930 | 1,912 |
 | Last tickets in descending order with HAVING | 5 | 2,930 | 2,044 |
 | Largest batches after skipping two | 5 | 2,855 | 1,916 |
 | Categories 256–383, ascending | 5 | 328 | 2,044 |
 | Categories 256–383, descending | 5 | 328 | 2,044 |
 | Same descending page with minimum and maximum rowids | 5 | 328 | 2,044 |
-| Same descending page with three filters | 5 | 328 | 2,044 |
-| Same page with SUM, COUNT, AVG and TOTAL | 5 | 328 | 2,044 |
+| Same descending page with three filters | 5 | 328 | 2,052 |
+| Same page with comparisons, including DISTINCT | 5 | 328 | 2,044 |
 | Categories 256–383 with WHERE id <= 370, descending | 5 | 328 | 2,044 |
-| Categories 256–383 with a running total, descending | 5 | 328 | 2,092 |
+| Categories 256–383 with a running total, descending | 5 | 328 | 2,044 |
 
 The first four queries read all one million entries. The last seven decode
 120,743 entries across 128 categories. Each skips two groups and returns five.
@@ -689,10 +689,13 @@ For categories 373 and 371, `sum(id <= 370)` is zero and `count(id <= 370)`
 is 944. Every comparison is false. Adding `FILTER (WHERE id <= 370)`
 removes every input. The filtered sum is NULL and the filtered total is 0.0.
 For category 366, `avg(id <= 370)` gives 1/944 and the filtered total is 1.0.
+With DISTINCT, the average for 366 jumps to 0.5. Each of the two answers
+contributes once. Categories 373 and 371 still average 0.0.
 
 On the separate million-event table in `make summaries`, the CLI, Python and
 Node each evaluated `id > 49999` in one pass. SUM gave 975,000, COUNT gave
-1,000,000, AVG gave 0.975 and TOTAL gave 975000.0.
+1,000,000, AVG gave 0.975 and TOTAL gave 975000.0. The same query counted
+two distinct answers with an average of 0.5.
 
 With `WHERE id <= 370` only early events reach the groups. Categories 373 and 371
 disappear. OFFSET skips 370 and 369, leaving 368 through 364 on the page.

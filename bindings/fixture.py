@@ -124,6 +124,16 @@ def parameter_cases(path):
              "FROM pairs GROUP BY y HAVING total(id>?)>=? ORDER BY avg(id>?),y", [4, 6, 2, 0, 4]),
             ("SELECT avg(x IN (?,NULL)),total(x IN (?,NULL)) FROM (SELECT x FROM cutoffs) q", [1, 1]),
             ("SELECT avg(id<?),total(id<?) FROM cutoffs WHERE id>?", [3, 3, 100]),
+            ("SELECT y,count(DISTINCT id>?),avg(DISTINCT id>?) FROM pairs INDEXED BY pair_key "
+             "GROUP BY y ORDER BY y", [4, 4]),
+            ("SELECT y,count(DISTINCT id>?),avg(DISTINCT id>?) FROM pairs NOT INDEXED "
+             "GROUP BY y ORDER BY y", [None, None]),
+            ("SELECT y,sum(DISTINCT id>?) FILTER (WHERE id<=?),total(DISTINCT id>?) FILTER (WHERE id>?) "
+             "FROM pairs GROUP BY y HAVING count(DISTINCT id>?)>0 ORDER BY avg(DISTINCT id>?),y", [1, 4, 1, 4, 2, 4]),
+            ("SELECT x>?,sum(DISTINCT id>?),count(DISTINCT x IN (?,NULL)) FROM cutoffs GROUP BY 1 ORDER BY 1",
+             [0, 2, 1]),
+            ("SELECT count(DISTINCT label GLOB ?),avg(DISTINCT label LIKE ?) FROM names", ["Sn*", "a%"]),
+            ("SELECT sum(DISTINCT raw=?),total(DISTINCT raw IS ?) FROM sample", [b"7", None]),
             ("SELECT ? AS tag,label,row_number() OVER (ORDER BY id) FROM names ORDER BY id", ["雪"]),
             ("SELECT ? AS kind,id,label FROM (SELECT id,label FROM names WHERE id<? ORDER BY id DESC) q "
              "ORDER BY kind,id", ["name", 4]),
@@ -2083,6 +2093,10 @@ DATA_ERRORS = [
 
 
 REJECTED = [
+    ("SELECT count(DISTINCT id>?) OVER () FROM pairs LIMIT 0", [1]),
+    ("SELECT sum(DISTINCT id>? AND y>?) FROM pairs", [1, 2]),
+    ("SELECT avg(DISTINCT id>?) FROM pairs", [b"1"]),
+    ("SELECT y,total(DISTINCT x>?) FROM pairs INDEXED BY pair_key GROUP BY y", [0]),
     ("SELECT sum(id>?) FILTER (WHERE y>?) FROM pairs LIMIT 0", [1]),
     ("SELECT count(y>?) FROM pairs GROUP BY y", ["1"]),
     ("SELECT y,sum(x>?) FROM pairs INDEXED BY pair_key GROUP BY y", [0]),

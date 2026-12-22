@@ -460,11 +460,14 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   bind all hidden inputs before choosing count_only. Apply the single output page once, then calculate
   labelled results within one copy budget. Check test_labelled_counts, test_labelled_count_pages,
   test_labelled_count_budget and make scale. For other summaries, stream only
-  when each input is a numeric, non-DISTINCT aggregate. A literal takes no input. Reserve its output
+  when each input is a numeric aggregate. Only stream DISTINCT over a bound comparison. Keep the
+  two bits in first_flag private to each aggregate and group, after FILTER. Sharing the evaluated flag
+  must never consume a sibling's first match. Test test_distinct_comparisons and test_streaming_summary.
+  A literal takes no input. Reserve its output
   and apply it once after aggregation, even on an empty table. MIN and MAX keep
   a row position. Keep those buffered. Qualify each input once per measure, then share Groups::complete
   for expressions, HAVING and window slots. Check test_streaming_summary and make summaries.
-  Stream one or two computed flags with non-DISTINCT numeric aggregates. Append keys before stepping
+  Stream one or two computed flags with the same numeric aggregates. Append keys before stepping
   either scan. Use GROUP BY order for bucket digits and map them back by slot, including hidden and
   repeated keys. Check all nine combinations in test_streaming_flag_pairs and run test_flag_pair_pages.
   Count every group row before FILTER. Store a separate measure for each filtered count, including

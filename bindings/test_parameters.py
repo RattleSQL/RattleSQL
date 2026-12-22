@@ -153,6 +153,13 @@ class TypedParameters(unittest.TestCase):
                 if "?" in order:
                     args.append(limit)
                 self.compare_page(ref, db, sql, [*args, 2, offset])
+                # Each aggregate must see its own first false and first true
+                # after FILTER. Keep the unfiltered HAVING count as a control.
+                sql = ("SELECT y,sum(DISTINCT id>?) FILTER (WHERE id<=?) AS n,count(DISTINCT id>?),"
+                       "sum(DISTINCT y=id),count(DISTINCT y>?),avg(DISTINCT id>?) FILTER (WHERE id>=?),"
+                       "total(DISTINCT id>?) FILTER (WHERE id<?) "
+                       f"FROM pairs {hint} GROUP BY y HAVING count(id>?)>=? ORDER BY {order} LIMIT ? OFFSET ?")
+                self.compare_page(ref, db, sql, [*args, 2, offset])
         self.assertEqual(self.path.read_bytes(), self.image)
 
     def test_ordered_where_pages(self):
