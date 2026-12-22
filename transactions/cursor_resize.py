@@ -1,0 +1,144 @@
+"""Keep a SQLite statement active while a disposable RattleSQL writer resizes its index."""
+from contextlib import closing
+from pathlib import Path
+import sqlite3
+from tempfile import TemporaryDirectory
+
+import batches
+import crash
+import sequence
+import sql_crash
+
+
+def blocked(folder, args):
+    # Opening and closing the database here would release SQLite's process locks.
+    result = batches.execute(folder, "commit", args)
+    crash.require(result.returncode == 1 and b"database busy" in result.stderr, result)
+    crash.require(not (folder / "transfer.db-journal").exists(), "busy writer created a journal")
+
+
+def keys(rows):
+    return sorted((rank, rowid) for rowid, rank, _ in rows)
+
+
+def hold(db, folder, args, rows, release):
+    if release == "rollback":
+        db.execute("BEGIN")
+        crash.require(db.execute(batches.KEYS).fetchall() == keys(rows), "wrong transaction keys")
+        crash.require(db.in_transaction, "missing read transaction")
+        blocked(folder, args)
+        db.rollback()
+        return
+    if release == "close":
+        db.execute("BEGIN")
+    scan = db.execute(batches.KEYS)
+    head = scan.fetchmany(91)
+    crash.require(head == keys(rows)[:91], "wrong first index page")
+    if release == "close":
+        db.commit()
+    crash.require(not db.in_transaction, "explicit transaction still active")
+    blocked(folder, args)
+    if release == "close":
+        scan.close()
+    elif release == "drain":
+        # Finishing the first of two statements cannot release the second one's lock.
+        table = db.execute(batches.TABLE)
+        crash.require(table.fetchone() == rows[0], "wrong first row")
+        crash.require(head + scan.fetchall() == keys(rows), "index changed while busy")
+        blocked(folder, args)
+        crash.require(table.fetchall() == rows[1:], "table changed while busy")
+    else:
+        raise ValueError(release)
+
+
+def run(root, release):
+    small, large = sql_crash.reference(*sql_crash.index_resize(False))
+    batches.complete(root, "commit", batches.encode([], [("insert", *row) for row in small]))
+    path = root / "transfer.db"
+    log = root / "transfer.db-journal"
+    inode = path.stat().st_ino
+    control = crash.fork(root, "control")
+    # Count SELECT preparations, not executions. A cache miss must fail the test.
+    prepared = []
+
+    def authorize(action, *_):
+        if action == sqlite3.SQLITE_SELECT:
+            prepared.append(action)
+        return sqlite3.SQLITE_OK
+
+    snapshots = []
+    # Close this descriptor only after SQLite closes. A read_bytes() between
+    # hold and retry could accidentally unlock the reader and hide a leak.
+    uri = path.as_uri() + "?mode=rw"
+    with path.open("rb", buffering=0) as probe, closing(sqlite3.connect(uri, uri=True, timeout=0,
+                                                                      cached_statements=16)) as db:
+        def image_bytes():
+            probe.seek(0)
+            return probe.read()
+
+        db.set_authorizer(authorize)
+
+        def check(rows):
+            count = len(prepared)
+            crash.require(db.execute(batches.KEYS).fetchall() == keys(rows), "stale keys")
+            crash.require(db.execute(batches.TABLE).fetchall() == rows, "stale rows")
+            crash.require(len(prepared) == count, "statement recompiled")
+            crash.require(db.execute("PRAGMA integrity_check").fetchall() == [("ok",)], "bad index")
+            crash.require(path.stat().st_ino == inode and not log.exists(), "unexpected file state")
+
+        db.execute(batches.KEYS).fetchall()
+        db.execute(batches.TABLE).fetchall()
+        crash.require(len(prepared) == 2, "expected two prepared scans")
+        for version, name, before, after, op in (
+                (2, "split", small, large, ("insert", *large[-1])),
+                (3, "merge", large, small, ("delete", large[-1][0]))):
+            check(before)
+            original = image_bytes()
+            prior = db.execute("PRAGMA data_version").fetchone()
+            args = batches.edit(version, [op])
+            batches.complete(control, "commit", args)
+            count = len(prepared)
+            hold(db, root, args, before, release)
+            crash.require(len(prepared) == count, "active scans missed the statement cache")
+            crash.require(image_bytes() == original, "busy attempt modified database")
+            crash.require(db.execute("PRAGMA data_version").fetchone() == prior, "busy version changed")
+
+            # The first retry dies while the journal is still hot. Let the warm
+            # connection recover it and compare an independent receipt replay.
+            receipt = sequence.stop(root, "commit", args, "synced")
+            crash.require(log.exists() and image_bytes() != original, "missing uncommitted resize")
+            peer = crash.fork(root, name + "-undo")
+            batches.complete(peer, "recover", batches.restart(args, receipt))
+            check(before)
+            crash.require(image_bytes() == (peer / path.name).read_bytes() == original, "rollback drift")
+            snapshots.append((peer, before))
+
+            prior = db.execute("PRAGMA data_version").fetchone()
+            sequence.stop(root, "commit", args, "commit")
+            crash.require(not log.exists(), "commit left a journal")
+            check(after)
+            crash.require(db.execute("PRAGMA data_version").fetchone() != prior, "missed commit")
+            image = image_bytes()
+            crash.require(image == (control / path.name).read_bytes(), "retry differs from clean commit")
+            crash.require(len(image) == (7 if name == "split" else 5) * 4096, "unexpected page count")
+            snapshots.append((crash.fork(root, name + "-commit"), after))
+    return snapshots
+
+
+RELEASES = ("drain", "close", "rollback")
+
+
+def summary(result):
+    folder, rows = result
+    pages = (folder / "transfer.db").stat().st_size // 4096
+    return f"{len(rows)} rows / {pages} pages"
+
+
+if __name__ == "__main__":
+    print(f"SQLite {sqlite3.sqlite_version} · one connection per run · two cached scans")
+    print("Busy until    Resize    Killed before commit    Killed after commit")
+    for release in RELEASES:
+        with TemporaryDirectory(prefix="rattlesql-cursor-") as tmp:
+            results = run(Path(tmp), release)
+            for name, (undo, commit) in zip(("split", "merge"), (results[:2], results[2:])):
+                print(f"{release:14}{name:10}{summary(undo):24}{summary(commit)}")

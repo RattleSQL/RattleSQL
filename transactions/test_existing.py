@@ -10,6 +10,7 @@ from tempfile import TemporaryDirectory
 import unittest
 
 import crash
+import cursor_resize
 import sql_crash
 from batches import KEYS, START, TABLE, apply, compare, complete, edit, encode, execute, interrupt, reference
 
@@ -85,6 +86,16 @@ class Existing(unittest.TestCase):
         after = compare(self.root, reference(new, [("delete", 1)]))
         self.assertEqual(after[24:28], (4).to_bytes(4, "big"))
         self.assertEqual(after[24:28], after[92:96])
+
+    def test_cached_cursor_resize(self):
+        for release in cursor_resize.RELEASES:
+            with self.subTest(release=release):
+                folder = self.root / release
+                folder.mkdir()
+                snapshots = cursor_resize.run(folder, release)
+                self.assertEqual([len(rows) for _, rows in snapshots], [185, 186, 186, 185])
+                for snapshot, rows in snapshots:
+                    compare(snapshot, rows)
 
     def test_index_resize_on_one_inode(self):
         small, large = sql_crash.reference(*sql_crash.index_resize(False))
