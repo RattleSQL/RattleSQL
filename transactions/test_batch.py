@@ -180,6 +180,60 @@ class Batches(unittest.TestCase):
             self.assertEqual(after[8192], 10 if resize == "shrink" else 2)
             self.assertNotEqual(before[8192:12288], after[8192:12288])
 
+    def test_descending_split(self):
+        # Keep both fields eight bytes wide. The root promotes a tied key.
+        low = -(1 << 63)
+        priority = 1 << 62
+        schema = JOBS.replace("UNIQUE ", "").replace("jobs(priority)", "jobs(priority DESC)")
+        seed = schema + "INSERT INTO jobs VALUES " + ",".join(
+            f"({low+i},{priority+i%3},'x')" for i in reversed(range(185))) + ";"
+        insert = f"INSERT INTO jobs VALUES({(1 << 63)-1},{priority+1},'x');"
+        # 61 larger keys precede the 32nd row in the middle priority.
+        promoted = low + 94
+        delete = f"DELETE FROM jobs WHERE pk={promoted};"
+        table = "SELECT * FROM jobs ORDER BY pk"
+        physical = "SELECT priority,pk FROM jobs ORDER BY priority DESC,pk"
+        group = ('SELECT priority,count(*) FROM jobs INDEXED BY "queue order" '
+                 f'WHERE priority>={priority+1} GROUP BY priority ORDER BY priority')
+        for initial, edits, resize in [(seed, insert, "grow"), (seed + insert, delete, "shrink")]:
+            old, new = sql_crash.reference(initial, edits, table)
+            cases = [(sql, sql_crash.reference(initial, edits, sql)) for sql in (physical, group, group + " DESC")]
+
+            def check(folder, expected):
+                path = folder / "transfer.db"
+                with closing(sqlite3.connect(path.as_uri() + "?mode=rw", uri=True)) as db:
+                    self.assertEqual(db.execute(table).fetchall(), expected)
+                    self.assertEqual(db.execute("PRAGMA integrity_check").fetchall(), [("ok",)])
+                    for sql, results in cases:
+                        self.assertEqual(db.execute(sql).fetchall(), results[expected == new])
+                if not (folder / "transfer.db-journal").exists():
+                    for sql, results in cases:
+                        cmd = ["--index", "queue order"] if sql == physical else [sql]
+                        raw = subprocess.check_output([crash.READER, path, *cmd], timeout=10)
+                        self.assertEqual([tuple(json.loads(line)) for line in raw.splitlines()], results[expected == new])
+                return path.read_bytes()
+
+            steps, undo = self.replay(["sql", initial, edits], old, new, resize, resize, check)
+            folder = self.root / resize
+            large = folder if resize == "grow" else folder / "abort"
+            root = (large / "transfer.db").read_bytes()[8192:12288]
+            self.assertEqual(root[0], 2)
+            pos = int.from_bytes(root[12:14], "big")
+            self.assertEqual(int.from_bytes(root[pos+8:pos+16], "big"), priority + 1)
+            self.assertEqual(int.from_bytes(root[pos+16:pos+24], "big", signed=True), promoted)
+            for page in (6, 7):
+                self.assertIn(f"write-{page}" if resize == "grow" else f"undo-{page}",
+                              steps if resize == "grow" else undo)
+
+    def test_explicit_order_cannot_be_reused_as_canonical(self):
+        for order in ("ASC", "DESC"):
+            initial = sql_crash.INITIAL.replace("items(rank)", f"items(rank {order})")
+            folder = self.root / order
+            folder.mkdir()
+            complete(folder, "rollback", ["sql", initial, sql_crash.EDITS])
+            old, _ = sql_crash.reference(initial, sql_crash.EDITS)
+            self.reject_canonical(folder, old)
+
     def test_plain_items_cannot_be_reused_as_unique(self):
         # Every row is distinct. Only the declaration rules out canonical replay.
         initial = sql_crash.INITIAL.replace("UNIQUE ", "")

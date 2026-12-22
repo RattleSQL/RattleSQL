@@ -13,9 +13,9 @@ Keep M15 focused on wrong answers and queries needed by those applications. Defe
 [v0.2.0](docs/release.md) ships a read-only CLI and experimental SDK. Keep the [writer](writer/README.md)
 and [transaction harness](docs/transactions.md) confined to disposable files.
 
-**Next action.** Add ASC and DESC to indexed SQL in writer/src/script.rt and writer/src/indexed.rt.
-Reverse the key only. Keep signed rowids ascending within ties and preserve canonical bytes for implicit ASC.
-Check grouped scans in both directions, SQLite edits and interrupted splits. Run make writer-test crash-verify.
+**Next action.** Read ordinary covering ranges on DESC indexes in src/sql.rt and src/tree.rt.
+Start with the jobs fixture in bindings/fixture.py. Test ORDER BY priority DESC,pk and its reverse,
+including strict bounds, IN and pagination across ties. Compare both drivers and run make verify indexes.
 Keep existing-file and receipt modes restricted to the canonical items fixture.
 
 ## SQLite replacement gates
@@ -441,7 +441,7 @@ languages and the acceptance details are working proposals.
     Keep the 35 [failed calls](docs/transactions.md#failed-system-calls) for index resizes and undo.
   - [Named SQL scripts](docs/transactions.md#a-job-queue-with-a-named-index) cover 67 stops on a jobs queue.
     [Shared priorities](docs/transactions.md#tied-priorities) cover 73 more. Both drivers read the interrupted split.
-    Keep writes disposable until release review.
+    [DESC](docs/transactions.md#descending-priorities) adds 51 stops. Keep writes disposable until release review.
 
 - [ ] M17. Track compatibility and performance across read-only releases.
   - [x] RattleSQL matches SQLite on 450 [bound queries](docs/dialect.md#three-engines) and 13,415 rows.

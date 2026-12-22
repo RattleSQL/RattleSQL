@@ -377,6 +377,23 @@ paths produced the expected bytes, table rows and ordered index entries.
 [Python and Node](../bindings/fixture.py) also read the split after three stops.
 After the root write or file sync they see 185 jobs. After commit they see 186.
 
+### Descending priorities
+
+What happens when the job you delete lives in the index root? With three
+priorities and `CREATE INDEX queue ON jobs(priority DESC)`, the 186th job
+splits the index. The root holds one job from the middle priority. Deleting
+that job moves all 185 remaining entries back to a single leaf.
+
+[The test](../transactions/test_batch.py) checks the exact priority and signed
+rowid in the root. On SQLite 3.46.1 and 3.53.1 the checked binaries matched
+the expected rows and physical index order at 23 stops during the split
+and 28 during deletion, including interruptions of recovery. Run
+`make crash-verify` for the local SQLite version. Python and Node also
+check grouped counts in both directions at three stops during the split.
+
+Existing-file and receipt edits still require the exact original schema.
+Even an explicit `ASC` changes the stored declaration and fails that check.
+
 ## Indexed batches
 
 The [batch adapter](../transactions/src/batch.rt) takes typed initial

@@ -16,6 +16,11 @@ def create(path):
 
 def recovered_queue(root, compare):
     """Check an interrupted split against independent SQLite executions."""
+    for descending in (False, True):
+        _queue_split(root, compare, descending)
+
+
+def _queue_split(root, compare, descending):
     import batches
     import crash
     import sequence
@@ -24,15 +29,21 @@ def recovered_queue(root, compare):
     seed = """CREATE TABLE jobs(pk INTEGER PRIMARY KEY,
         priority INTEGER NOT NULL CHECK(priority>=0), title TEXT NOT NULL);
         CREATE INDEX queue ON jobs(priority); INSERT INTO jobs VALUES """
-    seed += ",".join(f"({-(1 << 63)+i},{priority},'雪')" for i in reversed(range(185))) + ";"
+    if descending:
+        seed = seed.replace("jobs(priority)", "jobs(priority DESC)")
+    seed += ",".join(f"({-(1 << 63)+i},{priority + (i % 3 if descending else 0)},'雪')"
+                     for i in reversed(range(185))) + ";"
     edit = f"INSERT INTO jobs VALUES({(1 << 63)-1},{priority},'late');"
     args = ["sql", seed, edit]
     queries = [("SELECT * FROM jobs ORDER BY pk", ()),
                ("SELECT priority,pk FROM jobs INDEXED BY queue WHERE priority>=0 ORDER BY priority,pk LIMIT ? OFFSET ?",
                 (5, 90)),
                ("SELECT priority,count(*) FROM jobs GROUP BY priority ORDER BY priority", ())]
+    if descending:
+        grouped = "SELECT priority,count(*) FROM jobs INDEXED BY queue WHERE priority>=? GROUP BY priority ORDER BY priority"
+        queries = [queries[0], (grouped, (0,)), (grouped + " DESC", (0,))]
     for cut in ("write-3", "synced", "commit"):
-        folder = root / ("queue-" + cut)
+        folder = root / (("descending-" if descending else "queue-") + cut)
         folder.mkdir()
         sequence.stop(folder, "commit", args, cut)
         peer = crash.fork(folder, "sqlite")

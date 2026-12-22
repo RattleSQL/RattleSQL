@@ -404,6 +404,7 @@ before returning any rows. After recovery the test checks both balances
 against SQLite. It also checks indexed edits, rollback, a second crash
 during recovery and a lost reply. Python and Node also read the same
 [interrupted index split](../docs/transactions.md#tied-priorities) from files and byte images.
+Both check grouped counts in either direction on a [descending index](../docs/transactions.md#descending-priorities).
 To use the checked writer, run
 `make crash-verify` then `RATTLESQL_TX=bazel-bin/transactions/transactions make bindings-test`.
 

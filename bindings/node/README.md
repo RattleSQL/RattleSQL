@@ -116,6 +116,7 @@ cases against SQLite 3.46 or later, 712 rejected queries and 82 data errors befo
 all 12 transfer crash outcomes after independent SQLite and RattleSQL
 recovery. The [queue test](../../docs/transactions.md#tied-priorities) also
 checks a page of tied jobs across a split, including the entry in the index root.
+A descending index adds grouped counts in both directions before and after commit.
 Set `RATTLESQL_TSC` to the absolute path of `tsc` for the strict
 TypeScript consumer test. The declarations were checked with TypeScript 5.9.3.
 Four worker threads also read one closed snapshot for 16 rounds. The test
