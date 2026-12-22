@@ -110,9 +110,9 @@ fn run() -> Check<()> {
         && (mode == "commit" || mode == "rollback" || mode == "recover") {
         if existing {
             let version = args[3].parse::<u32>().map_err(|_| "invalid change counter")?;
-            batch::plan(&args[4..], Some(version))?
+            batch::plan(&args[4..], version)?
         } else {
-            batch::plan(&args[3..], None)?
+            batch::plan(&args[3..], 1)?
         }
     } else {
         return Err("use make crash-demo");

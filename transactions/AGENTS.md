@@ -46,6 +46,8 @@ owns all Rattle journal and database writes. [The harness](crash.py) owns observ
 - For SQL index growth, check writes to both new children. For collapse, verify both undo records
   after truncation. Replay commit and recovery stops in test_sql_index_split_and_collapse.
   Compare reversed typed inputs to both SQL images, including all 520 modeled resize cases.
+  Preseed each existing-file replay with the original bytes. Check the same inode across successive commits,
+  and test padding changes on both index children before enabling a new path.
   Check each index page independently in test_promoted_rank_and_leaf_edits. A leaf edit can skip page three.
 - Run `make crash-sql` when changing the SQL fixture. Keep the table scan and covering query separate
   on the journal-free copy. They must disagree between page writes and agree after either recovery.

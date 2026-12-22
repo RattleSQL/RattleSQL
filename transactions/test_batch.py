@@ -24,16 +24,22 @@ class Batches(unittest.TestCase):
         new = reference(rows, edits)
         self.replay(args, old, new, label, resize)
 
-    def replay(self, args, old, new, label, resize, check=compare, *, root_changed=True):
+    def replay(self, args, old, new, label, resize, check=compare, *, root_changed=True, seed=None):
+        def prepare(folder):
+            folder.mkdir()
+            if seed is not None:
+                with (folder / "transfer.db").open("xb") as db:
+                    db.write(seed)
+
         base = self.root / label
-        base.mkdir()
+        prepare(base)
         steps = complete(base, "commit", args)
         committed = check(base, new)
         if check is compare:
             self.assertEqual("write-3" in steps, root_changed)
         self.assertEqual("truncate" in steps, resize == "shrink")
         abort = base / "abort"
-        abort.mkdir()
+        prepare(abort)
         complete(abort, "rollback", args)
         original = check(abort, old)
         for version, image in enumerate((original, committed), 1):
@@ -44,7 +50,7 @@ class Batches(unittest.TestCase):
         for stop in steps:
             with self.subTest(case=label, cut=stop):
                 folder = base / stop
-                folder.mkdir()
+                prepare(folder)
                 interrupt(folder, "commit", args, steps, stop)
                 done = stop in ("commit", "durable")
                 expected = new if done else old
@@ -56,7 +62,7 @@ class Batches(unittest.TestCase):
 
         # Repeat every restore step after the file length has changed.
         source = base / "source"
-        source.mkdir()
+        prepare(source)
         interrupt(source, "commit", args, steps, "synced")
         restore = complete(crash.fork(source, "control"), "recover", args)
         self.assertEqual("undo-size" in restore, resize != "same")
@@ -156,6 +162,11 @@ class Batches(unittest.TestCase):
             twin = self.root / ("typed-" + change)
             self.assertEqual((twin / "abort" / "transfer.db").read_bytes(), before)
             self.assertEqual((twin / "transfer.db").read_bytes(), after)
+            existing = encode(old, [op], version=1)
+            label = "existing-" + change
+            self.assertEqual(self.replay(existing, old, new, label, change, seed=before), (steps, restore))
+            self.assertEqual((self.root / label / "transfer.db").read_bytes(), after)
+            self.assertEqual((self.root / label / "abort" / "transfer.db").read_bytes(), before)
             small, large = (before, after) if change == "grow" else (after, before)
             self.assertEqual((small[8192], large[8192], len(large) - len(small)), (10, 2, 8192))
             for page in (len(large)//4096 - 1, len(large)//4096):
@@ -185,15 +196,6 @@ class Batches(unittest.TestCase):
             for page in (3, 6, 7):
                 self.assertEqual(f"write-{page}" in steps, page == index_page)
                 self.assertEqual(f"undo-{page}" in undo, page == index_page)
-
-    def test_existing_keeps_single_leaf_limit(self):
-        for shrinking in (False, True):
-            old, new = sql_crash.reference(*sql_crash.index_resize(shrinking))
-            op = ("delete", old[-1][0]) if shrinking else ("insert", *new[-1])
-            result = execute(self.root, "commit", encode(old, [op], version=1))
-            self.assertEqual((result.returncode, result.stdout), (1, b""))
-            self.assertIn(b"index leaf full", result.stderr)
-            self.assertFalse(list(self.root.iterdir()))
 
     def reject_sql(self, edits):
         result = execute(self.root, "commit", ["sql", sql_crash.INITIAL, edits])

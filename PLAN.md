@@ -13,10 +13,10 @@ Keep M15 focused on wrong answers and queries needed by those applications. Defe
 [v0.2.0](docs/release.md) ships a read-only CLI and experimental SDK. Keep the [writer](writer/README.md)
 and [transaction harness](docs/transactions.md) confined to disposable files.
 
-**Next action.** Exercise two-level indexes with supplied rows on an existing disposable fixture.
-In transactions/test_existing.py check locks, stale generations and tampered leaf bytes before any write.
-Compare both resize directions and crash recovery with the fresh typed batch. Run make crash-verify power-test.
-Keep receipt and shared-reader paths gated until they have separate evidence.
+**Next action.** Extend receipt-based edits to two-level indexes in transactions/src/batch.rt.
+In transactions/test_receipt.py reuse test_all_cuts_and_resizes with both sql_crash.index_resize fixtures.
+Check idempotent retry, tampered children and interrupted undo against SQLite and the supplied-row path.
+Run make crash-verify power-test. Keep shared-reader support gated on independent lock and snapshot tests.
 
 ## SQLite replacement gates
 
@@ -72,7 +72,8 @@ At 4,096 full-width keys both readers agree before and after SQLite deletes and 
 [SQL recovery](docs/transactions.md#when-the-index-outgrows-its-root) matches across 47 process stops.
 [Power model](docs/transactions.md#power-loss-model) checks 898 cases, including 520 for two-page resizes.
 [Fresh typed batches](docs/transactions.md#indexed-batches) match both SQL images and all 520 resize cases.
-Existing-file tests still require a single index leaf for both images.
+[Supplied rows](docs/transactions.md#reusing-a-database) also cross both boundaries on one disposable inode.
+Receipt edits and the shared reader still require a single index leaf.
 Check script conflicts before persistence. Run `make writer-test crash-verify` after changing the shared parser.
 Keep `make joins` and the [three ordered lists](docs/dialect.md#ordered-track-lists) separate from the pinned sample.
 The [album lookup](docs/indexes.md#aggregating-one-key) takes four data page visits, down from 58 with a scan.

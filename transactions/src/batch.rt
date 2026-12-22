@@ -57,10 +57,9 @@ fn triple(args: &[String]) -> Check<Item> {
     Ok(Item { id, rank, value: args[2].clone() })
 }
 
-// Existing plans can supply their own rows or decode a locked image.
-// Neither path inherits the fresh fixture's wider layout contract.
+// Supplied rows describe either a new fixture or the complete expected
+// image checked under lock. Receipt-based edits still require one leaf.
 enum Source<'a> {
-    Fresh,
     Supplied,
     Locked(&'a [u8]),
 }
@@ -68,17 +67,13 @@ enum Source<'a> {
 impl Source<'_> {
     fn image(&self, items: &[Item], version: u32) -> Check<Vec<u8>> {
         match self {
-            Source::Fresh => images::indexed_rows(items.iter().collect(), version, true),
-            Source::Supplied | Source::Locked(_) => indexed_image(items, version),
+            Source::Supplied => images::indexed_rows(items.iter().collect(), version, true),
+            Source::Locked(_) => indexed_image(items, version),
         }
     }
 }
 
-pub fn plan(args: &[String], expected: Option<u32>) -> Check<Changes> {
-    let (version, source) = match expected {
-        Some(n) => (n, Source::Supplied),
-        None => (1, Source::Fresh),
-    };
+pub fn plan(args: &[String], version: u32) -> Check<Changes> {
     if version == 0 || version == 4294967295 { return Err("unsupported change counter"); }
     let mut items = Vec::new();
     let mut i = 0;
@@ -87,7 +82,7 @@ pub fn plan(args: &[String], expected: Option<u32>) -> Check<Changes> {
         i += 3;
     }
     if i == args.len() { return Err("missing batch boundary"); }
-    edits(items, &args[i + 1..], version, source)
+    edits(items, &args[i + 1..], version, Source::Supplied)
 }
 
 // Decode a locked, complete image through the reader. Re-encoding includes

@@ -401,6 +401,17 @@ layout or even a changed padding byte blocks the write. Each commit
 advances both copies of the counter. The prototype rejects zero and
 stops before the counter would wrap.
 
+When the caller supplies all original rows, the index can now split and
+collapse on the same file. The [resize test](../transactions/test_existing.py)
+grows a five-page database to seven pages and shrinks it back. Only the
+two change counters differ from the original five pages. An active SQLite
+reader blocks the split. A stale counter or a changed padding byte in either
+child blocks the collapse, even when SQLite still returns every expected row.
+
+The [crash tests](../transactions/test_batch.py) start from separate copies
+of the original file. All 47 stops match the SQL and fresh batch paths.
+The receipt-based writer and shared reader still require a single index leaf.
+
 A separate SQLite process commits a deletion between open and lock in one
 test. RattleSQL rejects the pending update and leaves the deletion intact.
 Other tests hold the lock in either engine and check the other sees busy.

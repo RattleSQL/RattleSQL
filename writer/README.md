@@ -70,7 +70,8 @@ Use the names and types shown here. INSERT takes all three fields.
 UPDATE can change the rank, the value or both. UPDATE and DELETE select
 one id. The index is required. Fresh files can span multiple index pages.
 The [SQL crash test](../docs/transactions.md#one-query-two-answers) covers splitting
-the root and shrinking it back to a leaf. Existing-file tests still require a single leaf.
+the root and shrinking it back to a leaf. The same transitions work with supplied
+rows on a [disposable file](../docs/transactions.md#reusing-a-database).
 The [tests](test_script.py) compare the file with the equivalent
 `--indexed` image and check lookups through the index in both readers.
 

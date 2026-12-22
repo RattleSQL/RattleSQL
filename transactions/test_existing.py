@@ -10,6 +10,7 @@ from tempfile import TemporaryDirectory
 import unittest
 
 import crash
+import sql_crash
 from batches import KEYS, START, TABLE, apply, compare, complete, edit, encode, execute, interrupt, reference
 
 
@@ -84,6 +85,47 @@ class Existing(unittest.TestCase):
         after = compare(self.root, reference(new, [("delete", 1)]))
         self.assertEqual(after[24:28], (4).to_bytes(4, "big"))
         self.assertEqual(after[24:28], after[92:96])
+
+    def test_index_resize_on_one_inode(self):
+        small, large = sql_crash.reference(*sql_crash.index_resize(False))
+        insert = [("insert", *large[-1])]
+        delete = [("delete", large[-1][0])]
+        seed = [("delete", i) for i, _, _ in START] + [("insert", *row) for row in small]
+        inode = self.path.stat().st_ino
+        complete(self.root, "commit", existing(2, START, seed))
+        before = compare(self.root, small)
+        grow = existing(3, small, insert)
+        # No receipt-mode edits until their independent restart tests cover splits.
+        self.reject(edit(3, insert), b"index leaf full")
+        with closing(sqlite3.connect(self.path, timeout=0)) as db:
+            db.execute("BEGIN")
+            self.assertEqual(db.execute(KEYS).fetchall(), [(r, i) for i, r, _ in small])
+            busy = execute(self.root, "commit", grow)
+            self.assertEqual(busy.returncode, 1)
+            self.assertIn(b"database busy", busy.stderr)
+        self.assertEqual(self.path.read_bytes(), before)
+        self.assertFalse(self.log.exists())
+        complete(self.root, "commit", grow)
+        after = compare(self.root, large)
+        self.assertEqual(len(after), len(before) + 8192)
+        self.reject(existing(3, large, delete), b"starting image changed")
+        self.reject(edit(4, delete), b"index leaf full")
+        shrink = existing(4, large, delete)
+        # Modify unused space in each child. The logical rows still agree.
+        for page in (6, 7):
+            damaged = bytearray(after)
+            damaged[(page - 1) * 4096 + 512] ^= 1
+            self.path.write_bytes(damaged)
+            compare(self.root, large)
+            self.reject(shrink, b"starting image changed")
+            self.path.write_bytes(after)
+        complete(self.root, "commit", shrink)
+        final = compare(self.root, small)
+        expected = bytearray(before)
+        for offset in (24, 92):
+            expected[offset:offset + 4] = (5).to_bytes(4, "big")
+        self.assertEqual(final, expected)
+        self.assertEqual(self.path.stat().st_ino, inode)
 
     def test_two_writers_and_sqlite(self):
         with crash.child(self.root, "commit", *self.args) as owner:
