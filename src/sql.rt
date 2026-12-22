@@ -483,6 +483,16 @@ fn candidate(schema: &[Row], table: &str, key: &str, hint: &Option<Indexed>) -> 
     index_candidate(schema, table, key, hint, false)
 }
 
+// Keep the declared key order with the root. It controls interval searches
+// even when a separate sort decides the final output order.
+fn seek_candidate(schema: &[Row], table: &str, key: &str, hint: &Option<Indexed>,
+                  allow_desc: bool) -> Option<(u32, bool)> {
+    candidate(schema, table, key, hint).map(|root| (root, false)).or_else(|| {
+        if !allow_desc { return None; }
+        index_candidate(schema, table, key, hint, true).map(|root| (root, true))
+    })
+}
+
 fn index_candidate(schema: &[Row], table: &str, key: &str, hint: &Option<Indexed>,
                    descending: bool) -> Option<u32> {
     for row in schema {
@@ -1498,7 +1508,7 @@ fn plan_filter(bounds: &mut Bounds, table: &Table) -> Check<bool> {
 // Keep the postfix stack shape intact. The table lookup verifies the
 // consumed term before the remaining predicates see the fetched row.
 fn conjunct_index(bounds: &mut Bounds, schema: &[Row], name: &str, table: &Table,
-                  hint: &Option<Indexed>) -> Option<u32> {
+                  hint: &Option<Indexed>, allow_desc: bool) -> Option<(u32, bool)> {
     if matches!(hint, Some(Indexed::NotIndexed)) || bounds.program.len() < 3 { return None; }
     // Prefer an existing rowid interval over an uncosted secondary seek.
     if hint.is_none() && (bounds.low != i64::MIN || bounds.high != i64::MAX) { return None; }
@@ -1507,7 +1517,7 @@ fn conjunct_index(bounds: &mut Bounds, schema: &[Row], name: &str, table: &Table
         let step = &mut bounds.program[pos];
         let Step::Compare(Some(slot), test) = step else { continue; };
         if !test.fixed_key() { continue; }
-        if let Some(index) = candidate(schema, name, &table.cols[*slot].name, hint) {
+        if let Some(index) = seek_candidate(schema, name, &table.cols[*slot].name, hint, allow_desc) {
             bounds.filter = Some(*slot);
             bounds.test = std::mem::replace(test, Test::Unknown);
             *step = Step::Truth(Some(true));
@@ -4911,10 +4921,10 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
     // alone would fit the index. Keep nested predicate planning separate.
     let single_rowid = !result && join.is_none() && membership.is_none() && table.leading.is_none();
     let narrowed = if !nested && single_rowid {
-        conjunct_index(&mut bounds, schema, &name, &table, &hint)
+        conjunct_index(&mut bounds, schema, &name, &table, &hint, !grouped)
     } else { None };
-    if let Some(index) = narrowed {
-        bounds.access = Access::Lookup(root, false);
+    if let Some((index, desc)) = narrowed {
+        bounds.access = Access::Lookup(root, desc);
         root = index;
     }
     // One fixed key preserves rowid order. When another column sets
@@ -4927,7 +4937,10 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
         && narrowed.is_none() && join.is_none()
         && membership.is_none() && table.leading.is_none() && equality
         && !matches!(hint, Some(Indexed::NotIndexed)) {
-        bounds.filter.and_then(|key| candidate(schema, &name, &cols[key].name, &hint).map(|index| (key, index)))
+        bounds.filter.and_then(|key| {
+            seek_candidate(schema, &name, &cols[key].name, &hint, !grouped && single_rowid)
+                .map(|(index, desc)| (key, index, desc))
+        })
     } else { None };
     if grouped {
         if all || outputs > 64 { return Err(PrepareError::Sql("expected up to 64 explicit grouped outputs")); }
@@ -5053,13 +5066,8 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
                 Kind::All | Kind::Constant => true,
                 _ => false,
             })).and_then(|key| {
-            candidate(schema, &name, &cols[key].name, &hint)
-                .map(|index| (index, false))
-                .or_else(|| {
-                    // Scalar aggregates still require ascending keys.
-                    if !explicit { return None; }
-                    index_candidate(schema, &name, &cols[key].name, &hint, true).map(|index| (index, true))
-                })
+            // Scalar aggregates still require ascending keys.
+            seek_candidate(schema, &name, &cols[key].name, &hint, explicit)
                 .filter(|_| !filtered || take_index_test(&mut bounds, key, true))
                 .map(|(index, desc)| (index, key, desc))
         });
@@ -5089,7 +5097,7 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
             if filtered { bounds.filter = Some(0); }
             // Read both fields, including the signed rowid tie breaker.
             bounds.selected.clear();
-        } else if let Some((key, index)) = buffered_index {
+        } else if let Some((key, index, _)) = buffered_index {
             group_index(&mut bounds, key, root, &mut slots, &mut kinds, &mut by, &mut real, &mut filters)?;
             root = index;
         }
@@ -5154,8 +5162,8 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
         return Ok(Plan { constants: None, transforms, membership, calculations, root, bounds, slots, real, column_names, join, sort: None, groups });
     }
 
-    if let Some((_, index)) = buffered_index {
-        bounds.access = Access::Lookup(root, false);
+    if let Some((_, index, desc)) = buffered_index {
+        bounds.access = Access::Lookup(root, desc);
         root = index;
     }
     if materialize && forced && !bounds.secondary() {
@@ -5170,10 +5178,12 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
         }
         let mut streams = false;
         if narrowed.is_some() && window.is_none() && !distinct && !materialize {
-            // Ordering by the fixed key alone keeps forward rowid order.
+            // A fixed key leaves only the rowid suffix. Equal BETWEEN endpoints
+            // still follow the requested key direction when no suffix is given.
             streams = order == Some(cols.len());
             if order == bounds.filter && (keys.len() == 1 || (keys.len() == 2 && keys[1].0 == cols.len())) {
-                bounds.desc = keys.len() == 2 && keys[1].1.desc;
+                bounds.desc = if keys.len() == 2 { keys[1].1.desc }
+                    else { (keys[0].1.desc != bounds.index_desc()) && !forward_ties(&bounds.test) };
                 streams = true;
             }
         }

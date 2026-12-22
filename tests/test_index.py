@@ -577,6 +577,35 @@ class NumericFilterTests(DatabaseCase):
         for predicate in ("k>1", "k IN (1,2)", "k BETWEEN 1 AND 2"):
             self.cli(f"SELECT id FROM t INDEXED BY by_k WHERE {predicate} ORDER BY s", error=True)
 
+    def test_descending_filtered_lookups(self):
+        ids = [-(2**63), *range(-650, 650), 2**63-1]
+        rows = [(i, [None, 1, 2.0, 2, 3][i % 5], None if i % 7 == 0 else str(i % 11)) for i in ids]
+        for size in (512, 4096):
+            self.create("CREATE TABLE t(pk INTEGER PRIMARY KEY,priority,title TEXT);"
+                        "CREATE INDEX queue ON t(priority DESC); CREATE INDEX names ON t(title DESC)", size, rows)
+            for index, key in (("queue", "priority=2"), ("queue", "priority IS NULL"),
+                               ("names", "title='5'"), ("names", "title IS NULL")):
+                for hint in ("", "INDEXED BY " + index, "NOT INDEXED"):
+                    for fields, tail in (
+                        ("pk", "AND (title='5' OR priority IS NULL) ORDER BY pk DESC LIMIT 9 OFFSET 4"),
+                        ("*", "AND NOT (pk=1 OR pk=3) ORDER BY pk LIMIT 7 OFFSET 99"),
+                        ("count(*)", "AND (priority=1 OR title IS NULL)"),
+                        ("pk", "ORDER BY title,priority DESC,pk LIMIT 9 OFFSET 11"),
+                        ("title,pk", "ORDER BY length(title) DESC,pk LIMIT 7 OFFSET 9"),
+                        ("pk", "AND title IS NOT NULL ORDER BY title DESC,pk LIMIT 6 OFFSET 5"),
+                        ("pk,priority", "AND pk BETWEEN -500 AND 500 ORDER BY pk DESC LIMIT 4 OFFSET 200"),
+                        ("pk", "AND pk<>5 ORDER BY pk DESC LIMIT 2 OFFSET 5000"),
+                    ):
+                        sql = f"SELECT {fields} FROM t {hint} WHERE {key} {tail}"
+                        with self.subTest(size=size, sql=sql):
+                            self.compare(sql)
+            for tail in ("priority>1 AND title='x'", "priority=1 OR title='x'", "NOT (priority=2 AND pk=1)",
+                         "priority IN (1,2) AND title='5'", "priority BETWEEN 1 AND 2 ORDER BY title,pk"):
+                self.cli(f"SELECT title FROM t INDEXED BY queue WHERE {tail}", error=True)
+            for where in ("priority=2", "priority BETWEEN 2 AND 2"):
+                self.compare(f"SELECT priority,pk FROM t INDEXED BY queue WHERE {where} AND pk<>1 "
+                             "ORDER BY priority LIMIT 5")
+
     def test_dangling_and_stale_index_entries(self):
         self.create("CREATE TABLE t(k, v); CREATE INDEX ix ON t(k); CREATE INDEX rev ON t(k DESC);"
                     "INSERT INTO t VALUES(42, 'x')", 512)
@@ -592,6 +621,8 @@ class NumericFilterTests(DatabaseCase):
             self.assertIn(message, self.cli("SELECT v FROM t INDEXED BY rev WHERE k=42", error=True))
             self.assertIn(message, self.cli("SELECT v FROM t INDEXED BY rev WHERE k IN (42,23) "
                                             "ORDER BY k DESC,rowid", error=True))
+            for tail in ("AND v='never' ORDER BY rowid DESC LIMIT 1 OFFSET 1", "ORDER BY v,rowid LIMIT 1"):
+                self.assertIn(message, self.cli(f"SELECT rowid FROM t INDEXED BY rev WHERE k=42 {tail}", error=True))
             self.assertIn(message, self.cli("SELECT max(v) FROM t WHERE k=42", error=True))
             self.assertIn(message, self.cli("SELECT rowid FROM t WHERE k=42 ORDER BY v LIMIT 1", error=True))
             self.assertIn(message, self.cli("SELECT count(*) FROM t WHERE k=42 AND v IS NULL", error=True))

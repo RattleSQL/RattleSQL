@@ -608,6 +608,13 @@ if __name__ == "__main__":
         lookups(path, roots)
         sorted_lookup(path, roots)
         residuals(path, roots)
+        # Repeat on the same disposable rows with only a descending index.
+        with closing(sqlite3.connect(path)) as db:
+            db.executescript("DROP INDEX by_category; CREATE INDEX by_category ON events(category DESC);")
+            roots = dict(db.execute("SELECT name,rootpage FROM sqlite_schema"))
+        print("Descending category index")
+        sorted_lookup(path, roots)
+        residuals(path, roots)
         rowid_filters(path, roots["events"])
         print("Same 20 rows starting at id 120001")
         skip = measure(path, offset, page, roots["events"], ordered=True)
