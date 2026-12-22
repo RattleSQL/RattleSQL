@@ -47,7 +47,7 @@ function openRequest() {
     demo.scrollIntoView();
     return;
   }
-  if (item?.matches('#engines, #album-sizes, #parentheses, #queue, #compare-credits, #radio, #rates, #count-pages, #playlist-lengths, #inventory, #library, #title-sets, #credit-list, #extra, #navigation, #frames, #credits, #missing-credits, #spelling, #neighbors, #resume, #new-tracks, #albums, #duration, #filter, #picks, #elements, #records, #playlist-cuts, #discs, #totals, #ties, #limit, #tracks-never-sold, #self-titled, #catalogue details, #issues details, #airports details')) {
+  if (item?.matches('#engines, #album-sizes, #album-credits, #parentheses, #queue, #compare-credits, #radio, #rates, #count-pages, #playlist-lengths, #inventory, #library, #title-sets, #credit-list, #extra, #navigation, #frames, #credits, #missing-credits, #spelling, #neighbors, #resume, #new-tracks, #albums, #duration, #filter, #picks, #elements, #records, #playlist-cuts, #discs, #totals, #ties, #limit, #tracks-never-sold, #self-titled, #catalogue details, #issues details, #airports details')) {
     item.open = true;
     item.scrollIntoView();
   }
@@ -947,6 +947,34 @@ function showImports(runs) {
   display();
 }
 
+function showAlbumCredits(runs) {
+  const controls = document.querySelector('#album-credits fieldset');
+  const bars = document.getElementById('credit-bars');
+  function display() {
+    const choice = controls.querySelector('input:checked');
+    const run = runs[choice.value];
+    bars.replaceChildren();
+    for (const [album, tracks, credits] of run.rows) {
+      const row = append(bars, 'li');
+      append(row, 'strong', 'Album ' + album);
+      append(row, 'span', credits + ' of ' + tracks + ' credited');
+      const bar = append(row, 'div');
+      bar.setAttribute('aria-hidden', 'true');
+      for (let i = 0; i < tracks; i++) {
+        append(bar, 'i').className = i < credits ? 'credited' : 'missing';
+      }
+    }
+    showClause(document.getElementById('album-credit-sql'), run.sql, run.params, 'HAVING');
+    document.getElementById('album-credit-note').textContent = {
+      'has-gaps': 'Two albums have gaps. Only album 38 has no credits at all.',
+      partial: 'Requiring at least one credit leaves album 41. Eight tracks still need a composer.',
+      complete: 'The counts match on six albums. Every track lists a composer.',
+    }[choice.id];
+  }
+  controls.addEventListener('change', display);
+  display();
+}
+
 function showSizes(runs) {
   const controls = document.getElementById('album-sizes');
   const grid = document.getElementById('size-grid');
@@ -1236,6 +1264,7 @@ async function report() {
   showResume(imports.resume);
   showAlbums(albums);
   showSizes(albums.sizes);
+  showAlbumCredits(albums.credits);
   showDuration(albums);
   showTies(ties);
   showSpellings(spelling);

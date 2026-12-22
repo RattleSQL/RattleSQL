@@ -423,6 +423,23 @@ class TypedParameters(unittest.TestCase):
                     self.compare_page(ref, db, sql, (cutoff, second, second, bound, offset))
         self.assertEqual(self.path.read_bytes(), self.image)
 
+    def test_having_pair_pages(self):
+        ops = ("=", "==", "!=", "<>", ">", "<", ">=", "<=", "IS", "IS NOT", "IS DISTINCT FROM", "IS NOT DISTINCT FROM")
+        edges = (None, -2**63, 1, 4, 2**63-1)
+        with closing(sqlite3.connect(self.path.as_uri() + "?mode=ro&immutable=1", uri=True)) as ref, \
+                closing(rattlesql.connect_image(self.image)) as db:
+            for hint, op, first, second, offset in product(("", "INDEXED BY pair_key", "NOT INDEXED"),
+                                                          ops, edges, edges, (0, 1, 5)):
+                tail = " ORDER BY y LIMIT ? OFFSET ?"
+                args = (first, second, 2, offset)
+                sql = ("SELECT y,count(*) OVER () AS kept,count(*) FILTER (WHERE id<=?) AS done "
+                       f"FROM pairs {hint} GROUP BY y HAVING done {op} count(*) FILTER (WHERE id>?)")
+                self.compare_page(ref, db, sql + tail, args)
+                sql = (f"SELECT y FROM pairs {hint} GROUP BY y HAVING min(id) FILTER (WHERE id>?) "
+                       f"{op} max(id) FILTER (WHERE id<=?)")
+                self.compare_page(ref, db, sql + tail, args)
+        self.assertEqual(self.path.read_bytes(), self.image)
+
     def test_hidden_extremum_pages(self):
         # Numerically equal keys can have different storage classes. A
         # matching Python value alone would miss a change from 1 to 1.0.

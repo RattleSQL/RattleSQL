@@ -154,6 +154,18 @@ def parameter_cases(path):
             ("SELECT y,count(*) AS n FROM pairs GROUP BY y HAVING n NOT BETWEEN ? AND ? ORDER BY y", [2, None]),
             ("SELECT y,count(*) AS n FROM pairs GROUP BY y HAVING n NOT BETWEEN ? AND ? ORDER BY y", [None, 1]),
             ("SELECT count(*) FROM pairs HAVING count(*) BETWEEN ? AND ?", [None, None]),
+            ("SELECT y,count(*) AS total,count(x) AS present FROM pairs GROUP BY y "
+             "HAVING total>present AND present>? ORDER BY y", [0]),
+            ("SELECT y,count(*) OVER () AS kept,count(*) FILTER (WHERE id<=?) AS done "
+             "FROM pairs INDEXED BY pair_key GROUP BY y HAVING done>count(*) FILTER (WHERE id>?) "
+             "ORDER BY y LIMIT ? OFFSET ?", [4, 4, 2, 1]),
+            ("SELECT y FROM pairs NOT INDEXED GROUP BY y HAVING count(*) FILTER (WHERE id>?)"
+             ">=count(*) FILTER (WHERE id<=?) ORDER BY y", [4, 4]),
+            ("SELECT y FROM pairs GROUP BY y HAVING min(id) FILTER (WHERE id>?) IS NOT DISTINCT FROM "
+             "max(id) FILTER (WHERE id<=?) ORDER BY y", [3, 4]),
+            ("SELECT y FROM pairs GROUP BY y HAVING count(*)*?>count(DISTINCT y)+? ORDER BY y", [2, 1]),
+            ("SELECT count(*) AS n FROM pairs WHERE id>? HAVING min(id) IS max(id)", [7]),
+            ("SELECT sum(x) AS exact,avg(r) AS rounded FROM cutoffs WHERE id=? HAVING exact>rounded", [6]),
             ("SELECT y FROM pairs GROUP BY y HAVING min(id) FILTER (WHERE id>?) IS ? ORDER BY y", [3, None]),
             ("SELECT y FROM pairs INDEXED BY pair_key GROUP BY y HAVING count(*) FILTER (WHERE id<=?)>0 "
              "AND count(*) FILTER (WHERE id>?)>0 ORDER BY y", [4, 4]),
@@ -2098,6 +2110,7 @@ def parameter_cases(path):
 # The storage class is only known while scanning. These statements
 # expose column names first and fail before delivering a single result row.
 DATA_ERRORS = [
+    ("SELECT count(*) AS n FROM readings WHERE id BETWEEN ? AND ? HAVING n>sum(v)", [9, 10], "n"),
     ("SELECT sum(s LIKE ?) AS hits FROM sample INDEXED BY words HAVING count(DISTINCT s)>=0", ["a%"], "hits"),
     ("SELECT sum(s LIKE ?) AS hits FROM sample", ["a%"], "hits"),
     ("SELECT k+amount AS total FROM prices WHERE id=?", [7], "total"),
@@ -2175,6 +2188,11 @@ DATA_ERRORS = [
 
 
 REJECTED = [
+    ("SELECT y FROM pairs GROUP BY y HAVING count(*)>y LIMIT 0", []),
+    ("SELECT y FROM pairs GROUP BY y HAVING count(*)>min(y) LIMIT 0", []),
+    ("SELECT count(*) FROM pairs HAVING count(*)=unknown LIMIT 0", []),
+    ("SELECT y,count(*) OVER () AS kept FROM pairs GROUP BY y HAVING count(*)>kept LIMIT 0", []),
+    ("SELECT count(*) FROM pairs HAVING count(*)>count(y)+? LIMIT 0", ["1"]),
     ("SELECT count(*) AS n FROM pairs HAVING count(*) FILTER (WHERE n>?)>0", [1]),
     ("SELECT y FROM pairs GROUP BY y ORDER BY count(*) FILTER (WHERE missing>?)", [1]),
     ("SELECT y FROM pairs GROUP BY y HAVING sum(id) FILTER (WHERE id>?)>0 LIMIT 0", ["1"]),

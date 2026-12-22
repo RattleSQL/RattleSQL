@@ -65,6 +65,12 @@ GROUP_PAGES = [
                                "HAVING count(*) FILTER (WHERE id>?) IN (?,?) "
                                "AND min(id) FILTER (WHERE id>?) IS ? ORDER BY ticket DESC LIMIT ? OFFSET ?",
      [370, None, 1, GROUP_ROWS - 370, None, 5, GROUP_ROWS - 745]),
+    ("Ticket pairs", "ticket", "SELECT ticket FROM events GROUP BY ticket "
+                               "HAVING count(*) FILTER (WHERE id>?)>count(*) FILTER (WHERE id<=?) "
+                               "ORDER BY ticket DESC LIMIT ? OFFSET ?", [370, 370, 5, GROUP_ROWS - 375]),
+    ("Count pairs", "category", "SELECT category,count(*) FILTER (WHERE id<=?) AS early,"
+                                "count(*) FILTER (WHERE id>?) AS late FROM events GROUP BY category "
+                                "HAVING late>early ORDER BY late DESC,category LIMIT ? OFFSET ?", [499990, 499990, 5, 0]),
     ("Ranked", "batch", "SELECT batch,count(*) AS n FROM events GROUP BY batch "
                         "HAVING n>=? ORDER BY n DESC,batch DESC LIMIT ? OFFSET ?", [10, 5, 2]),
 ]
@@ -206,6 +212,10 @@ def grouped_counts(path):
                 raise ValueError(f"distinct key counts lost a NULL or a filtered group: {answer}")
             if label == "Count picks" and answer != [(None, 34482), (0, 943), (1, 943), (2, 943), (3, 943)]:
                 raise ValueError(f"NULL list item hid a match or a duplicate repeated one: {answer}")
+            if label == "Ticket pairs" and answer != [(4,), (3,), (2,), (1,), (None,)]:
+                raise ValueError(f"filtered counts lost the NULL ticket after OFFSET: {answer}")
+            if label == "Count pairs" and answer != [(i, 471, 473) for i in (284, 286, 295, 304, 313)]:
+                raise ValueError(f"filtered counts lost the late majority or tie order: {answer}")
             if label == "Ticket slice" and answer != [(374,), (373,), (372,), (371,), (370,)]:
                 raise ValueError(f"filtered tickets lost a boundary before the deep offset: {answer}")
             if label == "Ranked" and answer != [(99992, 25), (99991, 25), (99990, 10), (99989, 10), (99988, 10)]:

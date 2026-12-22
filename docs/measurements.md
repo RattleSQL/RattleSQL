@@ -877,6 +877,31 @@ of events after ID 370, keeping categories with events on both sides.
 The first five keys are NULL, 5, 7, 9 and 14. The checked CLI visited
 2,644 pages and used 1,916 KiB median peak memory.
 
+### Comparing counts across a million rows
+
+How many groups survive if each side of HAVING counts different events?
+Here every ticket occurs once. Skipping the first 370 events leaves 999,630 groups.
+
+```sql
+SELECT ticket FROM events GROUP BY ticket
+HAVING count(*) FILTER (WHERE id > 370) > count(*) FILTER (WHERE id <= 370)
+ORDER BY ticket DESC LIMIT 5 OFFSET 999625;
+```
+
+The last five tickets are **4, 3, 2, 1, NULL**. The checked CLI read all
+1,000,000 entries on 2,930 index pages once. It kept the requested five rows
+within the existing 65,536-row limit. Peak RSS was 1,944 KiB (median of three).
+
+For categories, compare the two counts at ID 499,990 and rank by the later
+count. Categories 284, 286, 295, 304 and 313 tie with 473 later events and
+471 earlier ones. That scan visited 2,644 index pages and used 2,000 KiB
+median peak RSS. Neither query needed a table lookup.
+
+`make summaries` compares both pages with SQLite 3.53.1 through the CLI,
+Python and Node. Repeat the [memory measurement](#a-million-groups) with
+`RATTLESQL_BIN=bazel-bin/rattlesql python3 tools/footprint.py --index-groups`
+on Linux x86-64. Page counts exclude schema visits.
+
 ### Distinct pairs
 
 Which combinations occur? This query returns three rows on every prefix in

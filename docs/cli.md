@@ -2367,6 +2367,41 @@ SELECT ArtistId, count(*) AS albums FROM Album
 GROUP BY ArtistId HAVING count(*) >= 10 ORDER BY albums DESC, ArtistId;
 ```
 
+#### Comparing two aggregates
+
+Which albums have tracks without a composer? On main, run this on [Chinook](corpus.md).
+
+```sql
+SELECT AlbumId, count(*) AS tracks, count(Composer) AS credits
+FROM Track WHERE AlbumId BETWEEN 36 AND 43
+GROUP BY AlbumId HAVING tracks > credits ORDER BY AlbumId;
+```
+
+*Heart of the Night* (38) has credits on 0 of 12 tracks. *Meus Momentos* (41)
+has 6 of 14. Add `AND credits > 0` to find just the partial album.
+[Try](https://rattlesql.dev/coverage.html#album-credits) all three filters.
+
+Either side can use a numeric aggregate or its alias, with one arithmetic
+operation per side. Ordinary comparisons drop a group when either side is NULL.
+`IS` and `IS NOT DISTINCT FROM` match two NULLs. `IS NOT` and `IS DISTINCT FROM`
+do the reverse. Raw columns and window results are unsupported here.
+The comparison runs before windows, ordering and pagination.
+
+Each side can filter its own inputs. Which albums have more than half
+their tracks imported after processing the first ten track IDs?
+
+```sql
+SELECT AlbumId FROM Track WHERE AlbumId BETWEEN 1 AND 8
+GROUP BY AlbumId
+HAVING count(*) FILTER (WHERE TrackId <= 10) > count(*) FILTER (WHERE TrackId > 10)
+ORDER BY AlbumId;
+```
+
+Albums 1, 2 and 3 qualify. The album index contains both IDs, so the checked
+CLI reads 76 entries on two pages. The credits query needs the Composer
+column and reads 3,503 records on 58 table pages. `make catalogue` checks
+both paths against SQLite 3.53.1, excluding schema visits.
+
 ### Tables and filters
 
 The [schema parser](../src/schema.rt) recognizes a subset of rowid tables.

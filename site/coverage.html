@@ -40,23 +40,30 @@
     #inventory td:last-child { color: var(--cream); background: linear-gradient(to right, #61372f var(--bar), transparent var(--bar)); }
     #inventory-work { font: 600 1.25rem/1.4 Space, sans-serif; color: var(--orange); margin-bottom: 1rem; }
     #inventory a { white-space: nowrap; }
-    #album-sizes summary { color: var(--cream); font-size: 1.2rem; }
-    #album-sizes .choices { display: flex; gap: .6rem; flex-wrap: wrap; }
-    #album-sizes fieldset { display: flex; padding: .22rem; min-width: 0; }
-    #album-sizes label { padding: .55rem clamp(.38rem, 1.6vw, .9rem); }
-    #album-sizes input:focus-visible + label { outline: 2px solid var(--orange); outline-offset: 2px; }
-    #album-sizes .plans { align-items: center; grid-template-columns: 5fr 4fr; margin: 1.2rem 0; }
+    .album-check summary { color: var(--cream); font-size: 1.2rem; }
+    .album-check .choices { display: flex; gap: .6rem; flex-wrap: wrap; }
+    .album-check fieldset { display: flex; padding: .22rem; min-width: 0; }
+    .album-check label { padding: .55rem clamp(.38rem, 1.6vw, .9rem); }
+    .album-check input:focus-visible + label { outline: 2px solid var(--orange); outline-offset: 2px; }
+    .album-check .plans { align-items: center; grid-template-columns: 5fr 4fr; margin: 1.2rem 0; }
+    #album-credits fieldset { display: inline-flex; flex-wrap: wrap; }
+    #credit-bars { list-style: none; margin: 0; padding: 0; font: .85rem/1.6 var(--mono); }
+    #credit-bars li { display: grid; grid-template-columns: 1fr auto; gap: .25rem; padding: .35rem 0; }
+    #credit-bars strong { color: var(--cream); }
+    #credit-bars div { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(21, 1fr); gap: 3px; }
+    #credit-bars i { height: .65rem; border-radius: 2px; background: var(--orange); }
+    #credit-bars .missing { background: transparent; border: 1px solid #a9b1ce; }
     #size-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: .45rem; margin: 0; padding: 0; }
     #size-grid li { display: grid; gap: .25rem; text-align: center; font: .8rem/1.5 var(--mono);
       padding: .65rem 0; border: 1px solid var(--line); border-radius: .5rem; color: #a9b1ce; }
     #size-grid strong { font: 600 1.65rem/1.15 Space, sans-serif; }
     #size-grid .kept { color: var(--ink); background: var(--cream); }
     #size-grid .unknown { color: var(--orange); border: 1px dashed currentColor; }
-    #size-sql { margin: 0; padding: .65rem; font-size: clamp(.7rem, 1.15vw, .88rem); }
-    #size-sql mark { color: var(--orange); }
+    :is(#size-sql, #album-credit-sql) { margin: 0; padding: .65rem; font-size: clamp(.7rem, 1.15vw, .88rem); }
+    :is(#size-sql, #album-credit-sql) mark { color: var(--orange); }
     @media (max-width: 840px) {
-      #album-sizes .plans { grid-template-columns: 100%; gap: 1rem; }
-      #size-sql { font-size: min(.85rem, 2.85vw); }
+      .album-check .plans { grid-template-columns: 100%; gap: 1rem; }
+      :is(#size-sql, #album-credit-sql) { font-size: min(.85rem, 2.85vw); }
     }
     @media (max-width: 430px) { #size-grid li { font-size: .69rem; } }
     #inventory pre { font-size: min(.85rem, 3.8vw); padding: .65rem; }
@@ -362,10 +369,10 @@
       The three applications run through the CLI, Python and Node.js.</p>
     <details id="engines">
       <summary>SQLite, RattleSQL and Turso</summary>
-      <p>RattleSQL matched SQLite on <strong>354 parameterized queries</strong>.
-        Turso 0.8.4 matched 352. The two differences involve
+      <p>RattleSQL matched SQLite on <strong>363 parameterized queries</strong>.
+        Turso 0.8.4 matched 361. The two differences involve
         <a href="#count-pages">paging through counts</a>.</p>
-      <p>All three agreed on 13,074 rows. Drop the <a href="#parentheses">parentheses</a>,
+      <p>All three agreed on 13,103 rows. Drop the <a href="#parentheses">parentheses</a>,
         check the <a href="#queue">issue queue</a> or pick a <a href="#radio">radio slot</a>.
         Compare <a href="#rates">recordings</a>, <a href="#title-sets">title tracks</a>,
         <a href="#library">search results</a>, <a href="#inventory">table sizes</a>
@@ -381,7 +388,7 @@
       <p>Chinook has 977 tracks with a missing composer. Bind
         <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/cli.md#binding-null">NULL</a>
         to <code>Composer IS ?</code> to find all 977. With <code>Composer = ?</code> you get none.
-        What happens when you compare <a href="#compare-credits">two tracks</a>?</p>
+        Compare <a href="#compare-credits">two tracks</a> or find <a href="#album-credits">incomplete albums</a>.</p>
       <p>Both engines matched SQLite on all 63 <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/dialect.md#compound-ordering">compound sorts</a>
         from Turso’s tests and rejected all four invalid queries.</p>
       <p>Here’s how both engines handled a separate sample of 358 queries with SQLite 3.53.1.</p>
@@ -585,7 +592,7 @@ WHERE time('not a time');</pre>
         <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/measurements.md#two-groups">a million events</a>
         once and kept three counters for true, false and NULL. Peak memory was 2 MiB.</p>
     </details>
-    <details id="album-sizes">
+    <details class="album-check" id="album-sizes">
       <summary>How does one NULL hide five albums?</summary>
       <p>Exclude albums with 10, 12 or 14 tracks. Then add NULL to the list.
         Each card shows the track count and the result of the HAVING test. Only TRUE keeps an album.</p>
@@ -672,6 +679,24 @@ WHERE time('not a time');</pre>
       <div id="credit-rows"></div>
       <p id="credit-note"></p>
       <p>Page visits exclude the schema. <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/dialect.md#track-credits">Measurements</a></p>
+    </details>
+    <details class="album-check" id="album-credits">
+      <summary>Which albums are missing composer credits?</summary>
+      <p><code>count(*)</code> counts every track. <code>count(Composer)</code> skips NULLs.
+        Each square is one track. An empty square means the composer is missing.</p>
+      <fieldset>
+        <legend>Show albums by composer credits</legend>
+        <input type="radio" name="by-credit" id="has-gaps" value="credit gaps" checked><label for="has-gaps">Any gaps</label>
+        <input type="radio" name="by-credit" id="partial" value="partial credits"><label for="partial">Partial</label>
+        <input type="radio" name="by-credit" id="complete" value="full credits"><label for="complete">Complete</label>
+      </fieldset>
+      <div class="plans">
+        <ul id="credit-bars" aria-label="Tracks with composer credits"></ul>
+        <pre id="album-credit-sql"></pre>
+      </div>
+      <p id="album-credit-note" aria-live="polite"></p>
+      <p>SQLite, RattleSQL and Turso returned the same albums.
+        <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/cli.md#comparing-two-aggregates">Run locally</a></p>
     </details>
     <details id="missing-credits">
       <summary>When can LIMIT 3 stop a sort?</summary>

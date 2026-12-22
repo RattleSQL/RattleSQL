@@ -401,6 +401,30 @@ HIDDEN_FILTERS = [
     ("fewest after 22", WORK_ORDER.format("ASC"), [1, 8, 22, 22, 4], (4, 2, 76)),
     ("next after 22", NEXT_ORDER, [1, 8, 22, 22, 4], (4, 2, 76)),
 ]
+ALBUM_CREDITS = """SELECT AlbumId, count(*) AS tracks,
+  count(Composer) AS credits
+FROM Track
+WHERE AlbumId BETWEEN ? AND ?
+GROUP BY AlbumId
+HAVING {}
+ORDER BY AlbumId"""
+CREDIT_COUNTS = [
+    ("first gaps", ALBUM_CREDITS.format("count(*)>count(Composer)"), [1, 8], (1, 58, 3503)),
+    ("credit gaps", ALBUM_CREDITS.format("tracks>credits"), [36, 43], (2, 58, 3503)),
+    ("partial credits", ALBUM_CREDITS.format("tracks>credits AND credits>0"), [36, 43], (1, 58, 3503)),
+    ("full credits", ALBUM_CREDITS.format("tracks=credits"), [36, 43], (6, 58, 3503)),
+]
+MAJORITY = (ALBUM_WORK + "HAVING count(*) FILTER (WHERE TrackId<=?)>count(*) FILTER (WHERE TrackId>?) "
+            "ORDER BY AlbumId")
+ENDS = (ALBUM_WORK + "HAVING min(TrackId) FILTER (WHERE TrackId>?) {} "
+        "max(TrackId) FILTER (WHERE TrackId<=?) ORDER BY AlbumId")
+IMPORT_PAIRS = [
+    ("majority at ten", MAJORITY, [1, 8, 10, 10], (3, 2, 76)),
+    ("majority at 70", MAJORITY, [1, 8, 70, 70], (8, 2, 76)),
+    ("majority unknown", MAJORITY, [1, 8, None, None], (0, 2, 76)),
+    ("same endpoints", ENDS.format("IS"), [1, 8, 10, 11], (1, 2, 76)),
+    ("different endpoints", ENDS.format("IS DISTINCT FROM"), [1, 8, 10, 11], (7, 2, 76)),
+]
 ALBUM_AND_TRACK_COUNTS = """SELECT count(DISTINCT AlbumId) AS albums, count(DISTINCT TrackId) AS tracks
 FROM Track{} WHERE AlbumId BETWEEN ? AND ?"""
 UNIQUE_TRACKS = [
@@ -463,7 +487,8 @@ ALBUM_TOTALS = [
     ("album progress", IMPORT_RANGE, [10, 10, 1, 8], (1, 2, 76)),
 ]
 GROUP_CASES = ALBUM_RANGES + TRACK_FILTERS + ALBUM_TOTALS + IMPORT_SUMMARIES + TRACK_PROGRESS + IMPORT_BOUNDS
-GROUP_CASES += IMPORT_CHECKS + NEXT_ID_TESTS + HIDDEN_FILTERS + UNIQUE_TRACKS + ALBUM_BANDS + ALBUM_PICKS + [
+GROUP_CASES += IMPORT_CHECKS + NEXT_ID_TESTS + HIDDEN_FILTERS + CREDIT_COUNTS + IMPORT_PAIRS
+GROUP_CASES += UNIQUE_TRACKS + ALBUM_BANDS + ALBUM_PICKS + [
     ("both counts index", ALBUM_AND_TRACK_COUNTS.format(" INDEXED BY IFK_TrackAlbumId"), [1, 8], (1, 2, 76)),
     ("both counts scan", ALBUM_AND_TRACK_COUNTS.format(" NOT INDEXED"), [1, 8], (1, 58, 3503)),
     ("unfinished index", UNFINISHED.format(" INDEXED BY IFK_TrackAlbumId"), [10, 1, 8, 10], (6, 2, 76)),
@@ -2646,7 +2671,8 @@ def run(app, env):
             **{name: [(root["IFK_TrackAlbumId"], pages, decoded)]
                for name, _, _, (_, pages, decoded) in
                ALBUM_RANGES + TRACK_FILTERS + ALBUM_TOTALS + IMPORT_SUMMARIES + IMPORT_BOUNDS
-               + NEXT_ID_TESTS + HIDDEN_FILTERS + UNIQUE_TRACKS + ALBUM_BANDS + ALBUM_PICKS},
+               + NEXT_ID_TESTS + HIDDEN_FILTERS + IMPORT_PAIRS + UNIQUE_TRACKS + ALBUM_BANDS + ALBUM_PICKS},
+            **{name: [(root["Track"], 58, 3503)] for name, *_ in CREDIT_COUNTS},
             "both counts index": [(root["IFK_TrackAlbumId"], 2, 76)],
             "both counts scan": [(root["Track"], 58, 3503)],
             "resume scan": [(root["Track"], 58, 3503)],
@@ -2900,6 +2926,17 @@ def run(app, env):
                 or sequences["empty bounds"]["rows"] != [[0, None, None]]
                 or sequences["track interval"]["rows"] != [[76, 1, 76]]):
             raise ValueError("import endpoints lost a signed id or crossed a filter")
+        if (sequences["first gaps"]["rows"] != [[8, 14, 0]]
+                or sequences["credit gaps"]["rows"] != [[38, 12, 0], [41, 14, 6]]
+                or sequences["partial credits"]["rows"] != [[41, 14, 6]]
+                or [i for i, n, k in sequences["full credits"]["rows"] if n == k] != [36, 37, 39, 40, 42, 43]):
+            raise ValueError("composer counts lost an empty, partial or complete album")
+        if (sequences["majority at ten"]["rows"] != [[1], [2], [3]]
+                or sequences["majority at 70"]["rows"] != [[i] for i in range(1, 9)]
+                or sequences["majority unknown"]["rows"]
+                or sequences["same endpoints"]["rows"] != [[1]]
+                or sequences["different endpoints"]["rows"] != [[i] for i in range(2, 9)]):
+            raise ValueError("independent import filters changed majority or NULL endpoints")
         complete = sequences["complete albums"]["rows"]
         pending = sequences["open albums"]["rows"]
         if (sequences["only complete"]["rows"] != [[i] for i, _ in complete]
@@ -3012,6 +3049,8 @@ def run(app, env):
             raise ValueError("review the four frames in site/filter.json")
         album_results["sizes"] = {name: {"sql": sql, "params": params, "rows": sequences[name]["rows"]}
                                   for name, sql, params, _ in SIZE_LISTS}
+        album_results["credits"] = {name: {"sql": sql, "params": params, "rows": sequences[name]["rows"]}
+                                    for name, sql, params, _ in CREDIT_COUNTS[1:]}
         if album_results != json.loads((ROOT / "site/albums.json").read_text()):
             raise ValueError("review the album counts and previous albums in site/albums.json")
         if sqlite3.sqlite_version_info >= (3, 44):

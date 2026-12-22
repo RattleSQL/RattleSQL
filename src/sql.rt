@@ -6,7 +6,7 @@ use crate::record::{Cell, Row, Value};
 use crate::tree::{Access, Bounds};
 use crate::sort::{ASC, Collation, Direction, Frame, Neighbor, Order, Pick, RowBound, Window, WindowArg, WindowCalc, WindowFunction,
                   WindowInput, WindowMath, WindowPass, WindowValue};
-use crate::group::{Format, Groups, Kind, Shape, TextArg, Transform};
+use crate::group::{Format, Groups, Having, HavingValue, Kind, Shape, TextArg, Transform};
 use crate::schema::{Table, columns};
 use crate::token::Tokens;
 
@@ -4515,15 +4515,25 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
                     Some(pattern) => Test::Pattern { pattern, negated, glob },
                     None => Test::Unknown,
                 };
-                having.push((key, None, test));
+                having.push(Having::Test(HavingValue { slot: key, calc: None }, test));
             } else {
                 let key = group_field(&mut t, &table, visible, &column_names, &mut slots, &mut kinds,
                                       &transforms, &mut filters, &mut computed, true, params, &mut next)?;
                 let calc = scalar::calculation(&mut t, params, &mut next, false)?;
-                // Even MIN(rowid) is a numeric result here, never a rowid seek.
-                // TRUE and FALSE may name columns. Don't assume Boolean constants.
-                let test = condition(&mut t, &Domain::expression(false), params, &mut next, false)?;
-                having.push((key, calc, test));
+                let lhs = HavingValue { slot: key, calc };
+                // Probe only the operator. Bind FILTER arguments and arithmetic
+                // once in SQL order, leaving literals and parameters to condition.
+                if let Some(op) = column_operator(&mut t, true)? {
+                    let slot = group_field(&mut t, &table, visible, &column_names, &mut slots, &mut kinds,
+                                           &transforms, &mut filters, &mut computed, true, params, &mut next)?;
+                    let calc = scalar::calculation(&mut t, params, &mut next, false)?;
+                    having.push(Having::Compare(lhs, op, HavingValue { slot, calc }));
+                } else {
+                    // Even MIN(rowid) is a numeric result here, never a rowid seek.
+                    // TRUE and FALSE may name columns. Don't assume Boolean constants.
+                    let test = condition(&mut t, &Domain::expression(false), params, &mut next, false)?;
+                    having.push(Having::Test(lhs, test));
+                }
             }
             if !t.eat("and") { break; }
         }
@@ -4655,11 +4665,15 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
     let mut projection = Vec::new();
     if let Some(group) = inputs.groups {
         for i in 0..outputs { projection.push(group.output(i)); }
-        for (i, _, _) in &mut having {
-            let Output::Group(slot) = group.outputs[*i] else {
-                return Err(PrepareError::Sql("cannot filter a window in HAVING"));
+        for predicate in &mut having {
+            let lhs = match predicate {
+                Having::Test(lhs, _) => lhs,
+                Having::Compare(lhs, _, rhs) => {
+                    rhs.slot = group.group_slot(rhs.slot)?;
+                    lhs
+                }
             };
-            *i = slot;
+            lhs.slot = group.group_slot(lhs.slot)?;
         }
         extrema.extend(group.extrema);
         slots = group.slots;

@@ -567,6 +567,52 @@ class GroupTests(DatabaseCase):
                 db.execute(sql).fetchall()
             self.assertIn("overflow", self.cli(sql, error=True))
 
+    def test_having_pairs(self):
+        # Turso's grouped HAVING fixture uses two aggregate tests. Compare
+        # the aggregates directly, including two filters on the same input.
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,k,v); CREATE INDEX ix ON t(k)",
+                    512, [(-2**63, None, -1), (1, 1, None), (2, 1.0, 5), (3, 2.0, None), (4, 2, None),
+                          (5, 3, 4), (6, 3, 5), (2**53+1, 4, float(2**53)), (2**63-1, 5, 0)])
+        for op in ("=", "==", "!=", "<>", ">", ">=", "<", "<=", "IS", "IS NOT",
+                   "IS DISTINCT FROM", "IS NOT DISTINCT FROM"):
+            for hint in ("", "INDEXED BY ix", "NOT INDEXED"):
+                src = f" FROM t {hint} GROUP BY k HAVING "
+                self.compare(
+                    "SELECT k,count(*) AS n" + src + f"n {op} count(k) ORDER BY k",
+                    "SELECT k" + src + f"count(*) FILTER (WHERE id<=3) {op} count(*) FILTER (WHERE id>3) ORDER BY k",
+                    "SELECT k,count(*) OVER ()" + src + f"min(id) {op} max(id) ORDER BY k DESC LIMIT 3 OFFSET 1",
+                    "SELECT k,min(id) FILTER (WHERE id>2) AS lo,max(id) FILTER (WHERE id<6) AS hi" +
+                    src + f"lo {op} hi AND count(*)>=1 ORDER BY k")
+            self.compare(
+                f"SELECT k FROM t GROUP BY k HAVING count(*) {op} count(v) ORDER BY k",
+                f"SELECT k,avg(v) AS mean FROM t GROUP BY k HAVING sum(v) {op} mean ORDER BY k",
+                f"SELECT k,count(*) AS n FROM t GROUP BY k HAVING n*2 {op} count(v)+1 ORDER BY k",
+                f"SELECT k,sum(v)+1 AS s FROM t GROUP BY k HAVING sum(v) {op} s ORDER BY k",
+                f"SELECT k FROM t GROUP BY k HAVING min(id) {op} avg(v) ORDER BY k",
+                f"SELECT count(*) FROM t WHERE id=8 HAVING sum(v) {op} avg(v)",
+                f"SELECT sum(v),total(v) FROM t WHERE id=8 HAVING count(*) {op} total(v)",
+                f"SELECT k FROM (SELECT k,v FROM t LIMIT 8) q GROUP BY k HAVING count(*) {op} count(v) ORDER BY k")
+        self.compare("SELECT k,count(*) AS n FROM t GROUP BY k HAVING count(DISTINCT k)<n "
+                     "AND n>count(v) AND min(id) IS NOT max(id) ORDER BY n DESC,k",
+                     "SELECT k,lag(count(*)) OVER (ORDER BY k) AS prev,count(v) AS present "
+                     "FROM t GROUP BY k HAVING count(*)>present ORDER BY k")
+
+    def test_having_pair_errors(self):
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,k,v)", rows=[(1, 1, 2**63-1), (2, 1, 1)])
+        for rhs in ("k", "v", "t.id", "rowid", "min(v)", "max(k)", "sum(missing)", "sum(v) AS x",
+                    "count(*) FILTER (WHERE n>0)", "count(*) OVER ()", "group_concat(v)", "(SELECT count(*) FROM t)",
+                    "count(*) + count(*)", "count(*)=count(v)", "count(*) OR n=1", "count(*) COLLATE NOCASE"):
+            self.cli(f"SELECT k,count(*) AS n FROM t GROUP BY k HAVING n > {rhs} LIMIT 0", error=True)
+        for alias in ("count(*) AS k", "v AS a", "group_concat(v) AS a", "row_number() OVER (ORDER BY k) AS a"):
+            name = "k" if alias.endswith(" AS k") else "a"
+            self.cli(f"SELECT k,{alias} FROM t GROUP BY k HAVING count(*) IS {name} LIMIT 0", error=True)
+        bounded = "SELECT count(*) FROM t HAVING count(*)<avg(v)"
+        self.assertIn("AVG integer bound", self.cli(bounded, error=True))
+        sql = "SELECT k FROM t GROUP BY k HAVING count(*)<0 AND count(*)>sum(v)"
+        with closing(sqlite3.connect(self.file)) as db, self.assertRaisesRegex(sqlite3.OperationalError, "overflow"):
+            db.execute(sql).fetchall()
+        self.assertIn("overflow", self.cli(sql, error=True))
+
     def test_having_identity(self):
         # Move Turso's IS NULL and IS NOT NULL checks to the result of a
         # FILTER. DISTINCT FROM flips IS, including when both sides are NULL.

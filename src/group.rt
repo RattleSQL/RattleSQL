@@ -119,6 +119,26 @@ pub fn selector(slots: &[usize], kinds: &[Kind], filters: &[(usize, Vec<crate::f
     Ok(seen.last().copied())
 }
 
+pub struct HavingValue {
+    pub slot: usize,
+    pub calc: Option<crate::scalar::Calculation>,
+}
+
+impl HavingValue {
+    // Borrow the completed field unless the predicate adds arithmetic.
+    fn read<'a>(&self, fields: &'a [Value], scratch: &'a mut Value) -> Check<&'a Value> {
+        let field = &fields[self.slot];
+        let Some(calc) = &self.calc else { return Ok(field); };
+        *scratch = calc.value(&field.cell())?;
+        Ok(scratch)
+    }
+}
+
+pub enum Having {
+    Test(HavingValue, crate::filter::Test),
+    Compare(HavingValue, crate::filter::ColumnOp, HavingValue),
+}
+
 pub struct Groups {
     pub selector: Option<usize>,
     pub explicit: bool, // GROUP BY a constant still suppresses the empty group
@@ -129,7 +149,7 @@ pub struct Groups {
     pub index_where: Vec<crate::filter::Step>, // rowid tests left after the key seek
     pub projection: Vec<usize>, // visible positions after an optional window pass
     pub order: Order,
-    pub having: Vec<(usize, Option<crate::scalar::Calculation>, crate::filter::Test)>,
+    pub having: Vec<Having>,
 }
 
 fn same(a: &Row, b: &Row, keys: &[(usize, Direction)], real: &[bool]) -> bool {
@@ -993,10 +1013,16 @@ impl Groups {
     // reference reads a separate raw slot, including on empty input.
     fn qualifies(&self, fields: &mut [Value], expressions: &[(usize, Transform)], room: &mut usize) -> Check<bool> {
         calculate(fields, expressions, room)?;
-        for (i, op, test) in &self.having {
-            let pass = match op {
-                Some(op) => test.accepts(&op.value(&fields[*i].cell())?)?,
-                None => test.accepts(&fields[*i])?,
+        for predicate in &self.having {
+            let mut a = Value::Null;
+            let mut b = Value::Null;
+            let pass = match predicate {
+                Having::Test(lhs, test) => test.accepts(lhs.read(fields, &mut a)?)?,
+                Having::Compare(lhs, op, rhs) => {
+                    let left = lhs.read(fields, &mut a)?;
+                    let right = rhs.read(fields, &mut b)?;
+                    op.compare(&left.cell(), &right.cell()) == Some(true)
+                }
             };
             if !pass { return Ok(false); }
         }

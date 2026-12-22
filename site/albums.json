@@ -454,5 +454,79 @@
         ]
       ]
     }
+  },
+  "credits": {
+    "credit gaps": {
+      "sql": "SELECT AlbumId, count(*) AS tracks,\n  count(Composer) AS credits\nFROM Track\nWHERE AlbumId BETWEEN ? AND ?\nGROUP BY AlbumId\nHAVING tracks>credits\nORDER BY AlbumId",
+      "params": [
+        36,
+        43
+      ],
+      "rows": [
+        [
+          38,
+          12,
+          0
+        ],
+        [
+          41,
+          14,
+          6
+        ]
+      ]
+    },
+    "partial credits": {
+      "sql": "SELECT AlbumId, count(*) AS tracks,\n  count(Composer) AS credits\nFROM Track\nWHERE AlbumId BETWEEN ? AND ?\nGROUP BY AlbumId\nHAVING tracks>credits AND credits>0\nORDER BY AlbumId",
+      "params": [
+        36,
+        43
+      ],
+      "rows": [
+        [
+          41,
+          14,
+          6
+        ]
+      ]
+    },
+    "full credits": {
+      "sql": "SELECT AlbumId, count(*) AS tracks,\n  count(Composer) AS credits\nFROM Track\nWHERE AlbumId BETWEEN ? AND ?\nGROUP BY AlbumId\nHAVING tracks=credits\nORDER BY AlbumId",
+      "params": [
+        36,
+        43
+      ],
+      "rows": [
+        [
+          36,
+          17,
+          17
+        ],
+        [
+          37,
+          20,
+          20
+        ],
+        [
+          39,
+          21,
+          21
+        ],
+        [
+          40,
+          12,
+          12
+        ],
+        [
+          42,
+          14,
+          14
+        ],
+        [
+          43,
+          7,
+          7
+        ]
+      ]
+    }
   }
 }

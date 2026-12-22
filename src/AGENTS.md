@@ -492,6 +492,8 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   visit projection, ordering and window extrema before hidden HAVING extrema in group::selector.
   Within each window pass SQLite takes the keys first, then arguments in reverse call order. Keep pass
   boundaries until selector inputs are recorded. Check test_hidden_extremum_key and test_hidden_extremum_pages.
+  Bind both HAVING aggregate operands with group_field, remap both through group_slot before windows,
+  then compare the finished values. Check test_having_pairs and test_having_pair_pages.
   Apply NULL tests after calculation and before pagination.
   Check test_having_rowid_bounds, test_having_rowid_pages, test_having_null and test_having_null_pages.
   Consume the AND inside HAVING BETWEEN with range_test. A known miss can make NOT BETWEEN true

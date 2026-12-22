@@ -116,6 +116,8 @@ class Progress(unittest.TestCase):
                                 ("SELECT s, count(*) FROM samples GROUP BY s LIMIT 1", []),
                                 ("SELECT s, count(*) AS n FROM samples GROUP BY s HAVING n NOT IN (NULL,?)", [1]),
                                 ("SELECT s, count(*) AS n FROM samples GROUP BY s HAVING n IS ?", [None]),
+                                ("SELECT s, count(*) AS n FROM samples GROUP BY s "
+                                 "HAVING n<count(*) FILTER (WHERE id>?)", [2]),
                                 ("SELECT s FROM samples GROUP BY s HAVING count(*) FILTER (WHERE id>?)>0 "
                                  "ORDER BY count(*) FILTER (WHERE id>?) DESC,s LIMIT 1", [2, 3]),
                                 ("SELECT id FROM samples ORDER BY s DESC, id LIMIT 1", [])]:

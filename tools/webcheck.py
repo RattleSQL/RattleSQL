@@ -376,6 +376,27 @@ def check_imports(page, url):
     fits(page)
 
 
+def check_album_credits(page, url, runs):
+    visit(page, url + "coverage.html#album-credits", "#album-credits[open] #album-credit-sql mark")
+    for i, (name, count) in enumerate((("credit gaps", 2), ("partial credits", 1), ("full credits", 6))):
+        if i:
+            press(page, "#album-credits input:checked", "ArrowRight")
+        run = runs[name]
+        sql = run["sql"]
+        for value in run["params"]:
+            sql = sql.replace("?", str(value), 1)
+        assert page.locator("#album-credit-sql").text_content() == sql
+        assert page.inner_text("#album-credit-sql mark") == sql.splitlines()[-2]
+        assert page.locator("#credit-bars li").count() == len(run["rows"]) == count
+        for row, (album, tracks, credits) in zip(page.locator("#credit-bars li").all(), run["rows"]):
+            assert row.locator("strong").inner_text() == f"Album {album}"
+            assert row.locator("span").inner_text() == f"{credits} of {tracks} credited"
+            assert row.locator(".missing").count() == tracks - credits
+            assert row.locator(".credited").count() == credits
+        assert page.locator("#album-credit-sql").evaluate("el => el.scrollWidth <= el.clientWidth")
+        fits(page)
+
+
 def check_album_sizes(page, url, runs):
     visit(page, url + "coverage.html#album-sizes", "#album-sizes[open] #size-sql mark")
     all_rows = runs["all sizes"]["rows"]
@@ -490,7 +511,7 @@ def coverage(page, url):
         range.selectNodeContents(th);
         return range.getClientRects().length === 1;
     }""")
-    for text in ("354 parameterized queries", "matched 352", "13,074 rows", "3,503 titles",
+    for text in ("363 parameterized queries", "matched 361", "13,103 rows", "3,503 titles",
                  "you get 210", "all 412", "977 tracks", "Composer IS ?", "Composer = ?", "matched SQLite on all 63",
                  "rejected all four invalid queries"):
         assert text in page.inner_text("#engines")
@@ -907,6 +928,7 @@ def coverage(page, url):
         press(page, "#elements input:checked", "ArrowRight")
     albums = json.loads((SITE / "albums.json").read_text())
     check_album_sizes(page, url, albums["sizes"])
+    check_album_credits(page, url, albums["credits"])
     visit(page, url + "coverage.html#duration", "#duration[open] #duration-sql mark")
     for name, over in (("whole minutes", ["1", "4"]), ("exact time", [])):
         run = albums[name]

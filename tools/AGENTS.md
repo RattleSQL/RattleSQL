@@ -158,6 +158,8 @@
   keeps the two completed albums that != 11 drops. Match the full split with IMPORT_CHECKS.
   In HIDDEN_FILTERS compare projected IDs with IMPORT_CHECKS. At track 22 the next ID belongs to album 5,
   but album 7 needs the fewest tracks. Verify both orders using the same 76 entries.
+  CREDIT_COUNTS needs Composer from Track. IMPORT_PAIRS needs only the album index. Keep those roots
+  distinct and compare site/albums.json with the same ordered rows for complete, partial and missing credits.
   In ALBUM_BANDS check both one-sided NULL bounds against the complete NOT BETWEEN result.
   In ALBUM_PICKS compare the six SIZE_LISTS queries and three nullable next IDs. An album absent
   from both IN and NOT IN gives NULL. Check all six states in webcheck.py against the recorded rows.
