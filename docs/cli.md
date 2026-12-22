@@ -2971,7 +2971,11 @@ An uncorrelated test stops at the first qualifying row, even for `SELECT NULL`.
 A correlated test accepts one equality between integer keys, optionally
 joined by AND to inner filters. It has the same 65,536-row limit as IN.
 NULL never satisfies that equality. An outer NULL therefore passes NOT EXISTS,
-even when an inner key is NULL. See the [index comparison](dialect.md#tracks-without-sales).
+even when an inner key is NULL. The limit counts duplicates and NULLs before building the set.
+For a bare equality the inner key can come from a complete single-column BINARY
+index in either direction. Extra inner filters require the table. A count
+correlated on the outer rowid can also read that ID from an index.
+See the [index comparison](dialect.md#tracks-without-sales).
 
 ## Consume results safely
 

@@ -557,6 +557,37 @@ class JoinTests(DatabaseCase):
                       "SELECT count(*) FROM a INDEXED BY ai WHERE EXISTS(SELECT 1 FROM b WHERE b.k=a.k)"):
             self.cli(query, error=True)
 
+    def test_descending_exists(self):
+        self.create("""CREATE TABLE jobs(pk INTEGER PRIMARY KEY, priority INTEGER, title TEXT);
+                       CREATE INDEX queue ON jobs(priority DESC);
+                       CREATE INDEX hot ON jobs(priority DESC) WHERE priority>0;
+                       INSERT INTO jobs VALUES(-9223372036854775808,NULL,'x'),(9223372036854775807,2,'y');
+                       WITH RECURSIVE n(i) AS (VALUES(-500) UNION ALL SELECT i+1 FROM n WHERE i<500)
+                       INSERT INTO jobs SELECT i,CASE WHEN i%7<>0 THEN i%23 END,printf('%0300d',i) FROM n;""", 512)
+        for neg in ("", "NOT "):
+            for outer in ("", "NOT INDEXED", "INDEXED BY queue"):
+                for inner in ("", "NOT INDEXED", "INDEXED BY queue"):
+                    sql = (f"SELECT count(*) FROM jobs a {outer} WHERE {neg}EXISTS "
+                           f"(SELECT b.title FROM jobs b {inner} WHERE b.priority=a.pk)")
+                    self.compare(sql, sql + " LIMIT 1 OFFSET 1")
+            for key in ("pk", "priority"):
+                page = (f"SELECT a.pk,a.priority FROM jobs a WHERE {neg}EXISTS "
+                        f"(SELECT NULL FROM jobs b INDEXED BY queue WHERE a.{key}=b.priority) "
+                        "ORDER BY a.pk LIMIT 17 OFFSET 2")
+                self.compare(page, page.replace("INDEXED BY queue", "NOT INDEXED"))
+        sql = "SELECT count(*) FROM jobs a WHERE EXISTS (SELECT 1 FROM jobs b {} WHERE b.priority=a.pk{})"
+        self.compare(sql.format("", " AND b.title='y'"))
+        for hint, extra in (("hot", ""), ("queue", " AND b.title='y'"), ("queue", " AND b.pk>0")):
+            self.assertIn("cannot cover EXISTS", self.cli(sql.format("INDEXED BY " + hint, extra), error=True))
+
+        # INTEGER affinity can still store a fractional value. Even a match on the first
+        # descending key must not hide an unsupported key later in the same scan.
+        self.create("""CREATE TABLE jobs(pk INTEGER PRIMARY KEY, priority INTEGER);
+                       CREATE INDEX queue ON jobs(priority DESC);
+                       INSERT INTO jobs VALUES(2,2),(3,1.5);""")
+        for hint in ("", "INDEXED BY queue", "NOT INDEXED"):
+            self.assertIn("stored integer keys", self.cli(sql.format(hint, ""), error=True))
+
     def test_column_filters(self):
         self.compare("SELECT a.id,b.id FROM a LEFT JOIN b WHERE a.id=b.id OR a.title=b.name ORDER BY a.id,b.id",
                      "SELECT a.id,b.name FROM a LEFT JOIN b ON a.id=b.k WHERE NOT (b.id=a.rowid) ORDER BY a.id,b.id",
@@ -708,6 +739,16 @@ class JoinTests(DatabaseCase):
         for query in (sql, "SELECT id FROM a WHERE id IN (SELECT k FROM b WHERE b.k=a.id)"):
             self.assertIn("limit", self.cli(query, error=True))
             self.compare(query + " LIMIT 0")
+
+        # Charge every entry before discarding NULLs or deduplicating keys.
+        self.create("""CREATE TABLE a(id INTEGER PRIMARY KEY); CREATE TABLE b(k INTEGER);
+                       INSERT INTO a VALUES(1);
+                       WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<=65536)
+                       INSERT INTO b SELECT CASE WHEN i%2=0 THEN 1 END FROM n;
+                       CREATE INDEX ix ON b(k DESC);""")
+        for neg in ("", "NOT "):
+            query = f"SELECT id FROM a WHERE {neg}EXISTS (SELECT 1 FROM b INDEXED BY ix WHERE b.k=a.id)"
+            self.assertIn("subquery row limit", self.cli(query, error=True))
 
     def test_derived_projection_and_count(self):
         for inner, outer in [

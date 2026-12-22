@@ -379,6 +379,39 @@ def grouped_counts(path):
           f"on {pages:,} index pages. Each query made one pass.")
 
 
+def descending_exists(path):
+    """Count priorities with jobs. Both sides of the semi-join have a narrow DESC index."""
+    with closing(sqlite3.connect(path)) as db:
+        db.executescript("""
+            PRAGMA page_size=4096;
+            CREATE TABLE priorities(id INTEGER PRIMARY KEY, rank INTEGER, label TEXT);
+            CREATE TABLE jobs(id INTEGER PRIMARY KEY, priority INTEGER, title TEXT);
+            WITH RECURSIVE n(i) AS (VALUES(0) UNION ALL SELECT i+1 FROM n WHERE i<4095)
+            INSERT INTO priorities SELECT i,CASE WHEN i%13<>0 THEN i%4 END, printf('%080d',i) FROM n;
+            WITH RECURSIVE n(i) AS (VALUES(0) UNION ALL SELECT i+1 FROM n WHERE i<65535)
+            INSERT INTO jobs SELECT i,CASE WHEN i%8<>0 THEN i%4096 END,printf('%080d',i) FROM n;
+            CREATE INDEX ranks ON priorities(rank DESC);
+            CREATE INDEX queue ON jobs(priority DESC);
+        """)
+        roots = dict(db.execute("SELECT name,rootpage FROM sqlite_schema"))
+        pages = dict(db.execute("SELECT name,count(*) FROM dbstat GROUP BY name"))
+        query = ("SELECT count(*) FROM priorities p {} WHERE {}EXISTS "
+                 "(SELECT 1 FROM jobs j {} WHERE j.priority=p.id)")
+        answers = [(neg, db.execute(query.format("", neg, "")).fetchall()) for neg in ("", "NOT ")]
+    for neg, answer in answers:
+        for left, right, outer, inner in (
+                ("NOT INDEXED", "NOT INDEXED", "priorities", "jobs"),
+                ("NOT INDEXED", "INDEXED BY queue", "priorities", "queue"),
+                ("INDEXED BY ranks", "NOT INDEXED", "ranks", "jobs"),
+                ("INDEXED BY ranks", "INDEXED BY queue", "ranks", "queue"),
+                ("", "", "ranks", "queue")):
+            sql = query.format(left, neg, right)
+            work = measure(path, sql, answer, roots[inner], table=roots[outer])
+            if work != [(pages[inner], 65536), (pages[outer], 4096)]:
+                raise ValueError(f"expected one pass per input for {sql}, got {work}")
+            print(f"{neg}EXISTS: {answer[0][0]:,} priorities, {inner} + {outer}: {sum(p for p, _ in work):,} pages")
+
+
 def descending_pages(path):
     """Add a competing DESC index only after measuring the original million-row fixture."""
     with closing(sqlite3.connect(path)) as db:
@@ -634,4 +667,5 @@ if __name__ == "__main__":
         check_lists(Path(temp))
         check_orders(Path(temp))
         grouped_counts(Path(temp) / "groups.db")
+        descending_exists(Path(temp) / "jobs.db")
         descending_pages(Path(temp) / "groups.db")

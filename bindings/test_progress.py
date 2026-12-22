@@ -315,6 +315,29 @@ class Progress(unittest.TestCase):
                 self.assertFalse(visit(source, query, self.fail, on_progress=stop, every=1))
                 self.assertEqual(events, [*one, boundary])
 
+    def test_descending_exists_progress(self):
+        sql = ("SELECT count(*) FROM jobs a INDEXED BY queue WHERE NOT EXISTS "
+               "(SELECT 1 FROM jobs b INDEXED BY queue WHERE b.priority=a.id)")
+        with closing(sqlite3.connect(self.path)) as db:
+            db.executescript("""CREATE TABLE jobs(id INTEGER PRIMARY KEY,priority INTEGER);
+                INSERT INTO jobs SELECT id,CASE WHEN id%5<>0 THEN id%16 END FROM samples;""")
+            before, = db.execute("PRAGMA page_count").fetchone()
+            db.execute("CREATE INDEX queue ON jobs(priority DESC)")
+            pages = db.execute("PRAGMA page_count").fetchone()[0] - before
+            expected = db.execute(sql).fetchall()
+        self.assertGreater(pages, 1)
+        for visit, source in [(rattlesql.visit, self.path), (rattlesql.visit_image, self.path.read_bytes())]:
+            # Callbacks precede the next page. Stop just before crossing the boundary and on either side.
+            for stop in (pages - 1, pages, pages + 1):
+                seen = []
+                self.assertFalse(visit(source, sql, self.fail, every=1,
+                                       on_progress=lambda n: seen.append(n) or n < stop))
+                self.assertEqual(seen, list(range(1, stop + 1)))
+            rows, seen = [], []
+            self.assertTrue(visit(source, sql, rows.append, every=1, on_progress=seen.append))
+            self.assertEqual(seen, list(range(1, 2 * pages)))  # No final notification.
+            self.assertEqual(rows, expected)
+
     def test_join_window_delivery(self):
         sql = ("SELECT a.id,lead(b.id) OVER w,count(*) OVER () FROM samples a LEFT JOIN samples b "
                "ON a.id=b.id WINDOW w AS (ORDER BY a.id) ORDER BY a.id")

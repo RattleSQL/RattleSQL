@@ -3738,9 +3738,9 @@ fn exists_query(t: &mut Tokens<'_>, schema: &[Row], outer: &Table, visible: &Sco
         (Subquery::Any, None, width)
     };
     // An extra predicate can depend on a table field or on its rowid.
-    // Only the bare equality needs nothing beyond the indexed key.
+    // Bare equality collects every key before probing, so either physical order works.
     if !residual && slot < width && !matches!(hint, Some(Indexed::NotIndexed)) {
-        if let Some(root) = candidate(schema, &name, &table.cols[slot].name, &hint) {
+        if let Some((root, _)) = seek_candidate(schema, &name, &table.cols[slot].name, &hint, true) {
             bounds.access = Access::KeyScan;
             return Ok(Membership { right: root, bounds, slot: 0, width: 2, left, negate, kind });
         }
@@ -5230,7 +5230,7 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
             if sub.left.is_none() && matches!(sub.kind, crate::join::Subquery::Exists) {
                 for col in cols {
                     if col.integer && !col.alias && col.binary() {
-                        if let Some(index) = candidate(schema, &name, &col.name, &hint) {
+                        if let Some((index, _)) = seek_candidate(schema, &name, &col.name, &hint, true) {
                             root = index;
                             bounds.access = Access::KeyScan;
                             break;

@@ -1124,6 +1124,28 @@ They also find artists without albums (3 visits), albums with a track of at leas
 (60) and tracks in playlist 1 (26). Each list returns the first ten matches in ID order.
 The original 16 requests and the pinned Turso comparison stay separate.
 
+### Priorities without jobs
+
+```sql
+SELECT count(*) FROM priorities p
+WHERE NOT EXISTS (SELECT 1 FROM jobs j WHERE j.priority=p.id);
+```
+
+Of 4,096 priorities, 512 have no jobs. The checked CLI and SQLite 3.53.1
+agree on that count and the 3,584 priorities with jobs. [Run](../tools/indexes.py)
+`make proof && RATTLESQL_BIN=bazel-bin/rattlesql python3 tools/indexes.py` to compare plans.
+
+| RattleSQL inputs | 4 KiB page visits |
+| --- | ---: |
+| Both tables | 1,588 |
+| Jobs index and priorities table | 258 |
+| Jobs table and priorities index | 1,505 |
+| Both descending indexes, also chosen automatically | 175 |
+
+Each plan reads 65,536 jobs and 4,096 priorities once, excluding schema reads.
+The two indexes store priority and rank respectively, each beside a rowid.
+The rank itself can be NULL. Its rowid still identifies a priority.
+
 ### Matching an album and genre
 
 The [correlated IN query](cli.md#tables-and-filters) finds **520 tracks** whose album has a recording

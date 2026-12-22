@@ -392,7 +392,10 @@ and 28 during deletion, including interruptions of recovery. Run
 check grouped counts, [range pages](indexes.md#paging-a-descending-index),
 distinct priorities, IN lists and title lookups at three stops during the
 split. One query skips a matching title before returning a page. Another
-sorts the jobs at one priority by title and ID.
+sorts the jobs at one priority by title and ID. A NOT EXISTS count reads
+the recovered index twice, first for priorities and then for job IDs.
+No ID equals a priority, so the count must recover all 185 jobs before
+commit and all 186 after it.
 
 Existing-file and receipt edits still require the exact original schema.
 Even an explicit `ASC` changes the stored declaration and fails that check.
