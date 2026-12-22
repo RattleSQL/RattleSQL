@@ -423,6 +423,35 @@ class TypedParameters(unittest.TestCase):
                     self.compare_page(ref, db, sql, (cutoff, second, second, bound, offset))
         self.assertEqual(self.path.read_bytes(), self.image)
 
+    def test_having_truth_tables(self):
+        # Eight operator sequences and all 81 TRUE/FALSE/NULL assignments.
+        with closing(sqlite3.connect(self.path.as_uri() + "?mode=ro&immutable=1", uri=True)) as ref, \
+                closing(rattlesql.connect_image(self.image)) as db:
+            n, = ref.execute("SELECT count(*) FROM pairs").fetchone()
+            for ops in product((" AND ", " OR "), repeat=3):
+                sql = "SELECT count(*) AS n FROM pairs HAVING n=?" + "".join(op + "n=?" for op in ops)
+                for args in product((n, n+1, None), repeat=4):
+                    self.compare_page(ref, db, sql, args)
+        self.assertEqual(self.path.read_bytes(), self.image)
+
+    def test_having_alternative_pages(self):
+        edges = (None, -2**63, 1, 4, 2**63-1)
+        with closing(sqlite3.connect(self.path.as_uri() + "?mode=ro&immutable=1", uri=True)) as ref, \
+                closing(rattlesql.connect_image(self.image)) as db:
+            for hint, first, second, boundary, offset in product(("", "INDEXED BY pair_key", "NOT INDEXED"),
+                                                                edges, edges, edges, (0, 1, 5)):
+                source = f" FROM pairs {hint} GROUP BY y HAVING "
+                tail = " ORDER BY y LIMIT ? OFFSET ?"
+                sql = ("SELECT y,count(*) OVER () AS kept,count(*) AS n" + source +
+                       "max(id) FILTER (WHERE id<=?)>=? OR min(id) FILTER (WHERE id>?) BETWEEN ? AND ? "
+                       "AND n>=?" + tail)
+                self.compare_page(ref, db, sql, (first, 2, second, boundary, 6, 2, 2, offset))
+                sql = ("SELECT y" + source + "count(*) IN (?,NULL) AND min(id)>? "
+                       "OR count(*) FILTER (WHERE id>?)>count(*) FILTER (WHERE id<=?) "
+                       "OR count(y)=?" + tail)
+                self.compare_page(ref, db, sql, (first, second, boundary, boundary, 0, 2, offset))
+        self.assertEqual(self.path.read_bytes(), self.image)
+
     def test_having_pair_pages(self):
         ops = ("=", "==", "!=", "<>", ">", "<", ">=", "<=", "IS", "IS NOT", "IS DISTINCT FROM", "IS NOT DISTINCT FROM")
         edges = (None, -2**63, 1, 4, 2**63-1)
@@ -440,7 +469,7 @@ class TypedParameters(unittest.TestCase):
                 self.compare_page(ref, db, sql + tail, args)
         self.assertEqual(self.path.read_bytes(), self.image)
 
-    def test_hidden_extremum_pages(self):
+    def mixed_keys(self):
         # Numerically equal keys can have different storage classes. A
         # matching Python value alone would miss a change from 1 to 1.0.
         rng = random.Random(424)
@@ -452,14 +481,48 @@ class TypedParameters(unittest.TestCase):
             db.executemany("INSERT INTO t VALUES(?,?,?)",
                            [(i, rng.choice(keys), rng.choice([1, -1, None, 0, 2, 3, 7])) for i in range(-120, 121)])
             db.commit()
+        return path
+
+    def test_having_mixed_keys(self):
+        # A predicate may keep the right group but change which row supplies its key.
+        path = self.mixed_keys()
+        image = path.read_bytes()
+        rng = random.Random(701)
+        terms = ("n>?", "count(k)=?", "n IS ?", "n IS NOT DISTINCT FROM ?", "count(*) BETWEEN ? AND ?",
+                 "n NOT BETWEEN ? AND ?", "n NOT IN (?,NULL,?)", "count(DISTINCT k) IN (?,?)",
+                 "count(*) FILTER (WHERE id<=?)>count(*) FILTER (WHERE id>?)",
+                 "min(id) FILTER (WHERE id>?) IS max(id) FILTER (WHERE id<=?)",
+                 "min(id) IS NOT max(id)", "n*?>count(k)+?")
+        with closing(sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1", uri=True)) as ref, \
+                closing(rattlesql.connect_image(image)) as db:
+            for i in range(1000):
+                window = "count(*) OVER () AS kept," if i % 2 else ""
+                first, *rest = rng.sample(terms, rng.randint(1, 8))
+                predicate = first + "".join(rng.choice((" AND ", " OR ")) + term for term in rest)
+                args = [rng.choice((None, -42, -1, 0, 1, 3, 5, 7, 10, 16, 21, 122)) for _ in range(predicate.count("?"))]
+                args.extend((rng.randint(1, 15), rng.choice((0, 2, 3, 6))))
+                for hint in ("", "INDEXED BY ix", "NOT INDEXED"):
+                    sql = (f"SELECT k,{window}count(*) AS n FROM t {hint} GROUP BY k "
+                           f"HAVING {predicate} ORDER BY k LIMIT ? OFFSET ?")
+                    self.compare_page(ref, db, sql, args)
+        self.assertEqual(path.read_bytes(), image)
+
+    def test_hidden_extremum_pages(self):
+        path = self.mixed_keys()
         image = path.read_bytes()
         with closing(sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1", uri=True)) as ref, \
                 closing(rattlesql.connect_image(image)) as db:
+            # SQLite 3.46 folds "min(id) NOT IN ()" before choosing a representative key.
+            # Use another always-true predicate on those builds. IDs here stop at 120.
+            probe = "EXPLAIN SELECT count(*) FROM t HAVING min(id) NOT IN ()"
+            keeps_min = any(row[1] == "AggStep" and row[5] == "min(1)" for row in ref.execute(probe))
             for hint, target, order, cutoff, op, offset in product(
                     ("", "INDEXED BY ix", "NOT INDEXED"), ("count(*)", "count(DISTINCT k)", "sum(v)", "min(id)"),
                     ("count(*)", "count(DISTINCT k)", "max(id)"), (None, -111, 0, 107),
                     ("IS NULL", "IS NOT 0", "IN (1,2,3,4)", "IS DISTINCT FROM 1", "NOT IN ()", "BETWEEN -5 AND 13"),
                     (0, 1, 14)):
+                if not keeps_min and target == "min(id)" and op == "NOT IN ()":
+                    op = "IS NOT 122"
                 sql = (f"SELECT k,count(*) AS n FROM t {hint} GROUP BY k HAVING {target} FILTER (WHERE id>?) {op} "
                        f"ORDER BY {order} FILTER (WHERE id<=?) DESC,k LIMIT 10 OFFSET ?")
                 args = (cutoff, 0 if cutoff is None else cutoff - 1, offset)

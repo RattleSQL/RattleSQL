@@ -4503,8 +4503,11 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
     let mut having = Vec::new();
     if t.eat("having") {
         if !explicit && !aggregates { return Err(PrepareError::Sql("HAVING requires grouping or aggregation")); }
+        let mut chain = Vec::new();
+        let mut conditions = 0;
         loop {
-            if having.len() == 8 { return Err(PrepareError::Sql("at most eight HAVING conditions")); }
+            if conditions == 8 { return Err(PrepareError::Sql("at most eight HAVING conditions")); }
+            conditions += 1;
             let label = hidden_label(&mut t, &table, visible, &mut slots, &mut kinds, &mut transforms, params, &mut next)?
                 .or_else(|| label_alias(&mut t, &table, visible, &transforms));
             if let Some(key) = label {
@@ -4515,7 +4518,7 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
                     Some(pattern) => Test::Pattern { pattern, negated, glob },
                     None => Test::Unknown,
                 };
-                having.push(Having::Test(HavingValue { slot: key, calc: None }, test));
+                chain.push(Having::Test(HavingValue { slot: key, calc: None }, test));
             } else {
                 let key = group_field(&mut t, &table, visible, &column_names, &mut slots, &mut kinds,
                                       &transforms, &mut filters, &mut computed, true, params, &mut next)?;
@@ -4527,15 +4530,18 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
                     let slot = group_field(&mut t, &table, visible, &column_names, &mut slots, &mut kinds,
                                            &transforms, &mut filters, &mut computed, true, params, &mut next)?;
                     let calc = scalar::calculation(&mut t, params, &mut next, false)?;
-                    having.push(Having::Compare(lhs, op, HavingValue { slot, calc }));
+                    chain.push(Having::Compare(lhs, op, HavingValue { slot, calc }));
                 } else {
                     // Even MIN(rowid) is a numeric result here, never a rowid seek.
                     // TRUE and FALSE may name columns. Don't assume Boolean constants.
                     let test = condition(&mut t, &Domain::expression(false), params, &mut next, false)?;
-                    having.push(Having::Test(lhs, test));
+                    chain.push(Having::Test(lhs, test));
                 }
             }
-            if !t.eat("and") { break; }
+            // condition has already consumed BETWEEN's internal AND.
+            if t.eat("and") { continue; }
+            having.push(std::mem::take(&mut chain));
+            if !t.eat("or") { break; }
         }
     }
     let definitions = window_definitions(&mut t, params, &mut next)?;
@@ -4665,15 +4671,17 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
     let mut projection = Vec::new();
     if let Some(group) = inputs.groups {
         for i in 0..outputs { projection.push(group.output(i)); }
-        for predicate in &mut having {
-            let lhs = match predicate {
-                Having::Test(lhs, _) => lhs,
-                Having::Compare(lhs, _, rhs) => {
-                    rhs.slot = group.group_slot(rhs.slot)?;
-                    lhs
-                }
-            };
-            lhs.slot = group.group_slot(lhs.slot)?;
+        for chain in &mut having {
+            for predicate in chain {
+                let lhs = match predicate {
+                    Having::Test(lhs, _) => lhs,
+                    Having::Compare(lhs, _, rhs) => {
+                        rhs.slot = group.group_slot(rhs.slot)?;
+                        lhs
+                    }
+                };
+                lhs.slot = group.group_slot(lhs.slot)?;
+            }
         }
         extrema.extend(group.extrema);
         slots = group.slots;

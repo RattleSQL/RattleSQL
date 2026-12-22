@@ -149,8 +149,8 @@ for (const [read, stream, input] of [[query, visit, 'params.db'],
   for (const [sql, params] of bound.rejected) {
     let delivered = false;
     const fail = () => { delivered = true; };
-    assert.throws(() => stream(input, sql, fail, params.map(unpack), fail));
-    assert.equal(delivered, false);
+    assert.throws(() => stream(input, sql, fail, params.map(unpack), fail), `Expected rejection for ${sql}`);
+    assert.equal(delivered, false, `Unexpected callback for ${sql}`);
   }
 }
 const bytes = new Uint8Array([99, 0, 255, 99]);

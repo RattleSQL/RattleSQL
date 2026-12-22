@@ -378,7 +378,8 @@ def check_imports(page, url):
 
 def check_album_credits(page, url, runs):
     visit(page, url + "coverage.html#album-credits", "#album-credits[open] #album-credit-sql mark")
-    for i, (name, count) in enumerate((("credit gaps", 2), ("partial credits", 1), ("full credits", 6))):
+    choices = (("credit gaps", 2), ("partial credits", 1), ("full credits", 6), ("all or none", 7))
+    for i, (name, count) in enumerate(choices):
         if i:
             press(page, "#album-credits input:checked", "ArrowRight")
         run = runs[name]
@@ -387,6 +388,9 @@ def check_album_credits(page, url, runs):
             sql = sql.replace("?", str(value), 1)
         assert page.locator("#album-credit-sql").text_content() == sql
         assert page.inner_text("#album-credit-sql mark") == sql.splitlines()[-2]
+        if name == "all or none":
+            assert 41 not in [row[0] for row in run["rows"]]
+            assert "Only album 41" in page.inner_text("#album-credit-note")
         assert page.locator("#credit-bars li").count() == len(run["rows"]) == count
         for row, (album, tracks, credits) in zip(page.locator("#credit-bars li").all(), run["rows"]):
             assert row.locator("strong").inner_text() == f"Album {album}"
@@ -511,7 +515,7 @@ def coverage(page, url):
         range.selectNodeContents(th);
         return range.getClientRects().length === 1;
     }""")
-    for text in ("363 parameterized queries", "matched 361", "13,103 rows", "3,503 titles",
+    for text in ("369 parameterized queries", "matched 367", "13,138 rows", "3,503 titles",
                  "you get 210", "all 412", "977 tracks", "Composer IS ?", "Composer = ?", "matched SQLite on all 63",
                  "rejected all four invalid queries"):
         assert text in page.inner_text("#engines")

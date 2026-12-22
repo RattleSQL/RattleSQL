@@ -154,6 +154,15 @@ def parameter_cases(path):
             ("SELECT y,count(*) AS n FROM pairs GROUP BY y HAVING n NOT BETWEEN ? AND ? ORDER BY y", [2, None]),
             ("SELECT y,count(*) AS n FROM pairs GROUP BY y HAVING n NOT BETWEEN ? AND ? ORDER BY y", [None, 1]),
             ("SELECT count(*) FROM pairs HAVING count(*) BETWEEN ? AND ?", [None, None]),
+            ("SELECT total(id) FROM sample HAVING total(id)>? OR count(*)>?", [0, 0]),
+            ("SELECT y,count(*) AS n,count(x) AS present FROM pairs GROUP BY y "
+             "HAVING n=present OR present=? ORDER BY y", [0]),
+            ("SELECT y,count(*) OVER () AS kept FROM pairs INDEXED BY pair_key GROUP BY y "
+             "HAVING max(id) FILTER (WHERE id<=?)>=? OR min(id) FILTER (WHERE id>?) BETWEEN ? AND ? "
+             "AND count(*)>=? ORDER BY y LIMIT ? OFFSET ?", [3, 2, 3, 4, 7, 2, 2, 1]),
+            ("SELECT y FROM pairs NOT INDEXED GROUP BY y HAVING count(*) IN (?,NULL) OR count(y)=? "
+             "OR count(*) FILTER (WHERE id<=?)>count(*) FILTER (WHERE id>?) ORDER BY y", [3, 0, 2, 2]),
+            ("SELECT count(*) FROM pairs WHERE id>? HAVING sum(y)>? OR count(*)=?", [7, None, 0]),
             ("SELECT y,count(*) AS total,count(x) AS present FROM pairs GROUP BY y "
              "HAVING total>present AND present>? ORDER BY y", [0]),
             ("SELECT y,count(*) OVER () AS kept,count(*) FILTER (WHERE id<=?) AS done "
@@ -2110,6 +2119,7 @@ def parameter_cases(path):
 # The storage class is only known while scanning. These statements
 # expose column names first and fail before delivering a single result row.
 DATA_ERRORS = [
+    ("SELECT count(*) AS n FROM readings WHERE id BETWEEN ? AND ? HAVING n>0 OR sum(v)>?", [9, 10, 0], "n"),
     ("SELECT count(*) AS n FROM readings WHERE id BETWEEN ? AND ? HAVING n>sum(v)", [9, 10], "n"),
     ("SELECT sum(s LIKE ?) AS hits FROM sample INDEXED BY words HAVING count(DISTINCT s)>=0", ["a%"], "hits"),
     ("SELECT sum(s LIKE ?) AS hits FROM sample", ["a%"], "hits"),
@@ -2188,6 +2198,11 @@ DATA_ERRORS = [
 
 
 REJECTED = [
+    ("SELECT y FROM pairs GROUP BY y HAVING count(*)>? OR y=? LIMIT 0", [0, 2]),
+    ("SELECT count(*) FROM pairs HAVING count(*)>? OR count(*)>?", [0]),
+    ("SELECT count(*) FROM pairs HAVING count(*)>? OR", [1]),
+    ("SELECT count(*) AS n FROM pairs HAVING (n>? OR n<?) AND n=? LIMIT 0", [1, 2, 3]),
+    ("SELECT count(*) AS n FROM pairs HAVING " + " OR ".join(["n=?"] * 9), [0] * 9),
     ("SELECT y FROM pairs GROUP BY y HAVING count(*)>y LIMIT 0", []),
     ("SELECT y FROM pairs GROUP BY y HAVING count(*)>min(y) LIMIT 0", []),
     ("SELECT count(*) FROM pairs HAVING count(*)=unknown LIMIT 0", []),
@@ -2794,7 +2809,7 @@ REJECTED = [
     ("SELECT sum(n)+count(?) FROM sample", [1]),
     ("SELECT -count(*)+? FROM sample", ["2"]),
     ("SELECT count(*) FROM sample HAVING count(*)>? AND avg(id)>?", [0, "1"]),
-    ("SELECT total(id) FROM sample HAVING total(id)>? OR count(*)>?", [0, 0]),
+    ("SELECT total(id) FROM sample HAVING total(id)>? OR count(*)>?", [0, "1"]),
     ("SELECT round(avg(id),?) FROM sample", [1]),
     ("SELECT n FROM sample GROUP BY n ORDER BY ? * count(*)", ["2"]),
     ("SELECT n FROM sample GROUP BY n ORDER BY ? * count(*)", [None]),

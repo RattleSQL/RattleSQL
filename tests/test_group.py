@@ -493,8 +493,8 @@ class GroupTests(DatabaseCase):
                          f"SELECT min(id),count(*) FROM t WHERE id>9 HAVING min(id) {test}",
                          f"SELECT count(*) FROM t WHERE id>9 HAVING count(*) {test}",
                          f"SELECT sum(v) FROM (SELECT v FROM t LIMIT 0) q HAVING sum(v) {test}")
-        for condition in ("lo IS", "lo IS NOT", "lo IS ?", "lo NOT NULL NULL",
-                          "lo IS NULL OR count(*)>0"):
+        self.compare("SELECT min(id) AS lo FROM t HAVING lo IS NULL OR count(*)>0")
+        for condition in ("lo IS", "lo IS NOT", "lo IS ?", "lo NOT NULL NULL", "lo IS NULL OR count(*)>"):
             self.cli("SELECT min(id) AS lo FROM t HAVING " + condition, error=True)
 
     def test_hidden_filters(self):
@@ -601,7 +601,7 @@ class GroupTests(DatabaseCase):
         self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,k,v)", rows=[(1, 1, 2**63-1), (2, 1, 1)])
         for rhs in ("k", "v", "t.id", "rowid", "min(v)", "max(k)", "sum(missing)", "sum(v) AS x",
                     "count(*) FILTER (WHERE n>0)", "count(*) OVER ()", "group_concat(v)", "(SELECT count(*) FROM t)",
-                    "count(*) + count(*)", "count(*)=count(v)", "count(*) OR n=1", "count(*) COLLATE NOCASE"):
+                    "count(*) + count(*)", "count(*)=count(v)", "count(*) OR n=", "count(*) COLLATE NOCASE"):
             self.cli(f"SELECT k,count(*) AS n FROM t GROUP BY k HAVING n > {rhs} LIMIT 0", error=True)
         for alias in ("count(*) AS k", "v AS a", "group_concat(v) AS a", "row_number() OVER (ORDER BY k) AS a"):
             name = "k" if alias.endswith(" AS k") else "a"
@@ -609,6 +609,42 @@ class GroupTests(DatabaseCase):
         bounded = "SELECT count(*) FROM t HAVING count(*)<avg(v)"
         self.assertIn("AVG integer bound", self.cli(bounded, error=True))
         sql = "SELECT k FROM t GROUP BY k HAVING count(*)<0 AND count(*)>sum(v)"
+        with closing(sqlite3.connect(self.file)) as db, self.assertRaisesRegex(sqlite3.OperationalError, "overflow"):
+            db.execute(sql).fetchall()
+        self.assertIn("overflow", self.cli(sql, error=True))
+
+    def test_having_alternatives(self):
+        # FALSE and NULL both try the next OR arm, including after BETWEEN.
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,k,v); CREATE INDEX ix ON t(k)", 512,
+                    [(-10, None, None), (1, 1, None), (2, 1, 3), (3, 2, 2), (4, 2, 2), (5, 3, -1), (6, 4, None)])
+        for hint in ("", "INDEXED BY ix", "NOT INDEXED"):
+            source = f" FROM t {hint} GROUP BY k HAVING "
+            for predicate in ("n=count(k) OR n>0 AND max(id)<0",
+                              "n>0 AND min(id)=1 OR n=1 AND max(id)>0",
+                              "min(id) FILTER (WHERE id>3) IS NULL OR n>1",
+                              "min(id) FILTER (WHERE id>3)=max(id) OR n=2",
+                              "n IN (NULL,2) OR min(id)<0 OR n NOT BETWEEN NULL AND 0",
+                              "n BETWEEN 2 AND 4 AND max(id)>2 OR n=1 AND min(id)>0",
+                              "count(*) FILTER (WHERE id<=3)>0 OR count(*) FILTER (WHERE id>3)>0",
+                              " OR ".join(f"n={n}" for n in range(8))):
+                self.compare("SELECT k,count(*) AS n" + source + predicate + " ORDER BY k",
+                             "SELECT k,count(*) OVER () AS kept,count(*) AS n" + source + predicate +
+                             " ORDER BY k DESC LIMIT 2 OFFSET 1")
+        self.compare("SELECT k,count(*) AS n,count(v) AS m FROM t GROUP BY k HAVING n=m OR m=0 ORDER BY k",
+                     "SELECT count(*) FROM t WHERE id>100 HAVING sum(v)>0 OR count(*)=0",
+                     "SELECT count(*) FROM t WHERE id>100 HAVING count(*)>0 OR sum(v)>0",
+                     "SELECT k FROM (SELECT k,v FROM t LIMIT 6) q GROUP BY k "
+                     "HAVING sum(v) IS NULL OR sum(v)>count(v) ORDER BY k",
+                     "SELECT k FROM t GROUP BY k HAVING (k || min(v)) LIKE '1%' OR count(*)=1 ORDER BY k")
+        for expr in ("OR n=0", "n=0 OR OR n>1", "n=1 OR AND n=2", "n=1 OR k=3", "n=1 OR n BETWEEN 1 OR 2",
+                     "(n=0 OR n=1) AND n<2", "n=1 OR (n=2 AND n<3)", "n=1 OR n=0 AND n>2 OR",
+                     " OR ".join(["n=1"] * 9), "n=1 OR " + " AND ".join(["n=1"] * 8)):
+            self.cli("SELECT k,count(*) AS n FROM t GROUP BY k HAVING " + expr + " LIMIT 0", error=True)
+
+    def test_having_alternative_overflow(self):
+        # All aggregates finish before testing the first arm, even if it wins.
+        self.create("CREATE TABLE t(k,v)", rows=[(1, 2**63-1), (1, 1)])
+        sql = "SELECT k FROM t GROUP BY k HAVING count(*)>0 OR sum(v)>0"
         with closing(sqlite3.connect(self.file)) as db, self.assertRaisesRegex(sqlite3.OperationalError, "overflow"):
             db.execute(sql).fetchall()
         self.assertIn("overflow", self.cli(sql, error=True))
@@ -637,8 +673,9 @@ class GroupTests(DatabaseCase):
         self.create("CREATE TABLE t(id INTEGER PRIMARY KEY, k, true, false)", 512, [(1, 1, 0, 1)])
         for test in ("IS DISTINCT", "IS NOT DISTINCT 1", "IS DISTINCT FROM", "IS NOT NOT 1",
                      "IS TRUE", "IS NOT FALSE", "IS '1'", "IS NOT x'01'", "IS DISTINCT FROM k",
-                     "IS NOT DISTINCT FROM (SELECT id FROM t)", "IS 1 OR n IS 0", "LIKE NULL"):
+                     "IS NOT DISTINCT FROM (SELECT id FROM t)", "IS 1 OR n IS", "LIKE NULL"):
             self.cli(f"SELECT count(*) AS n FROM t HAVING n {test} LIMIT 0", error=True)
+        self.compare("SELECT count(*) AS n FROM t HAVING n IS 1 OR n IS 0")
         guard = " AND ".join(["n IS NOT NULL"] * 8)
         sql = "SELECT count(*) AS n FROM t HAVING " + guard
         self.compare(sql)
@@ -667,13 +704,37 @@ class GroupTests(DatabaseCase):
                          f"SELECT count(*) FROM (SELECT k FROM t LIMIT 2) q HAVING count(*) {test}",
                          f"SELECT k,count(*) AS n,count(*) OVER () FROM t GROUP BY k HAVING n {test} ORDER BY k")
 
+    def test_hidden_empty_list(self):
+        # SQLite 3.46 folds the test to a constant, dropping the aggregate entirely.
+        # Pin the 3.53 behavior even on hosts with the earlier optimizer.
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,k,v)", 512,
+                    [(1, 1, 2**63-1), (2, 1.0, 1)])
+        sql = "SELECT k,count(*) FROM t GROUP BY k HAVING min(id) FILTER (WHERE id>1) NOT IN ()"
+        key, n = json.loads(self.cli(sql))
+        self.assertEqual((key, n), (1.0, 2))
+        self.assertIs(type(key), float)
+        with closing(sqlite3.connect(self.file)) as db:
+            kept = any(row[1] == "AggStep" and row[5] == "min(1)" for row in db.execute("EXPLAIN " + sql))
+            ref, = db.execute(sql)
+            self.assertEqual(ref, (1, 2))
+            self.assertIs(type(ref[0]), float if kept else int)
+            for test in ("NOT IN ()", "IN ()", "IN () OR count(*)=2"):
+                overflow = "SELECT count(*) FROM t HAVING sum(v) " + test
+                self.assertIn("overflow", self.cli(overflow, error=True))
+                if kept:
+                    with self.assertRaisesRegex(sqlite3.OperationalError, "overflow"):
+                        db.execute(overflow).fetchall()
+                else:
+                    self.assertEqual(db.execute(overflow).fetchall(), [] if test == "IN ()" else [(2,)])
+
     def test_having_list_errors(self):
         self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,k,v)", 512,
                     [(1, 1, 2**63-1), (2, 1, 1)])
         for condition in ("IN", "IN 2", "IN (1,)", "IN (1,,2)", "IN (k)", "IN (SELECT id FROM t)",
-                          "NOT IN ('2')", "IN (NULL,x'32')", "IN ((1,2))", "IN (2) OR n=2",
+                          "NOT IN ('2')", "IN (NULL,x'32')", "IN ((1,2))", "IN (2) OR n IN (2,)",
                           "IN (" + ",".join(map(str, range(65))) + ")"):
             self.cli("SELECT count(*) AS n FROM t HAVING n " + condition + " LIMIT 0", error=True)
+        self.compare("SELECT count(*) AS n FROM t HAVING n IN (2) OR n=2")
         for test in ("IN ()", "NOT IN (NULL)", "IN (1)"):
             sql = f"SELECT sum(v) FROM t HAVING count(*) {test}"
             with closing(sqlite3.connect(self.file)) as db, self.assertRaisesRegex(sqlite3.OperationalError, "overflow"):
@@ -1271,9 +1332,9 @@ class GroupTests(DatabaseCase):
         self.compare("SELECT sum(n) FROM t")
         self.assertTrue(self.cli("SELECT count(*) FROM t GROUP BY n ORDER BY 1 LIMIT ?", "1"))
         self.compare("SELECT n, count(*) FROM t", "SELECT n, sum(v) FROM t GROUP BY v")
+        self.compare("SELECT v, count(*) FROM t GROUP BY v HAVING count(*)>1 OR count(*)<0 ORDER BY v")
         for bad in ("SELECT *, count(*) FROM t GROUP BY n",
                     "SELECT count(*) FROM t GROUP BY 1", "SELECT n FROM t GROUP BY 2",
-                    "SELECT v, count(*) FROM t GROUP BY v HAVING count(*)>1 OR count(*)<0",
                     "SELECT n, sum(v) FROM t GROUP BY n ORDER BY r", "SELECT sum(*) FROM t"):
             self.cli(bad, error=True)
 
@@ -1462,7 +1523,8 @@ class GroupTests(DatabaseCase):
                      "SELECT count(*) FROM t WHERE id<0 HAVING count(*)=0 AND total(n)=0",
                      "SELECT DISTINCT count(*) FROM t GROUP BY g HAVING count(*)>0 AND sum(n)>0 ORDER BY 1 LIMIT 1",
                      "SELECT g FROM t GROUP BY g HAVING " + " AND ".join(["count(*)>0"]*8) + " ORDER BY g")
-        for suffix in ("HAVING count(*)>0 OR sum(n)<0", "HAVING count(*)>0 AND",
+        self.compare("SELECT g FROM t GROUP BY g HAVING count(*)>0 OR sum(n)<0 ORDER BY g")
+        for suffix in ("HAVING count(*)>0 OR", "HAVING count(*)>0 AND",
                        "HAVING " + " AND ".join(["count(*)>0"]*9)):
             self.cli("SELECT g FROM t GROUP BY g " + suffix, error=True)
         self.compare("SELECT total(r) FROM t")
@@ -1916,7 +1978,7 @@ class GroupTests(DatabaseCase):
             with self.subTest(expr=expr):
                 self.cli(f"SELECT {expr} FROM t GROUP BY k LIMIT 0", error=True)
         for tail in ("ORDER BY (count(*) || x)", "HAVING (count(*) || k) LIKE 4",
-                     "HAVING (count(*) || x) LIKE 'x'", "HAVING (k || min(x)) LIKE 'a%' OR count(*)=1",
+                     "HAVING (count(*) || x) LIKE 'x'", "HAVING (k || min(x)) LIKE 'a%' OR x=1",
                      "HAVING (sum(x) || k) LIKE 'ab' ESCAPE 'c'", "HAVING (k || sum(x)) LIKE ?"):
             self.cli("SELECT k FROM t GROUP BY k " + tail, error=True)
         self.cli("SELECT max(r) || k FROM t GROUP BY k", error=True)

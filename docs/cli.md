@@ -2320,8 +2320,8 @@ and RattleSQL both return the integer. Swap min and max to get the real.
 SELECT k FROM t GROUP BY k HAVING min(rowid) > 0 ORDER BY max(rowid);
 ```
 
-Join up to eight HAVING conditions with AND. Compare a count,
-sum, total, average, rowid minimum or maximum, or a numeric aggregate alias with
+Join up to eight HAVING conditions with AND. On main you can also use [OR](#combining-having-conditions).
+Compare a count, sum, total, average, rowid minimum or maximum, or a numeric aggregate alias with
 an integer, a finite REAL literal or an integer parameter. On main, `BETWEEN` and
 `NOT BETWEEN` accept the same bounds. `IN` and `NOT IN` take up to 64 such values,
 including NULLs. An empty list never matches, so even NULL passes `NOT IN ()`.
@@ -2379,7 +2379,7 @@ GROUP BY AlbumId HAVING tracks > credits ORDER BY AlbumId;
 
 *Heart of the Night* (38) has credits on 0 of 12 tracks. *Meus Momentos* (41)
 has 6 of 14. Add `AND credits > 0` to find just the partial album.
-[Try](https://rattlesql.dev/coverage.html#album-credits) all three filters.
+[Try](https://rattlesql.dev/coverage.html#album-credits) the filters.
 
 Either side can use a numeric aggregate or its alias, with one arithmetic
 operation per side. Ordinary comparisons drop a group when either side is NULL.
@@ -2401,6 +2401,48 @@ Albums 1, 2 and 3 qualify. The album index contains both IDs, so the checked
 CLI reads 76 entries on two pages. The credits query needs the Composer
 column and reads 3,503 records on 58 table pages. `make catalogue` checks
 both paths against SQLite 3.53.1, excluding schema visits.
+
+#### Combining HAVING conditions
+
+Which albums have credits on **every track or none**? Replace the previous
+credits query’s HAVING clause with `HAVING tracks = credits OR credits = 0`.
+Seven of the eight albums qualify. Only *Meus Momentos* has partial credits.
+
+On main, AND binds more tightly than OR. For example, pick albums with a
+recently imported track, or a track coming up soon on a large album.
+
+```sql
+SELECT AlbumId FROM Track WHERE AlbumId BETWEEN 1 AND 8
+GROUP BY AlbumId
+HAVING max(TrackId) FILTER (WHERE TrackId <= 10) >= 5
+    OR min(TrackId) FILTER (WHERE TrackId > 10) BETWEEN 11 AND 40
+       AND count(*) >= 10
+ORDER BY AlbumId;
+```
+
+The ten-track minimum applies only to the second choice. Album 3 qualifies
+with just three tracks because it contains track 5. Albums 5 and 6 have no
+tracks in the first ten, so their filtered maximum is NULL. The second
+choice still admits them. Album 1 satisfies both and appears once.
+
+The eight-condition limit covers the entire HAVING clause. Each BETWEEN
+counts once. Parentheses around conditions and NOT around a chain are
+unsupported. All aggregates finish before these tests, so an overflowing
+sum still fails the query even when the first choice would keep the group.
+
+**An empty list can change the type of a result.** Suppose the same group
+has integer 1 at ID 1 and real 1.0 at ID 2.
+
+```sql
+SELECT k, count(*) FROM t GROUP BY k
+HAVING min(id) FILTER (WHERE id > 1) NOT IN ();
+```
+
+SQLite 3.46.1 simplifies the test to true and returns integer 1.
+SQLite 3.53.1 and RattleSQL evaluate the minimum. ID 2 supplies the key,
+so the result is real 1.0. The [regression](../tests/test_group.py) also checks
+an overflowing sum in place of the minimum. It fails on 3.53.1 and RattleSQL
+and succeeds on 3.46.1.
 
 ### Tables and filters
 

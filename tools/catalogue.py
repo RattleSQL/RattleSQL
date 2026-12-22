@@ -410,9 +410,10 @@ HAVING {}
 ORDER BY AlbumId"""
 CREDIT_COUNTS = [
     ("first gaps", ALBUM_CREDITS.format("count(*)>count(Composer)"), [1, 8], (1, 58, 3503)),
-    ("credit gaps", ALBUM_CREDITS.format("tracks>credits"), [36, 43], (2, 58, 3503)),
-    ("partial credits", ALBUM_CREDITS.format("tracks>credits AND credits>0"), [36, 43], (1, 58, 3503)),
-    ("full credits", ALBUM_CREDITS.format("tracks=credits"), [36, 43], (6, 58, 3503)),
+    ("credit gaps", ALBUM_CREDITS.format("tracks > credits"), [36, 43], (2, 58, 3503)),
+    ("partial credits", ALBUM_CREDITS.format("tracks > credits AND credits > 0"), [36, 43], (1, 58, 3503)),
+    ("full credits", ALBUM_CREDITS.format("tracks = credits"), [36, 43], (6, 58, 3503)),
+    ("all or none", ALBUM_CREDITS.format("tracks = credits OR credits = 0"), [36, 43], (7, 58, 3503)),
 ]
 MAJORITY = (ALBUM_WORK + "HAVING count(*) FILTER (WHERE TrackId<=?)>count(*) FILTER (WHERE TrackId>?) "
             "ORDER BY AlbumId")
@@ -424,6 +425,17 @@ IMPORT_PAIRS = [
     ("majority unknown", MAJORITY, [1, 8, None, None], (0, 2, 76)),
     ("same endpoints", ENDS.format("IS"), [1, 8, 10, 11], (1, 2, 76)),
     ("different endpoints", ENDS.format("IS DISTINCT FROM"), [1, 8, 10, 11], (7, 2, 76)),
+]
+UNSPLIT = (ALBUM_WORK + "HAVING count(*) FILTER (WHERE TrackId<=?)=0 OR count(*) FILTER (WHERE TrackId>?)=0 "
+           "ORDER BY AlbumId")
+PRIORITY = (ALBUM_WORK + "HAVING max(TrackId) FILTER (WHERE TrackId<=?)>=? "
+            "OR min(TrackId) FILTER (WHERE TrackId>?) BETWEEN ? AND ? AND count(*)>=? ORDER BY AlbumId")
+IMPORT_CHOICES = [
+    ("whole at three", UNSPLIT, [1, 8, 3, 3], (6, 2, 76)),
+    ("whole at ten", UNSPLIT, [1, 8, 10, 10], (7, 2, 76)),
+    ("whole at end", UNSPLIT, [1, 8, 76, 76], (8, 2, 76)),
+    ("recent or large", PRIORITY, [1, 8, 10, 5, 10, 11, 40, 10], (4, 2, 76)),
+    ("only large", PRIORITY, [1, 8, None, 5, 10, 11, 40, 10], (3, 2, 76)),
 ]
 ALBUM_AND_TRACK_COUNTS = """SELECT count(DISTINCT AlbumId) AS albums, count(DISTINCT TrackId) AS tracks
 FROM Track{} WHERE AlbumId BETWEEN ? AND ?"""
@@ -487,7 +499,7 @@ ALBUM_TOTALS = [
     ("album progress", IMPORT_RANGE, [10, 10, 1, 8], (1, 2, 76)),
 ]
 GROUP_CASES = ALBUM_RANGES + TRACK_FILTERS + ALBUM_TOTALS + IMPORT_SUMMARIES + TRACK_PROGRESS + IMPORT_BOUNDS
-GROUP_CASES += IMPORT_CHECKS + NEXT_ID_TESTS + HIDDEN_FILTERS + CREDIT_COUNTS + IMPORT_PAIRS
+GROUP_CASES += IMPORT_CHECKS + NEXT_ID_TESTS + HIDDEN_FILTERS + CREDIT_COUNTS + IMPORT_PAIRS + IMPORT_CHOICES
 GROUP_CASES += UNIQUE_TRACKS + ALBUM_BANDS + ALBUM_PICKS + [
     ("both counts index", ALBUM_AND_TRACK_COUNTS.format(" INDEXED BY IFK_TrackAlbumId"), [1, 8], (1, 2, 76)),
     ("both counts scan", ALBUM_AND_TRACK_COUNTS.format(" NOT INDEXED"), [1, 8], (1, 58, 3503)),
@@ -2671,7 +2683,7 @@ def run(app, env):
             **{name: [(root["IFK_TrackAlbumId"], pages, decoded)]
                for name, _, _, (_, pages, decoded) in
                ALBUM_RANGES + TRACK_FILTERS + ALBUM_TOTALS + IMPORT_SUMMARIES + IMPORT_BOUNDS
-               + NEXT_ID_TESTS + HIDDEN_FILTERS + IMPORT_PAIRS + UNIQUE_TRACKS + ALBUM_BANDS + ALBUM_PICKS},
+               + NEXT_ID_TESTS + HIDDEN_FILTERS + IMPORT_PAIRS + IMPORT_CHOICES + UNIQUE_TRACKS + ALBUM_BANDS + ALBUM_PICKS},
             **{name: [(root["Track"], 58, 3503)] for name, *_ in CREDIT_COUNTS},
             "both counts index": [(root["IFK_TrackAlbumId"], 2, 76)],
             "both counts scan": [(root["Track"], 58, 3503)],
@@ -2931,6 +2943,16 @@ def run(app, env):
                 or sequences["partial credits"]["rows"] != [[41, 14, 6]]
                 or [i for i, n, k in sequences["full credits"]["rows"] if n == k] != [36, 37, 39, 40, 42, 43]):
             raise ValueError("composer counts lost an empty, partial or complete album")
+        together = sequences["full credits"]["rows"] + [[38, 12, 0]]
+        if sequences["all or none"]["rows"] != sorted(together):
+            raise ValueError("album 41 is the only album with partial credits")
+        for cutoff in ("three", "ten", "end"):
+            split = sequences["split at " + cutoff]["rows"]
+            if sequences["whole at " + cutoff]["rows"] != [[i] for i in range(1, 9) if [i] not in split]:
+                raise ValueError("albums with tracks on both sides must be excluded")
+        if (sequences["recent or large"]["rows"] != [[1], [3], [5], [6]]
+                or sequences["only large"]["rows"] != [[1], [5], [6]]):
+            raise ValueError("AND must only constrain the second OR alternative")
         if (sequences["majority at ten"]["rows"] != [[1], [2], [3]]
                 or sequences["majority at 70"]["rows"] != [[i] for i in range(1, 9)]
                 or sequences["majority unknown"]["rows"]

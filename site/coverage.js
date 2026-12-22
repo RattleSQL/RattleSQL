@@ -966,9 +966,10 @@ function showAlbumCredits(runs) {
     }
     showClause(document.getElementById('album-credit-sql'), run.sql, run.params, 'HAVING');
     document.getElementById('album-credit-note').textContent = {
-      'has-gaps': 'Two albums have gaps. Only album 38 has no credits at all.',
+      'has-gaps': 'Heart of the Night (38) has no credits. Meus Momentos (41) has six.',
       partial: 'Requiring at least one credit leaves album 41. Eight tracks still need a composer.',
       complete: 'The counts match on six albums. Every track lists a composer.',
+      extremes: 'OR keeps both extremes. Only album 41 has some tracks with credits and others without.',
     }[choice.id];
   }
   controls.addEventListener('change', display);

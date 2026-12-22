@@ -212,6 +212,10 @@ outside RattleSQL packages.
   with inclusive ranges, negation and missing endpoints. `test_having_pairs` compares the two aggregates
   directly. [Having::Compare](../../src/group.rt) reuses the numeric comparison and NULL rules in
   [ColumnOp](../../src/filter.rt) after both aggregates finish.
+  Turso's [OR translation](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/translate/expr/condition.rs#L416-L440)
+  lets the right side succeed after a NULL left side. RattleSQL tests AND chains in order for HAVING.
+  [test_having_truth_tables](../../bindings/test_parameters.py) compares every four-test combination of
+  AND, OR and nullable results against SQLite.
   Turso's [IN translation](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/translate/expr/condition.rs#L45-L95)
   emits bytecode. RattleSQL applies `list_truth` directly to the aggregate. `test_having_lists` extends
   the [empty lists](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/where/default.sqltest#L308-L316)

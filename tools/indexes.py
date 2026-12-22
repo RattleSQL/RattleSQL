@@ -68,6 +68,11 @@ GROUP_PAGES = [
     ("Ticket pairs", "ticket", "SELECT ticket FROM events GROUP BY ticket "
                                "HAVING count(*) FILTER (WHERE id>?)>count(*) FILTER (WHERE id<=?) "
                                "ORDER BY ticket DESC LIMIT ? OFFSET ?", [370, 370, 5, GROUP_ROWS - 375]),
+    # Keep IDs 371..999995 and 999998..1000000. The last page spans the gap.
+    ("Ticket choices", "ticket", "SELECT ticket FROM events GROUP BY ticket "
+                                 "HAVING min(id) FILTER (WHERE id>?)<=? AND count(ticket)>0 "
+                                 "OR count(*) FILTER (WHERE id<=?)=0 ORDER BY ticket DESC LIMIT ? OFFSET ?",
+     [370, GROUP_ROWS - 5, GROUP_ROWS - 3, 5, GROUP_ROWS - 377]),
     ("Count pairs", "category", "SELECT category,count(*) FILTER (WHERE id<=?) AS early,"
                                 "count(*) FILTER (WHERE id>?) AS late FROM events GROUP BY category "
                                 "HAVING late>early ORDER BY late DESC,category LIMIT ? OFFSET ?", [499990, 499990, 5, 0]),
@@ -212,6 +217,8 @@ def grouped_counts(path):
                 raise ValueError(f"distinct key counts lost a NULL or a filtered group: {answer}")
             if label == "Count picks" and answer != [(None, 34482), (0, 943), (1, 943), (2, 943), (3, 943)]:
                 raise ValueError(f"NULL list item hid a match or a duplicate repeated one: {answer}")
+            if label == "Ticket choices" and answer != [(6,), (5,), (2,), (1,), (None,)]:
+                raise ValueError(f"disjoint ticket ranges lost the gap or NULL group: {answer}")
             if label == "Ticket pairs" and answer != [(4,), (3,), (2,), (1,), (None,)]:
                 raise ValueError(f"filtered counts lost the NULL ticket after OFFSET: {answer}")
             if label == "Count pairs" and answer != [(i, 471, 473) for i in (284, 286, 295, 304, 313)]:

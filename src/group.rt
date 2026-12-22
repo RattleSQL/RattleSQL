@@ -139,6 +139,21 @@ pub enum Having {
     Compare(HavingValue, crate::filter::ColumnOp, HavingValue),
 }
 
+impl Having {
+    fn accepts(&self, fields: &[Value]) -> Check<bool> {
+        let mut a = Value::Null;
+        let mut b = Value::Null;
+        match self {
+            Having::Test(lhs, test) => test.accepts(lhs.read(fields, &mut a)?),
+            Having::Compare(lhs, op, rhs) => {
+                let left = lhs.read(fields, &mut a)?;
+                let right = rhs.read(fields, &mut b)?;
+                Ok(op.compare(&left.cell(), &right.cell()) == Some(true))
+            }
+        }
+    }
+}
+
 pub struct Groups {
     pub selector: Option<usize>,
     pub explicit: bool, // GROUP BY a constant still suppresses the empty group
@@ -149,7 +164,7 @@ pub struct Groups {
     pub index_where: Vec<crate::filter::Step>, // rowid tests left after the key seek
     pub projection: Vec<usize>, // visible positions after an optional window pass
     pub order: Order,
-    pub having: Vec<Having>,
+    pub having: Vec<Vec<Having>>, // OR of nonempty AND chains
 }
 
 fn same(a: &Row, b: &Row, keys: &[(usize, Direction)], real: &[bool]) -> bool {
@@ -1013,20 +1028,16 @@ impl Groups {
     // reference reads a separate raw slot, including on empty input.
     fn qualifies(&self, fields: &mut [Value], expressions: &[(usize, Transform)], room: &mut usize) -> Check<bool> {
         calculate(fields, expressions, room)?;
-        for predicate in &self.having {
-            let mut a = Value::Null;
-            let mut b = Value::Null;
-            let pass = match predicate {
-                Having::Test(lhs, test) => test.accepts(lhs.read(fields, &mut a)?)?,
-                Having::Compare(lhs, op, rhs) => {
-                    let left = lhs.read(fields, &mut a)?;
-                    let right = rhs.read(fields, &mut b)?;
-                    op.compare(&left.cell(), &right.cell()) == Some(true)
-                }
-            };
-            if !pass { return Ok(false); }
+        // HAVING only keeps TRUE. FALSE and NULL both end an AND chain,
+        // but the next OR alternative can still keep the group.
+        for chain in &self.having {
+            let mut pass = true;
+            for test in chain {
+                if !test.accepts(fields)? { pass = false; break; }
+            }
+            if pass { return Ok(true); }
         }
-        Ok(true)
+        Ok(self.having.is_empty())
     }
 
     fn complete(&self, mut fields: Vec<Value>, expressions: &[(usize, Transform)],

@@ -890,14 +890,27 @@ ORDER BY ticket DESC LIMIT 5 OFFSET 999625;
 
 The last five tickets are **4, 3, 2, 1, NULL**. The checked CLI read all
 1,000,000 entries on 2,930 index pages once. It kept the requested five rows
-within the existing 65,536-row limit. Peak RSS was 1,944 KiB (median of three).
+within the existing 65,536-row limit. Peak RSS was 2,000 KiB (median of three).
+
+The last page can span two disjoint ranges. Keep IDs 371 through 999,995
+and the final three IDs. Only the second condition admits the NULL ticket.
+
+```sql
+SELECT ticket FROM events GROUP BY ticket
+HAVING min(id) FILTER (WHERE id > 370) <= 999995 AND count(ticket) > 0
+    OR count(*) FILTER (WHERE id <= 999997) = 0
+ORDER BY ticket DESC LIMIT 5 OFFSET 999623;
+```
+
+The answer is **6, 5, 2, 1, NULL**. Tickets 4 and 3 fall in the gap. Page
+visits stayed at 2,930 and peak RSS was 2,000 KiB in all three runs.
 
 For categories, compare the two counts at ID 499,990 and rank by the later
 count. Categories 284, 286, 295, 304 and 313 tie with 473 later events and
 471 earlier ones. That scan visited 2,644 index pages and used 2,000 KiB
-median peak RSS. Neither query needed a table lookup.
+median peak RSS. All three queries read only the index.
 
-`make summaries` compares both pages with SQLite 3.53.1 through the CLI,
+`make summaries` compares all three pages with SQLite 3.53.1 through the CLI,
 Python and Node. Repeat the [memory measurement](#a-million-groups) with
 `RATTLESQL_BIN=bazel-bin/rattlesql python3 tools/footprint.py --index-groups`
 on Linux x86-64. Page counts exclude schema visits.
