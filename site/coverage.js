@@ -37,10 +37,13 @@ function showRows(item, name, {columns, rows}) {
 
 function openRequest() {
   const item = document.getElementById(location.hash.slice(1));
-  if (item?.id === 'import-distinct') {
+  if (item?.matches('#import-distinct, #import-progress')) {
     const demo = item.closest('details');
     demo.open = true;
-    item.click();
+    document.getElementById('import-id').value = item.value === 'progress' ? 75 : 10;
+    document.getElementById('import-null').checked = false;
+    item.checked = true;
+    item.dispatchEvent(new Event('change', {bubbles: true}));
     demo.scrollIntoView();
     return;
   }
@@ -804,6 +807,26 @@ function showAlbumTotals(run, cutoff, albums) {
   showClause(document.getElementById('import-sql'), run.sql, [cutoff, cutoff, 1, 8], 'count(DISTINCT');
 }
 
+function showImportProgress(sql, cutoff, [albums, left, share, mean]) {
+  for (const [id, fraction] of [['import-average', share], ['import-mean', mean]]) {
+    const label = document.getElementById(id);
+    label.textContent = fraction === null ? 'NULL' : (100 * fraction).toFixed(1) + '%';
+    const bar = label.parentElement.nextElementSibling;
+    bar.hidden = fraction === null;
+    bar.style.setProperty('--share', (100 * fraction) + '%');
+  }
+  const note = document.getElementById('import-note');
+  if (left === null) {
+    note.textContent = 'We still know there are ' + albums + ' albums. With no cutoff, every comparison is NULL. Neither average has a value.';
+  } else {
+    const why = left && cutoff
+      ? 'AVG uses every track. DISTINCT keeps just two answers, 0 for imported and 1 for waiting. Their average is 50%.'
+      : left ? 'Every comparison is 1. Both averages give 100%.' : 'Every comparison is 0. Both averages give 0%.';
+    note.textContent = left + ' of ' + (cutoff + left) + ' tracks left across ' + albums + ' albums. ' + why;
+  }
+  showClause(document.getElementById('import-sql'), sql, [cutoff, cutoff, cutoff, 1, 8], 'avg(DISTINCT');
+}
+
 function showImports(runs) {
   const slider = document.getElementById('import-id');
   const missing = document.getElementById('import-null');
@@ -821,8 +844,13 @@ function showImports(runs) {
     // comparison query at every numeric cutoff. NULL has its own result.
     const rows = unknown ? run.unknown : (run.rows || runs.filter.rows)[cutoff];
     document.getElementById('import-cutoff').textContent = cutoff;
-    body.closest('table').hidden = mode === 'totals';
+    body.closest('table').hidden = mode === 'totals' || mode === 'progress';
     document.getElementById('import-sets').hidden = mode !== 'totals';
+    document.getElementById('import-means').hidden = mode !== 'progress';
+    if (mode === 'progress') {
+      showImportProgress(run.sql, cutoff, rows[0]);
+      return;
+    }
     if (mode === 'totals') {
       showAlbumTotals(run, cutoff, runs.filter.rows[cutoff]);
       return;

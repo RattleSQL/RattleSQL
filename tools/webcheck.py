@@ -289,11 +289,48 @@ def check_imports(page, url):
                     expected.append([str(album), style] if present else ["–", "absent"])
                 assert chips == expected, (cutoff, side)
     press(page, "#import-distinct", "ArrowRight")
+    assert page.locator("#import-progress").is_checked()
+    assert page.locator("#import-means").is_visible() and page.locator("#import-sets").is_hidden()
+    assert page.locator("#import-rows").is_hidden()
+    run = runs["progress"]
+    for key, cutoff in (("End", 76), ("ArrowLeft", 75), ("Home", 0), ("ArrowRight", 1)):
+        press(page, "#import-id", key)
+        sql = run["sql"]
+        for v in (cutoff, cutoff, cutoff, 1, 8):
+            sql = sql.replace("?", str(v), 1)
+        assert page.locator("#import-sql").text_content() == sql
+        assert page.inner_text("#import-sql mark").startswith("avg(DISTINCT")
+        assert page.locator("#import-sql").evaluate("el => el.scrollWidth <= el.clientWidth")
+        albums, left, share, mean = run["rows"][cutoff][0]
+        assert page.locator("#import-means strong").all_text_contents() == [f"{share:.1%}", f"{mean:.1%}"]
+        assert page.inner_text("#import-note").startswith(f"{left} of 76 tracks left across {albums} albums.")
+    press(page, "#import-null", "Space")
+    assert page.locator("#import-id").is_disabled()
+    assert page.locator("#import-means strong").all_text_contents() == ["NULL", "NULL"]
+    assert page.locator("#import-means .bar:visible").count() == 0
+    assert page.inner_text("#import-sql").count("TrackId > NULL") == 3
+    press(page, "#import-null", "Space")
+    assert page.locator("#import-means .bar:visible").count() == 2
+    if page.viewport_size["width"] == 1280:
+        displayed = page.locator("#import-id").evaluate("""slider => Array.from({length: 77}, (_, i) => {
+            slider.value = i;
+            slider.dispatchEvent(new Event('input'));
+            return Array.from(document.querySelectorAll('#import-means .bar'), bar =>
+                [bar.previousElementSibling.querySelector('strong').textContent,
+                 parseFloat(bar.style.getPropertyValue('--share'))]);
+        })""")
+        for rows, bars in zip(run["rows"], displayed, strict=True):
+            assert bars == [[f"{value:.1%}", value * 100] for value in rows[0][2:]]
+    press(page, "#import-progress", "ArrowRight")
     assert page.locator("#import-filter").is_checked()
-    assert page.locator("#import-rows").is_visible() and page.locator("#import-sets").is_hidden()
-    page.locator("#import-id").fill("10")
+    assert page.locator("#import-rows").is_visible() and page.locator("#import-means").is_hidden()
+    visit(page, url + "coverage.html#import-progress", "#new-tracks[open] #import-mean")
+    assert page.inner_text("#import-cutoff") == "75"
+    assert page.locator("#import-means strong").all_text_contents() == ["1.3%", "50.0%"]
+    press(page, "#import-null", "Space")
     visit(page, url + "coverage.html#import-distinct", "#new-tracks[open] #import-started")
     assert page.locator("#import-distinct").is_checked()
+    assert page.inner_text("#import-cutoff") == "10" and page.locator("#import-id").is_enabled()
     assert page.inner_text("#import-started") == "3"
     fits(page)
 
@@ -384,7 +421,7 @@ def coverage(page, url):
         range.selectNodeContents(th);
         return range.getClientRects().length === 1;
     }""")
-    for text in ("289 parameterized queries", "matched 287", "12,913 rows", "3,503 titles",
+    for text in ("293 parameterized queries", "matched 291", "12,917 rows", "3,503 titles",
                  "you get 210", "all 412", "977 tracks", "Composer IS ?", "Composer = ?", "matched SQLite on all 63",
                  "rejected all four invalid queries"):
         assert text in page.inner_text("#engines")

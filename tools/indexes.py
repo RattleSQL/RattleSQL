@@ -75,6 +75,8 @@ def distinct_counts(trees):
            [370, 370, 256, 383], (trees["category"][0], 328, 120743), (111, 128, 120743))
     yield ("Event share", "SELECT count(DISTINCT category),sum(id>?),avg(id>?),avg(DISTINCT id>?) FROM events",
            [990000] * 3, trees["category"], (1024, 10000, 0.01, 0.5))
+    yield ("Range share", "SELECT sum(id>?),avg(id>?),count(DISTINCT id>?) FROM events WHERE category BETWEEN ? AND ?",
+           [370, 370, 370, 256, 383], (trees["category"][0], 328, 120743), (120632, 120632/120743, 2))
 
 
 def group_pages(trees):

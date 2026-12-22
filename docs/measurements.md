@@ -658,18 +658,30 @@ fixture as SQLite 3.53.1, using one index pass for each query.
 
 | Query | Result | Entries decoded | Index pages | Median peak RSS, KiB |
 | --- | --- | ---: | ---: | ---: |
-| Tickets | 999999, 999999, 1000000 | 1,000,000 | 2,930 | 2,112 |
-| Same counts for category | 1024, 965518, 1000000 | 1,000,000 | 2,644 | 2,180 |
-| Categories 256–383, split at ID 370 | 111, 128, 120743 | 120,743 | 328 | 2,180 |
+| Tickets | 999999, 999999, 1000000 | 1,000,000 | 2,930 | 2,116 |
+| Same counts for category | 1024, 965518, 1000000 | 1,000,000 | 2,644 | 2,108 |
+| Categories 256–383, split at ID 370 | 111, 128, 120743 | 120,743 | 328 | 2,168 |
 | Event share after ID 990,000 | 1024, 10000, 0.01, 0.5 | 1,000,000 | 2,644 | 2,180 |
+| Categories 256–383, share after ID 370 | 120632, 120632/120743, 2 | 120,743 | 328 | 2,056 |
 
 The third query counts distinct categories with an event at or before ID 370,
 then those with a later event, then all events in the range. A category
 can appear in both counts. The two filters keep independent state.
 
-The last query counts distinct categories, sums `id > 990000` and averages that
+The fourth query counts distinct categories, sums `id > 990000` and averages that
 comparison with and without DISTINCT. Only 1% of events pass. The two distinct
 answers, 0 and 1, average to 50%. See the [Chinook example](indexes.md#one-track-left).
+
+The final query uses the same category range as the third. It counts
+events after ID 370, calculates their share and counts distinct answers.
+The checked CLI at `e968bd2` read **4,529 table pages** and decoded all
+one million rows. On main it reads **328 index pages** and decodes just
+the 120,743 entries in range. Both return the same row.
+
+```sql
+SELECT sum(id > 370), avg(id > 370), count(DISTINCT id > 370)
+FROM events WHERE category BETWEEN 256 AND 383;
+```
 
 Run `make proof summaries`, then `RATTLESQL_BIN=bazel-bin/rattlesql make indexes`
 to compare with a SQLite table scan. For memory, run

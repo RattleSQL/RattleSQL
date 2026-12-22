@@ -168,7 +168,7 @@ TRACK_FILTERS = [
 ]
 
 
-def check_imports(app, env, node, db, path, image, index, unknown, missing_shares):
+def check_imports(app, env, node, db, path, image, index, unknown, missing_shares, missing_progress):
     """Keep slider positions separate from the fixed Turso comparison."""
     replay = {}
     for name, template in (("filter", NEW_TRACKS), ("where", REMAINING_TRACKS),
@@ -216,6 +216,7 @@ def check_imports(app, env, node, db, path, image, index, unknown, missing_share
     # A partly imported album contributes to both DISTINCT counts. The
     # grouped FILTER rows identify each member of the two sets independently.
     totals = []
+    progress = []
     for cutoff, albums in enumerate(replay["filter"]["rows"]):
         roots = []
         answer, _ = measure(app, env, node, db, path, image, IMPORT_RANGE, [cutoff, cutoff, 1, 8], roots)
@@ -224,10 +225,21 @@ def check_imports(app, env, node, db, path, image, index, unknown, missing_share
         if not answer or answer["rows"] != [[started, remaining, 76]] or roots != [(index, 2, 76)]:
             raise ValueError(f"distinct albums disagree with per-album counts at {cutoff}")
         totals.append(answer["rows"])
+        # Count every track for AVG but only the possible answers for
+        # AVG(DISTINCT ...). A single remaining track still supplies a 1.
+        roots = []
+        answer, _ = measure(app, env, node, db, path, image, IMPORT_SHARE.format(""), [cutoff]*3 + [1, 8], roots)
+        left = sum(n for _, _, n in albums)
+        share = left / 76
+        mean = 0.5 if 0 < left < 76 else share
+        if not answer or answer["rows"] != [[len(albums), left, share, mean]] or roots != [(index, 2, 76)]:
+            raise ValueError(f"import progress disagrees with track counts at {cutoff}")
+        progress.append(answer["rows"])
     replay["totals"] = {"sql": IMPORT_RANGE, "rows": totals}
+    replay["progress"] = {"sql": IMPORT_SHARE.format(""), "unknown": missing_progress, "rows": progress}
     if replay != json.loads((ROOT / "site/imports.json").read_text()):
         raise ValueError("review the album import replay in site/imports.json")
-    print("Album imports · 5 views and distinct answers · 77 cutoffs each · 2 index pages, 76 entries")
+    print("Album imports · 6 views and distinct answers · 77 cutoffs each · 2 index pages, 76 entries")
 
 
 ALBUM_RANGES = [
@@ -250,9 +262,9 @@ IMPORT_COUNTS = """SELECT count(DISTINCT AlbumId)
 FROM Track"""
 IMPORT_RANGE = IMPORT_COUNTS + "\nWHERE AlbumId BETWEEN ? AND ?"
 IMPORT_SHARE = """SELECT count(DISTINCT AlbumId) AS albums,
-       sum(TrackId > ?) AS remaining,
-       avg(TrackId > ?) AS share,
-       avg(DISTINCT TrackId > ?) AS mean
+  sum(TrackId > ?) AS remaining,
+  avg(TrackId > ?) AS share,
+  avg(DISTINCT TrackId > ?) AS mean
 FROM Track{}
 WHERE AlbumId BETWEEN ? AND ?"""
 IMPORT_SUMMARIES = [
@@ -266,6 +278,16 @@ IMPORT_SUMMARIES = [
      "count(DISTINCT TrackId>?) AS answers FROM Track WHERE AlbumId BETWEEN ? AND ?",
      [10] * 6 + [1, 8], (1, 2, 76)),
 ]
+REMAINING_SHARE = """SELECT sum(TrackId > ?) AS remaining, avg(TrackId > ?) AS share
+FROM Track{} WHERE AlbumId BETWEEN ? AND ?"""
+TRACK_PROGRESS = [
+    ("tracks left", REMAINING_SHARE.format(""), [10, 10, 1, 8], (1, 2, 76)),
+    ("past the last album", REMAINING_SHARE.format(""), [10, 10, 348, 400], (1, 2, 0)),
+    ("picked track share", "SELECT sum(TrackId>?) AS remaining,avg(TrackId>?) AS share,"
+     "count(DISTINCT TrackId>?) AS answers FROM Track WHERE AlbumId IN (?,?,?,?,?)",
+     [10, 10, 10, 1, 2, 2, None, 8], (1, 6, 25)),
+    ("first four tracks", REMAINING_SHARE.format("") + " AND TrackId<=?", [1, 1, 1, 8, 4], (1, 2, 4)),
+]
 ALBUM_TOTALS = [
     ("remaining albums", UNIQUE_ALBUMS + " WHERE AlbumId BETWEEN ? AND ? AND TrackId>?", [1, 8, 10], (1, 2, 76)),
     ("empty album range", UNIQUE_ALBUMS + " WHERE AlbumId BETWEEN ? AND ?", [8, 1], (1, 0, 0)),
@@ -273,7 +295,11 @@ ALBUM_TOTALS = [
     ("album filters", IMPORT_COUNTS, [10, 10], (1, 10, 3503)),
     ("album progress", IMPORT_RANGE, [10, 10, 1, 8], (1, 2, 76)),
 ]
-GROUP_CASES = ALBUM_RANGES + TRACK_FILTERS + ALBUM_TOTALS + IMPORT_SUMMARIES + [
+GROUP_CASES = ALBUM_RANGES + TRACK_FILTERS + ALBUM_TOTALS + IMPORT_SUMMARIES + TRACK_PROGRESS + [
+    ("tracks left scan", REMAINING_SHARE.format(" NOT INDEXED"), [10, 10, 1, 8], (1, 58, 3503)),
+    ("tracks left index", REMAINING_SHARE.format(" INDEXED BY IFK_TrackAlbumId"), [10, 10, 1, 8], (1, 2, 76)),
+    ("first four index", REMAINING_SHARE.format(" INDEXED BY IFK_TrackAlbumId") + " AND TrackId<=?",
+     [1, 1, 1, 8, 4], (1, 2, 76)),
     ("import share scan", IMPORT_SHARE.format(" NOT INDEXED"), [10, 10, 10, 1, 8], (1, 58, 3503)),
     ("import share index", IMPORT_SHARE.format(" INDEXED BY IFK_TrackAlbumId"), [10, 10, 10, 1, 8], (1, 2, 76)),
     ("unique albums", UNIQUE_ALBUMS, [], (1, 10, 3503)),
@@ -2447,6 +2473,13 @@ def run(app, env):
                for name, _, _, (_, pages, decoded) in ALBUM_RANGES + TRACK_FILTERS + ALBUM_TOTALS + IMPORT_SUMMARIES},
             "import share scan": [(root["Track"], 58, 3503)],
             "import share index": [(root["IFK_TrackAlbumId"], 2, 76)],
+            "tracks left": [(root["IFK_TrackAlbumId"], 2, 76)],
+            "tracks left index": [(root["IFK_TrackAlbumId"], 2, 76)],
+            "tracks left scan": [(root["Track"], 58, 3503)],
+            "past the last album": [(root["IFK_TrackAlbumId"], 2, 0)],
+            "picked track share": [(root["IFK_TrackAlbumId"], 6, 25)],
+            "first four tracks": [(root["Track"], 2, 4)],
+            "first four index": [(root["IFK_TrackAlbumId"], 2, 76)],
             "unique albums": [(root["IFK_TrackAlbumId"], 10, 3503)],
             "unique albums index": [(root["IFK_TrackAlbumId"], 10, 3503)],
             "unique albums scan": [(root["Track"], 58, 3503)],
@@ -2674,13 +2707,22 @@ def run(app, env):
                 or sequences["no albums"]["rows"] != [[0, None, None, None]]
                 or sequences["import split"]["rows"] != [[3, 0.0, 1.0, 2]]):
             raise ValueError("import share lost an album or counted a distinct answer twice")
+        left = sequences["tracks left"]
+        if (left != sequences["tracks left scan"] or left != sequences["tracks left index"]
+                or left["rows"] != [progress["rows"][0][1:3]]
+                or sequences["past the last album"]["rows"] != [[None, None]]
+                or sequences["picked track share"]["rows"] != [[18, 18/25, 2]]
+                or sequences["first four tracks"] != sequences["first four index"]
+                or sequences["first four tracks"]["rows"] != [[3, 0.75]]):
+            raise ValueError("track comparison changed across range, point or rowid scans")
         answers = sequences["distinct answers"]
         if (answers != sequences["answers scan"] or answers != sequences["answers index"]
                 or answers["rows"][:2] != [[1, 2, 0.5], [2, 1, 0.0]]
                 or sequences["no answers"]["rows"] != [[i, 0, None] for i in range(1, 9)]
                 or sequences["distinct split"]["rows"][3:] != [[i, None, 1.0] for i in range(4, 9)]):
             raise ValueError("DISTINCT comparisons lost a group or shared a FILTER")
-        check_imports(app, env, node, db, path, image, root["IFK_TrackAlbumId"], unknown, missing_shares)
+        check_imports(app, env, node, db, path, image, root["IFK_TrackAlbumId"], unknown, missing_shares,
+                      sequences["unknown progress"]["rows"])
         if (sum(n for _, n in sizes[:8]) != 76
                 or sequences["track bounds"] != sequences["track bounds scan"]
                 or sequences["track bounds"] != sequences["track bounds index"]

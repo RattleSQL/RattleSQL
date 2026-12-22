@@ -4749,6 +4749,16 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
         let run_key = if !explicit {
             kinds.iter().zip(&slots).find_map(|(kind, &slot)| {
                 if matches!(kind, Kind::Count(true)) && slot < cols.len() { Some(slot) } else { None }
+            }).or_else(|| {
+                // Without a DISTINCT key, comparisons can still use a
+                // covering WHERE interval. Prefer an existing rowid bound
+                // unless the caller chose the index. group_seek checks
+                // that the key is required and preserves residual tests.
+                if !filtered || computed.is_empty()
+                    || (!forced && (bounds.low != i64::MIN || bounds.high != i64::MAX)) { return None; }
+                bounds.filter.or_else(|| bounds.program.iter().find_map(|step| {
+                    if let Step::Compare(Some(slot), _) = step { Some(*slot) } else { None }
+                }))
             })
         } else if by.len() == 1 { Some(by[0].0) } else { None };
         let ordered = run_key.filter(|&key| !result && join.is_none() && membership.is_none() && table.leading.is_none()

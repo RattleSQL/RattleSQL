@@ -302,6 +302,9 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   denominators. SUM(false) is zero and COUNT(false) adds one. Check test_comparison_aggregates and
   test_comparison_aggregate_pages. On a table stream include the extra slots in the width check.
   GroupKeys always has two fields. Use add_flag on those fields instead of appending computed keys.
+  A scalar comparison can use a required WHERE key even without count(DISTINCT key). Let group_seek
+  validate the candidate. Prefer an existing rowid interval unless forced. Test test_comparison_summary_intervals,
+  test_comparison_interval_pages and compare the first four tracks in make catalogue.
   Reverse both key and rowid only for native descending key order. Check test_ordered_counts,
   test_unordered_group_index and test_ordered_group_progress. Count interior entries in make indexes.
   An explicit COLLATE can change which equal value SQLite reads first. Keep the separate sort.

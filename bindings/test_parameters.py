@@ -167,6 +167,18 @@ class TypedParameters(unittest.TestCase):
                                                      lo, 4, offset))
         self.assertEqual(self.path.read_bytes(), self.image)
 
+    def test_comparison_interval_pages(self):
+        bounds = (None, -2**63, -1, 1, 4, 2**63-1)
+        with closing(sqlite3.connect(self.path.as_uri() + "?mode=ro&immutable=1", uri=True)) as ref, \
+                closing(rattlesql.connect_image(self.image)) as db:
+            for hint, value, lo, offset in product(("", "INDEXED BY pair_key", "NOT INDEXED"), bounds, bounds, (0, 1)):
+                for guard in ("y BETWEEN ? AND ?", "y IN (?,NULL,?,2)", "y=? AND id<=?"):
+                    sql = ("SELECT sum(id>?),avg(id>?),count(DISTINCT id>?),avg(DISTINCT id>?) FILTER (WHERE y>=?),"
+                           "count(*),count(y),total(y<id) "
+                           f"FROM pairs {hint} WHERE {guard} HAVING count(id>?)>=0 LIMIT 1 OFFSET ?")
+                    self.compare_page(ref, db, sql, (value, value, value, value, lo, lo, 2, value, offset))
+        self.assertEqual(self.path.read_bytes(), self.image)
+
     def test_comparison_aggregate_pages(self):
         # The same flag appears in a filtered and an unfiltered aggregate.
         # Vary the cutoff in the hidden ordering expression independently.

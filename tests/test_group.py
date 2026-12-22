@@ -129,6 +129,29 @@ class GroupTests(DatabaseCase):
         for expr in ("sum(x>1)", "avg(id>x)", "sum(k)", "avg(id)", "count(DISTINCT id)", "sum(id>0) FILTER (WHERE x=1)"):
             self.cli(f"SELECT count(DISTINCT k),{expr} FROM t INDEXED BY ix LIMIT 0", error=True)
 
+    def test_comparison_summary_intervals(self):
+        rows = [(i, i % 3, k) for i, k in enumerate([1, 2, None, 2, 3, 4] * 140, -301)]
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,x INTEGER,k INTEGER); CREATE INDEX ix ON t(k)",
+                    512, rows)
+        # No GROUP BY or DISTINCT key identifies the index. Every aggregate
+        # still sees exactly the entries selected by WHERE and its own FILTER.
+        for hint, where in itertools.product(("", "INDEXED BY ix", "NOT INDEXED"),
+                                             ("k BETWEEN 1 AND 4", "k>2", "k IS NULL", "k IS NOT NULL",
+                                              "k=4", "k BETWEEN 3 AND 1", "k BETWEEN 2 AND NULL", "k=99",
+                                              "k IN (4,2,1,NULL,2)", "k IN (1,3) AND id>=-20",
+                                              "id<=0 AND k=1", "k BETWEEN 1 AND 3 AND (id<-20 OR id>25)")):
+            source = f" FROM t {hint} WHERE {where}"
+            self.compare(
+                "SELECT sum(id>10),avg(id>10),count(*),count(id),count(k)" + source,
+                "SELECT count(DISTINCT id>0),avg(DISTINCT id>0),sum(DISTINCT id>0),total(DISTINCT id>0)" + source,
+                "SELECT sum(k>1) FILTER (WHERE id<5),avg(k<id),count(id=k),total(id>NULL)" + source,
+                "SELECT count(*)" + source + " HAVING sum(id>1)>0 ORDER BY avg(id>1) DESC")
+        for clause in ("k=1 OR id=5", "NOT (k=1 AND id=5)", "k BETWEEN 1 AND 3 AND x>0"):
+            self.compare(f"SELECT avg(id>0) FROM t WHERE {clause}")
+            self.cli(f"SELECT avg(id>0) FROM t INDEXED BY ix WHERE {clause}", error=True)
+        for expr in ("avg(id>x)", "sum(x>0)", "count(*) FILTER (WHERE x=1),avg(id>0)", "sum(id),avg(id>0)"):
+            self.cli(f"SELECT {expr} FROM t INDEXED BY ix WHERE k BETWEEN 1 AND 3", error=True)
+
     def test_distinct_index_limits(self):
         # An ordinary DISTINCT argument still needs the bounded buffer
         # unless the planner can prove that its complete input is ordered.

@@ -49,6 +49,7 @@ See [a million tickets](measurements.md#counting-distinct-tickets) for memory us
 ### One track left
 
 After importing 75 of 76 tracks, how much is left?
+[Try](https://rattlesql.dev/coverage.html#import-progress) moving the slider.
 
 ```sql
 SELECT count(DISTINCT AlbumId) AS albums,
@@ -72,6 +73,34 @@ The comparison can use the index key, the rowid or both. Each aggregate
 applies its own FILTER. The distinct album count starts looking for a
 match on each new album. The distinct average remembers 0 and 1 across
 all eight albums. With a NULL cutoff both averages and the sum are NULL.
+
+### Choosing a range
+
+What if you only want the track count and the fraction remaining?
+
+```sql
+SELECT sum(TrackId > 10) AS remaining, avg(TrackId > 10) AS share
+FROM Track WHERE AlbumId BETWEEN 1 AND 8;
+```
+
+At `e968bd2` dropping the album count made this query read 58 table
+pages. On main the AlbumId range alone is enough to use the index.
+The answer is 66 tracks, or 86.8% of the library in this example.
+
+| Selection | Entries decoded | Data pages visited |
+| --- | ---: | ---: |
+| Albums 1–8 | 76 | 2 index |
+| Albums 1–8 with `NOT INDEXED` | 3,503 | 58 table |
+| Albums 1, 2 and 8 with a repeated 2 and NULL in the IN list | 25 | 6 index |
+| Albums 1–8 and `TrackId <= 4` | 4 | 2 table |
+| Same four tracks with `INDEXED BY IFK_TrackAlbumId` | 76 | 2 index |
+
+For comparison aggregates without a distinct key count, an existing
+rowid range takes priority unless you force the index. Both plans check
+every remaining condition. The last two rows use a cutoff of 1 and return
+three tracks out of four. Run `make catalogue` on the same Chinook snapshot
+as above. See [a million events](measurements.md#counting-distinct-tickets)
+for a larger range.
 
 ## Counting tracks per album
 

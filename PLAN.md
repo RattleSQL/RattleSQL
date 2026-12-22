@@ -15,10 +15,11 @@ disposable files until locking, atomicity, durability and recovery have independ
 The pathless [writer](writer/README.md) and [SQL recovery demo](docs/transactions.md#one-query-two-answers)
 share a parser. Only disposable tests can persist a transaction.
 
-**Next action.** Keep the two-page index plan for sum(TrackId>?) and avg(TrackId>?) on Chinook albums 1–8
-when the caller drops count(DISTINCT AlbumId). Today this reads 58 table pages. Use the required WHERE key
-in src/sql.rt with group_seek and Summary::Ordered. Preserve rowid residuals, reject unsafe forced plans and
-test empty ranges, IN lists and NULL. Check tests/test_group.py and make indexes catalogue turso-compare summaries.
+**Next action.** Stream min(rowid) and max(rowid) beside count(DISTINCT key) in src/sql.rt and src/group.rt.
+Chinook albums 1–8 should return 8, 1, 76 on two index pages. Categories 256–383 in tools/indexes.py should
+return 128, 256, 999807 on 328 pages. Today that query hits the sort limit. Track signed extrema across runs,
+including separate FILTERs and empty inputs. Keep bare columns out. Check tests/test_group.py and
+make indexes catalogue turso-compare summaries with both SDKs.
 
 Run `make test matrix dialect` for reads. [The 358 reads](docs/dialect.md) compare one closed
 snapshot with SQLite. For new matches run `make dialect-record` and review the named changes.
@@ -312,6 +313,8 @@ languages and the acceptance details are working proposals.
     [999,999 tickets](docs/measurements.md#counting-distinct-tickets) in make indexes summaries.
     [Mixed summaries](docs/indexes.md#one-track-left) count albums and average comparisons in one pass.
     Test 2,592 pages in test_mixed_summary_pages. Check Event share on a million rows in make indexes summaries.
+    A required [key range](docs/indexes.md#choosing-a-range) can drive comparison aggregates on its own.
+    Check 648 bound pages in test_comparison_interval_pages and Range share in make indexes summaries.
   - [REAL bounds](docs/cli.md#tables-and-filters) cover price filters, HAVING and fractional rowid ranges.
   - [JSON reads](docs/cli.md#reading-json) match 330/470. Use `tests/test_json.py` for depth and edit cases.
     [Bound requests](docs/dialect.md#a-batch-of-track-ids) with bare keys and trailing commas pass through json().
@@ -429,8 +432,8 @@ languages and the acceptance details are working proposals.
     across splits, rollback, reuse and injected errors. Keep writes disposable until release review.
 
 - [ ] M17. Track compatibility and performance across read-only releases.
-  - [x] RattleSQL matches SQLite on 289 [bound queries](docs/dialect.md#three-engines) and 12,917 rows.
-    Turso 0.8.4 agrees on 287. Track the two [count pages](docs/dialect.md#paging-through-counts) separately.
+  - [x] RattleSQL matches SQLite on 293 [bound queries](docs/dialect.md#three-engines) and 12,921 rows.
+    Turso 0.8.4 agrees on 291. Track the two [count pages](docs/dialect.md#paging-through-counts) separately.
     Preserve the first 52 queries and 269 rows. One query checks all 3,503 titles.
     Run make turso-compare with the checked CLI, Python, installed Node and pyturso 0.8.4 on disposable copies.
     On the first 358 reads, RattleSQL matches 355 in order and 3 reordered. Turso matches 357 and refuses 1.

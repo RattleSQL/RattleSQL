@@ -53,12 +53,15 @@
     #new-tracks summary { color: var(--cream); font-size: 1.2rem; }
     #new-tracks fieldset { display: inline-flex; flex-wrap: wrap; min-width: 0; padding: .22rem; border-radius: .7rem; }
     #new-tracks fieldset label { padding-inline: clamp(.42rem, 2vw, .9rem); }
-    @media (max-width: 420px) {
-      #new-tracks fieldset { display: flex; }
-      #new-tracks fieldset label { flex: 1 0 auto; text-align: center; }
+    @media (max-width: 600px) {
+      #new-tracks fieldset { display: grid; grid-template-columns: 1fr 1fr 1.4fr; }
+      #new-tracks fieldset label { padding-inline: .2rem; text-align: center; }
     }
-    #import-sets p { display: flex; justify-content: space-between; align-items: baseline; margin: 0 0 .35rem; }
-    #import-sets strong { color: var(--cream); font: 600 1.3rem var(--mono); }
+    :is(#import-sets, #import-means) p { display: flex; justify-content: space-between; align-items: baseline; margin: 0 0 .35rem; }
+    :is(#import-sets, #import-means) strong { color: var(--cream); font: 600 1.3rem var(--mono); }
+    #import-means .bar { height: .9rem; border-radius: .25rem; margin: .35rem 0 1.4rem;
+      background: linear-gradient(to right, var(--orange) var(--share), #263253 var(--share)); }
+    #import-means .bar:last-child { background: linear-gradient(to right, var(--cream) var(--share), #263253 var(--share)); }
     #import-sets ol { display: grid; grid-template-columns: repeat(8, 1fr); gap: .3rem;
       list-style: none; margin: 0 0 1.1rem; padding: 0; }
     #import-sets li { display: grid; place-items: center; height: 2.4rem; border-radius: .4rem;
@@ -321,17 +324,17 @@
       The three applications run through the CLI, Python and Node.js.</p>
     <details id="engines">
       <summary>SQLite, RattleSQL and Turso</summary>
-      <p>RattleSQL matched SQLite on <strong>289 parameterized queries</strong>.
-        Turso 0.8.4 matched 287. The two differences involve
+      <p>RattleSQL matched SQLite on <strong>293 parameterized queries</strong>.
+        Turso 0.8.4 matched 291. The two differences involve
         <a href="#count-pages">paging through counts</a>.</p>
-      <p>All three agreed on 12,913 rows. Drop the <a href="#parentheses">parentheses</a>,
+      <p>All three agreed on 12,917 rows. Drop the <a href="#parentheses">parentheses</a>,
         check the <a href="#queue">issue queue</a> or pick a <a href="#radio">radio slot</a>.
         Compare <a href="#rates">recordings</a>, <a href="#title-sets">title tracks</a>,
         <a href="#library">search results</a>, <a href="#inventory">table sizes</a>
         and the <a href="#spelling">spelling</a> of all 3,503 titles.</p>
       <p>How many of your <a href="#playlist-lengths">picks</a> last over four minutes?
-        Drop a track ID to see what changes, or find out why
-        <a href="#import-distinct">eight albums</a> can add up to nine.</p>
+        Why can <a href="#import-distinct">eight albums</a> add up to nine?
+        And why does SQL say 50% when there’s <a href="#import-progress">one track left</a>?</p>
       <p>How many invoices match the customer’s <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/cli.md#comparing-nullable-columns">state</a>?
         With <code>=</code> you get 210. With <code>IS</code> you get all 412.
         The other 202 have no state on either side.</p>
@@ -876,9 +879,9 @@ WHERE time('not a time');</pre>
         <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/dialect.md#arrays-inside-arrays">Measurements</a></p>
     </details>
     <details id="new-tracks">
-      <summary>Which albums have no new tracks?</summary>
-      <p>Import the first eight Chinook albums in track ID order.
-        Pause after track 10. Albums 2 and 3 are done. Album 1 still has four tracks left.</p>
+      <summary>How much of the music library is left to import?</summary>
+      <p>Move the slider through 76 tracks from the first eight Chinook albums.
+        Switch queries to count albums, tracks or the share left.</p>
       <fieldset>
         <legend>How should the query count new tracks?</legend>
         <input type="radio" name="imports" id="import-filter" value="filter" checked><label for="import-filter">FILTER</label>
@@ -886,6 +889,7 @@ WHERE time('not a time');</pre>
         <input type="radio" name="imports" id="import-compare" value="compare"><label for="import-compare">SUM &amp; COUNT</label>
         <input type="radio" name="imports" id="import-share" value="share"><label for="import-share">AVG</label>
         <input type="radio" name="imports" id="import-distinct" value="totals"><label for="import-distinct">DISTINCT</label>
+        <input type="radio" name="imports" id="import-progress" value="progress"><label for="import-progress">Share left</label>
       </fieldset>
       <div class="plans">
         <div>
@@ -894,6 +898,12 @@ WHERE time('not a time');</pre>
             <label class="unknown"><input type="checkbox" id="import-null"> Use NULL for the last track ID</label>
           </div>
           <input type="range" id="import-id" min="0" max="76" value="10">
+          <div id="import-means" hidden>
+            <p>AVG <strong id="import-average"></strong></p>
+            <div class="bar"></div>
+            <p>AVG with DISTINCT <strong id="import-mean"></strong></p>
+            <div class="bar"></div>
+          </div>
           <div id="import-sets" hidden>
             <p>Albums started <strong id="import-started"></strong></p>
             <ol aria-label="Albums started"></ol>
