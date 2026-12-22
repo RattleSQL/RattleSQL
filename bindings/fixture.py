@@ -154,6 +154,16 @@ def parameter_cases(path):
             ("SELECT y,count(*) AS n FROM pairs GROUP BY y HAVING n NOT BETWEEN ? AND ? ORDER BY y", [2, None]),
             ("SELECT y,count(*) AS n FROM pairs GROUP BY y HAVING n NOT BETWEEN ? AND ? ORDER BY y", [None, 1]),
             ("SELECT count(*) FROM pairs HAVING count(*) BETWEEN ? AND ?", [None, None]),
+            ("SELECT y FROM pairs GROUP BY y HAVING min(id) FILTER (WHERE id>?) IS ? ORDER BY y", [3, None]),
+            ("SELECT y FROM pairs INDEXED BY pair_key GROUP BY y HAVING count(*) FILTER (WHERE id<=?)>0 "
+             "AND count(*) FILTER (WHERE id>?)>0 ORDER BY y", [4, 4]),
+            ("SELECT y,count(*) AS n FROM pairs GROUP BY y ORDER BY count(*) FILTER (WHERE id>?) DESC,y LIMIT ?",
+             [4, 2]),
+            ("SELECT y FROM pairs NOT INDEXED GROUP BY y HAVING count(*) FILTER (WHERE id>?)>0 "
+             "ORDER BY min(id) FILTER (WHERE id>?),y", [1, 3]),
+            ("SELECT count(*) FROM pairs WHERE id>? HAVING sum(id) FILTER (WHERE id>?) IS NULL", [10, 3]),
+            ("SELECT y FROM pairs GROUP BY y HAVING count(DISTINCT y) FILTER (WHERE id>?) IN (?,?) "
+             "ORDER BY y", [2, 0, None]),
             ("SELECT count(*) FROM pairs HAVING max(id) IS ?", [None]),
             ("SELECT min(id) AS lo FROM pairs HAVING lo IS NOT ?", [1]),
             ("SELECT y,min(id) FILTER (WHERE id>?) AS lo FROM pairs INDEXED BY pair_key "
@@ -2165,6 +2175,10 @@ DATA_ERRORS = [
 
 
 REJECTED = [
+    ("SELECT count(*) AS n FROM pairs HAVING count(*) FILTER (WHERE n>?)>0", [1]),
+    ("SELECT y FROM pairs GROUP BY y ORDER BY count(*) FILTER (WHERE missing>?)", [1]),
+    ("SELECT y FROM pairs GROUP BY y HAVING sum(id) FILTER (WHERE id>?)>0 LIMIT 0", ["1"]),
+    ("SELECT y FROM pairs GROUP BY y HAVING min(y) FILTER (WHERE id>?)>0", [1]),
     ("SELECT count(*) AS n FROM pairs HAVING n IN (NULL,?,1) LIMIT 0", ["1"]),
     ("SELECT count(*) FROM pairs HAVING count(*) NOT IN (?,2)", [b"2"]),
     ("SELECT count(*) FROM pairs HAVING count(*) IN (" + ",".join(["?"]*65) + ")", [1]*65),

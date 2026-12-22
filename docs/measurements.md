@@ -755,10 +755,10 @@ read 1,000,000 entries on 2,644 pages. Median peak CLI memory was 2,036 KiB.
 
 With `HAVING count(*) IN (NULL, 34482, 943, 943)` the first five groups are
 NULL and categories 0 through 3. The checked CLI made the same 2,644 visits
-and used 1,856 KiB median peak memory over three fresh Linux x86-64 runs.
+and used 1,996 KiB median peak memory over three fresh Linux x86-64 runs.
 Which categories have no ID in the first 370 events? Testing the filtered
 minimum with `IS ?` bound to NULL returned 0, 29, 58, 87 and 116 on the first
-page. The same scan took 1,992 KiB median peak memory.
+page. The scan again used 1,996 KiB median peak memory.
 
 Run `make proof summaries`, then `RATTLESQL_BIN=bazel-bin/rattlesql make indexes`
 to compare with a SQLite table scan. For memory, run
@@ -851,6 +851,31 @@ The [fixture](../tools/indexes.py) uses SQLite 3.53.1 and 4 KiB pages.
 The table reports data page visits and three Linux runs per query with the
 checked CLI. Peak memory excludes the fixture generator and the drivers.
 `make summaries` checks the paged queries through the CLI, Python and Node.
+
+### Five tickets after 999,255 groups
+
+Each ticket has one event. Remove 370 events at each end of the ID range,
+then ask for the last five tickets in descending order.
+
+```sql
+SELECT ticket FROM events
+GROUP BY ticket
+HAVING count(*) FILTER (WHERE id > 370) IN (NULL, 1)
+   AND min(id) FILTER (WHERE id > 999630) IS NULL
+ORDER BY ticket DESC LIMIT 5 OFFSET 999255;
+```
+
+The first count is zero or one. One matches even with NULL in the list.
+The minimum stays NULL until the event ID exceeds 999,630.
+That leaves 999,260 groups. The checked CLI, Python and Node returned
+**374, 373, 372, 371, 370**. One scan read all 1,000,000 entries across
+2,930 index pages. Only the five results need to fit the 65,536-row buffer.
+The checked CLI used 1,992 KiB median peak memory over three runs.
+
+The [same checks](#a-million-groups) also rank categories by the number
+of events after ID 370, keeping categories with events on both sides.
+The first five keys are NULL, 5, 7, 9 and 14. The checked CLI visited
+2,644 pages and used 1,916 KiB median peak memory.
 
 ### Distinct pairs
 

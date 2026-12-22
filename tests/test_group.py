@@ -497,6 +497,76 @@ class GroupTests(DatabaseCase):
                           "lo IS NULL OR count(*)>0"):
             self.cli("SELECT min(id) AS lo FROM t HAVING " + condition, error=True)
 
+    def test_hidden_filters(self):
+        # Extend Turso's two HAVING conditions. Every occurrence reads
+        # the same input rows but each FILTER qualifies its own subset.
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,k,v); CREATE INDEX ix ON t(k)",
+                    512, [(-2**63, None, 2), (1, 1, None), (2, 1, None), (3, 2, 1),
+                          (4, 2, 2), (5, 3, 0), (6, 3, 7), (2**63-1, 4, 1)])
+        self.compare("SELECT k,count(*) FROM t GROUP BY k ORDER BY count(*) FILTER (WHERE v>1),k")
+        for hint, cutoff in itertools.product(("", "INDEXED BY ix", "NOT INDEXED"), ("NULL", "-1", "1", "4", "8")):
+            src = f" FROM t {hint} GROUP BY k"
+            early, late = (f"FILTER (WHERE id{op}{cutoff})" for op in ("<=", ">"))
+            self.compare(
+                "SELECT k" + src + f" HAVING min(id) {late} IS NULL ORDER BY k",
+                "SELECT k,count(*) AS n" + src + f" HAVING count(*) {early}>0 AND count(*) {late}>0 ORDER BY k",
+                f"SELECT k,count(*) {early} AS n" + src + f" HAVING count(*) {late} IN (1,2) AND n=0 ORDER BY k",
+                "SELECT k,count(*)" + src + f" ORDER BY count(*) {late} DESC,k LIMIT 2 OFFSET 1",
+                "SELECT k" + src + f" HAVING count(DISTINCT k) {early}>=0 ORDER BY min(id) {late},k",
+                "SELECT k,max(id)" + src + f" HAVING max(id) {early} IS DISTINCT FROM 2 ORDER BY k",
+                "SELECT k" + src + f" HAVING count(*) {late}=0 ORDER BY count(*) {early} DESC,k")
+        self.compare(
+            "SELECT k,count(*) OVER () FROM t GROUP BY k HAVING count(*) FILTER (WHERE id>1)>0 ORDER BY k",
+            "SELECT k FROM t GROUP BY k HAVING avg(v) FILTER (WHERE v>0) BETWEEN 1.5 AND 4 ORDER BY k",
+            "SELECT k,sum(v) FROM t GROUP BY k HAVING sum(v) FILTER (WHERE v>0)+1>1 "
+            "ORDER BY total(v) FILTER (WHERE id<=5) DESC,k",
+            "SELECT count(*) FROM t WHERE id=0 HAVING min(id) FILTER (WHERE id<0) IS NULL",
+            "SELECT count(*) FROM t WHERE id=0 HAVING count(*) FILTER (WHERE id>0)>0",
+            "SELECT count(*) FROM (SELECT id FROM t LIMIT 0) q HAVING count(*) FILTER (WHERE id>1)=0",
+            "SELECT k FROM t AS a GROUP BY k HAVING count(*) FILTER (WHERE a.id>1)>0 ORDER BY k")
+
+    def test_hidden_extremum_key(self):
+        # Integer 1 and REAL 1.0 form one group. SQLite visits the aggregates
+        # in ORDER BY before HAVING even though it binds the parameters later.
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,k); CREATE INDEX ix ON t(k)",
+                    512, [(1, 1), (2, 1.0), (3, 2.0), (4, 2), (5, None)])
+        for hint in ("", "INDEXED BY ix", "NOT INDEXED"):
+            source = f" FROM t {hint} GROUP BY k "
+            for first, last in (("min(id)", "max(id)"), ("max(id)", "min(id)")):
+                self.compare(
+                    "SELECT k" + source + f"HAVING {first}>0 ORDER BY {last}",
+                    "SELECT k" + source + f"HAVING {first} FILTER (WHERE id>0)>0 ORDER BY {last} FILTER (WHERE id>0)",
+                    "SELECT k" + source + f"HAVING {first} FILTER (WHERE NULL) IS NULL ORDER BY {last}",
+                    "SELECT k" + source + f"HAVING {last}>0 AND {first}>0 ORDER BY {first}",
+                    "SELECT k" + source + f"HAVING {last}>0 AND {first}>0 ORDER BY {first},{last}",
+                    f"SELECT k,{first}" + source + f"HAVING {last}>0 ORDER BY {first}",
+                    "SELECT k,count(*) OVER ()" + source +
+                    f"HAVING {first} FILTER (WHERE id>0)>0 ORDER BY {last},k",
+                    f"SELECT k,lag({last}) OVER (ORDER BY k)" + source + f"HAVING {first}>0 ORDER BY k",
+                    f"SELECT k,lag({last}) OVER (ORDER BY k)" + source +
+                    f"HAVING {first}>0 ORDER BY lag({first}) OVER (ORDER BY k),k",
+                    f"SELECT k,lag({last}) OVER (ORDER BY {first})" + source + f"HAVING {first}>0 ORDER BY k",
+                    f"SELECT k,lag({last}) OVER (ORDER BY k),lag({first}) OVER (ORDER BY k DESC)" +
+                    source + f"HAVING {last}>0 ORDER BY k",
+                    f"SELECT k,lag({first}) OVER (ORDER BY k)" + source +
+                    f"HAVING {first}>0 AND {last}>0 ORDER BY k")
+
+    def test_hidden_filter_errors(self):
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,k,v)", 512, [(1, 1, 2**63-1), (2, 1, 1)])
+        for clause in ("HAVING count(*) FILTER (WHERE n>0)>0", "ORDER BY count(*) FILTER (WHERE n>0)",
+                       "HAVING count(*) FILTER (id>0)>0", "HAVING n FILTER (WHERE id>0)>0",
+                       "HAVING count(*) FILTER (WHERE id>0) FILTER (WHERE id<3)>0",
+                       "HAVING count(*) FILTER (WHERE count(*)>0)>0", "HAVING min(k) FILTER (WHERE id>0)>0",
+                       "ORDER BY count(*) FILTER (WHERE missing>0)", "ORDER BY max(v) FILTER (WHERE id>0)",
+                       "HAVING min(id) FILTER (WHERE id>0)>0 ORDER BY min(id) FILTER (WHERE id>1)"):
+            self.cli(f"SELECT k,count(*) AS n FROM t GROUP BY k {clause} LIMIT 0", error=True)
+        self.compare("SELECT k FROM t GROUP BY k HAVING sum(v) FILTER (WHERE id=2)>0 ORDER BY k")
+        for clause in ("HAVING sum(v) FILTER (WHERE id>0)>0", "ORDER BY sum(v) FILTER (WHERE id>0)"):
+            sql = f"SELECT k FROM t GROUP BY k {clause}"
+            with closing(sqlite3.connect(self.file)) as db, self.assertRaisesRegex(sqlite3.OperationalError, "overflow"):
+                db.execute(sql).fetchall()
+            self.assertIn("overflow", self.cli(sql, error=True))
+
     def test_having_identity(self):
         # Move Turso's IS NULL and IS NOT NULL checks to the result of a
         # FILTER. DISTINCT FROM flips IS, including when both sides are NULL.
@@ -1078,7 +1148,7 @@ class GroupTests(DatabaseCase):
             "SELECT count(*) FILTER (WHERE x>0) FROM t JOIN t AS b ON t.x=b.x",
             "SELECT x,count(*) FILTER (WHERE y>0),rank() OVER (ORDER BY y) FROM t GROUP BY x",
             "SELECT x,count(*) AS c FROM t GROUP BY x HAVING count(*) FILTER (WHERE c>0)>0",
-            "SELECT x,count(*) FROM t GROUP BY x ORDER BY count(*) FILTER (WHERE y>1)",
+            "SELECT x,count(*) FROM t GROUP BY x ORDER BY count(*) FILTER (WHERE y>1) FILTER (WHERE x=1)",
         ]:
             with self.subTest(sql=sql):
                 self.cli(sql, error=True)

@@ -485,7 +485,14 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   for expressions, HAVING and window slots. Check test_streaming_summary and make summaries.
   Stream one or two computed flags with the same numeric aggregates and per-group rowid bounds.
   In group_field allow numeric HAVING on MIN/MAX only after resolving the rowid slot. Keep a filtered
-  alias separate from a raw aggregate. Apply NULL tests after calculation and before pagination.
+  alias separate from a raw aggregate. Give each direct FILTER in HAVING and ORDER BY a private slot
+  before searching for raw matches. Bind its source without SELECT aliases. Check test_hidden_filters
+  and test_hidden_filter_pages. Preserve the repeated filtered extremum check for tied group keys.
+  Preserve aggregate discovery order for tied keys (1 and 1.0). Bind parameters in SQL order but
+  visit projection, ordering and window extrema before hidden HAVING extrema in group::selector.
+  Within each window pass SQLite takes the keys first, then arguments in reverse call order. Keep pass
+  boundaries until selector inputs are recorded. Check test_hidden_extremum_key and test_hidden_extremum_pages.
+  Apply NULL tests after calculation and before pagination.
   Check test_having_rowid_bounds, test_having_rowid_pages, test_having_null and test_having_null_pages.
   Consume the AND inside HAVING BETWEEN with range_test. A known miss can make NOT BETWEEN true
   despite a NULL endpoint. Check test_having_ranges and test_having_range_pages.

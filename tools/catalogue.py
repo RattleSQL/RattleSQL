@@ -380,6 +380,27 @@ NEXT_ID_TESTS = [
     )
     for name, value, rows in cases
 ]
+ALBUM_WORK = "SELECT AlbumId FROM Track WHERE AlbumId BETWEEN ? AND ? GROUP BY AlbumId "
+SPLIT_ALBUMS = (ALBUM_WORK + "HAVING count(*) FILTER (WHERE TrackId<=?)>0 "
+                "AND count(*) FILTER (WHERE TrackId>?)>0 ORDER BY AlbumId")
+HAS_WORK = ALBUM_WORK + "HAVING count(*) FILTER (WHERE TrackId>?)>0 "
+WORK_ORDER = HAS_WORK + "ORDER BY count(*) FILTER (WHERE TrackId>?) {},AlbumId LIMIT ?"
+NEXT_ORDER = HAS_WORK + "ORDER BY min(TrackId) FILTER (WHERE TrackId>?),AlbumId LIMIT ?"
+HIDDEN_FILTERS = [
+    ("only complete", ALBUM_WORK + "HAVING min(TrackId) FILTER (WHERE TrackId>?) IS NULL ORDER BY AlbumId",
+     [1, 8, 10], (2, 2, 76)),
+    ("only pending", ALBUM_WORK + "HAVING min(TrackId) FILTER (WHERE TrackId>?) IS NOT NULL ORDER BY AlbumId",
+     [1, 8, 10], (6, 2, 76)),
+    ("split at three", SPLIT_ALBUMS, [1, 8, 3, 3], (2, 2, 76)),
+    ("split at ten", SPLIT_ALBUMS, [1, 8, 10, 10], (1, 2, 76)),
+    ("split at end", SPLIT_ALBUMS, [1, 8, 76, 76], (0, 2, 76)),
+    ("split unknown", SPLIT_ALBUMS, [1, 8, None, None], (0, 2, 76)),
+    ("fewest left", WORK_ORDER.format("ASC"), [1, 8, 10, 10, 4], (4, 2, 76)),
+    ("most left", WORK_ORDER.format("DESC"), [1, 8, 10, 10, 4], (4, 2, 76)),
+    ("next in line", NEXT_ORDER, [1, 8, 10, 10, 4], (4, 2, 76)),
+    ("fewest after 22", WORK_ORDER.format("ASC"), [1, 8, 22, 22, 4], (4, 2, 76)),
+    ("next after 22", NEXT_ORDER, [1, 8, 22, 22, 4], (4, 2, 76)),
+]
 ALBUM_AND_TRACK_COUNTS = """SELECT count(DISTINCT AlbumId) AS albums, count(DISTINCT TrackId) AS tracks
 FROM Track{} WHERE AlbumId BETWEEN ? AND ?"""
 UNIQUE_TRACKS = [
@@ -442,7 +463,7 @@ ALBUM_TOTALS = [
     ("album progress", IMPORT_RANGE, [10, 10, 1, 8], (1, 2, 76)),
 ]
 GROUP_CASES = ALBUM_RANGES + TRACK_FILTERS + ALBUM_TOTALS + IMPORT_SUMMARIES + TRACK_PROGRESS + IMPORT_BOUNDS
-GROUP_CASES += IMPORT_CHECKS + NEXT_ID_TESTS + UNIQUE_TRACKS + ALBUM_BANDS + ALBUM_PICKS + [
+GROUP_CASES += IMPORT_CHECKS + NEXT_ID_TESTS + HIDDEN_FILTERS + UNIQUE_TRACKS + ALBUM_BANDS + ALBUM_PICKS + [
     ("both counts index", ALBUM_AND_TRACK_COUNTS.format(" INDEXED BY IFK_TrackAlbumId"), [1, 8], (1, 2, 76)),
     ("both counts scan", ALBUM_AND_TRACK_COUNTS.format(" NOT INDEXED"), [1, 8], (1, 58, 3503)),
     ("unfinished index", UNFINISHED.format(" INDEXED BY IFK_TrackAlbumId"), [10, 1, 8, 10], (6, 2, 76)),
@@ -2625,7 +2646,7 @@ def run(app, env):
             **{name: [(root["IFK_TrackAlbumId"], pages, decoded)]
                for name, _, _, (_, pages, decoded) in
                ALBUM_RANGES + TRACK_FILTERS + ALBUM_TOTALS + IMPORT_SUMMARIES + IMPORT_BOUNDS
-               + NEXT_ID_TESTS + UNIQUE_TRACKS + ALBUM_BANDS + ALBUM_PICKS},
+               + NEXT_ID_TESTS + HIDDEN_FILTERS + UNIQUE_TRACKS + ALBUM_BANDS + ALBUM_PICKS},
             "both counts index": [(root["IFK_TrackAlbumId"], 2, 76)],
             "both counts scan": [(root["Track"], 58, 3503)],
             "resume scan": [(root["Track"], 58, 3503)],
@@ -2881,6 +2902,17 @@ def run(app, env):
             raise ValueError("import endpoints lost a signed id or crossed a filter")
         complete = sequences["complete albums"]["rows"]
         pending = sequences["open albums"]["rows"]
+        if (sequences["only complete"]["rows"] != [[i] for i, _ in complete]
+                or sequences["only pending"]["rows"] != [[i] for i, _ in pending]
+                or sequences["next in line"]["rows"] != [[i] for i, _ in sorted(pending, key=lambda row: row[1])[:4]]
+                or sequences["fewest after 22"]["rows"] != [[7], [6], [8], [5]]
+                or sequences["next after 22"]["rows"] != [[5], [6], [7], [8]]
+                or sequences["split at three"]["rows"] != [[1], [3]]
+                or sequences["split at ten"]["rows"] != [[1]]
+                or sequences["split at end"]["rows"] or sequences["split unknown"]["rows"]
+                or sequences["fewest left"]["rows"] != [[1], [4], [7], [6]]
+                or sequences["most left"]["rows"] != [[5], [8], [6], [7]]):
+            raise ValueError("hidden filters changed album membership or priority")
         later = [row for row in pending if row[1] != 11]
         for expected, names in (
             ([], ("equals null", "differs from null")),

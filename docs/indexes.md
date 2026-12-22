@@ -188,6 +188,29 @@ is distinct from 11, but `NULL != 11` gives an unknown result.
 `IS DISTINCT FROM` behaves like `IS NOT`, and `IS NOT DISTINCT FROM`
 like `IS`. All twelve queries read the same two index pages.
 
+### Which album should finish next?
+
+After importing the first 22 tracks, album 5 is next in file order.
+Album 7 takes the least work to finish. It needs 12 tracks to album 5’s 15.
+
+```sql
+SELECT AlbumId FROM Track
+WHERE AlbumId BETWEEN 1 AND 8
+GROUP BY AlbumId
+HAVING count(*) FILTER (WHERE TrackId > 22) > 0
+ORDER BY count(*) FILTER (WHERE TrackId > 22), AlbumId
+LIMIT 4;
+```
+
+On main this returns **7, 6, 8, 5**. Change the sort expression to
+`min(TrackId) FILTER (WHERE TrackId > 22)` and you get **5, 6, 7, 8**.
+Both queries read 76 index entries in two visits and return just the album IDs.
+
+To find albums that are partly imported, use two counts in HAVING. Require
+at least one track on each side of the cutoff. At track 3 this gives albums
+1 and 3. By track 10 only album 1 is partly imported. Run
+`make catalogue turso-compare` to check all eleven requests.
+
 ## Counting tracks per album
 
 This page skips the first 30 albums with at least 12 tracks. The cutoff applies

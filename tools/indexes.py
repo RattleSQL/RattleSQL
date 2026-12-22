@@ -60,6 +60,11 @@ GROUP_PAGES = [
                             "ORDER BY ticket LIMIT ? OFFSET ?", [5, GROUP_ROWS - 5]),
     ("Descending", "ticket", "SELECT ticket,count(*) AS n FROM events GROUP BY ticket "
                              "HAVING n>=? ORDER BY ticket DESC LIMIT ? OFFSET ?", [1, 5, GROUP_ROWS - 5]),
+    # Exclude 370 tickets at each end, then skip all but the last five.
+    ("Ticket slice", "ticket", "SELECT ticket FROM events GROUP BY ticket "
+                               "HAVING count(*) FILTER (WHERE id>?) IN (?,?) "
+                               "AND min(id) FILTER (WHERE id>?) IS ? ORDER BY ticket DESC LIMIT ? OFFSET ?",
+     [370, None, 1, GROUP_ROWS - 370, None, 5, GROUP_ROWS - 745]),
     ("Ranked", "batch", "SELECT batch,count(*) AS n FROM events GROUP BY batch "
                         "HAVING n>=? ORDER BY n DESC,batch DESC LIMIT ? OFFSET ?", [10, 5, 2]),
 ]
@@ -123,6 +128,10 @@ def group_pages(trees):
     yield ("Missing IDs", "SELECT category,min(id) FILTER (WHERE id<=?) AS early FROM events "
            "GROUP BY category HAVING early IS ? ORDER BY category LIMIT ? OFFSET ?",
            [370, None, 5, 0], trees["category"])
+    yield ("Hidden counts", "SELECT category FROM events GROUP BY category "
+           "HAVING count(*) FILTER (WHERE id<=?)>0 AND count(*) FILTER (WHERE id>?)>0 "
+           "ORDER BY count(*) FILTER (WHERE id>?) DESC,category LIMIT ? OFFSET ?",
+           [370, 370, 370, 5, 0], trees["category"])
     # The cutoff splits the returned page. Two groups have no early IDs.
     yield ("Filtered", "SELECT category,count(*) AS n,count(*) FILTER (WHERE id<=?),"
            "count(id) FILTER (WHERE id>?),max(id) FILTER (WHERE id<=?) FROM events "
@@ -197,6 +206,8 @@ def grouped_counts(path):
                 raise ValueError(f"distinct key counts lost a NULL or a filtered group: {answer}")
             if label == "Count picks" and answer != [(None, 34482), (0, 943), (1, 943), (2, 943), (3, 943)]:
                 raise ValueError(f"NULL list item hid a match or a duplicate repeated one: {answer}")
+            if label == "Ticket slice" and answer != [(374,), (373,), (372,), (371,), (370,)]:
+                raise ValueError(f"filtered tickets lost a boundary before the deep offset: {answer}")
             if label == "Ranked" and answer != [(99992, 25), (99991, 25), (99990, 10), (99989, 10), (99988, 10)]:
                 raise ValueError(f"late winners changed: {answer}")
             if label == "Window" and answer[0] != (373, 944, 944, 34928, 39):

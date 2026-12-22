@@ -423,6 +423,55 @@ class TypedParameters(unittest.TestCase):
                     self.compare_page(ref, db, sql, (cutoff, second, second, bound, offset))
         self.assertEqual(self.path.read_bytes(), self.image)
 
+    def test_hidden_extremum_pages(self):
+        # Numerically equal keys can have different storage classes. A
+        # matching Python value alone would miss a change from 1 to 1.0.
+        rng = random.Random(424)
+        keys = [None, 0, 0.0, 1, 1.0, -1, -1.0, 1.5, 2, 42.5, "z", "0", "É", b"abc", b""]
+        path = self.path.with_name("mixed-keys.db")
+        with closing(sqlite3.connect(path)) as db:
+            db.executescript("PRAGMA page_size=512; CREATE TABLE t(id INTEGER PRIMARY KEY,k,v); "
+                             "CREATE INDEX ix ON t(k)")
+            db.executemany("INSERT INTO t VALUES(?,?,?)",
+                           [(i, rng.choice(keys), rng.choice([1, -1, None, 0, 2, 3, 7])) for i in range(-120, 121)])
+            db.commit()
+        image = path.read_bytes()
+        with closing(sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1", uri=True)) as ref, \
+                closing(rattlesql.connect_image(image)) as db:
+            for hint, target, order, cutoff, op, offset in product(
+                    ("", "INDEXED BY ix", "NOT INDEXED"), ("count(*)", "count(DISTINCT k)", "sum(v)", "min(id)"),
+                    ("count(*)", "count(DISTINCT k)", "max(id)"), (None, -111, 0, 107),
+                    ("IS NULL", "IS NOT 0", "IN (1,2,3,4)", "IS DISTINCT FROM 1", "NOT IN ()", "BETWEEN -5 AND 13"),
+                    (0, 1, 14)):
+                sql = (f"SELECT k,count(*) AS n FROM t {hint} GROUP BY k HAVING {target} FILTER (WHERE id>?) {op} "
+                       f"ORDER BY {order} FILTER (WHERE id<=?) DESC,k LIMIT 10 OFFSET ?")
+                args = (cutoff, 0 if cutoff is None else cutoff - 1, offset)
+                if hint == "INDEXED BY ix" and target == "sum(v)":
+                    # The forced index lacks v. Keep these refusals out of the comparison total.
+                    with self.assertRaisesRegex(rattlesql.OperationalError, "index cannot supply"):
+                        db.execute(sql, args)
+                else:
+                    self.compare_page(ref, db, sql, args)
+        self.assertEqual(path.read_bytes(), image)
+
+    def test_hidden_filter_pages(self):
+        # Bind different cutoffs in SELECT, WHERE, HAVING and ORDER BY.
+        # The window counts the groups that survive both hidden measures.
+        with closing(sqlite3.connect(self.path.as_uri() + "?mode=ro&immutable=1", uri=True)) as ref, \
+                closing(rattlesql.connect_image(self.image)) as db:
+            for hint, col, projection in product(("", "INDEXED BY pair_key", "NOT INDEXED"),
+                                                  ("*", "DISTINCT id", "DISTINCT y"),
+                                                  ("", ",count(*) OVER () AS survivors")):
+                sql = (f"SELECT y,count({col}) FILTER (WHERE id<=?) AS done{projection} FROM pairs {hint} "
+                       "WHERE y BETWEEN ? AND ? GROUP BY y "
+                       f"HAVING count({col}) FILTER (WHERE id>?) BETWEEN ? AND ? "
+                       "AND min(id) FILTER (WHERE id>?) IS NOT ? "
+                       f"ORDER BY count({col}) FILTER (WHERE id>?) DESC,y LIMIT ? OFFSET ?")
+                for first, second, value, offset in product((None, -2**63, 2, 4, 2**63-1),
+                                                             (None, 1, 3, 6), (None, 1, 4), (0, 1)):
+                    self.compare_page(ref, db, sql, (first, -1, 2, first, 0, 2, second, value, second, 2, offset))
+        self.assertEqual(self.path.read_bytes(), self.image)
+
     def test_having_identity_pages(self):
         # Rebind one SQL statement between a concrete value and NULL.
         # Equality and IS give different pages for the missing minima.

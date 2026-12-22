@@ -165,6 +165,8 @@ outside RattleSQL packages.
   Turso [skips each aggregate step](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/translate/group_by.rs#L836-L875)
   on false or NULL. Our index reader applies the same rule per FILTER without VM registers.
   `test_ordered_filters` checks independent counts and the winning row for filtered extrema.
+  `test_hidden_filters` applies separate predicates to the [HAVING and ordering terms](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/groupby/default.sqltest#L236-L243)
+  even when no aggregate appears in the result.
   Turso's [aggregate arguments](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/translate/aggregation.rs#L435-L453)
   come from a register or an expression. RattleSQL binds a comparison to a computed slot for a
   table scan and evaluates it against the two index fields for ordered groups. Compare both paths
@@ -214,7 +216,9 @@ outside RattleSQL packages.
   to nullable results and repeated values.
 * [BareColumnRowCheck](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/translate/aggregation.rs#L290-L326)
   describes which row supplies plain output columns in an aggregate. The [group buffer](../../src/group.rt)
-  keeps one row index, including when a filtered MIN or MAX has no winner.
+  keeps one row index, including when a filtered MIN or MAX has no winner. On a numeric tie,
+  `test_hidden_extremum_key` checks the storage class against SQLite when HAVING and ORDER BY
+  contribute different extrema.
   [Tests](../../tests/test_group.py) extend the [three queries](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/agg-functions/default.sqltest#L213-L229)
   with ties, skipped rows, NULLs and empty input.
 * [classify_numeric_arg](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/vdbe/execute.rs#L9373-L9409)

@@ -103,18 +103,20 @@ pub fn calculate(fields: &mut [Value], expressions: &[(usize, Transform)], room:
 // numerically equal keys with different storage classes. For bare columns
 // accept only one distinct extremum. Bind once, before physical remapping.
 pub fn selector(slots: &[usize], kinds: &[Kind], filters: &[(usize, Vec<crate::filter::Step>)],
-                bare: bool) -> Check<Option<usize>> {
-    let mut winner = None;
+                priority: Vec<usize>, bare: bool) -> Check<Option<usize>> {
+    let mut seen = Vec::new();
     let filtered = |k: usize| filters.iter().any(|(slot, _)| *slot == k);
-    for i in 0..slots.len() {
-        if !matches!(kinds[i], Kind::Min | Kind::Max) { continue; }
-        if !filtered(i) && (0..i).any(|j| slots[j] == slots[i] && kinds[j] == kinds[i] && !filtered(j)) {
+    // Visit projection, ordering and window inputs first. Any remaining
+    // extrema are private to HAVING. Count each distinct aggregate once.
+    for i in priority.into_iter().chain(0..slots.len()) {
+        if !matches!(kinds[i], Kind::Min | Kind::Max) || seen.contains(&i) { continue; }
+        if !filtered(i) && seen.iter().any(|&j| slots[j] == slots[i] && kinds[j] == kinds[i] && !filtered(j)) {
             continue;
         }
-        if bare && winner.is_some() { return Err("bare columns require at most one distinct MIN or MAX"); }
-        winner = Some(i);
+        if bare && !seen.is_empty() { return Err("bare columns require at most one distinct MIN or MAX"); }
+        seen.push(i);
     }
-    Ok(winner)
+    Ok(seen.last().copied())
 }
 
 pub struct Groups {

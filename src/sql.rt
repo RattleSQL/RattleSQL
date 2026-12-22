@@ -1805,11 +1805,13 @@ struct GroupInputs {
     kinds: Vec<Kind>,
     outputs: Vec<Output>,
     modified: Vec<usize>,
+    extrema: Vec<usize>,
 }
 
 impl GroupInputs {
     fn new(slots: Vec<usize>, kinds: Vec<Kind>, width: usize) -> GroupInputs {
-        let mut inputs = GroupInputs { slots: Vec::new(), kinds: Vec::new(), outputs: Vec::new(), modified: Vec::new() };
+        let mut inputs = GroupInputs { slots: Vec::new(), kinds: Vec::new(), outputs: Vec::new(),
+                                       modified: Vec::new(), extrema: Vec::new() };
         for (slot, kind) in slots.into_iter().zip(kinds) {
             let output = if slot > width { Output::Window(slot - width - 1) } else {
                 let i = inputs.slots.len();
@@ -2161,6 +2163,26 @@ fn bind_windows(definitions: &[(String, WindowKeys)], inputs: &mut WindowInputs<
     } else { inputs.table.cols.len() + 1 };
     order_windows(&mut ordered, &functions, &math, projected, base, order, distinct);
     for pass in ordered {
+        if let Some(group) = &mut inputs.groups {
+            // SQLite's window rewrite appends the partition and order keys,
+            // then arguments in reverse call order within each window.
+            let mut visit = |i: usize| {
+                if matches!(group.kinds[i], Kind::Min | Kind::Max) { group.extrema.push(i); }
+            };
+            for &(i, _) in &pass.keys { visit(i); }
+            for &i in pass.slots.iter().rev() {
+                let value = match &functions[i].0 {
+                    WindowFunction::Aggregate { kind, slot, argument, .. } => {
+                        if argument.is_empty() && !matches!(kind, Kind::All) { visit(*slot); }
+                        continue;
+                    }
+                    WindowFunction::Neighbor(n) => &n.value,
+                    WindowFunction::FrameValue { value, .. } => value,
+                    _ => continue,
+                };
+                if let WindowArg::Column(slot) = value.primary.base { visit(slot); }
+            }
+        }
         if let Some(last) = passes.last_mut() {
             if pass.partition == last.partition && pass.keys == last.keys {
                 last.slots.extend(pass.slots);
@@ -3077,16 +3099,16 @@ fn argument_slot(table: &Table, scope: &Scope, slot: usize, argument: Option<Key
     Ok(computed_slot(table, slot, op, computed)?)
 }
 
-// Only the visible prefix supplies aliases and numbered positions. Append
-// hidden keys and aggregates once so HAVING and ORDER BY share their values.
+// Only the visible prefix supplies aliases and numbered positions.
+// HAVING and ORDER BY can share raw aggregates. Each FILTER binds separately.
 fn group_field(t: &mut Tokens<'_>, table: &Table, visible: &Scope, names: &[String],
                slots: &mut Vec<usize>, kinds: &mut Vec<Kind>, transforms: &[(usize, Transform)],
-               filters: &[(usize, Vec<Step>)], computed: &mut Vec<(usize, Key)>, having: bool,
+               filters: &mut Vec<(usize, Vec<Step>)>, computed: &mut Vec<(usize, Key)>, having: bool,
                params: &[Cell<'_>], next: &mut usize) -> Prepared<usize> {
     if !having {
         if let Some(i) = ordinal(t, names.len())? { return Ok(i); }
     }
-    let Item { field, kind, argument, .. } = bound_operand(t, params, next, false, true)?.bind(table, visible)?;
+    let Item { field, kind, argument, filter, .. } = filtered_operand(t, params, next, false)?.bind(table, visible)?;
     if t.eat("as") { return Err(PrepareError::Sql("unexpected group expression alias")); }
     validate_owner(&field, visible)?;
     if having && !kind.operand() {
@@ -3122,8 +3144,17 @@ fn group_field(t: &mut Tokens<'_>, table: &Table, visible: &Scope, names: &[Stri
         table.cols.len()
     };
     let key = argument_slot(table, visible, key, argument, computed)?;
-    if having && !kind.numeric() && !kind.rowid_bound(key, table.cols.len()) {
-        return Err(PrepareError::Sql("HAVING requires a numeric aggregate or alias"));
+    if (having || filter.is_some()) && !kind.numeric() && !kind.rowid_bound(key, table.cols.len()) {
+        return Err(PrepareError::Sql("expected a numeric aggregate or alias"));
+    }
+    if let Some(source) = filter {
+        // Identical function and input can have different predicates or
+        // parameter slots. Never reuse a raw or projected aggregate here.
+        let i = slots.len();
+        filters.push((i, source.bind(table, visible, params)?));
+        slots.push(key);
+        kinds.push(kind);
+        return Ok(i);
     }
     for i in 0..slots.len() {
         // ORDER BY sum(n) needs the original sum even when the SELECT
@@ -4463,6 +4494,12 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
         slots.push(key);
         kinds.push(Kind::Key);
     }
+    // Bind parameters in SQL order, but choose the representative row in
+    // SQLite's aggregate discovery order. HAVING comes after ORDER BY there.
+    let mut extrema = Vec::new();
+    for (i, kind) in kinds.iter().enumerate() {
+        if matches!(kind, Kind::Min | Kind::Max) { extrema.push(i); }
+    }
     let mut having = Vec::new();
     if t.eat("having") {
         if !explicit && !aggregates { return Err(PrepareError::Sql("HAVING requires grouping or aggregation")); }
@@ -4481,7 +4518,7 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
                 having.push((key, None, test));
             } else {
                 let key = group_field(&mut t, &table, visible, &column_names, &mut slots, &mut kinds,
-                                      &transforms, &filters, &mut computed, true, params, &mut next)?;
+                                      &transforms, &mut filters, &mut computed, true, params, &mut next)?;
                 let calc = scalar::calculation(&mut t, params, &mut next, false)?;
                 // Even MIN(rowid) is a numeric result here, never a rowid seek.
                 // TRUE and FALSE may name columns. Don't assume Boolean constants.
@@ -4542,7 +4579,7 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
                     }
                 } else {
                     group_field(&mut t, &table, visible, &column_names, &mut slots, &mut kinds,
-                                &transforms, &filters, &mut computed, false, params, &mut next)?
+                                &transforms, &mut filters, &mut computed, false, params, &mut next)?
                 }
             } else if let Some(i) = ordinal(&mut t, column_names.len())? {
                 if count { cols.len() } else { sort_output(&table, i, &mut slots, &mut calculations, &mut computed)? }
@@ -4562,6 +4599,11 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
             if source < cols.len() { dir.inherit(cols[source].collation)?; }
             keys.push((key, dir));
             if !t.eat(",") { break; }
+        }
+    }
+    if grouped {
+        for &(i, _) in &keys {
+            if matches!(kinds[i], Kind::Min | Kind::Max) { extrema.push(i); }
         }
     }
     if !grouped && !computed.is_empty() {
@@ -4605,6 +4647,7 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
         }
         let mut group = GroupInputs::new(std::mem::take(&mut slots), std::mem::take(&mut kinds), cols.len());
         group.remap(&mut filters, &mut transforms)?;
+        for i in &mut extrema { *i = group.group_slot(*i)?; }
         Some(group)
     } else { None };
     let mut inputs = WindowInputs { table: &table, scope: visible, groups: inputs, scalar: grouped && !explicit };
@@ -4618,6 +4661,7 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
             };
             *i = slot;
         }
+        extrema.extend(group.extrema);
         slots = group.slots;
         kinds = group.kinds;
     } else {
@@ -4702,7 +4746,7 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
                 bare = true;
             }
         }
-        let selector = crate::group::selector(&slots, &kinds, &filters, bare)?;
+        let selector = crate::group::selector(&slots, &kinds, &filters, extrema, bare)?;
         // A table walk, interval or deduplicated set of probes visits a
         // physical row at most once. Only the bound rowid slot has this
         // guarantee. Keep each FILTER and every other DISTINCT independent.

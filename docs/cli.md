@@ -2140,7 +2140,8 @@ With no qualifying songs the count still covers the whole album. The list
 is NULL. JSON_GROUP_ARRAY and JSON_GROUP_OBJECT would return `[]` and `{}`.
 List aggregates don't accept REAL values or OVER.
 
-Use a numeric result alias in HAVING.
+On main, use a numeric result alias in HAVING or write the
+[filtered aggregate](indexes.md#which-album-should-finish-next) directly.
 With a LEFT JOIN, FILTER sees the [completed rows](dialect.md#counting-long-songs),
 including NULLs for missing tracks. FILTER also works on WITHOUT ROWID tables.
 [Windows](#comparing-albums) can read the surviving groups. Repeated filtered
@@ -2302,7 +2303,24 @@ buffer. For other orders, a LIMIT plus OFFSET of at most 65,536 bounds the
 number of retained candidates.
 Other grouped queries use the sort limits above for input and output separately,
 with up to 64 explicit outputs. Extra ordering and filter fields count toward
-the buffer limits. Join up to eight HAVING conditions with AND. Compare a count,
+the buffer limits.
+
+On main, [filtered aggregates](indexes.md#which-album-should-finish-next) can
+appear directly in HAVING and grouped ORDER BY. Each FILTER sees the source
+columns and applies only to its aggregate. Use count, sum, total, avg or rowid
+min and max. For repeated filtered minima or maxima of the same grouped column,
+select the result once and refer to its alias.
+
+**A tie can change the type of a key.** Suppose an untyped column `k`
+holds integer 1 at rowid 1 and real 1.0 at rowid 2. Both rows belong to
+the same group. In this query the minimum supplies the key, so SQLite
+and RattleSQL both return the integer. Swap min and max to get the real.
+
+```sql
+SELECT k FROM t GROUP BY k HAVING min(rowid) > 0 ORDER BY max(rowid);
+```
+
+Join up to eight HAVING conditions with AND. Compare a count,
 sum, total, average, rowid minimum or maximum, or a numeric aggregate alias with
 an integer, a finite REAL literal or an integer parameter. On main, `BETWEEN` and
 `NOT BETWEEN` accept the same bounds. `IN` and `NOT IN` take up to 64 such values,
