@@ -297,3 +297,7 @@ music: proof bindings .local/transactions
 workloads workloads-record: proof bindings .local/transactions
 	RATTLESQL_BIN=bazel-bin/rattlesql PYTHONPATH=bindings:transactions python3 tools/node_package.py \
 	    $(if $(filter workloads-record,$@),--record-workloads,--workloads)
+
+.PHONY: features features-record
+features features-record: proof
+	RATTLESQL_BIN=bazel-bin/rattlesql python3 tools/features.py $(if $(filter features-record,$@),--record)

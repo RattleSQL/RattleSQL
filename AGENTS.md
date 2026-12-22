@@ -49,7 +49,10 @@ Before adding anything, decide what it replaces. A new milestone alone is no rea
 - Use the banner and a legible visual that explains a result. Check it at phone and desktop widths.
   Give it meaningful alt text. Verify numbers against the linked measurement before changing them.
 - Put comparisons, setup details and longer demos in docs or on the site. Keep build history, agent
-  context and proof diagnostics out of public introductions. Avoid scoreboards, link lists and feature dumps.
+  context and proof diagnostics out of public introductions. Avoid link lists and feature dumps.
+- Keep the [read comparison](docs/features.md) scoped to its 24 examples.
+  Update the README chart with `make features-record` when results change. Review the named differences,
+  then run `make features`. Keep the SQL and fixture fixed across releases. Never infer a parity percentage.
 
 ## Where to work
 

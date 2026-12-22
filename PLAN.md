@@ -36,8 +36,8 @@ Passing a finite query set measures that workload alone. Track silent mismatches
 - v1.0. Support a documented production workload with a stable API, recovery guarantees, upgrade tests
   and explicit limits. Track full SQLite API, extension and SQL compatibility separately.
 
-Run `make test matrix dialect` for reads. [The 358 reads](docs/dialect.md) compare one closed
-snapshot with SQLite. For new matches run `make dialect-record` and review the named changes.
+Run `make features` for the [24 README reads](docs/features.md) and `make test matrix dialect` for the wider suite.
+For new matches on the [358 reads](docs/dialect.md), run `make dialect-record` and review the named changes.
 Test new syntax beyond those cases with small fixtures. Retain the [91 corpus checks](docs/corpus.md).
 Keep proofs focused on arithmetic and storage invariants. No SQLite fallback in the engine.
 

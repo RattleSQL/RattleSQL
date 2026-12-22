@@ -1,0 +1,143 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="300" viewBox="0 0 760 300" role="img" aria-labelledby="title desc">
+<title id="title">24 SQLite reads across releases</title>
+<desc id="desc">v0.1.0 matched 1. v0.2.0 matched 15. main matched 21. Turso 0.8.4 matched 24. SQLite matched 24.</desc>
+<rect width="760" height="300" rx="14" fill="#000621"/>
+<g font-family="Arial, Helvetica, sans-serif" font-size="20" fill="#ffecbc">
+<path d="M24 179H736" stroke="#364468"/>
+<text x="24" y="36" font-weight="bold">RattleSQL</text>
+<text x="734" y="36" text-anchor="end">Matched</text>
+<text x="209" y="36" text-anchor="middle">Lookups</text>
+<text x="334" y="36" text-anchor="middle">Relations</text>
+<text x="459" y="36" text-anchor="middle">Reports</text>
+<text x="584" y="36" text-anchor="middle">Functions</text>
+<g transform="translate(0 70)" fill="#ffecbc"><text x="24" y="7">v0.1.0</text>
+<rect x="155" y="-7" width="14" height="14" rx="3"/>
+<rect x="174" y="-7" width="14" height="14" rx="3" fill="none" stroke="#8591ae" stroke-width="1.5"/>
+<rect x="193" y="-7" width="14" height="14" rx="3" fill="none" stroke="#8591ae" stroke-width="1.5"/>
+<rect x="212" y="-7" width="14" height="14" rx="3" fill="none" stroke="#8591ae" stroke-width="1.5"/>
+<rect x="231" y="-7" width="14" height="14" rx="3" fill="none" stroke="#8591ae" stroke-width="1.5"/>
+<rect x="250" y="-7" width="14" height="14" rx="3" fill="none" stroke="#8591ae" stroke-width="1.5"/>
+<rect x="280" y="-7" width="14" height="14" rx="3" fill="none" stroke="#8591ae" stroke-width="1.5"/>
+<rect x="299" y="-7" width="14" height="14" rx="3" fill="none" stroke="#8591ae" stroke-width="1.5"/>
+<rect x="318" y="-7" width="14" height="14" rx="3" fill="none" stroke="#8591ae" stroke-width="1.5"/>
+<rect x="337" y="-7" width="14" height="14" rx="3" fill="none" stroke="#8591ae" stroke-width="1.5"/>
+<rect x="356" y="-7" width="14" height="14" rx="3" fill="none" stroke="#8591ae" stroke-width="1.5"/>
+<rect x="375" y="-7" width="14" height="14" rx="3" fill="none" stroke="#8591ae" stroke-width="1.5"/>
+<rect x="405" y="-7" width="14" height="14" rx="3" fill="none" stroke="#8591ae" stroke-width="1.5"/>
+<rect x="424" y="-7" width="14" height="14" rx="3" fill="none" stroke="#8591ae" stroke-width="1.5"/>
+<rect x="443" y="-7" width="14" height="14" rx="3" fill="none" stroke="#8591ae" stroke-width="1.5"/>
+<rect x="462" y="-7" width="14" height="14" rx="3" fill="none" stroke="#8591ae" stroke-width="1.5"/>
+<rect x="481" y="-7" width="14" height="14" rx="3" fill="none" stroke="#8591ae" stroke-width="1.5"/>
+<rect x="500" y="-7" width="14" height="14" rx="3" fill="none" stroke="#8591ae" stroke-width="1.5"/>
+<rect x="530" y="-7" width="14" height="14" rx="3" fill="none" stroke="#8591ae" stroke-width="1.5"/>
+<rect x="549" y="-7" width="14" height="14" rx="3" fill="none" stroke="#8591ae" stroke-width="1.5"/>
+<rect x="568" y="-7" width="14" height="14" rx="3" fill="none" stroke="#8591ae" stroke-width="1.5"/>
+<rect x="587" y="-7" width="14" height="14" rx="3" fill="none" stroke="#8591ae" stroke-width="1.5"/>
+<rect x="606" y="-7" width="14" height="14" rx="3" fill="none" stroke="#8591ae" stroke-width="1.5"/>
+<rect x="625" y="-7" width="14" height="14" rx="3" fill="none" stroke="#8591ae" stroke-width="1.5"/>
+<text x="734" y="7" text-anchor="end" font-weight="bold">1 / 24</text></g>
+<g transform="translate(0 111)" fill="#ffecbc"><text x="24" y="7">v0.2.0</text>
+<rect x="155" y="-7" width="14" height="14" rx="3"/>
+<rect x="174" y="-7" width="14" height="14" rx="3"/>
+<rect x="193" y="-7" width="14" height="14" rx="3"/>
+<rect x="212" y="-7" width="14" height="14" rx="3"/>
+<rect x="231" y="-7" width="14" height="14" rx="3" fill="none" stroke="#8591ae" stroke-width="1.5"/>
+<rect x="250" y="-7" width="14" height="14" rx="3" fill="none" stroke="#8591ae" stroke-width="1.5"/>
+<rect x="280" y="-7" width="14" height="14" rx="3"/>
+<rect x="299" y="-7" width="14" height="14" rx="3"/>
+<rect x="318" y="-7" width="14" height="14" rx="3"/>
+<rect x="337" y="-7" width="14" height="14" rx="3" fill="none" stroke="#8591ae" stroke-width="1.5"/>
+<rect x="356" y="-7" width="14" height="14" rx="3"/>
+<rect x="375" y="-7" width="14" height="14" rx="3" fill="none" stroke="#8591ae" stroke-width="1.5"/>
+<rect x="405" y="-7" width="14" height="14" rx="3"/>
+<rect x="424" y="-7" width="14" height="14" rx="3"/>
+<rect x="443" y="-7" width="14" height="14" rx="3"/>
+<rect x="462" y="-7" width="14" height="14" rx="3" fill="none" stroke="#8591ae" stroke-width="1.5"/>
+<rect x="481" y="-7" width="14" height="14" rx="3"/>
+<rect x="500" y="-7" width="14" height="14" rx="3"/>
+<rect x="530" y="-7" width="14" height="14" rx="3"/>
+<rect x="549" y="-7" width="14" height="14" rx="3" fill="none" stroke="#8591ae" stroke-width="1.5"/>
+<rect x="568" y="-7" width="14" height="14" rx="3"/>
+<rect x="587" y="-7" width="14" height="14" rx="3" fill="none" stroke="#8591ae" stroke-width="1.5"/>
+<rect x="606" y="-7" width="14" height="14" rx="3" fill="none" stroke="#8591ae" stroke-width="1.5"/>
+<rect x="625" y="-7" width="14" height="14" rx="3" fill="none" stroke="#8591ae" stroke-width="1.5"/>
+<text x="734" y="7" text-anchor="end" font-weight="bold">15 / 24</text></g>
+<g transform="translate(0 152)" fill="#ff823d"><text x="24" y="7">main</text>
+<rect x="155" y="-7" width="14" height="14" rx="3"/>
+<rect x="174" y="-7" width="14" height="14" rx="3"/>
+<rect x="193" y="-7" width="14" height="14" rx="3"/>
+<rect x="212" y="-7" width="14" height="14" rx="3"/>
+<rect x="231" y="-7" width="14" height="14" rx="3"/>
+<rect x="250" y="-7" width="14" height="14" rx="3" fill="none" stroke="#8591ae" stroke-width="1.5"/>
+<rect x="280" y="-7" width="14" height="14" rx="3"/>
+<rect x="299" y="-7" width="14" height="14" rx="3"/>
+<rect x="318" y="-7" width="14" height="14" rx="3"/>
+<rect x="337" y="-7" width="14" height="14" rx="3"/>
+<rect x="356" y="-7" width="14" height="14" rx="3"/>
+<rect x="375" y="-7" width="14" height="14" rx="3" fill="none" stroke="#8591ae" stroke-width="1.5"/>
+<rect x="405" y="-7" width="14" height="14" rx="3"/>
+<rect x="424" y="-7" width="14" height="14" rx="3"/>
+<rect x="443" y="-7" width="14" height="14" rx="3"/>
+<rect x="462" y="-7" width="14" height="14" rx="3"/>
+<rect x="481" y="-7" width="14" height="14" rx="3"/>
+<rect x="500" y="-7" width="14" height="14" rx="3"/>
+<rect x="530" y="-7" width="14" height="14" rx="3"/>
+<rect x="549" y="-7" width="14" height="14" rx="3"/>
+<rect x="568" y="-7" width="14" height="14" rx="3"/>
+<rect x="587" y="-7" width="14" height="14" rx="3"/>
+<rect x="606" y="-7" width="14" height="14" rx="3" fill="none" stroke="#8591ae" stroke-width="1.5"/>
+<rect x="625" y="-7" width="14" height="14" rx="3"/>
+<text x="734" y="7" text-anchor="end" font-weight="bold">21 / 24</text></g>
+<g transform="translate(0 207)" fill="#ffecbc"><text x="24" y="7">Turso 0.8.4</text>
+<rect x="155" y="-7" width="14" height="14" rx="3"/>
+<rect x="174" y="-7" width="14" height="14" rx="3"/>
+<rect x="193" y="-7" width="14" height="14" rx="3"/>
+<rect x="212" y="-7" width="14" height="14" rx="3"/>
+<rect x="231" y="-7" width="14" height="14" rx="3"/>
+<rect x="250" y="-7" width="14" height="14" rx="3"/>
+<rect x="280" y="-7" width="14" height="14" rx="3"/>
+<rect x="299" y="-7" width="14" height="14" rx="3"/>
+<rect x="318" y="-7" width="14" height="14" rx="3"/>
+<rect x="337" y="-7" width="14" height="14" rx="3"/>
+<rect x="356" y="-7" width="14" height="14" rx="3"/>
+<rect x="375" y="-7" width="14" height="14" rx="3"/>
+<rect x="405" y="-7" width="14" height="14" rx="3"/>
+<rect x="424" y="-7" width="14" height="14" rx="3"/>
+<rect x="443" y="-7" width="14" height="14" rx="3"/>
+<rect x="462" y="-7" width="14" height="14" rx="3"/>
+<rect x="481" y="-7" width="14" height="14" rx="3"/>
+<rect x="500" y="-7" width="14" height="14" rx="3"/>
+<rect x="530" y="-7" width="14" height="14" rx="3"/>
+<rect x="549" y="-7" width="14" height="14" rx="3"/>
+<rect x="568" y="-7" width="14" height="14" rx="3"/>
+<rect x="587" y="-7" width="14" height="14" rx="3"/>
+<rect x="606" y="-7" width="14" height="14" rx="3"/>
+<rect x="625" y="-7" width="14" height="14" rx="3"/>
+<text x="734" y="7" text-anchor="end" font-weight="bold">24 / 24</text></g>
+<g transform="translate(0 248)" fill="#ffecbc"><text x="24" y="7">SQLite</text>
+<rect x="155" y="-7" width="14" height="14" rx="3"/>
+<rect x="174" y="-7" width="14" height="14" rx="3"/>
+<rect x="193" y="-7" width="14" height="14" rx="3"/>
+<rect x="212" y="-7" width="14" height="14" rx="3"/>
+<rect x="231" y="-7" width="14" height="14" rx="3"/>
+<rect x="250" y="-7" width="14" height="14" rx="3"/>
+<rect x="280" y="-7" width="14" height="14" rx="3"/>
+<rect x="299" y="-7" width="14" height="14" rx="3"/>
+<rect x="318" y="-7" width="14" height="14" rx="3"/>
+<rect x="337" y="-7" width="14" height="14" rx="3"/>
+<rect x="356" y="-7" width="14" height="14" rx="3"/>
+<rect x="375" y="-7" width="14" height="14" rx="3"/>
+<rect x="405" y="-7" width="14" height="14" rx="3"/>
+<rect x="424" y="-7" width="14" height="14" rx="3"/>
+<rect x="443" y="-7" width="14" height="14" rx="3"/>
+<rect x="462" y="-7" width="14" height="14" rx="3"/>
+<rect x="481" y="-7" width="14" height="14" rx="3"/>
+<rect x="500" y="-7" width="14" height="14" rx="3"/>
+<rect x="530" y="-7" width="14" height="14" rx="3"/>
+<rect x="549" y="-7" width="14" height="14" rx="3"/>
+<rect x="568" y="-7" width="14" height="14" rx="3"/>
+<rect x="587" y="-7" width="14" height="14" rx="3"/>
+<rect x="606" y="-7" width="14" height="14" rx="3"/>
+<rect x="625" y="-7" width="14" height="14" rx="3"/>
+<text x="734" y="7" text-anchor="end" font-weight="bold">24 / 24</text></g>
+<text x="24" y="283" font-size="19" fill="#bec9e2">Each square is one query. Empty squares are refusals.</text></g></svg>

@@ -8,14 +8,27 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from support import ROOT
+from support import BINARY, ROOT
 
 with patch.object(sys, "path", [str(ROOT / "tools"), *sys.path]):
     import dialect
     import turso_compare
+    import features
 
 
 class Dialect(unittest.TestCase):
+    def test_readme_examples(self):
+        # The regular suite must work offline. make features also checks both releases and Turso.
+        with TemporaryDirectory() as folder:
+            results = features.measure(Path(folder), BINARY)
+        features.check(results)
+
+    def test_readme_wrong_type_is_not_a_gap(self):
+        wrong = subprocess.CompletedProcess([], 0, '[1]\n', '')
+        with TemporaryDirectory() as folder, patch.object(subprocess, "run", return_value=wrong):
+            with self.assertRaisesRegex(ValueError, "Rowid: different rows"):
+                features.measure(Path(folder), BINARY)
+
     def test_selection(self):
         text = ""
         for name, sql in (("included", "SELECT ';'; -- note"), ("multiple", "SELECT 1; SELECT 2"),
