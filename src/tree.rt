@@ -16,8 +16,8 @@ pub enum Access {
     Index,    // physical inspection or a WITHOUT ROWID primary tree
     KeyScan,  // EXISTS can test the rowid suffix, without seeking the key
     GroupKeys(usize, bool), // physical column and declared DESC of (key, rowid) runs
-    Covering, // seek a two-field secondary index
-    Lookup(u32), // follow its rowids into this table root
+    Covering(bool), // declared DESC of the secondary key
+    Lookup(u32, bool), // table root and declared DESC of the secondary key
 }
 
 pub struct Bounds {
@@ -35,11 +35,13 @@ pub struct Bounds {
 }
 
 impl Bounds {
-    pub fn index_desc(&self) -> bool { matches!(self.access, Access::GroupKeys(_, true)) }
+    pub fn index_desc(&self) -> bool {
+        matches!(self.access, Access::GroupKeys(_, true) | Access::Covering(true) | Access::Lookup(_, true))
+    }
 
     pub fn table(&self) -> bool { matches!(self.access, Access::Table) }
     pub fn secondary(&self) -> bool {
-        matches!(self.access, Access::Covering | Access::Lookup(_))
+        matches!(self.access, Access::Covering(_) | Access::Lookup(..))
             || (matches!(self.access, Access::GroupKeys(..)) && self.filter.is_some())
     }
 
@@ -47,10 +49,10 @@ impl Bounds {
         if let Some(key) = self.filter {
             let value = row.fields.get(key).ok_or("missing filter field")?;
             if !self.test.accepts(value)? {
-                if matches!(self.access, Access::Covering | Access::GroupKeys(..)) {
+                if matches!(self.access, Access::Covering(_) | Access::GroupKeys(..)) {
                     return Err("index key outside search interval");
                 }
-                if matches!(self.access, Access::Lookup(_)) { return Err("index key mismatch"); }
+                if matches!(self.access, Access::Lookup(..)) { return Err("index key mismatch"); }
                 return Ok(false);
             }
         } else if !self.test.seekable() && !self.test.accepts(&Value::Integer(row.id))? {
@@ -103,7 +105,7 @@ impl Scan<'_, '_> {
         if matches!(b.access, Access::KeyScan) && !matches!(&row.fields[..], [_, Value::Integer(_)]) {
             return Err("invalid covering entry");
         }
-        let row = if let Access::Lookup(root) = b.access {
+        let row = if let Access::Lookup(root, _) = b.access {
             let [key, Value::Integer(id)] = &row.fields[..] else { return Err("invalid index entry"); };
             if !b.test.accepts(key)? { return Err("index key outside search interval"); }
             self.check_order(*id)?;
@@ -465,8 +467,8 @@ fn points<F: FnMut(Row) -> Check<Flow>>(db: &Snapshot, root: u32, b: &Bounds, it
     order.dedup_by(|a, c| crate::sort::compare(&items[*a], &items[*c], false) == 0);
     let mut probe = Bounds::all();
     probe.access = match b.access {
-        Access::Lookup(table) => Access::Lookup(table),
-        Access::Covering => Access::Covering,
+        Access::Lookup(table, desc) => Access::Lookup(table, desc),
+        Access::Covering(desc) => Access::Covering(desc),
         Access::GroupKeys(key, desc) => Access::GroupKeys(key, desc),
         _ => return Err("expected secondary index"),
     };
@@ -476,7 +478,7 @@ fn points<F: FnMut(Row) -> Check<Flow>>(db: &Snapshot, root: u32, b: &Bounds, it
     probe.limit = b.limit;
     probe.offset = b.offset;
     probe.filter = b.filter;
-    let second = if let Access::Lookup(table) = b.access { Some((table, 0, 0)) } else { None };
+    let second = if let Access::Lookup(table, _) = b.access { Some((table, 0, 0)) } else { None };
     let mut total = Stats { root, pages_visited: 0, records_decoded: 0, second, extra: Vec::new(), matched: 0 };
     let mut visited = prior;
     for i in order {
@@ -518,7 +520,7 @@ fn single<'a, F: FnMut(Row) -> Check<Flow>>(
             rowids(&mut s, root, items, emit)?;
         } else { visit(&mut s, root, 0, emit)?; }
     }
-    let second = if let Access::Lookup(table) = bounds.access {
+    let second = if let Access::Lookup(table, _) = bounds.access {
         // A residual predicate or OFFSET can discard fetched records.
         s.decoded -= s.table_records;
         Some((table, s.table_visits, s.table_records))

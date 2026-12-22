@@ -379,6 +379,27 @@ def grouped_counts(path):
           f"on {pages:,} index pages. Each query made one pass.")
 
 
+def descending_pages(path):
+    """Add a competing DESC index only after measuring the original million-row fixture."""
+    with closing(sqlite3.connect(path)) as db:
+        db.execute("CREATE INDEX newest ON events(category DESC)")
+        roots = dict(db.execute("SELECT name,rootpage FROM sqlite_schema"))
+        cases = []
+        for order in ("category DESC,id", "category,id DESC"):
+            sql = ("SELECT category,id FROM events {} WHERE category BETWEEN 400 AND 410 "
+                   f"ORDER BY {order} LIMIT 20 OFFSET 940")
+            cases.append((order, sql, db.execute(sql.format("NOT INDEXED")).fetchall()))
+    for order, sql, answer in cases:
+        if len(answer) != 20 or answer[0][0] == answer[-1][0]:
+            raise ValueError("expected a page crossing a category boundary")
+        scan = measure(path, sql.format("NOT INDEXED"), answer, roots["events"], ordered=True)
+        auto = measure(path, sql.format(""), answer, roots["newest"], ordered=True)
+        forced = measure(path, sql.format("INDEXED BY newest"), answer, roots["newest"], ordered=True)
+        if scan[1] != GROUP_ROWS or auto != forced or auto[1] != 960 or auto[0] >= scan[0]:
+            raise ValueError(f"unexpected DESC seek work: {scan}, {auto}, {forced}")
+        print(f"{order}: scan {scan} vs DESC index {auto} (pages, decoded)")
+
+
 def lookups(path, roots):
     select = "SELECT id, payload FROM events"
     for clause, skipped in (("= 42 ORDER BY id", 0), ("= 2048 ORDER BY id", 0),
@@ -598,3 +619,4 @@ if __name__ == "__main__":
         check_lists(Path(temp))
         check_orders(Path(temp))
         grouped_counts(Path(temp) / "groups.db")
+        descending_pages(Path(temp) / "groups.db")

@@ -74,8 +74,9 @@ multiple pages, including the smallest and largest signed rowids.
 
 For highest priority first, use `CREATE INDEX "queue order" ON jobs(priority DESC)`.
 Equal priorities still sort by ascending primary key. The [recovery test](../docs/transactions.md#descending-priorities)
-checks that order when the index splits. The reader supports grouped seeks on
-these indexes. Ordinary lookups can still require a table scan.
+checks that order when the index splits. On main, read a page with
+`SELECT priority,pk FROM jobs WHERE priority>=10 ORDER BY priority DESC,pk LIMIT 20`.
+[Reversing both terms](../docs/indexes.md#paging-a-descending-index) walks the same index backwards.
 
 Choose your own table, column and index names within the same 128-byte limit.
 Keep the types, constraints and column order shown here. INSERT takes all

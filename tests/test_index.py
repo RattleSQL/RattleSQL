@@ -91,6 +91,53 @@ class NumericFilterTests(DatabaseCase):
         self.assertEqual(actual, expected)
         self.assertEqual([list(map(type, row)) for row in actual], [list(map(type, row)) for row in expected])
 
+    def test_descending_ranges(self):
+        # Entries with equal keys cross leaf and interior pages. Keep the
+        # signed rowid suffix ascending in a forward physical walk.
+        ids = [-(2**63), *range(-650, 650), 2**63-1]
+        values = [None, -4, 2, 3, 3.0, 3, 3.0, 3.25, 4, "text"]
+        rows = [(i, values[i % len(values)], str(i)) for i in ids]
+        for size in (512, 4096):
+            self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,k,v); CREATE INDEX ix ON t(k DESC);", size, rows)
+            self.assertEqual(self.file.read_bytes()[size*2], 2)
+            for order in ("k DESC,id", "k,id DESC"):
+                for where in ("k>=3", "k>3", "k<3", "k<=3", "k IS NOT NULL", "k IS NULL", "k=3",
+                              "k BETWEEN 2 AND 4", "k BETWEEN 3 AND 3", "k IN (4,2,3,2,NULL)"):
+                    for hint in ("", "INDEXED BY ix", "NOT INDEXED"):
+                        sql = f"SELECT k,id FROM t {hint} WHERE {where} ORDER BY {order}"
+                        with self.subTest(size=size, sql=sql):
+                            self.compare(sql + " LIMIT 29 OFFSET 121")
+                            self.compare(sql + " LIMIT 7 OFFSET 517")
+                for where in ("k=3", "k IS NULL", "k IN (4,2,3,2,NULL)"):
+                    self.compare(f"SELECT v,k,id FROM t INDEXED BY ix WHERE {where} ORDER BY {order} LIMIT 41 OFFSET 120")
+            for where in ("k=3", "k IS NULL", "k IN (3)", "k IN (3,3)", "k BETWEEN 3 AND 3", "k>=3"):
+                for order in ("k", "k DESC"):
+                    self.compare(f"SELECT k,id FROM t INDEXED BY ix WHERE {where} ORDER BY {order} LIMIT 25")
+            self.compare("SELECT k,id FROM t INDEXED BY ix WHERE k IN (4,3,2) ORDER BY k DESC,id")
+            self.compare("SELECT count(*) FROM t INDEXED BY ix WHERE k>3")
+            self.compare("SELECT v FROM t INDEXED BY ix WHERE k=3 ORDER BY id DESC LIMIT 9")
+            self.compare("SELECT k,id FROM t WHERE k>=2 ORDER BY k,id LIMIT 10")
+            for order in ("k,id", "k DESC,id DESC"):
+                self.cli(f"SELECT k,id FROM t INDEXED BY ix WHERE k>=2 ORDER BY {order}", error=True)
+            self.cli("SELECT v FROM t INDEXED BY ix WHERE k>=2 ORDER BY k DESC,id", error=True)
+
+    def test_single_key_tie_direction(self):
+        for direction in ("ASC", "DESC"):
+            self.create(f"CREATE TABLE t(k); CREATE INDEX ix ON t(k {direction});", 512,
+                        [(3.0,), (3,), (3.0,), (3,)])
+            for where in ("k=3", "k IN (3)", "k IN (3,3)", "k BETWEEN 3 AND 3"):
+                for order in ("ASC", "DESC"):
+                    self.compare(f"SELECT k,rowid FROM t INDEXED BY ix WHERE {where} ORDER BY k {order} LIMIT 1")
+
+    def test_descending_text_bounds(self):
+        values = ["a", "b", "c", "z", None]
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,k TEXT); CREATE INDEX ix ON t(k DESC);",
+                    512, [(i, values[i % 5]) for i in range(-400, 400)])
+        for order in ("k DESC,id", "k,id DESC"):
+            for where in ("k BETWEEN 'a' AND 'c'", "k>'a' AND k<='z' AND id>=-100", "k IN ('z','a','b')"):
+                self.compare(f"SELECT k,id FROM t INDEXED BY ix WHERE {where} ORDER BY {order} LIMIT 12 OFFSET 157")
+        self.cli("SELECT k FROM t INDEXED BY ix WHERE k<='c' ORDER BY k COLLATE NOCASE", error=True)
+
     def test_text_interval(self):
         # The local bytes of these long keys are identical. Both endpoints
         # and an intervening key occur on interior pages as well as leaves.
@@ -531,7 +578,8 @@ class NumericFilterTests(DatabaseCase):
             self.cli(f"SELECT id FROM t INDEXED BY by_k WHERE {predicate} ORDER BY s", error=True)
 
     def test_dangling_and_stale_index_entries(self):
-        self.create("CREATE TABLE t(k, v); CREATE INDEX ix ON t(k); INSERT INTO t VALUES(42, 'x')", 512)
+        self.create("CREATE TABLE t(k, v); CREATE INDEX ix ON t(k); CREATE INDEX rev ON t(k DESC);"
+                    "INSERT INTO t VALUES(42, 'x')", 512)
         original = self.file.read_bytes()
         cell = 512 + int.from_bytes(original[520:522], "big")
         self.assertEqual(original[cell+1], 1)
@@ -541,6 +589,9 @@ class NumericFilterTests(DatabaseCase):
             data[cell + slot] = new
             self.file.write_bytes(data)
             self.assertIn(message, self.cli("SELECT v FROM t INDEXED BY ix WHERE k=42", error=True))
+            self.assertIn(message, self.cli("SELECT v FROM t INDEXED BY rev WHERE k=42", error=True))
+            self.assertIn(message, self.cli("SELECT v FROM t INDEXED BY rev WHERE k IN (42,23) "
+                                            "ORDER BY k DESC,rowid", error=True))
             self.assertIn(message, self.cli("SELECT max(v) FROM t WHERE k=42", error=True))
             self.assertIn(message, self.cli("SELECT rowid FROM t WHERE k=42 ORDER BY v LIMIT 1", error=True))
             self.assertIn(message, self.cli("SELECT count(*) FROM t WHERE k=42 AND v IS NULL", error=True))
@@ -567,8 +618,9 @@ class NumericFilterTests(DatabaseCase):
                        CREATE INDEX expression ON t(a + 1);
                        CREATE INDEX by_a ON t(a);
                        INSERT INTO t VALUES(1, 'x');''')
-        for idx in ("absent", "other", "partial", "composite", "reversed", "by_name", "expression"):
+        for idx in ("absent", "other", "partial", "composite", "by_name", "expression"):
             self.cli(f"SELECT a FROM t INDEXED BY {idx} WHERE a=1", error=True)
+        self.compare("SELECT a FROM t INDEXED BY reversed WHERE a=1")
         self.compare("SELECT b FROM t INDEXED BY by_a WHERE a=1")
         self.cli("SELECT b FROM t INDEXED BY by_a WHERE a>0", error=True)
         self.cli("SELECT a FROM t INDEXED BY by_a WHERE rowid=1", error=True)

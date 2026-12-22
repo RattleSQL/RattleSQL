@@ -843,10 +843,40 @@ during `SELECT count(*) FROM t NOT INDEXED`. A callback stopped the count
 after eight data pages. Linux recorded 36,964 bytes including the schema
 and header. The reader delivered no aggregate row.
 
+## Paging a descending index
+
+On main, an index on `category DESC` can serve both orders below.
+The first walk visits higher categories first. The second walks the same
+index backwards, reversing the rowids within each category too.
+
+```sql
+SELECT category,id FROM events WHERE category BETWEEN 400 AND 410
+ORDER BY category DESC,id LIMIT 20 OFFSET 940;
+
+SELECT category,id FROM events WHERE category BETWEEN 400 AND 410
+ORDER BY category,id DESC LIMIT 20 OFFSET 940;
+```
+
+[Run](../tools/indexes.py) `make indexes` with SQLite 3.53.1. The million-row
+fixture uses 4 KiB pages and has both ascending and descending indexes.
+Each result crosses a category boundary. The automatic plan and
+`INDEXED BY newest` matched SQLite in value, type and order.
+
+| RattleSQL plan | Data page visits | Records decoded |
+| --- | ---: | ---: |
+| Forced table scan, either query | 6,511 | 1,000,000 |
+| Descending index, forward | 5 | 960 |
+| Descending index, backward | 6 | 960 |
+
+These counts exclude schema pages and measure logical visits. The reader
+still decodes the 940 skipped entries. The [driver test](../bindings/fixture.py)
+also checks both directions after recovering an interrupted index split.
+
 ## When the planner can choose this path
 
-* Use a single-column ascending index without a partial predicate or expression.
-  Grouped scans can also use a descending BINARY index as described above.
+* Use a single-column index without a partial predicate or expression.
+  Covering ranges, equality and IN lookups support either index direction.
+  Scalar summaries and additional filters on payload columns can still need an ascending index.
   Equality, one-sided bounds and BETWEEN accept signed integers or finite REAL
   literals on INTEGER, REAL, NUMERIC, DECIMAL or untyped columns. `!=` and `<>` require a scan. NULLs sort before
   numbers and never satisfy a numeric comparison. TEXT and BLOB sort after
@@ -856,7 +886,7 @@ and header. The reader delivered no aggregate row.
   also support seeks on other declared types.
 * The [drivers](../bindings/README.md#parameters) also accept text or BLOB
   equality on a TEXT, BLOB or untyped column. Both the column and the
-  single-column ascending index must use BINARY collation. Storage classes
+  single-column index must use BINARY collation. Storage classes
   sort in the order NULL, numbers, TEXT, BLOB. Within a byte key, compare
   bytes up to the first difference. A shorter common prefix sorts first.
 * A [text range](#seeking-a-range-of-titles) needs a BINARY TEXT column.
@@ -865,7 +895,7 @@ and header. The reader delivered no aggregate row.
   the low end and `<` or `<=` at the high end. Each strict comparison skips all ties.
   Lower bounds alone, NULL endpoints and NOT BETWEEN still use scans.
   A required interval can also [filter rowids](#skipping-a-result-before-offset)
-  for `count(*)` or a page ordered by key and rowid in the same direction.
+  for `count(*)` or a page in index order or its reverse.
   An existing rowid bound takes priority unless you request the index.
 * A covering query projects the indexed key, rowid or its aliases, or asks for
   `count(*)`. [Grouping by the key](#counting-a-range-of-albums) also supports
@@ -874,7 +904,8 @@ and header. The reader delivered no aggregate row.
   [IN list](#looking-up-several-keys) repeats that operation. A required
   equality can [narrow an AND chain](#filtering-index-hits). Other predicates
   with extra columns use a table scan. An unsupported `INDEXED BY` fails.
-* For ranges use `ORDER BY key, rowid` or both terms DESC. Reverse
+* For ranges on an ascending index use `ORDER BY key, rowid` or both terms DESC.
+  For a descending index use `ORDER BY key DESC, rowid` or `ORDER BY key, rowid DESC`. Reverse
   traversal reverses ties too. With `WHERE key = n`, ordering by the fixed
   key alone keeps forward rowid order, matching the SQLite plan tested
   here. Specify the rowid direction to guarantee the tie order. Results

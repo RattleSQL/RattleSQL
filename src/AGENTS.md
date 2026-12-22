@@ -275,6 +275,10 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   contain fractions or text. Retain REAL affinity on covering projections, even for IS NOT NULL.
   Use both interval endpoints across interior pages. Retain explicit index rejection and compare `NOT INDEXED`,
   `INDEXED BY` and the automatic choice with `make indexes`. See [the planner limits](../docs/indexes.md).
+- A secondary key declared DESC still has an ascending rowid suffix. Track declared direction on
+  Covering and Lookup, including individual IN probes. Walk backwards for key ASC, rowid DESC.
+  Do not equate a one-item IN with BETWEEN for tie direction. Check test_single_key_tie_direction,
+  test_descending_ranges, test_descending_text_bounds and descending_pages in make indexes.
 - Only follow secondary rowids with the streaming table cursor when one key fixes their order.
   Cache the table path by parent slot. Count index and table visits separately while keeping one
   repeated-page guard per key. For secondary IN lists, reset the cursor and visited set between keys.

@@ -3467,7 +3467,7 @@ fn group_index(bounds: &mut Bounds, key: usize, table_root: u32, slots: &mut [us
                filters: &mut [(usize, Vec<Step>)]) -> Check<()> {
     for i in 0..bounds.selected.len() {
         if i != key && bounds.selected[i] {
-            bounds.access = Access::Lookup(table_root);
+            bounds.access = Access::Lookup(table_root, false);
             return Ok(());
         }
     }
@@ -3493,10 +3493,17 @@ fn group_index(bounds: &mut Bounds, key: usize, table_root: u32, slots: &mut [us
         }
     }
     *real = vec![real[key], false];
-    bounds.access = Access::Covering;
+    bounds.access = Access::Covering(false);
     bounds.filter = Some(0);
     bounds.selected.clear();
     Ok(())
+}
+
+// SQLite treats a single IN value as equality. BETWEEN with equal
+// endpoints is still a range and ORDER BY can reverse its rowid ties.
+fn forward_ties(test: &Test) -> bool {
+    matches!(test, Test::Equal(_) | Test::Bytes(_) | Test::Missing)
+        || matches!(test, Test::List(items, false) if items.len() == 1)
 }
 
 fn buffered_order(bounds: &mut Bounds, table: &Table, mut keys: Vec<(usize, Direction)>,
@@ -4880,8 +4887,9 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
     // traversal reverses both. Equality leaves only the tie to order.
     // Streamed primary keys are non-NULL. A secondary interval either
     // excludes NULL or selects only NULLs, so explicit placement agrees.
-    let rowid_tie = keys.len() == 2 && keys[1].0 == cols.len() && (equality || keys[1].1.desc == keys[0].1.desc);
-    let index_order = keys.len() < 2 || (order == bounds.filter && rowid_tie);
+    let rowid_tie = keys.len() == 2 && keys[1].0 == cols.len();
+    let ascending_tie = rowid_tie && (equality || keys[1].1.desc == keys[0].1.desc);
+    let index_order = keys.len() < 2 || (order == bounds.filter && ascending_tie);
     if !keys.is_empty() { bounds.desc = keys[0].1.desc; }
     finish(&mut t, params, &mut next, &mut bounds, unshadowed(&table))?;
 
@@ -4906,7 +4914,7 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
         conjunct_index(&mut bounds, schema, &name, &table, &hint)
     } else { None };
     if let Some(index) = narrowed {
-        bounds.access = Access::Lookup(root);
+        bounds.access = Access::Lookup(root, false);
         root = index;
     }
     // One fixed key preserves rowid order. When another column sets
@@ -5125,11 +5133,7 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
             let (i, dir) = group_order[0];
             if !dir.explicit && dir.collation == Collation::Binary && dir.desc == dir.nulls_last
                 && matches!(kinds[i], Kind::Key) && slots[i] == by[0].0 && !transforms.iter().any(|(slot, _)| *slot == i) {
-                // Equality and a one-item IN visit rowids forwards. BETWEEN
-                // with equal bounds still reverses the run (1.0 versus 1).
-                let fixed = matches!(bounds.test, Test::Equal(_))
-                    || matches!(&bounds.test, Test::List(items, false) if items.len() == 1);
-                bounds.desc = (dir.desc != index_desc) && !fixed;
+                bounds.desc = (dir.desc != index_desc) && !forward_ties(&bounds.test);
                 if window.is_none() && !distinct { keys.clear(); }
             }
         }
@@ -5151,7 +5155,7 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
     }
 
     if let Some((_, index)) = buffered_index {
-        bounds.access = Access::Lookup(root);
+        bounds.access = Access::Lookup(root, false);
         root = index;
     }
     if materialize && forced && !bounds.secondary() {
@@ -5251,8 +5255,13 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
         // Across several equality probes only index order is preserved.
         // Keep unordered pages in their original table order unless forced.
         let list = bounds.test.points().is_some() && (order == Some(key) || bounds.count_only || forced);
+        // Forward DESC yields (key DESC, rowid ASC). A reverse walk flips both.
+        // A fixed key leaves only the requested rowid direction.
+        let by_key = order == Some(key) && rowid_tie;
+        let ascending = keys.len() < 2 || (by_key && ascending_tie);
+        let descending = keys.len() < 2 || (by_key && (equality || !ascending_tie));
         let seek = if residual_key.is_some() { count || rowid_tie }
-            else { index_order && (list || bounds.test.seekable()) };
+            else { list || bounds.test.seekable() };
         let eligible = seek && ordered && !matches!(hint, Some(Indexed::NotIndexed))
                        && (order.is_none() || order == Some(key)
                                         || (equality && order == Some(cols.len())));
@@ -5269,13 +5278,20 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
         // A fixed key leaves strictly ordered rowids even when it is NULL.
         let lookup = list || equality;
         if eligible && (covered || lookup) {
-            if let Some(index) = candidate(schema, &name, &cols[key].name, &hint)
+            let index = if ascending { candidate(schema, &name, &cols[key].name, &hint) } else { None };
+            let path = index.map(|root| (root, false)).or_else(|| {
+                if !descending || !single_rowid { return None; }
+                index_candidate(schema, &name, &cols[key].name, &hint, true).map(|root| (root, true))
+            });
+            if let Some((index, index_desc)) = path
                 .filter(|_| residual_key.is_none() || take_index_test(&mut bounds, key, false)) {
                 if residual_key.is_some() { index_rowids(&mut bounds.program)?; }
                 if keys.len() == 2 { bounds.desc = keys[1].1.desc; }
-                else if equality && order == Some(key) { bounds.desc = false; }
+                else if order == Some(key) {
+                    bounds.desc = (bounds.desc != index_desc) && !forward_ties(&bounds.test);
+                }
                 if covered {
-                    bounds.access = Access::Covering;
+                    bounds.access = Access::Covering(index_desc);
                     bounds.filter = Some(0);
                     for slot in &mut slots { *slot = if *slot == key { 0 } else { 1 }; }
                     for (_, calc) in &mut calculations {
@@ -5283,7 +5299,7 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
                     }
                     real = vec![cols[key].real, false];
                 } else {
-                    bounds.access = Access::Lookup(root);
+                    bounds.access = Access::Lookup(root, index_desc);
                     if !all { select_outputs(&mut bounds, &slots, cols.len(), &None, &calculations); }
                 }
                 root = index;
