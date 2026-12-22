@@ -37,6 +37,17 @@ function showRows(item, name, {columns, rows}) {
 
 function openRequest() {
   const item = document.getElementById(location.hash.slice(1));
+  if (item?.id === 'credit-rule') {
+    const demo = item.closest('details');
+    demo.open = true;
+    document.getElementById('extremes').checked = true;
+    document.getElementById('invert-credits').checked = false;
+    const limit = document.getElementById('min-full');
+    limit.checked = true;
+    limit.dispatchEvent(new Event('change', {bubbles: true}));
+    demo.scrollIntoView();
+    return;
+  }
   if (item?.matches('#import-distinct, #import-progress')) {
     const demo = item.closest('details');
     demo.open = true;
@@ -948,14 +959,23 @@ function showImports(runs) {
 }
 
 function showAlbumCredits(runs) {
-  const controls = document.querySelector('#album-credits fieldset');
+  const controls = document.getElementById('album-credits');
   const bars = document.getElementById('credit-bars');
+  const rule = document.getElementById('credit-rule');
   function display() {
-    const choice = controls.querySelector('input:checked');
-    const run = runs[choice.value];
+    let name = controls.querySelector('[name="by-credit"]:checked').value;
+    rule.hidden = name !== 'all or none';
+    if (!rule.hidden) {
+      name = rule.querySelector('[name="track-min"]:checked').value;
+      if (document.getElementById('invert-credits').checked) {
+        name = name === 'all or none' ? 'not extremes' : 'not ' + name;
+      }
+    }
+    const run = runs[name];
     bars.replaceChildren();
     for (const [album, tracks, credits] of run.rows) {
       const row = append(bars, 'li');
+      if (album === 38 && !rule.hidden) row.className = 'focus';
       append(row, 'strong', 'Album ' + album);
       append(row, 'span', credits + ' of ' + tracks + ' credited');
       const bar = append(row, 'div');
@@ -965,12 +985,18 @@ function showAlbumCredits(runs) {
       }
     }
     showClause(document.getElementById('album-credit-sql'), run.sql, run.params, 'HAVING');
-    document.getElementById('album-credit-note').textContent = {
-      'has-gaps': 'Heart of the Night (38) has no credits. Meus Momentos (41) has six.',
-      partial: 'Requiring at least one credit leaves album 41. Eight tracks still need a composer.',
-      complete: 'The counts match on six albums. Every track lists a composer.',
-      extremes: 'OR keeps both extremes. Only album 41 has some tracks with credits and others without.',
-    }[choice.id];
+    const note = {
+      'credit gaps': 'Heart of the Night (38) has no credits. Meus Momentos (41) has six.',
+      'partial credits': 'Requiring at least one credit leaves album 41. Eight tracks still need a composer.',
+      'full credits': 'The counts match on six albums. Every track lists a composer.',
+      'all or none': 'Only album 41 has partial credits. Try a 14-track minimum and watch album 38.',
+      'long complete': 'Album 38 has just 12 tracks. With no credits, it passes the first test. AND applies only to fully credited albums.',
+      'long extremes': 'Parentheses put both choices under the same minimum. Album 38 drops out.',
+      'not extremes': 'Only album 41 has both credited and uncredited tracks.',
+      'not long complete': 'NOT keeps the partial album and two short albums with full credits.',
+      'not long extremes': 'Album 38 falls short of 14 tracks, so NOT brings it back.',
+    }[name];
+    document.getElementById('album-credit-note').textContent = run.rows.length + ' of 8 albums. ' + note;
   }
   controls.addEventListener('change', display);
   display();

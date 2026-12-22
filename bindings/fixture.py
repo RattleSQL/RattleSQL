@@ -154,6 +154,23 @@ def parameter_cases(path):
             ("SELECT y,count(*) AS n FROM pairs GROUP BY y HAVING n NOT BETWEEN ? AND ? ORDER BY y", [2, None]),
             ("SELECT y,count(*) AS n FROM pairs GROUP BY y HAVING n NOT BETWEEN ? AND ? ORDER BY y", [None, 1]),
             ("SELECT count(*) FROM pairs HAVING count(*) BETWEEN ? AND ?", [None, None]),
+            ("SELECT count(*) AS n FROM pairs HAVING (n>? OR n<?) AND n=? LIMIT 0", [1, 2, 3]),
+            ("SELECT count(*) AS n FROM pairs HAVING (n>? OR n<?) AND n=?", [1, 2, 7]),
+            ("SELECT y,count(*) AS n,count(x) AS m FROM pairs GROUP BY y "
+             "HAVING NOT (n=m OR m=?) ORDER BY y", [0]),
+            ("SELECT y,count(*) OVER () AS kept,count(*) AS n FROM pairs INDEXED BY pair_key GROUP BY y "
+             "HAVING (max(id) FILTER (WHERE id<=?)>=? OR min(id) FILTER (WHERE id>?) BETWEEN ? AND ?) "
+             "AND n>=? ORDER BY y LIMIT ? OFFSET ?", [3, 2, 3, 4, 7, 2, 2, 0]),
+            ("SELECT y FROM pairs NOT INDEXED GROUP BY y HAVING NOT (count(*) IN (?,NULL) "
+             "AND (min(id)<? OR count(y)=?)) ORDER BY y", [3, 4, 0]),
+            ("SELECT y FROM pairs GROUP BY y HAVING NOT (count(*) FILTER (WHERE id>?) "
+             "BETWEEN ? AND ? OR count(y)=?) ORDER BY y", [1, 1, None, 0]),
+            ("SELECT count(*) FROM pairs WHERE id>? HAVING NOT (min(id)=max(id) OR count(*)>?)", [7, 2]),
+            ("SELECT count(*) FROM pairs WHERE id>? HAVING NOT (min(id)=max(id) AND count(*)>?)", [7, 2]),
+            ("SELECT k FROM prices GROUP BY k HAVING (k || ? || sum(id) GLOB ? OR count(*)=?) ORDER BY k",
+             ["_", "1_*", 1]),
+            ("SELECT k FROM prices GROUP BY k HAVING NOT ((k || ? || sum(id)) LIKE ? AND count(*)>?) ORDER BY k",
+             ["/", None, 1]),
             ("SELECT total(id) FROM sample HAVING total(id)>? OR count(*)>?", [0, 0]),
             ("SELECT y,count(*) AS n,count(x) AS present FROM pairs GROUP BY y "
              "HAVING n=present OR present=? ORDER BY y", [0]),
@@ -2119,6 +2136,8 @@ def parameter_cases(path):
 # The storage class is only known while scanning. These statements
 # expose column names first and fail before delivering a single result row.
 DATA_ERRORS = [
+    ("SELECT count(*) AS n FROM readings WHERE id BETWEEN ? AND ? "
+     "HAVING NOT (n=0 AND (sum(v)>? OR n=?))", [9, 10, 0, 2], "n"),
     ("SELECT count(*) AS n FROM readings WHERE id BETWEEN ? AND ? HAVING n>0 OR sum(v)>?", [9, 10, 0], "n"),
     ("SELECT count(*) AS n FROM readings WHERE id BETWEEN ? AND ? HAVING n>sum(v)", [9, 10], "n"),
     ("SELECT sum(s LIKE ?) AS hits FROM sample INDEXED BY words HAVING count(DISTINCT s)>=0", ["a%"], "hits"),
@@ -2201,7 +2220,14 @@ REJECTED = [
     ("SELECT y FROM pairs GROUP BY y HAVING count(*)>? OR y=? LIMIT 0", [0, 2]),
     ("SELECT count(*) FROM pairs HAVING count(*)>? OR count(*)>?", [0]),
     ("SELECT count(*) FROM pairs HAVING count(*)>? OR", [1]),
-    ("SELECT count(*) AS n FROM pairs HAVING (n>? OR n<?) AND n=? LIMIT 0", [1, 2, 3]),
+    ("SELECT count(*) AS n FROM pairs HAVING (n>? OR n<?) AND n=? LIMIT 0", [1, 2, "3"]),
+    ("SELECT count(*) AS n FROM pairs HAVING (n>? OR n<?) AND n=? LIMIT 0", [1, 2]),
+    ("SELECT count(*) AS n FROM pairs HAVING NOT (n>? OR n=?)", [1, 2, 3]),
+    ("SELECT count(*) AS n FROM pairs HAVING n>0 OR NOT (n>?)", [b"1"]),
+    ("SELECT count(*) AS n FROM pairs HAVING " + "NOT " * 17 + "(n>?)", [1]),
+    ("SELECT count(*) AS n FROM pairs HAVING " + "(" * 17 + "n>?" + ")" * 17, [1]),
+    ("SELECT count(*) AS n FROM pairs HAVING " + " OR ".join(["(n=? AND n=?)"] * 4) + " OR n=?", [1] * 9),
+    ("SELECT count(*) AS n FROM pairs HAVING (n>0 OR ()) AND n=?", [7]),
     ("SELECT count(*) AS n FROM pairs HAVING " + " OR ".join(["n=?"] * 9), [0] * 9),
     ("SELECT y FROM pairs GROUP BY y HAVING count(*)>y LIMIT 0", []),
     ("SELECT y FROM pairs GROUP BY y HAVING count(*)>min(y) LIMIT 0", []),

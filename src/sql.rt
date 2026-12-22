@@ -6,7 +6,7 @@ use crate::record::{Cell, Row, Value};
 use crate::tree::{Access, Bounds};
 use crate::sort::{ASC, Collation, Direction, Frame, Neighbor, Order, Pick, RowBound, Window, WindowArg, WindowCalc, WindowFunction,
                   WindowInput, WindowMath, WindowPass, WindowValue};
-use crate::group::{Format, Groups, Having, HavingValue, Kind, Shape, TextArg, Transform};
+use crate::group::{Format, Groups, Having, HavingStep, HavingValue, Kind, Shape, TextArg, Transform};
 use crate::schema::{Table, columns};
 use crate::token::Tokens;
 
@@ -2746,7 +2746,9 @@ fn group_label(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) -> Pre
     if !matches!(key.kind, Kind::Key) || key.field.column.is_none() || matches!(item.kind, Kind::Key) {
         return Err(PrepareError::Sql("expected an aggregate and a grouping column with ||"));
     }
-    if parens { probe.expect(")")?; }
+    // A Boolean group can start with an unparenthesized label test.
+    // Rewind without spending its separator parameter in that case.
+    if parens && !probe.eat(")") { return Ok(None); }
     item.expression = start[..start.len() - probe.rest.len()].to_string();
     item.concat = Some((key.field, crate::group::Label { key_first: first, separator }));
     t.rest = probe.rest;
@@ -3165,6 +3167,85 @@ fn group_field(t: &mut Tokens<'_>, table: &Table, visible: &Scope, names: &[Stri
     slots.push(key);
     kinds.push(kind);
     Ok(slots.len() - 1)
+}
+
+// Keep SQL binding order even when a result will skip part of the test.
+// A parenthesized label is one operand. Try it before opening a Boolean group.
+struct HavingBinder<'a> {
+    table: &'a Table,
+    visible: &'a Scope,
+    names: &'a [String],
+    slots: &'a mut Vec<usize>,
+    kinds: &'a mut Vec<Kind>,
+    transforms: &'a mut Vec<(usize, Transform)>,
+    filters: &'a mut Vec<(usize, Vec<Step>)>,
+    computed: &'a mut Vec<(usize, Key)>,
+}
+
+impl HavingBinder<'_> {
+    fn value(&mut self, t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) -> Prepared<HavingValue> {
+        let slot = group_field(t, self.table, self.visible, self.names, self.slots, self.kinds,
+                               self.transforms, self.filters, self.computed, true, params, next)?;
+        let calc = scalar::calculation(t, params, next, false)?;
+        Ok(HavingValue { slot, calc })
+    }
+
+    fn predicate(&mut self, t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) -> Prepared<Option<Having>> {
+        let label = hidden_label(t, self.table, self.visible, self.slots, self.kinds, self.transforms, params, next)?
+            .or_else(|| label_alias(t, self.table, self.visible, self.transforms));
+        if let Some(slot) = label {
+            let negated = t.eat("not");
+            let glob = t.eat("glob");
+            if !glob { t.expect("like")?; }
+            let test = match pattern_argument(t, params, next)? {
+                Some(pattern) => Test::Pattern { pattern, negated, glob },
+                None => Test::Unknown,
+            };
+            return Ok(Some(Having::Test(HavingValue { slot, calc: None }, test)));
+        }
+        if t.eat("(") { return Ok(None); }
+        let lhs = self.value(t, params, next)?;
+        if let Some(op) = column_operator(t, true)? {
+            let rhs = self.value(t, params, next)?;
+            return Ok(Some(Having::Compare(lhs, op, rhs)));
+        }
+        // Even MIN(rowid) is a numeric result, never a rowid seek. Let
+        // condition consume BETWEEN's internal AND before scanning connectors.
+        let test = condition(t, &Domain::expression(false), params, next, false)?;
+        Ok(Some(Having::Test(lhs, test)))
+    }
+
+    fn compile(&mut self, t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize,
+               steps: &mut Vec<HavingStep>, depth: usize, inverted: bool) -> Prepared<()> {
+        if depth > 16 { return Err(PrepareError::Sql("HAVING nested too deeply")); }
+        let start = steps.len();
+        loop {
+            let chain = steps.len();
+            loop {
+                if steps.len() == 8 { return Err(PrepareError::Sql("at most eight HAVING conditions")); }
+                let mut negate = inverted;
+                let mut count = 0;
+                while t.eat("not") {
+                    count += 1;
+                    if count > 16 { return Err(PrepareError::Sql("too many NOT operators")); }
+                    negate = !negate;
+                }
+                if let Some(test) = self.predicate(t, params, next)? {
+                    steps.push(HavingStep::new(test, !negate));
+                } else {
+                    self.compile(t, params, next, steps, depth + 1, negate)?;
+                    t.expect(")")?;
+                }
+                if !t.eat("and") { break; }
+                // Under NOT, De Morgan swaps AND and OR. A leaf must
+                // then prove FALSE, which is different from a NULL result.
+                HavingStep::link(steps, chain, !inverted);
+            }
+            if !t.eat("or") { break; }
+            HavingStep::link(steps, start, inverted);
+        }
+        Ok(())
+    }
 }
 
 pub struct Plan {
@@ -4503,46 +4584,10 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
     let mut having = Vec::new();
     if t.eat("having") {
         if !explicit && !aggregates { return Err(PrepareError::Sql("HAVING requires grouping or aggregation")); }
-        let mut chain = Vec::new();
-        let mut conditions = 0;
-        loop {
-            if conditions == 8 { return Err(PrepareError::Sql("at most eight HAVING conditions")); }
-            conditions += 1;
-            let label = hidden_label(&mut t, &table, visible, &mut slots, &mut kinds, &mut transforms, params, &mut next)?
-                .or_else(|| label_alias(&mut t, &table, visible, &transforms));
-            if let Some(key) = label {
-                let negated = t.eat("not");
-                let glob = t.eat("glob");
-                if !glob { t.expect("like")?; }
-                let test = match pattern_argument(&mut t, params, &mut next)? {
-                    Some(pattern) => Test::Pattern { pattern, negated, glob },
-                    None => Test::Unknown,
-                };
-                chain.push(Having::Test(HavingValue { slot: key, calc: None }, test));
-            } else {
-                let key = group_field(&mut t, &table, visible, &column_names, &mut slots, &mut kinds,
-                                      &transforms, &mut filters, &mut computed, true, params, &mut next)?;
-                let calc = scalar::calculation(&mut t, params, &mut next, false)?;
-                let lhs = HavingValue { slot: key, calc };
-                // Probe only the operator. Bind FILTER arguments and arithmetic
-                // once in SQL order, leaving literals and parameters to condition.
-                if let Some(op) = column_operator(&mut t, true)? {
-                    let slot = group_field(&mut t, &table, visible, &column_names, &mut slots, &mut kinds,
-                                           &transforms, &mut filters, &mut computed, true, params, &mut next)?;
-                    let calc = scalar::calculation(&mut t, params, &mut next, false)?;
-                    chain.push(Having::Compare(lhs, op, HavingValue { slot, calc }));
-                } else {
-                    // Even MIN(rowid) is a numeric result here, never a rowid seek.
-                    // TRUE and FALSE may name columns. Don't assume Boolean constants.
-                    let test = condition(&mut t, &Domain::expression(false), params, &mut next, false)?;
-                    chain.push(Having::Test(lhs, test));
-                }
-            }
-            // condition has already consumed BETWEEN's internal AND.
-            if t.eat("and") { continue; }
-            having.push(std::mem::take(&mut chain));
-            if !t.eat("or") { break; }
-        }
+        let mut binder = HavingBinder { table: &table, visible, names: &column_names, slots: &mut slots,
+                                        kinds: &mut kinds, transforms: &mut transforms, filters: &mut filters,
+                                        computed: &mut computed };
+        binder.compile(&mut t, params, &mut next, &mut having, 0, false)?;
     }
     let definitions = window_definitions(&mut t, params, &mut next)?;
     // Like Turso's split_window_layer, evaluate ordinary aggregates below
@@ -4671,17 +4716,15 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
     let mut projection = Vec::new();
     if let Some(group) = inputs.groups {
         for i in 0..outputs { projection.push(group.output(i)); }
-        for chain in &mut having {
-            for predicate in chain {
-                let lhs = match predicate {
-                    Having::Test(lhs, _) => lhs,
-                    Having::Compare(lhs, _, rhs) => {
-                        rhs.slot = group.group_slot(rhs.slot)?;
-                        lhs
-                    }
-                };
-                lhs.slot = group.group_slot(lhs.slot)?;
-            }
+        for step in &mut having {
+            let lhs = match &mut step.test {
+                Having::Test(lhs, _) => lhs,
+                Having::Compare(lhs, _, rhs) => {
+                    rhs.slot = group.group_slot(rhs.slot)?;
+                    lhs
+                }
+            };
+            lhs.slot = group.group_slot(lhs.slot)?;
         }
         extrema.extend(group.extrema);
         slots = group.slots;

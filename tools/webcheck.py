@@ -378,10 +378,8 @@ def check_imports(page, url):
 
 def check_album_credits(page, url, runs):
     visit(page, url + "coverage.html#album-credits", "#album-credits[open] #album-credit-sql mark")
-    choices = (("credit gaps", 2), ("partial credits", 1), ("full credits", 6), ("all or none", 7))
-    for i, (name, count) in enumerate(choices):
-        if i:
-            press(page, "#album-credits input:checked", "ArrowRight")
+    def check(name, count):
+        assert page.inner_text("#album-credit-note").startswith(f"{count} of 8 albums.")
         run = runs[name]
         sql = run["sql"]
         for value in run["params"]:
@@ -399,6 +397,28 @@ def check_album_credits(page, url, runs):
             assert row.locator(".credited").count() == credits
         assert page.locator("#album-credit-sql").evaluate("el => el.scrollWidth <= el.clientWidth")
         fits(page)
+
+    assert page.locator("#credit-rule").is_hidden()
+    check("credit gaps", 2)
+    for name, count in (("partial credits", 1), ("full credits", 6), ("all or none", 7)):
+        press(page, '[name="by-credit"]:checked', "ArrowRight")
+        check(name, count)
+    assert page.locator("#credit-rule").is_visible()
+    press(page, "#invert-credits", "Space")
+    check("not extremes", 1)
+    press(page, "#min-off", "ArrowRight")
+    check("not long complete", 3)
+    press(page, "#min-full", "ArrowRight")
+    check("not long extremes", 4)
+    visit(page, url + "coverage.html#credit-rule", "#album-credits[open] #min-full:checked + label")
+    check("long complete", 5)
+    assert "Album 38" in page.inner_text("#credit-bars .focus")
+    press(page, "#min-full", "ArrowRight")
+    check("long extremes", 4)
+    assert page.locator("#credit-bars .focus").count() == 0
+    press(page, "#extremes", "ArrowRight")
+    assert page.locator("#credit-rule").is_hidden()
+    check("credit gaps", 2)
 
 
 def check_album_sizes(page, url, runs):
@@ -515,7 +535,7 @@ def coverage(page, url):
         range.selectNodeContents(th);
         return range.getClientRects().length === 1;
     }""")
-    for text in ("369 parameterized queries", "matched 367", "13,138 rows", "3,503 titles",
+    for text in ("379 parameterized queries", "matched 377", "13,163 rows", "3,503 titles",
                  "you get 210", "all 412", "977 tracks", "Composer IS ?", "Composer = ?", "matched SQLite on all 63",
                  "rejected all four invalid queries"):
         assert text in page.inner_text("#engines")

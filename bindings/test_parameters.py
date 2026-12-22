@@ -428,8 +428,13 @@ class TypedParameters(unittest.TestCase):
         with closing(sqlite3.connect(self.path.as_uri() + "?mode=ro&immutable=1", uri=True)) as ref, \
                 closing(rattlesql.connect_image(self.image)) as db:
             n, = ref.execute("SELECT count(*) FROM pairs").fetchone()
-            for ops in product((" AND ", " OR "), repeat=3):
-                sql = "SELECT count(*) AS n FROM pairs HAVING n=?" + "".join(op + "n=?" for op in ops)
+            # Default precedence plus the five binary groupings, each with and without outer NOT.
+            shapes = ("n=? {} n=? {} n=? {} n=?", "((n=? {} n=?) {} n=?) {} n=?",
+                      "(n=? {} (n=? {} n=?)) {} n=?", "(n=? {} n=?) {} (n=? {} n=?)",
+                      "n=? {} ((n=? {} n=?) {} n=?)", "n=? {} (n=? {} (n=? {} n=?))")
+            for shape, ops, invert in product(shapes, product(("AND", "OR"), repeat=3), (False, True)):
+                expr = shape.format(*ops)
+                sql = "SELECT count(*) AS n FROM pairs HAVING " + (f"NOT ({expr})" if invert else expr)
                 for args in product((n, n+1, None), repeat=4):
                     self.compare_page(ref, db, sql, args)
         self.assertEqual(self.path.read_bytes(), self.image)
@@ -449,6 +454,14 @@ class TypedParameters(unittest.TestCase):
                 sql = ("SELECT y" + source + "count(*) IN (?,NULL) AND min(id)>? "
                        "OR count(*) FILTER (WHERE id>?)>count(*) FILTER (WHERE id<=?) "
                        "OR count(y)=?" + tail)
+                self.compare_page(ref, db, sql, (first, second, boundary, boundary, 0, 2, offset))
+                sql = ("SELECT y,count(*) OVER () AS kept,count(*) AS n" + source +
+                       "(max(id) FILTER (WHERE id<=?)>=? OR min(id) FILTER (WHERE id>?) BETWEEN ? AND ?) "
+                       "AND n>=?" + tail)
+                self.compare_page(ref, db, sql, (first, 2, second, boundary, 6, 2, 2, offset))
+                sql = ("SELECT y" + source + "NOT (count(*) IN (?,NULL) AND (min(id)>? "
+                       "OR count(*) FILTER (WHERE id>?)>count(*) FILTER (WHERE id<=?))) "
+                       "OR NOT count(y)=?" + tail)
                 self.compare_page(ref, db, sql, (first, second, boundary, boundary, 0, 2, offset))
         self.assertEqual(self.path.read_bytes(), self.image)
 

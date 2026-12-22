@@ -15,11 +15,11 @@ disposable files until locking, atomicity, durability and recovery have independ
 The pathless [writer](writer/README.md) and [SQL recovery demo](docs/transactions.md#one-query-two-answers)
 share a parser. Only disposable tests can persist a transaction.
 
-**Next action.** Bind parentheses in src/sql.rt and preserve HAVING precedence in src/group.rt.
-Retain the eight-test cap and bound depth.
-On albums 36–43 compare credits=0 OR credits=tracks AND tracks>=14 with (credits=0 OR credits=tracks) AND tracks>=14.
-The first keeps album 38. The second returns only 36, 37, 39 and 42. Preserve parenthesized label expressions.
-Extend test_having_truth_tables and test_having_alternative_pages. Run make catalogue turso-compare summaries.
+**Next action.** Support numeric truth tests in HAVING. In src/sql.rt guard TRUE and FALSE against shadowing.
+In src/group.rt distinguish a bare NULL measure under NOT from IS NOT TRUE. Compare credits, NOT credits,
+credits IS TRUE and credits = TRUE on albums 36–43. Seven albums have credits but none has exactly one.
+Check grouped and empty inputs in tests/test_group.py and bindings/test_parameters.py. Run make catalogue
+turso-compare summaries.
 
 Run `make test matrix dialect` for reads. [The 358 reads](docs/dialect.md) compare one closed
 snapshot with SQLite. For new matches run `make dialect-record` and review the named changes.
@@ -46,7 +46,7 @@ The C API accepts paths and complete byte images. Column names arrive before sca
   shared library, then the current packages in fresh processes. Set `RATTLESQL_PREVIOUS` to reuse old builds.
   New drivers reject the old engine on import. Node must resolve native symbols before the first query.
 - `make bindings-corpus bindings-node-corpus` compares [91 queries](docs/corpus.md) with SQLite.
-  [1,485 binding cases](bindings/fixture.py) also compare integer, text, BLOB and NULL parameters on both sources.
+  [1,495 binding cases](bindings/fixture.py) also compare integer, text, BLOB and NULL parameters on both sources.
   [BINARY equality](docs/indexes.md#text-and-blob-parameters) can use a covering index.
   `make bindings-indexes` compares the Linux read traces with scans. Byte seeks need BINARY.
   [Parameter slices](bindings/README.md#what-was-checked) have checked bounds and contents.
@@ -316,8 +316,9 @@ languages and the acceptance details are working proposals.
     non-covering index. Preserve SQLite's aggregate order in test_hidden_extremum_key.
     [Compare two aggregates](docs/cli.md#comparing-two-aggregates) before windows. Check test_having_pairs,
     5,400 pages in test_having_pair_pages and [album credits](https://rattlesql.dev/coverage.html#album-credits).
-    [Combine HAVING tests](docs/cli.md#combining-having-conditions) with AND before OR. Check 648 cases in
-    test_having_truth_tables, 2,250 pages in test_having_alternative_pages and 3,000 in test_having_mixed_keys.
+    [Group and negate HAVING tests](https://rattlesql.dev/coverage.html#credit-rule) with 7,776 cases in
+    test_having_truth_tables, 4,500 pages in test_having_alternative_pages and 3,000 in test_having_mixed_keys.
+    Check test_having_nesting_limits and test_having_parentheses before changing the eight-test budget.
     Keep test_hidden_empty_list separate. SQLite 3.46 drops the minimum and 3.53 keeps it. Run make summaries.
     Check [the last five tickets](docs/measurements.md#five-tickets-after-999255-groups) across 2,930 visits.
   - [REAL bounds](docs/cli.md#tables-and-filters) cover price filters, HAVING and fractional rowid ranges.
@@ -437,8 +438,8 @@ languages and the acceptance details are working proposals.
     across splits, rollback, reuse and injected errors. Keep writes disposable until release review.
 
 - [ ] M17. Track compatibility and performance across read-only releases.
-  - [x] RattleSQL matches SQLite on 369 [bound queries](docs/dialect.md#three-engines) and 13,142 rows.
-    Turso 0.8.4 agrees on 367. Track the two [count pages](docs/dialect.md#paging-through-counts) separately.
+  - [x] RattleSQL matches SQLite on 379 [bound queries](docs/dialect.md#three-engines) and 13,167 rows.
+    Turso 0.8.4 agrees on 377. Track the two [count pages](docs/dialect.md#paging-through-counts) separately.
     Preserve the first 52 queries and 269 rows. One query checks all 3,503 titles.
     Run make turso-compare with the checked CLI, Python, installed Node and pyturso 0.8.4 on disposable copies.
     On the first 358 reads, RattleSQL matches 355 in order and 3 reordered. Turso matches 357 and refuses 1.

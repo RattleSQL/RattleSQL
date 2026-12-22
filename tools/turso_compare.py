@@ -264,6 +264,8 @@ def run(app, env):
         ("Next track tests", catalogue.NEXT_ID_TESTS, 12, 38),
         ("Hidden filters", catalogue.HIDDEN_FILTERS, 11, 31),
         ("Album credits", catalogue.CREDIT_COUNTS, 5, 17),
+        ("Credit rules", catalogue.CREDIT_LOGIC, 5, 17),
+        ("Import rules", catalogue.IMPORT_LOGIC, 5, 8),
         ("Import pairs", catalogue.IMPORT_PAIRS, 5, 19),
         ("Import choices", catalogue.IMPORT_CHOICES, 5, 28),
         ("Unique tracks", catalogue.UNIQUE_TRACKS, 6, 8),

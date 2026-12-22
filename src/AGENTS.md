@@ -494,9 +494,10 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   boundaries until selector inputs are recorded. Check test_hidden_extremum_key and test_hidden_extremum_pages.
   Bind both HAVING aggregate operands with group_field, remap both through group_slot before windows,
   then compare the finished values. Check test_having_pairs and test_having_pair_pages.
-  HAVING stores OR alternatives of AND chains. Count tests across chains, finish every aggregate,
-  and let FALSE or NULL try the next chain. Keep BETWEEN's AND inside condition. Verify precedence
-  in test_having_alternatives, test_having_truth_tables and test_having_alternative_pages.
+  Compile HAVING to forward branches. Only patch unfinished exits in the current group or AND chain.
+  NOT swaps connectors and asks each leaf for FALSE. Use Test::truth so NULL proves neither outcome.
+  Bind label operands before opening a Boolean group. Keep BETWEEN's AND inside condition. Check
+  test_having_parentheses, test_having_nesting_limits, test_having_truth_tables and test_having_alternative_pages.
   SQLite 3.46 folds an empty list before choosing a key. Keep 3.53 semantics for hidden aggregates.
   Compare test_hidden_empty_list and test_having_mixed_keys on both versions before changing selection.
   Apply NULL tests after calculation and before pagination.

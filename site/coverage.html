@@ -51,6 +51,11 @@
     @media (max-width: 490px) {
       #album-credits fieldset { display: grid; grid-template-columns: 1fr 1fr; text-align: center; }
     }
+    #credit-rule:not([hidden]) { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin-top: .75rem; }
+    #credit-rule fieldset { display: inline-flex; }
+    #credit-rule label { font-size: .85rem; }
+    #credit-rule .invert { border: 1px solid var(--line); }
+    #credit-bars .focus strong { color: var(--orange); }
     #credit-bars { list-style: none; margin: 0; padding: 0; font: .85rem/1.6 var(--mono); }
     #credit-bars li { display: grid; grid-template-columns: 1fr auto; gap: .25rem; padding: .35rem 0; }
     #credit-bars strong { color: var(--cream); }
@@ -373,10 +378,10 @@
       The three applications run through the CLI, Python and Node.js.</p>
     <details id="engines">
       <summary>SQLite, RattleSQL and Turso</summary>
-      <p>RattleSQL matched SQLite on <strong>369 parameterized queries</strong>.
-        Turso 0.8.4 matched 367. The two differences involve
+      <p>RattleSQL matched SQLite on <strong>379 parameterized queries</strong>.
+        Turso 0.8.4 matched 377. The two differences involve
         <a href="#count-pages">paging through counts</a>.</p>
-      <p>All three agreed on 13,138 rows. Drop the <a href="#parentheses">parentheses</a>,
+      <p>All three agreed on 13,163 rows. Drop the <a href="#parentheses">parentheses</a>,
         check the <a href="#queue">issue queue</a> or pick a <a href="#radio">radio slot</a>.
         Compare <a href="#rates">recordings</a>, <a href="#title-sets">title tracks</a>,
         <a href="#library">search results</a>, <a href="#inventory">table sizes</a>
@@ -392,7 +397,8 @@
       <p>Chinook has 977 tracks with a missing composer. Bind
         <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/cli.md#binding-null">NULL</a>
         to <code>Composer IS ?</code> to find all 977. With <code>Composer = ?</code> you get none.
-        Compare <a href="#compare-credits">two tracks</a> or find <a href="#album-credits">incomplete albums</a>.</p>
+        Compare <a href="#compare-credits">two tracks</a> or find <a href="#album-credits">incomplete albums</a>.
+        Why does a <a href="#credit-rule">12-track album</a> pass a 14-track minimum?</p>
       <p>Both engines matched SQLite on all 63 <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/dialect.md#compound-ordering">compound sorts</a>
         from Turso’s tests and rejected all four invalid queries.</p>
       <p>Here’s how both engines handled a separate sample of 358 queries with SQLite 3.53.1.</p>
@@ -695,6 +701,16 @@ WHERE time('not a time');</pre>
         <input type="radio" name="by-credit" id="complete" value="full credits"><label for="complete">Complete</label>
         <input type="radio" name="by-credit" id="extremes" value="all or none"><label for="extremes">All or none</label>
       </fieldset>
+      <div id="credit-rule" hidden>
+        <span>14-track minimum</span>
+        <fieldset>
+          <legend>Which albums need at least 14 tracks?</legend>
+          <input type="radio" name="track-min" id="min-off" value="all or none" checked><label for="min-off">Off</label>
+          <input type="radio" name="track-min" id="min-full" value="long complete"><label for="min-full">Fully credited</label>
+          <input type="radio" name="track-min" id="min-both" value="long extremes"><label for="min-both">Both</label>
+        </fieldset>
+        <input type="checkbox" id="invert-credits"><label class="invert" for="invert-credits">Invert with NOT</label>
+      </div>
       <div class="plans">
         <ul id="credit-bars" aria-label="Tracks with composer credits"></ul>
         <pre id="album-credit-sql"></pre>

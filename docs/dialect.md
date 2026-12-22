@@ -21,7 +21,7 @@ applying `upper` to a label built by `concat` in a common table expression.
 
 [Compare](https://rattlesql.dev/coverage.html#engines) RattleSQL on main, SQLite 3.53.1 and
 [pyturso 0.8.4](https://pypi.org/project/pyturso/0.8.4/). RattleSQL matched SQLite on
-**369 parameterized queries** and 13,142 rows. Turso matched 367 queries and 13,138 rows,
+**379 parameterized queries** and 13,167 rows. Turso matched 377 queries and 13,163 rows,
 including all 3,503 titles. Two [pages of counts](#paging-through-counts) differed.
 
 The totals exclude a separate sweep of the [import slider](https://rattlesql.dev/coverage.html#import-distinct).
@@ -75,6 +75,8 @@ All three engines agreed on the 616 per-album rows across 77 positions.
 | [Missing album credits](https://rattlesql.dev/coverage.html#album-credits) | 5 | 17 |
 | [Comparing import counts and endpoints](cli.md#comparing-two-aggregates) | 5 | 19 |
 | [Choosing albums with OR](cli.md#combining-having-conditions) | 5 | 28 |
+| [A 14-track minimum](https://rattlesql.dev/coverage.html#credit-rule) | 5 | 17 |
+| [Grouped and negated import checks](cli.md#parentheses-and-not-in-having) | 5 | 8 |
 | [Unique tracks and albums](indexes.md#counting-distinct-albums) | 6 | 8 |
 | [Filtering albums by size](indexes.md#filtering-albums-by-size) | 5 | 12 |
 | [Choosing album sizes](indexes.md#choosing-album-sizes) | 9 | 33 |
@@ -124,7 +126,7 @@ it with its sidecars. A partial result or unexpected error fails the run.
 
 The pinned [Turso file](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/compound-select-orderby.sqltest)
 has 63 valid queries and four invalid ones. RattleSQL and Turso 0.8.4 matched SQLite on all 63
-and rejected all four. These are separate from the 369 bound application requests.
+and rejected all four. These are separate from the 379 bound application requests.
 
 The last gap was `SELECT a + c FROM t1 UNION ALL SELECT a + c FROM t2 ORDER BY a + c`.
 The sort must use the sum. Sorting by the first column alone can reverse two rows.

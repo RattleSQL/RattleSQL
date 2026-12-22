@@ -623,6 +623,7 @@ class GroupTests(DatabaseCase):
                               "n>0 AND min(id)=1 OR n=1 AND max(id)>0",
                               "min(id) FILTER (WHERE id>3) IS NULL OR n>1",
                               "min(id) FILTER (WHERE id>3)=max(id) OR n=2",
+                              "(n=0 OR n=1) AND n<2", "n=1 OR (n=2 AND n<3)",
                               "n IN (NULL,2) OR min(id)<0 OR n NOT BETWEEN NULL AND 0",
                               "n BETWEEN 2 AND 4 AND max(id)>2 OR n=1 AND min(id)>0",
                               "count(*) FILTER (WHERE id<=3)>0 OR count(*) FILTER (WHERE id>3)>0",
@@ -637,17 +638,57 @@ class GroupTests(DatabaseCase):
                      "HAVING sum(v) IS NULL OR sum(v)>count(v) ORDER BY k",
                      "SELECT k FROM t GROUP BY k HAVING (k || min(v)) LIKE '1%' OR count(*)=1 ORDER BY k")
         for expr in ("OR n=0", "n=0 OR OR n>1", "n=1 OR AND n=2", "n=1 OR k=3", "n=1 OR n BETWEEN 1 OR 2",
-                     "(n=0 OR n=1) AND n<2", "n=1 OR (n=2 AND n<3)", "n=1 OR n=0 AND n>2 OR",
+                     "(n=0 OR n=1 AND n<2", "n=1 OR (n=2 AND n<3))", "n=1 OR n=0 AND n>2 OR",
                      " OR ".join(["n=1"] * 9), "n=1 OR " + " AND ".join(["n=1"] * 8)):
             self.cli("SELECT k,count(*) AS n FROM t GROUP BY k HAVING " + expr + " LIMIT 0", error=True)
+
+    def test_having_parentheses(self):
+        # Adapt Turso's nested-parens-and-inside-or regression to grouped rows.
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,k,v); CREATE INDEX ix ON t(k)", 512,
+                    [(1, None, None), (2, 1, 1), (3, 1, None), (4, 2, 1), (5, 2, 2), (6, 3, -1), (7, 4, None)])
+        for hint in ("", "INDEXED BY ix", "NOT INDEXED"):
+            base = f" FROM t {hint} GROUP BY k HAVING "
+            for expr in ("((((min(id)!=5) AND (min(id)=5 OR n>0)) OR n=0) AND (min(id)=6 OR n<0))",
+                         "(n=2 OR min(id)<0) AND (max(id)>4 OR count(k)=0)",
+                         "NOT (n=2 OR (NOT min(id)<4 AND count(k)>0))",
+                         "NOT (n IN (NULL,2) AND (min(id)<4 OR n=2))",
+                         "NOT (n BETWEEN NULL AND 1 OR count(k) IS 0)",
+                         "NOT NOT (min(id) FILTER (WHERE id>4) BETWEEN 4 AND 6 OR n=2)",
+                         "NOT (min(id) FILTER (WHERE id>4) = max(id) OR n<>1)",
+                         "NOT (min(id) FILTER (WHERE id>4) IS max(id) AND (count(k)=0 OR n=1))",
+                         "(n>0 OR n>1) AND (n=1 OR n=2) AND (n=0 OR n=1) AND (n<2 OR n=3)"):
+                self.compare("SELECT k,count(*) AS n" + base + expr + " ORDER BY k",
+                             "SELECT k,count(*) OVER () AS kept,count(*) AS n" + base + expr +
+                             " ORDER BY k DESC LIMIT 2 OFFSET 1")
+        self.compare("SELECT k FROM t GROUP BY k HAVING NOT ((k || count(*)) LIKE '1%' OR count(v)=0) ORDER BY k",
+                     "SELECT k FROM t GROUP BY k HAVING (k || count(*) LIKE '1%' OR count(v)=0) ORDER BY k",
+                     "SELECT k,k || count(*) AS tag FROM t GROUP BY k HAVING NOT (tag GLOB '2*' AND count(v)>0) ORDER BY k",
+                     "SELECT count(*) FROM t WHERE id>99 HAVING NOT (sum(v)>0 OR count(*)>0)",
+                     "SELECT count(*) FROM t WHERE id>99 HAVING NOT (sum(v)>0 AND count(*)>0)",
+                     "SELECT k FROM (SELECT k,v FROM t LIMIT 6) q GROUP BY k "
+                     "HAVING NOT (sum(v) IS NULL OR (sum(v)<0 AND count(v)=1)) ORDER BY k")
+        for label in ("(k || count(*))", "k || count(*)"):
+            self.compare(f"SELECT k FROM t GROUP BY k HAVING ({label} LIKE '1%' AND count(*)=2) ORDER BY k")
+
+    def test_having_nesting_limits(self):
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,k)", 512, [(1, 1), (2, 1)])
+        query = "SELECT k,count(*) AS n FROM t GROUP BY k HAVING "
+        self.compare(query + "(" * 16 + "n=2" + ")" * 16, query + "NOT " * 16 + "n=2")
+        for expr in ("()", "(NOT)", "n>0 AND ()", "(n>0 OR )", "NOT (n=2 AND)", "(n=2) (n=2)",
+                     "(n>0 OR (n=1 AND missing=2))", "n>0 OR NOT (n>0 OR k=2)", "(n=2) IS TRUE",
+                     "n>0 OR ((n>0) AND n IN (1,))", "n>0 OR NOT (count(*) OVER ()=1)",
+                     "(" * 17 + "n=2" + ")" * 17, "NOT " * 17 + "n=2",
+                     " OR ".join(["(n>0 AND n<3)"] * 4) + " OR NOT (n=1)"):
+            self.cli(query + expr + " LIMIT 0", error=True)
 
     def test_having_alternative_overflow(self):
         # All aggregates finish before testing the first arm, even if it wins.
         self.create("CREATE TABLE t(k,v)", rows=[(1, 2**63-1), (1, 1)])
-        sql = "SELECT k FROM t GROUP BY k HAVING count(*)>0 OR sum(v)>0"
-        with closing(sqlite3.connect(self.file)) as db, self.assertRaisesRegex(sqlite3.OperationalError, "overflow"):
-            db.execute(sql).fetchall()
-        self.assertIn("overflow", self.cli(sql, error=True))
+        for expr in ("count(*)>0 OR sum(v)>0", "NOT (count(*)=0 AND (sum(v)>0 OR count(*)>1))"):
+            sql = "SELECT k FROM t GROUP BY k HAVING " + expr
+            with closing(sqlite3.connect(self.file)) as db, self.assertRaisesRegex(sqlite3.OperationalError, "overflow"):
+                db.execute(sql).fetchall()
+            self.assertIn("overflow", self.cli(sql, error=True))
 
     def test_having_identity(self):
         # Move Turso's IS NULL and IS NOT NULL checks to the result of a

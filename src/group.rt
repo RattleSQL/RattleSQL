@@ -140,16 +140,53 @@ pub enum Having {
 }
 
 impl Having {
-    fn accepts(&self, fields: &[Value]) -> Check<bool> {
+    fn truth(&self, fields: &[Value]) -> Check<Option<bool>> {
         let mut a = Value::Null;
         let mut b = Value::Null;
         match self {
-            Having::Test(lhs, test) => test.accepts(lhs.read(fields, &mut a)?),
+            Having::Test(lhs, test) => test.truth(lhs.read(fields, &mut a)?),
             Having::Compare(lhs, op, rhs) => {
                 let left = lhs.read(fields, &mut a)?;
                 let right = rhs.read(fields, &mut b)?;
-                Ok(op.compare(&left.cell(), &right.cell()) == Some(true))
+                Ok(op.compare(&left.cell(), &right.cell()))
             }
+        }
+    }
+}
+
+// Each arm either finishes the predicate or jumps to a later test.
+// Parentheses and NOT cost no work or extra allocations per group.
+pub struct HavingStep {
+    pub test: Having,
+    wanted: bool,
+    pass: Option<usize>,
+    fail: Option<usize>,
+}
+
+impl HavingStep {
+    pub fn new(test: Having, wanted: bool) -> Self {
+        Self { test, wanted, pass: None, fail: None }
+    }
+
+    // Link only unfinished exits. A successful AND operand must try
+    // the next test, as must an unsuccessful OR operand.
+    pub fn link(steps: &mut [Self], start: usize, on_pass: bool) {
+        let next = steps.len();
+        for step in &mut steps[start..] {
+            let exit = if on_pass { &mut step.pass } else { &mut step.fail };
+            if exit.is_none() { *exit = Some(next); }
+        }
+    }
+
+    fn accepts(steps: &[Self], fields: &[Value]) -> Check<bool> {
+        if steps.is_empty() { return Ok(true); }
+        let mut i = 0;
+        loop {
+            let step = &steps[i];
+            let pass = step.test.truth(fields)? == Some(step.wanted);
+            let next = if pass { step.pass } else { step.fail };
+            let Some(target) = next else { return Ok(pass); };
+            i = target;
         }
     }
 }
@@ -164,7 +201,7 @@ pub struct Groups {
     pub index_where: Vec<crate::filter::Step>, // rowid tests left after the key seek
     pub projection: Vec<usize>, // visible positions after an optional window pass
     pub order: Order,
-    pub having: Vec<Vec<Having>>, // OR of nonempty AND chains
+    pub having: Vec<HavingStep>,
 }
 
 fn same(a: &Row, b: &Row, keys: &[(usize, Direction)], real: &[bool]) -> bool {
@@ -1028,16 +1065,7 @@ impl Groups {
     // reference reads a separate raw slot, including on empty input.
     fn qualifies(&self, fields: &mut [Value], expressions: &[(usize, Transform)], room: &mut usize) -> Check<bool> {
         calculate(fields, expressions, room)?;
-        // HAVING only keeps TRUE. FALSE and NULL both end an AND chain,
-        // but the next OR alternative can still keep the group.
-        for chain in &self.having {
-            let mut pass = true;
-            for test in chain {
-                if !test.accepts(fields)? { pass = false; break; }
-            }
-            if pass { return Ok(true); }
-        }
-        Ok(self.having.is_empty())
+        HavingStep::accepts(&self.having, fields)
     }
 
     fn complete(&self, mut fields: Vec<Value>, expressions: &[(usize, Transform)],

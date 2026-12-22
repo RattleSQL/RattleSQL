@@ -2425,10 +2425,34 @@ with just three tracks because it contains track 5. Albums 5 and 6 have no
 tracks in the first ten, so their filtered maximum is NULL. The second
 choice still admits them. Album 1 satisfies both and appears once.
 
-The eight-condition limit covers the entire HAVING clause. Each BETWEEN
-counts once. Parentheses around conditions and NOT around a chain are
-unsupported. All aggregates finish before these tests, so an overflowing
-sum still fails the query even when the first choice would keep the group.
+Put parentheses around the two alternatives to apply the minimum to both.
+Albums 1, 5 and 6 remain. Album 3 drops out.
+
+#### Parentheses and NOT in HAVING
+
+Why does *Heart of the Night* pass a 14-track minimum with just 12 tracks?
+[Try](https://rattlesql.dev/coverage.html#credit-rule) the two rules on
+albums 36–43 using the [credits query](#comparing-two-aggregates).
+
+| HAVING condition | Album IDs |
+|---|---|
+| `credits = 0 OR credits = tracks AND tracks >= 14` | 36, 37, **38**, 39, 42 |
+| `(credits = 0 OR credits = tracks) AND tracks >= 14` | 36, 37, 39, 42 |
+| `NOT ((credits = 0 OR credits = tracks) AND tracks >= 14)` | **38**, 40, 41, 43 |
+
+Album 38 has no composer credits. The first rule admits it regardless of
+length. In the second, every album needs 14 tracks. NOT reverses the result
+for those eight albums because both counts are always known.
+
+A missing value changes that reasoning. `NOT (min(TrackId) FILTER
+(WHERE TrackId > 10) <= 40 OR count(*) < 1)` keeps albums 7 and 8 from the
+first eight albums. Albums 2 and 3 have no tracks after ID 10. Their minimum
+is NULL, so even the negated test cannot admit them.
+
+On main, HAVING allows eight conditions in total, 16 nested groups and
+16 consecutive NOT operators. Each BETWEEN counts once. All aggregates
+finish before these tests, so an overflowing sum still fails the query
+even when the first choice would keep the group.
 
 **An empty list can change the type of a result.** Suppose the same group
 has integer 1 at ID 1 and real 1.0 at ID 2.
