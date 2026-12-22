@@ -63,6 +63,8 @@ def _queue_stops(root, label, args, shrinking):
     import crash
     import sequence
 
+    from sql_crash import partial_queue_leaves
+
     for cut in ("write-3", "synced", "commit"):
         folder = root / f"{label}-{cut}"
         folder.mkdir()
@@ -82,6 +84,8 @@ def _queue_stops(root, label, args, shrinking):
                     # The old interior root is back, but both leaf pages are still missing.
                     data = (interrupted / "transfer.db").read_bytes()
                     crash.require(len(data) == 5 * 4096 and data[8192] == 2, "expected incomplete index")
+                    for prefix in partial_queue_leaves(interrupted, args, original):
+                        yield prefix, prefix.name, original
                 yield interrupted, step, original
         yield folder, cut, None
 

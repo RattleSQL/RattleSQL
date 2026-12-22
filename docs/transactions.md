@@ -32,7 +32,7 @@ The experiment does not establish a proof of transaction atomicity.
 
 Run `make crash-replay` on [Linux](../CONTRIBUTING.md#development-loop). It kills the checked
 Rattle writer at 12 stops, SQLite at five, then interrupts a rollback after both engines have
-written to the same file. It also captures four stages of a [queue rollback](#a-second-crash-during-recovery).
+written to the same file. It also captures four stages of a [queue rollback](#interrupted-queue-recovery).
 Each capture preserves the database and any surviving journal before the next restart.
 
 Copy `.local/dist/rattlesql-crashes.zip` to another machine with Python 3 and its standard
@@ -188,6 +188,11 @@ Another 24 cases stop 1, 2,048 or 4,095 bytes into each of four extension
 pages during growth or after a shrink. Both engines must restore the exact
 original file, including the bytes on the previously removed pages.
 
+Six more cases interrupt [queue recovery](#interrupted-queue-recovery)
+after the root is back. On retry, the kernel writes 1, 2,048 or 4,095
+bytes of page 6 or 7. The test compares the entire file with the expected
+prefix and checks that the journal is intact before retrying again.
+
 Originally the writer published 12 bytes at once. A one-byte limit left
 a partial header that SQLite ignored but Rattle rejected. The writer now
 leaves just the first byte zero until the other 16,407 bytes are synced.
@@ -208,11 +213,12 @@ a different call trips or execution proceeds past the fault.
 | Recovery after database sync | 12 | 12 | 5 | 1 |
 | Truncate and extend during edits and undo | 11 | 11 | 8 | 0 |
 | Index split and collapse during edits and undo | 19 | 19 | 16 | 0 |
+| Resume queue recovery after restoring the root | 17 | 17 | 10 | 1 |
 | Confirm a commit after losing the reply | 1 | 1 | 1 | 0 |
 | [Shared reader](#holding-a-read-lock) | 6 | 6 | 0 | 2 |
 
 On Linux with strace 6.13 and SQLite 3.53.1, the two engines recovered
-identical files in all 100 writer and recovery cases. Eight more injections
+identical files in all 128 writer and recovery cases. Eight more injections
 cover the read-only open, three lock calls and two reads. The database
 stayed unchanged. Only failure on the second read could follow a result.
 
@@ -402,7 +408,7 @@ priority, so both counts must include every job.
 | After syncing the database | 185 | 186 |
 | After commit | 186 | 185 |
 
-### A second crash during recovery
+### Interrupted queue recovery
 
 The first crash happens after the database sync, before commit. The
 [driver fixture](../bindings/fixture.py) then kills the recovery process
@@ -426,7 +432,8 @@ and 3.53.1 both gave these results for a scan of the queue index.
 Only the replay opens a bare copy of the interrupted file. The driver
 tests keep each database beside its journal.
 
-At 18 of those 22 stops the journal still exists. Python and Node refuse
+The journal still exists at 18 of the 22 stops and in all six
+[partial writes](#short-writes). In these 24 cases Python and Node refuse
 the path before reporting column names or rows. The test checks that
 neither file changed. A byte image alone cannot detect the journal, so
 the drivers only receive images after recovery.
@@ -435,6 +442,12 @@ At every stop SQLite and RattleSQL recover independent copies. Both files
 must match uninterrupted recovery byte for byte. The drivers then compare
 the ordered rows, types and column names with a fresh SQLite execution.
 Run `make bindings-test bindings-node` on Linux to repeat the checks.
+
+The [lock test](../transactions/test_batch.py) pauses recovery before
+and after each leaf write, after sync, after journal deletion and at the
+final acknowledgement. At all six stops a second recovery and a SQLite
+read report busy. After SIGKILL the same SQLite connection reads all
+186 jobs. The file matches an independent RattleSQL retry byte for byte.
 
 What if the journal is damaged too? After restoring the root, the
 [test](../transactions/test_batch.py) removes the last byte of one journal

@@ -13,9 +13,9 @@ Keep M15 focused on wrong answers and queries needed by those applications. Defe
 [v0.2.0](docs/release.md) ships a read-only CLI and experimental SDK. Keep the [writer](writer/README.md)
 and [transaction harness](docs/transactions.md) confined to disposable files.
 
-**Next action.** Inject EIO and ENOSPC when recovery retries pages 6 and 7 after undo-3 in a queue merge.
-Extend transactions/faults.py with the named descending queue from sql_crash.queue_edits. Check the journal
-survives and both engines restore the uninterrupted bytes on retry. Run make fault-test crash-verify.
+**Next action.** Hold an unfinished SQLite index cursor across a RattleSQL split and merge attempt.
+Extend transactions/test_existing.py on canonical items. Require busy without a journal, finish the cursor,
+retry each edit, then rerun the cached query on the same SQLite connection. Run make crash-verify.
 Keep existing-file and receipt modes restricted to the canonical items fixture.
 
 ## SQLite replacement gates
@@ -438,7 +438,7 @@ languages and the acceptance details are working proposals.
 
 - [ ] M16. Transactions beyond the fixed fixture.
   - [Repeated splits](docs/transactions.md#repeated-index-splits) matched across 2,048 restarts and two boundaries.
-    Keep the 35 [failed calls](docs/transactions.md#failed-system-calls) for index resizes and undo.
+    Keep [35 resize faults and 28 interrupted queue faults](docs/transactions.md#failed-system-calls).
   - [Named SQL scripts](docs/transactions.md#a-job-queue-with-a-named-index) cover 67 stops on a jobs queue.
     [Shared priorities](docs/transactions.md#tied-priorities) cover 73 more. Both drivers read the interrupted split.
     [DESC](docs/transactions.md#descending-priorities) adds 51 stops. Keep writes disposable until release review.

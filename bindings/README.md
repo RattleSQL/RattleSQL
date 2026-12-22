@@ -405,7 +405,8 @@ against SQLite. It also checks indexed edits, rollback, a second crash
 during recovery and a lost reply. Python and Node also read the same
 [interrupted index split](../docs/transactions.md#tied-priorities) from files and byte images.
 Both check membership and grouped counts after a [descending index](../docs/transactions.md#descending-priorities)
-splits and after it shrinks back to one leaf. They also check [22 recovery stops](../docs/transactions.md#a-second-crash-during-recovery).
+splits and after it shrinks back to one leaf. They check
+[22 recovery stops and six partial writes](../docs/transactions.md#interrupted-queue-recovery).
 To use the checked writer, run
 `make crash-verify` then `RATTLESQL_TX=bazel-bin/transactions/transactions make bindings-test`.
 
