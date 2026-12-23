@@ -13,9 +13,9 @@ Keep M15 focused on wrong answers and queries needed by those applications. Defe
 [v0.2.0](docs/release.md) ships a read-only CLI and experimental SDK. Keep the [writer](writer/README.md)
 and [transaction harness](docs/transactions.md) confined to disposable files.
 
-**Next action.** Extend [snapshot replacement](bindings/README.md#replacing-a-snapshot) with a rejected refresh.
-In bindings/upgrade.py and bindings/node/upgrade.js, swap in a closed WAL-mode copy between two good backups.
-Require no callbacks on rejection and a clean retry. Run make preview-upgrade bindings-test.
+**Next action.** Test schema changes between [closed snapshots](bindings/README.md#replacing-a-snapshot).
+In tools/binding_upgrade.py stage a valid copy with a renamed Album.Title. Require both SDKs to reject the
+stale SQL, read the renamed column, then retry the original on restoration. Run make preview-upgrade bindings-test.
 Keep existing-file and receipt modes restricted to the canonical items fixture.
 
 ## SQLite replacement gates

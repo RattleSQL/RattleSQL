@@ -151,6 +151,36 @@ class Cursors(unittest.TestCase):
             staged.replace(self.path)
             self.assertEqual(fresh.execute(SQL).fetchall(), updated)
 
+    def test_retry_after_closed_wal_replacement(self):
+        rejected = self.path.with_name("wal.db")
+        rejected.write_bytes(self.image)
+        with closing(sqlite3.connect(rejected)) as ref:
+            self.assertEqual(ref.execute("PRAGMA journal_mode=WAL").fetchone(), ("wal",))
+            ref.execute("UPDATE moons SET name='Europa' WHERE id=0")
+            ref.commit()
+            updated = ref.execute(SQL).fetchall()
+            with closing(sqlite3.connect(self.path.with_name("good.db"))) as backup:
+                ref.backup(backup)
+                self.assertEqual(backup.execute("PRAGMA journal_mode=DELETE").fetchone(), ("delete",))
+        self.assertNotEqual(updated[1], ROWS[1])
+        wal_bytes = rejected.read_bytes()
+        self.assertEqual(wal_bytes[18:20], b"\x02\x02")
+        with closing(rattlesql.connect(self.path)) as db:
+            buffered = db.execute(SQL)
+            retry = db.execute(SQL)
+            self.assertEqual(buffered.fetchone(), ROWS[0])
+            rejected.replace(self.path)
+            with self.assertRaisesRegex(rattlesql.OperationalError, "rollback journal mode") as error:
+                retry.execute(SQL)
+            self.assertEqual(error.exception.code, "RSQL_OPEN")
+            self.assertIsNone(retry.description)
+            self.assertEqual(retry.fetchall(), [])
+            self.assertEqual(self.path.read_bytes(), wal_bytes)
+            self.assertEqual(buffered.fetchone(), ROWS[1])
+            self.path.with_name("good.db").replace(self.path)
+            self.assertEqual(retry.execute(SQL).fetchall(), updated)
+            self.assertEqual(buffered.fetchall(), ROWS[2:])
+
     def test_recheck_each_statement(self):
         with closing(rattlesql.connect(self.path)) as db:
             self.assertEqual(db.execute(SQL).fetchall(), ROWS)

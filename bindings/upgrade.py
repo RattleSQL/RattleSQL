@@ -89,7 +89,25 @@ def check_probe(case, read, visit, source, engine, *, interrupt=True):
         assert [tuple(map(type, row)) for row in actual] == [tuple(map(type, row)) for row in expected_rows]
 
 
-def check_replacement(old, new, engine):
+def check_refusal(path, reason, statement, params):
+    sources = [(rattlesql.query, rattlesql.visit, path)]
+    message = "journal or WAL"
+    if reason == "wal-header":
+        message = "rollback journal mode"
+        sources.append((rattlesql.query_image, rattlesql.visit_image, Path(path).read_bytes()))
+    for read, stream, source in sources:
+        seen = []
+        for run in (lambda: read(source, statement, params),
+                    lambda: stream(source, statement, seen.append, params, on_columns=seen.append)):
+            try:
+                run()
+            except rattlesql.OperationalError as exc:
+                assert exc.code == "RSQL_OPEN" and message in str(exc) and not seen, (path, exc)
+            else:
+                raise AssertionError(f"opened {reason} database: {path}")
+
+
+def check_replacement(old, new, wal, engine):
     with TemporaryDirectory() as tmp:
         live, staged = Path(tmp) / "music.db", Path(tmp) / "next.db"
         for target, (source, _) in ((live, old), (staged, new)):
@@ -103,6 +121,14 @@ def check_replacement(old, new, engine):
         assert not rattlesql.visit(live, sql, lambda row: seen.append(row) or False, params)
         assert seen == [tuple(map(unpack, case["rows"][0]))]
         # The cancelled call has returned. Replace only the private, closed copy.
+        rejected = Path(tmp) / "wal.db"
+        rejected.write_bytes(Path(wal).read_bytes())
+        os.utime(rejected, (1700000000, 1700000000))
+        assert rejected.stat().st_size == len(saved)
+        rejected.replace(live)
+        check_refusal(live, "wal-header", sql, params)
+        assert live.read_bytes() == Path(wal).read_bytes() and set(Path(tmp).iterdir()) == {live, staged}
+        check_probe(case, rattlesql.query_image, rattlesql.visit_image, saved, engine, interrupt=False)
         staged.replace(live)
         check_probe(new[1], rattlesql.query, rattlesql.visit, live, engine, interrupt=False)
         check_probe(case, rattlesql.query_image, rattlesql.visit_image, saved, engine, interrupt=False)
@@ -129,21 +155,7 @@ if probe and probe[0] in ("hot", "wal-header"):
     reason, statement, *paths = probe
     assert paths
     for path in paths:
-        sources = [(rattlesql.query, rattlesql.visit, path)]
-        message = "journal or WAL"
-        if reason == "wal-header":
-            message = "rollback journal mode"
-            sources.append((rattlesql.query_image, rattlesql.visit_image, Path(path).read_bytes()))
-        for read, stream, source in sources:
-            seen = []
-            for run in (lambda: read(source, statement),
-                        lambda: stream(source, statement, seen.append, on_columns=seen.append)):
-                try:
-                    run()
-                except rattlesql.OperationalError as exc:
-                    assert exc.code == "RSQL_OPEN" and message in str(exc) and not seen, (path, exc)
-                else:
-                    raise AssertionError(f"opened {reason} database: {path}")
+        check_refusal(path, reason, statement, [])
     sys.exit(0)
 
 path = Path("test.db")
@@ -171,8 +183,8 @@ for read, visit, source in ((rattlesql.query, rattlesql.visit, path),
             assert rows == ([(128,)] if value is not None else [])
 
 if probe:
-    for old, new in json.loads(Path("replacements.json").read_text()):
-        check_replacement(old, new, *probe)
+    for old, new, wal in json.loads(Path("replacements.json").read_text()):
+        check_replacement(old, new, wal, *probe)
     for filename, cases in json.loads(Path("probes.json").read_text()).items():
         path = Path(filename)
         for read, visit, source in ((rattlesql.query, rattlesql.visit, path),

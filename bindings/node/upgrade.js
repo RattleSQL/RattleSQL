@@ -18,20 +18,23 @@ assert.equal(require('rattlesql/package.json').version, expected);
 const library = mode === 'new' || mode === 'old'
   ? path.resolve('node_modules/rattlesql/librattlesql.so') : mode;
 assert(fs.readFileSync('/proc/self/maps', 'utf8').includes(fs.realpathSync(library)));
+function checkRefusal(file, closed, statement, params) {
+  const sources = [[query, visit, file]];
+  if (closed) sources.push([queryImage, visitImage, fs.readFileSync(file)]);
+  const refused = { code: 'RSQL_OPEN', message: closed ? /rollback journal mode/ : /journal or WAL/ };
+  for (const [read, stream, source] of sources) {
+    const seen = [];
+    assert.throws(() => read(source, statement, params), refused);
+    assert.throws(() => stream(source, statement, row => seen.push(row), params, names => seen.push(names)), refused);
+    assert.deepEqual(seen, []);
+  }
+}
+
 if (probe === 'hot' || probe === 'wal-header') {
   const [statement, ...files] = args;
   assert(files.length);
   for (const file of files) {
-    const sources = [[query, visit, file]];
-    const closed = probe === 'wal-header';
-    if (closed) sources.push([queryImage, visitImage, fs.readFileSync(file)]);
-    const refused = { code: 'RSQL_OPEN', message: closed ? /rollback journal mode/ : /journal or WAL/ };
-    for (const [read, stream, source] of sources) {
-      const seen = [];
-      assert.throws(() => read(source, statement), refused);
-      assert.throws(() => stream(source, statement, row => seen.push(row), [], names => seen.push(names)), refused);
-      assert.deepEqual(seen, []);
-    }
+    checkRefusal(file, probe === 'wal-header', statement, []);
   }
   process.exit(0);
 }
@@ -111,7 +114,7 @@ function checkProbes(read, stream, source, cases, interrupt = true) {
   }
 }
 
-function checkReplacement(old, next) {
+function checkReplacement(old, next, wal) {
   const dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'rattlesql-swap-'));
   try {
     const live = path.join(dir, 'music.db');
@@ -126,6 +129,15 @@ function checkReplacement(old, next) {
     const seen = [];
     assert.equal(visit(live, sql, row => { seen.push(row); return false; }, params.map(unpack)), false);
     assert.deepEqual(seen, [rows[0].map(unpack)]);
+    const rejected = path.join(dir, 'wal.db');
+    fs.copyFileSync(wal, rejected);
+    fs.utimesSync(rejected, 1700000000, 1700000000);
+    assert.equal(fs.statSync(rejected).size, saved.length);
+    fs.renameSync(rejected, live);
+    checkRefusal(live, true, sql, params.map(unpack));
+    assert.deepEqual(fs.readFileSync(live), fs.readFileSync(wal));
+    assert.deepEqual(fs.readdirSync(dir).sort(), ['music.db', 'next.db']);
+    checkProbes(queryImage, visitImage, saved, [old[1]], false);
     fs.renameSync(staged, live);
     checkProbes(query, visit, live, [next[1]], false);
     checkProbes(queryImage, visitImage, saved, [old[1]], false);
@@ -140,8 +152,8 @@ function checkReplacement(old, next) {
 }
 
 if (probe) {
-  for (const [old, next] of JSON.parse(fs.readFileSync('replacements.json', 'utf8'))) {
-    checkReplacement(old, next);
+  for (const [old, next, wal] of JSON.parse(fs.readFileSync('replacements.json', 'utf8'))) {
+    checkReplacement(old, next, wal);
   }
   for (const [file, cases] of Object.entries(JSON.parse(fs.readFileSync('probes.json', 'utf8')))) {
     const image = fs.readFileSync(file);

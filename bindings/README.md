@@ -298,14 +298,20 @@ album. Which title will you see when you retry?
 | Source | First album on retry |
 | --- | --- |
 | Saved bytes | Retry remaster II |
-| Same path after replacement | Retry remaster III |
+| Closed WAL-mode file at the same path | `RSQL_OPEN` before any columns or rows |
+| Standalone backup at the same path | Retry remaster III |
 | Missing path | `RSQL_OPEN` before any columns or rows |
 | Original file restored | Retry remaster II |
 
 `make preview-upgrade` runs four pairs of recovered Chinook backups in
-Python and Node. Both files in each pair have the same size and modification
-time. After cancellation returns, the test renames a closed backup over
-the old one, then checks both album rows and their types against SQLite.
+Python and Node. After cancellation, each driver gets a closed WAL-mode
+copy of the new catalogue, then a standalone backup with the same rows.
+All files have the same size and modification time. Both drivers reject
+the WAL-mode path and bytes, then return both albums from the backup
+with SQLite’s values and types. No process restart is needed.
+
+In Python, a failed `execute` clears that cursor’s rows and column names.
+A separate cursor can finish reading its original buffered results.
 
 Replace only standalone snapshots between calls. Keep a byte image if
 several queries need the same version. The reader takes no locks.

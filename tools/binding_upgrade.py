@@ -230,7 +230,8 @@ def verify(app, previous):
                 for path in paths:
                     with closing(sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
                         clean[str(path)] = [sqlite_case(db, sql, [], shared=True)]
-                with upgrade_cases.recovered_music(music, refuse) as (restored, committed), \
+                with TemporaryDirectory() as refresh, \
+                        upgrade_cases.recovered_music(music, refuse) as (restored, committed), \
                         upgrade_cases.wal_music(app / "music.db", refuse) as wal_paths, \
                         upgrade_cases.retry_music(app / "music.db", refuse) as retries:
                     clean[str(restored)] = catalogue_cases(restored)
@@ -317,7 +318,17 @@ def verify(app, previous):
                         old_album, new_album = (case["rows"] for _, case in pair)
                         if old_album[0] == new_album[0] or old_album[1:] != new_album[1:]:
                             raise ValueError("expected only the first album to change")
-                        replacements.append(pair)
+                        # Change only the journal mode on a private copy of the new catalogue.
+                        wal = Path(refresh) / f"refresh-{i}.db"
+                        shutil.copyfile(exact, wal)
+                        with closing(sqlite3.connect(wal)) as db:
+                            if db.execute("PRAGMA journal_mode=WAL").fetchone() != ("wal",):
+                                raise ValueError("could not stage WAL refresh")
+                        if any(wal.parent.glob(wal.name + "-*")) or wal.read_bytes()[18:20] != bytes((2, 2)):
+                            raise ValueError("expected a closed WAL-mode file without sidecars")
+                        if catalogue_cases(wal) != clean[str(exact)]:
+                            raise ValueError("journal mode change altered catalogue results")
+                        replacements.append([*pair, str(wal)])
                     (app / "replacements.json").write_text(json.dumps(replacements))
                     (app / "probes.json").write_text(json.dumps(clean))
                     run(*command, *probe, **overrides)
@@ -337,7 +348,7 @@ def verify(app, previous):
         folder, released = released_packages(app)
         install(folder, py_version, js_version, released)
         result = (f"SQLite {sqlite3.sqlite_version}, four driver/library combinations, "
-                  "16 Chinook queries across 70 snapshots including 44 WAL reuse views, four same-path replacements, "
+                  "16 Chinook queries across 70 snapshots including 44 WAL reuse views, four rejected WAL refreshes and retries, "
                   f"65,537 events, eight text ranges, 15 transfer stops (SQLite writer {producer})")
     else:
         py_version, js_version = OLD_PYTHON, OLD_NODE
