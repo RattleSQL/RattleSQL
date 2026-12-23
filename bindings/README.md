@@ -320,9 +320,10 @@ In Python, a failed `execute` clears that cursor’s rows and column names.
 A separate cursor keeps its original column names and buffered rows.
 
 The engine on `main` also reads [older rows after ADD COLUMN](../docs/cli.md#reading-rows-written-before-add-column).
-On a separate Chinook copy, the upgrade check adds a nullable score and
-updates one album. Both drivers must return NULL for the untouched album
-and integer 8 for the updated one, from both a path and saved bytes.
+On a separate Chinook copy, the upgrade check adds columns with no default,
+`DEFAULT NULL` and `DEFAULT (NULL)`. Both drivers read NULLs on the untouched
+album. On the updated album they distinguish integer 0 and the text `'NULL'`
+from SQL NULL. The checks cover paths and saved bytes.
 The v0.2.0 engine still rejects short records.
 
 Replace only standalone snapshots between calls. Keep a byte image if

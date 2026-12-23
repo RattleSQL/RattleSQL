@@ -13,7 +13,8 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   For new modules keep the crate split in [Bazel](../BUILD.bazel) and [the fast build](../tools/build) aligned.
 - Normalize missing nullable suffixes in tree.rt only after validating the entire physical row.
   Keep Bounds.required independent of projected slots and carry it through joins and index probes.
-  Before accepting DEFAULT clauses, implement their missing-field semantics. Run test_added_columns.
+  Only accept a NULL token as a default until other missing-field values are implemented. Quoted NULL
+  and names starting with non-ASCII spaces can be text. Run test_added_columns and writer-fast-test.
 - Record projected names from the logical schema before remapping slots for an index or WITHOUT ROWID.
   Validate every qualifier against the visible table alias. An AS label can change ORDER BY resolution,
   but a qualified key must always refer to a source column. Check both cases against SQLite.
