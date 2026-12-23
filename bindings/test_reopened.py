@@ -36,11 +36,30 @@ class Recovery(unittest.TestCase):
             rattlesql.connect(path)
         self.assertEqual((path.read_bytes(), log.read_bytes()), before)
 
-    def test_upgrade_transfers(self):
-        def refuse(paths, sql):
-            for path in paths:
-                self.refuse_sidecar(path, sql)
+    def test_catalogue_recovery(self):
+        # Use the same two-page edit as the pinned SDK run without downloading Chinook.
+        with TemporaryDirectory() as tmp:
+            music = Path(tmp) / "music.db"
+            with closing(sqlite3.connect(music)) as db:
+                db.executescript("""CREATE TABLE Artist(ArtistId INTEGER PRIMARY KEY, Name TEXT);
+                    CREATE TABLE Album(AlbumId INTEGER PRIMARY KEY, Title TEXT);
+                    INSERT INTO Artist VALUES(1, 'AC/DC');
+                    INSERT INTO Album VALUES(1, 'For Those About To Rock We Salute You');""")
+            before = music.read_bytes()
+            seed = Path(tmp) / "seed"
+            upgrade_cases.prepare_music(seed, music)
+            with upgrade_cases.recovered_music(seed, self.refuse_paths) as paths:
+                for path in paths:
+                    with closing(sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
+                        for sql in (upgrade_cases.ARTIST, upgrade_cases.ALBUM):
+                            self.compare_query(path, sql, db, ())
+            self.assertEqual(music.read_bytes(), before)
 
+    def refuse_paths(self, paths, sql):
+        for path in paths:
+            self.refuse_sidecar(path, sql)
+
+    def test_upgrade_transfers(self):
         def read(paths, sql):
             for path in paths:
                 with closing(sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
@@ -49,7 +68,7 @@ class Recovery(unittest.TestCase):
         with TemporaryDirectory() as temp:
             seed = Path(temp) / "seed"
             upgrade_cases.prepare(seed)
-            upgrade_cases.exercise(seed, refuse, read)
+            upgrade_cases.exercise(seed, self.refuse_paths, read)
 
     def test_transfer(self):
         for cut in crash.CUTS:

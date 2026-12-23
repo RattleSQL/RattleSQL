@@ -1,6 +1,7 @@
 """Exercise Linux package upgrades from integer-only drivers or the published SDK."""
 import argparse
 from contextlib import closing
+from functools import partial
 from hashlib import sha256
 import json
 import os
@@ -112,6 +113,10 @@ def preview_probes(app, db):
     # Keep the application queries on an unmodified copy of the pinned file.
     music = app / "music.db"
     shutil.copyfile(corpus.chinook(), music)
+    return {"test.db": cases, music.name: catalogue_cases(music)}
+
+
+def catalogue_cases(music):
     requests = json.loads((ROOT / "site/catalogue.json").read_text())
     if len(requests) != 16 or len({r["name"] for r in requests}) != 16:
         raise ValueError("review the Chinook upgrade cases")
@@ -119,7 +124,7 @@ def preview_probes(app, db):
         songs = [sqlite_case(ref, r["sql"], r["params"], shared=True) for r in requests]
     if [r["name"] for r, case in zip(requests, songs) if not case["rows"]] != ["missing track"]:
         raise ValueError("unexpected empty catalogue result")
-    return {"test.db": cases, music.name: songs}
+    return songs
 
 
 def c_transfers(folder, runtime, exercise):
@@ -183,13 +188,14 @@ def verify(app, previous):
                          "INSERT INTO t VALUES(128,'Titan',X'00FF'),(42,NULL,NULL);")
         if preview:
             probes = preview_probes(app, db)
-            sys.path.append(str(ROOT / "transactions"))
-            import upgrade_cases
-            seed = app / "transfers"
-            producer = upgrade_cases.prepare(seed)
-
-            def transfers(refuse, read):
-                upgrade_cases.exercise(seed, refuse, read)
+    if preview:
+        sys.path.append(str(ROOT / "transactions"))
+        import upgrade_cases
+        seed = app / "transfers"
+        producer = upgrade_cases.prepare(seed)
+        transfers = partial(upgrade_cases.exercise, seed)
+        music = app / "catalogue"
+        upgrade_cases.prepare_music(music, app / "music.db")
     original = {path: corpus.fingerprint(path) for path in app.glob("*.db")}
     venv = app / "venv"
     run(os.getenv("RATTLESQL_PYTHON", sys.executable), "-I", "-m", "venv", "--without-pip", venv)
@@ -221,8 +227,13 @@ def verify(app, previous):
                 for path in paths:
                     with closing(sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
                         clean[str(path)] = [sqlite_case(db, sql, [], shared=True)]
-                (app / "probes.json").write_text(json.dumps(clean))
-                run(*command, *probe, **overrides)
+                with upgrade_cases.recovered_music(music, refuse) as (restored, committed):
+                    clean[str(restored)] = catalogue_cases(restored)
+                    clean[str(committed)] = catalogue_cases(committed)
+                    if clean[str(restored)] != clean["music.db"] or clean[str(committed)] == clean["music.db"]:
+                        raise ValueError("expected only the commit to change the catalogue")
+                    (app / "probes.json").write_text(json.dumps(clean))
+                    run(*command, *probe, **overrides)
 
             if preview:
                 transfers(refuse, read)
@@ -238,8 +249,9 @@ def verify(app, previous):
             raise ValueError("an upgrade requires distinct package versions")
         folder, released = released_packages(app)
         install(folder, py_version, js_version, released)
-        result = (f"SQLite {sqlite3.sqlite_version}, four driver/library combinations, 16 Chinook queries, "
-                  f"65,537 events, eight text ranges, five hot journals and a commit (SQLite writer {producer})")
+        result = (f"SQLite {sqlite3.sqlite_version}, four driver/library combinations, "
+                  "16 Chinook queries before editing, after rollback and after commit, "
+                  f"65,537 events, eight text ranges, five hot transfers and a commit (SQLite writer {producer})")
     else:
         py_version, js_version = OLD_PYTHON, OLD_NODE
         result = "old ABI and stale library rejection"

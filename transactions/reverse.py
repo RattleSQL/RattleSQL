@@ -1,4 +1,5 @@
 """Kill SQLite between cache flushes and recover the resulting files in Rattle."""
+from contextlib import contextmanager
 from ctypes import CDLL, byref, c_char_p, c_int, c_void_p
 import json
 from pathlib import Path
@@ -29,9 +30,9 @@ def checkpoint(name):
     crash.require(sys.stdin.buffer.read(1) == b"+", "missing acknowledgement")
 
 
-def worker():
-    data = sys.stdin.buffer.read(4 * 4096)
-    crash.require(len(data) == 4 * 4096, "missing fixture")
+@contextmanager
+def transaction(data):
+    """Start a SQLite writer in a fresh worker directory, never on a caller's file."""
     with Path("transfer.db").open("xb") as fresh:
         fresh.write(data)
     lib = library()
@@ -42,20 +43,30 @@ def worker():
     def sql(stmt):
         crash.require(lib.sqlite3_exec(db, stmt, None, None, None) == 0, stmt)
 
+    def flush():
+        crash.require(lib.sqlite3_db_cacheflush(db) == 0, "SQLite flush failed")
+
     try:
         sql(b"PRAGMA journal_mode=DELETE; PRAGMA synchronous=FULL; BEGIN IMMEDIATE")
+        yield sql, flush
+    finally:
+        lib.sqlite3_close(db)
+
+
+def worker():
+    data = sys.stdin.buffer.read(4 * 4096)
+    crash.require(len(data) == 4 * 4096, "missing fixture")
+    with transaction(data) as (sql, flush):
         sql(b"UPDATE accounts SET credits=credits-40 WHERE id=1")
         checkpoint("cached-debit")
-        crash.require(lib.sqlite3_db_cacheflush(db) == 0, "debit flush failed")
+        flush()
         checkpoint("flushed-debit")
         sql(b"UPDATE accounts SET credits=credits+40 WHERE id=2")
         checkpoint("cached-credit")
-        crash.require(lib.sqlite3_db_cacheflush(db) == 0, "credit flush failed")
+        flush()
         checkpoint("flushed-credit")
         sql(b"COMMIT")
         checkpoint("committed")
-    finally:
-        lib.sqlite3_close(db)
 
 
 def stop(folder, cut):

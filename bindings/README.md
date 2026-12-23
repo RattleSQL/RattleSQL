@@ -136,6 +136,12 @@ Both driver versions run the [16 Chinook queries](../site/catalogue.json)
 with both engines. Each combination checks column names and typed rows
 against SQLite with buffered and streaming reads, by path and byte image.
 
+What if SQLite crashes while renaming an artist and an album? The test
+flushes both edits to a disposable Chinook copy. Kill SQLite before commit
+and the drivers refuse the file until SQLite recovers it. All 16 results
+then match the original. Kill SQLite just after commit and four results
+change, including the join that returns both names.
+
 What changes when you swap the engine? This query reads 65,537 events.
 One event has a missing number. Pass `[1, 50000, 10000]`.
 
