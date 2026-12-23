@@ -120,6 +120,13 @@ def distinct_counts(trees):
            "WHERE batch>=?", [1], trees["batch"], (GROUP_ROWS, 1, 99994))
     yield ("Batch winner", "SELECT id,count(batch),max(batch) FROM events INDEXED BY by_batch "
            "WHERE batch BETWEEN ? AND ?", [1, 99994], trees["batch"], (999903, GROUP_ROWS, 99994))
+    yield ("Batch filters", "SELECT count(*) FILTER (WHERE id>?),min(batch) FILTER (WHERE id>=?),"
+           "max(batch) FILTER (WHERE id<=?),max(batch) FILTER (WHERE id>?) "
+           "FROM events INDEXED BY by_batch WHERE batch>=?",
+           [999903, 999905, 999900, GROUP_ROWS, 1], trees["batch"], (97, 99991, 99990, None))
+    yield ("Later winner", "SELECT id,count(batch) FILTER (WHERE batch=?),max(batch) FILTER (WHERE id>?) "
+           "FROM events INDEXED BY by_batch WHERE batch>=?",
+           [99994, 999903, 1], trees["batch"], (999907, 25, 99994))
     yield ("Category bounds", "SELECT count(*),min(category),max(category) FROM events INDEXED BY by_category "
            "WHERE category BETWEEN ? AND ?", [256, 383], (trees["category"][0], 328, 120743), (120743, 256, 383))
     yield ("Code totals", "SELECT count(DISTINCT code),sum(code BETWEEN ? AND ?),"

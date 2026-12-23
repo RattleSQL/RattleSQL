@@ -630,6 +630,12 @@ GROUP_CASES += INVOICE_KEYS + COUNTRY_BANDS + BILLING_FLAGS + UNIQUE_TRACKS + AL
      "WHERE AlbumId BETWEEN ? AND ?", [1, 8], (1, 2, 1)),
     ("last album with count", "SELECT TrackId,max(AlbumId),count(*) FROM Track INDEXED BY IFK_TrackAlbumId "
      "WHERE AlbumId BETWEEN ? AND ?", [1, 8], (1, 2, 76)),
+    ("filtered album winner", "SELECT TrackId,max(AlbumId) FILTER (WHERE TrackId>?),"
+     "count(*) FILTER (WHERE AlbumId=?) FROM Track INDEXED BY IFK_TrackAlbumId "
+     "WHERE AlbumId BETWEEN ? AND ?", [63, 8, 1, 8], (1, 2, 76)),
+    ("no qualifying album", "SELECT TrackId,max(AlbumId) FILTER (WHERE TrackId>?),"
+     "count(*) FILTER (WHERE AlbumId=?) FROM Track INDEXED BY IFK_TrackAlbumId "
+     "WHERE AlbumId BETWEEN ? AND ?", [76, 8, 1, 8], (1, 2, 76)),
     ("both counts index", ALBUM_AND_TRACK_COUNTS.format(" INDEXED BY IFK_TrackAlbumId"), [1, 8], (1, 2, 76)),
     ("both counts scan", ALBUM_AND_TRACK_COUNTS.format(" NOT INDEXED"), [1, 8], (1, 58, 3503)),
     ("unfinished index", UNFINISHED.format(" INDEXED BY IFK_TrackAlbumId"), [10, 1, 8, 10], (6, 2, 76)),

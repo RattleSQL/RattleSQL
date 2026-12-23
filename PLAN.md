@@ -13,9 +13,9 @@ Keep M15 focused on wrong answers and queries needed by those applications. Defe
 [v0.2.0](docs/release.md) ships a read-only CLI and experimental SDK. Keep the [writer](writer/README.md)
 and [transaction harness](docs/transactions.md) confined to disposable files.
 
-**Next action.** Stream independently filtered MIN/MAX and counts on forced numeric ranges in src/group.rt.
-Keep the first qualifying tie per measure, the first row if no winner qualifies and NULL for an empty extremum.
-Extend test_range_summary_single_tie and tools/indexes.py. Run make verify summaries bindings-test.
+**Next action.** Extend forced indexed MIN/MAX to BINARY text intervals in src/sql.rt and src/group.rt.
+Reuse Test::text_span, keep the existing exclusions and test ties, empty strings, overflow keys and mixed FILTER.
+Check test_range_filter_winners, make verify summaries text-seeks and the by_code tree in tools/indexes.py.
 Keep existing-file and receipt modes restricted to the canonical items fixture.
 
 ## SQLite replacement gates

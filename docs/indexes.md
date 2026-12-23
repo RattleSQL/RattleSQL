@@ -451,17 +451,34 @@ an integer and an equal real.
 
 The highest batch number occurs 25 times. Asking for `id, count(batch), max(batch)`
 returns ID 999903, the first row of that batch in index order.
-An aggregate with its own FILTER still uses the 65,536-row buffer.
+
+What happens when that row is ineligible?
+
+```sql
+SELECT id,
+       count(batch) FILTER (WHERE batch = 99994),
+       max(batch) FILTER (WHERE id > 999903)
+FROM events INDEXED BY by_batch
+WHERE batch >= 1;
+```
+
+The result is `[999907, 25, 99994]`. The count includes all 25 rows.
+Only the maximum skips the first tied row, so SQLite and RattleSQL
+both return the next ID. This takes one pass over the same 2,855 pages.
+Each filtered extremum keeps one winning key and rowid. Live winners
+share a 16 MiB text and BLOB budget. If no row qualifies for the maximum,
+the maximum is NULL and the bare ID comes from the first row in the range.
+An empty range yields a NULL ID too.
 
 Run `make summaries` to compare the checked CLI, Python and Node with
 SQLite on the same 4 KiB-page file. `make indexes` also checks the answers
 against a SQLite table scan.
 
-On Linux x86-64 with a SQLite 3.53.1 fixture, the checked CLI peaked at
-2,092, 2,152 and 2,220 KiB RSS on the query above. Those are whole-process
-measurements. They exclude fixture creation. To repeat after `make proof`,
-run `RATTLESQL_BIN=bazel-bin/rattlesql python3 tools/footprint.py --index-groups`
-and look for `Batch bounds`.
+On Linux x86-64 with a SQLite 3.53.1 fixture, the checked CLI used
+2,156 KiB peak RSS for the first query (`Batch bounds`) and 2,220 KiB for
+the second (`Later winner`). These are medians of three whole-process
+runs, excluding fixture creation. To repeat after `make proof`, run
+`RATTLESQL_BIN=bazel-bin/rattlesql python3 tools/footprint.py --index-groups`.
 
 ## Aggregating one key
 
