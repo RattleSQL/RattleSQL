@@ -177,6 +177,71 @@ REPLACEMENT = (EDITED[0], "Studio session")
 WAL_CUTS = ("pinned", "spilled", "second", "released", "replacement")
 
 
+RETRIED = (SECOND[0], "Retry session")
+
+
+def expect_busy(peer, statement, code):
+    try:
+        peer.execute(statement)
+    except sqlite3.OperationalError as exc:
+        if sys.version_info >= (3, 11):
+            crash.require(exc.sqlite_errorcode == code, (statement, exc.sqlite_errorname))
+        else:
+            crash.require(str(exc) == "database is locked", (statement, exc))
+    else:
+        raise AssertionError(f"unexpected write access: {statement}")
+
+
+@contextmanager
+def retry_music(source, refuse):
+    """Keep the peer's stale view, rollback, retry and restart independently observable."""
+    with TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        shutil.copyfile(source, root / "seed.db")
+        path = root / "wal/live.db"
+        uri = path.as_uri() + "?mode=rw"
+        stale, rolled, committed, reopened = (root / f"{name}.db" for name in
+                                              ("stale", "rolled", "committed", "reopened"))
+        update = "UPDATE Album SET Title='Retry session' WHERE AlbumId=1"
+        with crash.child(root, str(Path(__file__).resolve()), "--spill-worker", writer=sys.executable) as writer:
+            crash.step(writer, "pinned")
+            with closing(sqlite3.connect(uri, uri=True, timeout=0, isolation_level=None)) as peer:
+                crash.resume(writer)
+                crash.step(writer, "spilled")
+                expect_busy(peer, "BEGIN IMMEDIATE", 5)  # SQLITE_BUSY
+                crash.require(not peer.in_transaction, "busy BEGIN opened a transaction")
+                peer.execute("BEGIN")
+                crash.require(titles(peer) == EDITED, "uncommitted edit leaked")
+                crash.resume(writer)
+                crash.step(writer, "second")
+                expect_busy(peer, update, 517)  # SQLITE_BUSY_SNAPSHOT
+                crash.require(peer.in_transaction and titles(peer) == EDITED, "lost stale view")
+                backup(peer, stale)
+                peer.execute("ROLLBACK")
+                for finish, target in (("ROLLBACK", rolled), ("COMMIT", committed)):
+                    peer.execute("BEGIN IMMEDIATE")
+                    crash.require(titles(peer) == SECOND, "retry did not see the latest commit")
+                    crash.require(peer.execute(update).rowcount == 1 and titles(peer) == RETRIED, "retry failed")
+                    peer.execute(finish)
+                    expected = SECOND if finish == "ROLLBACK" else RETRIED
+                    crash.require(titles(peer) == expected, finish)
+                    backup(peer, target)
+            # No peer descriptors remain. The child still pins the old view.
+            crash.kill(writer)
+        before = images(root)
+        refuse([path], ARTIST)
+        crash.require(images(root) == before, "reader touched the interrupted retry")
+        replay = wal_capture.replay(before[path][1], before[path.with_name("live.db-wal")][1])
+        with closing(sqlite3.connect(uri, uri=True, timeout=0)) as db:
+            crash.require(titles(db) == RETRIED, "retry lost on reopen")
+            backup(db, reopened)
+            crash.require(db.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone() == (0, 0, 0), "busy restart")
+        crash.require(path.read_bytes() == replay, "retry checkpoint differs from SQLite")
+        clean = images(root)
+        yield stale, rolled, committed, reopened
+        crash.require(images(root) == clean, "driver modified retry files")
+
+
 def spill(writer, reader, original, savepoint, tiny):
     size = writer.execute("PRAGMA page_size").fetchone()[0]
     writer.execute("PRAGMA cache_size=8" if savepoint and not tiny else "PRAGMA cache_size=3")

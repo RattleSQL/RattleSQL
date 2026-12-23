@@ -231,7 +231,8 @@ def verify(app, previous):
                     with closing(sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
                         clean[str(path)] = [sqlite_case(db, sql, [], shared=True)]
                 with upgrade_cases.recovered_music(music, refuse) as (restored, committed), \
-                        upgrade_cases.wal_music(app / "music.db", refuse) as wal_paths:
+                        upgrade_cases.wal_music(app / "music.db", refuse) as wal_paths, \
+                        upgrade_cases.retry_music(app / "music.db", refuse) as retries:
                     clean[str(restored)] = catalogue_cases(restored)
                     clean[str(committed)] = catalogue_cases(committed)
                     changed = {a["name"] for a, b in zip(clean["music.db"], clean[str(committed)]) if a != b}
@@ -255,6 +256,14 @@ def verify(app, previous):
                     changes = {a["name"] for a, b in zip(clean[str(committed)], replacement) if a != b}
                     if changes != {"artist albums", "album artist"} or replacement != clean[str(results["trimmed"])]:
                         raise ValueError(f"unexpected savepoint results: {changes}")
+                    stale, rolled, retried, reopened = retries
+                    for path in retries:
+                        clean[str(path)] = catalogue_cases(path)
+                    if clean[str(stale)] != clean[str(committed)] or clean[str(rolled)] != clean[str(second)]:
+                        raise ValueError("stale or rolled-back results differ from the committed controls")
+                    changes = {a["name"] for a, b in zip(clean[str(second)], clean[str(retried)]) if a != b}
+                    if changes != {"artist albums", "album artist"} or clean[str(retried)] != clean[str(reopened)]:
+                        raise ValueError(f"unexpected retry results: {changes}")
                     (app / "probes.json").write_text(json.dumps(clean))
                     run(*command, *probe, **overrides)
 
@@ -273,7 +282,7 @@ def verify(app, previous):
         folder, released = released_packages(app)
         install(folder, py_version, js_version, released)
         result = (f"SQLite {sqlite3.sqlite_version}, four driver/library combinations, "
-                  "16 Chinook queries across 14 snapshots including five WAL restarts and three controls, "
+                  "16 Chinook queries across 18 snapshots including four competing-writer views, "
                   f"65,537 events, eight text ranges, 15 transfer stops (SQLite writer {producer})")
     else:
         py_version, js_version = OLD_PYTHON, OLD_NODE

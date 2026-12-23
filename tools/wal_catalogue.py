@@ -13,6 +13,18 @@ from dialect import compare
 from matrix import BINARY, ROOT, arguments
 
 
+def check_snapshot(path, requests):
+    with closing(sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
+        pair = upgrade_cases.titles(db)
+        for request in requests:
+            sql, params = request["sql"], request["params"]
+            result = subprocess.run([BINARY, path, sql, *arguments(params)], capture_output=True,
+                                    text=True, timeout=10)
+            if compare(result, db.execute(sql, params), sql) != "match":
+                raise ValueError((path.name, request["name"]))
+    return pair
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--tiny-cache", action="store_true", help="repeat savepoints with three cache pages")
@@ -27,6 +39,10 @@ def main():
             result = subprocess.run([BINARY, path, sql], capture_output=True, timeout=10)
             if result.returncode != 1 or result.stdout or b"journal or WAL" not in result.stderr:
                 raise ValueError(f"expected a path refusal for {path}")
+
+    def measure(paths, sql):
+        refuse(paths, sql)
+        for path in paths:
             # The captured pair lives under <cut>/wal. Damaged twins use their variant name.
             name = path.parent.parent.name if path.parent.name == "wal" else path.parent.name
             lengths[name] = path.with_name(path.name + "-wal").stat().st_size
@@ -42,21 +58,26 @@ def main():
         root = Path(tmp)
         music = corpus.chinook()
         for cut in upgrade_cases.WAL_CUTS:
-            for path in upgrade_cases.interrupted_backup(root / cut, music, refuse, cut, root, tiny=args.tiny_cache):
+            for path in upgrade_cases.interrupted_backup(root / cut, music, measure, cut, root, tiny=args.tiny_cache):
                 name = path.stem.removeprefix("restart-")
-                with closing(sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
-                    title = upgrade_cases.titles(db)[1]
-                    for request in requests:
-                        sql, params = request["sql"], request["params"]
-                        result = subprocess.run([BINARY, path, sql, *arguments(params)], capture_output=True,
-                                                text=True, timeout=10)
-                        if compare(result, db.execute(sql, params), sql) != "match":
-                            raise ValueError((name, request["name"]))
+                _, title = check_snapshot(path, requests)
                 observed.append(name)
                 print(f"{labels[name]:25} {lengths[name]:10,}   {title:19}  16/16")
     if observed != list(labels) or lengths["short"] + 1 != lengths["second"] or lengths["flipped"] != lengths["second"]:
         raise ValueError(f"unexpected WAL captures: {observed} {lengths}")
     print("All eight offline RattleSQL checkpoints matched SQLite byte for byte.")
+    print("\nCompeting writer          Artist             Album                CLI queries")
+    with upgrade_cases.retry_music(music, refuse) as snapshots:
+        stages = ("Stale read", "After rollback", "Retry committed", "After restart")
+        expected = (upgrade_cases.EDITED, upgrade_cases.SECOND, upgrade_cases.RETRIED, upgrade_cases.RETRIED)
+        if len(snapshots) != len(stages):
+            raise ValueError("missing retry snapshot")
+        for path, stage, wanted in zip(snapshots, stages, expected):
+            artist, title = check_snapshot(path, requests)
+            if (artist, title) != wanted:
+                raise ValueError((stage, artist, title))
+            print(f"{stage:25} {artist:18} {title:19}  16/16")
+    print("The retry checkpoint also matched SQLite byte for byte.")
 
 
 if __name__ == "__main__":
