@@ -239,8 +239,13 @@ def retry_worker(interrupt):
 TAKEOVER = {"before": (SECOND[0], "Encore remaster"), "after": (SECOND[0], "Retry remaster")}
 
 
-def check_retry(db, cut, takeover=False):
+REUSED = {cut: (artist, title + " II") for cut, (artist, title) in TAKEOVER.items()}
+
+
+def check_retry(db, cut, takeover=False, reuse=False):
     expected = TAKEOVER[cut] if takeover else (SECOND if cut == "before" else RETRIED)
+    if reuse:
+        expected = REUSED[cut]
     crash.require(titles(db) == expected, f"wrong retry view at {cut}")
     # Each writer inserts one large BLOB. The retry title and its BLOB commit together.
     count = 2 if cut == "after" else 1
@@ -265,7 +270,55 @@ def replace_title(db, cut):
     crash.require(busy == 1 and frames > 0 and copied == 0, (busy, frames, copied))
 
 
-def retry_run(root, source, refuse, cut, *, takeover=False):
+def release_and_reuse(writer, reader):
+    current = titles(writer)
+    crash.require(current in TAKEOVER.values(), "expected a takeover before reuse")
+    cut = next(key for key, pair in TAKEOVER.items() if current == pair)
+    busy, total, copied = writer.execute("PRAGMA wal_checkpoint(RESTART)").fetchone()
+    crash.require(busy == 1 and total > 0 and copied == 0, "expected a blocked restart")
+    reader.execute("ROLLBACK")
+    result = writer.execute("PRAGMA wal_checkpoint(RESTART)").fetchone()
+    crash.require(result == (0, total, total), result)
+    check_retry(reader, cut, takeover=True)
+    backup(reader, "checkpoint.db")
+    reverse.checkpoint("backfilled")
+    changed = writer.execute("UPDATE Album SET Title=? WHERE AlbumId=1 AND Title=?",
+                             (REUSED[cut][1], TAKEOVER[cut][1])).rowcount
+    crash.require(changed == 1, "missed post-checkpoint edit")
+    check_retry(reader, cut, reuse=True)
+    backup(reader, "reused.db")
+    reverse.checkpoint("reused")
+
+
+def reuse_control(root, cut, base, old, wal, replay, refuse):
+    width = 24 + int.from_bytes(wal[8:12], "big")
+    crash.require(len(wal) == len(old) and wal[16:24] != old[16:24], "expected WAL reuse")
+    end = 32
+    crash.require((len(wal) - 32) % width == 0, "incomplete WAL slot")
+    while end < len(wal) and wal[end+8:end+16] == wal[16:24]:
+        end += width
+    crash.require(32 < end < len(wal) and wal[end:] == old[end:], "missing old tail")
+    crash.require(any(wal[end-width+4:end-width+8]), "missing new commit marker")
+    crash.require(replay != base and wal_capture.replay(base, wal[:end]) == replay, "tail affected replay")
+    # Discard the stale tail and one byte of the new commit in a SQLite-only control pair.
+    short = wal[:end-1]
+    crash.require(wal_capture.replay(base, short) == base, "accepted partial commit")
+    control = root / "control.db"
+    control.write_bytes(base)
+    (root / "control.db-wal").write_bytes(short)
+    before = images(root)
+    refuse([control], ARTIST)
+    crash.require(images(root) == before, "driver changed short WAL")
+    with closing(sqlite3.connect(control.as_uri() + "?mode=rw", uri=True, timeout=0)) as db:
+        check_retry(db, cut, takeover=True)
+        backup(db, root / "short.db")
+        crash.require(db.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone() == (0, 0, 0), "busy control")
+    crash.require(control.read_bytes() == base, "SQLite changed partial checkpoint")
+    return (end - 32) // width, (len(wal) - end) // width
+
+
+def retry_run(root, source, refuse, cut, *, takeover=False, reuse=False, report=None):
+    crash.require(not reuse or takeover, "reuse requires takeover")
     crash.require(cut in (TAKEOVER if takeover else ("clean", "before", "after")), cut)
     root.mkdir()
     shutil.copyfile(source, root / "seed.db")
@@ -310,33 +363,50 @@ def retry_run(root, source, refuse, cut, *, takeover=False):
             if takeover:
                 crash.resume(writer)
                 crash.step(writer, "after-takeover")
+                if reuse:
+                    old = log.read_bytes()
+                    expected = wal_capture.replay(path.read_bytes(), old)
+                    crash.resume(writer)
+                    crash.step(writer, "backfilled")
+                    crash.require(path.read_bytes() == expected and log.read_bytes() == old, "bad backfill")
+                    crash.resume(writer)
+                    crash.step(writer, "reused")
         crash.kill(writer)
     before = images(root)
     refuse([path], ARTIST)
     crash.require(images(root) == before, "reader touched the interrupted retry")
     base, wal = before[path][1], before[log][1]
     replay = wal_capture.replay(base, wal)
-    if cut != "clean":
+    if reuse:
+        crash.require(base == expected, "unexpected checkpoint during reuse")
+        new, stale = reuse_control(root, cut, base, old, wal, replay, refuse)
+        if report is not None:
+            report(cut, new, stale)
+    elif cut != "clean":
         previous = wal_capture.replay(base, interrupted)
         crash.require((previous == wal_capture.replay(base, prior)) == (cut == "before"), "wrong retry replay")
         crash.require((previous != replay) == takeover, "unexpected takeover replay")
     with closing(sqlite3.connect(uri, uri=True, timeout=0)) as db:
-        check_retry(db, cut, takeover)
+        check_retry(db, cut, takeover, reuse)
         backup(db, root / "reopened.db")
         crash.require(db.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone() == (0, 0, 0), "busy restart")
     crash.require(path.read_bytes() == replay, "retry checkpoint differs from SQLite")
     names = ("stale", "rolled", "committed", "reopened") if cut == "clean" else ("fresh", "reopened")
+    if reuse:
+        names = ("checkpoint", "reused", "reopened", "short")
     return tuple(root / f"{name}.db" for name in names)
 
 
 @contextmanager
-def retry_music(source, refuse):
+def retry_music(source, refuse, report=None):
     with TemporaryDirectory() as tmp:
         root = Path(tmp)
         paths = tuple(path for cut in ("clean", "before", "after")
                       for path in retry_run(root / cut, source, refuse, cut))
         for cut in TAKEOVER:
             paths += retry_run(root / f"takeover-{cut}", source, refuse, cut, takeover=True)
+        for cut in TAKEOVER:
+            paths += retry_run(root / f"reuse-{cut}", source, refuse, cut, takeover=True, reuse=True, report=report)
         clean = images(root)
         yield paths
         crash.require(images(root) == clean, "driver modified retry files")
@@ -371,6 +441,7 @@ def spill(writer, reader, original, savepoint, tiny):
     reverse.checkpoint("still-pinned")
     crash.require(reader.in_transaction and titles(reader) == original, "takeover changed pinned view")
     reverse.checkpoint("after-takeover")
+    release_and_reuse(writer, reader)
     raise AssertionError("expected SIGKILL after second commit")
 
 

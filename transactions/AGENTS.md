@@ -24,6 +24,8 @@ owns all Rattle journal and database writes. [The harness](crash.py) owns observ
   In retry_run, keep the first reader pinned until the peer dies. Check its old view, a fresh backup
   and a separate restart. For takeover, check the initial reader again after the new commit. A busy
   TRUNCATE checkpoint alone cannot establish that the original reader still sees its old version.
+  For WAL reuse, verify the salt change and untouched old tail, then compare replay with the valid
+  prefix alone and with its final byte missing. Keep the original crash cases independent.
   Check the intended commit separately from byte agreement. For savepoints, retain both the eight-page
   fixture and three-page diagnostic. Cross-replay captures with tools/wal_cross.py on version differences.
 - Run each independent workload in a fresh TemporaryDirectory. Never pass a user database. Signal only the child the test

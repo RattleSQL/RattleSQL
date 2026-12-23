@@ -267,11 +267,21 @@ def verify(app, previous):
                     for path, control in ((pending, rolled), (undone, rolled), (durable, retried), (restarted, retried)):
                         if clean[str(path)] != clean[str(control)]:
                             raise ValueError(f"wrong retry boundary: {path}")
-                    early, early_restart, late, late_restart = takeovers
+                    early, early_restart, late, late_restart, *reuse = takeovers
                     for fresh, restart, control in ((early, early_restart, undone), (late, late_restart, restarted)):
                         edits = {a["name"] for a, b in zip(clean[str(control)], clean[str(fresh)]) if a != b}
                         if edits != {"artist albums", "album artist"} or clean[str(fresh)] != clean[str(restart)]:
                             raise ValueError(f"unexpected takeover results: {fresh} {edits}")
+                    if len(reuse) != 8:
+                        raise ValueError("missing WAL reuse snapshots")
+                    for start, control in ((0, early), (4, late)):
+                        checkpoint, edited, restarted, short = reuse[start:start+4]
+                        baseline = clean[str(control)]
+                        if any(clean[str(p)] != baseline for p in (checkpoint, short)):
+                            raise ValueError("checkpoint or partial frame changed the takeover")
+                        edits = {a["name"] for a, b in zip(baseline, clean[str(edited)]) if a != b}
+                        if edits != {"artist albums", "album artist"} or clean[str(edited)] != clean[str(restarted)]:
+                            raise ValueError(f"unexpected WAL reuse results: {edits}")
                     (app / "probes.json").write_text(json.dumps(clean))
                     run(*command, *probe, **overrides)
 
@@ -290,7 +300,7 @@ def verify(app, previous):
         folder, released = released_packages(app)
         install(folder, py_version, js_version, released)
         result = (f"SQLite {sqlite3.sqlite_version}, four driver/library combinations, "
-                  "16 Chinook queries across 26 snapshots including twelve competing-writer views, "
+                  "16 Chinook queries across 34 snapshots including eight WAL reuse views, "
                   f"65,537 events, eight text ranges, 15 transfer stops (SQLite writer {producer})")
     else:
         py_version, js_version = OLD_PYTHON, OLD_NODE
