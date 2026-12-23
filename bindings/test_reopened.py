@@ -64,9 +64,18 @@ class Recovery(unittest.TestCase):
                             self.compare_query(path, sql, db, ())
             self.assertEqual(music.read_bytes(), before)
 
-    def refuse_paths(self, paths, sql):
+    def refuse_paths(self, paths, sql, reason="hot"):
         for path in paths:
-            self.refuse_sidecar(path, sql)
+            if reason == "hot":
+                self.refuse_sidecar(path, sql)
+                continue
+            self.assertEqual(reason, "wal-header")
+            for visit, source in ((rattlesql.visit, path), (rattlesql.visit_image, path.read_bytes())):
+                seen = []
+                with self.assertRaisesRegex(rattlesql.OperationalError, "rollback journal mode") as error:
+                    visit(source, sql, seen.append, on_columns=seen.append)
+                self.assertEqual(error.exception.code, "RSQL_OPEN")
+                self.assertEqual(seen, [])
 
     def test_upgrade_transfers(self):
         def read(paths, sql):

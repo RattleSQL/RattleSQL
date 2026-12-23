@@ -18,15 +18,20 @@ assert.equal(require('rattlesql/package.json').version, expected);
 const library = mode === 'new' || mode === 'old'
   ? path.resolve('node_modules/rattlesql/librattlesql.so') : mode;
 assert(fs.readFileSync('/proc/self/maps', 'utf8').includes(fs.realpathSync(library)));
-if (probe === 'hot') {
+if (probe === 'hot' || probe === 'wal-header') {
   const [statement, ...files] = args;
   assert(files.length);
   for (const file of files) {
-    const seen = [];
-    const refused = { code: 'RSQL_OPEN', message: /journal or WAL/ };
-    assert.throws(() => query(file, statement), refused);
-    assert.throws(() => visit(file, statement, row => seen.push(row), [], names => seen.push(names)), refused);
-    assert.deepEqual(seen, []);
+    const sources = [[query, visit, file]];
+    const closed = probe === 'wal-header';
+    if (closed) sources.push([queryImage, visitImage, fs.readFileSync(file)]);
+    const refused = { code: 'RSQL_OPEN', message: closed ? /rollback journal mode/ : /journal or WAL/ };
+    for (const [read, stream, source] of sources) {
+      const seen = [];
+      assert.throws(() => read(source, statement), refused);
+      assert.throws(() => stream(source, statement, row => seen.push(row), [], names => seen.push(names)), refused);
+      assert.deepEqual(seen, []);
+    }
   }
   process.exit(0);
 }

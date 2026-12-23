@@ -151,10 +151,6 @@ def recovered_music(seed, refuse):
         crash.require(images(root) == clean, "driver changed recovered catalogue")
 
 
-if __name__ == "__main__" and sys.argv[1:] == ["--music-worker"]:
-    music_worker()
-
-
 def backup(reader, name):
     with closing(sqlite3.connect(name, isolation_level=None)) as dst:
         reader.backup(dst)
@@ -164,7 +160,10 @@ def backup(reader, name):
 
 def wal_worker():
     # The observer opens descriptors to compare files. Hold POSIX locks in this process only.
-    path = "live.db"
+    # Refuse any pre-existing directory, including sidecars and backup targets.
+    Path("wal").mkdir(mode=0o700)
+    path = "wal/live.db"
+    shutil.copyfile("seed.db", path)
     with closing(sqlite3.connect(path, timeout=0, isolation_level=None)) as writer:
         crash.require(writer.execute("PRAGMA journal_mode=WAL").fetchone() == ("wal",), "WAL unavailable")
         writer.execute("PRAGMA wal_autocheckpoint=0")
@@ -179,23 +178,47 @@ def wal_worker():
             busy, frames, copied = writer.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()
             crash.require(busy == 1 and frames >= 2 and copied == 0, (busy, frames, copied))
             reverse.checkpoint("pinned")
-            backup(reader, "pinned.db")
-            backup(writer, "latest.db")
+            backup(reader, "wal/pinned.db")
+            backup(writer, "wal/latest.db")
         result = writer.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()
         crash.require(result == (0, 0, 0), result)
         reverse.checkpoint("truncated")
-        crash.require(writer.execute("PRAGMA journal_mode=DELETE").fetchone() == ("delete",), path)
-        crash.require(writer.execute("PRAGMA integrity_check").fetchall() == [("ok",)], path)
+
+
+def interrupted_backup(folder, source, refuse, target):
+    """Leave a real committed WAL behind with an older read transaction still open."""
+    folder.mkdir()
+    shutil.copyfile(source, folder / "seed.db")
+    with crash.child(folder, str(Path(__file__).resolve()), "--wal-worker", writer=sys.executable) as worker:
+        crash.step(worker, "pinned")
+        crash.kill(worker)
+    root = folder / "wal"
+    live = root / "live.db"
+    before = images(root)
+    crash.require(len(before[root / "live.db-wal"][1]) > 32, "missing committed WAL")
+    refuse([live], ARTIST)
+    crash.require(images(root) == before, "driver touched interrupted WAL files")
+    # A detached file can pass integrity_check and still expose the previous title.
+    control = folder / "control.db"
+    shutil.copyfile(live, control)
+    with closing(sqlite3.connect(control.as_uri() + "?mode=ro&immutable=1", uri=True)) as bare, \
+            closing(sqlite3.connect(source.as_uri() + "?mode=ro&immutable=1", uri=True)) as original:
+        crash.require(titles(bare) == titles(original) != EDITED, "expected stale base database")
+        crash.require(bare.execute("PRAGMA integrity_check").fetchall() == [("ok",)], control)
+    # Only SQLite can reassemble the committed view. No detached file goes to a driver.
+    with closing(sqlite3.connect(live.as_uri() + "?mode=rw", uri=True, timeout=0)) as db:
+        crash.require(titles(db) == EDITED, "SQLite lost a committed WAL edit")
+        backup(db, target)
 
 
 @contextmanager
 def wal_music(source, refuse):
     """Compare two simultaneous SQLite views and the final standalone checkpoint."""
     with TemporaryDirectory() as tmp:
-        root = Path(tmp)
+        root = Path(tmp) / "wal"
         live = root / "live.db"
-        shutil.copyfile(source, live)
-        with crash.child(root, str(Path(__file__).resolve()), "--wal-worker", writer=sys.executable) as worker:
+        shutil.copyfile(source, Path(tmp) / "seed.db")
+        with crash.child(tmp, str(Path(__file__).resolve()), "--wal-worker", writer=sys.executable) as worker:
             for stage in ("pinned", "truncated"):
                 crash.step(worker, stage)
                 before = images(root)
@@ -205,12 +228,26 @@ def wal_music(source, refuse):
                 crash.require(images(root) == before, f"driver touched WAL files at {stage}")
                 crash.resume(worker)
             crash.require(worker.wait(timeout=10) == 0, worker.stderr.read())
-        paths = root / "pinned.db", root / "latest.db", live
+        recovered = root / "recovered.db"
+        interrupted_backup(Path(tmp) / "interrupted", source, refuse, recovered)
+        paths = root / "pinned.db", root / "latest.db", live, recovered
+        closed = images(root)
+        crash.require(set(closed) == set(paths) and closed[live][1][18:20] == bytes([2, 2]),
+                      "expected a closed WAL-mode database without sidecars")
+        refuse([live], ARTIST, "wal-header")
+        crash.require(images(root) == closed, "driver modified closed WAL database")
+        # Only this disposable copy changes mode. Never rewrite a user's live file.
+        with closing(sqlite3.connect(live, timeout=0, isolation_level=None)) as db:
+            crash.require(db.execute("PRAGMA journal_mode=DELETE").fetchone() == ("delete",), live)
+            crash.require(db.execute("PRAGMA integrity_check").fetchall() == [("ok",)], live)
         clean = images(root)
         crash.require(set(clean) == set(paths), "sidecar survived conversion to DELETE")
         yield paths
         crash.require(images(root) == clean, "driver modified WAL snapshots")
 
 
-if __name__ == "__main__" and sys.argv[1:] == ["--wal-worker"]:
-    wal_worker()
+if __name__ == "__main__":
+    if sys.argv[1:] == ["--music-worker"]:
+        music_worker()
+    elif sys.argv[1:] == ["--wal-worker"]:
+        wal_worker()

@@ -187,6 +187,36 @@ bundled library byte for byte.
 After removal it checks that both snapshots are unchanged.
 All ten pairings of CPython 3.10–3.14 and Node 22.14 or 24.22 passed on Linux x86-64.
 
+### Two readers, one commit
+
+One SQLite reader starts before an album is renamed. A second reads after
+commit. Each makes a backup while the first transaction is still open.
+Which title should an app show?
+
+| SQLite snapshot | Album title |
+| --- | --- |
+| Backup from the first reader | For Those About To Rock We Salute You |
+| Backup from a fresh read | Live session |
+| Checkpoint after the first reader closes | Live session |
+| SQLite backup after a process crash before checkpoint | Live session |
+
+`make preview-upgrade` checks all 16 Chinook queries on these four
+snapshots against the original and committed results above. SQLite
+writes the changes to its write-ahead log (WAL). The first reader
+blocks a full checkpoint until it closes. Python and Node refuse the
+live path even after SQLite truncates the log to zero bytes. After
+the last connection closes, the log disappears. The file header still
+specifies WAL mode, so both drivers reject the path and byte image
+with `RSQL_OPEN` before returning any columns or rows.
+
+Kill SQLite after commit while the first reader still holds the
+checkpoint back. A copy of the database without its WAL passes
+`integrity_check` but shows the old title. SQLite reopens the intact
+pair and recovers both edits. Power loss is outside this test.
+
+Use SQLite to [make a snapshot](../docs/cli.md#make-a-snapshot).
+Only the test copies switch to rollback journal mode.
+
 ### Crash recovery during an upgrade
 
 A transfer starts with 70 credits on Titan and 30 on Europa. Move 40

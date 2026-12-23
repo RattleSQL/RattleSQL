@@ -67,19 +67,25 @@ assert package.is_relative_to(Path(sys.prefix).resolve())
 library = (package / "librattlesql.so" if mode in ("old", "new") else Path(mode)).resolve()
 assert Path(rattlesql._lib._name).resolve() == library
 assert str(library) in Path("/proc/self/maps").read_text()
-if probe and probe[0] == "hot":
-    _, statement, *paths = probe
+if probe and probe[0] in ("hot", "wal-header"):
+    reason, statement, *paths = probe
     assert paths
     for path in paths:
-        seen = []
-        for run in (lambda: rattlesql.query(path, statement),
-                    lambda: rattlesql.visit(path, statement, seen.append, on_columns=seen.append)):
-            try:
-                run()
-            except rattlesql.OperationalError as exc:
-                assert exc.code == "RSQL_OPEN" and "journal or WAL" in str(exc) and not seen, (path, exc)
-            else:
-                raise AssertionError(f"opened a hot transfer: {path}")
+        sources = [(rattlesql.query, rattlesql.visit, path)]
+        message = "journal or WAL"
+        if reason == "wal-header":
+            message = "rollback journal mode"
+            sources.append((rattlesql.query_image, rattlesql.visit_image, Path(path).read_bytes()))
+        for read, stream, source in sources:
+            seen = []
+            for run in (lambda: read(source, statement),
+                        lambda: stream(source, statement, seen.append, on_columns=seen.append)):
+                try:
+                    run()
+                except rattlesql.OperationalError as exc:
+                    assert exc.code == "RSQL_OPEN" and message in str(exc) and not seen, (path, exc)
+                else:
+                    raise AssertionError(f"opened {reason} database: {path}")
     sys.exit(0)
 
 path = Path("test.db")

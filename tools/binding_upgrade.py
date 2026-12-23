@@ -221,8 +221,8 @@ def verify(app, previous):
 
     def check(py_version, js_version, mode, *probe, **overrides):
         def exercise(command):
-            def refuse(paths, sql):
-                run(*command, "hot", sql, *paths, **overrides)
+            def refuse(paths, sql, reason="hot"):
+                run(*command, reason, sql, *paths, **overrides)
 
             def read(paths, sql):
                 clean = probes.copy()
@@ -237,11 +237,11 @@ def verify(app, previous):
                     expected = {"artist", "artist albums", "artist search", "album artist"}
                     if clean[str(restored)] != clean["music.db"] or changed != expected:
                         raise ValueError("expected only the commit to change the catalogue")
-                    pinned, latest, checkpoint = wal_paths
+                    pinned, latest, checkpoint, recovered = wal_paths
                     for path in wal_paths:
                         clean[str(path)] = catalogue_cases(path)
                     if clean[str(pinned)] != clean["music.db"] or any(
-                            clean[str(path)] != clean[str(committed)] for path in (latest, checkpoint)):
+                            clean[str(path)] != clean[str(committed)] for path in (latest, checkpoint, recovered)):
                         raise ValueError("WAL snapshots disagree with the rollback-mode controls")
                     (app / "probes.json").write_text(json.dumps(clean))
                     run(*command, *probe, **overrides)
@@ -261,7 +261,7 @@ def verify(app, previous):
         folder, released = released_packages(app)
         install(folder, py_version, js_version, released)
         result = (f"SQLite {sqlite3.sqlite_version}, four driver/library combinations, "
-                  "16 Chinook queries across six snapshots including two WAL backups and a checkpoint, "
+                  "16 Chinook queries across seven snapshots including a WAL restart, "
                   f"65,537 events, eight text ranges, 15 transfer stops (SQLite writer {producer})")
     else:
         py_version, js_version = OLD_PYTHON, OLD_NODE
