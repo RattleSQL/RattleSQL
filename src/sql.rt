@@ -3472,12 +3472,15 @@ fn index_filters(filters: &mut [(usize, Vec<Step>)], key: usize, width: usize) -
 
 // Order and delimiter columns were selected before this decision. Only
 // remap to (key, rowid) when the entire group can use those two fields.
-fn group_index(bounds: &mut Bounds, key: usize, table_root: u32, slots: &mut [usize],
+fn group_index(bounds: &mut Bounds, key: usize, table_root: u32, desc: bool, slots: &mut [usize],
                kinds: &mut [Kind], by: &mut [(usize, Direction)], real: &mut Vec<bool>,
                filters: &mut [(usize, Vec<Step>)]) -> Check<()> {
     for i in 0..bounds.selected.len() {
         if i != key && bounds.selected[i] {
-            bounds.access = Access::Lookup(table_root, false);
+            // Table lookups require monotone rowids, guaranteed only
+            // inside a single key. A wider interval must be covering.
+            if !bounds.test.fixed_key() { return Err("aggregate range requires a covering index"); }
+            bounds.access = Access::Lookup(table_root, desc);
             return Ok(());
         }
     }
@@ -3503,7 +3506,7 @@ fn group_index(bounds: &mut Bounds, key: usize, table_root: u32, slots: &mut [us
         }
     }
     *real = vec![real[key], false];
-    bounds.access = Access::Covering(false);
+    bounds.access = Access::Covering(desc);
     bounds.filter = Some(0);
     bounds.selected.clear();
     Ok(())
@@ -4957,12 +4960,25 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
     let materialize = !grouped && !computed.is_empty();
     let sorted_lookup = !grouped && !count && !distinct && !result && order.is_some()
         && order != Some(cols.len()) && (order != bounds.filter || !index_order);
+    // A forced range can feed the existing buffered selector. Keep each
+    // winning row, including its signed rowid and the key's storage class.
+    let range_extrema = forced && single_rowid && grouped && !explicit && !nested
+        && computed.is_empty() && window.is_none() && bounds.program.is_empty()
+        && matches!(bounds.test, Test::Above(..) | Test::Below(..) | Test::Span(..))
+        && bounds.filter.is_some_and(|key| {
+            kinds.iter().enumerate().any(|(i, k)| matches!(k, Kind::Min | Kind::Max) && slots[i] == key)
+            && kinds.iter().enumerate().all(|(i, k)| match k {
+                Kind::Min | Kind::Max => slots[i] == key,
+                Kind::All | Kind::Count(false) | Kind::Key => true,
+                _ => false,
+            })
+        });
     let buffered_index = if ((grouped && computed.is_empty()) || window.is_some() || materialize || sorted_lookup)
         && narrowed.is_none() && join.is_none()
-        && membership.is_none() && table.leading.is_none() && equality
+        && membership.is_none() && table.leading.is_none() && (equality || range_extrema)
         && !matches!(hint, Some(Indexed::NotIndexed)) {
         bounds.filter.and_then(|key| {
-            seek_candidate(schema, &name, &cols[key].name, &hint, !grouped && single_rowid)
+            seek_candidate(schema, &name, &cols[key].name, &hint, range_extrema || (!grouped && single_rowid))
                 .map(|(index, desc)| (key, index, desc))
         })
     } else { None };
@@ -5120,8 +5136,8 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
             if filtered { bounds.filter = Some(0); }
             // Read both fields, including the signed rowid tie breaker.
             bounds.selected.clear();
-        } else if let Some((key, index, _)) = buffered_index {
-            group_index(&mut bounds, key, root, &mut slots, &mut kinds, &mut by, &mut real, &mut filters)?;
+        } else if let Some((key, index, desc)) = buffered_index {
+            group_index(&mut bounds, key, root, desc, &mut slots, &mut kinds, &mut by, &mut real, &mut filters)?;
             root = index;
         }
         if forced && ordered.is_none() && (window.is_some() || !bounds.secondary()) {
@@ -5154,6 +5170,15 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
         // rowid seen decides the storage class of a tied INTEGER/REAL key.
         // Even an explicit COLLATE BINARY makes SQLite sort separately.
         bounds.desc = false;
+        // SQLite seeks from the winning end for a lone unfiltered extremum.
+        // A count or a second extremum instead visits the index in file order.
+        if range_extrema && filters.is_empty() {
+            if let Some(i) = selector {
+                if kinds.iter().all(|k| matches!(k, Kind::Key) || *k == kinds[i]) {
+                    bounds.desc = matches!(kinds[i], Kind::Max) != bounds.index_desc();
+                }
+            }
+        }
         // A window consumes the grouped rows before the final ORDER BY.
         // The innermost pass determines the first numeric representation.
         let group_order = match &window {

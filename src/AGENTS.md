@@ -514,7 +514,10 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   For MIN/MAX of the rowid compare signed IDs across key runs, after each FILTER.
   Use the index entry's second field or the table row's id. Test test_summary_rowid_bounds and
   test_summary_rowid_pages. Keep extrema of stored columns and bare results buffered to retain
-  the winning row. Qualify each input once per measure, then share Groups::complete
+  the winning row. For forced key ranges keep group_index covering. Lookup expects monotone rowids.
+  Check both directions with test_forced_range_extrema and test_extrema_across_index_pages. A lone
+  unfiltered extremum can reverse ties. Adding COUNT restores file order.
+  Qualify each input once per measure, then share Groups::complete
   for expressions, HAVING and window slots. Check test_streaming_summary and make summaries.
   Stream one or two computed flags with the same numeric aggregates and per-group rowid bounds.
   In group_field allow numeric HAVING on MIN/MAX only after resolving the rowid slot. Keep a filtered

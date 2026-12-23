@@ -22,6 +22,35 @@ class GroupTests(DatabaseCase):
                     for row, reference in zip(actual, expected):
                         self.assertEqual(list(map(type, row)), list(map(type, reference)))
 
+    def test_forced_range_extrema(self):
+        rows = [(i, i // 2 if i % 2 else float(i // 2), str(i)) for i in range(1, 601)]
+        for direction in ("ASC", "DESC"):
+            self.create(f"CREATE TABLE t(id INTEGER PRIMARY KEY,k,v); CREATE INDEX ix ON t(k {direction})",
+                        512, rows + [(601, None, "null")])
+            source = " FROM t INDEXED BY ix WHERE "
+            for predicate in ("k>=30", "k<280", "k BETWEEN 41 AND 261", "k>301", "k BETWEEN 40 AND 31"):
+                self.compare(*("SELECT " + cols + source + predicate for cols in (
+                    "count(*),min(k),max(k)", "min(k),max(k)", "id,min(k)", "id,max(k)",
+                    "count(*),id,max(k)", "count(*),id,min(k)", "count(k),min(k) FILTER (WHERE id>180)")))
+            self.cli("SELECT v,max(k)" + source + "k>=30", error=True)
+            self.cli("SELECT min(k) FILTER (WHERE v='x')" + source + "k>=30", error=True)
+            for clause in ("k!=5", "v>'0'", "k>20 OR id=1"):
+                self.cli("SELECT min(k),max(k)" + source + clause, error=True)
+
+    def test_extrema_across_index_pages(self):
+        # The largest key is a BLOB. Ties at both ends span several leaves.
+        values = [None, 1, 1.0, 7, "text", b"xyz"]
+        ids = [-2**63, *range(-600, 600), 2**63 - 1]
+        for direction in ("ASC", "DESC"):
+            self.create(f"CREATE TABLE t(id INTEGER PRIMARY KEY,k); CREATE INDEX ix ON t(k {direction})",
+                        512, [(i, values[i % len(values)]) for i in ids])
+            self.assertEqual(self.file.read_bytes()[1024], 2)
+            for predicate in ("k>=1", "k<7", "k BETWEEN 1 AND 1", "k>8"):
+                source = " FROM t INDEXED BY ix WHERE " + predicate
+                self.compare("SELECT id,min(k)" + source, "SELECT id,max(k)" + source,
+                             "SELECT id,max(k),count(*)" + source, "SELECT count(*),min(k),max(k)" + source,
+                             "SELECT max(k) FILTER (WHERE id<0),min(k) FILTER (WHERE id>0)" + source)
+
     def test_descending_group_ties(self):
         # Issue #1. Reversing ix reverses the rowid suffix too. A different
         # representative changes the outer count, even for equal numbers.

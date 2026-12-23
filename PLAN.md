@@ -13,9 +13,9 @@ Keep M15 focused on wrong answers and queries needed by those applications. Defe
 [v0.2.0](docs/release.md) ships a read-only CLI and experimental SDK. Keep the [writer](writer/README.md)
 and [transaction harness](docs/transactions.md) confined to disposable files.
 
-**Next action.** Reproduce the forced range refusal on the [cursor snapshots](transactions/cursor_resize.py).
-`SELECT count(*),min(rank),max(rank) FROM items INDEXED BY by_rank WHERE rank>=?` fails with 0. Check src/sql.rt
-buffered_index, preserve winning rows and compare both drivers in bindings/fixture.py. Run make verify bindings-node.
+**Next action.** Optimize lone MIN/MAX over a forced numeric key range in src/sql.rt.
+Stop at the first qualifying key only when no count, FILTER or other measure requires more rows.
+Preserve ties and empty results. Check test_forced_range_extrema, make verify catalogue bindings-test.
 Keep existing-file and receipt modes restricted to the canonical items fixture.
 
 ## SQLite replacement gates

@@ -32,7 +32,9 @@ def cursor_snapshots(root, compare):
                 # The promoted key moves back to a leaf. The final page gains or loses one row.
                 for offset in (90, 183):
                     compare(path, batches.KEYS + " LIMIT ? OFFSET ?", db, (5, offset))
-                compare(path, "SELECT count(*),min(rank),max(rank) FROM items WHERE rank>=?", db, (0,))
+                for hint in ("", " INDEXED BY by_rank"):
+                    compare(path, "SELECT count(*),min(rank),max(rank) FROM items" + hint + " WHERE rank>=?", db, (0,))
+                compare(path, "SELECT id,max(rank) FROM items INDEXED BY by_rank WHERE rank>=?", db, (0,))
                 compare(path, "SELECT count(*),min(id),max(id) FROM items INDEXED BY by_rank "
                         "WHERE rank>=?", db, (0,))
             if before != path.read_bytes():

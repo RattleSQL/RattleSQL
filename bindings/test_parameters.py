@@ -199,6 +199,17 @@ class TypedParameters(unittest.TestCase):
                                       " GROUP BY y ORDER BY count(DISTINCT oid) DESC,y LIMIT 1 OFFSET ?", params)
         self.assertEqual(self.path.read_bytes(), self.image)
 
+    def test_forced_range_extrema(self):
+        edges = (None, -2**63, -1, 0, 2, 2**63-1)
+        with closing(sqlite3.connect(self.path.as_uri() + "?mode=ro&immutable=1", uri=True)) as ref, \
+                closing(rattlesql.connect_image(self.image)) as db:
+            for lo, hi, offset in product(edges, edges, (0, 1)):
+                for fields in ("count(*),min(y),max(y)", "id,max(y)", "min(y),id,count(id)",
+                               "count(y),max(y) FILTER (WHERE id<2)"):
+                    sql = f"SELECT {fields} FROM pairs INDEXED BY pair_key WHERE y BETWEEN ? AND ? LIMIT 1 OFFSET ?"
+                    self.compare_page(ref, db, sql, (lo, hi, offset))
+        self.assertEqual(self.path.read_bytes(), self.image)
+
     def test_summary_rowid_pages(self):
         # Each FILTER may have no qualifying id, even with a nonzero count.
         bounds = (None, -2**63, -1, 1, 4, 2**63-1)

@@ -622,6 +622,12 @@ GROUP_CASES = ALBUM_RANGES + TRACK_FILTERS + ALBUM_TOTALS + IMPORT_SUMMARIES + T
 GROUP_CASES += IMPORT_CHECKS + NEXT_ID_TESTS + HIDDEN_FILTERS + CREDIT_COUNTS + IMPORT_PAIRS + IMPORT_CHOICES
 GROUP_CASES += CREDIT_LOGIC + IMPORT_LOGIC + CREDIT_TRUTH + IMPORT_TRUTH + ALBUM_KEYS
 GROUP_CASES += INVOICE_KEYS + COUNTRY_BANDS + BILLING_FLAGS + UNIQUE_TRACKS + ALBUM_BANDS + ALBUM_PICKS + [
+    ("album bounds table", "SELECT count(*),min(AlbumId),max(AlbumId) FROM Track NOT INDEXED "
+     "WHERE AlbumId BETWEEN ? AND ?", [1, 8], (1, 58, 3503)),
+    ("album bounds index", "SELECT count(*),min(AlbumId),max(AlbumId) FROM Track INDEXED BY IFK_TrackAlbumId "
+     "WHERE AlbumId BETWEEN ? AND ?", [1, 8], (1, 2, 76)),
+    ("last album track", "SELECT TrackId,max(AlbumId) FROM Track INDEXED BY IFK_TrackAlbumId "
+     "WHERE AlbumId BETWEEN ? AND ?", [1, 8], (1, 2, 76)),
     ("both counts index", ALBUM_AND_TRACK_COUNTS.format(" INDEXED BY IFK_TrackAlbumId"), [1, 8], (1, 2, 76)),
     ("both counts scan", ALBUM_AND_TRACK_COUNTS.format(" NOT INDEXED"), [1, 8], (1, 58, 3503)),
     ("unfinished index", UNFINISHED.format(" INDEXED BY IFK_TrackAlbumId"), [10, 1, 8, 10], (6, 2, 76)),

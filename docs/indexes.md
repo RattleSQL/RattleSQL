@@ -406,6 +406,33 @@ To find albums partway through an import, use
 and new tracks. For each of the 77 cutoffs, `make catalogue` checks the
 distinct answers against the number of tracks left and the album size.
 
+### Finding the first and last album in a range
+
+```sql
+SELECT count(*), min(AlbumId), max(AlbumId)
+FROM Track INDEXED BY IFK_TrackAlbumId
+WHERE AlbumId BETWEEN 1 AND 8;
+```
+
+On Chinook both plans return `[76, 1, 8]`. The checked CLI reports the
+following work, excluding three schema pages.
+
+| Access path | Pages visited | Entries decoded |
+| --- | ---: | ---: |
+| NOT INDEXED | 58 | 3,503 |
+| INDEXED BY IFK_TrackAlbumId | 2 | 76 |
+
+Which track wins a tie? Replace the projection with `TrackId, max(AlbumId)`.
+SQLite and RattleSQL return track 76 on album 8. A lone unfiltered maximum
+starts at the high end. Adding a count makes scan order matter because
+SQLite then walks the index in its declared direction.
+
+Run `make catalogue` to check both queries against SQLite through the CLI,
+Python and Node. This path needs an explicit index and a numeric range on
+its key. It buffers matching entries, even for a lone maximum. A range
+that needs another table column is refused. The [cursor experiment](transactions.md#why-is-the-writer-busy-after-commit)
+also checks bounds after an index grows or shrinks.
+
 ## Aggregating one key
 
 List the tracks on the first Chinook album in TrackId order.
@@ -911,7 +938,8 @@ table scan agreed on all five values, including the ID range of 1 to 1,000,000.
   An existing rowid bound takes priority unless you request the index.
 * A covering query projects the indexed key, rowid or its aliases, or asks for
   `count(*)`. [Grouping by the key](#counting-a-range-of-albums) also supports
-  counts and rowid extrema. With one fixed key, including NULL, other projections can use the
+  counts and rowid extrema. A [forced range](#finding-the-first-and-last-album-in-a-range) can also return key extrema.
+  With one fixed key, including NULL, other projections can use the
   [table lookup](#looking-up-columns-outside-the-index) above. An eligible
   [IN list](#looking-up-several-keys) repeats that operation. A required
   equality can [narrow an AND chain](#filtering-index-hits). Other predicates
