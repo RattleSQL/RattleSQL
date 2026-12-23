@@ -69,9 +69,12 @@ def main():
     print("\nCompeting writer          Artist             Album                CLI queries")
     with upgrade_cases.retry_music(music, refuse) as snapshots:
         stages = ("Stale read", "After rollback", "Retry committed", "After restart",
-                  "Kill before commit", "Restart before commit", "Kill after commit", "Restart after commit")
+                  "Kill before commit", "Restart before commit", "Kill after commit", "Restart after commit",
+                  "Takeover after early kill", "Reopen first remaster", "Takeover after late kill", "Reopen second remaster")
         expected = (upgrade_cases.EDITED, upgrade_cases.SECOND, upgrade_cases.RETRIED, upgrade_cases.RETRIED,
                     upgrade_cases.SECOND, upgrade_cases.SECOND, upgrade_cases.RETRIED, upgrade_cases.RETRIED)
+        for cut in ("before", "after"):
+            expected += (upgrade_cases.TAKEOVER[cut],) * 2
         if len(snapshots) != len(stages):
             raise ValueError("missing retry snapshot")
         for path, stage, wanted in zip(snapshots, stages, expected):
@@ -79,7 +82,7 @@ def main():
             if (artist, title) != wanted:
                 raise ValueError((stage, artist, title))
             print(f"{stage:25} {artist:18} {title:19}  16/16")
-    print("All three retry checkpoints matched SQLite byte for byte.")
+    print("All five retry checkpoints matched SQLite byte for byte.")
 
 
 if __name__ == "__main__":

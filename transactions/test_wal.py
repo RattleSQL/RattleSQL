@@ -49,6 +49,8 @@ class Wal(unittest.TestCase):
             with catalogue.retry_music(seed, refuse) as snapshots:
                 expected = (catalogue.EDITED, catalogue.SECOND, catalogue.RETRIED, catalogue.RETRIED,
                             catalogue.SECOND, catalogue.SECOND, catalogue.RETRIED, catalogue.RETRIED)
+                for cut in ("before", "after"):
+                    expected += (catalogue.TAKEOVER[cut],) * 2
                 self.assertEqual(len(snapshots), len(expected))
                 for snapshot, pair in zip(snapshots, expected):
                     for sql, value in zip((catalogue.ARTIST, catalogue.ALBUM), pair):

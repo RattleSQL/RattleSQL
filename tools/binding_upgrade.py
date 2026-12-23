@@ -256,7 +256,7 @@ def verify(app, previous):
                     changes = {a["name"] for a, b in zip(clean[str(committed)], replacement) if a != b}
                     if changes != {"artist albums", "album artist"} or replacement != clean[str(results["trimmed"])]:
                         raise ValueError(f"unexpected savepoint results: {changes}")
-                    stale, rolled, retried, reopened, pending, undone, durable, restarted = retries
+                    stale, rolled, retried, reopened, pending, undone, durable, restarted, *takeovers = retries
                     for path in retries:
                         clean[str(path)] = catalogue_cases(path)
                     if clean[str(stale)] != clean[str(committed)] or clean[str(rolled)] != clean[str(second)]:
@@ -267,6 +267,11 @@ def verify(app, previous):
                     for path, control in ((pending, rolled), (undone, rolled), (durable, retried), (restarted, retried)):
                         if clean[str(path)] != clean[str(control)]:
                             raise ValueError(f"wrong retry boundary: {path}")
+                    early, early_restart, late, late_restart = takeovers
+                    for fresh, restart, control in ((early, early_restart, undone), (late, late_restart, restarted)):
+                        edits = {a["name"] for a, b in zip(clean[str(control)], clean[str(fresh)]) if a != b}
+                        if edits != {"artist albums", "album artist"} or clean[str(fresh)] != clean[str(restart)]:
+                            raise ValueError(f"unexpected takeover results: {fresh} {edits}")
                     (app / "probes.json").write_text(json.dumps(clean))
                     run(*command, *probe, **overrides)
 
@@ -285,7 +290,7 @@ def verify(app, previous):
         folder, released = released_packages(app)
         install(folder, py_version, js_version, released)
         result = (f"SQLite {sqlite3.sqlite_version}, four driver/library combinations, "
-                  "16 Chinook queries across 22 snapshots including eight competing-writer views, "
+                  "16 Chinook queries across 26 snapshots including twelve competing-writer views, "
                   f"65,537 events, eight text ranges, 15 transfer stops (SQLite writer {producer})")
     else:
         py_version, js_version = OLD_PYTHON, OLD_NODE
