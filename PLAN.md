@@ -13,9 +13,9 @@ Keep M15 focused on wrong answers and queries needed by those applications. Defe
 [v0.2.0](docs/release.md) ships a read-only CLI and experimental SDK. Keep the [writer](writer/README.md)
 and [transaction harness](docs/transactions.md) confined to disposable files.
 
-**Next action.** Add a WAL savepoint rollback after spilling both Chinook edits in transactions/upgrade_cases.py.
-Commit a different title after ROLLBACK TO. Check stale frames cannot restore the discarded version on restart.
-Run make wal-catalogue preview-upgrade wal-readers. Retain the five original restart and damaged-copy cases.
+**Next action.** Minimize the three-page savepoint discrepancy in transactions/upgrade_cases.py on a tiny fixture.
+Cross-replay each writer's WAL with both SQLite versions and RattleSQL. Keep the eight-page baseline separate.
+See [observations](bindings/README.md#a-rollback-that-leaves-bytes-behind). Run make wal-catalogue preview-upgrade.
 Keep existing-file and receipt modes restricted to the canonical items fixture.
 
 ## SQLite replacement gates
@@ -455,7 +455,7 @@ languages and the acceptance details are working proposals.
     Measure the published SDK against [release counters](tools/v0.2.0-work.json). Main can change page visits
     and decoded counts independently. The unassigned issue query now decodes 133 records, down from 134.
   - [x] [SDK upgrades](bindings/README.md#upgrading-the-preview) test the public dev1 and local dev2 drivers
-    on 16 Chinook reads across [11 snapshots](bindings/README.md#two-readers-one-commit). Run make preview-upgrade.
+    on 16 Chinook reads across [14 snapshots](bindings/README.md#two-readers-one-commit). Run make preview-upgrade.
   - v0.2.0 includes the SDK as a separate preview. No registry releases. Track API and ABI changes explicitly.
 
 ## How to iterate

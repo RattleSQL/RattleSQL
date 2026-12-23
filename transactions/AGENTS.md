@@ -21,6 +21,8 @@ owns all Rattle journal and database writes. [The harness](crash.py) owns observ
   byte image only after SQLite closes and removes both sidecars. Run make preview-upgrade.
   For a WAL spill, check the edit bytes and absence of commit markers in the appended frames.
   Compare complete checkpoint bytes before opening any backup in a driver. Run make wal-catalogue.
+  Check the intended commit separately from byte agreement. For savepoints, retain both the eight-page
+  fixture and three-page diagnostic. Cross-replay captures with tools/wal_cross.py on version differences.
 - Run each independent workload in a fresh TemporaryDirectory. Never pass a user database. Signal only the child the test
   launched, while it is blocked at a verified checkpoint. Require exit by SIGKILL, a deadline and cleanup.
 - Preserve the original journal for SQLite. Inspect a copy of the database alone as a negative control.

@@ -214,7 +214,49 @@ inputs, RattleSQL’s offline checkpoint matched SQLite byte for byte.
 The checked CLI matched all 16 queries on each SQLite backup. This test
 covers process crashes and simulated damage. Power loss is outside its scope.
 
-`make preview-upgrade` repeats the 16 queries on 11 snapshots in Python
+### A rollback that leaves bytes behind
+
+In a second run, SQLite rolls back the “Encore session” edit to a
+savepoint, then renames the album “Studio session”. Releasing the
+savepoint leaves the outer transaction open. Kill the writer then
+and the title is still “Live session”.
+
+| Stop or copy | WAL bytes | Recovered album title |
+| --- | ---: | --- |
+| After RELEASE | 115,392 | Live session |
+| After COMMIT | 115,392 | Studio session |
+| Copy ending at the new commit | 41,232 | Studio session |
+
+The log stayed the same size. SQLite reused space for the commit
+and left 18 old frames at the end. Removing those frames from a
+test copy made no difference to either checkpoint or any of the
+16 query results. These measurements used an eight-page cache
+for the savepoint runs on SQLite 3.46.1 and 3.53.1.
+
+**Open discrepancy with a three-page cache.** On this fixture,
+the 3.46.1 writer reported a successful commit but restart returned
+“Live session”. The 3.53.1 writer produced “Studio session”.
+Both SQLite versions and offline RattleSQL replay agreed on each
+captured log. The cause is unresolved. This separate check fails
+if the replacement is missing. Run it after `make wal-catalogue`
+with the Python interpreter linked to the SQLite version of interest.
+
+```sh
+RATTLESQL_BIN=bazel-bin/rattlesql RATTLESQL_TX=bazel-bin/transactions/transactions \
+  PYTHONPATH=transactions python3 tools/wal_catalogue.py --tiny-cache
+```
+
+To compare two builds, pass the path to a second Python interpreter.
+Each reader gets a fresh database and WAL without a shared-memory file.
+The command checks all eight checkpoints and exits with an error if
+any restart loses the replacement, even when the replay bytes agree.
+
+```sh
+RATTLESQL_TX=bazel-bin/transactions/transactions PYTHONPATH=transactions \
+  python3 tools/wal_cross.py /usr/bin/python3
+```
+
+`make preview-upgrade` repeats the 16 queries on 14 snapshots in Python
 and Node. Both drivers refuse live paths even with a zero-byte WAL.
 After SQLite closes, the WAL disappears but the database header still
 specifies WAL mode. Both drivers reject the path and byte image with
