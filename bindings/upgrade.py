@@ -1,6 +1,8 @@
 """Run in a fresh interpreter after each install and library substitution."""
 from importlib.metadata import version
 import json
+import os
+from tempfile import TemporaryDirectory
 from pathlib import Path
 import sys
 
@@ -62,7 +64,7 @@ def check_album_stop(visit, source, sql, params, columns, expected):
         raise AssertionError("lost album callback exception")
 
 
-def check_probe(case, read, visit, source, engine):
+def check_probe(case, read, visit, source, engine, *, interrupt=True):
     params = list(map(unpack, case["params"]))
     expected_rows = [tuple(map(unpack, row)) for row in case["rows"]]
     names, answers = [], []
@@ -78,13 +80,42 @@ def check_probe(case, read, visit, source, engine):
                 raise AssertionError(f"expected v0.2.0 to reject {statement}")
         return
     assert engine in ("current", "released")
-    if case.get("name") == "artist albums":
+    if interrupt and case.get("name") == "artist albums":
         check_album_stop(visit, source, statement, params, tuple(case["columns"]), expected_rows)
     assert visit(source, statement, answers.append, params, on_columns=names.append)
     assert names == [tuple(case["columns"])], statement
     for actual in (answers, read(source, statement, params)):
         assert actual == expected_rows, (statement, actual)
         assert [tuple(map(type, row)) for row in actual] == [tuple(map(type, row)) for row in expected_rows]
+
+
+def check_replacement(old, new, engine):
+    with TemporaryDirectory() as tmp:
+        live, staged = Path(tmp) / "music.db", Path(tmp) / "next.db"
+        for target, (source, _) in ((live, old), (staged, new)):
+            target.write_bytes(Path(source).read_bytes())
+            os.utime(target, (1700000000, 1700000000))
+        assert live.stat().st_size == staged.stat().st_size
+        saved = live.read_bytes()
+        case = old[1]
+        sql, params = case["sql"], list(map(unpack, case["params"]))
+        seen = []
+        assert not rattlesql.visit(live, sql, lambda row: seen.append(row) or False, params)
+        assert seen == [tuple(map(unpack, case["rows"][0]))]
+        # The cancelled call has returned. Replace only the private, closed copy.
+        staged.replace(live)
+        check_probe(new[1], rattlesql.query, rattlesql.visit, live, engine, interrupt=False)
+        check_probe(case, rattlesql.query_image, rattlesql.visit_image, saved, engine, interrupt=False)
+        live.unlink()
+        seen.clear()
+        try:
+            rattlesql.visit(live, sql, seen.append, params, on_columns=seen.append)
+        except rattlesql.OperationalError as exc:
+            assert exc.code == "RSQL_OPEN" and not seen
+        else:
+            raise AssertionError("missing snapshot returned cached rows")
+        live.write_bytes(saved)
+        check_probe(case, rattlesql.query, rattlesql.visit, live, engine, interrupt=False)
 
 
 expected, mode, *probe = sys.argv[1:]
@@ -140,6 +171,8 @@ for read, visit, source in ((rattlesql.query, rattlesql.visit, path),
             assert rows == ([(128,)] if value is not None else [])
 
 if probe:
+    for old, new in json.loads(Path("replacements.json").read_text()):
+        check_replacement(old, new, *probe)
     for filename, cases in json.loads(Path("probes.json").read_text()).items():
         path = Path(filename)
         for read, visit, source in ((rattlesql.query, rattlesql.visit, path),

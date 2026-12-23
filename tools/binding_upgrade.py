@@ -301,6 +301,7 @@ def verify(app, previous):
                             raise ValueError(f"unexpected album edit: {changes}")
                         if any(clean[str(p)] != latest for p in (released, full_restart)):
                             raise ValueError("distinct-page checkpoints disagree after restart")
+                    replacements = []
                     for i, start in enumerate(range(16, 32, 4)):
                         held, restarted = reuse[start:start+2]
                         offset = 32 + 3 * i
@@ -309,6 +310,15 @@ def verify(app, previous):
                             raise ValueError("invalid second frame changed the first commit")
                         if clean[str(exact)] != clean[str(restarted)]:
                             raise ValueError("lost the complete second frame")
+                        pair = []
+                        for snapshot in (torn, exact):
+                            album = next(c for c in clean[str(snapshot)] if c["name"] == "artist albums")
+                            pair.append((str(snapshot), album))
+                        old_album, new_album = (case["rows"] for _, case in pair)
+                        if old_album[0] == new_album[0] or old_album[1:] != new_album[1:]:
+                            raise ValueError("expected only the first album to change")
+                        replacements.append(pair)
+                    (app / "replacements.json").write_text(json.dumps(replacements))
                     (app / "probes.json").write_text(json.dumps(clean))
                     run(*command, *probe, **overrides)
 
@@ -327,7 +337,7 @@ def verify(app, previous):
         folder, released = released_packages(app)
         install(folder, py_version, js_version, released)
         result = (f"SQLite {sqlite3.sqlite_version}, four driver/library combinations, "
-                  "16 Chinook queries across 70 snapshots including 44 WAL reuse views, "
+                  "16 Chinook queries across 70 snapshots including 44 WAL reuse views, four same-path replacements, "
                   f"65,537 events, eight text ranges, 15 transfer stops (SQLite writer {producer})")
     else:
         py_version, js_version = OLD_PYTHON, OLD_NODE

@@ -290,6 +290,26 @@ callback on a third run. The caller must receive that same exception.
 Retrying must return both albums in order with SQLite’s values and types.
 The checks cover paths and byte images.
 
+### Replacing a snapshot
+
+Suppose a catalogue refresh arrives after you stop reading the first
+album. Which title will you see when you retry?
+
+| Source | First album on retry |
+| --- | --- |
+| Saved bytes | Retry remaster II |
+| Same path after replacement | Retry remaster III |
+| Missing path | `RSQL_OPEN` before any columns or rows |
+| Original file restored | Retry remaster II |
+
+`make preview-upgrade` runs four pairs of recovered Chinook backups in
+Python and Node. Both files in each pair have the same size and modification
+time. After cancellation returns, the test renames a closed backup over
+the old one, then checks both album rows and their types against SQLite.
+
+Replace only standalone snapshots between calls. Keep a byte image if
+several queries need the same version. The reader takes no locks.
+
 Both drivers refuse live paths even with a zero-byte WAL.
 After SQLite closes, the WAL disappears but the database header still
 specifies WAL mode. Both drivers reject the path and byte image with
@@ -374,7 +394,9 @@ with closing(rattlesql.connect(".local/corpus/Chinook_Sqlite.sqlite")) as db:
 ```
 
 `connect(path)` checks the snapshot and reopens it for every statement.
-Keep it closed to writers and unchanged. `connect_image(image)` retains
+Keep the file unchanged during a query. Rows buffered by an earlier
+`execute` keep their original values across [snapshot replacement](#replacing-a-snapshot).
+`connect_image(image)` retains
 immutable bytes. Neither connection holds a file descriptor between calls.
 
 Use `db.cursor()` to reuse a cursor. Each `execute` buffers all rows, so a

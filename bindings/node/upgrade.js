@@ -87,7 +87,7 @@ function checkAlbumStop(stream, source, sql, params, columns, rows) {
   assert.deepEqual(events, [columns, rows[0]]);
 }
 
-function checkProbes(read, stream, source, cases) {
+function checkProbes(read, stream, source, cases, interrupt = true) {
   for (const test of cases) {
     const { sql, columns } = test;
     const params = test.params.map(unpack);
@@ -102,7 +102,7 @@ function checkProbes(read, stream, source, cases) {
     } else {
       assert(['current', 'released'].includes(probe));
       const rows = test.rows.map(row => row.map(unpack));
-      if (test.name === 'artist albums') checkAlbumStop(stream, source, sql, params, columns, rows);
+      if (interrupt && test.name === 'artist albums') checkAlbumStop(stream, source, sql, params, columns, rows);
       assert.equal(run(), true);
       assert.deepEqual(headers, [columns]);
       assert.deepEqual(answers, rows);
@@ -111,7 +111,38 @@ function checkProbes(read, stream, source, cases) {
   }
 }
 
+function checkReplacement(old, next) {
+  const dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'rattlesql-swap-'));
+  try {
+    const live = path.join(dir, 'music.db');
+    const staged = path.join(dir, 'next.db');
+    for (const [target, [source]] of [[live, old], [staged, next]]) {
+      fs.copyFileSync(source, target);
+      fs.utimesSync(target, 1700000000, 1700000000);
+    }
+    assert.equal(fs.statSync(live).size, fs.statSync(staged).size);
+    const saved = fs.readFileSync(live);
+    const { sql, rows, params } = old[1];
+    const seen = [];
+    assert.equal(visit(live, sql, row => { seen.push(row); return false; }, params.map(unpack)), false);
+    assert.deepEqual(seen, [rows[0].map(unpack)]);
+    fs.renameSync(staged, live);
+    checkProbes(query, visit, live, [next[1]], false);
+    checkProbes(queryImage, visitImage, saved, [old[1]], false);
+    fs.unlinkSync(live);
+    const unexpected = () => assert.fail('missing snapshot emitted data');
+    assert.throws(() => visit(live, sql, unexpected, params.map(unpack), unexpected), { code: 'RSQL_OPEN' });
+    fs.writeFileSync(live, saved);
+    checkProbes(query, visit, live, [old[1]], false);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
 if (probe) {
+  for (const [old, next] of JSON.parse(fs.readFileSync('replacements.json', 'utf8'))) {
+    checkReplacement(old, next);
+  }
   for (const [file, cases] of Object.entries(JSON.parse(fs.readFileSync('probes.json', 'utf8')))) {
     const image = fs.readFileSync(file);
     if (file === 'test.db') {

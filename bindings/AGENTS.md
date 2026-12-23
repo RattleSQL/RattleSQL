@@ -27,6 +27,8 @@ separate Bazel package and never change a checked target's proof mode to satisfy
 - Classify failures where they occur. Preserve the distinction between a bad literal and the same
   value bound to a placeholder. Check the shared cases in `fixture.py`. A callback returning false
   cancels without a diagnostic. A thrown exception must survive the trip back to the caller.
+- For replacement tests, rename only private closed copies after the callback returns. Compare the same
+  path with saved bytes. Check equal-size, equal-mtime pairs and a missing path in both preview drivers.
 - Keep buffered cursors separate from the streaming API. Publish rows and description only after
   a successful scan. Closing the connection must release buffered rows and invalidate its cursors.
   Test empty results, re-execution and a late read failure with `make bindings-test`. Compare

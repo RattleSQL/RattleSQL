@@ -122,6 +122,35 @@ class Cursors(unittest.TestCase):
             self.assertEqual(cur.fetchmany(0), ROWS)
             self.assertEqual(cur.fetchmany(2**40), [])
 
+    def test_snapshot_replacement_between_statements(self):
+        staged = self.path.with_name("next.db")
+        staged.write_bytes(self.image)
+        with closing(sqlite3.connect(staged)) as ref:
+            ref.execute("UPDATE moons SET name=?, payload=? WHERE id=0", ("Sun", b"new"))
+            ref.commit()
+            updated = ref.execute(SQL).fetchall()
+        self.assertNotEqual(updated[1], ROWS[1])
+
+        with closing(rattlesql.connect(self.path)) as db, closing(rattlesql.connect_image(self.image)) as saved:
+            buffered = db.execute(SQL)
+            self.assertEqual(buffered.fetchone(), ROWS[0])
+            staged.replace(self.path)
+            fresh = db.execute(SQL)
+            self.assertEqual(fresh.fetchall(), updated)
+            self.assertEqual(buffered.fetchall(), ROWS[1:])
+            self.assertEqual(saved.execute(SQL).fetchall(), ROWS)
+
+            fresh.execute(SQL)
+            self.path.rename(staged)
+            with self.assertRaises(rattlesql.OperationalError) as error:
+                fresh.execute(SQL)
+            self.assertEqual(error.exception.code, "RSQL_OPEN")
+            self.assertIsNone(fresh.description)
+            self.assertEqual(fresh.fetchall(), [])
+            self.assertFalse(self.path.exists())
+            staged.replace(self.path)
+            self.assertEqual(fresh.execute(SQL).fetchall(), updated)
+
     def test_recheck_each_statement(self):
         with closing(rattlesql.connect(self.path)) as db:
             self.assertEqual(db.execute(SQL).fetchall(), ROWS)
