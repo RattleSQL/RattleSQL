@@ -3729,6 +3729,7 @@ fn exists_query(t: &mut Tokens<'_>, schema: &[Row], outer: &Table, visible: &Sco
         resolve(&table, &field.column.ok_or("expected column")?)?;
     }
     let mut bounds = Bounds::all();
+    bounds.required = table.cols.iter().map(|c| c.required).collect();
     let pair = subquery_filter(t, outer, visible, &table, &scope, params, next, &mut bounds.program)?;
     let residual = !bounds.program.is_empty();
     plan_filter(&mut bounds, &table)?;
@@ -3795,6 +3796,7 @@ fn membership_query(t: &mut Tokens<'_>, schema: &[Row], outer: &Table, visible: 
     };
     let width = table.cols.len();
     let mut bounds = Bounds::all();
+    bounds.required = table.cols.iter().map(|c| c.required).collect();
     let pair = subquery_filter(t, outer, visible, &table, &scope, params, next, &mut bounds.program)?;
     t.expect(")")?;
     // Check before plan_filter can move predicates into table bounds. A complete
@@ -4453,7 +4455,7 @@ pub fn result_input(root: u32, left: String, names: &[String], domains: &[Domain
     for (i, name) in names.iter().enumerate() {
         let d = domains.get(i).ok_or("missing subquery domain")?;
         cols.push(crate::schema::Column {
-            name: name.to_string(), stored: i, collation: d.collation, byte_equality: d.bytes,
+            name: name.to_string(), stored: i, required: true, collation: d.collation, byte_equality: d.bytes,
             filterable: d.numeric && !d.real, real: d.real, decimal: d.decimal, derived_rowid: d.rowid, integer: d.integer, text: d.text, alias: false,
         });
     }
@@ -4686,6 +4688,7 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
     scope.labels = aliases;
     let visible = &scope;
     let mut bounds = Bounds::all();
+    bounds.required = cols.iter().map(|c| c.required).collect();
     let mut equality = false;
     let mut membership = None;
     let filtered = t.eat("where");

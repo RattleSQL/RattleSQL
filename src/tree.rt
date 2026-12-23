@@ -31,6 +31,7 @@ pub struct Bounds {
     pub filter: Option<usize>, // predicate slot instead of the rowid
     pub test: Test,
     pub program: Vec<Step>,
+    pub required: Vec<bool>, // declared rowid-table layout, independent of projection
     pub selected: Vec<bool>, // empty for a full scan
 }
 
@@ -65,7 +66,7 @@ impl Bounds {
     pub fn all() -> Bounds {
         Bounds { low: i64::MIN, high: i64::MAX, desc: false, limit: usize::MAX, offset: 0,
                  count_only: false, access: Access::Table, filter: None, test: Test::Present,
-                 program: Vec::new(), selected: Vec::new() }
+                 program: Vec::new(), required: Vec::new(), selected: Vec::new() }
     }
 }
 
@@ -225,7 +226,7 @@ pub fn payload(scan: &mut Scan<'_, '_>, cell: &[u8], len: usize, rowid: Option<i
     let mut stop = local;
     let bounds = scan.bounds;
     let selected = if rowid.is_none() && bounds.secondary() { &[][..] } else { &bounds.selected[..] };
-    record(&cell[..local], len, rowid.unwrap_or(0), selected, |from, to| {
+    let mut row = record(&cell[..local], len, rowid.unwrap_or(0), selected, |from, to| {
         let mut bytes = Vec::new();
         let mut pos = from;
         if pos < local {
@@ -251,7 +252,19 @@ pub fn payload(scan: &mut Scan<'_, '_>, cell: &[u8], len: usize, rowid: Option<i
             pos = end;
         }
         Ok(bytes)
-    })
+    })?;
+    // SQLite ADD COLUMN leaves earlier records untouched. The schema parser
+    // rejects DEFAULT clauses. Only absent nullable suffixes can become NULL.
+    // Never extend index records or raw page and schema inspections.
+    if rowid.is_some() && !bounds.required.is_empty() {
+        let n = row.fields.len();
+        let width = bounds.required.len();
+        if n > width || (n < width && bounds.required[n..].iter().any(|v| *v)) {
+            return Err("record does not match declared columns");
+        }
+        while row.fields.len() < width { row.fields.push(Value::Null); }
+    }
+    Ok(row)
 }
 
 pub fn cell_at(p: &[u8], slots: usize, cells: usize, i: usize) -> Check<&[u8]> {
@@ -473,6 +486,7 @@ fn points<F: FnMut(Row) -> Check<Flow>>(db: &Snapshot, root: u32, b: &Bounds, it
         _ => return Err("expected secondary index"),
     };
     probe.selected = b.selected.to_vec();
+    probe.required = b.required.to_vec();
     probe.desc = b.desc;
     probe.count_only = b.count_only;
     probe.limit = b.limit;

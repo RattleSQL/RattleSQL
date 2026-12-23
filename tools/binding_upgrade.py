@@ -233,6 +233,15 @@ def verify(app, previous):
         transfers = partial(upgrade_cases.exercise, seed)
         music = app / "catalogue"
         upgrade_cases.prepare_music(music, app / "music.db")
+        grown = app / "added.db"
+        shutil.copyfile(app / "music.db", grown)
+        with closing(sqlite3.connect(grown)) as db:
+            db.executescript("ALTER TABLE Album ADD COLUMN score INTEGER;"
+                             "UPDATE Album SET score=8 WHERE AlbumId=4;")
+            added = [sqlite_case(db, "SELECT AlbumId,score FROM Album WHERE ArtistId=? ORDER BY AlbumId",
+                                 [1], [(1, None), (4, 8)], shared=True),
+                     sqlite_case(db, "SELECT Title FROM Album WHERE ArtistId=? ORDER BY AlbumId",
+                                 [1], shared=True)]
     original = {path: corpus.fingerprint(path) for path in app.glob("*.db")}
     venv = app / "venv"
     run(os.getenv("RATTLESQL_PYTHON", sys.executable), "-I", "-m", "venv", "--without-pip", venv)
@@ -261,6 +270,8 @@ def verify(app, previous):
 
             def read(paths, sql):
                 clean = probes.copy()
+                if probe == ("current",):
+                    clean["added.db"] = added
                 for path in paths:
                     with closing(sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
                         clean[str(path)] = [sqlite_case(db, sql, [], shared=True)]

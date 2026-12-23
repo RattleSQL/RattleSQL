@@ -12,6 +12,7 @@ pub struct Table {
 
 pub struct Column {
     pub stored: usize,
+    pub required: bool, // must have a physical slot even in pre-ALTER records
     pub name: String,
     pub alias: bool,
     pub derived_rowid: bool, // provenance only, never a physical rowid
@@ -174,10 +175,12 @@ fn column(t: &mut Tokens<'_>, stored: usize, keys: &mut Vec<(usize, bool)>) -> C
     let mut collation = Some(Collation::Binary);
     let byte_column = text || blob || before_type == t.rest;
     let mut alias = false;
+    let mut required = stored == 0;
     loop {
         if t.eat("constraint") { t.name()?; }
         if t.eat("not") {
             t.expect("null")?;
+            required = true;
         } else if t.eat("primary") {
             t.expect("key")?;
             let desc = t.eat("desc");
@@ -192,12 +195,14 @@ fn column(t: &mut Tokens<'_>, stored: usize, keys: &mut Vec<(usize, bool)>) -> C
         } else if t.eat("collate") {
             // The last COLLATE constraint on the column wins.
             collation = Collation::named(&t.name()?);
-        } else if !t.eat("unique") && !t.eat("null") {
+        } else if t.eat("unique") {
+            required = true;
+        } else if !t.eat("null") {
             break;
         }
     }
     let byte_equality = collation == Some(Collation::Binary) && byte_column;
-    Ok(Column { name, stored, integer, alias, derived_rowid: false, real, decimal, filterable, collation, text, byte_equality })
+    Ok(Column { name, stored, required, integer, alias, derived_rowid: false, real, decimal, filterable, collation, text, byte_equality })
 }
 
 pub fn columns(ddl: &str) -> Check<Table> {
@@ -233,6 +238,7 @@ pub fn columns(ddl: &str) -> Check<Table> {
     if strict && t.eat(",") { t.expect("without")?; }
     else if !t.eat("without") {
         t.end()?;
+        for &(i, _) in &keys { cols[i].required = true; }
         return Ok(Table { cols, leading: None });
     }
     t.expect("rowid")?;

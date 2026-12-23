@@ -171,6 +171,7 @@ impl Link {
         };
         let mut scan = Bounds::all();
         scan.selected = b.selected[start..end].to_vec();
+        scan.required = b.required[start..end].to_vec();
         // Eliminating a real match on the nullable side could create
         // a NULL row that passes WHERE. A later RIGHT or FULL join can
         // also null out the entire prefix.
@@ -514,6 +515,7 @@ impl Membership {
             probe.filter = self.left;
         }
         probe.selected = b.selected.to_vec();
+        probe.required = b.required.to_vec();
         match self.kind {
             Subquery::Correlated { outer, .. } => {
                 groups.sort_unstable();
