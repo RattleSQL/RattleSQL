@@ -13,9 +13,9 @@ Keep M15 focused on wrong answers and queries needed by those applications. Defe
 [v0.2.0](docs/release.md) ships a read-only CLI and experimental SDK. Keep the [writer](writer/README.md)
 and [transaction harness](docs/transactions.md) confined to disposable files.
 
-**Next action.** Extend the [rank race](docs/transactions.md#when-the-table-and-index-disagree) to an index split.
-Use sql_crash.index_resize and transactions/test_existing.py. Hold a SQLite read transaction after hot recovery,
-retry after release and compare the promoted key and file size with a clean commit. Run make crash-verify.
+**Next action.** Extend tools/binding_upgrade.py and bindings/upgrade.py and its Node peer with a BINARY text tie.
+Check id,max(title) with and without count(*) on a forced interval. Compare both drivers with both libraries
+using make preview-upgrade. Record any v0.2.0 refusal separately and keep the 65,537-row case intact.
 Keep existing-file and receipt modes restricted to the canonical items fixture.
 
 ## SQLite replacement gates

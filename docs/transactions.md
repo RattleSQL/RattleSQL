@@ -689,6 +689,15 @@ busy until the transaction ends. If SQLite then commits rank 46 instead,
 the old retry fails even though the change counter matches the expected
 commit. The database keeps rank 46.
 
+The [resize test](../transactions/test_existing.py) repeats the busy
+retry with 185 and 186 entries. The hardest stop comes halfway through
+undoing a deletion. The index root points to two pages that the writer
+already truncated. SQLite restores both before the first read. The retry
+returns busy until the reader releases its lock, then shrinks the file from
+seven pages to five. In the opposite direction it grows to seven again.
+With SQLite 3.46.1 and 3.53.1, both directions matched a clean commit
+byte for byte. Run `make crash-verify` with either Python SQLite library.
+
 ### Restart without the original rows
 
 Before creating the journal the writer gives the controller two 64-bit

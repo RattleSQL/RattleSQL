@@ -417,6 +417,68 @@ class Existing(unittest.TestCase):
                 self.assertEqual(path.read_bytes(), expected)
                 compare(folder, reference(START, rank_race.NATIVE + changes))
 
+    def test_retry_resize_after_sqlite_recovery(self):
+        small, large = sql_crash.reference(*sql_crash.index_resize(False))
+        for name, before, after, change in (
+                ("split", small, large, ("insert", *large[-1])),
+                ("collapse", large, small, ("delete", large[-1][0]))):
+            for interrupted in (False, True):
+                with self.subTest(name=name, interrupted=interrupted):
+                    folder = self.root / f"{name}-{interrupted}"
+                    folder.mkdir()
+                    self.retry_resize(folder, before, after, change, interrupted)
+
+    def retry_resize(self, folder, before, after, change, interrupted):
+        complete(folder, "commit", encode([], [("insert", *row) for row in before]))
+        path = folder / "transfer.db"
+        inode = path.stat().st_ino
+        original = compare(folder, before)
+        direct = edit(2, [change])
+        control = crash.fork(folder, "control")
+        complete(control, "commit", direct)
+        committed = compare(control, after)
+        receipt = sequence.stop(folder, "commit", direct, "synced")
+        request = restart(direct, receipt)
+        self.assertEqual(path.read_bytes(), committed)
+
+        if interrupted:
+            # The root has reverted, but the file still has its post-commit length.
+            sequence.stop(folder, "recover", request, "undo-3")
+            partial = path.read_bytes()
+            self.assertEqual(partial[8192:12288], original[8192:12288])
+            self.assertEqual(len(partial), len(committed))
+            self.assertNotEqual(len(partial), len(original))
+
+        def check(db, rows, image):
+            # The first read must hit the entry promoted to the root on split.
+            page = db.execute(KEYS + " LIMIT 5 OFFSET 90").fetchall()
+            self.assertEqual(page, cursor_resize.keys(rows)[90:95])
+            split = len(rows) == 186
+            self.assertEqual(db.execute("PRAGMA page_count").fetchone(), (7 if split else 5,))
+            self.assertEqual(image[8192], 2 if split else 10)
+            winner = (rows[-1][0], 186, rows[-1][1]) if split else (rows[0][0], 185, None)
+            self.assertEqual(db.execute(cursor_resize.WINNER, (0,)).fetchall(), [winner])
+            probe.seek(0)
+            self.assertEqual(probe.read(), image)
+            self.assertFalse((folder / "transfer.db-journal").exists())
+
+        with path.open("rb", buffering=0) as probe, closing(sqlite3.connect(path, timeout=0)) as db:
+            db.execute("BEGIN")
+            check(db, before, original)
+            busy = execute(folder, "retry", request)
+            self.assertEqual(busy.returncode, 1)
+            self.assertIn(b"database busy", busy.stderr)
+            check(db, before, original)
+            db.rollback()
+            prior = db.execute("PRAGMA data_version").fetchone()
+            self.assertEqual(complete(folder, "retry", request)[-1], "durable")
+            check(db, after, committed)
+            self.assertNotEqual(db.execute("PRAGMA data_version").fetchone(), prior)
+            self.assertEqual(complete(folder, "retry", request), ["recover-locked", "already-committed"])
+            check(db, after, committed)
+        self.assertEqual(path.stat().st_ino, inode)
+        self.assertEqual(compare(folder, after), committed)
+
     def test_sqlite_commits_while_writer_waits(self):
         with crash.child(self.root, "commit", *self.args) as writer:
             crash.step(writer, "ready")
