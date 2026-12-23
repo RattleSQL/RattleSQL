@@ -58,5 +58,17 @@ cancels execution. A later error can follow earlier rows. Never throw,
 unwind or jump across a callback. Keep the library loaded for the life
 of the process. Restart after upgrading.
 
+## Upgrading from v0.2.0
+
+The preview and current headers have the same declarations. On Linux
+x86-64, a C11 client built with either header passed with either shared
+library. The test covers v0 and v1 calls, field layout, typed parameters,
+diagnostics and cancellation on files and byte images.
+
+Run `make preview-upgrade` from the repository. It builds one executable
+per header and checks which library the loader selects for each run.
+This compatibility result applies to the two builds tested. Keep the
+matching header and library together when distributing an application.
+
 [Project](https://github.com/RattleSQL/RattleSQL) ·
 [Parameters and errors](https://github.com/RattleSQL/RattleSQL/blob/main/bindings/README.md)

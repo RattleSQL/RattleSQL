@@ -175,7 +175,9 @@ callback. Both drivers preserve the original exception and report
 
 The published Python wheel is `0.0.dev1` and the Node package is
 `0.0.0-dev.1`. Local builds use `0.0.dev2` and `0.0.0-dev.2`.
-Before installation the test checks each bundled library byte for byte.
+The [C check](C.md#upgrading-from-v020) runs a client built with each
+header against both libraries. Before installation the test checks each
+bundled library byte for byte.
 After removal it checks that both snapshots are unchanged.
 All ten pairings of CPython 3.10–3.14 and Node 22.14 or 24.22 passed on Linux x86-64.
 

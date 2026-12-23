@@ -13,9 +13,9 @@ Keep M15 focused on wrong answers and queries needed by those applications. Defe
 [v0.2.0](docs/release.md) ships a read-only CLI and experimental SDK. Keep the [writer](writer/README.md)
 and [transaction harness](docs/transactions.md) confined to disposable files.
 
-**Next action.** Add a C upgrade check to tools/binding_upgrade.py using the pinned v0.2.0 SDK header.
-Compile a consumer once per header and run each binary against both libraries. Check v0 and v1 calls, callback
-cancellation and typed rows with make preview-upgrade. Document the tested ABI boundary in bindings/C.md.
+**Next action.** Check hot journal refusal across SDK upgrades in tools/binding_upgrade.py and both upgrade clients.
+Use a disposable SQLite rollback journal fixture. Check path errors before headers, byte preservation and correct
+reads after SQLite recovery. Never pass the detached image to either driver. Run make preview-upgrade.
 Keep existing-file and receipt modes restricted to the canonical items fixture.
 
 ## SQLite replacement gates
@@ -45,7 +45,7 @@ Keep proofs focused on arithmetic and storage invariants. No SQLite fallback in 
 
 The C API accepts paths and complete byte images. Column names arrive before scanning, even for empty results.
 - `make preview` tests the [offline bundle](bindings/README.md#offline-preview) in `.local/dist/`.
-  It includes the checked CLI, SQLite backup helper and the demo snapshot. C, Python and Node share one library.
+  The checked CLI ships with the SDK. Test both C headers against both libraries with make preview-upgrade.
   The extracted bundle passed five lookups on all ten CPython 3.10–3.14 and Node 22/24 pairs.
   The build checks ELF dependencies, glibc symbol versions, headers, sources and notices.
   [AlmaLinux 9.9](bindings/README.md#running-on-glibc-234) with glibc 2.34 passed all four clients.

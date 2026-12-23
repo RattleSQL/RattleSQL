@@ -5,6 +5,8 @@ from hashlib import sha256
 import json
 import os
 from pathlib import Path
+from runpy import run_path
+import shlex
 import shutil
 import sqlite3
 import subprocess
@@ -50,6 +52,7 @@ def released_packages(app):
                        ("node", f"rattlesql-{PREVIEW_NODE}.tgz")):
         (folder / kind).mkdir(parents=True)
         (folder / kind / name).write_bytes(files[name])
+    (folder / "rattlesql.h").write_bytes(files["c/include/rattlesql.h"])
     return folder, files["c/lib/librattlesql.so"]
 
 
@@ -119,10 +122,37 @@ def preview_probes(app, db):
     (app / "probes.json").write_text(json.dumps({"test.db": cases, music.name: songs}))
 
 
+def c_upgrade(app, release, old_lib, library, env):
+    # Copy the source away from its local quoted include. Each executable
+    # must keep the layout it compiled with when we swap shared libraries.
+    source = ROOT / "bindings"
+    fixture = app / "fields.db"
+    run_path(str(source / "fixture.py"))["create"](fixture)
+    before = corpus.fingerprint(fixture)
+    compiler = shlex.split(os.environ.get("CC", "cc"))
+    for name, header, link in (("released", release, old_lib), ("current", source, library)):
+        folder = app / name / "consumer"
+        folder.mkdir(parents=True)
+        shutil.copyfile(source / "test_consumer.c", folder / "check.c")
+        shutil.copyfile(header / "rattlesql.h", folder / "rattlesql.h")
+        subprocess.run([*compiler, "-std=c11", "-Wall", "-Wextra", "-Werror", "check.c",
+                        "-L", link.parent, "-lrattlesql", "-o", "check"],
+                       cwd=folder, env=env, timeout=60, check=True)
+        for target in (old_lib, library):
+            runtime = env | {"LD_LIBRARY_PATH": str(target.parent)}
+            mapping = subprocess.check_output(["ldd", "./check"], env=runtime, cwd=folder, text=True, timeout=10)
+            if f"librattlesql.so => {target} (" not in mapping:
+                raise ValueError(f"unexpected library for {name} header: {mapping}")
+            subprocess.run(["./check", fixture], cwd=folder, env=runtime, check=True, timeout=10)
+            if corpus.fingerprint(fixture) != before:
+                raise ValueError("C consumer changed the snapshot")
+    print("C11 · two headers × two libraries · v0 and v1 calls on paths and images passed")
+
+
 def verify(app, previous):
     preview = previous is None
     env = os.environ.copy()
-    for key in ("PYTHONPATH", "NODE_PATH", "NODE_OPTIONS", "RATTLESQL_LIB", "LD_LIBRARY_PATH"):
+    for key in ("PYTHONPATH", "NODE_PATH", "NODE_OPTIONS", "RATTLESQL_LIB", "LD_LIBRARY_PATH", "LD_PRELOAD"):
         env.pop(key, None)
 
     def run(*args, **overrides):
@@ -187,6 +217,8 @@ def verify(app, previous):
     # Keep the installed Python module and compiled Node bridge while
     # substituting the new C library. Then upgrade both packages in place.
     library = LIB.resolve(strict=True)
+    if preview:
+        c_upgrade(app, folder, old_lib, library, env)
     probe = ("current",) if preview else ()
     check(py_version, js_version, str(library), *probe,
           RATTLESQL_LIB=str(library), LD_LIBRARY_PATH=str(library.parent))
