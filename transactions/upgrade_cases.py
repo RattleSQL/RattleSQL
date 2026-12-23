@@ -8,6 +8,7 @@ from tempfile import TemporaryDirectory
 
 import crash
 import reverse
+import wal_capture
 
 
 DRAFT = {"draft", "records"}
@@ -158,7 +159,28 @@ def backup(reader, name):
         crash.require(dst.execute("PRAGMA integrity_check").fetchall() == [("ok",)], name)
 
 
-def wal_worker():
+SECOND = ("AC/DC (encore)", "Encore session")
+
+
+def spill(writer, reader, original):
+    size = writer.execute("PRAGMA page_size").fetchone()[0]
+    writer.execute("PRAGMA cache_size=3")
+    writer.execute("BEGIN IMMEDIATE")
+    writer.execute("UPDATE Artist SET Name=? WHERE ArtistId=1", (SECOND[0],))
+    writer.execute("UPDATE Album SET Title=? WHERE AlbumId=1", (SECOND[1],))
+    # Evict both edited pages before commit, even on the miniature two-table fixture.
+    writer.execute("CREATE TABLE pressure(body BLOB)")
+    writer.execute("INSERT INTO pressure VALUES(zeroblob(?))", (size * 24,))
+    crash.require(writer.in_transaction and titles(writer) == SECOND, "missing pending edit")
+    crash.require(titles(reader) == original, "pinned reader advanced during spill")
+    reverse.checkpoint("spilled")
+    writer.execute("COMMIT")
+    crash.require(titles(reader) == original and titles(writer) == SECOND, "lost pinned reader")
+    reverse.checkpoint("second")
+    raise AssertionError("expected SIGKILL after second commit")
+
+
+def wal_worker(stress=False):
     # The observer opens descriptors to compare files. Hold POSIX locks in this process only.
     # Refuse any pre-existing directory, including sidecars and backup targets.
     Path("wal").mkdir(mode=0o700)
@@ -178,6 +200,8 @@ def wal_worker():
             busy, frames, copied = writer.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()
             crash.require(busy == 1 and frames >= 2 and copied == 0, (busy, frames, copied))
             reverse.checkpoint("pinned")
+            if stress:
+                spill(writer, reader, original)
             backup(reader, "wal/pinned.db")
             backup(writer, "wal/latest.db")
         result = writer.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()
@@ -185,17 +209,43 @@ def wal_worker():
         reverse.checkpoint("truncated")
 
 
+def check_spill(first, pending):
+    width = int.from_bytes(first[8:12], "big") + 24
+    crash.require(pending.startswith(first) and len(pending) > len(first), "WAL did not append")
+    crash.require((len(first) - 32) % width == (len(pending) - 32) % width == 0, "partial frame")
+    crash.require(any(first[-width+4:-width+8]), "missing first commit")
+    tail = pending[len(first):]
+    crash.require(not any(any(tail[i+4:i+8]) for i in range(0, len(tail), width)), "unexpected commit")
+    for title in SECOND:
+        crash.require(title.encode() in tail, f"edit never spilled: {title}")
+
+
 def interrupted_backup(folder, source, refuse, target):
-    """Leave a real committed WAL behind with an older read transaction still open."""
+    """Kill SQLite at the first commit, during the next edit or after its commit."""
     folder.mkdir()
     shutil.copyfile(source, folder / "seed.db")
-    with crash.child(folder, str(Path(__file__).resolve()), "--wal-worker", writer=sys.executable) as worker:
-        crash.step(worker, "pinned")
-        crash.kill(worker)
     root = folder / "wal"
     live = root / "live.db"
+    log = root / "live.db-wal"
+    cut = folder.name
+    with crash.child(folder, str(Path(__file__).resolve()), "--spill-worker", writer=sys.executable) as worker:
+        crash.step(worker, "pinned")
+        first = log.read_bytes()
+        crash.require(len(first) > 32, "missing committed WAL")
+        if cut != "pinned":
+            crash.resume(worker)
+            crash.step(worker, "spilled")
+            pending = log.read_bytes()
+            check_spill(first, pending)
+            if cut == "second":
+                crash.resume(worker)
+                crash.step(worker, "second")
+        crash.kill(worker)
     before = images(root)
-    crash.require(len(before[root / "live.db-wal"][1]) > 32, "missing committed WAL")
+    base, wal = before[live][1], before[log][1]
+    replay = wal_capture.replay(base, wal)
+    if cut == "spilled":
+        crash.require(wal == pending and replay == wal_capture.replay(base, first), "spill changed checkpoint")
     refuse([live], ARTIST)
     crash.require(images(root) == before, "driver touched interrupted WAL files")
     # A detached file can pass integrity_check and still expose the previous title.
@@ -207,8 +257,13 @@ def interrupted_backup(folder, source, refuse, target):
         crash.require(bare.execute("PRAGMA integrity_check").fetchall() == [("ok",)], control)
     # Only SQLite can reassemble the committed view. No detached file goes to a driver.
     with closing(sqlite3.connect(live.as_uri() + "?mode=rw", uri=True, timeout=0)) as db:
-        crash.require(titles(db) == EDITED, "SQLite lost a committed WAL edit")
+        expected = SECOND if cut == "second" else EDITED
+        crash.require(titles(db) == expected, "SQLite recovered the wrong edit")
+        tables = db.execute("SELECT count(*) FROM sqlite_master WHERE name='pressure'").fetchone()
+        crash.require(tables == (int(cut == "second"),), "unexpected schema after restart")
         backup(db, target)
+        crash.require(db.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone() == (0, 0, 0), cut)
+    crash.require(live.read_bytes() == replay, f"offline checkpoint differs at {cut}")
 
 
 @contextmanager
@@ -228,9 +283,12 @@ def wal_music(source, refuse):
                 crash.require(images(root) == before, f"driver touched WAL files at {stage}")
                 crash.resume(worker)
             crash.require(worker.wait(timeout=10) == 0, worker.stderr.read())
-        recovered = root / "recovered.db"
-        interrupted_backup(Path(tmp) / "interrupted", source, refuse, recovered)
-        paths = root / "pinned.db", root / "latest.db", live, recovered
+        recovered = []
+        for cut in ("pinned", "spilled", "second"):
+            target = root / f"restart-{cut}.db"
+            interrupted_backup(Path(tmp) / cut, source, refuse, target)
+            recovered.append(target)
+        paths = root / "pinned.db", root / "latest.db", live, *recovered
         closed = images(root)
         crash.require(set(closed) == set(paths) and closed[live][1][18:20] == bytes([2, 2]),
                       "expected a closed WAL-mode database without sidecars")
@@ -251,3 +309,5 @@ if __name__ == "__main__":
         music_worker()
     elif sys.argv[1:] == ["--wal-worker"]:
         wal_worker()
+    elif sys.argv[1:] == ["--spill-worker"]:
+        wal_worker(stress=True)
