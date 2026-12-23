@@ -42,11 +42,7 @@ class Recovery(unittest.TestCase):
         # Use the same two-page edit as the pinned SDK run without downloading Chinook.
         with TemporaryDirectory() as tmp:
             music = Path(tmp) / "music.db"
-            with closing(sqlite3.connect(music)) as db:
-                db.executescript("""CREATE TABLE Artist(ArtistId INTEGER PRIMARY KEY, Name TEXT);
-                    CREATE TABLE Album(AlbumId INTEGER PRIMARY KEY, Title TEXT);
-                    INSERT INTO Artist VALUES(1, 'AC/DC');
-                    INSERT INTO Album VALUES(1, 'For Those About To Rock We Salute You');""")
+            upgrade_cases.small_catalogue(music)
             before = music.read_bytes()
             seed = Path(tmp) / "seed"
             upgrade_cases.prepare_music(seed, music)

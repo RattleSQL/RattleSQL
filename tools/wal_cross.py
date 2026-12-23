@@ -1,4 +1,4 @@
-"""Cross-check captured Chinook WAL files using two Python SQLite builds and offline replay."""
+"""Cross-check captured catalogue WAL files using two Python SQLite builds and offline replay."""
 import argparse
 import json
 from pathlib import Path
@@ -61,13 +61,24 @@ def reopen(python, base, wal, expected):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("peer", help="Python interpreter linked to another SQLite build")
+    parser.add_argument("--small", action="store_true", help="use the offline two-row catalogue")
     args = parser.parse_args()
     runtimes = [sys.executable, str(Path(args.peer).resolve(strict=True))]
     versions = [subprocess.check_output([p, "-I", "-c", "import sqlite3;print(sqlite3.sqlite_version)"],
                                         text=True, timeout=10).strip() for p in runtimes]
     if versions[0] == versions[1]:
         parser.error("choose two distinct SQLite versions")
-    seed = corpus.chinook()
+    with TemporaryDirectory() as tmp:
+        if args.small:
+            seed = Path(tmp) / "music.db"
+            upgrade_cases.small_catalogue(seed)
+        else:
+            seed = corpus.chinook()
+        print(f"{seed.name} · {seed.stat().st_size:,} bytes")
+        compare(seed, runtimes, versions)
+
+
+def compare(seed, runtimes, versions):
     failures = []
     print("Cache   Writer    Reader    Recovered title    Checkpoint vs RattleSQL")
     for tiny in (False, True):

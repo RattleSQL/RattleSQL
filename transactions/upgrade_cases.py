@@ -103,6 +103,17 @@ def music_worker():
         reverse.checkpoint("committed")
 
 
+def small_catalogue(music):
+    """Make a fresh two-row control for offline recovery and cross-version tests."""
+    with music.open("xb"):
+        pass
+    with closing(sqlite3.connect(music)) as db:
+        db.executescript("""CREATE TABLE Artist(ArtistId INTEGER PRIMARY KEY, Name TEXT);
+            CREATE TABLE Album(AlbumId INTEGER PRIMARY KEY, Title TEXT);
+            INSERT INTO Artist VALUES(1, 'AC/DC');
+            INSERT INTO Album VALUES(1, 'For Those About To Rock We Salute You');""")
+
+
 def titles(db):
     return tuple(db.execute(query).fetchone()[0] for query in (ARTIST, ALBUM))
 
