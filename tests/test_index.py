@@ -313,6 +313,8 @@ class NumericFilterTests(DatabaseCase):
         data[at+3] = 14
         self.file.write_bytes(data)
         self.assertIn("invalid covering entry", self.cli(query, error=True))
+        summary = "SELECT count(*),min(k),max(k) FROM t INDEXED BY ix WHERE k BETWEEN 'A' AND 'B'"
+        self.assertIn("invalid covering entry", self.cli(summary, error=True))
 
     def test_text_range_shadowed_rowid(self):
         self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,k TEXT,rowid INTEGER); CREATE INDEX ix ON t(k)", 512,

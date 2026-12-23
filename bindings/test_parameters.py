@@ -540,6 +540,21 @@ class TypedParameters(unittest.TestCase):
                                           (*params, 2, 5, 0))
         self.assertEqual(self.path.read_bytes(), self.image)
 
+    def test_text_range_extrema(self):
+        ends = ("", "a", "a\0", "a\0c", "CA", "é", "e\u0301", "雪🪐", "甲" * 800)
+        source = " FROM regions INDEXED BY region_key WHERE state BETWEEN ? AND ?"
+        with closing(sqlite3.connect(self.path.as_uri() + "?mode=ro&immutable=1", uri=True)) as ref, \
+                closing(rattlesql.connect_image(self.image)) as db:
+            for lo in ends:
+                for hi in ends:
+                    for cols in ("id,min(state)", "id,max(state)", "count(state),min(state),max(state)",
+                                 "id,max(state) FILTER (WHERE id>2) AS winner,count(*) FILTER (WHERE id<=2) AS n"):
+                        self.compare_page(ref, db, "SELECT " + cols + source, (lo, hi))
+            for args in ((None, "CA"), ("", None)):
+                with self.assertRaises(rattlesql.OperationalError):
+                    db.execute("SELECT min(state),max(state)" + source, args)
+        self.assertEqual(self.path.read_bytes(), self.image)
+
     def test_text_range_rowid_pages(self):
         # The two sort terms determine a total order. A rowid IN list
         # does not control visitation order, even if it contains NULLs.

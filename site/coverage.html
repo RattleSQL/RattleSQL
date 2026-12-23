@@ -496,6 +496,9 @@ WHERE time('not a time');</pre>
         SQLite, RattleSQL and Turso agreed on all four counts.
         RattleSQL read <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/indexes.md#seeking-a-range-of-titles">two index pages</a>
         and skipped the table.</p>
+      <p>With both ends included, <code>max(Name)</code> finds “The Trooper”.
+        Add <code>count(*)</code> and the winning track changes from 1361 to 1213.
+        <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/indexes.md#seeking-a-range-of-titles">Why?</a></p>
     </details>
     <details class="album-check" id="billing-states">
       <summary>Exclude California. Why do 202 more invoices disappear?</summary>

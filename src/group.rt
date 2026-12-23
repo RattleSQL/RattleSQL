@@ -959,7 +959,7 @@ impl Summary<'_> {
         let group = match self {
             Self::Range { first, current, last, count, reverse, index_desc, filters, room } => {
                 let [key, Value::Integer(id)] = &row.fields[..] else { return Err("invalid covering entry"); };
-                if matches!(key, Value::Null) { return Err("NULL in numeric interval"); }
+                if matches!(key, Value::Null) { return Err("NULL in index interval"); }
                 let fresh = new_run(current.as_ref().map(|r| &r.fields[0]), *last, key, *id,
                                     real[0], *reverse, *index_desc)?;
                 *last = *id;
@@ -1070,13 +1070,12 @@ impl Groups {
     }
 
     // group_index has already bound (key, rowid) and remapped the slots.
-    // Neither field can be NULL in a numeric interval, so COUNT of either
+    // Neither field can be NULL in these intervals, so COUNT of either
     // is the row count. FILTER can pick a different winner per measure.
     pub fn range_summary(&self, slots: &[usize], bounds: &crate::tree::Bounds) -> Option<Summary<'_>> {
-        use crate::filter::Test;
         if self.explicit || self.selector.is_none() || !self.computed.is_empty()
             || !matches!(bounds.access, crate::tree::Access::Covering(_))
-            || !matches!(bounds.test, Test::Above(..) | Test::Below(..) | Test::Span(..)) {
+            || !bounds.test.extremum_range() {
             return None;
         }
         for (i, kind) in self.kinds.iter().enumerate() {

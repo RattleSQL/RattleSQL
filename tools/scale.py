@@ -272,14 +272,14 @@ def check_summaries(app, env):
 def check_index_pages(app, env, node, *, text_only=False):
     from contextlib import closing
     from catalogue import measure as compare_clients
-    from indexes import code_pages, distinct_counts, group_fixture, group_pages
+    from indexes import code_extrema, code_pages, distinct_counts, group_fixture, group_pages
     from corpus import fingerprint
 
     with tempfile.TemporaryDirectory() as temp:
         path = Path(temp) / "groups.db"
         trees = group_fixture(path)
         pages = code_pages(trees) if text_only else group_pages(trees)
-        counts = () if text_only else distinct_counts(trees)
+        counts = code_extrema(trees) if text_only else distinct_counts(trees)
         before = fingerprint(path)
         image = path.read_bytes()
         with closing(sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1", uri=True)) as db:

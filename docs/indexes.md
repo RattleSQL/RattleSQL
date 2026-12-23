@@ -429,9 +429,10 @@ Add `count(*)` and the scan follows the declared index order instead.
 It reads all 76 entries and returns track 63, the first track on album 8.
 
 Run `make catalogue` to check both queries against SQLite through the CLI,
-Python and Node. This path needs an explicit index and a numeric range on
-its key. A lone minimum or maximum without FILTER stops at the first
-match. A range that needs another table column is refused.
+Python and Node. Use an explicit index with numeric bounds or a
+[BINARY text interval](#seeking-a-range-of-titles). A lone minimum or
+maximum without FILTER stops at the first match. A range that needs
+another table column is refused.
 The [cursor experiment](transactions.md#why-is-the-writer-busy-after-commit)
 also checks bounds after an index grows or shrinks.
 
@@ -479,6 +480,23 @@ On Linux x86-64 with a SQLite 3.53.1 fixture, the checked CLI used
 the second (`Later winner`). These are medians of three whole-process
 runs, excluding fixture creation. To repeat after `make proof`, run
 `RATTLESQL_BIN=bazel-bin/rattlesql python3 tools/footprint.py --index-groups`.
+
+### A million codes
+
+```sql
+SELECT count(*), min(code), max(code)
+FROM events INDEXED BY by_code WHERE code <= 'T999999';
+```
+
+One code is NULL. The empty string counts and wins the minimum.
+The checked CLI returned `[999999, "", "T999999"]` after reading 3,919
+index pages. Peak RSS was 2,220 KiB by the same method. Ask for just
+`id, max(code)` and it reads three pages and decodes one entry.
+Run `make text-seeks` to check both plans and a filtered maximum.
+
+Use a BINARY TEXT column with an upper bound, optionally paired with
+a lower bound, or use BETWEEN. A lower bound alone could include BLOBs
+that sort after every text value. This forced plan refuses that case.
 
 ## Aggregating one key
 
@@ -790,6 +808,18 @@ Both endpoints count. Across the full range the reader visits **two index pages*
 and decodes 57 entries. A table scan visits 22 pages and decodes 3,503 rows.
 Reversing the bounds returns no groups. Reversing the sort order keeps the
 matches. Use `ORDER BY Name DESC, TrackId DESC` to page backwards through ties.
+
+Which recording wins a tie? Try this on the same copy.
+
+```sql
+SELECT TrackId, max(Name) FROM Titles INDEXED BY by_title
+WHERE Name BETWEEN 'The Number Of The Beast' AND 'The Trooper';
+```
+
+SQLite and RattleSQL start at the high end and pick track 1361.
+Add `count(*)` to the projection and they read all 57 entries in index
+order. Track 1213 now wins. Both recordings are “The Trooper”.
+Use an explicit second sort key with LIMIT 1 if the recording matters.
 
 `make catalogue` copies Chinook track IDs and titles into a disposable
 `Titles(TrackId INTEGER PRIMARY KEY, Name TEXT)` table and builds an index

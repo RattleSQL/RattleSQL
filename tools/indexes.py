@@ -111,8 +111,21 @@ GROUP_PAGES = [
 ]
 
 
+def code_extrema(trees):
+    root, pages, entries = trees["code"]
+    # The NULL is outside the interval. The empty string is its first key.
+    source = " FROM events INDEXED BY by_code WHERE code<=?"
+    yield ("Code bounds", "SELECT count(*),min(code),max(code)" + source,
+           ["T999999"], (root, pages, entries - 1), (999999, "", "T999999"))
+    yield ("Code filters", "SELECT id,count(*) FILTER (WHERE id>?),max(code) FILTER (WHERE id>?)" + source,
+           [999900, 999900, "T999999"], (root, pages, entries - 1), (999901, 99, "T000099"))
+    yield ("Code endpoint", "SELECT id,max(code)" + source,
+           ["T999999"], (root, 3, 1), (1, "T999999"))
+
+
 def distinct_counts(trees):
     """One result even on empty input. A NULL key still has a rowid."""
+    yield from code_extrema(trees)
     for key, distinct, missing in (("ticket", GROUP_ROWS - 1, 1), ("category", 1024, GROUP_ROWS // 29)):
         sql = f"SELECT count(DISTINCT {key}),count({key}),count(*) FROM events"
         yield f"Distinct {key}", sql, [], trees[key], (distinct, GROUP_ROWS - missing, GROUP_ROWS)
@@ -298,7 +311,7 @@ def grouped_counts(path):
             # The first tied winner in these ascending ranges also has
             # the smallest rowid, so a table scan is an independent oracle.
             scan = sql.replace(" INDEXED BY by_batch", "").replace(" INDEXED BY by_category", "")
-            scan = scan.replace("FROM events", "FROM events NOT INDEXED")
+            scan = scan.replace(" INDEXED BY by_code", "").replace("FROM events", "FROM events NOT INDEXED")
             answer = list(db.execute(scan, params))
             visits = measure(path, sql, answer, tree[0], ordered=True, params=params)
             if answer != [expected] or visits != tree[1:]:

@@ -37,6 +37,23 @@ class GroupTests(DatabaseCase):
             for clause in ("k!=5", "v>'0'", "k>20 OR id=1"):
                 self.cli("SELECT min(k),max(k)" + source + clause, error=True)
 
+    def test_forced_text_extrema(self):
+        # Ties span leaves. Comparing the two long keys needs overflow bytes.
+        values = [None, "", "a", "a\0b", "b" * 700, "b" * 700 + "c", "雪", b"blob"]
+        for direction in ("ASC", "DESC"):
+            self.create(f"CREATE TABLE t(id INTEGER PRIMARY KEY,k TEXT,v); CREATE INDEX ix ON t(k {direction})",
+                        512, [(i, values[i % len(values)], i) for i in range(-400, 400)])
+            source = " FROM t INDEXED BY ix WHERE "
+            for predicate in ("k<=''", "k<''", "k<'雪'", "k BETWEEN 'a' AND '雪'",
+                              "k BETWEEN '雪' AND 'a'", "k<'雪' AND k>'a'", "k>='b' AND k<'c'"):
+                self.compare(*("SELECT " + cols + source + predicate for cols in (
+                    "id,min(k)", "id,max(k)", "count(*),min(k),max(k)", "id,count(k),max(k)",
+                    "id,max(k) FILTER (WHERE id<0),count(*) FILTER (WHERE id>10)",
+                    "min(k) FILTER (WHERE id>0),max(k) FILTER (WHERE id<0)")))
+            for predicate in ("k>'a'", "k NOT BETWEEN 'a' AND '雪'", "k COLLATE NOCASE<'z'"):
+                self.cli("SELECT min(k),max(k)" + source + predicate, error=True)
+            self.cli("SELECT v,min(k)" + source + "k<'雪'", error=True)
+
     def test_extrema_across_index_pages(self):
         # The largest key is a BLOB. Ties at both ends span several leaves.
         values = [None, 1, 1.0, 7, "text", b"xyz"]

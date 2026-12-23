@@ -2741,6 +2741,15 @@ def check_title_ranges(app, env, node, source):
                 cuts.append(answer["rows"][0][0])
             if cuts != [3000, 3005, 3052, 3057]:
                 raise ValueError(f"review duplicate title endpoints: {cuts}")
+            # The upper title occurs five times. Adding COUNT changes the tie winner.
+            for cols, decoded in (("TrackId,max(Name) AS title", 1),
+                                  ("TrackId,max(Name) AS title,count(*) AS tracks", 57)):
+                sql = f"SELECT {cols} FROM Titles INDEXED BY by_title WHERE Name BETWEEN ? AND ?"
+                seen = []
+                answer, _ = measure(app, env, node, db, path, image, sql, [TITLE_LOW, TITLE_HIGH], seen)
+                if not answer or seen != [(roots["by_title"], 2, decoded)]:
+                    raise ValueError(f"unexpected title winner: {answer}, {seen}")
+                print(f"Title winner · {decoded} entries · {answer['rows']}")
             runs = []
             for name, sql, params, (rows, pages, decoded) in TITLE_RANGES + TITLE_INTERVALS:
                 reference = None

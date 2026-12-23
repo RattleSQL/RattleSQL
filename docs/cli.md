@@ -2285,7 +2285,9 @@ using COUNT, SUM, AVG or TOTAL can exceed 65,536 input rows. With DISTINCT,
 [count of indexed values or rowids](indexes.md#counting-distinct-albums).
 On a rowid table the summary can include [MIN and MAX of the rowid](indexes.md#resuming-an-import)
 or its INTEGER PRIMARY KEY alias. Each FILTER can leave its own result NULL.
-On a [forced numeric index range](indexes.md#a-million-entries-two-winning-rows),
+On a [forced index range](indexes.md#a-million-entries-two-winning-rows),
+use numeric bounds or a BINARY TEXT key with a text upper bound
+(`<`, `<=`, paired comparisons or `BETWEEN`).
 COUNT, MIN and MAX of the indexed key can stream together. Each FILTER can
 test the indexed key and rowid independently.
 [Measurements](measurements.md#a-million-rows-one-summary) cover a table and a subquery.

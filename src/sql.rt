@@ -4964,7 +4964,7 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
     // winning row, including its signed rowid and the key's storage class.
     let range_extrema = forced && single_rowid && grouped && !explicit && !nested
         && computed.is_empty() && window.is_none() && bounds.program.is_empty()
-        && matches!(bounds.test, Test::Above(..) | Test::Below(..) | Test::Span(..))
+        && bounds.test.extremum_range()
         && bounds.filter.is_some_and(|key| {
             kinds.iter().enumerate().any(|(i, k)| matches!(k, Kind::Min | Kind::Max) && slots[i] == key)
             && kinds.iter().enumerate().all(|(i, k)| match k {
@@ -5199,7 +5199,7 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
                                 skip: bounds.offset, take: bounds.limit };
         if ordered.is_some() { order.bound_groups(kinds.len()); }
         bounds.offset = 0;
-        // The numeric interval excludes NULL. Stop after the first hit
+        // The index interval excludes NULL. Stop after the first hit
         // without moving the output OFFSET or LIMIT ahead of aggregation.
         if bounds.limit != 0 { bounds.limit = if endpoint { 1 } else { usize::MAX }; }
         // A predicate on another column can force a table sort here while

@@ -514,6 +514,8 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   For MIN/MAX of the rowid compare signed IDs across key runs, after each FILTER.
   Use the index entry's second field or the table row's id. Test test_summary_rowid_bounds and
   test_summary_rowid_pages. For forced key ranges keep group_index covering. Lookup expects monotone rowids.
+  Keep planner and reducer eligibility together in Test::extremum_range. Use text_span for BINARY text.
+  Lower-only text comparisons can include BLOBs. Check test_forced_text_extrema and test_text_range_extrema.
   Summary::Range retains the first row of the first and current key runs. Update the last signed suffix
   even on ties, before FILTER. Each RangeFilter keeps its first qualifying tie for the winning key.
   Refund only the replaced key from the shared payload budget. Charge repeated output copies separately.

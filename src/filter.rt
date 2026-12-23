@@ -114,6 +114,12 @@ impl Test {
         }
     }
 
+    // Range summaries count both slots as non-NULL. A lower text bound
+    // alone would include BLOB keys beyond the end of the text interval.
+    pub fn extremum_range(&self) -> bool {
+        self.text_span().is_some() || matches!(self, Test::Above(..) | Test::Below(..) | Test::Span(..))
+    }
+
     pub fn seekable(&self) -> bool {
         if self.text_span().is_some() { return true; }
         !matches!(self, Test::Different(_) | Test::Outside(_, _) | Test::NullBound { .. }
