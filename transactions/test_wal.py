@@ -1,11 +1,16 @@
 """Check every frame boundary against SQLite, including an uncommitted spill."""
+from contextlib import closing
+import json
 from pathlib import Path
+import sqlite3
+import sys
 import struct
 import subprocess
 from tempfile import TemporaryDirectory
 import unittest
 
 import crash
+import upgrade_cases as catalogue
 from wal_capture import TABLE, capture, compare, packet, replay
 from wal_checkpoint import exercise
 from wal_readers import observe
@@ -34,6 +39,49 @@ def rechain(log, endian):
 
 
 class Wal(unittest.TestCase):
+    def test_writer_retry_after_stale_read(self):
+        # Two SQLite processes. The reader must drop its old view before it can write.
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            catalogue.small_catalogue(root / "seed.db")
+            worker = str(Path(catalogue.__file__).resolve())
+            path = root / "wal/live.db"
+            snapshot = root / "snapshot.db"
+            update = "UPDATE Album SET Title='Retry session' WHERE AlbumId=1"
+            with crash.child(root, worker, "--spill-worker", writer=sys.executable) as writer:
+                crash.step(writer, "pinned")
+                uri = path.as_uri() + "?mode=rw"
+                with closing(sqlite3.connect(uri, uri=True, timeout=0, isolation_level=None)) as peer:
+                    crash.resume(writer)
+                    crash.step(writer, "spilled")
+                    with self.assertRaisesRegex(sqlite3.OperationalError, "database is locked") as busy:
+                        peer.execute("BEGIN IMMEDIATE")
+                    self.assertFalse(peer.in_transaction)
+                    peer.execute("BEGIN")
+                    self.assertEqual(catalogue.titles(peer), catalogue.EDITED)
+                    crash.resume(writer)
+                    crash.step(writer, "second")
+                    with self.assertRaisesRegex(sqlite3.OperationalError, "database is locked") as stale:
+                        peer.execute(update)
+                    if sys.version_info >= (3, 11):
+                        self.assertEqual(busy.exception.sqlite_errorcode, sqlite3.SQLITE_BUSY)
+                        self.assertEqual(stale.exception.sqlite_errorcode, sqlite3.SQLITE_BUSY_SNAPSHOT)
+                    self.assertTrue(peer.in_transaction)
+                    self.assertEqual(catalogue.titles(peer), catalogue.EDITED)
+                    peer.execute("ROLLBACK")
+                    peer.execute("BEGIN IMMEDIATE")
+                    self.assertEqual(catalogue.titles(peer), catalogue.SECOND)
+                    self.assertEqual(peer.execute(update).rowcount, 1)
+                    peer.execute("COMMIT")
+                    crash.kill(writer)
+                    catalogue.backup(peer, snapshot)
+            expected = (catalogue.SECOND[0], "Retry session")
+            with closing(sqlite3.connect(uri, uri=True, timeout=0)) as reopened:
+                self.assertEqual(catalogue.titles(reopened), expected)
+            for sql, value in zip((catalogue.ARTIST, catalogue.ALBUM), expected):
+                output = subprocess.check_output([crash.READER, snapshot, sql], timeout=10)
+                self.assertEqual(json.loads(output), [value])
+
     def test_every_frame_and_torn_commits(self):
         for power in range(9, 17):
             size = 1 << power

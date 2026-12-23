@@ -78,6 +78,26 @@ The checked [frame bound](../wire/src/lib.rt) accepts exactly
 when a 24-byte frame header and one page fit in the remaining bytes.
 The replay algorithm has differential tests. It has no proof of atomicity.
 
+## When a retry needs a new snapshot
+
+Run `make crash-verify` for [the two-process test](../transactions/test_wal.py).
+SQLite 3.46.1 and 3.53.1 produced the same sequence on a two-row music
+catalogue with a zero busy timeout.
+
+1. A writer changes the artist and album. A second connection tries
+   `BEGIN IMMEDIATE` and receives `SQLITE_BUSY`. It can still start a
+   read transaction and see “Live session”.
+2. The writer commits “Encore session”. The second connection tries
+   to rename the album from its old view and gets `SQLITE_BUSY_SNAPSHOT`.
+   That transaction still reads “Live session”.
+3. The second connection rolls back, starts a new transaction, sees
+   “Encore session” and commits “Retry session”. After the first process
+   dies, the checked RattleSQL CLI reads “Retry session” and the updated
+   artist from a SQLite backup. SQLite sees the same pair on reopen.
+
+SQLite owns both transactions. RattleSQL reads the closed snapshot.
+Python 3.11 and later expose the extended error codes checked here.
+
 ## Two readers, one file
 
 Run `make wal-readers`. One SQLite process begins reading after the first

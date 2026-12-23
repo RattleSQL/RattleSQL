@@ -13,9 +13,9 @@ Keep M15 focused on wrong answers and queries needed by those applications. Defe
 [v0.2.0](docs/release.md) ships a read-only CLI and experimental SDK. Keep the [writer](writer/README.md)
 and [transaction harness](docs/transactions.md) confined to disposable files.
 
-**Next action.** Minimize the three-page savepoint discrepancy in transactions/upgrade_cases.py on a tiny fixture.
-Cross-replay each writer's WAL with both SQLite versions and RattleSQL. Keep the eight-page baseline separate.
-See [observations](bindings/README.md#a-rollback-that-leaves-bytes-behind). Run make wal-catalogue preview-upgrade.
+**Next action.** Run the [writer retry](docs/wal.md#when-a-retry-needs-a-new-snapshot) on a Chinook copy.
+Share the fixture between transactions/test_wal.py and tools/binding_upgrade.py. Compare all 16 reads in both SDKs.
+Run make crash-verify preview-upgrade. Keep the unresolved three-page discrepancy separate from this workload.
 Keep existing-file and receipt modes restricted to the canonical items fixture.
 
 ## SQLite replacement gates
