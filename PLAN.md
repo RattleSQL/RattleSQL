@@ -13,9 +13,9 @@ Keep M15 focused on wrong answers and queries needed by those applications. Defe
 [v0.2.0](docs/release.md) ships a read-only CLI and experimental SDK. Keep the [writer](writer/README.md)
 and [transaction harness](docs/transactions.md) confined to disposable files.
 
-**Next action.** In transactions/upgrade_cases.py interrupt the competing writer before and after its retry commit.
-Keep the first process pinned. Check rollback versus commit on SQLite restart and offline WAL replay.
-Run make wal-catalogue crash-verify preview-upgrade. Keep the three-page discrepancy separate from this workload.
+**Next action.** In transactions/upgrade_cases.py retry_run, test takeover after the retry writer dies.
+While the old reader stays pinned, require a fresh writer to acquire BEGIN IMMEDIATE and conditionally edit
+the surviving title. Check SQLite restart, offline replay and both SDKs via make wal-catalogue preview-upgrade.
 Keep existing-file and receipt modes restricted to the canonical items fixture.
 
 ## SQLite replacement gates
@@ -455,7 +455,7 @@ languages and the acceptance details are working proposals.
     Measure the published SDK against [release counters](tools/v0.2.0-work.json). Main can change page visits
     and decoded counts independently. The unassigned issue query now decodes 133 records, down from 134.
   - [x] [SDK upgrades](bindings/README.md#upgrading-the-preview) test the public dev1 and local dev2 drivers
-    on 16 Chinook reads across [18 snapshots](bindings/README.md#two-readers-one-commit). Run make preview-upgrade.
+    on 16 Chinook reads across [22 snapshots](bindings/README.md#two-readers-one-commit). Run make preview-upgrade.
   - v0.2.0 includes the SDK as a separate preview. No registry releases. Track API and ABI changes explicitly.
 
 ## How to iterate

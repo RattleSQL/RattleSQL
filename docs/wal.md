@@ -121,6 +121,31 @@ also compares the stale and rolled-back results against independent
 commits. Only the album list and the album/artist join should change
 when the retry commits.
 
+### Kill the retry writer
+
+What if “Retry session” is already in the WAL when the writer dies?
+`make wal-catalogue` runs the same edit twice on disposable Chinook copies.
+A 24-page BLOB forces the title into the log before commit. The test
+checks for the title bytes and requires every appended frame to lack
+a commit marker at that stop.
+
+| SIGKILL timing | First reader | New SQLite reader | SQLite after restart |
+| --- | --- | --- | --- |
+| Before COMMIT | For Those About To Rock We Salute You | Encore session | Encore session |
+| After COMMIT returns | For Those About To Rock We Salute You | Retry session | Retry session |
+
+The first process holds a read transaction that predates both edits.
+After the retry writer dies, that process confirms its original view
+before a fresh reader takes a backup. We then kill the first process,
+reopen the pair in SQLite and take another backup. The title and BLOB
+must appear together or both stay absent.
+
+On SQLite 3.46.1 and 3.53.1 the checked CLI matched all 16 queries on
+each of these four backups. Both offline checkpoints matched SQLite
+byte for byte. The Python and Node upgrade tests compare each backup
+with the corresponding rollback or commit above. This experiment
+covers process death. It does not simulate power loss.
+
 ## Two readers, one file
 
 Run `make wal-readers`. One SQLite process begins reading after the first

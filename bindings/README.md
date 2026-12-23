@@ -270,9 +270,10 @@ schema and data as well as size, so this comparison cannot isolate a cause.
 
 ### Stop and retry a query
 
-`make preview-upgrade` repeats 16 Chinook queries on 18 snapshots in
-Python and Node. Four capture [two writers editing one album](../docs/wal.md#when-a-retry-needs-a-new-snapshot)
-from a stale read through a successful retry and restart.
+`make preview-upgrade` repeats 16 Chinook queries on 22 snapshots in
+Python and Node. Eight capture [two writers editing one album](../docs/wal.md#when-a-retry-needs-a-new-snapshot)
+from a stale read through a retry and restart. Killing the second writer
+[before or after commit](../docs/wal.md#kill-the-retry-writer) changes which title survives.
 
 For the two-album query, each driver stops at the
 column names, stops after one row, then raises an exception in the row
