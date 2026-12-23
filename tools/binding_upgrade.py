@@ -237,9 +237,16 @@ def verify(app, previous):
         shutil.copyfile(app / "music.db", grown)
         with closing(sqlite3.connect(grown)) as db:
             db.executescript("ALTER TABLE Album ADD COLUMN score INTEGER;"
-                             "UPDATE Album SET score=8 WHERE AlbumId=4;")
+                             "UPDATE Album SET score=8 WHERE AlbumId=4;"
+                             "ALTER TABLE Album ADD COLUMN rating INTEGER DEFAULT NULL;"
+                             "ALTER TABLE Album ADD COLUMN note TEXT DEFAULT (NULL);"
+                             "UPDATE Album SET rating=0, note='NULL' WHERE AlbumId=4;")
             added = [sqlite_case(db, "SELECT AlbumId,score FROM Album WHERE ArtistId=? ORDER BY AlbumId",
                                  [1], [(1, None), (4, 8)], shared=True),
+                     sqlite_case(db, "SELECT AlbumId,rating,note FROM Album WHERE ArtistId=? ORDER BY AlbumId",
+                                 [1], [(1, None, None), (4, 0, "NULL")], shared=True),
+                     sqlite_case(db, "SELECT count(*),count(rating),count(note) FROM Album WHERE ArtistId=?",
+                                 [1], [(2, 1, 1)], shared=True),
                      sqlite_case(db, "SELECT Title FROM Album WHERE ArtistId=? ORDER BY AlbumId",
                                  [1], shared=True)]
     original = {path: corpus.fingerprint(path) for path in app.glob("*.db")}

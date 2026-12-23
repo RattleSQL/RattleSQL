@@ -57,7 +57,9 @@ impl<'a> Tokens<'a> {
     }
 
     pub fn next(&mut self) -> Check<&'a str> {
-        let s = self.rest.trim_start();
+        // SQLite treats non-ASCII spaces as identifier bytes. In particular,
+        // DEFAULT followed by a nonbreaking space and NULL can name text.
+        let s = self.rest.trim_start_matches(|c: char| c.is_ascii_whitespace());
         if s.is_empty() { return Err("unexpected end of statement"); }
         let bytes = s.as_bytes();
         let mut i = 0;
@@ -121,7 +123,7 @@ impl<'a> Tokens<'a> {
 
     pub fn end(&mut self) -> Check<()> {
         self.eat(";");
-        if self.rest.trim().is_empty() { Ok(()) } else { Err("unsupported trailing syntax") }
+        if self.rest.bytes().all(|b| b.is_ascii_whitespace()) { Ok(()) } else { Err("unsupported trailing syntax") }
     }
 }
 

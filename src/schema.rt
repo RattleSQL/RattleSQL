@@ -79,7 +79,7 @@ fn name_list(t: &mut Tokens<'_>) -> Check<()> {
 // Referential actions affect writes, never the layout of existing records.
 fn references(t: &mut Tokens<'_>) -> Check<()> {
     t.name()?;
-    if t.rest.trim_start().starts_with('(') { name_list(t)?; }
+    if t.rest.trim_start_matches(|c: char| c.is_ascii_whitespace()).starts_with('(') { name_list(t)?; }
     while t.eat("on") {
         if !t.eat("delete") { t.expect("update")?; }
         if t.eat("no") {
@@ -188,6 +188,13 @@ fn column(t: &mut Tokens<'_>, stored: usize, keys: &mut Vec<(usize, bool)>) -> C
             t.eat("autoincrement");
             alias = integer && !desc;
             keys.push((stored, desc));
+        } else if t.eat("default") {
+            // Only a bare NULL token, optionally wrapped in parentheses,
+            // has the same missing-field semantics as an omitted default.
+            let mut depth = 0usize;
+            while t.eat("(") { depth += 1; }
+            t.expect("null")?;
+            for _ in 0..depth { t.expect(")")?; }
         } else if t.eat("check") {
             skip_check(t)?;
         } else if t.eat("references") {

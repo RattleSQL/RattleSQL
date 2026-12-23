@@ -254,7 +254,7 @@ pub fn payload(scan: &mut Scan<'_, '_>, cell: &[u8], len: usize, rowid: Option<i
         Ok(bytes)
     })?;
     // SQLite ADD COLUMN leaves earlier records untouched. The schema parser
-    // rejects DEFAULT clauses. Only absent nullable suffixes can become NULL.
+    // rejects all defaults except NULL. Only absent nullable suffixes can become NULL.
     // Never extend index records or raw page and schema inspections.
     if rowid.is_some() && !bounds.required.is_empty() {
         let n = row.fields.len();
