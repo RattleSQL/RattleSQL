@@ -270,8 +270,11 @@ schema and data as well as size, so this comparison cannot isolate a cause.
 
 ### Stop and retry a query
 
-`make preview-upgrade` repeats 16 Chinook queries on 14 snapshots in
-Python and Node. For the two-album query, each driver stops at the
+`make preview-upgrade` repeats 16 Chinook queries on 18 snapshots in
+Python and Node. Four capture [two writers editing one album](../docs/wal.md#when-a-retry-needs-a-new-snapshot)
+from a stale read through a successful retry and restart.
+
+For the two-album query, each driver stops at the
 column names, stops after one row, then raises an exception in the row
 callback on a third run. The caller must receive that same exception.
 Retrying must return both albums in order with SQLite’s values and types.

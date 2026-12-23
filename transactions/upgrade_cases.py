@@ -180,9 +180,9 @@ WAL_CUTS = ("pinned", "spilled", "second", "released", "replacement")
 RETRIED = (SECOND[0], "Retry session")
 
 
-def expect_busy(peer, statement, code):
+def expect_busy(peer, statement, code, params=()):
     try:
-        peer.execute(statement)
+        peer.execute(statement, params)
     except sqlite3.OperationalError as exc:
         if sys.version_info >= (3, 11):
             crash.require(exc.sqlite_errorcode == code, (statement, exc.sqlite_errorname))
@@ -202,7 +202,7 @@ def retry_music(source, refuse):
         uri = path.as_uri() + "?mode=rw"
         stale, rolled, committed, reopened = (root / f"{name}.db" for name in
                                               ("stale", "rolled", "committed", "reopened"))
-        update = "UPDATE Album SET Title='Retry session' WHERE AlbumId=1"
+        update = "UPDATE Album SET Title=? WHERE AlbumId=1 AND Title=?"
         with crash.child(root, str(Path(__file__).resolve()), "--spill-worker", writer=sys.executable) as writer:
             crash.step(writer, "pinned")
             with closing(sqlite3.connect(uri, uri=True, timeout=0, isolation_level=None)) as peer:
@@ -211,17 +211,26 @@ def retry_music(source, refuse):
                 expect_busy(peer, "BEGIN IMMEDIATE", 5)  # SQLITE_BUSY
                 crash.require(not peer.in_transaction, "busy BEGIN opened a transaction")
                 peer.execute("BEGIN")
-                crash.require(titles(peer) == EDITED, "uncommitted edit leaked")
+                initial = titles(peer)
+                crash.require(initial == EDITED, "uncommitted edit leaked")
+                stale_params = (RETRIED[1], initial[1])
                 crash.resume(writer)
                 crash.step(writer, "second")
-                expect_busy(peer, update, 517)  # SQLITE_BUSY_SNAPSHOT
+                expect_busy(peer, update, 517, stale_params)  # SQLITE_BUSY_SNAPSHOT
                 crash.require(peer.in_transaction and titles(peer) == EDITED, "lost stale view")
                 backup(peer, stale)
                 peer.execute("ROLLBACK")
+                # A fresh transaction removes the lock error, but the app's cached title is stale.
+                peer.execute("BEGIN IMMEDIATE")
+                crash.require(peer.execute(update, stale_params).rowcount == 0, "stale edit overwrote a new title")
+                crash.require(titles(peer) == SECOND, "rejected edit changed the album")
+                peer.execute("COMMIT")
                 for finish, target in (("ROLLBACK", rolled), ("COMMIT", committed)):
                     peer.execute("BEGIN IMMEDIATE")
-                    crash.require(titles(peer) == SECOND, "retry did not see the latest commit")
-                    crash.require(peer.execute(update).rowcount == 1 and titles(peer) == RETRIED, "retry failed")
+                    fresh = titles(peer)
+                    crash.require(fresh == SECOND, "retry did not see the latest commit")
+                    changed = peer.execute(update, (RETRIED[1], fresh[1])).rowcount
+                    crash.require(changed == 1 and titles(peer) == RETRIED, "retry failed")
                     peer.execute(finish)
                     expected = SECOND if finish == "ROLLBACK" else RETRIED
                     crash.require(titles(peer) == expected, finish)

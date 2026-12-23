@@ -70,7 +70,7 @@ WHERE rank = 30</pre>
         <p>SQLite records a changed page in a frame. Here each frame has a 24-byte header and a 4,096-byte page. The last frame carries the commit marker for the deletion.</p>
         <p>Rattle checks that the reader accepts a complete frame even when it ends at the last byte of the file. We ran the rejected change in a separate build with proof checking off.</p>
         <p>We also tried this with a music catalogue. SQLite wrote “Encore session” to the log. Cut the last byte off the commit and both readers still show <a href="https://github.com/RattleSQL/RattleSQL/blob/main/bindings/README.md#when-does-a-new-title-count">“Live session”</a>.</p>
-        <p>Can a commit change the answer without growing the log? In our <a href="https://github.com/RattleSQL/RattleSQL/blob/main/bindings/README.md#a-rollback-that-leaves-bytes-behind">savepoint test</a>, the album title changed while the log stayed at 115,392 bytes.</p>
+        <p>Can a commit change the answer without growing the log? In our <a href="https://github.com/RattleSQL/RattleSQL/blob/main/bindings/README.md#a-rollback-that-leaves-bytes-behind">savepoint test</a>, the album title changed while the log stayed at 115,392 bytes. See what happens when <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/wal.md#when-a-retry-needs-a-new-snapshot">two writers edit the same album</a>.</p>
         <p>An empty WAL can still belong to a live database. The <a href="https://github.com/RattleSQL/RattleSQL/blob/main/bindings/README.md#stop-and-retry-a-query">Python and Node drivers</a> refuse that file. Use SQLite to make a <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/cli.md#make-a-snapshot">snapshot</a> first.</p>
       </div>
     </section>

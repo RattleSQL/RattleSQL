@@ -80,23 +80,46 @@ The replay algorithm has differential tests. It has no proof of atomicity.
 
 ## When a retry needs a new snapshot
 
-Run `make crash-verify` for [the two-process test](../transactions/test_wal.py).
-SQLite 3.46.1 and 3.53.1 produced the same sequence on a two-row music
-catalogue with a zero busy timeout.
+Two editors change the same album. The first changes both the artist and
+title. The second wants to change only the title. Can it keep the first
+editor’s work?
 
-1. A writer changes the artist and album. A second connection tries
-   `BEGIN IMMEDIATE` and receives `SQLITE_BUSY`. It can still start a
-   read transaction and see “Live session”.
-2. The writer commits “Encore session”. The second connection tries
-   to rename the album from its old view and gets `SQLITE_BUSY_SNAPSHOT`.
-   That transaction still reads “Live session”.
-3. The second connection rolls back, starts a new transaction, sees
-   “Encore session” and commits “Retry session”. After the first process
-   dies, the checked RattleSQL CLI reads “Retry session” and the updated
-   artist from a SQLite backup. SQLite sees the same pair on reopen.
+Run `make wal-catalogue` on the pinned Chinook database or `make crash-verify`
+for the [two-row test](../transactions/test_wal.py). Both use the same
+[two-process fixture](../transactions/upgrade_cases.py) with a zero busy
+timeout. SQLite owns the writes. RattleSQL reads closed backups.
 
-SQLite owns both transactions. RattleSQL reads the closed snapshot.
-Python 3.11 and later expose the extended error codes checked here.
+1. The first writer has an open transaction. The second tries
+   `BEGIN IMMEDIATE` and gets `SQLITE_BUSY`. It can still start a read.
+2. The first writer commits. The second tries to update the album from
+   its old view and gets `SQLITE_BUSY_SNAPSHOT`. Waiting won’t refresh
+   that view. It must end its read transaction and read again.
+3. In a fresh transaction the second writer tries the conditional update
+   below with the old title. It succeeds as a statement but changes zero
+   rows. The first writer’s title survives.
+4. The second writer reads the current title, rolls back one trial edit,
+   then commits the change on retry. We kill the first process while it still holds an
+   older read transaction. SQLite reopens the database with its WAL.
+
+```sql
+UPDATE Album SET Title = 'Retry session'
+WHERE AlbumId = 1 AND Title = 'Live session';
+```
+
+| Backup | Artist | Album |
+| --- | --- | --- |
+| Stale read after the first writer commits | AC/DC (live) | Live session |
+| Trial edit rolled back | AC/DC (encore) | Encore session |
+| Retry committed | AC/DC (encore) | Retry session |
+| After restart | AC/DC (encore) | Retry session |
+
+On SQLite 3.46.1 and 3.53.1 the checked CLI matched all 16 Chinook queries
+on each backup. Offline RattleSQL replay matched SQLite’s final checkpoint
+byte for byte. Python 3.11 and later expose the extended SQLite codes
+checked here. The [SDK upgrade test](../bindings/README.md#stop-and-retry-a-query)
+also compares the stale and rolled-back results against independent
+commits. Only the album list and the album/artist join should change
+when the retry commits.
 
 ## Two readers, one file
 
