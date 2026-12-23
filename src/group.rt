@@ -908,12 +908,46 @@ pub struct Scalar<'a> {
     measures: Vec<Measure<'a>>,
 }
 
+// A private FILTER can skip the first member of a tie or an entire run.
+// Only replace the winner on the first qualifying entry of a better run.
+pub struct RangeFilter<'a> {
+    output: usize,
+    predicate: &'a [crate::filter::Step],
+    count: i64,
+    extremum: bool,
+    at_start: bool,
+    selected: bool,
+    winner: Option<Row>,
+    bytes: usize,
+}
+
+impl RangeFilter<'_> {
+    fn step(&mut self, row: &Row, fresh: bool, id: i64, room: &mut usize) -> Check<()> {
+        if fresh && !self.at_start { self.selected = false; }
+        if !crate::filter::qualifies(self.predicate, row)? { return Ok(()); }
+        if !self.extremum {
+            self.count = self.count.checked_add(1).ok_or("count overflow")?;
+        } else if !self.selected {
+            // Refund only the replaced value. All live winners share one
+            // payload budget, distinct from the final projection budget.
+            self.winner = None;
+            *room += self.bytes;
+            let before = *room;
+            let key = copy_value(&row.fields[0], false, room)?;
+            self.bytes = before - *room;
+            self.winner = Some(Row { id, fields: vec![key, Value::Integer(id)] });
+            self.selected = true;
+        }
+        Ok(())
+    }
+}
+
 pub enum Summary<'a> {
     Scalar(Scalar<'a>, usize),
     // The first entry of each endpoint run owns both its storage class
     // and its bare rowid. The most recent suffix is only for validation.
     Range { first: Option<Row>, current: Option<Row>, last: i64, count: i64,
-            reverse: bool, index_desc: bool },
+            reverse: bool, index_desc: bool, filters: Vec<RangeFilter<'a>>, room: usize },
     Ordered { scalar: Scalar<'a>, groups: &'a Groups, key_real: bool, index_desc: bool, flags: Vec<Option<Value>>,
               previous: Option<Value>, last: i64 },
     // Index up to nine groups in GROUP BY order, independent of SELECT order.
@@ -923,13 +957,14 @@ pub enum Summary<'a> {
 impl Summary<'_> {
     pub fn step(&mut self, row: &mut Row, real: &[bool]) -> Check<()> {
         let group = match self {
-            Self::Range { first, current, last, count, reverse, index_desc } => {
+            Self::Range { first, current, last, count, reverse, index_desc, filters, room } => {
                 let [key, Value::Integer(id)] = &row.fields[..] else { return Err("invalid covering entry"); };
                 if matches!(key, Value::Null) { return Err("NULL in numeric interval"); }
                 let fresh = new_run(current.as_ref().map(|r| &r.fields[0]), *last, key, *id,
                                     real[0], *reverse, *index_desc)?;
                 *last = *id;
                 *count = count.checked_add(1).ok_or("count overflow")?;
+                for filter in filters { filter.step(row, fresh, *id, room)?; }
                 if fresh {
                     if first.is_none() { *first = current.take(); }
                     *current = Some(Row { id: row.id, fields: std::mem::take(&mut row.fields) });
@@ -1039,7 +1074,7 @@ impl Groups {
     // is the row count. FILTER can pick a different winner per measure.
     pub fn range_summary(&self, slots: &[usize], bounds: &crate::tree::Bounds) -> Option<Summary<'_>> {
         use crate::filter::Test;
-        if self.explicit || self.selector.is_none() || !self.filters.is_empty() || !self.computed.is_empty()
+        if self.explicit || self.selector.is_none() || !self.computed.is_empty()
             || !matches!(bounds.access, crate::tree::Access::Covering(_))
             || !matches!(bounds.test, Test::Above(..) | Test::Below(..) | Test::Span(..)) {
             return None;
@@ -1052,8 +1087,16 @@ impl Groups {
                 _ => return None,
             }
         }
+        let mut filters = Vec::new();
+        for (output, predicate) in &self.filters {
+            let kind = &self.kinds[*output];
+            filters.push(RangeFilter { output: *output, predicate, count: 0,
+                extremum: matches!(kind, Kind::Min | Kind::Max),
+                at_start: matches!(kind, Kind::Max) == (bounds.desc != bounds.index_desc()),
+                selected: false, winner: None, bytes: 0 });
+        }
         Some(Summary::Range { first: None, current: None, last: 0, count: 0,
-                              reverse: bounds.desc, index_desc: bounds.index_desc() })
+                              reverse: bounds.desc, index_desc: bounds.index_desc(), filters, room: BYTES })
     }
 
     pub fn ordered_summary(&self, slots: &[usize], real: bool, index_desc: bool) -> Summary<'_> {
@@ -1161,17 +1204,25 @@ impl Groups {
             let mut result = Buffer::new();
             let mut room = BYTES;
             match summary {
-                Summary::Range { first, current, count, reverse, index_desc, .. } => {
+                Summary::Range { first, current, count, reverse, index_desc, filters, .. } => {
                     let winner = self.selector.ok_or("missing range extremum")?;
                     let mut fields = Vec::new();
                     for (i, kind) in self.kinds.iter().enumerate() {
+                        let bare = matches!(kind, Kind::Key);
+                        let output = if bare { winner } else { i };
+                        let filter = filters.iter().find(|f| f.output == output);
                         if matches!(kind, Kind::All | Kind::Count(_)) {
-                            fields.push(Value::Integer(count));
+                            fields.push(Value::Integer(filter.map_or(count, |f| f.count)));
                             continue;
                         }
-                        let measure = if matches!(kind, Kind::Key) { &self.kinds[winner] } else { kind };
-                        let at_start = matches!(measure, Kind::Max) == (reverse != index_desc);
-                        let row = if at_start { first.as_ref().or(current.as_ref()) } else { current.as_ref() };
+                        let at_start = matches!(self.kinds[output], Kind::Max) == (reverse != index_desc);
+                        let start = first.as_ref().or(current.as_ref());
+                        let row = match filter {
+                            Some(f) if bare => f.winner.as_ref().or(start),
+                            Some(f) => f.winner.as_ref(),
+                            None if at_start => start,
+                            None => current.as_ref(),
+                        };
                         fields.push(match row {
                             Some(row) => copy(row, slots[i], real, &mut room)?,
                             None => Value::Null,

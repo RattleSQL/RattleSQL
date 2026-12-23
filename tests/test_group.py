@@ -82,6 +82,29 @@ class GroupTests(DatabaseCase):
         sql = "SELECT count(*)," + ",".join(["max(k)"] * 17) + source
         self.assertIn("group payload limit", self.cli(sql, error=True))
 
+    def test_filtered_range_payload(self):
+        # Replacing the winner 17 times consumes more than 16 MiB in total
+        # but only one key is retained by each filtered measure.
+        self.create("""CREATE TABLE t(k); CREATE INDEX ix ON t(k);
+                       WITH RECURSIVE sizes(n) AS (VALUES(0) UNION ALL SELECT n+1 FROM sizes WHERE n<17)
+                       INSERT INTO t SELECT zeroblob(1048576-n) FROM sizes;""", 65536)
+        source = " FROM t INDEXED BY ix WHERE k>=1"
+        self.compare("SELECT count(*),length(max(k) FILTER (WHERE rowid>0))" + source)
+        fields = ",".join(f"max(k) FILTER (WHERE rowid<={i})" for i in range(1, 18))
+        self.assertIn("group payload limit", self.cli("SELECT " + fields + source, error=True))
+
+    def test_range_filter_winners(self):
+        for direction in ("ASC", "DESC"):
+            rows = [(i, float(i // 3) if i % 3 == 1 else i // 3) for i in range(-600, 601)]
+            self.create(f"CREATE TABLE t(id INTEGER PRIMARY KEY,k); CREATE INDEX ix ON t(k {direction})",
+                        512, rows)
+            source = " FROM t INDEXED BY ix WHERE k BETWEEN -150 AND 150"
+            for guard in ("id>97", "id<-114", "k>=2 AND id!=6", "id>900", "NULL"):
+                self.compare(f"SELECT id,k,min(k) FILTER (WHERE {guard}),count(*)" + source,
+                             f"SELECT id,k,max(k) FILTER (WHERE {guard}),count(k) FILTER (WHERE k<0)" + source,
+                             f"SELECT count(id) FILTER (WHERE {guard}),min(k) FILTER (WHERE id>3),"
+                             f"max(k) FILTER (WHERE {guard}),max(k) FILTER (WHERE id<0)" + source)
+
     def test_range_summary_single_tie(self):
         # Only the representation and the rowid distinguish the first
         # entry of the run. Neither may be replaced by a later tie.
@@ -94,9 +117,10 @@ class GroupTests(DatabaseCase):
                          "SELECT id,k,count(*),max(k)" + source,
                          "SELECT id,k,count(id),min(k)" + source,
                          "SELECT count(*),max(k)" + source + " HAVING count(*)=65537 LIMIT 1 OFFSET 1")
-            # An aggregate with its own row filter still needs the buffer.
-            error = self.cli("SELECT count(*),min(k) FILTER (WHERE id>2)" + source, error=True)
-            self.assertIn("sort row or field limit", error)
+            self.compare("SELECT count(*),min(k) FILTER (WHERE id>2)" + source,
+                         "SELECT id,k,count(id) FILTER (WHERE id<5),max(k) FILTER (WHERE id>1)" + source,
+                         "SELECT id,k,max(k) FILTER (WHERE id<0),count(*) FILTER (WHERE NULL)" + source,
+                         "SELECT min(k) FILTER (WHERE id=1),max(k) FILTER (WHERE id>1)" + source)
 
     def test_descending_group_ties(self):
         # Issue #1. Reversing ix reverses the rowid suffix too. A different

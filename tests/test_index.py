@@ -50,6 +50,8 @@ class IndexTests(DatabaseCase):
             self.assertIn("unordered group " + part, self.cli(sql, error=True))
             extrema = "SELECT rowid,count(*),max(k) FROM t INDEXED BY ix WHERE k>=1"
             self.assertIn("unordered group " + part, self.cli(extrema, error=True))
+            skipped = "SELECT max(k) FILTER (WHERE rowid>99) FROM t INDEXED BY ix WHERE k>=1"
+            self.assertIn("unordered group " + part, self.cli(skipped, error=True))
 
     def test_nonunique_descending_index(self):
         ids = [-(2**63), *range(-500, 500), 2**63-1]

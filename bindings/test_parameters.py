@@ -205,7 +205,9 @@ class TypedParameters(unittest.TestCase):
                 closing(rattlesql.connect_image(self.image)) as db:
             for lo, hi, offset in product(edges, edges, (0, 1)):
                 for fields in ("count(*),min(y),max(y)", "id,max(y)", "min(y),id,count(id)",
-                               "count(y),max(y) FILTER (WHERE id<2)"):
+                               "count(y),max(y) FILTER (WHERE id<2)",
+                               "id,count(*) FILTER (WHERE id<0),min(y) FILTER (WHERE id>1)",
+                               "min(y) FILTER (WHERE id<1),max(y) FILTER (WHERE y>=0),count(id) FILTER (WHERE NULL)"):
                     sql = f"SELECT {fields} FROM pairs INDEXED BY pair_key WHERE y BETWEEN ? AND ? LIMIT 1 OFFSET ?"
                     self.compare_page(ref, db, sql, (lo, hi, offset))
         self.assertEqual(self.path.read_bytes(), self.image)

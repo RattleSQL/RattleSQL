@@ -515,7 +515,9 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   Use the index entry's second field or the table row's id. Test test_summary_rowid_bounds and
   test_summary_rowid_pages. For forced key ranges keep group_index covering. Lookup expects monotone rowids.
   Summary::Range retains the first row of the first and current key runs. Update the last signed suffix
-  even on ties. Keep independent FILTER winners buffered and charge each repeated output copy.
+  even on ties, before FILTER. Each RangeFilter keeps its first qualifying tie for the winning key.
+  Refund only the replaced key from the shared payload budget. Charge repeated output copies separately.
+  Test all-rejected filters and bare columns in test_range_filter_winners and test_filtered_range_payload.
   Run test_range_summary_single_tie, test_range_summary_payload, make indexes summaries.
   Check both directions with test_forced_range_extrema and test_extrema_across_index_pages. A lone
   unfiltered extremum can reverse ties. Adding COUNT restores file order. Limit the input only
