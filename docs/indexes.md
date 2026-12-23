@@ -431,9 +431,37 @@ It reads all 76 entries and returns track 63, the first track on album 8.
 Run `make catalogue` to check both queries against SQLite through the CLI,
 Python and Node. This path needs an explicit index and a numeric range on
 its key. A lone minimum or maximum without FILTER stops at the first
-match. Other combinations still buffer matching entries. A range
-that needs another table column is refused. The [cursor experiment](transactions.md#why-is-the-writer-busy-after-commit)
+match. A range that needs another table column is refused.
+The [cursor experiment](transactions.md#why-is-the-writer-busy-after-commit)
 also checks bounds after an index grows or shrinks.
+
+### A million entries, two winning rows
+
+```sql
+SELECT count(*), min(batch), max(batch)
+FROM events INDEXED BY by_batch
+WHERE batch >= 1;
+```
+
+The result is `[1000000, 1, 99994]`. The reader visits 2,855 index pages,
+including the interior entries. It keeps a count and the first row of
+the first and current distinct keys. For equal keys it checks the rowid
+order without replacing the winner. That preserves the difference between
+an integer and an equal real.
+
+The highest batch number occurs 25 times. Asking for `id, count(batch), max(batch)`
+returns ID 999903, the first row of that batch in index order.
+An aggregate with its own FILTER still uses the 65,536-row buffer.
+
+Run `make summaries` to compare the checked CLI, Python and Node with
+SQLite on the same 4 KiB-page file. `make indexes` also checks the answers
+against a SQLite table scan.
+
+On Linux x86-64 with a SQLite 3.53.1 fixture, the checked CLI peaked at
+2,092, 2,152 and 2,220 KiB RSS on the query above. Those are whole-process
+measurements. They exclude fixture creation. To repeat after `make proof`,
+run `RATTLESQL_BIN=bazel-bin/rattlesql python3 tools/footprint.py --index-groups`
+and look for `Batch bounds`.
 
 ## Aggregating one key
 

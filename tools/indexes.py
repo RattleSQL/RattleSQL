@@ -116,6 +116,12 @@ def distinct_counts(trees):
     for key, distinct, missing in (("ticket", GROUP_ROWS - 1, 1), ("category", 1024, GROUP_ROWS // 29)):
         sql = f"SELECT count(DISTINCT {key}),count({key}),count(*) FROM events"
         yield f"Distinct {key}", sql, [], trees[key], (distinct, GROUP_ROWS - missing, GROUP_ROWS)
+    yield ("Batch bounds", "SELECT count(*),min(batch),max(batch) FROM events INDEXED BY by_batch "
+           "WHERE batch>=?", [1], trees["batch"], (GROUP_ROWS, 1, 99994))
+    yield ("Batch winner", "SELECT id,count(batch),max(batch) FROM events INDEXED BY by_batch "
+           "WHERE batch BETWEEN ? AND ?", [1, 99994], trees["batch"], (999903, GROUP_ROWS, 99994))
+    yield ("Category bounds", "SELECT count(*),min(category),max(category) FROM events INDEXED BY by_category "
+           "WHERE category BETWEEN ? AND ?", [256, 383], (trees["category"][0], 328, 120743), (120743, 256, 383))
     yield ("Code totals", "SELECT count(DISTINCT code),sum(code BETWEEN ? AND ?),"
            "sum(code NOT BETWEEN ? AND ?),count(code>?) FROM events",
            ["T000004", "T999996", "T000004", "T999996", "T000004"], trees["code"],
@@ -282,7 +288,10 @@ def grouped_counts(path):
             raise ValueError(f"unexpected count visits for ten codes: {visits}")
         print(f"Ten codes count: {visits[0]} pages, {visits[1]} entries decoded")
         for label, sql, params, tree, expected in distinct_counts(trees):
-            scan = sql.replace("FROM events", "FROM events NOT INDEXED")
+            # The first tied winner in these ascending ranges also has
+            # the smallest rowid, so a table scan is an independent oracle.
+            scan = sql.replace(" INDEXED BY by_batch", "").replace(" INDEXED BY by_category", "")
+            scan = scan.replace("FROM events", "FROM events NOT INDEXED")
             answer = list(db.execute(scan, params))
             visits = measure(path, sql, answer, tree[0], ordered=True, params=params)
             if answer != [expected] or visits != tree[1:]:
