@@ -513,8 +513,10 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   A literal takes no input. Reserve its output and apply it once, even on an empty table.
   For MIN/MAX of the rowid compare signed IDs across key runs, after each FILTER.
   Use the index entry's second field or the table row's id. Test test_summary_rowid_bounds and
-  test_summary_rowid_pages. Keep extrema of stored columns and bare results buffered to retain
-  the winning row. For forced key ranges keep group_index covering. Lookup expects monotone rowids.
+  test_summary_rowid_pages. For forced key ranges keep group_index covering. Lookup expects monotone rowids.
+  Summary::Range retains the first row of the first and current key runs. Update the last signed suffix
+  even on ties. Keep independent FILTER winners buffered and charge each repeated output copy.
+  Run test_range_summary_single_tie, test_range_summary_payload, make indexes summaries.
   Check both directions with test_forced_range_extrema and test_extrema_across_index_pages. A lone
   unfiltered extremum can reverse ties. Adding COUNT restores file order. Limit the input only
   after saving the output page. Check test_forced_extrema_stop_at_endpoint and test_extremum_endpoint_progress.

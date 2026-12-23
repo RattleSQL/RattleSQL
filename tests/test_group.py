@@ -59,6 +59,9 @@ class GroupTests(DatabaseCase):
                     ("id,max(k)", "k>=0", 1), ("id,min(k)", "k<25000", 1),
                     ("max(k),max(k)", "k BETWEEN 0 AND 25000", 1),
                     ("max(k)", "k>25000", 0), ("id,min(k)", "k>=0 LIMIT 1 OFFSET 1", 1),
+                    ("count(*),min(k),max(k)", "k>=0", 70000),
+                    ("count(k),min(k),max(k)", "k BETWEEN 0 AND 21845", 65538),
+                    ("id,count(*),max(k)", "k>=0 HAVING count(*)>65536", 70000),
                     ("count(*),max(k)", "k BETWEEN 1 AND 100", 300),
                     ("min(k),max(k)", "k BETWEEN 1 AND 100", 300),
                     ("max(k) FILTER (WHERE id<9)", "k BETWEEN 1 AND 100", 300)):
@@ -68,6 +71,32 @@ class GroupTests(DatabaseCase):
                                      text=True, capture_output=True)
                 stats = dict(field.split("=") for field in run.stderr.splitlines()[-1].split())
                 self.assertEqual((stats["root"], int(stats["records_decoded"])), ("3", decoded), sql)
+
+    def test_range_summary_payload(self):
+        # Numeric lower bounds include TEXT and BLOB keys. Dropping input
+        # rows must not remove the copy budget for repeated output fields.
+        self.create("""CREATE TABLE t(k); CREATE INDEX ix ON t(k);
+                       INSERT INTO t VALUES (1),(zeroblob(1048576));""", 65536)
+        source = " FROM t INDEXED BY ix WHERE k>=1"
+        self.compare("SELECT count(*),min(k),length(max(k))" + source)
+        sql = "SELECT count(*)," + ",".join(["max(k)"] * 17) + source
+        self.assertIn("group payload limit", self.cli(sql, error=True))
+
+    def test_range_summary_single_tie(self):
+        # Only the representation and the rowid distinguish the first
+        # entry of the run. Neither may be replaced by a later tie.
+        for direction in ("ASC", "DESC"):
+            rows = [(i, 3.0 if i == 1 else 3) for i in range(1, 65538)]
+            self.create(f"CREATE TABLE t(id INTEGER PRIMARY KEY,k); CREATE INDEX ix ON t(k {direction})",
+                        4096, rows)
+            source = " FROM t INDEXED BY ix WHERE k>=3"
+            self.compare("SELECT count(*),min(k),max(k)" + source,
+                         "SELECT id,k,count(*),max(k)" + source,
+                         "SELECT id,k,count(id),min(k)" + source,
+                         "SELECT count(*),max(k)" + source + " HAVING count(*)=65537 LIMIT 1 OFFSET 1")
+            # An aggregate with its own row filter still needs the buffer.
+            error = self.cli("SELECT count(*),min(k) FILTER (WHERE id>2)" + source, error=True)
+            self.assertIn("sort row or field limit", error)
 
     def test_descending_group_ties(self):
         # Issue #1. Reversing ix reverses the rowid suffix too. A different

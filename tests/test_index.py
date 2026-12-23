@@ -24,6 +24,8 @@ class IndexTests(DatabaseCase):
             p = 1024 + 8 + 2*i
             image[p:p+4] = image[p+2:p+4] + image[p:p+2]
             self.file.write_bytes(image)
+            extrema = "SELECT count(*),min(k),max(k) FROM t INDEXED BY ix WHERE k BETWEEN 1 AND 3"
+            self.assertIn("unordered group " + reason, self.cli(extrema, error=True))
             ids = "SELECT count(DISTINCT rowid) FROM t INDEXED BY ix WHERE k BETWEEN 1 AND 3 AND rowid>99"
             self.assertIn("unordered group " + reason, self.cli(ids, error=True))
             for predicate in ("", "WHERE k BETWEEN 1 AND 3 AND rowid>99"):
@@ -46,6 +48,8 @@ class IndexTests(DatabaseCase):
             self.file.write_bytes(data)
             sql = "SELECT count(DISTINCT k) FILTER (WHERE rowid>99) FROM t INDEXED BY ix"
             self.assertIn("unordered group " + part, self.cli(sql, error=True))
+            extrema = "SELECT rowid,count(*),max(k) FROM t INDEXED BY ix WHERE k>=1"
+            self.assertIn("unordered group " + part, self.cli(extrema, error=True))
 
     def test_nonunique_descending_index(self):
         ids = [-(2**63), *range(-500, 500), 2**63-1]
