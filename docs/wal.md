@@ -196,6 +196,26 @@ copy for each row. Offline replay matched SQLite’s checkpoint bytes.
 Removing the old frames left the replay unchanged. Cutting into the
 new commit restored the previous checkpoint.
 
+### Two commits on the same page
+
+Keep a reader open on “Retry remaster II”. Change the title to
+“Retry remaster III” and commit. Both versions now occupy the first
+two frames of the reused log. The next 59 frames are left over from
+the previous generation.
+
+| Who reads the album? | Title |
+| --- | --- |
+| Reader that started before the edit | Retry remaster II |
+| New reader | Retry remaster III |
+| SQLite after we kill the writer and reopen | Retry remaster III |
+| SQLite on a copy cut one byte before the second commit ends | Retry remaster II |
+
+The short copy still contains the first commit. Offline replay matched
+SQLite’s checkpoint byte for byte on both copies. Killing the earlier
+retry writer before commit gave the same sequence with “Encore remaster”
+and 54 stale frames. The CLI matched SQLite on 16 queries for each of
+these eight additional backups.
+
 ## Two readers, one file
 
 Run `make wal-readers`. One SQLite process begins reading after the first

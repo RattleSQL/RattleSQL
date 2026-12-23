@@ -73,13 +73,18 @@ def main():
                   "Kill before commit", "Restart before commit", "Kill after commit", "Restart after commit",
                   "Takeover after early kill", "Reopen first remaster", "Takeover after late kill", "Reopen second remaster",
                   "Early kill: checkpoint", "Reuse WAL", "Restart", "New commit 1 byte short",
-                  "Late kill: checkpoint", "Reuse WAL", "Restart", "New commit 1 byte short")
+                  "Late kill: checkpoint", "Reuse WAL", "Restart", "New commit 1 byte short",
+                  "Early kill: pinned II", "Fresh III", "Restart III", "Commit III 1 byte short",
+                  "Late kill: pinned II", "Fresh III", "Restart III", "Commit III 1 byte short")
         expected = (upgrade_cases.EDITED, upgrade_cases.SECOND, upgrade_cases.RETRIED, upgrade_cases.RETRIED,
                     upgrade_cases.SECOND, upgrade_cases.SECOND, upgrade_cases.RETRIED, upgrade_cases.RETRIED)
         for cut in ("before", "after"):
             expected += (upgrade_cases.TAKEOVER[cut],) * 2
         for cut in ("before", "after"):
             expected += (upgrade_cases.TAKEOVER[cut], upgrade_cases.REUSED[cut], upgrade_cases.REUSED[cut], upgrade_cases.TAKEOVER[cut])
+        for cut in ("before", "after"):
+            first, second = upgrade_cases.REUSED[cut], upgrade_cases.FOLLOWUP[cut]
+            expected += (first, second, second, first)
         if len(snapshots) != len(stages):
             raise ValueError("missing retry snapshot")
         for path, stage, wanted in zip(snapshots, stages, expected):
@@ -87,8 +92,8 @@ def main():
             if (artist, title) != wanted:
                 raise ValueError((stage, artist, title))
             print(f"{stage:25} {artist:18} {title:19}  16/16")
-    for cut, new, stale in reuse:
-        print(f"Kill {cut} commit · new frames {new}, stale frames ignored {stale}")
+    for cut, count, new, stale in reuse:
+        print(f"Kill {cut} commit · edits {count}, new frames {new}, stale frames ignored {stale}")
     print("All retry and reuse checkpoints matched SQLite byte for byte.")
 
 

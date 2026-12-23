@@ -26,6 +26,8 @@ owns all Rattle journal and database writes. [The harness](crash.py) owns observ
   TRUNCATE checkpoint alone cannot establish that the original reader still sees its old version.
   For WAL reuse, verify the salt change and untouched old tail, then compare replay with the valid
   prefix alone and with its final byte missing. Keep the original crash cases independent.
+  With multiple commits, save the previous log before the next edit. A short final frame must restore
+  that last complete commit, which can differ from the checkpoint on disk.
   Check the intended commit separately from byte agreement. For savepoints, retain both the eight-page
   fixture and three-page diagnostic. Cross-replay captures with tools/wal_cross.py on version differences.
 - Run each independent workload in a fresh TemporaryDirectory. Never pass a user database. Signal only the child the test
