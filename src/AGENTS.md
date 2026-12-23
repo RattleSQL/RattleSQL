@@ -11,6 +11,9 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
 - A prepared statement borrows its database. A callback borrows one row of typed cells. Do not retain
   slices beyond the callback or turn cancellation into success. Return traversal statistics to the caller.
   For new modules keep the crate split in [Bazel](../BUILD.bazel) and [the fast build](../tools/build) aligned.
+- Normalize missing nullable suffixes in tree.rt only after validating the entire physical row.
+  Keep Bounds.required independent of projected slots and carry it through joins and index probes.
+  Before accepting DEFAULT clauses, implement their missing-field semantics. Run test_added_columns.
 - Record projected names from the logical schema before remapping slots for an index or WITHOUT ROWID.
   Validate every qualifier against the visible table alias. An AS label can change ORDER BY resolution,
   but a qualified key must always refer to a source column. Check both cases against SQLite.

@@ -2937,6 +2937,36 @@ scans, projections, counts, numeric filters and ordering by the leading
 primary key. There is no hidden rowid. Secondary seeks and explicit
 collation overrides in primary-key terms are unsupported on these tables.
 
+### Reading rows written before ADD COLUMN
+
+On `main`, a rowid table can contain records written before SQLite
+appended a nullable column without a default. SQLite leaves old records
+as they were. RattleSQL supplies SQL NULL for their missing trailing
+fields before filtering, joining or sorting.
+
+For example, run these statements **in SQLite on a disposable Chinook copy**.
+
+```sql
+ALTER TABLE Album ADD COLUMN score INTEGER;
+UPDATE Album SET score = 8 WHERE AlbumId = 4;
+```
+
+Close SQLite and query that copy with a build from `main`.
+
+```sh
+rattlesql copy.db 'SELECT AlbumId,score FROM Album WHERE ArtistId=1 ORDER BY AlbumId'
+```
+
+```json
+[1,null]
+[4,8]
+```
+
+The v0.2.0 release rejects these short records. The new behavior is
+limited to rowid tables. A missing required slot or a truncated field
+body still fails. Stored DEFAULT clauses remain unsupported. Physical
+inspection with `--scan` shows the fields actually present.
+
 The reader skips stored column and table `CHECK` expressions
 when reading a schema. It never evaluates those constraints.
 

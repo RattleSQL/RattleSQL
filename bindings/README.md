@@ -319,10 +319,11 @@ report the new header for `SELECT *`. Restoring the original file makes
 In Python, a failed `execute` clears that cursor’s rows and column names.
 A separate cursor keeps its original column names and buffered rows.
 
-One limit applies to tables that grow a new column. On a disposable
-Chinook copy, SQLite’s `ALTER TABLE Album ADD COLUMN score INTEGER`
-leaves existing records shorter than the new schema. RattleSQL currently
-rejects those records even when you select only `Title`.
+The engine on `main` also reads [older rows after ADD COLUMN](../docs/cli.md#reading-rows-written-before-add-column).
+On a separate Chinook copy, the upgrade check adds a nullable score and
+updates one album. Both drivers must return NULL for the untouched album
+and integer 8 for the updated one, from both a path and saved bytes.
+The v0.2.0 engine still rejects short records.
 
 Replace only standalone snapshots between calls. Keep a byte image if
 several queries need the same version. The reader takes no locks.
