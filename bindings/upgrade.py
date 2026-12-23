@@ -6,6 +6,39 @@ import sys
 
 import rattlesql
 
+
+def unpack(value):
+    if isinstance(value, list):
+        if value[0] == "real":
+            return float(value[1])
+        assert value[0] == "integer"
+        return int(value[1])
+    return value
+
+
+def check_probe(case, read, visit, source, engine):
+    params = list(map(unpack, case["params"]))
+    expected_rows = [tuple(map(unpack, row)) for row in case["rows"]]
+    names, answers = [], []
+    statement = case["sql"]
+    if engine == "released" and not case["shared"]:
+        for run in (lambda: visit(source, statement, answers.append, params, on_columns=names.append),
+                    lambda: read(source, statement, params)):
+            try:
+                run()
+            except rattlesql.OperationalError as exc:
+                assert exc.code == "RSQL_SQL" and not names and not answers, statement
+            else:
+                raise AssertionError(f"expected v0.2.0 to reject {statement}")
+        return
+    assert engine in ("current", "released")
+    assert visit(source, statement, answers.append, params, on_columns=names.append)
+    assert names == [tuple(case["columns"])], statement
+    for actual in (answers, read(source, statement, params)):
+        assert actual == expected_rows, (statement, actual)
+        assert [tuple(map(type, row)) for row in actual] == [tuple(map(type, row)) for row in expected_rows]
+
+
 expected, mode, *probe = sys.argv[1:]
 assert version("rattlesql") == expected
 package = Path(rattlesql.__file__).resolve().parent
@@ -36,20 +69,11 @@ for read, visit, source in ((rattlesql.query, rattlesql.visit, path),
             column = "bytes" if type(value) is bytes else "name"
             rows = read(source, f"SELECT id FROM t WHERE {column}=?", [value])
             assert rows == ([(128,)] if value is not None else [])
-    if probe:
-        case = json.loads(Path("groups.json").read_text())
-        names = []
-        if probe == ["released"]:
-            try:
-                visit(source, case["sql"], lambda row: False, case["params"], on_columns=names.append)
-            except rattlesql.OperationalError as exc:
-                assert exc.code == "RSQL_SQL" and not names
-            else:
-                raise AssertionError("expected v0.2.0 to reject a projected range")
-        else:
-            assert probe == ["current"]
-            answers = []
-            assert visit(source, case["sql"], answers.append, case["params"], on_columns=names.append)
-            assert names == [tuple(case["columns"])]
-            assert [list(row) for row in answers] == case["rows"]
-            assert all(x is None or type(x) is int for row in answers for x in row)
+
+if probe:
+    for filename, cases in json.loads(Path("probes.json").read_text()).items():
+        path = Path(filename)
+        for read, visit, source in ((rattlesql.query, rattlesql.visit, path),
+                                    (rattlesql.query_image, rattlesql.visit_image, path.read_bytes())):
+            for case in cases:
+                check_probe(case, read, visit, source, *probe)

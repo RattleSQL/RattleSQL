@@ -6,6 +6,13 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { query, queryImage, visit, visitImage } = require('rattlesql');
 
+function unpack(value) {
+  if (!Array.isArray(value)) return value;
+  if (value[0] === 'real' && typeof value[1] === 'number') return value[1];
+  assert.equal(value[0], 'integer');
+  return BigInt(value[1]);
+}
+
 const [expected, mode, probe] = process.argv.slice(2);
 assert.equal(require('rattlesql/package.json').version, expected);
 const library = mode === 'new' || mode === 'old'
@@ -29,20 +36,34 @@ for (const [read, stream, source] of [[query, visit, 'test.db'], [queryImage, vi
     assert.deepEqual(read(source, 'SELECT id FROM t WHERE bytes=?', [Buffer.from([0, 255])]).rows, [[128n]]);
     assert.deepEqual(read(source, 'SELECT id FROM t WHERE name=?', [null]).rows, []);
   }
-  if (probe) {
-    const { sql, params, rows, columns } = JSON.parse(fs.readFileSync('groups.json', 'utf8'));
+}
+
+function checkProbes(read, stream, source, cases) {
+  for (const test of cases) {
+    const { sql, columns } = test;
+    const params = test.params.map(unpack);
     const headers = [];
     const answers = [];
     const run = () => stream(source, sql, row => { answers.push(row); }, params, names => headers.push(names));
-    if (probe === 'released') {
+    if (probe === 'released' && !test.shared) {
       assert.throws(run, { code: 'RSQL_SQL' });
+      assert.throws(() => read(source, sql, params), { code: 'RSQL_SQL' });
       assert.deepEqual(headers, []);
       assert.deepEqual(answers, []);
     } else {
-      assert.equal(probe, 'current');
+      assert(['current', 'released'].includes(probe));
+      const rows = test.rows.map(row => row.map(unpack));
       assert.equal(run(), true);
       assert.deepEqual(headers, [columns]);
-      assert.deepEqual(answers, rows.map(row => row.map(x => x === null ? null : BigInt(x))));
+      assert.deepEqual(answers, rows);
+      assert.deepEqual(read(source, sql, params), { columns, rows });
     }
+  }
+}
+
+if (probe) {
+  for (const [file, cases] of Object.entries(JSON.parse(fs.readFileSync('probes.json', 'utf8')))) {
+    checkProbes(query, visit, file, cases);
+    checkProbes(queryImage, visitImage, fs.readFileSync(file), cases);
   }
 }

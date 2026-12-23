@@ -132,7 +132,11 @@ verifies its SHA-256 digest and installs the Python and Node packages
 offline. It upgrades both packages in place to a local build from `main`.
 Each check starts a fresh process. Restart your application after upgrading.
 
-The same query reads 65,537 events from a file and a byte image.
+Both driver versions run the [16 Chinook queries](../site/catalogue.json)
+with both engines. Each combination checks column names and typed rows
+against SQLite with buffered and streaming reads, by path and byte image.
+
+What changes when you swap the engine? This query reads 65,537 events.
 One event has a missing number. Pass `[1, 50000, 10000]`.
 
 ```sql
@@ -151,9 +155,24 @@ both versions match SQLite on the column names and all three rows.
 [1,50000,10000]
 ```
 
+The test also covers eight text ranges on ascending and descending indexes.
+Two records share the highest title, including an embedded NUL. Their IDs
+are the smallest and largest signed 64-bit integers.
+
+```sql
+SELECT id, max(title) AS winner FROM titles INDEXED BY by_title
+WHERE title BETWEEN ? AND ?;
+```
+
+On the ascending index, the current engine picks the largest ID.
+Add `count(*)` and it picks the smallest, just like SQLite. The released
+engine rejects these queries before delivering columns. Both engines
+still return each record by ID. Node preserves both IDs as `bigint`.
+
 The published Python wheel is `0.0.dev1` and the Node package is
 `0.0.0-dev.1`. Local builds use `0.0.dev2` and `0.0.0-dev.2`.
-The test removes both packages and checks the snapshot is unchanged.
+Before installation the test checks each bundled library byte for byte.
+After removal it checks that both snapshots are unchanged.
 All ten pairings of CPython 3.10–3.14 and Node 22.14 or 24.22 passed on Linux x86-64.
 
 ## Local upgrades

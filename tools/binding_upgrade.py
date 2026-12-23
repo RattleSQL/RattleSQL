@@ -13,6 +13,8 @@ import tarfile
 from tempfile import TemporaryDirectory
 from zipfile import ZipFile
 
+import corpus
+from node_corpus import tagged
 from package import LIB, ROOT
 from python_wheel import TAG, VERSION
 
@@ -48,28 +50,73 @@ def released_packages(app):
                        ("node", f"rattlesql-{PREVIEW_NODE}.tgz")):
         (folder / kind).mkdir(parents=True)
         (folder / kind / name).write_bytes(files[name])
-    library = files["c/lib/librattlesql.so"]
-    with ZipFile(folder / "wheels" / f"rattlesql-{PREVIEW_PYTHON}-{TAG}.whl") as wheel:
-        if wheel.read("rattlesql/librattlesql.so") != library:
-            raise ValueError("expected the same C library in the published Python wheel")
-    return folder, library
+    return folder, files["c/lib/librattlesql.so"]
 
 
-def group_probe(app, db):
+def check_engines(wheel, tarball, expected):
+    # Version numbers can stay the same across local builds.
+    with ZipFile(wheel) as py, tarfile.open(tarball) as js:
+        if py.read("rattlesql/librattlesql.so") != expected:
+            raise ValueError(f"{wheel.name} contains a different engine")
+        if js.extractfile("package/librattlesql.so").read() != expected:
+            raise ValueError(f"{tarball.name} contains a different engine")
+
+
+def sqlite_case(db, sql, params, expected=None, *, shared=False):
+    cursor = db.execute(sql, params)
+    rows = cursor.fetchall()
+    if expected is not None and rows != expected:
+        raise ValueError(f"review SQLite result for {sql}: {rows}")
+    return dict(sql=sql, shared=shared, params=list(map(tagged, params)),
+                rows=[list(map(tagged, row)) for row in rows],
+                columns=[d[0] for d in cursor.description])
+
+
+def preview_probes(app, db):
+    cases = []
+
+    def record(sql, params, expected, *, shared=False):
+        cases.append(sqlite_case(db, sql, params, expected, shared=shared))
+
     # Cross the old buffer limit. One bucket is NULL and one has no
-    # qualifying rows for its filtered count. Save the typed SQLite answer.
+    # qualifying rows for its filtered count.
     db.executescript("""CREATE TABLE events(n INTEGER);
         WITH RECURSIVE s(i) AS (VALUES(0) UNION ALL SELECT i+1 FROM s WHERE i<65536)
         INSERT INTO events SELECT nullif(i,0) FROM s;""")
-    sql = ("SELECT n BETWEEN ? AND ? AS fits,count(*) AS events,count(*) FILTER (WHERE n<=?) AS early "
-           "FROM events GROUP BY 1 ORDER BY 1")
-    params = [1, 50000, 10000]
-    cursor = db.execute(sql, params)
-    rows = cursor.fetchall()
-    if rows != [(None, 1, 0), (0, 15536, 0), (1, 50000, 10000)]:
-        raise ValueError("unexpected SQLite counts")
-    (app / "groups.json").write_text(json.dumps(dict(sql=sql, params=params, rows=rows,
-                                                     columns=[d[0] for d in cursor.description])))
+    record("SELECT n BETWEEN ? AND ? AS fits,count(*) AS events,count(*) FILTER (WHERE n<=?) AS early "
+           "FROM events GROUP BY 1 ORDER BY 1", [1, 50000, 10000],
+           [(None, 1, 0), (0, 15536, 0), (1, 50000, 10000)])
+
+    # Both signed limits are outside the safe integer range of a JS Number.
+    first, last = -(1 << 63), (1 << 63) - 1
+    title = "Snow\0雪"
+    db.executescript("""CREATE TABLE titles(id INTEGER PRIMARY KEY, title TEXT COLLATE BINARY);
+        CREATE INDEX by_title ON titles(title);
+        CREATE INDEX reverse_title ON titles(title DESC);""")
+    db.executemany("INSERT INTO titles VALUES (?,?)",
+                   [(first, title), (last, title), (1, ""), (2, "Snow"), (3, None), (4, b"Snow")])
+    db.commit()
+    for index, endpoint in (("by_title", last), ("reverse_title", first)):
+        source = f" FROM titles INDEXED BY {index} WHERE title BETWEEN ? AND ?"
+        record("SELECT id,max(title) AS winner" + source, ["", title], [(endpoint, title)])
+        record("SELECT id,max(title) AS winner,count(*) AS tracks" + source, ["", title], [(first, title, 4)])
+        record("SELECT id,max(title) FILTER (WHERE id>?) AS winner" + source, [first, "", title], [(last, title)])
+        record("SELECT id,max(title) AS winner,count(*) AS tracks" + source, [title, ""], [(None, None, 0)])
+    # After the expected refusals both engines must still accept a lookup.
+    for key in (first, last):
+        record("SELECT id,title FROM titles WHERE id=?", [key], [(key, title)], shared=True)
+
+    # Keep the application queries on an unmodified copy of the pinned file.
+    music = app / "music.db"
+    shutil.copyfile(corpus.chinook(), music)
+    requests = json.loads((ROOT / "site/catalogue.json").read_text())
+    if len(requests) != 16 or len({r["name"] for r in requests}) != 16:
+        raise ValueError("review the Chinook upgrade cases")
+    with closing(sqlite3.connect(music.as_uri() + "?mode=ro&immutable=1", uri=True)) as ref:
+        songs = [sqlite_case(ref, r["sql"], r["params"], shared=True) for r in requests]
+    if [r["name"] for r, case in zip(requests, songs) if not case["rows"]] != ["missing track"]:
+        raise ValueError("unexpected empty catalogue result")
+    (app / "probes.json").write_text(json.dumps({"test.db": cases, music.name: songs}))
 
 
 def verify(app, previous):
@@ -85,8 +132,8 @@ def verify(app, previous):
         db.executescript("CREATE TABLE t(id INTEGER PRIMARY KEY, name TEXT, bytes BLOB);"
                          "INSERT INTO t VALUES(128,'Titan',X'00FF'),(42,NULL,NULL);")
         if preview:
-            group_probe(app, db)
-    original = (app / "test.db").read_bytes()
+            preview_probes(app, db)
+    original = {path: corpus.fingerprint(path) for path in app.glob("*.db")}
     venv = app / "venv"
     run(os.getenv("RATTLESQL_PYTHON", sys.executable), "-I", "-m", "venv", "--without-pip", venv)
     pip = [sys.executable, "-m", "pip", "--isolated", "--disable-pip-version-check", "--python", venv, "-q"]
@@ -95,13 +142,15 @@ def verify(app, previous):
     (app / "package.json").write_text('{"private":true}')
     shutil.copyfile(ROOT / "bindings/node/upgrade.js", app / "upgrade.js")
 
-    def install(folder, py_version, js_version):
+    def install(folder, py_version, js_version, engine=None):
         wheel = folder / "wheels" / f"rattlesql-{py_version}-{TAG}.whl"
         tarball = folder / "node" / f"rattlesql-{js_version}.tgz"
         if not wheel.is_file() or not tarball.is_file():
             raise SystemExit(f"Build both packages first. Expected {wheel} and {tarball}")
         if py_version == OLD_PYTHON:
             check_baseline(wheel, tarball)
+        else:
+            check_engines(wheel, tarball, engine)
         run(*pip, "install", "--upgrade", "--no-index", "--no-deps", "--no-cache-dir", wheel)
         run(*npm, "install", tarball)
 
@@ -114,8 +163,9 @@ def verify(app, previous):
         if py_version == VERSION or js_version == NODE:
             raise ValueError("an upgrade requires distinct package versions")
         folder, released = released_packages(app)
-        install(folder, py_version, js_version)
-        result = "v0.2.0 SDK, four driver/library combinations and 65,537 rows"
+        install(folder, py_version, js_version, released)
+        result = (f"SQLite {sqlite3.sqlite_version}, four driver/library combinations, 16 Chinook queries, "
+                  "65,537 events and eight text ranges")
     else:
         py_version, js_version = OLD_PYTHON, OLD_NODE
         result = "old ABI and stale library rejection"
@@ -140,7 +190,7 @@ def verify(app, previous):
     probe = ("current",) if preview else ()
     check(py_version, js_version, str(library), *probe,
           RATTLESQL_LIB=str(library), LD_LIBRARY_PATH=str(library.parent))
-    install(ROOT / ".local", VERSION, NODE)
+    install(ROOT / ".local", VERSION, NODE, library.read_bytes())
     if preview:
         check(VERSION, NODE, str(old_lib), "released", RATTLESQL_LIB=str(old_lib), LD_LIBRARY_PATH=str(old))
     else:
@@ -149,7 +199,7 @@ def verify(app, previous):
     run(*pip, "uninstall", "-y", "rattlesql")
     run(*python, "-c", "import importlib.util; assert importlib.util.find_spec('rattlesql') is None")
     run(*npm, "uninstall", "rattlesql")
-    if (app / "node_modules/rattlesql").exists() or (app / "test.db").read_bytes() != original:
+    if (app / "node_modules/rattlesql").exists() or any(corpus.fingerprint(p) != v for p, v in original.items()):
         raise SystemExit("Incomplete removal or modified snapshot")
     print(f"Python {py_version} → {VERSION} and Node {js_version} → {NODE} · {result}, upgrade and removal passed")
 

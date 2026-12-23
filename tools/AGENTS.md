@@ -297,7 +297,9 @@
   library lacks a symbol required by a new driver. Update the examples in both package guides.
   Run make preview-upgrade against release_compare.sdk_archive(), never a local build of dev1.
   Verify both directions with the same typed query. It must distinguish a driver upgrade from an
-  engine upgrade. Keep the old refusal before column delivery and compare the new groups to SQLite.
+  engine upgrade. Check each package against the intended library bytes, even if versions match.
+  Keep v0.2.0 refusals before column delivery and compare both APIs against typed SQLite rows.
+  Carry 64-bit IDs through node_corpus.tagged. Keep the 16 catalogue reads on a separate pinned copy.
 - `driver_bench.py` and [the Node harness](../bindings/node/bench.js) measure complete API calls.
   Validate rows first. Keep streaming counts separate from collection and compare the two Node
   collection paths on identical outputs. Run `make bindings-bench`.
