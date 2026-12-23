@@ -66,10 +66,9 @@ def check_album_stop(visit, source, sql, params, columns, expected):
 
 def check_probe(case, read, visit, source, engine, *, interrupt=True):
     params = list(map(unpack, case["params"]))
-    expected_rows = [tuple(map(unpack, row)) for row in case["rows"]]
     names, answers = [], []
     statement = case["sql"]
-    if engine == "released" and not case["shared"]:
+    if case.get("sql_error") or (engine == "released" and not case["shared"]):
         for run in (lambda: visit(source, statement, answers.append, params, on_columns=names.append),
                     lambda: read(source, statement, params)):
             try:
@@ -77,9 +76,10 @@ def check_probe(case, read, visit, source, engine, *, interrupt=True):
             except rattlesql.OperationalError as exc:
                 assert exc.code == "RSQL_SQL" and not names and not answers, statement
             else:
-                raise AssertionError(f"expected v0.2.0 to reject {statement}")
+                raise AssertionError(f"expected {engine} to reject {statement}")
         return
     assert engine in ("current", "released")
+    expected_rows = [tuple(map(unpack, row)) for row in case["rows"]]
     if interrupt and case.get("name") == "artist albums":
         check_album_stop(visit, source, statement, params, tuple(case["columns"]), expected_rows)
     assert visit(source, statement, answers.append, params, on_columns=names.append)
@@ -107,7 +107,7 @@ def check_refusal(path, reason, statement, params):
                 raise AssertionError(f"opened {reason} database: {path}")
 
 
-def check_replacement(old, new, wal, engine):
+def check_replacement(old, new, wal, schema, engine):
     with TemporaryDirectory() as tmp:
         live, staged = Path(tmp) / "music.db", Path(tmp) / "next.db"
         for target, (source, _) in ((live, old), (staged, new)):
@@ -132,6 +132,24 @@ def check_replacement(old, new, wal, engine):
         staged.replace(live)
         check_probe(new[1], rattlesql.query, rattlesql.visit, live, engine, interrupt=False)
         check_probe(case, rattlesql.query_image, rattlesql.visit_image, saved, engine, interrupt=False)
+        # Reuse identical SQL at the same path, including SELECT * with new headers.
+        def verify_schema(key, image):
+            for test in schema[key]:
+                check_probe(test, rattlesql.query, rattlesql.visit, live, engine)
+                check_probe(test, rattlesql.query_image, rattlesql.visit_image, image, engine)
+
+        original = live.read_bytes()
+        verify_schema("original", original)
+        renamed = Path(schema["file"]).read_bytes()
+        assert len(renamed) == len(original)
+        for data, key in ((renamed, "changed"), (original, "original")):
+            staged.write_bytes(data)
+            os.utime(staged, (1700000000, 1700000000))
+            staged.replace(live)
+            verify_schema(key, data)
+            assert live.read_bytes() == data
+        for test in schema["changed"]:
+            check_probe(test, rattlesql.query_image, rattlesql.visit_image, renamed, engine)
         live.unlink()
         seen.clear()
         try:
@@ -183,8 +201,8 @@ for read, visit, source in ((rattlesql.query, rattlesql.visit, path),
             assert rows == ([(128,)] if value is not None else [])
 
 if probe:
-    for old, new, wal in json.loads(Path("replacements.json").read_text()):
-        check_replacement(old, new, wal, *probe)
+    for old, new, wal, schema in json.loads(Path("replacements.json").read_text()):
+        check_replacement(old, new, wal, schema, *probe)
     for filename, cases in json.loads(Path("probes.json").read_text()).items():
         path = Path(filename)
         for read, visit, source in ((rattlesql.query, rattlesql.visit, path),

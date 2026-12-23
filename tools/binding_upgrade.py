@@ -130,6 +130,40 @@ def catalogue_cases(music):
     return songs
 
 
+def schema_refresh(source, target, album):
+    """Keep the rows fixed and change only the second column's name."""
+    shutil.copyfile(source, target)
+    with closing(sqlite3.connect(target)) as db:
+        db.execute("ALTER TABLE Album RENAME COLUMN Title TO Label")
+        if db.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
+            raise ValueError("invalid renamed catalogue")
+
+    def cases(path, current, stale):
+        with closing(sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
+            sql = album["sql"]
+            try:
+                db.execute(sql.replace("Title", stale), [1])
+            except sqlite3.OperationalError as error:
+                if str(error) != f"no such column: {stale}":
+                    raise
+            else:
+                raise ValueError("SQLite accepted stale column")
+            rejected = dict(sql=sql.replace("Title", stale), params=album["params"], sql_error=True)
+            projected = sqlite_case(db, sql.replace("Title", current), [1], shared=True)
+            star = sqlite_case(db, "SELECT * FROM Album WHERE ArtistId = ? ORDER BY AlbumId", [1], shared=True)
+            if projected["rows"] != album["rows"] or projected["columns"] != ["AlbumId", current]:
+                raise ValueError("unexpected album projection")
+            if star["columns"] != ["AlbumId", current, "ArtistId"]:
+                raise ValueError("unexpected album schema")
+            return [rejected, projected, star]
+
+    original = cases(source, "Title", "Label")
+    changed = cases(target, "Label", "Title")
+    if original[-1]["rows"] != changed[-1]["rows"]:
+        raise ValueError("rename changed album data")
+    return dict(file=str(target), original=original, changed=changed)
+
+
 def c_transfers(folder, runtime, exercise):
     def run(mode, path, sql):
         return subprocess.check_output(["./check", mode, path, sql], cwd=folder, env=runtime, timeout=10)
@@ -328,7 +362,8 @@ def verify(app, previous):
                             raise ValueError("expected a closed WAL-mode file without sidecars")
                         if catalogue_cases(wal) != clean[str(exact)]:
                             raise ValueError("journal mode change altered catalogue results")
-                        replacements.append([*pair, str(wal)])
+                        schema = schema_refresh(exact, Path(refresh) / f"renamed-{i}.db", pair[1][1])
+                        replacements.append([*pair, str(wal), schema])
                     (app / "replacements.json").write_text(json.dumps(replacements))
                     (app / "probes.json").write_text(json.dumps(clean))
                     run(*command, *probe, **overrides)
@@ -348,7 +383,7 @@ def verify(app, previous):
         folder, released = released_packages(app)
         install(folder, py_version, js_version, released)
         result = (f"SQLite {sqlite3.sqlite_version}, four driver/library combinations, "
-                  "16 Chinook queries across 70 snapshots including 44 WAL reuse views, four rejected WAL refreshes and retries, "
+                  "16 Chinook queries across 70 snapshots including 44 WAL reuse views, four WAL refusals and schema swaps, "
                   f"65,537 events, eight text ranges, 15 transfer stops (SQLite writer {producer})")
     else:
         py_version, js_version = OLD_PYTHON, OLD_NODE

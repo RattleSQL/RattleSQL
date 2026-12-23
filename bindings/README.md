@@ -310,8 +310,19 @@ All files have the same size and modification time. Both drivers reject
 the WAL-mode path and bytes, then return both albums from the backup
 with SQLite’s values and types. No process restart is needed.
 
+What if a refresh renames `Album.Title` to `Label`? The same test uses
+SQLite to rename the column in four private copies. The old query fails
+with `RSQL_SQL` before any callbacks. Both drivers read `Label` and
+report the new header for `SELECT *`. Restoring the original file makes
+`Title` work again. Saved bytes retain their own schema.
+
 In Python, a failed `execute` clears that cursor’s rows and column names.
-A separate cursor can finish reading its original buffered results.
+A separate cursor keeps its original column names and buffered rows.
+
+One limit applies to tables that grow a new column. On a disposable
+Chinook copy, SQLite’s `ALTER TABLE Album ADD COLUMN score INTEGER`
+leaves existing records shorter than the new schema. RattleSQL currently
+rejects those records even when you select only `Title`.
 
 Replace only standalone snapshots between calls. Keep a byte image if
 several queries need the same version. The reader takes no locks.

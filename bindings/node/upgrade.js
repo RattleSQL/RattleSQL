@@ -97,7 +97,7 @@ function checkProbes(read, stream, source, cases, interrupt = true) {
     const headers = [];
     const answers = [];
     const run = () => stream(source, sql, row => { answers.push(row); }, params, names => headers.push(names));
-    if (probe === 'released' && !test.shared) {
+    if (test.sql_error || (probe === 'released' && !test.shared)) {
       assert.throws(run, { code: 'RSQL_SQL' });
       assert.throws(() => read(source, sql, params), { code: 'RSQL_SQL' });
       assert.deepEqual(headers, []);
@@ -114,7 +114,7 @@ function checkProbes(read, stream, source, cases, interrupt = true) {
   }
 }
 
-function checkReplacement(old, next, wal) {
+function checkReplacement(old, next, wal, schema) {
   const dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'rattlesql-swap-'));
   try {
     const live = path.join(dir, 'music.db');
@@ -141,6 +141,20 @@ function checkReplacement(old, next, wal) {
     fs.renameSync(staged, live);
     checkProbes(query, visit, live, [next[1]], false);
     checkProbes(queryImage, visitImage, saved, [old[1]], false);
+    const original = fs.readFileSync(live);
+    const renamed = fs.readFileSync(schema.file);
+    assert.equal(renamed.length, original.length);
+    checkProbes(query, visit, live, schema.original);
+    checkProbes(queryImage, visitImage, original, schema.original);
+    for (const [data, tests] of [[renamed, schema.changed], [original, schema.original]]) {
+      fs.writeFileSync(staged, data);
+      fs.utimesSync(staged, 1700000000, 1700000000);
+      fs.renameSync(staged, live);
+      checkProbes(query, visit, live, tests);
+      checkProbes(queryImage, visitImage, data, tests);
+      assert.deepEqual(fs.readFileSync(live), data);
+    }
+    checkProbes(queryImage, visitImage, renamed, schema.changed);
     fs.unlinkSync(live);
     const unexpected = () => assert.fail('missing snapshot emitted data');
     assert.throws(() => visit(live, sql, unexpected, params.map(unpack), unexpected), { code: 'RSQL_OPEN' });
@@ -152,8 +166,8 @@ function checkReplacement(old, next, wal) {
 }
 
 if (probe) {
-  for (const [old, next, wal] of JSON.parse(fs.readFileSync('replacements.json', 'utf8'))) {
-    checkReplacement(old, next, wal);
+  for (const [old, next, wal, schema] of JSON.parse(fs.readFileSync('replacements.json', 'utf8'))) {
+    checkReplacement(old, next, wal, schema);
   }
   for (const [file, cases] of Object.entries(JSON.parse(fs.readFileSync('probes.json', 'utf8')))) {
     const image = fs.readFileSync(file);

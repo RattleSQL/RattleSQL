@@ -151,6 +151,36 @@ class Cursors(unittest.TestCase):
             staged.replace(self.path)
             self.assertEqual(fresh.execute(SQL).fetchall(), updated)
 
+    def test_schema_refresh_preserves_buffered_description(self):
+        staged = self.path.with_name("renamed.db")
+        staged.write_bytes(self.image)
+        star = "SELECT * FROM moons ORDER BY id"
+        with closing(sqlite3.connect(staged)) as ref:
+            ref.execute("ALTER TABLE moons RENAME COLUMN name TO label")
+            result = ref.execute(star)
+            renamed = result.description
+            self.assertEqual(result.fetchall(), ROWS)
+
+        with closing(rattlesql.connect(self.path)) as db:
+            buffered = db.execute(star)
+            original = buffered.description
+            self.assertNotEqual(original, renamed)
+            current = db.execute(SQL)
+            staged.replace(self.path)
+            with self.assertRaises(rattlesql.OperationalError) as error:
+                current.execute(SQL)
+            self.assertEqual(error.exception.code, "RSQL_SQL")
+            self.assertIsNone(current.description)
+            self.assertEqual(current.fetchall(), [])
+            self.assertEqual(current.execute(star).description, renamed)
+            self.assertEqual(current.fetchall(), ROWS)
+            self.assertEqual(buffered.description, original)
+            self.assertEqual(buffered.fetchall(), ROWS)
+            staged.write_bytes(self.image)
+            staged.replace(self.path)
+            self.assertEqual(current.execute(SQL).description, original)
+            self.assertEqual(current.fetchall(), ROWS)
+
     def test_retry_after_closed_wal_replacement(self):
         rejected = self.path.with_name("wal.db")
         rejected.write_bytes(self.image)

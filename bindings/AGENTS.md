@@ -30,6 +30,7 @@ separate Bazel package and never change a checked target's proof mode to satisfy
 - For replacement tests, rename only private closed copies after the callback returns. Compare the same
   path with saved bytes. Keep size and modification time equal. Stage a closed WAL copy between valid
   backups, verify identical SQLite rows, and require no callbacks on rejection before a same-process retry.
+  After a schema swap, compare SELECT * headers as well as typed rows. Retry stale names in both directions.
 - Keep buffered cursors separate from the streaming API. Publish rows and description only after
   a successful scan. Closing the connection must release buffered rows and invalidate its cursors.
   Test empty results, re-execution and a late read failure with `make bindings-test`. Compare
