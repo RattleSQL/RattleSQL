@@ -216,6 +216,27 @@ retry writer before commit gave the same sequence with “Encore remaster”
 and 54 stale frames. The CLI matched SQLite on 16 queries for each of
 these eight additional backups.
 
+### One frame checkpointed, zero bytes changed
+
+Both album edits target the same page. A PASSIVE checkpoint lets an
+active reader keep its snapshot. SQLite can advance past the first
+frame, but the newest version of that page is in the second frame,
+beyond the reader’s snapshot. SQLite leaves the page alone.
+
+| Reader | Frames checkpointed | Title in database file alone | SQLite after restart with WAL |
+| --- | ---: | --- | --- |
+| Holding II | 1 of 2 | Retry remaster | Retry remaster III |
+| Released | 2 of 2 | Retry remaster III | Retry remaster III |
+
+Run `make wal-catalogue`. In separate runs we killed the SQLite process
+after each checkpoint. At 1/2 the entire database still matched the file
+from before both edits. At 2/2 it matched offline replay. The WAL stayed
+byte-for-byte identical at both stops. SQLite 3.46.1 and 3.53.1 agreed
+on Chinook, including the same test with “Encore remaster”.
+
+The CLI reads closed backups. Copying the database alone at 1/2 would
+lose **both** edits.
+
 ## Two readers, one file
 
 Run `make wal-readers`. One SQLite process begins reading after the first

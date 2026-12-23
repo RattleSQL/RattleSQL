@@ -56,6 +56,8 @@ class Wal(unittest.TestCase):
                 for cut in ("before", "after"):
                     first, second = catalogue.REUSED[cut], catalogue.FOLLOWUP[cut]
                     expected += (first, second, second, first)
+                for cut in ("before", "after"):
+                    expected += (catalogue.REUSED[cut],) + (catalogue.FOLLOWUP[cut],) * 3
                 self.assertEqual(len(snapshots), len(expected))
                 for snapshot, pair in zip(snapshots, expected):
                     for sql, value in zip((catalogue.ARTIST, catalogue.ALBUM), pair):

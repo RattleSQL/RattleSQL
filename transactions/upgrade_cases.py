@@ -303,6 +303,39 @@ def release_and_reuse(writer, reader):
         backup(fresh, "latest-again.db")
     reverse.checkpoint("twice")
 
+    # Both frames target the same page. Only the latest version can be copied.
+    passive = "PRAGMA wal_checkpoint(PASSIVE)"
+    result = writer.execute(passive).fetchone()
+    crash.require(result == (0, 2, 1), result)
+    check_retry(reader, cut, reuse=1)
+    check_retry(writer, cut, reuse=2)
+    backup(reader, "held.db")
+    reverse.checkpoint("partial")
+    reader.execute("ROLLBACK")
+    result = writer.execute(passive).fetchone()
+    crash.require(result == (0, 2, 2), result)
+    check_retry(reader, cut, reuse=2)
+    backup(reader, "released.db")
+    reverse.checkpoint("full")
+
+
+def observe_passive(writer, path, log, base, stop):
+    """Compare both files at acknowledged stops before killing the worker."""
+    wal = log.read_bytes()
+    width = 24 + int.from_bytes(wal[8:12], "big")
+    crash.require(wal[32:36] == wal[32+width:36+width], "edits targeted different pages")
+    latest = wal_capture.replay(base, wal)
+    crash.require(path.read_bytes() == base and latest != base, "unexpected starting image")
+    for phase, image in (("partial", base), ("full", latest)):
+        crash.resume(writer)
+        crash.step(writer, phase)
+        crash.require(log.read_bytes() == wal, "PASSIVE modified the WAL")
+        crash.require(path.read_bytes() == image, f"wrong database bytes at {phase}")
+        crash.require(wal_capture.replay(image, wal) == latest, f"wrong replay at {phase}")
+        if phase == stop:
+            return image
+    raise AssertionError(stop)
+
 
 def reuse_control(root, cut, base, old, wal, replay, refuse, first_log):
     width = 24 + int.from_bytes(wal[8:12], "big")
@@ -340,7 +373,8 @@ def reuse_control(root, cut, base, old, wal, replay, refuse, first_log):
     return (end - 32) // width, (len(wal) - end) // width
 
 
-def retry_run(root, source, refuse, cut, *, takeover=False, reuse=0, report=None):
+def retry_run(root, source, refuse, cut, *, takeover=False, reuse=0, report=None, passive=None):
+    crash.require(passive is None or reuse == 2, "PASSIVE requires both edits")
     first_log = None
     crash.require(not reuse or takeover, "reuse requires takeover")
     crash.require(cut in (TAKEOVER if takeover else ("clean", "before", "after")), cut)
@@ -399,6 +433,8 @@ def retry_run(root, source, refuse, cut, *, takeover=False, reuse=0, report=None
                         first_log = log.read_bytes()
                         crash.resume(writer)
                         crash.step(writer, "twice")
+                        if passive:
+                            at_stop = observe_passive(writer, path, log, expected, passive)
         crash.kill(writer)
     before = images(root)
     refuse([path], ARTIST)
@@ -406,8 +442,8 @@ def retry_run(root, source, refuse, cut, *, takeover=False, reuse=0, report=None
     base, wal = before[path][1], before[log][1]
     replay = wal_capture.replay(base, wal)
     if reuse:
-        crash.require(base == expected, "unexpected checkpoint during reuse")
-        new, stale = reuse_control(root, cut, base, old, wal, replay, refuse, first_log)
+        crash.require(base == (at_stop if passive else expected), "unexpected checkpoint during reuse")
+        new, stale = reuse_control(root, cut, expected, old, wal, replay, refuse, first_log)
         if report is not None:
             report(cut, reuse, new, stale)
     elif cut != "clean":
@@ -420,7 +456,9 @@ def retry_run(root, source, refuse, cut, *, takeover=False, reuse=0, report=None
         crash.require(db.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone() == (0, 0, 0), "busy restart")
     crash.require(path.read_bytes() == replay, "retry checkpoint differs from SQLite")
     names = ("stale", "rolled", "committed", "reopened") if cut == "clean" else ("fresh", "reopened")
-    if reuse == 2:
+    if passive:
+        names = ("held" if passive == "partial" else "released", "reopened")
+    elif reuse == 2:
         names = ("pinned-again", "latest-again", "reopened", "short")
     elif reuse:
         names = ("checkpoint", "reused", "reopened", "short")
@@ -439,6 +477,10 @@ def retry_music(source, refuse, report=None):
             for cut in TAKEOVER:
                 paths += retry_run(root / f"reuse-{count}-{cut}", source, refuse, cut,
                                    takeover=True, reuse=count, report=report)
+        for cut in TAKEOVER:
+            for phase in ("partial", "full"):
+                paths += retry_run(root / f"{phase}-{cut}", source, refuse, cut,
+                                   takeover=True, reuse=2, passive=phase)
         clean = images(root)
         yield paths
         crash.require(images(root) == clean, "driver modified retry files")

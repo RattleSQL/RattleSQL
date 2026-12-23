@@ -272,7 +272,7 @@ def verify(app, previous):
                         edits = {a["name"] for a, b in zip(clean[str(control)], clean[str(fresh)]) if a != b}
                         if edits != {"artist albums", "album artist"} or clean[str(fresh)] != clean[str(restart)]:
                             raise ValueError(f"unexpected takeover results: {fresh} {edits}")
-                    if len(reuse) != 16:
+                    if len(reuse) != 24:
                         raise ValueError("missing WAL reuse snapshots")
                     for start, control in ((0, early), (4, late), (8, reuse[1]), (12, reuse[5])):
                         checkpoint, edited, restarted, short = reuse[start:start+4]
@@ -282,6 +282,13 @@ def verify(app, previous):
                         edits = {a["name"] for a, b in zip(baseline, clean[str(edited)]) if a != b}
                         if edits != {"artist albums", "album artist"} or clean[str(edited)] != clean[str(restarted)]:
                             raise ValueError(f"unexpected WAL reuse results: {edits}")
+                    for start, prior in ((16, 8), (20, 12)):
+                        held, partial_restart, released, full_restart = reuse[start:start+4]
+                        if clean[str(held)] != clean[str(reuse[prior])]:
+                            raise ValueError("partial checkpoint moved the pinned reader")
+                        latest = clean[str(reuse[prior+1])]
+                        if any(clean[str(p)] != latest for p in (partial_restart, released, full_restart)):
+                            raise ValueError("PASSIVE lost the second edit")
                     (app / "probes.json").write_text(json.dumps(clean))
                     run(*command, *probe, **overrides)
 
@@ -300,7 +307,7 @@ def verify(app, previous):
         folder, released = released_packages(app)
         install(folder, py_version, js_version, released)
         result = (f"SQLite {sqlite3.sqlite_version}, four driver/library combinations, "
-                  "16 Chinook queries across 42 snapshots including sixteen WAL reuse views, "
+                  "16 Chinook queries across 50 snapshots including 24 WAL reuse views, "
                   f"65,537 events, eight text ranges, 15 transfer stops (SQLite writer {producer})")
     else:
         py_version, js_version = OLD_PYTHON, OLD_NODE
