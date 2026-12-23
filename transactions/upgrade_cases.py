@@ -192,62 +192,123 @@ def expect_busy(peer, statement, code, params=()):
         raise AssertionError(f"unexpected write access: {statement}")
 
 
+def retry_worker(interrupt):
+    """Run only inside a private fixture created by retry_run."""
+    uri = (Path.cwd() / "wal/live.db").as_uri() + "?mode=rw"
+    update = "UPDATE Album SET Title=? WHERE AlbumId=1 AND Title=?"
+    stale, rolled, committed = Path("stale.db"), Path("rolled.db"), Path("committed.db")
+    with closing(sqlite3.connect(uri, uri=True, timeout=0, isolation_level=None)) as peer:
+        if interrupt:
+            peer.execute("PRAGMA cache_size=3")
+        expect_busy(peer, "BEGIN IMMEDIATE", 5)  # SQLITE_BUSY
+        crash.require(not peer.in_transaction, "busy BEGIN opened a transaction")
+        peer.execute("BEGIN")
+        initial = titles(peer)
+        crash.require(initial == EDITED, "uncommitted edit leaked")
+        stale_params = (RETRIED[1], initial[1])
+        reverse.checkpoint("stale-read")
+        expect_busy(peer, update, 517, stale_params)  # SQLITE_BUSY_SNAPSHOT
+        crash.require(peer.in_transaction and titles(peer) == EDITED, "lost stale view")
+        backup(peer, stale)
+        peer.execute("ROLLBACK")
+        # A fresh transaction removes the lock error, but the app's cached title is stale.
+        peer.execute("BEGIN IMMEDIATE")
+        crash.require(peer.execute(update, stale_params).rowcount == 0, "stale edit overwrote a new title")
+        crash.require(titles(peer) == SECOND, "rejected edit changed the album")
+        peer.execute("COMMIT")
+        for finish, target in (("ROLLBACK", rolled), ("COMMIT", committed)):
+            peer.execute("BEGIN IMMEDIATE")
+            fresh = titles(peer)
+            crash.require(fresh == SECOND, "retry did not see the latest commit")
+            changed = peer.execute(update, (RETRIED[1], fresh[1])).rowcount
+            crash.require(changed == 1 and titles(peer) == RETRIED, "retry failed")
+            if interrupt and finish == "COMMIT":
+                size = peer.execute("PRAGMA page_size").fetchone()[0]
+                peer.execute("INSERT INTO pressure VALUES(zeroblob(?))", (size * 24,))
+                crash.require(peer.in_transaction, "unexpected retry commit")
+                reverse.checkpoint("before")
+            peer.execute(finish)
+            if interrupt and finish == "COMMIT":
+                reverse.checkpoint("after")
+                raise AssertionError("expected retry writer to die")
+            expected = SECOND if finish == "ROLLBACK" else RETRIED
+            crash.require(titles(peer) == expected, finish)
+            backup(peer, target)
+
+
+def check_retry(db, cut):
+    expected = SECOND if cut == "before" else RETRIED
+    crash.require(titles(db) == expected, f"wrong retry view at {cut}")
+    # Each writer inserts one large BLOB. The retry title and its BLOB commit together.
+    count = 2 if cut == "after" else 1
+    size = db.execute("PRAGMA page_size").fetchone()[0]
+    blobs = db.execute("SELECT length(body) FROM pressure").fetchall()
+    crash.require(blobs == [(24 * size,)] * count, f"partial retry at {cut}")
+
+
+def retry_run(root, source, refuse, cut):
+    crash.require(cut in ("clean", "before", "after"), cut)
+    root.mkdir()
+    shutil.copyfile(source, root / "seed.db")
+    path = root / "wal/live.db"
+    log = path.with_name("live.db-wal")
+    uri = path.as_uri() + "?mode=rw"
+    module = Path(__file__).resolve()
+    launch = ("import sys; sys.path.insert(0, sys.argv[1]); "
+              "import upgrade_cases as u; u.retry_worker(sys.argv[2] != 'clean')")
+    with crash.child(root, str(module), "--spill-worker", writer=sys.executable) as writer:
+        crash.step(writer, "pinned")
+        crash.resume(writer)
+        crash.step(writer, "spilled")
+        with crash.child(root, "-c", launch, str(module.parent), cut, writer=sys.executable) as peer:
+            crash.step(peer, "stale-read")
+            crash.resume(writer)
+            crash.step(writer, "second")
+            prior = log.read_bytes()
+            crash.resume(peer)
+            if cut == "clean":
+                crash.require(peer.wait(timeout=10) == 0, peer.stderr.read())
+            else:
+                crash.step(peer, "before")
+                pending = log.read_bytes()
+                check_spill(prior, pending, (RETRIED[1],))
+                if cut == "after":
+                    crash.resume(peer)
+                    crash.step(peer, "after")
+                crash.kill(peer)
+        if cut != "clean":
+            # A new reader must see the commit boundary even while the old read mark survives.
+            crash.resume(writer)
+            crash.step(writer, "still-pinned")
+            with closing(sqlite3.connect(uri, uri=True, timeout=0)) as fresh:
+                check_retry(fresh, cut)
+                backup(fresh, root / "fresh.db")
+        crash.kill(writer)
+    before = images(root)
+    refuse([path], ARTIST)
+    crash.require(images(root) == before, "reader touched the interrupted retry")
+    base, wal = before[path][1], before[log][1]
+    replay = wal_capture.replay(base, wal)
+    if cut != "clean":
+        crash.require((wal == pending) == (cut == "before"), "wrong commit boundary")
+        crash.require((replay == wal_capture.replay(base, prior)) == (cut == "before"), "wrong replay")
+    with closing(sqlite3.connect(uri, uri=True, timeout=0)) as db:
+        check_retry(db, cut)
+        backup(db, root / "reopened.db")
+        crash.require(db.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone() == (0, 0, 0), "busy restart")
+    crash.require(path.read_bytes() == replay, "retry checkpoint differs from SQLite")
+    names = ("stale", "rolled", "committed", "reopened") if cut == "clean" else ("fresh", "reopened")
+    return tuple(root / f"{name}.db" for name in names)
+
+
 @contextmanager
 def retry_music(source, refuse):
-    """Keep the peer's stale view, rollback, retry and restart independently observable."""
     with TemporaryDirectory() as tmp:
         root = Path(tmp)
-        shutil.copyfile(source, root / "seed.db")
-        path = root / "wal/live.db"
-        uri = path.as_uri() + "?mode=rw"
-        stale, rolled, committed, reopened = (root / f"{name}.db" for name in
-                                              ("stale", "rolled", "committed", "reopened"))
-        update = "UPDATE Album SET Title=? WHERE AlbumId=1 AND Title=?"
-        with crash.child(root, str(Path(__file__).resolve()), "--spill-worker", writer=sys.executable) as writer:
-            crash.step(writer, "pinned")
-            with closing(sqlite3.connect(uri, uri=True, timeout=0, isolation_level=None)) as peer:
-                crash.resume(writer)
-                crash.step(writer, "spilled")
-                expect_busy(peer, "BEGIN IMMEDIATE", 5)  # SQLITE_BUSY
-                crash.require(not peer.in_transaction, "busy BEGIN opened a transaction")
-                peer.execute("BEGIN")
-                initial = titles(peer)
-                crash.require(initial == EDITED, "uncommitted edit leaked")
-                stale_params = (RETRIED[1], initial[1])
-                crash.resume(writer)
-                crash.step(writer, "second")
-                expect_busy(peer, update, 517, stale_params)  # SQLITE_BUSY_SNAPSHOT
-                crash.require(peer.in_transaction and titles(peer) == EDITED, "lost stale view")
-                backup(peer, stale)
-                peer.execute("ROLLBACK")
-                # A fresh transaction removes the lock error, but the app's cached title is stale.
-                peer.execute("BEGIN IMMEDIATE")
-                crash.require(peer.execute(update, stale_params).rowcount == 0, "stale edit overwrote a new title")
-                crash.require(titles(peer) == SECOND, "rejected edit changed the album")
-                peer.execute("COMMIT")
-                for finish, target in (("ROLLBACK", rolled), ("COMMIT", committed)):
-                    peer.execute("BEGIN IMMEDIATE")
-                    fresh = titles(peer)
-                    crash.require(fresh == SECOND, "retry did not see the latest commit")
-                    changed = peer.execute(update, (RETRIED[1], fresh[1])).rowcount
-                    crash.require(changed == 1 and titles(peer) == RETRIED, "retry failed")
-                    peer.execute(finish)
-                    expected = SECOND if finish == "ROLLBACK" else RETRIED
-                    crash.require(titles(peer) == expected, finish)
-                    backup(peer, target)
-            # No peer descriptors remain. The child still pins the old view.
-            crash.kill(writer)
-        before = images(root)
-        refuse([path], ARTIST)
-        crash.require(images(root) == before, "reader touched the interrupted retry")
-        replay = wal_capture.replay(before[path][1], before[path.with_name("live.db-wal")][1])
-        with closing(sqlite3.connect(uri, uri=True, timeout=0)) as db:
-            crash.require(titles(db) == RETRIED, "retry lost on reopen")
-            backup(db, reopened)
-            crash.require(db.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone() == (0, 0, 0), "busy restart")
-        crash.require(path.read_bytes() == replay, "retry checkpoint differs from SQLite")
+        paths = tuple(path for cut in ("clean", "before", "after")
+                      for path in retry_run(root / cut, source, refuse, cut))
         clean = images(root)
-        yield stale, rolled, committed, reopened
+        yield paths
         crash.require(images(root) == clean, "driver modified retry files")
 
 
@@ -276,6 +337,8 @@ def spill(writer, reader, original, savepoint, tiny):
     expected = REPLACEMENT if savepoint else SECOND
     crash.require(titles(reader) == original and titles(writer) == expected, "lost pinned reader")
     reverse.checkpoint("replacement" if savepoint else "second")
+    crash.require(reader.in_transaction and titles(reader) == original, "peer changed pinned view")
+    reverse.checkpoint("still-pinned")
     raise AssertionError("expected SIGKILL after second commit")
 
 
@@ -308,14 +371,14 @@ def wal_worker(stress=False, savepoint=False, tiny=False):
         reverse.checkpoint("truncated")
 
 
-def check_spill(first, pending):
+def check_spill(first, pending, edits=SECOND):
     width = int.from_bytes(first[8:12], "big") + 24
     crash.require(pending.startswith(first) and len(pending) > len(first), "WAL did not append")
     crash.require((len(first) - 32) % width == (len(pending) - 32) % width == 0, "partial frame")
     crash.require(any(first[-width+4:-width+8]), "missing first commit")
     tail = pending[len(first):]
     crash.require(not any(any(tail[i+4:i+8]) for i in range(0, len(tail), width)), "unexpected commit")
-    for title in SECOND:
+    for title in edits:
         crash.require(title.encode() in tail, f"edit never spilled: {title}")
 
 

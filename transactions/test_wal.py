@@ -47,7 +47,8 @@ class Wal(unittest.TestCase):
             seed = Path(tmp) / "seed.db"
             catalogue.small_catalogue(seed)
             with catalogue.retry_music(seed, refuse) as snapshots:
-                expected = (catalogue.EDITED, catalogue.SECOND, catalogue.RETRIED, catalogue.RETRIED)
+                expected = (catalogue.EDITED, catalogue.SECOND, catalogue.RETRIED, catalogue.RETRIED,
+                            catalogue.SECOND, catalogue.SECOND, catalogue.RETRIED, catalogue.RETRIED)
                 self.assertEqual(len(snapshots), len(expected))
                 for snapshot, pair in zip(snapshots, expected):
                     for sql, value in zip((catalogue.ARTIST, catalogue.ALBUM), pair):

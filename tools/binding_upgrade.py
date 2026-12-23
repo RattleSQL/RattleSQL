@@ -256,7 +256,7 @@ def verify(app, previous):
                     changes = {a["name"] for a, b in zip(clean[str(committed)], replacement) if a != b}
                     if changes != {"artist albums", "album artist"} or replacement != clean[str(results["trimmed"])]:
                         raise ValueError(f"unexpected savepoint results: {changes}")
-                    stale, rolled, retried, reopened = retries
+                    stale, rolled, retried, reopened, pending, undone, durable, restarted = retries
                     for path in retries:
                         clean[str(path)] = catalogue_cases(path)
                     if clean[str(stale)] != clean[str(committed)] or clean[str(rolled)] != clean[str(second)]:
@@ -264,6 +264,9 @@ def verify(app, previous):
                     changes = {a["name"] for a, b in zip(clean[str(second)], clean[str(retried)]) if a != b}
                     if changes != {"artist albums", "album artist"} or clean[str(retried)] != clean[str(reopened)]:
                         raise ValueError(f"unexpected retry results: {changes}")
+                    for path, control in ((pending, rolled), (undone, rolled), (durable, retried), (restarted, retried)):
+                        if clean[str(path)] != clean[str(control)]:
+                            raise ValueError(f"wrong retry boundary: {path}")
                     (app / "probes.json").write_text(json.dumps(clean))
                     run(*command, *probe, **overrides)
 
@@ -282,7 +285,7 @@ def verify(app, previous):
         folder, released = released_packages(app)
         install(folder, py_version, js_version, released)
         result = (f"SQLite {sqlite3.sqlite_version}, four driver/library combinations, "
-                  "16 Chinook queries across 18 snapshots including four competing-writer views, "
+                  "16 Chinook queries across 22 snapshots including eight competing-writer views, "
                   f"65,537 events, eight text ranges, 15 transfer stops (SQLite writer {producer})")
     else:
         py_version, js_version = OLD_PYTHON, OLD_NODE

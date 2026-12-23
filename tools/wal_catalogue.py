@@ -68,8 +68,10 @@ def main():
     print("All eight offline RattleSQL checkpoints matched SQLite byte for byte.")
     print("\nCompeting writer          Artist             Album                CLI queries")
     with upgrade_cases.retry_music(music, refuse) as snapshots:
-        stages = ("Stale read", "After rollback", "Retry committed", "After restart")
-        expected = (upgrade_cases.EDITED, upgrade_cases.SECOND, upgrade_cases.RETRIED, upgrade_cases.RETRIED)
+        stages = ("Stale read", "After rollback", "Retry committed", "After restart",
+                  "Kill before commit", "Restart before commit", "Kill after commit", "Restart after commit")
+        expected = (upgrade_cases.EDITED, upgrade_cases.SECOND, upgrade_cases.RETRIED, upgrade_cases.RETRIED,
+                    upgrade_cases.SECOND, upgrade_cases.SECOND, upgrade_cases.RETRIED, upgrade_cases.RETRIED)
         if len(snapshots) != len(stages):
             raise ValueError("missing retry snapshot")
         for path, stage, wanted in zip(snapshots, stages, expected):
@@ -77,7 +79,7 @@ def main():
             if (artist, title) != wanted:
                 raise ValueError((stage, artist, title))
             print(f"{stage:25} {artist:18} {title:19}  16/16")
-    print("The retry checkpoint also matched SQLite byte for byte.")
+    print("All three retry checkpoints matched SQLite byte for byte.")
 
 
 if __name__ == "__main__":
