@@ -220,14 +220,14 @@ def check_spill(first, pending):
         crash.require(title.encode() in tail, f"edit never spilled: {title}")
 
 
-def interrupted_backup(folder, source, refuse, target):
+def interrupted_backup(folder, source, refuse, cut, output):
     """Kill SQLite at the first commit, during the next edit or after its commit."""
     folder.mkdir()
     shutil.copyfile(source, folder / "seed.db")
     root = folder / "wal"
     live = root / "live.db"
     log = root / "live.db-wal"
-    cut = folder.name
+    crash.require(cut in ("pinned", "spilled", "second"), cut)
     with crash.child(folder, str(Path(__file__).resolve()), "--spill-worker", writer=sys.executable) as worker:
         crash.step(worker, "pinned")
         first = log.read_bytes()
@@ -246,8 +246,6 @@ def interrupted_backup(folder, source, refuse, target):
     replay = wal_capture.replay(base, wal)
     if cut == "spilled":
         crash.require(wal == pending and replay == wal_capture.replay(base, first), "spill changed checkpoint")
-    refuse([live], ARTIST)
-    crash.require(images(root) == before, "driver touched interrupted WAL files")
     # A detached file can pass integrity_check and still expose the previous title.
     control = folder / "control.db"
     shutil.copyfile(live, control)
@@ -255,6 +253,29 @@ def interrupted_backup(folder, source, refuse, target):
             closing(sqlite3.connect(source.as_uri() + "?mode=ro&immutable=1", uri=True)) as original:
         crash.require(titles(bare) == titles(original) != EDITED, "expected stale base database")
         crash.require(bare.execute("PRAGMA integrity_check").fetchall() == [("ok",)], control)
+    variants = [(cut, live, replay)]
+    if cut == "second":
+        # Rebuild each WAL index from scratch. Never truncate or corrupt the captured pair.
+        prior = wal_capture.replay(base, first)
+        crash.require(replay != prior, "second commit did not change the checkpoint")
+        for name, damaged in (("short", wal[:-1]), ("flipped", wal[:-1] + bytes([wal[-1] ^ 1]))):
+            copy = folder / name
+            copy.mkdir()
+            path = copy / "live.db"
+            path.write_bytes(base)
+            (copy / "live.db-wal").write_bytes(damaged)
+            crash.require(wal_capture.replay(base, damaged) == prior, f"accepted {name} frame")
+            variants.append((name, path, prior))
+    untouched = images(folder)
+    refuse([path for _, path, _ in variants], ARTIST)
+    crash.require(images(folder) == untouched, "driver touched interrupted WAL files")
+    for name, path, wanted in variants:
+        target = output / f"restart-{name}.db"
+        recover_checkpoint(path, name, target, wanted)
+        yield target
+
+
+def recover_checkpoint(live, cut, target, replay):
     # Only SQLite can reassemble the committed view. No detached file goes to a driver.
     with closing(sqlite3.connect(live.as_uri() + "?mode=rw", uri=True, timeout=0)) as db:
         expected = SECOND if cut == "second" else EDITED
@@ -285,9 +306,7 @@ def wal_music(source, refuse):
             crash.require(worker.wait(timeout=10) == 0, worker.stderr.read())
         recovered = []
         for cut in ("pinned", "spilled", "second"):
-            target = root / f"restart-{cut}.db"
-            interrupted_backup(Path(tmp) / cut, source, refuse, target)
-            recovered.append(target)
+            recovered.extend(interrupted_backup(Path(tmp) / cut, source, refuse, cut, root))
         paths = root / "pinned.db", root / "latest.db", live, *recovered
         closed = images(root)
         crash.require(set(closed) == set(paths) and closed[live][1][18:20] == bytes([2, 2]),

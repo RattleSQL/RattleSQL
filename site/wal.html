@@ -69,6 +69,7 @@ WHERE rank = 30</pre>
       <div>
         <p>SQLite records a changed page in a frame. Here each frame has a 24-byte header and a 4,096-byte page. The last frame carries the commit marker for the deletion.</p>
         <p>Rattle checks that the reader accepts a complete frame even when it ends at the last byte of the file. We ran the rejected change in a separate build with proof checking off.</p>
+        <p>We also tried this with a music catalogue. SQLite wrote “Encore session” to the log. Cut the last byte off the commit and both readers still show <a href="https://github.com/RattleSQL/RattleSQL/blob/main/bindings/README.md#when-does-a-new-title-count">“Live session”</a>.</p>
         <p>An empty WAL can still belong to a live database. The <a href="https://github.com/RattleSQL/RattleSQL/blob/main/bindings/README.md#two-readers-one-commit">Python and Node drivers</a> refuse that file. Use SQLite to make a <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/cli.md#make-a-snapshot">snapshot</a> first.</p>
       </div>
     </section>

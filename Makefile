@@ -157,6 +157,12 @@ crash-sql: build .local/transactions
 wal-demo: build .local/transactions
 	@python3 transactions/wal_capture.py
 
+.PHONY: wal-catalogue
+wal-catalogue: proof-tools
+	@tools/bazel build //:rattlesql //transactions
+	RATTLESQL_BIN=bazel-bin/rattlesql RATTLESQL_TX=bazel-bin/transactions/transactions \
+	    PYTHONPATH=transactions python3 tools/wal_catalogue.py
+
 wal-readers: build .local/transactions
 	@python3 transactions/wal_readers.py
 

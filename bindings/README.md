@@ -189,33 +189,39 @@ All ten pairings of CPython 3.10–3.14 and Node 22.14 or 24.22 passed on Linux 
 
 ### Two readers, one commit
 
-One SQLite reader starts before an album is renamed. A second reads after
-commit. Each makes a backup while the first transaction is still open.
-Which title should an app show?
+An app starts reading Chinook before an album is renamed. Its SQLite
+backup still shows *For Those About To Rock We Salute You*. A fresh
+reader sees *Live session*. Both answers are correct. The first reader
+holds its original view and blocks a full checkpoint.
 
-| SQLite snapshot | Album title |
-| --- | --- |
-| Backup from the first reader | For Those About To Rock We Salute You |
-| Backup from a fresh read | Live session |
-| Checkpoint after the first reader closes | Live session |
-| SQLite backup after a process crash before checkpoint | Live session |
+### When does a new title count?
 
-`make preview-upgrade` checks all 16 Chinook queries on these four
-snapshots against the original and committed results above. SQLite
-writes the changes to its write-ahead log (WAL). The first reader
-blocks a full checkpoint until it closes. Python and Node refuse the
-live path even after SQLite truncates the log to zero bytes. After
-the last connection closes, the log disappears. The file header still
-specifies WAL mode, so both drivers reject the path and byte image
-with `RSQL_OPEN` before returning any columns or rows.
+Run `make wal-catalogue` to kill a SQLite process during a second rename
+on a disposable copy. SQLite 3.46.1 and 3.53.1 both wrote 28 more frames
+to the write-ahead log (WAL) before commit. Those frames contained
+“Encore session”. Only the next frame made the title visible.
 
-Kill SQLite after commit while the first reader still holds the
-checkpoint back. A copy of the database without its WAL passes
-`integrity_check` but shows the old title. SQLite reopens the intact
-pair and recovers both edits. Power loss is outside this test.
+| Chinook capture | WAL bytes | Recovered album title |
+| --- | ---: | --- |
+| First commit | 16,512 | Live session |
+| Second edit on disk | 131,872 | Live session |
+| Second commit | 135,992 | Encore session |
+| Copy missing the last byte | 135,991 | Live session |
+| Copy with one bit flipped in the last byte | 135,992 | Live session |
 
-Use SQLite to [make a snapshot](../docs/cli.md#make-a-snapshot).
-Only the test copies switch to rollback journal mode.
+The last two rows use damaged copies of the second commit. On all five
+inputs, RattleSQL’s offline checkpoint matched SQLite byte for byte.
+The checked CLI matched all 16 queries on each SQLite backup. This test
+covers process crashes and simulated damage. Power loss is outside its scope.
+
+`make preview-upgrade` repeats the 16 queries on 11 snapshots in Python
+and Node. Both drivers refuse live paths even with a zero-byte WAL.
+After SQLite closes, the WAL disappears but the database header still
+specifies WAL mode. Both drivers reject the path and byte image with
+`RSQL_OPEN` before returning columns or rows.
+
+Use SQLite to [make a snapshot](../docs/cli.md#make-a-snapshot). Copying
+the database alone passed `integrity_check` here and lost both renames.
 
 ### Crash recovery during an upgrade
 

@@ -56,7 +56,7 @@ class Recovery(unittest.TestCase):
                         for sql in (upgrade_cases.ARTIST, upgrade_cases.ALBUM):
                             self.compare_query(path, sql, db, ())
             with upgrade_cases.wal_music(music, self.refuse_paths) as paths:
-                self.assertEqual(len(paths), 6)
+                self.assertEqual(len(paths), 8)
                 for i, path in enumerate(paths):
                     with closing(sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
                         expected = upgrade_cases.EDITED if i else ("AC/DC", "For Those About To Rock We Salute You")

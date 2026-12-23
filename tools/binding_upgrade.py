@@ -237,11 +237,12 @@ def verify(app, previous):
                     expected = {"artist", "artist albums", "artist search", "album artist"}
                     if clean[str(restored)] != clean["music.db"] or changed != expected:
                         raise ValueError("expected only the commit to change the catalogue")
-                    pinned, latest, checkpoint, recovered, spilled, second = wal_paths
+                    pinned, latest, checkpoint, recovered, spilled, second, short, flipped = wal_paths
+                    first_commit = (latest, checkpoint, recovered, spilled, short, flipped)
                     for path in wal_paths:
                         clean[str(path)] = catalogue_cases(path)
                     if clean[str(pinned)] != clean["music.db"] or any(
-                            clean[str(path)] != clean[str(committed)] for path in (latest, checkpoint, recovered, spilled)):
+                            clean[str(path)] != clean[str(committed)] for path in first_commit):
                         raise ValueError("WAL snapshots disagree with the rollback-mode controls")
                     changes = {a["name"] for a, b in zip(clean[str(committed)], clean[str(second)]) if a != b}
                     if changes != expected:
@@ -264,7 +265,7 @@ def verify(app, previous):
         folder, released = released_packages(app)
         install(folder, py_version, js_version, released)
         result = (f"SQLite {sqlite3.sqlite_version}, four driver/library combinations, "
-                  "16 Chinook queries across nine snapshots including three WAL restarts, "
+                  "16 Chinook queries across 11 snapshots including three WAL restarts and two damaged copies, "
                   f"65,537 events, eight text ranges, 15 transfer stops (SQLite writer {producer})")
     else:
         py_version, js_version = OLD_PYTHON, OLD_NODE

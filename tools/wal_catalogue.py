@@ -1,0 +1,57 @@
+"""Measure the last visible album title across SQLite WAL restarts."""
+from contextlib import closing
+import json
+from pathlib import Path
+import sqlite3
+import subprocess
+from tempfile import TemporaryDirectory
+
+import corpus
+import upgrade_cases
+from dialect import compare
+from matrix import BINARY, ROOT, arguments
+
+
+def main():
+    requests = json.loads((ROOT / "site/catalogue.json").read_text())
+    if len(requests) != 16:
+        raise ValueError("review the catalogue requests")
+    lengths = {}
+
+    def refuse(paths, sql):
+        for path in paths:
+            result = subprocess.run([BINARY, path, sql], capture_output=True, timeout=10)
+            if result.returncode != 1 or result.stdout or b"journal or WAL" not in result.stderr:
+                raise ValueError(f"expected a path refusal for {path}")
+            # The captured pair lives under <cut>/wal. Damaged twins use their variant name.
+            name = path.parent.parent.name if path.parent.name == "wal" else path.parent.name
+            lengths[name] = path.with_name(path.name + "-wal").stat().st_size
+
+    print(f"SQLite {sqlite3.sqlite_version} · Chinook · album 1")
+    print("Writer stopped at          WAL bytes   Recovered title      CLI queries")
+    labels = {"pinned": "First commit", "spilled": "Second edit on disk", "second": "Second commit",
+              "short": "Copy missing last byte", "flipped": "Copy with one bit flipped"}
+    observed = []
+    with TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        music = corpus.chinook()
+        for cut in ("pinned", "spilled", "second"):
+            for path in upgrade_cases.interrupted_backup(root / cut, music, refuse, cut, root):
+                name = path.stem.removeprefix("restart-")
+                with closing(sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
+                    title = upgrade_cases.titles(db)[1]
+                    for request in requests:
+                        sql, params = request["sql"], request["params"]
+                        result = subprocess.run([BINARY, path, sql, *arguments(params)], capture_output=True,
+                                                text=True, timeout=10)
+                        if compare(result, db.execute(sql, params), sql) != "match":
+                            raise ValueError((name, request["name"]))
+                observed.append(name)
+                print(f"{labels[name]:25} {lengths[name]:10,}   {title:19}  16/16")
+    if observed != list(labels) or lengths["short"] + 1 != lengths["second"] or lengths["flipped"] != lengths["second"]:
+        raise ValueError(f"unexpected WAL captures: {observed} {lengths}")
+    print("All five offline RattleSQL checkpoints matched SQLite byte for byte.")
+
+
+if __name__ == "__main__":
+    main()
