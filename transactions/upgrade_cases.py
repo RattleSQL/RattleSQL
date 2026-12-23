@@ -370,20 +370,41 @@ def reuse_control(root, cut, base, old, wal, replay, refuse, first_log, first_vi
         crash.require(previous != base and previous == wal_capture.replay(base, wal[:boundary]), "bad first commit")
     crash.require(replay != previous and wal_capture.replay(base, wal[:end]) == replay, "tail affected replay")
     # Discard the stale tail and one byte of the new commit in a SQLite-only control pair.
-    short = wal[:end-1]
-    crash.require(wal_capture.replay(base, short) == previous, "accepted partial commit")
-    control = root / "control.db"
-    control.write_bytes(base)
-    (root / "control.db-wal").write_bytes(short)
-    before = images(root)
-    refuse([control], ARTIST)
-    crash.require(images(root) == before, "driver changed short WAL")
-    with closing(sqlite3.connect(control.as_uri() + "?mode=rw", uri=True, timeout=0)) as db:
-        check_retry(db, cut, takeover=True, view=first_view if first_log is not None else None)
-        backup(db, root / "short.db")
-        crash.require(db.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone() == (0, 0, 0), "busy control")
-    crash.require(control.read_bytes() == previous, "SQLite changed partial checkpoint")
+    restart_copy(root, cut, base, wal[:end-1], previous, first_view if first_log is not None else None,
+                 refuse, "short")
     return (end - 32) // width, (len(wal) - end) // width
+
+
+def restart_copy(root, cut, base, log, expected, view, refuse, name):
+    """Recover a private pair without carrying over the live WAL index."""
+    crash.require(wal_capture.replay(base, log) == expected, f"wrong replay for {name}")
+    folder = root / f"control-{name}"
+    folder.mkdir()
+    control = folder / "copy.db"
+    control.write_bytes(base)
+    (folder / "copy.db-wal").write_bytes(log)
+    before = images(folder)
+    refuse([control], ARTIST)
+    crash.require(images(folder) == before, f"driver changed {name}")
+    with closing(sqlite3.connect(control.as_uri() + "?mode=rw", uri=True, timeout=0)) as db:
+        check_retry(db, cut, takeover=True, view=view)
+        backup(db, root / f"{name}.db")
+        crash.require(db.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone() == (0, 0, 0), "busy control")
+    crash.require(control.read_bytes() == expected, f"SQLite checkpoint differs for {name}")
+
+
+def partial_controls(root, cut, base, wal, previous, latest, first, second, refuse):
+    # Stop at the active frame boundary, before the stale tail of the reused log.
+    width = 24 + int.from_bytes(wal[8:12], "big")
+    end = 32 + 2 * width
+    damaged = bytearray(wal)
+    damaged[end - 1] ^= 1
+    for name, log, image, view in (
+        ("torn", wal[:end-1], previous, first),
+        ("exact", wal[:end], latest, second),
+        ("damaged", bytes(damaged), previous, first),
+    ):
+        restart_copy(root, cut, base, log, image, view, refuse, name)
 
 
 def retry_run(root, source, refuse, cut, *, takeover=False, reuse=0, report=None, passive=None, distinct=False):
@@ -460,6 +481,10 @@ def retry_run(root, source, refuse, cut, *, takeover=False, reuse=0, report=None
     if reuse:
         crash.require(base == (at_stop if passive else expected), "unexpected checkpoint during reuse")
         new, stale = reuse_control(root, cut, expected, old, wal, replay, refuse, first_log, first)
+        if passive == "partial":
+            crash.require(new == 2, "expected two active frames")
+            previous = wal_capture.replay(expected, first_log)
+            partial_controls(root, cut, base, wal, previous, replay, first, second, refuse)
         if report is not None:
             report(cut, reuse, new, stale)
     elif cut != "clean":
@@ -493,11 +518,16 @@ def retry_music(source, refuse, report=None):
             for cut in TAKEOVER:
                 paths += retry_run(root / f"reuse-{count}-{cut}", source, refuse, cut,
                                    takeover=True, reuse=count, report=report)
+        controls = ()
         for layout in ("same", "distinct"):
             for cut in TAKEOVER:
                 for phase in ("partial", "full"):
-                    paths += retry_run(root / f"{layout}-{phase}-{cut}", source, refuse, cut,
+                    folder = root / f"{layout}-{phase}-{cut}"
+                    paths += retry_run(folder, source, refuse, cut,
                                        takeover=True, reuse=2, passive=phase, distinct=layout == "distinct")
+                    if phase == "partial":
+                        controls += tuple(folder / f"{name}.db" for name in ("torn", "exact", "damaged"))
+        paths += controls
         clean = images(root)
         yield paths
         crash.require(images(root) == clean, "driver modified retry files")

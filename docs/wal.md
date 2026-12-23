@@ -254,6 +254,29 @@ the entire file with offline replay at both stops. SQLite 3.46.1 and
 3.53.1 agreed on both layouts. The checked CLI matched all 16 queries
 on each of the eight additional Chinook backups.
 
+### One byte decides which title survives
+
+After the 1/2 checkpoint, we killed the SQLite worker and copied the
+database and log without the shared-memory index. We changed only the
+copies. Here’s what SQLite recovered after the earlier retry committed.
+
+| End of second frame | Album edited twice | Artist edited first |
+| --- | --- | --- |
+| Last byte missing | Retry remaster II | Retry remaster |
+| Complete, old frames removed | Retry remaster III | Retry remaster III |
+| Last bit flipped, old frames retained | Retry remaster II | Retry remaster |
+
+The first edit survived every time. In the first column of titles,
+SQLite needed the log to recover it. In the second, the artist name
+“AC/DC (studio)” was already in the database. A full-length frame
+with a bad checksum lost the second edit just like a short frame.
+
+Run `make wal-catalogue`. SQLite 3.46.1 and 3.53.1 agreed across both
+retry timings. Offline replay matched all 12 checkpoint files byte
+for byte. The checked CLI matched 16 queries per recovered backup.
+These copies simulate damaged logs. The experiment tests recovery
+from those bytes, without assuming how a disk fails.
+
 ## Two readers, one file
 
 Run `make wal-readers`. One SQLite process begins reading after the first

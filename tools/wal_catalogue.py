@@ -94,7 +94,12 @@ def main():
         for cut in ("before", "after"):
             artist = "AC/DC (studio)"
             expected += ((artist, upgrade_cases.TAKEOVER[cut][1]),) + ((artist, upgrade_cases.FOLLOWUP[cut][1]),) * 3
-        if len(snapshots) != len(stages):
+        for start in range(28, 44, 4):
+            held, restarted = expected[start:start+2]
+            expected += (held, restarted, held)
+        for label in ("Same early", "Same late", "Split early", "Split late"):
+            stages += tuple(f"{label}: {case}" for case in ("1 byte short", "exact", "1 bit wrong"))
+        if len(snapshots) != len(stages) or len(expected) != len(stages):
             raise ValueError("missing retry snapshot")
         for path, stage, wanted in zip(snapshots, stages, expected):
             artist, title = check_snapshot(path, requests)

@@ -26,6 +26,8 @@ owns all Rattle journal and database writes. [The harness](crash.py) owns observ
   TRUNCATE checkpoint alone cannot establish that the original reader still sees its old version.
   For PASSIVE, verify the two frame page numbers. At 1/2 compare the entire base with the original
   for a repeated page and with first-commit replay for distinct pages. Counts alone cannot distinguish them.
+  For damaged logs after PASSIVE, pair each copy with the actual stopped database, without shared memory.
+  Compute the expected first commit independently from the pre-checkpoint file and saved first log.
   For WAL reuse, verify the salt change and untouched old tail, then compare replay with the valid
   prefix alone and with its final byte missing. Keep the original crash cases independent.
   With multiple commits, save the previous log before the next edit. A short final frame must restore
