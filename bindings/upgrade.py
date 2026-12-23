@@ -67,6 +67,21 @@ assert package.is_relative_to(Path(sys.prefix).resolve())
 library = (package / "librattlesql.so" if mode in ("old", "new") else Path(mode)).resolve()
 assert Path(rattlesql._lib._name).resolve() == library
 assert str(library) in Path("/proc/self/maps").read_text()
+if probe and probe[0] == "hot":
+    _, statement, *paths = probe
+    assert paths
+    for path in paths:
+        seen = []
+        for run in (lambda: rattlesql.query(path, statement),
+                    lambda: rattlesql.visit(path, statement, seen.append, on_columns=seen.append)):
+            try:
+                run()
+            except rattlesql.OperationalError as exc:
+                assert exc.code == "RSQL_OPEN" and "journal or WAL" in str(exc) and not seen, (path, exc)
+            else:
+                raise AssertionError(f"opened a hot transfer: {path}")
+    sys.exit(0)
+
 path = Path("test.db")
 sql = ("WITH picked AS (SELECT id, name, bytes FROM t WHERE id IN "
        "(SELECT id FROM t WHERE id>=?) ORDER BY id) SELECT picked.* FROM picked")

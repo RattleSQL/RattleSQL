@@ -13,11 +13,24 @@ function unpack(value) {
   return BigInt(value[1]);
 }
 
-const [expected, mode, probe] = process.argv.slice(2);
+const [expected, mode, probe, ...args] = process.argv.slice(2);
 assert.equal(require('rattlesql/package.json').version, expected);
 const library = mode === 'new' || mode === 'old'
   ? path.resolve('node_modules/rattlesql/librattlesql.so') : mode;
 assert(fs.readFileSync('/proc/self/maps', 'utf8').includes(fs.realpathSync(library)));
+if (probe === 'hot') {
+  const [statement, ...files] = args;
+  assert(files.length);
+  for (const file of files) {
+    const seen = [];
+    const refused = { code: 'RSQL_OPEN', message: /journal or WAL/ };
+    assert.throws(() => query(file, statement), refused);
+    assert.throws(() => visit(file, statement, row => seen.push(row), [], names => seen.push(names)), refused);
+    assert.deepEqual(seen, []);
+  }
+  process.exit(0);
+}
+
 const sql = 'WITH picked AS (SELECT id, name, bytes FROM t WHERE id IN ' +
   '(SELECT id FROM t WHERE id>=?) ORDER BY id) SELECT picked.* FROM picked';
 for (const [read, stream, source] of [[query, visit, 'test.db'], [queryImage, visitImage, fs.readFileSync('test.db')]]) {

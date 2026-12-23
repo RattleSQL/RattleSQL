@@ -181,6 +181,28 @@ bundled library byte for byte.
 After removal it checks that both snapshots are unchanged.
 All ten pairings of CPython 3.10–3.14 and Node 22.14 or 24.22 passed on Linux x86-64.
 
+### Crash recovery during an upgrade
+
+A transfer starts with 70 credits on Titan and 30 on Europa. Move 40
+credits, kill the writer and open the file. A copy missing its journal
+can pass SQLite’s integrity check with **60, 100 or 140 credits**.
+
+Keep the journal beside the database. In `make preview-upgrade`, each
+C, Python and Node pairing refuses five interrupted transfers with
+`RSQL_OPEN` before delivering columns or rows. The database and journal
+stay unchanged. Only SQLite performs the final recovery.
+
+| Last completed step | Titan after recovery | Europa after recovery |
+| --- | ---: | ---: |
+| SQLite flushed the debit or both updates | 70 | 30 |
+| RattleSQL wrote the debit or synced both updates | 70 | 30 |
+| Recovery restored just Titan before a second crash | 70 | 30 |
+| RattleSQL deleted the journal to commit | 30 | 70 |
+
+The drivers read the recovered paths again. Python and Node also read
+the closed images. Never pass a detached database image to a reader
+when a journal may be needed. [Experiment](../docs/transactions.md#a-second-crash-during-recovery)
+
 ## Local upgrades
 
 To repeat the [upgrade test](../tools/binding_upgrade.py), build the last

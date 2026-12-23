@@ -299,6 +299,8 @@
   Verify both directions with the same typed query. It must distinguish a driver upgrade from an
   engine upgrade. Check each package against the intended library bytes, even if versions match.
   Keep v0.2.0 refusals before column delivery and compare both APIs against typed SQLite rows.
+  For upgrade_cases, send only paths before recovery. Assert RSQL_OPEN and no columns or rows.
+  Compare both files before SQLite reopens the same path. Keep the committed control.
   Compile test_consumer.c beside a copy of each header so its quoted include cannot select the wrong one.
   Verify loader resolution in fresh processes for both libraries. Preserve v0 and v1 cancellation checks.
   Carry 64-bit IDs through node_corpus.tagged. Keep the 16 catalogue reads on a separate pinned copy.

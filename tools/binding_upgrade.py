@@ -119,10 +119,29 @@ def preview_probes(app, db):
         songs = [sqlite_case(ref, r["sql"], r["params"], shared=True) for r in requests]
     if [r["name"] for r, case in zip(requests, songs) if not case["rows"]] != ["missing track"]:
         raise ValueError("unexpected empty catalogue result")
-    (app / "probes.json").write_text(json.dumps({"test.db": cases, music.name: songs}))
+    return {"test.db": cases, music.name: songs}
 
 
-def c_upgrade(app, release, old_lib, library, env):
+def c_transfers(folder, runtime, exercise):
+    def run(mode, path, sql):
+        return subprocess.check_output(["./check", mode, path, sql], cwd=folder, env=runtime, timeout=10)
+
+    def refuse(paths, sql):
+        for path in paths:
+            if run("--hot", path, sql):
+                raise ValueError("C consumer emitted rows before recovery")
+
+    def read(paths, sql):
+        for path in paths:
+            with closing(sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
+                expected = "".join(f"{name} {value}\n" for name, value in db.execute(sql))
+            if run("--recovered", path, sql) != expected.encode():
+                raise ValueError("C consumer disagrees with SQLite after recovery")
+
+    exercise(refuse, read)
+
+
+def c_upgrade(app, release, old_lib, library, env, transfers):
     # Copy the source away from its local quoted include. Each executable
     # must keep the layout it compiled with when we swap shared libraries.
     source = ROOT / "bindings"
@@ -144,6 +163,7 @@ def c_upgrade(app, release, old_lib, library, env):
             if f"librattlesql.so => {target} (" not in mapping:
                 raise ValueError(f"unexpected library for {name} header: {mapping}")
             subprocess.run(["./check", fixture], cwd=folder, env=runtime, check=True, timeout=10)
+            c_transfers(folder, runtime, transfers)
             if corpus.fingerprint(fixture) != before:
                 raise ValueError("C consumer changed the snapshot")
     print("C11 · two headers × two libraries · v0 and v1 calls on paths and images passed")
@@ -162,7 +182,14 @@ def verify(app, previous):
         db.executescript("CREATE TABLE t(id INTEGER PRIMARY KEY, name TEXT, bytes BLOB);"
                          "INSERT INTO t VALUES(128,'Titan',X'00FF'),(42,NULL,NULL);")
         if preview:
-            preview_probes(app, db)
+            probes = preview_probes(app, db)
+            sys.path.append(str(ROOT / "transactions"))
+            import upgrade_cases
+            seed = app / "transfers"
+            producer = upgrade_cases.prepare(seed)
+
+            def transfers(refuse, read):
+                upgrade_cases.exercise(seed, refuse, read)
     original = {path: corpus.fingerprint(path) for path in app.glob("*.db")}
     venv = app / "venv"
     run(os.getenv("RATTLESQL_PYTHON", sys.executable), "-I", "-m", "venv", "--without-pip", venv)
@@ -185,8 +212,25 @@ def verify(app, previous):
         run(*npm, "install", tarball)
 
     def check(py_version, js_version, mode, *probe, **overrides):
-        run(*python, ROOT / "bindings/upgrade.py", py_version, mode, *probe, **overrides)
-        run("node", "upgrade.js", js_version, mode, *probe, **overrides)
+        def exercise(command):
+            def refuse(paths, sql):
+                run(*command, "hot", sql, *paths, **overrides)
+
+            def read(paths, sql):
+                clean = probes.copy()
+                for path in paths:
+                    with closing(sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
+                        clean[str(path)] = [sqlite_case(db, sql, [], shared=True)]
+                (app / "probes.json").write_text(json.dumps(clean))
+                run(*command, *probe, **overrides)
+
+            if preview:
+                transfers(refuse, read)
+            else:
+                run(*command, **overrides)
+
+        exercise([*python, ROOT / "bindings/upgrade.py", py_version, mode])
+        exercise(["node", "upgrade.js", js_version, mode])
 
     if preview:
         py_version, js_version = PREVIEW_PYTHON, PREVIEW_NODE
@@ -195,7 +239,7 @@ def verify(app, previous):
         folder, released = released_packages(app)
         install(folder, py_version, js_version, released)
         result = (f"SQLite {sqlite3.sqlite_version}, four driver/library combinations, 16 Chinook queries, "
-                  "65,537 events and eight text ranges")
+                  f"65,537 events, eight text ranges, five hot journals and a commit (SQLite writer {producer})")
     else:
         py_version, js_version = OLD_PYTHON, OLD_NODE
         result = "old ABI and stale library rejection"
@@ -218,7 +262,7 @@ def verify(app, previous):
     # substituting the new C library. Then upgrade both packages in place.
     library = LIB.resolve(strict=True)
     if preview:
-        c_upgrade(app, folder, old_lib, library, env)
+        c_upgrade(app, folder, old_lib, library, env, transfers)
     probe = ("current",) if preview else ()
     check(py_version, js_version, str(library), *probe,
           RATTLESQL_LIB=str(library), LD_LIBRARY_PATH=str(library.parent))

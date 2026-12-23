@@ -176,7 +176,44 @@ static void exercise(uint32_t kind, query_fn query, const uint8_t *input, size_t
     assert(s.headers == 2 && s.rows == 1 && s.errors == 1);
 }
 
+/* A hot pair is path-only. Never make a detached image to check refusal. */
+static int32_t transfer_fields(uintptr_t user, const rsql_field *fields, size_t count) {
+    struct state *s = (struct state *)user;
+    assert(count == 2 && !s->errors && fields[0].tag == RSQL_TEXT);
+    if (!s->headers) {
+        assert(fields[0].len == 4 && !memcmp(fields[0].data, "name", 4));
+        assert(fields[1].tag == RSQL_TEXT && fields[1].len == 7 && !memcmp(fields[1].data, "credits", 7));
+        s->headers++;
+    } else {
+        assert(s->rows < 2 && fields[1].tag == RSQL_INTEGER);
+        const char *name = s->rows ? "Europa" : "Titan";
+        assert(fields[0].len == strlen(name) && !memcmp(fields[0].data, name, strlen(name)));
+        printf("%s %lld\n", name, (long long)fields[1].integer);
+        s->rows++;
+    }
+    return 0;
+}
+
+static void transfer(const char *path, const char *sql, int hot) {
+    struct state s = {0};
+    int32_t result = rattlesql_select_v1(RSQL_PATH, (const uint8_t *)path, strlen(path),
+        (const uint8_t *)sql, strlen(sql), NULL, 0, NULL, 0, (uintptr_t)&s,
+        transfer_fields, transfer_fields, diagnostic, 0, NULL);
+    if (hot) {
+        assert(result == RSQL_ERROR && s.errors == 1 && s.code == RSQL_OPEN);
+        assert(!s.headers && !s.rows);
+    } else {
+        assert(result == RSQL_OK && !s.errors && s.headers == 1 && s.rows == 2);
+    }
+}
+
 int main(int argc, char **argv) {
+    if (argc == 4) {
+        int hot = !strcmp(argv[1], "--hot");
+        assert(hot || !strcmp(argv[1], "--recovered"));
+        transfer(argv[2], argv[3], hot);
+        return 0;
+    }
     assert(argc == 2);
     exercise(RSQL_PATH, rattlesql_query_v0, (const uint8_t *)argv[1], strlen(argv[1]));
 

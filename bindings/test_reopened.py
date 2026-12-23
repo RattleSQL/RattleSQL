@@ -10,6 +10,7 @@ import crash
 import fixture
 import rattlesql
 import sequence
+import upgrade_cases
 
 # Read the table, one overflowing value and the covering index.
 QUERIES = [
@@ -34,6 +35,21 @@ class Recovery(unittest.TestCase):
         with self.assertRaisesRegex(rattlesql.OperationalError, "journal or WAL"):
             rattlesql.connect(path)
         self.assertEqual((path.read_bytes(), log.read_bytes()), before)
+
+    def test_upgrade_transfers(self):
+        def refuse(paths, sql):
+            for path in paths:
+                self.refuse_sidecar(path, sql)
+
+        def read(paths, sql):
+            for path in paths:
+                with closing(sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
+                    self.compare_query(path, sql, db, ())
+
+        with TemporaryDirectory() as temp:
+            seed = Path(temp) / "seed"
+            upgrade_cases.prepare(seed)
+            upgrade_cases.exercise(seed, refuse, read)
 
     def test_transfer(self):
         for cut in crash.CUTS:

@@ -64,6 +64,8 @@ jobs:
           make catalogue workloads summaries
       - name: Upgrade the published v0.2.0 drivers and test both engines
         if: github.event_name == 'workflow_dispatch'
+        env:
+          RATTLESQL_TX: bazel-bin/transactions/transactions
         run: PYTHONPATH=examples python3 tools/binding_upgrade.py --preview
       - name: Exercise integer-only drivers, both library load orders and local upgrades
         if: github.event_name == 'workflow_dispatch'
