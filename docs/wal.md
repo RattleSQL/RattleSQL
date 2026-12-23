@@ -171,6 +171,31 @@ byte for byte. Only the album list and album/artist join changed from
 the corresponding run without a takeover. The public SDK reads the
 closed backups. SQLite handles every write.
 
+### One new frame, 60 old ones
+
+After takeover, the oldest reader still sees the original album.
+A RESTART checkpoint reports busy and copies zero frames. End that
+read transaction and the same checkpoint succeeds. SQLite copies the
+committed pages into the database and keeps the log file for reuse.
+
+The next edit appends “ II” to the album title. SQLite writes one new
+frame at the start of the log. The remaining frames belong to the old
+log generation. We kill the process after this commit and reopen the
+files with SQLite. A separate control copy stops one byte before the
+end of the new frame.
+
+| Earlier retry writer killed | New frames | Old frames ignored | After restart | One byte short |
+| --- | ---: | ---: | --- | --- |
+| Before commit | 1 | 55 | Encore remaster II | Encore remaster |
+| After commit | 1 | 60 | Retry remaster II | Retry remaster |
+
+Run `make wal-catalogue`. On the pinned Chinook database, SQLite 3.46.1
+and 3.53.1 gave the same results. The checked CLI matched all 16 queries
+on each of eight backups covering checkpoint, edit, restart and short
+copy for each row. Offline replay matched SQLite’s checkpoint bytes.
+Removing the old frames left the replay unchanged. Cutting into the
+new commit restored the previous checkpoint.
+
 ## Two readers, one file
 
 Run `make wal-readers`. One SQLite process begins reading after the first
