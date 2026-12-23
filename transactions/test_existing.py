@@ -5,14 +5,18 @@ import json
 import os
 from pathlib import Path
 import sqlite3
+import subprocess
 import sys
 from tempfile import TemporaryDirectory
 import unittest
 
 import crash
 import cursor_resize
+import rank_race
+import sequence
 import sql_crash
-from batches import CUTOFF, KEYS, START, TABLE, apply, compare, complete, edit, encode, execute, interrupt, reference
+from batches import (CUTOFF, KEYS, START, TABLE, apply, compare, complete, edit, encode, execute,
+                     interrupt, reference, restart)
 
 
 READER = crash.SQLITE_CHILD + """
@@ -353,32 +357,65 @@ class Existing(unittest.TestCase):
             self.assertEqual(reader.wait(timeout=10), 0)
 
     def test_same_size_rank_race(self):
-        native = [("update", 1, 51, "Aa")]
-        changes = [("update", 2, 45, "Atlas")]
-        rows = reference(START, native)
-        for mode, args, reason in (("edit", edit(2, changes), b"stale"),
-                                   ("existing", existing(2, START, changes), b"starting image changed")):
+        for mode in rank_race.MODES:
             with self.subTest(mode=mode):
                 folder = crash.fork(self.root, mode)
+                checked = 0
+                for snapshot, rows in rank_race.snapshots(folder, mode):
+                    compare(snapshot, rows)
+                    path = snapshot / "transfer.db"
+                    output = subprocess.check_output([crash.READER, path, CUTOFF, "50", "0"],
+                                                     timeout=10)
+                    rank, key = max((rank, key) for key, rank, _ in rows if rank <= 50)
+                    actual = json.loads(output)
+                    self.assertEqual(actual, [key, rank])
+                    self.assertEqual(list(map(type, actual)), [int, int])
+                    checked += 1
+                self.assertEqual(checked, 6)
+
+    def test_retry_after_sqlite_recovery(self):
+        old = rank_race.race(self.root, "edit")
+        direct = edit(3, rank_race.EDITS)
+        request = restart(direct, sequence.stop(self.root, "commit", direct, "synced"))
+        clean_commit = self.path.read_bytes()
+        for intervening in (False, True):
+            with self.subTest(intervening=intervening):
+                folder = crash.fork(self.root, str(intervening))
                 path = folder / "transfer.db"
-                with crash.child(folder, "commit", *args) as writer:
-                    crash.step(writer, "ready")
-                    with closing(sqlite3.connect(path, timeout=0)) as db:
-                        apply(db, native)
+                # The first read recovers the hot journal. Keep its shared
+                # lock until rollback, even though the SELECT has finished.
+                with path.open("rb", buffering=0) as probe, closing(sqlite3.connect(path, timeout=0)) as db:
+                    db.execute("BEGIN")
+                    self.assertEqual(db.execute(CUTOFF, (50, 0)).fetchall(), [(-1, 40)])
+                    self.assertEqual(probe.read(), old)
+                    busy = execute(folder, "retry", request)
+                    self.assertEqual(busy.returncode, 1)
+                    self.assertIn(b"database busy", busy.stderr)
+                    self.assertFalse((folder / "transfer.db-journal").exists())
+                    probe.seek(0)
+                    self.assertEqual(probe.read(), old)
+                    db.rollback()
+                    if intervening:
+                        # Same counter as a successful retry, different rank.
+                        changes = [("update", 2, 46, "Atlas")]
+                        apply(db, changes)
                         db.commit()
-                        self.assertEqual(db.execute(CUTOFF, (50, 0)).fetchall(), [(-1, 40)])
-                    changed = path.read_bytes()
-                    self.assertEqual(len(changed), len(self.before))
-                    crash.resume(writer)
-                    self.assertEqual(writer.wait(timeout=10), 1)
-                    self.assertIn(reason, writer.stderr.read())
+                        probe.seek(0)
+                        changed = probe.read()
+                        self.assertEqual(changed[24:28], clean_commit[24:28])
+                        self.assertNotEqual(changed, clean_commit)
+                        stale = execute(folder, "retry", request)
+                        self.assertEqual(stale.returncode, 1)
+                        self.assertIn(b"unexpected clean image", stale.stderr)
+                        expected = changed
+                    else:
+                        changes = rank_race.EDITS
+                        self.assertEqual(complete(folder, "retry", request)[-1], "durable")
+                        expected = clean_commit
+                    self.assertEqual(db.execute(CUTOFF, (50, 0)).fetchall(), [(2, 46 if intervening else 45)])
                 self.assertFalse((folder / "transfer.db-journal").exists())
-                self.assertEqual(path.read_bytes(), changed)
-                compare(folder, rows)
-                complete(folder, "commit", edit(3, changes))
-                compare(folder, reference(rows, changes))
-                with closing(sqlite3.connect(path)) as db:
-                    self.assertEqual(db.execute(CUTOFF, (50, 0)).fetchall(), [(2, 45)])
+                self.assertEqual(path.read_bytes(), expected)
+                compare(folder, reference(START, rank_race.NATIVE + changes))
 
     def test_sqlite_commits_while_writer_waits(self):
         with crash.child(self.root, "commit", *self.args) as writer:

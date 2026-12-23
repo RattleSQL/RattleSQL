@@ -68,6 +68,9 @@ owns all Rattle journal and database writes. [The harness](crash.py) owns observ
 - Check the `--from-file` path without sending the starting rows. A receipt must be acknowledged
   before journal creation. Use [test_receipt.py](test_receipt.py) to compare both restart paths with
   SQLite, including a missing log before and after all pages have changed. Keep that distinction.
+- In [the rank race](rank_race.py) compare receipt replay bytes before SQLite opens that copy.
+  Keep the detached negative control separate. Offer drivers only paths for hot files and both sources
+  after recovery. Run make rank-demo and test_retry_after_sqlite_recovery for the held reader.
 - A new operation needs a checkpoint, an expected state and a regression on each side of the commit point.
   Keep the command output, public examples and the recovery contract in sync.
 - Regenerate [one crash](../site/transfer.json) with `python3 transactions/crash.py --json` and

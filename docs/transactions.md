@@ -653,6 +653,42 @@ unchanged. Both stale requests fail before creating a journal.
 Retrying with the new version raises item 2 to rank 45, preserving
 SQLite’s change to item 1. Item 2 now wins under the same cutoff.
 
+### When the table and index disagree
+
+Run `make rank-demo` on Linux. Kill the writer after syncing the database,
+then kill recovery after it restores the table but before it restores
+the index. On an isolated copy without its journal, SQLite 3.53.1 gives
+**two different answers** to the same question.
+
+```sql
+SELECT id, max(rank) FILTER (WHERE rank <= 50)
+FROM items INDEXED BY by_rank WHERE rank >= 0;
+```
+
+The index picks item 2 at rank 45. Replace `INDEXED BY by_rank` with
+`NOT INDEXED` and the table picks item −1 at rank 40. The copy fails
+`integrity_check`. Both drivers refuse to open the original hot journal pair.
+
+With the journal kept alongside the database, SQLite recovery and
+RattleSQL receipt replay agree on every byte, including SQLite’s version
+in the header. The pairs below show the winning item ID and rank.
+
+| Process killed after | SQLite | RattleSQL | After retry |
+| --- | --- | --- | --- |
+| Database sync | (−1, 40) | (−1, 40) | (2, 45) |
+| Table restored during recovery | (−1, 40) | (−1, 40) | (2, 45) |
+| Journal deletion | (2, 45) | (2, 45) | (2, 45) |
+
+The [experiment](../transactions/rank_race.py) checks two stale write
+requests and rejects an old receipt at each stop. A repeated retry writes
+no pages. Run `make crash-verify bindings-test bindings-node` for the CLI,
+Python and installed Node package on 12 closed snapshots.
+
+If SQLite recovers the journal inside a read transaction, the retry stays
+busy until the transaction ends. If SQLite then commits rank 46 instead,
+the old retry fails even though the change counter matches the expected
+commit. The database keeps rank 46.
+
 ### Restart without the original rows
 
 Before creating the journal the writer gives the controller two 64-bit

@@ -42,6 +42,26 @@ def cursor_snapshots(root, compare):
                 raise AssertionError(f"consumer changed {snapshot}")
 
 
+def rank_snapshots(root, compare, refuse):
+    """Keep hot journals attached until the isolated child completes replay."""
+    import batches
+    import crash
+    import rank_race
+
+    seed = root / "rank-race"
+    seed.mkdir()
+    batches.complete(seed, "commit", batches.encode([], [("insert", *row) for row in batches.START]))
+    for mode in rank_race.MODES:
+        for folder, rows in rank_race.snapshots(crash.fork(seed, mode), mode, refuse):
+            path = folder / "transfer.db"
+            before = path.read_bytes()
+            with closing(sqlite3.connect(":memory:")) as reference:
+                batches.initialize(reference, rows)
+                for sql, params in ((batches.TABLE, ()), (batches.KEYS, ()), (batches.CUTOFF, (50, 0))):
+                    compare(path, sql, reference, params)
+            crash.require(path.read_bytes() == before, "consumer changed race snapshot")
+
+
 def mixed_snapshots(root, compare):
     """SQLite moves the top entry above the cutoff. Only a commit brings it back."""
     import batches
