@@ -243,10 +243,16 @@ REUSED = {cut: (artist, title + " II") for cut, (artist, title) in TAKEOVER.item
 FOLLOWUP = {cut: (artist, title + " III") for cut, (artist, title) in TAKEOVER.items()}
 
 
-def check_retry(db, cut, takeover=False, reuse=0):
+def reuse_views(cut, distinct):
+    if distinct:
+        return ("AC/DC (studio)", TAKEOVER[cut][1]), ("AC/DC (studio)", FOLLOWUP[cut][1])
+    return REUSED[cut], FOLLOWUP[cut]
+
+
+def check_retry(db, cut, takeover=False, view=None):
     expected = TAKEOVER[cut] if takeover else (SECOND if cut == "before" else RETRIED)
-    if reuse:
-        expected = {1: REUSED, 2: FOLLOWUP}[reuse][cut]
+    if view is not None:
+        expected = view
     crash.require(titles(db) == expected, f"wrong retry view at {cut}")
     # Each writer inserts one large BLOB. The retry title and its BLOB commit together.
     count = 2 if cut == "after" else 1
@@ -271,7 +277,7 @@ def replace_title(db, cut):
     crash.require(busy == 1 and frames > 0 and copied == 0, (busy, frames, copied))
 
 
-def release_and_reuse(writer, reader):
+def release_and_reuse(writer, reader, distinct):
     current = titles(writer)
     crash.require(current in TAKEOVER.values(), "expected a takeover before reuse")
     cut = next(key for key, pair in TAKEOVER.items() if current == pair)
@@ -283,50 +289,57 @@ def release_and_reuse(writer, reader):
     check_retry(reader, cut, takeover=True)
     backup(reader, "checkpoint.db")
     reverse.checkpoint("backfilled")
-    changed = writer.execute("UPDATE Album SET Title=? WHERE AlbumId=1 AND Title=?",
-                             (REUSED[cut][1], TAKEOVER[cut][1])).rowcount
+    first, second = reuse_views(cut, distinct)
+    if distinct:
+        changed = writer.execute("UPDATE Artist SET Name=? WHERE ArtistId=1 AND Name=?",
+                                 (first[0], TAKEOVER[cut][0])).rowcount
+    else:
+        changed = writer.execute("UPDATE Album SET Title=? WHERE AlbumId=1 AND Title=?",
+                                 (first[1], TAKEOVER[cut][1])).rowcount
     crash.require(changed == 1, "missed post-checkpoint edit")
-    check_retry(reader, cut, reuse=1)
+    check_retry(reader, cut, view=first)
     backup(reader, "reused.db")
     reverse.checkpoint("reused")
 
-    # Hold the first commit open while the same album page changes again.
+    # Hold the first commit open while the album changes.
     reader.execute("BEGIN")
-    check_retry(reader, cut, reuse=1)
+    check_retry(reader, cut, view=first)
     changed = writer.execute("UPDATE Album SET Title=? WHERE AlbumId=1 AND Title=?",
-                             (FOLLOWUP[cut][1], REUSED[cut][1])).rowcount
+                             (second[1], first[1])).rowcount
     crash.require(changed == 1, "missed second edit")
-    check_retry(reader, cut, reuse=1)
+    check_retry(reader, cut, view=first)
     backup(reader, "pinned-again.db")
     with closing(sqlite3.connect("file:wal/live.db?mode=ro", uri=True, timeout=0)) as fresh:
-        check_retry(fresh, cut, reuse=2)
+        check_retry(fresh, cut, view=second)
         backup(fresh, "latest-again.db")
     reverse.checkpoint("twice")
 
-    # Both frames target the same page. Only the latest version can be copied.
+    # A superseded page is skipped even when the first frame is checkpointed.
     passive = "PRAGMA wal_checkpoint(PASSIVE)"
     result = writer.execute(passive).fetchone()
     crash.require(result == (0, 2, 1), result)
-    check_retry(reader, cut, reuse=1)
-    check_retry(writer, cut, reuse=2)
+    check_retry(reader, cut, view=first)
+    check_retry(writer, cut, view=second)
     backup(reader, "held.db")
     reverse.checkpoint("partial")
     reader.execute("ROLLBACK")
     result = writer.execute(passive).fetchone()
     crash.require(result == (0, 2, 2), result)
-    check_retry(reader, cut, reuse=2)
+    check_retry(reader, cut, view=second)
     backup(reader, "released.db")
     reverse.checkpoint("full")
 
 
-def observe_passive(writer, path, log, base, stop):
+def observe_passive(writer, path, log, base, stop, distinct):
     """Compare both files at acknowledged stops before killing the worker."""
     wal = log.read_bytes()
     width = 24 + int.from_bytes(wal[8:12], "big")
-    crash.require(wal[32:36] == wal[32+width:36+width], "edits targeted different pages")
+    crash.require((wal[32:36] != wal[32+width:36+width]) == distinct, "unexpected page placement")
+    first = wal_capture.replay(base, wal[:32+width])
+    partial = first if distinct else base
     latest = wal_capture.replay(base, wal)
-    crash.require(path.read_bytes() == base and latest != base, "unexpected starting image")
-    for phase, image in (("partial", base), ("full", latest)):
+    crash.require(path.read_bytes() == base and base != first and first != latest and base != latest, "unexpected starting image")
+    for phase, image in (("partial", partial), ("full", latest)):
         crash.resume(writer)
         crash.step(writer, phase)
         crash.require(log.read_bytes() == wal, "PASSIVE modified the WAL")
@@ -337,7 +350,7 @@ def observe_passive(writer, path, log, base, stop):
     raise AssertionError(stop)
 
 
-def reuse_control(root, cut, base, old, wal, replay, refuse, first_log):
+def reuse_control(root, cut, base, old, wal, replay, refuse, first_log, first_view):
     width = 24 + int.from_bytes(wal[8:12], "big")
     crash.require(len(wal) == len(old) and wal[16:24] != old[16:24], "expected WAL reuse")
     end = 32
@@ -366,14 +379,16 @@ def reuse_control(root, cut, base, old, wal, replay, refuse, first_log):
     refuse([control], ARTIST)
     crash.require(images(root) == before, "driver changed short WAL")
     with closing(sqlite3.connect(control.as_uri() + "?mode=rw", uri=True, timeout=0)) as db:
-        check_retry(db, cut, takeover=True, reuse=int(first_log is not None))
+        check_retry(db, cut, takeover=True, view=first_view if first_log is not None else None)
         backup(db, root / "short.db")
         crash.require(db.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone() == (0, 0, 0), "busy control")
     crash.require(control.read_bytes() == previous, "SQLite changed partial checkpoint")
     return (end - 32) // width, (len(wal) - end) // width
 
 
-def retry_run(root, source, refuse, cut, *, takeover=False, reuse=0, report=None, passive=None):
+def retry_run(root, source, refuse, cut, *, takeover=False, reuse=0, report=None, passive=None, distinct=False):
+    crash.require(not distinct or passive, "distinct pages require a checkpoint")
+    first, second = reuse_views(cut, distinct) if reuse else (None, None)
     crash.require(passive is None or reuse == 2, "PASSIVE requires both edits")
     first_log = None
     crash.require(not reuse or takeover, "reuse requires takeover")
@@ -386,7 +401,8 @@ def retry_run(root, source, refuse, cut, *, takeover=False, reuse=0, report=None
     module = Path(__file__).resolve()
     launch = ("import sys; sys.path.insert(0, sys.argv[1]); "
               "import upgrade_cases as u; u.retry_worker(sys.argv[2] != 'clean')")
-    with crash.child(root, str(module), "--spill-worker", writer=sys.executable) as writer:
+    mode = "--distinct-worker" if distinct else "--spill-worker"
+    with crash.child(root, str(module), mode, writer=sys.executable) as writer:
         crash.step(writer, "pinned")
         crash.resume(writer)
         crash.step(writer, "spilled")
@@ -434,7 +450,7 @@ def retry_run(root, source, refuse, cut, *, takeover=False, reuse=0, report=None
                         crash.resume(writer)
                         crash.step(writer, "twice")
                         if passive:
-                            at_stop = observe_passive(writer, path, log, expected, passive)
+                            at_stop = observe_passive(writer, path, log, expected, passive, distinct)
         crash.kill(writer)
     before = images(root)
     refuse([path], ARTIST)
@@ -443,7 +459,7 @@ def retry_run(root, source, refuse, cut, *, takeover=False, reuse=0, report=None
     replay = wal_capture.replay(base, wal)
     if reuse:
         crash.require(base == (at_stop if passive else expected), "unexpected checkpoint during reuse")
-        new, stale = reuse_control(root, cut, expected, old, wal, replay, refuse, first_log)
+        new, stale = reuse_control(root, cut, expected, old, wal, replay, refuse, first_log, first)
         if report is not None:
             report(cut, reuse, new, stale)
     elif cut != "clean":
@@ -451,7 +467,7 @@ def retry_run(root, source, refuse, cut, *, takeover=False, reuse=0, report=None
         crash.require((previous == wal_capture.replay(base, prior)) == (cut == "before"), "wrong retry replay")
         crash.require((previous != replay) == takeover, "unexpected takeover replay")
     with closing(sqlite3.connect(uri, uri=True, timeout=0)) as db:
-        check_retry(db, cut, takeover, reuse)
+        check_retry(db, cut, takeover, second if reuse == 2 else first)
         backup(db, root / "reopened.db")
         crash.require(db.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone() == (0, 0, 0), "busy restart")
     crash.require(path.read_bytes() == replay, "retry checkpoint differs from SQLite")
@@ -477,16 +493,17 @@ def retry_music(source, refuse, report=None):
             for cut in TAKEOVER:
                 paths += retry_run(root / f"reuse-{count}-{cut}", source, refuse, cut,
                                    takeover=True, reuse=count, report=report)
-        for cut in TAKEOVER:
-            for phase in ("partial", "full"):
-                paths += retry_run(root / f"{phase}-{cut}", source, refuse, cut,
-                                   takeover=True, reuse=2, passive=phase)
+        for layout in ("same", "distinct"):
+            for cut in TAKEOVER:
+                for phase in ("partial", "full"):
+                    paths += retry_run(root / f"{layout}-{phase}-{cut}", source, refuse, cut,
+                                       takeover=True, reuse=2, passive=phase, distinct=layout == "distinct")
         clean = images(root)
         yield paths
         crash.require(images(root) == clean, "driver modified retry files")
 
 
-def spill(writer, reader, original, savepoint, tiny):
+def spill(writer, reader, original, savepoint, tiny, distinct):
     size = writer.execute("PRAGMA page_size").fetchone()[0]
     writer.execute("PRAGMA cache_size=8" if savepoint and not tiny else "PRAGMA cache_size=3")
     writer.execute("BEGIN IMMEDIATE")
@@ -515,11 +532,11 @@ def spill(writer, reader, original, savepoint, tiny):
     reverse.checkpoint("still-pinned")
     crash.require(reader.in_transaction and titles(reader) == original, "takeover changed pinned view")
     reverse.checkpoint("after-takeover")
-    release_and_reuse(writer, reader)
+    release_and_reuse(writer, reader, distinct)
     raise AssertionError("expected SIGKILL after second commit")
 
 
-def wal_worker(stress=False, savepoint=False, tiny=False):
+def wal_worker(stress=False, savepoint=False, tiny=False, distinct=False):
     # The observer opens descriptors to compare files. Hold POSIX locks in this process only.
     # Refuse any pre-existing directory, including sidecars and backup targets.
     Path("wal").mkdir(mode=0o700)
@@ -540,7 +557,7 @@ def wal_worker(stress=False, savepoint=False, tiny=False):
             crash.require(busy == 1 and frames >= 2 and copied == 0, (busy, frames, copied))
             reverse.checkpoint("pinned")
             if stress:
-                spill(writer, reader, original, savepoint, tiny)
+                spill(writer, reader, original, savepoint, tiny, distinct)
             backup(reader, "wal/pinned.db")
             backup(writer, "wal/latest.db")
         result = writer.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()
@@ -693,6 +710,8 @@ if __name__ == "__main__":
         wal_worker()
     elif sys.argv[1:] == ["--spill-worker"]:
         wal_worker(stress=True)
+    elif sys.argv[1:] == ["--distinct-worker"]:
+        wal_worker(stress=True, distinct=True)
     elif sys.argv[1:] == ["--savepoint-worker"]:
         wal_worker(stress=True, savepoint=True)
     elif sys.argv[1:] == ["--tiny-worker"]:

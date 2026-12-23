@@ -237,6 +237,23 @@ on Chinook, including the same test with “Encore remaster”.
 The CLI reads closed backups. Copying the database alone at 1/2 would
 lose **both** edits.
 
+### Same checkpoint count, different file
+
+Change the artist to “AC/DC (studio)” first, then change the album
+title. The two edits now land on different pages. At the same 1/2
+checkpoint, SQLite copies the artist page into the database. The
+album edit still lives only in the log.
+
+| Two commits | Database alone at 1/2 | Restart with WAL at 1/2 | Database alone at 2/2 |
+| --- | --- | --- | --- |
+| Album, then same album | Neither edit | Both edits | Both edits |
+| Artist, then album | Artist only | Both edits | Both edits |
+
+`make wal-catalogue` checks the page numbers in the log and compares
+the entire file with offline replay at both stops. SQLite 3.46.1 and
+3.53.1 agreed on both layouts. The checked CLI matched all 16 queries
+on each of the eight additional Chinook backups.
+
 ## Two readers, one file
 
 Run `make wal-readers`. One SQLite process begins reading after the first

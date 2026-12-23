@@ -77,7 +77,9 @@ def main():
                   "Early kill: pinned II", "Fresh III", "Restart III", "Commit III 1 byte short",
                   "Late kill: pinned II", "Fresh III", "Restart III", "Commit III 1 byte short",
                   "Early kill: PASSIVE 1/2", "Restart after 1/2", "PASSIVE 2/2", "Restart after 2/2",
-                  "Late kill: PASSIVE 1/2", "Restart after 1/2", "PASSIVE 2/2", "Restart after 2/2")
+                  "Late kill: PASSIVE 1/2", "Restart after 1/2", "PASSIVE 2/2", "Restart after 2/2",
+                  "Early: artist first 1/2", "Restart after 1/2", "Album 2/2", "Restart after 2/2",
+                  "Late: artist first 1/2", "Restart after 1/2", "Album 2/2", "Restart after 2/2")
         expected = (upgrade_cases.EDITED, upgrade_cases.SECOND, upgrade_cases.RETRIED, upgrade_cases.RETRIED,
                     upgrade_cases.SECOND, upgrade_cases.SECOND, upgrade_cases.RETRIED, upgrade_cases.RETRIED)
         for cut in ("before", "after"):
@@ -89,6 +91,9 @@ def main():
             expected += (first, second, second, first)
         for cut in ("before", "after"):
             expected += (upgrade_cases.REUSED[cut],) + (upgrade_cases.FOLLOWUP[cut],) * 3
+        for cut in ("before", "after"):
+            artist = "AC/DC (studio)"
+            expected += ((artist, upgrade_cases.TAKEOVER[cut][1]),) + ((artist, upgrade_cases.FOLLOWUP[cut][1]),) * 3
         if len(snapshots) != len(stages):
             raise ValueError("missing retry snapshot")
         for path, stage, wanted in zip(snapshots, stages, expected):
@@ -98,7 +103,7 @@ def main():
             print(f"{stage:25} {artist:18} {title:19}  16/16")
     for cut, count, new, stale in reuse:
         print(f"Kill {cut} commit · edits {count}, new frames {new}, stale frames ignored {stale}")
-    print("PASSIVE 1/2 left the database unchanged. At 2/2 it matched the latest commit. Both kept the WAL intact.")
+    print("PASSIVE 1/2 · same page: no change · distinct pages: artist only. At 2/2 both matched full replay.")
     print("All retry and reuse checkpoints matched SQLite byte for byte.")
 
 

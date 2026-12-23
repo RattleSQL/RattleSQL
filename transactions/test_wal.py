@@ -58,6 +58,9 @@ class Wal(unittest.TestCase):
                     expected += (first, second, second, first)
                 for cut in ("before", "after"):
                     expected += (catalogue.REUSED[cut],) + (catalogue.FOLLOWUP[cut],) * 3
+                for cut in ("before", "after"):
+                    artist = "AC/DC (studio)"
+                    expected += ((artist, catalogue.TAKEOVER[cut][1]),) + ((artist, catalogue.FOLLOWUP[cut][1]),) * 3
                 self.assertEqual(len(snapshots), len(expected))
                 for snapshot, pair in zip(snapshots, expected):
                     for sql, value in zip((catalogue.ARTIST, catalogue.ALBUM), pair):

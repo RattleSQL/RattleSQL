@@ -24,6 +24,8 @@ owns all Rattle journal and database writes. [The harness](crash.py) owns observ
   In retry_run, keep the first reader pinned until the peer dies. Check its old view, a fresh backup
   and a separate restart. For takeover, check the initial reader again after the new commit. A busy
   TRUNCATE checkpoint alone cannot establish that the original reader still sees its old version.
+  For PASSIVE, verify the two frame page numbers. At 1/2 compare the entire base with the original
+  for a repeated page and with first-commit replay for distinct pages. Counts alone cannot distinguish them.
   For WAL reuse, verify the salt change and untouched old tail, then compare replay with the valid
   prefix alone and with its final byte missing. Keep the original crash cases independent.
   With multiple commits, save the previous log before the next edit. A short final frame must restore

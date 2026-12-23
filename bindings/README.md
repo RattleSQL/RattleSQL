@@ -270,8 +270,8 @@ schema and data as well as size, so this comparison cannot isolate a cause.
 
 ### Stop and retry a query
 
-`make preview-upgrade` repeats 16 Chinook queries on 50 snapshots in
-Python and Node. Thirty-six follow [competing edits to one album](../docs/wal.md#when-a-retry-needs-a-new-snapshot)
+`make preview-upgrade` repeats 16 Chinook queries on 58 snapshots in
+Python and Node. Forty-four follow [competing catalogue edits](../docs/wal.md#when-a-retry-needs-a-new-snapshot)
 from a stale read through a retry and restart. Killing the second writer
 [before or after commit](../docs/wal.md#kill-the-retry-writer) changes which title survives.
 The tests follow [a new writer’s edit](../docs/wal.md#can-another-writer-take-over)
@@ -279,7 +279,8 @@ through restart and [WAL reuse](../docs/wal.md#one-new-frame-60-old-ones).
 After [two edits](../docs/wal.md#two-commits-on-the-same-page), each driver
 must match the older reader on a truncated copy and the newer reader on restart.
 At [both checkpoint stops](../docs/wal.md#one-frame-checkpointed-zero-bytes-changed),
-a restart with the complete log must recover the second edit.
+a restart with the complete log must recover the second edit, even when
+the [first edit changed the artist](../docs/wal.md#same-checkpoint-count-different-file).
 
 For the two-album query, each driver stops at the
 column names, stops after one row, then raises an exception in the row

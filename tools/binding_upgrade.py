@@ -272,7 +272,7 @@ def verify(app, previous):
                         edits = {a["name"] for a, b in zip(clean[str(control)], clean[str(fresh)]) if a != b}
                         if edits != {"artist albums", "album artist"} or clean[str(fresh)] != clean[str(restart)]:
                             raise ValueError(f"unexpected takeover results: {fresh} {edits}")
-                    if len(reuse) != 24:
+                    if len(reuse) != 32:
                         raise ValueError("missing WAL reuse snapshots")
                     for start, control in ((0, early), (4, late), (8, reuse[1]), (12, reuse[5])):
                         checkpoint, edited, restarted, short = reuse[start:start+4]
@@ -289,6 +289,18 @@ def verify(app, previous):
                         latest = clean[str(reuse[prior+1])]
                         if any(clean[str(p)] != latest for p in (partial_restart, released, full_restart)):
                             raise ValueError("PASSIVE lost the second edit")
+                    for start, control in ((24, early), (28, late)):
+                        held, partial_restart, released, full_restart = reuse[start:start+4]
+                        first = clean[str(held)]
+                        latest = clean[str(partial_restart)]
+                        changes = {a["name"] for a, b in zip(clean[str(control)], first) if a != b}
+                        if changes != {"artist", "artist search", "album artist"}:
+                            raise ValueError(f"unexpected artist edit: {changes}")
+                        changes = {a["name"] for a, b in zip(first, latest) if a != b}
+                        if changes != {"artist albums", "album artist"}:
+                            raise ValueError(f"unexpected album edit: {changes}")
+                        if any(clean[str(p)] != latest for p in (released, full_restart)):
+                            raise ValueError("distinct-page checkpoints disagree after restart")
                     (app / "probes.json").write_text(json.dumps(clean))
                     run(*command, *probe, **overrides)
 
@@ -307,7 +319,7 @@ def verify(app, previous):
         folder, released = released_packages(app)
         install(folder, py_version, js_version, released)
         result = (f"SQLite {sqlite3.sqlite_version}, four driver/library combinations, "
-                  "16 Chinook queries across 50 snapshots including 24 WAL reuse views, "
+                  "16 Chinook queries across 58 snapshots including 32 WAL reuse views, "
                   f"65,537 events, eight text ranges, 15 transfer stops (SQLite writer {producer})")
     else:
         py_version, js_version = OLD_PYTHON, OLD_NODE
