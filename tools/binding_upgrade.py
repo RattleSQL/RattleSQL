@@ -124,6 +124,8 @@ def catalogue_cases(music):
         songs = [sqlite_case(ref, r["sql"], r["params"], shared=True) for r in requests]
     if [r["name"] for r, case in zip(requests, songs) if not case["rows"]] != ["missing track"]:
         raise ValueError("unexpected empty catalogue result")
+    for request, case in zip(requests, songs):
+        case["name"] = request["name"]
     return songs
 
 
@@ -230,7 +232,9 @@ def verify(app, previous):
                 with upgrade_cases.recovered_music(music, refuse) as (restored, committed):
                     clean[str(restored)] = catalogue_cases(restored)
                     clean[str(committed)] = catalogue_cases(committed)
-                    if clean[str(restored)] != clean["music.db"] or clean[str(committed)] == clean["music.db"]:
+                    changed = {a["name"] for a, b in zip(clean["music.db"], clean[str(committed)]) if a != b}
+                    expected = {"artist", "artist albums", "artist search", "album artist"}
+                    if clean[str(restored)] != clean["music.db"] or changed != expected:
                         raise ValueError("expected only the commit to change the catalogue")
                     (app / "probes.json").write_text(json.dumps(clean))
                     run(*command, *probe, **overrides)
@@ -251,7 +255,7 @@ def verify(app, previous):
         install(folder, py_version, js_version, released)
         result = (f"SQLite {sqlite3.sqlite_version}, four driver/library combinations, "
                   "16 Chinook queries before editing, after rollback and after commit, "
-                  f"65,537 events, eight text ranges, five hot transfers and a commit (SQLite writer {producer})")
+                  f"65,537 events, eight text ranges, 15 transfer stops (SQLite writer {producer})")
     else:
         py_version, js_version = OLD_PYTHON, OLD_NODE
         result = "old ABI and stale library rejection"

@@ -26,6 +26,16 @@
     el('crash').style.setProperty('--titan', 100 * titan / scale + '%');
     el('crash').style.setProperty('--europa', 100 * europa / scale + '%');
   }
+  function driverResult(journal, reopened, [titan, europa]) {
+    const output = el('driver-result');
+    if (reopened && journal === 'draft') {
+      output.textContent = 'SQLite kept the draft journal. Read a clean backup instead.';
+    } else if (!reopened && journal !== 'none') {
+      output.textContent = 'File refused while the journal is present.';
+    } else {
+      output.textContent = `Titan ${titan} · Europa ${europa}`;
+    }
+  }
   function start([rows, rollback]) {
     const phases = [
       [rollback.flushed, 'First crash', 'SIGKILL × 1', 'Both balances changed',
@@ -69,6 +79,7 @@
       el('outcome').textContent = title;
       el('recovery').textContent = body;
       button.textContent = action;
+      driverResult(phase === 2 ? 'none' : 'hot', phase === 2, pair);
       meter(pair, 140);
     }
     function render() {
@@ -89,6 +100,7 @@
       el('file-view').textContent = open ? 'SQLite reopened' : 'File alone';
       el('journal').textContent = open ? 'SIGKILL' :
         {none: 'No journal', draft: 'Draft journal', hot: 'Hot journal'}[journal];
+      driverResult(journal, open, [titan, europa]);
       meter([titan, europa], 100);
       let title = 'Original balances';
       let body = 'The database still has 70 credits for Titan and 30 for Europa.';

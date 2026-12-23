@@ -193,10 +193,11 @@ A transfer starts with 70 credits on Titan and 30 on Europa. Move 40
 credits, kill the writer and open the file. A copy missing its journal
 can pass SQLite’s integrity check with **60, 100 or 140 credits**.
 
-Keep the journal beside the database. In `make preview-upgrade`, each
-C, Python and Node pairing refuses five interrupted transfers with
-`RSQL_OPEN` before delivering columns or rows. The database and journal
-stay unchanged. Only SQLite performs the final recovery.
+Keep the journal beside the database. `make preview-upgrade` tests all
+[12 stops in the demo](https://rattlesql.dev/?cut=debit#crash) and three
+SQLite crashes. At 11 stops a journal exists. Every C, Python and Node
+pairing returns `RSQL_OPEN` before delivering columns or rows and leaves
+both files unchanged. SQLite performs the final recovery.
 
 | Last completed step | Titan after recovery | Europa after recovery |
 | --- | ---: | ---: |
@@ -205,8 +206,12 @@ stay unchanged. Only SQLite performs the final recovery.
 | Recovery restored just Titan before a second crash | 70 | 30 |
 | RattleSQL deleted the journal to commit | 30 | 70 |
 
-The drivers read the recovered paths again. Python and Node also read
-the closed images. Never pass a detached database image to a reader
+At two early stops SQLite leaves a draft journal in place. The drivers
+still refuse the path. Use SQLite’s backup API to get a clean snapshot.
+The test reads all 15 outcomes from clean paths, including those two
+backups. Python and Node also read the closed images.
+
+Never pass a detached database image to a reader
 when a journal may be needed. [Experiment](../docs/transactions.md#a-second-crash-during-recovery)
 
 ## Local upgrades

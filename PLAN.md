@@ -13,9 +13,9 @@ Keep M15 focused on wrong answers and queries needed by those applications. Defe
 [v0.2.0](docs/release.md) ships a read-only CLI and experimental SDK. Keep the [writer](writer/README.md)
 and [transaction harness](docs/transactions.md) confined to disposable files.
 
-**Next action.** Check hot journal refusal across SDK upgrades in tools/binding_upgrade.py and both upgrade clients.
-Use a disposable SQLite rollback journal fixture. Check path errors before headers, byte preservation and correct
-reads after SQLite recovery. Never pass the detached image to either driver. Run make preview-upgrade.
+**Next action.** Extend transactions/upgrade_cases.py to cover WAL sidecars on a disposable Chinook copy.
+Require RSQL_OPEN before checkpoint. Compare backup and checkpointed rows through both drivers across upgrades.
+Keep WAL writes in SQLite. Run make preview-upgrade wal-readers.
 Keep existing-file and receipt modes restricted to the canonical items fixture.
 
 ## SQLite replacement gates

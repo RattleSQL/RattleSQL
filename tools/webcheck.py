@@ -86,6 +86,13 @@ def transfer(page, url):
                 press(page, "#kill")
             assert pair() == row[key], (page.url, pair(), row[key])
             assert int(page.inner_text("#total")) == sum(row[key])
+            result = page.inner_text("#driver-result")
+            if key == "raw" and row["journal"] != "none":
+                assert "refused" in result
+            elif row["journal"] == "draft":
+                assert "clean backup" in result
+            else:
+                assert result == f"Titan {row[key][0]} · Europa {row[key][1]}"
             params = parse_qs(urlsplit(page.url).query)
             assert params["cut"] == [row["cut"]]
             assert (params.get("view") == ["sqlite"]) == (key == "reopened")
@@ -98,6 +105,8 @@ def transfer(page, url):
     press(page, "[data-kills=two]")
     for cut, key in (("flush", "flushed"), ("rollback", "partial"), ("restart", "recovered")):
         assert pair() == rollback[key]
+        result = page.inner_text("#driver-result")
+        assert result == "Titan 70 · Europa 30" if key == "recovered" else "refused" in result
         assert page.url.endswith(f"?cut={cut}#crash"), page.url
         page.reload(wait_until="domcontentloaded")
         page.locator("#kill:enabled").wait_for()

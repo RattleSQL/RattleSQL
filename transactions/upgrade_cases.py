@@ -10,11 +10,19 @@ import crash
 import reverse
 
 
+DRAFT = {"draft", "records"}
+CLEAN = {"ready", "locked", "commit", "durable"}
+COMMITTED = {"commit", "durable"}
+NATIVE = {"flushed-debit": crash.HALF, "flushed-credit": crash.NEW, "undo-3": (70, 70)}
+
+
 def prepare(root):
     root.mkdir()
-    for cut, raw in (("flushed-debit", crash.HALF), ("flushed-credit", crash.NEW),
-                     ("undo-3", (70, 70)), ("debit", crash.HALF), ("synced", crash.NEW),
-                     ("commit", crash.NEW)):
+    # Match all 12 stops in the public demo and the separate SQLite rollback.
+    raw_results = dict.fromkeys(crash.CUTS, crash.OLD)
+    raw_results.update(debit=crash.HALF, credit=crash.NEW, synced=crash.NEW,
+                       commit=crash.NEW, durable=crash.NEW)
+    for cut, raw in (raw_results | NATIVE).items():
         folder = root / cut
         folder.mkdir()
         if cut == "undo-3":
@@ -25,7 +33,7 @@ def prepare(root):
         else:
             crash.stop_at(folder, cut)
         journal = folder / "transfer.db-journal"
-        crash.require(journal.exists() == (cut != "commit"), (cut, "unexpected journal"))
+        crash.require(journal.exists() == (cut not in CLEAN), (cut, "unexpected journal"))
         # Only SQLite sees this isolated negative control. A structurally
         # valid file can contain 60, 100 or 140 credits before rollback.
         with TemporaryDirectory() as tmp:
@@ -45,18 +53,36 @@ def exercise(seed, refuse, read):
         root = Path(tmp) / "transfers"
         shutil.copytree(seed, root)
         paths = sorted(root.glob("*/transfer.db"))
-        hot = [path for path in paths if path.with_name("transfer.db-journal").exists()]
-        crash.require(len(paths) == 6 and len(hot) == 5, "incomplete transfer fixtures")
-
+        guarded = [p for p in paths if p.with_name("transfer.db-journal").exists()]
+        crash.require(len(paths) == 15 and len(guarded) == 11, "incomplete transfer fixtures")
         before = images(root)
-        refuse(hot, crash.SQL)
+        refuse(guarded, crash.SQL)
         crash.require(images(root) == before, "driver touched a database or journal during refusal")
+        snapshots = []
+        drafts = []
         for path in paths:
-            wanted = crash.OLD if path in hot else crash.NEW
+            cut = path.parent.name
+            wanted = crash.NEW if cut in COMMITTED else crash.OLD
             crash.require(crash.sqlite(path) == wanted, (path, "wrong balances after recovery"))
-            crash.require(not path.with_name("transfer.db-journal").exists(), "SQLite left a journal")
+            journal = path.with_name("transfer.db-journal")
+            if cut in DRAFT:
+                # SQLite ignores the zero header. The SDK must still guard this path.
+                crash.require(journal.exists(), "expected SQLite to keep the draft journal")
+                drafts.append(path)
+                backup = path.with_name("backup.db")
+                with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as src, \
+                        closing(sqlite3.connect(backup)) as dst:
+                    src.backup(dst)
+                crash.require(crash.sqlite(backup) == wanted, "wrong backup balances")
+                snapshots.append(backup)
+            else:
+                crash.require(not journal.exists(), "SQLite left a hot journal")
+                if cut in CLEAN:
+                    crash.require(path.read_bytes() == before[path][1], "unexpected clean file change")
+                snapshots.append(path)
         clean = images(root)
-        read(paths, crash.SQL)
+        refuse(drafts, crash.SQL)
+        read(snapshots, crash.SQL)
         crash.require(images(root) == clean, "driver modified a recovered transfer")
 
 
