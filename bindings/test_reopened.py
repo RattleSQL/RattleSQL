@@ -24,6 +24,8 @@ EDITS = [("insert", -(2**63), 2**63-1, "雪" * 5000), ("delete", 2), ("update", 
 class Recovery(unittest.TestCase):
     def refuse_sidecar(self, path, sql):
         log = path.with_name(path.name + "-journal")
+        if not log.exists():
+            log = path.with_name(path.name + "-wal")
         before = path.read_bytes(), log.read_bytes()
         seen = []
         with self.assertRaisesRegex(rattlesql.OperationalError, "journal or WAL") as error:
@@ -51,6 +53,13 @@ class Recovery(unittest.TestCase):
             with upgrade_cases.recovered_music(seed, self.refuse_paths) as paths:
                 for path in paths:
                     with closing(sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
+                        for sql in (upgrade_cases.ARTIST, upgrade_cases.ALBUM):
+                            self.compare_query(path, sql, db, ())
+            with upgrade_cases.wal_music(music, self.refuse_paths) as paths:
+                for i, path in enumerate(paths):
+                    with closing(sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
+                        expected = upgrade_cases.EDITED if i else ("AC/DC", "For Those About To Rock We Salute You")
+                        self.assertEqual(upgrade_cases.titles(db), expected)
                         for sql in (upgrade_cases.ARTIST, upgrade_cases.ALBUM):
                             self.compare_query(path, sql, db, ())
             self.assertEqual(music.read_bytes(), before)

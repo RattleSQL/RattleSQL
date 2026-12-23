@@ -153,3 +153,64 @@ def recovered_music(seed, refuse):
 
 if __name__ == "__main__" and sys.argv[1:] == ["--music-worker"]:
     music_worker()
+
+
+def backup(reader, name):
+    with closing(sqlite3.connect(name, isolation_level=None)) as dst:
+        reader.backup(dst)
+        crash.require(dst.execute("PRAGMA journal_mode=DELETE").fetchone() == ("delete",), name)
+        crash.require(dst.execute("PRAGMA integrity_check").fetchall() == [("ok",)], name)
+
+
+def wal_worker():
+    # The observer opens descriptors to compare files. Hold POSIX locks in this process only.
+    path = "live.db"
+    with closing(sqlite3.connect(path, timeout=0, isolation_level=None)) as writer:
+        crash.require(writer.execute("PRAGMA journal_mode=WAL").fetchone() == ("wal",), "WAL unavailable")
+        writer.execute("PRAGMA wal_autocheckpoint=0")
+        with closing(sqlite3.connect(path, timeout=0, isolation_level=None)) as reader:
+            reader.execute("BEGIN")
+            original = titles(reader)  # BEGIN alone does not pin a snapshot.
+            writer.execute("BEGIN IMMEDIATE")
+            writer.execute("UPDATE Artist SET Name=? WHERE ArtistId=1", (EDITED[0],))
+            writer.execute("UPDATE Album SET Title=? WHERE AlbumId=1", (EDITED[1],))
+            writer.execute("COMMIT")
+            crash.require(titles(reader) == original and titles(writer) == EDITED, "lost WAL read mark")
+            busy, frames, copied = writer.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()
+            crash.require(busy == 1 and frames >= 2 and copied == 0, (busy, frames, copied))
+            reverse.checkpoint("pinned")
+            backup(reader, "pinned.db")
+            backup(writer, "latest.db")
+        result = writer.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()
+        crash.require(result == (0, 0, 0), result)
+        reverse.checkpoint("truncated")
+        crash.require(writer.execute("PRAGMA journal_mode=DELETE").fetchone() == ("delete",), path)
+        crash.require(writer.execute("PRAGMA integrity_check").fetchall() == [("ok",)], path)
+
+
+@contextmanager
+def wal_music(source, refuse):
+    """Compare two simultaneous SQLite views and the final standalone checkpoint."""
+    with TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        live = root / "live.db"
+        shutil.copyfile(source, live)
+        with crash.child(root, str(Path(__file__).resolve()), "--wal-worker", writer=sys.executable) as worker:
+            for stage in ("pinned", "truncated"):
+                crash.step(worker, stage)
+                before = images(root)
+                wal = before[root / "live.db-wal"][1]
+                crash.require((len(wal) > 32 if stage == "pinned" else not wal), stage)
+                refuse([live], ARTIST)
+                crash.require(images(root) == before, f"driver touched WAL files at {stage}")
+                crash.resume(worker)
+            crash.require(worker.wait(timeout=10) == 0, worker.stderr.read())
+        paths = root / "pinned.db", root / "latest.db", live
+        clean = images(root)
+        crash.require(set(clean) == set(paths), "sidecar survived conversion to DELETE")
+        yield paths
+        crash.require(images(root) == clean, "driver modified WAL snapshots")
+
+
+if __name__ == "__main__" and sys.argv[1:] == ["--wal-worker"]:
+    wal_worker()
