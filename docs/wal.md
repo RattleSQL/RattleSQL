@@ -146,6 +146,31 @@ byte for byte. The Python and Node upgrade tests compare each backup
 with the corresponding rollback or commit above. This experiment
 covers process death. It does not simulate power loss.
 
+### Can another writer take over?
+
+Yes, even while the original reader holds its snapshot. On separate
+Chinook copies, we killed the retry writer at each stop above. A fresh
+SQLite connection acquired `BEGIN IMMEDIATE` with a zero busy timeout.
+It tried both possible titles in a conditional update. The wrong title
+matched zero rows. The surviving title matched one.
+
+| Retry writer killed | Title found | New title after commit and restart |
+| --- | --- | --- |
+| Before COMMIT | Encore session | Encore remaster |
+| After COMMIT returns | Retry session | Retry remaster |
+
+In both runs, the first reader still saw the original album.
+`PRAGMA wal_checkpoint(TRUNCATE)` reported busy and copied zero frames.
+The new writer could commit while SQLite still needed the old pages
+for that reader.
+
+Run `make wal-catalogue`. On SQLite 3.46.1 and 3.53.1 the checked CLI
+matched all 16 queries on each of four backups, one before and one
+after restart for each stop. Both offline checkpoints matched SQLite
+byte for byte. Only the album list and album/artist join changed from
+the corresponding run without a takeover. The public SDK reads the
+closed backups. SQLite handles every write.
+
 ## Two readers, one file
 
 Run `make wal-readers`. One SQLite process begins reading after the first
