@@ -256,8 +256,28 @@ RATTLESQL_TX=bazel-bin/transactions/transactions PYTHONPATH=transactions \
   python3 tools/wal_cross.py /usr/bin/python3
 ```
 
-`make preview-upgrade` repeats the 16 queries on 14 snapshots in Python
-and Node. Both drivers refuse live paths even with a zero-byte WAL.
+Add `--small` to replace Chinook with two rows, one artist and one
+album. The same writers and readers produced these results on restart.
+Each column counts the four writer/reader pairs that kept “Studio session”.
+
+| Starting database | Eight cache pages | Three cache pages |
+| --- | ---: | ---: |
+| Two rows (12,288 bytes) | 4/4 | 4/4 |
+| Chinook (1,007,616 bytes) | 4/4 | 2/4 |
+
+The small fixture does not reproduce the discrepancy. It differs in
+schema and data as well as size, so this comparison cannot isolate a cause.
+
+### Stop and retry a query
+
+`make preview-upgrade` repeats 16 Chinook queries on 14 snapshots in
+Python and Node. For the two-album query, each driver stops at the
+column names, stops after one row, then raises an exception in the row
+callback on a third run. The caller must receive that same exception.
+Retrying must return both albums in order with SQLite’s values and types.
+The checks cover paths and byte images.
+
+Both drivers refuse live paths even with a zero-byte WAL.
 After SQLite closes, the WAL disappears but the database header still
 specifies WAL mode. Both drivers reject the path and byte image with
 `RSQL_OPEN` before returning columns or rows.

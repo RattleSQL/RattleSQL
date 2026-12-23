@@ -37,6 +37,31 @@ def check_interrupt(visit, source):
     assert rows == [(65537,)] and type(rows[0][0]) is int
 
 
+def check_album_stop(visit, source, sql, params, columns, expected):
+    # album 1 changes across snapshots. The second album proves a retry runs to completion.
+    assert len(expected) == 2
+    events = []
+    assert not visit(source, sql, events.append, params, on_columns=lambda names: events.append(names) or False)
+    assert events == [columns]
+    events.clear()
+    assert not visit(source, sql, lambda row: events.append(row) or False, params, on_columns=events.append)
+    assert events == [columns, expected[0]]
+    assert tuple(map(type, events[1])) == tuple(map(type, expected[0]))
+    events.clear()
+    reason = RuntimeError("album callback stopped")
+
+    def fail(row):
+        events.append(row)
+        raise reason
+
+    try:
+        visit(source, sql, fail, params, on_columns=events.append)
+    except RuntimeError as exc:
+        assert exc is reason and events == [columns, expected[0]]
+    else:
+        raise AssertionError("lost album callback exception")
+
+
 def check_probe(case, read, visit, source, engine):
     params = list(map(unpack, case["params"]))
     expected_rows = [tuple(map(unpack, row)) for row in case["rows"]]
@@ -53,6 +78,8 @@ def check_probe(case, read, visit, source, engine):
                 raise AssertionError(f"expected v0.2.0 to reject {statement}")
         return
     assert engine in ("current", "released")
+    if case.get("name") == "artist albums":
+        check_album_stop(visit, source, statement, params, tuple(case["columns"]), expected_rows)
     assert visit(source, statement, answers.append, params, on_columns=names.append)
     assert names == [tuple(case["columns"])], statement
     for actual in (answers, read(source, statement, params)):

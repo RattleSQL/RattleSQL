@@ -118,7 +118,8 @@ def preview_probes(app, db):
 
 def catalogue_cases(music):
     requests = json.loads((ROOT / "site/catalogue.json").read_text())
-    if len(requests) != 16 or len({r["name"] for r in requests}) != 16:
+    names = {r["name"] for r in requests}
+    if len(requests) != 16 or len(names) != 16 or "artist albums" not in names:
         raise ValueError("review the Chinook upgrade cases")
     with closing(sqlite3.connect(music.as_uri() + "?mode=ro&immutable=1", uri=True)) as ref:
         songs = [sqlite_case(ref, r["sql"], r["params"], shared=True) for r in requests]

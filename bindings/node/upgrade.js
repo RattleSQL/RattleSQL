@@ -70,6 +70,23 @@ function checkInterrupt(stream, source) {
   assert.deepEqual(rows, [[65537n]]);
 }
 
+function checkAlbumStop(stream, source, sql, params, columns, rows) {
+  assert.equal(rows.length, 2);
+  const events = [];
+  const stop = value => { events.push(value); return false; };
+  const header = names => { events.push(names); };
+  assert.equal(stream(source, sql, assert.fail, params, stop), false);
+  assert.deepEqual(events, [columns]);
+  events.length = 0;
+  assert.equal(stream(source, sql, stop, params, header), false);
+  assert.deepEqual(events, [columns, rows[0]]);
+  events.length = 0;
+  const reason = new Error('album callback stopped');
+  const fail = row => { events.push(row); throw reason; };
+  assert.throws(() => stream(source, sql, fail, params, header), err => err === reason);
+  assert.deepEqual(events, [columns, rows[0]]);
+}
+
 function checkProbes(read, stream, source, cases) {
   for (const test of cases) {
     const { sql, columns } = test;
@@ -85,6 +102,7 @@ function checkProbes(read, stream, source, cases) {
     } else {
       assert(['current', 'released'].includes(probe));
       const rows = test.rows.map(row => row.map(unpack));
+      if (test.name === 'artist albums') checkAlbumStop(stream, source, sql, params, columns, rows);
       assert.equal(run(), true);
       assert.deepEqual(headers, [columns]);
       assert.deepEqual(answers, rows);
