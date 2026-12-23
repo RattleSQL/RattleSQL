@@ -13,8 +13,8 @@ from urllib.request import urlopen
 
 import crash
 from node_corpus import consumer, tagged
-from fixture import (batch_cases, create, cursor_snapshots, parameter_cases, overlapping_cases, recovered_queue,
-                     PARALLEL_SQL, REJECTED, DATA_ERRORS, FAILURES)
+from fixture import (batch_cases, create, cursor_snapshots, mixed_snapshots, parameter_cases, overlapping_cases,
+                     recovered_queue, PARALLEL_SQL, REJECTED, DATA_ERRORS, FAILURES)
 from package import ROOT, inspect_library, license_files, shared_library
 
 CACHE = ROOT / ".local/node"
@@ -123,6 +123,7 @@ def main():
 
         recovered_queue(app, compare, refuse_journal)
         cursor_snapshots(app, compare)
+        mixed_snapshots(app, compare)
         if args.catalogue or args.music:
             import catalogue
             catalogue.run(app, env)

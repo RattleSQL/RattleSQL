@@ -29,6 +29,7 @@ def cursor_snapshots(root, compare):
                 batches.initialize(db, rows)
                 compare(path, batches.TABLE, db, ())
                 compare(path, batches.KEYS, db, ())
+                compare(path, cursor_resize.WINNER, db, (0,))
                 # The promoted key moves back to a leaf. The final page gains or loses one row.
                 for offset in (90, 183):
                     compare(path, batches.KEYS + " LIMIT ? OFFSET ?", db, (5, offset))
@@ -39,6 +40,40 @@ def cursor_snapshots(root, compare):
                         "WHERE rank>=?", db, (0,))
             if before != path.read_bytes():
                 raise AssertionError(f"consumer changed {snapshot}")
+
+
+def mixed_snapshots(root, compare):
+    """SQLite moves the top entry above the cutoff. Only a commit brings it back."""
+    import batches
+    import crash
+    import sequence
+
+    seed = root / "mixed"
+    seed.mkdir()
+    batches.complete(seed, "commit", batches.encode([], [("insert", *row) for row in batches.START]))
+    native = [("update", 1, 51, "Aa")]
+    with closing(sqlite3.connect((seed / "transfer.db").as_uri() + "?mode=rw", uri=True)) as db:
+        batches.apply(db, native)
+        db.commit()
+    edits = [("update", 1, 50, "Bb"), ("insert", 4, 5, "q" * 18000)]
+    args = batches.edit(3, edits)
+    for cut in ("write-1", "write-3", "synced", "commit"):
+        folder = crash.fork(seed, cut)
+        receipt = sequence.stop(folder, "commit", args, cut)
+        peer = crash.fork(folder, "sqlite")
+        batches.complete(folder, "recover", batches.restart(args, receipt))
+        rows = batches.reference(batches.START, native + (edits if cut == "commit" else []))
+        replica = peer / "transfer.db"
+        with closing(sqlite3.connect(replica.as_uri() + "?mode=rw", uri=True)) as db:
+            crash.require(db.execute(batches.TABLE).fetchall() == rows, "wrong mixed rows")
+            crash.require(db.execute("PRAGMA integrity_check").fetchall() == [("ok",)], "damaged mixed index")
+        expected = replica.read_bytes()
+        path = folder / "transfer.db"
+        crash.require(path.read_bytes() == expected, "mixed recovery differs")
+        with closing(sqlite3.connect(":memory:")) as reference:
+            batches.initialize(reference, rows)
+            compare(path, batches.CUTOFF, reference, (50, 0))
+        crash.require(path.read_bytes() == expected, "consumer changed mixed snapshot")
 
 
 def recovered_queue(root, compare, refuse):
@@ -79,6 +114,16 @@ def _queue_split(root, compare, refuse, descending):
                     "ORDER BY pk DESC LIMIT ? OFFSET ?", ("雪", 3, 1)),
                    (f"SELECT pk,title FROM jobs INDEXED BY queue WHERE priority={priority} "
                     "ORDER BY title,pk LIMIT ?", (4,))]
+    # Only the late insert has a positive ID. After rollback the filtered
+    # maximum is NULL, but the bare ID still comes from the first entry.
+    queries.append(("SELECT pk,count(*),max(priority) FILTER (WHERE pk>?) "
+                    "FROM jobs INDEXED BY queue WHERE priority>=?", (0, 0)))
+    if descending:
+        # Start at the middle priority's promoted row. After its deletion
+        # the next tie is three signed IDs later, now on the root leaf.
+        promoted = -(1 << 63) + 94
+        queries.append((f"SELECT pk,max(priority) FILTER (WHERE pk>={promoted}) "
+                        f"FROM jobs INDEXED BY queue WHERE priority<={priority + 1}", ()))
     _queue_replay(root, compare, refuse, seed, edit, queries, "descending" if descending else "queue")
     if descending:
         _queue_replay(root, compare, refuse, seed + edit, delete, queries, "merge", shrinking=True)

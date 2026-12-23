@@ -23,7 +23,9 @@ owns all Rattle journal and database writes. [The harness](crash.py) owns observ
   Check complete row pairs as well as integrity. A half transfer still passes integrity_check.
 - In [the cursor experiment](cursor_resize.py), open the byte probe before SQLite and close it last.
   A fresh descriptor between cursor release and retry can mask a leaked lock. Keep SELECT preparation
-  counts and both crash points in `make cursor-demo`. Send only closed snapshots to the drivers.
+  counts for both scans and WINNER across both crash points in `make cursor-demo`.
+  Keep batches.CUTOFF as the first read in test_mixed to exercise restart through a cached statement.
+  Send only closed snapshots to the drivers.
 - For [rollback lock transitions](test_existing.py), probe the reserved and pending bytes
   between process acknowledgements. Start a waiting contender before journal creation
   to reach the lock attempt. Check both commit retry and rollback against an uncontended copy.

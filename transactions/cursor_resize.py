@@ -10,6 +10,12 @@ import sequence
 import sql_crash
 
 
+# Only the insertion that splits the root can win. Keep its full-width
+# rank in SQL so the installed Node consumer gets the same predicate.
+WINNER = (f"SELECT id,count(*),max(rank) FILTER (WHERE rank>={(1 << 62) + 185}) "
+          "FROM items INDEXED BY by_rank WHERE rank>=?")
+
+
 def blocked(folder, args):
     # Opening and closing the database here would release SQLite's process locks.
     result = batches.execute(folder, "commit", args)
@@ -82,13 +88,17 @@ def run(root, release):
             count = len(prepared)
             crash.require(db.execute(batches.KEYS).fetchall() == keys(rows), "stale keys")
             crash.require(db.execute(batches.TABLE).fetchall() == rows, "stale rows")
+            winner = rows[-1] if rows == large else None
+            expected = (winner[0] if winner else rows[0][0], len(rows), winner[1] if winner else None)
+            crash.require(db.execute(WINNER, (0,)).fetchall() == [expected], "stale filtered winner")
             crash.require(len(prepared) == count, "statement recompiled")
             crash.require(db.execute("PRAGMA integrity_check").fetchall() == [("ok",)], "bad index")
             crash.require(path.stat().st_ino == inode and not log.exists(), "unexpected file state")
 
         db.execute(batches.KEYS).fetchall()
         db.execute(batches.TABLE).fetchall()
-        crash.require(len(prepared) == 2, "expected two prepared scans")
+        db.execute(WINNER, (0,)).fetchall()
+        crash.require(len(prepared) == 3, "expected three prepared statements")
         for version, name, before, after, op in (
                 (2, "split", small, large, ("insert", *large[-1])),
                 (3, "merge", large, small, ("delete", large[-1][0]))):
@@ -135,7 +145,7 @@ def summary(result):
 
 
 if __name__ == "__main__":
-    print(f"SQLite {sqlite3.sqlite_version} · one connection per run · two cached scans")
+    print(f"SQLite {sqlite3.sqlite_version} · one connection per run · three cached statements")
     print("Busy until    Resize    Killed before commit    Killed after commit")
     for release in RELEASES:
         with TemporaryDirectory(prefix="rattlesql-cursor-") as tmp:

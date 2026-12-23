@@ -20,7 +20,16 @@ class Mixed(unittest.TestCase):
         self.inode = self.path.stat().st_ino
         self.db = sqlite3.connect(self.path.as_uri() + "?mode=rw", uri=True, timeout=0)
         self.addCleanup(self.db.close)
+        self.preparations = 0
+
+        def authorize(action, *_):
+            if action == sqlite3.SQLITE_SELECT:
+                self.preparations += 1
+            return sqlite3.SQLITE_OK
+
+        self.db.set_authorizer(authorize)
         self.db.execute("PRAGMA journal_mode=DELETE").fetchall()
+        self.assertEqual(self.db.execute(batches.CUTOFF, (50, 0)).fetchall(), [(1, 50)])
         self.assertEqual(self.db.execute(batches.TABLE).fetchall(), sorted(batches.START))
 
     def native(self, edits):
@@ -29,7 +38,13 @@ class Mixed(unittest.TestCase):
         self.assertFalse(self.db.in_transaction)
 
     def read(self):
+        # Let the cached aggregate be the first read, including on a hot journal.
+        count = self.preparations
+        actual = self.db.execute(batches.CUTOFF, (50, 0)).fetchall()
+        self.assertEqual(self.preparations, count)
         rows = self.db.execute(batches.TABLE).fetchall()
+        rank, key = max((rank, key) for key, rank, _ in rows if rank <= 50)
+        self.assertEqual(actual, [(key, rank)])
         keys = self.db.execute(batches.KEYS).fetchall()
         self.assertEqual(keys, sorted((rank, key) for key, rank, value in rows))
         self.assertEqual(self.db.execute("PRAGMA integrity_check").fetchall(), [("ok",)])

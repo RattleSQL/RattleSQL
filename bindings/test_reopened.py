@@ -59,6 +59,10 @@ class Recovery(unittest.TestCase):
         with TemporaryDirectory() as temp:
             fixture.cursor_snapshots(Path(temp), self.compare_query)
 
+    def test_mixed_winners(self):
+        with TemporaryDirectory() as temp:
+            fixture.mixed_snapshots(Path(temp), self.compare_query)
+
     def test_shared_priority_split(self):
         with TemporaryDirectory() as temp:
             fixture.recovered_queue(Path(temp), self.compare_query, self.refuse_sidecar)

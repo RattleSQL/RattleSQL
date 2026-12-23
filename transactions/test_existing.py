@@ -12,7 +12,7 @@ import unittest
 import crash
 import cursor_resize
 import sql_crash
-from batches import KEYS, START, TABLE, apply, compare, complete, edit, encode, execute, interrupt, reference
+from batches import CUTOFF, KEYS, START, TABLE, apply, compare, complete, edit, encode, execute, interrupt, reference
 
 
 READER = crash.SQLITE_CHILD + """
@@ -351,6 +351,34 @@ class Existing(unittest.TestCase):
                 crash.step(reader, expected)
             crash.resume(reader)
             self.assertEqual(reader.wait(timeout=10), 0)
+
+    def test_same_size_rank_race(self):
+        native = [("update", 1, 51, "Aa")]
+        changes = [("update", 2, 45, "Atlas")]
+        rows = reference(START, native)
+        for mode, args, reason in (("edit", edit(2, changes), b"stale"),
+                                   ("existing", existing(2, START, changes), b"starting image changed")):
+            with self.subTest(mode=mode):
+                folder = crash.fork(self.root, mode)
+                path = folder / "transfer.db"
+                with crash.child(folder, "commit", *args) as writer:
+                    crash.step(writer, "ready")
+                    with closing(sqlite3.connect(path, timeout=0)) as db:
+                        apply(db, native)
+                        db.commit()
+                        self.assertEqual(db.execute(CUTOFF, (50, 0)).fetchall(), [(-1, 40)])
+                    changed = path.read_bytes()
+                    self.assertEqual(len(changed), len(self.before))
+                    crash.resume(writer)
+                    self.assertEqual(writer.wait(timeout=10), 1)
+                    self.assertIn(reason, writer.stderr.read())
+                self.assertFalse((folder / "transfer.db-journal").exists())
+                self.assertEqual(path.read_bytes(), changed)
+                compare(folder, rows)
+                complete(folder, "commit", edit(3, changes))
+                compare(folder, reference(rows, changes))
+                with closing(sqlite3.connect(path)) as db:
+                    self.assertEqual(db.execute(CUTOFF, (50, 0)).fetchall(), [(2, 45)])
 
     def test_sqlite_commits_while_writer_waits(self):
         with crash.child(self.root, "commit", *self.args) as writer:

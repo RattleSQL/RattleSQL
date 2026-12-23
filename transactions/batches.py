@@ -9,6 +9,8 @@ import crash
 START = [(1, 50, "Io"), (2, 20, "Titan"), (-1, 40, "Europa")]
 TABLE = "SELECT * FROM items ORDER BY id"
 KEYS = "SELECT rank,id FROM items INDEXED BY by_rank WHERE rank BETWEEN 0 AND 9223372036854775807 ORDER BY rank"
+# Rank 51 loses to 40 under this cutoff. Rank 50 wins after the external commit.
+CUTOFF = "SELECT id,max(rank) FILTER (WHERE rank<=?) FROM items INDEXED BY by_rank WHERE rank>=?"
 CHANGES = {
     "insert": "INSERT INTO items VALUES (?1,?2,?3)",
     "update": "UPDATE items SET rank=?2,value=?3 WHERE id=?1",

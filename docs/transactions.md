@@ -408,6 +408,11 @@ priority, so both counts must include every job.
 | After syncing the database | 185 | 186 |
 | After commit | 186 | 185 |
 
+The drivers also check which job wins a filtered maximum. Set the lowest
+eligible ID to the job in the root and cap the priority at its level.
+After rollback that job still wins. After a committed deletion the next
+job at that priority wins. Its ID is three higher.
+
 ### Interrupted queue recovery
 
 The first crash happens after the database sync, before commit. The
@@ -605,6 +610,9 @@ the writer just after journal deletion.
 
 SQLite 3.46.1 and 3.53.1 gave the same results. An authorizer counts
 SELECT preparations to check reuse of both the table and index scans.
+On SQLite 3.53.1 a third cached statement checks the highest rank
+among the new entries. Only row 186 qualifies. Its rank appears after
+the split commits and disappears after the merge commits.
 The test compares every row, index entry and database byte with separate
 recovery and uninterrupted commit runs on disposable files.
 
@@ -621,16 +629,29 @@ field in turn. After each commit the same SQLite connection reads the
 table and covering index with cached statements and runs `integrity_check`.
 Its `data_version` must change after every external commit.
 
+The first read after each write asks which item has the highest rank
+at or below 50. SQLite moves item 1 to rank 51, so item −1 wins at 40.
+RattleSQL moves item 1 back to 50. An authorizer checks that SQLite
+uses the same prepared statement through all 24 changes.
+
 SQLite writes its library version at header offset 96. The locked edit
 path accepts a 3.x version in those four bytes if the rest of the file
 matches the rebuilt image exactly. The journal must preserve the original
 version. A second test kills the writer after updating the header, after
 the index, after database sync and after journal deletion. SQLite and
 RattleSQL must agree on every byte, including that version field.
+Python and Node read the four recovered snapshots by path and by byte image.
+Only the committed change brings item 1 back under the cutoff.
 
 Both tests passed with SQLite 3.46.1 and 3.53.1. Run `make crash-verify`
 with the desired Python SQLite library. The two processes write in turn.
 A SQLite delete that leaves a different free-space layout is rejected.
+
+What if SQLite commits while the other writer is waiting? The
+[rank race](../transactions/test_existing.py) keeps the file size
+unchanged. Both stale requests fail before creating a journal.
+Retrying with the new version raises item 2 to rank 45, preserving
+SQLite’s change to item 1. Item 2 now wins under the same cutoff.
 
 ### Restart without the original rows
 
