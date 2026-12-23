@@ -626,7 +626,9 @@ GROUP_CASES += INVOICE_KEYS + COUNTRY_BANDS + BILLING_FLAGS + UNIQUE_TRACKS + AL
      "WHERE AlbumId BETWEEN ? AND ?", [1, 8], (1, 58, 3503)),
     ("album bounds index", "SELECT count(*),min(AlbumId),max(AlbumId) FROM Track INDEXED BY IFK_TrackAlbumId "
      "WHERE AlbumId BETWEEN ? AND ?", [1, 8], (1, 2, 76)),
-    ("last album track", "SELECT TrackId,max(AlbumId) FROM Track INDEXED BY IFK_TrackAlbumId "
+    ("last album endpoint", "SELECT TrackId,max(AlbumId) FROM Track INDEXED BY IFK_TrackAlbumId "
+     "WHERE AlbumId BETWEEN ? AND ?", [1, 8], (1, 2, 1)),
+    ("last album with count", "SELECT TrackId,max(AlbumId),count(*) FROM Track INDEXED BY IFK_TrackAlbumId "
      "WHERE AlbumId BETWEEN ? AND ?", [1, 8], (1, 2, 76)),
     ("both counts index", ALBUM_AND_TRACK_COUNTS.format(" INDEXED BY IFK_TrackAlbumId"), [1, 8], (1, 2, 76)),
     ("both counts scan", ALBUM_AND_TRACK_COUNTS.format(" NOT INDEXED"), [1, 8], (1, 58, 3503)),

@@ -424,12 +424,14 @@ following work, excluding three schema pages.
 
 Which track wins a tie? Replace the projection with `TrackId, max(AlbumId)`.
 SQLite and RattleSQL return track 76 on album 8. A lone unfiltered maximum
-starts at the high end. Adding a count makes scan order matter because
-SQLite then walks the index in its declared direction.
+starts at the high end and decodes **one entry** on the same two pages.
+Add `count(*)` and the scan follows the declared index order instead.
+It reads all 76 entries and returns track 63, the first track on album 8.
 
 Run `make catalogue` to check both queries against SQLite through the CLI,
 Python and Node. This path needs an explicit index and a numeric range on
-its key. It buffers matching entries, even for a lone maximum. A range
+its key. A lone minimum or maximum without FILTER stops at the first
+match. Other combinations still buffer matching entries. A range
 that needs another table column is refused. The [cursor experiment](transactions.md#why-is-the-writer-busy-after-commit)
 also checks bounds after an index grows or shrinks.
 

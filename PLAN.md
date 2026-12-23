@@ -13,9 +13,9 @@ Keep M15 focused on wrong answers and queries needed by those applications. Defe
 [v0.2.0](docs/release.md) ships a read-only CLI and experimental SDK. Keep the [writer](writer/README.md)
 and [transaction harness](docs/transactions.md) confined to disposable files.
 
-**Next action.** Optimize lone MIN/MAX over a forced numeric key range in src/sql.rt.
-Stop at the first qualifying key only when no count, FILTER or other measure requires more rows.
-Preserve ties and empty results. Check test_forced_range_extrema, make verify catalogue bindings-test.
+**Next action.** Stream count(*),min(key),max(key) together on forced numeric ranges beyond 65,536 matches.
+Extend src/group.rt and src/sql.rt. Keep the first storage class on ties, validate suffix order and preserve
+the [one-entry case](docs/indexes.md#finding-the-first-and-last-album-in-a-range). Run make verify bindings-test.
 Keep existing-file and receipt modes restricted to the canonical items fixture.
 
 ## SQLite replacement gates

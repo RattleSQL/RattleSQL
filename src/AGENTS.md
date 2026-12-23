@@ -516,7 +516,8 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   test_summary_rowid_pages. Keep extrema of stored columns and bare results buffered to retain
   the winning row. For forced key ranges keep group_index covering. Lookup expects monotone rowids.
   Check both directions with test_forced_range_extrema and test_extrema_across_index_pages. A lone
-  unfiltered extremum can reverse ties. Adding COUNT restores file order.
+  unfiltered extremum can reverse ties. Adding COUNT restores file order. Limit the input only
+  after saving the output page. Check test_forced_extrema_stop_at_endpoint and test_extremum_endpoint_progress.
   Qualify each input once per measure, then share Groups::complete
   for expressions, HAVING and window slots. Check test_streaming_summary and make summaries.
   Stream one or two computed flags with the same numeric aggregates and per-group rowid bounds.

@@ -51,6 +51,24 @@ class GroupTests(DatabaseCase):
                              "SELECT id,max(k),count(*)" + source, "SELECT count(*),min(k),max(k)" + source,
                              "SELECT max(k) FILTER (WHERE id<0),min(k) FILTER (WHERE id>0)" + source)
 
+    def test_forced_extrema_stop_at_endpoint(self):
+        for direction in ("ASC", "DESC"):
+            self.create(f"CREATE TABLE t(id INTEGER PRIMARY KEY,k); CREATE INDEX ix ON t(k {direction})",
+                        4096, [(i, i // 3) for i in range(70000)])
+            for fields, predicate, decoded in (
+                    ("id,max(k)", "k>=0", 1), ("id,min(k)", "k<25000", 1),
+                    ("max(k),max(k)", "k BETWEEN 0 AND 25000", 1),
+                    ("max(k)", "k>25000", 0), ("id,min(k)", "k>=0 LIMIT 1 OFFSET 1", 1),
+                    ("count(*),max(k)", "k BETWEEN 1 AND 100", 300),
+                    ("min(k),max(k)", "k BETWEEN 1 AND 100", 300),
+                    ("max(k) FILTER (WHERE id<9)", "k BETWEEN 1 AND 100", 300)):
+                sql = f"SELECT {fields} FROM t INDEXED BY ix WHERE {predicate}"
+                self.compare(sql)
+                run = subprocess.run([BINARY, self.file, "--stats", sql], check=True, timeout=10,
+                                     text=True, capture_output=True)
+                stats = dict(field.split("=") for field in run.stderr.splitlines()[-1].split())
+                self.assertEqual((stats["root"], int(stats["records_decoded"])), ("3", decoded), sql)
+
     def test_descending_group_ties(self):
         # Issue #1. Reversing ix reverses the rowid suffix too. A different
         # representative changes the outer count, even for equal numbers.

@@ -5172,10 +5172,12 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
         bounds.desc = false;
         // SQLite seeks from the winning end for a lone unfiltered extremum.
         // A count or a second extremum instead visits the index in file order.
+        let mut endpoint = false;
         if range_extrema && filters.is_empty() {
             if let Some(i) = selector {
                 if kinds.iter().all(|k| matches!(k, Kind::Key) || *k == kinds[i]) {
                     bounds.desc = matches!(kinds[i], Kind::Max) != bounds.index_desc();
+                    endpoint = true;
                 }
             }
         }
@@ -5197,7 +5199,9 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
                                 skip: bounds.offset, take: bounds.limit };
         if ordered.is_some() { order.bound_groups(kinds.len()); }
         bounds.offset = 0;
-        if bounds.limit != 0 { bounds.limit = usize::MAX; }
+        // The numeric interval excludes NULL. Stop after the first hit
+        // without moving the output OFFSET or LIMIT ahead of aggregation.
+        if bounds.limit != 0 { bounds.limit = if endpoint { 1 } else { usize::MAX }; }
         // A predicate on another column can force a table sort here while
         // SQLite walks a DESC index backwards. Only mixed numeric ties
         // expose that choice. Do not silently change their storage class.

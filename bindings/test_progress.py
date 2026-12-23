@@ -54,6 +54,30 @@ class Progress(unittest.TestCase):
             self.assertTrue(visit(source, sql, rows.append, [1, 5]))
             self.assertEqual(rows, expected)
 
+    def test_extremum_endpoint_progress(self):
+        with closing(sqlite3.connect(self.path)) as db:
+            db.executescript("CREATE TABLE events(ticket INTEGER); INSERT INTO events SELECT id FROM samples; "
+                             "CREATE INDEX tickets ON events(ticket DESC)")
+            source = " FROM events INDEXED BY tickets WHERE ticket>=?"
+            one = "SELECT rowid,max(ticket)" + source
+            full = "SELECT count(*),max(ticket)" + source
+            expected = db.execute(one, [1]).fetchall()
+            totals = db.execute(full, [1]).fetchall()
+        image = self.path.read_bytes()
+        for visit, source in [(rattlesql.visit, self.path), (rattlesql.visit_image, image)]:
+            rows = []
+            # The endpoint fits within six visits. The count must keep going.
+            self.assertTrue(visit(source, one, rows.append, [1], on_progress=lambda n: n < 6, every=2))
+            self.assertEqual(rows, expected)
+            events = []
+            self.assertFalse(visit(source, full, self.fail, [1],
+                                   on_progress=lambda n: events.append(n) or n < 6, every=2))
+            self.assertEqual(events, [2, 4, 6])
+            rows = []
+            self.assertTrue(visit(source, full, rows.append, [1]))
+            self.assertEqual(rows, totals)
+        self.assertEqual(self.path.read_bytes(), image)
+
     def test_distinct_summary_progress(self):
         with closing(sqlite3.connect(self.path)) as db:
             db.execute("CREATE INDEX words ON samples(s)")
