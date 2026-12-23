@@ -38,6 +38,20 @@ for (const [read, stream, source] of [[query, visit, 'test.db'], [queryImage, vi
   }
 }
 
+function checkInterrupt(stream, source) {
+  const sql = 'SELECT count(*) AS total FROM events';
+  const calls = [];
+  const stop = { every: 2, onProgress(n) { calls.push(n); return n < 6; } };
+  assert.equal(stream(source, sql, assert.fail, [], names => { calls.push(names); }, stop), false);
+  assert.deepEqual(calls, [['total'], 2, 4, 6]);
+  const reason = new Error('interrupted');
+  const fail = { every: 2, onProgress() { throw reason; } };
+  assert.throws(() => stream(source, sql, assert.fail, [], undefined, fail), err => err === reason);
+  const rows = [];
+  assert.equal(stream(source, sql, row => { rows.push(row); }), true);
+  assert.deepEqual(rows, [[65537n]]);
+}
+
 function checkProbes(read, stream, source, cases) {
   for (const test of cases) {
     const { sql, columns } = test;
@@ -63,7 +77,12 @@ function checkProbes(read, stream, source, cases) {
 
 if (probe) {
   for (const [file, cases] of Object.entries(JSON.parse(fs.readFileSync('probes.json', 'utf8')))) {
+    const image = fs.readFileSync(file);
+    if (file === 'test.db') {
+      checkInterrupt(visit, file);
+      checkInterrupt(visitImage, image);
+    }
     checkProbes(query, visit, file, cases);
-    checkProbes(queryImage, visitImage, fs.readFileSync(file), cases);
+    checkProbes(queryImage, visitImage, image, cases);
   }
 }

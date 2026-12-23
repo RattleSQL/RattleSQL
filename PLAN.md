@@ -13,9 +13,9 @@ Keep M15 focused on wrong answers and queries needed by those applications. Defe
 [v0.2.0](docs/release.md) ships a read-only CLI and experimental SDK. Keep the [writer](writer/README.md)
 and [transaction harness](docs/transactions.md) confined to disposable files.
 
-**Next action.** Extend tools/binding_upgrade.py and bindings/upgrade.py and its Node peer with a BINARY text tie.
-Check id,max(title) with and without count(*) on a forced interval. Compare both drivers with both libraries
-using make preview-upgrade. Record any v0.2.0 refusal separately and keep the 65,537-row case intact.
+**Next action.** Add a C upgrade check to tools/binding_upgrade.py using the pinned v0.2.0 SDK header.
+Compile a consumer once per header and run each binary against both libraries. Check v0 and v1 calls, callback
+cancellation and typed rows with make preview-upgrade. Document the tested ABI boundary in bindings/C.md.
 Keep existing-file and receipt modes restricted to the canonical items fixture.
 
 ## SQLite replacement gates
@@ -455,7 +455,7 @@ languages and the acceptance details are working proposals.
     Measure the published SDK against [release counters](tools/v0.2.0-work.json). Main can change page visits
     and decoded counts independently. The unassigned issue query now decodes 133 records, down from 134.
   - [x] [SDK upgrades](bindings/README.md#upgrading-the-preview) test the public dev1 and local dev2 drivers
-    with both engines. Run make preview-upgrade for a 65,537-row probe. Check RSQL_SQL before headers on v0.2.0.
+    on 16 Chinook reads, text ties and cancellation. Run make preview-upgrade. Keep refusals before headers.
   - v0.2.0 includes the SDK as a separate preview. No registry releases. Track API and ABI changes explicitly.
 
 ## How to iterate

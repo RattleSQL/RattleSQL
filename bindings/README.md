@@ -169,6 +169,10 @@ Add `count(*)` and it picks the smallest, just like SQLite. The released
 engine rejects these queries before delivering columns. Both engines
 still return each record by ID. Node preserves both IDs as `bigint`.
 
+The test also stops a count after six pages, then throws from a progress
+callback. Both drivers preserve the original exception and report
+65,537 on the next count.
+
 The published Python wheel is `0.0.dev1` and the Node package is
 `0.0.0-dev.1`. Local builds use `0.0.dev2` and `0.0.0-dev.2`.
 Before installation the test checks each bundled library byte for byte.

@@ -16,6 +16,27 @@ def unpack(value):
     return value
 
 
+def check_interrupt(visit, source):
+    sql = "SELECT count(*) AS total FROM events"
+    calls, rows = [], []
+    assert not visit(source, sql, rows.append, on_columns=calls.append, every=2,
+                     on_progress=lambda pages: calls.append(pages) or pages < 6)
+    assert calls == [("total",), 2, 4, 6] and not rows
+    reason = RuntimeError("interrupted")
+
+    def fail(_):
+        raise reason
+
+    try:
+        visit(source, sql, rows.append, every=2, on_progress=fail)
+    except RuntimeError as exc:
+        assert exc is reason and not rows
+    else:
+        raise AssertionError("progress exception was lost")
+    assert visit(source, sql, rows.append)
+    assert rows == [(65537,)] and type(rows[0][0]) is int
+
+
 def check_probe(case, read, visit, source, engine):
     params = list(map(unpack, case["params"]))
     expected_rows = [tuple(map(unpack, row)) for row in case["rows"]]
@@ -75,5 +96,7 @@ if probe:
         path = Path(filename)
         for read, visit, source in ((rattlesql.query, rattlesql.visit, path),
                                     (rattlesql.query_image, rattlesql.visit_image, path.read_bytes())):
+            if filename == "test.db":
+                check_interrupt(visit, source)
             for case in cases:
                 check_probe(case, read, visit, source, *probe)
