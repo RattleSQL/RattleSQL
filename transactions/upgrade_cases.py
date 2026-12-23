@@ -162,10 +162,16 @@ def backup(reader, name):
 SECOND = ("AC/DC (encore)", "Encore session")
 
 
-def spill(writer, reader, original):
+REPLACEMENT = (EDITED[0], "Studio session")
+WAL_CUTS = ("pinned", "spilled", "second", "released", "replacement")
+
+
+def spill(writer, reader, original, savepoint, tiny):
     size = writer.execute("PRAGMA page_size").fetchone()[0]
-    writer.execute("PRAGMA cache_size=3")
+    writer.execute("PRAGMA cache_size=8" if savepoint and not tiny else "PRAGMA cache_size=3")
     writer.execute("BEGIN IMMEDIATE")
+    if savepoint:
+        writer.execute("SAVEPOINT rename")
     writer.execute("UPDATE Artist SET Name=? WHERE ArtistId=1", (SECOND[0],))
     writer.execute("UPDATE Album SET Title=? WHERE AlbumId=1", (SECOND[1],))
     # Evict both edited pages before commit, even on the miniature two-table fixture.
@@ -174,13 +180,21 @@ def spill(writer, reader, original):
     crash.require(writer.in_transaction and titles(writer) == SECOND, "missing pending edit")
     crash.require(titles(reader) == original, "pinned reader advanced during spill")
     reverse.checkpoint("spilled")
+    if savepoint:
+        writer.execute("ROLLBACK TO rename")
+        crash.require(titles(writer) == EDITED, "rollback kept a discarded edit")
+        writer.execute("UPDATE Album SET Title=? WHERE AlbumId=1", (REPLACEMENT[1],))
+        writer.execute("RELEASE rename")
+        crash.require(writer.in_transaction and titles(writer) == REPLACEMENT, "lost outer transaction")
+        reverse.checkpoint("released")
     writer.execute("COMMIT")
-    crash.require(titles(reader) == original and titles(writer) == SECOND, "lost pinned reader")
-    reverse.checkpoint("second")
+    expected = REPLACEMENT if savepoint else SECOND
+    crash.require(titles(reader) == original and titles(writer) == expected, "lost pinned reader")
+    reverse.checkpoint("replacement" if savepoint else "second")
     raise AssertionError("expected SIGKILL after second commit")
 
 
-def wal_worker(stress=False):
+def wal_worker(stress=False, savepoint=False, tiny=False):
     # The observer opens descriptors to compare files. Hold POSIX locks in this process only.
     # Refuse any pre-existing directory, including sidecars and backup targets.
     Path("wal").mkdir(mode=0o700)
@@ -201,7 +215,7 @@ def wal_worker(stress=False):
             crash.require(busy == 1 and frames >= 2 and copied == 0, (busy, frames, copied))
             reverse.checkpoint("pinned")
             if stress:
-                spill(writer, reader, original)
+                spill(writer, reader, original, savepoint, tiny)
             backup(reader, "wal/pinned.db")
             backup(writer, "wal/latest.db")
         result = writer.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()
@@ -220,15 +234,19 @@ def check_spill(first, pending):
         crash.require(title.encode() in tail, f"edit never spilled: {title}")
 
 
-def interrupted_backup(folder, source, refuse, cut, output):
+def interrupted_backup(folder, source, refuse, cut, output, *, tiny=False):
     """Kill SQLite at the first commit, during the next edit or after its commit."""
     folder.mkdir()
     shutil.copyfile(source, folder / "seed.db")
     root = folder / "wal"
     live = root / "live.db"
     log = root / "live.db-wal"
-    crash.require(cut in ("pinned", "spilled", "second"), cut)
-    with crash.child(folder, str(Path(__file__).resolve()), "--spill-worker", writer=sys.executable) as worker:
+    crash.require(cut in WAL_CUTS, cut)
+    savepoint = cut in ("released", "replacement")
+    mode = "--spill-worker"
+    if savepoint:
+        mode = "--tiny-worker" if tiny else "--savepoint-worker"
+    with crash.child(folder, str(Path(__file__).resolve()), mode, writer=sys.executable) as worker:
         crash.step(worker, "pinned")
         first = log.read_bytes()
         crash.require(len(first) > 32, "missing committed WAL")
@@ -237,13 +255,18 @@ def interrupted_backup(folder, source, refuse, cut, output):
             crash.step(worker, "spilled")
             pending = log.read_bytes()
             check_spill(first, pending)
-            if cut == "second":
+            if savepoint:
                 crash.resume(worker)
-                crash.step(worker, "second")
+                crash.step(worker, "released")
+            if cut in ("second", "replacement"):
+                crash.resume(worker)
+                crash.step(worker, cut)
         crash.kill(worker)
     before = images(root)
     base, wal = before[live][1], before[log][1]
     replay = wal_capture.replay(base, wal)
+    if cut == "released":
+        crash.require(wal.startswith(first) and replay == wal_capture.replay(base, first), "release became visible")
     if cut == "spilled":
         crash.require(wal == pending and replay == wal_capture.replay(base, first), "spill changed checkpoint")
     # A detached file can pass integrity_check and still expose the previous title.
@@ -254,6 +277,20 @@ def interrupted_backup(folder, source, refuse, cut, output):
         crash.require(titles(bare) == titles(original) != EDITED, "expected stale base database")
         crash.require(bare.execute("PRAGMA integrity_check").fetchall() == [("ok",)], control)
     variants = [(cut, live, replay)]
+    if cut == "replacement":
+        # SQLite reuses the first spilled frames and leaves the old tail in place.
+        width = int.from_bytes(first[8:12], "big") + 24
+        ends = [i + width for i in range(len(first), len(wal), width) if any(wal[i+4:i+8])]
+        crash.require(len(ends) == 1 and ends[0] < len(wal), "missing stale frames")
+        end = ends[0]
+        crash.require(wal.startswith(first) and wal[end:] == pending[end:], "unexpected WAL reuse")
+        crash.require(wal_capture.replay(base, wal[:end]) == replay, "stale frames changed checkpoint")
+        copy = folder / "trimmed"
+        copy.mkdir()
+        path = copy / "live.db"
+        path.write_bytes(base)
+        (copy / "live.db-wal").write_bytes(wal[:end])
+        variants.append(("trimmed", path, replay))
     if cut == "second":
         # Rebuild each WAL index from scratch. Never truncate or corrupt the captured pair.
         prior = wal_capture.replay(base, first)
@@ -278,8 +315,9 @@ def interrupted_backup(folder, source, refuse, cut, output):
 def recover_checkpoint(live, cut, target, replay):
     # Only SQLite can reassemble the committed view. No detached file goes to a driver.
     with closing(sqlite3.connect(live.as_uri() + "?mode=rw", uri=True, timeout=0)) as db:
-        expected = SECOND if cut == "second" else EDITED
-        crash.require(titles(db) == expected, "SQLite recovered the wrong edit")
+        expected = {"second": SECOND, "replacement": REPLACEMENT, "trimmed": REPLACEMENT}.get(cut, EDITED)
+        actual = titles(db)
+        crash.require(actual == expected, f"{cut}: SQLite {sqlite3.sqlite_version} recovered {actual}, expected {expected}")
         tables = db.execute("SELECT count(*) FROM sqlite_master WHERE name='pressure'").fetchone()
         crash.require(tables == (int(cut == "second"),), "unexpected schema after restart")
         backup(db, target)
@@ -305,7 +343,7 @@ def wal_music(source, refuse):
                 crash.resume(worker)
             crash.require(worker.wait(timeout=10) == 0, worker.stderr.read())
         recovered = []
-        for cut in ("pinned", "spilled", "second"):
+        for cut in WAL_CUTS:
             recovered.extend(interrupted_backup(Path(tmp) / cut, source, refuse, cut, root))
         paths = root / "pinned.db", root / "latest.db", live, *recovered
         closed = images(root)
@@ -330,3 +368,7 @@ if __name__ == "__main__":
         wal_worker()
     elif sys.argv[1:] == ["--spill-worker"]:
         wal_worker(stress=True)
+    elif sys.argv[1:] == ["--savepoint-worker"]:
+        wal_worker(stress=True, savepoint=True)
+    elif sys.argv[1:] == ["--tiny-worker"]:
+        wal_worker(stress=True, savepoint=True, tiny=True)

@@ -237,8 +237,11 @@ def verify(app, previous):
                     expected = {"artist", "artist albums", "artist search", "album artist"}
                     if clean[str(restored)] != clean["music.db"] or changed != expected:
                         raise ValueError("expected only the commit to change the catalogue")
-                    pinned, latest, checkpoint, recovered, spilled, second, short, flipped = wal_paths
-                    first_commit = (latest, checkpoint, recovered, spilled, short, flipped)
+                    pinned, latest, checkpoint, *restarts = wal_paths
+                    results = {p.stem.removeprefix("restart-"): p for p in restarts}
+                    second = results["second"]
+                    first_commit = (latest, checkpoint, results["pinned"], results["spilled"],
+                                    results["short"], results["flipped"], results["released"])
                     for path in wal_paths:
                         clean[str(path)] = catalogue_cases(path)
                     if clean[str(pinned)] != clean["music.db"] or any(
@@ -247,6 +250,10 @@ def verify(app, previous):
                     changes = {a["name"] for a, b in zip(clean[str(committed)], clean[str(second)]) if a != b}
                     if changes != expected:
                         raise ValueError(f"unexpected second commit results: {changes}")
+                    replacement = clean[str(results["replacement"])]
+                    changes = {a["name"] for a, b in zip(clean[str(committed)], replacement) if a != b}
+                    if changes != {"artist albums", "album artist"} or replacement != clean[str(results["trimmed"])]:
+                        raise ValueError(f"unexpected savepoint results: {changes}")
                     (app / "probes.json").write_text(json.dumps(clean))
                     run(*command, *probe, **overrides)
 
@@ -265,7 +272,7 @@ def verify(app, previous):
         folder, released = released_packages(app)
         install(folder, py_version, js_version, released)
         result = (f"SQLite {sqlite3.sqlite_version}, four driver/library combinations, "
-                  "16 Chinook queries across 11 snapshots including three WAL restarts and two damaged copies, "
+                  "16 Chinook queries across 14 snapshots including five WAL restarts and three controls, "
                   f"65,537 events, eight text ranges, 15 transfer stops (SQLite writer {producer})")
     else:
         py_version, js_version = OLD_PYTHON, OLD_NODE

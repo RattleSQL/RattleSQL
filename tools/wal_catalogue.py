@@ -1,4 +1,5 @@
 """Measure the last visible album title across SQLite WAL restarts."""
+import argparse
 from contextlib import closing
 import json
 from pathlib import Path
@@ -13,6 +14,9 @@ from matrix import BINARY, ROOT, arguments
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--tiny-cache", action="store_true", help="repeat savepoints with three cache pages")
+    args = parser.parse_args()
     requests = json.loads((ROOT / "site/catalogue.json").read_text())
     if len(requests) != 16:
         raise ValueError("review the catalogue requests")
@@ -27,16 +31,18 @@ def main():
             name = path.parent.parent.name if path.parent.name == "wal" else path.parent.name
             lengths[name] = path.with_name(path.name + "-wal").stat().st_size
 
-    print(f"SQLite {sqlite3.sqlite_version} · Chinook · album 1")
+    print(f"SQLite {sqlite3.sqlite_version} · Chinook · album 1 · savepoint cache {3 if args.tiny_cache else 8} pages")
     print("Writer stopped at          WAL bytes   Recovered title      CLI queries")
     labels = {"pinned": "First commit", "spilled": "Second edit on disk", "second": "Second commit",
-              "short": "Copy missing last byte", "flipped": "Copy with one bit flipped"}
+              "short": "Copy missing last byte", "flipped": "Copy with one bit flipped",
+              "released": "Release savepoint", "replacement": "Commit replacement",
+              "trimmed": "Copy without stale frames"}
     observed = []
     with TemporaryDirectory() as tmp:
         root = Path(tmp)
         music = corpus.chinook()
-        for cut in ("pinned", "spilled", "second"):
-            for path in upgrade_cases.interrupted_backup(root / cut, music, refuse, cut, root):
+        for cut in upgrade_cases.WAL_CUTS:
+            for path in upgrade_cases.interrupted_backup(root / cut, music, refuse, cut, root, tiny=args.tiny_cache):
                 name = path.stem.removeprefix("restart-")
                 with closing(sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
                     title = upgrade_cases.titles(db)[1]
@@ -50,7 +56,7 @@ def main():
                 print(f"{labels[name]:25} {lengths[name]:10,}   {title:19}  16/16")
     if observed != list(labels) or lengths["short"] + 1 != lengths["second"] or lengths["flipped"] != lengths["second"]:
         raise ValueError(f"unexpected WAL captures: {observed} {lengths}")
-    print("All five offline RattleSQL checkpoints matched SQLite byte for byte.")
+    print("All eight offline RattleSQL checkpoints matched SQLite byte for byte.")
 
 
 if __name__ == "__main__":
