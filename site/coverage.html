@@ -735,8 +735,9 @@ WHERE time('not a time');</pre>
         fit into eight buckets. Group by channel as well and the reader sorts just 32 rows,
         one for each bucket and channel pair.</p>
       <p>Do <code>'a'</code> and <code>X'61'</code> belong together? SQLite keeps text and binary data
-        separate even when the bytes match. See how the reader groups
-        <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/measurements.md#ten-labels">ten labels</a>.</p>
+        separate even when the bytes match. A million events with
+        <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/measurements.md#ten-labels">ten labels</a>
+        across four channels leave just 40 rows to sort.</p>
     </details>
     <details class="album-check" id="album-sizes">
       <summary>How does one NULL hide five albums?</summary>

@@ -577,9 +577,25 @@ so only four groups return 1 in the last column. The reader on `main`
 keeps ten rows for sorting. A repeated label uses no extra key storage.
 The 16 MiB input limit still applies to retained payloads.
 
-The checked CLI read all 2,305 table pages once on a SQLite 3.53.1
-fixture with 4 KiB pages. Peak RSS was 2,224, 2,288 and 2,352 KiB in
-three runs, excluding fixture creation and driver copies.
+Add a channel to each event. Each of the four channel values (NULL, −1,
+0 and 1) occurs 25,000 times with each label. The reader now sorts 40
+rows. Only the nine non-NULL labels on the NULL channel score 1 in the
+last column.
+
+```sql
+SELECT channel, label, count(*), count(label), count(channel),
+       count(DISTINCT label) FILTER (WHERE channel IS NULL)
+FROM events GROUP BY label, channel ORDER BY channel, label;
+```
+
+Each query read all 2,613 table pages once on the same SQLite 3.53.1
+fixture with 4 KiB pages. Peak RSS covers the checked CLI alone and
+excludes fixture creation and driver copies.
+
+| Group by | Rows to sort | Peak RSS in three runs (KiB) |
+| --- | ---: | ---: |
+| Label | 10 | 2,248 · 2,312 · 2,312 |
+| Label and channel | 40 | 2,440 · 2,312 · 2,376 |
 
 Run `make summaries` to compare the checked CLI, Python and Node with
 SQLite on the same file. Measure native peak memory with
