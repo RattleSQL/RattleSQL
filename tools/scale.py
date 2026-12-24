@@ -163,7 +163,8 @@ def compare_counts(path, baseline):
         print(f"{name}: {median(times):.2f} ms median · {min(times):.2f}–{max(times):.2f} ms · {len(times)} runs")
 
 
-INTEGER_COUNTS = ("SELECT bucket,count(*),count(bucket),count(label),count(payload) "
+INTEGER_COUNTS = ("SELECT bucket,count(*),count(bucket),count(label),count(payload),"
+                  "count(label) FILTER (WHERE rowid<=250000),count(label) FILTER (WHERE rowid>250000) "
                   "FROM events GROUP BY bucket ORDER BY bucket")
 
 
@@ -179,8 +180,9 @@ def integer_fixture(path):
         """)
         pages, = db.execute("SELECT count(*) FROM dbstat WHERE name='events'").fetchone()
         rows = db.execute(INTEGER_COUNTS).fetchall()
-        expected = [(None, 125000, 0, 62500, 93750)]
-        expected.extend((k, 125000, 125000, 62500 if k < 0 else 0, 93750) for k in range(-3, 4))
+        expected = [(None, 125000, 0, 62500, 93750, 15625, 46875)]
+        expected.extend((k, 125000, 125000, 62500 if k < 0 else 0, 93750,
+                         15625 if k < 0 else 0, 46875 if k < 0 else 0) for k in range(-3, 4))
         if rows != expected:
             raise ValueError(f"unexpected integer buckets: {rows}")
         return pages, rows

@@ -567,17 +567,23 @@ Every non-NULL label is an empty string and every non-NULL payload is
 an empty BLOB. Both count as values.
 
 ```sql
-SELECT bucket, count(*), count(bucket), count(label), count(payload)
+SELECT bucket, count(*), count(bucket), count(label), count(payload),
+       count(label) FILTER (WHERE rowid <= 250000),
+       count(label) FILTER (WHERE rowid > 250000)
 FROM events GROUP BY bucket ORDER BY bucket;
 ```
 
-On `main` the reader keeps the first row for each integer or NULL key and
-updates each column’s count independently. Only eight rows need sorting.
+The two filters split the NULL bucket’s labels into 15,625 early and
+46,875 later entries. Buckets 0 through 3 have no labels. Both counts
+return zero and all four buckets remain in the result.
+
+On `main` the reader evaluates each filter before reusing the row’s
+fields as counters. Only eight rows need sorting.
 The sort limit stays at 65,536 rows. REAL, text and BLOB keys still
 use a row per occurrence, so numeric ties retain their first storage class.
 
 The checked CLI visited all 2,609 table pages once (4 KiB pages,
-SQLite 3.53.1). Peak RSS was 2,260 KiB in each of three runs.
+SQLite 3.53.1). Peak RSS was 2,392, 2,328 and 2,264 KiB in three runs.
 These figures exclude fixture creation and driver copies.
 
 Run `make summaries` for the checked CLI, Python and Node comparison with SQLite.
