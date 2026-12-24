@@ -2970,8 +2970,13 @@ recognized text types such as `TEXT` and `VARCHAR`. Parentheses are allowed.
 For example, `DEFAULT 'O''Brien'` supplies `O'Brien`. Both `''` and
 `'NULL'` count as text in `count(label)`.
 
-Text defaults together may use up to 64 KiB per table after decoding
-doubled quotes as one byte. Floats, expressions, double-quoted strings
+A `BLOB` column can supply raw bytes. With `DEFAULT X'00FF80'`, older
+rows return three bytes, including the leading zero. The CLI prints
+`{"hex":"00ff80"}`. An empty BLOB (`X''`) has length zero and counts as
+a value. SQL NULL has no length and does not count.
+
+Text and BLOB defaults share 64 KiB per table after decoding doubled
+quotes and hex pairs. Floats, expressions, double-quoted strings
 and conversions between types are unsupported. A missing required slot
 or truncated field body still fails. The v0.2.0 release rejects short records.
 

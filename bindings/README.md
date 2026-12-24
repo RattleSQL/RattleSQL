@@ -327,6 +327,8 @@ from SQL NULL. Two more columns use the signed 64-bit limits as defaults.
 The original album returns both limits. The edited album returns NULL
 and zero. With `label TEXT DEFAULT 'O''Brien 🎵'`, both drivers return
 `O'Brien 🎵` on the original album and SQL NULL on the edited one.
+The same test reads `X'00FF80'` and `X''` as Python `bytes` and Node
+`Buffer` values, then binds the three bytes to find the untouched album.
 The checks cover paths and saved bytes.
 The v0.2.0 engine still rejects short records.
 

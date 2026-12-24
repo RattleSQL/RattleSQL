@@ -245,11 +245,20 @@ def verify(app, previous):
                              "ALTER TABLE Album ADD COLUMN ceiling_score INTEGER NOT NULL DEFAULT (+9223372036854775807);"
                              "UPDATE Album SET floor_score=NULL, ceiling_score=0 WHERE AlbumId=4;"
                              "ALTER TABLE Album ADD COLUMN label TEXT DEFAULT 'O''Brien 🎵';"
-                             "UPDATE Album SET label=NULL WHERE AlbumId=4;")
+                             "UPDATE Album SET label=NULL WHERE AlbumId=4;"
+                             "ALTER TABLE Album ADD COLUMN artwork BLOB DEFAULT X'00ff80';"
+                             "ALTER TABLE Album ADD COLUMN preview BLOB DEFAULT X'';"
+                             "UPDATE Album SET artwork=NULL, preview=NULL WHERE AlbumId=4;")
             added = [sqlite_case(db, "SELECT AlbumId,score FROM Album WHERE ArtistId=? ORDER BY AlbumId",
                                  [1], [(1, None), (4, 8)], shared=True),
                      sqlite_case(db, "SELECT AlbumId,label FROM Album WHERE ArtistId=? ORDER BY AlbumId",
                                  [1], [(1, "O'Brien 🎵"), (4, None)], shared=True),
+                     sqlite_case(db, "SELECT AlbumId,artwork,preview FROM Album WHERE ArtistId=? ORDER BY AlbumId",
+                                 [1], [(1, bytes.fromhex("00ff80"), b""), (4, None, None)], shared=True),
+                     sqlite_case(db, "SELECT count(*),count(preview) FROM Album WHERE ArtistId=?",
+                                 [1], [(2, 1)], shared=True),
+                     sqlite_case(db, "SELECT AlbumId FROM Album WHERE ArtistId=1 AND artwork=? ORDER BY AlbumId",
+                                 [bytes.fromhex("00ff80")], [(1,)], shared=True),
                      sqlite_case(db, "SELECT AlbumId,floor_score,ceiling_score FROM Album "
                                  "WHERE ArtistId=? ORDER BY AlbumId", [1],
                                  [(1, -(2**63), 2**63-1), (4, None, 0)], shared=True),

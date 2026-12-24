@@ -11,6 +11,8 @@ import rattlesql
 
 def unpack(value):
     if isinstance(value, list):
+        if value[0] == "blob":
+            return bytes.fromhex(value[1])
         if value[0] == "real":
             return float(value[1])
         assert value[0] == "integer"

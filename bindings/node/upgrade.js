@@ -9,6 +9,7 @@ const { query, queryImage, visit, visitImage } = require('rattlesql');
 function unpack(value) {
   if (!Array.isArray(value)) return value;
   if (value[0] === 'real' && typeof value[1] === 'number') return value[1];
+  if (value[0] === 'blob') return Buffer.from(value[1], 'hex');
   assert.equal(value[0], 'integer');
   return BigInt(value[1]);
 }
