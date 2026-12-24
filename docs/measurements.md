@@ -558,6 +558,38 @@ DISTINCT can stream on a comparison or when [counting indexed values or rowids](
 An inner sort or join keeps its own limits. Each copied subquery row can
 contain up to 16 MiB of text and BLOBs, including repeated columns.
 
+### Tracks by region
+
+How many different tracks did each artist play in each region?
+The same track can count once in the UK and once in the US.
+
+```sql
+SELECT artist, region, count(*), count(track), count(DISTINCT track),
+       count(DISTINCT track) FILTER (WHERE rowid > 999996)
+FROM plays GROUP BY artist, region ORDER BY artist, region;
+```
+
+| Artist | Region | Plays | With track | Distinct tracks | In last four plays |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Echo | UK | 375,000 | 375,000 | 2 | 0 |
+| Echo | US | 375,000 | 375,000 | 2 | 1 |
+| Solo | NULL | 125,000 | 0 | 0 | 0 |
+| Solo | UK | 125,000 | 125,000 | 1 | 1 |
+
+The million plays in this unindexed table repeat eight combinations.
+NOCASE groups Echo and ECHO. RTRIM groups the UK labels with and without
+a trailing space. In the US, numeric track IDs `1` and `1.0` count once.
+The reader at `116ea78` hit the row limit. The new reader keeps eight
+rows and sorts them by artist and region. The [limits](cli.md#counting-unique-values)
+still apply to the retained rows.
+
+On SQLite 3.53.1 with 4 KiB pages, the checked CLI read all 4,756 table
+pages once. Peak RSS was 2,352, 2,500 and 2,492 KiB in three runs,
+excluding fixture creation and driver copies.
+
+Run `make summaries` to compare the CLI, Python and Node with SQLite.
+The [memory check](#tracks-per-artist) includes this query as `Regional`.
+
 ### Six matches in a million
 
 Give each play a different track ID. How many distinct tracks did each

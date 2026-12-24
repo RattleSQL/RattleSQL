@@ -476,18 +476,20 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   before moving any field. Each output owns a bit in hits, including hidden measures. Only charge
   rows with new qualifying non-NULL values. Resolve numeric and collation ties after selecting those bits.
   Check test_scalar_distinct_stream, test_scalar_distinct_limits and make summaries.
-  Summary::Counts uses one dictionary per key position. Keep label IDs separate from integers,
+  CountRows uses one dictionary per key position. Keep label IDs separate from integers,
   text separate from BLOBs, and repeated physical slots in only the first dictionary. Move the first
   occurrence after charging the whole row. Restore it at its original position before sorting.
   Check test_dual_label_counts, test_dual_label_limits and test_mixed_label_counts.
   Use physical GROUP BY order, independent of projection. Tag integers separately from REAL bits.
   Collapse signed zeros only in the lookup key. Keep the first row unchanged for numeric ties.
-  Check test_real_group_counts and test_real_group_limit before changing count_key.
+  Check test_real_group_counts and test_real_group_limit before changing count_component.
   Store each COUNT(column) once per physical argument slot, including hidden
   measures. Preserve both keys, derive rowid counts from weight and sum counters across numeric ties.
   Evaluate each FILTER on the original row before replacing fields. Use independent counters per
-  output, including hidden ones. Keep at most two physical slots across GROUP BY and
-  DISTINCT arguments. Sort exact pairs by group only, then deduplicate qualifying argument values
+  output, including hidden ones. Allow one DISTINCT slot outside the physical grouping keys.
+  Use Positions<3> only for two different grouping slots plus that extra argument. Keep the argument
+  last so pending lookups span exactly one group. Check test_two_keys_distinct_tracks and
+  test_two_keys_distinct_budget. Sort by group only, then deduplicate qualifying argument values
   under their own collation. Sum weights for ordinary non-NULL argument counts. Keep all-NULL groups.
   For a filtered non-key DISTINCT argument, combine rejected non-NULL rows per exact group spelling.
   Keep NULL separate. Promote COUNT_PENDING in place on the first hit and charge the payload then.

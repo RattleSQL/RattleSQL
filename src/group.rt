@@ -971,15 +971,6 @@ fn count_component(row: &Row, labels: &Labels, next: usize) -> (u8, u64) {
     }
 }
 
-fn count_key(row: &Row, labels: &[Labels], next: usize)
-    -> [(u8, u64); 2] {
-    let mut key = [(COUNT_NULL, 0u64); 2];
-    for (i, column) in labels.iter().enumerate() {
-        key[i] = count_component(row, column, next);
-    }
-    key
-}
-
 // The first occurrence moves into the dictionary only after Buffer
 // charges the full row. Later groups keep their own budgeted copies.
 pub struct Labels {
@@ -1106,13 +1097,104 @@ impl DistinctCounts<'_> {
     }
 }
 
+// A third component costs a full tagged value per retained entry. Pay
+// for it only when two physical grouping keys precede a DISTINCT argument.
+type Positions<const N: usize> = std::collections::BTreeMap<[(u8, u64); N], usize>;
+
+pub struct CountRows<'a> {
+    extra: Option<usize>,
+    distinct_mask: u16,
+    arguments: Vec<usize>,
+    labels: Vec<Labels>,
+    input: Buffer,
+    weights: Vec<i64>,
+    filters: Vec<CountFilter<'a>>,
+}
+
+impl CountRows<'_> {
+    fn step<const N: usize>(&mut self, row: &mut Row, real: &[bool], positions: &mut Positions<N>) -> Check<()> {
+        let Self { labels, arguments, input, weights, filters, extra, distinct_mask } = self;
+        if row.fields.len() != real.len() { return Err("record does not match declared columns"); }
+        // Test every predicate on original values before discarding any payload.
+        let mut hits = 0u16;
+        for (j, filter) in filters.iter().enumerate() {
+            if !crate::filter::qualifies(filter.predicate, row)? { continue; }
+            if let Some(k) = filter.argument {
+                if matches!(row.fields[k], Value::Null) { continue; }
+            }
+            hits |= 1u16 << j;
+        }
+        let mut key = [(COUNT_NULL, 0u64); N];
+        for (i, column) in labels.iter().enumerate() {
+            key[i] = count_component(row, column, weights.len());
+        }
+        if let Some(k) = *extra {
+            let last = N - 1;
+            if *distinct_mask != 0 && key[last].0 != COUNT_NULL {
+                let mut pending = key;
+                pending[last] = (COUNT_PENDING, 0);
+                if hits & *distinct_mask == 0 {
+                    // Any non-NULL pair for this spelling can carry the weight.
+                    // NULL stays separate so COUNT(column) still skips it.
+                    let mut first = key;
+                    first[last] = (COUNT_INTEGER, 0);
+                    if let Some((&existing, _)) = positions.range(first..=pending).next() {
+                        key = existing;
+                    } else {
+                        key = pending;
+                        row.fields[k] = Value::Integer(0);
+                    }
+                } else if let Some(id) = positions.remove(&pending) {
+                    // Promote in place so a late match at the row cap still fits.
+                    let fresh = key[last] == (COUNT_LABEL, weights.len() as u64);
+                    input.fill_marker(id, k, std::mem::replace(&mut row.fields[k], Value::Null))?;
+                    if fresh {
+                        key[last] = (COUNT_LABEL, id as u64);
+                        labels[last].retain(&mut input.rows[id], id);
+                    }
+                    positions.insert(key, id);
+                }
+            }
+        }
+        let prior = positions.get(&key).copied();
+        let i = prior.unwrap_or(weights.len());
+        for (j, filter) in filters.iter_mut().enumerate() {
+            if prior.is_none() { filter.counts.push(0); }
+            if hits & (1u16 << j) == 0 { continue; }
+            filter.counts[i] = filter.counts[i].checked_add(1).ok_or("count overflow")?;
+        }
+        if prior.is_some() {
+            weights[i] = weights[i].checked_add(1).ok_or("count overflow")?;
+            for &k in arguments.iter() {
+                if matches!(row.fields[k], Value::Null) { continue; }
+                let Value::Integer(n) = &mut input.rows[i].fields[k] else {
+                    return Err("missing column counter");
+                };
+                *n = n.checked_add(1).ok_or("count overflow")?;
+            }
+            return Ok(());
+        }
+        // Only the key can be projected directly. Reuse the already
+        // budgeted argument slots and release variable-length payloads.
+        for &k in arguments.iter() {
+            let present = !matches!(row.fields[k], Value::Null);
+            row.fields[k] = Value::Integer(if present { 1 } else { 0 });
+        }
+        input.push(Row { id: row.id, fields: std::mem::take(&mut row.fields) }, real.len())?;
+        for (j, map) in labels.iter_mut().enumerate() {
+            if key[j] == (COUNT_LABEL, i as u64) { map.retain(&mut input.rows[i], i); }
+        }
+        positions.insert(key, i);
+        weights.push(1);
+        return Ok(());
+    }
+}
+
 pub enum Summary<'a> {
     Distinct(DistinctCounts<'a>),
     Scalar(Scalar<'a>, usize),
-    Counts { extra: Option<usize>, distinct_mask: u16, arguments: Vec<usize>,
-             labels: Vec<Labels>,
-             positions: std::collections::BTreeMap<[(u8, u64); 2], usize>,
-             input: Buffer, weights: Vec<i64>, filters: Vec<CountFilter<'a>> },
+    Counts(CountRows<'a>, Positions<2>),
+    Triples(CountRows<'a>, Positions<3>),
     // The first entry of each endpoint run owns both its storage class
     // and its bare rowid. The most recent suffix is only for validation.
     Range { first: Option<Row>, current: Option<Row>, last: i64, count: i64,
@@ -1127,75 +1209,8 @@ impl Summary<'_> {
     pub fn step(&mut self, row: &mut Row, real: &[bool]) -> Check<()> {
         let group = match self {
             Self::Distinct(counts) => return counts.step(row, real),
-            Self::Counts { labels, arguments, positions, input, weights, filters, extra, distinct_mask } => {
-                if row.fields.len() != real.len() { return Err("record does not match declared columns"); }
-                // Test every predicate on original values before discarding any payload.
-                let mut hits = 0u16;
-                for (j, filter) in filters.iter().enumerate() {
-                    if !crate::filter::qualifies(filter.predicate, row)? { continue; }
-                    if let Some(k) = filter.argument {
-                        if matches!(row.fields[k], Value::Null) { continue; }
-                    }
-                    hits |= 1u16 << j;
-                }
-                let mut key = count_key(row, labels, weights.len());
-                if let Some(k) = *extra {
-                    if *distinct_mask != 0 && key[1].0 != COUNT_NULL {
-                        let pending = [key[0], (COUNT_PENDING, 0)];
-                        if hits & *distinct_mask == 0 {
-                            // Any non-NULL pair for this spelling can carry the weight.
-                            // NULL stays separate so COUNT(column) still skips it.
-                            let first = [key[0], (COUNT_INTEGER, 0)];
-                            if let Some((&existing, _)) = positions.range(first..=pending).next() {
-                                key = existing;
-                            } else {
-                                key = pending;
-                                row.fields[k] = Value::Integer(0);
-                            }
-                        } else if let Some(id) = positions.remove(&pending) {
-                            // Promote in place so a late match at the row cap still fits.
-                            let fresh = key[1] == (COUNT_LABEL, weights.len() as u64);
-                            input.fill_marker(id, k, std::mem::replace(&mut row.fields[k], Value::Null))?;
-                            if fresh {
-                                key[1] = (COUNT_LABEL, id as u64);
-                                labels[1].retain(&mut input.rows[id], id);
-                            }
-                            positions.insert(key, id);
-                        }
-                    }
-                }
-                let prior = positions.get(&key).copied();
-                let i = prior.unwrap_or(weights.len());
-                for (j, filter) in filters.iter_mut().enumerate() {
-                    if prior.is_none() { filter.counts.push(0); }
-                    if hits & (1u16 << j) == 0 { continue; }
-                    filter.counts[i] = filter.counts[i].checked_add(1).ok_or("count overflow")?;
-                }
-                if prior.is_some() {
-                    weights[i] = weights[i].checked_add(1).ok_or("count overflow")?;
-                    for &k in arguments.iter() {
-                        if matches!(row.fields[k], Value::Null) { continue; }
-                        let Value::Integer(n) = &mut input.rows[i].fields[k] else {
-                            return Err("missing column counter");
-                        };
-                        *n = n.checked_add(1).ok_or("count overflow")?;
-                    }
-                    return Ok(());
-                }
-                // Only the key can be projected directly. Reuse the already
-                // budgeted argument slots and release variable-length payloads.
-                for &k in arguments.iter() {
-                    let present = !matches!(row.fields[k], Value::Null);
-                    row.fields[k] = Value::Integer(if present { 1 } else { 0 });
-                }
-                input.push(Row { id: row.id, fields: std::mem::take(&mut row.fields) }, real.len())?;
-                for (j, map) in labels.iter_mut().enumerate() {
-                    if key[j] == (COUNT_LABEL, i as u64) { map.retain(&mut input.rows[i], i); }
-                }
-                positions.insert(key, i);
-                weights.push(1);
-                return Ok(());
-            }
+            Self::Counts(counts, positions) => return counts.step(row, real, positions),
+            Self::Triples(counts, positions) => return counts.step(row, real, positions),
             Self::Range { first, current, last, count, reverse, index_desc, filters, room } => {
                 let [key, Value::Integer(id)] = &row.fields[..] else { return Err("invalid covering entry"); };
                 if matches!(key, Value::Null) { return Err("NULL in index interval"); }
@@ -1396,7 +1411,7 @@ impl Groups {
                 let mut extra = None;
                 for (i, kind) in self.kinds.iter().enumerate() {
                     if matches!(kind, Kind::Count(true)) && !retained.contains(&slots[i]) {
-                        if retained.len() == 2 { return None; }
+                        if extra.is_some() { return None; }
                         extra = Some(slots[i]);
                         retained.push(slots[i]);
                     }
@@ -1433,9 +1448,13 @@ impl Groups {
                         }
                     }
                 }
-                return Some(Summary::Counts { extra, distinct_mask, labels, arguments, filters,
-                                              positions: std::collections::BTreeMap::new(),
-                                              input: Buffer::new(), weights: Vec::new() });
+                let counts = CountRows { extra, distinct_mask, labels, arguments, filters,
+                                         input: Buffer::new(), weights: Vec::new() };
+                return Some(if counts.labels.len() == 3 {
+                    Summary::Triples(counts, Positions::new())
+                } else {
+                    Summary::Counts(counts, Positions::new())
+                });
             }
         }
         let mut count = 1;
@@ -1540,7 +1559,8 @@ impl Groups {
                 Summary::Distinct(counts) => {
                     self.complete(counts.finish(real), expressions, &mut result, &mut room)?;
                 }
-                Summary::Counts { extra, mut input, labels, weights, filters, .. } => {
+                Summary::Counts(counts, _) | Summary::Triples(counts, _) => {
+                    let CountRows { extra, mut input, labels, weights, filters, .. } = counts;
                     for map in labels { map.restore(&mut input); }
                     return self.buffered(&input, slots, real, expressions, &weights, &filters, extra);
                 }

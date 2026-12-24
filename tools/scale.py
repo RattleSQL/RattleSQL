@@ -269,6 +269,34 @@ def real_fixture(path):
         return pages, rows
 
 
+REGIONAL_TRACKS = ("SELECT artist,region,count(*),count(track),count(DISTINCT track),"
+                   "count(DISTINCT track) FILTER (WHERE rowid>999996) "
+                   "FROM plays GROUP BY artist,region ORDER BY artist,region")
+
+
+def regional_fixture(path):
+    from contextlib import closing
+    with closing(sqlite3.connect(path)) as db:
+        db.executescript("""
+            PRAGMA page_size=4096;
+            CREATE TABLE plays(artist TEXT COLLATE NOCASE,region TEXT COLLATE RTRIM,track);
+            WITH RECURSIVE s(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM s WHERE i<1000000)
+            INSERT INTO plays SELECT CASE i%8 WHEN 2 THEN 'ECHO' WHEN 7 THEN 'Solo' WHEN 0 THEN 'Solo'
+                ELSE 'Echo' END,
+                CASE i%8 WHEN 2 THEN 'UK ' WHEN 4 THEN 'US' WHEN 5 THEN 'US' WHEN 6 THEN 'US'
+                WHEN 0 THEN NULL ELSE 'UK' END,
+                CASE i%8 WHEN 1 THEN 'Blue' WHEN 2 THEN 'Blue' WHEN 3 THEN 'Grey' WHEN 4 THEN 'Blue'
+                WHEN 5 THEN 1 WHEN 6 THEN 1.0 WHEN 7 THEN 'Blue' END FROM s;
+        """)
+        pages, = db.execute("SELECT count(*) FROM dbstat WHERE name='plays'").fetchone()
+        rows = db.execute(REGIONAL_TRACKS).fetchall()
+        expected = [("Echo", "UK", 375000, 375000, 2, 0), ("Echo", "US", 375000, 375000, 2, 1),
+                    ("Solo", None, 125000, 0, 0, 0), ("Solo", "UK", 125000, 125000, 1, 1)]
+        if rows != expected:
+            raise ValueError(f"unexpected regional tracks: {rows}")
+        return pages, rows
+
+
 SPARSE_TRACKS = ("SELECT artist,count(*),count(track),"
                  "count(DISTINCT track) FILTER (WHERE rowid>999996),"
                  "count(DISTINCT track) FILTER (WHERE rowid<=2) "
@@ -499,6 +527,7 @@ def check_summaries(app, env):
         for name, fixture_fn, sql in (("Numeric ties", real_fixture, REAL_COUNTS),
                                       ("Collated", collated_fixture, COLLATED_COUNTS),
                                       ("Explicit", explicit_fixture, EXPLICIT_COUNTS),
+                                      ("Regional", regional_fixture, REGIONAL_TRACKS),
                                       ("Sparse", sparse_fixture, SPARSE_TRACKS),
                                       ("Tracks", track_fixture, ARTIST_TRACKS)):
             path = Path(temp) / f"{name}.db"

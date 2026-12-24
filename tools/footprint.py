@@ -162,6 +162,10 @@ def index_groups(monitor, path):
 
 
 def grouped_counts(monitor, path, baseline):
+    regional = path.with_name("regional.db")
+    pages, rows = scale.regional_fixture(regional)
+    answer = "".join(json.dumps(row, separators=(",", ":")) + "\n" for row in rows)
+    measure(monitor, regional, "Regional", scale.REGIONAL_TRACKS, ROWS, pages, answer)
     sparse = path.with_name("sparse.db")
     pages, rows = scale.sparse_fixture(sparse)
     answer = "".join(json.dumps(row, separators=(",", ":")) + "\n" for row in rows)

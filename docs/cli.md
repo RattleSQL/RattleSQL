@@ -2328,9 +2328,10 @@ those used only in HAVING or ORDER BY. A group with no matches returns
 zero for that count. With `GROUP BY a,b`, both `count(DISTINCT a)` and
 `count(DISTINCT b)` also stream for BINARY, NOCASE and RTRIM keys.
 A later row can qualify even when the first row fails the filter.
-With one grouping column, the reader can also stream a distinct count
-on a second column. Wider filter lists or more than two columns across
-GROUP BY and DISTINCT require the original rows.
+One or two grouping columns can also share a distinct count on one
+other column, as in [tracks by region](measurements.md#tracks-by-region).
+Wider filter lists or distinct counts on two different columns outside
+GROUP BY require the original rows.
 
 Other grouped queries use the sort limits above for input and output separately,
 with up to 64 explicit outputs. Extra ordering and filter fields count toward

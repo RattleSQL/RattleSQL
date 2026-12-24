@@ -11,6 +11,37 @@ from support import BINARY, DatabaseCase
 
 
 class GroupTests(DatabaseCase):
+    def test_two_keys_distinct_tracks(self):
+        self.create("""CREATE TABLE t(track COLLATE RTRIM,artist TEXT COLLATE NOCASE,region,v);
+            WITH RECURSIVE s(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM s WHERE i<1000000)
+            INSERT INTO t SELECT CASE i%9 WHEN 0 THEN 'a' WHEN 1 THEN 'a ' WHEN 2 THEN X'61'
+                  WHEN 3 THEN 1 WHEN 4 THEN 1.0 WHEN 5 THEN 9007199254740992.0 WHEN 6 THEN 9007199254740993 END,
+                CASE i%4 WHEN 0 THEN 'Echo' WHEN 1 THEN 'ECHO' WHEN 2 THEN 'Solo' END,
+                CASE i%5 WHEN 0 THEN 1 WHEN 1 THEN 1.0 WHEN 2 THEN '1' WHEN 3 THEN X'31' END,
+                nullif(i%7,0) FROM s;
+            INSERT INTO t VALUES(NULL,'Zero',1,NULL);""")
+        self.compare(
+            "SELECT region,artist,count(*),count(track),count(DISTINCT track),count(v),count(DISTINCT region) "
+            "FROM t GROUP BY artist,region ORDER BY region,artist",
+            "SELECT artist,region,count(track),count(DISTINCT track) FILTER (WHERE rowid>999960),"
+            "count(DISTINCT track) FILTER (WHERE v IS NULL),count(v) FILTER (WHERE rowid<=7) "
+            "FROM t GROUP BY region,artist ORDER BY count(DISTINCT track) FILTER (WHERE v=1),artist,region",
+            "SELECT artist,region FROM t GROUP BY artist,region HAVING count(DISTINCT track)=0 ORDER BY artist,region",
+        )
+
+    def test_two_keys_distinct_budget(self):
+        self.create("""CREATE TABLE t(a,b,k);
+            WITH RECURSIVE s(i) AS (VALUES(0) UNION ALL SELECT i+1 FROM s WHERE i<65535)
+            INSERT INTO t SELECT i%2,(i/2)%2,printf('%d',i/4) FROM s;
+            INSERT INTO t VALUES(0,0,'0'),(0,1,'new');""")
+        self.compare("SELECT a,b,count(DISTINCT k),count(k) FROM t WHERE rowid<=65537 GROUP BY a,b ORDER BY a,b",
+                     "SELECT a,b,count(DISTINCT k) FILTER (WHERE rowid>65536),count(k) "
+                     "FROM t GROUP BY a,b ORDER BY a,b")
+        self.assertIn("sort row or field limit", self.cli(
+            "SELECT a,b,count(DISTINCT k) FROM t GROUP BY a,b LIMIT 1", error=True))
+        self.assertIn("sort row or field limit", self.cli(
+            "SELECT a,count(DISTINCT k),count(DISTINCT b) FROM t GROUP BY a", error=True))
+
     def test_group_distinct_sparse_filters(self):
         self.create("""CREATE TABLE t(a TEXT COLLATE NOCASE,k TEXT COLLATE RTRIM);
             WITH RECURSIVE s(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM s WHERE i<65537)

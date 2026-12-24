@@ -242,6 +242,10 @@ def verify(app, previous):
             spellings = sqlite_case(db, "SELECT a,b,count(*),count(DISTINCT a),count(DISTINCT b) "
                                     "FILTER (WHERE rowid<=?) FROM raw GROUP BY a COLLATE NOCASE,b COLLATE RTRIM",
                                     [1], [("Echo", "UK ", 65537, 2, 1)], shared=True)
+            by_channel = sqlite_case(db, "SELECT bucket,channel,count(n),count(DISTINCT n) FILTER (WHERE n>?) "
+                                     "FROM events GROUP BY bucket,channel ORDER BY bucket,channel", [65533],
+                                     [(k, c, 2048, int((k, c) in ((None, None), (2, 1), (3, 1))))
+                                      for k in (None, *range(-3, 4)) for c in (None, -1, 0, 1)], shared=True)
             sparse = sqlite_case(db, "SELECT bucket,count(n),count(DISTINCT n) FILTER (WHERE n>?) "
                                  "FROM events GROUP BY bucket ORDER BY bucket", [65533],
                                  [(k, 8192, int(k in (None, 2, 3))) for k in (None, *range(-3, 4))], shared=True)
@@ -345,7 +349,7 @@ def verify(app, previous):
                 if probe == ("current",):
                     clean["added.db"] = added
                     clean["test.db"] = [*clean["test.db"], buckets, pairs, labels, mixed, dual, readings,
-                                        plays, spellings, totals, regions, sparse]
+                                        plays, spellings, totals, regions, sparse, by_channel]
                 for path in paths:
                     with closing(sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
                         clean[str(path)] = [sqlite_case(db, sql, [], shared=True)]
