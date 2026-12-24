@@ -489,6 +489,10 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   output, including hidden ones. Keep at most two physical slots across GROUP BY and
   DISTINCT arguments. Sort exact pairs by group only, then deduplicate qualifying argument values
   under their own collation. Sum weights for ordinary non-NULL argument counts. Keep all-NULL groups.
+  For a filtered non-key DISTINCT argument, combine rejected non-NULL rows per exact group spelling.
+  Keep NULL separate. Promote COUNT_PENDING in place on the first hit and charge the payload then.
+  An unfiltered DISTINCT on that slot disables pruning, even in HAVING. Test group_distinct_sparse_filters
+  and group_distinct_late_payload in test_group.py, plus test_sparse_distinct_progress in bindings.
   Check test_group_distinct_track_limits, test_unindexed_distinct_key_ties, test_unindexed_nullable_counts
   and test_unindexed_filter_budget for the 16-filter cutoff.
   Check test_unindexed_count_mixed_keys, test_unindexed_pairs, make summaries and footprint.py --groups.

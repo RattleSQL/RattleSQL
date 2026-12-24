@@ -616,6 +616,13 @@ impl Buffer {
         }
     }
 
+    // Replace a payload-free marker with the first qualifying DISTINCT value.
+    pub(crate) fn fill_marker(&mut self, i: usize, k: usize, value: Value) -> Check<()> {
+        self.charge_bytes(Self::size(&value))?;
+        self.rows[i].fields[k] = value;
+        Ok(())
+    }
+
     pub fn push(&mut self, row: Row, width: usize) -> Check<()> {
         if row.fields.len() != width { return Err("record does not match declared columns"); }
         self.charge_row(width)?;

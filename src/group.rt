@@ -958,6 +958,7 @@ const COUNT_NULL: u8 = 0;
 const COUNT_INTEGER: u8 = 1;
 const COUNT_REAL: u8 = 2;
 const COUNT_LABEL: u8 = 3;
+const COUNT_PENDING: u8 = 4;
 
 fn count_component(row: &Row, labels: &Labels, next: usize) -> (u8, u64) {
     match &row.fields[labels.slot] {
@@ -1108,7 +1109,7 @@ impl DistinctCounts<'_> {
 pub enum Summary<'a> {
     Distinct(DistinctCounts<'a>),
     Scalar(Scalar<'a>, usize),
-    Counts { extra: Option<usize>, arguments: Vec<usize>,
+    Counts { extra: Option<usize>, distinct_mask: u16, arguments: Vec<usize>,
              labels: Vec<Labels>,
              positions: std::collections::BTreeMap<[(u8, u64); 2], usize>,
              input: Buffer, weights: Vec<i64>, filters: Vec<CountFilter<'a>> },
@@ -1126,20 +1127,48 @@ impl Summary<'_> {
     pub fn step(&mut self, row: &mut Row, real: &[bool]) -> Check<()> {
         let group = match self {
             Self::Distinct(counts) => return counts.step(row, real),
-            Self::Counts { labels, arguments, positions, input, weights, filters, .. } => {
+            Self::Counts { labels, arguments, positions, input, weights, filters, extra, distinct_mask } => {
                 if row.fields.len() != real.len() { return Err("record does not match declared columns"); }
-                // Only fold identical storage classes. Keep REAL ties in scan order
-                // so the ordinary comparator still chooses the first representation.
-                let key = count_key(row, labels, weights.len());
-                let prior = positions.get(&key).copied();
-                let i = prior.unwrap_or(weights.len());
-                // Read every predicate before replacing any fields with counts.
-                for filter in filters.iter_mut() {
-                    if prior.is_none() { filter.counts.push(0); }
+                // Test every predicate on original values before discarding any payload.
+                let mut hits = 0u16;
+                for (j, filter) in filters.iter().enumerate() {
                     if !crate::filter::qualifies(filter.predicate, row)? { continue; }
                     if let Some(k) = filter.argument {
                         if matches!(row.fields[k], Value::Null) { continue; }
                     }
+                    hits |= 1u16 << j;
+                }
+                let mut key = count_key(row, labels, weights.len());
+                if let Some(k) = *extra {
+                    if *distinct_mask != 0 && key[1].0 != COUNT_NULL {
+                        let pending = [key[0], (COUNT_PENDING, 0)];
+                        if hits & *distinct_mask == 0 {
+                            // Any non-NULL pair for this spelling can carry the weight.
+                            // NULL stays separate so COUNT(column) still skips it.
+                            let first = [key[0], (COUNT_INTEGER, 0)];
+                            if let Some((&existing, _)) = positions.range(first..=pending).next() {
+                                key = existing;
+                            } else {
+                                key = pending;
+                                row.fields[k] = Value::Integer(0);
+                            }
+                        } else if let Some(id) = positions.remove(&pending) {
+                            // Promote in place so a late match at the row cap still fits.
+                            let fresh = key[1] == (COUNT_LABEL, weights.len() as u64);
+                            input.fill_marker(id, k, std::mem::replace(&mut row.fields[k], Value::Null))?;
+                            if fresh {
+                                key[1] = (COUNT_LABEL, id as u64);
+                                labels[1].retain(&mut input.rows[id], id);
+                            }
+                            positions.insert(key, id);
+                        }
+                    }
+                }
+                let prior = positions.get(&key).copied();
+                let i = prior.unwrap_or(weights.len());
+                for (j, filter) in filters.iter_mut().enumerate() {
+                    if prior.is_none() { filter.counts.push(0); }
+                    if hits & (1u16 << j) == 0 { continue; }
                     filter.counts[i] = filter.counts[i].checked_add(1).ok_or("count overflow")?;
                 }
                 if prior.is_some() {
@@ -1391,7 +1420,20 @@ impl Groups {
                 let labels = retained.into_iter().map(|slot| Labels {
                     slot, text: std::collections::BTreeMap::new(), blobs: std::collections::BTreeMap::new(),
                 }).collect();
-                return Some(Summary::Counts { extra, labels, arguments, filters,
+                // An unfiltered DISTINCT (including a hidden one) needs every value.
+                let mut distinct_mask = 0u16;
+                if let Some(k) = extra {
+                    for (i, kind) in self.kinds.iter().enumerate() {
+                        if slots[i] != k || !matches!(kind, Kind::Count(true)) { continue; }
+                        if let Some(j) = filters.iter().position(|f| f.output == i) {
+                            distinct_mask |= 1u16 << j;
+                        } else {
+                            distinct_mask = 0;
+                            break;
+                        }
+                    }
+                }
+                return Some(Summary::Counts { extra, distinct_mask, labels, arguments, filters,
                                               positions: std::collections::BTreeMap::new(),
                                               input: Buffer::new(), weights: Vec::new() });
             }

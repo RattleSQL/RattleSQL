@@ -11,6 +11,35 @@ from support import BINARY, DatabaseCase
 
 
 class GroupTests(DatabaseCase):
+    def test_group_distinct_sparse_filters(self):
+        self.create("""CREATE TABLE t(a TEXT COLLATE NOCASE,k TEXT COLLATE RTRIM);
+            WITH RECURSIVE s(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM s WHERE i<65537)
+            INSERT INTO t SELECT 'Echo',printf('%d',i) FROM s;
+            INSERT INTO t VALUES('Solo','none'),('Solo',NULL),('Echo','1'),('ECHO','1 '),
+                ('Echo','2'),('Echo',NULL),('Echo','late');""")
+        self.compare(
+            "SELECT a,count(*),count(k),count(k) FILTER (WHERE rowid<=65537),"
+            "count(DISTINCT k) FILTER (WHERE rowid>65539),"
+            "count(DISTINCT k) FILTER (WHERE rowid=65542),"
+            "count(DISTINCT k) FILTER (WHERE k IS NULL) FROM t GROUP BY a ORDER BY a",
+            "SELECT a,count(k) FROM t GROUP BY a HAVING count(DISTINCT k) FILTER (WHERE rowid>65539)=0",
+            "SELECT a,count(DISTINCT k) FILTER (WHERE rowid>1) FROM t WHERE rowid<=65537 GROUP BY a",
+        )
+        for expr in ("count(DISTINCT k) FILTER (WHERE rowid>0)",
+                     "count(DISTINCT k) FILTER (WHERE rowid<2),count(DISTINCT k)"):
+            self.assertIn("sort row or field limit", self.cli(
+                f"SELECT a,{expr} FROM t WHERE rowid<=65537 GROUP BY a", error=True))
+
+    def test_group_distinct_late_payload(self):
+        self.create("""CREATE TABLE t(a INTEGER,k);
+            WITH RECURSIVE s(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM s WHERE i<17)
+            INSERT INTO t SELECT i,0 FROM s;
+            INSERT INTO t SELECT a,zeroblob(1048576) FROM t;""", 65536)
+        sql = "SELECT a,count(k),count(DISTINCT k) FILTER (WHERE rowid>17) FROM t"
+        self.compare(sql + " WHERE rowid<=33 GROUP BY a ORDER BY a",
+                     "SELECT a,count(k),count(DISTINCT k) FILTER (WHERE rowid<18) FROM t GROUP BY a ORDER BY a")
+        self.assertIn("sort payload limit", self.cli(sql + " GROUP BY a", error=True))
+
     def test_group_distinct_track(self):
         self.create("""CREATE TABLE t(artist TEXT COLLATE NOCASE,track COLLATE RTRIM,v INTEGER);
             WITH RECURSIVE s(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM s WHERE i<1000000)
