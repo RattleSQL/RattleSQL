@@ -561,21 +561,23 @@ contain up to 16 MiB of text and BLOBs, including repeated columns.
 ### Eight buckets without an index
 
 A million events share seven integer keys and NULL. Each bucket contains
-125,000 rows. The NULL bucket returns zero for `count(bucket)` because
-that function skips missing values.
+125,000 rows. In the NULL bucket, `count(bucket)` returns zero while
+`count(label)` returns 62,500 and `count(payload)` returns 93,750.
+Every non-NULL label is an empty string and every non-NULL payload is
+an empty BLOB. Both count as values.
 
 ```sql
-SELECT bucket, count(*), count(bucket)
+SELECT bucket, count(*), count(bucket), count(label), count(payload)
 FROM events GROUP BY bucket ORDER BY bucket;
 ```
 
 On `main` the reader keeps the first row for each integer or NULL key and
-increments its count on later visits. Only eight rows need sorting.
+updates each column’s count independently. Only eight rows need sorting.
 The sort limit stays at 65,536 rows. REAL, text and BLOB keys still
 use a row per occurrence, so numeric ties retain their first storage class.
 
-The checked CLI visited all 2,114 table pages once (4 KiB pages,
-SQLite 3.53.1). Peak RSS was 2,324, 2,260 and 2,324 KiB in three runs.
+The checked CLI visited all 2,609 table pages once (4 KiB pages,
+SQLite 3.53.1). Peak RSS was 2,260 KiB in each of three runs.
 These figures exclude fixture creation and driver copies.
 
 Run `make summaries` for the checked CLI, Python and Node comparison with SQLite.

@@ -226,9 +226,9 @@ def verify(app, previous):
         if preview:
             probes = preview_probes(app, db)
             # The old engine can prepare this query but exhausts the sort buffer during execution.
-            buckets = sqlite_case(db, "SELECT bucket,count(*),count(bucket) FROM events "
+            buckets = sqlite_case(db, "SELECT bucket,count(*),count(bucket),count(n) FROM events "
                                   "GROUP BY bucket ORDER BY bucket LIMIT ?", [3],
-                                  [(None, 8193, 0), (-3, 8192, 8192), (-2, 8192, 8192)], shared=True)
+                                  [(None, 8193, 0, 8192), (-3, 8192, 8192, 8192), (-2, 8192, 8192, 8192)], shared=True)
     if preview:
         sys.path.append(str(ROOT / "transactions"))
         import upgrade_cases

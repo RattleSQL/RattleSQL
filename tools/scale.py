@@ -163,7 +163,8 @@ def compare_counts(path, baseline):
         print(f"{name}: {median(times):.2f} ms median · {min(times):.2f}–{max(times):.2f} ms · {len(times)} runs")
 
 
-INTEGER_COUNTS = "SELECT bucket,count(*),count(bucket) FROM events GROUP BY bucket ORDER BY bucket"
+INTEGER_COUNTS = ("SELECT bucket,count(*),count(bucket),count(label),count(payload) "
+                  "FROM events GROUP BY bucket ORDER BY bucket")
 
 
 def integer_fixture(path):
@@ -171,13 +172,16 @@ def integer_fixture(path):
     with closing(sqlite3.connect(path)) as db:
         db.executescript("""
             PRAGMA page_size=4096;
-            CREATE TABLE events(bucket INTEGER);
+            CREATE TABLE events(bucket INTEGER,label TEXT,payload BLOB);
             WITH RECURSIVE s(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM s WHERE i<1000000)
-            INSERT INTO events SELECT nullif(i%8,0)-4 FROM s;
+            INSERT INTO events SELECT nullif(i%8,0)-4, CASE WHEN i%16<4 THEN '' END,
+                CASE WHEN i%32>=8 THEN X'' END FROM s;
         """)
         pages, = db.execute("SELECT count(*) FROM dbstat WHERE name='events'").fetchone()
         rows = db.execute(INTEGER_COUNTS).fetchall()
-        if rows != [(None, 125000, 0)] + [(k, 125000, 125000) for k in range(-3, 4)]:
+        expected = [(None, 125000, 0, 62500, 93750)]
+        expected.extend((k, 125000, 125000, 62500 if k < 0 else 0, 93750) for k in range(-3, 4))
+        if rows != expected:
             raise ValueError(f"unexpected integer buckets: {rows}")
         return pages, rows
 

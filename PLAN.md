@@ -13,9 +13,9 @@ Keep M15 focused on wrong answers and queries needed by those applications. Defe
 [v0.2.0](docs/release.md) ships a read-only CLI and experimental SDK. Keep the [writer](writer/README.md)
 and [transaction harness](docs/transactions.md) confined to disposable files.
 
-**Next action.** Extend [integer counts](docs/measurements.md#eight-buckets-without-an-index) to COUNT(other).
-In src/group.rt track non-NULL counts independently per argument. Bound counters and keep FILTER on full rows.
-Test all-NULL groups, hidden HAVING, mixed ties and two counts on a million rows. Run make verify summaries.
+**Next action.** Extend [integer counts](docs/measurements.md#eight-buckets-without-an-index) to FILTER.
+In src/group.rt evaluate filters before discarding fields. Bound per-measure counters, including hidden ones.
+Test two filters on one argument, zero matches, NULLs and HAVING on a million rows. Run make verify summaries.
 Keep existing-file and receipt modes restricted to the canonical items fixture.
 
 ## SQLite replacement gates
