@@ -135,3 +135,46 @@ impl Input<'_> {
         Some(if offset == 0 { local } else { (utc + DAY) % DAY })
     }
 }
+
+// Calendar-only date(). Keep Julian numbers, timestamps and clock-dependent
+// modifiers outside this subset. Use the same Gregorian day number as time().
+pub fn calendar(value: &Value, modifier: Option<Value>, room: &mut usize) -> Check<Value> {
+    if matches!(value, Value::Null) || matches!(modifier, Some(Value::Null)) { return Ok(Value::Null); }
+    let Value::Text(s) = value else { return Err("date needs YYYY-MM-DD text"); };
+    if s.len() != 10 || !s.bytes().enumerate().all(|(i, b)| {
+        if i == 4 || i == 7 { b == b'-' } else { b.is_ascii_digit() }
+    }) { return Err("date needs YYYY-MM-DD text"); }
+    let offset = match modifier {
+        None => 0,
+        Some(Value::Text(m)) => {
+            let error = "date supports one whole-day offset";
+            let (count, unit) = m.split_once(' ').ok_or(error)?;
+            if !unit.eq_ignore_ascii_case("day") && !unit.eq_ignore_ascii_case("days") {
+                return Err(error);
+            }
+            let n = count.parse::<i64>().map_err(|_| error)?;
+            if !(-5373484..=5373484).contains(&n) { return Err(error); }
+            n
+        }
+        _ => return Err("date needs a text modifier"),
+    };
+    let mut input = Input { bytes: s.as_bytes(), fine: false };
+    let Some(day) = input.date() else { return Ok(Value::Null); };
+    let jd = day + offset;
+    if !(1..=5373484).contains(&jd) { return Ok(Value::Null); }
+
+    // Invert the March-based calendar above by 400-year and 4-year cycles.
+    // The shifted epoch keeps every division nonnegative even before year 0.
+    let a = jd + 32044;
+    let b = (4*a + 3) / 146097;
+    let c = a - (146097*b)/4;
+    let d = (4*c + 3) / 1461;
+    let e = c - (1461*d)/4;
+    let m = (5*e + 2) / 153;
+    let year = 100*b + d - 4800 + m/10;
+    let month = m + 3 - 12*(m/10);
+    let day = e - (153*m + 2)/5 + 1;
+    let sign = if year < 0 { "-" } else { "" };
+    crate::function::charge(room, 10 + sign.len())?;
+    Ok(Value::Text(format!("{}{:04}-{:02}-{:02}", sign, year.abs(), month, day)))
+}

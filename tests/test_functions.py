@@ -255,6 +255,35 @@ class Functions(DatabaseCase):
                      "WHERE time(x.time) IS NULL ORDER BY 1,2",
                      "SELECT time(stamp) FROM (SELECT time AS stamp FROM t ORDER BY id)")
 
+    def test_date_days(self):
+        # Pinned Turso scalar-functions-datetime.sqltest and SQLite calendar edges.
+        self.compare(
+            "SELECT date('2023-05-18'),date('2023-05-18','+10 days'),date('2023-05-18','-10 days')",
+            "SELECT date('2024-02-28','+1 day'),date('2023-02-29'),date('2000-02-31','0 DAYS')",
+            "SELECT date('2024-13-01'),date('2024-00-10'),date('2024-01-32'),date(NULL)",
+            "SELECT date('9999-12-31','1 day'),date('0000-01-01','-1 day'),date('2023-05-18',NULL)",
+            "SELECT date(date('1999-12-31','1 day'),'-1 day'),typeof(date('2024-01-01'))",
+            "SELECT CASE WHEN 0 THEN date('now') ELSE date('2000-01-01') END")
+        for year in (0, 1, 4, 100, 400, 1500, 1582, 1600, 1900, 2000, 2024, 2100, 2400, 9999):
+            for delta in (-146097, -366, -1, 0, 1, 365, 146097):
+                self.compare("SELECT " + ",".join(
+                    f"date('{year:04}-{md}','{delta:+} days')" for md in ("01-01", "02-28", "03-01", "12-31")))
+
+    def test_date_matrix(self):
+        rng = random.Random(1)
+        for _ in range(500):
+            expressions = []
+            for _ in range(20):
+                year, month, day = rng.randrange(10000), rng.randint(1, 12), rng.randint(1, 31)
+                shift = rng.randint(-5373484, 5373484)
+                expressions.append(f"date('{year:04}-{month:02}-{day:02}','{shift:+} days')")
+            self.compare("SELECT " + ",".join(expressions))
+
+    def test_date_errors(self):
+        for args in ("", "'now'", "'2024-01-01 12:00'", "2460082", "'2024-01-01','1.5 days'",
+                     "'2024-01-01','1 month'", "'2024-01-01','1 day','2 days'", "'2024-01-01','--1 day'"):
+            self.cli(f"SELECT date({args})", error=True)
+
     def test_time_errors(self):
         for arg in ("", "'now'", "'NoW'", "'subsec'", "'subsecond'", "'23:59:59.9995+02:00'",
                     "'12:00', '+1 hour'", "1,'unixepoch'", "X'31323A3030'", "0.000011568287037"):

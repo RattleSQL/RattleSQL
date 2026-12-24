@@ -183,6 +183,19 @@ SQLite 3.53.1 uses the age index. RattleSQL scans in rowid order. Both return th
 The third order difference is a join of users over 70 with products sharing their ID.
 None of the three queries specifies ORDER BY.
 
+### Calendar dates
+
+On main, `SELECT date('2024-02-28', '+1 day')` returns `2024-02-29`.
+The same query in 1900 skips to March 1. Use a literal or bound
+`YYYY-MM-DD` with an optional integer offset in days. The reader accepts
+`day` and `days` with either sign, up to 5,373,484 days in either direction.
+
+SQLite accepts day numbers 1 through 31 and carries excess days into
+the next month. Month 13 and day 32 return NULL. Clock reads, timestamps,
+column inputs, fractional offsets and month arithmetic remain unsupported.
+[10,000 seeded shifts](../tests/test_functions.py) matched SQLite 3.46.1 and 3.53.1,
+including results outside the calendar range, which return NULL.
+
 ### Time of day
 
 The [last query in the WHERE sample](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/where/default.sqltest#L880-L886)

@@ -27,7 +27,7 @@ The read counts below exclude these operations.
 
 ## Unmatched reads
 
-**v0.1.0** 23 → **v0.2.0** 9 → **main** 3
+**v0.1.0** 23 → **v0.2.0** 9 → **main** 2
 
 ## Lookups
 
@@ -70,7 +70,7 @@ The read counts below exclude these operations.
 | Text | Refused | Refused | Match | Match |
 | JSON value | Refused | Match | Match | Match |
 | JSON rows | Refused | Refused | Match | Match |
-| Date arithmetic | Refused | Refused | Refused | Match |
+| Date arithmetic | Refused | Refused | Match | Match |
 | Formatting | Refused | Refused | Match | Match |
 
 ## Reproduce in SQLite

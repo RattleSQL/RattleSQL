@@ -13,9 +13,9 @@ Keep M15 focused on wrong answers and queries needed by those applications. Defe
 [v0.2.0](docs/release.md) ships a read-only CLI and experimental SDK. Keep the [writer](writer/README.md)
 and [transaction harness](docs/transactions.md) confined to disposable files.
 
-**Next action.** Close the [date arithmetic gap](docs/features.md) for deterministic calendar dates and day offsets.
-Use src/time.rt and tests/test_functions.py. Compare bound dates around leap days and year boundaries with SQLite.
-Keep clock-dependent calls unsupported. Run make verify features and refresh the chart only after matching results.
+**Next action.** Resolve a stored single-table view through the existing subquery planner for the 24-read sample.
+Start in src/lib.rt and src/sql.rt. Reject cycles, parameters in stored SQL and unsupported definitions explicitly.
+Compare names, types and outer filters with SQLite. Run make verify features before recording any chart change.
 Keep existing-file and receipt modes restricted to the canonical items fixture.
 
 ## SQLite replacement gates
@@ -61,7 +61,7 @@ The C API accepts paths and complete byte images. Column names arrive before sca
   shared library, then the current packages in fresh processes. Set `RATTLESQL_PREVIOUS` to reuse old builds.
   New drivers reject the old engine on import. Node must resolve native symbols before the first query.
 - `make bindings-corpus bindings-node-corpus` compares [91 queries](docs/corpus.md) with SQLite.
-  [1,588 binding cases](bindings/fixture.py) also compare integer, text, BLOB and NULL parameters on both sources.
+  [1,590 binding cases](bindings/fixture.py) also compare integer, text, BLOB and NULL parameters on both sources.
   [BINARY equality and text ranges](docs/indexes.md#text-and-blob-parameters) can use a covering index.
   `make bindings-indexes` compares the Linux read traces with scans. Byte seeks need BINARY.
   [Parameter slices](bindings/README.md#what-was-checked) have checked bounds and contents.
@@ -204,7 +204,7 @@ languages and the acceptance details are working proposals.
     [Album durations](https://rattlesql.dev/coverage.html#duration) compare truncated and exact cutoffs.
     Test both filtered aggregates in test_mod_aggregates. Check 15 remainder queries in make catalogue.
     Leave sin() out. Rattle and SQLite differ at 653 on Linux x86-64 despite matching the five pinned inputs.
-  - [Time of day](docs/dialect.md#time-of-day) matches 5,769 inputs. Keep clock-dependent calls unsupported.
+  - [Time](docs/dialect.md#time-of-day) matches 5,769 inputs and [dates](docs/dialect.md#calendar-dates) 10,000 shifts.
     Check both true and unknown WHERE with RIGHT JOIN. The original 358 reads now all match, 355 in order.
   - Constant CASE, COALESCE and IFNULL support lazy evaluation. Check `tests/test_constants.py`.
   - [Derived results](docs/dialect.md#filtering-a-query-result) support outer filters, grouping and sorting.

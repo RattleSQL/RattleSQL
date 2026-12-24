@@ -171,6 +171,8 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   new SQLite before widening the range. Embedded zeros end quoted text but survive in hex.
 - [Time](time.rt) returns NULL for malformed timestamps. Reject unsupported precision, clock reads and
   modifiers explicitly. Compare test_time_matrix with old and new SQLite before widening the range.
+  Share the Gregorian day conversion with date(). Keep whole-day offsets independent of local time.
+  Check test_date_matrix and test_date_days for leap centuries, short months and both Julian limits.
   Keep constant calls in the scalar evaluator. Bare time predicates test the numeric hour and preserve NULL.
 - [JSON reads](json.rt) use an explicit stack. Only json() and json_pretty() normalize input through Document.
   Only consume jsonb(x) directly inside those renderers. Check both closing parentheses and preserve
