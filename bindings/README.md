@@ -325,7 +325,9 @@ On a separate Chinook copy, the upgrade check adds columns with no default,
 album. On the updated album they distinguish integer 0 and the text `'NULL'`
 from SQL NULL. Two more columns use the signed 64-bit limits as defaults.
 The original album returns both limits. The edited album returns NULL
-and zero. The checks cover paths and saved bytes.
+and zero. With `label TEXT DEFAULT 'O''Brien 🎵'`, both drivers return
+`O'Brien 🎵` on the original album and SQL NULL on the edited one.
+The checks cover paths and saved bytes.
 The v0.2.0 engine still rejects short records.
 
 Replace only standalone snapshots between calls. Keep a byte image if

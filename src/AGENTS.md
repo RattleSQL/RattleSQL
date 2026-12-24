@@ -14,7 +14,9 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
 - Apply Bounds.missing only to absent trailing fields in tree.rt after validating the physical row.
   Carry the rules through joins and index probes independently of projection. Never replace a stored NULL.
   Check defaults against the declared type and parse the sign with the magnitude for i64::MIN.
-  Quoted NULL and names starting with non-ASCII spaces can be text. Run test_added_columns.
+  Use Tokens.literal for text. Charge decoded UTF-8 bytes across the table before scanning and
+  copy only selected strings. Quoted NULL and names starting with non-ASCII spaces can be text.
+  Run test_added_columns and make preview-upgrade.
 - Record projected names from the logical schema before remapping slots for an index or WITHOUT ROWID.
   Validate every qualifier against the visible table alias. An AS label can change ORDER BY resolution,
   but a qualified key must always refer to a source column. Check both cases against SQLite.

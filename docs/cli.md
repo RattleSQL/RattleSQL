@@ -2964,16 +2964,27 @@ rattlesql copy.db 'SELECT AlbumId,score FROM Album WHERE ArtistId=1 ORDER BY Alb
 The first album predates the column. The second has an explicit NULL.
 Physical inspection with `--scan` shows the fields actually present.
 
-This works on rowid tables with omitted defaults, `DEFAULT NULL`, or
-signed decimal integers on columns declared `INTEGER`. Parentheses are
-allowed. Values outside the signed 64-bit range, quoted defaults, floats
-and expressions are rejected. A missing required slot or truncated field
-body still fails. The v0.2.0 release rejects short records.
+Rowid tables support omitted defaults, `DEFAULT NULL`, signed 64-bit
+decimal integers on `INTEGER` columns and single-quoted strings on
+recognized text types such as `TEXT` and `VARCHAR`. Parentheses are allowed.
+For example, `DEFAULT 'O''Brien'` supplies `O'Brien`. Both `''` and
+`'NULL'` count as text in `count(label)`.
+
+Text defaults together may use up to 64 KiB per table after decoding
+doubled quotes as one byte. Floats, expressions, double-quoted strings
+and conversions between types are unsupported. A missing required slot
+or truncated field body still fails. The v0.2.0 release rejects short records.
 
 The [integer default test](../tests/test_added_columns.py) compares
 seven queries for each of 11 literals at three page sizes against SQLite.
 It checks values and types, including both signed limits, indexed lookups
 and counts grouped by the added column.
+
+On a million older rows, the same test file compares groups by
+`label IS NULL` with SQLite. It finds 999,900 inherited labels and
+100 explicit NULLs. The scan skips an unused 65,520-byte default.
+This streaming path handles the two possible results of the NULL test.
+Grouping by an arbitrary unindexed integer can still hit the sort limit.
 
 The reader skips stored column and table `CHECK` expressions
 when reading a schema. It never evaluates those constraints.
