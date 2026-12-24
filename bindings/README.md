@@ -323,7 +323,9 @@ The engine on `main` also reads [older rows after ADD COLUMN](../docs/cli.md#rea
 On a separate Chinook copy, the upgrade check adds columns with no default,
 `DEFAULT NULL` and `DEFAULT (NULL)`. Both drivers read NULLs on the untouched
 album. On the updated album they distinguish integer 0 and the text `'NULL'`
-from SQL NULL. The checks cover paths and saved bytes.
+from SQL NULL. Two more columns use the signed 64-bit limits as defaults.
+The original album returns both limits. The edited album returns NULL
+and zero. The checks cover paths and saved bytes.
 The v0.2.0 engine still rejects short records.
 
 Replace only standalone snapshots between calls. Keep a byte image if

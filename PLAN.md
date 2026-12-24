@@ -13,9 +13,9 @@ Keep M15 focused on wrong answers and queries needed by those applications. Defe
 [v0.2.0](docs/release.md) ships a read-only CLI and experimental SDK. Keep the [writer](writer/README.md)
 and [transaction harness](docs/transactions.md) confined to disposable files.
 
-**Next action.** Extend [added columns](docs/cli.md#reading-rows-written-before-add-column) to integer defaults.
-Start with signed decimal literals on INTEGER columns. Preserve explicit stored NULLs, reject overflow and other
-affinities. Check old, rewritten and indexed rows in test_added_columns and run make verify bindings-test.
+**Next action.** Extend [added columns](docs/cli.md#reading-rows-written-before-add-column) to TEXT literals.
+Start with single-quoted UTF-8 on TEXT columns. Preserve doubled quotes, empty strings, 'NULL' and stored NULL.
+Bound expansion on wide rows. Check indexes, groups and joins in test_added_columns. Run make verify bindings-test.
 Keep existing-file and receipt modes restricted to the canonical items fixture.
 
 ## SQLite replacement gates

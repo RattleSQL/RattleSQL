@@ -2939,16 +2939,15 @@ collation overrides in primary-key terms are unsupported on these tables.
 
 ### Reading rows written before ADD COLUMN
 
-On `main`, a rowid table can contain records written before SQLite
-appended a nullable column. An omitted default, `DEFAULT NULL` and
-`DEFAULT (NULL)` all leave older records unchanged. RattleSQL supplies SQL NULL for their missing trailing
-fields before filtering, joining or sorting.
+SQLite can add a column without rewriting old rows. When a field is
+absent, the reader on `main` supplies its default before filtering,
+joining or sorting. A stored NULL stays NULL.
 
-For example, run these statements **in SQLite on a disposable Chinook copy**.
+Try this in SQLite on a **disposable Chinook copy**.
 
 ```sql
-ALTER TABLE Album ADD COLUMN score INTEGER DEFAULT NULL;
-UPDATE Album SET score = 8 WHERE AlbumId = 4;
+ALTER TABLE Album ADD COLUMN score INTEGER DEFAULT -7;
+UPDATE Album SET score = NULL WHERE AlbumId = 4;
 ```
 
 Close SQLite and query that copy with a build from `main`.
@@ -2958,25 +2957,29 @@ rattlesql copy.db 'SELECT AlbumId,score FROM Album WHERE ArtistId=1 ORDER BY Alb
 ```
 
 ```json
-[1,null]
-[4,8]
+[1,-7]
+[4,null]
 ```
 
-The v0.2.0 release rejects these short records. The new behavior is
-limited to rowid tables. A missing required slot or a truncated field
-body still fails. Physical inspection with `--scan` shows the fields
-actually present.
+The first album predates the column. The second has an explicit NULL.
+Physical inspection with `--scan` shows the fields actually present.
 
-Only the SQL NULL literal is supported as a declared default, including
-nested parentheses. `DEFAULT 'NULL'` supplies four letters, and
-`DEFAULT 0` supplies a number. RattleSQL rejects both declarations
-before returning rows.
+This works on rowid tables with omitted defaults, `DEFAULT NULL`, or
+signed decimal integers on columns declared `INTEGER`. Parentheses are
+allowed. Values outside the signed 64-bit range, quoted defaults, floats
+and expressions are rejected. A missing required slot or truncated field
+body still fails. The v0.2.0 release rejects short records.
+
+The [integer default test](../tests/test_added_columns.py) compares
+seven queries for each of 11 literals at three page sizes against SQLite.
+It checks values and types, including both signed limits, indexed lookups
+and counts grouped by the added column.
 
 The reader skips stored column and table `CHECK` expressions
 when reading a schema. It never evaluates those constraints.
 
 Unsupported SQL cases include views as query sources, generated
-columns, non-NULL defaults, nested correlations and
+columns, other default expressions, nested correlations and
 custom collations in ORDER BY. Use `--scan` for physical inspection of a rowid table whose
 DDL is unsupported. Neither scans nor queries constitute an integrity check.
 
