@@ -235,8 +235,9 @@ def verify(app, previous):
             db.executescript("""CREATE TABLE plays(a TEXT COLLATE NOCASE,b TEXT COLLATE RTRIM);
                 INSERT INTO plays SELECT CASE rowid%2 WHEN 1 THEN 'Echo' ELSE 'ECHO' END,
                     CASE rowid%2 WHEN 1 THEN 'UK ' ELSE 'UK' END FROM events;""")
-            plays = sqlite_case(db, "SELECT a,b,count(*),count(*) FILTER (WHERE rowid<=?) "
-                                "FROM plays GROUP BY a,b", [3], [("Echo", "UK ", 65537, 3)], shared=True)
+            plays = sqlite_case(db, "SELECT a,b,count(*),count(DISTINCT a),count(DISTINCT b) "
+                                "FILTER (WHERE rowid<=?) FROM plays GROUP BY a,b",
+                                [1], [("Echo", "UK ", 65537, 1, 1)], shared=True)
             db.executescript("CREATE TABLE raw(a TEXT,b TEXT); INSERT INTO raw SELECT * FROM plays;")
             spellings = sqlite_case(db, "SELECT a,b,count(*),count(DISTINCT a),count(DISTINCT b) "
                                     "FILTER (WHERE rowid<=?) FROM raw GROUP BY a COLLATE NOCASE,b COLLATE RTRIM",

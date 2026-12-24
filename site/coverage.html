@@ -738,10 +738,10 @@ WHERE time('not a time');</pre>
         separate even when the bytes match. A million events with
         <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/measurements.md#ten-labels">ten labels</a>
         from four sources leave just 40 rows to sort.</p>
-      <p>How many ways did listeners spell the same artist’s name?
-        <code>GROUP BY artist COLLATE NOCASE</code> puts <code>Echo</code> and <code>ECHO</code>
-        together. <code>count(DISTINCT artist)</code> still sees both spellings on a BINARY column.
-        <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/measurements.md#grouping-by-spelling">See the counts</a>.</p>
+      <p>Do <code>Echo</code> and <code>ECHO</code> count as one artist or two?
+        <code>count(DISTINCT artist)</code> returns one on a NOCASE column and two on a BINARY column,
+        even when both queries group the names together.
+        <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/measurements.md#grouping-by-spelling">Compare the queries</a>.</p>
     </details>
     <details class="album-check" id="album-sizes">
       <summary>How does one NULL hide five albums?</summary>

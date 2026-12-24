@@ -565,7 +565,8 @@ A million plays repeat eight artist and region pairs. The table declares
 The reader on `main` sorts eight rows and returns six groups.
 
 ```sql
-SELECT artist, region, count(*), count(*) FILTER (WHERE rowid <= 8)
+SELECT artist, region, count(*), count(DISTINCT artist), count(DISTINCT region),
+       count(DISTINCT artist) FILTER (WHERE rowid <= 1)
 FROM events GROUP BY artist, region ORDER BY artist, region;
 ```
 
@@ -577,7 +578,8 @@ FROM events GROUP BY artist, region ORDER BY artist, region;
 
 NOCASE folds ASCII letters only. RTRIM ignores trailing spaces, so the
 first group returns the original `'Echo'` and `'UK '` from the first play.
-The filtered count returns 2 in each Echo group and 1 in each other group.
+Both distinct counts return 1 in every group. The filtered count is 1
+only in the first group and 0 everywhere else.
 
 Now load the same plays into two BINARY text columns. Apply the
 collations only in GROUP BY so DISTINCT can count the original spellings.
@@ -596,8 +598,15 @@ distinct artist count is 1. In the US group, the same two artist spellings
 share a single region spelling.
 
 Both queries visited all 3,868 table pages once on their SQLite 3.53.1
-fixtures with 4 KiB pages. Each measured 2,360, 2,296 and 2,360 KiB peak
-RSS in three checked CLI runs, excluding fixture creation and driver copies. Run `make summaries` to
+fixtures with 4 KiB pages. Peak RSS covers the checked CLI alone and
+excludes fixture creation and driver copies.
+
+| Collations | Peak RSS in three runs (KiB) |
+| --- | ---: |
+| Declared on columns | 2,256 · 2,300 · 2,300 |
+| Applied in GROUP BY | 2,428 · 2,364 · 2,300 |
+
+Run `make summaries` to
 compare the CLI, Python and Node with SQLite. After `make proof`, run
 `RATTLESQL_BIN=bazel-bin/rattlesql python3 tools/footprint.py --groups`
 for memory. See [limits](cli.md#grouping-by-spelling).

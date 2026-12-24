@@ -2324,7 +2324,7 @@ Each counted column skips its own NULLs. Empty strings and empty BLOBs
 count as values. Up to 16 filtered counts can stream together, including
 those used only in HAVING or ORDER BY. A group with no matches returns
 zero for that count. With `GROUP BY a,b`, both `count(DISTINCT a)` and
-`count(DISTINCT b)` also stream for BINARY keys.
+`count(DISTINCT b)` also stream for BINARY, NOCASE and RTRIM keys.
 A later row can qualify even when the first row fails the filter.
 Wider filter lists and DISTINCT on other columns need the original rows.
 
@@ -2409,12 +2409,18 @@ SELECT artist, count(*), count(DISTINCT artist) FROM plays
 GROUP BY artist COLLATE NOCASE ORDER BY artist COLLATE BINARY;
 ```
 
-[One million plays](measurements.md#grouping-by-spelling) illustrate the limit.
-Each exact spelling takes a slot before sorting combines equivalent keys.
-The first spelling survives in these counts. Explicit overrides and non-BINARY
-grouping require one rowid table without windows. Use `FROM plays NOT INDEXED`
+Declare `artist TEXT COLLATE NOCASE` and the same query counts one artist.
+`count(DISTINCT artist)` uses the column declaration after applying FILTER.
+[Compare both queries](measurements.md#grouping-by-spelling) on a million plays.
+
+Grouped counts keep one slot per exact spelling before sorting combines
+equivalent keys. Scalar distinct counts and counts on non-grouping columns
+buffer the input and can reach the 65,536-row limit.
+
+Explicit grouping overrides, non-BINARY grouping and non-BINARY distinct
+counts require one rowid table without windows. Use `FROM plays NOT INDEXED`
 if the table has indexes. Joins and derived inputs are unsupported here.
-DISTINCT aggregates and MIN or MAX on a non-BINARY column still fail.
+Other DISTINCT aggregates and MIN or MAX still require BINARY arguments.
 
 #### Comparing two aggregates
 

@@ -269,7 +269,8 @@ def real_fixture(path):
         return pages, rows
 
 
-COLLATED_COUNTS = ("SELECT artist,region,count(*),count(*) FILTER (WHERE rowid<=8) "
+COLLATED_COUNTS = ("SELECT artist,region,count(*),count(DISTINCT artist),count(DISTINCT region),"
+                   "count(DISTINCT artist) FILTER (WHERE rowid<=1) "
                    "FROM events GROUP BY artist,region ORDER BY artist,region")
 
 
@@ -307,9 +308,9 @@ def collated_fixture(path, *, explicit=False):
                 raise ValueError(f"unexpected explicit counts: {rows}")
             return pages, rows
         rows = db.execute(COLLATED_COUNTS).fetchall()
-        expected = [("Echo", "UK ", 250000, 2), ("Echo", "US", 250000, 2),
-                    ("Écho", "UK", 125000, 1), ("Écho", "US", 125000, 1),
-                    ("écho", "UK ", 125000, 1), ("écho", "US", 125000, 1)]
+        expected = [("Echo", "UK ", 250000, 1, 1, 1), ("Echo", "US", 250000, 1, 1, 0),
+                    ("Écho", "UK", 125000, 1, 1, 0), ("Écho", "US", 125000, 1, 1, 0),
+                    ("écho", "UK ", 125000, 1, 1, 0), ("écho", "US", 125000, 1, 1, 0)]
         if rows != expected:
             raise ValueError(f"unexpected collated counts: {rows}")
         return pages, rows
