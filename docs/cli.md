@@ -2312,10 +2312,9 @@ number of retained candidates.
 
 On `main`, grouping by one or two unindexed columns with `count(*)` or
 `count(column)` keeps one row per distinct combination of integers and NULLs.
-One key can also hold [text or BLOBs](measurements.md#ten-labels) with BINARY collation.
-Group by label alone or pair it with an integer or NULL in either order.
-Text `'a'` and BLOB `X'61'` remain separate. A REAL key, two variable-length
-keys or text under another collation still take a row per occurrence.
+Either or both keys can hold [text or BLOBs](measurements.md#ten-labels) with BINARY collation.
+Text `'a'` and BLOB `X'61'` remain separate. So do `('a','bc')` and `('ab','c')`.
+A REAL key or text under another collation still takes a row per occurrence.
 This preserves the first value in numeric ties. The [million-row example](measurements.md#eight-buckets-without-an-index)
 uses eight rows for one key and 32 for two keys out of 65,536 available. HAVING and LIMIT apply after counting.
 Each counted column skips its own NULLs. Empty strings and empty BLOBs

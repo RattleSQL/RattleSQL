@@ -209,16 +209,22 @@ MIXED_COUNTS = ("SELECT channel,label,count(*),count(label),count(channel),"
                 "FROM events GROUP BY label,channel ORDER BY channel,label")
 
 
+DUAL_COUNTS = ("SELECT label,source,count(*),count(DISTINCT label) FILTER (WHERE rowid<=40),"
+               "count(source) FILTER (WHERE label IS NULL) "
+               "FROM events GROUP BY source,label ORDER BY label,source")
+
+
 def label_fixture(path):
     from contextlib import closing
     with closing(sqlite3.connect(path)) as db:
         db.executescript("""
             PRAGMA page_size=4096;
-            CREATE TABLE events(label TEXT,channel INTEGER);
+            CREATE TABLE events(label TEXT,channel INTEGER,source TEXT);
             WITH RECURSIVE s(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM s WHERE i<1000000)
             INSERT INTO events SELECT CASE i%10 WHEN 0 THEN NULL WHEN 1 THEN '' WHEN 2 THEN 'A'
                 WHEN 3 THEN 'a' WHEN 4 THEN 'a'||char(0)||'b' WHEN 5 THEN 'a'||char(0)||'c'
-                WHEN 6 THEN '雪' WHEN 7 THEN X'61' WHEN 8 THEN X'' ELSE X'FF00' END,nullif((i/10)%4,0)-2 FROM s;
+                WHEN 6 THEN '雪' WHEN 7 THEN X'61' WHEN 8 THEN X'' ELSE X'FF00' END,nullif((i/10)%4,0)-2,
+                CASE (i/10)%4 WHEN 0 THEN '' WHEN 1 THEN 'a' WHEN 2 THEN X'' ELSE X'61' END FROM s;
         """)
         pages, = db.execute("SELECT count(*) FROM dbstat WHERE name='events'").fetchone()
         rows = db.execute(LABEL_COUNTS).fetchall()
@@ -231,7 +237,12 @@ def label_fixture(path):
                      int(c is None and k is not None)) for c in (None, -1, 0, 1) for k in labels]
         if pairs != expected:
             raise ValueError(f"unexpected label pairs: {pairs}")
-        return pages, rows, pairs
+        dual = db.execute(DUAL_COUNTS).fetchall()
+        expected = [(k, source, 25000, int(k is not None), 25000 if k is None else 0)
+                    for k in labels for source in ("", "a", b"", b"a")]
+        if dual != expected:
+            raise ValueError(f"unexpected source pairs: {dual}")
+        return pages, rows, pairs, dual
 
 
 def check_summaries(app, env):
@@ -352,10 +363,11 @@ def check_summaries(app, env):
             raise ValueError("integer fixture changed")
 
         path = Path(temp) / "labels.db"
-        pages, rows, pairs = label_fixture(path)
+        pages, rows, pairs, dual = label_fixture(path)
         before = fingerprint(path)
         with closing(sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
-            for name, sql, expected in (("Binary labels", LABEL_COUNTS, rows), ("Channels", MIXED_COUNTS, pairs)):
+            for name, sql, expected in (("Binary labels", LABEL_COUNTS, rows), ("Channels", MIXED_COUNTS, pairs),
+                                        ("Sources", DUAL_COUNTS, dual)):
                 answer, work = compare_clients(app, env, node, db, path, path.read_bytes(), sql, [])
                 if (not answer or answer["rows"] != list(map(list, expected))
                         or work != {"rows": len(expected), "pages": pages, "decoded": 1_000_000}):

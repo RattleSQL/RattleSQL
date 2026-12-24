@@ -163,8 +163,9 @@ def index_groups(monitor, path):
 
 def grouped_counts(monitor, path, baseline):
     labels = path.with_name("labels.db")
-    pages, rows, pairs = scale.label_fixture(labels)
-    for name, sql, expected in (("Labels", scale.LABEL_COUNTS, rows), ("Channels", scale.MIXED_COUNTS, pairs)):
+    pages, rows, pairs, dual = scale.label_fixture(labels)
+    for name, sql, expected in (("Labels", scale.LABEL_COUNTS, rows), ("Channels", scale.MIXED_COUNTS, pairs),
+                                ("Sources", scale.DUAL_COUNTS, dual)):
         answer = "".join(json.dumps(row, separators=(",", ":"), ensure_ascii=False,
                                     default=lambda b: {"hex": b.hex()}) + "\n" for row in expected)
         measure(monitor, labels, name, sql, ROWS, pages, answer)

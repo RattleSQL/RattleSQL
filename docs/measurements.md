@@ -588,14 +588,27 @@ SELECT channel, label, count(*), count(label), count(channel),
 FROM events GROUP BY label, channel ORDER BY channel, label;
 ```
 
-Each query read all 2,613 table pages once on the same SQLite 3.53.1
+What if both columns contain text and BLOBs? Each source is one of
+`''`, `'a'`, `X''` and `X'61'`. The first 40 events cover every pair once.
+All 40 groups survive. The last column returns 25,000 for each of the
+four groups with a NULL label and zero for the rest.
+
+```sql
+SELECT label, source, count(*),
+       count(DISTINCT label) FILTER (WHERE rowid <= 40),
+       count(source) FILTER (WHERE label IS NULL)
+FROM events GROUP BY source, label ORDER BY label, source;
+```
+
+Each query read all 2,982 table pages once on the same SQLite 3.53.1
 fixture with 4 KiB pages. Peak RSS covers the checked CLI alone and
 excludes fixture creation and driver copies.
 
 | Group by | Rows to sort | Peak RSS in three runs (KiB) |
 | --- | ---: | ---: |
-| Label | 10 | 2,248 · 2,312 · 2,312 |
-| Label and channel | 40 | 2,440 · 2,312 · 2,376 |
+| Label | 10 | 2,364 · 2,300 · 2,300 |
+| Label and channel | 40 | 2,300 · 2,424 · 2,332 |
+| Label and source | 40 | 2,300 · 2,276 · 2,348 |
 
 Run `make summaries` to compare the checked CLI, Python and Node with
 SQLite on the same file. Measure native peak memory with

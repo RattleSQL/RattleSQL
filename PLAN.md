@@ -13,9 +13,9 @@ Keep M15 focused on wrong answers and queries needed by those applications. Defe
 [v0.2.0](docs/release.md) ships a read-only CLI and experimental SDK. Keep the [writer](writer/README.md)
 and [transaction harness](docs/transactions.md) confined to disposable files.
 
-**Next action.** Extend [label counts](docs/measurements.md#ten-labels) to pairs of BINARY labels.
-In src/group.rt charge both keys before retention. Preserve text and BLOB tags and component boundaries.
-Test embedded zeros, FILTER and budget refusals in test_group.py. Run make verify summaries.
+**Next action.** Extend [grouped counts](docs/measurements.md#ten-labels) to repeated REAL keys in src/group.rt.
+Keep integers separate until sorting. Preserve the first representation for ties, signed zero and large integers.
+Test both scan orders, FILTER and budget refusals in test_group.py. Run make verify summaries.
 Keep existing-file and receipt modes restricted to the canonical items fixture.
 
 ## SQLite replacement gates
