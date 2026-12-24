@@ -84,7 +84,7 @@ def resume(process):
 
 def kill(process):
     process.kill()
-    require(process.wait(timeout=10) == -signal.SIGKILL, "writer did not die by SIGKILL")
+    require(process.wait(timeout=10) == -signal.SIGKILL, "child did not die by SIGKILL")
 
 
 def stop_at(folder, cut):

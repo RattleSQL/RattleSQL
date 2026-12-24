@@ -18,6 +18,29 @@ CHANGES = {
 }
 
 
+PENDING_WRITER = crash.SQLITE_CHILD + """
+db = sqlite3.connect('file:transfer.db?mode=rw', uri=True, timeout=0)
+pause('opened')
+db.execute('BEGIN IMMEDIATE')
+pause('reserved')
+db.execute("UPDATE items SET rank=51, value='Aa' WHERE id=1")
+for attempt in range(int(sys.argv[2])):
+    try:
+        db.commit()
+    except sqlite3.OperationalError as error:
+        if error.sqlite_errorcode != sqlite3.SQLITE_BUSY or not db.in_transaction:
+            raise
+    else:
+        raise RuntimeError('commit passed a live reader')
+    pause('pending')
+if sys.argv[1] == 'commit':
+    db.commit()
+else:
+    db.rollback()
+db.close()
+"""
+
+
 def encode(rows, edits, *, version=None):
     mode = ["batch"] if version is None else ["existing", str(version)]
     return [*mode, *[str(v) for row in rows for v in row], "--",

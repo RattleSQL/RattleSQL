@@ -1,5 +1,5 @@
 """Reuse the same locked image. Reject stale plans before writing anything."""
-from contextlib import closing
+from contextlib import closing, ExitStack
 import fcntl
 import json
 import os
@@ -15,7 +15,7 @@ import cursor_resize
 import rank_race
 import sequence
 import sql_crash
-from batches import (CUTOFF, KEYS, START, TABLE, apply, compare, complete, edit, encode, execute,
+from batches import (CUTOFF, KEYS, PENDING_WRITER, START, TABLE, apply, compare, complete, edit, encode, execute,
                      interrupt, reference, restart)
 
 
@@ -28,28 +28,6 @@ for _ in range(2):
 db.rollback()
 db.close()
 """
-
-WRITER = crash.SQLITE_CHILD + """
-db = sqlite3.connect('file:transfer.db?mode=rw', uri=True, timeout=0)
-pause('opened')
-db.execute('BEGIN IMMEDIATE')
-pause('reserved')
-db.execute("UPDATE items SET rank=51, value='Aa' WHERE id=1")
-try:
-    db.commit()
-except sqlite3.OperationalError as error:
-    if str(error) != 'database is locked' or not db.in_transaction:
-        raise
-else:
-    raise RuntimeError('commit passed the old reader')
-pause('pending')
-if sys.argv[1] == 'commit':
-    db.commit()
-else:
-    db.rollback()
-db.close()
-"""
-
 
 def existing(version, rows, edits):
     return encode(rows, edits, version=version)
@@ -185,12 +163,22 @@ class Existing(unittest.TestCase):
         self.assertIn(result.stdout, (b"", b"ready\n"))
         self.assertIn(reason, result.stderr)
 
-    def lock_transition(self, finish, shared=False):
+    def start_reader(self, children, original, rattle):
+        context = (crash.child(self.root, "shared") if rattle else
+                   crash.child(self.root, "-c", READER, TABLE, KEYS, writer=sys.executable))
+        process = children.enter_context(context)
+        if rattle:
+            crash.step(process, "ready")
+            crash.resume(process)
+            expected_rows = self.shared_rows(original)
+        else:
+            expected_rows = json.dumps([original, cursor_resize.keys(original)])
+        crash.step(process, expected_rows)
+        return process, expected_rows
+
+    def lock_transition(self, finish, shared=False, kill_first=False):
         original = sorted(START)
-        observed = json.dumps([original, sorted((r, i) for i, r, _ in START)])
-        if shared:
-            observed = self.shared_rows(original)
-        native = [("update", 1, 51, "Aa")] if finish == "commit" else []
+        native = [("update", 1, 51, "Aa")] if finish in ("commit", "kill") else []
         expected = crash.fork(self.root, "uncontended")
         with closing(sqlite3.connect(expected / "transfer.db", timeout=0)) as db:
             apply(db, native)
@@ -200,15 +188,13 @@ class Existing(unittest.TestCase):
         old_plan = edit(2, edits)
         # Open the Rattle contender before SQLite creates its journal. A
         # later open would hit the sidecar guard before attempting a lock.
-        owner = (crash.child(self.root, "shared") if shared else
-                 crash.child(self.root, "-c", READER, TABLE, KEYS, writer=sys.executable))
-        with owner as old, \
-                crash.child(self.root, "commit", *old_plan) as contender, \
-                crash.child(self.root, "-c", WRITER, finish, writer=sys.executable) as writer:
-            if shared:
-                crash.step(old, "ready")
-                crash.resume(old)
-            crash.step(old, observed)
+        with ExitStack() as children:
+            if kill_first:
+                victim, _ = self.start_reader(children, original, shared)
+            survivor, expected_rows = self.start_reader(children, original, not shared if kill_first else shared)
+            contender = children.enter_context(crash.child(self.root, "commit", *old_plan))
+            writer = children.enter_context(crash.child(self.root, "-c", PENDING_WRITER, finish,
+                                                         "2" if kill_first else "1", writer=sys.executable))
             crash.step(contender, "ready")
             crash.step(writer, "opened")
             crash.resume(writer)
@@ -229,21 +215,53 @@ class Existing(unittest.TestCase):
             with closing(sqlite3.connect(self.path.as_uri() + "?mode=ro", uri=True, timeout=0)) as fresh:
                 with self.assertRaisesRegex(sqlite3.OperationalError, "database is locked"):
                     fresh.execute(TABLE).fetchall()
-            crash.resume(old)
-            crash.step(old, observed)
-            crash.resume(old)
-            self.assertEqual(old.wait(timeout=10), 0)
-            self.check_locks(True, True)
+            if kill_first:
+                # Keep the same pending SQLite transaction. Losing one reader
+                # cannot release the other process's SHARED lock.
+                crash.kill(victim)
+                crash.resume(writer)
+                crash.step(writer, "pending")
+                self.check_locks(True, True)
+                self.shared_refusal(b"database busy")
+                self.assertEqual(self.log.read_bytes(), journal)
+                self.assertEqual(self.path.read_bytes(), self.before)
+            if finish == "kill":
+                # SQLite could not get EXCLUSIVE, so its journal is unpublished.
+                # The surviving reader still owns SHARED when the writer dies.
+                self.assertEqual(journal[:8], bytes(8))
+                crash.kill(writer)
+                self.check_locks(False, False)
+                self.shared_refusal(b"sidecar")
+            crash.resume(survivor)
+            crash.step(survivor, expected_rows)
+            crash.resume(survivor)
+            self.assertEqual(survivor.wait(timeout=10), 0)
+            pending = finish != "kill"
+            self.check_locks(pending, pending)
             crash.resume(contender)
             self.assertEqual(contender.wait(timeout=10), 1)
             self.assertEqual(contender.stdout.read(), b"")
-            self.assertIn(b"database busy", contender.stderr.read())
+            self.assertIn(b"sidecar" if finish == "kill" else b"database busy", contender.stderr.read())
             self.assertEqual(self.log.read_bytes(), journal)
             self.assertEqual(self.path.read_bytes(), self.before)
-            crash.resume(writer)
-            self.assertEqual(writer.wait(timeout=10), 0)
+            if pending:
+                crash.resume(writer)
+                self.assertEqual(writer.wait(timeout=10), 0)
 
         self.check_locks(False, False)
+        if finish == "kill":
+            # SQLite can read the original index without deleting a cold journal.
+            self.assertEqual(compare(self.root, original), self.before)
+            cli = subprocess.run([crash.READER, self.path, TABLE], capture_output=True, timeout=10)
+            self.assertEqual((cli.returncode, cli.stdout), (1, b""))
+            self.assertIn(b"journal or WAL", cli.stderr)
+            self.assertEqual(self.log.read_bytes(), journal)
+            self.assertEqual(self.path.read_bytes(), self.before)
+            # Only SQLite may reuse the abandoned journal. Replay the lost edit
+            # and require byte equality with a single uninterrupted transaction.
+            with closing(sqlite3.connect(self.path, timeout=0)) as db:
+                apply(db, native)
+                db.commit()
         self.assertFalse(self.log.exists())
         self.assertEqual(compare(self.root, reference(START, native)), stable)
         if native:
@@ -254,6 +272,24 @@ class Existing(unittest.TestCase):
         rows = reference(START, native + edits)
         self.assertEqual(compare(self.root, rows), compare(expected, rows))
         self.assertEqual(complete(self.root, "shared", []), ["ready"] + [self.shared_rows(rows)] * 2)
+
+    def test_pending_writer_dies_with_sqlite_survivor(self):
+        self.lock_transition("kill", shared=True, kill_first=True)
+
+    def test_pending_writer_dies_with_rattle_survivor(self):
+        self.lock_transition("kill", kill_first=True)
+
+    def test_pending_commit_after_sqlite_reader_death(self):
+        self.lock_transition("commit", kill_first=True)
+
+    def test_pending_rollback_after_sqlite_reader_death(self):
+        self.lock_transition("rollback", kill_first=True)
+
+    def test_pending_commit_after_rattle_reader_death(self):
+        self.lock_transition("commit", shared=True, kill_first=True)
+
+    def test_pending_rollback_after_rattle_reader_death(self):
+        self.lock_transition("rollback", shared=True, kill_first=True)
 
     def test_commit_retry_after_pending_lock(self):
         self.lock_transition("commit")

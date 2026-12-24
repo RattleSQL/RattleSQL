@@ -38,12 +38,29 @@ def check_peer(peer, expected):
 def blocked(folder, args):
     # Opening and closing the database here would release SQLite's process locks.
     result = batches.execute(folder, "commit", args)
-    crash.require(result.returncode == 1 and b"database busy" in result.stderr, result)
+    crash.require(result.returncode == 1 and result.stdout == b"ready\n" and b"database busy" in result.stderr, result)
     crash.require(not (folder / "transfer.db-journal").exists(), "busy writer created a journal")
 
 
 def keys(rows):
     return sorted((rank, rowid) for rowid, rank, _ in rows)
+
+
+def kill_reader(db, folder, args, rows, peer, last):
+    # Both processes have an active statement. Keep the local cursor and
+    # connection alive through SIGKILL so close() cannot mask lock behavior.
+    scan = db.execute(batches.KEYS)
+    head = scan.fetchmany(91)
+    crash.require(head == keys(rows)[:91], "wrong surviving reader head")
+    blocked(folder, args)
+    if last:
+        crash.require(head + scan.fetchall() == keys(rows), "wrong completed scan")
+        blocked(folder, args)
+    crash.kill(peer)
+    if not last:
+        blocked(folder, args)
+        crash.require(head + scan.fetchall() == keys(rows), "wrong surviving reader tail")
+    return scan
 
 
 def hold(db, folder, args, rows, release):
@@ -147,16 +164,19 @@ def run(root, release):
             args = batches.edit(version, [op])
             batches.complete(control, "commit", args)
             count = len(prepared)
-            if release == "peer":
+            if release in ("peer", "kill-first", "kill-last"):
                 peer = peers.enter_context(crash.child(root, "-c", PEER, batches.KEYS, writer=sys.executable))
                 check_peer(peer, keys(before)[:91])
-                interrupted = hold(db, root, args, before, "interrupt")
-                # The first statement has been cancelled. Only the peer still scans.
-                blocked(root, args)
-                crash.resume(peer)
-                check_peer(peer, keys(before)[91:])
+                if release == "peer":
+                    cursor = hold(db, root, args, before, "interrupt")
+                    # The first statement has been cancelled. Only the peer still scans.
+                    blocked(root, args)
+                    crash.resume(peer)
+                    check_peer(peer, keys(before)[91:])
+                else:
+                    cursor = kill_reader(db, root, args, before, peer, release == "kill-last")
             else:
-                interrupted = hold(db, root, args, before, release)
+                cursor = hold(db, root, args, before, release)
             crash.require(len(prepared) == count, "active scans missed the statement cache")
             crash.require(image_bytes() == original, "busy attempt modified database")
             crash.require(db.execute("PRAGMA data_version").fetchone() == prior, "busy version changed")
@@ -164,8 +184,8 @@ def run(root, release):
             # The first retry dies while the journal is still hot. Let the warm
             # connection recover it and compare an independent receipt replay.
             receipt = sequence.stop(root, "commit", args, "synced")
-            if interrupted is not None:
-                interrupted.close()
+            if cursor is not None:
+                cursor.close()
             crash.require(log.exists() and image_bytes() != original, "missing uncommitted resize")
             recovered = crash.fork(root, name + "-undo")
             batches.complete(recovered, "recover", batches.restart(args, receipt))
@@ -191,7 +211,7 @@ def run(root, release):
     return snapshots
 
 
-RELEASES = ("drain", "close", "rollback", "interrupt", "interrupt-tx", "peer")
+RELEASES = ("drain", "close", "rollback", "interrupt", "interrupt-tx", "peer", "kill-first", "kill-last")
 
 
 def summary(result):
@@ -201,8 +221,8 @@ def summary(result):
 
 
 if __name__ == "__main__":
-    print(f"SQLite {sqlite3.sqlite_version} · one connection per run · three cached statements")
-    print("Busy until    Resize    Killed before commit    Killed after commit")
+    print(f"SQLite {sqlite3.sqlite_version} · one persistent connection · three cached statements")
+    print("Reader case   Resize    Killed before commit    Killed after commit")
     for release in RELEASES:
         with TemporaryDirectory(prefix="rattlesql-cursor-") as tmp:
             results = run(Path(tmp), release)
