@@ -115,3 +115,66 @@ class AddedColumns(DatabaseCase):
         self.create("""CREATE TABLE t(id INTEGER, "order" NUMERIC, val INTEGER, PRIMARY KEY(id,"order"));
             INSERT INTO t VALUES(1,2,3); ALTER TABLE t ADD COLUMN added REAL;""")
         self.assertEqual(json.loads(self.cli("SELECT * FROM t")), [1, 2, 3, None])
+
+    def test_integer_defaults_across_record_widths(self):
+        self.create("""
+            CREATE TABLE t(id INTEGER PRIMARY KEY, title TEXT);
+            INSERT INTO t VALUES(1,'old'),(2,'rewrite'),(3,'override');
+            ALTER TABLE t ADD COLUMN score INTEGER DEFAULT (-7);
+            UPDATE t SET score=NULL WHERE id=2;
+            UPDATE t SET score=42 WHERE id=3;
+            ALTER TABLE t ADD COLUMN weight INTEGER NOT NULL DEFAULT + 008;
+            INSERT INTO t(id,title) VALUES(4,'new');
+            INSERT INTO t VALUES(5,'zero',0,0);
+            CREATE INDEX ix ON t(score);
+            CREATE TABLE keys(k INTEGER);
+            INSERT INTO keys VALUES(-7),(42);
+        """)
+        self.compare_queries((
+            "SELECT * FROM t ORDER BY id",
+            "SELECT id FROM t WHERE score IS NULL ORDER BY id",
+            "SELECT id,score,weight FROM t NOT INDEXED WHERE score=-7 ORDER BY id",
+            "SELECT id,score,weight FROM t INDEXED BY ix WHERE score=-7 ORDER BY id",
+            "SELECT id,score FROM t INDEXED BY ix WHERE score=-7 ORDER BY id",
+            "SELECT id,score,weight FROM t ORDER BY weight DESC,id LIMIT 3",
+            "SELECT score,count(*),sum(weight) FROM t GROUP BY score ORDER BY score",
+            "SELECT count(score),sum(score),sum(weight) FROM t",
+            "SELECT id FROM t WHERE score IN (SELECT k FROM keys) ORDER BY id",
+            "SELECT t.id,t.weight FROM keys JOIN t ON keys.k=t.score ORDER BY t.id",
+        ))
+
+    def test_integer_default_limits(self):
+        values = ("0", "-1", "+001", "(- 002)", "((+3))", "-32768", "2147483648",
+                  "9007199254740993", "-9223372036854775808", "+9223372036854775807",
+                  "000000000000000000000000007")
+        for size in (512, 4096, 65536):
+            for value in values:
+                with self.subTest(page_size=size, default=value):
+                    self.create(f"""
+                        CREATE TABLE t(id INTEGER PRIMARY KEY, x TEXT);
+                        WITH RECURSIVE r(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM r WHERE i<101)
+                            INSERT INTO t SELECT i,printf('item%d',i) FROM r;
+                        ALTER TABLE t ADD COLUMN k INTEGER DEFAULT {value};
+                        UPDATE t SET k=NULL WHERE id%4=1;
+                        UPDATE t SET k=-13 WHERE id%4=2;
+                        INSERT INTO t(id,x) VALUES(102,'last');
+                        CREATE INDEX ix ON t(k);
+                    """, size=size)
+                    key = int(value.translate(str.maketrans("", "", "() ")))
+                    self.compare_queries((
+                        "SELECT id,k FROM t ORDER BY id",
+                        "SELECT k,count(*) FROM t GROUP BY k ORDER BY k",
+                        "SELECT id,k FROM t ORDER BY k,id LIMIT 15",
+                        "SELECT id FROM t WHERE k IS NULL ORDER BY id",
+                        f"SELECT x,k FROM t INDEXED BY ix WHERE k={key} ORDER BY id",
+                        "SELECT id FROM t WHERE k IN (-13,0,1) ORDER BY id",
+                        "SELECT x,k FROM t WHERE id IN (1,2,3,4,102) ORDER BY id",
+                    ))
+
+    def test_unsupported_integer_defaults(self):
+        for clause in ("TEXT DEFAULT 7", "REAL DEFAULT 7", "INTEGER DEFAULT 9223372036854775808",
+                       "INTEGER DEFAULT -9223372036854775809", "INTEGER DEFAULT 0x10",
+                       "INTEGER DEFAULT '7'", "INTEGER DEFAULT 7.0", "INTEGER DEFAULT 7e0"):
+            with self.subTest(clause=clause):
+                self.create(f"CREATE TABLE t(a); INSERT INTO t VALUES(1); ALTER TABLE t ADD COLUMN b {clause};")
+                self.cli("SELECT * FROM t", error=True)

@@ -10,9 +10,13 @@ pub struct Table {
     pub leading: Option<(usize, bool)>,
 }
 
+// Only a missing physical slot uses this rule. A stored NULL stays NULL.
+#[derive(Clone, Copy)]
+pub enum Missing { Required, Null, Integer(i64) }
+
 pub struct Column {
     pub stored: usize,
-    pub required: bool, // must have a physical slot even in pre-ALTER records
+    pub missing: Missing,
     pub name: String,
     pub alias: bool,
     pub derived_rowid: bool, // provenance only, never a physical rowid
@@ -176,11 +180,13 @@ fn column(t: &mut Tokens<'_>, stored: usize, keys: &mut Vec<(usize, bool)>) -> C
     let byte_column = text || blob || before_type == t.rest;
     let mut alias = false;
     let mut required = stored == 0;
+    let mut not_null = false;
+    let mut default = None;
     loop {
         if t.eat("constraint") { t.name()?; }
         if t.eat("not") {
             t.expect("null")?;
-            required = true;
+            not_null = true;
         } else if t.eat("primary") {
             t.expect("key")?;
             let desc = t.eat("desc");
@@ -189,11 +195,21 @@ fn column(t: &mut Tokens<'_>, stored: usize, keys: &mut Vec<(usize, bool)>) -> C
             alias = integer && !desc;
             keys.push((stored, desc));
         } else if t.eat("default") {
-            // Only a bare NULL token, optionally wrapped in parentheses,
-            // has the same missing-field semantics as an omitted default.
+            if default.is_some() { return Err("multiple column defaults"); }
             let mut depth = 0usize;
             while t.eat("(") { depth += 1; }
-            t.expect("null")?;
+            default = Some(if t.eat("null") {
+                Missing::Null
+            } else {
+                if !integer { return Err("numeric defaults require INTEGER"); }
+                let negative = t.eat("-");
+                if !negative { t.eat("+"); }
+                let digits = t.next()?;
+                if !digits.bytes().all(|b| b.is_ascii_digit()) { return Err("expected decimal default"); }
+                // Parse the sign and magnitude together so i64::MIN never needs negation.
+                let text = if negative { format!("-{}", digits) } else { digits.to_string() };
+                Missing::Integer(text.parse::<i64>().map_err(|_| "integer default out of range")?)
+            });
             for _ in 0..depth { t.expect(")")?; }
         } else if t.eat("check") {
             skip_check(t)?;
@@ -209,7 +225,9 @@ fn column(t: &mut Tokens<'_>, stored: usize, keys: &mut Vec<(usize, bool)>) -> C
         }
     }
     let byte_equality = collation == Some(Collation::Binary) && byte_column;
-    Ok(Column { name, stored, required, integer, alias, derived_rowid: false, real, decimal, filterable, collation, text, byte_equality })
+    let mut missing = default.unwrap_or(Missing::Null);
+    if required || (not_null && matches!(missing, Missing::Null)) { missing = Missing::Required; }
+    Ok(Column { name, stored, missing, integer, alias, derived_rowid: false, real, decimal, filterable, collation, text, byte_equality })
 }
 
 pub fn columns(ddl: &str) -> Check<Table> {
@@ -245,7 +263,7 @@ pub fn columns(ddl: &str) -> Check<Table> {
     if strict && t.eat(",") { t.expect("without")?; }
     else if !t.eat("without") {
         t.end()?;
-        for &(i, _) in &keys { cols[i].required = true; }
+        for &(i, _) in &keys { cols[i].missing = Missing::Required; }
         return Ok(Table { cols, leading: None });
     }
     t.expect("rowid")?;

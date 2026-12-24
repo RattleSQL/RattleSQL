@@ -240,9 +240,15 @@ def verify(app, previous):
                              "UPDATE Album SET score=8 WHERE AlbumId=4;"
                              "ALTER TABLE Album ADD COLUMN rating INTEGER DEFAULT NULL;"
                              "ALTER TABLE Album ADD COLUMN note TEXT DEFAULT (NULL);"
-                             "UPDATE Album SET rating=0, note='NULL' WHERE AlbumId=4;")
+                             "UPDATE Album SET rating=0, note='NULL' WHERE AlbumId=4;"
+                             "ALTER TABLE Album ADD COLUMN floor_score INTEGER DEFAULT -9223372036854775808;"
+                             "ALTER TABLE Album ADD COLUMN ceiling_score INTEGER NOT NULL DEFAULT (+9223372036854775807);"
+                             "UPDATE Album SET floor_score=NULL, ceiling_score=0 WHERE AlbumId=4;")
             added = [sqlite_case(db, "SELECT AlbumId,score FROM Album WHERE ArtistId=? ORDER BY AlbumId",
                                  [1], [(1, None), (4, 8)], shared=True),
+                     sqlite_case(db, "SELECT AlbumId,floor_score,ceiling_score FROM Album "
+                                 "WHERE ArtistId=? ORDER BY AlbumId", [1],
+                                 [(1, -(2**63), 2**63-1), (4, None, 0)], shared=True),
                      sqlite_case(db, "SELECT AlbumId,rating,note FROM Album WHERE ArtistId=? ORDER BY AlbumId",
                                  [1], [(1, None, None), (4, 0, "NULL")], shared=True),
                      sqlite_case(db, "SELECT count(*),count(rating),count(note) FROM Album WHERE ArtistId=?",

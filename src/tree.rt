@@ -31,7 +31,7 @@ pub struct Bounds {
     pub filter: Option<usize>, // predicate slot instead of the rowid
     pub test: Test,
     pub program: Vec<Step>,
-    pub required: Vec<bool>, // declared rowid-table layout, independent of projection
+    pub missing: Vec<crate::schema::Missing>, // declared rowid-table layout, independent of projection
     pub selected: Vec<bool>, // empty for a full scan
 }
 
@@ -66,7 +66,7 @@ impl Bounds {
     pub fn all() -> Bounds {
         Bounds { low: i64::MIN, high: i64::MAX, desc: false, limit: usize::MAX, offset: 0,
                  count_only: false, access: Access::Table, filter: None, test: Test::Present,
-                 program: Vec::new(), required: Vec::new(), selected: Vec::new() }
+                 program: Vec::new(), missing: Vec::new(), selected: Vec::new() }
     }
 }
 
@@ -253,16 +253,19 @@ pub fn payload(scan: &mut Scan<'_, '_>, cell: &[u8], len: usize, rowid: Option<i
         }
         Ok(bytes)
     })?;
-    // SQLite ADD COLUMN leaves earlier records untouched. The schema parser
-    // rejects all defaults except NULL. Only absent nullable suffixes can become NULL.
-    // Never extend index records or raw page and schema inspections.
-    if rowid.is_some() && !bounds.required.is_empty() {
+    // SQLite ADD COLUMN leaves earlier records untouched. Apply the schema
+    // only to absent trailing slots in table rows, never to secondary keys,
+    // raw inspections, or stored NULLs (including unprojected placeholders).
+    if rowid.is_some() && !bounds.missing.is_empty() {
         let n = row.fields.len();
-        let width = bounds.required.len();
-        if n > width || (n < width && bounds.required[n..].iter().any(|v| *v)) {
-            return Err("record does not match declared columns");
+        if n > bounds.missing.len() { return Err("record does not match declared columns"); }
+        for rule in &bounds.missing[n..] {
+            row.fields.push(match rule {
+                crate::schema::Missing::Required => return Err("record does not match declared columns"),
+                crate::schema::Missing::Null => Value::Null,
+                crate::schema::Missing::Integer(v) => Value::Integer(*v),
+            });
         }
-        while row.fields.len() < width { row.fields.push(Value::Null); }
     }
     Ok(row)
 }
@@ -486,7 +489,7 @@ fn points<F: FnMut(Row) -> Check<Flow>>(db: &Snapshot, root: u32, b: &Bounds, it
         _ => return Err("expected secondary index"),
     };
     probe.selected = b.selected.to_vec();
-    probe.required = b.required.to_vec();
+    probe.missing = b.missing.to_vec();
     probe.desc = b.desc;
     probe.count_only = b.count_only;
     probe.limit = b.limit;
