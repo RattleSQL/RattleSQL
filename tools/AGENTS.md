@@ -126,6 +126,9 @@
   verify cached files too, and run `make bindings-corpus` to compare the CLI, path and image APIs.
   `make bindings-node-corpus` sends the same statements to a separate Node process. Keep its
   typed transport in [corpus.js](../bindings/node/corpus.js) aligned with the SQLite oracle.
+  For cursor_snapshots send one --batch per closed snapshot. Check each path and image result
+  against a fresh SQLite cursor, including types, headers, cancellation and end markers. Keep
+  sidecar refusals path-only. Run make bindings-node.
   Update [the corpus](../docs/corpus.md) with any fixture or oracle change.
 - Keep [the SQL sample](../docs/dialect.md) fixed. Refusals require a diagnostic and no rows.
   Never convert a crash or wrong result into a refusal. Run `make dialect-record` after adding SQL,

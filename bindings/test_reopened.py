@@ -47,6 +47,7 @@ class Recovery(unittest.TestCase):
             seed = Path(tmp) / "seed"
             upgrade_cases.prepare_music(seed, music)
             with upgrade_cases.recovered_music(seed, self.refuse_paths) as paths:
+                self.assertEqual(len(paths), 3)
                 for path in paths:
                     with closing(sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
                         for sql in (upgrade_cases.ARTIST, upgrade_cases.ALBUM):
@@ -109,9 +110,17 @@ class Recovery(unittest.TestCase):
         for sql, params in QUERIES:
             self.compare_query(path, sql, reference, params)
 
-    def test_cursor_snapshots(self):
+    def test_pending_writer(self):
         with TemporaryDirectory() as temp:
-            fixture.cursor_snapshots(Path(temp), self.compare_query)
+            fixture.pending_snapshot(Path(temp), self.compare_query, self.refuse_sidecar)
+
+    def test_cursor_snapshots(self):
+        def compare_batch(path, db, cases):
+            for sql, params in cases:
+                self.compare_query(path, sql, db, params)
+
+        with TemporaryDirectory() as temp:
+            fixture.cursor_snapshots(Path(temp), compare_batch)
 
     def test_rank_race(self):
         with TemporaryDirectory() as temp:

@@ -1,5 +1,6 @@
 """Build the experimental Node-API module and test a local npm install."""
 import argparse
+from functools import partial
 from hashlib import sha256
 import json
 import os
@@ -12,9 +13,9 @@ from tempfile import TemporaryDirectory
 from urllib.request import urlopen
 
 import crash
-from node_corpus import consumer, tagged
+from node_corpus import compare_batch, consumer, tagged
 from fixture import (batch_cases, create, cursor_snapshots, mixed_snapshots, parameter_cases, overlapping_cases,
-                     rank_snapshots, recovered_queue, PARALLEL_SQL, REJECTED, DATA_ERRORS, FAILURES)
+                     pending_snapshot, rank_snapshots, recovered_queue, PARALLEL_SQL, REJECTED, DATA_ERRORS, FAILURES)
 from package import ROOT, inspect_library, license_files, shared_library
 
 CACHE = ROOT / ".local/node"
@@ -122,7 +123,8 @@ def main():
                            cwd=app, env=env, timeout=15, check=True)
 
         recovered_queue(app, compare, refuse_journal)
-        cursor_snapshots(app, compare)
+        pending_snapshot(app, compare, refuse_journal)
+        cursor_snapshots(app, partial(compare_batch, app, env))
         mixed_snapshots(app, compare)
         rank_snapshots(app, compare, refuse_journal)
         if args.catalogue or args.music:

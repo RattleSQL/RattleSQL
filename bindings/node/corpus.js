@@ -4,8 +4,8 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const { query, queryImage, visit, visitImage } = require('rattlesql');
-const [path, sql, args = '[]', rejection, onlyPath] = process.argv.slice(2);
-const params = JSON.parse(args);
+const [path, statement, args = '[]', rejection, onlyPath] = process.argv.slice(2);
+const cases = statement === '--batch' ? JSON.parse(fs.readFileSync(0, 'utf8')) : [[statement, JSON.parse(args)]];
 assert.ok(require.resolve('rattlesql').startsWith(process.cwd() + '/node_modules/rattlesql/'));
 
 function tagged(value) {
@@ -21,7 +21,7 @@ function send(row) {
 
 const sources = [[visit, query, path]];
 if (!onlyPath) sources.push([visitImage, queryImage, fs.readFileSync(path)]);
-for (const [run, read, source] of sources) {
+for (const [sql, params] of cases) for (const [run, read, source] of sources) {
   if (rejection) {
     let calls = 0;
     const unexpected = () => { calls++; };

@@ -14,7 +14,52 @@ def create(path):
     return rows
 
 
-def cursor_snapshots(root, compare):
+def pending_snapshot(root, compare, refuse):
+    """A failed SQLite commit can leave a cold journal beside unchanged rows."""
+    import sys
+    import batches
+    import crash
+
+    folder = root / "pending"
+    folder.mkdir()
+    path = folder / "transfer.db"
+    log = folder / "transfer.db-journal"
+    batches.complete(folder, "commit", batches.encode([], [("insert", *row) for row in batches.START]))
+    original = path.read_bytes()
+    with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True, timeout=0)) as reader:
+        reader.execute("BEGIN")
+        before = reader.execute(batches.TABLE).fetchall()
+        crash.require(before == sorted(batches.START), "unexpected seed")
+        with crash.child(folder, "-c", batches.PENDING_WRITER, "kill", "1", writer=sys.executable) as writer:
+            crash.step(writer, "opened")
+            crash.resume(writer)
+            crash.step(writer, "reserved")
+            crash.resume(writer)
+            crash.step(writer, "pending")
+            crash.kill(writer)
+        crash.require(reader.execute(batches.TABLE).fetchall() == before, "failed commit became visible")
+
+    journal = log.read_bytes()
+    crash.require(journal[:8] == bytes(8) and path.read_bytes() == original, "expected cold journal")
+    refuse(path, batches.TABLE)
+    crash.require((path.read_bytes(), log.read_bytes()) == (original, journal), "refusal changed files")
+
+    edits = [("update", 1, 51, "Aa")]
+    with closing(sqlite3.connect(path.as_uri() + "?mode=rw", uri=True, timeout=0)) as db:
+        crash.require(db.execute(batches.TABLE).fetchall() == before, "wrong rows on reopen")
+        batches.apply(db, edits)
+        db.commit()
+    crash.require(not log.exists(), "SQLite left the journal after retry")
+    committed = path.read_bytes()
+    with closing(sqlite3.connect(":memory:")) as ref:
+        batches.initialize(ref, batches.START)
+        batches.apply(ref, edits)
+        for sql, params in ((batches.TABLE, ()), (batches.KEYS, ()), (batches.CUTOFF, (50, 0))):
+            compare(path, sql, ref, params)
+    crash.require(path.read_bytes() == committed, "consumer changed retried commit")
+
+
+def cursor_snapshots(root, compare_batch):
     """Query closed copies only, after the live SQLite cursor and writer have exited."""
     import batches
     import cursor_resize
@@ -27,17 +72,17 @@ def cursor_snapshots(root, compare):
             before = path.read_bytes()
             with closing(sqlite3.connect(":memory:")) as db:
                 batches.initialize(db, rows)
-                compare(path, batches.TABLE, db, ())
-                compare(path, batches.KEYS, db, ())
-                compare(path, cursor_resize.WINNER, db, (0,))
-                # The promoted key moves back to a leaf. The final page gains or loses one row.
+                cases = [(batches.TABLE, ()), (batches.KEYS, ()), (cursor_resize.WINNER, (0,))]
+                # Check neighbors across the promoted key and the changing last page.
                 for offset in (90, 183):
-                    compare(path, batches.KEYS + " LIMIT ? OFFSET ?", db, (5, offset))
+                    cases.append((batches.KEYS + " LIMIT ? OFFSET ?", (5, offset)))
+                    cases.append(("SELECT id,rank,lag(rank) OVER w AS prev,lead(rank) OVER w AS following_rank "
+                                  "FROM items WINDOW w AS (ORDER BY rank) ORDER BY rank LIMIT ? OFFSET ?", (5, offset)))
                 for hint in ("", " INDEXED BY by_rank"):
-                    compare(path, "SELECT count(*),min(rank),max(rank) FROM items" + hint + " WHERE rank>=?", db, (0,))
-                compare(path, "SELECT id,max(rank) FROM items INDEXED BY by_rank WHERE rank>=?", db, (0,))
-                compare(path, "SELECT count(*),min(id),max(id) FROM items INDEXED BY by_rank "
-                        "WHERE rank>=?", db, (0,))
+                    cases.append(("SELECT count(*),min(rank),max(rank) FROM items" + hint + " WHERE rank>=?", (0,)))
+                cases.append(("SELECT id,max(rank) FROM items INDEXED BY by_rank WHERE rank>=?", (0,)))
+                cases.append(("SELECT count(*),min(id),max(id) FROM items INDEXED BY by_rank WHERE rank>=?", (0,)))
+                compare_batch(path, db, cases)
             if before != path.read_bytes():
                 raise AssertionError(f"consumer changed {snapshot}")
 

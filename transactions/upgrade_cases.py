@@ -118,9 +118,44 @@ def titles(db):
     return tuple(db.execute(query).fetchone()[0] for query in (ARTIST, ALBUM))
 
 
+ARTIST_EDIT = "UPDATE Artist SET Name=? WHERE ArtistId=1"
+ALBUM_EDIT = "UPDATE Album SET Title=? WHERE AlbumId=1"
+BLOCKED_MUSIC = crash.SQLITE_CHILD + """
+db = sqlite3.connect('file:transfer.db?mode=rw', uri=True, timeout=0)
+db.execute('BEGIN IMMEDIATE')
+db.execute(sys.argv[1], [sys.argv[2]])
+db.execute(sys.argv[3], [sys.argv[4]])
+try:
+    db.commit()
+except sqlite3.OperationalError as error:
+    if error.sqlite_errorcode != sqlite3.SQLITE_BUSY or not db.in_transaction:
+        raise
+    pause("pending")
+raise RuntimeError("expected SIGKILL at blocked commit")
+"""
+
+
+def blocked_music(root):
+    folder = root / "pending"
+    folder.mkdir()
+    path = folder / "transfer.db"
+    shutil.copyfile(root / "music.db", path)
+    with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True, timeout=0)) as reader:
+        reader.execute("BEGIN")
+        baseline = titles(reader)
+        with crash.child(folder, "-c", BLOCKED_MUSIC, ARTIST_EDIT, EDITED[0],
+                         ALBUM_EDIT, EDITED[1], writer=sys.executable) as worker:
+            crash.step(worker, "pending")
+            crash.kill(worker)
+        crash.require(titles(reader) == baseline, "blocked edits escaped")
+    crash.require((folder / "transfer.db-journal").read_bytes()[:8] == bytes(8), "expected cold journal")
+    crash.require(path.read_bytes() == (root / "music.db").read_bytes(), "blocked write changed catalogue")
+
+
 def prepare_music(root, source):
     root.mkdir()
     shutil.copyfile(source, root / "music.db")
+    blocked_music(root)
     for cut in ("flushed", "committed"):
         folder = root / cut
         folder.mkdir()
@@ -146,8 +181,9 @@ def recovered_music(seed, refuse):
         original = root / "music.db"
         hot = root / "flushed/transfer.db"
         committed = root / "committed/transfer.db"
+        retried = root / "pending/transfer.db"
         before = images(root)
-        refuse([hot], ARTIST)
+        refuse([hot, retried], ARTIST)
         crash.require(images(root) == before, "driver modified interrupted catalogue")
         with closing(sqlite3.connect(original.as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
             baseline = titles(db)
@@ -158,8 +194,18 @@ def recovered_music(seed, refuse):
                 crash.require(db.execute("PRAGMA integrity_check").fetchall() == [("ok",)], "damaged catalogue")
             crash.require(not path.with_name("transfer.db-journal").exists(), "catalogue journal survived")
         crash.require(hot.read_bytes() == original.read_bytes(), "catalogue rollback drift")
+        with closing(sqlite3.connect(retried.as_uri() + "?mode=rw", uri=True, timeout=0)) as db:
+            crash.require(titles(db) == baseline, "cold journal changed catalogue")
+            db.execute("BEGIN IMMEDIATE")
+            db.execute(ARTIST_EDIT, [EDITED[0]])
+            db.execute(ALBUM_EDIT, [EDITED[1]])
+            db.commit()
+        crash.require(not retried.with_name("transfer.db-journal").exists(), "retry left a journal")
+        with closing(sqlite3.connect(retried.as_uri() + "?mode=ro", uri=True)) as db:
+            crash.require(titles(db) == EDITED, "lost catalogue retry")
+            crash.require(db.execute("PRAGMA integrity_check").fetchall() == [("ok",)], "damaged retry")
         clean = images(root)
-        yield hot, committed
+        yield hot, committed, retried
         crash.require(images(root) == clean, "driver changed recovered catalogue")
 
 

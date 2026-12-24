@@ -354,11 +354,14 @@ def verify(app, previous):
                     with closing(sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
                         clean[str(path)] = [sqlite_case(db, sql, [], shared=True)]
                 with TemporaryDirectory() as refresh, \
-                        upgrade_cases.recovered_music(music, refuse) as (restored, committed), \
+                        upgrade_cases.recovered_music(music, refuse) as (restored, committed, cold_retry), \
                         upgrade_cases.wal_music(app / "music.db", refuse) as wal_paths, \
                         upgrade_cases.retry_music(app / "music.db", refuse) as retries:
                     clean[str(restored)] = catalogue_cases(restored)
                     clean[str(committed)] = catalogue_cases(committed)
+                    clean[str(cold_retry)] = catalogue_cases(cold_retry)
+                    if clean[str(cold_retry)] != clean[str(committed)]:
+                        raise ValueError("retry after blocked commit disagrees with clean commit")
                     changed = {a["name"] for a, b in zip(clean["music.db"], clean[str(committed)]) if a != b}
                     expected = {"artist", "artist albums", "artist search", "album artist"}
                     if clean[str(restored)] != clean["music.db"] or changed != expected:
@@ -472,7 +475,7 @@ def verify(app, previous):
         folder, released = released_packages(app)
         install(folder, py_version, js_version, released)
         result = (f"SQLite {sqlite3.sqlite_version}, four driver/library combinations, "
-                  "16 Chinook queries across 70 snapshots including 44 WAL reuse views, four WAL refusals and schema swaps, "
+                  "16 Chinook queries across 71 snapshots including 44 WAL reuse views, four WAL refusals and schema swaps, "
                   f"65,537 events, eight text ranges, 15 transfer stops (SQLite writer {producer})")
     else:
         py_version, js_version = OLD_PYTHON, OLD_NODE

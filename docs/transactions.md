@@ -546,10 +546,30 @@ are paused. It starts a Rattle contender before the journal appears,
 so the lock test reaches the kernel. A later open would reject the
 sidecar first. The contender cannot change a byte of either file.
 
-Run `make crash-verify` for both outcomes. The test repeats the edits
-on a separate file without contention. After each retry, the table,
-index and complete database must agree. The public reader still
-requires a closed snapshot.
+Now give SQLite and RattleSQL one read lock each. After the first
+failed commit, kill either reader. SQLite retries the same transaction
+and gets `SQLITE_BUSY` again. The survivor still reads the original
+rows and index entries. Once it exits, SQLite can commit or roll back.
+
+What if the SQLite writer dies too? In this small fixture the writer
+never acquired an exclusive lock. The database is unchanged and the
+first eight journal bytes are zero. SQLite reads the old rows and
+leaves the journal in place. The RattleSQL CLI refuses the path, and
+the waiting RattleSQL writer checks again for a journal after taking
+the lock. Neither changes either file.
+
+Run `make crash-verify` to reproduce all three outcomes. In the last
+case SQLite reapplies the lost edit in a new transaction. The resulting
+file matches an uninterrupted commit byte for byte. The public reader
+still requires a closed snapshot.
+
+On a separate disposable copy, `make bindings-test bindings-node` checks
+that Python and Node return `RSQL_OPEN` without calling column or row
+callbacks. SQLite retries the update from rank 50 to 51. Both drivers
+then read the closed file and its byte image. With a cutoff of 50, the
+highest eligible rank now belongs to Europa at 40. The
+[Chinook test](../bindings/README.md#stop-and-retry-a-query) repeats the
+blocked commit with an artist and album edit.
 
 ### Holding a read lock
 
@@ -593,7 +613,7 @@ Interrupting the scan also works, unless the transaction is still open.
 In both cases the next fetch reports `SQLITE_INTERRUPT`. Inside an explicit
 `BEGIN`, the writer still gets `database busy` until the reader rolls back.
 
-Run `make cursor-demo` on Linux to compare six cases.
+Run `make cursor-demo` on Linux to compare eight cases.
 
 | Reader state | What frees the writer |
 | --- | --- |
@@ -603,12 +623,25 @@ Run `make cursor-demo` on Linux to compare six cases.
 | Standalone scan interrupted | Fetch until SQLite reports the interruption |
 | Scan interrupted inside BEGIN | Roll back the read transaction after the interruption |
 | Two processes scanning, one interrupted | Finish the second scan |
+| One reader killed mid-scan, another still scanning | Finish the surviving scan |
+| Last active reader killed mid-scan | The operating system releases its lock |
 
-In the last case each process reads 91 index entries. After the first
+In the two-process interruption case each process reads 91 index entries. After the first
 scan is cancelled, a second write attempt still gets `database busy`.
 The other process reads the rest of the original entries and leaves
 its connection open. The writer can now proceed. After the crashes
 and recovery, that same connection sees the new index on its next scan.
+
+### When a reader dies
+
+Two SQLite processes each read 91 index entries. The RattleSQL writer
+gets `database busy`. Run `make cursor-demo` to change which reader
+releases its lock first.
+
+- **kill-first** sends SIGKILL to one reader. The writer is still busy.
+  The survivor reads every remaining key before the retry succeeds.
+- **kill-last** finishes one scan first. The writer is still busy until
+  SIGKILL stops the remaining reader. The first connection stays open.
 
 The [experiment](../transactions/cursor_resize.py) checks that a busy
 attempt leaves the database unchanged and no journal behind. Once the
@@ -629,10 +662,12 @@ the split commits and disappears after the merge commits.
 The test compares every row, index entry and database byte with separate
 recovery and uninterrupted commit runs on disposable files.
 
-`make bindings-test bindings-node` checks the 24 closed snapshots through
+`make bindings-test bindings-node` checks the 32 closed snapshots through
 Python and Node, by path and by byte image. Each driver reads across the
-key promoted into the index root and the last page of results. Only the
-SQLite connection reads the live file. The public drivers remain read-only.
+key promoted into the index root and the last page of results.
+`lag(rank)` and `lead(rank)` check the neighbors across page boundaries,
+including the missing neighbor after the final row. The public drivers
+remain read-only and never open the live file.
 
 ### Taking turns with SQLite
 

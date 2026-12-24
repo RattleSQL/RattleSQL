@@ -13,9 +13,9 @@ Keep M15 focused on wrong answers and queries needed by those applications. Defe
 [v0.2.0](docs/release.md) ships a read-only CLI and experimental SDK. Keep the [writer](writer/README.md)
 and [transaction harness](docs/transactions.md) confined to disposable files.
 
-**Next action.** Test writer retry after abrupt reader exit in transactions/cursor_resize.py.
-Kill the independent SQLite reader mid-scan while another still holds its lock. Verify busy, release,
-then check split and merge after each crash. Run make cursor-demo crash-verify bindings-test bindings-node.
+**Next action.** Exercise a blocked Chinook commit and retry in one installed driver process per SDK.
+In tools/binding_upgrade.py, bindings/upgrade.py and bindings/node/upgrade.js, reuse the same path after refusal.
+Check no early callbacks and all 16 results after SQLite retries in all four pairings. Run make preview-upgrade.
 Keep existing-file and receipt modes restricted to the canonical items fixture.
 
 ## SQLite replacement gates
@@ -455,7 +455,7 @@ languages and the acceptance details are working proposals.
     Measure the published SDK against [release counters](tools/v0.2.0-work.json). Main can change page visits
     and decoded counts independently. The unassigned issue query now decodes 133 records, down from 134.
   - [x] [SDK upgrades](bindings/README.md#upgrading-the-preview) test the public dev1 and local dev2 drivers
-    on 16 Chinook reads across [70 snapshots](bindings/README.md#two-readers-one-commit). Run make preview-upgrade.
+    on 16 Chinook reads across [71 snapshots](bindings/README.md#two-readers-one-commit). Run make preview-upgrade.
   - v0.2.0 includes the SDK as a separate preview. No registry releases. Track API and ABI changes explicitly.
 
 ## How to iterate

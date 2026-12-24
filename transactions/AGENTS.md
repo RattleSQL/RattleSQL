@@ -17,6 +17,9 @@ owns all Rattle journal and database writes. [The harness](crash.py) owns observ
   new file and its public C API. Check both the flushed and still-cached states. Record both SQLite versions.
 - Keep [SDK upgrade fixtures](upgrade_cases.py) independent across consumers. Check raw controls on
   separate SQLite-only copies. Reopen with SQLite only after checking both files for changes.
+  For a blocked catalogue commit, require SQLITE_BUSY with the transaction open before killing
+  the child. Keep the cold journal beside the unchanged database until both drivers refuse the
+  path on their private copies. Only SQLite retries. Compare with the clean commit on all 16 reads.
   Keep WAL locks in the child. Test live paths only, including a zero-byte WAL. Test the WAL-mode
   byte image only after SQLite closes and removes both sidecars. Run make preview-upgrade.
   For a WAL spill, check the edit bytes and absence of commit markers in the appended frames.
@@ -45,13 +48,18 @@ owns all Rattle journal and database writes. [The harness](crash.py) owns observ
   counts for both scans and WINNER across both crash points in `make cursor-demo`.
   Require SQLITE_INTERRUPT on the pending fetch. Inside BEGIN, retry before rollback to check that
   the transaction still blocks writes. Outside BEGIN, retry without explicitly closing the cursor.
-  Keep the peer process open after draining its scan. Verify the original tail before retry and
+  In peer mode keep the process open after draining its scan. Verify the original tail before retry and
   the entire new index after commit. Use pipe acknowledgements rather than timing assumptions.
+  For kill-first and kill-last, verify both scan heads before SIGKILL and check busy with just
+  one reader. Never close the surviving connection to free its lock. Test both resize directions.
   Keep batches.CUTOFF as the first read in test_mixed to exercise restart through a cached statement.
   Send only closed snapshots to the drivers.
 - For [rollback lock transitions](test_existing.py), probe the reserved and pending bytes
   between process acknowledgements. Start a waiting contender before journal creation
   to reach the lock attempt. Check both commit retry and rollback against an uncontended copy.
+  When killing a reader, require a second SQLITE_BUSY in the same SQLite transaction before
+  releasing the survivor. If the writer also dies, keep the cold journal for SQLite to reuse.
+  Run test_existing.Existing with -k pending and check both reader orders.
   Test both SQLite and Rattle readers. The shared case needs the same rows and index keys
   before and after the failed commit. Probe both ends of the shared range and release on death.
 - Capture [offline replays](capture.py) after SIGKILL and before any recovery. Bundle only the disposable
