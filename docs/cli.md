@@ -2311,11 +2311,12 @@ buffer. For other orders, a LIMIT plus OFFSET of at most 65,536 bounds the
 number of retained candidates.
 
 On `main`, grouping by one or two unindexed columns with `count(*)` or
-`count(column)` keeps one row per distinct combination of integers and NULLs.
+`count(column)` keeps one row per distinct combination of typed values.
 Either or both keys can hold [text or BLOBs](measurements.md#ten-labels) with BINARY collation.
 Text `'a'` and BLOB `X'61'` remain separate. So do `('a','bc')` and `('ab','c')`.
-A REAL key or text under another collation still takes a row per occurrence.
-This preserves the first value in numeric ties. The [million-row example](measurements.md#eight-buckets-without-an-index)
+[Repeated REAL values](measurements.md#numeric-ties) share a counter. Integer 1 and REAL 1.0
+use two counters until sorting combines them into one group with the first value’s type.
+Other declared collations are unsupported for GROUP BY. The [million-row example](measurements.md#eight-buckets-without-an-index)
 uses eight rows for one key and 32 for two keys out of 65,536 available. HAVING and LIMIT apply after counting.
 Each counted column skips its own NULLs. Empty strings and empty BLOBs
 count as values. Up to 16 filtered counts can stream together, including

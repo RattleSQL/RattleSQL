@@ -245,6 +245,30 @@ def label_fixture(path):
         return pages, rows, pairs, dual
 
 
+REAL_COUNTS = ("SELECT reading,count(*),count(*) FILTER (WHERE rowid<=8),"
+               "count(DISTINCT reading) FILTER (WHERE rowid>999998) "
+               "FROM events GROUP BY reading ORDER BY reading")
+
+
+def real_fixture(path):
+    from contextlib import closing
+    with closing(sqlite3.connect(path)) as db:
+        db.executescript("""
+            PRAGMA page_size=4096;
+            CREATE TABLE events(reading);
+            WITH RECURSIVE s(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM s WHERE i<1000000)
+            INSERT INTO events SELECT CASE i%8 WHEN 1 THEN 1.0 WHEN 2 THEN 1 WHEN 3 THEN 2 WHEN 4 THEN 2.0
+                WHEN 5 THEN 1.5 WHEN 6 THEN -0.5 WHEN 7 THEN 9007199254740992.0 ELSE 9007199254740993 END FROM s;
+        """)
+        pages, = db.execute("SELECT count(*) FROM dbstat WHERE name='events'").fetchone()
+        rows = db.execute(REAL_COUNTS).fetchall()
+        expected = [(-0.5, 125000, 1, 0), (1.0, 250000, 2, 0), (1.5, 125000, 1, 0), (2, 250000, 2, 0),
+                    (float(2**53), 125000, 1, 1), (2**53+1, 125000, 1, 1)]
+        if rows != expected or any(type(a[0]) != type(b[0]) for a, b in zip(rows, expected)):
+            raise ValueError(f"unexpected numeric ties: {rows}")
+        return pages, rows
+
+
 def check_summaries(app, env):
     """Compare full passes and two distant lookups through the checked CLI and SDK."""
     from contextlib import closing
@@ -361,6 +385,18 @@ def check_summaries(app, env):
                 print(f"Integer {label} · CLI, Python and Node · {work}")
         if before != fingerprint(path):
             raise ValueError("integer fixture changed")
+
+        path = Path(temp) / "readings.db"
+        pages, rows = real_fixture(path)
+        before = fingerprint(path)
+        with closing(sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
+            answer, work = compare_clients(app, env, node, db, path, path.read_bytes(), REAL_COUNTS, [])
+            if (not answer or answer["rows"] != list(map(list, rows))
+                    or work != {"rows": len(rows), "pages": pages, "decoded": 1_000_000}):
+                raise ValueError(f"unexpected numeric ties: {answer}, {work}")
+            print(f"Numeric ties · CLI, Python and Node · {work}")
+        if before != fingerprint(path):
+            raise ValueError("readings fixture changed")
 
         path = Path(temp) / "labels.db"
         pages, rows, pairs, dual = label_fixture(path)

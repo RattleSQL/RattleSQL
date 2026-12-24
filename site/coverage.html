@@ -737,8 +737,10 @@ WHERE time('not a time');</pre>
       <p>Do <code>'a'</code> and <code>X'61'</code> belong together? SQLite keeps text and binary data
         separate even when the bytes match. A million events with
         <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/measurements.md#ten-labels">ten labels</a>
-        from four sources leave just 40 rows to sort. Even an empty string and an empty BLOB
-        identify different sources.</p>
+        from four sources leave just 40 rows to sort.</p>
+      <p>Group <code>1.0</code> with <code>1</code>. Which type comes back?
+        <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/measurements.md#numeric-ties">A million readings</a>
+        show why the first value matters.</p>
     </details>
     <details class="album-check" id="album-sizes">
       <summary>How does one NULL hide five albums?</summary>

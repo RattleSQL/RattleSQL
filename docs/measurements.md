@@ -558,6 +558,33 @@ DISTINCT can stream on a comparison or when [counting indexed values or rowids](
 An inner sort or join keeps its own limits. Each copied subquery row can
 contain up to 16 MiB of text and BLOBs, including repeated columns.
 
+### Numeric ties
+
+Should a group containing `1.0` and `1` return an integer or a REAL?
+On this table scan, SQLite keeps the first value it sees. A million
+readings repeat the same eight values in a column with no declared type.
+The first four are `1.0`, `1`, `2` and `2.0`. The reader on `main` retains
+eight rows for sorting and returns six groups, including REAL `1.0`
+and integer `2` with 250,000 readings each.
+
+```sql
+SELECT reading, count(*), count(*) FILTER (WHERE rowid <= 8),
+       count(DISTINCT reading) FILTER (WHERE rowid > 999998)
+FROM events GROUP BY reading ORDER BY reading;
+```
+
+The last two readings are `9007199254740992.0` and `9007199254740993`.
+Converting both to doubles would merge them. Each gets its own group
+with 125,000 rows and a 1 in the last column.
+
+The checked CLI read all 3,465 table pages once on a SQLite 3.53.1
+fixture with 4 KiB pages. Peak RSS was 2,360, 2,296 and 2,360 KiB in
+three runs, excluding fixture creation and driver copies.
+Run `make summaries` for the CLI, Python and Node comparisons.
+After `make proof`, run
+`RATTLESQL_BIN=bazel-bin/rattlesql python3 tools/footprint.py --groups`
+to measure memory.
+
 ### Ten labels
 
 A million events have ten distinct labels. Some look identical when
@@ -646,8 +673,7 @@ Buckets 0 through 3 have no labels and still appear in the result.
 
 On `main` the reader evaluates each filter before reusing the row’s
 fields as counters. Only eight rows need sorting.
-The sort limit stays at 65,536 rows. REAL keys still use a row per
-occurrence, so numeric ties retain their first storage class.
+The sort limit stays at 65,536 rows.
 
 Add a second key to split each bucket across four channels.
 

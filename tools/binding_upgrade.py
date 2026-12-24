@@ -226,11 +226,15 @@ def verify(app, previous):
         if preview:
             probes = preview_probes(app, db)
             # The old engine can prepare this query but exhausts the sort buffer during execution.
-            db.executescript("""CREATE TABLE labels(k TEXT,c INTEGER,s TEXT);
+            db.executescript("""CREATE TABLE labels(k TEXT,c INTEGER,s TEXT,r);
                 INSERT INTO labels SELECT CASE rowid%2 WHEN 0 THEN 'a' ELSE X'61' END,nullif((rowid/2)%2,0),
-                    CASE (rowid/2)%2 WHEN 0 THEN '' ELSE X'' END FROM events;""")
+                    CASE (rowid/2)%2 WHEN 0 THEN '' ELSE X'' END,
+                    CASE rowid%4 WHEN 1 THEN 1.0 WHEN 2 THEN 1 WHEN 3 THEN 2 ELSE 2.0 END FROM events;""")
             labels = sqlite_case(db, "SELECT k,count(*) FROM labels GROUP BY k ORDER BY k",
                                  [], [("a", 32768), (b"a", 32769)], shared=True)
+            readings = sqlite_case(db, "SELECT r,count(*),count(*) FILTER (WHERE rowid<=?) "
+                                   "FROM labels GROUP BY r ORDER BY r", [3],
+                                   [(1.0, 32769, 2), (2, 32768, 1)], shared=True)
             dual = sqlite_case(db, "SELECT s,k,count(*),count(k) FILTER (WHERE rowid<=?) "
                                "FROM labels GROUP BY k,s ORDER BY s,k", [3],
                                [("", "a", 16384, 0), ("", b"a", 16385, 1),
@@ -321,7 +325,7 @@ def verify(app, previous):
                 clean = probes.copy()
                 if probe == ("current",):
                     clean["added.db"] = added
-                    clean["test.db"] = [*clean["test.db"], buckets, pairs, labels, mixed, dual]
+                    clean["test.db"] = [*clean["test.db"], buckets, pairs, labels, mixed, dual, readings]
                 for path in paths:
                     with closing(sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
                         clean[str(path)] = [sqlite_case(db, sql, [], shared=True)]
