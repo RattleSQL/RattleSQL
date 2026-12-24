@@ -11,6 +11,30 @@ from support import BINARY, DatabaseCase
 
 
 class GroupTests(DatabaseCase):
+    def test_dual_label_counts(self):
+        self.create("""CREATE TABLE t(a,b,v INTEGER);
+            INSERT INTO t VALUES('a','bc',1),('ab','c',NULL),('a',X'6263',1),(X'61','bc',2),
+                (X'61',X'6263',NULL),('a'||char(0),'b',2),('a',char(0)||'b',1),
+                ('','',NULL),(X'',X'',2),(NULL,'bc',0),('a',NULL,1),(1,'bc',NULL);
+            WITH RECURSIVE s(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM s WHERE i<10000)
+            INSERT INTO t SELECT a,b,v FROM t,s;""")
+        self.compare(
+            "SELECT b,a,count(*),count(a),count(b),count(v) FROM t GROUP BY a,b ORDER BY b,a",
+            "SELECT a,b,count(DISTINCT a) FILTER (WHERE v=1),count(v) FILTER (WHERE b IS NULL) "
+            "FROM t GROUP BY b,a HAVING count(*)>10000 ORDER BY a,b",
+            "SELECT a,count(*) FROM t GROUP BY a,a ORDER BY a",
+        )
+
+    def test_dual_label_limits(self):
+        for size, width, limit in [(4096, 2048, "payload"), (65536, 5, "row or field")]:
+            self.create(f"""CREATE TABLE t(a TEXT,b TEXT);
+                WITH RECURSIVE s(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM s WHERE i<{size})
+                INSERT INTO t SELECT printf('%0{width}d',1),printf('%0{width}d',i) FROM s;
+                INSERT INTO t SELECT * FROM t WHERE rowid=1;
+                INSERT INTO t VALUES('x','');""")
+            self.compare(f"SELECT count(*) FROM t WHERE rowid<={size+1} GROUP BY a,b HAVING count(*)>1")
+            self.assertIn(f"sort {limit} limit", self.cli("SELECT count(*) FROM t GROUP BY b,a LIMIT 1", error=True))
+
     def test_mixed_label_counts(self):
         self.create("""CREATE TABLE t(k,c);
             WITH RECURSIVE s(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM s WHERE i<1000000)
