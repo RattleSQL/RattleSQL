@@ -11,6 +11,32 @@ from support import BINARY, DatabaseCase
 
 
 class GroupTests(DatabaseCase):
+    def test_group_distinct_track(self):
+        self.create("""CREATE TABLE t(artist TEXT COLLATE NOCASE,track COLLATE RTRIM,v INTEGER);
+            WITH RECURSIVE s(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM s WHERE i<1000000)
+            INSERT INTO t SELECT CASE i%4 WHEN 1 THEN 'Echo' WHEN 2 THEN 'ECHO' WHEN 3 THEN 'Solo' END,
+                CASE WHEN i%4<>3 THEN CASE (i/4)%8 WHEN 0 THEN 1.0 WHEN 1 THEN 1 WHEN 2 THEN 'a'
+                    WHEN 3 THEN 'a ' WHEN 4 THEN X'61' WHEN 5 THEN 9007199254740992.0
+                    WHEN 6 THEN 9007199254740993 END END,nullif(i%5,0) FROM s;""")
+        self.compare(
+            "SELECT artist,count(*),count(track),count(DISTINCT track),count(v),count(DISTINCT artist) "
+            "FROM t GROUP BY artist ORDER BY artist",
+            "SELECT artist,count(DISTINCT track) FILTER (WHERE rowid>999980),"
+            "count(DISTINCT track) FILTER (WHERE v IS NULL),count(track) FILTER (WHERE rowid<5) "
+            "FROM t GROUP BY artist ORDER BY count(DISTINCT track),artist",
+            "SELECT artist,count(*) FROM t GROUP BY artist HAVING count(DISTINCT track)=0 ORDER BY artist",
+            "SELECT artist,count(DISTINCT track) FROM t GROUP BY artist COLLATE BINARY ORDER BY artist COLLATE BINARY",
+        )
+
+    def test_group_distinct_track_limits(self):
+        self.create("""CREATE TABLE t(a INTEGER,k TEXT);
+            WITH RECURSIVE s(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM s WHERE i<65536)
+            INSERT INTO t SELECT i%2,printf('%d',(i-1)/2) FROM s;
+            INSERT INTO t VALUES(1,'0'),(2,'0');""")
+        self.compare("SELECT a,count(DISTINCT k),count(k) FROM t WHERE rowid<=65537 GROUP BY a ORDER BY a")
+        self.assertIn("sort row or field limit", self.cli(
+            "SELECT a,count(DISTINCT k) FROM t GROUP BY a LIMIT 1", error=True))
+
     def test_scalar_distinct_stream(self):
         self.create("""CREATE TABLE t(a TEXT COLLATE NOCASE,b TEXT COLLATE RTRIM,k,v INTEGER);
             WITH RECURSIVE s(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM s WHERE i<1000000)
@@ -3302,7 +3328,7 @@ class GroupTests(DatabaseCase):
             "FROM t GROUP BY k ORDER BY k",
         )
         for expr in ("count(DISTINCT a)", "count(DISTINCT a) FILTER (WHERE id>0)"):
-            self.assertIn("sort row or field limit", self.cli(f"SELECT k,{expr} FROM t GROUP BY k", error=True))
+            self.compare(f"SELECT k,{expr} FROM t GROUP BY k ORDER BY k")
 
     def test_unindexed_nullable_ties(self):
         self.create("""CREATE TABLE t(k,a,b);
@@ -3353,8 +3379,7 @@ class GroupTests(DatabaseCase):
             "SELECT k,count(DISTINCT k) FROM (SELECT k FROM t) q GROUP BY k ORDER BY k",
             "SELECT k,count(DISTINCT k) FROM t WHERE id<0 GROUP BY k ORDER BY k",
         )
-        self.assertIn("sort row or field limit", self.cli(
-            "SELECT k,count(DISTINCT k) FROM t GROUP BY k HAVING count(DISTINCT v)>0", error=True))
+        self.compare("SELECT k,count(DISTINCT k) FROM t GROUP BY k HAVING count(DISTINCT v)>0 ORDER BY k")
 
     def test_unindexed_distinct_key_ties(self):
         self.create("""CREATE TABLE t(k,v INTEGER);

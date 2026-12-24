@@ -486,9 +486,10 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   Store each COUNT(column) once per physical argument slot, including hidden
   measures. Preserve both keys, derive rowid counts from weight and sum counters across numeric ties.
   Evaluate each FILTER on the original row before replacing fields. Use independent counters per
-  output, including hidden ones. In grouped counts stream COUNT(DISTINCT k) only for physical grouping keys.
-  Check all tied representatives for a passing non-NULL key. Other DISTINCT arguments still need
-  original rows. Check test_unindexed_distinct_key_ties, test_unindexed_nullable_counts
+  output, including hidden ones. Keep at most two physical slots across GROUP BY and
+  DISTINCT arguments. Sort exact pairs by group only, then deduplicate qualifying argument values
+  under their own collation. Sum weights for ordinary non-NULL argument counts. Keep all-NULL groups.
+  Check test_group_distinct_track_limits, test_unindexed_distinct_key_ties, test_unindexed_nullable_counts
   and test_unindexed_filter_budget for the 16-filter cutoff.
   Check test_unindexed_count_mixed_keys, test_unindexed_pairs, make summaries and footprint.py --groups.
   DISTINCT keeps the first representation of equal values. Restore scan order before checks on

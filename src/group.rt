@@ -970,12 +970,11 @@ fn count_component(row: &Row, labels: &Labels, next: usize) -> (u8, u64) {
     }
 }
 
-fn count_key(row: &Row, by: &[(usize, Direction)], labels: &[Labels], next: usize)
+fn count_key(row: &Row, labels: &[Labels], next: usize)
     -> [(u8, u64); 2] {
     let mut key = [(COUNT_NULL, 0u64); 2];
-    for (i, &(slot, _)) in by.iter().enumerate() {
-        if i == 1 && slot == by[0].0 { continue; }
-        key[i] = count_component(row, &labels[i], next);
+    for (i, column) in labels.iter().enumerate() {
+        key[i] = count_component(row, column, next);
     }
     key
 }
@@ -1109,7 +1108,7 @@ impl DistinctCounts<'_> {
 pub enum Summary<'a> {
     Distinct(DistinctCounts<'a>),
     Scalar(Scalar<'a>, usize),
-    Counts { by: &'a [(usize, Direction)], arguments: Vec<usize>,
+    Counts { extra: Option<usize>, arguments: Vec<usize>,
              labels: Vec<Labels>,
              positions: std::collections::BTreeMap<[(u8, u64); 2], usize>,
              input: Buffer, weights: Vec<i64>, filters: Vec<CountFilter<'a>> },
@@ -1127,11 +1126,11 @@ impl Summary<'_> {
     pub fn step(&mut self, row: &mut Row, real: &[bool]) -> Check<()> {
         let group = match self {
             Self::Distinct(counts) => return counts.step(row, real),
-            Self::Counts { by, labels, arguments, positions, input, weights, filters } => {
+            Self::Counts { labels, arguments, positions, input, weights, filters, .. } => {
                 if row.fields.len() != real.len() { return Err("record does not match declared columns"); }
                 // Only fold identical storage classes. Keep REAL ties in scan order
                 // so the ordinary comparator still chooses the first representation.
-                let key = count_key(row, by, labels, weights.len());
+                let key = count_key(row, labels, weights.len());
                 let prior = positions.get(&key).copied();
                 let i = prior.unwrap_or(weights.len());
                 // Read every predicate before replacing any fields with counts.
@@ -1353,15 +1352,30 @@ impl Groups {
             // At most 16 counters per retained row: 1,048,576 at the row
             // limit. Wider filter lists keep the original buffered path.
             if self.kinds.iter().enumerate().all(|(i, kind)| match kind {
-                Kind::Key | Kind::Count(true) => self.grouped_slot(slots[i]),
+                Kind::Key => self.grouped_slot(slots[i]),
+                Kind::Count(true) => slots[i] < width,
                 Kind::Count(false) => slots[i] <= width,
                 Kind::All | Kind::Constant => true,
                 _ => false,
             }) {
+                // Retain exact (group, argument) pairs but sort by the
+                // original GROUP BY list. Even an all-NULL group survives.
+                let mut retained = Vec::new();
+                for &(k, _) in &self.by {
+                    if !retained.contains(&k) { retained.push(k); }
+                }
+                let mut extra = None;
+                for (i, kind) in self.kinds.iter().enumerate() {
+                    if matches!(kind, Kind::Count(true)) && !retained.contains(&slots[i]) {
+                        if retained.len() == 2 { return None; }
+                        extra = Some(slots[i]);
+                        retained.push(slots[i]);
+                    }
+                }
                 let mut arguments = Vec::new();
                 for (i, kind) in self.kinds.iter().enumerate() {
                     let k = slots[i];
-                    if matches!(kind, Kind::Count(false)) && k < width && !self.grouped_slot(k)
+                    if matches!(kind, Kind::Count(false)) && k < width && !retained.contains(&k)
                             && !arguments.contains(&k) {
                         arguments.push(k);
                     }
@@ -1374,10 +1388,10 @@ impl Groups {
                     } else { None };
                     filters.push(CountFilter { output: *output, argument, predicate, counts: Vec::new() });
                 }
-                let labels = self.by.iter().map(|&(slot, _)| Labels {
+                let labels = retained.into_iter().map(|slot| Labels {
                     slot, text: std::collections::BTreeMap::new(), blobs: std::collections::BTreeMap::new(),
                 }).collect();
-                return Some(Summary::Counts { by: &self.by, labels, arguments, filters,
+                return Some(Summary::Counts { extra, labels, arguments, filters,
                                               positions: std::collections::BTreeMap::new(),
                                               input: Buffer::new(), weights: Vec::new() });
             }
@@ -1484,9 +1498,9 @@ impl Groups {
                 Summary::Distinct(counts) => {
                     self.complete(counts.finish(real), expressions, &mut result, &mut room)?;
                 }
-                Summary::Counts { mut input, labels, weights, filters, .. } => {
+                Summary::Counts { extra, mut input, labels, weights, filters, .. } => {
                     for map in labels { map.restore(&mut input); }
-                    return self.buffered(&input, slots, real, expressions, &weights, &filters);
+                    return self.buffered(&input, slots, real, expressions, &weights, &filters, extra);
                 }
                 Summary::Range { first, current, count, reverse, index_desc, filters, .. } => {
                     let winner = self.selector.ok_or("missing range extremum")?;
@@ -1541,11 +1555,12 @@ impl Groups {
             }
             return Ok(result);
         }
-        self.buffered(input, slots, real, expressions, &[], &[])
+        self.buffered(input, slots, real, expressions, &[], &[], None)
     }
 
     fn buffered(&self, input: &Buffer, slots: &[usize], real: &[bool],
-                expressions: &[(usize, Transform)], weights: &[i64], filters: &[CountFilter<'_>]) -> Check<Buffer> {
+                expressions: &[(usize, Transform)], weights: &[i64], filters: &[CountFilter<'_>],
+                extra: Option<usize>) -> Check<Buffer> {
         let rows = &input.rows;
         let sorted = input.positions(&self.by, real, &[]);
         let mut result = Buffer::new();
@@ -1595,9 +1610,9 @@ impl Groups {
                     // argument values. Deduplicate only qualifying spellings.
                     let k = slots[i];
                     let filter = filters.iter().find(|f| f.output == i);
-                    if ids.len() > 1 && self.by.iter().any(|&(slot, dir)|
+                    if ids.len() > 1 && (extra == Some(k) || self.by.iter().any(|&(slot, dir)|
                             slot == k && dir.collation != crate::sort::Collation::Binary
-                                && dir.collation != self.distinct_order[i].collation) {
+                                && dir.collation != self.distinct_order[i].collation)) {
                         selected.clear();
                         for &id in ids {
                             if !matches!(rows[id].fields[k], Value::Null)
@@ -1623,6 +1638,17 @@ impl Groups {
                     match kind {
                         Kind::All => Value::Integer(count),
                         Kind::Count(false) if slots[i] == real.len() => Value::Integer(count),
+                        Kind::Count(false) if extra == Some(slots[i]) => {
+                            // COUNT(track) needs the weight of each non-NULL
+                            // pair, even when COUNT(DISTINCT track) is filtered.
+                            let mut hits = 0i64;
+                            for &id in ids {
+                                if !matches!(rows[id].fields[slots[i]], Value::Null) {
+                                    hits = hits.checked_add(weights[id]).ok_or("count overflow")?;
+                                }
+                            }
+                            Value::Integer(hits)
+                        }
                         Kind::Count(false) if self.grouped_slot(slots[i]) => {
                             let null = matches!(rows[ids[0]].fields[slots[i]], Value::Null);
                             Value::Integer(if null { 0 } else { count })
