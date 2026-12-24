@@ -12,7 +12,7 @@ pub struct Table {
 
 // Only a missing physical slot uses this rule. A stored NULL stays NULL.
 #[derive(Clone)]
-pub enum Missing { Required, Null, Integer(i64), Text(String) }
+pub enum Missing { Required, Null, Integer(i64), Text(String), Blob(Vec<u8>) }
 
 pub struct Column {
     pub stored: usize,
@@ -202,6 +202,8 @@ fn column(t: &mut Tokens<'_>, stored: usize, keys: &mut Vec<(usize, bool)>) -> C
                 Missing::Null
             } else if text {
                 Missing::Text(t.literal()?)
+            } else if blob {
+                Missing::Blob(t.blob_literal()?.ok_or("expected BLOB default")?)
             } else {
                 if !integer { return Err("numeric defaults require INTEGER"); }
                 let negative = t.eat("-");
@@ -259,9 +261,12 @@ pub fn columns(ddl: &str) -> Check<Table> {
         } else {
             let index = cols.len();
             let col = column(&mut t, index, &mut keys)?;
-            if let Missing::Text(value) = &col.missing {
-                remaining = remaining.checked_sub(value.len()).ok_or("text defaults exceed 64 KiB")?;
-            }
+            let size = match &col.missing {
+                Missing::Text(value) => value.len(),
+                Missing::Blob(value) => value.len(),
+                _ => 0,
+            };
+            remaining = remaining.checked_sub(size).ok_or("column defaults exceed 64 KiB")?;
             cols.push(col);
         }
         if !t.eat(",") { break; }

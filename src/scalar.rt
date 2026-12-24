@@ -436,21 +436,7 @@ fn fallback(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize,
 }
 
 pub fn blob_literal(t: &mut Tokens<'_>) -> Prepared<Option<Value>> {
-    let s = t.rest.trim_start();
-    if s.starts_with("x'") || s.starts_with("X'") {
-        t.next()?;
-        let raw = t.next()?;
-        let hex = &raw[1..raw.len()-1];
-        if !hex.is_ascii() || hex.len() % 2 != 0 { return Err(PrepareError::Sql("invalid BLOB literal")); }
-        let mut bytes = Vec::new();
-        for i in 0..hex.len()/2 {
-            let pair = &hex[2*i..2*i+2];
-            if !pair.as_bytes()[0].is_ascii_hexdigit() { return Err(PrepareError::Sql("invalid BLOB literal")); }
-            bytes.push(u8::from_str_radix(pair, 16).map_err(|_| "invalid BLOB literal")?);
-        }
-        return Ok(Some(Value::Blob(bytes)));
-    }
-    Ok(None)
+    Ok(t.blob_literal()?.map(Value::Blob))
 }
 
 // Restrict table fallbacks to literal values and placeholders. Parsing

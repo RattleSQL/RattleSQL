@@ -115,6 +115,24 @@ impl<'a> Tokens<'a> {
         Ok(unquote(s))
     }
 
+    // The X prefix must touch the opening quote. An empty BLOB is a value.
+    pub fn blob_literal(&mut self) -> Check<Option<Vec<u8>>> {
+        let s = self.rest.trim_start_matches(|c: char| c.is_ascii_whitespace());
+        if !s.starts_with("x'") && !s.starts_with("X'") { return Ok(None); }
+        self.next()?;
+        let raw = self.next()?;
+        let hex = &raw[1..raw.len()-1];
+        if hex.len() % 2 != 0 || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return Err("invalid BLOB literal");
+        }
+        let mut bytes = Vec::with_capacity(hex.len()/2);
+        for i in 0..hex.len()/2 {
+            let pair = &hex[2*i..2*i+2];
+            bytes.push(u8::from_str_radix(pair, 16).map_err(|_| "invalid BLOB literal")?);
+        }
+        Ok(Some(bytes))
+    }
+
     pub fn literal(&mut self) -> Check<String> {
         let s = self.next()?;
         if !s.starts_with('\'') { return Err("expected a string literal"); }

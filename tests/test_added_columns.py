@@ -39,7 +39,8 @@ class AddedColumns(DatabaseCase):
             for sql in queries:
                 with self.subTest(sql=sql):
                     expected = ref.execute(sql).fetchall()
-                    actual = [tuple(json.loads(row)) for row in self.cli(sql).splitlines()]
+                    actual = [tuple(json.loads(row, object_hook=lambda obj: bytes.fromhex(obj["hex"])))
+                              for row in self.cli(sql).splitlines()]
                     self.assertEqual(actual, expected)
                     self.assertEqual([list(map(type, r)) for r in actual], [list(map(type, r)) for r in expected])
 
@@ -238,3 +239,51 @@ class AddedColumns(DatabaseCase):
         self.compare_queries((
             "SELECT label IS NULL AS absent,count(*),count(label) FROM t GROUP BY absent ORDER BY absent",
         ))
+
+    def test_blob_defaults_across_record_widths(self):
+        for literal in ("x''", "X'00'", "x'00ff80'", "X'0102aB'", "X'4e554c4c'"):
+            with self.subTest(literal=literal):
+                self.create(f"""
+                    CREATE TABLE t(id INTEGER PRIMARY KEY, title TEXT);
+                    INSERT INTO t VALUES(1,'old'),(2,'edited'),(3,'override');
+                    ALTER TABLE t ADD COLUMN data BLOB DEFAULT (({literal}));
+                    UPDATE t SET data=NULL WHERE id=2;
+                    UPDATE t SET data=X'FE' WHERE id=3;
+                    ALTER TABLE t ADD COLUMN marker BLOB NOT NULL DEFAULT X'FF';
+                    INSERT INTO t(id,title) VALUES(4,'new');
+                    CREATE INDEX ix ON t(data);
+                    CREATE TABLE keys(k INTEGER);
+                    INSERT INTO keys VALUES(1),(2),(4);
+                """)
+                self.compare_queries((
+                    "SELECT * FROM t ORDER BY id",
+                    "SELECT id,length(data) FROM t ORDER BY id",
+                    "SELECT id FROM t WHERE data IS NULL ORDER BY id",
+                    f"SELECT id,data,marker FROM t NOT INDEXED WHERE data={literal} ORDER BY id",
+                    f"SELECT id,data,marker FROM t INDEXED BY ix WHERE data={literal} ORDER BY id",
+                    f"SELECT id,data FROM t INDEXED BY ix WHERE data={literal} ORDER BY id",
+                    "SELECT data,count(*),count(marker) FROM t GROUP BY data ORDER BY data",
+                    "SELECT t.id,t.data,t.marker FROM keys JOIN t ON keys.k=t.id ORDER BY t.id",
+                ))
+
+    def test_mixed_default_byte_budget(self):
+        for extra in ("", "00"):
+            with self.subTest(extra=extra):
+                self.create(f"""
+                    CREATE TABLE t(a); INSERT INTO t VALUES(1);
+                    ALTER TABLE t ADD COLUMN b TEXT DEFAULT '{"é"*16384}';
+                    ALTER TABLE t ADD COLUMN c BLOB DEFAULT X'{"80"*32768}{extra}';
+                """)
+                if extra:
+                    self.assertIn("64 KiB", self.cli("SELECT a FROM t", error=True))
+                else:
+                    self.compare_queries(("SELECT a FROM t", "SELECT b,c FROM t"))
+
+    def test_invalid_blob_defaults(self):
+        for literal in ("x'1'", "X'zz'", "X'+1'", "x'雪'", "X '00'", "X'00'||X'01'"):
+            with self.subTest(literal=literal):
+                self.create(f"""CREATE TABLE t(a); INSERT INTO t VALUES(1);
+                    PRAGMA writable_schema=ON;
+                    UPDATE sqlite_schema SET sql='CREATE TABLE t(a,b BLOB DEFAULT {literal.replace("'", "''")})'
+                    WHERE name='t';""")
+                self.cli("SELECT a FROM t", error=True)
