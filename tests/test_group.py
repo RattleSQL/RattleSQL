@@ -3069,3 +3069,41 @@ class GroupTests(DatabaseCase):
                      "SELECT k,count(*) FROM t GROUP BY k ORDER BY count(*) DESC,k DESC",
                      "SELECT k,count(*),count(*) FILTER (WHERE v>2) FROM t GROUP BY k ORDER BY k",
                      "SELECT k,count(*),sum(v) FROM t GROUP BY k ORDER BY k")
+
+    def test_unindexed_nullable_counts(self):
+        self.create("""CREATE TABLE t(id INTEGER PRIMARY KEY,k INTEGER,a TEXT,b BLOB);
+            WITH RECURSIVE s(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM s WHERE i<1000000)
+            INSERT INTO t SELECT i,nullif(i%8,0)-4,CASE WHEN i%16<4 THEN '' END,
+                CASE WHEN i%32>=8 THEN X'' END FROM s;""")
+        self.compare(
+            "SELECT k,count(*),count(a),count(b),count(a),count(k),count(id) FROM t GROUP BY k ORDER BY k",
+            "SELECT k,count(b) FROM t GROUP BY k HAVING count(a)=0 ORDER BY count(b),k LIMIT 2 OFFSET 1",
+            "SELECT k,count(a) FROM (SELECT b,k,a FROM t) q GROUP BY k ORDER BY count(b) DESC,k",
+            "SELECT k,count(a) FROM t WHERE id<0 GROUP BY k ORDER BY k",
+        )
+        for expr in ("count(DISTINCT a)", "count(a) FILTER (WHERE id>0)"):
+            self.assertIn("sort row or field limit", self.cli(f"SELECT k,{expr} FROM t GROUP BY k", error=True))
+
+    def test_unindexed_nullable_ties(self):
+        self.create("""CREATE TABLE t(k,a,b);
+            INSERT INTO t VALUES (1.0,NULL,''),(1,0,NULL),(1,X'',NULL),(1.0,NULL,0),
+                (NULL,NULL,NULL),(NULL,NULL,1),(2,NULL,NULL),(2.0,'',NULL),(2,NULL,X'00');""")
+        self.compare("SELECT k,count(a),count(b),count(*) FROM t GROUP BY k ORDER BY k",
+                     "SELECT k,count(a),count(a) FROM t GROUP BY k HAVING count(b)>0 ORDER BY k DESC")
+
+    def test_nullable_counts_discard_payloads(self):
+        # Seventeen separate representatives would retain more than 16 MiB.
+        self.create("""CREATE TABLE t(v BLOB,k INTEGER,id INTEGER PRIMARY KEY) WITHOUT ROWID;
+            WITH RECURSIVE s(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM s WHERE i<17)
+            INSERT INTO t SELECT zeroblob(1048576),i,i FROM s;
+            INSERT INTO t VALUES(NULL,1,18),(X'',2,19);""")
+        self.compare("SELECT k,count(v),count(id) FROM t GROUP BY k ORDER BY k",
+                     "SELECT k FROM t GROUP BY k HAVING count(v)>1 ORDER BY k")
+
+    def test_nullable_counts_left_join(self):
+        self.create("""CREATE TABLE t(id INTEGER PRIMARY KEY,k INTEGER);
+            CREATE TABLE u(id INTEGER PRIMARY KEY,v TEXT);
+            INSERT INTO t VALUES(1,0),(2,0),(3,1),(4,NULL);
+            INSERT INTO u VALUES(1,''),(2,NULL),(4,'four');""")
+        self.compare("SELECT t.k,count(*),count(u.id),count(u.v) FROM t LEFT JOIN u ON t.id=u.id "
+                     "GROUP BY t.k ORDER BY t.k")

@@ -944,7 +944,7 @@ impl RangeFilter<'_> {
 
 pub enum Summary<'a> {
     Scalar(Scalar<'a>, usize),
-    Counts { slot: usize, positions: std::collections::BTreeMap<Option<i64>, usize>,
+    Counts { slot: usize, arguments: Vec<usize>, positions: std::collections::BTreeMap<Option<i64>, usize>,
              input: Buffer, weights: Vec<i64> },
     // The first entry of each endpoint run owns both its storage class
     // and its bare rowid. The most recent suffix is only for validation.
@@ -959,7 +959,7 @@ pub enum Summary<'a> {
 impl Summary<'_> {
     pub fn step(&mut self, row: &mut Row, real: &[bool]) -> Check<()> {
         let group = match self {
-            Self::Counts { slot, positions, input, weights } => {
+            Self::Counts { slot, arguments, positions, input, weights } => {
                 if row.fields.len() != real.len() { return Err("record does not match declared columns"); }
                 // Only fold identical storage classes. Keep REAL ties in scan order
                 // so the ordinary comparator still chooses the first representation.
@@ -971,9 +971,22 @@ impl Summary<'_> {
                 if let Some(key) = key {
                     if let Some(&i) = positions.get(&key) {
                         weights[i] = weights[i].checked_add(1).ok_or("count overflow")?;
+                        for &k in arguments.iter() {
+                            if matches!(row.fields[k], Value::Null) { continue; }
+                            let Value::Integer(n) = &mut input.rows[i].fields[k] else {
+                                return Err("missing column counter");
+                            };
+                            *n = n.checked_add(1).ok_or("count overflow")?;
+                        }
                         return Ok(());
                     }
                     positions.insert(key, weights.len());
+                }
+                // Only the key can be projected directly. Reuse the already
+                // budgeted argument slots and release variable-length payloads.
+                for &k in arguments.iter() {
+                    let present = !matches!(row.fields[k], Value::Null);
+                    row.fields[k] = Value::Integer(if present { 1 } else { 0 });
                 }
                 input.push(Row { id: row.id, fields: std::mem::take(&mut row.fields) }, real.len())?;
                 weights.push(1);
@@ -1132,11 +1145,19 @@ impl Groups {
             && self.computed.is_empty() && self.filters.is_empty() {
             let slot = self.by[0].0;
             if self.kinds.iter().enumerate().all(|(i, kind)| match kind {
-                Kind::Key | Kind::Count(false) => slots[i] == slot,
+                Kind::Key => slots[i] == slot,
+                Kind::Count(false) => slots[i] <= width,
                 Kind::All | Kind::Constant => true,
                 _ => false,
             }) {
-                return Some(Summary::Counts { slot, positions: std::collections::BTreeMap::new(),
+                let mut arguments = Vec::new();
+                for (i, kind) in self.kinds.iter().enumerate() {
+                    let k = slots[i];
+                    if matches!(kind, Kind::Count(false)) && k < width && k != slot && !arguments.contains(&k) {
+                        arguments.push(k);
+                    }
+                }
+                return Some(Summary::Counts { slot, arguments, positions: std::collections::BTreeMap::new(),
                                               input: Buffer::new(), weights: Vec::new() });
             }
         }
@@ -1348,9 +1369,21 @@ impl Groups {
                     // COUNT(key) excludes the entire NULL group.
                     match kind {
                         Kind::All => Value::Integer(count),
-                        Kind::Count(false) => {
+                        Kind::Count(false) if slots[i] == real.len() => Value::Integer(count),
+                        Kind::Count(false) if slots[i] == self.by[0].0 => {
                             let null = matches!(rows[ids[0]].fields[slots[i]], Value::Null);
                             Value::Integer(if null { 0 } else { count })
+                        }
+                        Kind::Count(false) => {
+                            // Numeric ties may combine multiple representatives.
+                            let mut present = 0i64;
+                            for &id in ids {
+                                let Value::Integer(n) = &rows[id].fields[slots[i]] else {
+                                    return Err("missing column counter");
+                                };
+                                present = present.checked_add(*n).ok_or("count overflow")?;
+                            }
+                            Value::Integer(present)
                         }
                         _ => return Err("unexpected weighted aggregate"),
                     }
