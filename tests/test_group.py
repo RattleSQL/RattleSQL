@@ -3081,14 +3081,24 @@ class GroupTests(DatabaseCase):
             "SELECT k,count(a) FROM (SELECT b,k,a FROM t) q GROUP BY k ORDER BY count(b) DESC,k",
             "SELECT k,count(a) FROM t WHERE id<0 GROUP BY k ORDER BY k",
         )
-        for expr in ("count(DISTINCT a)", "count(a) FILTER (WHERE id>0)"):
+        self.compare(
+            "SELECT k,count(a),count(a) FILTER (WHERE b IS NULL),count(a) FILTER (WHERE b IS NOT NULL),"
+            "count(*) FILTER (WHERE id<0) FROM t GROUP BY k ORDER BY k",
+            "SELECT k,count(*) FILTER (WHERE a IS NULL) AS n FROM t GROUP BY k "
+            "HAVING count(b) FILTER (WHERE id<=500000)>0 ORDER BY n DESC,k LIMIT 4 OFFSET 1",
+            "SELECT k,count(k) FILTER (WHERE a IS NOT NULL),count(id) FILTER (WHERE k<0) "
+            "FROM t GROUP BY k ORDER BY k",
+        )
+        for expr in ("count(DISTINCT a)", "count(DISTINCT a) FILTER (WHERE id>0)"):
             self.assertIn("sort row or field limit", self.cli(f"SELECT k,{expr} FROM t GROUP BY k", error=True))
 
     def test_unindexed_nullable_ties(self):
         self.create("""CREATE TABLE t(k,a,b);
             INSERT INTO t VALUES (1.0,NULL,''),(1,0,NULL),(1,X'',NULL),(1.0,NULL,0),
                 (NULL,NULL,NULL),(NULL,NULL,1),(2,NULL,NULL),(2.0,'',NULL),(2,NULL,X'00');""")
-        self.compare("SELECT k,count(a),count(b),count(*) FROM t GROUP BY k ORDER BY k",
+        self.compare("SELECT k,count(a) FILTER (WHERE b IS NULL),count(*) FILTER (WHERE a IS NOT NULL) "
+                     "FROM t GROUP BY k ORDER BY k",
+                     "SELECT k,count(a),count(b),count(*) FROM t GROUP BY k ORDER BY k",
                      "SELECT k,count(a),count(a) FROM t GROUP BY k HAVING count(b)>0 ORDER BY k DESC")
 
     def test_nullable_counts_discard_payloads(self):
@@ -3107,3 +3117,13 @@ class GroupTests(DatabaseCase):
             INSERT INTO u VALUES(1,''),(2,NULL),(4,'four');""")
         self.compare("SELECT t.k,count(*),count(u.id),count(u.v) FROM t LEFT JOIN u ON t.id=u.id "
                      "GROUP BY t.k ORDER BY t.k")
+
+    def test_unindexed_filter_budget(self):
+        self.create("""CREATE TABLE t(id INTEGER PRIMARY KEY,k INTEGER);
+            WITH RECURSIVE s(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM s WHERE i<65537)
+            INSERT INTO t SELECT i,i%3 FROM s;""")
+        def query(size, where=""):
+            counts = ",".join(f"count(*) FILTER (WHERE id<={n})" for n in range(size))
+            return f"SELECT k,{counts} FROM t {where} GROUP BY k ORDER BY k"
+        self.compare(query(16), query(17, "WHERE id<100"))
+        self.assertIn("sort row or field limit", self.cli(query(17), error=True))

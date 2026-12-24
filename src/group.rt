@@ -942,10 +942,19 @@ impl RangeFilter<'_> {
     }
 }
 
+// Each filtered output owns a counter per retained row, even when its
+// argument also appears in a different filtered or unfiltered count.
+pub struct CountFilter<'a> {
+    output: usize,
+    argument: Option<usize>,
+    predicate: &'a [crate::filter::Step],
+    counts: Vec<i64>,
+}
+
 pub enum Summary<'a> {
     Scalar(Scalar<'a>, usize),
     Counts { slot: usize, arguments: Vec<usize>, positions: std::collections::BTreeMap<Option<i64>, usize>,
-             input: Buffer, weights: Vec<i64> },
+             input: Buffer, weights: Vec<i64>, filters: Vec<CountFilter<'a>> },
     // The first entry of each endpoint run owns both its storage class
     // and its bare rowid. The most recent suffix is only for validation.
     Range { first: Option<Row>, current: Option<Row>, last: i64, count: i64,
@@ -959,7 +968,7 @@ pub enum Summary<'a> {
 impl Summary<'_> {
     pub fn step(&mut self, row: &mut Row, real: &[bool]) -> Check<()> {
         let group = match self {
-            Self::Counts { slot, arguments, positions, input, weights } => {
+            Self::Counts { slot, arguments, positions, input, weights, filters } => {
                 if row.fields.len() != real.len() { return Err("record does not match declared columns"); }
                 // Only fold identical storage classes. Keep REAL ties in scan order
                 // so the ordinary comparator still chooses the first representation.
@@ -968,20 +977,29 @@ impl Summary<'_> {
                     Value::Integer(n) => Some(Some(*n)),
                     _ => None,
                 };
-                if let Some(key) = key {
-                    if let Some(&i) = positions.get(&key) {
-                        weights[i] = weights[i].checked_add(1).ok_or("count overflow")?;
-                        for &k in arguments.iter() {
-                            if matches!(row.fields[k], Value::Null) { continue; }
-                            let Value::Integer(n) = &mut input.rows[i].fields[k] else {
-                                return Err("missing column counter");
-                            };
-                            *n = n.checked_add(1).ok_or("count overflow")?;
-                        }
-                        return Ok(());
+                let prior = key.and_then(|k| positions.get(&k).copied());
+                let i = prior.unwrap_or(weights.len());
+                // Read every predicate before replacing any fields with counts.
+                for filter in filters.iter_mut() {
+                    if prior.is_none() { filter.counts.push(0); }
+                    if !crate::filter::qualifies(filter.predicate, row)? { continue; }
+                    if let Some(k) = filter.argument {
+                        if matches!(row.fields[k], Value::Null) { continue; }
                     }
-                    positions.insert(key, weights.len());
+                    filter.counts[i] = filter.counts[i].checked_add(1).ok_or("count overflow")?;
                 }
+                if prior.is_some() {
+                    weights[i] = weights[i].checked_add(1).ok_or("count overflow")?;
+                    for &k in arguments.iter() {
+                        if matches!(row.fields[k], Value::Null) { continue; }
+                        let Value::Integer(n) = &mut input.rows[i].fields[k] else {
+                            return Err("missing column counter");
+                        };
+                        *n = n.checked_add(1).ok_or("count overflow")?;
+                    }
+                    return Ok(());
+                }
+                if let Some(key) = key { positions.insert(key, i); }
                 // Only the key can be projected directly. Reuse the already
                 // budgeted argument slots and release variable-length payloads.
                 for &k in arguments.iter() {
@@ -1142,7 +1160,9 @@ impl Groups {
         // Counts alone can discard duplicate rows. Include hidden HAVING and
         // ORDER BY measures in this test and leave filtered inputs intact.
         if self.explicit && self.by.len() == 1 && self.by[0].0 < width
-            && self.computed.is_empty() && self.filters.is_empty() {
+            && self.computed.is_empty() && self.filters.len() <= 16 {
+            // At most 16 counters per retained row: 1,048,576 at the row
+            // limit. Wider filter lists keep the original buffered path.
             let slot = self.by[0].0;
             if self.kinds.iter().enumerate().all(|(i, kind)| match kind {
                 Kind::Key => slots[i] == slot,
@@ -1157,7 +1177,15 @@ impl Groups {
                         arguments.push(k);
                     }
                 }
-                return Some(Summary::Counts { slot, arguments, positions: std::collections::BTreeMap::new(),
+                let mut filters = Vec::new();
+                for (output, predicate) in &self.filters {
+                    let k = slots[*output];
+                    let argument = if matches!(self.kinds[*output], Kind::Count(false)) && k < width {
+                        Some(k)
+                    } else { None };
+                    filters.push(CountFilter { output: *output, argument, predicate, counts: Vec::new() });
+                }
+                return Some(Summary::Counts { slot, arguments, filters, positions: std::collections::BTreeMap::new(),
                                               input: Buffer::new(), weights: Vec::new() });
             }
         }
@@ -1260,8 +1288,8 @@ impl Groups {
             let mut result = Buffer::new();
             let mut room = BYTES;
             match summary {
-                Summary::Counts { input, weights, .. } => {
-                    return self.buffered(&input, slots, real, expressions, &weights);
+                Summary::Counts { input, weights, filters, .. } => {
+                    return self.buffered(&input, slots, real, expressions, &weights, &filters);
                 }
                 Summary::Range { first, current, count, reverse, index_desc, filters, .. } => {
                     let winner = self.selector.ok_or("missing range extremum")?;
@@ -1316,11 +1344,11 @@ impl Groups {
             }
             return Ok(result);
         }
-        self.buffered(input, slots, real, expressions, &[])
+        self.buffered(input, slots, real, expressions, &[], &[])
     }
 
     fn buffered(&self, input: &Buffer, slots: &[usize], real: &[bool],
-                expressions: &[(usize, Transform)], weights: &[i64]) -> Check<Buffer> {
+                expressions: &[(usize, Transform)], weights: &[i64], filters: &[CountFilter<'_>]) -> Check<Buffer> {
         let rows = &input.rows;
         let sorted = input.positions(&self.by, real, &[]);
         let mut result = Buffer::new();
@@ -1365,6 +1393,10 @@ impl Groups {
                         Some(id) => copy(&rows[id], slots[i], real, &mut room)?,
                         None => Value::Null, // scalar aggregate over empty input
                     }
+                } else if let Some(filter) = filters.iter().find(|f| f.output == i) {
+                    let mut hits = 0i64;
+                    for &id in ids { hits = hits.checked_add(filter.counts[id]).ok_or("count overflow")?; }
+                    Value::Integer(hits)
                 } else if !weights.is_empty() {
                     // COUNT(key) excludes the entire NULL group.
                     match kind {
