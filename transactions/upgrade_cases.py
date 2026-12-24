@@ -140,6 +140,12 @@ def blocked_music(root):
     folder.mkdir()
     path = folder / "transfer.db"
     shutil.copyfile(root / "music.db", path)
+    block_commit(path)
+
+
+def block_commit(path):
+    folder = path.parent
+    original = path.read_bytes()
     with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True, timeout=0)) as reader:
         reader.execute("BEGIN")
         baseline = titles(reader)
@@ -149,7 +155,7 @@ def blocked_music(root):
             crash.kill(worker)
         crash.require(titles(reader) == baseline, "blocked edits escaped")
     crash.require((folder / "transfer.db-journal").read_bytes()[:8] == bytes(8), "expected cold journal")
-    crash.require(path.read_bytes() == (root / "music.db").read_bytes(), "blocked write changed catalogue")
+    crash.require(path.read_bytes() == original, "blocked write changed catalogue")
 
 
 def prepare_music(root, source):
@@ -173,6 +179,55 @@ def prepare_music(root, source):
                 crash.require(titles(db) == EDITED, "both edits must reach disk before the kill")
 
 
+def edit_music(path, previous, target, *, rollback=False):
+    with closing(sqlite3.connect(path.as_uri() + "?mode=rw", uri=True, timeout=0)) as db:
+        crash.require(titles(db) == previous, "unexpected catalogue before edit")
+        db.execute("BEGIN IMMEDIATE")
+        db.execute(ARTIST_EDIT, [target[0]])
+        db.execute(ALBUM_EDIT, [target[1]])
+        crash.require(titles(db) == target, "ineffective catalogue edit")
+        if rollback:
+            db.rollback()
+        else:
+            db.commit()
+    crash.require(not path.with_name("transfer.db-journal").exists(), "edit left a journal")
+    with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as db:
+        crash.require(titles(db) == (previous if rollback else target), "unexpected catalogue after edit")
+        crash.require(db.execute("PRAGMA integrity_check").fetchall() == [("ok",)], "damaged catalogue")
+
+
+def driver_retry(seed, probe):
+    """Keep the reader alive while SQLite changes one disposable file in place."""
+    with TemporaryDirectory() as tmp:
+        root = Path(tmp) / "retry"
+        shutil.copytree(seed / "flushed", root)
+        path = root / "transfer.db"
+        inode = path.stat().st_ino
+        source = seed / "music.db"
+        with closing(sqlite3.connect(source.as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
+            baseline = titles(db)
+
+        def check(stage):
+            before = images(root)
+            probe(path, stage)
+            crash.require(images(root) == before, f"driver modified catalogue at {stage}")
+            crash.require(path.stat().st_ino == inode, "catalogue replaced")
+
+        check("hot")
+        with closing(sqlite3.connect(path.as_uri() + "?mode=rw", uri=True, timeout=0)) as db:
+            crash.require(titles(db) == baseline, "uncommitted catalogue escaped")
+        crash.require(path.read_bytes() == source.read_bytes(), "rollback did not restore original bytes")
+        check("recovered")
+        block_commit(path)
+        check("blocked")
+        edit_music(path, baseline, EDITED)
+        check("retry")
+        edit_music(path, EDITED, baseline, rollback=True)
+        check("rollback")
+        edit_music(path, EDITED, baseline)
+        check("restored")
+
+
 @contextmanager
 def recovered_music(seed, refuse):
     with TemporaryDirectory() as tmp:
@@ -194,16 +249,7 @@ def recovered_music(seed, refuse):
                 crash.require(db.execute("PRAGMA integrity_check").fetchall() == [("ok",)], "damaged catalogue")
             crash.require(not path.with_name("transfer.db-journal").exists(), "catalogue journal survived")
         crash.require(hot.read_bytes() == original.read_bytes(), "catalogue rollback drift")
-        with closing(sqlite3.connect(retried.as_uri() + "?mode=rw", uri=True, timeout=0)) as db:
-            crash.require(titles(db) == baseline, "cold journal changed catalogue")
-            db.execute("BEGIN IMMEDIATE")
-            db.execute(ARTIST_EDIT, [EDITED[0]])
-            db.execute(ALBUM_EDIT, [EDITED[1]])
-            db.commit()
-        crash.require(not retried.with_name("transfer.db-journal").exists(), "retry left a journal")
-        with closing(sqlite3.connect(retried.as_uri() + "?mode=ro", uri=True)) as db:
-            crash.require(titles(db) == EDITED, "lost catalogue retry")
-            crash.require(db.execute("PRAGMA integrity_check").fetchall() == [("ok",)], "damaged retry")
+        edit_music(retried, baseline, EDITED)
         clean = images(root)
         yield hot, committed, retried
         crash.require(images(root) == clean, "driver changed recovered catalogue")

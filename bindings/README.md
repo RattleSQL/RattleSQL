@@ -271,11 +271,21 @@ schema and data as well as size, so this comparison cannot isolate a cause.
 ### Stop and retry a query
 
 `make preview-upgrade` repeats 16 Chinook queries on 71 snapshots in
-Python and Node. One follows [a blocked commit](../docs/transactions.md#when-a-commit-returns-busy).
-SQLite tries to rename an artist and an album while another process reads.
-We kill the writer after the commit returns busy. Both drivers refuse the
-file with its journal attached. After SQLite retries the edits in a fresh
-transaction, all 16 results match the uninterrupted commit.
+Python and Node. A separate test keeps each driver running on the same
+file through two crashes. SQLite does all writes and recovery.
+
+| What happened | What the application sees |
+| --- | --- |
+| Writer killed after flushing uncommitted changes | Open fails before the first column or row |
+| SQLite recovers the file | Original artist and album |
+| Writer killed at a [blocked commit](../docs/transactions.md#when-a-commit-returns-busy) | Open fails again, even though the database bytes never changed |
+| SQLite retries both edits and commits | AC/DC (live) and Live session |
+| SQLite rolls back a rename to the original titles | Both edits remain visible |
+| SQLite commits that rename | All 16 results return to their original values |
+
+Four queries change after the retry. The other twelve must stay identical.
+Each step checks both buffered and streaming calls across all four driver
+and library combinations.
 
 Fifty-six snapshots follow [competing catalogue edits](../docs/wal.md#when-a-retry-needs-a-new-snapshot)
 from a stale read through a retry and restart. Killing the second writer

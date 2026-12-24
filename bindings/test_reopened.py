@@ -38,6 +38,29 @@ class Recovery(unittest.TestCase):
             rattlesql.connect(path)
         self.assertEqual((path.read_bytes(), log.read_bytes()), before)
 
+    def test_driver_retry(self):
+        visits = []
+
+        def probe(path, stage):
+            visits.append((path, stage))
+            for sql in (upgrade_cases.ARTIST, upgrade_cases.ALBUM):
+                if stage in ("hot", "blocked"):
+                    self.refuse_sidecar(path, sql)
+                else:
+                    with closing(sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
+                        self.compare_query(path, sql, db, ())
+
+        with TemporaryDirectory() as tmp:
+            music = Path(tmp) / "music.db"
+            upgrade_cases.small_catalogue(music)
+            before = music.read_bytes()
+            seed = Path(tmp) / "seed"
+            upgrade_cases.prepare_music(seed, music)
+            upgrade_cases.driver_retry(seed, probe)
+            self.assertEqual(len({p for p, _ in visits}), 1)
+            self.assertEqual([s for _, s in visits], ["hot", "recovered", "blocked", "retry", "rollback", "restored"])
+            self.assertEqual(music.read_bytes(), before)
+
     def test_catalogue_recovery(self):
         # Use the same two-page edit as the pinned SDK run without downloading Chinook.
         with TemporaryDirectory() as tmp:

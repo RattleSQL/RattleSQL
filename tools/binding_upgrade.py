@@ -211,6 +211,30 @@ def c_upgrade(app, release, old_lib, library, env, transfers):
     print("C11 · two headers × two libraries · v0 and v1 calls on paths and images passed")
 
 
+def check_retry(app, command, env, fixtures, baseline, committed):
+    # The driver only opens the path when SQLite has stopped. Each acknowledgement
+    # fences the next transaction so a slow reader cannot race a writer.
+    manifest = app / "retry.json"
+    with subprocess.Popen([*command, "retry", manifest], cwd=app, env=env,
+                          stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as driver:
+        def inspect(path, stage):
+            cases = committed if stage in ("retry", "rollback") else baseline
+            if stage not in ("hot", "blocked") and catalogue_cases(path) != cases:
+                raise ValueError(f"SQLite disagrees with the reference at {stage}")
+            manifest.write_text(json.dumps([str(path), stage, cases]))
+            fixtures.crash.resume(driver)
+            fixtures.crash.step(driver, stage)
+
+        try:
+            fixtures.driver_retry(app / "catalogue", inspect)
+            driver.stdin.close()
+            if driver.wait(timeout=10) or driver.stdout.read():
+                raise ValueError(f"unexpected retry exit: {driver.stderr.read()!r}")
+        finally:
+            if driver.poll() is None:
+                driver.kill()
+
+
 def verify(app, previous):
     preview = previous is None
     env = os.environ.copy()
@@ -366,6 +390,8 @@ def verify(app, previous):
                     expected = {"artist", "artist albums", "artist search", "album artist"}
                     if clean[str(restored)] != clean["music.db"] or changed != expected:
                         raise ValueError("expected only the commit to change the catalogue")
+                    check_retry(app, [*command, *probe], env | overrides, upgrade_cases,
+                                clean["music.db"], clean[str(committed)])
                     pinned, latest, checkpoint, *restarts = wal_paths
                     results = {p.stem.removeprefix("restart-"): p for p in restarts}
                     second = results["second"]
@@ -475,7 +501,8 @@ def verify(app, previous):
         folder, released = released_packages(app)
         install(folder, py_version, js_version, released)
         result = (f"SQLite {sqlite3.sqlite_version}, four driver/library combinations, "
-                  "16 Chinook queries across 71 snapshots including 44 WAL reuse views, four WAL refusals and schema swaps, "
+                  "16 Chinook queries across 71 snapshots including 44 WAL reuse views, "
+                  "four WAL refusals, same-process retry and schema swaps, "
                   f"65,537 events, eight text ranges, 15 transfer stops (SQLite writer {producer})")
     else:
         py_version, js_version = OLD_PYTHON, OLD_NODE

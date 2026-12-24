@@ -31,6 +31,21 @@ function checkRefusal(file, closed, statement, params) {
   }
 }
 
+if ((probe === 'released' || probe === 'current') && args[0] === 'retry') {
+  const signal = Buffer.alloc(1);
+  while (fs.readSync(0, signal, 0, 1, null)) {
+    assert.equal(signal.toString(), '+');
+    const [file, stage, cases] = JSON.parse(fs.readFileSync(args[1], 'utf8'));
+    if (stage === 'hot' || stage === 'blocked') {
+      for (const test of cases) checkRefusal(file, false, test.sql, test.params.map(unpack));
+    } else {
+      checkProbes(query, visit, file, cases);
+    }
+    fs.writeSync(1, stage + '\n');
+  }
+  process.exit(0);
+}
+
 if (probe === 'hot' || probe === 'wal-header') {
   const [statement, ...files] = args;
   assert(files.length);

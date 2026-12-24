@@ -13,9 +13,9 @@ Keep M15 focused on wrong answers and queries needed by those applications. Defe
 [v0.2.0](docs/release.md) ships a read-only CLI and experimental SDK. Keep the [writer](writer/README.md)
 and [transaction harness](docs/transactions.md) confined to disposable files.
 
-**Next action.** Exercise a blocked Chinook commit and retry in one installed driver process per SDK.
-In tools/binding_upgrade.py, bindings/upgrade.py and bindings/node/upgrade.js, reuse the same path after refusal.
-Check no early callbacks and all 16 results after SQLite retries in all four pairings. Run make preview-upgrade.
+**Next action.** Take the same installed SDK processes through a SQLite WAL-mode transition in driver_retry.
+In transactions/upgrade_cases.py and tools/binding_upgrade.py check path refusal while WAL is live and after close.
+Switch back to DELETE in SQLite and match all 16 Chinook reads on the same inode. Run make preview-upgrade.
 Keep existing-file and receipt modes restricted to the canonical items fixture.
 
 ## SQLite replacement gates
@@ -166,8 +166,8 @@ languages and the acceptance details are working proposals.
 
 - [ ] M14. Application transactions and driver stability.
   - Require recovery, locking (make cursor-demo), durability and mixed-engine evidence before application writes.
-  - Revisit M8 with an explicit ABI policy and migration tests across supported runtimes. Exercise commit,
-    rollback, busy errors and cancellation through the same small application in Python and Node.
+  - [Installed drivers](bindings/README.md#stop-and-retry-a-query) survive SQLite recovery, a blocked commit,
+    retry and rollback in one process per SDK. Define ABI policy and test migration across supported runtimes.
 
 - [ ] M15. Broader SQL on the same snapshots.
   - [Compound reads](docs/dialect.md#compound-ordering), [join costs](docs/measurements.md#adjacent-ids)

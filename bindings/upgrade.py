@@ -171,6 +171,18 @@ assert package.is_relative_to(Path(sys.prefix).resolve())
 library = (package / "librattlesql.so" if mode in ("old", "new") else Path(mode)).resolve()
 assert Path(rattlesql._lib._name).resolve() == library
 assert str(library) in Path("/proc/self/maps").read_text()
+if len(probe) == 3 and probe[1] == "retry":
+    engine, _, manifest = probe
+    while sys.stdin.buffer.read(1) == b"+":
+        path, stage, cases = json.loads(Path(manifest).read_text())
+        for case in cases:
+            if stage in ("hot", "blocked"):
+                check_refusal(path, "hot", case["sql"], list(map(unpack, case["params"])))
+            else:
+                check_probe(case, rattlesql.query, rattlesql.visit, path, engine)
+        print(stage, flush=True)
+    sys.exit(0)
+
 if probe and probe[0] in ("hot", "wal-header"):
     reason, statement, *paths = probe
     assert paths

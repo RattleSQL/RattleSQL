@@ -24,6 +24,8 @@ separate Bazel package and never change a checked target's proof mode to satisfy
   closed snapshot after independent recovery. Never recover a database inside an adapter.
   For the cold journal in pending_snapshot, require path refusal before callbacks. Compare both
   sources only after SQLite retries the edit and closes the database. Run test_pending_writer.
+  In make preview-upgrade, keep the installed driver alive across driver_retry stages on one inode.
+  Acknowledge each stage only after both path APIs finish. A fresh process can hide stale results.
   For queue restarts, fork each undo stop from the same synced pair. Check path-only RSQL_OPEN
   before replay and both sources afterwards. Run test_shared_priority_split and make bindings-node.
 - Classify failures where they occur. Preserve the distinction between a bad literal and the same
