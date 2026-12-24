@@ -162,6 +162,10 @@ def index_groups(monitor, path):
 
 
 def grouped_counts(monitor, path, baseline):
+    plays = path.with_name("plays.db")
+    pages, rows = scale.collated_fixture(plays)
+    answer = "".join(json.dumps(row, separators=(",", ":"), ensure_ascii=False) + "\n" for row in rows)
+    measure(monitor, plays, "Collated", scale.COLLATED_COUNTS, ROWS, pages, answer)
     readings = path.with_name("readings.db")
     pages, rows = scale.real_fixture(readings)
     answer = "".join(json.dumps(row, separators=(",", ":")) + "\n" for row in rows)

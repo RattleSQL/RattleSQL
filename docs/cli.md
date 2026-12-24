@@ -136,7 +136,8 @@ On main, ORDER BY inherits BINARY, NOCASE or RTRIM from a source column, includi
 through an alias or output position. Calculated results default to BINARY.
 Override individual keys before ASC or DESC. For example, [compare](dialect.md#sorting-names)
 `ORDER BY Name COLLATE NOCASE, ArtistId` with `ORDER BY Name, ArtistId`.
-This changes the order of the result. GROUP BY and DISTINCT still require BINARY.
+This changes result order only. [Grouping](#grouping-by-spelling) uses the column declaration.
+SELECT DISTINCT still requires BINARY.
 
 Set NULL placement independently for each term, including inside ordered
 aggregates. For example, list [credited tracks](dialect.md#sorting-missing-credits)
@@ -2032,7 +2033,8 @@ SELECT AlbumId, count(*) AS tracks, sum(Milliseconds) AS duration
 FROM Track GROUP BY AlbumId ORDER BY duration DESC, AlbumId LIMIT 10;
 ```
 
-Group by up to eight BINARY columns or their one-based output positions.
+Group by up to eight columns or their one-based output positions.
+See [grouping by spelling](#grouping-by-spelling) for NOCASE and RTRIM limits.
 Order groups by a group key, aggregate, output name or position. The ordering key can
 stay outside the result. Pagination applies to groups.
 NULL keys form one group. An empty input produces no groups.
@@ -2316,13 +2318,13 @@ Either or both keys can hold [text or BLOBs](measurements.md#ten-labels) with BI
 Text `'a'` and BLOB `X'61'` remain separate. So do `('a','bc')` and `('ab','c')`.
 [Repeated REAL values](measurements.md#numeric-ties) share a counter. Integer 1 and REAL 1.0
 use two counters until sorting combines them into one group with the first value’s type.
-Other declared collations are unsupported for GROUP BY. The [million-row example](measurements.md#eight-buckets-without-an-index)
+The [million-row example](measurements.md#eight-buckets-without-an-index)
 uses eight rows for one key and 32 for two keys out of 65,536 available. HAVING and LIMIT apply after counting.
 Each counted column skips its own NULLs. Empty strings and empty BLOBs
 count as values. Up to 16 filtered counts can stream together, including
 those used only in HAVING or ORDER BY. A group with no matches returns
 zero for that count. With `GROUP BY a,b`, both `count(DISTINCT a)` and
-`count(DISTINCT b)` also stream.
+`count(DISTINCT b)` also stream for BINARY keys.
 A later row can qualify even when the first row fails the filter.
 Wider filter lists and DISTINCT on other columns need the original rows.
 
@@ -2392,6 +2394,24 @@ Use `NOT INDEXED` to compare the table scan.
 SELECT ArtistId, count(*) AS albums FROM Album
 GROUP BY ArtistId HAVING count(*) >= 10 ORDER BY albums DESC, ArtistId;
 ```
+
+#### Grouping by spelling
+
+On `main`, plain GROUP BY columns can inherit NOCASE or RTRIM on a single
+rowid table with no indexes. Use `FROM plays NOT INDEXED` if the table has
+indexes. NOCASE folds ASCII letters. RTRIM ignores trailing spaces but keeps
+tabs. Neither changes BLOBs.
+
+```sql
+SELECT artist, region, count(*) FROM plays
+GROUP BY artist, region ORDER BY artist, region;
+```
+
+[One million plays](measurements.md#grouping-by-spelling) illustrate the limit.
+Each exact spelling takes a slot before sorting combines equivalent keys.
+The first spelling survives in these counts. Explicit COLLATE in GROUP BY,
+joins, derived inputs and windows remain unsupported for these collations.
+DISTINCT aggregates and MIN or MAX on a non-BINARY column still fail.
 
 #### Comparing two aggregates
 

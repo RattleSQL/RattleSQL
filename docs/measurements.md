@@ -558,6 +558,34 @@ DISTINCT can stream on a comparison or when [counting indexed values or rowids](
 An inner sort or join keeps its own limits. Each copied subquery row can
 contain up to 16 MiB of text and BLOBs, including repeated columns.
 
+### Grouping by spelling
+
+A million plays repeat eight artist and region pairs. The table declares
+`artist TEXT COLLATE NOCASE` and `region TEXT COLLATE RTRIM`.
+The reader on `main` sorts eight rows and returns six groups.
+
+```sql
+SELECT artist, region, count(*), count(*) FILTER (WHERE rowid <= 8)
+FROM events GROUP BY artist, region ORDER BY artist, region;
+```
+
+| Artist spellings | Region spellings | Plays per group | Groups |
+| --- | --- | ---: | ---: |
+| `Echo`, `ECHO` | `'UK '`, `'UK'` | 250,000 | 1 |
+| `Echo`, `ECHO` | `'US'` | 250,000 | 1 |
+| `Écho`, `écho` | UK and US | 125,000 | 4 |
+
+NOCASE folds ASCII letters only. RTRIM ignores trailing spaces, so the
+first group returns the original `'Echo'` and `'UK '` from the first play.
+The filtered count returns 2 in each Echo group and 1 in each other group.
+
+The checked CLI visited all 3,868 table pages once on SQLite 3.53.1
+with 4 KiB pages. Peak RSS was 2,296 KiB in each of three runs,
+excluding fixture creation and driver copies. Run `make summaries` to
+compare the CLI, Python and Node with SQLite. After `make proof`, run
+`RATTLESQL_BIN=bazel-bin/rattlesql python3 tools/footprint.py --groups`
+for memory. See [limits](cli.md#grouping-by-spelling).
+
 ### Numeric ties
 
 Should a group containing `1.0` and `1` return an integer or a REAL?

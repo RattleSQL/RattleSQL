@@ -232,6 +232,11 @@ def verify(app, previous):
                     CASE rowid%4 WHEN 1 THEN 1.0 WHEN 2 THEN 1 WHEN 3 THEN 2 ELSE 2.0 END FROM events;""")
             labels = sqlite_case(db, "SELECT k,count(*) FROM labels GROUP BY k ORDER BY k",
                                  [], [("a", 32768), (b"a", 32769)], shared=True)
+            db.executescript("""CREATE TABLE plays(a TEXT COLLATE NOCASE,b TEXT COLLATE RTRIM);
+                INSERT INTO plays SELECT CASE rowid%2 WHEN 1 THEN 'Echo' ELSE 'ECHO' END,
+                    CASE rowid%2 WHEN 1 THEN 'UK ' ELSE 'UK' END FROM events;""")
+            plays = sqlite_case(db, "SELECT a,b,count(*),count(*) FILTER (WHERE rowid<=?) "
+                                "FROM plays GROUP BY a,b", [3], [("Echo", "UK ", 65537, 3)], shared=True)
             readings = sqlite_case(db, "SELECT r,count(*),count(*) FILTER (WHERE rowid<=?) "
                                    "FROM labels GROUP BY r ORDER BY r", [3],
                                    [(1.0, 32769, 2), (2, 32768, 1)], shared=True)
@@ -325,7 +330,7 @@ def verify(app, previous):
                 clean = probes.copy()
                 if probe == ("current",):
                     clean["added.db"] = added
-                    clean["test.db"] = [*clean["test.db"], buckets, pairs, labels, mixed, dual, readings]
+                    clean["test.db"] = [*clean["test.db"], buckets, pairs, labels, mixed, dual, readings, plays]
                 for path in paths:
                     with closing(sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
                         clean[str(path)] = [sqlite_case(db, sql, [], shared=True)]

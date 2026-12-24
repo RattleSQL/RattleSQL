@@ -269,6 +269,32 @@ def real_fixture(path):
         return pages, rows
 
 
+COLLATED_COUNTS = ("SELECT artist,region,count(*),count(*) FILTER (WHERE rowid<=8) "
+                   "FROM events GROUP BY artist,region ORDER BY artist,region")
+
+
+def collated_fixture(path):
+    from contextlib import closing
+    with closing(sqlite3.connect(path)) as db:
+        db.executescript("""
+            PRAGMA page_size=4096;
+            CREATE TABLE events(artist TEXT COLLATE NOCASE,region TEXT COLLATE RTRIM);
+            WITH RECURSIVE s(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM s WHERE i<1000000)
+            INSERT INTO events SELECT CASE i%4 WHEN 1 THEN 'Echo' WHEN 2 THEN 'ECHO'
+                WHEN 3 THEN 'Écho' ELSE 'écho' END,
+                CASE (i-1)%8 WHEN 0 THEN 'UK ' WHEN 1 THEN 'UK'
+                WHEN 2 THEN 'UK' WHEN 3 THEN 'UK ' ELSE 'US' END FROM s;
+        """)
+        pages, = db.execute("SELECT count(*) FROM dbstat WHERE name='events'").fetchone()
+        rows = db.execute(COLLATED_COUNTS).fetchall()
+        expected = [("Echo", "UK ", 250000, 2), ("Echo", "US", 250000, 2),
+                    ("Écho", "UK", 125000, 1), ("Écho", "US", 125000, 1),
+                    ("écho", "UK ", 125000, 1), ("écho", "US", 125000, 1)]
+        if rows != expected:
+            raise ValueError(f"unexpected collated counts: {rows}")
+        return pages, rows
+
+
 def check_summaries(app, env):
     """Compare full passes and two distant lookups through the checked CLI and SDK."""
     from contextlib import closing
@@ -386,17 +412,19 @@ def check_summaries(app, env):
         if before != fingerprint(path):
             raise ValueError("integer fixture changed")
 
-        path = Path(temp) / "readings.db"
-        pages, rows = real_fixture(path)
-        before = fingerprint(path)
-        with closing(sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
-            answer, work = compare_clients(app, env, node, db, path, path.read_bytes(), REAL_COUNTS, [])
-            if (not answer or answer["rows"] != list(map(list, rows))
-                    or work != {"rows": len(rows), "pages": pages, "decoded": 1_000_000}):
-                raise ValueError(f"unexpected numeric ties: {answer}, {work}")
-            print(f"Numeric ties · CLI, Python and Node · {work}")
-        if before != fingerprint(path):
-            raise ValueError("readings fixture changed")
+        for name, fixture_fn, sql in (("Numeric ties", real_fixture, REAL_COUNTS),
+                                      ("Collated", collated_fixture, COLLATED_COUNTS)):
+            path = Path(temp) / f"{name}.db"
+            pages, rows = fixture_fn(path)
+            before = fingerprint(path)
+            with closing(sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
+                answer, work = compare_clients(app, env, node, db, path, path.read_bytes(), sql, [])
+                if (not answer or answer["rows"] != list(map(list, rows))
+                        or work != {"rows": len(rows), "pages": pages, "decoded": 1_000_000}):
+                    raise ValueError(f"unexpected {name}: {answer}, {work}")
+                print(f"{name} · CLI, Python and Node · {work}")
+            if before != fingerprint(path):
+                raise ValueError(f"{name} fixture changed")
 
         path = Path(temp) / "labels.db"
         pages, rows, pairs, dual = label_fixture(path)

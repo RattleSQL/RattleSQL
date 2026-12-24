@@ -13,9 +13,9 @@ Keep M15 focused on wrong answers and queries needed by those applications. Defe
 [v0.2.0](docs/release.md) ships a read-only CLI and experimental SDK. Keep the [writer](writer/README.md)
 and [transaction harness](docs/transactions.md) confined to disposable files.
 
-**Next action.** Support declared NOCASE and RTRIM on plain GROUP BY columns in src/sql.rt and src/group.rt.
-Use sort::collated for ties. Keep BINARY-only index shortcuts guarded and preserve the first spelling per group.
-Test ASCII, embedded zeros, BLOBs, FILTER and the row limit in test_group.py. Run make verify summaries.
+**Next action.** Support explicit COLLATE on plain GROUP BY terms in src/sql.rt and src/group.rt.
+Keep key binding independent of direction. Test conflicting declared, grouping and output collations.
+Compare repeated slots, LIMIT and the pinned group-by-key-collate-limit case. Run make verify summaries.
 Keep existing-file and receipt modes restricted to the canonical items fixture.
 
 ## SQLite replacement gates
