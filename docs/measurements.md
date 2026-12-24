@@ -558,6 +558,38 @@ DISTINCT can stream on a comparison or when [counting indexed values or rowids](
 An inner sort or join keeps its own limits. Each copied subquery row can
 contain up to 16 MiB of text and BLOBs, including repeated columns.
 
+### Unique artists
+
+How many artists and regions appear in a million plays? On `main`, the
+reader answers both questions and two filtered counts in a single table
+scan. Neither fixture has an index.
+
+```sql
+SELECT count(*), count(DISTINCT artist), count(DISTINCT region),
+       count(DISTINCT artist) FILTER (WHERE rowid <= 2),
+       count(DISTINCT region) FILTER (WHERE rowid > 999998)
+FROM events;
+```
+
+| Column rules | Artists | Regions | Artists in first two plays | Regions in last two |
+| --- | ---: | ---: | ---: | ---: |
+| BINARY on both | 4 | 3 | 2 | 1 |
+| NOCASE artist, RTRIM region | 3 | 2 | 1 | 1 |
+
+The first two plays name `Echo` and `ECHO`. Only NOCASE treats them as one.
+The final two plays add no new regions to the full count, but both still
+qualify for the last count. The reader keeps the first four rows, which
+contain all four artist spellings and both UK spellings, plus the first US
+row. Later matches update the filters without taking another slot.
+
+The checked CLI visited all 3,868 table pages once per SQLite 3.53.1
+fixture with 4 KiB pages. Peak RSS in three runs was 2,452, 2,260 and
+2,260 KiB for BINARY and 2,260, 2,324 and 2,324 KiB for NOCASE and RTRIM.
+This excludes fixture creation and driver copies. Run `make summaries`
+to compare the CLI, Python and Node with SQLite. After `make proof`, run
+`RATTLESQL_BIN=bazel-bin/rattlesql python3 tools/footprint.py --groups`
+for memory. See [limits](cli.md#counting-unique-values).
+
 ### Grouping by spelling
 
 A million plays repeat eight artist and region pairs. The table declares

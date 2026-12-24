@@ -61,7 +61,7 @@ checks all eight albums at every slider position separately from the fixed queri
 The query needs a complete BINARY index on one column of a rowid
 table. Other counts can use that key, the rowid or `*`. A key range or
 IN list can narrow the scan. Each FILTER may test the key and rowid.
-For a stored column without a suitable index the sort buffer still limits the input to 65,536 rows.
+Without an index, [scalar counts](cli.md#counting-unique-values) can retain up to 65,536 rows of new values.
 See [a million tickets](measurements.md#counting-distinct-tickets) for memory use.
 
 ### One track left

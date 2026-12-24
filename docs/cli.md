@@ -1463,8 +1463,9 @@ of aggregates before HAVING and pagination. A single `count(*)` or
 `count(1)` without HAVING can stream, even inside `length` or `typeof`.
 On `main`, COUNT, SUM, AVG and TOTAL can also [stream](measurements.md#a-million-rows-one-summary)
 together, including with FILTER, HAVING and a window on the summary.
-DISTINCT on a [comparison](#counting-comparisons) can stream too. On a derived
-input other DISTINCT arguments, MIN, MAX and list aggregates still require a buffer.
+DISTINCT on a [comparison](#counting-comparisons) and [distinct counts](#counting-unique-values)
+on BINARY columns can stream too. Other DISTINCT arguments, MIN, MAX and list
+aggregates on a derived input still require a buffer.
 
 To count albums of each size, group twice. The CTE emits one row per
 album. The outer query groups those rows by their track count.
@@ -2284,7 +2285,8 @@ A lone `count(*)`, `count()` or `count(1)` can use the count shortcut
 even with a numeric operand, as in `count(*) - 1`. On `main`, a single summary
 using COUNT, SUM, AVG or TOTAL can exceed 65,536 input rows. With DISTINCT,
 [comparison arguments](#counting-comparisons) can stream, as can a
-[count of indexed values or rowids](indexes.md#counting-distinct-albums).
+[count of indexed values or rowids](indexes.md#counting-distinct-albums)
+and [distinct counts without an index](#counting-unique-values).
 On a rowid table the summary can include [MIN and MAX of the rowid](indexes.md#resuming-an-import)
 or its INTEGER PRIMARY KEY alias. Each FILTER can leave its own result NULL.
 On a [forced index range](indexes.md#a-million-entries-two-winning-rows),
@@ -2395,6 +2397,28 @@ SELECT ArtistId, count(*) AS albums FROM Album
 GROUP BY ArtistId HAVING count(*) >= 10 ORDER BY albums DESC, ArtistId;
 ```
 
+#### Counting unique values
+
+On `main`, a count-only query without GROUP BY can count several distinct
+columns in one scan. [One million plays](measurements.md#unique-artists)
+fit without an index.
+
+```sql
+SELECT count(*), count(DISTINCT artist), count(DISTINCT region),
+       count(DISTINCT artist) FILTER (WHERE rowid <= 2)
+FROM events;
+```
+
+A row takes a slot only if it adds a new non-NULL value to at least one
+qualifying count. Filters on the same column share the value but record
+matches independently. Different spellings and integer and REAL versions
+of a number can take separate slots before the final comparison.
+
+The scan shares the existing 65,536-row, field and 16 MiB payload limits
+across columns. It supports up to 64 internal outputs, including hidden
+counts used by HAVING or ORDER BY. Wider plans and mixtures with other
+aggregates can still require the full input buffer.
+
 #### Grouping by spelling
 
 On `main`, each plain GROUP BY column inherits its declared collation.
@@ -2414,7 +2438,7 @@ Declare `artist TEXT COLLATE NOCASE` and the same query counts one artist.
 [Compare both queries](measurements.md#grouping-by-spelling) on a million plays.
 
 Grouped counts keep one slot per exact spelling before sorting combines
-equivalent keys. Scalar distinct counts and counts on non-grouping columns
+equivalent keys. Grouped distinct counts on non-grouping columns still
 buffer the input and can reach the 65,536-row limit.
 
 Explicit grouping overrides, non-BINARY grouping and non-BINARY distinct

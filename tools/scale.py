@@ -269,6 +269,19 @@ def real_fixture(path):
         return pages, rows
 
 
+PLAY_TOTALS = ("SELECT count(*),count(DISTINCT artist),count(DISTINCT region),"
+               "count(DISTINCT artist) FILTER (WHERE rowid<=2),"
+               "count(DISTINCT region) FILTER (WHERE rowid>999998) FROM events")
+
+
+def play_totals(db, explicit):
+    rows = db.execute(PLAY_TOTALS).fetchall()
+    expected = [(1000000, 4, 3, 2, 1)] if explicit else [(1000000, 3, 2, 1, 1)]
+    if rows != expected:
+        raise ValueError(f"unexpected play totals: {rows}")
+    return rows
+
+
 COLLATED_COUNTS = ("SELECT artist,region,count(*),count(DISTINCT artist),count(DISTINCT region),"
                    "count(DISTINCT artist) FILTER (WHERE rowid<=1) "
                    "FROM events GROUP BY artist,region ORDER BY artist,region")
@@ -440,11 +453,16 @@ def check_summaries(app, env):
             pages, rows = fixture_fn(path)
             before = fingerprint(path)
             with closing(sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
-                answer, work = compare_clients(app, env, node, db, path, path.read_bytes(), sql, [])
-                if (not answer or answer["rows"] != list(map(list, rows))
-                        or work != {"rows": len(rows), "pages": pages, "decoded": 1_000_000}):
-                    raise ValueError(f"unexpected {name}: {answer}, {work}")
-                print(f"{name} · CLI, Python and Node · {work}")
+                queries = [(name, sql, rows)]
+                if sql in (COLLATED_COUNTS, EXPLICIT_COUNTS):
+                    queries.append((name + " totals", PLAY_TOTALS, play_totals(db, sql == EXPLICIT_COUNTS)))
+                image = path.read_bytes()
+                for label, query, expected in queries:
+                    answer, work = compare_clients(app, env, node, db, path, image, query, [])
+                    if (not answer or answer["rows"] != list(map(list, expected))
+                            or work != {"rows": len(expected), "pages": pages, "decoded": 1_000_000}):
+                        raise ValueError(f"unexpected {label}: {answer}, {work}")
+                    print(f"{label} · CLI, Python and Node · {work}")
             if before != fingerprint(path):
                 raise ValueError(f"{name} fixture changed")
 

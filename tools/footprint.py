@@ -170,6 +170,12 @@ def grouped_counts(monitor, path, baseline):
     pages, rows = scale.explicit_fixture(explicit)
     answer = "".join(json.dumps(row, separators=(",", ":"), ensure_ascii=False) + "\n" for row in rows)
     measure(monitor, explicit, "Explicit", scale.EXPLICIT_COUNTS, ROWS, pages, answer)
+    for name, source in (("Declared", plays), ("Binary", explicit)):
+        with closing(sqlite3.connect(source.as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
+            totals = scale.play_totals(db, source == explicit)
+            visits, = db.execute("SELECT count(*) FROM dbstat WHERE name='events'").fetchone()
+        answer = json.dumps(totals[0], separators=(",", ":")) + "\n"
+        measure(monitor, source, name, scale.PLAY_TOTALS, ROWS, visits, answer)
     readings = path.with_name("readings.db")
     pages, rows = scale.real_fixture(readings)
     answer = "".join(json.dumps(row, separators=(",", ":")) + "\n" for row in rows)
