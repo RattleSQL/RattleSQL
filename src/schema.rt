@@ -11,8 +11,8 @@ pub struct Table {
 }
 
 // Only a missing physical slot uses this rule. A stored NULL stays NULL.
-#[derive(Clone, Copy)]
-pub enum Missing { Required, Null, Integer(i64) }
+#[derive(Clone)]
+pub enum Missing { Required, Null, Integer(i64), Text(String) }
 
 pub struct Column {
     pub stored: usize,
@@ -200,6 +200,8 @@ fn column(t: &mut Tokens<'_>, stored: usize, keys: &mut Vec<(usize, bool)>) -> C
             while t.eat("(") { depth += 1; }
             default = Some(if t.eat("null") {
                 Missing::Null
+            } else if text {
+                Missing::Text(t.literal()?)
             } else {
                 if !integer { return Err("numeric defaults require INTEGER"); }
                 let negative = t.eat("-");
@@ -239,6 +241,8 @@ pub fn columns(ddl: &str) -> Check<Table> {
     let mut cols = Vec::new();
     let mut keys = Vec::new();
     let mut override_collation = false;
+    // Bound the total bytes a short record can inherit across all columns.
+    let mut remaining = 65536usize;
     loop {
         if t.eat("constraint") { t.name()?; }
         if t.eat("primary") {
@@ -254,7 +258,11 @@ pub fn columns(ddl: &str) -> Check<Table> {
             name_list(&mut t)?;
         } else {
             let index = cols.len();
-            cols.push(column(&mut t, index, &mut keys)?);
+            let col = column(&mut t, index, &mut keys)?;
+            if let Missing::Text(value) = &col.missing {
+                remaining = remaining.checked_sub(value.len()).ok_or("text defaults exceed 64 KiB")?;
+            }
+            cols.push(col);
         }
         if !t.eat(",") { break; }
     }

@@ -260,10 +260,16 @@ pub fn payload(scan: &mut Scan<'_, '_>, cell: &[u8], len: usize, rowid: Option<i
         let n = row.fields.len();
         if n > bounds.missing.len() { return Err("record does not match declared columns"); }
         for rule in &bounds.missing[n..] {
+            let i = row.fields.len();
             row.fields.push(match rule {
                 crate::schema::Missing::Required => return Err("record does not match declared columns"),
                 crate::schema::Missing::Null => Value::Null,
                 crate::schema::Missing::Integer(v) => Value::Integer(*v),
+                crate::schema::Missing::Text(v) => {
+                    if selected.is_empty() || (i < selected.len() && selected[i]) {
+                        Value::Text(v.to_string())
+                    } else { Value::Null }
+                },
             });
         }
     }

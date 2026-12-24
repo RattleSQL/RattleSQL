@@ -3729,7 +3729,7 @@ fn exists_query(t: &mut Tokens<'_>, schema: &[Row], outer: &Table, visible: &Sco
         resolve(&table, &field.column.ok_or("expected column")?)?;
     }
     let mut bounds = Bounds::all();
-    bounds.missing = table.cols.iter().map(|c| c.missing).collect();
+    bounds.missing = table.cols.iter().map(|c| c.missing.clone()).collect();
     let pair = subquery_filter(t, outer, visible, &table, &scope, params, next, &mut bounds.program)?;
     let residual = !bounds.program.is_empty();
     plan_filter(&mut bounds, &table)?;
@@ -3796,7 +3796,7 @@ fn membership_query(t: &mut Tokens<'_>, schema: &[Row], outer: &Table, visible: 
     };
     let width = table.cols.len();
     let mut bounds = Bounds::all();
-    bounds.missing = table.cols.iter().map(|c| c.missing).collect();
+    bounds.missing = table.cols.iter().map(|c| c.missing.clone()).collect();
     let pair = subquery_filter(t, outer, visible, &table, &scope, params, next, &mut bounds.program)?;
     t.expect(")")?;
     // Check before plan_filter can move predicates into table bounds. A complete
@@ -4688,7 +4688,7 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
     scope.labels = aliases;
     let visible = &scope;
     let mut bounds = Bounds::all();
-    bounds.missing = cols.iter().map(|c| c.missing).collect();
+    bounds.missing = cols.iter().map(|c| c.missing.clone()).collect();
     let mut equality = false;
     let mut membership = None;
     let filtered = t.eat("where");

@@ -178,3 +178,63 @@ class AddedColumns(DatabaseCase):
             with self.subTest(clause=clause):
                 self.create(f"CREATE TABLE t(a); INSERT INTO t VALUES(1); ALTER TABLE t ADD COLUMN b {clause};")
                 self.cli("SELECT * FROM t", error=True)
+
+    def test_text_defaults_across_record_widths(self):
+        for value in ("", "NULL", "O'Brien", "雪🎵", "007", " 'a', (b)\n"):
+            with self.subTest(value=value):
+                literal = "'" + value.replace("'", "''") + "'"
+                self.create(f"""
+                    CREATE TABLE t(id INTEGER PRIMARY KEY, title TEXT);
+                    INSERT INTO t VALUES(1,'old'),(2,'rewrite'),(3,'override');
+                    ALTER TABLE t ADD COLUMN label TEXT DEFAULT (({literal}));
+                    UPDATE t SET label=NULL WHERE id=2;
+                    UPDATE t SET label='other' WHERE id=3;
+                    ALTER TABLE t ADD COLUMN tag VARCHAR(30) NOT NULL DEFAULT 'it''s 雪';
+                    INSERT INTO t(id,title) VALUES(4,'new');
+                    CREATE INDEX ix ON t(label);
+                    CREATE TABLE keys(k INTEGER);
+                    INSERT INTO keys VALUES(1),(2),(4);
+                """)
+                self.compare_queries((
+                    "SELECT * FROM t ORDER BY id",
+                    "SELECT id,length(label) FROM t ORDER BY id",
+                    "SELECT id FROM t WHERE label IS NULL ORDER BY id",
+                    f"SELECT id,label,tag FROM t NOT INDEXED WHERE label={literal} ORDER BY id",
+                    f"SELECT id,label,tag FROM t INDEXED BY ix WHERE label={literal} ORDER BY id",
+                    f"SELECT id,label FROM t INDEXED BY ix WHERE label={literal} ORDER BY id",
+                    "SELECT label,count(*),count(tag) FROM t GROUP BY label ORDER BY label",
+                    "SELECT t.id,t.label,t.tag FROM keys JOIN t ON keys.k=t.id ORDER BY t.id",
+                ))
+
+    def test_text_default_budget_counts_decoded_bytes_per_table(self):
+        for extra in ("", "a"):
+            with self.subTest(extra=extra):
+                self.create(f"""
+                    CREATE TABLE t(a); INSERT INTO t VALUES(1);
+                    ALTER TABLE t ADD COLUMN b TEXT DEFAULT '{"é"*16384}';
+                    ALTER TABLE t ADD COLUMN c TEXT DEFAULT '{"''"*32768}{extra}';
+                """)
+                if extra:
+                    self.assertIn("default", self.cli("SELECT a FROM t", error=True))
+                else:
+                    self.compare_queries(("SELECT a FROM t", "SELECT b,c FROM t"))
+
+    def test_unsupported_text_defaults(self):
+        for clause in ('TEXT DEFAULT "NULL"', "TEXT DEFAULT ('a'||'b')", "BLOB DEFAULT 'abc'",
+                       "TEXT DEFAULT X'61'", "TEXT DEFAULT CURRENT_TIMESTAMP"):
+            with self.subTest(clause=clause):
+                self.create(f"CREATE TABLE t(id INTEGER PRIMARY KEY, b {clause}); INSERT INTO t DEFAULT VALUES;")
+                self.cli("SELECT id FROM t", error=True)
+
+    def test_stream_inherited_labels_without_materializing_wide_suffix(self):
+        self.create(f"""
+            CREATE TABLE t(id INTEGER PRIMARY KEY);
+            WITH RECURSIVE r(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM r WHERE i<1000000)
+                INSERT INTO t SELECT i FROM r;
+            ALTER TABLE t ADD COLUMN label TEXT DEFAULT 'O''Brien 🎵';
+            UPDATE t SET label=NULL WHERE id%10000=0;
+            ALTER TABLE t ADD COLUMN unused TEXT DEFAULT '{"z"*65520}';
+        """)
+        self.compare_queries((
+            "SELECT label IS NULL AS absent,count(*),count(label) FROM t GROUP BY absent ORDER BY absent",
+        ))
