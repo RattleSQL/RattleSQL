@@ -2017,6 +2017,7 @@ class GroupTests(DatabaseCase):
                        WITH RECURSIVE s(i) AS (VALUES(0) UNION ALL SELECT i+1 FROM s WHERE i<65536)
                        INSERT INTO t SELECT i,CASE WHEN i%3>0 THEN i END,i%5 FROM s;""")
         self.compare(
+            "SELECT count(*) FROM t GROUP BY v",
             "SELECT 'summary',count(*),sum(id),NULL,avg(v),x'ff' FROM t",
             "SELECT 'summary',count(*),sum(id) FROM (SELECT id FROM t)",
             "SELECT 'summary',count(*),count(*) OVER (),sum(id) FROM t",
@@ -2041,7 +2042,7 @@ class GroupTests(DatabaseCase):
         )
         for sql in (
             "SELECT sum(DISTINCT v) FROM t",
-            "SELECT count(*) FROM t GROUP BY v",
+            "SELECT count(*) FROM t GROUP BY v HAVING sum(id)>0",
             "SELECT v<=25000 AS early,count(DISTINCT v) FROM t GROUP BY 1 ORDER BY 1",
             "SELECT v<=25000 AS early,id,count(*) FROM t GROUP BY 1 ORDER BY 1",
             "SELECT id,sum(v) FROM t",
@@ -3037,3 +3038,34 @@ class GroupTests(DatabaseCase):
         self.compare("SELECT n,count(v),sum(v),min(id) FROM t WHERE id>2 GROUP BY n ORDER BY n",
                      "SELECT n, id, count(*) FROM t WHERE v IS NOT NULL GROUP BY 1,2 ORDER BY 2",
                      "SELECT sum(v) FROM t WHERE n='a'")
+
+    def test_unindexed_integer_counts(self):
+        self.create("""CREATE TABLE t(id INTEGER PRIMARY KEY,k INTEGER);
+            WITH RECURSIVE s(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM s WHERE i<1000000)
+            INSERT INTO t SELECT i,nullif(i%8,0)-4 FROM s;""")
+        self.compare(
+            "SELECT k,count(*) FROM t GROUP BY k ORDER BY k",
+            "SELECT k,count(k),count(*) FROM t GROUP BY k ORDER BY k DESC NULLS FIRST",
+            "SELECT k,count(*) AS n FROM t GROUP BY k HAVING n>100000 ORDER BY n,k LIMIT 3 OFFSET 2",
+            "SELECT count(*) FROM (SELECT k FROM t) q GROUP BY k ORDER BY 1",
+            "SELECT k,count(*) FROM t WHERE id<0 GROUP BY k ORDER BY k",
+            "SELECT k,count(*) FROM t WHERE id>10 GROUP BY k ORDER BY count(*) DESC,k",
+        )
+
+    def test_unindexed_count_budget(self):
+        self.create("""CREATE TABLE t(k INTEGER);
+            WITH RECURSIVE s(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM s WHERE i<65536)
+            INSERT INTO t SELECT nullif(i,1) FROM s;
+            INSERT INTO t VALUES(NULL),(2),(2),(65537);""")
+        self.compare("SELECT k,count(*) FROM t WHERE rowid<=65539 GROUP BY k HAVING count(*)>1 ORDER BY k")
+        self.assertIn("sort row or field limit", self.cli(
+            "SELECT k,count(*) FROM t GROUP BY k ORDER BY k LIMIT 1", error=True))
+
+    def test_unindexed_count_mixed_keys(self):
+        self.create("""CREATE TABLE t(k,v INTEGER);
+            INSERT INTO t VALUES(1.0,1),(1,2),(1,3),(2,4),(2.0,5),(2,6),(NULL,7),(NULL,8),
+                (X'00',9),('1',10),(X'00',11),(1.5,12),(-9223372036854775808,13),(9223372036854775807,14);""")
+        self.compare("SELECT k,count(*),count(k) FROM t GROUP BY k ORDER BY k",
+                     "SELECT k,count(*) FROM t GROUP BY k ORDER BY count(*) DESC,k DESC",
+                     "SELECT k,count(*),count(*) FILTER (WHERE v>2) FROM t GROUP BY k ORDER BY k",
+                     "SELECT k,count(*),sum(v) FROM t GROUP BY k ORDER BY k")

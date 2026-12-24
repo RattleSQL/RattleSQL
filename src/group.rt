@@ -944,6 +944,8 @@ impl RangeFilter<'_> {
 
 pub enum Summary<'a> {
     Scalar(Scalar<'a>, usize),
+    Counts { slot: usize, positions: std::collections::BTreeMap<Option<i64>, usize>,
+             input: Buffer, weights: Vec<i64> },
     // The first entry of each endpoint run owns both its storage class
     // and its bare rowid. The most recent suffix is only for validation.
     Range { first: Option<Row>, current: Option<Row>, last: i64, count: i64,
@@ -957,6 +959,26 @@ pub enum Summary<'a> {
 impl Summary<'_> {
     pub fn step(&mut self, row: &mut Row, real: &[bool]) -> Check<()> {
         let group = match self {
+            Self::Counts { slot, positions, input, weights } => {
+                if row.fields.len() != real.len() { return Err("record does not match declared columns"); }
+                // Only fold identical storage classes. Keep REAL ties in scan order
+                // so the ordinary comparator still chooses the first representation.
+                let key = match &row.fields[*slot] {
+                    Value::Null => Some(None),
+                    Value::Integer(n) => Some(Some(*n)),
+                    _ => None,
+                };
+                if let Some(key) = key {
+                    if let Some(&i) = positions.get(&key) {
+                        weights[i] = weights[i].checked_add(1).ok_or("count overflow")?;
+                        return Ok(());
+                    }
+                    positions.insert(key, weights.len());
+                }
+                input.push(Row { id: row.id, fields: std::mem::take(&mut row.fields) }, real.len())?;
+                weights.push(1);
+                return Ok(());
+            }
             Self::Range { first, current, last, count, reverse, index_desc, filters, room } => {
                 let [key, Value::Integer(id)] = &row.fields[..] else { return Err("invalid covering entry"); };
                 if matches!(key, Value::Null) { return Err("NULL in index interval"); }
@@ -1104,6 +1126,20 @@ impl Groups {
     }
 
     pub fn stream(&self, slots: &[usize], width: usize) -> Option<Summary<'_>> {
+        // Counts alone can discard duplicate rows. Include hidden HAVING and
+        // ORDER BY measures in this test and leave filtered inputs intact.
+        if self.explicit && self.by.len() == 1 && self.by[0].0 < width
+            && self.computed.is_empty() && self.filters.is_empty() {
+            let slot = self.by[0].0;
+            if self.kinds.iter().enumerate().all(|(i, kind)| match kind {
+                Kind::Key | Kind::Count(false) => slots[i] == slot,
+                Kind::All | Kind::Constant => true,
+                _ => false,
+            }) {
+                return Some(Summary::Counts { slot, positions: std::collections::BTreeMap::new(),
+                                              input: Buffer::new(), weights: Vec::new() });
+            }
+        }
         let mut count = 1;
         if self.explicit {
             if self.by.is_empty() || self.by.len() > 2 { return None; }
@@ -1203,6 +1239,9 @@ impl Groups {
             let mut result = Buffer::new();
             let mut room = BYTES;
             match summary {
+                Summary::Counts { input, weights, .. } => {
+                    return self.buffered(&input, slots, real, expressions, &weights);
+                }
                 Summary::Range { first, current, count, reverse, index_desc, filters, .. } => {
                     let winner = self.selector.ok_or("missing range extremum")?;
                     let mut fields = Vec::new();
@@ -1256,6 +1295,11 @@ impl Groups {
             }
             return Ok(result);
         }
+        self.buffered(input, slots, real, expressions, &[])
+    }
+
+    fn buffered(&self, input: &Buffer, slots: &[usize], real: &[bool],
+                expressions: &[(usize, Transform)], weights: &[i64]) -> Check<Buffer> {
         let rows = &input.rows;
         let sorted = input.positions(&self.by, real, &[]);
         let mut result = Buffer::new();
@@ -1278,6 +1322,10 @@ impl Groups {
                     return Err("ambiguous numeric group on table fallback");
                 }
             }
+            let mut count = 0i64;
+            if !weights.is_empty() {
+                for &id in ids { count = count.checked_add(weights[id]).ok_or("count overflow")?; }
+            }
             let mut chosen = Running::new();
             let mut key_row = ids.first().copied();
             if let Some(i) = self.selector {
@@ -1295,6 +1343,16 @@ impl Groups {
                     match key_row {
                         Some(id) => copy(&rows[id], slots[i], real, &mut room)?,
                         None => Value::Null, // scalar aggregate over empty input
+                    }
+                } else if !weights.is_empty() {
+                    // COUNT(key) excludes the entire NULL group.
+                    match kind {
+                        Kind::All => Value::Integer(count),
+                        Kind::Count(false) => {
+                            let null = matches!(rows[ids[0]].fields[slots[i]], Value::Null);
+                            Value::Integer(if null { 0 } else { count })
+                        }
+                        _ => return Err("unexpected weighted aggregate"),
                     }
                 } else if Some(i) == self.selector {
                     chosen.value(kind, rows, slots[i], real, &mut room)?

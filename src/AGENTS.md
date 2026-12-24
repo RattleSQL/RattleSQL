@@ -463,6 +463,9 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   Compare both directions and a NULL prefix with test_offset_probes and test_offset_join_boundaries.
 - Keep [grouping](group.rt) and sorting on the same SQLite comparator. Separate scalar empty input
   from an empty grouping, handle NULL per function and check integer overflow. Group and aggregate before OFFSET.
+  Summary::Counts folds only identical integer or NULL keys. Retain other storage classes in scan
+  order for numeric ties. Every measure, including hidden ones, must depend only on key and weight.
+  Check test_unindexed_count_mixed_keys, make summaries and footprint.py --groups.
   DISTINCT keeps the first representation of equal values. Restore scan order before checks on
   running sums or pagination. Deduplicate each aggregate input independently in its group.
   Resolve the selector before remapping slots. Only visible plain columns may take a representative
