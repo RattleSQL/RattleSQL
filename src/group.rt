@@ -959,22 +959,23 @@ const COUNT_INTEGER: u8 = 1;
 const COUNT_REAL: u8 = 2;
 const COUNT_LABEL: u8 = 3;
 
+fn count_component(row: &Row, labels: &Labels, next: usize) -> (u8, u64) {
+    match &row.fields[labels.slot] {
+        Value::Null => (COUNT_NULL, 0),
+        Value::Integer(n) => (COUNT_INTEGER, *n as u64),
+        // Both zeros share a counter. Keep the first sign in the row.
+        Value::Real(x) => (COUNT_REAL, if *x == 0.0 { 0 } else { x.to_bits() }),
+        // SQLite collation resolves different spellings after the scan.
+        Value::Text(_) | Value::Blob(_) => (COUNT_LABEL, labels.find(row).unwrap_or(next) as u64),
+    }
+}
+
 fn count_key(row: &Row, by: &[(usize, Direction)], labels: &[Labels], next: usize)
     -> [(u8, u64); 2] {
     let mut key = [(COUNT_NULL, 0u64); 2];
     for (i, &(slot, _)) in by.iter().enumerate() {
         if i == 1 && slot == by[0].0 { continue; }
-        match &row.fields[slot] {
-            Value::Null => {}
-            Value::Integer(n) => key[i] = (COUNT_INTEGER, *n as u64),
-            // Both zeros share a counter. Keep the first sign in the row.
-            Value::Real(x) => key[i] = (COUNT_REAL, if *x == 0.0 { 0 } else { x.to_bits() }),
-            // Fold exact repeats only. The stable grouping sort resolves
-            // different spellings using the column's collation.
-            Value::Text(_) | Value::Blob(_) => {
-                key[i] = (COUNT_LABEL, labels[i].find(row).unwrap_or(next) as u64);
-            }
-        }
+        key[i] = count_component(row, &labels[i], next);
     }
     key
 }
@@ -1011,7 +1012,102 @@ impl Labels {
     }
 }
 
+// One dictionary per physical argument, shared by all its FILTERs.
+// A bit records whether any occurrence qualified for that output.
+struct DistinctColumn {
+    labels: Labels,
+    outputs: u64,
+    numbers: std::collections::BTreeMap<(u8, u64), usize>,
+}
+
+pub struct DistinctCounts<'a> {
+    groups: &'a Groups,
+    slots: Vec<usize>,
+    columns: Vec<DistinctColumn>,
+    totals: Vec<i64>,
+    hits: Vec<u64>,
+    input: Buffer,
+}
+
+impl DistinctCounts<'_> {
+    fn step(&mut self, row: &mut Row, real: &[bool]) -> Check<()> {
+        if row.fields.len() != real.len() { return Err("record does not match declared columns"); }
+        let mut passing = u64::MAX;
+        for (output, predicate) in &self.groups.filters {
+            if !crate::filter::qualifies(predicate, row)? { passing &= !(1u64 << *output); }
+        }
+        for (i, kind) in self.groups.kinds.iter().enumerate() {
+            if passing & (1u64 << i) == 0 { continue; }
+            if matches!(kind, Kind::Count(false)) && self.slots[i] < real.len()
+                && matches!(row.fields[self.slots[i]], Value::Null) { continue; }
+            if matches!(kind, Kind::All | Kind::Count(false)) {
+                self.totals[i] = self.totals[i].checked_add(1).ok_or("count overflow")?;
+            }
+        }
+        // Keep at most one row per input. Drop duplicates and unrelated
+        // payloads before charging the shared row, field and byte budgets.
+        let next = self.hits.len();
+        let mut fresh = 0u64;
+        for column in &mut self.columns {
+            let mask = passing & column.outputs;
+            let k = column.labels.slot;
+            if mask == 0 || matches!(row.fields[k], Value::Null) { continue; }
+            let key = count_component(row, &column.labels, next);
+            let prior = if key.0 == COUNT_LABEL {
+                if key.1 == next as u64 { None } else { Some(key.1 as usize) }
+            } else { column.numbers.get(&key).copied() };
+            if let Some(id) = prior {
+                self.hits[id] |= mask;
+            } else {
+                fresh |= mask;
+            }
+        }
+        if fresh == 0 { return Ok(()); }
+        let mut fields = Vec::with_capacity(real.len());
+        fields.resize_with(real.len(), || Value::Null);
+        for column in &self.columns {
+            if fresh & column.outputs == 0 { continue; }
+            let k = column.labels.slot;
+            fields[k] = std::mem::replace(&mut row.fields[k], Value::Null);
+        }
+        self.input.push(Row { id: row.id, fields }, real.len())?;
+        let retained = &mut self.input.rows[next];
+        for column in &mut self.columns {
+            if fresh & column.outputs == 0 { continue; }
+            let key = count_component(retained, &column.labels, next);
+            if key.0 == COUNT_LABEL { column.labels.retain(retained, next); }
+            else { column.numbers.insert(key, next); }
+        }
+        self.hits.push(fresh);
+        Ok(())
+    }
+
+    fn finish(mut self, real: &[bool]) -> Vec<Value> {
+        for column in self.columns { column.labels.restore(&mut self.input); }
+        let mut fields = Vec::new();
+        let mut ids = Vec::new();
+        for (i, kind) in self.groups.kinds.iter().enumerate() {
+            if matches!(kind, Kind::Count(true)) {
+                ids.clear();
+                for (id, mask) in self.hits.iter().enumerate() {
+                    if *mask & (1u64 << i) != 0 { ids.push(id); }
+                }
+                // Resolve INTEGER/REAL ties and collation after filtering.
+                let key = (self.slots[i], self.groups.distinct_order[i]);
+                crate::sort::distinct_by(&self.input.rows, &mut ids, &[key], real);
+                fields.push(Value::Integer(ids.len() as i64));
+            } else if matches!(kind, Kind::Constant) {
+                fields.push(Value::Null);
+            } else {
+                fields.push(Value::Integer(self.totals[i]));
+            }
+        }
+        fields
+    }
+}
+
 pub enum Summary<'a> {
+    Distinct(DistinctCounts<'a>),
     Scalar(Scalar<'a>, usize),
     Counts { by: &'a [(usize, Direction)], arguments: Vec<usize>,
              labels: Vec<Labels>,
@@ -1030,6 +1126,7 @@ pub enum Summary<'a> {
 impl Summary<'_> {
     pub fn step(&mut self, row: &mut Row, real: &[bool]) -> Check<()> {
         let group = match self {
+            Self::Distinct(counts) => return counts.step(row, real),
             Self::Counts { by, labels, arguments, positions, input, weights, filters } => {
                 if row.fields.len() != real.len() { return Err("record does not match declared columns"); }
                 // Only fold identical storage classes. Keep REAL ties in scan order
@@ -1222,6 +1319,32 @@ impl Groups {
     }
 
     pub fn stream(&self, slots: &[usize], width: usize) -> Option<Summary<'_>> {
+        if !self.explicit && self.computed.is_empty() && self.kinds.len() <= 64
+            && self.kinds.iter().any(|kind| matches!(kind, Kind::Count(true)))
+            && self.kinds.iter().enumerate().all(|(i, kind)| match kind {
+                Kind::Count(true) => slots[i] < width,
+                Kind::Count(false) => slots[i] <= width,
+                Kind::All | Kind::Constant => true,
+                _ => false,
+            }) {
+            let mut columns: Vec<DistinctColumn> = Vec::new();
+            for (i, kind) in self.kinds.iter().enumerate() {
+                if !matches!(kind, Kind::Count(true)) { continue; }
+                let slot = slots[i];
+                if let Some(column) = columns.iter_mut().find(|c| c.labels.slot == slot) {
+                    column.outputs |= 1u64 << i;
+                } else {
+                    let labels = Labels { slot, text: std::collections::BTreeMap::new(),
+                                          blobs: std::collections::BTreeMap::new() };
+                    columns.push(DistinctColumn { labels, outputs: 1u64 << i,
+                                                  numbers: std::collections::BTreeMap::new() });
+                }
+            }
+            return Some(Summary::Distinct(DistinctCounts {
+                groups: self, slots: slots.to_vec(), columns, totals: vec![0; self.kinds.len()],
+                hits: Vec::new(), input: Buffer::new(),
+            }));
+        }
         // Counts alone can discard duplicate rows. Include hidden HAVING and
         // ORDER BY measures in this test and leave filtered inputs intact.
         if self.explicit && !self.by.is_empty() && self.by.len() <= 2
@@ -1358,6 +1481,9 @@ impl Groups {
             let mut result = Buffer::new();
             let mut room = BYTES;
             match summary {
+                Summary::Distinct(counts) => {
+                    self.complete(counts.finish(real), expressions, &mut result, &mut room)?;
+                }
                 Summary::Counts { mut input, labels, weights, filters, .. } => {
                     for map in labels { map.restore(&mut input); }
                     return self.buffered(&input, slots, real, expressions, &weights, &filters);

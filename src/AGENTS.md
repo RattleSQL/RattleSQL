@@ -472,6 +472,10 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   Preserve the declared argument collation in Groups.distinct_order, including hidden outputs.
   Use distinct_by for buffered and weighted counts. A GROUP BY override must never replace it.
   Check test_explicit_group_distinct, test_collated_distinct_counts and test_collated_distinct_limits.
+  Summary::Distinct shares a dictionary across scalar counts on each physical argument. Test FILTER
+  before moving any field. Each output owns a bit in hits, including hidden measures. Only charge
+  rows with new qualifying non-NULL values. Resolve numeric and collation ties after selecting those bits.
+  Check test_scalar_distinct_stream, test_scalar_distinct_limits and make summaries.
   Summary::Counts uses one dictionary per key position. Keep label IDs separate from integers,
   text separate from BLOBs, and repeated physical slots in only the first dictionary. Move the first
   occurrence after charging the whole row. Restore it at its original position before sorting.
@@ -482,7 +486,7 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   Store each COUNT(column) once per physical argument slot, including hidden
   measures. Preserve both keys, derive rowid counts from weight and sum counters across numeric ties.
   Evaluate each FILTER on the original row before replacing fields. Use independent counters per
-  output, including hidden ones. Stream COUNT(DISTINCT k) only if k is a physical grouping key.
+  output, including hidden ones. In grouped counts stream COUNT(DISTINCT k) only for physical grouping keys.
   Check all tied representatives for a passing non-NULL key. Other DISTINCT arguments still need
   original rows. Check test_unindexed_distinct_key_ties, test_unindexed_nullable_counts
   and test_unindexed_filter_budget for the 16-filter cutoff.

@@ -11,6 +11,40 @@ from support import BINARY, DatabaseCase
 
 
 class GroupTests(DatabaseCase):
+    def test_scalar_distinct_stream(self):
+        self.create("""CREATE TABLE t(a TEXT COLLATE NOCASE,b TEXT COLLATE RTRIM,k,v INTEGER);
+            WITH RECURSIVE s(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM s WHERE i<1000000)
+            INSERT INTO t SELECT CASE i%4 WHEN 1 THEN 'a' WHEN 2 THEN 'A' WHEN 3 THEN X'41' END,
+                CASE i%3 WHEN 1 THEN 'x' WHEN 2 THEN 'x ' ELSE 'X' END,
+                CASE i%8 WHEN 1 THEN 1 WHEN 2 THEN 1.0 WHEN 3 THEN -0.0 WHEN 4 THEN 0
+                    WHEN 5 THEN 9007199254740993 WHEN 6 THEN 9007199254740992.0
+                    WHEN 7 THEN X'31' ELSE '1' END,nullif(i%5,0) FROM s;""")
+        self.compare(
+            "SELECT count(DISTINCT a),count(DISTINCT b),count(DISTINCT k),count(*),count(v) FROM t",
+            "SELECT count(DISTINCT a) FILTER (WHERE rowid>999998),count(DISTINCT a) FILTER (WHERE rowid=2),"
+            "count(DISTINCT k) FILTER (WHERE rowid<=2),count(v) FILTER (WHERE rowid<=3) FROM t "
+            "HAVING count(DISTINCT b)=2",
+            "SELECT count(DISTINCT k),count(*) FROM t WHERE rowid<0",
+            "SELECT count(DISTINCT k) FILTER (WHERE rowid<0),count(DISTINCT a) FROM t WHERE a IS NULL",
+            "SELECT count(DISTINCT k) FROM (SELECT k FROM t) q",
+        )
+
+    def test_scalar_distinct_limits(self):
+        self.create("""CREATE TABLE t(k INTEGER);
+            WITH RECURSIVE s(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM s WHERE i<65536)
+            INSERT INTO t SELECT i FROM s;
+            INSERT INTO t VALUES(NULL),(1),(65537);""")
+        self.compare("SELECT count(DISTINCT k),count(*) FROM t WHERE rowid<=65538",
+                     "SELECT count(DISTINCT k) FILTER (WHERE k<65537),count(*) FROM t")
+        self.assertIn("sort row or field limit", self.cli("SELECT count(DISTINCT k) FROM t", error=True))
+        self.create("""CREATE TABLE t(k TEXT);
+            WITH RECURSIVE s(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM s WHERE i<4096)
+            INSERT INTO t SELECT printf('%04096d',i) FROM s;
+            INSERT INTO t VALUES(printf('%04096d',1)),('x');""")
+        self.compare("SELECT count(DISTINCT k),count(DISTINCT k) FILTER (WHERE rowid=4097) "
+                     "FROM t WHERE rowid<=4097")
+        self.assertIn("sort payload limit", self.cli("SELECT count(DISTINCT k) FROM t", error=True))
+
     def test_collated_distinct_counts(self):
         self.create("""CREATE TABLE t(a TEXT COLLATE NOCASE,b TEXT COLLATE RTRIM,v INTEGER);
             INSERT INTO t VALUES('a','x ',1),('A','x',2),('a','x  ',NULL),('A','x'||char(9),3),
@@ -50,7 +84,7 @@ class GroupTests(DatabaseCase):
         self.compare("SELECT k,count(DISTINCT k),count(DISTINCT k) FILTER (WHERE v>1) FROM t GROUP BY k ORDER BY k",
                      "SELECT k,count(DISTINCT k),count(DISTINCT k) FILTER (WHERE v<=1) FROM t "
                      "GROUP BY k COLLATE RTRIM ORDER BY k COLLATE BINARY")
-        self.assertIn("sort row or field limit", self.cli("SELECT count(DISTINCT k) FROM t", error=True))
+        self.compare("SELECT count(DISTINCT k) FROM t")
 
     def test_explicit_group_collations(self):
         # Turso groupby/memory.sqltest, group-by-key-collate-limit.
@@ -612,7 +646,7 @@ class GroupTests(DatabaseCase):
             self.compare("SELECT count(DISTINCT id),count(*) FROM t")
 
     def test_distinct_index_limits(self):
-        # An ordinary DISTINCT argument still needs the bounded buffer
+        # Mixed numeric aggregates still need the bounded buffer
         # unless the planner can prove that its complete input is ordered.
         self.create("""CREATE TABLE t(id INTEGER PRIMARY KEY,k);
                        WITH RECURSIVE s(i) AS (VALUES(0) UNION ALL SELECT i+1 FROM s WHERE i<65536)
@@ -626,7 +660,7 @@ class GroupTests(DatabaseCase):
                      "SELECT k,count(DISTINCT id) FROM t INDEXED BY ix GROUP BY k ORDER BY k LIMIT 3",
                      "SELECT k,count(DISTINCT k),count(DISTINCT id) FROM t GROUP BY k ORDER BY k LIMIT 3",
                      "SELECT k,count(DISTINCT k) FILTER (WHERE id>3) FROM t GROUP BY k ORDER BY k LIMIT 2 OFFSET 3")
-        self.cli("SELECT count(DISTINCT k) FROM t NOT INDEXED", error=True)
+        self.compare("SELECT count(DISTINCT k) FROM t NOT INDEXED")
         mixed = "SELECT count(DISTINCT k),sum(id>120),avg(id>120),count(DISTINCT id>120) FROM t"
         self.compare(mixed, mixed + " INDEXED BY ix")
         self.cli(mixed + " NOT INDEXED", error=True)
