@@ -400,12 +400,18 @@ def grouped_counts(path):
         work = measure(path, select.format(hint) + suffix, answer, root, ordered=True)
         if work != (pages, total):
             raise ValueError(f"expected one complete index pass, got {work}")
-    scan = subprocess.run([BINARY, path, select.format("NOT INDEXED") + page],
-                          capture_output=True, text=True, timeout=30)
+    table, table_pages, _ = trees["events"]
+    for suffix, answer in (("ORDER BY category", rows), (page, expected)):
+        work = measure(path, select.format("NOT INDEXED") + suffix, answer, table, ordered=True)
+        if work != (table_pages, total):
+            raise ValueError(f"expected one complete table pass, got {work}")
+    # A million distinct keys still exceed the table grouping budget even with LIMIT.
+    tickets = "SELECT ticket,count(*) FROM events NOT INDEXED GROUP BY ticket ORDER BY ticket LIMIT 5"
+    scan = subprocess.run([BINARY, path, tickets], capture_output=True, text=True, timeout=30)
     if scan.returncode != 1 or scan.stdout or "sort row or field limit" not in scan.stderr:
-        raise ValueError("table scan must still enforce the input buffer limit")
+        raise ValueError("table scan must enforce the distinct key limit")
     print(f"Grouped {total:,} entries ({interior:,} interior) into {len(rows):,} counts "
-          f"on {pages:,} index pages. Each query made one pass.")
+          f"on {pages:,} index pages or {table_pages:,} table pages. Each query made one pass.")
 
 
 def descending_membership(path):

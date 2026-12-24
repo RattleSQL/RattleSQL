@@ -262,7 +262,9 @@ Run `RATTLESQL_BIN=bazel-bin/rattlesql make indexes` after `make proof`.
 On a separate SQLite 3.53.1 fixture with 4 KiB pages, one pass over **2,644
 index pages** counted one million entries, including 2,632 on interior pages.
 All 1,025 groups matched SQLite, including 34,482 rows under NULL.
-The forced table scan still hits the 65,536-row input limit.
+On `main` a forced table scan also returns all 1,025 counts in one pass over 6,511 pages.
+Grouping by a million distinct tickets still exceeds the table scan's
+65,536-row budget, even with LIMIT 5.
 Inspect the Chinook page counts with SQLite's `dbstat`.
 
 ```sql
