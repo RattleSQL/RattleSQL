@@ -579,9 +579,25 @@ NOCASE folds ASCII letters only. RTRIM ignores trailing spaces, so the
 first group returns the original `'Echo'` and `'UK '` from the first play.
 The filtered count returns 2 in each Echo group and 1 in each other group.
 
-The checked CLI visited all 3,868 table pages once on SQLite 3.53.1
-with 4 KiB pages. Peak RSS was 2,296 KiB in each of three runs,
-excluding fixture creation and driver copies. Run `make summaries` to
+Now load the same plays into two BINARY text columns. Apply the
+collations only in GROUP BY so DISTINCT can count the original spellings.
+
+```sql
+SELECT artist, region, count(*), count(DISTINCT artist), count(DISTINCT region),
+       count(DISTINCT artist) FILTER (WHERE rowid <= 1)
+FROM events
+GROUP BY artist COLLATE NOCASE, region COLLATE RTRIM
+ORDER BY artist, region;
+```
+
+The first group still has 250,000 plays. It contains two artist spellings
+and two region spellings. The filter sees only the first play, so its
+distinct artist count is 1. In the US group, the same two artist spellings
+share a single region spelling.
+
+Both queries visited all 3,868 table pages once on their SQLite 3.53.1
+fixtures with 4 KiB pages. Each measured 2,360, 2,296 and 2,360 KiB peak
+RSS in three checked CLI runs, excluding fixture creation and driver copies. Run `make summaries` to
 compare the CLI, Python and Node with SQLite. After `make proof`, run
 `RATTLESQL_BIN=bazel-bin/rattlesql python3 tools/footprint.py --groups`
 for memory. See [limits](cli.md#grouping-by-spelling).

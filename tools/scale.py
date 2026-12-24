@@ -273,12 +273,24 @@ COLLATED_COUNTS = ("SELECT artist,region,count(*),count(*) FILTER (WHERE rowid<=
                    "FROM events GROUP BY artist,region ORDER BY artist,region")
 
 
-def collated_fixture(path):
+EXPLICIT_COUNTS = ("SELECT artist,region,count(*),count(DISTINCT artist),count(DISTINCT region),"
+                   "count(DISTINCT artist) FILTER (WHERE rowid<=1) FROM events "
+                   "GROUP BY artist COLLATE NOCASE,region COLLATE RTRIM ORDER BY artist,region")
+
+
+def explicit_fixture(path):
+    return collated_fixture(path, explicit=True)
+
+
+def collated_fixture(path, *, explicit=False):
     from contextlib import closing
     with closing(sqlite3.connect(path)) as db:
+        db.execute("PRAGMA page_size=4096")
+        if explicit:
+            db.execute("CREATE TABLE events(artist TEXT,region TEXT)")
+        else:
+            db.execute("CREATE TABLE events(artist TEXT COLLATE NOCASE,region TEXT COLLATE RTRIM)")
         db.executescript("""
-            PRAGMA page_size=4096;
-            CREATE TABLE events(artist TEXT COLLATE NOCASE,region TEXT COLLATE RTRIM);
             WITH RECURSIVE s(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM s WHERE i<1000000)
             INSERT INTO events SELECT CASE i%4 WHEN 1 THEN 'Echo' WHEN 2 THEN 'ECHO'
                 WHEN 3 THEN 'Écho' ELSE 'écho' END,
@@ -286,6 +298,14 @@ def collated_fixture(path):
                 WHEN 2 THEN 'UK' WHEN 3 THEN 'UK ' ELSE 'US' END FROM s;
         """)
         pages, = db.execute("SELECT count(*) FROM dbstat WHERE name='events'").fetchone()
+        if explicit:
+            rows = db.execute(EXPLICIT_COUNTS).fetchall()
+            expected = [("Echo", "UK ", 250000, 2, 2, 1), ("Echo", "US", 250000, 2, 1, 0),
+                        ("Écho", "UK", 125000, 1, 1, 0), ("Écho", "US", 125000, 1, 1, 0),
+                        ("écho", "UK ", 125000, 1, 1, 0), ("écho", "US", 125000, 1, 1, 0)]
+            if rows != expected:
+                raise ValueError(f"unexpected explicit counts: {rows}")
+            return pages, rows
         rows = db.execute(COLLATED_COUNTS).fetchall()
         expected = [("Echo", "UK ", 250000, 2), ("Echo", "US", 250000, 2),
                     ("Écho", "UK", 125000, 1), ("Écho", "US", 125000, 1),
@@ -413,7 +433,8 @@ def check_summaries(app, env):
             raise ValueError("integer fixture changed")
 
         for name, fixture_fn, sql in (("Numeric ties", real_fixture, REAL_COUNTS),
-                                      ("Collated", collated_fixture, COLLATED_COUNTS)):
+                                      ("Collated", collated_fixture, COLLATED_COUNTS),
+                                      ("Explicit", explicit_fixture, EXPLICIT_COUNTS)):
             path = Path(temp) / f"{name}.db"
             pages, rows = fixture_fn(path)
             before = fingerprint(path)

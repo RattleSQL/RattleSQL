@@ -136,7 +136,7 @@ On main, ORDER BY inherits BINARY, NOCASE or RTRIM from a source column, includi
 through an alias or output position. Calculated results default to BINARY.
 Override individual keys before ASC or DESC. For example, [compare](dialect.md#sorting-names)
 `ORDER BY Name COLLATE NOCASE, ArtistId` with `ORDER BY Name, ArtistId`.
-This changes result order only. [Grouping](#grouping-by-spelling) uses the column declaration.
+This changes result order only. [Grouping](#grouping-by-spelling) has its own COLLATE clause.
 SELECT DISTINCT still requires BINARY.
 
 Set NULL placement independently for each term, including inside ordered
@@ -2397,20 +2397,23 @@ GROUP BY ArtistId HAVING count(*) >= 10 ORDER BY albums DESC, ArtistId;
 
 #### Grouping by spelling
 
-On `main`, plain GROUP BY columns can inherit NOCASE or RTRIM on a single
-rowid table with no indexes. Use `FROM plays NOT INDEXED` if the table has
-indexes. NOCASE folds ASCII letters. RTRIM ignores trailing spaces but keeps
-tabs. Neither changes BLOBs.
+On `main`, each plain GROUP BY column inherits its declared collation.
+Override it with BINARY, NOCASE or RTRIM. NOCASE folds ASCII letters.
+RTRIM ignores trailing spaces but keeps tabs. Neither changes BLOBs.
+
+On a BINARY column, this query groups `Echo` with `ECHO` and counts two
+distinct spellings. The ORDER BY term only changes result order.
 
 ```sql
-SELECT artist, region, count(*) FROM plays
-GROUP BY artist, region ORDER BY artist, region;
+SELECT artist, count(*), count(DISTINCT artist) FROM plays
+GROUP BY artist COLLATE NOCASE ORDER BY artist COLLATE BINARY;
 ```
 
 [One million plays](measurements.md#grouping-by-spelling) illustrate the limit.
 Each exact spelling takes a slot before sorting combines equivalent keys.
-The first spelling survives in these counts. Explicit COLLATE in GROUP BY,
-joins, derived inputs and windows remain unsupported for these collations.
+The first spelling survives in these counts. Explicit overrides and non-BINARY
+grouping require one rowid table without windows. Use `FROM plays NOT INDEXED`
+if the table has indexes. Joins and derived inputs are unsupported here.
 DISTINCT aggregates and MIN or MAX on a non-BINARY column still fail.
 
 #### Comparing two aggregates

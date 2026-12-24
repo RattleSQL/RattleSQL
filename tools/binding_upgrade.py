@@ -237,6 +237,10 @@ def verify(app, previous):
                     CASE rowid%2 WHEN 1 THEN 'UK ' ELSE 'UK' END FROM events;""")
             plays = sqlite_case(db, "SELECT a,b,count(*),count(*) FILTER (WHERE rowid<=?) "
                                 "FROM plays GROUP BY a,b", [3], [("Echo", "UK ", 65537, 3)], shared=True)
+            db.executescript("CREATE TABLE raw(a TEXT,b TEXT); INSERT INTO raw SELECT * FROM plays;")
+            spellings = sqlite_case(db, "SELECT a,b,count(*),count(DISTINCT a),count(DISTINCT b) "
+                                    "FILTER (WHERE rowid<=?) FROM raw GROUP BY a COLLATE NOCASE,b COLLATE RTRIM",
+                                    [1], [("Echo", "UK ", 65537, 2, 1)], shared=True)
             readings = sqlite_case(db, "SELECT r,count(*),count(*) FILTER (WHERE rowid<=?) "
                                    "FROM labels GROUP BY r ORDER BY r", [3],
                                    [(1.0, 32769, 2), (2, 32768, 1)], shared=True)
@@ -330,7 +334,7 @@ def verify(app, previous):
                 clean = probes.copy()
                 if probe == ("current",):
                     clean["added.db"] = added
-                    clean["test.db"] = [*clean["test.db"], buckets, pairs, labels, mixed, dual, readings, plays]
+                    clean["test.db"] = [*clean["test.db"], buckets, pairs, labels, mixed, dual, readings, plays, spellings]
                 for path in paths:
                     with closing(sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
                         clean[str(path)] = [sqlite_case(db, sql, [], shared=True)]
