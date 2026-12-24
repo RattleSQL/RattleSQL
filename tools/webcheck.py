@@ -79,6 +79,12 @@ def transfer(page, url):
         return [int(page.inner_text("#" + name)) for name in ("titan", "europa")]
 
     visit(page, url + "#crash", "#cut:enabled")
+    press(page, "#reader-exit summary")
+    assert page.locator("#reader-exit dl").is_visible()
+    outcomes = page.locator("#reader-exit dd").all_inner_texts()
+    assert len(outcomes) == 2 and "185" in outcomes[0] and "186" in outcomes[1]
+    press(page, "#reader-exit summary", "Space")
+    assert not page.locator("#reader-exit dl").is_visible()
     for i, row in enumerate(rows):
         press(page, "#cut", "ArrowRight" if i else "Home")
         for key in ("raw", "reopened"):

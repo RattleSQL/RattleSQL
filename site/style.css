@@ -141,6 +141,13 @@ footer span { margin-right: auto; }
   margin-top: 1.4rem; font-size: .95rem; color: #bfc8e4; }
 .lab-bottom p { margin: 0; max-width: 68ch; }
 .lab-bottom a { font: 600 1rem Space,sans-serif; }
+#reader-exit { margin-top: 1.4rem; padding-top: 1.2rem; border-top: 1px solid var(--line); }
+#reader-exit summary { cursor: pointer; font: 600 1.15rem Space,sans-serif; color: var(--cream); }
+#reader-exit summary::marker { color: var(--orange); }
+#reader-exit p { max-width: 68ch; }
+#reader-exit dl { display: flex; flex-wrap: wrap; gap: .4rem 1.5rem; }
+#reader-exit dt { flex: 0 1 13rem; color: var(--orange); font-weight: 600; }
+#reader-exit dd { margin: 0; flex: 1 1 calc(100% - 15rem); min-width: min(100%, 24rem); }
 @media (max-width: 820px) {
   .bench { grid-template-columns: minmax(0,1fr); }
   .instrument { border-left: 0; border-top: 1px solid #343f67; }

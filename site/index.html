@@ -160,6 +160,18 @@ cd "$sdk"
         <a href="wal.html">The last byte →</a>
         <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/transactions.md#100-seeds">51,200 restarts <span aria-hidden="true">↗</span></a>
       </div>
+      <details id="reader-exit">
+        <summary>What if a reader dies?</summary>
+        <p>Two SQLite processes each read 91 entries from the same index.
+          We kill one of them and retry a RattleSQL write.</p>
+        <dl>
+          <dt>Other scan still running</dt><dd>Database busy. The index stays at 185 entries.</dd>
+          <dt>Other scan finished</dt><dd>The writer can add entry 186 and split the index.</dd>
+        </dl>
+        <p>On Linux the surviving reader keeps its own lock.
+          <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/transactions.md#when-a-reader-dies">Reproduce</a>
+          on disposable files with <code>make cursor-demo</code>.</p>
+      </details>
     </section>
     <script src="crash.js" defer></script>
     <section class="paper" id="reads" aria-labelledby="reads-title">
