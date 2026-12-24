@@ -13,9 +13,9 @@ Keep M15 focused on wrong answers and queries needed by those applications. Defe
 [v0.2.0](docs/release.md) ships a read-only CLI and experimental SDK. Keep the [writer](writer/README.md)
 and [transaction harness](docs/transactions.md) confined to disposable files.
 
-**Next action.** Extend grouped counts to two grouping keys plus one DISTINCT argument in src/group.rt.
-Preserve the two-slot path for smaller keys. Check independent filters, numeric ties, NULL and the
-65,536-pair boundary in test_group.py. Compare a million plays by artist and region in make verify summaries.
+**Next action.** Test writer retry after abrupt reader exit in transactions/cursor_resize.py.
+Kill the independent SQLite reader mid-scan while another still holds its lock. Verify busy, release,
+then check split and merge after each crash. Run make cursor-demo crash-verify bindings-test bindings-node.
 Keep existing-file and receipt modes restricted to the canonical items fixture.
 
 ## SQLite replacement gates

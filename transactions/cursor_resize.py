@@ -1,7 +1,9 @@
 """Keep a SQLite statement active while a disposable RattleSQL writer resizes its index."""
-from contextlib import closing
+from contextlib import closing, ExitStack
+import json
 from pathlib import Path
 import sqlite3
+import sys
 from tempfile import TemporaryDirectory
 
 import batches
@@ -14,6 +16,23 @@ import sql_crash
 # rank in SQL so the installed Node consumer gets the same predicate.
 WINNER = (f"SELECT id,count(*),max(rank) FILTER (WHERE rank>={(1 << 62) + 185}) "
           "FROM items INDEXED BY by_rank WHERE rank>=?")
+
+
+# Use a separate process so closing one descriptor cannot unlock both readers.
+PEER = crash.SQLITE_CHILD + """
+import json
+db = sqlite3.connect('file:transfer.db?mode=ro', uri=True, timeout=0)
+scan = db.execute(sys.argv[1])
+pause(json.dumps(scan.fetchmany(91)))
+pause(json.dumps(scan.fetchall()))
+pause(json.dumps(db.execute(sys.argv[1]).fetchall()))
+db.close()
+"""
+
+
+def check_peer(peer, expected):
+    observed = json.loads(crash.next_event(peer, "peer index rows"))
+    crash.require([tuple(row) for row in observed] == expected, "wrong peer index rows")
 
 
 def blocked(folder, args):
@@ -35,13 +54,32 @@ def hold(db, folder, args, rows, release):
         blocked(folder, args)
         db.rollback()
         return
-    if release == "close":
+    if release in ("close", "interrupt-tx"):
         db.execute("BEGIN")
     scan = db.execute(batches.KEYS)
     head = scan.fetchmany(91)
     crash.require(head == keys(rows)[:91], "wrong first index page")
     if release == "close":
         db.commit()
+    if release in ("interrupt", "interrupt-tx"):
+        explicit = release == "interrupt-tx"
+        crash.require(db.in_transaction == explicit, "wrong transaction before interruption")
+        blocked(folder, args)
+        db.interrupt()
+        try:
+            scan.fetchall()
+        except sqlite3.OperationalError as error:
+            crash.require(error.sqlite_errorcode == sqlite3.SQLITE_INTERRUPT, error)
+        else:
+            raise AssertionError("the active statement escaped cancellation")
+        crash.require(db.in_transaction == explicit, "interruption changed transaction state")
+        if explicit:
+            # Cancelling a SELECT ends the scan, but BEGIN still owns a read lock.
+            blocked(folder, args)
+            db.rollback()
+        # Keep the cursor alive until the retry succeeds. Its destructor could
+        # otherwise release a lingering statement lock and mask a regression.
+        return scan
     crash.require(not db.in_transaction, "explicit transaction still active")
     blocked(folder, args)
     if release == "close":
@@ -76,8 +114,9 @@ def run(root, release):
     # Close this descriptor only after SQLite closes. A read_bytes() between
     # hold and retry could accidentally unlock the reader and hide a leak.
     uri = path.as_uri() + "?mode=rw"
-    with path.open("rb", buffering=0) as probe, closing(sqlite3.connect(uri, uri=True, timeout=0,
-                                                                      cached_statements=16)) as db:
+    with (path.open("rb", buffering=0) as probe,
+          closing(sqlite3.connect(uri, uri=True, timeout=0, cached_statements=16)) as db,
+          ExitStack() as peers):
         def image_bytes():
             probe.seek(0)
             return probe.read()
@@ -108,7 +147,16 @@ def run(root, release):
             args = batches.edit(version, [op])
             batches.complete(control, "commit", args)
             count = len(prepared)
-            hold(db, root, args, before, release)
+            if release == "peer":
+                peer = peers.enter_context(crash.child(root, "-c", PEER, batches.KEYS, writer=sys.executable))
+                check_peer(peer, keys(before)[:91])
+                interrupted = hold(db, root, args, before, "interrupt")
+                # The first statement has been cancelled. Only the peer still scans.
+                blocked(root, args)
+                crash.resume(peer)
+                check_peer(peer, keys(before)[91:])
+            else:
+                interrupted = hold(db, root, args, before, release)
             crash.require(len(prepared) == count, "active scans missed the statement cache")
             crash.require(image_bytes() == original, "busy attempt modified database")
             crash.require(db.execute("PRAGMA data_version").fetchone() == prior, "busy version changed")
@@ -116,12 +164,14 @@ def run(root, release):
             # The first retry dies while the journal is still hot. Let the warm
             # connection recover it and compare an independent receipt replay.
             receipt = sequence.stop(root, "commit", args, "synced")
+            if interrupted is not None:
+                interrupted.close()
             crash.require(log.exists() and image_bytes() != original, "missing uncommitted resize")
-            peer = crash.fork(root, name + "-undo")
-            batches.complete(peer, "recover", batches.restart(args, receipt))
+            recovered = crash.fork(root, name + "-undo")
+            batches.complete(recovered, "recover", batches.restart(args, receipt))
             check(before)
-            crash.require(image_bytes() == (peer / path.name).read_bytes() == original, "rollback drift")
-            snapshots.append((peer, before))
+            crash.require(image_bytes() == (recovered / path.name).read_bytes() == original, "rollback drift")
+            snapshots.append((recovered, before))
 
             prior = db.execute("PRAGMA data_version").fetchone()
             sequence.stop(root, "commit", args, "commit")
@@ -131,11 +181,17 @@ def run(root, release):
             image = image_bytes()
             crash.require(image == (control / path.name).read_bytes(), "retry differs from clean commit")
             crash.require(len(image) == (7 if name == "split" else 5) * 4096, "unexpected page count")
+            if release == "peer":
+                # The peer connection stayed open across recovery and commit.
+                crash.resume(peer)
+                check_peer(peer, keys(after))
+                crash.resume(peer)
+                crash.require(peer.wait(timeout=10) == 0, peer.stderr.read())
             snapshots.append((crash.fork(root, name + "-commit"), after))
     return snapshots
 
 
-RELEASES = ("drain", "close", "rollback")
+RELEASES = ("drain", "close", "rollback", "interrupt", "interrupt-tx", "peer")
 
 
 def summary(result):

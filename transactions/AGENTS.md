@@ -43,6 +43,10 @@ owns all Rattle journal and database writes. [The harness](crash.py) owns observ
 - In [the cursor experiment](cursor_resize.py), open the byte probe before SQLite and close it last.
   A fresh descriptor between cursor release and retry can mask a leaked lock. Keep SELECT preparation
   counts for both scans and WINNER across both crash points in `make cursor-demo`.
+  Require SQLITE_INTERRUPT on the pending fetch. Inside BEGIN, retry before rollback to check that
+  the transaction still blocks writes. Outside BEGIN, retry without explicitly closing the cursor.
+  Keep the peer process open after draining its scan. Verify the original tail before retry and
+  the entire new index after commit. Use pipe acknowledgements rather than timing assumptions.
   Keep batches.CUTOFF as the first read in test_mixed to exercise restart through a cached statement.
   Send only closed snapshots to the drivers.
 - For [rollback lock transitions](test_existing.py), probe the reserved and pending bytes
