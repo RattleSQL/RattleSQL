@@ -2441,8 +2441,12 @@ Declare `artist TEXT COLLATE NOCASE` and the same query counts one artist.
 
 Grouped counts keep one slot per exact spelling before sorting combines
 equivalent keys. For [tracks per artist](measurements.md#tracks-per-artist),
-each exact artist and track pair takes one slot, even if every filter
-rejects it. The 65,536-row and 16 MiB limits still apply.
+each exact artist and track pair takes one slot. When every distinct
+track count has a filter, only tracks that pass at least one filter
+need their own slot. An artist with no matches still appears with zero
+distinct tracks. NULL tracks stay separate so `count(track)` skips them.
+The 65,536-row and 16 MiB limits still apply.
+[Compare a million different tracks](measurements.md#six-matches-in-a-million).
 
 Explicit grouping overrides, non-BINARY grouping and non-BINARY distinct
 counts require one rowid table without windows. Use `FROM plays NOT INDEXED`

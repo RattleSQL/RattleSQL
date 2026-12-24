@@ -94,6 +94,22 @@ class Progress(unittest.TestCase):
             self.assertTrue(visit(source, sql, rows.append, [512]))
             self.assertEqual(rows, expected)
 
+    def test_sparse_distinct_progress(self):
+        # Empty blobs recur every 39 rows. Only the last one passes.
+        sql = ("SELECT b,count(s) AS n,count(DISTINCT s) FILTER (WHERE id>?) AS late "
+               "FROM samples GROUP BY b ORDER BY b LIMIT 1")
+        with closing(sqlite3.connect(self.path)) as db:
+            expected = list(db.execute(sql, [500]))
+        self.assertEqual(expected, [(b"", 14, 1)])
+        for visit, source in [(rattlesql.visit, self.path), (rattlesql.visit_image, self.image)]:
+            events = []
+            self.assertFalse(visit(source, sql, self.fail, [500], on_columns=events.append,
+                                   on_progress=lambda n: events.append(n) or n < 8, every=2))
+            self.assertEqual(events, [("b", "n", "late"), 2, 4, 6, 8])
+            rows = []
+            self.assertTrue(visit(source, sql, rows.append, [500]))
+            self.assertEqual(rows, expected)
+
     def test_filtered_group_progress(self):
         # All counts are zero. LIMIT can stop retaining groups but must
         # never hide an interruption in a later index page.

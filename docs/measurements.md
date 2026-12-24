@@ -558,6 +558,37 @@ DISTINCT can stream on a comparison or when [counting indexed values or rowids](
 An inner sort or join keeps its own limits. Each copied subquery row can
 contain up to 16 MiB of text and BLOBs, including repeated columns.
 
+### Six matches in a million
+
+Give each play a different track ID. How many distinct tracks did each
+artist have in the first two plays and in the last four?
+
+```sql
+SELECT artist, count(*), count(track),
+       count(DISTINCT track) FILTER (WHERE rowid > 999996),
+       count(DISTINCT track) FILTER (WHERE rowid <= 2)
+FROM plays GROUP BY artist ORDER BY artist;
+```
+
+| Artist | Plays | With track | Last four | First two |
+| --- | ---: | ---: | ---: | ---: |
+| First | 2 | 2 | 0 | 2 |
+| Last | 500,000 | 500,000 | 4 | 0 |
+| Middle | 499,998 | 499,998 | 0 | 0 |
+
+The reader at `6fa0a0e` exhausted its 65,536 slots. On `main`, the
+reader uses seven. Six hold qualifying tracks and one keeps the count
+for Middle. For Last, the first qualifying track reuses the slot
+that counted the preceding 499,996 plays.
+
+On this unindexed SQLite 3.53.1 fixture with 4 KiB pages, the checked CLI
+read all 4,163 table pages once. Peak RSS was 2,348, 2,348 and 2,264 KiB
+in three runs, excluding fixture creation and driver copies. An unfiltered
+distinct count would still exceed the [limit](cli.md#counting-unique-values).
+
+Run `make summaries` to compare the CLI, Python and Node with SQLite.
+The [same memory check](#tracks-per-artist) includes this query as `Sparse`.
+
 ### Tracks per artist
 
 A million plays fit in eight exact artist and track pairs on this

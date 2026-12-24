@@ -160,8 +160,10 @@ assert.equal(visitImage(image, 'SELECT id FROM t WHERE b=?', () => false, [bytes
 console.log(bound.valid.length, 'SQLite parameter cases and', bound.rejected.length + bound.dataErrors.length, 'rejections passed');
 
 const count = 'SELECT count(*) FROM samples';
+const sparse = 'SELECT b,count(s) AS n,count(DISTINCT s) FILTER (WHERE id>?) AS late ' +
+               'FROM samples GROUP BY b ORDER BY b LIMIT 1';
 for (const [stream, source] of [[visit, 'batch.db'], [visitImage, sample]]) {
-  for (const [sql, params] of [[count, []], ['SELECT id FROM samples WHERE s=?', ['never']],
+  for (const [sql, params] of [[count, []], [sparse, [500]], ['SELECT id FROM samples WHERE s=?', ['never']],
                                ['SELECT id<=? AS early,count(*) FROM samples GROUP BY 1 ORDER BY 1', [125]],
                                ['SELECT id BETWEEN ? AND ? AS f,sum(id),count(s) FILTER (WHERE id<?) ' +
                                 'FROM samples GROUP BY f ORDER BY f LIMIT 1', [100, 300, 40]],
@@ -182,6 +184,9 @@ for (const [stream, source] of [[visit, 'batch.db'], [visitImage, sample]]) {
   assert.equal(stream(source, count, r => { rows.push(r); }, [], undefined,
                       { every: 10000, onProgress: assert.fail }), true);
   assert.deepEqual(rows, [[513n]]);
+  const retry = [];
+  assert.equal(stream(source, sparse, r => { retry.push(r); }, [500]), true);
+  assert.deepEqual(retry, [[Buffer.alloc(0), 14n, 1n]]);
 }
 assert.throws(() => queryImage(bad, count), { code: 'RSQL_READ' });
 assert.equal(visitImage(bad, count, assert.fail, [], undefined,

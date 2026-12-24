@@ -730,10 +730,11 @@ WHERE time('not a time');</pre>
       <p>How many tracks are on each album? Counting all 347 albums takes
         <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/indexes.md#counting-tracks-per-album">10 index pages</a>
         or 58 table pages. Both scans read all 3,503 entries.</p>
-      <p>Without an index, how many rows need sorting? On <code>main</code>,
-        <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/measurements.md#eight-buckets-without-an-index">a million events</a>
-        fit into eight buckets. Group by channel as well and the reader sorts just 32 rows,
-        one for each bucket and channel pair.</p>
+      <p>What if a million plays all have different track IDs? Count every play by artist,
+        then count distinct tracks in just the first two and last four plays.
+        RattleSQL reads all million rows and keeps
+        <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/measurements.md#six-matches-in-a-million">seven rows</a>
+        for this three-artist example.</p>
       <p>Do <code>'a'</code> and <code>X'61'</code> belong together? SQLite keeps text and binary data
         separate even when the bytes match. A million events with
         <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/measurements.md#ten-labels">ten labels</a>

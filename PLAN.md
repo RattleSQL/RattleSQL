@@ -13,9 +13,9 @@ Keep M15 focused on wrong answers and queries needed by those applications. Defe
 [v0.2.0](docs/release.md) ships a read-only CLI and experimental SDK. Keep the [writer](writer/README.md)
 and [transaction harness](docs/transactions.md) confined to disposable files.
 
-**Next action.** Avoid retaining tracks that fail every grouped DISTINCT filter in src/group.rt.
-Preserve artists, count(track) and independent filters. Test 65,537 rejected tracks and a late match
-in test_group.py, plus the same number of qualifying pairs over budget. Run make verify summaries.
+**Next action.** Extend grouped counts to two grouping keys plus one DISTINCT argument in src/group.rt.
+Preserve the two-slot path for smaller keys. Check independent filters, numeric ties, NULL and the
+65,536-pair boundary in test_group.py. Compare a million plays by artist and region in make verify summaries.
 Keep existing-file and receipt modes restricted to the canonical items fixture.
 
 ## SQLite replacement gates

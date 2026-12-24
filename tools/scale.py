@@ -269,6 +269,29 @@ def real_fixture(path):
         return pages, rows
 
 
+SPARSE_TRACKS = ("SELECT artist,count(*),count(track),"
+                 "count(DISTINCT track) FILTER (WHERE rowid>999996),"
+                 "count(DISTINCT track) FILTER (WHERE rowid<=2) "
+                 "FROM plays GROUP BY artist ORDER BY artist")
+
+
+def sparse_fixture(path):
+    from contextlib import closing
+    with closing(sqlite3.connect(path)) as db:
+        db.executescript("""
+            PRAGMA page_size=4096;
+            CREATE TABLE plays(artist TEXT,track INTEGER);
+            WITH RECURSIVE s(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM s WHERE i<1000000)
+            INSERT INTO plays SELECT CASE WHEN i<=2 THEN 'First' WHEN i>=500001 THEN 'Last'
+                ELSE 'Middle' END,i FROM s;
+        """)
+        pages, = db.execute("SELECT count(*) FROM dbstat WHERE name='plays'").fetchone()
+        rows = db.execute(SPARSE_TRACKS).fetchall()
+        if rows != [("First", 2, 2, 0, 2), ("Last", 500000, 500000, 4, 0), ("Middle", 499998, 499998, 0, 0)]:
+            raise ValueError(f"unexpected filtered tracks: {rows}")
+        return pages, rows
+
+
 ARTIST_TRACKS = ("SELECT artist,count(*),count(track),count(DISTINCT track),"
                  "count(DISTINCT track) FILTER (WHERE rowid<=2),"
                  "count(DISTINCT track) FILTER (WHERE rowid>999996) "
@@ -476,6 +499,7 @@ def check_summaries(app, env):
         for name, fixture_fn, sql in (("Numeric ties", real_fixture, REAL_COUNTS),
                                       ("Collated", collated_fixture, COLLATED_COUNTS),
                                       ("Explicit", explicit_fixture, EXPLICIT_COUNTS),
+                                      ("Sparse", sparse_fixture, SPARSE_TRACKS),
                                       ("Tracks", track_fixture, ARTIST_TRACKS)):
             path = Path(temp) / f"{name}.db"
             pages, rows = fixture_fn(path)
