@@ -659,6 +659,10 @@ fn cte_name(t: &mut Tokens<'_>, schema: &[Row]) -> Check<(String, Option<Vec<Str
     if name.eq_ignore_ascii_case("recursive") || crate::find_table(schema, &name).is_ok() {
         return Err("recursive or shadowing CTE is unsupported");
     }
+    Ok((name, declared_columns(t)?))
+}
+
+fn declared_columns(t: &mut Tokens<'_>) -> Check<Option<Vec<String>>> {
     let columns = if t.eat("(") {
         let mut columns = Vec::new();
         loop {
@@ -670,17 +674,63 @@ fn cte_name(t: &mut Tokens<'_>, schema: &[Row]) -> Check<(String, Option<Vec<Str
         Some(columns)
     } else { None };
     t.expect("as")?;
-    Ok((name, columns))
+    Ok(columns)
 }
 
 fn named(t: &mut Tokens<'_>, name: String) -> Check<Option<String>> {
     Ok(Some(match sql::alias(t, true)? { Some(alias) => alias, None => name }))
 }
 
-pub fn prepare(schema: &[Row], query: &str, params: &[Cell<'_>],
+fn source_name(t: &mut Tokens<'_>) -> Check<String> {
+    let name = t.name()?;
+    if name.eq_ignore_ascii_case("main") && t.eat(".") { return t.name(); }
+    Ok(name)
+}
+
+// A stored definition is a separate statement. Resolve only physical tables
+// inside it, so nested views and cycles fail without recursive preparation.
+fn view(schema: &[Row], views: &[usize], source: &str) -> Prepared<Option<(String, ResultSet)>> {
+    if views.is_empty() { return Ok(None); }
+    let mut input = Tokens { rest: source };
+    let Ok(name) = source_name(&mut input) else { return Ok(None); };
+    for &index in views {
+        let row = schema.get(index).ok_or("missing view definition")?;
+        let [Value::Text(kind), Value::Text(key), Value::Text(owner), Value::Integer(root), Value::Text(ddl)]
+            = &row.fields[..] else { continue; };
+        if kind != "view" || !key.eq_ignore_ascii_case(&name) { continue; }
+        let mut t = Tokens { rest: ddl };
+        t.expect("create")?;
+        t.expect("view")?;
+        if *root != 0 || owner != key || !t.name()?.eq_ignore_ascii_case(key) {
+            return Err(PrepareError::Sql("inconsistent view definition"));
+        }
+        let columns = declared_columns(&mut t)?;
+        let body = t.rest;
+        t.expect("select")?;
+        let mut has_source = false;
+        while !t.rest.trim().is_empty() {
+            let word = t.next()?;
+            if word == "?" || word == ";" || word.eq_ignore_ascii_case("select") {
+                return Err(PrepareError::Sql("expected a parameter-free single-table view"));
+            }
+            if word.eq_ignore_ascii_case("from") { has_source = true; }
+        }
+        if !has_source { return Err(PrepareError::Sql("expected a table in view")); }
+        let mut types = Vec::new();
+        let mut plan = sql::parse(schema, body, &[], Target::View(&mut types))?;
+        if plan.join.is_some() || plan.membership.is_some() || plan.constants.is_some() {
+            return Err(PrepareError::Sql("expected a single-table view"));
+        }
+        expose(&mut plan.column_names, columns)?;
+        return Ok(Some((name, ResultSet { plan, types })));
+    }
+    Ok(None)
+}
+
+pub fn prepare(schema: &[Row], views: &[usize], query: &str, params: &[Cell<'_>],
                target: Target<'_>) -> Prepared<(Plan, Vec<Outer>)> {
     let mut t = Tokens { rest: query };
-    let source_start = if query.contains('(') { from(query).rest } else { "" };
+    let source_start = if !views.is_empty() || query.contains('(') { from(query).rest } else { "" };
     let (mut chain, items, source, next) = if t.eat("with") {
         let (first, columns) = cte_name(&mut t, schema)?;
         let (sql, count) = t.body()?;
@@ -724,6 +774,11 @@ pub fn prepare(schema: &[Row], query: &str, params: &[Cell<'_>],
         let mut next = 0;
         let (result, items, source) = each(&mut t, schema, params, &mut next)?;
         (Chain { result, layers: Vec::new() }, items, source, next)
+    } else if let Some((name, result)) = view(schema, views, source_start)? {
+        let mut next = 0;
+        let items = outputs(&mut t, params, &mut next)?;
+        if source_name(&mut t)? != name { return Err(PrepareError::Sql("expected view source")); }
+        (Chain { result, layers: Vec::new() }, items, named(&mut t, name)?, next)
     } else {
         if !source_start.trim_start().starts_with('(') {
             return Ok((sql::parse(schema, query, params, target)?, Vec::new()));

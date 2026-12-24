@@ -289,6 +289,9 @@ def parameter_cases(path):
             CREATE INDEX words ON sample(s COLLATE BINARY);
             CREATE INDEX blobs ON sample(b);
             CREATE TABLE names(id INTEGER PRIMARY KEY, label TEXT);
+            CREATE VIEW named AS SELECT ID, LABEL FROM names WHERE id<9;
+            CREATE VIEW visible(key,title) AS SELECT id,label FROM names WHERE id>=1;
+            CREATE VIEW visible_again AS SELECT * FROM visible;
             CREATE TABLE regions(id INTEGER PRIMARY KEY, state TEXT, city TEXT);
             CREATE INDEX region_key ON regions(state);
             CREATE TABLE mixed_states(state TEXT);
@@ -338,6 +341,10 @@ def parameter_cases(path):
         cases = [("SELECT id FROM names WHERE label LIKE ? ORDER BY id", [pattern])
                  for pattern in ("_", "A\0b", "é", "雪_", "%ow%", "", None)]
         cases.extend([
+            ("SELECT * FROM named WHERE id>=? ORDER BY id", [0]),
+            ("SELECT v.title,v.key FROM visible AS v WHERE v.key>=? ORDER BY v.key LIMIT ?", [3, 5]),
+            ("SELECT title FROM visible WHERE key>? ORDER BY key", [99]),
+            ("SELECT count(*) AS total FROM named WHERE id<?", [5]),
             ("SELECT id,label FROM names WHERE label IN (SELECT s FROM sample WHERE id>=?) ORDER BY id", [1]),
             ("SELECT id,label FROM names WHERE label NOT IN (SELECT s FROM sample WHERE id>=?) ORDER BY id", [0]),
             ("SELECT id,label FROM names WHERE label NOT IN (SELECT s FROM sample WHERE id>?) ORDER BY id", [80]),
@@ -2999,6 +3006,8 @@ REJECTED = [
     ("SELECT json_remove(doc,?) FROM documents", ["$[-1]"]),
     ("SELECT json_remove(doc" + ",?" * 17 + ") FROM documents", ["$[0]"] * 17),
     ("SELECT json_remove(jsonb_group_array(id),?) FROM documents", ["$[0]"]),
+    ("SELECT id FROM visible WHERE key=?", [1]),
+    ("SELECT * FROM visible_again WHERE key=?", [2]),
     ("SELECT date(?)", ["now"]),
     ("SELECT date(?,?)", ["2024-02-28", "+1 month"]),
     ("SELECT time(?)", ["now"]),

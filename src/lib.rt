@@ -61,6 +61,7 @@ fn index_root(schema: &[Row], name: &str) -> Check<u32> {
 pub struct Database {
     db: pager::Snapshot,
     schema: Vec<Row>,
+    views: Vec<usize>,
     schema_stats: Stats,
 }
 
@@ -98,11 +99,15 @@ impl Database {
 
     fn load(db: pager::Snapshot) -> Check<Database> {
         let mut schema = Vec::new();
+        let mut views = Vec::new();
         let schema_stats = tree::scan(&db, 1, &tree::Bounds::all(), None, |row| {
+            if matches!(row.fields.first(), Some(Value::Text(kind)) if kind == "view") {
+                views.push(schema.len());
+            }
             schema.push(row);
             Ok(())
         })?;
-        Ok(Database { db, schema, schema_stats })
+        Ok(Database { db, schema, views, schema_stats })
     }
 
     pub fn schema(&self) -> &[Row] { &self.schema }
@@ -182,7 +187,7 @@ impl Database {
             return Ok(Arm { plan, layers: Vec::new(), inputs: Some(inputs) });
         }
         let target = order.map_or(sql::Target::Result, |o| o.target());
-        let (plan, layers) = derived::prepare(&self.schema, query, params, target)?;
+        let (plan, layers) = derived::prepare(&self.schema, &self.views, query, params, target)?;
         Ok(Arm { plan, layers, inputs: None })
     }
 }

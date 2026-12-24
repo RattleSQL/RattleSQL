@@ -3015,6 +3015,22 @@ scans, projections, counts, numeric filters and ordering by the leading
 primary key. There is no hidden rowid. Secondary seeks and explicit
 collation overrides in primary-key terms are unsupported on these tables.
 
+### Stored views
+
+On main, query a single-table view already defined in the SQLite file.
+For example, the [compatibility fixture](features.md) defines
+`large_moons` as `SELECT name FROM moons WHERE radius>1800`.
+
+```sql
+SELECT name FROM large_moons ORDER BY name;
+```
+
+The view exposes only `name`. The reader applies the stored radius filter
+before the outer query orders the names. A view can rename its columns,
+and the outer query can use parameters. Stored definitions cannot use
+parameters, joins or other views. A view has no table page of its own,
+so it stays out of `--tables` and `--scan`.
+
 ### Reading rows written before ADD COLUMN
 
 SQLite can add a column without rewriting old rows. When a field is
@@ -3072,8 +3088,7 @@ An [integer key](measurements.md#eight-buckets-without-an-index) can also group 
 The reader skips stored column and table `CHECK` expressions
 when reading a schema. It never evaluates those constraints.
 
-Unsupported SQL cases include views as query sources, generated
-columns, other default expressions, nested correlations and
+Unsupported SQL cases include generated columns, other default expressions, nested correlations and
 custom collations in ORDER BY. Use `--scan` for physical inspection of a rowid table whose
 DDL is unsupported. Neither scans nor queries constitute an integrity check.
 

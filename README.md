@@ -33,11 +33,11 @@ in rollback journal mode. The reader cannot lock files or replay a WAL.
 ## How close are we to SQLite?
 
 <!-- reads -->
-Unmatched queries on [24 fixed reads](docs/features.md) · **23 → 9 → 2**
+Unmatched queries on [24 fixed reads](docs/features.md) · **23 → 9 → 1**
 
-![v0.1.0 1/24, v0.2.0 15/24, main 22/24, Turso 0.8.4 24/24, SQLite 24/24](.github/reads.svg)
+![v0.1.0 1/24, v0.2.0 15/24, main 23/24, Turso 0.8.4 24/24, SQLite 24/24](.github/reads.svg)
 
-Open on main · View, Recursive CTE
+Open on main · Recursive CTE
 <!-- /reads -->
 
 ## Kill the writer

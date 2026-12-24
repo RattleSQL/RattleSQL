@@ -3885,6 +3885,7 @@ pub struct CompoundOrder {
 pub enum Target<'a> {
     Result,
     Derived(&'a mut Vec<Domain>),
+    View(&'a mut Vec<Domain>),
     Ordered(&'a mut CompoundOrder),
 }
 
@@ -4484,7 +4485,10 @@ fn aggregate_column(kind: &Kind, col: &crate::schema::Column) -> Prepared<()> {
 fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, distinct: bool,
                params: &[Cell<'_>], mut next: usize, mut target: Target<'_>,
                input: Input, right: Option<(Input, JoinMode)>) -> Prepared<Plan> {
-    let nested = matches!(target, Target::Derived(_));
+    // Views share the nested planner but SQLite derives their bare column
+    // names from the underlying table, as for a top-level SELECT.
+    let written_names = matches!(target, Target::Derived(_));
+    let nested = written_names || matches!(target, Target::View(_));
     let Input { mut root, name, left, mut table, result } = input;
     let mut column_names = Vec::new();
     let booleans = !projected.iter().any(|(item, _, _, _)| match &item.label {
@@ -4621,7 +4625,7 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
             } else if let Some(label) = label {
                 aliases.push(Label { name: label.to_string(), output: slots.len()-1, source: Some(slot) });
                 column_names.push(label);
-            } else if nested {
+            } else if written_names {
                 // Like Turso ResultSetColumn::subquery_column_name, preserve
                 // the written column spelling, even for a rowid synonym.
                 column_names.push(field.column.ok_or("missing output column")?);
@@ -4652,7 +4656,7 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
         && !calculations.iter().any(|(slot, _)| *slot == i);
     match target {
         Target::Result => {}
-        Target::Derived(types) => {
+        Target::Derived(types) | Target::View(types) => {
             for i in 0..slots.len() {
                 types.push(if direct(i) { domain(&table, slots[i]) } else { Domain::expression(true) });
             }

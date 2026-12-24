@@ -9,13 +9,13 @@ the results, then repeat with a crash at every persistence boundary. Prove the i
 
 **M14 is active.** Budget roughly 60% for storage and transactions, 25% for SQL compatibility
 and 15% for verification and performance. Rebalance when a real application exposes a blocker.
-Keep M15 focused on wrong answers and queries needed by those applications. Defer GLOB seeks.
+M15 now reads [single-table views](docs/cli.md#stored-views). Keep GLOB seeks deferred.
 [v0.2.0](docs/release.md) ships a read-only CLI and experimental SDK. Keep the [writer](writer/README.md)
 and [transaction harness](docs/transactions.md) confined to disposable files.
 
-**Next action.** Resolve a stored single-table view through the existing subquery planner for the 24-read sample.
-Start in src/lib.rt and src/sql.rt. Reject cycles, parameters in stored SQL and unsupported definitions explicitly.
-Compare names, types and outer filters with SQLite. Run make verify features before recording any chart change.
+**Next action.** Add bounded recursive integer CTEs for the last [fixed read](docs/features.md).
+Start in src/derived.rt with one VALUES seed, UNION ALL, an integer step and a stop predicate. Bound work,
+reject overflow and nontermination, and check bound parameters and ordering. Run make verify features.
 Keep existing-file and receipt modes restricted to the canonical items fixture.
 
 ## SQLite replacement gates
@@ -61,7 +61,7 @@ The C API accepts paths and complete byte images. Column names arrive before sca
   shared library, then the current packages in fresh processes. Set `RATTLESQL_PREVIOUS` to reuse old builds.
   New drivers reject the old engine on import. Node must resolve native symbols before the first query.
 - `make bindings-corpus bindings-node-corpus` compares [91 queries](docs/corpus.md) with SQLite.
-  [1,590 binding cases](bindings/fixture.py) also compare integer, text, BLOB and NULL parameters on both sources.
+  [1,594 binding cases](bindings/fixture.py) also compare integer, text, BLOB and NULL parameters on both sources.
   [BINARY equality and text ranges](docs/indexes.md#text-and-blob-parameters) can use a covering index.
   `make bindings-indexes` compares the Linux read traces with scans. Byte seeks need BINARY.
   [Parameter slices](bindings/README.md#what-was-checked) have checked bounds and contents.

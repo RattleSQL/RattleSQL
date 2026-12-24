@@ -27,7 +27,7 @@ The read counts below exclude these operations.
 
 ## Unmatched reads
 
-**v0.1.0** 23 → **v0.2.0** 9 → **main** 2
+**v0.1.0** 23 → **v0.2.0** 9 → **main** 1
 
 ## Lookups
 
@@ -38,7 +38,7 @@ The read counts below exclude these operations.
 | Pagination | Refused | Match | Match | Match |
 | Pattern | Refused | Match | Match | Match |
 | Descending index | Refused | Refused | Match | Match |
-| View | Refused | Refused | Refused | Match |
+| View | Refused | Refused | Match | Match |
 
 ## Relations
 

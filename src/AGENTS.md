@@ -140,6 +140,9 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   Compare a streaming scan and a sorted window over the same 100 tracks in `make catalogue`.
   Window and grouping plans over a result share the same input width and copy budget. Preserve a
   dummy rowid slot for windows, never expose it. Use emit_sorted for both table and derived windows.
+  Bind stored views with no caller parameters through sql::parse on physical tables only. Never recurse
+  through derived::prepare. Preserve declared column spelling for views and written spelling for subqueries.
+  Run test_stored_views, test_view_boundaries and make bindings-test.
   A CTE list renames outputs only after its own clauses bind. Validate width, uniqueness and position
   before the next layer sees the names. Test nested and joined CTEs in tests/test_window.py.
   Resolve outer grouping against the inner result only. No implicit rowid or second application

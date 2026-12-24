@@ -22,6 +22,62 @@ class QueryTests(DatabaseCase):
         finally:
             db.close()
 
+    def test_stored_views(self):
+        # Turso views.sqltest, view-basic-filtering, plus an explicit column list.
+        self.create("""CREATE TABLE products(id INTEGER, name TEXT, price INTEGER, category TEXT);
+            INSERT INTO products VALUES (1,'Laptop',1200,'Electronics'),(2,'Mouse',25,'Electronics'),
+                (3,'Desk',350,'Furniture'),(4,'Chair',150,'Furniture'),(5,'Monitor',400,'Electronics'),
+                (6,'Keyboard',75,'Electronics');
+            CREATE VIEW expensive_electronics AS SELECT id,name,price FROM products
+                WHERE category='Electronics' AND price>100;
+            CREATE VIEW "Top items"(key,title) AS SELECT id,name FROM products ORDER BY price DESC LIMIT 3;
+            CREATE VIEW literal AS SELECT name AS title FROM products WHERE category='?';
+            CREATE VIEW catalogue AS SELECT * FROM products;""")
+        before = self.file.read_bytes()
+        self.compare("SELECT * FROM expensive_electronics ORDER BY price",
+                     "SELECT name FROM EXPENSIVE_ELECTRONICS ORDER BY name",
+                     "SELECT main_alias.* FROM main.catalogue AS main_alias ORDER BY id",
+                     "SELECT price,count(*) FROM catalogue GROUP BY price ORDER BY price",
+                     "SELECT v.name FROM expensive_electronics AS v WHERE v.price>500",
+                     "SELECT count(*) FROM expensive_electronics WHERE price<50",
+                     'SELECT title FROM "Top items" WHERE key>1 ORDER BY title',
+                     "SELECT * FROM literal", "SELECT * FROM catalogue ORDER BY id LIMIT 2 OFFSET 3")
+        self.assertEqual(self.file.read_bytes(), before)
+
+    def test_view_matrix(self):
+        self.create("""CREATE TABLE t(id INTEGER PRIMARY KEY,s TEXT,n INTEGER);
+            INSERT INTO t VALUES(1,'Z',2),(4,'é',3),(2,NULL,0),(5,'a',-1),(7,'ab',88);
+            CREATE VIEW plain AS SELECT * FROM t;
+            CREATE VIEW filt AS SELECT id,s,n FROM t WHERE n>0;
+            CREATE VIEW renamed(id,s,n) AS SELECT rowid,s,n FROM t ORDER BY id DESC LIMIT 3;
+            CREATE VIEW caps AS SELECT ID,S,N FROM t;""")
+        for view in ("plain", "filt", "renamed", "caps"):
+            for columns in ("*", "id,s", "s AS label,n", "n,id"):
+                for where in ("", " WHERE id>1", " WHERE n>=2", " WHERE s IS NULL", " WHERE s IS NOT NULL"):
+                    self.compare(*(f"SELECT {columns} FROM {view}{where} ORDER BY {order}" for order in
+                                   ("id", "n DESC,id LIMIT 3", "s,id LIMIT 2 OFFSET 1")))
+
+    def test_view_boundaries(self):
+        self.create("""CREATE TABLE t(id INTEGER PRIMARY KEY, n INTEGER);
+            INSERT INTO t VALUES(1,2);
+            CREATE VIEW v AS SELECT n FROM t WHERE id=1;
+            CREATE VIEW nested AS SELECT * FROM v;
+            CREATE VIEW cycle AS SELECT * FROM cycle;
+            CREATE VIEW a AS SELECT * FROM b;
+            CREATE VIEW b AS SELECT * FROM a;
+            CREATE VIEW bad(x,y) AS SELECT n FROM t;
+            CREATE VIEW joined AS SELECT t.n FROM t JOIN t AS u ON t.id=u.id;""")
+        for name in ("nested", "cycle", "a", "bad", "joined"):
+            self.cli("SELECT * FROM " + name, error=True)
+        for sql in ("SELECT rowid FROM v", "SELECT id FROM v", "SELECT v.n FROM v AS other"):
+            self.cli(sql, error=True)
+        self.cli("--scan", "v", error=True)
+        # SQLite disallows placeholders in a view. Change only the disposable schema text.
+        data = self.file.read_bytes()
+        self.assertEqual(data.count(b"WHERE id=1"), 1)
+        self.file.write_bytes(data.replace(b"WHERE id=1", b"WHERE id=?"))
+        self.cli("SELECT * FROM v", error=True)
+
     def test_projection_literals(self):
         self.create("""CREATE TABLE t1 (id TEXT PRIMARY KEY, val TEXT);
                        CREATE TABLE t2 (id TEXT PRIMARY KEY, val TEXT);
