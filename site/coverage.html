@@ -733,7 +733,7 @@ WHERE time('not a time');</pre>
       <p>Without an index, how many rows need sorting? On <code>main</code>,
         <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/measurements.md#eight-buckets-without-an-index">a million events</a>
         split across seven integer keys and NULL take eight rows in the sort buffer.
-        Two filters split the NULL group’s 62,500 labels into 15,625 early and 46,875 later entries.</p>
+        The NULL group contains 62,500 labels. Why does <code>count(DISTINCT bucket)</code> return zero there? It skips NULL keys.</p>
     </details>
     <details class="album-check" id="album-sizes">
       <summary>How does one NULL hide five albums?</summary>

@@ -2318,8 +2318,9 @@ uses eight rows of the 65,536 available. HAVING and LIMIT apply after counting.
 Each counted column skips its own NULLs. Empty strings and empty BLOBs
 count as values. Up to 16 filtered counts can stream together, including
 those used only in HAVING or ORDER BY. A group with no matches returns
-zero for that count. Wider filter lists and DISTINCT aggregates use the
-original rows on this path.
+zero for that count. With `GROUP BY k`, `count(DISTINCT k)` also streams.
+A later row can qualify even when the first row fails the filter.
+Wider filter lists and DISTINCT on other columns need the original rows.
 
 Other grouped queries use the sort limits above for input and output separately,
 with up to 64 explicit outputs. Extra ordering and filter fields count toward

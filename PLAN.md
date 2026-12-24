@@ -13,9 +13,9 @@ Keep M15 focused on wrong answers and queries needed by those applications. Defe
 [v0.2.0](docs/release.md) ships a read-only CLI and experimental SDK. Keep the [writer](writer/README.md)
 and [transaction harness](docs/transactions.md) confined to disposable files.
 
-**Next action.** Stream COUNT(DISTINCT key) for [integer groups](docs/measurements.md#eight-buckets-without-an-index).
-In src/group.rt return one for any passing non-NULL key across tied representatives. Keep other DISTINCTs buffered.
-Test NULL keys, mixed numeric ties, FILTER and hidden HAVING in test_group.py. Run make verify summaries.
+**Next action.** Extend [streaming counts](docs/measurements.md#eight-buckets-without-an-index) to two integer keys.
+In src/group.rt bound retained pairs and preserve both key slots. Keep mixed storage ties in scan order.
+Test NULL pairs, FILTER, reversed projection, HAVING and the first excess pair. Run make verify summaries.
 Keep existing-file and receipt modes restricted to the canonical items fixture.
 
 ## SQLite replacement gates

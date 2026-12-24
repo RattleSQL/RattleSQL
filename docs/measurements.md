@@ -569,13 +569,23 @@ an empty BLOB. Both count as values.
 ```sql
 SELECT bucket, count(*), count(bucket), count(label), count(payload),
        count(label) FILTER (WHERE rowid <= 250000),
-       count(label) FILTER (WHERE rowid > 250000)
+       count(label) FILTER (WHERE rowid > 250000),
+       count(DISTINCT bucket),
+       count(DISTINCT bucket) FILTER (WHERE label IS NOT NULL)
 FROM events GROUP BY bucket ORDER BY bucket;
 ```
 
-The two filters split the NULL bucket’s labels into 15,625 early and
-46,875 later entries. Buckets 0 through 3 have no labels. Both counts
-return zero and all four buckets remain in the result.
+The first two filters split the NULL bucket’s labels into 15,625 early and
+46,875 later entries. The last two counts show which buckets have labels.
+
+| Bucket | Distinct keys | Distinct keys with a label |
+| --- | ---: | ---: |
+| NULL | 0 | 0 |
+| Each of −3, −2, −1 | 1 | 1 |
+| Each of 0, 1, 2, 3 | 1 | 0 |
+
+The NULL bucket has labels, but `count(DISTINCT bucket)` skips NULL.
+Buckets 0 through 3 have no labels and still appear in the result.
 
 On `main` the reader evaluates each filter before reusing the row’s
 fields as counters. Only eight rows need sorting.
@@ -583,7 +593,7 @@ The sort limit stays at 65,536 rows. REAL, text and BLOB keys still
 use a row per occurrence, so numeric ties retain their first storage class.
 
 The checked CLI visited all 2,609 table pages once (4 KiB pages,
-SQLite 3.53.1). Peak RSS was 2,392, 2,328 and 2,264 KiB in three runs.
+SQLite 3.53.1). Peak RSS was 2,136, 2,320 and 2,328 KiB in three runs.
 These figures exclude fixture creation and driver copies.
 
 Run `make summaries` for the checked CLI, Python and Node comparison with SQLite.
