@@ -3159,3 +3159,41 @@ class GroupTests(DatabaseCase):
         self.compare("SELECT k,count(DISTINCT k) FILTER (WHERE v=1),count(DISTINCT k) FILTER (WHERE v=0),"
                      "count(v) FROM t GROUP BY k ORDER BY k",
                      "SELECT k FROM t GROUP BY k HAVING count(DISTINCT k) FILTER (WHERE v=1)=1 ORDER BY k")
+
+    def test_unindexed_pairs(self):
+        self.create("""CREATE TABLE t(id INTEGER PRIMARY KEY,a INTEGER,b INTEGER,v INTEGER);
+            WITH RECURSIVE s(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM s WHERE i<1000000)
+            INSERT INTO t SELECT i,nullif(i%8,0)-4,nullif((i/8)%4,0)-2,nullif(i%5,0) FROM s;""")
+        self.compare(
+            "SELECT b,a,count(*),count(b),count(a),count(v) FROM t GROUP BY a,b ORDER BY b DESC,a",
+            "SELECT a,b,count(DISTINCT a),count(DISTINCT b) FILTER (WHERE id<20),"
+            "count(v) FILTER (WHERE b IS NULL) FROM t GROUP BY a,b ORDER BY a,b",
+            "SELECT a,count(*) FROM t GROUP BY b,a HAVING count(b)>0 ORDER BY count(v) DESC,a,b LIMIT 5 OFFSET 3",
+            "SELECT b,a,count(*) FROM (SELECT v,b,a FROM t) q GROUP BY a,b ORDER BY b,a",
+            "SELECT a,count(a),count(*) FROM t GROUP BY a,a ORDER BY a",
+            "SELECT a,b,count(*) FROM t WHERE id<0 GROUP BY a,b ORDER BY a,b",
+        )
+
+    def test_unindexed_pair_budget(self):
+        self.create("""CREATE TABLE t(a INTEGER,b INTEGER);
+            WITH RECURSIVE s(i) AS (VALUES(0) UNION ALL SELECT i+1 FROM s WHERE i<65535)
+            INSERT INTO t SELECT i/256,nullif(i%256,0) FROM s;
+            INSERT INTO t VALUES(0,NULL),(255,255),(256,NULL);""")
+        self.compare("SELECT a,b,count(*) FROM t WHERE rowid<=65538 GROUP BY a,b HAVING count(*)>1 ORDER BY a,b")
+        self.assertIn("sort row or field limit", self.cli(
+            "SELECT a,b,count(*) FROM t GROUP BY a,b ORDER BY a,b LIMIT 1", error=True))
+
+    def test_unindexed_pair_ties(self):
+        self.create("""CREATE TABLE t(a,b,v INTEGER);
+            INSERT INTO t VALUES(1,2.0,0),(1,2,1),(1,2,2),(1.0,2,2),(1,'2',2),(1,X'02',1),
+                (2.0,1,NULL),(2,1,1),(NULL,1,0),(1,NULL,1),(NULL,NULL,NULL),(NULL,NULL,2);""")
+        self.compare("SELECT b,a,count(*),count(a),count(b),count(v) FROM t GROUP BY a,b ORDER BY a,b",
+                     "SELECT a,b,count(DISTINCT b) FILTER (WHERE v=1),count(*) FILTER (WHERE v=2) "
+                     "FROM t GROUP BY b,a ORDER BY b,a")
+
+    def test_unindexed_pair_layout(self):
+        self.create("""CREATE TABLE t(b INTEGER,v INTEGER,a INTEGER,id INTEGER PRIMARY KEY) WITHOUT ROWID;
+            INSERT INTO t VALUES(2,1,1,1),(2,NULL,1,2),(1,0,2,3),(NULL,2,NULL,4),(NULL,1,2,5);""")
+        self.compare("SELECT b,a,count(b),count(a),count(v) FROM t GROUP BY a,b ORDER BY b,a",
+                     "SELECT a,b,count(DISTINCT b) FILTER (WHERE v=1) FROM t GROUP BY a,b "
+                     "HAVING count(a)>0 ORDER BY b DESC,a")

@@ -951,9 +951,23 @@ pub struct CountFilter<'a> {
     counts: Vec<i64>,
 }
 
+// One map per plan. The unused second component stays NULL for a single key.
+fn integer_key(row: &Row, by: &[(usize, Direction)]) -> Option<[Option<i64>; 2]> {
+    let mut key = [None, None];
+    for (i, &(slot, _)) in by.iter().enumerate() {
+        key[i] = match &row.fields[slot] {
+            Value::Null => None,
+            Value::Integer(n) => Some(*n),
+            _ => return None,
+        };
+    }
+    Some(key)
+}
+
 pub enum Summary<'a> {
     Scalar(Scalar<'a>, usize),
-    Counts { slot: usize, arguments: Vec<usize>, positions: std::collections::BTreeMap<Option<i64>, usize>,
+    Counts { by: &'a [(usize, Direction)], arguments: Vec<usize>,
+             positions: std::collections::BTreeMap<[Option<i64>; 2], usize>,
              input: Buffer, weights: Vec<i64>, filters: Vec<CountFilter<'a>> },
     // The first entry of each endpoint run owns both its storage class
     // and its bare rowid. The most recent suffix is only for validation.
@@ -968,15 +982,11 @@ pub enum Summary<'a> {
 impl Summary<'_> {
     pub fn step(&mut self, row: &mut Row, real: &[bool]) -> Check<()> {
         let group = match self {
-            Self::Counts { slot, arguments, positions, input, weights, filters } => {
+            Self::Counts { by, arguments, positions, input, weights, filters } => {
                 if row.fields.len() != real.len() { return Err("record does not match declared columns"); }
                 // Only fold identical storage classes. Keep REAL ties in scan order
                 // so the ordinary comparator still chooses the first representation.
-                let key = match &row.fields[*slot] {
-                    Value::Null => Some(None),
-                    Value::Integer(n) => Some(Some(*n)),
-                    _ => None,
-                };
+                let key = integer_key(row, by);
                 let prior = key.and_then(|k| positions.get(&k).copied());
                 let i = prior.unwrap_or(weights.len());
                 // Read every predicate before replacing any fields with counts.
@@ -1156,16 +1166,20 @@ impl Groups {
                            flags: self.computed.iter().map(|_| None).collect(), previous: None, last: 0 }
     }
 
+    fn grouped_slot(&self, k: usize) -> bool {
+        self.by.iter().any(|&(slot, _)| slot == k)
+    }
+
     pub fn stream(&self, slots: &[usize], width: usize) -> Option<Summary<'_>> {
         // Counts alone can discard duplicate rows. Include hidden HAVING and
         // ORDER BY measures in this test and leave filtered inputs intact.
-        if self.explicit && self.by.len() == 1 && self.by[0].0 < width
+        if self.explicit && !self.by.is_empty() && self.by.len() <= 2
+            && self.by.iter().all(|&(k, _)| k < width)
             && self.computed.is_empty() && self.filters.len() <= 16 {
             // At most 16 counters per retained row: 1,048,576 at the row
             // limit. Wider filter lists keep the original buffered path.
-            let slot = self.by[0].0;
             if self.kinds.iter().enumerate().all(|(i, kind)| match kind {
-                Kind::Key | Kind::Count(true) => slots[i] == slot,
+                Kind::Key | Kind::Count(true) => self.grouped_slot(slots[i]),
                 Kind::Count(false) => slots[i] <= width,
                 Kind::All | Kind::Constant => true,
                 _ => false,
@@ -1173,7 +1187,8 @@ impl Groups {
                 let mut arguments = Vec::new();
                 for (i, kind) in self.kinds.iter().enumerate() {
                     let k = slots[i];
-                    if matches!(kind, Kind::Count(false)) && k < width && k != slot && !arguments.contains(&k) {
+                    if matches!(kind, Kind::Count(false)) && k < width && !self.grouped_slot(k)
+                            && !arguments.contains(&k) {
                         arguments.push(k);
                     }
                 }
@@ -1185,7 +1200,7 @@ impl Groups {
                     } else { None };
                     filters.push(CountFilter { output: *output, argument, predicate, counts: Vec::new() });
                 }
-                return Some(Summary::Counts { slot, arguments, filters, positions: std::collections::BTreeMap::new(),
+                return Some(Summary::Counts { by: &self.by, arguments, filters, positions: std::collections::BTreeMap::new(),
                                               input: Buffer::new(), weights: Vec::new() });
             }
         }
@@ -1394,7 +1409,7 @@ impl Groups {
                         None => Value::Null, // scalar aggregate over empty input
                     }
                 } else if !weights.is_empty() && matches!(kind, Kind::Count(true)) {
-                    // Only DISTINCT on the grouping key reaches this path.
+                    // Only DISTINCT on a grouping key reaches this path.
                     // A later numeric tie can pass when the first row failed.
                     let present = match filters.iter().find(|f| f.output == i) {
                         Some(f) => ids.iter().any(|&id| f.counts[id] != 0),
@@ -1410,7 +1425,7 @@ impl Groups {
                     match kind {
                         Kind::All => Value::Integer(count),
                         Kind::Count(false) if slots[i] == real.len() => Value::Integer(count),
-                        Kind::Count(false) if slots[i] == self.by[0].0 => {
+                        Kind::Count(false) if self.grouped_slot(slots[i]) => {
                             let null = matches!(rows[ids[0]].fields[slots[i]], Value::Null);
                             Value::Integer(if null { 0 } else { count })
                         }

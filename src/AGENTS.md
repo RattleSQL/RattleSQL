@@ -463,15 +463,16 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   Compare both directions and a NULL prefix with test_offset_probes and test_offset_join_boundaries.
 - Keep [grouping](group.rt) and sorting on the same SQLite comparator. Separate scalar empty input
   from an empty grouping, handle NULL per function and check integer overflow. Group and aggregate before OFFSET.
-  Summary::Counts folds only identical integer or NULL keys. Retain other storage classes in scan
+  Summary::Counts folds one or two keys only when every component is an integer or NULL.
+  Use physical GROUP BY order, independent of projection. Keep all other combinations in scan
   order for numeric ties. Store each COUNT(column) once per physical argument slot, including hidden
-  measures. Keep the key intact, derive rowid counts from weight and sum counters across numeric ties.
+  measures. Preserve both keys, derive rowid counts from weight and sum counters across numeric ties.
   Evaluate each FILTER on the original row before replacing fields. Use independent counters per
-  output, including hidden ones. Stream COUNT(DISTINCT k) only for the physical grouping key.
+  output, including hidden ones. Stream COUNT(DISTINCT k) only if k is a physical grouping key.
   Check all tied representatives for a passing non-NULL key. Other DISTINCT arguments still need
   original rows. Check test_unindexed_distinct_key_ties, test_unindexed_nullable_counts
   and test_unindexed_filter_budget for the 16-filter cutoff.
-  Check test_unindexed_count_mixed_keys, make summaries and footprint.py --groups.
+  Check test_unindexed_count_mixed_keys, test_unindexed_pairs, make summaries and footprint.py --groups.
   DISTINCT keeps the first representation of equal values. Restore scan order before checks on
   running sums or pagination. Deduplicate each aggregate input independently in its group.
   Resolve the selector before remapping slots. Only visible plain columns may take a representative
