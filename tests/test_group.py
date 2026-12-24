@@ -11,6 +11,47 @@ from support import BINARY, DatabaseCase
 
 
 class GroupTests(DatabaseCase):
+    def test_collated_distinct_counts(self):
+        self.create("""CREATE TABLE t(a TEXT COLLATE NOCASE,b TEXT COLLATE RTRIM,v INTEGER);
+            INSERT INTO t VALUES('a','x ',1),('A','x',2),('a','x  ',NULL),('A','x'||char(9),3),
+                ('Ä',' ',4),('ä','',5),('a'||char(0)||'b','q',6),('A'||char(0)||'c','q ',7),
+                ('a'||char(0)||'bc','q',8),(X'61',X'78',9),(X'41',X'7820',10),(NULL,NULL,NULL),
+                ('a ','X',11),('a  ','x',12);""")
+        self.compare(
+            "SELECT count(DISTINCT a),count(DISTINCT b),count(DISTINCT a) FILTER (WHERE v>5) FROM t",
+            "SELECT count(DISTINCT a) FROM t WHERE v>99",
+            "SELECT a,count(DISTINCT a),count(DISTINCT b) FROM t GROUP BY a ORDER BY a",
+            "SELECT b,count(DISTINCT b),count(DISTINCT b) FILTER (WHERE v=2) FROM t GROUP BY b ORDER BY b",
+            "SELECT a,count(DISTINCT a) FROM t GROUP BY a COLLATE RTRIM ORDER BY a COLLATE BINARY",
+            "SELECT b,count(DISTINCT b),sum(v) FROM t GROUP BY b COLLATE NOCASE ORDER BY b COLLATE BINARY",
+            "SELECT a,count(DISTINCT a),sum(v) FROM t GROUP BY a COLLATE RTRIM ORDER BY a COLLATE BINARY",
+            "SELECT a FROM t GROUP BY a COLLATE RTRIM HAVING count(DISTINCT a)>1 ORDER BY a",
+        )
+        for expr in ("sum(DISTINCT a)", "max(a)", "count(DISTINCT b COLLATE BINARY)"):
+            self.cli(f"SELECT {expr} FROM t", error=True)
+
+    def test_collated_distinct_index(self):
+        self.create("""CREATE TABLE t(k TEXT COLLATE NOCASE);
+            INSERT INTO t VALUES('a'),('A'),('a '),(X'41'),(NULL);
+            CREATE INDEX ix ON t(k);""")
+        self.compare("SELECT count(DISTINCT k) FROM t NOT INDEXED",
+                     "SELECT k,count(DISTINCT k) FROM t NOT INDEXED GROUP BY k ORDER BY k")
+        for hint in ("", " INDEXED BY ix"):
+            self.cli(f"SELECT count(DISTINCT k) FROM t{hint}", error=True)
+        with closing(sqlite3.connect(self.file)) as db:
+            db.create_collation("private", lambda a, b: (a > b) - (a < b))
+            db.execute("CREATE TABLE u(k TEXT COLLATE private)")
+        self.cli("SELECT count(DISTINCT k) FROM u LIMIT 0", error=True)
+
+    def test_collated_distinct_limits(self):
+        self.create("""CREATE TABLE t(k TEXT COLLATE NOCASE,v INTEGER);
+            WITH RECURSIVE s(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM s WHERE i<100000)
+            INSERT INTO t SELECT CASE i%4 WHEN 1 THEN 'a' WHEN 2 THEN 'a ' WHEN 3 THEN 'A' END,i FROM s;""")
+        self.compare("SELECT k,count(DISTINCT k),count(DISTINCT k) FILTER (WHERE v>1) FROM t GROUP BY k ORDER BY k",
+                     "SELECT k,count(DISTINCT k),count(DISTINCT k) FILTER (WHERE v<=1) FROM t "
+                     "GROUP BY k COLLATE RTRIM ORDER BY k COLLATE BINARY")
+        self.assertIn("sort row or field limit", self.cli("SELECT count(DISTINCT k) FROM t", error=True))
+
     def test_explicit_group_collations(self):
         # Turso groupby/memory.sqltest, group-by-key-collate-limit.
         self.create("""CREATE TABLE t(x TEXT,z INT);
@@ -53,7 +94,7 @@ class GroupTests(DatabaseCase):
                      "SELECT b,a,count(v),count(*) FILTER (WHERE v>1) FROM t GROUP BY a,b ORDER BY a,b",
                      "SELECT a AS name,count(*) FROM t GROUP BY name HAVING count(*)>1 ORDER BY name COLLATE BINARY",
                      "SELECT a,count(*) FROM t GROUP BY a ORDER BY a COLLATE RTRIM,a")
-        for sql in ("SELECT a,count(DISTINCT b) FROM t GROUP BY a", "SELECT min(a) FROM t GROUP BY b",
+        for sql in ("SELECT a,sum(DISTINCT b) FROM t GROUP BY a", "SELECT min(a) FROM t GROUP BY b",
                     "SELECT a,count(*) FROM t GROUP BY a COLLATE unknown"):
             self.cli(sql, error=True)
 
@@ -2960,7 +3001,8 @@ class GroupTests(DatabaseCase):
         self.compare("SELECT DISTINCT k FROM t ORDER BY k", "SELECT DISTINCT k,n FROM t ORDER BY n DESC",
                      "SELECT count(DISTINCT k), avg(n) FROM t")
         self.create("CREATE TABLE t(x TEXT COLLATE NOCASE, y INTEGER)", rows=[("a",1),("A",2)])
-        for sql in ("SELECT DISTINCT x FROM t", "SELECT count(DISTINCT x) FROM t",
+        self.compare("SELECT count(DISTINCT x) FROM t")
+        for sql in ("SELECT DISTINCT x FROM t",
                     "SELECT count(DISTINCT *) FROM t", "SELECT sum(DISTINCT x) FROM t",
                     "SELECT y FROM t ORDER BY 2", "SELECT * FROM t ORDER BY 0", "SELECT count(1) FROM t ORDER BY 2",
                     "SELECT DISTINCT y FROM t ORDER BY x", "SELECT DISTINCT y FROM t INDEXED BY nonexistent"):

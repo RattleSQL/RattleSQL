@@ -211,6 +211,7 @@ pub struct Groups {
     pub by: Vec<(usize, Direction)>,
     pub computed: Vec<(usize, crate::function::Key)>, // physical source and operation
     pub kinds: Vec<Kind>,
+    pub distinct_order: Vec<Direction>, // argument collation per aggregate, including hidden outputs
     pub filters: Vec<(usize, Vec<crate::filter::Step>)>,
     pub index_where: Vec<crate::filter::Step>, // rowid tests left after the key seek
     pub projection: Vec<usize>, // visible positions after an optional window pass
@@ -1318,7 +1319,7 @@ impl Groups {
                 return Err("list aggregates do not format REAL values");
             }
             // For separate ordering keys, use the first qualifying occurrence.
-            crate::sort::distinct(rows, selected, &[k], real);
+            crate::sort::distinct_by(rows, selected, &[(k, self.distinct_order[i])], real);
         }
         if !order.is_empty() { crate::sort::arrange(rows, selected, order, real); }
         Ok(&selected[..])
@@ -1464,12 +1465,13 @@ impl Groups {
                         None => Value::Null, // scalar aggregate over empty input
                     }
                 } else if !weights.is_empty() && matches!(kind, Kind::Count(true)) {
-                    // DISTINCT uses the argument's BINARY collation even
-                    // when GROUP BY folds several spellings together.
+                    // A coarser grouping rule may combine several distinct
+                    // argument values. Deduplicate only qualifying spellings.
                     let k = slots[i];
                     let filter = filters.iter().find(|f| f.output == i);
                     if ids.len() > 1 && self.by.iter().any(|&(slot, dir)|
-                            slot == k && dir.collation != crate::sort::Collation::Binary) {
+                            slot == k && dir.collation != crate::sort::Collation::Binary
+                                && dir.collation != self.distinct_order[i].collation) {
                         selected.clear();
                         for &id in ids {
                             if !matches!(rows[id].fields[k], Value::Null)
@@ -1477,7 +1479,7 @@ impl Groups {
                                 selected.push(id);
                             }
                         }
-                        crate::sort::distinct(rows, &mut selected, &[k], real);
+                        crate::sort::distinct_by(rows, &mut selected, &[(k, self.distinct_order[i])], real);
                         Value::Integer(selected.len() as i64)
                     } else {
                         let present = match filter {

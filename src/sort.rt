@@ -932,8 +932,12 @@ pub(crate) fn arrange(rows: &[Row], order: &mut [usize], keys: &[(usize, Directi
 pub fn distinct(rows: &[Row], ids: &mut Vec<usize>, slots: &[usize], real: &[bool]) {
     let mut keys = Vec::new();
     for &slot in slots { keys.push((slot, ASC)); }
-    arrange(rows, ids, &keys, real);
-    ids.dedup_by(|a, b| direction(&rows[*a], &rows[*b], &keys, real) == 0);
+    distinct_by(rows, ids, &keys, real);
+}
+
+pub(crate) fn distinct_by(rows: &[Row], ids: &mut Vec<usize>, keys: &[(usize, Direction)], real: &[bool]) {
+    arrange(rows, ids, keys, real);
+    ids.dedup_by(|a, b| direction(&rows[*a], &rows[*b], keys, real) == 0);
     ids.sort_unstable();
 }
 

@@ -5027,11 +5027,17 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
         // physical row at most once. Only the bound rowid slot has this
         // guarantee. Keep each FILTER and every other DISTINCT independent.
         let mut distinct_rowid = false;
+        // An explicit GROUP BY override never changes the argument of COUNT.
+        let mut distinct_order = vec![ASC; slots.len()];
         for i in 0..slots.len() {
             let slot = slots[i];
             if slot < cols.len() {
                 let col = &cols[slot];
-                aggregate_column(&kinds[i], col)?;
+                if matches!(kinds[i], Kind::Count(true)) {
+                    distinct_order[i].inherit(col.collation)?;
+                } else {
+                    aggregate_column(&kinds[i], col)?;
+                }
                 slots[i] = col.stored;
             } else if single_rowid && slot == cols.len() && matches!(kinds[i], Kind::Count(true)) {
                 kinds[i] = Kind::Count(false);
@@ -5047,13 +5053,14 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
         }
         // An index walk can reverse the first spelling of a collated
         // group. Require a table scan until we can reproduce that choice.
-        if by.iter().any(|(_, dir)| dir.explicit || dir.collation != Collation::Binary) {
+        let collated_count = distinct_order.iter().any(|dir| dir.collation != Collation::Binary);
+        if collated_count || by.iter().any(|(_, dir)| dir.explicit || dir.collation != Collation::Binary) {
             let indexed = !matches!(hint, Some(Indexed::NotIndexed)) && schema.iter().any(|row| {
                 matches!(&row.fields[..], [Value::Text(kind), _, Value::Text(owner), _, _]
                     if kind == "index" && owner.eq_ignore_ascii_case(&name))
             });
             if !single_rowid || forced || indexed || window.is_some() {
-                return Err(PrepareError::Sql("collated GROUP BY requires a rowid table scan without indexes or windows"));
+                return Err(PrepareError::Sql("collated aggregation requires a rowid table scan without indexes or windows"));
             }
         }
         if table.leading.is_some() {
@@ -5106,7 +5113,7 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
                 }))
             })
         } else if by.len() == 1 && by[0].1.collation == Collation::Binary { Some(by[0].0) } else { None };
-        let ordered = run_key.filter(|&key| single_rowid
+        let ordered = run_key.filter(|&key| single_rowid && !collated_count
             && !matches!(hint, Some(Indexed::NotIndexed))
             && computed.iter().enumerate().all(|(n, (source, op))| op.flag() ||
                 (explicit && *source == key && matches!(op, Key::Encode { .. })
@@ -5227,7 +5234,7 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
             && hint.is_none() && by.len() == 1 && by[0].0 < cols.len() && !real[by[0].0]
             && order.keys.len() == 1 && order.keys[0].1 == ASC && slots.get(order.keys[0].0) == Some(&by[0].0)
             && index_candidate(schema, &name, &cols[by[0].0].name, &hint, true).is_some();
-        let groups = Some(Groups { selector, explicit, guard_ties, by, kinds, filters, index_where,
+        let groups = Some(Groups { selector, explicit, guard_ties, by, kinds, distinct_order, filters, index_where,
                                    projection, order, having, computed });
         return Ok(Plan { constants: None, transforms, membership, calculations, root, bounds, slots, real, column_names, join, sort: None, groups });
     }

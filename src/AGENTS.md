@@ -469,7 +469,9 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   spelling on ties and guard index shortcuts until scan order is known. Check test_declared_group_collations,
   test_declared_group_index and test_declared_group_limit. One NOCASE or RTRIM group can contain
   several BINARY DISTINCT values. Deduplicate qualifying representatives per argument after FILTER.
-  Check test_explicit_group_collations and test_explicit_group_distinct.
+  Preserve the declared argument collation in Groups.distinct_order, including hidden outputs.
+  Use distinct_by for buffered and weighted counts. A GROUP BY override must never replace it.
+  Check test_explicit_group_distinct, test_collated_distinct_counts and test_collated_distinct_limits.
   Summary::Counts uses one dictionary per key position. Keep label IDs separate from integers,
   text separate from BLOBs, and repeated physical slots in only the first dictionary. Move the first
   occurrence after charging the whole row. Restore it at its original position before sorting.
