@@ -11,6 +11,31 @@ from support import BINARY, DatabaseCase
 
 
 class GroupTests(DatabaseCase):
+    def test_mixed_label_counts(self):
+        self.create("""CREATE TABLE t(k,c);
+            WITH RECURSIVE s(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM s WHERE i<1000000)
+            INSERT INTO t SELECT CASE i%4 WHEN 0 THEN NULL WHEN 1 THEN 'a'
+                WHEN 2 THEN X'61' ELSE 'a'||char(0)||'b' END,nullif((i/4)%4,0)-2 FROM s;""")
+        self.compare(
+            "SELECT c,k,count(*),count(k),count(c) FROM t GROUP BY k,c ORDER BY c,k",
+            "SELECT k,c,count(DISTINCT k) FILTER (WHERE c IS NULL),count(c) FILTER (WHERE k IS NULL) "
+            "FROM t GROUP BY c,k HAVING count(*)>1 ORDER BY k DESC,c",
+        )
+        self.create("""CREATE TABLE t(k,c);
+            INSERT INTO t VALUES(1,'a'),('a',1.0),('a',1),(NULL,'a'),('a',NULL),
+                ('a',1),(1,'a'),('a','a'),(X'61',1),('A',1),('a',X'61');""")
+        self.compare("SELECT k,c,count(*) FROM t GROUP BY k,c ORDER BY k,c",
+                     "SELECT c,k,count(*) FROM t GROUP BY c,k ORDER BY c,k")
+
+    def test_mixed_label_limits(self):
+        for size, width, limit in [(4096, 4096, "payload"), (65536, 1, "row or field")]:
+            self.create(f"""CREATE TABLE t(k TEXT,c INTEGER);
+                WITH RECURSIVE s(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM s WHERE i<{size})
+                INSERT INTO t SELECT printf('%0{width}d',1),i FROM s;
+                INSERT INTO t VALUES(printf('%0{width}d',1),1),('x',0);""")
+            self.compare(f"SELECT k,c,count(*) FROM t WHERE rowid<={size+1} GROUP BY k,c HAVING count(*)>1")
+            self.assertIn(f"sort {limit} limit", self.cli("SELECT count(*) FROM t GROUP BY c,k LIMIT 1", error=True))
+
     def compare(self, *statements):
         with closing(sqlite3.connect(self.file)) as db:
             for sql in statements:

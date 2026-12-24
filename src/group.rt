@@ -964,6 +964,24 @@ fn integer_key(row: &Row, by: &[(usize, Direction)]) -> Option<[Option<i64>; 2]>
     Some(key)
 }
 
+// Partition by physical label slot as either column can hold text in
+// different rows. A single label has no companion, just like a NULL.
+fn label_key(row: &Row, by: &[(usize, Direction)]) -> Option<(usize, Option<i64>)> {
+    let mut label = None;
+    let mut channel = None;
+    for &(slot, dir) in by {
+        match &row.fields[slot] {
+            Value::Null => {}
+            Value::Integer(n) => channel = Some(*n),
+            Value::Text(_) | Value::Blob(_) if label.is_none() && dir.collation == crate::sort::Collation::Binary => {
+                label = Some(slot);
+            }
+            _ => return None,
+        }
+    }
+    label.map(|slot| (slot, channel))
+}
+
 // The buffer charges each new key before ownership moves into one of
 // these maps. Restore it at the original position before sorting ties.
 pub struct Labels {
@@ -998,7 +1016,8 @@ impl Labels {
 
 pub enum Summary<'a> {
     Scalar(Scalar<'a>, usize),
-    Counts { by: &'a [(usize, Direction)], labels: Option<Labels>, arguments: Vec<usize>,
+    Counts { by: &'a [(usize, Direction)], arguments: Vec<usize>,
+             labels: std::collections::BTreeMap<(usize, Option<i64>), Labels>,
              positions: std::collections::BTreeMap<[Option<i64>; 2], usize>,
              input: Buffer, weights: Vec<i64>, filters: Vec<CountFilter<'a>> },
     // The first entry of each endpoint run owns both its storage class
@@ -1019,9 +1038,10 @@ impl Summary<'_> {
                 // Only fold identical storage classes. Keep REAL ties in scan order
                 // so the ordinary comparator still chooses the first representation.
                 let key = integer_key(row, by);
+                let label = if key.is_none() { label_key(row, by) } else { None };
                 let prior = match key {
                     Some(k) => positions.get(&k).copied(),
-                    None => labels.as_ref().and_then(|map| map.find(row)),
+                    None => label.and_then(|id| labels.get(&id)).and_then(|map| map.find(row)),
                 };
                 let i = prior.unwrap_or(weights.len());
                 // Read every predicate before replacing any fields with counts.
@@ -1052,7 +1072,13 @@ impl Summary<'_> {
                     row.fields[k] = Value::Integer(if present { 1 } else { 0 });
                 }
                 input.push(Row { id: row.id, fields: std::mem::take(&mut row.fields) }, real.len())?;
-                if let Some(map) = labels { map.retain(&mut input.rows[i], i); }
+                if let Some(id) = label {
+                    let map = labels.entry(id).or_insert_with(|| Labels {
+                        slot: id.0, text: std::collections::BTreeMap::new(),
+                        blobs: std::collections::BTreeMap::new(),
+                    });
+                    map.retain(&mut input.rows[i], i);
+                }
                 weights.push(1);
                 return Ok(());
             }
@@ -1236,10 +1262,7 @@ impl Groups {
                     } else { None };
                     filters.push(CountFilter { output: *output, argument, predicate, counts: Vec::new() });
                 }
-                let labels = if self.by.len() == 1 && self.by[0].1.collation == crate::sort::Collation::Binary {
-                    Some(Labels { slot: self.by[0].0, text: std::collections::BTreeMap::new(),
-                                  blobs: std::collections::BTreeMap::new() })
-                } else { None };
+                let labels = std::collections::BTreeMap::new();
                 return Some(Summary::Counts { by: &self.by, labels, arguments, filters,
                                               positions: std::collections::BTreeMap::new(),
                                               input: Buffer::new(), weights: Vec::new() });
@@ -1345,7 +1368,7 @@ impl Groups {
             let mut room = BYTES;
             match summary {
                 Summary::Counts { mut input, labels, weights, filters, .. } => {
-                    if let Some(map) = labels { map.restore(&mut input); }
+                    for (_, map) in labels { map.restore(&mut input); }
                     return self.buffered(&input, slots, real, expressions, &weights, &filters);
                 }
                 Summary::Range { first, current, count, reverse, index_desc, filters, .. } => {

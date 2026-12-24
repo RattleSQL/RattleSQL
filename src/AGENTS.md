@@ -463,9 +463,11 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   Compare both directions and a NULL prefix with test_offset_probes and test_offset_join_boundaries.
 - Keep [grouping](group.rt) and sorting on the same SQLite comparator. Separate scalar empty input
   from an empty grouping, handle NULL per function and check integer overflow. Group and aggregate before OFFSET.
-  Summary::Counts folds integer and NULL pairs. For a single BINARY key, keep text and BLOB maps
-  separate. Charge the first row before moving its key into Labels. Restore each key at its original
-  position before sorting. Check test_unindexed_binary_labels and test_unindexed_label_budgets.
+  Summary::Counts folds integer and NULL pairs. For one BINARY label alone or paired with an
+  integer or NULL, partition by label slot and companion value. Either column can hold the label.
+  Keep text and BLOB maps separate (test_mixed_label_counts). Charge the first row before moving its key into Labels.
+  Restore each key at its original position before sorting.
+  Check test_unindexed_binary_labels and test_unindexed_label_budgets.
   Use physical GROUP BY order, independent of projection. Keep all other combinations in scan
   order for numeric ties. Store each COUNT(column) once per physical argument slot, including hidden
   measures. Preserve both keys, derive rowid counts from weight and sum counters across numeric ties.
