@@ -1464,13 +1464,28 @@ impl Groups {
                         None => Value::Null, // scalar aggregate over empty input
                     }
                 } else if !weights.is_empty() && matches!(kind, Kind::Count(true)) {
-                    // Only DISTINCT on a grouping key reaches this path.
-                    // A later numeric tie can pass when the first row failed.
-                    let present = match filters.iter().find(|f| f.output == i) {
-                        Some(f) => ids.iter().any(|&id| f.counts[id] != 0),
-                        None => !matches!(rows[ids[0]].fields[slots[i]], Value::Null),
-                    };
-                    Value::Integer(if present { 1 } else { 0 })
+                    // DISTINCT uses the argument's BINARY collation even
+                    // when GROUP BY folds several spellings together.
+                    let k = slots[i];
+                    let filter = filters.iter().find(|f| f.output == i);
+                    if ids.len() > 1 && self.by.iter().any(|&(slot, dir)|
+                            slot == k && dir.collation != crate::sort::Collation::Binary) {
+                        selected.clear();
+                        for &id in ids {
+                            if !matches!(rows[id].fields[k], Value::Null)
+                                && filter.map_or(true, |f| f.counts[id] != 0) {
+                                selected.push(id);
+                            }
+                        }
+                        crate::sort::distinct(rows, &mut selected, &[k], real);
+                        Value::Integer(selected.len() as i64)
+                    } else {
+                        let present = match filter {
+                            Some(f) => ids.iter().any(|&id| f.counts[id] != 0),
+                            None => !matches!(rows[ids[0]].fields[k], Value::Null),
+                        };
+                        Value::Integer(if present { 1 } else { 0 })
+                    }
                 } else if let Some(filter) = filters.iter().find(|f| f.output == i) {
                     let mut hits = 0i64;
                     for &id in ids { hits = hits.checked_add(filter.counts[id]).ok_or("count overflow")?; }

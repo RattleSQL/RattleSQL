@@ -4729,7 +4729,11 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
             } else {
                 key_slot(&mut t, &table, visible, KeyUse::Group(&slots))?
             };
-            by.push((key, ASC));
+            let dir = sort_direction(&mut t, true)?;
+            if dir.explicit && key >= cols.len() {
+                return Err(PrepareError::Sql("GROUP BY COLLATE requires a plain column"));
+            }
+            by.push((key, dir));
             if !t.eat(",") { break; }
         }
     }
@@ -5001,7 +5005,7 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
         // Hidden WHEN and ordering inputs and remapped windows still need keys.
         let mut bare = false;
         for i in 0..slots.len() {
-            if matches!(kinds[i], Kind::Key) && !by.contains(&(slots[i], ASC)) {
+            if matches!(kinds[i], Kind::Key) && !by.iter().any(|&(slot, _)| slot == slots[i]) {
                 // quote(k) and hex(k) may read the representative of GROUP BY k.
                 // Computed inputs already use physical slots, GROUP BY still uses logical ones.
                 if slots[i] > cols.len() {
@@ -5043,7 +5047,7 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
         }
         // An index walk can reverse the first spelling of a collated
         // group. Require a table scan until we can reproduce that choice.
-        if by.iter().any(|(_, dir)| dir.collation != Collation::Binary) {
+        if by.iter().any(|(_, dir)| dir.explicit || dir.collation != Collation::Binary) {
             let indexed = !matches!(hint, Some(Indexed::NotIndexed)) && schema.iter().any(|row| {
                 matches!(&row.fields[..], [Value::Text(kind), _, Value::Text(owner), _, _]
                     if kind == "index" && owner.eq_ignore_ascii_case(&name))

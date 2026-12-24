@@ -148,6 +148,9 @@ outside RattleSQL packages.
   and modifier machinery depends on the VM. The reader handles one deterministic argument,
   including [time cases](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/scalar-functions-datetime.sqltest#L441-L540)
   compared against SQLite in `tests/test_functions.py`.
+* [Grouping with COLLATE](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/groupby/memory.sqltest)
+  supplies the three-row setup and `group-by-key-collate-limit` query in
+  `test_explicit_group_collations`. SQLite runs the setup on a disposable file and supplies the expected result.
 * [Concatenation](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/vdbe/value.rs#L1338-L1402)
   and [grouped expressions](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/groupby/default.sqltest#L358-L368)
   inform NULL propagation and hidden labels in HAVING and ORDER BY. Compare SQLite text spelling

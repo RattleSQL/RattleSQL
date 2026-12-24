@@ -11,6 +11,38 @@ from support import BINARY, DatabaseCase
 
 
 class GroupTests(DatabaseCase):
+    def test_explicit_group_collations(self):
+        # Turso groupby/memory.sqltest, group-by-key-collate-limit.
+        self.create("""CREATE TABLE t(x TEXT,z INT);
+            INSERT INTO t VALUES ('C',1),('A',2),('B',3);""")
+        self.compare("SELECT min(x) FROM t GROUP BY x COLLATE NOCASE ORDER BY x COLLATE NOCASE, min(z) LIMIT 1")
+        self.create("""CREATE TABLE t(x TEXT,y TEXT COLLATE NOCASE,z INTEGER);
+            INSERT INTO t VALUES('a','a',1),('A','A',2),('a ','a ',3),('a  ','a  ',4),
+                ('B','B',5),('b','b',6),('A','A',7),(NULL,NULL,8),(X'41',X'41',9);""")
+        self.compare(
+            "SELECT x,count(*) FROM t GROUP BY x COLLATE NOCASE ORDER BY x COLLATE BINARY",
+            "SELECT y,count(*) FROM t GROUP BY y COLLATE BINARY ORDER BY y COLLATE BINARY DESC",
+            "SELECT x AS k,count(*) FROM t GROUP BY k COLLATE RTRIM ORDER BY k LIMIT 3 OFFSET 1",
+            "SELECT x,count(*) FROM t GROUP BY 1 COLLATE NOCASE ORDER BY x",
+            "SELECT x,count(*) FROM t GROUP BY x COLLATE NOCASE,x COLLATE BINARY ORDER BY x",
+            "SELECT x,count(*) FROM t GROUP BY x COLLATE RTRIM,x COLLATE NOCASE ORDER BY x",
+            "SELECT x,sum(z) FROM t GROUP BY x COLLATE NOCASE HAVING sum(z)>2 ORDER BY x",
+            "SELECT x,count(*) FROM t WHERE z<8 GROUP BY x COLLATE NOCASE HAVING x='a' ORDER BY x",
+        )
+        for term in ("x COLLATE unknown", "x COLLATE", "x COLLATE NOCASE COLLATE BINARY",
+                     "x COLLATE NOCASE DESC", "2 COLLATE NOCASE"):
+            self.cli(f"SELECT x,count(*) FROM t GROUP BY {term}", error=True)
+
+    def test_explicit_group_distinct(self):
+        self.create("""CREATE TABLE t(x TEXT,y TEXT,z INTEGER);
+            WITH RECURSIVE s(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM s WHERE i<100000)
+            INSERT INTO t SELECT CASE i%4 WHEN 1 THEN 'a' WHEN 2 THEN 'A' WHEN 3 THEN 'a' END,
+                CASE i%4 WHEN 1 THEN 'x' WHEN 2 THEN 'x ' ELSE 'x  ' END,i FROM s;""")
+        self.compare("SELECT x,y,count(*),count(DISTINCT x),count(DISTINCT y),"
+                     "count(DISTINCT x) FILTER (WHERE z<=1),count(DISTINCT y) FILTER (WHERE z>99998) "
+                     "FROM t GROUP BY x COLLATE NOCASE,y COLLATE RTRIM ORDER BY x,y",
+                     "SELECT x FROM t GROUP BY x COLLATE NOCASE HAVING count(DISTINCT x)>1 ORDER BY x")
+
     def test_declared_group_collations(self):
         self.create("""CREATE TABLE t(a TEXT COLLATE NOCASE,b TEXT COLLATE RTRIM,v INTEGER);
             INSERT INTO t VALUES('a','x ',1),('A','x',2),('a','x  ',NULL),('A','x'||char(9),3),
@@ -22,7 +54,7 @@ class GroupTests(DatabaseCase):
                      "SELECT a AS name,count(*) FROM t GROUP BY name HAVING count(*)>1 ORDER BY name COLLATE BINARY",
                      "SELECT a,count(*) FROM t GROUP BY a ORDER BY a COLLATE RTRIM,a")
         for sql in ("SELECT a,count(DISTINCT b) FROM t GROUP BY a", "SELECT min(a) FROM t GROUP BY b",
-                    "SELECT a,count(*) FROM t GROUP BY a COLLATE BINARY"):
+                    "SELECT a,count(*) FROM t GROUP BY a COLLATE unknown"):
             self.cli(sql, error=True)
 
     def test_declared_group_index(self):
