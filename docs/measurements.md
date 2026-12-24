@@ -558,6 +558,34 @@ DISTINCT can stream on a comparison or when [counting indexed values or rowids](
 An inner sort or join keeps its own limits. Each copied subquery row can
 contain up to 16 MiB of text and BLOBs, including repeated columns.
 
+### Ten labels
+
+A million events have ten distinct labels. Some look identical when
+printed. Text `'a'` and BLOB `X'61'` contain the same byte, but SQLite
+groups them separately. An empty string, an empty BLOB and NULL form
+three more groups. The remaining labels are `A`, `雪` and two strings
+that differ after an embedded zero, plus the BLOB `X'FF00'`.
+
+```sql
+SELECT label, count(*), count(label),
+       count(DISTINCT label) FILTER (WHERE rowid > 999995)
+FROM events GROUP BY label ORDER BY label;
+```
+
+Each group contains 100,000 rows. The last five events include NULL,
+so only four groups return 1 in the last column. The reader on `main`
+keeps ten rows for sorting. A repeated label uses no extra key storage.
+The 16 MiB input limit still applies to retained payloads.
+
+The checked CLI read all 2,305 table pages once on a SQLite 3.53.1
+fixture with 4 KiB pages. Peak RSS was 2,224, 2,288 and 2,352 KiB in
+three runs, excluding fixture creation and driver copies.
+
+Run `make summaries` to compare the checked CLI, Python and Node with
+SQLite on the same file. Measure native peak memory with
+`RATTLESQL_BIN=bazel-bin/rattlesql python3 tools/footprint.py --groups`
+after `make proof`.
+
 ### Eight buckets without an index
 
 A million events share seven integer keys and NULL. Each bucket contains
@@ -589,8 +617,8 @@ Buckets 0 through 3 have no labels and still appear in the result.
 
 On `main` the reader evaluates each filter before reusing the row’s
 fields as counters. Only eight rows need sorting.
-The sort limit stays at 65,536 rows. REAL, text and BLOB keys still
-use a row per occurrence, so numeric ties retain their first storage class.
+The sort limit stays at 65,536 rows. REAL keys still use a row per
+occurrence, so numeric ties retain their first storage class.
 
 Add a second key to split each bucket across four channels.
 
@@ -609,8 +637,8 @@ SQLite 3.53.1). Peak RSS excludes fixture creation and driver copies.
 
 | Group by | Rows sorted | Peak RSS in three runs (KiB) |
 | --- | ---: | ---: |
-| Bucket | 8 | 2,240 / 2,328 / 2,268 |
-| Bucket and channel | 32 | 2,220 / 2,268 / 2,328 |
+| Bucket | 8 | 2,352 / 2,188 / 2,296 |
+| Bucket and channel | 32 | 2,352 / 2,224 / 2,288 |
 
 Run `make summaries` for the checked CLI, Python and Node comparison with SQLite.
 Use `RATTLESQL_BIN=bazel-bin/rattlesql python3 tools/footprint.py --groups`

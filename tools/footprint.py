@@ -162,6 +162,11 @@ def index_groups(monitor, path):
 
 
 def grouped_counts(monitor, path, baseline):
+    labels = path.with_name("labels.db")
+    pages, rows = scale.label_fixture(labels)
+    answer = "".join(json.dumps(row, separators=(",", ":"), ensure_ascii=False,
+                                default=lambda b: {"hex": b.hex()}) + "\n" for row in rows)
+    measure(monitor, labels, "Labels", scale.LABEL_COUNTS, ROWS, pages, answer)
     buckets = path.with_name("buckets.db")
     pages, rows, pairs = scale.integer_fixture(buckets)
     answer = "".join(json.dumps(row, separators=(",", ":")) + "\n" for row in rows)

@@ -200,6 +200,30 @@ def integer_fixture(path):
         return pages, rows, pairs
 
 
+LABEL_COUNTS = ("SELECT label,count(*),count(label),count(DISTINCT label) FILTER (WHERE rowid>999995) "
+                "FROM events GROUP BY label ORDER BY label")
+
+
+def label_fixture(path):
+    from contextlib import closing
+    with closing(sqlite3.connect(path)) as db:
+        db.executescript("""
+            PRAGMA page_size=4096;
+            CREATE TABLE events(label TEXT);
+            WITH RECURSIVE s(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM s WHERE i<1000000)
+            INSERT INTO events SELECT CASE i%10 WHEN 0 THEN NULL WHEN 1 THEN '' WHEN 2 THEN 'A'
+                WHEN 3 THEN 'a' WHEN 4 THEN 'a'||char(0)||'b' WHEN 5 THEN 'a'||char(0)||'c'
+                WHEN 6 THEN '雪' WHEN 7 THEN X'61' WHEN 8 THEN X'' ELSE X'FF00' END FROM s;
+        """)
+        pages, = db.execute("SELECT count(*) FROM dbstat WHERE name='events'").fetchone()
+        rows = db.execute(LABEL_COUNTS).fetchall()
+        labels = [None, "", "A", "a", "a\0b", "a\0c", "雪", b"", b"a", bytes.fromhex("ff00")]
+        expected = [(key, 100000, 0 if key is None else 100000, int(i >= 6)) for i, key in enumerate(labels)]
+        if rows != expected:
+            raise ValueError(f"unexpected label counts: {rows}")
+        return pages, rows
+
+
 def check_summaries(app, env):
     """Compare full passes and two distant lookups through the checked CLI and SDK."""
     from contextlib import closing
@@ -316,6 +340,18 @@ def check_summaries(app, env):
                 print(f"Integer {label} · CLI, Python and Node · {work}")
         if before != fingerprint(path):
             raise ValueError("integer fixture changed")
+
+        path = Path(temp) / "labels.db"
+        pages, rows = label_fixture(path)
+        before = fingerprint(path)
+        with closing(sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
+            answer, work = compare_clients(app, env, node, db, path, path.read_bytes(), LABEL_COUNTS, [])
+            if (not answer or answer["rows"] != list(map(list, rows))
+                    or work != {"rows": 10, "pages": pages, "decoded": 1_000_000}):
+                raise ValueError(f"unexpected label counts: {answer}, {work}")
+            print(f"Binary labels · CLI, Python and Node · {work}")
+        if before != fingerprint(path):
+            raise ValueError("label fixture changed")
 
     check_index_pages(app, env, node)
 

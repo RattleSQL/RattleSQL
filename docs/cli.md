@@ -2312,7 +2312,9 @@ number of retained candidates.
 
 On `main`, grouping by one or two unindexed columns with `count(*)` or
 `count(column)` keeps one row per distinct combination of integers and NULLs.
-If either key is REAL, text or BLOB, each occurrence still occupies a row.
+For one BINARY column, [repeated text and BLOBs](measurements.md#ten-labels)
+also share a row per distinct value. Text `'a'` and BLOB `X'61'` remain separate.
+Each REAL key or pair containing a REAL, text or BLOB still takes a row per occurrence.
 This preserves the first value in numeric ties. The [million-row example](measurements.md#eight-buckets-without-an-index)
 uses eight rows for one key and 32 for two keys out of 65,536 available. HAVING and LIMIT apply after counting.
 Each counted column skips its own NULLs. Empty strings and empty BLOBs

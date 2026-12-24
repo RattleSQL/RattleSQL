@@ -226,6 +226,10 @@ def verify(app, previous):
         if preview:
             probes = preview_probes(app, db)
             # The old engine can prepare this query but exhausts the sort buffer during execution.
+            db.executescript("""CREATE TABLE labels(k TEXT);
+                INSERT INTO labels SELECT CASE rowid%2 WHEN 0 THEN 'a' ELSE X'61' END FROM events;""")
+            labels = sqlite_case(db, "SELECT k,count(*) FROM labels GROUP BY k ORDER BY k",
+                                 [], [("a", 32768), (b"a", 32769)], shared=True)
             pairs = sqlite_case(db, "SELECT channel,bucket,count(*),count(n) FILTER (WHERE n<=?) "
                                 "FROM events GROUP BY bucket,channel ORDER BY channel,bucket LIMIT ?",
                                 [32, 3], [(None, None, 2049, 1), (None, -3, 2048, 1), (None, -2, 2048, 1)],
@@ -308,7 +312,7 @@ def verify(app, previous):
                 clean = probes.copy()
                 if probe == ("current",):
                     clean["added.db"] = added
-                    clean["test.db"] = [*clean["test.db"], buckets, pairs]
+                    clean["test.db"] = [*clean["test.db"], buckets, pairs, labels]
                 for path in paths:
                     with closing(sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
                         clean[str(path)] = [sqlite_case(db, sql, [], shared=True)]
