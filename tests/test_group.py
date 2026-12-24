@@ -11,6 +11,31 @@ from support import BINARY, DatabaseCase
 
 
 class GroupTests(DatabaseCase):
+    def test_real_group_counts(self):
+        values = [-0.0, 0.0, 1.0, 1, 1.5, float(2**53), 2**53, 2**53+1,
+                  2**63-1, float(2**63), -2**63, float(-2**63)]
+        for order in (values, values[::-1]):
+            self.create("CREATE TABLE t(k,tag TEXT,v INTEGER)", 4096,
+                        [(k, tag, i % 3 or None) for i in range(6000) for tag in ("a", b"a") for k in order])
+            sql = "SELECT k,count(*),count(v) FROM t GROUP BY k ORDER BY k"
+            self.compare(sql,
+                         "SELECT tag,k,count(*),count(k) FILTER (WHERE v IS NULL),"
+                         "count(DISTINCT k) FILTER (WHERE v=2) FROM t GROUP BY k,tag ORDER BY tag,k",
+                         "SELECT k,tag,count(*) FROM t GROUP BY tag,k HAVING count(*)>12000 ORDER BY k,tag")
+            # Python equality alone misses a changed sign on the first zero.
+            zero = next(json.loads(line)[0] for line in self.cli(sql).splitlines() if json.loads(line)[0] == 0)
+            with closing(sqlite3.connect(self.file)) as db:
+                expected = next(k for k, *_ in db.execute(sql) if k == 0)
+            self.assertEqual(zero.hex(), expected.hex())
+
+    def test_real_group_limit(self):
+        self.create("""CREATE TABLE t(k);
+            WITH RECURSIVE s(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM s WHERE i<65536)
+            INSERT INTO t SELECT i+0.5 FROM s;
+            INSERT INTO t VALUES(1.5),(65537.5);""")
+        self.compare("SELECT k,count(*) FROM t WHERE rowid<=65537 GROUP BY k HAVING count(*)>1")
+        self.assertIn("sort row or field limit", self.cli("SELECT count(*) FROM t GROUP BY k LIMIT 1", error=True))
+
     def test_dual_label_counts(self):
         self.create("""CREATE TABLE t(a,b,v INTEGER);
             INSERT INTO t VALUES('a','bc',1),('ab','c',NULL),('a',X'6263',1),(X'61','bc',2),

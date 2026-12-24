@@ -951,19 +951,25 @@ pub struct CountFilter<'a> {
     counts: Vec<i64>,
 }
 
-// Each key component is NULL, an integer, or the first retained row
-// holding this label in this column. New labels can use next because no
-// existing group can have that ID. Never concatenate variable-width keys.
+// The map tests identity only. SQLite ordering and numeric ties are
+// resolved later, on the original values in first-seen order.
+const COUNT_NULL: u8 = 0;
+const COUNT_INTEGER: u8 = 1;
+const COUNT_REAL: u8 = 2;
+const COUNT_LABEL: u8 = 3;
+
 fn count_key(row: &Row, by: &[(usize, Direction)], labels: &[Labels], next: usize)
-    -> Option<[(Option<i64>, Option<usize>); 2]> {
-    let mut key = [(None, None); 2];
+    -> Option<[(u8, u64); 2]> {
+    let mut key = [(COUNT_NULL, 0u64); 2];
     for (i, &(slot, dir)) in by.iter().enumerate() {
         if i == 1 && slot == by[0].0 { continue; }
         match &row.fields[slot] {
             Value::Null => {}
-            Value::Integer(n) => key[i].0 = Some(*n),
+            Value::Integer(n) => key[i] = (COUNT_INTEGER, *n as u64),
+            // Both zeros share a counter. Keep the first sign in the row.
+            Value::Real(x) => key[i] = (COUNT_REAL, if *x == 0.0 { 0 } else { x.to_bits() }),
             Value::Text(_) | Value::Blob(_) if dir.collation == crate::sort::Collation::Binary => {
-                key[i].1 = Some(labels[i].find(row).unwrap_or(next));
+                key[i] = (COUNT_LABEL, labels[i].find(row).unwrap_or(next) as u64);
             }
             _ => return None,
         }
@@ -1007,7 +1013,7 @@ pub enum Summary<'a> {
     Scalar(Scalar<'a>, usize),
     Counts { by: &'a [(usize, Direction)], arguments: Vec<usize>,
              labels: Vec<Labels>,
-             positions: std::collections::BTreeMap<[(Option<i64>, Option<usize>); 2], usize>,
+             positions: std::collections::BTreeMap<[(u8, u64); 2], usize>,
              input: Buffer, weights: Vec<i64>, filters: Vec<CountFilter<'a>> },
     // The first entry of each endpoint run owns both its storage class
     // and its bare rowid. The most recent suffix is only for validation.
@@ -1058,7 +1064,7 @@ impl Summary<'_> {
                 input.push(Row { id: row.id, fields: std::mem::take(&mut row.fields) }, real.len())?;
                 if let Some(key) = key {
                     for (j, map) in labels.iter_mut().enumerate() {
-                        if key[j].1 == Some(i) { map.retain(&mut input.rows[i], i); }
+                        if key[j] == (COUNT_LABEL, i as u64) { map.retain(&mut input.rows[i], i); }
                     }
                     positions.insert(key, i);
                 }
