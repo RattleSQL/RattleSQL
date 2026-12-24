@@ -964,9 +964,41 @@ fn integer_key(row: &Row, by: &[(usize, Direction)]) -> Option<[Option<i64>; 2]>
     Some(key)
 }
 
+// The buffer charges each new key before ownership moves into one of
+// these maps. Restore it at the original position before sorting ties.
+pub struct Labels {
+    slot: usize,
+    text: std::collections::BTreeMap<String, usize>,
+    blobs: std::collections::BTreeMap<Vec<u8>, usize>,
+}
+
+impl Labels {
+    fn find(&self, row: &Row) -> Option<usize> {
+        match &row.fields[self.slot] {
+            Value::Text(s) => self.text.get(s).copied(),
+            Value::Blob(b) => self.blobs.get(b).copied(),
+            _ => None,
+        }
+    }
+
+    fn retain(&mut self, row: &mut Row, i: usize) {
+        let field = &mut row.fields[self.slot];
+        match std::mem::replace(field, Value::Null) {
+            Value::Text(s) => { self.text.insert(s, i); }
+            Value::Blob(b) => { self.blobs.insert(b, i); }
+            other => *field = other,
+        }
+    }
+
+    fn restore(self, input: &mut Buffer) {
+        for (s, i) in self.text { input.rows[i].fields[self.slot] = Value::Text(s); }
+        for (b, i) in self.blobs { input.rows[i].fields[self.slot] = Value::Blob(b); }
+    }
+}
+
 pub enum Summary<'a> {
     Scalar(Scalar<'a>, usize),
-    Counts { by: &'a [(usize, Direction)], arguments: Vec<usize>,
+    Counts { by: &'a [(usize, Direction)], labels: Option<Labels>, arguments: Vec<usize>,
              positions: std::collections::BTreeMap<[Option<i64>; 2], usize>,
              input: Buffer, weights: Vec<i64>, filters: Vec<CountFilter<'a>> },
     // The first entry of each endpoint run owns both its storage class
@@ -982,12 +1014,15 @@ pub enum Summary<'a> {
 impl Summary<'_> {
     pub fn step(&mut self, row: &mut Row, real: &[bool]) -> Check<()> {
         let group = match self {
-            Self::Counts { by, arguments, positions, input, weights, filters } => {
+            Self::Counts { by, labels, arguments, positions, input, weights, filters } => {
                 if row.fields.len() != real.len() { return Err("record does not match declared columns"); }
                 // Only fold identical storage classes. Keep REAL ties in scan order
                 // so the ordinary comparator still chooses the first representation.
                 let key = integer_key(row, by);
-                let prior = key.and_then(|k| positions.get(&k).copied());
+                let prior = match key {
+                    Some(k) => positions.get(&k).copied(),
+                    None => labels.as_ref().and_then(|map| map.find(row)),
+                };
                 let i = prior.unwrap_or(weights.len());
                 // Read every predicate before replacing any fields with counts.
                 for filter in filters.iter_mut() {
@@ -1017,6 +1052,7 @@ impl Summary<'_> {
                     row.fields[k] = Value::Integer(if present { 1 } else { 0 });
                 }
                 input.push(Row { id: row.id, fields: std::mem::take(&mut row.fields) }, real.len())?;
+                if let Some(map) = labels { map.retain(&mut input.rows[i], i); }
                 weights.push(1);
                 return Ok(());
             }
@@ -1200,7 +1236,12 @@ impl Groups {
                     } else { None };
                     filters.push(CountFilter { output: *output, argument, predicate, counts: Vec::new() });
                 }
-                return Some(Summary::Counts { by: &self.by, arguments, filters, positions: std::collections::BTreeMap::new(),
+                let labels = if self.by.len() == 1 && self.by[0].1.collation == crate::sort::Collation::Binary {
+                    Some(Labels { slot: self.by[0].0, text: std::collections::BTreeMap::new(),
+                                  blobs: std::collections::BTreeMap::new() })
+                } else { None };
+                return Some(Summary::Counts { by: &self.by, labels, arguments, filters,
+                                              positions: std::collections::BTreeMap::new(),
                                               input: Buffer::new(), weights: Vec::new() });
             }
         }
@@ -1303,7 +1344,8 @@ impl Groups {
             let mut result = Buffer::new();
             let mut room = BYTES;
             match summary {
-                Summary::Counts { input, weights, filters, .. } => {
+                Summary::Counts { mut input, labels, weights, filters, .. } => {
+                    if let Some(map) = labels { map.restore(&mut input); }
                     return self.buffered(&input, slots, real, expressions, &weights, &filters);
                 }
                 Summary::Range { first, current, count, reverse, index_desc, filters, .. } => {

@@ -3197,3 +3197,39 @@ class GroupTests(DatabaseCase):
         self.compare("SELECT b,a,count(b),count(a),count(v) FROM t GROUP BY a,b ORDER BY b,a",
                      "SELECT a,b,count(DISTINCT b) FILTER (WHERE v=1) FROM t GROUP BY a,b "
                      "HAVING count(a)>0 ORDER BY b DESC,a")
+
+    def test_unindexed_binary_labels(self):
+        self.create("""CREATE TABLE t(id INTEGER PRIMARY KEY,k TEXT,v INTEGER);
+            WITH RECURSIVE s(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM s WHERE i<1000000)
+            INSERT INTO t SELECT i,CASE i%10 WHEN 0 THEN NULL WHEN 1 THEN '' WHEN 2 THEN 'A'
+                WHEN 3 THEN 'a' WHEN 4 THEN 'a'||char(0)||'b' WHEN 5 THEN 'a'||char(0)||'c'
+                WHEN 6 THEN '雪' WHEN 7 THEN X'61' WHEN 8 THEN X'' ELSE X'FF00' END,nullif(i%7,0) FROM s;""")
+        self.compare(
+            "SELECT k,count(*),count(k),count(v) FROM t GROUP BY k ORDER BY k",
+            "SELECT k,count(DISTINCT k) FILTER (WHERE id>999995),count(*) FILTER (WHERE v IS NULL) "
+            "FROM t GROUP BY k ORDER BY k DESC NULLS FIRST",
+            "SELECT k FROM t GROUP BY k HAVING count(v)>0 ORDER BY count(v),k LIMIT 4 OFFSET 2",
+            "SELECT k,count(*) FROM (SELECT k FROM t) q GROUP BY k ORDER BY k",
+        )
+
+    def test_unindexed_label_budgets(self):
+        self.create("""CREATE TABLE t(k TEXT);
+            WITH RECURSIVE s(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM s WHERE i<4096)
+            INSERT INTO t SELECT printf('%04096d',i) FROM s;
+            INSERT INTO t VALUES(printf('%04096d',1)),('x');""")
+        self.compare("SELECT count(*) FROM t WHERE rowid<=4097 GROUP BY k HAVING count(*)>1")
+        self.assertIn("sort payload limit", self.cli("SELECT count(*) FROM t GROUP BY k LIMIT 1", error=True))
+        self.create("""CREATE TABLE t(k TEXT);
+            WITH RECURSIVE s(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM s WHERE i<65536)
+            INSERT INTO t SELECT printf('label%d',i) FROM s;
+            INSERT INTO t VALUES('label1'),('last');""")
+        self.compare("SELECT k,count(*) FROM t WHERE rowid<=65537 GROUP BY k HAVING count(*)>1")
+        self.assertIn("sort row or field limit", self.cli("SELECT k,count(*) FROM t GROUP BY k LIMIT 1", error=True))
+
+    def test_label_storage_classes_and_filters(self):
+        self.create("""CREATE TABLE t(k,v INTEGER);
+            INSERT INTO t VALUES(1.0,0),('1',1),(X'31',0),(1,1),('1',0),(X'31',1),(NULL,NULL),
+                ('1 ',1),('1 ',1),('',NULL),(X'',NULL),(NULL,1);""")
+        self.compare("SELECT k,count(*),count(k),count(v) FROM t GROUP BY k ORDER BY k",
+                     "SELECT k,count(*) FILTER (WHERE v=1),count(v) FILTER (WHERE k IS NULL) "
+                     "FROM t GROUP BY k HAVING count(*)>1 ORDER BY k")
