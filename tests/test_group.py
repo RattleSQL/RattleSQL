@@ -3127,3 +3127,35 @@ class GroupTests(DatabaseCase):
             return f"SELECT k,{counts} FROM t {where} GROUP BY k ORDER BY k"
         self.compare(query(16), query(17, "WHERE id<100"))
         self.assertIn("sort row or field limit", self.cli(query(17), error=True))
+
+    def test_unindexed_distinct_group_key(self):
+        self.create("""CREATE TABLE t(id INTEGER PRIMARY KEY,k INTEGER,v INTEGER);
+            WITH RECURSIVE s(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM s WHERE i<1000000)
+            INSERT INTO t SELECT i,nullif(i%8,0)-4,nullif(i%5,0) FROM s;""")
+        self.compare(
+            "SELECT k,count(DISTINCT k),count(k),count(*) FROM t GROUP BY k ORDER BY k",
+            "SELECT k,count(DISTINCT k) FILTER (WHERE v IS NULL),count(DISTINCT k) FILTER (WHERE id<4),"
+            "count(k) FILTER (WHERE id<4) FROM t GROUP BY k ORDER BY k",
+            "SELECT k,count(*) FROM t GROUP BY k HAVING count(DISTINCT k) FILTER (WHERE id>999997)=0 "
+            "ORDER BY count(DISTINCT k) DESC,k LIMIT 3 OFFSET 1",
+            "SELECT k,count(DISTINCT k) FROM (SELECT k FROM t) q GROUP BY k ORDER BY k",
+            "SELECT k,count(DISTINCT k) FROM t WHERE id<0 GROUP BY k ORDER BY k",
+        )
+        self.assertIn("sort row or field limit", self.cli(
+            "SELECT k,count(DISTINCT k) FROM t GROUP BY k HAVING count(DISTINCT v)>0", error=True))
+
+    def test_unindexed_distinct_key_ties(self):
+        self.create("""CREATE TABLE t(k,v INTEGER);
+            INSERT INTO t VALUES(1.0,0),(1,1),(1,1),(1.0,1),(2,0),(2.0,1),(NULL,1),(NULL,0),
+                ('1',1),('1',1),(X'01',1),(X'01',0),(3,NULL);""")
+        self.compare("SELECT k,count(DISTINCT k),count(DISTINCT k) FILTER (WHERE v=1),"
+                     "count(k) FILTER (WHERE v=1) FROM t GROUP BY k ORDER BY k",
+                     "SELECT k FROM t GROUP BY k HAVING count(DISTINCT k) FILTER (WHERE v=1)=1 ORDER BY k")
+
+    def test_distinct_group_key_physical_order(self):
+        # Primary key first on disk. The argument and filter use different slots.
+        self.create("""CREATE TABLE t(v INTEGER,k INTEGER,id INTEGER PRIMARY KEY) WITHOUT ROWID;
+            INSERT INTO t VALUES(0,1,1),(1,1,2),(NULL,2,3),(0,2,4),(1,NULL,5),(1,3,6);""")
+        self.compare("SELECT k,count(DISTINCT k) FILTER (WHERE v=1),count(DISTINCT k) FILTER (WHERE v=0),"
+                     "count(v) FROM t GROUP BY k ORDER BY k",
+                     "SELECT k FROM t GROUP BY k HAVING count(DISTINCT k) FILTER (WHERE v=1)=1 ORDER BY k")

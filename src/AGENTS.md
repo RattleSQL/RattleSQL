@@ -467,7 +467,9 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   order for numeric ties. Store each COUNT(column) once per physical argument slot, including hidden
   measures. Keep the key intact, derive rowid counts from weight and sum counters across numeric ties.
   Evaluate each FILTER on the original row before replacing fields. Use independent counters per
-  output, including hidden ones. Keep DISTINCT buffered. Check test_unindexed_nullable_counts
+  output, including hidden ones. Stream COUNT(DISTINCT k) only for the physical grouping key.
+  Check all tied representatives for a passing non-NULL key. Other DISTINCT arguments still need
+  original rows. Check test_unindexed_distinct_key_ties, test_unindexed_nullable_counts
   and test_unindexed_filter_budget for the 16-filter cutoff.
   Check test_unindexed_count_mixed_keys, make summaries and footprint.py --groups.
   DISTINCT keeps the first representation of equal values. Restore scan order before checks on

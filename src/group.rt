@@ -1165,7 +1165,7 @@ impl Groups {
             // limit. Wider filter lists keep the original buffered path.
             let slot = self.by[0].0;
             if self.kinds.iter().enumerate().all(|(i, kind)| match kind {
-                Kind::Key => slots[i] == slot,
+                Kind::Key | Kind::Count(true) => slots[i] == slot,
                 Kind::Count(false) => slots[i] <= width,
                 Kind::All | Kind::Constant => true,
                 _ => false,
@@ -1180,7 +1180,7 @@ impl Groups {
                 let mut filters = Vec::new();
                 for (output, predicate) in &self.filters {
                     let k = slots[*output];
-                    let argument = if matches!(self.kinds[*output], Kind::Count(false)) && k < width {
+                    let argument = if matches!(self.kinds[*output], Kind::Count(_)) && k < width {
                         Some(k)
                     } else { None };
                     filters.push(CountFilter { output: *output, argument, predicate, counts: Vec::new() });
@@ -1393,6 +1393,14 @@ impl Groups {
                         Some(id) => copy(&rows[id], slots[i], real, &mut room)?,
                         None => Value::Null, // scalar aggregate over empty input
                     }
+                } else if !weights.is_empty() && matches!(kind, Kind::Count(true)) {
+                    // Only DISTINCT on the grouping key reaches this path.
+                    // A later numeric tie can pass when the first row failed.
+                    let present = match filters.iter().find(|f| f.output == i) {
+                        Some(f) => ids.iter().any(|&id| f.counts[id] != 0),
+                        None => !matches!(rows[ids[0]].fields[slots[i]], Value::Null),
+                    };
+                    Value::Integer(if present { 1 } else { 0 })
                 } else if let Some(filter) = filters.iter().find(|f| f.output == i) {
                     let mut hits = 0i64;
                     for &id in ids { hits = hits.checked_add(filter.counts[id]).ok_or("count overflow")?; }
