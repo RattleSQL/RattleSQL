@@ -592,9 +592,25 @@ fields as counters. Only eight rows need sorting.
 The sort limit stays at 65,536 rows. REAL, text and BLOB keys still
 use a row per occurrence, so numeric ties retain their first storage class.
 
-The checked CLI visited all 2,609 table pages once (4 KiB pages,
-SQLite 3.53.1). Peak RSS was 2,136, 2,320 and 2,328 KiB in three runs.
-These figures exclude fixture creation and driver copies.
+Add a second key to split each bucket across four channels.
+
+```sql
+SELECT channel, bucket, count(*), count(channel), count(DISTINCT bucket),
+       count(label) FILTER (WHERE payload IS NULL)
+FROM events GROUP BY bucket, channel ORDER BY channel, bucket;
+```
+
+Each of the 32 pairs has 31,250 events. For the pair where both keys are
+NULL, the last four columns are `31250, 0, 0, 31250`. Every event in that
+group has a label and lacks a payload.
+
+The checked CLI visited all 2,911 table pages once per query (4 KiB pages,
+SQLite 3.53.1). Peak RSS excludes fixture creation and driver copies.
+
+| Group by | Rows sorted | Peak RSS in three runs (KiB) |
+| --- | ---: | ---: |
+| Bucket | 8 | 2,240 / 2,328 / 2,268 |
+| Bucket and channel | 32 | 2,220 / 2,268 / 2,328 |
 
 Run `make summaries` for the checked CLI, Python and Node comparison with SQLite.
 Use `RATTLESQL_BIN=bazel-bin/rattlesql python3 tools/footprint.py --groups`

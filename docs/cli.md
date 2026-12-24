@@ -2310,15 +2310,16 @@ only the [requested page](measurements.md#a-million-groups) has to fit the sort
 buffer. For other orders, a LIMIT plus OFFSET of at most 65,536 bounds the
 number of retained candidates.
 
-On `main`, grouping by one unindexed column with `count(*)` or `count(column)`
-keeps one row per distinct integer and one for NULL. Each REAL, text or
-BLOB input still occupies a row, preserving the first value in numeric ties.
-The [million-row example](measurements.md#eight-buckets-without-an-index)
-uses eight rows of the 65,536 available. HAVING and LIMIT apply after counting.
+On `main`, grouping by one or two unindexed columns with `count(*)` or
+`count(column)` keeps one row per distinct combination of integers and NULLs.
+If either key is REAL, text or BLOB, each occurrence still occupies a row.
+This preserves the first value in numeric ties. The [million-row example](measurements.md#eight-buckets-without-an-index)
+uses eight rows for one key and 32 for two keys out of 65,536 available. HAVING and LIMIT apply after counting.
 Each counted column skips its own NULLs. Empty strings and empty BLOBs
 count as values. Up to 16 filtered counts can stream together, including
 those used only in HAVING or ORDER BY. A group with no matches returns
-zero for that count. With `GROUP BY k`, `count(DISTINCT k)` also streams.
+zero for that count. With `GROUP BY a,b`, both `count(DISTINCT a)` and
+`count(DISTINCT b)` also stream.
 A later row can qualify even when the first row fails the filter.
 Wider filter lists and DISTINCT on other columns need the original rows.
 

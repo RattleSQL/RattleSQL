@@ -169,15 +169,20 @@ INTEGER_COUNTS = ("SELECT bucket,count(*),count(bucket),count(label),count(paylo
                   "FROM events GROUP BY bucket ORDER BY bucket")
 
 
+PAIR_COUNTS = ("SELECT channel,bucket,count(*),count(channel),count(DISTINCT bucket),"
+               "count(label) FILTER (WHERE payload IS NULL) FROM events "
+               "GROUP BY bucket,channel ORDER BY channel,bucket")
+
+
 def integer_fixture(path):
     from contextlib import closing
     with closing(sqlite3.connect(path)) as db:
         db.executescript("""
             PRAGMA page_size=4096;
-            CREATE TABLE events(bucket INTEGER,label TEXT,payload BLOB);
+            CREATE TABLE events(bucket INTEGER,label TEXT,payload BLOB,channel INTEGER);
             WITH RECURSIVE s(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM s WHERE i<1000000)
             INSERT INTO events SELECT nullif(i%8,0)-4, CASE WHEN i%16<4 THEN '' END,
-                CASE WHEN i%32>=8 THEN X'' END FROM s;
+                CASE WHEN i%32>=8 THEN X'' END, nullif((i/8)%4,0)-2 FROM s;
         """)
         pages, = db.execute("SELECT count(*) FROM dbstat WHERE name='events'").fetchone()
         rows = db.execute(INTEGER_COUNTS).fetchall()
@@ -186,7 +191,13 @@ def integer_fixture(path):
                          15625 if k < 0 else 0, 46875 if k < 0 else 0, 1, int(k < 0)) for k in range(-3, 4))
         if rows != expected:
             raise ValueError(f"unexpected integer buckets: {rows}")
-        return pages, rows
+        pairs = db.execute(PAIR_COUNTS).fetchall()
+        expected_pairs = [(channel, bucket, 31250, 31250 if channel is not None else 0,
+                           int(bucket is not None), 31250 if channel is None and (bucket is None or bucket < 0) else 0)
+                          for channel in (None, -1, 0, 1) for bucket in (None, *range(-3, 4))]
+        if pairs != expected_pairs:
+            raise ValueError(f"unexpected integer pairs: {pairs}")
+        return pages, rows, pairs
 
 
 def check_summaries(app, env):
@@ -293,14 +304,16 @@ def check_summaries(app, env):
             raise ValueError("summary fixture changed")
 
         path = Path(temp) / "buckets.db"
-        pages, expected = integer_fixture(path)
+        pages, expected, pairs = integer_fixture(path)
         before = fingerprint(path)
         with closing(sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
-            answer, work = compare_clients(app, env, node, db, path, path.read_bytes(), INTEGER_COUNTS, [])
-            if (not answer or answer["rows"] != list(map(list, expected))
-                    or work != {"rows": 8, "pages": pages, "decoded": 1_000_000}):
-                raise ValueError(f"unexpected integer counts: {answer}, {work}")
-            print(f"Integer buckets · CLI, Python and Node · {work}")
+            image = path.read_bytes()
+            for label, sql, rows in (("buckets", INTEGER_COUNTS, expected), ("pairs", PAIR_COUNTS, pairs)):
+                answer, work = compare_clients(app, env, node, db, path, image, sql, [])
+                if (not answer or answer["rows"] != list(map(list, rows))
+                        or work != {"rows": len(rows), "pages": pages, "decoded": 1_000_000}):
+                    raise ValueError(f"unexpected integer {label}: {answer}, {work}")
+                print(f"Integer {label} · CLI, Python and Node · {work}")
         if before != fingerprint(path):
             raise ValueError("integer fixture changed")
 

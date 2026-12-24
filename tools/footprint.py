@@ -163,9 +163,11 @@ def index_groups(monitor, path):
 
 def grouped_counts(monitor, path, baseline):
     buckets = path.with_name("buckets.db")
-    pages, rows = scale.integer_fixture(buckets)
+    pages, rows, pairs = scale.integer_fixture(buckets)
     answer = "".join(json.dumps(row, separators=(",", ":")) + "\n" for row in rows)
     measure(monitor, buckets, "Integer", scale.INTEGER_COUNTS, ROWS, pages, answer)
+    answer = "".join(json.dumps(row, separators=(",", ":")) + "\n" for row in pairs)
+    measure(monitor, buckets, "Pairs", scale.PAIR_COUNTS, ROWS, pages, answer)
     scale.fixture(path)
     with closing(sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
         pages, = db.execute("SELECT count(*) FROM dbstat WHERE name='events'").fetchone()
