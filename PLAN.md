@@ -13,9 +13,9 @@ Keep M15 focused on wrong answers and queries needed by those applications. Defe
 [v0.2.0](docs/release.md) ships a read-only CLI and experimental SDK. Keep the [writer](writer/README.md)
 and [transaction harness](docs/transactions.md) confined to disposable files.
 
-**Next action.** Take the same installed SDK processes through a SQLite WAL-mode transition in driver_retry.
-In transactions/upgrade_cases.py and tools/binding_upgrade.py check path refusal while WAL is live and after close.
-Switch back to DELETE in SQLite and match all 16 Chinook reads on the same inode. Run make preview-upgrade.
+**Next action.** Close the [date arithmetic gap](docs/features.md) for deterministic calendar dates and day offsets.
+Use src/time.rt and tests/test_functions.py. Compare bound dates around leap days and year boundaries with SQLite.
+Keep clock-dependent calls unsupported. Run make verify features and refresh the chart only after matching results.
 Keep existing-file and receipt modes restricted to the canonical items fixture.
 
 ## SQLite replacement gates
@@ -167,7 +167,7 @@ languages and the acceptance details are working proposals.
 - [ ] M14. Application transactions and driver stability.
   - Require recovery, locking (make cursor-demo), durability and mixed-engine evidence before application writes.
   - [Installed drivers](bindings/README.md#stop-and-retry-a-query) survive SQLite recovery, a blocked commit,
-    retry and rollback in one process per SDK. Define ABI policy and test migration across supported runtimes.
+    retry, rollback and [WAL mode changes](bindings/README.md#when-is-it-safe-to-retry). ABI policy remains open.
 
 - [ ] M15. Broader SQL on the same snapshots.
   - [Compound reads](docs/dialect.md#compound-ordering), [join costs](docs/measurements.md#adjacent-ids)

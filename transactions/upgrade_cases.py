@@ -196,6 +196,105 @@ def edit_music(path, previous, target, *, rollback=False):
         crash.require(db.execute("PRAGMA integrity_check").fetchall() == [("ok",)], "damaged catalogue")
 
 
+# Follow Turso's test_checkpoint_truncate_reset_handling with two catalogue edits.
+# Keep the SQLite locks in a worker while the SDK tests the path.
+MODE_CHANGE = crash.SQLITE_CHILD + """
+artist, album, first_name, first_title, next_name, next_title = sys.argv[1:]
+db = sqlite3.connect('file:transfer.db?mode=rw', uri=True, timeout=0)
+if db.execute("PRAGMA journal_mode=WAL").fetchone() != ("wal",):
+    raise RuntimeError("cannot switch to WAL")
+db.execute("PRAGMA wal_autocheckpoint=0")
+for stage, name, title in (("wal", first_name, first_title), ("regrown", next_name, next_title)):
+    db.execute("BEGIN IMMEDIATE")
+    db.execute(artist, [name])
+    db.execute(album, [title])
+    db.commit()
+    pause(stage)
+    if stage == "wal":
+        if db.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone() != (0, 0, 0):
+            raise RuntimeError("checkpoint blocked")
+        pause("truncated")
+db.close()
+"""
+
+
+# End the transaction separately from closing the connection. Both can block
+# the change back to DELETE. Keep the converter open across all three attempts.
+RETURN_TO_DELETE = crash.SQLITE_CHILD + """
+artist, album, name, title = sys.argv[1:]
+reader = sqlite3.connect('file:transfer.db?mode=ro', uri=True, timeout=0)
+converter = sqlite3.connect('file:transfer.db?mode=rw', uri=True, timeout=0)
+reader.execute("BEGIN")
+def verify(db):
+    if (db.execute(artist).fetchone()[0], db.execute(album).fetchone()[0]) != (name, title):
+        raise RuntimeError("lost post-checkpoint commit")
+
+verify(reader)
+switch = "PRAGMA journal_mode=DELETE"
+for stage in ("pinned", "idle"):
+    try:
+        converter.execute(switch).fetchone()
+    except sqlite3.OperationalError as error:
+        if error.sqlite_errorcode != sqlite3.SQLITE_BUSY:
+            raise
+    else:
+        raise RuntimeError("mode switch succeeded with a reader attached")
+    if converter.execute("PRAGMA journal_mode").fetchone() != ("wal",):
+        raise RuntimeError("busy switch changed journal mode")
+    if reader.in_transaction != (stage == "pinned"):
+        raise RuntimeError("unexpected reader transaction")
+    verify(reader)
+    pause(stage)
+    if stage == "pinned":
+        reader.rollback()
+reader.close()
+if converter.execute(switch).fetchone() != ("delete",):
+    raise RuntimeError("mode switch failed after reader closed")
+verify(converter)
+if converter.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
+    raise RuntimeError("damaged catalogue after WAL")
+converter.close()
+"""
+
+
+def transition_music(path, baseline, check):
+    root = path.parent
+    wal = root / "transfer.db-wal"
+    with crash.child(root, "-c", MODE_CHANGE, ARTIST_EDIT, ALBUM_EDIT, *EDITED, *SECOND,
+                     writer=sys.executable) as worker:
+        for stage, bare, visible in (("wal", baseline, EDITED), ("truncated", EDITED, EDITED),
+                                     ("regrown", EDITED, SECOND)):
+            crash.step(worker, stage)
+            size = wal.stat().st_size
+            crash.require(size == 0 if stage == "truncated" else size > 32, f"unexpected WAL size at {stage}")
+            # SQLite alone opens these detached controls. The bare file can be a commit behind.
+            with TemporaryDirectory() as tmp:
+                copy = Path(tmp) / "control.db"
+                shutil.copyfile(path, copy)
+                with closing(sqlite3.connect(copy.as_uri() + "?immutable=1&mode=ro", uri=True)) as db:
+                    crash.require(titles(db) == bare, f"unexpected checkpoint at {stage}")
+                shutil.copyfile(wal, Path(tmp) / "control.db-wal")
+                with closing(sqlite3.connect(copy)) as db:
+                    crash.require(titles(db) == visible, f"unexpected WAL result at {stage}")
+            check(stage, "hot")
+            crash.resume(worker)
+        crash.require(worker.wait(timeout=10) == 0, worker.stderr.read())
+
+    crash.require(set(root.iterdir()) == {path} and path.read_bytes()[18:20] == bytes([2, 2]),
+                  "expected closed WAL database")
+    check("closed", "wal-header")
+    with crash.child(root, "-c", RETURN_TO_DELETE, ARTIST, ALBUM, *SECOND, writer=sys.executable) as worker:
+        for stage in ("pinned", "idle"):
+            crash.step(worker, stage)
+            crash.require(wal.stat().st_size == 0, "reader unexpectedly appended frames")
+            check(stage, "hot")
+            crash.resume(worker)
+        crash.require(worker.wait(timeout=10) == 0, worker.stderr.read())
+    crash.require(set(root.iterdir()) == {path} and path.read_bytes()[18:20] == bytes([1, 1]),
+                  "expected standalone rollback-mode database")
+    check("converted")
+
+
 def driver_retry(seed, probe):
     """Keep the reader alive while SQLite changes one disposable file in place."""
     with TemporaryDirectory() as tmp:
@@ -207,25 +306,26 @@ def driver_retry(seed, probe):
         with closing(sqlite3.connect(source.as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
             baseline = titles(db)
 
-        def check(stage):
+        def check(stage, refusal=None):
             before = images(root)
-            probe(path, stage)
+            probe(path, stage, refusal)
             crash.require(images(root) == before, f"driver modified catalogue at {stage}")
             crash.require(path.stat().st_ino == inode, "catalogue replaced")
 
-        check("hot")
+        check("hot", "hot")
         with closing(sqlite3.connect(path.as_uri() + "?mode=rw", uri=True, timeout=0)) as db:
             crash.require(titles(db) == baseline, "uncommitted catalogue escaped")
         crash.require(path.read_bytes() == source.read_bytes(), "rollback did not restore original bytes")
         check("recovered")
         block_commit(path)
-        check("blocked")
+        check("blocked", "hot")
         edit_music(path, baseline, EDITED)
         check("retry")
         edit_music(path, EDITED, baseline, rollback=True)
         check("rollback")
         edit_music(path, EDITED, baseline)
         check("restored")
+        transition_music(path, baseline, check)
 
 
 @contextmanager

@@ -21,7 +21,9 @@ owns all Rattle journal and database writes. [The harness](crash.py) owns observ
   the child. Keep the cold journal beside the unchanged database until both drivers refuse the
   path on their private copies. Only SQLite retries. Compare with the clean commit on all 16 reads.
   Keep WAL locks in the child. Test live paths only, including a zero-byte WAL. Test the WAL-mode
-  byte image only after SQLite closes and removes both sidecars. Run make preview-upgrade.
+  byte image only after SQLite closes and removes both sidecars. In transition_music compare detached
+  SQLite controls with and without the WAL before and after TRUNCATE and regrowth. Keep the converter open
+  across both busy returns. Ending a read transaction need not release the connection lock. Run make preview-upgrade.
   For a WAL spill, check the edit bytes and absence of commit markers in the appended frames.
   Compare complete checkpoint bytes before opening any backup in a driver. Run make wal-catalogue.
   In retry_run, keep the first reader pinned until the peer dies. Check its old view, a fresh backup

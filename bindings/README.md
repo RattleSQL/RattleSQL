@@ -287,6 +287,30 @@ Four queries change after the retry. The other twelve must stay identical.
 Each step checks both buffered and streaming calls across all four driver
 and library combinations.
 
+### When is it safe to retry?
+
+The same Python and Node processes stay open while SQLite switches the
+file to WAL mode. We rename the album twice, once on each side of a
+[TRUNCATE checkpoint](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/tests/integration/wal/test_checkpoint.rs#L167-L210).
+
+| SQLite action | Main file alone | SQLite with its log | RattleSQL |
+| --- | --- | --- | --- |
+| Commit first rename | Original title | Live session | Refuses path |
+| Checkpoint, leaving a zero-byte log | Live session | Live session | Refuses path |
+| Commit second rename | Live session | Encore session | Refuses path |
+| Close the last connection | Encore session | Encore session | Refuses path and image |
+| Reopen a reader and try DELETE mode | Encore session | Switch returns busy | Refuses path |
+| End the read transaction but keep the connection | Encore session | Still busy | Refuses path |
+| Close the reader and retry on the same SQLite connection | Encore session | Switch succeeds | Reads Encore session |
+
+SQLite 3.46.1 and 3.53.1 both needed the reader to close. We checked
+the live edits on separate SQLite copies with and without the log. The drivers never
+receive detached bytes from a live database. After conversion, all 16
+queries match the second commit on the same path and its new image.
+A copy saved before WAL mode still gives the original answers.
+
+### Competing edits
+
 Fifty-six snapshots follow [competing catalogue edits](../docs/wal.md#when-a-retry-needs-a-new-snapshot)
 from a stale read through a retry and restart. Killing the second writer
 [before or after commit](../docs/wal.md#kill-the-retry-writer) changes which title survives.

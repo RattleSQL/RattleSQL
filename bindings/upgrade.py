@@ -173,13 +173,21 @@ assert Path(rattlesql._lib._name).resolve() == library
 assert str(library) in Path("/proc/self/maps").read_text()
 if len(probe) == 3 and probe[1] == "retry":
     engine, _, manifest = probe
+    saved = None
     while sys.stdin.buffer.read(1) == b"+":
-        path, stage, cases = json.loads(Path(manifest).read_text())
+        path, stage, refusal, cases = json.loads(Path(manifest).read_text())
         for case in cases:
-            if stage in ("hot", "blocked"):
-                check_refusal(path, "hot", case["sql"], list(map(unpack, case["params"])))
+            if refusal:
+                check_refusal(path, refusal, case["sql"], list(map(unpack, case["params"])))
             else:
                 check_probe(case, rattlesql.query, rattlesql.visit, path, engine)
+        if stage == "restored":
+            saved = Path(path).read_bytes(), cases
+        if stage == "converted":
+            original, previous = saved
+            for image, tests in ((original, previous), (Path(path).read_bytes(), cases)):
+                for case in tests:
+                    check_probe(case, rattlesql.query_image, rattlesql.visit_image, image, engine)
         print(stage, flush=True)
     sys.exit(0)
 

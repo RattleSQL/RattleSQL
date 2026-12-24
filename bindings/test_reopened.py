@@ -41,11 +41,17 @@ class Recovery(unittest.TestCase):
     def test_driver_retry(self):
         visits = []
 
-        def probe(path, stage):
+        def probe(path, stage, refusal):
             visits.append((path, stage))
+            if stage in ("hot", "blocked", "wal", "truncated", "regrown", "pinned", "idle"):
+                self.assertEqual(refusal, "hot")
+            elif stage == "closed":
+                self.assertEqual(refusal, "wal-header")
+            else:
+                self.assertIsNone(refusal)
             for sql in (upgrade_cases.ARTIST, upgrade_cases.ALBUM):
-                if stage in ("hot", "blocked"):
-                    self.refuse_sidecar(path, sql)
+                if refusal:
+                    self.refuse_paths([path], sql, refusal)
                 else:
                     with closing(sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
                         self.compare_query(path, sql, db, ())
@@ -58,7 +64,10 @@ class Recovery(unittest.TestCase):
             upgrade_cases.prepare_music(seed, music)
             upgrade_cases.driver_retry(seed, probe)
             self.assertEqual(len({p for p, _ in visits}), 1)
-            self.assertEqual([s for _, s in visits], ["hot", "recovered", "blocked", "retry", "rollback", "restored"])
+            self.assertEqual([s for _, s in visits], [
+                "hot", "recovered", "blocked", "retry", "rollback", "restored",
+                "wal", "truncated", "regrown", "closed", "pinned", "idle", "converted",
+            ])
             self.assertEqual(music.read_bytes(), before)
 
     def test_catalogue_recovery(self):
