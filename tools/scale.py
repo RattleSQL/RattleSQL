@@ -163,6 +163,25 @@ def compare_counts(path, baseline):
         print(f"{name}: {median(times):.2f} ms median · {min(times):.2f}–{max(times):.2f} ms · {len(times)} runs")
 
 
+INTEGER_COUNTS = "SELECT bucket,count(*),count(bucket) FROM events GROUP BY bucket ORDER BY bucket"
+
+
+def integer_fixture(path):
+    from contextlib import closing
+    with closing(sqlite3.connect(path)) as db:
+        db.executescript("""
+            PRAGMA page_size=4096;
+            CREATE TABLE events(bucket INTEGER);
+            WITH RECURSIVE s(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM s WHERE i<1000000)
+            INSERT INTO events SELECT nullif(i%8,0)-4 FROM s;
+        """)
+        pages, = db.execute("SELECT count(*) FROM dbstat WHERE name='events'").fetchone()
+        rows = db.execute(INTEGER_COUNTS).fetchall()
+        if rows != [(None, 125000, 0)] + [(k, 125000, 125000) for k in range(-3, 4)]:
+            raise ValueError(f"unexpected integer buckets: {rows}")
+        return pages, rows
+
+
 def check_summaries(app, env):
     """Compare full passes and two distant lookups through the checked CLI and SDK."""
     from contextlib import closing
@@ -265,6 +284,18 @@ def check_summaries(app, env):
                 print(f"{name} · SQLite {sqlite3.sqlite_version}, CLI, Python and Node · {work}")
         if before != fingerprint(path):
             raise ValueError("summary fixture changed")
+
+        path = Path(temp) / "buckets.db"
+        pages, expected = integer_fixture(path)
+        before = fingerprint(path)
+        with closing(sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
+            answer, work = compare_clients(app, env, node, db, path, path.read_bytes(), INTEGER_COUNTS, [])
+            if (not answer or answer["rows"] != list(map(list, expected))
+                    or work != {"rows": 8, "pages": pages, "decoded": 1_000_000}):
+                raise ValueError(f"unexpected integer counts: {answer}, {work}")
+            print(f"Integer buckets · CLI, Python and Node · {work}")
+        if before != fingerprint(path):
+            raise ValueError("integer fixture changed")
 
     check_index_pages(app, env, node)
 

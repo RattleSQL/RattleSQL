@@ -2309,6 +2309,14 @@ Windows and SELECT DISTINCT need all qualifying groups. Otherwise, in index orde
 only the [requested page](measurements.md#a-million-groups) has to fit the sort
 buffer. For other orders, a LIMIT plus OFFSET of at most 65,536 bounds the
 number of retained candidates.
+
+On `main`, grouping by one unindexed column with `count(*)` or `count(key)`
+keeps one row per distinct integer and one for NULL. Each REAL, text or
+BLOB input still occupies a row, preserving the first value in numeric ties.
+The [million-row example](measurements.md#eight-buckets-without-an-index)
+uses eight rows of the 65,536 available. HAVING and LIMIT apply after counting.
+A FILTER or a count of a different column needs the original rows.
+
 Other grouped queries use the sort limits above for input and output separately,
 with up to 64 explicit outputs. Extra ordering and filter fields count toward
 the buffer limits.
@@ -2989,7 +2997,7 @@ On a million older rows, the same test file compares groups by
 `label IS NULL` with SQLite. It finds 999,900 inherited labels and
 100 explicit NULLs. The scan skips an unused 65,520-byte default.
 This streaming path handles the two possible results of the NULL test.
-Grouping by an arbitrary unindexed integer can still hit the sort limit.
+An [integer key](measurements.md#eight-buckets-without-an-index) can also group repeated values without an index.
 
 The reader skips stored column and table `CHECK` expressions
 when reading a schema. It never evaluates those constraints.

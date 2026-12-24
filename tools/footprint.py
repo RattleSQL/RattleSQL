@@ -162,6 +162,10 @@ def index_groups(monitor, path):
 
 
 def grouped_counts(monitor, path, baseline):
+    buckets = path.with_name("buckets.db")
+    pages, rows = scale.integer_fixture(buckets)
+    answer = "".join(json.dumps(row, separators=(",", ":")) + "\n" for row in rows)
+    measure(monitor, buckets, "Integer", scale.INTEGER_COUNTS, ROWS, pages, answer)
     scale.fixture(path)
     with closing(sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
         pages, = db.execute("SELECT count(*) FROM dbstat WHERE name='events'").fetchone()
@@ -277,7 +281,7 @@ if __name__ == "__main__":
                       help="compare inner and outer LIMIT on 8 or 16 SELECTs")
     mode.add_argument("--sort", action="store_true", help="measure sorted pages and distinct set operations")
     mode.add_argument("--summary", action="store_true", help="compare scalar summaries on a table and subquery")
-    mode.add_argument("--groups", action="store_true", help="measure summaries grouped by one or two comparisons")
+    mode.add_argument("--groups", action="store_true", help="measure groups by integer keys and comparisons")
     mode.add_argument("--index-groups", action="store_true", help="measure counts and deep pages by indexed key")
     parser.add_argument("--baseline", type=Path, help="also run the 65,536-row prefix on an earlier executable")
     args = parser.parse_args()

@@ -84,9 +84,9 @@ def preview_probes(app, db):
 
     # Cross the old buffer limit. One bucket is NULL and one has no
     # qualifying rows for its filtered count.
-    db.executescript("""CREATE TABLE events(n INTEGER);
+    db.executescript("""CREATE TABLE events(n INTEGER,bucket INTEGER);
         WITH RECURSIVE s(i) AS (VALUES(0) UNION ALL SELECT i+1 FROM s WHERE i<65536)
-        INSERT INTO events SELECT nullif(i,0) FROM s;""")
+        INSERT INTO events SELECT nullif(i,0),nullif(i%8,0)-4 FROM s;""")
     record("SELECT n BETWEEN ? AND ? AS fits,count(*) AS events,count(*) FILTER (WHERE n<=?) AS early "
            "FROM events GROUP BY 1 ORDER BY 1", [1, 50000, 10000],
            [(None, 1, 0), (0, 15536, 0), (1, 50000, 10000)])
@@ -225,6 +225,10 @@ def verify(app, previous):
                          "INSERT INTO t VALUES(128,'Titan',X'00FF'),(42,NULL,NULL);")
         if preview:
             probes = preview_probes(app, db)
+            # The old engine can prepare this query but exhausts the sort buffer during execution.
+            buckets = sqlite_case(db, "SELECT bucket,count(*),count(bucket) FROM events "
+                                  "GROUP BY bucket ORDER BY bucket LIMIT ?", [3],
+                                  [(None, 8193, 0), (-3, 8192, 8192), (-2, 8192, 8192)], shared=True)
     if preview:
         sys.path.append(str(ROOT / "transactions"))
         import upgrade_cases
@@ -298,6 +302,7 @@ def verify(app, previous):
                 clean = probes.copy()
                 if probe == ("current",):
                     clean["added.db"] = added
+                    clean["test.db"] = [*clean["test.db"], buckets]
                 for path in paths:
                     with closing(sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
                         clean[str(path)] = [sqlite_case(db, sql, [], shared=True)]

@@ -13,9 +13,9 @@ Keep M15 focused on wrong answers and queries needed by those applications. Defe
 [v0.2.0](docs/release.md) ships a read-only CLI and experimental SDK. Keep the [writer](writer/README.md)
 and [transaction harness](docs/transactions.md) confined to disposable files.
 
-**Next action.** Stream COUNT(*) by one unindexed INTEGER column in src/group.rt on a million rows.
-Bound distinct keys, preserve NULL and signed ordering, and refuse unsupported storage classes or fall back safely.
-Compare eight buckets, empty input, ties, LIMIT and the first over-budget key with SQLite. Run make verify.
+**Next action.** Extend [integer counts](docs/measurements.md#eight-buckets-without-an-index) to COUNT(other).
+In src/group.rt track non-NULL counts independently per argument. Bound counters and keep FILTER on full rows.
+Test all-NULL groups, hidden HAVING, mixed ties and two counts on a million rows. Run make verify summaries.
 Keep existing-file and receipt modes restricted to the canonical items fixture.
 
 ## SQLite replacement gates
