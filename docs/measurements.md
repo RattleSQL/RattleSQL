@@ -558,6 +558,39 @@ DISTINCT can stream on a comparison or when [counting indexed values or rowids](
 An inner sort or join keeps its own limits. Each copied subquery row can
 contain up to 16 MiB of text and BLOBs, including repeated columns.
 
+### Tracks per artist
+
+A million plays fit in eight exact artist and track pairs on this
+unindexed table. The reader counts repeats as it scans, then sorts
+those eight pairs by artist.
+
+```sql
+SELECT artist, count(*), count(track), count(DISTINCT track),
+       count(DISTINCT track) FILTER (WHERE rowid <= 2),
+       count(DISTINCT track) FILTER (WHERE rowid > 999996)
+FROM plays GROUP BY artist ORDER BY artist;
+```
+
+| Artist | Plays | With track | Distinct tracks | In first two plays | In last four |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Band | 500,000 | 500,000 | 3 | 0 | 3 |
+| Echo | 375,000 | 375,000 | 2 | 1 | 0 |
+| Solo | 125,000 | 0 | 0 | 0 | 0 |
+
+Band's numeric `1` and `1.0` count once. Text `'1'` and the blob `X'31'`
+each add another track. NOCASE groups Echo with ECHO, while RTRIM ignores
+the space at the end of `'Blue '`. Solo has only NULL tracks.
+
+The checked CLI read all 3,898 table pages once on a SQLite 3.53.1
+fixture with 4 KiB pages. Peak RSS was 2,260, 2,312 and 2,324 KiB in
+three runs, excluding fixture creation and driver copies. The reader
+still caps retained pairs at 65,536 and the input buffer at 16 MiB.
+
+Run `make summaries` to compare the CLI, Python and Node with SQLite.
+For peak memory, run `make proof` followed by
+`RATTLESQL_BIN=bazel-bin/rattlesql python3 tools/footprint.py --groups`.
+See [limits](cli.md#counting-unique-values).
+
 ### Unique artists
 
 How many artists and regions appear in a million plays? On `main`, the

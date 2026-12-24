@@ -738,10 +738,10 @@ WHERE time('not a time');</pre>
         separate even when the bytes match. A million events with
         <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/measurements.md#ten-labels">ten labels</a>
         from four sources leave just 40 rows to sort.</p>
-      <p>How many artists appear in a million plays? The same
-        <code>count(DISTINCT artist)</code> finds four names with BINARY and three with NOCASE,
-        which treats <code>Echo</code> and <code>ECHO</code> as one.
-        <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/measurements.md#unique-artists">See the query</a>.</p>
+      <p>How can an artist have 125,000 plays and zero distinct tracks?
+        Every play is missing its track name. SQLite and RattleSQL both keep the artist
+        in the result and skip the missing names.
+        <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/measurements.md#tracks-per-artist">See the million-play query</a>.</p>
     </details>
     <details class="album-check" id="album-sizes">
       <summary>How does one NULL hide five albums?</summary>

@@ -2328,7 +2328,9 @@ those used only in HAVING or ORDER BY. A group with no matches returns
 zero for that count. With `GROUP BY a,b`, both `count(DISTINCT a)` and
 `count(DISTINCT b)` also stream for BINARY, NOCASE and RTRIM keys.
 A later row can qualify even when the first row fails the filter.
-Wider filter lists and DISTINCT on other columns need the original rows.
+With one grouping column, the reader can also stream a distinct count
+on a second column. Wider filter lists or more than two columns across
+GROUP BY and DISTINCT require the original rows.
 
 Other grouped queries use the sort limits above for input and output separately,
 with up to 64 explicit outputs. Extra ordering and filter fields count toward
@@ -2438,8 +2440,9 @@ Declare `artist TEXT COLLATE NOCASE` and the same query counts one artist.
 [Compare both queries](measurements.md#grouping-by-spelling) on a million plays.
 
 Grouped counts keep one slot per exact spelling before sorting combines
-equivalent keys. Grouped distinct counts on non-grouping columns still
-buffer the input and can reach the 65,536-row limit.
+equivalent keys. For [tracks per artist](measurements.md#tracks-per-artist),
+each exact artist and track pair takes one slot, even if every filter
+rejects it. The 65,536-row and 16 MiB limits still apply.
 
 Explicit grouping overrides, non-BINARY grouping and non-BINARY distinct
 counts require one rowid table without windows. Use `FROM plays NOT INDEXED`

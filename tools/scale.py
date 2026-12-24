@@ -269,6 +269,33 @@ def real_fixture(path):
         return pages, rows
 
 
+ARTIST_TRACKS = ("SELECT artist,count(*),count(track),count(DISTINCT track),"
+                 "count(DISTINCT track) FILTER (WHERE rowid<=2),"
+                 "count(DISTINCT track) FILTER (WHERE rowid>999996) "
+                 "FROM plays GROUP BY artist ORDER BY artist")
+
+
+def track_fixture(path):
+    from contextlib import closing
+    with closing(sqlite3.connect(path)) as db:
+        db.executescript("""
+            PRAGMA page_size=4096;
+            CREATE TABLE plays(artist TEXT COLLATE NOCASE,track COLLATE RTRIM);
+            WITH RECURSIVE s(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM s WHERE i<1000000)
+            INSERT INTO plays SELECT CASE i%8 WHEN 1 THEN 'Echo' WHEN 2 THEN 'ECHO'
+                WHEN 3 THEN 'Echo' WHEN 4 THEN 'Solo' ELSE 'Band' END,
+                CASE i%8 WHEN 1 THEN 'Blue' WHEN 2 THEN 'Blue ' WHEN 3 THEN 'Grey'
+                WHEN 5 THEN 1.0 WHEN 6 THEN 1 WHEN 7 THEN X'31' WHEN 0 THEN '1' END FROM s;
+        """)
+        pages, = db.execute("SELECT count(*) FROM dbstat WHERE name='plays'").fetchone()
+        rows = db.execute(ARTIST_TRACKS).fetchall()
+        expected = [("Band", 500000, 500000, 3, 0, 3), ("Echo", 375000, 375000, 2, 1, 0),
+                    ("Solo", 125000, 0, 0, 0, 0)]
+        if rows != expected:
+            raise ValueError(f"unexpected tracks per artist: {rows}")
+        return pages, rows
+
+
 PLAY_TOTALS = ("SELECT count(*),count(DISTINCT artist),count(DISTINCT region),"
                "count(DISTINCT artist) FILTER (WHERE rowid<=2),"
                "count(DISTINCT region) FILTER (WHERE rowid>999998) FROM events")
@@ -448,7 +475,8 @@ def check_summaries(app, env):
 
         for name, fixture_fn, sql in (("Numeric ties", real_fixture, REAL_COUNTS),
                                       ("Collated", collated_fixture, COLLATED_COUNTS),
-                                      ("Explicit", explicit_fixture, EXPLICIT_COUNTS)):
+                                      ("Explicit", explicit_fixture, EXPLICIT_COUNTS),
+                                      ("Tracks", track_fixture, ARTIST_TRACKS)):
             path = Path(temp) / f"{name}.db"
             pages, rows = fixture_fn(path)
             before = fingerprint(path)

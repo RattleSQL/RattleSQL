@@ -162,6 +162,10 @@ def index_groups(monitor, path):
 
 
 def grouped_counts(monitor, path, baseline):
+    tracks = path.with_name("tracks.db")
+    pages, rows = scale.track_fixture(tracks)
+    answer = "".join(json.dumps(row, separators=(",", ":")) + "\n" for row in rows)
+    measure(monitor, tracks, "Tracks", scale.ARTIST_TRACKS, ROWS, pages, answer)
     plays = path.with_name("plays.db")
     pages, rows = scale.collated_fixture(plays)
     answer = "".join(json.dumps(row, separators=(",", ":"), ensure_ascii=False) + "\n" for row in rows)
