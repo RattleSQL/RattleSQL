@@ -5034,11 +5034,22 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
                 distinct_rowid = true;
             }
         }
-        for (slot, _) in &mut by {
+        for (slot, direction) in &mut by {
             if *slot < cols.len() {
                 let col = &cols[*slot];
-                if !col.binary() { return Err(PrepareError::Sql("GROUP BY requires BINARY collation")); }
+                direction.inherit(col.collation)?;
                 *slot = col.stored;
+            }
+        }
+        // An index walk can reverse the first spelling of a collated
+        // group. Require a table scan until we can reproduce that choice.
+        if by.iter().any(|(_, dir)| dir.collation != Collation::Binary) {
+            let indexed = !matches!(hint, Some(Indexed::NotIndexed)) && schema.iter().any(|row| {
+                matches!(&row.fields[..], [Value::Text(kind), _, Value::Text(owner), _, _]
+                    if kind == "index" && owner.eq_ignore_ascii_case(&name))
+            });
+            if !single_rowid || forced || indexed || window.is_some() {
+                return Err(PrepareError::Sql("collated GROUP BY requires a rowid table scan without indexes or windows"));
             }
         }
         if table.leading.is_some() {
@@ -5090,7 +5101,7 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
                     if let Step::Compare(Some(slot), _) = step { Some(*slot) } else { None }
                 }))
             })
-        } else if by.len() == 1 { Some(by[0].0) } else { None };
+        } else if by.len() == 1 && by[0].1.collation == Collation::Binary { Some(by[0].0) } else { None };
         let ordered = run_key.filter(|&key| single_rowid
             && !matches!(hint, Some(Indexed::NotIndexed))
             && computed.iter().enumerate().all(|(n, (source, op))| op.flag() ||

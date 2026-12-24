@@ -11,6 +11,36 @@ from support import BINARY, DatabaseCase
 
 
 class GroupTests(DatabaseCase):
+    def test_declared_group_collations(self):
+        self.create("""CREATE TABLE t(a TEXT COLLATE NOCASE,b TEXT COLLATE RTRIM,v INTEGER);
+            INSERT INTO t VALUES('a','x ',1),('A','x',2),('a','x  ',NULL),('A','x'||char(9),3),
+                ('Ä',' ',4),('ä','',5),('a'||char(0)||'b','q',6),('A'||char(0)||'c','q ',7),
+                ('a'||char(0)||'bc','q',8),(X'61',X'78',9),(X'41',X'7820',10),(NULL,NULL,NULL);""")
+        self.compare("SELECT a,count(*),sum(v) FROM t GROUP BY a ORDER BY a DESC",
+                     "SELECT b,count(*) FROM t GROUP BY b ORDER BY b",
+                     "SELECT b,a,count(v),count(*) FILTER (WHERE v>1) FROM t GROUP BY a,b ORDER BY a,b",
+                     "SELECT a AS name,count(*) FROM t GROUP BY name HAVING count(*)>1 ORDER BY name COLLATE BINARY",
+                     "SELECT a,count(*) FROM t GROUP BY a ORDER BY a COLLATE RTRIM,a")
+        for sql in ("SELECT a,count(DISTINCT b) FROM t GROUP BY a", "SELECT min(a) FROM t GROUP BY b",
+                    "SELECT a,count(*) FROM t GROUP BY a COLLATE BINARY"):
+            self.cli(sql, error=True)
+
+    def test_declared_group_index(self):
+        self.create("""CREATE TABLE t(k TEXT COLLATE NOCASE);
+            INSERT INTO t VALUES('a'),('A'),('b');
+            CREATE INDEX ix ON t(k DESC);""")
+        self.compare("SELECT k,count(*) FROM t NOT INDEXED GROUP BY k ORDER BY k")
+        for hint in ("", " INDEXED BY ix"):
+            self.cli(f"SELECT k,count(*) FROM t{hint} GROUP BY k ORDER BY k", error=True)
+
+    def test_declared_group_limit(self):
+        self.create("""CREATE TABLE t(k TEXT COLLATE RTRIM);
+            WITH RECURSIVE s(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM s WHERE i<65536)
+            INSERT INTO t SELECT printf('%d',i) FROM s;
+            INSERT INTO t VALUES('1'),('1 ');""")
+        self.compare("SELECT k,count(*) FROM t WHERE rowid<=65537 GROUP BY k HAVING count(*)>1")
+        self.assertIn("sort row or field limit", self.cli("SELECT count(*) FROM t GROUP BY k LIMIT 1", error=True))
+
     def test_real_group_counts(self):
         values = [-0.0, 0.0, 1.0, 1, 1.5, float(2**53), 2**53, 2**53+1,
                   2**63-1, float(2**63), -2**63, float(-2**63)]
@@ -2866,8 +2896,8 @@ class GroupTests(DatabaseCase):
         self.compare("SELECT k, sum(v), count(k), count(1) FROM t GROUP BY k ORDER BY k",
                      "SELECT min(k), max(k), max(v) FROM t")
         self.create("CREATE TABLE t(n TEXT COLLATE NOCASE)", rows=[("a",), ("A",)])
-        for sql in ("SELECT n, count(*) FROM t GROUP BY n", "SELECT max(n) FROM t"):
-            self.cli(sql, error=True)
+        self.compare("SELECT n, count(*) FROM t GROUP BY n")
+        self.cli("SELECT max(n) FROM t", error=True)
 
     def test_aggregate_ties(self):
         # Turso groupby/proper-sort-order. SQLite visits tied groups in reverse key order.

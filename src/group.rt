@@ -219,10 +219,10 @@ pub struct Groups {
 }
 
 fn same(a: &Row, b: &Row, keys: &[(usize, Direction)], real: &[bool]) -> bool {
-    for &(k, _) in keys {
+    for &(k, dir) in keys {
         if k == real.len() {
             if a.id != b.id { return false; }
-        } else if compare(&a.fields[k], &b.fields[k], real[k]) != 0 {
+        } else if crate::sort::collated(&a.fields[k], &b.fields[k], real[k], dir.collation) != 0 {
             return false;
         }
     }
@@ -959,22 +959,23 @@ const COUNT_REAL: u8 = 2;
 const COUNT_LABEL: u8 = 3;
 
 fn count_key(row: &Row, by: &[(usize, Direction)], labels: &[Labels], next: usize)
-    -> Option<[(u8, u64); 2]> {
+    -> [(u8, u64); 2] {
     let mut key = [(COUNT_NULL, 0u64); 2];
-    for (i, &(slot, dir)) in by.iter().enumerate() {
+    for (i, &(slot, _)) in by.iter().enumerate() {
         if i == 1 && slot == by[0].0 { continue; }
         match &row.fields[slot] {
             Value::Null => {}
             Value::Integer(n) => key[i] = (COUNT_INTEGER, *n as u64),
             // Both zeros share a counter. Keep the first sign in the row.
             Value::Real(x) => key[i] = (COUNT_REAL, if *x == 0.0 { 0 } else { x.to_bits() }),
-            Value::Text(_) | Value::Blob(_) if dir.collation == crate::sort::Collation::Binary => {
+            // Fold exact repeats only. The stable grouping sort resolves
+            // different spellings using the column's collation.
+            Value::Text(_) | Value::Blob(_) => {
                 key[i] = (COUNT_LABEL, labels[i].find(row).unwrap_or(next) as u64);
             }
-            _ => return None,
         }
     }
-    Some(key)
+    key
 }
 
 // The first occurrence moves into the dictionary only after Buffer
@@ -1033,7 +1034,7 @@ impl Summary<'_> {
                 // Only fold identical storage classes. Keep REAL ties in scan order
                 // so the ordinary comparator still chooses the first representation.
                 let key = count_key(row, by, labels, weights.len());
-                let prior = key.and_then(|k| positions.get(&k).copied());
+                let prior = positions.get(&key).copied();
                 let i = prior.unwrap_or(weights.len());
                 // Read every predicate before replacing any fields with counts.
                 for filter in filters.iter_mut() {
@@ -1062,12 +1063,10 @@ impl Summary<'_> {
                     row.fields[k] = Value::Integer(if present { 1 } else { 0 });
                 }
                 input.push(Row { id: row.id, fields: std::mem::take(&mut row.fields) }, real.len())?;
-                if let Some(key) = key {
-                    for (j, map) in labels.iter_mut().enumerate() {
-                        if key[j] == (COUNT_LABEL, i as u64) { map.retain(&mut input.rows[i], i); }
-                    }
-                    positions.insert(key, i);
+                for (j, map) in labels.iter_mut().enumerate() {
+                    if key[j] == (COUNT_LABEL, i as u64) { map.retain(&mut input.rows[i], i); }
                 }
+                positions.insert(key, i);
                 weights.push(1);
                 return Ok(());
             }

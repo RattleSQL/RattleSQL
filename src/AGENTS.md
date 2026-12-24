@@ -463,6 +463,10 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   Compare both directions and a NULL prefix with test_offset_probes and test_offset_join_boundaries.
 - Keep [grouping](group.rt) and sorting on the same SQLite comparator. Separate scalar empty input
   from an empty grouping, handle NULL per function and check integer overflow. Group and aggregate before OFFSET.
+  Inherit declared group collations before remapping physical slots. Use sort::collated in same()
+  so run boundaries agree with sorting. Only merge exact repeats before sorting. Preserve the first
+  spelling on ties and guard index shortcuts until scan order is known. Check test_declared_group_collations,
+  test_declared_group_index and test_declared_group_limit.
   Summary::Counts uses one dictionary per key position. Keep label IDs separate from integers,
   text separate from BLOBs, and repeated physical slots in only the first dictionary. Move the first
   occurrence after charging the whole row. Restore it at its original position before sorting.
