@@ -359,7 +359,7 @@ class QueryTests(DatabaseCase):
                                  prefix + "SELECT count(*),sum(depth) FROM path")
         query = walk.format("", "", "") + "SELECT * FROM path"
         for old, new in (("p.depth+1", "e.depth+1"), ("p.depth+1", "p.depth+2"),
-                         ("p.depth<4", "e.parent<4"), ("UNION ALL", "UNION"),
+                         ("p.depth<4", "e.parent<4"), ("UNION ALL", "UNION DISTINCT"),
                          ("node,depth", "node,node"), ("ORDER BY 2", "ORDER BY 3")):
             self.cli(query.replace(old, new), error=True)
         self.create("CREATE TABLE edge(parent INTEGER,child INTEGER,depth INTEGER); "
@@ -368,6 +368,33 @@ class QueryTests(DatabaseCase):
         self.compare(query.replace("<4", "<0"), query.replace("<4", "<65535").replace(
             "SELECT * FROM path", "SELECT count(*),max(depth) FROM path"))
         self.cli(query.replace("<4", "<65536") + " LIMIT 1", error=True)
+
+    def test_recursive_graph_pairs(self):
+        self.create("""CREATE TABLE edge(parent INTEGER, child INTEGER);
+            INSERT INTO edge VALUES(1,2),(1,3),(2,4),(3,4),(4,5),(5,1),(1,2);""")
+        # Same pair via both arms, same node at different depths, repeated
+        # roots and a back edge. A skipped pair must stay in the seen set.
+        walk = ("WITH path(n,d) AS (VALUES(1,0),(1,0),(4,0) UNION SELECT child,d+1 "
+                "FROM edge JOIN path ON edge.parent=path.n WHERE path.d<6 {} {}) ")
+        for order in ("", "ORDER BY 2,1", "ORDER BY 2 DESC,1", "ORDER BY 1 DESC,2"):
+            for page in ("", "LIMIT 0", "LIMIT 6 OFFSET 1", "LIMIT 4 OFFSET 8"):
+                prefix = walk.format(order, page)
+                self.compare(prefix + "SELECT * FROM path", prefix + "SELECT count(*),sum(d) FROM path",
+                             prefix + "SELECT n,min(d) FROM path GROUP BY n ORDER BY n")
+
+    def test_recursive_graph_pair_limits(self):
+        walk = ("WITH p(n,d) AS (VALUES(1,0) UNION SELECT b,d+1 FROM p JOIN edge "
+                "ON edge.a=p.n WHERE p.d<{}) ")
+        # The last duplicate at full capacity must be harmless.
+        self.create("CREATE TABLE edge(a INTEGER,b INTEGER); INSERT INTO edge VALUES(1,1),(1,1);")
+        self.compare(walk.format(65535) + "SELECT count(*),max(d) FROM p")
+        self.cli(walk.format(65536) + "SELECT n FROM p LIMIT 1", error=True)
+        # Only 1,025 distinct pairs, but 1,024 copies of the loop per expansion.
+        self.create("""CREATE TABLE edge(a INTEGER,b INTEGER);
+            WITH RECURSIVE q(x) AS (VALUES(1) UNION ALL SELECT x+1 FROM q WHERE x<1024)
+            INSERT INTO edge SELECT 1,1 FROM q;""")
+        self.compare(walk.format(1024) + "SELECT count(*),max(d) FROM p")
+        self.cli(walk.format(1025) + "SELECT n FROM p LIMIT 1", error=True)
 
     def test_recursive_graph_payload(self):
         self.create("""CREATE TABLE routes(id INTEGER PRIMARY KEY, dest INTEGER,

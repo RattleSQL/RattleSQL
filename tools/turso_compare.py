@@ -222,7 +222,10 @@ def recursive_series(app, env, node, wheel, path, graph):
                           "WITH team(n,d) AS (VALUES(?,0),(?,0) UNION ALL SELECT e.EmployeeId,t.d+1 "
                           f"FROM team t JOIN Employee e ON t.n=e.ReportsTo ORDER BY {order} LIMIT ? OFFSET ?) "
                           "SELECT n,d FROM team", [1, 2, 1, 1]))
-    if check(app, env, node, wheel, "Chinook hierarchy", path, hierarchy) != 46:
+    hierarchy.append(("overlapping teams", "WITH team(n,d) AS (VALUES(?,0),(?,0),(?,0) UNION "
+                      "SELECT e.EmployeeId,t.d+1 FROM team t JOIN Employee e ON t.n=e.ReportsTo "
+                      "ORDER BY 2,1) SELECT n,d FROM team", [1, 2, 2]))
+    if check(app, env, node, wheel, "Chinook hierarchy", path, hierarchy) != 58:
         raise ValueError("changed employee hierarchy")
     for mode in ("breadth-first", "depth-first"):
         traversal = "recursive-cte-graph-" + mode
@@ -249,6 +252,17 @@ def recursive_series(app, env, node, wheel, path, graph):
         db.executescript(setup)
     if check(app, env, node, wheel, "Graph traversal", graph, [(diamond, "WITH " + query.strip(), [])]) != 5:
         raise ValueError("changed diamond traversal")
+    # Reuse the pinned diamond for two bounded queries over distinct pairs.
+    pairs = []
+    for order in ("2,1", "2 DESC,1 LIMIT 6 OFFSET 1"):
+        pairs.append((f"distinct pairs {order}", "WITH path(n,d) AS (VALUES(1,0),(1,0),(4,0) UNION "
+                      "SELECT child,d+1 FROM edge JOIN path ON edge.parent=path.n "
+                      f"WHERE path.d<4 ORDER BY {order}) SELECT n,d FROM path", []))
+    pairs.append(("nearest root", "WITH path(n,d) AS (VALUES(1,0),(1,0),(4,0) UNION "
+                  "SELECT child,d+1 FROM edge JOIN path ON edge.parent=path.n WHERE path.d<4) "
+                  "SELECT n,min(d) FROM path GROUP BY n ORDER BY n", []))
+    if check(app, env, node, wheel, "Graph pairs", graph, pairs) != 23:
+        raise ValueError("changed diamond depth pairs")
     # Replay the unchanged query with the same endpoints in different physical slots.
     wide = graph.with_name("routes.db")
     with closing(sqlite3.connect(wide)) as db:

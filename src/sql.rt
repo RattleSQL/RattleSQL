@@ -3521,7 +3521,11 @@ impl Recurrence {
 #[derive(Clone)]
 pub enum GraphQueue {
     Nodes(Recurrence),
-    Levels { pending: LevelQueue, admitted: usize },
+    Levels {
+        pending: LevelQueue,
+        admitted: usize,
+        seen: Option<std::collections::BTreeSet<(i64, i64)>>,
+    },
 }
 
 #[derive(Clone)]
@@ -3536,7 +3540,7 @@ pub enum LevelQueue {
 }
 
 impl GraphQueue {
-    pub fn levels(seeds: Vec<i64>, node_first: bool, descending: bool, tie_desc: Option<bool>) -> Check<Self> {
+    pub fn levels(seeds: Vec<i64>, all: bool, node_first: bool, descending: bool, tie_desc: Option<bool>) -> Check<Self> {
         // All roots start at zero and every step adds one. A FIFO therefore
         // implements ascending depth in constant time when there is no ID key.
         let pending = if !node_first && !descending && tie_desc.is_none() {
@@ -3544,7 +3548,8 @@ impl GraphQueue {
         } else {
             LevelQueue::Priority { heap: std::collections::BinaryHeap::new(), node_first, descending, tie_desc }
         };
-        let mut queue = Self::Levels { pending, admitted: 0 };
+        let seen = if all { None } else { Some(std::collections::BTreeSet::new()) };
+        let mut queue = Self::Levels { pending, admitted: 0, seen };
         for seed in seeds { queue.push_edge(seed, 0)?; }
         Ok(queue)
     }
@@ -3552,8 +3557,17 @@ impl GraphQueue {
     pub fn push_edge(&mut self, node: i64, depth: i64) -> Check<()> {
         match self {
             Self::Nodes(queue) => queue.push_edge(node),
-            Self::Levels { pending, admitted } => {
-                if *admitted == 65_536 { return Err("recursive UNION ALL exceeds 65536 graph visits"); }
+            Self::Levels { pending, admitted, seen } => {
+                // UNION compares the full recursive row before OFFSET or queue ordering.
+                // A duplicate at capacity is still legal and consumes no FIFO serial.
+                if let Some(keys) = seen {
+                    if *admitted == 65_536 && !keys.contains(&(node, depth)) {
+                        return Err("recursive UNION exceeds 65536 distinct graph pairs");
+                    }
+                    if !keys.insert((node, depth)) { return Ok(()); }
+                } else if *admitted == 65_536 {
+                    return Err("recursive UNION ALL exceeds 65536 graph visits");
+                }
                 *admitted += 1;
                 match pending {
                     LevelQueue::Fifo(rows) => rows.push_back((node, depth)),

@@ -352,6 +352,10 @@ def parameter_cases(path):
         cases.extend([
             ("WITH seq(x) AS (VALUES(?) UNION ALL SELECT x+? FROM seq WHERE x<? "
              "UNION ALL SELECT x+? FROM seq WHERE x<?) SELECT x FROM seq", [0, 1, 2, 10, 20]),
+            ("WITH p(n,d) AS (VALUES(?,0),(?,0) UNION SELECT child,d+1 FROM edge JOIN p "
+             "ON edge.parent=p.n WHERE p.d<? ORDER BY 2,1) SELECT n,d FROM p", [1, 1, 5]),
+            ("WITH p(n,d) AS (VALUES(?,0),(?,0) UNION SELECT child,d+1 FROM edge JOIN p "
+             "ON edge.parent=p.n ORDER BY 2 DESC,1 LIMIT ? OFFSET ?) SELECT * FROM p", [1, 4, 6, 1]),
             ("WITH p(n,d) AS (VALUES(?,0),(?,0) UNION ALL SELECT child,d+1 FROM edge JOIN p "
              "ON edge.parent=p.n ORDER BY 1 LIMIT ? OFFSET ?) SELECT n,d FROM p", [1, 2, 4, 1]),
             ("WITH p(n,d) AS (VALUES(?,0),(?,0) UNION ALL SELECT child,d+1 FROM edge JOIN p "
@@ -2662,6 +2666,8 @@ def parameter_cases(path):
 # The storage class is only known while scanning. These statements
 # expose column names first and fail before delivering a single result row.
 DATA_ERRORS = [
+    ("WITH p(n,d) AS (VALUES(?,0) UNION SELECT child,d+1 FROM edge JOIN p "
+     "ON edge.parent=p.n) SELECT n FROM p LIMIT 1", [1], "n"),
     ("WITH p(n) AS (VALUES(?) UNION ALL SELECT child FROM edge JOIN p ON edge.parent=p.n) "
      "SELECT n FROM p LIMIT 1", [1], "n"),
     ("WITH q(n) AS (VALUES(?) UNION SELECT f.parent FROM folders f JOIN q ON f.id=q.n) "

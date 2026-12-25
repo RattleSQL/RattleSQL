@@ -959,7 +959,7 @@ fn graph(schema: &[Row], mut t: Tokens<'_>, name: &str, columns: Vec<String>,
             return Err(PrepareError::Sql("ambiguous depth column"));
         }
         series_owner(qualifier, &path)?;
-        sql::GraphQueue::levels(seeds, node_first, order.unwrap_or(false), tie)?
+        sql::GraphQueue::levels(seeds, all, node_first, order.unwrap_or(false), tie)?
     } else {
         sql::GraphQueue::Nodes(sql::Recurrence::new(seeds, all, order, Vec::new())?)
     };
@@ -996,9 +996,9 @@ fn series(schema: &[Row], body: &str, name: &str, columns: Option<Vec<String>>, 
             t.expect(",")?;
         }
         t.expect("union")?;
-        t.expect("all")?;
+        let all = t.eat("all");
         t.expect("select")?;
-        return graph(schema, t, name, names, roots, true, next, params);
+        return graph(schema, t, name, names, roots, all, next, params);
     }
     let anchor = if values { t.expect(")")?; None } else { sql::alias(&mut t, false)? };
     let mut seeds = vec![seed];

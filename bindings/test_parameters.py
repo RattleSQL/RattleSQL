@@ -150,8 +150,9 @@ class TypedParameters(unittest.TestCase):
                 for mode in ("", f"ORDER BY 2 {order}", f"ORDER BY 1 {order}",
                              f"ORDER BY 1 {order},2 {tie}"):
                     walk = roots.replace(f"ORDER BY 2 {order},1 {tie}", mode)
-                    self.assertEqual(typed(rattlesql.query_image(image, walk, args)),
-                                     typed(db.execute(walk, args)), (walk, args))
+                    for query in (walk, walk.replace("UNION ALL", "UNION")):
+                        self.assertEqual(typed(rattlesql.query_image(image, query, args)),
+                                         typed(db.execute(query, args)), (query, args))
                 self.assertEqual(typed(rattlesql.query_image(image, sql, params)),
                                  typed(db.execute(sql, params)), (sql, params))
 

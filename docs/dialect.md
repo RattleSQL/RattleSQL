@@ -185,7 +185,13 @@ the fixed sample.
 
 Three [one-row pages](cli.md#how-far-from-the-root) use employee ID as
 the first queue key. They check depth as well as ID to distinguish two
-visits to employee 2. The 11 hierarchy queries compare 46 rows in total.
+visits to employee 2. A twelfth query starts with 1, 2 and 2. Recursive
+`UNION` keeps employee 2 once at depth zero and once at depth one.
+The 12 hierarchy queries compare 58 rows in total.
+
+On the pinned diamond, two distinct-pair walks return 12 and 6 rows.
+A [nearest-root query](cli.md#nearest-root) groups the visits by node.
+For nodes 1 through 5 the minimum depths are 0, 1, 1, 0 and 1.
 
 ## Compound ordering
 

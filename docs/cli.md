@@ -3234,7 +3234,7 @@ Start up to 64 roots at depth zero with `VALUES`. For example, replace
 `VALUES(1,0)` with `VALUES(6,0),(2,0)` to explore two teams. With
 `ORDER BY 2`, manager 6 enters the queue before manager 2, so their
 reports 7 and 8 appear before 3, 4 and 5. With `ORDER BY 2,1`, employee
-ID breaks ties instead. Repeating a root repeats its paths.
+ID breaks ties instead. With `UNION ALL`, repeating a root repeats its paths.
 
 To visit the smallest pending ID first, use `ORDER BY 1` inside the
 recursive query. Start with `VALUES(1,0),(2,0)` and employee 2 appears
@@ -3251,9 +3251,32 @@ Without an inner `ORDER BY`, RattleSQL visits rows in queue order.
 Use explicit tie breakers for repeatable pages across query plans
 and an outer `ORDER BY` for presentation.
 
-Use `UNION ALL` and increment depth by one. The optional cutoff tests
-the current row before expanding it, so depth 2 still appears. The seed survives even a zero cutoff. An inner `LIMIT`
-restricts output and the 65,536-visit cap still applies to pending work.
+Increment depth by one. The cutoff tests the current row before expanding
+it, so depth 2 still appears. The seed survives even a zero cutoff.
+
+### Nearest root
+
+How many steps does it take to reach each node from either 1 or 4?
+This query searches up to four edges away.
+
+```sql
+WITH path(n,d) AS (
+  VALUES(1,0),(4,0)
+  UNION
+  SELECT child,d+1 FROM edge JOIN path ON edge.parent=path.n
+  WHERE path.d<4
+)
+SELECT n,min(d) FROM path GROUP BY n ORDER BY n;
+```
+
+`UNION` keeps one copy of each **pair**. Two paths reaching node 4 at
+depth 2 produce one row. Node 4 at depth 0 remains a separate row.
+A cycle can keep producing new depths, so use a cutoff. An inner page
+can exclude the shortest route before `min` runs.
+
+The reader admits up to 65,536 pairs, including skipped and pending rows.
+It checks up to 1,048,576 outgoing edges across all expansions, including
+duplicates. Exceeding either limit fails before any rows are returned.
 
 ### Stored views
 
