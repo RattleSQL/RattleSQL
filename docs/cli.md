@@ -1397,6 +1397,22 @@ WITH recent AS (SELECT TrackId, Name FROM Track ORDER BY TrackId DESC LIMIT 5)
 SELECT upper(recent.Name) AS label FROM recent;
 ```
 
+On main, `AS MATERIALIZED` stores the CTE result before the outer query
+filters or limits it. For example, this query reads ten albums, then
+returns albums 4 and 1.
+
+```sql
+WITH page AS MATERIALIZED (
+  SELECT AlbumId, ArtistId, Title FROM Album ORDER BY AlbumId LIMIT 10
+)
+SELECT AlbumId, Title FROM page WHERE ArtistId=1 ORDER BY AlbumId DESC;
+```
+
+Each materialized page holds up to 65,536 rows, 1,048,576 fields and
+16 MiB of text and blobs. An outer `LIMIT 1` still needs the page to fit.
+Use `AS NOT MATERIALIZED` or plain `AS` to let the reader stream when it can.
+Two chained CTEs can use different hints.
+
 A CTE can assign up to 64 unique column names. The list must name every output.
 For example, number repeat requests while keeping the original queue order.
 
@@ -1942,7 +1958,7 @@ For a joined CTE on main, replace `page AS (` above with
 `page AS MATERIALIZED (` to buffer the page before applying outer filters.
 The entire page must fit, even if the filter selects one row.
 `AS NOT MATERIALIZED` lets the reader choose. Both aliases of a self-join
-still share one scan. Standalone CTEs do not yet accept either hint.
+still share one scan. The same hints work [without a join](#reading-a-query-result).
 
 To find the previous ID, add an integer offset to one side of an equality
 between two declared rowid aliases.

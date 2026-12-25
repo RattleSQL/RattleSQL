@@ -1021,8 +1021,39 @@ class JoinTests(DatabaseCase):
         for hint in ("NOT", "MATERIALIZED NOT", "MATERIALIZED MATERIALIZED", "NOT NOT MATERIALIZED",
                      '"MATERIALIZED"', "NOT MATERIALIZED MATERIALIZED"):
             self.cli(f"WITH q AS {hint} (SELECT id FROM b) SELECT * FROM a JOIN q USING(id)", error=True)
-        self.cli("WITH q AS MATERIALIZED (SELECT id FROM b) SELECT * FROM q", error=True)
+            self.cli(f"WITH q AS {hint} (SELECT id FROM b) SELECT * FROM q", error=True)
         self.cli("SELECT * FROM a JOIN MATERIALIZED (SELECT id FROM b) q USING(id)", error=True)
+
+    def test_standalone_materialization(self):
+        for hint in ("MATERIALIZED", "NOT MATERIALIZED"):
+            page = f"WITH q(seq,v) AS {hint} (SELECT id,k FROM b ORDER BY id DESC LIMIT 5 OFFSET 1) "
+            self.compare(page + "SELECT seq FROM q WHERE v=1 LIMIT 1 OFFSET 1",
+                         page + "SELECT v,count(*) FROM q GROUP BY v ORDER BY v",
+                         page + "SELECT seq,row_number() OVER (ORDER BY seq) AS n FROM q ORDER BY seq",
+                         page + "SELECT count(*) FROM q WHERE seq<0",
+                         f"WITH q AS {hint} (SELECT 1 AS x,2 AS y) SELECT x,y FROM q",
+                         f"WITH q(n) AS {hint} (VALUES(1) UNION ALL SELECT n+1 FROM q WHERE n<5) "
+                         "SELECT sum(n) FROM q")
+            for other in ("MATERIALIZED", "NOT MATERIALIZED"):
+                self.compare(page + f", p AS {other} (SELECT seq FROM q WHERE v=1 LIMIT 2) "
+                             "SELECT seq FROM p ORDER BY seq",
+                             page + f", p AS {other} (SELECT title FROM a WHERE id=1) SELECT * FROM p")
+
+    def test_standalone_materialized_limit(self):
+        self.create("""CREATE TABLE items(id INTEGER PRIMARY KEY);
+            WITH RECURSIVE ids(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM ids WHERE n<65537)
+            INSERT INTO items SELECT n FROM ids;""")
+        for source in ("SELECT id FROM items", "VALUES(1) UNION ALL SELECT n+1 FROM q WHERE n<65537"):
+            page = f"WITH q(n) AS {{}} ({source}) "
+            for tail in ("SELECT n FROM q LIMIT 1", "SELECT n FROM q WHERE n=1", "SELECT count(*) FROM q"):
+                self.compare(page.format("NOT MATERIALIZED") + tail,
+                             f"WITH q(n) AS MATERIALIZED ({source} LIMIT 65536) " + tail)
+                self.cli(page.format("MATERIALIZED") + tail, error=True)
+            self.compare(page.format("MATERIALIZED") + "SELECT n FROM q LIMIT 0")
+        # The first page must fit even if its consumer only reads one row.
+        chain = ("WITH q AS {} (SELECT id FROM items), p AS {} (SELECT id FROM q LIMIT 1) SELECT id FROM p")
+        self.compare(chain.format("NOT MATERIALIZED", "MATERIALIZED"))
+        self.cli(chain.format("MATERIALIZED", "NOT MATERIALIZED"), error=True)
 
     def test_materialized_input_limit(self):
         for sides in ("q JOIN a", "a JOIN q"):
@@ -1040,6 +1071,9 @@ class JoinTests(DatabaseCase):
         page = "WITH q AS (SELECT id,payload FROM items) SELECT {} FROM q x JOIN q y ON x.id=y.id"
         self.compare(page.format("count(*)"))
         self.cli(page.format("y.payload") + " LIMIT 1", error=True)
+        query = "WITH q AS {} (SELECT id,payload FROM items LIMIT {}) SELECT id FROM q LIMIT 1"
+        self.compare(query.format("MATERIALIZED", 256), query.format("NOT MATERIALIZED", 257))
+        self.assertIn("payload limit", self.cli(query.format("MATERIALIZED", 257), error=True))
 
     def test_nested_results(self):
         self.compare("SELECT * FROM (SELECT * FROM (SELECT * FROM a))",

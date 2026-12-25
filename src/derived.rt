@@ -9,6 +9,7 @@ use crate::sql::{self, Item, Plan, Prepared, PrepareError, Target};
 use crate::token::Tokens;
 
 pub struct Outer {
+    pub materialized: bool, // buffer the input before this layer runs
     pub names: Vec<String>,
     pub computed: Option<Plan>, // group or window over the inner result
     pub count: bool,
@@ -247,7 +248,7 @@ fn bind(items: Vec<sql::Projection>, source: &Option<String>, inner: &[String],
         }
         if names.len() > 64 { return Err("at most 64 outer columns"); }
     }
-    Ok(Outer { names, slots, count, calculations, computed: None, filter: None, skip: 0, take: usize::MAX,
+    Ok(Outer { materialized: false, names, slots, count, calculations, computed: None, filter: None, skip: 0, take: usize::MAX,
                keys: Vec::new(), unique: Vec::new() })
 }
 
@@ -386,16 +387,10 @@ pub fn joined(schema: &[Row], query: &str, params: &[Cell<'_>],
     if t.eat("with") {
         t.eat("recursive"); // A WITH RECURSIVE list may also contain ordinary CTEs.
         loop {
-            let (name, columns) = cte_name(&mut t, schema)?;
+            let (name, columns, materialized) = cte_name(&mut t, schema)?;
             if definitions.len() == 2 || definitions.iter().any(|d| d.name.eq_ignore_ascii_case(&name)) {
                 return Err(PrepareError::Sql("expected one or two independent CTEs"));
             }
-            // Only join inputs already have a bounded materialization path.
-            // NOT MATERIALIZED leaves the planner free to share a self-join.
-            let materialized = if t.eat("not") {
-                t.expect("materialized")?;
-                false
-            } else { t.eat("materialized") };
             let result = result_set(&mut t, schema, params, &mut next, columns, Some(&name))?;
             definitions.push(Definition { name, materialized, result: Some(result) });
             if !t.eat(",") { break; }
@@ -555,7 +550,7 @@ fn layer(mut t: Tokens<'_>, (items, distinct): Outputs, source: Option<String>, 
             Some(groups) => groups.order.take,
             None => plan.sort.as_ref().ok_or("missing window order")?.take,
         };
-        let outer = Outer { names: Vec::new(), slots: Vec::new(), count: false, computed: Some(plan),
+        let outer = Outer { materialized: false, names: Vec::new(), slots: Vec::new(), count: false, computed: Some(plan),
                             calculations: Vec::new(), filter, skip: 0, take, keys: Vec::new(), unique: Vec::new() };
         return Ok(outer);
     }
@@ -618,7 +613,7 @@ struct Chain {
 
 impl Chain {
     fn add(&mut self, t: Tokens<'_>, items: Outputs, source: Option<String>,
-           params: &[Cell<'_>], next: usize, more: bool, columns: Option<Vec<String>>,
+           params: &[Cell<'_>], next: usize, materialized: bool, more: bool, columns: Option<Vec<String>>,
            target: Target<'_>) -> Prepared<()> {
         let names = match self.layers.last() {
             Some(previous) => previous.columns(),
@@ -627,6 +622,7 @@ impl Chain {
         let mut types = Vec::new();
         let output = if more { Target::Derived(&mut types) } else { target };
         let mut outer = layer(t, items, source, names, &self.result.types, params, next, output)?;
+        outer.materialized = materialized;
         if more {
             let names = match &mut outer.computed {
                 Some(plan) => &mut plan.column_names,
@@ -645,7 +641,7 @@ impl Chain {
                     return Err(PrepareError::Sql("filter on an unbounded encoded group key"));
                 }
             }
-            push_window(&mut self.result.plan, &mut outer);
+            if !materialized { push_window(&mut self.result.plan, &mut outer); }
         }
         self.result.types = types;
         self.layers.push(outer);
@@ -704,12 +700,18 @@ impl CompoundSource<'_> {
     }
 }
 
-fn cte_name(t: &mut Tokens<'_>, schema: &[Row]) -> Check<(String, Option<Vec<String>>)> {
+fn cte_name(t: &mut Tokens<'_>, schema: &[Row]) -> Check<(String, Option<Vec<String>>, bool)> {
     let name = t.name()?;
     if name.eq_ignore_ascii_case("recursive") || crate::find_table(schema, &name).is_ok() {
         return Err("recursive or shadowing CTE is unsupported");
     }
-    Ok((name, declared_columns(t)?))
+    let columns = declared_columns(t)?;
+    // NOT MATERIALIZED permits the usual plan, including a shared self-join.
+    let materialized = if t.eat("not") {
+        t.expect("materialized")?;
+        false
+    } else { t.eat("materialized") };
+    Ok((name, columns, materialized))
 }
 
 fn declared_columns(t: &mut Tokens<'_>) -> Check<Option<Vec<String>>> {
@@ -1171,9 +1173,11 @@ pub fn prepare(schema: &[Row], views: &[usize], query: &str, params: &[Cell<'_>]
                target: Target<'_>) -> Prepared<(Plan, Vec<Outer>)> {
     let mut t = Tokens { rest: query };
     let source_start = if !views.is_empty() || query.contains('(') { from(query).rest } else { "" };
+    let mut fence = false;
     let (mut chain, items, source, next) = if t.eat("with") {
         let recursive = t.eat("recursive");
-        let (first, columns) = cte_name(&mut t, schema)?;
+        let (first, columns, first_hint) = cte_name(&mut t, schema)?;
+        fence = first_hint;
         let (sql, count) = t.body()?;
         let prefix = params.get(..count).ok_or(PrepareError::Bind("missing parameter"))?;
         let linear = recursive || recursive_body(sql, &first);
@@ -1183,7 +1187,7 @@ pub fn prepare(schema: &[Row], views: &[usize], query: &str, params: &[Cell<'_>]
         let mut next = count;
         let mut second = None;
         if !linear && t.eat(",") {
-            let (name, columns) = cte_name(&mut t, schema)?;
+            let (name, columns, materialized) = cte_name(&mut t, schema)?;
             if name.eq_ignore_ascii_case(&first) { return Err(PrepareError::Sql("duplicate CTE name")); }
             let (sql, n) = t.body()?;
             next += n;
@@ -1196,18 +1200,19 @@ pub fn prepare(schema: &[Row], views: &[usize], query: &str, params: &[Cell<'_>]
                 let alias = inner.name()?;
                 if !alias.eq_ignore_ascii_case(&first) { return Err(PrepareError::Sql("expected first CTE")); }
                 let source = named(&mut inner, alias)?;
-                chain.add(inner, items, source, slice, at, true, columns, Target::Result)?;
-                second = Some((name, None));
+                chain.add(inner, items, source, slice, at, first_hint, true, columns, Target::Result)?;
+                second = Some((name, materialized, None));
             } else {
                 // Validate and bind an independent CTE even if unused.
                 // Only the referenced plan reaches the executor.
-                second = Some((name, Some(base(schema, sql, slice, columns)?)));
+                second = Some((name, materialized, Some(base(schema, sql, slice, columns)?)));
             }
         }
         let items = outputs(&mut t, params, &mut next)?;
         let name = t.name()?;
         if !name.eq_ignore_ascii_case(&first) {
-            let (other, result) = second.ok_or("expected CTE source")?;
+            let (other, materialized, result) = second.ok_or("expected CTE source")?;
+            fence = materialized;
             if !other.eq_ignore_ascii_case(&name) { return Err(PrepareError::Sql("unknown CTE source")); }
             if let Some(result) = result { chain.result = result; }
         } else if !chain.layers.is_empty() {
@@ -1239,13 +1244,13 @@ pub fn prepare(schema: &[Row], views: &[usize], query: &str, params: &[Cell<'_>]
             let source = sql::alias(&mut inner, true)?;
             let slice = prefix.get(at..at+n).ok_or(PrepareError::Bind("missing parameter"))?;
             let mut chain = Chain { result: base(schema, input, slice, None)?, layers: Vec::new() };
-            chain.add(inner, projection, source, prefix, at+n, true, None, Target::Result)?;
+            chain.add(inner, projection, source, prefix, at+n, false, true, None, Target::Result)?;
             chain
         } else {
             Chain { result: base(schema, sql, prefix, None)?, layers: Vec::new() }
         };
         (chain, items, sql::alias(&mut t, true)?, next+count)
     };
-    chain.add(t, items, source, params, next, false, None, target)?;
+    chain.add(t, items, source, params, next, fence, false, None, target)?;
     Ok((chain.result.plan, chain.layers))
 }

@@ -163,6 +163,8 @@ def preview_probes(app, db):
            "JOIN tree b ON a.n=b.n WHERE a.d=? ORDER BY a.n,b.d", [-9, 0, 0, 1], [(0, 0), (0, 1), (5, 1)])
     for hint in ("", "MATERIALIZED ", "NOT MATERIALIZED "):
         record(f"WITH page AS {hint}(SELECT id,parent FROM folders ORDER BY id LIMIT ? OFFSET ?) "
+               "SELECT parent FROM page ORDER BY id DESC", [2, 0], [(-9,), (None,)], shared=not hint)
+        record(f"WITH page AS {hint}(SELECT id,parent FROM folders ORDER BY id LIMIT ? OFFSET ?) "
                "SELECT a.id,b.parent FROM page a JOIN page b ON a.id=b.parent ORDER BY a.id",
                [2, 1], [(0, 0)])
     # After the expected refusals both engines must still accept a lookup.

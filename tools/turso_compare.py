@@ -507,6 +507,11 @@ def run(app, env):
                  for hint in ("", "MATERIALIZED ", "NOT MATERIALIZED ") for key in ("ArtistId", "Title")]
         if check(app, env, node, wheel, "Album self-joins", music, pairs) != 9:
             raise ValueError("changed album pairs")
+        pages = [(f"{hint}album page", f"WITH page AS {hint}(SELECT AlbumId,ArtistId,Title FROM Album "
+                  "ORDER BY AlbumId LIMIT ? OFFSET ?) SELECT AlbumId,Title FROM page WHERE ArtistId=? "
+                  "ORDER BY AlbumId DESC", [10, 0, 1]) for hint in ("", "MATERIALIZED ", "NOT MATERIALIZED ")]
+        if check(app, env, node, wheel, "Album pages", music, pages) != 6:
+            raise ValueError("changed album pages")
         recursive_series(app, env, node, wheel, music, folder / "graph.db")
         sample(wheel, folder / "sample.db")
         compounds(app, env, node, wheel, folder / "compound.db")

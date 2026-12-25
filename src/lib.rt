@@ -413,6 +413,25 @@ struct Execution<'a> {
 impl Execution<'_> {
     // The planner caps the chain at two. A streaming LIMIT can stop
     // its producer even through a layer that filters or renames fields.
+    // Replay a complete CTE in production order. An outer predicate, LIMIT
+    // or stopped visitor must not truncate a MATERIALIZED input scan.
+    fn layer_input(&self, inner: &[derived::Outer], materialized: bool, progress: Option<Progress<'_>>,
+                   consume: &mut dyn FnMut(&[Cell<'_>]) -> Check<tree::Flow>) -> Check<Stats> {
+        if !materialized { return self.execute_layers(inner, progress, consume); }
+        let mut page = sort::Buffer::new();
+        let stats = self.execute_layers(inner, progress, &mut |row| {
+            page.push_cells(row)?;
+            Ok(tree::Flow::More)
+        })?;
+        let mut cells = Vec::new();
+        for row in &page.rows {
+            cells.clear();
+            for value in &row.fields { cells.push(value.cell()); }
+            if matches!(consume(&cells)?, tree::Flow::Done) { break; }
+        }
+        Ok(stats)
+    }
+
     fn execute_layers(&self, layers: &[derived::Outer], progress: Option<Progress<'_>>,
                       emit: &mut dyn FnMut(&[Cell<'_>]) -> Check<tree::Flow>) -> Check<Stats> {
         let Some((outer, inner)) = layers.split_last() else {
@@ -440,7 +459,7 @@ impl Execution<'_> {
         });
         let mut skip = outer.skip;
         let mut rows = 0usize;
-        let mut stats = self.execute_layers(inner, progress, &mut |row| {
+        let mut stats = self.layer_input(inner, outer.materialized, progress, &mut |row| {
             if !outer.accepts(row)? { return Ok(tree::Flow::More); }
             if let Some(plan) = &outer.computed {
                 let mut scratch = Vec::new();

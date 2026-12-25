@@ -1542,8 +1542,9 @@ Six additional queries in `make turso-compare` join the first ten albums
 to themselves. Matching album 1 by artist returns two rows and matching
 by title returns one. The runner repeats both queries with `AS MATERIALIZED`
 and `AS NOT MATERIALIZED`. SQLite, pyturso 0.8.4 and RattleSQL through the
-CLI, Python and Node agree on all nine rows. These checks run separately
-from the fixed 450 queries.
+CLI, Python and Node agree on all nine rows. Three [standalone pages](cli.md#reading-a-query-result)
+use the same hints and return albums 4 and 1 in descending order each time.
+Both comparisons run separately from the fixed 450 queries.
 
 ## Issue tracking and airport searches
 

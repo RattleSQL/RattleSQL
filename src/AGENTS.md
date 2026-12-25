@@ -147,7 +147,9 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   never rowid uniqueness. Revisit result_set before adding other types. Run test_recursive_graph_join,
   test_recursive_join_budget and test_recursive_join_pages.
   Parse materialization hints only where the executor can honor them. Keep outer filters after the
-  MATERIALIZED buffer even for a single reference. Run test_materialized_input_limit in both join orders.
+  MATERIALIZED buffer even for a single reference. Attach the hint to the consuming layer and skip
+  push_window at that boundary. Run test_standalone_materialized_limit and test_materialized_progress
+  alongside test_materialized_input_limit in both join orders.
   When aliases share a buffer, retain fields needed by either side and skip alias-local filter pushdown.
   Combine both projection masks before copying cells. Check test_shared_cte_payload for unused blobs,
   test_recursive_graph_join for right-only ON fields and test_shared_cte_progress for one scan.

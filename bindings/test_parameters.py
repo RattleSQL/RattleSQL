@@ -160,6 +160,20 @@ class TypedParameters(unittest.TestCase):
                 self.assertEqual(typed(rattlesql.query_image(image, sql, params)),
                                  typed(db.execute(sql, params)), (sql, params))
 
+    def test_materialized_pages(self):
+        rng = random.Random(515)
+        image = self.path.read_bytes()
+        with closing(sqlite3.connect(self.path.as_uri() + "?mode=ro", uri=True)) as db:
+            for _ in range(250):
+                params = [rng.randrange(50), rng.randrange(10), rng.randrange(35), rng.randrange(12),
+                          rng.randrange(5), rng.randrange(10), rng.randrange(5)]
+                for first, second in product(("MATERIALIZED", "NOT MATERIALIZED"), repeat=2):
+                    sql = (f"WITH q AS {first} (SELECT id,state FROM regions ORDER BY id DESC LIMIT ? OFFSET ?), "
+                           f"p AS {second} (SELECT id,state FROM q WHERE id>? ORDER BY id LIMIT ? OFFSET ?) "
+                           "SELECT state,id FROM p ORDER BY id DESC LIMIT ? OFFSET ?")
+                    self.assertEqual(typed(rattlesql.query_image(image, sql, params)),
+                                     typed(db.execute(sql, params)), (sql, params))
+
     def test_shared_cte_pages(self):
         rng = random.Random(514)
         image = self.path.read_bytes()

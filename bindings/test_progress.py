@@ -51,6 +51,21 @@ class Progress(unittest.TestCase):
         self.assertTrue(visits[0])
         self.assertEqual(*visits)
 
+    def test_materialized_progress(self):
+        sql = "WITH q AS {} (SELECT id FROM samples) SELECT id FROM q LIMIT ?"
+        for visit, source in [(rattlesql.visit, self.path), (rattlesql.visit_image, self.image)]:
+            events = []
+            self.assertFalse(visit(source, sql.format("MATERIALIZED"), self.fail, [1],
+                                   on_columns=events.append, every=2,
+                                   on_progress=lambda n: events.append(n) or n < 6))
+            self.assertEqual(events, [("id",), 2, 4, 6])
+            for hint in ("", "NOT MATERIALIZED", "MATERIALIZED"):
+                pages, rows = [], []
+                self.assertTrue(visit(source, sql.format(hint), rows.append, [1], every=1,
+                                      on_progress=lambda n: pages.append(n) or True))
+                self.assertEqual(rows, [(0,)])
+                self.assertEqual(len(pages) >= 6, hint == "MATERIALIZED")
+
     def test_shared_cte_progress(self):
         base = "SELECT id,s,b FROM samples ORDER BY id LIMIT ? OFFSET ?"
         page = f"WITH q AS ({base}) "
