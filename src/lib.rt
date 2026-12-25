@@ -556,7 +556,12 @@ impl Execution<'_> {
                                 nodes.push((n, depth));
                                 if nodes.len() == *take { break; }
                             }
-                            if cutoff.is_some_and(|limit| depth >= limit) { continue; }
+                            // Compare the parent directly, without incrementing an i64 bound.
+                            match cutoff {
+                                std::ops::Bound::Included(n) if depth > *n => continue,
+                                std::ops::Bound::Excluded(n) if depth >= *n => continue,
+                                _ => (),
+                            }
                             if let Some(children) = edges.get(&n) {
                                 // Parallel edges can revisit the same pair without growing the queue.
                                 remaining_edges = remaining_edges.checked_sub(children.len())

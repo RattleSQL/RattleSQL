@@ -3603,7 +3603,7 @@ impl GraphQueue {
 pub enum Rows {
     // None denotes a declared rowid alias, whose stored field is NULL.
     Graph { queue: GraphQueue, src: Option<usize>, dst: Option<usize>, omit_null: bool,
-            cutoff: Option<i64>, skip: usize, take: usize },
+            cutoff: std::ops::Bound<i64>, skip: usize, take: usize },
     Cycle { queue: Recurrence, length: usize },
     Priority { queue: Priority, length: usize },
     Values(Vec<Vec<Value>>),

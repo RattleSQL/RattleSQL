@@ -153,6 +153,10 @@ class TypedParameters(unittest.TestCase):
                     for query in (walk, walk.replace("UNION ALL", "UNION")):
                         self.assertEqual(typed(rattlesql.query_image(image, query, args)),
                                          typed(db.execute(query, args)), (query, args))
+                for guard in ("q.d<=?", "?>d", "?>=q.d"):
+                    query = sql.replace("q.d<?", guard)
+                    self.assertEqual(typed(rattlesql.query_image(image, query, params)),
+                                     typed(db.execute(query, params)), (query, params))
                 self.assertEqual(typed(rattlesql.query_image(image, sql, params)),
                                  typed(db.execute(sql, params)), (sql, params))
 

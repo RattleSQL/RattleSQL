@@ -3251,8 +3251,30 @@ Without an inner `ORDER BY`, RattleSQL visits rows in queue order.
 Use explicit tie breakers for repeatable pages across query plans
 and an outer `ORDER BY` for presentation.
 
-Increment depth by one. The cutoff tests the current row before expanding
-it, so depth 2 still appears. The seed survives even a zero cutoff.
+The cutoff tests the **parent** before adding one to its depth. Starting
+from employee 1, these conditions give different results at zero.
+
+| Inner condition | Employee IDs |
+| --- | --- |
+| `t.depth < 0` or `0 > t.depth` | 1 |
+| `t.depth <= 0` or `0 >= t.depth` | 1, 2, 6 |
+| `t.depth <= 1` or `1 >= t.depth` | 1 through 8 |
+
+Use a signed integer or a bound `?` on either side. When walking up
+the hierarchy, combine the cutoff with the check for a missing manager.
+
+```sql
+WITH managers(id,depth) AS (
+  VALUES(8,0)
+  UNION ALL
+  SELECT e.ReportsTo,m.depth+1
+  FROM managers m JOIN Employee e ON m.id=e.EmployeeId
+  WHERE e.ReportsTo IS NOT NULL AND 0 >= m.depth
+)
+SELECT id,depth FROM managers ORDER BY depth;
+```
+
+This returns employee 8 at depth 0 and manager 6 at depth 1.
 
 ### Nearest root
 

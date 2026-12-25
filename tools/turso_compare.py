@@ -225,7 +225,13 @@ def recursive_series(app, env, node, wheel, path, graph):
     hierarchy.append(("overlapping teams", "WITH team(n,d) AS (VALUES(?,0),(?,0),(?,0) UNION "
                       "SELECT e.EmployeeId,t.d+1 FROM team t JOIN Employee e ON t.n=e.ReportsTo "
                       "ORDER BY 2,1) SELECT n,d FROM team", [1, 2, 2]))
-    if check(app, env, node, wheel, "Chinook hierarchy", path, hierarchy) != 58:
+    # A zero cutoff always keeps the seed. Inclusive guards also expand it.
+    for guard in ("t.d<=?", "?>=t.d", "?>d", "d<?"):
+        hierarchy.append((f"manager cutoff {guard}",
+                          "WITH team(n,d) AS (VALUES(?,0) UNION ALL SELECT e.ReportsTo,t.d+1 "
+                          "FROM team t JOIN Employee e ON t.n=e.EmployeeId "
+                          f"WHERE e.ReportsTo IS NOT NULL AND {guard} ORDER BY 2,1) SELECT n,d FROM team", [8, 0]))
+    if check(app, env, node, wheel, "Chinook hierarchy", path, hierarchy) != 64:
         raise ValueError("changed employee hierarchy")
     for mode in ("breadth-first", "depth-first"):
         traversal = "recursive-cte-graph-" + mode

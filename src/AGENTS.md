@@ -170,7 +170,9 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   FIFO implements ascending depth only for zero-depth roots and unit steps. Use admission order
   for single-key ties. Widen IDs before negation in either position and keep output separate from keys.
   Run test_recursive_graph_depth_ties and test_recursive_graph_node_priority.
-  Apply the cutoff to expansion, including skipped parents. Check test_recursive_depth_pages.
+  Apply the cutoff to expansion, including skipped parents. Preserve inclusive bounds directly to avoid
+  overflow. Reset the token probe before reading a reversed integer. Check test_recursive_graph_depth_bounds
+  and test_recursive_depth_pages.
   Expand skipped nodes. Run test_sql -k recursive_graph and test_parameters -k recursive_graph.
   For recursive series, test the current row before adding the step. Check the final value in wide
   arithmetic before callbacks. Count skipped rows toward the generation cap, except when inner

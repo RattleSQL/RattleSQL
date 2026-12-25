@@ -369,6 +369,25 @@ class QueryTests(DatabaseCase):
             "SELECT * FROM path", "SELECT count(*),max(depth) FROM path"))
         self.cli(query.replace("<4", "<65536") + " LIMIT 1", error=True)
 
+    def test_recursive_graph_depth_bounds(self):
+        self.create("""CREATE TABLE folders(id INTEGER PRIMARY KEY,parent INTEGER);
+            INSERT INTO folders VALUES(5,3),(3,1),(1,NULL);""")
+        walk = ("WITH q(n,d) AS (VALUES(5,0) UNION ALL SELECT f.parent,t.d+1 FROM folders f "
+                "JOIN q t ON f.id=t.n WHERE {} ORDER BY 2,1) SELECT n,d FROM q")
+        guard = "f.parent IS NOT NULL"
+        for limit in (-2**63, -1, 0, 1, 2, 2**63-1):
+            for test in (f"t.d<{limit}", f"d<={limit}", f"{limit}>d", f"{limit}>=t.d"):
+                for where in (f"{test} AND {guard}", f"{guard} AND {test}"):
+                    self.compare(walk.format(where))
+        for bad in ("q.d<=2", "2>=f.d", "t.n<=2", "d<2 AND d<3", "t.d>=2", "2<=d",
+                    "t.d<=9223372036854775808", "t.d<=1 OR t.d<2", "0>=d AND"):
+            self.cli(walk.format(guard + " AND " + bad), error=True)
+        self.create("""CREATE TABLE folders(id INTEGER PRIMARY KEY,parent INTEGER,d INTEGER);
+            INSERT INTO folders VALUES(5,3,9),(3,1,0),(1,NULL,2);""")
+        self.compare(walk.format(guard + " AND 0>=t.d"))
+        for bad in ("d<=2", "2>=d"):
+            self.cli(walk.format(guard + " AND " + bad), error=True)
+
     def test_recursive_graph_pairs(self):
         self.create("""CREATE TABLE edge(parent INTEGER, child INTEGER);
             INSERT INTO edge VALUES(1,2),(1,3),(2,4),(3,4),(4,5),(5,1),(1,2);""")

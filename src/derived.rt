@@ -868,6 +868,30 @@ fn edge_ref(t: &mut Tokens<'_>) -> Check<(String, String)> {
     Ok((owner, t.name()?))
 }
 
+fn depth_bound(t: &mut Tokens<'_>, path: &str, key: &str, params: &[Cell<'_>], next: &mut usize)
+    -> Prepared<(std::ops::Bound<i64>, bool)> {
+    // Consume the parameter once, in its written position.
+    let mut probe = Tokens { rest: t.rest };
+    let (source, limit, inclusive) = if let Ok(first) = probe.name() {
+        let source = series_column(&mut probe, first, key)?;
+        let inclusive = probe.eat("<=");
+        if !inclusive { probe.expect("<")?; }
+        (source, sql::integer(&mut probe, params, next)?, inclusive)
+    } else {
+        probe.rest = t.rest;
+        let limit = sql::integer(&mut probe, params, next)?;
+        let inclusive = probe.eat(">=");
+        if !inclusive { probe.expect(">")?; }
+        let first = probe.name()?;
+        (series_column(&mut probe, first, key)?, limit, inclusive)
+    };
+    let bare = source.is_none();
+    series_owner(source, path)?;
+    t.rest = probe.rest;
+    let bound = if inclusive { std::ops::Bound::Included(limit) } else { std::ops::Bound::Excluded(limit) };
+    Ok((bound, bare))
+}
+
 fn graph(schema: &[Row], mut t: Tokens<'_>, name: &str, columns: Vec<String>,
          seeds: Vec<i64>, all: bool, mut next: usize, params: &[Cell<'_>]) -> Prepared<ResultSet> {
     let node = &columns[0];
@@ -910,18 +934,27 @@ fn graph(schema: &[Row], mut t: Tokens<'_>, name: &str, columns: Vec<String>,
         return Err(PrepareError::Sql("expected edge column equal to recursive node"));
     }
     let mut omit_null = false;
-    let mut cutoff = None;
+    let mut cutoff = std::ops::Bound::Unbounded;
+    let mut bare_depth = false;
     if t.eat("where") {
-        let (table, column) = edge_ref(&mut t)?;
-        if table.eq_ignore_ascii_case(&edge) && column.eq_ignore_ascii_case(&child) {
-            t.expect("is")?;
-            t.expect("not")?;
-            t.expect("null")?;
-            omit_null = true;
-        } else if table.eq_ignore_ascii_case(&path) && depth.is_some_and(|d| d.eq_ignore_ascii_case(&column)) {
-            t.expect("<")?;
-            cutoff = Some(sql::integer(&mut t, params, &mut next)?);
-        } else { return Err(PrepareError::Sql("expected destination or depth guard")); }
+        loop {
+            let mut probe = Tokens { rest: t.rest };
+            if let Ok((table, column)) = edge_ref(&mut probe)
+                && table.eq_ignore_ascii_case(&edge) && column.eq_ignore_ascii_case(&child) && !omit_null {
+                t = probe;
+                t.expect("is")?;
+                t.expect("not")?;
+                t.expect("null")?;
+                omit_null = true;
+            } else {
+                let key = depth.ok_or("expected a depth column")?;
+                if !matches!(cutoff, std::ops::Bound::Unbounded) {
+                    return Err(PrepareError::Sql("duplicate depth guard"));
+                }
+                (cutoff, bare_depth) = depth_bound(&mut t, &path, key, params, &mut next)?;
+            }
+            if !t.eat("and") { break; }
+        }
     }
     let mut node_first = false;
     let mut order = None;
@@ -955,7 +988,7 @@ fn graph(schema: &[Row], mut t: Tokens<'_>, name: &str, columns: Vec<String>,
     let dst = endpoint(&child)?;
     if src == dst { return Err(PrepareError::Sql("expected distinct edge columns")); }
     let queue = if let Some(key) = depth {
-        if qualifier.is_none() && layout.cols.iter().any(|c| c.name.eq_ignore_ascii_case(key)) {
+        if (bare_depth || qualifier.is_none()) && layout.cols.iter().any(|c| c.name.eq_ignore_ascii_case(key)) {
             return Err(PrepareError::Sql("ambiguous depth column"));
         }
         series_owner(qualifier, &path)?;

@@ -352,6 +352,12 @@ def parameter_cases(path):
         cases.extend([
             ("WITH seq(x) AS (VALUES(?) UNION ALL SELECT x+? FROM seq WHERE x<? "
              "UNION ALL SELECT x+? FROM seq WHERE x<?) SELECT x FROM seq", [0, 1, 2, 10, 20]),
+            ("WITH p(n,d) AS (VALUES(?,0) UNION SELECT child,d+1 FROM edge JOIN p ON edge.parent=p.n "
+             "WHERE ?>=p.d ORDER BY 2,1 LIMIT ? OFFSET ?) SELECT n,d FROM p", [1, 2**63 - 1, 6, 2]),
+            ("WITH p(n,d) AS (VALUES(?,0) UNION ALL SELECT child,d+1 FROM edge JOIN p ON edge.parent=p.n "
+             "WHERE d<=? ORDER BY 2,1) SELECT n,d FROM p", [1, -2**63]),
+            ("WITH p(n,d) AS (VALUES(?,0) UNION SELECT f.parent,p.d+1 FROM folders f JOIN p ON f.id=p.n "
+             "WHERE ?>d AND f.parent IS NOT NULL ORDER BY 2,1) SELECT n,d FROM p", [0, 2]),
             ("WITH p(n,d) AS (VALUES(?,0),(?,0) UNION SELECT child,d+1 FROM edge JOIN p "
              "ON edge.parent=p.n WHERE p.d<? ORDER BY 2,1) SELECT n,d FROM p", [1, 1, 5]),
             ("WITH p(n,d) AS (VALUES(?,0),(?,0) UNION SELECT child,d+1 FROM edge JOIN p "
@@ -3127,6 +3133,8 @@ REJECTED = [
      "SELECT n FROM q LIMIT 1", [0]),
     ("WITH q(n) AS (VALUES(?) UNION SELECT n+1 FROM q UNION ALL SELECT n+2 FROM q LIMIT 3) SELECT n FROM q", [0]),
     ("WITH q(n) AS (VALUES(?) UNION SELECT a.n+1 FROM q a UNION SELECT a.n+2 FROM q b LIMIT 3) SELECT n FROM q", [0]),
+    ("WITH p(n,d) AS (VALUES(?,0) UNION SELECT child,d+1 FROM edge JOIN p ON edge.parent=p.n "
+     "WHERE ?>=p.d ORDER BY 2,1 LIMIT 1) SELECT * FROM p", [1, "0"]),
     ("WITH p(n,d) AS (VALUES(?,0),(?,1) UNION ALL SELECT child,d+1 FROM edge JOIN p "
      "ON edge.parent=p.n ORDER BY 2 LIMIT 3) SELECT n,d FROM p", [1, 2]),
     ("WITH p(n,d) AS (VALUES(?,0) UNION ALL SELECT child,d+1 FROM edge JOIN p ON edge.parent=p.n "

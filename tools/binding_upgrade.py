@@ -152,6 +152,9 @@ def preview_probes(app, db):
     record("WITH walk(n,d) AS (VALUES(?,0),(?,0) UNION SELECT child,d+1 FROM walk JOIN edge "
            "ON walk.n=edge.parent WHERE walk.d<? ORDER BY 2,1) SELECT n,d FROM walk",
            [1, 1, 3], [(1, 0), (2, 1), (3, 1), (4, 2), (1, 3)])
+    record("WITH walk(n,d) AS (VALUES(?,0) UNION ALL SELECT f.parent,w.d+1 FROM walk w JOIN folders f "
+           "ON w.n=f.id WHERE ?>=w.d AND f.parent IS NOT NULL ORDER BY 2,1 LIMIT ? OFFSET ?) "
+           "SELECT n,d FROM walk", [5, 0, 3, 1], [(0, 1)])
     # After the expected refusals both engines must still accept a lookup.
     for key in (first, last):
         record("SELECT id,title FROM titles WHERE id=?", [key], [(key, title)], shared=True)
