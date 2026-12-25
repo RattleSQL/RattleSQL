@@ -3528,20 +3528,21 @@ pub enum GraphQueue {
 pub enum LevelQueue {
     Fifo(std::collections::VecDeque<(i64, i64)>),
     Priority {
-        heap: std::collections::BinaryHeap<(i64, i128, i64)>,
-        deepest: bool,
-        largest: Option<bool>,
+        heap: std::collections::BinaryHeap<(i128, i128, i64, i64)>,
+        node_first: bool,
+        descending: bool,
+        tie_desc: Option<bool>,
     },
 }
 
 impl GraphQueue {
-    pub fn levels(seeds: Vec<i64>, deepest: bool, largest: Option<bool>) -> Check<Self> {
+    pub fn levels(seeds: Vec<i64>, node_first: bool, descending: bool, tie_desc: Option<bool>) -> Check<Self> {
         // All roots start at zero and every step adds one. A FIFO therefore
         // implements ascending depth in constant time when there is no ID key.
-        let pending = if !deepest && largest.is_none() {
+        let pending = if !node_first && !descending && tie_desc.is_none() {
             LevelQueue::Fifo(std::collections::VecDeque::new())
         } else {
-            LevelQueue::Priority { heap: std::collections::BinaryHeap::new(), deepest, largest }
+            LevelQueue::Priority { heap: std::collections::BinaryHeap::new(), node_first, descending, tie_desc }
         };
         let mut queue = Self::Levels { pending, admitted: 0 };
         for seed in seeds { queue.push_edge(seed, 0)?; }
@@ -3556,14 +3557,17 @@ impl GraphQueue {
                 *admitted += 1;
                 match pending {
                     LevelQueue::Fifo(rows) => rows.push_back((node, depth)),
-                    LevelQueue::Priority { heap, deepest, largest } => {
-                        let level = if *deepest { depth } else { -depth };
-                        let tie = match largest {
+                    LevelQueue::Priority { heap, node_first, descending, tie_desc } => {
+                        // Compare queue keys independently of the output pair. Widen
+                        // before negating so i64::MIN remains a valid node ID.
+                        let (first, second) = if *node_first { (node, depth) } else { (depth, node) };
+                        let key = if *descending { first as i128 } else { -(first as i128) };
+                        let tie = match tie_desc {
                             None => -(*admitted as i128),
-                            Some(true) => node as i128,
-                            Some(false) => -(node as i128),
+                            Some(true) => second as i128,
+                            Some(false) => -(second as i128),
                         };
-                        heap.push((level, tie, node));
+                        heap.push((key, tie, node, depth));
                     }
                 }
                 Ok(())
@@ -3576,7 +3580,7 @@ impl GraphQueue {
             Self::Nodes(queue) => Ok(queue.pop()?.map(|node| (node, 0))),
             Self::Levels { pending, .. } => match pending {
                 LevelQueue::Fifo(rows) => Ok(rows.pop_front()),
-                LevelQueue::Priority { heap, .. } => Ok(heap.pop().map(|(level, _, node)| (node, level.abs()))),
+                LevelQueue::Priority { heap, .. } => Ok(heap.pop().map(|(_, _, node, depth)| (node, depth))),
             },
         }
     }

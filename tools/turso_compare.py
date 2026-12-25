@@ -216,7 +216,13 @@ def recursive_series(app, env, node, wheel, path, graph):
     for label, order in (("fifo", ""), ("by level", "ORDER BY 2"), ("deepest", "ORDER BY 2 DESC")):
         hierarchy.append((label, "WITH team(n,d) AS (VALUES(?,0),(?,0) UNION ALL SELECT e.EmployeeId,t.d+1 "
                           f"FROM team t JOIN Employee e ON t.n=e.ReportsTo {order}) SELECT n,d FROM team", [6, 2]))
-    if check(app, env, node, wheel, "Chinook hierarchy", path, hierarchy) != 43:
+    # Employee 2 is both a seed and a report of employee 1.
+    for order in ("1", "1,2", "1,2 DESC"):
+        hierarchy.append((f"employee priority {order}",
+                          "WITH team(n,d) AS (VALUES(?,0),(?,0) UNION ALL SELECT e.EmployeeId,t.d+1 "
+                          f"FROM team t JOIN Employee e ON t.n=e.ReportsTo ORDER BY {order} LIMIT ? OFFSET ?) "
+                          "SELECT n,d FROM team", [1, 2, 1, 1]))
+    if check(app, env, node, wheel, "Chinook hierarchy", path, hierarchy) != 46:
         raise ValueError("changed employee hierarchy")
     for mode in ("breadth-first", "depth-first"):
         traversal = "recursive-cte-graph-" + mode

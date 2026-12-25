@@ -183,6 +183,10 @@ this snapshot. With `ORDER BY 2 DESC`, manager 6’s reports come first
 and the sequence is 6, 7, 8, 2, 3, 4, 5. These checks are separate from
 the fixed sample.
 
+Three [one-row pages](cli.md#how-far-from-the-root) use employee ID as
+the first queue key. They check depth as well as ID to distinguish two
+visits to employee 2. The 11 hierarchy queries compare 46 rows in total.
+
 ## Compound ordering
 
 The pinned [Turso file](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/compound-select-orderby.sqltest)

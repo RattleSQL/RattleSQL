@@ -3236,6 +3236,17 @@ Start up to 64 roots at depth zero with `VALUES`. For example, replace
 reports 7 and 8 appear before 3, 4 and 5. With `ORDER BY 2,1`, employee
 ID breaks ties instead. Repeating a root repeats its paths.
 
+To visit the smallest pending ID first, use `ORDER BY 1` inside the
+recursive query. Start with `VALUES(1,0),(2,0)` and employee 2 appears
+twice, once as a root and once as a report of employee 1. Add
+`LIMIT 1 OFFSET 1` after the inner ordering to see which visit wins.
+
+| Queue order | Employee ID | Depth |
+| --- | ---: | ---: |
+| `ORDER BY 1` (first queued wins) | 2 | 0 |
+| `ORDER BY 1,2` (shallower first) | 2 | 0 |
+| `ORDER BY 1,2 DESC` (deeper first) | 2 | 1 |
+
 Without an inner `ORDER BY`, RattleSQL visits rows in queue order.
 Use explicit tie breakers for repeatable pages across query plans
 and an outer `ORDER BY` for presentation.

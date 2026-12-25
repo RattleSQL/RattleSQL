@@ -353,6 +353,10 @@ def parameter_cases(path):
             ("WITH seq(x) AS (VALUES(?) UNION ALL SELECT x+? FROM seq WHERE x<? "
              "UNION ALL SELECT x+? FROM seq WHERE x<?) SELECT x FROM seq", [0, 1, 2, 10, 20]),
             ("WITH p(n,d) AS (VALUES(?,0),(?,0) UNION ALL SELECT child,d+1 FROM edge JOIN p "
+             "ON edge.parent=p.n ORDER BY 1 LIMIT ? OFFSET ?) SELECT n,d FROM p", [1, 2, 4, 1]),
+            ("WITH p(n,d) AS (VALUES(?,0),(?,0) UNION ALL SELECT child,d+1 FROM edge JOIN p "
+             "ON edge.parent=p.n ORDER BY 1,2 DESC LIMIT ? OFFSET ?) SELECT n,d FROM p", [1, 2, 4, 1]),
+            ("WITH p(n,d) AS (VALUES(?,0),(?,0) UNION ALL SELECT child,d+1 FROM edge JOIN p "
              "ON edge.parent=p.n LIMIT ? OFFSET ?) SELECT n,d FROM p", [3, 2, 10, 1]),
             ("WITH p(n,d) AS (VALUES(?,0),(?,0) UNION ALL SELECT child,d+1 FROM edge JOIN p "
              "ON edge.parent=p.n WHERE p.d<? ORDER BY 2 DESC) SELECT * FROM p", [3, 2, 3]),

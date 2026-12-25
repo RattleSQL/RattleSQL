@@ -318,12 +318,31 @@ class QueryTests(DatabaseCase):
         self.compare(walk.format(",".join(["(2,0)"] * 64), "", ""))
         for bad in (",".join(["(2,0)"] * 65), "(2,0),(3,1)", "(2,0),(3)", "(2,0),(3,NULL)"):
             self.cli(walk.format(bad, "", ""), error=True)
-        for bad in ("ORDER BY 2,", "ORDER BY 2,2", "ORDER BY 1", "ORDER BY 2 ASC DESC"):
+        for bad in ("ORDER BY 2,", "ORDER BY 2,2", "ORDER BY 1,1", "ORDER BY 1,3", "ORDER BY 1,", "ORDER BY 2 ASC DESC"):
             self.cli(walk.format("(1,0)", bad, ""), error=True)
         self.create("CREATE TABLE edge(parent INTEGER,child INTEGER); INSERT INTO edge VALUES(1,1);")
         for order in ("", "ORDER BY 2 DESC"):
             self.compare(walk.format("(1,0)", order, "LIMIT 1 OFFSET 65535"))
             self.cli(walk.format("(1,0)", order, "LIMIT 1 OFFSET 65536"), error=True)
+
+    def test_recursive_graph_node_priority(self):
+        # Roots 1 and 3 reach 9 at depths 2 then 1. FIFO must differ from
+        # a shallowest-first tie break. Negated edges exercise descending IDs.
+        self.create("""CREATE TABLE edge(parent INTEGER, child INTEGER);
+            INSERT INTO edge VALUES(1,2),(2,9),(3,9),(9,1),(-1,-2),(-2,-9),(-3,-9),(-9,-1),
+                (1,-9223372036854775808),(-1,9223372036854775807);""")
+        walk = ("WITH path(n,d) AS (VALUES{} UNION ALL SELECT child,d+1 FROM edge JOIN path "
+                "ON edge.parent=path.n WHERE path.d<5 ORDER BY 1 {} {} {}) ")
+        for roots, direction in (("(1,0),(3,0)", "ASC"), ("(-1,0),(-3,0)", "DESC"),
+                                 ("(1,0),(9,0)", "ASC"), ("(-1,0),(-9,0)", "DESC")):
+            for tie in ("", ",2", ",2 DESC"):
+                for page in ("", "LIMIT 1 OFFSET 4", "LIMIT 6 OFFSET 2", "LIMIT 0"):
+                    prefix = walk.format(roots, direction, tie, page)
+                    self.compare(prefix + "SELECT n,d FROM path", prefix + "SELECT count(*),sum(d) FROM path")
+        self.create("CREATE TABLE edge(parent INTEGER,child INTEGER); INSERT INTO edge VALUES(1,1);")
+        loop = walk.replace("WHERE path.d<5 ", "").format("(1,0)", "", ",2 DESC", "LIMIT 1 OFFSET 65535")
+        self.compare(loop + "SELECT * FROM path")
+        self.cli(loop.replace("65535", "65536") + "SELECT * FROM path LIMIT 1", error=True)
 
     def test_recursive_graph_depth(self):
         self.create("""CREATE TABLE edge(parent INTEGER, child INTEGER);

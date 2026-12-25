@@ -923,20 +923,24 @@ fn graph(schema: &[Row], mut t: Tokens<'_>, name: &str, columns: Vec<String>,
             cutoff = Some(sql::integer(&mut t, params, &mut next)?);
         } else { return Err(PrepareError::Sql("expected destination or depth guard")); }
     }
-    let mut deepest = false;
+    let mut node_first = false;
     let mut order = None;
+    let mut tie = None;
     if t.eat("order") {
         t.expect("by")?;
-        if depth.is_some() {
+        node_first = t.eat("1");
+        if !node_first {
+            if depth.is_none() { return Err(PrepareError::Sql("expected node ordering")); }
             t.expect("2")?;
-            deepest = t.eat("desc");
-            if !deepest { t.eat("asc"); }
         }
-        if depth.is_none() || t.eat(",") {
-            t.expect("1")?;
+        let desc = t.eat("desc");
+        if !desc { t.eat("asc"); }
+        order = Some(desc);
+        if depth.is_some() && t.eat(",") {
+            t.expect(if node_first { "2" } else { "1" })?;
             let desc = t.eat("desc");
             if !desc { t.eat("asc"); }
-            order = Some(desc);
+            tie = Some(desc);
         }
     }
     let mut page = Bounds::all();
@@ -955,7 +959,7 @@ fn graph(schema: &[Row], mut t: Tokens<'_>, name: &str, columns: Vec<String>,
             return Err(PrepareError::Sql("ambiguous depth column"));
         }
         series_owner(qualifier, &path)?;
-        sql::GraphQueue::levels(seeds, deepest, order)?
+        sql::GraphQueue::levels(seeds, node_first, order.unwrap_or(false), tie)?
     } else {
         sql::GraphQueue::Nodes(sql::Recurrence::new(seeds, all, order, Vec::new())?)
     };

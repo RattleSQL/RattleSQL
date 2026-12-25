@@ -147,7 +147,8 @@ class TypedParameters(unittest.TestCase):
                 params = [rng.randrange(-8, 9), rng.randrange(-1, 9), rng.randrange(30), rng.randrange(20)]
                 roots = sql.replace("VALUES(?,0)", "VALUES(?,0),(?,0)")
                 args = [rng.randrange(-8, 9), *params]
-                for mode in ("", f"ORDER BY 2 {order}"):
+                for mode in ("", f"ORDER BY 2 {order}", f"ORDER BY 1 {order}",
+                             f"ORDER BY 1 {order},2 {tie}"):
                     walk = roots.replace(f"ORDER BY 2 {order},1 {tie}", mode)
                     self.assertEqual(typed(rattlesql.query_image(image, walk, args)),
                                      typed(db.execute(walk, args)), (walk, args))
