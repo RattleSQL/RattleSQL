@@ -3230,10 +3230,18 @@ SELECT id,depth FROM team;
 | `ORDER BY 2,1` (breadth first) | 1, 2, 6, 3, 4, 5, 7, 8 |
 | `ORDER BY 2 DESC,1` (depth first) | 1, 2, 3, 4, 5, 6, 7, 8 |
 
-This form takes one `VALUES` seed, `UNION ALL`, a unit depth increment
-and both ordering positions. Equal depths use the node ID as a tie breaker.
-The optional cutoff tests the current row before expanding it, so depth 2
-still appears. The seed survives even a zero cutoff. An inner `LIMIT`
+Start up to 64 roots at depth zero with `VALUES`. For example, replace
+`VALUES(1,0)` with `VALUES(6,0),(2,0)` to explore two teams. With
+`ORDER BY 2`, manager 6 enters the queue before manager 2, so their
+reports 7 and 8 appear before 3, 4 and 5. With `ORDER BY 2,1`, employee
+ID breaks ties instead. Repeating a root repeats its paths.
+
+Without an inner `ORDER BY`, RattleSQL visits rows in queue order.
+Use explicit tie breakers for repeatable pages across query plans
+and an outer `ORDER BY` for presentation.
+
+Use `UNION ALL` and increment depth by one. The optional cutoff tests
+the current row before expanding it, so depth 2 still appears. The seed survives even a zero cutoff. An inner `LIMIT`
 restricts output and the 65,536-visit cap still applies to pending work.
 
 ### Stored views

@@ -924,21 +924,20 @@ fn graph(schema: &[Row], mut t: Tokens<'_>, name: &str, columns: Vec<String>,
         } else { return Err(PrepareError::Sql("expected destination or depth guard")); }
     }
     let mut deepest = false;
-    if depth.is_some() {
-        t.expect("order")?;
-        t.expect("by")?;
-        t.expect("2")?;
-        deepest = t.eat("desc");
-        if !deepest { t.eat("asc"); }
-        t.expect(",")?;
-    }
     let mut order = None;
-    if depth.is_some() || t.eat("order") {
-        if depth.is_none() { t.expect("by")?; }
-        t.expect("1")?;
-        let desc = t.eat("desc");
-        if !desc { t.eat("asc"); }
-        order = Some(desc);
+    if t.eat("order") {
+        t.expect("by")?;
+        if depth.is_some() {
+            t.expect("2")?;
+            deepest = t.eat("desc");
+            if !deepest { t.eat("asc"); }
+        }
+        if depth.is_none() || t.eat(",") {
+            t.expect("1")?;
+            let desc = t.eat("desc");
+            if !desc { t.eat("asc"); }
+            order = Some(desc);
+        }
     }
     let mut page = Bounds::all();
     sql::finish(&mut t, params, &mut next, &mut page, !columns.iter().any(|c| sql::boolean_name(c)))?;
@@ -956,7 +955,7 @@ fn graph(schema: &[Row], mut t: Tokens<'_>, name: &str, columns: Vec<String>,
             return Err(PrepareError::Sql("ambiguous depth column"));
         }
         series_owner(qualifier, &path)?;
-        sql::GraphQueue::levels(seeds[0], deepest, order.unwrap_or(false))?
+        sql::GraphQueue::levels(seeds, deepest, order)?
     } else {
         sql::GraphQueue::Nodes(sql::Recurrence::new(seeds, all, order, Vec::new())?)
     };
@@ -982,12 +981,20 @@ fn series(schema: &[Row], body: &str, name: &str, columns: Option<Vec<String>>, 
         if names.len() != 2 || names[0].eq_ignore_ascii_case(&names[1]) {
             return Err(PrepareError::Sql("expected distinct node and depth columns"));
         }
-        t.expect("0")?;
-        t.expect(")")?;
+        let mut roots = vec![seed];
+        loop {
+            t.expect("0")?;
+            t.expect(")")?;
+            if !t.eat(",") { break; }
+            if roots.len() == 64 { return Err(PrepareError::Sql("at most 64 recursive seeds")); }
+            t.expect("(")?;
+            roots.push(sql::integer(&mut t, params, &mut next)?);
+            t.expect(",")?;
+        }
         t.expect("union")?;
         t.expect("all")?;
         t.expect("select")?;
-        return graph(schema, t, name, names, vec![seed], true, next, params);
+        return graph(schema, t, name, names, roots, true, next, params);
     }
     let anchor = if values { t.expect(")")?; None } else { sql::alias(&mut t, false)? };
     let mut seeds = vec![seed];

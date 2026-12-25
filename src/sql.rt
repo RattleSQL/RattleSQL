@@ -3521,33 +3521,51 @@ impl Recurrence {
 #[derive(Clone)]
 pub enum GraphQueue {
     Nodes(Recurrence),
-    Levels {
-        pending: std::collections::BinaryHeap<(i64, i128, i64)>,
-        admitted: usize,
+    Levels { pending: LevelQueue, admitted: usize },
+}
+
+#[derive(Clone)]
+pub enum LevelQueue {
+    Fifo(std::collections::VecDeque<(i64, i64)>),
+    Priority {
+        heap: std::collections::BinaryHeap<(i64, i128, i64)>,
         deepest: bool,
-        largest: bool,
+        largest: Option<bool>,
     },
 }
 
 impl GraphQueue {
-    pub fn levels(seed: i64, deepest: bool, largest: bool) -> Check<Self> {
-        let mut queue = Self::Levels {
-            pending: std::collections::BinaryHeap::new(), admitted: 0, deepest, largest,
+    pub fn levels(seeds: Vec<i64>, deepest: bool, largest: Option<bool>) -> Check<Self> {
+        // All roots start at zero and every step adds one. A FIFO therefore
+        // implements ascending depth in constant time when there is no ID key.
+        let pending = if !deepest && largest.is_none() {
+            LevelQueue::Fifo(std::collections::VecDeque::new())
+        } else {
+            LevelQueue::Priority { heap: std::collections::BinaryHeap::new(), deepest, largest }
         };
-        queue.push_edge(seed, 0)?;
+        let mut queue = Self::Levels { pending, admitted: 0 };
+        for seed in seeds { queue.push_edge(seed, 0)?; }
         Ok(queue)
     }
 
     pub fn push_edge(&mut self, node: i64, depth: i64) -> Check<()> {
         match self {
             Self::Nodes(queue) => queue.push_edge(node),
-            Self::Levels { pending, admitted, deepest, largest } => {
-                // Depth starts at zero and cannot exceed total admissions.
+            Self::Levels { pending, admitted } => {
                 if *admitted == 65_536 { return Err("recursive UNION ALL exceeds 65536 graph visits"); }
                 *admitted += 1;
-                let level = if *deepest { depth } else { -depth };
-                let tie = if *largest { node as i128 } else { -(node as i128) };
-                pending.push((level, tie, node));
+                match pending {
+                    LevelQueue::Fifo(rows) => rows.push_back((node, depth)),
+                    LevelQueue::Priority { heap, deepest, largest } => {
+                        let level = if *deepest { depth } else { -depth };
+                        let tie = match largest {
+                            None => -(*admitted as i128),
+                            Some(true) => node as i128,
+                            Some(false) => -(node as i128),
+                        };
+                        heap.push((level, tie, node));
+                    }
+                }
                 Ok(())
             }
         }
@@ -3556,7 +3574,10 @@ impl GraphQueue {
     pub fn pop(&mut self) -> Check<Option<(i64, i64)>> {
         match self {
             Self::Nodes(queue) => Ok(queue.pop()?.map(|node| (node, 0))),
-            Self::Levels { pending, .. } => Ok(pending.pop().map(|(level, _, node)| (node, level.abs()))),
+            Self::Levels { pending, .. } => match pending {
+                LevelQueue::Fifo(rows) => Ok(rows.pop_front()),
+                LevelQueue::Priority { heap, .. } => Ok(heap.pop().map(|(level, _, node)| (node, level.abs()))),
+            },
         }
     }
 }

@@ -165,7 +165,8 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   Normalize graph join order by source name before binding aliases. Validate endpoints in one scan
   before emitting. Keep scanned edges separate from total queue admissions. Use push_edge even for
   a self-loop since pending size never grows. Check test_recursive_graph_visit_budget.
-  For two-column walks keep depth ordering inside GraphQueue. Widen IDs before reversing the tie key.
+  FIFO implements ascending depth only for zero-depth roots and unit steps. Use admission order
+  for depth-only ties and widen IDs for explicit node keys. Check test_recursive_graph_depth_ties.
   Apply the cutoff to expansion, including skipped parents. Check test_recursive_depth_pages.
   Expand skipped nodes. Run test_sql -k recursive_graph and test_parameters -k recursive_graph.
   For recursive series, test the current row before adding the step. Check the final value in wide

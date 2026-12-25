@@ -177,6 +177,12 @@ walk visits node 3 before node 4. The
 [depth-first](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/recursive-cte.sqltest#L560-L582)
 walk reaches node 7 before returning to 3. Compare both columns in visit order.
 
+Three more Chinook queries start from managers 6 and 2 in that order.
+Both the default queue and `ORDER BY 2` return 6, 2, 7, 8, 3, 4, 5 on
+this snapshot. With `ORDER BY 2 DESC`, manager 6’s reports come first
+and the sequence is 6, 7, 8, 2, 3, 4, 5. These checks are separate from
+the fixed sample.
+
 ## Compound ordering
 
 The pinned [Turso file](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/compound-select-orderby.sqltest)

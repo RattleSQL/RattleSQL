@@ -303,6 +303,28 @@ class QueryTests(DatabaseCase):
         self.cli(prefix + ") SELECT count(*) FROM p", error=True)
         self.compare(prefix.replace("UNION ALL", "UNION") + ") SELECT count(*) FROM p")
 
+    def test_recursive_graph_depth_ties(self):
+        # Parent 2 queues 90 before parent 3 queues 10. Sorting ties by ID
+        # changes both the page and which grandchild gets expanded first.
+        self.create("""CREATE TABLE edge(parent INTEGER, child INTEGER);
+            INSERT INTO edge VALUES(1,2),(1,3),(2,90),(3,10),(90,4),(10,7);""")
+        walk = ("WITH path(n,d) AS (VALUES{} UNION ALL SELECT child,d+1 FROM edge JOIN path "
+                "ON edge.parent=path.n {} {}) SELECT n,d FROM path")
+        for roots in ("(1,0)", "(3,0),(2,0)", "(2,0),(2,0),(1,0)"):
+            for order in ("", "ORDER BY 2", "ORDER BY 2 ASC", "ORDER BY 2 DESC",
+                          "ORDER BY 2,1", "ORDER BY 2 DESC,1 DESC"):
+                for page in ("", "LIMIT 2 OFFSET 3", "LIMIT 1 OFFSET 6", "LIMIT 0"):
+                    self.compare(walk.format(roots, order, page))
+        self.compare(walk.format(",".join(["(2,0)"] * 64), "", ""))
+        for bad in (",".join(["(2,0)"] * 65), "(2,0),(3,1)", "(2,0),(3)", "(2,0),(3,NULL)"):
+            self.cli(walk.format(bad, "", ""), error=True)
+        for bad in ("ORDER BY 2,", "ORDER BY 2,2", "ORDER BY 1", "ORDER BY 2 ASC DESC"):
+            self.cli(walk.format("(1,0)", bad, ""), error=True)
+        self.create("CREATE TABLE edge(parent INTEGER,child INTEGER); INSERT INTO edge VALUES(1,1);")
+        for order in ("", "ORDER BY 2 DESC"):
+            self.compare(walk.format("(1,0)", order, "LIMIT 1 OFFSET 65535"))
+            self.cli(walk.format("(1,0)", order, "LIMIT 1 OFFSET 65536"), error=True)
+
     def test_recursive_graph_depth(self):
         self.create("""CREATE TABLE edge(parent INTEGER, child INTEGER);
             INSERT INTO edge VALUES (1,2),(1,3),(2,4),(2,5),(3,6),(5,7),

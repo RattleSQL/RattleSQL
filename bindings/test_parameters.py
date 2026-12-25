@@ -145,6 +145,12 @@ class TypedParameters(unittest.TestCase):
                        f"ON links.src=q.n WHERE q.d<? ORDER BY 2 {order},1 {tie} LIMIT ? OFFSET ?) "
                        "SELECT n,d FROM q")
                 params = [rng.randrange(-8, 9), rng.randrange(-1, 9), rng.randrange(30), rng.randrange(20)]
+                roots = sql.replace("VALUES(?,0)", "VALUES(?,0),(?,0)")
+                args = [rng.randrange(-8, 9), *params]
+                for mode in ("", f"ORDER BY 2 {order}"):
+                    walk = roots.replace(f"ORDER BY 2 {order},1 {tie}", mode)
+                    self.assertEqual(typed(rattlesql.query_image(image, walk, args)),
+                                     typed(db.execute(walk, args)), (walk, args))
                 self.assertEqual(typed(rattlesql.query_image(image, sql, params)),
                                  typed(db.execute(sql, params)), (sql, params))
 
