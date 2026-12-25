@@ -500,12 +500,24 @@ impl Execution<'_> {
             let b = &plan.bounds;
             let mut matched = 0;
             if b.low <= b.high {
-                for row in values.iter().skip(b.offset).take(b.limit) {
-                    let mut cells = Vec::new();
-                    for value in row { cells.push(value.cell()); }
-                    let flow = emit(&cells)?;
-                    matched += 1;
-                    if matches!(flow, tree::Flow::Done) { break; }
+                match values {
+                    sql::Rows::Values(rows) => {
+                        for row in rows.iter().skip(b.offset).take(b.limit) {
+                            let mut cells = Vec::new();
+                            for value in row { cells.push(value.cell()); }
+                            let flow = emit(&cells)?;
+                            matched += 1;
+                            if matches!(flow, tree::Flow::Done) { break; }
+                        }
+                    }
+                    sql::Rows::Series { seed, step, length } => {
+                        for i in (0..*length).skip(b.offset).take(b.limit) {
+                            let n = *seed as i128 + i as i128 * *step;
+                            let flow = emit(&[Cell::Integer(n as i64)])?;
+                            matched += 1;
+                            if matches!(flow, tree::Flow::Done) { break; }
+                        }
+                    }
                 }
             }
             return Ok(Stats { root: 0, pages_visited: 0, records_decoded: 0, second: None, extra: Vec::new(), matched });

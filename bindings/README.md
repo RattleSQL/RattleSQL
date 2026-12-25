@@ -136,6 +136,11 @@ Both driver versions run the [16 Chinook queries](../site/catalogue.json)
 with both engines. Each combination checks column names and typed rows
 against SQLite with buffered and streaming reads, by path and byte image.
 
+Which upgrade adds a feature? Both driver versions can read a stored view,
+add a day to February 28 and generate a recursive series with the current
+library. With the v0.2.0 library both drivers reject those queries before
+returning columns or rows.
+
 What if SQLite crashes while renaming an artist and an album? The test
 flushes both edits to a disposable Chinook copy. Kill SQLite before commit
 and the drivers refuse the file until SQLite recovers it. All 16 results
@@ -644,8 +649,8 @@ require a different link for this shared object. No verdict covers the
 library loaded by Python. Its callers must uphold the C contract.
 
 `make bindings-test` builds the shared library and C consumer and runs
-the Python tests. Python and Node share [1,594 parameter cases](fixture.py)
-compared with SQLite 3.46 or later, 716 rejected queries and 82 data errors.
+the Python tests. Python and Node share [1,598 parameter cases](fixture.py)
+compared with SQLite 3.46 or later, 719 rejected queries and 82 data errors.
 For grouped scans, [Python](test_parameters.py) checks the value and type of
 each key on 2,376 pages. SQLite can group 1 and 1.0 together and return
 either an integer or a float depending on which row supplied an extremum.

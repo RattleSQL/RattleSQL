@@ -27,7 +27,7 @@ The read counts below exclude these operations.
 
 ## Unmatched reads
 
-**v0.1.0** 23 → **v0.2.0** 9 → **main** 1
+**v0.1.0** 23 → **v0.2.0** 9 → **main** 0
 
 ## Lookups
 
@@ -49,7 +49,7 @@ The read counts below exclude these operations.
 | Membership | Refused | Match | Match | Match |
 | Union | Refused | Refused | Match | Match |
 | CTE | Refused | Match | Match | Match |
-| Recursive CTE | Refused | Refused | Refused | Match |
+| Recursive CTE | Refused | Refused | Match | Match |
 
 ## Reports
 

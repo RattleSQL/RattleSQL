@@ -10,6 +10,15 @@ const minimum = -(1n << 63n);
 const maximum = (1n << 63n) - 1n;
 
 for (const [read, stream, input] of [[query, visit, path], [queryImage, visitImage, image]]) {
+  const series = 'WITH RECURSIVE seq(n) AS (VALUES(?) UNION ALL SELECT n+1 FROM seq WHERE n<?) ';
+  const ticks = [];
+  assert.equal(stream(input, series + 'SELECT n FROM seq', row => {
+    ticks.push(row);
+    return ticks.length < 3;
+  }, [1, 1000000]), false);
+  assert.deepEqual(ticks, [[1n], [2n], [3n]]);
+  assert.deepEqual(read(input, series + 'SELECT count(*) FROM seq', [1, 1000000]).rows, [[1000000n]]);
+
   const { columns, rows } = read(input, sql);
   assert.deepEqual(columns, ['id', 'n', 'x', 's', 'b']);
   assert.deepEqual(rows, [

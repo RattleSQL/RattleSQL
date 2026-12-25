@@ -3015,6 +3015,33 @@ scans, projections, counts, numeric filters and ordering by the leading
 primary key. There is no hidden rowid. Secondary seeks and explicit
 collation overrides in primary-key terms are unsupported on these tables.
 
+### Recursive integer series
+
+On main, count a million integers without storing a million rows.
+
+```sql
+WITH RECURSIVE seq(n) AS (
+  VALUES(1)
+  UNION ALL
+  SELECT n + 1 FROM seq WHERE n < 1000000
+)
+SELECT count(*) FROM seq;
+```
+
+The WHERE test applies to the current row. Starting at 1 with a step of 3
+and a test of `n < 6` gives **1, 4, 7**. The seed always appears, even
+if it fails the test.
+
+Use one named column, one integer seed and a step that adds or subtracts
+an integer. The comparison can use `<`, `<=`, `>` or `>=`. Bind the three
+integers with `?` in statement order. As in [Turso’s series tests](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/recursive-cte.sqltest#L9-L37),
+the RECURSIVE keyword is optional.
+
+The reader checks the entire range before the first callback, even with
+an outer LIMIT. It rejects nontermination, signed 64-bit overflow and
+more than one million generated rows. Sorting still has its own buffer
+limit. Graph traversal, multiple seeds and recursive UNION are unsupported.
+
 ### Stored views
 
 On main, query a single-table view already defined in the SQLite file.

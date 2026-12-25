@@ -22,6 +22,46 @@ class QueryTests(DatabaseCase):
         finally:
             db.close()
 
+    def test_recursive_series(self):
+        self.create("CREATE TABLE t(id INTEGER)")
+        # Turso recursive-cte.sqltest: optional keyword and large linear count.
+        self.compare(
+            "WITH RECURSIVE seq(x) AS (VALUES(1) UNION ALL SELECT x+1 FROM seq WHERE x<10) SELECT x FROM seq",
+            "WITH seq(x) AS (VALUES(1) UNION ALL SELECT x+1 FROM seq WHERE x<5) SELECT x FROM seq",
+            "WITH seq(x) AS (VALUES(1) UNION ALL SELECT x+1 FROM seq WHERE x<10000) "
+            "SELECT count(*),min(x),max(x),sum(x) FROM seq",
+            "WITH RECURSIVE q(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM q WHERE n<1000000) SELECT count(*) FROM q",
+            "WITH RECURSIVE q(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM q WHERE n<1000000) "
+            "SELECT n FROM q LIMIT 3 OFFSET 999997",
+            "WITH RECURSIVE q(n) AS (VALUES(-9223372036854775808) UNION ALL "
+            "SELECT n+9223372036854775807 FROM q WHERE n<0) SELECT n FROM q",
+            "WITH RECURSIVE q(n) AS (VALUES(-1) UNION ALL SELECT n- -9223372036854775808 FROM q WHERE n<0) "
+            "SELECT * FROM q")
+
+    def test_recursive_guards(self):
+        self.create("CREATE TABLE t(id INTEGER)")
+        for seed in (-7, 0, 7):
+            for stop in (-6, 0, 6):
+                for op in ("<", "<=", ">", ">="):
+                    for step in (1, 2, 5):
+                        sign = "+" if op.startswith("<") else "-"
+                        prefix = (f"WITH RECURSIVE q(n) AS (VALUES({seed}) UNION ALL "
+                                  f"SELECT n{sign}{step} FROM q WHERE n{op}{stop}) ")
+                        self.compare(prefix + "SELECT n FROM q ORDER BY n",
+                                     prefix + "SELECT q.n AS k FROM q WHERE n>=0 ORDER BY k DESC LIMIT 3 OFFSET 1")
+
+    def test_recursive_rejections(self):
+        self.create("CREATE TABLE t(id INTEGER)")
+        for seed, step, guard in ((0, "+0", "<1"), (0, "-1", "<1"), (0, "+1", ">-1"),
+                                  (1, "+1", "<1000001"), (2**63-1, "+1", "<=9223372036854775807"),
+                                  (-2**63, "-1", ">=-9223372036854775808"), (0, "+1", "!=3")):
+            self.cli(f"WITH RECURSIVE q(n) AS (VALUES({seed}) UNION ALL SELECT n{step} FROM q WHERE n{guard}) "
+                     "SELECT n FROM q LIMIT 1", error=True)
+        for term in ("UNION SELECT n+1 FROM q WHERE n<3", "UNION ALL SELECT n+1 FROM q",
+                     "UNION ALL SELECT n+1 FROM t WHERE n<3", "UNION ALL SELECT n*2 FROM q WHERE n<3",
+                     "UNION ALL SELECT n+1 FROM q WHERE other<3"):
+            self.cli(f"WITH RECURSIVE q(n) AS (VALUES(1) {term}) SELECT * FROM q", error=True)
+
     def test_stored_views(self):
         # Turso views.sqltest, view-basic-filtering, plus an explicit column list.
         self.create("""CREATE TABLE products(id INTEGER, name TEXT, price INTEGER, category TEXT);

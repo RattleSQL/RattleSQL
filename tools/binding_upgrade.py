@@ -106,6 +106,13 @@ def preview_probes(app, db):
         record("SELECT id,max(title) AS winner,count(*) AS tracks" + source, ["", title], [(first, title, 4)])
         record("SELECT id,max(title) FILTER (WHERE id>?) AS winner" + source, [first, "", title], [(last, title)])
         record("SELECT id,max(title) AS winner,count(*) AS tracks" + source, [title, ""], [(None, None, 0)])
+    # Repeat the last three fixed read gaps with bindings. A driver upgrade
+    # alone cannot make these work against the released engine.
+    db.execute("CREATE VIEW named_titles(key,label) AS SELECT id,title FROM titles WHERE id>0")
+    record("SELECT label FROM named_titles WHERE key=?", [last], [(title,)])
+    record("SELECT date(?,?) AS tomorrow", ["2024-02-28", "+1 day"], [("2024-02-29",)])
+    record("WITH RECURSIVE q(n) AS (VALUES(?) UNION ALL SELECT n+? FROM q WHERE n<?) "
+           "SELECT n FROM q ORDER BY n", [1, 3, 6], [(1,), (4,), (7,)])
     # After the expected refusals both engines must still accept a lookup.
     for key in (first, last):
         record("SELECT id,title FROM titles WHERE id=?", [key], [(key, title)], shared=True)

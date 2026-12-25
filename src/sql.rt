@@ -529,7 +529,7 @@ pub fn operand(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) -> Pre
     Ok(Value::Integer(n))
 }
 
-fn integer(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) -> Prepared<i64> {
+pub(crate) fn integer(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) -> Prepared<i64> {
     match operand(t, params, next)? {
         Value::Integer(n) => Ok(n),
         _ => Err(PrepareError::Bind("expected integer parameter")),
@@ -3389,8 +3389,13 @@ impl HavingBinder<'_> {
     }
 }
 
+pub enum Rows {
+    Values(Vec<Vec<Value>>),
+    Series { seed: i64, step: i128, length: usize },
+}
+
 pub struct Plan {
-    pub constants: Option<Vec<Vec<Value>>>,
+    pub constants: Option<Rows>,
     pub transforms: Vec<(usize, Transform)>,
     calculations: Vec<(usize, Calculation)>,
     pub root: u32,
@@ -4145,10 +4150,10 @@ fn constants(t: &mut Tokens<'_>, params: &[Cell<'_>], target: &mut Target<'_>) -
         } else { None };
         values[slot] = crate::group::constant_array(item, &mut room)?;
     }
-    Ok(rows_plan(vec![values], column_names, bounds))
+    Ok(rows_plan(Rows::Values(vec![values]), column_names, bounds))
 }
 
-pub(crate) fn rows_plan(rows: Vec<Vec<Value>>, column_names: Vec<String>, bounds: Bounds) -> Plan {
+pub(crate) fn rows_plan(rows: Rows, column_names: Vec<String>, bounds: Bounds) -> Plan {
     Plan { constants: Some(rows), transforms: Vec::new(), calculations: Vec::new(), root: 0, bounds,
            column_names, slots: Vec::new(), real: Vec::new(), groups: None, sort: None, join: None, membership: None }
 }
@@ -4186,7 +4191,7 @@ fn values(t: &mut Tokens<'_>, params: &[Cell<'_>]) -> Prepared<Plan> {
         if !t.eat(",") { break; }
     }
     end_read(t, next, params.len())?;
-    Ok(rows_plan(rows, names, Bounds::all()))
+    Ok(rows_plan(Rows::Values(rows), names, Bounds::all()))
 }
 
 // Like Turso's literal and parameter registers, these values are

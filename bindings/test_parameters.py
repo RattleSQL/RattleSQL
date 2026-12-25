@@ -23,6 +23,20 @@ class TypedParameters(unittest.TestCase):
         self.cases = parameter_cases(self.path)
         self.image = self.path.read_bytes()
 
+    def test_recursive_stop_and_retry(self):
+        series = "WITH RECURSIVE seq(n) AS (VALUES(?) UNION ALL SELECT n+1 FROM seq WHERE n<?) "
+        for read, visit, source in [(rattlesql.query, rattlesql.visit, self.path),
+                                   (rattlesql.query_image, rattlesql.visit_image, self.image)]:
+            ticks = []
+
+            def stop(row):
+                ticks.append(row)
+                return len(ticks) < 3
+
+            self.assertFalse(visit(source, series + "SELECT n FROM seq", stop, [1, 1000000]))
+            self.assertEqual(ticks, [(1,), (2,), (3,)])
+            self.assertEqual(read(source, series + "SELECT count(*) FROM seq", [1, 1000000]), [(1000000,)])
+
     def test_sqlite_results(self):
         for connect, visit, source in [(rattlesql.connect, rattlesql.visit, self.path),
                                        (rattlesql.connect_image, rattlesql.visit_image, self.image)]:

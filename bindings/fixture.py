@@ -341,6 +341,13 @@ def parameter_cases(path):
         cases = [("SELECT id FROM names WHERE label LIKE ? ORDER BY id", [pattern])
                  for pattern in ("_", "A\0b", "é", "雪_", "%ow%", "", None)]
         cases.extend([
+            ("WITH RECURSIVE q(n) AS (VALUES(?) UNION ALL SELECT n+? FROM q WHERE n<?) "
+             "SELECT n AS tick FROM q WHERE n>=? ORDER BY tick DESC LIMIT ? OFFSET ?", [-7, 3, 9, 0, 3, 1]),
+            ("WITH q(n) AS (VALUES(?) UNION ALL SELECT n-? FROM q WHERE n>=?) SELECT n FROM q", [7, 2, -3]),
+            ("WITH RECURSIVE q(n) AS (VALUES(?) UNION ALL SELECT n+1 FROM q WHERE n<?) "
+             "SELECT count(*) AS total FROM q", [1, 65537]),
+            ("WITH RECURSIVE q(n) AS (VALUES(?) UNION ALL SELECT n+? FROM q WHERE n<?) SELECT * FROM q",
+             [-(2**63), 2**63-1, 0]),
             ("SELECT * FROM named WHERE id>=? ORDER BY id", [0]),
             ("SELECT v.title,v.key FROM visible AS v WHERE v.key>=? ORDER BY v.key LIMIT ?", [3, 5]),
             ("SELECT title FROM visible WHERE key>? ORDER BY key", [99]),
@@ -3006,6 +3013,9 @@ REJECTED = [
     ("SELECT json_remove(doc,?) FROM documents", ["$[-1]"]),
     ("SELECT json_remove(doc" + ",?" * 17 + ") FROM documents", ["$[0]"] * 17),
     ("SELECT json_remove(jsonb_group_array(id),?) FROM documents", ["$[0]"]),
+    ("WITH RECURSIVE q(n) AS (VALUES(1) UNION ALL SELECT n+? FROM q WHERE n<5) SELECT * FROM q", [0]),
+    ("WITH RECURSIVE q(n) AS (VALUES(?) UNION ALL SELECT n+1 FROM q WHERE n<5) SELECT * FROM q", ["1"]),
+    ("WITH RECURSIVE q(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM q WHERE n<=?) SELECT n FROM q", [1000000]),
     ("SELECT id FROM visible WHERE key=?", [1]),
     ("SELECT * FROM visible_again WHERE key=?", [2]),
     ("SELECT date(?)", ["now"]),

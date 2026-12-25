@@ -434,6 +434,9 @@
       The three applications run through the CLI, Python and Node.js.</p>
     <details id="engines">
       <summary>SQLite, RattleSQL and Turso</summary>
+      <p>On <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/features.md">24 fixed reads</a>,
+        v0.1.0 matched SQLite once, v0.2.0 matched 15 times and the development build matched all 24.
+        The last gap was <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/cli.md#recursive-integer-series">an integer series</a>.</p>
       <p>RattleSQL matched SQLite on <strong>450 parameterized queries</strong>.
         Turso 0.8.4 matched 448. The two differences involve
         <a href="#count-pages">paging through counts</a>.</p>

@@ -149,7 +149,7 @@ notice, revision and source check current when copying code. Run
 For features tied to Turso's async pager, AST, VM or proc macros, start with
 the regression SQL. Import the minimal piece that fits the reader. For
 example, the overflow fixtures use recursive CTEs to write data. SQLite can
-execute those setup statements even though the reader supports only nonrecursive CTEs.
+execute those writes. The reader can query [bounded integer series](docs/cli.md#recursive-integer-series).
 
 ## Stage a Linux release
 
