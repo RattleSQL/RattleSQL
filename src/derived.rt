@@ -891,6 +891,16 @@ fn graph(schema: &[Row], mut t: Tokens<'_>, name: &str, columns: Vec<String>,
         || !current.1.eq_ignore_ascii_case(node) {
         return Err(PrepareError::Sql("expected edge column equal to recursive node"));
     }
+    let omit_null = t.eat("where");
+    if omit_null {
+        let (table, column) = edge_ref(&mut t)?;
+        if !table.eq_ignore_ascii_case(&edge) || !column.eq_ignore_ascii_case(&child) {
+            return Err(PrepareError::Sql("expected the projected edge column"));
+        }
+        t.expect("is")?;
+        t.expect("not")?;
+        t.expect("null")?;
+    }
     let mut order = None;
     if t.eat("order") {
         t.expect("by")?;
@@ -904,9 +914,9 @@ fn graph(schema: &[Row], mut t: Tokens<'_>, name: &str, columns: Vec<String>,
     let (root, ddl) = crate::find_table(schema, &table)?;
     let layout = crate::schema::columns(ddl)?;
     if layout.leading.is_some() { return Err(PrepareError::Sql("expected a rowid edge table")); }
-    let endpoint = |column: &str| layout.cols.iter().position(|c|
-        c.name.eq_ignore_ascii_case(column) && c.integer && !c.alias && c.binary()
-    ).ok_or("expected a binary integer edge column");
+    let endpoint = |column: &str| layout.cols.iter().enumerate().find(|(_, c)|
+        c.name.eq_ignore_ascii_case(column) && c.integer && c.binary()
+    ).map(|(i, c)| if c.alias { None } else { Some(i) }).ok_or("expected a binary integer edge column");
     let src = endpoint(&parent.1)?;
     let dst = endpoint(&child)?;
     if src == dst { return Err(PrepareError::Sql("expected distinct edge columns")); }
@@ -914,8 +924,8 @@ fn graph(schema: &[Row], mut t: Tokens<'_>, name: &str, columns: Vec<String>,
     let mut bounds = Bounds::all();
     bounds.missing = layout.cols.into_iter().map(|c| c.missing).collect();
     // Keep physical slots for ADD COLUMN defaults, but skip unrelated overflow payloads.
-    bounds.selected = (0..bounds.missing.len()).map(|i| i == src || i == dst).collect();
-    let graph = sql::Rows::Graph { queue, src, dst, skip: page.offset, take: page.limit };
+    bounds.selected = (0..bounds.missing.len()).map(|i| Some(i) == src || Some(i) == dst).collect();
+    let graph = sql::Rows::Graph { queue, src, dst, omit_null, skip: page.offset, take: page.limit };
     let mut plan = sql::rows_plan(graph, columns, bounds);
     plan.root = root;
     Ok(ResultSet { plan, types: vec![sql::Domain::expression(true)] })

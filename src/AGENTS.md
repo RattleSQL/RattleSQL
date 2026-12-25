@@ -158,7 +158,9 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   independent of the work cap. Reuse Recurrence::pop for preflight and replay. Delay the successor
   until the next pop so LIMIT can stop before overflow. Run test_recursive_cycle_pages and
   test_recursive_cycle_limits.
-  Bind graph endpoints by physical slot. Keep Bounds.missing full width and set Bounds.selected for both
+  Resolve declared graph rowid aliases via schema alias metadata. Test inline and table-level DESC
+  separately in test_recursive_graph_hierarchy. NULL joins miss, but NULL destinations require a guard.
+  Bind other graph endpoints by physical slot. Keep Bounds.missing full width and set Bounds.selected for both
   slots so ADD COLUMN defaults survive projection. Check test_recursive_graph_payload with --stats.
   For graph joins validate both endpoints in one scan before emitting. Bound scanned edges independently
   of distinct nodes. Expand skipped nodes. Run test_sql -k recursive_graph and test_parameters -k recursive_graph.

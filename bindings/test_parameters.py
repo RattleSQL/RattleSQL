@@ -126,6 +126,26 @@ class TypedParameters(unittest.TestCase):
                     self.assertEqual(typed(rattlesql.query_image(image, sql, params)),
                                      typed(db.execute(sql, params)), (sql, params))
 
+    def test_recursive_hierarchy_pages(self):
+        rng = random.Random(511)
+        path = self.path.with_name("hierarchy.db")
+        with closing(sqlite3.connect(path)) as db:
+            db.execute("CREATE TABLE nodes(parent INTEGER, label TEXT, id INTEGER PRIMARY KEY)")
+            db.executemany("INSERT INTO nodes(id,parent) VALUES(?,?)",
+                           [(i, None if i % 13 == 0 else rng.randrange(-100, 100)) for i in range(-100, 100)])
+            db.commit()
+        image = path.read_bytes()
+        with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as db:
+            for start in range(-100, 100):
+                for src, dst in (("parent", "id"), ("id", "parent")):
+                    guard = "WHERE e.parent IS NOT NULL " if dst == "parent" else ""
+                    order = rng.choice(["ASC", "DESC"])
+                    sql = (f"WITH q(n) AS (VALUES(?) UNION SELECT e.{dst} FROM nodes e JOIN q ON e.{src}=q.n "
+                           f"{guard}ORDER BY 1 {order} LIMIT ? OFFSET ?) SELECT n FROM q")
+                    params = [start, rng.randrange(1, 20), rng.randrange(4)]
+                    self.assertEqual(typed(rattlesql.query_image(image, sql, params)),
+                                     typed(db.execute(sql, params)), (sql, params))
+
     def test_recursive_step_order(self):
         # The queue contains at most one item. DESC must not reverse the output.
         with closing(sqlite3.connect(self.path.as_uri() + "?mode=ro", uri=True)) as db:

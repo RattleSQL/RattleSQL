@@ -292,6 +292,9 @@ def parameter_cases(path):
             INSERT INTO edge VALUES (1,2),(1,3),(2,4),(3,4),(4,5),(5,1),(1,2),(5,5);
             CREATE TABLE routes(id INTEGER PRIMARY KEY, dst INTEGER, info BLOB, src INTEGER);
             INSERT INTO routes(dst,info,src) SELECT child,zeroblob(4096),parent FROM edge;
+            CREATE TABLE folders(name TEXT, parent INTEGER, id INTEGER PRIMARY KEY);
+            INSERT INTO folders VALUES('root',NULL,-9),('child',-9,0),('leaf',0,9223372036854775807),
+                ('sibling',-9,-1),('cycle',5,6),('cycle',6,5);
             CREATE TABLE broken_edge(label TEXT, parent INTEGER, child INTEGER, payload REAL);
             INSERT INTO broken_edge(parent,child) VALUES (1,2),(2,3),(3,'bad');
             CREATE TABLE names(id INTEGER PRIMARY KEY, label TEXT);
@@ -351,6 +354,12 @@ def parameter_cases(path):
              "UNION ALL SELECT x+? FROM seq WHERE x<?) SELECT x FROM seq", [0, 1, 2, 10, 20]),
             ("WITH path(node) AS (VALUES(?) UNION SELECT child FROM edge JOIN path ON edge.parent=path.node) "
              "SELECT node FROM path", [1]),
+            ("WITH q(n) AS (VALUES(?) UNION SELECT f.id FROM folders f JOIN q ON f.parent=q.n) "
+             "SELECT n FROM q ORDER BY n", [-9]),
+            ("WITH q(n) AS (VALUES(?) UNION SELECT f.parent FROM folders f JOIN q ON f.id=q.n "
+             "WHERE f.parent IS NOT NULL) SELECT n FROM q ORDER BY n", [2**63 - 1]),
+            ("WITH q(n) AS (VALUES(?) UNION SELECT f.id FROM folders f JOIN q ON f.parent=q.n "
+             "ORDER BY 1 LIMIT ? OFFSET ?) SELECT n FROM q", [5, 2, 1]),
             ("WITH q(n) AS (VALUES(?) UNION SELECT dst FROM routes JOIN q ON routes.src=q.n) "
              "SELECT n FROM q ORDER BY n", [1]),
             ("WITH q(n) AS (VALUES(?) UNION SELECT src FROM routes JOIN q ON routes.dst=q.n ORDER BY 1 DESC "
@@ -2635,6 +2644,8 @@ def parameter_cases(path):
 # The storage class is only known while scanning. These statements
 # expose column names first and fail before delivering a single result row.
 DATA_ERRORS = [
+    ("WITH q(n) AS (VALUES(?) UNION SELECT f.parent FROM folders f JOIN q ON f.id=q.n) "
+     "SELECT n FROM q LIMIT 1", [0], "n"),
     ("WITH p(n) AS (VALUES(?) UNION SELECT child FROM broken_edge e JOIN p ON e.parent=p.n) "
      "SELECT n FROM p LIMIT 1", [1], "n"),
     ("SELECT sum(state BETWEEN ? AND ?) AS n FROM mixed_states", ["", "Z"], "n"),

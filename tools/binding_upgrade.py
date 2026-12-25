@@ -134,6 +134,10 @@ def preview_probes(app, db):
         INSERT INTO edge(parent,child) VALUES(1,2),(1,3),(2,4),(3,4),(4,1);""")
     record("WITH path(node) AS (VALUES(?) UNION SELECT child FROM edge JOIN path ON edge.parent=path.node) "
            "SELECT node FROM path ORDER BY node", [1], [(1,), (2,), (3,), (4,)])
+    db.executescript("""CREATE TABLE folders(id INTEGER PRIMARY KEY, parent INTEGER);
+        INSERT INTO folders VALUES(-9,NULL),(0,-9),(5,0);""")
+    record("WITH q(n) AS (VALUES(?) UNION SELECT f.parent FROM folders f JOIN q ON f.id=q.n "
+           "WHERE f.parent IS NOT NULL) SELECT n FROM q ORDER BY n", [5], [(-9,), (0,), (5,)])
     # After the expected refusals both engines must still accept a lookup.
     for key in (first, last):
         record("SELECT id,title FROM titles WHERE id=?", [key], [(key, title)], shared=True)

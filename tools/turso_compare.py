@@ -199,6 +199,15 @@ def recursive_series(app, env, node, wheel, path, graph):
     url = f"tursodatabase/turso/{dialect.PIN}/sqlite/conformance/sqlite-sqltests/recursive-cte.sqltest"
     digest = "4b48a63581af3c80e3bb87f4cfa783c0bf5a5808d785e7b84cffe90a5ae04e21"
     text = corpus.source(url, digest).read_text(encoding="utf-8")
+    # Chinook stores EmployeeId in the rowid and leaves the top manager's ReportsTo NULL.
+    hierarchy = [
+        ("team", "WITH team(n) AS (VALUES(?) UNION SELECT e.EmployeeId FROM Employee e JOIN team "
+         "ON e.ReportsTo=team.n) SELECT n FROM team ORDER BY n", [2]),
+        ("managers", "WITH chain(n) AS (VALUES(?) UNION SELECT e.ReportsTo FROM Employee e JOIN chain "
+         "ON e.EmployeeId=chain.n WHERE e.ReportsTo IS NOT NULL) SELECT n FROM chain ORDER BY n", [8]),
+    ]
+    if check(app, env, node, wheel, "Chinook hierarchy", path, hierarchy) != 7:
+        raise ValueError("changed employee hierarchy")
     # This pinned case owns its schema. Only run its setup on a fresh fixture.
     diamond = "recursive-cte-graph-union-deduplicates-diamonds"
     body, = [body for name, body, _ in dialect.CASE.findall(text) if name.strip() == diamond]

@@ -3163,16 +3163,30 @@ SELECT node FROM path ORDER BY node;
 A rowid table can also carry a label, a weight or a BLOB. For example,
 the same query works with `edge(id INTEGER PRIMARY KEY, child INTEGER,
 info BLOB, parent INTEGER)`. The reader selects just the two endpoints.
-Use distinct integer columns with binary collation for them. Neither
-can be a rowid alias. Both must hold integers on every row.
+Use distinct integer columns with binary collation. Either can be a
+declared `INTEGER PRIMARY KEY`. A NULL join key never matches. A NULL
+destination requires an explicit filter on the qualified destination.
+
+For example, who manages Chinook employee 8? The chain includes employee 8,
+their manager 6 and the top manager 1. The filter stops at the top manager,
+whose `ReportsTo` is NULL.
+
+```sql
+WITH chain(n) AS (
+  VALUES(8)
+  UNION
+  SELECT e.ReportsTo FROM Employee e JOIN chain ON e.EmployeeId = chain.n
+  WHERE e.ReportsTo IS NOT NULL
+)
+SELECT n FROM chain ORDER BY n;
+```
 
 In a [three-edge test](../tests/test_sql.py) with two trailing 1 MB BLOBs,
 `--stats` reports one table page for traversal and 489 for reading the BLOBs.
 Both queries decode three records on the same 4 KiB page layout.
 
 The reader scans up to 65,536 edges and queues up to 65,536 distinct
-nodes including seeds. Exceeding
-either bound fails before any result rows reach the caller.
+nodes including seeds. Exceeding either bound fails before any rows reach the caller.
 
 Use one equality join with the edge table first and `UNION`. Swap the
 columns to walk backwards. Inside the CTE, `ORDER BY 1 DESC` visits the

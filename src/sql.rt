@@ -3510,7 +3510,8 @@ impl Recurrence {
 }
 
 pub enum Rows {
-    Graph { queue: Recurrence, src: usize, dst: usize, skip: usize, take: usize },
+    // None denotes a declared rowid alias, whose stored field is NULL.
+    Graph { queue: Recurrence, src: Option<usize>, dst: Option<usize>, omit_null: bool, skip: usize, take: usize },
     Cycle { queue: Recurrence, length: usize },
     Priority { queue: Priority, length: usize },
     Values(Vec<Vec<Value>>),

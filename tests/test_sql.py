@@ -284,7 +284,7 @@ class QueryTests(DatabaseCase):
             run = subprocess.run([BINARY, self.file, "--stats", statement], stdout=subprocess.DEVNULL,
                                  stderr=subprocess.PIPE, check=True, text=True, timeout=10)
             self.assertEqual(run.stderr.splitlines()[1:], [f"root=2 pages_visited={pages} records_decoded=3"])
-        for bad in ("r.label", "r.payload", "r.id", "r.origin", "r.missing"):
+        for bad in ("r.label", "r.payload", "r.rowid", "r.origin", "r.missing"):
             self.cli(query.replace("r.dest", bad), error=True)
         self.create("""CREATE TABLE routes(label TEXT, origin INTEGER);
             INSERT INTO routes VALUES('old',1);
@@ -294,6 +294,27 @@ class QueryTests(DatabaseCase):
         self.create("""CREATE TABLE routes(label TEXT, origin INTEGER, dest INTEGER DEFAULT 2);
             INSERT INTO routes VALUES('old',1,2),('new',2,NULL);""")
         self.cli(query, error=True)
+
+    def test_recursive_graph_hierarchy(self):
+        down = ("WITH tree(n) AS (VALUES({}) UNION SELECT f.id FROM folders f JOIN tree t "
+                "ON f.parent=t.n ORDER BY 1) SELECT n FROM tree")
+        up = ("WITH tree(n) AS (VALUES({}) UNION SELECT f.parent FROM folders f JOIN tree t "
+              "ON t.n=f.id WHERE f.parent IS NOT NULL ORDER BY 1) SELECT n FROM tree")
+        # Inline DESC stores id in the record. Table-level DESC still aliases the rowid.
+        for key in ("id INTEGER PRIMARY KEY", "id INTEGER PRIMARY KEY DESC",
+                    "id INTEGER, PRIMARY KEY(id DESC)"):
+            self.create(f"""CREATE TABLE folders(name TEXT, parent INTEGER, {key});
+                INSERT INTO folders VALUES ('root',NULL,-9),('child',-9,0),('sibling',-9,-1),
+                    ('leaf',0,9223372036854775807),('cycle',6,5),('cycle',5,6),('self',8,8);""")
+            for start in (-9, -1, 0, 9223372036854775807, 5, 8, 42):
+                self.compare(down.format(start), up.format(start))
+            self.cli(up.format(0).replace(" WHERE f.parent IS NOT NULL", ""), error=True)
+            for bad in ("f.id IS NOT NULL", "t.parent IS NOT NULL", "f.parent IS NULL", "f.parent>0"):
+                self.cli(up.format(0).replace("f.parent IS NOT NULL", bad), error=True)
+        self.create("""CREATE TABLE folders(id INTEGER PRIMARY KEY, parent INTEGER);
+            INSERT INTO folders VALUES(1,NULL),(2,1),(3,'bad');""")
+        self.cli(up.format(2), error=True)
+        self.cli(down.format(1), error=True)
 
     def test_recursive_graph_limits(self):
         sql = ("WITH path(node) AS (VALUES(1) UNION SELECT child FROM edge JOIN path "
@@ -308,7 +329,7 @@ class QueryTests(DatabaseCase):
             WITH RECURSIVE n(x) AS (VALUES(1) UNION ALL SELECT x+1 FROM n WHERE x<65537)
             INSERT INTO edge SELECT 1,2 FROM n;""")
         self.cli(sql + " LIMIT 1", error=True)
-        for columns in ("parent INTEGER PRIMARY KEY, child INTEGER", "parent INTEGER, child TEXT",
+        for columns in ("parent TEXT PRIMARY KEY, child INTEGER", "parent INTEGER, child TEXT",
                         "parent INTEGER COLLATE NOCASE, child INTEGER"):
             self.create(f"CREATE TABLE edge({columns});")
             self.cli(sql, error=True)
