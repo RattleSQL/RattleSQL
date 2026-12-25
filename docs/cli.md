@@ -3102,7 +3102,7 @@ nothing, even with a large offset. Negative limits are unsupported.
 The reader checks the entire range before the first callback, even with
 an outer LIMIT. It rejects nontermination, signed 64-bit overflow and
 more than one million generated rows. Sorting still has its own buffer
-limit. Joins inside recursive terms are unsupported.
+limit. For a recursive join, see [Following edges](#following-edges).
 
 ### Branching from one row
 
@@ -3145,6 +3145,31 @@ subtraction in parentheses and use a nonzero integer divisor.
 Recursive `UNION` remembers up to 65,536 distinct integers, including
 skipped values. Use VALUES for multiple seeds or join seed SELECTs with
 UNION ALL. The final UNION controls duplicate elimination during recursion.
+
+### Following edges
+
+Which nodes can you reach from 1? Each node enters the queue once, so
+two paths to the same node produce one answer and a cycle terminates.
+
+```sql
+WITH RECURSIVE path(node) AS (
+  VALUES(1)
+  UNION
+  SELECT child FROM edge JOIN path ON edge.parent = path.node
+)
+SELECT node FROM path ORDER BY node;
+```
+
+Use a rowid table such as `edge(parent INTEGER, child INTEGER)` with
+exactly two integer columns, binary collation and no rowid alias. Both
+endpoints must hold integers on every row. The reader scans up to 65,536
+edges and queues up to 65,536 distinct nodes including seeds. Exceeding
+either bound fails before any result rows reach the caller.
+
+Use one equality join with the edge table first and `UNION`. Swap the
+columns to walk backwards. Inside the CTE, `ORDER BY 1 DESC` visits the
+largest pending node first. An inner `OFFSET` skips output while still
+following those nodes’ edges. Use an outer `ORDER BY` for display order.
 
 ### Stored views
 

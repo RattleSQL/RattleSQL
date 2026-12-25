@@ -288,6 +288,10 @@ def parameter_cases(path):
             CREATE INDEX bytes ON sample(raw);
             CREATE INDEX words ON sample(s COLLATE BINARY);
             CREATE INDEX blobs ON sample(b);
+            CREATE TABLE edge(parent INTEGER, child INTEGER);
+            INSERT INTO edge VALUES (1,2),(1,3),(2,4),(3,4),(4,5),(5,1),(1,2),(5,5);
+            CREATE TABLE broken_edge(parent INTEGER, child INTEGER);
+            INSERT INTO broken_edge VALUES (1,2),(2,3),(3,'bad');
             CREATE TABLE names(id INTEGER PRIMARY KEY, label TEXT);
             CREATE VIEW named AS SELECT ID, LABEL FROM names WHERE id<9;
             CREATE VIEW visible(key,title) AS SELECT id,label FROM names WHERE id>=1;
@@ -343,6 +347,14 @@ def parameter_cases(path):
         cases.extend([
             ("WITH seq(x) AS (VALUES(?) UNION ALL SELECT x+? FROM seq WHERE x<? "
              "UNION ALL SELECT x+? FROM seq WHERE x<?) SELECT x FROM seq", [0, 1, 2, 10, 20]),
+            ("WITH path(node) AS (VALUES(?) UNION SELECT child FROM edge JOIN path ON edge.parent=path.node) "
+             "SELECT node FROM path", [1]),
+            ("WITH RECURSIVE path(node) AS (VALUES(?) UNION SELECT e.parent FROM edge e JOIN path p "
+             "ON p.node=e.child ORDER BY 1 DESC LIMIT ? OFFSET ?) SELECT * FROM path", [4, 3, 1]),
+            ("WITH path(node) AS (VALUES(?),(?) UNION SELECT child FROM edge JOIN path ON edge.parent=path.node) "
+             "SELECT count(*),min(node),max(node) FROM path", [1, 2**63 - 1]),
+            ("WITH path(node) AS (VALUES(?) UNION SELECT child FROM edge JOIN path ON edge.parent=path.node) "
+             "SELECT node FROM path WHERE node>? ORDER BY node LIMIT ?", [1, 2, 2]),
             ("WITH q(n) AS (VALUES(?) UNION SELECT (n+?)%? FROM q UNION SELECT (n-?)%? FROM q "
              "ORDER BY 1 DESC LIMIT ? OFFSET ?) SELECT * FROM q", [0, 2, 9, 3, 7, 8, 2]),
             ("WITH q AS (SELECT ? AS n UNION ALL SELECT a.n+? FROM q a UNION ALL SELECT b.n-? AS other "
@@ -2617,6 +2629,8 @@ def parameter_cases(path):
 # The storage class is only known while scanning. These statements
 # expose column names first and fail before delivering a single result row.
 DATA_ERRORS = [
+    ("WITH p(n) AS (VALUES(?) UNION SELECT child FROM broken_edge e JOIN p ON e.parent=p.n) "
+     "SELECT n FROM p LIMIT 1", [1], "n"),
     ("SELECT sum(state BETWEEN ? AND ?) AS n FROM mixed_states", ["", "Z"], "n"),
     ("SELECT DISTINCT state>? AS later FROM mixed_states ORDER BY 1", ["CA"], "later"),
     ("SELECT count(*) AS n FROM mixed_states WHERE state>=?", ["CA"], "n"),
@@ -3070,6 +3084,10 @@ REJECTED = [
      "SELECT n FROM q LIMIT 1", [0]),
     ("WITH q(n) AS (VALUES(?) UNION SELECT n+1 FROM q UNION ALL SELECT n+2 FROM q LIMIT 3) SELECT n FROM q", [0]),
     ("WITH q(n) AS (VALUES(?) UNION SELECT a.n+1 FROM q a UNION SELECT a.n+2 FROM q b LIMIT 3) SELECT n FROM q", [0]),
+    ("WITH p(n) AS (VALUES(?) UNION SELECT child FROM edge JOIN p ON edge.parent=p.n) SELECT n FROM p", ["1"]),
+    ("WITH p(n) AS (VALUES(?) UNION ALL SELECT child FROM edge JOIN p ON edge.parent=p.n) SELECT n FROM p", [1]),
+    ("WITH p(n) AS (VALUES(?) UNION SELECT child FROM edge e JOIN p ON edge.parent=p.n) SELECT n FROM p", [1]),
+    ("WITH p(n) AS (VALUES(?) UNION SELECT child FROM edge JOIN p ON edge.child=p.n) SELECT n FROM p", [1]),
     ("WITH q(n) AS (VALUES(1) UNION SELECT (n+1)%? FROM q) SELECT n FROM q", [0]),
     ("WITH q(n) AS (VALUES(1) UNION SELECT (n+1)%? FROM q) SELECT n FROM q LIMIT 1", [65537]),
     ("WITH q(n) AS (VALUES(?) UNION SELECT (n+1)%3 FROM q) SELECT n FROM q", [2**63 - 1]),

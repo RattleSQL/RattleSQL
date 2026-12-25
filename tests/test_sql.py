@@ -248,6 +248,58 @@ class QueryTests(DatabaseCase):
             self.cli(f"WITH q(n) AS (VALUES(0) UNION ALL SELECT n+1 FROM q {term} LIMIT 2) SELECT n FROM q",
                      error=True)
 
+    def test_recursive_graph(self):
+        # Turso recursive-cte-graph-union-deduplicates-diamonds plus
+        # parallel edges, a self-loop and an unreachable component.
+        self.create("""CREATE TABLE edge(parent INTEGER, child INTEGER);
+            INSERT INTO edge VALUES (1,2),(1,3),(2,4),(3,4),(4,5),(5,1),(2,4),(3,3),(-1,0);""")
+        query = ("WITH path(node) AS (VALUES(1) UNION SELECT child FROM edge JOIN path "
+                 "ON edge.parent=path.node) SELECT node FROM path")
+        self.compare(query)
+        run = subprocess.run([BINARY, self.file, "--stats", query], capture_output=True,
+                             check=True, text=True, timeout=10)
+        scans = [dict(pair.split("=") for pair in line.split()) for line in run.stderr.splitlines()[1:]]
+        self.assertEqual([(scan["root"], scan["records_decoded"]) for scan in scans], [("2", "9")])
+        for page in ("LIMIT 0", "LIMIT 2 OFFSET 2", "LIMIT 1,3", "LIMIT 1 OFFSET 9"):
+            self.compare("WITH path(node) AS (VALUES(1) UNION SELECT child FROM edge JOIN path "
+                         f"ON edge.parent=path.node ORDER BY 1 DESC {page}) SELECT node FROM path")
+        for start in (1, 4, -1, 99):
+            for src, dst in (("parent", "child"), ("child", "parent")):
+                for order in ("", " ORDER BY 1", " ORDER BY 1 DESC"):
+                    prefix = (f"WITH RECURSIVE path(node) AS (VALUES({start}) UNION SELECT e.{dst} "
+                              f"FROM edge AS e JOIN path p ON p.node=e.{src}{order}) ")
+                    self.compare(prefix + "SELECT node FROM path",
+                                 prefix + "SELECT node FROM path WHERE node>0 ORDER BY node DESC LIMIT 3",
+                                 prefix + "SELECT count(*),min(node),max(node),sum(node) FROM path")
+
+    def test_recursive_graph_limits(self):
+        sql = ("WITH path(node) AS (VALUES(1) UNION SELECT child FROM edge JOIN path "
+               "ON edge.parent=path.node) SELECT node FROM path")
+        self.create("""CREATE TABLE edge(parent INTEGER, child INTEGER);
+            WITH RECURSIVE n(x) AS (VALUES(1) UNION ALL SELECT x+1 FROM n WHERE x<65536)
+            INSERT INTO edge SELECT x,x+1 FROM n;""")
+        self.cli(sql, error=True)
+        page = sql.replace("path.node)", "path.node LIMIT 1 OFFSET 65535)")
+        self.compare(page)
+        self.create("""CREATE TABLE edge(parent INTEGER, child INTEGER);
+            WITH RECURSIVE n(x) AS (VALUES(1) UNION ALL SELECT x+1 FROM n WHERE x<65537)
+            INSERT INTO edge SELECT 1,2 FROM n;""")
+        self.cli(sql + " LIMIT 1", error=True)
+        for columns in ("parent INTEGER PRIMARY KEY, child INTEGER", "parent INTEGER, child TEXT",
+                        "parent INTEGER COLLATE NOCASE, child INTEGER"):
+            self.create(f"CREATE TABLE edge({columns});")
+            self.cli(sql, error=True)
+        self.create("CREATE TABLE edge(parent INTEGER, child INTEGER); INSERT INTO edge VALUES(1,2),(3,4);")
+        for bad in ("other.child", "node", "abs(child)"):
+            self.cli(sql.replace("SELECT child", "SELECT " + bad), error=True)
+        for bad in ("path.parent=path.node", "edge.parent>path.node", "edge.parent=path.id"):
+            self.cli(sql.replace("edge.parent=path.node", bad), error=True)
+        self.cli(sql.replace(" UNION ", " UNION ALL "), error=True)
+        for value in ("NULL", "1.25", "'oops'", "X'FF'"):
+            self.create("CREATE TABLE edge(parent INTEGER, child INTEGER); "
+                        f"INSERT INTO edge VALUES(1,2),(2,3),(3,{value});")
+            self.cli(sql + " LIMIT 1", error=True)
+
     def test_recursive_rejections(self):
         self.create("CREATE TABLE t(id INTEGER)")
         for seed, step, guard in ((0, "+0", "<1"), (0, "-1", "<1"), (0, "+1", ">-1"),

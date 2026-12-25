@@ -155,6 +155,10 @@ rows produced by two recursive terms. A second cycle visits 20,000 distinct
 integers and sums them to 199,990,000. These fifteen reads and one rejection
 are separate from the 450 requests.
 
+The separate [diamond test](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/recursive-cte.sqltest#L584-L601)
+[follows edges](cli.md#following-edges) from node 1. Both 2 and 3 lead to 4,
+and 5 leads back to 1. The five integers appear exactly once each.
+
 ## Compound ordering
 
 The pinned [Turso file](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/compound-select-orderby.sqltest)

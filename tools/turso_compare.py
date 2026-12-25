@@ -188,7 +188,7 @@ def compounds(app, env, node, wheel, path):
     print("Compound ORDER BY · RattleSQL CLI, Python and Node 63/63 · pyturso 63/63 · 4 invalid checked separately")
 
 
-def recursive_series(app, env, node, wheel, path):
+def recursive_series(app, env, node, wheel, path, graph):
     """Keep a finite guard even if a consumer ignores the inner LIMIT."""
     import catalogue
     sql = ("WITH RECURSIVE seq(x) AS (VALUES(1) UNION ALL SELECT x+1 FROM seq "
@@ -199,6 +199,14 @@ def recursive_series(app, env, node, wheel, path):
     url = f"tursodatabase/turso/{dialect.PIN}/sqlite/conformance/sqlite-sqltests/recursive-cte.sqltest"
     digest = "4b48a63581af3c80e3bb87f4cfa783c0bf5a5808d785e7b84cffe90a5ae04e21"
     text = corpus.source(url, digest).read_text(encoding="utf-8")
+    # This pinned case owns its schema. Only run its setup on a fresh fixture.
+    diamond = "recursive-cte-graph-union-deduplicates-diamonds"
+    body, = [body for name, body, _ in dialect.CASE.findall(text) if name.strip() == diamond]
+    setup, query = body.split("WITH ", 1)
+    with closing(sqlite3.connect(graph)) as db:
+        db.executescript(setup)
+    if check(app, env, node, wheel, "Graph traversal", graph, [(diamond, "WITH " + query.strip(), [])]) != 5:
+        raise ValueError("changed diamond traversal")
     names = ["recursive-cte-multiple-anchor-rows", "recursive-cte-multiple-anchor-arms",
              "recursive-cte-multiple-recursive-arms",
              "recursive-cte-union-stops-cycle", "recursive-cte-large-union-cycle-uses-global-distinct-index",
@@ -411,6 +419,6 @@ def run(app, env):
             rows = total + sum(len(page["sqlite"]) for page in matches)
             print(f"{engine:16} {count}/{size} queries · {rows:,} rows · {size-count} different results", flush=True)
         check_request_table(size, total + sum(len(page["sqlite"]) for page in pages))
-        recursive_series(app, env, node, wheel, music)
+        recursive_series(app, env, node, wheel, music, folder / "graph.db")
         sample(wheel, folder / "sample.db")
         compounds(app, env, node, wheel, folder / "compound.db")

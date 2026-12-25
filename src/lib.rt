@@ -430,7 +430,7 @@ impl Execution<'_> {
         // Only the direct output of a recursive integer generator guarantees
         // integer extrema. An intervening projection can change storage class.
         let series = inner.is_empty() && matches!(&self.plan.constants,
-            Some(sql::Rows::Cycle { .. } | sql::Rows::Series { .. } | sql::Rows::Queue { .. } | sql::Rows::Priority { .. }));
+            Some(sql::Rows::Graph { .. } | sql::Rows::Cycle { .. } | sql::Rows::Series { .. } | sql::Rows::Queue { .. } | sql::Rows::Priority { .. }));
         let mut stream = outer.computed.as_ref().and_then(|plan| {
             let groups = plan.groups.as_ref()?;
             if series && plan.real.len() == 1 {
@@ -518,6 +518,44 @@ impl Execution<'_> {
                             matched += 1;
                             if matches!(flow, tree::Flow::Done) { break; }
                         }
+                    }
+                    sql::Rows::Graph { queue, parent, skip, take } => {
+                        let mut edges = std::collections::BTreeMap::<i64, Vec<i64>>::new();
+                        let mut count = 0;
+                        let mut stats = tree::scan_after(self.db, plan.root, b, progress, self.prior, |row| {
+                            if count == 65_536 { return Err("edge table exceeds 65536 rows"); }
+                            count += 1;
+                            let [Value::Integer(a), Value::Integer(b)] = &row.fields[..] else {
+                                return Err("expected integer edge endpoints");
+                            };
+                            let (src, dst) = if *parent == 0 { (*a, *b) } else { (*b, *a) };
+                            edges.entry(src).or_default().push(dst);
+                            Ok(())
+                        })?;
+                        // Match the (parent, child) automatic covering index.
+                        // Validate the requested page before the first row callback.
+                        let mut pending = queue.clone();
+                        let mut nodes = Vec::new();
+                        let mut offset = *skip;
+                        while nodes.len() < *take {
+                            let Some(n) = pending.pop()? else { break; };
+                            if offset > 0 { offset -= 1; }
+                            else {
+                                nodes.push(n);
+                                if nodes.len() == *take { break; }
+                            }
+                            if let Some(mut children) = edges.remove(&n) {
+                                children.sort_unstable();
+                                for child in children { pending.push(child)?; }
+                            }
+                        }
+                        stats.matched = 0;
+                        for n in nodes {
+                            let flow = emit(&[Cell::Integer(n)])?;
+                            stats.matched += 1;
+                            if matches!(flow, tree::Flow::Done) { break; }
+                        }
+                        return Ok(stats);
                     }
                     sql::Rows::Cycle { queue, length } => {
                         let mut pending = queue.clone();

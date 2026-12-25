@@ -3476,7 +3476,7 @@ impl Recurrence {
         Ok(queue)
     }
 
-    fn push(&mut self, n: i64) -> Check<()> {
+    pub(crate) fn push(&mut self, n: i64) -> Check<()> {
         if let Some(seen) = &mut self.seen {
             if seen.len() == 65_536 && !seen.contains(&n) {
                 return Err("recursive UNION exceeds 65536 distinct keys");
@@ -3510,6 +3510,7 @@ impl Recurrence {
 }
 
 pub enum Rows {
+    Graph { queue: Recurrence, parent: usize, skip: usize, take: usize },
     Cycle { queue: Recurrence, length: usize },
     Priority { queue: Priority, length: usize },
     Values(Vec<Vec<Value>>),

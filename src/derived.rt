@@ -852,7 +852,76 @@ fn series_term<'a>(t: &mut Tokens<'a>, name: &str, column: &str, params: &[Cell<
     Ok(SeriesTerm { step, modulus, guard, alias: recursive_alias, source, literal })
 }
 
-fn series(body: &str, name: &str, columns: Option<Vec<String>>, params: &[Cell<'_>]) -> Prepared<ResultSet> {
+// An edge join reads the physical table first. Its first FROM therefore
+// differs from the self-reference used to recognize arithmetic series.
+fn edge_source(body: &str, name: &str) -> bool {
+    let mut t = from(body);
+    if t.name().is_err() || sql::alias(&mut t, true).is_err() { return false; }
+    t.eat("join") && t.name().is_ok_and(|s| s.eq_ignore_ascii_case(name))
+}
+
+fn edge_ref(t: &mut Tokens<'_>) -> Check<(String, String)> {
+    let owner = t.name()?;
+    t.expect(".")?;
+    Ok((owner, t.name()?))
+}
+
+fn graph(schema: &[Row], mut t: Tokens<'_>, name: &str, columns: Vec<String>,
+         seeds: Vec<i64>, mut next: usize, params: &[Cell<'_>]) -> Prepared<ResultSet> {
+    let node = &columns[0];
+    let first = t.name()?;
+    let (owner, child) = if t.eat(".") { (Some(first), t.name()?) } else { (None, first) };
+    t.expect("from")?;
+    let table = t.name()?;
+    if table.eq_ignore_ascii_case(name) { return Err(PrepareError::Sql("expected edge table")); }
+    let edge = sql::alias(&mut t, true)?.unwrap_or_else(|| table.clone());
+    t.expect("join")?;
+    if !t.name()?.eq_ignore_ascii_case(name) { return Err(PrepareError::Sql("expected recursive source")); }
+    let path = sql::alias(&mut t, true)?.unwrap_or_else(|| name.to_string());
+    if edge.eq_ignore_ascii_case(&path) || owner.as_ref().is_some_and(|s| !s.eq_ignore_ascii_case(&edge))
+        || (owner.is_none() && child.eq_ignore_ascii_case(node)) {
+        return Err(PrepareError::Sql("ambiguous or unknown edge column"));
+    }
+    t.expect("on")?;
+    let left = edge_ref(&mut t)?;
+    t.expect("=")?;
+    let right = edge_ref(&mut t)?;
+    let (parent, current) = if left.0.eq_ignore_ascii_case(&edge) { (left, right) } else { (right, left) };
+    if !parent.0.eq_ignore_ascii_case(&edge) || !current.0.eq_ignore_ascii_case(&path)
+        || !current.1.eq_ignore_ascii_case(node) {
+        return Err(PrepareError::Sql("expected edge column equal to recursive node"));
+    }
+    let mut order = None;
+    if t.eat("order") {
+        t.expect("by")?;
+        t.expect("1")?;
+        let desc = t.eat("desc");
+        if !desc { t.eat("asc"); }
+        order = Some(desc);
+    }
+    let mut page = Bounds::all();
+    sql::finish(&mut t, params, &mut next, &mut page, !sql::boolean_name(node))?;
+    let (root, ddl) = crate::find_table(schema, &table)?;
+    let layout = crate::schema::columns(ddl)?;
+    if layout.leading.is_some() || layout.cols.len() != 2
+        || layout.cols.iter().any(|c| !c.integer || c.alias || !c.binary()) {
+        return Err(PrepareError::Sql("expected a rowid table with two integer edge columns"));
+    }
+    let slot = layout.cols.iter().position(|c| c.name.eq_ignore_ascii_case(&parent.1))
+        .ok_or("unknown edge parent")?;
+    if !layout.cols[1 - slot].name.eq_ignore_ascii_case(&child) {
+        return Err(PrepareError::Sql("expected other edge column"));
+    }
+    let queue = sql::Recurrence::new(seeds, false, order, Vec::new())?;
+    let mut bounds = Bounds::all();
+    bounds.missing = layout.cols.into_iter().map(|c| c.missing).collect();
+    let graph = sql::Rows::Graph { queue, parent: slot, skip: page.offset, take: page.limit };
+    let mut plan = sql::rows_plan(graph, columns, bounds);
+    plan.root = root;
+    Ok(ResultSet { plan, types: vec![sql::Domain::expression(true)] })
+}
+
+fn series(schema: &[Row], body: &str, name: &str, columns: Option<Vec<String>>, params: &[Cell<'_>]) -> Prepared<ResultSet> {
     let mut t = Tokens { rest: body };
     let mut next = 0;
     let values = t.eat("values");
@@ -885,6 +954,9 @@ fn series(body: &str, name: &str, columns: Option<Vec<String>>, params: &[Cell<'
         t.expect("union")?;
         all = t.eat("all");
         t.expect("select")?;
+    }
+    if !all && edge_source(body, name) {
+        return graph(schema, t, name, columns, seeds, next, params);
     }
     let mut terms = Vec::new();
     loop {
@@ -952,8 +1024,8 @@ pub fn prepare(schema: &[Row], views: &[usize], query: &str, params: &[Cell<'_>]
         let prefix = params.get(..count).ok_or(PrepareError::Bind("missing parameter"))?;
         let mut probe = Tokens { rest: sql };
         let linear = recursive || ((probe.eat("values") || probe.eat("select"))
-            && from(sql).name().is_ok_and(|name| name.eq_ignore_ascii_case(&first)));
-        let result = if linear { series(sql, &first, columns, prefix)? }
+            && (from(sql).name().is_ok_and(|name| name.eq_ignore_ascii_case(&first)) || edge_source(sql, &first)));
+        let result = if linear { series(schema, sql, &first, columns, prefix)? }
                      else { base(schema, sql, prefix, columns)? };
         let mut chain = Chain { result, layers: Vec::new() };
         let mut next = count;

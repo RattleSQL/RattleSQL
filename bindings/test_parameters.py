@@ -105,6 +105,27 @@ class TypedParameters(unittest.TestCase):
                     self.assertEqual(typed(rattlesql.query_image(self.image, sql, params)),
                                      typed(db.execute(sql, params)), (sql, params))
 
+    def test_recursive_graph_pages(self):
+        rng = random.Random(510)
+        path = self.path.with_name("network.db")
+        with closing(sqlite3.connect(path)) as db:
+            db.execute("CREATE TABLE links(src INTEGER, dst INTEGER)")
+            db.executemany("INSERT INTO links VALUES(?,?)",
+                           [(rng.randrange(-25, 25), rng.randrange(-25, 25)) for _ in range(180)])
+            db.commit()
+        image = path.read_bytes()
+        with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as db:
+            for _ in range(500):
+                src, dst = rng.choice([("src", "dst"), ("dst", "src")])
+                order = rng.choice(["ASC", "DESC"])
+                prefix = (f"WITH q(n) AS (VALUES(?),(?) UNION SELECT e.{dst} FROM links e JOIN q "
+                          f"ON e.{src}=q.n ORDER BY 1 {order} LIMIT ? OFFSET ?) ")
+                params = [rng.randrange(-30, 30), rng.randrange(-30, 30), rng.randrange(50), rng.randrange(12)]
+                for query in ("SELECT n FROM q", "SELECT count(*),min(n),max(n),sum(n) FROM q WHERE n>0"):
+                    sql = prefix + query
+                    self.assertEqual(typed(rattlesql.query_image(image, sql, params)),
+                                     typed(db.execute(sql, params)), (sql, params))
+
     def test_recursive_step_order(self):
         # The queue contains at most one item. DESC must not reverse the output.
         with closing(sqlite3.connect(self.path.as_uri() + "?mode=ro", uri=True)) as db:
@@ -150,6 +171,12 @@ class TypedParameters(unittest.TestCase):
             self.assertFalse(visit(source, branch, stop))
             self.assertEqual(ticks, [(0,), (1,), (10,)])
             self.assertEqual(read(source, branch), [(0,), (1,), (10,), (2,), (11,)])
+            ticks.clear()
+            graph = ("WITH path(node) AS (VALUES(1) UNION SELECT child FROM edge JOIN path "
+                     "ON edge.parent=path.node) SELECT node FROM path")
+            self.assertFalse(visit(source, graph, stop))
+            self.assertEqual(ticks, [(1,), (2,), (3,)])
+            self.assertEqual(read(source, graph), [(1,), (2,), (3,), (4,), (5,)])
             self.assertEqual(read(source, series + "SELECT count(*) FROM seq", [1, 1000000]), [(1000000,)])
 
     def test_sqlite_results(self):
