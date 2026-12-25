@@ -830,17 +830,19 @@ fn series(body: &str, name: &str, columns: Option<Vec<String>>, params: &[Cell<'
     };
     let [column] = &columns[..] else { return Err(PrepareError::Sql("expected one recursive column")); };
     t.expect("union")?;
-    t.expect("all")?;
+    let mut all = t.eat("all");
     t.expect("select")?;
     while !values {
         let mut probe = Tokens { rest: t.rest };
-        if probe.name().is_ok() { break; }
+        if probe.eat("(") || probe.name().is_ok() { break; }
+        if !all { return Err(PrepareError::Sql("expected UNION ALL between integer seeds")); }
         if seeds.len() == 64 { return Err(PrepareError::Sql("at most 64 recursive seeds")); }
         seeds.push(sql::integer(&mut t, params, &mut next)?);
         t.expect("union")?;
-        t.expect("all")?;
+        all = t.eat("all");
         t.expect("select")?;
     }
+    let wrapped = t.eat("(");
     let first = t.name()?;
     let owner = series_column(&mut t, first, column)?;
     let subtract = t.eat("-");
@@ -849,6 +851,13 @@ fn series(body: &str, name: &str, columns: Option<Vec<String>>, params: &[Cell<'
     let operand = sql::integer(&mut t, params, &mut next)? as i128;
     let literal_step = next == before_step;
     let step = if subtract { -operand } else { operand };
+    let modulus = if wrapped {
+        t.expect(")")?;
+        t.expect("%")?;
+        let divisor = sql::integer(&mut t, params, &mut next)?;
+        if divisor == 0 { return Err(PrepareError::Sql("recursive remainder needs a nonzero divisor")); }
+        Some(divisor)
+    } else { None };
     let recursive_alias = sql::alias(&mut t, false)?;
     t.expect("from")?;
     if !t.name()?.eq_ignore_ascii_case(name) { return Err(PrepareError::Sql("expected recursive source")); }
@@ -871,7 +880,7 @@ fn series(body: &str, name: &str, columns: Option<Vec<String>>, params: &[Cell<'
                 series_owner(series_column(&mut t, key, column)?, source)?;
                 t.expect(if subtract { "-" } else { "+" })?;
                 // Separate ? slots are distinct expressions even if bound equally.
-                if !literal_step || t.eat("?") {
+                if modulus.is_some() || !literal_step || t.eat("?") {
                     return Err(PrepareError::Sql("expected literal recursive step"));
                 }
                 let value = sql::integer(&mut t, params, &mut next)? as i128;
@@ -889,7 +898,18 @@ fn series(body: &str, name: &str, columns: Option<Vec<String>>, params: &[Cell<'
     }
     let mut page = Bounds::all();
     sql::finish(&mut t, params, &mut next, &mut page, !sql::boolean_name(column))?;
-    let rows = series_rows(seeds, step, guard, &page, order)?;
+    let rows = if all && modulus.is_none() { series_rows(seeds, step, guard, &page, order)? }
+    else {
+        let queue = sql::Recurrence::new(seeds, all, order, step, modulus, guard)?;
+        let mut check = queue.clone();
+        let end = if page.limit == 0 { 0 } else { page.offset.saturating_add(page.limit) };
+        let mut length = 0;
+        while length < end && check.pop()?.is_some() {
+            if length == 1_000_000 { return Err(PrepareError::Sql("recursive CTE exceeds one million rows")); }
+            length += 1;
+        }
+        sql::Rows::Cycle { queue, length }
+    };
     let plan = sql::rows_plan(rows, columns, page);
     Ok(ResultSet { plan, types: vec![sql::Domain::expression(true)] })
 }

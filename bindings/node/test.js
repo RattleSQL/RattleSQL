@@ -32,6 +32,14 @@ for (const [read, stream, input] of [[query, visit, path], [queryImage, visitIma
   }), false);
   assert.deepEqual(ticks, [[1n], [10n], [2n]]);
   assert.deepEqual(read(input, fifo).rows, [[1n], [10n], [2n], [3n]]);
+  ticks.length = 0;
+  const cycle = 'WITH q(n) AS (VALUES(1) UNION SELECT (n+1)%4 FROM q) SELECT n FROM q';
+  assert.equal(stream(input, cycle, row => {
+    ticks.push(row);
+    return ticks.length < 3;
+  }), false);
+  assert.deepEqual(ticks, [[1n], [2n], [3n]]);
+  assert.deepEqual(read(input, cycle).rows, [[1n], [2n], [3n], [0n]]);
   assert.deepEqual(read(input, series + 'SELECT count(*) FROM seq', [1, 1000000]).rows, [[1000000n]]);
 
   const { columns, rows } = read(input, sql);

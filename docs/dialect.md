@@ -147,8 +147,9 @@ For a step of `cnt.x + 1`, all engines accept `ORDER BY cnt.x + 1` and reject
 Two [multiple-seed queries](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/recursive-cte.sqltest#L45-L75)
 use VALUES and SELECT to start the same queue. Both return 1, 10, 2, 3.
 The [priority queue](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/recursive-cte.sqltest#L1300-L1322)
-returns 5, 6, 7 before visiting the second seed, 1. These twelve reads
-and one rejection are separate from the 450 requests.
+returns 5, 6, 7 before visiting the second seed, 1. The [cycle test](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/recursive-cte.sqltest#L101-L120)
+visits 1 through 9 and then 0. UNION discards the repeated 1.
+These thirteen reads and one rejection are separate from the 450 requests.
 
 ## Compound ordering
 

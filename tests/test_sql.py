@@ -187,6 +187,32 @@ class QueryTests(DatabaseCase):
             self.cli(prefix + page + ") SELECT x FROM seq LIMIT 1", error=True)
         self.cli(edge + "LIMIT 1 OFFSET 1) SELECT x FROM seq", error=True)
 
+    def test_recursive_cycles(self):
+        self.create("CREATE TABLE t(id INTEGER)")
+        # Turso recursive-cte-union-stops-cycle, plus collisions at enqueue,
+        # negative dividends, queue order and pages that skip a full cycle.
+        for seeds in ("(1)", "(3),(1),(3)", "(-8),(2),(0)"):
+            for step in ("(x+1)%10", "(x-2)%-7", "x+0", "(x+3)%6"):
+                for order in ("", " ORDER BY 1", " ORDER BY 1 DESC"):
+                    for page in ("", " LIMIT 0", " LIMIT 5 OFFSET 2", " LIMIT 3 OFFSET 20"):
+                        cte = f"WITH seq(x) AS (VALUES{seeds} UNION SELECT {step} FROM seq{order}{page}) "
+                        self.compare(cte + "SELECT x FROM seq", cte + "SELECT count(*),min(x),max(x),sum(x) FROM seq")
+        self.compare("WITH q AS (SELECT 1 AS n UNION SELECT (n+1)%10 FROM q) SELECT * FROM q",
+                     "WITH q(n) AS (VALUES(1) UNION SELECT n+1 FROM q WHERE n<3) SELECT * FROM q",
+                     "WITH q(n) AS (VALUES(1) UNION ALL SELECT (n+1)%3 FROM q LIMIT 10) SELECT * FROM q",
+                     "WITH q(n) AS (SELECT 1 UNION ALL SELECT 1 UNION SELECT n+1 FROM q WHERE n<4) SELECT * FROM q")
+
+    def test_recursive_cycle_limits(self):
+        self.create("CREATE TABLE t(id INTEGER)")
+        sql = "WITH seq(x) AS (VALUES(0) UNION SELECT (x+1)%{} FROM seq{}) SELECT count(*) FROM seq"
+        self.compare(sql.format(65536, ""), sql.format(65537, " LIMIT 65536"),
+                     sql.replace("UNION", "UNION ALL").format(2, " LIMIT 1000000"))
+        for modulus, page in ((65537, ""), (65537, " LIMIT 1 OFFSET 65536"), (0, "")):
+            self.cli(sql.format(modulus, page), error=True)
+        edge = sql.replace("VALUES(0)", "VALUES(9223372036854775807)")
+        self.compare(edge.format(2, " LIMIT 1"))
+        self.cli(edge.format(2, ""), error=True)
+
     def test_recursive_rejections(self):
         self.create("CREATE TABLE t(id INTEGER)")
         for seed, step, guard in ((0, "+0", "<1"), (0, "-1", "<1"), (0, "+1", ">-1"),
@@ -194,7 +220,7 @@ class QueryTests(DatabaseCase):
                                   (-2**63, "-1", ">=-9223372036854775808"), (0, "+1", "!=3")):
             self.cli(f"WITH RECURSIVE q(n) AS (VALUES({seed}) UNION ALL SELECT n{step} FROM q WHERE n{guard}) "
                      "SELECT n FROM q LIMIT 1", error=True)
-        for term in ("UNION SELECT n+1 FROM q WHERE n<3", "UNION ALL SELECT n+1 FROM q",
+        for term in ("UNION SELECT n+1 FROM q WHERE n!=3", "UNION ALL SELECT n+1 FROM q",
                      "UNION ALL SELECT n+1 FROM t WHERE n<3", "UNION ALL SELECT n*2 FROM q WHERE n<3",
                      "UNION ALL SELECT n+1 FROM q WHERE other<3"):
             self.cli(f"WITH RECURSIVE q(n) AS (VALUES(1) {term}) SELECT * FROM q", error=True)

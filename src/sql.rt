@@ -3419,7 +3419,80 @@ impl Priority {
     }
 }
 
+// UNION marks a key seen when queued, even if OFFSET later skips it.
+// The pending queue never grows beyond the seeds. UNION ALL with a
+// remainder needs the same scheduler but no retained keys.
+#[derive(Clone)]
+pub struct Recurrence {
+    pending: std::collections::BinaryHeap<(i128, i64)>,
+    seen: Option<std::collections::BTreeSet<i64>>,
+    serial: i128,
+    order: Option<bool>,
+    step: i128,
+    modulus: Option<i64>,
+    range: (i128, i128),
+    previous: Option<i64>,
+}
+
+impl Recurrence {
+    pub fn new(seeds: Vec<i64>, all: bool, order: Option<bool>, step: i128,
+               modulus: Option<i64>, guard: Option<(&str, i64)>) -> Check<Self> {
+        let mut range = (i64::MIN as i128, i64::MAX as i128);
+        if let Some((op, n)) = guard {
+            match op {
+                "<" => range.1 = n as i128 - 1,
+                "<=" => range.1 = n as i128,
+                ">" => range.0 = n as i128 + 1,
+                ">=" => range.0 = n as i128,
+                _ => return Err("expected a recursive range comparison"),
+            }
+        }
+        let mut queue = Self {
+            pending: std::collections::BinaryHeap::new(),
+            seen: if all { None } else { Some(std::collections::BTreeSet::new()) },
+            serial: 0, order, step, modulus, range, previous: None,
+        };
+        for n in seeds { queue.push(n)?; }
+        Ok(queue)
+    }
+
+    fn push(&mut self, n: i64) -> Check<()> {
+        if let Some(seen) = &mut self.seen {
+            if seen.len() == 65_536 && !seen.contains(&n) {
+                return Err("recursive UNION exceeds 65536 distinct keys");
+            }
+            if !seen.insert(n) { return Ok(()); }
+        }
+        let key = match self.order {
+            None => -self.serial,
+            Some(true) => n as i128,
+            Some(false) => -(n as i128),
+        };
+        self.serial += 1;
+        self.pending.push((key, n));
+        Ok(())
+    }
+
+    pub fn pop(&mut self) -> Check<Option<i64>> {
+        // Delay the step until another row is requested. LIMIT can stop
+        // on i64::MAX without ever evaluating its successor.
+        if let Some(n) = self.previous {
+            if self.range.0 <= n as i128 && n as i128 <= self.range.1 {
+                let value = n as i128 + self.step;
+                if value < i64::MIN as i128 || value > i64::MAX as i128 {
+                    return Err("recursive integer overflow");
+                }
+                let next = match self.modulus { Some(m) => value % m as i128, None => value };
+                self.push(next as i64)?;
+            }
+        }
+        self.previous = self.pending.pop().map(|(_, n)| n);
+        Ok(self.previous)
+    }
+}
+
 pub enum Rows {
+    Cycle { queue: Recurrence, length: usize },
     Priority { queue: Priority, length: usize },
     Values(Vec<Vec<Value>>),
     Series { seed: i64, step: i128, length: usize },

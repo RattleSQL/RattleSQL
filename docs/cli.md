@@ -3102,7 +3102,27 @@ nothing, even with a large offset. Negative limits are unsupported.
 The reader checks the entire range before the first callback, even with
 an outer LIMIT. It rejects nontermination, signed 64-bit overflow and
 more than one million generated rows. Sorting still has its own buffer
-limit. Graph traversal, multiple recursive terms and recursive UNION are unsupported.
+limit. Graph traversal and multiple recursive terms are unsupported.
+
+### Stopping a cycle
+
+With `UNION`, a value can enter the queue only once. This query returns
+**1, 3, 5**. The next step would return 1 again, so the queue empties.
+
+```sql
+WITH seq(x) AS (
+  VALUES(1) UNION SELECT (x + 2) % 6 FROM seq
+)
+SELECT x FROM seq;
+```
+
+With `UNION ALL`, the sequence repeats. Add `LIMIT 6` inside the CTE
+to get **1, 3, 5, 1, 3, 5**. For a remainder, put the addition or
+subtraction in parentheses and use a nonzero integer divisor.
+
+Recursive `UNION` remembers up to 65,536 distinct integers, including
+skipped values. Use VALUES for multiple seeds or join seed SELECTs with
+UNION ALL. The final UNION controls duplicate elimination during recursion.
 
 ### Stored views
 

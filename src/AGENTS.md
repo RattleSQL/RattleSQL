@@ -151,6 +151,10 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   Clip FIFO chains in seed order at a partial final round. Stream integer MIN/MAX only on the
   direct generator output. A projection may change storage class. Run test_priority_summaries.
   Test test_recursive_fifo_limits and test_recursive_fifo_pages when changing either side.
+  Recursive UNION records keys at enqueue, including skipped seeds. Keep the 65,536-key cap
+  independent of the work cap. Reuse Recurrence::pop for preflight and replay. Delay the successor
+  until the next pop so LIMIT can stop before overflow. Run test_recursive_cycle_pages and
+  test_recursive_cycle_limits. Leave plain UNION ALL on the arithmetic path.
   For recursive series, test the current row before adding the step. Check the final value in wide
   arithmetic before callbacks. Count skipped rows toward the generation cap, except when inner
   LIMIT 0 generates nothing. Never rely on an outer LIMIT for termination. Run test_sql -k recursive,

@@ -68,6 +68,24 @@ class TypedParameters(unittest.TestCase):
                     self.assertEqual(typed(rattlesql.query_image(self.image, sql, params)),
                                      typed(db.execute(sql, params)), (sql, params))
 
+    def test_recursive_cycle_pages(self):
+        rng = random.Random(418)
+        with closing(sqlite3.connect(self.path.as_uri() + "?mode=ro", uri=True)) as db:
+            for _ in range(500):
+                seeds = [rng.randrange(-9, 10) for _ in range(rng.randrange(1, 7))]
+                anchor = ",".join("(?)" for _ in seeds)
+                order = rng.choice(["", " ORDER BY 1", " ORDER BY 1 DESC"])
+                union = rng.choice(["UNION", "UNION ALL"])
+                prefix = (f"WITH seq(x) AS (VALUES{anchor} {union} SELECT (x+?)%? FROM seq "
+                          f"WHERE x<?{order} LIMIT ? OFFSET ?) ")
+                divisor = rng.choice([-1, 1]) * rng.randrange(1, 20)
+                params = seeds + [rng.randrange(-5, 6), divisor, rng.randrange(-3, 12),
+                                  rng.randrange(25), rng.randrange(15)]
+                for query in ("SELECT x FROM seq", "SELECT count(*),min(x),max(x),sum(x) FROM seq"):
+                    sql = prefix + query
+                    self.assertEqual(typed(rattlesql.query_image(self.image, sql, params)),
+                                     typed(db.execute(sql, params)), (sql, params))
+
     def test_recursive_step_order(self):
         # The queue contains at most one item. DESC must not reverse the output.
         with closing(sqlite3.connect(self.path.as_uri() + "?mode=ro", uri=True)) as db:
@@ -102,6 +120,11 @@ class TypedParameters(unittest.TestCase):
             self.assertFalse(visit(source, fifo, stop))
             self.assertEqual(ticks, [(1,), (10,), (2,)])
             self.assertEqual(read(source, fifo), [(1,), (10,), (2,), (3,)])
+            ticks.clear()
+            cycle = "WITH q(n) AS (VALUES(1) UNION SELECT (n+1)%4 FROM q) SELECT n FROM q"
+            self.assertFalse(visit(source, cycle, stop))
+            self.assertEqual(ticks, [(1,), (2,), (3,)])
+            self.assertEqual(read(source, cycle), [(1,), (2,), (3,), (0,)])
             self.assertEqual(read(source, series + "SELECT count(*) FROM seq", [1, 1000000]), [(1000000,)])
 
     def test_sqlite_results(self):

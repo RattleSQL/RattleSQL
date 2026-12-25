@@ -341,6 +341,12 @@ def parameter_cases(path):
         cases = [("SELECT id FROM names WHERE label LIKE ? ORDER BY id", [pattern])
                  for pattern in ("_", "A\0b", "é", "雪_", "%ow%", "", None)]
         cases.extend([
+            ("WITH q(n) AS (VALUES(?) UNION SELECT (n+?)%? FROM q) SELECT n FROM q", [1, 1, 10]),
+            ("WITH q AS (SELECT ? AS n UNION SELECT (n-?)%? FROM q) SELECT * FROM q", [-7, 2, -9]),
+            ("WITH q(n) AS (VALUES(?),(?),(?) UNION SELECT (n+?)%? FROM q ORDER BY 1 DESC "
+             "LIMIT ? OFFSET ?) SELECT n FROM q", [3, 1, 3, 1, 6, 4, 1]),
+            ("WITH q(n) AS (VALUES(?) UNION ALL SELECT (n+?)%? FROM q LIMIT ?) SELECT n FROM q", [1, 1, 3, 10]),
+            ("WITH q(n) AS (VALUES(?) UNION SELECT (n+0)%? FROM q) SELECT n FROM q", [-2**63, -1]),
             ("WITH q(n) AS (VALUES(0),(?) UNION ALL SELECT n+1 FROM q ORDER BY 1 LIMIT 2) SELECT n FROM q", [1]),
             ("WITH seq(x) AS (VALUES(?),(?) UNION ALL SELECT x+? FROM seq WHERE x<?) "
              "SELECT count(*),min(x),max(x),sum(x) FROM seq", [0, 1, 2, 999998]),
@@ -3050,6 +3056,10 @@ REJECTED = [
     ("SELECT json_remove(doc,?) FROM documents", ["$[-1]"]),
     ("SELECT json_remove(doc" + ",?" * 17 + ") FROM documents", ["$[0]"] * 17),
     ("SELECT json_remove(jsonb_group_array(id),?) FROM documents", ["$[0]"]),
+    ("WITH q(n) AS (VALUES(1) UNION SELECT (n+1)%? FROM q) SELECT n FROM q", [0]),
+    ("WITH q(n) AS (VALUES(1) UNION SELECT (n+1)%? FROM q) SELECT n FROM q LIMIT 1", [65537]),
+    ("WITH q(n) AS (VALUES(?) UNION SELECT (n+1)%3 FROM q) SELECT n FROM q", [2**63 - 1]),
+    ("WITH q(n) AS (VALUES(?) UNION SELECT (n+1)%3 FROM q ORDER BY n+1) SELECT n FROM q", [1]),
     ("WITH q(n) AS (VALUES(0),(?) UNION ALL SELECT n+1 FROM q LIMIT 4) SELECT n FROM q", [2**63 - 1]),
     ("WITH q(n) AS (VALUES(0),(?) UNION ALL SELECT n+1 FROM q LIMIT 4) SELECT n FROM q", [None]),
     ("WITH q(n) AS (VALUES(0),(?) UNION ALL SELECT n+2 FROM q WHERE n<?) SELECT n FROM q", [1, 999999]),

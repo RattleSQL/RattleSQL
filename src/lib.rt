@@ -430,7 +430,7 @@ impl Execution<'_> {
         // Only the direct output of a recursive integer generator guarantees
         // integer extrema. An intervening projection can change storage class.
         let series = inner.is_empty() && matches!(&self.plan.constants,
-            Some(sql::Rows::Series { .. } | sql::Rows::Queue { .. } | sql::Rows::Priority { .. }));
+            Some(sql::Rows::Cycle { .. } | sql::Rows::Series { .. } | sql::Rows::Queue { .. } | sql::Rows::Priority { .. }));
         let mut stream = outer.computed.as_ref().and_then(|plan| {
             let groups = plan.groups.as_ref()?;
             if series && plan.real.len() == 1 {
@@ -515,6 +515,16 @@ impl Execution<'_> {
                             let mut cells = Vec::new();
                             for value in row { cells.push(value.cell()); }
                             let flow = emit(&cells)?;
+                            matched += 1;
+                            if matches!(flow, tree::Flow::Done) { break; }
+                        }
+                    }
+                    sql::Rows::Cycle { queue, length } => {
+                        let mut pending = queue.clone();
+                        for i in 0..*length {
+                            let n = pending.pop()?.ok_or("short recursive queue")?;
+                            if i < b.offset { continue; }
+                            let flow = emit(&[Cell::Integer(n)])?;
                             matched += 1;
                             if matches!(flow, tree::Flow::Done) { break; }
                         }

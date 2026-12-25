@@ -200,7 +200,7 @@ def recursive_series(app, env, node, wheel, path):
     digest = "4b48a63581af3c80e3bb87f4cfa783c0bf5a5808d785e7b84cffe90a5ae04e21"
     text = corpus.source(url, digest).read_text(encoding="utf-8")
     names = ["recursive-cte-multiple-anchor-rows", "recursive-cte-multiple-anchor-arms",
-             "recursive-cte-order-alias-from-anchor", "recursive-cte-order-alias-from-recursive-term",
+             "recursive-cte-union-stops-cycle", "recursive-cte-order-alias-from-anchor", "recursive-cte-order-alias-from-recursive-term",
              "recursive-cte-order-qualified-expression", "recursive-cte-aliased-self-reference",
              "recursive-cte-order-is-priority-queue-not-final-sort"]
     pinned = [(name, query, []) for name, _, query in dialect.queries(text) if name in names]
@@ -228,7 +228,7 @@ def recursive_series(app, env, node, wheel, path):
             raise ValueError("SDK accepted a non-result recursive order key")
     if before != corpus.fingerprint(path) or any(path.parent.glob(path.name + "-*")):
         raise ValueError("recursive page snapshot changed")
-    print("Recursive series · CLI, Python, Node and pyturso matched SQLite on 5 pages and 7 queries · 1 invalid checked")
+    print("Recursive series · CLI, Python, Node and pyturso matched SQLite on 5 pages and 8 queries · 1 invalid checked")
 
 
 def sample(wheel, path):
