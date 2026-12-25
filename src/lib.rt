@@ -510,6 +510,20 @@ impl Execution<'_> {
                             if matches!(flow, tree::Flow::Done) { break; }
                         }
                     }
+                    sql::Rows::Queue { chains, step } => {
+                        let mut queue = std::collections::VecDeque::from(chains.clone());
+                        let mut skip = b.offset;
+                        // Preparation clipped the queue to OFFSET + LIMIT.
+                        while let Some((n, remaining)) = queue.pop_front() {
+                            if skip > 0 { skip -= 1; }
+                            else {
+                                let flow = emit(&[Cell::Integer(n)])?;
+                                matched += 1;
+                                if matches!(flow, tree::Flow::Done) { break; }
+                            }
+                            if remaining > 1 { queue.push_back(((n as i128 + *step) as i64, remaining - 1)); }
+                        }
+                    }
                     sql::Rows::Series { seed, step, length } => {
                         for i in (0..*length).skip(b.offset).take(b.limit) {
                             let n = *seed as i128 + i as i128 * *step;

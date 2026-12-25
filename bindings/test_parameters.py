@@ -38,6 +38,19 @@ class TypedParameters(unittest.TestCase):
                     self.assertEqual(typed(rattlesql.query_image(self.image, sql, params)),
                                      typed(db.execute(sql, params)))
 
+    def test_recursive_fifo_pages(self):
+        rng = random.Random(317)
+        with closing(sqlite3.connect(self.path.as_uri() + "?mode=ro", uri=True)) as db:
+            for _ in range(1000):
+                seeds = [rng.randrange(-12, 13) for _ in range(rng.randrange(2, 10))]
+                op = rng.choice(["<", "<=", ">", ">="])
+                anchor = ",".join("(?)" for _ in seeds)
+                sql = (f"WITH seq(x) AS (VALUES{anchor} UNION ALL SELECT x+? FROM seq "
+                       f"WHERE x{op}? LIMIT ? OFFSET ?) SELECT x FROM seq")
+                params = seeds + [rng.randrange(-4, 5), rng.randrange(-8, 9), rng.randrange(30), rng.randrange(20)]
+                self.assertEqual(typed(rattlesql.query_image(self.image, sql, params)),
+                                 typed(db.execute(sql, params)), (sql, params))
+
     def test_recursive_step_order(self):
         # The queue contains at most one item. DESC must not reverse the output.
         with closing(sqlite3.connect(self.path.as_uri() + "?mode=ro", uri=True)) as db:
@@ -67,6 +80,11 @@ class TypedParameters(unittest.TestCase):
             page = "WITH seq(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM seq LIMIT 4 OFFSET ?) "
             self.assertFalse(visit(source, page + "SELECT n FROM seq", stop, [999996]))
             self.assertEqual(ticks, [(999997,), (999998,), (999999,)])
+            ticks.clear()
+            fifo = "WITH seq(n) AS (VALUES(1),(10) UNION ALL SELECT n+1 FROM seq WHERE n<3) SELECT n FROM seq"
+            self.assertFalse(visit(source, fifo, stop))
+            self.assertEqual(ticks, [(1,), (10,), (2,)])
+            self.assertEqual(read(source, fifo), [(1,), (10,), (2,), (3,)])
             self.assertEqual(read(source, series + "SELECT count(*) FROM seq", [1, 1000000]), [(1000000,)])
 
     def test_sqlite_results(self):

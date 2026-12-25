@@ -65,7 +65,7 @@ class QueryTests(DatabaseCase):
                      "SELECT x FROM seq",
                      "WITH seq(x) AS (SELECT -9223372036854775808 UNION ALL SELECT x+1 FROM seq LIMIT 2) "
                      "SELECT x FROM seq")
-        for seed in ("SELECT 1,2", "SELECT 1.5", "SELECT id FROM t", "SELECT 1 UNION ALL SELECT 2"):
+        for seed in ("SELECT 1,2", "SELECT 1.5", "SELECT id FROM t", "SELECT 1 UNION ALL SELECT 2,3"):
             self.cli(f"WITH seq(x) AS ({seed} UNION ALL SELECT x+1 FROM seq WHERE x<4) SELECT * FROM seq",
                      error=True)
         for tail in ("ORDER BY x", "ORDER BY 2", "ORDER BY missing", "ORDER BY a, b", ""):
@@ -93,6 +93,40 @@ class QueryTests(DatabaseCase):
                                  ("n", "n", "s.n- -1"), ("n", "n", "s.id+1")):
             self.cli(f"WITH seq(n) AS (SELECT 1 UNION ALL SELECT {term}+1 FROM seq AS s "
                      f"WHERE {guard}<5 ORDER BY {key}) SELECT * FROM seq", error=True)
+
+    def test_recursive_multiple_seeds(self):
+        self.create("CREATE TABLE t(id INTEGER)")
+        # Turso multiple-anchor-rows and multiple-anchor-arms. Each round
+        # visits the surviving seeds in order, keeping duplicates.
+        for seeds in ((1, 10), (1, 1, 3), (5, -2, 0, 7)):
+            for anchor in ("VALUES" + ",".join(f"({n})" for n in seeds),
+                           " UNION ALL ".join(f"SELECT {n}" for n in seeds)):
+                for term in ("x+1 FROM seq WHERE x<3", "x-2 FROM seq WHERE x>=0", "x+0 FROM seq LIMIT 8"):
+                    for page in ("", " LIMIT 0", " LIMIT 5 OFFSET 2", " LIMIT 1 OFFSET 9"):
+                        if "LIMIT" in term and page:
+                            continue
+                        prefix = f"WITH seq(x) AS ({anchor} UNION ALL SELECT {term}{page}) "
+                        self.compare(prefix + "SELECT x FROM seq",
+                                     prefix + "SELECT x FROM seq WHERE x>0 ORDER BY x DESC LIMIT 3",
+                                     prefix + "SELECT count(*),sum(x) FROM seq")
+
+    def test_recursive_fifo_limits(self):
+        self.create("CREATE TABLE t(id INTEGER)")
+        prefix = "WITH seq(x) AS (VALUES(0),(1) UNION ALL SELECT x+2 FROM seq "
+        self.compare(prefix + "WHERE x<999998) SELECT count(*) FROM seq",
+                     prefix + "LIMIT 3 OFFSET 999997) SELECT x FROM seq")
+        for tail in ("WHERE x<999999", "LIMIT 1 OFFSET 1000000", "ORDER BY 1 LIMIT 5", ""):
+            self.cli(prefix + tail + ") SELECT x FROM seq LIMIT 1", error=True)
+        for values in (True, False):
+            def multi(count):
+                anchor = ("VALUES" + ",".join(["(1)"] * count) if values else
+                          " UNION ALL ".join(["SELECT 1"] * count))
+                return f"WITH seq(x) AS ({anchor} UNION ALL SELECT x+1 FROM seq WHERE x<2) SELECT count(*) FROM seq"
+            self.compare(multi(64))
+            self.cli(multi(65), error=True)
+        edge = prefix.replace("(1)", "(9223372036854775807)")
+        self.compare(edge + "LIMIT 3) SELECT x FROM seq")
+        self.cli(edge + "LIMIT 4) SELECT x FROM seq LIMIT 1", error=True)
 
     def test_recursive_pages(self):
         self.create("CREATE TABLE t(id INTEGER)")

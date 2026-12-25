@@ -341,6 +341,14 @@ def parameter_cases(path):
         cases = [("SELECT id FROM names WHERE label LIKE ? ORDER BY id", [pattern])
                  for pattern in ("_", "A\0b", "é", "雪_", "%ow%", "", None)]
         cases.extend([
+            ("WITH seq(x) AS (VALUES(?),(?),(?) UNION ALL SELECT x+? FROM seq WHERE x<? LIMIT ? OFFSET ?) "
+             "SELECT x FROM seq", [1, 10, 1, 1, 5, 5, 2]),
+            ("WITH seq AS (SELECT ? AS tick UNION ALL SELECT ? UNION ALL SELECT tick-? FROM seq WHERE tick>?) "
+             "SELECT * FROM seq", [7, 4, 2, 0]),
+            ("WITH seq(x) AS (VALUES(?),(?) UNION ALL SELECT x+1 FROM seq LIMIT ?) "
+             "SELECT x FROM seq", [0, 2**63 - 1, 3]),
+            ("WITH seq(x) AS (VALUES(?),(?) UNION ALL SELECT x+1 FROM seq LIMIT ?) "
+             "SELECT x FROM seq", [0, 2**63 - 1, 0]),
             ("WITH seq(x) AS (SELECT ? UNION ALL SELECT seq.x+1 FROM seq WHERE seq.x<? "
              "ORDER BY seq.x+1 DESC) SELECT * FROM seq", [1, 5]),
             ("WITH seq(x) AS (VALUES(?) UNION ALL SELECT s.x+? FROM seq AS s WHERE s.x<? "
@@ -3035,6 +3043,10 @@ REJECTED = [
     ("SELECT json_remove(doc,?) FROM documents", ["$[-1]"]),
     ("SELECT json_remove(doc" + ",?" * 17 + ") FROM documents", ["$[0]"] * 17),
     ("SELECT json_remove(jsonb_group_array(id),?) FROM documents", ["$[0]"]),
+    ("WITH q(n) AS (VALUES(0),(?) UNION ALL SELECT n+1 FROM q LIMIT 4) SELECT n FROM q", [2**63 - 1]),
+    ("WITH q(n) AS (VALUES(0),(?) UNION ALL SELECT n+1 FROM q LIMIT 4) SELECT n FROM q", [None]),
+    ("WITH q(n) AS (VALUES(0),(?) UNION ALL SELECT n+2 FROM q WHERE n<?) SELECT n FROM q", [1, 999999]),
+    ("WITH q(n) AS (VALUES(0),(?) UNION ALL SELECT n+1 FROM q ORDER BY 1 LIMIT 2) SELECT n FROM q", [1]),
     ("WITH q(n) AS (SELECT ? UNION ALL SELECT q.n+1 FROM q s LIMIT 2) SELECT n FROM q", [1]),
     ("WITH q(n) AS (SELECT ? UNION ALL SELECT s.n+1 FROM q s WHERE q.n<3) SELECT n FROM q", [1]),
     ("WITH q(n) AS (SELECT ? UNION ALL SELECT s.n+1 FROM q s ORDER BY s.n LIMIT 2) SELECT n FROM q", [1]),

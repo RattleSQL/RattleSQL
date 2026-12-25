@@ -143,7 +143,10 @@ queue orders by the seed alias descending.
 Two more pinned queries qualify the column with the CTE name or a table alias.
 For a step of `cnt.x + 1`, all engines accept `ORDER BY cnt.x + 1` and reject
 `ORDER BY cnt.x` because the input column alone is absent from the output.
-These nine reads and one rejection are separate from the 450 requests.
+
+Two [multiple-seed queries](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/recursive-cte.sqltest#L45-L75)
+use VALUES and SELECT to start the same queue. Both return 1, 10, 2, 3.
+These eleven reads and one rejection are separate from the 450 requests.
 
 ## Compound ordering
 

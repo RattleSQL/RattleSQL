@@ -3392,6 +3392,7 @@ impl HavingBinder<'_> {
 pub enum Rows {
     Values(Vec<Vec<Value>>),
     Series { seed: i64, step: i128, length: usize },
+    Queue { chains: Vec<(i64, usize)>, step: i128 },
 }
 
 pub struct Plan {

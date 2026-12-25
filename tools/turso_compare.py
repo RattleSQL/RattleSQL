@@ -199,12 +199,13 @@ def recursive_series(app, env, node, wheel, path):
     url = f"tursodatabase/turso/{dialect.PIN}/sqlite/conformance/sqlite-sqltests/recursive-cte.sqltest"
     digest = "4b48a63581af3c80e3bb87f4cfa783c0bf5a5808d785e7b84cffe90a5ae04e21"
     text = corpus.source(url, digest).read_text(encoding="utf-8")
-    names = ["recursive-cte-order-alias-from-anchor", "recursive-cte-order-alias-from-recursive-term",
+    names = ["recursive-cte-multiple-anchor-rows", "recursive-cte-multiple-anchor-arms",
+             "recursive-cte-order-alias-from-anchor", "recursive-cte-order-alias-from-recursive-term",
              "recursive-cte-order-qualified-expression", "recursive-cte-aliased-self-reference"]
-    aliases = [(name, query, []) for name, _, query in dialect.queries(text) if name in names]
-    if [case[0] for case in aliases] != names:
-        raise ValueError("changed recursive alias selection")
-    cases.extend(aliases)
+    pinned = [(name, query, []) for name, _, query in dialect.queries(text) if name in names]
+    if [case[0] for case in pinned] != names:
+        raise ValueError("changed recursive query selection")
+    cases.extend(pinned)
     invalid = "recursive-cte-order-qualified-non-result-column-errors"
     bad_sql, = [query for name, _, query in dialect.queries(text, errors=True) if name == invalid]
     before = corpus.fingerprint(path)
@@ -226,7 +227,7 @@ def recursive_series(app, env, node, wheel, path):
             raise ValueError("SDK accepted a non-result recursive order key")
     if before != corpus.fingerprint(path) or any(path.parent.glob(path.name + "-*")):
         raise ValueError("recursive page snapshot changed")
-    print("Recursive series · CLI, Python, Node and pyturso matched SQLite on 5 pages and 4 queries · 1 invalid checked")
+    print("Recursive series · CLI, Python, Node and pyturso matched SQLite on 5 pages and 6 queries · 1 invalid checked")
 
 
 def sample(wheel, path):

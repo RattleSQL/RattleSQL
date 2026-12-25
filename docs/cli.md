@@ -3018,6 +3018,8 @@ collation overrides in primary-key terms are unsupported on these tables.
 ### Recursive integer series
 
 On main, count a million integers without storing a million rows.
+Use `count(*)` alone here. Combining it with `min(n), max(n), sum(n)`
+in one query still buffers the input and stops at 65,536 rows.
 
 ```sql
 WITH RECURSIVE seq(n) AS (
@@ -3032,7 +3034,7 @@ The WHERE test applies to the current row. Starting at 1 with a step of 3
 and a test of `n < 6` gives **1, 4, 7**. The seed starts the series even
 if it fails the test.
 
-Use one named column, one integer seed and a step that adds or subtracts
+Use one named column, up to 64 integer seeds and a step that adds or subtracts
 an integer. The comparison can use `<`, `<=`, `>` or `>=`. Bind integers
 with `?` in statement order. As in [Turso’s series tests](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/recursive-cte.sqltest#L9-L37),
 the RECURSIVE keyword is optional.
@@ -3048,10 +3050,24 @@ SELECT n FROM seq;
 ```
 
 The alias `s` replaces `seq` inside the recursive step. A column list on
-the CTE overrides the seed alias. Inside the series, ORDER BY accepts
+the CTE overrides the seed alias. With one seed, the inner ORDER BY accepts
 position 1, an explicit AS alias from either SELECT or the same expression
 with a literal step, such as `s.n - 1`. Use an alias for a bound step.
-Only one row waits at a time, so use the outer ORDER BY to sort the result.
+Use the outer ORDER BY to sort the result.
+
+With several seeds, the next value joins the back of the queue.
+Here the first step adds 2 behind 10. The result is **1, 10, 2, 3**.
+
+```sql
+WITH seq(x) AS (
+  VALUES(1), (10) UNION ALL SELECT x + 1 FROM seq WHERE x < 3
+)
+SELECT x FROM seq;
+```
+
+You can also start with `SELECT 1 UNION ALL SELECT 10`. Duplicates
+keep their place. The reader keeps at most one pending row per seed.
+An inner ORDER BY with multiple seeds is unsupported.
 
 A LIMIT inside the series can replace the WHERE test. To get the two
 largest numbers on the second page, skip five steps and keep five rows.
@@ -3070,7 +3086,7 @@ nothing, even with a large offset. Negative limits are unsupported.
 The reader checks the entire range before the first callback, even with
 an outer LIMIT. It rejects nontermination, signed 64-bit overflow and
 more than one million generated rows. Sorting still has its own buffer
-limit. Graph traversal, multiple seeds and recursive UNION are unsupported.
+limit. Graph traversal, multiple recursive terms and recursive UNION are unsupported.
 
 ### Stored views
 
