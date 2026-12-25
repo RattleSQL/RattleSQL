@@ -1919,7 +1919,7 @@ Each CTE can appear once. On main, each input can read one table and use its
 [index](indexes.md#filtering-before-a-join) to fetch matching rows. The join sees
 only the projected columns, after each side applies its own LIMIT and OFFSET.
 A projected primary key can repeat and has no implicit rowid.
-See the [three results](dialect.md#joining-the-largest-albums).
+See the [three results](dialect.md#joining-the-largest-albums) or [join a hierarchy](#who-reports-to-adams).
 
 To find the previous ID, add an integer offset to one side of an equality
 between two declared rowid aliases.
@@ -3275,6 +3275,36 @@ SELECT id,depth FROM managers ORDER BY depth;
 ```
 
 This returns employee 8 at depth 0 and manager 6 at depth 1.
+
+### Who reports to Adams?
+
+Join the walk back to Chinook’s employee table to put names beside the
+depths. A zero cutoff expands just the starting employee.
+
+```sql
+WITH RECURSIVE team(n,d) AS (
+  VALUES(1,0)
+  UNION ALL
+  SELECT e.EmployeeId,t.d+1
+  FROM team t JOIN Employee e ON t.n=e.ReportsTo
+  WHERE t.d<=0
+)
+SELECT e.LastName,t.d
+FROM team t JOIN Employee e ON t.n=e.EmployeeId
+ORDER BY t.d,e.EmployeeId;
+```
+
+| LastName | d |
+| --- | ---: |
+| Adams | 0 |
+| Edwards | 1 |
+| Mitchell | 1 |
+
+A walk or an [integer series](#recursive-integer-series) can appear on
+either side of the outer join. The join reads the recursive result after
+its own pagination. Repeated IDs retain their separate matches. Each
+CTE can appear once in the outer query. The join buffers at most 65,536
+rows per input, even when the outer query requests just one result.
 
 ### Nearest root
 

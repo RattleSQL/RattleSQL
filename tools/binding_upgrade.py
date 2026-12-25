@@ -155,6 +155,9 @@ def preview_probes(app, db):
     record("WITH walk(n,d) AS (VALUES(?,0) UNION ALL SELECT f.parent,w.d+1 FROM walk w JOIN folders f "
            "ON w.n=f.id WHERE ?>=w.d AND f.parent IS NOT NULL ORDER BY 2,1 LIMIT ? OFFSET ?) "
            "SELECT n,d FROM walk", [5, 0, 3, 1], [(0, 1)])
+    record("WITH RECURSIVE tree(n,d) AS (VALUES(?,0) UNION ALL SELECT f.id,t.d+1 FROM tree t "
+           "JOIN folders f ON t.n=f.parent WHERE t.d<=?) SELECT f.parent,t.d FROM tree t "
+           "JOIN folders f ON t.n=f.id ORDER BY t.d,f.id", [-9, 1], [(None, 0), (-9, 1), (0, 2)])
     # After the expected refusals both engines must still accept a lookup.
     for key in (first, last):
         record("SELECT id,title FROM titles WHERE id=?", [key], [(key, title)], shared=True)

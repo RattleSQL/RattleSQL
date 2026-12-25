@@ -160,6 +160,28 @@ class TypedParameters(unittest.TestCase):
                 self.assertEqual(typed(rattlesql.query_image(image, sql, params)),
                                  typed(db.execute(sql, params)), (sql, params))
 
+    def test_recursive_join_pages(self):
+        rng = random.Random(513)
+        path = self.path.with_name("teams.db")
+        with closing(sqlite3.connect(path)) as db:
+            db.execute("CREATE TABLE staff(id INTEGER PRIMARY KEY, manager INTEGER, name TEXT)")
+            db.executemany("INSERT INTO staff VALUES(?,?,?)",
+                           [(i, rng.randrange(-20, 20), f"person {i}") for i in range(-20, 20)])
+            db.commit()
+        image = path.read_bytes()
+        with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as db:
+            for _ in range(500):
+                left, right = rng.sample(["team t", "staff s"], 2)
+                join = rng.choice(["JOIN", "LEFT JOIN", "RIGHT JOIN", "FULL JOIN"])
+                sql = ("WITH team(n,d) AS (VALUES(?,0),(?,0) UNION ALL SELECT id,d+1 FROM staff "
+                       "JOIN team ON staff.manager=team.n WHERE team.d<? ORDER BY 2,1 LIMIT ? OFFSET ?) "
+                       f"SELECT s.name,t.n,t.d FROM {left} {join} {right} ON s.id=t.n "
+                       "ORDER BY t.d,t.n,s.id LIMIT ? OFFSET ?")
+                params = [rng.randrange(-25, 25), rng.randrange(-25, 25), rng.randrange(8),
+                          rng.randrange(30), rng.randrange(4), rng.randrange(15), rng.randrange(5)]
+                self.assertEqual(typed(rattlesql.query_image(image, sql, params)),
+                                 typed(db.execute(sql, params)), (sql, params))
+
     def test_recursive_hierarchy_pages(self):
         rng = random.Random(511)
         path = self.path.with_name("hierarchy.db")

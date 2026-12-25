@@ -310,12 +310,27 @@ fn joins_results(query: &str) -> Check<bool> {
     Ok(joined.unwrap_or(false))
 }
 
+// A self-reference can occur on either side of a graph join. Use the
+// same recognition for direct reads and materialized join inputs.
+fn recursive_body(query: &str, name: &str) -> bool {
+    let mut probe = Tokens { rest: query };
+    (probe.eat("values") || probe.eat("select"))
+        && (from(query).name().is_ok_and(|s| s.eq_ignore_ascii_case(name)) || edge_source(query, name))
+}
+
 fn result_set(t: &mut Tokens<'_>, schema: &[Row], params: &[Cell<'_>], next: &mut usize,
-              columns: Option<Vec<String>>) -> Prepared<ResultSet> {
+              columns: Option<Vec<String>>, cte: Option<&str>) -> Prepared<ResultSet> {
     let (query, count) = t.body()?;
     let end = *next + count;
     let slice = params.get(*next..end).ok_or(PrepareError::Bind("missing parameter"))?;
     *next = end;
+    if let Some(name) = cte && recursive_body(query, name) {
+        let mut result = series(schema, query, name, columns, slice)?;
+        // All supported generators emit integer cells. Their IDs can repeat
+        // and have no physical rowid identity on either side of a join.
+        for domain in &mut result.types { domain.integer = true; }
+        return Ok(result);
+    }
     let ResultSet { plan, mut types } = base(schema, query, slice, columns)?;
     if let Some(sql::Rows::Values(rows)) = &plan.constants {
         // VALUES has no declared affinity. Prove compatibility with
@@ -335,7 +350,7 @@ fn result_set(t: &mut Tokens<'_>, schema: &[Row], params: &[Cell<'_>], next: &mu
 fn side(t: &mut Tokens<'_>, schema: &[Row], params: &[Cell<'_>], next: &mut usize,
         definitions: &mut [Definition]) -> Prepared<(sql::Input, Option<Plan>)> {
     let (result, name) = if t.rest.trim_start().starts_with('(') {
-        (result_set(t, schema, params, next, None)?, sql::alias(t, true)?.ok_or("joined subquery needs an alias")?)
+        (result_set(t, schema, params, next, None, None)?, sql::alias(t, true)?.ok_or("joined subquery needs an alias")?)
     } else {
         let saved = t.rest;
         let name = t.name()?;
@@ -360,12 +375,13 @@ pub fn joined(schema: &[Row], query: &str, params: &[Cell<'_>],
     // Bind CTE parameters in declaration order even when the join
     // uses the two sources in the opposite order.
     if t.eat("with") {
+        t.eat("recursive"); // A WITH RECURSIVE list may also contain ordinary CTEs.
         loop {
             let (name, columns) = cte_name(&mut t, schema)?;
             if definitions.len() == 2 || definitions.iter().any(|d| d.name.eq_ignore_ascii_case(&name)) {
                 return Err(PrepareError::Sql("expected one or two independent CTEs"));
             }
-            let result = result_set(&mut t, schema, params, &mut next, columns)?;
+            let result = result_set(&mut t, schema, params, &mut next, columns, Some(&name))?;
             definitions.push(Definition { name, result: Some(result) });
             if !t.eat(",") { break; }
         }
@@ -1128,9 +1144,7 @@ pub fn prepare(schema: &[Row], views: &[usize], query: &str, params: &[Cell<'_>]
         let (first, columns) = cte_name(&mut t, schema)?;
         let (sql, count) = t.body()?;
         let prefix = params.get(..count).ok_or(PrepareError::Bind("missing parameter"))?;
-        let mut probe = Tokens { rest: sql };
-        let linear = recursive || ((probe.eat("values") || probe.eat("select"))
-            && (from(sql).name().is_ok_and(|name| name.eq_ignore_ascii_case(&first)) || edge_source(sql, &first)));
+        let linear = recursive || recursive_body(sql, &first);
         let result = if linear { series(schema, sql, &first, columns, prefix)? }
                      else { base(schema, sql, prefix, columns)? };
         let mut chain = Chain { result, layers: Vec::new() };

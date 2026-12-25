@@ -388,6 +388,34 @@ class QueryTests(DatabaseCase):
         for bad in ("d<=2", "2>=d"):
             self.cli(walk.format(guard + " AND " + bad), error=True)
 
+    def test_recursive_graph_join(self):
+        self.create("""CREATE TABLE staff(id INTEGER PRIMARY KEY, manager INTEGER, name TEXT);
+            INSERT INTO staff VALUES(1,NULL,'boss'),(2,1,'Ada'),(3,1,'Bo'),(4,2,'Jo'),(5,4,NULL);""")
+        walk = ("WITH RECURSIVE team(n,d) AS (VALUES(1,0),(2,0),(99,0) UNION ALL "
+                "SELECT s.id,t.d+1 FROM team t JOIN staff s ON t.n=s.manager WHERE t.d<=1 "
+                "ORDER BY 2,1 LIMIT 8 OFFSET 1) ")
+        for prefix in (walk, walk.replace("RECURSIVE ", "").replace("UNION ALL", "UNION")):
+            for left, right in (("team t", "staff s"), ("staff s", "team t")):
+                for mode in ("JOIN", "LEFT JOIN", "RIGHT JOIN", "FULL JOIN"):
+                    tail = f" FROM {left} {mode} {right} ON t.n=s.id"
+                    self.compare(prefix + "SELECT t.n,t.d,s.name,s.id" + tail + " ORDER BY t.d,t.n,s.id",
+                                 prefix + "SELECT count(*)" + tail,
+                                 prefix + "SELECT s.name,t.d" + tail + " WHERE t.d>=1 ORDER BY t.d,t.n LIMIT 3")
+        self.compare(walk + "SELECT s.name,t.d FROM staff s JOIN team t ON s.id=t.n ORDER BY t.d,s.id",
+                     walk + "SELECT s.id,count(*) FROM team t JOIN staff s ON s.id=t.n GROUP BY s.id ORDER BY s.id")
+        for bad in ("SELECT t.rowid FROM team t JOIN staff s ON s.id=t.n",
+                    "SELECT t.n FROM team t JOIN team x ON t.n=x.n",
+                    "SELECT t.n FROM team t JOIN staff s ON s.id=team.n"):
+            self.cli(walk + bad, error=True)
+
+    def test_recursive_join_budget(self):
+        self.create("CREATE TABLE labels(id INTEGER PRIMARY KEY, label TEXT); INSERT INTO labels VALUES(1,'one');")
+        query = ("WITH seq(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM seq WHERE n<65536) "
+                 "SELECT count(*) FROM seq LEFT JOIN labels ON seq.n=labels.id")
+        self.compare(query)
+        self.cli(query.replace("65536", "65537"), error=True)
+        self.cli(query.replace("count(*)", "seq.n").replace("65536", "65537") + " LIMIT 1", error=True)
+
     def test_recursive_graph_pairs(self):
         self.create("""CREATE TABLE edge(parent INTEGER, child INTEGER);
             INSERT INTO edge VALUES(1,2),(1,3),(2,4),(3,4),(4,5),(5,1),(1,2);""")

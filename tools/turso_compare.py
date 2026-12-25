@@ -231,7 +231,12 @@ def recursive_series(app, env, node, wheel, path, graph):
                           "WITH team(n,d) AS (VALUES(?,0) UNION ALL SELECT e.ReportsTo,t.d+1 "
                           "FROM team t JOIN Employee e ON t.n=e.EmployeeId "
                           f"WHERE e.ReportsTo IS NOT NULL AND {guard} ORDER BY 2,1) SELECT n,d FROM team", [8, 0]))
-    if check(app, env, node, wheel, "Chinook hierarchy", path, hierarchy) != 64:
+    for source in ("team t JOIN Employee e", "Employee e JOIN team t"):
+        hierarchy.append((f"names from {source}", "WITH RECURSIVE team(n,d) AS (VALUES(?,0) UNION ALL "
+                          "SELECT e.EmployeeId,t.d+1 FROM team t JOIN Employee e ON t.n=e.ReportsTo "
+                          f"WHERE t.d<=?) SELECT e.LastName,t.d FROM {source} ON t.n=e.EmployeeId "
+                          "ORDER BY t.d,e.EmployeeId", [1, 0]))
+    if check(app, env, node, wheel, "Chinook hierarchy", path, hierarchy) != 70:
         raise ValueError("changed employee hierarchy")
     for mode in ("breadth-first", "depth-first"):
         traversal = "recursive-cte-graph-" + mode

@@ -352,6 +352,14 @@ def parameter_cases(path):
         cases.extend([
             ("WITH seq(x) AS (VALUES(?) UNION ALL SELECT x+? FROM seq WHERE x<? "
              "UNION ALL SELECT x+? FROM seq WHERE x<?) SELECT x FROM seq", [0, 1, 2, 10, 20]),
+            ("WITH RECURSIVE tree(n,d) AS (VALUES(?,0) UNION ALL SELECT f.id,t.d+1 FROM tree t "
+             "JOIN folders f ON t.n=f.parent WHERE t.d<=?) SELECT f.name,t.d FROM tree t "
+             "JOIN folders f ON t.n=f.id ORDER BY t.d,f.id LIMIT ? OFFSET ?", [-9, 1, 3, 1]),
+            ("WITH tree(n,d) AS (VALUES(?,0),(?,0) UNION SELECT f.id,t.d+1 FROM folders f "
+             "JOIN tree t ON t.n=f.parent WHERE t.d<?) SELECT f.name,t.d FROM folders f "
+             "LEFT JOIN tree t ON t.n=f.id ORDER BY f.id,t.d", [-9, 0, 2]),
+            ("WITH seq(n) AS (VALUES(?) UNION ALL SELECT n+1 FROM seq WHERE n<?) "
+             "SELECT seq.n,f.name FROM seq LEFT JOIN folders f ON f.id=seq.n ORDER BY seq.n", [-2, 1]),
             ("WITH p(n,d) AS (VALUES(?,0) UNION SELECT child,d+1 FROM edge JOIN p ON edge.parent=p.n "
              "WHERE ?>=p.d ORDER BY 2,1 LIMIT ? OFFSET ?) SELECT n,d FROM p", [1, 2**63 - 1, 6, 2]),
             ("WITH p(n,d) AS (VALUES(?,0) UNION ALL SELECT child,d+1 FROM edge JOIN p ON edge.parent=p.n "
@@ -2672,6 +2680,8 @@ def parameter_cases(path):
 # The storage class is only known while scanning. These statements
 # expose column names first and fail before delivering a single result row.
 DATA_ERRORS = [
+    ("WITH p(n) AS (VALUES(?) UNION SELECT child FROM broken_edge e JOIN p ON e.parent=p.n) "
+     "SELECT f.name FROM p JOIN folders f ON p.n=f.id LIMIT 1", [1], "name"),
     ("WITH p(n,d) AS (VALUES(?,0) UNION SELECT child,d+1 FROM edge JOIN p "
      "ON edge.parent=p.n) SELECT n FROM p LIMIT 1", [1], "n"),
     ("WITH p(n) AS (VALUES(?) UNION ALL SELECT child FROM edge JOIN p ON edge.parent=p.n) "

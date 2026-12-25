@@ -38,6 +38,18 @@ class Progress(unittest.TestCase):
             self.assertEqual(rows, expected)
         self.assertEqual(self.path.read_bytes(), image)
 
+    def test_recursive_join_progress(self):
+        sql = ("WITH seq(n) AS (VALUES(?) UNION ALL SELECT n+1 FROM seq WHERE n<512) "
+               "SELECT s.id FROM seq JOIN samples s ON seq.n=s.id ORDER BY s.id LIMIT 5")
+        for visit, source in [(rattlesql.visit, self.path), (rattlesql.visit_image, self.image)]:
+            events = []
+            self.assertFalse(visit(source, sql, self.fail, [0], on_columns=events.append,
+                                   on_progress=lambda n: events.append(n) or n < 6, every=2))
+            self.assertEqual(events, [("id",), 2, 4, 6])
+            rows = []
+            self.assertTrue(visit(source, sql, rows.append, [0]))
+            self.assertEqual(rows, [(i,) for i in range(5)])
+
     def test_hidden_group_key_progress(self):
         # All five requested rows are known well before the last index page.
         # Cancellation must still interrupt validation before any row escapes.
