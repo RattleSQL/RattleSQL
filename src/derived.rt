@@ -327,6 +327,15 @@ fn recursive_body(query: &str, name: &str) -> bool {
         && (from(query).name().is_ok_and(|s| s.eq_ignore_ascii_case(name)) || edge_source(query, name))
 }
 
+// WITH RECURSIVE applies to the whole list. Only a self-referencing
+// definition needs a generator. A dependent SELECT consumes its output
+// through Chain::add, without expanding or re-running the generator.
+fn producer(schema: &[Row], query: &str, name: &str, columns: Option<Vec<String>>,
+            params: &[Cell<'_>]) -> Prepared<ResultSet> {
+    if recursive_body(query, name) { series(schema, query, name, columns, params) }
+    else { base(schema, query, params, columns) }
+}
+
 fn result_set(t: &mut Tokens<'_>, schema: &[Row], params: &[Cell<'_>], next: &mut usize,
               columns: Option<Vec<String>>, cte: Option<&str>) -> Prepared<ResultSet> {
     let (query, count) = t.body()?;
@@ -1175,18 +1184,16 @@ pub fn prepare(schema: &[Row], views: &[usize], query: &str, params: &[Cell<'_>]
     let source_start = if !views.is_empty() || query.contains('(') { from(query).rest } else { "" };
     let mut fence = false;
     let (mut chain, items, source, next) = if t.eat("with") {
-        let recursive = t.eat("recursive");
+        t.eat("recursive");
         let (first, columns, first_hint) = cte_name(&mut t, schema)?;
         fence = first_hint;
         let (sql, count) = t.body()?;
         let prefix = params.get(..count).ok_or(PrepareError::Bind("missing parameter"))?;
-        let linear = recursive || recursive_body(sql, &first);
-        let result = if linear { series(schema, sql, &first, columns, prefix)? }
-                     else { base(schema, sql, prefix, columns)? };
+        let result = producer(schema, sql, &first, columns, prefix)?;
         let mut chain = Chain { result, layers: Vec::new() };
         let mut next = count;
         let mut second = None;
-        if !linear && t.eat(",") {
+        if t.eat(",") {
             let (name, columns, materialized) = cte_name(&mut t, schema)?;
             if name.eq_ignore_ascii_case(&first) { return Err(PrepareError::Sql("duplicate CTE name")); }
             let (sql, n) = t.body()?;
@@ -1205,7 +1212,8 @@ pub fn prepare(schema: &[Row], views: &[usize], query: &str, params: &[Cell<'_>]
             } else {
                 // Validate and bind an independent CTE even if unused.
                 // Only the referenced plan reaches the executor.
-                second = Some((name, materialized, Some(base(schema, sql, slice, columns)?)));
+                let result = producer(schema, sql, &name, columns, slice)?;
+                second = Some((name, materialized, Some(result)));
             }
         }
         let items = outputs(&mut t, params, &mut next)?;

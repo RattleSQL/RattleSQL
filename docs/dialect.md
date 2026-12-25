@@ -193,7 +193,9 @@ just 8. An inclusive zero limit adds 6. Two [employee name queries](cli.md#who-r
 reverse the outer join order and return the same three names and depths.
 Two [self-joins](cli.md#which-employees-appear-at-two-depths) start at 1, 2 and 2.
 Matching visits by employee yields 9 pairs with UNION and 23 with UNION ALL.
-The 20 hierarchy queries compare 102 rows in total.
+Three [level counts](cli.md#how-large-is-each-level) group the walk in a second CTE.
+Plain AS, AS MATERIALIZED and AS NOT MATERIALIZED each return two employees
+at depth one and five at depth two. The 23 hierarchy queries compare 108 rows in total.
 
 On the pinned diamond, two distinct-pair walks return 12 and 6 rows.
 A [nearest-root query](cli.md#nearest-root) groups the visits by node.

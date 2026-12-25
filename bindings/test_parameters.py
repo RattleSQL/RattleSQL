@@ -194,6 +194,24 @@ class TypedParameters(unittest.TestCase):
                     self.assertEqual(typed(rattlesql.query_image(image, query, params)),
                                      typed(db.execute(query, params)), (query, params))
 
+    def test_recursive_chain_pages(self):
+        rng = random.Random(516)
+        image = self.path.read_bytes()
+        hints = ("", "MATERIALIZED", "NOT MATERIALIZED")
+        with closing(sqlite3.connect(self.path.as_uri() + "?mode=ro", uri=True)) as db:
+            for _ in range(1000):
+                mode = rng.choice(("UNION", "UNION ALL"))
+                sql = (f"WITH RECURSIVE q(n,d) AS {rng.choice(hints)} (VALUES(?,0) {mode} "
+                       "SELECT child,d+1 FROM edge JOIN q ON edge.parent=q.n WHERE q.d<? "
+                       "ORDER BY 2,1 LIMIT ? OFFSET ?), "
+                       f"levels(depth,people) AS {rng.choice(hints)} (SELECT d,count(*) FROM q "
+                       "WHERE d>=? GROUP BY d ORDER BY d DESC LIMIT ? OFFSET ?) "
+                       "SELECT depth,people FROM levels ORDER BY depth LIMIT ? OFFSET ?")
+                args = [rng.randrange(1, 7), rng.randrange(10), rng.randrange(60), rng.randrange(4),
+                        rng.randrange(3), rng.randrange(1, 10), rng.randrange(3), rng.randrange(7), rng.randrange(3)]
+                self.assertEqual(typed(rattlesql.query_image(image, sql, args)),
+                                 typed(db.execute(sql, args)), (sql, args))
+
     def test_recursive_join_pages(self):
         rng = random.Random(513)
         path = self.path.with_name("teams.db")

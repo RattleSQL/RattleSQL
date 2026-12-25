@@ -50,6 +50,46 @@ class QueryTests(DatabaseCase):
                         self.compare(prefix + "SELECT n FROM q ORDER BY n",
                                      prefix + "SELECT q.n AS k FROM q WHERE n>=0 ORDER BY k DESC LIMIT 3 OFFSET 1")
 
+    def test_recursive_chain(self):
+        self.create("""CREATE TABLE edge(parent INTEGER,child INTEGER);
+            INSERT INTO edge VALUES(1,2),(1,3),(2,4),(3,4),(4,1),(1,2);""")
+        for keyword in ("WITH", "WITH RECURSIVE"):
+            for mode in ("UNION", "UNION ALL"):
+                for first in ("", "MATERIALIZED", "NOT MATERIALIZED"):
+                    for second in ("", "MATERIALIZED", "NOT MATERIALIZED"):
+                        walk = (f"{keyword} path(n,d) AS {first} (VALUES(1,0) {mode} "
+                                "SELECT e.child,p.d+1 FROM path p JOIN edge e ON p.n=e.parent "
+                                "WHERE p.d<5 ORDER BY 2,1 LIMIT 40 OFFSET 1), ")
+                        levels = (walk + f"levels(depth,people) AS {second} (SELECT d,count(*) FROM path "
+                                  "GROUP BY d ORDER BY d DESC LIMIT 4 OFFSET 1) ")
+                        self.compare(levels + "SELECT depth,people FROM levels ORDER BY depth LIMIT 2 OFFSET 1",
+                                     levels + "SELECT count(*) FROM levels WHERE people>1",
+                                     walk + f"ids AS {second} (SELECT DISTINCT n FROM path) SELECT n FROM ids ORDER BY n")
+        # WITH RECURSIVE is a list modifier. Independent definitions can
+        # have different kinds and only the requested result is executed.
+        self.compare("WITH RECURSIVE x AS (SELECT parent FROM edge), "
+                     "y(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM y WHERE n<4) SELECT n FROM y",
+                     "WITH RECURSIVE x AS (SELECT parent FROM edge), y AS (SELECT parent FROM x) "
+                     "SELECT count(*) FROM y")
+        prefix = "WITH RECURSIVE q(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM q WHERE n<4), "
+        for bad in ("q AS (SELECT n FROM q) SELECT * FROM q",
+                    "p AS (SELECT n FROM q UNION ALL SELECT n+1 FROM p WHERE n<7) SELECT * FROM p",
+                    "p AS (SELECT q.n FROM q x) SELECT * FROM p",
+                    "p AS (SELECT n FROM q) SELECT * FROM q",
+                    "p AS (SELECT n FROM q), r AS (SELECT n FROM p) SELECT * FROM r"):
+            self.cli(prefix + bad, error=True)
+
+    def test_recursive_chain_limits(self):
+        self.create("CREATE TABLE t(id INTEGER)")
+        sql = ("WITH q(n) AS {} (VALUES(1) UNION ALL SELECT n+1 FROM q WHERE n<65537), "
+               "page AS {} (SELECT n FROM q LIMIT 2) SELECT n FROM page LIMIT 1")
+        self.compare(sql.format("NOT MATERIALIZED", "MATERIALIZED"),
+                     sql.format("MATERIALIZED", "").replace("65537", "65536"))
+        self.cli(sql.format("MATERIALIZED", "NOT MATERIALIZED"), error=True)
+        self.cli(sql.format("", "MATERIALIZED").replace(" LIMIT 2", ""), error=True)
+        self.compare("WITH q(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM q WHERE n<1000000), "
+                     "summary(total) AS MATERIALIZED (SELECT count(*) FROM q) SELECT total FROM summary")
+
     def test_recursive_select_seeds(self):
         self.create("CREATE TABLE t(id INTEGER)")
         # Turso recursive-cte-order-alias-from-anchor and -from-recursive-term.

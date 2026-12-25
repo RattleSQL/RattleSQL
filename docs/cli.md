@@ -1426,8 +1426,9 @@ The third request is the second occurrence of track 1. A window sees the inner
 query’s completed page and the rows that pass the outer WHERE. The outer ORDER BY
 and LIMIT run after the window. A subquery has no implicit rowid.
 
-Nest up to two subqueries in FROM or chain two nonrecursive common table
-expressions (CTEs). Each outer SELECT can apply the column functions above, rename columns with AS, expand
+Nest up to two subqueries in FROM or chain two common table
+expressions (CTEs). The first can be a [recursive walk](#how-large-is-each-level).
+Each outer SELECT can apply the column functions above, rename columns with AS, expand
 `*` or count the returned rows with `count(*)` or `count(1)`. It accepts one
 WHERE test on an inner result column or a [remainder](#floating-point-remainder)
 of projected values, followed by an optional LIMIT and OFFSET.
@@ -3342,6 +3343,29 @@ ORDER BY t.d,e.EmployeeId;
 A walk or an [integer series](#recursive-integer-series) can appear on
 either side of the outer join. The join reads the recursive result after
 its own pagination. Repeated IDs retain their separate matches.
+
+### How large is each level?
+
+Start with Adams in Chinook. The first CTE follows reporting lines.
+The second counts employees at each depth. Skip Adams with `OFFSET 1`.
+
+```sql
+WITH RECURSIVE team(n,d) AS (
+  VALUES(1,0)
+  UNION ALL
+  SELECT e.EmployeeId,t.d+1
+  FROM team t JOIN Employee e ON t.n=e.ReportsTo
+  WHERE t.d<4
+), levels(depth,people) AS (
+  SELECT d,count(*) FROM team GROUP BY d
+)
+SELECT depth,people FROM levels ORDER BY depth LIMIT 3 OFFSET 1;
+```
+
+Two employees report directly to Adams and five report to those two.
+On graphs with multiple paths, `UNION ALL` counts visits. Use `UNION`
+to count each employee once per depth. Keep the depth bound on cyclic
+graphs because the same employee can reappear at a new depth.
 
 ### Which employees appear at two depths?
 

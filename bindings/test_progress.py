@@ -51,6 +51,19 @@ class Progress(unittest.TestCase):
         self.assertTrue(visits[0])
         self.assertEqual(*visits)
 
+        chain = (prefix + ", summary(total) AS MATERIALIZED (SELECT count(*) FROM q) "
+                 "SELECT total FROM summary")
+        for visit, source in [(rattlesql.visit, self.path), (rattlesql.visit_image, image)]:
+            events = []
+            self.assertFalse(visit(source, chain, self.fail, [0], on_columns=events.append,
+                                   on_progress=lambda n: events.append(n) or n < 6, every=2))
+            self.assertEqual(events, [("total",), 2, 4, 6])
+            rows, pages = [], []
+            self.assertTrue(visit(source, chain, rows.append, [0],
+                                  on_progress=lambda n: pages.append(n) or True, every=1))
+            self.assertEqual(rows, [(514,)])
+            self.assertEqual(pages, visits[0])
+
     def test_materialized_progress(self):
         sql = "WITH q AS {} (SELECT id FROM samples) SELECT id FROM q LIMIT ?"
         for visit, source in [(rattlesql.visit, self.path), (rattlesql.visit_image, self.image)]:

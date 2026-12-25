@@ -143,6 +143,9 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   Bind stored views with no caller parameters through sql::parse on physical tables only. Never recurse
   through derived::prepare. Preserve declared column spelling for views and written spelling for subqueries.
   Run test_stored_views, test_view_boundaries and make bindings-test.
+  Classify each independent definition by self-reference, even under WITH RECURSIVE. Use Chain::add
+  for a dependent SELECT so it consumes the first page once. Run test_recursive_chain and
+  test_recursive_chain_pages for depth groups, duplicate paths, parameter slices and mixed hints.
   Share recursive_body between joined and standalone CTEs. Joined generators promise integer cells,
   never rowid uniqueness. Revisit result_set before adding other types. Run test_recursive_graph_join,
   test_recursive_join_budget and test_recursive_join_pages.
