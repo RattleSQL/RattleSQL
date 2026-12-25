@@ -403,8 +403,18 @@ class QueryTests(DatabaseCase):
                                  prefix + "SELECT s.name,t.d" + tail + " WHERE t.d>=1 ORDER BY t.d,t.n LIMIT 3")
         self.compare(walk + "SELECT s.name,t.d FROM staff s JOIN team t ON s.id=t.n ORDER BY t.d,s.id",
                      walk + "SELECT s.id,count(*) FROM team t JOIN staff s ON s.id=t.n GROUP BY s.id ORDER BY s.id")
+        for prefix in (walk, walk.replace("UNION ALL", "UNION")):
+            for mode in ("JOIN", "LEFT JOIN", "RIGHT JOIN", "FULL JOIN"):
+                source = f" FROM team t {mode} TEAM x ON t.n=x.n"
+                self.compare(prefix + "SELECT t.n,t.d,x.d" + source + " ORDER BY t.n,t.d,x.d",
+                             prefix + "SELECT count(*)" + source,
+                             prefix + "SELECT t.n,x.d" + source + " WHERE t.d=1 ORDER BY t.n,x.d",
+                             prefix + "SELECT t.n,x.n" + source + " AND x.d=1 ORDER BY t.n,x.n")
         for bad in ("SELECT t.rowid FROM team t JOIN staff s ON s.id=t.n",
-                    "SELECT t.n FROM team t JOIN team x ON t.n=x.n",
+                    "SELECT t.n FROM team t JOIN team x ON t.n<x.n",
+                    "SELECT t.n FROM team t CROSS JOIN team x",
+                    "SELECT t.n FROM team t JOIN team t ON t.n=t.n",
+                    "SELECT n FROM team t JOIN team x ON t.n=x.n",
                     "SELECT t.n FROM team t JOIN staff s ON s.id=team.n"):
             self.cli(walk + bad, error=True)
 
@@ -415,6 +425,12 @@ class QueryTests(DatabaseCase):
         self.compare(query)
         self.cli(query.replace("65536", "65537"), error=True)
         self.cli(query.replace("count(*)", "seq.n").replace("65536", "65537") + " LIMIT 1", error=True)
+
+        pairs = ("WITH q(n) AS (VALUES(0) UNION ALL SELECT (n+1)%1 FROM q LIMIT 256) "
+                 "SELECT count(*) FROM q a JOIN q b ON a.n=b.n")
+        self.compare(pairs, pairs.replace("256", "0"))
+        self.cli(pairs.replace("256", "257"), error=True)
+        self.cli(pairs.replace("256", "65537").replace("count(*)", "a.n") + " LIMIT 1", error=True)
 
     def test_recursive_graph_pairs(self):
         self.create("""CREATE TABLE edge(parent INTEGER, child INTEGER);

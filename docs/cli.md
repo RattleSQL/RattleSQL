@@ -1915,7 +1915,7 @@ ORDER BY q.tracks DESC, a.AlbumId;
 ```
 
 Use an alias for each inline query or name up to two independent CTEs.
-Each CTE can appear once. On main, each input can read one table and use its
+Each ordinary CTE can appear once. On main, each input can read one table and use its
 [index](indexes.md#filtering-before-a-join) to fetch matching rows. The join sees
 only the projected columns, after each side applies its own LIMIT and OFFSET.
 A projected primary key can repeat and has no implicit rowid.
@@ -3302,9 +3302,32 @@ ORDER BY t.d,e.EmployeeId;
 
 A walk or an [integer series](#recursive-integer-series) can appear on
 either side of the outer join. The join reads the recursive result after
-its own pagination. Repeated IDs retain their separate matches. Each
-CTE can appear once in the outer query. The join buffers at most 65,536
-rows per input, even when the outer query requests just one result.
+its own pagination. Repeated IDs retain their separate matches.
+
+### Which employees appear at two depths?
+
+Start at Adams (1) and Edwards (2). Edwards is also a direct report of
+Adams. Join the walk to itself to find employees who are both a starting
+point and a direct report.
+
+```sql
+WITH RECURSIVE team(n,d) AS (
+  VALUES(1,0),(2,0)
+  UNION ALL
+  SELECT e.EmployeeId,t.d+1
+  FROM team t JOIN Employee e ON t.n=e.ReportsTo
+  WHERE t.d<=0
+)
+SELECT a.n,a.d,b.d
+FROM team a JOIN team b ON a.n=b.n
+WHERE a.d=0 AND b.d=1;
+```
+
+The result is `2, 0, 1`. Both aliases read one buffered result. Each pair
+of visits counts separately, so three visits to one employee yield nine
+pairs before filtering. On main, recursive self-joins require an equality
+key. The limits are 65,536 rows per input and 65,536 candidate pairs.
+An outer LIMIT does not shrink the input buffer.
 
 ### Nearest root
 

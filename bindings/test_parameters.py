@@ -173,14 +173,21 @@ class TypedParameters(unittest.TestCase):
             for _ in range(500):
                 left, right = rng.sample(["team t", "staff s"], 2)
                 join = rng.choice(["JOIN", "LEFT JOIN", "RIGHT JOIN", "FULL JOIN"])
-                sql = ("WITH team(n,d) AS (VALUES(?,0),(?,0) UNION ALL SELECT id,d+1 FROM staff "
-                       "JOIN team ON staff.manager=team.n WHERE team.d<? ORDER BY 2,1 LIMIT ? OFFSET ?) "
-                       f"SELECT s.name,t.n,t.d FROM {left} {join} {right} ON s.id=t.n "
+                prefix = ("WITH team(n,d) AS (VALUES(?,0),(?,0) UNION ALL SELECT id,d+1 FROM staff "
+                          "JOIN team ON staff.manager=team.n WHERE team.d<? ORDER BY 2,1 LIMIT ? OFFSET ?) ")
+                sql = (prefix + f"SELECT s.name,t.n,t.d FROM {left} {join} {right} ON s.id=t.n "
                        "ORDER BY t.d,t.n,s.id LIMIT ? OFFSET ?")
                 params = [rng.randrange(-25, 25), rng.randrange(-25, 25), rng.randrange(8),
                           rng.randrange(30), rng.randrange(4), rng.randrange(15), rng.randrange(5)]
                 self.assertEqual(typed(rattlesql.query_image(image, sql, params)),
                                  typed(db.execute(sql, params)), (sql, params))
+
+                # Reuse the exact same page, with independent filters on its two aliases.
+                pair = (prefix + f"SELECT a.n,b.d FROM team a {join} team b ON a.n=b.n AND b.d=? "
+                        "WHERE a.d=? ORDER BY a.n,b.d LIMIT ? OFFSET ?")
+                args = params[:5] + [rng.randrange(3), rng.randrange(3)] + params[5:]
+                self.assertEqual(typed(rattlesql.query_image(image, pair, args)),
+                                 typed(db.execute(pair, args)), (pair, args))
 
     def test_recursive_hierarchy_pages(self):
         rng = random.Random(511)

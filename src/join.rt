@@ -161,7 +161,7 @@ impl Link {
                 else { Probes::Points(keys.into_iter().map(Value::Integer).collect()) }))
     }
 
-    fn input(&self, db: &Snapshot, plan: &Plan, left: bool, source: Option<&Plan>, probes: Option<Probes>,
+    fn input(&self, db: &Snapshot, plan: &Plan, left: bool, shared: bool, source: Option<&Plan>, probes: Option<Probes>,
              progress: Option<Progress<'_>>, prior: usize) -> Check<(Buffer, Stats)> {
         let b = &plan.bounds;
         let (root, id, start, end) = if left {
@@ -176,7 +176,7 @@ impl Link {
         // a NULL row that passes WHERE. A later RIGHT or FULL join can
         // also null out the entire prefix.
         let preserve = plan.join.as_ref().is_some_and(|j| j.links.iter().any(|s| s.keep_right));
-        let filter = if !preserve && (left || !self.keep_left) {
+        let filter = if !shared && !preserve && (left || !self.keep_left) {
             local_test(b, start, end, id, &mut scan)?
         } else { None };
         if b.limit == 0 || b.low > b.high { scan.limit = 0; }
@@ -195,7 +195,7 @@ impl Link {
                 }
                 let mut fields = Vec::new();
                 for (i, cell) in cells.iter().enumerate() {
-                    fields.push(if scan.selected[i] { crate::derived::borrowed(cell) } else { crate::Cell::Null });
+                    fields.push(if shared || scan.selected[i] { crate::derived::borrowed(cell) } else { crate::Cell::Null });
                 }
                 buffer.push_cells(&fields)?;
                 Ok(tree::Flow::More)
@@ -399,7 +399,9 @@ impl Join {
         };
         let lhs = inputs.and_then(|p| p.left.as_ref());
         let rhs = inputs.and_then(|p| p.right.as_ref());
-        let (mut left, mut stats) = self.links[0].input(db, plan, true, lhs, None, first, prior)?;
+        // Either alias may need a column or row hidden by the other.
+        let shared = inputs.is_some_and(|p| p.reuse_left);
+        let (mut left, mut stats) = self.links[0].input(db, plan, true, shared, lhs, None, first, prior)?;
         // Each derived input may probe an index and then its table.
         // Both roots contribute to the next input's progress offset.
         let mut visited = prior + stats.visits();
@@ -413,15 +415,23 @@ impl Join {
                 Some(p) => Some(Progress { every: p.every, callback: &mut *p.callback }),
                 None => None,
             };
-            let probes = if rhs.is_none() { step.probes(&left)? } else { None };
-            let (right, next) = step.input(db, plan, false, rhs, probes, callback, visited)?;
-            visited += next.visits();
-            stats.append_scans(next);
+            // Reuse positions in the immutable left buffer. Each alias still
+            // has its own slots, and every duplicate pair consumes budget.
+            let loaded = if shared {
+                None
+            } else {
+                let probes = if rhs.is_none() { step.probes(&left)? } else { None };
+                let (buffer, next) = step.input(db, plan, false, false, rhs, probes, callback, visited)?;
+                visited += next.visits();
+                stats.append_scans(next);
+                Some(buffer)
+            };
+            let right = loaded.as_ref().unwrap_or(&left);
             // Each intermediate result has the same row and field limits
             // as a sort. Charge failed candidates and payload across all
             // steps. Apply WHERE and the result window only at the end.
             let mut prefix = Buffer::new();
-            step.combine(&left, &right, &plan.real, &mut pairs, &mut room, |row| {
+            step.combine(&left, right, &plan.real, &mut pairs, &mut room, |row| {
                 // The sort can append fields after the last join step.
                 if i + 1 < self.links.len() {
                     prefix.push(row, step.end)?;

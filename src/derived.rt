@@ -266,6 +266,7 @@ fn combine(skip: &mut usize, take: &mut usize, outer: &mut Outer) {
 pub struct Inputs {
     pub left: Option<Plan>,
     pub right: Option<Plan>,
+    pub reuse_left: bool,
 }
 
 struct ResultSet {
@@ -348,7 +349,7 @@ fn result_set(t: &mut Tokens<'_>, schema: &[Row], params: &[Cell<'_>], next: &mu
 }
 
 fn side(t: &mut Tokens<'_>, schema: &[Row], params: &[Cell<'_>], next: &mut usize,
-        definitions: &mut [Definition]) -> Prepared<(sql::Input, Option<Plan>)> {
+        definitions: &mut [Definition]) -> Prepared<(sql::Input, Option<ResultSet>)> {
     let (result, name) = if t.rest.trim_start().starts_with('(') {
         (result_set(t, schema, params, next, None, None)?, sql::alias(t, true)?.ok_or("joined subquery needs an alias")?)
     } else {
@@ -363,7 +364,7 @@ fn side(t: &mut Tokens<'_>, schema: &[Row], params: &[Cell<'_>], next: &mut usiz
     };
     if name.is_empty() { return Err(PrepareError::Sql("empty subquery alias")); }
     let input = sql::result_input(result.plan.root, name, &result.plan.column_names, &result.types)?;
-    Ok((input, Some(result.plan)))
+    Ok((input, Some(result)))
 }
 
 pub fn joined(schema: &[Row], query: &str, params: &[Cell<'_>],
@@ -389,10 +390,30 @@ pub fn joined(schema: &[Row], query: &str, params: &[Cell<'_>],
     let (items, distinct) = outputs(&mut t, params, &mut next)?;
     let (input, left) = side(&mut t, schema, params, &mut next, &mut definitions)?;
     let mode = sql::join_keyword(&mut t)?.ok_or("expected a join")?;
-    let (other, right) = side(&mut t, schema, params, &mut next, &mut definitions)?;
+    // Only a named left CTE has consumed a definition. Resolve the second
+    // alias independently, keeping one generator and one parameter slice.
+    let mut probe = Tokens { rest: t.rest };
+    let reuse_left = probe.name().is_ok_and(|name| definitions.iter().any(|d|
+        d.result.is_none() && d.name.eq_ignore_ascii_case(&name)));
+    let (other, right) = if reuse_left {
+        let source = left.as_ref().ok_or("missing left CTE")?;
+        if matches!(&source.plan.constants, None | Some(sql::Rows::Values(_))) {
+            return Err(PrepareError::Sql("expected a recursive CTE"));
+        }
+        let name = t.name()?;
+        let alias = sql::alias(&mut t, true)?.unwrap_or(name);
+        if alias.is_empty() { return Err(PrepareError::Sql("empty subquery alias")); }
+        (sql::result_input(source.plan.root, alias, &source.plan.column_names, &source.types)?, None)
+    } else {
+        side(&mut t, schema, params, &mut next, &mut definitions)?
+    };
     if definitions.iter().any(|d| d.result.is_some()) { return Err(PrepareError::Sql("unused CTE source")); }
     let plan = sql::result_select(t, items, distinct, params, next, input, Some((other, mode)), target)?;
-    Ok(Some((plan, Inputs { left, right })))
+    if reuse_left && !plan.join.as_ref().is_some_and(|j| j.links.len() == 1
+        && matches!(&j.links[0].keys, crate::join::Keys::Columns { .. })) {
+        return Err(PrepareError::Sql("recursive self-join requires column equality"));
+    }
+    Ok(Some((plan, Inputs { left: left.map(|s| s.plan), right: right.map(|s| s.plan), reuse_left })))
 }
 
 // As in Turso query_output_columns, explicit CTE names replace the

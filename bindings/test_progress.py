@@ -38,6 +38,19 @@ class Progress(unittest.TestCase):
             self.assertEqual(rows, expected)
         self.assertEqual(self.path.read_bytes(), image)
 
+        # Reading the same walk twice must visit exactly the original pages.
+        prefix = sql.partition("SELECT n FROM q ORDER")[0]
+        visits = []
+        for tail in ("SELECT n FROM q ORDER BY n",
+                     "SELECT a.n FROM q a JOIN q b ON a.n=b.n ORDER BY a.n"):
+            rows, pages = [], []
+            self.assertTrue(rattlesql.visit_image(image, prefix + tail, rows.append, [0],
+                                                  on_progress=lambda n: pages.append(n) or True, every=1))
+            self.assertEqual(rows, [(n,) for n in range(514)])
+            visits.append(pages)
+        self.assertTrue(visits[0])
+        self.assertEqual(*visits)
+
     def test_recursive_join_progress(self):
         sql = ("WITH seq(n) AS (VALUES(?) UNION ALL SELECT n+1 FROM seq WHERE n<512) "
                "SELECT s.id FROM seq JOIN samples s ON seq.n=s.id ORDER BY s.id LIMIT 5")

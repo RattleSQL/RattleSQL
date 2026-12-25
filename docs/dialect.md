@@ -191,7 +191,9 @@ Four more queries compare [depth limits](cli.md#how-far-from-the-root)
 in both directions. Starting at employee 8, a strict zero limit keeps
 just 8. An inclusive zero limit adds 6. Two [employee name queries](cli.md#who-reports-to-adams)
 reverse the outer join order and return the same three names and depths.
-The 18 hierarchy queries compare 70 rows in total.
+Two [self-joins](cli.md#which-employees-appear-at-two-depths) start at 1, 2 and 2.
+Matching visits by employee yields 9 pairs with UNION and 23 with UNION ALL.
+The 20 hierarchy queries compare 102 rows in total.
 
 On the pinned diamond, two distinct-pair walks return 12 and 6 rows.
 A [nearest-root query](cli.md#nearest-root) groups the visits by node.

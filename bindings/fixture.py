@@ -352,6 +352,11 @@ def parameter_cases(path):
         cases.extend([
             ("WITH seq(x) AS (VALUES(?) UNION ALL SELECT x+? FROM seq WHERE x<? "
              "UNION ALL SELECT x+? FROM seq WHERE x<?) SELECT x FROM seq", [0, 1, 2, 10, 20]),
+            ("WITH tree(n,d) AS (VALUES(?,0),(?,0) UNION ALL SELECT f.id,t.d+1 FROM tree t "
+             "JOIN folders f ON t.n=f.parent WHERE t.d<=?) SELECT a.n,b.d FROM tree a "
+             "JOIN tree b ON a.n=b.n WHERE a.d=? ORDER BY a.n,b.d LIMIT ? OFFSET ?", [-9, 0, 1, 1, 5, 0]),
+            ("WITH seq(n) AS (VALUES(?) UNION ALL SELECT (n+1)%3 FROM seq LIMIT ?) "
+             "SELECT a.n,count(*) FROM seq a JOIN seq b ON a.n=b.n GROUP BY a.n ORDER BY a.n", [0, 10]),
             ("WITH RECURSIVE tree(n,d) AS (VALUES(?,0) UNION ALL SELECT f.id,t.d+1 FROM tree t "
              "JOIN folders f ON t.n=f.parent WHERE t.d<=?) SELECT f.name,t.d FROM tree t "
              "JOIN folders f ON t.n=f.id ORDER BY t.d,f.id LIMIT ? OFFSET ?", [-9, 1, 3, 1]),
