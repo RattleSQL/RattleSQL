@@ -3208,6 +3208,34 @@ Use one equality join in either order. Swap the columns to walk backwards. Insid
 largest pending node first. An inner `OFFSET` skips output while still
 following those nodes’ edges. Use an outer `ORDER BY` for display order.
 
+### How far from the root?
+
+Chinook employee 1 has two direct reports and five people one level
+further down. Start at depth zero and expand only the first two levels.
+
+```sql
+WITH team(id,depth) AS (
+  VALUES(1,0)
+  UNION ALL
+  SELECT e.EmployeeId,t.depth+1
+  FROM team t JOIN Employee e ON t.id=e.ReportsTo
+  WHERE t.depth<2
+  ORDER BY 2,1
+)
+SELECT id,depth FROM team;
+```
+
+| Queue order | Employee IDs in visit order |
+| --- | --- |
+| `ORDER BY 2,1` (breadth first) | 1, 2, 6, 3, 4, 5, 7, 8 |
+| `ORDER BY 2 DESC,1` (depth first) | 1, 2, 3, 4, 5, 6, 7, 8 |
+
+This form takes one `VALUES` seed, `UNION ALL`, a unit depth increment
+and both ordering positions. Equal depths use the node ID as a tie breaker.
+The optional cutoff tests the current row before expanding it, so depth 2
+still appears. The seed survives even a zero cutoff. An inner `LIMIT`
+restricts output and the 65,536-visit cap still applies to pending work.
+
 ### Stored views
 
 On main, query a single-table view already defined in the SQLite file.

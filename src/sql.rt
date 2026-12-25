@@ -3518,9 +3518,53 @@ impl Recurrence {
     }
 }
 
+#[derive(Clone)]
+pub enum GraphQueue {
+    Nodes(Recurrence),
+    Levels {
+        pending: std::collections::BinaryHeap<(i64, i128, i64)>,
+        admitted: usize,
+        deepest: bool,
+        largest: bool,
+    },
+}
+
+impl GraphQueue {
+    pub fn levels(seed: i64, deepest: bool, largest: bool) -> Check<Self> {
+        let mut queue = Self::Levels {
+            pending: std::collections::BinaryHeap::new(), admitted: 0, deepest, largest,
+        };
+        queue.push_edge(seed, 0)?;
+        Ok(queue)
+    }
+
+    pub fn push_edge(&mut self, node: i64, depth: i64) -> Check<()> {
+        match self {
+            Self::Nodes(queue) => queue.push_edge(node),
+            Self::Levels { pending, admitted, deepest, largest } => {
+                // Depth starts at zero and cannot exceed total admissions.
+                if *admitted == 65_536 { return Err("recursive UNION ALL exceeds 65536 graph visits"); }
+                *admitted += 1;
+                let level = if *deepest { depth } else { -depth };
+                let tie = if *largest { node as i128 } else { -(node as i128) };
+                pending.push((level, tie, node));
+                Ok(())
+            }
+        }
+    }
+
+    pub fn pop(&mut self) -> Check<Option<(i64, i64)>> {
+        match self {
+            Self::Nodes(queue) => Ok(queue.pop()?.map(|node| (node, 0))),
+            Self::Levels { pending, .. } => Ok(pending.pop().map(|(level, _, node)| (node, level.abs()))),
+        }
+    }
+}
+
 pub enum Rows {
     // None denotes a declared rowid alias, whose stored field is NULL.
-    Graph { queue: Recurrence, src: Option<usize>, dst: Option<usize>, omit_null: bool, skip: usize, take: usize },
+    Graph { queue: GraphQueue, src: Option<usize>, dst: Option<usize>, omit_null: bool,
+            cutoff: Option<i64>, skip: usize, take: usize },
     Cycle { queue: Recurrence, length: usize },
     Priority { queue: Priority, length: usize },
     Values(Vec<Vec<Value>>),

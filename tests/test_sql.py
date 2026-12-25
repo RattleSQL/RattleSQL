@@ -303,6 +303,31 @@ class QueryTests(DatabaseCase):
         self.cli(prefix + ") SELECT count(*) FROM p", error=True)
         self.compare(prefix.replace("UNION ALL", "UNION") + ") SELECT count(*) FROM p")
 
+    def test_recursive_graph_depth(self):
+        self.create("""CREATE TABLE edge(parent INTEGER, child INTEGER);
+            INSERT INTO edge VALUES (1,2),(1,3),(2,4),(2,5),(3,6),(5,7),
+                (3,4),(4,1),(1,-9223372036854775808),(1,9223372036854775807);""")
+        walk = ("WITH path(node,depth) AS (VALUES(1,0) UNION ALL SELECT e.child,p.depth+1 "
+                "FROM path p JOIN edge e ON e.parent=p.node WHERE p.depth<4 ORDER BY 2 {},1 {} {}) ")
+        for level in ("ASC", "DESC"):
+            for tie in ("ASC", "DESC"):
+                for page in ("", "LIMIT 0", "LIMIT 6 OFFSET 3", "LIMIT 2 OFFSET 30"):
+                    prefix = walk.format(level, tie, page)
+                    self.compare(prefix + "SELECT node,depth FROM path",
+                                 prefix + "SELECT depth,node FROM path WHERE depth>1 ORDER BY depth,node",
+                                 prefix + "SELECT count(*),sum(depth) FROM path")
+        query = walk.format("", "", "") + "SELECT * FROM path"
+        for old, new in (("p.depth+1", "e.depth+1"), ("p.depth+1", "p.depth+2"),
+                         ("p.depth<4", "e.parent<4"), ("UNION ALL", "UNION"),
+                         ("node,depth", "node,node"), ("ORDER BY 2", "ORDER BY 3")):
+            self.cli(query.replace(old, new), error=True)
+        self.create("CREATE TABLE edge(parent INTEGER,child INTEGER,depth INTEGER); "
+                    "INSERT INTO edge VALUES(1,1,9);")
+        self.cli(query.replace("p.depth+1", "depth+1"), error=True)
+        self.compare(query.replace("<4", "<0"), query.replace("<4", "<65535").replace(
+            "SELECT * FROM path", "SELECT count(*),max(depth) FROM path"))
+        self.cli(query.replace("<4", "<65536") + " LIMIT 1", error=True)
+
     def test_recursive_graph_payload(self):
         self.create("""CREATE TABLE routes(id INTEGER PRIMARY KEY, dest INTEGER,
             label TEXT COLLATE NOCASE, origin INTEGER, payload BLOB);

@@ -165,6 +165,8 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   Normalize graph join order by source name before binding aliases. Validate endpoints in one scan
   before emitting. Keep scanned edges separate from total queue admissions. Use push_edge even for
   a self-loop since pending size never grows. Check test_recursive_graph_visit_budget.
+  For two-column walks keep depth ordering inside GraphQueue. Widen IDs before reversing the tie key.
+  Apply the cutoff to expansion, including skipped parents. Check test_recursive_depth_pages.
   Expand skipped nodes. Run test_sql -k recursive_graph and test_parameters -k recursive_graph.
   For recursive series, test the current row before adding the step. Check the final value in wide
   arithmetic before callbacks. Count skipped rows toward the generation cap, except when inner

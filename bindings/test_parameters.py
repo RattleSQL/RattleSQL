@@ -129,6 +129,25 @@ class TypedParameters(unittest.TestCase):
                         self.assertEqual(typed(rattlesql.query_image(image, sql, params)),
                                          typed(db.execute(sql, params)), (sql, params))
 
+    def test_recursive_depth_pages(self):
+        rng = random.Random(512)
+        path = self.path.with_name("levels.db")
+        with closing(sqlite3.connect(path)) as db:
+            db.execute("CREATE TABLE links(src INTEGER, dst INTEGER)")
+            db.executemany("INSERT INTO links VALUES(?,?)",
+                           [(rng.randrange(-8, 9), rng.randrange(-8, 9)) for _ in range(52)])
+            db.commit()
+        image = path.read_bytes()
+        with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as db:
+            for _ in range(500):
+                order, tie = rng.choices(["ASC", "DESC"], k=2)
+                sql = ("WITH q(n,d) AS (VALUES(?,0) UNION ALL SELECT dst,d+1 FROM links JOIN q "
+                       f"ON links.src=q.n WHERE q.d<? ORDER BY 2 {order},1 {tie} LIMIT ? OFFSET ?) "
+                       "SELECT n,d FROM q")
+                params = [rng.randrange(-8, 9), rng.randrange(-1, 9), rng.randrange(30), rng.randrange(20)]
+                self.assertEqual(typed(rattlesql.query_image(image, sql, params)),
+                                 typed(db.execute(sql, params)), (sql, params))
+
     def test_recursive_hierarchy_pages(self):
         rng = random.Random(511)
         path = self.path.with_name("hierarchy.db")

@@ -209,9 +209,20 @@ def recursive_series(app, env, node, wheel, path, graph):
          "Employee e ON t.n=e.ReportsTo) SELECT n FROM team ORDER BY n", [2]),
         ("managers reversed", "WITH chain(n) AS (VALUES(?) UNION SELECT e.ReportsTo FROM chain c JOIN "
          "Employee AS e ON c.n=e.EmployeeId WHERE e.ReportsTo IS NOT NULL) SELECT n FROM chain ORDER BY n", [8]),
+        ("team levels", "WITH team(n,d) AS (VALUES(?,0) UNION ALL SELECT e.EmployeeId,t.d+1 "
+         "FROM team t JOIN Employee e ON t.n=e.ReportsTo WHERE t.d<? ORDER BY 2,1) SELECT n,d FROM team", [1, 2]),
     ]
-    if check(app, env, node, wheel, "Chinook hierarchy", path, hierarchy) != 14:
+    if check(app, env, node, wheel, "Chinook hierarchy", path, hierarchy) != 22:
         raise ValueError("changed employee hierarchy")
+    for mode in ("breadth-first", "depth-first"):
+        traversal = "recursive-cte-graph-" + mode
+        body, = [body for name, body, _ in dialect.CASE.findall(text) if name.strip() == traversal]
+        setup, query = body.split("WITH ", 1)
+        snapshot = graph.with_name(mode + ".db")
+        with closing(sqlite3.connect(snapshot)) as db:
+            db.executescript(setup)
+        if check(app, env, node, wheel, mode, snapshot, [(traversal, "WITH " + query.strip(), [])]) != 7:
+            raise ValueError(f"changed {mode} traversal")
     indexed = "recursive-cte-recursive-step-joins-indexed-table"
     body, = [body for name, body, _ in dialect.CASE.findall(text) if name.strip() == indexed]
     setup, query = body.split("WITH RECURSIVE ", 1)

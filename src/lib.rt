@@ -519,7 +519,7 @@ impl Execution<'_> {
                             if matches!(flow, tree::Flow::Done) { break; }
                         }
                     }
-                    sql::Rows::Graph { queue, src, dst, omit_null, skip, take } => {
+                    sql::Rows::Graph { queue, src, dst, omit_null, cutoff, skip, take } => {
                         let mut edges = std::collections::BTreeMap::<i64, Vec<i64>>::new();
                         let mut count = 0;
                         let mut stats = tree::scan_after(self.db, plan.root, b, progress, self.prior, |row| {
@@ -549,19 +549,22 @@ impl Execution<'_> {
                         let mut nodes = Vec::new();
                         let mut offset = *skip;
                         while nodes.len() < *take {
-                            let Some(n) = pending.pop()? else { break; };
+                            let Some((n, depth)) = pending.pop()? else { break; };
                             if offset > 0 { offset -= 1; }
                             else {
-                                nodes.push(n);
+                                nodes.push((n, depth));
                                 if nodes.len() == *take { break; }
                             }
+                            if cutoff.is_some_and(|limit| depth >= limit) { continue; }
                             if let Some(children) = edges.get(&n) {
-                                for child in children { pending.push_edge(*child)?; }
+                                for child in children { pending.push_edge(*child, depth + 1)?; }
                             }
                         }
                         stats.matched = 0;
-                        for n in nodes {
-                            let flow = emit(&[Cell::Integer(n)])?;
+                        for (n, depth) in nodes {
+                            let cells = [Cell::Integer(n), Cell::Integer(depth)];
+                            let width = if matches!(queue, sql::GraphQueue::Levels { .. }) { 2 } else { 1 };
+                            let flow = emit(&cells[..width])?;
                             stats.matched += 1;
                             if matches!(flow, tree::Flow::Done) { break; }
                         }

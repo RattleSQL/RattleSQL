@@ -873,6 +873,15 @@ fn graph(schema: &[Row], mut t: Tokens<'_>, name: &str, columns: Vec<String>,
     let node = &columns[0];
     let first = t.name()?;
     let (owner, child) = if t.eat(".") { (Some(first), t.name()?) } else { (None, first) };
+    let depth = columns.get(1);
+    let mut qualifier = None;
+    if let Some(key) = depth {
+        t.expect(",")?;
+        let first = t.name()?;
+        qualifier = series_column(&mut t, first, key)?;
+        t.expect("+")?;
+        t.expect("1")?;
+    }
     t.expect("from")?;
     let left = t.name()?;
     let left_alias = sql::alias(&mut t, true)?;
@@ -888,7 +897,7 @@ fn graph(schema: &[Row], mut t: Tokens<'_>, name: &str, columns: Vec<String>,
     let edge = edge_alias.unwrap_or_else(|| table.clone());
     let path = path_alias.unwrap_or_else(|| name.to_string());
     if edge.eq_ignore_ascii_case(&path) || owner.as_ref().is_some_and(|s| !s.eq_ignore_ascii_case(&edge))
-        || (owner.is_none() && child.eq_ignore_ascii_case(node)) {
+        || (owner.is_none() && columns.iter().any(|c| child.eq_ignore_ascii_case(c))) {
         return Err(PrepareError::Sql("ambiguous or unknown edge column"));
     }
     t.expect("on")?;
@@ -900,26 +909,39 @@ fn graph(schema: &[Row], mut t: Tokens<'_>, name: &str, columns: Vec<String>,
         || !current.1.eq_ignore_ascii_case(node) {
         return Err(PrepareError::Sql("expected edge column equal to recursive node"));
     }
-    let omit_null = t.eat("where");
-    if omit_null {
+    let mut omit_null = false;
+    let mut cutoff = None;
+    if t.eat("where") {
         let (table, column) = edge_ref(&mut t)?;
-        if !table.eq_ignore_ascii_case(&edge) || !column.eq_ignore_ascii_case(&child) {
-            return Err(PrepareError::Sql("expected the projected edge column"));
-        }
-        t.expect("is")?;
-        t.expect("not")?;
-        t.expect("null")?;
+        if table.eq_ignore_ascii_case(&edge) && column.eq_ignore_ascii_case(&child) {
+            t.expect("is")?;
+            t.expect("not")?;
+            t.expect("null")?;
+            omit_null = true;
+        } else if table.eq_ignore_ascii_case(&path) && depth.is_some_and(|d| d.eq_ignore_ascii_case(&column)) {
+            t.expect("<")?;
+            cutoff = Some(sql::integer(&mut t, params, &mut next)?);
+        } else { return Err(PrepareError::Sql("expected destination or depth guard")); }
+    }
+    let mut deepest = false;
+    if depth.is_some() {
+        t.expect("order")?;
+        t.expect("by")?;
+        t.expect("2")?;
+        deepest = t.eat("desc");
+        if !deepest { t.eat("asc"); }
+        t.expect(",")?;
     }
     let mut order = None;
-    if t.eat("order") {
-        t.expect("by")?;
+    if depth.is_some() || t.eat("order") {
+        if depth.is_none() { t.expect("by")?; }
         t.expect("1")?;
         let desc = t.eat("desc");
         if !desc { t.eat("asc"); }
         order = Some(desc);
     }
     let mut page = Bounds::all();
-    sql::finish(&mut t, params, &mut next, &mut page, !sql::boolean_name(node))?;
+    sql::finish(&mut t, params, &mut next, &mut page, !columns.iter().any(|c| sql::boolean_name(c)))?;
     let (root, ddl) = crate::find_table(schema, &table)?;
     let layout = crate::schema::columns(ddl)?;
     if layout.leading.is_some() { return Err(PrepareError::Sql("expected a rowid edge table")); }
@@ -929,15 +951,24 @@ fn graph(schema: &[Row], mut t: Tokens<'_>, name: &str, columns: Vec<String>,
     let src = endpoint(&parent.1)?;
     let dst = endpoint(&child)?;
     if src == dst { return Err(PrepareError::Sql("expected distinct edge columns")); }
-    let queue = sql::Recurrence::new(seeds, all, order, Vec::new())?;
+    let queue = if let Some(key) = depth {
+        if qualifier.is_none() && layout.cols.iter().any(|c| c.name.eq_ignore_ascii_case(key)) {
+            return Err(PrepareError::Sql("ambiguous depth column"));
+        }
+        series_owner(qualifier, &path)?;
+        sql::GraphQueue::levels(seeds[0], deepest, order.unwrap_or(false))?
+    } else {
+        sql::GraphQueue::Nodes(sql::Recurrence::new(seeds, all, order, Vec::new())?)
+    };
+    let types = vec![sql::Domain::expression(true); columns.len()];
     let mut bounds = Bounds::all();
     bounds.missing = layout.cols.into_iter().map(|c| c.missing).collect();
     // Keep physical slots for ADD COLUMN defaults, but skip unrelated overflow payloads.
     bounds.selected = (0..bounds.missing.len()).map(|i| Some(i) == src || Some(i) == dst).collect();
-    let graph = sql::Rows::Graph { queue, src, dst, omit_null, skip: page.offset, take: page.limit };
+    let graph = sql::Rows::Graph { queue, src, dst, omit_null, cutoff, skip: page.offset, take: page.limit };
     let mut plan = sql::rows_plan(graph, columns, bounds);
     plan.root = root;
-    Ok(ResultSet { plan, types: vec![sql::Domain::expression(true)] })
+    Ok(ResultSet { plan, types })
 }
 
 fn series(schema: &[Row], body: &str, name: &str, columns: Option<Vec<String>>, params: &[Cell<'_>]) -> Prepared<ResultSet> {
@@ -946,6 +977,18 @@ fn series(schema: &[Row], body: &str, name: &str, columns: Option<Vec<String>>, 
     let values = t.eat("values");
     if values { t.expect("(")?; } else { t.expect("select")?; }
     let seed = sql::integer(&mut t, params, &mut next)?;
+    if values && t.eat(",") {
+        let names = columns.ok_or("expected named node and depth")?;
+        if names.len() != 2 || names[0].eq_ignore_ascii_case(&names[1]) {
+            return Err(PrepareError::Sql("expected distinct node and depth columns"));
+        }
+        t.expect("0")?;
+        t.expect(")")?;
+        t.expect("union")?;
+        t.expect("all")?;
+        t.expect("select")?;
+        return graph(schema, t, name, names, vec![seed], true, next, params);
+    }
     let anchor = if values { t.expect(")")?; None } else { sql::alias(&mut t, false)? };
     let mut seeds = vec![seed];
     if values {

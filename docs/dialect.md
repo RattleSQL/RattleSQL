@@ -170,6 +170,13 @@ equality operands. Employee 2’s team includes 2, 3, 4 and 5. The [chain](cli.m
 from employee 8 returns 1, 6 and 8 in ID order. Both run separately from
 the fixed 450 requests.
 
+The [depth comparison](cli.md#how-far-from-the-root) adds eight Chinook
+employees and two seven-row Turso examples. The pinned
+[breadth-first](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/recursive-cte.sqltest#L268-L290)
+walk visits node 3 before node 4. The
+[depth-first](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/recursive-cte.sqltest#L560-L582)
+walk reaches node 7 before returning to 3. Compare both columns in visit order.
+
 ## Compound ordering
 
 The pinned [Turso file](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/compound-select-orderby.sqltest)

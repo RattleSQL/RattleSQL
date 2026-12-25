@@ -352,6 +352,10 @@ def parameter_cases(path):
         cases.extend([
             ("WITH seq(x) AS (VALUES(?) UNION ALL SELECT x+? FROM seq WHERE x<? "
              "UNION ALL SELECT x+? FROM seq WHERE x<?) SELECT x FROM seq", [0, 1, 2, 10, 20]),
+            ("WITH p(n,d) AS (VALUES(?,0) UNION ALL SELECT e.child,t.d+1 FROM p t JOIN edge e ON t.n=e.parent "
+             "WHERE t.d<? ORDER BY 2,1) SELECT n,d FROM p", [1, 3]),
+            ("WITH p(n,d) AS (VALUES(?,0) UNION ALL SELECT child,d+1 FROM edge JOIN p ON edge.parent=p.n "
+             "ORDER BY 2 DESC,1 DESC LIMIT ? OFFSET ?) SELECT * FROM p", [1, 9, 3]),
             ("WITH p(n) AS (VALUES(?) UNION ALL SELECT e.child FROM p AS t JOIN edge e ON t.n=e.parent "
              "ORDER BY 1 DESC LIMIT ? OFFSET ?) SELECT n FROM p", [1, 12, 2]),
             ("WITH p(n) AS (VALUES(?) UNION SELECT e.child FROM p t INNER JOIN edge AS e ON e.parent=t.n) "
@@ -3107,6 +3111,8 @@ REJECTED = [
      "SELECT n FROM q LIMIT 1", [0]),
     ("WITH q(n) AS (VALUES(?) UNION SELECT n+1 FROM q UNION ALL SELECT n+2 FROM q LIMIT 3) SELECT n FROM q", [0]),
     ("WITH q(n) AS (VALUES(?) UNION SELECT a.n+1 FROM q a UNION SELECT a.n+2 FROM q b LIMIT 3) SELECT n FROM q", [0]),
+    ("WITH p(n,d) AS (VALUES(?,0) UNION ALL SELECT child,d+1 FROM edge JOIN p ON edge.parent=p.n "
+     "WHERE p.d<? ORDER BY 2,1) SELECT n,d FROM p", [1, "2"]),
     ("WITH p(n) AS (VALUES(?) UNION SELECT child FROM edge JOIN p ON edge.parent=p.n) SELECT n FROM p", ["1"]),
     ("WITH p(n) AS (VALUES(?) UNION ALL SELECT child FROM p t JOIN edge e ON e.parent=p.n) SELECT n FROM p", [1]),
     ("WITH p(n) AS (VALUES(?) UNION SELECT child FROM edge e JOIN p ON edge.parent=p.n) SELECT n FROM p", [1]),
