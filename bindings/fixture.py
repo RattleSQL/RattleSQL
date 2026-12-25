@@ -352,6 +352,10 @@ def parameter_cases(path):
         cases.extend([
             ("WITH seq(x) AS (VALUES(?) UNION ALL SELECT x+? FROM seq WHERE x<? "
              "UNION ALL SELECT x+? FROM seq WHERE x<?) SELECT x FROM seq", [0, 1, 2, 10, 20]),
+            ("WITH p(n) AS (VALUES(?) UNION ALL SELECT e.child FROM p AS t JOIN edge e ON t.n=e.parent "
+             "ORDER BY 1 DESC LIMIT ? OFFSET ?) SELECT n FROM p", [1, 12, 2]),
+            ("WITH p(n) AS (VALUES(?) UNION SELECT e.child FROM p t INNER JOIN edge AS e ON e.parent=t.n) "
+             "SELECT n FROM p ORDER BY n", [1]),
             ("WITH path(node) AS (VALUES(?) UNION SELECT child FROM edge JOIN path ON edge.parent=path.node) "
              "SELECT node FROM path", [1]),
             ("WITH q(n) AS (VALUES(?) UNION SELECT f.id FROM folders f JOIN q ON f.parent=q.n) "
@@ -2644,6 +2648,8 @@ def parameter_cases(path):
 # The storage class is only known while scanning. These statements
 # expose column names first and fail before delivering a single result row.
 DATA_ERRORS = [
+    ("WITH p(n) AS (VALUES(?) UNION ALL SELECT child FROM edge JOIN p ON edge.parent=p.n) "
+     "SELECT n FROM p LIMIT 1", [1], "n"),
     ("WITH q(n) AS (VALUES(?) UNION SELECT f.parent FROM folders f JOIN q ON f.id=q.n) "
      "SELECT n FROM q LIMIT 1", [0], "n"),
     ("WITH p(n) AS (VALUES(?) UNION SELECT child FROM broken_edge e JOIN p ON e.parent=p.n) "
@@ -3102,7 +3108,7 @@ REJECTED = [
     ("WITH q(n) AS (VALUES(?) UNION SELECT n+1 FROM q UNION ALL SELECT n+2 FROM q LIMIT 3) SELECT n FROM q", [0]),
     ("WITH q(n) AS (VALUES(?) UNION SELECT a.n+1 FROM q a UNION SELECT a.n+2 FROM q b LIMIT 3) SELECT n FROM q", [0]),
     ("WITH p(n) AS (VALUES(?) UNION SELECT child FROM edge JOIN p ON edge.parent=p.n) SELECT n FROM p", ["1"]),
-    ("WITH p(n) AS (VALUES(?) UNION ALL SELECT child FROM edge JOIN p ON edge.parent=p.n) SELECT n FROM p", [1]),
+    ("WITH p(n) AS (VALUES(?) UNION ALL SELECT child FROM p t JOIN edge e ON e.parent=p.n) SELECT n FROM p", [1]),
     ("WITH p(n) AS (VALUES(?) UNION SELECT child FROM edge e JOIN p ON edge.parent=p.n) SELECT n FROM p", [1]),
     ("WITH p(n) AS (VALUES(?) UNION SELECT child FROM edge JOIN p ON edge.child=p.n) SELECT n FROM p", [1]),
     ("WITH q(n) AS (VALUES(1) UNION SELECT (n+1)%? FROM q) SELECT n FROM q", [0]),

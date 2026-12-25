@@ -205,9 +205,21 @@ def recursive_series(app, env, node, wheel, path, graph):
          "ON e.ReportsTo=team.n) SELECT n FROM team ORDER BY n", [2]),
         ("managers", "WITH chain(n) AS (VALUES(?) UNION SELECT e.ReportsTo FROM Employee e JOIN chain "
          "ON e.EmployeeId=chain.n WHERE e.ReportsTo IS NOT NULL) SELECT n FROM chain ORDER BY n", [8]),
+        ("team reversed", "WITH team(n) AS (VALUES(?) UNION SELECT e.EmployeeId FROM team AS t INNER JOIN "
+         "Employee e ON t.n=e.ReportsTo) SELECT n FROM team ORDER BY n", [2]),
+        ("managers reversed", "WITH chain(n) AS (VALUES(?) UNION SELECT e.ReportsTo FROM chain c JOIN "
+         "Employee AS e ON c.n=e.EmployeeId WHERE e.ReportsTo IS NOT NULL) SELECT n FROM chain ORDER BY n", [8]),
     ]
-    if check(app, env, node, wheel, "Chinook hierarchy", path, hierarchy) != 7:
+    if check(app, env, node, wheel, "Chinook hierarchy", path, hierarchy) != 14:
         raise ValueError("changed employee hierarchy")
+    indexed = "recursive-cte-recursive-step-joins-indexed-table"
+    body, = [body for name, body, _ in dialect.CASE.findall(text) if name.strip() == indexed]
+    setup, query = body.split("WITH RECURSIVE ", 1)
+    tree = graph.with_name("indexed.db")
+    with closing(sqlite3.connect(tree)) as db:
+        db.executescript(setup)
+    if check(app, env, node, wheel, "Indexed tree", tree, [(indexed, "WITH RECURSIVE " + query.strip(), [])]) != 5:
+        raise ValueError("changed recursive indexed join")
     # This pinned case owns its schema. Only run its setup on a fresh fixture.
     diamond = "recursive-cte-graph-union-deduplicates-diamonds"
     body, = [body for name, body, _ in dialect.CASE.findall(text) if name.strip() == diamond]

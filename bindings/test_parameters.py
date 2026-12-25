@@ -121,10 +121,13 @@ class TypedParameters(unittest.TestCase):
                 prefix = (f"WITH q(n) AS (VALUES(?),(?) UNION SELECT e.{dst} FROM links e JOIN q "
                           f"ON e.{src}=q.n ORDER BY 1 {order} LIMIT ? OFFSET ?) ")
                 params = [rng.randrange(-30, 30), rng.randrange(-30, 30), rng.randrange(50), rng.randrange(12)]
-                for query in ("SELECT n FROM q", "SELECT count(*),min(n),max(n),sum(n) FROM q WHERE n>0"):
-                    sql = prefix + query
-                    self.assertEqual(typed(rattlesql.query_image(image, sql, params)),
-                                     typed(db.execute(sql, params)), (sql, params))
+                paths = (f"WITH q(n) AS (VALUES(?),(?) UNION ALL SELECT e.{dst} FROM q t INNER JOIN links e "
+                         f"ON t.n=e.{src} ORDER BY 1 {order} LIMIT ? OFFSET ?) ")
+                for walk in (prefix, paths):
+                    for query in ("SELECT n FROM q", "SELECT count(*),min(n),max(n),sum(n) FROM q WHERE n>0"):
+                        sql = walk + query
+                        self.assertEqual(typed(rattlesql.query_image(image, sql, params)),
+                                         typed(db.execute(sql, params)), (sql, params))
 
     def test_recursive_hierarchy_pages(self):
         rng = random.Random(511)

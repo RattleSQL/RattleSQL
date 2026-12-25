@@ -162,8 +162,10 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   separately in test_recursive_graph_hierarchy. NULL joins miss, but NULL destinations require a guard.
   Bind other graph endpoints by physical slot. Keep Bounds.missing full width and set Bounds.selected for both
   slots so ADD COLUMN defaults survive projection. Check test_recursive_graph_payload with --stats.
-  For graph joins validate both endpoints in one scan before emitting. Bound scanned edges independently
-  of distinct nodes. Expand skipped nodes. Run test_sql -k recursive_graph and test_parameters -k recursive_graph.
+  Normalize graph join order by source name before binding aliases. Validate endpoints in one scan
+  before emitting. Keep scanned edges separate from total queue admissions. Use push_edge even for
+  a self-loop since pending size never grows. Check test_recursive_graph_visit_budget.
+  Expand skipped nodes. Run test_sql -k recursive_graph and test_parameters -k recursive_graph.
   For recursive series, test the current row before adding the step. Check the final value in wide
   arithmetic before callbacks. Count skipped rows toward the generation cap, except when inner
   LIMIT 0 generates nothing. Never rely on an outer LIMIT for termination. Run test_sql -k recursive,

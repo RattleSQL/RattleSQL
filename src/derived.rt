@@ -852,12 +852,14 @@ fn series_term<'a>(t: &mut Tokens<'a>, name: &str, column: &str, params: &[Cell<
     Ok(SeriesTerm { step, modulus, guard, alias: recursive_alias, source, literal })
 }
 
-// An edge join reads the physical table first. Its first FROM therefore
-// differs from the self-reference used to recognize arithmetic series.
+// Recognize the recursive source on either side. Arithmetic series
+// also begin with a self-reference, but have no join.
 fn edge_source(body: &str, name: &str) -> bool {
     let mut t = from(body);
-    if t.name().is_err() || sql::alias(&mut t, true).is_err() { return false; }
-    t.eat("join") && t.name().is_ok_and(|s| s.eq_ignore_ascii_case(name))
+    let Ok(first) = t.name() else { return false; };
+    if sql::alias(&mut t, true).is_err() { return false; }
+    t.eat("inner");
+    t.eat("join") && (first.eq_ignore_ascii_case(name) || t.name().is_ok_and(|s| s.eq_ignore_ascii_case(name)))
 }
 
 fn edge_ref(t: &mut Tokens<'_>) -> Check<(String, String)> {
@@ -867,17 +869,24 @@ fn edge_ref(t: &mut Tokens<'_>) -> Check<(String, String)> {
 }
 
 fn graph(schema: &[Row], mut t: Tokens<'_>, name: &str, columns: Vec<String>,
-         seeds: Vec<i64>, mut next: usize, params: &[Cell<'_>]) -> Prepared<ResultSet> {
+         seeds: Vec<i64>, all: bool, mut next: usize, params: &[Cell<'_>]) -> Prepared<ResultSet> {
     let node = &columns[0];
     let first = t.name()?;
     let (owner, child) = if t.eat(".") { (Some(first), t.name()?) } else { (None, first) };
     t.expect("from")?;
-    let table = t.name()?;
-    if table.eq_ignore_ascii_case(name) { return Err(PrepareError::Sql("expected edge table")); }
-    let edge = sql::alias(&mut t, true)?.unwrap_or_else(|| table.clone());
+    let left = t.name()?;
+    let left_alias = sql::alias(&mut t, true)?;
+    t.eat("inner");
     t.expect("join")?;
-    if !t.name()?.eq_ignore_ascii_case(name) { return Err(PrepareError::Sql("expected recursive source")); }
-    let path = sql::alias(&mut t, true)?.unwrap_or_else(|| name.to_string());
+    let right = t.name()?;
+    let right_alias = sql::alias(&mut t, true)?;
+    let (table, edge_alias, path_alias) = match (left.eq_ignore_ascii_case(name), right.eq_ignore_ascii_case(name)) {
+        (true, false) => (right, right_alias, left_alias),
+        (false, true) => (left, left_alias, right_alias),
+        _ => return Err(PrepareError::Sql("expected exactly one recursive source")),
+    };
+    let edge = edge_alias.unwrap_or_else(|| table.clone());
+    let path = path_alias.unwrap_or_else(|| name.to_string());
     if edge.eq_ignore_ascii_case(&path) || owner.as_ref().is_some_and(|s| !s.eq_ignore_ascii_case(&edge))
         || (owner.is_none() && child.eq_ignore_ascii_case(node)) {
         return Err(PrepareError::Sql("ambiguous or unknown edge column"));
@@ -920,7 +929,7 @@ fn graph(schema: &[Row], mut t: Tokens<'_>, name: &str, columns: Vec<String>,
     let src = endpoint(&parent.1)?;
     let dst = endpoint(&child)?;
     if src == dst { return Err(PrepareError::Sql("expected distinct edge columns")); }
-    let queue = sql::Recurrence::new(seeds, false, order, Vec::new())?;
+    let queue = sql::Recurrence::new(seeds, all, order, Vec::new())?;
     let mut bounds = Bounds::all();
     bounds.missing = layout.cols.into_iter().map(|c| c.missing).collect();
     // Keep physical slots for ADD COLUMN defaults, but skip unrelated overflow payloads.
@@ -965,8 +974,8 @@ fn series(schema: &[Row], body: &str, name: &str, columns: Option<Vec<String>>, 
         all = t.eat("all");
         t.expect("select")?;
     }
-    if !all && edge_source(body, name) {
-        return graph(schema, t, name, columns, seeds, next, params);
+    if edge_source(body, name) {
+        return graph(schema, t, name, columns, seeds, all, next, params);
     }
     let mut terms = Vec::new();
     loop {

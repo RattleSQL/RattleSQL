@@ -161,8 +161,12 @@ and 5 leads back to 1. The five integers appear exactly once each.
 The same query runs twice, first on Turso’s table and then on a table
 with an ID, the child, an 8 KiB BLOB and the parent, in that order.
 
-Two additional Chinook queries follow the employee hierarchy in opposite
-directions. Employee 2’s team includes 2, 3, 4 and 5. The [chain](cli.md#following-edges)
+The pinned [indexed tree](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/recursive-cte.sqltest#L375-L394)
+places the recursive table first and uses `UNION ALL`. All five nodes
+match. RattleSQL scans the edge table once and builds its own adjacency list.
+
+Two additional Chinook queries each run with both join orders and reversed
+equality operands. Employee 2’s team includes 2, 3, 4 and 5. The [chain](cli.md#following-edges)
 from employee 8 returns 1, 6 and 8 in ID order. Both run separately from
 the fixed 450 requests.
 

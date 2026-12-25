@@ -542,6 +542,8 @@ impl Execution<'_> {
                             Ok(())
                         })?;
                         // Match the (parent, child) automatic covering index.
+                        // Multiple paths can revisit a node. Sort each list only once.
+                        for children in edges.values_mut() { children.sort_unstable(); }
                         // Validate the requested page before the first row callback.
                         let mut pending = queue.clone();
                         let mut nodes = Vec::new();
@@ -553,9 +555,8 @@ impl Execution<'_> {
                                 nodes.push(n);
                                 if nodes.len() == *take { break; }
                             }
-                            if let Some(mut children) = edges.remove(&n) {
-                                children.sort_unstable();
-                                for child in children { pending.push(child)?; }
+                            if let Some(children) = edges.get(&n) {
+                                for child in children { pending.push_edge(*child)?; }
                             }
                         }
                         stats.matched = 0;

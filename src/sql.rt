@@ -3476,7 +3476,16 @@ impl Recurrence {
         Ok(queue)
     }
 
-    pub(crate) fn push(&mut self, n: i64) -> Check<()> {
+    // With UNION ALL a self-loop never fills the queue. Count every admission,
+    // including seeds and skipped rows. UNION already bounds distinct admissions.
+    pub(crate) fn push_edge(&mut self, n: i64) -> Check<()> {
+        if self.seen.is_none() && self.serial >= 65_536 {
+            return Err("recursive UNION ALL exceeds 65536 graph visits");
+        }
+        self.push(n)
+    }
+
+    fn push(&mut self, n: i64) -> Check<()> {
         if let Some(seen) = &mut self.seen {
             if seen.len() == 65_536 && !seen.contains(&n) {
                 return Err("recursive UNION exceeds 65536 distinct keys");

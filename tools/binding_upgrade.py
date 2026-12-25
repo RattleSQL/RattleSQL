@@ -138,6 +138,8 @@ def preview_probes(app, db):
         INSERT INTO folders VALUES(-9,NULL),(0,-9),(5,0);""")
     record("WITH q(n) AS (VALUES(?) UNION SELECT f.parent FROM folders f JOIN q ON f.id=q.n "
            "WHERE f.parent IS NOT NULL) SELECT n FROM q ORDER BY n", [5], [(-9,), (0,), (5,)])
+    record("WITH walk(n) AS (VALUES(?) UNION ALL SELECT e.child FROM walk w JOIN edge e "
+           "ON w.n=e.parent ORDER BY 1 LIMIT ?) SELECT n FROM walk", [1, 5], [(1,), (2,), (3,), (4,), (1,)])
     # After the expected refusals both engines must still accept a lookup.
     for key in (first, last):
         record("SELECT id,title FROM titles WHERE id=?", [key], [(key, title)], shared=True)

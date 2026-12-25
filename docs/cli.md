@@ -3185,11 +3185,26 @@ In a [three-edge test](../tests/test_sql.py) with two trailing 1 MB BLOBs,
 `--stats` reports one table page for traversal and 489 for reading the BLOBs.
 Both queries decode three records on the same 4 KiB page layout.
 
-The reader scans up to 65,536 edges and queues up to 65,536 distinct
-nodes including seeds. Exceeding either bound fails before any rows reach the caller.
+Use `UNION` to visit each node once. Use `UNION ALL` to keep every path.
+If two paths reach node 4 and it leads to 5, both 4 and 5 appear twice.
+For a cyclic graph, put the limit inside the recursive query.
 
-Use one equality join with the edge table first and `UNION`. Swap the
-columns to walk backwards. Inside the CTE, `ORDER BY 1 DESC` visits the
+```sql
+WITH walk(n) AS (
+  VALUES(1)
+  UNION ALL
+  SELECT e.child FROM walk w JOIN edge e ON w.n = e.parent
+  ORDER BY 1 LIMIT 10
+)
+SELECT n FROM walk;
+```
+
+The reader scans up to 65,536 edges. A separate limit counts 65,536
+queue entries including seeds, skipped rows and pending work. With
+`UNION ALL`, each repeat counts again. Exceeding either limit fails
+before the first result row, even with an outer `LIMIT 1`.
+
+Use one equality join in either order. Swap the columns to walk backwards. Inside the CTE, `ORDER BY 1 DESC` visits the
 largest pending node first. An inner `OFFSET` skips output while still
 following those nodes’ edges. Use an outer `ORDER BY` for display order.
 

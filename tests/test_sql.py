@@ -272,6 +272,37 @@ class QueryTests(DatabaseCase):
                                  prefix + "SELECT node FROM path WHERE node>0 ORDER BY node DESC LIMIT 3",
                                  prefix + "SELECT count(*),min(node),max(node),sum(node) FROM path")
 
+    def test_recursive_graph_paths(self):
+        self.create("""CREATE TABLE edge(parent INTEGER, child INTEGER);
+            CREATE INDEX by_parent ON edge(parent);
+            INSERT INTO edge VALUES(1,2),(1,3),(2,4),(3,4),(4,5),(4,5);""")
+        for join in ("path AS p JOIN edge e", "edge e INNER JOIN path p",
+                     "path p INNER JOIN edge AS e", "edge e JOIN path AS p"):
+            for on in ("e.parent=p.n", "p.n=e.parent"):
+                for op in ("UNION", "UNION ALL"):
+                    for order in ("ORDER BY 1", "ORDER BY 1 DESC LIMIT 5 OFFSET 2", ""):
+                        query = (f"WITH path(n) AS (VALUES(1),(1) {op} SELECT e.child FROM "
+                                 f"{join} ON {on} {order}) ")
+                        self.compare(query + "SELECT n FROM path", query + "SELECT count(*),sum(n) FROM path")
+        for join in ("path p JOIN path e", "path p LEFT JOIN edge e", "path p JOIN edge p",
+                     "path p JOIN edge e ON path.n=e.parent JOIN edge x"):
+            self.cli(f"WITH path(n) AS (VALUES(1) UNION SELECT e.child FROM {join} "
+                     "ON p.n=e.parent) SELECT n FROM path", error=True)
+
+    def test_recursive_graph_visit_budget(self):
+        self.create("CREATE TABLE edge(a INTEGER,b INTEGER); INSERT INTO edge VALUES(1,1);")
+        prefix = "WITH p(n) AS (VALUES(1) UNION ALL SELECT b FROM p JOIN edge ON p.n=edge.a "
+        self.compare(prefix + "LIMIT 1 OFFSET 65535) SELECT n FROM p",
+                     prefix + "LIMIT 65536) SELECT count(*) FROM p")
+        for page in ("", "LIMIT 65537", "LIMIT 1 OFFSET 65536"):
+            self.cli(prefix + page + ") SELECT n FROM p LIMIT 1", error=True)
+        # Two parallel edges double the path count at each step, even without cycles.
+        self.create("""CREATE TABLE edge(a INTEGER,b INTEGER);
+            WITH RECURSIVE q(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM q WHERE n<16)
+            INSERT INTO edge SELECT n,n+1 FROM q UNION ALL SELECT n,n+1 FROM q;""")
+        self.cli(prefix + ") SELECT count(*) FROM p", error=True)
+        self.compare(prefix.replace("UNION ALL", "UNION") + ") SELECT count(*) FROM p")
+
     def test_recursive_graph_payload(self):
         self.create("""CREATE TABLE routes(id INTEGER PRIMARY KEY, dest INTEGER,
             label TEXT COLLATE NOCASE, origin INTEGER, payload BLOB);
@@ -338,7 +369,7 @@ class QueryTests(DatabaseCase):
             self.cli(sql.replace("SELECT child", "SELECT " + bad), error=True)
         for bad in ("path.parent=path.node", "edge.parent>path.node", "edge.parent=path.id"):
             self.cli(sql.replace("edge.parent=path.node", bad), error=True)
-        self.cli(sql.replace(" UNION ", " UNION ALL "), error=True)
+        self.compare(sql.replace(" UNION ", " UNION ALL "))
         for value in ("NULL", "1.25", "'oops'", "X'FF'"):
             self.create("CREATE TABLE edge(parent INTEGER, child INTEGER); "
                         f"INSERT INTO edge VALUES(1,2),(2,3),(3,{value});")
