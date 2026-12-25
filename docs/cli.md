@@ -3017,18 +3017,21 @@ collation overrides in primary-key terms are unsupported on these tables.
 
 ### Recursive integer series
 
-On main, count a million integers without storing a million rows.
-Use `count(*)` alone here. Combining it with `min(n), max(n), sum(n)`
-in one query still buffers the input and stops at 65,536 rows.
+On main, summarize a million integers in one pass. Two seeds generate
+the even and odd numbers from 0 through 999,999.
 
 ```sql
-WITH RECURSIVE seq(n) AS (
-  VALUES(1)
+WITH RECURSIVE seq(x) AS (
+  VALUES(0), (1)
   UNION ALL
-  SELECT n + 1 FROM seq WHERE n < 1000000
+  SELECT x + 2 FROM seq WHERE x < 999998
 )
-SELECT count(*) FROM seq;
+SELECT count(*), min(x), max(x), sum(x) FROM seq;
 ```
+
+The result is `[1000000,0,999999,499999500000]`. These four aggregates
+keep running totals and endpoints when reading the series directly.
+A separate sort or projection can still require buffering.
 
 The WHERE test applies to the current row. Starting at 1 with a step of 3
 and a test of `n < 6` gives **1, 4, 7**. The seed starts the series even
@@ -3050,12 +3053,12 @@ SELECT n FROM seq;
 ```
 
 The alias `s` replaces `seq` inside the recursive step. A column list on
-the CTE overrides the seed alias. With one seed, the inner ORDER BY accepts
+the CTE overrides the seed alias. The inner ORDER BY accepts
 position 1, an explicit AS alias from either SELECT or the same expression
 with a literal step, such as `s.n - 1`. Use an alias for a bound step.
 Use the outer ORDER BY to sort the result.
 
-With several seeds, the next value joins the back of the queue.
+Without an inner ORDER BY, new values join the back of the queue.
 Here the first step adds 2 behind 10. The result is **1, 10, 2, 3**.
 
 ```sql
@@ -3067,7 +3070,20 @@ SELECT x FROM seq;
 
 You can also start with `SELECT 1 UNION ALL SELECT 10`. Duplicates
 keep their place. The reader keeps at most one pending row per seed.
-An inner ORDER BY with multiple seeds is unsupported.
+
+An inner ORDER BY chooses which pending row to process next. Starting at
+5 and 1, the largest pending value goes first.
+
+```sql
+WITH seq(x) AS (
+  VALUES(5), (1) UNION ALL SELECT x + 1 FROM seq WHERE x < 7
+  ORDER BY 1 DESC LIMIT 5
+)
+SELECT x FROM seq;
+```
+
+The result is **5, 6, 7, 1, 2**. Processing 5 adds 6 ahead of 1.
+Processing 7 adds nothing, so 1 gets its turn.
 
 A LIMIT inside the series can replace the WHERE test. To get the two
 largest numbers on the second page, skip five steps and keep five rows.

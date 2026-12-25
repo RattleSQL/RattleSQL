@@ -744,7 +744,7 @@ fn series_owner(owner: Option<String>, source: &str) -> Check<()> {
 // Each seed contributes one row per round until its guard fails. Find
 // the last complete round without generating the rows. A partial round
 // takes the first surviving seeds, so validate overflow only up to that cut.
-fn series_rows(seeds: Vec<i64>, step: i128, guard: Option<(&str, i64)>, page: &Bounds)
+fn series_rows(seeds: Vec<i64>, step: i128, guard: Option<(&str, i64)>, page: &Bounds, order: Option<bool>)
     -> Prepared<sql::Rows> {
     let budget = if page.limit == 0 { 0 } else {
         (page.offset as i128 + page.limit as i128).min(1_000_001) as usize
@@ -768,6 +768,14 @@ fn series_rows(seeds: Vec<i64>, step: i128, guard: Option<(&str, i64)>, page: &B
     let mut total: usize = chains.iter().map(|pair| pair.1).sum();
     if total.min(budget) > 1_000_000 {
         return Err(PrepareError::Sql("recursive CTE exceeds one million rows"));
+    }
+    if let Some(desc) = order {
+        let length = total.min(budget);
+        let queue = sql::Priority::new(&chains, step, desc);
+        // Validate exactly the prefix execution will consume, including OFFSET.
+        let mut check = queue.clone();
+        for _ in 0..length { check.pop()?; }
+        return Ok(sql::Rows::Priority { queue, length });
     }
     if total > budget {
         let mut low = 0;
@@ -853,8 +861,8 @@ fn series(body: &str, name: &str, columns: Option<Vec<String>>, params: &[Cell<'
         Some((t.next()?, sql::integer(&mut t, params, &mut next)?))
     } else { None };
 
+    let mut order = None;
     if t.eat("order") {
-        if seeds.len() != 1 { return Err(PrepareError::Sql("recursive priority queues are unsupported")); }
         t.expect("by")?;
         if !t.eat("1") {
             let key = t.name()?;
@@ -875,11 +883,13 @@ fn series(body: &str, name: &str, columns: Option<Vec<String>>, params: &[Cell<'
                 return Err(PrepareError::Sql("expected recursive output alias"));
             }
         }
-        if !t.eat("desc") { t.eat("asc"); }
+        let desc = t.eat("desc");
+        if !desc { t.eat("asc"); }
+        if seeds.len() > 1 { order = Some(desc); }
     }
     let mut page = Bounds::all();
     sql::finish(&mut t, params, &mut next, &mut page, !sql::boolean_name(column))?;
-    let rows = series_rows(seeds, step, guard, &page)?;
+    let rows = series_rows(seeds, step, guard, &page, order)?;
     let plan = sql::rows_plan(rows, columns, page);
     Ok(ResultSet { plan, types: vec![sql::Domain::expression(true)] })
 }

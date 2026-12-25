@@ -341,6 +341,13 @@ def parameter_cases(path):
         cases = [("SELECT id FROM names WHERE label LIKE ? ORDER BY id", [pattern])
                  for pattern in ("_", "A\0b", "é", "雪_", "%ow%", "", None)]
         cases.extend([
+            ("WITH q(n) AS (VALUES(0),(?) UNION ALL SELECT n+1 FROM q ORDER BY 1 LIMIT 2) SELECT n FROM q", [1]),
+            ("WITH seq(x) AS (VALUES(?),(?) UNION ALL SELECT x+? FROM seq WHERE x<?) "
+             "SELECT count(*),min(x),max(x),sum(x) FROM seq", [0, 1, 2, 999998]),
+            ("WITH seq(x) AS (VALUES(?),(?) UNION ALL SELECT x+1 FROM seq WHERE x<? ORDER BY 1 DESC "
+             "LIMIT ? OFFSET ?) SELECT x FROM seq", [5, 1, 7, 6, 2]),
+            ("WITH seq(x) AS (VALUES(?),(?) UNION ALL SELECT x-1 FROM seq ORDER BY 1 LIMIT ?) "
+             "SELECT count(*),min(x),max(x),sum(x) FROM seq", [-2**63, 2, 1]),
             ("WITH seq(x) AS (VALUES(?),(?),(?) UNION ALL SELECT x+? FROM seq WHERE x<? LIMIT ? OFFSET ?) "
              "SELECT x FROM seq", [1, 10, 1, 1, 5, 5, 2]),
             ("WITH seq AS (SELECT ? AS tick UNION ALL SELECT ? UNION ALL SELECT tick-? FROM seq WHERE tick>?) "
@@ -3046,7 +3053,8 @@ REJECTED = [
     ("WITH q(n) AS (VALUES(0),(?) UNION ALL SELECT n+1 FROM q LIMIT 4) SELECT n FROM q", [2**63 - 1]),
     ("WITH q(n) AS (VALUES(0),(?) UNION ALL SELECT n+1 FROM q LIMIT 4) SELECT n FROM q", [None]),
     ("WITH q(n) AS (VALUES(0),(?) UNION ALL SELECT n+2 FROM q WHERE n<?) SELECT n FROM q", [1, 999999]),
-    ("WITH q(n) AS (VALUES(0),(?) UNION ALL SELECT n+1 FROM q ORDER BY 1 LIMIT 2) SELECT n FROM q", [1]),
+    ("WITH q(n) AS (VALUES(0),(?) UNION ALL SELECT n+1 FROM q ORDER BY 1 DESC LIMIT 2) SELECT n FROM q",
+     [2**63 - 1]),
     ("WITH q(n) AS (SELECT ? UNION ALL SELECT q.n+1 FROM q s LIMIT 2) SELECT n FROM q", [1]),
     ("WITH q(n) AS (SELECT ? UNION ALL SELECT s.n+1 FROM q s WHERE q.n<3) SELECT n FROM q", [1]),
     ("WITH q(n) AS (SELECT ? UNION ALL SELECT s.n+1 FROM q s ORDER BY s.n LIMIT 2) SELECT n FROM q", [1]),

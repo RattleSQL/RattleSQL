@@ -427,8 +427,17 @@ impl Execution<'_> {
         // The outer ordering window can be narrower than the inner
         // window. Do not stop at its LIMIT until all candidates are in.
         let mut buffer = sort::Buffer::new();
-        let mut stream = outer.computed.as_ref().and_then(|plan|
-            plan.groups.as_ref().and_then(|groups| groups.stream(&plan.slots, plan.real.len())));
+        // Only the direct output of a recursive integer generator guarantees
+        // integer extrema. An intervening projection can change storage class.
+        let series = inner.is_empty() && matches!(&self.plan.constants,
+            Some(sql::Rows::Series { .. } | sql::Rows::Queue { .. } | sql::Rows::Priority { .. }));
+        let mut stream = outer.computed.as_ref().and_then(|plan| {
+            let groups = plan.groups.as_ref()?;
+            if series && plan.real.len() == 1 {
+                if let Some(summary) = groups.series_summary(&plan.slots) { return Some(summary); }
+            }
+            groups.stream(&plan.slots, plan.real.len())
+        });
         let mut skip = outer.skip;
         let mut rows = 0usize;
         let mut stats = self.execute_layers(inner, progress, &mut |row| {
@@ -506,6 +515,16 @@ impl Execution<'_> {
                             let mut cells = Vec::new();
                             for value in row { cells.push(value.cell()); }
                             let flow = emit(&cells)?;
+                            matched += 1;
+                            if matches!(flow, tree::Flow::Done) { break; }
+                        }
+                    }
+                    sql::Rows::Priority { queue, length } => {
+                        let mut pending = queue.clone();
+                        for i in 0..*length {
+                            let n = pending.pop()?;
+                            if i < b.offset { continue; }
+                            let flow = emit(&[Cell::Integer(n)])?;
                             matched += 1;
                             if matches!(flow, tree::Flow::Done) { break; }
                         }

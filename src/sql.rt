@@ -3389,7 +3389,38 @@ impl HavingBinder<'_> {
     }
 }
 
+// At most one pending integer per seed. Keep keys wide so an out-of-range
+// successor beyond the requested page need never be narrowed to i64.
+#[derive(Clone)]
+pub struct Priority {
+    pending: std::collections::BinaryHeap<(i128, usize)>,
+    sign: i128,
+    step: i128,
+}
+
+impl Priority {
+    pub fn new(chains: &[(i64, usize)], step: i128, desc: bool) -> Self {
+        let sign = if desc { 1 } else { -1 };
+        let mut pending = std::collections::BinaryHeap::new();
+        for &(seed, length) in chains {
+            if length > 0 { pending.push((sign * seed as i128, length)); }
+        }
+        Self { pending, sign, step }
+    }
+
+    pub fn pop(&mut self) -> Check<i64> {
+        let (key, remaining) = self.pending.pop().ok_or("empty recursive queue")?;
+        let value = key * self.sign;
+        if value < i64::MIN as i128 || value > i64::MAX as i128 {
+            return Err("recursive integer overflow");
+        }
+        if remaining > 1 { self.pending.push((key + self.sign * self.step, remaining - 1)); }
+        Ok(value as i64)
+    }
+}
+
 pub enum Rows {
+    Priority { queue: Priority, length: usize },
     Values(Vec<Vec<Value>>),
     Series { seed: i64, step: i128, length: usize },
     Queue { chains: Vec<(i64, usize)>, step: i128 },

@@ -110,12 +110,42 @@ class QueryTests(DatabaseCase):
                                      prefix + "SELECT x FROM seq WHERE x>0 ORDER BY x DESC LIMIT 3",
                                      prefix + "SELECT count(*),sum(x) FROM seq")
 
+    def test_recursive_summary(self):
+        self.create("CREATE TABLE t(id INTEGER)")
+        summary = "SELECT count(*),min(x),max(x),sum(x) FROM seq"
+        for seeds, step, stop in (("(0)", 1, 999999), ("(0),(1)", 2, 999998)):
+            prefix = f"WITH seq(x) AS (VALUES{seeds} UNION ALL SELECT x+{step} FROM seq WHERE x<{stop}) "
+            self.compare(prefix + summary, prefix + summary + " WHERE x<0")
+
+        ordered = "WITH seq(x) AS (VALUES(0),(1) UNION ALL SELECT x+2 FROM seq WHERE x<99998 ORDER BY 1 DESC) "
+        self.compare(ordered + "SELECT min(x) FILTER (WHERE x>7),max(x) FILTER (WHERE x<20),sum(x) FROM seq")
+        overflow = ("WITH seq(x) AS (VALUES(1),(9223372036854775807) UNION ALL SELECT x+1 FROM seq LIMIT 2) "
+                    + summary)
+        self.cli(overflow, error=True)
+
+    def test_recursive_priority(self):
+        self.create("CREATE TABLE t(id INTEGER)")
+        # Turso recursive-cte-order-is-priority-queue-not-final-sort.
+        self.compare("WITH seq(x) AS (SELECT 5 AS x UNION ALL SELECT 1 UNION ALL SELECT x+1 FROM seq "
+                     "WHERE x<7 ORDER BY x DESC) SELECT x FROM seq")
+        for seeds in ("(1),(5)", "(3),(1),(3)", "(-2),(5),(0)"):
+            for step, guard in (("+1", "x<7"), ("-2", "x>=0"), ("+0", "x<5")):
+                for direction in ("ASC", "DESC"):
+                    for page in ("LIMIT 0", "LIMIT 2", "LIMIT 6 OFFSET 3", "LIMIT 12"):
+                        prefix = (f"WITH seq(x) AS (VALUES{seeds} UNION ALL SELECT x{step} FROM seq "
+                                  f"WHERE {guard} ORDER BY 1 {direction} {page}) ")
+                        self.compare(prefix + "SELECT x FROM seq", prefix + "SELECT x FROM seq ORDER BY x LIMIT 3",
+                                     prefix + "SELECT count(*),min(x),max(x),sum(x) FROM seq")
+        edge = "WITH seq(x) AS (VALUES(0),(9223372036854775807) UNION ALL SELECT x+1 FROM seq ORDER BY 1 "
+        self.compare(edge + "ASC LIMIT 3) SELECT * FROM seq", edge + "DESC LIMIT 1) SELECT * FROM seq")
+        self.cli(edge + "DESC LIMIT 2) SELECT x FROM seq LIMIT 1", error=True)
+
     def test_recursive_fifo_limits(self):
         self.create("CREATE TABLE t(id INTEGER)")
         prefix = "WITH seq(x) AS (VALUES(0),(1) UNION ALL SELECT x+2 FROM seq "
         self.compare(prefix + "WHERE x<999998) SELECT count(*) FROM seq",
                      prefix + "LIMIT 3 OFFSET 999997) SELECT x FROM seq")
-        for tail in ("WHERE x<999999", "LIMIT 1 OFFSET 1000000", "ORDER BY 1 LIMIT 5", ""):
+        for tail in ("WHERE x<999999", "LIMIT 1 OFFSET 1000000", "ORDER BY 2 LIMIT 5", ""):
             self.cli(prefix + tail + ") SELECT x FROM seq LIMIT 1", error=True)
         for values in (True, False):
             def multi(count):

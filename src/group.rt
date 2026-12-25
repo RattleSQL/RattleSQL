@@ -692,9 +692,9 @@ struct Measure<'a> {
 }
 
 impl Measure<'_> {
-    // The index orders rowids only within a key. Across keys each
-    // filtered MIN/MAX must compare signed ids, as in Turso's step_min_max.
-    fn add_rowid(&mut self, id: i64) {
+    // Index rows and generated integers can arrive out of order. Each
+    // filtered MIN/MAX must compare signed values, as in Turso's step_min_max.
+    fn add_endpoint(&mut self, id: i64) {
         let better = match self.endpoint {
             None => true,
             Some(best) if matches!(self.kind, Kind::Min) => id < best,
@@ -1241,7 +1241,7 @@ impl Summary<'_> {
                     if !passes || (argument.is_none() && m.seen != 0) { continue; }
                     if !m.filter.is_empty() && !crate::filter::qualifies(m.filter, row)? { continue; }
                     if matches!(m.kind, Kind::Min | Kind::Max) {
-                        m.add_rowid(*id);
+                        m.add_endpoint(*id);
                         continue;
                     }
                     if let Some(i) = argument {
@@ -1271,7 +1271,9 @@ impl Summary<'_> {
         for m in &mut group.measures {
             if m.filter.is_empty() || crate::filter::qualifies(m.filter, row)? {
                 if matches!(m.kind, Kind::Min | Kind::Max) {
-                    m.add_rowid(row.id);
+                    if m.slot == real.len() { m.add_endpoint(row.id); }
+                    else if let Some(Value::Integer(n)) = row.fields.get(m.slot) { m.add_endpoint(*n); }
+                    else { return Err("expected integer series value"); }
                     continue;
                 }
                 if m.kind.distinct() && !first_flag(&mut m.seen, &row.fields[m.slot])? { continue; }
@@ -1359,6 +1361,18 @@ impl Groups {
 
     fn grouped_slot(&self, k: usize) -> bool {
         self.by.iter().any(|&(slot, _)| slot == k)
+    }
+
+    pub fn series_summary(&self, slots: &[usize]) -> Option<Summary<'_>> {
+        if self.explicit || !self.computed.is_empty() { return None; }
+        for (i, kind) in self.kinds.iter().enumerate() {
+            match kind {
+                Kind::All | Kind::Constant => {}
+                k if k.operand() && !k.distinct() && slots[i] == 0 => {}
+                _ => return None,
+            }
+        }
+        Some(Summary::Scalar(self.scalar(slots), 1))
     }
 
     pub fn stream(&self, slots: &[usize], width: usize) -> Option<Summary<'_>> {

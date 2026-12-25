@@ -122,6 +122,9 @@ def preview_probes(app, db):
            "ORDER BY s.x+1 DESC) SELECT x FROM seq", [first, first + 2], [(first,), (first + 1,), (first + 2,)])
     record("WITH seq(x) AS (VALUES(?),(?) UNION ALL SELECT x+1 FROM seq WHERE x<?) "
            "SELECT x FROM seq", [1, last, 3], [(1,), (last,), (2,), (3,)])
+    record("WITH seq(x) AS (VALUES(?),(?) UNION ALL SELECT x+2 FROM seq WHERE x<? ORDER BY 1) "
+           "SELECT count(*),min(x),max(x),sum(x) FROM seq", [0, 1, 99998],
+           [(100000, 0, 99999, 4999950000)])
     # After the expected refusals both engines must still accept a lookup.
     for key in (first, last):
         record("SELECT id,title FROM titles WHERE id=?", [key], [(key, title)], shared=True)

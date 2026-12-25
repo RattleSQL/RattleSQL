@@ -51,6 +51,23 @@ class TypedParameters(unittest.TestCase):
                 self.assertEqual(typed(rattlesql.query_image(self.image, sql, params)),
                                  typed(db.execute(sql, params)), (sql, params))
 
+    def test_priority_summaries(self):
+        rng = random.Random(901)
+        with closing(sqlite3.connect(self.path.as_uri() + "?mode=ro", uri=True)) as db:
+            for _ in range(500):
+                seeds = [rng.randrange(-10, 11) for _ in range(rng.randrange(2, 9))]
+                anchor = ",".join("(?)" for _ in seeds)
+                direction = rng.choice(["ASC", "DESC"])
+                op = rng.choice(["<", "<=", ">", ">="])
+                prefix = (f"WITH seq(x) AS (VALUES{anchor} UNION ALL SELECT x+? FROM seq "
+                          f"WHERE x{op}? ORDER BY 1 {direction} LIMIT ? OFFSET ?) ")
+                params = seeds + [rng.randrange(-3, 4), rng.randrange(-8, 9), rng.randrange(24), rng.randrange(12)]
+                for query in ("SELECT x FROM seq",
+                              "SELECT count(*),min(x),max(x),sum(x) FROM seq WHERE x>=-3"):
+                    sql = prefix + query
+                    self.assertEqual(typed(rattlesql.query_image(self.image, sql, params)),
+                                     typed(db.execute(sql, params)), (sql, params))
+
     def test_recursive_step_order(self):
         # The queue contains at most one item. DESC must not reverse the output.
         with closing(sqlite3.connect(self.path.as_uri() + "?mode=ro", uri=True)) as db:

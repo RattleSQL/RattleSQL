@@ -146,8 +146,10 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   Bind recursive ORDER BY against arm aliases before applying the CTE list to outer names.
   Resolve the step qualifier after FROM. A source alias hides the CTE name. Match literal step
   expressions by operator and operand, never by evaluating separate parameters with equal values.
-  Only a one-row queue can ignore direction. Keep multi-seed ORDER BY unsupported until priority
-  scheduling also drives overflow checks. Clip FIFO chains in seed order at a partial final round.
+  Only a one-row queue can ignore direction. Share Priority::pop between preflight and execution.
+  Tied integers have identical successors. Revisit tie order before adding payloads or more terms.
+  Clip FIFO chains in seed order at a partial final round. Stream integer MIN/MAX only on the
+  direct generator output. A projection may change storage class. Run test_priority_summaries.
   Test test_recursive_fifo_limits and test_recursive_fifo_pages when changing either side.
   For recursive series, test the current row before adding the step. Check the final value in wide
   arithmetic before callbacks. Count skipped rows toward the generation cap, except when inner
