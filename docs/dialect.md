@@ -149,7 +149,11 @@ use VALUES and SELECT to start the same queue. Both return 1, 10, 2, 3.
 The [priority queue](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/recursive-cte.sqltest#L1300-L1322)
 returns 5, 6, 7 before visiting the second seed, 1. The [cycle test](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/recursive-cte.sqltest#L101-L120)
 visits 1 through 9 and then 0. UNION discards the repeated 1.
-These thirteen reads and one rejection are separate from the 450 requests.
+
+The [branching query](cli.md#branching-from-one-row) checks the order of nine
+rows produced by two recursive terms. A second cycle visits 20,000 distinct
+integers and sums them to 199,990,000. These fifteen reads and one rejection
+are separate from the 450 requests.
 
 ## Compound ordering
 

@@ -147,14 +147,17 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   Resolve the step qualifier after FROM. A source alias hides the CTE name. Match literal step
   expressions by operator and operand, never by evaluating separate parameters with equal values.
   Only a one-row queue can ignore direction. Share Priority::pop between preflight and execution.
-  Tied integers have identical successors. Revisit tie order before adding payloads or more terms.
+  Expand every branch from the same row in SQL order before popping again. Resolve each FROM
+  alias locally. Tied integers have identical successors. Revisit tie order before adding payloads.
+  Keep pending rows bounded independently of visited keys. Run test_recursive_branch_limits and
+  test_recursive_branch_pages. Only a single plain UNION ALL term can use arithmetic preflight.
   Clip FIFO chains in seed order at a partial final round. Stream integer MIN/MAX only on the
   direct generator output. A projection may change storage class. Run test_priority_summaries.
   Test test_recursive_fifo_limits and test_recursive_fifo_pages when changing either side.
   Recursive UNION records keys at enqueue, including skipped seeds. Keep the 65,536-key cap
   independent of the work cap. Reuse Recurrence::pop for preflight and replay. Delay the successor
   until the next pop so LIMIT can stop before overflow. Run test_recursive_cycle_pages and
-  test_recursive_cycle_limits. Leave plain UNION ALL on the arithmetic path.
+  test_recursive_cycle_limits.
   For recursive series, test the current row before adding the step. Check the final value in wide
   arithmetic before callbacks. Count skipped rows toward the generation cap, except when inner
   LIMIT 0 generates nothing. Never rely on an outer LIMIT for termination. Run test_sql -k recursive,

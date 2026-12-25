@@ -3419,24 +3419,15 @@ impl Priority {
     }
 }
 
-// UNION marks a key seen when queued, even if OFFSET later skips it.
-// The pending queue never grows beyond the seeds. UNION ALL with a
-// remainder needs the same scheduler but no retained keys.
-#[derive(Clone)]
-pub struct Recurrence {
-    pending: std::collections::BinaryHeap<(i128, i64)>,
-    seen: Option<std::collections::BTreeSet<i64>>,
-    serial: i128,
-    order: Option<bool>,
+#[derive(Clone, Copy)]
+pub struct Branch {
     step: i128,
     modulus: Option<i64>,
     range: (i128, i128),
-    previous: Option<i64>,
 }
 
-impl Recurrence {
-    pub fn new(seeds: Vec<i64>, all: bool, order: Option<bool>, step: i128,
-               modulus: Option<i64>, guard: Option<(&str, i64)>) -> Check<Self> {
+impl Branch {
+    pub fn new(step: i128, modulus: Option<i64>, guard: Option<(&str, i64)>) -> Check<Self> {
         let mut range = (i64::MIN as i128, i64::MAX as i128);
         if let Some((op, n)) = guard {
             match op {
@@ -3447,10 +3438,39 @@ impl Recurrence {
                 _ => return Err("expected a recursive range comparison"),
             }
         }
+        Ok(Self { step, modulus, range })
+    }
+
+    fn apply(self, n: i64) -> Check<Option<i64>> {
+        let current = n as i128;
+        if current < self.range.0 || current > self.range.1 { return Ok(None); }
+        let value = current + self.step;
+        if value < i64::MIN as i128 || value > i64::MAX as i128 {
+            return Err("recursive integer overflow");
+        }
+        let next = match self.modulus { Some(m) => value % m as i128, None => value };
+        Ok(Some(next as i64))
+    }
+}
+
+// UNION marks a key seen when queued, even if OFFSET later skips it.
+// UNION ALL retains no keys but branching can still fill the pending queue.
+#[derive(Clone)]
+pub struct Recurrence {
+    pending: std::collections::BinaryHeap<(i128, i64)>,
+    seen: Option<std::collections::BTreeSet<i64>>,
+    serial: i128,
+    order: Option<bool>,
+    branches: Vec<Branch>,
+    previous: Option<i64>,
+}
+
+impl Recurrence {
+    pub fn new(seeds: Vec<i64>, all: bool, order: Option<bool>, branches: Vec<Branch>) -> Check<Self> {
         let mut queue = Self {
             pending: std::collections::BinaryHeap::new(),
             seen: if all { None } else { Some(std::collections::BTreeSet::new()) },
-            serial: 0, order, step, modulus, range, previous: None,
+            serial: 0, order, branches, previous: None,
         };
         for n in seeds { queue.push(n)?; }
         Ok(queue)
@@ -3463,6 +3483,7 @@ impl Recurrence {
             }
             if !seen.insert(n) { return Ok(()); }
         }
+        if self.pending.len() == 65_536 { return Err("recursive queue exceeds 65536 pending rows"); }
         let key = match self.order {
             None => -self.serial,
             Some(true) => n as i128,
@@ -3477,13 +3498,10 @@ impl Recurrence {
         // Delay the step until another row is requested. LIMIT can stop
         // on i64::MAX without ever evaluating its successor.
         if let Some(n) = self.previous {
-            if self.range.0 <= n as i128 && n as i128 <= self.range.1 {
-                let value = n as i128 + self.step;
-                if value < i64::MIN as i128 || value > i64::MAX as i128 {
-                    return Err("recursive integer overflow");
-                }
-                let next = match self.modulus { Some(m) => value % m as i128, None => value };
-                self.push(next as i64)?;
+            // Every arm reads the same row. Finish the entire expansion
+            // before selecting the next FIFO or priority candidate.
+            for i in 0..self.branches.len() {
+                if let Some(next) = self.branches[i].apply(n)? { self.push(next)?; }
             }
         }
         self.previous = self.pending.pop().map(|(_, n)| n);

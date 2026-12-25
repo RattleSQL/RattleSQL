@@ -40,6 +40,15 @@ for (const [read, stream, input] of [[query, visit, path], [queryImage, visitIma
   }), false);
   assert.deepEqual(ticks, [[1n], [2n], [3n]]);
   assert.deepEqual(read(input, cycle).rows, [[1n], [2n], [3n], [0n]]);
+  ticks.length = 0;
+  const branch = 'WITH q(n) AS (VALUES(0) UNION ALL SELECT n+1 FROM q ' +
+    'UNION ALL SELECT n+10 FROM q LIMIT 5) SELECT n FROM q';
+  assert.equal(stream(input, branch, row => {
+    ticks.push(row);
+    return ticks.length < 3;
+  }), false);
+  assert.deepEqual(ticks, [[0n], [1n], [10n]]);
+  assert.deepEqual(read(input, branch).rows, [[0n], [1n], [10n], [2n], [11n]]);
   assert.deepEqual(read(input, series + 'SELECT count(*) FROM seq', [1, 1000000]).rows, [[1000000n]]);
 
   const { columns, rows } = read(input, sql);

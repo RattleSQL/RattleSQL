@@ -213,6 +213,41 @@ class QueryTests(DatabaseCase):
         self.compare(edge.format(2, " LIMIT 1"))
         self.cli(edge.format(2, ""), error=True)
 
+    def test_recursive_branches(self):
+        self.create("CREATE TABLE t(id INTEGER)")
+        # Turso recursive-cte-multiple-recursive-arms.
+        self.compare("WITH seq(x) AS (VALUES(0) UNION ALL SELECT x+1 FROM seq WHERE x<2 "
+                     "UNION ALL SELECT x+10 FROM seq WHERE x<20) SELECT x FROM seq LIMIT 12")
+        for union in ("UNION", "UNION ALL"):
+            for order in ("", " ORDER BY 1", " ORDER BY previous DESC", " ORDER BY b.x-1"):
+                for page in ("LIMIT 0", "LIMIT 4", "LIMIT 9 OFFSET 2", "LIMIT 3 OFFSET 8"):
+                    prefix = (f"WITH RECURSIVE seq(x) AS (VALUES(0),(2) {union} "
+                              f"SELECT a.x+1 FROM seq AS a WHERE a.x<4 {union} "
+                              f"SELECT b.x-1 AS previous FROM seq AS b WHERE b.x>0{order} {page}) ")
+                    self.compare(prefix + "SELECT x FROM seq", prefix + "SELECT x FROM seq ORDER BY x DESC",
+                                 prefix + "SELECT count(*),min(x),max(x),sum(x) FROM seq")
+        self.compare("WITH q(n) AS (SELECT 1 UNION SELECT (n+1)%10 FROM q UNION SELECT (n+3)%10 FROM q) "
+                     "SELECT n FROM q")
+
+    def test_recursive_branch_limits(self):
+        self.create("CREATE TABLE t(id INTEGER)")
+        prefix = "WITH q(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM q UNION ALL SELECT n+2 FROM q "
+        self.compare(prefix + "LIMIT 65536) SELECT count(*) FROM q")
+        self.cli(prefix + "LIMIT 65537) SELECT n FROM q LIMIT 1", error=True)
+        def branches(count):
+            arms = "".join(f" UNION ALL SELECT n+{k} FROM q WHERE n<1" for k in range(1, count + 1))
+            return f"WITH q(n) AS (VALUES(0){arms}) SELECT * FROM q"
+
+        self.compare(branches(16))
+        self.cli(branches(17), error=True)
+        edge = prefix.replace("VALUES(1)", "VALUES(9223372036854775806)")
+        self.compare(edge + "LIMIT 1) SELECT n FROM q")
+        self.cli(edge + "LIMIT 2) SELECT n FROM q", error=True)
+        for term in ("UNION SELECT n+2 FROM q", "UNION ALL SELECT bad.n+1 FROM q",
+                     "UNION ALL SELECT n+2 FROM t", "UNION ALL SELECT n+2 FROM q WHERE n!=1"):
+            self.cli(f"WITH q(n) AS (VALUES(0) UNION ALL SELECT n+1 FROM q {term} LIMIT 2) SELECT n FROM q",
+                     error=True)
+
     def test_recursive_rejections(self):
         self.create("CREATE TABLE t(id INTEGER)")
         for seed, step, guard in ((0, "+0", "<1"), (0, "-1", "<1"), (0, "+1", ">-1"),

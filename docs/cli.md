@@ -3069,7 +3069,7 @@ SELECT x FROM seq;
 ```
 
 You can also start with `SELECT 1 UNION ALL SELECT 10`. Duplicates
-keep their place. The reader keeps at most one pending row per seed.
+keep their place. With one recursive term, each seed has at most one pending row.
 
 An inner ORDER BY chooses which pending row to process next. Starting at
 5 and 1, the largest pending value goes first.
@@ -3102,7 +3102,29 @@ nothing, even with a large offset. Negative limits are unsupported.
 The reader checks the entire range before the first callback, even with
 an outer LIMIT. It rejects nontermination, signed 64-bit overflow and
 more than one million generated rows. Sorting still has its own buffer
-limit. Graph traversal and multiple recursive terms are unsupported.
+limit. Joins inside recursive terms are unsupported.
+
+### Branching from one row
+
+Each recursive SELECT reads the same current value. Starting at 0, the
+first SELECT adds 1 to the queue and the second adds 10.
+
+```sql
+WITH seq(x) AS (
+  VALUES(0)
+  UNION ALL SELECT x + 1 FROM seq WHERE x < 2
+  UNION ALL SELECT x + 10 FROM seq WHERE x < 20
+)
+SELECT x FROM seq;
+```
+
+The result is **0, 1, 10, 2, 11, 20, 12, 21, 22**. The queue already
+contains 10 when processing 1 adds 2 and 11. An inner ORDER BY can
+change which value comes out next.
+
+Use up to 16 recursive terms, all joined with the same operator.
+The reader rejects a queue larger than 65,536 pending rows before
+returning any results.
 
 ### Stopping a cycle
 

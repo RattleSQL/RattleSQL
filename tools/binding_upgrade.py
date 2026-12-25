@@ -127,6 +127,9 @@ def preview_probes(app, db):
            [(100000, 0, 99999, 4999950000)])
     record("WITH seq(x) AS (VALUES(?) UNION SELECT (x+?)%? FROM seq) SELECT x FROM seq",
            [1, 2, 6], [(1,), (3,), (5,)])
+    record("WITH seq(x) AS (VALUES(?) UNION ALL SELECT x+1 FROM seq WHERE x<? "
+           "UNION ALL SELECT x+10 FROM seq WHERE x<?) SELECT x FROM seq",
+           [0, 2, 20], [(n,) for n in (0, 1, 10, 2, 11, 20, 12, 21, 22)])
     # After the expected refusals both engines must still accept a lookup.
     for key in (first, last):
         record("SELECT id,title FROM titles WHERE id=?", [key], [(key, title)], shared=True)

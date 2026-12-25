@@ -341,6 +341,14 @@ def parameter_cases(path):
         cases = [("SELECT id FROM names WHERE label LIKE ? ORDER BY id", [pattern])
                  for pattern in ("_", "A\0b", "é", "雪_", "%ow%", "", None)]
         cases.extend([
+            ("WITH seq(x) AS (VALUES(?) UNION ALL SELECT x+? FROM seq WHERE x<? "
+             "UNION ALL SELECT x+? FROM seq WHERE x<?) SELECT x FROM seq", [0, 1, 2, 10, 20]),
+            ("WITH q(n) AS (VALUES(?) UNION SELECT (n+?)%? FROM q UNION SELECT (n-?)%? FROM q "
+             "ORDER BY 1 DESC LIMIT ? OFFSET ?) SELECT * FROM q", [0, 2, 9, 3, 7, 8, 2]),
+            ("WITH q AS (SELECT ? AS n UNION ALL SELECT a.n+? FROM q a UNION ALL SELECT b.n-? AS other "
+             "FROM q b ORDER BY other LIMIT ?) SELECT count(*),min(n),max(n),sum(n) FROM q", [5, 1, 1, 7]),
+            ("WITH q(n) AS (VALUES(?) UNION ALL SELECT n+1 FROM q UNION ALL SELECT n+2 FROM q LIMIT ?) "
+             "SELECT n FROM q", [2**63 - 2, 1]),
             ("WITH q(n) AS (VALUES(?) UNION SELECT (n+?)%? FROM q) SELECT n FROM q", [1, 1, 10]),
             ("WITH q AS (SELECT ? AS n UNION SELECT (n-?)%? FROM q) SELECT * FROM q", [-7, 2, -9]),
             ("WITH q(n) AS (VALUES(?),(?),(?) UNION SELECT (n+?)%? FROM q ORDER BY 1 DESC "
@@ -3056,6 +3064,12 @@ REJECTED = [
     ("SELECT json_remove(doc,?) FROM documents", ["$[-1]"]),
     ("SELECT json_remove(doc" + ",?" * 17 + ") FROM documents", ["$[0]"] * 17),
     ("SELECT json_remove(jsonb_group_array(id),?) FROM documents", ["$[0]"]),
+    ("WITH q(n) AS (VALUES(?) UNION ALL SELECT n+1 FROM q UNION ALL SELECT n+2 FROM q LIMIT 2) "
+     "SELECT n FROM q", [2**63 - 2]),
+    ("WITH q(n) AS (VALUES(?) UNION ALL SELECT n+1 FROM q UNION ALL SELECT n+2 FROM q LIMIT 65537) "
+     "SELECT n FROM q LIMIT 1", [0]),
+    ("WITH q(n) AS (VALUES(?) UNION SELECT n+1 FROM q UNION ALL SELECT n+2 FROM q LIMIT 3) SELECT n FROM q", [0]),
+    ("WITH q(n) AS (VALUES(?) UNION SELECT a.n+1 FROM q a UNION SELECT a.n+2 FROM q b LIMIT 3) SELECT n FROM q", [0]),
     ("WITH q(n) AS (VALUES(1) UNION SELECT (n+1)%? FROM q) SELECT n FROM q", [0]),
     ("WITH q(n) AS (VALUES(1) UNION SELECT (n+1)%? FROM q) SELECT n FROM q LIMIT 1", [65537]),
     ("WITH q(n) AS (VALUES(?) UNION SELECT (n+1)%3 FROM q) SELECT n FROM q", [2**63 - 1]),

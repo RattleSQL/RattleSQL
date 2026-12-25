@@ -86,6 +86,25 @@ class TypedParameters(unittest.TestCase):
                     self.assertEqual(typed(rattlesql.query_image(self.image, sql, params)),
                                      typed(db.execute(sql, params)), (sql, params))
 
+    def test_recursive_branch_pages(self):
+        rng = random.Random(613)
+        with closing(sqlite3.connect(self.path.as_uri() + "?mode=ro", uri=True)) as db:
+            for _ in range(500):
+                union = rng.choice(["UNION", "UNION ALL"])
+                order = rng.choice(["", " ORDER BY 1", " ORDER BY 1 DESC"])
+                params = [rng.randrange(-4, 5), rng.randrange(-4, 5)]
+                prefix = "WITH seq(x) AS (VALUES(?),(?)"
+                for _ in range(rng.randrange(2, 6)):
+                    op = rng.choice(["<", "<=", ">", ">="])
+                    prefix += f" {union} SELECT (x+?)%? FROM seq WHERE x{op}?"
+                    params.extend([rng.randrange(-4, 5), rng.randrange(1, 12), rng.randrange(-4, 5)])
+                prefix += order + " LIMIT ? OFFSET ?) "
+                params.extend([rng.randrange(25), rng.randrange(12)])
+                for query in ("SELECT x FROM seq", "SELECT count(*),min(x),max(x),sum(x) FROM seq"):
+                    sql = prefix + query
+                    self.assertEqual(typed(rattlesql.query_image(self.image, sql, params)),
+                                     typed(db.execute(sql, params)), (sql, params))
+
     def test_recursive_step_order(self):
         # The queue contains at most one item. DESC must not reverse the output.
         with closing(sqlite3.connect(self.path.as_uri() + "?mode=ro", uri=True)) as db:
@@ -125,6 +144,12 @@ class TypedParameters(unittest.TestCase):
             self.assertFalse(visit(source, cycle, stop))
             self.assertEqual(ticks, [(1,), (2,), (3,)])
             self.assertEqual(read(source, cycle), [(1,), (2,), (3,), (0,)])
+            ticks.clear()
+            branch = ("WITH q(n) AS (VALUES(0) UNION ALL SELECT n+1 FROM q "
+                      "UNION ALL SELECT n+10 FROM q LIMIT 5) SELECT n FROM q")
+            self.assertFalse(visit(source, branch, stop))
+            self.assertEqual(ticks, [(0,), (1,), (10,)])
+            self.assertEqual(read(source, branch), [(0,), (1,), (10,), (2,), (11,)])
             self.assertEqual(read(source, series + "SELECT count(*) FROM seq", [1, 1000000]), [(1000000,)])
 
     def test_sqlite_results(self):
