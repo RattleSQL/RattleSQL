@@ -50,6 +50,29 @@ class QueryTests(DatabaseCase):
                         self.compare(prefix + "SELECT n FROM q ORDER BY n",
                                      prefix + "SELECT q.n AS k FROM q WHERE n>=0 ORDER BY k DESC LIMIT 3 OFFSET 1")
 
+    def test_recursive_select_seeds(self):
+        self.create("CREATE TABLE t(id INTEGER)")
+        # Turso recursive-cte-order-alias-from-anchor and -from-recursive-term.
+        for keyword in ("WITH", "WITH RECURSIVE"):
+            for seed in (-7, 0, 9):
+                for order in ("", "ORDER BY anchor_name DESC", "ORDER BY recursive_name", "ORDER BY 1 ASC"):
+                    prefix = (f"{keyword} seq(x) AS (SELECT {seed} AS anchor_name UNION ALL "
+                              f"SELECT x+2 AS recursive_name FROM seq WHERE x<8 {order}) ")
+                    self.compare(prefix + "SELECT * FROM seq",
+                                 prefix + "SELECT x FROM seq WHERE x>=0 ORDER BY x DESC LIMIT 2")
+        self.compare("WITH seq AS (SELECT 5 AS n UNION ALL SELECT n-1 FROM seq WHERE n>0) SELECT n FROM seq",
+                     "WITH seq(x) AS (SELECT 1 AS x UNION ALL SELECT x+1 FROM seq ORDER BY x LIMIT 6) "
+                     "SELECT x FROM seq",
+                     "WITH seq(x) AS (SELECT -9223372036854775808 UNION ALL SELECT x+1 FROM seq LIMIT 2) "
+                     "SELECT x FROM seq")
+        for seed in ("SELECT 1,2", "SELECT 1.5", "SELECT id FROM t", "SELECT 1 UNION ALL SELECT 2"):
+            self.cli(f"WITH seq(x) AS ({seed} UNION ALL SELECT x+1 FROM seq WHERE x<4) SELECT * FROM seq",
+                     error=True)
+        for tail in ("ORDER BY x", "ORDER BY 2", "ORDER BY missing", "ORDER BY a, b", ""):
+            outer = "SELECT a FROM seq" if not tail else "SELECT * FROM seq"
+            self.cli("WITH seq(x) AS (SELECT 1 AS a UNION ALL SELECT x+1 AS b FROM seq "
+                     f"WHERE x<4 {tail}) {outer}", error=True)
+
     def test_recursive_pages(self):
         self.create("CREATE TABLE t(id INTEGER)")
         # Pinned Turso recursive-cte-limit and recursive-cte-limit-offset.

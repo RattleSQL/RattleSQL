@@ -341,6 +341,14 @@ def parameter_cases(path):
         cases = [("SELECT id FROM names WHERE label LIKE ? ORDER BY id", [pattern])
                  for pattern in ("_", "A\0b", "é", "雪_", "%ow%", "", None)]
         cases.extend([
+            ("WITH seq AS (SELECT ? AS tick UNION ALL SELECT tick+? FROM seq WHERE tick<?) "
+             "SELECT * FROM seq", [-3, 2, 5]),
+            ("WITH RECURSIVE seq(x) AS (SELECT ? AS seed UNION ALL SELECT x-? AS delta FROM seq "
+             "WHERE x>=? ORDER BY delta LIMIT ? OFFSET ?) SELECT x FROM seq WHERE x>? ORDER BY x",
+             [15, 2, 0, 6, 1, 4]),
+            ("WITH seq(x) AS (SELECT ? AS seed UNION ALL SELECT x+1 FROM seq ORDER BY seed LIMIT ?) "
+             "SELECT * FROM seq", [2**63 - 1, 1]),
+            ("WITH seq(x) AS (SELECT ? UNION ALL SELECT x+1 FROM seq LIMIT ?) SELECT * FROM seq", [0, 0]),
             ("WITH seq(x) AS (VALUES(?) UNION ALL SELECT x+? FROM seq LIMIT ? OFFSET ?) "
              "SELECT x FROM seq", [1, 1, 5, 5]),
             ("WITH RECURSIVE seq(x) AS (VALUES(?) UNION ALL SELECT x-? FROM seq WHERE x>=? LIMIT ?,?) "
@@ -3021,6 +3029,10 @@ REJECTED = [
     ("SELECT json_remove(doc,?) FROM documents", ["$[-1]"]),
     ("SELECT json_remove(doc" + ",?" * 17 + ") FROM documents", ["$[0]"] * 17),
     ("SELECT json_remove(jsonb_group_array(id),?) FROM documents", ["$[0]"]),
+    ("WITH q(n) AS (SELECT ? UNION ALL SELECT n+1 FROM q LIMIT 2) SELECT n FROM q", [2**63 - 1]),
+    ("WITH q(n) AS (SELECT ? UNION ALL SELECT n-1 FROM q LIMIT 2) SELECT n FROM q", [-2**63]),
+    ("WITH q(n) AS (SELECT ? UNION ALL SELECT n+1 FROM q LIMIT 2) SELECT n FROM q", ["1"]),
+    ("WITH q(n) AS (SELECT ? AS a UNION ALL SELECT n+1 FROM q ORDER BY n LIMIT 2) SELECT n FROM q", [1]),
     ("WITH q(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM q LIMIT 1 OFFSET ?) SELECT n FROM q", [1000000]),
     ("WITH q(n) AS (VALUES(?) UNION ALL SELECT n+1 FROM q LIMIT 1 OFFSET 1) SELECT n FROM q", [2**63 - 1]),
     ("WITH q(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM q LIMIT ?) SELECT n FROM q", [None]),

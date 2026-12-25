@@ -3037,6 +3037,20 @@ an integer. The comparison can use `<`, `<=`, `>` or `>=`. Bind integers
 with `?` in statement order. As in [Turso’s series tests](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/recursive-cte.sqltest#L9-L37),
 the RECURSIVE keyword is optional.
 
+You can name the column in the first SELECT instead of writing `seq(n)`.
+This countdown returns **3, 2, 1**.
+
+```sql
+WITH seq AS (
+  SELECT 3 AS n UNION ALL SELECT n - 1 FROM seq WHERE n > 1
+)
+SELECT n FROM seq;
+```
+
+A column list on the CTE overrides the seed alias. Inside the series,
+ORDER BY accepts position 1 or an explicit AS alias from either SELECT.
+Only one row waits at a time, so use the outer ORDER BY to sort the result.
+
 A LIMIT inside the series can replace the WHERE test. To get the two
 largest numbers on the second page, skip five steps and keep five rows.
 

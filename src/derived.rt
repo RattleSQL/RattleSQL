@@ -734,14 +734,17 @@ fn view(schema: &[Row], views: &[usize], source: &str) -> Prepared<Option<(Strin
 // then retain only its seed, stride and length. The guard tests the old
 // row, so the final row can cross the bound by more than one.
 fn series(body: &str, name: &str, columns: Option<Vec<String>>, params: &[Cell<'_>]) -> Prepared<ResultSet> {
-    let columns = columns.ok_or("recursive CTE needs one named column")?;
-    let [column] = &columns[..] else { return Err(PrepareError::Sql("expected one recursive column")); };
     let mut t = Tokens { rest: body };
     let mut next = 0;
-    t.expect("values")?;
-    t.expect("(")?;
+    let values = t.eat("values");
+    if values { t.expect("(")?; } else { t.expect("select")?; }
     let seed = sql::integer(&mut t, params, &mut next)?;
-    t.expect(")")?;
+    let anchor = if values { t.expect(")")?; None } else { sql::alias(&mut t, false)? };
+    let columns = match columns {
+        Some(names) => names,
+        None => vec![anchor.clone().ok_or("recursive CTE needs one named column")?],
+    };
+    let [column] = &columns[..] else { return Err(PrepareError::Sql("expected one recursive column")); };
     t.expect("union")?;
     t.expect("all")?;
     t.expect("select")?;
@@ -750,6 +753,7 @@ fn series(body: &str, name: &str, columns: Option<Vec<String>>, params: &[Cell<'
     if !subtract { t.expect("+")?; }
     let step = sql::integer(&mut t, params, &mut next)? as i128;
     let step = if subtract { -step } else { step };
+    let recursive_alias = sql::alias(&mut t, false)?;
     t.expect("from")?;
     if !t.name()?.eq_ignore_ascii_case(name) { return Err(PrepareError::Sql("expected recursive source")); }
     // Number of rows generated before the guard fails, including the seed.
@@ -770,6 +774,19 @@ fn series(body: &str, name: &str, columns: Option<Vec<String>>, params: &[Cell<'
         else { Some(2 + (distance - 1) / stride) }
     } else { None };
 
+    // A linear series never has two pending rows to reorder. Still bind
+    // the queue key against the arms, before the CTE list renames them.
+    if t.eat("order") {
+        t.expect("by")?;
+        if !t.eat("1") {
+            let key = t.name()?;
+            if !anchor.as_ref().is_some_and(|a| a.eq_ignore_ascii_case(&key))
+                && !recursive_alias.as_ref().is_some_and(|a| a.eq_ignore_ascii_case(&key)) {
+                return Err(PrepareError::Sql("expected recursive output alias"));
+            }
+        }
+        if !t.eat("desc") { t.eat("asc"); }
+    }
     let mut page = Bounds::all();
     sql::finish(&mut t, params, &mut next, &mut page, !sql::boolean_name(column))?;
     // OFFSET consumes recursive steps. LIMIT 0 skips the seed and all steps.
@@ -802,7 +819,8 @@ pub fn prepare(schema: &[Row], views: &[usize], query: &str, params: &[Cell<'_>]
         let (sql, count) = t.body()?;
         let prefix = params.get(..count).ok_or(PrepareError::Bind("missing parameter"))?;
         let mut probe = Tokens { rest: sql };
-        let linear = recursive || (probe.eat("values") && probe.body().is_ok() && probe.eat("union"));
+        let linear = recursive || (probe.eat("values") && probe.body().is_ok() && probe.eat("union"))
+            || (probe.eat("select") && from(sql).name().is_ok_and(|name| name.eq_ignore_ascii_case(&first)));
         let result = if linear { series(sql, &first, columns, prefix)? }
                      else { base(schema, sql, prefix, columns)? };
         let mut chain = Chain { result, layers: Vec::new() };

@@ -188,7 +188,7 @@ def compounds(app, env, node, wheel, path):
     print("Compound ORDER BY · RattleSQL CLI, Python and Node 63/63 · pyturso 63/63 · 4 invalid checked separately")
 
 
-def recursive_pages(app, env, node, wheel, path):
+def recursive_series(app, env, node, wheel, path):
     """Keep a finite guard even if a consumer ignores the inner LIMIT."""
     import catalogue
     sql = ("WITH RECURSIVE seq(x) AS (VALUES(1) UNION ALL SELECT x+1 FROM seq "
@@ -196,6 +196,14 @@ def recursive_pages(app, env, node, wheel, path):
     cases = [(name, sql, params) for name, params in (
         ("first", [5, 0]), ("second", [5, 5]), ("zero", [0, 3]),
         ("short", [2, 9]), ("past end", [1, 10]))]
+    url = f"tursodatabase/turso/{dialect.PIN}/sqlite/conformance/sqlite-sqltests/recursive-cte.sqltest"
+    digest = "4b48a63581af3c80e3bb87f4cfa783c0bf5a5808d785e7b84cffe90a5ae04e21"
+    text = corpus.source(url, digest).read_text(encoding="utf-8")
+    names = ["recursive-cte-order-alias-from-anchor", "recursive-cte-order-alias-from-recursive-term"]
+    aliases = [(name, query, []) for name, _, query in dialect.queries(text) if name in names]
+    if [case[0] for case in aliases] != names:
+        raise ValueError("changed recursive alias selection")
+    cases.extend(aliases)
     before = corpus.fingerprint(path)
     image = path.read_bytes()
     answers = replay(wheel, image, cases)
@@ -206,10 +214,10 @@ def recursive_pages(app, env, node, wheel, path):
             verify(name, {"columns": [col[0] for col in cur.description], "rows": cur.fetchall()}, actual)
             catalogue.check_cli(path, query, params, db, True)
             if not catalogue.check_drivers(app, env, node, db, path, image, query, params):
-                raise ValueError(f"SDK refused recursive page {name}")
+                raise ValueError(f"SDK refused recursive query {name}")
     if before != corpus.fingerprint(path) or any(path.parent.glob(path.name + "-*")):
         raise ValueError("recursive page snapshot changed")
-    print(f"Recursive pages · RattleSQL CLI, Python, Node and pyturso matched SQLite on {len(cases)} pages")
+    print("Recursive series · CLI, Python, Node and pyturso matched SQLite on 5 pages and 2 alias queries")
 
 
 def sample(wheel, path):
@@ -390,6 +398,6 @@ def run(app, env):
             rows = total + sum(len(page["sqlite"]) for page in matches)
             print(f"{engine:16} {count}/{size} queries · {rows:,} rows · {size-count} different results", flush=True)
         check_request_table(size, total + sum(len(page["sqlite"]) for page in pages))
-        recursive_pages(app, env, node, wheel, music)
+        recursive_series(app, env, node, wheel, music)
         sample(wheel, folder / "sample.db")
         compounds(app, env, node, wheel, folder / "compound.db")

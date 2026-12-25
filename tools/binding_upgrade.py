@@ -113,6 +113,11 @@ def preview_probes(app, db):
     record("SELECT date(?,?) AS tomorrow", ["2024-02-28", "+1 day"], [("2024-02-29",)])
     record("WITH RECURSIVE q(n) AS (VALUES(?) UNION ALL SELECT n+? FROM q WHERE n<?) "
            "SELECT n FROM q ORDER BY n", [1, 3, 6], [(1,), (4,), (7,)])
+    # Preserve 64-bit seeds across drivers. An empty page still has a header.
+    series = ("WITH q AS (SELECT ? AS tick UNION ALL SELECT tick-1 AS step FROM q "
+              "ORDER BY step LIMIT ? OFFSET ?) SELECT * FROM q ORDER BY tick")
+    record(series, [last, 2, 1], [(last - 2,), (last - 1,)])
+    record(series, [first, 0, 1], [])
     # After the expected refusals both engines must still accept a lookup.
     for key in (first, last):
         record("SELECT id,title FROM titles WHERE id=?", [key], [(key, title)], shared=True)
