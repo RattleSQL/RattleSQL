@@ -729,6 +729,18 @@ fn view(schema: &[Row], views: &[usize], source: &str) -> Prepared<Option<(Strin
     Ok(None)
 }
 
+// The projection precedes FROM, so resolve its qualifier after reading the alias.
+fn series_column(t: &mut Tokens<'_>, first: String, column: &str) -> Check<Option<String>> {
+    let (owner, key) = if t.eat(".") { (Some(first), t.name()?) } else { (None, first) };
+    if !key.eq_ignore_ascii_case(column) { return Err("expected recursive column"); }
+    Ok(owner)
+}
+
+fn series_owner(owner: Option<String>, source: &str) -> Check<()> {
+    if owner.is_some_and(|s| !s.eq_ignore_ascii_case(source)) { return Err("unknown recursive qualifier"); }
+    Ok(())
+}
+
 // The linear UNION ALL cases in Turso's recursive-cte.sqltest have at
 // most one pending row. Validate the entire range before any callback,
 // then retain only its seed, stride and length. The guard tests the old
@@ -748,18 +760,25 @@ fn series(body: &str, name: &str, columns: Option<Vec<String>>, params: &[Cell<'
     t.expect("union")?;
     t.expect("all")?;
     t.expect("select")?;
-    if !t.name()?.eq_ignore_ascii_case(column) { return Err(PrepareError::Sql("expected recursive column")); }
+    let first = t.name()?;
+    let owner = series_column(&mut t, first, column)?;
     let subtract = t.eat("-");
     if !subtract { t.expect("+")?; }
-    let step = sql::integer(&mut t, params, &mut next)? as i128;
-    let step = if subtract { -step } else { step };
+    let before_step = next;
+    let operand = sql::integer(&mut t, params, &mut next)? as i128;
+    let literal_step = next == before_step;
+    let step = if subtract { -operand } else { operand };
     let recursive_alias = sql::alias(&mut t, false)?;
     t.expect("from")?;
     if !t.name()?.eq_ignore_ascii_case(name) { return Err(PrepareError::Sql("expected recursive source")); }
+    let source = sql::alias(&mut t, true)?;
+    let source = source.as_deref().unwrap_or(name);
+    series_owner(owner, source)?;
     // Number of rows generated before the guard fails, including the seed.
     // None means the recursive term must provide a finite LIMIT.
     let natural = if t.eat("where") {
-        if !t.name()?.eq_ignore_ascii_case(column) { return Err(PrepareError::Sql("expected recursive column")); }
+        let first = t.name()?;
+        series_owner(series_column(&mut t, first, column)?, source)?;
         let op = t.next()?;
         let stop = sql::integer(&mut t, params, &mut next)?;
         // Widen before subtraction: two legal endpoints can be 2^64-1 apart.
@@ -780,7 +799,19 @@ fn series(body: &str, name: &str, columns: Option<Vec<String>>, params: &[Cell<'
         t.expect("by")?;
         if !t.eat("1") {
             let key = t.name()?;
-            if !anchor.as_ref().is_some_and(|a| a.eq_ignore_ascii_case(&key))
+            let mut probe = Tokens { rest: t.rest };
+            if probe.eat(".") || probe.eat("+") || probe.eat("-") {
+                series_owner(series_column(&mut t, key, column)?, source)?;
+                t.expect(if subtract { "-" } else { "+" })?;
+                // Separate ? slots are distinct expressions even if bound equally.
+                if !literal_step || t.eat("?") {
+                    return Err(PrepareError::Sql("expected literal recursive step"));
+                }
+                let value = sql::integer(&mut t, params, &mut next)? as i128;
+                if value != operand {
+                    return Err(PrepareError::Sql("recursive order must match the step"));
+                }
+            } else if !anchor.as_ref().is_some_and(|a| a.eq_ignore_ascii_case(&key))
                 && !recursive_alias.as_ref().is_some_and(|a| a.eq_ignore_ascii_case(&key)) {
                 return Err(PrepareError::Sql("expected recursive output alias"));
             }

@@ -73,6 +73,27 @@ class QueryTests(DatabaseCase):
             self.cli("WITH seq(x) AS (SELECT 1 AS a UNION ALL SELECT x+1 AS b FROM seq "
                      f"WHERE x<4 {tail}) {outer}", error=True)
 
+    def test_recursive_qualifiers(self):
+        self.create("CREATE TABLE t(id INTEGER)")
+        # Turso recursive-cte-order-qualified-expression and aliased-self-reference.
+        for source, owner in (("seq", "SEQ"), ("seq AS s", "s"), ('seq "my seq"', '[my seq]')):
+            for term in ("n", owner + ".N"):
+                for guard in ("n", owner + ".n"):
+                    for order in ("", "ORDER BY n+1", f"ORDER BY {owner}.n + 1 DESC"):
+                        prefix = (f"WITH seq(n) AS (SELECT 1 UNION ALL SELECT {term}+1 FROM {source} "
+                                  f"WHERE {guard}<5 {order}) ")
+                        self.compare(prefix + "SELECT n FROM seq",
+                                     prefix + "SELECT n FROM seq ORDER BY n DESC LIMIT 2")
+        self.compare("WITH seq AS (SELECT 5 AS n UNION ALL SELECT s.n-2 FROM seq AS s "
+                     "WHERE s.n>0 ORDER BY s.n-2) SELECT n FROM seq")
+        for term, guard, key in (("seq.n", "s.n", "1"), ("s.n", "seq.n", "1"),
+                                 ("other.n", "n", "1"), ("s.id", "n", "1"),
+                                 ("n", "s.id", "1"), ("n", "n", "seq.n+1"),
+                                 ("n", "n", "s.n"), ("n", "n", "s.n+2"),
+                                 ("n", "n", "s.n- -1"), ("n", "n", "s.id+1")):
+            self.cli(f"WITH seq(n) AS (SELECT 1 UNION ALL SELECT {term}+1 FROM seq AS s "
+                     f"WHERE {guard}<5 ORDER BY {key}) SELECT * FROM seq", error=True)
+
     def test_recursive_pages(self):
         self.create("CREATE TABLE t(id INTEGER)")
         # Pinned Turso recursive-cte-limit and recursive-cte-limit-offset.

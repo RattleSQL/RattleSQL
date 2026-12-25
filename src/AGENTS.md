@@ -144,6 +144,8 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   through derived::prepare. Preserve declared column spelling for views and written spelling for subqueries.
   Run test_stored_views, test_view_boundaries and make bindings-test.
   Bind recursive ORDER BY against arm aliases before applying the CTE list to outer names.
+  Resolve the step qualifier after FROM. A source alias hides the CTE name. Match literal step
+  expressions by operator and operand, never by evaluating separate parameters with equal values.
   Only a one-row queue can ignore direction. Revisit ordering before adding another seed or arm.
   For recursive series, test the current row before adding the step. Check the final value in wide
   arithmetic before callbacks. Count skipped rows toward the generation cap, except when inner

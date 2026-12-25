@@ -118,6 +118,8 @@ def preview_probes(app, db):
               "ORDER BY step LIMIT ? OFFSET ?) SELECT * FROM q ORDER BY tick")
     record(series, [last, 2, 1], [(last - 2,), (last - 1,)])
     record(series, [first, 0, 1], [])
+    record("WITH seq(x) AS (VALUES(?) UNION ALL SELECT s.x+1 FROM seq AS s WHERE s.x<? "
+           "ORDER BY s.x+1 DESC) SELECT x FROM seq", [first, first + 2], [(first,), (first + 1,), (first + 2,)])
     # After the expected refusals both engines must still accept a lookup.
     for key in (first, last):
         record("SELECT id,title FROM titles WHERE id=?", [key], [(key, title)], shared=True)

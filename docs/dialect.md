@@ -138,8 +138,12 @@ when the offset is 9 and the limit is 2? Only **10** remains. An offset of
 these pages, two full pages and a zero limit against SQLite through the CLI,
 Python, Node and pyturso 0.8.4. It also runs two [Turso alias queries](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/recursive-cte.sqltest#L632-L661).
 Both return 1 through 4 under the column name `x`, even when the recursive
-queue orders by the seed alias descending. These seven checks are separate
-from the 450 requests.
+queue orders by the seed alias descending.
+
+Two more pinned queries qualify the column with the CTE name or a table alias.
+For a step of `cnt.x + 1`, all engines accept `ORDER BY cnt.x + 1` and reject
+`ORDER BY cnt.x` because the input column alone is absent from the output.
+These nine reads and one rejection are separate from the 450 requests.
 
 ## Compound ordering
 

@@ -199,14 +199,20 @@ def recursive_series(app, env, node, wheel, path):
     url = f"tursodatabase/turso/{dialect.PIN}/sqlite/conformance/sqlite-sqltests/recursive-cte.sqltest"
     digest = "4b48a63581af3c80e3bb87f4cfa783c0bf5a5808d785e7b84cffe90a5ae04e21"
     text = corpus.source(url, digest).read_text(encoding="utf-8")
-    names = ["recursive-cte-order-alias-from-anchor", "recursive-cte-order-alias-from-recursive-term"]
+    names = ["recursive-cte-order-alias-from-anchor", "recursive-cte-order-alias-from-recursive-term",
+             "recursive-cte-order-qualified-expression", "recursive-cte-aliased-self-reference"]
     aliases = [(name, query, []) for name, _, query in dialect.queries(text) if name in names]
     if [case[0] for case in aliases] != names:
         raise ValueError("changed recursive alias selection")
     cases.extend(aliases)
+    invalid = "recursive-cte-order-qualified-non-result-column-errors"
+    bad_sql, = [query for name, _, query in dialect.queries(text, errors=True) if name == invalid]
     before = corpus.fingerprint(path)
     image = path.read_bytes()
-    answers = replay(wheel, image, cases)
+    answers = replay(wheel, image, cases + [(invalid, bad_sql, [])])
+    diagnostic = "1st ORDER BY term does not match any column in the result set"
+    if answers.pop() != [invalid, "Parse error: " + diagnostic]:
+        raise ValueError("unexpected Turso recursive order diagnostic")
     # A generated series has no table traversal to measure.
     with closing(sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
         for (name, query, params), actual in zip(cases, answers):
@@ -215,9 +221,12 @@ def recursive_series(app, env, node, wheel, path):
             catalogue.check_cli(path, query, params, db, True)
             if not catalogue.check_drivers(app, env, node, db, path, image, query, params):
                 raise ValueError(f"SDK refused recursive query {name}")
+        dialect.check_invalid(db, path, "recursive-cte", invalid, bad_sql, expected=diagnostic)
+        if catalogue.check_drivers(app, env, node, db, path, image, bad_sql, []):
+            raise ValueError("SDK accepted a non-result recursive order key")
     if before != corpus.fingerprint(path) or any(path.parent.glob(path.name + "-*")):
         raise ValueError("recursive page snapshot changed")
-    print("Recursive series · CLI, Python, Node and pyturso matched SQLite on 5 pages and 2 alias queries")
+    print("Recursive series · CLI, Python, Node and pyturso matched SQLite on 5 pages and 4 queries · 1 invalid checked")
 
 
 def sample(wheel, path):

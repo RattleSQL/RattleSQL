@@ -13,9 +13,9 @@ M15 reads [views](docs/cli.md#stored-views) and [series](docs/cli.md#recursive-i
 [v0.2.0](docs/release.md) ships a read-only CLI and experimental SDK. Keep the [writer](writer/README.md)
 and [transaction harness](docs/transactions.md) confined to disposable files.
 
-**Next action.** Keep the [24 examples](docs/features.md) fixed. Bind qualified recursive columns in src/derived.rt.
-Check Turso recursive-cte-order-qualified-expression and wrong qualifiers in tests/test_sql.py. Run make verify.
-Integer SELECT seeds and arm aliases have 51 CLI comparisons. Run make bindings-test turso-compare preview-upgrade.
+**Next action.** Keep the [24 examples](docs/features.md) fixed. Test multiple integer seeds in src/derived.rt.
+Use Turso recursive-cte-multiple-anchor-rows. Preserve FIFO order (1, 10, 2, 3), work cap and preflight overflow.
+Reject multi-seed queue sorting until implemented. Run make verify bindings-test turso-compare preview-upgrade.
 Keep existing-file and receipt modes restricted to the canonical items fixture.
 
 ## SQLite replacement gates
@@ -61,7 +61,7 @@ The C API accepts paths and complete byte images. Column names arrive before sca
   shared library, then the current packages in fresh processes. Set `RATTLESQL_PREVIOUS` to reuse old builds.
   New drivers reject the old engine on import. Node must resolve native symbols before the first query.
 - `make bindings-corpus bindings-node-corpus` compares [91 queries](docs/corpus.md) with SQLite.
-  [1,606 binding cases](bindings/fixture.py) also compare integer, text, BLOB and NULL parameters on both sources.
+  [1,609 binding cases](bindings/fixture.py) also compare integer, text, BLOB and NULL parameters on both sources.
   [BINARY equality and text ranges](docs/indexes.md#text-and-blob-parameters) can use a covering index.
   `make bindings-indexes` compares the Linux read traces with scans. Byte seeks need BINARY.
   [Parameter slices](bindings/README.md#what-was-checked) have checked bounds and contents.

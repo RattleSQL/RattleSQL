@@ -3042,13 +3042,15 @@ This countdown returns **3, 2, 1**.
 
 ```sql
 WITH seq AS (
-  SELECT 3 AS n UNION ALL SELECT n - 1 FROM seq WHERE n > 1
+  SELECT 3 AS n UNION ALL SELECT s.n - 1 FROM seq AS s WHERE s.n > 1
 )
 SELECT n FROM seq;
 ```
 
-A column list on the CTE overrides the seed alias. Inside the series,
-ORDER BY accepts position 1 or an explicit AS alias from either SELECT.
+The alias `s` replaces `seq` inside the recursive step. A column list on
+the CTE overrides the seed alias. Inside the series, ORDER BY accepts
+position 1, an explicit AS alias from either SELECT or the same expression
+with a literal step, such as `s.n - 1`. Use an alias for a bound step.
 Only one row waits at a time, so use the outer ORDER BY to sort the result.
 
 A LIMIT inside the series can replace the WHERE test. To get the two

@@ -38,6 +38,19 @@ class TypedParameters(unittest.TestCase):
                     self.assertEqual(typed(rattlesql.query_image(self.image, sql, params)),
                                      typed(db.execute(sql, params)))
 
+    def test_recursive_step_order(self):
+        # The queue contains at most one item. DESC must not reverse the output.
+        with closing(sqlite3.connect(self.path.as_uri() + "?mode=ro", uri=True)) as db:
+            for op, seed, sign, amount in product(("<", "<=", ">", ">="), range(-2, 3), "+-", range(-2, 3)):
+                step = f's."value" {sign} {amount}'
+                for order in ("s.value " + sign + f" {amount}", "result", "1"):
+                    sql = (f"WITH seq(value) AS (VALUES(?) UNION ALL SELECT {step} AS result "
+                           f"FROM seq AS s WHERE s.value{op}? ORDER BY {order} DESC LIMIT ? OFFSET ?) "
+                           "SELECT value FROM seq")
+                    params = [seed, 0, 5, 1]
+                    self.assertEqual(typed(rattlesql.query_image(self.image, sql, params)),
+                                     typed(db.execute(sql, params)), (sql, params))
+
     def test_recursive_stop_and_retry(self):
         series = "WITH RECURSIVE seq(n) AS (VALUES(?) UNION ALL SELECT n+1 FROM seq WHERE n<?) "
         for read, visit, source in [(rattlesql.query, rattlesql.visit, self.path),

@@ -341,6 +341,12 @@ def parameter_cases(path):
         cases = [("SELECT id FROM names WHERE label LIKE ? ORDER BY id", [pattern])
                  for pattern in ("_", "A\0b", "é", "雪_", "%ow%", "", None)]
         cases.extend([
+            ("WITH seq(x) AS (SELECT ? UNION ALL SELECT seq.x+1 FROM seq WHERE seq.x<? "
+             "ORDER BY seq.x+1 DESC) SELECT * FROM seq", [1, 5]),
+            ("WITH seq(x) AS (VALUES(?) UNION ALL SELECT s.x+? FROM seq AS s WHERE s.x<? "
+             "LIMIT ? OFFSET ?) SELECT x FROM seq ORDER BY x DESC", [-10, 3, 5, 3, 1]),
+            ("WITH seq AS (SELECT ? AS n UNION ALL SELECT s.n-2 FROM seq s WHERE s.n>? "
+             "ORDER BY s.n-2) SELECT n FROM seq", [2**63 - 1, 2**63 - 6]),
             ("WITH seq AS (SELECT ? AS tick UNION ALL SELECT tick+? FROM seq WHERE tick<?) "
              "SELECT * FROM seq", [-3, 2, 5]),
             ("WITH RECURSIVE seq(x) AS (SELECT ? AS seed UNION ALL SELECT x-? AS delta FROM seq "
@@ -3029,6 +3035,10 @@ REJECTED = [
     ("SELECT json_remove(doc,?) FROM documents", ["$[-1]"]),
     ("SELECT json_remove(doc" + ",?" * 17 + ") FROM documents", ["$[0]"] * 17),
     ("SELECT json_remove(jsonb_group_array(id),?) FROM documents", ["$[0]"]),
+    ("WITH q(n) AS (SELECT ? UNION ALL SELECT q.n+1 FROM q s LIMIT 2) SELECT n FROM q", [1]),
+    ("WITH q(n) AS (SELECT ? UNION ALL SELECT s.n+1 FROM q s WHERE q.n<3) SELECT n FROM q", [1]),
+    ("WITH q(n) AS (SELECT ? UNION ALL SELECT s.n+1 FROM q s ORDER BY s.n LIMIT 2) SELECT n FROM q", [1]),
+    ("WITH q(n) AS (SELECT 1 UNION ALL SELECT q.n+? FROM q ORDER BY q.n+? LIMIT 2) SELECT n FROM q", [1, 1]),
     ("WITH q(n) AS (SELECT ? UNION ALL SELECT n+1 FROM q LIMIT 2) SELECT n FROM q", [2**63 - 1]),
     ("WITH q(n) AS (SELECT ? UNION ALL SELECT n-1 FROM q LIMIT 2) SELECT n FROM q", [-2**63]),
     ("WITH q(n) AS (SELECT ? UNION ALL SELECT n+1 FROM q LIMIT 2) SELECT n FROM q", ["1"]),

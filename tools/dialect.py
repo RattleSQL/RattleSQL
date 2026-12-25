@@ -163,12 +163,13 @@ INVALID = {
 }
 
 
-def check_invalid(db, path, suite, name, sql):
+def check_invalid(db, path, suite, name, sql, *, expected=None):
     try:
         # Some position errors surface only after earlier rows have been fetched.
         db.execute(sql).fetchall()
     except sqlite3.OperationalError as exc:
-        expected = FRAME_ERRORS[name] if suite == "rows_frame" else INVALID[suite][1]
+        if expected is None:
+            expected = FRAME_ERRORS[name] if suite == "rows_frame" else INVALID[suite][1]
         if not str(exc).startswith(expected):
             raise ValueError(f"unexpected SQLite error for {suite}/{name}: {exc}") from exc
     else:
