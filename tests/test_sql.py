@@ -50,6 +50,35 @@ class QueryTests(DatabaseCase):
                         self.compare(prefix + "SELECT n FROM q ORDER BY n",
                                      prefix + "SELECT q.n AS k FROM q WHERE n>=0 ORDER BY k DESC LIMIT 3 OFFSET 1")
 
+    def test_recursive_pages(self):
+        self.create("CREATE TABLE t(id INTEGER)")
+        # Pinned Turso recursive-cte-limit and recursive-cte-limit-offset.
+        for page in ("LIMIT 5", "LIMIT 5 OFFSET 5", "LIMIT 5,3", "LIMIT 0", "LIMIT 2 OFFSET -1"):
+            prefix = f"WITH seq(x) AS (VALUES(1) UNION ALL SELECT x+1 FROM seq {page}) "
+            self.compare(prefix + "SELECT x FROM seq", prefix + "SELECT count(*) FROM seq")
+        for step, guard in (("+3", "WHERE x<9"), ("-2", "WHERE x>=-7"), ("+0", ""),
+                            ("+1", "WHERE x>0"), ("-1", "WHERE x<0")):
+            for skip in (0, 1, 3, 6, 10):
+                for take in (0, 1, 2, 7):
+                    prefix = (f"WITH RECURSIVE seq(x) AS (VALUES(1) UNION ALL SELECT x{step} FROM seq "
+                              f"{guard} LIMIT {take} OFFSET {skip}) ")
+                    self.compare(prefix + "SELECT * FROM seq",
+                                 prefix + "SELECT x FROM seq WHERE x>=0 ORDER BY x DESC LIMIT 2 OFFSET 1",
+                                 prefix + "SELECT count(*) FROM seq")
+
+    def test_recursive_page_limits(self):
+        self.create("CREATE TABLE t(id INTEGER)")
+        prefix = "WITH RECURSIVE seq(x) AS (VALUES(1) UNION ALL SELECT x+1 FROM seq "
+        self.compare(prefix + "LIMIT 1 OFFSET 999999) SELECT x FROM seq",
+                     prefix + "WHERE x<5 LIMIT 3 OFFSET 1000001) SELECT x FROM seq",
+                     prefix + "LIMIT 0 OFFSET 9223372036854775807) SELECT count(*) FROM seq")
+        edge = prefix.replace("VALUES(1)", "VALUES(9223372036854775807)")
+        self.compare(edge + "LIMIT 1) SELECT x FROM seq", edge + "LIMIT 0) SELECT x FROM seq")
+        for page in ("LIMIT 1000001", "LIMIT 1 OFFSET 1000000", "LIMIT 3 OFFSET 9223372036854775807",
+                     "LIMIT -1", "LIMIT NULL", "OFFSET 3", "ORDER BY x LIMIT 3"):
+            self.cli(prefix + page + ") SELECT x FROM seq LIMIT 1", error=True)
+        self.cli(edge + "LIMIT 1 OFFSET 1) SELECT x FROM seq", error=True)
+
     def test_recursive_rejections(self):
         self.create("CREATE TABLE t(id INTEGER)")
         for seed, step, guard in ((0, "+0", "<1"), (0, "-1", "<1"), (0, "+1", ">-1"),

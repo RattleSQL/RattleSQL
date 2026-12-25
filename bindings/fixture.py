@@ -341,6 +341,14 @@ def parameter_cases(path):
         cases = [("SELECT id FROM names WHERE label LIKE ? ORDER BY id", [pattern])
                  for pattern in ("_", "A\0b", "é", "雪_", "%ow%", "", None)]
         cases.extend([
+            ("WITH seq(x) AS (VALUES(?) UNION ALL SELECT x+? FROM seq LIMIT ? OFFSET ?) "
+             "SELECT x FROM seq", [1, 1, 5, 5]),
+            ("WITH RECURSIVE seq(x) AS (VALUES(?) UNION ALL SELECT x-? FROM seq WHERE x>=? LIMIT ?,?) "
+             "SELECT x FROM seq WHERE x>=? ORDER BY x LIMIT ? OFFSET ?", [15, 2, 0, 1, 6, 3, 2, 1]),
+            ("WITH seq(x) AS (VALUES(?) UNION ALL SELECT x+1 FROM seq LIMIT ? OFFSET ?) "
+             "SELECT x AS tick FROM seq", [1, 0, 3]),
+            ("WITH seq(x) AS (VALUES(?) UNION ALL SELECT x+1 FROM seq LIMIT ? OFFSET ?) "
+             "SELECT x FROM seq", [1, 1, 999999]),
             ("WITH RECURSIVE q(n) AS (VALUES(?) UNION ALL SELECT n+? FROM q WHERE n<?) "
              "SELECT n AS tick FROM q WHERE n>=? ORDER BY tick DESC LIMIT ? OFFSET ?", [-7, 3, 9, 0, 3, 1]),
             ("WITH q(n) AS (VALUES(?) UNION ALL SELECT n-? FROM q WHERE n>=?) SELECT n FROM q", [7, 2, -3]),
@@ -3013,6 +3021,9 @@ REJECTED = [
     ("SELECT json_remove(doc,?) FROM documents", ["$[-1]"]),
     ("SELECT json_remove(doc" + ",?" * 17 + ") FROM documents", ["$[0]"] * 17),
     ("SELECT json_remove(jsonb_group_array(id),?) FROM documents", ["$[0]"]),
+    ("WITH q(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM q LIMIT 1 OFFSET ?) SELECT n FROM q", [1000000]),
+    ("WITH q(n) AS (VALUES(?) UNION ALL SELECT n+1 FROM q LIMIT 1 OFFSET 1) SELECT n FROM q", [2**63 - 1]),
+    ("WITH q(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM q LIMIT ?) SELECT n FROM q", [None]),
     ("WITH RECURSIVE q(n) AS (VALUES(1) UNION ALL SELECT n+? FROM q WHERE n<5) SELECT * FROM q", [0]),
     ("WITH RECURSIVE q(n) AS (VALUES(?) UNION ALL SELECT n+1 FROM q WHERE n<5) SELECT * FROM q", ["1"]),
     ("WITH RECURSIVE q(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM q WHERE n<=?) SELECT n FROM q", [1000000]),

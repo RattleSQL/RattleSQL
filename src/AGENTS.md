@@ -144,8 +144,9 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   through derived::prepare. Preserve declared column spelling for views and written spelling for subqueries.
   Run test_stored_views, test_view_boundaries and make bindings-test.
   For recursive series, test the current row before adding the step. Check the final value in wide
-  arithmetic before emitting the seed. Keep the generator independent of the sort budget. Run
-  test_recursive_guards, test_recursive_rejections and test_recursive_stop_and_retry.
+  arithmetic before callbacks. Count skipped rows toward the generation cap, except when inner
+  LIMIT 0 generates nothing. Never rely on an outer LIMIT for termination. Run test_sql -k recursive,
+  test_recursive_stop_and_retry and make turso-compare. Keep the generator independent of the sort budget.
   A CTE list renames outputs only after its own clauses bind. Validate width, uniqueness and position
   before the next layer sees the names. Test nested and joined CTEs in tests/test_window.py.
   Resolve outer grouping against the inner result only. No implicit rowid or second application

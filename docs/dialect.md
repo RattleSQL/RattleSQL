@@ -130,6 +130,14 @@ The wheel runs in an isolated Python process without a system install. Opening a
 with Turso can switch it to WAL mode, so each run gives Turso a fresh copy and discards
 it with its sidecars. A partial result or unexpected error fails the run.
 
+## Recursive pages
+
+For a [series](cli.md#recursive-integer-series) from 1 to 10, what happens
+when the offset is 9 and the limit is 2? Only **10** remains. An offset of
+10 returns no rows, with the same column name. `make turso-compare` checks
+these pages, two full pages and a zero limit against SQLite through the CLI,
+Python, Node and pyturso 0.8.4. They are separate from the 450 requests.
+
 ## Compound ordering
 
 The pinned [Turso file](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/compound-select-orderby.sqltest)

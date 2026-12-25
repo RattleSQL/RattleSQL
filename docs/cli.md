@@ -3029,13 +3029,27 @@ SELECT count(*) FROM seq;
 ```
 
 The WHERE test applies to the current row. Starting at 1 with a step of 3
-and a test of `n < 6` gives **1, 4, 7**. The seed always appears, even
+and a test of `n < 6` gives **1, 4, 7**. The seed starts the series even
 if it fails the test.
 
 Use one named column, one integer seed and a step that adds or subtracts
-an integer. The comparison can use `<`, `<=`, `>` or `>=`. Bind the three
-integers with `?` in statement order. As in [Turso’s series tests](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/recursive-cte.sqltest#L9-L37),
+an integer. The comparison can use `<`, `<=`, `>` or `>=`. Bind integers
+with `?` in statement order. As in [Turso’s series tests](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/recursive-cte.sqltest#L9-L37),
 the RECURSIVE keyword is optional.
+
+A LIMIT inside the series can replace the WHERE test. To get the two
+largest numbers on the second page, skip five steps and keep five rows.
+
+```sql
+WITH seq(x) AS (
+  VALUES(1) UNION ALL SELECT x + 1 FROM seq LIMIT 5 OFFSET 5
+)
+SELECT x FROM seq ORDER BY x DESC LIMIT 2;
+```
+
+The inner query produces 6 through 10. The outer query returns **10, 9**.
+Skipped rows count toward the million-row cap. An inner LIMIT 0 generates
+nothing, even with a large offset. Negative limits are unsupported.
 
 The reader checks the entire range before the first callback, even with
 an outer LIMIT. It rejects nontermination, signed 64-bit overflow and

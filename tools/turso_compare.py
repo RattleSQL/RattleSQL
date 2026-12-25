@@ -188,6 +188,30 @@ def compounds(app, env, node, wheel, path):
     print("Compound ORDER BY · RattleSQL CLI, Python and Node 63/63 · pyturso 63/63 · 4 invalid checked separately")
 
 
+def recursive_pages(app, env, node, wheel, path):
+    """Keep a finite guard even if a consumer ignores the inner LIMIT."""
+    import catalogue
+    sql = ("WITH RECURSIVE seq(x) AS (VALUES(1) UNION ALL SELECT x+1 FROM seq "
+           "WHERE x<10 LIMIT ? OFFSET ?) SELECT x FROM seq")
+    cases = [(name, sql, params) for name, params in (
+        ("first", [5, 0]), ("second", [5, 5]), ("zero", [0, 3]),
+        ("short", [2, 9]), ("past end", [1, 10]))]
+    before = corpus.fingerprint(path)
+    image = path.read_bytes()
+    answers = replay(wheel, image, cases)
+    # A generated series has no table traversal to measure.
+    with closing(sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
+        for (name, query, params), actual in zip(cases, answers):
+            cur = db.execute(query, params)
+            verify(name, {"columns": [col[0] for col in cur.description], "rows": cur.fetchall()}, actual)
+            catalogue.check_cli(path, query, params, db, True)
+            if not catalogue.check_drivers(app, env, node, db, path, image, query, params):
+                raise ValueError(f"SDK refused recursive page {name}")
+    if before != corpus.fingerprint(path) or any(path.parent.glob(path.name + "-*")):
+        raise ValueError("recursive page snapshot changed")
+    print(f"Recursive pages · RattleSQL CLI, Python, Node and pyturso matched SQLite on {len(cases)} pages")
+
+
 def sample(wheel, path):
     dialect.snapshot(path)
     before = corpus.fingerprint(path)
@@ -366,5 +390,6 @@ def run(app, env):
             rows = total + sum(len(page["sqlite"]) for page in matches)
             print(f"{engine:16} {count}/{size} queries · {rows:,} rows · {size-count} different results", flush=True)
         check_request_table(size, total + sum(len(page["sqlite"]) for page in pages))
+        recursive_pages(app, env, node, wheel, music)
         sample(wheel, folder / "sample.db")
         compounds(app, env, node, wheel, folder / "compound.db")

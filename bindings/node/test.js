@@ -17,6 +17,13 @@ for (const [read, stream, input] of [[query, visit, path], [queryImage, visitIma
     return ticks.length < 3;
   }, [1, 1000000]), false);
   assert.deepEqual(ticks, [[1n], [2n], [3n]]);
+  ticks.length = 0;
+  const page = 'WITH seq(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM seq LIMIT 4 OFFSET ?) ';
+  assert.equal(stream(input, page + 'SELECT n FROM seq', row => {
+    ticks.push(row);
+    return ticks.length < 3;
+  }, [999996]), false);
+  assert.deepEqual(ticks, [[999997n], [999998n], [999999n]]);
   assert.deepEqual(read(input, series + 'SELECT count(*) FROM seq', [1, 1000000]).rows, [[1000000n]]);
 
   const { columns, rows } = read(input, sql);

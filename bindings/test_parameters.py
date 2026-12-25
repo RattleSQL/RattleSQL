@@ -23,6 +23,21 @@ class TypedParameters(unittest.TestCase):
         self.cases = parameter_cases(self.path)
         self.image = self.path.read_bytes()
 
+    def test_recursive_page_composition(self):
+        rng = random.Random(77)
+        with closing(sqlite3.connect(self.path.as_uri() + "?mode=ro", uri=True)) as db:
+            for _ in range(1000):
+                op = rng.choice(["<", "<=", ">", ">="])
+                sql = ("WITH RECURSIVE seq(x) AS (VALUES(?) UNION ALL SELECT x+? FROM seq "
+                       f"WHERE x{op}? LIMIT ? OFFSET ?) "
+                       "SELECT x FROM seq WHERE x>=? ORDER BY x DESC LIMIT ? OFFSET ?")
+                params = [rng.randrange(-30, 30), rng.randrange(-4, 5), rng.randrange(-30, 30),
+                          rng.randrange(20), rng.randrange(-5, 12), rng.randrange(-30, 30),
+                          rng.randrange(15), rng.randrange(9)]
+                with self.subTest(op=op, params=params):
+                    self.assertEqual(typed(rattlesql.query_image(self.image, sql, params)),
+                                     typed(db.execute(sql, params)))
+
     def test_recursive_stop_and_retry(self):
         series = "WITH RECURSIVE seq(n) AS (VALUES(?) UNION ALL SELECT n+1 FROM seq WHERE n<?) "
         for read, visit, source in [(rattlesql.query, rattlesql.visit, self.path),
@@ -35,6 +50,10 @@ class TypedParameters(unittest.TestCase):
 
             self.assertFalse(visit(source, series + "SELECT n FROM seq", stop, [1, 1000000]))
             self.assertEqual(ticks, [(1,), (2,), (3,)])
+            ticks.clear()
+            page = "WITH seq(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM seq LIMIT 4 OFFSET ?) "
+            self.assertFalse(visit(source, page + "SELECT n FROM seq", stop, [999996]))
+            self.assertEqual(ticks, [(999997,), (999998,), (999999,)])
             self.assertEqual(read(source, series + "SELECT count(*) FROM seq", [1, 1000000]), [(1000000,)])
 
     def test_sqlite_results(self):
