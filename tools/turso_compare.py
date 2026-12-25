@@ -501,11 +501,11 @@ def run(app, env):
             rows = total + sum(len(page["sqlite"]) for page in matches)
             print(f"{engine:16} {count}/{size} queries · {rows:,} rows · {size-count} different results", flush=True)
         check_request_table(size, total + sum(len(page["sqlite"]) for page in pages))
-        pairs = [(f"match by {key}", "WITH page AS (SELECT AlbumId,ArtistId,Title FROM Album "
+        pairs = [(f"{hint}match by {key}", f"WITH page AS {hint}(SELECT AlbumId,ArtistId,Title FROM Album "
                   "ORDER BY AlbumId LIMIT ? OFFSET ?) SELECT a.AlbumId,b.Title FROM page a "
                   f"JOIN page b ON a.{key}=b.{key} WHERE a.AlbumId=? ORDER BY b.AlbumId", [10, 0, 1])
-                 for key in ("ArtistId", "Title")]
-        if check(app, env, node, wheel, "Album self-joins", music, pairs) != 3:
+                 for hint in ("", "MATERIALIZED ", "NOT MATERIALIZED ") for key in ("ArtistId", "Title")]
+        if check(app, env, node, wheel, "Album self-joins", music, pairs) != 9:
             raise ValueError("changed album pairs")
         recursive_series(app, env, node, wheel, music, folder / "graph.db")
         sample(wheel, folder / "sample.db")

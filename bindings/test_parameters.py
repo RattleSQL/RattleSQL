@@ -175,8 +175,10 @@ class TypedParameters(unittest.TestCase):
                 if guard:
                     params.append(rng.randrange(50))
                 params.extend([rng.randrange(30), rng.randrange(10)])
-                self.assertEqual(typed(rattlesql.query_image(image, sql, params)),
-                                 typed(db.execute(sql, params)), (sql, params))
+                for hint in ("", "MATERIALIZED ", "NOT MATERIALIZED "):
+                    query = sql.replace(" AS (", f" AS {hint}(", 1)
+                    self.assertEqual(typed(rattlesql.query_image(image, query, params)),
+                                     typed(db.execute(query, params)), (query, params))
 
     def test_recursive_join_pages(self):
         rng = random.Random(513)
@@ -197,8 +199,10 @@ class TypedParameters(unittest.TestCase):
                        "ORDER BY t.d,t.n,s.id LIMIT ? OFFSET ?")
                 params = [rng.randrange(-25, 25), rng.randrange(-25, 25), rng.randrange(8),
                           rng.randrange(30), rng.randrange(4), rng.randrange(15), rng.randrange(5)]
-                self.assertEqual(typed(rattlesql.query_image(image, sql, params)),
-                                 typed(db.execute(sql, params)), (sql, params))
+                for hint in ("", "MATERIALIZED ", "NOT MATERIALIZED "):
+                    query = sql.replace(" AS (", f" AS {hint}(", 1)
+                    self.assertEqual(typed(rattlesql.query_image(image, query, params)),
+                                     typed(db.execute(query, params)), (query, params))
 
                 # Reuse the exact same page, with independent filters on its two aliases.
                 pair = (prefix + f"SELECT a.n,b.d FROM team a {join} team b ON a.n=b.n AND b.d=? "

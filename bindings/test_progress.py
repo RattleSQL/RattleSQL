@@ -61,14 +61,16 @@ class Progress(unittest.TestCase):
         for visit, source in [(rattlesql.visit, self.path), (rattlesql.visit_image, self.image)]:
             self.assertFalse(visit(source, join, self.fail, params, on_progress=lambda n: n < 4, every=1))
             visits = []
-            for sql in (page + "SELECT id,b FROM q ORDER BY id", join):
+            for sql in (page + "SELECT id,b FROM q ORDER BY id", join,
+                        join.replace("AS (", "AS MATERIALIZED ("), join.replace("AS (", "AS NOT MATERIALIZED (")):
                 rows, pages = [], []
                 self.assertTrue(visit(source, sql, rows.append, params,
                                       on_progress=lambda n: pages.append(n) or True, every=1))
                 self.assertEqual(rows, expected)
                 visits.append(pages)
             self.assertGreater(len(visits[0]), 4)
-            self.assertEqual(*visits)
+            for pages in visits[1:]:
+                self.assertEqual(pages, visits[0])
 
     def test_recursive_join_progress(self):
         sql = ("WITH seq(n) AS (VALUES(?) UNION ALL SELECT n+1 FROM seq WHERE n<512) "

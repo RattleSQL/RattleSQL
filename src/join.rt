@@ -161,7 +161,8 @@ impl Link {
                 else { Probes::Points(keys.into_iter().map(Value::Integer).collect()) }))
     }
 
-    fn input(&self, db: &Snapshot, plan: &Plan, left: bool, shared: bool, source: Option<&Plan>, probes: Option<Probes>,
+    fn input(&self, db: &Snapshot, plan: &Plan, left: bool, shared: bool,
+             source: Option<&crate::derived::JoinSource>, probes: Option<Probes>,
              progress: Option<Progress<'_>>, prior: usize) -> Check<(Buffer, Stats)> {
         let b = &plan.bounds;
         let (root, id, start, end) = if left {
@@ -184,7 +185,10 @@ impl Link {
         // a NULL row that passes WHERE. A later RIGHT or FULL join can
         // also null out the entire prefix.
         let preserve = plan.join.as_ref().is_some_and(|j| j.links.iter().any(|s| s.keep_right));
-        let filter = if !shared && !preserve && (left || !self.keep_left) {
+        // A MATERIALIZED input must fit before applying an outer predicate,
+        // even when only a single row would survive that predicate.
+        let fenced = shared || source.is_some_and(|s| s.materialized);
+        let filter = if !fenced && !preserve && (left || !self.keep_left) {
             local_test(b, start, end, id, &mut scan)?
         } else { None };
         if b.limit == 0 || b.low > b.high { scan.limit = 0; }
@@ -195,7 +199,7 @@ impl Link {
             }
             // Apply any local WHERE test to the final projected rows.
             // Pushing it inside ORDER BY/LIMIT could replace a discarded row.
-            let run = crate::Execution { db, plan: inner, inputs: None, prior };
+            let run = crate::Execution { db, plan: &inner.plan, inputs: None, prior };
             let stats = run.execute_inner(progress, |cells| {
                 if cells.len() != end - start { return Err("unexpected joined subquery width"); }
                 if let Some((k, test)) = filter {

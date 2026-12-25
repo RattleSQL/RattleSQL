@@ -352,6 +352,13 @@ def parameter_cases(path):
         cases.extend([
             ("WITH seq(x) AS (VALUES(?) UNION ALL SELECT x+? FROM seq WHERE x<? "
              "UNION ALL SELECT x+? FROM seq WHERE x<?) SELECT x FROM seq", [0, 1, 2, 10, 20]),
+            ("WITH q AS MATERIALIZED (SELECT id,state FROM regions ORDER BY id LIMIT ? OFFSET ?), "
+             "p AS NOT MATERIALIZED (SELECT id,city FROM regions ORDER BY id DESC LIMIT ?) "
+             "SELECT p.id,q.state FROM p LEFT JOIN q ON p.id=q.id WHERE p.id>? ORDER BY p.id", [30, 14, 8, 41]),
+            ("WITH RECURSIVE q(n) AS MATERIALIZED (VALUES(?) UNION ALL SELECT n+1 FROM q WHERE n<?) "
+             "SELECT q.n,f.name FROM q LEFT JOIN folders f ON q.n=f.id ORDER BY q.n", [-2, 1]),
+            ("WITH page AS NOT MATERIALIZED (SELECT id,state FROM regions WHERE state=? ORDER BY id LIMIT ?) "
+             "SELECT a.id,b.id FROM page a JOIN page b USING(state) ORDER BY a.id,b.id", ["a\0b", 3]),
             ("WITH page AS (SELECT id,state,city FROM regions ORDER BY id LIMIT ? OFFSET ?) "
              "SELECT a.id,b.city FROM page a LEFT JOIN page b ON a.state IS b.state AND b.id>? "
              "WHERE a.id<? ORDER BY a.id,b.id", [32, 0, 5, 16]),
@@ -2793,6 +2800,9 @@ DATA_ERRORS = [
 
 
 REJECTED = [
+    ("WITH q AS NOT (SELECT id FROM sample WHERE id=?) SELECT * FROM q JOIN sample USING(id)", [1]),
+    ("WITH q AS MATERIALIZED MATERIALIZED (SELECT id FROM sample) SELECT * FROM q JOIN sample USING(id)", []),
+    ("WITH q AS MATERIALIZED (SELECT id FROM sample WHERE id=?) SELECT * FROM q", [1]),
     ("SELECT state BETWEEN ? AND ? FROM regions LIMIT 0", ["A", b"Z"]),
     ("SELECT state BETWEEN ? AND ? FROM regions LIMIT 0", [0, "Z"]),
     ("SELECT state NOT BETWEEN ? AND 1 FROM regions LIMIT 0", [""]),

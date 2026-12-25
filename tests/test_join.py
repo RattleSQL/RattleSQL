@@ -1006,6 +1006,31 @@ class JoinTests(DatabaseCase):
                     "SELECT x.seq FROM q x JOIN q y ON x.v=y.tag"):
             self.cli(prefix + bad, error=True)
 
+    def test_join_materialization(self):
+        for hint in ("MATERIALIZED", "nOt MaTeRiAliZed"):
+            page = f"WITH q(seq,v) AS {hint} (SELECT id,k FROM b ORDER BY id DESC LIMIT 5 OFFSET 1) "
+            for mode in ("JOIN", "LEFT JOIN", "RIGHT JOIN", "FULL JOIN"):
+                self.compare(page + f"SELECT x.seq,y.seq FROM q x {mode} q y ON x.v=y.v AND y.seq>2 "
+                             "WHERE x.seq=2 ORDER BY y.seq",
+                             page + f"SELECT a.title,q.seq FROM a {mode} q ON a.id=q.v "
+                             "WHERE q.seq>1 ORDER BY a.id,q.seq",
+                             page + f"SELECT q.seq,a.title FROM q {mode} a ON a.id=q.v ORDER BY q.seq,a.id")
+            self.compare(f"WITH RECURSIVE q(n) AS {hint} (VALUES(1) UNION ALL SELECT n+1 FROM q WHERE n<5) "
+                         "SELECT q.n,b.name FROM q JOIN b ON q.n=b.k ORDER BY q.n,b.id",
+                         f"WITH q(k) AS {hint} (VALUES(1),(1),(NULL)) SELECT count(*) FROM q x JOIN q y USING(k)")
+        for hint in ("NOT", "MATERIALIZED NOT", "MATERIALIZED MATERIALIZED", "NOT NOT MATERIALIZED",
+                     '"MATERIALIZED"', "NOT MATERIALIZED MATERIALIZED"):
+            self.cli(f"WITH q AS {hint} (SELECT id FROM b) SELECT * FROM a JOIN q USING(id)", error=True)
+        self.cli("WITH q AS MATERIALIZED (SELECT id FROM b) SELECT * FROM q", error=True)
+        self.cli("SELECT * FROM a JOIN MATERIALIZED (SELECT id FROM b) q USING(id)", error=True)
+
+    def test_materialized_input_limit(self):
+        for sides in ("q JOIN a", "a JOIN q"):
+            query = ("WITH q(n) AS {} (VALUES(1) UNION ALL SELECT n+1 FROM q WHERE n<65537) "
+                     f"SELECT q.n FROM {sides} ON q.n=a.id WHERE q.n=1")
+            self.compare(query.format("NOT MATERIALIZED"), query.format("MATERIALIZED").replace("65537", "65536"))
+            self.cli(query.format("MATERIALIZED"), error=True)
+
     def test_shared_cte_payload(self):
         # The 257th blob crosses 16 MiB. Keep the buffer bounded even
         # when only the right alias needs payload and the output is tiny.

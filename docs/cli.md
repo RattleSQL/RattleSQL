@@ -1938,6 +1938,12 @@ The two AC/DC records are *For Those About To Rock We Salute You* and
 require an equality key and allow up to 65,536 input rows and 65,536
 candidate pairs. Duplicate keys produce every matching pair.
 
+For a joined CTE on main, replace `page AS (` above with
+`page AS MATERIALIZED (` to buffer the page before applying outer filters.
+The entire page must fit, even if the filter selects one row.
+`AS NOT MATERIALIZED` lets the reader choose. Both aliases of a self-join
+still share one scan. Standalone CTEs do not yet accept either hint.
+
 To find the previous ID, add an integer offset to one side of an equality
 between two declared rowid aliases.
 

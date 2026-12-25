@@ -264,8 +264,8 @@ fn combine(skip: &mut usize, take: &mut usize, outer: &mut Outer) {
 // Plan at most two independent single-table sources. Keep the plans
 // beside the outer statement, so a source never recursively owns a join.
 pub struct Inputs {
-    pub left: Option<Plan>,
-    pub right: Option<Plan>,
+    pub left: Option<JoinSource>,
+    pub right: Option<JoinSource>,
     pub reuse_left: bool,
 }
 
@@ -274,7 +274,14 @@ struct ResultSet {
     types: Vec<sql::Domain>,
 }
 
+pub struct JoinSource {
+    pub plan: Plan,
+    pub materialized: bool,
+    types: Vec<sql::Domain>,
+}
+
 struct Definition {
+    materialized: bool,
     name: String,
     result: Option<ResultSet>,
 }
@@ -349,9 +356,10 @@ fn result_set(t: &mut Tokens<'_>, schema: &[Row], params: &[Cell<'_>], next: &mu
 }
 
 fn side(t: &mut Tokens<'_>, schema: &[Row], params: &[Cell<'_>], next: &mut usize,
-        definitions: &mut [Definition]) -> Prepared<(sql::Input, Option<ResultSet>)> {
-    let (result, name) = if t.rest.trim_start().starts_with('(') {
-        (result_set(t, schema, params, next, None, None)?, sql::alias(t, true)?.ok_or("joined subquery needs an alias")?)
+        definitions: &mut [Definition]) -> Prepared<(sql::Input, Option<JoinSource>)> {
+    let (result, name, materialized) = if t.rest.trim_start().starts_with('(') {
+        (result_set(t, schema, params, next, None, None)?,
+         sql::alias(t, true)?.ok_or("joined subquery needs an alias")?, false)
     } else {
         let saved = t.rest;
         let name = t.name()?;
@@ -360,11 +368,11 @@ fn side(t: &mut Tokens<'_>, schema: &[Row], params: &[Cell<'_>], next: &mut usiz
             return Ok((sql::table_input(t, schema)?, None));
         };
         let result = definition.result.take().ok_or("repeated CTE source")?;
-        (result, match sql::alias(t, true)? { Some(alias) => alias, None => name })
+        (result, sql::alias(t, true)?.unwrap_or(name), definition.materialized)
     };
     if name.is_empty() { return Err(PrepareError::Sql("empty subquery alias")); }
     let input = sql::result_input(result.plan.root, name, &result.plan.column_names, &result.types)?;
-    Ok((input, Some(result)))
+    Ok((input, Some(JoinSource { plan: result.plan, types: result.types, materialized })))
 }
 
 pub fn joined(schema: &[Row], query: &str, params: &[Cell<'_>],
@@ -382,8 +390,14 @@ pub fn joined(schema: &[Row], query: &str, params: &[Cell<'_>],
             if definitions.len() == 2 || definitions.iter().any(|d| d.name.eq_ignore_ascii_case(&name)) {
                 return Err(PrepareError::Sql("expected one or two independent CTEs"));
             }
+            // Only join inputs already have a bounded materialization path.
+            // NOT MATERIALIZED leaves the planner free to share a self-join.
+            let materialized = if t.eat("not") {
+                t.expect("materialized")?;
+                false
+            } else { t.eat("materialized") };
             let result = result_set(&mut t, schema, params, &mut next, columns, Some(&name))?;
-            definitions.push(Definition { name, result: Some(result) });
+            definitions.push(Definition { name, materialized, result: Some(result) });
             if !t.eat(",") { break; }
         }
     }
@@ -410,7 +424,7 @@ pub fn joined(schema: &[Row], query: &str, params: &[Cell<'_>],
         && matches!(&j.links[0].keys, crate::join::Keys::Columns { .. })) {
         return Err(PrepareError::Sql("CTE self-join requires column equality"));
     }
-    Ok(Some((plan, Inputs { left: left.map(|s| s.plan), right: right.map(|s| s.plan), reuse_left })))
+    Ok(Some((plan, Inputs { left, right, reuse_left })))
 }
 
 // As in Turso query_output_columns, explicit CTE names replace the
