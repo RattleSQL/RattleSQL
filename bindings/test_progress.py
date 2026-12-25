@@ -52,7 +52,7 @@ class Progress(unittest.TestCase):
         self.assertEqual(*visits)
 
         chain = (prefix + ", summary(total) AS MATERIALIZED (SELECT count(*) FROM q) "
-                 "SELECT total FROM summary")
+                 ", page AS NOT MATERIALIZED (SELECT total FROM summary WHERE total>0) SELECT total FROM page")
         for visit, source in [(rattlesql.visit, self.path), (rattlesql.visit_image, image)]:
             events = []
             self.assertFalse(visit(source, chain, self.fail, [0], on_columns=events.append,

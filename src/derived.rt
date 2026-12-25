@@ -613,7 +613,7 @@ fn push_window(plan: &mut Plan, outer: &mut Outer) {
     }
 }
 
-// One base SELECT and at most two outer SELECTs. Each layer resolves
+// One base SELECT and at most three outer SELECTs. Each layer resolves
 // names and comparison types against only its immediate predecessor.
 struct Chain {
     result: ResultSet,
@@ -1192,39 +1192,47 @@ pub fn prepare(schema: &[Row], views: &[usize], query: &str, params: &[Cell<'_>]
         let result = producer(schema, sql, &first, columns, prefix)?;
         let mut chain = Chain { result, layers: Vec::new() };
         let mut next = count;
-        let mut second = None;
-        if t.eat(",") {
+        // Keep a linear chain, not a graph of executable plans. Each
+        // consumer sees only the preceding result and its own parameters.
+        let mut names = vec![first];
+        let mut independent = None;
+        while t.eat(",") {
+            if names.len() == 3 || independent.is_some() {
+                return Err(PrepareError::Sql("expected at most three chained CTEs"));
+            }
             let (name, columns, materialized) = cte_name(&mut t, schema)?;
-            if name.eq_ignore_ascii_case(&first) { return Err(PrepareError::Sql("duplicate CTE name")); }
+            if names.iter().any(|s| s.eq_ignore_ascii_case(&name)) {
+                return Err(PrepareError::Sql("duplicate CTE name"));
+            }
             let (sql, n) = t.body()?;
+            let start = next;
             next += n;
-            let slice = params.get(count..next).ok_or(PrepareError::Bind("missing parameter"))?;
-            let mut inner = Tokens { rest: sql };
-            let depends = match from(sql).name() { Ok(s) => s.eq_ignore_ascii_case(&first), Err(_) => false };
-            if depends {
+            let slice = params.get(start..next).ok_or(PrepareError::Bind("missing parameter"))?;
+            let previous = names.last().ok_or("missing CTE")?;
+            if from(sql).name().is_ok_and(|s| s.eq_ignore_ascii_case(previous)) {
+                let mut inner = Tokens { rest: sql };
                 let mut at = 0;
                 let items = outputs(&mut inner, slice, &mut at)?;
                 let alias = inner.name()?;
-                if !alias.eq_ignore_ascii_case(&first) { return Err(PrepareError::Sql("expected first CTE")); }
+                if !alias.eq_ignore_ascii_case(previous) { return Err(PrepareError::Sql("expected preceding CTE")); }
                 let source = named(&mut inner, alias)?;
-                chain.add(inner, items, source, slice, at, first_hint, true, columns, Target::Result)?;
-                second = Some((name, materialized, None));
+                chain.add(inner, items, source, slice, at, fence, true, columns, Target::Result)?;
             } else {
-                // Validate and bind an independent CTE even if unused.
-                // Only the referenced plan reaches the executor.
-                let result = producer(schema, sql, &name, columns, slice)?;
-                second = Some((name, materialized, Some(result)));
+                // Two independent CTEs are validated even if one is unused.
+                if names.len() != 1 { return Err(PrepareError::Sql("expected preceding CTE")); }
+                independent = Some(producer(schema, sql, &name, columns, slice)?);
             }
+            names.push(name);
+            fence = materialized;
         }
         let items = outputs(&mut t, params, &mut next)?;
         let name = t.name()?;
-        if !name.eq_ignore_ascii_case(&first) {
-            let (other, materialized, result) = second.ok_or("expected CTE source")?;
-            fence = materialized;
-            if !other.eq_ignore_ascii_case(&name) { return Err(PrepareError::Sql("unknown CTE source")); }
-            if let Some(result) = result { chain.result = result; }
-        } else if !chain.layers.is_empty() {
-            return Err(PrepareError::Sql("unused dependent CTE"));
+        if name.eq_ignore_ascii_case(names.last().ok_or("missing CTE")?) {
+            if let Some(result) = independent { chain.result = result; }
+        } else if independent.is_some() && name.eq_ignore_ascii_case(&names[0]) {
+            fence = first_hint;
+        } else {
+            return Err(PrepareError::Sql("expected final CTE"));
         }
         (chain, items, named(&mut t, name)?, next)
     } else if each_source(Tokens { rest: source_start }) {

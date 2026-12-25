@@ -246,7 +246,13 @@ def recursive_series(app, env, node, wheel, path, graph):
                           "SELECT e.EmployeeId,t.d+1 FROM team t JOIN Employee e ON t.n=e.ReportsTo "
                           f"WHERE t.d<?), levels(depth,people) AS {hint}(SELECT d,count(*) FROM team GROUP BY d) "
                           "SELECT depth,people FROM levels ORDER BY depth LIMIT ? OFFSET ?", [1, 4, 3, 1]))
-    if check(app, env, node, wheel, "Chinook hierarchy", path, hierarchy) != 108:
+        hierarchy.append((f"{hint}largest levels", f"WITH RECURSIVE team(n,d) AS {hint}(VALUES(?,0) UNION ALL "
+                          "SELECT e.EmployeeId,t.d+1 FROM team t JOIN Employee e ON t.n=e.ReportsTo "
+                          f"WHERE t.d<?), levels(depth,people) AS {hint}(SELECT d,count(*) FROM team GROUP BY d), "
+                          f"large(level,size) AS {hint}(SELECT depth,people FROM levels WHERE people>=? "
+                          "ORDER BY people DESC,depth LIMIT ?) SELECT level,size FROM large ORDER BY level "
+                          "LIMIT ? OFFSET ?", [1, 4, 2, 2, 3, 0]))
+    if check(app, env, node, wheel, "Chinook hierarchy", path, hierarchy) != 114:
         raise ValueError("changed employee hierarchy")
     for mode in ("breadth-first", "depth-first"):
         traversal = "recursive-cte-graph-" + mode

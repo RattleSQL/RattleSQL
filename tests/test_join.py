@@ -1231,6 +1231,14 @@ class JoinTests(DatabaseCase):
         sql = "SELECT " + "v,"*16 + "v FROM (SELECT v FROM t) ORDER BY 1"
         self.assertIn("sort payload limit", self.cli(sql, error=True))
 
+    def test_three_ctes(self):
+        self.compare("WITH q AS (SELECT id FROM a), s AS (SELECT * FROM q), t AS (SELECT * FROM s) "
+                     "SELECT * FROM t ORDER BY id",
+                     "WITH q AS (SELECT id,title FROM a ORDER BY id LIMIT 4), "
+                     "s(seq,label) AS MATERIALIZED (SELECT id,upper(title) FROM q WHERE id>0), "
+                     "t AS (SELECT label,row_number() OVER (ORDER BY seq) AS pos FROM s) "
+                     "SELECT label,pos FROM t ORDER BY pos DESC")
+
     def test_derived_rejections(self):
         for sql in ("SELECT * FROM (SELECT id FROM a;)",
                     "SELECT * FROM (SELECT title FROM a) q WHERE a.title='b'",
@@ -1257,7 +1265,8 @@ class JoinTests(DatabaseCase):
                     "WITH q AS (SELECT id FROM a) SELECT q.id FROM q AS t",
                     "WITH a AS (SELECT id FROM a) SELECT * FROM a",
                     "WITH q AS (SELECT id FROM q) SELECT * FROM q",
-                    "WITH q AS (SELECT id FROM a), s AS (SELECT * FROM q), t AS (SELECT * FROM s) SELECT * FROM t"):
+                    "WITH q AS (SELECT id FROM a), s AS (SELECT * FROM q), t AS (SELECT * FROM s), "
+                    "u AS (SELECT * FROM t) SELECT * FROM u"):
             self.cli(sql, error=True)
 
     def test_repeated_keys(self):

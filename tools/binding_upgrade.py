@@ -165,6 +165,11 @@ def preview_probes(app, db):
            "JOIN q ON edge.parent=q.n WHERE q.d<?), levels(depth,people) AS MATERIALIZED "
            "(SELECT d,count(*) FROM q GROUP BY d) SELECT depth,people FROM levels ORDER BY depth LIMIT ? OFFSET ?",
            [1, 2, 2, 1], [(1, 2), (2, 2)])
+    record("WITH RECURSIVE q(n,d) AS (VALUES(?,0) UNION ALL SELECT child,d+1 FROM edge "
+           "JOIN q ON edge.parent=q.n WHERE q.d<?), levels(depth,people) AS MATERIALIZED "
+           "(SELECT d,count(*) FROM q GROUP BY d), large(level,size) AS "
+           "(SELECT depth,people FROM levels WHERE people>=? ORDER BY depth LIMIT ?) "
+           "SELECT level,size FROM large ORDER BY level DESC", [1, 2, 2, 2], [(2, 2), (1, 2)])
     for hint in ("", "MATERIALIZED ", "NOT MATERIALIZED "):
         record(f"WITH page AS {hint}(SELECT id,parent FROM folders ORDER BY id LIMIT ? OFFSET ?) "
                "SELECT parent FROM page ORDER BY id DESC", [2, 0], [(-9,), (None,)], shared=not hint)

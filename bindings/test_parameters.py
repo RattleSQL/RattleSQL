@@ -196,21 +196,29 @@ class TypedParameters(unittest.TestCase):
 
     def test_recursive_chain_pages(self):
         rng = random.Random(516)
+        pages = random.Random(517)
         image = self.path.read_bytes()
         hints = ("", "MATERIALIZED", "NOT MATERIALIZED")
         with closing(sqlite3.connect(self.path.as_uri() + "?mode=ro", uri=True)) as db:
             for _ in range(1000):
                 mode = rng.choice(("UNION", "UNION ALL"))
-                sql = (f"WITH RECURSIVE q(n,d) AS {rng.choice(hints)} (VALUES(?,0) {mode} "
+                prefix = (f"WITH RECURSIVE q(n,d) AS {rng.choice(hints)} (VALUES(?,0) {mode} "
                        "SELECT child,d+1 FROM edge JOIN q ON edge.parent=q.n WHERE q.d<? "
                        "ORDER BY 2,1 LIMIT ? OFFSET ?), "
                        f"levels(depth,people) AS {rng.choice(hints)} (SELECT d,count(*) FROM q "
-                       "WHERE d>=? GROUP BY d ORDER BY d DESC LIMIT ? OFFSET ?) "
-                       "SELECT depth,people FROM levels ORDER BY depth LIMIT ? OFFSET ?")
+                       "WHERE d>=? GROUP BY d ORDER BY d DESC LIMIT ? OFFSET ?) ")
+                sql = prefix + "SELECT depth,people FROM levels ORDER BY depth LIMIT ? OFFSET ?"
                 args = [rng.randrange(1, 7), rng.randrange(10), rng.randrange(60), rng.randrange(4),
                         rng.randrange(3), rng.randrange(1, 10), rng.randrange(3), rng.randrange(7), rng.randrange(3)]
                 self.assertEqual(typed(rattlesql.query_image(image, sql, args)),
                                  typed(db.execute(sql, args)), (sql, args))
+
+                third = (prefix + f", large(level,size) AS {pages.choice(hints)} "
+                         "(SELECT depth,people FROM levels WHERE people>=? ORDER BY people DESC,depth LIMIT ? OFFSET ?) "
+                         "SELECT level,size FROM large ORDER BY level LIMIT ? OFFSET ?")
+                bound = args[:7] + [pages.randrange(4), pages.randrange(8), pages.randrange(3)] + args[7:]
+                self.assertEqual(typed(rattlesql.query_image(image, third, bound)),
+                                 typed(db.execute(third, bound)), (third, bound))
 
     def test_recursive_join_pages(self):
         rng = random.Random(513)

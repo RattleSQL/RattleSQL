@@ -1411,7 +1411,7 @@ SELECT AlbumId, Title FROM page WHERE ArtistId=1 ORDER BY AlbumId DESC;
 Each materialized page holds up to 65,536 rows, 1,048,576 fields and
 16 MiB of text and blobs. An outer `LIMIT 1` still needs the page to fit.
 Use `AS NOT MATERIALIZED` or plain `AS` to let the reader stream when it can.
-Two chained CTEs can use different hints.
+Each CTE in a chain can use a different hint.
 
 A CTE can assign up to 64 unique column names. The list must name every output.
 For example, number repeat requests while keeping the original queue order.
@@ -1426,8 +1426,9 @@ The third request is the second occurrence of track 1. A window sees the inner
 query’s completed page and the rows that pass the outer WHERE. The outer ORDER BY
 and LIMIT run after the window. A subquery has no implicit rowid.
 
-Nest up to two subqueries in FROM or chain two common table
-expressions (CTEs). The first can be a [recursive walk](#how-large-is-each-level).
+Nest up to two subqueries in FROM or chain up to three common table
+expressions (CTEs) on main. Each step reads the immediately preceding result.
+The first can be a [recursive walk](#how-large-is-each-level).
 Each outer SELECT can apply the column functions above, rename columns with AS, expand
 `*` or count the returned rows with `count(*)` or `count(1)`. It accepts one
 WHERE test on an inner result column or a [remainder](#floating-point-remainder)
@@ -3366,6 +3367,18 @@ Two employees report directly to Adams and five report to those two.
 On graphs with multiple paths, `UNION ALL` counts visits. Use `UNION`
 to count each employee once per depth. Keep the depth bound on cyclic
 graphs because the same employee can reappear at a new depth.
+
+To pick the two largest levels with at least two people, add a third
+CTE after `levels` and replace the final SELECT. The inner sort chooses
+the largest groups. The outer sort lists them in reporting order.
+
+```sql
+, large(level,size) AS (
+  SELECT depth,people FROM levels WHERE people>=2
+  ORDER BY people DESC,depth LIMIT 2
+)
+SELECT level,size FROM large ORDER BY level;
+```
 
 ### Which employees appear at two depths?
 

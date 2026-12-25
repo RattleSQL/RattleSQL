@@ -65,6 +65,11 @@ class QueryTests(DatabaseCase):
                         self.compare(levels + "SELECT depth,people FROM levels ORDER BY depth LIMIT 2 OFFSET 1",
                                      levels + "SELECT count(*) FROM levels WHERE people>1",
                                      walk + f"ids AS {second} (SELECT DISTINCT n FROM path) SELECT n FROM ids ORDER BY n")
+                        for third in ("", "MATERIALIZED", "NOT MATERIALIZED"):
+                            page = (levels + f", large(level,size) AS {third} (SELECT depth,people FROM levels "
+                                    "WHERE people>=2 ORDER BY people DESC,depth LIMIT 3) ")
+                            self.compare(page + "SELECT level,size FROM large ORDER BY level LIMIT 2 OFFSET 1",
+                                         page + "SELECT count(*) FROM large")
         # WITH RECURSIVE is a list modifier. Independent definitions can
         # have different kinds and only the requested result is executed.
         self.compare("WITH RECURSIVE x AS (SELECT parent FROM edge), "
@@ -76,7 +81,10 @@ class QueryTests(DatabaseCase):
                     "p AS (SELECT n FROM q UNION ALL SELECT n+1 FROM p WHERE n<7) SELECT * FROM p",
                     "p AS (SELECT q.n FROM q x) SELECT * FROM p",
                     "p AS (SELECT n FROM q) SELECT * FROM q",
-                    "p AS (SELECT n FROM q), r AS (SELECT n FROM p) SELECT * FROM r"):
+                    "p AS (SELECT n FROM q), r AS (SELECT n FROM p) SELECT * FROM p",
+                    "p AS (SELECT n FROM q), r AS (SELECT n FROM q) SELECT * FROM r",
+                    "p AS (SELECT n FROM q), Q AS (SELECT n FROM p) SELECT * FROM q",
+                    "p AS (SELECT n FROM q), r AS (SELECT n FROM p), s AS (SELECT n FROM r) SELECT * FROM s"):
             self.cli(prefix + bad, error=True)
 
     def test_recursive_chain_limits(self):
@@ -89,6 +97,12 @@ class QueryTests(DatabaseCase):
         self.cli(sql.format("", "MATERIALIZED").replace(" LIMIT 2", ""), error=True)
         self.compare("WITH q(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM q WHERE n<1000000), "
                      "summary(total) AS MATERIALIZED (SELECT count(*) FROM q) SELECT total FROM summary")
+
+        chain = ("WITH q(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM q WHERE n<65537), "
+                 "p AS {} (SELECT n FROM q), r AS {} (SELECT n FROM p {}) SELECT n FROM r LIMIT 1")
+        self.compare(chain.format("", "MATERIALIZED", "LIMIT 2"), chain.format("", "", ""))
+        self.cli(chain.format("MATERIALIZED", "", "LIMIT 2"), error=True)
+        self.cli(chain.format("", "MATERIALIZED", ""), error=True)
 
     def test_recursive_select_seeds(self):
         self.create("CREATE TABLE t(id INTEGER)")

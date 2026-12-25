@@ -354,6 +354,14 @@ def parameter_cases(path):
              "UNION ALL SELECT x+? FROM seq WHERE x<?) SELECT x FROM seq", [0, 1, 2, 10, 20]),
             ("WITH RECURSIVE q(n,d) AS (VALUES(?,0) UNION ALL SELECT child,d+1 FROM edge "
              "JOIN q ON edge.parent=q.n WHERE q.d<?), levels(depth,people) AS MATERIALIZED "
+             "(SELECT d,count(*) FROM q GROUP BY d), large(level,size) AS NOT MATERIALIZED "
+             "(SELECT depth,people FROM levels WHERE people>=? ORDER BY people DESC,depth LIMIT ?) "
+             "SELECT level,size FROM large ORDER BY level LIMIT ? OFFSET ?", [1, 4, 2, 3, 2, 1]),
+            ("WITH q AS (SELECT id,raw FROM sample ORDER BY id LIMIT ?), "
+             "p AS MATERIALIZED (SELECT id,raw FROM q ORDER BY id DESC LIMIT ? OFFSET ?), "
+             "r AS (SELECT id,raw FROM p WHERE id>=?) SELECT raw FROM r ORDER BY id", [10, 8, 1, 1]),
+            ("WITH RECURSIVE q(n,d) AS (VALUES(?,0) UNION ALL SELECT child,d+1 FROM edge "
+             "JOIN q ON edge.parent=q.n WHERE q.d<?), levels(depth,people) AS MATERIALIZED "
              "(SELECT d,count(*) FROM q GROUP BY d) SELECT depth,people FROM levels ORDER BY depth LIMIT ? OFFSET ?",
              [1, 4, 3, 1]),
             ("WITH q(n) AS MATERIALIZED (VALUES(?) UNION SELECT child FROM edge JOIN q ON edge.parent=q.n), "
@@ -2817,6 +2825,10 @@ DATA_ERRORS = [
 
 
 REJECTED = [
+    ("WITH q AS (SELECT id FROM sample WHERE id>?), p AS (SELECT id FROM q), "
+     "r AS (SELECT id FROM q) SELECT id FROM r", [0]),
+    ("WITH q AS (SELECT id FROM sample), p AS (SELECT id FROM q), "
+     "r AS (SELECT id FROM p WHERE id>?) SELECT id FROM r", []),
     ("WITH q AS NOT (SELECT id FROM sample WHERE id=?) SELECT * FROM q JOIN sample USING(id)", [1]),
     ("WITH q AS MATERIALIZED MATERIALIZED (SELECT id FROM sample) SELECT * FROM q JOIN sample USING(id)", []),
     ("WITH q AS NOT MATERIALIZED MATERIALIZED (SELECT id FROM sample WHERE id=?) SELECT * FROM q", [1]),
