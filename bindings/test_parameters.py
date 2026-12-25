@@ -160,6 +160,24 @@ class TypedParameters(unittest.TestCase):
                 self.assertEqual(typed(rattlesql.query_image(image, sql, params)),
                                  typed(db.execute(sql, params)), (sql, params))
 
+    def test_shared_cte_pages(self):
+        rng = random.Random(514)
+        image = self.path.read_bytes()
+        with closing(sqlite3.connect(self.path.as_uri() + "?mode=ro", uri=True)) as db:
+            for _ in range(500):
+                join = rng.choice(["JOIN", "LEFT JOIN", "RIGHT JOIN", "FULL JOIN"])
+                key = rng.choice(["a.state=b.state", "a.state IS b.state", "a.city=b.state"])
+                guard = rng.choice(["", " WHERE a.id>?", " WHERE b.id<?"])
+                sql = ("WITH page AS (SELECT id,state,city FROM regions ORDER BY id DESC LIMIT ? OFFSET ?) "
+                       f"SELECT a.id,b.city FROM page a {join} page b ON {key} AND b.id>?{guard} "
+                       "ORDER BY a.id,b.id LIMIT ? OFFSET ?")
+                params = [rng.randrange(50), rng.randrange(10), rng.randrange(30)]
+                if guard:
+                    params.append(rng.randrange(50))
+                params.extend([rng.randrange(30), rng.randrange(10)])
+                self.assertEqual(typed(rattlesql.query_image(image, sql, params)),
+                                 typed(db.execute(sql, params)), (sql, params))
+
     def test_recursive_join_pages(self):
         rng = random.Random(513)
         path = self.path.with_name("teams.db")

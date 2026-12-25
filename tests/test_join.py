@@ -984,8 +984,37 @@ class JoinTests(DatabaseCase):
                     "SELECT * FROM a JOIN (SELECT name FROM b) q ON a.id=q.name",
                     "SELECT id FROM a JOIN (SELECT id FROM b) q ON a.id=q.id",
                     "SELECT * FROM a JOIN (SELECT id FROM b) a USING(id)",
-                    "WITH q AS (SELECT id FROM b) SELECT * FROM q x JOIN q y USING(id)"):
+                    "WITH q AS (SELECT id FROM b) SELECT * FROM q x JOIN q y ON x.id<y.id"):
             self.cli(sql, error=True)
+
+    def test_shared_cte(self):
+        self.compare("WITH q AS (SELECT id FROM b) SELECT * FROM q x JOIN q y USING(id)",
+                     "WITH q(k) AS (VALUES(1),(1),(2),(NULL)) SELECT count(*) FROM q a JOIN q b USING(k)")
+        for page in ("", " ORDER BY id DESC LIMIT 5 OFFSET 1", " LIMIT 0"):
+            prefix = f"WITH q(seq,tag,v) AS (SELECT id,name,k FROM b{page}) "
+            for join in ("JOIN", "LEFT JOIN", "RIGHT JOIN", "FULL JOIN"):
+                source = f" FROM q x {join} Q y ON "
+                for key in ("x.v=y.v", "x.tag=y.tag", "x.v IS y.v"):
+                    tail = source + key
+                    self.compare(prefix + "SELECT x.seq,y.seq" + tail + " ORDER BY x.seq,y.seq",
+                                 prefix + "SELECT count(*)" + tail,
+                                 prefix + "SELECT x.tag,y.tag" + tail + " AND y.seq>2 ORDER BY x.seq,y.seq",
+                                 prefix + "SELECT y.tag" + tail + " WHERE x.seq=2 ORDER BY y.seq")
+        for bad in ("SELECT x.rowid FROM q x JOIN q y USING(seq)",
+                    "SELECT x.seq FROM q x JOIN q x USING(seq)",
+                    "SELECT x.seq FROM q x CROSS JOIN q y",
+                    "SELECT x.seq FROM q x JOIN q y ON x.v=y.tag"):
+            self.cli(prefix + bad, error=True)
+
+    def test_shared_cte_payload(self):
+        # The 257th blob crosses 16 MiB. Keep the buffer bounded even
+        # when only the right alias needs payload and the output is tiny.
+        self.create("""CREATE TABLE items(id INTEGER PRIMARY KEY, payload BLOB);
+            WITH RECURSIVE ids(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM ids WHERE n<257)
+            INSERT INTO items SELECT n,zeroblob(65536) FROM ids;""")
+        page = "WITH q AS (SELECT id,payload FROM items) SELECT {} FROM q x JOIN q y ON x.id=y.id"
+        self.compare(page.format("count(*)"))
+        self.cli(page.format("y.payload") + " LIMIT 1", error=True)
 
     def test_nested_results(self):
         self.compare("SELECT * FROM (SELECT * FROM (SELECT * FROM a))",

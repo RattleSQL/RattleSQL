@@ -352,6 +352,13 @@ def parameter_cases(path):
         cases.extend([
             ("WITH seq(x) AS (VALUES(?) UNION ALL SELECT x+? FROM seq WHERE x<? "
              "UNION ALL SELECT x+? FROM seq WHERE x<?) SELECT x FROM seq", [0, 1, 2, 10, 20]),
+            ("WITH page AS (SELECT id,state,city FROM regions ORDER BY id LIMIT ? OFFSET ?) "
+             "SELECT a.id,b.city FROM page a LEFT JOIN page b ON a.state IS b.state AND b.id>? "
+             "WHERE a.id<? ORDER BY a.id,b.id", [32, 0, 5, 16]),
+            ("WITH page AS (SELECT id,state FROM regions WHERE state=? ORDER BY id LIMIT ?) "
+             "SELECT a.id,b.id FROM page a JOIN page b USING(state) ORDER BY a.id,b.id", ["a\0b", 3]),
+            ("WITH x AS (SELECT id FROM sample WHERE id=?) SELECT * FROM x a JOIN x b USING(id)", [2]),
+            ("WITH q(k) AS (VALUES(?),(?),(?)) SELECT count(*) FROM q a JOIN q b USING(k)", [1, 1, None]),
             ("WITH tree(n,d) AS (VALUES(?,0),(?,0) UNION ALL SELECT f.id,t.d+1 FROM tree t "
              "JOIN folders f ON t.n=f.parent WHERE t.d<=?) SELECT a.n,b.d FROM tree a "
              "JOIN tree b ON a.n=b.n WHERE a.d=? ORDER BY a.n,b.d LIMIT ? OFFSET ?", [-9, 0, 1, 1, 5, 0]),
@@ -3446,7 +3453,7 @@ REJECTED = [
     ("SELECT * FROM (SELECT id FROM sample LIMIT ?) q JOIN names USING(id)", ["3"]),
     ("SELECT * FROM names JOIN (SELECT id,id FROM sample LIMIT ?) q USING(id)", [2]),
     ("SELECT * FROM names n JOIN (SELECT insensitive AS label FROM sample WHERE id>?) q USING(label)", [0]),
-    ("WITH x AS (SELECT id FROM sample WHERE id=?) SELECT * FROM x a JOIN x b USING(id)", [2]),
+    ("WITH x AS (SELECT id FROM sample WHERE id=?) SELECT * FROM x a JOIN x b ON a.id<b.id", [2]),
     ("SELECT count(*) FROM (SELECT id FROM names WHERE id>?) GROUP BY rowid", [1]),
     ("SELECT id FROM (SELECT * FROM names) q GROUP BY id ORDER BY names.id LIMIT ?", [1]),
     ("SELECT count(*) FROM (SELECT insensitive FROM sample WHERE id>?) GROUP BY insensitive", [0]),

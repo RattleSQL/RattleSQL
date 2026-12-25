@@ -161,6 +161,9 @@ def preview_probes(app, db):
     record("WITH tree(n,d) AS (VALUES(?,0),(?,0) UNION ALL SELECT f.id,t.d+1 FROM tree t "
            "JOIN folders f ON t.n=f.parent WHERE t.d<=?) SELECT a.n,b.d FROM tree a "
            "JOIN tree b ON a.n=b.n WHERE a.d=? ORDER BY a.n,b.d", [-9, 0, 0, 1], [(0, 0), (0, 1), (5, 1)])
+    record("WITH page AS (SELECT id,parent FROM folders ORDER BY id LIMIT ? OFFSET ?) "
+           "SELECT a.id,b.parent FROM page a JOIN page b ON a.id=b.parent ORDER BY a.id",
+           [2, 1], [(0, 0)])
     # After the expected refusals both engines must still accept a lookup.
     for key in (first, last):
         record("SELECT id,title FROM titles WHERE id=?", [key], [(key, title)], shared=True)

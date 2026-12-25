@@ -391,15 +391,12 @@ pub fn joined(schema: &[Row], query: &str, params: &[Cell<'_>],
     let (input, left) = side(&mut t, schema, params, &mut next, &mut definitions)?;
     let mode = sql::join_keyword(&mut t)?.ok_or("expected a join")?;
     // Only a named left CTE has consumed a definition. Resolve the second
-    // alias independently, keeping one generator and one parameter slice.
+    // alias independently, keeping one plan and one parameter slice.
     let mut probe = Tokens { rest: t.rest };
     let reuse_left = probe.name().is_ok_and(|name| definitions.iter().any(|d|
         d.result.is_none() && d.name.eq_ignore_ascii_case(&name)));
     let (other, right) = if reuse_left {
         let source = left.as_ref().ok_or("missing left CTE")?;
-        if matches!(&source.plan.constants, None | Some(sql::Rows::Values(_))) {
-            return Err(PrepareError::Sql("expected a recursive CTE"));
-        }
         let name = t.name()?;
         let alias = sql::alias(&mut t, true)?.unwrap_or(name);
         if alias.is_empty() { return Err(PrepareError::Sql("empty subquery alias")); }
@@ -411,7 +408,7 @@ pub fn joined(schema: &[Row], query: &str, params: &[Cell<'_>],
     let plan = sql::result_select(t, items, distinct, params, next, input, Some((other, mode)), target)?;
     if reuse_left && !plan.join.as_ref().is_some_and(|j| j.links.len() == 1
         && matches!(&j.links[0].keys, crate::join::Keys::Columns { .. })) {
-        return Err(PrepareError::Sql("recursive self-join requires column equality"));
+        return Err(PrepareError::Sql("CTE self-join requires column equality"));
     }
     Ok(Some((plan, Inputs { left: left.map(|s| s.plan), right: right.map(|s| s.plan), reuse_left })))
 }

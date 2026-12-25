@@ -147,7 +147,8 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   never rowid uniqueness. Revisit result_set before adding other types. Run test_recursive_graph_join,
   test_recursive_join_budget and test_recursive_join_pages.
   When aliases share a buffer, retain fields needed by either side and skip alias-local filter pushdown.
-  Check test_recursive_graph_join for right-only ON fields and test_recursive_graph_progress for one scan.
+  Combine both projection masks before copying cells. Check test_shared_cte_payload for unused blobs,
+  test_recursive_graph_join for right-only ON fields and test_shared_cte_progress for one scan.
   Bind recursive ORDER BY against arm aliases before applying the CTE list to outer names.
   Resolve the step qualifier after FROM. A source alias hides the CTE name. Match literal step
   expressions by operator and operand, never by evaluating separate parameters with equal values.

@@ -1915,11 +1915,28 @@ ORDER BY q.tracks DESC, a.AlbumId;
 ```
 
 Use an alias for each inline query or name up to two independent CTEs.
-Each ordinary CTE can appear once. On main, each input can read one table and use its
+On main, each input can read one table and use its
 [index](indexes.md#filtering-before-a-join) to fetch matching rows. The join sees
 only the projected columns, after each side applies its own LIMIT and OFFSET.
 A projected primary key can repeat and has no implicit rowid.
 See the [three results](dialect.md#joining-the-largest-albums) or [join a hierarchy](#who-reports-to-adams).
+
+On main, you can also join a page to itself. Which of the first ten
+Chinook albums share the artist of album 1?
+
+```sql
+WITH page AS (
+  SELECT AlbumId, ArtistId, Title FROM Album ORDER BY AlbumId LIMIT 10
+)
+SELECT b.Title FROM page a JOIN page b ON a.ArtistId=b.ArtistId
+WHERE a.AlbumId=1 ORDER BY b.AlbumId;
+```
+
+The two AC/DC records are *For Those About To Rock We Salute You* and
+*Let There Be Rock*. Both aliases read the same ten rows. Filtering
+`a` to album 1 leaves the other nine available to `b`. CTE self-joins
+require an equality key and allow up to 65,536 input rows and 65,536
+candidate pairs. Duplicate keys produce every matching pair.
 
 To find the previous ID, add an integer offset to one side of an equality
 between two declared rowid aliases.

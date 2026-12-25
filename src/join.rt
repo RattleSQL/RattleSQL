@@ -171,6 +171,14 @@ impl Link {
         };
         let mut scan = Bounds::all();
         scan.selected = b.selected[start..end].to_vec();
+        // A CTE self-join stores one projected row. Include hidden ON and
+        // ORDER BY fields from either alias, but do not copy unused blobs.
+        if shared {
+            if !left || self.end != 2 * self.split { return Err("unexpected shared input width"); }
+            for (i, keep) in scan.selected.iter_mut().enumerate() {
+                *keep |= b.selected[self.split + i];
+            }
+        }
         scan.missing = b.missing[start..end].to_vec();
         // Eliminating a real match on the nullable side could create
         // a NULL row that passes WHERE. A later RIGHT or FULL join can
@@ -195,7 +203,7 @@ impl Link {
                 }
                 let mut fields = Vec::new();
                 for (i, cell) in cells.iter().enumerate() {
-                    fields.push(if shared || scan.selected[i] { crate::derived::borrowed(cell) } else { crate::Cell::Null });
+                    fields.push(if scan.selected[i] { crate::derived::borrowed(cell) } else { crate::Cell::Null });
                 }
                 buffer.push_cells(&fields)?;
                 Ok(tree::Flow::More)

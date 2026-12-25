@@ -1538,6 +1538,12 @@ Restrict Album to its first ten IDs in a second CTE and *Big Ones* leads with
 [requests](../tools/catalogue.py) run in the CLI, Python and installed Node
 against the same SQLite snapshot, outside the original 16.
 
+Two additional queries in `make turso-compare` join the first ten albums
+to themselves. Matching album 1 by artist returns two rows and matching
+by title returns one. SQLite, pyturso 0.8.4 and RattleSQL through the CLI,
+Python and Node agree on all three rows. These checks run separately from
+the fixed 450 queries.
+
 ## Issue tracking and airport searches
 
 Run `make workloads` for two more sets of ten requests on the development branch.
