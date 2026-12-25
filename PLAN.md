@@ -13,9 +13,9 @@ M15 reads views, recursive series and [graphs](docs/cli.md#following-edges). Def
 [v0.2.0](docs/release.md) ships a read-only CLI and experimental SDK. Keep the [writer](writer/README.md)
 and [transaction harness](docs/transactions.md) confined to disposable files.
 
-**Next action.** Allow extra edge payload columns by projecting the two integer endpoints in src/derived.rt.
-Check scan statistics, cancellation, malformed endpoints and both graph limits in test_recursive_graph_limits.
-Keep the pinned diamond comparison. Run make verify bindings-test turso-compare preview-upgrade.
+**Next action.** Support a declared INTEGER PRIMARY KEY endpoint in src/derived.rt and src/lib.rt.
+Read that endpoint from the rowid. Test a hierarchy with roots, cycles and negative IDs in test_recursive_graph_payload.
+Keep both graph bounds and the pinned comparison. Run make verify bindings-test turso-compare preview-upgrade.
 Keep existing-file and receipt modes restricted to the canonical items fixture.
 
 ## SQLite replacement gates
@@ -61,7 +61,7 @@ The C API accepts paths and complete byte images. Column names arrive before sca
   shared library, then the current packages in fresh processes. Set `RATTLESQL_PREVIOUS` to reuse old builds.
   New drivers reject the old engine on import. Node must resolve native symbols before the first query.
 - `make bindings-corpus bindings-node-corpus` compares [91 queries](docs/corpus.md) with SQLite.
-  [1,630 binding cases](bindings/fixture.py) also compare integer, text, BLOB and NULL parameters on both sources.
+  [1,632 binding cases](bindings/fixture.py) also compare integer, text, BLOB and NULL parameters on both sources.
   [BINARY equality and text ranges](docs/indexes.md#text-and-blob-parameters) can use a covering index.
   `make bindings-indexes` compares the Linux read traces with scans. Byte seeks need BINARY.
   [Parameter slices](bindings/README.md#what-was-checked) have checked bounds and contents.

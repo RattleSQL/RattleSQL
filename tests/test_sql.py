@@ -272,6 +272,29 @@ class QueryTests(DatabaseCase):
                                  prefix + "SELECT node FROM path WHERE node>0 ORDER BY node DESC LIMIT 3",
                                  prefix + "SELECT count(*),min(node),max(node),sum(node) FROM path")
 
+    def test_recursive_graph_payload(self):
+        self.create("""CREATE TABLE routes(id INTEGER PRIMARY KEY, dest INTEGER,
+            label TEXT COLLATE NOCASE, origin INTEGER, payload BLOB);
+            INSERT INTO routes VALUES(7,2,'first',1,zeroblob(1000000)),
+                                     (8,3,NULL,2,zeroblob(1000000)),(9,1,'loop',3,NULL);""")
+        query = ("WITH q(n) AS (VALUES(1) UNION SELECT r.dest FROM routes r JOIN q "
+                 "ON r.origin=q.n) SELECT n FROM q ORDER BY n")
+        self.compare(query, query.replace("r.dest", "r.origin").replace("r.origin=q", "r.dest=q"))
+        for statement, pages in [(query, 1), ("SELECT payload FROM routes", 489)]:
+            run = subprocess.run([BINARY, self.file, "--stats", statement], stdout=subprocess.DEVNULL,
+                                 stderr=subprocess.PIPE, check=True, text=True, timeout=10)
+            self.assertEqual(run.stderr.splitlines()[1:], [f"root=2 pages_visited={pages} records_decoded=3"])
+        for bad in ("r.label", "r.payload", "r.id", "r.origin", "r.missing"):
+            self.cli(query.replace("r.dest", bad), error=True)
+        self.create("""CREATE TABLE routes(label TEXT, origin INTEGER);
+            INSERT INTO routes VALUES('old',1);
+            ALTER TABLE routes ADD COLUMN dest INTEGER DEFAULT 2;
+            INSERT INTO routes VALUES('new',2,3);""")
+        self.compare(query)
+        self.create("""CREATE TABLE routes(label TEXT, origin INTEGER, dest INTEGER DEFAULT 2);
+            INSERT INTO routes VALUES('old',1,2),('new',2,NULL);""")
+        self.cli(query, error=True)
+
     def test_recursive_graph_limits(self):
         sql = ("WITH path(node) AS (VALUES(1) UNION SELECT child FROM edge JOIN path "
                "ON edge.parent=path.node) SELECT node FROM path")

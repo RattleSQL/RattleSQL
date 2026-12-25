@@ -109,8 +109,8 @@ class TypedParameters(unittest.TestCase):
         rng = random.Random(510)
         path = self.path.with_name("network.db")
         with closing(sqlite3.connect(path)) as db:
-            db.execute("CREATE TABLE links(src INTEGER, dst INTEGER)")
-            db.executemany("INSERT INTO links VALUES(?,?)",
+            db.execute("CREATE TABLE links(id INTEGER PRIMARY KEY, dst INTEGER, note TEXT, src INTEGER)")
+            db.executemany("INSERT INTO links(src,dst) VALUES(?,?)",
                            [(rng.randrange(-25, 25), rng.randrange(-25, 25)) for _ in range(180)])
             db.commit()
         image = path.read_bytes()

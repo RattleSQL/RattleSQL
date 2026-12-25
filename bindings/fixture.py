@@ -290,8 +290,10 @@ def parameter_cases(path):
             CREATE INDEX blobs ON sample(b);
             CREATE TABLE edge(parent INTEGER, child INTEGER);
             INSERT INTO edge VALUES (1,2),(1,3),(2,4),(3,4),(4,5),(5,1),(1,2),(5,5);
-            CREATE TABLE broken_edge(parent INTEGER, child INTEGER);
-            INSERT INTO broken_edge VALUES (1,2),(2,3),(3,'bad');
+            CREATE TABLE routes(id INTEGER PRIMARY KEY, dst INTEGER, info BLOB, src INTEGER);
+            INSERT INTO routes(dst,info,src) SELECT child,zeroblob(4096),parent FROM edge;
+            CREATE TABLE broken_edge(label TEXT, parent INTEGER, child INTEGER, payload REAL);
+            INSERT INTO broken_edge(parent,child) VALUES (1,2),(2,3),(3,'bad');
             CREATE TABLE names(id INTEGER PRIMARY KEY, label TEXT);
             CREATE VIEW named AS SELECT ID, LABEL FROM names WHERE id<9;
             CREATE VIEW visible(key,title) AS SELECT id,label FROM names WHERE id>=1;
@@ -349,6 +351,10 @@ def parameter_cases(path):
              "UNION ALL SELECT x+? FROM seq WHERE x<?) SELECT x FROM seq", [0, 1, 2, 10, 20]),
             ("WITH path(node) AS (VALUES(?) UNION SELECT child FROM edge JOIN path ON edge.parent=path.node) "
              "SELECT node FROM path", [1]),
+            ("WITH q(n) AS (VALUES(?) UNION SELECT dst FROM routes JOIN q ON routes.src=q.n) "
+             "SELECT n FROM q ORDER BY n", [1]),
+            ("WITH q(n) AS (VALUES(?) UNION SELECT src FROM routes JOIN q ON routes.dst=q.n ORDER BY 1 DESC "
+             "LIMIT ? OFFSET ?) SELECT n FROM q", [4, 3, 1]),
             ("WITH RECURSIVE path(node) AS (VALUES(?) UNION SELECT e.parent FROM edge e JOIN path p "
              "ON p.node=e.child ORDER BY 1 DESC LIMIT ? OFFSET ?) SELECT * FROM path", [4, 3, 1]),
             ("WITH path(node) AS (VALUES(?),(?) UNION SELECT child FROM edge JOIN path ON edge.parent=path.node) "

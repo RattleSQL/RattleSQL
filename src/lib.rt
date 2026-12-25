@@ -519,17 +519,17 @@ impl Execution<'_> {
                             if matches!(flow, tree::Flow::Done) { break; }
                         }
                     }
-                    sql::Rows::Graph { queue, parent, skip, take } => {
+                    sql::Rows::Graph { queue, src, dst, skip, take } => {
                         let mut edges = std::collections::BTreeMap::<i64, Vec<i64>>::new();
                         let mut count = 0;
                         let mut stats = tree::scan_after(self.db, plan.root, b, progress, self.prior, |row| {
                             if count == 65_536 { return Err("edge table exceeds 65536 rows"); }
                             count += 1;
-                            let [Value::Integer(a), Value::Integer(b)] = &row.fields[..] else {
+                            let (Some(Value::Integer(a)), Some(Value::Integer(b))) =
+                                (row.fields.get(*src), row.fields.get(*dst)) else {
                                 return Err("expected integer edge endpoints");
                             };
-                            let (src, dst) = if *parent == 0 { (*a, *b) } else { (*b, *a) };
-                            edges.entry(src).or_default().push(dst);
+                            edges.entry(*a).or_default().push(*b);
                             Ok(())
                         })?;
                         // Match the (parent, child) automatic covering index.

@@ -207,6 +207,16 @@ def recursive_series(app, env, node, wheel, path, graph):
         db.executescript(setup)
     if check(app, env, node, wheel, "Graph traversal", graph, [(diamond, "WITH " + query.strip(), [])]) != 5:
         raise ValueError("changed diamond traversal")
+    # Replay the unchanged query with the same endpoints in different physical slots.
+    wide = graph.with_name("routes.db")
+    with closing(sqlite3.connect(wide)) as db:
+        db.executescript(setup)
+        db.executescript("""ALTER TABLE edge RENAME TO seed;
+            CREATE TABLE edge(id INTEGER PRIMARY KEY, child INTEGER, info BLOB, parent INTEGER);
+            INSERT INTO edge(child,info,parent) SELECT child,zeroblob(8192),parent FROM seed;
+            DROP TABLE seed;""")
+    if check(app, env, node, wheel, "Graph payload", wide, [(diamond, "WITH " + query.strip(), [])]) != 5:
+        raise ValueError("changed traversal with edge payloads")
     names = ["recursive-cte-multiple-anchor-rows", "recursive-cte-multiple-anchor-arms",
              "recursive-cte-multiple-recursive-arms",
              "recursive-cte-union-stops-cycle", "recursive-cte-large-union-cycle-uses-global-distinct-index",

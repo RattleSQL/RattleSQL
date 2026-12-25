@@ -3160,10 +3160,18 @@ WITH RECURSIVE path(node) AS (
 SELECT node FROM path ORDER BY node;
 ```
 
-Use a rowid table such as `edge(parent INTEGER, child INTEGER)` with
-exactly two integer columns, binary collation and no rowid alias. Both
-endpoints must hold integers on every row. The reader scans up to 65,536
-edges and queues up to 65,536 distinct nodes including seeds. Exceeding
+A rowid table can also carry a label, a weight or a BLOB. For example,
+the same query works with `edge(id INTEGER PRIMARY KEY, child INTEGER,
+info BLOB, parent INTEGER)`. The reader selects just the two endpoints.
+Use distinct integer columns with binary collation for them. Neither
+can be a rowid alias. Both must hold integers on every row.
+
+In a [three-edge test](../tests/test_sql.py) with two trailing 1 MB BLOBs,
+`--stats` reports one table page for traversal and 489 for reading the BLOBs.
+Both queries decode three records on the same 4 KiB page layout.
+
+The reader scans up to 65,536 edges and queues up to 65,536 distinct
+nodes including seeds. Exceeding
 either bound fails before any result rows reach the caller.
 
 Use one equality join with the edge table first and `UNION`. Swap the

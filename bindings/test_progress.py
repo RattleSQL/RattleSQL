@@ -20,6 +20,24 @@ class Progress(unittest.TestCase):
         batch_cases(self.path)
         self.image = self.path.read_bytes()
 
+    def test_recursive_graph_progress(self):
+        sql = ("WITH q(n) AS (VALUES(?) UNION SELECT dst FROM links JOIN q ON links.src=q.n) "
+               "SELECT n FROM q ORDER BY n LIMIT 5")
+        with closing(sqlite3.connect(self.path)) as ref:
+            ref.executescript("""CREATE TABLE links(id INTEGER PRIMARY KEY, dst INTEGER, b BLOB, src INTEGER);
+                INSERT INTO links(dst,b,src) SELECT id+1,b,id FROM samples;""")
+            expected = ref.execute(sql, [0]).fetchall()
+        image = self.path.read_bytes()
+        for visit, source in [(rattlesql.visit, self.path), (rattlesql.visit_image, image)]:
+            events = []
+            self.assertFalse(visit(source, sql, self.fail, [0], on_columns=events.append,
+                                   on_progress=lambda n: events.append(n) or n < 6, every=2))
+            self.assertEqual(events, [("n",), 2, 4, 6])
+            rows = []
+            self.assertTrue(visit(source, sql, rows.append, [0]))
+            self.assertEqual(rows, expected)
+        self.assertEqual(self.path.read_bytes(), image)
+
     def test_hidden_group_key_progress(self):
         # All five requested rows are known well before the last index page.
         # Cancellation must still interrupt validation before any row escapes.

@@ -158,6 +158,8 @@ are separate from the 450 requests.
 The separate [diamond test](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/recursive-cte.sqltest#L584-L601)
 [follows edges](cli.md#following-edges) from node 1. Both 2 and 3 lead to 4,
 and 5 leads back to 1. The five integers appear exactly once each.
+The same query runs twice, first on Turso’s table and then on a table
+with an ID, the child, an 8 KiB BLOB and the parent, in that order.
 
 ## Compound ordering
 

@@ -903,19 +903,19 @@ fn graph(schema: &[Row], mut t: Tokens<'_>, name: &str, columns: Vec<String>,
     sql::finish(&mut t, params, &mut next, &mut page, !sql::boolean_name(node))?;
     let (root, ddl) = crate::find_table(schema, &table)?;
     let layout = crate::schema::columns(ddl)?;
-    if layout.leading.is_some() || layout.cols.len() != 2
-        || layout.cols.iter().any(|c| !c.integer || c.alias || !c.binary()) {
-        return Err(PrepareError::Sql("expected a rowid table with two integer edge columns"));
-    }
-    let slot = layout.cols.iter().position(|c| c.name.eq_ignore_ascii_case(&parent.1))
-        .ok_or("unknown edge parent")?;
-    if !layout.cols[1 - slot].name.eq_ignore_ascii_case(&child) {
-        return Err(PrepareError::Sql("expected other edge column"));
-    }
+    if layout.leading.is_some() { return Err(PrepareError::Sql("expected a rowid edge table")); }
+    let endpoint = |column: &str| layout.cols.iter().position(|c|
+        c.name.eq_ignore_ascii_case(column) && c.integer && !c.alias && c.binary()
+    ).ok_or("expected a binary integer edge column");
+    let src = endpoint(&parent.1)?;
+    let dst = endpoint(&child)?;
+    if src == dst { return Err(PrepareError::Sql("expected distinct edge columns")); }
     let queue = sql::Recurrence::new(seeds, false, order, Vec::new())?;
     let mut bounds = Bounds::all();
     bounds.missing = layout.cols.into_iter().map(|c| c.missing).collect();
-    let graph = sql::Rows::Graph { queue, parent: slot, skip: page.offset, take: page.limit };
+    // Keep physical slots for ADD COLUMN defaults, but skip unrelated overflow payloads.
+    bounds.selected = (0..bounds.missing.len()).map(|i| i == src || i == dst).collect();
+    let graph = sql::Rows::Graph { queue, src, dst, skip: page.offset, take: page.limit };
     let mut plan = sql::rows_plan(graph, columns, bounds);
     plan.root = root;
     Ok(ResultSet { plan, types: vec![sql::Domain::expression(true)] })

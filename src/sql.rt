@@ -3510,7 +3510,7 @@ impl Recurrence {
 }
 
 pub enum Rows {
-    Graph { queue: Recurrence, parent: usize, skip: usize, take: usize },
+    Graph { queue: Recurrence, src: usize, dst: usize, skip: usize, take: usize },
     Cycle { queue: Recurrence, length: usize },
     Priority { queue: Priority, length: usize },
     Values(Vec<Vec<Value>>),
