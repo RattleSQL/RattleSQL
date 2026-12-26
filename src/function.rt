@@ -71,6 +71,7 @@ pub enum Key {
     Slice(Slice),
     Json(crate::json::Call),
     Length,
+    OctetLength,
     Encode { format: Encoding, real: bool },
     Time,
     Pattern { pattern: Option<String>, glob: bool, negated: bool },
@@ -138,7 +139,7 @@ impl Key {
                 _ => a == b,
             },
             (Key::Encode { format: a, real: x }, Key::Encode { format: b, real: y }) => a == b && x == y,
-            (Key::Length, Key::Length) | (Key::Time, Key::Time) => true,
+            (Key::Length, Key::Length) | (Key::OctetLength, Key::OctetLength) | (Key::Time, Key::Time) => true,
             (Key::NullTest(a), Key::NullTest(b)) => a == b,
             (Key::Is(a, _), Key::Is(b, _)) => a == b,
             (Key::Slice(a), Key::Slice(b)) => a == b,
@@ -179,7 +180,7 @@ impl Key {
             Key::ModConstant(v, true) => scalar::modulo(&v.cell(), cell),
             Key::ModConstant(v, false) => scalar::modulo(cell, &v.cell()),
             Key::PairName(..) | Key::CompareName(..) | Key::Pair { .. } => Err("missing right column"),
-            Key::Length => length(cell),
+            Key::Length | Key::OctetLength => length(cell, matches!(self, Key::OctetLength)),
             Key::Encode { format, real } => match cell {
                 // A computed sort or group key sees the physical record.
                 Cell::Integer(n) if *real => format.render(&Cell::Real(*n as f64), room),
@@ -230,10 +231,11 @@ pub fn storage(cell: &Cell<'_>) -> &'static str {
 
 // Like Turso Value::exec_length, stop at U+0000 for text only. The
 // record decoder already requires valid UTF-8, so count Unicode scalars.
-fn length(cell: &Cell<'_>) -> Check<Value> {
+fn length(cell: &Cell<'_>, octets: bool) -> Check<Value> {
     let n = match cell {
         Cell::Null => return Ok(Value::Null),
         Cell::Blob(b) => b.len(),
+        Cell::Text(s) if octets => s.len(),
         Cell::Text(s) => s.chars().take_while(|c| *c != '\0').count(),
         Cell::Integer(i) => i.to_string().len(),
         Cell::Real(_) => return Err("length of a real is unsupported"),

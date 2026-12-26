@@ -288,6 +288,11 @@ def recursive_series(app, env, node, wheel, path, graph):
                  for hint in ("", "MATERIALIZED ", "NOT MATERIALIZED ")]
     if check(app, env, node, wheel, "Artist case", path, case_only) != 6:
         raise ValueError("changed case-sensitive artist matches")
+    short = [(f"{hint}short titles", f"WITH q AS {hint}(SELECT TrackId,Name FROM Track ORDER BY TrackId LIMIT ?) "
+              "SELECT TrackId,Name FROM q WHERE length(q.Name)<=? AND octet_length(Name)>? ORDER BY TrackId",
+              [3503, 5, 5]) for hint in ("", "MATERIALIZED ", "NOT MATERIALIZED ")]
+    if check(app, env, node, wheel, "Title bytes", path, short) != 18:
+        raise ValueError("changed short multibyte titles")
     # Chinook stores EmployeeId in the rowid and leaves the top manager's ReportsTo NULL.
     hierarchy = [
         ("team", "WITH team(n) AS (VALUES(?) UNION SELECT e.EmployeeId FROM Employee e JOIN team "

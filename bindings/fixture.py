@@ -445,6 +445,11 @@ def parameter_cases(path):
              "SELECT node FROM path", [1]),
             ("SELECT id,state,city FROM (SELECT id,state,city FROM regions) q "
              "WHERE NOT (q.state<city OR city IS NULL) ORDER BY id LIMIT ?", [12]),
+            ("WITH q AS (SELECT id,raw FROM sample ORDER BY id LIMIT ?) "
+             "SELECT id,raw FROM q WHERE length(raw)<=? AND octet_length(raw)>? ORDER BY id", [18, 2, 2]),
+            ("SELECT id,b FROM (SELECT id,b FROM sample) q WHERE NOT (octet_length(q.b) BETWEEN ? AND ?) "
+             "ORDER BY id LIMIT ?", [2, 5, 6]),
+            ("SELECT id,length(raw),octet_length(raw) FROM sample WHERE octet_length(raw)>=? ORDER BY id", [1]),
             ("WITH q AS (SELECT id,state,city FROM regions ORDER BY id LIMIT ?) "
              "SELECT id,state FROM q WHERE like(q.city,state) IS NULL OR glob(?,state)=? ORDER BY id", [48, "a*", 1]),
             ("SELECT id,city FROM (SELECT id,state,city FROM regions) q "
@@ -2895,6 +2900,8 @@ DATA_ERRORS = [
 
 
 REJECTED = [
+    ("WITH q AS (SELECT id,r FROM pairs) SELECT id FROM q WHERE length(r)>?", [0]),
+    ("WITH q AS (SELECT raw FROM sample) SELECT raw FROM q WHERE octet_length(bad.raw)=?", [1]),
     ("WITH q AS (SELECT city FROM regions) SELECT city FROM q WHERE like(?,city,'!')", ["%"]),
     ("WITH q AS (SELECT city FROM regions) SELECT city FROM q WHERE glob(?,city)=0", [b"*"]),
     ("WITH q AS (SELECT state,city FROM regions) SELECT city FROM q WHERE city LIKE concat(state,city,?)", ["%"]),

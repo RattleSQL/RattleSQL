@@ -939,9 +939,16 @@ fn time_column(t: &mut Tokens<'_>, table: &Table, visible: &Scope) -> Check<Opti
     Ok(Some(slot))
 }
 
-fn length_column(t: &mut Tokens<'_>, table: &Table, visible: &Scope) -> Check<Option<usize>> {
+fn length_key(t: &mut Tokens<'_>) -> Option<Key> {
+    if t.eat("length") { return Some(Key::Length); }
+    if t.eat("octet_length") { return Some(Key::OctetLength); }
+    None
+}
+
+fn length_column(t: &mut Tokens<'_>, table: &Table, visible: &Scope) -> Check<Option<(usize, Key)>> {
     let mut probe = Tokens { rest: t.rest };
-    if !probe.eat("length") || !probe.eat("(") { return Ok(None); }
+    let Some(op) = length_key(&mut probe) else { return Ok(None); };
+    if !probe.eat("(") { return Ok(None); }
     if scalar::starts(&probe, visible.booleans && unshadowed(table)) {
         return Err("length needs a column");
     }
@@ -949,7 +956,7 @@ fn length_column(t: &mut Tokens<'_>, table: &Table, visible: &Scope) -> Check<Op
     if key < table.cols.len() && table.cols[key].real { return Err("length of a real is unsupported"); }
     probe.expect(")")?;
     t.rest = probe.rest;
-    Ok(Some(key))
+    Ok(Some((key, op)))
 }
 
 // Bare numeric expressions test as nonzero. A trailing comparison
@@ -1073,10 +1080,10 @@ fn predicate(t: &mut Tokens<'_>, table: &Table, visible: &Scope, params: &[Cell<
         let slot = table.cols[key].stored;
         return Ok(Step::Computed(Some(slot), op, numeric_test(t, params, next, booleans)?));
     }
-    if let Some(key) = length_column(t, table, visible)? {
+    if let Some((key, op)) = length_column(t, table, visible)? {
         let slot = if key == table.cols.len() { None } else { Some(table.cols[key].stored) };
         let test = numeric_test(t, params, next, booleans)?;
-        return Ok(Step::Computed(slot, Key::Length, test));
+        return Ok(Step::Computed(slot, op, test));
     }
     let key = key_slot(t, table, visible, KeyUse::Input)?;
     if let Some(step) = stored_pattern(t, table, visible, params, next, booleans, Some(key))? { return Ok(step); }
@@ -2326,7 +2333,7 @@ fn predicate_argument(t: &Tokens<'_>) -> bool {
 fn unary_function(t: &mut Tokens<'_>) -> Option<Calculation> {
     let mut probe = Tokens { rest: t.rest };
     let calc = if probe.eat("typeof") { Calculation::TypeOf }
-        else if probe.eat("length") { Calculation::Key(Key::Length) }
+        else if let Some(key) = length_key(&mut probe) { Calculation::Key(key) }
         else if probe.eat("lower") { Calculation::Lower }
         else if probe.eat("upper") { Calculation::Upper }
         else if probe.eat("time") { Calculation::Key(Key::Time) }
@@ -2994,7 +3001,7 @@ fn calculated_order(t: &mut Tokens<'_>, table: &Table, visible: &Scope, slots: &
         Some(n)
     } else {
         // Ordinary names, ordinals and raw aggregates go through group_field.
-        if unary.is_none() && !["length", "round", "upper", "lower", "typeof", "concat", "quote", "hex"].iter()
+        if unary.is_none() && !["length", "octet_length", "round", "upper", "lower", "typeof", "concat", "quote", "hex"].iter()
             .any(|name| name.eq_ignore_ascii_case(token)) { return Ok(None); }
         probe.rest = start;
         None
@@ -3052,7 +3059,7 @@ pub fn ordinal(t: &mut Tokens<'_>, width: usize) -> Check<Option<usize>> {
 fn computed_slot(table: &Table, key: usize, mut operation: Key, computed: &mut Vec<(usize, Key)>) -> Check<usize> {
     let n = table.cols.len();
     let stored = if key == n { n } else {
-        if matches!(operation, Key::Length) && table.cols[key].real { return Err("length of a real is unsupported"); }
+        if matches!(operation, Key::Length | Key::OctetLength) && table.cols[key].real { return Err("length of a real is unsupported"); }
         if let Key::Encode { real, .. } = &mut operation { *real = table.cols[key].real; }
         table.cols[key].stored
     };
@@ -3167,8 +3174,8 @@ fn computed_column(t: &mut Tokens<'_>, table: &Table, visible: &Scope, params: &
     if let Some(key) = time_column(t, table, visible)? {
         return Ok(Some(computed_slot(table, key, Key::Time, computed)?));
     }
-    if let Some(key) = length_column(t, table, visible)? {
-        return Ok(Some(computed_slot(table, key, Key::Length, computed)?));
+    if let Some((key, op)) = length_column(t, table, visible)? {
+        return Ok(Some(computed_slot(table, key, op, computed)?));
     }
     let mut name = Tokens { rest: t.rest };
     if let Some(format) = Encoding::parse(&mut name) {
@@ -4686,16 +4693,21 @@ pub fn result_flags(source: &Option<String>, names: &[String], domains: &[Domain
 }
 
 // Only expose projected columns to an outer predicate. The streaming layer
-// borrows both operands from the completed row before applying its own LIMIT.
-pub fn result_modulo(t: &mut Tokens<'_>, source: &Option<String>, names: &[String], domains: &[Domain],
+// borrows operands from the completed row before applying its own LIMIT.
+pub fn result_numeric_call(t: &mut Tokens<'_>, source: &Option<String>, names: &[String], domains: &[Domain],
                      params: &[Cell<'_>], next: &mut usize, booleans: bool) -> Prepared<Option<(usize, Key, Test)>> {
     let mut probe = Tokens { rest: t.rest };
-    if !probe.eat("mod") || !probe.eat("(") { return Ok(None); }
+    let modulo = probe.eat("mod");
+    if (!modulo && length_key(&mut probe).is_none()) || !probe.eat("(") { return Ok(None); }
     let alias = match source { Some(s) => s.clone(), None => String::new() };
     let input = result_input(0, alias, names, domains)?;
     let visible = Scope { result: true, left: input.left, sources: Vec::new(), merged: Vec::new(),
                           booleans, labels: Vec::new() };
-    let (slot, op) = bound_modulo(t, &input.table, &visible, params, next)?.ok_or("expected mod")?;
+    let (slot, op) = if modulo {
+        bound_modulo(t, &input.table, &visible, params, next)?.ok_or("expected mod")?
+    } else {
+        length_column(t, &input.table, &visible)?.ok_or("expected length")?
+    };
     Ok(Some((slot, op, numeric_test(t, params, next, booleans)?)))
 }
 

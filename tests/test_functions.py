@@ -439,6 +439,30 @@ class Functions(DatabaseCase):
                         f"SELECT sum({expr}) FROM t", f"SELECT {expr} FROM (SELECT s FROM t) q"):
                 self.assertIn("stored text", self.cli(sql, error=True))
 
+    def test_derived_lengths(self):
+        page = "SELECT id,s,n,r,b FROM t ORDER BY id LIMIT 5"
+        for fn in ("length", "octet_length"):
+            for col in ("id", "q.n", "s", "q.b"):
+                for test in ("", " IS NULL", " IN (0,1,NULL)", " BETWEEN 2 AND 20", ">1"):
+                    expr = f"{fn}({col}){test}"
+                    self.compare(f"SELECT id FROM ({page}) q WHERE {expr} ORDER BY id",
+                                 f"WITH q AS ({page}) SELECT count(*) FROM q WHERE NOT ({expr} OR id=2)")
+            for bad in ("r", "bad.s", "rowid", "s,b", "1", "NULL", "*"):
+                self.cli(f"SELECT id FROM ({page}) q WHERE {fn}({bad})=1", error=True)
+        self.compare("SELECT octet_length(lag(s) OVER (ORDER BY id)) AS previous FROM t ORDER BY id",
+                     "SELECT octet_length(group_concat(s)) AS bytes FROM t",
+                     "SELECT id FROM t ORDER BY length(s),octet_length(s),id")
+        self.compare("SELECT length(s),octet_length(s),count(*) FROM t GROUP BY 1,2 ORDER BY 1,2",
+                     "SELECT octet_length(s),octet_length(b),octet_length(n) FROM t ORDER BY id",
+                     "SELECT id FROM t WHERE octet_length(b)>1 ORDER BY octet_length(s),id",
+                     "SELECT id FROM t WHERE octet_length(rowid)=1 ORDER BY id",
+                     "SELECT octet_length(s),count(*) FROM t GROUP BY octet_length(s) ORDER BY 1")
+        self.create("CREATE TABLE t(length TEXT,octet_length TEXT,v);"
+                    "INSERT INTO t VALUES('雪','a',1.5);")
+        self.compare("SELECT length,octet_length FROM (SELECT length,octet_length FROM t) q "
+                     "WHERE length(length)=1 AND octet_length(length)=3")
+        self.cli("SELECT v FROM (SELECT v FROM t) q WHERE octet_length(v)", error=True)
+
     def test_length_filter(self):
         for col in ("id", "s", "t.n", "b", "rowid"):
             for test in ("", " IS NULL", " NOT IN (1,NULL)", " BETWEEN 1 AND 10", ">=2", "=0", "<>1"):

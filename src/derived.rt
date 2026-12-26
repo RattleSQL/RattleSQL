@@ -746,7 +746,7 @@ fn predicates(t: &mut Tokens<'_>, source: &Option<String>, names: &[String], typ
             t.expect(")")?;
         } else if let Some((slot, condition)) = pattern_call(t, source, names, types, params, next, booleans)? {
             filters.push(Predicate { inverted: false, pass: None, fail: None, slot, condition });
-        } else if let Some((slot, op, test)) = sql::result_modulo(t, source, names, types, params, next, booleans)? {
+        } else if let Some((slot, op, test)) = sql::result_numeric_call(t, source, names, types, params, next, booleans)? {
             filters.push(Predicate { inverted: false, pass: None, fail: None, slot, condition: Condition::Single(Some(op), test) });
         } else if let Some((slot, op)) = arithmetic(t, source, names, params, next)? {
             let test = sql::numeric_test(t, params, next, booleans)?;

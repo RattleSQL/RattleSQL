@@ -451,6 +451,9 @@
         counts it among 12 matches. Switch to <code>GLOB</code> and the capital O drops the count to 11.
         Search anywhere in the title and the counts become 62 and 60.
         <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/cli.md#finding-titles-that-differ-in-case">Which other album drops out?</a></p>
+      <p>“Álibi” fits a five-character label but takes six bytes in UTF-8.
+        <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/cli.md#character-and-byte-limits">Find all six tracks</a>
+        that fit the label but exceed a five-byte field.</p>
       <p>One NULL can hide <a href="#album-sizes">five albums</a>.
         A single pair of parentheses can disqualify a <a href="#credit-rule">12-track album</a>.
         Change <a href="#credits-true"><code>IS TRUE</code></a> to <code>= TRUE</code>

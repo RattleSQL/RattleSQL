@@ -207,6 +207,11 @@ and `GLOB` finds 60. The six additional runs bind both wildcards in
 isolates albums 258 and 261. With either CTE hint or neither, SQLite,
 the CLI, Python, Node and pyturso return both IDs and titles in order.
 
+The [five-byte title check](cli.md#character-and-byte-limits) returns track
+IDs 288, 300, 595, 857, 861 and 1525. Both copies of “O Erê” count.
+The CLI, Python, Node and pyturso match SQLite on all 18 rows across
+the three CTE variants, outside the fixed comparison.
+
 Two additional Chinook queries each run with both join orders and reversed
 equality operands. Employee 2’s team includes 2, 3, 4 and 5. The [chain](cli.md#following-edges)
 from employee 8 returns 1, 6 and 8 in ID order. Both run separately from

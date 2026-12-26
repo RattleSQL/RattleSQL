@@ -743,7 +743,7 @@ is an error.
 
 ### Functions on window results
 
-On main, wrap one window call in `typeof`, `length`, `upper`, `lower`, `round`, `time`, `quote` or `hex`.
+On main, wrap one window call in `typeof`, `length`, `octet_length`, `upper`, `lower`, `round`, `time`, `quote` or `hex`.
 Here the longest title on album 1 has 39 characters. Track 6 follows it.
 
 ```sql
@@ -756,7 +756,7 @@ ORDER BY previous DESC, TrackId LIMIT 3;
 The first song has no predecessor, so its length is NULL. An empty title gives zero.
 Use `typeof` to distinguish empty text from an empty BLOB. The same
 [column function limits](#column-functions) apply, including the refusal of REAL
-inputs to `length`. The window value and any new text share the 16 MiB sort budget.
+inputs to `length` and `octet_length`. The window value and any new text share the 16 MiB sort budget.
 DISTINCT and ORDER BY see the function result.
 
 You can also test a window value for NULL. In `lag(Name) OVER play IS NULL missing`,
@@ -1105,6 +1105,25 @@ A length group key can be a function call, its alias or its position.
 The reader computes each length once per input row for grouping. These keys
 use the regular sort budget. A length condition alone requires a table scan.
 A separate indexed equality can narrow the input before checking the length.
+
+#### Character and byte limits
+
+On main, use `length` and `octet_length` in table, CTE and subquery filters.
+This Chinook query finds six tracks whose names fit a five-character label
+but exceed a five-byte field.
+
+```sql
+WITH q AS (SELECT TrackId, Name FROM Track ORDER BY TrackId LIMIT 3503)
+SELECT TrackId, Name FROM q
+WHERE length(Name) <= 5 AND octet_length(Name) > 5
+ORDER BY TrackId;
+```
+
+“Álibi” has five Unicode code points and takes six UTF-8 bytes.
+`octet_length` counts every byte of text, including embedded NULs
+and anything after them. Both functions count all bytes in a BLOB,
+count the decimal digits and sign of an integer, return NULL for NULL
+and reject REAL inputs.
 
 ### SQL literals and hexadecimal
 

@@ -126,6 +126,9 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   comparison and ordering, then project. Only combine pages for plain columns. COUNT(*) consumes
   the inner page, then its own LIMIT can hide the single count. Exercise test_compound_pages,
   test_compound_source, test_union_progress and test_interrupt_before_bad_child.
+- Keep length and octet_length distinct in computed keys. Only text length stops at NUL.
+  Use result_numeric_call for derived filters so REAL checks and column visibility survive.
+  Run test_derived_lengths and test_filtered_page_stops_after_last_match.
 - A [derived source](derived.rt) exposes the written name of an explicit column, including a rowid synonym.
   Bind outer references only to those outputs. Count emitted rows, never scan hits. Compare an inner
   COUNT on an empty table with an inner SELECT that returns no rows. Preserve logical comparison
