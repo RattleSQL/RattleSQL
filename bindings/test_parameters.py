@@ -1527,6 +1527,24 @@ class TypedParameters(unittest.TestCase):
                     args.append(rng.choice([args[0], args[1], 11]))
                 self.compare_page(ref, db, sql, args + [rng.randrange(9), rng.randrange(5)])
 
+    def test_derived_column_comparisons(self):
+        rng = random.Random(812)
+        operators = ["=", "==", "!=", "<>", "<", "<=", ">", ">=", "IS", "IS NOT",
+                     "IS DISTINCT FROM", "IS NOT DISTINCT FROM"]
+        with closing(sqlite3.connect(self.path.as_uri() + "?mode=ro", uri=True)) as ref, \
+                closing(rattlesql.connect_image(self.image)) as db:
+            for hint in ("", "MATERIALIZED", "NOT MATERIALIZED"):
+                for op in operators:
+                    for left in ("id", "x", "y", "r"):
+                        for right in ("id", "x", "y", "r"):
+                            for negate in ("", "NOT "):
+                                sql = (f"WITH q AS {hint} (SELECT id,x,y,r FROM pairs ORDER BY id LIMIT ?) "
+                                       f"SELECT id,{left} AS a,{right} AS b FROM q "
+                                       f"WHERE {negate}(q.{left} {op} q.{right} OR x=?) "
+                                       "ORDER BY ?-id LIMIT ? OFFSET ?")
+                                args = [rng.randrange(3, 8), rng.randrange(-1, 4), 1, 7, rng.randrange(2)]
+                                self.compare_page(ref, db, sql, args)
+
     def test_derived_groups(self):
         self.compare_derived_groups(False)
 

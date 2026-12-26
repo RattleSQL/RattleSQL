@@ -566,6 +566,17 @@ fn orders_by_window(mut probe: Tokens<'_>) -> bool {
     false
 }
 
+fn filter_column(t: &mut Tokens<'_>, source: &Option<String>, names: &[String]) -> Check<usize> {
+    let mut column = t.name()?;
+    if t.eat(".") {
+        if !source.as_ref().is_some_and(|s| s.eq_ignore_ascii_case(&column)) {
+            return Err("unknown subquery qualifier");
+        }
+        column = t.name()?;
+    }
+    names.iter().position(|s| s.eq_ignore_ascii_case(&column)).ok_or("unknown subquery column")
+}
+
 fn predicates(t: &mut Tokens<'_>, source: &Option<String>, names: &[String], types: &[sql::Domain],
               params: &[Cell<'_>], next: &mut usize, booleans: bool, filters: &mut Vec<Predicate>,
               depth: usize) -> Prepared<()> {
@@ -595,16 +606,22 @@ fn predicates(t: &mut Tokens<'_>, source: &Option<String>, names: &[String], typ
             filters.push(Predicate { inverted: false, pass: None, fail: None, slot, op: Some(op), test });
         } else {
             if t.eat("null") { return Err(PrepareError::Sql("expected a subquery column")); }
-            let mut column = t.name()?;
-            if t.eat(".") {
-                let Some(alias) = source else { return Err(PrepareError::Sql("unknown subquery qualifier")); };
-                if !alias.eq_ignore_ascii_case(&column) { return Err(PrepareError::Sql("unknown subquery qualifier")); }
-                column = t.name()?;
-            }
-            let slot = names.iter().position(|s| s.eq_ignore_ascii_case(&column)).ok_or("unknown subquery column")?;
+            let slot = filter_column(t, source, names)?;
             let domain = types.get(slot).ok_or("missing subquery comparison type")?;
-            let test = sql::condition(t, domain, params, next, booleans)?;
-            filters.push(Predicate { inverted: false, pass: None, fail: None, slot, op: None, test });
+            let (op, test) = if let Some(operator) = sql::column_operator(t, booleans)? {
+                let right = filter_column(t, source, names)?;
+                if !domain.comparable(types.get(right).ok_or("missing subquery comparison type")?) {
+                    return Err(PrepareError::Sql("incompatible subquery comparison"));
+                }
+                // The inner projection already restored REALs. Comparing
+                // the resulting flag to 1 preserves UNKNOWN under NOT.
+                let key = Key::Pair { op: crate::function::PairOp::Compare(operator), right,
+                                      left_real: false, right_real: false };
+                (Some(key), Test::Equal(crate::filter::Number::Int(1)))
+            } else {
+                (None, sql::condition(t, domain, params, next, booleans)?)
+            };
+            filters.push(Predicate { inverted: false, pass: None, fail: None, slot, op, test });
         }
         // De Morgan: flip the leaf tests and exchange AND/OR continuations
         // inside this operand before linking it to its siblings.

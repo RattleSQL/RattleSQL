@@ -182,6 +182,10 @@ The pinned [indexed tree](https://github.com/tursodatabase/turso/blob/e716c4d73a
 places the recursive table first and uses `UNION ALL`. All five nodes
 match. RattleSQL scans the edge table once and builds its own adjacency list.
 
+The [manager ID comparison](cli.md#reading-a-query-result) returns employees 2 through 8.
+Employee 1 has a NULL manager. The CLI, Python, Node and pyturso match SQLite
+on all seven rows with either materialization hint or none.
+
 Two additional Chinook queries each run with both join orders and reversed
 equality operands. Employee 2’s team includes 2, 3, 4 and 5. The [chain](cli.md#following-edges)
 from employee 8 returns 1, 6 and 8 in ID order. Both run separately from

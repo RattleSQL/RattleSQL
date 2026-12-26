@@ -244,6 +244,12 @@ def recursive_series(app, env, node, wheel, path, graph):
              if name in ("cte-multi-cte-filter-chain", "cte-comparison-chain")]
     if [case[0] for case in chain] != ["cte-multi-cte-filter-chain", "cte-comparison-chain"]:
         raise ValueError("changed filtered CTE chain")
+    staff = [(f"{hint}manager IDs", f"WITH staff AS {hint}(SELECT EmployeeId,ReportsTo,LastName "
+              "FROM Employee ORDER BY EmployeeId LIMIT ?) SELECT EmployeeId,LastName FROM staff "
+              "WHERE ReportsTo<EmployeeId AND EmployeeId>=? ORDER BY EmployeeId LIMIT ?", [8, 1, 8])
+             for hint in ("", "MATERIALIZED ", "NOT MATERIALIZED ")]
+    if check(app, env, node, wheel, "Manager IDs", path, staff) != 21:
+        raise ValueError("changed manager ordering")
     # Chinook stores EmployeeId in the rowid and leaves the top manager's ReportsTo NULL.
     hierarchy = [
         ("team", "WITH team(n) AS (VALUES(?) UNION SELECT e.EmployeeId FROM Employee e JOIN team "

@@ -635,7 +635,7 @@ fn comparison_field(table: &Table, key: usize) -> Check<(Field, bool, bool)> {
     Ok((Field { slot: Some(col.stored), real: col.real }, numeric, col.text))
 }
 
-fn column_operator(t: &mut Tokens<'_>, booleans: bool) -> Check<Option<ColumnOp>> {
+pub fn column_operator(t: &mut Tokens<'_>, booleans: bool) -> Check<Option<ColumnOp>> {
     let mut probe = Tokens { rest: t.rest };
     let op = if probe.eat("is") { ColumnOp::Is(is_negated(&mut probe)?) }
              else if let Some(op) = probe.next().ok().and_then(ComparisonOp::parse) { ColumnOp::Compare(op) }
@@ -1101,6 +1101,13 @@ pub struct Domain {
 
 impl Domain {
     pub fn binary(&self) -> bool { self.collation == Some(Collation::Binary) }
+
+    // Derived expressions can accept numeric parameters without having
+    // numeric affinity. Only compare known, compatible column affinities.
+    pub fn comparable(&self, other: &Domain) -> bool {
+        self.binary() && other.binary() &&
+            (((self.integer || self.real) && (other.integer || other.real)) || (self.text && other.text))
+    }
 
     pub fn expression(bytes: bool) -> Self {
         Self { integer: false, rowid: false, real: false, decimal: false, text: false, numeric: true, bytes,

@@ -65,6 +65,21 @@ class QueryTests(DatabaseCase):
             self.cli(f"SELECT id FROM (SELECT id,n,r FROM numbers) q WHERE {expr}>0", error=True)
         self.cli("WITH q(n) AS (VALUES('3')) SELECT n FROM q WHERE n*2>0", error=True)
 
+    def test_derived_column_comparisons(self):
+        self.create("""CREATE TABLE t(id INTEGER PRIMARY KEY,x INTEGER,r REAL,a TEXT,b TEXT,c TEXT COLLATE NOCASE);
+            INSERT INTO t VALUES(1,NULL,NULL,'z','Z','Z'),(2,0,NULL,NULL,'a','a'),(3,NULL,1,'x','x','x'),
+                (4,9007199254740993,9007199254740992,'é','z','a'),(5,-9223372036854775808,-1,'a','a','b'),
+                (6,9223372036854775807,9223372036854775808,'a',NULL,NULL),(7,1,1,NULL,NULL,NULL);""")
+        prefix = "WITH q AS (SELECT id,x,r,a,b,c FROM t ORDER BY id LIMIT 7) SELECT id FROM q WHERE "
+        for op in ("=", "==", "!=", "<>", "<", "<=", ">", ">=", "IS", "IS NOT",
+                   "IS DISTINCT FROM", "IS NOT DISTINCT FROM"):
+            self.compare(prefix + f"q.x {op} r ORDER BY id",
+                         prefix + f"NOT (r {op} q.x OR x IS NULL) ORDER BY id",
+                         prefix + f"a {op} q.b ORDER BY id")
+        for expr in ("x=a", "a=c", "x=bad.r", "x=missing", "r=id+1", "x=main.q.x"):
+            self.cli(prefix + expr, error=True)
+        self.cli("SELECT x FROM (SELECT x,r+1 AS y FROM t) q WHERE x=y", error=True)
+
     def test_derived_not(self):
         self.create("""CREATE TABLE t(id INTEGER PRIMARY KEY,x INTEGER,y INTEGER,s TEXT);
             INSERT INTO t VALUES(1,NULL,1,NULL),(2,1,NULL,'yes'),(3,0,0,'no'),
