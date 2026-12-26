@@ -288,6 +288,39 @@ class Functions(DatabaseCase):
                 self.compare("SELECT " + ",".join(
                     f"date('{year:04}-{md}','{delta:+} days')" for md in ("01-01", "02-28", "03-01", "12-31")))
 
+    def test_date_timestamps(self):
+        stamps = ["2024-03-01T00:30+01:00", "2023-12-31 23:30:45.999-02:00",
+                  "2024-01-28 24:00", "2024-01-29 24:00Z", "2024-01-28 24:15-00:00",
+                  "2024-02-30 12:00", "2024-01-01T25:00", "2000-02-29T00:00+14:00",
+                  "9999-12-31 23:59-01:00", "0000-01-01 00:30+01:00", "2025-12-22", None]
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,date TEXT)", rows=list(enumerate(stamps)))
+        for stamp in stamps[:-1]:
+            self.compare(f"SELECT date('{stamp}'),date('{stamp}','0 days'),date('{stamp}','-1 day')")
+        self.compare("SELECT id,date(date),time(date) FROM t ORDER BY date(date),id",
+                     "SELECT date(date),count(*) FROM t GROUP BY date(date) ORDER BY 1",
+                     "SELECT id FROM t WHERE date(date) IS NULL ORDER BY id",
+                     "WITH q AS (SELECT id,date FROM t ORDER BY id LIMIT 10) "
+                     "SELECT id,date(q.date) AS d FROM q WHERE date(date) BETWEEN '2024-01-01' AND '2024-02-29' ORDER BY id",
+                     "SELECT id FROM t WHERE date(date)=date('2024-03-01','-1 day') ORDER BY id",
+                     "SELECT date(lag(date) OVER (ORDER BY id)) AS prior FROM t ORDER BY id")
+        for arg in ("date,'unixepoch'", "date,'+1 day'", "date,1"):
+            self.cli(f"SELECT date({arg}) FROM t", error=True)
+        for stamp in ("now", "2024-03-01T01:02:03.1234", b"2024-03-01", 2460082):
+            self.create("CREATE TABLE t(s)", rows=[(stamp,)])
+            self.cli("SELECT date(s) FROM t", error=True)
+            self.cli("SELECT count(*) FROM (SELECT s FROM t) q WHERE date(s) IS NULL", error=True)
+
+    def test_date_timestamp_shifts(self):
+        rng = random.Random(42)
+        for _ in range(250):
+            expressions = []
+            for _ in range(20):
+                stamp = (f"{rng.randrange(10000):04}-{rng.randrange(1,13):02}-{rng.randrange(1,32):02}T"
+                         f"{rng.randrange(25):02}:{rng.randrange(60):02}:{rng.randrange(60):02}."
+                         f"{rng.randrange(1000):03}{rng.choice('+-')}{rng.randrange(15):02}:{rng.randrange(60):02}")
+                expressions.append(f"date('{stamp}','{rng.randrange(-5373484,5373485):+} days')")
+            self.compare("SELECT " + ",".join(expressions))
+
     def test_date_matrix(self):
         rng = random.Random(1)
         for _ in range(500):
@@ -299,7 +332,7 @@ class Functions(DatabaseCase):
             self.compare("SELECT " + ",".join(expressions))
 
     def test_date_errors(self):
-        for args in ("", "'now'", "'2024-01-01 12:00'", "2460082", "'2024-01-01','1.5 days'",
+        for args in ("", "'now'", "'2024-01-01 12:00:00.1234'", "2460082", "'2024-01-01','1.5 days'",
                      "'2024-01-01','1 month'", "'2024-01-01','1 day','2 days'", "'2024-01-01','--1 day'"):
             self.cli(f"SELECT date({args})", error=True)
 

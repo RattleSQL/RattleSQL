@@ -305,6 +305,9 @@ def parameter_cases(path):
             CREATE INDEX region_key ON regions(state);
             CREATE TABLE mixed_states(state TEXT);
             INSERT INTO mixed_states VALUES (NULL),(''),('CA'),(x'4341');
+            CREATE TABLE dates(id INTEGER PRIMARY KEY,stamp TEXT);
+            INSERT INTO dates VALUES(1,'2024-03-01T00:30+01:00'),(2,'2023-12-31 23:30-02:00'),
+                (3,'2024-02-29'),(4,NULL),(5,'2024-01-32'),(6,'2024-01-28 24:00'),(7,'2024-01-29 24:00');
             CREATE TABLE clocks(id INTEGER PRIMARY KEY, stamp);
             INSERT INTO clocks VALUES(1,'23:30:45-03:00'),(2,'01:30:45+03:00'),(3,'2026-11-19'),
                 (4,NULL),(5,'invalid'),(6,2460082),(7,2460082.2),(8,'12:00:00.123Z'),(9,'24:00');
@@ -1255,6 +1258,10 @@ def parameter_cases(path):
              "FROM documents", ["$.a", 4, "$[0]", "$[#-1]"]),
             ("SELECT json_group_array(json_remove(doc,?)) FROM documents WHERE id<=?", ["$.a[#-1]", 4]),
             ("SELECT json_group_array(DISTINCT json_remove(doc,?)) FROM documents", ["$.a"]),
+            ("SELECT date(?) AS utc,date(?,?) AS shifted", ["2024-03-01T00:30+01:00", "2023-12-31 23:30-02:00", "-1 day"]),
+            ("SELECT id,date(stamp) AS day FROM dates WHERE date(stamp)>=? ORDER BY id", ["2024-02-01"]),
+            ("WITH q AS (SELECT id,stamp FROM dates ORDER BY id LIMIT ?) SELECT id,date(stamp) AS day FROM q "
+             "WHERE date(stamp) BETWEEN ? AND ? ORDER BY id", [7, "2024-01-01", "2024-02-29"]),
             ("SELECT date(?,?) AS leap,date(?,?) AS century", ["2024-02-28", "+1 day", "1900-03-01", "-1 DAY"]),
             ("SELECT date(?,?),date(?),date(?,?)", ["1999-12-31", "1 day", None, "9999-12-31", "+1 day"]),
             ("SELECT time(?) AS stamp,typeof(time(?)),time(?) IS NULL", ["2023-05-19T01:30:45+03:00", None, "bad"]),
@@ -2863,6 +2870,7 @@ DATA_ERRORS = [
     ("SELECT json_remove(raw,?) AS removed FROM sample WHERE id=?", ["$", 2], "removed"),
     ("SELECT json_remove(label,?) AS removed FROM names WHERE id=?", [None, 2], "removed"),
     ("WITH q AS (SELECT id,raw FROM sample WHERE id=?) SELECT id FROM q WHERE time(raw) IS NULL", [2], "id"),
+    ("SELECT date(raw) AS day FROM sample WHERE id=?", [2], "day"),
     ("SELECT time(raw) AS clock FROM sample WHERE id=?", [2], "clock"),
     ("SELECT k || ? || min(r) AS amount FROM prices WHERE k=1 GROUP BY k", [" "], "amount"),
     ("SELECT id || ? || min(v) AS raw FROM readings WHERE id=8 GROUP BY id", [" "], "raw"),
@@ -3347,6 +3355,8 @@ REJECTED = [
     ("WITH RECURSIVE q(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM q WHERE n<=?) SELECT n FROM q", [1000000]),
     ("SELECT id FROM visible WHERE key=?", [1]),
     ("SELECT * FROM visible_again WHERE key=?", [2]),
+    ("SELECT date(?)", ["2024-01-01 12:00:00.1234"]),
+    ("SELECT id FROM dates WHERE date(stamp,?) IS NULL", ["unixepoch"]),
     ("SELECT date(?)", ["now"]),
     ("SELECT date(?,?)", ["2024-02-28", "+1 month"]),
     ("SELECT time(?)", ["now"]),

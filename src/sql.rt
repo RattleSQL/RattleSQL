@@ -539,7 +539,7 @@ pub(crate) fn integer(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize)
 fn comparison_value(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) -> Prepared<Value> {
     if t.eat("null") { Ok(Value::Null) }
     else if t.rest.trim_start().starts_with('\'') { Ok(Value::Text(t.literal()?)) }
-    else if let Some(value) = scalar::time_argument(t, params, next)? { Ok(value) }
+    else if let Some(value) = scalar::temporal_argument(t, params, next)? { Ok(value) }
     else if let Some(value) = scalar::blob_literal(t)? { Ok(value) }
     else if let Some(x) = scalar::real_bound(t)? { Ok(Value::Real(x)) }
     else { operand(t, params, next) }
@@ -929,14 +929,15 @@ fn pattern_column(t: &mut Tokens<'_>, table: &Table, visible: &Scope, params: &[
     Ok(Some((key, op)))
 }
 
-fn time_column(t: &mut Tokens<'_>, table: &Table, visible: &Scope) -> Check<Option<usize>> {
+fn temporal_column(t: &mut Tokens<'_>, table: &Table, visible: &Scope) -> Check<Option<(usize, Key)>> {
     let mut probe = Tokens { rest: t.rest };
-    if !probe.eat("time") || !probe.eat("(") { return Ok(None); }
-    if scalar::starts(&probe, visible.booleans && unshadowed(table)) { return Err("expected time column"); }
+    let op = if probe.eat("date") { Key::Date } else if probe.eat("time") { Key::Time } else { return Ok(None); };
+    if !probe.eat("(") { return Ok(None); }
+    if scalar::starts(&probe, visible.booleans && unshadowed(table)) { return Err("expected date or time column"); }
     let slot = key_slot(&mut probe, table, visible, KeyUse::Input)?;
     probe.expect(")")?;
     t.rest = probe.rest;
-    Ok(Some(slot))
+    Ok(Some((slot, op)))
 }
 
 fn length_key(t: &mut Tokens<'_>) -> Option<Key> {
@@ -1055,15 +1056,17 @@ fn numeric_step(table: &Table, key: usize, calc: Key, test: Test) -> Step {
 pub enum TextCall {
     Storage,
     Time,
+    Date,
 }
 
-// Resolve only the argument in the caller's namespace. Both functions
+// Resolve only the argument in the caller's namespace. These functions
 // compare their results as BINARY text regardless of input collation.
 pub fn text_filter_call(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize, booleans: bool,
                     column: impl Fn(&mut Tokens<'_>) -> Check<usize>) -> Prepared<Option<(usize, TextCall, Test)>> {
     let mut call = Tokens { rest: t.rest };
     let op = if call.eat("typeof") { TextCall::Storage }
         else if call.eat("time") { TextCall::Time }
+        else if call.eat("date") { TextCall::Date }
         else { return Ok(None); };
     if !call.eat("(") { return Ok(None); }
     if scalar::starts(&call, booleans) { return Err(PrepareError::Sql("expected a column argument")); }
@@ -1088,6 +1091,7 @@ fn predicate(t: &mut Tokens<'_>, table: &Table, visible: &Scope, params: &[Cell<
         let slot = col.map(|c| c.stored);
         return Ok(match op {
             TextCall::Storage => Step::Storage(slot, col.is_some_and(|c| c.real), test),
+            TextCall::Date => Step::Computed(slot, Key::Date, test),
             TextCall::Time => Step::Computed(slot, Key::Time, test),
         });
     }
@@ -1453,7 +1457,7 @@ fn term(t: &mut Tokens<'_>, table: &Table, visible: &Scope, params: &[Cell<'_>],
                 let mut start = Tokens { rest: t.rest };
                 if start.eat("case") {
                     case_filter(t, table, visible, params, next, program, depth)?;
-                } else if start.eat("time") || start.eat("typeof") {
+                } else if start.eat("time") || start.eat("date") || start.eat("typeof") {
                     if !start.eat("(") || scalar::starts(&start, booleans) { return Err(error); }
                     program.push(predicate(t, table, visible, params, next)?);
                 } else if start.eat("mod") || start.eat("glob") || start.eat("like")
@@ -2366,6 +2370,7 @@ fn unary_function(t: &mut Tokens<'_>) -> Option<Calculation> {
         else if probe.eat("lower") { Calculation::Lower }
         else if probe.eat("upper") { Calculation::Upper }
         else if probe.eat("time") { Calculation::Key(Key::Time) }
+        else if probe.eat("date") { Calculation::Key(Key::Date) }
         else if probe.eat("round") { Calculation::Round }
         else if let Some(format) = Encoding::parse(&mut probe) { Calculation::Key(Key::Encode { format, real: false }) }
         else { return None; };
@@ -3200,8 +3205,8 @@ fn computed_column(t: &mut Tokens<'_>, table: &Table, visible: &Scope, params: &
     if let Some((key, op)) = pattern_column(t, table, visible, params, next)? {
         return Ok(Some(computed_slot(table, key, op, computed)?));
     }
-    if let Some(key) = time_column(t, table, visible)? {
-        return Ok(Some(computed_slot(table, key, Key::Time, computed)?));
+    if let Some((key, op)) = temporal_column(t, table, visible)? {
+        return Ok(Some(computed_slot(table, key, op, computed)?));
     }
     if let Some((key, op)) = length_column(t, table, visible)? {
         return Ok(Some(computed_slot(table, key, op, computed)?));
@@ -3258,7 +3263,7 @@ fn group_field(t: &mut Tokens<'_>, table: &Table, visible: &Scope, names: &[Stri
                     let numeric = match transforms.iter().find(|(i, _)| *i == alias.output) {
                         Some((_, Transform::Function(Calculation::Key(Key::Json(call))))) =>
                             !call.text() && !call.extract(),
-                        Some((_, Transform::Function(Calculation::Key(Key::Time | Key::Encode { .. } | Key::Literal(_))))) => false,
+                        Some((_, Transform::Function(Calculation::Key(Key::Date | Key::Time | Key::Encode { .. } | Key::Literal(_))))) => false,
                         Some((_, Transform::Function(calc))) =>
                             matches!(calc, Calculation::Arithmetic(_) | Calculation::Key(_) | Calculation::Round),
                         Some((_, Transform::Case(..) | Transform::Concat(..))) => false,

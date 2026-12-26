@@ -750,6 +750,7 @@ fn predicates(t: &mut Tokens<'_>, source: &Option<String>, names: &[String], typ
             |arg| filter_column(arg, source, names))? {
             let condition = match op {
                 sql::TextCall::Storage => Condition::Storage(test),
+                sql::TextCall::Date => Condition::Single(Some(Key::Date), test),
                 sql::TextCall::Time => Condition::Single(Some(Key::Time), test),
             };
             filters.push(Predicate { inverted: false, pass: None, fail: None, slot, condition });

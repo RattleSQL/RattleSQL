@@ -173,6 +173,11 @@ def preview_probes(app, db):
     record("WITH RECURSIVE seq(x) AS (VALUES(?) UNION ALL SELECT x+1 FROM seq WHERE x<?), "
            "scaled(y) AS (SELECT x*? FROM seq), labeled(z) AS (SELECT printf('v=%d',y) FROM scaled) "
            "SELECT z FROM labeled", [1, 3, 10], [("v=10",), ("v=20",), ("v=30",)])
+    db.executescript("""CREATE TABLE dates(id INTEGER PRIMARY KEY,stamp TEXT);
+        INSERT INTO dates VALUES(1,'2024-03-01T00:30+01:00'),(2,'2024-03-01'),(3,NULL);""")
+    record("WITH q AS (SELECT id,stamp FROM dates ORDER BY id LIMIT ?) "
+           "SELECT id,date(stamp) AS day FROM q WHERE date(stamp)=? ORDER BY id",
+           [3, "2024-02-29"], [(1, "2024-02-29")])
     db.executescript("""CREATE TABLE times(id INTEGER PRIMARY KEY,stamp TEXT);
         INSERT INTO times VALUES(1,'23:30-01:00'),(2,'00:15+01:00'),(3,'bad'),(4,NULL);""")
     db.executescript("""CREATE TABLE bands(id INTEGER PRIMARY KEY,label TEXT,lo TEXT,hi TEXT);

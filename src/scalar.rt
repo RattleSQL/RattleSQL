@@ -453,10 +453,10 @@ pub fn fallback_literal(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usiz
 }
 
 // Read just the call, leaving any following operator to the comparison.
-pub fn time_argument(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize)
+pub fn temporal_argument(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize)
     -> Prepared<Option<Value>> {
     let mut probe = Tokens { rest: t.rest };
-    if !probe.eat("time") || !probe.eat("(") { return Ok(None); }
+    if (!probe.eat("time") && !probe.eat("date")) || !probe.eat("(") { return Ok(None); }
     Ok(Some(primary(t, params, next, &mut Eval::new(false), 0, true)?))
 }
 
@@ -529,7 +529,7 @@ fn primary(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize,
         t.expect(")")?;
         state.json = false;
         if !active { return Ok(Value::Null); }
-        return crate::time::calendar(&value, modifier, &mut state.room)
+        return crate::time::calendar(&value.cell(), modifier, &mut state.room)
             .map_err(|e| crate::sql::operand_error(before, *next, e));
     }
     if t.eat("time") {

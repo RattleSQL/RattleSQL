@@ -316,10 +316,21 @@ The same query in 1900 skips to March 1. Use a literal or bound
 `day` and `days` with either sign, up to 5,373,484 days in either direction.
 
 SQLite accepts day numbers 1 through 31 and carries excess days into
-the next month. Month 13 and day 32 return NULL. Clock reads, timestamps,
-column inputs, fractional offsets and month arithmetic remain unsupported.
+the next month. Month 13 and day 32 return NULL. ISO timestamps use the UTC date.
+Only literal and bound inputs accept a whole-day modifier. Clock reads,
+fractional day shifts and month arithmetic remain unsupported.
 [10,000 seeded shifts](../tests/test_functions.py) matched SQLite 3.46.1 and 3.53.1,
 including results outside the calendar range, which return NULL.
+
+The [timestamp tests](../tests/test_functions.py) compare 5,000 seeded
+shifts against SQLite. Both 3.46.1 and 3.53.1 keep January 28 for
+`2024-01-28 24:00` but return January 30 for `2024-01-29 24:00`.
+An explicit `0 days` normalizes both to the following day.
+
+The [December invoice query](cli.md#invoice-dates-in-utc) returns IDs
+406 through 412. The CLI, Python, Node and pyturso match SQLite on
+all 21 rows with both CTE hints and the default. These three queries
+run separately from the fixed comparison.
 
 ### Time of day
 

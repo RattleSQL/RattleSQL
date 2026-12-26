@@ -250,7 +250,8 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   new SQLite before widening the range. Embedded zeros end quoted text but survive in hex.
 - [Time](time.rt) returns NULL for malformed timestamps. Reject unsupported precision, clock reads and
   modifiers explicitly. Compare test_time_matrix with old and new SQLite before widening the range.
-  Share the Gregorian day conversion with date(). Keep whole-day offsets independent of local time.
+  Share the UTC instant with date(). Apply whole-day shifts before checking the Julian range.
+  Keep the displayed hour separate for unmodified hour 24. Check test_date_timestamps and test_date_timestamp_shifts.
   Check test_date_matrix and test_date_days for leap centuries, short months and both Julian limits.
   Share text_filter_call between table and derived WHERE so both compare HH:MM:SS with BINARY ordering.
   Check test_derived_time_filters for midnight ranges, bound offsets and invalid inputs.

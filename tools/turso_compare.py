@@ -309,6 +309,12 @@ def recursive_series(app, env, node, wheel, path, graph):
         midnight.append((f"{hint}bare time", page + "SELECT count(*) AS n FROM q WHERE time(q.InvoiceDate)", [412]))
     if check(app, env, node, wheel, "Midnight", path, midnight) != 18:
         raise ValueError("changed midnight invoice page")
+    december = [(f"{hint}December invoices", f"WITH q AS {hint}(SELECT InvoiceId,InvoiceDate FROM Invoice "
+                 "ORDER BY InvoiceId LIMIT ?) SELECT InvoiceId,date(InvoiceDate) AS day FROM q "
+                 "WHERE date(q.InvoiceDate) BETWEEN ? AND ? ORDER BY InvoiceId",
+                 [412, "2025-12-01", "2025-12-31"]) for hint in ("", "MATERIALIZED ", "NOT MATERIALIZED ")]
+    if check(app, env, node, wheel, "December", path, december) != 21:
+        raise ValueError("changed December invoice dates")
     # Chinook stores EmployeeId in the rowid and leaves the top manager's ReportsTo NULL.
     hierarchy = [
         ("team", "WITH team(n) AS (VALUES(?) UNION SELECT e.EmployeeId FROM Employee e JOIN team "

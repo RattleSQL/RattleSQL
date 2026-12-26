@@ -1527,6 +1527,18 @@ class TypedParameters(unittest.TestCase):
                     args.append(rng.choice([args[0], args[1], 11]))
                 self.compare_page(ref, db, sql, args + [rng.randrange(9), rng.randrange(5)])
 
+    def test_derived_date_filters(self):
+        with closing(sqlite3.connect(self.path.as_uri() + "?mode=ro", uri=True)) as ref, \
+                closing(rattlesql.connect_image(self.image)) as db:
+            for hint in ("", "MATERIALIZED", "NOT MATERIALIZED"):
+                for test, args in ((" IS NULL", []), ("=date(?)", ["2024-03-01T00:30+01:00"]),
+                                   (" LIKE ?", ["2024-01-%"]), (" NOT IN (?,NULL)", ["2024-01-01"]),
+                                   (" BETWEEN ? AND ?", ["2024-01-01", "2024-02-29"])):
+                    sql = (f"WITH q AS {hint} (SELECT id,stamp FROM dates ORDER BY id LIMIT ? OFFSET ?) "
+                           f"SELECT id,date(stamp) AS day FROM q WHERE date(q.stamp){test} ORDER BY id LIMIT ?")
+                    for offset in (0, 1, 4, 7):
+                        self.compare_page(ref, db, sql, [7, offset] + args + [5])
+
     def test_derived_time_filters(self):
         with closing(sqlite3.connect(self.path.as_uri() + "?mode=ro", uri=True)) as ref, \
                 closing(rattlesql.connect_image(self.image)) as db:

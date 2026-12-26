@@ -458,7 +458,9 @@
         <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/cli.md#filtering-by-storage-class">Find the first five</a>
         and see why <code>typeof(AlbumId) IS NULL</code> finds none.</p>
       <p>Chinook records all 412 invoices at midnight. Why does <code>WHERE time(InvoiceDate)</code>
-        return none? <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/cli.md#time-of-day">Try a midnight range</a>.</p>
+        return none? <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/cli.md#time-of-day">Try a midnight range</a>.
+        Then <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/cli.md#invoice-dates-in-utc">filter by date</a>
+        to find seven invoices on six December days.</p>
       <p>One NULL can hide <a href="#album-sizes">five albums</a>.
         A single pair of parentheses can disqualify a <a href="#credit-rule">12-track album</a>.
         Change <a href="#credits-true"><code>IS TRUE</code></a> to <code>= TRUE</code>

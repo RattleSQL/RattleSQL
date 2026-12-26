@@ -1177,6 +1177,32 @@ Both functions accept REALs only in multiples of 1/64 with absolute value below
 outside that range. For example, SQLite 3.46.1 quotes 0.324475587486 as
 `3.24475587485999972e-01` and 3.53.1 returns `0.324475587486`.
 
+### Invoice dates in UTC
+
+On main, `date(column)` accepts text beginning with YYYY-MM-DD. Add a
+time after a space or T, with optional milliseconds and a Z or signed
+HH:MM offset. A local March timestamp can belong on a February invoice.
+
+```sql
+SELECT date('2024-03-01T00:30+01:00');  -- 2024-02-29
+```
+
+The last month in Chinook has seven invoices on six dates. Keep the
+invoice ID to see both purchases on December 4.
+
+```sql
+WITH q AS (
+  SELECT InvoiceId, InvoiceDate FROM Invoice ORDER BY InvoiceId LIMIT 412
+)
+SELECT InvoiceId, date(InvoiceDate) AS day FROM q
+WHERE date(q.InvoiceDate) BETWEEN '2025-12-01' AND '2025-12-31'
+ORDER BY InvoiceId;
+```
+
+Use a literal or parameter for [whole-day shifts](dialect.md#calendar-dates).
+Column calls take one argument. Clock reads, numeric Julian dates, BLOBs
+and fractions finer than milliseconds are unsupported. NULL stays NULL.
+
 ### Time of day
 
 ```sql
