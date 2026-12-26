@@ -1475,6 +1475,12 @@ Both columns must use BINARY collation. Compare INTEGER and REAL columns
 in any combination, or two TEXT columns. Mixed text and numeric comparisons
 and columns computed by arithmetic are unsupported here.
 
+On main, a CTE or subquery can mix columns and constants in an `IN` list
+of up to 64 items. Use numeric columns together or compare BINARY TEXT
+columns. For example, `EmployeeId NOT IN (ReportsTo, 6)` excludes employee 6
+and anyone with a NULL manager. A match wins even if an earlier item
+was NULL. Without a match, a NULL item makes the result unknown.
+
 On main, either bound in `score BETWEEN minimum AND maximum` can come from
 a column on the same row. Use INTEGER and REAL columns together, or use
 TEXT columns with BINARY collation. For example, `label BETWEEN lo AND hi`

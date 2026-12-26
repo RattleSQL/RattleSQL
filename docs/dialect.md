@@ -190,6 +190,10 @@ each returns employees 2 through 6. With `LastName BETWEEN FirstName AND 'T'`,
 the matches in employee ID order are Peacock, Park and Mitchell. These six
 range checks run separately from the fixed comparison.
 
+With `EmployeeId NOT IN (ReportsTo, ?)` bound to 6, the CLI, Python, Node
+and pyturso match SQLite on IDs 2, 3, 4, 5, 7 and 8. Employee 1 drops out
+because the manager is NULL. These three runs also sit outside the fixed set.
+
 Two additional Chinook queries each run with both join orders and reversed
 equality operands. Employee 2’s team includes 2, 3, 4 and 5. The [chain](cli.md#following-edges)
 from employee 8 returns 1, 6 and 8 in ID order. Both run separately from

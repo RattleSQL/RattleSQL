@@ -1527,6 +1527,21 @@ class TypedParameters(unittest.TestCase):
                     args.append(rng.choice([args[0], args[1], 11]))
                 self.compare_page(ref, db, sql, args + [rng.randrange(9), rng.randrange(5)])
 
+    def test_derived_in_columns(self):
+        columns = ("x", "y", "r", "id")
+        with closing(sqlite3.connect(self.path.as_uri() + "?mode=ro", uri=True)) as ref, \
+                closing(rattlesql.connect_image(self.image)) as db:
+            for hint in ("", "MATERIALIZED", "NOT MATERIALIZED"):
+                for lhs in columns:
+                    for rhs in columns:
+                        for prefix, op in (("", ""), ("NOT ", ""), ("", "NOT "), ("NOT ", "NOT ")):
+                            for items in (f"q.{rhs},?", f"?,{rhs},NULL", f"NULL,{rhs}", f"{rhs},{rhs}",
+                                          f"{rhs},q.y,x", f"?,{rhs},?", f"{rhs}", f"r,NULL,{rhs},0"):
+                                sql = (f"WITH q AS {hint} (SELECT id,x,y,r FROM pairs ORDER BY id LIMIT ?) "
+                                       f"SELECT id,x,y,r FROM q WHERE {prefix}({lhs} {op}IN ({items})) "
+                                       "ORDER BY id LIMIT ?")
+                                self.compare_page(ref, db, sql, [7] + [1, None][:items.count("?")] + [7])
+
     def test_derived_text_ranges(self):
         bounds = ("q.state", "city", "?")
         values = [None, "", "a", "a\0b", "a\0c", "é", "雪🪐", "甲"*800]

@@ -906,7 +906,8 @@ class JoinTests(DatabaseCase):
             ("t WHERE id IN (SELECT k FROM t) ORDER BY id", [1200, 5]),
         ):
             for predicate in ("q.k>=3", "q.k=3 OR q.k>3 AND q.id<10", "(q.k=3 OR q.k>3) AND q.id<10",
-                              "NOT (q.k<3 OR q.id>=10)", "q.id=q.k AND q.k>=3", "q.k BETWEEN 3 AND q.id"):
+                              "NOT (q.k<3 OR q.id>=10)", "q.id=q.k AND q.k>=3", "q.k BETWEEN 3 AND q.id",
+                              "q.k IN (q.id, NULL) AND q.id>=3"):
                 sql = f"SELECT q.id FROM (SELECT id,k FROM {source}) q WHERE {predicate} LIMIT 2 OFFSET 1"
                 self.compare(sql)
                 run = subprocess.run([BINARY, self.file, "--stats", sql], capture_output=True,

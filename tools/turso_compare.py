@@ -262,6 +262,12 @@ def recursive_series(app, env, node, wheel, path, graph):
                 for hint in ("", "MATERIALIZED ", "NOT MATERIALIZED ")]
     if check(app, env, node, wheel, "Surname range", path, surnames) != 9:
         raise ValueError("changed surname range")
+    exclusions = [(f"{hint}staff exclusions", f"WITH staff AS {hint}(SELECT EmployeeId,ReportsTo,LastName "
+                   "FROM Employee ORDER BY EmployeeId LIMIT ?) SELECT EmployeeId,LastName FROM staff "
+                   "WHERE EmployeeId NOT IN (ReportsTo, ?) ORDER BY EmployeeId LIMIT ?", [8, 6, 8])
+                  for hint in ("", "MATERIALIZED ", "NOT MATERIALIZED ")]
+    if check(app, env, node, wheel, "Staff exclusions", path, exclusions) != 18:
+        raise ValueError("changed staff exclusions")
     # Chinook stores EmployeeId in the rowid and leaves the top manager's ReportsTo NULL.
     hierarchy = [
         ("team", "WITH team(n) AS (VALUES(?) UNION SELECT e.EmployeeId FROM Employee e JOIN team "

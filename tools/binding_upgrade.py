@@ -179,6 +179,8 @@ def preview_probes(app, db):
            "SELECT id FROM q WHERE label BETWEEN lo AND hi ORDER BY id", [3], [(1,), (3,)])
     for hint in ("", "MATERIALIZED ", "NOT MATERIALIZED "):
         record(f"WITH page AS {hint}(SELECT id,parent FROM folders ORDER BY id LIMIT ?) "
+               "SELECT id FROM page WHERE id NOT IN (parent,?) ORDER BY id", [3, 0], [(5,)])
+        record(f"WITH page AS {hint}(SELECT id,parent FROM folders ORDER BY id LIMIT ?) "
                "SELECT id FROM page WHERE id BETWEEN parent AND ? ORDER BY id", [3, 1], [(0,)])
         record(f"WITH page AS {hint}(SELECT id,parent FROM folders ORDER BY id LIMIT ?) "
                "SELECT id FROM page WHERE parent<page.id AND id>=? ORDER BY id", [3, 0], [(0,), (5,)])

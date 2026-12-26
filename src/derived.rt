@@ -8,23 +8,24 @@ use crate::tree::Bounds;
 use crate::sql::{self, Item, Plan, Prepared, PrepareError, Target};
 use crate::token::Tokens;
 
-enum Endpoint {
+enum Operand {
     Column(usize),
     Constant(Value),
 }
 
-impl Endpoint {
+impl Operand {
     fn cell<'a>(&'a self, row: &[Cell<'a>]) -> Check<Cell<'a>> {
         Ok(match self {
-            Endpoint::Column(i) => borrowed(row.get(*i).ok_or("missing range bound")?),
-            Endpoint::Constant(bound) => bound.cell(),
+            Operand::Column(i) => borrowed(row.get(*i).ok_or("missing subquery operand")?),
+            Operand::Constant(bound) => bound.cell(),
         })
     }
 }
 
 enum Condition {
     Single(Option<Key>, Test),
-    Between { lo: Endpoint, hi: Endpoint, text: bool, negated: bool },
+    List { items: Vec<Operand>, negated: bool, rowid: bool },
+    Between { lo: Operand, hi: Operand, text: bool, negated: bool },
 }
 
 struct Predicate {
@@ -67,6 +68,21 @@ impl Outer {
                     test.truth(&computed)?
                 }
                 Condition::Single(None, test) => test.outer_truth(value)?,
+                Condition::List { items, negated, rowid } => {
+                    let mut result = Some(*negated);
+                    for item in items {
+                        let candidate = item.cell(row)?;
+                        if *rowid && matches!(candidate, Cell::Real(x) if x == i64::MIN as f64) {
+                            return Err("ambiguous REAL minimum rowid in IN");
+                        }
+                        match ColumnOp::Compare(ComparisonOp::Eq).compare(value, &candidate) {
+                            Some(true) => { result = Some(!*negated); break; }
+                            None => result = None,
+                            Some(false) => {}
+                        }
+                    }
+                    result
+                }
                 Condition::Between { lo, hi, text, negated } => {
                     let low = lo.cell(row)?;
                     let high = hi.cell(row)?;
@@ -616,17 +632,55 @@ fn filter_column(t: &mut Tokens<'_>, source: &Option<String>, names: &[String]) 
 }
 
 fn endpoint(t: &mut Tokens<'_>, source: &Option<String>, names: &[String], types: &[sql::Domain],
-            domain: &sql::Domain, params: &[Cell<'_>], next: &mut usize, booleans: bool) -> Prepared<Endpoint> {
+            domain: &sql::Domain, params: &[Cell<'_>], next: &mut usize, booleans: bool) -> Prepared<Operand> {
     if crate::scalar::starts(t, booleans) {
-        if domain.binary_text() { return Ok(Endpoint::Constant(sql::text_bound(t, params, next)?)); }
+        if domain.binary_text() { return Ok(Operand::Constant(sql::text_bound(t, params, next)?)); }
         let number = sql::range_bound(t, params, next, booleans)?;
-        return Ok(Endpoint::Constant(match number { Some(n) => n.value(), None => Value::Null }));
+        return Ok(Operand::Constant(match number { Some(n) => n.value(), None => Value::Null }));
     }
     let slot = filter_column(t, source, names)?;
     if !domain.comparable(types.get(slot).ok_or("missing range bound type")?) {
         return Err(PrepareError::Sql("incompatible subquery range bound"));
     }
-    Ok(Endpoint::Column(slot))
+    Ok(Operand::Column(slot))
+}
+
+// IN applies the left column's affinity. Only admit columns with a
+// compatible affinity. Keep the existing constant-list evaluator when
+// no item depends on the current row (including the empty list).
+fn membership(t: &mut Tokens<'_>, source: &Option<String>, names: &[String], types: &[sql::Domain],
+              domain: &sql::Domain, params: &[Cell<'_>], next: &mut usize, booleans: bool,
+              negated: bool) -> Prepared<Condition> {
+    t.expect("(")?;
+    let mut items = Vec::new();
+    let mut constants = Vec::new();
+    if !t.eat(")") {
+        loop {
+            if items.len() + constants.len() == 64 { return Err(PrepareError::Sql("at most 64 IN values")); }
+            let mut probe = Tokens { rest: t.rest };
+            let column = !crate::scalar::starts(t, booleans) && probe.name().is_ok()
+                && (probe.eat(".") || probe.eat(",") || probe.eat(")"));
+            if column {
+                let slot = filter_column(t, source, names)?;
+                if !domain.comparable(types.get(slot).ok_or("missing IN column type")?) {
+                    return Err(PrepareError::Sql("incompatible subquery IN column"));
+                }
+                if items.is_empty() {
+                    for item in std::mem::take(&mut constants) { items.push(Operand::Constant(item)); }
+                }
+                items.push(Operand::Column(slot));
+            } else {
+                let before = *next;
+                let item = crate::scalar::expression(t, params, next, booleans)?;
+                sql::bind_list_item(&item, domain, *next != before)?;
+                if items.is_empty() { constants.push(item); } else { items.push(Operand::Constant(item)); }
+            }
+            if !t.eat(",") { break; }
+        }
+        t.expect(")")?;
+    }
+    if items.is_empty() { return Ok(Condition::Single(None, Test::List(constants, negated))); }
+    Ok(Condition::List { items, negated, rowid: domain.is_rowid() })
 }
 
 fn predicates(t: &mut Tokens<'_>, source: &Option<String>, names: &[String], types: &[sql::Domain],
@@ -662,13 +716,16 @@ fn predicates(t: &mut Tokens<'_>, source: &Option<String>, names: &[String], typ
             let domain = types.get(slot).ok_or("missing subquery comparison type")?;
             let mut probe = Tokens { rest: t.rest };
             let negate = probe.eat("not");
-            let condition = if (domain.numeric_column() || domain.binary_text()) && probe.eat("between") {
+            let condition = if (domain.numeric_column() || domain.binary_text()) && probe.eat("in") {
+                t.rest = probe.rest;
+                membership(t, source, names, types, domain, params, next, booleans, negate)?
+            } else if (domain.numeric_column() || domain.binary_text()) && probe.eat("between") {
                 t.rest = probe.rest;
                 let lo = endpoint(t, source, names, types, domain, params, next, booleans)?;
                 t.expect("and")?;
                 let hi = endpoint(t, source, names, types, domain, params, next, booleans)?;
                 match (lo, hi) {
-                    (Endpoint::Constant(a), Endpoint::Constant(b)) if domain.binary_text() =>
+                    (Operand::Constant(a), Operand::Constant(b)) if domain.binary_text() =>
                         Condition::Single(None, Test::text_between(a, b, negate)),
                     (lo, hi) => Condition::Between { lo, hi, text: domain.binary_text(), negated: negate },
                 }

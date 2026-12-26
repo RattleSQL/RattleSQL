@@ -65,6 +65,21 @@ class QueryTests(DatabaseCase):
             self.cli(f"SELECT id FROM (SELECT id,n,r FROM numbers) q WHERE {expr}>0", error=True)
         self.cli("WITH q(n) AS (VALUES('3')) SELECT n FROM q WHERE n*2>0", error=True)
 
+    def test_derived_in_columns(self):
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,x INTEGER,r REAL,a TEXT,b TEXT,c TEXT COLLATE NOCASE)",
+                    rows=[(1,None,None,None,None,None),(2,1,None,"a\0b","a\0c","a"),
+                          (3,2,2,"é","é","É"),(4,9007199254740993,9007199254740992,"a","A","a"),
+                          (5,0,1.5,"z",None,"z"),(6,-2**63,-2**63,"","",None)])
+        q = "SELECT id FROM (SELECT id,x,r,a,b,c FROM t ORDER BY id LIMIT 6) q WHERE "
+        for expr in ("x IN (NULL,q.r,1)", "x NOT IN (r,1,NULL)", "NOT (x IN (q.r,0) OR r IS NULL)",
+                     "r IN (x,x,1+2)", "x IN (NULL,0,x)", "a IN (b,'A')", "a NOT IN (NULL,b)",
+                     "x IN ()", "x NOT IN ()", "x IN (" + "0,"*63 + "r)"):
+            self.compare(q + expr + " ORDER BY id")
+        for bad in ("a,0", "bad.x", "r,missing", "r,", "x+1", "x,"*64 + "1", "r,-9223372036854775808.0"):
+            self.cli(q + "id IN (" + bad + ")", error=True)
+        self.cli(q + "a IN (c)", error=True)
+        self.cli(q + "id IN (r)", error=True)
+
     def test_derived_text_bounds(self):
         self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,x TEXT,lo TEXT,hi TEXT,c TEXT COLLATE NOCASE)",
                     512, [(1, "a\0b", "a\0a", "a\0c", "A"), (2, "é", "é", "雪", "x"),

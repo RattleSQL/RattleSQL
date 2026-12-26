@@ -1106,6 +1106,8 @@ impl Domain {
     // numeric affinity. Only compare known, compatible column affinities.
     pub fn binary_text(&self) -> bool { self.text && self.binary() }
 
+    pub fn is_rowid(&self) -> bool { self.rowid }
+
     pub fn numeric_column(&self) -> bool { self.integer || self.real }
 
     pub fn comparable(&self, other: &Domain) -> bool {
@@ -1188,7 +1190,7 @@ fn bind_identity(test: &mut Test, domain: &Domain, booleans: bool, bound: bool) 
     Ok(())
 }
 
-fn bind_list_item(item: &Value, d: &Domain, bound: bool) -> Prepared<()> {
+pub fn bind_list_item(item: &Value, d: &Domain, bound: bool) -> Prepared<()> {
     match item {
         Value::Null => Ok(()),
         Value::Real(x) if d.rowid && *x == i64::MIN as f64 =>
