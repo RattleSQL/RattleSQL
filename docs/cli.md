@@ -1106,6 +1106,31 @@ The reader computes each length once per input row for grouping. These keys
 use the regular sort budget. A length condition alone requires a table scan.
 A separate indexed equality can narrow the input before checking the length.
 
+#### Filtering by storage class
+
+On main, `typeof(column)` works in table and join filters and on rows
+returned by a CTE or subquery. It returns one of five text labels
+(`null`, `integer`, `real`, `text`, `blob`). Use `typeof(value) = 'blob'`
+to find binary data in a column that also holds text.
+
+A missing match in a LEFT JOIN gives the right-hand columns SQL NULL.
+Here the filter keeps the first five artists with no albums in Chinook.
+
+```sql
+WITH q AS (
+  SELECT Artist.ArtistId, Artist.Name, Album.AlbumId
+  FROM Artist LEFT JOIN Album ON Artist.ArtistId = Album.ArtistId
+  ORDER BY Artist.ArtistId, Album.AlbumId LIMIT 500
+)
+SELECT ArtistId, Name FROM q
+WHERE typeof(q.AlbumId) = 'null'
+ORDER BY ArtistId LIMIT 5;
+```
+
+The quotes matter. `typeof(q.AlbumId) IS NULL` returns no rows because
+the function always returns text. For a simple missing-value check,
+`q.AlbumId IS NULL` gives the same five artists.
+
 #### Character and byte limits
 
 On main, use `length` and `octet_length` in table, CTE and subquery filters.

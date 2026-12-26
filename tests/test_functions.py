@@ -439,6 +439,27 @@ class Functions(DatabaseCase):
                         f"SELECT sum({expr}) FROM t", f"SELECT {expr} FROM (SELECT s FROM t) q"):
                 self.assertIn("stored text", self.cli(sql, error=True))
 
+    def test_storage_filters(self):
+        for source in ("t", "(SELECT id,n,r,b,s FROM t ORDER BY id LIMIT 5) q"):
+            for column in ("id", "s", "n", "r", "b"):
+                for test in ("='real'", " IS 'null'", " IS NULL", "!='text'", " IN ('blob','integer',NULL)",
+                             " BETWEEN 'blob' AND 'real'", " LIKE 't%'", " GLOB 'n*'", "", " IS FALSE"):
+                    expr = f"typeof({column}){test}"
+                    self.compare(f"SELECT id FROM {source} WHERE {expr} ORDER BY id",
+                                 f"SELECT count(*) FROM {source} WHERE NOT ({expr} OR id=1)")
+        self.compare("SELECT id FROM t WHERE typeof(rowid)='integer' ORDER BY id",
+                     "SELECT x.id FROM t x LEFT JOIN t y ON x.id=y.id AND typeof(y.r)='real' "
+                     "WHERE typeof(y.id)='null' ORDER BY x.id",
+                     "WITH q AS (SELECT x.id,y.r FROM t x LEFT JOIN t y ON x.id=y.id AND y.id>2) "
+                     "SELECT id,r FROM q WHERE typeof(q.r)='null' OR typeof(r)='real' ORDER BY id")
+        for arg in ("rowid", "bad.s", "s,n", "NULL", "1", "s+1", "*"):
+            self.cli(f"SELECT s FROM (SELECT s,n FROM t) q WHERE typeof({arg})='text'", error=True)
+        self.create("CREATE TABLE t(typeof TEXT COLLATE NOCASE,n REAL,k TEXT PRIMARY KEY) WITHOUT ROWID",
+                    rows=[("a",2,"x"), ("b",None,"y"), ("c",1.25,"z")])
+        self.compare("SELECT typeof FROM t WHERE typeof(n)='real' ORDER BY k",
+                     "SELECT k FROM t WHERE typeof(typeof)='TEXT' ORDER BY k",
+                     "SELECT k FROM (SELECT typeof,k FROM t) q WHERE typeof IS NOT NULL ORDER BY k")
+
     def test_derived_lengths(self):
         page = "SELECT id,s,n,r,b FROM t ORDER BY id LIMIT 5"
         for fn in ("length", "octet_length"):

@@ -293,6 +293,13 @@ def recursive_series(app, env, node, wheel, path, graph):
               [3503, 5, 5]) for hint in ("", "MATERIALIZED ", "NOT MATERIALIZED ")]
     if check(app, env, node, wheel, "Title bytes", path, short) != 18:
         raise ValueError("changed short multibyte titles")
+    missing = [(f"{hint}missing albums", f"WITH q AS {hint}(SELECT Artist.ArtistId,Artist.Name,Album.AlbumId "
+                "FROM Artist LEFT JOIN Album ON Artist.ArtistId=Album.ArtistId "
+                "ORDER BY Artist.ArtistId,Album.AlbumId LIMIT ?) "
+                "SELECT ArtistId,Name FROM q WHERE typeof(q.AlbumId)=? ORDER BY ArtistId LIMIT ?",
+                [500, "null", 5]) for hint in ("", "MATERIALIZED ", "NOT MATERIALIZED ")]
+    if check(app, env, node, wheel, "No albums", path, missing) != 15:
+        raise ValueError("changed artists without albums")
     # Chinook stores EmployeeId in the rowid and leaves the top manager's ReportsTo NULL.
     hierarchy = [
         ("team", "WITH team(n) AS (VALUES(?) UNION SELECT e.EmployeeId FROM Employee e JOIN team "

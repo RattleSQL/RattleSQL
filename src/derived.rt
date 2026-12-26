@@ -24,6 +24,7 @@ impl Operand {
 
 enum Condition {
     Single(Option<Key>, Test),
+    Storage(Test),
     Pattern { pattern: Operand, concat: Option<Calculation>, glob: bool, test: Test },
     List { items: Vec<Operand>, negated: bool, rowid: bool },
     Between { lo: Operand, hi: Operand, text: bool, negated: bool },
@@ -68,6 +69,7 @@ impl Outer {
                     })?;
                     test.truth(&computed)?
                 }
+                Condition::Storage(test) => test.outer_truth(&Cell::Text(crate::function::storage(value)))?,
                 Condition::Single(None, test) => test.outer_truth(value)?,
                 Condition::Pattern { pattern, concat, glob, test } => {
                     let pattern = pattern.cell(row)?;
@@ -744,6 +746,9 @@ fn predicates(t: &mut Tokens<'_>, source: &Option<String>, names: &[String], typ
             t.expect("(")?;
             predicates(t, source, names, types, params, next, booleans, filters, depth + 1)?;
             t.expect(")")?;
+        } else if let Some((slot, test)) = sql::storage_call(t, params, next, booleans,
+            |arg| filter_column(arg, source, names))? {
+            filters.push(Predicate { inverted: false, pass: None, fail: None, slot, condition: Condition::Storage(test) });
         } else if let Some((slot, condition)) = pattern_call(t, source, names, types, params, next, booleans)? {
             filters.push(Predicate { inverted: false, pass: None, fail: None, slot, condition });
         } else if let Some((slot, op, test)) = sql::result_numeric_call(t, source, names, types, params, next, booleans)? {

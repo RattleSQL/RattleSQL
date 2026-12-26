@@ -1052,9 +1052,33 @@ fn numeric_step(table: &Table, key: usize, calc: Key, test: Test) -> Step {
     Step::Computed(left, calc, test)
 }
 
+// The result is always a BINARY text label, even for a NULL input.
+// Resolve the argument in the caller's namespace before binding the test.
+pub fn storage_call(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize, booleans: bool,
+                    column: impl Fn(&mut Tokens<'_>) -> Check<usize>) -> Prepared<Option<(usize, Test)>> {
+    let mut call = Tokens { rest: t.rest };
+    if !call.eat("typeof") || !call.eat("(") { return Ok(None); }
+    if scalar::starts(&call, booleans) { return Err(PrepareError::Sql("typeof needs a column")); }
+    let slot = column(&mut call)?;
+    call.expect(")")?;
+    let mut result = Domain::expression(true);
+    result.text = true;
+    result.numeric = false;
+    let test = if bare_test(&call) { Test::TruthyText } else {
+        condition(&mut call, &result, params, next, booleans)?
+    };
+    t.rest = call.rest;
+    Ok(Some((slot, test)))
+}
+
 fn predicate(t: &mut Tokens<'_>, table: &Table, visible: &Scope, params: &[Cell<'_>],
              next: &mut usize) -> Prepared<Step> {
     let booleans = visible.booleans && unshadowed(table);
+    if let Some((key, test)) = storage_call(t, params, next, booleans,
+        |arg| key_slot(arg, table, visible, KeyUse::Input))? {
+        let col = table.cols.get(key);
+        return Ok(Step::Storage(col.map(|c| c.stored), col.is_some_and(|c| c.real), test));
+    }
     if let Some((key, op)) = bound_modulo(t, table, visible, params, next)? {
         return Ok(numeric_step(table, key, op, numeric_test(t, params, next, booleans)?));
     }
@@ -1321,7 +1345,7 @@ pub fn condition(t: &mut Tokens<'_>, domain: &Domain, params: &[Cell<'_>], next:
 
 fn check_terms(program: &[Step]) -> Prepared<()> {
     if program.len() >= MAX_TERMS {
-        let terms = program.iter().filter(|s| matches!(s, Step::Compare(..) | Step::Computed(..)
+        let terms = program.iter().filter(|s| matches!(s, Step::Compare(..) | Step::Storage(..) | Step::Computed(..)
             | Step::Arithmetic(..) | Step::Pattern { .. } | Step::Columns(..) | Step::Truth(_)));
         if terms.count() >= MAX_TERMS { return Err(PrepareError::Sql("too many conditions")); }
     }
@@ -1424,7 +1448,7 @@ fn term(t: &mut Tokens<'_>, table: &Table, visible: &Scope, params: &[Cell<'_>],
                 let mut start = Tokens { rest: t.rest };
                 if start.eat("case") {
                     case_filter(t, table, visible, params, next, program, depth)?;
-                } else if start.eat("time") {
+                } else if start.eat("time") || start.eat("typeof") {
                     if !start.eat("(") || scalar::starts(&start, booleans) { return Err(error); }
                     program.push(predicate(t, table, visible, params, next)?);
                 } else if start.eat("mod") || start.eat("glob") || start.eat("like")
@@ -1635,7 +1659,7 @@ impl FilterSource {
 fn remap_filter<F: FnMut(Option<usize>) -> Check<usize>>(program: &mut [Step], mut key: F) -> Check<()> {
     for step in program {
         match step {
-            Step::Compare(slot, _) | Step::Computed(slot, _, _) => *slot = Some(key(*slot)?),
+            Step::Compare(slot, _) | Step::Storage(slot, _, _) | Step::Computed(slot, _, _) => *slot = Some(key(*slot)?),
             Step::Arithmetic(a, _, b, _) | Step::Columns(a, _, b) => {
                 a.slot = Some(key(a.slot)?);
                 b.slot = Some(key(b.slot)?);
@@ -3881,7 +3905,9 @@ fn select_join(selected: &mut [bool], join: &crate::join::Join) {
 
 fn select_predicates(selected: &mut [bool], program: &[Step]) {
     for step in program {
-        if let Step::Compare(Some(slot), _) | Step::Computed(Some(slot), _, _) = step { selected[*slot] = true; }
+        if let Step::Compare(Some(slot), _) | Step::Storage(Some(slot), _, _) | Step::Computed(Some(slot), _, _) = step {
+            selected[*slot] = true;
+        }
         if let Step::Pattern { input, pattern, .. } = step {
             selected[*input] = true;
             selected[*pattern] = true;

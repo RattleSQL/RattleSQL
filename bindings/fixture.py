@@ -446,6 +446,10 @@ def parameter_cases(path):
             ("SELECT id,state,city FROM (SELECT id,state,city FROM regions) q "
              "WHERE NOT (q.state<city OR city IS NULL) ORDER BY id LIMIT ?", [12]),
             ("WITH q AS (SELECT id,raw FROM sample ORDER BY id LIMIT ?) "
+             "SELECT id,raw FROM q WHERE typeof(q.raw) IN (?,?) ORDER BY id", [18, "blob", "null"]),
+            ("SELECT id,r FROM (SELECT id,r FROM pairs) q WHERE typeof(r)=? ORDER BY id", ["real"]),
+            ("SELECT id,raw FROM sample WHERE typeof(raw)<>? ORDER BY id", ["text"]),
+            ("WITH q AS (SELECT id,raw FROM sample ORDER BY id LIMIT ?) "
              "SELECT id,raw FROM q WHERE length(raw)<=? AND octet_length(raw)>? ORDER BY id", [18, 2, 2]),
             ("SELECT id,b FROM (SELECT id,b FROM sample) q WHERE NOT (octet_length(q.b) BETWEEN ? AND ?) "
              "ORDER BY id LIMIT ?", [2, 5, 6]),
@@ -2900,6 +2904,8 @@ DATA_ERRORS = [
 
 
 REJECTED = [
+    ("WITH q AS (SELECT id FROM pairs) SELECT id FROM q WHERE typeof(rowid)=?", ["integer"]),
+    ("SELECT id FROM sample WHERE typeof(raw,id)=?", ["blob"]),
     ("WITH q AS (SELECT id,r FROM pairs) SELECT id FROM q WHERE length(r)>?", [0]),
     ("WITH q AS (SELECT raw FROM sample) SELECT raw FROM q WHERE octet_length(bad.raw)=?", [1]),
     ("WITH q AS (SELECT city FROM regions) SELECT city FROM q WHERE like(?,city,'!')", ["%"]),
