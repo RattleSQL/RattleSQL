@@ -253,6 +253,8 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   Share the UTC instant with date(). Apply whole-day shifts before checking the Julian range.
   Parse column shifts before filter bounds and keep the shift in key identity. Zero days still normalizes hour 24.
   For start of day, month or year preserve written fields until a nonzero zone forces UTC. Check test_date_periods.
+  Apply day offsets before weekday selection. Check the intermediate range before advancing.
+  Reject negative intermediate years for this chain. SQLite versions disagree in test_date_payment_terms.
   Compute weekday from the normalized UTC day. Include same-day matches. Check test_date_weekday.
   Keep the displayed hour separate for unmodified hour 24. Check test_date_timestamps and test_date_timestamp_shifts.
   Check test_date_matrix and test_date_days for leap centuries, short months and both Julian limits.

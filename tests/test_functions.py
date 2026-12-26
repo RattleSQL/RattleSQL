@@ -368,6 +368,26 @@ class Functions(DatabaseCase):
         for arg in ("weekday", "weekday -1", "weekday 7", "weekday 1.5", "weekday 10", "weekday x"):
             self.cli(f"SELECT date(s,'{arg}') FROM t WHERE id<0", error=True)
 
+    def test_date_payment_terms(self):
+        stamps = ["2024-01-01", "2024-01-01 24:00", "2024-03-01T00:30+01:00",
+                  "2023-12-31T23:59-01:00", "0000-01-01", "9999-12-31", None]
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,s TEXT)", rows=list(enumerate(stamps)))
+        for day in range(7):
+            self.compare(f"SELECT date('0000-01-01','-1721060 days','weekday {day}')")
+            for n in (0, 1, 14):
+                args = f"'{n} days','weekday {day}'"
+                self.compare(f"SELECT date('0000-01-01',{args}),date('9999-12-31',{args})",
+                             f"SELECT id,date(s,{args}) FROM t ORDER BY id")
+        self.cli("SELECT date('1965-01-17','-1849548 days','weekday 6')", error=True)
+        self.cli("SELECT date('0000-01-01','-1 day','weekday 6')", error=True)
+        self.compare("SELECT date('2024-01-02','-1 day','weekday 1')",
+                     "SELECT date(s,'1 day','weekday 1'),date(s,'14 days','weekday 1') FROM t ORDER BY 1,2,id",
+                     "SELECT date(s,'1 day','weekday 1'),count(*) FROM t GROUP BY 1 ORDER BY 1",
+                     "SELECT date(s,NULL,'weekday 1'),date(s,'1 day',NULL) FROM t ORDER BY id",
+                     "SELECT CASE WHEN 0 THEN date('now','1 day','weekday 8') ELSE 'skip' END")
+        for args in ("'weekday 1','1 day'", "'1 day','weekday 7'", "'1 day','weekday 1','weekday 2'"):
+            self.cli(f"SELECT date(s,{args}) FROM t WHERE id<0", error=True)
+
     def test_date_errors(self):
         for args in ("", "'now'", "'2024-01-01 12:00:00.1234'", "2460082", "'2024-01-01','1.5 days'",
                      "'2024-01-01','1 month'", "'2024-01-01','1 day','2 days'", "'2024-01-01','--1 day'"):

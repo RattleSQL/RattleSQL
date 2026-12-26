@@ -1528,7 +1528,11 @@ class TypedParameters(unittest.TestCase):
                 self.compare_page(ref, db, sql, args + [rng.randrange(9), rng.randrange(5)])
 
     def test_date_modifier_errors(self):
-        for modifier, args, code in (("'1 month'", [], "RSQL_SQL"), ("?", ["1 month"], "RSQL_BIND")):
+        for modifier, args, code in (
+            ("'1 month'", [], "RSQL_SQL"), ("?", ["1 month"], "RSQL_BIND"),
+            ("?,'weekday 7'", ["1 day"], "RSQL_SQL"), ("'1 day',?", ["weekday 7"], "RSQL_BIND"),
+            ("'1 month',?", ["weekday 1"], "RSQL_SQL"),
+        ):
             for sql in (f"SELECT date(stamp,{modifier}) FROM dates WHERE id<0",
                         f"SELECT id FROM dates WHERE date(stamp,{modifier}) IS NULL"):
                 with self.subTest(sql=sql), self.assertRaises(rattlesql.OperationalError) as err:

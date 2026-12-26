@@ -1237,8 +1237,21 @@ ORDER BY InvoiceId;
 Chinook returns invoices 406 through 409. Use `weekday 0` for Sunday
 through `weekday 6` for Saturday.
 
-Use one [date modifier](dialect.md#calendar-dates) per call. Choose
-`start of day`, `start of month`, `start of year`, `weekday N` or a whole-day shift.
+### Monday payments after 14 days
+
+Give customers 14 days to pay, then collect on the first Monday on or
+after the due date. Those same four invoices now fall on December 22.
+
+```sql
+SELECT InvoiceId, InvoiceDate, date(InvoiceDate, '+14 days', 'weekday 1') AS monday
+FROM Invoice
+WHERE date(InvoiceDate, '+14 days', 'weekday 1') = '2025-12-22'
+ORDER BY InvoiceId;
+```
+
+A whole-day shift followed by `weekday N` is the only supported
+[two-modifier sequence](dialect.md#calendar-dates). Each also works alone,
+as do `start of day`, `start of month` and `start of year`.
 Clock reads, numeric Julian dates, BLOBs
 and fractions finer than milliseconds are unsupported. NULL stays NULL.
 

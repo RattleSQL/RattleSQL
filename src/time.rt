@@ -144,6 +144,7 @@ pub enum Shift {
     Null,
     Days(i64),
     Weekday(i64),
+    DaysThenWeekday(i64, i64),
     StartDay,
     StartMonth,
     StartYear,
@@ -174,6 +175,14 @@ pub fn shift(modifier: Value) -> Check<Shift> {
     }
 }
 
+pub fn then_weekday(first: Shift, second: Value) -> Check<Shift> {
+    match (first, shift(second)?) {
+        (Shift::Days(days), Shift::Weekday(target)) => Ok(Shift::DaysThenWeekday(days, target)),
+        (Shift::Null, Shift::Weekday(_)) | (Shift::Days(_) | Shift::Null, Shift::Null) => Ok(Shift::Null),
+        _ => Err("expected a day offset followed by weekday N"),
+    }
+}
+
 // Apply day modifiers to the UTC instant before range checking. A shift
 // can bring a timestamp just beyond year 9999 back into range.
 pub fn calendar(value: &Cell<'_>, modifier: Shift, room: &mut usize) -> Check<Value> {
@@ -199,17 +208,23 @@ pub fn calendar(value: &Cell<'_>, modifier: Shift, room: &mut usize) -> Check<Va
         }));
     }
     let offset = match modifier {
-        Shift::Days(n) => n,
-        Shift::Weekday(target) => {
-            // Julian days start at noon. At UTC midnight the civil day
-            // number modulo seven is zero for Monday, SQLite's weekday 1.
-            let today = ((instant + DAY / 2) / DAY + 1) % 7;
-            (target + 7 - today) % 7
-        }
+        Shift::Days(n) | Shift::DaysThenWeekday(n, _) => n,
         _ => 0,
     };
-    let shifted = instant + offset * DAY;
+    let mut shifted = instant + offset * DAY;
     if !(0..END_MS / 1000).contains(&shifted) { return Ok(Value::Null); }
+    // SQLite 3.46 and 3.53 can choose different weeks after a shift
+    // into a negative year. JD 1721060 is 0000-01-01 at noon.
+    if matches!(modifier, Shift::DaysThenWeekday(_, _)) && shifted < 1721060 * DAY - DAY / 2 {
+        return Err("weekday after a day offset requires year 0000 or later");
+    }
+    if let Shift::Weekday(target) | Shift::DaysThenWeekday(_, target) = modifier {
+        // SQLite requires a valid intermediate date. Julian days start
+        // at noon and day zero is Monday, SQLite weekday 1.
+        let today = ((shifted + DAY / 2) / DAY + 1) % 7;
+        shifted += (target + 7 - today) % 7 * DAY;
+        if shifted >= END_MS / 1000 { return Ok(Value::Null); }
+    }
     // SQLite keeps the written YMD for unmodified days 1..28 unless
     // a nonzero zone forced conversion. Only hour 24 can change that date.
     // Later days and explicit modifiers (even zero days) normalize it.

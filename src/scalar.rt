@@ -523,17 +523,25 @@ fn primary(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize,
         t.expect("(")?;
         let before = *next;
         let value = evaluate(t, params, next, state, depth+1, active)?;
-        let modifier = if t.eat(",") {
-            Some(evaluate(t, params, next, state, depth+1, active)?)
-        } else { None };
+        let mut modifier = crate::time::Shift::Unmodified;
+        if t.eat(",") {
+            let start = *next;
+            let first = evaluate(t, params, next, state, depth+1, active)?;
+            if active && !matches!(value, Value::Null) {
+                modifier = crate::time::shift(first).map_err(|e| crate::sql::operand_error(start, *next, e))?;
+            }
+            if t.eat(",") {
+                let second = *next;
+                let weekday = evaluate(t, params, next, state, depth+1, active)?;
+                if active && !matches!(value, Value::Null) {
+                    modifier = crate::time::then_weekday(modifier, weekday)
+                        .map_err(|e| crate::sql::operand_error(second, *next, e))?;
+                }
+            }
+        }
         t.expect(")")?;
         state.json = false;
         if !active { return Ok(Value::Null); }
-        if matches!(value, Value::Null) { return Ok(Value::Null); }
-        let modifier = match modifier {
-            None => crate::time::Shift::Unmodified,
-            Some(m) => crate::time::shift(m).map_err(|e| crate::sql::operand_error(before, *next, e))?,
-        };
         return crate::time::calendar(&value.cell(), modifier, &mut state.room)
             .map_err(|e| crate::sql::operand_error(before, *next, e));
     }

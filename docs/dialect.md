@@ -317,7 +317,7 @@ The same query in 1900 skips to March 1. Use a column, literal or bound
 
 SQLite accepts day numbers 1 through 31 and carries excess days into
 the next month. Month 13 and day 32 return NULL. ISO timestamps use the UTC date.
-Bind one modifier or quote it in SQL. NULL gives NULL. Clock reads,
+Bind modifiers or quote them in SQL. NULL gives NULL. Clock reads,
 fractional day shifts and month arithmetic remain unsupported.
 [10,000 seeded shifts](../tests/test_functions.py) matched SQLite 3.46.1 and 3.53.1,
 including results outside the calendar range, which return NULL.
@@ -339,7 +339,16 @@ out-of-range arguments during preparation. At `2024-01-01 24:00` the UTC
 day is already Tuesday, so `weekday 1` returns January 8.
 The [Monday payment queries](cli.md#monday-payments) group Chinook into
 202 payment dates and list four invoices for December 8, 2025.
-These 206 rows run separately from the fixed comparison.
+The [14-day terms](cli.md#monday-payments-after-14-days) move those four
+payments to December 22. Each pair of queries compares 206 rows outside
+the fixed comparison.
+
+The only supported chain applies a whole-day offset before `weekday N`.
+If the intermediate instant falls outside the Julian range, the result is
+NULL. For an in-range intermediate year before 0000, the reader refuses
+the chain. Try `date('1965-01-17','-1849548 days','weekday 6')` in SQLite.
+Both versions identify the shifted date as Saturday. SQLite 3.53.1 keeps
+`-3099-02-26` while 3.46.1 advances to `-3099-03-05`.
 
 The [invoice reports](cli.md#monthly-invoice-counts) group 412 invoices
 into 354 days, 60 months and five years. A fourth query selects six months
