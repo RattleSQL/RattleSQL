@@ -954,7 +954,7 @@ fn length_column(t: &mut Tokens<'_>, table: &Table, visible: &Scope) -> Check<Op
 
 // Bare numeric expressions test as nonzero. A trailing comparison
 // tests the selected value before NOT or a surrounding Boolean operator.
-fn bare_test(t: &Tokens<'_>) -> bool {
+pub fn bare_test(t: &Tokens<'_>) -> bool {
     let mut probe = Tokens { rest: t.rest };
     match probe.next() {
         Ok(op) => ComparisonOp::parse(op).is_none() && !["is", "isnull", "notnull", "between", "in", "not", "like", "glob"]

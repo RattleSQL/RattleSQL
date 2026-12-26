@@ -9,7 +9,9 @@ use crate::sql::{self, Item, Plan, Prepared, PrepareError, Target};
 use crate::token::Tokens;
 
 struct Predicate {
-    disjoin: bool, // OR starts a new conjunction
+    // None ends the filter with this test's outcome.
+    pass: Option<usize>,
+    fail: Option<usize>,
     slot: usize,
     op: Option<Key>,
     test: Test,
@@ -34,21 +36,21 @@ impl Outer {
     pub fn accepts(&self, row: &[Cell<'_>]) -> Check<bool> {
         // At the WHERE boundary only TRUE survives. Without a surrounding
         // NOT, UNKNOWN can skip the rest of an AND group just like FALSE.
-        let mut passes = true;
-        for term in &self.filters {
-            if term.disjoin {
-                if passes { return Ok(true); }
-            } else if !passes { continue; }
+        let mut at = 0;
+        while let Some(term) = self.filters.get(at) {
             let value = row.get(term.slot).ok_or("missing subquery output")?;
-            passes = if let Some(op) = &term.op {
+            let passes = if let Some(op) = &term.op {
                 let mut room = crate::sort::BYTES;
                 let computed = op.on_row(value, &mut room, |i| {
                     Ok(borrowed(row.get(i).ok_or("missing subquery input")?))
                 })?;
                 term.test.accepts(&computed)?
             } else { term.test.accepts_cell(value)? };
+            let jump = if passes { term.pass } else { term.fail };
+            let Some(next) = jump else { return Ok(passes); };
+            at = next;
         }
-        Ok(passes)
+        Ok(true)
     }
 
     pub fn columns(&self) -> &[String] {
@@ -562,6 +564,58 @@ fn orders_by_window(mut probe: Tokens<'_>) -> bool {
     false
 }
 
+fn predicates(t: &mut Tokens<'_>, source: &Option<String>, names: &[String], types: &[sql::Domain],
+              params: &[Cell<'_>], next: &mut usize, booleans: bool, filters: &mut Vec<Predicate>,
+              depth: usize) -> Prepared<()> {
+    if depth > 16 { return Err(PrepareError::Sql("conditions nested too deeply")); }
+    let mut conjunction = filters.len();
+    loop {
+        if filters.len() == crate::filter::MAX_TERMS {
+            return Err(PrepareError::Sql("too many conditions"));
+        }
+        let start = filters.len();
+        // Only a comparison after the closing parenthesis makes (x+?)
+        // an operand. Look ahead without changing the parameter cursor.
+        let mut probe = Tokens { rest: t.rest };
+        if probe.body().is_ok() && sql::bare_test(&probe) {
+            t.expect("(")?;
+            predicates(t, source, names, types, params, next, booleans, filters, depth + 1)?;
+            t.expect(")")?;
+        } else if let Some((slot, op, test)) = sql::result_modulo(t, source, names, types, params, next, booleans)? {
+            filters.push(Predicate { pass: None, fail: None, slot, op: Some(op), test });
+        } else if let Some((slot, op)) = arithmetic(t, source, names, params, next)? {
+            let test = sql::numeric_test(t, params, next, booleans)?;
+            filters.push(Predicate { pass: None, fail: None, slot, op: Some(op), test });
+        } else {
+            if t.eat("null") { return Err(PrepareError::Sql("expected a subquery column")); }
+            let mut column = t.name()?;
+            if t.eat(".") {
+                let Some(alias) = source else { return Err(PrepareError::Sql("unknown subquery qualifier")); };
+                if !alias.eq_ignore_ascii_case(&column) { return Err(PrepareError::Sql("unknown subquery qualifier")); }
+                column = t.name()?;
+            }
+            let slot = names.iter().position(|s| s.eq_ignore_ascii_case(&column)).ok_or("unknown subquery column")?;
+            let domain = types.get(slot).ok_or("missing subquery comparison type")?;
+            let test = sql::condition(t, domain, params, next, booleans)?;
+            filters.push(Predicate { pass: None, fail: None, slot, op: None, test });
+        }
+        // AND continues on success of this operand. OR continues on
+        // failure of any operand in the preceding conjunction. Leave
+        // jumps internal to a nested group intact.
+        let end = filters.len();
+        if t.eat("and") {
+            for term in &mut filters[start..end] {
+                if term.pass.is_none() { term.pass = Some(end); }
+            }
+        } else if t.eat("or") {
+            for term in &mut filters[conjunction..end] {
+                if term.fail.is_none() { term.fail = Some(end); }
+            }
+            conjunction = end;
+        } else { return Ok(()); }
+    }
+}
+
 fn layer(mut t: Tokens<'_>, (items, distinct): Outputs, source: Option<String>, names: &[String],
          types: &[sql::Domain], params: &[Cell<'_>], mut next: usize,
          mut target: Target<'_>) -> Prepared<Outer> {
@@ -572,34 +626,7 @@ fn layer(mut t: Tokens<'_>, (items, distinct): Outputs, source: Option<String>, 
         None => false,
     });
     if t.eat("where") {
-        let booleans = unshadowed;
-        let mut disjoin = false;
-        loop {
-            if filters.len() == crate::filter::MAX_TERMS {
-                return Err(PrepareError::Sql("too many conditions"));
-            }
-            if let Some((slot, op, test)) = sql::result_modulo(&mut t, &source, names, types, params, &mut next, booleans)? {
-                filters.push(Predicate { disjoin, slot, op: Some(op), test });
-            } else if let Some((slot, op)) = arithmetic(&mut t, &source, names, params, &mut next)? {
-                let test = sql::numeric_test(&mut t, params, &mut next, booleans)?;
-                filters.push(Predicate { disjoin, slot, op: Some(op), test });
-            } else {
-                if t.eat("null") { return Err(PrepareError::Sql("expected a subquery column")); }
-                let mut column = t.name()?;
-                if t.eat(".") {
-                    let Some(alias) = &source else { return Err(PrepareError::Sql("unknown subquery qualifier")); };
-                    if !alias.eq_ignore_ascii_case(&column) { return Err(PrepareError::Sql("unknown subquery qualifier")); }
-                    column = t.name()?;
-                }
-                let slot = names.iter().position(|s| s.eq_ignore_ascii_case(&column)).ok_or("unknown subquery column")?;
-                let domain = types.get(slot).ok_or("missing subquery comparison type")?;
-                let test = sql::condition(&mut t, domain, params, &mut next, booleans)?;
-                filters.push(Predicate { disjoin, slot, op: None, test });
-            }
-            // Parse the whole comparison first, including BETWEEN's own AND.
-            disjoin = t.eat("or");
-            if !disjoin && !t.eat("and") { break; }
-        }
+        predicates(&mut t, &source, names, types, params, &mut next, unshadowed, &mut filters, 0)?;
     }
     let mut probe = Tokens { rest: t.rest };
     // A scalar aggregate consumes the entire inner window, even if

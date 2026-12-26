@@ -224,6 +224,13 @@ def recursive_series(app, env, node, wheel, path, graph):
              for hint in ("", "MATERIALIZED ", "NOT MATERIALIZED ")]
     if check(app, env, node, wheel, "Track picks", path, picks) != 6:
         raise ValueError("changed track selection")
+    grouped = [(f"{hint}grouped picks", f"WITH tracks AS {hint}(SELECT TrackId,Name,Milliseconds "
+                "FROM Track WHERE AlbumId=? ORDER BY TrackId LIMIT ?) SELECT Name FROM tracks "
+                "WHERE (TrackId=? OR Milliseconds / ? >= ?) AND TrackId BETWEEN ? AND ? "
+                "ORDER BY Milliseconds / ? DESC,TrackId LIMIT ?", [1, 10, 1, 1000, 240, 2, 10, 1000, 3])
+               for hint in ("", "MATERIALIZED ", "NOT MATERIALIZED ")]
+    if check(app, env, node, wheel, "Grouped picks", path, grouped) != 3:
+        raise ValueError("changed grouped track selection")
     source = f"tursodatabase/turso/{dialect.PIN}/sqlite/conformance/sqlite-sqltests/cte_expressions.sqltest"
     sha = "dccffb87e6ffaca72306a6cdffad278f6b77133cb5d12375de7ace029c0f657d"
     chain = [(name, query, []) for name, _, query in dialect.queries(corpus.source(source, sha).read_text())

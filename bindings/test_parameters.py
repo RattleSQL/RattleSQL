@@ -1527,6 +1527,28 @@ class TypedParameters(unittest.TestCase):
                     args.append(rng.choice([args[0], args[1], 11]))
                 self.compare_page(ref, db, sql, args + [rng.randrange(9), rng.randrange(5)])
 
+    def test_derived_groups(self):
+        rng = random.Random(7123)
+        terms = ["q.x IS NULL", "y IS NOT NULL", "id BETWEEN ? AND ?", "x NOT BETWEEN ? AND ?",
+                 "r>?", "y IN (?,?)", "(x%?)=?", "(?-y)<?", "id>=?", "r/y IS NULL"]
+
+        def expression(depth):
+            if not depth or rng.randrange(4) == 0:
+                return rng.choice(terms)
+            left = expression(depth - 1)
+            right = expression(depth - 1)
+            return f"({left}{rng.choice([' AND ', ' OR '])}{right})"
+
+        with closing(sqlite3.connect(self.path.as_uri() + "?mode=ro", uri=True)) as ref, \
+                closing(rattlesql.connect_image(self.image)) as db:
+            for _ in range(1536):
+                hint = rng.choice(["", "MATERIALIZED", "NOT MATERIALIZED"])
+                where = f"({expression(3)} OR {expression(3)}) AND {expression(3)} OR {expression(2)}"
+                sql = (f"WITH q AS {hint} (SELECT id,x,y,r FROM pairs ORDER BY id LIMIT ?) "
+                       f"SELECT id,x,y,r FROM q WHERE {where} ORDER BY ?-id LIMIT ? OFFSET ?")
+                args = [rng.randrange(2, 8)] + [rng.randrange(-2, 6) for _ in range(where.count("?"))]
+                self.compare_page(ref, db, sql, args + [1, rng.randrange(1, 8), rng.randrange(3)])
+
     def test_derived_conditions(self):
         rng = random.Random(711)
         terms = ["q.x IS NULL", "y IS NOT NULL", "id BETWEEN ? AND ?", "x NOT BETWEEN ? AND ?",

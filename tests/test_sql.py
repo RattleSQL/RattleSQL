@@ -65,6 +65,19 @@ class QueryTests(DatabaseCase):
             self.cli(f"SELECT id FROM (SELECT id,n,r FROM numbers) q WHERE {expr}>0", error=True)
         self.cli("WITH q(n) AS (VALUES('3')) SELECT n FROM q WHERE n*2>0", error=True)
 
+    def test_derived_groups(self):
+        self.create("""CREATE TABLE t(id INTEGER PRIMARY KEY,n INTEGER);
+            INSERT INTO t VALUES(1,NULL),(2,0),(3,2),(4,-1),(5,2),(6,1);""")
+        prefix = "SELECT id FROM (SELECT id,n FROM t ORDER BY id LIMIT 5) q WHERE "
+        for expr in ("(n IS NULL OR n=2) AND id>2", "n=0 OR (id=4 AND (n<0 OR n IS NULL))",
+                     "(n=2 OR id=1) AND (id BETWEEN 1 AND 3 OR id=4)",
+                     "((n+1)>0 AND (n%2=0 OR n IS NULL)) OR (3-n)>2",
+                     "(" * 16 + "id=2" + ")" * 16, "(" + " OR ".join(["id=1"] * 64) + ")"):
+            self.compare(prefix + expr + " ORDER BY id")
+        for expr in ("()", "(id=1", "id=1)", "(id=1 OR)", "NOT (id=1 OR n=2)",
+                     "(" * 17 + "id=2" + ")" * 17, "(n=2) AND (" + " OR ".join(["id=1"] * 64) + ")"):
+            self.cli(prefix + expr, error=True)
+
     def test_derived_conditions(self):
         self.create("""CREATE TABLE t(id INTEGER PRIMARY KEY,n INTEGER);
             INSERT INTO t VALUES(1,NULL),(2,0),(3,2),(4,-1),(5,2),(6,1);""")
