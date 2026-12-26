@@ -8,12 +8,19 @@ use crate::tree::Bounds;
 use crate::sql::{self, Item, Plan, Prepared, PrepareError, Target};
 use crate::token::Tokens;
 
+struct Predicate {
+    disjoin: bool, // OR starts a new conjunction
+    slot: usize,
+    op: Option<Key>,
+    test: Test,
+}
+
 pub struct Outer {
     pub materialized: bool, // buffer the input before this layer runs
     pub names: Vec<String>,
     pub computed: Option<Plan>, // group or window over the inner result
     pub count: bool,
-    filter: Option<(usize, Option<crate::function::Key>, Test)>,
+    filters: Vec<Predicate>,
     pub skip: usize,
     pub take: usize,
     // Hidden sort inputs follow visible outputs. DISTINCT sees only the latter.
@@ -25,11 +32,23 @@ pub struct Outer {
 
 impl Outer {
     pub fn accepts(&self, row: &[Cell<'_>]) -> Check<bool> {
-        let Some((slot, op, test)) = &self.filter else { return Ok(true); };
-        let value = row.get(*slot).ok_or("missing subquery output")?;
-        let Some(op) = op else { return test.accepts_cell(value); };
-        let mut room = crate::sort::BYTES;
-        test.accepts(&op.on_row(value, &mut room, |i| Ok(borrowed(row.get(i).ok_or("missing subquery input")?)))?)
+        // At the WHERE boundary only TRUE survives. Without a surrounding
+        // NOT, UNKNOWN can skip the rest of an AND group just like FALSE.
+        let mut passes = true;
+        for term in &self.filters {
+            if term.disjoin {
+                if passes { return Ok(true); }
+            } else if !passes { continue; }
+            let value = row.get(term.slot).ok_or("missing subquery output")?;
+            passes = if let Some(op) = &term.op {
+                let mut room = crate::sort::BYTES;
+                let computed = op.on_row(value, &mut room, |i| {
+                    Ok(borrowed(row.get(i).ok_or("missing subquery input")?))
+                })?;
+                term.test.accepts(&computed)?
+            } else { term.test.accepts_cell(value)? };
+        }
+        Ok(passes)
     }
 
     pub fn columns(&self) -> &[String] {
@@ -270,7 +289,7 @@ fn bind(items: Vec<sql::Projection>, source: &Option<String>, inner: &[String],
         }
         if names.len() > 64 { return Err("at most 64 outer columns"); }
     }
-    Ok(Outer { materialized: false, names, slots, count, calculations, computed: None, filter: None, skip: 0, take: usize::MAX,
+    Ok(Outer { materialized: false, names, slots, count, calculations, computed: None, filters: Vec::new(), skip: 0, take: usize::MAX,
                keys: Vec::new(), unique: Vec::new() })
 }
 
@@ -546,7 +565,7 @@ fn orders_by_window(mut probe: Tokens<'_>) -> bool {
 fn layer(mut t: Tokens<'_>, (items, distinct): Outputs, source: Option<String>, names: &[String],
          types: &[sql::Domain], params: &[Cell<'_>], mut next: usize,
          mut target: Target<'_>) -> Prepared<Outer> {
-    let mut filter = None;
+    let mut filters = Vec::new();
     let booleans = !names.iter().any(|s| sql::boolean_name(s));
     let unshadowed = booleans && !items.iter().any(|(item, ..)| match &item.label {
         Some(s) => sql::boolean_name(s),
@@ -554,22 +573,32 @@ fn layer(mut t: Tokens<'_>, (items, distinct): Outputs, source: Option<String>, 
     });
     if t.eat("where") {
         let booleans = unshadowed;
-        if let Some((slot, op, test)) = sql::result_modulo(&mut t, &source, names, types, params, &mut next, booleans)? {
-            filter = Some((slot, Some(op), test));
-        } else if let Some((slot, op)) = arithmetic(&mut t, &source, names, params, &mut next)? {
-            let test = sql::numeric_test(&mut t, params, &mut next, booleans)?;
-            filter = Some((slot, Some(op), test));
-        } else {
-            if t.eat("null") { return Err(PrepareError::Sql("expected a subquery column")); }
-            let mut column = t.name()?;
-            if t.eat(".") {
-                let Some(alias) = &source else { return Err(PrepareError::Sql("unknown subquery qualifier")); };
-                if !alias.eq_ignore_ascii_case(&column) { return Err(PrepareError::Sql("unknown subquery qualifier")); }
-                column = t.name()?;
+        let mut disjoin = false;
+        loop {
+            if filters.len() == crate::filter::MAX_TERMS {
+                return Err(PrepareError::Sql("too many conditions"));
             }
-            let slot = names.iter().position(|s| s.eq_ignore_ascii_case(&column)).ok_or("unknown subquery column")?;
-            let domain = types.get(slot).ok_or("missing subquery comparison type")?;
-            filter = Some((slot, None, sql::condition(&mut t, domain, params, &mut next, booleans)?));
+            if let Some((slot, op, test)) = sql::result_modulo(&mut t, &source, names, types, params, &mut next, booleans)? {
+                filters.push(Predicate { disjoin, slot, op: Some(op), test });
+            } else if let Some((slot, op)) = arithmetic(&mut t, &source, names, params, &mut next)? {
+                let test = sql::numeric_test(&mut t, params, &mut next, booleans)?;
+                filters.push(Predicate { disjoin, slot, op: Some(op), test });
+            } else {
+                if t.eat("null") { return Err(PrepareError::Sql("expected a subquery column")); }
+                let mut column = t.name()?;
+                if t.eat(".") {
+                    let Some(alias) = &source else { return Err(PrepareError::Sql("unknown subquery qualifier")); };
+                    if !alias.eq_ignore_ascii_case(&column) { return Err(PrepareError::Sql("unknown subquery qualifier")); }
+                    column = t.name()?;
+                }
+                let slot = names.iter().position(|s| s.eq_ignore_ascii_case(&column)).ok_or("unknown subquery column")?;
+                let domain = types.get(slot).ok_or("missing subquery comparison type")?;
+                let test = sql::condition(&mut t, domain, params, &mut next, booleans)?;
+                filters.push(Predicate { disjoin, slot, op: None, test });
+            }
+            // Parse the whole comparison first, including BETWEEN's own AND.
+            disjoin = t.eat("or");
+            if !disjoin && !t.eat("and") { break; }
         }
     }
     let mut probe = Tokens { rest: t.rest };
@@ -585,12 +614,12 @@ fn layer(mut t: Tokens<'_>, (items, distinct): Outputs, source: Option<String>, 
             None => plan.sort.as_ref().ok_or("missing window order")?.take,
         };
         let outer = Outer { materialized: false, names: Vec::new(), slots: Vec::new(), count: false, computed: Some(plan),
-                            calculations: Vec::new(), filter, skip: 0, take, keys: Vec::new(), unique: Vec::new() };
+                            calculations: Vec::new(), filters, skip: 0, take, keys: Vec::new(), unique: Vec::new() };
         return Ok(outer);
     }
     let mut outer = bind(items, &source, names, &mut target)?;
     sql::result_flags(&source, names, types, unshadowed, &outer.slots, &mut outer.calculations)?;
-    outer.filter = filter;
+    outer.filters = filters;
     outer.ordering(&mut t, &source, names, types, distinct, params, &mut next)?;
     let mut page = Bounds::all();
     page.count_only = outer.count;
@@ -627,7 +656,7 @@ fn layer(mut t: Tokens<'_>, (items, distinct): Outputs, source: Option<String>, 
 }
 
 fn push_window(plan: &mut Plan, outer: &mut Outer) {
-    if outer.computed.is_none() && outer.filter.is_none() && !outer.count && !outer.buffered() && outer.take != 0 {
+    if outer.computed.is_none() && outer.filters.is_empty() && !outer.count && !outer.buffered() && outer.take != 0 {
         if let Some(groups) = &mut plan.groups {
             combine(&mut groups.order.skip, &mut groups.order.take, outer);
         } else if let Some(sort) = &mut plan.sort {
@@ -673,8 +702,8 @@ impl Chain {
         let output = if more { Target::Derived(&mut types) } else { target };
         let mut outer = layer(t, items, source, names, &self.result.types, params, next, output)?;
         outer.materialized = materialized;
-        if !materialized && matches!(&outer.filter, Some((_, Some(Key::Arithmetic(..) |
-                Key::Pair { op: crate::function::PairOp::Arithmetic(_), .. }), _))) && self.may_push_through_ties() {
+        if !materialized && outer.filters.iter().any(|term| matches!(&term.op, Some(Key::Arithmetic(..) |
+                Key::Pair { op: crate::function::PairOp::Arithmetic(_), .. }))) && self.may_push_through_ties() {
             return Err(PrepareError::Sql("arithmetic filter needs a materialized grouped or distinct input"));
         }
         if more {
@@ -688,10 +717,11 @@ impl Chain {
             // SQLite may push a predicate on quote(k) below GROUP BY. Equal
             // numbers with different storage classes need not encode alike.
             let plan = &self.result.plan;
-            if let (Some(groups), Some((i, _, _))) = (&plan.groups, &outer.filter) {
+            if let Some(groups) = &plan.groups {
                 if groups.explicit && groups.order.take == usize::MAX &&
-                    matches!(plan.slots.get(*i).and_then(|slot| slot.checked_sub(plan.real.len() + 1))
-                        .and_then(|n| groups.computed.get(n)), Some((_, Key::Encode { .. }))) {
+                    outer.filters.iter().any(|term| matches!(plan.slots.get(term.slot)
+                        .and_then(|slot| slot.checked_sub(plan.real.len() + 1))
+                        .and_then(|n| groups.computed.get(n)), Some((_, Key::Encode { .. })))) {
                     return Err(PrepareError::Sql("filter on an unbounded encoded group key"));
                 }
             }

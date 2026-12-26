@@ -1456,9 +1456,22 @@ Nest up to two subqueries in FROM or chain up to three common table
 expressions (CTEs) on main. Each step reads the immediately preceding result.
 The first can be a [recursive walk](#how-large-is-each-level).
 Each outer SELECT can apply the column functions above, rename columns with AS, expand
-`*` or count the returned rows with `count(*)` or `count(1)`. It accepts one
-WHERE test on a column, an arithmetic expression or a [remainder](#floating-point-remainder)
-of projected values, followed by an optional LIMIT and OFFSET.
+`*` or count the returned rows with `count(*)` or `count(1)`. On main, combine up to 64 tests
+with `AND` and `OR`. Each can check a column, an arithmetic expression or a
+[remainder](#floating-point-remainder). `AND` binds first. Parentheses around groups
+of conditions are unsupported.
+
+For example, keep the opener plus tracks of at least four minutes with IDs 2 through 10.
+
+```sql
+WITH tracks AS (
+  SELECT TrackId, Name, Milliseconds FROM Track WHERE AlbumId=1
+)
+SELECT Name FROM tracks
+WHERE TrackId=1 OR Milliseconds / 1000 >= 240 AND TrackId BETWEEN 2 AND 10
+ORDER BY Milliseconds / 1000 DESC, TrackId;
+```
+
 Bind parameters in the order written. An outer projection can use DISTINCT
 and ORDER BY. To list the five largest albums in ID order, choose them
 inside the CTE and sort them outside it.

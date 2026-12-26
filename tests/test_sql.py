@@ -65,11 +65,27 @@ class QueryTests(DatabaseCase):
             self.cli(f"SELECT id FROM (SELECT id,n,r FROM numbers) q WHERE {expr}>0", error=True)
         self.cli("WITH q(n) AS (VALUES('3')) SELECT n FROM q WHERE n*2>0", error=True)
 
+    def test_derived_conditions(self):
+        self.create("""CREATE TABLE t(id INTEGER PRIMARY KEY,n INTEGER);
+            INSERT INTO t VALUES(1,NULL),(2,0),(3,2),(4,-1),(5,2),(6,1);""")
+        for hint in ("", "MATERIALIZED", "NOT MATERIALIZED"):
+            q = f"WITH q AS {hint} (SELECT id,n FROM t ORDER BY id LIMIT 5) "
+            self.compare(q + "SELECT id FROM q WHERE n IS NULL OR n=2 AND id<4 ORDER BY id",
+                         q + "SELECT id FROM q WHERE n=0 AND id>3 OR n IS NULL OR id=5 ORDER BY id",
+                         q + "SELECT count(*) FROM q WHERE n BETWEEN -1 AND 1 AND id NOT BETWEEN 2 AND 3",
+                         q + "SELECT n,count(*) FROM q WHERE n%2=0 AND id>2 OR id=1 GROUP BY n ORDER BY n",
+                         q + "SELECT id FROM q WHERE n IS NOT NULL AND n>0 ORDER BY id LIMIT 1 OFFSET 1")
+        prefix = "SELECT id FROM (SELECT id,n FROM t ORDER BY id LIMIT 5) q WHERE "
+        self.compare(prefix + " AND ".join(["id>0"] * 64) + " ORDER BY id")
+        for bad in ("id>0 AND", "id>0 OR missing=1", "n BETWEEN 1 AND", " OR ".join(["id>0"] * 65)):
+            self.cli(prefix + bad, error=True)
+
     def test_derived_filter_numeric_ties(self):
         self.create("CREATE TABLE t(x); INSERT INTO t VALUES(1),(1.0);")
         for body in ("SELECT DISTINCT x FROM t", "SELECT x FROM t GROUP BY x"):
             tail = " SELECT x FROM q WHERE x/2>0"
             self.cli(f"WITH q AS ({body})" + tail, error=True)
+            self.cli(f"WITH q AS ({body}) SELECT x FROM q WHERE x>0 AND x/2>0", error=True)
             self.compare(f"WITH q AS MATERIALIZED ({body})" + tail,
                          f"WITH q AS ({body} LIMIT 2)" + tail)
 

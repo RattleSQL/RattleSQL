@@ -149,7 +149,10 @@ variants return “For Those About To Rock (We Salute You)”, “Spellbound”
 and “Evil Walks” in that order. At a cutoff of 270 seconds only the first
 two qualify. The [Turso filter chain](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/cte_expressions.sqltest)
 keeps even numbers from 1 through 6, then drops 2. The CLI, Python, Node and
-pyturso return 4 and 6. These eleven checks run separately from the fixed 450 queries.
+pyturso return 4 and 6. Turso’s `cte-comparison-chain` returns 2 and 4.
+Combining a four-minute cutoff with a track ID range and an exception for
+the opener returns “For Those About To Rock (We Salute You)” and “Evil Walks”
+in all three modes. These fifteen checks run separately from the fixed 450 queries.
 
 Two more pinned queries qualify the column with the CTE name or a table alias.
 For a step of `cnt.x + 1`, all engines accept `ORDER BY cnt.x + 1` and reject

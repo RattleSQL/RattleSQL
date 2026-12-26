@@ -905,13 +905,14 @@ class JoinTests(DatabaseCase):
             ("t INDEXED BY by_k WHERE k IN (1,2,3,4,5,6,7,8,9,10) ORDER BY k", [5]),
             ("t WHERE id IN (SELECT k FROM t) ORDER BY id", [1200, 5]),
         ):
-            sql = f"SELECT q.id FROM (SELECT id,k FROM {source}) q WHERE q.k>=3 LIMIT 2 OFFSET 1"
-            self.compare(sql)
-            run = subprocess.run([BINARY, self.file, "--stats", sql], capture_output=True,
-                                 text=True, check=True, timeout=10)
-            self.assertEqual(run.stdout, "[4]\n[5]\n")
-            self.assertEqual([int(line.split("records_decoded=")[1])
-                              for line in run.stderr.splitlines()[1:]], expected)
+            for predicate in ("q.k>=3", "q.k=3 OR q.k>3 AND q.id<10"):
+                sql = f"SELECT q.id FROM (SELECT id,k FROM {source}) q WHERE {predicate} LIMIT 2 OFFSET 1"
+                self.compare(sql)
+                run = subprocess.run([BINARY, self.file, "--stats", sql], capture_output=True,
+                                     text=True, check=True, timeout=10)
+                self.assertEqual(run.stdout, "[4]\n[5]\n")
+                self.assertEqual([int(line.split("records_decoded=")[1])
+                                  for line in run.stderr.splitlines()[1:]], expected)
         # The join would exceed the candidate pair budget if it kept
         # producing rows after satisfying the outer page.
         self.compare("SELECT * FROM (SELECT a.id AS i,b.id AS j FROM t a CROSS JOIN t b) q "
@@ -1239,12 +1240,15 @@ class JoinTests(DatabaseCase):
                      "t AS (SELECT label,row_number() OVER (ORDER BY seq) AS pos FROM s) "
                      "SELECT label,pos FROM t ORDER BY pos DESC")
 
+    def test_derived_text_disjunction(self):
+        self.compare("SELECT * FROM (SELECT title FROM a) q WHERE title='b' OR title='max' ORDER BY title")
+
     def test_derived_rejections(self):
         for sql in ("SELECT * FROM (SELECT id FROM a;)",
                     "SELECT * FROM (SELECT title FROM a) q WHERE a.title='b'",
                     "SELECT * FROM (SELECT title FROM a) q WHERE q.missing='b'",
                     "SELECT * FROM (SELECT title FROM a) q WHERE q.title=1",
-                    "SELECT * FROM (SELECT title FROM a) q WHERE title='b' OR title='max'",
+                    "SELECT * FROM (SELECT title FROM a) q WHERE title='b' OR q.missing='max'",
                     "SELECT * FROM (SELECT id FROM a) q LIMIT -1",
                     "SELECT * FROM (SELECT id FROM a) ORDER BY 0",
                     "SELECT * FROM (SELECT id FROM a) ORDER BY 2",

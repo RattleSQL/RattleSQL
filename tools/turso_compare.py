@@ -217,11 +217,18 @@ def recursive_series(app, env, node, wheel, path, graph):
                  [1, 10, 1000, 270, 1000, 3]) for hint in ("", "MATERIALIZED ", "NOT MATERIALIZED ")]
     if check(app, env, node, wheel, "Long tracks", path, filtered) != 6:
         raise ValueError("changed duration cutoff")
+    picks = [(f"{hint}track picks", f"WITH tracks AS {hint}(SELECT TrackId,Name,Milliseconds "
+              "FROM Track WHERE AlbumId=? ORDER BY TrackId LIMIT ?) SELECT Name FROM tracks "
+              "WHERE TrackId=? OR Milliseconds / ? >= ? AND TrackId BETWEEN ? AND ? "
+              "ORDER BY Milliseconds / ? DESC,TrackId LIMIT ?", [1, 10, 1, 1000, 240, 2, 10, 1000, 3])
+             for hint in ("", "MATERIALIZED ", "NOT MATERIALIZED ")]
+    if check(app, env, node, wheel, "Track picks", path, picks) != 6:
+        raise ValueError("changed track selection")
     source = f"tursodatabase/turso/{dialect.PIN}/sqlite/conformance/sqlite-sqltests/cte_expressions.sqltest"
     sha = "dccffb87e6ffaca72306a6cdffad278f6b77133cb5d12375de7ace029c0f657d"
     chain = [(name, query, []) for name, _, query in dialect.queries(corpus.source(source, sha).read_text())
-             if name == "cte-multi-cte-filter-chain"]
-    if len(chain) != 1:
+             if name in ("cte-multi-cte-filter-chain", "cte-comparison-chain")]
+    if [case[0] for case in chain] != ["cte-multi-cte-filter-chain", "cte-comparison-chain"]:
         raise ValueError("changed filtered CTE chain")
     # Chinook stores EmployeeId in the rowid and leaves the top manager's ReportsTo NULL.
     hierarchy = [
@@ -356,7 +363,7 @@ def recursive_series(app, env, node, wheel, path, graph):
             raise ValueError("SDK accepted a non-result recursive order key")
     if before != corpus.fingerprint(path) or any(path.parent.glob(path.name + "-*")):
         raise ValueError("recursive page snapshot changed")
-    print("Recursive series · CLI, Python, Node and pyturso matched SQLite on 5 pages and 12 queries · 1 invalid checked")
+    print("Recursive series · CLI, Python, Node and pyturso matched SQLite on 5 pages and 13 queries · 1 invalid checked")
 
 
 def sample(wheel, path):

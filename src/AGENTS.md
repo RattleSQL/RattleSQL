@@ -137,6 +137,8 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   affinity already applied. Keep hidden ordering fields outside metadata, DISTINCT and ordinal lookup.
   Resolve a bare ORDER BY alias against outputs first, but bind both arithmetic operands against inputs.
   Consume hidden key parameters between WHERE and LIMIT. Check test_derived_arithmetic_order.
+  Parse a complete condition before consuming AND so BETWEEN keeps its upper bound. Outer::accepts
+  collapses NULL only for positive AND/OR chains. Test test_derived_conditions and test_filtered_page_stops_after_last_match.
   Check predicate pushdown across every preceding DISTINCT or GROUP BY. Integer and REAL ties can
   disagree under division. Keep test_derived_filter_numeric_ties and test_derived_arithmetic_filter.
   Give each limited inner query a deterministic order in differential tests. SQLite can flatten
