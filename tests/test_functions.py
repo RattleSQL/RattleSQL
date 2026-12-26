@@ -337,6 +337,22 @@ class Functions(DatabaseCase):
                 expressions.append(f"date('{year:04}-{month:02}-{day:02}','{shift:+} days')")
             self.compare("SELECT " + ",".join(expressions))
 
+    def test_date_periods(self):
+        stamps = ["2024-01-31 24:00", "2024-01-31 24:00-00:01", "2024-02-31", "2024-02-31 12:00+01:00",
+                  "2024-01-01T00:01+01:00", "2023-12-31 23:59-01:00", "2024-02-29 24:00Z",
+                  "9999-12-31 24:00", "9999-12-31 23:59-01:00", "0000-01-01T00:01+01:00",
+                  "2024-00-01", "2024-01-32", "2024-01-01 25:00", None]
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,s TEXT)", rows=list(enumerate(stamps)))
+        for unit in ("day", "month", "year"):
+            for stamp in stamps[:-1]:
+                self.compare(f"SELECT date('{stamp}','start of {unit}')")
+            self.compare(f"SELECT date(s,'START OF {unit}'),count(*) FROM t GROUP BY 1 ORDER BY 1",
+                         f"SELECT id FROM t WHERE date(s,'start of {unit}')='2024-02-01' ORDER BY id")
+        self.compare("SELECT date(s,'start of year'),date(s,'start of month'),date(s,'start of day'),"
+                     "date(s,'0 days') FROM t ORDER BY 1,2,3,4,id")
+        for arg in ("'start of week'", "'start of'", "'start of month','1 day'", "'start of months'"):
+            self.cli(f"SELECT date(s,{arg}) FROM t WHERE id<0", error=True)
+
     def test_date_errors(self):
         for args in ("", "'now'", "'2024-01-01 12:00:00.1234'", "2460082", "'2024-01-01','1.5 days'",
                      "'2024-01-01','1 month'", "'2024-01-01','1 day','2 days'", "'2024-01-01','--1 day'"):

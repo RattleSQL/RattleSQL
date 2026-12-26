@@ -317,7 +317,7 @@ The same query in 1900 skips to March 1. Use a column, literal or bound
 
 SQLite accepts day numbers 1 through 31 and carries excess days into
 the next month. Month 13 and day 32 return NULL. ISO timestamps use the UTC date.
-Bind one whole-day modifier or quote it in SQL. NULL gives NULL. Clock reads,
+Bind one modifier or quote it in SQL. NULL gives NULL. Clock reads,
 fractional day shifts and month arithmetic remain unsupported.
 [10,000 seeded shifts](../tests/test_functions.py) matched SQLite 3.46.1 and 3.53.1,
 including results outside the calendar range, which return NULL.
@@ -326,6 +326,17 @@ The [timestamp tests](../tests/test_functions.py) compare 5,000 seeded
 shifts against SQLite. Both 3.46.1 and 3.53.1 keep January 28 for
 `2024-01-28 24:00` but return January 30 for `2024-01-29 24:00`.
 An explicit `0 days` normalizes both to the following day.
+
+With `start of day`, `start of month` or `start of year`, SQLite resets the
+clock before normalizing hour 24. For example, `2024-01-31 24:00` belongs
+to January. A nonzero zone converts the timestamp to UTC first, so
+`2024-01-31 24:00-00:01` belongs to February. Even `2024-02-31` keeps its
+written day with `start of day`. Use these modifiers for grouping, not validation.
+
+The [invoice reports](cli.md#monthly-invoice-counts) group 412 invoices
+into 354 days, 60 months and five years. A fourth query selects six months
+with fewer than seven invoices. `make turso-compare` checks all 425 rows
+against SQLite through the CLI, Python, Node and pinned pyturso.
 
 The [December invoice query](cli.md#invoice-dates-in-utc) returns IDs
 406 through 412. The CLI, Python, Node and pyturso match SQLite on

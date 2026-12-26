@@ -322,6 +322,13 @@ def recursive_series(app, env, node, wheel, path, graph):
            for hint in ("", "MATERIALIZED ", "NOT MATERIALIZED ")]
     if check(app, env, node, wheel, "Due dates", path, due) != 3:
         raise ValueError("changed January due dates")
+    periods = [(f"invoices by {unit}", "SELECT date(InvoiceDate,?) AS period,count(*) AS n "
+                "FROM Invoice GROUP BY 1 ORDER BY 1", [f"start of {unit}"])
+               for unit in ("day", "month", "year")]
+    periods.append(("quiet months", "SELECT date(InvoiceDate,?) AS period,count(*) AS n FROM Invoice "
+                    "GROUP BY 1 HAVING count(*)<? ORDER BY 1", ["start of month", 7]))
+    if check(app, env, node, wheel, "Invoice periods", path, periods) != 354 + 60 + 5 + 6:
+        raise ValueError("changed Chinook invoice periods")
     # Chinook stores EmployeeId in the rowid and leaves the top manager's ReportsTo NULL.
     hierarchy = [
         ("team", "WITH team(n) AS (VALUES(?) UNION SELECT e.EmployeeId FROM Employee e JOIN team "

@@ -1209,7 +1209,21 @@ WHERE date(InvoiceDate, '+14 days') BETWEEN '2026-01-01' AND '2026-01-31'
 ORDER BY InvoiceId;
 ```
 
-Use one [whole-day shift](dialect.md#calendar-dates) per call.
+### Monthly invoice counts
+
+Chinook has seven invoices in 54 of its 60 months. Find the six quieter
+months by grouping on the first day of each month. February and April
+2025 tie for the lowest count with five invoices each.
+
+```sql
+SELECT date(InvoiceDate, 'start of month') AS period, count(*) AS n
+FROM Invoice
+GROUP BY 1 HAVING count(*) < 7
+ORDER BY 1;
+```
+
+Use one [date modifier](dialect.md#calendar-dates) per call. Choose
+`start of day`, `start of month`, `start of year` or a whole-day shift.
 Clock reads, numeric Julian dates, BLOBs
 and fractions finer than milliseconds are unsupported. NULL stays NULL.
 

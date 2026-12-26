@@ -24,7 +24,7 @@ pub fn read(cell: &Cell<'_>, room: &mut usize) -> Check<Value> {
                 let result = input.clock();
                 // SQLite versions disagree on rounding .9995 with offsets.
                 if input.fine { return Err("time supports up to millisecond precision"); }
-                result.and_then(|(instant, seconds)| {
+                result.and_then(|(instant, seconds, _)| {
                     if (0..END_MS / 1000).contains(&instant) { Some(seconds) } else { None }
                 })
             }
@@ -99,7 +99,8 @@ impl Input<'_> {
         Some(sign * (3600*h + 60*self.digits(2, 0, 59)?))
     }
 
-    fn clock(&mut self) -> Option<(i64, i64)> {
+    // UTC instant, displayed seconds and whether the written calendar date survives.
+    fn clock(&mut self) -> Option<(i64, i64, bool)> {
         let day = if self.bytes.get(2) == Some(&b':') { 2451545 } else {
             let day = self.date()?;
             loop {
@@ -133,7 +134,7 @@ impl Input<'_> {
         let utc = local - offset;
         let instant = day * DAY - DAY / 2 + utc;
         // Without a nonzero offset SQLite retains the written hour 24.
-        Some((instant, if offset == 0 { local } else { (utc + DAY) % DAY }))
+        Some((instant, if offset == 0 { local } else { (utc + DAY) % DAY }, offset == 0))
     }
 }
 
@@ -142,13 +143,19 @@ pub enum Shift {
     Unmodified,
     Null,
     Days(i64),
+    StartDay,
+    StartMonth,
+    StartYear,
 }
 
 pub fn shift(modifier: Value) -> Check<Shift> {
     match modifier {
         Value::Null => Ok(Shift::Null),
         Value::Text(m) => {
-            let error = "date supports one whole-day offset";
+            if m.eq_ignore_ascii_case("start of day") { return Ok(Shift::StartDay); }
+            if m.eq_ignore_ascii_case("start of month") { return Ok(Shift::StartMonth); }
+            if m.eq_ignore_ascii_case("start of year") { return Ok(Shift::StartYear); }
+            let error = "date supports one whole-day offset or start of day, month or year";
             let (count, unit) = m.split_once(' ').ok_or(error)?;
             if !unit.eq_ignore_ascii_case("day") && !unit.eq_ignore_ascii_case("days") {
                 return Err(error);
@@ -175,7 +182,17 @@ pub fn calendar(value: &Cell<'_>, modifier: Shift, room: &mut usize) -> Check<Va
     let mut input = Input { bytes, fine: false };
     let result = input.clock();
     if input.fine { return Err("date supports up to millisecond precision"); }
-    let Some((instant, seconds)) = result else { return Ok(Value::Null); };
+    let Some((instant, seconds, written)) = result else { return Ok(Value::Null); };
+    // SQLite resets the clock before normalizing hour 24 or a short
+    // month's excess days. A nonzero zone already forced UTC conversion.
+    if written && matches!(modifier, Shift::StartDay | Shift::StartMonth | Shift::StartYear) {
+        crate::function::charge(room, 10)?;
+        return Ok(Value::Text(match modifier {
+            Shift::StartYear => format!("{}-01-01", &s[..4]),
+            Shift::StartMonth => format!("{}-01", &s[..7]),
+            _ => s[..10].to_string(),
+        }));
+    }
     let shifted = instant + offset * DAY;
     if !(0..END_MS / 1000).contains(&shifted) { return Ok(Value::Null); }
     // SQLite keeps the written YMD for unmodified days 1..28 unless
@@ -198,6 +215,8 @@ pub fn calendar(value: &Cell<'_>, modifier: Shift, room: &mut usize) -> Check<Va
     let year = 100*b + d - 4800 + m/10;
     let month = m + 3 - 12*(m/10);
     let day = e - (153*m + 2)/5 + 1;
+    let month = if modifier == Shift::StartYear { 1 } else { month };
+    let day = if matches!(modifier, Shift::StartMonth | Shift::StartYear) { 1 } else { day };
     let sign = if year < 0 { "-" } else { "" };
     crate::function::charge(room, 10 + sign.len())?;
     Ok(Value::Text(format!("{}{:04}-{:02}-{:02}", sign, year.abs(), month, day)))
