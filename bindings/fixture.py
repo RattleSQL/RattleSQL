@@ -446,6 +446,10 @@ def parameter_cases(path):
             ("SELECT id,state,city FROM (SELECT id,state,city FROM regions) q "
              "WHERE NOT (q.state<city OR city IS NULL) ORDER BY id LIMIT ?", [12]),
             ("WITH q AS (SELECT id,state,city FROM regions ORDER BY id LIMIT ?) "
+             "SELECT id,state FROM q WHERE state LIKE concat(?,q.city,?) ORDER BY id LIMIT ?", [48, "%", "%", 12]),
+            ("SELECT id,city FROM (SELECT id,state,city FROM regions) q "
+             "WHERE city NOT GLOB concat(NULL,state,?) ORDER BY id LIMIT ?", ["*", 12]),
+            ("WITH q AS (SELECT id,state,city FROM regions ORDER BY id LIMIT ?) "
              "SELECT id,state FROM q WHERE state LIKE q.city ORDER BY id", [48]),
             ("SELECT id FROM (SELECT id,state,city FROM regions) q "
              "WHERE city NOT GLOB state ORDER BY id LIMIT ?", [12]),
@@ -2780,6 +2784,8 @@ def parameter_cases(path):
 # The storage class is only known while scanning. These statements
 # expose column names first and fail before delivering a single result row.
 DATA_ERRORS = [
+    ("WITH q AS (SELECT state FROM mixed_states WHERE state=?) "
+     "SELECT state FROM q WHERE state LIKE concat('%',state,'%')", [b"CA"], "state"),
     ("WITH q(n) AS (VALUES(?)) SELECT n FROM q WHERE n*2>0", ["3"], "n"),
     ("WITH q(n) AS (VALUES(?)) SELECT n FROM q ORDER BY n/2", ["3"], "n"),
     ("WITH q(n) AS (VALUES(?)) SELECT n*2 AS product FROM q", ["3"], "product"),
@@ -2885,6 +2891,8 @@ DATA_ERRORS = [
 
 
 REJECTED = [
+    ("WITH q AS (SELECT state,city FROM regions) SELECT city FROM q WHERE city LIKE concat(state,city,?)", ["%"]),
+    ("WITH q AS (SELECT state,city FROM regions) SELECT city FROM q WHERE city GLOB concat(?,state)", [b"*"]),
     ("WITH q AS (SELECT id,name FROM folders) SELECT id FROM q WHERE name LIKE id LIMIT ?", [5]),
     ("WITH q AS (SELECT name FROM folders) SELECT name FROM q WHERE name GLOB bad.name LIMIT ?", [1]),
     ("WITH q AS (SELECT id,name FROM folders) SELECT id FROM q WHERE id IN (name,?)", [5]),

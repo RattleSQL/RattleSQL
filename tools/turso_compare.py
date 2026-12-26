@@ -274,6 +274,13 @@ def recursive_series(app, env, node, wheel, path, graph):
               for hint in ("", "MATERIALIZED ", "NOT MATERIALIZED ") for op in ("LIKE", "GLOB")]
     if check(app, env, node, wheel, "Self-titled", path, albums) != 69:
         raise ValueError("changed self-titled album matches")
+    for op, wild, count in (("LIKE", "%", 62), ("GLOB", "*", 60)):
+        contains = [(f"{hint}artist in title {op}", f"WITH q AS {hint}(SELECT AlbumId,Title,Name FROM Album "
+                     "JOIN Artist ON Album.ArtistId=Artist.ArtistId ORDER BY AlbumId LIMIT ?) "
+                     f"SELECT AlbumId,Title FROM q WHERE Title {op} concat(?,q.Name,?) ORDER BY AlbumId",
+                     [347, wild, wild]) for hint in ("", "MATERIALIZED ", "NOT MATERIALIZED ")]
+        if check(app, env, node, wheel, f"Artist {op}", path, contains) != 3 * count:
+            raise ValueError("changed artist matches in album titles")
     # Chinook stores EmployeeId in the rowid and leaves the top manager's ReportsTo NULL.
     hierarchy = [
         ("team", "WITH team(n) AS (VALUES(?) UNION SELECT e.EmployeeId FROM Employee e JOIN team "

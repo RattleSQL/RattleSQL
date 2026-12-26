@@ -419,7 +419,7 @@ impl IntegerFormat {
     }
 }
 
-fn text(calc: &Calculation, cell: &Cell<'_>, room: &mut usize) -> Check<Value> {
+pub fn text(calc: &Calculation, cell: &Cell<'_>, room: &mut usize) -> Check<Value> {
     if let Calculation::Format(template) = calc { return template.render(cell, room); }
     let number;
     let source = match cell {

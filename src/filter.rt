@@ -641,21 +641,22 @@ pub fn truth(program: &[Step], row: &crate::record::Row, right: &[Value]) -> cra
 // budget applied before allocation. CONCAT skips a NULL argument.
 fn match_pattern(input: &Value, source: &Value, concat: Option<&crate::function::Calculation>,
                  glob: bool) -> crate::Check<Value> {
-    if !matches!(source, Value::Text(_) | Value::Null) { return Err("expected a stored text pattern"); }
-    let built;
-    let pattern = if let Some(op) = concat {
-        let mut room = MAX_PATTERN_LENGTH;
-        built = crate::function::aggregate(op, source, &mut room)?;
-        &built
-    } else { source };
-    Ok(match pattern_truth(&input.cell(), &pattern.cell(), glob)? {
+    Ok(match pattern_truth(&input.cell(), &source.cell(), concat, glob)? {
         Some(result) => Value::Integer(result as i64),
         None => Value::Null,
     })
 }
 
-pub fn pattern_truth(input: &Cell<'_>, source: &Cell<'_>, glob: bool) -> crate::Check<Option<bool>> {
-    let pattern = match source {
+pub fn pattern_truth(input: &Cell<'_>, source: &Cell<'_>, concat: Option<&crate::function::Calculation>,
+                     glob: bool) -> crate::Check<Option<bool>> {
+    let built;
+    let pattern = if let Some(op) = concat {
+        if !matches!(source, Cell::Text(_) | Cell::Null) { return Err("expected a stored text pattern"); }
+        let mut room = MAX_PATTERN_LENGTH;
+        built = crate::function::text(op, source, &mut room)?;
+        &built.cell()
+    } else { source };
+    let pattern = match pattern {
         Cell::Null => return Ok(None),
         Cell::Text(s) => s,
         _ => return Err("expected a stored text pattern"),

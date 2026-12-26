@@ -1475,6 +1475,15 @@ Both columns must use BINARY collation. Compare INTEGER and REAL columns
 in any combination, or two TEXT columns. Mixed text and numeric comparisons
 and columns computed by arithmetic are unsupported here.
 
+To find artist names anywhere in a title, change the filter to
+`Title LIKE concat('%', q.Name, '%')`. That returns 62 albums instead of 12.
+For case-sensitive matching, use `Title GLOB concat('*', q.Name, '*')`.
+
+Use one BINARY TEXT column and up to 63 text or NULL literals or parameters
+in the pattern. CONCAT skips NULL arguments. If a missing name should
+exclude the row, add `q.Name IS NOT NULL` before the match. Otherwise
+the two percent signs match any non-NULL text.
+
 On main, a CTE or subquery can mix columns and constants in an `IN` list
 of up to 64 items. Use numeric columns together or compare BINARY TEXT
 columns. For example, `EmployeeId NOT IN (ReportsTo, 6)` excludes employee 6

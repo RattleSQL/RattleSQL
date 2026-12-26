@@ -977,19 +977,11 @@ fn pattern_slot(t: &mut Tokens<'_>, table: &Table, visible: &Scope, booleans: bo
     Ok(table.cols[key].stored)
 }
 
-// Both glob(pattern, input) and input GLOB pattern can read two fields.
-// Leave constant patterns to the one-column path used by projections.
-fn stored_pattern(t: &mut Tokens<'_>, table: &Table, visible: &Scope, params: &[Cell<'_>],
-                  next: &mut usize, booleans: bool, lhs: Option<usize>) -> Prepared<Option<Step>> {
-    let mut probe = Tokens { rest: t.rest };
-    let negated = lhs.is_some() && probe.eat("not");
-    let glob = probe.eat("glob");
-    if !glob && !probe.eat("like") { return Ok(None); }
-    if lhs.is_none() && !probe.eat("(") { return Ok(None); }
-    if scalar::starts(&probe, booleans) { return Ok(None); }
-
+// Resolve the single variable argument in the caller's column namespace.
+pub fn row_pattern(probe: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize, booleans: bool,
+                   column: impl Fn(&mut Tokens<'_>) -> Check<usize>) -> Prepared<(usize, Option<Calculation>)> {
     let mut call = Tokens { rest: probe.rest };
-    let (pattern, concat) = if call.eat("concat") && call.eat("(") {
+    Ok(if call.eat("concat") && call.eat("(") {
         let mut slot = None;
         let mut prefix = String::new();
         let mut suffix = String::new();
@@ -1006,14 +998,29 @@ fn stored_pattern(t: &mut Tokens<'_>, table: &Table, visible: &Scope, params: &[
                 }
             } else {
                 if slot.is_some() { return Err(PrepareError::Sql("expected one pattern column")); }
-                slot = Some(pattern_slot(&mut call, table, visible, booleans)?);
+                slot = Some(column(&mut call)?);
             }
             if !call.eat(",") { break; }
         }
         call.expect(")")?;
         probe.rest = call.rest;
         (slot.ok_or("expected one pattern column")?, Some(Calculation::Concat(prefix, suffix)))
-    } else { (pattern_slot(&mut probe, table, visible, booleans)?, None) };
+    } else { (column(probe)?, None) })
+}
+
+// Both glob(pattern, input) and input GLOB pattern can read two fields.
+// Leave constant patterns to the one-column path used by projections.
+fn stored_pattern(t: &mut Tokens<'_>, table: &Table, visible: &Scope, params: &[Cell<'_>],
+                  next: &mut usize, booleans: bool, lhs: Option<usize>) -> Prepared<Option<Step>> {
+    let mut probe = Tokens { rest: t.rest };
+    let negated = lhs.is_some() && probe.eat("not");
+    let glob = probe.eat("glob");
+    if !glob && !probe.eat("like") { return Ok(None); }
+    if lhs.is_none() && !probe.eat("(") { return Ok(None); }
+    if scalar::starts(&probe, booleans) { return Ok(None); }
+
+    let (pattern, concat) = row_pattern(&mut probe, params, next, booleans,
+        |t| pattern_slot(t, table, visible, booleans))?;
 
     let (input, test) = if let Some(key) = lhs {
         if !domain(table, key).bytes { return Err(PrepareError::Sql("expected a BINARY byte column")); }

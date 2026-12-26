@@ -65,6 +65,24 @@ class QueryTests(DatabaseCase):
             self.cli(f"SELECT id FROM (SELECT id,n,r FROM numbers) q WHERE {expr}>0", error=True)
         self.cli("WITH q(n) AS (VALUES('3')) SELECT n FROM q WHERE n*2>0", error=True)
 
+    def test_derived_concat_patterns(self):
+        schema = "CREATE TABLE t(id INTEGER PRIMARY KEY,x TEXT,p TEXT,concat TEXT)"
+        self.create(schema, 512, [(1,"Hat","a","H*"), (2,"雪🪐","雪","雪*"), (3,"abc",None,None),
+                                  (4,None,"",""), (5,"a\0b","A","a"), (6,"b","[ab]","*")])
+        q = "SELECT id FROM (SELECT id,x,p,concat FROM t ORDER BY id LIMIT 6) q WHERE "
+        for op, wild in (("LIKE","%"), ("GLOB","*")):
+            for pattern in ("concat", "concat(p)", f"concat(NULL,'{wild}',q.p,'{wild}')",
+                            f"concat(p,'{wild}')", "concat(" + "NULL,"*63 + "p)"):
+                self.compare(q + f"x {op} {pattern} ORDER BY id",
+                             q + f"NOT (x NOT {op} {pattern} OR id=1) ORDER BY id")
+        for args in ("p,x", "NULL,'x'", "id", "bad.p", "p,1", "NULL,"*64 + "p"):
+            self.cli(q + f"x LIKE concat({args})", error=True)
+        self.create(schema, rows=[(1,"abc","雪"*16666,None)])
+        self.compare(q + "x LIKE concat('%',p,'%')")
+        self.cli(q + "x LIKE concat('%',p,'%%')", error=True)
+        self.create(schema, rows=[(1,"abc",b"x",None)])
+        self.cli(q + "x GLOB concat(p,'*')", error=True)
+
     def test_derived_patterns(self):
         schema = "CREATE TABLE t(id INTEGER PRIMARY KEY,x TEXT,p TEXT,c TEXT COLLATE NOCASE)"
         self.create(schema, 512, [(1,"Hat","h%","a"), (2,"雪🪐","雪_",None), (3,"é","É",""),

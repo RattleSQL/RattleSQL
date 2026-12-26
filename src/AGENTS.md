@@ -231,6 +231,8 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   against SQLite. Keep LIKE's ASCII folding separate from GLOB. Share the operation across projection,
   grouping and filters. In a group key compare the pattern, operator and negation before sharing a slot.
   Select both physical slots for stored patterns, including the right side of an outer join.
+  Use sql::row_pattern for both stored and derived CONCAT patterns. Resolve just the column
+  in the caller so the 64 arguments and parameter order stay consistent. Check test_derived_concat_patterns.
   Share filter::pattern_truth with derived filters so borrowed patterns obey the same limits.
   Check test_derived_patterns for byte length, work, BLOBs and UNKNOWN under NOT.
   Preserve NULL in a direct match. CONCAT skips it. Charge the entire pattern before allocation.

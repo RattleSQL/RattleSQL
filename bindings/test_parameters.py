@@ -1527,6 +1527,18 @@ class TypedParameters(unittest.TestCase):
                     args.append(rng.choice([args[0], args[1], 11]))
                 self.compare_page(ref, db, sql, args + [rng.randrange(9), rng.randrange(5)])
 
+    def test_derived_concat_patterns(self):
+        with closing(sqlite3.connect(self.path.as_uri() + "?mode=ro", uri=True)) as ref, \
+                closing(rattlesql.connect_image(self.image)) as db:
+            for hint in ("", "MATERIALIZED", "NOT MATERIALIZED"):
+                for lhs, rhs in (("q.city", "state"), ("state", "q.city")):
+                    for op in ("LIKE", "NOT LIKE", "GLOB", "NOT GLOB"):
+                        sql = (f"WITH q AS {hint} (SELECT id,state,city FROM regions ORDER BY id LIMIT ?) "
+                               f"SELECT id,state,city FROM q WHERE NOT ({lhs} {op} concat(?,{rhs},?) OR id=?) "
+                               "ORDER BY id LIMIT ? OFFSET ?")
+                        for a, b in ((None, None), ("%", "%"), ("*", "*"), ("?", None), ("雪", "_"), ("a\0", "*")):
+                            self.compare_page(ref, db, sql, [48, a, b, 3, 12, 1])
+
     def test_derived_patterns(self):
         with closing(sqlite3.connect(self.path.as_uri() + "?mode=ro", uri=True)) as ref, \
                 closing(rattlesql.connect_image(self.image)) as db:

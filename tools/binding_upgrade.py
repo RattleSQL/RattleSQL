@@ -178,6 +178,8 @@ def preview_probes(app, db):
     record("WITH q AS (SELECT id,label,lo,hi FROM bands ORDER BY id LIMIT ?) "
            "SELECT id FROM q WHERE label BETWEEN lo AND hi ORDER BY id", [3], [(1,), (3,)])
     for hint in ("", "MATERIALIZED ", "NOT MATERIALIZED "):
+        record(f"WITH q AS {hint}(SELECT id,label,lo FROM bands ORDER BY id LIMIT ?) "
+               "SELECT id FROM q WHERE label LIKE concat(?,lo,?) ORDER BY id", [3, "%", "%"], [(1,), (2,)])
         for predicate, rows in (("label LIKE lo", [(1,)]), ("label NOT GLOB hi", [(2,), (3,)])):
             record(f"WITH q AS {hint}(SELECT id,label,lo,hi FROM bands ORDER BY id LIMIT ?) "
                    f"SELECT id FROM q WHERE {predicate} ORDER BY id", [3], rows)
