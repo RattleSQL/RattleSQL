@@ -937,6 +937,12 @@ fn date_shift(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) -> Prep
     if !t.eat(",") { return Ok(first); }
     let second = *next;
     let modifier_arg = comparison_value(t, params, next)?;
+    if t.eat(",") {
+        let prefix = crate::time::next_month(first, modifier_arg).map_err(|e| operand_error(second, *next, e))?;
+        let third = *next;
+        let last = comparison_value(t, params, next)?;
+        return crate::time::month_end(prefix, last).map_err(|e| operand_error(third, *next, e));
+    }
     crate::time::chain(first, modifier_arg).map_err(|e| operand_error(second, *next, e))
 }
 

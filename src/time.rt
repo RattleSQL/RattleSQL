@@ -146,6 +146,7 @@ pub enum Shift {
     Weekday(i64),
     DaysThenWeekday(i64, i64),
     MonthThenDays(i64),
+    MonthEnd,
     StartDay,
     StartMonth,
     StartYear,
@@ -173,6 +174,29 @@ pub fn shift(modifier: Value) -> Check<Shift> {
             Ok(Shift::Days(n))
         }
         _ => Err("date needs a text modifier"),
+    }
+}
+
+// The three-argument modifier sequence is valid only from a month
+// boundary. Keep +1 month out of the general modifier parser.
+pub fn next_month(first: Shift, second: Value) -> Check<Shift> {
+    if !matches!(first, Shift::StartMonth | Shift::Null) {
+        return Err("expected start of month");
+    }
+    match second {
+        Value::Null => Ok(Shift::Null),
+        Value::Text(m) if m.eq_ignore_ascii_case("+1 month") || m.eq_ignore_ascii_case("1 month") => {
+            Ok(if first == Shift::Null { Shift::Null } else { Shift::MonthEnd })
+        }
+        _ => Err("expected +1 month"),
+    }
+}
+
+pub fn month_end(prefix: Shift, third: Value) -> Check<Shift> {
+    match shift(third)? {
+        Shift::Null => Ok(Shift::Null),
+        Shift::Days(-1) => Ok(prefix),
+        _ => Err("expected -1 day"),
     }
 }
 
@@ -215,7 +239,7 @@ pub fn calendar(value: &Cell<'_>, modifier: Shift, room: &mut usize) -> Check<Va
         _ => 0,
     };
     let mut shifted = instant + offset * DAY;
-    if let Shift::MonthThenDays(days) = modifier {
+    if matches!(modifier, Shift::MonthThenDays(_) | Shift::MonthEnd) {
         // Without zone conversion, SQLite keeps the written day even
         // for hour 24 and excess days in February. Reset to midnight
         // before backing up to the first and applying the offset.
@@ -225,7 +249,17 @@ pub fn calendar(value: &Cell<'_>, modifier: Shift, room: &mut usize) -> Check<Va
             if !(0..END_MS / 1000).contains(&instant) { return Ok(Value::Null); }
             civil_date((instant + DAY / 2) / DAY).2
         };
-        shifted = instant - seconds + (1 - day + days) * DAY;
+        let first = instant - seconds + (1 - day) * DAY;
+        shifted = if let Shift::MonthThenDays(days) = modifier {
+            first + days * DAY
+        } else {
+            // Day 32 always lands in the following month. Back up to
+            // its first day and check the range before subtracting one.
+            let probe = first + 31 * DAY;
+            let next = probe - (civil_date((probe + DAY / 2) / DAY).2 - 1) * DAY;
+            if next >= END_MS / 1000 { return Ok(Value::Null); }
+            next - DAY
+        };
     }
     if !(0..END_MS / 1000).contains(&shifted) { return Ok(Value::Null); }
     // SQLite 3.46 and 3.53 can choose different weeks after a shift

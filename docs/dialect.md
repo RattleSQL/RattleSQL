@@ -318,7 +318,7 @@ The same query in 1900 skips to March 1. Use a column, literal or bound
 SQLite accepts day numbers 1 through 31 and carries excess days into
 the next month. Month 13 and day 32 return NULL. ISO timestamps use the UTC date.
 Bind modifiers or quote them in SQL. NULL gives NULL. Clock reads,
-fractional day shifts and month arithmetic remain unsupported.
+fractional day shifts and general month arithmetic remain unsupported.
 [10,000 seeded shifts](../tests/test_functions.py) matched SQLite 3.46.1 and 3.53.1,
 including results outside the calendar range, which return NULL.
 
@@ -350,7 +350,13 @@ The [previous month end](cli.md#previous-month-end) comparison checks
 60 groups and seven March invoices against SQLite through the CLI,
 Python, Node and pinned pyturso.
 
-The other supported chain applies a whole-day offset before `weekday N`.
+For the [current month end](cli.md#current-month-end), use `start of month`,
+`+1 month`, `-1 day` in that order. December 9999 returns NULL because
+the next month starts outside SQLite’s date range. The comparison checks
+60 closing dates and seven invoices from February 2024. These reports
+run separately from the fixed comparison.
+
+The other two-modifier chain applies a whole-day offset before `weekday N`.
 If the intermediate instant falls outside the Julian range, the result is
 NULL. For an in-range intermediate year before 0000, the reader refuses
 the chain. Try `date('1965-01-17','-1849548 days','weekday 6')` in SQLite.

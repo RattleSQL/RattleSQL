@@ -404,6 +404,21 @@ class Functions(DatabaseCase):
         for args in ("'1 day','start of month'", "'start of month','-1 day','1 day'"):
             self.cli(f"SELECT date(s,{args}) FROM t WHERE id<0", error=True)
 
+    def test_current_month_end(self):
+        stamps = [f"{year:04}-{month:02}-01" for year in (0, 1900, 2000, 2024, 9999) for month in range(1, 13)]
+        stamps += ["2024-02-31", "2024-02-29 24:00", "2024-03-01T00:30+01:00",
+                   "2024-02-29 23:59-01:00", "0000-01-01 00:00+01:00", "9999-12-31 24:00", "2024-13-01", None]
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,s TEXT)", rows=list(enumerate(stamps)))
+        args = "'start of month','+1 month','-1 day'"
+        self.compare(f"SELECT id,date(s,{args}) FROM t ORDER BY id",
+                     f"SELECT date(s,{args}),count(*) FROM t GROUP BY 1 ORDER BY 1",
+                     f"SELECT id FROM t WHERE date(s,{args})='2024-02-29' ORDER BY id",
+                     f"SELECT date('9999-12-01',{args}),date('2024-02-01',{args})",
+                     "SELECT date(s,'START OF MONTH','1 MONTH','-1 DAYS') FROM t ORDER BY id")
+        for bad in ("'start of month','+1 month'", "'start of month','+2 months','-1 day'",
+                    "'start of month','+1 month','-2 days'", "'start of year','+1 month','-1 day'", args + ",'1 day'"):
+            self.cli(f"SELECT date(s,{bad}) FROM t WHERE id<0", error=True)
+
     def test_date_errors(self):
         for args in ("", "'now'", "'2024-01-01 12:00:00.1234'", "2460082", "'2024-01-01','1.5 days'",
                      "'2024-01-01','1 month'", "'2024-01-01','1 day','2 days'", "'2024-01-01','--1 day'"):

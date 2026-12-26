@@ -355,6 +355,15 @@ def recursive_series(app, env, node, wheel, path, graph):
     ]
     if check(app, env, node, wheel, "Month ends", path, closes) != 60 + 7:
         raise ValueError("changed prior month ends")
+    end = ["start of month", "+1 month", "-1 day"]
+    current = [
+        ("monthly close", "SELECT date(InvoiceDate,?,?,?) AS closing,count(*) AS n FROM Invoice "
+         "GROUP BY 1 ORDER BY 1", end),
+        ("leap month", "SELECT InvoiceId,InvoiceDate,date(InvoiceDate,?,?,?) AS closing FROM Invoice "
+         "WHERE date(InvoiceDate,?,?,?)=? ORDER BY InvoiceId", [*end, *end, "2024-02-29"]),
+    ]
+    if check(app, env, node, wheel, "Current month", path, current) != 60 + 7:
+        raise ValueError("changed current month ends")
     # Chinook stores EmployeeId in the rowid and leaves the top manager's ReportsTo NULL.
     hierarchy = [
         ("team", "WITH team(n) AS (VALUES(?) UNION SELECT e.EmployeeId FROM Employee e JOIN team "
