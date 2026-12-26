@@ -609,7 +609,7 @@ pub fn truth(program: &[Step], row: &crate::record::Row, right: &[Value]) -> cra
             if depth >= MAX_TERMS { return Err("too many conditions"); }
             let text = field(&row.fields, right, *input)?;
             let source = field(&row.fields, right, *pattern)?;
-            let value = match_pattern(text, source, concat.as_ref(), *glob)?;
+            let value = match_pattern(&text.cell(), &source.cell(), concat.as_ref(), *glob)?;
             stack[depth] = test.truth(&value)?;
             depth += 1;
         } else if let Step::Arithmetic(a, op, b, test) = step {
@@ -639,15 +639,15 @@ pub fn truth(program: &[Step], row: &crate::record::Row, right: &[Value]) -> cra
 
 // Borrow a stored pattern. Only CONCAT builds a string, with the byte
 // budget applied before allocation. CONCAT skips a NULL argument.
-fn match_pattern(input: &Value, source: &Value, concat: Option<&crate::function::Calculation>,
+pub fn match_pattern(input: &Cell<'_>, source: &Cell<'_>, concat: Option<&crate::function::Calculation>,
                  glob: bool) -> crate::Check<Value> {
-    Ok(match pattern_truth(&input.cell(), &source.cell(), concat, glob)? {
+    Ok(match pattern_truth(input, source, concat, glob)? {
         Some(result) => Value::Integer(result as i64),
         None => Value::Null,
     })
 }
 
-pub fn pattern_truth(input: &Cell<'_>, source: &Cell<'_>, concat: Option<&crate::function::Calculation>,
+fn pattern_truth(input: &Cell<'_>, source: &Cell<'_>, concat: Option<&crate::function::Calculation>,
                      glob: bool) -> crate::Check<Option<bool>> {
     let built;
     let pattern = if let Some(op) = concat {

@@ -704,7 +704,7 @@ fn bind_comparison(op: &mut Key, key: usize, table: &Table, visible: &Scope) -> 
     Ok(())
 }
 
-fn pattern_argument(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) -> Prepared<Option<String>> {
+pub fn pattern_argument(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) -> Prepared<Option<String>> {
     let before = *next;
     match comparison_value(t, params, next)? {
         Value::Null => Ok(None),

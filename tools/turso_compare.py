@@ -281,6 +281,13 @@ def recursive_series(app, env, node, wheel, path, graph):
                      [347, wild, wild]) for hint in ("", "MATERIALIZED ", "NOT MATERIALIZED ")]
         if check(app, env, node, wheel, f"Artist {op}", path, contains) != 3 * count:
             raise ValueError("changed artist matches in album titles")
+    case_only = [(f"{hint}artist case", f"WITH q AS {hint}(SELECT AlbumId,Title,Name FROM Album "
+                  "JOIN Artist ON Album.ArtistId=Artist.ArtistId ORDER BY AlbumId LIMIT ?) "
+                  "SELECT AlbumId,Title FROM q WHERE like(concat(?,Name,?),Title)=1 "
+                  "AND glob(concat(?,Name,?),Title)=0 ORDER BY AlbumId", [347, "%", "%", "*", "*"])
+                 for hint in ("", "MATERIALIZED ", "NOT MATERIALIZED ")]
+    if check(app, env, node, wheel, "Artist case", path, case_only) != 6:
+        raise ValueError("changed case-sensitive artist matches")
     # Chinook stores EmployeeId in the rowid and leaves the top manager's ReportsTo NULL.
     hierarchy = [
         ("team", "WITH team(n) AS (VALUES(?) UNION SELECT e.EmployeeId FROM Employee e JOIN team "

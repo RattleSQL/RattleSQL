@@ -449,8 +449,8 @@
       <p>Is “House of Pain” a self-titled album? Chinook lists the artist as “House Of Pain”.
         <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/cli.md#reading-a-query-result"><code>Title LIKE Name</code></a>
         counts it among 12 matches. Switch to <code>GLOB</code> and the capital O drops the count to 11.
-        Look for the artist anywhere in the title with <code>LIKE concat('%', Name, '%')</code>
-        and the count rises to 62.</p>
+        Search anywhere in the title and the counts become 62 and 60.
+        <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/cli.md#finding-titles-that-differ-in-case">Which other album drops out?</a></p>
       <p>One NULL can hide <a href="#album-sizes">five albums</a>.
         A single pair of parentheses can disqualify a <a href="#credit-rule">12-track album</a>.
         Change <a href="#credits-true"><code>IS TRUE</code></a> to <code>= TRUE</code>

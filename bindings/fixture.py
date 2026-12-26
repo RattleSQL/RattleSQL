@@ -446,6 +446,10 @@ def parameter_cases(path):
             ("SELECT id,state,city FROM (SELECT id,state,city FROM regions) q "
              "WHERE NOT (q.state<city OR city IS NULL) ORDER BY id LIMIT ?", [12]),
             ("WITH q AS (SELECT id,state,city FROM regions ORDER BY id LIMIT ?) "
+             "SELECT id,state FROM q WHERE like(q.city,state) IS NULL OR glob(?,state)=? ORDER BY id", [48, "a*", 1]),
+            ("SELECT id,city FROM (SELECT id,state,city FROM regions) q "
+             "WHERE NOT like(concat(?,state,?),city) ORDER BY id LIMIT ?", ["%", "%", 12]),
+            ("WITH q AS (SELECT id,state,city FROM regions ORDER BY id LIMIT ?) "
              "SELECT id,state FROM q WHERE state LIKE concat(?,q.city,?) ORDER BY id LIMIT ?", [48, "%", "%", 12]),
             ("SELECT id,city FROM (SELECT id,state,city FROM regions) q "
              "WHERE city NOT GLOB concat(NULL,state,?) ORDER BY id LIMIT ?", ["*", 12]),
@@ -2891,6 +2895,8 @@ DATA_ERRORS = [
 
 
 REJECTED = [
+    ("WITH q AS (SELECT city FROM regions) SELECT city FROM q WHERE like(?,city,'!')", ["%"]),
+    ("WITH q AS (SELECT city FROM regions) SELECT city FROM q WHERE glob(?,city)=0", [b"*"]),
     ("WITH q AS (SELECT state,city FROM regions) SELECT city FROM q WHERE city LIKE concat(state,city,?)", ["%"]),
     ("WITH q AS (SELECT state,city FROM regions) SELECT city FROM q WHERE city GLOB concat(?,state)", [b"*"]),
     ("WITH q AS (SELECT id,name FROM folders) SELECT id FROM q WHERE name LIKE id LIMIT ?", [5]),

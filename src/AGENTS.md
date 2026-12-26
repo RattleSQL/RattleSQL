@@ -233,7 +233,8 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   Select both physical slots for stored patterns, including the right side of an outer join.
   Use sql::row_pattern for both stored and derived CONCAT patterns. Resolve just the column
   in the caller so the 64 arguments and parameter order stay consistent. Check test_derived_concat_patterns.
-  Share filter::pattern_truth with derived filters so borrowed patterns obey the same limits.
+  Share filter::match_pattern with derived filters. Pass its nullable integer to Test::truth
+  so IS NULL and = 0 stay distinct. Check test_derived_pattern_calls.
   Check test_derived_patterns for byte length, work, BLOBs and UNKNOWN under NOT.
   Preserve NULL in a direct match. CONCAT skips it. Charge the entire pattern before allocation.
   Verify both argument orders, including NULL and an unclosed set, with `tests/test_functions.py`.

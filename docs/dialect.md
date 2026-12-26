@@ -203,6 +203,10 @@ With a wildcard on each side of the artist name, `LIKE` finds 62 albums
 and `GLOB` finds 60. The six additional runs bind both wildcards in
 `concat(?, q.Name, ?)` and compare all 366 rows in album ID order.
 
+[Combining the two functions](cli.md#finding-titles-that-differ-in-case)
+isolates albums 258 and 261. With either CTE hint or neither, SQLite,
+the CLI, Python, Node and pyturso return both IDs and titles in order.
+
 Two additional Chinook queries each run with both join orders and reversed
 equality operands. Employee 2’s team includes 2, 3, 4 and 5. The [chain](cli.md#following-edges)
 from employee 8 returns 1, 6 and 8 in ID order. Both run separately from

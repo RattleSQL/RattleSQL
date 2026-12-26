@@ -65,6 +65,23 @@ class QueryTests(DatabaseCase):
             self.cli(f"SELECT id FROM (SELECT id,n,r FROM numbers) q WHERE {expr}>0", error=True)
         self.cli("WITH q(n) AS (VALUES('3')) SELECT n FROM q WHERE n*2>0", error=True)
 
+    def test_derived_pattern_calls(self):
+        schema = "CREATE TABLE t(id INTEGER PRIMARY KEY,x TEXT,p TEXT,like TEXT,glob TEXT COLLATE NOCASE)"
+        self.create(schema, rows=[(1,"Hat","h%","H*","a"), (2,"雪🪐","雪_",None,""),
+                                  (3,None,"a","a",""), (4,"a",None,"?",""), (5,"a\0b","a\0c","*","a")])
+        q = "SELECT id FROM (SELECT id,x,p,like,glob FROM t ORDER BY id LIMIT 5) q WHERE "
+        for call in ("like(p,q.x)", "glob(q.like,x)", "like('H%',x)", "glob(NULL,p)",
+                     "like(concat('%',q.p,'%'),x)", "glob(concat(like,'*'),p)"):
+            for expr in (call, f"NOT {call}", f"{call} IS NULL", f"{call}=0", f"{call} IN (1,NULL)",
+                         f"NOT ({call} BETWEEN 0 AND 1 OR id=1)", f"{call} IS NOT TRUE"):
+                self.compare(q + expr + " ORDER BY id")
+        self.compare(q + "like IS NULL OR glob IS NULL ORDER BY id")
+        for bad in ("like(x)", "like(p,x,'!')", "glob(p,1)", "like(p,bad.x)", "like(id,x)",
+                    "glob(glob,x)", "like('a',id)", "like(p,glob)", "glob(concat(p,x),x)"):
+            self.cli(q + bad, error=True)
+        self.create(schema, rows=[(1,b"x","%",None,None)])
+        self.cli(q + "like(p,x) IS NULL", error=True)
+
     def test_derived_concat_patterns(self):
         schema = "CREATE TABLE t(id INTEGER PRIMARY KEY,x TEXT,p TEXT,concat TEXT)"
         self.create(schema, 512, [(1,"Hat","a","H*"), (2,"雪🪐","雪","雪*"), (3,"abc",None,None),

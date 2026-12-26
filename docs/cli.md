@@ -1484,6 +1484,24 @@ in the pattern. CONCAT skips NULL arguments. If a missing name should
 exclude the row, add `q.Name IS NOT NULL` before the match. Otherwise
 the two percent signs match any non-NULL text.
 
+#### Finding titles that differ in case
+
+The two-argument functions take the pattern first. In the album query
+above, replace the WHERE clause with this filter to see which two titles
+drop out when the search becomes case-sensitive.
+
+```sql
+WHERE like(concat('%', Name, '%'), Title) = 1
+  AND glob(concat('*', Name, '*'), Title) = 0
+```
+
+The results are “House of Pain” and “LOST, Season 4”. A miss returns 0.
+A NULL pattern or input returns NULL, so use `like(Name, Title) IS NULL`
+to find missing data. The three-argument form with an escape character
+is unsupported here.
+
+#### Lists and ranges
+
 On main, a CTE or subquery can mix columns and constants in an `IN` list
 of up to 64 items. Use numeric columns together or compare BINARY TEXT
 columns. For example, `EmployeeId NOT IN (ReportsTo, 6)` excludes employee 6

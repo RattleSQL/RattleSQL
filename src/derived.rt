@@ -24,7 +24,7 @@ impl Operand {
 
 enum Condition {
     Single(Option<Key>, Test),
-    Pattern { slot: usize, concat: Option<Calculation>, glob: bool, negated: bool },
+    Pattern { pattern: Operand, concat: Option<Calculation>, glob: bool, test: Test },
     List { items: Vec<Operand>, negated: bool, rowid: bool },
     Between { lo: Operand, hi: Operand, text: bool, negated: bool },
 }
@@ -69,10 +69,10 @@ impl Outer {
                     test.truth(&computed)?
                 }
                 Condition::Single(None, test) => test.outer_truth(value)?,
-                Condition::Pattern { slot, concat, glob, negated } => {
-                    let pattern = row.get(*slot).ok_or("missing subquery pattern")?;
-                    crate::filter::pattern_truth(value, pattern, concat.as_ref(), *glob)?
-                        .map(|matched| matched != *negated)
+                Condition::Pattern { pattern, concat, glob, test } => {
+                    let pattern = pattern.cell(row)?;
+                    let flag = crate::filter::match_pattern(value, &pattern, concat.as_ref(), *glob)?;
+                    test.truth(&flag)?
                 }
                 Condition::List { items, negated, rowid } => {
                     let mut result = Some(*negated);
@@ -689,6 +689,39 @@ fn membership(t: &mut Tokens<'_>, source: &Option<String>, names: &[String], typ
     Ok(Condition::List { items, negated, rowid: domain.is_rowid() })
 }
 
+fn text_slot(t: &mut Tokens<'_>, source: &Option<String>, names: &[String], types: &[sql::Domain]) -> Check<usize> {
+    let i = filter_column(t, source, names)?;
+    if !types.get(i).ok_or("missing pattern type")?.binary_text() { return Err("expected BINARY TEXT column"); }
+    Ok(i)
+}
+
+// Function syntax binds the pattern first. Test its nullable integer result
+// only after both arguments, so IS NULL can distinguish UNKNOWN from a miss.
+fn pattern_call(t: &mut Tokens<'_>, source: &Option<String>, names: &[String], types: &[sql::Domain],
+                params: &[Cell<'_>], next: &mut usize, booleans: bool) -> Prepared<Option<(usize, Condition)>> {
+    let mut call = Tokens { rest: t.rest };
+    let glob = call.eat("glob");
+    if (!glob && !call.eat("like")) || !call.eat("(") { return Ok(None); }
+    let (pattern, concat) = if crate::scalar::starts(&call, booleans) {
+        let value = match sql::pattern_argument(&mut call, params, next)? {
+            Some(s) => Value::Text(s),
+            None => Value::Null,
+        };
+        (Operand::Constant(value), None)
+    } else {
+        let (right, concat) = sql::row_pattern(&mut call, params, next, booleans,
+            |arg| text_slot(arg, source, names, types))?;
+        (Operand::Column(right), concat)
+    };
+    call.expect(",")?;
+    if crate::scalar::starts(&call, booleans) { return Err(PrepareError::Sql("expected pattern input column")); }
+    let slot = text_slot(&mut call, source, names, types)?;
+    call.expect(")")?;
+    let test = sql::numeric_test(&mut call, params, next, booleans)?;
+    t.rest = call.rest;
+    Ok(Some((slot, Condition::Pattern { pattern, concat, glob, test })))
+}
+
 fn predicates(t: &mut Tokens<'_>, source: &Option<String>, names: &[String], types: &[sql::Domain],
               params: &[Cell<'_>], next: &mut usize, booleans: bool, filters: &mut Vec<Predicate>,
               depth: usize) -> Prepared<()> {
@@ -711,6 +744,8 @@ fn predicates(t: &mut Tokens<'_>, source: &Option<String>, names: &[String], typ
             t.expect("(")?;
             predicates(t, source, names, types, params, next, booleans, filters, depth + 1)?;
             t.expect(")")?;
+        } else if let Some((slot, condition)) = pattern_call(t, source, names, types, params, next, booleans)? {
+            filters.push(Predicate { inverted: false, pass: None, fail: None, slot, condition });
         } else if let Some((slot, op, test)) = sql::result_modulo(t, source, names, types, params, next, booleans)? {
             filters.push(Predicate { inverted: false, pass: None, fail: None, slot, condition: Condition::Single(Some(op), test) });
         } else if let Some((slot, op)) = arithmetic(t, source, names, params, next)? {
@@ -726,15 +761,11 @@ fn predicates(t: &mut Tokens<'_>, source: &Option<String>, names: &[String], typ
             let glob = pattern.eat("glob");
             let condition = if (glob || pattern.eat("like")) && !crate::scalar::starts(&pattern, booleans) {
                 if !domain.binary_text() { return Err(PrepareError::Sql("expected BINARY TEXT input")); }
-                let (right, concat) = sql::row_pattern(&mut pattern, params, next, booleans, |arg| {
-                    let i = filter_column(arg, source, names)?;
-                    if !types.get(i).ok_or("missing pattern type")?.binary_text() {
-                        return Err("expected BINARY TEXT pattern");
-                    }
-                    Ok(i)
-                })?;
+                let (right, concat) = sql::row_pattern(&mut pattern, params, next, booleans,
+                    |arg| text_slot(arg, source, names, types))?;
                 t.rest = pattern.rest;
-                Condition::Pattern { slot: right, concat, glob, negated: negate }
+                let test = Test::Equal(crate::filter::Number::Int(if negate { 0 } else { 1 }));
+                Condition::Pattern { pattern: Operand::Column(right), concat, glob, test }
             } else if (domain.numeric_column() || domain.binary_text()) && probe.eat("in") {
                 t.rest = probe.rest;
                 membership(t, source, names, types, domain, params, next, booleans, negate)?
