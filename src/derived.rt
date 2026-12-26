@@ -3,10 +3,30 @@
 use crate::{Cell, Check, Row, Value};
 use crate::function::{Calculation, Key};
 use crate::group::Kind;
-use crate::filter::Test;
+use crate::filter::{ColumnOp, ComparisonOp, Test};
 use crate::tree::Bounds;
 use crate::sql::{self, Item, Plan, Prepared, PrepareError, Target};
 use crate::token::Tokens;
+
+enum Endpoint {
+    Column(usize),
+    Constant(Value),
+}
+
+impl Endpoint {
+    fn compare(&self, op: ComparisonOp, value: &Cell<'_>, row: &[Cell<'_>]) -> Check<Option<bool>> {
+        let cmp = ColumnOp::Compare(op);
+        Ok(match self {
+            Endpoint::Column(i) => cmp.compare(value, row.get(*i).ok_or("missing range bound")?),
+            Endpoint::Constant(bound) => cmp.compare(value, &bound.cell()),
+        })
+    }
+}
+
+enum Condition {
+    Single(Option<Key>, Test),
+    Between(Endpoint, Endpoint),
+}
 
 struct Predicate {
     // None ends the filter with this test's outcome.
@@ -14,8 +34,7 @@ struct Predicate {
     pass: Option<usize>,
     fail: Option<usize>,
     slot: usize,
-    op: Option<Key>,
-    test: Test,
+    condition: Condition,
 }
 
 pub struct Outer {
@@ -40,13 +59,21 @@ impl Outer {
         let mut at = 0;
         while let Some(term) = self.filters.get(at) {
             let value = row.get(term.slot).ok_or("missing subquery output")?;
-            let truth = if let Some(op) = &term.op {
-                let mut room = crate::sort::BYTES;
-                let computed = op.on_row(value, &mut room, |i| {
-                    Ok(borrowed(row.get(i).ok_or("missing subquery input")?))
-                })?;
-                term.test.truth(&computed)?
-            } else { term.test.outer_truth(value)? };
+            let truth = match &term.condition {
+                Condition::Single(Some(op), test) => {
+                    let mut room = crate::sort::BYTES;
+                    let computed = op.on_row(value, &mut room, |i| {
+                        Ok(borrowed(row.get(i).ok_or("missing subquery input")?))
+                    })?;
+                    test.truth(&computed)?
+                }
+                Condition::Single(None, test) => test.outer_truth(value)?,
+                Condition::Between(lo, hi) => {
+                    let lower = lo.compare(ComparisonOp::Ge, value, row)?;
+                    let upper = hi.compare(ComparisonOp::Le, value, row)?;
+                    crate::filter::combine_truth(lower, upper, false)
+                }
+            };
             let passes = truth == Some(!term.inverted);
             let jump = if passes { term.pass } else { term.fail };
             let Some(next) = jump else { return Ok(passes); };
@@ -577,6 +604,19 @@ fn filter_column(t: &mut Tokens<'_>, source: &Option<String>, names: &[String]) 
     names.iter().position(|s| s.eq_ignore_ascii_case(&column)).ok_or("unknown subquery column")
 }
 
+fn endpoint(t: &mut Tokens<'_>, source: &Option<String>, names: &[String], types: &[sql::Domain],
+            domain: &sql::Domain, params: &[Cell<'_>], next: &mut usize, booleans: bool) -> Prepared<Endpoint> {
+    if crate::scalar::starts(t, booleans) {
+        let number = sql::range_bound(t, params, next, booleans)?;
+        return Ok(Endpoint::Constant(match number { Some(n) => n.value(), None => Value::Null }));
+    }
+    let slot = filter_column(t, source, names)?;
+    if !domain.comparable(types.get(slot).ok_or("missing range bound type")?) {
+        return Err(PrepareError::Sql("incompatible subquery range bound"));
+    }
+    Ok(Endpoint::Column(slot))
+}
+
 fn predicates(t: &mut Tokens<'_>, source: &Option<String>, names: &[String], types: &[sql::Domain],
               params: &[Cell<'_>], next: &mut usize, booleans: bool, filters: &mut Vec<Predicate>,
               depth: usize) -> Prepared<()> {
@@ -600,15 +640,24 @@ fn predicates(t: &mut Tokens<'_>, source: &Option<String>, names: &[String], typ
             predicates(t, source, names, types, params, next, booleans, filters, depth + 1)?;
             t.expect(")")?;
         } else if let Some((slot, op, test)) = sql::result_modulo(t, source, names, types, params, next, booleans)? {
-            filters.push(Predicate { inverted: false, pass: None, fail: None, slot, op: Some(op), test });
+            filters.push(Predicate { inverted: false, pass: None, fail: None, slot, condition: Condition::Single(Some(op), test) });
         } else if let Some((slot, op)) = arithmetic(t, source, names, params, next)? {
             let test = sql::numeric_test(t, params, next, booleans)?;
-            filters.push(Predicate { inverted: false, pass: None, fail: None, slot, op: Some(op), test });
+            filters.push(Predicate { inverted: false, pass: None, fail: None, slot, condition: Condition::Single(Some(op), test) });
         } else {
             if t.eat("null") { return Err(PrepareError::Sql("expected a subquery column")); }
             let slot = filter_column(t, source, names)?;
             let domain = types.get(slot).ok_or("missing subquery comparison type")?;
-            let (op, test) = if let Some(operator) = sql::column_operator(t, booleans)? {
+            let mut probe = Tokens { rest: t.rest };
+            let negate = probe.eat("not");
+            let condition = if domain.numeric_column() && probe.eat("between") {
+                t.rest = probe.rest;
+                let lo = endpoint(t, source, names, types, domain, params, next, booleans)?;
+                t.expect("and")?;
+                let hi = endpoint(t, source, names, types, domain, params, next, booleans)?;
+                if negate { inversions += 1; }
+                Condition::Between(lo, hi)
+            } else if let Some(operator) = sql::column_operator(t, booleans)? {
                 let right = filter_column(t, source, names)?;
                 if !domain.comparable(types.get(right).ok_or("missing subquery comparison type")?) {
                     return Err(PrepareError::Sql("incompatible subquery comparison"));
@@ -617,11 +666,11 @@ fn predicates(t: &mut Tokens<'_>, source: &Option<String>, names: &[String], typ
                 // the resulting flag to 1 preserves UNKNOWN under NOT.
                 let key = Key::Pair { op: crate::function::PairOp::Compare(operator), right,
                                       left_real: false, right_real: false };
-                (Some(key), Test::Equal(crate::filter::Number::Int(1)))
+                Condition::Single(Some(key), Test::Equal(crate::filter::Number::Int(1)))
             } else {
-                (None, sql::condition(t, domain, params, next, booleans)?)
+                Condition::Single(None, sql::condition(t, domain, params, next, booleans)?)
             };
-            filters.push(Predicate { inverted: false, pass: None, fail: None, slot, op, test });
+            filters.push(Predicate { inverted: false, pass: None, fail: None, slot, condition });
         }
         // De Morgan: flip the leaf tests and exchange AND/OR continuations
         // inside this operand before linking it to its siblings.
@@ -763,8 +812,9 @@ impl Chain {
         let output = if more { Target::Derived(&mut types) } else { target };
         let mut outer = layer(t, items, source, names, &self.result.types, params, next, output)?;
         outer.materialized = materialized;
-        if !materialized && outer.filters.iter().any(|term| matches!(&term.op, Some(Key::Arithmetic(..) |
-                Key::Pair { op: crate::function::PairOp::Arithmetic(_), .. }))) && self.may_push_through_ties() {
+        if !materialized && outer.filters.iter().any(|term| matches!(&term.condition,
+                Condition::Single(Some(Key::Arithmetic(..) |
+                Key::Pair { op: crate::function::PairOp::Arithmetic(_), .. }), _))) && self.may_push_through_ties() {
             return Err(PrepareError::Sql("arithmetic filter needs a materialized grouped or distinct input"));
         }
         if more {

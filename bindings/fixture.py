@@ -445,6 +445,11 @@ def parameter_cases(path):
              "SELECT node FROM path", [1]),
             ("SELECT id,state,city FROM (SELECT id,state,city FROM regions) q "
              "WHERE NOT (q.state<city OR city IS NULL) ORDER BY id LIMIT ?", [12]),
+            ("WITH q AS (SELECT id,x,y,r FROM pairs ORDER BY id LIMIT ?) "
+             "SELECT id,x FROM q WHERE x BETWEEN y AND q.r ORDER BY id", [7]),
+            ("SELECT id,r FROM (SELECT id,x,y,r FROM pairs) q WHERE r NOT BETWEEN ? AND x ORDER BY id", [None]),
+            ("WITH q AS (SELECT id,parent,name FROM folders) SELECT name FROM q "
+             "WHERE id BETWEEN parent AND ? ORDER BY id", [5]),
             ("WITH q AS (SELECT id,parent,name FROM folders ORDER BY id LIMIT ?) "
              "SELECT name FROM q WHERE parent<q.id AND id>=? ORDER BY id", [6, -1]),
             ("SELECT id,r FROM (SELECT id,x,r FROM pairs) q WHERE NOT (x<r OR x IS NULL) ORDER BY id LIMIT ?", [7]),
@@ -2865,6 +2870,8 @@ DATA_ERRORS = [
 
 
 REJECTED = [
+    ("WITH q AS (SELECT id,name FROM folders) SELECT id FROM q WHERE id BETWEEN name AND ?", [5]),
+    ("WITH q AS (SELECT x,y FROM pairs) SELECT x FROM q WHERE x BETWEEN ? AND bad.y", [1]),
     ("WITH q AS (SELECT id,name FROM folders) SELECT id FROM q WHERE id=name LIMIT ?", [1]),
     ("WITH q AS (SELECT x,y FROM pairs) SELECT x FROM q WHERE x=bad.y LIMIT ?", [1]),
     ("WITH q AS (SELECT x FROM pairs) SELECT x FROM q WHERE NOT (x>? OR missing IS NULL)", [0]),

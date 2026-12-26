@@ -142,6 +142,8 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   an inverted test, never invert accepts_cell directly. Check test_derived_not for NULLs and nested groups.
   For column pairs, check both affinities with Domain::comparable. Domain::expression accepts numeric
   parameters but has no declared numeric affinity. Keep test_derived_column_comparisons.
+  Treat a derived column range as one predicate. Combine both comparisons with combine_truth before
+  negation so a known miss wins over a NULL endpoint. Check test_derived_column_ranges.
   Keep test_derived_groups and test_filtered_page_stops_after_last_match. Distinguish (x+?)>? from (x+?>?).
   Check predicate pushdown across every preceding DISTINCT or GROUP BY. Integer and REAL ties can
   disagree under division. Keep test_derived_filter_numeric_ties and test_derived_arithmetic_filter.

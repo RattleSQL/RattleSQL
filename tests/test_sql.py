@@ -65,6 +65,21 @@ class QueryTests(DatabaseCase):
             self.cli(f"SELECT id FROM (SELECT id,n,r FROM numbers) q WHERE {expr}>0", error=True)
         self.cli("WITH q(n) AS (VALUES('3')) SELECT n FROM q WHERE n*2>0", error=True)
 
+    def test_derived_between_columns(self):
+        self.create("""CREATE TABLE t(id INTEGER PRIMARY KEY,x INTEGER,lo REAL,hi INTEGER,label TEXT);
+            INSERT INTO t VALUES(1,3,NULL,2,'3'),(2,3,NULL,4,'3'),(3,3,4,NULL,'3'),(4,3,2,NULL,'3'),
+                (5,NULL,0,1,NULL),(6,0,2,-2,'0'),(7,1,1,1,'1'),(8,0,-0.5,1,'0'),
+                (9,9007199254740993,9007199254740992,9007199254740992,'x'),
+                (10,-9223372036854775808,-9223372036854775808,9223372036854775807,'y');""")
+        q = "SELECT id FROM (SELECT id,x,lo,hi,label FROM t ORDER BY id LIMIT 10) q WHERE "
+        for expr in ("x BETWEEN lo AND q.hi", "x NOT BETWEEN q.lo AND hi", "NOT (x BETWEEN lo AND hi)",
+                     "NOT x NOT BETWEEN lo AND hi", "x BETWEEN hi AND lo OR id=1",
+                     "x NOT BETWEEN NULL AND hi", "x NOT BETWEEN lo AND NULL",
+                     "x BETWEEN lo AND 2 AND hi IS NOT NULL", "x BETWEEN -0.5 AND hi"):
+            self.compare(q + expr + " ORDER BY id")
+        for bad in ("lo AND label", "bad.lo AND hi", "lo AND missing", "lo AND hi+1", "lo OR hi"):
+            self.cli(q + "x BETWEEN " + bad, error=True)
+
     def test_derived_column_comparisons(self):
         self.create("""CREATE TABLE t(id INTEGER PRIMARY KEY,x INTEGER,r REAL,a TEXT,b TEXT,c TEXT COLLATE NOCASE);
             INSERT INTO t VALUES(1,NULL,NULL,'z','Z','Z'),(2,0,NULL,NULL,'a','a'),(3,NULL,1,'x','x','x'),

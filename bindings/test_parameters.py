@@ -1527,6 +1527,22 @@ class TypedParameters(unittest.TestCase):
                     args.append(rng.choice([args[0], args[1], 11]))
                 self.compare_page(ref, db, sql, args + [rng.randrange(9), rng.randrange(5)])
 
+    def test_derived_column_ranges(self):
+        columns = ("id", "x", "q.y", "r")
+        bounds = (*columns, "?")
+        with closing(sqlite3.connect(self.path.as_uri() + "?mode=ro", uri=True)) as ref, \
+                closing(rattlesql.connect_image(self.image)) as db:
+            for hint in ("", "MATERIALIZED", "NOT MATERIALIZED"):
+                for value in columns:
+                    for lo in bounds:
+                        for hi in bounds:
+                            for prefix, op in (("", ""), ("NOT ", ""), ("", "NOT "), ("NOT ", "NOT ")):
+                                sql = (f"WITH q AS {hint} (SELECT id,x,y,r FROM pairs ORDER BY id LIMIT ?) "
+                                       f"SELECT id,x,y,r FROM q WHERE {prefix}({value} {op}BETWEEN {lo} AND {hi}) "
+                                       "AND id>=? ORDER BY ?-id LIMIT ?")
+                                args = [7] + ([-1] if lo == "?" else []) + ([3] if hi == "?" else [])
+                                self.compare_page(ref, db, sql, args + [1, 0, 7])
+
     def test_derived_column_comparisons(self):
         rng = random.Random(812)
         operators = ["=", "==", "!=", "<>", "<", "<=", ">", ">=", "IS", "IS NOT",

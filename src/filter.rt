@@ -11,7 +11,7 @@ pub enum Number {
 }
 
 impl Number {
-    fn value(self) -> Value {
+    pub fn value(self) -> Value {
         match self { Self::Int(n) => Value::Integer(n), Self::Real(n) => Value::Real(n) }
     }
 
@@ -338,7 +338,7 @@ impl Test {
 // Turso exec_and / exec_or truth tables (core/vdbe/value.rs,
 // e716c4d73a63, MIT). FALSE decides AND, TRUE decides OR.
 // BETWEEN combines two comparisons with AND before applying NOT.
-fn combine_truth(a: Option<bool>, b: Option<bool>, disjunction: bool) -> Option<bool> {
+pub fn combine_truth(a: Option<bool>, b: Option<bool>, disjunction: bool) -> Option<bool> {
     if a == Some(disjunction) || b == Some(disjunction) { Some(disjunction) }
     else if a.is_none() || b.is_none() { None } else { Some(!disjunction) }
 }

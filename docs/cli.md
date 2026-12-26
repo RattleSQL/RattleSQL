@@ -1475,6 +1475,12 @@ Both columns must use BINARY collation. Compare INTEGER and REAL columns
 in any combination, or two TEXT columns. Mixed text and numeric comparisons
 and columns computed by arithmetic are unsupported here.
 
+On main, either bound in `score BETWEEN minimum AND maximum` can come from
+an INTEGER or REAL column on the same row. You can also mix a column with
+a parameter, as in `EmployeeId BETWEEN ReportsTo AND ?`. A score of 8
+passes `NOT BETWEEN minimum AND maximum` when the maximum is 7, even
+if the minimum is NULL. The known upper bound rules out a match.
+
 To keep the opener plus tracks of at least four minutes with IDs 2 through 10, use
 
 ```sql
